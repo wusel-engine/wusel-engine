@@ -20,6 +20,7 @@ use crate::geo::Pos;
 use crate::building::{Building, Part};
 use crate::kinds::{Arm, Good, MovableKind};
 use crate::movable::bearer;
+use crate::player::Player;
 use crate::state::World;
 use serde::{Deserialize, Serialize};
 
@@ -33,6 +34,10 @@ fn arm_of(weapon: Good) -> Option<Arm> {
         Good::Spear | Good::BattleAxe | Good::Blowgun | Good::BackpackCatapult | Good::MedicBag => Arm::Pikeman,
         _ => return None,
     })
+}
+
+fn may_train(player: &Player, arm: Arm) -> bool {
+    player.may_have(player.people.soldier(arm, 0))
 }
 
 /// Most soldiers of an arm that can be ordered.
@@ -70,16 +75,17 @@ pub(crate) fn set_automatic(w: &mut World<'_>, player: u8, on: bool) {
 
 /// Calls carriers for all weapons that shall be taken and have nobody yet. If
 /// there are too many now, those who come in vain go back to work.
-fn call_missing(w: &mut World<'_>, player: u8) {
+pub(crate) fn call_missing(w: &mut World<'_>, player: u8) {
     let is_barrack = |b: &&Building| b.player == player && b.is_finished() && matches!(b.part, Part::Barrack(_));
     let barracks: Vec<BuildingId> = w.s.buildings.iter().filter(is_barrack).map(|b| b.id).collect();
     let Recruits { automatic, mut ordered } = w.s.players[player as usize].recruits;
+    let may_have = |w: &World<'_>, arm| may_train(&w.s.players[player as usize], arm);
     for id in barracks {
         let Some(b) = w.s.buildings.get(id) else { continue };
         let door = b.door();
         let mut wanted = 0;
         for r in b.requests().filter_map(|k| w.s.economy.requests.get(k)) {
-            let Some(arm) = arm_of(r.good) else { continue };
+            let Some(arm) = arm_of(r.good).filter(|&arm| may_have(w, arm)) else { continue };
             let weapons = w.stack_size(r.at, r.good);
             let taken = if automatic { weapons } else { weapons.min(ordered[arm as usize]) };
             ordered[arm as usize] = ordered[arm as usize].saturating_sub(taken);
@@ -96,7 +102,9 @@ fn call_missing(w: &mut World<'_>, player: u8) {
 /// A weapon was brought: somebody shall take it.
 pub(crate) fn weapon_arrived(w: &mut World<'_>, id: BuildingId) {
     let Some(player) = w.s.buildings.get(id).map(|b| b.player) else { return };
-    if !w.s.players[player as usize].recruits.automatic {
+    let p = &w.s.players[player as usize];
+    // (a carrier would come in vain for a weapon nobody may carry)
+    if !p.recruits.automatic || !p.forbidden.people.is_empty() {
         return call_missing(w, player);
     }
     if let Some(door) = w.s.buildings.get(id).filter(|b| b.is_finished()).map(|b| b.door()) {
@@ -108,8 +116,9 @@ pub(crate) fn weapon_arrived(w: &mut World<'_>, id: BuildingId) {
 pub(crate) fn take_weapon(w: &mut World<'_>, id: BuildingId) -> Option<MovableKind> {
     let b = w.s.buildings.get(id)?;
     let (player, people) = (b.player as usize, b.people);
-    let recruits = &w.s.players.get(player)?.recruits;
-    let is_wanted = |arm: Arm| recruits.automatic || recruits.ordered[arm as usize] > 0;
+    let p = w.s.players.get(player)?;
+    let recruits = &p.recruits;
+    let is_wanted = |arm: Arm| (recruits.automatic || recruits.ordered[arm as usize] > 0) && may_train(p, arm);
     let weapon = |w: &World<'_>, key: Key| {
         let r = w.s.economy.requests.get(key)?;
         arm_of(r.good).filter(|&arm| is_wanted(arm) && w.has_good(r.at, r.good))

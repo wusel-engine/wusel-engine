@@ -338,13 +338,14 @@ impl Game {
                 }
                 let g = w.ground[i];
                 let raw = self.rawness(p);
+                let even = raw <= self.slopes().1;
                 let ground_ok = match s {
-                    Search::GrainSeedPos => ground::grass_family(g) && raw <= 7,
+                    Search::GrainSeedPos => ground::grass_family(g) && even,
                     Search::VineSeedPos => {
                         ground::grass_family(g) && raw > 7 && w.shade[i] & 0x0F >= 8
                     }
-                    Search::AgaveSeedPos => g >> 4 == 4 && raw <= 7 && g != 29,
-                    _ => ground::grass_family(g) && raw <= 7 && g != 29,
+                    Search::AgaveSeedPos => g >> 4 == 4 && even && g != 29,
+                    _ => ground::grass_family(g) && even && g != 29,
                 };
                 ground_ok
                     && std::iter::once((0, 0))

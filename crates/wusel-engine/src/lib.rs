@@ -79,6 +79,7 @@ pub mod session;
 pub mod settings;
 pub mod setup;
 pub mod table;
+pub mod told;
 pub mod touch;
 pub mod ui;
 mod entering;
@@ -802,6 +803,7 @@ fn other_match(args: &Args) -> Result<Option<(session::Session, u32)>> {
     }
     let me = setup.players().first().copied().unwrap_or(1);
     setup.options = options::rules(&[setup.rules()]);
+    setup.look_beside(game, &args.map).map_err(text)?;
     invite_computers(&mut setup);
     let mut game = setup.begin(&map, Some(&args.map), &Default::default(), seed).map_err(text)?;
     seat_computers(&mut game);
@@ -900,6 +902,10 @@ pub fn launch_game(
     let mut m: wusel_match::Match = game.into();
     if is_free {
         m.set_goal(&options::rules(&[wusel_match::GameId::S4]));
+    }
+    if let Some(file) = wusel_match::script::beside(wusel_match::GameId::S4, &l.map).filter(|_| !is_mission) {
+        let start = wusel_match::script::of_map(&file).map_err(anyhow::Error::msg)?;
+        m.begin_scripts(wusel_match::script::Start { people: vec![1], difficulty: l.difficulty, seed: 1, ..start }).map_err(anyhow::Error::msg)?;
     }
     Ok((session::Session::local(m, 1), texture_set))
 }
@@ -3767,6 +3773,11 @@ fn ui_event(r: &mut Running, ev: Option<ui::UiEvent>) -> bool {
         ui::UiEvent::TutorialReset => {
             if let Some(sc) = r.scene.as_mut() {
                 sc.tutorial_event(16, &[1711]);
+            }
+        }
+        ui::UiEvent::Answer { question, choice } => {
+            if let Some(sc) = r.scene.as_mut().filter(|sc| sc.looked.is_none()) {
+                sc.session.command(sc.player, told::answer(question, choice));
             }
         }
         ui::UiEvent::EndGame if home::after::ask(r) => {}

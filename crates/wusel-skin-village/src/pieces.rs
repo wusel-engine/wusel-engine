@@ -320,6 +320,10 @@ pub fn entry_h(e: &Entry, w: f32, room: &Room) -> f32 {
             let widest = names.iter().map(|n| wide(n, 28.0) * 1.1).fold(0.0, f32::max) + 2.0 * room.finger.max(44.0);
             (widest.max(400.0), (widest + 24.0).max(400.0))
         }
+        Value::Few { names, .. } => {
+            let beside = names.iter().map(|n| (wide(n, 28.0) * 1.1 + 44.0).max(room.finger)).sum::<f32>().max(400.0);
+            (beside, beside)
+        }
         Value::Slider { unit, .. } => if unit.is_empty() { (170.0, 300.0) } else { (280.0, 410.0) },
         Value::Keys { .. } => (200.0, 380.0),
         Value::Text { .. } => (200.0, 440.0),
@@ -571,10 +575,7 @@ fn wrapped(n: &mut Node, w: f32, lines: u16) {
 pub fn door(slot: &str, b: &Body, w: f32, h: f32) -> Node {
     let (s, name): (Sign, String) = match b {
         Body::Options(o) => {
-            let first = o.iter().find_map(|e| match &e.value {
-                Value::Choice { names, at } => names.get(*at).map(|n| n.to_string()),
-                _ => None,
-            });
+            let first = o.iter().find_map(|e| e.value.chosen().map(|n| n.to_string()));
             (Sign::Gear, leading(o).or(first).or_else(|| o.first().map(|e| e.name.to_string())).unwrap_or_default())
         }
         Body::Story { title, .. } => (Sign::Flag, title.to_string()),

@@ -51,7 +51,7 @@ pub fn campaign(page: &Page, room: &Room) -> Option<Node> {
         Some(pic) => on_picture(all, pic, size),
         None => on_road(all, size),
     };
-    let head = row(vec![patch(heading(page, size.0)).most(size.0, 0.0), space().height(Len::Fit)]);
+    let head = row(vec![patch(heading(page, size.0, false)).most(size.0, 0.0), space().height(Len::Fit)]);
     let left = column(vec![head, map]).gap(16.0).tall().wide();
     let right = bank(column(side).gap(12.0)).tall().width(Len::Units(beside)).pad(-6.0, -10.0);
     if !low {

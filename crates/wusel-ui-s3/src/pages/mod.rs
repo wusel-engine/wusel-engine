@@ -41,6 +41,8 @@ pub enum Page {
     /// Whether to pull the selected building down.
     Crush,
     Message,
+    /// A question of the match.
+    Asked,
     Players,
     System,
     Quit,
@@ -307,6 +309,7 @@ pub fn sheet(cx: &Ctx, page: Page) -> Sheet {
         Page::Selected => units::selected(cx),
         Page::Crush => house::crush(cx),
         Page::Message => system::message(cx),
+        Page::Asked => system::asked(cx),
         Page::Players => system::players(cx),
         Page::System => system::system(cx),
         Page::Quit => system::quit(cx),

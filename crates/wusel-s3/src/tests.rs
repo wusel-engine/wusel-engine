@@ -260,8 +260,11 @@ fn a_house_is_built_and_settlers_come_out() {
     let b = s.buildings.get(house).unwrap().clone();
     s.with(|w| {
         for p in b.data().area_at(b.pos) {
-            assert_eq!((w.g.height(p), w.g.landscape(p)), (b.height, Landscape::Flattened));
+            assert_eq!(w.g.height(p), b.height);
         }
+        // (nobody digs where the ground was even)
+        let dug = b.data().area_at(b.pos).filter(|&p| w.g.landscape(p) == Landscape::Flattened).count();
+        assert!((1..b.data().area.len()).contains(&dug), "{dug}");
         assert!(b.data().blocked_at(b.pos).all(|p| w.g.is_blocked(p)));
     });
     let before = s.movables.len();
@@ -599,12 +602,12 @@ fn paths_appear_where_many_walk() {
     let mut s = village();
     s.with(|w| {
         let p = at(60, 60);
-        for _ in 0..200 {
+        for _ in 0..10 {
             w.g.tread(p);
         }
         assert_eq!(w.g.landscape(p), Landscape::Flattened);
     });
-    run(&mut s, 900);
+    run(&mut s, 1800);
     assert_eq!(s.with(|w| w.g.landscape(at(60, 60))), Some(Landscape::Grass));
 }
 

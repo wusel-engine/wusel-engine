@@ -846,7 +846,7 @@ impl<T: Transport> Host<T> {
                             let guest = Release { version: game_version, protocol, oldest, rules };
                             let games = self.game.games();
                             let too_old = self.room.is_some() && guest.protocol < show::PROTOCOL;
-                            if let Some(why) = self.release.apart(&guest, &games).or(too_old.then_some(Why::Messages)) {
+                            if let Some(why) = self.release.apart(&guest, &games, self.game.scripts().is_some()).or(too_old.then_some(Why::Messages)) {
                                 log::info!("a guest with release {} cannot play here: {why:?}", guest.version);
                                 let other = Other { release: self.release.clone(), why, games };
                                 self.send(peer, &Msg::Kicked { reason: other.to_string(), other: Some(other) });

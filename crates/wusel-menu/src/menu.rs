@@ -75,8 +75,8 @@ pub struct Menu {
 
 /// All kinds of pages.
 pub const KINDS: [&str; 45] = [
-    "start", "extras", "games", "campaigns", "campaign", "free", "starts", "repeat", "maps", "library", "generator", "map-key", "symmetry", "online", "ranked", "saves", "replays",
-    "options", "advanced", "topic", "first-day", "preset", "presets", "numbers", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits",
+    "start", "extras", "games", "campaigns", "campaign", "free", "starts", "repeat", "modes", "maps", "library", "generator", "map-key", "symmetry", "online", "ranked", "saves", "replays",
+    "options", "topic", "first-day", "preset", "presets", "numbers", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits",
     "news", "welcome", "loading", "result", "minds", "mind", "help", "plans", "sources", "own-copies", "setup", "players", "report",
 ];
 
@@ -374,6 +374,7 @@ impl Menu {
         self.mend_lists();
         match kind {
             "free" | "starts" | "repeat" => self.first_map(),
+            "modes" => self.out(Out::Modes),
             "maps" => self.describe(),
             "files" => self.first_game(),
             "generator" | "symmetry" => self.start_generator(),
@@ -400,8 +401,7 @@ impl Menu {
             "controls" => self.world.listening = None,
             "mind" => self.insert = None,
             "report" => self.report_gone(),
-            // whoever comes back begins with the few again, not with what was looked for
-            "options" | "advanced" | "topic" => self.at.options.text.clear(),
+            "options" | "topic" => self.left_options(),
             _ => {}
         }
     }
@@ -509,6 +509,7 @@ impl Menu {
             "free" => self.free(),
             "starts" => self.starts(),
             "repeat" => self.repeat(),
+            "modes" => self.modes(),
             "maps" => self.maps(),
             "library" => self.library(),
             "sources" => self.sources(),
@@ -520,7 +521,6 @@ impl Menu {
             "saves" => self.saves(),
             "replays" => self.replays(),
             "options" => self.options(),
-            "advanced" => self.advanced(),
             "topic" => self.topic(),
             "first-day" => self.first_day(),
             "preset" => self.preset_page(),
@@ -863,6 +863,7 @@ impl Menu {
             "free" => self.on_free(ui, e, name, seat),
             "starts" => self.on_starts(ui, e, name),
             "repeat" => self.on_repeat(ui, e, name),
+            "modes" => self.on_modes(ui, e, name),
             "maps" => self.on_maps(ui, e, name),
             "library" => self.on_library(ui, e, name),
             "sources" => self.on_sources(ui, e, name),
@@ -871,7 +872,7 @@ impl Menu {
             "symmetry" => self.on_symmetry(ui, e, name),
             "online" | "ranked" => self.on_online(ui, e, name),
             "saves" | "replays" => self.on_saves(ui, e, name),
-            "options" | "advanced" | "topic" => self.on_options(ui, e, name),
+            "options" | "topic" => self.on_options(ui, e, name),
             "first-day" => self.on_first_day(ui, e, name),
             "preset" => self.on_preset(ui, e, name),
             "presets" => self.on_presets(ui, e, name),

@@ -433,6 +433,7 @@ pub struct Play {
     all: bool,
     format: wgpu::TextureFormat,
     signals: Signals,
+    ear: crate::told::Ear,
     /// Made when somebody gives the first one.
     signs: Option<Paint>,
     /// The buttons for them of every seat.
@@ -517,6 +518,7 @@ impl Play {
             all: false,
             format,
             signals: Signals::default(),
+            ear: Default::default(),
             signs: None,
             fingers: Vec::new(),
             marked: false,
@@ -1071,6 +1073,7 @@ impl Play {
         self.table.pulse(Pulse::now(i64::try_from(m.seconds()).unwrap_or(i64::MAX), self.session.delay(), speed));
         let wishes = self.table.frame(m, dt, part, size);
         self.look_for_signals(dt);
+        self.listen_to_scripts();
         for out in wishes {
             match out {
                 Out::Point(seat, signal, at) => self.point(seat, signal, at),
@@ -1322,6 +1325,29 @@ impl Play {
                 self.table.mark(i, self.signals.marks(m, s.player));
             }
             self.marked = any;
+        }
+    }
+
+    /// What the scripts of the map and of modes have said.
+    fn listen_to_scripts(&mut self) {
+        let viewers: Vec<Option<u8>> = self.seats.iter().map(|s| s.player).collect();
+        let m = self.session.running();
+        let mut said = Vec::new();
+        for (seat, told) in self.ear.listen(m, &viewers, || names(&self.session, &self.seats)) {
+            let place = |at| viewers[seat].map_or(at, |p| m.place_for(p, at));
+            match told {
+                crate::told::Told::Line { text, at: Some(at), .. } => self.table.signal(seat, &text, place(at).into()),
+                // (all at one screen see these)
+                crate::told::Told::Line { text, at: None, .. } if !said.contains(&text) => {
+                    self.table.message(&text);
+                    said.push(text);
+                }
+                crate::told::Told::Look(at) if seat == 0 => {
+                    let [x, y] = place(at);
+                    self.table.show_place(x, y);
+                }
+                _ => {}
+            }
         }
     }
 

@@ -20,6 +20,8 @@ use wusel_s3::state::State;
 /// With so many planks to spare there is enough for everything.
 const PLENTY: u32 = 12;
 const FISHERS_AT_ONCE: u32 = 3;
+/// It takes ten minutes until a farm brings anything.
+const FARMS_AT_ONCE: u32 = 2;
 /// Where nobody has caught a fish for so long there are none.
 const IN_VAIN: u32 = 240_000;
 /// With fewer heaps of stone at home and no more stones than this lying ready a stone mine is worth
@@ -45,8 +47,14 @@ impl Mind {
     fn look_for_cause(&self, s: &Scene, kind: BuildingKind, kinds: &mut Vec<BuildingKind>) {
         let (c, r) = (s.census, s.v.reader());
         // a mine needs what several fishers catch
-        let sites = c.all[kind] - c.finished[kind];
-        if sites >= if kind == Fisher { FISHERS_AT_ONCE } else { 1 } || kinds.contains(&kind) {
+        let at_once = match kind {
+            Fisher => FISHERS_AT_ONCE,
+            Farm if self.fixes.grows_corn => FARMS_AT_ONCE,
+            _ => 1,
+        };
+        // (a second baker on the way does not help the first one, who has no flour)
+        let is_coming = c.all[kind] - c.finished[kind] >= at_once;
+        if kinds.contains(&kind) || is_coming && !self.fixes.grows_corn {
             return;
         }
         let mut lacks = Vec::new();
@@ -63,10 +71,12 @@ impl Mind {
         }
         if lacks.is_empty() {
             let most = match kind {
+                _ if is_coming => 0,
                 _ if self.level().like_enemies => 1,
                 // many smiths only when there is iron for them
                 Weaponsmith if c.finished[IronMelt] <= c.all[kind] => EASY.smiths.of(self.counts[kind]),
                 Weaponsmith => self.level().smiths.of(self.counts[kind]),
+                Farm => self.most_farms().max(2),
                 _ => self.counts[kind].max(2),
             };
             if c.all[kind] < most && has_tool(s, kind) {
@@ -81,6 +91,12 @@ impl Mind {
                 self.look_for_cause(s, maker, kinds);
             }
         }
+    }
+
+    /// So many farms help against hunger.
+    pub(super) fn most_farms(&self) -> u32 {
+        let planned = self.counts[Farm];
+        if self.fixes.grows_corn { 2 * planned + 2 } else { planned }
     }
 
     /// Temples and what they need, gold and gems have to wait while there are not enough weapons.

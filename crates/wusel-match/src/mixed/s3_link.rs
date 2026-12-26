@@ -32,6 +32,10 @@ const LOOK_OUT: u32 = 4;
 /// up to 20 cells around.
 const NEAR: i32 = 18;
 const FAR: i32 = 24;
+/// Whoever comes so near a tower of the other game is seen from there, and until so far away. The
+/// computer players of Settlers IV look 32 cells around their towers.
+const NEAR_TOWER: i32 = 34;
+const FAR_TOWER: i32 = 40;
 /// Set for land that a tower holds; the rest is the owner, counted from 1.
 const HELD: u8 = 0x80;
 const TREE: u8 = 1;
@@ -125,7 +129,7 @@ pub struct TowerPair {
     owed: u32,
 }
 
-/// A soldier in the open with enemies of the other game around, who stands in both.
+/// A soldier in the open with enemies of the other game or their towers around, who stands in both.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SoldierPair {
     pub s3: MovableId,
@@ -207,6 +211,27 @@ impl S3Link {
         }
         self.defeats(s3, s4);
         self.share_land(s3, s4);
+        Self::tell_armies(s3, s4);
+    }
+
+    /// How strong the players of the other game are, for the computer players: of an army only
+    /// those stand in both games who are near an enemy. Not saved, so a loaded match needs it, too.
+    pub(super) fn tell_armies(s3: &mut S3, s4: &mut Game) {
+        let mut of_s3 = vec![(0, 0); s3.players.len()];
+        for m in s3.movables.iter().filter(|m| m.kind.is_soldier() && !s3.is_guest(m.player)) {
+            if let Some((soldiers, fighters)) = of_s3.get_mut(usize::from(m.player)) {
+                *soldiers += 1;
+                *fighters += 2 + i32::from(m.kind.level());
+            }
+        }
+        for player in 1..=s4.players.len() as u8 {
+            if plays(s3, player) {
+                let (soldiers, fighters) = of_s3[usize::from(player) - 1];
+                s4.set_guest_army(player, soldiers, fighters);
+            } else {
+                s3.set_guest_army(player - 1, s4.soldiers_of(player));
+            }
+        }
     }
 
     // Towers
@@ -379,8 +404,8 @@ impl S3Link {
 
     // Soldiers in the open
 
-    /// Whoever is near an enemy of the other game stands in both, so each side can attack by its
-    /// own rules. The guest follows the real one, and his wounds are carried over.
+    /// Whoever is near an enemy of the other game or his tower stands in both, so each side sees
+    /// him coming and can attack by its own rules. The guest follows the real one, and his wounds are carried over.
     fn fights(&mut self, s3: &mut S3, s4: &mut Game, tick: u32) {
         self.soldiers.retain_mut(|pair| Self::carry_over(pair, s3, s4));
         if !tick.is_multiple_of(LOOK_OUT) {
@@ -393,22 +418,31 @@ impl S3Link {
         };
         let near = |a: Pos, b: Pos, reach: i32| (a.y - b.y).abs() <= reach && a.dist(b) <= reach;
         let enemies = |a: u8, b: u8| s4.enemies(a, b);
-        // How near the next enemy of the other game is, up to `FAR`.
+        // Whether an enemy of the other game is so near.
         let meets = |player: u8, at: Pos, others: &[(u8, Pos)], reach: i32| {
             others.iter().any(|&(other, there)| near(at, there, reach) && enemies(player, other))
         };
         let places3: Vec<(u8, Pos)> = in_s3.iter().map(|s| (s.1, s.2)).collect();
         let places4: Vec<(u8, Pos)> = in_s4.iter().map(|s| (s.1, s.2)).collect();
+        let towers = |real_in_s3: bool| -> Vec<(u8, Pos)> {
+            let own = self.pairs.iter().filter(|p| p.real_in_s3 == real_in_s3);
+            own.filter_map(|p| Some((p.owner, s4.entities.get(p.s4)?.pos))).collect()
+        };
+        let (towers3, towers4) = (towers(true), towers(false));
+        let is_seen = |player: u8, at: Pos, others: &[(u8, Pos)], towers: &[(u8, Pos)], is_paired: bool| {
+            let (reach, of_tower) = if is_paired { (FAR, FAR_TOWER) } else { (NEAR, NEAR_TOWER) };
+            meets(player, at, others, reach) || meets(player, at, towers, of_tower)
+        };
         let (mut stay, mut new3, mut new4) = (Vec::new(), Vec::new(), Vec::new());
         for &(id, player, at, kind) in &in_s3 {
             let is_paired = self.soldiers.iter().any(|p| p.real_in_s3 && p.s3 == id);
-            if meets(player, at, &places4, if is_paired { FAR } else { NEAR }) {
+            if is_seen(player, at, &places4, &towers4, is_paired) {
                 if is_paired { stay.push((true, id, 0)) } else { new3.push((id, player, at, kind)) }
             }
         }
         for &(id, player, at, (uid, stype)) in &in_s4 {
             let paired = self.soldiers.iter().find(|p| !p.real_in_s3 && p.s4 == id && p.uid == uid);
-            if meets(player, at, &places3, if paired.is_some() { FAR } else { NEAR }) {
+            if is_seen(player, at, &places3, &towers3, paired.is_some()) {
                 match paired {
                     Some(p) => stay.push((false, p.s3, id)),
                     None => new4.push((id, uid, player, at, stype)),

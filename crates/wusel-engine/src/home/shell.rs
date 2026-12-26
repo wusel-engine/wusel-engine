@@ -504,7 +504,8 @@ fn begin(path: &Path, alone: bool, dice: &mut Dice, stop: &AtomicBool) -> Result
         let one = (!all.is_empty()).then(|| all.swap_remove(dice.roll(all.len())));
         setup.set_computer(p, one);
         let mut tribes = setup.all_tribes(p);
-        tribes.retain(|t| t.game == map.game() || Some(t.game) == guest);
+        // (behind a game's own menu live its own peoples, also when others may be chosen)
+        tribes.retain(|t| (t.game == map.game() && !(alone && t.is_adopted())) || Some(t.game) == guest);
         if !tribes.is_empty() {
             setup.give_tribe(p, Some(tribes.swap_remove(dice.roll(tribes.len()))));
         }

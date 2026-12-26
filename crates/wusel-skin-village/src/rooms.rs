@@ -10,7 +10,7 @@ use wusel_ui::screen::Room;
 /// Name of the picture, and the pages.
 const ROOMS: [(&str, &[&str]); 15] = [
     ("harbour", &["campaigns", "campaign"]),
-    ("hall", &["free", "map", "maps", "starts", "repeat", "tribe"]),
+    ("hall", &["free", "map", "maps", "starts", "repeat", "modes", "tribe"]),
     ("armoury", &["ranked"]),
     ("inn", &["people", "players", "online", "seat"]),
     ("store", &["saves", "result", "chains", "help"]),
@@ -18,7 +18,7 @@ const ROOMS: [(&str, &[&str]); 15] = [
     ("terrace", &["editor", "new-map", "generator", "map-key", "symmetry"]),
     ("stall", &["library", "sources"]),
     ("lab", &["minds", "mind"]),
-    ("toolmaker", &["options", "advanced", "topic", "first-day", "preset", "presets", "numbers", "controls", "report"]),
+    ("toolmaker", &["options", "topic", "first-day", "preset", "presets", "numbers", "controls", "report"]),
     ("treasury", &["honours"]),
     ("garden", &["credits", "extras"]),
     ("beach", &["news"]),

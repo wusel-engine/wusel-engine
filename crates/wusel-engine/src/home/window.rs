@@ -427,7 +427,7 @@ pub fn follow(r: &mut Running) {
             (m, m.seconds() as u32)
         }
         (None, Some(sc)) if !sc.session.is_replay() && sc.flow.ended.as_ref().is_some_and(|e| e.won) => {
-            (sc.session.running(), crate::ui::script::game_seconds(sc.game().tick).max(0) as u32)
+            (sc.session.running(), crate::ui::script::game_seconds(sc.game().clock()).max(0) as u32)
         }
         _ => return,
     };
@@ -454,7 +454,7 @@ pub(super) fn after(m: &Match, names: &BTreeMap<u8, String>, title: String, won:
 /// The same from Settlers IV.
 pub fn outcome_s4(r: &Running, res: &launch::GameResult) -> Outcome {
     let network = r.scene.as_ref().is_some_and(|s| s.session.is_multiplayer());
-    let seconds = r.scene.as_ref().map_or(0, |s| crate::ui::script::game_seconds(s.game().tick));
+    let seconds = r.scene.as_ref().map_or(0, |s| crate::ui::script::game_seconds(s.game().clock()));
     let (tables, courses) = r.scene.as_ref().map_or_else(Default::default, |s| {
         numbers(s.session.running(), &table::names(&s.session, &table::people(&s.session)))
     });

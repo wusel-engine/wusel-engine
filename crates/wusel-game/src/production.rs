@@ -384,6 +384,8 @@ impl Game {
     /// Weaponsmith product: explicit orders first, else automatic shares of
     /// what there is not `enough` of.
     fn select_weapon(&mut self, owner: u8, tribe: u8, goods: &[u8], last: u8, enough: &[u8]) -> Option<u8> {
+        let useless = goods.iter().filter(|&&g| !self.weapon_is_of_use(owner, g));
+        let enough = &enough.iter().chain(useless).copied().collect::<Vec<u8>>()[..];
         let p = self.player_mut(owner)?;
         if let Some(g) = select_order(goods, last, &mut p.weapon_orders, enough) {
             return Some(g);
