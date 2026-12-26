@@ -8,7 +8,7 @@ use super::needs::{COAL, GOLD, IRON, LITTLE, MOUNTAIN_STONES, ROCKS};
 use super::{PlayerAi, SQ, sq_center, sq_of};
 use crate::entity::{Entity, Id, Kind};
 use crate::game::{Command, Game};
-use crate::grid::{Pos, Spiral};
+use crate::grid::{DIRS, Pos, SPIRAL_MAX_RING, Spiral};
 use crate::ids::{good, settler::CARRIER};
 use crate::specialists::{GEOLOGIST, PIONEER, SABOTEUR, is_sign};
 
@@ -24,6 +24,10 @@ const APART: i32 = 2;
 const GROUP: usize = 5;
 /// One pioneer for so many carriers: whoever digs carries nothing.
 const FOR_EACH: u32 = 6;
+/// They begin so far from each other.
+const BESIDE: i32 = 3;
+/// So many of the best places are tried: a mountain or water may be between.
+const TRIES: usize = 12;
 /// So many fields of the way are worth one of the land.
 const WAY: i32 = 3;
 /// A group that lacks somebody comes before a new aim.
@@ -37,7 +41,7 @@ impl EcoAi {
     /// One small tower at a time that holds nothing anybody could take: what lies around it is held
     /// by other manned ones as well, or so far inside that no tower beyond the border reaches it.
     /// The soldier, the ground and half of the stones and boards are of more use elsewhere, and the
-    /// land stays.
+    /// land stays. Where an enemy has land or soldiers near by every tower stays.
     pub(super) fn tear_down(&self, g: &mut Desk, player: u8, pa: &PlayerAi) {
         let reach = g.numbers().territory_reach(b::SMALLTOWER);
         let manned = g.mil.towers.iter().filter(|(_, t)| t.occupied);
@@ -58,7 +62,8 @@ impl EcoAi {
             let alone = |c: Pos| g.world.owner_at(c) == player && !near.iter().any(|t| t.1.dist(c) <= t.2);
             around(at, reach).filter(|c| alone(*c)).all(|c| !around(c, reach).any(beyond))
         };
-        let quiet = |at: Pos| super::mil::MilAi::influence(&super::mil::MilAi::units(g), at, 2 * reach, |o| g.enemies(player, o)) == 0;
+        let foreign = |c: Pos| g.enemies(player, g.world.owner_at(c));
+        let quiet = |at: Pos| !around(at, (reach * 3 / 2).min(SPIRAL_MAX_RING)).any(foreign) && super::mil::MilAi::influence(&super::mil::MilAi::units(g), at, 2 * reach, |o| g.enemies(player, o)) == 0;
         let small = |id: Id| g.entities.building(id).is_some_and(|x| x.btype == b::SMALLTOWER);
         let old = towers.iter().filter(|t| small(t.0) && t.1.dist(pa.base) > HOME);
         let Some(id) = old.filter(|t| spare(t.0, t.1)).find(|t| quiet(t.1)).map(|t| t.0) else { return };
@@ -108,7 +113,8 @@ impl EcoAi {
 
     /// Sends its pioneers to nobody's land along the border, in groups, first to where there is
     /// something in the ground that it lacks, and calls for more of them up to `most`; without
-    /// such land they carry things.
+    /// such land they carry things. They begin at the border, side by side, so that the new land is
+    /// one with the old: on mountains, too, no single fields.
     pub(super) fn pioneers(&self, g: &mut Desk, player: u8, pa: &PlayerAi, most: u32) {
         let idle = Self::idle_specialists(g, player, PIONEER);
         let there = pa.census.settlers(PIONEER);
@@ -117,22 +123,27 @@ impl EcoAi {
             return;
         }
         let digs = |id: Id| g.entities.get(id).is_some_and(|e| e.owner == player) && g.entities.settler(id).is_some_and(|s| s.stype == PIONEER);
-        let mut taken: Vec<(i32, i32)> = g.specialists.units.iter().filter(|(id, _)| digs(**id)).map(|(_, s)| sq_of(s.order)).collect();
+        let mut taken: Vec<Pos> = g.specialists.units.iter().filter(|(id, _)| digs(**id)).map(|(_, s)| s.order).collect();
         let apart = |a: (i32, i32), b: (i32, i32)| (a.0 - b.0).abs().max((a.1 - b.1).abs());
-        let places = self.free_land(g, player);
+        let places = if g.tweaks.no_pioneers { Vec::new() } else { self.free_land(g, player) };
         let mut orders = Vec::new();
         for (id, at) in idle {
             let sector = g.tiling().sector(&g.world, at);
-            // (not all of them on the same field)
-            let cell = |q: (i32, i32), n: usize| {
-                let cells = (0..SQ * SQ).map(|k| Pos::new(q.0 * SQ + k % SQ, q.1 * SQ + k / SQ)).filter(|&c| g.world.inside(c));
-                let free = |c: &Pos| g.world.owner_at(*c) == 0 && !g.world.blocked(*c) && g.tiling().sector(&g.world, *c) == sector;
-                let mut free: Vec<Pos> = cells.filter(free).collect();
-                free.sort_unstable_by_key(|c| (c.dist(at), c.y, c.x));
-                free.get(3 * n).or(free.first()).copied()
+            let mates = |q: (i32, i32)| taken.iter().filter(|t| apart(sq_of(**t), q) <= 1).count();
+            let near = |q: (i32, i32)| taken.iter().any(|t| apart(sq_of(*t), q) <= APART);
+            // a free field at the border in the square, or else beside it: next to the others of the
+            // group, but not on theirs
+            let own = |c: Pos| DIRS.iter().any(|d| g.world.owner_at(c.offset(d.0, d.1)) == player);
+            let free = |c: &Pos| g.world.inside(*c) && g.world.owner_at(*c) == 0 && !g.world.blocked(*c) && own(*c) && g.tiling().sector(&g.world, *c) == sector;
+            let cell = |q: (i32, i32)| {
+                let first = taken.iter().find(|t| apart(sq_of(**t), q) <= 1).copied();
+                let room = |c: &Pos| taken.iter().all(|t| t.dist(*c) >= BESIDE);
+                let nearest = |from: i32, wide: i32, to: Pos| {
+                    let cells = (0..wide * wide).map(|k| Pos::new(q.0 * SQ + from + k % wide, q.1 * SQ + from + k / wide));
+                    cells.filter(free).filter(room).min_by_key(|c| (c.dist(to), c.y, c.x))
+                };
+                nearest(0, SQ, first.unwrap_or(at)).or_else(|| nearest(-SQ, 3 * SQ, first.unwrap_or(sq_center(q.0, q.1))))
             };
-            let mates = |q: (i32, i32)| taken.iter().filter(|t| apart(**t, q) <= 1).count();
-            let near = |q: (i32, i32)| taken.iter().any(|t| apart(*t, q) <= APART);
             let mut best: Vec<(i32, (i32, i32), usize)> = places
                 .iter()
                 .filter_map(|&(worth, q)| {
@@ -143,9 +154,9 @@ impl EcoAi {
                 })
                 .collect();
             best.sort_unstable_by(|a, b| b.cmp(a));
-            match best.iter().take(4).find_map(|p| cell(p.1, p.2).map(|c| (p.1, c))) {
-                Some((q, to)) => {
-                    taken.push(q);
+            match best.iter().take(TRIES).find_map(|p| cell(p.1)) {
+                Some(to) => {
+                    taken.push(to);
                     orders.push(Command::MoveSpecialists { player, ids: vec![id], to });
                 }
                 None => orders.push(Command::DismissSpecialists { player, ids: vec![id] }),

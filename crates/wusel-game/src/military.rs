@@ -8,6 +8,7 @@
 //! `combat.rs`, military buildings in `tower.rs`, territory in
 //! `territory.rs`, recruitment in `barracks.rs`, spells in `magic.rs`.
 
+use crate::ai::grudge;
 use crate::entity::{Activity, Entity, Id, Kind, Settler};
 use crate::game::Game;
 use crate::grid::Pos;
@@ -1149,6 +1150,7 @@ impl Game {
         if attacker_owner != 0 && owner != 0 && attacker_owner != owner && !self.is_guest(owner) {
             self.happens(Happened::Hit { player: owner, at, by: attacker_owner });
         }
+        self.wrongs(owner, attacker_owner, grudge::HIT);
         let Some(e) = self.entities.get(target) else { return };
         // loaded donkeys and carts drop their goods and are not hurt
         let bearer = match &e.kind {
@@ -1276,6 +1278,7 @@ impl Game {
                         angel,
                     });
                 }
+                self.wrongs(owner, killer, grudge::DEATH);
                 if killer != 0 && killer != owner {
                     if let Some(p) = self.mil_player(killer) {
                         p.kills += 1;
@@ -1340,6 +1343,9 @@ impl Game {
             return;
         }
         self.notice_for(id, Notice::Destroyed);
+        if let Some(owner) = self.entities.get(id).map(|e| e.owner) {
+            self.wrongs(owner, self.culprit, grudge::HOUSE);
+        }
         self.mil.barracks.remove(&id);
         self.mil.lookouts.remove(&id);
         // recruits on their way give up

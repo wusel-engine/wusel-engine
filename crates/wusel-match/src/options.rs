@@ -380,6 +380,9 @@ pub fn s4(values: &[(String, i32)]) -> Tweaks {
         big_selection: v("big_selection") != 0,
         make_way: v("make_way") != 0,
         sturdy_computers: v("sturdy_computers") != 0,
+        keeps_towers: v("computer_towers") == 0,
+        no_pioneers: v("computer_pioneers") == 0,
+        never_provoked: v("computer_provoked") == 0,
         archers_retreat: v("archers_retreat") != 0,
         signs_stay: v("signs_stay") != 0,
         stock_targets: v("stock_targets") != 0,
@@ -444,6 +447,9 @@ pub fn of_s4(t: &Tweaks) -> Values {
         ("big_selection", t.big_selection.into()),
         ("make_way", t.make_way.into()),
         ("sturdy_computers", t.sturdy_computers.into()),
+        ("computer_towers", (!t.keeps_towers).into()),
+        ("computer_pioneers", (!t.no_pioneers).into()),
+        ("computer_provoked", (!t.never_provoked).into()),
         ("archers_retreat", t.archers_retreat.into()),
         ("signs_stay", t.signs_stay.into()),
         ("stock_targets", t.stock_targets.into()),
@@ -596,7 +602,8 @@ mod tests {
         let vanilla = Preset::builtin(0).rules(&Game::ALL);
         assert_eq!(s2(&vanilla), S2Settings { locked_teams: true, ..Default::default() });
         assert_eq!(s3(&vanilla), Default::default());
-        assert_eq!(s4(&vanilla), Tweaks::default());
+        // (what those who play better than the original's may do: there are none)
+        assert_eq!(s4(&vanilla), Tweaks { keeps_towers: true, no_pioneers: true, never_provoked: true, ..Default::default() });
         let recommended = s2(&Preset::builtin(2).rules(&[Game::S2])).options;
         assert!(recommended.idle_metalworks && recommended.tool_ordering && recommended.sign_durability == 3);
     }

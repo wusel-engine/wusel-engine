@@ -83,7 +83,7 @@ impl EcoAi {
         }
         let fits = |t: u16| {
             let wood = matches!(t, b::WOODCUTTER | b::FORESTER) && at_once > 1 && pa.census.stock(good::LOG) >= MUCH_WOOD;
-            !wood && info(g, tribe, t).is_some() && !self.no_place.iter().any(|x| x.0 == t) && Self::prerequisite(pa, t) && Self::work_for(pa, t, at_once) > 0 && !Self::lacks_food(pa, t)
+            !wood && info(g, tribe, t).is_some() && !self.no_place.iter().any(|x| x.0 == t) && Self::prerequisite(g, pa, t) && Self::work_for(pa, t, at_once) > 0 && !Self::lacks_food(pa, t)
         };
         let kinds: Vec<(u16, usize)> = BIG.into_iter().filter(|k| fits(k.0)).collect();
         let mut tools = Vec::new();

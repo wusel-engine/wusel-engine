@@ -1184,6 +1184,9 @@ impl MilAi {
                 }
             }
         }
+        if pa.has_ways_of_its_own(g) && !barracks.is_empty() {
+            self.levels(g, player, pa, &barracks, &mut want);
+        }
         // not what a script does not let the player train
         let not = |slot: usize| crate::barracks::recruit_need(tribe, slot).is_none_or(|n| g.is_forbidden_unit(player, n.stype));
         for (slot, w) in want.iter_mut().enumerate() {
@@ -1208,6 +1211,41 @@ impl MilAi {
             }
         }
         (0, 0)
+    }
+
+    /// Which levels it trains, and how many leaders. Each of the three levels has one of its own, with
+    /// a few of the next one among them ([`super::skill::Skill::mix`]). Only as long as there is no gold
+    /// for one of these, and it must, those of the first are good enough: nobody makes gold yet, the
+    /// enemy comes with more people than there are, or more weapons lie about than it saves up.
+    /// Leaders only for the squads that have none.
+    fn levels(&self, g: &mut Desk, player: u8, pa: &PlayerAi, barracks: &[Id], want: &mut [u8; 10]) {
+        let skill = pa.skill();
+        let in_barracks = |good: u8| -> u32 {
+            let piles = barracks.iter().filter_map(|id| g.entities.building(*id)).flat_map(|b| &b.piles);
+            piles.filter_map(|p| g.entities.pile(*p)).filter(|p| p.good == good).map(|p| u32::from(p.amount)).sum()
+        };
+        let weapons: u32 = [good::SWORD, good::BOW].map(|k| pa.census.stock(k) + in_barracks(k)).into_iter().sum();
+        let smelts = pa.census.built(super::eco::b::SMELTGOLD) > 0;
+        let in_danger = self.goals.values().any(|x| x.enemy > x.own);
+        let gold = pa.census.stock(good::GOLDBAR) + in_barracks(good::GOLDBAR);
+        let draw = g.rng.modulo(100);
+        let [first, second, _] = skill.mix;
+        let level = if draw < first { 0 } else if draw < first + second { 1 } else { 2 };
+        let must = match gold {
+            n if n as usize >= level => 0,
+            _ if !smelts || in_danger => u8::MAX,
+            _ => weapons.saturating_sub(skill.saves_up).min(99) as u8,
+        };
+        for kind in want[..9].chunks_mut(3) {
+            let most = kind.iter().copied().max().unwrap_or(0);
+            kind.fill(0);
+            kind[0] = most.min(must);
+            kind[level] = most;
+        }
+        let leaders = |s: &Squad| Self::squad_counts(g, s).3 as i32;
+        let alone = self.squads.iter().filter(|s| leaders(s) == 0 && s.members.len() >= (skill.led.max(1)) as usize).count() as i32;
+        let free = g.ai.eval.get(usize::from(player) - 1).map_or(0, |e| e.leaders) - self.squads.iter().map(leaders).sum::<i32>();
+        want[9] = (alone - free.max(0)).clamp(0, skill.leaders) as u8;
     }
 
     /// Moving-home agent: squads back home become defence squads.
@@ -1255,12 +1293,15 @@ impl MilAi {
         match self.attack.state {
             0 => {
                 let mode = pa.var(var::ATTACK_MODE);
-                if mode <= 0 {
+                let presses = Self::presses(g, pa) && mode > 0;
+                let waits = mode <= 0 || now <= pa.waits(g) && !presses;
+                // (somebody who has gone too far is attacked all the same, and nobody else)
+                let provoked = pa.provoked_by(g);
+                if now <= self.attack.next_check || waits && provoked.is_none() {
                     return (0, 0);
                 }
-                let presses = Self::presses(g, pa);
-                if now <= self.attack.next_check || now <= pa.var(var::ATTACK_DELAY) as u32 * 840 && !presses {
-                    return (0, 0);
+                if waits {
+                    self.attack.against = provoked.unwrap_or(0);
                 }
                 // in peace they gather their army and set out when it is nearly over (with an axis
                 // they may not go near the enemy before)
@@ -1268,7 +1309,7 @@ impl MilAi {
                 if g.peace_left() > early {
                     return (0, 0);
                 }
-                if presses {
+                if presses || provoked.is_some() {
                     self.attack.chance = self.attack.chance.max(pct(PRESSES));
                 }
                 let r1 = g.rng.next();
@@ -1277,7 +1318,7 @@ impl MilAi {
                     let raids = pa.skill_if_sturdy(g).raids - 20 + pa.var(var::ATTACK_CHANCE_PARTIAL);
                     // (what they have saved up in peace goes all at once)
                     let partial = r2 < pct(raids.clamp(1, 100) as u32) && !presses;
-                    if (partial || mode > 1) && self.find_target(g, player, pa, partial) {
+                    if (partial || mode > 1 || waits) && self.find_target(g, player, pa, partial) {
                         let limit = if partial { 1 } else { 0 };
                         if self.send_squads(g, player, pa, limit, self.attack.target, false) {
                             self.attack.state = 1;
@@ -1285,6 +1326,9 @@ impl MilAi {
                             return (0, 0);
                         }
                     }
+                }
+                if waits {
+                    self.attack.against = 0;
                 }
                 if self.attack.chance < pct(16) {
                     self.attack.chance += pct(2);
@@ -1433,7 +1477,12 @@ impl MilAi {
                     .get(o.owner as usize - 1)
                     .map_or(0, |e| e.fighters)
             };
-            if 100 * ev.fighters / threshold <= ef {
+            // (one of the three levels counts, too, how well they fight: its own abroad, the others at
+            // home. Nobody fights well abroad in the first hour: whoever has provoked it is attacked
+            // all the same.)
+            let counts = pa.has_ways_of_its_own(g) && pa.provoked_by(g) != Some(o.owner);
+            let strength = if counts { (g.offence(player), g.defence(o.owner)) } else { (1, 1) };
+            if !dares((ev.fighters, ef), strength, threshold) {
                 excluded.push(o.owner);
                 continue;
             }
@@ -1889,6 +1938,13 @@ impl MilAi {
     }
 }
 
+/// Whether its fighters are more than so many percent of the enemy's, each of them counted by what he
+/// is worth in a fight.
+fn dares((mine, theirs): (i32, i32), (offence, defence): (i32, i32), percent: i32) -> bool {
+    let mine = 100 * i64::from(mine) * i64::from(offence) / i64::from(percent);
+    mine / i64::from(defence) > i64::from(theirs)
+}
+
 /// Own finished towers (id, uid).
 fn own_towers(g: &Game, player: u8) -> Vec<(Id, u32)> {
     let own = g.entities.of(player).filter(|e| e.alive);
@@ -1962,4 +2018,24 @@ pub(super) fn sneak_position(g: &Game, player: u8, from: Pos, target: Pos) -> Op
         .find(|&p| {
             g.world.inside(p) && !g.world.blocked(p) && g.tiling().sector(&g.world, p) == sector
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn strength_counts_before_an_attack() {
+        // (as the original: more than 175 percent, rounded down)
+        for mine in 0..200 {
+            for theirs in 0..100 {
+                assert_eq!(dares((mine, theirs), (1, 1), 175), 100 * mine / 175 > theirs);
+                assert_eq!(dares((mine, theirs), (256, 256), 175), 100 * mine / 175 > theirs, "nobody has anything for it");
+            }
+        }
+        assert!(!dares((60, 40), (256, 256), 175));
+        assert!(dares((60, 40), (384, 256), 175), "half as strong again abroad");
+        assert!(!dares((80, 40), (256, 384), 175), "or they at home");
+        assert!(dares((80, 40), (384, 384), 175), "both");
+    }
 }

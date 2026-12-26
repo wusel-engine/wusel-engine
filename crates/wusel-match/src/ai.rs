@@ -72,8 +72,15 @@ use wusel_s2::data::BuildingType as S2Building;
 use wusel_s2::geometry::Pt as S2Place;
 
 /// The computer player of Settlers IV. It is part of that game's rules: every
-/// machine runs it, and old savegames contain it.
+/// machine runs it, and old savegames contain it. (With `Tweaks::sturdy_computers` off it plays as
+/// the original's.)
 pub const S4_OWN: &str = "s4";
+
+/// The same as the original's was, whatever the options say. The lobby shows it after the levels of
+/// [`S4_OWN`]. The rules run it, too.
+pub const S4_CLASSIC: &str = "s4-classic";
+/// The better of the two levels that game gave its computer players.
+const CLASSIC_LEVEL: u8 = 2;
 
 /// Nobody plays there but a script: a mode has a player of its own ([`crate::modes`]). It is not in
 /// the lists. The recipe is the name of the seat.
@@ -173,7 +180,7 @@ impl Gift {
 /// What a computer player with [`Cheat::Start`] has at the beginning besides what everybody has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Head {
-    /// 1 to 3, by its level.
+    /// 1 to 3, by its level; 0: not one that people allow.
     pub size: u8,
     pub goods: u16,
     /// People who carry, dig and build.
@@ -182,6 +189,9 @@ pub struct Head {
 }
 
 impl Head {
+    /// What the hard one of Settlers IV always has more than the middle one: about as much as the
+    /// middle one has more than the easy one by the game's own start script.
+    const HARD: Head = Head { size: 0, goods: 24, people: 5, soldiers: 5 };
     const ALL: [Head; 3] = [Head { size: 1, goods: 40, people: 10, soldiers: 0 }, Head { size: 2, goods: 80, people: 20, soldiers: 5 }, Head { size: 3, goods: 120, people: 30, soldiers: 10 }];
 }
 
@@ -259,10 +269,23 @@ impl Computer {
         computer
     }
 
-    /// `ai` at the level that is about as strong as `other` among its own.
+    /// The level by which the rules of Settlers IV know it; `None`: it is not part of them.
+    pub fn level_by_rules(&self) -> Option<u8> {
+        match self.ai.as_str() {
+            S4_OWN => Some(self.level),
+            S4_CLASSIC => Some(CLASSIC_LEVEL),
+            _ => None,
+        }
+    }
+
+    /// `ai` at the level that is about as strong as `other` among its own. (Whoever has only one is in
+    /// the middle.)
     pub fn like(ai: &str, other: &Computer) -> Computer {
         let levels = |ai: &str| get(ai).map_or(1, |a| a.about().levels.len()).max(1);
-        let level = (usize::from(other.level) * levels(ai)).div_ceil(levels(&other.ai));
+        let level = match levels(&other.ai) {
+            1 => levels(ai).div_ceil(2),
+            all => (usize::from(other.level) * levels(ai)).div_ceil(all),
+        };
         Computer::new(ai, level as u8)
     }
 
@@ -331,6 +354,12 @@ impl Computer {
         let levels = find(self).map_or(3, |a| a.about().levels.len()).max(1);
         let size = (usize::from(self.level).clamp(1, levels) * 3).div_ceil(levels);
         self.cheats.contains(&Cheat::Start).then(|| Head::ALL[size - 1])
+    }
+
+    /// What it has more at the beginning by itself, besides [`Computer::head`]: not where Settlers IV
+    /// is as in the original, and not in missions.
+    pub fn own_head(&self) -> Option<Head> {
+        (self.ai == S4_OWN && self.level >= 3).then_some(Head::HARD)
     }
 
     /// The gifts of this tick. What `cheats` does not name is never given, and never more than
@@ -523,7 +552,7 @@ type List = RwLock<Vec<Arc<dyn Ai>>>;
 
 fn list() -> &'static List {
     static LIST: OnceLock<List> = OnceLock::new();
-    LIST.get_or_init(|| RwLock::new(vec![Arc::new(S4Own::new())]))
+    LIST.get_or_init(|| RwLock::new(vec![Arc::new(S4Own::new()), Arc::new(S4Own::classic())]))
 }
 
 /// Add a computer player for everybody to choose. One with the same id is
@@ -649,13 +678,24 @@ impl S4Own {
             id: S4_OWN.into(),
             name: "Settlers IV".into(),
             author: "Wusel Engine".into(),
-            text: "Plays like the computer in the original game.".into(),
+            text: "Plans ahead, feeds its mines well and never stands still for good.".into(),
             // the Dark Tribe too, where a map has it
             tribes: (0..5).chain(GameId::S4.adopted().iter().map(|a| a.0)).map(|number| Tribe { game: GameId::S4, number }).collect(),
             levels: ["easy", "normal", "hard"].map(String::from).to_vec(),
             cheats: vec![(1, Cheat::Sight), (1, Cheat::Mines), (2, Cheat::Strength)],
             choices: [&Cheat::GIFTS[..], &[Cheat::Start]].concat(),
             original: true,
+        })
+    }
+
+    fn classic() -> S4Own {
+        let S4Own(own) = S4Own::new();
+        S4Own(About {
+            id: S4_CLASSIC.into(),
+            text: "Plays like the computer in the original game.".into(),
+            levels: vec!["classic".into()],
+            cheats: own.cheats_at(CLASSIC_LEVEL).into_iter().map(|c| (1, c)).collect(),
+            ..own
         })
     }
 }

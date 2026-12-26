@@ -347,16 +347,21 @@ impl Game {
         Some(id)
     }
 
+    /// Nothing grows or stands on a cell any more.
+    fn clear_cell(&mut self, i: usize) {
+        if self.world.deco[i] != 0 {
+            self.world.deco[i] = 0;
+            self.world.deco_version += 1;
+            self.world.note_ground(i); // an object on water blocks ships
+        }
+    }
+
     /// Footprint flags for a site or building.
     pub(crate) fn mark_footprint(&mut self, info: &BuildingInfo, at: Pos, id: Id) {
         for c in cells(info, &info.footprint, at) {
             let i = self.world.idx(c);
             self.world.flags[i] |= flag::BUILDING;
-            if self.world.deco[i] != 0 {
-                self.world.deco[i] = 0;
-                self.world.deco_version += 1;
-                self.world.note_ground(i); // an object on water blocks ships
-            }
+            self.clear_cell(i);
         }
         let hot = self.world.idx(at);
         self.world.map_obj[hot] = id;
@@ -557,6 +562,13 @@ impl Game {
                 // block the building's cells once nobody stands there
                 if info.house_kind == house::MILITARY {
                     block.push(at.offset(info.door.0, info.door.1));
+                }
+                // (a geologist who was at work here puts up his sign all the same, and then
+                // nobody builds until it is gone, half an hour later)
+                if self.tweaks.small_repairs {
+                    for &c in &block {
+                        self.clear_cell(self.world.idx(c));
+                    }
                 }
                 for &c in &block {
                     let o = self.world.map_obj[self.world.idx(c)];

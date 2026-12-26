@@ -81,6 +81,9 @@ fn shared_or_personal() {
         "big_selection",
         "make_way",
         "sturdy_computers",
+        "computer_towers",
+        "computer_pioneers",
+        "computer_provoked",
         "dark_tribe",
         "archers_retreat",
         "leader_for_all",
@@ -507,7 +510,8 @@ fn peoples() {
 #[test]
 fn groups_of_the_settings() {
     for g in GROUPS {
-        let lines: Vec<&str> = g.first.iter().flat_map(|part| part.1).copied().collect();
+        // (what is still being tried out is only seen by those who ask for it)
+        let lines: Vec<&str> = g.first.iter().flat_map(|part| part.1).copied().filter(|key| !wusel_options::EXPERIMENTAL.contains(key)).collect();
         assert!((1..=14).contains(&lines.len()), "{}: {lines:?}", g.name);
         let keys: Vec<&str> = g.keys().chain(g.more.iter().copied()).collect();
         for (n, key) in keys.iter().enumerate() {
