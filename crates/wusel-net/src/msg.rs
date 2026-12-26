@@ -23,7 +23,7 @@ use wusel_match::setup::{Setup, Wish};
 use wusel_match::starts::No;
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL: u32 = 21;
+pub const PROTOCOL: u32 = 22;
 /// The oldest protocol whose messages can still be understood, and that understands ours.
 pub const OLDEST: u32 = 19;
 

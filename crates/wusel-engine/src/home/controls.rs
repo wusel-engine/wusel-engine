@@ -24,6 +24,8 @@ use wusel_menu::world::Control;
 
 /// Where pages listen to keys.
 const PAGES: [Context; 3] = [Context::Global, Context::Menu, Context::Text];
+/// The bar of the time is the same in all games.
+const PAST: Context = Context::Past;
 
 /// Games with matches of their own.
 const GAMES: [GameId; 4] = [GameId::S2, GameId::S3, GameId::S4, GameId::Wl];
@@ -73,7 +75,7 @@ impl Set {
     }
 
     fn pages(changes: &Controls) -> Self {
-        Self::new("all", "keys-pages", Actions::new(), of_pages(changes), |i| PAGES.contains(&i.context))
+        Self::new("all", "keys-pages", Actions::new(), of_pages(changes), |i| PAGES.contains(&i.context) || i.context == PAST)
     }
 
     fn s2(changes: &Controls, layout: Layout) -> Self {
@@ -200,6 +202,7 @@ impl Set {
         match info.group {
             "s3-place" => "keys-s3-place",
             "s4-place" => "keys-s4-place",
+            _ if info.context == PAST => "keys-past",
             _ => self.group,
         }
     }
@@ -298,7 +301,15 @@ fn written(c: &Chord, labels: &Labels, pad: PadKind) -> String {
 
 /// Texts of options with the names of keys in them.
 pub(super) fn speaks_of_keys(key: &str) -> bool {
-    const OPTIONS: [&str; 6] = ["opt-fullscreen-key-", "opt-look-switch-", "opt-match-settings-", "opt-chains-button-", "opt-help-button-", "opt-building-places-"];
+    const OPTIONS: [&str; 7] = [
+        "opt-fullscreen-key-",
+        "opt-look-switch-",
+        "opt-match-settings-",
+        "opt-chains-button-",
+        "opt-help-button-",
+        "opt-report-button-",
+        "opt-building-places-",
+    ];
     OPTIONS.iter().any(|k| key.starts_with(k))
 }
 
@@ -575,6 +586,23 @@ mod tests {
 
     fn chord(s: &str) -> Chord {
         Chord::parse(s).unwrap()
+    }
+
+    /// Whatever names a key in its text is told which one it is.
+    #[test]
+    fn texts_get_their_keys() {
+        let known = labels_of(&Set::of_games(&Controls::default(), Layout::default(), &GAMES));
+        let mut found = 0;
+        for (language, text) in crate::tr::CATALOGS {
+            for line in text.lines().filter(|l| l.starts_with("opt-")) {
+                let Some((id, words)) = line.split_once(" = ") else { continue };
+                if known.iter().any(|(name, _)| words.contains(&format!("{{ ${name} }}"))) {
+                    assert!(speaks_of_keys(id), "{language}: {id}");
+                    found += 1;
+                }
+            }
+        }
+        assert!(found > 0);
     }
 
     #[test]
