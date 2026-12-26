@@ -82,9 +82,10 @@ impl Menu {
                     }));
                     Person { id: self.id(&format!("line:{}", s.name)), seat: None, who: Who::Nobody, cells }
                 };
-                p = p.with("people", Body::People(People { id: self.id("compared"), columns, rows: lines.iter().map(person).collect() }));
+                let table = People { id: self.id("compared"), columns, rows: lines.iter().map(person).collect() };
                 let first = items.chosen.map(|n| items.items[n].id).unwrap_or_default();
-                p = p.with("list", Body::Items(items)).first(first);
+                // (the list on the same side as on the page before)
+                p = p.with("list", Body::Items(items)).with("people", Body::People(table)).first(first);
             }
             None => p = p.with("story", self.empty("no-hits", "no-hits-text")),
         }
