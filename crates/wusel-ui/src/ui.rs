@@ -9,7 +9,7 @@ use crate::{
     focus,
     geom::{DIRS, Dir, Rect},
     node::*,
-    packed::Picture,
+    packed::{self, Picture},
     page::{BACK, Body, EMPTY, Page, Rank, Told},
     scene::{self, Cover, Drawn, Point, Scene},
     paint::{Asks, Held, Here, Painted, Painter, Typed, token_reach},
@@ -3129,7 +3129,10 @@ impl Ui {
         if stirred | self.art.tidy(now, left) {
             self.stir();
         }
-        for pic in self.art.packed.tidy(self.art.shown.iter(), now, self.screen.touch) {
+        // (and where a page needs more large ones than that, those the look draws itself wait packed sooner)
+        let own = packed::kept(self.screen.touch);
+        let own = own.saturating_sub(self.art.files.bytes().saturating_sub(most)).max(own / 4);
+        for pic in self.art.packed.tidy(self.art.shown.iter(), now, own) {
             self.art.files.change(files::Change::Remove(pic));
         }
         self.ready_all();

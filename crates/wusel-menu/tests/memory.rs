@@ -46,19 +46,20 @@ fn a_walk_through_all_pages() {
             d.patient = true;
             wear_all(&mut d, look, "en");
             d.plug_pad(1);
-            let mut most = 0;
+            let mut most = (0, "");
             for kind in KINDS.into_iter().filter(|k| *k != "mind") {
                 d.show(kind);
                 for button in [B::Down, B::Down, B::Right, B::Down, B::Down] {
                     d.push(1, button);
                     d.wait(0.6);
                 }
-                most = most.max(d.ui.memory().all());
+                most = most.max((d.ui.memory().all(), kind));
             }
             let limit = if screen.touch { ALL_PHONE } else { ALL };
-            println!("{size} {look}: {} MB, {:?}", most / MB, d.ui.memory());
+            let (most, page) = most;
+            println!("{size} {look}: {} MB on {page}, at the end {:?}", most / MB, d.ui.memory());
             if most > limit {
-                wrong.push(format!("{size} {look}: {} MB", most / MB));
+                wrong.push(format!("{size} {look}: {} MB on {page}", most / MB));
             }
         }
     }

@@ -20,6 +20,10 @@ pub const SMALL: u32 = 160;
 const KEPT: usize = 48 << 20;
 const KEPT_PHONE: usize = 24 << 20;
 
+pub fn kept(phone: bool) -> usize {
+    if phone { KEPT_PHONE } else { KEPT }
+}
+
 /// A picture made ready for the card, with all its smaller versions, and packed.
 /// Any thread can do that, and it can be kept on the disk (`levels`).
 #[derive(Clone, Debug, PartialEq)]
@@ -140,14 +144,13 @@ impl Packed {
     }
 
     /// Which leave the card because nobody has looked at them for the longest time
-    /// and there are too many. `shown`: what is to be seen now.
-    pub fn tidy<'a>(&mut self, shown: impl Iterator<Item = &'a Pic>, now: f64, phone: bool) -> Vec<Pic> {
+    /// and all are more than `most` bytes. `shown`: what is to be seen now.
+    pub fn tidy<'a>(&mut self, shown: impl Iterator<Item = &'a Pic>, now: f64, most: usize) -> Vec<Pic> {
         for pic in shown {
             if let Some(seen) = self.0.get_mut(pic).and_then(|o| o.seen.as_mut()) {
                 *seen = now;
             }
         }
-        let most = if phone { KEPT_PHONE } else { KEPT };
         let mut all = self.bytes().0;
         let mut gone = Vec::new();
         while all > most {
@@ -222,7 +225,7 @@ mod tests {
         let mut gone = Vec::new();
         for n in 1..9 {
             let now = n as f64 * 2.0;
-            gone.extend(p.tidy([pic(n - 1)].iter(), now, true));
+            gone.extend(p.tidy([pic(n - 1)].iter(), now, kept(true)));
             assert_eq!(p.show([pic(n)].iter(), now).len(), 1, "{n}");
         }
         assert_eq!(gone[..3], [pic(0), pic(1), pic(2)]);
