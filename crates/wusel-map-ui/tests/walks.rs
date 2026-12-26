@@ -707,3 +707,72 @@ fn ways_out() {
     p.until(|p| p.out.iter().any(|o| matches!(o, Out::Leave)));
     assert!(p.out.iter().any(|o| matches!(o, Out::Saved(_))) && p.desk.is_saved());
 }
+
+fn source(p: &Person) -> String {
+    p.desk.doc().info().script.as_ref().map(|s| s.source.clone()).unwrap_or_default()
+}
+
+/// A rule without a word of code, and what becomes of it in the text.
+#[test]
+fn a_rule_for_the_map() {
+    let mut p = walk("rules", Game::S4, 64);
+    tab(&mut p, "Script");
+    p.choose(id("script-rules"), 0);
+    p.click(id("script-new-rule"));
+    assert!(p.has("sentence:0:0") && p.has("sentence:1:0"), "{:?}", p.texts());
+    // another sentence
+    p.choose(id("script-more-does"), 0);
+    p.click(id("script-take"));
+    assert!(p.has("sentence:1:1"), "{:?}", p.texts());
+    p.key(Key::Escape);
+    p.wait(0.3);
+    assert!(p.has("rule:0"), "{:?}", p.texts());
+    p.key(Key::Escape);
+    p.wait(0.3);
+    let text = source(&p);
+    assert!(text.starts_with("rule{") && text.matches("\"say\", players, \"Hello!\"").count() == 2, "{text}");
+    assert!(wusel_match::script::check::check(&text, &[]).is_empty(), "{text}");
+    // one step takes all of it away, and nothing is left in the map
+    p.key(Key::Escape);
+    p.wait(0.3);
+    p.ctrl(Key::KeyZ);
+    assert_eq!(source(&p), "");
+}
+
+/// Writing with the keyboard: letters, words from the list, a mistake, steps back, and another map.
+#[test]
+fn a_script_is_written() {
+    let mut p = walk("script", Game::S4, 64);
+    tab(&mut p, "Script");
+    p.choose(id("script-text"), 0);
+    p.write("-- one");
+    p.key(Key::Enter);
+    // the keys of the tools are letters here
+    p.key(Key::Digit2);
+    p.write("play");
+    p.wait(0.2);
+    p.key(Key::Enter);
+    p.write(":say(\"hi\"");
+    p.wait(1.0);
+    assert!(p.reads("Line 2"), "no mistake is told: {:?}", p.texts());
+    p.write(")");
+    p.wait(1.0);
+    assert!(!p.reads("Line 2"), "{:?}", p.texts());
+    assert!(!p.desk.is_saved());
+    // what is written is there before the page is closed
+    p.ctrl(Key::KeyS);
+    p.until(|p| p.out.iter().any(|o| matches!(o, Out::Saved(_))));
+    let text = source(&p);
+    assert!(text.starts_with("-- one\nplay") && text.ends_with(":say(\"hi\")"), "{text}");
+    assert!(p.desk.is_saved());
+    p.ctrl(Key::KeyA);
+    p.ctrl(Key::KeyC);
+    assert!(p.out.iter().any(|o| matches!(o, Out::Copy(t) if *t == text)));
+    p.key(Key::Delete);
+    p.ctrl(Key::KeyZ);
+    // another map does not get the script of this one
+    p.write("x");
+    p.desk.open(island(Game::S3, 64), None);
+    p.wait(0.5);
+    assert!(p.desk.doc().info().script.is_none());
+}

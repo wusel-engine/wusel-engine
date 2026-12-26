@@ -525,6 +525,8 @@ impl Desk {
     /// Another map in the same window. The map before is gone: ask first (`is_saved`).
     pub fn open(&mut self, doc: Document, file: Option<PathBuf>) {
         self.close_all();
+        // (or it would be kept in the other map)
+        self.writing = None;
         self.canvas = (self.make_canvas)(&doc);
         // other pictures under the same names
         self.maps += 1;

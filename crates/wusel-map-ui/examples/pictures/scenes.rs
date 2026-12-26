@@ -10,15 +10,50 @@ use wusel_input::{
 use wusel_mapgen::Recipe;
 use wusel_ui::node::id;
 
-pub const SCENES: [&str; 33] = [
+pub const SCENES: [&str; 42] = [
     "ground", "height", "nature", "resources", "starts", "things", "areas", "select", "paste", "wheel", "pad", "layer", "more", "layers",
     "symmetry", "leave", "map", "players", "check", "fair", "whole", "file", "random", "tribe", "drawer", "mirrored",
     "sheet", "sketch", "sketch-starts", "sketch-tools", "sketch-wheel", "sketch-mirror", "four",
+    "script", "rules-none", "rules", "rule", "sentence", "script-words", "script-events", "script-text", "script-line",
 ];
 
 /// Only for pictures: somebody is just drawing, and what comes of it.
 #[allow(dead_code)]
 pub const MORE: [&str; 2] = ["drawing", "drawn"];
+
+/// Where these tabs are on the page of the map.
+const SCRIPT: usize = 5;
+const FILE: usize = 6;
+
+/// A script with rules, some lines by hand and a mistake.
+pub const TEXT: &str = r#"-- The mill gives wood to whoever holds it.
+local paid = 0
+
+rule{
+  name = "Hold the mill",
+  when = {
+    { "soldiers", player(1), ">=", 5 },
+    { "time", ">", 10 },
+  },
+  does = {
+    { "give", player(1), "board", 20 },
+    { "say", players, "The mill is ours!" },
+  },
+  times = 3,
+}
+
+rule{
+  on = "building_lost",
+  does = { { "give", "player", "stone", 5 } },
+}
+
+every(60, function()
+  if paid < 5 then
+    paid = payd + 1
+    players:say("Minute " .. paid)
+  end
+end)
+"#;
 
 /// Brings the editor to where the picture is taken.
 pub fn walk(p: &mut Person, scene: &str) {
@@ -47,7 +82,7 @@ pub fn walk(p: &mut Person, scene: &str) {
     let tab = |p: &mut Person, n: usize| {
         p.click(id("menu"));
         // the last one comes first; a row of tabs may be longer than the screen
-        for _ in 0..(n + 1) % 6 {
+        for _ in 0..(n + 1) % 7 {
             p.key(Key::Tab);
             p.wait(0.3);
         }
@@ -116,7 +151,7 @@ pub fn walk(p: &mut Person, scene: &str) {
         "leave" => {
             let (a, b) = (p.land(0.05, 0.0), p.land(0.25, 0.1));
             p.drag(MouseButton::Left, a, b);
-            tab(p, 5);
+            tab(p, FILE);
             p.choose(id("leave"), 0);
         }
         "map" => tab(p, 0),
@@ -124,7 +159,8 @@ pub fn walk(p: &mut Person, scene: &str) {
         "check" => tab(p, 2),
         "fair" => tab(p, 3),
         "whole" => tab(p, 4),
-        "file" => tab(p, 5),
+        "file" => tab(p, FILE),
+        "script" => tab(p, SCRIPT),
         "tribe" => {
             tab(p, 1);
             // (nobody chooses where there is only one)
@@ -137,18 +173,18 @@ pub fn walk(p: &mut Person, scene: &str) {
                 let small = recipe(p);
                 p.desk.set_recipe(small);
             }
-            tab(p, 5);
+            tab(p, FILE);
             p.choose(id("random"), 0);
             ready(p);
             assert!(p.has("presets") || p.has("take-map"), "no page for random maps: {:?}", p.texts());
         }
         "sheet" => {
-            tab(p, 5);
+            tab(p, FILE);
             p.choose(id("sketch"), 0);
             assert!(p.place_of(id("sketch-make").at(1)).is_some(), "no sheet: {:?}", p.texts());
         }
         "drawing" | "drawn" => {
-            tab(p, 5);
+            tab(p, FILE);
             p.choose(id("sketch"), 0);
             draw_a_land(p, small);
             if scene == "drawn" {
@@ -217,6 +253,45 @@ pub fn walk(p: &mut Person, scene: &str) {
         "drawer" => {
             if small {
                 p.click(id("tools"));
+            }
+        }
+        "rules-none" => {
+            tab(p, SCRIPT);
+            p.choose(id("script-rules"), 0);
+        }
+        "rules" | "rule" | "sentence" | "script-words" | "script-events" | "script-text" | "script-line" => {
+            p.desk.set_script(TEXT);
+            tab(p, SCRIPT);
+            if scene.starts_with("script-t") || scene == "script-line" {
+                p.choose(id("script-text"), 0);
+                if scene == "script-line" {
+                    // (whoever has a keyboard needs no field for one line)
+                    if p.has("script-line") {
+                        p.choose(id("script-line"), 0);
+                    }
+                    p.wait(0.5);
+                    return;
+                }
+                // to the end of a word, for the list of words
+                p.ctrl(Key::End);
+                p.write("pla");
+                p.wait(1.0);
+                return;
+            }
+            p.choose(id("script-rules"), 0);
+            if scene == "rules" {
+                return p.wait(0.5);
+            }
+            p.choose(id("rule:0"), 0);
+            match scene {
+                "script-events" => p.choose(id("script-on"), 0),
+                "sentence" | "script-words" => {
+                    p.choose(id("sentence:0:0"), 0);
+                    if scene == "script-words" {
+                        p.choose(id("script-what"), 0);
+                    }
+                }
+                _ => {}
             }
         }
         _ => {}

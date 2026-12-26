@@ -141,11 +141,15 @@ impl Desk {
         }
         w.kept = w.text.turn();
         let source = w.text.text().to_string();
+        self.set_script(&source);
+    }
+
+    /// Another script for the map, as one step; without a word in it there is none.
+    pub fn set_script(&mut self, source: &str) {
         let old = own_script(self.ed.doc()).map(|s| s.source.as_str()).unwrap_or_default();
         if old != source {
-            let game = self.ed.doc().ground();
-            let is_gone = source.trim().is_empty();
-            self.ed.edit_info("script", |i| i.script = (!is_gone).then(|| Script { game, language: Script::OWN.into(), source }));
+            let script = Script { game: self.ed.doc().ground(), language: Script::OWN.into(), source: source.into() };
+            self.ed.edit_info("script", |i| i.script = (!source.trim().is_empty()).then_some(script));
         }
     }
 
