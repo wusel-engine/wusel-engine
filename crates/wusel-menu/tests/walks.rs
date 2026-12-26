@@ -1136,7 +1136,7 @@ fn a_few_options_and_all_of_them() {
     assert_eq!(entries(&d), few);
     assert_eq!(chosen_tab(&d), ("General".into(), 4));
     // the others come below that line, and go again
-    let more = ["head:Program", "opt:crashes", "install", "keep-beside", "first-day", "head:Picture", "opt:shadows", "head:Sound", "opt:voices"];
+    let more = ["head:Program", "opt:crashes", "install", "keep-beside", "edition", "first-day", "head:Picture", "opt:shadows", "head:Sound", "opt:voices"];
     let page = d.menu.shown();
     let Some(Body::Options(all)) = page.part("main") else { panic!("no options") };
     assert_eq!(all.last().map(|e| &*e.name), Some("Expert options (7)"));

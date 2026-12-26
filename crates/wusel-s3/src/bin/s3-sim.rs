@@ -18,6 +18,7 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 use wusel_formats_s3::map::MapFile;
 use wusel_s3::arena::BuildingId;
+use wusel_s3::ground::Crop;
 use wusel_s3::kinds::{Good, People};
 use wusel_s3::load::{Setup, start};
 use wusel_s3::battle;
@@ -201,6 +202,12 @@ fn summary(state: &mut State) {
             let (kind, at) = (b.kind.name(), b.pos.xy());
             println!("  site: {kind} at {at:?}, {:?}, priority {:?}, missing {missing:?}", b.phase, b.priority);
         }
+        // (they do not grow: with none left, every site stands still)
+        let stones = state.with(|w| {
+            let places = (0..w.g.size().0 * w.g.size().1).map(|tile| w.place(tile as usize));
+            places.filter(|&p| w.g.can_harvest(p, Crop::Stone) && w.owner(p) == Some(player)).count()
+        });
+        println!("  stones on its land: {}", stones.unwrap_or(0));
         println!("  idle: {}", if idle.is_empty() { "nobody".into() } else { idle.join(", ") });
     }
 }

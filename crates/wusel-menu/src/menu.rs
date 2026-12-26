@@ -879,8 +879,9 @@ impl Menu {
                 "book" => self.look_by_steps("book", ui.points(seat), &["book:"], name),
                 // (there a click leads on at once: what it is about is told before)
                 "campaigns" | "preset" => self.look(kind, name),
-                // whoever points passes others on the way: only a click shows another one
-                _ => self.look(kind, if ui.points(seat) { "" } else { name }),
+                // whoever points passes others on the way: only a click shows another one (how they came here
+                // counts, not whose buttons are shown: those change only after the mouse has gone a little way)
+                _ => self.look(kind, if ui.steps(seat) { name } else { "" }),
             };
             if changed || chosen {
                 if kind == "maps" {
