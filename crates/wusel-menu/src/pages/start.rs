@@ -127,6 +127,9 @@ impl Menu {
         if !w.have().is_empty() {
             all.push(way("chains", Sign::House));
         }
+        if self.has_book() {
+            all.push(way("book", Sign::Ask));
+        }
         if !w.honours.is_empty() {
             all.push(way("honours", Sign::Star));
         }

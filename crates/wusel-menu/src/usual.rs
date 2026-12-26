@@ -835,6 +835,8 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<
         let (one, other) = match corner {
             // (of a picture of everything as much as possible, and of a list no wider lines than needed)
             _ if room.is_fine() && &*page.kind == "chains" => (Len::Fill(1.0), Len::Units(540.0)),
+            // (a short list, and much to read)
+            _ if &*page.kind == "book" => (Len::Fill(1.0), Len::Fill(1.8)),
             _ if room.is_fine() => (Len::Fill(1.0), Len::Fill(1.0)),
             Some(Len::Units(w)) if w > (room.w - 28.0) / 3.1 => (Len::Fill(1.0), Len::Units(w)),
             _ => (Len::Fill(2.1), Len::Fill(1.0)),

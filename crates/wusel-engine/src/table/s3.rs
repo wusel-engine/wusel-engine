@@ -222,7 +222,8 @@ impl Screen {
                 return None;
             }
             s3::Out::Settings => Out::Settings,
-            s3::Out::Chains { player, house, area, beside } => Out::Chains { player: player + 1, house, area, beside },
+            s3::Out::Chains { seat, player, house, area, beside } => Out::Chains { seat, player: player + 1, house, area, beside },
+            s3::Out::Covered { seat, done } => Out::Covered(seat, done),
             s3::Out::Help(asked) => Out::Help(asked),
             s3::Out::SwitchLook => Out::SwitchLook,
             s3::Out::Fullscreen => Out::Fullscreen,
@@ -526,6 +527,14 @@ impl Table for Screen {
 
     fn pointers(&self, m: &Match) -> Vec<(Sign, (f32, f32))> {
         m.s3().map_or_else(Vec::new, |state| self.table.pointers(state))
+    }
+
+    fn house(&self, m: &Match, seat: usize) -> Option<(String, [f32; 4])> {
+        self.table.house(m.s3()?, seat)
+    }
+
+    fn lay_over(&mut self, seat: usize, at: Option<[f32; 4]>) {
+        self.table.lay_over(seat, at);
     }
 
     fn is_typing(&self) -> bool {

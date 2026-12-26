@@ -84,10 +84,19 @@ impl MapList {
         if let Err(e) = thread {
             log::error!("no thread for the map list: {e}");
         }
+        Self::of(events, stop, false)
+    }
+
+    /// For whoever shows no maps: complete at once, and nothing is read.
+    pub fn none() -> Self {
+        Self::of(channel().1, Arc::default(), true)
+    }
+
+    fn of(events: Receiver<Event>, stop: Arc<AtomicBool>, done: bool) -> Self {
         MapList {
             maps: Vec::new(),
             broken: Vec::new(),
-            done: false,
+            done,
             stats: Stats::default(),
             by_path: HashMap::new(),
             events,

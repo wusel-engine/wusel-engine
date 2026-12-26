@@ -67,6 +67,11 @@ impl Letters {
         }
     }
 
+    /// Read those that nearly every page has.
+    pub fn usual(&self) {
+        self.want([self.lookup_glyph_index('a')].into_iter());
+    }
+
     fn load(&self, letters: &[u16]) {
         let read = &mut *self.read.borrow_mut();
         let mut all = letters.to_vec();
@@ -147,7 +152,7 @@ mod tests {
             let bytes = std::fs::read(format!("{}/../../assets/fonts/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap();
             let whole = Font::from_bytes(&bytes[..], FontSettings::default()).unwrap();
             let some = Letters::new(bytes.into()).unwrap();
-            some.want([some.lookup_glyph_index('a')].into_iter());
+            some.usual();
             let few = some.count();
             assert!(few < 500, "{name}: {few}");
             for text in ["Wusel Engine 0123", "Ёжик, Ǆ — „ﬁ“", "定居者的新海岸", "定居者有木材", "→ ∞ 漫长的冬天过后"] {

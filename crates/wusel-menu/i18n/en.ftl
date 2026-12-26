@@ -1260,6 +1260,10 @@ page-chain-tool-of = Tool for
 page-chain-builds = Buildings are made of it.
 
 # All help over a match
+page-book = How it works
+page-book-help = How each game works: goods and transport, food and mines, soldiers, trade and more.
+page-book-see = More about this
+page-book-language = en
 page-help = Help
 page-help-none = Nothing to look up yet
 page-help-none-text = This page is there during a match.

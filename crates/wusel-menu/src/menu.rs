@@ -74,10 +74,10 @@ pub struct Menu {
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 46] = [
+pub const KINDS: [&str; 47] = [
     "start", "extras", "games", "campaigns", "campaign", "free", "starts", "repeat", "modes", "maps", "library", "generator", "map-key", "symmetry", "online", "ranked", "saves", "replays",
     "options", "topic", "first-day", "preset", "presets", "numbers", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits",
-    "news", "welcome", "loading", "result", "minds", "mind", "help", "plans", "sources", "own-copies", "edition", "setup", "players", "report",
+    "news", "welcome", "loading", "result", "minds", "mind", "help", "plans", "sources", "own-copies", "edition", "setup", "players", "report", "book",
 ];
 
 /// The page below what stands beside a window of a match ([`Menu::open_house`]): nothing is on it.
@@ -340,7 +340,7 @@ impl Menu {
             self.returned();
             return self.refresh(ui);
         }
-        if let Some(under) = self.stack.last() {
+        if let Some(under) = self.stack.last().filter(|k| ui.is_open(**k)) {
             // what is seen while it goes is as new as what comes
             let page = self.build(under);
             ui.set(*under, page);
@@ -366,6 +366,11 @@ impl Menu {
         self.open(ui, "mind");
     }
 
+    /// The start page is below what opens next, but nobody will see it: it is not even made.
+    pub fn begin_unseen(&mut self) {
+        self.stack = vec!["start"];
+    }
+
     /// Back to the start page, from anywhere.
     pub fn home(&mut self, ui: &mut Ui) {
         self.open(ui, "start");
@@ -382,6 +387,7 @@ impl Menu {
             "generator" | "symmetry" => self.start_generator(),
             "map-key" => self.start_key(),
             "chains" => self.ask_economy(),
+            "book" => self.ask_houses(),
             "own-copies" => self.out(Out::Own(OwnStep::Look)),
             "edition" => self.out(Out::Edition(EditionStep::Look)),
             "online" => self.out(Out::Look(true)),
@@ -532,6 +538,7 @@ impl Menu {
             "chains" => self.chains(),
             BESIDE => Page::new(BESIDE, BESIDE, ""),
             "help" => self.help_page(),
+            "book" => self.book_page(),
             "controls" => self.controls(),
             "files" => self.files(),
             "people" => self.people(),
@@ -838,8 +845,9 @@ impl Menu {
             // buttons beside the list take what is shown (somebody with a mouse passes others on the way there)
             let chosen = ui.steps(seat) && matches!(kind, "maps" | "campaign" | "saves" | "replays" | "library" | "editor" | "presets" | "plans") && self.pick_row(kind, name);
             let changed = match kind {
-                "chains" => self.look_at_chains(ui.points(seat), name),
-                "help" => self.look_at_help(ui.points(seat), name),
+                "chains" => self.look_by_steps("chains", ui.points(seat), &["house:", "thing:"], name),
+                "help" => self.look_by_steps("help", ui.points(seat), &["look:"], name),
+                "book" => self.look_by_steps("book", ui.points(seat), &["book:"], name),
                 _ => self.look(kind, name),
             };
             if changed || chosen {
@@ -883,6 +891,7 @@ impl Menu {
             "numbers" => self.on_numbers(ui, e, name),
             "chains" => self.on_chains(ui, e, name),
             "help" => self.on_help(ui, e, name),
+            "book" => self.on_book(ui, e, name),
             "controls" => self.on_controls(ui, e, name),
             "files" => self.on_files(ui, e, name),
             "own-copies" => self.on_own_copies(ui, e, name),

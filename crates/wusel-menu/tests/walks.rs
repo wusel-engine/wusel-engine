@@ -3298,6 +3298,8 @@ fn beside_a_house_in_a_match() {
         let before = d.menu.page().to_string();
         let panel = wusel_ui::geom::Rect::new(0.0, 200.0, 210.0, 400.0);
         let open = |d: &mut Desk| {
+            // (in the match nobody makes a first page below it)
+            d.unmade();
             d.menu.open_house(&mut d.ui, "MILL", panel);
             d.wait(0.5);
             assert!(d.ui.is_open("house"));
@@ -3311,18 +3313,96 @@ fn beside_a_house_in_a_match() {
         assert!(d.at("search").is_none() && d.at("house:SAWMILL").is_none(), "nothing else");
         let (x, _) = d.at("go:thing:good:FLOUR").expect("what it makes");
         assert!(x > panel.x + panel.w, "beside the panel, not over it: {x}");
+        // the match goes on, and somebody chooses another building whose panel is elsewhere
+        let at = d.menu.house_window(&d.ui).expect("where it is");
+        let lower = wusel_ui::geom::Rect::new(panel.x, panel.y + 60.0, panel.w, panel.h - 60.0);
+        assert!(d.menu.follow_house(&mut d.ui, Some("BAKER"), lower));
+        d.wait(0.1);
+        assert!(d.reads("Baker") && d.at("go:thing:good:BREAD").is_some(), "{:?}", d.texts());
+        assert!(d.menu.house_window(&d.ui).expect("it stays").y >= at.y);
+        assert!(!d.menu.follow_house(&mut d.ui, Some("NO_SUCH_HOUSE"), panel) && d.ui.is_open("house"));
+        assert!(d.menu.follow_house(&mut d.ui, Some("MILL"), panel));
+        assert!(d.menu.follow_house(&mut d.ui, None, panel));
+        d.wait(0.1);
+        assert_eq!(d.menu.house_window(&d.ui), Some(at), "as before");
         // a good leads on in the same window
         d.click("go:thing:good:FLOUR");
         assert!(d.reads("Made by") && d.ui.is_open("house"));
         d.click_at((screen.w - 5.0, screen.h - 5.0), 0.0);
         d.wait(0.5);
         assert_eq!(d.menu.page(), before, "a click beside it closes it");
+        assert!(!d.ui.is_open("start"));
         open(&mut d);
         d.click("all-chains");
         d.wait(0.5);
         assert_eq!(d.menu.page(), "chains");
         assert!(!d.ui.is_open("house"));
         assert_eq!(d.ui.focused(0).unwrap().id, "house:MILL".into());
+    }
+}
+
+// ---- how the games work ----
+
+/// From the menu; one chapter leads to another, and the search finds what is in them.
+#[test]
+fn chapter_by_chapter() {
+    let mut d = desk(sample::full());
+    d.click("extras");
+    d.wait(0.5);
+    d.click("book");
+    d.wait(0.5);
+    assert_eq!(d.menu.page(), "book");
+    assert!(d.reads("The first ten minutes"), "{:?}", d.texts());
+    d.click("book:s4.mines");
+    assert!(d.reads("Coal and stone: bread"), "{:?}", d.texts());
+    d.click("go:book:s4.food");
+    assert!(d.reads("How many of each") && !d.reads("Coal and stone: bread"), "{:?}", d.texts());
+    assert!(stands_on(&mut d, "book:s4.food"));
+    d.say("search", What::Text("geologists".into()));
+    // (what is called that would come first)
+    assert!(d.row("book:s4.special").is_some() && d.row("book:s4.ships").is_none());
+    d.say("search", What::Text("nothing is called that".into()));
+    assert!(d.reads("Nothing found"));
+}
+
+/// The first person is at this, or at the row of this name.
+fn stands_on(d: &mut Desk, name: &str) -> bool {
+    let row = d.row(name).map(|(list, n, _)| (list, n));
+    d.ui.focused(0).is_some_and(|s| s.id == name.into() || row == Some((s.id, s.index)))
+}
+
+/// With a controller: through the list, across to what the chapter leads to, and there.
+#[test]
+fn chapters_with_a_controller() {
+    for screen in [HD, HD.nearby(), Screen::new(1280.0, 800.0)] {
+        let mut d = Desk::new("paper", "en", screen, sample::full());
+        d.plug_pad(1);
+        d.show("book");
+        for _ in 0..20 {
+            if stands_on(&mut d, "book:s4.mines") {
+                break;
+            }
+            d.push(1, B::Down);
+        }
+        d.wait(0.3);
+        assert!(d.reads("Coal and stone: bread"), "{screen:?}: {:?}", d.texts());
+        // (the chapter is longer than the page: its ways are far below)
+        d.push(1, B::Right);
+        for _ in 0..40 {
+            if stands_on(&mut d, "go:book:s4.food") {
+                break;
+            }
+            let before = d.ui.focused(0);
+            d.push(1, B::Down);
+            if d.ui.focused(0) == before {
+                d.push(1, B::Right);
+            }
+        }
+        assert!(stands_on(&mut d, "go:book:s4.food"), "{screen:?}");
+        d.push(1, B::South);
+        d.wait(0.3);
+        assert!(d.reads("How many of each"), "{:?}", d.texts());
+        assert!(stands_on(&mut d, "book:s4.food"));
     }
 }
 
@@ -3380,6 +3460,16 @@ fn one_search_for_all_help() {
     assert!(d.row("look:key:s4:control-0").is_some() && d.row("look:house:SAWMILL").is_none(), "{:?}", d.texts());
     d.say("search", What::Text("tears down".into()));
     assert!(d.row("look:seen:2").is_some(), "{:?}", d.texts());
+    d.say("search", What::Text("mushroom farm".into()));
+    d.click("look:book:s4.dark");
+    assert!(d.reads("Against it"), "{:?}", d.texts());
+    d.click("to-book");
+    d.wait(0.3);
+    assert_eq!(d.menu.page(), "book");
+    assert!(d.reads("Against it"), "{:?}", d.texts());
+    d.say("", What::Back);
+    d.wait(0.3);
+    assert_eq!(d.menu.page(), "help");
     d.say("search", What::Text("nothing is called that".into()));
     assert!(d.reads("Nothing found"));
 }

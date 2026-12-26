@@ -1260,6 +1260,10 @@ page-chain-tool-of = Outil pour
 page-chain-builds = Sert à construire les bâtiments.
 
 # All help over a match
+page-book = Comment ça marche
+page-book-help = Le fonctionnement de chaque jeu : marchandises et transport, nourriture et mines, soldats, commerce, etc.
+page-book-see = En savoir plus
+page-book-language = fr
 page-help = Aide
 page-help-none = Rien à consulter pour l'instant
 page-help-none-text = Cette page est disponible pendant une partie.

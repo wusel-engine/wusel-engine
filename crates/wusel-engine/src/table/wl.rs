@@ -140,7 +140,8 @@ impl Screen {
                 if out == wl::Out::LoadNow { Out::Load(path) } else { Out::QuickLoad(path) }
             }
             wl::Out::Settings => Out::Settings,
-            wl::Out::Chains { player, house, area, beside } => Out::Chains { player, house, area, beside },
+            wl::Out::Chains { seat, player, house, area, beside } => Out::Chains { seat, player, house, area, beside },
+            wl::Out::Covered { seat, done } => Out::Covered(seat, done),
             wl::Out::Help(asked) => Out::Help(asked),
             wl::Out::SwitchLook => Out::SwitchLook,
             wl::Out::Fullscreen => Out::Fullscreen,
@@ -390,6 +391,14 @@ impl Table for Screen {
 
     fn pointers(&self, _m: &Match) -> Vec<(Sign, (f32, f32))> {
         self.table.pointers()
+    }
+
+    fn house(&self, m: &Match, seat: usize) -> Option<(String, [f32; 4])> {
+        self.table.house(m.wl()?, seat)
+    }
+
+    fn lay_over(&mut self, seat: usize, at: Option<[f32; 4]>) {
+        self.table.lay_over(seat, at);
     }
 
     fn is_typing(&self) -> bool {
