@@ -139,7 +139,8 @@ pub fn campaigns(mut files: Option<&mut Files>, language: Language) -> Vec<Campa
             title: get(row.title).unwrap_or(Text::own(format!("catalog-s4-{}", row.id))),
             story: None,
             tribe: (row.tribes.len() == 1).then(|| tribe(row.tribes.as_bytes()[0]).into()),
-            difficulties: vec![Difficulty::Easy, Difficulty::Normal],
+            // (the original has two; the third is ours)
+            difficulties: vec![Difficulty::Easy, Difficulty::Normal, Difficulty::Hard],
             missing: missing(&missions),
             missions,
             installed,
