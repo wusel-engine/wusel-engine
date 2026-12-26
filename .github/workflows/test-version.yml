@@ -1,0 +1,226 @@
+name: Test version
+
+# A version that is made to be tried, before the next finished one: only for whoever has chosen test
+# versions in the options. It is made by hand, by pushing to the branch `test` or with "Run workflow",
+# and never becomes the "latest" release. AGENTS.md, "Test versions", says what has to be right before.
+on:
+  push:
+    branches: [test]
+  workflow_dispatch:
+
+concurrency:
+  group: test-version
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # what players write on the page "Report a problem or an idea" goes there
+  WUSEL_REPORT_URL: https://warpzone.gg/api/v1
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      code: ${{ steps.v.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: v
+        run: |
+          v=$(.github/scripts/version.sh test "$GITHUB_RUN_NUMBER")
+          code=$(.github/scripts/version.sh test-code)
+          printf 'version=%s\ncode=%s\n' "$v" "$code" | tee -a "$GITHUB_OUTPUT"
+      - run: .github/scripts/release-notes.sh --test > notes.md && cat notes.md
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ steps.v.outputs.version }}
+        run: .github/scripts/history.sh "$V" notes.md > history.json && jq length history.json
+      - name: Savegames and messages of all versions stay readable
+        env:
+          FINAL: 1
+        run: .github/scripts/rules.sh kept
+      - uses: dtolnay/rust-toolchain@stable
+      - name: The rules
+        run: |
+          .github/scripts/rules.sh check
+          .github/scripts/rules.sh data > rules.txt && cat rules.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: notes
+          path: |
+            notes.md
+            history.json
+            rules.txt
+
+  linux:
+    needs: prepare
+    runs-on: ubuntu-latest
+    # an old base, so older distributions run the program too
+    container: ubuntu:22.04
+    env:
+      V: ${{ needs.prepare.outputs.version }}
+    steps:
+      - env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git build-essential cmake pkg-config libasound2-dev libudev-dev
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: notes
+      - run: curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+      - name: Build
+        run: |
+          . "$HOME/.cargo/env"
+          .github/scripts/set-version.sh "$V"
+          export WUSEL_HISTORY=history.json
+          cargo build --release -p wusel-engine
+      - name: Package
+        run: |
+          d=wusel-engine-$V-linux-x86_64
+          mkdir -p "$d"
+          cp target/release/wusel-engine "$d/"
+          cp LICENSE NOTICE.md packaging/README.txt "$d/"
+          cp assets/fonts/LICENSE "$d/LICENSE-fonts"
+          # (the same program: by this name it installs itself)
+          ln -s wusel-engine "$d/wusel-engine-setup"
+          tar -czf "$d.tar.gz" "$d"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          path: wusel-engine-*-linux-x86_64.tar.gz
+
+  # (whoever has the AppImage gets the next one that has one, if this fails)
+  appimage:
+    needs: [prepare, linux]
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 10
+    env:
+      V: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: linux
+      - name: Package and try
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-pil desktop-file-utils appstream libasound2t64 mesa-vulkan-drivers
+          tar -xzf "wusel-engine-$V-linux-x86_64.tar.gz"
+          CHECK=1 .github/scripts/appimage.sh "$V" "wusel-engine-$V-linux-x86_64/wusel-engine" image
+          .github/scripts/try-appimage.sh image/Wusel-Engine-x86_64.AppImage
+          mv image/Wusel-Engine-x86_64.AppImage "wusel-engine-$V-x86_64.AppImage"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: appimage
+          path: wusel-engine-*-x86_64.AppImage
+
+  windows:
+    needs: prepare
+    runs-on: windows-latest
+    env:
+      V: ${{ needs.prepare.outputs.version }}
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: notes
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build
+        shell: bash
+        run: |
+          .github/scripts/set-version.sh "$V"
+          export WUSEL_HISTORY=history.json
+          cargo build --release -p wusel-engine
+      - name: Package
+        shell: pwsh
+        run: |
+          $d = "wusel-engine-$env:V-windows-x86_64"
+          New-Item -ItemType Directory -Force $d | Out-Null
+          Copy-Item target/release/wusel-engine.exe, LICENSE, NOTICE.md $d
+          # (Windows line ends and a mark for UTF-8, for every editor)
+          $text = (Get-Content -Raw -Encoding utf8 packaging/README.txt) -replace "`r?`n", "`r`n"
+          Set-Content -NoNewline -Encoding utf8BOM -Path "$d/README.txt" -Value $text
+          Copy-Item assets/fonts/LICENSE "$d/LICENSE-fonts"
+          Compress-Archive -Path $d -DestinationPath "$d.zip"
+          # (the same program: by its name it knows that it is to install itself)
+          Copy-Item target/release/wusel-engine.exe "wusel-engine-$env:V-setup.exe"
+      - name: It installs, starts, updates and goes again on a clean Windows
+        shell: pwsh
+        run: .github/scripts/test-setup.ps1 "wusel-engine-$env:V-setup.exe" "$env:RUNNER_TEMP/pictures"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: |
+            wusel-engine-*-windows-x86_64.zip
+            wusel-engine-*-setup.exe
+
+  android:
+    needs: prepare
+    runs-on: ubuntu-latest
+    env:
+      V: ${{ needs.prepare.outputs.version }}
+      CODE: ${{ needs.prepare.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: notes
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Build
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            export ANDROID_KEYSTORE="$RUNNER_TEMP/release.keystore"
+          fi
+          .github/scripts/set-version.sh "$V"
+          export WUSEL_HISTORY=history.json
+          .github/scripts/build-apk.sh "$V" "$CODE" "wusel-engine-$V-android.apk"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android
+          path: wusel-engine-*-android.apk
+
+  publish:
+    # (with or without the AppImage)
+    if: ${{ !cancelled() && needs.linux.result == 'success' && needs.windows.result == 'success' && needs.android.result == 'success' }}
+    needs: [prepare, linux, appimage, windows, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      V: ${{ needs.prepare.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Release
+        run: |
+          cd dist
+          # (for programs: which rules it has)
+          { cat notes.md; echo; cat rules.txt; } > release.md
+          sha256sum wusel-engine-* | tee SHA256SUMS
+          # (what the updater of an older version shows in the player's language)
+          cp history.json whats-new.json
+          # (no lasting names: those lead to the latest finished one)
+          gh release create "v$V" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Wusel Engine $V (test version)" --notes-file release.md wusel-engine-* SHA256SUMS whats-new.json

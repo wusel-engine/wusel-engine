@@ -7,6 +7,9 @@
 # same as another, with `Changelog-drop: ` and its text (or how it begins).
 # The first release of a new major.minor (0.4, …) has notes
 # written by hand, if there are any: .github/release-notes/<major.minor>.md
+#   release-notes.sh --test
+# is for a version that is made to be tried (version.sh test): what came since the last version of any
+# kind. (The next finished release says all of it again: most people had no test versions.)
 #   release-notes.sh --missing [language …]
 # says instead which of these lines have no translation yet in
 # .github/release-notes/words/<language>.json (default: all languages there; history.sh says how
@@ -30,9 +33,12 @@ if [ "${1:-}" = --missing ]; then
   done
   exit 0
 fi
-last=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)
+test=; [ "${1:-}" != --test ] || test=1
+none=(--exclude 'v*-*')
+[ -z "$test" ] || none=()
+last=$(git describe --tags --abbrev=0 --match 'v*' "${none[@]}" 2>/dev/null || true)
 base=$("$here/version.sh"); base=${base%.*}
-if [ -f "$here/../release-notes/$base.md" ] && [[ "$last" != "v$base."* ]]; then
+if [ -z "$test" ] && [ -f "$here/../release-notes/$base.md" ] && [[ "$last" != "v$base."* ]]; then
   cat "$here/../release-notes/$base.md"
   exit 0
 fi
@@ -55,6 +61,7 @@ lines=$(git log "$range" --no-merges --format='%B%n' | awk '
       if (keep) print notes[i]
     }
   }')
+[ -z "$test" ] || printf '## Test version\n\n'
 if [ -z "$lines" ]; then
   # Warpzone wants at least eight words.
   echo "Small fixes and improvements inside the engine, nothing new to see this time."
