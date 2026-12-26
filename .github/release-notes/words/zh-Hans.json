@@ -471,5 +471,6 @@
  "Dragging the land with the right mouse button on Windows is no longer held up when the hand is quick or the picture slow. On remote desktops and in virtual machines, the land goes on by itself at the edge of the window.": "在 Windows 上用鼠标右键拖动地图时，即使手很快或画面较慢也不会再卡住。在远程桌面和虚拟机中，地图会在窗口边缘自动继续移动。",
  "What is new is divided by game, and whoever starts for the first time reads there what the program can do": "“新内容”按游戏分类；第一次启动的玩家可以在那里了解本程序的功能",
  "After a match one page tells it all: who won, a table of all players and teams with their tribe, settlers, soldiers, strength, land, goods and more, and one of these numbers as a large curve below. Point at the curve to read what everybody had at that moment, and watch the replay from there.": "对局结束后，一个页面说明一切：谁获胜了，所有玩家和队伍的表格（民族、居民、士兵、战力、领土、货物等），下方还有其中一项的大曲线图。指向曲线即可读出当时每个人的数字，并从那一刻开始观看录像。",
- "The same page opens during a match, too: with Shift+F8, with a controller, or from the game's own menu. It can be switched off in the settings; what others have stays hidden where the rules of the match say so.": "对局进行中也能打开同一页面：按 Shift+F8、用手柄或从游戏自带菜单进入。可以在设置中关闭；如果对局规则如此规定，其他人的数字会保持隐藏。"
+ "The same page opens during a match, too: with Shift+F8, with a controller, or from the game's own menu. It can be switched off in the settings; what others have stays hidden where the rules of the match say so.": "对局进行中也能打开同一页面：按 Shift+F8、用手柄或从游戏自带菜单进入。可以在设置中关闭；如果对局规则如此规定，其他人的数字会保持隐藏。",
+ "The bar of a replay has a button for the statistics of the match.": "录像的控制条上有一个查看对局统计的按钮。"
 }
