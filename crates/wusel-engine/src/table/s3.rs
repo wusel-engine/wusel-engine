@@ -80,12 +80,13 @@ pub(crate) fn open(
     let who = (1..=m.players()).map(|p| who(m, p, names)).collect();
     let people = |s: &Seat| s3::Seat { player: s.player.map(|p| p - 1), name: s.name.clone() };
     let files = s3::Files { s3: folder, s4: files::folder(GameId::S4) };
-    let seats = seats.iter().map(people).collect();
-    let mut table = s3::Table::new(gpu, format, &files, state, who, seats, options(state.options.treaties))?;
+    let at_screen = seats.iter().map(people).collect();
+    let mut table = s3::Table::new(gpu, format, &files, state, who, at_screen, options(state.options.treaties))?;
     if let Some(mixed) = m.mixed() {
         table.set_among(state, among::land_for_s3(mixed, None));
     }
     table.input.set_phone(crate::touch::is_phone());
+    table.set_finer(super::finer(m, seats.len()));
     count(&mut table);
     Ok(table)
 }
@@ -453,11 +454,16 @@ impl Table for Screen {
         self.levels_in = 0.0;
         if let Some(state) = m.s3() {
             refresh(&mut self.table, state);
+            self.table.set_finer(super::finer(m, self.people.len()));
         }
     }
 
     fn finish(&mut self, _gpu: &Gpu, _: &Match) {
         self.table.finish_looks();
+    }
+
+    fn is_loading(&self) -> bool {
+        self.table.is_loading()
     }
 
     fn views(&self) -> Vec<WorldView> {
