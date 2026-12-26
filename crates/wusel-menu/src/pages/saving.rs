@@ -119,7 +119,6 @@ fn maps(items: &Items) -> Node {
     if let Kind::Rows(r) = &mut list.kind {
         r.ids = items.items.iter().map(|i| i.id).collect();
         r.chosen = items.chosen;
-        r.steady = room.h >= 420.0;
     }
     list
 }
