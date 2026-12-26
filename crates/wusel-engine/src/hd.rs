@@ -640,6 +640,45 @@ mod tests {
         assert_eq!(animation(&[], 12, 5), Some((5, 1)));
     }
 
+    /// What another game shows as a house, a settler or a tree of Settlers IV is replaced by the same
+    /// thing in the same place, as large as in the files.
+    #[test]
+    fn looks_get_the_same_things_finer() {
+        let (Some(game), Some(_)) = (files::folder(GameId::S4), folder()) else { return };
+        let Ok(gpu) = crate::gpu::Gpu::new(None, crate::gpu::Gpu::instance(None)) else { return };
+        let gfx = wusel_formats::install::resolve(&game.join("Gfx"));
+        let hd = Hd::new(&gfx, Form::of(&gpu.device), false).unwrap();
+        let mut looks = ForLooks { hd, sets: HashMap::new() };
+        let mut store = FineStore::new(&gpu.device, 64 << 20);
+        let sets: Vec<GfxFile> = [10, 11, 20, 21].into_iter().map(|set| GfxFile::open(&gfx, set).unwrap()).collect();
+        // (the first ones that are large enough to compare)
+        let large = |g: &GfxFile| (0..g.len()).find(|&i| Original::read(g, i).is_some_and(|o| o.width.min(o.height) >= 24));
+        let things: Vec<_> = sets.iter().map(|g| (g, large(g).unwrap())).collect();
+        let since = Instant::now();
+        loop {
+            looks.update(&mut store, &gpu.device, &gpu.queue, 1.0);
+            let ask = |&(g, i): &(&GfxFile, usize)| looks.get(&mut store, InFiles { set: g.number, number: i as u32 }, [1, 2, 3]);
+            let got: Vec<_> = things.iter().map(ask).collect();
+            if looks.is_busy() && since.elapsed().as_secs() < 60 {
+                std::thread::sleep(Duration::from_millis(5));
+                continue;
+            }
+            for ((g, i), fine) in things.iter().zip(got) {
+                let what = format!("picture {i} of set {}", g.number);
+                let (fine, o) = (fine.expect(&what), Original::read(g, *i).unwrap());
+                // (finer ones have their shadow beside them)
+                let [near, size] = [[-o.left as f32, -o.top as f32], [o.width as f32, o.height as f32]];
+                for k in 0..2 {
+                    assert!((fine.offset[k] - near[k]).abs() < 0.25 * size[k] + 4.0, "{what}: {fine:?}, {near:?} {size:?}");
+                    let beyond = fine.offset[k] + fine.size[k] - near[k] - size[k];
+                    assert!((-0.25 * size[k] - 4.0..size[k]).contains(&beyond), "{what}: {fine:?}, {near:?} {size:?}");
+                }
+                assert!(fine.team[3] == 0 || fine.team == [1, 2, 3, 255], "{what}");
+            }
+            break;
+        }
+    }
+
     /// Those next to the game come first; whoever switches them off sees none,
     /// wherever they are, and still finds them on the page.
     #[test]

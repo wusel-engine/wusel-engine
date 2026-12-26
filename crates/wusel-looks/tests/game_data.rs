@@ -5,6 +5,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use wusel_formats::gfx::GfxFile;
 use wusel_formats_s2::content::{Building, Good, Job, Nation};
 use wusel_formats_s2::map::Resource;
 use wusel_formats_s2::terrain::Landscape;
@@ -29,11 +30,12 @@ const EMPTY: PictureId = PictureId(14 << 32 | 733);
 struct Check {
     look: S4Look,
     seen: HashSet<PictureId>,
+    files: HashMap<u32, GfxFile>,
 }
 
 impl Check {
     fn new(look: S4Look) -> Self {
-        Self { look, seen: HashSet::new() }
+        Self { look, seen: HashSet::new(), files: HashMap::new() }
     }
 
     fn ask(&mut self, what: &str, question: impl Fn(&S4Look, &mut Parts) -> bool) -> Parts {
@@ -47,6 +49,15 @@ impl Check {
                 let image = self.look.image(p.picture);
                 let image = image.unwrap_or_else(|| panic!("{what}: {:?} has no picture", p.picture));
                 assert_eq!(image.rgba.len() as u32, image.width * image.height * 4);
+                // (whoever has finer pictures finds the one to replace it with by this)
+                if let Some(InFiles { set, number }) = self.look.in_files(p.picture) {
+                    let files = self.files.entry(set).or_insert_with(|| {
+                        let gfx = PathBuf::from(std::env::var_os("WUSEL_DATA").unwrap()).join("Gfx");
+                        GfxFile::open(&gfx, set).unwrap()
+                    });
+                    let own = files.image_for(number as usize, 0).unwrap();
+                    assert_eq!((image.width, image.height, image.origin), (own.width, own.height, [own.left, own.top]), "{what}");
+                }
             }
         }
         out
