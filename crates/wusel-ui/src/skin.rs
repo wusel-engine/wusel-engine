@@ -709,8 +709,6 @@ pub fn people_with(p: &People, first: &dyn Fn(&Person) -> Option<Node>) -> Node 
             let lines = match r.who {
                 Who::House(_) => 2,
                 Who::Nobody => 3,
-                // (with so many columns two are for the narrowest windows: where one has room it is one)
-                _ if p.columns.len() > 5 => 2,
                 _ => 1,
             };
             let mut n = cell(c, lines);

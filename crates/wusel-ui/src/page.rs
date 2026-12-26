@@ -242,7 +242,8 @@ pub enum Who {
     House(Stand),
     /// Somebody there.
     Afar,
-    /// Nobody at all: a line about a thing, such as a number. Its words may take two lines.
+    /// Nobody at all: a line about a thing, such as a number, or a computer player. Its words may take
+    /// more than one line.
     Nobody,
 }
 

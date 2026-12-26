@@ -854,10 +854,14 @@ impl Menu {
         }
         let seat = own.map(usize::from);
         let mut cells = vec![Cell::Place { number: n as usize, color: color(p.color) }, who, tribe, team, state];
-        if s.machines.len() > 1 {
+        let together = s.machines.len() > 1;
+        if together {
             cells.insert(1, self.ready_cell(s, n));
         }
-        Person { id: self.id(&format!("place:{n}")), seat, who: Who::Here, cells }
+        // (with that column a small window has no room for a computer player's name, level and cheats
+        // in one line)
+        let who = if together && p.computer.is_some() { Who::Nobody } else { Who::Here };
+        Person { id: self.id(&format!("place:{n}")), seat, who, cells }
     }
 
     /// With others: the green or red field right behind the number, where there is room for it on
