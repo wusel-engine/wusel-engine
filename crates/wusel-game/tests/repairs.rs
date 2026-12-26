@@ -8,7 +8,7 @@ use wusel_game::entity::{Activity, Id, Kind, PileRole, Site};
 use wusel_game::game::{Command, Game, Tweaks};
 use wusel_game::grid::{Pos, Spiral};
 use wusel_game::military::bt as house;
-use wusel_game::nature::{RES_WOOD, Search, is_tree};
+use wusel_game::nature::{RES_WOOD, Search, is_tree, stone_size};
 use wusel_game::notices::Notice;
 use wusel_game::vehicle::{Order, vt};
 use wusel_game::world::flag;
@@ -630,4 +630,42 @@ fn a_tree_left_half_felled_stands_again() {
     assert!((4..9).contains(&first.0) && first.1 == 0, "{first:?}");
     assert_eq!(later, first, "nobody comes back for it");
     assert_eq!(left(true).unwrap().0, (3, RES_WOOD | 1));
+}
+
+/// In the original a tree or a heap of stones above ore stands for ever.
+#[test]
+fn trees_and_stones_above_ore_can_be_cut_and_the_ore_stays() {
+    const COAL: u8 = 0x1A;
+    let felled = |repairs| {
+        let mut g = game("Map/Campaign/roman01.map", repairs)?;
+        // coal below every tree and every stone, as if the map had it there
+        for i in 0..g.world.cells() {
+            if is_tree(g.world.deco[i]) || stone_size(g.world.deco[i]).is_some() {
+                g.world.resource[i] = COAL;
+            }
+        }
+        g.init_nature();
+        let heap = (0..g.world.cells()).find(|&i| stone_size(g.world.deco[i]).is_some()).expect("a heap of stones");
+        let (size, p) = (stone_size(g.world.deco[heap]).unwrap(), g.world.pos(heap));
+        assert_eq!(g.world.resource[heap], COAL);
+        let stones = (0..40).take_while(|_| g.gather_from(p)).count();
+        assert_eq!(stones, if repairs { usize::from(size) + 1 } else { 0 });
+        assert_eq!(g.world.deco[heap] == 0, repairs);
+        assert_eq!(g.world.resource[heap], COAL);
+
+        let (t, start) = (bt("WOODCUTTERHUT"), g.players[0].start);
+        let near = |g: &Game, p: Pos| around(p, 12).filter(|&c| g.world.inside(c) && is_tree(g.world.deco[g.world.idx(c)])).count();
+        let at = around(start, 60).find(|&p| g.check_build(1, t, p).is_some() && near(&g, p) >= 8).expect("room near trees");
+        let trees: Vec<usize> = around(at, 30).filter(|&c| g.world.inside(c)).map(|c| g.world.idx(c)).filter(|&i| is_tree(g.world.deco[i])).collect();
+        give(&mut g, gd("AXE"), 1);
+        carriers(&mut g, 4);
+        g.place_finished_building(1, t, at).unwrap();
+        let gone = |g: &Game| trees.iter().copied().find(|&i| g.world.deco[i] == 0);
+        run_until(&mut g, if repairs { 20_000 } else { 5_000 }, |g| gone(g).is_some());
+        assert!(trees.iter().all(|&i| g.world.resource[i] == COAL), "the coal stays");
+        Some(gone(&g).is_some())
+    };
+    let Some(original) = felled(false) else { return };
+    assert!(!original, "nobody can fell them");
+    assert_eq!(felled(true), Some(true));
 }

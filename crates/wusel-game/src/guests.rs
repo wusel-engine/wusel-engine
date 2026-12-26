@@ -191,7 +191,7 @@ impl Game {
             return;
         }
         if self.world.deco_stage[i] >= 3 {
-            self.world.resource[i] = 0;
+            self.used_up(i);
             self.world.deco_stage[i] = self.world.deco_stage[i].max(4);
             self.gather_from(p);
         } else {

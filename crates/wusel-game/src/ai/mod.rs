@@ -725,6 +725,12 @@ impl Game {
                 if r & 15 != 0 && k < 8 {
                     s.res[k] = s.res[k].saturating_add((r & 15) as u16);
                 }
+                // (what stands above ore)
+                let above = if k < 6 { self.stands_at(i) } else { 0 };
+                if above != 0 {
+                    let k = usize::from(above >> 4);
+                    s.res[k] = s.res[k].saturating_add(u16::from(above & 15));
+                }
                 s.ground[(w.ground[i] >> 4) as usize] += 1;
                 let owner = w.owner[i];
                 if owner != run.0 {

@@ -481,7 +481,8 @@ pub struct Tweaks {
     /// its place; a stopped site that gets priority goes on; barracks take the carrier nearest
     /// to their door; a shot at what is gone by then costs nothing; machines attack a house
     /// wherever the order points at it; lookout towers report machines, too; a tree somebody was
-    /// felling stands again when he goes; priests step out beside a crowded door.
+    /// felling stands again when he goes; priests step out beside a crowded door; trees and stones
+    /// above ore can be cut, and the ore stays.
     pub small_repairs: bool,
     /// Building sites get their goods before finished buildings. (In the original they ask with
     /// a high number, too, but that of nearly every other building is higher by an overflow.)
