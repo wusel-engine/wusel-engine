@@ -123,6 +123,7 @@ fn shared_or_personal() {
         "shared_tribes",
         // time passes as fast for everybody
         "match_speed",
+        "host_speed",
         "coop_campaign",
         "debug_build_key",
         "treaties",

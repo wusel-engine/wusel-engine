@@ -1692,8 +1692,12 @@ impl Scene {
         }
     }
 
-    /// + / −: faster or slower (single player, `game_speed` option).
+    /// + / −: faster or slower (single player with the option `game_speed`; the host of a match with
+    /// others with `host_speed`).
     pub fn change_speed(&mut self, faster: bool) -> bool {
+        if self.session.is_multiplayer() {
+            return self.session.set_speed(speed::next(self.game_speed(), faster));
+        }
         if !matches!(self.session, Session::Local { .. }) || !crate::options::on("game_speed") {
             return false;
         }
@@ -1767,6 +1771,9 @@ impl Scene {
     }
 
     pub fn normal_speed(&mut self) -> bool {
+        if self.session.is_multiplayer() {
+            return self.session.set_speed(1.0);
+        }
         let may = matches!(self.session, Session::Local { .. }) && crate::options::on("game_speed");
         if may {
             self.speed = 1.0;

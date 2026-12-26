@@ -900,6 +900,7 @@ pub const OPTIONS: &[Opt] = &[
     ),
     local("split_screen", C::Multiplayer, ALL, Kind::Switch, [0, 0, 0]),
     rule("match_speed", C::Multiplayer, ALL, amount(Unit::Percent, 100, (50, 400), 50), [0, 0, 0]),
+    rule("host_speed", C::Multiplayer, &[S4], Kind::Switch, [0, 0, 1]),
     rule("shared_tribes", C::Multiplayer, ALL, Kind::Switch, [0, 0, 1]),
     rule(
         "same_tribes",
@@ -1062,6 +1063,7 @@ pub const GROUPS: &[Group] = &[
             "start_apart",
             "start_secret",
             "repeat_map",
+            "host_speed",
             "shared_tribes",
             "allied_ferries",
             "giving_up",

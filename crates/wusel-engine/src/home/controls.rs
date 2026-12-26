@@ -92,7 +92,7 @@ impl Set {
 
     fn s4(changes: &Controls, layout: Layout) -> Self {
         let Layout { same, wasd } = layout;
-        let keys = crate::keys::Keys::new(crate::keys::Rules { same, wasd, ..crate::keys::Rules::now(true) }, changes);
+        let keys = crate::keys::Keys::new(crate::keys::Rules { same, wasd, ..crate::keys::Rules::now(options::on("game_speed") || options::on("host_speed")) }, changes);
         let has = |i: &ActionInfo| i.context == Context::Match && keys.has(i.action);
         Self::new("s4", "keys-s4", keys.actions.clone(), keys.bindings.clone(), has)
     }

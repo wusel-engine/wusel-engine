@@ -332,7 +332,7 @@ impl Rules {
             same,
             wasd,
             strategy: options::on("pad_strategy"),
-            speed: speed && options::on("game_speed"),
+            speed,
             fullscreen: options::on("fullscreen_key"),
             look: options::may_switch_pictures(),
             chains: options::may_open_chains(),

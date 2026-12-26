@@ -95,10 +95,13 @@ impl Known {
 
 /// What is bound in this match.
 pub(crate) fn keys(r: &mut Running) -> &Keys {
-    let local = r.scene.as_ref().is_some_and(|s| matches!(s.session, session::Session::Local { .. }));
+    let speed = r.scene.as_ref().is_some_and(|s| match &s.session {
+        session::Session::Local { .. } => options::on("game_speed"),
+        other => other.may_set_speed(),
+    });
     let version = options::version();
-    let old = r.known.keys.take().filter(|k| (k.0, k.1) == (version, local));
-    let new = || (version, local, Keys::new(Rules::now(local), &home::controls::read()));
+    let old = r.known.keys.take().filter(|k| (k.0, k.1) == (version, speed));
+    let new = || (version, speed, Keys::new(Rules::now(speed), &home::controls::read()));
     &r.known.keys.insert(old.unwrap_or_else(new)).2
 }
 

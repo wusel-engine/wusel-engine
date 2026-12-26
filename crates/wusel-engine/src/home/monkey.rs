@@ -246,7 +246,7 @@ pub fn scene(s: &mut Screen, gpu: &Gpu, format: wgpu::TextureFormat, size: (u32,
     let whole = (w as f32, h as f32);
     let mut at = (whole.0 / 2.0, whole.1 / 2.0);
     // (whatever can have a key)
-    let keys = Keys::new(Rules::now(true), &Default::default());
+    let keys = Keys::new(Rules::now(crate::options::on("game_speed")), &Default::default());
     let all = keys.all();
     let pictures = 4;
     for step in 1..=steps {

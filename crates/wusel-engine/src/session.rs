@@ -869,6 +869,22 @@ impl Session {
         }
     }
 
+    /// The host makes a network match faster or slower for everybody (option `host_speed`), as far as
+    /// `match_speed` goes. False: this is not the host, or it runs as fast already.
+    pub fn set_speed(&mut self, speed: f32) -> bool {
+        let Session::Host(h) = self else { return false };
+        let Some(old) = h.options.as_ref().filter(|_| crate::options::on("host_speed")) else { return false };
+        let Some(new) = with_speed(old, speed) else { return false };
+        h.set_options(new);
+        self.share_options();
+        true
+    }
+
+    /// Whether [`Self::set_speed`] can do anything here.
+    pub fn may_set_speed(&self) -> bool {
+        matches!(self, Session::Host(_)) && crate::options::on("host_speed")
+    }
+
     /// Pause or resume a network game for everybody.
     pub fn toggle_pause(&mut self) {
         match self {
@@ -935,6 +951,16 @@ impl Session {
     }
 }
 
+/// What everybody shares, with another speed. `None`: nothing changes.
+fn with_speed(shared: &[(String, i32)], speed: f32) -> Option<Vec<(String, i32)>> {
+    const KEY: &str = "match_speed";
+    let option = wusel_options::find(KEY)?;
+    let value = option.clean((speed * 100.0).round() as i32);
+    let old = shared.iter().find(|(k, _)| k == KEY).map_or(0, |o| option.clean(o.1));
+    let others = shared.iter().filter(|(k, _)| k != KEY).cloned();
+    (value != old).then(|| others.chain([(KEY.to_string(), value)]).collect())
+}
+
 /// The orders for the next tick: what the computer players have thought of since the last one, then
 /// what people have ordered.
 fn with_thoughts(game: &mut Live, pending: &mut Vec<(u8, Order)>) -> Vec<(u8, Order)> {
@@ -949,6 +975,30 @@ mod tests {
     use std::path::Path;
     use wusel_match::setup::{MapData, Setup};
     use wusel_match::{GameId, Rulebook, files};
+
+    #[test]
+    fn the_host_changes_the_speed_in_steps() {
+        use wusel_input::speed::next;
+        let of = |all: &[(String, i32)]| all.iter().find(|o| o.0 == "match_speed").map(|o| o.1);
+        // as it was agreed on: 150 percent
+        let mut all = vec![("cheats".to_string(), 1), ("match_speed".to_string(), 150)];
+        let mut now = 1.5;
+        let mut way = Vec::new();
+        for faster in [true, true, true, true, false, false, false, false, false] {
+            if let Some(new) = with_speed(&all, next(now, faster)) {
+                all = new;
+                let v = of(&all).unwrap();
+                now = if v == 0 { 1.0 } else { v as f32 / 100.0 };
+                way.push(v);
+            }
+        }
+        // (it ends at 400 and at 50; 0 is the usual speed)
+        assert_eq!(way, [200, 300, 400, 300, 200, 0, 50]);
+        assert_eq!((all.len(), &all[0]), (2, &("cheats".to_string(), 1)), "all else stays");
+        // a match that says nothing about it has the usual speed
+        assert_eq!(with_speed(&[], 1.0), None);
+        assert_eq!(of(&with_speed(&[], 2.0).unwrap()), Some(200));
+    }
 
     #[test]
     fn pictures_go_on_while_a_tick_takes_long() {
