@@ -142,12 +142,12 @@ impl S4Look {
         Some(())
     }
 
-    /// Vines of an addon: two rows of posts, one behind the other.
+    /// Vines of an addon: two rows of posts, those in front between the others.
     fn vines(&self, part: &str, alpha: f32, out: &mut Parts) -> Option<()> {
         let f = self.object(&format!("OBJECT_GRAPE_{part}"))?;
         let from = out.list.len();
         let place = Place { scale: SCALE * 0.8, origin: [0.0, -2.0] };
-        for (x, y) in [(-1.6, -1.0), (0.0, -1.0), (1.6, -1.0), (-0.8, 1.0), (0.8, 1.0), (2.4, 1.0)] {
+        for (x, y) in [(-2.7, -1.4), (-0.7, -1.4), (1.3, -1.4), (-0.6, 0.8), (1.4, 0.8)] {
             put(out, &place, Picture::new(set::OBJECTS, f.first), cell(x, y));
         }
         for p in &mut out.list[from..] {
