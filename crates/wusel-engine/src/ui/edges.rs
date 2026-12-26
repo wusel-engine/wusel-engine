@@ -96,7 +96,7 @@ impl Ui {
             return None;
         }
         let panel = self.open.iter().filter_map(|d| self.container(d.container)).filter(|c| PANEL.contains(&c.slot));
-        let end = f32::from(panel.map(|c| c.y + c.height).max()?);
+        let end = if self.is_modern() { self.below_end() as f32 } else { f32::from(panel.map(|c| c.y + c.height).max()?) };
         let left = self.screen.1 as f32 - end;
         (left > 0.0).then_some([0.0, end, WIDTH, left])
     }
@@ -104,7 +104,7 @@ impl Ui {
     /// All of it if the panel goes on there, whatever stands on it. (The block of numbers has a box
     /// of its own else, as high as it is: `glance`.)
     pub(super) fn ground(&self) -> Option<[f32; 4]> {
-        self.rest().filter(|_| crate::options::on("to_the_edges") || !crate::glance::block())
+        self.rest().filter(|_| crate::options::on("to_the_edges") || !self.glance.in_block())
     }
 
     /// The panel goes on there.

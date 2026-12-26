@@ -640,7 +640,7 @@ impl Scene {
                     // (a countdown stays)
                     let script = &mut self.ui.script;
                     let clock = &mut script.clock;
-                    if clock.is_none_or(|c| c == 0) && crate::glance::on() && !crate::glance::block() {
+                    if clock.is_none_or(|c| c == 0) && crate::glance::on() && !self.ui.has_number_block() {
                         (*clock, script.clock_off) = (None, !script.clock_off);
                         // (or the other numbers would tell the time in its place)
                         self.ui.pulse_hidden = script.clock_off;

@@ -10,6 +10,7 @@ mod ahead;
 mod another;
 mod asked;
 mod bars;
+mod below;
 mod crush;
 mod dark;
 mod edges;
@@ -169,6 +170,12 @@ pub(super) enum Local {
     Page(usize),
     /// The task instead of the players, or they instead of it.
     Fold,
+    /// Something is done with a box below the panel (`below.rs`).
+    Below(below::Part, below::Do),
+    /// All of them, and what the land shows, as in the original or as recommended.
+    Reset { original: bool },
+    /// This option gets that value.
+    Turn { key: &'static str, to: i32 },
     /// Of the chosen specialists only those of this line (`units.rs`).
     Take(u8),
     /// The player has had enough of the match.
@@ -1011,25 +1018,13 @@ impl Ui {
     /// ones a second view of the map, unless the options leave them out.
     pub fn fit_window(&mut self) {
         self.fit_map();
-        for c in [tables::OVERVIEW, tables::WINDOW] {
-            let Some(k) = self.container(c) else { continue };
-            let (slot, bottom) = (k.slot, i64::from(k.y) + i64::from(k.height));
-            // (one block has the place of both)
-            let wanted = match c {
-                tables::WINDOW => crate::glance::second_view() && !self.glance.takes_window(),
-                _ => crate::glance::overview(),
-            };
-            if bottom <= i64::from(self.screen.1) && wanted {
-                self.open_container(c);
-            } else if self.is_open(c) {
-                self.close_slot(slot);
-            }
-        }
+        self.settle_below();
+        self.open_below();
     }
 
     /// Where the second view of the map is (x, y, width, height), if there is one.
     pub fn window_rect(&self) -> Option<[u32; 4]> {
-        let k = self.container(tables::WINDOW).filter(|_| self.is_open(tables::WINDOW))?;
+        let k = self.page(tables::WINDOW).filter(|_| self.is_open(tables::WINDOW))?;
         let [x, y, w, h] = tables::WINDOW_RECT;
         Some([k.x as u32 + x, k.y as u32 + y, w, h])
     }
@@ -1201,6 +1196,7 @@ impl Ui {
     pub fn mouse_move(&mut self, x: f32, y: f32) {
         self.pointer = (x, y);
         self.glance.pulled(x, y);
+        self.pull_below(y);
         if let Some(Held::Slider(c, id)) = self.held {
             let v = self.slider_pos(c, id, x);
             if let Some(k) = self.ctl(c, id) {
@@ -1301,6 +1297,9 @@ impl Ui {
                 Some(Local::Good(good)) => self.choose_good(good),
                 Some(Local::Page(page)) => self.open_page(page),
                 Some(Local::Fold) => self.fold_task(),
+                Some(Local::Below(part, what)) => self.do_below(part, what),
+                Some(Local::Reset { original }) => self.reset_below(original),
+                Some(Local::Turn { key, to }) => crate::options::choose([(key, to)]),
                 Some(Local::Take(line)) => self.take_line(line),
                 Some(Local::SwitchLook) => return Some(UiEvent::SwitchLook),
                 Some(Local::Settings) => return Some(UiEvent::Settings),
@@ -1390,6 +1389,7 @@ impl Ui {
     /// Mouse button released.
     pub fn mouse_up(&mut self, x: f32, y: f32) -> Option<UiEvent> {
         let went = self.let_go();
+        self.drop_below();
         match self.glance.let_go(x, y) {
             Some(glance::What::Good(good)) if crate::options::on("ware_pages") => self.open_ware(good),
             Some(_) => self.glance.turn_list(),

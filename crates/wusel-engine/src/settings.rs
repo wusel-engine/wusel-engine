@@ -100,6 +100,8 @@ pub struct Settings {
     /// How much is to be seen of the bar with messages and chat of Settlers IV, as the player left
     /// it: a place in `BAR`.
     pub message_bar: u8,
+    /// What stands below the side panel of Settlers IV if it has fewer pages (ui/below.rs).
+    pub panel_below: String,
     /// The original game (`s4`) whose menu was chosen last, for those who want the original ones.
     pub original: Option<String>,
     /// Its menu also has the campaigns, maps and tribes of the other games.
@@ -158,6 +160,7 @@ impl Default for Settings {
             last_tribe: None,
             map_marks: None,
             message_bar: 0,
+            panel_below: String::new(),
             original: None,
             guests: false,
             folders: BTreeMap::new(),
@@ -345,6 +348,7 @@ impl Settings {
                 "last_tribe" => s.last_tribe = (!v.is_empty()).then(|| v.into()),
                 "map_marks" => s.map_marks = v.parse().ok().filter(|m| *m < 16),
                 "message_bar" => s.message_bar = BAR.iter().position(|w| *w == v).unwrap_or(0) as u8,
+                "panel_below" => s.panel_below = v.into(),
                 "original" => s.original = (!v.is_empty()).then(|| v.into()),
                 "guests" => s.guests = flag.unwrap_or(s.guests),
                 _ => {
@@ -434,6 +438,9 @@ impl Settings {
         }
         if let Some(v) = BAR.get(usize::from(self.message_bar)).filter(|_| self.message_bar > 0) {
             kv("message_bar", (*v).to_string());
+        }
+        if !self.panel_below.is_empty() {
+            kv("panel_below", self.panel_below.clone());
         }
         if let Some(v) = &self.original {
             kv("original", v.clone());
@@ -798,6 +805,7 @@ mod tests {
             last_tribe: Some("s4-1".into()),
             map_marks: Some(2),
             message_bar: 2,
+            panel_below: "21,view,-numbers".into(),
             original: Some("s3".into()),
             guests: true,
             folders: [("s2".to_string(), PathBuf::from("/games/The Settlers II"))].into(),

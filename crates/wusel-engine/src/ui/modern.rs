@@ -7,6 +7,7 @@
 //! pages are open together ([`PAGES`]) and where each control of them is shown and clicked then
 //! ([`Ui::page`]). What has no place there is not shown. Without the option nothing of this is used.
 
+use super::below::Below;
 use super::panels::Bind;
 use super::plate::Look;
 use super::settings_pages::OWN;
@@ -168,6 +169,8 @@ pub(super) struct Modern {
     /// The task gives way to the players, where there is no room for both.
     folded: bool,
     pub plan: Plan,
+    /// What stands below the panel.
+    pub below: Below,
 }
 
 #[cfg(test)]
@@ -264,7 +267,7 @@ impl Ui {
     pub(super) fn settle_modern(&mut self) {
         let on = wanted() && !self.script.tutorial_game;
         if on == self.modern.on {
-            return;
+            return self.settle_below();
         }
         let page = self.pages.get(&self.bar).copied().filter(|page| self.is_open(*page) && self.asked.is_none());
         self.modern = Modern { on, trade: BASIC, figures: FIGHTS, ..Modern::default() };
@@ -274,6 +277,8 @@ impl Ui {
             }
             self.open_page(page);
         }
+        self.settle_below();
+        self.open_below();
     }
 
     /// A page as it is shown and clicked.
@@ -371,6 +376,12 @@ impl Ui {
             Some(TASK | PLAYERS) => self.lay_match(),
             _ => {}
         }
+        self.arrange_below();
+    }
+
+    /// The same page at another place.
+    pub(super) fn lay_as_it_is(&mut self, c: usize, page: Container) {
+        self.modern.laid.insert(c, Laid { page, sizes: HashMap::new() });
     }
 
     /// Only the tabs that lead to a page of its own, as far apart as there is room.
@@ -635,20 +646,42 @@ impl Ui {
         self.ways(PICTURE, 266.0);
     }
 
-    /// What the panel and the land show.
+    /// What stands below the panel, and what the land shows.
     fn lay_surface(&mut self) {
-        let own: Vec<Spot> = self.container(OWN).into_iter().flat_map(|c| &c.controls).map(|k| kept(k.id)).collect();
-        self.lay(OWN, false, &own);
+        self.lay(OWN, false, &[]);
         let game = [
-            at(1145, [LEFT, 240, WIDE, 5]),
-            at(1139, [LEFT, 250, 20, 20]),
-            at(1140, [40, 250, 155, 20]),
-            at(1146, [LEFT, 276, 20, 20]),
-            at(1147, [40, 276, 155, 20]),
-            at(1148, [21, 302, 170, 29]),
-            at(1149, [21, 302, 15, 26]),
+            at(1139, [LEFT, 224, 20, 20]),
+            at(1140, [40, 224, 155, 20]),
+            at(1146, [LEFT, 266, 20, 20]),
+            at(1147, [40, 266, 155, 20]),
+            at(1148, [21, 287, 170, 29]),
+            at(1149, [21, 287, 15, 26]),
         ];
         self.lay(GAME, false, &game);
+        let Some((x, y)) = self.container(SPECIALISTS).map(|c| (f32::from(c.x + LEFT), f32::from(c.y))) else { return };
+        let line = |top: f32, high: f32| [x, y + top, WIDE.into(), high];
+        self.extras.push(Extra { center: true, font: 1, ..Extra::label(line(6.0, 20.0), tr!("ui-surface")) });
+        for (top, words) in [(28.0, tr!("ui-surface-below")), (137.0, tr!("ui-surface-land"))] {
+            self.extras.push(Extra::label(line(top, 15.0), words));
+        }
+        for top in [131.0, 217.0] {
+            self.extras.push(Extra { look: Look::Line, ..Extra::label(line(top, 4.0), "") });
+        }
+        self.list_below([x, y]);
+        if crate::options::may_open_settings() {
+            let (clock, names) = (crate::options::value("clock"), crate::options::on("menu_names"));
+            for (top, on, words, key, to) in [
+                (173.0, clock > 0, tr!("ui-surface-time"), "clock", i32::from(clock == 0)),
+                (194.0, clock > 1, tr!("ui-surface-rate"), "clock", if clock > 1 { 1 } else { 2 }),
+                (245.0, names, tr!("opt-menu-names"), "menu_names", i32::from(!names)),
+            ] {
+                self.extras.push(Extra { look: Look::Switch, on, ..Extra::local(line(top, 20.0), words, Local::Turn { key, to }) });
+            }
+        }
+        for (left, words, original) in [(0.0, tr!("opt-original"), true), (90.0, tr!("preset-recommended"), false)] {
+            let tip = if original { tr!("ui-surface-original") } else { tr!("ui-surface-recommended") };
+            self.extras.push(Extra { tip: Some(tip), ..Extra::local([x + left, y + 316.0, 86.0, 24.0], words, Local::Reset { original }) });
+        }
     }
 
     /// What is told, and first of all whether anything is.

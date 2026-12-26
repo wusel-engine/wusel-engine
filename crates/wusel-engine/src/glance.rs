@@ -11,22 +11,6 @@ pub fn on() -> bool {
     crate::options::on("counters")
 }
 
-/// In Settlers IV one block of numbers and groups takes the lower part of the side panel, where the
-/// original has its overview and the second view of the map (option `side_block`).
-pub fn block() -> bool {
-    crate::options::value("side_block") == 1
-}
-
-/// The original's overview is there, if the window is high enough.
-pub fn overview() -> bool {
-    crate::options::value("side_block") == 0
-}
-
-/// Its second view of the map, too (option `second_view`).
-pub fn second_view() -> bool {
-    !block() && crate::options::value("second_view") == 0
-}
-
 /// Where they stand.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Place {

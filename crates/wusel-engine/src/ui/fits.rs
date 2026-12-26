@@ -373,7 +373,7 @@ fn own_place(ui: &Ui, e: &Extra) -> Option<(&'static str, usize)> {
         Local::TryThings => "simulation",
         Local::WorkArea(_) | Local::SetUp(_) | Local::ToolSooner(_) => return None,
         Local::ShamanCast(_) | Local::TradePick(_) | Local::Target { .. } | Local::Targets | Local::Ware(_) | Local::Free | Local::Take(_) | Local::Many { .. } | Local::Chains(_) => return None,
-        Local::Good(_) | Local::Page(_) | Local::Fold => return None,
+        Local::Good(_) | Local::Page(_) | Local::Fold | Local::Below(..) | Local::Reset { .. } | Local::Turn { .. } => return None,
     };
     let inside = |c: &&Container| within(e.rect, [c.x, c.y, c.width, c.height].map(f32::from));
     let page = ui.open.iter().rev().filter_map(|d| ui.page(d.container)).find(inside);
@@ -474,8 +474,9 @@ fn fewer_pages_have_all_buttons() {
             pages[usize::from(modern)] = known.len();
         }
         let [before, now] = &seen;
-        // (the goods are buttons of ours there)
-        let missing: Vec<_> = before.keys().filter(|(c, id)| !now.contains_key(&(*c, *id)) && !(*c == 26 && (776..=782).contains(id))).collect();
+        // (the goods are buttons of ours there, and so is what is on our page; the rest of that is among
+        // all settings)
+        let missing: Vec<_> = before.keys().filter(|(c, id)| !now.contains_key(&(*c, *id)) && !(*c == 26 && (776..=782).contains(id)) && *c != super::settings_pages::OWN).collect();
         assert!(missing.is_empty(), "tribe {tribe}: cannot be reached any more: {missing:?}");
         let twice: Vec<_> = now.iter().filter(|(k, places)| places.len() > 1 && before.get(k).is_none_or(|b| b.len() == 1)).collect();
         assert!(twice.is_empty(), "tribe {tribe}: at several places: {twice:?}");
@@ -530,6 +531,88 @@ fn the_panel_changes_during_a_match() {
     ui.update(&g, 1, &sound);
     assert!(!ui.is_modern() && ui.lead(30) == 30);
     TRIED.set(false);
+}
+
+/// With fewer pages the player says what stands below them: boxes that come and go with a click, fold
+/// up, and change places; each has its own room, and what has none is left out.
+#[test]
+fn boxes_below_fewer_pages() {
+    use super::below::{Do, KEPT, Part};
+    let Some(dir) = wusel_formats::install::find() else { return };
+    let Ok(map) = wusel_formats::map::MapFile::open(&dir.join("Map/Campaign/roman01.map")) else { return };
+    let rules = std::sync::Arc::new(wusel_game::rules::Rules::load(&dir, false).unwrap());
+    let mut g = Game::from_map(&map, rules).unwrap();
+    let (_, groups) = everything(&mut g);
+    g.mil.players[0].groups.resize(10, Vec::new());
+    g.mil.players[0].groups[1].clone_from(&groups[0]);
+    let mut ui = Ui::new(&dir, 0, g.rules().names()).unwrap();
+    let sound = crate::audio::Settings::default();
+    TRIED.set(true);
+    KEPT.take();
+    // (nothing below the panel)
+    crate::options::EVERY.set(Some(2));
+    ui.screen = (1920, 1080);
+    let frame = |ui: &mut Ui| (0..2).for_each(|_| ui.update(&g, 1, &sound));
+    let order = |ui: &Ui| ui.modern.below.placed.iter().map(|p| (p.part, p.folded)).collect::<Vec<_>>();
+    ui.open_tab(4, 0);
+    ui.open_page(super::settings_pages::OWN);
+    frame(&mut ui);
+    assert!(order(&ui).is_empty() && !ui.is_open(tables::OVERVIEW) && ui.window_rect().is_none());
+    let press = |ui: &mut Ui, what: Local| {
+        let e = ui.extras.iter().find(|e| e.clickable() && e.local == Some(what)).unwrap_or_else(|| panic!("no such button")).rect;
+        let at = (e[0] + e[2] / 2.0, e[1] + e[3] / 2.0);
+        ui.click(at.0, at.1);
+        ui.mouse_up(at.0, at.1);
+        (0..2).for_each(|_| ui.update(&g, 1, &sound));
+        at
+    };
+    for part in [Part::Numbers, Part::Groups, Part::Overview] {
+        press(&mut ui, Local::Below(part, Do::Turn));
+    }
+    assert_eq!(order(&ui), [(Part::Numbers, false), (Part::Groups, false), (Part::Overview, false)]);
+    assert!(ui.is_open(tables::OVERVIEW) && !ui.is_open(tables::WINDOW));
+    // the game's own box is where it is clicked, below the others
+    let page = ui.page(tables::OVERVIEW).unwrap();
+    let k = page.controls.iter().find(|k| k.id == 621).unwrap();
+    let (x, y) = (f32::from(page.x + k.x) + 5.0, f32::from(page.y + k.y) + 5.0);
+    assert!(page.y > 600 && ui.control_at(x, y).is_some_and(|(c, k)| c == tables::OVERVIEW && k.id == 621));
+    assert_eq!(ui.rest().map(|r| r[1] as i32), Some(i32::from(page.y + page.height)));
+    // there is no room for the fourth until one is folded up
+    press(&mut ui, Local::Below(Part::View, Do::Turn));
+    assert!(ui.window_rect().is_none() && order(&ui).len() == 3, "{:?}", order(&ui));
+    press(&mut ui, Local::Below(Part::Overview, Do::Fold));
+    assert_eq!(order(&ui), [(Part::Numbers, false), (Part::Groups, false), (Part::Overview, true), (Part::View, false)]);
+    let [_, y, _, high] = ui.window_rect().unwrap();
+    assert!(!ui.is_open(tables::OVERVIEW) && y > 600 && y + high <= 1080);
+    // a click on the grip moves it one down, and pulling moves it wherever one lets go
+    press(&mut ui, Local::Below(Part::Numbers, Do::Take));
+    assert_eq!(order(&ui)[..2], [(Part::Groups, false), (Part::Numbers, false)]);
+    let grip = ui.extras.iter().find(|e| e.local == Some(Local::Below(Part::View, Do::Take))).unwrap().rect;
+    ui.click(grip[0] + 5.0, grip[1] + 5.0);
+    ui.mouse_move(grip[0] + 5.0, grip[1] - 60.0);
+    ui.mouse_up(grip[0] + 5.0, grip[1] - 60.0);
+    frame(&mut ui);
+    assert_eq!(order(&ui)[0], (Part::View, false));
+    // the line with the name opens it again
+    let line = ui.extras.iter().find(|e| e.rect[1] >= 600.0 && e.local == Some(Local::Below(Part::Overview, Do::Fold))).unwrap().rect;
+    ui.click(line[0] + 40.0, line[1] + 5.0);
+    frame(&mut ui);
+    assert!(ui.modern.below.placed.iter().all(|p| p.part != Part::Overview || !p.folded));
+    // as in the original, on a high screen
+    press(&mut ui, Local::Reset { original: true });
+    assert_eq!(order(&ui), [(Part::Overview, false), (Part::View, false)]);
+    assert_eq!([tables::OVERVIEW, tables::WINDOW].map(|c| ui.page(c).unwrap().y), [600, 768]);
+    // and on a low one
+    ui.screen = (1024, 640);
+    frame(&mut ui);
+    assert!(order(&ui).is_empty() && ui.window_rect().is_none());
+    // without the option it is what the other options say
+    ui.screen = (1920, 1080);
+    TRIED.set(false);
+    frame(&mut ui);
+    assert!(!ui.is_open(tables::OVERVIEW) && !ui.is_open(tables::WINDOW));
+    KEPT.take();
+    crate::options::EVERY.set(None);
 }
 
 /// Coal and sulfur of the Trojans are named in another way than the other goods.

@@ -4,7 +4,7 @@
 //! off has the box of the game's options, one of several the round mark, more and less its arrows.
 
 use super::glance::{CHOSEN, UNDER, outline};
-use super::signs::Sign;
+use super::signs::{self, Sign};
 use super::{Extra, Held, Local, Ui};
 use crate::objects::{Sets, SpriteCache};
 use crate::sprite::{Batch, SpriteRef};
@@ -28,6 +28,8 @@ pub(crate) enum Look {
     Level(u8),
     /// The golden line between the parts of a page.
     Line,
+    /// A sign of ours; with words, both stand in a box of their own.
+    Sign(Sign),
 }
 
 /// The page in whose ground it lies, and where (x, y, width, height).
@@ -62,6 +64,7 @@ pub(super) fn room(e: &Extra) -> [f32; 4] {
     let left = match e.look {
         Look::Switch => SWITCH.2 + 2.0,
         Look::Choice => CHOICE.2 + 4.0,
+        Look::Sign(_) => 26.0,
         Look::Plate if !e.clear && (e.clickable() || e.on) => return [x + 5.0, y, w - 10.0, h],
         _ => return [x + 3.0, y, w - 6.0, h],
     };
@@ -116,6 +119,20 @@ impl Ui {
                 self.signs.draw((device, queue), cache, batch, Sign::Level(step), super::people::colour(step), e.rect);
                 continue;
             }
+            if let Look::Sign(sign) = e.look {
+                let side = (w.min(h) - 6.0).round();
+                let (left, colour) = match e.text.is_empty() {
+                    true => (((w - side) / 2.0).round(), if e.off { signs::PALE } else if e.on || over { signs::BRIGHT } else { signs::GOLD }),
+                    false => {
+                        self.draw_box((device, queue), cache, sets, batch, e.rect);
+                        (10.0, if over { signs::BRIGHT } else { signs::GOLD })
+                    }
+                };
+                self.signs.draw((device, queue), cache, batch, sign, colour, [x + left, y + ((h - side) / 2.0).round(), side, side]);
+                if e.text.is_empty() {
+                    continue;
+                }
+            }
             if e.look == Look::Line {
                 for (i, colour) in GOLD.into_iter().enumerate() {
                     batch.push_rect(white, [x, y + i as f32, w, 1.0], colour);
@@ -128,7 +145,7 @@ impl Ui {
             }
             // (its own picture and where it stands)
             let mark = match e.look {
-                Look::Plate | Look::Level(_) | Look::Line => None,
+                Look::Plate | Look::Level(_) | Look::Line | Look::Sign(_) => None,
                 Look::Switch | Look::Choice => {
                     let (off, on, wide) = if e.look == Look::Switch { SWITCH } else { CHOICE };
                     Some((if e.on { on } else { off }, [x, y + ((h - wide) / 2.0).round()]))
@@ -146,7 +163,7 @@ impl Ui {
                         _ => batch.push(&s, at, [255; 4]),
                     }
                 }
-            } else if !question && !e.clear && (e.clickable() || e.on) {
+            } else if e.look == Look::Plate && !question && !e.clear && (e.clickable() || e.on) {
                 let (page, cut) = if e.on || held { SUNK } else { RAISED };
                 let ground = self.container(page).map(|c| c.background);
                 if let Some(s) = ground.and_then(|image| self.image(device, queue, cache, gfx, image, over as u8)) {

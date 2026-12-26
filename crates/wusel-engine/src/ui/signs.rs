@@ -25,6 +25,10 @@ pub(super) enum Sign {
     /// It gets large, or smaller again.
     Larger,
     Smaller,
+    /// A box is folded up.
+    Folded,
+    /// Something can be pulled to another place.
+    Grip,
     /// How strong a computer player is: so many of three steps, as in the menus.
     Level(u8),
 }
@@ -87,6 +91,8 @@ fn shape(sign: Sign, at: [f32; 2]) -> f32 {
         // (up to a line, or down from it: two arrows would be those that turn the pages of a list)
         Sign::Larger => plate(at, [0.0, -0.66], [0.8, 0.16], 0.08).min(arrow(at, -0.12)),
         Sign::Smaller => plate(at, [0.0, -0.66], [0.8, 0.16], 0.08).min(arrow([x, -y], -0.7)),
+        Sign::Folded => arrow([y, -x], -0.34),
+        Sign::Grip => [-0.55, 0.0, 0.55].into_iter().fold(f32::MAX, |d, c| d.min(plate(at, [0.0, c], [0.8, 0.12], 0.08))),
         // (of those that are not reached only the foot is there)
         Sign::Level(full) => (0..3).fold(f32::MAX, |d, i| {
             let high = if i < full { 0.35 + 0.27 * f32::from(i) } else { 0.18 };

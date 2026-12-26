@@ -143,7 +143,8 @@ impl Ui {
 
     /// The tabs of the settings, with that of our page if there is a way to all settings.
     pub(super) fn fill_settings_bar(&mut self) {
-        let ours = crate::options::may_open_settings() || self.is_modern();
+        let modern = self.is_modern();
+        let ours = crate::options::may_open_settings() || modern;
         for (id, alone, beside) in TABS {
             let bar = self.dat.containers[BAR].as_mut();
             if let Some(k) = bar.and_then(|b| b.controls.iter_mut().find(|k| k.id == id)) {
@@ -152,7 +153,7 @@ impl Ui {
         }
         if let Some(k) = self.ctl(BAR, TAB) {
             k.hidden = !ours;
-            k.tip = Some(tr!("ui-settings-playing"));
+            k.tip = Some(if modern { tr!("ui-surface") } else { tr!("ui-settings-playing") });
         }
         if !ours && self.is_open(OWN) {
             self.open_page(GRAPHICS);
@@ -173,12 +174,15 @@ impl Ui {
 
     /// Our page: a switch per option; those with more than two choices go on to the next.
     pub(super) fn fill_own_page(&mut self) {
+        // (with fewer pages it has something else: `modern.rs`)
+        if self.is_modern() {
+            if let Some(page) = self.dat.containers[OWN].as_mut() {
+                page.controls.clear();
+            }
+            return;
+        }
         let mut rows = Vec::new();
         for (i, key) in WHILE_PLAYING.iter().enumerate() {
-            // (the page is there for the game's own as well)
-            if self.is_modern() && !crate::options::may_open_settings() {
-                break;
-            }
             let Some(o) = crate::options::find(key).filter(|o| crate::options::offered(o)) else { continue };
             let (id, value) = (FIRST + 2 * i as u16, crate::options::value(key));
             let name = tr!(&o.name_key());
@@ -189,9 +193,7 @@ impl Ui {
         }
         // (closer together where the words are long, and none on the frame)
         let whole = |n: usize, gap: u16| rows[..n].iter().map(|r| r.1 + gap).sum::<u16>().saturating_sub(gap);
-        // (with fewer pages, some of the game's own stand below them)
-        let end = if self.is_modern() { 234 } else { LIST.end };
-        let fits = |n: usize, gap: u16| whole(n, gap) <= end - LIST.start;
+        let fits = |n: usize, gap: u16| whole(n, gap) <= LIST.end - LIST.start;
         let many = (0..=rows.len()).rev().find(|n| fits(*n, *GAPS.start())).unwrap_or(0);
         let gap = GAPS.rev().find(|gap| fits(many, *gap)).unwrap_or(*GAPS.start());
         rows.truncate(many);
