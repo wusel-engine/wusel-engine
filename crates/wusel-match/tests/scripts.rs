@@ -7,7 +7,7 @@ use crate::common;
 use common::{Crowd, crowd};
 use wusel_match::script::state::{Area, GoalState, Kind, Note, Setting};
 use wusel_match::script::{Source, Start};
-use wusel_match::setup::{Device, Tribe, Wish};
+use wusel_match::setup::{Device, Problem, Tribe, Wish};
 use wusel_match::{GameId, Match, Order, ai, files, modes};
 
 /// Whose rules the two players play by.
@@ -452,7 +452,10 @@ fn our_own_modes_can_be_played() {
             for (key, least) in numbers {
                 assert!(c.setup.choose(Some(&id), &key, Setting::Number(least)), "{id}: {key}");
             }
-            assert_eq!(c.setup.problems(), [], "{games:?}, {id}");
+            // (the first game can be played without its files here)
+            let mut wrong = c.setup.problems();
+            wrong.retain(|p| !matches!(p, Problem::Files { game, .. } if files::folder(*game).is_none()));
+            assert_eq!(wrong, [], "{games:?}, {id}");
             // (its player sits where a computer player was)
             assert_eq!(c.setup.places[1].computer.as_ref().is_some_and(|c| c.ai == ai::SCRIPT), has_seat, "{games:?}, {id}");
             let mut m = c.begin(3);
