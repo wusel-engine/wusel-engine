@@ -4613,6 +4613,7 @@ dependencies = [
  "bincode",
  "serde",
  "wusel-ai",
+ "wusel-formats-s1",
  "wusel-game",
  "wusel-match",
  "wusel-options",

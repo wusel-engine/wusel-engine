@@ -462,6 +462,60 @@ fn missions_of_the_first_game() {
     }
 }
 
+/// Whatever is chosen beside it, the first mission begins with the goods and people of the original,
+/// and so does its opponent: with every preset, start goods, somebody who helps, out of a savegame.
+#[test]
+fn the_first_mission_has_the_goods_of_the_original() {
+    use wusel_s2::commands::Command;
+    use wusel_s2::data::{Good, Job};
+    use wusel_s2::first::Level;
+    // As the castle's window shows them in the original right after the castle was placed.
+    const GOODS: [(Good, u32); 26] = [
+        (Good::Wood, 7), (Good::Boards, 140), (Good::Boat, 8), (Good::Stones, 70), (Good::Coal, 75), (Good::IronOre, 25),
+        (Good::Iron, 95), (Good::Gold, 9), (Good::Coins, 5), (Good::Shovel, 14), (Good::Hammer, 36), (Good::Axe, 12),
+        (Good::Saw, 11), (Good::Scythe, 7), (Good::PickAxe, 28), (Good::Tongs, 7), (Good::Cleaver, 4), (Good::RodAndLine, 7),
+        (Good::Sword, 147), (Good::ShieldRomans, 147), (Good::Fish, 19), (Good::Ham, 7), (Good::Meat, 18), (Good::Grain, 35),
+        (Good::Flour, 9), (Good::Bread, 18),
+    ];
+    let world = map_or_world("s1:missions", 1);
+    let data = MapData::open(GameId::S1, &world).unwrap();
+    let begin = |preset: usize, goods: u8, difficulty: u8, guests: u32| {
+        let mut s = Setup::for_map(&data, "a world", "Host", vec![GameId::S1]).unwrap();
+        s.apply(0, Wish::Join { local: 0, name: "P".into(), device: Device::Mouse });
+        for n in 1..=guests {
+            s.add_machine(n, "Guest");
+            s.apply(n, Wish::Join { local: 0, name: format!("G{n}"), device: Device::Mouse });
+        }
+        s.goods = goods;
+        s.set_mission(&data, "s1:missions", "1", difficulty).unwrap();
+        s.set_options(wusel_options::Preset::builtin(preset).rules(&[wusel_options::Game::S1]));
+        assert_eq!(s.places.len(), 2);
+        s.begin(&data, Some(&world), &Rulebook::default(), 1).unwrap()
+    };
+    let check = |mut m: Match, why: &str| {
+        let at = m.s2().unwrap().best_castle().unwrap();
+        m.step(&[(1, Command::PlaceCastle { at }.into())]);
+        let g = m.s2().unwrap();
+        let there = GOODS.map(|(good, _)| (good, g.goods_in_warehouses(0, good)));
+        assert_eq!(there, GOODS, "{why}");
+        let people = [Job::Helper, Job::Private, Job::Miner, Job::Geologist].map(|j| g.people_in_warehouses(0, j));
+        assert_eq!(people, [6, 3, 2, 2], "{why}");
+        let level = |n: usize| g.players[n].first.map(|f| f.level);
+        assert_eq!(level(0), Some(Level { supplies: 35, growth: 30 }), "{why}");
+        assert_eq!(level(1), Some(Level { supplies: 5, growth: 30 }), "{why}");
+        assert_eq!(g.settings.objective, wusel_s2::settings::Objective::Superiority, "{why}");
+    };
+    for preset in 0..3 {
+        for goods in 1..=3 {
+            check(begin(preset, goods, 0, 0), &format!("preset {preset}, start goods {goods}"));
+        }
+        check(begin(preset, 2, 1, 0), &format!("preset {preset}, harder"));
+        check(begin(preset, 2, 0, 1), &format!("preset {preset}, with a guest"));
+        let saved = begin(preset, 2, 0, 0).to_bytes();
+        check(Match::from_bytes(&saved, &Rulebook::default()).unwrap(), &format!("preset {preset}, out of a savegame"));
+    }
+}
+
 fn map_or_world(campaign: &str, mission: usize) -> PathBuf {
     use wusel_formats_s1::map::{Size, World};
     use wusel_formats_s1::mission::{MISSIONS, TRAINING};

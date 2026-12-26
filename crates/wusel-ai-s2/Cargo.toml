@@ -21,5 +21,6 @@ wusel-match = { path = "../wusel-match" }
 wusel-s2 = { path = "../wusel-s2" }
 
 [dev-dependencies]
+wusel-formats-s1 = { path = "../wusel-formats-s1" }
 wusel-game = { path = "../wusel-game" }
 wusel-options = { path = "../wusel-options" }
