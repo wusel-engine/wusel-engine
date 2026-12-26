@@ -56,7 +56,9 @@ impl Menu {
         let c = self.computer_of_all(s)?;
         let ai = ai::find(&c)?;
         let levels = &ai.about().levels;
-        let names = levels.iter().map(|l| self.level_name(l)).collect();
+        let cheats = |level: u8| ai.about().cheats_at(level).iter().any(|x| x.is_cheating());
+        let name = |(n, l): (u8, &String)| format!("{}{}", self.level_name(l), if cheats(n) { super::free::CHEATS } else { "" });
+        let names = (1..).zip(levels).map(name).collect();
         (levels.len() > 1).then(|| self.pick("computers", "computers", names, usize::from(c.level).saturating_sub(1)))
     }
 

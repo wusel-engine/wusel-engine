@@ -645,5 +645,6 @@
  "The Settlers IV: outside missions, the page of the game names the level of the computer players instead of the setting for missions, and nothing if they are not alike.": "《工人物语4》：在任务之外，游戏页面显示电脑玩家的等级，而不是任务的难度设置；如果等级不同，则不显示。",
  "Computer players with a script remember what they noted in “memory” also when a newer version loads the match.": "带脚本的电脑玩家会保留写在“memory”里的内容，即使由更新的版本载入对局。",
  "Map editor: the script of a map for The Settlers III or IV is written beside the exported map, with its named areas, and belongs to it in a match.": "地图编辑器：《工人物语3》或《工人物语4》地图的脚本会连同命名区域一起写在导出的地图旁边，并在对局中生效。",
- "The Settlers IV: the original's random maps can be larger than in the original, 1280 to 2048 fields a side, made by the same generator. They have a key of our own, because the original's keys have no room for these sizes.": "The Settlers IV：原作的随机地图现在可以比原作更大，边长 1280 至 2048 格，由同一个生成器制作。它们使用我们自己的密钥，因为原作的密钥容不下这些尺寸。"
+ "The Settlers IV: the original's random maps can be larger than in the original, 1280 to 2048 fields a side, made by the same generator. They have a key of our own, because the original's keys have no room for these sizes.": "The Settlers IV：原作的随机地图现在可以比原作更大，边长 1280 至 2048 格，由同一个生成器制作。它们使用我们自己的密钥，因为原作的密钥容不下这些尺寸。",
+ "Where the computer players of a match are listed, whoever cheats has a small star behind the level instead of a long word: a line at the top says what it means, and the help how that one cheats.": "在对局的电脑玩家列表中，作弊者的等级后面有一个小星号，不再是长长的文字：顶部的一行说明其含义，帮助中说明它如何作弊。"
 }
