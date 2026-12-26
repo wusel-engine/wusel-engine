@@ -59,6 +59,11 @@ pub(crate) fn house_signs() -> wusel_players::signs::Which {
     }
 }
 
+/// Damaged houses show it: smoke over all of them, their health in their window.
+pub(crate) fn house_damage() -> bool {
+    value("house_damage") != 0
+}
+
 /// Rings around what the player has chosen.
 pub(crate) fn ranges() -> wusel_players::ranges::Show {
     use wusel_players::ranges::Show;

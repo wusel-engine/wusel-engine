@@ -86,7 +86,7 @@ impl Release {
 }
 
 fn together(built_in: Vec<Release>, cached: BTreeMap<String, String>, current: &str, seen: Option<&str>, next: Option<&str>) -> Vec<Release> {
-    use crate::updater::newer;
+    use crate::updater::{is_test, newer};
     let mut all = built_in;
     for (version, text) in cached {
         if !all.iter().any(|r| r.version == version) {
@@ -94,6 +94,9 @@ fn together(built_in: Vec<Release>, cached: BTreeMap<String, String>, current: &
         }
     }
     all.retain(|r| !newer(&r.version, next.unwrap_or(current)));
+    // (what a test version brought is told again by the next finished one)
+    let finished = all.iter().map(|r| r.version.clone()).filter(|v| !is_test(v)).reduce(|a, b| if newer(&b, &a) { b } else { a });
+    all.retain(|r| !is_test(&r.version) || finished.as_ref().is_none_or(|f| newer(&r.version, f)));
     let updated = seen.is_some_and(|s| newer(current, s));
     if updated && !all.iter().any(|r| r.version == current) {
         all.push(Release { version: current.into(), text: tr!("whatsnew-no-notes"), ..Release::default() });
@@ -205,6 +208,12 @@ mod tests {
         // … until it is ready
         let v = together(built_in(), cached.clone(), "0.5.10", Some("0.5.10"), Some("0.5.12"));
         assert_eq!(told(&v)[..2], is(&[("0.5.12", false), ("0.5.10", false)]));
+        // test versions: each one says what it brought, until the finished one says all of it
+        let tests = BTreeMap::from(["0.5.10-1", "0.5.10-2", "0.5.9-4", "0.5.12"].map(|v| (v.to_string(), format!("- {v}"))));
+        let v = together(built_in(), tests.clone(), "0.5.10-2", Some("0.5.10"), None);
+        assert_eq!(told(&v)[..4], is(&[("0.5.10-2", true), ("0.5.10-1", true), ("0.5.10", false), ("0.5.9", false)]));
+        let v = together(built_in(), tests, "0.5.12", Some("0.5.10-1"), None);
+        assert_eq!(told(&v)[..3], is(&[("0.5.12", true), ("0.5.10", false), ("0.5.9", false)]));
         // the first start: all can be read, nothing is new
         assert!(together(built_in(), cached, "0.5.10", None, None).iter().all(|r| !r.new));
         // a build without notes

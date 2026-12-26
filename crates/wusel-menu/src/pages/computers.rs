@@ -12,11 +12,10 @@ const AT: char = '@';
 
 /// How strong it is among its own, as a sign: one, two or three marks.
 pub(crate) fn strength(c: &Computer) -> Sign {
-    match ai::find(c).map_or(1, |a| a.about().levels.len()) {
-        _ if c.ai == ai::S4_CLASSIC => Sign::Classic,
-        1 => Sign::Computer,
-        levels => [Sign::Easy, Sign::Fair, Sign::Hard][(usize::from(c.level.max(1)) * 3).div_ceil(levels).clamp(1, 3) - 1],
+    if c.ai == ai::S4_CLASSIC {
+        return Sign::Classic;
     }
+    c.step().map_or(Sign::Computer, |step| [Sign::Easy, Sign::Fair, Sign::Hard][usize::from(step) - 1])
 }
 
 /// Who is behind a line of the list, and the level if the line has one.

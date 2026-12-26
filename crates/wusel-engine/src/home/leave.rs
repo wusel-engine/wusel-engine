@@ -81,9 +81,13 @@ fn wait(r: &mut Running, old: Old, text: String, to: To) {
 
 /// Read and draw what the pages show, beside the window. Not before it has its picture: a phone
 /// is busy enough with that.
-fn prepare(size: (u32, u32)) -> Receiver<Prepared> {
+/// `begins`: the program does, and nobody has asked for something else.
+fn prepare(size: (u32, u32), begins: bool) -> Receiver<Prepared> {
     let (to, from) = channel();
-    std::thread::spawn(move || to.send(Home::prepare(size)));
+    std::thread::spawn(move || {
+        let pages = Home::prepare(size);
+        to.send(if begins { pages.with_newest() } else { pages })
+    });
     from
 }
 
@@ -127,7 +131,7 @@ fn step(r: &mut Running, el: &ActiveEventLoop) {
     let Some(l) = r.leaving.as_mut() else { return };
     l.stepped = Instant::now();
     if !std::mem::replace(&mut l.shown, true) {
-        l.pages = Some(prepare((r.config.width, r.config.height)));
+        l.pages = Some(prepare((r.config.width, r.config.height), matches!(l.to, To::Begin(None))));
         return r.window.request_redraw();
     }
     l.old = None;
