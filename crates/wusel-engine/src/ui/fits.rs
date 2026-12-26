@@ -109,7 +109,14 @@ impl Ui {
             // (a bar at the side lies over the page's edge)
             let on = pages.iter().rev().find(|p| within(rect, [p.x.into(), p.y.into(), p.width.into(), p.height.into()]));
             let Some(page) = on else {
-                out.push(format!("{name} {rect:?} is beside every page"));
+                // (the pages with statistics are full: the button on their upper edge must leave the others free)
+                let above = |p: &Container| matches!(p.index, 28 | 75 | 76) && within(rect, [p.x.into(), f32::from(p.y) - 30.0, p.width.into(), 30.0]);
+                if pages.iter().any(above) {
+                    let on = pages.iter().flat_map(|p| p.controls.iter().map(move |k| (p, k))).find(|(p, k)| self.drawn(p, k).is_some_and(|there| meet(rect, there)));
+                    out.extend(on.map(|(p, k)| format!("{name} {rect:?} lies on control {} ({}) of page {}", k.id, self.tname(k.tooltip), p.index)));
+                } else {
+                    out.push(format!("{name} {rect:?} is beside every page"));
+                }
                 continue;
             };
             for k in &page.controls {

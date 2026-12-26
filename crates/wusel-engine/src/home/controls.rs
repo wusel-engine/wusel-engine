@@ -751,7 +751,7 @@ mod tests {
     #[test]
     fn texts_say_a_key_once() {
         let of = |layout| labels_of(&Set::of_games(&Controls::default(), layout, &GAMES)).into_iter().map(|l| l.1).collect::<Vec<_>>();
-        assert_eq!(of(SAME), ["F11", "Shift + F12", "Shift + F1", "F1", "Ctrl + F11", "Space"]);
+        assert_eq!(of(SAME), ["F11", "Shift + F12", "Shift + F1", "Shift + F8", "F1", "Ctrl + F11", "Space"]);
         // (that of Widelands has another key for it)
         assert!(of(Layout::default())[0].starts_with("F11 ("), "{:?}", of(Layout::default()));
     }

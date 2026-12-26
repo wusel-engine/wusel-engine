@@ -99,7 +99,7 @@ const TABLE: &[Line] = {
         (A(TeamChat), "", "Shift+Enter", None, "", ""),
         (A(SwitchLook), "", "", None, "PadLeftTrigger+PadRight", ""),
         (A(Chains), "", "Shift+F1", None, "", ""),
-        (A(Standing), "", "Shift+F8", None, "PadRightTrigger+PadRightStick", ""),
+        (A(Standing), "", "Shift+F8", None, "PadLeftTrigger+PadLeftBumper", ""),
         (A(NextOfKind), "", "'k'", None, "", ""),
         (A(PreviousOfKind), "", "Shift+'k'", None, "", ""),
         (A(StopWork), "", "'r'", None, "", ""),
