@@ -120,6 +120,10 @@ enum Press {
     Write,
     /// Whom the line is for: the next ones.
     Hearers,
+    /// What was said as the so-manieth: the right button copies it.
+    Said(usize),
+    /// The chat begins anew here.
+    Clear,
 }
 
 /// What a line is about: the message with this number, or what was said as the so-manieth.
@@ -171,6 +175,10 @@ pub struct News {
     /// Kinds that are not to be seen in the archive.
     without: [bool; KINDS],
     chat: Vec<Said>,
+    /// So many of these lines somebody has cleared away.
+    cleared: usize,
+    /// The one that was copied last, and when.
+    copied: Option<(usize, Instant)>,
     /// So many of these lines are known: somebody saw them in the open box.
     read: usize,
     /// The first lines nobody has said: for pictures.
@@ -318,6 +326,7 @@ impl Ui {
         let tick = self.script.tick;
         let news = &mut self.news;
         news.chat.truncate(news.staged + all);
+        news.cleared = news.cleared.min(news.chat.len());
         for (who, by, text) in new {
             news.chat.push(Said { tick, who, by, text });
             news.talk = Some(Instant::now());
@@ -396,7 +405,7 @@ impl Ui {
             Tab::Notes => false,
             Tab::Past => !without[TALKS],
         };
-        let said = self.news.chat.iter().enumerate().filter(|_| talk);
+        let said = self.news.chat.iter().enumerate().skip(self.news.cleared).filter(|_| talk);
         by_time(notes.map(|(n, m)| (n, m.tick)), said.map(|(n, s)| (n, s.tick)))
     }
 
@@ -408,7 +417,7 @@ impl Ui {
         // (who does not want them shown at once has the small picture for them)
         let shows = crate::settings::get().show_messages;
         let fight = notes().rfind(|(_, m)| sort_of(m.kind) == FIGHT);
-        let said = self.news.chat.len().checked_sub(1).filter(|_| self.news.talks());
+        let said = self.news.chat.len().checked_sub(1).filter(|n| *n >= self.news.cleared && self.news.talks());
         let note = fight.or_else(|| notes().next_back().filter(|_| said.is_none())).filter(|_| shows).map(|(n, _)| Entry::Note(n));
         let shown: Vec<Entry> = note.into_iter().chain(said.map(Entry::Talk)).collect();
         let unread = self.news.chat.len().saturating_sub(self.news.read);
@@ -451,9 +460,20 @@ impl Ui {
             Some(Press::AllAway) => self.script.messages.iter_mut().for_each(|m| m.done = true),
             Some(Press::Write) => return Some(UiEvent::Write),
             Some(Press::Hearers) => return Some(UiEvent::Hearers),
-            None => {}
+            Some(Press::Clear) => (self.news.cleared, self.news.back) = (self.news.chat.len(), 0),
+            Some(Press::Said(_)) | None => {}
         }
         Some(UiEvent::Clicked)
+    }
+
+    /// The right button on what somebody has said copies it. False: nothing of that kind is there.
+    pub(super) fn copy_said(&mut self, x: f32, y: f32) -> bool {
+        let at = self.news.drawn.iter().rfind(|d| inside(d.0, (x, y))).map(|d| d.1);
+        let Some(Press::Said(n)) = at else { return false };
+        let Some(said) = self.news.chat.get(n) else { return false };
+        crate::outside::copy(&format!("{}: {}", said.who, said.text));
+        self.news.copied = Some((n, Instant::now()));
+        true
     }
 
     /// The wheel over the box: older or newer lines.
@@ -616,6 +636,9 @@ impl Ui {
         if waiting > 1 && matches!(now, Tab::All | Tab::Notes) {
             others.push((Press::AllAway, tr!("messages-all-away"), false));
         }
+        if now == Tab::Chat && self.news.chat.len() > self.news.cleared {
+            others.push((Press::Clear, tr!("messages-clear"), false));
+        }
         for (press, name, on) in others {
             right -= wide(self, &name);
             if right > left + 8.0 && front == on {
@@ -769,6 +792,13 @@ impl Ui {
         let on_button = away && note.is_some() && inside(button, self.pointer);
         let over = note.is_some_and(|n| n.2) && inside(at, self.pointer) && !on_button;
         self.text.draw(device, queue, &mut cache.atlas, batch, &row.text, if over { LIT } else { LINE }, text, Align::Left, true, false);
+        if let Entry::Talk(n) = row.entry
+            && away
+        {
+            const SHOWN: Duration = Duration::from_secs(3);
+            let copied = self.news.copied.is_some_and(|(c, when)| c == n && when.elapsed() < SHOWN);
+            self.news.drawn.push((at, Press::Said(n), Some(if copied { tr!("messages-copied") } else { tr!("messages-copy") })));
+        }
         let Some((n, done, place)) = note else { return };
         if place || away {
             self.news.drawn.push((at, Press::Go(n), row.full.clone()));

@@ -11,6 +11,10 @@ const SHOW: Duration = Duration::from_secs(15);
 const CHAT: (f32, f32) = (280.0, 12.0);
 const LINE: f32 = 20.0;
 const LINES: usize = 6;
+/// Rows of the screen for them at most, as long as they are.
+const ROWS: usize = 9;
+/// Its letters.
+const FONT: u8 = 9;
 
 #[derive(Default)]
 pub struct NetUi {
@@ -35,8 +39,14 @@ pub struct NetUi {
 /// Network games are saved this often (any player can host the save again).
 const AUTOSAVE: Duration = Duration::from_secs(300);
 
-/// Bytes of a line.
-pub const MOST: usize = 120;
+/// Letters of a line.
+pub const MOST: usize = 255;
+
+/// Goes on with a line, as far as there is room.
+fn write(line: &mut String, text: &str) {
+    let room = MOST.saturating_sub(line.chars().count());
+    line.extend(text.chars().filter(|c| !c.is_control()).take(room));
+}
 
 impl NetUi {
     /// Keyboard in game: a line that is typed. Returns true if the key was used here.
@@ -59,11 +69,7 @@ impl NetUi {
                     line.pop();
                 }
                 _ => {
-                    for c in text.unwrap_or("").chars() {
-                        if !c.is_control() && line.len() < MOST {
-                            line.push(c);
-                        }
-                    }
+                    write(line, text.unwrap_or(""));
                 }
             }
             return true;
@@ -151,20 +157,39 @@ impl NetUi {
         lines[lines.len().saturating_sub(LINES)..].to_vec()
     }
 
-    /// Where `lines` of them and the one that is typed stand, if there are any. `below`: so far
-    /// down something else reaches.
-    pub fn chat_area(&self, lines: usize, w: u32, below: f32) -> Option<[f32; 4]> {
-        let lines = lines + usize::from(self.input.is_some());
-        (lines > 0).then(|| [CHAT.0 - 8.0, CHAT.1 - 4.0 + below, w as f32 - CHAT.0 - 4.0, lines as f32 * LINE + 8.0])
+    /// Chat lines (their numbers, and when they were said) and the one that is typed, as rows of the
+    /// screen: a long one needs several.
+    pub fn rows(&self, session: &Session, heard: &[(usize, Option<String>)], text: &mut TextRenderer, w: u32) -> Vec<String> {
+        let room = (w as f32 - CHAT.0 - 20.0).max(100.0);
+        let mut wrap = |line: String| crate::painter::wrap(&line, room, |s| text.line_width(s, FONT));
+        let said = |(n, time): &(usize, Option<String>)| {
+            let line = session.chat().get(*n)?;
+            let time = time.as_ref().map(|t| format!("{t}  ")).unwrap_or_default();
+            Some(format!("{time}{}: {}", session.sender(line), line.text))
+        };
+        let mut rows: Vec<String> = heard.iter().filter_map(said).flat_map(&mut wrap).collect();
+        if let Some(line) = &self.input {
+            let line = match &self.to {
+                Hearers::All => tr!("chat-say", line = line.as_str()),
+                to => format!("{}: {line}", session.hearers_name(to)),
+            };
+            rows.extend(wrap(line + "_"));
+        }
+        rows.split_off(rows.len().saturating_sub(ROWS))
     }
 
-    /// Chat lines (their numbers, and when they were said) and the input line, top centre; `None`:
-    /// they stand elsewhere. `below`: so far down something else reaches.
+    /// Where so many rows stand, if there are any. `below`: so far down something else reaches.
+    pub fn chat_area(rows: usize, w: u32, below: f32) -> Option<[f32; 4]> {
+        (rows > 0).then(|| [CHAT.0 - 8.0, CHAT.1 - 4.0 + below, w as f32 - CHAT.0 - 4.0, rows as f32 * LINE + 8.0])
+    }
+
+    /// The rows of the chat, top centre (none if it stands elsewhere). `below`: so far down
+    /// something else reaches.
     #[allow(clippy::too_many_arguments)]
     pub fn draw(
         &mut self,
         session: &Session,
-        heard: Option<&Vec<(usize, Option<String>)>>,
+        rows: &[String],
         text: &mut TextRenderer,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -175,41 +200,9 @@ impl NetUi {
         below: f32,
     ) {
         let (x, mut y) = (CHAT.0, CHAT.1 + below);
-        for (n, time) in heard.into_iter().flatten() {
-            let Some(line) = session.chat().get(*n) else { continue };
-            let (from, said) = (session.sender(line), &line.text);
-            let time = time.as_ref().map(|t| format!("{t}  ")).unwrap_or_default();
-            text.draw(
-                device,
-                queue,
-                atlas,
-                batch,
-                &format!("{time}{from}: {said}"),
-                9,
-                [x, y, w as f32 - x - 20.0, 20.0],
-                Align::Left,
-                true,
-                false,
-            );
+        for row in rows {
+            text.draw(device, queue, atlas, batch, row, FONT, [x, y, w as f32 - x - 20.0, LINE], Align::Left, true, false);
             y += LINE;
-        }
-        if let Some(line) = self.input.as_ref().filter(|_| heard.is_some()) {
-            let s = match &self.to {
-                Hearers::All => tr!("chat-say", line = line.as_str()),
-                to => format!("{}: {line}", session.hearers_name(to)),
-            } + "_";
-            text.draw(
-                device,
-                queue,
-                atlas,
-                batch,
-                &s,
-                9,
-                [x, y, w as f32 - x - 20.0, 22.0],
-                Align::Left,
-                true,
-                false,
-            );
         }
         // achievements just unlocked
         self.toasts.retain(|(_, t)| t.elapsed() < Duration::from_secs(6));
@@ -243,5 +236,31 @@ impl NetUi {
                 false,
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A line has as many letters in every language, and none too many.
+    #[test]
+    fn letters_of_a_line() {
+        for (letter, wide) in [("a", 1), ("я", 2), ("中", 3)] {
+            let mut line = letter.repeat(MOST - 1);
+            write(&mut line, "\u{8}\r");
+            write(&mut line, &letter.repeat(5));
+            assert_eq!((line.chars().count(), line.len()), (MOST, MOST * wide));
+        }
+    }
+
+    #[test]
+    fn a_long_line_needs_several_rows() {
+        let mut text = TextRenderer::new().unwrap();
+        let line = "all of us attack the tower at the river from both sides ".repeat(4);
+        let rows = crate::painter::wrap(&line, 300.0, |s| text.line_width(s, FONT));
+        assert!(rows.len() > 3 && rows.iter().all(|r| text.line_width(r, FONT) <= 300.0), "{rows:?}");
+        assert!(NetUi::chat_area(0, 800, 0.0).is_none());
+        assert_eq!(NetUi::chat_area(3, 800, 10.0).unwrap()[3], 3.0 * LINE + 8.0);
     }
 }

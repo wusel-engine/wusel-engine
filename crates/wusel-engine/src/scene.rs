@@ -3407,13 +3407,19 @@ impl Scene {
             }
         }
         let heard = self.net.shown(&self.session);
-        if let Some(area) = self.net.chat_area(heard.len(), w, self.below).filter(|_| !self.ui.has_chat()) {
+        // (or it stands among the messages)
+        let rows = if self.ui.has_chat() {
+            Vec::new()
+        } else {
+            let heard = heard.into_iter().map(|n| (n, self.ui.said_at(n))).collect::<Vec<_>>();
+            self.net.rows(&self.session, &heard, &mut self.ui.text, w)
+        };
+        if let Some(area) = crate::netui::NetUi::chat_area(rows.len(), w, self.below) {
             self.ui.draw_talk_ground((&gpu.device, &gpu.queue), &mut self.sprites, &mut self.sets, &mut self.ui_batch, area);
         }
-        let heard = heard.into_iter().map(|n| (n, self.ui.said_at(n))).collect::<Vec<_>>();
         self.net.draw(
             &self.session,
-            (!self.ui.has_chat()).then_some(&heard),
+            &rows,
             &mut self.ui.text,
             &gpu.device,
             &gpu.queue,
