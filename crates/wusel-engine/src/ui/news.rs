@@ -640,8 +640,8 @@ impl Ui {
             return;
         }
         let (width, height) = (self.screen.0 as f32, self.screen.1 as f32);
-        let wide = (width - PANEL_WIDTH).max(200.0).min(width);
         let (size, tab) = self.news.shown();
+        let wide = (width - self.beside_pages(high(size, self.touch, height))).max(200.0).min(width);
         let folded = size == Size::Folded;
         let talks = matches!(tab, Tab::All | Tab::Chat);
         if !folded && talks {

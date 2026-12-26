@@ -346,6 +346,15 @@ impl Ui {
         pages.map(|c| i32::from(c.y) + i32::from(c.height)).max().unwrap_or(600)
     }
 
+    /// Where the land begins in the lowest rows of the window, so many: beside the panel, and beside
+    /// a wide page that reaches down to there.
+    pub(super) fn beside_pages(&self, rows: f32) -> f32 {
+        let top = self.screen.1 as f32 - rows;
+        let pages = self.open.iter().filter_map(|d| self.page(d.container)).filter(|c| matches!(c.slot, 0 | 2 | 6));
+        let low = pages.filter(|c| f32::from(c.y) + f32::from(c.height) > top);
+        low.map(|c| f32::from(c.x) + f32::from(c.width)).fold(super::edges::WIDTH, f32::max)
+    }
+
     /// Where the panel ends with all that is below it.
     pub(super) fn below_end(&self) -> i32 {
         self.modern.below.end.max(self.pages_end())

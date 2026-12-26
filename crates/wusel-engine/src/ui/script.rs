@@ -588,7 +588,10 @@ impl Ui {
         let k = self.lesson_letters();
         let w = lesson_width(self.screen.0) * k;
         let high = (98.0 * k).round();
-        [209.0, self.screen.1 as f32 - high, w.min((self.screen.0 as f32 - 209.0).max(LESSON_LEAST)), high]
+        let wide = self.screen.0 as f32;
+        // (in the original it lies on a wide page that is as high as the window)
+        let left = if self.is_modern() { self.beside_pages(high).min(wide - LESSON_LEAST * k).max(209.0) } else { 209.0 };
+        [left, self.screen.1 as f32 - high, w.min((wide - left).max(LESSON_LEAST)), high]
     }
 
     /// So many times as large as in the original the letters of a lesson are.

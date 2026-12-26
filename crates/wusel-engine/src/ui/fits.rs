@@ -413,6 +413,14 @@ fn one_place(modern: bool) {
         let mut places: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
         walk(&mut ui, &g, &[], &[], |ui, name| {
             let mut here: Vec<_> = ui.extras.iter().filter_map(|e| own_place(ui, e)).collect();
+            // (the row of the messages, whatever its size, begins beside the page)
+            for rows in [60.0, 300.0] {
+                let (left, top) = (ui.beside_pages(rows), screen.1 as f32 - rows);
+                assert!((200.0..=screen.0 as f32 - 200.0).contains(&left), "{name}: {left}");
+                let covered = ui.open.iter().filter_map(|d| ui.page(d.container)).filter(|c| matches!(c.slot, 0 | 2 | 6));
+                let mut covered = covered.filter(|c| f32::from(c.y + c.height) > top && f32::from(c.x + c.width) > left);
+                assert!(covered.next().is_none(), "{name}: the messages lie on a page");
+            }
             let all = here.len();
             here.sort_unstable();
             here.dedup();
