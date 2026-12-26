@@ -509,5 +509,6 @@
  "For Linux there is an AppImage now: one file that you put anywhere and start. The first start proposes to keep it up to date and to show it in the start menu, with its picture; both can be changed in the options.": "Linux 现在有 AppImage 版本：只有一个文件，放在哪里都可以直接启动。第一次启动时会建议自动更新，并带图标加入开始菜单；两者都可以在选项中更改。",
  "When a new version is there but cannot be put in place, because nothing can be written to the folder of the program, the menu says so and leads to the download.": "如果有新版本，但因程序文件夹无法写入而不能替换，菜单会说明原因并带你前往下载。",
  "The first start asks whether there are to be automatic updates before it loads one, and a loaded version is no longer installed after they were switched off.": "第一次启动时会先询问是否自动更新，然后才下载；关闭自动更新后，已下载的版本也不会再安装。",
- "The debug view (measurements, what is known about a place, the other players' land) is on the first page of the settings now, under \"Program\".": "调试视图（测量数据、某个位置的已知信息、其他玩家的领地）现在位于设置的第一页，在“程序”下。"
+ "The debug view (measurements, what is known about a place, the other players' land) is on the first page of the settings now, under \"Program\".": "调试视图（测量数据、某个位置的已知信息、其他玩家的领地）现在位于设置的第一页，在“程序”下。",
+ "With a mouse, lists show what you click, not what the pointer happens to pass: news, maps, saves, presets and all others.": "使用鼠标时，列表只显示你点击的条目，而不再是指针经过的条目：新消息、地图、存档、预设以及其他所有列表。"
 }

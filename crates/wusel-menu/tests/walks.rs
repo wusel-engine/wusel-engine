@@ -102,7 +102,7 @@ fn the_news_of_all_versions() {
     assert_eq!(d.asked(|o| matches!(o, Out::Web(to) if to.ends_with("/wusel-engine/releases/latest"))), 1);
     // at the end of the list stands what the program is
     d.click("news:about");
-    assert!(d.reads("New here?") && d.reads("The help shows every building and good"));
+    assert!(d.reads("General") && d.reads("The help shows every building and good"));
     d.menu.world.update = Update::None;
     d.menu.refresh(&mut d.ui);
     d.wait(0.3);
@@ -193,8 +193,53 @@ fn what_is_shown_is_taken() {
     let (x, y) = d.ui.places().iter().find(|p| Some(p.0) == ids).expect("the second map").1.center();
     d.cursor(x, y);
     d.wait(0.3);
-    assert_eq!(named(&d).1, first);
-    assert_ne!(named(&d).0, first, "it is only looked at");
+    assert_eq!(named(&d), (first.clone(), first), "only passed on the way");
+}
+
+/// Whoever points passes other rows on the way: a page shows what was clicked, however the mouse is
+/// moved. With a controller it shows what they are at.
+#[test]
+fn a_mouse_chooses_by_a_click() {
+    let mut d = desk(sample::full());
+    d.show("news");
+    d.wait(0.5);
+    let story = |d: &Desk| d.menu.shown().parts.iter().find_map(|p| if let Body::Story { title, .. } = &p.body { Some(title.to_string()) } else { None }).unwrap();
+    let row = |d: &Desk, text: &str| d.ui.texts().iter().find(|t| t.text.starts_with(text)).expect("in view").at.center();
+    let first = story(&d);
+    for version in ["0.2.41", "0.2.11", "0.2.9"] {
+        let (x, y) = row(&d, version);
+        d.cursor(x, y);
+        d.wait(0.3);
+        assert_eq!(story(&d), first, "{version} was only passed");
+    }
+    let at = row(&d, "0.2.11");
+    d.click_at(at, 0.0);
+    d.wait(0.3);
+    assert_eq!(story(&d), "Version 0.2.11");
+    let (x, y) = row(&d, "0.2.41");
+    d.cursor(x, y);
+    d.wait(0.3);
+    assert_eq!(story(&d), "Version 0.2.11");
+    // (the first push only shows where they are)
+    d.push(1, B::Down);
+    d.push(1, B::Down);
+    d.wait(0.3);
+    assert_ne!(story(&d), "Version 0.2.11");
+    // back to the mouse: what was chosen last is shown again
+    let (x, y) = row(&d, "0.2.41");
+    d.cursor(x, y);
+    d.wait(0.3);
+    assert_eq!(story(&d), "Version 0.2.11");
+    // a click on a campaign leads into it at once: there the page tells before what it is about
+    d.show("campaigns");
+    d.wait(0.5);
+    let first = story(&d);
+    let names: Vec<String> = d.menu.world.campaigns.iter().filter_map(|c| Some(d.row(&format!("campaign:{}", c.id))?.2)).collect();
+    let in_view = |d: &Desk, name: &str| d.ui.texts().iter().find(|t| *t.text == *name).map(|t| t.at.center());
+    let other = names.iter().filter(|n| **n != first).find_map(|n| in_view(&d, n)).expect("another campaign in view");
+    d.cursor(other.0, other.1);
+    d.wait(0.3);
+    assert_ne!(story(&d), first);
 }
 
 /// How a match is won stands on its page, unless it is won the usual way.
