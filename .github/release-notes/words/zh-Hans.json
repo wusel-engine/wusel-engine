@@ -416,6 +416,7 @@
  "Computer players of Settlers III build more farms when their miners go hungry.": "工人物语3的电脑玩家在矿工挨饿时会建造更多农场。",
  "\"How it works\" in the menu and in the help: short chapters about each game, from the first houses to ships and magic, with the numbers of the rules and a search.": "菜单和帮助中的“玩法说明”：每款游戏都有简短章节，从最初的房子到船只和魔法，附有规则中的数值，并可搜索。",
  "The small window beside a building, opened by its \"?\", no longer stops the match: everything goes on around it, and it shows whichever building you choose next. Esc or its cross closes it.": "点建筑窗口里的“?”打开的小窗口不再暂停对局：周围一切照常进行，之后选中哪座建筑，它就显示哪座。按 Esc 或点叉号关闭。",
+ "Whoever comes to the Warpzone build from this one finds how far they are in all campaigns there, not only their savegames.": "从本版本转到 Warpzone 版本时，除了存档，所有战役的进度也会一并带过去。",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "引擎内部的小修复和改进，这次没有新内容可看。",
  "Small fixes and improvements.": "小修复和改进。",
  "0.4.357": [
