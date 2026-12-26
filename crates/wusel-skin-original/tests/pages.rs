@@ -9,7 +9,7 @@
 mod desk;
 
 use desk::{Desk, LANGUAGES, every_size};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use wusel_input::device::PadButton as B;
 use wusel_match::GameId;
 use wusel_menu::{KINDS, sample, usual, world::World};
@@ -49,22 +49,54 @@ fn kinds(world: &str) -> Vec<&'static str> {
     KINDS.into_iter().filter(of).chain(single).chain(maps.iter().copied()).collect()
 }
 
-/// Every game, every size, one page after the other.
-fn everywhere(worlds: &[&str], languages: &[&str], check: impl Fn(&mut Desk, &str) -> Vec<String> + Sync) {
+/// Which page it is.
+#[derive(Clone, Copy)]
+struct Of<'a> {
+    game: GameId,
+    world: &'a str,
+    language: &'a str,
+    kind: &'a str,
+}
+
+/// The pictures that a look has cut out of the files, and those that the interface has drawn itself.
+struct Known<'a> {
+    made: Option<&'a HashSet<Pic>>,
+    drawn: HashSet<Pic>,
+}
+
+/// Every page of these worlds, for every game, in every size and language, is asked everything there
+/// is to ask. It is built once for all of that: building takes longer than looking.
+fn everywhere(worlds: &[&str]) {
     let mut wrong = Vec::new();
     for game in GAMES {
         let Some(folder) = desk::folder(game) else {
             eprintln!("skipped: no files of {game:?}");
             continue;
         };
+        let mut made = HashMap::new();
+        for language in ["en", "de"].into_iter().filter(|_| worlds.contains(&"full")) {
+            let all: HashSet<Pic> = desk::look(game, &folder, language).pictures().iter().map(|(name, _)| id(name)).collect();
+            assert!(all.len() > if desk::drawn() { 8 } else { 20 }, "{game:?}: {}", all.len());
+            made.insert(language, all);
+        }
         wrong.extend(every_size(|size, screen| {
             let mut out = Vec::new();
-            for (name, language) in worlds.iter().flat_map(|w| languages.iter().map(move |l| (w, l))) {
-                let mut d = Desk::new(game, &folder, language, screen, world(name, game));
-                d.plug_pad(1);
+            for (name, language) in worlds.iter().flat_map(|w| LANGUAGES.map(|l| (*w, l))) {
+                let begin = || {
+                    let mut d = Desk::new(game, &folder, language, screen, world(name, game));
+                    d.plug_pad(1);
+                    d
+                };
+                let mut d = begin();
+                let mut known = Known { made: made.get(language).filter(|_| name == "full"), drawn: HashSet::new() };
                 for kind in kinds(name) {
+                    if name == "first" {
+                        // (what somebody has answered changes the next page)
+                        d = begin();
+                    }
                     d.show(kind);
-                    out.extend(check(&mut d, kind).into_iter().map(|p| format!("{game:?} {kind} {name} {size} {language}: {p}")));
+                    let of = Of { game, world: name, language, kind };
+                    out.extend(asked(&mut d, of, &mut known).into_iter().map(|p| format!("{game:?} {kind} {name} {size} {language}: {p}")));
                 }
             }
             out
@@ -74,14 +106,52 @@ fn everywhere(worlds: &[&str], languages: &[&str], check: impl Fn(&mut Desk, &st
     assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.iter().take(most).cloned().collect::<Vec<_>>().join("\n"));
 }
 
+fn asked(d: &mut Desk, of: Of, known: &mut Known) -> Vec<String> {
+    let mut out = strange(d, known);
+    out.extend(stands(d));
+    if of.world == "full" && ALONE.contains(&of.kind) && d.menu.shown().part("game").is_some() {
+        out.push("asks for a game".into());
+    }
+    if ["full", "untidy"].contains(&of.world) && ["start", "single"].contains(&of.kind) && ["de", "fr", "ru"].contains(&of.language) {
+        out.extend(covered(d));
+    }
+    if ["de", "zh-Hans"].contains(&of.language) {
+        out.extend(d.ui.unreachable(0).into_iter().map(|(a, b)| format!("no way from {a:?} to {b:?}")));
+    }
+    // (the page for the files is the same in all looks, see `wusel_menu::first`)
+    if of.language == "de" && of.kind != "files" {
+        out.extend(forgotten(d));
+    }
+    out.extend(goes_on(d));
+    // whatever somebody answers on the first day, it is explained
+    if of.world == "first" && ["welcome", "games"].contains(&of.kind) {
+        for name in ["manner-old", "manner-new", "manner-game"] {
+            d.say(name, What::Press);
+            out.extend(whole(d));
+        }
+    }
+    out
+}
+
+/// Nothing is cut or too small, and nothing is when somebody goes on a little.
 fn whole(d: &mut Desk) -> Vec<String> {
+    let mut out = stands(d);
+    out.extend(goes_on(d));
+    out
+}
+
+fn stands(d: &Desk) -> Vec<String> {
     let mut out = d.ui.problems();
     if d.ui.rect(id("all of it")).is_some() {
         out.push("higher than the screen".into());
     }
+    out
+}
+
+fn goes_on(d: &mut Desk) -> Vec<String> {
     d.push(1, B::Down);
     d.wait(0.5);
-    out.extend(d.ui.problems());
+    let mut out = d.ui.problems();
     let screen = d.ui.screen();
     let least = 18.0 * (screen.h / 720.0).min(screen.w / 1280.0).max(1.0);
     out.extend(d.ui.texts().iter().filter(|t| t.size + 0.5 < least).map(|t| format!("small text: {:?} {}", t.text, t.size)));
@@ -89,112 +159,65 @@ fn whole(d: &mut Desk) -> Vec<String> {
     out
 }
 
-#[test]
-fn nothing_is_cut_where_there_is_much() {
-    everywhere(&["full", "many", "untidy"], &LANGUAGES, |d, _| whole(d));
+/// Every part of the page is there or behind a button.
+fn forgotten(d: &Desk) -> Vec<String> {
+    let all = d.menu.shown();
+    // (our own menus arrange most pages as all our looks do)
+    let usual = || desk::drawn().then(|| usual::arrange(&all, &d.ui.room(), d.skin.theme()));
+    let Some(n) = d.skin.arrange(&all, &d.ui.room()).or_else(usual) else { return vec!["not arranged".into()] };
+    usual::forgotten(&all, &n).into_iter().map(|s| format!("forgets {s}")).collect()
 }
 
-#[test]
-fn nothing_is_cut_where_there_is_little() {
-    everywhere(&["empty", "room"], &LANGUAGES, |d, _| whole(d));
-}
-
-#[test]
-fn nothing_is_cut_on_the_first_day() {
-    everywhere(&["first"], &LANGUAGES, |d, kind| {
-        let mut out = whole(d);
-        // (whatever somebody answers, it is explained)
-        for name in if ["welcome", "games"].contains(&kind) { &["manner-old", "manner-new", "manner-game"][..] } else { &[] } {
-            d.say(name, What::Press);
-            out.extend(whole(d));
-        }
-        out
-    });
-}
-
-#[test]
-fn everything_can_be_reached_with_a_stick() {
-    everywhere(&["full", "many", "empty", "room", "first", "untidy"], &["de", "zh-Hans"], |d, _| {
-        d.ui.unreachable(0).into_iter().map(|(a, b)| format!("no way from {a:?} to {b:?}")).collect()
-    });
-}
-
-/// Every part of every page is there or behind a button.
-#[test]
-fn nothing_is_forgotten() {
-    everywhere(&["full", "many", "empty", "room", "first", "untidy"], &["de"], |d, kind| {
-        if kind == "files" {
-            // (the same in all looks, see `wusel_menu::first`)
-            return Vec::new();
-        }
-        let all = d.menu.shown();
-        // (our own menus arrange most pages as all our looks do)
-        let usual = || desk::drawn().then(|| usual::arrange(&all, &d.ui.room(), d.skin.theme()));
-        let Some(n) = d.skin.arrange(&all, &d.ui.room()).or_else(usual) else { return vec!["not arranged".into()] };
-        usual::forgotten(&all, &n).into_iter().map(|s| format!("forgets {s}")).collect()
-    });
-}
-
-/// The card for the last match stands beside the entries, on every screen.
-#[test]
-fn the_last_match_covers_nothing() {
-    everywhere(&["full", "untidy"], &["de", "fr", "ru"], |d, kind| {
-        if !["start", "single"].contains(&kind) {
-            return Vec::new();
-        }
-        let page = d.menu.shown();
-        let items = page.parts.iter().filter_map(|p| if let Body::Items(l) = &p.body { Some(l.items.iter()) } else { None });
-        let Some(pic) = items.flatten().find(|i| i.id == id("continue")).and_then(|i| i.pic) else { return Vec::new() };
-        if !d.ui.paint(d.now).list.pictures().any(|p| p == pic) {
-            // (there is no room for it: an entry like the others)
-            return Vec::new();
-        }
-        let Some(on) = d.ui.rect(id("continue")) else { return vec!["the last match cannot be gone on with".into()] };
-        let card = Rect::new(on.x, on.y - on.w * 0.5, on.w, on.h + on.w * 0.5);
-        d.ui.places().into_iter().filter(|(i, r)| *i != id("continue") && r.overlaps(&card, 0.5)).map(|(i, _)| format!("the last match lies over {i:?}")).collect()
-    });
-}
-
-/// Whatever a page shows of the game has been cut out of its files.
-#[test]
-fn every_picture_is_made() {
-    for game in GAMES {
-        let Some(folder) = desk::folder(game) else { continue };
-        for language in ["en", "de"] {
-            let look = desk::look(game, &folder, language);
-            let made: HashSet<Pic> = look.pictures().iter().map(|(name, _)| id(name)).collect();
-            assert!(made.len() > if desk::drawn() { 8 } else { 20 }, "{game:?}: {}", made.len());
-            let missing = every_size(|size, screen| {
-                let (mut out, mut drawn) = (Vec::new(), HashSet::new());
-                let mut d = Desk::new(game, &folder, language, screen, world("full", game));
-                for kind in kinds("full") {
-                    d.show(kind);
-                    let now = d.now;
-                    let shown: Vec<Pic> = d.ui.paint(now).list.pictures().collect();
-                    // (signs and the like are drawn by the interface itself)
-                    drawn.extend(d.ui.take_pictures().into_iter().map(|(p, _)| p));
-                    let strange = shown.into_iter().filter(|p| !made.contains(p) && !drawn.contains(p) && d.menu.picture(*p).is_none());
-                    out.extend(strange.map(|p| format!("{game:?} {kind} {size}: nobody makes {p:?}")));
-                }
-                out
-            });
-            assert!(missing.is_empty(), "{}", missing.join("\n"));
-        }
+/// The card for the last match stands beside the entries.
+fn covered(d: &mut Desk) -> Vec<String> {
+    let page = d.menu.shown();
+    let items = page.parts.iter().filter_map(|p| if let Body::Items(l) = &p.body { Some(l.items.iter()) } else { None });
+    let Some(pic) = items.flatten().find(|i| i.id == id("continue")).and_then(|i| i.pic) else { return Vec::new() };
+    if !d.ui.paint(d.now).list.pictures().any(|p| p == pic) {
+        // (there is no room for it: an entry like the others)
+        return Vec::new();
     }
+    let Some(on) = d.ui.rect(id("continue")) else { return vec!["the last match cannot be gone on with".into()] };
+    let card = Rect::new(on.x, on.y - on.w * 0.5, on.w, on.h + on.w * 0.5);
+    d.ui.places().into_iter().filter(|(i, r)| *i != id("continue") && r.overlaps(&card, 0.5)).map(|(i, _)| format!("the last match lies over {i:?}")).collect()
 }
 
-/// The menu of one game shows nothing of the others.
+/// Whatever the page shows of the game has been cut out of its files.
+fn strange(d: &mut Desk, known: &mut Known) -> Vec<String> {
+    let Some(made) = known.made else { return Vec::new() };
+    let shown: Vec<Pic> = d.ui.paint(d.now).list.pictures().collect();
+    // (signs and the like are drawn by the interface itself)
+    known.drawn.extend(d.ui.take_pictures().into_iter().map(|(p, _)| p));
+    let strange = shown.into_iter().filter(|p| !made.contains(p) && !known.drawn.contains(p) && d.menu.picture(*p).is_none());
+    strange.map(|p| format!("nobody makes {p:?}")).collect()
+}
+
+/// Pages that show nothing of the other games in the menu of one.
+const ALONE: [&str; 11] = ["campaigns", "maps", "saves", "replays", "library", "generator", "map-key", "free", "plans", "options", "advanced"];
+
 #[test]
-fn there_is_only_this_game() {
-    for game in GAMES {
-        let Some(folder) = desk::folder(game) else { continue };
-        let mut d = Desk::new(game, &folder, "en", desk::screens()[0].1, world("full", game));
-        for kind in ["campaigns", "maps", "saves", "replays", "library", "generator", "map-key", "free", "plans", "options", "advanced"] {
-            d.show(kind);
-            let page = d.menu.shown();
-            assert!(page.part("game").is_none(), "{game:?}: {kind} asks for a game");
-        }
-    }
+fn whole_where_there_is_much() {
+    everywhere(&["full"]);
+}
+
+#[test]
+fn whole_where_there_is_very_much() {
+    everywhere(&["many", "untidy"]);
+}
+
+#[test]
+fn whole_where_there_is_nothing() {
+    everywhere(&["empty"]);
+}
+
+#[test]
+fn whole_with_others() {
+    everywhere(&["room"]);
+}
+
+#[test]
+fn whole_on_the_first_day() {
+    everywhere(&["first"]);
 }
 
 /// With guests the same pages list all games, and still nothing is cut or out of reach.
