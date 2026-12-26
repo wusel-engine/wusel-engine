@@ -102,7 +102,7 @@ nodata-exe-body =
 ## Single-player menus (spmenu.rs)
 
 sp-player = Joueur
-sp-ai-slot = (IA) { $name }
+sp-ai-slot = { $name } (ordinateur)
 sp-on = Oui
 sp-off = Non
 
@@ -303,6 +303,14 @@ game-lacks-exe = Il manque le fichier S4_Main.exe : il contient les noms des tex
 # in the name of a new savegame, after that of the map
 save-date = { $day } { $month } { $time }
 save-months = janv févr mars avr mai juin juil août sept oct nov déc
+save-unsaved = Dernière partie, non sauvegardée
+save-never = Pas encore sauvegardée.
+save-last = Dernière sauvegarde il y a { $minutes ->
+    [one] 1 minute.
+   *[other] { $minutes } minutes.
+}
+save-lost = Ce qui s’est passé depuis sera perdu.
+save-lost-all = Cette partie sera perdue.
 # a day of the calendar: $day and $month have two digits, $bare is the day without a zero, $name the month of save-months
 date-day = { $day }/{ $month }/{ $year }
 # the month in which an account was made, as it stands after "since" (page-name-since of the menu)
@@ -329,7 +337,7 @@ opt-experimental = Montrer l’expérimental
 opt-experimental-desc = Propose aussi ce qui marche déjà mais est encore à l’essai : le Peuple sombre à jouer soi-même et des parties avec des peuples de plusieurs jeux.
 opt-experimental-more = Une fiole est à côté du nom ; cela peut changer à chaque version et avoir des défauts. Les parties qui en ont déjà continuent toujours.
 opt-menu-match = Partie dans le menu
-opt-menu-match-desc = Derrière le menu, des joueurs IA construisent et combattent sur l'une de vos cartes. Désactivé, cela économise l'énergie et jusqu'à 400 Mo de mémoire.
+opt-menu-match-desc = Derrière le menu, des joueurs ordinateur construisent et combattent sur l'une de vos cartes. Désactivé, cela économise l'énergie et jusqu'à 400 Mo de mémoire.
 opt-menu-match-more = Dans le village, on les voit dans le tableau de la page d'accueil, tant qu'il n'y a rien à reprendre. Les appareils de moins de 5 Go de mémoire ne les affichent jamais.
 opt-menu-hour = Heure de la journée dans le menu
 opt-menu-hour-desc = Un menu qui est un lieu peint s'assombrit le soir et ses fenêtres s'éclairent : selon votre horloge, ou toujours pareil.
@@ -379,6 +387,8 @@ opt-destination-list-more = Sans elle, vous choisissez la destination sur la car
 opt-save-name = Nom tout prêt pour les sauvegardes
 opt-save-name-desc = La page de sauvegarde propose déjà un nom avec la date et l'heure ; un clic sur la disquette suffit.
 opt-save-name-more = Sans cette option, le champ reste vide jusqu'à ce que vous écriviez quelque chose, comme dans l'original.
+opt-save-page = Grande page pour les sauvegardes
+opt-save-page-desc = Sauvegarder et charger ouvrent sur la partie une page qui montre l’image, la carte, le temps de jeu et la date de chaque sauvegarde. Sans cette option, la petite fenêtre de l’original s’ouvre.
 opt-vehicle-details = Détails des navires et des machines
 opt-vehicle-details-desc = La page des machines et navires choisis montre aussi leur nombre, leur santé et leurs munitions.
 opt-vehicle-details-more = Un clic sur les munitions en fait apporter ; la coche dit s'ils vont en chercher eux-mêmes. Sans cette option, la page est comme dans l'original.
@@ -448,6 +458,9 @@ opt-turn-back-more = Un ordre donné dans le passé reprend la partie à cet ins
 opt-after-match = Après la fin
 opt-after-match-desc = Quand une partie est gagnée ou perdue, une petite fenêtre demande : rester, statistiques ou menu. Dans l’original, un panneau l’annonce et un clic dessus termine la partie.
 opt-after-match-more = Qui a perdu regarde, et voit tout le terrain dès qu’aucun allié ne joue plus.
+opt-leave-asks = Proposer de sauvegarder en quittant
+opt-leave-asks-desc = Quand on quitte une partie ou ferme la fenêtre, on voit de quand date la dernière sauvegarde et on peut sauvegarder aussitôt.
+opt-leave-asks-more = Une partie quittée sans sauvegarde se retrouve tout en haut de la page de chargement. Une seule est gardée par jeu, et la suivante la remplace.
 opt-cheats-ask = Demander avant de tricher
 opt-cheats-ask-desc = La première triche d’une partie demande si tu le veux vraiment. Ensuite, elle ne compte plus pour les succès, les records ni le classement.
 opt-cheats-ask-more = Après cela, plus de question dans cette partie, ses sauvegardes et ses replays, et un petit signe au bord dit qu’on y a triché. Les originaux ne demandent rien.
@@ -1008,6 +1021,9 @@ ui-other-pictures = Autres graphismes
 ui-all-settings = Tous les réglages
 ui-report = Signaler un problème
 ui-give-up = Abandonner
+ui-play-on = Continuer à jouer
+ui-leave = Quitter
+ui-save-and-leave = Sauvegarder et quitter
 peace-left = Paix : { $time }
 peace-ends = Encore une minute de paix !
 peace-over = La paix est finie !

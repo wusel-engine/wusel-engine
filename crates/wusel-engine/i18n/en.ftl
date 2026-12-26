@@ -101,7 +101,7 @@ nodata-exe-body =
 ## Single-player menus (spmenu.rs)
 
 sp-player = Player
-sp-ai-slot = (AI) { $name }
+sp-ai-slot = { $name } (computer)
 sp-on = On
 sp-off = Off
 
@@ -302,6 +302,14 @@ game-lacks-exe = The file S4_Main.exe is missing: the names of texts and buttons
 # in the name of a new savegame, after that of the map
 save-date = { $day } { $month } { $time }
 save-months = Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec
+save-unsaved = Last match, not saved
+save-never = Not saved yet.
+save-last = Last saved { $minutes ->
+    [one] 1 minute ago.
+   *[other] { $minutes } minutes ago.
+}
+save-lost = What has happened since then will be lost.
+save-lost-all = This match will be lost.
 # a day of the calendar: $day and $month have two digits, $bare is the day without a zero, $name the month of save-months
 date-day = { $bare } { $name } { $year }
 # the month in which an account was made, as it stands after "since" (page-name-since of the menu)
@@ -378,6 +386,8 @@ opt-destination-list-more = Without it you choose the destination on the map, as
 opt-save-name = Ready-made name for savegames
 opt-save-name-desc = The save page already shows a name with date and time, so one click on the disk is enough.
 opt-save-name-more = Without it the field is empty until you type something, as in the original.
+opt-save-page = Wide page for savegames
+opt-save-page-desc = Saving and loading open a page over the match that shows the picture, map, time played and date of every savegame. Without this option the small window of the original comes.
 opt-vehicle-details = Details of ships and machines
 opt-vehicle-details-desc = The page of selected machines and ships also shows how many they are, their health and their ammunition.
 opt-vehicle-details-more = A click on the ammunition has more brought, the tick says whether they fetch it themselves. Without this option the page is as in the original.
@@ -447,6 +457,9 @@ opt-turn-back-more = An order that you give in the past goes on from there; what
 opt-after-match = After the end
 opt-after-match-desc = When a match is won or lost, a small window asks: stay, statistics or menu. In the original a sign says it, and a click on it ends the match.
 opt-after-match-more = Whoever has lost looks on, and sees the whole land when none of their allies still plays.
+opt-leave-asks = Ask about saving when leaving
+opt-leave-asks-desc = Whoever leaves a match or closes the window sees when it was last saved, and can save it right there.
+opt-leave-asks-more = Whoever leaves without saving finds the match at the top when loading. One is kept for each game, and the next one replaces it.
 opt-cheats-ask = Ask before cheating
 opt-cheats-ask-desc = The first cheat of a match asks whether you mean it. From then on the match counts for no achievement, no best time and no ladder.
 opt-cheats-ask-more = After that it asks no more in this match, its saves and its replays, and a small sign at the edge says that there are cheats in it. In the originals nobody asks.
@@ -1007,6 +1020,9 @@ ui-other-pictures = Other graphics
 ui-all-settings = All settings
 ui-report = Report a problem
 ui-give-up = Give up
+ui-play-on = Play on
+ui-leave = Leave
+ui-save-and-leave = Save and leave
 peace-left = Peace: { $time }
 peace-ends = One more minute of peace!
 peace-over = The peace is over!

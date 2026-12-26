@@ -102,7 +102,7 @@ nodata-exe-body =
 ## Menús de un jugador (spmenu.rs)
 
 sp-player = Jugador
-sp-ai-slot = (IA) { $name }
+sp-ai-slot = { $name } (ordenador)
 sp-on = Sí
 sp-off = No
 
@@ -303,6 +303,14 @@ game-lacks-exe = Falta el archivo S4_Main.exe: contiene los nombres de textos y 
 # in the name of a new savegame, after that of the map
 save-date = { $day } { $month } { $time }
 save-months = ene feb mar abr may jun jul ago sep oct nov dic
+save-unsaved = Última partida, sin guardar
+save-never = Aún no se ha guardado.
+save-last = Guardada por última vez hace { $minutes ->
+    [one] 1 minuto.
+   *[other] { $minutes } minutos.
+}
+save-lost = Lo ocurrido desde entonces se perderá.
+save-lost-all = Esta partida se perderá.
 # a day of the calendar: $day and $month have two digits, $bare is the day without a zero, $name the month of save-months
 date-day = { $day }/{ $month }/{ $year }
 # the month in which an account was made, as it stands after "since" (page-name-since of the menu)
@@ -329,7 +337,7 @@ opt-experimental = Mostrar lo experimental
 opt-experimental-desc = Ofrece también lo que ya funciona pero aún está a prueba: la Tribu Oscura para jugar con ella y partidas con pueblos de varios juegos.
 opt-experimental-more = Lleva un matraz junto al nombre, puede cambiar con cada versión y puede tener fallos. Las partidas que ya lo tienen siguen siempre.
 opt-menu-match = Partida en el menú
-opt-menu-match-desc = Detrás del menú, jugadores IA construyen y luchan en uno de tus mapas. Desactivarlo ahorra energía y hasta 400 MB de memoria.
+opt-menu-match-desc = Detrás del menú, jugadores del ordenador construyen y luchan en uno de tus mapas. Desactivarlo ahorra energía y hasta 400 MB de memoria.
 opt-menu-match-more = En la aldea se ven en el cuadro de la página de inicio, mientras no haya nada que continuar. Los dispositivos con menos de 5 GB de memoria nunca los muestran.
 opt-menu-hour = Hora del día en el menú
 opt-menu-hour-desc = Un menú que es un lugar pintado se oscurece por la noche y sus ventanas se iluminan: según tu reloj o siempre igual.
@@ -379,6 +387,8 @@ opt-destination-list-more = Sin ella eliges el destino en el mapa, como en el or
 opt-save-name = Nombre listo para las partidas guardadas
 opt-save-name-desc = La página de guardar ya muestra un nombre con fecha y hora; basta un clic en el disquete.
 opt-save-name-more = Sin esta opción el campo está vacío hasta que escribas algo, como en el original.
+opt-save-page = Página ancha para las partidas guardadas
+opt-save-page-desc = Guardar y cargar abren sobre la partida una página que muestra la imagen, el mapa, el tiempo jugado y la fecha de cada partida guardada. Sin esta opción aparece la ventana pequeña del original.
 opt-vehicle-details = Detalles de barcos y máquinas
 opt-vehicle-details-desc = La página de las máquinas y los barcos elegidos muestra también cuántos son, su salud y su munición.
 opt-vehicle-details-more = Un clic en la munición hace que traigan más; la marca dice si la recogen ellos mismos. Sin esta opción la página es como en el original.
@@ -448,6 +458,9 @@ opt-turn-back-more = Si das una orden en el pasado, la partida sigue desde ese m
 opt-after-match = Después del final
 opt-after-match-desc = Cuando una partida se gana o se pierde, una pequeña ventana pregunta: quedarse, estadísticas o menú. En el original lo dice un cartel, y un clic en él termina la partida.
 opt-after-match-more = Quien ha perdido mira, y ve toda la tierra cuando ya no juega ningún aliado suyo.
+opt-leave-asks = Preguntar por guardar al salir
+opt-leave-asks-desc = Quien sale de una partida o cierra la ventana ve cuándo se guardó por última vez y puede guardarla ahí mismo.
+opt-leave-asks-more = Quien sale sin guardar encuentra la partida arriba del todo al cargar. De cada juego se conserva una, y la siguiente la sustituye.
 opt-cheats-ask = Preguntar antes de hacer trampas
 opt-cheats-ask-desc = El primer truco de una partida pregunta si va en serio. Desde entonces no cuenta para logros, mejores tiempos ni clasificación.
 opt-cheats-ask-more = Después no vuelve a preguntar en esta partida, sus guardados y sus repeticiones, y una pequeña señal al borde dice que hay trucos. Los originales no preguntan.
@@ -1008,6 +1021,9 @@ ui-other-pictures = Otros gráficos
 ui-all-settings = Todos los ajustes
 ui-report = Informar de un problema
 ui-give-up = Rendirse
+ui-play-on = Seguir jugando
+ui-leave = Salir
+ui-save-and-leave = Guardar y salir
 peace-left = Paz: { $time }
 peace-ends = ¡Queda un minuto de paz!
 peace-over = ¡Se acabó la paz!

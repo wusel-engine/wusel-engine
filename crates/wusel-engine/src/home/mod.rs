@@ -42,6 +42,7 @@ pub mod script;
 mod seen;
 pub mod minds;
 mod shell;
+pub(crate) mod saving;
 pub mod sources;
 pub mod window;
 mod wrapping;
@@ -68,7 +69,7 @@ use wusel_input::draw::Image;
 use wusel_input::input::Input;
 use wusel_match::GameId;
 use wusel_match::setup::{Device, Setup};
-use wusel_menu::world::{Door, Land, Local, Memory, Net, Outcome, Picture, World};
+use wusel_menu::world::{Away, Door, Land, Local, Memory, Net, Outcome, Picture, World};
 use wusel_menu::{BESIDE, Menu, words::Say};
 use wusel_net::msg::Stand;
 use wusel_ui::draw::{List, Pic};
@@ -108,6 +109,10 @@ pub enum Act {
     Ended { leave: bool },
     /// Whether they want to cheat in the match below.
     Cheats(bool),
+    /// Save the match below under this name.
+    SaveMatch(String),
+    /// What somebody says who was about to leave it.
+    Away(Away),
     /// Something for this player of the match below ([`cheating`]).
     Trick { player: u8, trick: String },
     Quit,
@@ -389,6 +394,23 @@ impl Home {
         Self::prepare_with(size, under, Self::settings, drawn::over_match)
     }
 
+    /// The same for the savegames of a match.
+    fn prepare_saves(size: (u32, u32), under: Under) -> Prepared {
+        // (the campaigns: a savegame shows the picture of its mission)
+        let world = || {
+            let (campaigns, saves, world) = std::thread::scope(|s| {
+                let campaigns = s.spawn(|| gather::campaigns(gather::language()));
+                let saves = s.spawn(|| gather::saves(&[]));
+                let world = Self::settings();
+                (campaigns.join().unwrap_or_default(), saves.join().unwrap_or_default(), world)
+            });
+            let mut world = World { campaigns, saves, ..world };
+            gather::previews(&mut world);
+            world
+        };
+        Self::prepare_with(size, under, world, drawn::over_match)
+    }
+
     fn prepare_with(size: (u32, u32), under: Under, world: fn() -> World, draw: fn(Which, Screen) -> drawn::Drawn) -> Prepared {
         #[cfg(target_os = "android")]
         crate::android::read_later();
@@ -396,7 +418,8 @@ impl Home {
         let begun = std::time::Instant::now();
         let look = (Which::now(under), unit);
         let (mut world, pictures) = std::thread::scope(|s| {
-            let pictures = s.spawn(|| (draw(look.0, screen(size)), begun.elapsed()));
+            // (nobody has to draw what is made of the panels of a game)
+            let pictures = s.spawn(|| (if under.dressed { Default::default() } else { draw(look.0, screen(size)) }, begun.elapsed()));
             (world(), pictures.join())
         });
         let (pictures, drawn) = pictures.unwrap_or_default();
@@ -487,7 +510,8 @@ impl Home {
         let bindings = controls::of_pages(&keys.changes);
         let look = Look::new(screen(size).unit(), ready.under);
         let mut fonts = fonts();
-        let pictures = match ready.look == (look.which, look.unit) {
+        let pictures = match ready.look == (look.which, look.unit) && !ready.under.dressed {
+            _ if look.is_fixed() => drawn::Drawn { now: look.skin.packed(), ..Default::default() },
             true => {
                 ready.letters.into_iter().for_each(|l| fonts.take(l));
                 ready.pictures
@@ -651,6 +675,12 @@ impl Home {
                 self.menu.world.bare = true;
                 self.menu.refresh(&mut self.ui);
                 self.menu.ask_cheats(&mut self.ui);
+            }
+            over::Goal::Saves { load } => self.menu.open_saving(&mut self.ui, load),
+            over::Goal::Leave { note, save, .. } => {
+                self.menu.world.bare = true;
+                self.menu.refresh(&mut self.ui);
+                self.menu.ask_leaving(&mut self.ui, &note, save);
             }
             over::Goal::Chains { all, house, beside: [x, y, w, h], .. } => {
                 let tribe = all.tribes.first().copied();

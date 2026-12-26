@@ -451,6 +451,12 @@
  "The Settlers III: the houses that show good building places stand where the original puts them, and there are more of them": "《工人物语 III》：标示良好建筑位置的房子与原版的位置一致，数量也更多了",
  "The Settlers III: you can build right beside rivers and beaches, as in the original": "《工人物语 III》：现在可以像原版一样紧挨着河流和沙滩建造",
  "The Settlers III: the goods of the start lie around the tower exactly as in the original": "《工人物语 III》：开局时的货物在塔楼周围的摆放位置与原版完全一致。",
+ "Saving and loading during a match open a wide page in the look of the game: every savegame with its picture, map, time played, players and date, those of this map first. Save under a ready-made name, load, rename, overwrite or delete with mouse, finger or controller.": "对局中保存和读取时会打开一个与游戏风格一致的大页面：每个存档都显示图片、地图、游戏时间、玩家数和日期，本地图的存档排在最前。可以用现成的名称保存，也可以读取、改名、覆盖或删除，鼠标、手指和手柄都能操作。",
+ "Whoever leaves a match or closes the window sees when it was last saved, and can save it first. A match that was left without saving stands first among the savegames.": "离开对局或关闭窗口时，会显示上次保存是多久以前，并可先保存。未保存就离开的对局会排在存档的最前面。",
+ "Settlers IV: the chosen savegame keeps the size of its letters, and pointing at a savegame shows its whole name and its date.": "工人物语4：选中的存档文字大小不再改变，指向存档会显示完整名称和日期。",
+ "In the lobby a green field with a tick or a red one with a cross shows who is ready.": "在大厅里，带勾的绿色方块或带叉的红色方块表示谁已准备好。",
+ "Settlers IV: computer players are called \"computer\" in a match, too, as in the menus.": "工人物语4：电脑玩家在对局中也统一称为“电脑”，与菜单一致。",
+ "Savegames and replays show the picture of their map also where the map has another name in the lists.": "即使地图在列表中使用别的名称，存档和录像也会显示其地图的图片。",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "引擎内部的小修复和改进，这次没有新内容可看。",
  "Small fixes and improvements.": "小修复和改进。",
  "0.4.357": [

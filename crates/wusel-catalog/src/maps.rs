@@ -44,6 +44,9 @@ pub struct MapEntry {
     pub source: String,
     pub what: What,
     pub name: Text,
+    /// What else it is called, in its file or by the game: matches on it, and so their savegames, may
+    /// know it by one of these. In the form of [`plain`].
+    pub titles: Vec<String>,
     pub author: Option<String>,
     /// In points of its own game; Settlers II's are four times as wide as
     /// those of III and IV, see [`MapEntry::extent`]. 0 for random maps.
@@ -121,6 +124,7 @@ pub fn random_maps(game: GameId) -> MapEntry {
         game,
         source: source.into(),
         name: Text::own(if game == GameId::S1 { "catalog-random-world" } else { "catalog-random-map" }),
+        titles: Vec::new(),
         author: None,
         width: 0,
         height: 0,
@@ -198,6 +202,30 @@ pub(crate) fn wl_info(path: &Path) -> wusel_formats_wl::Result<wusel_formats_wl:
     wusel_formats_wl::map::Info::read(&files, "map")
 }
 
+/// One of the texts in a map of Settlers IV.
+pub(crate) fn s4_words(file: &wusel_formats::map::MapFile, kind: u32) -> String {
+    let chunk = file.chunk(kind).filter(|c| c.unpacked_len.unwrap_or(0) < 1 << 20);
+    let data = chunk.and_then(|c| file.unpack(c).ok()).unwrap_or_default();
+    let end = data.iter().position(|&b| b == 0).unwrap_or(data.len());
+    encoding_rs::WINDOWS_1252.decode(&data[..end]).0.trim().to_string()
+}
+
+/// `$NAME$` in place of a text: the game has it as `NAME_DESC`.
+pub(crate) fn s4_key(text: &str) -> Option<String> {
+    let key = text.strip_prefix('$')?.strip_suffix('$')?;
+    Some(format!("{}_DESC", key.strip_suffix("_DESC").unwrap_or(key)))
+}
+
+/// The title in such a text: `title@subtitle@text`.
+pub(crate) fn s4_title(text: &str) -> Option<String> {
+    text.split_once('@').map(|t| plain(t.0)).filter(|t| !t.is_empty())
+}
+
+/// A name to compare with others: on one line, with single spaces.
+pub fn plain(name: &str) -> String {
+    name.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// Settlers IV: German texts in parts 11 and 12, the others in 14 and 15.
 /// `$NAME$` in part 11 stands for the game's texts `NAME_DESC` and
 /// `NAME_TIPS`. A text can be `title@subtitle@text`.
@@ -206,12 +234,7 @@ fn s4_description(
     german: bool,
     texts: impl FnOnce() -> Option<S4Texts>,
 ) -> Description {
-    let part = |kind: u32| {
-        let chunk = file.chunk(kind).filter(|c| c.unpacked_len.unwrap_or(0) < 1 << 20);
-        let data = chunk.and_then(|c| file.unpack(c).ok()).unwrap_or_default();
-        let end = data.iter().position(|&b| b == 0).unwrap_or(data.len());
-        encoding_rs::WINDOWS_1252.decode(&data[..end]).0.trim().to_string()
-    };
+    let part = |kind: u32| s4_words(file, kind);
     let first = part(11);
     let (mut text, mut tips) = if german { (first.clone(), part(12)) } else { (part(14), part(15)) };
     if let Some(name) = first.strip_prefix('$').and_then(|s| s.strip_suffix('$')) {

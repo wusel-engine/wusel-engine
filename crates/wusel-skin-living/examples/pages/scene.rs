@@ -46,8 +46,9 @@ impl Default for Look {
 }
 
 pub fn kinds() -> impl Iterator<Item = &'static str> {
-    // (the page about the games is the same in all looks, see `wusel_menu::first`)
-    KINDS.into_iter().filter(|k| !["mind", "files"].contains(k)).chain(MORE)
+    // (the page about the games is the same in all looks, see `wusel_menu::first`, and so is the one over
+    // a match, see `wusel_menu::usual`: neither ever asks this look, and the menu's own tests try both)
+    KINDS.into_iter().filter(|k| !["mind", "files", "saving"].contains(k)).chain(MORE)
 }
 
 /// The options of the made-up client are in English and German only: here

@@ -1027,6 +1027,24 @@ fn the_end() {
     }
 }
 
+/// A client with pages of its own is told, and no page opens in the panel.
+#[test]
+fn savegames_and_leaving_belong_to_the_client() {
+    let look = Arc::new(Look::plain());
+    let theirs = Options { client_saves: true, client_asks: true, ..Options::plus() };
+    let (mut demo, mut ui) = open(&look, People::Roman, "system", VIEWS[1], theirs);
+    for (label, action) in [("Text 259", Action::Saves { load: false }), ("Menu 213", Action::Saves { load: true }), ("Text 260", Action::AskToLeave)] {
+        assert_eq!(press(&mut demo, &mut ui, label), [action]);
+        assert_eq!(ui.page(), Some(Page::System));
+    }
+    let (mut demo, mut ui) = open(&look, People::Roman, "resources", VIEWS[1], theirs);
+    let mut said = Vec::new();
+    for _ in 0..3 {
+        said.extend(send(&mut demo, &mut ui, Event::Key(Key::Back)));
+    }
+    assert!(said.contains(&Action::AskToLeave) && ui.page() != Some(Page::Quit), "{said:?}");
+}
+
 /// A demo with a bar that counts two things.
 fn counting(view: (u32, u32, Seat)) -> (Demo, Ui) {
     let mut demo = Demo::new(People::Roman, 12);

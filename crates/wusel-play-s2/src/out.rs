@@ -26,6 +26,8 @@ pub enum Out {
     Save(String),
     /// One of the names in [`crate::ClientInfo::saves`].
     Load(String),
+    /// The client's page with all savegames; `load`: to load one.
+    Saves { load: bool },
     /// Open the client's own settings.
     Settings,
     /// Show what is made of what: for this player (counted from 0), and from this kind of
@@ -45,6 +47,8 @@ pub enum Out {
     Report { player: Option<u8>, area: [u32; 4] },
     /// End the match, or this machine's part in it.
     Leave,
+    /// The same, but the client asks first.
+    AskToLeave,
     Sound(Heard),
     /// The player changed volumes, or switched sounds or music on or off.
     SoundSettings(SoundSettings),

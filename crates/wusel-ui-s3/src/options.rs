@@ -49,6 +49,10 @@ pub struct Options {
     pub help: bool,
     /// A button in the game menu to write to the makers of the program.
     pub report: bool,
+    /// The client has a page of its own for savegames ([`Action::Saves`]).
+    pub client_saves: bool,
+    /// It asks whoever wants to leave ([`Action::AskToLeave`]).
+    pub client_asks: bool,
     /// How large the pointer is, in percent of its own size, whatever the interface's is. 0: somebody else paints it.
     pub pointer_size: i32,
 }
@@ -77,6 +81,8 @@ impl Options {
             chains: false,
             help: false,
             report: false,
+            client_saves: false,
+            client_asks: false,
             pointer_size: 100,
         }
     }

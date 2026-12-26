@@ -25,6 +25,8 @@ pub enum Out {
     Load,
     /// The answer was yes.
     LoadNow,
+    /// The client's page with all savegames; `load`: to load one.
+    Saves { load: bool },
     /// Open the client's own settings.
     Settings,
     /// Show what is made of what: for this player (counted from 1), and from this kind of
@@ -45,6 +47,8 @@ pub enum Out {
     Keep { name: String, text: String },
     /// End the match, or this machine's part in it.
     Leave,
+    /// The same, but the client asks first.
+    AskToLeave,
     Sound(Heard),
     /// Put the system's pointer here, in pixels of the window.
     Pointer { x: f32, y: f32 },

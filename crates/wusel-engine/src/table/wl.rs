@@ -148,6 +148,8 @@ impl Screen {
             wl::Out::Screenshot => Out::Screenshot,
             wl::Out::Report { player, area } => Out::Report { player, area },
             wl::Out::Leave => Out::Leave,
+            wl::Out::Saves { load } => Out::Saves { load },
+            wl::Out::AskToLeave => Out::AskToLeave,
             wl::Out::Keep { name, text } => {
                 if let Err(e) = keep(name, text) {
                     log::warn!("for later scenarios: {e:#}");
@@ -487,6 +489,8 @@ fn options() -> wl::Options {
         chains: may_open_chains().then(|| tr!("ui-chains")),
         help: may_ask_for_help().then(|| [tr!("ui-help"), tr!("action-match-wl-help")]),
         report: may_report().then(|| tr!("page-report")),
+        client_saves: crate::home::saving::has_page(),
+        client_asks: crate::home::saving::asks(),
         keys: crate::options::keys(),
         styles: super::s2::styles(),
         guises: guises(),

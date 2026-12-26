@@ -3,7 +3,7 @@
 //! Map files: which kind a file is, what its first bytes tell, and its land.
 
 use crate::ground::{Cell, Grid, Ground, MAX_CELLS, Start, Surface};
-use crate::maps::Land;
+use crate::maps::{Land, s4_key, s4_title, s4_words};
 use std::fs::File;
 use std::io::{BufReader, Read};
 use std::path::Path;
@@ -37,6 +37,9 @@ pub struct Format {
 pub struct Head {
     /// Title in the file, if it has one.
     pub name: Option<String>,
+    /// What a match on it is called, if the lists show another name: a title, or `$NAME$` for one of
+    /// the game's texts.
+    pub titles: Vec<String>,
     pub author: Option<String>,
     pub width: u32,
     pub height: u32,
@@ -241,6 +244,7 @@ fn wl_head(path: &Path) -> Result<Head, String> {
     };
     Ok(Head {
         name: filled(info.name),
+        titles: Vec::new(),
         author: filled(info.author),
         width: info.width.into(),
         height: info.height.into(),
@@ -454,7 +458,8 @@ fn s4_head(path: &Path) -> Result<Head, String> {
         if kind == 0 {
             return None;
         }
-        let wanted = matches!(kind, kind::GENERAL | kind::PLAYERS | kind::TEAMS) && subtype == 0;
+        let words = matches!(kind, kind::QUEST_TEXT | kind::QUEST_TEXT_ABROAD);
+        let wanted = words || matches!(kind, kind::GENERAL | kind::PLAYERS | kind::TEAMS) && subtype == 0;
         let copy = if wanted && len <= SMALL_PART { len } else { 0 };
         if copy > 0 {
             out.extend(h);
@@ -473,12 +478,18 @@ fn s4_head(path: &Path) -> Result<Head, String> {
     let teams = map.chunk(kind::TEAMS).and_then(|c| map.unpack(c).ok()).unwrap_or_default();
     // who plays a place: 0 anybody, 1 a person, 2 the computer
     let computer = |i: usize| teams.get(0x22 + 2 * i).copied().unwrap_or(2) == 2;
+    let words = [kind::QUEST_TEXT, kind::QUEST_TEXT_ABROAD].map(|k| s4_words(&map, k));
+    let titles = match s4_key(&words[0]) {
+        Some(_) => vec![words[0].clone()],
+        None => words.iter().filter_map(|w| s4_title(w)).collect(),
+    };
     Ok(Head {
         width: g.size,
         height: g.height,
         players: players.min(255) as u8,
         single_player: players <= 1 || g.game_type == 1 && (1..players).all(computer),
         coop: g.game_type & 2 != 0,
+        titles,
         needs: if g.flags & 0x200 != 0 {
             Some("s4:new-world".into())
         } else if map.version >= 40 || g.flags & 0x100 != 0 {
