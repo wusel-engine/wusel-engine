@@ -235,6 +235,27 @@ fn a_better_start_is_a_cheat() {
     }
 }
 
+/// The hard one of Settlers IV begins with a little more than the middle one, unless it plays as the
+/// original's; the classic one does not.
+#[test]
+fn the_hard_one_begins_with_more() {
+    let Some((m, _)) = s4() else { return };
+    let begin = |ai: &str, level: u8, sturdy: bool| {
+        let mut m = m.clone();
+        m.s4_mut().unwrap().tweaks.sturdy_computers = sturdy;
+        m.set_computer(2, Some(Computer::new(ai, level)));
+        m.step(&[]);
+        wealth(&m)
+    };
+    let middle = begin(ai::S4_OWN, 2, true);
+    for same in [begin(ai::S4_OWN, 1, true), begin(ai::S4_CLASSIC, 1, true), begin(ai::S4_OWN, 3, false)] {
+        assert_eq!(same, middle);
+    }
+    let hard = begin(ai::S4_OWN, 3, true);
+    assert_eq!([hard[1] - middle[1], hard[2] - middle[2]], [5, 5], "soldiers and people");
+    assert!((12..=24).contains(&(hard[0] - middle[0])), "{} goods", hard[0] - middle[0]);
+}
+
 /// How a mind may steer the computer player of Settlers IV is decided by what its seat shows.
 #[test]
 fn steering_shows_its_cheats() {

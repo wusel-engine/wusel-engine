@@ -180,7 +180,7 @@ impl Gift {
 /// What a computer player with [`Cheat::Start`] has at the beginning besides what everybody has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Head {
-    /// 1 to 3, by its level.
+    /// 1 to 3, by its level; 0: not one that people allow.
     pub size: u8,
     pub goods: u16,
     /// People who carry, dig and build.
@@ -189,6 +189,9 @@ pub struct Head {
 }
 
 impl Head {
+    /// What the hard one of Settlers IV always has more than the middle one: about as much as the
+    /// middle one has more than the easy one by the game's own start script.
+    const HARD: Head = Head { size: 0, goods: 24, people: 5, soldiers: 5 };
     const ALL: [Head; 3] = [Head { size: 1, goods: 40, people: 10, soldiers: 0 }, Head { size: 2, goods: 80, people: 20, soldiers: 5 }, Head { size: 3, goods: 120, people: 30, soldiers: 10 }];
 }
 
@@ -351,6 +354,12 @@ impl Computer {
         let levels = find(self).map_or(3, |a| a.about().levels.len()).max(1);
         let size = (usize::from(self.level).clamp(1, levels) * 3).div_ceil(levels);
         self.cheats.contains(&Cheat::Start).then(|| Head::ALL[size - 1])
+    }
+
+    /// What it has more at the beginning by itself, besides [`Computer::head`]: not where Settlers IV
+    /// is as in the original, and not in missions.
+    pub fn own_head(&self) -> Option<Head> {
+        (self.ai == S4_OWN && self.level >= 3).then_some(Head::HARD)
     }
 
     /// The gifts of this tick. What `cheats` does not name is never given, and never more than
