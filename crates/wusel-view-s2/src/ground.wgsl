@@ -23,7 +23,7 @@ struct Frame {
     smooth_: u32,
     // 1: the target converts to sRGB by itself.
     srgb: u32,
-    // 0: `colors` is the picture; 1: `indexes`, with light from `shades`;
+    // 0: `colors` is the picture; 1: `indexes`, `lit` has a row for each brightness;
     // 2: `indexes`, with light by multiplying.
     indexed: u32,
     road_scale: f32,
@@ -75,13 +75,12 @@ struct Tables {
 // Two texels per node: height, light, fog, roads; the two terrains and how far the node is
 // lifted, in 16ths of a land pixel.
 @group(0) @binding(2) var nodes: texture_2d<u32>;
-// The texture picture: palette numbers, or colours with a layer per step.
+// The texture picture: palette numbers, each with those to the right, below, and right below, so
+// that four need one look; or colours with a layer per step.
 @group(0) @binding(3) var indexes: texture_2d<u32>;
 @group(0) @binding(4) var colors: texture_2d_array<f32>;
-// Row: brightness.
-@group(0) @binding(5) var shades: texture_2d<u32>;
-// Row: step.
-@group(0) @binding(6) var palettes: texture_2d<f32>;
+// The colour of each number (0: none). Row: brightness, layer: step.
+@group(0) @binding(5) var lit_colors: texture_2d_array<f32>;
 
 struct Out {
     @builtin(position) position: vec4<f32>,
@@ -326,21 +325,21 @@ fn road(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u
     return o;
 }
 
+// The colour of a palette number.
+fn shown(index: u32, light: u32, factor: f32) -> vec4<f32> {
+    if frame.indexed == 2u {
+        let c = textureLoad(lit_colors, vec2(i32(index), 0), frame.step, 0);
+        return vec4(min(c.rgb * factor, vec3(1.0)) * c.a, c.a);
+    }
+    return textureLoad(lit_colors, vec2(i32(index), i32(light)), frame.step, 0);
+}
+
 fn lit(texel: vec2<i32>, light: u32, factor: f32) -> vec4<f32> {
     if frame.indexed == 0u {
         let c = textureLoad(colors, texel, frame.step, 0);
         return vec4(min(c.rgb * factor, vec3(1.0)) * c.a, c.a);
     }
-    let i = textureLoad(indexes, texel, 0).x;
-    if i == 0u {
-        return vec4(0.0);
-    }
-    if frame.indexed == 2u {
-        let c = textureLoad(palettes, vec2(i32(i), frame.step), 0).rgb;
-        return vec4(min(c * factor, vec3(1.0)), 1.0);
-    }
-    let shaded = textureLoad(shades, vec2(i32(i), i32(light)), 0).x;
-    return vec4(textureLoad(palettes, vec2(i32(shaded), frame.step), 0).rgb, 1.0);
+    return shown(textureLoad(indexes, texel, 0).x, light, factor);
 }
 
 // One pixel of the picture, never from a neighbouring texture.
@@ -352,6 +351,36 @@ fn pick(at: vec2<f32>, in: Out, light: u32, factor: f32) -> vec4<f32> {
         p = first + (p - floor(p / in.area.zw) * in.area.zw);
     }
     return lit(vec2<i32>(clamp(p, first, last)), light, factor);
+}
+
+// Four neighbours from `at` on, blended by `w`, as four times `pick`.
+fn blend(at: vec2<f32>, w: vec2<f32>, in: Out, light: u32, factor: f32) -> vec4<f32> {
+    if frame.indexed == 0u || in.repeat == 1u {
+        return mix(
+            mix(pick(at, in, light, factor), pick(at + vec2(1.0, 0.0), in, light, factor), w.x),
+            mix(pick(at + vec2(0.0, 1.0), in, light, factor), pick(at + 1.0, in, light, factor), w.x),
+            w.y,
+        );
+    }
+    let first = floor(in.area.xy);
+    let last = ceil(in.area.xy + in.area.zw) - 1.0;
+    let p = floor(at);
+    let here = clamp(p, first, last);
+    let n = textureLoad(indexes, vec2<i32>(here), 0);
+    // (at the edge of the area the last one goes on)
+    let more = clamp(p + 1.0, first, last) > here;
+    let right = select(n.x, n.y, more.x);
+    let below = select(n.x, n.z, more.y);
+    let both = select(right, select(n.z, n.w, more.x), more.y);
+    if all(w == floor(w)) {
+        // Enlarged by a whole number most pixels need only one of them.
+        return shown(select(select(n.x, right, w.x > 0.5), select(below, both, w.x > 0.5), w.y > 0.5), light, factor);
+    }
+    return mix(
+        mix(shown(n.x, light, factor), shown(right, light, factor), w.x),
+        mix(shown(below, light, factor), shown(both, light, factor), w.x),
+        w.y,
+    );
 }
 
 fn to_linear(c: vec3<f32>) -> vec3<f32> {
@@ -384,12 +413,7 @@ fn paint(in: Out) -> @location(0) vec4<f32> {
         if frame.smooth_ == 0u {
             w = clamp((w - 0.5) / max(along, vec2(0.001)) + 0.5, vec2(0.0), vec2(1.0));
         }
-        let q = floor(p) + 0.5;
-        c = mix(
-            mix(pick(q, in, light, factor), pick(q + vec2(1.0, 0.0), in, light, factor), w.x),
-            mix(pick(q + vec2(0.0, 1.0), in, light, factor), pick(q + 1.0, in, light, factor), w.x),
-            w.y,
-        );
+        c = blend(floor(p) + 0.5, w, in, light, factor);
     } else {
         c = pick(in.texel, in, light, factor);
     }

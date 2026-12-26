@@ -71,8 +71,8 @@ pub(crate) struct GroundRenderer {
     layout: wgpu::BindGroupLayout,
     frame: wgpu::Buffer,
     tables: wgpu::Buffer,
-    /// Texture, colours, light table, palettes.
-    pictures: [wgpu::TextureView; 4],
+    /// Texture, colours, what the texture's numbers look like.
+    pictures: [wgpu::TextureView; 3],
     steps: u32,
     /// 0: colours, 1: palette numbers and light table, 2: without the table.
     indexed: u32,
@@ -126,11 +126,34 @@ fn node_data(land: &Land, x: u16, y: u16) -> [u8; 8] {
         }
     }
     let [low, high] = ((land.lift_of(i) * LIFT_PARTS).round() as u16).to_le_bytes();
-    [land.heights[i], land.light[i].min(128), land.fog[i] as u8, code, t1 & 63, t2 & 63, low, high]
+    [land.heights[i], land.light[i].min(BRIGHTEST), land.fog[i] as u8, code, t1 & 63, t2 & 63, low, high]
 }
 
 fn rect(a: Area) -> [f32; 4] {
     [a.x, a.y, a.width, a.height]
+}
+
+/// The brightest that [`node_data`] sends.
+const BRIGHTEST: u8 = 128;
+
+/// Each number of a picture with those to its right, below it, and to the right of that.
+fn with_neighbours(pixels: &[u8], width: usize) -> Vec<u8> {
+    let height = pixels.len() / width;
+    let at = |x: usize, y: usize| pixels[y.min(height - 1) * width + x.min(width - 1)];
+    let all = (0..height).flat_map(|y| (0..width).map(move |x| (x, y)));
+    all.flat_map(|(x, y)| [at(x, y), at(x + 1, y), at(x, y + 1), at(x + 1, y + 1)]).collect()
+}
+
+/// What each number looks like: a row for each brightness, or only one without a light table,
+/// for each palette. Number 0 is nothing.
+fn lit_colors(palettes: &[[[u8; 3]; 256]], shades: Option<&[u8]>) -> (u32, Vec<u8>) {
+    let rows = shades.map_or(1, |_| usize::from(BRIGHTEST) + 1);
+    let one = |palette: &[[u8; 3]; 256], row: usize, n: usize| {
+        let [r, g, b] = palette[shades.map_or(n, |s| usize::from(s[row * 256 + n]))];
+        if n == 0 { [0; 4] } else { [r, g, b, 255] }
+    };
+    let all = palettes.iter().flat_map(|p| (0..rows).flat_map(move |row| (0..256).map(move |n| (p, row, n))));
+    (rows as u32, all.flat_map(|(p, row, n)| one(p, row, n)).collect())
 }
 
 /// How often a texture of this size fits around the map, as texture pixels per
@@ -183,25 +206,22 @@ impl GroundRenderer {
                 ..Default::default()
             })
         };
-        let index = wgpu::TextureFormat::R8Uint;
         // Without sRGB conversion: light and fog work on the stored values, as
         // in the original.
         let color = wgpu::TextureFormat::Rgba8Unorm;
+        let numbers = wgpu::TextureFormat::Rgba8Uint;
         let (steps, indexed, pictures) = match &ground.pixels {
             GroundPixels::Indexed { pixels, palettes, shades } => {
                 anyhow::ensure!(pixels.len() == count, "ground picture of wrong size");
                 anyhow::ensure!(!palettes.is_empty(), "ground picture without palette");
-                let kind = 2 - shades.is_some() as u32;
-                let shades = shades.clone().unwrap_or_else(|| vec![0; 0x10000]);
-                anyhow::ensure!(shades.len() == 0x10000, "light table of wrong size");
-                let colors: Vec<u8> =
-                    palettes.iter().flatten().flat_map(|c| [c[0], c[1], c[2], 255]).collect();
+                anyhow::ensure!(shades.as_ref().is_none_or(|s| s.len() == 0x10000), "light table of wrong size");
                 let steps = palettes.len() as u32;
+                let kind = 2 - shades.is_some() as u32;
+                let (rows, colors) = lit_colors(palettes, shades.as_deref());
                 (steps, kind, [
-                    view(texture("ground", (w, h, 1), index, pixels), false),
+                    view(texture("ground", (w, h, 1), numbers, &with_neighbours(pixels, w as usize)), false),
                     view(texture("ground colours", (1, 1, 1), color, &[0; 4]), true),
-                    view(texture("light", (256, 256, 1), index, &shades), false),
-                    view(texture("palettes", (256, steps, 1), color, &colors), false),
+                    view(texture("palettes", (256, rows, steps), color, &colors), true),
                 ])
             }
             GroundPixels::Rgba(layers) => {
@@ -212,10 +232,9 @@ impl GroundRenderer {
                 );
                 let steps = layers.len() as u32;
                 (steps, 0, [
-                    view(texture("ground", (1, 1, 1), index, &[0]), false),
+                    view(texture("ground", (1, 1, 1), numbers, &[0; 4]), false),
                     view(texture("ground colours", (w, h, steps), color, &layers.concat()), true),
-                    view(texture("light", (1, 1, 1), index, &[0]), false),
-                    view(texture("palettes", (1, 1, 1), color, &[0; 4]), false),
+                    view(texture("palettes", (1, 1, 1), color, &[0; 4]), true),
                 ])
             }
         };
@@ -247,8 +266,7 @@ impl GroundRenderer {
                 entry(2, picture(numbers, flat)),
                 entry(3, picture(numbers, flat)),
                 entry(4, picture(floats, wgpu::TextureViewDimension::D2Array)),
-                entry(5, picture(numbers, flat)),
-                entry(6, picture(floats, flat)),
+                entry(5, picture(floats, wgpu::TextureViewDimension::D2Array)),
             ],
         });
         let pipelines = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -384,8 +402,8 @@ impl GroundRenderer {
             view_formats: &[],
         });
         let nodes_view = texture.create_view(&Default::default());
-        let [indexes, colors, shades, palettes] = &self.pictures;
-        let views = [&nodes_view, indexes, colors, shades, palettes];
+        let [indexes, colors, lit] = &self.pictures;
+        let views = [&nodes_view, indexes, colors, lit];
         let mut entries = vec![
             wgpu::BindGroupEntry { binding: 0, resource: self.frame.as_entire_binding() },
             wgpu::BindGroupEntry { binding: 1, resource: self.tables.as_entire_binding() },
