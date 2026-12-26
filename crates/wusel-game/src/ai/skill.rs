@@ -5,9 +5,9 @@ use super::PlayerAi;
 use crate::game::Game;
 
 macro_rules! skill {
-    ($($(#[$doc:meta])* $name:ident: $usual:expr,)*) => {
+    ($($(#[$doc:meta])* $name:ident: $type:ty = $usual:expr,)*) => {
         #[derive(Debug, Clone, Copy)]
-        pub(super) struct Skill { $($(#[$doc])* pub $name: i32,)* }
+        pub(super) struct Skill { $($(#[$doc])* pub $name: $type,)* }
         /// As the original's.
         const USUAL: Skill = Skill { $($name: $usual,)* };
     };
@@ -15,47 +15,49 @@ macro_rules! skill {
 
 skill! {
     /// Time to look for the place of a building, in a hundred of the original's.
-    think: 100,
+    think: i32 = 100,
     /// Pioneers that take land without towers, in groups.
-    pioneers: 0,
+    pioneers: i32 = 0,
     /// Towers begun at the same time while boards or stones are short.
-    short_towers: 1,
+    short_towers: i32 = 1,
     /// Foresters for a hundred woodcutters.
-    foresters: 50,
+    foresters: i32 = 50,
     /// How early it wants mines, weapons and gold: percent of the time that has gone by.
-    pace: 100,
+    pace: i32 = 100,
     /// The most gold it wants to be able to make in time, above what the original wants, as far as
     /// its army needs that much (`plan.rs`).
-    gold: 75,
+    gold: i32 = 75,
     /// The gold it wants to begin with, at least.
-    first_gold: 0,
+    first_gold: i32 = 0,
     /// Building sites at the same time.
-    sites: 15,
+    sites: i32 = 15,
     /// Buildings of the same kind it puts down together, as far as goods, tools and work for them
     /// are there.
-    together: 1,
+    together: i32 = 1,
     /// Fish for each mine whose people eat, in the count of what its fishers can make.
-    fish: 42,
+    fish: i32 = 42,
     /// Bowmen for a hundred swordsmen.
-    bows: 50,
+    bows: i32 = 50,
     /// Percent of the strength over its enemy that the scripts' variables ask for before it attacks.
-    caution: 100,
+    caution: i32 = 100,
     /// The same after a peace people have agreed on, in percent of that.
-    pressed: 80,
+    pressed: i32 = 80,
     /// Of a hundred attacks so many go for a single tower, with one squad.
-    raids: 20,
+    raids: i32 = 20,
     /// Carriers without work that are enough: with fewer it builds another house.
-    spare: 30,
+    spare: i32 = 30,
     /// Houses at the same time when nobody at all is left to carry anything.
-    homes: 1,
+    homes: i32 = 1,
     /// Geologists that look at the mountains now and then.
-    geologists: 0,
-    /// So many weapons may lie about while it waits for gold.
-    saves_up: 0,
+    geologists: i32 = 0,
     /// Leaders it orders at once.
-    leaders: 12,
+    leaders: i32 = 12,
     /// Only a squad of so many gets a leader.
-    led: 0,
+    led: i32 = 0,
+    /// Of a hundred soldiers it trains so many of the first, second and third level.
+    mix: [u32; 3] = [100, 0, 0],
+    /// So many weapons may lie about while it waits for gold.
+    saves_up: u32 = 0,
 }
 
 /// (Measured over all tribes on six maps, 80 minutes: the hard one is ahead of the middle one in more
@@ -63,8 +65,8 @@ skill! {
 /// early on, houses, carriers to spare and towers torn down did most; more bowmen, only soldiers of
 /// high levels, and swordsmen that go for bowmen first did nothing or harm.)
 const LEVELS: [Skill; 3] = [
-    Skill { think: 250, pioneers: 5, geologists: 3, ..USUAL },
-    Skill { together: 2, homes: 2, spare: 40, pioneers: 10, geologists: 3, saves_up: 10, led: 4, ..USUAL },
+    Skill { think: 250, pioneers: 5, geologists: 3, mix: [92, 8, 0], saves_up: 5, ..USUAL },
+    Skill { together: 2, homes: 2, spare: 40, pioneers: 10, geologists: 3, mix: [0, 92, 8], saves_up: 15, led: 4, ..USUAL },
     Skill {
         think: 30,
         pioneers: 20,
@@ -78,6 +80,7 @@ const LEVELS: [Skill; 3] = [
         spare: 60,
         caution: 70,
         raids: 40,
+        mix: [0, 0, 100],
         saves_up: 20,
         led: 4,
         ..USUAL

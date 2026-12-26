@@ -61,8 +61,6 @@ struct Goals {
     soldiers: [i64; 3],
     /// Soldiers with which it is content (0: with none).
     army: [i64; 3],
-    /// Of a hundred soldiers so many are of the first, second and third level.
-    mix: [i64; 3],
     /// Bars of gold for ornaments in a thousand minutes.
     ornaments: [i64; 3],
     /// Stonecutters (a mine counts as two of them) and sawmills.
@@ -78,7 +76,6 @@ const GOALS: [Goals; 3] = [
     Goals {
         soldiers: [1000, 2000, 3000],
         army: [100, 150, 250],
-        mix: [85, 12, 3],
         ornaments: [0, 200, 300],
         stone: [3, 4, 6],
         saws: [2, 3, 4],
@@ -88,7 +85,6 @@ const GOALS: [Goals; 3] = [
     Goals {
         soldiers: [2000, 4000, 7000],
         army: [250, 400, 500],
-        mix: [25, 65, 10],
         ornaments: [200, 500, 1000],
         stone: [6, 8, 10],
         saws: [3, 5, 6],
@@ -98,7 +94,6 @@ const GOALS: [Goals; 3] = [
     Goals {
         soldiers: [4000, 7000, 20_000],
         army: [500, 800, 0],
-        mix: [5, 10, 85],
         ornaments: [500, 1000, 2000],
         stone: [8, 10, 13],
         saws: [5, 6, 8],
@@ -129,20 +124,15 @@ fn houses(btype: u16, pieces: i64) -> usize {
 pub(super) type Town = Vec<(u16, usize)>;
 
 impl PlayerAi {
-    /// Of a hundred soldiers so many shall be of the first, second and third level.
-    pub(super) fn mix(&self) -> [i64; 3] {
-        goals(self).mix
-    }
-
     /// Bars of gold for a hundred soldiers; one in twenty leads the others.
     fn gold_for_a_hundred(&self) -> i64 {
-        let [_, second, third] = goals(self).mix;
+        let [_, second, third] = self.skill().mix.map(i64::from);
         (second + 2 * third) * 95 / 100 + 15
     }
 
     /// Who finds and eats like people in the mines (0), or as well as the original's.
-    fn miners(&self) -> usize {
-        if EcoAi::digs_like_people(self) { 0 } else { usize::from(self.level.clamp(1, 3)) - 1 }
+    fn miners(&self, g: &Game) -> usize {
+        if self.digs_like_people(g) { 0 } else { usize::from(self.level.clamp(1, 3)) - 1 }
     }
 
     /// How far its town grows, in percent of what it wants at first. 0: it has what was asked for,
@@ -168,8 +158,9 @@ impl PlayerAi {
     }
 }
 
-/// The town that makes `percent` of what it shall make in the end, on a map with so much room.
-pub(super) fn town(pa: &PlayerAi, tribe: u8, room: u16, percent: i64) -> Town {
+/// The town that makes `percent` of what it shall make in the end, on a map with so much room and
+/// with such miners ([`FINDS`]).
+pub(super) fn town(pa: &PlayerAi, tribe: u8, (room, of): (u16, usize), percent: i64) -> Town {
     let (goals, room) = (goals(pa), i64::from(room));
     let part = |of: [i64; 3]| by_room(room, of) * percent / 100;
     // (what it builds with comes first, and does not grow with the army for ever)
@@ -178,7 +169,6 @@ pub(super) fn town(pa: &PlayerAi, tribe: u8, room: u16, percent: i64) -> Town {
     let gold = soldiers * pa.gold_for_a_hundred() / 100 + part(goals.ornaments);
     let iron = soldiers * (100 + TOOLS) / 100;
     let coal = 2 * iron + gold;
-    let of = pa.miners();
     let [coal_digs, iron_digs, gold_digs] = [(coal, 0), (iron, 1), (gold, 2)].map(|(n, k): (i64, usize)| n * 100 / FINDS[of][k]);
     let (stone, saws) = (early(goals.stone), early(goals.saws));
     let pits = stone / 4;
@@ -240,10 +230,15 @@ impl EcoAi {
         self.room = (dry / players / 1000).clamp(1, u16::MAX.into()) as u16;
     }
 
+    /// What its town depends on besides itself: see [`town`].
+    pub(super) fn place(&self, g: &Game, pa: &PlayerAi) -> (u16, usize) {
+        (self.room, pa.miners(g))
+    }
+
     /// Carriers for what its town makes now, and for its sites. (Every piece is carried once on its way
     /// to the next workshop.)
-    pub(super) fn carriers_needed(pa: &PlayerAi) -> usize {
-        let of = pa.miners();
+    pub(super) fn carriers_needed(g: &Game, pa: &PlayerAi) -> usize {
+        let of = pa.miners(g);
         let made = |t: u16| {
             let ticks = TICKS.iter().find(|x| x.0 == t).map_or(0, |x| x.1);
             let share = match t {
@@ -270,7 +265,7 @@ mod tests {
     }
 
     fn town(level: u8, room: u16, percent: i64) -> impl Fn(u16) -> usize {
-        let town = super::town(&player(level), 0, room, percent);
+        let town = super::town(&player(level), 0, (room, 0), percent);
         move |t| town.iter().filter(|k| k.0 == t).map(|k| k.1).sum()
     }
 
@@ -279,10 +274,10 @@ mod tests {
         for level in 1..=3 {
             for room in [5, 16, 40, 55, 80, 200] {
                 let pa = player(level);
-                let mut before = super::town(&pa, 0, room, 10);
+                let mut before = super::town(&pa, 0, (room, 0), 10);
                 assert!(before.iter().all(|k| k.1 > 0 || matches!(k.0, b::STONECUTTER | b::STONEMINE)), "one of each at first: {before:?}");
                 for percent in (20..=300).step_by(10) {
-                    let now = super::town(&pa, 0, room, percent);
+                    let now = super::town(&pa, 0, (room, 0), percent);
                     // (a mine takes the place of two who break stones)
                     let less = |(a, b): (&(u16, usize), &(u16, usize))| a.1 < b.1 && a.0 != b::STONECUTTER;
                     assert!(!now.iter().zip(&before).any(less), "level {level}, room {room}, {percent} %");
@@ -296,9 +291,9 @@ mod tests {
     fn gold_and_food_follow_from_the_soldiers() {
         let hard = town(3, 110, 100);
         // twenty of the third level a minute: forty bars, twenty-two of iron, over eighty of coal
-        assert!((14..=17).contains(&hard(b::SMELTGOLD)), "{}", hard(b::SMELTGOLD));
+        assert!((16..=18).contains(&hard(b::SMELTGOLD)), "{}", hard(b::SMELTGOLD));
         assert!((8..=10).contains(&hard(b::SMELTIRON)) && (8..=10).contains(&hard(b::WEAPONSMITH)));
-        assert!(hard(b::GOLDMINE) < hard(b::COALMINE), "the original's find more of it");
+        assert!(hard(b::GOLDMINE) > hard(b::COALMINE), "gold is found less often than coal");
         let easy = town(1, 55, 100);
         assert_eq!([b::SMELTGOLD, b::SMELTIRON, b::WEAPONSMITH, b::GOLDMINE].map(easy), [1; 4]);
         // more of everything from level to level, and with more land

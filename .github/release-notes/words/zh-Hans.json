@@ -459,6 +459,13 @@
  "Savegames and replays show the picture of their map also where the map has another name in the lists.": "即使地图在列表中使用别的名称，存档和录像也会显示其地图的图片。",
  "Touch screens: in network matches of The Settlers I and II and of Widelands, a button at the upper right opens the chat, so that you can write to the others without a keyboard. The Settlers III and IV have a button of their own for that.": "触摸屏：在《工人物语 I》、《工人物语 II》和 Widelands 的联机对局中，右上角的按钮可以打开聊天，不用键盘也能给其他人发消息。《工人物语 III》和《工人物语 IV》有自己的聊天按钮。",
  "The Settlers IV: you can give a savegame a name of your own. A click or tap on the name on the save page did nothing, and neither did the keys.": "《工人物语 IV》：可以给存档起自己的名字了。以前在保存页面上点击或轻触名称没有反应，按键也没有反应。",
+ "Campaigns: every mission has its briefing: the land with a sign where each people begins and a pin for your own place, what to do and what happened so far, tips if you ask for them, and how you want to play it.": "战役：每个任务都有任务简报：地图上标出每个种族的起点，并用图钉标出你自己的位置；还有任务目标、前情、按需显示的提示，以及你想用的玩法。",
+ "Settlers IV: the briefings are read aloud in the menu, as in the original; whoever stops the reading is not read to by itself again.": "工人物语4：任务简报会像原版一样在菜单里朗读；一旦停止朗读，之后就不会再自动开始。",
+ "The emblems of the campaigns and the pictures of maps to choose from are seen whole.": "战役徽章和可选地图的图片现在能完整显示。",
+ "HD graphics also in Settlers I, II and III and in Widelands, wherever they are shown in the look of The Settlers IV, and in mixed matches": "工人物语1至3和 Widelands 以工人物语4的外观显示时，以及在混合对局中，也有高清图像",
+ "In the look of The Settlers IV, the houses we drew ourselves have the same colours with and without HD graphics, and the roofs of the Romans' ones are as red as the game's": "以工人物语4的外观显示时，我们自己绘制的房屋无论有无高清图像颜色都一致，罗马人房屋的屋顶也和游戏原有的一样红",
+ "Settlers II in the look of The Settlers IV: the wine growers' fields are vines of The Settlers IV, too": "工人物语2以工人物语4的外观显示时，葡萄种植者的田地里现在也是工人物语4的葡萄藤",
+ "HD graphics: all houses we drew ourselves in the look of The Settlers IV are now sharp, too: also headquarters, storehouse, laboratory, gem mine, guardhouse and catapult of all four peoples": "高清图像：我们以工人物语4的外观绘制的所有房屋现在也都清晰了，包括四个民族的总部、仓库、实验室、宝石矿、警卫室和投石机",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "引擎内部的小修复和改进，这次没有新内容可看。",
  "Small fixes and improvements.": "小修复和改进。",
  "0.4.357": [
@@ -566,5 +573,7 @@
  "Settlers IV: a computer player that plays as in the original, \"Computer (classic)\": below the three levels, with a grey sign, whatever your settings are.": "工人物语4：新增与原版玩法相同的电脑玩家“电脑（经典）”：排在三个级别下面，带灰色标志，不受你的设置影响。",
  "Settlers IV: computer players attack for the first time after 75, 60 or 45 minutes, by their level (Vanilla and campaigns: 75, 45 or 30, as in the original).": "工人物语4：电脑玩家按级别在 75、60 或 45 分钟后才首次进攻（Vanilla 和战役：75、45 或 30 分钟，与原版相同）。",
  "Settlers IV: whoever attacks a computer player or takes its land is attacked before that time, too; peaceful ones put up with more. Never in an agreed peace, and you can switch it off.": "工人物语4：谁攻击电脑玩家或夺走它的土地，在此时间之前也会遭到进攻；和平的电脑更能忍耐。约定的和平期间不会这样，也可以关闭。",
- "Settlers IV: computer players of every level pull down small towers deep inside their land when no enemy is near, and their pioneers begin at the border, side by side, so that the land stays in one piece. The rules of a match have a switch for each.": "工人物语4：各级别的电脑玩家在附近没有敌人时都会拆除领地深处的小塔楼；它们的拓荒者从边界开始并排工作，让土地连成一片。两者都可以在对局规则中关闭。"
+ "Settlers IV: computer players of every level pull down small towers deep inside their land when no enemy is near, and their pioneers begin at the border, side by side, so that the land stays in one piece. The rules of a match have a switch for each.": "工人物语4：各级别的电脑玩家在附近没有敌人时都会拆除领地深处的小塔楼；它们的拓荒者从边界开始并排工作，让土地连成一片。两者都可以在对局规则中关闭。",
+ "Settlers IV: the three levels of computer players train soldiers of their own level: easy ones the first, normal ones the second, hard ones the third. Lower ones only when gold is missing or many enemies are near.": "工人物语4：三个级别的电脑玩家训练与自己级别对应的士兵：简单为一级，普通为二级，困难为三级。只有缺少黄金或附近敌人很多时才训练更低级的士兵。",
+ "Settlers IV: the miners of computer players find no more than yours and eat as much; their mines only never run dry. \"Computer (classic)\" and campaigns keep the help of the original.": "工人物语4：电脑玩家的矿工找到的矿石不比你的多，吃的也一样多；只是它们的矿井永不枯竭。“电脑（经典）”和战役保留原版的帮助。"
 }

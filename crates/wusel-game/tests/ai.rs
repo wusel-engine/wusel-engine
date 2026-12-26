@@ -684,6 +684,39 @@ fn who_provokes_a_computer_player_is_attacked() {
     assert_eq!([all[0], all[1], all[3], all[4]], [None; 4]);
 }
 
+/// Each of the three levels has soldiers of its own: with gold for them nobody of a lower one is
+/// trained, and when it is used up the weapons wait for more. The original's trains whoever comes.
+#[test]
+fn every_level_trains_its_own_soldiers() {
+    let trains = |level: u8, classic: bool| -> Option<[usize; 3]> {
+        let mut g = game(RUSH)?;
+        (g.tweaks.make_way, g.tweaks.sturdy_computers) = (true, true);
+        g.set_ai_classic(1, classic);
+        arm(&mut g, 1, 12);
+        let start = g.players[0].start;
+        let at = Spiral::get().up_to(40).iter().map(|e| start.offset(e.dx.into(), e.dy.into())).find(|&c| g.check_build(1, 19, c).is_some()).expect("a place for a smelter");
+        g.place_finished_building(1, 19, at).unwrap();
+        g.set_ai(1, level);
+        let soldiers = |g: &Game| {
+            let of = |stype: u16| g.entities.iter().filter(|e| e.alive && e.owner == 1 && matches!(&e.kind, Kind::Settler(s) if s.stype == stype)).count();
+            [0, 1, 2].map(|l| of(29 + l) + of(32 + l))
+        };
+        let before = soldiers(&g);
+        (0..8 * 840).for_each(|_| g.step(&[]));
+        let now = soldiers(&g);
+        Some([0, 1, 2].map(|l| now[l].saturating_sub(before[l])))
+    };
+    let Some(easy) = trains(1, false) else { return };
+    let [normal, hard, original] = std::thread::scope(|s| {
+        [(2, false), (3, false), (3, true)].map(|(level, classic)| s.spawn(move || trains(level, classic).unwrap())).map(|t| t.join().unwrap())
+    });
+    eprintln!("trained: easy {easy:?}, normal {normal:?}, hard {hard:?}, original {original:?}");
+    assert!(easy[0] > 2 * (easy[1] + easy[2]) && easy[2] == 0, "easy: {easy:?}");
+    assert!(normal[0] == 0 && normal[1] > normal[2], "normal: {normal:?}");
+    assert!(hard[0] + hard[1] == 0 && hard[2] >= 3, "hard: {hard:?}");
+    assert!(original[0] > 0, "the original's: {original:?}");
+}
+
 /// Fields of a player that do not touch most of the land.
 fn lone_fields(g: &Game, p: u8) -> usize {
     let mut seen = vec![false; g.world.cells()];

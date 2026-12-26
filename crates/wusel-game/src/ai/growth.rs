@@ -29,8 +29,8 @@ impl PlayerAi {
 impl EcoAi {
     /// The town it wants to have, step by step.
     fn steps(&self, g: &Game, pa: &PlayerAi, tribe: u8) -> impl Iterator<Item = Town> {
-        let room = self.room;
-        (1..=pa.grows_to(g) / STEP).map(move |n| town(pa, tribe, room, n * STEP))
+        let place = self.place(g, pa);
+        (1..=pa.grows_to(g) / STEP).map(move |n| town(pa, tribe, place, n * STEP))
     }
 
     /// Its army is complete: the town is big enough.
@@ -64,7 +64,7 @@ impl EcoAi {
             let early = t != b::GRAINFARM && brewing.contains(&t) && !Self::prerequisite(pa, b::SMALLTEMPLE);
             !wood && !early && info(g, tribe, t).is_some() && !self.no_place.iter().any(|x| x.0 == t) && Self::prerequisite(pa, t) && Self::work_for(pa, t, at_once) > 0 && !Self::lacks_food(pa, t)
         };
-        let there: Vec<(u16, usize)> = town(pa, tribe, self.room, 100).into_iter().filter(|k| fits(k.0)).map(|k| (k.0, self.count_all(pa, k.0))).collect();
+        let there: Vec<(u16, usize)> = town(pa, tribe, self.place(g, pa), 100).into_iter().filter(|k| fits(k.0)).map(|k| (k.0, self.count_all(pa, k.0))).collect();
         let mut tools = Vec::new();
         let next = self.steps(g, pa, tribe).flatten().find(|&(t, n)| {
             // (one that costs more than there is does not hold the smaller ones up)
