@@ -3,7 +3,7 @@
 //! How fast matches with many computer players run:
 //! `crowd <s1|s2|s3|s4|wl> [players, e.g. 8,32,64] [ticks] [size of the land]`.
 //! Prints how many ticks one core of this machine does in a second (and how many the game needs), what the
-//! computer players take of it, how large the match is and how long saving takes.
+//! computer players take of it, how large the match is and how long saving and copying it take.
 //!
 //! `crowd table <game> <players> <ticks before> <ticks measured> <size> [file]` prints what a tick
 //! takes in one line of a table; `file` keeps the match as it is before that, for the next time.
@@ -140,7 +140,24 @@ fn main() {
         let saved = clock.elapsed();
         let t = Instant::now();
         let _ = m.quick_hash();
-        println!("  match {:.1} MB, saved in {} ms, sum in {} ms, memory {} MB", bytes.len() as f64 / 1e6, saved.as_millis(), t.elapsed().as_millis(), memory());
+        let summed = t.elapsed();
+        // (whoever can turn a match back keeps a copy every ten seconds)
+        let mut copied: Vec<Duration> = Vec::new();
+        for _ in 0..5 {
+            let t = Instant::now();
+            let copy = m.clone();
+            copied.push(t.elapsed());
+            drop(copy);
+        }
+        copied.sort();
+        println!(
+            "  match {:.1} MB, saved in {} ms, sum in {} ms, copied in {:.1} ms, memory {} MB",
+            bytes.len() as f64 / 1e6,
+            saved.as_millis(),
+            summed.as_millis(),
+            copied[2].as_secs_f64() * 1000.0,
+            memory()
+        );
         let t = worked();
         let small = wusel_net::msg::compress(&bytes);
         let packed = worked() - t;

@@ -125,7 +125,7 @@ pub mod widelands;
 pub use entry::{Credits, Entry, Index, Kind, Licence, Permission, Source, Words};
 pub use error::{Error, Foreign, Result};
 pub use index::Trust;
-pub use hand::{Candidate, Got, Order, candidates};
+pub use hand::{Candidate, Got, HD_PARTS, Order, candidates};
 pub use library::{Added, Config, Holding, Library, ListStatus, State, Versions};
 pub use list::{Filter, SortBy, find};
 pub use preview::Preview;

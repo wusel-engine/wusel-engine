@@ -84,12 +84,17 @@ fn the_news_of_all_versions() {
     assert!(d.reads("0.2.41 · new") && !d.reads("0.2.9 · new"));
     let shown = d.menu.shown();
     let list = shown.parts.iter().find_map(|p| if let ("list", wusel_ui::page::Body::Items(l)) = (p.slot, &p.body) { Some(l.clone()) } else { None }).unwrap();
-    assert!(list.items.iter().all(|i| i.sign.is_none()) && list.items[1..].iter().all(|i| &*i.note == "24.12.2026"));
+    assert!(list.items.iter().all(|i| i.sign.is_none()) && list.items[1..list.items.len() - 1].iter().all(|i| &*i.note == "24.12.2026"));
+    // what is told is divided by the games: a line does not have to name its own any more
+    assert!(d.reads("• The rings of a fisher go on over water.") && !d.reads("The Settlers IV: the rings"));
     let dots = |d: &Desk| d.ui.texts().iter().filter(|t| t.text.contains('•')).map(|t| t.text.matches('•').count()).max();
     assert!(d.ui.texts().iter().all(|t| !t.text.contains("• •")), "one dot before a point");
     assert!(dots(&d).is_some());
     d.click("news:0.2.9");
     assert!(d.reads("Version 0.2.9") && d.reads("Small fixes and improvements."));
+    // at the end of the list stands what the program is
+    d.click("news:about");
+    assert!(d.reads("New here?") && d.reads("The help shows every building and good"));
     d.menu.world.update = Update::None;
     d.menu.refresh(&mut d.ui);
     d.wait(0.3);
@@ -679,7 +684,7 @@ fn three_choices_first_of_all() {
     // there is nothing of that kind yet: it says how it begins
     d.say("preset", What::Choose(2));
     d.wait(0.3);
-    assert!(d.menu.world.preset == 2 && d.ui.texts().iter().any(|t| t.text.contains("begins with the first change")), "{:?}", d.ui.texts());
+    assert!(d.menu.world.preset == 2 && d.ui.floating().iter().any(|t| t.text.contains("begins with the first change")), "{:?}", d.ui.floating());
     d.say("preset", What::Choose(0));
     assert_eq!((d.menu.world.preset, choices(&d).1), (0, 0));
     d.say("preset", What::Choose(1));
@@ -1031,7 +1036,7 @@ fn a_few_options_and_all_of_them() {
     // whoever comes back begins with the few
     d.click("experts");
     d.say("search", What::Text("voices".into()));
-    d.show("start");
+    d.menu.open(&mut d.ui, "start");
     d.show("options");
     assert_eq!(entries(&d), few);
 }
@@ -1667,7 +1672,7 @@ fn egyptians_with_the_economy_of_the_trojans() {
     // at first only the tribes of the map's game are there, and one line for all others
     d.click(&format!("tribe:{own}"));
     d.wait(0.4);
-    assert!(!d.reads("Egyptians (Trojans)") && d.reads("More tribes …"));
+    assert!(!d.reads("Egyptians (Trojans)") && d.reads("Tribes of the other games …"));
     d.ui.focus(0, "foreign", 0);
     d.wait(0.6);
     d.click("foreign");
@@ -1929,7 +1934,7 @@ fn the_menu_of_an_original_game() {
         _ => Vec::new(),
     };
     // as little as possible, and nothing is further away than two steps
-    let all = ["Tutorial", "Single player", "Multiplayer", "Continue", "Load", "Help", "Options", "Editor", "Quit"];
+    let all = ["Tutorial", "Single player", "Multiplayer", "Continue", "Load", "Help", "Options", "Editor", "Report", "Quit"];
     assert_eq!(names(&d, "main"), all);
     d.click("single");
     let alone = ["Campaigns", "Maps", "Random map", "Who plays here?", "Achievements", "Computer players", "Back"];

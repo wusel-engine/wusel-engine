@@ -3,7 +3,7 @@
 
 use wusel_game::entity::{Id, Kind};
 use wusel_game::fog::Fog;
-use wusel_game::game::Game;
+use wusel_game::game::{Fall, Game};
 use wusel_game::grid::Pos;
 use wusel_game::military::MilEvent;
 use wusel_game::notices::Notice;
@@ -216,7 +216,10 @@ pub mod fx {
     pub const SPORES: usize = 21;
     pub const MAGIC_PILE: u16 = 51;
     pub const MAGIC_SETTLER: u16 = 55;
+    /// A house falls: pulled down or destroyed, a big or a small one.
     pub const CRUSHBIG: u16 = 60;
+    pub const DESTROYBIG: u16 = 61;
+    pub const CRUSHSMALL: u16 = 62;
     /// Something small vanishes.
     pub const PUFF: u16 = 64;
     pub const DARKSMOKE: u16 = 67;
@@ -231,12 +234,15 @@ pub mod fx {
 pub mod snd {
     pub const IMPACT_TARGET: u16 = 85;
     pub const IMPACT_WATER: u16 = 86;
-    pub const CRUSH_SMALL: u16 = 88;
+    /// The same for the ear.
+    pub const CRUSH_BIG: u16 = 2;
+    pub const CRUSH_SMALL: u16 = 3;
+    pub const DESTROY_BIG: u16 = 90;
+    pub const DESTROY_SMALL: u16 = 91;
     pub const WARMACHINE: u16 = 103;
     pub const THUNDER: u16 = 51;
     pub const TELEPORT: u16 = 63;
     pub const PUFF: u16 = 69;
-    pub const CRUSH_BIG: u16 = 89;
     pub const SLAVE: u16 = 93;
     pub const DARKDRY: u16 = 97;
     pub const KOPTER_TURN: u16 = 99;
@@ -272,6 +278,8 @@ pub struct MilView {
     pub spores: Vec<(Pos, Pos, u32, u32, u32)>,
     /// Butterflies, birds and the like.
     pub critters: crate::critters::Critters,
+    /// Smoke over the houses, and what moves at them.
+    pub moving: crate::moving::Moving,
     /// Selected own units, specialists or vehicles.
     pub selected: Vec<Id>,
     /// Selection rectangle being dragged (window pixels x0, y0, x1, y1).
@@ -298,10 +306,35 @@ impl MilView {
             strikes: Vec::new(),
             spores: Vec::new(),
             critters: Default::default(),
+            moving: crate::moving::Moving::of(g),
             selected: Vec::new(),
             drag_box: None,
             last_tick: g.tick,
         }
+    }
+
+    /// The match is at another time now: what happened just before is not to be seen there.
+    pub fn jump(&mut self, g: &Game, player: u8) {
+        match &mut self.fog {
+            Some(fog) => fog.renew(g),
+            None if self.fog_on => self.fog = Some(Fog::new(g, player)),
+            None => {}
+        }
+        self.missiles.clear();
+        self.nets.clear();
+        self.fallen.clear();
+        self.stood.clear();
+        self.angels.clear();
+        self.effects.clear();
+        self.sounds.clear();
+        self.kopters.clear();
+        self.strikes.clear();
+        self.spores.clear();
+        self.critters.clear();
+        self.attacks.clear();
+        self.notices.clear();
+        self.selected.retain(|&id| selectable(g, player, id));
+        self.last_tick = g.tick;
     }
 
     /// After every simulated tick.
@@ -316,17 +349,12 @@ impl MilView {
                 .as_ref()
                 .is_some_and(|f| f.shown.len() != g.world.cells())
         {
-            // a savegame was loaded
-            self.fog = self.fog_on.then(|| Fog::new(g, player));
-            self.missiles.clear();
-            self.nets.clear();
-            self.fallen.clear();
-            self.stood.clear();
-            self.angels.clear();
-            self.effects.clear();
-            self.critters.clear();
-            self.attacks.clear();
-            self.selected.clear();
+            self.jump(g, player);
+        }
+        if g.tick == self.last_tick.wrapping_add(1) {
+            self.moving.on_tick(g);
+        } else {
+            self.moving = crate::moving::Moving::of(g);
         }
         self.last_tick = g.tick;
         if let Some(f) = self.fog.as_mut() {
@@ -435,13 +463,18 @@ impl MilView {
                         if ship {
                             snd::IMPACT_WATER
                         } else {
-                            snd::CRUSH_SMALL
+                            snd::DESTROY_SMALL
                         },
                         at,
                     ));
                 }
                 _ => {}
             }
+        }
+        for f in &g.falls {
+            let (effect, sound) = fall_look(f);
+            self.effects.push(Effect { at: f.at, effect, start: t });
+            self.sounds.push((sound, f.at));
         }
         self.dark_events(g);
         self.critters.on_tick(g, &mut self.effects, &mut self.sounds);
@@ -508,14 +541,6 @@ impl MilView {
                     self.strikes.push((from, to, t));
                     fx(to, fx::DARKFLAME, Some(snd::DARKDRY), self);
                 }
-                DarkEvent::Collapsed { btype, at, .. } => {
-                    let e = if btype == wusel_game::dark::bt::MUSHROOM_FARM {
-                        fx::MUSHROOMFARM_CRASH
-                    } else {
-                        fx::CRUSHBIG
-                    };
-                    fx(at, e, Some(snd::CRUSH_BIG), self)
-                }
                 DarkEvent::Spores { from, to, grow, until } => self.spores.push((from, to, t, grow, until)),
                 DarkEvent::Mana { at, .. } => fx(at, fx::MAGIC_PILE, None, self),
                 DarkEvent::Produced { at, .. } => fx(at, fx::MAGIC_SETTLER, None, self),
@@ -553,6 +578,17 @@ impl MilView {
     /// Fog value 0..7 at a cell (0 everywhere without fog).
     pub fn fog_at(&self, p: Pos) -> u8 {
         self.fog.as_ref().map_or(0, |f| f.value(p))
+    }
+}
+
+/// The cloud over a house that falls, and its noise.
+fn fall_look(f: &Fall) -> (u16, u16) {
+    match (f.destroyed, f.big) {
+        (true, _) if f.btype == wusel_game::dark::bt::MUSHROOM_FARM => (fx::MUSHROOMFARM_CRASH, snd::DESTROY_BIG),
+        (true, true) => (fx::DESTROYBIG, snd::DESTROY_BIG),
+        (true, false) => (fx::DESTROYSMALL, snd::DESTROY_SMALL),
+        (false, true) => (fx::CRUSHBIG, snd::CRUSH_BIG),
+        (false, false) => (fx::CRUSHSMALL, snd::CRUSH_SMALL),
     }
 }
 

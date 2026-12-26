@@ -144,5 +144,5 @@ fn widelands(folder: &Path) -> Source {
 
 fn levels() -> Levels {
     let now = settings::get().audio(Default::default());
-    Levels { master: now.master, effects: now.fx, music: now.music, stereo: options::on("stereo_effects"), ..Default::default() }
+    Levels { master: now.master, effects: now.fx, music: now.music, work: now.work, stereo: options::on("stereo_effects"), ..Default::default() }
 }

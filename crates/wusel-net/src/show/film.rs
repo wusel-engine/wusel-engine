@@ -61,6 +61,17 @@ impl Film {
         self.checksums.get(&game.tick()).is_none_or(|c| *c == game.quick_hash())
     }
 
+    /// The last tick up to which both went the same way.
+    pub fn common(&self, other: &Film) -> u32 {
+        let end = self.end.min(other.end);
+        let (a, b) = (self.orders.range(..=end), other.orders.range(..=end));
+        let parts = a.zip(b).find(|(a, b)| a != b).map(|(a, b)| *a.0.min(b.0));
+        // (one of them may only have fewer)
+        let n = self.orders.range(..=end).count().min(other.orders.range(..=end).count());
+        let more = [self, other].into_iter().filter_map(|f| f.orders.range(..=end).nth(n)).map(|(t, _)| *t).min();
+        parts.or(more).map_or(end, |t| t.saturating_sub(1))
+    }
+
     /// The last state of the recording that is not after `tick`.
     pub fn state_before(&self, tick: u32) -> Option<u32> {
         self.states.iter().copied().filter(|t| *t <= tick).max()
@@ -94,6 +105,15 @@ pub(super) fn read(packed: &[u8], book: &Rulebook) -> Result<Match, String> {
     Match::from_bytes(&decompress(packed).ok_or("the replay is damaged")?, book)
 }
 
+/// The nearest match up to `tick`: `own`, one from the shelf, or the beginning.
+pub(super) fn nearest(film: &Film, shelf: &Shelf, tick: u32, own: Option<Match>, book: &Rulebook) -> Result<Match, String> {
+    let own = own.filter(|m| m.tick() <= tick);
+    match shelf.before(tick).filter(|(t, _)| own.as_ref().is_none_or(|m| m.tick() < *t)) {
+        Some((_, packed)) => read(&packed, book),
+        None => own.map_or_else(|| film.begin(book), Ok),
+    }
+}
+
 /// Packed quickly: these states are kept for a while, not sent.
 pub(super) fn write(game: &Match) -> Vec<u8> {
     miniz_oxide::deflate::compress_to_vec(&game.to_bytes(), 1)
@@ -111,6 +131,31 @@ struct States {
     /// Bytes in memory, and how many they may be.
     used: usize,
     room: usize,
+    /// If there is no more room: the farther away, the fewer there are. (Else those that are
+    /// farthest away go.)
+    sparse: bool,
+}
+
+impl States {
+    /// Until they have room, seen from tick `near`.
+    fn make_room(&mut self, near: u32) {
+        while self.used > self.room && self.by_tick.len() > 1 {
+            let far = match self.sparse {
+                true => thinnest(self.by_tick.keys().copied(), near),
+                false => self.by_tick.keys().copied().max_by_key(|t| t.abs_diff(near)),
+            };
+            let Some(far) = far else { break };
+            self.used -= self.by_tick.remove(&far).map_or(0, |p| p.len());
+        }
+    }
+}
+
+/// Which of these ticks is missed least by somebody at `near`, if the gaps may be the wider the
+/// farther away they are. Never the first or the last.
+pub(super) fn thinnest(ticks: impl Iterator<Item = u32>, near: u32) -> Option<u32> {
+    let ticks: Vec<u32> = ticks.collect();
+    let miss = |w: &&[u32]| (u64::from(w[2] - w[0]) << 20) / (u64::from(w[1].abs_diff(near)) + 1);
+    ticks.windows(3).min_by_key(miss).map(|w| w[1])
 }
 
 /// States by their tick, for everybody who needs some.
@@ -121,6 +166,33 @@ impl Shelf {
     /// With `room` bytes for states that are calculated here or fetched.
     pub fn new(room: usize) -> Shelf {
         Shelf(Arc::new(Mutex::new(States { room, ..States::default() })))
+    }
+
+    /// The same for a match that goes on: whatever is long ago has fewer states.
+    pub fn sparse(room: usize) -> Shelf {
+        Shelf(Arc::new(Mutex::new(States { room, sparse: true, ..States::default() })))
+    }
+
+    /// Another one with what is here up to `tick`. (The states themselves are there once.)
+    pub fn fork(&self, tick: u32, room: usize) -> Shelf {
+        let s = self.lock();
+        let by_tick: BTreeMap<_, _> = s.by_tick.range(..=tick).map(|(t, p)| (*t, p.clone())).collect();
+        let used = by_tick.values().map(|p| p.len()).sum();
+        let recorded = s.recorded.range(..=tick).copied().collect();
+        Shelf(Arc::new(Mutex::new(States { by_tick, recorded, read: s.read.clone(), used, room, sparse: s.sparse })))
+    }
+
+    /// From now on it has so many bytes. The last state is the most important one.
+    pub fn set_room(&self, room: usize) {
+        let mut s = self.lock();
+        s.room = room;
+        let last = s.by_tick.keys().next_back().copied().unwrap_or(0);
+        s.make_room(last);
+    }
+
+    /// Bytes in memory.
+    pub fn size(&self) -> usize {
+        self.lock().used
     }
 
     /// The same, and `read` brings the states of these ticks from the recording when somebody
@@ -134,7 +206,7 @@ impl Shelf {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// One more. If there is no more room, the one goes that is farthest from tick `near`.
+    /// One more. If there is no more room, one goes that is far from tick `near`.
     pub fn put(&self, tick: u32, packed: Vec<u8>, near: u32) {
         let mut s = self.lock();
         if s.by_tick.contains_key(&tick) {
@@ -142,10 +214,7 @@ impl Shelf {
         }
         s.used += packed.len();
         s.by_tick.insert(tick, Arc::new(packed));
-        while s.used > s.room && s.by_tick.len() > 1 {
-            let Some(far) = s.by_tick.keys().copied().max_by_key(|t| t.abs_diff(near)) else { break };
-            s.used -= s.by_tick.remove(&far).map_or(0, |p| p.len());
-        }
+        s.make_room(near);
     }
 
     pub fn get(&self, tick: u32) -> Option<Arc<Vec<u8>>> {
@@ -223,6 +292,26 @@ mod tests {
         for n in 0..packed.len() {
             assert_eq!(Film::unpack(&packed[..n]), None);
         }
+    }
+
+    #[test]
+    fn a_long_match_has_fewer_states_of_long_ago() {
+        let shelf = Shelf::sparse(1000);
+        for tick in (0..=6000).step_by(10) {
+            shelf.put(tick, vec![0; 20], tick);
+        }
+        let all: Vec<u32> = (0..=6000).filter(|t| shelf.has(*t)).collect();
+        assert_eq!((all.len(), all[0], all[49]), (50, 0, 6000));
+        // near the end all of them, and nowhere a gap that is longer than the time since then
+        assert!((5950..=6000).step_by(10).all(|t| shelf.has(t)), "{all:?}");
+        assert!(all.windows(2).all(|w| w[1] - w[0] <= (6000 - w[0]) / 4 + 20), "{all:?}");
+        // another one has what was there then
+        let other = shelf.fork(all[20], 400);
+        other.put(all[20] + 1, vec![0; 20], all[20] + 1);
+        assert_eq!((other.size(), other.tick_before(9999)), (400, Some(all[20] + 1)));
+        assert!(other.has(0) && !shelf.has(all[20] + 1));
+        shelf.set_room(100);
+        assert_eq!((shelf.size(), shelf.has(0), shelf.has(6000)), (100, true, true));
     }
 
     #[test]
