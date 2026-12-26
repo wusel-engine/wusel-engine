@@ -242,7 +242,8 @@ impl Game {
                     self.world.map_obj[fi] = 0;
                 }
                 self.world.map_obj[ti] = id;
-                let ticks = match self.world.move_class(to) {
+                // (the ground he leaves counts, not the one he enters)
+                let ticks = match self.world.move_class(pos) {
                     cost::PAVED if carrier => self.numbers().step_road as u8,
                     cost::DUSTY if carrier => self.numbers().step_path as u8,
                     _ => self.step_ticks(id),

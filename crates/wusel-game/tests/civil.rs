@@ -446,6 +446,47 @@ fn border_cell(g: &Game, player: u8) -> Option<Pos> {
 #[test]
 fn pioneer_claims_neutral_land() {
     let Some(mut g) = game(ROMAN) else { return };
+/// How long a carrier takes for a field depends on the ground he leaves, not on the one he enters.
+#[test]
+fn carriers_are_fast_where_they_leave_a_path() {
+    use wusel_game::world::cost;
+    let Some(mut g) = game(ROMAN) else { return };
+    let start = g.players[0].start;
+    // a straight line of open ground
+    let open = |g: &Game, c: Pos| g.world.inside(c) && g.world.free(c) && g.world.ground[g.world.idx(c)] >> 4 == 1;
+    let line = |from: Pos| (0..10).map(move |k| from.offset(k, 0));
+    let from = cells_near(start, 40).find(|&c| line(c).all(|p| cells_near(p, 1).all(|n| open(&g, n)))).expect("open ground");
+    for p in line(from) {
+        for n in cells_near(p, 1) {
+            g.world.set_move_class(n, cost::NORMAL);
+        }
+    }
+    // paved in the middle of it
+    let paved = |c: Pos| (3..6).contains(&(c.x - from.x));
+    for p in line(from).filter(|&p| paved(p)) {
+        for n in cells_near(p, 1).filter(|&n| paved(n)) {
+            g.world.set_move_class(n, cost::PAVED);
+        }
+    }
+    let id = g.spawn_settler(1, 1, from).unwrap();
+    g.step(&[(1, Command::Move { id, to: from.offset(9, 0) })]);
+    let mut seen = [0; 2];
+    let mut last = None;
+    for _ in 0..200 {
+        let s = g.entities.settler(id).unwrap();
+        if s.step_ticks != 0 && last != Some(s.step_start) {
+            last = Some(s.step_start);
+            let class = g.world.move_class(s.from);
+            // (his own steps wear the grass: a trodden path is quicker, too)
+            let ticks = if class == cost::PAVED { 7 } else if class == cost::DUSTY { 8 } else { 9 };
+            assert_eq!(s.step_ticks, ticks, "from {:?}, class {class}", s.from);
+            seen[usize::from(class == cost::PAVED)] += 1;
+        }
+        g.step(&[]);
+    }
+    assert!(seen[0] >= 4 && seen[1] >= 2, "{seen:?} steps on grass and on the road");
+}
+
     let Some(b) = border_cell(&g, 1) else {
         return;
     };
