@@ -194,7 +194,7 @@ impl PlayerAi {
 
     /// It is one of the three levels of a free match, not steered by somebody, and not in a mission,
     /// which is made for the original's.
-    pub(super) fn has_ways_of_its_own(&self, g: &Game) -> bool {
+    pub(crate) fn has_ways_of_its_own(&self, g: &Game) -> bool {
         self.steer.is_none() && self.sturdy(g) && !g.script.setup.campaign
     }
 

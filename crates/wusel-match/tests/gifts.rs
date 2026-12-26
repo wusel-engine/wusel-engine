@@ -235,6 +235,24 @@ fn a_better_start_is_a_cheat() {
     }
 }
 
+/// A hard computer player that plays better than the original's begins with a little more than a
+/// middle one; the original's does not.
+#[test]
+fn hard_ones_begin_with_more() {
+    let Some((m, _)) = s4() else { return };
+    let begin = |level: u8, sturdy: bool| {
+        let mut m = m.clone();
+        m.s4_mut().unwrap().tweaks.sturdy_computers = sturdy;
+        m.set_computer(2, Some(Computer::new(ai::S4_OWN, level)));
+        m.step(&[]);
+        wealth(&m)
+    };
+    assert_eq!(begin(3, false), begin(2, false));
+    let (hard, middle) = (begin(3, true), begin(2, true));
+    assert_eq!([hard[1] - middle[1], hard[2] - middle[2]], [5, 10]);
+    assert!((1..=40).contains(&(hard[0] - middle[0])), "{} goods", hard[0] - middle[0]);
+}
+
 /// How a mind may steer the computer player of Settlers IV is decided by what its seat shows.
 #[test]
 fn steering_shows_its_cheats() {

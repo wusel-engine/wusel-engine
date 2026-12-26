@@ -53,6 +53,8 @@ const AT_START: [u8; 20] = [
 const CARRIERS: u16 = 3;
 /// Swordsman and bowman of the first level.
 const SOLDIERS: [u16; 3] = [29, 29, 32];
+/// Goods, people and soldiers with which a hard computer player begins besides what a middle one has.
+const HARD: [u16; 3] = [40, 10, 5];
 /// As far as things are put, in rings of cells.
 const FAR: usize = 24;
 
@@ -113,6 +115,14 @@ impl Game {
             }
         }
         self.gift_soldiers(player, soldiers);
+    }
+
+    /// The hard computer players that play better than the original's begin with a little more than
+    /// the others.
+    pub fn hard_ones_begin_with_more(&mut self) {
+        let hard: Vec<u8> = (1u8..).zip(&self.ai.players).filter(|(_, p)| p.level >= 3 && p.has_ways_of_its_own(self)).map(|p| p.0).collect();
+        let [goods, people, soldiers] = HARD;
+        hard.into_iter().for_each(|p| self.gift_start(p, goods, people, soldiers));
     }
 
     fn put_gift(&mut self, player: u8, at: Pos, good: u8) {

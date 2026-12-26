@@ -762,6 +762,9 @@ impl Match {
         if tick == 1 {
             let heads: Vec<(u8, ai::Head)> = (0u8..).zip(&self.computers).filter_map(|(i, c)| Some((i, c.as_ref()?.head()?))).collect();
             heads.into_iter().for_each(|(i, head)| self.give_head(i, head));
+            if let Some(g) = self.s4_mut() {
+                g.hard_ones_begin_with_more();
+            }
         }
     }
 
