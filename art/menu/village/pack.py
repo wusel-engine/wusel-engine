@@ -6,7 +6,7 @@ import os
 import sys
 
 import numpy as np
-from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageStat
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 # boards that hang or stand before something; planks and the like lie flat on it
 LIFTED = {"big": 1.0, "big-gold": 1.0, "big-gold-red": 1.0, "small-red": .8, "small-dark": .8, "panel": 1.2, "sheet": .7, "slip": .7, "slip-gold": .7, "slip-red": .7,
@@ -37,29 +37,6 @@ def shadow(im, k):
     under = Image.new("RGBA", im.size, (22, 12, 4, 0))
     under.putalpha(s)
     return Image.alpha_composite(under, im)
-
-
-def stained(im, k=(.42, .27, .16), rim=(44, 44, 46, 46)):
-    """The board of a page, dark inside its frame: what the light lines of a list lie on."""
-    box = (rim[0], rim[1], im.width - rim[2], im.height - rim[3])
-    r, g, b, a = im.crop(box).split()
-    im = im.copy()
-    im.paste(Image.merge("RGBA", (*(c.point(lambda v, q=q: round(v * q)) for c, q in zip((r, g, b), k)), a)), box[:2])
-    return im
-
-
-def quiet(im):
-    """The joints between the planks of a panel become faint: text runs across them."""
-    px, grey = im.load(), im.convert("L")
-    x0, x1 = 110, im.width - 110
-    light = [ImageStat.Stat(grey.crop((x0, y, x1, y + 1))).mean[0] for y in range(im.height)]
-    for y in range(60, im.height - 60):
-        usual = sorted(light[y - 14:y + 15])[14]
-        if light[y] < usual - 5:
-            for x in range(52, im.width - 52):              # mostly what is a little above
-                p, q = px[x, y], px[x, y - 9]
-                px[x, y] = (*(int(c * .14 + d * .82) for c, d in zip(p[:3], q[:3])), p[3])
-    return im
 
 
 def puff(to, size=96):
@@ -296,8 +273,6 @@ def main():
             if n == "post":                                # it is stretched to any height
                 x0, y0, x1, y1 = im.getbbox()
                 im = im.crop((x0 - 1, y0, x1 + 1, y1))
-            if n == "panel":
-                im = stained(quiet(im))
             im = light(im, BRIGHT.get(n, 1)) if n in BRIGHT else im
             if n in CHOSEN:
                 im = Image.merge("RGBA", (*(c.point(lambda v, k=k: round(v * k)) for c, k in zip(im.split(), CHOSEN[n])), im.getchannel("A")))

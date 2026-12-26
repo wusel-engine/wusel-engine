@@ -19,6 +19,8 @@ def flat(name, w, h, build_, scale=1.0, margin=14):
     material("paint_", [(176, 158, 120), (222, 208, 174), (240, 230, 202)], grain, 6, (.25, .7), .35, .85, crevice=.4)
     material("night_", [(24, 34, 46), (38, 52, 68), (60, 78, 96)], (.45, .45, .035), 6, (.25, .7), .35, .7, crevice=.4)
     material("red_", [(120, 18, 14), (176, 32, 24), (212, 62, 44)], grain, 6, (.25, .7), .35, .7, crevice=.4)
+    # (the board of a page: dark enough for light lines, and each plank a little different)
+    material("stain_", [(58, 35, 18), (98, 62, 33), (138, 93, 54)], (.45, .45, .02), 7, (.2, .78), .5, .85, crevice=.6)
     material("dark_", [(44, 24, 12), (82, 48, 24), (124, 78, 42)], (.5, .5, .05), 6, (.25, .7), .6, .8, crevice=.6)
     material("honey_", [(206, 146, 44), (242, 190, 82), (252, 216, 128)], grain, 6, (.25, .7), .35, .85, crevice=.4)
     material("paper_", [(222, 200, 152), (240, 224, 184), (248, 238, 208)], (.03, .03, .03), 7, (.25, .75), .12, .9, crevice=.15)
@@ -119,7 +121,7 @@ def choice(w, h):
 def panel(w, h):
     """The board a page is written on: long planks between two posts, iron at the corners."""
     core("dark", 4, 6, w - 4, 9, 4, h - 4)
-    boards_("paint_", w - 12, h - 8, max(1, round(h / 74)), 3, 4, [(.95, .945, .93), (.93, .925, .91), (.965, .96, .95)], 0, 6)
+    boards_("stain_", w - 12, h - 8, max(1, round(h / 92)), 3, 4, [(1, 1, 1), (.9, .89, .88), (1.1, 1.09, 1.07), (.95, .96, .98), (1.05, 1.03, 1.0)], 0, 6)
     for z in (-4, h - 8):
         box("dark_", (-6, -4, z), (0, 10, 0), (0, 0, 12), (w + 12, 0, 0), 2.4, .3, vary=.05)
     for x in (-3, w - 9):
@@ -209,7 +211,7 @@ def disc_(w, h):
 
 ALL = dict(big=(big("paint_"), 300, 92), big_gold=(big("paint_", "gilt"), 300, 92), big_gold_red=(big("red_", "gilt"), 300, 92), small_red=(small("red_"), 200, 46),
            small_dark=(small("night_"), 200, 46), post=(post, 9, 90), on=(switch(True), 96, 46), off=(switch(False), 96, 46), knob=(knob, 46, 46), rail=(rail, 260, 22), choice=(choice, 320, 50),
-           panel=(panel, 700, 460), plank0=(plank("paint_"), 700, 48), plank1=(plank("paint_", (.965, .955, .94)), 700, 48), plank2=(plank("paint_", (1.03, 1.02, 1.0)), 700, 48), plank3=(plank("paint_", (.985, .965, .935)), 700, 48),
+           panel=(panel, 1000, 736), plank0=(plank("paint_"), 700, 48), plank1=(plank("paint_", (.965, .955, .94)), 700, 48), plank2=(plank("paint_", (1.03, 1.02, 1.0)), 700, 48), plank3=(plank("paint_", (.985, .965, .935)), 700, 48),
            ledge=(ledge("paint_"), 700, 48), ledge_gold=(ledge("honey_"), 700, 48), ledge_red=(ledge("red_"), 700, 48), slip=(slip("paint_"), 220, 44), slip_gold=(slip("honey_"), 220, 44), slip_red=(slip("red_"), 220, 44),
            card=(card("paint_", "dark_"), 200, 190), card_gold=(card("honey_", "gilt"), 200, 190), card_red=(card("red_", "dark_"), 200, 190), sheet=(sheet_, 420, 320), groove=(groove, 240, 44), frame=(frame_, 240, 160))
 only = next((k[5:].split(",") for k in sys.argv if k.startswith("only=")), None)
