@@ -553,9 +553,9 @@ impl Ui {
         let shared = self.is_shared(good);
         let title = [left + f32::from(LEFT), top + 189.0, f32::from(WIDE), 16.0];
         if shared {
-            self.extras.push(Extra { center: true, font: 9, ..Extra::label(title, tr!("ui-good-goes-to", good = self.good_name(good))) });
+            self.extras.push(Extra { center: true, font: 9, ..Extra::label(title, tr!("ui-good-goes-to", good = &self.good_name(good))) });
         } else {
-            let text = tr!("ui-good-not-shared", good = self.good_name(good));
+            let text = tr!("ui-good-not-shared", good = &self.good_name(good));
             self.extras.push(Extra { wrap: true, ..Extra::label([title[0], title[1] + 6.0, title[2], 100.0], text) });
         }
         let mut shares = Vec::new();
