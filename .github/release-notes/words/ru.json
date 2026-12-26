@@ -409,6 +409,7 @@
  "Whoever plays as in the original finds and opens public matches as well; only friends, accounts and the ladder are missing there": "Кто играет как в оригинале, тоже находит и открывает публичные партии; там нет только друзей, учётных записей и рейтинга",
  "Settlers IV: in Recommended, geologists put their signs close together, as they stay there anyway": "The Settlers IV: в наборе «Рекомендуемый» геологи ставят свои таблички близко друг к другу, ведь там они всё равно остаются.",
  "The town behind a game's own menu shows only the peoples of that game": "На фоне собственного меню игры теперь живут только народы этой игры.",
+ "Savegames are sorted by map, as in folders: during a match the page opens with those of its map and lists the others beside them, and in the menu the maps come first. It uses the whole window now. Every savegame stays where it is; \"Savegames by map\" in the settings turns this off.": "Сохранения разложены по картам, как в папках: во время игры страница открывается на сохранениях её карты, а остальные карты видны рядом, в меню же сначала идут карты. Теперь она занимает всё окно. Все сохранения остаются на своих местах; «Сохранения по картам» в настройках это отключает.",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "Небольшие исправления и улучшения внутри движка, в этот раз ничего нового не видно.",
  "Small fixes and improvements.": "Небольшие исправления и улучшения.",
  "0.4.357": [
@@ -490,6 +491,5 @@
  "Settlers IV: the chosen savegame keeps the size of its letters, and pointing at a savegame shows its whole name and its date.": "The Settlers IV: выбранное сохранение не меняет размер букв, а при наведении на сохранение видны его полное имя и дата.",
  "In the lobby a green field with a tick or a red one with a cross shows who is ready.": "В лобби зелёное поле с галочкой или красное с крестиком показывает, кто готов.",
  "Settlers IV: computer players are called \"computer\" in a match, too, as in the menus.": "The Settlers IV: компьютерные игроки и в партии называются «компьютер», как в меню.",
- "Savegames and replays show the picture of their map also where the map has another name in the lists.": "Сохранения и повторы показывают картинку своей карты и тогда, когда в списках карта называется иначе.",
- "Savegames are sorted by map, as in folders: during a match the page opens with those of its map and lists the others beside them, and in the menu the maps come first. It uses the whole window now. Every savegame stays where it is; \"Savegames by map\" in the settings turns this off.": "Сохранения разложены по картам, как в папках: во время игры страница открывается на сохранениях её карты, а остальные карты видны рядом, в меню же сначала идут карты. Теперь она занимает всё окно. Все сохранения остаются на своих местах; «Сохранения по картам» в настройках это отключает."
+ "Savegames and replays show the picture of their map also where the map has another name in the lists.": "Сохранения и повторы показывают картинку своей карты и тогда, когда в списках карта называется иначе."
 }

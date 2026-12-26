@@ -3,7 +3,6 @@
 //! Savegames and replays: two lists that work alike.
 
 use super::List;
-use std::cmp::Reverse;
 use crate::{
     menu::{Menu, Over, Question, Then},
     out::{Errand, Out},
