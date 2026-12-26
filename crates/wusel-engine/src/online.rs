@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::sync::atomic::AtomicBool;
 use wusel_game::rules::Rules;
 use wusel_match::repeat::Repeat;
-use wusel_match::setup::{Device, MapData, Problem, Setup, Tribe, Wish, is_campaign_map};
+use wusel_match::setup::{Device, MapData, Problem, Setup, Wish, is_campaign_map};
 use wusel_match::{GameId, Match, Rulebook};
 use wusel_net::lobby::HostLobby;
 use wusel_net::lockstep::GuestSession;
@@ -395,13 +395,10 @@ impl HostMap {
     pub fn setup(&self, host: &str) -> Result<Setup> {
         let mut setup = Setup::for_map(&self.data, &self.title, host, wusel_match::files::installed()).map_err(anyhow::Error::msg)?;
         setup.map.checksum = self.checksum;
-        if let MapData::S4(map) = &*self.data {
-            for p in &mut setup.places {
-                p.tribe.get_or_insert(Tribe { game: GameId::S4, number: 0 });
-            }
-            if is_campaign_map(&self.path) {
-                setup.set_campaign(map);
-            }
+        if let MapData::S4(map) = &*self.data
+            && is_campaign_map(&self.path)
+        {
+            setup.set_campaign(map);
         }
         if !setup.campaign {
             for game in played_on(self.game()) {

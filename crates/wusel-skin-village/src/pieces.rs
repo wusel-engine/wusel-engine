@@ -310,6 +310,11 @@ pub fn pick_h(k: &Pick, w: f32, room: &Room) -> (bool, f32) {
 /// How high a setting is in this width: its name goes on two lines where there
 /// is hardly room beside its control, and above it where there is none.
 pub fn entry_h(e: &Entry, w: f32, room: &Room) -> f32 {
+    alone_h(e, w, room) + skin::note_h(e, w, lines_of)
+}
+
+/// The same without what stands below it.
+fn alone_h(e: &Entry, w: f32, room: &Room) -> f32 {
     let t = room.finger.max(64.0);
     // what the control needs, and what it likes
     let (least, likes) = match &e.value {
@@ -336,7 +341,7 @@ pub fn entry_h(e: &Entry, w: f32, room: &Room) -> f32 {
         t.max(88.0)
     } else {
         // (a long name takes two lines there, too)
-        t + 58.0 + star + if wide(&e.name, 28.0) * 1.05 > w - 36.0 { 36.0 } else { 0.0 }
+        t + 58.0 + if wide(&e.name, 28.0) * 1.05 + star > w - 36.0 { 36.0 } else { 0.0 }
     }
 }
 

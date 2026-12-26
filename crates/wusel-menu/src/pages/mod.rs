@@ -23,6 +23,7 @@ pub(crate) mod library;
 pub(crate) mod maps;
 mod minds;
 mod modes;
+pub(crate) mod my_starts;
 mod newest;
 mod numbers;
 pub(crate) mod offer;
@@ -43,6 +44,7 @@ mod sources;
 mod start;
 mod repeat;
 pub(crate) mod report;
+mod rules;
 mod starts;
 pub mod statistics;
 
@@ -91,12 +93,16 @@ pub struct Pages {
     pub keyed: key::Keyed,
     pub online: online::Online,
     pub saves: List,
+    /// The map whose savegames are open in it.
+    pub save_folder: Option<String>,
     pub saving: saving::At,
     pub replays: List,
     pub options: options::Options,
     pub preset: shelf::Chooser,
     pub presets: presets::Shelf,
     pub plans: plans::Plans,
+    /// Id of the one that is shown; gone: the first.
+    pub my_start: String,
     pub numbers: numbers::Shown,
     pub chains: chains::Shown,
     pub help: help::Shown,
@@ -207,6 +213,9 @@ impl Menu {
     pub(crate) fn pick_row(&mut self, kind: &str, name: &str) -> bool {
         if !self.at.is_row(name) {
             return false;
+        }
+        if let ("saving", Some(map)) = (kind, name.strip_prefix("folder:")) {
+            return self.show_map(map);
         }
         let Some(l) = self.at.list(kind) else { return false };
         let new = l.chosen != name;

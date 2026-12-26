@@ -497,76 +497,112 @@ impl Game {
             .map_or(0, |s| s.tool.max(0) as u8)
     }
 
+    /// `delta` more (or less) people of this trade in the part of the land around `at`.
+    pub(crate) fn want_here(&mut self, player: u8, stype: u16, delta: i16, at: Pos) {
+        // (over somebody else's land, or none: anywhere)
+        let eco = if self.world.owner_at(at) == player { self.eco_of(at) } else { 0 };
+        let Some(all) = self.want_mut(player, stype) else { return };
+        if eco == 0 {
+            *all = all.saturating_add(delta);
+            return;
+        }
+        // (first what is wanted anywhere, if this is the opposite)
+        let same = if all.signum() == -delta.signum() { delta.signum() * delta.abs().min(all.abs()) } else { 0 };
+        *all += same;
+        let left = delta - same;
+        let Some(pi) = usize::from(player).checked_sub(1) else { return };
+        let old = self.players[pi].wanted.iter().position(|w| w.stype == stype && self.eco_of(w.at) == eco);
+        let wanted = &mut self.players[pi].wanted;
+        match old {
+            Some(k) => wanted[k].n = wanted[k].n.saturating_add(left),
+            None => wanted.push(crate::game::Wanted { at, stype, n: left }),
+        }
+        wanted.retain(|w| w.n != 0);
+    }
+
+    /// What is wanted of a trade in one part of the land, and in all of it.
+    pub fn wanted(&self, player: u8, stype: u16, eco: u32) -> i16 {
+        let Some(p) = self.players.get(usize::from(player).wrapping_sub(1)) else { return 0 };
+        let all = match stype {
+            settler::DIGGER => p.want_diggers,
+            settler::BUILDER => p.want_builders,
+            _ => usize::from(stype).checked_sub(46).and_then(|k| p.want_special.get(k)).copied().unwrap_or(0),
+        };
+        let here = p.wanted.iter().filter(|w| w.stype == stype && eco != 0 && self.eco_of(w.at) == eco).map(|w| w.n);
+        all.saturating_add(here.sum())
+    }
+
     /// Digger/builder/specialist conversions from the wanted deltas.
     fn recruit_specialists(&mut self) {
         for pi in 0..self.players.len() {
             let player = pi as u8 + 1;
-            let tribe = self.players[pi].tribe;
             for stype in [settler::DIGGER, settler::BUILDER, 46, 47, 48, 49, 50] {
                 let want = self.want_mut(player, stype).map_or(0, |w| *w);
-                if want > 0 && !self.is_forbidden_unit(player, stype) {
-                    // the head of the carrier offer list: the most
-                    // recently freed carrier (at game start the last one
-                    // the map placed)
-                    if !self.may_take_carriers(player, None) {
-                        continue;
-                    }
-                    let Some((_, c, cpos)) = self.free_carriers(player).into_iter().max_by_key(|x| x.0)
-                    else {
-                        continue;
-                    };
-                    let tool = self.tool_of(tribe, stype);
-                    if tool == 0 {
-                        if let Some(s) = self.entities.settler_mut(c) {
-                            s.stype = stype;
-                        }
-                        crate::script_api::settler_changed_type(self, stype);
-                        self.unit_made(c);
-                        *self.want_mut(player, stype).unwrap() -= 1;
-                        continue;
-                    }
-                    let eco = self.eco_of(cpos);
-                    let Some(pile) = self.nearest_offered_pile(self.world.owner_at(cpos), eco, tool, cpos, 0) else {
-                        continue;
-                    };
-                    if let Some(p) = self.entities.pile_mut(pile) {
-                        p.leaving += 1;
-                    }
-                    *self.want_mut(player, stype).unwrap() -= 1;
-                    self.start_activity(
-                        c,
-                        Activity::Convert {
-                            profession: stype,
-                            tool_pile: pile,
-                            then: 0,
-                        },
-                    );
-                } else if want < 0 {
-                    // the most recently freed idle one becomes a carrier again
-                    let Some((_, s, pos)) = self
-                        .entities
-                        .of(player)
-                        .filter_map(|e| match &e.kind {
-                            Kind::Settler(st)
-                                if e.owner == player
-                                    && e.alive
-                                    && st.stype == stype
-                                    && st.is_idle()
-                                    && st.home == 0 =>
-                            {
-                                Some((offer_rank(e, st), e.id, e.pos))
-                            }
-                            _ => None,
-                        })
-                        .max_by_key(|x| x.0)
-                    else {
-                        continue;
-                    };
-                    self.to_carrier(s, pos);
-                    *self.want_mut(player, stype).unwrap() += 1;
+                let done = self.recruit_specialist(player, stype, want, None);
+                if done != 0 {
+                    *self.want_mut(player, stype).unwrap() -= done;
+                }
+            }
+            for w in std::mem::take(&mut self.players[pi].wanted) {
+                let eco = self.eco_of(w.at);
+                // (land that is lost wants nobody any more)
+                if eco == 0 || self.world.owner_at(w.at) != player {
+                    continue;
+                }
+                let n = w.n - self.recruit_specialist(player, w.stype, w.n, Some(eco));
+                if n != 0 {
+                    self.players[pi].wanted.push(crate::game::Wanted { n, ..w });
                 }
             }
         }
+    }
+
+    /// One more of a trade that is wanted, or one less: what of it was done.
+    fn recruit_specialist(&mut self, player: u8, stype: u16, want: i16, part: Option<u32>) -> i16 {
+        let here = |g: &Game, p: Pos| part.is_none_or(|eco| g.eco_of(p) == eco);
+        if want > 0 && !self.is_forbidden_unit(player, stype) {
+            // the head of the carrier offer list: the most recently freed carrier (at game start
+            // the last one the map placed)
+            if !self.may_take_carriers(player, part) {
+                return 0;
+            }
+            let free = self.free_carriers(player).into_iter().filter(|x| here(self, x.2)).max_by_key(|x| x.0);
+            let Some((_, c, cpos)) = free else { return 0 };
+            let tool = self.tool_of(self.players[usize::from(player) - 1].tribe, stype);
+            if tool == 0 {
+                if let Some(s) = self.entities.settler_mut(c) {
+                    s.stype = stype;
+                }
+                crate::script_api::settler_changed_type(self, stype);
+                self.unit_made(c);
+                return 1;
+            }
+            let eco = self.eco_of(cpos);
+            let Some(pile) = self.nearest_offered_pile(self.world.owner_at(cpos), eco, tool, cpos, 0) else {
+                return 0;
+            };
+            if let Some(p) = self.entities.pile_mut(pile) {
+                p.leaving += 1;
+            }
+            self.start_activity(c, Activity::Convert { profession: stype, tool_pile: pile, then: 0 });
+            return 1;
+        }
+        if want < 0 {
+            // the most recently freed idle one becomes a carrier again
+            let last = self
+                .entities
+                .of(player)
+                .filter_map(|e| match &e.kind {
+                    Kind::Settler(st) if e.owner == player && e.alive && st.stype == stype && st.is_idle() && st.home == 0 => Some((offer_rank(e, st), e.id, e.pos)),
+                    _ => None,
+                })
+                .filter(|x| here(self, x.2))
+                .max_by_key(|x| x.0);
+            let Some((_, s, pos)) = last else { return 0 };
+            self.to_carrier(s, pos);
+            return -1;
+        }
+        0
     }
 
     /// A settler becomes a carrier again and drops his tool.

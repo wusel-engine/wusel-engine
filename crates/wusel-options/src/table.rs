@@ -45,6 +45,11 @@ const fn amount(unit: Unit, original: i32, (min, max): (i32, i32), step: i32) ->
 /// offered them, and a new match does not have them.
 pub const EXPERIMENTAL: [&str; 2] = ["dark_tribe", "more_tribes"];
 
+/// Agreed for a match like its other rules, but chosen for each of them anew and seen on their own: a match
+/// with an hour of peace still has the rules of its preset.
+pub const BESIDE: [&str; 9] =
+    ["start_kind", "start_choose", "start_time", "start_apart", "start_secret", "repeat_map", "peace_time", "same_tribes", "more_tribes"];
+
 /// The first word of choices that name the other values only.
 const ORIGINAL: Word = ("original", "opt-original");
 
@@ -284,6 +289,9 @@ pub const OPTIONS: &[Opt] = &[
     local("destination_list", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("save_name", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("save_page", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
+    local("save_folders", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
+    // (of another build on the same machine)
+    local("save_builds", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local("vehicle_details", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("keys", C::Interface, ALL, Kind::Choice(&[ORIGINAL, ("same", "opt-keys-same")]), [0, 1, 1]),
     local("wasd_scroll", C::Interface, ALL, Kind::Switch, [0, 0, 0]),
@@ -380,8 +388,11 @@ pub const OPTIONS: &[Opt] = &[
     ),
     // (the original forgot the button: what is set at the building site counts for good)
     local("healer_area", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
+    local("many_houses", C::Interface, &[S4], Kind::Switch, [0, 0, 1]),
+    local("take_back", C::Interface, &[S4], Kind::Switch, [0, 0, 1]),
     local("attack_marks", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("signals", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
+    local("map_drawing", C::Interface, ALL, Kind::Switch, [0, 0, 1]),
     // (without the HD graphics `best` is as `ours` and `hd` as `original`)
     local(
         "pointer",
@@ -465,8 +476,18 @@ pub const OPTIONS: &[Opt] = &[
     local("rumble", C::Interface, &[S1, S2, S3], Kind::Switch, [0, 1, 1]),
     local("stereo_effects", C::Interface, &[S1, S2], Kind::Switch, [0, 0, 1]),
     local("few_equal_sounds", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
-    rule("transport_plus", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
-    rule("transport_order", C::Gameplay, &[S3, S4], Kind::Choice(&[ORIGINAL, ("balanced", "opt-transport-order-balanced")]), [0, 0, 1]),
+    // (how people see these, and that III has no Transport+: `ROWS`)
+    rule(
+        "transport_order",
+        C::Gameplay,
+        &[S3, S4],
+        Kind::Choice(&[
+            ("original", "opt-transport-order-original"),
+            ("balanced", "opt-transport-order-balanced"),
+            ("plus", "opt-transport-order-plus"),
+        ]),
+        [0, 2, 1],
+    ),
     // (where the original's memory ended; nobody has met such an end in the others)
     rule(
         "settler_limit",
@@ -867,8 +888,10 @@ pub const OPTIONS: &[Opt] = &[
             ("free", "opt-same-tribes-free"),
             ("team", "opt-same-tribes-team"),
             ("all", "opt-same-tribes-all"),
+            ("each", "opt-same-tribes-each"),
+            ("mirrored", "opt-same-tribes-mirrored"),
         ]),
-        [0, 0, 0],
+        [0, 0, 4],
     ),
     rule("allied_ferries", C::Multiplayer, &[S3, S4], Kind::Switch, [0, 0, 0]),
     rule(
@@ -1059,6 +1082,15 @@ pub const TOPICS: &[(&str, &[&str])] = &[(
         "rumble",
     ],
 )];
+
+/// Choices that people see in another order than that of their values, which have to stay: each value
+/// with the games that have it, or none for all games of the option.
+pub(crate) const ROWS: &[(&str, &[(i32, &[Game])])] = &[("transport_order", &[(0, &[]), (2, &[S4]), (1, &[])])];
+
+/// Switches that have become a value of a choice: the key of the switch, the choice, and its value for
+/// a match where the switch was on and the choice as in the original. (With anything else chosen, the
+/// switch did nothing.)
+pub const BECAME: &[(&str, &str, i32)] = &[("transport_plus", "transport_order", 2)];
 
 /// Words of choices that had to change: key of the option, former word, word
 /// now.

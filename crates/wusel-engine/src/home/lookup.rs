@@ -107,7 +107,7 @@ fn goals(session: &Session, said: Vec<(String, String)>, player: Option<u8>) -> 
         true => goal::lines(m, player, &table::names(session, &table::people(session))),
         false => states.into_iter().map(|g| g.1).collect(),
     };
-    all.insert(0, (goal::title(race.goal), format!("{}\n\n{}", goal::about(race.goal), states.join("\n"))));
+    all.insert(0, (goal::title(race.goal), format!("{}\n\n{}", goal::about(race), states.join("\n"))));
     all
 }
 

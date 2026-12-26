@@ -233,6 +233,11 @@ impl Build<'_> {
         column(kids).gap(6.0)
     }
 
+    /// Units for what stands below a line of the options.
+    fn note_h(&self, e: &Entry) -> f32 {
+        skin::note_h(e, self.w - 60.0, |s, size, w| self.lines_of(s, size, w) as u16)
+    }
+
     /// Options, under each other.
     pub(super) fn entries(&self, slot: &str, all: &Rc<[Entry]>) -> Node {
         // (the narrowest wide list: that of a match, beside its map)
@@ -659,7 +664,7 @@ impl Build<'_> {
     /// the match stays in sight.
     fn short(&self, b: &Body) -> bool {
         let high = match b {
-            Body::Options(o) => o.iter().map(|e| if self.text_w(&e.name) > 600.0 { 120.0 } else { 80.0 }).sum::<f32>(),
+            Body::Options(o) => o.iter().map(|e| self.note_h(e) + if self.text_w(&e.name) > 600.0 { 120.0 } else { 80.0 }).sum::<f32>(),
             Body::Items(l) if l.items.iter().all(|i| i.pic.is_none() && i.progress.is_none()) => l.items.len() as f32 * 78.0,
             _ => return false,
         };

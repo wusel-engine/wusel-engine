@@ -1,4 +1,5 @@
-//! What players show to their allies: look here, attack here, help here.
+//! What players show to their allies: look here, attack here, help here, and lines they draw on
+//! the land.
 //!
 //! A signal travels as an [`Order`], so it is there in the same tick for
 //! everybody, in replays and for spectators. No rule asks for it: it only lies
@@ -37,6 +38,22 @@ pub struct Shown {
 /// disturb. Every machine counts for itself.
 const AT_ONCE: usize = 3;
 
+/// A piece of a line of a player.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Drawn {
+    pub player: u8,
+    /// As in [`Order::Signal`]. None: the player's lines go away.
+    pub points: Vec<[u16; 2]>,
+    /// From the last point of the player's last piece.
+    pub goes_on: bool,
+    pub tick: u32,
+}
+
+/// So many points a piece has at most, and so many pieces of one player are taken while the match
+/// remembers them.
+pub const POINTS: usize = 32;
+const PIECES: usize = 25;
+
 impl Match {
     /// The signals after a tick, as far as the match still remembers them.
     pub fn signals(&self, after: u32) -> impl Iterator<Item = &Shown> {
@@ -58,6 +75,29 @@ impl Match {
             }
         }
         add_news(&mut self.signals, tick, new);
+    }
+
+    /// The pieces of lines after a tick, as far as the match still remembers them.
+    pub fn lines(&self, after: u32) -> impl Iterator<Item = &Drawn> {
+        later(&self.lines, after)
+    }
+
+    pub(crate) fn take_lines(&mut self, orders: &[(u8, Order)]) {
+        let tick = self.tick();
+        let mut new: Vec<Drawn> = Vec::new();
+        for (player, order) in orders {
+            let Order::Draw { points, goes_on } = order else { continue };
+            // (they come from the network)
+            let wrong = *player == 0 || !self.plays(*player) || points.len() > POINTS;
+            if wrong || !points.iter().all(|at| self.is_on_land(*at)) {
+                continue;
+            }
+            let before = self.lines.iter().filter(|(t, _)| t + NEWS_TICKS > tick).map(|(_, d)| d);
+            if before.chain(&new).filter(|d| d.player == *player).count() < PIECES {
+                new.push(Drawn { player: *player, points: points.clone(), goes_on: *goes_on, tick });
+            }
+        }
+        add_news(&mut self.lines, tick, new);
     }
 
     /// Whether `to` is told about the signals of `from`: a player and the allies.
@@ -184,5 +224,27 @@ mod tests {
         }
         m.step(&[order(Signal::Help, [5, 5])]);
         assert_eq!(m.signals(0).count(), 1);
+    }
+
+    /// Lines are no part of the state either; what cannot be right is left out.
+    #[test]
+    fn lines_are_shown_and_forgotten() {
+        let Some((mut a, book)) = duel() else { return };
+        let mut b = Match::from_bytes(&a.to_bytes(), &book).unwrap();
+        let line = |player, points: &[[u16; 2]]| (player, Order::Draw { points: points.to_vec(), goes_on: false });
+        let good = [[30, 40], [33, 41]];
+        a.step(&[line(1, &good), line(0, &good), line(1, &[[3, 3], [u16::MAX, 3]]), line(1, &vec![[3, 3]; POINTS + 1]), line(1, &[])]);
+        b.step(&[]);
+        assert_eq!((a.state_hash(), a.to_bytes()), (b.state_hash(), b.to_bytes()));
+        let seen: Vec<_> = a.lines(0).map(|d| (d.player, d.points.len())).collect();
+        assert_eq!(seen, [(1, 2), (1, 0)]);
+        for _ in 0..2 * PIECES {
+            a.step(&[line(1, &good)]);
+        }
+        assert_eq!(a.lines(0).count(), PIECES);
+        for _ in 0..NEWS_TICKS {
+            a.step(&[]);
+        }
+        assert_eq!(a.lines(0).count(), 0);
     }
 }

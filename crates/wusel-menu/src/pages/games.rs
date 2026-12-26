@@ -206,7 +206,7 @@ impl Menu {
     }
 
     /// The option that lets the other games in, if there is another one here.
-    fn guests(&self) -> Option<&Opt> {
+    pub(super) fn guests(&self) -> Option<&Opt> {
         self.world.options.iter().find(|o| o.key == "guests").filter(|_| self.world.have().len() > 1)
     }
 

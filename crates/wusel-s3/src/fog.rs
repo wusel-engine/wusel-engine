@@ -53,12 +53,18 @@ impl Bits {
     fn set_range(&mut self, from: usize, to: usize) {
         let (first, last) = (from / 64, to / 64);
         let (begin, end) = (u64::MAX << (from % 64), u64::MAX >> (63 - to % 64));
+        // (most of it is seen by others, too, and writing takes longer than looking)
+        let mut add = |w: usize, bits: u64| {
+            if self.0[w] & bits != bits {
+                self.0[w] |= bits;
+            }
+        };
         if first == last {
-            self.0[first] |= begin & end;
+            add(first, begin & end);
         } else {
-            self.0[first] |= begin;
-            (first + 1..last).for_each(|w| self.0[w] = u64::MAX);
-            self.0[last] |= end;
+            add(first, begin);
+            (first + 1..last).for_each(|w| add(w, u64::MAX));
+            add(last, end);
         }
     }
 

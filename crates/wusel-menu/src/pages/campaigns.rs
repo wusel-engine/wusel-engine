@@ -382,7 +382,9 @@ impl Menu {
         let number = self.tw("briefing-number", &[("n", &(n + 1).to_string())]);
         let mut text: Vec<String> = Vec::new();
         text.extend(m.task.as_ref().map(|t| format!("*{}*", plain(&self.cat(t)))));
-        text.extend(m.story.as_ref().or(c.story.as_ref()).map(|t| plain(&self.cat(t))));
+        // (what a campaign says of itself may be nothing but the task of its first mission)
+        let of_all = c.story.as_ref().map(|t| self.cat(t)).filter(|s| !c.missions.iter().any(|m| m.task.as_ref().is_some_and(|t| self.cat(t) == *s)));
+        text.extend(m.story.as_ref().map(|t| self.cat(t)).or(of_all).map(|t| plain(&t)));
         if let Some(t) = m.tips.as_ref().filter(|_| self.at.tips) {
             text.push(format!("*{}*\n{}", self.t("mission-tips"), plain(&self.cat(t))));
         }

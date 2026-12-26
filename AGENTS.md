@@ -556,6 +556,11 @@ distribution:
 - a platform talks to the menu through `Running::front()` (`front.rs`):
   rooms, questions, savegames that are elsewhere. Accounts are
   `Platform::accounts` and `use_account`;
+- a platform with a `save_dir` of its own names the others' folders in
+  `Platform::neighbours`, and tells them its own with `neighbours::tell` at its
+  start and whenever somebody else signs in: every build then lists the
+  savegames of both. They are only read there (and deleted after a question that
+  says whose they are); a match that goes on is saved in one's own `save_dir`;
 - where the player's things are kept is decided in one place,
   `wusel_formats::home`: `WUSEL_HOME` (or `--home <folder>`), else a folder
   `portable` beside the program, else the system's usual place. A platform that
@@ -742,3 +747,14 @@ without its dash, and beside it the same in that language, with the words the me
 `release-notes.sh --missing [language]` lists what the next release has in English
 only; every branch and release says it as a hint. A line whose text changes needs its
 translation anew, because it is found by that text.
+
+### A release that is ready before its tests are
+
+The packages of all platforms take about 20 minutes to build. So push a commit that is to go out
+next to the branch `candidate` as well, as soon as its tests begin: the workflow `Release` builds
+everything there and publishes nothing. When the same commit comes to `main`, the job `ready` finds
+these packages (`.github/scripts/candidate.sh`; if they are not finished yet, it waits for them), and
+the release is out three minutes later. If anything is different (another commit, a package that was
+not built, another release in between, so that the notes inside the programs are not right any more),
+everything is built on `main` as if there had been no candidate. Have the translations of the notes
+in the commit before: they are inside the programs, too.

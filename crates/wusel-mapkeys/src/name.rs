@@ -2,7 +2,7 @@
 
 //! The names of maps that have no file: `RD_LSGN5SF0.s4world`.
 
-use crate::key::NoKey;
+use crate::key::{Mirror, NoKey};
 use crate::{s3, s4};
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -85,6 +85,23 @@ impl MapKey {
     }
 }
 
+/// Two teams on a mirrored map of Settlers IV: everybody on one side against their images.
+impl MapKey {
+    pub fn sides(&self, teams: u8) -> Vec<u8> {
+        let all = usize::from(self.players());
+        let half = |p: usize| match self {
+            MapKey::S4(k) if teams == 2 && k.mirror != Mirror::None => {
+                // (first come those that were drawn, then their images, part by part)
+                let parts = if k.mirror == Mirror::Both { 4 } else { 2 };
+                all.is_multiple_of(parts).then(|| (p * parts / all) as u8 % 2 + 1)
+            }
+            _ => None,
+        };
+        let sides: Option<Vec<u8>> = (0..all).map(half).collect();
+        sides.unwrap_or_else(|| self.teams(teams))
+    }
+}
+
 impl From<s3::Key> for MapKey {
     fn from(key: s3::Key) -> MapKey {
         MapKey::S3(key)
@@ -131,6 +148,10 @@ mod tests {
             assert_eq!(MapKey::from_path(no.as_ref()), None, "{no}");
         }
         assert_eq!((four.players(), four.teams(2), four.teams(1)), (6, vec![1, 2, 1, 2, 1, 2], vec![0; 6]));
+        let mirrored = |mirror, players| MapKey::S4(crate::Key { mirror, players, ..crate::Key::default() });
+        assert_eq!(mirrored(Mirror::Short, 8).sides(2), [1, 1, 1, 1, 2, 2, 2, 2]);
+        assert_eq!(mirrored(Mirror::Both, 8).sides(2), [1, 1, 2, 2, 1, 1, 2, 2]);
+        assert_eq!((mirrored(Mirror::Short, 7).sides(2), mirrored(Mirror::None, 4).sides(2)), (vec![1, 2, 1, 2, 1, 2, 1], vec![1, 2, 1, 2]));
         assert_eq!((three.players(), three.teams(2), three.teams(9)), (4, vec![1, 1, 2, 2], vec![1, 2, 3, 4]));
         for key in [three, four] {
             assert_eq!(key.to_string().parse(), Ok(key));

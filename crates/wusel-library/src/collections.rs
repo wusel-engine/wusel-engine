@@ -204,7 +204,12 @@ fn by_the_makers(l: &Line) -> bool {
         let digits = s.trim_start_matches(|c: char| c.is_ascii_uppercase());
         digits.len() < s.len() && digits.bytes().all(|b| b.is_ascii_digit())
     });
-    ["bluebyte", "ubisoft"].iter().any(|m| author.contains(m))
+    // their maps for one player, worked over by somebody: still theirs. (What players call a remaster
+    // of a map of their own stands in other groups.)
+    let group = l.group.to_uppercase();
+    let reworked = group.contains("REMASTERED") && group.contains("SINGLEPLAYER");
+    reworked
+        || ["bluebyte", "ubisoft"].iter().any(|m| author.contains(m))
         || OFFICIAL.contains(format!("file {}", l.sha256.to_ascii_lowercase()).as_str())
         || [Some(l.name.as_str()), sign.map(|s| s.1)].into_iter().flatten().any(|n| OFFICIAL.contains(name_line(n, l.map_size).as_str()))
 }
@@ -360,6 +365,12 @@ mod tests {
         for (author, hash) in [("Blue Byte", sha(1)), ("BlueByte GmbH", sha(1)), ("", official.to_uppercase())] {
             assert_eq!(of(line(author, &hash)).0.len(), 0, "{author} {hash}");
         }
+        // worked over by somebody they are left out too, but not a player's new version of an own map
+        let of_group = |name: &str, group: &str| {
+            of(json!([{"mapname": name, "mapgroup": group, "map_url": format!("{HOST}/x.map"), "map_sha256": sha(1)}])).0.len()
+        };
+        assert_eq!(of_group("RM-Some-Remastered", "Remastered Singleplayer Maps"), 0);
+        assert_eq!(of_group("B01-Some-Remastered-8er", "SOME MAP PACK 1 (by somebody)"), 1);
         // the same words as in `library/build.py`
         let by_hand = |name: &str| format!("name {}", hex(&Sha256::digest(name)));
         assert_eq!(name_line("Issos Brawl_4er", 512), by_hand("issosbrawl 512 512"));

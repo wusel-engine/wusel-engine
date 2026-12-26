@@ -295,17 +295,22 @@ impl Build<'_> {
         column(kids).gap(6.0)
     }
 
+    /// Units for what stands below a line of the options.
+    fn note_h(&self, e: &Entry) -> f32 {
+        skin::note_h(e, self.inner(), |s, size, w| self.lines_of(s, size, w) as u16)
+    }
+
     /// Options, under each other.
     pub(super) fn entries(&self, slot: &str, all: &Rc<[Entry]>) -> Node {
         let told = self.told(all);
         let line = |e: &Entry, more: f32| {
-            let mut n = skin::entry(e).pad(0.0, more - 2.0);
+            let mut n = skin::entry_alone(e).pad(0.0, more - 2.0);
             let name = n.kids.remove(0);
             let words = column(vec![name, note(in_short(&e.help)).tone(Tone::Ink).lines(2)]).gap(1.0).wide();
             // (what can be set stays beside it)
             n.kids.insert(0, words.most(self.told_w(e), 0.0));
             // the plinth has the rest of it
-            if in_short(&e.help) == &*e.help { n.help("") } else { n }
+            skin::noted(if in_short(&e.help) == &*e.help { n.help("") } else { n }, e)
         };
         let kids = match told {
             Some(more) => all.iter().map(|e| line(e, more)).collect(),
@@ -787,7 +792,7 @@ impl Build<'_> {
     /// the match stays in sight.
     fn short(&self, b: &Body) -> bool {
         let high = match b {
-            Body::Options(o) => o.iter().map(|e| if self.text_w(&e.name) > 600.0 { 120.0 } else { 80.0 }).sum::<f32>(),
+            Body::Options(o) => o.iter().map(|e| self.note_h(e) + if self.text_w(&e.name) > 600.0 { 120.0 } else { 80.0 }).sum::<f32>(),
             Body::Items(l) if l.items.iter().all(|i| i.pic.is_none() && i.progress.is_none()) => l.items.len() as f32 * 78.0,
             _ => return false,
         };
@@ -807,7 +812,7 @@ impl Build<'_> {
             return None;
         }
         let lines = |e: &Entry| self.lines_of(in_short(&e.help), 27.0, self.told_w(e));
-        let high = |e: &Entry| 50.0 + lines(e) as f32 * 33.0;
+        let high = |e: &Entry| 50.0 + lines(e) as f32 * 33.0 + self.note_h(e);
         if all.iter().any(|e| self.told_w(e) < 480.0 || lines(e) > 2) || all.iter().any(|e| e.help.is_empty() || matches!(e.value, Value::Head | Value::Keys { .. })) {
             return None;
         }

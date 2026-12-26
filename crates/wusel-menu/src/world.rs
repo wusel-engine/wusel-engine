@@ -16,10 +16,11 @@ use wusel_input::{icon::Icon, kind::PadKind};
 use wusel_match::{
     GameId,
     ai::Cheat,
-    setup::{Device, Setup, Tribe},
+    setup::{Device, RulesName, Setup, Tribe},
     starts::Spots,
 };
 pub use crate::memory::{Left, Memory, NewMap, Plan, Random};
+pub use crate::pages::my_starts::{MOST as MOST_STARTS, MyStart};
 pub use crate::pages::shelf::Kept;
 pub use wusel_options::Mark;
 use wusel_stats::{Changes, Stat, Subject, Unit};
@@ -63,6 +64,10 @@ pub struct World {
     pub memory: Memory,
     /// Matches that somebody has given a name.
     pub plans: Vec<Plan>,
+    /// What somebody sets in every match of Settlers IV, at most [`MOST_STARTS`].
+    pub starts: Vec<MyStart>,
+    /// What is set in the match below, for its people; `None`: there is no such match.
+    pub start_now: Option<MyStart>,
 
     /// The match that is being arranged, alone or with others. The menu
     /// changes it for the host; for a guest the client puts in what the host
@@ -781,6 +786,9 @@ pub struct Save {
     pub network: bool,
     /// On another machine of the player's.
     pub elsewhere: bool,
+    /// Another build of the program on this machine has written it, called like this. It can be
+    /// loaded and deleted; whoever saves gets one of their own.
+    pub build: Option<String>,
     /// Why it cannot be loaded.
     pub broken: Option<String>,
     /// Of the map it is from, if that is here.
@@ -793,6 +801,8 @@ pub struct Save {
     pub unsaved: bool,
     /// Seconds since 1970, to compare them.
     pub written: u64,
+    /// What the rules of the match are called. (Older ones do not say it.)
+    pub rules: Option<RulesName>,
 }
 
 /// What somebody says who was about to leave the match below the pages.
@@ -961,6 +971,26 @@ pub struct Opt {
     pub lacks: Option<String>,
     /// For a choice of peoples: whom each value names. They are chosen by their pictures.
     pub peoples: Vec<Option<Tribe>>,
+    /// For a choice whose values are seen in another order than they are counted, or not in all games:
+    /// each value with the games that have it (none: all).
+    pub row: Vec<(i32, Vec<GameId>)>,
+}
+
+impl Opt {
+    /// The values of a choice one after the other, in a match of this game (`""`: of any).
+    pub fn values(&self, game: &str) -> Vec<i32> {
+        let has = |of: &[GameId]| of.is_empty() || game.is_empty() || of.iter().any(|g| tag(*g) == game);
+        match &self.kind {
+            OptKind::Choice(all) if self.row.is_empty() => (0..all.len() as i32).collect(),
+            OptKind::Choice(_) => self.row.iter().filter(|r| has(&r.1)).map(|r| r.0).collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// What a value comes to there: one that this game does not have is as in the original.
+    pub fn in_game(&self, value: i32, game: &str) -> i32 {
+        if self.row.is_empty() || self.values(game).contains(&value) { value } else { 0 }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1395,6 +1425,10 @@ pub struct Generator {
     /// Ready-made settings for that game, only what differs from the usual
     /// values.
     pub presets: Vec<(Named, BTreeMap<String, Setting>)>,
+    /// What the page of each game began with in earlier releases ([`crate::memory::BEGINNING`]).
+    pub former: Vec<BTreeMap<String, Setting>>,
+    /// The largest maps are too much for this device: its pages begin with less.
+    pub modest: bool,
     pub state: Net,
     /// Counts up with every new picture.
     pub picture: u64,
@@ -1605,6 +1639,8 @@ pub enum Picture {
     /// The same with everybody's place on it.
     Briefing(String, String),
     Map(PathBuf),
+    /// The same with more pixels, for the one card that shows the map of the match.
+    MapLarge(PathBuf),
     /// The map of the match several times side by side, whole and without borders
     /// (`wusel_catalog::Ground::whole`).
     Repeated {
@@ -1654,7 +1690,7 @@ impl Picture {
     pub fn is_made(&self) -> bool {
         use Picture::*;
         match self {
-            Campaign(_) | Emblem(_) | Painting(..) | Mission(..) | Briefing(..) | Map(_) | Repeated { .. } | Land(_) | Offer(_) | Generated(_) | Symmetry(..) => true,
+            Campaign(_) | Emblem(_) | Painting(..) | Mission(..) | Briefing(..) | Map(_) | MapLarge(_) | Repeated { .. } | Land(_) | Offer(_) | Generated(_) | Symmetry(..) => true,
             Save(_) | Replay(_) | Tribe(_) | Seen(_) | Game(_) | Picture::Report => true,
             Subject(_, _, kind, _) | Dressed(_, _, kind, ..) => matches!(kind, self::Subject::Building | self::Subject::Unit | self::Subject::Good),
             Honour(_) => false,

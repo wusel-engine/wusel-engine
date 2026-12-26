@@ -141,7 +141,9 @@ impl World<'_> {
     }
 
     fn has_offer(&self, home: PartitionId, good: Good, least: OfferPriority) -> bool {
-        self.nearest_offer(home, good, least, Pos::default()).is_some()
+        let e = &self.s.economy;
+        let is_active = |&key: &Key| e.offers.get(key).is_some_and(|o| o.is_active());
+        e.partitions.get(home).is_some_and(|p| p.offers[good.slot()][least as usize..].iter().flatten().any(is_active))
     }
 
     fn is_site_in(&self, building: BuildingId, phase: Phase) -> bool {

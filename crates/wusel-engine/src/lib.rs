@@ -48,6 +48,7 @@ pub mod menu;
 pub mod mil_view;
 pub mod minimap;
 pub mod lan;
+mod lesson;
 pub mod memory;
 pub mod online;
 pub mod platform;
@@ -57,8 +58,11 @@ mod hands;
 mod hold;
 mod secret;
 mod signals;
+mod pencil;
 pub mod keys;
+pub mod neighbours;
 pub mod netui;
+mod my_start;
 pub mod notice;
 pub mod options;
 pub mod outside;
@@ -96,6 +100,7 @@ use anyhow::{Context, Result};
 use gpu::Gpu;
 use wusel_formats::install;
 use wusel_game::game::Command;
+use wusel_game::screen::News;
 use scene::hand::Mods;
 use scene::Scene;
 use std::path::PathBuf;
@@ -1724,12 +1729,13 @@ impl Running {
     }
 }
 
-/// The buttons for fingers take one for themselves, in any view of Settlers IV.
-fn on_buttons(r: &mut Running, t: &winit::event::Touch) -> bool {
+/// The buttons for fingers take one for themselves, in any view of Settlers IV. What is left for the
+/// view: more than this one if it was thought to be for a pencil before.
+fn on_buttons(r: &mut Running, t: &winit::event::Touch) -> Vec<winit::event::Touch> {
     let (rects, idle) = (r.layout().views, r.touch.idle());
     let starts = t.phase == winit::event::TouchPhase::Started;
     let (x, y) = (t.location.x, t.location.y);
-    let mut on = None;
+    let (mut on, mut drawn) = (None, None);
     for (sc, rect) in r.scene.iter_mut().chain(r.views.iter_mut().map(|v| &mut v.scene)).zip(rects) {
         let [left, top, w, h] = rect.map(f64::from);
         let here = x >= left && x < left + w && y >= top && y < top + h;
@@ -1742,22 +1748,30 @@ fn on_buttons(r: &mut Running, t: &winit::event::Touch) -> bool {
             let mut own = *t;
             own.location = ((x - left) / k, (y - top) / k).into();
             on = sc.press_button(&own);
+            if on.is_none() && drawn.is_none() {
+                let back = |t: winit::event::Touch| {
+                    let location = (t.location.x * k + left, t.location.y * k + top).into();
+                    winit::event::Touch { location, ..t }
+                };
+                drawn = sc.press_pencil(&own).map(|all| all.into_iter().map(back).collect::<Vec<_>>());
+            }
         }
         if here {
             r.touch.select = sc.select_mode;
         }
     }
-    let Some(sc) = r.scene.as_mut() else { return on.is_some() };
+    let rest = if on.is_some() { Vec::new() } else { drawn.unwrap_or_else(|| vec![*t]) };
+    let Some(sc) = r.scene.as_mut() else { return rest };
     match on {
         Some(Some(fingers::Key::Minute)) => {
             sc.skip_minute();
         }
         // (while the match goes ahead: one more minute there, anywhere else it stops)
         Some(Some(_)) => sc.ahead = None,
-        None if starts && sc.ahead.take().is_some() => return true,
+        None if starts && sc.ahead.take().is_some() => return Vec::new(),
         _ => {}
     }
-    on.is_some()
+    rest
 }
 
 /// Advance the game (and every view of a split screen).
@@ -2096,11 +2110,12 @@ impl ApplicationHandler for App {
         }
         if let WindowEvent::Touch(t) = event {
             let menu = r.scene.is_none();
-            if on_buttons(r, &t) {
+            let left = on_buttons(r, &t);
+            if left.is_empty() {
                 r.window.request_redraw();
                 return;
             }
-            let events = r.touch.handle(t, menu);
+            let events: Vec<_> = left.into_iter().flat_map(|t| r.touch.handle(t, menu)).collect();
             #[cfg(target_os = "android")]
             if events.iter().any(|e| {
                 matches!(
@@ -2390,6 +2405,7 @@ fn watch_scene(r: &mut Running, dt: f32) {
     let mut puts = Vec::new();
     let below = r.scene.as_mut().and_then(|sc| {
         sc.session.keep_past();
+        sc.ui.bar_tells_time = false;
         let mut time = sc.session.timeline(&mut sc.net.local_paused)?;
         let bar = r.bar.get_or_insert_with(|| home::playback::Playback::new(&r.gpu, r.format));
         bar.frame(&mut *time, dt, size);
@@ -2398,6 +2414,8 @@ fn watch_scene(r: &mut Running, dt: f32) {
         {
             r.pad.before = (0..rects.len()).map(|i| bar.contexts(&*time, i)).collect();
         }
+        drop(time);
+        sc.ui.bar_tells_time = bar.tells_time();
         Some(bar.bottom() / scale)
     });
     let Some(below) = below else {
@@ -2670,7 +2688,7 @@ fn table_wish(r: &mut Running, wish: table::Out) {
         table::Out::Order(..) | table::Out::Say(_) | table::Out::Tell(..) | table::Out::Pause(_) | table::Out::Speed(_) | table::Out::Skip(_) => return,
         // (the table has asked)
         table::Out::QuickLoad(_) => return,
-        table::Out::Point(..) | table::Out::Bar(..) => return,
+        table::Out::Point(..) | table::Out::Draw(..) | table::Out::Bar(..) => return,
     };
     match result {
         Ok(text) => t.message(&text),
@@ -2775,7 +2793,7 @@ fn beside_wish(r: &mut Running, wish: table::Out) {
             }
             tr!("settings-coming")
         }
-        table::Out::Order(..) | table::Out::Say(_) | table::Out::Tell(..) | table::Out::Point(..) | table::Out::Bar(..) => return,
+        table::Out::Order(..) | table::Out::Say(_) | table::Out::Tell(..) | table::Out::Point(..) | table::Out::Draw(..) | table::Out::Bar(..) => return,
     };
     if let Some(b) = r.beside.as_mut() {
         b.play.message(&text);
@@ -3821,7 +3839,7 @@ fn ui_event(r: &mut Running, ev: Option<ui::UiEvent>) -> bool {
         ui::UiEvent::PlaceBuilding(b) => {
             r.building = None;
             if let (Some(b), Some(sc)) = (b, r.scene.as_mut()) {
-                sc.tutorial_event(8, &[b as i32]);
+                sc.tell_script(News::Picked(b));
             }
         }
         ui::UiEvent::Clicked => {}
@@ -3877,12 +3895,12 @@ fn ui_event(r: &mut Running, ev: Option<ui::UiEvent>) -> bool {
         ui::UiEvent::TutorialNext => {
             if let Some(sc) = r.scene.as_mut() {
                 // COMMAND with DLG_TUTORIAL_CMD_NEXT
-                sc.tutorial_event(16, &[1712]);
+                sc.tell_script(News::Button(lesson::NEXT));
             }
         }
         ui::UiEvent::TutorialReset => {
             if let Some(sc) = r.scene.as_mut() {
-                sc.tutorial_event(16, &[1711]);
+                sc.tell_script(News::Button(lesson::AGAIN));
             }
         }
         ui::UiEvent::Answer { question, choice } => {
@@ -4106,10 +4124,10 @@ fn show_match(r: &mut Running, session: session::Session, texture_set: u32, titl
 fn debug_ui_event(scene: &mut Scene, ev: Option<ui::UiEvent>) {
     match ev {
         Some(ui::UiEvent::TutorialNext) => {
-            scene.tutorial_event(16, &[1712]);
+            scene.tell_script(News::Button(lesson::NEXT));
             scene.run_ticks(4);
         }
-        Some(ui::UiEvent::TutorialReset) => scene.tutorial_event(16, &[1711]),
+        Some(ui::UiEvent::TutorialReset) => scene.tell_script(News::Button(lesson::AGAIN)),
         Some(ui::UiEvent::GoTo(p)) => scene.center_on(p),
         Some(ui::UiEvent::SelectGroup(n)) => scene.press_group(n, false),
         Some(ui::UiEvent::Visit(p, house)) => scene.visit(p, house),

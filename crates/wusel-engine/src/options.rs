@@ -844,8 +844,14 @@ pub fn numbers(game: GameId) -> wusel_match::Changes {
 /// begun with (a savegame may be older than the preset), and what else its
 /// players share.
 pub fn session_rules(m: &Match) -> Vec<(String, i32)> {
+    session_rules_as(m, &[])
+}
+
+/// The same for a match that begins as it was `agreed` on in its room: the match itself does not
+/// know all of that (how fast it runs).
+pub fn session_rules_as(m: &Match, agreed: &[(String, i32)]) -> Vec<(String, i32)> {
     let mut all = rules(&m.games());
-    for (key, v) in wusel_match::options::of(m) {
+    for (key, v) in agreed.iter().cloned().chain(wusel_match::options::of(m)) {
         if let Some(r) = all.iter_mut().find(|r| r.0 == key) {
             r.1 = v;
         }
@@ -873,7 +879,12 @@ pub fn is_again(options: Option<&[(String, i32)]>) -> bool {
 /// keys are ignored.
 pub fn set_session_rules(rules: Option<&[(String, i32)]>) {
     let known = |(k, v): &(String, i32)| find(k).filter(|o| o.scope == Scope::Rule).map(|o| (o.key.to_string(), o.clean(*v)));
-    let session: Session = rules.map(|r| r.iter().filter_map(known).collect());
+    let session: Session = rules.map(|r| {
+        // (an older host may have said it in another way)
+        let mut all = r.to_vec();
+        wusel_options::renew_rules(&mut all);
+        all.iter().filter_map(known).collect()
+    });
     // called every frame: only a change takes the lock for writing
     if with_active(|a| a.session == session) {
         return;

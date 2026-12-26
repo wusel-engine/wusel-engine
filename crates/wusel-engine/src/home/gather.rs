@@ -3,6 +3,7 @@
 //! What the pages show: games, options, presets, savegames, replays, rooms.
 //! Everything here only reads.
 
+use crate::neighbours::{Known, Neighbour};
 use crate::online::{self, Browser, HostVis};
 use crate::options::{self, Kind, Scope};
 use crate::signals;
@@ -167,6 +168,14 @@ fn peoples(o: &options::Opt) -> Vec<Option<Tribe>> {
     if all.iter().any(Option::is_some) { all } else { Vec::new() }
 }
 
+/// The values as people see them, if that is not simply one after the other.
+fn row(o: &options::Opt) -> Vec<(i32, Vec<GameId>)> {
+    let all = o.row(&[]);
+    let games = |v: i32| o.only(v).iter().filter_map(|g| game_of(tag_of(*g))).collect::<Vec<_>>();
+    let usual = all.iter().enumerate().all(|(n, v)| n as i32 == *v && games(*v).is_empty());
+    if usual { Vec::new() } else { all.into_iter().map(|v| (v, games(v))).collect() }
+}
+
 /// Which source has the pictures an option needs, if they are not here.
 fn lacks(o: &options::Opt) -> Option<String> {
     let source = match o.key {
@@ -208,6 +217,7 @@ pub fn options() -> Vec<Opt> {
         off: (locked && o.scope == Scope::Rule).then(|| tr!("opt-host-rules")),
         lacks: lacks(o),
         peoples: peoples(o),
+        row: row(o),
     };
     let mut all: Vec<Opt> = options::OPTIONS.iter().filter(|o| options::offered(o) || lacks(o).is_some()).map(one).collect();
     // over a match: whose signals are to be seen
@@ -385,8 +395,33 @@ pub(super) fn with_words(game: GameId, stats: Vec<wusel_match::stats::Stat>, fol
 // ---- savegames and replays ----
 
 /// `elsewhere`: those of the player's that are not on this machine. What somebody has not saved
-/// before leaving comes first, and then the newest.
+/// before leaving comes first, and then the newest. Those of other builds on this machine are
+/// among them.
 pub fn saves(elsewhere: &[RemoteSave]) -> Vec<Save> {
+    let mut all = saves_in(&crate::paths::saves_dir());
+    with_neighbours(&mut all, &crate::neighbours::shown());
+    for s in elsewhere {
+        let when = dates::moment(s.updated_at);
+        all.push(Save { id: s.name.clone(), name: s.title.clone(), when, elsewhere: true, written: s.updated_at.max(0) as u64, ..Save::default() });
+    }
+    all.sort_by_key(|s| std::cmp::Reverse((s.unsaved, s.written)));
+    all
+}
+
+fn with_neighbours(all: &mut Vec<Save>, neighbours: &[Neighbour]) {
+    if neighbours.is_empty() {
+        return;
+    }
+    let known = Known::new(all.iter().map(|s| Path::new(&s.id)));
+    for n in neighbours {
+        let build = n.build.words();
+        let theirs = saves_in(&n.folder.join("saves")).into_iter().filter(|s| !known.has(Path::new(&s.id)));
+        // (what was left unsaved there is nothing that somebody has to look after here)
+        all.extend(theirs.map(|s| Save { build: Some(build.clone()), unsaved: false, ..s }));
+    }
+}
+
+fn saves_in(folder: &Path) -> Vec<Save> {
     let when = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
     let seconds = |t: std::time::SystemTime| t.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
     let one = |path: &Path, name: String, date: String, at, head: Head| Save {
@@ -400,37 +435,33 @@ pub fn saves(elsewhere: &[RemoteSave]) -> Vec<Save> {
         picture: head.mission.map(|(campaign, mission)| Picture::Mission(campaign, mission)),
         cheated: head.cheated,
         players: head.players,
+        rules: head.rules,
         unsaved: savegame::is_unsaved(path),
         written: seconds(at),
         ..Save::default()
     };
     let mut all: Vec<Save> = Vec::new();
-    for s in savegame::list_s4() {
+    for s in savegame::list_s4_in(folder) {
         // (those of earlier versions say nothing about themselves, but whose they are is known)
         let head = savegame::head_at(&s.path).unwrap_or(Head { game: Some(GameId::S4), ..Head::default() });
         all.push(one(&s.path, s.name, s.date, s.modified, head));
     }
-    for (path, head, date) in savegame::list_matches() {
+    for (path, head, date) in savegame::list_matches_in(folder) {
         all.push(one(&path, savegame::display_name(&path), date, when(&path), head));
     }
-    for path in std::fs::read_dir(savegame::network_dir()).into_iter().flatten().flatten().map(|f| f.path()) {
+    for path in std::fs::read_dir(folder.join("network")).into_iter().flatten().flatten().map(|f| f.path()) {
         if path.extension().is_some_and(|e| e == "s4mp") {
             let at = when(&path);
             let head = savegame::head_at(&path).unwrap_or_default();
             all.push(Save { network: true, ..one(&path, savegame::display_name(&path), dates::moment(seconds(at) as i64), at, head) });
         }
     }
-    for s in elsewhere {
-        let when = dates::moment(s.updated_at);
-        all.push(Save { id: s.name.clone(), name: s.title.clone(), when, elsewhere: true, written: s.updated_at.max(0) as u64, ..Save::default() });
-    }
-    all.sort_by_key(|s| std::cmp::Reverse((s.unsaved, s.written)));
     all
 }
 
-/// What "Continue" goes on with: the newest savegame that is here.
+/// What "Continue" goes on with: the newest savegame that is here, and ours.
 pub fn last(saves: &[Save]) -> Option<Last> {
-    let s = saves.iter().filter(|s| !s.elsewhere).rev().max_by_key(|s| s.written)?;
+    let s = saves.iter().filter(|s| !s.elsewhere && s.build.is_none()).rev().max_by_key(|s| s.written)?;
     let title = if s.map.is_empty() { s.name.clone() } else { s.map.clone() };
     Some(Last { title, note: s.when.clone(), save: Some(s.id.clone()) })
 }
@@ -619,6 +650,35 @@ pub fn own_maps() -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Those of another build are listed with its name. Copies of ours are not, and "Continue" and
+    /// what comes first stay our own.
+    #[test]
+    fn savegames_of_a_neighbour() {
+        use crate::neighbours::Build;
+        let all = std::env::temp_dir().join(format!("wusel-neighbour-saves-{}", std::process::id()));
+        let (own, theirs) = (all.join("own/saves"), all.join("theirs"));
+        let write = |p: PathBuf, what: &str| {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, what).unwrap();
+        };
+        write(own.join("Winter.s4save"), "the same");
+        write(own.join("Spring.s4save"), "of ours");
+        for (name, what) in [("Winter.s4save", "the same"), ("Spring.s4save", "of theirs"), ("unsaved-s4.s4save", "left there"), ("network/Us.s4mp", "all of us")] {
+            write(theirs.join("saves").join(name), what);
+        }
+        let mut list = saves_in(&own);
+        with_neighbours(&mut list, &[]);
+        assert_eq!(list.len(), 2);
+        let n = Neighbour { folder: theirs.clone(), build: Build::Of("Launcher".into()) };
+        with_neighbours(&mut list, &[n]);
+        let from: Vec<&Save> = list.iter().filter(|s| s.build.is_some()).collect();
+        assert_eq!((list.len(), from.len()), (5, 3), "{list:?}");
+        assert!(from.iter().all(|s| Path::new(&s.id).starts_with(&theirs) && !s.unsaved && s.build.as_ref().is_some_and(|b| b.contains("Launcher"))));
+        assert_eq!(from.iter().filter(|s| s.network).count(), 1);
+        assert!(last(&list).and_then(|l| l.save).is_some_and(|id| Path::new(&id).starts_with(&own)));
+        std::fs::remove_dir_all(&all).unwrap();
+    }
     use wusel_catalog::{Text, What};
 
     fn map(game: GameId, name: &str, path: &str) -> MapEntry {
