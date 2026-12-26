@@ -22,10 +22,12 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 use wusel_formats::gfx::{GfxFile, is_player_colored, player_color};
 use wusel_formats_hd::folder::{HdFolder, Size};
-use wusel_formats_hd::place::{Original, partner};
+use wusel_formats_hd::place::{Original, Placement, partner};
 use wusel_formats_hd::sprites::{Sprite, Sprites};
-use wusel_gpu::fine::{Fine, FineStore, Form, LEVELS, Picture};
+use wusel_gpu::fine::{Fine, FineStore, Finer, Form, InFiles, LEVELS, Maker, Picture};
 use wusel_gpu::sprite::{NO_PAGE, SpriteRef};
+use wusel_looks::s4::pictures::large;
+use wusel_match::{GameId, files};
 use wusel_ui::text::Quickly;
 
 /// Bytes put on the card in one frame.
@@ -81,7 +83,7 @@ fn place() -> MutexGuard<'static, Place> {
 
 fn installs() -> Vec<PathBuf> {
     let used = wusel_formats::install::find();
-    used.into_iter().chain(wusel_match::files::folders(wusel_match::GameId::S4)).collect()
+    used.into_iter().chain(files::folders(GameId::S4)).collect()
 }
 
 /// The HD graphics of the installation in use, else those that the player has
@@ -155,6 +157,11 @@ fn drawn_in_hd(set: u32) -> bool {
 /// Pictures that are worse in HD than the original ones: (set, picture).
 /// The Viking warship, turning: its sail has lost the player's stripes.
 const SPOILT: [(u32, usize); 1] = [(31, 16)];
+
+/// There may be an HD picture that is to be shown.
+fn may_be_finer(set: u32, image: usize) -> bool {
+    drawn_in_hd(set) && !SPOILT.contains(&(set, image))
+}
 
 /// An animation (the first picture's number) of a set, full or small.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -293,13 +300,34 @@ impl Hd {
     /// The HD picture to draw for an original one, `None` to draw that.
     /// `player` counts from 0.
     pub fn get(&mut self, store: &mut FineStore, gfx: &GfxFile, image: usize, player: u8) -> Option<SpriteRef> {
-        let full = self.full?;
-        if !drawn_in_hd(gfx.number) || SPOILT.contains(&(gfx.number, image)) {
+        if self.full.is_none() || !may_be_finer(gfx.number, image) {
             return None;
         }
-        let (first, count) = self.animation(gfx, image as u32)?;
-        let n = image as u32 - first;
-        let [wanted, other] = [full, !full].map(|full| Key { set: gfx.number, first, full });
+        let starts = self.starts.entry(gfx.number).or_insert_with(|| animation_starts(gfx));
+        let animation = animation(starts, gfx.len() as u32, image as u32)?;
+        let Shown { mut fine, coloured } = self.shown(store, gfx.number, image as u32, animation)?;
+        if coloured && is_player_colored(gfx.number) {
+            let [r, g, b] = player_color(player as usize);
+            fine.team = [r, g, b, 255];
+        }
+        let o = Original::read(gfx, image)?;
+        let k = if o.half { 0.5 } else { 1.0 };
+        Some(SpriteRef {
+            page: NO_PAGE,
+            uv: [0.0; 4],
+            size: [o.width as f32 * k, o.height as f32 * k],
+            offset: [-o.left as f32 * k, -o.top as f32 * k],
+            fine: Some(fine),
+        })
+    }
+
+    /// The HD picture, if it is there; `animation`: the first picture of the one it belongs to,
+    /// and how many.
+    fn shown(&mut self, store: &mut FineStore, set: u32, image: u32, animation: (u32, u32)) -> Option<Shown> {
+        let full = self.full?;
+        let (first, count) = animation;
+        let n = image - first;
+        let [wanted, other] = [full, !full].map(|full| Key { set, first, full });
         let (shown, ask) = match self.look(store, wanted, n) {
             Found::Picture(s) => (Some(s), None),
             Found::Nothing => (None, None),
@@ -317,20 +345,7 @@ impl Hd {
         if let Some(key) = ask.filter(|&k| self.asked.insert(k)) {
             self.missing.push(Job { key, count });
         }
-        let Shown { mut fine, coloured } = shown?;
-        if coloured && is_player_colored(gfx.number) {
-            let [r, g, b] = player_color(player as usize);
-            fine.team = [r, g, b, 255];
-        }
-        let o = Original::read(gfx, image)?;
-        let k = if o.half { 0.5 } else { 1.0 };
-        Some(SpriteRef {
-            page: NO_PAGE,
-            uv: [0.0; 4],
-            size: [o.width as f32 * k, o.height as f32 * k],
-            offset: [-o.left as f32 * k, -o.top as f32 * k],
-            fine: Some(fine),
-        })
+        shown
     }
 
     fn look(&mut self, store: &mut FineStore, key: Key, n: u32) -> Found {
@@ -350,21 +365,6 @@ impl Hd {
                 pictures.get(n as usize).copied().flatten().map_or(Found::Nothing, Found::Picture)
             }
         }
-    }
-
-    /// First picture and length of the animation a picture belongs to.
-    fn animation(&mut self, gfx: &GfxFile, image: u32) -> Option<(u32, u32)> {
-        let all = gfx.len() as u32;
-        if image >= all {
-            return None;
-        }
-        let starts = self.starts.entry(gfx.number).or_insert_with(|| animation_starts(gfx));
-        let next = starts.partition_point(|&s| s <= image);
-        if next == 0 || starts.len() < 2 {
-            return Some((image, 1));
-        }
-        let end = starts.get(next).copied().unwrap_or(all).min(all);
-        Some((starts[next - 1], end - starts[next - 1]))
     }
 
     /// Once per frame, before anything is asked for: put what has arrived on
@@ -429,6 +429,96 @@ impl Drop for Hd {
         drop(q);
         self.shared.wake.notify_all();
     }
+}
+
+/// What has to be known of a set's own pictures to draw HD ones in their place.
+struct Known {
+    starts: Vec<u32>,
+    /// For each picture: it is stored twice as large as it is drawn.
+    half: Vec<bool>,
+}
+
+impl Known {
+    fn read(gfx: &Path, set: u32) -> Option<Self> {
+        let gfx = GfxFile::open(gfx, set).ok()?;
+        let half = (0..gfx.len()).map(|i| Original::read(&gfx, i).is_some_and(|o| o.half)).collect();
+        Some(Self { starts: animation_starts(&gfx), half })
+    }
+}
+
+/// HD graphics for the views of other games, whose things can look like those here: a look names
+/// its pictures by set and number.
+struct ForLooks {
+    hd: Hd,
+    /// Read by threads.
+    sets: HashMap<u32, Arc<OnceLock<Option<Known>>>>,
+}
+
+impl Finer for ForLooks {
+    fn update(&mut self, store: &mut FineStore, device: &wgpu::Device, queue: &wgpu::Queue, scale: f32) {
+        self.hd.update(store, device, queue, scale);
+    }
+
+    fn get(&mut self, store: &mut FineStore, which: InFiles, color: [u8; 3]) -> Option<Fine> {
+        let InFiles { set, number } = which;
+        if self.hd.full.is_none() || !may_be_finer(set, number as usize) {
+            return None;
+        }
+        if large(which).is_some() {
+            return Some(self.hd.shown(store, set, number, (number, 1))?.fine);
+        }
+        let gfx = &self.hd.shared.gfx;
+        let known = self.sets.entry(set).or_insert_with(|| {
+            let known = Arc::<OnceLock<_>>::default();
+            let (cell, gfx) = (known.clone(), gfx.clone());
+            let read = move || _ = cell.set(Known::read(&gfx, set));
+            if let Err(e) = std::thread::Builder::new().name("hd-set".into()).spawn(read) {
+                log::warn!("HD graphics: {e}");
+                _ = known.set(None);
+            }
+            known
+        });
+        let known = known.get()?.as_ref()?;
+        let animation = animation(&known.starts, known.half.len() as u32, number)?;
+        let k = if *known.half.get(number as usize)? { 2.0 } else { 1.0 };
+        let Shown { fine, coloured } = self.hd.shown(store, set, number, animation)?;
+        let [r, g, b] = color;
+        let team = if coloured && is_player_colored(set) { [r, g, b, 255] } else { fine.team };
+        Some(Fine { size: fine.size.map(|v| v * k), offset: fine.offset.map(|v| v * k), team, ..fine })
+    }
+
+    fn is_busy(&self) -> bool {
+        self.hd.full.is_some() && (self.hd.busy() || self.sets.values().any(|s| s.get().is_none()))
+    }
+}
+
+/// For the views of other games, as long as HD graphics are there and wanted. `views`: so many of
+/// a match may want them; they share the memory.
+pub fn for_looks(views: usize) -> Option<Maker> {
+    if !on() {
+        return None;
+    }
+    let gfx = wusel_formats::install::resolve(&files::folder(GameId::S4)?.join("Gfx"));
+    Some(Arc::new(move |device| {
+        let form = Form::of(device);
+        let budget = budget(crate::options::value("hd_memory"), device.adapter_info().device_type) / views.max(1) as u64;
+        log::info!("HD graphics for the look of another game: up to {} MB on the card, {form:?}", budget >> 20);
+        let hd = Hd::new(&gfx, form, true)?;
+        Some((Box::new(ForLooks { hd, sets: HashMap::new() }), budget))
+    }))
+}
+
+/// First picture and length of the animation a picture belongs to; `all`: so many are in the set.
+fn animation(starts: &[u32], all: u32, image: u32) -> Option<(u32, u32)> {
+    if image >= all {
+        return None;
+    }
+    let next = starts.partition_point(|&s| s <= image);
+    if next == 0 || starts.len() < 2 {
+        return Some((image, 1));
+    }
+    let end = starts.get(next).copied().unwrap_or(all).min(all);
+    Some((starts[next - 1], end - starts[next - 1]))
 }
 
 /// First pictures of a set's animations, in order.
@@ -496,6 +586,9 @@ impl Shared {
 
     fn load(&self, folder: &HdFolder, job: &Job) -> Vec<Option<Loaded>> {
         let Key { set, first, full } = job.key;
+        if let Some(own) = large(InFiles { set, number: first }) {
+            return vec![self.own(own, u32::from(!full))];
+        }
         let cell = self.set(folder, set);
         let Some(Some((sprites, from_full))) = cell.get() else { return Vec::new() };
         // the small one is the second level of the full one
@@ -509,6 +602,18 @@ impl Shared {
             }
         };
         (first..first + job.count).map(load).collect()
+    }
+
+    /// A building of our own, drawn with twice the detail.
+    fn own(&self, picture: &wusel_drawings::Picture, leave_out: u32) -> Option<Loaded> {
+        let wusel_drawings::Pixels { width, height, rgba } = picture.read()?;
+        let place = Placement {
+            offset: picture.origin.map(|v| v as f32 / -2.0),
+            size: [width, height].map(|v| v as f32 / 2.0),
+            detail: 2.0,
+        };
+        let sprite = Sprite::made(&wusel_formats_hd::picture::Picture { width, height, rgba }, LEVELS + leave_out, place);
+        self.convert(sprite, leave_out).ok()
     }
 
     /// A set, opened.
@@ -558,6 +663,53 @@ impl Shared {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn animations_are_loaded_whole() {
+        let of = |image| animation(&[0, 4, 10], 12, image);
+        assert_eq!([0, 3, 4, 9, 11, 12].map(of), [Some((0, 4)), Some((0, 4)), Some((4, 6)), Some((4, 6)), Some((10, 2)), None]);
+        // a set without a list of them
+        assert_eq!(animation(&[], 12, 5), Some((5, 1)));
+    }
+
+    /// What another game shows as a house, a settler or a tree of Settlers IV is replaced by the same
+    /// thing in the same place, as large as in the files.
+    #[test]
+    fn looks_get_the_same_things_finer() {
+        let (Some(game), Some(_)) = (files::folder(GameId::S4), folder()) else { return };
+        let Ok(gpu) = crate::gpu::Gpu::new(None, crate::gpu::Gpu::instance(None)) else { return };
+        let gfx = wusel_formats::install::resolve(&game.join("Gfx"));
+        let hd = Hd::new(&gfx, Form::of(&gpu.device), false).unwrap();
+        let mut looks = ForLooks { hd, sets: HashMap::new() };
+        let mut store = FineStore::new(&gpu.device, 64 << 20);
+        let sets: Vec<GfxFile> = [10, 11, 20, 21].into_iter().map(|set| GfxFile::open(&gfx, set).unwrap()).collect();
+        // (the first ones that are large enough to compare)
+        let large = |g: &GfxFile| (0..g.len()).find(|&i| Original::read(g, i).is_some_and(|o| o.width.min(o.height) >= 24));
+        let things: Vec<_> = sets.iter().map(|g| (g, large(g).unwrap())).collect();
+        let since = Instant::now();
+        loop {
+            looks.update(&mut store, &gpu.device, &gpu.queue, 1.0);
+            let ask = |&(g, i): &(&GfxFile, usize)| looks.get(&mut store, InFiles { set: g.number, number: i as u32 }, [1, 2, 3]);
+            let got: Vec<_> = things.iter().map(ask).collect();
+            if looks.is_busy() && since.elapsed().as_secs() < 60 {
+                std::thread::sleep(Duration::from_millis(5));
+                continue;
+            }
+            for ((g, i), fine) in things.iter().zip(got) {
+                let what = format!("picture {i} of set {}", g.number);
+                let (fine, o) = (fine.expect(&what), Original::read(g, *i).unwrap());
+                // (finer ones have their shadow beside them)
+                let [near, size] = [[-o.left as f32, -o.top as f32], [o.width as f32, o.height as f32]];
+                for k in 0..2 {
+                    assert!((fine.offset[k] - near[k]).abs() < 0.25 * size[k] + 4.0, "{what}: {fine:?}, {near:?} {size:?}");
+                    let beyond = fine.offset[k] + fine.size[k] - near[k] - size[k];
+                    assert!((-0.25 * size[k] - 4.0..size[k]).contains(&beyond), "{what}: {fine:?}, {near:?} {size:?}");
+                }
+                assert!(fine.team[3] == 0 || fine.team == [1, 2, 3, 255], "{what}");
+            }
+            break;
+        }
+    }
 
     /// Those next to the game come first; whoever switches them off sees none,
     /// wherever they are, and still finds them on the page.

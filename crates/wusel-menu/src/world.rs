@@ -48,6 +48,8 @@ pub struct World {
     pub progress: Progress,
     /// The one preset of all campaigns: 0 Vanilla, 1 Vanilla+, 2 Recommended.
     pub campaign_preset: usize,
+    /// A briefing is being read aloud.
+    pub speaking: bool,
 
     /// From `wusel_catalog::MapList`, in any order.
     pub maps: Vec<MapEntry>,
@@ -334,6 +336,8 @@ pub struct Can {
     pub code: bool,
     pub ranked: bool,
     pub watch: bool,
+    /// Whoever reads the briefings aloud can be heard.
+    pub speak: bool,
     /// The system has a window to choose a folder.
     pub folders: bool,
     /// And one to choose a file.
@@ -361,6 +365,7 @@ impl Default for Can {
             code: false,
             ranked: false,
             watch: false,
+            speak: true,
             folders: true,
             files: true,
             downloads: true,
@@ -1417,6 +1422,8 @@ pub enum Picture {
     Painting(String, &'static str),
     /// Campaign, mission.
     Mission(String, String),
+    /// The same with everybody's place on it.
+    Briefing(String, String),
     Map(PathBuf),
     /// The map of the match several times side by side, whole and without borders
     /// (`wusel_catalog::Ground::whole`).
@@ -1467,7 +1474,7 @@ impl Picture {
     pub fn is_made(&self) -> bool {
         use Picture::*;
         match self {
-            Campaign(_) | Emblem(_) | Painting(..) | Mission(..) | Map(_) | Repeated { .. } | Land(_) | Offer(_) | Generated(_) | Symmetry(..) => true,
+            Campaign(_) | Emblem(_) | Painting(..) | Mission(..) | Briefing(..) | Map(_) | Repeated { .. } | Land(_) | Offer(_) | Generated(_) | Symmetry(..) => true,
             Save(_) | Replay(_) | Tribe(_) | Seen(_) | Game(_) | Picture::Report => true,
             Subject(_, _, kind, _) | Dressed(_, _, kind, ..) => matches!(kind, self::Subject::Building | self::Subject::Unit | self::Subject::Good),
             Honour(_) => false,

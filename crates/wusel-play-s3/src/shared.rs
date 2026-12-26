@@ -17,6 +17,7 @@ use std::sync::Arc;
 use wusel_formats_s3::picture::Picture;
 use wusel_input::chord::Chord;
 use wusel_input::kind::PadKind;
+use wusel_gpu::fine::Maker;
 use wusel_looks::equals::Tribe;
 use wusel_s3::player::Player;
 use wusel_s3::state::State;
@@ -127,6 +128,8 @@ pub struct Shared {
     /// Points of the map.
     size: (i32, i32),
     format: wgpu::TextureFormat,
+    /// Finer pictures for the looks of all views.
+    finer: Option<Maker>,
     pub client: ClientInfo,
     pub options: Options,
     pub keys: Keys,
@@ -179,6 +182,7 @@ impl Shared {
             peoples: Vec::new(),
             size: (0, 0),
             format,
+            finer: None,
             client: ClientInfo::default(),
             options,
             keys: Keys::default(),
@@ -281,6 +285,12 @@ impl Shared {
         }
     }
 
+    /// See [`crate::Table::set_finer`].
+    pub fn set_finer(&mut self, maker: Option<Maker>) {
+        self.viewers.iter_mut().for_each(|v| v.view.set_finer(maker.clone()));
+        self.finer = maker;
+    }
+
     /// The eyes of a player, or of nobody, made when needed. Players' own ones
     /// are kept when somebody leaves: they may come back.
     pub fn viewer(
@@ -293,6 +303,7 @@ impl Shared {
             return Ok(i);
         }
         let mut view = View::new(device, queue, self.format, self.worn.land.clone())?;
+        view.set_finer(self.finer.clone());
         view.among = self.among.is_some();
         let mut eyes = Eyes::new(state, &self.terrain, self.colors.clone(), player);
         if let Some(among) = &self.among {

@@ -2966,7 +2966,7 @@ impl Scene {
 
     /// HD graphics for the view just drawn are still being loaded.
     pub fn loading(&self) -> bool {
-        self.sprites.loading() || self.land_pipe.loading()
+        self.sprites.loading() || self.land_pipe.loading() || self.guests.as_ref().is_some_and(|g| g.is_loading())
     }
 
     /// Draw into `rect` (x, y, w, h) of the target: one view of a split

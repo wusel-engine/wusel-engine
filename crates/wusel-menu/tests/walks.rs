@@ -1051,7 +1051,7 @@ fn a_few_options_and_all_of_them() {
     assert_eq!(entries(&d), few);
     assert_eq!(chosen_tab(&d), ("General".into(), 4));
     // the others come below that line, and go again
-    let more = ["head:Program", "opt:crashes", "install", "keep-beside", "first-day", "head:Picture", "opt:shadows", "head:Sound", "opt:voices"];
+    let more = ["head:Program", "opt:crashes", "install", "keep-beside", "edition", "first-day", "head:Picture", "opt:shadows", "head:Sound", "opt:voices"];
     let page = d.menu.shown();
     let Some(Body::Options(all)) = page.part("main") else { panic!("no options") };
     assert_eq!(all.last().map(|e| &*e.name), Some("Expert options (7)"));
@@ -2543,6 +2543,26 @@ fn saving_a_match() {
     assert!(shown.item("overwrite".into()).is_some() && shown.item("load".into()).is_none());
 }
 
+/// Neither a long name nor a short list moves what stands at the right end of the lines, nor the titles over it.
+#[test]
+fn columns_of_savegames() {
+    for many in [true, false] {
+        let mut d = desk(sample::full());
+        let w = &mut d.menu.world;
+        if !many {
+            w.saves.truncate(5);
+        }
+        w.saves.iter_mut().step_by(2).for_each(|s| (s.auto, s.unsaved, s.name) = (false, false, "Before the whole settlement at the big river in the north was built anew ".repeat(3)));
+        let when: Vec<String> = w.saves.iter().map(|s| s.when.clone()).collect();
+        d.menu.open_saving(&mut d.ui, false);
+        d.wait(0.3);
+        let ends = |is: &dyn Fn(&str) -> bool| d.ui.texts().iter().filter(|t| is(&t.text)).map(|t| (t.at.right(), t.fits)).collect::<Vec<_>>();
+        let (title, lines) = (ends(&|t| t == "Saved"), ends(&|t| when.iter().any(|w| w == t)));
+        assert_eq!(title.len(), 1);
+        assert!(lines.len() > 2 && lines.iter().all(|(x, fits)| *fits && (x - title[0].0).abs() < 1.5), "{title:?} {lines:?}");
+    }
+}
+
 #[test]
 fn leaving_a_match() {
     for (save, answer, away) in [(true, "answer:0", Away::Stay), (true, "answer:1", Away::Leave), (true, "answer:2", Away::Save), (false, "answer:1", Away::Leave)] {
@@ -3124,7 +3144,9 @@ fn a_mission_out_of_its_turn() {
     assert_eq!(locked(&d), ["9", "11", "12"]);
     assert_eq!(d.asked(|o| *o == Out::OpenAnyway { campaign: "s4:dark".into(), missions: vec!["10".into()] }), 1);
     // it is chosen now, but does not begin by itself, and is not won
-    assert_eq!(played(&d, "10"), 0);
+    assert_eq!((played(&d, "10"), d.menu.page()), (0, "campaign"));
+    d.click("briefing");
+    assert_eq!((played(&d, "10"), d.menu.page()), (0, "briefing"));
     d.click("play");
     assert_eq!(played(&d, "10"), 1);
     assert!(d.menu.world.progress.win("s4:dark", "10").is_none());
@@ -3149,8 +3171,50 @@ fn a_mission_out_of_its_turn() {
     d.wait(0.3);
     assert!(locked(&d).is_empty());
     d.say("mission:12", What::Press);
-    d.say("mission:12", What::Press);
+    d.wait(0.3);
+    d.click("play");
     assert_eq!((played(&d, "12"), d.asked(|o| matches!(o, Out::OpenAnyway { .. }))), (1, 0));
+}
+
+/// Before a mission: what to do, read aloud until somebody stops it or goes on.
+#[test]
+fn a_briefing() {
+    let mut d = desk(sample::full());
+    let speaks = |d: &Desk| d.asked(|o| matches!(o, Out::Speak(Some(_))));
+    d.menu.open_campaign(&mut d.ui, "s4:dark");
+    d.wait(0.3);
+    // (the eighth has a voice and tips)
+    d.say("mission:8", What::Press);
+    d.wait(0.5);
+    assert_eq!((d.menu.page(), speaks(&d), d.menu.world.speaking), ("briefing", 1, true));
+    assert!(d.reads("Build a settlement and find out who made the paths."));
+    assert!(!d.reads("A lookout tower"), "tips only if somebody asks for them");
+    d.click("tips");
+    assert!(d.reads("A lookout tower"));
+    d.click("tips");
+    assert!(!d.reads("A lookout tower"));
+    // whoever leaves hears nothing more, and all of it again the next time
+    d.click("back");
+    d.wait(0.5);
+    assert_eq!((d.menu.page(), d.menu.world.speaking), ("campaign", false));
+    d.say("mission:8", What::Press);
+    d.wait(0.5);
+    assert_eq!((speaks(&d), d.menu.world.speaking), (2, true));
+    // … unless somebody stopped it
+    d.click("listen");
+    assert!(!d.menu.world.speaking);
+    d.click("back");
+    d.wait(0.5);
+    d.say("mission:8", What::Press);
+    d.wait(0.5);
+    assert_eq!((speaks(&d), d.menu.world.speaking), (2, false));
+    d.click("listen");
+    assert_eq!((speaks(&d), d.menu.world.speaking), (3, true));
+    // how to play it belongs here
+    assert!(["difficulty", "preset"].iter().all(|s| d.menu.shown().part(s).is_some()));
+    d.click("play");
+    assert_eq!(d.asked(|o| matches!(o, Out::Mission { mission, .. } if mission == "8")), 1);
+    assert!(!d.menu.world.speaking);
 }
 
 /// What has been won goes into a file, and comes from one.

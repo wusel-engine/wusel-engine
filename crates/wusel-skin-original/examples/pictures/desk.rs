@@ -206,13 +206,16 @@ impl Desk {
             return;
         }
         assert!(KINDS.contains(&kind), "{kind}");
-        if kind == "campaign" {
+        if ["campaign", "briefing"].contains(&kind) {
             // (one that has begun, if there is one)
             let all = &self.menu.world.campaigns;
             let mut of_it = all.iter().filter(|c| self.menu.world.only.is_none_or(|g| wusel_menu::world::tag(g) == c.source));
             let begun = of_it.clone().find(|c| self.menu.world.progress.campaigns.contains_key(&c.id));
             let id = begun.or(of_it.next()).map_or(String::new(), |c| c.id.clone());
             self.menu.open_campaign(&mut self.ui, &id);
+            if kind == "briefing" {
+                self.menu.open(&mut self.ui, kind);
+            }
         } else if kind != "start" {
             self.menu.open(&mut self.ui, kind);
         }

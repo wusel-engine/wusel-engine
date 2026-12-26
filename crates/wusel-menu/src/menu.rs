@@ -75,7 +75,7 @@ pub struct Menu {
 
 /// All kinds of pages.
 pub const KINDS: [&str; 49] = [
-    "start", "extras", "games", "campaigns", "campaign", "free", "starts", "repeat", "modes", "maps", "library", "generator", "map-key", "symmetry", "online", "ranked", "saves", "saving", "replays",
+    "start", "extras", "games", "campaigns", "campaign", "briefing", "free", "starts", "repeat", "modes", "maps", "library", "generator", "map-key", "symmetry", "online", "ranked", "saves", "saving", "replays",
     "options", "topic", "first-day", "preset", "presets", "numbers", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits",
     "news", "welcome", "loading", "result", "minds", "mind", "duel", "help", "plans", "sources", "own-copies", "edition", "setup", "players", "report", "book",
 ];
@@ -394,6 +394,7 @@ impl Menu {
             "duel" => self.first_armies(),
             "edition" => self.out(Out::Edition(EditionStep::Look)),
             "online" => self.out(Out::Look(true)),
+            "briefing" if !self.at.quiet => self.read_aloud(),
             "presets" => self.first_preset(),
             "first-day" => self.start_first_day(),
             "people" => {
@@ -407,6 +408,7 @@ impl Menu {
     fn gone(&mut self, kind: &str) {
         match kind {
             "online" => self.out(Out::Look(false)),
+            "briefing" if self.world.speaking => self.out(Out::Speak(None)),
             "people" => self.out(Out::Joining(false)),
             "duel" => {
                 self.world.duel = None;
@@ -522,6 +524,7 @@ impl Menu {
             "games" => self.games_page(),
             "campaigns" => self.campaigns(),
             "campaign" => self.campaign(),
+            "briefing" => self.briefing(),
             "free" => self.free(),
             "starts" => self.starts(),
             "repeat" => self.repeat(),
@@ -859,8 +862,9 @@ impl Menu {
                 "book" => self.look_by_steps("book", ui.points(seat), &["book:"], name),
                 // (there a click leads on at once: what it is about is told before)
                 "campaigns" | "preset" => self.look(kind, name),
-                // whoever points passes others on the way: only a click shows another one
-                _ => self.look(kind, if ui.points(seat) { "" } else { name }),
+                // whoever points passes others on the way: only a click shows another one (how they came here
+                // counts, not whose buttons are shown: those change only after the mouse has gone a little way)
+                _ => self.look(kind, if ui.steps(seat) { name } else { "" }),
             };
             if changed || chosen {
                 if kind == "maps" {
@@ -884,6 +888,7 @@ impl Menu {
             "start" | "extras" => self.on_start(ui, e, name),
             "games" => self.on_games(ui, e, name),
             "campaigns" | "campaign" => self.on_campaigns(ui, e, name),
+            "briefing" => self.on_briefing(ui, e, name),
             "free" => self.on_free(ui, e, name, seat),
             "starts" => self.on_starts(ui, e, name),
             "repeat" => self.on_repeat(ui, e, name),

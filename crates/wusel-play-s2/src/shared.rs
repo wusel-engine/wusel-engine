@@ -16,6 +16,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use wusel_formats_s2::Image;
 use wusel_gpu::Gpu;
+use wusel_gpu::fine::Maker;
 use wusel_input::chord::Chord;
 use wusel_input::kind::PadKind;
 use wusel_looks::wardrobe::{Choice, Wardrobe};
@@ -96,6 +97,8 @@ pub struct Shared {
     colors: Vec<Player>,
     terrain: Terrain,
     format: wgpu::TextureFormat,
+    /// Finer pictures for the looks of all views.
+    finer: Option<Maker>,
     pub finder: RefCell<Finder>,
     pub client: ClientInfo,
     pub book: Book,
@@ -145,6 +148,7 @@ impl Shared {
             colors,
             terrain,
             format,
+            finer: None,
             finder: RefCell::default(),
             client: ClientInfo::default(),
             book,
@@ -161,6 +165,12 @@ impl Shared {
         }
     }
 
+    /// See [`crate::Table::set_finer`].
+    pub fn set_finer(&mut self, maker: Option<Maker>) {
+        self.viewers.iter_mut().for_each(|v| v.view.set_finer(maker.clone()));
+        self.finer = maker;
+    }
+
     /// The eyes of a player, or of nobody, made when needed. Players' own ones
     /// are kept when somebody leaves: they may come back.
     pub fn viewer(&mut self, gpu: &Gpu, state: &State, player: Option<u8>) -> anyhow::Result<usize> {
@@ -168,6 +178,7 @@ impl Shared {
             return Ok(i);
         }
         let mut view = View::new(gpu, self.format, self.worn.clone())?;
+        view.set_finer(self.finer.clone());
         view.smooth = self.options.smooth;
         view.soft_fog = self.options.soft_fog;
         let mut eyes = Eyes::new(state, &self.terrain, self.colors.clone(), player);
