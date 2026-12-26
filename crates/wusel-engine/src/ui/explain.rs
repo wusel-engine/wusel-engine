@@ -6,7 +6,7 @@
 
 use super::edges::WIDTH;
 use super::glance::{UNDER, outline};
-use super::Ui;
+use super::{Ui, tables};
 use crate::objects::{Sets, SpriteCache};
 use crate::sprite::{Batch, SpriteRef};
 use crate::text::{Align, TextRenderer};
@@ -90,11 +90,14 @@ impl Ui {
         let c = self.page(c)?;
         let thing = [f32::from(c.x) + f32::from(k.x), f32::from(c.y) + f32::from(k.y), f32::from(k.width), f32::from(k.height)];
         let all = [c.x, c.y, c.width, c.height].map(f32::from);
-        Some((thing, (!PANEL.contains(&c.slot)).then_some(all)))
+        let in_land = c.index == tables::WINDOW && self.view_in_land().is_some();
+        Some((thing, (!PANEL.contains(&c.slot) || in_land).then_some(all)))
     }
 
     fn panel_parts(&self) -> impl Iterator<Item = Rect> {
-        let open = self.open.iter().filter_map(|d| self.page(d.container)).filter(|c| PANEL.contains(&c.slot));
+        let in_land = self.view_in_land().map(|_| tables::WINDOW);
+        let open = self.open.iter().filter(move |d| Some(d.container) != in_land);
+        let open = open.filter_map(|d| self.page(d.container)).filter(|c| PANEL.contains(&c.slot));
         let times = self.map_times();
         open.flat_map(move |c| {
             let all = [c.x, c.y, c.width, c.height].map(f32::from);

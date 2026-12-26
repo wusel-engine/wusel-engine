@@ -23,6 +23,7 @@ pub mod glance;
 pub mod guise;
 mod history;
 mod hospital;
+mod in_land;
 pub mod keys;
 mod leaves;
 mod map_sign;
@@ -174,6 +175,9 @@ pub(super) enum Local {
     Below(below::Part, below::Do),
     /// All of them, and what the land shows, as in the original or as recommended.
     Reset { original: bool },
+    /// The second view of the map is over the land, or not (`in_land.rs`).
+    Corner { open: bool },
+    CloseView,
     /// This option gets that value.
     Turn { key: &'static str, to: i32 },
     /// Of the chosen specialists only those of this line (`units.rs`).
@@ -1026,6 +1030,7 @@ impl Ui {
     pub fn window_rect(&self) -> Option<[u32; 4]> {
         let k = self.page(tables::WINDOW).filter(|_| self.is_open(tables::WINDOW))?;
         let [x, y, w, h] = tables::WINDOW_RECT;
+        let [w, h] = self.view_in_land().map_or([w, h], |r| [r[2] - in_land::AROUND[0], r[3] - in_land::AROUND[1]].map(|v| v as u32));
         Some([k.x as u32 + x, k.y as u32 + y, w, h])
     }
 
@@ -1298,6 +1303,8 @@ impl Ui {
                 Some(Local::Page(page)) => self.open_page(page),
                 Some(Local::Fold) => self.fold_task(),
                 Some(Local::Below(part, what)) => self.do_below(part, what),
+                Some(Local::Corner { open }) => self.keep_view(open),
+                Some(Local::CloseView) => self.keep_view(false),
                 Some(Local::Reset { original }) => self.reset_below(original),
                 Some(Local::Turn { key, to }) => crate::options::choose([(key, to)]),
                 Some(Local::Take(line)) => self.take_line(line),
@@ -1340,6 +1347,9 @@ impl Ui {
                 Some(p) => UiEvent::GoTo(p),
                 None => UiEvent::Clicked,
             });
+        }
+        if self.view_click(x, y) {
+            return Some(UiEvent::Clicked);
         }
         let (c, k) = self.control_at(x, y)?;
         let st = self.ctl_ref(c, k.id).cloned().unwrap_or_default();
@@ -1596,6 +1606,12 @@ impl Ui {
                     self.draw_ground((device, queue), cache, sets, batch, area);
                 } else {
                     batch.push_rect(&white, area, [0, 0, 0, 128]);
+                }
+            } else if let Some(area) = self.view_in_land().filter(|_| ci == tables::WINDOW) {
+                self.draw_box((device, queue), cache, sets, batch, area);
+                if let Some(picture) = self.window_rect() {
+                    let [x, y, w, h] = picture.map(|v| v as f32);
+                    glance::outline(batch, &white, [x - 1.0, y - 1.0, w + 2.0, h + 2.0], glance::UNDER);
                 }
             } else if c.background > 0 {
                 let gfx = sets.get(self.set).unwrap();
@@ -1909,7 +1925,9 @@ impl Ui {
                 let h = h.max(lines.len() as f32 * line + 8.0);
                 // (above the messages, where they take the whole edge)
                 let x = screen.0 as f32 - w;
-                let y = self.messages_top_at(x + 1.0).unwrap_or(screen.1 as f32) - h;
+                let below = self.messages_top_at(x + 1.0).unwrap_or(screen.1 as f32);
+                // (nor on the second view)
+                let y = self.view_in_land().map_or(below, |view| below.min(view[1])) - h;
                 // the original's dither over the view
                 batch.push_rect(white, [x, y, w, h], [0, 0, 0, 128]);
                 for (i, l) in lines.iter().enumerate() {

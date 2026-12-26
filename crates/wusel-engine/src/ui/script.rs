@@ -474,7 +474,17 @@ impl Ui {
         pos.map_or(UiEvent::Clicked, UiEvent::GoTo)
     }
 
-    /// The same for the message that came last.
+    /// The eye at a message: the second view shows where a click on it would go, and the main one
+    /// stays where it is.
+    pub(super) fn look_at_message(&mut self, idx: usize) {
+        let m = &self.script.messages[idx];
+        let spot = m.spots.get(m.visits % m.spots.len().max(1)).map(|s| s.at);
+        if let Some(at) = spot.or(m.pos) {
+            self.look_at(at);
+        }
+    }
+
+    /// The same as [`Self::follow_message`] for the message that came last.
     pub fn newest_message(&mut self) -> Option<UiEvent> {
         let idx = self.script.messages.iter().rposition(|m| !m.hidden && !m.done)?;
         Some(self.follow_message(idx))

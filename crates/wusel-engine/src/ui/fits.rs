@@ -373,7 +373,7 @@ fn own_place(ui: &Ui, e: &Extra) -> Option<(&'static str, usize)> {
         Local::TryThings => "simulation",
         Local::WorkArea(_) | Local::SetUp(_) | Local::ToolSooner(_) => return None,
         Local::ShamanCast(_) | Local::TradePick(_) | Local::Target { .. } | Local::Targets | Local::Ware(_) | Local::Free | Local::Take(_) | Local::Many { .. } | Local::Chains(_) => return None,
-        Local::Good(_) | Local::Page(_) | Local::Fold | Local::Below(..) | Local::Reset { .. } | Local::Turn { .. } => return None,
+        Local::Good(_) | Local::Page(_) | Local::Fold | Local::Below(..) | Local::Reset { .. } | Local::Turn { .. } | Local::Corner { .. } | Local::CloseView => return None,
     };
     let inside = |c: &&Container| within(e.rect, [c.x, c.y, c.width, c.height].map(f32::from));
     let page = ui.open.iter().rev().filter_map(|d| ui.page(d.container)).find(inside);
@@ -606,6 +606,34 @@ fn boxes_below_fewer_pages() {
     ui.screen = (1024, 640);
     frame(&mut ui);
     assert!(order(&ui).is_empty() && ui.window_rect().is_none());
+    // the second view over the land: the eye of a message opens it, its cross closes it
+    ui.screen = (1280, 800);
+    press(&mut ui, Local::Reset { original: false });
+    assert!(order(&ui).is_empty() && ui.window_rect().is_none());
+    let place = g.players[0].start;
+    ui.look_at(place);
+    frame(&mut ui);
+    let land = ui.view_in_land().unwrap();
+    let [x, y, w, h] = ui.window_rect().unwrap().map(|v| v as f32);
+    assert!(ui.window.wish == Some(place) && within([x, y, w, h], land) && land[0] + land[2] == 1280.0);
+    assert!(ui.covers(x + 5.0, y + 5.0) && !ui.covers(land[0] - 5.0, land[1] - 5.0));
+    let page = ui.page(tables::WINDOW).unwrap().clone();
+    let at = |k: &Control| [f32::from(page.x + k.x), f32::from(page.y + k.y), f32::from(k.width), f32::from(k.height)];
+    let cross = ui.extras.iter().find(|e| e.local == Some(Local::CloseView)).unwrap().rect;
+    let buttons: Vec<Rect> = page.controls.iter().map(at).chain([cross]).collect();
+    assert!(buttons.len() == 5 && buttons.iter().enumerate().all(|(i, a)| within(*a, land) && !meet(*a, [x, y, w, h]) && buttons[i + 1..].iter().all(|b| !meet(*a, *b))), "{buttons:?}");
+    ui.click(x + 9.0, y + 9.0);
+    assert!(ui.window.jump);
+    press(&mut ui, Local::CloseView);
+    assert!(ui.window_rect().is_none() && !ui.is_open(tables::WINDOW));
+    // the page keeps it open, and it is there only once
+    press(&mut ui, Local::Corner { open: true });
+    assert!(ui.view_in_land().is_some() && KEPT.with_borrow(|k| k.contains("corner")));
+    ui.screen = (1280, 1080);
+    press(&mut ui, Local::Below(Part::View, Do::Turn));
+    assert!(ui.view_in_land().is_none() && order(&ui) == [(Part::View, false)]);
+    press(&mut ui, Local::Corner { open: true });
+    assert!(ui.view_in_land().is_some() && order(&ui).is_empty());
     // without the option it is what the other options say
     ui.screen = (1920, 1080);
     TRIED.set(false);

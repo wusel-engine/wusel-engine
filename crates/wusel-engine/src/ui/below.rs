@@ -26,6 +26,8 @@ pub(super) enum Part {
 /// All of them, with their names in the settings: never change these.
 const PARTS: [(Part, &str); 4] = [(Part::Numbers, "numbers"), (Part::Groups, "groups"), (Part::Overview, "overview"), (Part::View, "view")];
 
+const CORNER: &str = "corner";
+
 impl Part {
     /// The box is one of the game's own.
     fn container(self) -> Option<usize> {
@@ -88,11 +90,15 @@ fn options() -> [i32; 2] {
 
 /// For the settings: what the options were, and then every box, `-` before those that are not there
 /// and `.` before those that are folded up.
-fn written([block, view]: [i32; 2], lines: &[Line]) -> String {
+/// `corner`: the second view is over the land.
+fn written([block, view]: [i32; 2], lines: &[Line], corner: bool) -> String {
     let name = |part| PARTS.iter().find(|p| p.0 == part).map_or("", |p| p.1);
     let mut out = format!("{block}{view}");
     for l in lines {
         out += &format!(",{}{}{}", if l.on { "" } else { "-" }, if l.folded { "." } else { "" }, name(l.part));
+    }
+    if corner {
+        out += &format!(",{CORNER}");
     }
     out
 }
@@ -124,13 +130,15 @@ fn keep(all: String) {
 }
 
 /// What was written, if the options are still the same: whoever changes them wants what they say.
-fn read(kept: &str, now: [i32; 2]) -> Option<Vec<Line>> {
+fn read(kept: &str, now: [i32; 2]) -> Option<(Vec<Line>, bool)> {
     let mut words = kept.split(',');
     if words.next()? != format!("{}{}", now[0], now[1]) {
         return None;
     }
     let mut all: Vec<Line> = Vec::new();
+    let mut corner = false;
     for word in words {
+        corner |= word == CORNER;
         let name = word.trim_start_matches(['-', '.']);
         let marks = &word[..word.len() - name.len()];
         let Some(&(part, _)) = PARTS.iter().find(|p| p.1 == name) else { continue };
@@ -144,7 +152,7 @@ fn read(kept: &str, now: [i32; 2]) -> Option<Vec<Line>> {
             all.push(Line { part, on: false, folded: false });
         }
     }
-    Some(all)
+    Some((all, corner))
 }
 
 /// Where a box is, or the line with its name.
@@ -198,18 +206,23 @@ pub(super) struct Below {
     /// The box that is being pulled on the page, since which height of the pointer, and whether it
     /// has gone somewhere.
     pull: Option<(Part, f32, bool)>,
+    /// The second view is a window over the land (`in_land.rs`): always, or until it is closed; and
+    /// where it is now.
+    pub corner: bool,
+    pub looks: bool,
+    pub in_land: Option<[f32; 4]>,
+}
+
+impl Below {
+    pub fn lines(&self) -> &[Line] {
+        &self.lines
+    }
 }
 
 impl Ui {
-    /// What the player wants to have below the panel.
-    fn below_lines(&self) -> Vec<Line> {
-        let now = options();
-        let mine = if self.is_modern() { read(&kept(), now) } else { None };
-        mine.unwrap_or_else(|| lines_of(now))
-    }
-
-    fn keep_below(&mut self, lines: Vec<Line>) {
-        keep(written(options(), &lines));
+    /// The player wants this below the panel, and the second view as it is now.
+    pub(super) fn keep_below(&mut self, lines: Vec<Line>) {
+        keep(written(options(), &lines, self.modern.below.corner));
         self.modern.below.lines = lines;
     }
 
@@ -220,7 +233,9 @@ impl Ui {
 
     /// Once per frame, before anything asks for them.
     pub(super) fn settle_below(&mut self) {
-        self.modern.below.lines = self.below_lines();
+        let now = options();
+        let mine = if self.is_modern() { read(&kept(), now) } else { None };
+        (self.modern.below.lines, self.modern.below.corner) = mine.unwrap_or_else(|| (lines_of(now), false));
         let [numbers, groups] = [Part::Numbers, Part::Groups].map(|p| self.wants(p));
         self.glance.settle(numbers, groups, self.is_modern());
     }
@@ -257,6 +272,7 @@ impl Ui {
                 self.lay_as_it_is(c, page);
             }
         }
+        self.arrange_view();
         self.open_below();
         for p in self.modern.below.placed.clone().into_iter().filter(|p| p.folded) {
             let words = Extra::local([0.0, p.y as f32, WIDTH, p.high as f32], p.part.name(), Local::Below(p.part, Do::Fold));
@@ -281,7 +297,7 @@ impl Ui {
             let Some(c) = part.container() else { continue };
             let Some((slot, bottom)) = self.container(c).map(|k| (k.slot, i64::from(k.y) + i64::from(k.height))) else { continue };
             let there = if self.is_modern() {
-                self.below_at(part).is_some()
+                self.below_at(part).is_some() || part == Part::View && self.view_in_land().is_some()
             } else {
                 bottom <= i64::from(self.screen.1) && self.wants(part) && !(part == Part::View && self.glance.takes_window())
             };
@@ -321,7 +337,13 @@ impl Ui {
         let mut lines = self.modern.below.lines.clone();
         let Some(l) = lines.iter_mut().find(|l| l.part == part) else { return };
         match what {
-            Do::Turn => l.on = !l.on,
+            Do::Turn => {
+                l.on = !l.on;
+                if part == Part::View && l.on {
+                    // (there is one)
+                    (self.modern.below.corner, self.modern.below.looks) = (false, false);
+                }
+            }
             Do::Fold => l.folded = !l.folded,
             Do::Take => {
                 self.modern.below.pull = Some((part, self.pointer.1, false));
@@ -365,6 +387,7 @@ impl Ui {
     /// What the original has there, or what is recommended.
     pub(super) fn reset_below(&mut self, original: bool) {
         let of = |key: &str| crate::options::find(key).map_or(0, |o| o.presets[if original { crate::options::VANILLA } else { crate::options::RECOMMENDED }]);
+        (self.modern.below.corner, self.modern.below.looks) = (false, false);
         self.keep_below(lines_of(["side_block", "second_view"].map(of)));
         // (the tests share their options)
         if crate::options::may_open_settings() && !cfg!(test) {
@@ -394,12 +417,16 @@ mod tests {
         let mut mine = lines_of([2, 1]);
         mine.swap(0, 3);
         (mine[0].on, mine[2].on, mine[2].folded, mine[3].folded) = (true, true, true, true);
-        let kept = written([2, 1], &mine);
-        assert_eq!(read(&kept, [2, 1]), Some(mine));
+        for corner in [false, true] {
+            let kept = written([2, 1], &mine, corner);
+            assert_eq!(read(&kept, [2, 1]), Some((mine.clone(), corner)));
+        }
+        let kept = written([2, 1], &mine, true);
         assert_eq!(read(&kept, [2, 0]), None);
         assert_eq!(read("", [2, 1]), None);
         // (by hand, or from another version)
-        let odd = read("21,overview,what,-overview,.view", [2, 1]).unwrap();
+        let (odd, corner) = read("21,overview,what,-overview,.view", [2, 1]).unwrap();
+        assert!(!corner);
         assert_eq!(odd.iter().map(|l| (l.part, l.on, l.folded)).collect::<Vec<_>>(), [
             (Part::Overview, true, false),
             (Part::View, true, true),

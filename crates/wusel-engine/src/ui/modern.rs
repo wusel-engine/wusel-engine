@@ -668,6 +668,9 @@ impl Ui {
             self.extras.push(Extra { look: Look::Line, ..Extra::label(line(top, 4.0), "") });
         }
         self.list_below([x, y]);
+        let there = self.modern.below.corner || self.modern.below.looks;
+        let corner = Extra::local(line(152.0, 20.0), tr!("opt-second-view"), Local::Corner { open: !there });
+        self.extras.push(Extra { look: Look::Switch, on: there, tip: Some(tr!("ui-view-tip")), ..corner });
         if crate::options::may_open_settings() {
             let (clock, names) = (crate::options::value("clock"), crate::options::on("menu_names"));
             for (top, on, words, key, to) in [

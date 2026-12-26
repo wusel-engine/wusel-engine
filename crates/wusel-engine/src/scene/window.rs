@@ -1,6 +1,6 @@
 //! The small second view of the map at the bottom of the side panel: it stays with a
 //! settler, ship or vehicle, or with a place, whatever the main view shows. Only windows
-//! that are high enough have it.
+//! that are high enough have it, or it lies over the land (`ui/in_land.rs`).
 
 use wusel_game::entity::{Id, Kind};
 use wusel_game::grid::Pos;
@@ -21,11 +21,14 @@ pub struct Window {
     pub follows: Option<(Id, u32)>,
     /// The next click on the map chooses what it shows.
     pub choosing: bool,
+    /// The interface wants it to show this place, or the main view to go where it looks.
+    pub wish: Option<Pos>,
+    pub jump: bool,
 }
 
 impl Default for Window {
     fn default() -> Self {
-        Self { at: [0.0; 2], zoom: 1.0, follows: None, choosing: false }
+        Self { at: [0.0; 2], zoom: 1.0, follows: None, choosing: false, wish: None, jump: false }
     }
 }
 
@@ -66,6 +69,16 @@ impl Scene {
         self.window_at(p);
         self.ui.window.follows = who;
         self.keep_up();
+    }
+
+    /// What was clicked in the interface.
+    pub(super) fn turn_window(&mut self) {
+        if let Some(at) = self.ui.window.wish.take() {
+            self.window_at(at);
+        }
+        if std::mem::take(&mut self.ui.window.jump) {
+            self.go_to_window();
+        }
     }
 
     /// The main view goes where the window looks.
