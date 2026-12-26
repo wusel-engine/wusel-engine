@@ -101,14 +101,6 @@ fn property(name: &std::ffi::CStr) -> Option<String> {
     Some(String::from_utf8_lossy(value.get(..n)?).into_owned())
 }
 
-/// As much stack for the thread the client runs on as on other systems: whoever makes it says
-/// nothing about that, and then it is 2 MB. To be called when the library is loaded (each has it
-/// in its `.init_array`): Rust asks for this only once, before the first thread.
-pub extern "C" fn roomy() {
-    // SAFETY: nothing of ours runs yet
-    unsafe { std::env::set_var("RUST_MIN_STACK", (16 << 20).to_string()) };
-}
-
 /// Run the game in the activity of `app` (a platform's own `android_main`
 /// installs its `Platform` first, then calls this).
 pub fn main(app: AndroidApp) {
