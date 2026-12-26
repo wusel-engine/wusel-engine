@@ -106,8 +106,8 @@ lesson 8
 38 want THIEF 1
 40 every 600 send THIEF 218 166
 42 recruit 2 10
-44 every 400 send 31 212 186
-44 every 400 send 30 212 186
+44 every 400 attack 31 CASTLE
+44 every 400 attack 30 CASTLE
 46 every 300 build HEALERHUT 212 186
 49 every 400 send 31 212 186
 
@@ -117,20 +117,20 @@ lesson 9
 113 every 400 send GEOLOGIST 186 180
 13 every 300 build SULFURMINE 184 184
 20 every 400 shoot WARMACHINE 217 211
-22 every 400 shoot WARMACHINE 263 261
+22 every 400 siege WARMACHINE GUARDTOWERSMALL
 25 every 300 cast 5 262 259
 
 lesson 10
 5 every 300 build SHIPYARD 355 422
 7 order SHIPYARD WARSHIP 1
-9 every 400 shoot WARSHIP 154 275
+9 every 400 siege WARSHIP GUARDTOWERBIG
 14 every 300 cast 7 331 303
 17 want THIEF 15
-24 every 600 send THIEF 330 303
+24 every 600 steal THIEF IRONBAR
 99 page 46
 26 weapon BATTLEAXE 9
 28 recruit 6 10
-31 every 400 send 38 331 303
+31 every 400 attack 38 GUARDTOWERSMALL
 
 lesson 11
 3 computer 2

@@ -210,6 +210,31 @@ impl Pupil {
                 let ids = self.vehicles(vehicle(0));
                 self.order(Command::VehicleAttack { player: ME, ids, at: Pos::new(num(1), num(2)) });
             }
+            // (the nearest building of that kind that is not theirs)
+            "attack" | "siege" => {
+                let of = self.building(word(1));
+                let siege = t.what == "siege";
+                let mut ids = if siege { self.vehicles(vehicle(0)) } else { self.people(settler(0)) };
+                let Some(from) = ids.first().and_then(|id| self.g.entities.get(*id)).map(|e| e.pos) else { return };
+                let theirs = self.g.entities.iter().filter(|e| e.alive && e.owner == 2 && matches!(&e.kind, Kind::Building(b) if b.btype == of));
+                let Some(at) = theirs.map(|e| e.pos).min_by_key(|p| p.dist(from)) else { return };
+                ids.truncate(40);
+                let (player, to) = (ME, at);
+                self.order(match (siege, self.g.free_cell_near(at)) {
+                    (true, _) => Command::VehicleAttack { player, ids, at },
+                    (false, near) => Command::MoveUnits { player, ids, to: near.unwrap_or(to), flags: 0 },
+                });
+            }
+            // (where the others have most of it)
+            "steal" => {
+                let ids = self.people(settler(0));
+                let Some(from) = ids.first().and_then(|id| self.g.entities.get(*id)).map(|e| e.pos) else { return };
+                let wanted = good(1);
+                let piles = self.g.entities.iter().filter(|e| e.alive && matches!(&e.kind, Kind::Pile(p) if p.good == wanted && p.amount > 0));
+                let theirs = piles.map(|e| e.pos).filter(|p| self.g.world.owner[self.g.world.idx(*p)] == 2);
+                let Some(to) = theirs.min_by_key(|p| p.dist(from)) else { return };
+                self.order(Command::MoveSpecialists { player: ME, ids, to });
+            }
             "ammo" => {
                 for id in self.vehicles(vehicle(0)) {
                     self.order(Command::RequestAmmo { id });
