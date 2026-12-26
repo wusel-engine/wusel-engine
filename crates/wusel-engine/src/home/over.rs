@@ -239,10 +239,11 @@ pub(crate) fn ask(r: &mut Running, mut goal: Goal) -> bool {
     // (while a view of a split screen has an event, the window counts as large as the view)
     let size = (r.config.width, r.config.height);
     let under = goal.under(game_of(r));
+    let (gpu, format) = (r.gpu.clone(), r.format);
     std::thread::spawn(move || {
         let ready = std::thread::scope(|s| {
             let lookup = question.map(|q| s.spawn(move || q.read()));
-            let mut ready = Home::prepare_settings(size, under);
+            let mut ready = Home::prepare_settings(size, under).with_paint(&gpu, format);
             ready.world.lookup = lookup.and_then(|l| l.join().ok()).map(Box::new);
             ready
         });

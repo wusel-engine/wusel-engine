@@ -337,6 +337,15 @@ pub struct Prepared {
     look: (Which, f32),
     under: Under,
     pictures: drawn::Drawn,
+    /// Made there, too.
+    paint: Option<Renderer>,
+}
+
+impl Prepared {
+    /// With what draws the pages, for whoever has no time for that later.
+    fn with_paint(self, gpu: &Gpu, format: wgpu::TextureFormat) -> Self {
+        Self { paint: Some(Renderer::new(&gpu.device, format)), ..self }
+    }
 }
 
 /// The hour of the day the skins show.
@@ -354,30 +363,30 @@ fn hour() -> f32 {
 impl Home {
     /// In any thread.
     pub fn prepare(size: (u32, u32)) -> Prepared {
-        Self::prepare_with(size, Under::default(), Self::world)
+        Self::prepare_with(size, Under::default(), Self::world, drawn::begin)
     }
 
     /// For the settings over a match ([`Home::over_match`]): whoever waits for them does
     /// not wait for campaigns and savegames, too.
     /// In the menu of the original games they are those of this one.
     fn prepare_settings(size: (u32, u32), under: Under) -> Prepared {
-        Self::prepare_with(size, under, Self::settings)
+        Self::prepare_with(size, under, Self::settings, drawn::over_match)
     }
 
-    fn prepare_with(size: (u32, u32), under: Under, world: fn() -> World) -> Prepared {
+    fn prepare_with(size: (u32, u32), under: Under, world: fn() -> World, draw: fn(Which, Screen) -> drawn::Drawn) -> Prepared {
         #[cfg(target_os = "android")]
         crate::android::read_later();
         let unit = screen(size).unit();
         let begun = std::time::Instant::now();
         let look = (Which::now(under), unit);
         let (mut world, pictures) = std::thread::scope(|s| {
-            let pictures = s.spawn(|| (drawn::begin(look.0, screen(size)), begun.elapsed()));
+            let pictures = s.spawn(|| (draw(look.0, screen(size)), begun.elapsed()));
             (world(), pictures.join())
         });
         let (pictures, drawn) = pictures.unwrap_or_default();
         log::info!("the menu is prepared after {:?}, its pictures after {drawn:?}", begun.elapsed());
         world.only = look.0.only(under);
-        Prepared { world, look, under, pictures }
+        Prepared { world, look, under, pictures, paint: None }
     }
 
     /// What the pages with the options need. (The numbers of buildings and units belong to
@@ -473,7 +482,7 @@ impl Home {
             ui,
             look,
             input: Input::new(Devices::simulated(), bindings, folders::phone()),
-            paint: Renderer::new(&gpu.device, format),
+            paint: ready.paint.unwrap_or_else(|| Renderer::new(&gpu.device, format)),
             pictures: Default::default(),
             later: pictures.later,
             changing: None,

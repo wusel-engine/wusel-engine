@@ -40,11 +40,18 @@ pub struct Drawn {
 
 /// In any thread.
 pub fn begin(which: Which, screen: Screen) -> Drawn {
-    let unit = screen.unit();
     let first = std::thread::spawn(move || {
         let page = Page::new("start", "start", "");
         files::behind(&*which.skin(screen.unit()), &page, &screen, hour())
     });
+    let all = over_match(which, screen);
+    Drawn { first: first.join().unwrap_or_default(), ..all }
+}
+
+/// The same for pages over a match: what is behind the first page is not to be seen there, and
+/// giving it to the card would take a frame of the match and more.
+pub fn over_match(which: Which, screen: Screen) -> Drawn {
+    let unit = screen.unit();
     // (whoever is here for the first time is welcomed on the pages of a book)
     let at_once = if settings::first_launch_done() { 1 } else { 2 }.min(parts(which));
     let (mut now, mut new) = (Vec::new(), Vec::new());
@@ -70,7 +77,7 @@ pub fn begin(which: Which, screen: Screen) -> Drawn {
             }
         }
     });
-    Drawn { now, first: first.join().unwrap_or_default(), later: Some(later) }
+    Drawn { now, first: Vec::new(), later: Some(later) }
 }
 
 /// All of them at once, for whoever shows this look, too.

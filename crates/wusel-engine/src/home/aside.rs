@@ -110,7 +110,9 @@ struct Aside {
     /// What they had open the last time.
     seen: Option<(String, [f32; 4])>,
     /// Read in a thread.
-    coming: Option<(Receiver<Prepared>, Box<Chains>, Option<GameId>)>,
+    coming: Option<(Receiver<(Prepared, Option<Kept>)>, Box<Chains>, Option<GameId>)>,
+    /// For [`Asides::picture`], if that is not there yet.
+    kept: Option<Kept>,
     home: Option<Box<Home>>,
     /// Where it is, in pixels of the window.
     at: Option<Rect>,
@@ -138,22 +140,27 @@ fn within(part: [u32; 4], [x, y, w, h]: [f32; 4]) -> Rect {
 }
 
 impl Aside {
-    /// `all`: the chains of goods of their match, their own first.
-    fn new(who: Who, house: String, now: Theirs, all: Chains, game: Option<GameId>) -> Self {
+    /// `all`: the chains of goods of their match, their own first. Whatever takes time is done in a
+    /// thread: the match goes on. `first`: also what lays all of them over it.
+    fn new(w: Wanted, now: Theirs, all: Chains, game: Option<GameId>, first: bool, gpu: Gpu, format: wgpu::TextureFormat) -> Self {
         let part = now.part;
         // (as if they asked at the left edge, should the panel have closed meanwhile)
         let panel = now.house.as_ref().map_or(Rect::new(0.0, part[3] as f32 * 0.25, 0.0, 0.0), |h| within(part, h.1));
         let all = Box::new(all);
         let under = over::under(&all, game);
         let (to, from) = channel();
-        std::thread::spawn(move || to.send(Home::prepare_settings((part[2], part[3]), under)));
+        std::thread::spawn(move || {
+            let kept = first.then(|| Kept::new(&gpu, format));
+            to.send((Home::prepare_settings((part[2], part[3]), under).with_paint(&gpu, format), kept))
+        });
         Self {
-            who,
+            who: w.who,
             part,
-            house,
+            house: w.house,
             panel,
             seen: now.house,
             coming: Some((from, all, game)),
+            kept: None,
             home: None,
             at: None,
             held: Vec::new(),
@@ -194,7 +201,10 @@ impl Aside {
         let ready = match self.coming.as_ref().map(|c| c.0.try_recv()) {
             None | Some(Err(TryRecvError::Empty)) => return true,
             Some(Err(TryRecvError::Disconnected)) => return false,
-            Some(Ok(ready)) => ready,
+            Some(Ok((ready, kept))) => {
+                self.kept = kept;
+                ready
+            }
         };
         let Some((_, all, game)) = self.coming.take() else { return false };
         match Home::with(gpu, format, (self.part[2], self.part[3]), false, ready) {
@@ -304,7 +314,7 @@ impl Asides {
         self.wanted.push(Wanted { who, player, house });
     }
 
-    fn open(&mut self, w: Wanted, on: &mut Place) {
+    fn open(&mut self, w: Wanted, gpu: &Gpu, format: wgpu::TextureFormat, on: &mut Place) {
         let Some(now) = on.theirs(w.who) else { return };
         if let Some(n) = self.all.iter().position(|a| a.who == w.who) {
             self.all[n].follow(now);
@@ -316,7 +326,7 @@ impl Asides {
         }
         let Some(m) = on.running() else { return };
         let (all, game) = (super::chains::of_match(m, w.player), m.games().first().copied());
-        self.all.push(Aside::new(w.who, w.house, now, all, game));
+        self.all.push(Aside::new(w, now, all, game, self.picture.is_none(), gpu.clone(), format));
     }
 
     /// Before a picture of the match, `dt` seconds after the last one. What comes back needs all the
@@ -334,8 +344,13 @@ impl Asides {
                 let Some(now) = on.theirs(a.who) else { return false };
                 a.follow(now);
             }
+            let there = a.home.is_some();
             if !a.look(gpu, format) {
                 return false;
+            }
+            if a.home.is_some() != there {
+                // (its first step is for the next frame: this one has waited enough)
+                return true;
             }
             match a.step(dt) {
                 Next::Stays => true,
@@ -347,7 +362,7 @@ impl Asides {
             }
         });
         for w in std::mem::take(&mut self.wanted) {
-            self.open(w, on);
+            self.open(w, gpu, format, on);
         }
         // the tables have to know what is not theirs
         let place = |who| self.all.iter().find(|a| a.who == who)?.at.map(|r| [r.x, r.y, r.w, r.h]);
@@ -367,7 +382,8 @@ impl Asides {
             self.picture = None;
             return;
         }
-        let kept = self.picture.get_or_insert_with(|| Kept::new(gpu, format));
+        let all = &mut self.all;
+        let kept = self.picture.get_or_insert_with(|| all.iter_mut().find_map(|a| a.kept.take()).unwrap_or_else(|| Kept::new(gpu, format)));
         if !kept.fits(size) || self.all.iter().any(|a| a.stale) {
             let view = kept.begin(gpu, size);
             for a in &mut self.all {

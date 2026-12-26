@@ -114,6 +114,8 @@ struct Played {
     asides: aside::Asides,
     /// The longest that a frame has waited for them, in milliseconds.
     waited: f32,
+    /// How long those waited that did for more than two, and how long of that this thread was at work.
+    waits: Vec<(f32, f32)>,
     hashes: Hashes,
     gpu: Gpu,
     format: wgpu::TextureFormat,
@@ -122,7 +124,7 @@ struct Played {
 impl Played {
     fn new(gpu: &Gpu, format: wgpu::TextureFormat, b: Begin) -> Result<Played> {
         let people = b.seats.clone();
-        Ok(Played { on: On::open(gpu, format, b)?, people, behind: None, waiting: Default::default(), asides: Default::default(), waited: 0.0, hashes: Hashes::default(), gpu: gpu.clone(), format })
+        Ok(Played { on: On::open(gpu, format, b)?, people, behind: None, waiting: Default::default(), asides: Default::default(), waited: 0.0, waits: Vec::new(), hashes: Hashes::default(), gpu: gpu.clone(), format })
     }
 
     /// What F1 asks for, by whoever is the first at this screen.
@@ -182,9 +184,13 @@ impl Played {
                     _ => {}
                 }
             }
-            let at = Instant::now();
+            let (at, work) = (Instant::now(), at_work());
             let _ = self.asides.frame(&self.gpu, self.format, FRAME, &mut self.on.place(size));
-            self.waited = self.waited.max(at.elapsed().as_secs_f32() * 1000.0);
+            let waited = at.elapsed().as_secs_f32() * 1000.0;
+            self.waited = self.waited.max(waited);
+            if waited > 2.0 {
+                self.waits.push((waited, at_work() - work));
+            }
             self.hashes.print(self.on.session());
             if again::is_due(self.on.session()) {
                 self.change()?;
@@ -226,16 +232,20 @@ impl Played {
         let house = self.on.place(size).house(who).context("no building is open")?;
         println!("the window about {house}");
         self.asides.ask(who, self.on.session().player(), house);
-        let (begin, sheet, mut drawing) = (Instant::now(), shot::Sheet::new(&self.gpu, self.format, size), 0.0f32);
-        self.waited = 0.0;
+        let (begin, sheet, mut drawing) = (Instant::now(), shot::Sheet::new(&self.gpu, self.format, size), Vec::new());
+        self.waits.clear();
         while !self.asides.is_still() {
             ensure!(begin.elapsed() < PATIENCE, "no window comes");
             self.go(FRAME, size)?;
-            let at = Instant::now();
+            let (at, work) = (Instant::now(), at_work());
             self.asides.draw(&self.gpu, self.format, &sheet.view(), size);
-            drawing = drawing.max(at.elapsed().as_secs_f32() * 1000.0);
+            let waited = at.elapsed().as_secs_f32() * 1000.0;
+            if waited > 2.0 {
+                drawing.push((waited, at_work() - work));
+            }
         }
-        println!("it is there after {:.1?}; a frame of the match waited {:.1} ms for it at most, and {drawing:.1} ms for its picture", begin.elapsed(), self.waited);
+        let said = |all: &[(f32, f32)]| all.iter().map(|(all, work)| format!("{all:.0} ({work:.0})")).collect::<Vec<_>>().join(", ");
+        println!("it is there after {:.1?}; frames of the match waited so many ms for it (at work): {}; and for its picture: {}", begin.elapsed(), said(&self.waits), said(&drawing));
         Ok(())
     }
 
@@ -288,6 +298,12 @@ impl Played {
         println!("their own step takes {:.3} and {:.3} ms; they were drawn {} times", part(&mut steps, 50), part(&mut steps, 95), self.asides.drawn - drawn);
         Ok(())
     }
+}
+
+/// Milliseconds that this thread was at work so far, whatever else the machine does (Linux; elsewhere 0).
+fn at_work() -> f32 {
+    let said = std::fs::read_to_string("/proc/thread-self/schedstat").unwrap_or_default();
+    said.split(' ').next().and_then(|n| n.parse::<u64>().ok()).map_or(0.0, |n| (n / 1000) as f32 / 1000.0)
 }
 
 fn pad_button(name: &str) -> Option<PadButton> {
