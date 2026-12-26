@@ -9,9 +9,6 @@ use super::*;
 /// How wide the column with the add-ons is.
 const PACKS: f32 = 400.0;
 
-/// The painted cards take over up to so many campaigns; more of them are a shelf.
-const MANY: usize = 12;
-
 /// The things at the foot of a page, and the corner that a frame has taken.
 fn foot(mut left: Vec<Node>, act: Option<&Part>, room: &Room) -> Option<Node> {
     let taken = act.and_then(|p| if let Body::Own(f) = &p.body { Some(f(room)) } else { None });
@@ -39,10 +36,10 @@ fn small(l: &Items) -> impl Iterator<Item = Node> + '_ {
     l.items.iter().map(|i| button(i, true).width(Len::Fit).most(520.0, 0.0))
 }
 
-/// All campaigns, if there are few enough to show each as a picture.
+/// All campaigns, each as a picture.
 pub(super) fn campaigns(page: &Page, parts: &mut Parts, room: &Room, theme: &Theme) -> Option<Vec<Node>> {
     let Some(Body::Items(all)) = page.part("main") else { return None };
-    if all.items.is_empty() || all.items.len() > MANY {
+    if all.items.is_empty() {
         return None;
     }
     let low = room.h < 820.0;
