@@ -2531,7 +2531,11 @@ fn table_wish(r: &mut Running, wish: table::Out) {
         table::Out::Screenshot => {
             let path = paths::screenshot();
             let size = (r.config.width, r.config.height);
-            shot::render_to_png(&r.gpu, r.format, size, &path, |view, w, h| t.render(&r.gpu, view, (w, h)))
+            let draw = |view: &wgpu::TextureView, w, h| {
+                t.render(&r.gpu, view, (w, h));
+                r.asides.draw(&r.gpu, r.format, view, (w, h));
+            };
+            shot::render_to_png(&r.gpu, r.format, size, &path, draw)
                 .map(|()| tr!("screenshot-saved", file = path.display().to_string().as_str()))
                 .map_err(|e| tr!("screenshot-failed", error = format!("{e:#}").as_str()))
         }
@@ -2673,8 +2677,12 @@ fn screenshot(r: &mut Running) -> String {
     let Some(sc) = r.scene.as_mut() else { return String::new() };
     let size = (r.config.width, r.config.height);
     let path = paths::screenshot();
-    let (gpu, views, beside) = (&r.gpu, &mut r.views, &mut r.beside);
-    shot::render_to_png(gpu, r.format, size, &path, |view, w, h| split::render(gpu, view, w, h, sc, views, beside.as_mut())).map_or_else(
+    let (gpu, views, beside, asides) = (&r.gpu, &mut r.views, &mut r.beside, &mut r.asides);
+    let draw = |view: &wgpu::TextureView, w, h| {
+        split::render(gpu, view, w, h, sc, views, beside.as_mut());
+        asides.draw(gpu, r.format, view, (w, h));
+    };
+    shot::render_to_png(gpu, r.format, size, &path, draw).map_or_else(
         |e| tr!("screenshot-failed", error = format!("{e:#}").as_str()),
         |()| tr!("screenshot-saved", file = path.display().to_string().as_str()),
     )

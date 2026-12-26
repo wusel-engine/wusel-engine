@@ -50,6 +50,7 @@ pub(crate) fn capture(r: &mut Running, by: Option<u8>, mut home: Option<&mut Hom
     let (gpu, format) = (r.gpu.clone(), r.format);
     let rgba = crate::shot::pixels(&gpu, format, size, |view, w, h| {
         crate::draw_match(r, view);
+        super::aside::draw(r, view);
         if let Some(home) = home.as_deref_mut() {
             home.render(&gpu, view, (w, h));
         }
