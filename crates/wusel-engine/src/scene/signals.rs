@@ -145,7 +145,11 @@ impl Scene {
         self.ui.fingers = self.fingers.lay(there, self.open_land(self.ui.screen), density, crate::ui::fingers::LEAST).to_vec();
         self.ui.help_at = self.fingers.question();
         let (w, h) = self.ui.screen;
-        self.ui.script.finger = wusel_players::fingers::side(density, (w as f32, h as f32), 0.0) as f32;
+        // (also for whoever wants no buttons)
+        self.ui.script.finger = match self.touch_ui {
+            true => wusel_players::fingers::side(density, (w as f32, h as f32), 0.0) as f32,
+            false => 0.0,
+        };
     }
 
     /// A finger on the view, in the game's pixels: whether it is on one of the buttons, and which

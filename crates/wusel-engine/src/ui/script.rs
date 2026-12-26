@@ -81,7 +81,7 @@ pub struct ScriptUi {
     pub marker: Option<[i32; 2]>,
     /// The cell a lesson speaks of.
     pub world_cursor: Option<Pos>,
-    /// How wide a finger is on this screen, in pixels of the interface.
+    /// How wide a finger is on this screen, in pixels of the interface; 0 for a mouse.
     pub finger: f32,
     /// What was opened and pressed, for the lessons (`lesson.rs`).
     pub news: Vec<News>,
@@ -569,8 +569,8 @@ impl Ui {
     }
 
     /// So many times as large as in the original the letters of a lesson are.
-    fn lesson_letters(&self) -> f32 {
-        if self.touch { letters_for(self.script.finger, self.screen.0) } else { 1.0 }
+    pub(crate) fn lesson_letters(&self) -> f32 {
+        letters_for(self.script.finger, self.screen.0)
     }
 
     /// As much of the land as one sees during a lesson, beside `p`: without its text, and without

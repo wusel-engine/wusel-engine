@@ -664,5 +664,6 @@
  "Windows: matches with tribes of The Settlers III and IV on one map no longer close the program without a word.": "Windows：在同一张地图上混用《工人物语》III 和 IV 的民族时，程序不再无声无息地关闭。",
  "The Settlers IV: specialists and trades can be ordered while a building is in the middle of the picture. At the very start of a match the page showed no carriers and no tools.": "《工人物语4》：即使画面中央是建筑，也能订购专家和各行业人员。以前在对局刚开始时，该页面不显示任何搬运工和工具。",
  "In a network game everybody is told when somebody leaves and the computer plays on in their place, and when they come back. Who has paused the match and who is being waited for is told by name.": "联机对局中，有人离开并由电脑接替，或有人回来时，所有人都会收到提示。谁暂停了游戏、正在等待谁，都会显示名字。",
- "The Settlers IV: in a network game the question whether to leave no longer runs over its buttons.": "《工人物语4》：联机对局中，是否退出的提问文字不再盖住按钮。"
+ "The Settlers IV: in a network game the question whether to leave no longer runs over its buttons.": "《工人物语4》：联机对局中，是否退出的提问文字不再盖住按钮。",
+ "The Settlers IV, on phones: the arrow to a place a lesson has marked is larger, and the text of the lessons is also large without the buttons for fingers.": "《工人物语4》手机版：指向课程标记地点的箭头更大了；即使关闭触屏按钮，课程文字也会以大字显示。"
 }
