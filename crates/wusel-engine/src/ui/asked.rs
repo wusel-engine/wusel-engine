@@ -56,7 +56,7 @@ impl Ui {
         Some(UiEvent::Answer { question: s.asked.id, choice: choice as u8 })
     }
 
-    pub(super) fn draw_question(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, cache: &mut SpriteCache, batch: &mut Batch, white: &SpriteRef, bottom: f32) {
+    pub(super) fn draw_asked(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, cache: &mut SpriteCache, batch: &mut Batch, white: &SpriteRef, bottom: f32) {
         let Some(s) = self.script.asked.as_ref().filter(|s| !s.done) else { return };
         let a = s.asked.clone();
         // (the width of the tutorial's window)
