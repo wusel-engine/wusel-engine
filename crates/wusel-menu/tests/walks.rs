@@ -1888,6 +1888,24 @@ fn the_main_menu_in_the_settings() {
         d.say("opt:menu", What::Choose(3 - way));
         assert_eq!((set(&d, "menus_drawn", 1 - drawn), line(&d, "opt:menu").unwrap().1), (1, 3 - way));
     }
+    // the usual look needs no line: the others come with all options, while one is worn, or in a search
+    let mut w = world(1, 1);
+    let looks = ["original", "living", "storybook", "toybox", "village", "oak", "stone"].map(|l| Named::is(l, &format!("Look {l}"))).to_vec();
+    w.options.iter_mut().filter(|o| o.key == "menu").for_each(|o| (o.kind, o.value) = (OptKind::Choice(looks.clone()), 4));
+    let mut d = desk(w);
+    d.show("options");
+    assert_eq!((line(&d, "menu-look"), line(&d, "opt:menu").unwrap().1), (None, 0));
+    d.click("experts");
+    assert_eq!(line(&d, "menu-look").map(|l| (l.0.len(), l.1)), Some((6, 3)));
+    d.say("menu-look", What::Choose(5));
+    d.click("experts");
+    assert_eq!((set(&d, "menu", 6), line(&d, "menu-look").map(|l| l.1)), (1, Some(5)));
+    d.say("menu-look", What::Choose(3));
+    assert_eq!((set(&d, "menu", 4), line(&d, "menu-look")), (1, None));
+    d.say("search", What::Text("look oak".into()));
+    assert!(entries(&d).contains(&"menu-look".to_string()), "{:?}", entries(&d));
+    let mut d = desk(world(1, 1));
+    d.show("options");
     // a search for any of these words leads there, once
     for word in ["style of the game", "as in the original", "look stone"] {
         d.say("search", What::Text(word.into()));

@@ -547,13 +547,20 @@ impl Menu {
         }
     }
 
+    /// The looks besides the usual one are for whoever looks for them: with all options, in a search,
+    /// or while one of them is worn.
+    fn shows_looks(&self, value: i32) -> bool {
+        let usual = wusel_options::find("menu").map_or(1, |o| o.presets[wusel_options::RECOMMENDED]);
+        self.at.options.experts || !self.at.options.text.is_empty() || value != usual
+    }
+
     /// Its lines: whose it is, and for ours what it looks like.
     fn menu_lines(&self, o: &Opt) -> Vec<Entry> {
         let (value, at) = (self.option_value(o), self.menu_way(o));
         let names = self.menu_ways().iter().map(|n| n.as_str().into()).collect();
         let whose = Entry { value: Value::Choice { names, at }, ..self.option_entry(o, value) };
         let looks: Vec<Rc<str>> = if let OptKind::Choice(all) = &o.kind { all.iter().skip(1).map(|c| self.text(&c.text).into()).collect() } else { Vec::new() };
-        let look = (value > 0 && looks.len() > 1).then(|| {
+        let look = (value > 0 && looks.len() > 1 && self.shows_looks(value)).then(|| {
             let what = Value::Choice { names: looks, at: value as usize - 1 };
             Entry { off: whose.off, ..Entry::new(self.id("menu-look"), &self.t("options-look"), &self.t("options-look-help"), what) }
         });
