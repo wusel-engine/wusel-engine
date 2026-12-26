@@ -324,6 +324,11 @@ fn buttons(l: &Items, low: bool) -> Node {
     column(kids).gap(10.0)
 }
 
+/// Side by side, none of them higher than its name.
+fn in_a_line(l: &Items) -> Node {
+    turning(l.items.iter().map(|i| button(i, true).least(200.0, 0.0)).collect()).gap(12.0)
+}
+
 fn story(title: &Rc<str>, text: &Rc<str>, pic: Option<wusel_ui::draw::Pic>, high: f32) -> Node {
     let mut kids: Vec<Node> = pic.map(|p| picture(p, 420.0, high).wide()).into_iter().collect();
     kids.push(head(title).lines(2));
@@ -587,8 +592,14 @@ fn centre(p: &Part, page: &Page, room: &Room) -> Node {
         }
         Body::Items(l) => lines(l),
         Body::People(t) => scroll(page.id.at(3), skin::people(t).height(Len::Fit)),
-        // (without the name of the page, the buttons below it and the line about them)
-        Body::Own(f) if page.is_broad() => f(&Room { h: room.h - if room.h < 820.0 { 150.0 } else { 220.0 }, ..*room }),
+        Body::Own(f) if page.is_broad() => {
+            // without the name of the page above it, and the buttons below
+            let low = room.h < 820.0;
+            let line = room.finger.max(if low { 50.0 } else { 60.0 });
+            let head = if is_inside(page) { 48.0 } else { line + if low { 36.0 } else { 110.0 } };
+            let foot = if page.part("act").is_some() { line + if low { 12.0 } else { 24.0 } } else { 0.0 };
+            f(&Room { h: room.h - head - foot, ..*room })
+        }
         b => skin::part(b, room),
     }
 }
@@ -805,6 +816,10 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<
         // the line about the buttons lies beside the corner, not under it
         if let (Some(_), Len::Units(h), false) = (corner, all.h, below || low || page.hints.is_empty()) {
             all.h = Len::Units((h - 54.0).max(0.0));
+        }
+        // (what is as wide as the page needs its height)
+        if let (true, true, Body::Items(l)) = (below, page.is_broad(), &a.body) {
+            all = in_a_line(l);
         }
         if below { foot.push(all) } else { beside.push(all) }
     }

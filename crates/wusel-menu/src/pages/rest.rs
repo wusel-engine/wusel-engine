@@ -346,7 +346,6 @@ impl Menu {
                 }
             }
             ("result", "start") => self.open(ui, "start"),
-            ("result", "close") => self.back(ui),
             ("result", "away") => self.out(Out::Ended { leave: true }),
             _ => {}
         }

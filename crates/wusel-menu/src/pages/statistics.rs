@@ -26,7 +26,7 @@ const CURVES: usize = 8;
 /// Height, in units, of the tabs above the curves with their gaps …
 const TABS: f32 = 84.0;
 /// … and of curves that can be read.
-const LOWEST: f32 = 290.0;
+const LOWEST: f32 = 240.0;
 /// Where the table and the curves have room beside each other: so wide and so high.
 const BESIDE: (f32, f32) = (1150.0, 390.0);
 /// Height of a line of the table, in units.
@@ -144,8 +144,8 @@ impl Board {
             return row(vec![self.table().width(Len::Fill(1.0)).tall(), curves.width(Len::Fill(1.2)).tall()]).align(Align::Stretch, Align::Start).gap(28.0).fill();
         }
         // (of a large crowd some of it: the rest can be moved there)
-        let most = (room.h - TABS - LOWEST).min(whole).max(260.0);
-        let table = self.table().height(Len::Fit).most(0.0, most);
+        let most = (room.h - TABS - LOWEST).max(260.0).min(whole);
+        let table = self.table().height(Len::Units(most));
         column(vec![table, line, c.arrange(self.chart)]).gap(14.0).fill()
     }
 
@@ -259,13 +259,12 @@ impl Menu {
                 act.push(if act.is_empty() { self.main(name, key, sign) } else { self.small(name, key, sign) });
             }
         };
-        if r.running {
-            add(true, "close", "back", None);
-        } else if let Some(e) = &self.world.ended {
+        if let Some(e) = &self.world.ended {
             // (over the match itself; the next mission is behind it)
             add(true, "away", if e.mission { "to-campaign" } else { "to-start" }, None);
             add(true, "stay", if r.won == Some(true) { "play-on" } else { "look-on" }, None);
-        } else {
+        } else if !r.running {
+            // (from a running match the way back is all there is)
             add(r.next, "next", "next-mission", Some(Sign::Right));
             add(r.again, "again", "again", None);
             add(true, "start", "to-start", None);
@@ -276,7 +275,10 @@ impl Menu {
             act.push(Item { name: from.into(), ..self.small("rewatch", "watch-replay", Some(Sign::Play)) });
         }
         let first = act.first().map_or(Id::NONE, |i| i.id);
-        p.with("act", Body::Items(Items::new("result-act", act))).first(first).hint(Action::Confirm, &self.t("hint-choose"))
+        if !act.is_empty() {
+            p = p.with("act", Body::Items(Items::new("result-act", act)));
+        }
+        p.first(first).hint(Action::Confirm, &self.t("hint-choose"))
     }
 
     /// From when somebody wants to see the match again: a moment they chose, or a minute before it
