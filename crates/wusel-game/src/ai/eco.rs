@@ -2488,14 +2488,17 @@ impl EcoAi {
             }
             b::BARRACKS if built && !c.done => {
                 c.done = true;
-                g.ai_cmd(
-                    player,
-                    Command::RecruitOrder {
-                        id: c.id,
-                        slot: 0,
-                        delta: 2,
-                    },
-                );
+                // (each of the three levels orders its own soldiers: `MilAi::levels`)
+                if !pa.has_ways_of_its_own(g) {
+                    g.ai_cmd(
+                        player,
+                        Command::RecruitOrder {
+                            id: c.id,
+                            slot: 0,
+                            delta: 2,
+                        },
+                    );
+                }
             }
             b::VINEYARD | b::TEQUILA | b::MEAD | b::BREWERY | b::DISTILLERY => {
                 if self.count_all(pa, b::SMALLTEMPLE) == 0 {
