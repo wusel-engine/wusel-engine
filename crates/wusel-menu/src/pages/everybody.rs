@@ -132,8 +132,11 @@ impl Menu {
 
     /// Every place that is still open gets one.
     pub(crate) fn fill_all(&mut self) {
-        let Some(c) = self.world.setup.as_ref().filter(|_| self.all_open()).and_then(|s| self.computer_of_all(s)) else { return };
-        self.at.free.by_hand.clear();
+        let Some(s) = self.world.setup.as_ref().filter(|_| self.all_open()) else { return };
+        let Some(c) = self.computer_of_all(s) else { return };
+        // (whom somebody has chosen stays as he is)
+        let chosen = s.computer_places();
+        self.at.free.by_hand.retain(|n| chosen.contains(n));
         self.change(|s| _ = s.fill(&c));
     }
 
