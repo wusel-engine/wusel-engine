@@ -540,8 +540,10 @@ impl Menu {
         };
         // (over a match also those of other games: their heading says so)
         let only = self.world.alone().map_or("", tag);
-        let hits = self.world.options.iter().filter(|x| self.fits_game(x, only) && !self.left_out(x)).filter(hit);
-        let mut all = self.at_places(hits, |o| self.place_of(o), |o| vec![self.line_of(o)]);
+        let mut hits: Vec<&Opt> = self.world.options.iter().filter(|x| self.fits_game(x, only) && !self.left_out(x)).filter(hit).collect();
+        // (those that are called like this come before those that only speak of it)
+        hits.sort_by_key(|x| !Menu::fits(text, &[&self.option_name(x)]));
+        let mut all = self.at_places(hits.into_iter(), |o| self.place_of(o), |o| vec![self.line_of(o)]);
         let mut more: Vec<Entry> = [self.keys_entry()].into_iter().chain(self.where_it_lives()).chain(self.first_day_entry()).collect();
         more.retain(|e| Menu::fits(text, &[&e.name, &e.help]));
         self.in_general(&mut all, more);

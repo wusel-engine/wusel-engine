@@ -1014,6 +1014,11 @@ fn a_few_options_and_all_of_them() {
     // a search goes through everything and says where it is
     d.say("search", What::Text("shadows".into()));
     assert_eq!((entries(&d), chosen_tab(&d)), (vec!["head:General".to_string(), "opt:shadows".into()], ("Found".into(), 5)));
+    // what is called like the word comes before what only speaks of it ("Hidden places", "Choose on the land")
+    d.say("search", What::Text("place".into()));
+    let found = entries(&d);
+    let at = |name: &str| found.iter().position(|e| e == name).unwrap_or_else(|| panic!("{name} not in {found:?}"));
+    assert!(at("opt:start_secret") < at("opt:start_choose"), "{found:?}");
     // nothing on the page moves while somebody types, whatever is found
     let before = slots(&d);
     d.say("search", What::Text("zzzz".into()));
