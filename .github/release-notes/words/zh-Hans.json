@@ -590,6 +590,9 @@
  "The Settlers IV: the page before a lesson says what that lesson is about, no longer what the first one is about.": "《工人物语4》：每一课之前的页面现在说明的是该课的内容，而不再是第一课的内容。",
  "“Next mission” goes on with the lesson after the one you have just finished, no longer with the first one that you left out.": "“下一个任务”现在会接着您刚完成的那一课继续，而不再回到您跳过的第一课。",
  "The Settlers IV: the tenth lesson can be played to its end: the weaponsmith makes the axes you order even if swords and bows already fill the house.": "《工人物语4》：第十课现在可以玩到最后：即使房子里已经堆满了剑和弓，武器匠也会制作你订购的斧头。",
+ "Savegames are sorted by map, as in folders: during a match the page opens with those of its map and lists the others beside them, and in the menu the maps come first. It uses the whole window now. Every savegame stays where it is; \"Savegames by map\" in the settings turns this off.": "存档像文件夹一样按地图整理：对局中页面直接打开当前地图的存档，旁边列出其他地图；菜单里先显示地图。页面现在使用整个窗口。所有存档都留在原处；可在设置中用“按地图整理存档”关闭。",
+ "The build for Warpzone and the one without it show each other's savegames in one list, with a mark. Loading only reads them and what you save goes to your own; every savegame stays where it is. \"Savegames of all builds\" in the settings turns this off.": "Warpzone 版本和不含 Warpzone 的版本现在把双方的存档显示在同一个列表里，并加以标注。读取时不会改动它们，新的存档保存在你自己的存档里；每个存档都留在原处。可在设置中用“显示所有版本的存档”关闭。",
+ "Menus in the look of the original games: on a Steam Deck, a handheld or a television the rules of a match with others no longer stick out of the screen.": "原版游戏外观的菜单：在 Steam Deck、掌机或电视上，多人对局的规则不再超出屏幕。",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "引擎内部的小修复和改进，这次没有新内容可看。",
  "Small fixes and improvements.": "小修复和改进。",
  "0.4.357": [
