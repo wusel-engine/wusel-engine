@@ -4,7 +4,7 @@
 //!
 //! Every option is made with [`local`], [`personal`] or [`rule`]: a new one has to be put in
 //! one of them. When in doubt, `rule`. The three numbers at the end are its
-//! values in Vanilla (always 0, the original), Vanilla+ and Recommended; what
+//! values in Vanilla (always 0, the original), Classic and Modern; what
 //! these presets stand for is in `AGENTS.md`.
 //!
 //! An option names the games in which it does something; what belongs to the

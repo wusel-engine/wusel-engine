@@ -89,7 +89,7 @@ fn todays_files() {
         assert_eq!(value(&p, key), v.as_i64().unwrap() as i32, "{key}");
     }
     assert!(report.unknown.is_empty() && report.limited.is_empty());
-    // (made from Recommended before there was an order of the transports)
+    // (made from Modern before there was an order of the transports)
     assert_eq!(value(&p, "transport_order"), 1);
     // what is new is as in the preset it was made from
     assert!(report.missing.contains(&"tool_ordering") && value(&p, "tool_ordering") == 1);
@@ -268,6 +268,28 @@ fn text_and_back() {
     }
 }
 
+/// Players read Classic and Modern. Files, codes and savegames keep the names they always had, and what
+/// somebody writes by hand may have either.
+#[test]
+fn both_names_of_a_preset() {
+    assert_eq!(BUILTIN, ["vanilla", "vanilla-plus", "recommended"], "these are in files: they stay");
+    let f = Folder::new("names");
+    for (n, shown) in ["Strict-Vanilla", "Classic", "Modern"].into_iter().enumerate() {
+        for name in [BUILTIN[n], shown, &shown.to_lowercase()] {
+            assert_eq!(f.0.load(name).map(|p| p.id), Some(BUILTIN[n].to_string()), "{name}");
+            let code = encode(Kind::Preset, "0.6.0", &json!({ "name": "By hand", "base": name, "values": {} }));
+            assert_eq!(from_text(&code).unwrap().0.base, n, "{name}");
+        }
+        // what others get can be read by every release
+        let code = Preset::own("For a friend", n).to_text("0.6.0");
+        assert_eq!(wusel_share::find(&code).unwrap().data["base"], BUILTIN[n]);
+    }
+    assert!(f.0.load("nothing").is_none());
+    // somebody's own may be called like that
+    let own = f.0.add(Preset::own("Classic", RECOMMENDED)).unwrap();
+    assert_eq!((f.0.load(&own.id).unwrap().custom, f.0.load("classic").unwrap().custom), (true, false));
+}
+
 /// What a code does not mention came later.
 #[test]
 fn missing_entries() {
@@ -380,7 +402,7 @@ fn fits_into_a_message() {
     });
     p.set_numbers(Game::S4, Changes(names.collect()));
     let numbers = sizes(&p);
-    println!("characters: {plain} as Recommended, {options} with 30 options changed, {numbers} with 60 numbers too");
+    println!("characters: {plain} as Modern, {options} with 30 options changed, {numbers} with 60 numbers too");
     // the message's limit is 2000 characters; every option takes about 20 of them
     assert!(plain < 1500 && options < 1600 && numbers < 2000, "{plain} {options} {numbers}");
     let (q, report) = from_text(&p.to_text("0.3.700")).unwrap();

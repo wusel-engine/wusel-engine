@@ -172,9 +172,9 @@ handhelds, and environment variables that name a folder.
 
 - Every tribe, campaign and mission of Settlers I to IV with **the interface you know**, the
   computer players, random maps and map scripts.
-- **How close to the original is your choice**: *Vanilla* is as close as possible, *Vanilla+* adds
-  obvious conveniences and repairs faults, *Recommended* a little more. Every addition can be
-  switched on or off on its own.
+- **How close to the original is your choice**: *Classic* plays like it, with obvious
+  conveniences and repaired faults, *Modern* goes a little further. Every addition can be switched
+  on or off on its own, and one switch makes everything exactly as in the original.
 - **One menu for all games**, for mouse, touch and controller: a village in which every house is a
   part of the game. There are five more looks of ours, or take **the original menus** of your games.
 

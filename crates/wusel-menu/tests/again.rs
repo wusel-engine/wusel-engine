@@ -70,7 +70,7 @@ fn arranged() -> Desk {
     d.say(&row, What::Press);
     d.say("take", What::Press);
     assert_eq!(d.menu.page(), "free");
-    change(&mut d, &[("goods", What::Choose(2)), ("opt:carriers", What::Switch(false)), ("rules-preset", What::Choose(0)), ("opt:settlers", What::Slide(9000.0))]);
+    change(&mut d, &[("rules-preset", What::Press), ("preset:vanilla", What::Press), ("goods", What::Choose(2)), ("opt:settlers", What::Slide(9000.0))]);
     d.say("who:4", What::Press);
     let closed = Event { seat: 0, page: "seat".into(), id: "closed".into(), index: 0, what: What::Press };
     d.menu.event(&mut d.ui, &closed);
@@ -424,7 +424,7 @@ fn goods_at_the_start() {
     };
     let preset = |d: &mut Desk, id: &str| {
         d.say("rules-preset", What::Press);
-        // (Vanilla+ is not among the few that are there at once)
+        // (Vanilla is not among the few that are there at once)
         d.say("all-presets", What::Press);
         d.say(&format!("preset:{id}"), What::Press);
         assert_eq!((d.menu.page(), &*setup(d).called.id), ("free", id));

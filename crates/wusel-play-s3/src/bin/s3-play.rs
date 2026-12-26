@@ -187,8 +187,8 @@ fn args() -> Result<Args> {
             "--preset" => {
                 a.options = match value()?.as_str() {
                     "vanilla" => Options::vanilla(),
-                    "plus" => Options::vanilla_plus(),
-                    "recommended" => Options::recommended(),
+                    "plus" | "vanilla-plus" | "classic" => Options::vanilla_plus(),
+                    "recommended" | "modern" => Options::recommended(),
                     other => bail!("no such preset: {other}"),
                 }
             }
