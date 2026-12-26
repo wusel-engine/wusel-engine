@@ -291,11 +291,15 @@ fn say() -> Say {
 
 /// Everything that is drawn like this has the same fonts.
 fn fonts() -> Fonts {
-    let mut f = Fonts::default();
-    f.add("regular", &include_bytes!("../../../../assets/fonts/LiberationSans-Regular.ttf")[..]);
-    f.add("bold", &include_bytes!("../../../../assets/fonts/LiberationSans-Bold.ttf")[..]);
-    f.add("chinese", &include_bytes!("../../../../assets/fonts/NotoSansSC-Subset.otf")[..]);
-    f
+    // (once: letters that some pages have read are there for the next ones)
+    thread_local!(static ALL: Fonts = {
+        let mut f = Fonts::default();
+        f.add("regular", &include_bytes!("../../../../assets/fonts/LiberationSans-Regular.ttf")[..]);
+        f.add("bold", &include_bytes!("../../../../assets/fonts/LiberationSans-Bold.ttf")[..]);
+        f.add("chinese", &include_bytes!("../../../../assets/fonts/NotoSansSC-Subset.otf")[..]);
+        f
+    });
+    ALL.with(Fonts::clone)
 }
 
 /// How much larger the values of `menu_size` make everything.
@@ -338,9 +342,15 @@ pub struct Prepared {
     pictures: drawn::Drawn,
     /// Made there, too.
     paint: Option<Renderer>,
+    /// Only for a small window: no first page, and no maps.
+    small: bool,
 }
 
 impl Prepared {
+    fn small(self) -> Self {
+        Self { small: true, ..self }
+    }
+
     /// With what draws the pages, for whoever has no time for that later.
     fn with_paint(self, gpu: &Gpu, format: wgpu::TextureFormat) -> Self {
         Self { paint: Some(Renderer::new(&gpu.device, format)), ..self }
@@ -385,7 +395,7 @@ impl Home {
         let (pictures, drawn) = pictures.unwrap_or_default();
         log::info!("the menu is prepared after {:?}, its pictures after {drawn:?}", begun.elapsed());
         world.only = look.0.only(under);
-        Prepared { world, look, under, pictures, paint: None }
+        Prepared { world, look, under, pictures, paint: None, small: false }
     }
 
     /// What the pages with the options need. (The numbers of buildings and units belong to
@@ -488,7 +498,7 @@ impl Home {
             fresh: Default::default(),
             opened: Some(std::time::Instant::now()),
             noise: None,
-            maps: MapList::start(maps_to_read()),
+            maps: if ready.small { MapList::none() } else { MapList::start(maps_to_read()) },
             rooms: Rooms::default(),
             browser: None,
             map: None,
@@ -549,10 +559,15 @@ impl Home {
             home.ui.picture(pic, i.w as f32, i.h as f32);
             home.paint.set(&gpu.device, &gpu.queue, pic, i.w, i.h, &i.rgba);
         }
-        let first = home.first_page();
-        home.menu.open(&mut home.ui, first);
-        home.fit();
-        home.release_came_back();
+        if ready.small {
+            home.menu.begin_unseen();
+            home.fit();
+        } else {
+            let first = home.first_page();
+            home.menu.open(&mut home.ui, first);
+            home.fit();
+            home.release_came_back();
+        }
         if window {
             home.wake();
         }

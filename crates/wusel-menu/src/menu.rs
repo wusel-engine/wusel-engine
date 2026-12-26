@@ -338,7 +338,7 @@ impl Menu {
             self.returned();
             return self.refresh(ui);
         }
-        if let Some(under) = self.stack.last() {
+        if let Some(under) = self.stack.last().filter(|k| ui.is_open(**k)) {
             // what is seen while it goes is as new as what comes
             let page = self.build(under);
             ui.set(*under, page);
@@ -362,6 +362,11 @@ impl Menu {
     pub fn insert(&mut self, ui: &mut Ui, page: Box<dyn Insert>) {
         self.insert = Some(page);
         self.open(ui, "mind");
+    }
+
+    /// The start page is below what opens next, but nobody will see it: it is not even made.
+    pub fn begin_unseen(&mut self) {
+        self.stack = vec!["start"];
     }
 
     /// Back to the start page, from anywhere.
