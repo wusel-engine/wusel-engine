@@ -234,6 +234,7 @@ fn shared_or_personal() {
         "many_houses",
         "take_back",
         "unit_finder",
+        "wounded_share",
         // the message about it leads there
         "attack_marks",
         // allies could tell each other in the chat

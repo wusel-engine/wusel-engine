@@ -50,6 +50,16 @@ pub(crate) fn on() -> bool {
     crate::options::on("unit_finder")
 }
 
+/// Whether somebody with so much of their health is one of the badly wounded: with less than half of
+/// it, or as much as the player says (option `wounded_share`).
+pub(super) fn is_wounded(hp: i64, max: i64) -> bool {
+    let share = match crate::options::value("wounded_share") {
+        0 => 50,
+        n => i64::from(n),
+    };
+    hp < max * share / 100
+}
+
 /// Whether the page means this one of the player's when it looks for `what`.
 pub(crate) fn is(e: &Entity, what: u16) -> bool {
     match &e.kind {
@@ -228,6 +238,15 @@ pub(super) fn is_of(e: &Entity, trades: &[u16]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn half_of_it_if_nobody_says_more() {
+        crate::options::EVERY.set(Some(0));
+        assert_eq!([(37, 75), (36, 75), (50, 100), (49, 100)].map(|(hp, max)| is_wounded(hp, max)), [false, true, false, true]);
+        crate::options::EVERY.set(Some(90));
+        assert_eq!([90, 89].map(|hp| is_wounded(hp, 100)), [false, true]);
+        crate::options::EVERY.set(None);
+    }
 
     #[test]
     fn one_after_the_other_and_round_again() {

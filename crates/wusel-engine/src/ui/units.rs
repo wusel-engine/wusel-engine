@@ -5,7 +5,7 @@
 //! in code but the DAT has no control for (ammunition, states) are
 //! owner-drawn lines (`Extra`).
 
-use super::finder::is_of;
+use super::finder::{is_of, is_wounded};
 use super::plate::Look;
 use super::sidebars::GROUPS;
 use super::{Extra, Local, Ui, UiEvent, labels_below};
@@ -219,7 +219,7 @@ impl Ui {
             x.0 += 1;
             x.1 += hp;
             x.2 += max;
-            if hp < max / 2 {
+            if is_wounded(hp, max) {
                 self.snap.wounded.push(id);
             }
             lines.push((s.stype, self.specialist_state(g, id, s.stype, s.carrying), id));

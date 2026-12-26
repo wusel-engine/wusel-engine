@@ -1,7 +1,7 @@
 //! Military panels: selected units (45), military buildings (16) and the
 //! barracks' recruitment bar (48).
 
-use super::finder::is_of;
+use super::finder::{is_of, is_wounded};
 use super::sidebars::{Columns, GROUPS, SPELLS, columns};
 use super::{Context, Ui, UiEvent, guise::Shown, label_right, labels_below};
 use wusel_formats::guidat::Control;
@@ -92,7 +92,7 @@ impl Ui {
             x.1 += hp;
             x.2 += max;
             self.snap.units_pos.push((id, e.pos));
-            if hp < max / 2 {
+            if is_wounded(hp, max) {
                 self.snap.wounded.push(id);
             }
         }
