@@ -498,7 +498,6 @@ fn arranged(page: &Page, room: &Room, theme: &Theme, apart: Option<&mut Option<N
     let roomy = match &*page.kind {
         "campaigns" if wide => journey::campaigns(page, &mut parts, &within, theme),
         "campaign" if wide => journey::campaign(page, &mut parts, &within, theme),
-        "maps" if wide => journey::maps(page, &mut parts, &within),
         "briefing" => journey::briefing(page, &mut parts, &within, theme),
         _ => None,
     };
