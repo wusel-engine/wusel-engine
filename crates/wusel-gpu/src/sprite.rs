@@ -500,6 +500,8 @@ impl Batch {
 
 pub struct SpritePipeline {
     pipeline: wgpu::RenderPipeline,
+    /// For pictures that are enlarged by any factor.
+    even: bool,
     globals: wgpu::Buffer,
     globals_bind: wgpu::BindGroup,
     instances: Option<wgpu::Buffer>,
@@ -507,6 +509,20 @@ pub struct SpritePipeline {
 
 impl SpritePipeline {
     pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat, atlas: &Atlas) -> Self {
+        Self::with(device, format, atlas, false)
+    }
+
+    /// For an interface that is drawn larger than its pictures are: all their pixels get the same
+    /// size, whatever the factor.
+    pub fn even(device: &wgpu::Device, format: wgpu::TextureFormat, atlas: &Atlas) -> Self {
+        Self::with(device, format, atlas, true)
+    }
+
+    pub fn is_even(&self) -> bool {
+        self.even
+    }
+
+    fn with(device: &wgpu::Device, format: wgpu::TextureFormat, atlas: &Atlas, even: bool) -> Self {
         let shader = device.create_shader_module(match atlas.fine {
             Some(_) => wgpu::include_wgsl!("fine.wgsl"),
             None => wgpu::include_wgsl!("sprite.wgsl"),
@@ -560,7 +576,7 @@ impl SpritePipeline {
             },
             fragment: Some(wgpu::FragmentState {
                 module: &shader,
-                entry_point: Some("fs"),
+                entry_point: Some(if even { "fs_even" } else { "fs" }),
                 compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState {
                     format,
@@ -576,6 +592,7 @@ impl SpritePipeline {
         });
         Self {
             pipeline,
+            even,
             globals,
             globals_bind,
             instances: None,
@@ -654,8 +671,67 @@ fn runs(pages: impl Iterator<Item = u32>) -> Vec<(u32, std::ops::Range<u32>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gpu::Gpu;
 
     const N: u32 = NO_PAGE;
+
+    /// A picture of eight white and black columns, each enlarged `k` times: how light each column of
+    /// the screen is.
+    fn enlarged(k: f32, even: bool) -> Option<Vec<u8>> {
+        let gpu = Gpu::new(None, Gpu::instance(None)).ok()?;
+        let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+        let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+        std::fs::create_dir_all(&dir).ok()?;
+        let path = dir.join(format!("enlarged-{k}-{even}.png"));
+        let size = ((8.0 * k) as u32, 4);
+        crate::shot::render_to_png(&gpu, format, size, &path, |frame, w, h| {
+            let mut atlas = Atlas::new(&gpu.device);
+            let rgba: Vec<u8> = (0..32).flat_map(|i| [if i % 2 == 0 { 255 } else { 0 }; 3].into_iter().chain([255])).collect();
+            // (a neighbour that must not be seen)
+            atlas.add(&gpu.device, &gpu.queue, 8, 4, &[255; 128], [0.0; 2]);
+            let sprite = atlas.add(&gpu.device, &gpu.queue, 8, 4, &rgba, [0.0; 2]);
+            let mut pipe = if even { SpritePipeline::even } else { SpritePipeline::new }(&gpu.device, format, &atlas);
+            let mut batch = Batch::default();
+            batch.push(&sprite, [0.0; 2], [255; 4]);
+            let view = crate::camera::Camera { center: [w as f32 / k / 2.0, h as f32 / k / 2.0], zoom: k }.matrix(w, h);
+            pipe.prepare(&gpu.device, &gpu.queue, &batch, view);
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            {
+                let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: None,
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: frame,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                    })],
+                    ..Default::default()
+                });
+                pipe.draw(&mut pass, &atlas, &batch);
+            }
+            gpu.queue.submit([enc.finish()]);
+        })
+        .unwrap();
+        let mut reader = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(&path).ok()?)).read_info().ok()?;
+        let mut all = vec![0; reader.output_buffer_size()];
+        reader.next_frame(&mut all).ok()?;
+        Some(all[..4 * size.0 as usize].chunks(4).map(|p| p[0]).collect())
+    }
+
+    #[test]
+    fn enlarged_pixels_are_all_as_large() {
+        let (Some(once), Some(twice), Some(more)) = (enlarged(1.0, true), enlarged(2.0, true), enlarged(1.5, true)) else {
+            eprintln!("no graphics adapter: skipped");
+            return;
+        };
+        // whole numbers as without it
+        assert_eq!(Some(once), enlarged(1.0, false));
+        assert_eq!(Some(twice), enlarged(2.0, false));
+        // one and a half: a whole pixel, and one that is shared with the neighbour
+        let half = more[1];
+        assert!((180..195).contains(&half), "half of the light: {more:?}");
+        assert_eq!(more, [255, half, 0].repeat(4), "{more:?}");
+    }
 
     #[test]
     fn finer_pictures_do_not_split_draw_calls() {

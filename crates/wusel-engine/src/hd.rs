@@ -28,6 +28,7 @@ use wusel_gpu::fine::{Fine, FineStore, Finer, Form, InFiles, LEVELS, Maker, Pict
 use wusel_gpu::sprite::{NO_PAGE, SpriteRef};
 use wusel_looks::s4::pictures::large;
 use wusel_match::{GameId, files};
+use wusel_ui::text::Quickly;
 
 /// Bytes put on the card in one frame.
 const UPLOAD: usize = 4 << 20;
@@ -94,6 +95,18 @@ pub fn folder() -> Option<&'static HdFolder> {
 /// The same, also if they are switched off.
 pub fn there() -> Option<&'static HdFolder> {
     place().there(installs)
+}
+
+/// One of their pointers for the mouse. For a while copies of the pack were made without them:
+/// then those of where it is from, or of any other one that is here.
+pub fn pointer(name: &str) -> Option<wusel_formats::exe::Cursor> {
+    let used = folder()?;
+    used.pointer(name).or_else(|| {
+        let handed = place().handed.clone();
+        let origin = wusel_files::carry::origin(&used.root).map(|o| o.from);
+        let others = origin.into_iter().chain(handed).filter_map(|f| HdFolder::at(&f));
+        others.chain(installs().iter().filter_map(|f| HdFolder::find(f))).find_map(|f| f.pointer(name))
+    })
 }
 
 /// Folders of the player with HD graphics, and whether any are to be seen; a
@@ -231,7 +244,7 @@ enum Found {
 pub struct Hd {
     shared: Arc<Shared>,
     results: Receiver<Done>,
-    states: HashMap<Key, State>,
+    states: HashMap<Key, State, Quickly>,
     /// Asked for since the last update, in that order.
     missing: Vec<Job>,
     asked: HashSet<Key>,
@@ -241,7 +254,7 @@ pub struct Hd {
     taken: HashSet<Key>,
     arrived: VecDeque<Done>,
     /// First pictures of each set's animations.
-    starts: HashMap<u32, Vec<u32>>,
+    starts: HashMap<u32, Vec<u32>, Quickly>,
     /// `None`: off. Else whether full pictures are wanted.
     full: Option<bool>,
 }
@@ -273,13 +286,13 @@ impl Hd {
         Some(Self {
             shared,
             results,
-            states: HashMap::new(),
+            states: HashMap::default(),
             missing: Vec::new(),
             asked: HashSet::new(),
             offered: HashSet::new(),
             taken: HashSet::new(),
             arrived: VecDeque::new(),
-            starts: HashMap::new(),
+            starts: HashMap::default(),
             full: Some(false),
         })
     }

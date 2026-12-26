@@ -86,6 +86,7 @@ fn shared_or_personal() {
         "archers_retreat",
         "leader_for_all",
         "signs_stay",
+        "sign_room",
         "cheats",
         "blow_counts",
         "trade_both_ways",
@@ -164,6 +165,8 @@ fn shared_or_personal() {
         "keys",
         "wasd_scroll",
         "game_speed",
+        // only for whoever plays alone; it is told to nobody as a match won
+        "turn_back",
         "after_match",
         "cheats_ask",
         "split_screen",
@@ -215,6 +218,7 @@ fn shared_or_personal() {
         "ranges",
         // the original shows it to anybody who sets it
         "work_area",
+        "healer_area",
         // the message about it leads there
         "attack_marks",
         // allies could tell each other in the chat
@@ -233,6 +237,7 @@ fn shared_or_personal() {
         "near_work",
         "map_marks",
         "panel_map",
+        "panel_size",
         "large_map",
         // (who is in the fog stays there)
         "live_map",
@@ -255,6 +260,7 @@ fn shared_or_personal() {
         "button_hints",
         "rumble",
         "stereo_effects",
+        "few_equal_sounds",
     ];
     for o in OPTIONS.iter().filter(|o| o.in_presets()) {
         let want = if matches!(o.cat, Category::Economy | Category::Military) || rule.contains(&o.key) {

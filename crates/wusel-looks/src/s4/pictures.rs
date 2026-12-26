@@ -237,7 +237,10 @@ pub fn load(files: &Files, id: PictureId) -> Option<Image> {
     }
     let set = files.set(picture.set)?;
     let decode = |number: u32, player: usize| {
-        let i = set.gfx.image_for(number as usize, player).ok()?;
+        let mut i = set.gfx.image_for(number as usize, player).ok()?;
+        if set.gfx.is_smooth() {
+            i.mixed_as_light();
+        }
         let origin = [i.left, i.top];
         Some(Image { width: i.width, height: i.height, origin, rgba: i.rgba, player: None })
     };

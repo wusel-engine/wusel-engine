@@ -794,7 +794,9 @@ impl Build<'_> {
         let options = p.parts.iter().any(|x| matches!(x.body, Body::Options(_)));
         // (a picture beside the names, as tribes have it, needs room of its own)
         let drawn = p.parts.iter().any(|x| matches!(&x.body, Body::Items(l) if l.items.iter().any(|i| i.pic.is_some() && !i.badge.is_empty())));
-        let (least, wide): (f32, f32) = if short { (if drawn { 560.0 } else { 420.0 }, 620.0) } else { (if options { 860.0 } else { 560.0 }, 1000.0) };
+        // (a short list is as wide as its longest name with the sign behind it)
+        let names = p.parts.iter().filter_map(|x| if let Body::Items(l) = &x.body { l.items.iter().map(|i| self.text_w(&i.name)).reduce(f32::max) } else { None }).fold(0.0, f32::max);
+        let (least, wide): (f32, f32) = if short { ((names + 190.0).clamp(if drawn { 560.0 } else { 420.0 }, 620.0), 620.0) } else { (if options { 860.0 } else { 560.0 }, 1000.0) };
         let look = self.skin.theme.look(Plate::Sheet);
         let mut taken = 2.0 * look.pad_y + look.depth + 24.0;
         let inner = least.min(self.w - 80.0) - 2.0 * look.pad_x;

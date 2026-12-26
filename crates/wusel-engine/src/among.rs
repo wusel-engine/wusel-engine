@@ -175,7 +175,7 @@ impl Guests {
             speaker.world(own3::HERE, own3::world(false));
             speaker
         });
-        let levels = Levels { master: l.master, effects: l.fx, music: 0, stereo: crate::options::on("stereo_effects"), ..Default::default() };
+        let levels = Levels { master: l.master, effects: l.fx, music: 0, work: l.work, stereo: crate::options::on("stereo_effects"), ..Default::default() };
         if speaker.settings() != levels {
             speaker.set_settings(levels);
         }
@@ -374,6 +374,16 @@ impl Backdrop {
         let Some(game) = m.s4() else { return };
         for view in &mut self.views {
             view.scene.mil.on_tick(game, view.scene.player);
+        }
+    }
+
+    /// The match is at another time now.
+    pub fn jump(&mut self, m: &Match) {
+        let Some(game) = m.s4() else { return };
+        for view in &mut self.views {
+            view.scene.mil.jump(game, view.scene.player);
+            view.scene.forget();
+            view.sight = Sight::default();
         }
     }
 

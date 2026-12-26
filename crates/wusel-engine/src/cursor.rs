@@ -279,6 +279,8 @@ const DRAGGED: (u32, (u32, u32)) = (115, (8, 8));
 pub struct Cursors {
     /// The installations whose pointers these are.
     folders: HashMap<GameId, PathBuf>,
+    /// The same for the HD graphics.
+    hd: Option<PathBuf>,
     pictures: HashMap<Shown, Picture>,
     /// Those that the system has, by their size.
     system: HashMap<(Shown, u32), CustomCursor>,
@@ -323,8 +325,21 @@ impl Cursors {
         self.folders.insert(game, folder);
     }
 
+    /// The player has handed over other HD graphics: pointers they did not have before may be there.
+    fn look_at_hd(&mut self) {
+        let now = crate::hd::folder().map(|f| f.root.as_path());
+        if now != self.hd.as_deref() {
+            self.hd = now.map(Path::to_owned);
+            let theirs = |s: &Shown| matches!(s, Shown::Hd(_));
+            self.system.retain(|(s, _), _| !theirs(s));
+            self.people.retain(|p| !theirs(&p.0));
+            (self.shown, self.held, self.marked) = (None, None, None);
+        }
+    }
+
     /// What [`Self::paint`] shall paint, if anything. `false`: it is that already.
     pub fn choose(&mut self, look: Look) -> bool {
+        self.look_at_hd();
         if self.shown == Some(look) {
             return false;
         }
@@ -462,7 +477,7 @@ fn ours(sign: Sign, percent: u32) -> Picture {
 
 /// One of the HD graphics' in the folder of the game.
 fn hd(sign: Sign) -> Option<Picture> {
-    let c = crate::hd::folder()?.pointer(hd_name(sign)?)?;
+    let c = crate::hd::pointer(hd_name(sign)?)?;
     Some(Picture { size: (c.width.into(), c.height.into()), hot: (c.hotspot.0.into(), c.hotspot.1.into()), rgba: c.rgba })
 }
 
