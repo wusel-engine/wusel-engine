@@ -512,6 +512,7 @@ pub struct SiteEv {
     pub pos: Pos,
     /// 1 planned, 2 waiting for the site, 4 placed, 5 placed and paused.
     pub state: u8,
+    /// Turns waited, or (planned) that it will still wait until its place is free.
     pub wait: u8,
     pub id: Id,
     pub uid: u32,
@@ -647,7 +648,9 @@ const MINE_NEAR: i32 = 40;
 const LATE: u32 = 9000;
 
 /// With so many logs in stock nobody has to plant more trees than there are.
-const MUCH_WOOD: u32 = 60;
+pub(super) const MUCH_WOOD: u32 = 60;
+/// With fewer diggers or builders than this nothing gets built.
+const FEW_HANDS: i32 = 5;
 
 /// Houses for people, the smallest first.
 pub(super) const HOMES: [u16; 3] = [40, b::RES_MEDIUM, b::RES_BIG];
@@ -893,7 +896,7 @@ impl EcoAi {
         ai
     }
 
-    fn add(&mut self, e: Entry) -> u32 {
+    pub(super) fn add(&mut self, e: Entry) -> u32 {
         let k = self.next_key;
         self.next_key += 1;
         self.entries.push((k, e));
@@ -913,7 +916,7 @@ impl EcoAi {
     }
 
     /// Unbound planned sites (state 1/2) of a type.
-    fn planned(&self, btype: u16) -> usize {
+    pub(super) fn planned(&self, btype: u16) -> usize {
         self.entries
             .iter()
             .filter(|(_, e)| matches!(e, Entry::Site(s) if s.btype == btype && s.state <= 2))
@@ -1094,7 +1097,7 @@ impl EcoAi {
     pub(super) fn target(&self, g: &Game, pa: &PlayerAi, tribe: u8, good_: u8) -> i32 {
         let t = match pa.dial(dial::WAR_TIME) {
             Some(p) => (u64::from(g.tick) * 100 / p as u64).min(u32::MAX.into()) as u32,
-            None => g.tick,
+            None => (u64::from(g.tick) * pa.skill_if_sturdy(g).pace as u64 / 100) as u32,
         };
         // (whoever has used up the rocks around it has no second stonecutter any more, but mines, and
         // without this goal it never digs for coal and iron)
@@ -1556,6 +1559,9 @@ impl EcoAi {
                 }
             }
         }
+        // (all tools are made in turn: as long as a mine waits for its pickaxe nobody else gets one
+        // he can do without)
+        let mine_waits = pa.sturdy(g) && tool_need[2] > census.stock(gd::PICKAXE);
         let toolsmith_working = census.built(b::TOOLSMITH) > 0;
         let toolsmith_known = self.count_all(pa, b::TOOLSMITH) > 0;
         let iron_smelter = self.count_all(pa, b::SMELTIRON) > 0;
@@ -1565,7 +1571,8 @@ impl EcoAi {
                 for (k, &t) in tools.iter().enumerate() {
                     let short = tool_need[k].saturating_sub(census.stock(t)).min(99) as u8;
                     let cur = orders.get(t as usize).copied().unwrap_or(0);
-                    if short > cur {
+                    let can_wait = mine_waits && matches!(t, good::HAMMER | good::SHOVEL);
+                    if short > cur || can_wait && short < cur {
                         g.ai_cmd(
                             player,
                             Command::SetToolOrder {
@@ -1595,13 +1602,16 @@ impl EcoAi {
         // diggers and builders
         let d = census.settlers(crate::ids::settler::DIGGER) as i32;
         let bl = census.settlers(crate::ids::settler::BUILDER) as i32;
+        // (a grown one with many sites wants more hands for them)
+        let more = if pa.together(g) > 1 && !Self::few_people(g, player, pa) { census.sites().saturating_sub(6).min(15) as i32 } else { 0 };
+        let (all_d, all_b) = (10 + more / 2, 15 + more);
         let (td, tb) = if toolsmith_working {
             let orders = g.players[player as usize - 1].tool_orders.clone();
             // (pioneers want shovels, too)
             let pioneers = (pa.skill_if_sturdy(g).pioneers - census.settlers(crate::specialists::PIONEER) as i32).max(0);
-            let want_sh = (10 - 2 * d + pioneers).clamp(0, 99) as u8;
-            let want_ha = (15 - 2 * bl).clamp(0, 99) as u8;
-            if orders[good::SHOVEL as usize] < want_sh {
+            let want_sh = (all_d - 2 * d + pioneers).clamp(0, 99) as u8;
+            let want_ha = (all_b - 2 * bl).clamp(0, 99) as u8;
+            if orders[good::SHOVEL as usize] < want_sh && (!mine_waits || d < FEW_HANDS) {
                 g.ai_cmd(
                     player,
                     Command::SetToolOrder {
@@ -1611,7 +1621,7 @@ impl EcoAi {
                     },
                 );
             }
-            if orders[good::HAMMER as usize] < want_ha {
+            if orders[good::HAMMER as usize] < want_ha && (!mine_waits || bl < FEW_HANDS) {
                 g.ai_cmd(
                     player,
                     Command::SetToolOrder {
@@ -1621,7 +1631,7 @@ impl EcoAi {
                     },
                 );
             }
-            (10 - d, 15 - bl)
+            (all_d - d, all_b - bl)
         } else {
             (7, 7)
         };
@@ -1728,13 +1738,16 @@ impl EcoAi {
         if pa.sturdy(g) {
             self.feed_mines(g, player, pa);
             self.want_buildings(g, player, pa);
+            self.clear_wood(g, player, pa);
             let skill = pa.skill();
-            if skill.tears_down {
+            if skill.tears_down > 0 {
                 self.tear_down(g, player, pa);
             }
             if skill.pioneers > 0 {
                 self.pioneers(g, player, pa, skill.pioneers as u32);
-                self.geologists(g, player);
+            }
+            if skill.geologists > 0 {
+                self.geologists(g, player, pa, skill.geologists as u32);
             }
         }
     }
@@ -1858,26 +1871,21 @@ impl EcoAi {
             || c.buildings
                 .iter()
                 .any(|x| !x.built && (40..=42).contains(&x.btype));
-        let more = if pa.sturdy(g) { Self::wants_people(g, player, pa) } else { carriers < need_c + missing.min(10) };
+        if pa.sturdy(g) {
+            return self.homes(g, player, pa, pending);
+        }
+        let more = carriers < need_c + missing.min(10);
         if more && !planning {
             let at = Self::mean_pos(pa, b::SAWMILL)
                 .or_else(|| Self::mean_pos(pa, b::SMALLTOWER))
                 .unwrap_or(pa.base);
             let big = (c.count(b::SAWMILL) >= 2 && c.count(b::STONECUTTER) >= 2)
                 || c.count(b::RES_MEDIUM) > 2;
-            let mut btype = if big { b::RES_BIG } else { b::RES_MEDIUM };
-            if pa.sturdy(g) {
-                // (where there is no room for a big one a small one may still stand)
-                let fits = |t: &u16| *t <= btype && !self.no_place.iter().any(|n| n.0 == *t);
-                btype = HOMES.into_iter().rev().find(fits).unwrap_or(btype);
-            }
+            let btype = if big { b::RES_BIG } else { b::RES_MEDIUM };
             *pending = Some(self.request(Goal::Near { btype, at }));
             return;
         }
-        // demolish surplus residences (whoever goes on growing will need them)
-        if pa.grows_to(g) > 0 {
-            return;
-        }
+        // demolish surplus residences
         let tribe = g.tribe_of(player);
         let capa = |t: u16| super::info(g, tribe, t).map_or(0, |i| i.dummy.max(0));
         let space: i32 = c
@@ -2170,7 +2178,9 @@ impl EcoAi {
         match s.state {
             1 => {
                 if g.check_build(player, s.btype, s.pos).is_none() {
-                    return (false, true);
+                    // (an old house may still be there: `homes.rs`)
+                    s.wait = s.wait.saturating_sub(1);
+                    return (s.wait > 0, s.wait == 0);
                 }
                 if !self.permission(g, player, pa, s, key) {
                     return (true, false);
@@ -2378,7 +2388,9 @@ impl EcoAi {
                 } else {
                     near(b::FORESTER) + planned(u8::MAX) > 0
                 };
+                let heaps = pa.together(g) > 1 && pa.census.stock(good::LOG) >= MUCH_WOOD;
                 if !enough
+                    && !heaps
                     && !self.looked_for(b::FORESTER)
                     && trees as i32 <= prod(b::WOODCUTTER).unwrap().min_wl
                 {
@@ -2585,7 +2597,8 @@ impl EcoAi {
                     everywhere: false,
                 },
             };
-            if job.steps.is_empty() {
+            // (nor what a script does not let him build)
+            if job.steps.is_empty() || job.steps.iter().any(|&t| g.is_forbidden_house(player, t)) {
                 self.results.push((job.id, false));
                 return;
             }
@@ -2606,6 +2619,7 @@ impl EcoAi {
         let kept = job.kept();
         let found: Vec<(u16, Pos)> = job.chosen.drain(kept..).collect();
         let worth = |c: &(u16, Pos)| self.last_value(g, player, &search, job.kind, c.1, (c.0 >> 8) as u8);
+        let others = if job.kind == JOB_NEAR { found.clone() } else { Vec::new() };
         let mut best = found.into_iter().max_by_key(worth).or(search.best.map(|b| (search.btype, b.1)));
         if job.kind == JOB_WEAKEST {
             // the best one of all groups
@@ -2627,7 +2641,9 @@ impl EcoAi {
         let Some((t, pos)) = best else {
             // the only one of its kind may stand anywhere, and so may a house: without people
             // everything stops sooner or later
-            let only = pa.sturdy(g) && job.kind == JOB_NEAR && (HOMES.contains(&search.btype) || self.count_all(pa, search.btype) == 0);
+            // (nor does a town that has grown up to its middle's edge stop there)
+            let grows = pa.together(g) > 1 && self.wanted.is_some_and(|w| w.1 == job.id);
+            let only = pa.sturdy(g) && job.kind == JOB_NEAR && (grows || HOMES.contains(&search.btype) || self.count_all(pa, search.btype) == 0);
             if only && !self.no_place.iter().any(|x| x.0 == search.btype) {
                 if !job.everywhere {
                     job.everywhere = true;
@@ -2649,6 +2665,17 @@ impl EcoAi {
             if job.step < job.steps.len() {
                 self.job = Some(job);
                 return;
+            }
+        }
+        if !others.is_empty() {
+            // (the places of the other squares it has just found)
+            let more = self.more_like_it(g, player, pa, search.btype);
+            let mut others: Vec<(i64, Pos)> = others.iter().map(|c| (worth(c), c.1)).collect();
+            others.sort_by_key(|c| std::cmp::Reverse(c.0));
+            for (_, at) in others {
+                if job.chosen.len() <= more && job.chosen.iter().all(|c| c.1.dist(at) >= 5 && !boxes_overlap(at, search.bbox, c.1, search.bbox)) {
+                    job.chosen.push((search.btype, at));
+                }
             }
         }
         for &(btype, pos) in &job.chosen {
@@ -2783,7 +2810,7 @@ impl EcoAi {
             bbox: bbox_of(g, tribe, btype),
             ends: match job.everywhere {
                 true => g.tick,
-                false => g.tick + self.search_ticks(g, tribe, btype, &fresh, whole.then_some(own.len())) * pa.skill_if_sturdy(g).think as u32 / 100,
+                false => g.tick + self.search_ticks(g, tribe, btype, &fresh, whole.then_some(own.len())) * self.thinks(g, player, pa) / 100,
             },
         }
     }

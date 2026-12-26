@@ -393,9 +393,12 @@ impl Library {
         self.hand_over(Order { path, ..Order::default() });
     }
 
-    /// The same with what the player said about it.
+    /// The same with what the player said about it. Pressed twice it is still one file.
     pub fn hand_over(&self, order: Order) {
         let mut inner = self.shared.lock();
+        if inner.jobs.iter().any(|j| !j.stop.is_cancelled() && matches!(&j.what, What::Hand(o) if *o == order)) {
+            return;
+        }
         inner.push(What::Hand(order), String::new());
         drop(inner);
         self.shared.changed();

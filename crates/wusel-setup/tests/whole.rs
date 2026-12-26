@@ -9,6 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use wusel_files::carry::{Plan, Watch};
 use wusel_formats::home;
+use wusel_setup::image::{self, Known, known};
 use wusel_setup::{Installed, Trouble, Wish, in_folder, install, installed, remove};
 
 fn all(folder: &Path) -> Vec<String> {
@@ -126,6 +127,47 @@ fn there_and_gone_again() {
     assert!(stick.join("portable").is_dir() && Installed::read(&stick).is_none());
     assert_eq!(all(&stick).len(), 5);
     assert_eq!(all(&anna.join(".local")), [""; 0], "and nothing elsewhere");
+
+    // an AppImage lies where somebody has put it; only the menu knows it
+    let image = anna.join("Spiele 100 %/Wusel \"Engine\".AppImage");
+    put(image.clone());
+    assert_eq!(known(&image), Known::No);
+    image::refresh(&image);
+    assert_eq!(all(&anna.join(".local")), [""; 0], "nobody has asked for it");
+    image::put(&image).unwrap();
+    assert_eq!(known(&image), Known::Ours);
+    assert_eq!(all(&anna).iter().filter(|f| f.starts_with(".local")).collect::<Vec<_>>(), entries.iter().collect::<Vec<_>>());
+    assert_eq!(installed(), None, "it is not installed");
+    let entry = || fs::read_to_string(anna.join(entries[0])).unwrap();
+    assert!(entry().contains("\nIcon=io.github.wusel_engine\n") && entry().contains("/Wusel \\\\\"Engine\\\\\".AppImage\" %f\n"), "{}", entry());
+    // a second one changes nothing as long as the first is there; one that was moved is found again
+    let moved = anna.join("Wusel.AppImage");
+    put(moved.clone());
+    image::refresh(&moved);
+    assert_eq!((known(&image), known(&moved)), (Known::Ours, Known::No));
+    fs::remove_file(&image).unwrap();
+    image::refresh(&moved);
+    assert_eq!(known(&moved), Known::Ours);
+    let as_it_was = entry();
+    image::refresh(&moved);
+    assert_eq!(entry(), as_it_was);
+    image::take(&image).unwrap();
+    assert_eq!(known(&moved), Known::Ours, "not of that file");
+    image::take(&moved).unwrap();
+    assert_eq!(all(&anna.join(".local")), [""; 0]);
+    // the entry of an installed program, and one that another program has made
+    install(&wish, "0.5.2", &|_| {}).unwrap();
+    assert_eq!(known(&moved), Known::Others);
+    let of_the_installed = entry();
+    image::refresh(&moved);
+    image::take(&moved).unwrap();
+    assert_eq!(entry(), of_the_installed);
+    remove(&installed().unwrap(), &data, true).unwrap();
+    let theirs = anna.join(".local/share/applications/appimagekit_1-Wusel.desktop");
+    put(theirs.clone());
+    assert_eq!(known(&moved), Known::No);
+    fs::write(&theirs, format!("[Desktop Entry]\nExec={} %f\n", moved.display())).unwrap();
+    assert_eq!(known(&moved), Known::Others);
 
     // where nothing can be written
     assert!(matches!(install(&Wish { folder: "/proc/wusel".into(), ..portable }, "0.5.2", &|_| {}), Err(Trouble::Closed(..))));

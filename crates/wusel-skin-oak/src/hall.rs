@@ -23,11 +23,11 @@ const ARMS: (&str, f32, f32) = ("oak.toy-arms", 308.0, 288.0);
 
 pub fn trade(kind: &str) -> Trade {
     let (emblem, toy) = match kind {
-        "campaigns" | "campaign" => ("campaigns", SHIP),
-        "free" | "starts" | "choosing" => ("free", HOUSE),
+        "campaigns" | "campaign" | "briefing" => ("campaigns", SHIP),
+        "free" | "starts" | "modes" | "choosing" => ("free", HOUSE),
         "people" | "players" | "seat" | "tribe" => ("people", ARMS),
         "map" | "maps" => ("maps", HOUSE),
-        "library" | "sources" | "chains" | "help" => ("library", HOUSE),
+        "library" | "sources" | "chains" | "help" | "book" => ("library", HOUSE),
         "generator" | "map-key" => ("generator", HOUSE),
         "ranked" => ("ranked", ARMS),
         "online" => ("online", SHIP),
@@ -846,6 +846,8 @@ impl<'a> Maker<'a> {
                     let mut n = column(o.iter().map(skin::entry).collect()).gap(6.0);
                     let mut high = h;
                     if asks && !single && !s.side && s.h > 700.0 {
+                        // (the height of a setting is a guess to the pixel: many of them need a little more)
+                        high += 0.7 * o.len() as f32;
                         let (all, told) = settings(o, w, true, self.room.finger);
                         if all.iter().all(|p| p.1 < f32::MAX) {
                             most_told = told;
@@ -891,6 +893,8 @@ impl<'a> Maker<'a> {
                     let (least, rank) = match () {
                         _ if seen => (whole, 0),
                         _ if right_here => (least, 0),
+                        // (before a mission it is what the page is about)
+                        _ if &*self.page.kind == "briefing" => (least, 1),
                         _ if ladder => (beside_h(title, text, w - 2.0 * INSET).max(title_h(title, w - 2.0 * INSET) + 4.0 * 37.0), PICTURED),
                         _ if pictured => (least, 3),
                         _ => (least, 5),

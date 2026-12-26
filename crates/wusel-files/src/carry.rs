@@ -23,6 +23,8 @@ const DEEP: usize = 16;
 struct Part {
     /// As seen from the folder.
     path: PathBuf,
+    /// Where it lies, if it is from another one ([`Plan::and`]).
+    from: Option<PathBuf>,
     bytes: u64,
     when: Option<SystemTime>,
 }
@@ -60,6 +62,20 @@ impl Plan {
         plan
     }
 
+    /// With these files of another folder in `to`, where they are not there already.
+    pub fn and(mut self, other: Plan, to: &Path) -> Plan {
+        let Plan { from, parts, empty } = other;
+        for p in parts {
+            let path = to.join(&p.path);
+            if let Err(at) = self.parts.binary_search_by(|o| o.path.cmp(&path)) {
+                let from = p.from.unwrap_or_else(|| from.join(&p.path));
+                self.parts.insert(at, Part { path, from: Some(from), ..p });
+            }
+        }
+        self.empty.extend(empty.iter().map(|e| to.join(e)));
+        self
+    }
+
     fn gather(&mut self, path: &Path, deep: usize) {
         let Ok(about) = std::fs::metadata(self.from.join(path)) else { return };
         if about.is_dir() {
@@ -70,7 +86,7 @@ impl Plan {
             }
             inside.iter().for_each(|e| self.gather(&path.join(e.file_name()), deep + 1));
         } else if about.is_file() && path.file_name().is_some_and(|n| n != NOTE) {
-            self.parts.push(Part { path: path.into(), bytes: about.len(), when: about.modified().ok() });
+            self.parts.push(Part { path: path.into(), from: None, bytes: about.len(), when: about.modified().ok() });
         }
     }
 
@@ -80,6 +96,32 @@ impl Plan {
 
     pub fn bytes(&self) -> u64 {
         self.parts.iter().map(|p| p.bytes).sum()
+    }
+
+    /// The folder it is from.
+    pub fn from(&self) -> &Path {
+        &self.from
+    }
+
+    /// Its files: where they are, and as seen from the folder.
+    pub fn files(&self) -> impl Iterator<Item = (PathBuf, &Path)> {
+        self.parts.iter().map(|p| (self.source(p), p.path.as_path()))
+    }
+
+    fn source(&self, part: &Part) -> PathBuf {
+        part.from.clone().unwrap_or_else(|| self.from.join(&part.path))
+    }
+
+    /// Folders in it with nothing in them.
+    pub fn empty(&self) -> impl Iterator<Item = &Path> {
+        self.empty.iter().map(|p| p.as_path())
+    }
+
+    /// The note for a copy of it: its name, and what it says.
+    pub fn note(&self) -> (&'static str, String) {
+        let text = "Wusel Engine has made this copy for you alone. It can be deleted: the program does it, or you.\r\n\
+            What is in it belongs to its makers: please do not pass it on.";
+        (NOTE, format!("{text}\r\n\r\nfrom = {}\r\nbytes = {}\r\n", self.from.display(), self.bytes()))
     }
 
     /// Bytes of it that were copied before somebody stopped it.
@@ -105,18 +147,42 @@ impl Plan {
                 self.one(p, &to.join(&p.path), watch)?;
             }
         }
-        let note = format!(
-            "Wusel Engine has made this copy, only for itself. It can be deleted: the program does it, or you.\r\n\r\nfrom = {}\r\nbytes = {}\r\n",
-            self.from.display(),
-            self.bytes()
-        );
-        crate::replace(&to.join(NOTE), note.as_bytes())?;
+        crate::replace(&to.join(NOTE), self.note().1.as_bytes())?;
         place.parent().map_or(Ok(()), std::fs::create_dir_all)?;
         if place.exists() {
             return Err(ErrorKind::AlreadyExists.into());
         }
         crate::rename(&to, place)?;
         _ = std::fs::remove_dir(copies.join(UNFINISHED));
+        Ok(())
+    }
+
+    /// Brings into a folder that is in use what it does not have yet. Of two files with the same
+    /// name the newer one keeps it; the other one stays only with `both`, with a number behind its
+    /// name. Nothing else that is there is touched.
+    pub fn bring(&self, to: &Path, both: bool, watch: &Watch) -> Result<()> {
+        std::fs::create_dir_all(to)?;
+        self.empty.iter().try_for_each(|e| std::fs::create_dir_all(to.join(e)))?;
+        for p in &self.parts {
+            watch.go_on()?;
+            let place = to.join(&p.path);
+            let there = std::fs::metadata(&place).ok().filter(|_| !p.is(&place));
+            let place = match there {
+                None if place.exists() => None,
+                None => Some(place),
+                Some(t) if p.when.zip(t.modified().ok()).is_some_and(|(ours, theirs)| theirs > ours) => numbered(&place).find(|n| p.is(n) || !n.exists()).filter(|n| both && !n.exists()),
+                Some(_) => {
+                    if both && let Some(other) = numbered(&place).find(|n| !n.exists()) {
+                        crate::rename(&place, &other)?;
+                    }
+                    Some(place)
+                }
+            };
+            match place {
+                Some(place) => self.one(p, &place, watch)?,
+                None => _ = watch.done.fetch_add(p.bytes, Ordering::Relaxed),
+            }
+        }
         Ok(())
     }
 
@@ -127,7 +193,7 @@ impl Plan {
         let work = || {
             to.parent().map_or(Ok(()), std::fs::create_dir_all)?;
             // (not as a copy of the system's: one from a disc could not be deleted again)
-            let (mut from, mut file) = (File::open(self.from.join(&part.path))?, File::create(&new)?);
+            let (mut from, mut file) = (File::open(self.source(part))?, File::create(&new)?);
             loop {
                 let n = copy(&mut Read::by_ref(&mut from).take(BLOCK), &mut file)?;
                 if n == 0 {
@@ -146,9 +212,21 @@ impl Plan {
     }
 }
 
+/// `Autumn.sav`: `Autumn (2).sav`, `Autumn (3).sav` …
+fn numbered(path: &Path) -> impl Iterator<Item = PathBuf> {
+    let part = |p: Option<&std::ffi::OsStr>| p.map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+    let (name, ending) = (part(path.file_stem()), path.extension().map(|e| format!(".{}", part(Some(e)))).unwrap_or_default());
+    (2..1000).map(move |n| path.with_file_name(format!("{name} ({n}){ending}")))
+}
+
 impl Part {
     fn is_at(&self, folder: &Path) -> bool {
-        let Ok(there) = std::fs::metadata(folder.join(&self.path)) else { return false };
+        self.is(&folder.join(&self.path))
+    }
+
+    /// Whether this file is a copy of it.
+    fn is(&self, file: &Path) -> bool {
+        let Ok(there) = std::fs::metadata(file) else { return false };
         // (some sticks know the time only to two seconds)
         let near = |a: SystemTime, b: SystemTime| a.duration_since(b).unwrap_or_else(|e| e.duration()) <= Duration::from_secs(2);
         there.is_file() && there.len() == self.bytes && self.when.zip(there.modified().ok()).is_none_or(|(a, b)| near(a, b))
@@ -243,6 +321,60 @@ mod tests {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, vec![7; *bytes]).unwrap();
         }
+    }
+
+    #[test]
+    fn two_folders_come_together() {
+        let top = std::env::temp_dir().join(format!("wusel-bring-{}", std::process::id()));
+        _ = std::fs::remove_dir_all(&top);
+        let (from, to) = (top.join("stick"), top.join("computer"));
+        // (bytes tell which one it is; the hours say how old)
+        let put = |folder: &Path, name: &str, bytes: usize, hours: u64| {
+            write(folder, &[(name, bytes)]);
+            let when = SystemTime::now() - Duration::from_secs(3600 * hours);
+            File::options().write(true).open(folder.join(name)).unwrap().set_modified(when).unwrap();
+        };
+        for (name, stick, computer) in [("only.sav", Some((1, 5)), None), ("same.sav", Some((2, 5)), Some((2, 5))), ("network/a.sav", Some((3, 1)), Some((4, 9))), ("b", Some((5, 9)), Some((6, 1))), ("mine.sav", None, Some((7, 1)))] {
+            stick.into_iter().for_each(|(bytes, hours)| put(&from, name, bytes, hours));
+            computer.into_iter().for_each(|(bytes, hours)| put(&to, name, bytes, hours));
+        }
+        let plan = Plan::new(&from, &["".into()]);
+        let sizes = |folder: &Path| {
+            let all = Plan::new(folder, &["".into()]);
+            all.parts.iter().map(|p| (p.path.display().to_string().replace('\\', "/"), p.bytes)).collect::<Vec<_>>()
+        };
+        let of = |all: &[(&str, u64)]| all.iter().map(|(n, b)| (n.to_string(), *b)).collect::<Vec<_>>();
+        // (a second time changes nothing)
+        for _ in 0..2 {
+            let watch = Watch::default();
+            plan.bring(&to, true, &watch).unwrap();
+            assert_eq!(watch.done.into_inner(), plan.bytes());
+            assert_eq!(sizes(&to), of(&[("b", 6), ("b (2)", 5), ("mine.sav", 7), ("network/a (2).sav", 4), ("network/a.sav", 3), ("only.sav", 1), ("same.sav", 2)]));
+        }
+        // settings: the newer ones, and no others
+        let other = top.join("other");
+        put(&other, "b", 8, 1);
+        put(&other, "network/a.sav", 9, 9);
+        plan.bring(&other, false, &Watch::default()).unwrap();
+        assert_eq!(sizes(&other), of(&[("b", 8), ("network/a.sav", 3), ("only.sav", 1), ("same.sav", 2)]));
+        assert_eq!(sizes(&from), of(&[("b", 5), ("network/a.sav", 3), ("only.sav", 1), ("same.sav", 2)]));
+        std::fs::remove_dir_all(&top).unwrap();
+    }
+
+    #[test]
+    fn what_another_folder_adds() {
+        let top = std::env::temp_dir().join(format!("wusel-and-{}", std::process::id()));
+        _ = std::fs::remove_dir_all(&top);
+        let (one, other, copies) = (top.join("one"), top.join("other"), top.join("games"));
+        write(&one, &[("DATA/a", 1), ("Worlds/mine.swd", 2)]);
+        write(&other, &[("CD.gog", 30), ("maps/mine.swd", 9), ("maps/theirs.swd", 4)]);
+        let plan = Plan::new(&one, &["DATA".into(), "Worlds".into()]);
+        let plan = plan.and(Plan::new(&other, &["CD.gog".into()]), Path::new("")).and(Plan::new(&other.join("maps"), &["".into()]), Path::new("Worlds"));
+        plan.carry(&copies, "II", &copies.join("II"), &Watch::default()).unwrap();
+        let size = |name: &str| std::fs::metadata(copies.join("II").join(name)).map(|m| m.len()).ok();
+        assert_eq!(["CD.gog", "DATA/a", "Worlds/mine.swd", "Worlds/theirs.swd"].map(size), [Some(30), Some(1), Some(2), Some(4)]);
+        assert_eq!(all(&copies), [(copies.join("II"), Origin { from: one, bytes: 37 })]);
+        std::fs::remove_dir_all(&top).unwrap();
     }
 
     #[test]

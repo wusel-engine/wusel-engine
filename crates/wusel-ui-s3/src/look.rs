@@ -46,6 +46,11 @@ impl Size {
         (v * (3 + self as i32) + 2).div_euclid(4)
     }
 
+    /// From pixels of the largest size to this one's.
+    pub fn of_large(self, v: i32) -> i32 {
+        (v * self.screen() + 384).div_euclid(768)
+    }
+
     /// Edges are rounded one by one: what touches still touches.
     pub fn rect(self, r: Rect) -> Rect {
         let (x, y) = (self.px(r.x), self.px(r.y));
@@ -486,7 +491,7 @@ pub fn panel(size: Size) -> PanelPlaces {
             main_step: 70,
             tab: rect(10, 64, 45, 40),
             tab_step: 49,
-            page: rect(10, 116, 197, 360),
+            page: rect(9, 115, 197, 360),
             menu: rect(10, -53, 30, 45),
             message: rect(45, -53, 40, 40),
         },

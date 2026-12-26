@@ -146,6 +146,11 @@ pub struct MilAi {
     pub attacks: u32,
 }
 
+/// So long after an agreed peace it presses harder: each time it thinks of an attack it begins one
+/// with this chance (percent), with all it has ([`super::skill`] says how much stronger it has to be).
+const FRESH_WAR: u32 = 20 * 840;
+const PRESSES: u32 = 50;
+
 /// Fighter weight of a unit type.
 pub fn weight(stype: u16) -> i32 {
     let l = level(stype) as i32;
@@ -869,8 +874,9 @@ impl MilAi {
         let mut pool = pool;
         if free > 0 && !under.is_empty() {
             let k = SQUAD_MAX_RECRUITS.min(need.max(free) / under.len()).max(1);
+            let skill = pa.skill_if_sturdy(g);
             for &i in &under {
-                self.recruit_into(g, player, i, k, &mut pool, 50);
+                self.recruit_into(g, player, i, k, &mut pool, (skill.bows as usize, skill.led as usize));
             }
         }
         self.rebalance(g, player, &goals);
@@ -899,7 +905,7 @@ impl MilAi {
         i: usize,
         k: usize,
         pool: &mut Vec<(Id, u16, Pos)>,
-        bows: usize,
+        (bows, led): (usize, usize),
     ) {
         let Some(at) = Self::ensign(g, self.squads[i].tower) else {
             return;
@@ -936,10 +942,11 @@ impl MilAi {
             sp += 1;
             new.push(id);
         }
-        if ld == 0 {
-            if let Some((id, _)) = take(pool, &|t| warrior_type(t) == wt::LEADER) {
-                new.push(id);
-            }
+        if ld == 0
+            && sw + bw + sp >= led
+            && let Some((id, _)) = take(pool, &|t| warrior_type(t) == wt::LEADER)
+        {
+            new.push(id);
         }
         if new.is_empty() {
             return;
@@ -1038,8 +1045,8 @@ impl MilAi {
         let sw = ev.swordsmen as i64;
         let bw = ev.bowmen as i64;
         // (so many bowmen for a hundred swordsmen)
-        let d = sw - 2 * bw;
-        let (mut swords, bows) = match d {
+        let d = sw - bw * 100 / i64::from(pa.skill_if_sturdy(g).bows.max(1));
+        let (mut swords, mut bows) = match d {
             0..=6 => (12, 12),
             7..=12 => (4, 12),
             13.. => (0, 16),
@@ -1064,12 +1071,13 @@ impl MilAi {
             }
         }
         let leaders_pool = ev.leaders as i64;
+        let led = pa.skill_if_sturdy(g).led as usize;
         let no_leader = self
             .squads
             .iter()
-            .filter(|s| Self::squad_counts(g, s).3 == 0)
+            .filter(|s| Self::squad_counts(g, s).3 == 0 && s.members.len() >= led)
             .count() as i64;
-        let armor = ((no_leader - leaders_pool) / 2).clamp(0, 2);
+        let armor = ((no_leader - leaders_pool) / 2).clamp(0, 2).min(pa.skill_if_sturdy(g).leaders.into());
         // soldier limit
         let fighters = sw + bw + ev.specialists as i64 + ev.leaders as i64;
         let abs = pa.var(var::SOLDIER_LIMIT_ABSOLUTE) as i64;
@@ -1086,6 +1094,12 @@ impl MilAi {
                 self.want_specialists = false;
                 return self.set_weapon_orders(g, player, pa, 0, 0, 0, armor);
             }
+        }
+        // (what a script lets nobody carry is not made: the other weapon takes its share)
+        if !g.weapon_is_of_use(player, good::SWORD) {
+            bows += swords;
+        } else if !g.weapon_is_of_use(player, good::BOW) {
+            swords += bows;
         }
         self.set_weapon_orders(g, player, pa, swords, bows, special, armor);
     }
@@ -1112,6 +1126,7 @@ impl MilAi {
         }
         let cur = g.players[player as usize - 1].weapon_orders.clone();
         for (gd_, want) in list {
+            let want = if g.weapon_is_of_use(player, gd_) { want } else { 0 };
             let n = (want - pa.census.stock(gd_) as i64).clamp(0, 99) as u8;
             if cur.get(gd_ as usize).copied() != Some(n) {
                 g.ai_cmd(
@@ -1138,8 +1153,9 @@ impl MilAi {
             .map(|b| b.id)
             .collect();
         let mut want = [0u8; 10];
+        let skill = pa.skill_if_sturdy(g);
         for _ in &barracks {
-            want = [12, 0, 0, 12, 0, 0, 0, 0, 0, 12];
+            want = [12, 0, 0, 12, 0, 0, 0, 0, 0, skill.leaders as u8];
             if pa.level != 1 {
                 if parity {
                     want[1] = 2;
@@ -1166,6 +1182,13 @@ impl MilAi {
                     }
                     _ => {}
                 }
+            }
+        }
+        // not what a script does not let the player train
+        let not = |slot: usize| crate::barracks::recruit_need(tribe, slot).is_none_or(|n| g.is_forbidden_unit(player, n.stype));
+        for (slot, w) in want.iter_mut().enumerate() {
+            if *w > 0 && not(slot) {
+                *w = 0;
             }
         }
         if let Some(&b0) = barracks.first() {
@@ -1219,6 +1242,13 @@ impl MilAi {
 
     // ------------------------------------------------------------------- attack
 
+    /// The peace people have agreed on is over since a short time: everybody has had time for an
+    /// army, and a sturdy computer player sends one attack after the other now.
+    fn presses(g: &Game, pa: &PlayerAi) -> bool {
+        let end = g.peace_ends();
+        end > 0 && pa.sturdy(g) && (end.saturating_sub(crate::agreed::SET_OUT)..end + FRESH_WAR).contains(&g.tick)
+    }
+
     /// Attack agent.
     fn attack_agent(&mut self, g: &mut Desk, player: u8, pa: &mut PlayerAi) -> (u32, u32) {
         let now = g.tick;
@@ -1228,7 +1258,8 @@ impl MilAi {
                 if mode <= 0 {
                     return (0, 0);
                 }
-                if now <= self.attack.next_check || now <= pa.var(var::ATTACK_DELAY) as u32 * 840 {
+                let presses = Self::presses(g, pa);
+                if now <= self.attack.next_check || now <= pa.var(var::ATTACK_DELAY) as u32 * 840 && !presses {
                     return (0, 0);
                 }
                 // in peace they gather their army and set out when it is nearly over (with an axis
@@ -1237,10 +1268,15 @@ impl MilAi {
                 if g.peace_left() > early {
                     return (0, 0);
                 }
+                if presses {
+                    self.attack.chance = self.attack.chance.max(pct(PRESSES));
+                }
                 let r1 = g.rng.next();
                 if r1 < self.attack.chance {
                     let r2 = g.rng.next();
-                    let partial = r2 < pct(pa.var(var::ATTACK_CHANCE_PARTIAL) as u32);
+                    let raids = pa.skill_if_sturdy(g).raids - 20 + pa.var(var::ATTACK_CHANCE_PARTIAL);
+                    // (what they have saved up in peace goes all at once)
+                    let partial = r2 < pct(raids.clamp(1, 100) as u32) && !presses;
                     if (partial || mode > 1) && self.find_target(g, player, pa, partial) {
                         let limit = if partial { 1 } else { 0 };
                         if self.send_squads(g, player, pa, limit, self.attack.target, false) {
@@ -1377,8 +1413,9 @@ impl MilAi {
             pa.var(var::ATTACK_THRESHOLD_PARTIAL)
         } else {
             pa.var(var::ATTACK_THRESHOLD_TOTAL)
-        }
-        .max(1);
+        };
+        let caution = pa.skill_if_sturdy(g).caution * if Self::presses(g, pa) { pa.skill().pressed } else { 100 } / 100;
+        let threshold = (threshold * caution / 100).max(1);
         let mut goals: Vec<(&Id, &OffGoal)> = self.off.iter().collect();
         goals.sort_by(|a, b| b.1.influence.cmp(&a.1.influence).then(a.0.cmp(b.0)));
         let mut excluded: Vec<u8> = Vec::new();

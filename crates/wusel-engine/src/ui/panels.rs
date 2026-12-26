@@ -377,7 +377,7 @@ impl Ui {
         self.news_frame(g);
         self.extras.clear();
         self.help_button();
-        self.script.tick = g.tick;
+        self.script.tick = g.clock();
         self.script.peace = wusel_match::agreed::Peace::of_s4(g);
         self.audio_cur = *audio;
         self.repeat();
@@ -498,8 +498,16 @@ impl Ui {
                 34 => {
                     let t = match &self.asked {
                         Some(a) => a.words[0].clone(),
-                        None => self.text_by_name("GUI_ACAP_EXTRAS_QUIT"),
+                        // (there the buttons say what the question is)
+                        None if self.leaving.save => self.leaving.note.clone(),
+                        None => format!("{} {}", self.text_by_name("GUI_ACAP_EXTRAS_QUIT"), self.leaving.note).trim_end().into(),
                     };
+                    let three = self.asked.is_none() && self.leaving.save;
+                    for name in ["GUI_Q_YES_TT", "GUI_Q_NO_TT"] {
+                        if let Some(k) = self.by_tip(34, name) {
+                            self.set_hidden(34, k.id, three);
+                        }
+                    }
                     if let Some(k) = self
                         .container(34)
                         .and_then(|k| k.controls.iter().find(|k| k.kind == 21))
@@ -520,6 +528,17 @@ impl Ui {
                             self.chains_button(34, 62.0);
                             // (below its question whether to leave)
                             let mut free = 216.0;
+                            if three {
+                                for (text, what) in [
+                                    (tr!("ui-play-on"), Local::Stay),
+                                    (tr!("ui-leave"), Local::Leave),
+                                    (tr!("ui-save-and-leave"), Local::SaveAndLeave),
+                                ] {
+                                    self.way_to_all(34, free - 44.0, text, what);
+                                    free += 30.0;
+                                }
+                                free -= 32.0;
+                            }
                             if !self.watches && !crate::options::campaign() && !g.defeated(player) && g.mil.winner.is_none() {
                                 self.way_to_all(34, free, tr!("ui-give-up"), Local::GiveUp);
                                 free += 30.0;
@@ -2062,7 +2081,13 @@ impl Ui {
                 continue;
             }
             let p = at as u8 + 1;
-            let name = self.player_name(g, p);
+            let ai = g.ai.players.get(at).is_some_and(|a| a.level > 0);
+            // (the sign beside it says that it is a computer)
+            let named = g.script.setup.names.get(at).is_some_and(|n| !n.is_empty());
+            let name = match self.ai_names.get(at).filter(|n| ai && !named && !n.is_empty()) {
+                Some(n) => n.clone(),
+                None => self.player_name(g, p),
+            };
             self.set_text(58, ids[0], name);
             let foe = g.alliance(p) != g.alliance(me);
             let color = listed.get(usize::from(i)).copied().unwrap_or(0) as u16;
@@ -2072,7 +2097,6 @@ impl Ui {
             if let Some(k) = self.ctl(58, ids[2]) {
                 k.image = Some((505 + color, 0));
             }
-            let ai = g.ai.players.get(at).is_some_and(|a| a.level > 0);
             if let Some(k) = self.ctl(58, ids[3]) {
                 k.image = Some((if ai { 321 } else { 318 }, 0));
             }
@@ -2583,6 +2607,11 @@ impl Ui {
                 self.context = super::Context::None;
                 self.work_area = None;
                 self.selected_building = None;
+                // (below the page with the savegames is the one that leaves the match)
+                if tab.2 == 33 && !self.economy && crate::home::saving::has_page() {
+                    self.show_main_tab((tab.0, tab.1, 34));
+                    return Some(UiEvent::Saves { load: false });
+                }
                 self.show_main_tab(tab);
                 return Some(UiEvent::PlaceBuilding(None));
             }
@@ -2605,6 +2634,9 @@ impl Ui {
         if let Some(&(_, page)) = tables::SUB_TABS.iter().find(|t| t.0 == name) {
             // an economic contest shows its goods there
             let page = if page == 35 && self.economy { 77 } else { page };
+            if page == 33 && crate::home::saving::has_page() {
+                return Some(UiEvent::Saves { load: false });
+            }
             self.press_radio(c, k.id);
             self.open_page(page);
             if (9..=13).contains(&page) {
@@ -2682,7 +2714,10 @@ impl Ui {
             34 => match name.as_str() {
                 "GUI_Q_YES_TT" => Some(UiEvent::QuitToMenu),
                 "GUI_Q_NO_TT" => {
-                    self.open_page(33);
+                    match crate::home::saving::has_page() {
+                        true => self.show_main_tab(tables::MAIN_TABS[0]),
+                        false => self.open_page(33),
+                    }
                     Some(UiEvent::Clicked)
                 }
                 _ => None,

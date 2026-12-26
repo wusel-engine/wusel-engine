@@ -112,7 +112,7 @@ impl Game {
             if stype == 0 {
                 continue;
             }
-            if p.orders[slot] == 0 {
+            if p.orders[slot] == 0 || self.is_forbidden_unit(owner, stype) {
                 continue;
             }
             let cost = self.dark_unit_cost(stype);
@@ -133,6 +133,7 @@ impl Game {
                 }
             }
             self.tally_settler(owner, stype);
+            self.unit_made(u);
             if let Some(ps) = self.player_mut(owner) {
                 ps.mana -= cost;
             }

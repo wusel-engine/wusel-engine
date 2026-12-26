@@ -30,10 +30,13 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 wusel-catalog = { path = "../wusel-catalog" }
 wusel-formats = { path = "../wusel-formats" }
 wusel-formats-s2 = { path = "../wusel-formats-s2" }
+wusel-inno = { path = "../wusel-inno" }
 wusel-match = { path = "../wusel-match" }
 
 [dev-dependencies]
 # (the tests also pack)
+lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "encoder"] }
+sha1 = "0.10"
 sevenz-rust2 = { version = "0.30", default-features = false, features = ["compress"] }
 # (what two people see of a map in a lobby)
 wusel-game = { path = "../wusel-game" }

@@ -563,7 +563,7 @@ bricklayer 1,5 NORTH_EAST
 build_marks -4,-1 -4,-5 -2,-4 3,-1 5,3 3,6 -2,3
 
 building LOOKOUT_TOWER
-view_distance 55
+view_distance 53
 ground GRASS EARTH FLATTENED
 scale 66
 tiles -3,-4 -3,-3 -2,-3 -1,-3 -2,-2 -1,-2 0,-2 -2,-1 -1,-1 0,-1 1,-1 -2,0 -1,0 0,0
@@ -581,7 +581,7 @@ bricklayer 1,4 NORTH_EAST
 build_marks -2,-1 -2,-2 -2,-3 1,-1 2,1 1,2 0,2
 
 building TOWER
-view_distance 38
+view_distance 36
 ground GRASS EARTH FLATTENED
 scale 57
 tiles -1,-2 0,-2 -2,-1 -1,-1 0,-1 1,-1 2,-1 -2,0 -1,0 0,0 1,0 2,0 -1,1 0,1
@@ -601,7 +601,7 @@ garrison BOWMAN -2,-3 -7,60 right
 garrison BOWMAN -2,-3 13,60 right
 
 building BIG_TOWER
-view_distance 40
+view_distance 38
 ground GRASS EARTH FLATTENED
 scale 65
 tiles -3,-5 -3,-4 -2,-4 -3,-3 -2,-3 -1,-3 0,-3 -3,-2 -2,-2 -1,-2 0,-2 -2,-1 -1,-1 0,-1
@@ -627,7 +627,7 @@ garrison BOWMAN 0,-3 24,27 right
 garrison BOWMAN -4,-6 2,74 right
 
 building CASTLE
-view_distance 40
+view_distance 38
 ground GRASS EARTH FLATTENED
 scale 55
 tiles -4,-9 -3,-9 -4,-8 -3,-8 -2,-8 -4,-7 -3,-7 -2,-7 -1,-7 -4,-6 -3,-6 -2,-6 -1,-6 0,-6

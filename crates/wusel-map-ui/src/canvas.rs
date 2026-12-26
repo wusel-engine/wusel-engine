@@ -19,11 +19,13 @@
 //!   map without an edge is repeated as far as one can see.
 //! * [`Canvas::picture`], if it is easy: small pictures for the lists.
 
+pub mod cloth;
 pub mod dots;
 pub mod plain;
 pub mod s2;
 pub mod s3;
 mod small;
+pub mod wl;
 
 use crate::eye::{Eye, Measure};
 use std::{ops::RangeInclusive, path::Path};
@@ -54,6 +56,12 @@ pub trait Canvas {
 
     fn draw(&mut self, gpu: &Gpu, target: &wgpu::TextureView, now: &Moment);
 
+    /// Whether pictures the last [`Canvas::draw`] wanted are still being read: they are there in
+    /// one of the next.
+    fn is_waiting(&self) -> bool {
+        false
+    }
+
     /// Whether [`Canvas::picture`] knows buildings, settlers and goods.
     fn has_pictures(&self) -> bool {
         false
@@ -68,13 +76,16 @@ pub trait Canvas {
 
 /// The canvas for a map: with the pictures of its game if `root` has them, else a plain one.
 /// The folder is the one of the game's installation, for Settlers II with `DATA` and `GFX`,
-/// for Settlers III with `GFX` in it.
+/// for Settlers III with `GFX` in it, for Widelands with `world` and `tribes`. Whoever has read
+/// the files of Widelands already makes a [`wl::Wl`] of them, which is much faster.
 pub fn open(format: wgpu::TextureFormat, doc: &Document, root: Option<&Path>) -> Box<dyn Canvas> {
     let made = root.and_then(|root| {
         let made: anyhow::Result<Box<dyn Canvas>> = match doc.ground() {
             Game::S2 => s2::S2::open(format, root, doc).map(|c| Box::new(c) as _),
             Game::S3 => s3::S3::open(format, root).map(|c| Box::new(c) as _),
-            _ => return None,
+            Game::S1 => s2::S2::first(format, root).map(|c| Box::new(c) as _),
+            Game::Widelands => wl::Wl::open(format, root).map(|c| Box::new(c) as _),
+            Game::S4 => return None,
         };
         made.inspect_err(|e| log::warn!("no pictures for the map from {}: {e:#}", root.display())).ok()
     });

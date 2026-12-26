@@ -18,6 +18,7 @@ use wusel_drawings::wares::Ware;
 use wusel_formats_s2::content::Nation;
 use wusel_formats_s2::palette::shades_of;
 use wusel_gpu::ahead::{Ahead, Patience, deadline};
+use wusel_gpu::fine::Maker;
 use wusel_gpu::{Camera, Gpu};
 
 /// Pictures reach this far (land pixels) around their node.
@@ -361,6 +362,17 @@ impl View {
         self.grounds_before.truncate(KEPT_GROUNDS);
     }
 
+    /// From now on there may be finer pictures than those of the looks ([`Look::in_files`]);
+    /// `None`: no more.
+    pub fn set_finer(&mut self, maker: Option<Maker>) {
+        self.sprites.set_finer(maker);
+    }
+
+    /// Finer pictures of what was seen last are on their way.
+    pub fn is_loading(&self) -> bool {
+        self.sprites.is_loading()
+    }
+
     /// Threads make ready what the next pictures would need with other looks, until
     /// [`Self::change_looks`]. Until then everything is shown as before.
     pub fn rehearse(&mut self, gpu: &Gpu, looks: Looks) {
@@ -452,6 +464,7 @@ impl View {
         self.ground.prepare(queue, land, &window, place, (self.smooth, self.soft_fog), scene.time);
 
         self.sprites.clear();
+        self.sprites.begin_finer(device, queue);
         self.by_node.fill(scene);
         let canvas = Canvas { gpu, scene, lens };
         self.everything(&canvas);
@@ -719,9 +732,20 @@ impl View {
             }
         })?;
         let (look, kin, zoom) = (self.looks.get(who), self.looks.kin(who), canvas.lens.zoom);
+        // (a shadow of another colour belongs to the pictures of the look itself)
+        let finer = self.sprites.has_finer() && brush.shadow.is_none();
         for part in &self.parts.list {
             let entry = self.sprites.entry(&canvas.gpu.device, &canvas.gpu.queue, (kin, part.picture), look);
             let Some(entry) = entry else { continue };
+            let shades = |p: &Part| p.player_color.map_or(brush.color, shades_of);
+            let which = if finer { look.in_files(part.picture) } else { None };
+            // (a finer picture has its shadow with it)
+            let casts = |p: &&Part| !p.shadow && look.in_files(p.picture) == which;
+            let of = if part.shadow { self.parts.list.iter().find(casts) } else { Some(part) };
+            let fine = which.zip(of).and_then(|(w, p)| self.sprites.finer(w, p.scale * zoom, shades(p)[0]));
+            if part.shadow && fine.is_some() {
+                continue;
+            }
             let [r, g, b] =
                 part.tint.map(|c| (c as u32 * brush.light as u32 / 255) as u8);
             self.sprites.push(entry, &Draw {
@@ -731,9 +755,9 @@ impl View {
                 shadow_color: brush.shadow,
                 visible: part.visible,
                 tint: [r, g, b, (part.alpha * 255.0) as u8],
-                player: part.player_color.map_or(brush.color, shades_of),
+                player: shades(part),
                 owner: brush.owner,
-            });
+            }, fine);
         }
         Some(Answer { who, itself: itself.get() })
     }

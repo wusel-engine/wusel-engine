@@ -5,4 +5,5 @@
 
 mod edits;
 mod games;
+mod losses;
 mod new_maps;

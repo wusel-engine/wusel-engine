@@ -27,7 +27,7 @@ mod tests;
 pub use grid::{CELLS, Grid};
 pub use link::{Link, Pair};
 pub use people::{Somebody, What};
-pub(crate) use s3_ground::map_of_s3;
+pub(crate) use s3_ground::{STEEPER, map_of_s3};
 pub use s3_link::{S3Link, TowerPair};
 
 use crate::save_layout;
@@ -63,6 +63,9 @@ pub(crate) struct Rest {
     behind: u32,
     /// Orders for its next tick.
     orders: Vec<(u8, S4Command)>,
+    /// So much more time passes for it than for the match, in percent. Since format 8; matches
+    /// from before go on as they have begun.
+    ahead: u32,
 }
 
 /// Who plays Settlers II and how. The others are [`Control::Guest`] there.
@@ -92,6 +95,10 @@ pub(crate) struct News {
 
 /// Runs of Settlers III in a tick of 50 milliseconds.
 const S3_STEPS: u32 = crate::S2_MS / wusel_s3::timer::SLICE;
+/// So much more time than in the match passes for Settlers IV beside players of Settlers III, in
+/// percent. Its settlements need longer to grow, and at the same pace the usual computer players
+/// of Settlers III won most of the matches. Soldiers against soldiers the games are even.
+const S4_AHEAD: u32 = 10;
 
 impl Mixed {
     /// Begins a match on the map that `s4` stands on, where the players of the other games are
@@ -100,15 +107,21 @@ impl Mixed {
     pub fn new(s4: Game, chosen: &[Option<Pos>], s2: Option<PartS2>, s3: Option<PartS3>) -> Result<Self, String> {
         let grid = Grid::new(s4.world.w, s4.world.h);
         let link = if s2.is_some() { Link::new(&grid) } else { Link::none() };
-        let mut mixed = Self { s4, s2: None, s3: None, rest: Rest { grid, link, behind: 0, orders: Vec::new() } };
+        let mut mixed = Self { s4, s2: None, s3: None, rest: Rest { grid, link, behind: 0, orders: Vec::new(), ahead: 0 } };
         if let Some(part) = s2 {
             mixed.begin_s2(part, chosen)?;
         }
         if let Some(part) = s3 {
             mixed.begin_s3(part);
+            mixed.set_ahead(S4_AHEAD);
         }
         mixed.link();
         Ok(mixed)
+    }
+
+    pub(crate) fn set_ahead(&mut self, percent: u32) {
+        self.rest.ahead = percent;
+        self.s4.set_ahead(percent);
     }
 
     fn begin_s2(&mut self, part: PartS2, chosen: &[Option<Pos>]) -> Result<(), String> {
@@ -193,7 +206,7 @@ impl Mixed {
                 s3.step();
             }
         }
-        self.rest.behind += crate::S2_MS;
+        self.rest.behind += crate::S2_MS * (100 + self.rest.ahead) / 100;
         while self.rest.behind >= MS_PER_TICK {
             self.rest.behind -= MS_PER_TICK;
             let orders = std::mem::take(&mut self.rest.orders);
@@ -220,9 +233,10 @@ impl Mixed {
         self.s3().is_some_and(|s3| s3_link::plays(s3, player))
     }
 
-    /// Milliseconds since the last tick of Settlers IV, for smooth movements.
-    pub fn since_s4(&self) -> u32 {
-        self.rest.behind
+    /// Milliseconds since the last tick of Settlers IV, `passed` after the last one of the match,
+    /// for smooth movements.
+    pub fn since_s4(&self, passed: f32) -> f32 {
+        self.rest.behind as f32 + passed * (100 + self.rest.ahead) as f32 / 100.0
     }
 
     /// Which node of Settlers II lies on which cells.
@@ -306,16 +320,18 @@ impl Mixed {
         }
         let s3 = match s3 {
             Some((s3, link)) => {
-                let s3 = S3::load(&s3).map_err(|e| e.to_string())?;
+                let mut s3 = S3::load(&s3).map_err(|e| e.to_string())?;
                 let (link, _) = save_layout::S3_LINK.read::<S3Link>(&link, format)?;
                 if s3.size() != (s4.world.w, s4.world.h) || s3.land().is_none() || !link.fits(s4.world.cells()) {
                     return unfit();
                 }
+                S3Link::tell_armies(&mut s3, &mut s4);
                 Some((s3, link))
             }
             None => None,
         };
         ready(&mut s4);
+        s4.set_ahead(rest.ahead);
         Ok(Self { s2, s4, s3, rest })
     }
 }

@@ -4,7 +4,7 @@
 
 use crate::compile::{ALL, One, Op, Proto, Two, Up, compile};
 use crate::library::{self, Fun};
-use crate::value::{Arena, Object, Ref, Table, Text, Value, whole};
+use crate::value::{Arena, Object, Ref, Table, Text, Value, num, whole};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
@@ -256,11 +256,63 @@ pub struct Lua {
     nested: u32,
     #[serde(skip)]
     known: Vec<Option<Fun>>,
+    #[serde(skip)]
+    limits: Limits,
+    /// What a function of the host has asked for with [`Lua::wait`].
+    #[serde(skip)]
+    asked: Option<Vec<Value>>,
 }
+
+/// What [`Lua::go_on`] keeps to. All 0: nothing.
+#[derive(Clone, Copy, Debug, Default)]
+struct Limits {
+    /// The thread that runs may be left in the middle.
+    pauses: bool,
+    pause_at: u64,
+    /// The next look at all of this: the lesser of `pause_at` and `patience`.
+    look_at: u64,
+    /// Bytes; 0: no limit.
+    most: u64,
+    memory: Memory,
+}
+
+/// About how many bytes a script has. It is counted the same way on every machine, also after
+/// loading, so whoever saves a [`Lua`] with a limit saves this beside it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename = "LuaMemory")]
+pub struct Memory {
+    /// When it was cleaned the last time.
+    pub held: u64,
+    /// Made since then, also what is forgotten already.
+    pub made: u64,
+}
+
+impl Memory {
+    /// It may be worth looking for what nobody needs any more.
+    fn is_dirty(self) -> bool {
+        self.made > (self.held / 2).max(1 << 18)
+    }
+}
+
+/// Bytes that count for a table, a function, a captured local or a pair in a table.
+const THING: u64 = 64;
+pub(crate) const PAIR: u64 = 48;
+/// And for a thread, which has stacks.
+const THREAD: u64 = 512;
 
 const MOST_FRAMES: usize = 200;
 const MOST_VALUES: usize = 200_000;
 const MOST_NESTED: u32 = 40;
+
+/// How far a thread has come in the steps it was given.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Went {
+    /// It waits in `yield`, or a function of the host has called [`Lua::wait`].
+    Waits(Vec<Value>),
+    Over(Vec<Value>),
+    /// Its steps are used up, or there is something to clean. It goes on where it was.
+    Paused,
+}
 
 /// How far a thread has come.
 #[derive(Clone, Debug, PartialEq)]
@@ -270,6 +322,13 @@ pub enum Resumed {
     Over(Vec<Value>),
 }
 
+/// Why [`Lua::run`] is back.
+enum Stopped {
+    Done,
+    Waits(Vec<Value>),
+    Paused,
+}
+
 /// What a call has done.
 enum Called {
     /// The results are there, or its frame is.
@@ -277,6 +336,8 @@ enum Called {
     /// This thread waits now, see `Thread::waits`.
     Yield(Vec<Value>),
     Resume(Ref, Vec<Value>),
+    /// Here, before the next instruction.
+    Pause,
 }
 
 impl Default for Lua {
@@ -305,6 +366,8 @@ impl Lua {
             steps: 0,
             nested: 0,
             known: Vec::new(),
+            limits: Limits::default(),
+            asked: None,
         };
         library::open(&mut lua, texts);
         lua
@@ -320,7 +383,9 @@ impl Lua {
 
     pub fn add_table(&mut self, t: impl Into<Table>) -> Value {
         self.made += 1;
-        Value::Table(self.heap.tables.add(t.into()))
+        let t = t.into();
+        self.limits.memory.made += THING + t.size() * PAIR;
+        Value::Table(self.heap.tables.add(t))
     }
 
     pub fn global(&self, name: &str) -> Value {
@@ -412,6 +477,7 @@ impl Lua {
     /// Something that can wait in `yield`, for [`Lua::resume`].
     pub fn thread(&mut self, function: Value) -> Ref {
         self.made += 1;
+        self.limits.memory.made += THREAD;
         self.heap.threads.add(Thread::new(vec![function]))
     }
 
@@ -465,13 +531,58 @@ impl Lua {
     /// Lets a thread go on until it waits or ends. `args`: what its function
     /// gets, or what `yield` gives.
     pub fn resume(&mut self, host: &mut dyn Host, thread: Ref, args: Vec<Value>) -> Result<Resumed> {
+        (self.limits.pauses, self.limits.pause_at) = (false, u64::MAX);
+        match self.run_on(host, thread, args)? {
+            Went::Waits(values) => Ok(Resumed::Waits(values)),
+            Went::Over(values) => Ok(Resumed::Over(values)),
+            Went::Paused => Err(Error::new("a pause nobody asked for")),
+        }
+    }
+
+    /// The same for about `steps` instructions: then it pauses, and goes on where it was the next
+    /// time (`args` count for nothing then). It also pauses when there may be something to clean,
+    /// see [`Lua::tidy`]; whoever calls again at once has lost nothing. Inside a function of the
+    /// library that calls back, like `table.sort`, it does not pause.
+    pub fn go_on(&mut self, host: &mut dyn Host, thread: Ref, args: Vec<Value>, steps: u64) -> Result<Went> {
+        (self.limits.pauses, self.limits.pause_at) = (true, steps);
+        let went = self.run_on(host, thread, args);
+        self.limits.pauses = false;
+        went
+    }
+
+    /// Where a thread is that waits or was paused, the innermost first, as in [`Error::places`].
+    pub fn places(&self, thread: Ref) -> Vec<String> {
+        let mut e = Error::new("");
+        self.place(self.heap.threads.get(thread), 0, &mut e);
+        e.places
+    }
+
+    /// Instructions of the last [`Lua::go_on`] or [`Lua::resume`].
+    pub fn steps(&self) -> u64 {
+        self.steps
+    }
+
+    /// For functions of the host: it was as much work as so many instructions.
+    pub fn charge(&mut self, steps: u64) {
+        self.steps = self.steps.saturating_add(steps);
+    }
+
+    /// For functions of the host that let the script wait: as if it had called `yield` with these
+    /// values. What the function itself returns is lost, what [`Lua::go_on`] is given next comes
+    /// in its place.
+    pub fn wait(&mut self, values: Vec<Value>) {
+        self.asked = Some(values);
+    }
+
+    fn run_on(&mut self, host: &mut dyn Host, thread: Ref, args: Vec<Value>) -> Result<Went> {
         if !self.active.is_empty() {
             return Err(Error::new("a script is running already"));
         }
         if self.status(thread) != Status::Waiting {
             return Err(Error::new("this coroutine is over"));
         }
-        (self.steps, self.nested) = (0, 0);
+        (self.steps, self.nested, self.asked) = (0, 0, None);
+        self.limits.look_at = self.limits.pause_at.min(self.patience);
         let mut me = thread;
         let mut t = self.lift(me);
         self.active.push(me);
@@ -479,11 +590,15 @@ impl Lua {
         let done = self.run(host, &mut t, &mut me, 0, first);
         self.active.clear();
         let out = match done {
-            Ok(Some(values)) => {
+            Ok(Stopped::Waits(values)) => {
                 t.status = Status::Waiting;
-                Ok(Resumed::Waits(values))
+                Ok(Went::Waits(values))
             }
-            Ok(None) => Ok(Resumed::Over(self.end(&mut t))),
+            Ok(Stopped::Paused) => {
+                t.status = Status::Waiting;
+                Ok(Went::Paused)
+            }
+            Ok(Stopped::Done) => Ok(Went::Over(self.end(&mut t))),
             Err(e) => {
                 self.end(&mut t);
                 Err(e)
@@ -516,6 +631,10 @@ impl Lua {
             t.give_waiting(args);
             return Ok(Called::Done);
         }
+        // (it was paused)
+        if !t.frames.is_empty() {
+            return Ok(Called::Done);
+        }
         t.stack.extend(args);
         self.begin(host, t, me, 0, ALL)
     }
@@ -534,13 +653,13 @@ impl Lua {
 
     /// Until there are only `floor` frames, or a thread waits: then with what
     /// it gives. The thread at the end is the one from the beginning.
-    fn run(&mut self, host: &mut dyn Host, t: &mut Thread, me: &mut Ref, floor: usize, first: Result<Called>) -> Result<Option<Vec<Value>>> {
+    fn run(&mut self, host: &mut dyn Host, t: &mut Thread, me: &mut Ref, floor: usize, first: Result<Called>) -> Result<Stopped> {
         let threads = self.active.len();
         let mut last = first;
         loop {
             let own = self.active.len() == threads;
             last = match last {
-                Ok(Called::Done) if own && t.frames.len() == floor => return Ok(None),
+                Ok(Called::Done) if own && t.frames.len() == floor => return Ok(Stopped::Done),
                 Ok(Called::Done) if t.frames.is_empty() => {
                     let values = self.end(t);
                     self.leave(t, me, true, values);
@@ -548,7 +667,9 @@ impl Lua {
                 }
                 Ok(Called::Done) => self.step(host, t, *me),
                 Ok(Called::Yield(_)) if own && self.nested > 0 => Err(Error::new("yield is not possible here")),
-                Ok(Called::Yield(values)) if own => return Ok(Some(values)),
+                Ok(Called::Yield(values)) if own => return Ok(Stopped::Waits(values)),
+                // (only outside of everything)
+                Ok(Called::Pause) => return Ok(Stopped::Paused),
                 Ok(Called::Yield(values)) => {
                     t.status = Status::Waiting;
                     self.leave(t, me, true, values);
@@ -648,7 +769,16 @@ impl Lua {
     fn native(&mut self, host: &mut dyn Host, t: &mut Thread, me: Ref, n: Ref, mut args: Vec<Value>, want: i32) -> Result<Called> {
         let n = n as usize;
         if let Some(number) = self.natives[n].1 {
-            let out = self.outside(t, me, |lua| host.call(lua, number, Args(args)))?;
+            let out = self.outside(t, me, |lua| host.call(lua, number, Args(args)));
+            if let Some(values) = self.asked.take().filter(|_| out.is_ok()) {
+                if self.nested > 0 || self.active.len() > 1 {
+                    return Err(Error::new("one cannot wait inside this function"));
+                }
+                t.waits = Some(Wait { to: t.stack.len() as u32, want, guarded: false });
+                return Ok(Called::Yield(values));
+            }
+            let out = out?;
+            self.count_texts(&out);
             t.give(out, want);
             return Ok(Called::Done);
         }
@@ -667,6 +797,7 @@ impl Lua {
         match fun {
             Fun::Plain(f) => {
                 let out = self.outside(t, me, |lua| f(lua, host, Args(args)))?;
+                self.count_texts(&out);
                 t.give(out, want);
                 Ok(Called::Done)
             }
@@ -761,13 +892,13 @@ impl Lua {
         let at = |n: u32| (base + n) as usize;
         let constant = |n: u32| &p.consts[n as usize];
         loop {
+            self.steps += 1;
+            if self.steps > self.limits.look_at && self.look()? {
+                return Ok(Called::Pause);
+            }
             let op = p.ops[pc as usize];
             pc += 1;
             t.frames[top].pc = pc;
-            self.steps += 1;
-            if self.steps > self.patience {
-                return Err(Error::new("this script does not come to an end"));
-            }
             match op {
                 Op::Const(c) => t.stack.push(constant(c).clone()),
                 Op::Nil => t.stack.push(Value::Nil),
@@ -842,6 +973,7 @@ impl Lua {
                 Op::Append { at: a, above, first } => {
                     let values = t.stack.split_off(at(above));
                     if let Value::Table(r) = t.stack[at(a)] {
+                        self.limits.memory.made += values.len() as u64 * PAIR;
                         let table = self.heap.tables.get_mut(r);
                         for (i, v) in (i64::from(first)..).zip(values) {
                             table.set(Value::Int(i), v);
@@ -856,6 +988,7 @@ impl Lua {
                     };
                     if let Value::Text(s) = &v {
                         self.steps += s.bytes().len() as u64 / 16;
+                        self.count_text(s.bytes().len())?;
                     }
                     t.stack.push(v);
                 }
@@ -900,8 +1033,9 @@ impl Lua {
                             }
                         }
                     });
-                    let ups = ups.collect();
+                    let ups: Vec<Ref> = ups.collect();
                     self.made += 1;
+                    self.grow(THING + ups.len() as u64 * THING);
                     t.stack.push(Value::Function(self.heap.closures.add(Closure { proto: inner, ups })));
                 }
                 Op::Count { at: a, end } => match prepare(&mut t.stack[at(a)..])? {
@@ -951,7 +1085,12 @@ impl Lua {
         if let Value::Table(r) = of {
             let table = self.heap.tables.get_mut(*r);
             if table.meta.is_none() {
-                return put(table, key, v);
+                let before = table.size();
+                put(table, key, v)?;
+                if table.size() > before {
+                    self.grow(PAIR);
+                }
+                return Ok(());
             }
         }
         self.outside(t, me, |lua| lua.set(host, of, key, v))
@@ -990,6 +1129,7 @@ impl Lua {
                 Value::Table(r) => {
                     let next = if self.table(*r).get(key).is_nil() { self.meta(&of, "__newindex") } else { Value::Nil };
                     if next.is_nil() {
+                        self.grow(PAIR);
                         return put(self.table_mut(*r), key, v);
                     }
                     next
@@ -1080,9 +1220,11 @@ impl Lua {
         let name = match (op, &v) {
             (One::Not, _) => return Ok((!v.truthy()).into()),
             (One::Length, Value::Text(s)) => return Ok((s.bytes().len() as i64).into()),
+            // (the host knows it by the name of the sign)
+            (One::Length, Value::Object(o)) => return self.outside(t, me, |lua| host.get(lua, *o, &"#".into())),
             (One::Length, _) => "__len",
             (One::Minus, Value::Int(n)) => return Ok(n.wrapping_neg().into()),
-            (One::Minus, Value::Num(n)) => return Ok((-n).into()),
+            (One::Minus, Value::Num(n)) => return Ok(num(-n)),
             (One::Minus, _) => "__unm",
             (One::Inverse, _) => "__bnot",
         };
@@ -1159,6 +1301,90 @@ impl Lua {
         self.heap.threads.keep(&threads);
     }
 
+    // ------------------------------------------------------------ limits
+
+    /// It may not have more than about so many bytes; 0: as many as it likes. Not saved.
+    pub fn set_most(&mut self, bytes: u64) {
+        self.limits.most = bytes;
+    }
+
+    /// To be saved beside it if there is a limit, and given back after loading.
+    pub fn memory(&self) -> Memory {
+        self.limits.memory
+    }
+
+    pub fn set_memory(&mut self, memory: Memory) {
+        self.limits.memory = memory;
+    }
+
+    /// After [`Lua::go_on`], for a script with a limit: cleans when there may be enough to clean.
+    /// `false`: it has too much even so.
+    pub fn tidy(&mut self) -> bool {
+        if self.limits.memory.is_dirty() {
+            self.clean_now();
+            self.limits.memory = Memory { held: self.weigh(), made: 0 };
+        }
+        self.limits.most == 0 || self.limits.memory.held <= self.limits.most
+    }
+
+    /// Everything that is there. Texts count wherever they are used: after loading they are no
+    /// longer shared.
+    fn weigh(&self) -> u64 {
+        let h = &self.heap;
+        let text = |v: &Value| v.text().map_or(0, |t| t.bytes().len() as u64);
+        let tables = h.tables.iter().map(|t| THING + t.size() * PAIR + t.iter().map(|(k, v)| text(&k) + text(v)).sum::<u64>());
+        let closures = h.closures.iter().map(|c| THING + c.ups.len() as u64 * THING);
+        let cells = h.cells.iter().map(|c| if let Cell::Shut(v) = c { text(v) } else { 0 });
+        let threads = h.threads.iter().map(|t| THREAD + t.stack.iter().map(|v| 24 + text(v)).sum::<u64>());
+        tables.sum::<u64>() + closures.sum::<u64>() + cells.sum::<u64>() + threads.sum::<u64>()
+    }
+
+    pub(crate) fn grow(&mut self, bytes: u64) {
+        let l = &mut self.limits;
+        l.memory.made += bytes;
+        if l.pauses && l.memory.is_dirty() {
+            l.look_at = 0;
+        }
+    }
+
+    /// The longest text it may make.
+    pub(crate) fn longest(&self) -> usize {
+        if self.limits.most > 0 { library::LONGEST.min(1 << 20) } else { library::LONGEST }
+    }
+
+    fn count_text(&mut self, len: usize) -> Result<()> {
+        if len > self.longest() {
+            return Err(Error::new("a text gets too long"));
+        }
+        self.grow(len as u64);
+        Ok(())
+    }
+
+    fn count_texts(&mut self, values: &[Value]) {
+        let bytes: usize = values.iter().filter_map(Value::text).map(|t| t.bytes().len()).sum();
+        self.grow(bytes as u64);
+    }
+
+    /// The steps have reached `look_at`. `true`: this is the place for a pause.
+    fn look(&mut self) -> Result<bool> {
+        if self.steps > self.patience {
+            return Err(Error::new("this script does not come to an end"));
+        }
+        let l = &mut self.limits;
+        let dirty = l.pauses && l.memory.is_dirty();
+        if l.pauses && self.nested == 0 && self.active.len() == 1 && (dirty || self.steps > l.pause_at) {
+            return Ok(true);
+        }
+        // (inside a function of the library nothing can be cleaned)
+        if dirty && l.most > 0 && l.memory.held + l.memory.made > l.most.saturating_mul(4) {
+            return Err(Error::new("this script needs too much memory"));
+        }
+        const LATER: u64 = 1000;
+        let next = if dirty || self.steps > l.pause_at { self.steps + LATER } else { l.pause_at };
+        l.look_at = next.min(self.patience);
+        Ok(false)
+    }
+
     /// How many tables, functions and coroutines there are.
     pub fn size(&self) -> usize {
         self.heap.tables.count() + self.heap.closures.count() + self.heap.threads.count()
@@ -1166,7 +1392,7 @@ impl Lua {
 
     /// Work of the library that counts like so many instructions.
     pub(crate) fn spend(&mut self, n: usize) -> Result<()> {
-        self.steps += n as u64;
+        self.steps = self.steps.saturating_add(n as u64);
         if self.steps > self.patience { Err(Error::new("this script does not come to an end")) } else { Ok(()) }
     }
 }
@@ -1327,14 +1553,14 @@ fn calculate(op: Two, a: &Value, b: &Value) -> Option<Result<Value>> {
         }));
     }
     let (a, b) = (a.number()?, b.number()?);
-    fine(Num(match op {
+    fine(num(match op {
         Two::Add => a + b,
         Two::Sub => a - b,
         Two::Mul => a * b,
         Two::Div => a / b,
         Two::Whole => (a / b).floor(),
         Two::Mod => {
-            let r = a % b;
+            let r = libm::fmod(a, b);
             if r != 0.0 && (r < 0.0) != (b < 0.0) { r + b } else { r }
         }
         _ => library::power(a, b),

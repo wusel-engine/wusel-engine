@@ -306,6 +306,54 @@ fn what_lies_in_the_downloads() {
     ]);
 }
 
+/// What people download from a shop: its files are read, nothing is started.
+#[test]
+fn the_setup_of_a_game() {
+    use crate::maker::{Entry, Maker, Pack};
+    let (folder, from) = (Folder::new(), Folder::new());
+    let library = empty(&folder);
+    let entries = [
+        ("{app}\\DATA\\MAP_0_Z.LST", &b"list"[..]), ("{app}\\GFX\\PALETTE\\PAL5.BBM", b"colours"), ("{app}\\S2.EXE", b"MZ"),
+        ("{app}\\DOSBOX\\dosbox.exe", b"MZ"), ("{app}\\goggame-1.info", b"{}"), ("{tmp}\\more.exe", b"MZ"),
+        // for another language
+        ("{app}\\data\\map_0_z.lst", b"another list"),
+    ].map(|(n, b)| Entry::new(n, b));
+    let (exe, beside) = Maker::new([5, 6, 2], Pack::Lzma2).make(&entries);
+    assert!(beside.is_empty());
+    let path = from.file("setup_the_settlers_2.exe", &exe);
+    let found = candidates(&from.0, &Stop::default());
+    assert!(matches!(&found[..], [c] if c.what == What::Game(GameId::S2) && c.path == path));
+    let got = give(&library, path.clone()).unwrap();
+    assert_eq!((got.what, got.ids.len()), (What::Game(GameId::S2), 1));
+    let at = got.folder.unwrap();
+    let mut files: Vec<_> = wusel_library::recognise::files_in(&at, &[]);
+    // (without what the library writes about itself)
+    files.retain(|f| !f.starts_with('.') && !f.ends_with(".toml") && !f.ends_with(".json") && f != wusel_library::store::SOURCE_FILE);
+    files.sort();
+    assert_eq!(files, ["DATA/MAP_0_Z.LST", "GFX/PALETTE/PAL5.BBM", "goggame-1.info"], "only what is read");
+    assert_eq!(std::fs::read(at.join("DATA/MAP_0_Z.LST")).unwrap(), b"list");
+    assert!(library.has(&found[0]) && path.is_file());
+
+    // Settlers IV has maps with letters of its language
+    let four = [("{app}\\GFX\\0.gfx", &b"pictures"[..]), ("{app}\\GFX\\0.pil", b"p"), ("{app}\\Map\\User\\Das Römerdorf.map", b"a map")].map(|(n, b)| Entry::new(n, b));
+    let (exe, _) = Maker::new([5, 6, 2], Pack::Lzma2).make(&four);
+    let got = give(&library, from.file("setup_the_settlers_4.exe", &exe)).unwrap();
+    assert_eq!(got.what, What::Game(GameId::S4));
+    assert_eq!(std::fs::read(got.folder.unwrap().join("Map/User/Das Römerdorf.map")).unwrap(), b"a map");
+
+    // half of one, any other program, and one that is damaged
+    let (exe, beside) = Maker { slices: Some(30), ..Maker::new([5, 6, 2], Pack::Not) }.make(&entries);
+    assert!(beside.len() > 1);
+    let half = from.file("half/setup.exe", &exe);
+    assert_eq!(give(&library, half), Err(Error::Part("setup-1.bin".into())));
+    let program = from.file("program.exe", b"MZ and more");
+    assert_eq!(give(&library, program), Err(Error::ForeignArchive(wusel_library::Foreign::Program)));
+    let (mut exe, _) = Maker::new([5, 6, 2], Pack::Not).make(&entries);
+    let last = exe.len() - 200;
+    exe.truncate(last);
+    assert!(give(&library, from.file("short.exe", &exe)).is_err());
+}
+
 /// Not in the program at all: what could go wrong is found with the many.
 #[test]
 fn thousands_of_maps_from_five_sources() {

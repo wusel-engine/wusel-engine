@@ -189,7 +189,7 @@ impl Header {
                 .collect(),
             parent: None,
             games: game.games(),
-            rules: Rules::own().word(&game.games()).unwrap_or_default(),
+            rules: Rules::own().word_for(game).unwrap_or_default(),
             network_values: game.s4().map(|g| g.rules().multiplayer),
         }
     }
