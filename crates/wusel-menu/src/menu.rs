@@ -4,7 +4,7 @@
 
 use crate::{
     out::{EditionStep, Out, OwnStep, PlacesStep},
-    pages::{Pages, free::{MORE_RULES, Seated}, rest::DISCORD},
+    pages::{Pages, free::{ALL_RULES, Seated}, rest::DISCORD},
     words::{self, Say},
     world::*,
 };
@@ -74,8 +74,8 @@ pub struct Menu {
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 56] = [
-    "start", "extras", "games", "campaigns", "campaign", "briefing", "free", "starts", "repeat", "modes", "maps", "library", "generator", "map-key", "symmetry", "online", "ranked", "saves", "saving", "replays",
+pub const KINDS: [&str; 57] = [
+    "start", "extras", "games", "campaigns", "campaign", "briefing", "free", "match-rules", "starts", "repeat", "modes", "maps", "library", "generator", "map-key", "symmetry", "online", "ranked", "saves", "saving", "replays",
     "options", "topic", "first-day", "places", "cleanup", "preset", "presets", "numbers", "compare", "balance", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits",
     "news", "welcome", "loading", "result", "minds", "mind", "duel", "help", "plans", "my-starts", "sources", "own-copies", "edition", "setup", "players", "report", "book", "update",
 ];
@@ -402,7 +402,7 @@ impl Menu {
     fn arrive(&mut self, kind: &str) {
         self.mend_lists();
         match kind {
-            "free" | "starts" | "repeat" => self.first_map(),
+            "free" | "starts" | "repeat" | ALL_RULES => self.first_map(),
             "modes" => self.out(Out::Modes),
             "maps" => self.describe(),
             "files" => self.first_game(),
@@ -443,6 +443,7 @@ impl Menu {
             "saves" => self.at.save_folder = None,
             "report" => self.report_gone(),
             "options" | "topic" => self.left_options(),
+            ALL_RULES => self.at.free.find.clear(),
             _ => {}
         }
     }
@@ -576,6 +577,7 @@ impl Menu {
             "campaign" => self.campaign(),
             "briefing" => self.briefing(),
             "free" => self.free(),
+            ALL_RULES => self.match_rules(),
             "starts" => self.starts(),
             "repeat" => self.repeat(),
             "modes" => self.modes(),
@@ -641,7 +643,7 @@ impl Menu {
             "setup" | "own-copies" | "edition" | "update" => "welcome",
             "places" | "cleanup" => "first-day",
             // (a few lines to turn on and off)
-            "my-starts" => "topic",
+            "my-starts" | ALL_RULES => "topic",
             _ => kind,
         };
         let p = Page { id: id(kind), kind: looks.into(), first, folk: self.folk().into(), folks: self.folks(), ..p };
@@ -877,7 +879,7 @@ impl Menu {
                 if e.what == What::Focus {
                     return;
                 }
-                let stays = matches!(&*slot, "search" | "people" | "list") || name.starts_with("go:") || slot == "filters" && (name.starts_with("filter:") || name == "unfilter") || name == MORE_RULES;
+                let stays = matches!(&*slot, "search" | "people" | "list") || name.starts_with("go:") || slot == "filters" && (name.starts_with("filter:") || name == "unfilter");
                 if self.page() == "mind" {
                     // (the page has buttons that change something in it, too)
                     self.on_insert(ui, e);
@@ -989,7 +991,7 @@ impl Menu {
             "games" => self.on_games(ui, e, name),
             "campaigns" | "campaign" => self.on_campaigns(ui, e, name),
             "briefing" => self.on_briefing(ui, e, name),
-            "free" => self.on_free(ui, e, name, seat),
+            "free" | ALL_RULES => self.on_free(ui, e, name, seat),
             "starts" => self.on_starts(ui, e, name),
             "repeat" => self.on_repeat(ui, e, name),
             "modes" => self.on_modes(ui, e, name),

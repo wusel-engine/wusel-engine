@@ -599,18 +599,30 @@ fn rules_said(d: &Desk) -> String {
     wusel_ui::page::leading(all).expect("one of them stands for all")
 }
 
-/// The names of all lines about the rules.
-fn rows_of_rules(d: &Desk) -> Vec<String> {
-    let page = d.menu.shown();
-    let Some(Body::Options(all)) = page.part("rules") else { panic!("no rules") };
-    all.iter().map(|e| e.name.to_string()).collect()
-}
-
-/// The words below that row.
+/// How far they are from the preset they come from: the first words of its help, as no line may grow.
 fn rules_noted(d: &Desk) -> String {
     let page = d.menu.shown();
     let Some(Body::Options(all)) = page.part("rules") else { panic!("no rules") };
-    all[0].note.to_string()
+    assert!(all[0].note.is_empty());
+    all[0].help.split_once(". ").filter(|h| ["Based on ", "Nach "].iter().any(|w| h.0.starts_with(w))).map_or(String::new(), |h| h.0.to_string())
+}
+
+/// The names of all lines on the page of all other rules.
+fn other_rules(d: &Desk) -> Vec<String> {
+    let page = d.menu.shown();
+    assert_eq!(d.menu.page(), "match-rules");
+    let Some(Body::Options(all)) = page.part("main") else { panic!("no rules") };
+    all.iter().map(|e| e.name.to_string()).collect()
+}
+
+/// What the line that leads there says is changed on it.
+fn changed_behind(d: &Desk) -> String {
+    let page = d.menu.shown();
+    let Some(Body::Options(all)) = page.part("rules") else { panic!("no rules") };
+    let e = all.last().unwrap();
+    assert_eq!(*d.menu.name_of(e.id), *"more-rules");
+    let wusel_ui::page::Value::Press(says) = &e.value else { panic!("no button") };
+    says.to_string()
 }
 
 fn story(d: &Desk) -> String {
@@ -820,14 +832,15 @@ fn a_match_with_the_balance_of_others() {
 #[test]
 fn a_goal_says_what_it_means() {
     let mut d = first_match();
-    d.click("more-rules");
     let goal = |d: &Desk| {
         let page = d.menu.shown();
         let Some(Body::Options(all)) = page.part("rules") else { panic!("no rules") };
         let e = all.iter().find(|e| *d.menu.name_of(e.id) == *"opt:goal").expect("a goal");
-        (e.value.chosen().unwrap().to_string(), e.note.to_string())
+        assert!(e.note.is_empty(), "no line grows");
+        (e.value.chosen().unwrap().to_string(), e.help.to_string())
     };
-    assert_eq!(goal(&d), ("Defeat all opponents".into(), "The last team left wins.".into()));
+    assert_eq!(goal(&d).0, "Defeat all opponents");
+    assert!(goal(&d).1.starts_with("The last team left wins. "), "{}", goal(&d).1);
     d.say("opt:goal", What::Press);
     d.wait(0.3);
     assert!(d.ui.is_open(id("choose").at(0)));
@@ -838,73 +851,114 @@ fn a_goal_says_what_it_means() {
     d.wait(0.3);
     assert!(!d.ui.is_open(id("choose").at(0)));
     let says = |time: &str| format!("Every good in stock counts, and more the more work is in it. Whoever has the most points after {time} wins.");
-    assert_eq!(goal(&d), ("Most goods in stock".into(), says("2 hours")));
+    assert_eq!(goal(&d).0, "Most goods in stock");
+    assert!(goal(&d).1.starts_with(&says("2 hours")), "{}", goal(&d).1);
     d.say("opt:goal_time", What::Choose(2));
-    assert_eq!(goal(&d).1, says("1 hour"));
+    assert!(goal(&d).1.starts_with(&says("1 hour")), "{}", goal(&d).1);
     assert!(d.menu.shown().note.contains("Goal of the match: Most goods in stock, 1 hour"), "{}", d.menu.shown().note);
     // arrows go through them as well, and guests only read
     d.say("opt:goal", What::Choose(1));
     assert_eq!(goal(&d).0, "More land than all others");
     let mut g = guest_of(&d, "de");
-    g.say("more-rules", What::Press);
     assert_eq!(goal(&g).0, "Mehr Land als alle anderen");
     g.say("opt:goal", What::Press);
     g.wait(0.3);
     assert!(!g.ui.is_open(id("choose").at(0)) && goal(&g).0 == "Mehr Land als alle anderen");
 }
 
-/// Few rules at first, and one line that says what is behind it.
+/// Whoever plays alone sees how strong the others are, the rules, the goods and the goal. All else is one press
+/// away, and nothing that is not as usual stays unsaid.
 #[test]
-fn most_rules_are_behind_one_line() {
-    let lines = |d: &Desk| {
+fn a_match_at_one_glance() {
+    let lines = |d: &Desk, slot: &str| {
         let page = d.menu.shown();
-        let Some(Body::Options(all)) = page.part("rules") else { panic!("no rules") };
+        let Some(Body::Options(all)) = page.part(slot) else { panic!("no {slot}") };
+        assert!(all.iter().all(|e| slot != "rules" || e.note.is_empty()), "no line is higher than the others");
         all.iter().map(|e| d.menu.name_of(e.id).to_string()).collect::<Vec<_>>()
     };
-    let note = |d: &Desk| {
-        let page = d.menu.shown();
-        let Some(Body::Options(all)) = page.part("rules") else { panic!("no rules") };
-        all.iter().find(|e| e.folds.is_some()).unwrap().note.to_string()
-    };
-    let first = ["rules-preset", "opt:peace_time", "opt:same_tribes", "more-rules"];
+    let first = ["rules-preset", "goods", "opt:goal", "more-rules"];
     let mut d = first_match();
-    assert_eq!((lines(&d), note(&d)), (first.map(String::from).to_vec(), String::new()));
-    d.say("goods", What::Choose(2));
-    d.say("opt:goal", What::Choose(3));
-    // (one of them is on another page)
-    d.say("opt:start_kind", What::Choose(1));
-    d.show("starts");
-    d.say("opt:start_choose", What::Switch(false));
+    d.menu.world.people.truncate(1);
     d.show("free");
-    // nothing that is set stays unseen, and what is only as usual is not there
-    let said = note(&d);
-    assert!(said.starts_with("Goal of the match: Most goods in stock, 2 hours · "), "{said}");
-    assert!(said.contains("Choose on the land: ") && !said.contains("Most settlers"), "{said}");
-    // one press opens them, and whoever pressed goes on with the first
-    d.ui.focus(0, "more-rules", 0);
-    d.wait(0.3);
-    d.push(1, B::South);
-    d.wait(0.3);
-    assert_eq!((lines(&d)[..4].to_vec(), &*lines(&d)[4]), (first.map(String::from).to_vec(), "opt:goal"));
-    assert!(lines(&d).len() > 8 && note(&d).is_empty(), "{:?}", lines(&d));
-    assert_eq!(d.ui.focused(0).map(|f| f.id), Some("opt:goal".into()));
-    // it stays open, also after a restart, until somebody shuts it
-    let kept = |d: &Desk| d.client.done.iter().rev().find_map(|o| if let Out::Remember(m) = o { Some(m.all_rules) } else { None });
-    d.show("start");
-    assert_eq!(kept(&d), Some(true));
-    d.show("free");
-    assert!(lines(&d).len() > 8);
-    let memory = d.menu.world.memory.clone();
-    let later = |all_rules| {
-        let mut d = desk(World { memory: Memory { all_rules, ..memory.clone() }, ..sample::room_world() });
-        d.show("free");
-        lines(&d).len()
-    };
-    assert!(later(true) > 8 && later(false) == 4);
+    assert!(d.menu.shown().part("level").is_some() && d.menu.shown().part("open").is_none());
+    assert_eq!((lines(&d, "rules"), changed_behind(&d)), (first.map(String::from).to_vec(), String::new()));
+    let button = d.at("more-rules").expect("the way to all others");
+    // everything else is there, once, and not what is beside the players
     d.click("more-rules");
-    assert_eq!(lines(&d), first);
-    d.show("start");
-    assert_eq!(kept(&d), Some(false));
+    assert_eq!(d.menu.page(), "match-rules");
+    let all = lines(&d, "main");
+    for name in ["open", "opt:peace_time", "opt:same_tribes", "starts", "repeat", "opt:settlers"] {
+        assert_eq!(all.iter().filter(|n| *n == name).count(), 1, "{name} in {all:?}");
+    }
+    assert!(first.iter().all(|n| !all.contains(&n.to_string())), "{all:?}");
+    // a word finds each of them, also what is beside the players
+    d.say("find-rule", What::Text("goal of the match".into()));
+    assert!(lines(&d, "main").contains(&"opt:goal".into()), "{:?}", lines(&d, "main"));
+    d.say("find-rule", What::Text("most settlers".into()));
+    assert_eq!(lines(&d, "main").iter().filter(|n| n.starts_with("opt:")).collect::<Vec<_>>(), ["opt:settlers"]);
+    d.say("opt:settlers", What::Slide(12000.0));
+    d.key(Key::Escape);
+    d.wait(0.5);
+    // the list stays as it was, and the button says how much is different
+    assert_eq!((d.menu.page(), lines(&d, "rules")), ("free", first.map(String::from).to_vec()));
+    assert_eq!((changed_behind(&d).as_str(), d.at("more-rules")), ("1 changed", Some(button)));
+    // peace is said beside the players, and so not once more
+    d.say("opt:peace_time", What::Choose(1));
+    assert_eq!(lines(&d, "rules"), ["rules-preset", "goods", "opt:goal", "opt:peace_time", "more-rules"]);
+    assert_eq!(changed_behind(&d), "1 changed");
+    // (how people begin has a page of its own)
+    d.say("opt:start_kind", What::Choose(1));
+    assert_eq!(changed_behind(&d), "2 changed");
+    // whoever is not alone sees who may come
+    d.say("open", What::Choose(1));
+    assert!(d.menu.world.together() && d.menu.shown().part("open").is_some());
+    d.click("more-rules");
+    assert!(!lines(&d, "main").contains(&"open".into()));
+}
+
+/// The start counts whenever it is pressed: a map that is still being read is waited for, and nobody presses twice.
+#[test]
+fn the_start_does_not_wait_for_the_map() {
+    // (nobody answers what the menu asks for until the test says so)
+    let press = |d: &mut Desk, name: &str, what: What| {
+        let page = d.ui.page();
+        d.menu.event(&mut d.ui, &wusel_ui::ui::Event { seat: 0, page, id: name.into(), index: 0, what });
+    };
+    let button = |d: &Desk| {
+        let page = d.menu.shown();
+        let Some(Body::Items(l)) = page.part("act") else { panic!("no button") };
+        let i = l.items.iter().find(|i| i.id == id("begin")).expect("the start");
+        (i.name.to_string(), i.note.to_string(), i.off)
+    };
+    let started = |d: &Desk| d.asked(|o| matches!(o, Out::Start(_)));
+    let mut d = first_match();
+    let path = d.menu.world.maps.iter().filter(|m| m.game == GameId::S4 && m.players >= 4 && m.needs.is_none() && !m.coop).nth(1).and_then(|m| m.path()).unwrap().display().to_string();
+    let chosen = |d: &mut Desk| {
+        d.show("maps");
+        d.say(&format!("map:{path}"), What::Press);
+        press(d, "take", What::Press);
+        assert_eq!((d.menu.page(), button(d)), ("free", ("Start".into(), String::new(), false)));
+        press(d, "begin", What::Press);
+        assert_eq!((d.menu.page(), d.menu.starts_soon()), ("loading", true));
+        assert!(!d.menu.world.loading.title.is_empty() && started(d) == 0);
+    };
+    // whoever has changed their mind is back at once, and the map comes all the same
+    chosen(&mut d);
+    press(&mut d, "", What::Back);
+    assert_eq!((d.menu.page(), d.menu.starts_soon()), ("free", false));
+    d.wait(0.5);
+    assert_eq!((d.menu.page(), started(&d), button(&d).2), ("free", 0, false));
+    // one that cannot be read leads back as well, and the page says why
+    chosen(&mut d);
+    d.menu.take();
+    d.menu.map_opened(&mut d.ui, Err("It is broken.".into()));
+    d.wait(0.5);
+    assert_eq!((d.menu.page(), d.menu.starts_soon(), started(&d)), ("free", false, 0));
+    assert!(d.reads("It is broken."), "{:?}", d.texts());
+    // and otherwise the match begins by itself, once
+    chosen(&mut d);
+    d.wait(0.5);
+    assert_eq!((started(&d), d.menu.starts_soon()), (1, false));
 }
 
 /// The first start names a preset in the language of that day.
@@ -2650,14 +2704,15 @@ fn egyptians_with_the_economy_of_the_trojans() {
     // among all other rules it is a line of its own, by the same name; it is no rule of the match
     let rules = d.menu.world.setup.as_ref().unwrap().options.clone();
     d.say("more-rules", What::Press);
-    assert!(rows_of_rules(&d).contains(&"Tribes from other games".to_string()), "{:?}", rows_of_rules(&d));
+    assert!(other_rules(&d).contains(&"Tribes from other games".to_string()), "{:?}", other_rules(&d));
     d.say("opt:guests", What::Switch(false));
     assert_eq!(d.asked(|o| matches!(o, Out::Set { key, value: 0 } if key == "guests")), 1);
-    assert!(!rules_said(&d).contains("Own"), "{}", rules_said(&d));
     d.say("opt:guests", What::Switch(true));
     assert_eq!(d.menu.world.setup.as_ref().map(|s| s.options.iter().any(|o| o.0 == "guests")), Some(false));
     assert_eq!(d.menu.world.setup.as_ref().unwrap().options.len(), rules.len());
-    d.say("more-rules", What::Press);
+    d.key(Key::Escape);
+    d.wait(0.5);
+    assert!(!rules_said(&d).contains("Own"), "{}", rules_said(&d));
     // they stand below the tribes of the map's game, each with the economy it usually has
     let s = d.menu.world.setup.clone().unwrap();
     let first = 1 + s.all_tribes(own).len();
@@ -4710,6 +4765,7 @@ fn all_places_at_once() {
     d.show("free");
     d.menu.world.setup.as_mut().expect("a match").set_places(100);
     d.wait(0.1);
+    d.click("more-rules");
     d.click("everybody");
     assert!(d.ui.is_open("everybody"));
     if !setup(&d).computer_places().is_empty() {
@@ -4744,6 +4800,7 @@ fn all_places_at_once() {
     d.show("free");
     assert!(d.menu.world.setup.as_mut().expect("a match").set_repeat(2, 2, false));
     d.wait(0.1);
+    d.click("more-rules");
     d.click("everybody");
     assert_eq!(setup(&d).copies_teamed(), Some(false));
     // (after "none")
@@ -4992,6 +5049,7 @@ fn at_starts(kind: &str) -> Desk {
     d.show("free");
     d.say("opt:start_kind", What::Choose(if kind == "areas" { 2 } else { 1 }));
     d.say("opt:start_choose", What::Switch(false));
+    d.click("more-rules");
     d.click("starts");
     assert_eq!(d.menu.page(), "starts");
     d.wait(0.5);
@@ -5115,6 +5173,7 @@ fn guests_look_on() {
     let mut d = desk(sample::room_world());
     d.menu.world.machine = 1;
     d.show("free");
+    d.click("more-rules");
     d.click("starts");
     d.wait(0.3);
     let before = setup(&d).clone();
@@ -5553,6 +5612,9 @@ fn the_map_several_times() {
     assert!(s.repeat.copies() >= 2 && s.players().len() > of_map, "{:?}", s.repeat);
     assert!(s.players().iter().all(|n| usize::from(*n) <= s.places.len()));
     d.click("done");
+    assert_eq!(d.menu.page(), "match-rules", "one step back");
+    d.key(Key::Escape);
+    d.wait(0.5);
     assert_eq!(d.menu.page(), "free");
 }
 
@@ -5610,6 +5672,9 @@ fn modes_of_a_match() {
     d.click("remove");
     assert_eq!((setup(&d).modes.len(), script(&d)), (1, 0), "the place is free again");
     d.click("done");
+    assert_eq!(d.menu.page(), "match-rules", "one step back");
+    d.key(Key::Escape);
+    d.wait(0.5);
     assert_eq!(d.menu.page(), "free");
     d.click("begin");
     assert_eq!(started(&d).map(|s| s.modes.len()), Some(1));

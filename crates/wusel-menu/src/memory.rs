@@ -43,8 +43,6 @@ pub struct Memory {
     pub quiet: bool,
     /// What goes along with a report.
     pub report: Along,
-    /// All rules stand on the page of a match, not only the first ones.
-    pub all_rules: bool,
 }
 
 /// The page of random maps.
@@ -148,7 +146,6 @@ impl Memory {
             table: part(v, "table"),
             quiet: part(v, "quiet"),
             report: part(v, "report"),
-            all_rules: part(v, "all_rules"),
         }
     }
 
@@ -315,7 +312,7 @@ impl Menu {
             m.new_map = Some(self.new_map_now());
         }
         m.computer.clone_from(&at.free.all);
-        (m.table, m.quiet, m.all_rules) = (at.statistics.subject, at.quiet, at.free.all_rules);
+        (m.table, m.quiet) = (at.statistics.subject, at.quiet);
         m.report.clone_from(&at.report.along);
         for kind in LISTS {
             self.keep_list(&mut m, kind, self.list_left(kind));
@@ -394,7 +391,7 @@ impl Menu {
     /// Before anybody has touched anything.
     pub(crate) fn recall_pages(&mut self) {
         let m = self.world.memory.clone();
-        (self.at.free.all, self.at.statistics.subject, self.at.quiet, self.at.free.all_rules) = (m.computer, m.table, m.quiet, m.all_rules);
+        (self.at.free.all, self.at.statistics.subject, self.at.quiet) = (m.computer, m.table, m.quiet);
         self.at.report.along = m.report;
         self.at.generator.group = m.random.group;
         self.at.generator.locks = m.random.locks;

@@ -4,7 +4,6 @@
 
 use super::{
     key,
-    presets::first_of,
     rules::{Profile, playable},
     sheets::on_trial,
     start::device,
@@ -68,8 +67,10 @@ pub struct Free {
     /// The computer players that are not the game's usual one are in the list, too.
     pub others: bool,
     pub rules: Profile,
-    /// All rules stand on the page, not only the first ones.
-    pub all_rules: bool,
+    /// What somebody looks for among the other rules.
+    pub find: String,
+    /// Somebody has pressed the start while the map was still being read: it begins as soon as that is there.
+    pub starts_soon: bool,
     /// The places in whose list of tribes somebody has unfolded those that only have other pictures
     /// (`false`: folded again), until the list is opened the next time.
     pub pictures: BTreeMap<u8, bool>,
@@ -122,14 +123,21 @@ pub enum Peace {
     Chosen,
 }
 
-/// What stands on the page at once, below whose rules a match has: options, in this order.
-const FIRST_RULES: [&str; 2] = ["peace_time", "same_tribes"];
+/// Options that stand beside the players once they are not as usual.
+const SEEN_IF_SET: [&str; 2] = ["peace_time", "same_tribes"];
 
-/// The line that all other rules are behind.
+/// The line that all other rules are behind, and the page with them.
 pub(crate) const MORE_RULES: &str = "more-rules";
+pub(crate) const ALL_RULES: &str = "match-rules";
 
-/// So many of them stand below it if they are not as usual.
-const RULES_SET: usize = 5;
+/// From so many rules on there is a search.
+const MANY_RULES: usize = 20;
+
+/// What the options of a match are about, beside their category: whom people play.
+const ABOUT_TRIBES: [&str; 6] = ["same_tribes", "more_tribes", "dark_tribe", "shared_tribes", "handicap", "guests"];
+
+/// Rules of a match under one heading.
+type Group = (String, Vec<Entry>);
 
 /// Minutes of peace that a match on a random map proposes, by the strongest computer player: easy,
 /// normal, hard.
@@ -357,6 +365,9 @@ impl Menu {
 
     pub(crate) fn wait_for_map(&mut self, name: &str) {
         (self.at.free.waiting, self.at.free.failed) = (Some(name.into()), None);
+        if self.at.free.starts_soon {
+            self.world.loading.title = name.into();
+        }
     }
 
     /// Play on this map.
@@ -371,6 +382,10 @@ impl Menu {
         }
         let Some(m) = self.world.maps.iter().find(|m| m.path() == Some(&path)) else { return };
         let (game, name) = (m.game, self.cat(&m.name));
+        self.open_file(game, path, name);
+    }
+
+    fn open_file(&mut self, game: GameId, path: PathBuf, name: String) {
         self.wait_for_map(&name);
         self.at.free.shown = Some(Picture::Map(path.clone()));
         self.at.free.auto = false;
@@ -427,7 +442,14 @@ impl Menu {
         }
         let path = r.plan.as_ref().and_then(|p| p.path.as_ref());
         let here = r.plan.as_ref().is_some_and(|p| self.key_of_plan(p).is_some()) || path.is_some_and(|p| self.world.maps.iter().any(|m| m.path() == Some(p)));
-        if !here && !self.world.maps_done {
+        if !here && !self.world.knows_maps() {
+            // (where it was the last time: nobody has to wait for all the others)
+            if let Some((p, path)) = r.plan.as_ref().zip(path).filter(|(_, path)| path.exists()) {
+                let name = p.setup.as_ref().map_or(String::new(), |s| s.map.name.clone());
+                self.set_recall(|r| r.opened = true);
+                self.open_file(p.game(), path.clone(), name);
+                return self.at.free.auto = !r.asked;
+            }
             // the list is still being read
             let name = r.plan.as_ref().and_then(|p| p.setup.as_ref()).map_or(String::new(), |s| s.map.name.clone());
             return self.wait_for_map(&name);
@@ -674,7 +696,8 @@ impl Menu {
             return;
         }
         let f = &self.at.free;
-        if !["free", "people", "starts", "repeat"].contains(&self.page()) || f.waiting.is_some() || f.failed.is_some() || !self.world.host() {
+        let wanted = f.starts_soon || ["free", "people", "starts", "repeat", ALL_RULES].contains(&self.page());
+        if !wanted || f.waiting.is_some() || f.failed.is_some() || !self.world.host() {
             return;
         }
         if let Some(plan) = self.world.memory.now.clone().filter(|p| p.setup.is_some() && self.shows(p.game())) {
@@ -683,13 +706,13 @@ impl Menu {
         let people = self.world.people.len() as u8;
         let last = |l: &&PathBuf| self.world.maps.iter().any(|m| m.path() == Some(l) && m.players >= people && self.shows(m.game));
         let last = self.world.last_map.as_ref().filter(last).cloned();
-        let known = last.is_some() || self.world.maps_done;
+        let known = last.is_some() || self.world.knows_maps();
         match last.or_else(|| self.map_for_all()) {
             Some(p) if known => {
                 self.take_map(p);
                 self.at.free.auto = true;
             }
-            None if self.world.maps_done => self.at.free.failed = Some(self.t("free-no-maps")),
+            None if self.world.knows_maps() => self.at.free.failed = Some(self.t("free-no-maps")),
             // the list is still being read
             _ => {}
         }
@@ -711,6 +734,36 @@ impl Menu {
     /// The map that was asked for is there: a setup made with
     /// `Setup::for_map` (or `set_campaign`). People, computers and rules stay.
     pub fn map_opened(&mut self, ui: &mut Ui, map: Result<Setup, String>) {
+        self.take_opened(ui, map);
+        if self.at.free.starts_soon && !self.is_reading() {
+            self.stay_here(ui);
+            if self.at.free.failed.is_none() {
+                self.begin(ui);
+            }
+        }
+    }
+
+    /// Nobody waits for the start any more.
+    pub(crate) fn stay_here(&mut self, ui: &mut Ui) {
+        self.at.free.starts_soon = false;
+        self.world.loading = Loading::default();
+        if self.page() == "loading" {
+            self.open(ui, "free");
+        }
+    }
+
+    /// Somebody has pressed the start, and the map is still on its way.
+    pub fn starts_soon(&self) -> bool {
+        self.at.free.starts_soon
+    }
+
+    /// The map is on its way.
+    fn is_reading(&self) -> bool {
+        let f = &self.at.free;
+        f.failed.is_none() && (f.waiting.is_some() || self.world.setup.is_none())
+    }
+
+    fn take_opened(&mut self, ui: &mut Ui, map: Result<Setup, String>) {
         self.at.free.waiting = None;
         let recall = self.at.free.recall.take();
         // (whoever only looks at the page has not chosen anything)
@@ -1094,7 +1147,7 @@ impl Menu {
         let help = if self.world.host() { "free-map-help" } else { "host-decides" };
         let item = Item { help: self.t(help).into(), ..Item::new(self.id("maps"), "") };
         if let Some(name) = &f.waiting {
-            return Item { note: self.t("map-reading").into(), ..super::named(item, name) };
+            return super::named(item, name);
         }
         let Some(s) = &self.world.setup else {
             return Item { note: f.failed.clone().unwrap_or_default().into(), ..super::named(item, &self.t("map-none")) };
@@ -1123,39 +1176,37 @@ impl Menu {
         }
     }
 
-    /// The rules of a match: first whose they are, the peace at the beginning and the tribes, which most people
-    /// look at. All others are behind one line.
+    /// What stands beside the players: whose rules, the goods at the start and how the match is won (how strong
+    /// the computer players are stands above that, see [`Menu::strength_pick`]), and what is not as usual about
+    /// peace and tribes. All others have a page of their own, behind one line that says how many are changed there.
+    /// Each line is as high as the others: what a goal means is told to whoever is at it.
     fn free_rules(&self, s: &Setup) -> Vec<Entry> {
+        let mut out = Vec::new();
         if s.campaign {
             // (as many as its campaign's page has)
             let levels = if matches!(s.rules(), GameId::S4 | GameId::Wl) { 3 } else { 2 };
             let names: Vec<_> = ["easy", "normal", "hard"][..levels].iter().map(|l| self.level_name(l).into()).collect();
             let at = usize::from(s.difficulty).min(names.len() - 1);
-            let mut out = vec![self.of_match("level-of-mission", "difficulty", Value::Choice { names, at }, false)];
-            out.extend(self.options_of_match(s, |o| !o.key.starts_with("start_") && !matches!(o.key.as_str(), "repeat_map" | "goal" | "goal_time")));
-            // whoever has room for one line only says what the value is about
-            if let Some(e) = out.iter_mut().find(|e| matches!(e.value, Value::Choice { .. })) {
-                e.leads = true;
+            out.push(self.of_match("level-of-mission", "difficulty", Value::Choice { names, at }, false));
+        } else {
+            out.extend(self.rules_entry(s).map(|e| {
+                let help = if e.note.is_empty() { e.help.to_string() } else { format!("{}. {}", e.note, e.help) };
+                Entry { note: "".into(), help: help.into(), ..e }
+            }));
+            out.extend(self.goods_line(s));
+            out.extend(self.goal_lines(s).into_iter().map(|e| Entry { help: format!("{} {}", e.note, e.help).trim().into(), note: "".into(), ..e }));
+            for key in SEEN_IF_SET {
+                out.extend(self.options_of_match(s, |o| o.key == key).into_iter().filter(|e| e.changed));
             }
-            return out;
         }
-        let mut out: Vec<Entry> = self.rules_entry(s).into_iter().collect();
-        for key in FIRST_RULES {
-            out.extend(self.options_of_match(s, |o| o.key == key));
+        // whoever has room for one line only says what the value is about
+        if let Some(e) = out.first_mut() {
+            e.leads = true;
         }
-        let more = self.more_rules(s);
-        let open = self.at.free.all_rules;
-        let name = self.tw("rules-more", &[("n", &more.len().to_string())]);
-        // (nothing that is set stays unseen)
-        let note = if open { String::new() } else { first_of(&self.rules_set(s, &more), RULES_SET, " · ") };
-        let line = Entry::new(self.id(MORE_RULES), &name, &self.t("rules-more-help"), Value::Press("".into()));
-        out.push(Entry { note: note.into(), folds: Some(open), ..line });
-        if open {
-            out.extend(more);
-        }
-        if !out.iter().any(|e| e.leads) {
-            out[0].leads = true;
-        }
+        // (what is said here is not said again)
+        let changed = self.other_rules_of(s).iter().flat_map(|g| &g.1).filter(|e| e.changed && out.iter().all(|o| o.id != e.id)).count();
+        let says = if changed == 0 { String::new() } else { self.tw("rules-changed", &[("n", &changed.to_string())]) };
+        out.push(Entry::new(self.id(MORE_RULES), &self.t("rules-more"), &self.t("rules-more-help"), Value::Press(says.into())));
         out
     }
 
@@ -1192,9 +1243,8 @@ impl Menu {
         all.map(one).collect()
     }
 
-    /// Everything that is not among the first rules. How a match is won comes first.
-    fn more_rules(&self, s: &Setup) -> Vec<Entry> {
-        let host = self.world.host();
+    /// How a match is won, and after which time if it is a matter of time.
+    fn goal_lines(&self, s: &Setup) -> Vec<Entry> {
         let mut out = Vec::new();
         if let Some(wl) = &s.wl {
             let names = wl.goals().iter().map(|n| self.wl_goal(WL_GOALS[usize::from(*n)]).into()).collect();
@@ -1208,77 +1258,158 @@ impl Menu {
         }
         out.extend(self.options_of_match(s, |o| o.key == "goal"));
         out.extend(self.options_of_match(s, |o| o.key == "goal_time" && s.has_timed_goal()));
-        // whose tribes: it decides about much that follows
-        if let all @ [_, _, ..] = s.all_rules() {
-            let names = all.iter().map(|g| self.t(&format!("game-{}", tag(*g))).into()).collect();
-            let at = all.iter().position(|g| *g == s.rules()).unwrap_or(0);
-            out.push(self.of_match("tribes-of", "tribes-of", Value::Choice { names, at }, at > 0));
-        }
-        // (no rule of the match: whether the tribes of other games are offered to whoever sits here)
-        if let Some(o) = self.guests().filter(|_| host && self.world.only.is_none()) {
-            out.push(Entry { changed: false, ..self.option_entry(o, o.value) });
-        }
-        if let Some(wl) = &s.wl {
-            let names = wl.starts().iter().map(|n| self.t(&format!("wl-start-{}", WL_STARTS[usize::from(*n)].replace('_', "-"))).into()).collect();
-            let at = wl.starts().iter().position(|n| *n == wl.start).unwrap_or(0);
-            out.push(self.of_match("wl-start", "wl-start", Value::Choice { names, at }, at > 0));
-            if wl.can_be_peaceful() {
-                out.push(self.of_match("wl-peaceful", "wl-peaceful", Value::Switch(wl.peaceful), wl.peaceful));
-            }
-        } else {
-            let names = ["goods-few", "goods-medium", "goods-many"].map(|k| self.t(k).into()).to_vec();
-            out.push(self.of_match("goods", "goods", Value::Choice { names, at: (s.goods.clamp(1, 3) - 1) as usize }, self.other_goods(s)));
-        }
-        if self.world.together() || self.world.people.len() > 1 {
-            out.push(self.of_match("shared", "shared", Value::Switch(s.shared), s.shared));
-        }
-        if s.can_repeat() && (host || !s.repeat.is_once()) {
-            // (a page of its own, which guests may look at, too)
-            let times = format!("{} × {}", s.repeat.across, s.repeat.down);
-            out.push(Entry { off: false, ..self.of_match("repeat", "repeat", Value::Press(times.into()), !s.repeat.is_once()) });
-        }
-        if self.has_modes(s) {
-            // (guests may read what they are about)
-            out.push(Entry { off: false, ..self.of_match("modes", "modes", Value::Press(self.modes_line(s).into()), s.scripted()) });
-        }
-        // how people begin has a page of its own; here is only what is behind it
-        let elsewhere = |o: &Opt| is_start(o) || matches!(o.key.as_str(), "repeat_map" | "goal" | "goal_time");
-        out.extend(self.options_of_match(s, |o| !elsewhere(o) && !FIRST_RULES.contains(&o.key.as_str())));
         out
     }
 
-    /// What is not as usual among these lines and in how people begin.
-    fn rules_set(&self, s: &Setup, more: &[Entry]) -> Vec<String> {
-        let goal = [self.id("opt:goal"), self.id("opt:goal_time"), self.id("wl-goal"), self.id("wl-minutes")];
-        let said = |e: &Entry| {
-            let v = match &e.value {
-                Value::Switch(on) => self.t(if *on { "on" } else { "off" }),
-                Value::Slider { v, unit, .. } => format!("{v:.0}{unit}"),
-                Value::Press(text) => text.to_string(),
-                v => v.chosen()?.to_string(),
-            };
-            Some(format!("{}: {}", e.name, v.trim()))
+    /// With what people begin.
+    fn goods_line(&self, s: &Setup) -> Option<Entry> {
+        let Some(wl) = &s.wl else {
+            let names = ["goods-few", "goods-medium", "goods-many"].map(|k| self.t(k).into()).to_vec();
+            return Some(self.of_match("goods", "goods", Value::Choice { names, at: (s.goods.clamp(1, 3) - 1) as usize }, self.other_goods(s)));
         };
-        let lines = more.iter().filter(|e| e.changed && !goal.contains(&e.id)).filter_map(said);
-        let starts = self.world.options.iter().filter(|o| is_start(o) && o.lobby && self.fits_game(o, tag(s.rules())));
-        let starts = starts.filter_map(|o| {
-            let v = s.options.iter().find(|v| v.0 == o.key)?.1;
-            self.is_other_rule(s, o, v).then(|| format!("{}: {}", self.option_name(o), self.value_name(o, v)))
-        });
-        self.other_goal(s).into_iter().chain(lines).chain(starts).collect()
+        let names = wl.starts().iter().map(|n| self.t(&format!("wl-start-{}", WL_STARTS[usize::from(*n)].replace('_', "-"))).into()).collect();
+        let at = wl.starts().iter().position(|n| *n == wl.start).unwrap_or(0);
+        Some(self.of_match("wl-start", "wl-start", Value::Choice { names, at }, at > 0))
     }
 
-    /// The rest of the rules comes or goes. Whoever asked for it goes on with the first of them.
-    fn fold_rules(&mut self, ui: &mut Ui, seat: usize) {
-        self.at.free.all_rules ^= true;
-        self.refresh(ui);
-        if !self.at.free.all_rules {
-            return;
+    /// Whether who else can come in is to be seen beside the players: only if somebody does, or could.
+    fn shows_door(&self) -> bool {
+        self.world.together() || self.world.lobby.door != Door::Here || self.world.people.len() > 1
+    }
+
+    fn door_pick(&self) -> Option<Pick> {
+        let doors = self.door_names();
+        let at = doors.iter().position(|d| d.0 == self.world.lobby.door).unwrap_or(0);
+        (self.world.host() && doors.len() > 1).then(|| self.pick("open", "door", doors.into_iter().map(|d| d.1).collect(), at))
+    }
+
+    /// Everything that does not stand beside the players, under a few headings: the match itself, the tribes,
+    /// and then as in the settings.
+    fn other_rules_of(&self, s: &Setup) -> Vec<Group> {
+        let host = self.world.host();
+        let (mut of_match, mut tribes) = (Vec::new(), Vec::new());
+        if let Some(k) = self.door_pick().filter(|_| !self.shows_door()) {
+            of_match.push(Entry::new(k.id, &k.name, &k.help, Value::Choice { names: k.names, at: k.at }));
         }
-        let first = self.world.setup.as_ref().and_then(|s| self.more_rules(s).first().map(|e| e.id));
-        if let Some(id) = first {
-            ui.focus(seat, id, 0);
+        if !s.campaign {
+            // whose tribes: it decides about much that follows
+            if let all @ [_, _, ..] = s.all_rules() {
+                let names = all.iter().map(|g| self.t(&format!("game-{}", tag(*g))).into()).collect();
+                let at = all.iter().position(|g| *g == s.rules()).unwrap_or(0);
+                tribes.push(self.of_match("tribes-of", "tribes-of", Value::Choice { names, at }, at > 0));
+            }
+            // (no rule of the match: whether the tribes of other games are offered to whoever sits here)
+            if let Some(o) = self.guests().filter(|_| host && self.world.only.is_none()) {
+                tribes.push(Entry { changed: false, ..self.option_entry(o, o.value) });
+            }
+            of_match.extend(self.options_of_match(s, |o| o.key == "peace_time"));
+            if let Some(wl) = s.wl.as_ref().filter(|wl| wl.can_be_peaceful()) {
+                of_match.push(self.of_match("wl-peaceful", "wl-peaceful", Value::Switch(wl.peaceful), wl.peaceful));
+            }
+            if self.world.together() || self.world.people.len() > 1 {
+                of_match.push(self.of_match("shared", "shared", Value::Switch(s.shared), s.shared));
+            }
+            if self.starts_open() {
+                let open = self.opener("starts", &self.t("starts"), &self.t("starts-help"));
+                of_match.push(Entry { changed: self.other_starts(s), ..open });
+            }
+            if s.can_repeat() && (host || !s.repeat.is_once()) {
+                // (a page of its own, which guests may look at, too)
+                let times = format!("{} × {}", s.repeat.across, s.repeat.down);
+                of_match.push(Entry { off: false, ..self.of_match("repeat", "repeat", Value::Press(times.into()), !s.repeat.is_once()) });
+            }
+            if self.has_modes(s) {
+                // (guests may read what they are about)
+                of_match.push(Entry { off: false, ..self.of_match("modes", "modes", Value::Press(self.modes_line(s).into()), s.scripted()) });
+            }
         }
+        let mut out = vec![(self.t("rules-of-match"), of_match), (self.t("rules-tribes"), tribes)];
+        // how people begin has a page of its own; here is only what is behind it
+        let elsewhere = |o: &Opt| is_start(o) || matches!(o.key.as_str(), "repeat_map" | "goal" | "goal_time" | "peace_time");
+        let mut categories: Vec<(usize, String)> = self.world.options.iter().filter(|o| o.lobby).map(|o| self.category_of(o)).collect();
+        categories.sort();
+        categories.dedup();
+        for (n, title) in categories {
+            let of = |about: bool| self.options_of_match(s, |o| self.category_of(o).1 == title && !elsewhere(o) && ABOUT_TRIBES.contains(&o.key.as_str()) == about);
+            out[1].1.extend(of(true));
+            // (what several people agree on is about the match)
+            let rest = of(false);
+            if n == wusel_options::Category::Multiplayer as usize { out[0].1.extend(rest) } else { out.push((title, rest)) }
+        }
+        out.retain(|g| !g.1.is_empty());
+        out
+    }
+
+    /// Whether people begin in another way than usual.
+    fn other_starts(&self, s: &Setup) -> bool {
+        let starts = self.world.options.iter().filter(|o| is_start(o) && o.lobby && self.fits_game(o, tag(s.rules())));
+        starts.filter_map(|o| Some((o, s.options.iter().find(|v| v.0 == o.key)?.1))).any(|(o, v)| self.is_other_rule(s, o, v))
+    }
+
+    /// All other rules of the match, and what is seldom wanted while one is arranged.
+    pub(crate) fn match_rules(&self) -> Page {
+        let page = Page::new(ALL_RULES, ALL_RULES, &self.t("rules-more"));
+        // (the room may be gone)
+        let Some(s) = &self.world.setup else { return page.with("story", self.empty("no-hits", "no-hits-text")) };
+        let mut groups = self.other_rules_of(s);
+        let count: usize = groups.iter().map(|g| g.1.len()).sum();
+        let find = self.at.free.find.trim();
+        if !find.is_empty() {
+            // (also what stands beside the players)
+            let first = self.rules_entry(s).into_iter().chain(self.goods_line(s)).chain(self.goal_lines(s)).filter(|_| !s.campaign).collect();
+            groups.insert(0, (self.t("rules-first"), first));
+            groups.iter_mut().for_each(|(title, all)| all.retain(|e| Menu::fits(find, &[&e.name, &e.help, title])));
+            groups.retain(|g| !g.1.is_empty());
+        }
+        let nothing = groups.is_empty();
+        let mut lines: Vec<Entry> = groups.into_iter().flat_map(|(title, all)| std::iter::once(self.head(&title, &title)).chain(all)).collect();
+        let first = lines.iter().find(|e| !matches!(e.value, Value::Head)).map(|e| e.id).unwrap_or_default();
+        if nothing {
+            lines.push(self.head("none", &self.t("no-hits")));
+        }
+        let idle = if nothing { "options-no-hits-text" } else { "rules-more-help" };
+        let mut page = Page { told: Some(self.told(idle, std::rc::Rc::new([]))), ..page }.with("main", Body::Options(lines.into())).opening("rules-preset").opening("opt:goal").opening("wl-goal").first(first);
+        if count > MANY_RULES {
+            page = page.with("search", self.search("find-rule", &self.at.free.find, "options-search")).hint(Action::Search, &self.t("search"));
+        }
+        let more = self.around_match();
+        if !more.is_empty() {
+            page = page.with("more", self.small_items("rules-around", more));
+        }
+        self.host_chooses().into_iter().fold(page, |p, why| p.note(&why))
+    }
+
+    /// What one can do with a match besides playing it. None of it is needed to begin.
+    fn around_match(&self) -> Vec<Item> {
+        let w = &self.world;
+        let campaign = w.setup.as_ref().is_some_and(|s| s.campaign);
+        let mut more = Vec::new();
+        if w.host() && !campaign {
+            more.push(self.small("plans", "plans", Some(Sign::Star)));
+        }
+        if self.at.free.recalled {
+            more.push(self.small("clean", "plan-clean", Some(Sign::Plus)));
+        }
+        if self.all_open() {
+            more.push(self.small("everybody", "all-places", Some(Sign::Computer)));
+        }
+        if w.host() && w.can.generator {
+            more.push(self.small("generator", "generator", Some(Sign::Dice)));
+        }
+        if w.can.people > 1 {
+            more.push(self.small("people", "people-here", Some(Sign::Person)));
+        }
+        if !w.together() {
+            // (guests would see what somebody tries)
+            if self.in_the_way().is_none() && !campaign {
+                more.push(self.small("simulate", "simulate", Some(Sign::Layers)));
+            }
+            more.push(self.small("duel", "duel", None));
+            if w.can.lan || w.can.public || w.can.code {
+                more.push(self.small("online", "join-others", Some(Sign::Globe)));
+            }
+        }
+        more
     }
 
     /// "Most goods in stock"
@@ -1367,24 +1498,25 @@ impl Menu {
         if let Some(s) = &w.setup {
             p = p.with("people", Body::People(self.free_table(s)));
         } else {
-            let text = self.at.free.failed.clone().unwrap_or_else(|| self.t("map-reading"));
-            p = p.with("story", Body::Story { title: self.t("free").into(), text: plain(&text).into(), pic: None });
+            // (it comes in a moment, and nothing has to be said about that)
+            let failed = self.at.free.failed.clone();
+            let title = if failed.is_some() { self.t("free") } else { String::new() };
+            p = p.with("story", Body::Story { title: title.into(), text: plain(&failed.unwrap_or_default()).into(), pic: None });
         }
         p = p.with("map", Body::Items(Items::new("free-map", vec![self.map_item()])));
-        // the button is always there and says what is in the way
-        let way = self.in_the_way();
-        let hint = way.clone().or_else(|| self.too_large(w.setup.as_ref()?)).unwrap_or_default();
+        // the button is always there and says one word; what is in the way stands with the rest about the match
+        // (for a guest that is the host's business)
+        let way = self.in_the_way().filter(|_| w.host() && w.setup.is_some() && self.at.free.waiting.is_none());
+        let hint = way.or_else(|| self.too_large(w.setup.as_ref()?)).unwrap_or_default();
         let begin = if w.host() {
             // (a press is enough, however many are there: nobody can start before the others are ready)
-            Item { note: hint.into(), ..self.main("begin", "begin", Some(Sign::Flag)) }
+            self.main("begin", "begin", Some(Sign::Flag))
         } else if let Some(n) = self.release_here() {
             self.release_button("other-release", n, "join")
         } else {
             let ready = w.setup.as_ref().is_some_and(|s| s.people.iter().filter(|p| p.machine == w.machine).all(|p| p.ready));
             // (a field that is green or red, as in the original: it says how it is, and a press turns it)
-            let item = self.main("begin", if ready { "is-ready" } else { "ready-ask" }, Some(if ready { Sign::Ready } else { Sign::Unready }));
-            // (what is in the way is the host's business)
-            Item { note: if way.is_none() { hint.into() } else { Default::default() }, ..item }
+            self.main("begin", if ready { "is-ready" } else { "ready-ask" }, Some(if ready { Sign::Ready } else { Sign::Unready }))
         };
         p = p.with("act", Body::Items(Items::new("free-act", vec![begin])));
         if let Some(s) = &w.setup {
@@ -1393,10 +1525,8 @@ impl Menu {
         if let Some(pick) = self.strength_pick() {
             p = p.with("level", Body::Pick(pick));
         }
-        let doors = self.door_names();
-        if w.host() && doors.len() > 1 {
-            let at = doors.iter().position(|d| d.0 == w.lobby.door).unwrap_or(0);
-            p = p.with("open", Body::Pick(self.pick("open", "door", doors.into_iter().map(|d| d.1).collect(), at)));
+        if let Some(pick) = self.door_pick().filter(|_| self.shows_door()) {
+            p = p.with("open", Body::Pick(pick));
         }
         if w.together() {
             let copy = |name: &str, text: &str| Item { note: self.t("press-to-copy").into(), rank: Rank::Small, ..Item::new(self.id(name), text) };
@@ -1426,47 +1556,27 @@ impl Menu {
         let cheats = if w.together() && self.with_cheats() { self.t("with-cheats") } else { String::new() };
         let marked = w.setup.as_ref().is_some_and(|s| !s.campaign && s.computer_places().iter().any(|n| s.at(*n).next().is_none() && s.place(*n).and_then(|p| p.computer.as_ref()).is_some_and(self::cheats)));
         let marked = if marked { self.star_means() } else { String::new() };
-        let note = state.unwrap_or_else(|| Menu::line(&[&rules, &cheats, &marked]));
+        let note = state.unwrap_or_else(|| Menu::line(&[&hint, &rules, &cheats, &marked]));
         if !note.is_empty() {
             p = p.note(&note);
         }
+        // (only what people need while they wait for each other)
         let mut more = Vec::new();
-        if self.all_open() {
-            if w.setup.as_ref().is_some_and(|s| !s.free_places().is_empty()) {
+        if w.together() || w.people.len() > 1 {
+            if self.all_open() && w.setup.as_ref().is_some_and(|s| !s.free_places().is_empty()) {
                 more.push(self.small("fill", "all-fill", Some(Sign::Plus)));
             }
-            more.push(self.small("everybody", "all-places", Some(Sign::Computer)));
-        }
-        if self.starts_open() {
-            more.push(self.small("starts", "starts", Some(Sign::Flag)));
-        }
-        if w.host() && w.can.generator {
-            more.push(self.small("generator", "generator", Some(Sign::Dice)));
-        }
-        if w.can.people > 1 {
-            more.push(self.small("people", "people-here", Some(Sign::Person)));
-        }
-        if !w.together() {
-            // (guests would see what somebody tries)
-            if way.is_none() && w.setup.as_ref().is_some_and(|s| !s.campaign) {
-                more.push(self.small("simulate", "simulate", Some(Sign::Layers)));
+            if w.can.people > 1 {
+                more.push(self.small("people", "people-here", Some(Sign::Person)));
             }
-            more.push(self.small("duel", "duel", None));
-        }
-        if !w.together() && (w.can.lan || w.can.public || w.can.code) {
-            more.push(self.small("online", "join-others", Some(Sign::Globe)));
         }
         if w.together() && w.host() {
             more.extend(self.offer());
         }
-        if self.at.free.recalled {
-            more.push(self.small("clean", "plan-clean", Some(Sign::Plus)));
+        if !more.is_empty() {
+            p = p.with("more", self.small_items("free-more", more));
         }
-        if w.host() && !w.setup.as_ref().is_some_and(|s| s.campaign) {
-            more.push(self.small("plans", "plans", Some(Sign::Star)));
-        }
-        p.with("more", self.small_items("free-more", more))
-            .with("help", Body::Explain(2))
+        p.with("help", Body::Explain(2))
             .first("begin")
             .hint(Action::Confirm, &self.t("hint-choose"))
             .hint(Action::Extra, &self.t(if w.host() { "begin" } else { "ready" }))
@@ -1534,7 +1644,8 @@ impl Menu {
             }
             (What::Choose(n), "rules-preset") => self.step_rules(*n),
             (What::Press, "rules-preset") => self.open_rules(ui),
-            (What::Press, MORE_RULES) => self.fold_rules(ui, seat),
+            (What::Press, MORE_RULES) => self.open(ui, ALL_RULES),
+            (What::Text(t), "find-rule") => self.at.free.find = t.clone(),
             (What::Press, "opt:goal" | "wl-goal") if host => self.over(ui, Some(seat), Place::At(e.id), Over::Choose(name.into(), seat)),
             (What::Choose(n), "tribes-of") => self.play_with(ui, *n),
             (What::Choose(n), "goods") => {
@@ -1582,6 +1693,13 @@ impl Menu {
     }
 
     pub(crate) fn begin(&mut self, ui: &mut Ui) {
+        if self.is_reading() {
+            // nobody has to press again
+            self.at.free.starts_soon = true;
+            let title = self.at.free.waiting.clone().unwrap_or_default();
+            self.world.loading = Loading { title, picture: self.at.free.shown.clone(), can_stop: true, ..Loading::default() };
+            return self.open(ui, "loading");
+        }
         if let Some(why) = self.in_the_way() {
             return ui.notify(&why, 4.0);
         }

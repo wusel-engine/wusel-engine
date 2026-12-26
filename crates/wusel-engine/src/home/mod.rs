@@ -1146,10 +1146,10 @@ impl Home {
             let w = &mut self.menu.world;
             // (when they are read again, the old list stays until the new one is
             // complete)
-            if self.maps.done || w.maps.len() < self.maps.maps.len() {
+            if self.maps.done || self.maps.listed && !w.maps_listed || w.maps.len() < self.maps.maps.len() {
                 w.maps.clone_from(&self.maps.maps);
                 gather::lacking(&mut w.maps, &w.campaigns);
-                w.maps_done = self.maps.done;
+                (w.maps_done, w.maps_listed) = (self.maps.done, self.maps.listed);
                 gather::previews(w);
                 w.origins = sources::origins(&self.shelf.library, &w.maps);
                 changed = true;

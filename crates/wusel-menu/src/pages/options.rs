@@ -637,7 +637,7 @@ impl Menu {
     }
 
     /// The category of an option.
-    fn category_of(&self, o: &Opt) -> (usize, String) {
+    pub(super) fn category_of(&self, o: &Opt) -> (usize, String) {
         let n = wusel_options::CATEGORIES.iter().position(|c| c.key() == o.category);
         (n.unwrap_or(usize::MAX), self.theirs(&o.category))
     }

@@ -932,14 +932,18 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<
     out
 }
 
-/// Choices no wider than this: a long name goes on below, instead of pushing the column off the page.
-fn choices_within(mut n: Node, w: f32) -> Node {
+/// All choices as wide as this, so that their arrows stand below each other whatever is chosen: a long
+/// name takes two lines there, instead of pushing the column off the page.
+fn choices_of(mut n: Node, w: f32) -> Node {
     if matches!(n.kind, Kind::Choice { .. }) {
-        (n.least_w, n.most_w) = (n.least_w.min(w), w);
+        (n.least_w, n.most_w) = (w, w);
     }
-    n.kids = n.kids.into_iter().map(|k| choices_within(k, w)).collect();
+    n.kids = n.kids.into_iter().map(|k| choices_of(k, w)).collect();
     n
 }
+
+/// How wide the list of the players is, compared with what stands beside it.
+const LIST: f32 = 1.7;
 
 /// Free play: the places of a match, and next to them the map and the button.
 fn lobby(page: &Page, parts: &mut Parts, room: &Room) -> Vec<Node> {
@@ -979,22 +983,24 @@ fn lobby(page: &Page, parts: &mut Parts, room: &Room) -> Vec<Node> {
     if let (Some(p), true) = (&map, low) {
         right.push(aside(p, room, low));
     }
+    // of the right column
+    let width = (room.w - 28.0) / (LIST + 1.0);
     let mut under = Vec::new();
     if let (Some(p), false) = (&map, low) {
         under.push(aside(p, room, low));
     }
     for slot in ["level", "open", "rules", "more"] {
-        let n = parts.take(slot).map(|p| aside(p, room, true));
-        // (a third of the page, without the rim of a line)
-        let third = (room.w - 28.0) / 3.0 - 60.0;
-        under.extend(if slot == "rules" { n.map(|n| choices_within(n, third)) } else { n });
+        // (how strong the computer players are is a line like the others)
+        let line = |p: &Part| if let (Body::Pick(k), "level") = (&p.body, slot) { pick_line(k) } else { aside(p, room, true) };
+        let n = parts.take(slot).map(line);
+        under.extend(if slot == "more" { n } else { n.map(|n| choices_of(n, (width - 36.0) * 0.6)) });
     }
     under.extend(parts.0.drain(..).map(|p| aside(p, room, low)));
     right.push(scroll(page.id.at(2), column(under).gap(12.0)));
     // (a corner that is taken is as low as the help)
     let taken = act.take_if(|p| !low && matches!(p.body, Body::Own(_)));
     right.extend(act.map(|p| aside(p, room, low)));
-    let left = column(left).width(Len::Fill(2.0)).tall();
+    let left = column(left).width(Len::Fill(LIST)).tall();
     out.push(row(vec![left, column(right).width(Len::Fill(1.0)).tall()]).gap(28.0).fill());
     if !low {
         let mut foot: Vec<Node> = help.map(|h| skin::part(&h.body, room).wide()).into_iter().collect();

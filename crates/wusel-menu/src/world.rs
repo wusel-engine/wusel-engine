@@ -56,6 +56,8 @@ pub struct World {
     pub maps: Vec<MapEntry>,
     /// All folders are read.
     pub maps_done: bool,
+    /// Every map is in the list; what land some of them have may still be missing.
+    pub maps_listed: bool,
     /// The map a new match begins with.
     pub last_map: Option<PathBuf>,
     /// The tribe somebody played last, `s4-1` ([`tribe_tag`]); empty: none yet.
@@ -1796,6 +1798,11 @@ pub fn clock(seconds: u64) -> String {
 }
 
 impl World {
+    /// Whether every map that is here is in the list.
+    pub fn knows_maps(&self) -> bool {
+        self.maps_done || self.maps_listed
+    }
+
     /// The page with the first questions: which game and whose interface, or without a game only how
     /// somebody wants to play.
     pub fn questions(&self) -> &'static str {

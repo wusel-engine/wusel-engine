@@ -247,6 +247,10 @@ impl Menu {
 
     /// Nobody waits any longer, and nobody leaves a match with others by mistake.
     pub(crate) fn stop_loading(&mut self, ui: &mut Ui) {
+        if self.at.free.starts_soon {
+            // (the map comes all the same)
+            return self.stay_here(ui);
+        }
         if !self.world.loading.begins {
             return self.out(Out::StopLoading);
         }

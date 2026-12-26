@@ -383,9 +383,12 @@ impl Home {
         }
         let host = platform::own_name();
         let open = move || -> Result<Opened> {
+            let begun = std::time::Instant::now();
             let mut map = HostMap::open(&path)?;
             map.title = title;
+            let read = begun.elapsed();
             let mut setup = map.setup(&host)?;
+            log::info!("{}: read in {read:?}, arranged in {:?}", map.title, begun.elapsed() - read);
             if let Some(m) = &mission {
                 let level = match m.difficulty {
                     None | Some(Difficulty::Easy) => 0,
@@ -446,7 +449,10 @@ impl Home {
                 self.start(setup);
             }
             Err(why) => {
-                self.loaded();
+                // (whoever has pressed the start already goes back to the page of the match)
+                if !self.menu.starts_soon() {
+                    self.loaded();
+                }
                 self.menu.map_opened(&mut self.ui, Err(why));
             }
         }
@@ -682,7 +688,7 @@ impl Home {
         let w = &mut self.menu.world;
         (w.language, w.games, w.campaigns, w.numbers) = (language, gather::games(), gather::campaigns(language), gather::numbers(language));
         (w.can, w.no_access) = (gather::can(), super::folders::no_access());
-        (w.maps, w.maps_done) = (Vec::new(), false);
+        (w.maps, w.maps_done, w.maps_listed) = (Vec::new(), false, false);
         self.look.ask_again();
         if self.awake {
             // (the music and the clicks are those of a game)
