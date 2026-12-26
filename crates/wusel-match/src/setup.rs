@@ -1171,10 +1171,6 @@ impl Setup {
 
     /// How strong the strongest computer player is: 0 easy, 1 normal, 2 hard. `None`: there is none.
     pub fn strongest(&self) -> Option<u8> {
-        let of_three = |c: &Computer| match ai::find(c).map_or(1, |a| a.about().levels.len()) {
-            0 | 1 => 1,
-            all => ((usize::from(c.level).clamp(1, all) * 3).div_ceil(all) - 1) as u8,
-        };
         self.places.iter().filter_map(|p| p.computer.as_ref()).map(of_three).max()
     }
 
@@ -1390,6 +1386,8 @@ impl Setup {
                 z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
                 z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
                 p.tribe = Some(choices[((z ^ (z >> 31)) % choices.len() as u64) as usize]);
+                // (where each team has every tribe somebody may have had this one)
+                self.spread_tribes(Some(n));
             }
         }
     }
@@ -1776,7 +1774,9 @@ impl Setup {
             (false, _) => Slot { team: 0, kind: 0 },
             _ if self.places[n as usize - 1].tribe.is_some_and(|t| t.game != GameId::S4) => Slot { team, kind: Slot::GUEST },
             (true, None) => Slot { team, kind: 1 },
-            (true, _) => Slot { team, kind: 2 },
+            // (the goods at the start know two kinds of computer players: easy ones get some more
+            // than people, all others twice that and a few soldiers)
+            (true, Some(c)) => Slot { team, kind: if of_three(c) == 0 { 2 } else { 3 } },
         };
         (1..).zip(self.teams()).map(slot).collect()
     }
@@ -1785,6 +1785,14 @@ impl Setup {
     pub fn teams(&self) -> Vec<u8> {
         let mut unused = (1..=u8::MAX).filter(|t| self.places.iter().all(|p| p.team != *t));
         self.places.iter().map(|p| if p.team > 0 { p.team } else { unused.next().unwrap_or(0) }).collect()
+    }
+}
+
+/// How strong a computer player is among its own: 0 easy, 1 normal, 2 hard.
+fn of_three(c: &Computer) -> u8 {
+    match ai::find(c).map_or(1, |a| a.about().levels.len()) {
+        0 | 1 => 1,
+        all => ((usize::from(c.level).clamp(1, all) * 3).div_ceil(all) - 1) as u8,
     }
 }
 

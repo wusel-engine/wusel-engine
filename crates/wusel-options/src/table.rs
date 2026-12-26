@@ -504,6 +504,8 @@ pub const OPTIONS: &[Opt] = &[
     rule("peace_axis", C::Gameplay, &[S3, S4], Kind::Switch, [0, 0, 0]),
     // (only what a new match proposes: the match has it in `peace_time`)
     local("random_peace", C::Gameplay, &[S1, S2, S3, S4], Kind::Switch, [0, 0, 1]),
+    // (the match has it in `same_tribes`)
+    local("random_tribes", C::Gameplay, &[S3, S4], Kind::Switch, [0, 0, 1]),
     // (and so does this: the match has them in its setup)
     local("usual_goods", C::Gameplay, &[S4], USUAL_GOODS, [0, 3, 3]),
     rule("no_defeat", C::Gameplay, &[S3], Kind::Switch, [0, 0, 0]),
@@ -828,6 +830,7 @@ pub const OPTIONS: &[Opt] = &[
             ("free", "opt-same-tribes-free"),
             ("team", "opt-same-tribes-team"),
             ("all", "opt-same-tribes-all"),
+            ("each", "opt-same-tribes-each"),
         ]),
         [0, 0, 0],
     ),
@@ -969,6 +972,7 @@ pub const GROUPS: &[Group] = &[
         ],
         more: &[
             "random_peace",
+            "random_tribes",
             "peace_axis",
             "peaceful",
             "treaties",

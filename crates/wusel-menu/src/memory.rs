@@ -53,7 +53,13 @@ pub struct Random {
     pub group: usize,
     /// As in the workshop: settings whose lock was turned, and [`SEED`].
     pub locks: BTreeSet<String>,
+    /// With which values the page began then: [`BEGINNING`]. Whoever had only looked at it before
+    /// they changed gets the new ones.
+    pub beginning: u8,
 }
+
+/// 0: the usual values of all settings. 1: a template, two teams in the west and in the east.
+pub const BEGINNING: u8 = 1;
 
 /// In the locks: the random number stays, too.
 pub const SEED: &str = "seed";
@@ -129,7 +135,7 @@ impl Memory {
         Memory {
             now: v.get("now").and_then(Plan::read),
             last: v.get("last").and_then(Plan::read),
-            random: Random { recipe: part(random, "recipe"), last: part(random, "last"), group: part(random, "group"), locks: part(random, "locks") },
+            random: Random { recipe: part(random, "recipe"), last: part(random, "last"), group: part(random, "group"), locks: part(random, "locks"), beginning: part(random, "beginning") },
             new_map: part(v, "new_map"),
             lists: part(v, "lists"),
             computer: part(v, "computer"),
@@ -237,8 +243,8 @@ impl Menu {
     pub(crate) fn own_rules(&self, s: &Setup) -> BTreeMap<String, i32> {
         let Some(p) = self.world.presets.get(self.world.preset) else { return BTreeMap::new() };
         let rules = self.world.options.iter().filter(|o| o.rule && o.presets.is_some());
-        // (a proposed peace time comes from the preset, too)
-        let rules = rules.filter(|o| o.key != "peace_time" || !self.proposes_peace());
+        // (what is proposed for a random map comes from the preset, too)
+        let rules = rules.filter(|o| !self.proposes(&o.key));
         let own = rules.filter_map(|o| s.options.iter().find(|v| v.0 == o.key && v.1 != self.usual_rule(p, o)));
         own.cloned().collect()
     }
@@ -264,7 +270,7 @@ impl Menu {
             file: at.on.path.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
             recipe: at.on.recipe.clone(),
             preset: self.world.presets.get(self.world.preset).map(|p| p.id.clone()).unwrap_or_default(),
-            own: self.own_rules(s).into_iter().chain(self.chosen_peace(s)).collect(),
+            own: self.own_rules(s).into_iter().chain(self.chosen_proposals(s)).collect(),
             drawn: self.areas_drawn(),
             goods_chosen: Some(at.goods.chosen),
             filled: Some(at.filled),
@@ -286,7 +292,7 @@ impl Menu {
         }
         let g = &at.generator;
         if !g.recipe.seed.is_empty() {
-            m.random = Random { recipe: Some(g.recipe.clone()), last: m.random.last, group: g.group, locks: g.locks.clone() };
+            m.random = Random { recipe: Some(g.recipe.clone()), last: m.random.last, group: g.group, locks: g.locks.clone(), beginning: BEGINNING };
         }
         if at.editor.touched {
             m.new_map = Some(self.new_map_now());

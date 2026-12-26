@@ -53,6 +53,9 @@ fn lists(key: &MapKey) -> &'static [&'static str] {
     }
 }
 
+/// Two teams on a large mirrored map, west against east, with much of everything.
+const SIDES: Key = Key { seed: 0, size: 1024, land: 90, minerals: 15, mirror: Mirror::Short, players: 8 };
+
 /// What a page of the original begins with, but for the seed.
 fn usual(key: &MapKey) -> MapKey {
     match key {
@@ -176,11 +179,27 @@ impl Menu {
             Some(key) => key,
             None => {
                 let seed = self.a_seed();
-                let new = if game == GameId::S3 { s3::Key::default().into() } else { Key::default().into() };
-                with_seed(&new, seed)
+                match game {
+                    GameId::S3 => with_seed(&s3::Key::default().into(), seed),
+                    _ => {
+                        let first = self.first_key();
+                        if let Some(first) = first {
+                            self.at.keyed.teams = 2;
+                            with_seed(&first, seed)
+                        } else {
+                            with_seed(&Key::default().into(), seed)
+                        }
+                    }
+                }
             }
         };
         self.take_key(key);
+    }
+
+    /// What our own menu begins with; that of the original has the original's values.
+    fn first_key(&self) -> Option<MapKey> {
+        let modest = Key { size: 512, players: 4, ..SIDES };
+        self.world.only.is_none().then(|| if self.world.generator.modest { modest } else { SIDES }.into())
     }
 
     pub(crate) fn take_key(&mut self, key: MapKey) {
@@ -265,6 +284,9 @@ impl Menu {
         if key != usual(&key) {
             more.push(self.small("reset", "reset", None));
         }
+        if self.first_key().is_some_and(|first| game == GameId::S4 && with_seed(&first, key.seed()) != key) {
+            more.push(self.small("sides", "key-sides", None));
+        }
         more.push(self.small("generator", "key-ours", Some(Sign::Dice)));
         p.with("main", Body::Options(entries.into()))
             .with("story", Body::Story { title: key.title().into(), text: plain(&lines.join("\n")).into(), pic })
@@ -300,7 +322,16 @@ impl Menu {
                 let seed = self.a_seed();
                 self.take_key(with_seed(&key, seed));
             }
-            (What::Press, "reset") => self.take_key(usual(&key)),
+            (What::Press, "reset") => {
+                self.at.keyed.teams = 0;
+                self.take_key(usual(&key));
+            }
+            (What::Press, "sides") => {
+                if let Some(first) = self.first_key() {
+                    self.at.keyed.teams = 2;
+                    self.take_key(with_seed(&first, key.seed()));
+                }
+            }
             (What::Press, "copy") => {
                 // (the page of the original takes nothing but the key)
                 self.out(Out::Copy(if game_of(&key) == GameId::S4 { key.to_string() } else { key.title() }));
