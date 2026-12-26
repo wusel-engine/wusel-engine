@@ -68,7 +68,11 @@ pub struct Options {
     pub touch_settings: bool,
     /// Buttons for what is made of what, in the windows of buildings, too.
     pub chains: bool,
-    /// How large the pointer is, in percent.
+    /// A button beside the bar for the page with everything one can look up.
+    pub help: bool,
+    /// A button to write to the makers of the program.
+    pub report: bool,
+    /// How large the pointer is, in percent. 0: somebody else paints it.
     pub pointer_size: i32,
 }
 
@@ -105,6 +109,8 @@ impl Options {
             settings: false,
             touch_settings: false,
             chains: false,
+            help: false,
+            report: false,
             pointer_size: 100,
         }
     }
@@ -149,6 +155,8 @@ impl Options {
             settings: true,
             touch_settings: true,
             chains: true,
+            help: true,
+            report: true,
             ..Self::plus()
         }
     }

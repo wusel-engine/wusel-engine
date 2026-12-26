@@ -95,6 +95,8 @@ pub struct Looks {
     pub at: Option<u8>,
     /// They play, so they have a view of their own to come back to.
     pub plays: bool,
+    /// How fast the match is to go, if they can choose that.
+    pub speed: Option<f32>,
 }
 
 /// What somebody wants of the page.
@@ -388,6 +390,12 @@ impl DebugView {
         ];
         if now > 0 {
             lines.push(tr!("debug-memory", now = now as i64, most = most as i64));
+        }
+        if let Some(speed) = self.looks.speed {
+            // (what the machine has done of it since the page last changed)
+            let real = f64::from(count) / passed * f64::from(m.tick_ms()) / 1000.0;
+            let speed = crate::pace::label(speed);
+            lines.insert(1, tr!("debug-speed", speed = speed.as_str(), real = format!("{real:.1}").as_str()));
         }
         lines.push(tr!("debug-crowd", settlers = m.crowd() as i64, players = players as i64));
         lines.push(tr!("debug-dice", dice = hex(&m.dice()).as_str()));

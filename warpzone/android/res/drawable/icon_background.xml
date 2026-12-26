@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the blue behind the icon, as in art/brand/icons.py -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient android:type="radial" android:gradientRadius="62%p" android:centerX="0.5" android:centerY="0.42"
+        android:startColor="#82CEE2" android:centerColor="#3080B2" android:endColor="#163268" />
+</shape>

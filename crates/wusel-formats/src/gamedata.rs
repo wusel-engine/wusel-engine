@@ -471,11 +471,37 @@ impl GameData {
         // (the Gold Edition has these files in its archives, and one table of settlers for all games)
         let there = |name: &str| crate::install::resolve(&dir.join(name)).exists();
         let settlers = ["SettlerValuesMp.xml", "SettlerValues.xml"];
-        gd.load_settlers(&dir.join(settlers[usize::from(!(multiplayer && there(settlers[0])))]))?;
+        let own_table = there(settlers[0]);
+        gd.load_settlers(&dir.join(settlers[usize::from(!(multiplayer && own_table))]))?;
         if there("VehicleInfo.xml") {
             gd.load_vehicles(&dir.join("VehicleInfo.xml"))?;
         }
+        gd.as_in_the_history_edition(multiplayer && !own_table);
         Ok(gd)
+    }
+
+    /// The few numbers the History Edition has changed, for whoever has the Gold Edition: everybody
+    /// in a network match reads them from the own files, and they must be the same for all. Only
+    /// the numbers of the Gold Edition are replaced, not what somebody has put into their files.
+    /// `soldiers`: those of a match with others, which only the History Edition has a table for.
+    fn as_in_the_history_edition(&mut self, soldiers: bool) {
+        let (fisher, healer) = (self.names.g("BUILDING_FISHERHUT"), self.names.g("BUILDING_HEALERHUT"));
+        let trojans = self.names.t("RACE_TROJAN") as usize;
+        // (with 8 most of a fisher's area lay on the shore)
+        for b in self.buildings.iter_mut().filter_map(|b| b.get_mut(&fisher)).filter(|b| b.working_area_radius == 8) {
+            b.working_area_radius = 20;
+        }
+        if let Some(b) = self.buildings[trojans].get_mut(&healer).filter(|b| b.explorer_radius == 15) {
+            b.explorer_radius = 5;
+        }
+        let bowmen = [("SETTLER_BOWMAN_01", 60, 75), ("SETTLER_BOWMAN_02", 105, 120), ("SETTLER_BOWMAN_03", 135, 160)];
+        for (name, before, now) in bowmen.into_iter().filter(|_| soldiers) {
+            let id = self.names.g(name);
+            if let Some(s) = self.settlers[trojans].get_mut(&id).filter(|s| s.health == before) {
+                s.health = now;
+                s.damage += i32::from(name.ends_with('3') && s.damage == 7);
+            }
+        }
     }
 
     fn load_buildings(&mut self, path: &Path) -> Result<()> {

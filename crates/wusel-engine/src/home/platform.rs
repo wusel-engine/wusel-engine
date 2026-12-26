@@ -47,7 +47,9 @@ impl Home {
     /// it does not take the place of a message somebody still reads.
     pub(super) fn ask_again(&mut self) {
         let Some(q) = &self.question else { return };
-        if self.menu.asking().is_some() || ["loading", "welcome"].contains(&self.menu.page()) {
+        let w = &self.menu.world;
+        let first = w.first && self.menu.page() == w.questions();
+        if self.menu.asking().is_some() || first || self.menu.page() == "loading" {
             return;
         }
         let answers = in_order(q).map(|c| c.label.clone()).collect();
@@ -59,9 +61,6 @@ impl Home {
     pub(super) fn answered(&mut self, id: &str, answer: usize) {
         if id == super::release::BY_HAND {
             return self.release_starts();
-        }
-        if id == super::installing::GONE {
-            return self.acts.push(super::Act::Quit);
         }
         if let Some(q) = self.question.take_if(|q| q.id == id) {
             self.answer = in_order(&q).nth(answer).map(|c| (q.id, c.answer));

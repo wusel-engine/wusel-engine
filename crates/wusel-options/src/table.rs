@@ -36,6 +36,10 @@ const fn amount(unit: Unit, original: i32, (min, max): (i32, i32), step: i32) ->
     Kind::Amount(Amount { original, min, max, step, unit })
 }
 
+/// The options that work, but are still being tried out. Without the option `experimental` nobody is
+/// offered them, and a new match does not have them.
+pub const EXPERIMENTAL: [&str; 2] = ["dark_tribe", "more_tribes"];
+
 /// The first word of choices that name the other values only.
 const ORIGINAL: Word = ("original", "opt-original");
 
@@ -53,6 +57,27 @@ const MINES: Kind = Kind::Choice(&[
 
 /// What captured military buildings do with coins or armour.
 const CAPTURED: Kind = Kind::Choice(&[ORIGINAL, ("on", "opt-captured-on"), ("off", "opt-captured-off")]);
+
+/// When the panel asks before it pulls a building down. The first: as the original does.
+const ASK_CRUSH: Kind = Kind::Choice(&[
+    ("always", "opt-ask-always"),
+    ("twice", "opt-ask-twice"),
+    ("last", "opt-ask-last"),
+    ("never", "opt-ask-never"),
+]);
+
+/// With how many goods a new match begins until somebody chooses. The first: as its map says, which
+/// is what the original does.
+const USUAL_GOODS: Kind = Kind::Choice(&[
+    ("map", "opt-usual-goods-map"),
+    ("few", "opt-usual-goods-few"),
+    ("medium", "opt-usual-goods-medium"),
+    ("many", "opt-usual-goods-many"),
+]);
+
+/// The mouse pointer while the map is dragged. The first: what that original shows, which is a sign
+/// of its own in some.
+const DRAG_POINTER: Kind = Kind::Choice(&[ORIGINAL, ("hidden", "opt-drag-hides-pointer-hidden"), ("stays", "opt-drag-hides-pointer-stays")]);
 
 /// Whose pictures are drawn. A game that has none of these shows its own.
 const LOOK: Kind =
@@ -110,6 +135,7 @@ pub const OPTIONS: &[Opt] = &[
     global("menu_size", Kind::Choice(&[("small", "opt-size-small"), ("normal", "opt-size-normal"), ("large", "opt-size-large"), ("largest", "opt-size-largest")])),
     global("fx_volume", Kind::Volume),
     global("music_volume", Kind::Volume),
+    Opt { games: &[S4], ..global("own_music", Kind::Switch) },
     global("controller", Kind::Switch),
     global("auto_updates", Kind::Switch),
     global("show_changelog", Kind::Switch),
@@ -133,9 +159,14 @@ pub const OPTIONS: &[Opt] = &[
     // the menu of one original game also has what the others have (of this machine, so that nobody
     // needs a preset of their own to have friends over)
     global("guests", Kind::Switch),
+    // what is still being tried out is offered nowhere until somebody asks for it, whatever their
+    // preset, see `EXPERIMENTAL`
+    global("experimental", Kind::Switch),
     // … and has few entries, all campaigns behind one button and all maps in one list, not everything
     // where that game had it
     local("menus_tidy", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
+    // … and is drawn by us, alike for all games, not cut out of its files
+    local("menus_drawn", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local("menu_match", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     // of the menus that are a painted scene
     local(
@@ -146,13 +177,13 @@ pub const OPTIONS: &[Opt] = &[
         [0, 1, 1],
     ),
     local("resizable_window", C::Display, ALL, Kind::Switch, [0, 1, 1]),
-    local("fullscreen_key", C::Display, ALL, Kind::Switch, [0, 1, 1]),
+    local("fullscreen_key", C::Display, ALL, Kind::Switch, [1, 1, 1]),
     local(
         "hd_graphics",
         C::Display,
         &[S4],
         Kind::Choice(&[("off", "opt-hd-graphics-off"), ("small", "opt-hd-graphics-small"), ("full", "opt-hd-graphics-full")]),
-        [0, 0, 2],
+        [0, 2, 2],
     ),
     local(
         "hd_ground",
@@ -205,13 +236,20 @@ pub const OPTIONS: &[Opt] = &[
             ("strong", "opt-sharpen-strong"),
             // as much as they get in the original
             ("hd", "opt-sharpen-hd"),
+            ("hd-strong", "opt-sharpen-hd-strong"),
         ]),
-        [0, 3, 3],
+        // (strong is too much for the small pictures of the older games)
+        [0, 3, 4],
     ),
     local("soft_fog", C::Display, &[S2], Kind::Switch, [0, 0, 1]),
-    local("free_zoom", C::Display, &[S1, S2, S3, Widelands], Kind::Switch, [0, 1, 1]),
+    local("free_zoom", C::Display, ALL, Kind::Switch, [0, 1, 1]),
+    // (those of the other games know nothing else)
+    local("zoom_to_pointer", C::Display, &[S4], Kind::Switch, [0, 1, 1]),
     local("match_settings", C::Interface, &[S1, S2, S3, S4], Kind::Switch, [0, 1, 1]),
     local("chains_button", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
+    local("help_button", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
+    local("explain_beside", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
+    local("report_button", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local("touch_buttons", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("replays", C::Interface, ALL, Kind::Switch, [0, 0, 1]),
     local(
@@ -260,8 +298,16 @@ pub const OPTIONS: &[Opt] = &[
         ]),
         [0, 1, 1],
     ),
-    local("clock", C::Interface, &[S4], Kind::Switch, [0, 0, 0]),
+    // (a switch in older files: on is the time)
+    local(
+        "clock",
+        C::Interface,
+        ALL,
+        Kind::Choice(&[("off", "sp-off"), ("time", "opt-clock-time"), ("all", "opt-clock-all")]),
+        [0, 1, 2],
+    ),
     local("counters", C::Interface, &[S3, S4], Kind::Switch, [0, 0, 0]),
+    local("side_block", C::Interface, &[S4], Kind::Switch, [0, 0, 1]),
     local("to_the_edges", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local(
         "message_list",
@@ -303,8 +349,22 @@ pub const OPTIONS: &[Opt] = &[
     ),
     local("attack_marks", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("signals", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
+    // (without the HD graphics `best` is as `ours` and `hd` as `original`)
+    local(
+        "pointer",
+        C::Interface,
+        ALL,
+        Kind::Choice(&[ORIGINAL, ("ours", "opt-pointer-ours"), ("best", "opt-pointer-best"), ("hd", "opt-pointer-hd")]),
+        [0, 3, 2],
+    ),
     // (the matches of the other games always do it themselves)
-    local("own_pointer", C::Interface, ALL, Kind::Switch, [0, 0, 0]),
+    local(
+        "own_pointer",
+        C::Interface,
+        ALL,
+        Kind::Choice(&[("remote", "opt-own-pointer-remote"), ("on", "opt-ask-always"), ("off", "opt-ask-never")]),
+        [0, 0, 0],
+    ),
     local("pointer_size", C::Interface, ALL, amount(Unit::Percent, 100, (100, 400), 50), [0, 0, 0]),
     local("building_ranges", C::Interface, &[S2], Kind::Switch, [0, 0, 1]),
     local(
@@ -322,22 +382,51 @@ pub const OPTIONS: &[Opt] = &[
     local("computer_thoughts", C::Interface, &[S2], Kind::Switch, [0, 0, 0]),
     local("site_houses", C::Interface, &[S3], Kind::Switch, [1, 1, 1]),
     local("placement_preview", C::Interface, &[S3, S4], Kind::Switch, [0, 0, 1]),
+    local("near_work", C::Interface, &[S4], Kind::Switch, [0, 0, 1]),
+    local("map_marks", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
+    // (the other games do that anyway)
+    local("map_middle", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
+    local(
+        "panel_map",
+        C::Interface,
+        &[S4],
+        Kind::Choice(&[ORIGINAL, ("larger", "opt-panel-map-larger"), ("double", "opt-panel-map-double")]),
+        [0, 0, 0],
+    ),
+    local("large_map", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
+    local("live_map", C::Interface, &[S2, S3, S4], Kind::Switch, [0, 1, 1]),
+    local("menu_names", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
+    local("fifty_at_once", C::Interface, &[S4], Kind::Switch, [0, 0, 1]),
+    local("ask_crush", C::Interface, &[S4], ASK_CRUSH, [0, 0, 1]),
     local("more_keys", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("workshop_reasons", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("army_ranks", C::Interface, &[S3], Kind::Switch, [0, 1, 1]),
-    local("explain_refusals", C::Interface, &[S1, S2, S3], Kind::Switch, [0, 1, 1]),
+    local("explain_refusals", C::Interface, &[S1, S2, S3, S4], Kind::Switch, [0, 1, 1]),
     local("edge_scroll", C::Interface, &[S1, S2], Kind::Switch, [0, 0, 1]),
-    local("drag_land", C::Interface, &[S1, S2, S3], Kind::Switch, [0, 0, 0]),
+    local("drag_land", C::Interface, ALL, Kind::Switch, [0, 0, 0]),
+    // (before there was a third way, 0 and 1 were off and on)
+    local("drag_hides_pointer", C::Interface, ALL, DRAG_POINTER, [0, 2, 2]),
+    local(
+        "side_columns",
+        C::Interface,
+        &[S4],
+        Kind::Choice(&[ORIGINAL, ("click", "opt-side-columns-click"), ("open", "opt-side-columns-open")]),
+        [0, 2, 2],
+    ),
+    local("message_kinds", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
+    // the panel's bars glide and show parts of a pixel; the strength says what it is made of
+    local("fine_bars", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("pad_strategy", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local("button_hints", C::Interface, &[S1, S2, S3], Kind::Switch, [0, 1, 1]),
     local("rumble", C::Interface, &[S1, S2, S3], Kind::Switch, [0, 1, 1]),
     local("stereo_effects", C::Interface, &[S1, S2], Kind::Switch, [0, 0, 1]),
     rule("transport_plus", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     rule("transport_order", C::Gameplay, &[S3, S4], Kind::Choice(&[ORIGINAL, ("balanced", "opt-transport-order-balanced")]), [0, 0, 0]),
+    // (where the original's memory ended; nobody has met such an end in the others)
     rule(
         "settler_limit",
         C::Gameplay,
-        &[S4],
+        &[S1, S4],
         Kind::Choice(&[
             ("original", "opt-settler-limit-original"),
             ("double", "opt-settler-limit-double"),
@@ -346,7 +435,7 @@ pub const OPTIONS: &[Opt] = &[
         ]),
         [0, 3, 3],
     ),
-    rule("big_selection", C::Gameplay, &[S4], Kind::Switch, [0, 0, 1]),
+    rule("big_selection", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     rule("make_way", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     rule("sturdy_computers", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     // (a tribe more to choose: nothing changes for whoever does not)
@@ -393,6 +482,8 @@ pub const OPTIONS: &[Opt] = &[
     rule("peace_axis", C::Gameplay, &[S3, S4], Kind::Switch, [0, 0, 0]),
     // (only what a new match proposes: the match has it in `peace_time`)
     local("random_peace", C::Gameplay, &[S1, S2, S3, S4], Kind::Switch, [0, 0, 1]),
+    // (and so does this: the match has them in its setup)
+    local("usual_goods", C::Gameplay, &[S4], USUAL_GOODS, [0, 3, 3]),
     rule("no_defeat", C::Gameplay, &[S3], Kind::Switch, [0, 0, 0]),
     rule("quick_steps", C::Gameplay, &[S3], Kind::Switch, [0, 0, 0]),
     rule("treaties", C::Gameplay, &[S1, S2, S3], Kind::Switch, [0, 0, 0]),
@@ -795,6 +886,7 @@ pub const TOPICS: &[(&str, &[&str])] = &[
             "edge_scroll",
             "drag_land",
             "free_zoom",
+            "zoom_to_pointer",
             "keys",
             "more_keys",
             "quick_orders",

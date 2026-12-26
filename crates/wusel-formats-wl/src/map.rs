@@ -23,9 +23,10 @@ use crate::ini::{Ini, Section};
 use crate::model::{CritterId, Data, ImmovableId, ResourceId, TerrainId};
 use crate::{Error, Result};
 
-/// The largest map of the original's editor has 512.
-const MAX_SIDE: i64 = 1024;
-const MAX_PLAYERS: i64 = 16;
+/// The largest map of the original's editor has 512 and 8 players. Here it is what the game can
+/// tell apart.
+const MAX_SIDE: i64 = i16::MAX as i64;
+const MAX_PLAYERS: i64 = 250;
 const MAX_HEIGHT: u8 = 60;
 
 type Res<T> = std::result::Result<T, String>;

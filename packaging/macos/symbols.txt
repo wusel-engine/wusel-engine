@@ -114,6 +114,7 @@
   _close
   _close$NOCANCEL  x86_64
   _closedir
+  _confstr
   _connect
   _copyfile_state_alloc
   _copyfile_state_free
@@ -311,6 +312,7 @@
   _sscanf
   _stat  arm64
   _stat$INODE64  x86_64
+  _statvfs
   _strchr
   _strcmp
   _strerror_r

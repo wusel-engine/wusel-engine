@@ -150,12 +150,14 @@ impl Value {
 }
 
 /// Points along a side of the largest maps.
-pub const LARGEST: i32 = 2048;
+pub fn largest(game: Game) -> i32 {
+    wusel_map::memory::longest_side(game).into()
+}
 
 /// Up to here a map does not grow by itself, and nobody has to think about memory: as large as those
 /// of the original games, or a little larger.
 pub fn usual_largest(game: Game) -> i32 {
-    if game.has_rings() { 1024 } else { 512 }
+    wusel_map::memory::usual_side(game).into()
 }
 
 /// Games there are maps for. (And the worlds of Settlers I, which this crate does not make.)
@@ -223,11 +225,11 @@ pub fn about(game: Game) -> Vec<Setting> {
     };
 
     use Group::*;
-    let sizes = if s2 { (32, LARGEST, 8) } else { (128, LARGEST, 16) };
+    let sizes = if s2 { (32, largest(game), 8) } else { (128, largest(game), 16) };
     add("size", Map, Kind::Amount { min: sizes.0, max: sizes.1, step: sizes.2, usual: if s2 { (96, 192) } else { (384, 768) } },
         if s2 { 128 } else { 512 }.into(), "Points from left to right (and from top to bottom)");
     if s2 {
-        add("height", Map, Kind::Amount { min: 0, max: LARGEST, step: 8, usual: (0, 0) }, 0.into(), "Rows of the map; 0 = as many as it is wide");
+        add("height", Map, Kind::Amount { min: 0, max: largest(game), step: 8, usual: (0, 0) }, 0.into(), "Rows of the map; 0 = as many as it is wide");
     }
     let mut all: Vec<(&'static str, &'static str)> = SYMMETRIES.to_vec();
     all.push(SIXTH);

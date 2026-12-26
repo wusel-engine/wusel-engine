@@ -111,6 +111,38 @@ fn a_site_that_was_stopped_at_the_very_end_is_finished() {
     assert_eq!((original, finished(true)), (false, Some(true)));
 }
 
+/// A computer player stops a site: what the carriers have in their hands still gets there (the
+/// original lets it fall).
+#[test]
+fn what_is_on_its_way_to_a_stopped_site_of_a_computer_player_gets_there() {
+    let brought = |sturdy| {
+        let mut g = game(ARENA, false)?;
+        g.tweaks.sturdy_computers = sturdy;
+        let (id, _) = site_where(&mut g, "SAWMILL", |_, _, _| true);
+        let goods = |g: &Game| {
+            let s = site(g, id).expect("not finished yet");
+            units(s)[0] + s.piles.iter().filter_map(|&p| g.entities.pile(p)).map(|p| u32::from(p.amount)).sum::<u32>()
+        };
+        let in_hand = |g: &Game| {
+            let piles = site(g, id).expect("not finished yet").piles;
+            let on_the_way = |a: &Activity| matches!(a, Activity::Job(run) if run.return_to.is_some() && run.dest != 0 && piles.contains(&run.dest));
+            g.entities.iter().filter(|e| e.alive && matches!(&e.kind, Kind::Settler(s) if s.carrying != 0 && on_the_way(&s.activity))).count() as u32
+        };
+        run_until(&mut g, 9000, |g| in_hand(g) > 1).expect("two carriers on their way");
+        let expected = goods(&g) + in_hand(&g);
+        g.set_ai(1, 1);
+        g.step(&[(1, Command::SetWorking { id, on: false })]);
+        for _ in 0..900 {
+            g.step(&[]);
+        }
+        Some((goods(&g), expected))
+    };
+    let Some((there, expected)) = brought(true) else { return };
+    assert_eq!(there, expected);
+    let (there, expected) = brought(false).unwrap();
+    assert!(there < expected, "{there} of {expected}");
+}
+
 /// The material a builder was called for is gone before he is there.
 #[test]
 fn builders_turn_back_when_nothing_is_left_to_do() {

@@ -280,7 +280,7 @@ impl Scene {
                 self.ui.script.world_cursor = m.and_then(|(x, y)| self.cell_pos(x, y));
             }
             ScriptOutput::Zoom(z) => {
-                self.camera.zoom = crate::ui::zoom::of_slider(z.clamp(1, 99));
+                self.camera.zoom = crate::ui::zoom::Reach::Original.of_slider(z.clamp(1, 99));
             }
             ScriptOutput::PressButton(d, c) => {
                 let _ = self.ui.press_control(d, c);

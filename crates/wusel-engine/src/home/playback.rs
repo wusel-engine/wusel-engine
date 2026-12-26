@@ -7,7 +7,7 @@
 //! needs it, and is back when the pointer comes to its edge, a key of it is pressed or something
 //! has happened.
 
-use super::{Look, fonts, screen};
+use super::{Look, Under, fonts, screen};
 use crate::gpu::Gpu;
 use crate::moments::Moment;
 use crate::replay::{Control, Step, Viewer, clock};
@@ -394,7 +394,7 @@ fn all_of(v: &dyn Timeline) -> Vec<Control> {
 impl Playback {
     pub fn new(gpu: &Gpu, format: wgpu::TextureFormat) -> Self {
         let size = screen((1280, 720));
-        let look = Look::new(size.unit(), None);
+        let look = Look::new(size.unit(), Under::default());
         let mut ui = Ui::new(look.skin.clone(), fonts(), size);
         ui.language = crate::tr::language();
         let bindings = super::controls::of_pages(&super::controls::Keys::new().changes);
@@ -624,7 +624,7 @@ impl Playback {
         }
         let game = v.game(self.game);
         let unit = self.ui.screen().unit();
-        if self.game != Some(game) || self.look.next(unit, None).is_some() {
+        if self.game != Some(game) || self.look.next(unit, Under::default()).is_some() {
             (self.game, self.look) = (Some(game), Look::over(game, unit));
             self.ui.wear(self.look.skin.clone());
         }
@@ -782,6 +782,7 @@ fn page_of(now: &Shown) -> Page {
             changed: false,
             off: now.asks || now.steers.is_err(),
             leads: false,
+            mark: None,
         };
         page.marks.push((TIME, now.marks.as_slice().into()));
         page = page.with("time", Body::Options([time].into()));

@@ -184,9 +184,13 @@ pub fn paint(place: &Place, a: Around, pen: &mut Pen, banner: Option<&str>, cuts
         items(place, pen, s, Some(s.id), under, cuts);
     }
     crate::overlay::texts(place, a, banner, pen);
-    if !place.touch && !place.waiting {
+    let hidden = a.options.hide_dragging && place.drags_map().is_some();
+    if !place.touch && !place.waiting && !hidden {
         if !place.is_dragging() {
             tip(place, pen);
+        }
+        if a.options.pointer_size <= 0.0 {
+            return;
         }
         let image = Image::file(if place.is_dragging() { "images/ui_basic/cursor_click.png" } else { "images/ui_basic/cursor.png" });
         let size = pen.art.size(&image);

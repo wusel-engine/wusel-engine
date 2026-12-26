@@ -12,7 +12,7 @@ use wusel_catalog::{Cell, Grid, Ground, Picture, Start, Surface};
 /// Points along the longer side.
 pub const SIDE: usize = 64;
 /// Points of the largest maps, in each direction.
-const MAX_MAP: usize = 4096;
+const MAX_MAP: usize = i16::MAX as usize;
 const VERSION: u8 = 1;
 /// Steps of height that are kept, from 0 to the top of the map, and how dense
 /// forests are.
