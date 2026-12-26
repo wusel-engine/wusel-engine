@@ -57,19 +57,23 @@ impl Row {
         }
     }
 
-    /// As one writes it: `me:build(what, how many?)`.
-    pub fn written(&self) -> String {
+    /// How one gets there: `me:build`, `enemy.land`.
+    pub fn path(&self) -> String {
         let of = match self.of {
-            Of::Global => "",
+            Of::Global => return self.name.into(),
             Of::Me => "me",
             Of::Enemy => "enemy",
             Of::Job => "handler",
         };
+        format!("{of}{}{}", if self.takes.is_some() { ':' } else { '.' }, self.name)
+    }
+
+    /// As one writes it: `me:build(what, how many?)`.
+    pub fn written(&self) -> String {
         match self.takes {
-            Some(t) if of.is_empty() => format!("{}({t})", self.name),
-            Some(t) => format!("{of}:{}({t})", self.name),
-            None if of.is_empty() => self.name.into(),
-            None => format!("{of}.{}", self.name),
+            Some(t) if t.starts_with('{') => format!("{}{t}", self.path()),
+            Some(t) => format!("{}({t})", self.path()),
+            None => self.path(),
         }
     }
 }
@@ -1103,6 +1107,16 @@ impl Host for Reader {
     fn get(&mut self, _: &mut Lua, _: Object, _: &Value) -> Result<Value> {
         Err(Error::new("computer{ … } has to stand before everything else"))
     }
+}
+
+/// Whether it can be read as a program at all.
+pub fn check(text: &str) -> Result<(), String> {
+    check::read(text).map(drop).map_err(|f| if f.line > 0 { format!("line {}: {}", f.line, f.text) } else { f.text })
+}
+
+/// Does it say what it is called?
+pub fn has_head(text: &str) -> bool {
+    check::read(text).is_ok_and(|g| g.read.iter().any(|(name, _)| name == "computer"))
 }
 
 /// A text with nothing but a program: its head says the rest. What it does not mention stays as it

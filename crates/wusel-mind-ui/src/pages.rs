@@ -11,9 +11,9 @@ use std::rc::Rc;
 use wusel_match::ai::{Cheat, Gift};
 use wusel_mind::mind::{condition_text, deed_text, object_text, stage_text};
 use wusel_mind::preview::End;
-use wusel_mind::recipe::{IS, Is, MOST_PARTS, MOST_PAUSE, MOST_RULES, MOST_STAGE_MINUTES, MOST_STAGES, MOST_WANTS, Place, Rule, Stage, game_name};
+use wusel_mind::recipe::{IS, Is, MOST_PARTS, MOST_PAUSE, MOST_RULES, MOST_STAGE_MINUTES, MOST_STAGES, MOST_WANTS, Place, Problem, Rule, Stage, game_name};
 use wusel_mind::words::{ACTS, ASKS, Act, Ask, GOALS, Of, TRAITS, Text, Unit, things};
-use wusel_mind::{play, styles};
+use wusel_mind::{play, script, styles};
 use wusel_ui::{
     node::*,
     page::*,
@@ -31,6 +31,8 @@ impl Editor {
             Some(At::Then(r, i)) => self.then_page(*r, *i),
             Some(At::List(f)) => self.list_page(*f),
             Some(At::Result) => self.result_page(),
+            Some(At::Script) => self.script_page(),
+            Some(At::Words(n)) => self.words_page(*n),
         };
         p.with("help", Body::Explain(2)).back(self.say(&w::DONE))
     }
@@ -114,7 +116,9 @@ impl Editor {
 
     fn problems_of(&self, place: Option<Place>) -> Vec<Entry> {
         let mut out: Vec<Entry> = Vec::new();
-        for (n, p) in self.problems.iter().filter(|p| place.is_none_or(|x| x == p.place)).enumerate() {
+        // (those of the program have a page of their own)
+        let here = |p: &&Problem| !matches!(p.place, Place::Script(_)) && place.is_none_or(|x| x == p.place);
+        for (n, p) in self.problems.iter().filter(here).enumerate() {
             if out.is_empty() {
                 out.push(self.head("problems", &w::UNKNOWN));
             }
@@ -172,8 +176,57 @@ impl Editor {
                 Entry::new(self.id(&format!("game:{name}")), g.title(), self.say(&w::GAMES_HELP), Value::Switch(on))
             }));
         }
+        let lines = self.recipe.script.lines().count();
+        let there = match self.mistakes().count() {
+            _ if lines == 0 => "+".into(),
+            0 => format!("{}: {lines}", self.say(&w::LINES)),
+            n => format!("{}: {n}", self.say(&w::MISTAKES)),
+        };
+        out.push(self.head("scripts", &w::FOR_AUTHORS));
+        out.push(self.press("script", &w::SCRIPT, &w::SCRIPT_HELP, &there));
         out.extend(self.problems_of(None));
         out
+    }
+
+    fn mistakes(&self) -> impl Iterator<Item = &Problem> {
+        self.problems.iter().filter(|p| matches!(p.place, Place::Script(_)))
+    }
+
+    /// The program: what is wrong with it, what can be done with it, and all of its text.
+    fn script_page(&self) -> Page {
+        let text = &self.recipe.script;
+        let l = &self.with.language;
+        let mut lines = Vec::new();
+        for (n, p) in self.mistakes().enumerate() {
+            lines.push(Entry::new(self.id(&format!("mistake:{n}")), &p.text(l), &p.name, Value::Press("".into())));
+        }
+        lines.push(self.press("script-words", &w::WORDS, &w::WORDS_HELP, ""));
+        lines.push(self.press("script-paste", &w::PASTE_SCRIPT, &w::PASTE_SCRIPT_HELP, ""));
+        if !text.is_empty() {
+            lines.push(self.press("script-copy", &w::COPY_SCRIPT, &w::COPY_SCRIPT_HELP, ""));
+            lines.push(self.press("script-delete", &w::DELETE, &w::DELETE_HELP, ""));
+        }
+        let first = lines.first().map_or(Id::NONE, |l| l.id);
+        let story = match text.is_empty() {
+            true => Body::Story { title: self.say(&w::NO_LINES).into(), text: self.say(&w::ABOUT_SCRIPTS).into(), pic: None },
+            false => Body::Story { title: format!("{}: {}", self.say(&w::LINES), text.lines().count()).into(), text: plain(&indented(text)).into(), pic: None },
+        };
+        let p = self.new_page(self.say(&w::SCRIPT), &self.recipe.name).with("main", Body::Options(lines.into())).with("story", story);
+        self.with_more(p.with("act", self.act(vec![self.begin_button()])), Vec::new()).first(first)
+    }
+
+    /// Everything a program can say.
+    fn words_page(&self, chosen: usize) -> Page {
+        let l = &self.with.language;
+        let name = |r: &script::Row| if r.takes.is_some() { format!("{}()", r.path()) } else { r.path() };
+        let one = |(n, r): (usize, &script::Row)| Item { help: r.says(l).into(), ..Item::new(self.id(&format!("word:{n}")), &name(r)) };
+        let items: Vec<Item> = script::ROWS.iter().enumerate().map(one).collect();
+        let first = items.get(chosen).map_or(Id::NONE, |i| i.id);
+        let list = Items { chosen: Some(chosen), ..Items::new("mind words", items) };
+        let p = self.new_page(self.say(&w::WORDS), self.say(&w::WORDS_HELP)).with("list", Body::Items(list)).first(first);
+        let Some(r) = script::ROWS.get(chosen) else { return p };
+        let text = format!("{}\n\n{}", r.says(l), r.example.replace("  ", "\n"));
+        p.with("story", Body::Story { title: r.written().into(), text: plain(&text).into(), pic: None })
     }
 
     fn cheat_lines(&self) -> Vec<Entry> {
@@ -602,6 +655,13 @@ impl Editor {
             };
             rows.push(Row { head: (i == 0).then(|| self.say(&w::TABS[RULES]).into()), name: self.rule_name(r), pic: trial::rule_pic(i), note });
         }
+        // what the program has said until then: the last of it
+        let said = reports.first().map_or(&[][..], |r| &r.said[..]);
+        let said: Vec<&script::Said> = said.iter().filter(|s| s.second <= second + 60).collect();
+        let said = said.iter().skip(said.len().saturating_sub(8)).map(|s| {
+            let when = wusel_mind::mind::number_text((s.second / 60).into(), Unit::Minutes, l);
+            if s.is_error { format!("{when}: {}: {}", self.say(&w::MISTAKES), s.text) } else { format!("{when}: {}", s.text) }
+        });
         let without: Vec<String> = t.without_place().iter().map(|b| object_text(Of::Building, b, recipe, l)).collect();
         Shown {
             status,
@@ -612,6 +672,7 @@ impl Editor {
             unit: unit(Unit::Minutes, l),
             curves: (0..4).map(curve).collect(),
             rows,
+            said: (self.say(&w::SCRIPT).into(), said.collect()),
             without: if without.is_empty() { String::new() } else { format!("{} {}", self.say(&w::NO_PLACE), without.join(", ")) },
         }
     }
@@ -620,6 +681,16 @@ impl Editor {
 /// Text for a story, as it is.
 fn plain(s: &str) -> String {
     s.replace('\\', "\\\\").replace('*', "\\*")
+}
+
+/// Lines of a program: what stands further in stays there.
+fn indented(s: &str) -> String {
+    let one = |l: &str| {
+        let rest = l.trim_start();
+        let depth: usize = l[..l.len() - rest.len()].chars().map(|c| if c == '\t' { 4 } else { 1 }).sum();
+        "\u{a0}".repeat(depth) + rest
+    };
+    s.lines().map(one).collect::<Vec<_>>().join("\n")
 }
 
 /// Everything on the page of a try, in words and numbers.
@@ -634,6 +705,8 @@ struct Shown {
     unit: String,
     curves: Vec<Curve>,
     rows: Vec<Row>,
+    /// Heading, and lines.
+    said: (String, Vec<String>),
     without: String,
 }
 
@@ -703,6 +776,10 @@ fn result(s: &Shown, room: &Room) -> Node {
         let strip = wide_picture(r.pic, 20.0).width(Len::Fill(1.4));
         all.push(row(vec![name, strip, note(&r.note).right().width(Len::Fill(0.6))]).gap(16.0));
     }
+    if !s.said.1.is_empty() {
+        all.push(head(&s.said.0));
+        all.extend(s.said.1.iter().map(|t| text(&plain(t))));
+    }
     if !s.without.is_empty() {
         all.push(text(&s.without));
     }
@@ -718,6 +795,7 @@ mod tests {
     #[test]
     fn names_are_shown_as_they_are() {
         assert_eq!(plain("a*b\\c"), "a\\*b\\\\c");
+        assert_eq!(indented("if a then\n  b()\n\tc()\nend"), "if a then\n\u{a0}\u{a0}b()\n\u{a0}\u{a0}\u{a0}\u{a0}c()\nend");
         assert_eq!(Against::Nobody.at(), 0);
     }
 }
