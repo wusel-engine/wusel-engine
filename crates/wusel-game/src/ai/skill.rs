@@ -61,6 +61,8 @@ skill! {
     geologists: 0,
     /// Leaders it orders at once.
     leaders: 12,
+    /// Only a squad of so many gets a leader.
+    led: 0,
     /// In an attack its swordsmen go for the bowmen nearby first.
     hunts_bowmen: 0,
 }

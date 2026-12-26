@@ -877,8 +877,9 @@ impl MilAi {
         let mut pool = pool;
         if free > 0 && !under.is_empty() {
             let k = SQUAD_MAX_RECRUITS.min(need.max(free) / under.len()).max(1);
+            let skill = pa.skill_if_sturdy(g);
             for &i in &under {
-                self.recruit_into(g, player, i, k, &mut pool, pa.skill_if_sturdy(g).bows as usize);
+                self.recruit_into(g, player, i, k, &mut pool, (skill.bows as usize, skill.led as usize));
             }
         }
         self.rebalance(g, player, &goals);
@@ -907,7 +908,7 @@ impl MilAi {
         i: usize,
         k: usize,
         pool: &mut Vec<(Id, u16, Pos)>,
-        bows: usize,
+        (bows, led): (usize, usize),
     ) {
         let Some(at) = Self::ensign(g, self.squads[i].tower) else {
             return;
@@ -944,10 +945,11 @@ impl MilAi {
             sp += 1;
             new.push(id);
         }
-        if ld == 0 {
-            if let Some((id, _)) = take(pool, &|t| warrior_type(t) == wt::LEADER) {
-                new.push(id);
-            }
+        if ld == 0
+            && sw + bw + sp >= led
+            && let Some((id, _)) = take(pool, &|t| warrior_type(t) == wt::LEADER)
+        {
+            new.push(id);
         }
         if new.is_empty() {
             return;
@@ -1072,10 +1074,11 @@ impl MilAi {
             }
         }
         let leaders_pool = ev.leaders as i64;
+        let led = pa.skill_if_sturdy(g).led as usize;
         let no_leader = self
             .squads
             .iter()
-            .filter(|s| Self::squad_counts(g, s).3 == 0)
+            .filter(|s| Self::squad_counts(g, s).3 == 0 && s.members.len() >= led)
             .count() as i64;
         let armor = ((no_leader - leaders_pool) / 2).clamp(0, 2).min(pa.skill_if_sturdy(g).leaders.into());
         // soldier limit
