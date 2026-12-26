@@ -158,16 +158,29 @@ fn from_the_options() {
 /// The setup in every state. It wears the village itself, but the page is there in all looks.
 #[test]
 fn the_setup_in_every_look() {
-    type Is = (&'static str, bool, fn(&mut Installing));
-    let states: [Is; 8] = [
-        ("new", false, |_| {}),
-        ("more", true, |_| {}),
-        ("failed", false, |s| s.failed = Some("Nothing can be written to C:\\Program Files\\Wusel Engine. Choose another folder.".into())),
-        ("there", false, |s| s.installed = Some("0.5.900".into())),
-        ("there, more", true, |s| s.installed = Some("0.5.900".into())),
-        ("under way", false, |s| s.part = Some(0.55)),
-        ("done", false, |s| s.done = Some(Settled::There)),
-        ("gone", false, |s| s.done = Some(Settled::Gone)),
+    type Is = (&'static str, &'static str, fn(&mut Installing));
+    let states: [Is; 12] = [
+        ("new", "", |_| {}),
+        ("more", "setup-more", |_| {}),
+        ("what comes along", "setup-ok", sample::comes_along),
+        ("games", "", |s| s.games.now = Some(("s3".into(), 0.4))),
+        ("done, with games", "", |s| {
+            sample::comes_along(s);
+            s.games.rows.iter_mut().for_each(|r| (r.on, r.done) = (true, true));
+            (s.done, s.aside) = (Some(Settled::There), Some("/home/anna/.local/share/wusel-engine-old-2026-12-26".into()));
+        }),
+        ("done, not all games", "", |s| {
+            sample::comes_along(s);
+            s.games.rows.iter_mut().for_each(|r| (r.on, r.done) = (true, r.tag != "hd"));
+            s.games.failed = Some("There is no room left.".into());
+            (s.done, s.aside) = (Some(Settled::There), Some("/home/anna/.local/share/wusel-engine-old-2026-12-26".into()));
+        }),
+        ("failed", "", |s| s.failed = Some("Nothing can be written to C:\\Program Files\\Wusel Engine. Choose another folder.".into())),
+        ("there", "", |s| s.installed = Some("0.5.900".into())),
+        ("there, more", "setup-more", |s| s.installed = Some("0.5.900".into())),
+        ("under way", "", |s| s.part = Some(0.55)),
+        ("done", "", |s| s.done = Some(Settled::There)),
+        ("gone", "", |s| s.done = Some(Settled::Gone)),
     ];
     let one = |(size, screen): (&'static str, Screen)| {
         let mut out = Vec::new();
@@ -185,8 +198,8 @@ fn the_setup_in_every_look() {
                     if let Some(id) = ways.get(way) {
                         d.say(&d.menu.name_of(*id).to_string(), What::Press);
                     }
-                    if more {
-                        d.say("setup-more", What::Press);
+                    if !more.is_empty() {
+                        d.say(more, What::Press);
                     }
                     d.wait(0.5);
                     // (there is no setup on a phone, so nobody measures its letters)
@@ -195,7 +208,7 @@ fn the_setup_in_every_look() {
                     wrong.retain(|p| !(p.starts_with("text does not fit") && p.contains("AppData")));
                     wrong.extend(d.ui.rect(Id::from("all of it")).map(|r| format!("there is too much of it {r:?}")));
                     out.extend(wrong.into_iter().map(|p| (look, p, format!("{size}, {state} {way}, {language}"))));
-                    if more {
+                    if !more.is_empty() {
                         d.say("setup-more", What::Press);
                         d.wait(0.2);
                     }

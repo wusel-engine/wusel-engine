@@ -153,6 +153,43 @@ fn a_program_plays() {
     assert!(count(&again, BuildingType::Well) >= 2, "{:?}", its_crew.plans(1, &again));
 }
 
+/// The notes of a program are in the savegame for every later version, those of its plan are not.
+#[test]
+fn a_program_remembers_after_an_update() {
+    let text = |more: &str| {
+        let script = format!("memory.begun = (memory.begun or 0) + 1  print('begun', memory.begun){more}");
+        let r = Recipe { id: "mind-owl".into(), name: "Owl".into(), games: vec!["s2".into()], script, ..Recipe::default() };
+        mind(&r.to_text())
+    };
+    let mut m = a_match([text(""), usual(GameId::S2, 2)]);
+    let mut crew = Crew::default();
+    run(&mut m, &mut crew, &mut Vec::new(), MINUTE);
+    let mut bytes = crew.to_bytes();
+    let version = env!("CARGO_PKG_VERSION");
+    assert_eq!(&bytes[8..8 + version.len()], version.as_bytes());
+    bytes[8..8 + version.len()].fill(b'9');
+    let goes_on = |m: &Match, crew: &mut Crew| {
+        let mut m = Match::from_bytes(&m.to_bytes(), &Rulebook::default()).unwrap();
+        run(&mut m, crew, &mut Vec::new(), MINUTE);
+        (crew.plans(1, &m).unwrap(), crew.take_faults())
+    };
+    // also if it is saved again before anybody has sat down
+    for bytes in [bytes.clone(), Crew::from_bytes(&bytes).to_bytes()] {
+        let (plans, faults) = goes_on(&m, &mut Crew::from_bytes(&bytes));
+        assert!(plans.iter().any(|l| l.ends_with("begun\t2")) && faults.is_empty(), "{plans:?} {faults:?}");
+    }
+    // the player is another one now
+    m.set_computer(1, Some(text("  ")));
+    let (plans, faults) = goes_on(&m, &mut Crew::from_bytes(&bytes));
+    assert!(plans.iter().any(|l| l.ends_with("begun\t1")), "{plans:?}");
+    assert!(faults.len() == 1 && faults[0].1.contains("`memory` begins empty"), "{faults:?}");
+    // damaged ones
+    for end in 0..bytes.len() {
+        Crew::from_bytes(&bytes[..end]);
+        Crew::from_bytes(&bytes[end..]);
+    }
+}
+
 /// Whatever somebody writes for a computer player costs that program alone, never the match: it
 /// plays on by plan and rules, the other one does not notice, and nobody waits for it.
 #[test]

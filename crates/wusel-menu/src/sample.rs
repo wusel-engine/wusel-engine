@@ -6,7 +6,7 @@
 
 use crate::{Menu, Out, pages::TAGS, words, words::Say, world::*};
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     rc::Rc,
     sync::{Arc, Once},
 };
@@ -479,6 +479,45 @@ fn dials() -> Vec<Dial> {
 }
 
 /// Two copies of one game, and one that lacks something.
+fn places() -> Places {
+    let home = "/home/anna/.local/share/wusel-engine";
+    let lies = |id: &str, folder: &str, bytes: u64| Lies { id: id.into(), name: folder.rsplit('/').next().unwrap_or_default().into(), folder: folder.into(), bytes, ..Lies::default() };
+    let spare = |kind: &str, folder: &str, bytes: u64| Lies { dear: ["aside", "data"].contains(&kind), ..lies(&format!("{kind}:{folder}"), folder, bytes) };
+    Places {
+        ours: vec![
+            lies("program", "/opt/Wusel Engine", 124 << 20),
+            lies("settings", home, 0),
+            lies("saves", &format!("{home}/saves"), 35 << 20),
+            lies("replays", &format!("{home}/replays"), 12 << 20),
+            lies("maps", &format!("{home}/maps"), 3 << 20),
+            lies("fetched", &format!("{home}/library"), 210 << 20),
+            lies("copies", "/home/anna/Wusel Engine/games", 60 << 20),
+            lies("launcher", "/home/anna/.local/share/warpzone/saves", 18 << 20),
+        ],
+        spare: vec![
+            spare("copy", "/home/anna/Wusel Engine/games/The Settlers II", 60 << 20),
+            spare("begun", "/home/anna/Wusel Engine/games/unfinished", 340 << 20),
+            spare("old", "/home/anna/Games/wusel-engine-0.5.2700-linux-x86_64", 118 << 20),
+            Lies { name: "0.5.2622".into(), ..spare("installed", "/home/anna/.local/opt/wusel-engine", 117 << 20) },
+            spare("release", &format!("{home}/releases/0.5.2100"), 96 << 20),
+            spare("aside", &format!("{home}-old-2026-12-20"), 34 << 20),
+            spare("caches", home, 480 << 20),
+        ],
+        downloads: Some(false),
+        ..Places::default()
+    }
+}
+
+/// The setup on a computer with games, and with settings from before.
+pub fn comes_along(s: &mut Installing) {
+    let old = |folder: &str, elsewhere| Some(Older { folder: folder.into(), bytes: 35 << 20, elsewhere });
+    let usual = r"C:\Users\Anna\AppData\Roaming\wusel-engine";
+    s.before = [old(usual, false), old(usual, true)];
+    s.room = [Some(48 << 30), Some(48 << 30)];
+    let game = |(tag, bytes): (&str, u64)| OwnCopy { tag: tag.into(), bytes, used: tag == "s1", ..OwnCopy::default() };
+    s.games.rows = [("s1", 21 << 20), ("s2", 60 << 20), ("s3", 790 << 20), ("s4", 1200 << 20), ("hd", 4700 << 20)].map(game).into();
+}
+
 fn own_copy(tag: &str, bytes: u64, begun: u64, done: bool) -> OwnCopy {
     OwnCopy { tag: tag.into(), bytes, begun, done, used: done, on: true, ..OwnCopy::default() }
 }
@@ -828,6 +867,7 @@ pub fn full() -> World {
             rows: vec![own_copy("s2", 60 << 20, 0, true), own_copy("s3", 790 << 20, 0, false), own_copy("s4", 1200 << 20, 340 << 20, false), own_copy("hd", 4700 << 20, 0, false)],
             ..OwnCopies::default()
         }),
+        places: Some(places()),
         edition: Some(Edition {
             folder: "/media/anna/STICK".into(),
             free: Some(28 << 30),
@@ -864,6 +904,8 @@ pub fn full() -> World {
         welcome: vec!["updates".into(), "crashes".into()],
         memory: Memory { last: plans(GameId::S4).into_iter().next().map(|p| Plan { id: String::new(), name: String::new(), star: false, ..p }), ..Memory::default() },
         plans: plans(GameId::S4),
+        starts: vec![start(0, "Romans", &["s4-0"]), start(1, "Many swords", &["s4-1", "s4-4"])],
+        start_now: Some(MyStart { id: String::new(), name: String::new(), ..start(2, "", &["s4-2"]) }),
         extra: Some(("My games".into(), "Back to the library of your games.".into())),
         loading: Loading { title: "Green Valley".into(), tip: "Foresters work for free. Build two for each woodcutter.".into(), picture: Some(Picture::Map("/maps/s4/0.map".into())), part: Some(0.6), can_stop: true },
         result: Some(Outcome {
@@ -909,6 +951,26 @@ pub fn untidy(game: GameId) -> World {
     let mut w = original(game);
     w.options.push(option("menus_tidy", "optcat-picture", OptKind::Switch, Some([0, 1, 1]), 0));
     w
+}
+
+/// What somebody sets in every match of Settlers IV.
+pub fn start(n: usize, name: &str, peoples: &[&str]) -> MyStart {
+    let told = [
+        ("transport", "First: Coal, Iron ore, Gold ore, Iron bars, Gold bars, Boards …"),
+        ("shares", "Weaponsmith: Coal 100 % · Toolsmith: Coal 20 % · Mill: Grain 80 % · Coal mine: Bread 100 %"),
+        ("weapons", "Sword 70 %, Bow 30 %"),
+        ("trades", "Digger 8, Builder 12 · Carriers at least 20"),
+        ("tools", "Pickaxe 4, Fishing rod ∞"),
+    ];
+    MyStart {
+        id: format!("start-{n:08x}"),
+        name: name.into(),
+        added: 1_760_000_000 + n as u64,
+        peoples: peoples.iter().map(|p| p.to_string()).collect(),
+        without: if n == 0 { BTreeSet::new() } else { ["tools".to_string()].into() },
+        habits: serde_json::json!({ "carriers": 20 + n }),
+        told: told.map(|(part, words)| (part.into(), words.into())).into(),
+    }
 }
 
 /// Matches that somebody has given a name: on a map that is here, on one that is gone, and a random one.
@@ -1042,6 +1104,7 @@ pub fn empty() -> World {
         library_state: Net::Failed("There is no connection.".into()),
         sources: sources(false),
         saving: Some(saving()),
+        start_now: Some(MyStart { id: String::new(), name: String::new(), ..start(0, "", &["s4-1"]) }),
         ..World::default()
     }
 }

@@ -541,8 +541,8 @@ pub fn people(p: &People, w: f32) -> Node {
 }
 
 /// The button that opens a part that has no room: `behind:<slot>`. Its name
-/// is taken from what is behind it, as much as `w` has room for.
-pub fn door(slot: &str, b: &Body, w: f32) -> Node {
+/// is taken from what is behind it, as much as `w` and `h` have room for.
+pub fn door(slot: &str, b: &Body, w: f32, h: f32) -> Node {
     let (s, name): (Sign, String) = match b {
         Body::Options(o) if slot == "filter" => (Sign::Gear, filters(o)),
         Body::Options(o) => {
@@ -567,7 +567,8 @@ pub fn door(slot: &str, b: &Body, w: f32) -> Node {
     let mut kids = vec![sign(s, 28.0)];
     // (in the smallest place the sign has to do)
     if !name.is_empty() && w > 160.0 {
-        kids.push(label(&short(&name, 28.0, w - 116.0, 1)).wide());
+        let lines = if h < 72.0 { 1 } else { 2 };
+        kids.push(label(&short(&name, 28.0, w - 116.0, lines)).lines(lines).wide());
     }
     kids.push(sign(Sign::Down, 22.0));
     press(id(&format!("behind:{slot}")), row(kids).gap(10.0)).plate(Plate::Button).wide()

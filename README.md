@@ -14,6 +14,7 @@
   <b><a href="https://wusel.warpzone.gg">Website</a></b> ·
   <a href="https://wusel.warpzone.gg/en/news">News</a> ·
   <a href="https://github.com/wusel-engine/wusel-engine/wiki">Wiki</a> ·
+  <a href="https://discord.gg/fzqeXfgyVQ">Discord</a> ·
   <a href="https://wusel.warpzone.gg/en/play">A little settlement to try in the browser</a>
 </p>
 

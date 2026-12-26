@@ -5,7 +5,7 @@ use crate::sprite::{Atlas, Batch, SpriteRef, linear};
 use std::collections::HashMap;
 
 /// (height px, bold, colour, shadow)
-const TEMPLATES: [(f32, bool, [u8; 3], bool); 20] = [
+const TEMPLATES: [(f32, bool, [u8; 3], bool); 21] = [
     (23.0, true, [117, 193, 219], true),
     (20.0, true, [254, 254, 254], true),
     (20.0, true, [254, 0, 0], true),
@@ -26,6 +26,7 @@ const TEMPLATES: [(f32, bool, [u8; 3], bool); 20] = [
     (29.0, true, [117, 193, 219], true),
     (18.0, true, [254, 0, 0], true),
     (15.0, true, [254, 254, 0], true),
+    (15.0, true, [0, 0, 0], false),
 ];
 
 /// The template of the rows of a list.
@@ -33,6 +34,9 @@ pub const ROW: u8 = 7;
 
 /// The chosen one of them: ours, the original has no yellow letters as large as theirs.
 pub const CHOSEN: u8 = 19;
+
+/// What is around letters of [`ROW`] that stand on the land itself: ours, too.
+pub const AROUND: u8 = 20;
 
 /// The em size of a font of cell height `px`, as Windows picks it: whole
 /// pixels, by Arial's (and Liberation Sans') ascent + descent of 2288 units in

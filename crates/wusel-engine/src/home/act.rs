@@ -226,6 +226,16 @@ impl Home {
                     self.error(&e.to_string());
                 }
             }
+            Out::SaveStart(s) => {
+                if let Err(e) = remembered::save_start(&s) {
+                    self.error(&e.to_string());
+                }
+            }
+            Out::DeleteStart(id) => {
+                if let Err(e) = remembered::delete_start(&id) {
+                    self.error(&e.to_string());
+                }
+            }
             Out::UsePreset(id) => {
                 if let Some(p) = options::store().load(&id) {
                     options::set_active(p);
@@ -285,6 +295,8 @@ impl Home {
             Out::Installing(step) => self.setup_step(step),
             Out::Own(step) => self.own_step(step),
             Out::Edition(step) => self.edition_step(step),
+            Out::Places(step) => self.places_step(step),
+            Out::OldPlace(gone) => self.old_place(gone),
             Out::NewsSeen => {
                 settings::set_last_seen_version(online::VERSION);
                 self.menu.world.news.iter_mut().for_each(|n| n.new = false);
@@ -673,6 +685,7 @@ impl Home {
         self.games_for_maps();
         self.library_campaigns();
         self.shelf_changed();
+        self.look_along();
         self.menu.refresh(&mut self.ui);
     }
 

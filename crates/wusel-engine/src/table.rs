@@ -309,6 +309,9 @@ pub trait Table {
     /// The buttons for a seat's fingers in the next picture ([`crate::fingers`]), in pixels of the
     /// window: the interface draws them as its own.
     fn set_fingers(&mut self, seat: usize, all: Vec<Button>);
+    /// So wide is a button for fingers there, in pixels of the window (0: none are used), for an
+    /// interface whose own ones are smaller.
+    fn set_finger(&mut self, _seat: usize, _side: f32) {}
     /// Whether somebody writes to the others there. `None`: the interface has a button of its own for
     /// that (Settlers III: "ABC"), so that fingers need no other one.
     fn writes(&self, _seat: usize) -> Option<bool> {
@@ -891,6 +894,8 @@ impl Play {
             let [side, top] = self.table.margin(i).map(|v| v as f32);
             let land = [x + side, y + top, w - 2.0 * side, h - top];
             let least = self.table.least_finger(i);
+            let side = if self.table.touched(i) { wusel_players::fingers::side(density, (w, h), 0.0) } else { 0 };
+            self.table.set_finger(i, side as f32);
             let all = self.fingers[i].lay(there, land, density, least).to_vec();
             self.table.set_fingers(i, all);
             self.table.set_question(i, self.fingers[i].question());
@@ -1200,7 +1205,10 @@ impl Play {
         let part = (self.acc / m.tick_ms() as f32).clamp(0.0, 1.0);
         let mut left = Vec::new();
         let speed = self.mode.map_or((1.0, None), |m| (m.speed, m.reached));
-        self.table.pulse(Pulse::now(i64::try_from(m.seconds()).unwrap_or(i64::MAX), self.session.delay(), speed));
+        let mut pulse = Pulse::now(i64::try_from(m.seconds()).unwrap_or(i64::MAX), self.session.delay(), speed);
+        // (the bar of the time may have it already)
+        pulse.time = pulse.time.filter(|_| !self.playback.as_ref().is_some_and(Playback::tells_time));
+        self.table.pulse(pulse);
         let wishes = self.table.frame(m, dt, part, size);
         self.look_for_signals(dt);
         self.listen_to_scripts();
