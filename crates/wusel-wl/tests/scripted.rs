@@ -57,12 +57,16 @@ fn houses_stand_at_once_and_change_their_owner() {
         let mut kinds: Vec<_> = s.tribe(1).buildings.iter().map(|b| b.0).filter(|b| s.data.buildings[b.index()].conquers() > 0).collect();
         kinds.retain(|b| !s.data.buildings[b.index()].object.name.contains("headquarters") && !s.data.buildings[b.index()].object.name.contains("port"));
         kinds.sort_by_key(|b| s.data.buildings[b.index()].conquers());
-        let mut built = 0;
+        let (mut built, mut without) = (0, Vec::new());
         for kind in kinds {
             let name = s.data.buildings[kind.index()].object.name.clone();
             told(&mut s);
             // (some need a place at the water)
-            let Some(tower) = s.script_building(1, kind, home, 40, true) else { continue };
+            let Some(tower) = s.script_building(1, kind, home, 40, true) else {
+                let land = |o: u8, size: u8| s.ground.region(home, 40).filter(|p| s.ground[*p].owner == o && s.ground[*p].caps & wusel_wl::ground::caps::SIZE >= size).count();
+                without.push(format!("{name}: out {}, land {:?}", s.is_out(1), [0, 1, 2].map(|o| [0, 1, 2, 3].map(|size| land(o, size)))));
+                continue;
+            };
             built += 1;
             assert_eq!((s.owner(tower), s.stationed_soldiers(tower).len()), (1, 1), "{name}");
             assert!(s.script_man(tower, 3) || s.stationed_soldiers(tower).len() == 1, "{name}");
@@ -77,7 +81,7 @@ fn houses_stand_at_once_and_change_their_owner() {
             assert!(s.as_building(s.by_first_name(tower)).is_none(), "{name}");
             minutes(&mut s, 1);
         }
-        assert!(built >= 4, "{tribe}: {built}");
+        assert!(built >= 4, "{tribe}: {built}, no place for {without:#?}");
         let mut b = State::load(&s.save(), s.data.clone()).unwrap();
         minutes(&mut s, 2);
         minutes(&mut b, 2);
