@@ -2413,6 +2413,36 @@ fn a_number_is_compared_with_its_balance() {
     assert!(!text.contains("Original"), "the balance is what it was made from: {text}");
 }
 
+/// Whoever points with a mouse sees what they are at: what can be pressed there answers, and nothing
+/// has a frame around it, least of all a row of tabs. With a controller or keys the frame is there,
+/// until the mouse moves again.
+#[test]
+fn only_buttons_and_keys_have_a_frame() {
+    for skin in ["paper", "night"] {
+        let mut d = Desk::new(skin, "en", HD, sample::many());
+        for kind in ["start", "free", "maps", "campaigns", "options", "presets", "saves", "online", "help", "statistics"] {
+            d.show(kind);
+            d.wait(0.5);
+            for (n, y) in (20..1080).step_by(53).enumerate() {
+                for x in (n * 37 % 90 + 10..1920).step_by(90) {
+                    d.cursor(x as f32, y as f32);
+                    d.wait(0.02);
+                    assert_eq!(d.ui.ringed(), [], "{skin} {kind} at {x}, {y}");
+                }
+            }
+        }
+        d.show("options");
+        d.wait(0.5);
+        d.key(Key::Down);
+        d.wait(0.3);
+        assert_eq!(d.ui.ringed().len(), 1, "{skin}: keys show where one is");
+        d.cursor(700.0, 500.0);
+        d.cursor(900.0, 560.0);
+        d.wait(0.3);
+        assert_eq!(d.ui.ringed(), [], "{skin}: the mouse has moved");
+    }
+}
+
 /// All five tribes stand side by side on a screen held upright too: the names go above the values.
 #[test]
 fn five_tribes_are_compared_on_a_screen_held_upright() {

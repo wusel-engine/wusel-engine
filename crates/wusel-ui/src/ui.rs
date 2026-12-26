@@ -211,6 +211,7 @@ struct Layer {
     again: bool,
     list: List,
     texts: Vec<Painted>,
+    ringed: Vec<Rect>,
     /// Where it shows the match (`node::live`).
     live: Option<Rect>,
     /// The page shows no help itself, or not this one.
@@ -342,6 +343,10 @@ struct Seat {
     shown: bool,
     /// Went on by a direction last, not with a pointer.
     steps: bool,
+    /// Is where the pointer is, and nobody has used a button or key since.
+    points: bool,
+    /// The part of a control that is under it.
+    over: Option<Part>,
     since: f64,
     press: Option<Press>,
     edit: Option<Edit>,
@@ -804,6 +809,7 @@ impl Ui {
             again: false,
             list: List::default(),
             texts: Vec::new(),
+            ringed: Vec::new(),
             live: None,
             unexplained: true,
             foot: (0, 0.0),
@@ -1841,7 +1847,7 @@ impl Ui {
 
     /// A direction from stick, d-pad or arrow keys.
     fn step(&mut self, seat: usize, dir: Dir, repeated: bool) {
-        self.seats[seat].steps = true;
+        (self.seats[seat].steps, self.seats[seat].points) = (true, false);
         let Some(l) = self.layer_of(seat) else { return };
         let Some(s) = self.layers[l].memory.here[seat] else { return };
         let Some(i) = self.layers[l].tree.find(s.id) else { return };
@@ -2276,6 +2282,9 @@ impl Ui {
         let before = self.seats[seat].pointer;
         self.seats[seat].pointer = (x, y);
         self.seats[seat].steps = false;
+        if !std::mem::replace(&mut self.seats[seat].points, true) {
+            self.stir();
+        }
         if self.pointers || self.pad_pointers {
             self.fresh = true;
         }
@@ -2309,6 +2318,10 @@ impl Ui {
         let (x, y) = self.seats[seat].pointer;
         let hit = self.hit(l, seat, x, y);
         let shown = hit.is_some() && !self.seats[seat].touches;
+        let over = hit.map(|h| h.1);
+        if std::mem::replace(&mut self.seats[seat].over, over) != over {
+            self.stir();
+        }
         if self.seats[seat].shown != shown {
             self.seats[seat].shown = shown;
             self.stir();
@@ -3074,7 +3087,11 @@ impl Ui {
                 self.events.push(Event { seat, page: self.page(), id: Id::NONE, index: 0, what: What::Seat(*e) });
             }
             Out::Hints(h) => {
+                let moves = self.pad_pointers;
                 let s = &mut self.seats[seat];
+                if !moves && !matches!(h, Hints::None) && std::mem::take(&mut s.points) {
+                    self.fresh = true;
+                }
                 match h {
                     Hints::Pad(_) => s.mode = Mode::Pad,
                     Hints::Keys => s.mode = Mode::Keys,
@@ -3472,7 +3489,8 @@ impl Ui {
             let reads = |x: Spot| !s.steps && self.layers[l].tree.find(x.id).is_some_and(|i| self.chart(l, i).is_some());
             if let (Some(x), true) = (self.layers[l].memory.here[n].filter(|x| !reads(*x)), s.shown) {
                 let t = if quick > 0.0 { ((now - s.since) as f32 / quick).clamp(0.05, 1.0) } else { 1.0 };
-                here.push(Here { seat: n, id: x.id, index: x.index, since: s.since, t });
+                let points = s.points.then_some((s.pointer.0, s.pointer.1));
+                here.push(Here { seat: n, id: x.id, index: x.index, since: s.since, t, points });
             }
             if let Some(p) = s.press.filter(|p| p.page == self.layers[l].id && !p.done) {
                 let part = if p.hold > 0.0 { ((now - p.since) as f32 / p.hold).max(0.001) } else { 0.0 };
@@ -3511,8 +3529,9 @@ impl Ui {
         p.dusk = scene::dusk(self.hour);
         p.out.clear();
         p.run(&mut tree);
-        let (list, again, texts, unexplained) = (p.out, p.again, p.texts, p.unexplained);
+        let (list, again, texts, unexplained, ringed) = (p.out, p.again, p.texts, p.unexplained, p.ringed);
         let layer = &mut self.layers[l];
+        layer.ringed = ringed;
         layer.unexplained = unexplained || !tree.items.iter().any(|i| matches!(i.node.kind, Kind::Explain { .. }));
         (layer.list, layer.again, layer.texts, layer.tree, layer.painted) = (list, again, texts, tree, true);
         self.work.painted += 1;
@@ -4082,6 +4101,11 @@ impl Ui {
     /// Texts on the page a person sees, as last painted.
     pub fn texts(&self) -> &[Painted] {
         self.layers.last().map_or(&[], |l| &l.texts)
+    }
+
+    /// What has a ring around it on the page a person sees, as last painted.
+    pub fn ringed(&self) -> &[Rect] {
+        self.layers.last().map_or(&[], |l| &l.ringed)
     }
 
     /// Texts that lie over the page, messages and help, as last painted.

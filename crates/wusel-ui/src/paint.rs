@@ -24,6 +24,9 @@ pub struct Here {
     /// Since when, and how far that is shown, 0 to 1.
     pub since: f64,
     pub t: f32,
+    /// With a pointer, and where that is. They see it themselves: only what can be pressed there
+    /// answers, and there is no ring.
+    pub points: Option<(f32, f32)>,
 }
 
 /// Something is held down.
@@ -126,6 +129,8 @@ pub struct Painter<'a> {
     pub dusk: f32,
     /// Every text painted: what, where, how large, whether all of it is seen.
     pub texts: Vec<Painted>,
+    /// What has a ring around it, for tests.
+    pub ringed: Vec<Rect>,
 }
 
 /// How somebody hears more than the help says (`Page::told`).
@@ -192,6 +197,7 @@ impl<'a> Painter<'a> {
             made: None,
             dusk: 0.0,
             texts: Vec::new(),
+            ringed: Vec::new(),
         }
     }
 
@@ -393,6 +399,14 @@ impl<'a> Painter<'a> {
             return;
         }
         let m = self.m;
+        let ringed: Vec<Here> = who.iter().filter(|h| h.points.is_none()).copied().collect();
+        if ringed.is_empty() {
+            if self.several {
+                self.tokens(at, who);
+            }
+            return;
+        }
+        self.ringed.push(at);
         // a skin may show the focus by its frames alone, but not whose it is
         if self.th.ring <= 0.0 && !self.several {
             return;
@@ -401,15 +415,15 @@ impl<'a> Painter<'a> {
         let edge = (line / 4.0).round().max(1.0);
         self.late.clip(self.clip.grow(line * 1.5 + m.px(self.th.ring_gap)));
         let mut out = m.px(self.th.ring_gap);
-        if self.ring_picture(at, who) {
+        if self.ring_picture(at, &ringed) {
             self.late.pop();
             if self.several {
                 self.tokens(at, who);
             }
             return;
         }
-        let ringed = if self.several && !self.th.token.rings { 0 } else { 3 };
-        for h in who.iter().take(ringed) {
+        let most = if self.several && !self.th.token.rings { 0 } else { 3 };
+        for h in ringed.iter().take(most) {
             let color = if self.several { self.th.seats[h.seat % 12] } else { self.th.ring_color };
             // it closes in from a little outside
             let r = at.grow(out + line + (1.0 - h.t) * line * 1.5);
@@ -423,7 +437,7 @@ impl<'a> Painter<'a> {
         if self.several {
             self.tokens(at, who);
         }
-        if self.th.confirm_badge && who.iter().any(|h| h.seat == self.hint_seat) {
+        if self.th.confirm_badge && ringed.iter().any(|h| h.seat == self.hint_seat) {
             let px = m.hint;
             if let Some((pic, w, h)) = self.art.hint(Action::Confirm, self.typing, px, self.th.dark_hints) {
                 self.late.picture(pic, Rect::new(at.right() - w * 0.75, at.bottom() - h * 0.45, w, h).snapped(), 0.0, WHITE);
@@ -432,7 +446,14 @@ impl<'a> Painter<'a> {
         self.late.pop();
     }
 
-    /// Width and height of a token: its number can be read.
+    /// Under a pointer: a look that marks the focus by its ring alone has nothing else that answers.
+    fn glow(&mut self, at: Rect, radius: f32, t: f32, own: Option<&Look>) {
+        let answers = self.th.focus.fill.is_some() || own.is_some_and(|l| !l.picture_focus.is_empty());
+        if self.th.ring > 0.0 && self.th.ring_color[3] > 0 && !answers {
+            self.out.fill(at, radius, faded(self.th.ring_color, 0.16 * t));
+        }
+    }
+
     /// The skin's frame around the focus. Whether there is one.
     fn ring_picture(&mut self, at: Rect, who: &[Here]) -> bool {
         let th = self.th;
@@ -454,6 +475,7 @@ impl<'a> Painter<'a> {
         true
     }
 
+    /// Width and height of a token: its number can be read.
     fn token_size(&self) -> (f32, f32) {
         token_size(&self.th.token, self.m)
     }
@@ -756,6 +778,11 @@ impl<'a> Painter<'a> {
             let l = self.boxed(at, (p, look), Own { seed, paint: it.node.paint }, focus, chosen, held.is_some_and(|h| h.part <= 0.0));
             (ink.ink, ink.note, ink.made) = (l.ink, l.note, self.th.letters_named(&l.letters));
             radius = (l.radius * self.m.k).min(rect.h / 2.0);
+            if who.iter().any(|h| h.points.is_some()) {
+                self.glow(at, radius, focus, Some(&l));
+            }
+        } else if who.iter().any(|h| h.points.is_some()) && (it.node.press || matches!(it.node.kind, Kind::Field { .. } | Kind::Switch(_) | Kind::Slider { .. })) {
+            self.glow(rect, radius, focus, None);
         }
         if let Some(h) = held
             && h.part > 0.0
@@ -1507,6 +1534,9 @@ impl<'a> Painter<'a> {
                 self.out.picture(pic, Rect::new(x, body.y + (body.h - h * k) / 2.0, w * k, h * k).snapped(), 0.0, WHITE);
             }
         }
+        // whoever is there with a pointer: what is under it answers, not all of them together
+        let who = if it.off { Vec::new() } else { self.at(it.node.id, 0) };
+        let under = |r: Rect| who.iter().filter(|h| h.points.is_some_and(|(x, y)| r.contains(x, y))).map(|h| h.t).fold(0.0, f32::max);
         let mut l = self.plate(body, Plate::Strip, 0.0, false, false);
         if l.fill[3] == 0 && l.picture.is_empty() {
             // it is written on what is under it
@@ -1516,7 +1546,12 @@ impl<'a> Painter<'a> {
             for (n, name) in names.iter().enumerate() {
                 let r = parts::option(it, self.th, m, n).shift(dx, dy);
                 let own = Own { seed: it.node.id.at(n).0, paint: None };
-                let l = self.boxed(r, (Plate::Tab, self.th.look(Plate::Tab)), own, 0.0, n == *at, false);
+                // (the one that is chosen already does nothing)
+                let focus = if n == *at { 0.0 } else { under(r) };
+                let l = self.boxed(r, (Plate::Tab, self.th.look(Plate::Tab)), own, focus, n == *at, false);
+                if focus > 0.0 {
+                    self.glow(r, (l.radius * m.k).min(r.h / 2.0), focus, Some(&l));
+                }
                 let pad = m.px(8.0);
                 self.made = self.made_of(Role::Label, self.th.letters_named(&l.letters));
                 self.words(name, Role::Label, r.inset(Sides::of(pad, 0.0)), 0.5, l.ink, 1);
@@ -1526,11 +1561,18 @@ impl<'a> Painter<'a> {
         }
         let (left, right) = parts::arrows(it, m);
         let d = m.px(30.0);
+        let middle = Rect::new(left.right() + dx, body.y, right.x - left.right(), body.h);
+        for r in [left.shift(dx, dy), right.shift(dx, dy)].into_iter().chain(it.node.opens.then_some(middle)) {
+            let t = under(r);
+            if t > 0.0 {
+                self.glow(r, m.px(8.0), t, None);
+            }
+        }
         for (s, r) in [(Sign::Left, left), (Sign::Right, right)] {
             self.sign(s, r.shift(dx, dy).anchor(d, d, 0.5, 0.5), l.ink);
         }
         if let Some(n) = names.get(*at) {
-            let mut r = Rect::new(left.right() + dx, body.y, right.x - left.right(), body.h);
+            let mut r = middle;
             let mut n = n.clone();
             if it.node.opens {
                 // the sign stands in the blank behind the name, or at the end of the room for it
