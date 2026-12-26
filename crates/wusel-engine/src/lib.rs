@@ -48,6 +48,7 @@ pub mod menu;
 pub mod mil_view;
 pub mod minimap;
 pub mod lan;
+mod lesson;
 pub mod memory;
 pub mod online;
 pub mod platform;
@@ -59,6 +60,7 @@ mod secret;
 mod signals;
 mod pencil;
 pub mod keys;
+pub mod neighbours;
 pub mod netui;
 mod my_start;
 pub mod notice;
@@ -98,6 +100,7 @@ use anyhow::{Context, Result};
 use gpu::Gpu;
 use wusel_formats::install;
 use wusel_game::game::Command;
+use wusel_game::screen::News;
 use scene::hand::Mods;
 use scene::Scene;
 use std::path::PathBuf;
@@ -3822,7 +3825,7 @@ fn ui_event(r: &mut Running, ev: Option<ui::UiEvent>) -> bool {
         ui::UiEvent::PlaceBuilding(b) => {
             r.building = None;
             if let (Some(b), Some(sc)) = (b, r.scene.as_mut()) {
-                sc.tutorial_event(8, &[b as i32]);
+                sc.tell_script(News::Picked(b));
             }
         }
         ui::UiEvent::Clicked => {}
@@ -3878,12 +3881,12 @@ fn ui_event(r: &mut Running, ev: Option<ui::UiEvent>) -> bool {
         ui::UiEvent::TutorialNext => {
             if let Some(sc) = r.scene.as_mut() {
                 // COMMAND with DLG_TUTORIAL_CMD_NEXT
-                sc.tutorial_event(16, &[1712]);
+                sc.tell_script(News::Button(lesson::NEXT));
             }
         }
         ui::UiEvent::TutorialReset => {
             if let Some(sc) = r.scene.as_mut() {
-                sc.tutorial_event(16, &[1711]);
+                sc.tell_script(News::Button(lesson::AGAIN));
             }
         }
         ui::UiEvent::Answer { question, choice } => {
@@ -4106,10 +4109,10 @@ fn show_match(r: &mut Running, session: session::Session, texture_set: u32, titl
 fn debug_ui_event(scene: &mut Scene, ev: Option<ui::UiEvent>) {
     match ev {
         Some(ui::UiEvent::TutorialNext) => {
-            scene.tutorial_event(16, &[1712]);
+            scene.tell_script(News::Button(lesson::NEXT));
             scene.run_ticks(4);
         }
-        Some(ui::UiEvent::TutorialReset) => scene.tutorial_event(16, &[1711]),
+        Some(ui::UiEvent::TutorialReset) => scene.tell_script(News::Button(lesson::AGAIN)),
         Some(ui::UiEvent::GoTo(p)) => scene.center_on(p),
         Some(ui::UiEvent::SelectGroup(n)) => scene.press_group(n, false),
         Some(ui::UiEvent::Visit(p, house)) => scene.visit(p, house),

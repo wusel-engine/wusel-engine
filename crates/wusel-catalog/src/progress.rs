@@ -360,6 +360,17 @@ impl Progress {
             campaign.missions.iter().position(|m| m.id == *last)
         })
     }
+
+    /// What goes on after the mission `played`: the one that follows it, else the next one behind
+    /// it in the list that is open and not won yet (whoever begins with the fifth lesson goes on
+    /// with the sixth), else such a one before it.
+    pub fn mission_after(&self, campaign: &Campaign, played: &str) -> Option<usize> {
+        let missions = &campaign.missions;
+        let at = missions.iter().position(|m| m.id == played)?;
+        let open = self.open_missions(campaign);
+        let left = |i: &usize| open[*i] && self.win(&campaign.id, &missions[*i].id).is_none();
+        missions.iter().position(|m| m.after.contains(&at)).or_else(|| (at + 1..missions.len()).chain(0..at).find(left))
+    }
 }
 
 fn keep(mine: &mut Map<String, Value>, other: Map<String, Value>) {
