@@ -476,5 +476,6 @@
  "Settlers IV: the Gold Edition and the History Edition now play by the same numbers, also in network matches: a fisher's working area is 20 instead of 8, a Trojan healer sees less far, and Trojan bowmen have more health in matches with others.": "《工人物语4》：黄金版和历史版现在使用相同的数值，联机时也一样：渔夫的工作范围由 8 改为 20，特洛伊医馆的视野变小，特洛伊弓箭手在与他人对战时生命值更高。",
  "Settlers IV: the rings of a fisher's working area go on over the water.": "《工人物语4》：渔夫工作范围的圆环现在也会显示在水面上。",
  "Dragging the land with the right mouse button on Windows is no longer held up when the hand is quick or the picture slow. On remote desktops and in virtual machines, the land goes on by itself at the edge of the window.": "在 Windows 上用鼠标右键拖动地图时，即使手很快或画面较慢也不会再卡住。在远程桌面和虚拟机中，地图会在窗口边缘自动继续移动。",
- "What is new is divided by game, and whoever starts for the first time reads there what the program can do": "“新内容”按游戏分类；第一次启动的玩家可以在那里了解本程序的功能"
+ "What is new is divided by game, and whoever starts for the first time reads there what the program can do": "“新内容”按游戏分类；第一次启动的玩家可以在那里了解本程序的功能",
+ "Touch screens: in network matches of The Settlers I and II and of Widelands, a button at the upper right opens the chat, so that you can write to the others without a keyboard. The Settlers III and IV have a button of their own for that.": "触摸屏：在《工人物语 I》、《工人物语 II》和 Widelands 的联机对局中，右上角的按钮可以打开聊天，不用键盘也能给其他人发消息。《工人物语 III》和《工人物语 IV》有自己的聊天按钮。"
 }

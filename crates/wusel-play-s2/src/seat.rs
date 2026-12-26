@@ -424,14 +424,24 @@ impl Place {
         }
     }
 
+    /// Begins a line for the others, or goes on with the one that was put aside.
+    pub fn write(&mut self, team: bool) {
+        self.turns += 1;
+        self.typing = Some(Typing { text: std::mem::take(&mut self.draft), team });
+    }
+
+    /// Puts the line aside that somebody writes: it waits for the next time.
+    pub fn put_aside(&mut self) {
+        if let Some(t) = self.typing.take() {
+            self.draft = t.text;
+        }
+    }
+
     /// What the keyboard of the system says besides letters.
     pub fn entered(&mut self, a: Around, what: Entry) {
-        match (what.act(), &mut self.typing) {
+        match (what.act(), &self.typing) {
             (Some(act), _) => self.act(a, act),
-            (None, Some(typing)) if what == Entry::Closed => {
-                self.draft = std::mem::take(&mut typing.text);
-                self.typing = None;
-            }
+            (None, Some(_)) if what == Entry::Closed => self.put_aside(),
             (None, None) if what == Entry::Closed => self.ui.stop_writing(),
             // (everything is written at the end here)
             _ => {}
@@ -525,10 +535,7 @@ impl Place {
                 let list = matches!(input.action, Do::ListUp | Do::ListDown);
                 self.wheel(a, input, if more { 1.0 } else { -1.0 }, list);
             }
-            Do::Chat | Do::TeamChat if down && a.shared.mode.chat => {
-                self.turns += 1;
-                self.typing = Some(Typing { text: std::mem::take(&mut self.draft), team: input.action == Do::TeamChat });
-            }
+            Do::Chat | Do::TeamChat if down && a.shared.mode.chat => self.write(input.action == Do::TeamChat),
             Do::Statistics if down => self.open(a, Window::Statistics),
             Do::Numbers if down => self.no_numbers = !self.no_numbers,
             Do::Ping | Do::PingAttack | Do::PingDefend if down => {
