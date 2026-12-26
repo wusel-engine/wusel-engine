@@ -584,14 +584,12 @@ impl Menu {
         };
         let changed = self.changes(p);
         let mut all = Vec::new();
-        if !fixed && self.preset_changes() {
-            // the one thing to do about something that was only changed: it stands first
-            let (name, help) = match self.back_to(p) {
-                Some(name) => (name, self.t("reset-to-help")),
-                None => (self.t("reset-options"), String::new()),
-            };
-            all.push(Entry::new(self.id("reset"), &name, &help, Value::Press(self.t("reset").into())));
-        }
+        // the one thing to do about something that was only changed: it stands first
+        let reset = match self.back_to(p) {
+            Some(name) => Some((name, self.t("reset-to-help"))),
+            None => (!fixed && !changed.is_empty()).then(|| (self.t("reset-options"), String::new())),
+        };
+        all.extend(reset.map(|(name, help)| Entry::new(self.id("reset"), &name, &help, Value::Press(self.t("reset").into()))));
         all.extend(self.flat(self.at_places(changed.into_iter(), |o| self.place_of(o), |o| vec![self.line_of(o), back(o)])));
         let numbers = self.changed_numbers(p);
         if !numbers.is_empty() {

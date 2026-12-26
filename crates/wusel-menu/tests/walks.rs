@@ -1037,7 +1037,7 @@ fn what_is_changed_and_the_way_back() {
     d.click("changes");
     assert_eq!((entries(&d), chosen_tab(&d).0), (["reset", "head:General", "opt:zoom", "undo:zoom", "head:numbers", "numbers:s4"].map(String::from).to_vec(), "Changed".into()));
     d.click("undo:zoom");
-    assert_eq!(entries(&d), ["reset", "head:numbers", "numbers:s4"]);
+    assert_eq!(entries(&d), ["head:numbers", "numbers:s4"]);
     assert!(d.menu.world.presets[3].values.is_empty());
     d.click("numbers:s4");
     assert_eq!((d.menu.page(), rows(&d).len()), ("numbers", 2));
