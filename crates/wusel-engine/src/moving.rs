@@ -300,6 +300,26 @@ mod tests {
         assert_eq!(heard(&once, State::at_first(&once).after(Start, 100, 1), 1), [101]);
     }
 
+    /// The Trojans' gold smelter has four parts with a sound: they are only heard at work.
+    #[test]
+    fn a_smelter_without_ore_is_silent() {
+        let Some(root) = wusel_formats::install::find() else {
+            eprintln!("game data not found; skipping");
+            return;
+        };
+        let rules = wusel_game::rules::Rules::load(&root, false).unwrap();
+        let smelter = i32::from(building::SMELTGOLD);
+        let parts: Vec<Patch> = rules.data.buildings[4][&smelter].patches.iter().filter(|p| p.sound > 0).cloned().collect();
+        assert_eq!(parts.len(), 4);
+        let rounds = |p: &Patch, state: State| (0..1000).filter(|&t| part(p, state, 1, 1, t, 20).sound.is_some()).count();
+        for p in &parts {
+            let rests = State::at_first(p);
+            assert_eq!(rounds(p, rests), 0, "{p:?}");
+            assert_eq!(rounds(p, rests.after(Start, 100, 1).after(Stop, 200, 1)), 0, "{p:?}");
+            assert_eq!(rounds(p, rests.after(Start, 100, 1)), 45, "{p:?}");
+        }
+    }
+
     #[test]
     fn some_parts_move_now_and_then() {
         for (uid, ticks) in [(1, 30), (77, 20), (4000, 255), (5, 1)] {

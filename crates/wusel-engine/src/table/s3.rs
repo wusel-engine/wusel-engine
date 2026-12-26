@@ -174,7 +174,7 @@ impl Screen {
         let client = self.table.client();
         (client.effects, client.music) = (now.fx, now.music);
         let Some(speaker) = &mut self.speaker else { return };
-        let levels = Levels { master: now.master, effects: now.fx, music: now.music, ..Default::default() };
+        let levels = Levels { master: now.master, effects: now.fx, music: now.music, work: now.work, ..Default::default() };
         if speaker.settings() != levels {
             speaker.set_settings(levels);
         }
