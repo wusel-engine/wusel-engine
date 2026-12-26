@@ -14,6 +14,8 @@ pub enum Out {
     /// Somebody shows the others a point; `what`: [`wusel_input::action::Action::Ping`] and
     /// the like. Nothing for the rules.
     Signal { seat: usize, what: wusel_input::action::Action, at: (u16, u16) },
+    /// One of the answers to what the player is asked: see [`crate::ClientInfo::asked`].
+    Answer { player: u8, question: u64, choice: u8 },
     /// Chat. The seat's name is that of its [`crate::Seat`].
     Say { seat: usize, text: String, to: Hearers },
     Pause(bool),

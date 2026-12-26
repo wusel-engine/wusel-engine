@@ -53,7 +53,7 @@ pub fn free(page: &Page, room: &Room) -> Option<Node> {
                 let n = rules_button(slot, o);
                 if over > 0.0 {
                     over -= finger;
-                    line -= general::length(&p.body);
+                    line -= about(&rules_words(o), 28.0) + 110.0;
                     foot.push(n);
                 } else {
                     side.push(n.wide());
@@ -82,7 +82,7 @@ pub fn free(page: &Page, room: &Room) -> Option<Node> {
     side.extend(pegs.into_iter().map(peg));
     side.extend(flags.into_iter().map(|i| flag(i, beside - 80.0)));
 
-    let mut top = vec![patch(heading(page, area.0))];
+    let mut top = vec![patch(heading(page, area.0, false))];
     if let Some(m) = map {
         // beside the name of the page, or else at the foot
         if beneath { foot.insert(0, map_name(m)) } else { top.push(patch(row(vec![map_name(m)]))) }

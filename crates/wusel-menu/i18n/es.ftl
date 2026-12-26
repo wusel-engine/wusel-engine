@@ -1398,6 +1398,26 @@ page-credit-portmaster = Lleva juegos a consolas portátiles.
 page-credit-font = Una de las fuentes que estás leyendo.
 page-credit-tools = Hecho con Rust, wgpu, winit, cpal, Symphonia, gilrs, Fluent y muchos más.
 
+page-modes = Modos
+page-modes-help = De qué trata la partida además de lo habitual: el rey de la colina, oleadas de atacantes y más. Se pueden combinar varios.
+page-modes-none = ninguno
+page-modes-none-text = No hay modos para esta partida.
+page-mode-take = Jugar con él
+page-mode-remove = Sin él
+page-mode-of-map = Guion del mapa
+page-mode-of-map-help = Pertenece al mapa y siempre participa.
+page-mode-broken = tiene un error
+page-mode-broken-text = Este modo no se puede jugar, su guion tiene un error:
+page-mode-seat = Un puesto de la partida pertenece al modo: { $name }.
+page-mode-areas = El mapa necesita zonas con estos nombres: { $names }.
+page-mode-not-for = No está hecho para: { $games }.
+page-mode-fixes = Estas opciones son fijas:
+page-mode-fixed = Fijado por: { $name }.
+page-mode-too-many = No se pueden usar más modos.
+page-modes-folder = Carpeta de mis modos
+page-problem-mode-game = { $name } no está hecho para { $game }.
+page-problem-mode-seat = { $name } necesita un puesto libre.
+page-problem-mode-missing = { $name } no está en este dispositivo. Elígelo de nuevo.
 # Games and add-ons
 page-sources = Juegos y extras
 page-sources-help = Tus juegos, y mapas, campañas y gráficos hechos por jugadores: de quién son, dónde conseguirlos y qué hay aquí.

@@ -102,7 +102,10 @@ impl Fog {
     }
 
     pub(crate) fn open_eye(&mut self, player: u8, circle: Option<Circle>, until: u32) {
-        self.eyes.push(Eye { player, circle, until });
+        let eye = Eye { player, circle, until };
+        if !self.eyes.contains(&eye) {
+            self.eyes.push(eye);
+        }
     }
 
     /// The player sees everything from now on.

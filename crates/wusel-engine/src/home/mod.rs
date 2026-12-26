@@ -446,6 +446,8 @@ impl Home {
                 saves: gather::saves(&[]),
                 replays: gather::replays(),
                 minds: minds::all(),
+                modes: gather::modes(),
+                modes_folder: Some(gather::modes_folder()),
                 recent: bench::recent(),
                 extra: crate::platform::get().main_button(),
                 plans: remembered::plans(),

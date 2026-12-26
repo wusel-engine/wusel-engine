@@ -834,6 +834,7 @@ pub struct Scene {
     pub mil: crate::mil_view::MilView,
     hand: hand::Hand,
     signs: signals::Signs,
+    ear: crate::told::Ear,
     house_signs: house_signs::Signs,
     stuck: stuck::Sites,
     /// Dots for places to build, with the colours they were made for.
@@ -1152,6 +1153,7 @@ impl Scene {
             mil,
             hand: Default::default(),
             signs: Default::default(),
+            ear: Default::default(),
             house_signs: Default::default(),
             stuck: Default::default(),
             site_dots: None,
@@ -1356,7 +1358,7 @@ impl Scene {
     pub fn ui_frame(&mut self) {
         let player = self.player;
         self.order_areas();
-        let seconds = crate::ui::script::game_seconds(self.session.game().tick);
+        let seconds = crate::ui::script::game_seconds(self.session.game().clock());
         self.ui.pulse = crate::pulse::Pulse::now(seconds, self.session.delay(), (self.game_speed(), self.pace.short())).lines();
         // the interface may narrow the selection (select wounded); the
         // scene drops dead units
@@ -1376,9 +1378,11 @@ impl Scene {
         };
         self.mil.critters.center = self.ui.view_center;
         let m = self.session.running();
-        if m.race().is_some() {
+        if m.race().is_some() || m.scripts().is_some() {
             let names = crate::table::names(&self.session, &crate::table::people(&self.session));
-            self.ui.script.goal = crate::goal::lines(m, (player > 0).then_some(player), &names);
+            let me = (player > 0).then_some(player);
+            self.ui.script.goal = crate::goal::lines(m, me, &names);
+            self.ui.ask(crate::told::asked(m, me.filter(|_| self.looked.is_none() && !self.session.is_replay()), &names));
         }
         self.ui
             .update(self.session.game(), player, &self.audio.settings);
@@ -1457,8 +1461,8 @@ impl Scene {
 
     /// The game's time in ticks, with what has passed since the last one.
     fn tick_f(&self) -> f32 {
-        let since = self.session.running().mixed().map_or(0, |m| m.since_s4());
-        self.game().tick as f32 + (since as f32 + self.acc_ms) / MS_PER_TICK as f32
+        let since = self.session.running().mixed().map_or(self.acc_ms, |m| m.since_s4(self.acc_ms));
+        self.game().tick as f32 + since / MS_PER_TICK as f32
     }
 
     /// A system/debug command (local games only).
@@ -1550,6 +1554,7 @@ impl Scene {
         self.after_advance();
         // (heard also while the window is not drawn)
         self.look_for_signals();
+        self.listen_to_scripts();
         self.net.autosave(&self.session, self.texture_set);
     }
 

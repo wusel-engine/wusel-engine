@@ -1398,6 +1398,26 @@ page-credit-portmaster = Brings games to handhelds.
 page-credit-font = One of the fonts you are reading.
 page-credit-tools = Built with Rust, wgpu, winit, cpal, Symphonia, gilrs, Fluent and many more.
 
+page-modes = Modes
+page-modes-help = What the match is about besides the usual: king of the hill, waves of attackers and more. Several can be combined.
+page-modes-none = none
+page-modes-none-text = There are no modes for this match.
+page-mode-take = Play with it
+page-mode-remove = Without it
+page-mode-of-map = Script of the map
+page-mode-of-map-help = It belongs to the map and always takes part.
+page-mode-broken = has a mistake
+page-mode-broken-text = This mode cannot be played, its script has a mistake:
+page-mode-seat = One place of the match belongs to the mode: { $name }.
+page-mode-areas = The map has to have areas with these names: { $names }.
+page-mode-not-for = Not made for: { $games }.
+page-mode-fixes = These options are fixed:
+page-mode-fixed = Fixed by: { $name }.
+page-mode-too-many = More modes than these are not possible.
+page-modes-folder = Folder of my modes
+page-problem-mode-game = { $name } is not made for { $game }.
+page-problem-mode-seat = { $name } needs a free place.
+page-problem-mode-missing = { $name } is not on this device. Choose it again.
 # Games and add-ons
 page-sources = Games and add-ons
 page-sources-help = Your games, and maps, campaigns and graphics made by players: whose they are, where to get them, and what is here.

@@ -91,6 +91,7 @@ impl Setup {
     /// another one ([`Setup::check_tribes`]).
     pub fn set_options(&mut self, options: Vec<(String, i32)>) {
         self.options = options;
+        self.fix_options();
         self.check_tribes();
         self.share_tribes(None);
     }

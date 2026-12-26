@@ -87,6 +87,20 @@ pub fn can() -> Can {
     }
 }
 
+/// Where people put modes for matches.
+pub fn modes_folder() -> PathBuf {
+    crate::paths::user_dir().join("modes")
+}
+
+/// Ours, and those in that folder. It is made here, so that people find it.
+pub fn modes() -> Vec<wusel_match::modes::Found> {
+    let folder = modes_folder();
+    if let Err(e) = std::fs::create_dir_all(&folder) {
+        log::warn!("{}: {e}", folder.display());
+    }
+    wusel_match::modes::all(Some(&folder))
+}
+
 /// What this machine can bear, as far as the system tells.
 pub fn power() -> Power {
     Power { memory: wusel_match::repeat::memory_here(), speed: wusel_match::load::speed() }

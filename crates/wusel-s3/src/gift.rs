@@ -83,7 +83,7 @@ fn people(w: &mut World<'_>, player: u8, kinds: impl Iterator<Item = MovableKind
 }
 
 /// As many as there is room for.
-fn appear(w: &mut World<'_>, player: u8, kinds: impl Iterator<Item = MovableKind>, at: Pos) -> Vec<MovableId> {
+pub(crate) fn appear(w: &mut World<'_>, player: u8, kinds: impl Iterator<Item = MovableKind>, at: Pos) -> Vec<MovableId> {
     let mut all = Vec::new();
     for kind in kinds {
         let free = |p: &Pos| w.g.inside(*p) && w.g.passage(*p) == Passage::Land && !w.g.is_blocked(*p) && w.g.standing(*p) == Standing::Nobody;

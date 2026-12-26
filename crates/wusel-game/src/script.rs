@@ -580,7 +580,7 @@ impl Game {
         if t.is_multiple_of(5) {
             self.script_event(event::FIVE_TICKS, &[]);
         }
-        if t.is_multiple_of(8) && t > 140 && self.mil.winner.is_none() {
+        if t.is_multiple_of(8) && t > 140 && self.mil.winner.is_none() && !self.tweaks.script_decides {
             if self.script.setup.mode == 3 {
                 self.economy_victory_check();
             } else if !self.script.events[event::VICTORY_CONDITION_CHECK as usize].is_empty() {
@@ -623,6 +623,7 @@ impl Game {
             return;
         };
         mp.lost = true;
+        self.happens(crate::happened::Happened::PlayerLost { player: p as u8 });
         self.mil
             .events
             .push(crate::military::MilEvent::Lost { player: p as u8 });

@@ -33,6 +33,18 @@ pub enum Spot {
     Map(Point),
 }
 
+/// A question of the match, with a few answers to choose from.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Asked {
+    /// No other question has it.
+    pub id: u64,
+    pub who: String,
+    pub text: String,
+    pub answers: Vec<String>,
+    /// Seconds that are left for an answer.
+    pub left: Option<u32>,
+}
+
 pub trait Game {
     // --- The player ---
 
@@ -55,6 +67,11 @@ pub trait Game {
     /// a few short lines.
     fn goal(&self) -> Vec<String> {
         Vec::new()
+    }
+
+    /// What the match wants to know from the player.
+    fn asked(&self) -> Option<Asked> {
+        None
     }
 
     /// The time, the pictures a second and so on, for the small map: one line each, the widest
@@ -328,7 +345,8 @@ pub enum Selection {
     House(Box<HouseInfo>),
     Settlers(Vec<Picked>),
     /// Catapults, ballistas, cannons or gongs.
-    Machines { count: u32, ammo: u32 },
+    /// The shots they have together; `None`: they need no ammunition.
+    Machines { count: u32, ammo: Option<u32> },
     Ship(Box<ShipInfo>),
 }
 
@@ -413,7 +431,8 @@ pub enum Inside {
     /// A marketplace or landing dock.
     Trade(Trade),
     Shipyard(Shipyard),
-    Machines { machine: bool, ammo: bool },
+    /// Whether a machine and ammunition are ordered; `None`: the machine needs none.
+    Machines { machine: bool, ammo: Option<bool> },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -710,6 +729,8 @@ pub enum Action {
     SetHears { player: u8, on: bool },
     ReadMessage(u32),
     SetEdgeScroll(bool),
+    /// One of the answers to a question: see [`Asked`].
+    Answer { question: u64, choice: u8 },
     /// The bar over the land counts this, or does not any more.
     Count { what: Counted, shown: bool },
     /// It counts these in this order.

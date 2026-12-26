@@ -943,6 +943,7 @@ build 3,5 STONE 3
 wants 5,4 IRON
 wants 6,4 COAL
 wants 3,6 GUN_POWDER
+wants 4,4 PLANK
 bricklayer -3,2 NORTH_EAST
 bricklayer -2,3 NORTH_EAST
 bricklayer 6,4 NORTH_WEST
