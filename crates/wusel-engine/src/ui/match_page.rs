@@ -34,6 +34,14 @@ const LIST: (f32, f32, f32) = (46.0, 38.0, 28.0);
 /// The answers below the question: where they begin, the first one's height and that of the others.
 const ANSWERS: (f32, f32, f32) = (176.0, 36.0, 26.0);
 const GAP: f32 = 8.0;
+/// For fingers they fill the page instead, from its upper to its lower rim: on a phone each is then
+/// about as high as a finger is wide. Between them there is only this.
+const ROOM: (f32, f32) = (8.0, 338.0);
+const CLOSE: f32 = 4.0;
+/// So high is what giving up says below itself.
+const ABOUT: f32 = 36.0;
+/// How high the way to trying things out is, the last and least of the list.
+const LEAST: (f32, f32) = (22.0, 28.0);
 
 pub(super) fn on() -> bool {
     crate::home::saving::has_page()
@@ -128,7 +136,8 @@ impl Ui {
 
     /// The list.
     pub(super) fn fill_menu(&mut self) {
-        self.set_text(PAGE, TITLE, tr!("ui-menu"));
+        // (what is pressed there needs the place of the title)
+        self.set_text(PAGE, TITLE, if self.touch { String::new() } else { tr!("ui-menu") });
         let help = match self.help_key().filter(|_| !self.touch) {
             None => tr!("ui-menu-help"),
             Some(key) => tr!("ui-menu-help-key", key = key.as_str()),
@@ -136,14 +145,26 @@ impl Ui {
         let lines = [
             (self.ways.save, tr!("ui-save-now"), Local::SaveNow),
             (true, tr!("ui-menu-saves"), Local::Saves { load: false }),
-            (self.ways.load, tr!("ui-menu-load"), Local::Saves { load: true }),
             (true, tr!("ui-menu-settings"), Local::Options),
             (crate::options::may_ask_for_help(), help, Local::HelpLine),
             (true, tr!("ui-menu-leave"), Local::AskToLeave),
         ];
-        let (first, step, high) = LIST;
-        for (i, (_, text, what)) in lines.into_iter().filter(|l| l.0).enumerate() {
-            self.line(PAGE, [first + i as f32 * step, high], 11, text, what);
+        let lines: Vec<_> = lines.into_iter().filter(|l| l.0).collect();
+        let least = if self.tries { LEAST.1 + CLOSE } else { 0.0 };
+        let (first, step, high, font) = match self.touch {
+            false => (LIST.0, LIST.1, LIST.2, 11),
+            true => {
+                let step = (ROOM.1 - ROOM.0 - least + CLOSE) / lines.len() as f32;
+                (ROOM.0, step, step - CLOSE, 3)
+            }
+        };
+        let end = first + lines.len() as f32 * step;
+        for (i, (_, text, what)) in lines.into_iter().enumerate() {
+            self.line(PAGE, [first + i as f32 * step, high], font, text, what);
+        }
+        if self.tries {
+            let place = if self.touch { [end, LEAST.1] } else { [ROOM.1 - LEAST.0, LEAST.0] };
+            self.line(PAGE, place, 7, tr!("ui-simulation"), Local::TryThings);
         }
     }
 
@@ -156,7 +177,15 @@ impl Ui {
 
     /// The answers to the question whether to leave, in words, below what the page says.
     pub(super) fn fill_answers(&mut self, gives_up: bool) {
-        let (mut y, large, usual) = ANSWERS;
+        let gives_up = gives_up && self.ways.shared;
+        let (mut y, mut large, mut usual) = ANSWERS;
+        let gap = if self.touch { CLOSE } else { GAP };
+        if self.touch {
+            // (giving up says below itself what it means)
+            let under = if gives_up { ABOUT } else { 0.0 };
+            let each = (ROOM.1 - y - under - 2.0 * gap) / 3.0;
+            (large, usual) = (each, each);
+        }
         let mut answers = Vec::new();
         if self.leaving.save {
             answers.push((large, tr!("ui-save-and-leave"), Local::SaveAndLeave));
@@ -167,17 +196,14 @@ impl Ui {
         answers.push((usual, tr!("ui-back"), Local::Menu));
         for (high, text, what) in answers {
             self.line(LEAVING, [y, high], 11, text, what);
-            y += high + GAP;
+            y += high + gap;
         }
         // (alone against the computer it is the same as leaving)
-        if gives_up && self.ways.shared {
+        if gives_up {
             self.line(LEAVING, [y, usual], 11, tr!("ui-give-up"), Local::GiveUp);
             if let Some((x, top)) = self.container(LEAVING).map(|k| (f32::from(k.x), f32::from(k.y))) {
-                self.extras.push(Extra { wrap: true, font: 7, ..Extra::label([x + 13.0, top + y + usual + 2.0, 184.0, 34.0], tr!("ui-give-up-about")) });
+                self.extras.push(Extra { wrap: true, font: 7, ..Extra::label([x + 13.0, top + y + usual + 2.0, 184.0, ABOUT - 2.0], tr!("ui-give-up-about")) });
             }
-        }
-        if self.tries {
-            self.line(LEAVING, [318.0, 22.0], 7, tr!("ui-simulation"), Local::TryThings);
         }
     }
 }
@@ -231,6 +257,35 @@ mod tests {
             assert!(ui.is_open(36), "tribe {tribe}");
             crate::options::EVERY.set(None);
         }
+    }
+
+    /// For fingers everything is as high as a finger is wide, on a phone of 67 mm (600 pixels of the
+    /// interface), and nothing lies on anything else or outside the page.
+    #[test]
+    fn large_enough_for_fingers() {
+        let Some(dir) = wusel_formats::install::find() else { return };
+        let rules = wusel_game::rules::Rules::load(&dir, false).unwrap();
+        crate::options::EVERY.set(Some(1));
+        for tribe in [0, 1, 2, 4] {
+            let mut ui = Ui::new(&dir, tribe, rules.names()).unwrap();
+            let top = f32::from(ui.container(LEAVING).unwrap().y);
+            for (tries, save, shared) in [(true, true, false), (false, false, true), (false, true, false), (true, false, false)] {
+                ui.ways = crate::home::saving::Ways { save: true, load: true, shared };
+                (ui.touch, ui.tries, ui.leaving.save) = (true, tries, save);
+                for (list, least) in [(true, if tries { 54.0 } else { 60.0 }), (false, if shared { 38.0 } else { 50.0 })] {
+                    ui.extras.clear();
+                    if list { ui.fill_menu() } else { ui.fill_answers(true) }
+                    let mut end = top;
+                    for e in &ui.extras {
+                        let small = !e.clickable() || matches!(e.local, Some(Local::TryThings));
+                        assert!(small || e.rect[3] >= least, "tribe {tribe}: {} is {} high", e.text, e.rect[3]);
+                        assert!(e.rect[1] >= end && e.rect[1] + e.rect[3] <= top + ROOM.1 + 0.5, "tribe {tribe}: {} at {:?}", e.text, e.rect);
+                        end = e.rect[1] + e.rect[3];
+                    }
+                }
+            }
+        }
+        crate::options::EVERY.set(None);
     }
 
     /// Whoever leaves reads one question and only answers that fit.
