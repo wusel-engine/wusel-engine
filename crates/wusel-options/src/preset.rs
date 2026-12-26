@@ -7,7 +7,9 @@ use crate::text::Kept;
 use crate::{Changes, Game, OPTIONS, Opt, Scope};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The built-in presets, by the name files know them by.
+/// The built-in presets, by the name files, savegames and other releases know them by, for ever. Players
+/// read other names: the second is called Classic and the third Modern. The first, exactly the original, is
+/// a switch among the settings ([`by_name`] knows all of them).
 pub const BUILTIN: [&str; 3] = ["vanilla", "vanilla-plus", "recommended"];
 pub const VANILLA: usize = 0;
 pub const VANILLA_PLUS: usize = 1;
@@ -86,6 +88,13 @@ pub fn originals(name: &str) -> Option<&str> {
 pub fn base_of(id: &str) -> Option<usize> {
     let id = working(id).or_else(|| former(id)).unwrap_or(id);
     BUILTIN.iter().position(|b| *b == id).or_else(|| crate::balances::of(id).map(|_| RECOMMENDED))
+}
+
+/// One of [`BUILTIN`] by its name for files or by the one players read, in English: for texts and settings
+/// that somebody writes by hand.
+pub fn by_name(name: &str) -> Option<usize> {
+    let shown = ["strict-vanilla", "classic", "modern"];
+    BUILTIN.iter().position(|b| *b == name).or_else(|| shown.iter().position(|b| b.eq_ignore_ascii_case(name.trim())))
 }
 
 static NO_CHANGES: Changes = Changes(BTreeMap::new());
@@ -198,7 +207,7 @@ impl Preset {
     }
 
     /// Is a match of these games the same with the rules of `other`? With a
-    /// built-in one: "is this still Vanilla+?"
+    /// built-in one: "is this still Classic?"
     pub fn has_rules_of(&self, other: &Preset, games: &[Game]) -> bool {
         rules_for(games).all(|o| o.in_games(self.value(o), games) == o.in_games(other.value(o), games)) && games.iter().all(|&g| self.numbers(g) == other.numbers(g))
     }
