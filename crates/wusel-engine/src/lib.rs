@@ -2390,6 +2390,7 @@ fn watch_scene(r: &mut Running, dt: f32) {
     let mut puts = Vec::new();
     let below = r.scene.as_mut().and_then(|sc| {
         sc.session.keep_past();
+        sc.ui.bar_tells_time = false;
         let mut time = sc.session.timeline(&mut sc.net.local_paused)?;
         let bar = r.bar.get_or_insert_with(|| home::playback::Playback::new(&r.gpu, r.format));
         bar.frame(&mut *time, dt, size);
@@ -2398,6 +2399,8 @@ fn watch_scene(r: &mut Running, dt: f32) {
         {
             r.pad.before = (0..rects.len()).map(|i| bar.contexts(&*time, i)).collect();
         }
+        drop(time);
+        sc.ui.bar_tells_time = bar.tells_time();
         Some(bar.bottom() / scale)
     });
     let Some(below) = below else {

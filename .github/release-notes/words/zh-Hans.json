@@ -564,6 +564,8 @@
  "“Where everything lies”, in the options under General, Expert options: the folders of the program, your savegames, maps and games, and a page to clean up old versions and copies. Only what you tick goes.": "选项的“常规”“高级选项”里有“文件都在哪里”：列出程序、存档、地图和游戏所在的文件夹，还有一个用来清理旧版本和副本的页面。只会删除你勾选的内容。",
  "A copy of the Gold Edition of IV can be made complete: with the missions, maps, films and voices that only your own History Edition has.": "《工人物语4》Gold Edition 的副本可以补全：加入只有你自己的 History Edition 才有的任务、地图、影片和语音。",
  "When everything has moved into one folder beside the program, the copies are checked, and the game asks once whether the old folder may go.": "当一切都搬到程序旁边的一个文件夹后，会核对副本，游戏会询问一次旧文件夹是否可以删除。",
+ "Touchscreens: the time of the match is told once, on the button at the upper edge.": "触摸屏：对局时间只显示一次，在上边缘的按钮上。",
+ "The Settlers IV: the time and the other small numbers in the upper right corner have a dark edge, so that they can be read over rock and snow, too.": "The Settlers IV：右上角的时间和其他小数字有了深色边缘，在岩石和雪地上也看得清。",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "引擎内部的小修复和改进，这次没有新内容可看。",
  "Small fixes and improvements.": "小修复和改进。",
  "0.4.357": [
