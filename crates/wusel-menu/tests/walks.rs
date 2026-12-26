@@ -1941,12 +1941,14 @@ fn a_balance_of_others() {
     let says = |d: &mut Desk, of: &str| {
         d.click("other");
         assert!(d.reads(&format!("Balance: {of}")), "{of}");
-        over(d, "", What::Back);
+        d.key(Key::Escape);
+        d.wait(0.4);
     };
     says(&mut d, &name);
     d.click("other");
-    assert!(d.at("choice:2").is_none(), "nothing of one's own yet: several at once, and the balance");
-    over(&mut d, "", What::Back);
+    assert!(d.at("choice:1").is_some() && d.at("choice:2").is_none(), "nothing of one's own yet: several at once, and the balance");
+    d.key(Key::Escape);
+    d.wait(0.4);
     // a change makes a copy that knows where it comes from
     d.say("subject:building:BUILDING_0", What::Press);
     d.say("stat:s0.health", What::Slide(250.0));
