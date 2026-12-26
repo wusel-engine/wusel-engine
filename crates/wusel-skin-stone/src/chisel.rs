@@ -190,14 +190,11 @@ impl Chisel {
             what.extend(s.map(|s| (mark(n), What::Still(s))));
         }
         let mut files = HashMap::new();
-        for f in ["things", "crew", "gate", "hall", "painted", "room", "foot"] {
+        let faces = HEADS.map(|n| format!("face.{n}"));
+        for f in ["things", "crew", "gate", "hall", "painted", "room", "foot", "medals", "land", "street"].into_iter().chain(faces.iter().map(|f| &**f)) {
             let name = file_name(folk, f);
             files.insert(id(&name), id(&name));
             files.insert(id(&format!("{name}.tiny")), id(&name));
-        }
-        for name in ["stone.medals", "stone.faces", "stone.land", "stone.street"] {
-            files.insert(id(name), id(name));
-            files.insert(id(&format!("{name}.tiny")), id(name));
         }
         let mut states = HashMap::from([("cool", Mood::Bare), ("hot", Mood::Painted), ("kept", Mood::Chosen), ("down", Mood::Painted)].map(|(n, s)| (id(&format!("stone:{n}")), s)));
         for name in table.spots.keys() {
@@ -1052,7 +1049,7 @@ mod tests {
                 let mut l = List::default();
                 l.cmds.push(plate("stone:cool", Rect::new(0.0, 0.0, 1920.0, 1080.0)));
                 if read {
-                    let all = ["things", "crew", "gate", "hall", "painted", "room", "foot"].map(|n| file_name(f, n)).into_iter().chain(["stone.medals".into(), "stone.faces".into(), "stone.street".into()]);
+                    let all = ["things", "crew", "gate", "hall", "painted", "room", "foot"].map(|n| file_name(f, n)).into_iter().chain(["stone.medals".into(), "stone.face.roman".into(), "stone.street".into()]);
                     l.cmds.extend(all.map(|n| picture(n, Rect::new(0.0, 0.0, 2.0, 2.0))));
                 }
                 l.cmds.extend([plate("stone:cool", at), plate("stone:hot", at), picture(format!("v:{what}"), at.inset(Sides::all(4.0)))]);

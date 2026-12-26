@@ -181,7 +181,7 @@ def ending(im, far):
     return im
 
 
-def sheet(folder, tribe, kinds, lines, quality=76, called=None):
+def sheet(folder, tribe, kinds, lines, quality=76):
     """Pieces beside each other; the plates and the other things of a people in two files."""
     files, spare, kind_of = {}, {}, {}
     for kind in kinds:
@@ -194,13 +194,19 @@ def sheet(folder, tribe, kinds, lines, quality=76, called=None):
             files.setdefault(to, []).append((r[3] - r[1], r[2] - r[0], name, r, out, im))
             spare[name], kind_of[name] = out * k, kind
     for to, all_ in files.items():
-        wide, x, y, row, spots = 2660 if to == "faces" else 1480 if to in ("crew", "medals") else 1400, 0, 0, 0, []
+        wide, x, y, row, spots = 1480 if to in ("crew", "medals") else 1400, 0, 0, 0, []
         for h, w, name, r, out, im in sorted(all_, key=lambda p: p[:3], reverse=True):
             if x + w > wide:
                 x, y, row = 0, y + row, 0
+            if to == "faces":
+                save(soft(ending(im.crop(r), spare[name] * .8), 11, 4), name.replace(".", "-"), quality)
+                lines.append(f"{name} {name} 0 0 {w} {h} {out * k:.2f}")
+                continue
             spots.append((x, y, r, im, name))
             lines.append(f"{to} {name} {x} {y} {w} {h} {out * k:.2f}")
             x, row = x + w + 2, max(row, h + 2)
+        if not spots:
+            continue
         out_ = Image.new("RGBA", (wide, y + row))
         for x, y, r, im, name in spots:
             piece = im.crop(r)
@@ -217,7 +223,7 @@ def sheet(folder, tribe, kinds, lines, quality=76, called=None):
                 piece = golden(piece)
             if name.endswith(".hot") and tribe != "viking":
                 piece = polished(piece, .85)
-            if kind_of[name] in ("medals", "faces"):
+            if kind_of[name] == "medals":
                 piece = ending(piece, spare[name] * .8)
             if name.split(".")[0] in PLATES and name != "row":
                 piece = cast(piece, spare[name])
@@ -230,7 +236,7 @@ def sheet(folder, tribe, kinds, lines, quality=76, called=None):
                 ends.putdata([min(255, max(0, min(i - 6, w - 7 - i) * 9)) for i in range(w)])
                 line.putalpha(ImageChops.multiply(line.getchannel("A"), ends.resize((w, h))))
                 out_.paste(line, (x, y))
-        save(soft(out_, 11, 4) if called else soft(out_), called or f"{tribe}-{to}", quality)
+        save(soft(out_), f"{tribe}-{to}", quality)
     return k
 
 
@@ -301,7 +307,8 @@ def main():
         if t == "medals":
             k = sheet(folder, "roman", ["medals"], lines, 84)
         elif t == "faces":
-            k = sheet(folder, "roman", ["faces"], lines, int(os.environ.get("QUALITY", 66)), "faces")
+            # each in a file of its own, for a page shows only a few of them
+            k = sheet(folder, "roman", ["faces"], lines, int(os.environ.get("QUALITY", 66)))
         else:
             k = sheet(folder, t, ["sheet", "cloths"], lines)
             sheet(folder, t, ["crew"], lines, 82)

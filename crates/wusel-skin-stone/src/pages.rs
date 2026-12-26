@@ -662,11 +662,7 @@ impl Build<'_> {
 
     /// So that the toolkit reads these pictures.
     fn reads(&self, files: &[&str]) -> Vec<Node> {
-        let one = |f: &&str| {
-            let name = if matches!(*f, "medals" | "faces" | "land" | "street") { format!("stone.{f}") } else { format!("{}.{f}", self.skin.folk.name) };
-            picture(&*name, 2.0, 2.0)
-        };
-        files.iter().map(one).collect()
+        files.iter().map(|f| picture(&*crate::sheet::file_name(self.skin.folk, f), 2.0, 2.0)).collect()
     }
 
     /// The plinth: whoever carries something, the help on its plate, buttons.

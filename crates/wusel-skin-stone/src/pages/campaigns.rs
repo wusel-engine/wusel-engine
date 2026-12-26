@@ -67,14 +67,16 @@ impl Build<'_> {
         }
         body.push(with_ids(cards(l.id, l.items.len(), wide, high, make).gap(8.0), l));
         let mut main = column(body).fill();
+        let mut reads = self.reads(&["medals"]);
         if let Some((title, text, pic)) = tale {
             let item = l.items.iter().find(|i| i.pic.is_some() && i.pic == pic);
+            reads.extend(item.into_iter().flat_map(|i| self.reads(&[&format!("face.{}", self.skin.looks.of(i.id, &i.badge))])));
             let w = (self.inner() * 0.31).clamp(380.0, 540.0);
             let left = self.teller(title, text, pic, item, (w - 60.0, self.body_h(0.0))).width(Len::Units(w)).tall();
             main = row(vec![left, main]).align(Align::Stretch, Align::Start).gap(20.0).fill();
         }
         let mut all = self.whole(top, vec![main], Vec::new(), 0.0);
-        all.kids.splice(0..0, self.reads(if self.w >= 1250.0 { &["medals", "faces"] } else { &["medals"] }));
+        all.kids.splice(0..0, reads);
         Some(all)
     }
 
