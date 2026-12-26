@@ -61,7 +61,7 @@ pub fn offered(o: &Opt) -> bool {
     }
     match o.key {
         // a platform that installs updates itself has no use for it
-        "auto_updates" => !crate::platform::get().manages_updates(),
+        "auto_updates" | "test_versions" => !crate::platform::get().manages_updates(),
         // (what is installed has asked before)
         "desktop_entry" => crate::desktop::offered(),
         "offer_warpzone" => crate::platform::get().offers_warpzone(),
@@ -756,6 +756,7 @@ pub fn global_value(o: &Opt, s: &crate::settings::Settings) -> i32 {
         "own_music" => a.user_mp3 as i32,
         "controller" => s.controller as i32,
         "auto_updates" => s.auto_updates as i32,
+        "test_versions" => s.test_versions as i32,
         "desktop_entry" => crate::desktop::is_on() as i32,
         "show_changelog" => s.show_changelog as i32,
         "crash_reports" => s.crash_reports as i32,
@@ -777,7 +778,8 @@ fn set_global(o: &Opt, v: i32, s: &mut crate::settings::Settings) {
         "work_volume" => s.work = Some((v * 10) as u8),
         "own_music" => s.user_mp3 = Some(on),
         "controller" => s.controller = on,
-        "auto_updates" => s.auto_updates = on,
+        "auto_updates" => s.auto_updates = crate::settings::Updates::of(v.into()),
+        "test_versions" => s.test_versions = v != 0,
         "desktop_entry" => crate::desktop::set(on),
         "show_changelog" => s.show_changelog = on,
         "crash_reports" => s.crash_reports = on,

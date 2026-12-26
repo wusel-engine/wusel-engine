@@ -282,6 +282,8 @@ update-ready-title = Update bereit
 update-ready = Version { $version } wurde heruntergeladen. Sie wird beim nächsten Start installiert — oder jetzt gleich.
 update-restart = Jetzt neu starten
 update-later = Später
+update-slow = Die neue Version braucht lange. Sie wird weiter geladen, und der nächste Start hat sie.
+update-failed = Mit der neuen Version hat es nicht geklappt: { $why }. Du spielst die, die du hast, und später wird es noch einmal versucht.
 
 ## Engine settings and presets (options.rs, settings_ui.rs)
 optcat-general = Programm
@@ -322,7 +324,16 @@ opt-controller = Controller
 opt-controller-desc = Xbox-, PlayStation- und Steam-Deck-Controller arbeiten wie eine Maus: Der linke Stick bewegt den Zeiger, A und B klicken, die Schultertasten zoomen.
 opt-controller-more = Schalte es aus, wenn ein Controller stört.
 opt-auto-updates = Automatische Updates
-opt-auto-updates-desc = Neue Versionen beim Start selbst herunterladen und installieren. Aus: Du aktualisierst von Hand.
+opt-auto-updates-desc = Neue Versionen selbst holen. Aus: Du aktualisierst von Hand.
+opt-auto-updates-more = „Vor dem Start“: ein kurzer Blick nach einer neueren Version, sie wird geladen und startet sofort; ohne Internet geht es einfach weiter. „Im Hintergrund“: Der nächste Start hat sie.
+opt-updates-off = Aus
+opt-updates-before = Vor dem Start
+opt-updates-beside = Im Hintergrund
+opt-updates-ask = Mich fragen
+opt-test-versions = Welche Versionen
+opt-test-versions-desc = Testversionen kommen früher und öfter und sind weniger geprüft. Deine Spielstände laufen in jeder späteren Version weiter. Mit „Fertige“ behältst du die Version, die du hast, bis zur nächsten fertigen.
+opt-test-versions-finished = Fertige
+opt-test-versions-test = Auch Testversionen
 opt-desktop-entry = Im Startmenü
 opt-desktop-entry-desc = Zeigt Wusel Engine mit seinem Bild unter deinen Programmen. Ein kleiner Eintrag in deinem eigenen Ordner; ausgeschaltet verschwindet er wieder.
 opt-show-changelog = Neuigkeiten nach einem Update

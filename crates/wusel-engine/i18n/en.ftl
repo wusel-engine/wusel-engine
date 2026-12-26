@@ -282,6 +282,8 @@ update-ready-title = Update ready
 update-ready = Version { $version } has been downloaded. It is installed when the game starts next time — or right now.
 update-restart = Restart now
 update-later = Later
+update-slow = The new version takes long to load. It goes on loading, and the next start has it.
+update-failed = The new version did not work out: { $why }. You play the one you have, and it is tried again later.
 
 ## Engine settings and presets (options.rs, settings_ui.rs)
 optcat-general = Program
@@ -322,7 +324,16 @@ opt-controller = Game controllers
 opt-controller-desc = Xbox, PlayStation and Steam Deck controllers work as a mouse: the left stick moves the pointer, A and B click, the bumpers zoom.
 opt-controller-more = Switch this off if a controller gets in the way.
 opt-auto-updates = Automatic updates
-opt-auto-updates-desc = Download and install new versions by itself when the game starts. Off: you update by hand.
+opt-auto-updates-desc = Get new versions by itself. Off: you update by hand.
+opt-auto-updates-more = "Before the start": a short look for a newer version, it is loaded and starts at once; without the internet the game just goes on. "In the background": the next start has it.
+opt-updates-off = Off
+opt-updates-before = Before the start
+opt-updates-beside = In the background
+opt-updates-ask = Ask me
+opt-test-versions = Which versions
+opt-test-versions-desc = Test versions come earlier and more often and are less tested. Your savegames go on in every later version. With “Finished ones” again, you keep the version you have until the next finished one.
+opt-test-versions-finished = Finished ones
+opt-test-versions-test = Test versions, too
 opt-desktop-entry = In the start menu
 opt-desktop-entry-desc = Shows Wusel Engine among your programs, with its picture. One small entry in your own folder; off takes it away again.
 opt-show-changelog = What's new after an update

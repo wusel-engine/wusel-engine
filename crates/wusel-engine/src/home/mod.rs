@@ -39,6 +39,7 @@ mod hotkeys;
 mod release;
 pub(crate) mod reporting;
 mod monkey;
+mod newest;
 mod noise;
 pub mod script;
 mod seen;
@@ -270,6 +271,8 @@ pub struct Home {
     lively: f64,
     /// When somebody touched something last.
     touched: f64,
+    /// What the page about a newer version waits for.
+    waits: newest::Waiting,
     /// The settings over a match ([`over`]), and the page under them: whoever goes back
     /// to it is done.
     below: Option<&'static str>,
@@ -360,6 +363,8 @@ pub struct Prepared {
     letters: Option<Faces>,
     /// Only for a small window: no first page, and no maps.
     small: bool,
+    /// The program has just begun: a newer version of it comes before everything else.
+    newest: bool,
 }
 
 impl Prepared {
@@ -367,6 +372,15 @@ impl Prepared {
     fn small(self) -> Self {
         let (which, unit) = self.look;
         Self { small: true, letters: Some(Faces::read(which.skin(unit).fonts())), ..self }
+    }
+
+    /// For the start of the program: what is known about a newer version by now.
+    fn with_newest(mut self) -> Self {
+        crate::updater::wait();
+        self.newest = true;
+        self.world.update = gather::update();
+        self.world.news = gather::news(&self.world.update);
+        self
     }
 
     /// With what draws the pages, for whoever has no time for that later.
@@ -431,7 +445,7 @@ impl Home {
         let (pictures, drawn) = pictures.unwrap_or_default();
         log::info!("the menu is prepared after {:?}, its pictures after {drawn:?}", begun.elapsed());
         world.only = look.0.only(under);
-        Prepared { world, look, under, pictures, paint: None, letters: None, small: false }
+        Prepared { world, look, under, pictures, paint: None, letters: None, small: false, newest: false }
     }
 
     /// What the pages with the options need. (The numbers of buildings and units belong to
@@ -451,9 +465,10 @@ impl Home {
             together: gather::together(wusel_options::TOGETHER),
             topics: gather::together(wusel_options::TOPICS),
             update: gather::update(),
-            update_came: crate::updater::came_later(),
+            update_came: crate::updater::is_told(),
             home: settings::get().original.and_then(|t| gather::game_of(&t)),
             keeping: beside::keeping(false),
+            trying: crate::setup::is_trying(),
             installing: crate::setup::wanted().then(crate::setup::state),
             own_copies: own::offered(),
             edition: wrapping::offered(),
@@ -596,6 +611,7 @@ impl Home {
             awake: false,
             lively: 0.0,
             touched: 0.0,
+            waits: Default::default(),
             below: None,
             under: ready.under,
             near: None,
@@ -611,7 +627,7 @@ impl Home {
             home.menu.begin_unseen();
             home.fit();
         } else {
-            let first = home.first_page();
+            let first = if ready.newest && crate::updater::comes_first() && home.menu.world.installing.is_none() { "update" } else { home.first_page() };
             home.menu.open(&mut home.ui, first);
             home.fit();
             home.release_came_back();
@@ -1154,14 +1170,7 @@ impl Home {
                 changed = true;
             }
         }
-        crate::updater::look_again();
-        let update = gather::update();
-        if update != self.menu.world.update {
-            self.menu.world.news = gather::news(&update);
-            self.menu.world.update = update;
-            self.menu.world.update_came = crate::updater::came_later();
-            changed = true;
-        }
+        changed |= self.look_update();
         if changed {
             self.menu.refresh(&mut self.ui);
         }
