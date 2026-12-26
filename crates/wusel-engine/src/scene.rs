@@ -35,6 +35,7 @@ pub mod ring;
 mod signals;
 pub(crate) mod stuck;
 pub mod window;
+pub(crate) mod work;
 
 /// Where a building's composite takes its worker's settler patch.
 struct WorkerSlot {
@@ -57,6 +58,17 @@ pub(crate) struct Draw {
 /// what else the original draws after the land.
 const PEARLS: (u32, u32) = (u32::MAX, 1);
 
+/// Where in the sweep over the cells something is drawn, as one number: 30 bits of the row, 32 of
+/// the column, 2 of the layer.
+fn place_in_sweep((row, x): (u32, u32)) -> u64 {
+    let (x, layer) = match row % 4 {
+        _ if row == u32::MAX => (x, 0),
+        3 => (u32::MAX, 3),
+        layer => (x, layer.min(1)),
+    };
+    u64::from(row / 4) << 34 | u64::from(x) << 2 | u64::from(layer)
+}
+
 /// Sprite tint for a fog value; None = not drawn.
 fn fog_tint(v: u8) -> Option<[u8; 4]> {
     fog_tint_at(v, true)
@@ -67,18 +79,26 @@ fn fog_tint(v: u8) -> Option<[u8; 4]> {
 /// (settlers, buildings, vehicles, border stones) are drawn only at fog <
 /// 3, deco objects and piles up to fog 5.
 fn fog_tint_at(v: u8, deco: bool) -> Option<[u8; 4]> {
+    // (worked out once: every sprite of every picture asks)
+    static LIGHT: std::sync::OnceLock<[u8; 6]> = std::sync::OnceLock::new();
     let limit = if deco { 6 } else { 3 };
     if v >= limit {
         return None;
     }
-    let s = crate::landscape::FOG_SHADE[v.min(7) as usize] as f32 / 255.0;
-    let l = (s.powf(2.2) * 255.0).round() as u8;
+    let light = LIGHT.get_or_init(|| {
+        std::array::from_fn(|v| {
+            let s = f32::from(crate::landscape::FOG_SHADE[v]) / 255.0;
+            (s.powf(2.2) * 255.0).round() as u8
+        })
+    });
+    let l = light[usize::from(v)];
     Some([l, l, l, 255])
 }
 
 /// What stands on a field in this cell, if its owner looks like a people of Settlers III.
 fn planted(w: &World, whose: &Whose, i: usize) -> Option<wusel_looks::s3_for_s4::Plant> {
-    wusel_looks::s3_for_s4::plant(w.deco[i], w.deco_stage[i], whose.get(w.owner[i])?)
+    let object = Some(w.deco[i]).filter(|&o| objects::is_plant(o))?;
+    wusel_looks::s3_for_s4::plant(object, w.deco_stage[i], whose.get(w.owner[i])?)
 }
 
 /// The landscape to draw; the fog value goes into gfx bits 3–5 of each
@@ -157,14 +177,6 @@ fn vehicle_order(p: Pos, vtype: u8) -> (u32, u32) {
     }
 }
 
-/// The settler's animation shows something being picked up, and it is played
-/// for putting it down.
-fn puts_down(g: &Game, tribe: u8, s: &wusel_game::entity::Settler) -> bool {
-    let wusel_game::entity::Activity::Job(run) = &s.activity else { return false };
-    let rules = g.rules();
-    rules.data.job(tribe as usize, run.list).and_then(|nodes| nodes.get(run.node)).is_some_and(|n| !n.forward)
-}
-
 /// Sprites of one vehicle: body (moving, firing or under construction) and
 /// the bow wave of moving ships (job). Frame of an animated building patch
 /// at game tick `tick`: one step per game tick, Roman and Viking buildings
@@ -207,11 +219,6 @@ pub(crate) fn pastime(g: &Game, e: &wusel_game::entity::Entity, s: &wusel_game::
 fn trace_id() -> Option<u32> {
     static T: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
     *T.get_or_init(|| std::env::var("WUSEL_DEBUG_TRACE_ID").ok()?.parse().ok())
-}
-
-fn patch_frame(tick: u32, tribe: u8, frames: usize) -> usize {
-    let step = if tribe <= 1 { 3 } else { 1 };
-    (tick / step) as usize % frames.max(1)
 }
 
 /// House kinds whose role draws the piles marked `patch` with the building
@@ -314,6 +321,7 @@ fn building_overlays(
     tint: [u8; 4],
     selected: bool,
     people: Option<wusel_formats_s3::contents::People>,
+    moving: &crate::moving::Moving,
     out: &mut Vec<Draw>,
     worker_slots: &mut Vec<WorkerSlot>,
 ) {
@@ -334,47 +342,36 @@ fn building_overlays(
     let mut push = |sprite: SpriteRef, off: (i32, i32)| pusher(out, sprite, off);
     let military = matches!(info.house_kind, house::MILITARY | house::CASTLE);
     let tower = g.mil.towers.get(&e.id);
-    // building patches: PERMANENT ones cycle; TIMED ones rest on frame 0
-    // between runs; EVENT ones are off until triggered
+    // parts of the house that move
     let mut patch_sprites: Vec<(i32, SpriteRef)> = Vec::new();
-    let is_farm = b.btype == wusel_game::dark::bt::MUSHROOM_FARM;
     let set = look(e.tribe, b.btype).tribe;
     if let (None, Some(gfx)) = (people, sets.get(10 + u32::from(set))) {
-        for p in &info.patches {
-            if p.kind == 2 || p.job <= 0 {
-                continue;
+        let mut show = |slot: i32, picture: usize| {
+            if let Some(sp) = sprites.get(&gpu.device, &gpu.queue, gfx, picture, e.owner.saturating_sub(1)) {
+                patch_sprites.push((slot, sp));
             }
-            let Some((first, frames)) = gfx.layer_frames(p.job as usize) else {
-                continue;
-            };
-            // PERMANENT animates only with ticks ≠ 0; TIMED with ticks = 0
-            // loops without pauses, otherwise it rests on frame 0 (its run
-            // times depend on the original's rand(), not reproduced)
-            let animated = match p.kind {
-                0 => p.ticks != 0,
-                _ => p.ticks == 0,
-            };
-            let frame = if animated {
-                patch_frame(g.tick, set, frames)
-            } else if is_farm {
-                // open for spores, the spores flow in, the sphere grows
-                use wusel_game::dark::FarmPhase::{Flow, Open};
-                let Some(farm) = g.dark.farms.get(&e.id) else { continue };
+        };
+        let layer = |job: i32| gfx.layer_frames(usize::try_from(job).ok()?);
+        if b.btype == wusel_game::dark::bt::MUSHROOM_FARM {
+            // open for spores, the spores flow in, the sphere grows
+            use wusel_game::dark::FarmPhase::{Flow, Open};
+            for p in &info.patches {
+                let Some((farm, (first, frames))) = g.dark.farms.get(&e.id).zip(layer(p.job)) else { continue };
                 let runs = |phase| (farm.phase == phase).then(|| (g.tick - farm.since) as usize % frames);
                 let shown = match p.slot {
                     0 => runs(Open),
                     1 => runs(Flow),
                     _ => (usize::from(farm.sphere) % (frames + 1)).checked_sub(1),
                 };
-                let Some(frame) = shown else { continue };
-                frame
-            } else {
-                0
-            };
-            if let Some(sp) =
-                sprites.get(&gpu.device, &gpu.queue, gfx, first + frame, e.owner.saturating_sub(1))
-            {
-                patch_sprites.push((p.slot, sp));
+                if let Some(frame) = shown {
+                    show(p.slot, first + frame);
+                }
+            }
+        } else {
+            for p in moving.parts(e, b, &info, set, g.tick, &mut |job| layer(job).map_or(1, |l| l.1)) {
+                if let Some((first, _)) = layer(p.job) {
+                    show(p.slot, first + p.frame);
+                }
             }
         }
     }
@@ -482,6 +479,16 @@ fn building_overlays(
     };
     if inhabited && people.is_none() {
         draw_flag(sprites, sets, gpu, g, e, b, military, info.miniflag, &mut push);
+    }
+    // smoke over the chimney, steam over the oven
+    if let (None, Some(gfx)) = (people, sets.effects(false)) {
+        let way = |job| (0..gfx.directions()).find(|&d| gfx.first_frame(job, d).is_some()).unwrap_or(0);
+        if let Some((job, frame, off)) = moving.smoke(e, g.tick, |job| gfx.frame_count(job, way(job)))
+            && let Some(image) = gfx.frame(job, way(job), frame)
+            && let Some(sp) = sprites.get(&gpu.device, &gpu.queue, gfx, image, 0)
+        {
+            push(sp, off);
+        }
     }
     // selection marker (accessory 28) last in the composite
     if selected {
@@ -835,6 +842,8 @@ pub struct Scene {
     /// Dots for places to build, with the colours they were made for.
     site_dots: Option<(Palette, [SpriteRef; sites::STEPS])>,
     land_refreshed: std::time::Instant,
+    /// Where something stands on the land.
+    spots: crate::spots::Spots,
     white: Option<SpriteRef>,
     /// Chat and pause.
     pub net: crate::netui::NetUi,
@@ -843,6 +852,11 @@ pub struct Scene {
     fingers: crate::fingers::Fingers,
     /// So many pixels of the window is one of the game wide (set by the window code).
     pub stretched: f32,
+    /// How large the interface is, see [`crate::panel_size`]; the pixels of the view, those of the
+    /// pointer and of the camera are as large.
+    pub enlarged: f32,
+    /// The size of the view without that.
+    screen: (u32, u32),
     /// Touch mode: one finger selects and commands units instead of
     /// panning the map (toggled by the mode button).
     pub select_mode: bool,
@@ -899,6 +913,8 @@ pub struct Scene {
     /// that reaches into it.
     place: usize,
     below: f32,
+    /// The match is at another time than before, and the others at this screen do not know yet.
+    pub(crate) jumped: bool,
     /// Tells scenes apart (split screen: the views follow one game).
     pub uid: u64,
 }
@@ -1032,6 +1048,18 @@ impl Scene {
         self.ui.editing_text() || self.net.input.is_some()
     }
 
+    /// The field with it, for the keyboard of a phone; where it is in pixels of the game.
+    pub fn entry(&self) -> Option<wusel_input::entry::Field> {
+        use wusel_input::entry::Field;
+        if self.ui.editing_text() {
+            let (text, most, at) = self.ui.name_field();
+            return Some(Field { id: 1, text: text.into(), most, at, ..Field::default() });
+        }
+        // (without the list of messages it stands at the top)
+        let line = self.net.input.as_ref()?;
+        Some(Field { id: 2, text: line.clone(), most: crate::netui::MOST, at: self.ui.writing_at(), ..Field::default() })
+    }
+
     /// `texture_set`: landscape textures (2 normal, 41 Mission CD 2).
     pub fn new(
         gpu: &Gpu,
@@ -1132,11 +1160,14 @@ impl Scene {
             stuck: Default::default(),
             site_dots: None,
             land_refreshed: std::time::Instant::now(),
+            spots: Default::default(),
             white: None,
             net: Default::default(),
             touch_ui: cfg!(target_os = "android"),
             fingers: Default::default(),
             stretched: 1.0,
+            enlarged: 1.0,
+            screen: (0, 0),
             select_mode: false,
             converting: Default::default(),
             flow: Default::default(),
@@ -1165,6 +1196,7 @@ impl Scene {
             company: Vec::new(),
             place: 0,
             below: 0.0,
+            jumped: false,
             uid: NEXT_SCENE.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         };
         if s.session.is_replay() {
@@ -1238,6 +1270,32 @@ impl Scene {
             Ok(r) => self.replay_rec = Some(r.of(self.session.token())),
             Err(e) => log::warn!("no replay: {e:#}"),
         }
+    }
+
+    /// Pixels of the screen for one of the land, however large the interface is.
+    pub fn zoom(&self) -> f32 {
+        self.camera.zoom * self.enlarged
+    }
+
+    /// The land is that large from now on, see [`Self::zoom`].
+    pub fn look_from(&mut self, zoom: f32) {
+        self.camera.zoom = zoom / self.enlarged;
+    }
+
+    /// The interface is that large from now on, and the land stays as it is.
+    pub fn enlarge(&mut self, times: f32) {
+        let zoom = self.zoom();
+        self.enlarged = times;
+        self.look_from(zoom);
+    }
+
+    /// The camera and the size of a view with so many pixels of the interface, in those of the
+    /// screen: the land is drawn for them.
+    pub(crate) fn on_screen(&self, w: u32, h: u32) -> (Camera, (u32, u32)) {
+        if self.enlarged == 1.0 {
+            return (self.camera, (w, h));
+        }
+        (Camera { zoom: self.zoom(), ..self.camera }, self.screen)
     }
 
     /// Window size of the last frame.
@@ -1325,10 +1383,11 @@ impl Scene {
         self.ui
             .update(self.session.game(), player, &self.audio.settings);
         self.follow_large_map();
-        if let Some(zoom) = self.ui.share_zoom(self.camera.zoom) {
-            self.camera.zoom = zoom;
+        if let Some(zoom) = self.ui.share_zoom(self.zoom()) {
+            self.look_from(zoom);
         }
-        for snd in std::mem::take(&mut self.ui.script.sounds) {
+        // (many messages at once ring one bell)
+        for snd in std::collections::BTreeSet::from_iter(std::mem::take(&mut self.ui.script.sounds)) {
             self.audio.gui_sound(snd as usize);
         }
         for c in self.ui.take_commands() {
@@ -1443,7 +1502,9 @@ impl Scene {
     /// `advance`, also following the game tick by tick for the other
     /// views of a split screen (their player and fog, `split.rs`).
     pub fn advance_views(&mut self, ms: f32, views: &mut [(u8, &mut crate::mil_view::MilView)]) {
-        if self.net.paused(&self.session) {
+        // (somebody may go back and forth meanwhile)
+        let paused = self.net.paused(&self.session);
+        if paused && !self.session.is_on_its_way() {
             return;
         }
         // a single-player game stands still under the platform's menu
@@ -1454,9 +1515,16 @@ impl Scene {
             return;
         }
         let speed = if self.ahead.is_some() { 1.0 } else { self.game_speed() };
-        let ms = if self.hold { 0.0 } else { ms * speed };
+        let ms = if self.hold || paused { 0.0 } else { ms * speed };
+        if let Some((tick, film)) = self.session.take_turned()
+            && self.replay_rec.as_mut().is_some_and(|r| !r.turn(tick, &film))
+        {
+            (self.replay_rec, self.rec_started) = (None, false);
+        }
         self.ensure_recording();
-        let (mil, player, rec) = (&mut self.mil, self.player, &mut self.replay_rec);
+        // (what was is in the recording already)
+        let back = self.session.is_back();
+        let (mil, player, mut rec) = (&mut self.mil, self.player, self.replay_rec.as_mut().filter(|_| !back));
         let mut kept = self.looked.as_mut().map(|k| k.follower());
         self.session.advance_with(ms, &mut self.acc_ms, |m, cmds| {
             if let Some(g) = m.s4() {
@@ -1468,17 +1536,49 @@ impl Scene {
                     mil.on_tick(g, *p);
                 }
             }
-            if let Some(r) = rec.as_mut() {
+            if let Some(r) = &mut rec {
                 r.tick(cmds, m);
             }
         });
         if let Some(r) = self.replay_rec.as_mut() {
             self.session.serve_spectators(r);
         }
+        if self.session.take_jumped() {
+            self.jump();
+            self.jumped = true;
+        }
         self.after_advance();
         // (heard also while the window is not drawn)
         self.look_for_signals();
         self.net.autosave(&self.session, self.texture_set);
+    }
+
+    /// The match is at another time now: what follows it tick by tick begins anew.
+    pub(crate) fn jump(&mut self) {
+        let g = self.session.game();
+        self.mil.jump(g, self.player);
+        if let Some((own, mil)) = self.looked.as_mut().map(|k| k.follower()) {
+            mil.jump(g, own);
+        }
+        if self.ui.units != self.mil.selected {
+            self.ui.units = self.mil.selected.clone();
+        }
+        self.ui.history_at(self.session.running(), g);
+        self.sight = self.sight.take().map(|_| Default::default());
+        self.converting.clear();
+        self.forget();
+        // (it may be long before the end)
+        if self.flow.ended.is_some() {
+            self.ui.script.banner = None;
+        }
+        self.flow.jump();
+    }
+
+    /// The pictures of the land and what was seen of it.
+    pub(crate) fn forget(&mut self) {
+        self.world_version = u64::MAX;
+        self.tree_falls = Default::default();
+        self.marker_scan = (None, 0, 0);
     }
 
     /// Nobody plays this match, it is only looked at: the whole map, without
@@ -1506,16 +1606,15 @@ impl Scene {
     /// The time of a frame of the window: what a fast match cannot do in time is left out.
     pub(crate) fn advance_frame(&mut self, ms: f32, views: &mut [(u8, &mut crate::mil_view::MilView)]) {
         let (until, speed) = (std::time::Instant::now() + crate::ahead::slice(ms), self.game_speed());
-        let mut left = ms;
+        let (mut left, stands) = (ms, self.paused() || self.frozen || self.hold);
         loop {
-            let part = if speed > 1.0 { left.min(self.session.running().tick_ms() as f32 / speed) } else { left };
+            let part = if speed > 1.0 && !stands { left.min(self.session.running().tick_ms() as f32 / speed) } else { left };
             self.advance_views(part, views);
             left -= part;
             if left <= 0.0 || std::time::Instant::now() >= until {
                 break;
             }
         }
-        let stands = self.paused() || self.frozen || self.hold;
         let m = self.session.running();
         self.pace.look(std::time::Instant::now(), m.tick(), m.tick_ms(), if stands { 0.0 } else { speed });
     }
@@ -1886,7 +1985,12 @@ impl Scene {
                     let Some(job) = job else { continue };
                     let moving = (tick_f - s.step_start as f32) < s.step_ticks as f32;
                     let frames = gfx.frame_count(job, dir).max(1);
+                    let step = work::Step::of(g, e.tribe, s);
+                    let anim_start = step.map_or(anim_start, |step| step.since);
+                    // (nobody walks on the spot)
                     let anim_job = anim > 0
+                        && !work::walks(anim)
+                        && step.is_none_or(work::Step::works)
                         && (pastime.is_some()
                             || s.strike
                             || !matches!(
@@ -1901,22 +2005,14 @@ impl Scene {
                         let own = g.rules().frames(e.tribe, i32::from(s.anim), i32::from(s.dir)).max(1) as usize;
                         disguise::in_the_middle(age % own, own, frames)
                     } else if anim_job {
-                        age % frames
+                        step.map_or(age % frames, |step| step.picture(age, frames))
                     } else {
                         0
                     };
-                    let target = s.vpos.unwrap_or(e.pos);
-                    let a = hpos(s.from);
-                    let b = hpos(target);
-                    let t = if s.step_ticks == 0 {
-                        1.0
-                    } else {
-                        ((tick_f - s.step_start as f32) / s.step_ticks as f32).clamp(0.0, 1.0)
-                    };
-                    let at = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+                    let at = work::place(g, e, s, tick_f);
                     let order = (e.pos.y as u32 * 4 + 1, e.pos.x as u32);
                     if let Some(people) = whose.get(colour) {
-                        let m = guise::moment(tick_f, anim_start, frames, moving, anim_job, puts_down(g, e.tribe, s));
+                        let m = guise::moment(tick_f, anim_start, frames, moving, anim_job, step.is_some_and(work::Step::puts_down));
                         let pose = wusel_looks::s3_for_s4::pose(stype, anim, carrying, people, m);
                         let spot = Spot { at, order, tint, color: colour.saturating_sub(1) };
                         let mut draws = Vec::new();
@@ -2029,6 +2125,7 @@ impl Scene {
                                     tint,
                                     selected,
                                     Some(people),
+                                    &self.mil.moving,
                                     &mut out,
                                     &mut worker_slots,
                                 );
@@ -2062,6 +2159,7 @@ impl Scene {
                                 own_tint,
                                 selected_building == Some(e.id),
                                 None,
+                                &self.mil.moving,
                                 &mut out,
                                 &mut worker_slots,
                             );
@@ -2295,11 +2393,11 @@ impl Scene {
         let job = 533;
         let frames = gfx.frame_count(job, 0).max(1);
         let w = &g.world;
-        for y in rows.0.max(0)..rows.1.min(w.h) {
+        for y in rows.0..rows.1 {
             let x0 = xmin(y);
-            for x in x0.max(0)..(x0 + cols).min(w.w) {
+            for &x in self.spots.border_stones.row(y, x0, x0 + cols) {
                 let p = Pos::new(x, y);
-                if !g.border_stone(p) || g.is_guest(w.owner[w.idx(p)]) {
+                if g.is_guest(w.owner[w.idx(p)]) {
                     continue;
                 }
                 let Some(tint) = fog_tint_at(self.mil.fog_at(p), false) else {
@@ -2413,15 +2511,14 @@ impl Scene {
                 continue;
             }
             let order = (e.pos.y as u32 * 4 + 2, e.pos.x as u32);
-            let spot = Spot { at: hpos(s.vpos.unwrap_or(e.pos)), order, tint: [255; 4], color: 0 };
+            let spot = Spot { at: work::place(g, e, s, tick_f), order, tint: [255; 4], color: 0 };
             if let Some(mut b) = Brush::new(&mut self.sprites, gpu, out) {
                 b.caught(spot, (tick_f - since as f32).max(0.0) as u32);
             }
         }
-        // impact / destruction animations (effect set 6, job = effect id;
-        // add-on effects 100.. from set 37)
+        // impact / destruction animations (job = effect id; those of the add-ons from 100 on)
         for addon in [false, true] {
-            let Some(gfx) = self.sets.get(if addon { 37 } else { 6 }) else {
+            let Some(gfx) = self.sets.effects(addon) else {
                 continue;
             };
             for ef in &self.mil.effects {
@@ -2455,7 +2552,7 @@ impl Scene {
             }
         }
         // butterflies, birds, seagulls (effects, too); fish, dolphins, sharks (animals)
-        if let Some(gfx) = self.sets.get(6) {
+        if let Some(gfx) = self.sets.effects(false) {
             for f in &self.mil.critters.flyers {
                 if self.mil.fog_at(f.from) >= 3 && self.mil.fog_at(f.to) >= 3 {
                     continue;
@@ -2529,7 +2626,7 @@ impl Scene {
             if !w.inside(from) || !w.inside(to) || self.mil.fog_at(from) >= 3 {
                 continue;
             }
-            let Some(gfx) = self.sets.get(6) else { continue };
+            let Some(gfx) = self.sets.effects(false) else { continue };
             let age = (tick_f - start as f32).max(0.0);
             let (job, t) = match age < grow as f32 {
                 true => (crate::mil_view::fx::SPORES_GROW, 0.0),
@@ -2600,20 +2697,8 @@ impl Scene {
     fn selection_marks(&mut self, gpu: &Gpu) {
         let g = self.session.game();
         let tick_f = self.tick_f();
-        let w = &g.world;
-        let hpos = |p: Pos| landscape::point_pos(p.x as u32, p.y as u32, w.height[w.idx(p)]);
         // (anchor, selection frame, spell icon, health icon)
         let mut marks: Vec<([f32; 2], Option<usize>, Option<usize>, Option<usize>)> = Vec::new();
-        let settler_at = |s: &wusel_game::entity::Settler, pos: Pos| {
-            let target = s.vpos.unwrap_or(pos);
-            let t = if s.step_ticks == 0 {
-                1.0
-            } else {
-                ((tick_f - s.step_start as f32) / s.step_ticks as f32).clamp(0.0, 1.0)
-            };
-            let (a, b) = (hpos(s.from), hpos(target));
-            [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
-        };
         // spell icons on every visible unit, any owner, selected or not
         let tick = g.tick;
         for (&id, u) in &g.mil.units {
@@ -2634,7 +2719,7 @@ impl Scene {
                 continue;
             };
             if !self.mil.selected.contains(&id) {
-                marks.push((settler_at(s, e.pos), None, Some(icon), None));
+                marks.push((work::place(g, e, s, tick_f), None, Some(icon), None));
             }
         }
         for &id in &self.mil.selected {
@@ -2656,7 +2741,7 @@ impl Scene {
                 continue;
             }
             let Kind::Settler(s) = &e.kind else { continue };
-            let at = settler_at(s, e.pos);
+            let at = work::place(g, e, s, tick_f);
             // accessory icons at the settler's sprite anchor: the
             // selection frame by rank, then the health bar
             let frame = marks::settler(s.stype);
@@ -2855,7 +2940,7 @@ impl Scene {
     }
 
     pub fn render(&mut self, gpu: &Gpu, target: &wgpu::TextureView, w: u32, h: u32) {
-        self.begin_frame(gpu, self.camera.zoom);
+        self.begin_frame(gpu, self.zoom());
         self.render_in(gpu, target, [0, 0, w, h], true);
     }
 
@@ -2882,7 +2967,13 @@ impl Scene {
     pub fn render_in(&mut self, gpu: &Gpu, target: &wgpu::TextureView, rect: [u32; 4], clear: bool) {
         let part = (rect[2].max(1), rect[3].max(1));
         // (a picture for `Upscale` has the right size)
-        let (gw, gh) = crate::upscale::game_size(part, crate::upscale::factor(part.1).min(1.0));
+        self.screen = crate::upscale::game_size(part, crate::upscale::factor(part.1).min(1.0));
+        self.enlarge(if self.bare { 1.0 } else { crate::panel_size::times(self.screen) });
+        let (gw, gh) = crate::upscale::game_size(self.screen, self.enlarged);
+        if self.ui_pipe.is_even() != (self.enlarged != 1.0) {
+            let make = if self.ui_pipe.is_even() { SpritePipeline::new } else { SpritePipeline::even };
+            self.ui_pipe = make(&gpu.device, target.texture().format(), &self.sprites.atlas);
+        }
         self.prepare_in(gpu, [0, 0, gw, gh]);
         let windowed = self.ui.window_rect().is_some();
         let mut enc = gpu.device.create_command_encoder(&Default::default());
@@ -2908,7 +2999,7 @@ impl Scene {
         if self.sharpen.is_on() {
             gpu.queue.submit([enc.finish()]);
             // (the HD graphics have two dots for each of the original's)
-            let dot = self.camera.zoom * part.0 as f32 / gw as f32 / if crate::hd::on() { 2.0 } else { 1.0 };
+            let dot = self.zoom() * part.0 as f32 / self.screen.0 as f32 / if crate::hd::on() { 2.0 } else { 1.0 };
             self.sharpen.put(gpu, target, load, [rect], dot);
             enc = gpu.device.create_command_encoder(&Default::default());
             let mut pass = pass(&mut enc, target, wgpu::LoadOp::Load);
@@ -2964,6 +3055,7 @@ impl Scene {
         let mut parts = vec![self.land_rect(w, h)];
         if !self.bare {
             self.ui.screen = (w, h);
+            self.ui.text.dense = self.enlarged;
             self.ui.fit_window();
             parts.extend(self.window_land());
         }
@@ -2974,10 +3066,12 @@ impl Scene {
         self.scan_markers(1500);
         self.update_trade_route();
         let tick_f = self.tick_f();
-        let audio_view = crate::audio::View::new(&self.camera, w, h);
+        let (camera, screen) = self.on_screen(w, h);
+        let audio_view = crate::audio::View::new(&camera, screen.0, screen.1);
         let whose = Whose::of(self.session.running(), &mut self.sprites);
         self.audio.set_guises(whose.all());
-        self.audio.update(self.session.game(), &audio_view, tick_f, self.mil.fog.as_ref());
+        self.audio.few_equal = crate::options::on("few_equal_sounds");
+        self.audio.update(self.session.game(), &audio_view, tick_f, self.mil.fog.as_ref(), &self.mil.moving);
         for (at, what) in std::mem::take(&mut self.mil.notices) {
             if let Some((name, kind)) = crate::warnings::line(what) {
                 let g = self.session.game();
@@ -3004,11 +3098,8 @@ impl Scene {
         if !self.bare {
             self.interface(gpu, w, h);
         }
-        let ui_view = Camera {
-            center: [w as f32 / 2.0, h as f32 / 2.0],
-            zoom: 1.0,
-        }
-        .matrix(w, h);
+        let (k, (_, (w, h))) = (self.enlarged, self.on_screen(w, h));
+        let ui_view = Camera { center: [w as f32 / k / 2.0, h as f32 / k / 2.0], zoom: k }.matrix(w, h);
         self.ui_pipe
             .prepare(&gpu.device, &gpu.queue, &self.ui_batch, ui_view);
         crate::fps::lap(5);
@@ -3024,11 +3115,13 @@ impl Scene {
             }
             return;
         }
-        let view = self.camera.matrix(w, h);
+        let (camera, screen) = self.on_screen(w, h);
+        let view = camera.matrix(screen.0, screen.1);
         self.sprites.finer = true;
         let mut draws = self.dynamic(gpu);
         crate::fps::lap(1);
         let (rows, xmin, cols) = self.visible_cells(w, h);
+        self.spots.follow(self.session.game());
         {
             // map objects of the visible area (animated)
             let whose = Whose::of(self.session.running(), &mut self.sprites);
@@ -3036,14 +3129,15 @@ impl Scene {
             let tick = self.session.game().tick;
             // water waves: per cell before the deco object
             let mut waves = Vec::new();
+            let mil = &self.mil;
             {
-                let mil = &self.mil;
                 objects::wave_sprites(
                     &gpu.device,
                     &gpu.queue,
                     &mut self.sprites,
                     &mut self.sets,
                     world,
+                    &self.spots.waves,
                     rows,
                     &xmin,
                     cols,
@@ -3068,18 +3162,18 @@ impl Scene {
                 &mut self.sprites,
                 &mut self.sets,
                 world,
+                &self.spots.objects,
                 rows,
                 &xmin,
                 cols,
                 tick,
                 &mut self.tree_falls,
-                |i| planted(world, &whose, i).is_some(),
+                |p, i| fog_tint(mil.fog_at(p)).is_none() || planted(world, &whose, i).is_some(),
                 &mut objs,
             );
-            let mil = &self.mil;
             // the fields of who looks like a people of Settlers III
-            for y in if whose.nobody() { 0..0 } else { rows.0.max(0)..rows.1.min(world.h) } {
-                for x in xmin(y).max(0)..(xmin(y) + cols).min(world.w) {
+            for y in if whose.nobody() { 0..0 } else { rows.0..rows.1 } {
+                for &x in self.spots.objects.row(y, xmin(y), xmin(y) + cols) {
                     let (p, i) = (Pos::new(x, y), (y * world.w + x) as usize);
                     let Some((plant, tint)) = planted(world, &whose, i).zip(fog_tint(mil.fog_at(p))) else {
                         continue;
@@ -3109,20 +3203,13 @@ impl Scene {
         // one sweep over the cells: rows top to bottom, cells left to
         // right, per cell deco/pile/border stone under the entity;
         // effects after their row. `order` is (row·4 + layer, x).
-        draws.sort_by_key(|d| {
-            let (row, layer) = (d.order.0 / 4, d.order.0 % 4);
-            if d.order.0 == u32::MAX {
-                (u32::MAX, d.order.1, 0)
-            } else if layer == 3 {
-                (row, u32::MAX, 3)
-            } else {
-                (row, d.order.1, layer.min(1))
-            }
-        });
+        // (only numbers are sorted: far zoomed out there are tens of thousands of these)
+        let mut sweep: Vec<(u64, u32)> = (0..).zip(&draws).map(|(n, d)| (place_in_sweep(d.order), n)).collect();
+        sweep.sort_by_key(|s| s.0);
         self.batch.clear();
         self.rows.clear();
-        for d in &draws {
-            let at = snap_to_pixels(&self.camera, w, h, d.at, d.sprite.offset);
+        for d in sweep.iter().filter_map(|s| draws.get(s.1 as usize)) {
+            let at = snap_to_pixels(&camera, screen.0, screen.1, d.at, d.sprite.offset);
             if d.fraction >= 1.0 {
                 self.batch.push(&d.sprite, at, d.tint);
             } else {
@@ -3134,7 +3221,7 @@ impl Scene {
         self.rows.resize(self.batch.len(), u32::MAX);
         if let Some(guests) = &mut self.guests {
             guests.listen(self.audio.is_heard().then_some(self.audio.settings));
-            guests.prepare(gpu, self.session.running(), &self.camera, (w, h), self.mil.fog.as_ref(), self.acc_ms);
+            guests.prepare(gpu, self.session.running(), &camera, screen, self.mil.fog.as_ref(), self.acc_ms);
         }
         self.sprites.finer = false;
         self.sprite_pipe
@@ -3151,7 +3238,7 @@ impl Scene {
     /// Everybody's number below their towers and castles, as far as they can be seen: colours
     /// alone do not tell many players apart.
     fn tower_numbers(&mut self, gpu: &Gpu, w: u32, h: u32) {
-        if self.camera.zoom < 0.3 || !self.numbered() {
+        if self.zoom() < 0.3 || !self.numbered() {
             return;
         }
         let g = self.session.game();

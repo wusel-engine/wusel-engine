@@ -43,6 +43,9 @@ pub struct Page {
     pub folks: Vec<(Id, Rc<str>)>,
     /// Places worth a look on the sliders with these names, in their own numbers. No skin has to care.
     pub marks: Vec<(Id, Rc<[(f32, crate::draw::Color)]>)>,
+    /// Fields for codes, numbers and names of files: the keyboard of a phone suggests nothing there
+    /// and corrects nothing. No skin has to care.
+    pub codes: Vec<Id>,
     /// Help has a strip of its own at the lower edge of the screen, the same in every look, and never
     /// lies over anything. No skin has to care: it gets a page that is a little lower.
     pub told: Option<Told>,
@@ -304,6 +307,12 @@ impl Page {
     /// This choice opens something, see [`Page::opens`].
     pub fn opening(mut self, id: impl Into<Id>) -> Page {
         self.opens.push(id.into());
+        self
+    }
+
+    /// See [`Page::codes`].
+    pub fn code(mut self, field: impl Into<Id>) -> Page {
+        self.codes.push(field.into());
         self
     }
 

@@ -15,6 +15,7 @@ mod pictures;
 #[path = "../examples/pages/words.rs"]
 mod words;
 
+mod entry;
 mod files;
 mod looks;
 mod pages;

@@ -33,7 +33,7 @@ impl Scene {
     /// Before a picture. `place`: which of the people at this screen has the view; `below`: so far
     /// down the bar of the replay reaches into it, in its pixels; `dt`: seconds since the last one.
     pub fn look_along(&mut self, place: usize, below: f32, dt: f32) {
-        (self.place, self.below) = (place, below);
+        (self.place, self.below) = (place, below / self.enlarged);
         let Session::Replay(v) = &mut self.session else { return };
         let goal = v.goal(place);
         self.follow_view();
@@ -44,11 +44,12 @@ impl Scene {
         // (in the middle of what the panel does not cover)
         let at = self.pick(left + (w - left) / 2.0, h / 2.0, screen.0, screen.1);
         let at = at.and_then(|p| Some([u16::try_from(p.x).ok()?, u16::try_from(p.y).ok()?]));
+        let zoom = self.camera.zoom;
         let Session::Replay(v) = &mut self.session else { return };
         if !v.is_shared() {
             return;
         }
-        let Some(eye) = goal else { return v.show_eye(place, at, area, self.camera.zoom) };
+        let Some(eye) = goal else { return v.show_eye(place, at, area, zoom) };
         let Some(world) = v.game().s4().map(|g| &g.world) else { return };
         let to = wusel_game::grid::Pos::new(eye.at[0].into(), eye.at[1].into());
         let Some(height) = world.height.get(world.idx(to)).copied() else { return };

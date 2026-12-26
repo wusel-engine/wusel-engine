@@ -6,6 +6,7 @@ import android.app.NativeActivity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -33,6 +34,8 @@ public class MainActivity extends NativeActivity {
     private final HandedFiles chosen = new HandedFiles(), handed = new HandedFiles();
     /** The window for files is open for somebody who waits (else the system had ended us meanwhile). */
     private volatile boolean waits;
+    /** The system's keyboard on the screen. */
+    private final Keyboard keyboard = new Keyboard(this);
 
     @Override
     protected void onCreate(Bundle state) {
@@ -77,6 +80,32 @@ public class MainActivity extends NativeActivity {
     public void onWindowFocusChanged(boolean focus) {
         super.onWindowFocusChanged(focus);
         if (focus) immersive();
+        keyboard.focused(focus);
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration now) {
+        super.onConfigurationChanged(now);
+        keyboard.turned();
+    }
+
+    /** Somebody writes in a field with this text, of at most so many letters; `kind` as in Keyboard. */
+    public void showKeyboard(String text, int turn, int most, int kind) {
+        keyboard.show(text, turn, most, kind);
+    }
+
+    /** The field has this text now, whatever was written. */
+    public void correctKeyboard(String text, int turn, int seen) {
+        keyboard.correct(text, turn, seen);
+    }
+
+    public void hideKeyboard() {
+        keyboard.hide();
+    }
+
+    /** What was written, and how things are with the keyboard; null: as before. */
+    public String takeTyped() {
+        return keyboard.take();
     }
 
     /** Full screen: no status bar, navigation bar or taskbar (a swipe shows them for a moment). */

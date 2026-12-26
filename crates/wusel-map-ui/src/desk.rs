@@ -593,9 +593,14 @@ impl Desk {
         self.ui.typing(0).is_some()
     }
 
-    /// And there are no keys on the screen for it: a phone shows its keyboard.
-    pub fn wants_keyboard(&self) -> bool {
-        self.ui.wants_keyboard()
+    /// The field that the system's keyboard is for.
+    pub fn wanted_entry(&self) -> Option<wusel_input::entry::Field> {
+        self.ui.wanted_entry()
+    }
+
+    /// So many pixels at the lower edge of the window are under that keyboard.
+    pub fn covered(&mut self, pixels: f32) {
+        self.ui.covered(pixels);
     }
 
     /// How large the pointer is, times the usual.
@@ -1609,7 +1614,6 @@ impl Desk {
             let page = self.sheet_page(&s);
             self.ui.set(s.id(), page);
         }
-        self.ui.system_keyboard = false;
     }
 
     /// The sheet and everything on it.

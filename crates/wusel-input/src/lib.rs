@@ -34,6 +34,7 @@
 //! | [`alike`] | the same keys in all games, and what they are called there |
 //! | [`controls`] | the player's changes as a text file |
 //! | [`mapper`], [`touch`] | from events and fingers to actions |
+//! | [`entry`] | text from the keyboard on the screen of a phone |
 //! | [`feel`] | dead zones, pointer, round menus, repetition, rumble |
 //! | [`hints`], [`icon`], [`draw`] | which button pictures to show, and the pictures |
 //! | [`ring`] | the ring of orders for fingers and controllers, and the ways of units on the ground |
@@ -125,6 +126,7 @@ pub mod defaults;
 pub mod device;
 pub mod devices;
 pub mod draw;
+pub mod entry;
 pub mod feel;
 pub mod hints;
 pub mod icon;

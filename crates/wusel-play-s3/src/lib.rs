@@ -75,7 +75,8 @@
 //!   people sit down by pressing a button; [`Out::Seat`] tells who came and who
 //!   is gone. [`Table::set_seats`] adds and removes seats during a match.
 //! - **Saving, volumes, a limit of time**: fill in [`Table::client`].
-//! - While [`Table::is_typing`], keys are text and a phone shows its keyboard.
+//! - While [`Table::is_typing`], keys are text. [`Table::entry`] says which field the keyboard on the
+//!   screen of a phone is for.
 //!
 //! # What belongs to whom
 //!

@@ -9,6 +9,7 @@ use super::Ui;
 use super::panels::Stats;
 use crate::sprite::{Batch, SpriteRef};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use wusel_game::game::Game;
 use wusel_match::{Match, chronicle::Number};
 
@@ -67,6 +68,12 @@ impl Ring {
 pub struct History {
     pub rings: [Ring; 3],
     last_tick: Option<u32>,
+    /// All samples by their tick, for whoever goes back in the match.
+    #[serde(skip)]
+    all: BTreeMap<u32, Vec<PlayerSample>>,
+    /// The tick of the savegame the match goes on from, and what was known then.
+    #[serde(skip)]
+    start: Option<(u32, [Ring; 3])>,
 }
 
 impl Default for History {
@@ -74,6 +81,8 @@ impl Default for History {
         History {
             rings: [Ring::new(0), Ring::new(3), Ring::new(15)],
             last_tick: None,
+            all: BTreeMap::new(),
+            start: None,
         }
     }
 }
@@ -105,6 +114,19 @@ impl History {
             }
             r.slots[r.head as usize] = now.to_vec();
         }
+    }
+
+    /// The match is at this tick now. `false`: nothing is known of so long ago.
+    fn go(&mut self, tick: u32) -> bool {
+        let (from, rings) = match &self.start {
+            Some(start) if start.0 > tick => return false,
+            Some(start) => (start.0 + 1, start.1.clone()),
+            None => (0, Self::default().rings),
+        };
+        let mut then = History { rings, last_tick: Some(tick), ..History::default() };
+        self.all.range(from..=tick).for_each(|(_, s)| then.push(s));
+        (self.rings, self.last_tick) = (then.rings, then.last_tick);
+        true
     }
 
     /// What the match itself remembers: land, settlers, soldiers and the beaten of every player.
@@ -203,6 +225,7 @@ impl Ui {
             None if g.tick >= MINUTE => History::of_match(m, g),
             None => return,
         };
+        self.history.start = Some((g.tick, self.history.rings.clone()));
     }
 
     /// Another view of the same match has it already.
@@ -237,6 +260,15 @@ impl Ui {
         let s = self.stats(g, true);
         let smp = self.sample(g, &s);
         self.history.push(&smp);
+        self.history.all.insert(g.tick, smp);
+    }
+
+    /// The match is at another time now.
+    pub fn history_at(&mut self, m: &Match, g: &Game) {
+        if !self.history.go(g.tick) {
+            let old = std::mem::take(&mut self.history);
+            self.history = History { all: old.all, start: old.start, ..History::of_match(m, g) };
+        }
     }
 
     /// The chart of page `c`/`mode` for the shown players (index, colour):
@@ -331,6 +363,34 @@ mod tests {
         assert_eq!(History::from_bytes(&kept, 300 * MINUTE), None);
         assert_eq!(History::from_bytes(&kept[..kept.len() / 2], 100 * MINUTE + 7), None);
         assert_eq!(History::from_bytes(&[], 5), None);
+    }
+
+    /// Back in the match, also in one that goes on from a savegame.
+    #[test]
+    fn back_in_time() {
+        let record = |h: &mut History, n: u32| {
+            h.push(&minute(n));
+            h.last_tick = Some(n * MINUTE);
+            h.all.insert(n * MINUTE, minute(n));
+        };
+        let upto = |n: u32| {
+            let mut h = History::default();
+            (0..=n).for_each(|n| record(&mut h, n));
+            h
+        };
+        let mut h = upto(90);
+        assert!(h.go(40 * MINUTE + 5));
+        assert_eq!((&h.rings, h.last_tick), (&upto(40).rings, Some(40 * MINUTE + 5)));
+        // (the other way is still there)
+        assert!(h.go(90 * MINUTE));
+        assert_eq!(h.rings, upto(90).rings);
+
+        let mut saved = History::from_bytes(&upto(30).to_bytes(), 30 * MINUTE).unwrap();
+        saved.start = Some((30 * MINUTE, saved.rings.clone()));
+        (31..=50).for_each(|n| record(&mut saved, n));
+        assert!(saved.go(45 * MINUTE));
+        assert_eq!(saved.rings, upto(45).rings);
+        assert!(!saved.go(20 * MINUTE), "nothing is known of the time before the savegame");
     }
 
     /// An old savegame has no curves: the match tells what it knows.

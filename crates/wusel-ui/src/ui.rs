@@ -10,7 +10,7 @@ use crate::{
     geom::{DIRS, Dir, Rect},
     node::*,
     packed::Picture,
-    page::{Body, EMPTY, Page, Told},
+    page::{BACK, Body, EMPTY, Page, Rank, Told},
     scene::{self, Cover, Drawn, Point, Scene},
     paint::{Asks, Held, Here, Painted, Painter, Typed, token_reach},
     parts::{self, Part},
@@ -26,6 +26,7 @@ use wusel_input::{
     action::{Action, Context},
     bindings::Heard,
     draw::Image,
+    entry::{self, Entry, Field},
     hints::Hints,
     input::{Input, Out, View},
     mapper::{Act, Phase},
@@ -89,8 +90,8 @@ pub enum What {
     /// … and that it is finished. After `Undone` it is as before.
     Done,
     Undone,
-    /// The phone's own keyboard is wanted, or not any more.
-    Keyboard(bool),
+    /// Nobody types any more, but nothing is finished: they put the phone's keyboard away.
+    Left,
     /// "Back", and nothing on the page takes it.
     Back,
     /// Any other action.
@@ -280,10 +281,15 @@ struct Edit {
     before: String,
     most: usize,
     secret: bool,
+    /// Our own letters are there for it …
     board: bool,
+    /// … or the system's.
+    system: bool,
     shift: bool,
     signs: bool,
     number: Option<Number>,
+    /// Which one since the beginning.
+    turn: u64,
 }
 
 /// The number of a slider while somebody types it. The page hears of it when it is finished.
@@ -439,8 +445,15 @@ pub struct Ui {
     pub pad_pointers: bool,
     /// How large they are, times the usual.
     pub pointer_size: f32,
-    /// The system shows a keyboard for fingers.
+    /// The system has a keyboard on the screen. Whoever has a controller in the hand still gets
+    /// ours, which it can press.
     pub system_keyboard: bool,
+    /// So many pixels at the lower edge of the screen are under that keyboard, and how far the pages
+    /// have gone up for it.
+    covered: f32,
+    lift: f32,
+    /// How often somebody has begun to type.
+    turns: u64,
     /// For the keyboard on the screen, as `de`; and the word on its last key.
     pub language: String,
     pub done_word: String,
@@ -510,7 +523,10 @@ impl Ui {
             pointers: false,
             pad_pointers: false,
             pointer_size: 1.0,
-            system_keyboard: false,
+            system_keyboard: entry::SYSTEM,
+            covered: 0.0,
+            lift: 0.0,
+            turns: 0,
             language: "en".into(),
             done_word: "OK".into(),
         };
@@ -936,7 +952,7 @@ impl Ui {
     /// Where the page shows the match in a frame (`node::live`): the application draws it in this
     /// size and says so with [`Ui::set_live`]. `None`: not on this page, or something lies over it.
     pub fn live_at(&self) -> Option<Rect> {
-        self.layers.last().filter(|l| l.sheet.is_none())?.live
+        Some(self.lifted_up(self.layers.last().filter(|l| l.sheet.is_none())?.live?))
     }
 
     /// The renderer has the match under the name `node::LIVE`, of this size, and so much of it can
@@ -1024,7 +1040,7 @@ impl Ui {
 
     /// Where something is on the screen now, on whatever lies uppermost.
     pub fn rect(&self, id: Id) -> Option<Rect> {
-        (0..self.layers.len()).rev().filter(|l| self.is_seen(*l)).find_map(|l| Some(self.target(l, self.layers[l].tree.find(id)?)))
+        (0..self.layers.len()).rev().filter(|l| self.is_seen(*l)).find_map(|l| Some(self.lifted_up(self.target(l, self.layers[l].tree.find(id)?))))
     }
 
     /// Everything in view that can be pressed on what lies uppermost, and where. Rows of a list
@@ -1038,7 +1054,7 @@ impl Ui {
             let mut take = |id: Id, r: Rect| {
                 let (x, y) = r.center();
                 if view.contains(x, y) {
-                    out.push((id, r));
+                    out.push((id, self.lifted_up(r)));
                 }
             };
             match &it.node.kind {
@@ -1050,6 +1066,13 @@ impl Ui {
             }
         }
         out
+    }
+
+    /// The fields of what lies uppermost, also those further down.
+    pub fn fields(&self) -> Vec<Id> {
+        let Some(l) = (0..self.layers.len()).rev().find(|l| self.is_seen(*l)) else { return Vec::new() };
+        let all = self.layers[l].tree.items.iter().filter(|i| matches!(i.node.kind, Kind::Field { .. }) && i.can_focus());
+        all.map(|i| i.node.id).collect()
     }
 
     /// Where something of the interface is: plates and whatever can be used, the outermost only.
@@ -1064,7 +1087,7 @@ impl Ui {
             for (i, it) in self.layers[l].tree.items.iter().enumerate() {
                 if !it.gone && (it.node.plate.is_some() || it.can_focus()) {
                     let (dx, dy) = self.shift(l, i);
-                    let r = it.rect.shift(dx, dy).cut(&self.seen_in(l, i));
+                    let r = self.lifted_up(it.rect.shift(dx, dy).cut(&self.seen_in(l, i)));
                     if r.w > 0.0 && r.h > 0.0 && !out.iter().any(|o| o.cut(&r) == r) {
                         out.push(r);
                     }
@@ -2034,7 +2057,7 @@ impl Ui {
         let plots = self.layers[l].tree.items.iter().enumerate().filter(|(_, i)| is_pointed(&i.node.kind) && !i.off && !i.gone);
         plots.map(|(i, _)| {
             let (dx, dy) = self.shift(l, i);
-            self.face(l, i).shift(dx, dy).cut(&self.seen_in(l, i))
+            self.lifted_up(self.face(l, i).shift(dx, dy).cut(&self.seen_in(l, i)))
         }).collect()
     }
 
@@ -2416,7 +2439,7 @@ impl Ui {
     fn begin(&mut self, l: usize, seat: usize, field: Id, board: bool) {
         if let Some(e) = &mut self.seats[seat].edit {
             if e.id == field {
-                if board && !e.board {
+                if board && !e.board && !e.system {
                     e.board = true;
                     self.show_board(seat);
                 }
@@ -2435,8 +2458,10 @@ impl Ui {
             _ => return,
         };
         let mode = self.seats[seat].mode;
-        let system = self.system_keyboard && mode == Mode::Touch;
-        let board = !system && (board || matches!(mode, Mode::Pad | Mode::Touch));
+        // (our digits are larger than those above the letters of a phone)
+        let system = self.system_keyboard && mode != Mode::Pad && number.is_none();
+        let board = !system && (board || self.system_keyboard || matches!(mode, Mode::Pad | Mode::Touch));
+        self.turns += 1;
         let chars: Vec<char> = text.chars().collect();
         let shift = chars.is_empty() && number.is_none();
         self.seats[seat].edit = Some(Edit {
@@ -2448,15 +2473,18 @@ impl Ui {
             most,
             secret,
             board,
+            system,
             shift,
             signs: false,
             number,
+            turn: self.turns,
         });
         self.set_here(l, seat, Spot { id: field, index: 0 });
         self.seats[seat].shown |= matches!(mode, Mode::Pad | Mode::Keys);
         self.sound(seat, |s| &s.press);
         if system {
-            self.event(l, seat, Spot { id: field, index: 0 }, What::Keyboard(true));
+            // (then it is this window's part that goes up)
+            self.reveal(l, Spot { id: field, index: 0 });
         }
         if board {
             self.show_board(seat);
@@ -2513,10 +2541,13 @@ impl Ui {
         if e.text.len() == before {
             return self.sound(seat, |s| &s.refused);
         }
+        let system = e.system;
         if e.board && shifted {
             self.show_board(seat);
         }
-        self.sound(seat, |s| &s.key);
+        if !system {
+            self.sound(seat, |s| &s.key);
+        }
         self.typed(seat);
     }
 
@@ -2543,7 +2574,9 @@ impl Ui {
                 if e.caret > 0 {
                     e.caret -= 1;
                     e.text.remove(e.caret);
-                    self.sound(seat, |s| &s.key);
+                    if !e.system {
+                        self.sound(seat, |s| &s.key);
+                    }
                     return self.typed(seat);
                 }
             }
@@ -2600,9 +2633,6 @@ impl Ui {
                     Some(n) => n.read(&text).filter(|_| text != e.before).map(What::Slide),
                 };
                 self.events.extend(what.map(|what| Event { seat: s, page: e.page, id: e.id, index: 0, what }));
-                if self.system_keyboard && self.seats[s].mode == Mode::Touch {
-                    self.events.push(Event { seat: s, page: e.page, id: e.id, index: 0, what: What::Keyboard(false) });
-                }
                 self.stir();
             }
         }
@@ -2621,6 +2651,23 @@ impl Ui {
         }
     }
 
+    /// What the keyboard of the system says besides letters.
+    fn entry(&mut self, seat: usize, what: Entry) {
+        match (&mut self.seats[seat].edit, what) {
+            (Some(e), Entry::End) => e.caret = e.text.len(),
+            (_, Entry::Erase) => self.press_key(seat, Do::Delete),
+            (_, Entry::Done) => self.finish_typing(Some(seat)),
+            (_, Entry::Closed) => {
+                if let Some(e) = self.seats[seat].edit.take() {
+                    self.close(BOARD.at(seat));
+                    self.events.push(Event { seat, page: e.page, id: e.id, index: 0, what: What::Left });
+                    self.stir();
+                }
+            }
+            (None, Entry::End) => {}
+        }
+    }
+
     /// Somebody begins to type in a field without having pressed it.
     pub fn type_in(&mut self, seat: usize, field: impl Into<Id>) {
         if let Some(l) = self.layer_of(seat) {
@@ -2629,9 +2676,92 @@ impl Ui {
         }
     }
 
-    /// Somebody types who has no keys on the screen for it: a phone shows its keyboard.
-    pub fn wants_keyboard(&self) -> bool {
-        self.seats.iter().any(|s| s.edit.as_ref().is_some_and(|e| !e.board))
+    /// The field that somebody types in without our keys on the screen: where the system has a keyboard
+    /// there, it is for this one. The pages keep it free themselves.
+    pub fn wanted_entry(&self) -> Option<Field> {
+        let e = self.seats.iter().find_map(|s| s.edit.as_ref().filter(|e| !e.board && e.number.is_none()))?;
+        let code = |l: &Layer| matches!(&l.source, Source::Page(p) if p.codes.contains(&e.id));
+        let kind = match e.secret {
+            true => entry::Kind::Secret,
+            _ if self.layers.iter().any(|l| l.id == e.page && code(l)) => entry::Kind::Code,
+            _ => entry::Kind::Words,
+        };
+        Some(Field { id: e.id.at(e.turn as usize).0, text: e.text.iter().collect(), most: e.most, kind, at: None })
+    }
+
+    /// So many pixels at the lower edge of the screen are under the keyboard of the system. The pages
+    /// go up as far as it takes to see the field somebody types in, what it is called, and the
+    /// button that goes on from there.
+    pub fn covered(&mut self, pixels: f32) {
+        self.covered = pixels.clamp(0.0, self.m.screen.h);
+    }
+
+    /// How far the pages have to be up now.
+    fn needed(&self) -> f32 {
+        if self.covered <= 0.0 {
+            return 0.0;
+        }
+        let Some(e) = self.seats.iter().find_map(|s| s.edit.as_ref().filter(|e| !e.board)) else { return 0.0 };
+        let there = || {
+            let l = self.layers.iter().position(|l| l.id == e.page)?;
+            Some((l, self.layers[l].tree.find(e.id)?))
+        };
+        let Some((l, field)) = there() else { return self.lift };
+        let layer = &self.layers[l];
+        let seen = |i: usize| {
+            let (dx, dy) = self.shift(l, i);
+            let r = layer.tree.items[i].rect.shift(dx, dy).cut(&self.seen_in(l, i));
+            (r.w > 0.0 && r.h > 0.0).then_some(r)
+        };
+        // (somebody moved it out of sight)
+        let Some(at) = seen(field) else { return self.lift };
+        let all = || layer.tree.items.iter().enumerate().filter(|(_, i)| !i.gone);
+        let label = all()
+            .filter(|(_, i)| matches!(&i.node.kind, Kind::Text(t) if !t.text.is_empty()))
+            .filter_map(|(i, _)| seen(i))
+            .filter(|r| r.bottom() <= at.y + 1.0 && r.bottom() > at.y - 1.5 * self.m.target && r.x < at.right() && r.right() > at.x)
+            .max_by(|a, b| a.bottom().total_cmp(&b.bottom()));
+        let named = |id: Id| match &layer.source {
+            Source::Page(p) => p.parts.iter().any(|p| matches!(&p.body, Body::Items(all) if all.items.iter().any(|i| i.id == id && i.rank == Rank::Main))),
+            Source::Made(_) => false,
+        };
+        let far = |r: &Rect| (r.center().1 - at.center().1).abs();
+        // (some looks draw the way back as large as that, but it does not finish anything)
+        let button = all()
+            .filter(|(_, i)| i.node.id != BACK && (i.node.plate == Some(Plate::Main) || (!i.node.id.is_none() && named(i.node.id))))
+            .filter_map(|(i, _)| seen(i))
+            .min_by(|a, b| far(a).total_cmp(&far(b)));
+        let row = seen(layer.tree.items[field].target);
+        // (where there is not enough room for all of that, the button counts more than a title above)
+        let all: Vec<[f32; 2]> = [Some(at), row, button, label].into_iter().flatten().map(|r| [r.y, r.bottom()]).collect();
+        entry::lift(&all, self.m.gap, self.m.area.y, self.m.screen.h - self.covered)
+    }
+
+    /// Nothing moves away under a finger.
+    fn is_held(&self) -> bool {
+        self.seats.iter().any(|s| s.used && (s.finger || s.press.is_some_and(|p| !p.keys)))
+    }
+
+    /// The pages go up or down; `true`: they are not there yet.
+    fn go_up(&mut self, dt: f32) -> bool {
+        let to = self.needed();
+        if self.lift == to || self.is_held() {
+            return false;
+        }
+        let near = self.lift + (to - self.lift) * (1.0 - (-18.0 * dt).exp());
+        let new = if self.calm || (to - near).abs() < 1.0 { to } else { near };
+        // (a mouse stays where it is)
+        for s in self.seats.iter_mut().filter(|s| s.pointer != (0.0, 0.0)) {
+            s.pointer.1 += new - self.lift;
+        }
+        self.lift = new;
+        self.fresh = true;
+        new != to
+    }
+
+    /// From where the page has something to where it is on the screen.
+    fn lifted_up(&self, r: Rect) -> Rect {
+        r.shift(0.0, -self.lift)
     }
 
     /// Who types now, and what.
@@ -2787,9 +2917,10 @@ impl Ui {
             Out::Pointer { x, y, .. } => {
                 self.last = seat;
                 self.ready_for(seat);
-                self.pointed(seat, *x, *y);
+                self.pointed(seat, *x, *y + self.lift);
             }
             Out::Text(t) => self.insert(seat, t),
+            Out::Entry(e) => self.entry(seat, *e),
             Out::Act(a) => {
                 self.last = seat;
                 self.ready_for(seat);
@@ -3032,7 +3163,7 @@ impl Ui {
             self.art.files.change(files::Change::Remove(pic));
         }
         self.ready_all();
-        let mut again = false;
+        let mut again = self.go_up(self.dt);
         for l in 0..self.layers.len() {
             if self.is_seen(l) {
                 again |= self.pass(l, dt);
@@ -3100,6 +3231,7 @@ impl Ui {
         let near = if self.calm { 0.0 } else { f64::from(self.th.quick) } + 0.05;
         let now = self.fresh
             || self.moves
+            || ((self.covered > 0.0 || self.lift > 0.0) && !self.is_held() && self.needed() != self.lift)
             || self.leaving.is_some()
             || !self.notes.is_empty()
             || self.art.files.busy()
@@ -3583,6 +3715,8 @@ impl Ui {
         self.lively = false;
         let screen = self.m.screen;
         let skin = self.skin.clone();
+        // (what is behind the pages stays)
+        let up = State { dy: -self.lift, ..State::default() };
         let base = self.layers.iter().rposition(|l| l.sheet.is_none());
         let mut new = base.map(|b| self.backdrop(&self.layers[b]));
         // until it is read, what was there before stays
@@ -3607,8 +3741,10 @@ impl Ui {
                 self.behind(b, if *b == was { 1.0 } else { t }, base);
             }
             if t < 1.0 {
+                self.out.push(up);
                 self.out.push(skin.motion(c.go, t, true, c.back, screen));
                 self.out.append(&old.list);
+                self.out.pop();
                 self.out.pop();
             }
         } else if let Some(b) = &new {
@@ -3637,25 +3773,29 @@ impl Ui {
                 let dim = faded(self.th.dim, state.alpha);
                 self.out.fill(screen, 0.0, dim);
             }
+            self.out.push(up);
             self.out.push(state);
             let list = std::mem::take(&mut self.layers[l].list);
             self.out.append(&list);
-            if l + 1 == self.layers.len() && state == State::default() {
+            if l + 1 == self.layers.len() && state == State::default() && self.lift == 0.0 {
                 self.out.places.clone_from(&list.places);
             }
             self.layers[l].list = list;
             self.out.pop();
+            self.out.pop();
         }
         self.out.hour = self.hour;
-        let (at, on) = (self.focused(self.last), self.layer_of(self.last));
+        let (at, on) = (self.focused(self.last).filter(|_| self.lift == 0.0), self.layer_of(self.last));
         self.out.focus = at.and_then(|s| Some((s.id, self.spot_rect(on?, s)?)));
         self.leaving = leaving.filter(|(_, c)| self.part_of(c) < 1.0);
         if let Some(l) = base.filter(|_| self.th.marker.side != "none") {
             let mut all = Vec::new();
             self.walkers(self.layer_of(self.last).filter(|x| *x >= l).unwrap_or(l), None, &mut all);
+            self.out.push(up);
             for (d, tint) in all {
                 self.sprite(&d, d.at, tint, None);
             }
+            self.out.pop();
         }
         self.tipped.clone_from(&tip);
         if let Some((text, mut r)) = tip {
@@ -3700,7 +3840,9 @@ impl Ui {
                 }
                 Rect::new(across(best.0), down(best.1), w, h)
             };
+            self.out.push(up);
             self.float(node, at, 1.0);
+            self.out.pop();
         }
         let mut y = self.m.px(20.0);
         for (text, since, until) in self.notes.iter().map(|n| (n.text.clone(), n.since, n.until)).collect::<Vec<_>>() {
@@ -3729,7 +3871,7 @@ impl Ui {
                     Mode::Touch => false,
                 };
                 if s.used && own && !s.finger {
-                    let (x, y) = s.pointer;
+                    let (x, y) = (s.pointer.0, s.pointer.1 - self.lift);
                     let pic = self.art.sign(Sign::Pointer, d);
                     let tint = if self.several() { self.th.seats[seat] } else { WHITE };
                     self.out.picture(pic, Rect::new(x - d * 0.15, y - d * 0.09, d, d), 0.0, tint);

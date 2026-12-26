@@ -382,6 +382,7 @@ pub fn s4(values: &[(String, i32)]) -> Tweaks {
         stone_mine: v("stone_mine") != 0,
         blow_counts: v("blow_counts") != 0,
         trade_both_ways: v("trade_both_ways") != 0,
+        sign_room: v("sign_room") as u8,
         small_repairs: v("small_repairs") != 0,
         sites_first: v("sites_first") != 0,
         // (matches from before format 9 only)
@@ -435,6 +436,7 @@ pub fn of_s4(t: &Tweaks) -> Values {
         ("stone_mine", t.stone_mine.into()),
         ("blow_counts", t.blow_counts.into()),
         ("trade_both_ways", t.trade_both_ways.into()),
+        ("sign_room", t.sign_room.into()),
         ("small_repairs", t.small_repairs.into()),
         ("sites_first", t.sites_first.into()),
         ("peaceful", (t.agreed.peace == u16::MAX).into()),

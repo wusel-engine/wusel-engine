@@ -566,3 +566,48 @@ fn the_ring_by_controller() {
     assert_eq!(desk.table.place(0).me.selection.movables().len(), soldiers(&desk).len(), "they stay selected");
     assert_eq!(desk.refused, 0);
 }
+
+/// Chat with a finger: the keyboard that a phone has itself, none of our letters.
+#[test]
+fn a_word_with_the_keyboard_of_the_system() {
+    use wusel_input::{
+        device::{EventKind, KEYBOARD},
+        entry::{Entry, pieces},
+    };
+    let Some(mut desk) = desk(&[Some(0)], Options::recommended(), (2400, 1080)) else { return };
+    desk.table.uses_system_keyboard(true);
+    desk.table.input.set_phone(true);
+    desk.table.mode(Time { network: true, chat: true, ..Time::default() });
+    // (with the first picture the views become those of a phone)
+    desk.frame();
+    desk.table.place_mut(0).ui.show(Page::Players);
+    desk.frame();
+    assert!(desk.table.entry().is_none());
+    desk.tap(desk.at_control(0, |a| *a == Act::Write));
+    assert_ne!(desk.table.place(0).ui.page(), Some(Page::Letters));
+    let f = desk.table.entry().expect("somebody writes");
+    let at = f.at.expect("the line is somewhere");
+    assert!(f.text.is_empty() && 540.0 < at[0] && at[0] < at[1] && at[1] < 1080.0, "{f:?}");
+    let write = |desk: &mut Desk, what: &str| {
+        pieces(what).into_iter().for_each(|e| desk.table.input.devices.window(KEYBOARD, e));
+        desk.frame();
+    };
+    // (a tap makes a sound too)
+    let said = |desk: &Desk| -> Vec<String> {
+        desk.outs.iter().filter_map(|o| if let Out::Say { text, .. } = o { Some(text.to_string()) } else { None }).collect()
+    };
+    let [end, erase, done] = [Entry::End, Entry::Erase, Entry::Done].map(Entry::mark);
+    write(&mut desk, "Schone");
+    write(&mut desk, &format!("{end}{erase}{erase}{erase}öne Grüße"));
+    desk.draw("chat-with-the-keyboard-of-the-system");
+    desk.table.input.devices.window(KEYBOARD, EventKind::Entry(Entry::Closed));
+    desk.frame();
+    assert!(desk.table.entry().is_none());
+    assert!(said(&desk).is_empty(), "not sent");
+    desk.tap(desk.at_control(0, |a| *a == Act::Write));
+    assert_eq!(desk.table.entry().map(|f| f.text).as_deref(), Some("Schöne Grüße"), "and not lost");
+    write(&mut desk, &done.to_string());
+    assert_eq!(said(&desk), ["Schöne Grüße"]);
+    desk.frame();
+    assert!(desk.table.entry().is_none());
+}
