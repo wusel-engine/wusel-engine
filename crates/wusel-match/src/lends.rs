@@ -22,13 +22,22 @@ pub fn join(on: bool) {
     OFF.store(!on, Ordering::Relaxed);
 }
 
-/// The copies that may lend something; none if the player does not want it.
+/// In a copy of ours that is to stand alone: texts of another edition, with the program that knows
+/// their names.
+pub const MORE: &str = "From another edition";
+
+/// The copies that may lend something; of others than the one in use none if the player does not
+/// want it.
 fn others(game: GameId) -> Vec<PathBuf> {
+    let own = folder(game).map(|f| f.join(MORE)).filter(|f| game == GameId::S4 && f.is_dir());
+    let off = OFF.load(Ordering::Relaxed);
+    real_others(game).into_iter().filter(|_| !off).chain(own).collect()
+}
+
+/// Whether they are read or not.
+fn real_others(game: GameId) -> Vec<PathBuf> {
     // (Widelands is one whole; of Settlers I every copy has the same)
-    if OFF.load(Ordering::Relaxed) || matches!(game, GameId::S1 | GameId::Wl) {
-        return Vec::new();
-    }
-    folders(game).into_iter().skip(1).collect()
+    if matches!(game, GameId::S1 | GameId::Wl) { Vec::new() } else { folders(game).into_iter().skip(1).collect() }
 }
 
 /// Folders with a game's maps for free play, and whether they are for the player's own.
@@ -278,12 +287,45 @@ pub struct Files {
     pub to: PathBuf,
 }
 
-/// What a copy of the one in use would lack. Texts are not in it: their numbers fit only the
-/// program of their own edition.
+/// What a copy of the one in use would lack.
 pub fn files(game: GameId) -> Vec<Files> {
-    match (folder(game), others(game)) {
-        (Some(used), others) if !others.is_empty() => files_of(game, &used, &others),
-        _ => Vec::new(),
+    folder(game).map_or_else(Vec::new, |used| files_for(game, &used))
+}
+
+/// What this copy lacks and any other one has.
+pub fn files_for(game: GameId, copy: &Path) -> Vec<Files> {
+    let mut others = folder(game).into_iter().chain(real_others(game)).collect::<Vec<_>>();
+    others.retain(|o| o != copy && !matches!(game, GameId::S1 | GameId::Wl));
+    if others.is_empty() {
+        return Vec::new();
+    }
+    if game == GameId::S4 {
+        // (what lies in an archive is there, too)
+        install::prepare_archives(copy);
+    }
+    files_of(game, copy, &others)
+}
+
+/// What it is, for people.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Kind {
+    Maps,
+    Films,
+    Sounds,
+    Pictures,
+    Texts,
+}
+
+impl Files {
+    pub fn kind(&self) -> Kind {
+        let first = self.to.iter().next().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+        match first.as_str() {
+            "" | "snd" | "theme" => Kind::Sounds,
+            "gfx" => Kind::Pictures,
+            "video" | "videoen" | "videofr" => Kind::Films,
+            _ if self.to.starts_with(MORE) => Kind::Texts,
+            _ => Kind::Maps,
+        }
     }
 }
 
@@ -299,6 +341,7 @@ fn files_of(game: GameId, used: &Path, others: &[PathBuf]) -> Vec<Files> {
                 out.push(Files { names: names_in(&from), from, to: name.into() });
             }
         }
+        others.iter().for_each(|o| parts_of_4(used, o, &mut out));
     }
     for m in maps_of(game, used, others) {
         let Some((from, name)) = m.path.parent().zip(m.path.file_name()) else { continue };
@@ -311,6 +354,35 @@ fn files_of(game: GameId, used: &Path, others: &[PathBuf]) -> Vec<Files> {
     }
     out.retain(|f| !f.names.is_empty());
     out
+}
+
+/// Missions, music, voices and pictures of Settlers IV that only another edition has: whole files
+/// with a name that this one does not know. Never what the rules go by (`GameData`, `Config`).
+fn parts_of_4(used: &Path, other: &Path, out: &mut Vec<Files>) {
+    const PLACES: [&str; 5] = ["Map/Campaign", "Snd", "Snd/Campaign", "Snd/CampaignEN", "Gfx"];
+    let mut add = |from: PathBuf, to: PathBuf, mut names: Vec<PathBuf>| {
+        names.retain(|n| from.join(n).is_file() && !out.iter().any(|f| f.to == to && f.names.contains(n)));
+        if !names.is_empty() {
+            out.push(Files { from, names, to });
+        }
+    };
+    for place in PLACES {
+        let Some(from) = at(other, place) else { continue };
+        let own = at(used, place).unwrap_or_else(|| used.join(place));
+        let there = |n: &Path| entry(&own, |o| n.to_str().is_some_and(|n| o.eq_ignore_ascii_case(n))).is_some() || install::resolve(&own.join(n)).is_file();
+        let names = names_in(&from).into_iter().filter(|n| !there(n)).collect();
+        add(from, own.strip_prefix(used).unwrap_or(Path::new(place)).to_path_buf(), names);
+    }
+    // (texts are numbered as in the program of their own edition, so that comes along)
+    let known = |n: &Path| n.to_str().and_then(|n| n.to_lowercase().strip_prefix("s4_texts.dat")?.parse().ok()).is_some_and(|number| text_file(used, number).is_none() && text_file(&used.join(MORE), number).is_none());
+    let texts: Vec<PathBuf> = at(other, "Txt").map(|f| names_in(&f)).unwrap_or_default().into_iter().filter(|n| known(n)).collect();
+    let program = install::exe_path(other).and_then(|p| Some((p.parent()?.to_path_buf(), PathBuf::from(p.file_name()?))));
+    if let (false, Some(from), Some((home, program))) = (texts.is_empty(), at(other, "Txt"), program) {
+        add(from, Path::new(MORE).join("Txt"), texts);
+        if install::exe_path(&used.join(MORE)).is_none() {
+            add(home, MORE.into(), vec![program]);
+        }
+    }
 }
 
 fn names_in(folder: &Path) -> Vec<PathBuf> {
@@ -377,14 +449,53 @@ mod tests {
             ("he/Map/User/b.map", b"b of the other one"),
             ("he/Txt/s4_texts.dat1", b"x"),
             ("he/Txt/s4_texts.dat2", b"x"),
+            ("he/S4_Main.exe", b"x"),
+            ("gold/Txt/S4_TEXTS.DAT1", b"x"),
+            ("gold/Map/Campaign/Roman01.map", b"x"),
+            ("he/Map/Campaign/roman01.map", b"x"),
+            ("he/Map/Campaign/MCD2_roman1.map", b"x"),
+            ("gold/Snd/0.snd", b"x"),
+            ("he/Snd/0.snd", b"longer"),
+            ("he/Snd/Trojans_settle_03.mp3", b"x"),
+            ("he/Snd/CampaignEN/dark01.mp3", b"x"),
+            ("gold/Gfx/1.gfx", b"x"),
+            ("he/Gfx/40.gfx", b"x"),
+            ("he/GameData/SettlerValuesMP.xml", b"x"),
         ]);
         let (gold, he) = (dir.join("gold"), dir.join("he"));
         let of = |used: &Path, other: &Path, number| lent_by(GameId::S4, used, vec![other.into()], number).remove(0).1;
         assert_eq!(of(&gold, &he, 2), Lent { films: true, texts: true, maps: 1, music: false });
+        assert_eq!(of(&gold, &he, 1).texts, false);
         assert_eq!(of(&he, &gold, 2), Lent { maps: 1, ..Lent::default() });
         // nobody has it in Polish: English films, no texts
         assert_eq!(of(&gold, &he, 5), Lent { films: true, maps: 1, ..Lent::default() });
-        assert_eq!(shown(&he, &files_of(GameId::S4, &gold, &[he.clone()])), ["VideoEN/Vorintro_US.bik > VideoEN/Vorintro_US.bik", "VideoFR/S4.bik > VideoFR/S4.bik", "Map/User/b.map > Map/User/b.map"]);
+        let lacks = files_of(GameId::S4, &gold, &[he.clone()]);
+        let mut names = shown(&he, &lacks);
+        names.sort();
+        assert_eq!(names, [
+            "Gfx/40.gfx > Gfx/40.gfx",
+            "Map/Campaign/MCD2_roman1.map > Map/Campaign/MCD2_roman1.map",
+            "Map/User/b.map > Map/User/b.map",
+            "S4_Main.exe > From another edition/S4_Main.exe",
+            "Snd/CampaignEN/dark01.mp3 > Snd/CampaignEN/dark01.mp3",
+            "Snd/Trojans_settle_03.mp3 > Snd/Trojans_settle_03.mp3",
+            "Txt/s4_texts.dat2 > From another edition/Txt/s4_texts.dat2",
+            "VideoEN/Vorintro_US.bik > VideoEN/Vorintro_US.bik",
+            "VideoFR/S4.bik > VideoFR/S4.bik",
+        ]);
+        let mut kinds: Vec<Kind> = lacks.iter().map(Files::kind).collect();
+        kinds.sort();
+        kinds.dedup();
+        assert_eq!(kinds, [Kind::Maps, Kind::Films, Kind::Sounds, Kind::Pictures, Kind::Texts]);
+        // once it has them it lacks nothing, and its texts are read from there
+        for f in &lacks {
+            for n in &f.names {
+                std::fs::create_dir_all(gold.join(&f.to)).unwrap();
+                std::fs::copy(f.from.join(n), gold.join(&f.to).join(n)).unwrap();
+            }
+        }
+        assert_eq!(files_of(GameId::S4, &gold, &[he.clone()]), []);
+        assert_eq!(texts_from(&gold, &[gold.join(MORE)], 2), Some(gold.join(MORE)));
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

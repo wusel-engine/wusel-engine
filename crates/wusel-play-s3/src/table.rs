@@ -1330,25 +1330,32 @@ impl Table {
             self.arrange();
         }
         self.take_looks(false);
-        self.worlds(gpu, target, state, others);
-        if self.shared.bare {
-            return self.go_on_rehearsing(gpu, state);
+        let all = self.worlds(gpu, target, state, others);
+        if !self.shared.bare && !all {
+            self.interfaces(gpu, state);
+            let mut encoder = gpu.device.create_command_encoder(&Default::default());
+            self.renderer.draw(&mut pass(&mut encoder, target, wgpu::LoadOp::Load));
+            gpu.queue.submit([encoder.finish()]);
         }
+        self.go_on_rehearsing(gpu, state);
+    }
+
+    /// Prepares the interfaces of all seats.
+    fn interfaces(&mut self, gpu: &Gpu, state: &State) {
         self.renderer.begin();
         for i in 0..self.places.len() {
             self.interface(gpu, state, i);
         }
         self.renderer.prepare(&gpu.device, &gpu.queue, self.size.0, self.size.1);
-        let mut encoder = gpu.device.create_command_encoder(&Default::default());
-        self.renderer.draw(&mut pass(&mut encoder, target, wgpu::LoadOp::Load));
-        gpu.queue.submit([encoder.finish()]);
-        self.go_on_rehearsing(gpu, state);
     }
 
     /// The worlds of all seats' views. A view on the graphics card can hold one
     /// picture until it is sent, so people who play the same player wait for
     /// the next round; all others share one.
-    fn worlds(&mut self, gpu: &Gpu, target: &wgpu::TextureView, state: &State, others: &[&dyn Other]) {
+    ///
+    /// Returns whether the interfaces are painted, too: on phones and tablets each pass over the
+    /// whole screen takes milliseconds, so the last one of the worlds goes on with them.
+    fn worlds(&mut self, gpu: &Gpu, target: &wgpu::TextureView, state: &State, others: &[&dyn Other]) -> bool {
         let mut waiting: Vec<usize> = (0..self.places.len()).collect();
         // (what is around the own part belongs to others)
         let mut load = if self.area.is_some() { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(wgpu::Color::BLACK) };
@@ -1361,6 +1368,10 @@ impl Table {
             for &i in &round {
                 self.world(state, i);
             }
+            let goes_on = later.is_empty() && !self.shared.bare && !self.sharpen.is_on();
+            if goes_on {
+                self.interfaces(gpu, state);
+            }
             let mut encoder = gpu.device.create_command_encoder(&Default::default());
             {
                 let mut pass = pass(&mut encoder, &land, load);
@@ -1368,14 +1379,22 @@ impl Table {
                     let place = &self.places[i];
                     paint(&mut pass, &self.shared.viewers[place.me.viewer].view, place.area, self.size, others.get(i).copied());
                 }
+                if goes_on {
+                    whole(&mut pass, &land);
+                    self.renderer.draw(&mut pass);
+                }
             }
             gpu.queue.submit([encoder.finish()]);
+            if goes_on {
+                return true;
+            }
             load = wgpu::LoadOp::Load;
             waiting = later;
         }
         let parts = self.places.iter().map(|p| [p.area.x, p.area.y, p.area.w, p.area.h]);
         let zoom = self.places.iter().map(|p| p.me.eye.zoom).fold(1.0, f32::max);
         self.sharpen.put(gpu, target, first, parts, zoom);
+        false
     }
 
     /// Makes sure that the view of a seat holds the seat's own picture.
@@ -1573,6 +1592,13 @@ impl Table {
 const TALLY: &str = "made ";
 
 /// The next building of the same kind, in the order they were built.
+/// After a part of the target: all of it again.
+fn whole(pass: &mut wgpu::RenderPass, target: &wgpu::TextureView) {
+    let (w, h) = (target.texture().width(), target.texture().height());
+    pass.set_viewport(0.0, 0.0, w as f32, h as f32, 0.0, 1.0);
+    pass.set_scissor_rect(0, 0, w, h);
+}
+
 fn pass<'a>(
     encoder: &'a mut wgpu::CommandEncoder,
     target: &wgpu::TextureView,

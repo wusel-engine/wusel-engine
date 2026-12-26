@@ -31,6 +31,8 @@ pub enum Order {
     Reset(Vec<String>),
     /// What is in this folder comes back.
     Back(String),
+    /// What is made again by itself goes.
+    Clear,
 }
 
 /// What a folder has, written before the first file moves.
@@ -150,6 +152,12 @@ impl Homes {
     fn carry_out(&self, order: &Order, when: i64) -> Result<()> {
         match order {
             Order::Reset(parts) => self.put_aside(parts, when).map(|f| log::info!("as on the first day: {parts:?} went to {f:?}")),
+            Order::Clear => {
+                for folder in crate::whereabouts::CACHES {
+                    _ = std::fs::remove_dir_all(self.own.join(folder)).inspect_err(|e| log::debug!("{folder}: {e}"));
+                }
+                Ok(())
+            }
             Order::Back(name) => self.bring_back(name, when).map(|()| log::info!("{name} is back")),
         }
     }
