@@ -429,7 +429,12 @@ impl Back {
                         back.push(Step::Again(place, w.old, w.set));
                     }
                     step => {
-                        for c in step.orders(g, player) {
+                        let orders = step.orders(g, player);
+                        // (a site that goes gets no settings any more)
+                        if let (Step::Away(place), false) = (&step, orders.is_empty()) {
+                            self.waiting.retain(|w| w.place != *place);
+                        }
+                        for c in orders {
                             if let Some(step) = Step::of(g, player, &c) {
                                 add(&mut back, step);
                                 all.push(c);
