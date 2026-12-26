@@ -62,6 +62,11 @@ impl Ui {
         f32::from(self.map_size.size.0) / 2.0
     }
 
+    /// Where something of the original's panel is that is so far down.
+    pub(super) fn below_the_map(&self, y: f32) -> f32 {
+        if y < 210.0 { y } else { y + f32::from(self.map_size.size.more()) }
+    }
+
     /// The small map in the panel.
     pub fn map_shape(&self) -> Shape {
         Shape::panel(self.map_size.size.0.into())
