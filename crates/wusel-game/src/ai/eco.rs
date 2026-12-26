@@ -646,6 +646,8 @@ const SQUARES_PER_TICK: u32 = 4;
 const MINE_REACH: i32 = 10;
 const MINE_NEAR: i32 = 40;
 
+/// Sites for which it wants builders and diggers, two and one and a half for each.
+const MOST_MANNED: usize = 25;
 /// By then a sturdy computer player digs for coal and iron, however few stones it gets.
 const LATE: u32 = 9000;
 
@@ -1606,8 +1608,8 @@ impl EcoAi {
         let d = census.settlers(crate::ids::settler::DIGGER) as i32;
         let bl = census.settlers(crate::ids::settler::BUILDER) as i32;
         // (a grown one with many sites wants more hands for them)
-        let more = if pa.together(g) > 1 && !Self::few_people(g, player, pa) { census.sites().saturating_sub(6).min(15) as i32 } else { 0 };
-        let (all_d, all_b) = (10 + more / 2, 15 + more);
+        let sites = if pa.sturdy(g) && !Self::few_people(g, player, pa) { census.sites().min(MOST_MANNED) as i32 } else { 0 };
+        let (all_d, all_b) = ((sites * 3 / 2).max(10), (sites * 2).max(15));
         let (td, tb) = if toolsmith_working {
             let orders = g.players[player as usize - 1].tool_orders.clone();
             // (pioneers want shovels, too)
