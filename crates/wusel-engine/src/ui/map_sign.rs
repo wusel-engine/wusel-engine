@@ -7,8 +7,8 @@ use wusel_formats::guidat::GuiDat;
 
 /// A control that the game's files do not have.
 pub(super) const SIGN: u16 = 60_011;
-/// Between the button for the settings and the frame.
-const PLACE: [u16; 4] = [43, 9, 30, 30];
+/// In the middle between the two buttons at the left and the slanting frame of the small map.
+const PLACE: [u16; 4] = [43, 25, 30, 30];
 
 pub(super) fn add(dat: &mut GuiDat) {
     let nearest = tables::WINDOW_ZOOMS[2].0;

@@ -512,11 +512,9 @@ pub struct Ui {
     ai_names: Vec<String>,
     /// Owner-drawn lines of the open panels (rebuilt every update).
     extras: Vec<Extra>,
-    /// What is behind a "?", and the same with the pointer on it.
-    round: [Option<SpriteRef>; 2],
-    /// A "?" as large as a finger, with its size.
+    /// A "?" as large as a finger, with its size; and the same with the pointer on it.
     mark: [Option<(u32, SpriteRef)>; 2],
-    /// The one beside the small map.
+    /// The small one, on the panel.
     steel: [Option<SpriteRef>; 2],
     /// Trade building waiting for a map click on its destination.
     pub trade_pick: Option<Id>,
@@ -755,7 +753,6 @@ impl Ui {
             history: Default::default(),
             ai_names: load_ai_names(),
             extras: Vec::new(),
-            round: [None; 2],
             mark: [None; 2],
             steel: [None; 2],
             trade_pick: None,
