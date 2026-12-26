@@ -376,7 +376,7 @@ fn kept(off: (f32, f32), before: f32, now: f32) -> (f32, f32) {
 /// Do something that is done once.
 pub(crate) fn act(r: &mut Running, el: &ActiveEventLoop, action: Action) {
     let known = keys(r).clone();
-    if a == Action::Cancel && crate::home::aside::back(r) {
+    if action == Action::Cancel && crate::home::aside::back(r) {
         return;
     }
     let Some(sc) = r.scene.as_mut() else { return };
