@@ -119,7 +119,7 @@ pub struct List {
     pub seen: String,
 }
 
-const ROWS: [&str; 26] = [
+const ROWS: [&str; 27] = [
     "campaign:", "mission:", "map:", "item:", "room:", "friend:", "request:", "save:", "replay:", "preset:", "credit:",
     "honour:", "recent:", "subject:", "folder:", "mind:", "mode:", "news:", "source:", "copy:", "part:", "found:", "house:", "thing:", "look:", "plan:", "player:",
 ];
