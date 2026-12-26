@@ -547,7 +547,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                     p.run(3.5, size)?;
                     h.open("start");
                     let (m, me) = (p.on.session().running(), p.on.session().player());
-                    let names = table::names(p.on.session(), &[]);
+                    let names = table::names(p.on.session(), &table::people(p.on.session()));
                     let now = decided_now(super::window::standing(m, &names, &[me], false), me, house.first() == Some(&"won"));
                     h.menu.world.result = Some(Outcome { rewatch: true, ..now });
                     h.menu.world.ended = Some(Ended { mission: house.len() > 1, numbers: super::after::numbers(m, me) });
