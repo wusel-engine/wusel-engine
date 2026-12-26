@@ -101,6 +101,24 @@ fn property(name: &std::ffi::CStr) -> Option<String> {
     Some(String::from_utf8_lossy(value.get(..n)?).into_owned())
 }
 
+/// How much stack this thread has, to see in the log: whoever makes it here gives it 2 MB.
+fn stack() -> usize {
+    unsafe extern "C" {
+        fn pthread_self() -> usize;
+        fn pthread_getattr_np(thread: usize, attributes: *mut u64) -> i32;
+        fn pthread_attr_getstacksize(attributes: *const u64, size: *mut usize) -> i32;
+    }
+    // (more than the system's own takes)
+    let (mut attributes, mut size) = ([0; 16], 0);
+    // SAFETY: both only write into what they are given
+    unsafe {
+        if pthread_getattr_np(pthread_self(), attributes.as_mut_ptr()) == 0 {
+            pthread_attr_getstacksize(attributes.as_ptr(), &mut size);
+        }
+    }
+    size
+}
+
 /// Run the game in the activity of `app` (a platform's own `android_main`
 /// installs its `Platform` first, then calls this).
 pub fn main(app: AndroidApp) {
@@ -115,7 +133,7 @@ pub fn main(app: AndroidApp) {
             ),
     );
     crate::report::notes::begin(Box::new(notes), log::LevelFilter::Info);
-    log::info!("the program begins");
+    log::info!("the program begins, with {} KB of stack", stack() >> 10);
     crate::crash::install();
     let _ = APP.set(app.clone());
     // SAFETY: still single-threaded here.

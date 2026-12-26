@@ -1,4 +1,4 @@
-//! Crash reports: a crash (a panic, or a failure to start) is sent once,
+//! Crash reports: a crash (a panic, a program that falls over ([`crate::fallen`]), or a failure to start) is sent once,
 //! fire-and-forget, so it can be fixed. Players can switch this off in the
 //! settings (`crash_reports`); a build can leave it out entirely
 //! (`WUSEL_CRASH_URL` empty at compile time), and a platform can take the
@@ -18,6 +18,7 @@
 //! issues.
 
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::Duration;
 
 /// Where reports go. The build can set another URL, or none (empty).
@@ -44,6 +45,7 @@ pub fn install() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         previous(info);
+        PANICKED.store(true, Relaxed);
         let msg = info
             .payload()
             .downcast_ref::<&str>()
@@ -62,7 +64,18 @@ pub fn install() {
             &signature,
         );
     }));
+    crate::fallen::watch(|what| {
+        // (an abort is what a panic ends in, where nobody can catch it)
+        if PANICKED.load(Relaxed) && what.starts_with("abort") {
+            return;
+        }
+        crate::report::crashed::write(what);
+        send(&format!("crashed: {what}"), what, what);
+    });
 }
+
+/// There was a panic, and it is told.
+static PANICKED: AtomicBool = AtomicBool::new(false);
 
 /// Report a fault that is not a panic (the game could not start).
 pub fn report(what: &str, detail: &str) {

@@ -640,6 +640,7 @@
  "The Settlers IV: maps with scripts for Settlers United can be played: the words its plugin adds (`SU.…`) work here, too.": "《工人物语4》：现在可以游玩带有 Settlers United 脚本的地图：其插件添加的指令（`SU.…`）在这里同样有效。",
  "\"More maps\": about 1,330 maps for The Settlers IV from the collection of Settlers United can now be downloaded in the game, one by one or a whole group at once. They come straight from the collection on GitHub and then stand among your own maps.": "“更多地图”：现在可以在游戏中下载 Settlers United 合集里的约1330张《工人物语4》地图，可逐张下载，也可一次下载整个分组。地图直接来自 GitHub 上的合集，下载后就在你自己的地图里。",
  "Warpzone build: with crash reports switched off, none is sent any more.": "Warpzone 版本：关闭崩溃报告后，不再发送任何报告。",
+ "After an end without a word (a fault in a driver, say), the next start offers to send a report, as after any other crash.": "如果程序无声无息地关闭（例如因为驱动程序出错），下次启动时会像其他崩溃一样提示发送报告。",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "引擎内部的小修复和改进，这次没有新内容可看。",
  "Small fixes and improvements.": "小修复和改进。",
  "0.4.357": [

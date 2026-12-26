@@ -640,6 +640,7 @@
  "The Settlers IV: maps with scripts for Settlers United can be played: the words its plugin adds (`SU.…`) work here, too.": "The Settlers IV: los mapas con scripts para Settlers United se pueden jugar: las palabras que añade su complemento (`SU.…`) también funcionan aquí.",
  "\"More maps\": about 1,330 maps for The Settlers IV from the collection of Settlers United can now be downloaded in the game, one by one or a whole group at once. They come straight from the collection on GitHub and then stand among your own maps.": "«Más mapas»: ahora puedes descargar en el juego unos 1330 mapas para The Settlers IV de la colección de Settlers United, uno a uno o un grupo entero a la vez. Vienen directamente de la colección en GitHub y luego están entre tus propios mapas.",
  "Warpzone build: with crash reports switched off, none is sent any more.": "Versión de Warpzone: con los informes de fallos desactivados ya no se envía ninguno.",
+ "After an end without a word (a fault in a driver, say), the next start offers to send a report, as after any other crash.": "Si el programa se cierra sin decir nada (por ejemplo, por un fallo de un controlador), el siguiente inicio ofrece enviar un informe, como tras cualquier otro cierre inesperado.",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "Pequeñas correcciones y mejoras dentro del motor; esta vez no hay nada nuevo que ver.",
  "Small fixes and improvements.": "Pequeñas correcciones y mejoras.",
  "0.4.357": [
