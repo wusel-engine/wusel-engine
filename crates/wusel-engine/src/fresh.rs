@@ -243,8 +243,8 @@ pub fn run_again() {
     crate::android::restart();
     #[cfg(not(target_os = "android"))]
     {
-        let again = std::env::current_exe().and_then(|exe| {
-            let mut next = std::process::Command::new(exe).args(crate::releases::own_arguments(std::env::args().skip(1))).spawn()?;
+        let again = wusel_formats::home::program().and_then(|exe| {
+            let mut next = wusel_formats::home::command(&exe).args(crate::releases::own_arguments(std::env::args().skip(1))).spawn()?;
             // (a handheld goes back to its own menu when this program ends)
             if std::env::var_os("WUSEL_PORTMASTER").is_some() {
                 next.wait()?;

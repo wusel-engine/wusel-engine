@@ -350,6 +350,7 @@ impl Menu {
         add(true, "sources", None);
         add(can.minds, "minds", Some(Sign::Computer));
         add(!w.have().is_empty(), "chains", None);
+        add(self.has_book(), "book", None);
         add(!w.honours.is_empty(), "honours", Some(Sign::Star));
         // alone nobody needs to see who is here
         let alone = w.people.len() < 2 && !w.together();
@@ -449,6 +450,9 @@ impl Menu {
         support.push(self.small("controls", "controls", None));
         if !w.have().is_empty() {
             support.push(self.small("chains", "chains", None));
+        }
+        if self.has_book() {
+            support.push(self.small("book", "book", None));
         }
         if w.games.iter().any(|x| x.tag == tag(g) && x.intro) {
             support.push(self.small("intro", "intro", None));

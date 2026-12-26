@@ -26,3 +26,4 @@ wusel-share = { path = "../wusel-share" }
 
 [dev-dependencies]
 wusel-net = { path = "../wusel-net" }
+wusel-options = { path = "../wusel-options" }

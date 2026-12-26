@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.wusel_engine</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Wusel Engine</name>
+  <summary>The Settlers I to IV and Widelands in one program</summary>
+  <summary xml:lang="de">Die Siedler I bis IV und Widelands in einem Programm</summary>
+  <summary xml:lang="es">The Settlers I a IV y Widelands en un solo programa</summary>
+  <summary xml:lang="fr">The Settlers I à IV et Widelands dans un seul programme</summary>
+  <summary xml:lang="ru">The Settlers I–IV и Widelands в одной программе</summary>
+  <summary xml:lang="zh_CN">一个程序玩 The Settlers I 至 IV 和 Widelands</summary>
+  <developer id="io.github.wusel_engine">
+    <name>Wusel Engine contributors</name>
+  </developer>
+  <description>
+    <p>Every game as you remember it, or with their rules, graphics and interfaces mixed. Wusel Engine is written anew and runs at any resolution, alone or together with others.</p>
+    <p xml:lang="de">Jedes Spiel, wie du es kennst, oder Regeln, Grafik und Bedienung gemischt. Wusel Engine ist neu geschrieben und läuft in jeder Auflösung, allein oder mit anderen zusammen.</p>
+    <p>For The Settlers you need your own copies of the games: maps, graphics, sounds and texts are read from them. Widelands is free and can be loaded in the program.</p>
+    <p xml:lang="de">Für Die Siedler brauchst du deine eigenen Spiele: Karten, Grafik, Klänge und Texte werden daraus gelesen. Widelands ist frei und kann im Programm geladen werden.</p>
+    <p>This is a project of players. The makers of the games have nothing to do with it.</p>
+    <p xml:lang="de">Das ist ein Projekt von Spielern. Die Hersteller der Spiele haben damit nichts zu tun.</p>
+  </description>
+  <launchable type="desktop-id">io.github.wusel_engine.desktop</launchable>
+  <url type="homepage">https://wusel.warpzone.gg</url>
+  <url type="bugtracker">https://github.com/wusel-engine/wusel-engine/issues</url>
+  <url type="vcs-browser">https://github.com/wusel-engine/wusel-engine</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>One match with two games: Romans of Settlers II, Mayans of Settlers IV</caption>
+      <image>https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/two-games.jpg</image>
+    </screenshot>
+    <screenshot>
+      <caption>The campaigns of all games in one book</caption>
+      <image>https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/campaigns.jpg</image>
+    </screenshot>
+    <screenshot>
+      <caption>Four players on one screen</caption>
+      <image>https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/split-screen.jpg</image>
+    </screenshot>
+  </screenshots>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+    <control>gamepad</control>
+    <control>touch</control>
+  </supports>
+  <content_rating type="oars-1.1">
+    <content_attribute id="violence-cartoon">moderate</content_attribute>
+    <content_attribute id="social-chat">intense</content_attribute>
+  </content_rating>
+  <releases>
+    <release version="@VERSION@" date="@DATE@"/>
+  </releases>
+</component>

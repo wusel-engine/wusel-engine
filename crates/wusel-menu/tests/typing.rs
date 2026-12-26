@@ -128,6 +128,34 @@ fn a_question_with_a_field() {
     }
 }
 
+/// The name of a new savegame of the match below the page, with the button that saves it.
+#[test]
+fn the_name_of_a_match() {
+    for (look, screen) in LOOKS.into_iter().flat_map(|l| phones().map(|p| (l, p))) {
+        let mut d = desk(look, screen, World { bare: true, ..sample::full() });
+        d.menu.open_saving(&mut d.ui, false);
+        d.wait(0.5);
+        let at = d.at("save-name").expect("the field for the name");
+        d.tap_at(at, 0.0);
+        let entry = d.ui.wanted_entry().expect("the keyboard of the system");
+        assert_eq!((entry.kind, entry.most), (Kind::Words, 40), "{look}");
+        let free = screen.h / 2.0;
+        d.ui.covered(free);
+        d.wait(0.6);
+        for id in ["save-name", "save"] {
+            let r = d.ui.rect(id.into()).unwrap();
+            assert!(r.y >= 0.0 && r.bottom() <= free, "{look} {} x {}, {id}: {r:?}", screen.w, screen.h);
+        }
+        d.input.devices.window(KEYBOARD, EventKind::Text("ß".into()));
+        d.input.devices.window(KEYBOARD, EventKind::Entry(Entry::Done));
+        d.frame();
+        let at = d.at("save").unwrap();
+        d.tap_at(at, 0.0);
+        d.wait(0.3);
+        assert_eq!(d.asked(|o| matches!(o, wusel_menu::Out::SaveMatch(name) if name.ends_with('ß'))), 1, "{look}");
+    }
+}
+
 /// Codes are not corrected and not spelled with a capital, and a controller gets our letters.
 #[test]
 fn codes_and_controllers() {

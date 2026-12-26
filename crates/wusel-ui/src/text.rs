@@ -181,9 +181,32 @@ pub fn cells(c: char) -> usize {
     }
 }
 
+/// Fonts whose usual letters have been read, for whoever does that in a thread of its own:
+/// [`Fonts`] stay in one.
+pub struct Faces(Vec<(String, Option<Letters>)>);
+
+impl Faces {
+    pub fn read(all: Vec<(String, Cow<'static, [u8]>)>) -> Self {
+        Self(all.into_iter().map(|(name, bytes)| (name, Letters::new(bytes).inspect(Letters::usual))).collect())
+    }
+}
+
 impl Fonts {
+    /// Those that are not there yet.
+    pub fn take(&mut self, faces: Faces) {
+        for (name, font) in faces.0 {
+            if !self.has(&name) {
+                self.put(name, font);
+            }
+        }
+    }
+
     pub fn add(&mut self, name: &str, bytes: impl Into<Cow<'static, [u8]>>) {
-        self.faces.push(Face { name: name.into(), font: Rc::new(Letters::new(bytes.into())) });
+        self.put(name.into(), Letters::new(bytes.into()));
+    }
+
+    fn put(&mut self, name: String, font: Option<Letters>) {
+        self.faces.push(Face { name, font: Rc::new(font) });
         self.chains.clear();
         self.infos.clear();
         self.laid.clear();
@@ -634,6 +657,20 @@ mod tests {
         let units = f.units(text, false, s);
         let (lines, _) = cut(&units, w / s.size);
         lines.iter().map(|l| units[l.0..l.1].iter().map(|u| u.ch).collect()).collect()
+    }
+
+    /// A thread has read the usual letters; what is there already stays.
+    #[test]
+    fn letters_from_a_thread() {
+        let file = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/fonts/LiberationSans-Bold.ttf")).unwrap();
+        let of = |file: &[u8]| vec![("bold".to_string(), Cow::Owned(file.to_vec())), ("none".into(), Cow::Borrowed(&b"no font"[..]))];
+        let faces = |all| std::thread::spawn(|| Faces::read(all)).join().unwrap();
+        let mut f = Fonts::default();
+        f.take(faces(of(&file)));
+        let usual = f.letters();
+        assert!(usual > 100 && f.has("none") && !f.lacks('W') && f.lacks('木'));
+        f.take(faces(of(&file)));
+        assert_eq!((f.letters(), f.faces.len()), (usual, 2));
     }
 
     /// Whatever somebody writes stands there whole, in lines that are not too wide.

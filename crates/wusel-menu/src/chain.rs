@@ -240,9 +240,15 @@ pub(crate) struct Line {
 pub(crate) enum Bit {
     Head(Rc<str>),
     Text(Rc<str>),
+    /// One of several points.
+    Point(Rc<str>),
     Lines(Vec<Line>),
     /// A name and what stands for it.
     Pair(Rc<str>, Rc<str>),
+    /// A name and what is said about it, in as many words as it takes.
+    About(Rc<str>, Rc<str>),
+    /// Lines with long names that lead somewhere else.
+    Ways(Vec<Line>),
     /// What goes in and what comes out.
     Work { from: Vec<Line>, to: Vec<Line>, note: Rc<str> },
 }
@@ -274,7 +280,7 @@ fn line(l: &Line, w: f32, fine: bool) -> Node {
     let tight = fine || w < 1200.0;
     // (a tall figure is as wide as it is high: it would take the room of the words)
     let what = Mini { count: 0, tall: l.what.tall && !fine && w >= 1500.0, ..l.what.clone() };
-    let mut names = vec![label(if l.text.is_empty() { &l.what.name } else { &l.text }).lines(2)];
+    let mut names = vec![label(if l.text.is_empty() { &l.what.name } else { &l.text }).lines(3)];
     if !l.note.is_empty() {
         names.push(note(&l.note).lines(2));
     }
@@ -294,7 +300,7 @@ fn line(l: &Line, w: f32, fine: bool) -> Node {
 
 pub(crate) fn tale(t: &Tale, room: &Room) -> Node {
     let mut kids: Vec<Node> = Vec::new();
-    let mut names = vec![head(&t.name).lines(2)];
+    let mut names = vec![head(&t.name).lines(3)];
     if !t.note.is_empty() {
         // (a house may belong to four chains)
         names.push(note(&t.note).lines(4));
@@ -316,9 +322,12 @@ pub(crate) fn tale(t: &Tale, room: &Room) -> Node {
     let beside = |all: &[Line]| grid(if fine { 200.0 } else { 230.0 }, 3, each(all)).gap(4.0);
     for b in &t.bits {
         kids.push(match b {
-            Bit::Head(h) => note(h).tone(Tone::Accent),
+            Bit::Head(h) => note(h).lines(3).tone(Tone::Accent),
             Bit::Text(t) => text(t),
+            Bit::Point(t) => row(vec![text("•").width(Len::Units(12.0)), text(t).wide()]).gap(4.0).align(Align::Start, Align::Start),
             Bit::Lines(all) => beside(all),
+            Bit::Ways(all) => grid(if fine { 290.0 } else { 330.0 }, 3, each(all)).gap(4.0),
+            Bit::About(name, said) => column(vec![label(name).lines(2), text(said)]).gap(0.0),
             Bit::Pair(name, value) => row(vec![note(name).lines(3).width(Len::Fill(1.2)), label(value).lines(4).right().width(Len::Fill(1.0))]).gap(14.0),
             Bit::Work { from, to, note: n } => {
                 let mut sides = Vec::new();

@@ -16,7 +16,7 @@ pub fn name(c: &Computer) -> String {
         Some(a) => a.levels.get(usize::from(c.level).saturating_sub(1)).map(|l| level(l)),
         None => Some(c.level.to_string()),
     };
-    let details: Vec<String> = of_level.into_iter().chain((!c.cheats.is_empty()).then(|| tr!("ai-cheats"))).collect();
+    let details: Vec<String> = of_level.into_iter().chain(c.cheats.iter().any(|x| x.is_cheating()).then(|| tr!("ai-cheats"))).collect();
     if details.is_empty() { name } else { tr!("ai-with-level", name = name.as_str(), level = details.join(", ").as_str()) }
 }
 
@@ -44,12 +44,15 @@ mod tests {
 
     #[test]
     fn cheating_is_marked() {
+        // (it knows the map, as in the original: that is not called cheating)
         let own = name(&Computer::new(ai::S4_OWN, 2));
-        assert!(own.contains(&tr!("ai-level-normal")) && own.contains(&tr!("ai-cheats")), "{own}");
+        assert!(own.contains(&tr!("ai-level-normal")) && !own.contains(&tr!("ai-cheats")), "{own}");
         // only the host has this one
         let mut other = Computer { name: "Anna".into(), ..Computer::new("anna", 1) };
         assert!(name(&other).contains("Anna") && !name(&other).contains(&tr!("ai-cheats")));
-        other.cheats = vec![Cheat::Goods];
+        other.cheats = vec![Cheat::Sight, Cheat::Mines];
+        assert!(!name(&other).contains(&tr!("ai-cheats")));
+        other.cheats = vec![Cheat::Sight, Cheat::Goods];
         assert!(name(&other).contains(&tr!("ai-cheats")));
     }
 }

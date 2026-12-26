@@ -27,7 +27,7 @@ impl Menu {
                 games.sort();
                 games.dedup();
                 let by = if m.author.is_empty() { String::new() } else { self.tw("by", &[("name", &m.author)]) };
-                let cheats = if m.cheats.is_empty() { String::new() } else { self.t("cheats") };
+                let cheats = if m.cheats.iter().any(|c| c.1.is_cheating()) { self.t("cheats") } else { String::new() };
                 Item {
                     sign: Some(Sign::Computer),
                     badge: games.first().map_or("", |g| badge(tag(*g))).into(),
@@ -70,14 +70,14 @@ impl Menu {
         text.join("\n\n")
     }
 
-    /// Its cheats for a story: a heading and a line for each, or that it does
-    /// not cheat.
+    /// What it may do for a story: a heading and a line for each, or that it does not cheat.
     pub(crate) fn cheat_text(&self, cheats: &[Cheat]) -> String {
         if cheats.is_empty() {
             return plain(&self.t("cheats-not"));
         }
         let lines = self.cheat_lines(cheats).into_iter().map(|l| format!("• {}", plain(&l)));
-        std::iter::once(format!("*{}*", plain(&self.t("cheats-so")))).chain(lines).collect::<Vec<_>>().join("\n")
+        let head = if cheats.iter().any(|c| c.is_cheating()) { "cheats-so" } else { "cheats-but" };
+        std::iter::once(format!("*{}*", plain(&self.t(head)))).chain(lines).collect::<Vec<_>>().join("\n")
     }
 
     pub(crate) fn minds(&self) -> Page {
