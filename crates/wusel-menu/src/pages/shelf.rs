@@ -19,7 +19,7 @@ use std::{
 };
 use wusel_catalog::fold;
 use wusel_input::action::Action;
-use wusel_options::{BUILTIN, balances::{self, Balance}, former, in_order, originals, short_list, working};
+use wusel_options::{BUILTIN, VANILLA, balances::{self, Balance}, former, in_order, originals, short_list, working};
 use wusel_ui::{
     node::{Id, Sign},
     page::*,
@@ -62,7 +62,7 @@ pub(crate) struct Facts {
     /// Its place among the others.
     key: String,
     name: Arc<str>,
-    /// What it is: "Vanilla+ with 12 changes, 3 numbers of III".
+    /// What it is: "Classic with 12 changes, 3 numbers of III".
     line: Arc<str>,
     /// Name, author and groups, without accents.
     who: String,
@@ -81,6 +81,12 @@ pub(crate) struct Known {
     lines: HashMap<String, Arc<str>>,
 }
 
+/// The built-in preset that is exactly the original. A switch among the options stands for it
+/// (`Menu::be_strict`): in lists it is only where it counts or has a star, and one step further.
+pub(crate) fn is_strict(p: &Preset) -> bool {
+    p.built_in && p.id == BUILTIN[VANILLA]
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Which {
     #[default]
@@ -90,7 +96,7 @@ pub enum Which {
     Used,
     Own,
     Received,
-    /// Every version of the balances that others made.
+    /// Every version of the balances that others made, and the original.
     Versions,
     Deleted,
 }
@@ -121,7 +127,7 @@ impl Which {
             Which::Deleted => true,
             Which::All => !p.stays || p.mark.star,
             Which::BuiltIn => p.built_in && !p.stays,
-            Which::Versions => p.stays,
+            Which::Versions => p.stays || is_strict(p),
             Which::Starred => p.mark.star,
             Which::Used => p.mark.used > 0,
             Which::Own => !p.built_in && !p.mark.received,
@@ -284,6 +290,12 @@ impl Menu {
 
     // ---- which ones ----
 
+    /// For everything, or for the match that is arranged on the page where presets are chosen now.
+    fn counts(&self, p: &Preset) -> bool {
+        let rules = self.at.preset.rules && self.page() == "preset";
+        self.world.presets.get(self.world.preset).is_some_and(|x| x.id == p.id) || rules && self.rules_in_use() == p.id
+    }
+
     /// Those that `shown` and the words of a search leave.
     pub(crate) fn shelf(&self, shown: &Shown, text: &str) -> Vec<(&Preset, Arc<Facts>)> {
         let find = fold(text);
@@ -293,6 +305,7 @@ impl Menu {
         let mut all: Vec<(&Preset, Arc<Facts>)> = from
             .iter()
             // (a search goes through all of them)
+            .filter(|p| !words.is_empty() || !matches!(shown.which, Which::All | Which::BuiltIn) || !is_strict(p) || p.mark.star || self.counts(p))
             .filter(|p| (shown.which.has(p) || shown.which == Which::All && !words.is_empty()) && (shown.group.is_empty() || p.mark.groups.contains(&shown.group)))
             .filter(|p| shown.base == 0 || p.base + 1 == shown.base)
             .map(|p| (p, self.facts(p)))
@@ -388,8 +401,8 @@ impl Menu {
 
     // ---- the few that arrows go through ----
 
-    /// Numbers of presets: Vanilla, Recommended, the balances that are played, those with a star, and one of the player's own, which is
-    /// the one that counts or the one that did last. Vanilla+ is there while it counts. All others are one
+    /// Numbers of presets: Classic, Modern, the balances that are played, those with a star, and one of the player's own, which is
+    /// the one that counts or the one that did last. Vanilla is there while it counts. All others are one
     /// step further, on the page that chooses one.
     pub(crate) fn presets_at_hand(&self) -> Vec<usize> {
         let (all, now) = (&self.world.presets, self.world.preset);
@@ -397,7 +410,7 @@ impl Menu {
         let mut few = short_list(&marks, now);
         let own = few.iter().copied().filter(|n| !all[*n].built_in && !all[*n].mark.star);
         let own = own.max_by_key(|n| (*n == now, all[*n].mark.used));
-        let first = |p: &Preset| p.built_in && !p.stays && p.id != BUILTIN[1];
+        let first = |p: &Preset| p.built_in && !p.stays && !is_strict(p);
         few.retain(|n| *n == now || Some(*n) == own || all[*n].mark.star || first(&all[*n]));
         few
     }

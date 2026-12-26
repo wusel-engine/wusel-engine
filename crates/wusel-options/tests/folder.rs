@@ -98,7 +98,7 @@ fn one_working_copy_for_each() {
     assert_eq!(["vanilla", "changed-vanilla-plus", "changed-x"].map(working), [None, Some("vanilla-plus"), None]);
     let plus = Preset::builtin(1);
     for n in 1..4 {
-        let mut p = f.0.working_copy(&plus, "Vanilla+, changed").unwrap();
+        let mut p = f.0.working_copy(&plus, "Classic, changed").unwrap();
         assert_eq!((p.id.as_str(), p.differences(&plus).len()), ("changed-vanilla-plus", 0));
         p.set(find("woodcutter_range").unwrap(), 9 + n);
         f.0.save(&p).unwrap();

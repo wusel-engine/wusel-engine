@@ -106,6 +106,8 @@ pub enum Action {
     Details,
     Extra,
     Search,
+    /// All that explains something, on one page.
+    Help,
     ListUp,
     ListDown,
     /// Where the pointer is; `Hold`, for sliders and dragging.
@@ -175,6 +177,7 @@ pub enum Action {
     Ping,
     PingAttack,
     PingDefend,
+    Draw,
     QuickSave,
     QuickLoad,
     TutorialNext,
@@ -277,6 +280,7 @@ const MENU: &[Row] = &[
     (Action::Details, "details", "Details", Use::Press),
     (Action::Extra, "extra", "Further options", Use::Press),
     (Action::Search, "search", "Search", Use::Press),
+    (Action::Help, "help", "Help", Use::Press),
     (Action::ListUp, "list_up", "Scroll list up", Use::Amount),
     (Action::ListDown, "list_down", "Scroll list down", Use::Amount),
     (Action::Click, "click", "Click", Use::Hold),
@@ -371,6 +375,7 @@ const GAME: &[Row] = &[
     (Action::Ping, "ping", "Show allies a place", Use::Press),
     (Action::PingAttack, "ping_attack", "Signal: attack here", Use::Press),
     (Action::PingDefend, "ping_defend", "Signal: help here", Use::Press),
+    (Action::Draw, "draw", "Draw a line for allies", Use::Hold),
     (Action::QuickSave, "quick_save", "Quick save", Use::Press),
     (Action::QuickLoad, "quick_load", "Quick load", Use::Press),
     (Action::TutorialNext, "tutorial_next", "Go on in the tutorial", Use::Press),

@@ -24,11 +24,14 @@ use wusel_players::sites::{self, Palette};
 
 mod along;
 mod area;
+mod back;
 mod extra;
 pub mod hand;
 mod damage;
 mod house_signs;
 mod large_map;
+mod like;
+mod many;
 mod marks;
 mod near_work;
 mod preview;
@@ -817,7 +820,7 @@ pub struct Scene {
     pub texture_set: u32,
     pub ui: crate::ui::Ui,
     ui_pipe: SpritePipeline,
-    ui_batch: Batch,
+    pub(crate) ui_batch: Batch,
     /// Cursor position (window pixels) for tooltips.
     pub cursor: (f32, f32),
     /// Placement markers for the selected building: cell → level (1..8).
@@ -1368,6 +1371,7 @@ impl Scene {
     pub fn ui_frame(&mut self) {
         let player = self.player;
         self.order_areas();
+        self.count_houses();
         let seconds = crate::ui::script::game_seconds(self.session.game().clock());
         self.ui.pulse = crate::pulse::Pulse::now(seconds, self.session.delay(), (self.game_speed(), self.pace.short()));
         // the interface may narrow the selection (select wounded); the
@@ -1409,8 +1413,10 @@ impl Scene {
             self.audio.gui_sound(snd as usize);
         }
         for c in self.ui.take_commands() {
-            self.player_command(c);
+            self.house_command(c);
         }
+        self.follow_houses();
+        self.follow_orders();
         if let Some(s) = self.ui.take_audio() {
             self.audio.set_settings(s);
             // remembered for the next start (settings.cfg)
@@ -1486,6 +1492,14 @@ impl Scene {
 
     /// A command issued by the local player.
     pub fn player_command(&mut self, c: Command) {
+        if self.looked.is_none() {
+            self.note_order(&c);
+        }
+        self.send_order(c);
+    }
+
+    /// The same for what follows from an order: nobody takes it back on its own.
+    pub(super) fn send_order(&mut self, c: Command) {
         // (whoever looks at another player plays for nobody)
         if self.looked.is_none() {
             self.session.command(self.player, c);
@@ -1585,6 +1599,7 @@ impl Scene {
         self.ui.history_at(self.session.running(), g);
         self.sight = self.sight.take().map(|_| Default::default());
         self.converting.clear();
+        self.recall_lesson();
         self.forget();
         // (it may be long before the end)
         if self.flow.ended.is_some() {
@@ -2392,7 +2407,7 @@ impl Scene {
         out
     }
 
-    fn white(&mut self, gpu: &Gpu) -> SpriteRef {
+    pub(crate) fn white(&mut self, gpu: &Gpu) -> SpriteRef {
         if self.white.is_none() {
             let mut s =
                 self.sprites
@@ -3102,6 +3117,9 @@ impl Scene {
         self.audio.few_equal = crate::options::on("few_equal_sounds");
         self.audio.update(self.session.game(), &audio_view, tick_f, self.mil.fog.as_ref(), &self.mil.moving);
         for (at, what) in std::mem::take(&mut self.mil.notices) {
+            if matches!(what, wusel_game::notices::Notice::NoWood | wusel_game::notices::Notice::NoStone | wusel_game::notices::Notice::NoFish) && self.find_more_work(at) {
+                continue;
+            }
             if let Some((name, kind)) = crate::warnings::line(what) {
                 let g = self.session.game();
                 let here = |e: &&wusel_game::entity::Entity| e.alive && e.pos == at && e.owner == self.player && matches!(e.kind, wusel_game::entity::Kind::Building(_));
@@ -3228,6 +3246,7 @@ impl Scene {
         self.border_stones(gpu, rows, &xmin, cols, &mut draws);
         self.effects(gpu, &mut draws);
         self.work_area_rings(gpu, &mut draws);
+        self.house_rings(gpu, &mut draws);
         crate::fps::lap(2);
         // one sweep over the cells: rows top to bottom, cells left to
         // right, per cell deco/pile/border stone under the entity;
@@ -3383,26 +3402,7 @@ impl Scene {
             &mut self.sets,
             &mut self.ui_batch,
         );
-        // tutorial marker / world cursor: a pulsing frame on the cell
-        let pulse = (self.session.game().tick % 16) as f32 / 16.0;
-        let marks = self.marker_points(w, h);
-        for (p, cursor) in marks {
-            let white = self.white(gpu);
-            let r = 14.0 + 6.0 * pulse;
-            let c = if cursor {
-                [80, 220, 255, 230]
-            } else {
-                [255, 220, 60, 230]
-            };
-            for q in [
-                [p[0] - r, p[1] - r, 2.0 * r, 2.0],
-                [p[0] - r, p[1] + r - 2.0, 2.0 * r, 2.0],
-                [p[0] - r, p[1] - r, 2.0, 2.0 * r],
-                [p[0] + r - 2.0, p[1] - r, 2.0, 2.0 * r],
-            ] {
-                self.ui_batch.push_rect(&white, q, c);
-            }
-        }
+        self.draw_marked_place(gpu, w, h);
         if let Some(b) = self.mil.drag_box {
             let white = self.white(gpu);
             let (x0, x1) = (b[0].min(b[2]), b[0].max(b[2]));
@@ -3418,13 +3418,19 @@ impl Scene {
             }
         }
         let heard = self.net.shown(&self.session);
-        if let Some(area) = self.net.chat_area(heard.len(), w, self.below).filter(|_| !self.ui.has_chat()) {
+        // (or it stands among the messages)
+        let rows = if self.ui.has_chat() {
+            Vec::new()
+        } else {
+            let heard = heard.into_iter().map(|n| (n, self.ui.said_at(n))).collect::<Vec<_>>();
+            self.net.rows(&self.session, &heard, &mut self.ui.text, w)
+        };
+        if let Some(area) = crate::netui::NetUi::chat_area(rows.len(), w, self.below) {
             self.ui.draw_talk_ground((&gpu.device, &gpu.queue), &mut self.sprites, &mut self.sets, &mut self.ui_batch, area);
         }
-        let heard = heard.into_iter().map(|n| (n, self.ui.said_at(n))).collect::<Vec<_>>();
         self.net.draw(
             &self.session,
-            (!self.ui.has_chat()).then_some(&heard),
+            &rows,
             &mut self.ui.text,
             &gpu.device,
             &gpu.queue,

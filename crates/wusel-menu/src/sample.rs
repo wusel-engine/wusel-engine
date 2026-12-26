@@ -714,13 +714,14 @@ pub fn full() -> World {
     let save = |n: usize| Save {
         id: format!("save-{n}"),
         name: if n % 3 == 0 { format!("The Dark Tribe, mission {}", n % 12 + 1) } else { format!("Evening {n}") },
-        map: "Green Valley".into(),
+        map: if n % 5 == 2 { "Lost Islands" } else { "Green Valley" }.into(),
         games: vec![GAMES[n % 3]],
         when: when(n),
         seconds: 300 + 977 * n as u64,
         auto: n % 3 == 0,
         network: n % 7 == 3,
         elsewhere: n % 11 == 5,
+        build: (n % 13 == 9).then(|| "Launcher build".into()),
         broken: (n == 4).then(|| "The files of Settlers III are missing.".into()),
         picture: (n % 4 > 0).then(|| Picture::Save(format!("save-{n}"))),
         cheated: n % 8 == 2,
@@ -1078,7 +1079,7 @@ pub fn many() -> World {
         p
     };
     let all: Vec<Preset> = (0..2000).map(preset).collect();
-    let working = Preset { id: wusel_options::working_id(wusel_options::BUILTIN[1]), name: "Vanilla+".into(), base: 1, values: BTreeMap::from([("zoom".into(), 6), ("repeat".into(), 0)]), ..Preset::default() };
+    let working = Preset { id: wusel_options::working_id(wusel_options::BUILTIN[1]), name: "Classic".into(), base: 1, values: BTreeMap::from([("zoom".into(), 6), ("repeat".into(), 0)]), ..Preset::default() };
     w.presets.truncate(3);
     w.presets.push(working);
     w.presets.extend(all);

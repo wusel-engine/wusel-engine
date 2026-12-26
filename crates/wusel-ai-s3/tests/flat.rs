@@ -115,11 +115,12 @@ fn mono_builds_an_economy_with_few_mistakes() {
         t.play(20 * MINUTE);
         for player in [1, 2] {
             has(&t, player, &[Lumberjack, Forester]);
-            // some give their first sawmill up and build it anew where there is more room
-            let (done, begun) = t.count(player, Sawmill);
-            assert!(done + begun > 0, "{ids:?}: player {player} has no sawmill");
-            for good in [Good::Trunk, Good::Plank, Good::Stone] {
-                assert!(t.made(player, &[good]) > 0, "{ids:?}: player {player} made no {good:?}");
+            // some give their first sawmill up and build it anew where there is more room, or lose it to an enemy
+            assert_ne!(t.count(player, Sawmill), (0, 0), "{ids:?}: player {player} has no sawmill");
+            // (whoever had none of them for long would not have made so many)
+            for (good, least) in [(Good::Trunk, 40), (Good::Plank, 20), (Good::Stone, 40)] {
+                let made = t.made(player, &[good]);
+                assert!(made >= least, "{ids:?}: player {player} made only {made} {good:?}");
             }
         }
         assert!(t.refusals() * 50 < t.ordered.max(50), "{ids:?}: {} of {}: {:?}", t.refusals(), t.ordered, t.refused);

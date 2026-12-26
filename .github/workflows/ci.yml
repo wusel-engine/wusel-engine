@@ -7,8 +7,8 @@ name: CI
 on:
   pull_request:
   push:
-    # (`test` only has commits that have been through this on another branch)
-    branches-ignore: [main, test, "wip/**"]
+    # (`test` and `candidate` only have commits that have been through this on another branch)
+    branches-ignore: [main, test, candidate, "wip/**"]
   schedule:
     - cron: '40 1 * * *'
   workflow_dispatch:
@@ -103,7 +103,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with: { save-if: "${{ github.ref == 'refs/heads/main' }}" }
       - shell: bash
-        run: cargo build -p wusel-engine -p wusel-tool -p wusel-warpzone --config 'profile.dev.package."*".opt-level=0'
+        run: |
+          cargo build -p wusel-engine -p wusel-tool -p wusel-warpzone --config 'profile.dev.package."*".opt-level=0'
+          python .github/scripts/stack.py target/debug/{wusel-engine,wusel-tool,wusel-engine-wz}.exe
 
   macos:
     # the whole package, as in a release (AGENTS.md, "The macOS build"); it holds nothing up

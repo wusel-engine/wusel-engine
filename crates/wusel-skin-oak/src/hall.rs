@@ -346,7 +346,7 @@ impl<'a> Maker<'a> {
     }
 
     fn boards_w(k: &Pick) -> f32 {
-        k.names.iter().map(|n| (wide(n, 28.0) + 60.0).max(LEAST) + 8.0).sum::<f32>() + 148.0
+        k.names.iter().map(|n| (wide(n, 28.0) + 60.0).max(LEAST) + 18.0).sum::<f32>() + 148.0
     }
 
     /// What is on the beam. `false`: the parts of the page have no room there.
@@ -374,7 +374,8 @@ impl<'a> Maker<'a> {
         let large = wide(&self.page.title, TITLE) * 1.05 + 20.0;
         let small = wide(&self.page.title, 40.0) * 1.05 + 20.0;
         let need = tabs.map_or(0.0, |(_, k)| Self::boards_w(k));
-        let shown = need > 0.0 && need < free - small.min(340.0);
+        // (letters that are a little smaller are no harm, a name that is cut is)
+        let shown = need > 0.0 && need < free - small.min(340.0).max(small * 0.88);
         if shown {
             free -= need;
         }
@@ -781,9 +782,10 @@ impl<'a> Maker<'a> {
                     let k = &plain;
                     let rank = if k.tabs { 0 } else { 3 };
                     let here = p.slot == "difficulty" && story_right && !single;
-                    let (above, h) = pick_h(k, s.inner(if single { s.w } else if here { wr } else { wl }), self.room);
+                    let w = s.inner(if single { s.w } else if here { wr } else { wl });
+                    let (above, h) = pick_h(k, w, self.room);
                     let to = if here { &mut right } else { &mut left };
-                    to.push(piece(pick(k, above), h, 0.0, rank));
+                    to.push(piece(pick(&whole_or_short(k, w, self.room), above), h, 0.0, rank));
                 }
                 Body::Search { .. } => left.push(piece(search(&p.body).unwrap_or_else(space), line, 0.0, if p.slot == "search" { 2 } else { 3 })),
                 Body::Explain(_) if most_told == 0 => {}

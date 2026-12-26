@@ -154,10 +154,13 @@ impl Ui {
     /// What a click with the right button on the interface leads to: the crosshair to
     /// what the second view of the map shows, a building's button to the next one of the
     /// kind (`open`: with its panel), one of the numbers the player has chosen to the next one it
-    /// counts. Any other number is chosen, or no more.
+    /// counts. Any other number is chosen, or no more. What somebody has said is copied.
     pub fn right_click(&mut self, g: &Game, x: f32, y: f32, open: bool) -> Option<Jump> {
         if self.glance.covers(x, y) {
             return self.glance.find(g, self.player, x, y).map(Jump::To);
+        }
+        if self.copy_said(x, y) {
+            return None;
         }
         let (c, k) = self.control_at(x, y)?;
         if c == tables::WINDOW {
@@ -182,5 +185,30 @@ impl Ui {
         let &(uid, id, at) = own.iter().find(|e| e.0 < last).or(own.first())?;
         self.visited.insert(btype, uid);
         Some(if open { Jump::Open(id, at) } else { Jump::To(at) })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The tab of the page that is open already lets go of the chosen house, and its button does
+    /// not look chosen any more (with the installed game only).
+    #[test]
+    fn a_house_let_go_does_not_look_chosen() {
+        let Some(dir) = wusel_formats::install::find() else { return };
+        let rules = wusel_game::rules::Rules::load(&dir, false).unwrap();
+        let mut ui = Ui::new(&dir, 0, rules.names()).unwrap();
+        let hut = wusel_game::ids::building::WOODCUTTERHUT;
+        let framed = |ui: &Ui| ui.open.iter().filter(|d| (9..=13).contains(&d.container)).any(|d| d.ctl.values().any(|k| k.pressed));
+        for main in [true, false] {
+            ui.choose_house(hut);
+            assert!(ui.selected_building == Some(hut) && framed(&ui));
+            let (name, bar, _) = tables::MAIN_TABS[0];
+            let (c, tip) = if main { (0, name) } else { (bar, tables::SUB_TABS.iter().find(|t| t.1 == 9).unwrap().0) };
+            let tab = ui.by_tip(c, tip).unwrap();
+            ui.action(c, &tab);
+            assert!(ui.selected_building.is_none() && !framed(&ui), "{tip}");
+        }
     }
 }
