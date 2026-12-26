@@ -841,6 +841,11 @@ impl Menu {
         if more.is_empty() { format!("{name}{mark}") } else { format!("{name} ({}{mark})", more.join(", ")) }
     }
 
+    /// "* cheats", on one line.
+    pub(super) fn star_means(&self) -> String {
+        format!("{CHEATS}\u{a0}{}", self.t("cheats"))
+    }
+
     fn computer_words(&self, c: &Computer, temper: Temper) -> (String, Vec<String>) {
         let known = ai::find(c);
         let about = known.as_ref().map(|a| a.about());
@@ -1377,7 +1382,7 @@ impl Menu {
         let rules = self.host_chooses().unwrap_or_else(|| Menu::line(&[&again, &goal, &peace]));
         let cheats = if w.together() && self.with_cheats() { self.t("with-cheats") } else { String::new() };
         let marked = w.setup.as_ref().is_some_and(|s| !s.campaign && s.computer_places().iter().any(|n| s.at(*n).next().is_none() && s.place(*n).and_then(|p| p.computer.as_ref()).is_some_and(self::cheats)));
-        let marked = if marked { format!("{CHEATS} {}", self.t("cheats")) } else { String::new() };
+        let marked = if marked { self.star_means() } else { String::new() };
         let note = state.unwrap_or_else(|| Menu::line(&[&rules, &cheats, &marked]));
         if !note.is_empty() {
             p = p.note(&note);

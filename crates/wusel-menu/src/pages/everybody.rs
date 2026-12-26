@@ -59,7 +59,11 @@ impl Menu {
         let cheats = |level: u8| ai.about().cheats_at(level).iter().any(|x| x.is_cheating());
         let name = |(n, l): (u8, &String)| format!("{}{}", self.level_name(l), if cheats(n) { super::free::CHEATS } else { "" });
         let names = (1..).zip(levels).map(name).collect();
-        (levels.len() > 1).then(|| self.pick("computers", "computers", names, usize::from(c.level).saturating_sub(1)))
+        let mut pick = self.pick("computers", "computers", names, usize::from(c.level).saturating_sub(1));
+        if (1..).zip(levels).any(|(n, _)| cheats(n)) {
+            pick.help = format!("{} ({})", pick.help, self.star_means()).into();
+        }
+        (levels.len() > 1).then_some(pick)
     }
 
     /// A match that is arranged once more has computer players already: the choice for all is what they are.

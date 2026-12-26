@@ -374,7 +374,7 @@ fn guests_see_who_cheats() {
     let mut d = desk(w);
     d.show("free");
     assert!(who(&d, 4).contains("Stranger") && who(&d, 4).contains('*'), "{}", who(&d, 4));
-    assert!(d.menu.shown().note.contains("* cheats"), "the page says what the star means");
+    assert!(d.menu.shown().note.contains("*\u{a0}cheats"), "the page says what the star means");
     d.click("who:4");
     assert!(d.reads("its mines never run dry") && d.reads("its soldiers fight better"));
 }
