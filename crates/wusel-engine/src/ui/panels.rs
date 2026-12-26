@@ -543,6 +543,10 @@ impl Ui {
                                 self.way_to_all(34, free, tr!("ui-give-up"), Local::GiveUp);
                                 free += 30.0;
                             }
+                            if self.tries {
+                                self.way_to_all(34, free, tr!("ui-simulation"), Local::TryThings);
+                                free += 30.0;
+                            }
                             if crate::options::may_report() {
                                 self.way_to_all(34, free, tr!("ui-report"), Local::Report);
                             }

@@ -1257,6 +1257,11 @@ impl Client {
                 let r = self.shared.clone().ok_or_else(|| "This is no map.".to_string());
                 menu.recipe_read(ui, r.map(|r| (r, vec!["The size is smaller.".into()])));
             }
+            Out::Duel { runs, .. } => {
+                let tally = wusel_match::duel::Tally { runs: *runs, wins: [runs / 2, runs / 4], left: [u64::from(runs * 3), u64::from(*runs)], seconds: u64::from(runs * 95), error: None };
+                menu.world.duel = Some(Fights { tally, all: *runs, over: true });
+                menu.refresh(ui);
+            }
             Out::Copy(text) | Out::SaveText { text, .. } => self.clipboard.clone_from(text),
             Out::Paste => menu.pasted(ui, &self.clipboard.clone()),
             Out::ReadMind(v) => {

@@ -276,7 +276,7 @@ impl State {
     }
 
     /// As far as the land allows it, whoever may build what.
-    fn fits_there(&mut self, p: u8, kind: BuildingId, at: crate::ground::Pt) -> bool {
+    pub(crate) fn fits_there(&mut self, p: u8, kind: BuildingId, at: crate::ground::Pt) -> bool {
         let old = std::mem::replace(&mut self.players[usize::from(p)].buildings[kind.index()], true);
         let fits = self.can_build(p, kind, at);
         self.players[usize::from(p)].buildings[kind.index()] = old;
