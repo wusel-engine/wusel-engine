@@ -56,8 +56,8 @@ text.table.size = 30
 
 # the board a page stands on: dark, so that each of the light lines on it is seen
 panel.picture = village.panel
-panel.edge = 94
-panel.edge_scale = 0.5
+panel.edge = 70
+panel.edge_scale = 0.6714
 panel.shadow = 14
 panel.pad_x = 26
 panel.pad_y = 24
@@ -74,8 +74,8 @@ bar.ink = 33200f
 bar.note = 5a412a
 # a question
 sheet.picture = village.panel
-sheet.edge = 94
-sheet.edge_scale = 0.5
+sheet.edge = 70
+sheet.edge_scale = 0.6714
 sheet.shadow = 14
 sheet.pad_x = 34
 sheet.pad_y = 30

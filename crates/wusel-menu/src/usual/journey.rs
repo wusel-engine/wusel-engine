@@ -377,7 +377,7 @@ pub(super) fn campaign(page: &Page, parts: &mut Parts, room: &Room, theme: &Them
         let line = seen.filter(|i| !low && !i.note.is_empty()).map(|i| format!("{} · {}", i.badge, i.note));
         let line_h = if line.is_some() { body.size * body.line + 12.0 } else { 0.0 };
         let tips_h = tips.map_or(0.0, |t| tall_as(&[t], side_w - 24.0, 1.0, theme) + 12.0);
-        let button_h = if own { theme.target.max(room.finger) + 32.0 } else { 0.0 };
+        let button_h = if own { theme.target.max(room.finger) + 40.0 } else { 0.0 };
         let land_h = (high - line_h - tips_h - button_h).min(side_w * 0.7);
         if let Some(p) = seen.and_then(|i| i.pic).or(*pic).filter(|_| land_h >= 80.0) {
             side.push(whole(p, side_w, land_h));

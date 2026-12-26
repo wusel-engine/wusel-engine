@@ -125,13 +125,18 @@ fn the_first_question_is_seen_whole() {
             let world = World { preset: 2, welcome: ["updates", "crashes", "hints"].map(String::from).into(), ..sample::full() };
             let mut d = Desk::new(false, language, screen, world);
             d.show("welcome");
-            for name in ["manner-old", "manner-new", "opt:updates", "opt:crashes", "opt:hints", "ok"] {
-                if !d.ui.rect(id(name)).is_some_and(|r| r.h > 0.0 && screen.h >= r.bottom()) {
+            // (lines of a list have names of their own; on a phone the switches are behind a button,
+            // as in the menus of the games)
+            let places = d.ui.places();
+            let seen = |name: &str| places.iter().find(|p| p.0 == id(name)).map(|p| p.1).or_else(|| d.ui.rect(id(name)));
+            let switches = ["opt:updates", "opt:crashes", "opt:hints"];
+            for name in ["manner-old", "manner-new", "ok"].iter().chain(switches.iter().filter(|_| !size.starts_with("phone"))) {
+                if !seen(name).is_some_and(|r| r.h > 0.0 && screen.h >= r.bottom()) {
                     wrong.push(format!("{size} {language}: no {name}"));
                 }
             }
             // (a text that is longer than its window is cut at its end)
-            let window = d.ui.rect(id("story").at(1));
+            let window = d.ui.rect(id("welcome").at(5));
             let whole = |w: wusel_ui::geom::Rect| d.ui.texts().iter().any(|t| t.text.contains('\n') && w.holds(&t.at, 1.5) && t.at.bottom() < w.bottom() - 1.0);
             if !window.is_some_and(whole) {
                 wrong.push(format!("{size} {language}: the text has to be moved ({window:?})"));

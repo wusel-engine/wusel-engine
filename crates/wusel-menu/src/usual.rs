@@ -384,7 +384,7 @@ fn pick_line(k: &Pick) -> Node {
 /// stands beside its name.
 fn beside_names(mut n: Node) -> Node {
     if n.plate == Some(Plate::Row) && n.holds {
-        n.kids.iter_mut().filter(|k| matches!(k.kind, Kind::Choice { .. })).for_each(|k| k.least_w = k.least_w.min(220.0));
+        n.kids.iter_mut().filter(|k| matches!(k.kind, Kind::Choice { .. })).for_each(|k| k.least_w = k.least_w.min(244.0));
         return n;
     }
     n.kids = n.kids.into_iter().map(beside_names).collect();
@@ -419,7 +419,9 @@ fn person_h(room: &Room, theme: &Theme) -> f32 {
 /// The tables in there with "Computer" and small below it "normal, cheats", all lines equally high,
 /// so that nothing jumps when somebody else takes a place.
 fn names_over(mut n: Node, high: f32) -> Node {
-    if let Kind::Table(_) = n.kind {
+    if let Kind::Table(all) = &mut n.kind {
+        // (none of them takes more than its words while another needs it)
+        all.iter_mut().for_each(|c| c.least = c.least.min(100.0));
         for line in n.kids.iter_mut().skip(1) {
             line.least_h = high;
             // (the first words of a line are who it is)
@@ -591,7 +593,7 @@ fn arranged(page: &Page, room: &Room, theme: &Theme, apart: Option<&mut Option<N
         _ if quiet && &*page.kind != "free" => alone(page, &mut parts, room, false),
         // a table and all rules next to each other need more
         "free" if wide && room.w >= 1450.0 => lobby(page, &mut parts, room),
-        _ if wide && &*page.kind != "free" => broad(page, &mut parts, room, apart, stand.is_some()),
+        _ if wide && &*page.kind != "free" => broad(page, &mut parts, room, theme, apart, stand.map(|_| within.w)),
         _ => narrow(page, &mut parts, room, apart),
     };
     let body = match &*page.kind {
@@ -628,7 +630,9 @@ pub(crate) fn standing((left, wide): (f32, f32), board: Node) -> Node {
 
 /// On a small screen a page with a frame of its own takes all of it: every line counts there.
 fn fills(page: &Page, room: &Room, theme: &Theme) -> bool {
-    theme.panels && !is_inside(page) && (room.h < 820.0 || is_held(room))
+    // (a look that shows its rooms has large letters, so there is less room on a small screen)
+    let least = if theme.page_free > 0.0 { 960.0 } else { 820.0 };
+    theme.panels && !is_inside(page) && (room.h < least || is_held(room))
 }
 
 /// A small screen in somebody's hands: there is room for much, but whatever is touched takes a lot
@@ -794,8 +798,15 @@ fn broad_as(name: &str) -> f32 {
 /// is chosen there should not be far to look.
 const LINE: f32 = 1060.0;
 
-/// `stands`: on a board that leaves a part of the window free.
-fn broad(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<Node>>, stands: bool) -> Vec<Node> {
+/// So wide is a board whose lines also say what they do: a name, two lines about it, and what is
+/// chosen.
+const TOLD: f32 = 1300.0;
+
+/// `stands`: on a board that leaves a part of the window free, with so much room on it.
+fn broad(page: &Page, parts: &mut Parts, room: &Room, theme: &Theme, apart: Option<&mut Option<Node>>, stands: Option<f32>) -> Vec<Node> {
+    // (a large screen has room there for what each of the lines does)
+    let tells = |w: &f32| *w >= TOLD && room.screen.w >= skin::TELLS;
+    let large = stands.filter(tells).map(|_| Room { w: skin::TELLS, ..*room });
     let low = room.h < 820.0;
     let mut right = Vec::new();
     for slot in ["search", "code"] {
@@ -831,12 +842,12 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<
     }
     let middle = parts.take_if(|p| ["list", "main", "people"].contains(&p.slot));
     let wide_table = middle.iter().any(|p| p.slot == "people");
-    let settings = stands && middle.iter().all(|p| matches!(p.body, Body::Options(_)));
+    let settings = stands.is_some() && middle.iter().all(|p| matches!(p.body, Body::Options(_)));
     let of_buttons = |p: &Part| matches!(&p.body, Body::Items(l) if l.items.iter().all(|i| i.rank != Rank::Normal));
     let stacked = middle.iter().any(|p| of_buttons(p));
     let mut kids: Vec<Node> = Vec::new();
     for p in &middle {
-        let n = centre(p, page, room);
+        let n = centre(p, page, large.as_ref().filter(|_| settings).unwrap_or(room));
         // what is chosen from is narrower than what belongs to it
         kids.push(if stacked { n } else { n.width(Len::Fill(if p.slot == "list" { 1.0 } else { 1.35 })) });
     }
@@ -929,6 +940,9 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<
     // each moves for itself: controls below a long story could not be reached
     // with a controller
     let both = tale.is_some();
+    // (where a finger needs its room and a look has large letters, there is none for a line of help
+    // below a story, controls and several buttons)
+    let explains = explains.filter(|_| theme.page_free <= 0.0 || !both || !is_held(room) || act.is_none_or(|a| count(&a.body) < 2));
     beside.extend(tale.map(|t| scroll(page.id.at(5), t)));
     if !side.is_empty() {
         let side = scroll(page.id.at(2), column(side).gap(if is_held(room) { 8.0 } else { 14.0 }));
@@ -953,7 +967,7 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<
     }
     if beside.is_empty() {
         let middle = middle.fill();
-        out.push(column(vec![if settings { middle.most(LINE * room.fine, 0.0).own(Align::Center) } else { middle }]).fill());
+        out.push(column(vec![if settings && large.is_none() { middle.most(LINE * room.fine, 0.0).own(Align::Center) } else { middle }]).fill());
     } else {
         let (one, other) = match corner {
             // (of a picture of everything as much as possible, and of a list no wider lines than needed)
@@ -1059,36 +1073,43 @@ fn lobby(page: &Page, parts: &mut Parts, room: &Room) -> Vec<Node> {
 /// played. Each is as high as what is on it, and below them one sees the room. (Help stands beside
 /// what it is about: a line for it would be one more empty place.)
 fn boards(page: &Page, parts: &mut Parts, room: &Room, theme: &Theme) -> Node {
-    let high = room.h - 2.0 * STANDS;
+    // (held upright one stands below the other)
+    let over = room.w < 1200.0;
+    let high = if over { (room.h - 2.0 * STANDS - 16.0) / 2.0 } else { room.h - 2.0 * STANDS };
     let rim = 2.0 * theme.look(Plate::Panel).pad_y;
     let door = parts.take("door").map(|p| if let Body::Items(l) = &p.body { l.items.iter().map(|i| button(i, true)).collect() } else { Vec::new() });
     parts.take("help");
     let mut left: Vec<Node> = heading(page, Vec::new()).into_iter().collect();
-    // (beside a long name there is no room for the code and the address)
-    left.extend(door.map(|all: Vec<Node>| turning(all).gap(12.0)));
+    let button_h = theme.target.max(room.finger) + 16.0;
+    let mut taken = rim + 110.0;
+    // (beside a long name there is no room for the code and the address, and these may need two lines)
+    if let Some(all) = door {
+        taken += button_h * all.len().clamp(1, 2) as f32;
+        left.push(turning(all).gap(12.0));
+    }
     let chat = parts.take("chat");
     let say = parts.take("say");
+    let hints = skin::hints(page);
+    taken += if chat.is_some() { CHAT + 16.0 } else { 0.0 } + if say.is_some() { button_h } else { 0.0 } + if hints.is_some() { 66.0 } else { 0.0 };
+    let story = parts.take("story");
+    taken += if story.is_some() { TOLD_THERE + 16.0 } else { 0.0 };
     if let Some(p) = parts.take("people") {
         left.push(match &p.body {
             // (all of them, or as many as there is room for: the rest is moved)
             Body::People(t) => {
-                let taken = rim + 110.0 + 80.0 * left.len().saturating_sub(1) as f32 + if chat.is_some() { 280.0 } else { 0.0 };
                 let each = person_h(room, theme);
                 let lines = t.rows.len() as f32 * (each + 6.0) + 48.0;
-                // (the teams are as much a part of a match as who plays; only what is said last may go, and
-                // no column takes more than its words while the other board can use it)
-                let last = t.columns.iter().map(|c| c.drop).max().unwrap_or(0);
-                let column = |c: &Column| Column { least: c.least.min(100.0), drop: if c.drop < last { 0 } else { c.drop }, ..c.clone() };
-                let t = People { columns: t.columns.iter().map(column).collect(), ..t.clone() };
-                names_over(in_two_lines(skin::people(&t)), each).height(Len::Units(lines.min((high - taken).max(240.0))))
+                let lines = lines.min((high - taken).max(200.0));
+                taken += lines;
+                names_over(in_two_lines(skin::people(t)), each).height(Len::Units(lines))
             }
             _ => centre(p, page, room),
         });
     }
-    left.extend(parts.take("story").map(|p| scroll(page.id.at(3), aside(p, room, false)).height(Len::Fit)));
-    left.extend(chat.map(|c| scroll(page.id.at(4), aside(c, room, false)).height(Len::Units(170.0))));
+    left.extend(story.map(|p| scroll(page.id.at(3), aside(p, room, false)).height(Len::Fit).most(0.0, TOLD_THERE)));
+    left.extend(chat.map(|c| scroll(page.id.at(4), aside(c, room, false)).height(Len::Units(CHAT))));
     left.extend(say.map(|s| skin::part(&s.body, room)));
-    left.extend(skin::hints(page));
+    left.extend(hints);
 
     let act = parts.take("act");
     let map = parts.take("map");
@@ -1100,13 +1121,24 @@ fn boards(page: &Page, parts: &mut Parts, room: &Room, theme: &Theme) -> Node {
     let mut right = vec![scroll(page.id.at(2), beside_names(column(under).gap(12.0))).height(Len::Fit)];
     right.extend(act.map(|p| aside(p, room, false)));
 
-    let board = |kids: Vec<Node>| column(kids).gap(16.0).plate(Plate::Panel).most(0.0, high);
-    // (the lines of the second have room for a name and what is chosen; long names of players may
-    // take a little of it)
-    let beside = (room.w * 0.44).clamp(560.0, 660.0);
-    let right = board(right).width(Len::Fill(1.0)).least(500.0, 0.0).most(beside, high);
-    row(vec![board(left).width(Len::Fill(1.0)), right]).gap(16.0).align(Align::Start, Align::Start).tall()
+    let board = |kids: Vec<Node>, high: f32| column(kids).gap(16.0).plate(Plate::Panel).most(0.0, high);
+    if over {
+        // (what the first does not need is for the second)
+        let rest = room.h - 2.0 * STANDS - 16.0 - taken.min(high);
+        return column(vec![board(left, high).wide(), board(right, rest).wide()]).gap(16.0).wide();
+    }
+    // (the lines of the second have room for a name and what is chosen, and who plays for the teams)
+    let beside = (room.w - 16.0 - PLAYERS).clamp(440.0, 660.0);
+    let right = board(right, high).width(Len::Fill(1.0)).least(beside, 0.0).most(beside, high);
+    row(vec![board(left, high).width(Len::Fill(1.0)), right]).gap(16.0).align(Align::Start, Align::Start).tall()
 }
+
+/// So high is what is said in a match, there, and what is told about it at most.
+const CHAT: f32 = 170.0;
+const TOLD_THERE: f32 = 200.0;
+
+/// So wide is the board there with who plays at least.
+const PLAYERS: f32 = 710.0;
 
 fn narrow(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<Node>>) -> Vec<Node> {
     let low = room.h < 640.0;
@@ -1139,7 +1171,7 @@ fn narrow(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option
         names.push(title(&page.title));
     }
     if !page.note.is_empty() && !low {
-        names.push(note(&page.note));
+        names.push(note(&page.note).lines(2));
     }
     let named = !names.is_empty() || !kids.is_empty();
     if named {

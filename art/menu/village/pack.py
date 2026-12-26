@@ -11,6 +11,8 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter
 # boards that hang or stand before something; planks and the like lie flat on it
 LIFTED = {"big": 1.0, "big-gold": 1.0, "big-gold-red": 1.0, "small-red": .8, "small-dark": .8, "panel": 1.2, "sheet": .7, "slip": .7, "slip-gold": .7, "slip-red": .7,
           "card": .8, "card-gold": .8, "card-red": .8, "frame": .8, "knob": .6}
+# the largest of them is finer than the grain of its planks needs: its rim is 70 pixels wide then
+SMALLER = {"panel": 70 / 94}
 QUALITY = {"rooms": 80, "start": 84}
 # what stands on the village is a little brighter than it was rendered: it is to be read before the houses
 BRIGHT = {"big": 1.13, "big-gold": 1.13, "big-gold-red": 1.15, "small-red": 1.15}
@@ -278,6 +280,8 @@ def main():
                 im = Image.merge("RGBA", (*(c.point(lambda v, k=k: round(v * k)) for c, k in zip(im.split(), CHOSEN[n])), im.getchannel("A")))
             if n in LIFTED:
                 im = shadow(im, LIFTED[n])
+            if n in SMALLER:
+                im = im.convert("RGBa").resize([round(v * SMALLER[n]) for v in im.size], Image.LANCZOS).convert("RGBA")
             im.save(to, quality=88, alpha_quality=90, method=6)
         else:
             im.convert("RGB").save(to, quality=QUALITY[kind], method=6)
