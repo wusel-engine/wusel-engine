@@ -170,6 +170,7 @@ pub mod queries;
 pub mod rng;
 pub mod roads;
 pub mod save_layout;
+pub mod scripted;
 pub mod seas;
 pub mod settings;
 pub mod ships;
@@ -224,6 +225,12 @@ pub struct State {
     pub(crate) numbers: Numbers,
     /// Those of players who run their towns like in the first game.
     pub(crate) first_numbers: Numbers,
+    /// What a script shows somebody for a while.
+    pub(crate) lookouts: Vec<scripted::Lookout>,
+    /// A script says who wins and loses, not the rules.
+    pub(crate) script_decides: bool,
+    #[serde(skip)]
+    pub(crate) parts: scripted::Parts,
     #[serde(skip)]
     pub(crate) notes: Vec<Note>,
     #[serde(skip)]
@@ -268,6 +275,7 @@ impl State {
         }
         self.mission_step();
         self.contest_step();
+        self.lookouts_step();
     }
 
     /// Everything there is, in no useful order; what stands where is in [`State::world`].

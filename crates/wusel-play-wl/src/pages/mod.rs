@@ -66,6 +66,7 @@ pub fn page(ask: &Ask) -> Option<Page> {
         Topic::World(n) => Some(land::world(ask, *n)),
         Topic::Story(n) => story::story(ask, *n),
         Topic::Extend(n) => market::extend(ask, *n),
+        Topic::Asked => crate::asked::page(ask),
     }
 }
 

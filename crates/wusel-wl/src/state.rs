@@ -10,7 +10,7 @@
 use crate::save_layout;
 use crate::arena::{Arena, Id};
 use crate::bob::{Bob, Critter, Job, Worker};
-use crate::building::Building;
+use crate::building::{Building, Use};
 use crate::economy::{Economy, Request, Transfer};
 use crate::ferry::Boats;
 use crate::fleet::{Dock, Fleet};
@@ -18,6 +18,7 @@ use crate::ground::{Ground, Kind, Pt, Standing};
 use crate::immovable::Immovable;
 use crate::player::Player;
 use crate::road::{Flag, Road};
+use crate::scripted::Deed;
 use crate::soldier::Battle;
 use crate::ware::Ware;
 use serde::{Deserialize, Serialize};
@@ -92,6 +93,8 @@ pub(crate) enum Event {
     Boats(Id),
     /// The economy a flag is in then balances what is wanted and there is.
     Settle(Id, Class, u32),
+    /// The end of what a script has shown.
+    Unsee { player: u8, at: Pt, radius: u32 },
 }
 
 /// Something the player should see or hear. Not part of the state.
@@ -104,6 +107,8 @@ pub enum Note {
     Land { at: Pt, radius: u32 },
     /// For the window of whoever plays a campaign.
     Wish(crate::script::screen::Wish),
+    /// For the scripts of the engine.
+    Deed(crate::scripted::Deed),
 }
 
 /// What the numbers in a state stand for: the names of all things in the data, list by list.
@@ -158,11 +163,20 @@ pub struct State {
     pub script: Option<Box<crate::script::Script>>,
     /// No war in this match.
     pub peaceful: bool,
+    /// The same as long as a script of the engine wants it.
+    pub(crate) truce: bool,
+    /// Such a script says who wins and loses, not the win condition.
+    pub(crate) script_decides: bool,
+    /// Houses that are another thing than they were at first, by what they were then: finished,
+    /// made larger, or with a new owner.
+    pub(crate) now: BTreeMap<Id, Id>,
     pub(crate) trades: Vec<crate::market::Trade>,
     pub(crate) last_trade: u32,
     pub(crate) extensions: Vec<crate::market::Extension>,
     #[serde(skip)]
     pub(crate) notes: Vec<Note>,
+    #[serde(skip)]
+    pub(crate) parts: crate::scripted::Parts,
 }
 
 macro_rules! access {
@@ -324,6 +338,7 @@ impl State {
             Event::Script(kept) => self.wake_script(kept),
             Event::Fleet(f) => self.act_fleet(f),
             Event::Boats(b) => self.act_boats(b),
+            Event::Unsee { player, at, radius } => self.no_longer_shown(player, at, radius),
         }
     }
 
@@ -347,7 +362,13 @@ impl State {
             }
             What::Flag(_) => self.clean_flag(id),
             What::Road(_) => self.clean_road(id),
-            What::Building(_) => self.clean_building(id),
+            What::Building(_) => {
+                self.clean_building(id);
+                let first = self.first_name(id);
+                if self.now.get(&first) == Some(&id) {
+                    self.now.remove(&first);
+                }
+            }
             What::Bob(_) => self.clean_bob(id),
             What::Ware(_) => self.clean_ware(id),
             What::Battle(_) => self.clean_battle(id),
@@ -373,8 +394,14 @@ impl State {
             }
             What::Building(b) => {
                 let (at, owner) = (b.at, thing.owner);
+                // (what is taken down was told of when that began)
+                let gone = Deed::Gone { player: owner, at, kind: b.meant(), by: b.defeated_by.filter(|w| *w != owner).unwrap_or(0) };
+                let told = matches!(b.part, Use::Dismantling(_));
                 let fire = self.burns(id);
                 self.remove(id);
+                if !told {
+                    self.note_deed(gone);
+                }
                 if fire && let Some(kind) = self.data.immovable("destroyed_building") {
                     self.create_immovable(at, kind, owner);
                 }
