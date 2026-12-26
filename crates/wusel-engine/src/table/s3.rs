@@ -48,6 +48,8 @@ pub struct Screen {
     seen: u32,
     /// Somebody looks at another player ([`Table::watch`]).
     open: bool,
+    /// Nobody plays here: it is a replay, or another player is looked at.
+    watches: bool,
     /// The savegames in the game's own window, and their files.
     files: Vec<PathBuf>,
     /// [`savegame::written`] when they were read.
@@ -145,6 +147,7 @@ impl Screen {
             music,
             seen: m.tick(),
             open: false,
+            watches: false,
             files: Vec::new(),
             written: savegame::written(),
             levels_in: 0.0,
@@ -199,6 +202,7 @@ impl Screen {
                 };
                 Out::Tell(player_at(&self.people, seat), to, text)
             }
+            s3::Out::Answer { player, question, choice } => Out::Order(player + 1, crate::told::answer(question, choice)),
             s3::Out::Pause(on) => Out::Pause(on),
             s3::Out::Speed(speed) => Out::Speed(speed),
             s3::Out::SkipMinute => Out::Skip(60_000.0),
@@ -411,12 +415,15 @@ impl Table for Screen {
             }
         }
         self.goal_in -= dt;
-        if m.race().is_some() && self.goal_in <= 0.0 {
+        if (m.race().is_some() || m.scripts().is_some()) && self.goal_in <= 0.0 {
             self.goal_in = 0.5;
             let who = self.table.who().iter().map(|w| w.name.clone());
             let names = (1..).zip(who).collect();
             let all = std::iter::once(None).chain((1..=m.players()).map(Some));
-            self.table.client().goal = all.map(|p| crate::goal::lines(m, p, &names)).collect();
+            let client = self.table.client();
+            client.goal = all.clone().map(|p| crate::goal::lines(m, p, &names)).collect();
+            // (only who plays can answer, not who watches or looks at somebody else)
+            client.asked = if self.watches { Vec::new() } else { all.map(|p| crate::told::asked(m, p, &names)).map(|a| a.map(question)).collect() };
         }
         let wanted = self.table.frame(state, m.s3_news(self.seen), dt, part, size);
         self.seen = m.tick();
@@ -474,7 +481,7 @@ impl Table for Screen {
     fn mode(&mut self, Mode { paused, speed, reached, ahead, network, chat, watches }: Mode) {
         let told = (speed != 1.0 && ahead.is_none() && !watches).then_some((speed, reached));
         self.table.mode(s3::Mode { paused, speed, network, chat, told });
-        self.paused = paused;
+        (self.paused, self.watches) = (paused, watches);
         self.tell_world();
     }
 
@@ -648,6 +655,11 @@ fn options(treaties: bool) -> s3::Options {
         keys: crate::options::keys(),
         ..s3::Options::vanilla()
     }
+}
+
+/// As the interface of Settlers III has it.
+fn question(a: crate::told::Asked) -> wusel_ui_s3::game::Asked {
+    wusel_ui_s3::game::Asked { id: a.id, who: a.who, text: a.text, answers: a.answers, left: a.left }
 }
 
 #[cfg(test)]

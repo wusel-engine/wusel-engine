@@ -14,7 +14,8 @@ pub(crate) enum Tok {
     End,
 }
 
-const KEYWORDS: [&str; 22] = [
+/// The words that cannot be names.
+pub const KEYWORDS: [&str; 22] = [
     "and", "break", "do", "else", "elseif", "end", "false", "for", "function", "goto", "if", "in", "local", "nil", "not", "or", "repeat", "return",
     "then", "true", "until", "while",
 ];

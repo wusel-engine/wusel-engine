@@ -159,7 +159,7 @@ const SAVE_MAGIC: &[u8; 4] = b"WS3S";
 const HEAD: usize = 14;
 /// Rises with every change of what is saved. Older versions are converted in
 /// [`State::load`].
-pub const SAVE_VERSION: u16 = 6;
+pub const SAVE_VERSION: u16 = 7;
 
 impl State {
     /// A game with a land of its own.

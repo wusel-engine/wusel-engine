@@ -268,17 +268,32 @@ impl<'a> Reader<'a> {
         if kind == BuildingKind::StoneMine && !self.s.options.stone_mine {
             return None;
         }
+        if !self.s.players[usize::from(player)].may_build(kind) {
+            return None;
+        }
         let data = data::building(people, kind)?;
         let home = self.partition_at(pos.plus(*data.area.first()?));
         if self.partition(home)?.player != Some(player) {
             return None;
         }
+        self.effort_where(data, pos, |p| self.partition_at(p) == home)
+    }
+
+    /// Whether a script may put a building here: also what is forbidden, and towers on land that
+    /// belongs to nobody.
+    pub(crate) fn script_may_build(self, player: u8, kind: BuildingKind, pos: Pos) -> bool {
+        let data = self.s.players.get(usize::from(player)).and_then(|p| data::building(p.people, kind));
+        let is_free = |p| self.owner(p).map_or(kind.is_military(), |o| o == player);
+        data.is_some_and(|data| self.effort_where(data, pos, is_free).is_some())
+    }
+
+    fn effort_where(self, data: &data::BuildingData, pos: Pos, is_home: impl Fn(Pos) -> bool) -> Option<u8> {
         let fits = |&o: &(i32, i32)| {
             let p = pos.plus(o);
             self.g.inside(p)
                 && !self.g.is_protected(p)
                 && !self.g.is_blocked(p)
-                && self.partition_at(p) == home
+                && is_home(p)
                 // goods lie in the way until somebody needs them
                 && self.stacks_at(p).next().is_none()
                 && data.allowed_ground(o).contains(&self.g.landscape(p))

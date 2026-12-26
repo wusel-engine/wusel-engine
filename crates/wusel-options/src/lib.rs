@@ -53,7 +53,7 @@ pub mod text;
 pub use preset::{BUILTIN, DEFAULT, Difference, Preset, ORIGINALS, RECOMMENDED, VANILLA, VANILLA_PLUS, clean_name, former, originals, working, working_id};
 pub use mark::{Mark, clean_group, in_order, short_list};
 pub use store::Store;
-pub use table::{EXPERIMENTAL, OPTIONS, SHORT, TOPICS};
+pub use table::{EXPERIMENTAL, GENERAL, GROUPS, Group, MATCH, OPTIONS, TOGETHER, TOPICS};
 pub use text::Report;
 pub use wusel_stats::{Changes, Stat, Unit};
 
@@ -187,6 +187,10 @@ pub struct Opt {
     /// Values of the built-in presets ([`BUILTIN`]); unused for
     /// [`Scope::Global`].
     pub presets: [i32; 3],
+    /// It belongs to the screen, or to whoever sits before it, not to how somebody wants to play: what
+    /// a player has chosen stays with every preset, and choosing it makes none their own. Presets hold
+    /// a value all the same, for those who have not chosen yet.
+    pub personal: bool,
 }
 
 impl Opt {

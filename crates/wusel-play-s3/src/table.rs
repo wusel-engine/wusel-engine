@@ -1008,6 +1008,7 @@ impl Table {
                     desk.letters.read(id);
                 }
             }
+            Action::Answer { question, choice } => self.out.extend(me.map(|player| Out::Answer { player, question, choice })),
             Action::SetEdgeScroll(on) => place.me.own.edge_scroll = on,
             Action::Count { what, shown } => {
                 if let Some(chosen) = &mut self.shared.client.counters {

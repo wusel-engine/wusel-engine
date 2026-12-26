@@ -82,6 +82,9 @@ impl Game {
         if b.site.is_some() || !products(b.btype).contains(&vtype) {
             return;
         }
+        if delta > 0 && self.entities.get(id).is_some_and(|e| self.is_forbidden_vehicle(e.owner, vtype)) {
+            return;
+        }
         let Some(w) = self.workshop_entry(id) else {
             return;
         };
@@ -177,7 +180,7 @@ impl Game {
             let start = prods.iter().position(|&t| t == w.last).map_or(0, |i| i + 1);
             let pick = (0..prods.len())
                 .map(|k| prods[(start + k) % prods.len()])
-                .find(|&t| w.orders[t as usize] > 0);
+                .find(|&t| w.orders[t as usize] > 0 && !self.is_forbidden_vehicle(owner, t));
             if let Some(vtype) = pick {
                 if let Some(spot) = self.workshop_spot(id, vtype) {
                     if let Some(vid) = self.create_vehicle(owner, vtype, spot) {

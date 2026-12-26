@@ -310,6 +310,44 @@ fn set(setting: Setting, value: u16) -> Action {
     Action::Set(setting, value)
 }
 
+/// What the match asks opens by itself, and can be put off.
+#[test]
+fn questions_of_the_match() {
+    let (mut demo, mut ui) = plain("stock");
+    demo.select("question");
+    ui.tick(&demo, 1000);
+    assert_eq!(ui.page(), Some(Page::Asked));
+    // (somebody was about to click something else)
+    assert_eq!(press(&mut demo, &mut ui, "Let them in"), []);
+    assert_eq!(ui.page(), Some(Page::Asked));
+    // later: it waits over the map
+    send(&mut demo, &mut ui, Event::Key(Key::Back));
+    assert_eq!(ui.page(), Some(Page::Stock));
+    let reminder = ui.reminder(&demo).expect("a way back to the question");
+    let (x, y) = reminder.at.center();
+    assert!(ui.covers(&demo, Some((x * ui.scale as i32, y * ui.scale as i32))));
+    ui.show(Page::Asked);
+    assert!(ui.reminder(&demo).is_none());
+    ui.tick(&demo, 2000);
+    assert_eq!(press(&mut demo, &mut ui, "Send them away"), [Action::Answer { question: 1, choice: 1 }]);
+    // answered: it does not come back while the order is on its way
+    ui.tick(&demo, 2100);
+    assert!(ui.page() == Some(Page::Stock) && ui.reminder(&demo).is_none());
+    // somebody else was faster, or there is no time left
+    demo.asked = demo.asked.map(|a| Asked { id: 2, ..a });
+    ui.tick(&demo, 3000);
+    assert_eq!(ui.page(), Some(Page::Asked));
+    demo.asked = None;
+    ui.tick(&demo, 3100);
+    assert_eq!(ui.page(), Some(Page::Stock));
+    // nobody is disturbed while writing or placing something
+    send(&mut demo, &mut ui, Event::Key(Key::ChatAll));
+    demo.select("question");
+    demo.asked = demo.asked.map(|a| Asked { id: 3, ..a });
+    ui.tick(&demo, 4000);
+    assert!(ui.page() == Some(Page::Stock) && ui.reminder(&demo).is_some());
+}
+
 /// Every kind of button, by its hint: the numbers are those of the texts.
 #[test]
 fn buttons_do_what_they_say() {
