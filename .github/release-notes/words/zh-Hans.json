@@ -660,5 +660,6 @@
  "The Settlers IV: the page before a lesson says what that lesson is about, no longer what the first one is about.": "《工人物语4》：每一课之前的页面现在说明的是该课的内容，而不再是第一课的内容。",
  "“Next mission” goes on with the lesson after the one you have just finished, no longer with the first one that you left out.": "“下一个任务”现在会接着您刚完成的那一课继续，而不再回到您跳过的第一课。",
  "The Settlers IV: the tenth lesson can be played to its end: the weaponsmith makes the axes you order even if swords and bows already fill the house.": "《工人物语4》：第十课现在可以玩到最后：即使房子里已经堆满了剑和弓，武器匠也会制作你订购的斧头。",
- "Windows: matches with tribes of The Settlers III and IV on one map no longer close the program without a word.": "Windows：在同一张地图上混用《工人物语》III 和 IV 的民族时，程序不再无声无息地关闭。"
+ "Windows: matches with tribes of The Settlers III and IV on one map no longer close the program without a word.": "Windows：在同一张地图上混用《工人物语》III 和 IV 的民族时，程序不再无声无息地关闭。",
+ "The Settlers IV: specialists and trades can be ordered while a building is in the middle of the picture. At the very start of a match the page showed no carriers and no tools.": "《工人物语4》：即使画面中央是建筑，也能订购专家和各行业人员。以前在对局刚开始时，该页面不显示任何搬运工和工具。"
 }
