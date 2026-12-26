@@ -1370,6 +1370,7 @@ page-saving-time = Duration
 page-saving-players = Players
 page-saving-when = Saved
 page-folder-saves = Saved games: { $n }
+page-folder-last = Last saved: { $when }
 page-folder-other = Other saved games
 page-overwrite = Overwrite
 page-ask-overwrite = Overwrite “{ $name }”?

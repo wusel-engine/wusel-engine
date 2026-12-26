@@ -1369,6 +1369,7 @@ page-saving-time = Spielzeit
 page-saving-players = Spieler
 page-saving-when = Gespeichert
 page-folder-saves = Spielstände: { $n }
+page-folder-last = Zuletzt gespeichert: { $when }
 page-folder-other = Andere Spielstände
 page-overwrite = Überschreiben
 page-ask-overwrite = „{ $name }“ überschreiben?

@@ -1378,6 +1378,7 @@ page-saving-time = Сыграно
 page-saving-players = Игроки
 page-saving-when = Сохранено
 page-folder-saves = Сохранений: { $n }
+page-folder-last = Последнее: { $when }
 page-folder-other = Другие сохранения
 page-overwrite = Перезаписать
 page-ask-overwrite = Перезаписать «{ $name }»?

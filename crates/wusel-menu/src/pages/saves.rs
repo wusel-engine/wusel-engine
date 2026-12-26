@@ -136,7 +136,8 @@ impl Menu {
         let of_it = self.world.saves.iter().filter(|s| s.map == map && of_game(&s.games, self.game_of(&self.at.saves)));
         let all = folders(of_it);
         let f = all.first()?;
-        let text = [self.save_count(f.saves.len()), f.newest().map_or(String::new(), |s| s.when.clone())].join("\n");
+        let last = f.newest().map_or(String::new(), |s| self.tw("folder-last", &[("when", &s.when)]));
+        let text = [self.save_count(f.saves.len()), last].join("\n");
         Some(Body::Story { title: map.into(), text: plain(&text).into(), pic: f.picture().and_then(|p| self.pic(p)) })
     }
 

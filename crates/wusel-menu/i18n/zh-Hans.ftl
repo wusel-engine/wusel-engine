@@ -1361,6 +1361,7 @@ page-saving-time = 游戏时间
 page-saving-players = 玩家
 page-saving-when = 保存时间
 page-folder-saves = 存档：{ $n }
+page-folder-last = 最近保存：{ $when }
 page-folder-other = 其他存档
 page-overwrite = 覆盖
 page-ask-overwrite = 覆盖“{ $name }”？

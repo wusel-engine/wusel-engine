@@ -2492,7 +2492,8 @@ fn saving_a_match() {
     assert_eq!(asked(&d, Out::SaveMatch(there.name.clone())), 1);
     // the one nobody has saved is the first of this map, and the other map is a press away
     assert!(d.reads("Saved automatically") && d.reads("Green Valley") && d.reads("Lost Islands"));
-    assert!(d.at("save:save-6").is_some() && d.at("save:save-1").is_none());
+    let listed = |d: &Desk, name: &str| d.texts().iter().any(|t| t == name);
+    assert!(listed(&d, "Evening 8") && !listed(&d, &there.name));
     d.say("save:save-6", What::Press);
     assert_eq!(asked(&d, Out::Load("save-6".into())), 0, "it was the first one: now it asks what is lost");
     assert!(d.ui.is_open("message") && d.reads("7 minutes ago"));
@@ -2503,7 +2504,7 @@ fn saving_a_match() {
     assert_eq!(there.map, "Lost Islands");
     d.say("folder:Lost Islands", What::Press);
     d.wait(0.3);
-    assert!(d.at("save:save-6").is_none() && d.at(&*name).is_some());
+    assert!(!listed(&d, "Evening 8") && listed(&d, &there.name));
     d.say(&name, What::Press);
     d.click("overwrite");
     d.click("answer:1");
