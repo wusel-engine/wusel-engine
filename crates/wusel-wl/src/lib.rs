@@ -26,6 +26,7 @@
 //! | [`ferry`] | `Ferry`, `FerryFleet`, `Waterway` |
 //! | [`market`] | `Market`, `TradeAgreement`, the carriers of a caravan |
 //! | [`script`] | the Lua interface, win conditions |
+//! | [`scripted`] | what the engine's own scripts can do; not in Widelands |
 //! | [`player`], [`order`], [`start`] | `Player`, the player commands, the starting conditions |
 //! | [`from_s2`] | `S2MapLoader` |
 //!
@@ -61,8 +62,10 @@ pub mod player;
 pub mod ports;
 pub mod production;
 pub mod road;
+pub mod sandbox;
 pub mod save_layout;
 pub mod script;
+pub mod scripted;
 pub mod ship;
 pub mod site;
 pub mod soldier;
@@ -85,6 +88,8 @@ extern crate self as wusel_wl;
 #[cfg(test)]
 #[path = "../tests/common/mod.rs"]
 mod common;
+#[cfg(test)]
+mod by_hand;
 #[cfg(test)]
 mod fights;
 #[cfg(test)]

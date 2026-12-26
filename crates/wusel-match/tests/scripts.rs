@@ -7,11 +7,21 @@ use crate::common;
 use common::{Crowd, crowd};
 use wusel_match::script::state::{Area, GoalState, Kind, Note, Setting};
 use wusel_match::script::{Source, Start};
-use wusel_match::setup::{Device, Tribe, Wish};
+use wusel_match::setup::{Device, Problem, Tribe, Wish};
 use wusel_match::{GameId, Match, Order, ai, files, modes};
 
 /// Whose rules the two players play by.
-const MATCHES: [(GameId, GameId); 3] = [(GameId::S4, GameId::S4), (GameId::S3, GameId::S3), (GameId::S4, GameId::S3)];
+const MATCHES: [(GameId, GameId); 6] = [
+    (GameId::S4, GameId::S4),
+    (GameId::S3, GameId::S3),
+    (GameId::S4, GameId::S3),
+    (GameId::S2, GameId::S2),
+    (GameId::S1, GameId::S1),
+    (GameId::Wl, GameId::Wl),
+];
+
+/// Those of them in which soldiers walk where one sends them.
+const COMMANDED: usize = 3;
 
 const EVERYTHING: &str = include_str!("scripts/everything.lua");
 const ONLY_BOWS: &str = include_str!("scripts/only_bows.lua");
@@ -24,7 +34,7 @@ const WINTER: &str = include_str!("scripts/winter.lua");
 
 /// Two computer players on land that is large enough for both.
 fn two((first, second): (GameId, GameId)) -> Option<Crowd> {
-    if files::folder(second).is_none() {
+    if second != GameId::S1 && files::folder(second).is_none() {
         eprintln!("skipped: no {}", second.title());
         return None;
     }
@@ -38,16 +48,30 @@ fn two((first, second): (GameId, GameId)) -> Option<Crowd> {
         p.tribe = Some(Tribe { game: second, number: 0 });
         p.computer = p.tribe.and_then(ai::stand_in);
     }
+    if first == GameId::S1 {
+        // (a person chooses the place of the castle when the match has begun)
+        let m = c.begin(3);
+        let g = m.s2().unwrap();
+        let castles = [g.best_castle(), g.players[1].hq].map(|p| p.expect("room for a castle"));
+        c.setup.starts.kind = wusel_match::starts::Kind::Free;
+        for (place, castle) in c.setup.places.iter_mut().zip(castles) {
+            place.at = Some((castle.x, castle.y));
+        }
+    }
     Some(c)
 }
 
 /// Does the same in every kind of match, and says at the end where it went wrong.
 fn in_all(test: impl Fn((GameId, GameId), Crowd)) {
+    in_each(&MATCHES, test);
+}
+
+fn in_each(matches: &[(GameId, GameId)], test: impl Fn((GameId, GameId), Crowd)) {
     let goes_wrong = |games: &(GameId, GameId)| {
         let done = two(*games).map(|c| std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| test(*games, c))));
         done.is_some_and(|d| d.is_err())
     };
-    let bad: Vec<_> = MATCHES.into_iter().filter(goes_wrong).collect();
+    let bad: Vec<_> = matches.iter().filter(|g| goes_wrong(g)).collect();
     assert!(bad.is_empty(), "{bad:?}");
 }
 
@@ -139,6 +163,7 @@ fn everything_works_in_every_game() {
         let said: Vec<String> = notes.iter().filter_map(|n| if let Note::Say { player: 1, text, .. } = n { Some(text.read("de", &|p| format!("P{p}"))) } else { None }).collect();
         assert_eq!(said, ["P1 hat 5 Bretter", "Hello!"], "{games:?}");
         assert!(notes.iter().any(|n| matches!(n, Note::Look { player: 1, .. })) && notes.iter().any(|n| matches!(n, Note::Error { .. })));
+        assert!(notes.iter().any(|n| matches!(n, Note::Point { player: 1, .. })));
         assert!(has_won(&m, 1) && m.defeated(2) && !m.defeated(1));
     });
 }
@@ -153,11 +178,51 @@ fn everything_goes_the_same_way_after_loading() {
 
 #[test]
 fn only_bows() {
-    in_all(|_, c| {
+    in_each(&MATCHES[..COMMANDED], |_, c| {
         let m = twice(&c, |m| m.begin_scripts(start(vec![mode("only bows", ONLY_BOWS)])).unwrap(), 120);
         assert!(log(&m).iter().all(|l| !l.starts_with("ERROR")), "{:?}", log(&m));
         let script = m.scripts().unwrap().all().next().unwrap();
         assert_eq!(script.settings["guards"], Setting::Switch(true));
+    });
+}
+
+/// "When … then …" as data: what is looked at, how often it happens, and what is said when it is
+/// written wrong.
+#[test]
+fn rules_say_when_and_then() {
+    const TEXT: &str = r#"
+local a, b, giv, gulden = player(1), player(2), "giv", "gulden"
+local gold = a:count("gold")
+rule{ name = "gold", when = { { "gold", a, "<", gold + 5 } }, does = { { "give", a, "gold", 3 } }, pause = 0.1 }
+rule{ does = function() print("twice") end, pause = 0, times = 2 }
+rule{ when = { { "time", ">", 0.05 }, { "any", { "time", ">", 900 }, { "alive", b } }, { "not", { "number", a, ">", 1 } }, { "chance", 100 } }, does = { function() print("three") end }, times = 1 }
+rule{ when = { "chance", 0 }, does = function() print("never") end, pause = 0 }
+rule{ when = { { "count", a, "gold", ">=", function() return gold + 6 end }, { "all" } }, does = { function() print("rich") end, { "wait", 2 }, function() print("still") end }, times = 1 }
+rule{ on = "clock_over", does = { function(e) print(e.event) end }, times = 1 }
+clock{ text = "Peace", seconds = 12 }
+clock{ text = "Peace", seconds = 12 }
+rule{ on = { "player_lost", player = b }, when = { { "number", "player", "==", 2 } }, does = { { "win", a }, function() print("won") end } }
+rule{ name = "wrong", does = { { giv, a, "gold" } }, times = 1 }
+rule{ when = { gulden, a }, does = { "win", a }, times = 1 }:stop()
+for _, wrong in ipairs{ { whne = 1, does = print }, { when = { "gold", a } }, { does = { "give" } }, { does = { "win", "player" } }, { does = print, pause = "x" }, { on = "clock_ovre", does = print } } do
+  local fine, why = pcall(rule, wrong)
+  print(fine, why)
+end
+wait(18)
+b:lose()
+"#;
+    in_all(|games, c| {
+        let m = twice(&c, |m| m.begin_scripts(start(vec![mode("rules", TEXT)])).unwrap(), 24);
+        let all = log(&m);
+        let at = |second: u32, text: &str| all.iter().filter(|l| **l == format!("{second}: {text}")).count();
+        let made: Vec<&str> = all.iter().filter_map(|l| l.strip_prefix("0: false\t")).collect();
+        let wanted = ["`whne`", "`does`", "\"give\" needs", "no `on`", "`pause`", "clock_over"];
+        assert!(made.len() == wanted.len() && made.iter().zip(wanted).all(|(m, w)| m.contains(w)), "{games:?}: {made:#?}");
+        assert_eq!([at(1, "twice"), at(2, "twice"), at(3, "twice")], [1, 1, 0], "{games:?}: {all:#?}");
+        assert_eq!([at(4, "three"), at(7, "rich"), at(9, "still"), at(12, "clock_over")], [1, 1, 1, 1], "{games:?}: {all:#?}");
+        let wrong: Vec<&String> = all.iter().filter(|l| l.starts_with("ERROR")).collect();
+        assert!(wrong.len() == 1 && wrong[0].contains("rule \"wrong\"") && wrong[0].contains("`giv`"), "{games:?}: {wrong:?}");
+        assert!(!all.iter().any(|l| l.ends_with("never")) && has_won(&m, 1), "{games:?}: {all:#?}");
     });
 }
 
@@ -235,7 +300,7 @@ print("trained", a:count("bowman") - bows, a:count("swordsman") - swords)
             _ => 0,
         }
     };
-    in_all(|games, c| {
+    in_each(&MATCHES[..COMMANDED], |games, c| {
         let mut m = c.begin(3);
         assert!(castles(&m) > 0, "{games:?}");
         m.begin_scripts(start(vec![mode("forbidden", TEXT)])).unwrap();
@@ -278,7 +343,7 @@ fn king_of_the_hill() {
 
 #[test]
 fn waves() {
-    in_all(|games, c| {
+    in_each(&MATCHES[..COMMANDED], |games, c| {
         let begin = |m: &mut Match| {
             let settings = [("waves".to_owned(), Setting::Number(3))].into();
             let seats = [("raiders".to_owned(), 2)].into();
@@ -294,7 +359,9 @@ fn waves() {
 #[test]
 fn cup() {
     in_all(|games, c| {
-        let begin = |m: &mut Match| m.begin_scripts(start(vec![Source { kind: Kind::Map, ..mode("cup", &quick(CUP, 1)) }])).unwrap();
+        // (where nobody does anything it is a tie until somebody gets a point)
+        let help = mode("help", "wait(110)\nplayer(1):give(\"gold\", 3)");
+        let begin = |m: &mut Match| m.begin_scripts(start(vec![Source { kind: Kind::Map, ..mode("cup", &quick(CUP, 1)) }, help.clone()])).unwrap();
         let mut m = twice(&c, begin, 90);
         assert!(!has_won(&m, 1) && !has_won(&m, 2), "{games:?}: {:?}", log(&m));
         assert!(until(&mut m, 300, |m| has_won(m, 1) || has_won(m, 2)), "{games:?}: {:?}", log(&m));
@@ -314,7 +381,7 @@ me:build("woodcutter", me.start)
 wait(10)
 robbers:buildings():remove()
 "#;
-    in_all(|games, c| {
+    in_each(&MATCHES[..COMMANDED], |games, c| {
         let mut m = c.begin(3);
         let [(x, y), (cx, cy)] = [1, 2].map(|p| common::first_house(&m, p).unwrap());
         let head = format!("map{{ areas = {{ village = {{ {x}, {y}, 8 }}, bridge = {{ {x}, {y}, 5 }} }}, names = {{ [\"robbers' castle\"] = {{ {cx}, {cy} }} }} }}");
@@ -375,6 +442,9 @@ fn our_own_modes_can_be_played() {
         let before = c.setup.clone();
         for found in modes::all(None) {
             let (id, mode) = (found.id, found.mode.unwrap());
+            if !mode.plays(games.0) {
+                continue;
+            }
             c.setup = before.clone();
             let numbers: Vec<(String, i64)> = mode.head.settings.iter().filter(|s| matches!(s.usual, Setting::Number(_))).map(|s| (s.key.clone(), s.from)).collect();
             let has_seat = !mode.head.seat.is_empty();
@@ -382,7 +452,10 @@ fn our_own_modes_can_be_played() {
             for (key, least) in numbers {
                 assert!(c.setup.choose(Some(&id), &key, Setting::Number(least)), "{id}: {key}");
             }
-            assert_eq!(c.setup.problems(), [], "{games:?}, {id}");
+            // (the first game can be played without its files here)
+            let mut wrong = c.setup.problems();
+            wrong.retain(|p| !matches!(p, Problem::Files { game, .. } if files::folder(*game).is_none()));
+            assert_eq!(wrong, [], "{games:?}, {id}");
             // (its player sits where a computer player was)
             assert_eq!(c.setup.places[1].computer.as_ref().is_some_and(|c| c.ai == ai::SCRIPT), has_seat, "{games:?}, {id}");
             let mut m = c.begin(3);

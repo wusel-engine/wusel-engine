@@ -10,7 +10,7 @@ mode{
     ["zh-Hans"] = "每隔一段时间，士兵和土地最少的玩家会得到物资和少量士兵。适合水平不同的玩家。",
   },
   author = "Wusel Engine",
-  games = { "s3", "s4" },
+  games = { "s1", "s2", "s3", "s4", "wl" },
   settings = {
     minutes = { default = 10, from = 2, to = 60, text = text{ en = "Every so many minutes", de = "Alle so viele Minuten", es = "Cada cuántos minutos", fr = "Toutes les … minutes", ru = "Раз во столько минут", ["zh-Hans"] = "间隔分钟数" } },
     soldiers = { default = 3, from = 0, to = 20, text = text{ en = "Soldiers", de = "Soldaten", es = "Soldados", fr = "Soldats", ru = "Солдаты", ["zh-Hans"] = "士兵" } },

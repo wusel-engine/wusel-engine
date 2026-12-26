@@ -38,6 +38,8 @@ const KEEP: Duration = Duration::from_secs(2);
 enum What {
     /// Of a map.
     Preview(PathBuf),
+    /// Of the map of this mission of this campaign, with everybody's place.
+    Briefing(PathBuf, String, String),
     /// One of our emblems.
     Emblem(&'static str),
     /// What a game has painted of this campaign, or this emblem of ours.
@@ -102,6 +104,13 @@ fn make(asked: &Receiver<(Pic, What)>, send: &Sender<(Pic, Image)>) {
         let Some((pic, what)) = waiting.pop() else { continue };
         let image = match what {
             What::Preview(path) => super::seen::or_make(&path, || preview(&path)),
+            What::Briefing(path, campaign, mission) => match super::briefing::picture(&path, &campaign, &mission) {
+                Ok(i) => Some(i),
+                Err(e) => {
+                    log::info!("no places on {}: {e:#}", path.display());
+                    super::seen::or_make(&path, || preview(&path))
+                }
+            },
             What::Land(map, repeat) => land(&map, &repeat),
             What::Repeated(path, repeat) => {
                 if open.as_ref().is_none_or(|m| m.path != path) {
@@ -208,6 +217,7 @@ impl Pictures {
             Picture::Painting(campaign, name) => Some(What::Painting(campaign.clone(), name, super::look::fine())),
             Picture::Campaign(c) => mission(c, None).map(|p| What::Preview(p.to_owned())),
             Picture::Mission(c, m) => mission(c, Some(m)).map(|p| What::Preview(p.to_owned())),
+            Picture::Briefing(c, m) => mission(c, Some(m)).map(|p| What::Briefing(p.to_owned(), c.clone(), m.clone())),
             Picture::Tribe(tribe) => Some(What::Tribe(*tribe)),
             Picture::Subject(game, tribe, kind, name) => of(game, kind, name).map(|(game, thing)| What::Thing(game, *tribe, thing)),
             Picture::Dressed(game, number, kind, name, _) => {
@@ -219,6 +229,11 @@ impl Pictures {
         if let Some(what) = what {
             let _ = self.ask.send((pic, what));
         }
+    }
+
+    /// Something of a tribe, in the pictures it has in a match now.
+    pub fn want_thing(&self, pic: Pic, tribe: Tribe, thing: Thing) {
+        let _ = self.ask.send((pic, What::Dressed(tribe, thing, super::chains::worn(tribe.game))));
     }
 
     /// The land of the open map as it is pointed at.

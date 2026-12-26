@@ -42,11 +42,13 @@ pub struct Mode {
     pub chat: bool,
     /// Nobody plays: a replay, or somebody else's match.
     pub watches: bool,
+    /// Whoever plays here plays alone and may try things in the match ([`crate::Out::TryThings`]).
+    pub tries: bool,
 }
 
 impl Default for Mode {
     fn default() -> Self {
-        Mode { paused: false, speed: 1.0, reached: None, ahead: None, network: false, chat: false, watches: false }
+        Mode { paused: false, speed: 1.0, reached: None, ahead: None, network: false, chat: false, watches: false, tries: false }
     }
 }
 

@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use wusel_formats_s2::terrain::Landscape;
 use wusel_formats_wl::Files;
+use wusel_gpu::fine::Maker;
 use wusel_gpu::{Camera, Gpu};
 use wusel_looks::wardrobe::{Choice, Fetched, Folders, Own, Wardrobe};
 use wusel_view_s2::look::{Folk, Looks};
@@ -45,6 +46,11 @@ impl Dressed {
     pub fn prepare_behind(&mut self, gpu: &Gpu, size: (u32, u32), state: &State, eyes: &Eyes, camera: &Camera, ahead: u32) {
         let scene = self.stage.scene(state, eyes, camera, size, ahead);
         self.view.prepare_behind(gpu, size, scene, camera);
+    }
+
+    /// Finer pictures of what was seen last are on their way.
+    pub fn is_loading(&self) -> bool {
+        self.view.is_loading()
     }
 
     /// With [`Self::has_ground`] all of the picture, otherwise what stands on the land.
@@ -91,6 +97,8 @@ pub(crate) struct Closet {
     spare: Vec<View>,
     smooth: bool,
     soft_fog: bool,
+    /// Finer pictures for the looks of all views.
+    finer: Option<Maker>,
 }
 
 impl Closet {
@@ -120,7 +128,15 @@ impl Closet {
             spare: Vec::new(),
             smooth: true,
             soft_fog: true,
+            finer: None,
         }
+    }
+
+    /// See [`crate::Table::set_finer`].
+    pub fn set_finer(&mut self, maker: Option<Maker>, all: &mut [&mut Dressed]) {
+        let views = all.iter_mut().map(|d| &mut d.view).chain(&mut self.spare);
+        views.for_each(|v| v.set_finer(maker.clone()));
+        self.finer = maker;
     }
 
     /// Whose pictures the options want.
@@ -175,6 +191,7 @@ impl Closet {
             }
             None => View::new(gpu, self.format, looks)?,
         };
+        view.set_finer(self.finer.clone());
         (view.smooth, view.soft_fog) = (self.smooth, self.soft_fog);
         let stage = Stage::new(state, eyes, self.own.clone(), self.tables.clone(), self.landscape);
         Ok(Dressed { stage, view })

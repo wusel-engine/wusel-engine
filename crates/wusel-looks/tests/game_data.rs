@@ -5,6 +5,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use wusel_formats::gfx::GfxFile;
 use wusel_formats_s2::content::{Building, Good, Job, Nation};
 use wusel_formats_s2::map::Resource;
 use wusel_formats_s2::terrain::Landscape;
@@ -12,6 +13,7 @@ use wusel_looks::equals::{Tribe, building_s4};
 use wusel_looks::look::*;
 use wusel_looks::picture;
 use wusel_looks::s4::S4Look;
+use wusel_looks::s4::pictures::large;
 use wusel_looks::s4::place::room;
 
 fn open(landscape: Landscape, tribe: Tribe) -> Option<S4Look> {
@@ -29,11 +31,12 @@ const EMPTY: PictureId = PictureId(14 << 32 | 733);
 struct Check {
     look: S4Look,
     seen: HashSet<PictureId>,
+    files: HashMap<u32, GfxFile>,
 }
 
 impl Check {
     fn new(look: S4Look) -> Self {
-        Self { look, seen: HashSet::new() }
+        Self { look, seen: HashSet::new(), files: HashMap::new() }
     }
 
     fn ask(&mut self, what: &str, question: impl Fn(&S4Look, &mut Parts) -> bool) -> Parts {
@@ -47,6 +50,20 @@ impl Check {
                 let image = self.look.image(p.picture);
                 let image = image.unwrap_or_else(|| panic!("{what}: {:?} has no picture", p.picture));
                 assert_eq!(image.rgba.len() as u32, image.width * image.height * 4);
+                // (whoever has finer pictures finds the one to replace it with by this)
+                if let Some(InFiles { set, number }) = self.look.in_files(p.picture).filter(|w| large(*w).is_none()) {
+                    let files = self.files.entry(set).or_insert_with(|| {
+                        let gfx = PathBuf::from(std::env::var_os("WUSEL_DATA").unwrap()).join("Gfx");
+                        GfxFile::open(&gfx, set).unwrap()
+                    });
+                    let own = files.image_for(number as usize, 0).unwrap();
+                    // (what is empty without the shadow is cut off)
+                    let [x, y] = [own.left - image.origin[0], own.top - image.origin[1]].map(|v| u32::try_from(v).unwrap());
+                    assert!(x + image.width <= own.width && y + image.height <= own.height, "{what}");
+                    let solid = |rgba: &[u8], width: u32, x: u32, y: u32| rgba[((y * width + x) * 4 + 3) as usize] == 255;
+                    let mut places = (0..image.height).flat_map(|b| (0..image.width).map(move |a| (a, b)));
+                    assert!(places.all(|(a, b)| !solid(&image.rgba, image.width, a, b) || solid(&own.rgba, own.width, a + x, b + y)), "{what}");
+                }
             }
         }
         out

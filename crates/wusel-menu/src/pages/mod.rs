@@ -7,6 +7,7 @@ mod campaigns;
 pub(crate) mod chains;
 mod computers;
 mod copies;
+mod duel;
 mod edition;
 mod editor;
 mod everybody;
@@ -71,6 +72,10 @@ pub struct Pages {
     /// `None`: that of the campaign played last.
     pub shelf: Option<String>,
     pub campaign: campaigns::Open,
+    /// The tips of the mission that is open are shown.
+    pub tips: bool,
+    /// Nobody begins to read a briefing aloud by themselves.
+    pub quiet: bool,
     pub free: free::Free,
     pub starts: starts::Starts,
     pub maps: maps::Maps,
@@ -96,6 +101,7 @@ pub struct Pages {
     pub controls: options::Controls,
     /// What goes when everything is to be as on the first day.
     pub first_day: std::collections::BTreeSet<String>,
+    pub duel: duel::Armies,
     /// The game that is shown, `folder:s2`; empty: all of them.
     pub files: String,
     pub minds: List,

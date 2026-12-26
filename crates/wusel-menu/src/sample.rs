@@ -169,7 +169,9 @@ fn campaign(id: &str, game: GameId, title: &str, pack: Option<&str>, missions: u
         title: words(["The landing", "Old stones", "Beyond the river", "The mountain pass", "Winter", "Homecoming"][n % 6]),
         story: Some(words("The ships lie on the beach and the first trees have been cut. Nobody has lived here for a long time, and yet there are paths in the forest.")),
         task: Some(words("Build a settlement and find out who made the paths.")),
-        tips: (n % 2 == 0).then(|| words("A lookout tower on the hill shows more than you think.")),
+        // (the eighth, which is the next one in the world with lots of everything, has both)
+        tips: (n % 2 == 1).then(|| words("A lookout tower on the hill shows more than you think.")),
+        speech: (n % 3 == 1).then(|| format!("/speech/{id}/{n}.mp3").into()),
         tribe: Some("roman".into()),
         map: MissionMap { name: format!("m{n}.map"), path: (n != 4 || missions < 8).then(|| format!("/maps/{id}/{n}.map").into()) },
         after: n.checked_sub(1).into_iter().collect(),
@@ -1174,6 +1176,10 @@ impl Client {
                 let m = map(0);
                 menu.map_opened(ui, Ok(setup(&MapEntry { players: 4, ..m })));
             }
+            Out::Speak(of) => {
+                menu.world.speaking = of.is_some();
+                menu.refresh(ui);
+            }
             Out::OpenMission { .. } => {
                 let mut s = setup(&map(1));
                 s.campaign = true;
@@ -1228,6 +1234,11 @@ impl Client {
             Out::ReadRecipe(_) => {
                 let r = self.shared.clone().ok_or_else(|| "This is no map.".to_string());
                 menu.recipe_read(ui, r.map(|r| (r, vec!["The size is smaller.".into()])));
+            }
+            Out::Duel { runs, .. } => {
+                let tally = wusel_match::duel::Tally { runs: *runs, wins: [runs / 2, runs / 4], left: [u64::from(runs * 3), u64::from(*runs)], seconds: u64::from(runs * 95), error: None };
+                menu.world.duel = Some(Fights { tally, all: *runs, over: true });
+                menu.refresh(ui);
             }
             Out::Copy(text) | Out::SaveText { text, .. } => self.clipboard.clone_from(text),
             Out::Paste => menu.pasted(ui, &self.clipboard.clone()),

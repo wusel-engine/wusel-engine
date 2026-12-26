@@ -16,7 +16,7 @@ use crate::landscape;
 use crate::mil_view::MilView;
 use crate::scene::{Parts, Scene};
 use crate::session::Session;
-use crate::table::{Seat, s2 as own2, s3 as own3};
+use crate::table::{Seat, finer, s2 as own2, s3 as own3};
 use anyhow::Result;
 use std::collections::BTreeMap;
 use std::ops::Range;
@@ -159,6 +159,11 @@ impl Guests {
         Ok(Some(Self { s2, s3, rows: Vec::new(), known: None, clock: 0.0, speaker: None, options }))
     }
 
+    /// HD graphics for what was drawn last are still being loaded.
+    pub fn is_loading(&self) -> bool {
+        self.s2.as_ref().is_some_and(|t| t.is_loading()) || self.s3.as_ref().is_some_and(|t| t.is_loading())
+    }
+
     /// As loud as Settlers IV; `None`: silent.
     pub fn listen(&mut self, levels: Option<crate::audio::Settings>) {
         let Some(l) = levels else {
@@ -201,9 +206,11 @@ impl Guests {
         if std::mem::replace(&mut self.options, options) != options {
             if let (Some(table), Some(state)) = (&mut self.s2, mixed.s2()) {
                 own2::refresh(table, gpu, state);
+                table.set_finer(finer(m, 1));
             }
             if let (Some(table), Some(state)) = (&mut self.s3, mixed.s3()) {
                 own3::refresh(table, state);
+                table.set_finer(finer(m, 1));
             }
         }
         if let (Some(table), Some(state)) = (&mut self.s2, mixed.s2()) {

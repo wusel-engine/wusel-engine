@@ -9,6 +9,7 @@
 //! counts for nothing outside itself ([`Cheats::used`]).
 
 use crate::ai::{Cheat, Gift};
+use crate::sandbox::Change;
 use crate::{GameId, Match, Order, Part};
 use serde::{Deserialize, Serialize};
 use wusel_players::Players;
@@ -55,6 +56,9 @@ pub enum Trick {
     /// Somebody has gone back in time and played on from there. Only the game itself says so
     /// (player 0), on the machine where the match runs.
     Turned,
+    /// Houses, people, goods or land for any player, by hand ([`crate::sandbox`]). As the only game
+    /// of the match counts places, with several games as Settlers IV does.
+    Change { player: u8, at: [u16; 2], change: Change },
 }
 
 /// What a match knows of them.
@@ -174,6 +178,11 @@ impl Match {
                     && line.len() <= LINE
                 {
                     g.run_line(player, line);
+                }
+            }
+            Trick::Change { player, at, change } => {
+                if !self.change(*player, *at, *change) {
+                    log::debug!("that is not possible");
                 }
             }
             Trick::Headquarters { at } => {

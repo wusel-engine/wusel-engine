@@ -644,9 +644,9 @@ impl State {
         one(words::count(&self.domain(), context, &a.text(from)?.to_string(), &a.text(from + 1)?.to_string(), n.min(i64::from(u32::MAX)) as u32))
     }
 
-    /// The first time counts.
+    /// The first time counts, and nothing if a script of the engine decides.
     pub(crate) fn end_for(&mut self, ending: Ending) {
-        if self.script_mut().ending(ending.player).is_none() {
+        if !self.script_decides && self.script_mut().ending(ending.player).is_none() {
             self.script_mut().endings.push(ending);
         }
     }

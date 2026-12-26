@@ -9,6 +9,7 @@ use wusel_mapkeys::MapKey;
 use wusel_catalog::campaigns::Difficulty;
 use wusel_match::{
     GameId,
+    duel::{Army, Place},
     setup::{Setup, Tribe, Wish},
 };
 
@@ -39,6 +40,9 @@ pub enum Out {
     /// The same with a campaign's mission, to play it with others
     /// (`Setup::set_campaign`).
     OpenMission { campaign: String, mission: String, difficulty: Option<Difficulty> },
+    /// Read the briefing of this mission aloud (campaign, mission: `Mission::speech`) without music;
+    /// `None`: be silent. `World::speaking` says how it is.
+    Speak(Option<(String, String)>),
     /// These missions can be played from now on, although nobody has won what leads to them.
     /// `World::progress` says so already.
     OpenAnyway { campaign: String, missions: Vec<String> },
@@ -48,6 +52,13 @@ pub enum Out {
     Land,
     /// Begin. All tribes are drawn; `Setup::begin` can take it as it is.
     Start(Box<Setup>),
+    /// The same, with the panel for whoever tries things in it (alone).
+    Simulate(Box<Setup>),
+    /// Let these armies fight so many times by the rules in force, beside the pages: how it stands
+    /// goes to `World::duel`.
+    Duel { armies: Box<[Army; 2]>, place: Place, runs: u32 },
+    /// Nobody wants to know any more.
+    EndDuel,
     /// The host changed the match: tell the guests, and keep it for next time.
     Setup(Box<Setup>),
     /// A guest wants something: send it to the host.
