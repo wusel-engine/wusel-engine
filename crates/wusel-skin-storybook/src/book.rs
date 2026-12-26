@@ -601,6 +601,13 @@ impl<'a> Maker<'a> {
                         continue;
                     }
                     let n = column(o.iter().map(skin::entry).collect()).gap(6.0);
+                    if let Some(first) = unfolded(o) {
+                        // (it stays where it was unfolded: there it can be moved)
+                        let least = o[..first].iter().map(|e| entry_h(e, w - 60.0, self.room) + 6.0).sum::<f32>();
+                        let to = if to_right { &mut right } else { &mut left };
+                        to.push(piece(scroll(id(p.slot).at(1), n), least, 3.0, 6));
+                        continue;
+                    }
                     if halves || repeat {
                         // what the page is for: more than there is room for can be moved
                         // (rather too much room than a line that is cut)

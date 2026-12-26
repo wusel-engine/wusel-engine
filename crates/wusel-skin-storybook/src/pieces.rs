@@ -389,6 +389,11 @@ const SURE: f32 = 0.96;
 /// How high a setting is in this width: its control goes below its name if
 /// there is no room beside it.
 pub fn entry_h(e: &Entry, w: f32, room: &Room) -> f32 {
+    alone_h(e, w, room) + skin::note_h(e, w, lines_of)
+}
+
+/// The same without what stands below it.
+fn alone_h(e: &Entry, w: f32, room: &Room) -> f32 {
     let t = room.finger.max(64.0);
     let control = match &e.value {
         Value::Head => return 52.0,

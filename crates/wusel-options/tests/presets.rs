@@ -114,7 +114,8 @@ fn transports_of_older_presets() {
         (json!({ "transport_order": "original" }), 0),
     ];
     for (values, now) in cases {
-        let word = json!({ "transport_order": ["original", "balanced", "plus"].get(now as usize) });
+        let name = ["original", "balanced", "plus"][now as usize];
+        let word = json!({ "transport_order": name });
         for base in BUILTIN {
             let data = json!({ "name": "Old", "base": base, "values": values });
             std::fs::write(f.file("my-old"), data.to_string()).unwrap();

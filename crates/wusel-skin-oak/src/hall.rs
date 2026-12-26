@@ -844,6 +844,13 @@ impl<'a> Maker<'a> {
                         continue;
                     }
                     let mut n = column(o.iter().map(skin::entry).collect()).gap(6.0);
+                    if let Some(first) = unfolded(o) {
+                        // (it stays where it was unfolded: there it can be moved)
+                        let least = o[..first].iter().map(|e| entry_h(e, w, self.room) + 6.0).sum::<f32>();
+                        let to = if to_right { &mut right } else { &mut left };
+                        to.push(Piece { most: h * 1.1, ..piece(scroll(id(p.slot).at(1), n), least, 3.0, 6) });
+                        continue;
+                    }
                     let mut high = h;
                     if asks && !single && !s.side && s.h > 700.0 {
                         // (the height of a setting is a guess to the pixel: many of them need a little more)

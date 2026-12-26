@@ -191,6 +191,10 @@ pub struct Entry {
     /// What stands beside its name: a sign and a word, such as [`Sign::Trial`] for what is still
     /// being tried out.
     pub mark: Option<(Sign, Rc<str>)>,
+    /// Stands below it, whoever looks at it or not: what is chosen there means, or what is behind it.
+    pub note: Rc<str>,
+    /// More lines are behind this one, which is a [`Value::Press`], and whether they stand after it now.
+    pub folds: Option<bool>,
 }
 
 #[derive(Clone)]
@@ -353,8 +357,13 @@ impl Value {
 
 impl Entry {
     pub fn new(id: impl Into<Id>, name: &str, help: &str, value: Value) -> Entry {
-        Entry { id: id.into(), name: name.into(), help: help.into(), value, changed: false, off: false, leads: false, mark: None }
+        Entry { id: id.into(), name: name.into(), help: help.into(), value, changed: false, off: false, leads: false, mark: None, note: "".into(), folds: None }
     }
+}
+
+/// How many of these lines stand there before what somebody has unfolded; `None`: nothing is.
+pub fn unfolded(all: &[Entry]) -> Option<usize> {
+    all.iter().position(|e| e.folds == Some(true)).map(|n| n + 1)
 }
 
 /// What a button says that these are behind: the name and the value of the one that stands for them.

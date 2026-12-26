@@ -577,8 +577,35 @@ pub fn mark(s: Sign, word: &str) -> Node {
     if word.is_empty() { sign } else { row(vec![sign, note(word).lines(1)]).gap(6.0) }
 }
 
-/// A line of the options. Under each other they all end at the same edge.
+/// A line of the options, with what stands below it. Under each other they all end at the same edge.
 pub fn entry(e: &Entry) -> Node {
+    noted(entry_alone(e), e)
+}
+
+/// How high what stands below a line is at most, and how wide its letters are: for looks that count before
+/// they arrange. `w`: of the line.
+pub fn note_h(e: &Entry, w: f32, lines_of: impl Fn(&str, f32, f32) -> u16) -> f32 {
+    if e.note.is_empty() { 0.0 } else { f32::from(lines_of(&e.note, 26.0, (w - 36.0) * 0.96).clamp(1, NOTED)) * 34.0 + 6.0 }
+}
+
+/// Lines of a note below a line of the options, at most.
+const NOTED: u16 = 4;
+
+/// Puts what stands below a line under it, on the same plate.
+pub fn noted(mut n: Node, e: &Entry) -> Node {
+    if e.note.is_empty() {
+        return n;
+    }
+    let kids = std::mem::take(&mut n.kids);
+    let line = if let Value::Press(_) = e.value { row(kids) } else { turning(kids) };
+    let words = note(&e.note).lines(NOTED).begun().wide();
+    let both = column(vec![line.gap(20.0).wide(), words]).gap(2.0);
+    (n.kind, n.kids, n.align, n.gap) = (both.kind, both.kids, both.align, both.gap);
+    n
+}
+
+/// A line without that, for looks that add something to it.
+pub fn entry_alone(e: &Entry) -> Node {
     if let Value::Head = e.value {
         return head(&e.name);
     }
@@ -591,6 +618,7 @@ pub fn entry(e: &Entry) -> Node {
     }
     let n = if let Value::Press(_) = e.value {
         kids.push(control(&e.value));
+        kids.extend(e.folds.map(|open| sign(if open { Sign::Up } else { Sign::Down }, 26.0)));
         press(e.id, row(kids))
     } else {
         let c = control(&e.value).id(e.id);
@@ -631,7 +659,7 @@ pub fn entries_in(all: &[Entry], room: &Room, w: f32, dress: impl Fn(Node) -> No
     // (all of them or none)
     let tells = tells(all, room, w);
     let line = |e: &Entry| {
-        let mut n = entry(e);
+        let mut n = entry_alone(e);
         if tells && !e.help.is_empty() && !matches!(e.value, Value::Head) {
             // all of them begin at the same place, whatever there is to set, and none is left out
             // while those around it have room
@@ -641,7 +669,7 @@ pub fn entries_in(all: &[Entry], room: &Room, w: f32, dress: impl Fn(Node) -> No
             let does = note(&e.help).lines(4).begun().wide().least(least, 0.0).spare();
             n.kids.splice(0..0, [name, does]);
         }
-        dress(n)
+        noted(dress(n), e)
     };
     if tells || room.w < TELLS || w < WIDE || all.len() < MANY {
         return all.iter().map(line).collect();
