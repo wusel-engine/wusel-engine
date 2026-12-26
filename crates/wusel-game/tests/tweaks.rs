@@ -437,9 +437,9 @@ fn people_who_meet_in_a_lane_get_past_each_other() {
     }
 }
 
-/// Two wounded soldiers come to a healer whose working area was moved: how far from that place each
-/// of them is some time after both are well.
-fn from_the_place(tweaks: Tweaks) -> Option<Vec<usize>> {
+/// Two wounded soldiers come to a healer whose working area was moved: whether each of them is
+/// well some time later, and how far from that place.
+fn from_the_place(tweaks: Tweaks) -> Option<Vec<(bool, usize)>> {
     let mut g = game("Map/Campaign/roman01.map", tweaks)?;
     let start = g.players[0].start;
     for e in Spiral::get().up_to(6).iter().filter(|e| e.dy > 2).take(4) {
@@ -462,30 +462,32 @@ fn from_the_place(tweaks: Tweaks) -> Option<Vec<usize>> {
         g.make_unit(id);
         id
     }).to_vec();
-    let well = g.entities.get(wounded[0]).unwrap().health;
+    let all = g.entities.get(wounded[0]).unwrap().health;
     for &id in &wounded {
-        g.entities.get_mut(id).unwrap().health = well / 4;
+        g.entities.get_mut(id).unwrap().health = all / 4;
     }
     // (a healer looks at a few cells at a time: a whole round takes some thousand ticks)
-    let healed = (0..20_000).find(|_| {
+    let well = |g: &Game, id: Id| g.entities.get(id).unwrap().health == all;
+    let healed = (0..10_000).find(|_| {
         g.step(&[]);
-        wounded.iter().all(|&id| g.entities.get(id).unwrap().health == well)
+        wounded.iter().all(|&id| well(&g, id))
     });
-    let state = |g: &Game| wounded.iter().map(|&id| g.entities.get(id).map(|e| (e.health, e.pos))).collect::<Vec<_>>();
-    assert!(healed.is_some(), "both are cured: {:?}, the hut at {at:?}, the place {area:?}", state(&g));
     for _ in 0..600 {
         g.step(&[]);
     }
-    Some(wounded.iter().map(|&id| g.entities.get(id).unwrap().pos.dist(area) as usize).collect())
+    eprintln!("both are well after {healed:?} ticks");
+    Some(wounded.iter().map(|&id| (well(&g, id), g.entities.get(id).unwrap().pos.dist(area) as usize)).collect())
 }
 
+/// In the original the healed one stays where he was healed, and the next one may wait beside him for
+/// ever.
 #[test]
 fn the_healed_go_where_they_are_sent() {
     let Some(original) = from_the_place(Tweaks::default()) else { return };
     let leave = from_the_place(Tweaks { healed_leave: true, ..Tweaks::default() }).unwrap();
-    eprintln!("from the place: original {original:?}, with the option {leave:?}");
-    assert!(original.iter().any(|&d| d > 5), "in the original the last one stays at the hut");
-    assert!(leave.iter().all(|&d| d <= 3));
+    eprintln!("well, and how far from the place: original {original:?}, with the option {leave:?}");
+    assert!(original.iter().any(|p| p.0) && original.iter().all(|&(well, d)| !well || d > 5));
+    assert!(leave.iter().all(|&(well, d)| well && d <= 3));
 }
 
 #[test]
@@ -545,7 +547,8 @@ fn houses_are_set_up_while_they_are_built() {
         let orders = [
             Command::WorkshopOrder { id: hall, vtype: cart, delta: 2 },
             Command::SetTradeTarget { id: market, target },
-            Command::SetTradeOrder { id: market, good: board, count: 7 },
+            // (without end: a number gets smaller as soon as the market sends something)
+            Command::SetTradeOrder { id: market, good: board, count: 100 },
             Command::SetStorageAccept { id: store, good: board, on: true },
             Command::SetWorkArea { id: hut, at: at.offset(4, 4) },
         ];
@@ -554,8 +557,7 @@ fn houses_are_set_up_while_they_are_built() {
         for _ in 0..200 {
             g.step(&[]);
         }
-        // (the market last: it sends away what it has got at once)
-        for id in [hall, store, hut, market] {
+        for id in [hall, market, store, hut] {
             build(&mut g, id);
         }
         g.step(&[]);
@@ -568,7 +570,7 @@ fn houses_are_set_up_while_they_are_built() {
     };
     let Some(original) = set_up(false) else { return };
     assert_eq!(original, (false, 0, 0, true, (4, 4)), "these two were always kept");
-    assert_eq!(set_up(true).unwrap(), (true, 7, 2, true, (4, 4)));
+    assert_eq!(set_up(true).unwrap(), (true, 100, 2, true, (4, 4)));
 }
 
 /// Which tools a smith makes one after the other: a saw and two hammers are ordered, axes without
