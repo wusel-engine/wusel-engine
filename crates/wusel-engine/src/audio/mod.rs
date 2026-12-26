@@ -467,6 +467,7 @@ impl Audio {
         let (first, count) = SoundBank::variants(id)?;
         let entry = first + self.rng.below(count as u32) as usize;
         let sample = self.sample(entry)?;
+        log::debug!("sound {id}: volume {volume} of 127, side {pan}{}", if looped { ", over and over" } else { "" });
         let vid = self.sink.next_id();
         self.sink.send(Cmd::Play {
             id: vid,
