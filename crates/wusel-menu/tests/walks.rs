@@ -2726,6 +2726,29 @@ fn groups_of_maps() {
     assert!(filters(&d).len() == 4 && !filters(&d).contains(&"filter:special".into()));
 }
 
+/// All maps of a group with one press: those that may be loaded and are not here.
+#[test]
+fn a_whole_group() {
+    let mut d = desk(sample::full());
+    d.show("library");
+    let ids = |d: &Desk, fits: &dyn Fn(&Offer) -> bool| {
+        let of = d.menu.world.library.iter().filter(|o| o.group == "Duels" && fits(o));
+        of.map(|o| o.id.clone()).collect::<Vec<_>>()
+    };
+    let to_load = ids(&d, &|o| o.press && matches!(o.state, OfferState::Away | OfferState::Failed(_)));
+    let on_page = ids(&d, &|o| o.state == OfferState::Linked);
+    let there = ids(&d, &|o| matches!(o.state, OfferState::Here { .. }));
+    assert!(to_load.len() > 1 && !on_page.is_empty() && !there.is_empty());
+    d.click("download-all");
+    assert_eq!(d.asked(|o| matches!(o, Out::Download(_))), to_load.len());
+    assert!(to_load.iter().all(|id| d.asked(|o| *o == Out::Download(id.clone())) == 1));
+    assert_eq!(ids(&d, &|o| o.state == OfferState::Loading(0.0)), to_load);
+    assert_eq!((ids(&d, &|o| o.state == OfferState::Linked), ids(&d, &|o| matches!(o.state, OfferState::Here { .. }))), (on_page, there));
+    // and the same button stops it
+    d.click("stop-all");
+    assert_eq!(d.asked(|o| matches!(o, Out::StopDownload(_))), to_load.len());
+}
+
 /// The list of the community comes from the web while somebody is at the page already.
 #[test]
 fn maps_that_arrive_later() {

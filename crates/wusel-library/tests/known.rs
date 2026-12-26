@@ -65,6 +65,8 @@ fn we_link_and_load_nothing_without_a_licence() {
         assert_eq!(k.steps.contains(&Step::OnePress), k.one_press.is_some(), "{id}: `one_press` and its step belong together");
         // (a list to look for maps in; loading them is something else)
         assert!(k.index.as_ref().is_none_or(|i| i.ends_with(".json") && k.kind == Sort::Maps && k.games.len() == 1), "{id}: a list of maps for one game");
+        // files only of a collection with a list, from its own project, and somebody said yes on a day
+        assert!(k.files.as_ref().is_none_or(|f| k.index.is_some() && f.at.ends_with('/') && !f.allowed_by.is_empty() && f.allowed_on.len() == 10), "{id}: who allowed it, and when?");
         assert_eq!(k.steps.contains(&Step::Nothing), k.built_in, "{id}: `built_in` and its step belong together");
         assert!(k.one_press.is_some() || k.built_in || k.steps.last() == Some(&Step::HandOver), "{id}: the last step is to hand it over");
     }

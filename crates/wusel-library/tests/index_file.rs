@@ -43,7 +43,7 @@ fn the_list_can_be_published() {
         }
         if e.get.is_some() {
             assert!(e.permission.to_download(), "{id}: nobody allowed the download");
-            assert!(e.licence != "not-stated" || e.permission == wusel_library::Permission::Yes, "{id}: which licence?");
+            assert!(e.licence != "not-stated" || e.allowed_by.is_some(), "{id}: which licence, or who said yes?");
         }
         if e.kind == Kind::Data {
             assert!(e.source_code.is_some() && e.version.is_some() && !e.documents.is_empty(), "{id}: what its licence asks for");

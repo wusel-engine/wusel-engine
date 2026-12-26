@@ -117,6 +117,14 @@ fn addresses_need_a_permission() {
     }
     let (index, _) = one(|e| _ = e.as_object_mut().unwrap().remove("permission"));
     assert!(index.entries[0].get.is_none(), "silence is not a yes");
+    // without a licence somebody must have said it, on a day
+    let unnamed = |permission: &str, allowed: serde_json::Value| {
+        let (index, _) = one(|e| (e["licence"], e["permission"], e["allowed_by"]) = (json!("not-stated"), json!(permission), allowed.clone()));
+        index.entries[0].get.is_some()
+    };
+    let said = json!({"by": "the publisher of the collection", "on": "2026-12-26"});
+    assert!(unnamed("yes", said.clone()));
+    assert!(!unnamed("licence", json!(null)) && !unnamed("yes", json!(null)) && !unnamed("yes", json!({"by": "somebody"})) && !unnamed("open", said));
     // lists for tests are marked and refused elsewhere
     let server = Server::start();
     let mut e = entry(&server, "s4/site/one", "One", "/one.map", b"data");

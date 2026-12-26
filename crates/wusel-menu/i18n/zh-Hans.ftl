@@ -853,6 +853,7 @@ page-from-site = 来自 { $site }
 page-only-linked = 作者没有说明可以从这里下载。请在它的页面上下载，然后回到这里按“{ $button }”。
 page-download-failed = 下载失败：{ $why }
 page-download = 下载
+page-download-all = 全部下载（{ $size }）
 page-stop-loading = 停止
 page-update-it = 更新
 page-remove = 移除

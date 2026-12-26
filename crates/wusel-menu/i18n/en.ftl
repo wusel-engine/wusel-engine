@@ -862,6 +862,7 @@ page-from-site = From { $site }
 page-only-linked = Its authors have not said that it may be loaded from here. Load it on its page, then come back and press “{ $button }”.
 page-download-failed = Loading did not work: { $why }
 page-download = Download
+page-download-all = Download all ({ $size })
 page-stop-loading = Stop
 page-update-it = Update
 page-remove = Remove
