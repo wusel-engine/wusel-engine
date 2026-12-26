@@ -644,7 +644,7 @@ fn aside(p: &Part, room: &Room, low: bool) -> Node {
 fn card_button(i: &Item) -> Node {
     let mut names = vec![label(&i.name).lines(2)];
     if !i.note.is_empty() {
-        names.push(note(&i.note).lines(2));
+        names.push(skin::note_of(i, 2));
     }
     let mut kids: Vec<Node> = i.pic.map(|p| whole(p, 400.0, 190.0).wide()).into_iter().collect();
     let mut under: Vec<Node> = Vec::new();
@@ -1172,7 +1172,14 @@ fn sheet(page: &Page, room: &Room) -> Node {
             }
             // a short list: all lines are there. A long one moves by itself
             (Body::Items(l), "main" | "tribe" | "list") if l.items.len() <= 60 => {
-                kids.push(column(l.items.iter().enumerate().map(|(n, i)| turning_line(i, l.chosen == Some(n), 2)).collect()).gap(6.0));
+                let mut all = Vec::new();
+                for (head, part) in l.parted() {
+                    if !head.is_empty() {
+                        all.push(note(&head).lines(2).pad(4.0, 6.0));
+                    }
+                    all.extend(part.items.iter().enumerate().map(|(n, i)| turning_line(i, part.chosen == Some(n), 2)));
+                }
+                kids.push(column(all).gap(6.0));
             }
             (Body::Items(l), "main" | "list") => foot.insert(0, lines(l).height(Len::Units(high))),
             (Body::People(t), _) => kids.push(skin::people(t).height(Len::Fit)),

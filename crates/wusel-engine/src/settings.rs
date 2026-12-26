@@ -104,6 +104,8 @@ pub struct Settings {
     pub original: Option<String>,
     /// Its menu also has the campaigns, maps and tribes of the other games.
     pub guests: bool,
+    /// What works but is still being tried out is offered, too.
+    pub experimental: bool,
     /// Folders of games the player has chosen, by tag (`s2`).
     pub folders: BTreeMap<String, PathBuf>,
     /// The numbers a player has an eye on in a match, by the tag of the game (glance.rs).
@@ -158,6 +160,7 @@ impl Default for Settings {
             message_bar: 0,
             original: None,
             guests: false,
+            experimental: false,
             folders: BTreeMap::new(),
             counters: BTreeMap::new(),
             menu_size: 1,
@@ -344,6 +347,7 @@ impl Settings {
                 "message_bar" => s.message_bar = BAR.iter().position(|w| *w == v).unwrap_or(0) as u8,
                 "original" => s.original = (!v.is_empty()).then(|| v.into()),
                 "guests" => s.guests = flag.unwrap_or(s.guests),
+                "experimental" => s.experimental = flag.unwrap_or(s.experimental),
                 _ => {
                     if let Some(tag) = k.strip_prefix("folder_").filter(|_| !v.is_empty()) {
                         s.folders.insert(tag.into(), home::read(Path::new(v)));
@@ -409,6 +413,7 @@ impl Settings {
         kv("test_versions", (self.test_versions as u8).to_string());
         kv("show_changelog", (self.show_changelog as u8).to_string());
         kv("guests", (self.guests as u8).to_string());
+        kv("experimental", (self.experimental as u8).to_string());
         if let Some(v) = &self.last_seen_version {
             kv("last_seen_version", v.clone());
         }
@@ -810,6 +815,7 @@ crash_reports = 0
             message_bar: 2,
             original: Some("s3".into()),
             guests: true,
+            experimental: true,
             folders: [("s2".to_string(), PathBuf::from("/games/The Settlers II"))].into(),
             counters: [("s3".to_string(), "carriers,coal".to_string()), ("s4".to_string(), String::new())].into(),
             menu_size: 3,

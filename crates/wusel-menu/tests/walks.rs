@@ -31,6 +31,21 @@ fn desk(world: World) -> Desk {
     d
 }
 
+/// The tribes in the order of their list: at home, with their own rules, by those of the map, by others.
+fn listed(s: &wusel_match::setup::Setup, n: u8) -> Vec<Tribe> {
+    let mut all = s.all_tribes(n);
+    all.sort_by_key(|t| {
+        let kin = match (t.game == s.rules(), t.is_adopted()) {
+            (true, false) => 0,
+            (false, false) => 1,
+            (true, true) => 2,
+            (false, true) => 3,
+        };
+        (kin, *t == wusel_match::setup::DARK_TRIBE || t.game == GameId::S2 && s.rules() != GameId::S2)
+    });
+    all
+}
+
 fn started(d: &Desk) -> Option<&wusel_match::setup::Setup> {
     d.client.done.iter().find_map(|o| if let Out::Start(s) = o { Some(&**s) } else { None })
 }
@@ -288,7 +303,7 @@ fn a_tribe_of_another_game() {
     d.wait(0.5);
     let own = d.menu.world.setup.as_ref().unwrap().person(0, 0).and_then(|p| p.place).expect("a place");
     let vikings = Tribe { game: GameId::S3, number: 4 };
-    let all = d.menu.world.setup.as_ref().unwrap().all_tribes(own);
+    let all = listed(d.menu.world.setup.as_ref().unwrap(), own);
     let at = 1 + all.iter().position(|t| *t == vikings).expect("they are offered");
     d.click(&format!("tribe:{own}"));
     d.wait(0.4);
@@ -303,7 +318,8 @@ fn a_tribe_of_another_game() {
     assert_eq!((place(&d).tribe, place(&d).guise), (Some(vikings), None));
     // (the Vikings of Settlers IV themselves can play here, too)
     assert!(all.contains(&vikings.home()));
-    assert!(d.reads("III Vikings (IV)"), "{:?}", texts(&d));
+    // (everybody sees who they are at home, and by whose rules they play)
+    assert!(d.reads("IV Vikings") && d.reads("Rules of III"), "{:?}", texts(&d));
     d.click("begin");
     assert_eq!(started(&d).expect("a match has begun").place(own).unwrap().tribe, Some(vikings));
 }
@@ -2528,13 +2544,13 @@ fn egyptians_with_the_economy_of_the_trojans() {
     // at first only the tribes of the map's game are there, and one line for all others
     d.click(&format!("tribe:{own}"));
     d.wait(0.4);
-    assert!(!d.reads("Egyptians (Trojans)") && d.reads("Tribes from other games …"));
+    assert!(!d.reads("Only other pictures …") && d.reads("Tribes from other games"));
     d.ui.focus(0, "foreign", 0);
     d.wait(0.6);
     d.click("foreign");
     d.wait(0.4);
     // the list stays open, is longer now, and nothing of the match is lost
-    assert!(d.at("foreign").is_none() && d.ui.is_open(id("choose").at(0)));
+    assert!(d.at("foreign").is_some() && d.ui.is_open(id("choose").at(0)));
     assert!(d.menu.page() == "free" && d.menu.world.setup.as_ref().is_some_and(|s| s.person(0, 0).and_then(|p| p.place) == Some(own)));
     assert_eq!(d.asked(|o| matches!(o, Out::Set { key, value: 1 } if key == "guests")), 1);
     d.key(Key::Escape);
@@ -2556,15 +2572,21 @@ fn egyptians_with_the_economy_of_the_trojans() {
     let egyptians = s.guises(own).iter().position(|g| *g == (s3(1), s4(4))).expect("Egyptians");
     d.click(&format!("tribe:{own}"));
     d.wait(0.4);
+    // (folded to one line, as few want them)
+    assert!(d.at(format!("choice:{}", first + egyptians).as_str()).is_none());
+    d.ui.focus(0, "tribes-pictures", 0);
+    d.wait(0.6);
+    d.click("tribes-pictures");
+    d.wait(0.4);
     // (the list is longer than its window)
     d.ui.focus(0, format!("choice:{}", first + egyptians).as_str(), 0);
     d.wait(0.6);
     let texts = |d: &Desk| d.ui.texts().iter().map(|t| t.text.to_string()).collect::<Vec<_>>();
-    assert!(d.reads("Egyptians (Trojans)"), "{:?}", texts(&d));
+    assert!(d.reads("look like Egyptians"), "{:?}", texts(&d));
     d.click(&format!("choice:{}", first + egyptians));
     assert_eq!((place(&d, own).tribe, place(&d, own).guise), (Some(s4(4)), Some(s3(1))));
     d.wait(0.4);
-    assert!(d.reads("Egyptians (Trojans)"), "{:?}", texts(&d));
+    assert!(d.reads("IV Trojans") && d.reads("look like Egyptians"), "{:?}", texts(&d));
     // now there is a line for every economy they can have
     d.click(&format!("tribe:{own}"));
     d.wait(0.4);
@@ -2578,6 +2600,7 @@ fn egyptians_with_the_economy_of_the_trojans() {
     d.wait(0.4);
     d.click("ai:s4@2");
     let s = d.menu.world.setup.clone().unwrap();
+    d.click("tribes-pictures");
     let amazons = s.guises(other).iter().position(|g| g.0 == s3(3)).expect("Amazons");
     d.click(&format!("its-tribe:{}", 1 + s.all_tribes(other).len() + amazons));
     assert_eq!((place(&d, other).tribe, place(&d, other).guise), (Some(s4(1)), Some(s3(3))));
@@ -2591,7 +2614,9 @@ fn egyptians_with_the_economy_of_the_trojans() {
 #[test]
 fn egyptians_by_their_own_rules() {
     use wusel_match::{GameId, setup::Tribe};
-    let mut d = desk(sample::full());
+    let mut world = sample::full();
+    world.options.iter_mut().filter(|o| o.key == "guests").for_each(|o| o.value = 1);
+    let mut d = desk(world);
     d.show("maps");
     let m = d.menu.world.maps.iter().find(|m| m.players >= 3 && m.game == GameId::S4 && !m.single_player && m.needs.is_none()).cloned().unwrap();
     let path = m.path().unwrap().display().to_string();
@@ -2602,7 +2627,7 @@ fn egyptians_by_their_own_rules() {
     d.wait(0.5);
     let own = d.menu.world.setup.as_ref().unwrap().person(0, 0).and_then(|p| p.place).expect("a place");
     let egyptians = Tribe { game: GameId::S4, number: 5 };
-    let at = d.menu.world.setup.as_ref().unwrap().all_tribes(own).iter().position(|t| *t == egyptians).expect("Egyptians");
+    let at = listed(d.menu.world.setup.as_ref().unwrap(), own).iter().position(|t| *t == egyptians).expect("Egyptians");
     d.click(&format!("tribe:{own}"));
     d.wait(0.4);
     // (the list begins with chance, and is longer than its window)
@@ -3216,6 +3241,8 @@ fn experimental_things() {
         of("more_tribes", &[GameId::S3, GameId::S4], Some([0, 0, 1])),
         of("experimental", &[], None),
     ]);
+    // (they stand below the tribes of the other games)
+    world.options.iter_mut().filter(|o| o.key == "guests").for_each(|o| o.value = 1);
     let mut d = desk(world);
     d.show("free");
     let rules = |d: &Desk| {
@@ -3250,6 +3277,149 @@ fn experimental_things() {
     assert_eq!(rules(&d), [1, 1]);
     let all = tribes(&mut d);
     assert!(all.contains("Dark Tribe") && all.contains("Experimental") && !all.contains("Show experimental things"), "{all}");
+}
+
+/// The list of tribes says by whose rules each one plays: in parts with headings, where nothing stops.
+#[test]
+fn tribes_by_their_rules() {
+    let world = |trials: i32| {
+        let mut w = sample::full();
+        let like = w.options.iter().find(|o| o.key == "guests").cloned().unwrap();
+        w.options.push(Opt { key: "experimental".into(), value: trials, ..like });
+        w.options.iter_mut().filter(|o| o.key == "guests").for_each(|o| o.value = 1);
+        w
+    };
+    let on_map = |trials: i32, game: GameId| {
+        let mut d = desk(world(trials));
+        let m = d.menu.world.maps.iter().find(|m| m.players >= 3 && m.game == game && !m.single_player && m.needs.is_none()).cloned().unwrap();
+        let path = m.path().unwrap().display().to_string();
+        d.show("maps");
+        d.say(&format!("map:{path}"), What::Press);
+        d.say(&format!("map:{path}"), What::Press);
+        assert_eq!(d.menu.page(), "free");
+        d.wait(0.5);
+        d
+    };
+    let own = |d: &Desk| d.menu.world.setup.as_ref().unwrap().person(0, 0).and_then(|p| p.place).expect("a place");
+    // every line of the open list, by moving through it with a controller
+    let walk = |d: &mut Desk| {
+        let (mut all, mut at) = (std::collections::BTreeSet::new(), Vec::new());
+        for _ in 0..30 {
+            all.extend(d.texts());
+            at.push(d.ui.focused(0));
+            d.push(1, B::Down);
+            d.wait(0.2);
+        }
+        // (always at a line one can press, never lost at a heading)
+        assert!(at.iter().all(|s| s.is_some()), "{at:?}");
+        all.into_iter().collect::<Vec<_>>().join("|")
+    };
+    for (game, home, guests) in [(GameId::S4, "The Settlers IV", "The Settlers III · own rules"), (GameId::S3, "The Settlers III", "The Settlers IV · own rules")] {
+        // the usual list is short: those of the map, and those of the other one
+        let mut d = on_map(0, game);
+        let n = own(&d);
+        d.click(&format!("tribe:{n}"));
+        d.wait(0.4);
+        let all = walk(&mut d);
+        for text in [home, guests, "Show experimental things"] {
+            assert!(all.contains(text), "{game:?}: {text}: {all}");
+        }
+        assert!(!all.contains("The Settlers II ·") && !all.contains("Only other pictures") && !all.contains("Nubians"), "{game:?}: {all}");
+        // with what is still being tried out: Settlers II, too, and other pictures behind one line
+        let mut d = on_map(1, game);
+        d.click(&format!("tribe:{n}"));
+        d.wait(0.4);
+        let all = walk(&mut d);
+        assert!(all.contains("Nubians") && all.contains("The Settlers II · own rules") && all.contains("Only other pictures") && !all.contains("look like"), "{game:?}: {all}");
+        // whoever has one keeps it, whatever is offered, and everybody reads whose rules it brings
+        let nubians = Tribe { game: GameId::S2, number: 3 };
+        let mut d = on_map(0, game);
+        let n = own(&d);
+        assert!(d.menu.world.setup.as_mut().unwrap().apply(0, Wish::Tribe { local: 0, tribe: Some(nubians) }));
+        d.menu.refresh(&mut d.ui);
+        d.wait(0.3);
+        assert!(d.reads("II Nubians") && d.reads("Rules of II"));
+        d.click(&format!("tribe:{n}"));
+        d.wait(0.4);
+        assert!(walk(&mut d).contains("Nubians"));
+    }
+}
+
+/// Until somebody asks for the tribes of the other games there are those of the map and one line that
+/// lets the others in, and out again. Whoever has one of them keeps it, and in a room the host decides.
+#[test]
+fn only_the_tribes_of_the_map() {
+    let on_map = |mut d: Desk| {
+        let m = d.menu.world.maps.iter().find(|m| m.players >= 3 && m.game == GameId::S4 && !m.single_player && m.needs.is_none()).cloned().unwrap();
+        let path = m.path().unwrap().display().to_string();
+        d.show("maps");
+        d.say(&format!("map:{path}"), What::Press);
+        d.say(&format!("map:{path}"), What::Press);
+        d.wait(0.5);
+        d
+    };
+    let names = |d: &Desk| {
+        let page = d.menu.on_top().expect("the list");
+        let Some(Body::Items(l)) = page.part("main") else { panic!("no list") };
+        (l.items.iter().map(|i| i.name.to_string()).collect::<Vec<_>>(), l.heads.len())
+    };
+    let home = ["By chance", "Romans", "Vikings", "Mayans", "Trojans", "Tribes from other games"];
+    let mut d = on_map(desk(sample::full()));
+    let own = d.menu.world.setup.as_ref().unwrap().person(0, 0).and_then(|p| p.place).expect("a place");
+    d.click(&format!("tribe:{own}"));
+    assert_eq!(names(&d).0, home);
+    assert_eq!(names(&d).1, 0, "nothing to tell apart");
+    d.click("foreign");
+    let (all, heads) = names(&d);
+    assert!(all.len() > home.len() && heads >= 2 && all[..home.len()] == home, "{all:?}");
+    // somebody takes one, and lets no others in: that one stays, in the match and in the list
+    let egyptians = Tribe { game: GameId::S3, number: 1 };
+    assert!(d.menu.world.setup.as_mut().unwrap().apply(0, Wish::Tribe { local: 0, tribe: Some(egyptians) }));
+    d.menu.refresh(&mut d.ui);
+    d.wait(0.3);
+    d.click("foreign");
+    assert_eq!(d.asked(|o| matches!(o, Out::Set { key, value: 0 } if key == "guests")), 1);
+    assert_eq!(d.menu.world.setup.as_ref().unwrap().place(own).unwrap().tribe, Some(egyptians));
+    let (all, _) = names(&d);
+    assert!(all.len() == home.len() + 1 && all.contains(&"Egyptians".to_string()), "{all:?}");
+
+    // in a room
+    let told = |d: &Desk| d.menu.world.setup.as_ref().unwrap().options.iter().any(|o| *o == ("guests".to_string(), 1));
+    let mut d = on_map(desk(sample::full()));
+    d.menu.world.lobby.door = Door::Lan;
+    assert!(!told(&d));
+    d.click(&format!("tribe:{own}"));
+    d.click("foreign");
+    assert!(told(&d), "the others hear of it");
+    d.click("foreign");
+    assert!(!told(&d));
+}
+
+/// Settlers I, II and Widelands are still being tried out as a whole: that stands in the room and at
+/// their tribes, and nothing has to be turned on for them.
+#[test]
+fn whole_games_on_trial() {
+    assert_eq!(GameId::ALL.map(is_on_trial), GameId::ALL.map(|g| ![GameId::S3, GameId::S4].contains(&g)));
+    for game in [GameId::S2, GameId::S4] {
+        let mut w = sample::full();
+        let like = w.options.iter().find(|o| o.key == "guests").cloned().unwrap();
+        w.options.push(Opt { key: "experimental".into(), value: 0, ..like });
+        let mut d = desk(w);
+        let m = d.menu.world.maps.iter().find(|m| m.players >= 2 && m.game == game && !m.single_player && m.needs.is_none()).cloned().unwrap();
+        let path = m.path().unwrap().display().to_string();
+        d.show("maps");
+        d.say(&format!("map:{path}"), What::Press);
+        d.say(&format!("map:{path}"), What::Press);
+        d.wait(0.5);
+        let s = d.menu.world.setup.as_ref().unwrap();
+        let first = s.all_tribes(1)[0];
+        assert_eq!(first.game, game);
+        assert_eq!(d.texts().iter().any(|t| t.contains("Experimental")), game == GameId::S2, "{game:?}: the map");
+        assert!(d.menu.world.setup.as_mut().unwrap().apply(0, Wish::Tribe { local: 0, tribe: Some(first) }));
+        d.menu.refresh(&mut d.ui);
+        d.wait(0.3);
+        assert_eq!(d.texts().iter().any(|t| t == "Experimental"), game == GameId::S2, "{game:?}: the line");
+    }
 }
 
 /// Somebody who only wants to look around gets to the menu without a game.

@@ -429,6 +429,19 @@ pub fn lines_h(l: &Items, w: f32, finger: f32) -> f32 {
     l.items.len() as f32 * (line_size(l, w, finger).1 * 1.08 + 6.0)
 }
 
+/// A short list with headings, `w` wide: all of it moves together.
+pub fn parted(l: &Items, w: f32, finger: f32) -> Node {
+    let w = w - 28.0;
+    let mut all = Vec::new();
+    for (head, part) in l.parted() {
+        if !head.is_empty() {
+            all.push(column(vec![batten(), note(&head).lines(2).pad(6.0, 0.0)]).gap(2.0));
+        }
+        all.extend(part.items.iter().enumerate().map(|(n, i)| line(i, part.chosen == Some(n), w).least(0.0, 62.0f32.max(finger))));
+    }
+    scroll(l.id, column(all).gap(6.0)).height(Len::Fit)
+}
+
 /// A list `w` wide, in a place `h` high.
 pub fn lines(l: &Items, (w, h): (f32, f32), finger: f32) -> Node {
     let (items, chosen) = (l.items.clone(), l.chosen);

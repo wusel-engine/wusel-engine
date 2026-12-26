@@ -82,7 +82,7 @@ impl Menu {
                         let help = format!("{whose}, {name}. {}", self.meaning(n, s));
                         Cell::Press { id: self.id(&format!("about:{}/{}", t.number, s.name)), name: text.into(), help: help.into() }
                     }));
-                    Person { id: self.id(&format!("line:{}", s.name)), seat: None, who: Who::Nobody, cells }
+                    Person { id: self.id(&format!("line:{}", s.name)), seat: None, who: Who::Nobody, cells, under: None }
                 };
                 let table = People { id: self.id("compared"), columns, rows: lines.iter().map(person).collect() };
                 let first = items.chosen.map(|n| items.items[n].id).unwrap_or_default();

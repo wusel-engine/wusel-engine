@@ -290,11 +290,21 @@ impl Menu {
         }
         if o.presets.is_none() {
             self.world.options[n].value = value;
-            // (a match that is being set up goes on with more peoples to choose from; with fewer it may
-            // have some that are gone)
+            // (a match that is being set up goes on, unless its map is not at home here any more; whoever
+            // has a tribe that nobody is offered now keeps it)
             match key {
-                "guests" if value == 0 || self.world.setup.is_none() => self.guests_changed(),
-                "guests" => self.match_follows(|o| o.key == "more_tribes"),
+                "guests" => {
+                    let setup = self.world.setup.as_ref();
+                    let gone = |s: &Setup| value == 0 && self.world.only.is_some_and(|g| g != s.rules());
+                    let adopted = |s: &Setup| s.places.iter().any(|p| p.tribe.is_some_and(|t| t.is_adopted()));
+                    if setup.is_none_or(gone) {
+                        self.guests_changed();
+                    } else if value != 0 || !setup.is_some_and(adopted) {
+                        self.match_follows(|o| o.key == "more_tribes");
+                    }
+                    // (the others in the room hear of it)
+                    self.change(|_| {});
+                }
                 "experimental" => self.match_follows(is_trial),
                 _ => {}
             }

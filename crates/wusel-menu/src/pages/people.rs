@@ -139,6 +139,7 @@ impl Menu {
             let team = if a.team == 0 { self.t("team-none") } else { self.tw("team", &[("n", &a.team.to_string())]) };
             [note(self.tribe_at(s, n)), note(self.t(&format!("color-{}", a.color))), note(team)]
         };
+        let under = |p: &setup::Person| p.place.and_then(|n| self.tribe_under(s, n)).map(|u| Under { cell: 3, ..u });
         let sign = |p: &setup::Person| match p.place.and_then(|n| s.place(n)) {
             Some(a) => Cell::Place { number: p.place.unwrap_or(0) as usize, color: color(a.color) },
             None => Cell::Sign(Sign::Person),
@@ -147,10 +148,10 @@ impl Menu {
         let home = self.id(&format!("home:{number}"));
         if let [p] = all[..] {
             let [tribe, colour, team] = plays(p);
-            rows.push(Person { id: home, seat: None, who: Who::House(h.stand), cells: vec![sign(p), name, Cell::Sign(Sign::Globe), tribe, colour, team, stands] });
+            rows.push(Person { id: home, seat: None, who: Who::House(h.stand), cells: vec![sign(p), name, Cell::Sign(Sign::Globe), tribe, colour, team, stands], under: under(p) });
             return rows;
         }
-        rows.push(Person { id: home, seat: None, who: Who::House(h.stand), cells: vec![Cell::Sign(Sign::Globe), name, Cell::Empty, Cell::Empty, Cell::Empty, Cell::Empty, stands] });
+        rows.push(Person { id: home, seat: None, who: Who::House(h.stand), cells: vec![Cell::Sign(Sign::Globe), name, Cell::Empty, Cell::Empty, Cell::Empty, Cell::Empty, stands], under: None });
         if self.at.folded.contains(&number) {
             return rows;
         }
@@ -158,7 +159,7 @@ impl Menu {
             let [tribe, colour, team] = plays(p);
             let ready = Cell::Sign(if p.ready || p.machine == 0 { Sign::Ready } else { Sign::Unready });
             let id = self.id(&format!("afar:{number}.{}", p.local));
-            rows.push(Person { id, seat: None, who: Who::Afar, cells: vec![sign(p), Cell::Name(p.name.as_str().into()), Cell::Sign(device(p.device)), tribe, colour, team, ready] });
+            rows.push(Person { id, seat: None, who: Who::Afar, cells: vec![sign(p), Cell::Name(p.name.as_str().into()), Cell::Sign(device(p.device)), tribe, colour, team, ready], under: under(p) });
         }
         rows
     }
@@ -173,7 +174,7 @@ impl Menu {
         let id = self.id(&format!("seat:{n}"));
         let Some(p) = self.world.people.iter().find(|p| p.seat == n) else {
             let text = Cell::Note(self.t("press-to-join").into());
-            return Person { id, seat: None, who: Who::Free, cells: vec![Cell::Number((n + 1).to_string().into()), text, Cell::Empty, Cell::Empty, Cell::Empty, Cell::Empty, Cell::Empty] };
+            return Person { id, seat: None, who: Who::Free, cells: vec![Cell::Number((n + 1).to_string().into()), text, Cell::Empty, Cell::Empty, Cell::Empty, Cell::Empty, Cell::Empty], under: None };
         };
         let cell = |name: String, text: String, help: &str| Cell::Press { id: self.id(&name), name: text.into(), help: self.t(help).into() };
         let (place, ready) = self.local(n);
@@ -194,7 +195,8 @@ impl Menu {
         let ready = cell(format!("ready:{n}"), self.t(if ready { "is-ready" } else { "ready-ask" }), "ready-help");
         let ready = if self.world.setup.is_some() { ready } else { Cell::Empty };
         let cells = vec![Cell::Place { number: n + 1, color: color(disc) }, Cell::Name(p.name.as_str().into()), Cell::Sign(device(p.device)), tribe, colour, team, ready];
-        Person { id, seat: Some(n), who: Who::Here, cells }
+        let under = at.and_then(|(x, _)| self.tribe_under(self.world.setup.as_ref()?, x)).map(|u| Under { cell: 3, ..u });
+        Person { id, seat: Some(n), who: Who::Here, cells, under }
     }
 
     pub(crate) fn people(&self) -> Page {
