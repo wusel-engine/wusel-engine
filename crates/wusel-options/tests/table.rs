@@ -162,6 +162,7 @@ fn shared_or_personal() {
         "destination_list",
         "save_name",
         "save_page",
+        "save_folders",
         "vehicle_details",
         "keys",
         "wasd_scroll",

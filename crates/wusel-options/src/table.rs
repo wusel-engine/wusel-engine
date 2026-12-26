@@ -273,6 +273,7 @@ pub const OPTIONS: &[Opt] = &[
     local("destination_list", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("save_name", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("save_page", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
+    local("save_folders", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local("vehicle_details", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("keys", C::Interface, ALL, Kind::Choice(&[ORIGINAL, ("same", "opt-keys-same")]), [0, 1, 1]),
     local("wasd_scroll", C::Interface, ALL, Kind::Switch, [0, 0, 0]),

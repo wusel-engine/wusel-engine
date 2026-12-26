@@ -560,7 +560,7 @@ pub fn full() -> World {
     let save = |n: usize| Save {
         id: format!("save-{n}"),
         name: if n % 3 == 0 { format!("The Dark Tribe, mission {}", n % 12 + 1) } else { format!("Evening {n}") },
-        map: "Green Valley".into(),
+        map: if n % 5 == 2 { "Lost Islands" } else { "Green Valley" }.into(),
         games: vec![GAMES[n % 3]],
         when: when(n),
         seconds: 300 + 977 * n as u64,

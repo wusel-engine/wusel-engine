@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The savegames of the match below, on one page: save it, load another one, and look after them.
-//! Those of the same map come first, and of these the newest.
+//! They are shown map by map, like folders, beginning with the one of this match.
 
-use super::List;
+use super::{
+    List,
+    saves::{folder_row, folders},
+};
 use crate::{
     menu::{Menu, Over, Question, Then},
     out::Out,
@@ -32,7 +35,14 @@ pub struct At {
     pub name: String,
     /// Whoever has come wants to load one: they begin at the list.
     pub loads: bool,
+    /// The map whose savegames are shown; `None`: that of the match.
+    pub folder: Option<String>,
 }
+
+/// From this width on (in units, of the whole window) the maps stand beside their savegames.
+pub(crate) const BESIDE: f32 = 1240.0;
+/// And that wide they are then.
+pub(crate) const MAPS: f32 = 300.0;
 
 /// What a line says at its right end.
 struct Line {
@@ -52,14 +62,27 @@ struct Columns {
 }
 
 impl Columns {
-    fn of(w: f32) -> Columns {
-        let from = |least: f32, wide: f32| if w >= least { wide } else { 0.0 };
-        // (as wide as their titles and the letters of Settlers II need it)
-        Columns { pic: from(560.0, 96.0), time: from(960.0, 176.0), players: from(1180.0, 200.0), when: if w >= 880.0 { 290.0 } else { 240.0 } }
+    /// `pic`: with a picture of the map.
+    fn of(w: f32, pic: bool) -> Columns {
+        // (as wide as their titles and the letters of Settlers II need it; a name comes before all others)
+        let pic = if pic && w >= 560.0 { 96.0 } else { 0.0 };
+        let when = if w >= 880.0 { 312.0 } else { 240.0 };
+        let mut rest = w - 40.0 - NAME - when - GAP - if pic > 0.0 { pic + GAP } else { 0.0 };
+        let mut take = |wide: f32| {
+            let room = rest >= wide + GAP;
+            rest -= if room { wide + GAP } else { 0.0 };
+            if room { wide } else { 0.0 }
+        };
+        let (time, players) = (take(176.0), take(200.0));
+        Columns { pic, time, players, when }
     }
 }
 
+/// A name gets so much at least where there is room for more than that and when it was.
+const NAME: f32 = 480.0;
 const ROW: f32 = 84.0;
+/// Without a picture.
+const LOW: f32 = 62.0;
 const GAP: f32 = 14.0;
 
 /// One savegame: what it is on the left, when it was on the right, each in its own place.
@@ -81,11 +104,32 @@ fn line(i: &Item, l: &Line, chosen: bool, c: Columns) -> Node {
     held(i, press(i.id, line).plate(Plate::Row).chosen(chosen)).help(&i.help)
 }
 
-/// What the columns are, in the words of `names`, and below all savegames.
-fn table(items: &Items, lines: &Rc<[Line]>, names: &[Rc<str>; 3], room: &Room) -> Node {
-    let c = Columns::of(room.w);
+/// One of the maps: how many savegames there are of it at its right end.
+fn map_line(i: &Item, chosen: bool) -> Node {
+    let pic = i.pic.map_or_else(space, |p| picture(p, 72.0, 45.0)).width(Len::Units(72.0)).height(Len::Units(45.0));
+    let line = row(vec![pic, label(&i.name).lines(2).wide(), note(&i.note).lines(1)]).gap(10.0).align(Align::Center, Align::Start);
+    press(i.id, line).plate(Plate::Row).chosen(chosen).help(&i.help)
+}
+
+/// All maps, below each other.
+fn maps(items: &Items) -> Node {
+    let (all, chosen) = (items.items.clone(), items.chosen);
+    let mut list = rows(items.id, all.len(), 70.0, move |i| map_line(&all[i], chosen == Some(i))).gap(6.0);
+    if let Kind::Rows(r) = &mut list.kind {
+        r.ids = items.items.iter().map(|i| i.id).collect();
+        r.chosen = items.chosen;
+    }
+    list
+}
+
+/// What the columns are, in the words of `names`, and below all savegames. `one`: all of one map, which
+/// is named and drawn beside them.
+fn table(items: &Items, lines: &Rc<[Line]>, names: &[Rc<str>; 3], one: bool, room: &Room) -> Node {
+    let c = Columns::of(room.w, !one);
     let (all, said, chosen) = (items.items.clone(), lines.clone(), items.chosen);
-    let mut list = rows(items.id, all.len(), ROW, move |i| line(&all[i], &said[i], chosen == Some(i), c)).gap(6.0);
+    let bare = |i: &Item| Item { note: if one { "".into() } else { i.note.clone() }, ..i.clone() };
+    let all: Rc<[Item]> = all.iter().map(bare).collect();
+    let mut list = rows(items.id, all.len(), if one { LOW } else { ROW }, move |i| line(&all[i], &said[i], chosen == Some(i), c)).gap(6.0);
     if let Kind::Rows(r) = &mut list.kind {
         r.ids = items.items.iter().map(|i| i.id).collect();
         r.chosen = items.chosen;
@@ -115,18 +159,67 @@ impl Menu {
         let v = self.world.saving.clone().unwrap_or_default();
         let ours = |s: &&Save| !s.elsewhere && s.network == v.network && (v.games.is_empty() || s.games.iter().any(|g| v.games.contains(g)));
         let mut all: Vec<&Save> = self.world.saves.iter().filter(ours).collect();
-        // (the match may know its map by another name than the lists)
+        let map = self.map_of_match();
+        // (they come sorted by when they were written)
+        all.sort_by_key(|s| (!s.unsaved, map.is_empty() || s.map != map));
+        all
+    }
+
+    /// Its map, as savegames of it are called.
+    fn map_of_match(&self) -> String {
+        let Some(v) = &self.world.saving else { return String::new() };
+        // (the match may know it by another name than the lists)
         let title = wusel_catalog::plain(&v.map);
         let known = |m: &&wusel_catalog::MapEntry| m.titles.contains(&title) && (v.games.is_empty() || v.games.contains(&m.game));
         let map = self.world.maps.iter().find(known).map_or_else(|| v.map.clone(), |m| m.name.show(self.world.language));
-        // (they come sorted by when they were written)
-        all.sort_by_key(|s| (!s.unsaved, map.is_empty() || s.map != map && s.map != v.map));
-        all
+        let there = |map: &str| self.world.saves.iter().any(|s| s.map == map);
+        if there(&v.map) && !there(&map) { v.map.clone() } else { map }
+    }
+
+    /// The maps there are savegames of, that of the match first; none if there is no choice.
+    fn maps_of_saves(&self) -> Vec<(String, usize, Option<Picture>)> {
+        if !self.by_map() {
+            return Vec::new();
+        }
+        let own = self.map_of_match();
+        let all = self.saves_of_match();
+        let all = folders(all.iter().copied());
+        let mut out: Vec<_> = all.iter().map(|f| (f.map.to_string(), f.saves.len(), f.picture())).collect();
+        match out.iter().position(|f| f.0 == own) {
+            Some(n) => out[..=n].rotate_right(1),
+            None => out.insert(0, (own, 0, None)),
+        }
+        if out.len() > 1 { out } else { Vec::new() }
+    }
+
+    /// The map whose savegames the page shows; `None`: all of them.
+    fn map_shown(&self) -> Option<String> {
+        let at = &self.at.saving;
+        if !self.by_map() || !at.list.text.is_empty() {
+            return None;
+        }
+        let own = self.map_of_match();
+        // (the last one of another map may have been deleted)
+        let there = |map: &String| self.saves_of_match().iter().any(|s| s.map == *map);
+        Some(at.folder.clone().filter(there).unwrap_or(own))
     }
 
     fn found_saves(&self) -> Vec<&Save> {
         let find = &self.at.saving.list.text;
-        self.saves_of_match().into_iter().filter(|s| Menu::fits(find, &[&s.name, &s.map, &s.when])).collect()
+        let map = self.map_shown();
+        let shown = |s: &&Save| map.as_ref().is_none_or(|map| s.map == *map) && Menu::fits(find, &[&s.name, &s.map, &s.when]);
+        self.saves_of_match().into_iter().filter(shown).collect()
+    }
+
+    /// To the savegames of another map. True if they were not shown.
+    pub(crate) fn show_map(&mut self, map: &str) -> bool {
+        if self.map_shown().as_deref() == Some(map) {
+            return false;
+        }
+        let at = &mut self.at.saving;
+        (at.folder, at.list) = (Some(map.into()), List::default());
+        self.lists.borrow_mut().remove("saving-list");
+        true
     }
 
     fn saving_items(&self) -> Items {
@@ -164,6 +257,26 @@ impl Menu {
         if self.saves_of_match().len() > MANY || !l.text.is_empty() {
             p = p.with("search", self.search("search", &l.text, "search")).hint(Action::Search, &self.t("search"));
         }
+        let all_maps = self.maps_of_saves();
+        let one = !all_maps.is_empty() && l.text.is_empty();
+        if !all_maps.is_empty() {
+            let shown = self.map_shown();
+            let at = shown.and_then(|map| all_maps.iter().position(|f| f.0 == map));
+            let called = |map: &str| if map.is_empty() { self.t("folder-other") } else { map.to_string() };
+            let row = |(map, n, pic): &(String, usize, Option<Picture>)| Item {
+                note: n.to_string().into(),
+                help: Menu::line(&[&called(map), &self.save_count(*n)]).into(),
+                pic: pic.clone().and_then(|p| self.pic(p)),
+                ..Item::new(self.id(&folder_row(map)), &called(map))
+            };
+            let items = Items { chosen: at, ..Items::new("saving-maps", all_maps.iter().map(row).collect()) };
+            p = p.with("maps", Body::Own(Rc::new(move |_| maps(&items))));
+            // (where there is no room for them)
+            if let Some(at) = at {
+                let names = all_maps.iter().map(|f| called(&f.0)).collect();
+                p = p.with("map", Body::Pick(self.pick("save-map", "", names, at)));
+            }
+        }
         let items = self.saving_items();
         if items.items.is_empty() {
             let (title, text) = if l.text.is_empty() { ("saves-none", "saves-none-text") } else { ("no-hits", "no-hits-text") };
@@ -181,7 +294,7 @@ impl Menu {
         let lines: Rc<[Line]> = found.iter().map(said).collect();
         let names = ["saving-time", "saving-players", "saving-when"].map(|k| Rc::from(self.t(k)));
         let shown = items.clone();
-        p = p.with("list", Body::Own(Rc::new(move |room| table(&shown, &lines, &names, room))));
+        p = p.with("list", Body::Own(Rc::new(move |room| table(&shown, &lines, &names, one, room))));
         if let Some(s) = items.chosen.and_then(|n| found.get(n)) {
             let mut act = Vec::new();
             if v.can_load {
@@ -209,6 +322,12 @@ impl Menu {
     pub(crate) fn on_saving(&mut self, ui: &mut Ui, e: &Event, name: &str) {
         match (&e.what, name) {
             (What::Text(t), "search") => self.at.saving.list.text = t.clone(),
+            (What::Choose(n), "save-map") => {
+                if let Some((map, ..)) = self.maps_of_saves().into_iter().nth(*n) {
+                    self.show_map(&map);
+                }
+            }
+            (What::Press, _) if name.starts_with("folder:") => _ = self.show_map(&name["folder:".len()..]),
             (What::Text(t), "save-name") => self.at.saving.name = t.chars().take(LONGEST).collect(),
             // (whoever has typed a name presses once more)
             (What::Done, "save-name") => ui.focus(e.seat, id("save"), 0),
