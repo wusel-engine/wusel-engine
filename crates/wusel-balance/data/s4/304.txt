@@ -1,0 +1,9 @@
+# Copyright (c) 2021 Settlers United
+# MIT
+# Numbers that this version of the balance changes, in the names of this engine.
+family community
+version
+date 2022-06-12
+after 303
+ground 1 BUILDING_STONECUTTERHUT block 4,4 4,5
+ground 2 BUILDING_WOODCUTTERHUT block 0,3

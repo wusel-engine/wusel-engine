@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Computer players that people make in the game. A mind is no program: a character (a few
+//! Computer players that people make in the game. A mind needs no program: a character (a few
 //! numbers), a plan (stages with what they want) and rules (when … then …), all of it data that
-//! can be edited, shared as text and sent along with a match.
+//! can be edited, shared as text and sent along with a match. Who wants more adds a script.
 //!
 //! | Module | |
 //! |---|---|
 //! | [`words`] | The vocabulary: every question, action, trait, building, in six languages |
 //! | [`recipe`] | What a mind is made of, as JSON and as text to share |
+//! | [`script`] | A program beside plan and rules, in the language of maps and modes |
 //! | [`mind`] | The thinking, and the two traits towards a game: eyes and hands |
 //! | [`s4`], [`s2`] | Eyes and hands in Settlers IV and II |
 //! | [`play`] | The computer player of a match (`wusel_match::ai`) |
@@ -22,14 +23,13 @@
 //! player could know, or `None`; hands give orders that a person could give. Whatever a game
 //! cannot do is [`words::Why::NotHere`].
 //!
-//! # Programs instead of recipes
+//! # Scripts
 //!
-//! A script would be a third thing beside plan and rules: a text in the recipe (`"script"`; this
-//! version keeps it as an unknown name), run by the [`mind::Mind`] after its rules with the same
-//! eyes and hands. Its language needs no more than a function for [`mind::Eyes::answer`], one
-//! for [`mind::Hands::act`] and one for each aim, limits for steps and memory in every thought,
-//! and its variables in [`mind::Mind::memory`]. It would run at the host only, like everything
-//! here, so it may be as slow or as clever as it likes without disturbing anybody's match.
+//! A script is a third thing beside plan and rules: a text in the recipe, run by the
+//! [`mind::Mind`] after its rules with the same eyes and hands. Whatever a new question or action
+//! of [`words`] can do, a script can do with a row in [`script::ROWS`]. It runs at the host only,
+//! like everything here, so nobody's match waits for it; versions before it keep the text and play
+//! without it.
 
 pub mod mind;
 pub mod play;
@@ -37,6 +37,7 @@ pub mod preview;
 pub mod recipe;
 pub mod s2;
 pub mod s4;
+pub mod script;
 pub mod store;
 pub mod styles;
 pub mod words;

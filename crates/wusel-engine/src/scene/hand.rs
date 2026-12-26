@@ -214,9 +214,10 @@ impl Scene {
             }
         }
         let g = self.session.game();
+        let camera = self.over_land(w, h);
         let foot = |p: Pos| {
             let at = landscape::point_pos(p.x as u32, p.y as u32, g.world.height[g.world.idx(p)]);
-            to_screen(&self.camera, w, h, at)
+            to_screen(&camera, w, h, at)
         };
         let house = g
             .entities
@@ -462,7 +463,7 @@ impl Scene {
 
     /// Send the selected to a cell: soldiers move, specialists go to work, vehicles
     /// drive, sail or attack an enemy there; an own ferry or manakopter there is
-    /// boarded. Shift: when they have done what they do; Ctrl: soldiers go to and fro;
+    /// boarded. Shift: when they have done what they do, pioneers all the way; Ctrl: soldiers go to and fro;
     /// Alt: nobody fights or works. False if nobody is selected.
     pub fn order_units(&mut self, to: Pos, held: Mods) -> bool {
         let g = self.session.game();
@@ -522,7 +523,13 @@ impl Scene {
                 // dark gardeners take Dark Tribe work orders
                 let dark = |id: &Id| g.entities.settler(*id).is_some_and(|s| s.stype == wusel_game::dark::DARK_GARDENER);
                 let (dark, ids): (Vec<Id>, Vec<Id>) = ids.into_iter().partition(dark);
+                // with Shift pioneers take the land of the whole way
+                let digs = |id: &Id| held.shift && g.tweaks.pioneer_ways && g.entities.settler(*id).is_some_and(|s| s.stype == wusel_game::specialists::PIONEER);
+                let (pioneers, ids): (Vec<Id>, Vec<Id>) = ids.into_iter().partition(digs);
                 let mut all = Vec::new();
+                if !pioneers.is_empty() {
+                    all.push(Command::PioneerWay { player, ids: pioneers, to });
+                }
                 if !ids.is_empty() {
                     all.push(Command::MoveSpecialists { player, ids, to });
                 }

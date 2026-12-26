@@ -81,15 +81,17 @@ pub enum Areas {
     Dark,
     Harbour,
     Animals,
+    /// Circles the script of the map can name.
+    Named,
 }
 
 pub fn areas(game: Game) -> &'static [Areas] {
     match game {
-        Game::S2 | Game::Widelands => &[Areas::Animals, Areas::Harbour],
-        Game::S4 => &[Areas::Owner, Areas::Dark],
-        Game::S3 => &[Areas::Owner],
+        Game::S2 | Game::Widelands => &[Areas::Animals, Areas::Harbour, Areas::Named],
+        Game::S4 => &[Areas::Owner, Areas::Dark, Areas::Named],
+        Game::S3 => &[Areas::Owner, Areas::Named],
         // nobody owns land before the castles stand, and there are no animals
-        Game::S1 => &[],
+        Game::S1 => &[Areas::Named],
     }
 }
 
@@ -146,6 +148,10 @@ pub struct Hand {
     /// Soldiers for the next guard house, by name; `None`: one simple one.
     pub men: Option<Vec<(String, u8)>>,
     pub areas: Areas,
+    /// The chosen area with a name; as many as there are: a new one.
+    pub place: usize,
+    /// How far it reaches.
+    pub ring: u16,
     /// Whose land and whose things, from 1; 0 nobody.
     pub owner: u8,
     /// From 1.
@@ -171,6 +177,8 @@ fn at<T: PartialEq + Copy>(list: &[(T, &'static str)], v: T) -> Value {
 pub const PILE: i32 = 8;
 /// The slider goes to here; larger brushes with the keys.
 const USUAL_RADIUS: i32 = 40;
+/// The edge of an area with a name is never farther from its middle.
+const FARTHEST: i32 = 1000;
 
 impl Hand {
     pub fn new(doc: &Document) -> Hand {
@@ -210,6 +218,8 @@ impl Hand {
             count: 1,
             men: None,
             areas: Areas::Owner,
+            place: 0,
+            ring: 8,
             owner: 1,
             animal: 1,
             what: What::ALL,
@@ -247,6 +257,9 @@ impl Hand {
         if !areas(game).contains(&self.areas) {
             self.areas = areas(game).first().copied().unwrap_or(Areas::Owner);
         }
+        let places = &doc.info().places;
+        self.place = self.place.min(places.len());
+        self.ring = places.get(self.place).map_or(self.ring, |p| p.radius);
         if !Kit::of(game).contains(&self.kit) {
             self.kit = self.rest;
         }
@@ -333,6 +346,7 @@ impl Hand {
                 Areas::Dark => Tool::Dark(!other),
                 Areas::Harbour => Tool::Harbour(!other),
                 Areas::Animals => Tool::Animal(if other { 0 } else { self.animal }),
+                Areas::Named => return None,
             },
             Kit::Starts | Kit::Things | Kit::Select => return None,
         })
@@ -431,6 +445,7 @@ impl Hand {
                     add("count", Value::Slider(self.count.into(), 1, PILE, 1, " "));
                 }
             }
+            Kit::Areas if self.areas == Areas::Named => add("ring", Value::Slider(self.ring.into(), 1, USUAL_RADIUS.max(self.ring.into()), 1, " ")),
             Kit::Areas => {
                 add("size", radius(b));
                 add("shape", at(&SHAPES, b.shape));
@@ -456,6 +471,7 @@ impl Hand {
         match key {
             "flood" => self.flood = on,
             "size" => self.brush_mut().radius = n.clamp(0, MAX_RADIUS.into()) as u16,
+            "ring" => self.ring = n.clamp(1, FARTHEST) as u16,
             "shape" => self.brush_mut().shape = SHAPES[index.min(2)].0,
             "edge" => self.brush_mut().edge = EDGES[index.min(2)].0,
             "grow" => self.grow = GROWS[index.min(2)].0,
@@ -542,6 +558,11 @@ impl Hand {
 
     /// Larger or smaller brush: small ones by one point, large ones faster.
     pub fn resize(&mut self, steps: i32) {
+        if self.kit == Kit::Areas && self.areas == Areas::Named {
+            let r = i32::from(self.ring);
+            self.ring = (r + steps * (r / 8).max(1)).clamp(1, FARTHEST) as u16;
+            return;
+        }
         let r = i32::from(self.brush().radius);
         let by = (r / 8).max(1);
         self.brush_mut().radius = (r + steps * by).clamp(0, MAX_RADIUS.into()) as u16;
@@ -588,6 +609,7 @@ pub fn area_key(a: Areas) -> &'static str {
         Areas::Dark => "dark",
         Areas::Harbour => "harbour",
         Areas::Animals => "animals",
+        Areas::Named => "named",
     }
 }
 

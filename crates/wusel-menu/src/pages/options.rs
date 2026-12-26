@@ -13,6 +13,7 @@ use super::{TAGS, rest::MANNERS};
 use std::{collections::BTreeSet, rc::Rc};
 use wusel_input::action::Action;
 use wusel_match::{GameId, setup::{Setup, Tribe}};
+use wusel_options::balances::{Family, own_changes};
 use wusel_ui::{
     node::{Id, Sign},
     page::*,
@@ -423,17 +424,18 @@ impl Menu {
 
     // ---- the preset, first of all ----
 
-    /// The three choices, by their numbers: Vanilla, Recommended, and one more, which is whatever else
+    /// The choices, by their numbers: Vanilla, Recommended, UBO where IV is there, and one more, which is whatever else
     /// counts or the player's own. `None`: nobody has changed anything yet.
-    fn preset_choices(&self) -> [Option<usize>; 3] {
+    fn preset_choices(&self) -> Vec<Option<usize>> {
         let all = &self.world.presets;
         let built_in = |n: usize| all.iter().position(|p| p.built_in && p.id == wusel_options::BUILTIN[n]);
         let (vanilla, usual) = (built_in(wusel_options::VANILLA), built_in(wusel_options::RECOMMENDED));
-        let now = Some(self.world.preset).filter(|n| *n < all.len() && Some(*n) != vanilla && Some(*n) != usual);
+        let ubo = all.iter().position(|p| p.built_in && p.id == Family::Ubo.tag());
+        let now = Some(self.world.preset).filter(|n| *n < all.len() && ![vanilla, usual, ubo].contains(&Some(*n)));
         // (somebody else's only if it was used)
         let own = |n: &usize| !all[*n].built_in && (!all[*n].mark.received || all[*n].mark.used > 0);
         let last = || (0..all.len()).filter(own).max_by_key(|n| (all[*n].mark.used, all[*n].mark.added));
-        [vanilla, usual, now.or_else(last)]
+        [vanilla, usual].into_iter().chain(ubo.map(Some)).chain([now.or_else(last)]).collect()
     }
 
     /// The first line of every group.
@@ -637,7 +639,7 @@ impl Menu {
     /// What the preset makes different, each with its way back.
     fn changed_options(&self) -> Vec<Entry> {
         let Some(p) = self.world.presets.get(self.world.preset) else { return Vec::new() };
-        let base = self.t(&format!("preset-{}", wusel_options::BUILTIN[p.base.min(2)]));
+        let base = self.base_name(p);
         let usual = |o: &Opt| o.presets.map(|all| all[p.base.min(2)]);
         let fixed = self.world.preset_fixed.is_some();
         let back = |o: &Opt| {
@@ -675,7 +677,7 @@ impl Menu {
     /// The same for the numbers of buildings and units: how many in which game.
     fn count_numbers(&self, p: &Preset) -> Vec<(&str, usize)> {
         let of_this = |tag: &str| self.only_game().is_empty() || tag == self.only_game();
-        self.world.numbers.iter().filter(|n| of_this(&n.tag)).filter_map(|n| Some((n.tag.as_str(), p.numbers.get(&n.tag)?.0.len()))).collect()
+        self.world.numbers.iter().filter(|n| of_this(&n.tag)).filter_map(|n| Some((n.tag.as_str(), own_changes(p.numbers.get(&n.tag)?)))).filter(|n| n.1 > 0).collect()
     }
 
     /// The options of a page about one thing.
@@ -776,7 +778,7 @@ impl Menu {
     /// "Back to Vanilla+", if this preset is that one with changes.
     fn back_to(&self, p: &Preset) -> Option<String> {
         let base = wusel_options::working(&p.id).filter(|_| self.world.preset_fixed.is_none())?;
-        Some(self.tw("reset-to", &[("name", &self.t(&format!("preset-{}", wusel_options::BUILTIN[base])))]))
+        Some(self.tw("reset-to", &[("name", &self.built_in_name(base))]))
     }
 
     /// Over a running match, before all options: the ways out of it, back to the replay from which it

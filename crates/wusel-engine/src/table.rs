@@ -59,6 +59,11 @@ pub(crate) fn house_signs() -> wusel_players::signs::Which {
     }
 }
 
+/// Damaged houses show it: smoke over all of them, their health in their window.
+pub(crate) fn house_damage() -> bool {
+    value("house_damage") != 0
+}
+
 /// Rings around what the player has chosen.
 pub(crate) fn ranges() -> wusel_players::ranges::Show {
     use wusel_players::ranges::Show;
@@ -1455,6 +1460,9 @@ impl Play {
 
     /// What the scripts of the map and of modes have said.
     fn listen_to_scripts(&mut self) {
+        for text in crate::told::faults(&mut self.session) {
+            self.table.message(&text);
+        }
         let viewers: Vec<Option<u8>> = self.seats.iter().map(|s| s.player).collect();
         let m = self.session.running();
         let mut said = Vec::new();

@@ -15,7 +15,7 @@ use wusel_menu::{
 };
 use wusel_mind::play::{self, Made};
 use wusel_mind::recipe::Recipe;
-use wusel_mind::store::Store;
+use wusel_mind::store::{Kept, Store};
 use wusel_mind_ui::{Editor, Out, With};
 use wusel_ui::{
     page::Page,
@@ -28,13 +28,7 @@ pub fn install() {
     play::install();
     wusel_ai_s3::register();
     wusel_ai_wl::register();
-    let (good, damaged) = store().all();
-    for k in good {
-        register(k.recipe);
-    }
-    for d in damaged {
-        log::warn!("computer player {}: {}", d.path.display(), d.why);
-    }
+    all();
 }
 
 fn store() -> Store {
@@ -47,9 +41,18 @@ fn register(recipe: Recipe) {
     }
 }
 
-/// For the list.
+/// For the list. A program (`.lua`) may have changed since somebody looked last: all of them can be
+/// chosen as they are now.
 pub(super) fn all() -> Vec<Mind> {
-    store().all().0.into_iter().map(|k| shown(k.recipe, k.own)).collect()
+    let (good, damaged) = store().all();
+    for d in damaged {
+        log::warn!("computer player {}: {}", d.path.display(), d.why);
+    }
+    let one = |k: Kept| {
+        register(k.recipe.clone());
+        shown(k.recipe, k.own)
+    };
+    good.into_iter().map(one).collect()
 }
 
 fn shown(recipe: Recipe, own: bool) -> Mind {

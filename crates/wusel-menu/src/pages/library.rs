@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Maps and campaigns from the community, loaded from where their authors put
-//! them.
+//! Maps and campaigns from the community. What has a free licence is loaded
+//! from where its author put it; of the rest there is the way to its page, and
+//! back with the file.
 
 use super::{List, TAGS};
 use crate::{
@@ -10,9 +11,11 @@ use crate::{
     words::plain,
     world::*,
 };
-use wusel_input::action::Action;
+use std::{collections::BTreeMap, rc::Rc};
+use wusel_catalog::SizeClass;
+use wusel_input::{action::Action, seat::MAX_SEATS};
 use wusel_ui::{
-    node::Sign,
+    node::{Sign, id},
     page::*,
     ui::{Event, Place, Ui, What},
 };
@@ -20,33 +23,86 @@ use wusel_ui::{
 #[derive(Default)]
 pub struct Library {
     pub list: List,
-    /// Kind (all, maps, campaigns), state (all, here, newer, not here).
-    pub filter: [usize; 2],
+    /// The group that is open; empty: none, the groups stand in the list like
+    /// folders.
+    pub group: String,
+    /// Which choice of each of [`FILTERS`].
+    pub filter: [usize; FILTERS.len()],
 }
 
-pub(crate) const FILTERS: [(&str, usize); 2] = [("what", 4), ("state", 4)];
+/// The filters, with the number of their choices, "all" included.
+pub(crate) const FILTERS: [(&str, usize); 5] = [("players", 7), ("size", 5), ("special", 5), ("state", 4), ("what", 4)];
+/// Row of a group, and of the way back out of it.
+const GROUP: &str = "folder:";
+const LIST: &str = "library-list";
 
 const KINDS: [OfferKind; 3] = [OfferKind::Map, OfferKind::Campaign, OfferKind::Data];
+const PLAYERS: [Option<(u8, u8)>; 7] = [None, Some((1, 1)), Some((2, 2)), Some((3, 3)), Some((4, 4)), Some((5, 8)), Some((9, 255))];
+const SIZES: [SizeClass; 4] = [SizeClass::Small, SizeClass::Medium, SizeClass::Large, SizeClass::Huge];
 
 impl Menu {
+    /// The groups stand in the list: nobody has opened one or looks for something.
+    fn library_grouped(&self) -> bool {
+        let l = &self.at.library;
+        l.group.is_empty() && l.list.text.trim().is_empty() && l.filter == [0; FILTERS.len()]
+    }
+
     fn library_items(&self) -> Items {
         let l = &self.at.library;
-        self.kept("library-list", &l.list, || {
+        let grouped = self.library_grouped();
+        let mut items = self.kept(LIST, &l.list, || {
+            let [players, size, special, state, what] = l.filter;
+            let players = PLAYERS[players];
             let fits = |i: &&Offer| {
-                let state = match (&i.state, l.filter[1]) {
+                let state = match (&i.state, state) {
                     (_, 0) => true,
                     (OfferState::Here { newer, .. }, n) => n == 1 || (n == 2 && *newer),
                     (_, n) => n == 3,
                 };
-                let kind = l.filter[0] == 0 || KINDS[l.filter[0] - 1] == i.kind;
+                let kind = what == 0 || KINDS[what - 1] == i.kind;
+                let special = match special {
+                    1 => !i.scripted && !i.random && !i.single_player,
+                    2 => i.scripted,
+                    3 => i.random,
+                    4 => i.single_player,
+                    _ => true,
+                };
+                let room = players.is_none_or(|(from, to)| (from..=to).contains(&i.players)) && (size == 0 || i.class == Some(SIZES[size - 1]));
+                let group = if grouped { i.group.is_empty() } else { l.group.is_empty() || i.group == l.group };
                 let game = self.game_of(&l.list);
                 let game = game.is_empty() || i.tag == game;
-                let mut words = vec![i.title.as_str(), i.site.as_str()];
+                let mut words = vec![i.title.as_str(), i.site.as_str(), i.group.as_str(), i.collector.as_deref().unwrap_or_default()];
                 words.extend(i.authors.iter().map(String::as_str));
-                state && kind && game && Menu::fits(&l.list.text, &words)
+                state && kind && special && room && group && game && Menu::fits(&l.list.text, &words)
             };
-            self.world.library.iter().filter(fits).map(|i| self.library_row(i)).collect()
-        })
+            let mut rows = Vec::new();
+            if !l.group.is_empty() {
+                rows.push(Item { sign: Some(Sign::Left), note: l.group.as_str().into(), ..Item::new(self.id(GROUP), &self.t("all-groups")) });
+            }
+            if grouped {
+                rows.extend(self.library_groups().into_iter().map(|(name, all)| {
+                    let note = self.tw("maps-count", &[("n", &all.len().to_string())]);
+                    let pic = all.iter().find(|i| i.drawn).and_then(|i| self.pic(Picture::Offer(i.id.clone())));
+                    let (badge, note) = (badge(&all[0].tag).into(), note.into());
+                    Item { badge, note, pic, sign: Some(Sign::Layers), ..Item::new(self.id(&format!("{GROUP}{name}")), name) }
+                }));
+            }
+            rows.extend(self.world.library.iter().filter(fits).map(|i| self.library_row(i)));
+            rows
+        });
+        // (the groups stand before the maps)
+        items.sorted = !grouped && l.group.is_empty();
+        items
+    }
+
+    /// The groups of the chosen game with their maps, by name.
+    fn library_groups(&self) -> BTreeMap<&str, Vec<&Offer>> {
+        let mut out: BTreeMap<&str, Vec<&Offer>> = BTreeMap::new();
+        let game = self.game_of(&self.at.library.list);
+        for i in self.world.library.iter().filter(|i| !i.group.is_empty() && (game.is_empty() || i.tag == game)) {
+            out.entry(&i.group).or_default().push(i);
+        }
+        out
     }
 
     fn library_size(&self, i: &Offer) -> String {
@@ -99,7 +155,9 @@ impl Menu {
         let l = &self.at.library;
         let items = self.library_items();
         let (game, _) = self.game_tabs(&l.list.game, |t| self.world.library.iter().any(|i| i.tag == t));
-        let filters = FILTERS.iter().enumerate().map(|(n, (name, count))| {
+        // (a filter that finds nothing anyway is in the way)
+        let special = l.filter[2] > 0 || self.world.library.iter().any(|i| i.scripted || i.random || i.single_player);
+        let filters = FILTERS.iter().enumerate().filter(|(_, f)| f.0 != "special" || special).map(|(n, (name, count))| {
             let names = (0..*count).map(|c| self.t(&format!("filter-{name}-{c}")).into()).collect();
             let value = Value::Choice { names, at: l.filter[n] };
             Entry { changed: l.filter[n] > 0, ..Entry::new(self.id(&format!("filter:{name}")), &self.t(&format!("filter-{name}")), "", value) }
@@ -109,10 +167,24 @@ impl Menu {
             .with("search", self.search("search", &l.list.text, "search"))
             .with("filter", Body::Options(filters.collect::<Vec<_>>().into()));
         let note = self.state(&self.world.library_state, "library-reading");
-        p = p.note(&note.unwrap_or_else(|| self.tw("maps-count", &[("n", &items.items.len().to_string())])));
-        let seen = self.seen_row(&items, &l.list).and_then(|n| self.library_named(&n));
-        let chosen = self.chosen_row(&items, &l.list).and_then(|n| self.library_named(&n));
+        let count = if self.library_grouped() {
+            let game = self.game_of(&l.list);
+            self.world.library.iter().filter(|i| game.is_empty() || i.tag == game).count()
+        } else {
+            // (without the way back out of a group)
+            items.items.len() - usize::from(!l.group.is_empty())
+        };
+        p = p.note(&note.unwrap_or_else(|| self.tw("maps-count", &[("n", &count.to_string())])));
+        if self.world.library.iter().any(|i| !i.group.is_empty()) || matches!(self.world.library_state, Net::Failed(_)) {
+            p = p.with("more", self.small_items("library-more", vec![self.small("again", "look-again", None)]));
+        }
+        let (row, row_chosen) = (self.seen_row(&items, &l.list), self.chosen_row(&items, &l.list));
+        let of = |row: &Option<Rc<str>>| row.as_deref().and_then(|n| self.library_named(n));
+        let (seen, chosen) = (of(&row), of(&row_chosen));
         let Some(i) = seen else {
+            if let Some(name) = row.as_deref().and_then(|n| n.strip_prefix(GROUP)) {
+                return self.library_group(p, items, name, row_chosen.as_deref().unwrap_or_default());
+            }
             let (title, text) = match (&self.world.library_state, self.world.library.is_empty()) {
                 (Net::Busy, true) => ("library-reading", "library-reading-text"),
                 (_, true) => ("library-none", "library-none-text"),
@@ -125,11 +197,17 @@ impl Menu {
         let by = if i.authors.is_empty() { self.t("author-unknown") } else { self.tw("by", &[("name", &i.authors.join(", "))]) };
         let licence = i.licence.as_ref().map_or_else(|| self.t("licence-none"), |l| self.tw("licence", &[("name", l)]));
         let size = if i.bytes > 0 { self.megabytes(i.bytes) } else { String::new() };
-        let mut lines = vec![by, Menu::line(&[&self.library_size(i), &size]), self.tw("from-site", &[("site", &i.site)]), licence];
+        let date = i.date.clone().unwrap_or_default();
+        let mut lines = vec![by, Menu::line(&[&self.library_size(i), &size, &date]), self.tw("from-site", &[("site", &i.site)]), self.library_collected(&i.group, i), licence];
         lines.extend(i.source.as_ref().map(|s| self.tw("source-code", &[("page", s)])));
         match &i.state {
             OfferState::Failed(why) => lines.insert(0, self.tw("download-failed", &[("why", why)])),
-            OfferState::Linked => lines.push(self.t("only-linked")),
+            OfferState::Linked => lines.push(self.tw("only-linked", &[("button", &self.t(self.hand_way().1))])),
+            // the file on the disk may have another name
+            OfferState::Here { map: Some(path), own: true, .. } => {
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                lines.insert(0, self.tw("there-as", &[("name", &name)]));
+            }
             _ => {}
         }
         lines.retain(|l| !l.is_empty());
@@ -142,12 +220,17 @@ impl Menu {
             match &c.state {
                 OfferState::Away | OfferState::Failed(_) => act.push(titled(self.main("download", "download", Some(Sign::Down)))),
                 OfferState::Loading(_) => act.push(titled(self.main("cancel", "stop-loading", Some(Sign::Cross)))),
-                OfferState::Linked => act.push(titled(self.main("page", "open-page", Some(Sign::Globe)))),
+                OfferState::Linked => {
+                    let mut ways = self.there_and_back(true, &c.id).into_iter();
+                    act.extend(ways.next().map(titled));
+                    act.extend(ways);
+                    act.extend(self.collection_acts(c));
+                }
                 OfferState::Here { newer, own, .. } => {
                     if c.kind != OfferKind::Data {
                         act.push(titled(self.main("play", "play", Some(Sign::Flag))));
                     }
-                    if *newer {
+                    if *newer && c.press {
                         act.push(self.small("download", "update-it", Some(Sign::Up)));
                     }
                     if !own {
@@ -163,11 +246,122 @@ impl Menu {
         p.hint(Action::Confirm, &self.t("hint-choose")).hint(Action::Search, &self.t("search"))
     }
 
+    /// The source it is from, if it is one we know.
+    fn offer_source(&self, i: &Offer) -> Option<&Source> {
+        self.world.sources.iter().find(|s| i.from.as_ref() == Some(&s.id))
+    }
+
+    /// Id of the source of what is chosen, for a file that is handed over now.
+    pub(super) fn offer_from(&self) -> Option<String> {
+        let chosen = self.chosen_row(&self.library_items(), &self.at.library.list)?;
+        let group = chosen.strip_prefix(GROUP).map(|g| if g.is_empty() { self.at.library.group.as_str() } else { g });
+        let offer = match group {
+            Some(g) => self.world.library.iter().find(|i| i.group == g),
+            None => self.library_named(&chosen),
+        };
+        offer.filter(|i| !i.press)?.from.clone()
+    }
+
+    /// What else there is to do with what is only on its page: another way to
+    /// hand it over, and all maps of its collection at once.
+    fn collection_acts(&self, i: &Offer) -> Vec<Item> {
+        let mut act = Vec::new();
+        if self.can_look() && self.world.can.files {
+            act.push(self.small("file", "hand-file", Some(Sign::Plus)));
+        }
+        if self.offer_source(i).is_some_and(|s| s.listed && s.page.is_some()) {
+            act.push(self.small("collection", "whole-collection", Some(Sign::Layers)));
+        }
+        act
+    }
+
+    /// Other maps are there, or the same ones in another state. Whoever is at the top of the list, as
+    /// everybody who has just come here, stays at its top: the maps from the web arrive a little later.
+    pub fn set_library(&mut self, ui: &mut Ui, offers: Vec<Offer>) {
+        let l = &self.at.library;
+        let top = self.page() == "library" && l.group.is_empty() && {
+            let items = self.library_items();
+            let first = items.items.first().map(|i| self.name_of(i.id));
+            [&l.list.chosen, &l.list.seen].iter().all(|n| n.is_empty() || first.as_ref().is_some_and(|f| **f == **n))
+        };
+        let new = offers.len() != self.world.library.len();
+        self.world.library = offers;
+        if !top || !new {
+            return;
+        }
+        self.at.library.list.chosen.clear();
+        self.at.library.list.seen.clear();
+        self.refresh(ui);
+        for seat in 0..MAX_SEATS {
+            if ui.focused(seat).is_some_and(|s| s.id == id(LIST)) {
+                ui.focus(seat, LIST, 0);
+            }
+        }
+    }
+
+    /// The group a map is in, and who put it together.
+    fn library_collected(&self, group: &str, i: &Offer) -> String {
+        let by = i.collector.as_ref().map_or_else(String::new, |c| self.tw("collected-by", &[("name", c)]));
+        Menu::line(&[group, &by])
+    }
+
+    /// The page while somebody is at a group, or at the way out of it (no name).
+    /// `chosen`: the row the button is for.
+    fn library_group(&self, p: Page, items: Items, name: &str, chosen: &str) -> Page {
+        let first = items.chosen.map(|n| items.items[n].id).unwrap_or_default();
+        let open = if name.is_empty() { self.at.library.group.as_str() } else { name };
+        let groups = self.library_groups();
+        let maps = groups.get(open).map_or(&[][..], Vec::as_slice);
+        let here = maps.iter().filter(|i| matches!(i.state, OfferState::Here { .. })).count();
+        let mut lines = vec![self.tw("maps-count", &[("n", &maps.len().to_string())])];
+        if let Some(i) = maps.first() {
+            lines.extend([self.library_collected("", i), self.tw("from-site", &[("site", &i.site)])]);
+        }
+        lines.push(if here > 0 { self.tw("group-here", &[("n", &here.to_string())]) } else { String::new() });
+        lines.retain(|l| !l.is_empty());
+        let pic = maps.iter().find(|i| i.drawn).and_then(|i| self.pic(Picture::Offer(i.id.clone())));
+        let mut act = match chosen.strip_prefix(GROUP) {
+            Some("") => vec![self.main("all-groups", "all-groups", Some(Sign::Left))],
+            Some(name) => vec![Item { note: name.into(), ..self.main("open-group", "open-group", Some(Sign::Layers)) }],
+            None => Vec::new(),
+        };
+        if let Some(i) = maps.iter().find(|i| i.state == OfferState::Linked) {
+            let (name, key, sign) = self.hand_way();
+            act.push(self.small(name, key, Some(sign)));
+            act.extend(self.collection_acts(i));
+        }
+        p.with("list", Body::Items(items))
+            .first(first)
+            .with("story", Body::Story { title: open.into(), text: plain(&lines.join("\n")).into(), pic })
+            .with("act", Body::Items(Items::new("library-act", act)))
+            .hint(Action::Confirm, &self.t("hint-choose"))
+            .hint(Action::Search, &self.t("search"))
+    }
+
+    /// No name: back to all of them.
+    pub(crate) fn open_group(&mut self, ui: &mut Ui, name: &str) {
+        let first = self.library_groups().get(name).and_then(|maps| maps.first()).map(|i| format!("item:{}", i.id));
+        let l = &mut self.at.library;
+        // at its first map, or back at the group somebody comes from
+        l.list.chosen = first.unwrap_or_else(|| format!("{GROUP}{}", l.group));
+        l.list.seen.clear();
+        l.group = name.into();
+        self.refresh(ui);
+        // (whoever goes from row to row goes on from there)
+        let at = self.library_items().chosen.unwrap_or(0);
+        for seat in 0..MAX_SEATS {
+            if ui.steps(seat) {
+                ui.focus(seat, LIST, at);
+            }
+        }
+    }
+
     pub(crate) fn on_library(&mut self, ui: &mut Ui, e: &Event, name: &str) {
         match (&e.what, name) {
             (What::Choose(n), "game") => {
                 let tags: Vec<&str> = TAGS.into_iter().filter(|t| self.world.library.iter().any(|i| i.tag == *t)).collect();
                 self.at.library.list.game = n.checked_sub(1).and_then(|n| tags.get(n)).copied().unwrap_or("").into();
+                self.at.library.group.clear();
             }
             (What::Text(t), "search") => self.at.library.list.text = t.clone(),
             (What::Choose(n), _) if name.starts_with("filter:") => {
@@ -175,6 +369,31 @@ impl Menu {
                     self.at.library.filter[f] = (*n).min(FILTERS[f].1 - 1);
                 }
             }
+            (What::Press, "downloads") => {
+                self.look_in_downloads();
+                self.open(ui, "sources");
+            }
+            (What::Press, "file") => {
+                let source = self.offer_from();
+                self.out(Out::ChooseFile(source));
+            }
+            (What::Press, "collection") => {
+                let from = self.offer_from();
+                let page = self.world.sources.iter().find(|s| from.as_ref() == Some(&s.id)).and_then(|s| s.page.clone());
+                if let Some(page) = page {
+                    self.at.sources.visited = from.unwrap_or_default();
+                    self.out(Out::Web(page));
+                }
+            }
+            (What::Press, "again") => self.out(Out::Offers(true)),
+            (What::Press, "all-groups") => self.open_group(ui, ""),
+            (What::Press, "open-group") => {
+                let row = self.chosen_row(&self.library_items(), &self.at.library.list);
+                if let Some(group) = row.as_deref().and_then(|n| n.strip_prefix(GROUP)) {
+                    self.open_group(ui, group);
+                }
+            }
+            (What::Press, _) if name.starts_with(GROUP) => self.open_group(ui, &name[GROUP.len()..]),
             (What::Press, _) => {
                 let items = self.library_items();
                 let mut name = name;
@@ -189,7 +408,17 @@ impl Menu {
                     return;
                 };
                 match (name, &i.state) {
-                    ("page", _) | ("", OfferState::Linked) => self.out(Out::Web(i.page)),
+                    // (its page is open already)
+                    ("", OfferState::Linked) if self.at.sources.visited == i.id => {
+                        let way = self.hand_way().0;
+                        self.on_library(ui, e, way);
+                    }
+                    ("page", _) | ("", OfferState::Linked) => {
+                        if i.state == OfferState::Linked {
+                            self.at.sources.visited = i.id;
+                        }
+                        self.out(Out::Web(i.page));
+                    }
                     ("remove", _) => {
                         let mut q = self.question("ask-remove", "", &["no", "remove"]);
                         q.text = self.tw("ask-remove-text", &[("name", &i.title)]);
