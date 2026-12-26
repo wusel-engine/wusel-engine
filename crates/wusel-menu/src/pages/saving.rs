@@ -55,7 +55,7 @@ impl Columns {
     fn of(w: f32) -> Columns {
         let from = |least: f32, wide: f32| if w >= least { wide } else { 0.0 };
         // (as wide as their titles and the letters of Settlers II need it)
-        Columns { pic: from(560.0, 96.0), time: from(960.0, 176.0), players: from(1180.0, 164.0), when: if w >= 880.0 { 290.0 } else { 240.0 } }
+        Columns { pic: from(560.0, 96.0), time: from(960.0, 176.0), players: from(1180.0, 200.0), when: if w >= 880.0 { 290.0 } else { 240.0 } }
     }
 }
 

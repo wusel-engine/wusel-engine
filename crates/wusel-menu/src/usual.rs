@@ -1025,7 +1025,7 @@ fn saving(page: &Page, room: &Room) -> Node {
     // (on a phone every line counts: whoever has come knows what the page is)
     if low && !save.is_empty() {
         // (a name needs its room: with large letters there is none for both beside each other)
-        let (beside, below) = if w < 1100.0 { (None, search) } else { (search, None) };
+        let (beside, below) = if w < 1100.0 { (None, search) } else { (search.map(|s| s.width(Len::Units(320.0))), None) };
         kids.push(row(save.into_iter().chain(beside).chain([close]).collect()).gap(14.0));
         kids.extend(below);
     } else {
