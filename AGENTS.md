@@ -30,6 +30,7 @@ Every crate describes itself at the top of its `src/lib.rs`: read that before yo
 | `wusel-players` | Any number of players: a set of them, a colour and a number for each |
 | `wusel-haul` | The balanced order of transports in Settlers III and IV: which waiting goods the carriers take first, and who takes them |
 | `wusel-stats` | The numbers of buildings and units that people can change |
+| `wusel-balance` | Balances that others made for a game (UBO and the community patch of Settlers IV), as differences to its own numbers in the names of `wusel-stats`: one file for each version in `data/`, each only what is new against the one before. A match names its version in a single one of its changed numbers |
 | `kit-cup` | Tournaments for any game: who plays whom in every format, picks and bans, tables, places, and where everything is in the picture of a bracket. No engine, no clock, no network; under MIT or Apache-2.0, so nothing ported goes in |
 | `wusel-chains` | What a tribe makes of what, computed from the rules in force |
 | `wusel-rules` | The number of each game's rules ("Who can play with whom") |
@@ -166,7 +167,10 @@ The key and the words of its choices are for ever: people keep and share
 presets. A key that has to change moves into `Opt::old`, a former word into
 `OLD_WORDS`, new choices come last. If the meaning changes, it is a new option.
 A number of a building or unit (costs, health, times) is not an option:
-those are `wusel-stats`, and a preset holds the changed ones too.
+those are `wusel-stats`, and a preset holds the changed ones too. A balance that
+others made is a built-in preset of its own (`wusel_options::balances`): the
+newest version is what `ubo` means, every version has a name that stays with it
+(`ubo-4-0-6-2026-08-22`).
 
 ## Keys and buttons
 

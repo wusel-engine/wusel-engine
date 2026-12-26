@@ -696,7 +696,8 @@ impl Game {
                 // (`counter`: the rest of a wait that is longer than one step of the schedule)
                 let mut wait = b.counter;
                 if wait == 0 {
-                    wait = self.numbers().residence_ticks as u32;
+                    // (in the game's files all of them have a pause of 2)
+                    wait = (self.numbers().residence_ticks + 14 * (info.production_delay - 2)).max(2) as u32;
                     if self.settler_total(owner) < self.settler_limit() {
                         let door = at.offset(info.door.0, info.door.1);
                         if let Some(p) = self.free_cell_near(door) {

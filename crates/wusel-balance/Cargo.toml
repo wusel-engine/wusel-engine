@@ -1,0 +1,9 @@
+[package]
+name = "wusel-balance"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Balances that others made for a game, as differences to its own numbers"
+
+[dependencies]
+wusel-stats = { path = "../wusel-stats" }

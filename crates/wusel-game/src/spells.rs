@@ -127,6 +127,7 @@ impl Game {
         let goods = self.magic_list("PresentGoods", tribe, &PRESENT_GOODS);
         let chances = self.magic_list("PresentChances", tribe, &PRESENT_CHANCES);
         let amounts = self.magic_list("PresentAmounts", tribe, &PRESENT_AMOUNTS);
+        let rock = self.numbers().gifts_rock != 0;
         let mut piles = 0;
         for c in self.spell_cells(owner, at, r) {
             if piles >= limit {
@@ -140,7 +141,8 @@ impl Game {
                 let n = c.offset(d.0, d.1);
                 w.inside(n) && w.pile[w.idx(n)] != 0
             };
-            if !open || !matches!(w.ground[i] >> 4, 1 | 4 | 9) || crate::grid::DIRS.iter().any(beside) {
+            let ground = matches!(w.ground[i] >> 4, 1 | 4 | 9) || rock && matches!(w.ground[i] >> 4, 2 | 3);
+            if !open || !ground || crate::grid::DIRS.iter().any(beside) {
                 continue;
             }
             let v = self.rng.modulo(chances[7].max(1) as u32) as i32;
@@ -271,6 +273,11 @@ impl Game {
         ((normal * f + 127) / 256).max(1)
     }
 
+    /// Whoever a spell helps that is for its owner alone, unless a number says that it helps allies, too.
+    pub(crate) fn helped_by(&self, owner: u8, who: u8) -> bool {
+        who == owner || self.numbers().spells_allies != 0 && who != 0 && self.alliance(who) == self.alliance(owner)
+    }
+
     /// Trojan food spell: the own mines in the radius get the pile of the food they like best
     /// filled.
     fn spell_restock_mines(&mut self, owner: u8, at: Pos, r: i32) -> usize {
@@ -281,11 +288,11 @@ impl Game {
             .filter(|&o| {
                 self.entities
                     .get(o)
-                    .is_some_and(|e| e.owner == owner && e.alive)
+                    .is_some_and(|e| self.helped_by(owner, e.owner) && e.alive)
                     && self.entities.building(o).is_some_and(|b| {
                         b.site.is_none()
                             && self
-                                .building_info(self.tribe_of(owner), b.btype)
+                                .building_info(self.entities.get(o).map_or(0, |e| self.tribe_of(e.owner)), b.btype)
                                 .is_some_and(|i| i.house_kind == house::MINE)
                     })
             })
@@ -308,6 +315,7 @@ impl Game {
     /// Roman special: mountain resources in the radius grow by
     /// `amount/4 + 1..4` (max 15) until `limit` units were added.
     fn spell_more_resources(&mut self, owner: u8, at: Pos, r: i32, limit: usize) -> usize {
+        let (fixed, empty) = (self.numbers().ore_fixed.max(0) as usize, self.numbers().ore_empty != 0);
         let mut added = 0;
         for c in self.spell_cells(owner, at, r) {
             let i = self.world.idx(c);
@@ -316,11 +324,13 @@ impl Game {
             if self.world.ground[i] >> 4 != 2 {
                 continue;
             }
-            if amount == 0 || amount == 15 {
+            let worked_out = amount == 0 && (!empty || res >> 4 == 0);
+            if worked_out || amount == 15 {
                 added = added.max(1);
                 continue;
             }
-            let new = (amount + amount / 4 + 1 + self.rng.modulo(4) as usize).min(15);
+            let more = if fixed > 0 { fixed } else { amount / 4 + 1 + self.rng.modulo(4) as usize };
+            let new = (amount + more).min(15);
             self.world.resource[i] = res & 0xF0 | new as u8;
             added += new - amount;
             if added >= limit {
@@ -335,6 +345,7 @@ impl Game {
     fn spell_rain_of_stone(&mut self, owner: u8, at: Pos, r: i32, limit: usize) -> usize {
         let rules = self.rules();
         let sp = Spiral::get().up_to(r.clamp(0, 30) as usize);
+        let [least, most] = self.numbers().stone_heap;
         let (mut tries, mut heaps) = (0, 0);
         while tries < sp.len() && heaps < limit {
             tries += 1;
@@ -346,7 +357,7 @@ impl Game {
             {
                 continue;
             }
-            let n = 8 + self.rng.modulo(4) as u8;
+            let n = (least + self.rng.modulo((most - least).max(0) as u32 + 1) as i32).clamp(2, 12) as u8;
             let obj = rules.names().g(&format!("OBJECT_STONEMINE1_{:02}", n - 1)).max(0) as u16;
             if obj == 0 || !self.object_fits(c, obj, 1) {
                 continue;
@@ -370,15 +381,18 @@ impl Game {
         let (src, dst) = TERRAIN.get(tribe as usize).copied().unwrap_or_default();
         let src = self.magic_key(tribe, "Terrain", "Src", src).clamp(0, 255) as u8;
         let dst = self.magic_key(tribe, "Terrain", "Dst", dst).clamp(0, 255) as u8;
+        let own = Some(((src, dst), r, 1)).filter(|_| src >> 4 != 0 && src != dst);
+        let sources = self.land_sources(owner, src);
         let found = self.spell_cells(owner, at, r - 2).into_iter().find_map(|c| {
             let i = self.world.idx(c);
             match self.world.ground[i] {
                 0x80 | 0x81 | 0x23 => Some((SNOW, r, 0)),
                 _ if self.world.flags[i] & flag::DARK != 0 => Some(((0, 0), GREEN_RADIUS, 1)),
-                g if src >> 4 != 0 && src != dst && g >> 4 == src >> 4 => Some(((src, dst), r, 1)),
-                _ => None,
+                g => own.filter(|_| sources.iter().any(|s| s >> 4 == g >> 4)),
             }
         });
+        // (there may be something to clear away where nothing is to be changed)
+        let found = found.or(own.filter(|_| self.numbers().land_cleared != 0));
         let Some(((src, dst), r, done)) = found else {
             return 1;
         };
@@ -411,8 +425,88 @@ impl Game {
         cells.filter(|&c| self.world.inside(c) && !self.world.near_edge(c, 3) && !self.spared(by, c)).collect()
     }
 
+    /// The grounds that the terrain spell of `owner` changes, if its own is `src`: usually this one.
+    fn land_sources(&self, owner: u8, src: u8) -> Vec<u8> {
+        let vikings = crate::folk::kin(self.tribe_of(owner)) == 1;
+        if self.numbers().land_cleared == 0 || !vikings || src == 0 || src == SNOW.0 {
+            return vec![src];
+        }
+        let others = [0x40, 0x90].into_iter().filter(|s| s >> 4 != src >> 4);
+        std::iter::once(src).chain(others).collect()
+    }
+
+    /// [`Numbers::land_cleared`](crate::numbers::Numbers): what grows or stands within three cells of the ring
+    /// goes, but no building site's stakes and no geologist's signs; Vikings keep flowers. Paths go where
+    /// desert or mud is to be.
+    fn clear_land(&mut self, j: &TerrainJob, sources: &[u8]) {
+        let ring = j.ring as usize;
+        let rings = |wide: usize| if ring == 0 { 0..=wide } else { ring + wide..=ring + wide };
+        let (to, vikings) = (j.dst >> 4, crate::folk::kin(self.tribe_of(j.by)) == 1);
+        let sandy = j.src != 0 && matches!(to, 4 | 9);
+        let mut grounds = vec![j.dst];
+        for &src in sources {
+            grounds.extend([Some(src), border(src >> 4, to), border(to, src >> 4)].into_iter().flatten());
+        }
+        for c in rings(3).flat_map(|r| self.terrain_cells(j.by, j.center, r)).collect::<Vec<_>>() {
+            let i = self.world.idx(c);
+            let (g, obj) = (self.world.ground[i], self.world.deco[i]);
+            // (on dark land everything, whatever the ground)
+            let here = j.src == 0 || grounds.contains(&g) || sandy && matches!(g, ground::DUSTY_PATH | ground::PAVED_PATH);
+            let stays = obj == crate::build::STAKE
+                || crate::specialists::is_sign(obj)
+                || vikings && (crate::ids::object::FLOWER1..=crate::ids::object::FLOWER5).contains(&obj);
+            if obj != 0 && here && !stays && !matches!(g >> 4, 0 | 2) {
+                self.remove_object(c);
+            }
+        }
+        if sandy {
+            for c in rings(2).flat_map(|r| self.terrain_cells(j.by, j.center, r)).collect::<Vec<_>>() {
+                let i = self.world.idx(c);
+                if self.world.flags[i] & (flag::BUILDING | flag::DARK) == 0 {
+                    self.world.clear_road(i);
+                }
+            }
+        }
+    }
+
+    /// Flowers in the grass of the Vikings' spell, one in ten cells that have room for one.
+    fn plant_flowers(&mut self, j: &TerrainJob) {
+        const TAKEN: u8 = flag::BLOCKED | flag::BUILDING | flag::DIG | flag::WORK | flag::DECO;
+        for c in self.terrain_cells(j.by, j.center, j.ring as usize) {
+            // (the outermost ring is still the border of what comes next)
+            if !ground::grass_family(self.world.ground[self.world.idx(c)]) || !self.rng.percent(10) {
+                continue;
+            }
+            let obj = crate::ids::object::FLOWER1 + self.rng.modulo(5) as u16;
+            let near = Spiral::get().up_to(2);
+            let free = near.iter().map(|e| c.offset(e.dx as i32, e.dy as i32)).all(|n| {
+                self.world.inside(n) && {
+                    let i = self.world.idx(n);
+                    self.world.deco[i] == 0 && self.world.map_obj[i] == 0 && self.world.pile[i] == 0 && self.world.flags[i] & TAKEN == 0
+                }
+            });
+            if free {
+                self.place_object(c, obj);
+            }
+        }
+    }
+
     /// Change the cells of one ring, and the borders of what has been changed so far.
     fn terrain_ring(&mut self, j: &TerrainJob) {
+        let sources = self.land_sources(j.by, j.src);
+        let clears = self.numbers().land_cleared != 0;
+        if clears {
+            self.clear_land(j, &sources);
+        }
+        for &src in &sources {
+            self.turn_ring(&TerrainJob { src, ..j.clone() });
+        }
+        if clears && j.src != 0 && j.src != SNOW.0 && crate::folk::kin(self.tribe_of(j.by)) == 1 {
+            self.plant_flowers(j);
+        }
+    }
+
+    fn turn_ring(&mut self, j: &TerrainJob) {
         let ring = j.ring as usize;
         if j.src == 0 {
             for c in self.terrain_cells(j.by, j.center, ring) {

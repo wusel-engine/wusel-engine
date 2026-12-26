@@ -10,6 +10,7 @@ use crate::{
 };
 use std::collections::BTreeSet;
 use wusel_input::action::Action;
+use wusel_options::balances::{self, KEY, own_changes};
 use wusel_stats::{Changes, Stat, Subject, Unit};
 use wusel_ui::{
     node::Sign,
@@ -110,7 +111,8 @@ impl Menu {
         let mut changed = false;
         for n in &mut numbers {
             let on = n.bases.iter().map(|b| is_on(&b.0)).collect();
-            changed |= n.choose_bases(on);
+            let balance = self.changes(&n.tag).0.get(KEY).copied().unwrap_or(0);
+            changed |= n.choose_bases(on, balance);
         }
         self.world.numbers = numbers;
         if changed {
@@ -120,7 +122,7 @@ impl Menu {
 
     /// The usual numbers are the original's, or those of a base.
     fn usual_text(&self, texts: [&'static str; 2]) -> &'static str {
-        let is_based = self.numbers_of().is_some_and(|n| n.on.contains(&true));
+        let is_based = self.numbers_of().is_some_and(|n| n.on.contains(&true) || n.balance != 0);
         texts[usize::from(is_based)]
     }
 
@@ -173,6 +175,41 @@ impl Menu {
         format!("subject:{}:{}", kind(s.subject), s.of)
     }
 
+    /// The one number that stands for many others has a place of its own.
+    fn listed(n: &Numbers) -> impl Iterator<Item = &Stat> {
+        n.stats.iter().filter(|s| s.unit != Unit::Balance)
+    }
+
+    /// The balances of others that numbers can begin with: none, the newest ones, and the one that is
+    /// chosen now if it is another. Their numbers.
+    fn balances_at_hand(&self, n: &Numbers) -> Vec<i32> {
+        let newest = balances::newest().filter_map(|p| balances::chosen(p.all_numbers()));
+        let mut all: Vec<i32> = std::iter::once(0).chain(newest.filter(|b| balances::find(&n.tag, b.number).is_some()).map(|b| b.number)).collect();
+        if !all.contains(&n.balance) {
+            all.push(n.balance);
+        }
+        all
+    }
+
+    fn balance_of(&self, n: &Numbers, number: i32) -> String {
+        match balances::find(&n.tag, number) {
+            // (the newest have no day: that is what the others are for)
+            Some(b) => self.balance_name(b, !balances::is_newest(b)),
+            None if number == 0 => self.t("original"),
+            None => format!("? ({number})"),
+        }
+    }
+
+    fn choose_balance(&mut self, ui: &mut Ui, at: usize) {
+        self.set_numbers(ui, |m, n, c| {
+            match m.balances_at_hand(n).get(at) {
+                Some(0) | None => _ = c.0.remove(KEY),
+                Some(b) => _ = c.0.insert(KEY.into(), *b),
+            };
+        });
+        self.choose_bases();
+    }
+
     fn subject_items(&self, n: &Numbers) -> Items {
         let shown = &self.at.numbers;
         self.kept("subject-list", &shown.list, || {
@@ -180,7 +217,7 @@ impl Menu {
             // in the order of the game, each with its numbers
             let mut rows: Vec<(&Stat, BTreeSet<&str>, bool)> = Vec::new();
             let mut at = std::collections::HashMap::new();
-            for s in n.stats.iter().filter(|s| tribe.is_none() || s.tribe.is_none() || s.tribe == tribe) {
+            for s in Menu::listed(n).filter(|s| tribe.is_none() || s.tribe.is_none() || s.tribe == tribe) {
                 let i = *at.entry((kind(s.subject), s.of.as_str())).or_insert_with(|| {
                     rows.push((s, BTreeSet::new(), false));
                     rows.len() - 1
@@ -206,7 +243,7 @@ impl Menu {
     fn lines<'a>(&self, n: &'a Numbers, row: &str) -> Vec<Line<'a>> {
         let tribe = self.tribe_chosen(n);
         let mut out: Vec<Line> = Vec::new();
-        for s in n.stats.iter().filter(|s| Menu::row_of(s) == row && (tribe.is_none() || s.tribe.is_none() || s.tribe == tribe)) {
+        for s in Menu::listed(n).filter(|s| Menu::row_of(s) == row && (tribe.is_none() || s.tribe.is_none() || s.tribe == tribe)) {
             match out.iter_mut().find(|l| l.stats[0].name == s.name) {
                 Some(l) => l.stats.push(s),
                 None => out.push(Line { stats: vec![s], all: tribe.is_none() }),
@@ -287,24 +324,28 @@ impl Menu {
             };
             let of = |c: &Changes| c.0.get(full).copied();
             let stat = known.and_then(|n| {
-                let fits = |s: &&Stat| s.name == name || s.old.contains(&name);
-                let mut all = n.stats.iter().filter(fits);
-                Some((n, all.clone().find(|s| s.tribe == tribe).or_else(|| all.next())?))
+                let fits = |(_, s): &(usize, &Stat)| s.name == name || s.old.contains(&name);
+                let mut all = n.stats.iter().enumerate().filter(fits);
+                Some((n, all.clone().find(|(_, s)| s.tribe == tribe).or_else(|| all.next())?))
             });
-            let Some((n, s)) = stat else {
+            let Some((n, (at, s))) = stat else {
                 let value = |v: Option<i32>| v.map_or_else(|| self.t("original"), |v| v.to_string());
                 return Some(Menu::difference(name, &value(of(there)), &value(of(here))));
             };
-            // (somebody may have changed it to what it is anyway)
-            if of(there).unwrap_or(s.original) == of(here).unwrap_or(s.original) {
+            // (either may have a balance of its own, and somebody may have changed it to what it is anyway)
+            let value = |c: &Changes| of(c).unwrap_or_else(|| n.usual_with(at, c.0.get(KEY).copied().unwrap_or(0)));
+            let (from, to) = (value(there), value(here));
+            if from == to {
                 return None;
             }
             let mut title = format!("{}, {}", self.subject_name(n, s), self.field_name(n, s));
             if let Some(t) = tribe.filter(|_| n.tribes.len() > 1) {
                 title = format!("{} ({}), {}", self.subject_name(n, s), self.name_in(n, t), self.field_name(n, s));
             }
-            let value = |v: Option<i32>| self.number_text(s, v.unwrap_or(s.original));
-            Some(Menu::difference(&title, &value(of(there)), &value(of(here))))
+            if s.unit == Unit::Balance {
+                return Some(Menu::difference(&self.t("numbers-balance"), &self.balance_of(n, from), &self.balance_of(n, to)));
+            }
+            Some(Menu::difference(&title, &self.number_text(s, from), &self.number_text(s, to)))
         };
         let most = most.max(1);
         let mut lines: Vec<String> = names.iter().take(most).filter_map(|n| line(n)).collect();
@@ -338,6 +379,14 @@ impl Menu {
             let at = self.world.numbers.iter().position(|x| x.tag == n.tag).unwrap_or(0);
             p = p.with("game", Body::Pick(Pick { tabs: true, ..self.pick("game", "", names, at) }));
         }
+        let mut filter = Vec::new();
+        if n.stats.iter().any(|s| s.unit == Unit::Balance) {
+            let all = self.balances_at_hand(n);
+            let at = all.iter().position(|b| *b == n.balance).unwrap_or(0);
+            let names = all.into_iter().map(|b| self.balance_of(n, b).into()).collect();
+            let line = Entry::new(self.id("filter:balance"), &self.t("numbers-balance"), &self.t("numbers-balance-help"), Value::Choice { names, at });
+            filter.push(Entry { off: self.world.preset_fixed.is_some(), ..line });
+        }
         if n.tribes.len() > 1 {
             // a line that opens, not all names next to each other
             let names = std::iter::once(self.t("all-tribes")).chain(n.tribes.iter().map(|t| self.name_in(n, *t))).map(Into::into).collect();
@@ -346,9 +395,9 @@ impl Menu {
             p = p.with("tribe", Body::Options(vec![entry].into()));
         }
         p = p.with("search", self.search("search", &shown.list.text, "search"));
-        let only = Entry::new(self.id("filter:changed"), &self.t("filter-changed"), "", Value::Switch(shown.only_changed));
-        p = p.with("filter", Body::Options(vec![only].into()));
-        if self.world.preset_fixed.is_none() && !changes.is_empty() {
+        filter.push(Entry::new(self.id("filter:changed"), &self.t("filter-changed"), "", Value::Switch(shown.only_changed)));
+        p = p.with("filter", Body::Options(filter.into())).opening("filter:balance");
+        if self.world.preset_fixed.is_none() && own_changes(&changes) > 0 {
             let mut act = Vec::new();
             if chosen.is_some_and(|row| self.lines(n, &row).iter().any(|l| l.changed(&changes))) {
                 act.push(self.small("reset-subject", "reset-subject", None));
@@ -375,9 +424,7 @@ impl Menu {
         let back = new.is_empty();
         if back { _ = all.remove(&game) } else { _ = all.insert(game, new) }
         self.save_preset(p);
-        if back {
-            self.tidy_preset();
-        }
+        self.tidy_preset();
     }
 
     /// `None`: the original.
@@ -399,7 +446,7 @@ impl Menu {
     pub(crate) fn reset_numbers(&mut self, ui: &mut Ui, row: Option<&str>) {
         self.set_numbers(ui, |m, n, c| match row {
             Some(row) => m.lines(n, row).iter().for_each(|l| l.set(c, None)),
-            None => c.0.clear(),
+            None => c.0.retain(|name, _| name == KEY),
         });
     }
 
@@ -431,6 +478,8 @@ impl Menu {
                 }
             }
             (What::Choose(n), "tribe") => self.at.numbers.tribe = *n,
+            (What::Choose(n), "filter:balance") => self.choose_balance(ui, *n),
+            (What::Press, "filter:balance") => self.over(ui, Some(e.seat), Place::At(e.id), Over::Choose(name.into(), e.seat)),
             (What::Choose(n), "preset") => self.step_preset(*n),
             (What::Press, "preset") => self.choose_preset(ui, false),
             (What::Text(t), "search") => self.at.numbers.list.text = t.clone(),

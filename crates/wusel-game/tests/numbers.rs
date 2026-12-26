@@ -12,7 +12,7 @@ use wusel_game::randmap;
 use wusel_game::rules::Rules;
 use wusel_stats::{Changes, Stat, Subject};
 
-fn rules() -> Option<Arc<Rules>> {
+pub(crate) fn rules() -> Option<Arc<Rules>> {
     static R: OnceLock<Option<Arc<Rules>>> = OnceLock::new();
     R.get_or_init(|| {
         let dir = install::find();
@@ -24,7 +24,7 @@ fn rules() -> Option<Arc<Rules>> {
     .clone()
 }
 
-fn changed(rules: &Rules, list: &[(&str, i32)]) -> Arc<Rules> {
+pub(crate) fn changed(rules: &Rules, list: &[(&str, i32)]) -> Arc<Rules> {
     let known = stats(rules);
     for (key, v) in list {
         let name = key.split_once('/').map_or(*key, |k| k.1);
@@ -150,7 +150,7 @@ fn every_number_arrives() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
-fn island(rules: Arc<Rules>, tribes: &[u8], seed: u32) -> Game {
+pub(crate) fn island(rules: Arc<Rules>, tribes: &[u8], seed: u32) -> Game {
     let p = randmap::Params { seed, size: 256, land: 60, players: tribes.len() as u32, ..Default::default() };
     let map = MapFile::parse(randmap::generate(&p)).unwrap();
     let mut g = Game::from_map_with_tribes(&map, rules, tribes).unwrap();
@@ -160,16 +160,16 @@ fn island(rules: Arc<Rules>, tribes: &[u8], seed: u32) -> Game {
     g
 }
 
-fn near(g: &Game, at: Pos, r: usize, ok: impl Fn(&Game, Pos) -> bool) -> Option<Pos> {
+pub(crate) fn near(g: &Game, at: Pos, r: usize, ok: impl Fn(&Game, Pos) -> bool) -> Option<Pos> {
     Spiral::get().up_to(r).iter().map(|e| at.offset(e.dx as i32, e.dy as i32)).find(|&c| g.world.inside(c) && ok(g, c))
 }
 
-fn spawn(g: &mut Game, player: u8, stype: u16, at: Pos) -> Option<Id> {
+pub(crate) fn spawn(g: &mut Game, player: u8, stype: u16, at: Pos) -> Option<Id> {
     let c = near(g, at, 30, |g, c| g.world.free(c))?;
     g.spawn_settler(player, stype, c)
 }
 
-fn house(g: &mut Game, player: u8, btype: u16) -> Option<Id> {
+pub(crate) fn house(g: &mut Game, player: u8, btype: u16) -> Option<Id> {
     let at = near(g, g.players[player as usize - 1].start, 34, |g, c| g.check_build(player, btype, c).is_some())?;
     g.place_finished_building(player, btype, at)
 }
@@ -314,7 +314,7 @@ fn choose(list: &[Stat], most: impl Fn(usize) -> bool) -> Changes {
     c
 }
 
-fn site(g: &Game, id: Id) -> &wusel_game::entity::Site {
+pub(crate) fn site(g: &Game, id: Id) -> &wusel_game::entity::Site {
     g.entities.building(id).unwrap().site.as_ref().unwrap()
 }
 
