@@ -8,6 +8,7 @@
 use std::collections::BTreeMap;
 
 use serde_json::Value;
+use wusel_formats::gamedata::BuildingInfo;
 use wusel_game::entity::{Building, Id, Kind};
 use wusel_game::game::{Command, Game};
 use wusel_game::grid::{Pos, Spiral};
@@ -18,8 +19,8 @@ use super::like::{Settings, can_stop};
 use super::{Draw, Gpu, PEARLS, Scene, landscape};
 use crate::ui::UiEvent;
 
-/// The ring of pearls round a chosen house: its distance and its picture (graphics set 7).
-const RING: (i32, usize) = (5, 15);
+/// The pearls round a chosen house (graphics set 7).
+const PEARL: usize = 15;
 
 /// A house, with the number that no later one in its place has.
 type House = (Id, u32);
@@ -58,6 +59,15 @@ impl Many {
 /// They have the same page: the same kind, and both are built or both are not.
 fn same_page(a: &Building, b: &Building) -> bool {
     building::plain(a.btype) == building::plain(b.btype) && a.site.is_some() == b.site.is_some()
+}
+
+/// The ring round a house that stands at `at`: its middle, and how far it is from there. It goes
+/// just round the ground of the house, whose place is one of its corners.
+fn ring(info: &BuildingInfo, at: Pos) -> (Pos, i32) {
+    let all: Vec<Pos> = info.footprint.cells(info.hotspot).map(|(x, y)| at.offset(x, y)).collect();
+    let mean = |of: fn(&Pos) -> i32| (all.iter().map(of).sum::<i32>() as f32 / all.len() as f32).round() as i32;
+    let middle = if all.is_empty() { at } else { Pos::new(mean(|p| p.x), mean(|p| p.y)) };
+    (middle, all.iter().map(|p| middle.dist(*p)).max().unwrap_or(0) + 1)
 }
 
 /// The house an order is for.
@@ -280,10 +290,13 @@ impl Scene {
         }
         let g = self.session.game();
         let Some(gfx) = self.sets.get(7) else { return };
-        for middle in std::iter::once(self.hand.many.first).chain(more).filter_map(|id| g.entities.get(id)).map(|e| e.pos) {
-            let round = Spiral::get().up_to(RING.0 as usize).iter().filter(|s| i32::from(s.ring) == RING.0);
-            for p in round.map(|s| middle.offset(s.dx.into(), s.dy.into())).filter(|p| g.world.inside(*p) && !g.world.blocked(*p)) {
-                if let Some(sprite) = self.sprites.get(&gpu.device, &gpu.queue, gfx, RING.1, 0) {
+        for id in std::iter::once(self.hand.many.first).chain(more) {
+            let (Some(e), Some(b)) = (g.entities.get(id), g.entities.building(id)) else { continue };
+            let Some(info) = g.building_info(e.tribe, b.btype) else { continue };
+            let (middle, far) = ring(info, e.pos);
+            let round = Spiral::get().up_to(far as usize).iter().filter(|s| i32::from(s.ring) == far);
+            for p in round.map(|s| middle.offset(s.dx.into(), s.dy.into())).filter(|p| g.world.inside(*p)) {
+                if let Some(sprite) = self.sprites.get(&gpu.device, &gpu.queue, gfx, PEARL, 0) {
                     let at = landscape::point_pos(p.x as u32, p.y as u32, g.world.height[g.world.idx(p)]);
                     out.push(Draw { sprite, at, order: PEARLS, fraction: 1.0, tint: [255; 4] });
                 }
@@ -375,6 +388,20 @@ pub(super) mod tests {
             let orders: Vec<(u8, Command)> = like(&g, from, to).into_iter().map(|c| (1, c)).collect();
             g.step(&orders);
             assert_eq!(like(&g, from, to), [], "it is like it now");
+        }
+    }
+    /// No pearl of a ring lies on the house, and none far from it.
+    #[test]
+    fn a_ring_goes_round_the_house() {
+        let kinds = [building::WOODCUTTERHUT, building::STORAGEAREA, building::HEALERHUT, wusel_game::military::bt::SMALL_TOWER];
+        let Some((g, ids)) = with(&kinds.map(|kind| (kind, true))) else { return };
+        for id in ids {
+            let (e, b) = (g.entities.get(id).unwrap(), g.entities.building(id).unwrap());
+            let info = g.building_info(e.tribe, b.btype).unwrap();
+            let (middle, far) = ring(info, e.pos);
+            let ground: Vec<Pos> = info.footprint.cells(info.hotspot).map(|(x, y)| e.pos.offset(x, y)).collect();
+            assert!(!ground.is_empty() && ground.iter().all(|p| middle.dist(*p) < far), "{}", b.btype);
+            assert!(ground.iter().any(|p| middle.dist(*p) == far - 1) && (2..12).contains(&far), "{}: {far}", b.btype);
         }
     }
 }
