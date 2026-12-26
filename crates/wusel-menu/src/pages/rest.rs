@@ -164,9 +164,9 @@ impl Menu {
         let seen = self.seen_row(&items, l);
         let seen = seen.as_deref().and_then(|n| n.strip_prefix("news:"));
         let (title, text) = match (seen, seen.and_then(|v| w.news.iter().find(|n| n.version == v))) {
-            (_, Some(n)) => (self.tw("news-version", &[("version", &n.version)]), self.told(&[n])),
+            (_, Some(n)) => (self.tw("news-version", &[("version", &n.version)]), self.brought(&[n])),
             (Some("about"), None) => (self.t("news-about"), self.what_it_is()),
-            (Some(_), None) => (self.tw("news-since", &[("n", &new_ones)]), self.told(&w.news.iter().filter(|n| n.new).collect::<Vec<_>>())),
+            (Some(_), None) => (self.tw("news-since", &[("n", &new_ones)]), self.brought(&w.news.iter().filter(|n| n.new).collect::<Vec<_>>())),
             (None, None) => (state, String::new()),
         };
         if items.items.len() > 1 {
@@ -184,7 +184,7 @@ impl Menu {
     }
 
     /// What these versions brought, by game.
-    fn told(&self, news: &[&News]) -> String {
+    fn brought(&self, news: &[&News]) -> String {
         crate::telling::told(news, self.world.only, |g| self.t(&g.map_or("name".into(), |g| format!("game-{}", tag(g)))))
     }
 
@@ -204,7 +204,7 @@ impl Menu {
             1 => self.tw("news-new", &[("version", &newest.version)]),
             n => self.tw("news-since", &[("n", &n.to_string())]),
         };
-        let q = Question { id: crate::menu::TOLD.into(), title, text: self.told(&new), ..self.question("", "", &["news-read"]) };
+        let q = Question { id: crate::menu::TOLD.into(), title, text: self.brought(&new), ..self.question("", "", &["news-read"]) };
         self.over(ui, None, Place::Center, Over::Ask(q, Then::Read));
         true
     }
