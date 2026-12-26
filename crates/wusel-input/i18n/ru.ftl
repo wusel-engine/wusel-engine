@@ -24,6 +24,7 @@ action-menu-last = В конец
 action-menu-details = Подробнее
 action-menu-extra = Главная кнопка страницы
 action-menu-search = Поиск
+action-menu-help = Помощь
 action-menu-list-up = Список вверх
 action-menu-list-down = Список вниз
 action-menu-click = Щелчок

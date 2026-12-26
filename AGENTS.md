@@ -198,7 +198,7 @@ lifts it so far that the field, its label and the button that goes on stay above
 that is no word (a code, an address) is named with `Page::code`, then nothing is corrected. A field inside
 a match says with `Table::entry` where it is, and the whole picture goes up.
 
-### Help in a match
+### Help
 
 The "?" of each game's panel and F1 ask for one page (`help` in `wusel-menu`,
 `pages/help.rs`). What is on the screen is told by each interface itself: a new
@@ -206,6 +206,10 @@ button needs a name (its tip) and is on the page then (`told.rs` of
 `wusel-ui-s2`, `-s3`, `wusel-play-wl` and of the client's `ui`, which fill in
 `wusel_input::lookup::Asked`). Goal, rules, numbers and tables of the match come
 from `home/lookup.rs`: computed from the rules in force, never typed in.
+
+In the menu F1 (`menu.help`) opens the same page: it lists what the open page has that says what it is
+for (`Item::help`, `Entry::help`), so a new button or option is there by itself. Every side of the page
+has the button for a report, with the picture that was kept before the page opened (`Act::Help`).
 
 The tests of these crates find two things on one key and actions that lost theirs.
 

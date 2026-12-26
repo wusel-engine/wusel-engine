@@ -106,6 +106,8 @@ pub enum Action {
     Details,
     Extra,
     Search,
+    /// All that explains something, on one page.
+    Help,
     ListUp,
     ListDown,
     /// Where the pointer is; `Hold`, for sliders and dragging.
@@ -277,6 +279,7 @@ const MENU: &[Row] = &[
     (Action::Details, "details", "Details", Use::Press),
     (Action::Extra, "extra", "Further options", Use::Press),
     (Action::Search, "search", "Search", Use::Press),
+    (Action::Help, "help", "Help", Use::Press),
     (Action::ListUp, "list_up", "Scroll list up", Use::Amount),
     (Action::ListDown, "list_down", "Scroll list down", Use::Amount),
     (Action::Click, "click", "Click", Use::Hold),

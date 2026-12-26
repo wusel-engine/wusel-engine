@@ -695,6 +695,22 @@ impl Menu {
         })
     }
 
+    /// This page is open, or people come back to it from the one that is.
+    pub fn is_on_way(&self, kind: &str) -> bool {
+        self.stack.contains(&kind)
+    }
+
+    /// The key for the help, wherever they are: not while they have to answer something.
+    fn ask_help(&mut self) {
+        let page = self.page();
+        let stays = ["", "help", "mind", BESIDE].contains(&page) || PASSING.contains(&page);
+        // (from a report that was begun in the help "back" leads there)
+        let stays = stays || page == "report" && self.is_on_way("help");
+        if !stays && !self.world.bare && self.asking().is_none() {
+            self.out(Out::AskHelp);
+        }
+    }
+
     /// The question is out of date.
     pub fn unask(&mut self, ui: &mut Ui, id: &str) {
         if self.asking() == Some(id) {
@@ -835,6 +851,9 @@ impl Menu {
                 ui.notify(&self.tw("hold-to", &[("name", &i.name)]), 3.0);
             }
             return;
+        }
+        if e.what == What::Act(Action::Help) {
+            return self.ask_help();
         }
         let name = self.name_of(e.id);
         // (the line stands in lists of several pages, and in those that lie over them)

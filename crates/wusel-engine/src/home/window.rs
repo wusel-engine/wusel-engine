@@ -168,8 +168,12 @@ pub(crate) fn act(r: &mut Running, args: &Args, el: &ActiveEventLoop, a: Act) {
             screenshot(r);
             Ok(())
         }
-        Act::Report => {
-            super::reporting::from_pages(r, false);
+        Act::Help => {
+            super::reporting::help(r, false);
+            Ok(())
+        }
+        Act::Report { before } => {
+            super::reporting::from_pages(r, false, before);
             Ok(())
         }
         Act::Pointer(x, y) => {

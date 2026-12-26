@@ -24,6 +24,7 @@ action-menu-last = 到底部
 action-menu-details = 详情
 action-menu-extra = 页面主按钮
 action-menu-search = 搜索
+action-menu-help = 帮助
 action-menu-list-up = 列表向上滚动
 action-menu-list-down = 列表向下滚动
 action-menu-click = 点击

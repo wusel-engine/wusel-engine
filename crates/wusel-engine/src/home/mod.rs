@@ -98,8 +98,11 @@ pub enum Act {
     Platform(crate::menu::MenuAction),
     Fullscreen,
     Screenshot,
-    /// Somebody wants to tell the makers something: take the picture now.
-    Report,
+    /// Somebody wants the help: keep a picture of what is there, then open it.
+    Help,
+    /// Somebody wants to tell the makers something: take the picture now, or (`before`) the one that was
+    /// kept when the help was opened.
+    Report { before: bool },
     /// Out of the match, back to the replay from which it goes on.
     ToReplay,
     /// Show the system's window for folders or files.
@@ -695,6 +698,7 @@ impl Home {
             }
             over::Goal::Help(help) => {
                 self.in_match();
+                self.keep_picture(help.window);
                 self.menu.world.chains = help.all;
                 let all = (0..).zip(help.pictures).filter_map(|(n, i)| Some((n, i?)));
                 for (n, i) in all {

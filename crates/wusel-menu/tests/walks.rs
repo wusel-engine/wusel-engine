@@ -4189,6 +4189,66 @@ fn help_with_a_controller_and_on_a_phone() {
     assert!(d.reads("Tears the building down."), "{:?}", d.texts());
 }
 
+/// F1 on any page of the menu: what stands there, the keys, the ways to all else that explains
+/// something, and the one to a report.
+#[test]
+fn help_in_the_menu() {
+    let mut d = desk(World { lookup: None, ..sample::full() });
+    d.show("options");
+    d.wait(0.3);
+    d.key(Key::F1);
+    // (first the client keeps a picture of what is there)
+    assert_eq!((d.asked(|o| *o == Out::AskHelp), d.menu.page()), (1, "options"));
+    d.menu.open_help(&mut d.ui);
+    d.wait(0.5);
+    assert_eq!(d.menu.page(), "help");
+    assert!(d.row("look:seen:0").is_some(), "{:?}", d.texts());
+    for name in ["report", "chains", "book", "credits"] {
+        assert!(d.menu.shown().item(id(name)).is_some(), "no {name}");
+    }
+    // nothing about a match that is not there
+    assert!(d.reads("On the screen") && !d.reads("Messages") && !d.reads("Numbers"), "{:?}", d.texts());
+    d.say("part", What::Choose(1));
+    assert!(d.menu.shown().item(id("report")).is_some());
+    d.say("search", What::Text("mushroom farm".into()));
+    assert!(d.row("look:book:s4.dark").is_some(), "{:?}", d.texts());
+    // once more: it is open already
+    d.key(Key::F1);
+    assert_eq!(d.asked(|o| *o == Out::AskHelp), 1);
+    d.click("report");
+    assert_eq!(d.asked(|o| *o == Out::AskReport), 1);
+    d.say("", What::Back);
+    d.wait(0.3);
+    assert_eq!(d.menu.page(), "options");
+}
+
+/// What somebody has begun to write is still there after a look at the help.
+#[test]
+fn from_a_report_to_the_help_and_back() {
+    let mut d = desk(World { lookup: None, ..sample::full() });
+    d.show("report");
+    d.wait(0.3);
+    d.key(Key::F1);
+    assert_eq!(d.asked(|o| *o == Out::AskHelp), 1);
+    d.menu.open_help(&mut d.ui);
+    d.wait(0.3);
+    d.click("report");
+    d.wait(0.3);
+    assert_eq!((d.asked(|o| *o == Out::AskReport), d.menu.page()), (0, "report"));
+}
+
+/// The report is one press away, whatever is looked up.
+#[test]
+fn every_side_of_the_help_leads_to_a_report() {
+    let mut d = asked_for_help(HD);
+    for n in 0..5 {
+        d.say("part", What::Choose(n));
+        assert!(d.reads("Report a problem or an idea"), "tab {n}: {:?}", d.texts());
+    }
+    d.say("search", What::Text("saw".into()));
+    assert!(d.reads("Report a problem or an idea"), "{:?}", d.texts());
+}
+
 // ---- the map several times ----
 
 #[test]

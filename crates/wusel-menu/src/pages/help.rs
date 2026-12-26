@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Everything somebody in a match can look up, on one page over it: what the buttons of the
-//! panel do that was open, the keys as they are set, what the match asks for and plays by, its
-//! numbers and its messages. The search goes through all of it, and through the buildings and
-//! goods, which have a page of their own (`chains`).
+//! All help on one page, and the way to tell the makers something. Over a match it is everything
+//! one can look up in it: what the buttons of the panel do that was open, the keys as they are set,
+//! what the match asks for and plays by, its numbers and its messages. In the menu it is what
+//! stands on the page people come from, and the keys. The search goes through all of it, and through
+//! the buildings and goods, which have a page of their own (`chains`).
 
 use super::List;
 use crate::{
@@ -32,10 +33,15 @@ pub struct Shown {
     pub device: usize,
     /// Which numbers: the place in [`Menu::kinds`].
     pub kind: usize,
+    /// What there is without a match ([`World::lookup`]).
+    own: Lookup,
 }
 
 /// What is chosen first is what most people want who press "?" at a panel.
 const TABS: [&str; 5] = ["here", "keys", "match", "numbers", "log"];
+
+/// So many of them are there without a match.
+const IN_MENU: usize = 2;
 
 /// What a finger does, and whether Settlers IV knows it, too.
 const FINGERS: [(&str, bool); 6] = [("tap", true), ("hold", true), ("drag", true), ("box", true), ("two", true), ("tap-two", false)];
@@ -89,11 +95,40 @@ fn is_of(s: &Stat, row: &str) -> bool {
 }
 
 impl Menu {
-    /// Go to the page. `World::lookup` has to be there.
+    /// Go to the page. Over a match it is about `World::lookup`, else about the page that is open.
     pub fn open_help(&mut self, ui: &mut Ui) {
-        let device = if self.world.can.phone { 2 } else { 0 };
-        self.at.help = Shown { device, ..Shown::default() };
+        // (back to where they were in it)
+        if !self.is_on_way("help") {
+            let device = if self.world.can.phone { 2 } else { 0 };
+            let own = if self.world.lookup.is_some() { Lookup::default() } else { self.look_here() };
+            self.at.help = Shown { device, own, ..Shown::default() };
+        }
         self.open(ui, "help");
+    }
+
+    /// What this page has that says what it is for.
+    fn look_here(&self) -> Lookup {
+        let page = self.shown();
+        let mut seen: Vec<Sight> = Vec::new();
+        let mut add = |name: &str, note: &str| {
+            if !name.is_empty() && !note.is_empty() && !seen.iter().any(|s| s.name == name) {
+                seen.push(Sight { name: name.into(), note: note.into(), pictured: false });
+            }
+        };
+        for part in &page.parts {
+            match &part.body {
+                Body::Items(l) => l.items.iter().for_each(|i| add(&i.name, &i.help)),
+                Body::Options(all) => all.iter().for_each(|e| add(&e.name, &e.help)),
+                Body::Pick(p) => add(&p.name, &p.help),
+                _ => {}
+            }
+        }
+        let game = self.book_game().map_or(String::new(), |g| tag(g).into());
+        Lookup { game, open: page.title.to_string(), seen, ..Lookup::default() }
+    }
+
+    fn looked(&self) -> &Lookup {
+        self.world.lookup.as_deref().unwrap_or(&self.at.help.own)
     }
 
     /// The tribe whose chains the page leads to: the player's own.
@@ -118,13 +153,15 @@ impl Menu {
         house.into_iter().chain(seen).collect()
     }
 
-    /// The keys of the game that is played: those that all games have first, then its own.
+    /// The keys of the game that is played: those that all games have first, then its own. In the
+    /// menu those of its pages come before them.
     fn help_keys(&self, l: &Lookup) -> Vec<&Control> {
         // (Settlers I has those of II)
         let tag = if l.game == "s1" { "s2" } else { &l.game };
         let of = |c: &&Control| c.id.split_once(':').is_some_and(|i| i.0 == tag);
         let (common, own): (Vec<&Control>, Vec<&Control>) = self.world.controls.iter().filter(of).partition(|c| c.common);
-        common.into_iter().chain(own).collect()
+        let of_pages = |c: &&Control| self.world.lookup.is_none() && c.id.starts_with("all:");
+        self.world.controls.iter().filter(of_pages).chain(common).chain(own).collect()
     }
 
     /// Those that have one, as in the options.
@@ -397,12 +434,15 @@ impl Menu {
     pub(crate) fn help_page(&self) -> Page {
         let shown = &self.at.help;
         let mut p = Page::new("help", "help", &self.t("help"));
-        let Some(l) = self.world.lookup.as_deref() else { return p.with("story", self.empty("help-none", "help-none-text")) };
+        let l = self.looked();
+        let tabs = &TABS[..if self.world.lookup.is_some() { TABS.len() } else { IN_MENU }];
         p = p.note(&l.open);
         let text = shown.list.text.trim();
-        let at = TABS[shown.tab.min(TABS.len() - 1)];
+        let at = tabs[shown.tab.min(tabs.len() - 1)];
         let finding = !text.is_empty();
         let mut at_chains = false;
+        // where the row leads to; and the way to the makers, on every side of the page
+        let mut act = Vec::new();
         let kinds = self.kinds(l);
         let kind = shown.kind.min(kinds.len().saturating_sub(1));
         if at == "keys" && !finding && shown.device < 2 {
@@ -429,13 +469,13 @@ impl Menu {
                     p = p.with("list", Body::Items(items)).with("story", Body::Own(Rc::new(move |room: &Room| tale(&about, room)))).first(first);
                     if let Some((name, key, sign)) = self.look_leads(l, &row) {
                         at_chains = name == "to-chains";
-                        p = p.with("act", Body::Items(Items::new("help-act", vec![self.main(name, key, Some(sign))])));
+                        act.push(self.main(name, key, Some(sign)));
                     }
                 }
             }
         }
         if !finding {
-            let names = TABS.iter().map(|t| self.t(&format!("help-{t}"))).collect();
+            let names = tabs.iter().map(|t| self.t(&format!("help-{t}"))).collect();
             p = p.with("tabs", Body::Pick(Pick { tabs: true, ..self.pick("part", "", names, shown.tab) }));
             if at == "keys" {
                 let names = ["keyboard", "controller", "fingers"].iter().map(|n| self.t(n)).collect();
@@ -448,17 +488,18 @@ impl Menu {
         }
         // where one goes on from here
         // (a building leads there itself: not two buttons with one name)
-        let chains = self.help_tribe().filter(|_| !at_chains).map(|_| self.small("chains", "chains", None));
+        let has_chains = if self.world.lookup.is_some() { self.help_tribe().is_some() } else { !self.world.have().is_empty() };
+        let chains = (has_chains && !at_chains).then(|| self.small("chains", "chains", None));
         let chains = chains.into_iter().chain(self.has_book().then(|| self.small("book", "book", None)));
-        // (the whole name is too long for a small button)
-        let report = || Item { help: self.t("report").into(), ..self.small("report", "report-open", Some(Sign::Flag)) };
+        act.push(self.button("report", "report", Some(Sign::Flag), Rank::Normal));
+        p = p.with("act", Body::Items(Items::new("help-act", act)));
         let more: Vec<Item> = match at {
             _ if finding => Vec::new(),
-            "here" => chains.chain(l.manual.then(|| self.small("manual", "manual", None))).chain([report()]).collect(),
+            "here" => chains.chain(l.manual.then(|| self.small("manual", "manual", None))).chain([self.small("credits", "credits", None)]).collect(),
             "keys" => vec![self.small("controls", "help-set-keys", None)],
             "match" => vec![self.small("options", "help-set-options", None)],
             "numbers" => chains.collect(),
-            _ => vec![report()],
+            _ => Vec::new(),
         };
         if !more.is_empty() {
             p = p.with("more", Body::Items(Items::new("help-more", more)));
@@ -481,7 +522,7 @@ impl Menu {
             self.open(ui, "options");
         } else if let Some(chapter) = row.strip_prefix(BOOK) {
             self.open_book(ui, Some(chapter));
-        } else if let Some(chain) = self.world.lookup.as_deref().and_then(|l| self.look_chain(l, row)) {
+        } else if let Some(chain) = self.look_chain(self.looked(), row) {
             self.to_chains(ui, &chain);
         }
     }
@@ -524,6 +565,8 @@ impl Menu {
                 clear(&mut self.at.help);
                 self.at.help.list.text = t.clone();
             }
+            // (what they have begun to write there stays)
+            (What::Press, "report") if self.is_on_way("report") => self.open(ui, "report"),
             (What::Press, "report") => self.out(Out::AskReport),
             (What::Press, "manual") => self.out(Out::Manual(self.world.over.unwrap_or(GameId::S4))),
             (What::Press, _) if name.starts_with("look:") => {

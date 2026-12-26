@@ -149,7 +149,7 @@ impl Played {
             }
         };
         if let Goal::Help(help) = &mut goal {
-            help.look_at(&sheet.read(gpu)?, size);
+            help.look_at(sheet.read(gpu)?, size);
         }
         Ok(goal)
     }
@@ -926,6 +926,7 @@ fn frames(h: &mut Home, size: (u32, u32), begun: &mut Vec<Act>, done: impl Fn(&H
             match a {
                 Act::Begin(_) | Act::Load(_) => begun.push(a),
                 Act::Choose(what) => h.keep_question(what),
+                Act::Help => h.menu.open_help(&mut h.ui),
                 _ => {}
             }
         }
