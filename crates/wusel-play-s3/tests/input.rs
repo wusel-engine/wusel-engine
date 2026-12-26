@@ -168,6 +168,7 @@ fn what_the_pointer_says() {
         all[0].0
     };
     assert_eq!(says(&mut desk, grass), Sign::Arrow);
+    desk.click(desk.at_control(0, |a| matches!(a, Act::Show(Page::Build(_)))));
     let house = desk.at_control(0, |a| *a == Act::Mode(Aim::Build(LUMBERJACK)));
     desk.click(house);
     assert_eq!(says(&mut desk, grass), Sign::Build);
