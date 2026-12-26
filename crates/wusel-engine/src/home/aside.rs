@@ -451,7 +451,10 @@ impl Asides {
     pub fn done(&mut self, who: Who, done: Done) {
         let device_id = DeviceId::dummy();
         let event = match done.what {
-            What::Back => return drop(self.back(who, None)),
+            What::Back => {
+                self.back(who, None);
+                return;
+            }
             What::Moved => None,
             What::Click { down } => {
                 let state = if down { ElementState::Pressed } else { ElementState::Released };
