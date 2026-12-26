@@ -7,7 +7,8 @@ name: CI
 on:
   pull_request:
   push:
-    branches-ignore: [main, "wip/**"]
+    # (`candidate`: a commit on its way to main, which has been or is on a working branch)
+    branches-ignore: [main, candidate, "wip/**"]
   schedule:
     - cron: '40 1 * * *'
   workflow_dispatch:
