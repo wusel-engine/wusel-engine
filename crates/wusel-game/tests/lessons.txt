@@ -75,7 +75,8 @@ lesson 6
 17 every 300 drive CART 153 173
 18 every 300 found
 19 every 600 send PIONEER 153 173
-20 every 300 dismiss PIONEER
+20 every 600 send PIONEER 153 173
+20 every 100 dismiss PIONEER 153 173 5
 21 want DIGGER 2 153 173
 21 want BUILDER 2 153 173
 23 every 300 build MARKETPLACE 153 173 11
@@ -128,7 +129,7 @@ lesson 10
 17 want THIEF 15
 24 every 600 steal THIEF IRONBAR
 99 page 46
-26 weapon BATTLEAXE 9
+26 weapon BATTLEAXE 10
 28 recruit 6 10
 31 every 400 attack 38 GUARDTOWERSMALL
 
