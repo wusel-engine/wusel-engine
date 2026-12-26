@@ -270,6 +270,8 @@ pub const OPTIONS: &[Opt] = &[
         [0, 1, 1],
     ),
     local("map_search", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
+    // (the page with the collections of maps that players have put on the web)
+    local("community_maps", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("destination_list", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("save_name", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("vehicle_details", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),

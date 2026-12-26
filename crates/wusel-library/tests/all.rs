@@ -6,6 +6,7 @@
 mod common;
 
 mod archives;
+mod collections;
 mod downloads;
 mod handing;
 mod index_file;
@@ -13,3 +14,4 @@ mod known;
 mod library;
 mod lists;
 mod real;
+mod same_name;

@@ -3,6 +3,7 @@
 //! The library as the interface sees it: ask as often as you like, nothing
 //! here waits for the disk or the network.
 
+use crate::collections::{Collection, Copies};
 use crate::download::{self, Stop, Want, Watch};
 use crate::entry::{Entry, Get, Index, Kind};
 use crate::error::{Error, Result};
@@ -17,10 +18,11 @@ use crate::recognise::Graphics;
 use crate::store::{Check, Content, Folders, Installed};
 use crate::unpack::{self, Limits, Unpacked};
 use crate::update::{ListAddress, Lists, Sketches};
+use crate::there::{self, There};
 use crate::widelands::{self, Data};
 use crate::{address, campaign, facts, store};
 use std::borrow::Cow;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -32,6 +34,8 @@ pub struct Config {
     pub folders: Folders,
     /// `None`: no network, only the list that came with the game.
     pub list: Option<ListAddress>,
+    /// Collections with an index of their own, read from where they are.
+    pub collections: Vec<Collection>,
     /// Who may sign the list.
     pub keys: Vec<Key>,
     /// `index.json.gz` and `sketches.json.gz` as they were at the release.
@@ -55,6 +59,7 @@ impl Config {
         Config {
             folders: Folders { maps: save.join("library"), data: save.join("data") },
             list: None,
+            collections: Vec::new(),
             keys: Vec::new(),
             built_in: (
                 Cow::Borrowed(include_bytes!("../built-in/index.json.gz")),
@@ -103,7 +108,8 @@ pub enum State {
     Installed,
     /// Installed, and there is a newer version.
     Update,
-    /// Data of a free game that is on this computer anyway.
+    /// On this computer anyway: the data of a free game, or the very same map
+    /// file, also under another name ([`Library::compare`]).
     AlreadyThere(PathBuf),
     /// The site has been away for a while; the page link may help.
     Offline,
@@ -180,6 +186,11 @@ struct Job {
 
 #[derive(Default)]
 struct Inner {
+    /// Our own list, and what the collections say; `index` is all of it.
+    own: Arc<Index>,
+    collected: BTreeMap<String, Vec<Entry>>,
+    /// Only the collections for these games count; `None`: all.
+    collect: Option<Vec<GameId>>,
     index: Arc<Index>,
     by_id: Arc<HashMap<String, usize>>,
     sketches: Arc<Sketches>,
@@ -189,6 +200,13 @@ struct Inner {
     installed: Arc<Vec<Installed>>,
     kept: Kept,
     widelands: Arc<Vec<Data>>,
+    /// Maps by their hash: those in our folders, and all on this computer that
+    /// [`Library::compare`] was asked about.
+    taken: There,
+    there: Arc<There>,
+    comparing: bool,
+    /// Asked for while the last question is not answered yet.
+    compare_next: Option<Vec<PathBuf>>,
     jobs: Vec<Job>,
     next_job: u64,
     failed: HashMap<String, Error>,
@@ -236,7 +254,7 @@ impl Library {
         let mut inner = self.shared.lock();
         if !inner.status.ready {
             inner.refresh_wanted = Some(at_once || inner.refresh_wanted == Some(true));
-        } else if !inner.status.refreshing && self.shared.config.list.is_some() {
+        } else if !inner.status.refreshing && self.shared.config.asks_somebody() {
             inner.status.refreshing = true;
             drop(inner);
             self.shared.spawn("library list", move |s| s.refresh(at_once));
@@ -272,6 +290,30 @@ impl Library {
     /// other lists.
     pub fn of_map(&self, path: &Path) -> Option<Installed> {
         self.shared.lock().installed.iter().find(|i| path.starts_with(&i.folder)).cloned()
+    }
+
+    /// Whose collections count from now on; at first all of them. Nobody else's
+    /// index is asked for.
+    pub fn collect_for(&self, games: Vec<GameId>) {
+        let mut inner = self.shared.lock();
+        if inner.collect.as_ref() != Some(&games) {
+            inner.collect = Some(games);
+            self.shared.join(&mut inner);
+            drop(inner);
+            self.shared.changed();
+        }
+    }
+
+    /// The maps on this computer, from wherever: entries that are the very same
+    /// file become [`State::AlreadyThere`]. Reads new files in the background
+    /// and remembers what it has read.
+    pub fn compare(&self, maps: Vec<PathBuf>) {
+        let mut inner = self.shared.lock();
+        inner.compare_next = Some(maps);
+        if !std::mem::replace(&mut inner.comparing, true) {
+            drop(inner);
+            self.shared.spawn("library files", Shared::compare);
+        }
     }
 
     /// Folders for `wusel_catalog::Request::own_folders`.
@@ -511,7 +553,23 @@ impl Job {
     }
 }
 
+impl Config {
+    fn asks_somebody(&self) -> bool {
+        self.list.is_some() || !self.collections.is_empty()
+    }
+}
+
 impl Inner {
+    fn collects(&self, c: &Collection) -> bool {
+        self.collect.as_ref().is_none_or(|games| games.iter().any(|g| facts::game_name(*g) == c.game))
+    }
+
+    /// The very same map on this computer, whatever it is called there.
+    fn file_of(&self, entry: &Entry) -> Option<&PathBuf> {
+        let hashes = entry.get.iter().map(|g| &g.sha256).chain(&entry.known).filter(|_| entry.kind == Kind::Map);
+        hashes.into_iter().find_map(|h| self.taken.get(h).or_else(|| self.there.get(h)))
+    }
+
     fn entry(&self, id: &str) -> Option<&Entry> {
         self.index.entries.get(*self.by_id.get(id)?)
     }
@@ -645,7 +703,11 @@ impl Inner {
         let mut versions = self.installed.iter().filter(|i| i.entry.id == entry.id).peekable();
         if versions.peek().is_some() {
             let newest = entry.get.as_ref().map(|_| entry.version_name());
-            let current = newest.is_none_or(|v| versions.any(|i| i.version == v));
+            let current = match newest {
+                Some(v) => versions.any(|i| i.version == v),
+                // (a collection has another file under this name now)
+                None => !self.collected.contains_key(&entry.source) || self.file_of(entry).is_some(),
+            };
             return if current { State::Installed } else { State::Update };
         }
         if entry.kind == Kind::Data
@@ -653,6 +715,9 @@ impl Inner {
             && let Some(d) = self.widelands.first()
         {
             return State::AlreadyThere(d.folder.clone());
+        }
+        if let Some(path) = self.file_of(entry) {
+            return State::AlreadyThere(path.clone());
         }
         match (&entry.get, entry.offline) {
             (_, true) => State::Offline,
@@ -668,7 +733,8 @@ impl Inner {
         }
         let map = |id: &str| self.best(id).and_then(|i| Some(i.path(i.maps.first()?)));
         let Some(entry) = self.entry(id) else { return map(id).map(preview::From::File) };
-        let of = |e: &Entry| preview::source(&self.index, e, map(&e.id), self.sketches.get(&e.id));
+        let file = |e: &Entry| map(&e.id).or_else(|| self.file_of(e).cloned());
+        let of = |e: &Entry| preview::source(&self.index, e, file(e), self.sketches.get(&e.id));
         let first = || entry.missions.iter().filter_map(|m| self.entry(m.map.as_deref()?)).find_map(of);
         of(entry).or_else(first)
     }
@@ -728,15 +794,23 @@ impl Shared {
         Lists { folder, keys: &self.config.keys, trust: self.config.trust }
     }
 
+    fn copies(&self) -> Copies {
+        Copies { folder: self.config.folders.maps.join(store::LIST).join("collections") }
+    }
+
     fn open(self: &Arc<Self>) {
         self.config.folders.tidy();
         let list = self.lists().open(&self.config.built_in.0, &self.config.built_in.1);
+        let copies = self.copies();
+        let collected: Vec<_> = self.config.collections.iter().filter_map(|c| Some((c, copies.open(c)?))).collect();
         self.look_at_disk();
+        let checked = list.checked.into_iter().chain(collected.iter().map(|c| c.1.1)).max();
+        self.lock().collected = collected.into_iter().map(|(c, (entries, _))| (c.key.clone(), entries)).collect();
         self.use_list(list.index, list.sketches);
         let mut inner = self.lock();
         inner.status.ready = true;
-        inner.status.checked = list.checked;
-        let refresh = inner.refresh_wanted.take().filter(|_| self.config.list.is_some());
+        inner.status.checked = checked;
+        let refresh = inner.refresh_wanted.take().filter(|_| self.config.asks_somebody());
         inner.status.refreshing = refresh.is_some();
         drop(inner);
         self.changed();
@@ -746,16 +820,31 @@ impl Shared {
     }
 
     fn refresh(self: &Arc<Self>, at_once: bool) {
-        let Some(at) = &self.config.list else { return };
-        let have = self.lock().index.clone();
-        let result = self.lists().refresh(&self.client, at, &have, at_once);
         let mut problem = None;
-        match result {
-            Ok(Some(list)) => self.use_list(list.index, list.sketches),
-            Ok(None) => {}
-            Err(e) => {
-                log::info!("the list of community maps: {e}");
-                problem = Some(e);
+        let mut failed = |what: &str, e: Error| {
+            log::info!("{what}: {e}");
+            problem = Some(e);
+        };
+        if let Some(at) = &self.config.list {
+            let have = self.lock().own.clone();
+            match self.lists().refresh(&self.client, at, &have, at_once) {
+                Ok(Some(list)) => self.use_list(list.index, list.sketches),
+                Ok(None) => {}
+                Err(e) => failed("the list of community maps", e),
+            }
+        }
+        let wanted: Vec<&Collection> = self.config.collections.iter().filter(|c| self.lock().collects(c)).collect();
+        for c in wanted {
+            match self.copies().refresh(&self.client, c, at_once) {
+                Ok(Some(entries)) => {
+                    let mut inner = self.lock();
+                    inner.collected.insert(c.key.clone(), entries);
+                    self.join(&mut inner);
+                    drop(inner);
+                    self.changed();
+                }
+                Ok(None) => {}
+                Err(e) => failed(&c.index, e),
             }
         }
         let mut inner = self.lock();
@@ -769,15 +858,28 @@ impl Shared {
     }
 
     fn use_list(&self, index: Index, sketches: Sketches) {
+        let mut inner = self.lock();
+        inner.own = Arc::new(index);
+        inner.sketches = Arc::new(sketches);
+        self.join(&mut inner);
+    }
+
+    /// One list of everything.
+    fn join(&self, inner: &mut Inner) {
+        let mut index = Index::clone(&inner.own);
+        for c in self.config.collections.iter().filter(|c| inner.collects(c)) {
+            if let Some(entries) = inner.collected.get(&c.key) {
+                index.sources.insert(c.key.clone(), c.source.clone());
+                index.entries.extend(entries.iter().cloned());
+            }
+        }
         let mut by_id = HashMap::with_capacity(index.entries.len());
         for (i, e) in index.entries.iter().enumerate() {
             e.same_as.iter().for_each(|old| _ = by_id.entry(old.clone()).or_insert(i));
         }
         by_id.extend(index.entries.iter().enumerate().map(|(i, e)| (e.id.clone(), i)));
-        let mut inner = self.lock();
         inner.index = Arc::new(index);
         inner.by_id = Arc::new(by_id);
-        inner.sketches = Arc::new(sketches);
         inner.pictures.forget(None);
     }
 
@@ -787,7 +889,10 @@ impl Shared {
         let mut installed = self.config.folders.scan();
         installed.extend(kept.watched.iter().filter(|w| w.what == kept::MAPS).map(hand::watched));
         let data = widelands::find_in(&self.config.widelands_given, &installed, &self.config.widelands_programs);
+        let named = |i: &Installed| i.maps.iter().filter(|m| !m.sha256.is_empty()).map(|m| (m.sha256.clone(), i.path(m))).collect::<Vec<_>>();
+        let taken = installed.iter().flat_map(named).collect();
         let mut inner = self.lock();
+        inner.taken = taken;
         inner.installed = Arc::new(installed);
         inner.widelands = Arc::new(data);
         inner.kept = kept;
@@ -808,6 +913,26 @@ impl Shared {
         change(&mut kept);
         if let Err(e) = kept.write(&self.config.folders) {
             log::warn!("what the player decided about sources: {e}");
+        }
+    }
+
+    fn compare(self: &Arc<Self>) {
+        let remembered = self.config.folders.remembered();
+        loop {
+            let mut inner = self.lock();
+            let Some(maps) = inner.compare_next.take() else {
+                inner.comparing = false;
+                return;
+            };
+            drop(inner);
+            let there = Arc::new(there::look(&maps, &remembered));
+            let mut inner = self.lock();
+            let other = *inner.there != *there;
+            inner.there = there;
+            drop(inner);
+            if other {
+                self.changed();
+            }
         }
     }
 
@@ -987,9 +1112,11 @@ impl Shared {
 
     fn take(&self, order: &Order, watch: &Watch, stage: &dyn Fn(Stage)) -> Result<Got> {
         stage(Stage::Unpacking);
-        let index = self.lock().index.clone();
+        let inner = self.lock();
+        let (index, all) = (inner.own.clone(), inner.index.clone());
+        drop(inner);
         let Config { folders, check, glance, .. } = &self.config;
-        let got = Hand { folders, check, glance, index: &index, watch, checking: &|| stage(Stage::Checking) }.take(order)?;
+        let got = Hand { folders, check, glance, index: &index, all: &all, watch, checking: &|| stage(Stage::Checking) }.take(order)?;
         if let Some(new) = got.watched.clone() {
             self.keep_now(move |k| {
                 k.watched.retain(|w| w.folder != new.folder);

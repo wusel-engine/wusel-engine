@@ -100,6 +100,8 @@ pub enum Out {
     /// call `Menu::refresh`.
     Economy(Tribe),
     ShowFolder(PathBuf),
+    /// Look for newer lists of maps by players; at most once a day unless `true`.
+    Offers(bool),
     Download(String),
     StopDownload(String),
     Remove(String),

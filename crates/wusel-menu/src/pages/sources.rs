@@ -22,7 +22,8 @@ use wusel_ui::{
 pub struct Sources {
     pub list: List,
     pub tab: Tab,
-    /// Its page is open in the browser: next they have the file.
+    /// Id of a source or a map whose page is open in the browser: next they
+    /// have the file.
     pub visited: String,
 }
 
@@ -298,16 +299,8 @@ impl Menu {
                         act.push(self.small("page", "open-page", Some(Sign::Globe)));
                     }
                 } else {
-                    // first there, then back here with the file
-                    let hand = if self.can_look() { ("downloads", "downloads", Sign::Search) } else { ("file", "hand-file", Sign::Plus) };
-                    let page = s.page.is_some().then_some(("page", "open-page", Sign::Globe));
-                    let mut two: Vec<_> = page.into_iter().chain([hand]).collect();
-                    if self.at.sources.visited == s.id {
-                        two.reverse();
-                    }
-                    for (n, (name, key, sign)) in two.into_iter().enumerate() {
-                        act.push(if n == 0 { self.main(name, key, Some(sign)) } else { self.small(name, key, Some(sign)) });
-                    }
+                    act.extend(self.there_and_back(s.page.is_some(), &s.id));
+                    act.extend(self.listed(s));
                 }
             }
             Row::Source(s) => {
@@ -326,6 +319,7 @@ impl Menu {
                     }
                     act.push(self.small("switch", "source-off-it", None));
                 }
+                act.extend(self.listed(s));
                 act.extend(self.here_acts(&s.here.iter().collect::<Vec<_>>()));
                 if s.page.is_some() {
                     act.push(self.small("page", "open-page", Some(Sign::Globe)));
@@ -333,6 +327,28 @@ impl Menu {
             }
         }
         act
+    }
+
+    /// How somebody gets what they load in the browser: first there, then back
+    /// here with the file. `visited`: what [`Sources::visited`] says then.
+    pub(super) fn there_and_back(&self, page: bool, visited: &str) -> Vec<Item> {
+        let page = page.then_some(("page", "open-page", Sign::Globe));
+        let mut two: Vec<_> = page.into_iter().chain([self.hand_way()]).collect();
+        if self.at.sources.visited == visited {
+            two.reverse();
+        }
+        let main = two.first().map(|w| w.0);
+        two.into_iter().map(|(name, key, sign)| if main == Some(name) { self.main(name, key, Some(sign)) } else { self.small(name, key, Some(sign)) }).collect()
+    }
+
+    /// The shorter way to hand over a file: name, words, sign of the button.
+    pub(super) fn hand_way(&self) -> (&'static str, &'static str, Sign) {
+        if self.can_look() { ("downloads", "downloads", Sign::Search) } else { ("file", "hand-file", Sign::Plus) }
+    }
+
+    /// The way to the list of its maps.
+    fn listed(&self, s: &Source) -> Option<Item> {
+        s.listed.then(|| self.small("list", "source-list", Some(Sign::Search)))
     }
 
     /// Of one thing that is here, or of all of a source at once.
@@ -362,7 +378,7 @@ impl Menu {
         act
     }
 
-    fn can_look(&self) -> bool {
+    pub(super) fn can_look(&self) -> bool {
         self.world.can.downloads && !self.world.no_access
     }
 
@@ -471,14 +487,25 @@ impl Menu {
 
     /// The source that what is handed over now belongs to, if somebody is at one.
     pub fn hand_for(&self) -> Option<String> {
-        if self.page() != "sources" {
-            return None;
+        match self.page() {
+            "sources" => {}
+            "library" => return self.offer_from(),
+            _ => return None,
         }
         let items = self.source_items();
         match self.chosen_row(&items, &self.at.sources.list).and_then(|n| self.source_named(&n))? {
             Row::Source(s) | Row::Part(s, _) if !s.own && !s.built_in => Some(s.id.clone()),
             _ => None,
         }
+    }
+
+    /// Its tab shows what is found.
+    pub(super) fn look_in_downloads(&mut self) {
+        self.at.sources.tab = Tab::Downloads;
+        self.at.sources.list = List::default();
+        (self.world.downloads.looked, self.world.downloads.state) = (true, Net::Busy);
+        self.world.downloads.files.clear();
+        self.out(Out::LookInDownloads);
     }
 
     pub(crate) fn on_sources(&mut self, ui: &mut Ui, e: &Event, name: &str) {
@@ -511,13 +538,7 @@ impl Menu {
         }
         let for_source = self.hand_for();
         match &*name {
-            "downloads" => {
-                self.at.sources.tab = Tab::Downloads;
-                self.at.sources.list = List::default();
-                (self.world.downloads.looked, self.world.downloads.state) = (true, Net::Busy);
-                self.world.downloads.files.clear();
-                return self.out(Out::LookInDownloads);
-            }
+            "downloads" => return self.look_in_downloads(),
             "file" => return self.out(Out::ChooseFile(for_source)),
             "hand-folder" => return self.out(Out::ChooseShelf(for_source)),
             "stop-handing" => return self.out(Out::StopHanding),
@@ -578,7 +599,9 @@ impl Menu {
                 self.at.sources.visited = s.id.clone();
                 self.out(Out::Web(s.page.clone().unwrap_or_default()));
             }
-            "load" => {
+            "load" | "list" => {
+                self.at.library.group.clear();
+                self.at.library.filter = Default::default();
                 let list = &mut self.at.library.list;
                 (list.game, list.text) = (s.games.first().cloned().unwrap_or_default(), String::new());
                 self.open(ui, "library");

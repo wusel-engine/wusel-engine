@@ -4,6 +4,8 @@
 //!
 //! - `WUSEL_LIBRARY_ONLINE=<list for tests>`: loads ten maps of each source
 //!   from the internet and looks for them with `wusel-catalog`.
+//! - `WUSEL_LIBRARY_COLLECTIONS=1`: reads the indexes of the collections as
+//!   the game does.
 //! - `WUSEL_LIBRARY_PACK=<archive>`: installs Widelands' data as the built-in
 //!   list describes it, from a server on this computer.
 //! - `WUSEL_LIBRARY_ADD=<files>` (a list as in `PATH`): adds them as a player
@@ -44,6 +46,37 @@ fn in_the_catalogue(library: &Library) -> Vec<wusel_catalog::MapEntry> {
     list.wait();
     assert!(list.broken.is_empty(), "{:?}", list.broken);
     list.maps.iter().filter(|m| m.path().is_some()).cloned().collect()
+}
+
+#[test]
+fn collections_as_they_are_today() {
+    if variable("WUSEL_LIBRARY_COLLECTIONS").is_none() {
+        return;
+    }
+    let folder = Folder::new();
+    let mut config = Config::new(&folder.0);
+    config.collections = wusel_library::collections::known();
+    let library = start(config);
+    library.refresh(false);
+    until("the indexes", || !library.status().refreshing);
+    assert_eq!(library.status().problem, None);
+    let index = library.index();
+    for source in wusel_library::collections::known() {
+        let all: Vec<_> = index.entries.iter().filter(|e| e.source == source.key).collect();
+        let count = |f: &dyn Fn(&wusel_library::Entry) -> bool| all.iter().filter(|e| f(e)).count();
+        println!(
+            "{}: {} maps, {} groups, {} scripted, {} by chance, {} for one player, {} with a name of their author",
+            source.key,
+            all.len(),
+            all.iter().map(|e| &e.group).collect::<std::collections::BTreeSet<_>>().len(),
+            count(&|e| e.scripted),
+            count(&|e| !e.tags.is_empty()),
+            count(&|e| e.single_player),
+            count(&|e| !e.authors.is_empty()),
+        );
+        assert!(all.len() > 100 && all.iter().all(|e| !e.credits().names().unwrap_or_default().contains("Blue Byte")));
+        assert!(all.iter().all(|e| e.get.is_none() && e.page.starts_with(&source.source.page)), "only pages, and only its own");
+    }
 }
 
 #[test]

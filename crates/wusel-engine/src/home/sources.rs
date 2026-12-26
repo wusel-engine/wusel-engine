@@ -126,6 +126,7 @@ pub(super) fn sources(library: &Library, newer: &[Offer]) -> Vec<Source> {
             page: Some(k.page.clone()).filter(|p| !p.is_empty()),
             steps: k.steps.iter().map(|s| step(*s)).filter(|s| !s.is_empty()).collect(),
             press: k.one_press.is_some(),
+            listed: super::library::is_listed(k),
             built_in: k.built_in,
             own: false,
             on: library.is_on(&k.id),

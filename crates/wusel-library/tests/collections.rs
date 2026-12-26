@@ -1,0 +1,155 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! A collection with an index of its own: looking for a map in it, and seeing
+//! which of its maps are here already.
+
+use crate::common;
+use common::*;
+use serde_json::{Value, json};
+use wusel_library::collections::{self, Collection};
+use wusel_library::{Error, Library, Order, Preview, State};
+use wusel_match::GameId;
+
+const INDEX: &str = "/maps/index.json";
+
+/// The one for Settlers IV, with an index on this computer.
+fn collection(server: &Server) -> Collection {
+    let mut c = collections::known().into_iter().find(|c| c.game == "s4").unwrap();
+    (c.index, c.source.hosts) = (server.url(INDEX), server.hosts());
+    c
+}
+
+fn library(server: &Server, folder: &Folder) -> Library {
+    let mut config = config(folder, &list(server, 1, vec![]));
+    config.collections = vec![collection(server)];
+    start(config)
+}
+
+fn line(name: &str, data: &[u8]) -> Value {
+    json!({
+        "mapname": name, "map": format!("{name}.map"), "mapfolder": "User", "mapgroup": "A PACK (by somebody)", "mapSize": 64, "maxPlayers": 4,
+        "map_url": format!("https://raw.githubusercontent.com/settlers-united/s4-maps/main/Maps/{name}.map"), "map_sha256": sha256(data),
+    })
+}
+
+fn publish(server: &Server, lines: &[Value], tag: &str) {
+    server.put(INDEX, Page::of(json!(lines).to_string()).header("ETag", tag));
+}
+
+fn refresh(library: &Library, at_once: bool) {
+    library.refresh(at_once);
+    until("the answer", || !library.status().refreshing);
+}
+
+#[test]
+fn from_its_own_address_and_only_when_wanted() {
+    let (server, folder) = (Server::start(), Folder::new());
+    let data = map("s4", "Two Rivers", 64);
+    publish(&server, &[line("Two Rivers", &data), line("Other", b"x")], "\"1\"");
+    let first = library(&server, &folder);
+    assert!(first.index().entries.is_empty() && server.asked().is_empty(), "nothing is loaded before somebody opens the page");
+
+    refresh(&first, false);
+    let index = first.index();
+    assert_eq!((index.entries.len(), first.status().problem), (2, None));
+    let e = index.get("s4/su-s4/two-rivers").unwrap();
+    assert_eq!((e.group.as_str(), e.collected_by.as_deref()), ("A PACK", Some("somebody")));
+    assert_eq!(e.page, "https://github.com/settlers-united/s4-maps/blob/main/Maps/Two%20Rivers.map");
+    assert_eq!(index.source(e).unwrap().page, "https://github.com/settlers-united/s4-maps");
+    assert_eq!(server.asked().len(), 1, "the index and nothing else");
+
+    // only its page: neither the map nor a picture of it is loaded
+    assert_eq!(first.state(&e.id), State::OnlyOnPage);
+    assert!(!first.download(&e.id) && !first.has_preview(&e.id));
+    assert!(matches!(first.preview(&e.id, 4, 4), Preview::Missing));
+    assert!(server.asked().is_empty());
+
+    // the next start has it without a question, and asks once a day
+    drop(first);
+    let second = library(&server, &folder);
+    assert_eq!(second.index().entries.len(), 2);
+    refresh(&second, false);
+    assert!(server.asked().is_empty());
+    // the button asks at once; the site says that nothing is new
+    refresh(&second, true);
+    let asked = server.asked();
+    assert_eq!((asked.len(), asked[0].headers.get("if-none-match").map(String::as_str)), (1, Some("\"1\"")));
+    // nobody has this game, or wants the maps of others: it is as if there were none
+    second.collect_for(vec![GameId::S3]);
+    refresh(&second, true);
+    assert!(second.index().entries.is_empty() && server.asked().is_empty());
+    second.collect_for(vec![GameId::S3, GameId::S4]);
+    assert_eq!(second.index().entries.len(), 2);
+}
+
+#[test]
+fn what_goes_wrong_is_said_and_costs_nothing() {
+    let (server, folder) = (Server::start(), Folder::new());
+    let library = library(&server, &folder);
+    server.put(INDEX, Page::status(429).header("Retry-After", "30"));
+    refresh(&library, false);
+    assert!(matches!(library.status().problem, Some(Error::Later { seconds: Some(30), .. })));
+    publish(&server, &[line("One", b"1"), line("Two", b"2")], "\"1\"");
+    refresh(&library, false);
+    assert_eq!((library.index().entries.len(), library.status().problem), (2, None));
+    // a broken index never replaces a good one
+    server.put(INDEX, Page::of("[{"));
+    refresh(&library, true);
+    assert!(matches!(library.status().problem, Some(Error::BrokenList(_))));
+    assert_eq!(library.index().entries.len(), 2);
+}
+
+#[test]
+fn the_same_file_under_another_name() {
+    let (server, folder) = (Server::start(), Folder::new());
+    let data = map("s4", "Two Rivers", 64);
+    publish(&server, &[line("Two Rivers", &data), line("Other", b"x")], "\"1\"");
+    let library = library(&server, &folder);
+    refresh(&library, false);
+    let mine = folder.file("mine/what I call it.map", &data);
+    let same_name = folder.file("mine/Other.map", b"not the same");
+    library.compare(vec![same_name, mine.clone()]);
+    until("the files are read", || library.state("s4/su-s4/two-rivers") != State::OnlyOnPage);
+    assert_eq!(library.state("s4/su-s4/two-rivers"), State::AlreadyThere(mine));
+    assert!(library.has_preview("s4/su-s4/two-rivers"), "a picture of the player's own map");
+    assert_eq!(library.state("s4/su-s4/other"), State::OnlyOnPage, "a name says nothing");
+}
+
+/// Somebody has loaded a map on its page, and later the whole collection.
+#[test]
+fn what_the_player_hands_over_is_there_at_once() {
+    let (server, folder) = (Server::start(), Folder::new());
+    let maps: Vec<Vec<u8>> = (0..4).map(|n| map("s4", &format!("Map {n}"), 64)).collect();
+    let lines: Vec<Value> = maps.iter().enumerate().map(|(n, m)| line(&format!("Name {n}"), m)).collect();
+    publish(&server, &lines, "\"1\"");
+    let library = library(&server, &folder);
+    refresh(&library, false);
+    let state = |n: usize| library.state(&format!("s4/su-s4/name-{n}"));
+
+    // one map, dropped on the window: it is known by its hash
+    let one = folder.file("downloads/download(3).map", &maps[1]);
+    let got = hand_over(&library, Order { path: one, ..Order::default() }).unwrap();
+    assert_eq!(got.ids, ["s4/su-s4/name-1"]);
+    assert_eq!([0, 1, 2, 3].map(state), [State::OnlyOnPage, State::Installed, State::OnlyOnPage, State::OnlyOnPage]);
+    assert_eq!(library.installed()[0].entry.collected_by.as_deref(), Some("somebody"));
+
+    // all of them as GitHub packs them; they stay together, and one is a map nobody knows
+    let new = map("s4", "New", 64);
+    let files: Vec<(String, &[u8])> = maps.iter().enumerate().skip(1).map(|(n, m)| (format!("s4-maps-main/Maps/Name {n}.map"), &m[..])).collect();
+    let mut files: Vec<(&str, &[u8])> = files.iter().map(|(n, d)| (n.as_str(), *d)).collect();
+    files.push(("s4-maps-main/Maps/New.map", &new));
+    let path = folder.file("downloads/s4-maps-main.zip", &zip(&files));
+    let got = hand_over(&library, Order { path, ..Order::default() }).unwrap();
+    assert_eq!((got.ids.len(), got.maps, got.source.as_deref()), (1, 4, Some("su-s4")));
+    assert_eq!((state(0), state(1)), (State::OnlyOnPage, State::Installed));
+    for n in [2, 3] {
+        let State::AlreadyThere(at) = state(n) else { panic!("{n}: {:?}", state(n)) };
+        assert_eq!(std::fs::read(at).unwrap(), maps[n]);
+    }
+    // the collection has another map under a name now
+    let mut lines = lines;
+    lines[1] = line("Name 1", b"newer");
+    publish(&server, &lines, "\"2\"");
+    refresh(&library, true);
+    assert_eq!((state(1), state(2) == State::OnlyOnPage), (State::Update, false));
+}

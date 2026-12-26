@@ -35,3 +35,6 @@ wusel-match = { path = "../wusel-match" }
 [dev-dependencies]
 # (the tests also pack)
 sevenz-rust2 = { version = "0.30", default-features = false, features = ["compress"] }
+# (what two people see of a map in a lobby)
+wusel-game = { path = "../wusel-game" }
+wusel-net = { path = "../wusel-net" }

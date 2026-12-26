@@ -146,6 +146,7 @@ impl Home {
             Out::ResetKey(id) => self.reset_key(&id),
             Out::ResetKeys(group) => self.reset_keys(group.as_deref()),
             Out::TakeKeys => self.take_keys(),
+            Out::Offers(at_once) => self.look_for_offers(at_once),
             Out::CountParts => self.count_parts(),
             Out::FirstDay(parts) => self.start_anew(crate::fresh::Order::Reset(parts)),
             Out::BringBack(id) => self.start_anew(crate::fresh::Order::Back(id)),

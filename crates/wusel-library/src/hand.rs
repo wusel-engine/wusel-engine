@@ -73,6 +73,8 @@ pub(crate) struct Hand<'a> {
     pub check: &'a Check,
     pub glance: &'a Check,
     pub index: &'a Index,
+    /// The same with what the collections say.
+    pub all: &'a Index,
     pub watch: &'a Watch<'a>,
     /// Now the maps are being read.
     pub checking: &'a dyn Fn(),
@@ -288,7 +290,9 @@ impl Hand<'_> {
         let campaign = parcel.source.is_some_and(|k| k.kind == Sort::Campaign);
         let mut groups: BTreeMap<(Option<&str>, String), Vec<InstalledMap>> = BTreeMap::new();
         for m in maps {
-            let entry = whole.or_else(|| if campaign { None } else { of_list(self.index, &m) });
+            // (a whole collection stays together; one map of it has its own name)
+            let one = || by_hash(self.all, &m.sha256).filter(|_| number == 1);
+            let entry = whole.or_else(|| if campaign { None } else { of_list(self.index, &m).or_else(one) });
             let game = if entry.is_some() { String::new() } else { m.facts.game.clone() };
             groups.entry((entry.map(|e| e.id.as_str()), game)).or_default().push(m);
         }
@@ -297,7 +301,7 @@ impl Hand<'_> {
         // they also get what is left, such as the texts of a campaign.
         groups.sort_by_key(|((id, _), maps)| (id.is_none(), maps.len()));
         let put = |work: Work, files: Vec<Unpacked>, id: Option<&str>, maps: Vec<InstalledMap>| -> Result<String> {
-            let entry = id.and_then(|id| self.index.get(id)).cloned().unwrap_or_else(|| self.own_entry(&parcel, &maps));
+            let entry = id.and_then(|id| self.all.get(id)).cloned().unwrap_or_else(|| self.own_entry(&parcel, &maps));
             let version = version_of(&entry, &parcel.hash, &maps);
             let new = store::install(self.folders, work, &entry, &version, &Content { files }, maps)?;
             if id.is_none() && parcel.source.is_some() {

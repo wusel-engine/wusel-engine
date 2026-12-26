@@ -4931,7 +4931,9 @@ dependencies = [
  "wusel-files",
  "wusel-formats",
  "wusel-formats-s2",
+ "wusel-game",
  "wusel-match",
+ "wusel-net",
  "zip 2.6.1",
 ]
 

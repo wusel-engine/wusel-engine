@@ -381,6 +381,7 @@ impl Menu {
             "chains" => self.ask_economy(),
             "own-copies" => self.out(Out::Own(OwnStep::Look)),
             "online" => self.out(Out::Look(true)),
+            "library" => self.out(Out::Offers(false)),
             "presets" => self.first_preset(),
             "first-day" => self.start_first_day(),
             "people" => {
@@ -435,6 +436,8 @@ impl Menu {
             "loading" if self.world.loading.can_stop => return self.out(Out::StopLoading),
             "loading" | "welcome" => return,
             "start" if self.at.single => return self.open_single(ui, 0, false),
+            // (out of the group first)
+            "library" if !self.at.library.group.is_empty() => return self.open_group(ui, ""),
             "setup" => return self.out(Out::Quit),
             _ => {}
         }
