@@ -16,8 +16,10 @@ use crate::masked::MaskedGround;
 use crate::scene::{Edges, Land, RoadKind, neighbour};
 use crate::view::Window;
 use bytemuck::{Pod, Zeroable};
+use std::collections::BTreeSet;
 use wusel_formats_s2::bob::Direction;
 use wusel_formats_s2::terrain::Kind;
+use wusel_gpu::parts::{self, Parts};
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -65,19 +67,22 @@ const TERRAINS: usize = 64;
 
 pub(crate) struct GroundRenderer {
     ground: Ground,
-    land: wgpu::RenderPipeline,
-    edge: wgpu::RenderPipeline,
-    road: wgpu::RenderPipeline,
+    /// Land, seams and roads: enlarged or in the pictures' own size, and made smaller. None in
+    /// Settlers I.
+    pipelines: Option<[[wgpu::RenderPipeline; 3]; 2]>,
+    smaller: bool,
     layout: wgpu::BindGroupLayout,
     frame: wgpu::Buffer,
     tables: wgpu::Buffer,
-    /// Texture, colours, light table, palettes.
-    pictures: [wgpu::TextureView; 4],
+    /// Texture, colours, what the texture's numbers look like.
+    pictures: [wgpu::TextureView; 3],
     steps: u32,
     /// 0: colours, 1: palette numbers and light table, 2: without the table.
     indexed: u32,
     srgb: bool,
     nodes: Option<Nodes>,
+    /// The seams (waves) and the roads in the window.
+    lists: [Parts; 2],
     /// The ground of Settlers I, instead of all pipelines above.
     masked: Option<MaskedGround>,
 }
@@ -89,6 +94,54 @@ struct Nodes {
     data: Vec<[u8; 8]>,
     texture: wgpu::Texture,
     bind: wgpu::BindGroup,
+    /// What is drawn at each node besides the land: a bit for each of its three seams (in
+    /// Settlers I the first for a wave), then one for each of its three roads.
+    more: Vec<u16>,
+    /// The terrains that the strip of each terrain is drawn over; none in Settlers I.
+    over: Option<[u64; TERRAINS]>,
+    /// The window that the lists are made for; none: something has changed since.
+    listed: Option<Window>,
+}
+
+/// For [`Nodes::more`]: `own`, the terrains of the node; those of the nodes to the right and lower
+/// left; the code of its roads.
+fn more(over: Option<&[u64; TERRAINS]>, own: [u8; 2], east: [u8; 2], south_west: [u8; 2], roads: u8) -> u16 {
+    let seams = match over {
+        Some(over) => {
+            let lies_over = |a: u8, b: u8| over[a as usize % TERRAINS] >> (b as usize % TERRAINS) & 1 == 1;
+            let seams = [[own[0], own[1]], [own[1], east[0]], [own[0], south_west[1]]];
+            seams.map(|[a, b]| lies_over(a, b) || lies_over(b, a))
+        }
+        // (as `masked.wgsl` sees it)
+        None => [own.iter().any(|kind| kind & 15 <= crate::masked::LAST_WATER), false, false],
+    };
+    let roads = [roads % 5, roads / 5 % 5, roads / 25].map(|kind| kind != 0);
+    (0..3).map(|i| (seams[i] as u16) << i | (roads[i] as u16) << (i + 3)).sum()
+}
+
+impl Nodes {
+    /// Looks again at the nodes of these rows and of those above them, whose seams they share.
+    fn look(&mut self, land: &Land, changed: &[u16]) {
+        if changed.is_empty() {
+            return;
+        }
+        let kinds = |x: i32, y: i32| {
+            let (x, y) = land.wrap(x, y);
+            let data = self.data[land.index(x, y)];
+            [data[4], data[5]]
+        };
+        let height = self.height.max(1);
+        let rows: BTreeSet<u16> = changed.iter().flat_map(|&y| [(y + height - 1) % height, y]).collect();
+        for y in rows {
+            for x in 0..self.width as i32 {
+                let i = land.index(x as u16, y);
+                let y = y as i32;
+                let (sx, sy) = neighbour(x, y, Direction::SouthWest);
+                self.more[i] = more(self.over.as_ref(), kinds(x, y), kinds(x + 1, y), kinds(sx, sy), self.data[i][3]);
+            }
+        }
+        self.listed = None;
+    }
 }
 
 /// So many parts of a land pixel tell the shader how far a node is lifted.
@@ -126,11 +179,34 @@ fn node_data(land: &Land, x: u16, y: u16) -> [u8; 8] {
         }
     }
     let [low, high] = ((land.lift_of(i) * LIFT_PARTS).round() as u16).to_le_bytes();
-    [land.heights[i], land.light[i].min(128), land.fog[i] as u8, code, t1 & 63, t2 & 63, low, high]
+    [land.heights[i], land.light[i].min(BRIGHTEST), land.fog[i] as u8, code, t1 & 63, t2 & 63, low, high]
 }
 
 fn rect(a: Area) -> [f32; 4] {
     [a.x, a.y, a.width, a.height]
+}
+
+/// The brightest that [`node_data`] sends.
+const BRIGHTEST: u8 = 128;
+
+/// Each number of a picture with those to its right, below it, and to the right of that.
+fn with_neighbours(pixels: &[u8], width: usize) -> Vec<u8> {
+    let height = pixels.len() / width;
+    let at = |x: usize, y: usize| pixels[y.min(height - 1) * width + x.min(width - 1)];
+    let all = (0..height).flat_map(|y| (0..width).map(move |x| (x, y)));
+    all.flat_map(|(x, y)| [at(x, y), at(x + 1, y), at(x, y + 1), at(x + 1, y + 1)]).collect()
+}
+
+/// What each number looks like: a row for each brightness, or only one without a light table,
+/// for each palette. Number 0 is nothing.
+fn lit_colors(palettes: &[[[u8; 3]; 256]], shades: Option<&[u8]>) -> (u32, Vec<u8>) {
+    let rows = shades.map_or(1, |_| usize::from(BRIGHTEST) + 1);
+    let one = |palette: &[[u8; 3]; 256], row: usize, n: usize| {
+        let [r, g, b] = palette[shades.map_or(n, |s| usize::from(s[row * 256 + n]))];
+        if n == 0 { [0; 4] } else { [r, g, b, 255] }
+    };
+    let all = palettes.iter().flat_map(|p| (0..rows).flat_map(move |row| (0..256).map(move |n| (p, row, n))));
+    (rows as u32, all.flat_map(|(p, row, n)| one(p, row, n)).collect())
 }
 
 /// How often a texture of this size fits around the map, as texture pixels per
@@ -183,25 +259,22 @@ impl GroundRenderer {
                 ..Default::default()
             })
         };
-        let index = wgpu::TextureFormat::R8Uint;
         // Without sRGB conversion: light and fog work on the stored values, as
         // in the original.
         let color = wgpu::TextureFormat::Rgba8Unorm;
+        let numbers = wgpu::TextureFormat::Rgba8Uint;
         let (steps, indexed, pictures) = match &ground.pixels {
             GroundPixels::Indexed { pixels, palettes, shades } => {
                 anyhow::ensure!(pixels.len() == count, "ground picture of wrong size");
                 anyhow::ensure!(!palettes.is_empty(), "ground picture without palette");
-                let kind = 2 - shades.is_some() as u32;
-                let shades = shades.clone().unwrap_or_else(|| vec![0; 0x10000]);
-                anyhow::ensure!(shades.len() == 0x10000, "light table of wrong size");
-                let colors: Vec<u8> =
-                    palettes.iter().flatten().flat_map(|c| [c[0], c[1], c[2], 255]).collect();
+                anyhow::ensure!(shades.as_ref().is_none_or(|s| s.len() == 0x10000), "light table of wrong size");
                 let steps = palettes.len() as u32;
+                let kind = 2 - shades.is_some() as u32;
+                let (rows, colors) = lit_colors(palettes, shades.as_deref());
                 (steps, kind, [
-                    view(texture("ground", (w, h, 1), index, pixels), false),
+                    view(texture("ground", (w, h, 1), numbers, &with_neighbours(pixels, w as usize)), false),
                     view(texture("ground colours", (1, 1, 1), color, &[0; 4]), true),
-                    view(texture("light", (256, 256, 1), index, &shades), false),
-                    view(texture("palettes", (256, steps, 1), color, &colors), false),
+                    view(texture("palettes", (256, rows, steps), color, &colors), true),
                 ])
             }
             GroundPixels::Rgba(layers) => {
@@ -212,10 +285,9 @@ impl GroundRenderer {
                 );
                 let steps = layers.len() as u32;
                 (steps, 0, [
-                    view(texture("ground", (1, 1, 1), index, &[0]), false),
+                    view(texture("ground", (1, 1, 1), numbers, &[0; 4]), false),
                     view(texture("ground colours", (w, h, steps), color, &layers.concat()), true),
-                    view(texture("light", (1, 1, 1), index, &[0]), false),
-                    view(texture("palettes", (1, 1, 1), color, &[0; 4]), false),
+                    view(texture("palettes", (1, 1, 1), color, &[0; 4]), true),
                 ])
             }
         };
@@ -247,8 +319,7 @@ impl GroundRenderer {
                 entry(2, picture(numbers, flat)),
                 entry(3, picture(numbers, flat)),
                 entry(4, picture(floats, wgpu::TextureViewDimension::D2Array)),
-                entry(5, picture(numbers, flat)),
-                entry(6, picture(floats, flat)),
+                entry(5, picture(floats, wgpu::TextureViewDimension::D2Array)),
             ],
         });
         let pipelines = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -256,7 +327,11 @@ impl GroundRenderer {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let pipeline = |name| {
+        let part = [Some(parts::LAYOUT)];
+        let repeats = ground.terrains.iter().any(|t| matches!(t.mapping, Mapping::Repeat { .. }));
+        let same = [("INDEXED", indexed as f64), ("REPEATS", repeats as u8 as f64), ("SRGB", format.is_srgb() as u8 as f64)];
+        let pipeline = |name: &str, buffers: &[Option<wgpu::VertexBufferLayout>], smaller: bool| {
+            let constants = [same[0], same[1], same[2], ("SMALLER", smaller as u8 as f64)];
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(name),
                 layout: Some(&pipelines),
@@ -264,12 +339,12 @@ impl GroundRenderer {
                     module: &shader,
                     entry_point: Some(name),
                     compilation_options: Default::default(),
-                    buffers: &[],
+                    buffers,
                 },
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
                     entry_point: Some("paint"),
-                    compilation_options: Default::default(),
+                    compilation_options: wgpu::PipelineCompilationOptions { constants: &constants, ..Default::default() },
                     targets: &[Some(wgpu::ColorTargetState {
                         format,
                         blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
@@ -291,13 +366,14 @@ impl GroundRenderer {
                 mapped_at_creation: false,
             })
         };
+        let all = |smaller| [pipeline("land", &[], smaller), pipeline("edge", &part, smaller), pipeline("road", &part, smaller)];
+        let pipelines = ground.masked.is_none().then(|| [false, true].map(all));
         let masked = ground.masked.as_ref();
         let masked = masked.map(|m| MaskedGround::new(device, queue, format, m)).transpose()?;
         Ok(Self {
             masked,
-            land: pipeline("land"),
-            edge: pipeline("edge"),
-            road: pipeline("road"),
+            pipelines,
+            smaller: false,
             layout,
             frame: buffer("ground frame", size_of::<Frame>()),
             tables: buffer("ground tables", TERRAINS * size_of::<Terrain>() + 64),
@@ -306,6 +382,7 @@ impl GroundRenderer {
             indexed,
             srgb: format.is_srgb(),
             nodes: None,
+            lists: [0..3, 3..6].map(|bits| Parts::new(device, bits)),
             ground,
         })
     }
@@ -331,21 +408,28 @@ impl GroundRenderer {
         }
         let Some(nodes) = &mut self.nodes else { return 0 };
         let mut sent = 0;
+        let mut changed = Vec::new();
         let all = rows.map_or(0..height, |_| 0..0);
         for y in all.chain(rows.unwrap_or_default().iter().copied().filter(|y| *y < height)) {
             let start = y as usize * width as usize;
             let mut first = None;
+            let mut other = false;
             let mut last = 0;
             for x in 0..width {
                 let data = node_data(land, x, y);
                 let old = &mut nodes.data[start + x as usize];
                 if *old != data {
+                    // (light changes far more often than roads and terrains)
+                    other |= old[3..6] != data[3..6];
                     *old = data;
                     first.get_or_insert(x);
                     last = x;
                 }
             }
             let Some(first) = first else { continue };
+            if other {
+                changed.push(y);
+            }
             sent += 1;
             let row = &nodes.data[start + first as usize..=start + last as usize];
             let mut to = nodes.texture.as_image_copy();
@@ -365,6 +449,7 @@ impl GroundRenderer {
                 },
             );
         }
+        nodes.look(land, &changed);
         sent
     }
 
@@ -384,8 +469,8 @@ impl GroundRenderer {
             view_formats: &[],
         });
         let nodes_view = texture.create_view(&Default::default());
-        let [indexes, colors, shades, palettes] = &self.pictures;
-        let views = [&nodes_view, indexes, colors, shades, palettes];
+        let [indexes, colors, lit] = &self.pictures;
+        let views = [&nodes_view, indexes, colors, lit];
         let mut entries = vec![
             wgpu::BindGroupEntry { binding: 0, resource: self.frame.as_entire_binding() },
             wgpu::BindGroupEntry { binding: 1, resource: self.tables.as_entire_binding() },
@@ -411,7 +496,20 @@ impl GroundRenderer {
             data: vec![[255; 8]; land.width as usize * land.height as usize],
             texture,
             bind,
+            more: vec![0; land.width as usize * land.height as usize],
+            over: self.masked.is_none().then(|| self.over()),
+            listed: None,
         }
+    }
+
+    /// See [`Nodes::over`]; unknown terrains look like the first one, as in [`Self::table_data`].
+    fn over(&self) -> [u64; TERRAINS] {
+        let one = |t: &crate::look::GroundTexture| if t.edge.is_some() { t.edge_over } else { 0 };
+        let mut over = [self.ground.terrains.first().map_or(0, one); TERRAINS];
+        for t in &self.ground.terrains {
+            over[t.terrain as usize % TERRAINS] = one(t);
+        }
+        over
     }
 
     fn table_data(&self, land: &Land) -> Vec<u8> {
@@ -458,7 +556,7 @@ impl GroundRenderer {
     /// pixels.
     pub fn prepare(
         &mut self,
-        queue: &wgpu::Queue,
+        (device, queue): (&wgpu::Device, &wgpu::Queue),
         land: &Land,
         window: &Window,
         (center, zoom, size): ([f32; 2], f32, (u32, u32)),
@@ -487,25 +585,40 @@ impl GroundRenderer {
             pad: [0; 3],
         };
         queue.write_buffer(&self.frame, 0, bytemuck::bytes_of(&frame));
+        self.smaller = zoom < 0.999;
+        let Some(nodes) = self.nodes.as_mut().filter(|n| n.listed != Some(*window)) else { return };
+        let rows = (window.y..window.y + window.rows as i32).map(|y| land.wrap(window.x, y)).map(|(x, y)| (x as usize, y as usize));
+        parts::list(&mut self.lists, &nodes.more, land.width as usize, window.columns, rows);
+        nodes.listed = Some(*window);
+        self.lists.iter_mut().for_each(|l| l.send(device, queue));
     }
 
     /// `only_roads`: for the land of another game.
     pub fn draw(&self, pass: &mut wgpu::RenderPass, window: &Window, only_roads: bool) {
         let Some(nodes) = &self.nodes else { return };
         pass.set_bind_group(0, &nodes.bind, &[]);
-        let instances = window.columns * window.rows;
-        if let Some(masked) = &self.masked {
-            return masked.draw(pass, instances);
+        let only_roads = only_roads && self.masked.is_none();
+        // All seams (waves) over all terrains, all roads over all seams.
+        let (land, steps) = match (&self.masked, &self.pipelines) {
+            (Some(masked), _) => {
+                let (land, [wave, road]) = masked.pipelines();
+                (land, [(wave, 6), (road, 6)])
+            }
+            (_, Some(all)) => {
+                let [land, edge, road] = &all[self.smaller as usize];
+                (land, [(edge, 3), (road, 6)])
+            }
+            _ => return,
+        };
+        if !only_roads {
+            pass.set_pipeline(land);
+            pass.draw(0..6, 0..window.columns * window.rows);
         }
-        // All seams over all terrains, all roads over all seams.
-        let steps = [(&self.land, 6), (&self.edge, 9), (&self.road, 18)];
-        for &(pipeline, vertices) in &steps[if only_roads { 2 } else { 0 }..] {
-            pass.set_pipeline(pipeline);
-            pass.draw(0..vertices, 0..instances);
+        for ((pipeline, vertices), list) in steps.into_iter().zip(&self.lists).skip(only_roads as usize) {
+            list.draw(pass, pipeline, vertices);
         }
     }
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -531,6 +644,22 @@ mod tests {
         assert_eq!(codes(&land), [1, 4, 3]);
         land.terrains[i] = [land_id, mountain];
         assert_eq!(codes(&land), [4, 4, 3]);
+    }
+
+    #[test]
+    fn only_seams_and_roads_that_are_there_are_drawn() {
+        // Terrain 1 lies over 0 and 2 over nothing: a seam only where the first two meet.
+        let mut over = [0; TERRAINS];
+        over[1] = 1;
+        let parts = |own, east, south_west, roads| more(Some(&over), own, east, south_west, roads);
+        assert_eq!(parts([0, 0], [0, 0], [0, 0], 0), 0);
+        assert_eq!(parts([1, 1], [1, 1], [1, 1], 0), 0);
+        assert_eq!(parts([0, 1], [1, 0], [2, 2], 0), 0b001);
+        assert_eq!(parts([2, 1], [0, 1], [0, 1], 0), 0b010);
+        assert_eq!(parts([0, 2], [0, 0], [0, 1], 1 + 5 * 4), 0b011_100);
+        assert_eq!(parts([0, 0], [0, 0], [0, 0], 2 * 25), 0b100_000);
+        // The Settlers I: a wave wherever one of the triangles is water.
+        assert_eq!([[0, 9], [9, 3], [4, 4]].map(|own| more(None, own, [0, 0], [0, 0], 1)), [0b1001, 0b1001, 0b1000]);
     }
 
     #[test]

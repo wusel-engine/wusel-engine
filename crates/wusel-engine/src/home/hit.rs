@@ -54,7 +54,7 @@ pub fn at_scene(sc: &mut Scene, name: &str, at: (f32, f32), size: (u32, u32)) ->
     sc.ui.mouse_move(at.0, at.1);
     let held = scene::hand::Mods::new(c.mods.has(Mods::SHIFT), c.mods.has(Mods::CTRL), c.mods.has(Mods::ALT));
     if let Input::Mouse(button) = input {
-        if button == MouseButton::Right { sc.right_click(at.0, at.1, size, held) } else { click(sc, at, size) }
+        if button == MouseButton::Right { sc.right_click(at.0, at.1, size, held) } else { click(sc, at, size, held) }
         return Ok(());
     }
     if input == Input::Key(Key::Space) {
@@ -76,14 +76,14 @@ pub fn at_scene(sc: &mut Scene, name: &str, at: (f32, f32), size: (u32, u32)) ->
     Ok(())
 }
 
-fn click(sc: &mut Scene, at: (f32, f32), size: (u32, u32)) {
+fn click(sc: &mut Scene, at: (f32, f32), size: (u32, u32), held: scene::hand::Mods) {
     if sc.signal_chosen(at.0, at.1) || sc.minimap_click(at.0, at.1) {
     } else if sc.ui.covers(at.0, at.1) {
         for e in [sc.ui.click(at.0, at.1), sc.ui.mouse_up(at.0, at.1)] {
             crate::debug_ui_event(sc, e);
         }
     } else if !sc.ui.close_counters() {
-        sc.click(at.0, at.1, size, Default::default(), None);
+        sc.click(at.0, at.1, size, held, None);
     }
 }
 
@@ -111,7 +111,7 @@ pub fn finger_at_scene(sc: &mut Scene, at: (f32, f32), size: (u32, u32), stays: 
     }
     if begun.is_none() {
         sc.ui.mouse_move(at.0, at.1);
-        click(sc, at, size);
+        click(sc, at, size, Default::default());
     }
 }
 

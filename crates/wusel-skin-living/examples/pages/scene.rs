@@ -208,7 +208,7 @@ pub fn picture(d: &Desk, pic: Pic) -> Option<Image> {
         Picture::Emblem(c) => pictures::land(640, 480, of(c)),
         Picture::Painting(c, _) => pictures::land(640, 480, of(&c)),
         Picture::Mission(c, m) | Picture::Briefing(c, m) => pictures::land(320, 200, of(&c) + of(&m)),
-        Picture::Map(p) => pictures::land(640, 400, of(&p.to_string_lossy())),
+        Picture::Map(p) | Picture::MapLarge(p) => pictures::land(640, 400, of(&p.to_string_lossy())),
         Picture::Save(s) | Picture::Replay(s) | Picture::Offer(s) => pictures::land(320, 200, of(&s)),
         _ => pictures::land(96, 96, pic.0 as u32 % 97),
     })

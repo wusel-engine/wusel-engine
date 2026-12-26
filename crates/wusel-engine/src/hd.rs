@@ -34,6 +34,14 @@ use wusel_ui::text::Quickly;
 const UPLOAD: usize = 4 << 20;
 /// How long not to ask again for something there was no room for.
 const PAUSE: Duration = Duration::from_secs(2);
+/// With less free memory on the whole machine (MB) nothing more is loaded.
+const LITTLE: u32 = 300;
+/// With less than this HD graphics give back what they have, and the originals are drawn for the
+/// rest of the match: sooner or later the system would end the program.
+const TOO_LITTLE: u32 = 180;
+/// How often to look, and how often in a row it has to be too little.
+const LOOK: Duration = Duration::from_secs(1);
+const LOOKS: u32 = 3;
 /// Screen pixels per game pixel from which on something of the full size can be seen: up to
 /// here `fine.wgsl` draws from the halves alone.
 const NEAR: f32 = 0.5;
@@ -129,11 +137,53 @@ pub fn on() -> bool {
 pub fn budget(option: i32, card: wgpu::DeviceType) -> u64 {
     let mb = match option {
         1..=4 => 64 << option,
-        _ if cfg!(target_os = "android") => 128,
-        _ if card == wgpu::DeviceType::DiscreteGpu => 512,
-        _ => 256,
+        _ => by_itself(cfg!(target_os = "android"), card, wusel_map::memory::here()),
     };
     mb << 20
+}
+
+/// `half`: MB, half of the machine's memory; 0: not known.
+fn by_itself(phone: bool, card: wgpu::DeviceType, half: u32) -> u64 {
+    match half {
+        _ if card == wgpu::DeviceType::DiscreteGpu => 512,
+        // (a card without memory of its own takes the machine's)
+        1..1300 => 64,
+        1300..2500 => 128,
+        _ if phone => 128,
+        _ => 256,
+    }
+}
+
+/// The machine has too little memory left to begin with something large.
+pub fn no_room() -> bool {
+    wusel_map::memory::free().is_some_and(|mb| mb < LITTLE)
+}
+
+/// Watches how much memory the machine has left.
+#[derive(Default)]
+struct Watch {
+    next: Option<Instant>,
+    /// So often in a row it was too little.
+    low: u32,
+    /// Nothing more is to be loaded.
+    little: bool,
+    /// What is there has to go, for good.
+    over: bool,
+}
+
+impl Watch {
+    /// `true`: now everything has to go. `free`: MB, if the system says it.
+    fn look(&mut self, now: Instant, free: impl FnOnce() -> Option<u32>) -> bool {
+        if self.over || self.next.is_some_and(|t| now < t) {
+            return false;
+        }
+        self.next = Some(now + LOOK);
+        let free = free().unwrap_or(u32::MAX);
+        self.little = free < LITTLE;
+        self.low = if free < TOO_LITTLE { self.low + 1 } else { 0 };
+        self.over = self.low >= LOOKS;
+        self.over
+    }
 }
 
 /// Trees, plants and stones. Their pages are PNG files: each has to be unpacked and compressed
@@ -257,6 +307,7 @@ pub struct Hd {
     starts: HashMap<u32, Vec<u32>, Quickly>,
     /// `None`: off. Else whether full pictures are wanted.
     full: Option<bool>,
+    memory: Watch,
 }
 
 impl Hd {
@@ -294,6 +345,7 @@ impl Hd {
             arrived: VecDeque::new(),
             starts: HashMap::default(),
             full: Some(false),
+            memory: Watch::default(),
         })
     }
 
@@ -372,6 +424,13 @@ impl Hd {
     /// screen pixels per game pixel of the nearest view.
     pub fn update(&mut self, store: &mut FineStore, device: &wgpu::Device, queue: &wgpu::Queue, scale: f32) {
         store.begin_frame();
+        if self.memory.look(Instant::now(), wusel_map::memory::free) {
+            log::warn!("HD graphics: less than {TOO_LITTLE} MB of memory are free, so the original pictures are drawn");
+            self.give_back(store, device);
+        }
+        if self.memory.over {
+            return;
+        }
         self.full = match crate::options::value("hd_graphics") {
             0 => None,
             2 => Some(scale > NEAR && self.shared.form == Form::Blocks && self.shared.sizes.first() == Some(&Size::Full)),
@@ -400,6 +459,10 @@ impl Hd {
         self.taken.extend(self.offered.drain());
         // first the small ones: they stand in where there is no room
         self.missing.sort_by_key(|j| j.key.full);
+        if self.memory.little {
+            self.missing.clear();
+            self.shared.page.store(usize::MAX, Relaxed);
+        }
         q.jobs.extend(self.missing.drain(..).rev().filter(|j| !self.taken.contains(&j.key)));
         self.offered.extend(q.jobs.iter().map(|j| j.key));
         drop(q);
@@ -417,17 +480,23 @@ impl Hd {
 
     /// Something in the view just drawn is still to come.
     pub fn busy(&self) -> bool {
-        self.full.is_some() && !(self.asked.is_empty() && self.arrived.is_empty())
+        self.full.is_some() && !((self.asked.is_empty() || self.memory.little) && self.arrived.is_empty())
+    }
+
+    /// There is no more HD in this match.
+    fn give_back(&mut self, store: &mut FineStore, device: &wgpu::Device) {
+        self.full = None;
+        self.shared.stop();
+        self.states.clear();
+        self.arrived.clear();
+        (self.missing, self.asked) = Default::default();
+        store.give_back(device);
     }
 }
 
 impl Drop for Hd {
     fn drop(&mut self) {
-        let mut q = self.shared.queue.lock().unwrap_or_else(|e| e.into_inner());
-        q.jobs.clear();
-        q.stop = true;
-        drop(q);
-        self.shared.wake.notify_all();
+        self.shared.stop();
     }
 }
 
@@ -554,6 +623,16 @@ fn put(store: &mut FineStore, device: &wgpu::Device, queue: &wgpu::Queue, pictur
 }
 
 impl Shared {
+    /// The threads end, and the opened files with them.
+    fn stop(&self) {
+        let mut q = self.queue.lock().unwrap_or_else(|e| e.into_inner());
+        q.jobs.clear();
+        q.stop = true;
+        drop(q);
+        self.sets.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.wake.notify_all();
+    }
+
     fn work(&self, folder: &HdFolder, send: &Sender<Done>) {
         loop {
             let mut q = self.queue.lock().unwrap_or_else(|e| e.into_inner());
@@ -670,6 +749,31 @@ mod tests {
         assert_eq!([0, 3, 4, 9, 11, 12].map(of), [Some((0, 4)), Some((0, 4)), Some((4, 6)), Some((4, 6)), Some((10, 2)), None]);
         // a set without a list of them
         assert_eq!(animation(&[], 12, 5), Some((5, 1)));
+    }
+
+    #[test]
+    fn little_memory_ends_hd_and_a_moment_of_it_does_not() {
+        let start = Instant::now();
+        let mut w = Watch::default();
+        // (second, MB free, everything goes, nothing more is loaded)
+        let story = [(0, 900, false, false), (1, 250, false, true), (2, 100, false, true), (3, 100, false, true), (4, 400, false, false),
+            (5, 100, false, true), (6, 90, false, true), (7, 80, true, true)];
+        for (at, free, goes, little) in story {
+            assert_eq!(w.look(start + LOOK * at, || Some(free)), goes, "second {at}");
+            assert_eq!(w.little, little, "second {at}");
+        }
+        assert!(w.over && !w.look(start + LOOK * 9, || panic!("it is over for this match")));
+        // systems that do not say it
+        let mut w = Watch::default();
+        assert!((0..9).all(|n| !w.look(start + LOOK * n, || None) && !w.little));
+    }
+
+    #[test]
+    fn small_devices_give_less() {
+        use wgpu::DeviceType::{DiscreteGpu, IntegratedGpu};
+        assert_eq!([1000, 1900, 4000, 0].map(|half| by_itself(true, IntegratedGpu, half)), [64, 128, 128, 128]);
+        assert_eq!([1000, 1900, 8000, 0].map(|half| by_itself(false, IntegratedGpu, half)), [64, 128, 256, 256]);
+        assert_eq!(by_itself(false, DiscreteGpu, 1900), 512);
     }
 
     /// What another game shows as a house, a settler or a tree of Settlers IV is replaced by the same

@@ -148,7 +148,7 @@ impl Scene {
         }
         self.hand.wishes = later;
         for order in orders {
-            self.player_command(order);
+            self.send_order(order);
         }
     }
 }

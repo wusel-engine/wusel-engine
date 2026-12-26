@@ -196,31 +196,31 @@ fn memory() {
     "#;
     let (mut m, mut w) = (mind(TEXT), World::default());
     w.run(&mut m, 0, 10);
-    let saved = m.memory();
+    let saved = m.lasting().unwrap();
     let mut again = mind(TEXT);
-    again.remember(&saved);
+    again.recall(&saved);
     w.run(&mut again, 0, 10);
     assert_eq!(w.said().len(), 2);
     assert!(w.said()[0].starts_with("1\t1.5\tkäse\tfunction") && w.said()[1] == "2\t1.5\tkäse\tnil", "{:?}", w.said());
     assert_eq!((w.aims.wants.len(), w.aims.land), (1, Some(150)));
 
-    // a save without a program, and one with something else behind it
-    let old = mind("").memory();
-    for bad in [
-        old.clone(),
-        [&old[..], b"{\"memory\": 5, \"wants\": [[1, 2], [\"sawmill\", -4], 7]}"].concat(),
-        [&old[..], &[0xff; 40][..]].concat(),
-    ] {
+    // nothing, or something else
+    for bad in ["", "{\"memory\": 5, \"wants\": [[1, 2], [\"sawmill\", -4], 7]}", "\u{0}\u{0}"] {
         let mut m = mind(TEXT);
-        m.remember(&bad);
+        m.recall(&Lasting { notes: bad.into(), ..saved });
         let mut w = World::default();
         w.run(&mut m, 0, 10);
         assert!(w.said()[0].starts_with("1\t") && w.errors().is_empty(), "{:?}", w.said());
     }
-    // and one with a program for a version that has none
+    // the script has been changed since, or there is none any more
+    let (mut other, mut w) = (mind(&format!("{TEXT} ")), World::default());
+    other.recall(&saved);
+    w.run(&mut other, 0, 10);
+    assert!(w.said().iter().any(|s| s.starts_with("1\t")), "{:?}", w.said());
+    assert!(w.errors()[0].contains("not the script that was saved") && other.take_faults().len() == 1, "{:?}", w.errors());
     let mut without = mind("");
-    without.remember(&saved);
-    assert_eq!(without.memory().len(), old.len());
+    without.recall(&saved);
+    assert_eq!(without.lasting(), None);
 
     let w = play("for i = 1, 3000 do memory[i] = \"0123456789\" end", 100);
     assert!(w.errors().len() == 1 && w.errors()[0].contains("`memory` cannot be saved"), "{:?}", w.said());
@@ -245,7 +245,7 @@ fn mistakes_while_it_runs() {
     assert!(!one("local t = {}  for i = 1, 1e7 do t[i] = { i } end").is_empty());
     // a handler that fails again and again is told once, and then switched off
     let w = play("every(10, function() error('no') end)", 400);
-    assert_eq!(w.errors(), ["line 1: no", "it failed 10 times and is switched off"]);
+    assert_eq!(w.errors(), ["line 1: no", "line 1: no – it failed 10 times and is switched off"]);
     // as much as anybody may print
     let w = play("for i = 1, 5000 do print(i) end", 5);
     assert_eq!(w.said().len(), MOST_SAID);

@@ -22,6 +22,7 @@ pub mod gift;
 pub mod grid;
 mod ground;
 pub mod guests;
+pub mod habits;
 pub mod happened;
 pub mod haul;
 pub mod granite;
