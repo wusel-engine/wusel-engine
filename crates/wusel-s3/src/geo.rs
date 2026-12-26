@@ -167,6 +167,23 @@ pub fn rings(center: Pos, min: i32, max: i32) -> impl Iterator<Item = Pos> {
     }))
 }
 
+/// The places around `center` up to `max` steps away, the nearest first as the eye sees the ground: a row
+/// lies closer to the next than its places to each other. Those equally near follow clockwise from the
+/// upper left.
+pub fn nearest_first(center: Pos, max: i32) -> Vec<Pos> {
+    let ring = |radius: i32| {
+        rings(center, radius, radius).zip(1..).map(move |(p, step)| {
+            let (dx, dy) = (p.x as i32 - center.x as i32, p.y as i32 - center.y as i32);
+            // a ring begins beside its upper right corner, a sixth after the upper left one
+            let turn = (step + radius) % (6 * radius) * 10_000 / radius;
+            (dx * dx - dx * dy + dy * dy, turn, p)
+        })
+    };
+    let mut all: Vec<_> = (1..=max).flat_map(ring).collect();
+    all.sort_unstable();
+    all.into_iter().map(|(_, _, p)| p).collect()
+}
+
 /// One ring the way path searches walk it: from the top, against the clock.
 pub fn search_ring(center: Pos, radius: i32) -> impl Iterator<Item = Pos> {
     const WALK: [Dir; 6] = [Dir::West, Dir::SouthWest, Dir::SouthEast, Dir::East, Dir::NorthEast, Dir::NorthWest];
@@ -343,6 +360,15 @@ mod tests {
         }
         assert_eq!(rings(c, 1, 1).next(), Some(at(21, 20)));
         assert_eq!(search_ring(c, 1).next(), Some(at(19, 19)));
+    }
+
+    #[test]
+    fn the_nearest_come_first() {
+        let c = at(20, 20);
+        let all = nearest_first(c, 4);
+        assert_eq!(all.len(), 6 * (1 + 2 + 3 + 4));
+        let first = [(-1, -1), (0, -1), (1, 0), (1, 1), (0, 1), (-1, 0), (-1, -2), (1, -1), (2, 1), (1, 2), (-1, 1)];
+        assert_eq!(all[..11], first.map(|d| c.plus(d)));
     }
 
     #[test]

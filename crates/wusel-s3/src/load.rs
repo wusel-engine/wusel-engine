@@ -14,7 +14,7 @@
 use crate::arena::BuildingId;
 use crate::building::{Building, Part, stock, tower};
 use crate::data;
-use crate::geo::{Pos, at, rings};
+use crate::geo::{Pos, at, nearest_first, rings};
 use crate::goals::{Goals, MINUTE};
 use crate::ground::{Ground, Standing};
 use crate::kinds::{Arm, BuildingKind, Good, Landscape, MovableKind, People, Resource};
@@ -447,8 +447,8 @@ fn place_movable(w: &mut World<'_>, player: u8, kind: MovableKind, p: Pos) -> bo
     is_free
 }
 
-/// Goods and people of a player who begins with nothing but a tower, as usual. A
-/// game has its own list: [`crate::numbers::Numbers::start`].
+/// Goods and people of a player who begins with nothing but a tower, as usual; the goods in the order they
+/// are laid around it. A game has its own list: [`crate::numbers::Numbers::start`].
 pub(crate) fn usual_start(goods: StartGoods) -> (&'static [(Good, u8)], &'static [(MovableKind, u8)]) {
     use Good::*;
     use MovableKind::{Bearer, Bowman1, Donkey, Miner, Pikeman1, Smith, Swordsman1};
@@ -463,8 +463,8 @@ pub(crate) fn usual_start(goods: StartGoods) -> (&'static [(Good, u8)], &'static
         StartGoods::Medium => (
             &[
                 (Plank, 8), (Plank, 8), (Plank, 8), (Plank, 1), (Stone, 8), (Stone, 8), (Stone, 8), (Stone, 1),
-                (Coal, 8), (Coal, 7), (IronOre, 5), (Fish, 3), (Bread, 7), (Meat, 5), (Blade, 8), (Blade, 2),
-                (Hammer, 8), (Hammer, 7), (Axe, 6), (Pick, 4), (Saw, 2), (Scythe, 1), (FishingRod, 1),
+                (Blade, 8), (Blade, 2), (Hammer, 8), (Hammer, 7), (Axe, 6), (Pick, 4), (FishingRod, 1), (Saw, 2),
+                (Scythe, 1), (Fish, 3), (Bread, 7), (Coal, 8), (Coal, 7), (Meat, 5), (IronOre, 5),
             ],
             &[
                 (Miner, 4), (Smith, 2), (Bowman1, 2), (Pikeman1, 2), (Swordsman1, 10), (Bearer, 32), (Donkey, 4),
@@ -473,9 +473,9 @@ pub(crate) fn usual_start(goods: StartGoods) -> (&'static [(Good, u8)], &'static
         StartGoods::High => (
             &[
                 (Plank, 8), (Plank, 8), (Plank, 8), (Plank, 6), (Stone, 8), (Stone, 8), (Stone, 8), (Stone, 7),
-                (Coal, 8), (Coal, 8), (Coal, 8), (Coal, 2), (IronOre, 8), (IronOre, 4), (Fish, 7), (Bread, 8),
-                (Bread, 7), (Meat, 8), (Blade, 8), (Blade, 7), (Hammer, 8), (Hammer, 8), (Hammer, 8),
-                (Hammer, 1), (Axe, 8), (Pick, 5), (Saw, 3), (Scythe, 3), (FishingRod, 2),
+                (Blade, 8), (Blade, 7), (Hammer, 8), (Hammer, 8), (Hammer, 8), (Hammer, 1), (Axe, 8), (Pick, 5),
+                (FishingRod, 2), (Saw, 3), (Scythe, 3), (Fish, 7), (Bread, 8), (Bread, 7), (Coal, 8), (Coal, 8),
+                (Coal, 8), (Coal, 2), (Meat, 8), (IronOre, 8), (IronOre, 4),
             ],
             &[
                 (Miner, 6), (Smith, 3), (Bowman1, 4), (Pikeman1, 4), (Swordsman1, 12), (Bearer, 50), (Donkey, 6),
@@ -526,10 +526,11 @@ pub fn start_with_tower(w: &mut World<'_>, player: u8, goods: StartGoods) -> Lef
     let home = rings(start, 1, START_RADIUS).find(|&p| is_free(w, p)).unwrap_or(start);
     let is_near = |w: &World<'_>, p: Pos| is_free(w, p) && w.g.connected(home, p, false);
 
+    let around = nearest_first(start, CAMP_RADIUS);
     let mut stacks: Vec<Pos> = Vec::new();
     for (good, amount) in goods {
         let place = |apart: i32| {
-            rings(start, 1, CAMP_RADIUS).find(|&p| is_near(w, p) && stacks.iter().all(|s| s.distance(p) >= apart))
+            around.iter().copied().find(|&p| is_near(w, p) && stacks.iter().all(|s| s.distance(p) >= apart))
         };
         let place = place(2).or_else(|| place(1));
         stacks.extend(place);
@@ -604,6 +605,32 @@ mod tests {
         let near = |p: &Pos| all.iter().filter(|q| *q != p).map(|q| q.distance(*p)).min();
         assert!(all.iter().all(|p| near(p) >= Some(2)), "{all:?}");
         assert!(all.iter().any(|p| p.x % 2 == 0) && all.iter().any(|p| p.x % 2 != 0), "{all:?}");
+    }
+
+    /// Read from two pictures of the original on open ground, field by field.
+    #[test]
+    fn goods_lie_where_the_original_has_them() {
+        use Good::*;
+        let low = [
+            (Plank, 8, (-1, 2)), (Plank, 4, (-3, -1)), (Stone, 8, (-3, -3)), (Blade, 5, (2, -2)), (Hammer, 6, (4, 1)),
+            (Axe, 3, (4, 3)), (Pick, 2, (1, 4)), (Saw, 1, (-3, 1)),
+        ];
+        let medium = [
+            (Plank, 8, (-1, 2)), (Plank, 8, (-3, -1)), (Plank, 8, (-3, -3)), (Stone, 8, (2, -2)), (Stone, 8, (4, 1)),
+            (Stone, 8, (4, 3)), (Blade, 8, (-3, 1)), (Hammer, 8, (3, 5)), (Hammer, 7, (-2, 3)), (Axe, 6, (-5, -2)),
+            (Pick, 4, (-4, -5)), (FishingRod, 1, (4, -1)), (Saw, 2, (-5, -4)), (Scythe, 1, (5, 5)), (Fish, 3, (0, 5)),
+            (Bread, 7, (-5, 0)), (Coal, 7, (3, -3)), (Meat, 5, (6, 3)), (IronOre, 5, (2, 6)),
+        ];
+        for (goods, places) in [(StartGoods::Low, &low[..]), (StartGoods::Medium, &medium[..])] {
+            let mut player = Player::new(People::Roman, 0);
+            player.start = at(80, 80);
+            let mut state = State::new(S3Ground::new(160, 160, 1, |_| Tile::default()), vec![player], Options::default(), 7);
+            state.with(|w| start_with_tower(w, 0, goods)).unwrap();
+            for &(good, amount, place) in places {
+                let there = state.with(|w| w.stack_size(at(80, 80).plus(place), good)).unwrap();
+                assert_eq!(there as u8, amount, "{} at {place:?}, {goods:?}", good.name());
+            }
+        }
     }
 
     /// With room around, the carriers and craftsmen stand as loosely as in the original: 38 people
