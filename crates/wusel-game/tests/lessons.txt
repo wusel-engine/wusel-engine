@@ -85,7 +85,13 @@ lesson 6
 30 trade STONE 10
 31 every 600 trade STONE 20
 33 every 300 build GUARDTOWERSMALL 153 173 24
+34 every 1500 send 29 153 173
+34 every 1500 send 30 153 173
+34 every 1500 send 31 153 173
 35 every 600 man GUARDTOWERSMALL 0
+35 every 1500 send 29 153 173
+35 every 1500 send 30 153 173
+35 every 1500 send 31 153 173
 
 lesson 7
 4 every 300 build SMALLTEMPLE 265 384
