@@ -10,15 +10,6 @@ macro_rules! skill {
         pub(super) struct Skill { $($(#[$doc])* pub $name: i32,)* }
         /// As the original's.
         const USUAL: Skill = Skill { $($name: $usual,)* };
-        impl Skill {
-            /// (While trying things out: `WUSEL_TRIAL3="think=40,pace=150"`.)
-            fn set(&mut self, name: &str, value: i32) {
-                match name {
-                    $(stringify!($name) => self.$name = value,)*
-                    _ => panic!("nobody knows {name}"),
-                }
-            }
-        }
     };
 }
 
@@ -51,9 +42,6 @@ skill! {
     fish: 42,
     /// Bowmen for a hundred swordsmen.
     bows: 50,
-    /// The highest level its barracks trains, whenever there is gold for it. 0: as the original,
-    /// which orders all levels in turn.
-    trains: 0,
     /// Percent of the strength over its enemy that the scripts' variables ask for before it attacks.
     caution: 100,
     /// The same after a peace people have agreed on, in percent of that.
@@ -70,12 +58,12 @@ skill! {
     leaders: 12,
     /// Only a squad of so many gets a leader.
     led: 0,
-    /// In an attack its swordsmen go for the bowmen nearby first.
-    hunts_bowmen: 0,
 }
 
-/// (Over all tribes the hard one is ahead of the middle one in four matches of five, and that one of
-/// the easy one in more. What sets them apart most is how fast they find places.)
+/// (Measured over all tribes on six maps, 80 minutes: the hard one is ahead of the middle one in more
+/// than four matches of five, the middle one of the easy one in nearly all. For the hard one gold
+/// early on, houses, carriers to spare and towers torn down did most; more bowmen, only soldiers of
+/// high levels, and swordsmen that go for bowmen first did nothing or harm.)
 const LEVELS: [Skill; 3] = [
     Skill { think: 250, economy: 30, pioneers: 5, geologists: 3, ..USUAL },
     Skill { together: 2, homes: 2, spare: 40, pioneers: 10, geologists: 3, led: 4, ..USUAL },
@@ -102,14 +90,7 @@ const LEVELS: [Skill; 3] = [
 impl PlayerAi {
     /// For what only those do who keep going ([`PlayerAi::sturdy`]).
     pub(super) fn skill(&self) -> Skill {
-        static LEVEL: std::sync::OnceLock<[Skill; 3]> = std::sync::OnceLock::new();
-        let of = |level: usize| {
-            let mut s = LEVELS[level];
-            let text = std::env::var(format!("WUSEL_TRIAL{}", level + 1)).unwrap_or_default();
-            text.split(',').filter_map(|x| x.split_once('=')).for_each(|(k, v)| s.set(k.trim(), v.trim().parse().expect("a number")));
-            s
-        };
-        LEVEL.get_or_init(|| [of(0), of(1), of(2)])[usize::from(self.level.clamp(1, 3)) - 1]
+        LEVELS[usize::from(self.level.clamp(1, 3)) - 1]
     }
 
     pub(super) fn skill_if_sturdy(&self, g: &Game) -> Skill {

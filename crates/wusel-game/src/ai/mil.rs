@@ -40,8 +40,6 @@ pub(crate) type UnitThere = (Pos, u8, i32, u16);
 const SQUAD_MIN_FIGHTERS: usize = 10;
 const SQUAD_MIN_EXTRA: usize = 2;
 const SQUAD_MAX_RECRUITS: usize = 5;
-/// So far its swordsmen go for a bowman.
-const HUNTS: i32 = 12;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Agent {
@@ -1161,9 +1159,6 @@ impl MilAi {
                     want[2] = 8;
                     want[4] = 2;
                 }
-                if skill.trains > 0 {
-                    want[..6].copy_from_slice(&Self::by_level(skill.trains));
-                }
                 parity = !parity;
                 match tribe {
                     _ if crate::production::special_weapon(tribe).is_some() => {
@@ -1199,13 +1194,6 @@ impl MilAi {
             }
         }
         (0, 0)
-    }
-
-    /// Swordsmen and bowmen of the levels 1 to 3 for a barracks that shall train them up to `best`.
-    /// It takes the best ones it can pay. (To wait for the gold with weapons lying about loses more
-    /// than it brings.)
-    fn by_level(best: i32) -> [u8; 6] {
-        std::array::from_fn(|k| if k as i32 % 3 < best { 12 } else { 0 })
     }
 
     /// Moving-home agent: squads back home become defence squads.
@@ -1343,9 +1331,6 @@ impl MilAi {
             }
             _ => {
                 self.check_squads(g, player);
-                if pa.skill_if_sturdy(g).hunts_bowmen > 0 {
-                    self.hunt_bowmen(g, player);
-                }
                 if !self.squads.iter().any(|s| s.kind == sk::ATTACK) {
                     self.all_home(g, player);
                 }
@@ -1562,27 +1547,6 @@ impl MilAi {
                 }
             }
         }
-    }
-
-    /// Whoever of its swordsmen does not fight yet goes for the nearest bowman, who is of little
-    /// use against somebody beside him.
-    fn hunt_bowmen(&self, g: &mut Desk, player: u8) {
-        let units = Self::units(g);
-        let mut orders = Vec::new();
-        for s in self.squads.iter().filter(|s| s.kind == sk::ATTACK) {
-            let Some(center) = Self::squad_center(g, s) else { continue };
-            let bows: Vec<Pos> = units.iter().filter(|u| warrior_type(u.3) == wt::BOW && g.enemies(player, u.1) && u.0.dist(center) <= 2 * HUNTS).map(|u| u.0).collect();
-            for &(id, uid) in &s.members {
-                let Some(at) = g.entities.get(id).filter(|e| e.alive && e.uid == uid).map(|e| e.pos) else { continue };
-                let sword = g.entities.settler(id).is_some_and(|x| warrior_type(x.stype) == wt::SWORD);
-                let Some(unit) = g.unit(id).filter(|u| sword && (u.target == 0 || u.chasing)) else { continue };
-                let Some(&to) = bows.iter().filter(|b| b.dist(at) <= HUNTS).min_by_key(|b| (b.dist(at), b.y, b.x)) else { continue };
-                if unit.dest.is_none_or(|d| d.dist(to) > 2) && g.tiling().sector(&g.world, to) == g.tiling().sector(&g.world, at) {
-                    orders.push(Command::MoveUnits { player, ids: vec![id], to, flags: 0 });
-                }
-            }
-        }
-        orders.into_iter().for_each(|o| g.ai_cmd(player, o));
     }
 
     pub(super) fn all_home(&mut self, g: &mut Desk, _player: u8) {
