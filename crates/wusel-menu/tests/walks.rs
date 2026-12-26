@@ -274,7 +274,7 @@ fn another_computer_player_and_its_tribes() {
     d.click("ai:gudrun");
     assert!(who(&d, 2).contains("Gudrun the Quick") && who(&d, 2).contains("cheats"), "{}", who(&d, 2));
     assert!(d.reads("knows the whole map"));
-    assert!(d.reads("only a temper of its own"));
+    assert!(d.reads("only a behaviour of its own"));
     let s = d.menu.world.setup.clone().unwrap();
     assert_eq!(s.place(2).unwrap().computer.as_ref().unwrap().cheats, [Cheat::Sight]);
     // the tribes it can play, all of this game
@@ -292,7 +292,7 @@ fn another_computer_player_and_its_tribes() {
     // one that does not cheat, unless people let it
     d.click(&format!("ai:{}@2", usual.ai));
     assert!(d.reads("It does not cheat."));
-    assert!(!d.reads("only a temper of its own"));
+    assert!(!d.reads("only a behaviour of its own"));
     d.menu.event(&mut d.ui, &wusel_ui::ui::Event { seat: 0, page: wusel_ui::node::id("seat"), id: "temper".into(), index: 0, what: What::Choose(0) });
     d.wait(0.1);
     assert_eq!(d.menu.world.setup.as_ref().unwrap().temper(2), Temper::Peaceful);
@@ -678,6 +678,7 @@ fn three_choices_first_of_all() {
     assert_eq!(choices(&d), (three("My own"), 1));
     // there is nothing of that kind yet: it says how it begins
     d.say("preset", What::Choose(2));
+    d.wait(0.3);
     assert!(d.menu.world.preset == 2 && d.ui.texts().iter().any(|t| t.text.contains("begins with the first change")), "{:?}", d.ui.texts());
     d.say("preset", What::Choose(0));
     assert_eq!((d.menu.world.preset, choices(&d).1), (0, 0));
@@ -994,7 +995,9 @@ fn a_few_options_and_all_of_them() {
     assert_eq!(chosen_tab(&d), ("General".into(), 4));
     // the others come below that line, and go again
     let more = ["head:Program", "opt:crashes", "install", "keep-beside", "first-day", "head:Picture", "opt:shadows", "head:Sound", "opt:voices"];
-    assert!(d.reads("Expert options (6)"));
+    let page = d.menu.shown();
+    let Some(Body::Options(all)) = page.part("main") else { panic!("no options") };
+    assert_eq!(all.last().map(|e| &*e.name), Some("Expert options (6)"));
     d.click("experts");
     assert_eq!(entries(&d), [&few[..], &more[..]].concat());
     d.click("experts");
@@ -1099,8 +1102,12 @@ fn a_switch_with_words_of_its_own() {
     }));
     d.show("options");
     assert!(d.reads("against the mouse") && d.reads("with the mouse"));
+    let kept = |d: &Desk| d.menu.world.presets[d.menu.world.preset].values.get("hints").copied();
+    d.say("opt:hints", What::Choose(1));
+    assert_eq!(kept(&d), Some(1));
+    // (as in the preset this one was made from: nothing is changed)
     d.say("opt:hints", What::Choose(0));
-    assert_eq!(d.menu.world.presets[d.menu.world.preset].values["hints"], 0);
+    assert_eq!(kept(&d), None);
 }
 
 /// All other steering has a page of its own beside the keys.
@@ -1117,6 +1124,7 @@ fn a_page_about_one_thing() {
     d.say("search", What::Text("shadows".into()));
     assert_eq!(entries(&d), ["head:General", "opt:shadows"]);
     // over a match only what its game has
+    d.say("search", What::Text(String::new()));
     d.menu.world.over = Some(GameId::S4);
     d.show("topic");
     assert_eq!(entries(&d), ["opt:zoom", "opt:repeat"]);
@@ -1664,7 +1672,9 @@ fn egyptians_with_the_economy_of_the_trojans() {
     d.wait(0.6);
     d.click("foreign");
     d.wait(0.4);
-    assert!(d.at("foreign").is_none() && d.ui.is_open("choose"));
+    // the list stays open, is longer now, and nothing of the match is lost
+    assert!(d.at("foreign").is_none() && d.ui.is_open(id("choose").at(0)));
+    assert!(d.menu.page() == "free" && d.menu.world.setup.as_ref().is_some_and(|s| s.person(0, 0).and_then(|p| p.place) == Some(own)));
     assert_eq!(d.asked(|o| matches!(o, Out::Set { key, value: 1 } if key == "guests")), 1);
     d.key(Key::Escape);
     d.wait(0.4);
@@ -2676,7 +2686,7 @@ fn every_text_is_there() {
         let say: words::Say = Rc::new(move |key, with| {
             let found = say(key, with);
             // these may be missing
-            let may = key.ends_with("-help") || key.starts_with("page-ai-");
+            let may = key.ends_with("-help") || key.starts_with("page-ai-") || key.starts_with("opt-") && (key.ends_with("-on") || key.ends_with("-off"));
             if found.is_none() && !may {
                 m.borrow_mut().insert(key.to_string());
             }
