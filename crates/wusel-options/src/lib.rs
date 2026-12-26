@@ -326,7 +326,7 @@ pub fn most_like(rules: &[(String, i32)], game: Game) -> (usize, usize) {
         means(*v) != means(o.presets[base]) && !(*v == 0 && EXPERIMENTAL.contains(&o.key))
     };
     let odd = |base: usize| (base, rules.iter().filter(|r| differs(r, base)).count());
-    [RECOMMENDED, VANILLA_PLUS, VANILLA].map(odd).into_iter().min_by_key(|x| x.1).unwrap_or((RECOMMENDED, 0))
+    [RECOMMENDED, VANILLA, VANILLA_PLUS].map(odd).into_iter().min_by_key(|x| x.1).unwrap_or((RECOMMENDED, 0))
 }
 
 /// The value of an option in the rules of a match (key, value). What they do

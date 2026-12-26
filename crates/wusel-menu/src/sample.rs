@@ -318,7 +318,7 @@ fn options() -> Vec<Opt> {
 }
 
 /// What people choose for a match with others: the first rules on its page, and how it is won.
-fn rules_of_matches() -> Vec<Opt> {
+pub fn rules_of_matches() -> Vec<Opt> {
     let rule = |key: &str, games: &[GameId], names: &[(&str, &str)], usual: i32| {
         let kind = OptKind::Choice(names.iter().map(|n| Named::key(n.0, n.1)).collect());
         Opt { rule: true, lobby: true, games: games.to_vec(), ..option(key, "optcat-rules", kind, Some([0, 0, usual]), usual) }
@@ -1099,8 +1099,14 @@ pub fn room_world() -> World {
     s.starts.kind = starts::Kind::Areas;
     let area = |team: u8, left: u16| Area { team, rect: Rect { left, top: 10, width: 46, height: 100 } };
     s.starts.areas = vec![area(2, 10), area(1, 70)];
-    s.options = vec![("start_kind".into(), 2), ("start_choose".into(), 0), ("same_tribes".into(), 0)];
-    s.called = RulesName { id: "recommended".into(), ..RulesName::default() };
+    // the rules of the host's preset, but everybody chooses where to begin and what to be
+    let p = &w.presets[w.preset];
+    s.options = w.options.iter().filter(|o| o.rule && o.presets.is_some()).map(|o| (o.key.clone(), p.value(o))).collect();
+    for (key, v) in [("start_kind", 2), ("start_choose", 0), ("same_tribes", 0)] {
+        s.options.iter_mut().filter(|o| o.0 == key).for_each(|o| o.1 = v);
+    }
+    s.set_changes(GameId::S4, p.numbers.get("s4").cloned().unwrap_or_default());
+    s.called = RulesName { name: p.name.clone(), ..RulesName::default() };
     if let Some(Ok(mode)) = w.modes.iter().find(|f| f.id == "king-of-the-hill").map(|f| f.mode.clone()) {
         s.add_mode(mode);
     }

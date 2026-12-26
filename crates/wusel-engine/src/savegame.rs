@@ -871,11 +871,25 @@ mod tests {
         assert_eq!(back.game.scenery().landscape(), m.scenery().landscape());
         assert_eq!(back.people(), people);
         assert_eq!((back.game.state_hash(), &back.desk), (m.state_hash(), &desk));
-        let head = Head { game: Some(GameId::S2), map: "Test".into(), seconds: 10, people, mission: desk.mission, cheated: true, again: desk.again, ..Default::default() };
+        let head = Head { game: Some(GameId::S2), map: "Test".into(), seconds: 10, people, mission: desk.mission, cheated: true, again: desk.again, rules: rules_of(&m), ..Default::default() };
         let (found, _, start) = head_of(&data).unwrap();
         assert_eq!(found, head);
         // cut short anywhere in the head: an error, no panic
         assert!((0..start).all(|n| head_of(&data[..n]).is_none()));
+
+        // lists say what the rules are called: the preset, or what they are most like
+        for (n, id) in [(wusel_options::VANILLA, "vanilla"), (wusel_options::RECOMMENDED, "recommended")] {
+            let mut rules = wusel_options::Preset::builtin(n).rules(&[wusel_options::Game::S2]);
+            for changed in [false, true] {
+                if changed {
+                    let fish = rules.iter_mut().find(|r| r.0 == "endless_fish").unwrap();
+                    fish.1 = 1 - fish.1;
+                }
+                setup.set_options(rules.clone());
+                let said = rules_of(&setup.begin(&map, None, &Rulebook::default(), 5).unwrap()).unwrap();
+                assert_eq!((said.id.as_str(), said.changed), (id, changed));
+            }
+        }
     }
 
     /// Wrong bytes or a missing end are noticed before anything is made of the state.

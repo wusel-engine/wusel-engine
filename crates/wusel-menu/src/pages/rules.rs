@@ -27,6 +27,9 @@ use wusel_ui::{
 /// Lines of a story: nobody reads more.
 const LINES: usize = 150;
 
+/// What a preset proposes for a match without being a rule of it.
+const PROPOSED: [&str; 2] = ["usual_goods", "random_peace"];
+
 /// The row for rules that are like no preset.
 pub(super) const OWN: &str = "own-rules";
 
@@ -122,8 +125,9 @@ impl Menu {
     }
 
     /// Whether both mean the same for a match, whatever else is in them.
-    pub(crate) fn same_rules(&self, a: &Preset, b: &Preset) -> bool {
-        self.said_by(a) == self.said_by(b)
+    fn same_rules(&self, a: &Preset, b: &Preset) -> bool {
+        let mut proposed = self.world.options.iter().filter(|o| PROPOSED.contains(&o.key.as_str()));
+        proposed.all(|o| a.value(o) == b.value(o)) && self.said_by(a) == self.said_by(b)
     }
 
     /// Matches have the rules of this preset. (If those of the settings are the same, they count, and go on to.)
@@ -281,7 +285,7 @@ impl Menu {
         let line = |o: &Opt| {
             let (here, there) = (self.value_name(o, Self::rule_in(s, o).unwrap_or(0)), self.value_name(o, o.in_game(p.value(o), tag(s.rules()))));
             let (from, to) = if back { (here, there) } else { (there, here) };
-            Menu::difference(&self.option_name(o), &from, &to)
+            Menu::difference(&self.option_name(o), from.trim(), to.trim())
         };
         self.other_rules(s, p).into_iter().map(line).chain(self.other_numbers(s, p, back)).collect()
     }
@@ -366,7 +370,12 @@ impl Menu {
     pub(crate) fn told_note(&self, t: &Told) -> String {
         match t.lines.len() {
             _ if !t.own => String::new(),
-            0 => self.tw("rules-based", &[("name", &t.like)]),
+            0 => {
+                // (it stands alone here)
+                let words = self.tw("rules-based", &[("name", &t.like)]);
+                let mut rest = words.chars();
+                rest.next().map(|c| c.to_uppercase().chain(rest).collect()).unwrap_or_default()
+            }
             n => self.tw("rules-based-changes", &[("name", &t.like), ("n", &n.to_string())]),
         }
     }

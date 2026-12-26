@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use wusel_options::text::{Error, from_text};
-use wusel_options::{BUILTIN, Changes, Difference, Game, OPTIONS, Preset, Scope, Stat, Store, Unit, find};
+use wusel_options::{BESIDE, BUILTIN, Changes, Difference, EXPERIMENTAL, Game, Kind as Of, OPTIONS, Preset, RECOMMENDED, Scope, Stat, Store, Unit, find, most_like};
 use wusel_share::{Kind, encode};
 
 fn value(p: &Preset, key: &str) -> i32 {
@@ -143,6 +143,29 @@ fn transports_of_older_presets() {
     let (p, report) = from_text(&encode(Kind::Preset, "9.0.0", &later)).unwrap();
     assert_eq!(report.unknown, ["transport_order = by-weight"]);
     assert_eq!(f.json(&f.0.add(p).unwrap().id)["values"]["transport_order"], "by-weight");
+}
+
+/// The rules of a match without its preset, as savegames have them, are still called by its name.
+#[test]
+fn rules_are_like_a_preset() {
+    for game in [Game::S1, Game::S2, Game::S3, Game::S4] {
+        for base in 0..BUILTIN.len() {
+            let mut rules = Preset::builtin(base).rules(&[game]);
+            let (like, others) = most_like(&rules, game);
+            // (two of them may have the same rules)
+            let same = |a: usize| Preset::builtin(a).rules(&[game]).into_iter().filter(|r| !BESIDE.contains(&&*r.0)).collect::<Vec<_>>();
+            assert_eq!((same(like), others), (same(base), 0), "{game:?} {base}");
+            // what is chosen beside the rules says nothing about them
+            rules.iter_mut().filter(|r| BESIDE.contains(&&*r.0)).for_each(|r| r.1 = 1);
+            assert_eq!(most_like(&rules, game), (like, 0), "{game:?} {base}");
+        }
+        let mut rules = Preset::builtin(RECOMMENDED).rules(&[game]);
+        let counts = |key: &str| find(key).is_some_and(|o| o.kind == Of::Switch && o.fits(&[game])) && !BESIDE.contains(&key) && !EXPERIMENTAL.contains(&key);
+        let own = rules.iter_mut().find(|r| counts(&r.0)).unwrap();
+        own.1 = 1 - own.1;
+        assert_eq!(most_like(&rules, game), (RECOMMENDED, 1), "{game:?}");
+    }
+    assert!(BESIDE.iter().all(|key| find(key).is_some_and(|o| o.scope == Scope::Rule)));
 }
 
 #[test]

@@ -265,7 +265,7 @@ fn a_match_as_text() {
     assert_eq!((&now.map, &now.places, &now.goods), (&before.map, &before.places, &before.goods));
     let rules = |s: &Setup| s.options.iter().cloned().collect::<std::collections::BTreeMap<_, _>>();
     assert_eq!(rules(&now), rules(&before));
-    assert_eq!(o.menu.world.preset, 0, "the own preset stays");
+    assert_eq!((o.menu.world.preset, now.called.id.as_str()), (0, "vanilla"), "the own preset stays");
     assert_eq!(now.people[0].name, "Bruno");
 }
 
@@ -394,7 +394,7 @@ fn peace_on_a_random_map() {
         assert_eq!(d.menu.page(), "preset");
         d.say(&format!("preset:{id}"), What::Press);
         assert_eq!(d.menu.page(), "free");
-        assert_eq!((&*d.menu.world.presets[d.menu.world.preset].id, peace(&d)), (id, wanted));
+        assert_eq!((&*setup(&d).called.id, peace(&d)), (id, wanted));
     }
     // nor does a map that is no random one
     let path = d.menu.world.maps.iter().find(|m| m.game == GameId::S4 && m.players >= 3 && m.needs.is_none() && !m.coop).and_then(|m| m.path()).unwrap().to_path_buf();
@@ -427,7 +427,7 @@ fn goods_at_the_start() {
         // (Vanilla+ is not among the few that are there at once)
         d.say("all-presets", What::Press);
         d.say(&format!("preset:{id}"), What::Press);
-        assert_eq!((d.menu.page(), &*d.menu.world.presets[d.menu.world.preset].id), ("free", id));
+        assert_eq!((d.menu.page(), &*setup(d).called.id), ("free", id));
     };
     let again = |d: &Desk| {
         let mut d = desk(with_option(later(d)));
