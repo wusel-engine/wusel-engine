@@ -355,8 +355,8 @@ const LAND: f32 = 4.0 / 3.0;
 /// Before a mission: its whole land as large as there is room for, and beside it (below it on a
 /// screen held upright) what to do, what happened so far, and how to play it.
 pub(super) fn briefing(page: &Page, parts: &mut Parts, room: &Room, theme: &Theme) -> Option<Vec<Node>> {
-    let Some(Body::Story { title, text, .. }) = page.part("story").map(|p| &p.body) else { return None };
-    let Some(Body::Own(land)) = page.part("main").map(|p| &p.body) else { return None };
+    let Some(Body::Story { title, text, .. }) = page.part("story") else { return None };
+    let Some(Body::Own(land)) = page.part("main") else { return None };
     let upright = room.w < 1.2 * room.h;
     let low = room.h < 640.0;
     let gap = if low { 12.0 } else { 24.0 };
@@ -423,7 +423,7 @@ pub(super) fn briefing(page: &Page, parts: &mut Parts, room: &Room, theme: &Them
 /// Maps to choose from: the list, and beside it all of the one that somebody looks at, as large as
 /// there is room for.
 pub(super) fn maps(page: &Page, parts: &mut Parts, room: &Room) -> Option<Vec<Node>> {
-    let Some(Body::Story { title, text, pic: Some(pic) }) = page.part("story").map(|p| &p.body) else { return None };
+    let Some(Body::Story { title, text, pic: Some(pic) }) = page.part("story") else { return None };
     let list = parts.take("list")?;
     parts.take("story");
     parts.take("help");

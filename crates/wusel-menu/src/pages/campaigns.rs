@@ -10,7 +10,7 @@ use crate::{
     world::*,
 };
 use std::rc::Rc;
-use wusel_catalog::{Campaign, Progress, campaigns::{Difficulty, Kind}};
+use wusel_catalog::{Campaign, Mission, Progress, campaigns::{Difficulty, Kind}};
 use wusel_input::action::Action;
 use wusel_ui::{
     draw::Pic,
@@ -438,7 +438,7 @@ impl Menu {
     }
 
     /// Somebody reads the briefing that is open aloud, if there is anybody.
-    pub(crate) fn speak(&mut self) {
+    pub(crate) fn read_aloud(&mut self) {
         let Some((c, _, m)) = self.mission_open() else { return };
         if m.speech.is_some() && self.world.can.speak {
             let (campaign, mission) = (c.id.clone(), m.id.clone());
@@ -460,7 +460,7 @@ impl Menu {
             // (whoever does not want to hear one hears none of the others by itself)
             (What::Press, "listen") => {
                 self.at.quiet = self.world.speaking;
-                if self.world.speaking { self.out(Out::Speak(None)) } else { self.speak() }
+                if self.world.speaking { self.out(Out::Speak(None)) } else { self.read_aloud() }
             }
             _ => {}
         }

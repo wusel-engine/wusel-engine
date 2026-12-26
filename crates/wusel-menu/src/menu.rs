@@ -377,7 +377,7 @@ impl Menu {
             "chains" => self.ask_economy(),
             "own-copies" => self.out(Out::Own(OwnStep::Look)),
             "online" => self.out(Out::Look(true)),
-            "briefing" if !self.at.quiet => self.speak(),
+            "briefing" if !self.at.quiet => self.read_aloud(),
             "presets" => self.first_preset(),
             "first-day" => self.start_first_day(),
             "people" => {
