@@ -456,7 +456,7 @@ impl Ui {
         }
         let mut others = Vec::new();
         for (i, (page, picture, number, more, tool)) in TRADES.into_iter().enumerate() {
-            let (x, y) = (13 + 62 * (i as u16 % 3), 83 + 65 * (i as u16 / 3));
+            let (x, y) = (10 + 60 * (i as u16 % 3), 83 + 65 * (i as u16 / 3));
             let spots = if page == BASIC { &mut basic } else { &mut others };
             spots.extend([at(picture, [x, y, 30, 47]), at(number, [x, y + 46, 30, 18]), at(more, [x + 31, y + 46, 30, 18])]);
             if let Some((tool, there)) = tool {
@@ -651,9 +651,9 @@ impl Ui {
         self.lay(OWN, false, &[]);
         let game = [
             at(1139, [LEFT, 224, 20, 20]),
-            at(1140, [40, 224, 155, 20]),
+            at(1140, [35, 224, 160, 20]),
             at(1146, [LEFT, 266, 20, 20]),
-            at(1147, [40, 266, 155, 20]),
+            at(1147, [35, 266, 160, 20]),
             at(1148, [21, 287, 170, 29]),
             at(1149, [21, 287, 15, 26]),
         ];
@@ -661,24 +661,25 @@ impl Ui {
         let Some((x, y)) = self.container(SPECIALISTS).map(|c| (f32::from(c.x + LEFT), f32::from(c.y))) else { return };
         let line = |top: f32, high: f32| [x, y + top, WIDE.into(), high];
         self.extras.push(Extra { center: true, font: 1, ..Extra::label(line(6.0, 20.0), tr!("ui-surface")) });
-        for (top, words) in [(28.0, tr!("ui-surface-below")), (137.0, tr!("ui-surface-land"))] {
+        for (top, words) in [(28.0, tr!("ui-surface-below")), (127.0, tr!("ui-surface-land"))] {
             self.extras.push(Extra::label(line(top, 15.0), words));
         }
-        for top in [131.0, 217.0] {
+        for top in [121.0, 218.0] {
             self.extras.push(Extra { look: Look::Line, ..Extra::label(line(top, 4.0), "") });
         }
         self.list_below([x, y]);
         let there = self.modern.below.corner || self.modern.below.looks;
-        let corner = Extra::local(line(152.0, 20.0), tr!("opt-second-view"), Local::Corner { open: !there });
+        let corner = Extra::local(line(142.0, 18.0), tr!("opt-second-view"), Local::Corner { open: !there });
         self.extras.push(Extra { look: Look::Switch, on: there, tip: Some(tr!("ui-view-tip")), ..corner });
         if crate::options::may_open_settings() {
-            let (clock, names) = (crate::options::value("clock"), crate::options::on("menu_names"));
-            for (top, on, words, key, to) in [
-                (173.0, clock > 0, tr!("ui-surface-time"), "clock", i32::from(clock == 0)),
-                (194.0, clock > 1, tr!("ui-surface-rate"), "clock", if clock > 1 { 1 } else { 2 }),
-                (245.0, names, tr!("opt-menu-names"), "menu_names", i32::from(!names)),
+            let (clock, names, bar) = (crate::options::value("clock"), crate::options::on("menu_names"), crate::glance::bar());
+            for (top, high, on, words, key, to) in [
+                (161.0, 18.0, bar, tr!("ui-surface-bar"), "stock_view", 0),
+                (180.0, 18.0, clock > 0, tr!("ui-surface-time"), "clock", i32::from(clock == 0)),
+                (199.0, 18.0, clock > 1, tr!("ui-surface-rate"), "clock", if clock > 1 { 1 } else { 2 }),
+                (245.0, 20.0, names, tr!("opt-menu-names"), "menu_names", i32::from(!names)),
             ] {
-                self.extras.push(Extra { look: Look::Switch, on, ..Extra::local(line(top, 20.0), words, Local::Turn { key, to }) });
+                self.extras.push(Extra { look: Look::Switch, on, ..Extra::local(line(top, high), words, Local::Turn { key, to }) });
             }
         }
         for (left, words, original) in [(0.0, tr!("opt-original"), true), (90.0, tr!("preset-recommended"), false)] {

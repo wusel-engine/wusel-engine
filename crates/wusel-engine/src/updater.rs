@@ -101,7 +101,11 @@ fn set_status(s: Status) {
 /// How long until a release is asked again for its package for this system.
 const AGAIN: Duration = Duration::from_secs(30 * 60);
 
-/// How long until the newest release is looked up again: somebody may be here all evening.
+/// How long until the newest release is looked up again where this one was the newest: somebody may
+/// be here all evening, and waits for it. (One small question; GitHub answers sixty in an hour.)
+const WHILE: Duration = Duration::from_secs(10 * 60);
+
+/// The same where a newer one is known already, or nobody answered.
 const HOUR: Duration = Duration::from_secs(60 * 60);
 
 /// When it was looked up last.
@@ -463,10 +467,11 @@ fn alone(work: impl FnOnce() -> Result<Status>) -> Result<Status> {
 }
 
 /// In the menu, never in a match: asks again for what was not there yet. Until there is an answer
-/// everything stays as it is.
-pub fn look_again() {
+/// everything stays as it is. `reading`: the page about the versions is open, whoever is there wants
+/// to know it now.
+pub fn look_again(reading: bool) {
     let asked = ASKED.lock().unwrap().map(|t| t.elapsed());
-    if !(is_due(&status(), asked) || has_room_now()) || !enabled() || own_suffix().is_none() {
+    if !(is_due(&status(), asked, reading) || has_room_now()) || !enabled() || own_suffix().is_none() {
         return;
     }
     *ASKED.lock().unwrap() = Some(Instant::now());
@@ -511,10 +516,12 @@ const SOON: Duration = Duration::from_secs(60);
 static NEEDED: Mutex<Option<Need>> = Mutex::new(None);
 
 /// It is time for another look, `asked` after the last one.
-fn is_due(now: &Status, asked: Option<Duration>) -> bool {
+fn is_due(now: &Status, asked: Option<Duration>, reading: bool) -> bool {
     match now {
+        Status::UpToDate | Status::NotYet | Status::Failed(_) if reading => asked.is_some_and(|t| t >= SOON),
+        Status::UpToDate => asked.is_some_and(|t| t >= WHILE),
         Status::NotYet => asked.is_none_or(|t| t >= AGAIN),
-        Status::UpToDate | Status::There(_) | Status::Ready(_) | Status::Closed(_) | Status::Full(..) | Status::Failed(_) => asked.is_some_and(|t| t >= HOUR),
+        Status::There(_) | Status::Ready(_) | Status::Closed(_) | Status::Full(..) | Status::Failed(_) => asked.is_some_and(|t| t >= HOUR),
         Status::Idle | Status::Checking | Status::Loading(..) => false,
     }
 }
@@ -986,16 +993,25 @@ mod tests {
         assert_eq!(all.map(is_test), [false, true, true, false, true, false]);
     }
 
-    /// Every hour, sooner where only the package is missing; not while one is being looked for, and
-    /// not where nobody has looked yet (that is up to the start of the program).
+    /// Every few minutes where this is the newest one, every hour where a newer one is known; at once
+    /// for whoever reads about the versions; not while one is being looked for, and not where nobody
+    /// has looked yet (that is up to the start of the program).
     #[test]
     fn looks_again_after_a_while() {
-        let ready = Status::Ready("9.9.9".into());
-        for known in [Status::UpToDate, ready, Status::Closed("9.9.9".into()), Status::Failed(String::new())] {
-            assert!(!is_due(&known, None) && !is_due(&known, Some(HOUR / 2)) && is_due(&known, Some(HOUR)));
+        let v = || String::from("9.9.9");
+        for known in [Status::Ready(v()), Status::There(v()), Status::Closed(v()), Status::Failed(String::new())] {
+            assert!(!is_due(&known, None, false) && !is_due(&known, Some(HOUR / 2), false) && is_due(&known, Some(HOUR), false));
         }
-        assert!(is_due(&Status::NotYet, None) && is_due(&Status::NotYet, Some(AGAIN)));
-        assert!(!is_due(&Status::Idle, Some(HOUR * 9)) && !is_due(&Status::Checking, Some(HOUR * 9)));
+        let newest = Status::UpToDate;
+        assert!(!is_due(&newest, None, false) && !is_due(&newest, Some(WHILE / 2), false) && is_due(&newest, Some(WHILE), false));
+        for unsure in [Status::UpToDate, Status::NotYet, Status::Failed(String::new())] {
+            assert!(!is_due(&unsure, Some(SOON / 2), true) && is_due(&unsure, Some(SOON), true));
+        }
+        assert!(!is_due(&Status::Ready(v()), Some(SOON), true));
+        assert!(is_due(&Status::NotYet, None, false) && is_due(&Status::NotYet, Some(AGAIN), false));
+        for busy in [Status::Idle, Status::Checking, Status::Loading(v(), 5)] {
+            assert!(!is_due(&busy, Some(HOUR * 9), false) && !is_due(&busy, Some(HOUR * 9), true));
+        }
     }
 
     /// Also the updaters of old releases go by the end of the name: nothing else may have it.
@@ -1145,7 +1161,7 @@ mod tests {
     #[test]
     fn looks_for_room_now_and_then() {
         let full = Status::Full("9.9.9".into(), 5);
-        assert!(!is_due(&full, Some(HOUR / 2)) && is_due(&full, Some(HOUR)));
+        assert!(!is_due(&full, Some(HOUR / 2), false) && is_due(&full, Some(HOUR), false));
         assert_eq!(full.version(), None, "it cannot take the place of this one yet");
     }
 

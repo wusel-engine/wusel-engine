@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Numbers a player of Settlers IV wants to have an eye on: settlers without work, soldiers,
-//! goods and so on, in the room below the side panel or in a bar in the upper right corner, and
+//! goods and so on, in a bar in the upper right corner instead of the original's overview, and
 //! the list to choose them from. A click with the right button leads to what is counted, or takes
 //! a number of a page here; numbers can be dragged into another order. Or they and the groups are
-//! one block that is the lower part of the panel ([`Block`], option `side_block`), and with fewer
-//! pages two boxes there (`below.rs`).
+//! one block that is the lower part of the panel ([`Block`]), and with fewer pages two boxes there
+//! (`below.rs`). The option `stock_view` says which.
 
 use super::below::{self, Part};
 use super::guise::Shown;
@@ -13,7 +13,7 @@ use super::panels::{Bind, Stats};
 use super::sidebars::{Band, Member};
 use super::signs::{self, Sign, Signs};
 use super::{Ui, tables};
-use crate::glance::{self, Place};
+use crate::glance;
 use crate::objects::{Sets, SpriteCache};
 use crate::sprite::{Batch, SpriteRef};
 use crate::text::{Align, TextRenderer};
@@ -169,11 +169,10 @@ impl Count {
 enum Press {
     /// Numbers that are ready to be taken: the name, and what they count.
     Set(String, Vec<String>),
-    Place(Place),
+    /// They stand there: a value of the option `stock_view`.
+    Stand(i32),
     /// The preset of this name keeps the numbers of now.
     Keep(String),
-    /// No block, but what the original has there.
-    Original,
 }
 
 /// Where the numbers were drawn last.
@@ -187,6 +186,8 @@ struct Drawn {
     clock: bool,
     list: Option<places::List>,
     buttons: Vec<(Area, Press)>,
+    /// Of the bar: what brings the overview in the panel back instead of it.
+    back: Option<Area>,
     /// Of the block: what opens the list, and the groups with their numbers.
     more: Option<Area>,
     groups: Vec<(Area, u8)>,
@@ -337,7 +338,6 @@ pub struct Glance {
     all: Vec<Count>,
     /// The groups there are, for the block.
     groups: Vec<Band>,
-    place: Place,
     open: bool,
     /// What somebody has gone to last.
     found: Option<(What, Id)>,
@@ -420,7 +420,7 @@ impl Glance {
                 return Some((rect(*there), Some(rect(list.area))));
             }
         }
-        let mut own = drawn.cells.iter().chain(drawn.groups.iter().map(|g| &g.0)).chain(&drawn.more);
+        let mut own = drawn.cells.iter().chain(drawn.groups.iter().map(|g| &g.0)).chain(&drawn.more).chain(&drawn.back);
         let in_bands = on(&drawn.bands, (x, y));
         let thing = own.find(|c| on(c, (x, y))).unwrap_or(if in_bands { &drawn.bands } else { &drawn.area });
         Some((rect(*thing), (!drawn.below && !in_bands).then(|| rect(drawn.area))))
@@ -430,6 +430,11 @@ impl Glance {
     pub(super) fn list_beside(&self) -> Option<[f32; 4]> {
         let drawn = self.drawn.as_ref().filter(|d| d.below)?;
         drawn.list.as_ref().map(|l| rect(l.area))
+    }
+
+    /// On the arrow that leads back to the panel.
+    fn on_back(&self, at: (f32, f32)) -> bool {
+        self.drawn.as_ref().and_then(|d| d.back).is_some_and(|b| on(&b, at))
     }
 
     /// How far down the bar in the corner goes.
@@ -454,7 +459,7 @@ impl Glance {
 
     /// The second view of the map has to go for them.
     pub(super) fn takes_window(&self) -> bool {
-        !self.boxes && (self.block || self.chosen.is_some() && self.place == Place::Window)
+        !self.boxes && self.block
     }
 
     /// Which of them stand at the lower end of the panel. `boxes`: each in a box of its own.
@@ -473,7 +478,7 @@ impl Glance {
 
     /// There are any numbers of one's choice.
     pub(super) fn counts(&self) -> bool {
-        glance::on() || self.block
+        glance::bar() || self.block
     }
 
     pub(super) fn has_no_groups(&self) -> bool {
@@ -522,6 +527,11 @@ impl Glance {
             self.open = false;
             return false;
         }
+        if self.on_back((x, y)) {
+            self.open = false;
+            crate::options::choose([("stock_view", glance::PANEL)]);
+            return true;
+        }
         let button = self.drawn.as_ref().and_then(|d| d.buttons.iter().find(|b| on(&b.0, (x, y)))).map(|b| b.1.clone());
         match (button, self.at((x, y))) {
             (Some(Press::Set(_, all)), _) => {
@@ -530,15 +540,11 @@ impl Glance {
             }
             (Some(Press::Keep(_)), _) => {
                 glance::keep(GAME, &self.ids());
-                self.presses = self.presses();
+                self.presses = presses();
             }
-            (Some(Press::Place(place)), _) => {
-                self.place = place;
-                glance::put(GAME, place);
-            }
-            (Some(Press::Original), _) => {
+            (Some(Press::Stand(view)), _) => {
                 self.open = false;
-                crate::options::choose([("side_block", 0), ("second_view", 0)]);
+                crate::options::choose([("stock_view", view)]);
             }
             (None, Some((what, true))) => self.toggle(what),
             // (between two entries of the list nothing happens)
@@ -583,7 +589,7 @@ impl Glance {
 
     pub(super) fn turn_list(&mut self) {
         self.open = !self.open;
-        self.presses = if self.open { self.presses() } else { Vec::new() };
+        self.presses = if self.open { presses() } else { Vec::new() };
     }
 }
 
@@ -621,9 +627,7 @@ impl Ui {
         let version = crate::options::version();
         if self.glance.chosen.is_none() || self.glance.version != version {
             self.glance.version = version;
-            let ready = if block { glance::OVERVIEW } else { glance::SETS[0] };
-            self.glance.chosen = Some(glance::chosen_or(kept(block), glance::set(GAME, ready)).iter().filter_map(|id| What::from_id(id)).collect());
-            self.glance.place = glance::place(GAME);
+            self.glance.chosen = Some(glance::chosen_or(kept(block), glance::set(GAME, glance::OVERVIEW)).iter().filter_map(|id| What::from_id(id)).collect());
         }
         self.glance.groups = if self.glance.with_groups { self.banded(g) } else { Vec::new() };
         let player = self.player;
@@ -669,6 +673,9 @@ impl Ui {
     pub(super) fn glance_tip(&self, x: f32, y: f32) -> Option<(u64, String)> {
         if !self.glance.covers(x, y) {
             return None;
+        }
+        if self.glance.on_back((x, y)) {
+            return Some((1 << 40 | 1 << 29, tr!("counters-back")));
         }
         let buttons = self.glance.drawn.iter().flat_map(|d| &d.buttons);
         if let Some((i, b)) = buttons.enumerate().find(|(_, b)| on(&b.0, (x, y))) {
@@ -858,15 +865,11 @@ impl Ui {
         Some((area, all.into_iter().zip(groups.iter().map(|b| b.n)).collect()))
     }
 
-    /// The option `side_block` puts something below the panel, but the window ends before it.
+    /// The option `stock_view` puts something below the panel, but the window ends before it.
     pub(super) fn no_room_below(&self) -> bool {
-        // (with fewer pages every box says so itself)
-        if self.is_modern() {
-            return false;
-        }
-        // (the original's overview begins where the panel ends)
+        // (the original's overview begins where the panel ends; with fewer pages it can be elsewhere)
         let Some(k) = self.container(tables::OVERVIEW) else { return false };
-        let left = self.screen.1 as i32 - i32::from(k.y);
+        let left = self.screen.1 as i32 - if self.is_modern() { self.pages_end() } else { i32::from(k.y) };
         if below::is_asked(Part::Numbers) {
             // (one number is the least)
             let inner = [0, 0, super::edges::WIDTH as i32 - FRAME - RIGHT, left - 2 * FRAME];
@@ -1005,8 +1008,7 @@ impl Ui {
         if self.glance.block && self.draw_block(gpu, cache, sets, batch, white) {
             return;
         }
-        // (folded up they do not come in another place)
-        if !glance::on() || self.glance.block && self.glance.boxes {
+        if !glance::bar() {
             self.glance.drawn = None;
             return;
         }
@@ -1014,55 +1016,33 @@ impl Ui {
         let sizes = Sizes { pic: if self.touch { 28 } else { 22 }, gap: if self.touch { 6 } else { 3 } };
         let clock = (!self.script.clock_off).then(|| super::script::hms(super::script::game_seconds(self.script.tick)));
         let numbers: Vec<i32> = shown.iter().map(|c| self.number_width(c)).collect();
-        let (widest, time, small_time) = {
-            let mut wide = |text: &str, font: u8| self.text.line_width(text, font).ceil() as i32;
-            let widest = numbers.iter().copied().max().unwrap_or(0).max(wide("000", NUMBER));
-            let time = clock.as_ref().map_or(0, |c| wide(c, NUMBER).max(wide("0:00:00", NUMBER)));
-            let small_time = clock.as_ref().map_or(0, |c| wide(c, SMALL).max(wide("0:00:00", SMALL)));
-            (widest, time, small_time)
-        };
+        let mut wide = |text: &str| self.text.line_width(text, NUMBER).ceil() as i32;
+        let widest = numbers.iter().copied().max().unwrap_or(0).max(wide("000"));
+        let time = clock.as_ref().map_or(0, |c| wide(c).max(wide("0:00:00")));
         let (w, h) = (self.screen.0 as f32, self.screen.1 as i32);
-        // in the room below the panel, if all of them fit there, with the time at the end; a little
-        // smaller if that is what it takes
-        let room = self.rest().filter(|_| self.glance.place != Place::Corner).map(|r| r.map(|v| v as i32));
-        let last = usize::from(clock.is_some());
-        let below = room.and_then(|[x, y, w, h]| {
-            let (inner, edge) = ([x + FRAME, y + FRAME, w - 2 * FRAME, h - 2 * FRAME], FRAME);
-            let fits = |s: Sizes, time: i32| {
-                let cells = rows::grid(inner, (s.pic, s.gap), widest.max(time - s.pic));
-                let all = cells.len() >= shown.len() + last && !cells.is_empty();
-                (all || self.glance.takes_window() && cells.len() > last).then_some(([x, y, w, h], cells, edge, s))
-            };
-            let tight = Sizes { pic: sizes.pic - 6, gap: 2 };
-            fits(sizes, time).map(|b| (b, NUMBER)).or_else(|| fits(tight, small_time).map(|b| (b, SMALL)))
-        });
-        // else in the corner, beside the buttons for fingers
+        // beside the buttons for fingers, and at the other end the way back to the panel
         let buttons = self.finger_row();
         let left = (self.map_shape().w as f32).min(w / 2.0);
-        let is_below = below.is_some();
-        let (area, cells, at_time, sign, pic, letters) = match below {
-            Some(((area, mut cells, edge, sizes), letters)) => {
-                let at = (last > 0).then(|| cells.pop()).flatten();
-                cells.truncate(shown.len());
-                let sign = [area[0] + area[2] - edge - 8, area[1] + area[3] - edge - 5, 8, 8];
-                (area, cells, at, sign, sizes.pic, letters)
-            }
-            None => {
-                let right = buttons.map_or(w, |b| b[0] - 4.0);
-                let people = shown.iter().take_while(|c| !c.what.is_good()).count();
-                let room = Room { right: right as i32, top: 0, width: (right - left) as i32, height: h };
-                let mut bar = places::bar(room, sizes, &numbers, people, time);
-                // (below the sign of the peace, where the two would lie on each other)
-                if let Some((.., sign)) = self.peace_sign().filter(|(.., r)| r[0] + r[2] > bar.area[0] as f32) {
-                    bar = places::bar(Room { top: sign[3] as i32, ..room }, sizes, &numbers, people, time);
-                }
-                self.draw_ground(gpu, cache, sets, batch, rect(bar.area));
-                (bar.area, bar.cells, bar.time, bar.sign, sizes.pic, NUMBER)
-            }
-        };
+        let right = buttons.map_or(w, |b| b[0] - 4.0);
+        let people = shown.iter().take_while(|c| !c.what.is_good()).count();
+        let back = sizes.pic + sizes.gap;
+        let room = Room { right: right as i32, top: 0, width: (right - left) as i32 - back, height: h };
+        let mut bar = places::bar(room, sizes, &numbers, people, time);
+        // (below the sign of the peace, where the two would lie on each other)
+        if let Some((.., sign)) = self.peace_sign().filter(|(.., r)| r[0] + r[2] > (bar.area[0] - back) as f32) {
+            bar = places::bar(Room { top: sign[3] as i32, ..room }, sizes, &numbers, people, time);
+        }
+        let places::Bar { area: [x, y, wide, high], cells, time: at_time, sign } = bar;
+        let (area, pic) = ([x - back, y, wide + back, high], sizes.pic);
+        self.draw_ground(gpu, cache, sets, batch, rect(area));
         for line in places::sign(sign) {
             batch.push_rect(white, rect(line), [230, 210, 160, 255]);
         }
+        let to_panel = [x - back, y, back, high];
+        let [px, py, pw, ph] = rect(to_panel);
+        let plate = [px + 2.0, py + 2.0, pw - 4.0, ph - 4.0];
+        self.draw_button(gpu, cache, sets, batch, white, plate, false, on(&to_panel, self.pointer));
+        self.glance.signs.draw(gpu, cache, batch, Sign::Back, signs::GOLD, [px + 5.0, py + 5.0, pw - 10.0, ph - 10.0]);
         let pull = self.glance.pull.filter(|p| p.pulled);
         let hover = self.pointer;
         for (i, (&cell, count)) in cells.iter().zip(&shown).enumerate() {
@@ -1075,13 +1055,12 @@ impl Ui {
             self.draw_count(gpu, cache, sets, batch, rect(cell), pic as f32, count);
         }
         if let (Some(at), Some(clock)) = (at_time, clock) {
-            self.text.draw(device, queue, &mut cache.atlas, batch, &clock, letters, rect(at), Align::Center, true, false);
+            self.text.draw(device, queue, &mut cache.atlas, batch, &clock, NUMBER, rect(at), Align::Center, true, false);
         }
-        let mut drawn = Drawn { area, cells, below: is_below, clock: true, ..Drawn::default() };
+        let mut drawn = Drawn { area, cells, clock: true, back: Some(to_panel), ..Drawn::default() };
         if self.glance.open {
-            // beside the panel, or below the bar and the buttons for fingers
-            let top = if is_below { 4 } else { buttons.map_or(0, |b| (b[1] + b[3]) as i32).max(area[3]) + 4 };
-            let left = if is_below { super::edges::WIDTH } else { left };
+            // below the bar and the buttons for fingers
+            let top = buttons.map_or(0, |b| (b[1] + b[3]) as i32).max(area[1] + area[3]) + 4;
             self.draw_list(gpu, cache, sets, batch, white, (left as i32 + 4, top), &mut drawn, sizes.pic);
         }
         if let Some(count) = pull.and_then(|p| shown.get(p.from)) {
@@ -1165,7 +1144,7 @@ impl Ui {
             self.text.draw(device, queue, &mut cache.atlas, batch, &count.text(), SMALL, [x, y + h - line - 3.0, w, line], Align::Center, true, false);
         }
         for (at, press) in &drawn.buttons {
-            let chosen = matches!(press, Press::Place(p) if *p == self.glance.place);
+            let chosen = matches!(press, Press::Stand(v) if *v == glance::view());
             self.draw_button(gpu, cache, sets, batch, white, rect(*at), chosen, on(at, self.pointer));
             self.text.draw(device, queue, &mut cache.atlas, batch, &label(press), NUMBER, rect(*at), Align::Center, true, false);
         }
@@ -1183,21 +1162,13 @@ pub(super) fn outline(batch: &mut Batch, white: &SpriteRef, [x, y, w, h]: [f32; 
     }
 }
 
-impl Glance {
-    /// The buttons of the list: ready sets and those of the player's presets, and where the numbers
-    /// stand. (With fewer pages one of these says what is below the panel.)
-    fn presses(&self) -> Vec<Vec<Press>> {
-        let first = self.block.then_some(&glance::OVERVIEW);
-        let ready = first.into_iter().chain(&glance::SETS).map(|s| Press::Set(glance::set_name(s), glance::set(GAME, s)));
-        let own = glance::own_sets(GAME).into_iter().map(|(name, all)| Press::Set(name, all));
-        let places = match (self.block, self.boxes) {
-            (true, true) => Vec::new(),
-            (true, false) => vec![Press::Original],
-            (false, true) => [Place::Below, Place::Corner].map(Press::Place).to_vec(),
-            (false, false) => [Place::Below, Place::Corner, Place::Window].map(Press::Place).to_vec(),
-        };
-        vec![ready.chain(own).collect(), glance::keeper().map(Press::Keep).into_iter().collect(), places]
-    }
+/// The buttons of the list: ready sets and those of the player's presets, and where the numbers
+/// stand.
+fn presses() -> Vec<Vec<Press>> {
+    let ready = std::iter::once(&glance::OVERVIEW).chain(&glance::SETS).map(|s| Press::Set(glance::set_name(s), glance::set(GAME, s)));
+    let own = glance::own_sets(GAME).into_iter().map(|(name, all)| Press::Set(name, all));
+    let places = [glance::PANEL, glance::CORNER, glance::BOTH, glance::NUMBERS].map(Press::Stand);
+    vec![ready.chain(own).collect(), glance::keeper().map(Press::Keep).into_iter().collect(), places.to_vec()]
 }
 
 /// What stands on a button of the list.
@@ -1205,10 +1176,7 @@ fn label(press: &Press) -> String {
     match press {
         Press::Set(name, _) => name.clone(),
         Press::Keep(name) => tr!("counters-keep", name = name),
-        Press::Place(Place::Below) => tr!("counters-below"),
-        Press::Place(Place::Corner) => tr!("counters-corner"),
-        Press::Place(Place::Window) => tr!("counters-window"),
-        Press::Original => tr!("counters-original"),
+        Press::Stand(view) => crate::options::find("stock_view").map_or_else(String::new, |o| crate::options::label(o, *view)),
     }
 }
 
@@ -1217,10 +1185,7 @@ fn about(press: &Press) -> String {
     match press {
         Press::Set(name, _) => tr!("counters-take", name = name),
         Press::Keep(name) => tr!("counters-keep-tip", name = name),
-        Press::Place(Place::Below) => tr!("counters-below-tip"),
-        Press::Place(Place::Corner) => tr!("counters-corner-tip"),
-        Press::Place(Place::Window) => tr!("counters-window-tip"),
-        Press::Original => tr!("counters-original-tip", name = &tr!("opt-side-block")),
+        Press::Stand(_) => format!("{}: {}", tr!("opt-stock-view"), label(press)),
     }
 }
 
@@ -1279,6 +1244,27 @@ mod tests {
         assert!(top(5) > 600 && top(8) == top(5) && top(8) < top(9) && top(9) < top(10) && b.cells[8][0] > b.cells[7][0], "{b:?}");
         assert_eq!((b.lines.len(), b.low), (2, 8), "{b:?}");
         assert_eq!(block([10, 600, 184, 12], [5, 3, 3], 30, 0), None);
+    }
+
+    /// While the bar is there the panel has no box with the same, unless somebody wants both (the box
+    /// itself with the installed game only).
+    #[test]
+    fn the_stocks_are_there_once() {
+        let mut ui = wusel_formats::install::find().map(|dir| {
+            let rules = wusel_game::rules::Rules::load(&dir, false).unwrap();
+            let mut ui = Ui::new(&dir, 0, rules.names()).unwrap();
+            ui.screen = (1920, 1080);
+            ui
+        });
+        for (view, panel, bar) in [(glance::PANEL, true, false), (glance::CORNER, false, true), (glance::BOTH, true, true), (3, false, false), (glance::NUMBERS, false, false)] {
+            crate::options::EVERY.set(Some(view));
+            assert_eq!((below::is_asked(Part::Overview), glance::bar(), below::is_asked(Part::Numbers)), (panel, bar, view == glance::NUMBERS), "{view}");
+            if let Some(ui) = &mut ui {
+                ui.fit_window();
+                assert_eq!(ui.is_open(tables::OVERVIEW), panel, "{view}");
+            }
+        }
+        crate::options::EVERY.set(None);
     }
 
     /// What somebody chooses in the list comes to its own kind.

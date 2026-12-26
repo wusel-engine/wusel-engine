@@ -392,7 +392,8 @@ fn balances() -> impl Iterator<Item = Preset> {
 }
 
 fn numbers(game: GameId, subjects: usize) -> Numbers {
-    let tribes = game.tribes().to_vec();
+    // (the Dark Tribe of IV has numbers too)
+    let tribes = if game == GameId::S4 { vec![0, 1, 2, 3, 4] } else { game.tribes().to_vec() };
     const NAMES: [&str; 10] = ["Woodcutter", "Forester", "Sawmill", "Stonecutter", "Fisher", "Hunter", "Watchtower", "Castle", "Smithy", "Mill"];
     let mut stats = Vec::new();
     let mut titles = HashMap::new();
@@ -1401,7 +1402,7 @@ impl Client {
                 let side = u32::from(key.size());
                 let game = crate::pages::key::game_of(key);
                 let mut s = setup(&MapEntry { game, name: Words::Game(key.title()), players: key.players(), width: side, height: side, coop: false, ..map(0) });
-                let teams = if menu.world.only.is_some() { key.teams(*teams) } else { key.sides(*teams) };
+                let teams = if menu.is_as_it_was() { key.teams(*teams) } else { key.sides(*teams) };
                 s.places.iter_mut().zip(teams).for_each(|(p, t)| p.team = t);
                 menu.map_opened(ui, Ok(s));
             }

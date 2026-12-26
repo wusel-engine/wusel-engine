@@ -1272,7 +1272,11 @@ impl Ui {
         if let Some(group) = self.glance.group_at(x, y) {
             return Some(UiEvent::SelectGroup(group));
         }
+        let view = crate::glance::view();
         if self.glance.click(x, y) {
+            if crate::glance::view() != view {
+                self.follow_stocks();
+            }
             return Some(UiEvent::Clicked);
         }
         if let Some(event) = self.news_click(x, y) {
@@ -1311,6 +1315,7 @@ impl Ui {
                 Some(Local::Corner { open }) => self.keep_view(open),
                 Some(Local::CloseView) => self.keep_view(false),
                 Some(Local::Reset { original }) => self.reset_below(original),
+                Some(Local::Turn { key: "stock_view", .. }) => self.turn_bar(),
                 Some(Local::Turn { key, to }) => crate::options::choose([(key, to)]),
                 Some(Local::Take(line)) => self.take_line(line),
                 Some(Local::SwitchLook) => return Some(UiEvent::SwitchLook),

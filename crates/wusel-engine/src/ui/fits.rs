@@ -559,7 +559,7 @@ fn boxes_below_fewer_pages() {
     TRIED.set(true);
     KEPT.take();
     // (nothing below the panel)
-    crate::options::EVERY.set(Some(2));
+    crate::options::EVERY.set(Some(crate::glance::NOTHING));
     ui.screen = (1920, 1080);
     let frame = |ui: &mut Ui| (0..2).for_each(|_| ui.update(&g, 1, &sound));
     let order = |ui: &Ui| ui.modern.below.placed.iter().map(|p| (p.part, p.folded)).collect::<Vec<_>>();

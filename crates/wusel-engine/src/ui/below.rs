@@ -2,13 +2,14 @@
 
 //! What stands below the side panel with fewer pages (option `modern_panel`), and the page where the
 //! player says so: boxes that can be there or not, in any order, open or folded up to a line with
-//! their name. Without that option two other ones say what is there (`side_block`, `second_view`),
+//! their name. Without that option two other ones say what is there (`stock_view`, `second_view`),
 //! and with it they do so until somebody has changed something on the page.
 
 use super::edges::WIDTH;
 use super::plate::Look;
 use super::signs::Sign;
 use super::{Extra, Local, Ui, tables};
+use crate::glance;
 use wusel_formats::guidat::Container;
 
 /// A box below the panel.
@@ -66,17 +67,17 @@ pub(crate) enum Do {
 }
 
 /// So high is a line with a name, on the page and below the panel.
-pub(super) const ROW: u16 = 21;
+pub(super) const ROW: u16 = 19;
 const FOLDED: i32 = 22;
 /// The first line of the page.
 const FIRST: u16 = 45;
 
-/// What is there as these two options have it: `side_block` and `second_view`.
-fn lines_of([block, view]: [i32; 2]) -> Vec<Line> {
+/// What is there as these two options have it: `stock_view` and `second_view`.
+fn lines_of([stocks, view]: [i32; 2]) -> Vec<Line> {
     let on = |part| match part {
-        Part::Numbers | Part::Groups => block == 1,
-        Part::Overview => block == 0,
-        Part::View => block != 1 && view == 0,
+        Part::Numbers | Part::Groups => stocks == glance::NUMBERS,
+        Part::Overview => matches!(stocks, glance::PANEL | glance::BOTH),
+        Part::View => stocks != glance::NUMBERS && view == 0,
     };
     let mut all: Vec<Line> = PARTS.iter().map(|&(part, _)| Line { part, on: on(part), folded: false }).collect();
     // (what is there comes first)
@@ -85,7 +86,33 @@ fn lines_of([block, view]: [i32; 2]) -> Vec<Line> {
 }
 
 fn options() -> [i32; 2] {
-    ["side_block", "second_view"].map(crate::options::value)
+    ["stock_view", "second_view"].map(crate::options::value)
+}
+
+/// What the option `stock_view` has to say for these boxes, and for the bar at the top right.
+fn stocks_of(bar: bool, lines: &[Line]) -> i32 {
+    let is = |part| lines.iter().any(|l| l.part == part && l.on);
+    match (bar, is(Part::Overview)) {
+        (true, true) => glance::BOTH,
+        (true, false) => glance::CORNER,
+        (false, _) if is(Part::Numbers) => glance::NUMBERS,
+        (false, true) => glance::PANEL,
+        (false, false) => glance::NOTHING,
+    }
+}
+
+/// The boxes when that option has been changed: the one it means comes first, the others stay.
+fn with_stocks(mut lines: Vec<Line>, stocks: i32) -> Vec<Line> {
+    for l in &mut lines {
+        match l.part {
+            Part::Numbers => l.on = stocks == glance::NUMBERS,
+            Part::Overview => l.on = matches!(stocks, glance::PANEL | glance::BOTH),
+            _ => continue,
+        }
+        l.folded &= !l.on;
+    }
+    lines.sort_by_key(|l| !(l.on && matches!(l.part, Part::Numbers | Part::Overview)));
+    lines
 }
 
 /// Those two options want this box below the panel.
@@ -96,9 +123,9 @@ pub(super) fn is_asked(part: Part) -> bool {
 /// For the settings: what the options were, and then every box, `-` before those that are not there
 /// and `.` before those that are folded up.
 /// `corner`: the second view is over the land.
-fn written([block, view]: [i32; 2], lines: &[Line], corner: bool) -> String {
+fn written([stocks, view]: [i32; 2], lines: &[Line], corner: bool) -> String {
     let name = |part| PARTS.iter().find(|p| p.0 == part).map_or("", |p| p.1);
-    let mut out = format!("{block}{view}");
+    let mut out = format!("{stocks}{view}");
     for l in lines {
         out += &format!(",{}{}{}", if l.on { "" } else { "-" }, if l.folded { "." } else { "" }, name(l.part));
     }
@@ -231,6 +258,34 @@ impl Ui {
         self.modern.below.lines = lines;
     }
 
+    /// The same, and the option for the stocks says it, too: the bar and the boxes agree.
+    fn keep_stocks(&mut self, bar: bool, lines: Vec<Line>) {
+        let stocks = stocks_of(bar, &lines);
+        // (the tests share their options)
+        if stocks != glance::view() && crate::options::may_open_settings() && !cfg!(test) {
+            crate::options::choose([("stock_view", stocks)]);
+        }
+        self.keep_below(lines);
+    }
+
+    /// The bar at the top right comes instead of the boxes with the same, or goes.
+    pub(super) fn turn_bar(&mut self) {
+        let bar = !glance::bar();
+        let mut lines = self.modern.below.lines.clone();
+        if bar {
+            lines = with_stocks(lines, glance::CORNER);
+        }
+        self.keep_stocks(bar, lines);
+    }
+
+    /// The option for the stocks was changed at the bar or in its list.
+    pub(super) fn follow_stocks(&mut self) {
+        if self.is_modern() {
+            self.keep_below(with_stocks(self.modern.below.lines.clone(), glance::view()));
+        }
+        self.tell_room_below();
+    }
+
     /// This box is wanted, open or folded up.
     pub(super) fn wants(&self, part: Part) -> bool {
         self.modern.below.lines.iter().any(|l| l.part == part && l.on)
@@ -286,7 +341,7 @@ impl Ui {
     }
 
     /// Where the pages of the panel end.
-    fn pages_end(&self) -> i32 {
+    pub(super) fn pages_end(&self) -> i32 {
         let pages = self.open.iter().filter_map(|d| self.container(d.container)).filter(|c| matches!(c.slot, 0 | 2 | 6));
         pages.map(|c| i32::from(c.y) + i32::from(c.height)).max().unwrap_or(600)
     }
@@ -329,7 +384,7 @@ impl Ui {
                 Part::View => tr!("opt-second-view-desc"),
             };
             let of = |what| Local::Below(l.part, what);
-            let place = |left: f32, wide: f32| [x + left, top, wide, 20.0];
+            let place = |left: f32, wide: f32| [x + left, top, wide, f32::from(ROW - 1)];
             self.extras.push(Extra { look: Look::Switch, on: l.on, tip: Some(tip), ..Extra::local(place(0.0, 134.0), l.part.name(), of(Do::Turn)) });
             let (sign, tip) = if l.folded { (Sign::Folded, tr!("ui-below-open")) } else { (Sign::Down, tr!("ui-below-fold")) };
             self.extras.push(Extra { look: Look::Sign(sign), off: !l.on, tip: Some(tip), ..Extra::local(place(135.0, 19.0), "", of(Do::Fold)) });
@@ -344,9 +399,16 @@ impl Ui {
         match what {
             Do::Turn => {
                 l.on = !l.on;
-                if part == Part::View && l.on {
+                let on = l.on;
+                if part == Part::View && on {
                     // (there is one)
                     (self.modern.below.corner, self.modern.below.looks) = (false, false);
+                }
+                if matches!(part, Part::Numbers | Part::Overview) {
+                    // (numbers of one's own are in the bar or in the box)
+                    self.keep_stocks(glance::bar() && !(part == Part::Numbers && on), lines);
+                    self.tell_room_below();
+                    return;
                 }
             }
             Do::Fold => l.folded = !l.folded,
@@ -393,11 +455,11 @@ impl Ui {
     pub(super) fn reset_below(&mut self, original: bool) {
         let of = |key: &str| crate::options::find(key).map_or(0, |o| o.presets[if original { crate::options::VANILLA } else { crate::options::RECOMMENDED }]);
         (self.modern.below.corner, self.modern.below.looks) = (false, false);
-        self.keep_below(lines_of(["side_block", "second_view"].map(of)));
         // (the tests share their options)
         if crate::options::may_open_settings() && !cfg!(test) {
-            crate::options::choose(["clock", "menu_names"].map(|key| (key, of(key))));
+            crate::options::choose(["stock_view", "second_view", "clock", "menu_names"].map(|key| (key, of(key))));
         }
+        self.keep_below(lines_of(["stock_view", "second_view"].map(of)));
     }
 }
 
@@ -416,21 +478,23 @@ mod tests {
         let on = |now| lines_of(now).into_iter().filter(|l| l.on).map(|l| l.part).collect::<Vec<_>>();
         assert_eq!(on([0, 0]), [Part::Overview, Part::View]);
         assert_eq!(on([0, 1]), [Part::Overview]);
-        assert_eq!(on([1, 0]), [Part::Numbers, Part::Groups]);
-        assert_eq!(on([2, 0]), [Part::View]);
-        assert!(on([2, 1]).is_empty());
-        let mut mine = lines_of([2, 1]);
+        assert_eq!(on([1, 0]), [Part::View]);
+        assert_eq!(on([2, 0]), [Part::Overview, Part::View]);
+        assert_eq!(on([3, 0]), [Part::View]);
+        assert_eq!(on([4, 0]), [Part::Numbers, Part::Groups]);
+        assert!(on([3, 1]).is_empty());
+        let mut mine = lines_of([3, 1]);
         mine.swap(0, 3);
         (mine[0].on, mine[2].on, mine[2].folded, mine[3].folded) = (true, true, true, true);
         for corner in [false, true] {
-            let kept = written([2, 1], &mine, corner);
-            assert_eq!(read(&kept, [2, 1]), Some((mine.clone(), corner)));
+            let kept = written([3, 1], &mine, corner);
+            assert_eq!(read(&kept, [3, 1]), Some((mine.clone(), corner)));
         }
-        let kept = written([2, 1], &mine, true);
-        assert_eq!(read(&kept, [2, 0]), None);
-        assert_eq!(read("", [2, 1]), None);
+        let kept = written([3, 1], &mine, true);
+        assert_eq!(read(&kept, [3, 0]), None);
+        assert_eq!(read("", [3, 1]), None);
         // (by hand, or from another version)
-        let (odd, corner) = read("21,overview,what,-overview,.view", [2, 1]).unwrap();
+        let (odd, corner) = read("31,overview,what,-overview,.view", [3, 1]).unwrap();
         assert!(!corner);
         assert_eq!(odd.iter().map(|l| (l.part, l.on, l.folded)).collect::<Vec<_>>(), [
             (Part::Overview, true, false),
@@ -438,6 +502,26 @@ mod tests {
             (Part::Numbers, false, false),
             (Part::Groups, false, false)
         ]);
+    }
+
+    /// The bar and the boxes show the same only if somebody wants both.
+    #[test]
+    fn the_bar_and_the_boxes_agree() {
+        for stocks in [glance::PANEL, glance::CORNER, glance::BOTH, glance::NOTHING, glance::NUMBERS] {
+            let bar = matches!(stocks, glance::CORNER | glance::BOTH);
+            assert_eq!(stocks_of(bar, &lines_of([stocks, 0])), stocks);
+            for before in 0..=4 {
+                let lines = with_stocks(lines_of([before, 0]), stocks);
+                assert_eq!(stocks_of(bar, &lines), stocks, "{before}: {lines:?}");
+                let is = |part| lines.iter().any(|l| l.part == part && l.on);
+                assert!(is(Part::Groups) == (before == glance::NUMBERS) && is(Part::View) == (before != glance::NUMBERS), "{before}, {stocks}: {lines:?}");
+            }
+        }
+        // the box that comes back is the first one, and open
+        let mut lines = lines_of([glance::NOTHING, 0]);
+        lines.iter_mut().for_each(|l| l.folded = true);
+        let back = with_stocks(lines, glance::PANEL);
+        assert_eq!((back[0].part, back[0].on, back[0].folded), (Part::Overview, true, false));
     }
 
     /// One below the other within the room, and nothing that is in the way of what comes first.

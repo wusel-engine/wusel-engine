@@ -652,7 +652,7 @@ impl Scene {
                     let block = self.ui.has_number_block();
                     let script = &mut self.ui.script;
                     let clock = &mut script.clock;
-                    if clock.is_none_or(|c| c == 0) && crate::glance::on() && !block {
+                    if clock.is_none_or(|c| c == 0) && crate::glance::bar() && !block {
                         (*clock, script.clock_off) = (None, !script.clock_off);
                         // (or the other numbers would tell the time in its place)
                         self.ui.pulse_hidden = script.clock_off;

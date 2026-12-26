@@ -75,14 +75,17 @@ const PATIENCE: Duration = Duration::from_secs(180);
 
 /// The match that `play` has shown.
 impl On {
-    fn open(gpu: &Gpu, format: wgpu::TextureFormat, b: Begin) -> Result<On> {
+    fn open(gpu: &Gpu, format: wgpu::TextureFormat, mut b: Begin) -> Result<On> {
+        let loading = b.session.load();
         if table::wanted(&b.session, &b.seats) {
             let mut t = table::Play::new(gpu, format, b.session, b.texture_set, &b.title, b.seats)?;
             t.mission = b.mission.map(|m| (m.campaign, m.id));
             t.read_keys();
+            t.session.has_loaded(loading);
             return Ok(On::Table(Box::new(t)));
         }
-        let screen = Screen::open(gpu, format, b.session, b.texture_set, b.map.as_deref(), 1.0, &b.seats, false)?.named(&b.title);
+        let mut screen = Screen::open(gpu, format, b.session, b.texture_set, b.map.as_deref(), 1.0, &b.seats, false)?.named(&b.title);
+        screen.scene.session.has_loaded(loading);
         Ok(On::Scene(Box::new(screen)))
     }
 

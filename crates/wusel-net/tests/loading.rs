@@ -144,6 +144,11 @@ impl Two {
 #[test]
 fn everybody_waits_for_whoever_loads() {
     let mut two = Two::new();
+    // (the match has run ahead as far as it may, and whoever only stalls is waited for less long)
+    two.host.stall_detach = LONG / 2;
+    while two.host.can_tick() {
+        two.host.tick();
+    }
     let loading = two.guest.load();
     two.until("the host knows", Awake::Host, |t| t.host.loads().is_some());
     let tick = two.host.game.tick();
@@ -155,6 +160,10 @@ fn everybody_waits_for_whoever_loads() {
     });
     assert_eq!(two.host.game.tick(), tick, "nobody misses anything");
     two.guest.loaded(loading);
+    // (the first picture takes a moment, too)
+    two.guest.poll();
+    two.until("the host knows", Awake::Host, |t| t.host.loads().is_none());
+    two.run(Awake::Host, SILENCE / 5, |t| assert_eq!((t.host.lagging(), t.host.game.tick()), (vec![], tick)));
     two.go_on();
     assert!(!two.guest.host_lost);
     assert_eq!(two.guest.resyncs, 1, "it was never away");
