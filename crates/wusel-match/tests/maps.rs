@@ -477,6 +477,10 @@ fn the_first_mission_has_the_goods_of_the_original() {
         (Good::Sword, 147), (Good::ShieldRomans, 147), (Good::Fish, 19), (Good::Ham, 7), (Good::Meat, 18), (Good::Grain, 35),
         (Good::Flour, 9), (Good::Bread, 18),
     ];
+    const PEOPLE: [(Job, u32); 11] = [
+        (Job::Helper, 5), (Job::Private, 3), (Job::Planner, 1), (Job::Builder, 1), (Job::Woodcutter, 1), (Job::Carpenter, 1),
+        (Job::Stonemason, 1), (Job::Miner, 2), (Job::Fisher, 1), (Job::Metalworker, 1), (Job::Geologist, 2),
+    ];
     let world = map_or_world("s1:missions", 1);
     let data = MapData::open(GameId::S1, &world).unwrap();
     let begin = |preset: usize, goods: u8, difficulty: u8, guests: u32| {
@@ -498,8 +502,12 @@ fn the_first_mission_has_the_goods_of_the_original() {
         let g = m.s2().unwrap();
         let there = GOODS.map(|(good, _)| (good, g.goods_in_warehouses(0, good)));
         assert_eq!(there, GOODS, "{why}");
-        let people = [Job::Helper, Job::Private, Job::Miner, Job::Geologist].map(|j| g.people_in_warehouses(0, j));
-        assert_eq!(people, [6, 3, 2, 2], "{why}");
+        let people = Job::ALL.into_iter().map(|j| (j, g.people_in_warehouses(0, j))).filter(|p| p.1 > 0);
+        let mut people: Vec<_> = people.collect();
+        people.sort_by_key(|p| p.0 as usize);
+        let mut wanted = PEOPLE.to_vec();
+        wanted.sort_by_key(|p| p.0 as usize);
+        assert_eq!(people, wanted, "{why}");
         let level = |n: usize| g.players[n].first.map(|f| f.level);
         assert_eq!(level(0), Some(Level { supplies: 35, growth: 30 }), "{why}");
         assert_eq!(level(1), Some(Level { supplies: 5, growth: 30 }), "{why}");

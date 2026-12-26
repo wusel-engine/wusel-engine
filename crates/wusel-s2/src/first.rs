@@ -427,9 +427,9 @@ const SUPPLIES: [(Good, [u32; 5]); 26] = [
     (Good::Sword, [10, 30, 60, 100, 200]), (Good::ShieldRomans, [10, 30, 60, 100, 200]),
 ];
 
-/// The twenty settlers of a castle, one more who keeps the stores left out.
+/// The settlers of a castle: twenty with the one who keeps the stores, whom nobody sees or counts.
 const PEOPLE: [(Job, u32); 11] = [
-    (Job::Helper, 6),
+    (Job::Helper, 5),
     (Job::Private, 3),
     (Job::Metalworker, 1),
     (Job::Woodcutter, 1),
