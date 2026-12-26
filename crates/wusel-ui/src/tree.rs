@@ -397,6 +397,14 @@ impl Lay<'_> {
         if n.thumb { w.max(self.m.finger) } else { w }
     }
 
+    /// Lies over a chart and tells the numbers of a moment: it comes and goes, so nothing is measured or
+    /// moved for it.
+    fn is_over_chart(&self, i: usize) -> bool {
+        let it = &self.t.items[i];
+        let Some(up) = self.t.items.get(it.parent).filter(|_| it.node.plate == Some(Plate::Bubble)) else { return false };
+        matches!(up.node.kind, Kind::Stack) && up.kids.first().is_some_and(|k| *k != i && matches!(self.t.items[*k].node.kind, Kind::Chart(_)))
+    }
+
     fn limit_h(&self, i: usize, h: f32) -> f32 {
         let it = &self.t.items[i];
         let h = if it.node.most_h > 0.0 { h.min(self.m.px(it.node.most_h)) } else { h };
@@ -499,7 +507,8 @@ impl Lay<'_> {
         let gaps = self.gap(i) * kids.len().saturating_sub(1) as f32;
         match &self.t.items[i].node.kind {
             Kind::Row { .. } => kids.iter().map(|k| self.natural(*k)).sum::<f32>() + gaps,
-            Kind::Column | Kind::Stack | Kind::Scroll { .. } => kids.iter().map(|k| self.natural(*k)).fold(0.0, f32::max),
+            Kind::Stack => kids.iter().filter(|k| !self.is_over_chart(**k)).copied().collect::<Vec<_>>().into_iter().map(|k| self.natural(k)).fold(0.0, f32::max),
+            Kind::Column | Kind::Scroll { .. } => kids.iter().map(|k| self.natural(*k)).fold(0.0, f32::max),
             Kind::Grid { least, most, .. } | Kind::Flow { least, most } => {
                 let n = kids.len().min(*most).max(1) as f32;
                 m.px(*least) * n + self.gap(i) * (n - 1.0)
@@ -565,7 +574,8 @@ impl Lay<'_> {
                 kept.into_iter().map(|k| self.least(k)).sum::<f32>() + gaps
             }
             Kind::Scroll { across: true } => m.px(120.0),
-            Kind::Row { .. } | Kind::Column | Kind::Stack | Kind::Scroll { .. } => {
+            Kind::Stack => kids.iter().filter(|k| !self.is_over_chart(**k)).copied().collect::<Vec<_>>().into_iter().map(|k| self.least(k)).fold(0.0, f32::max),
+            Kind::Row { .. } | Kind::Column | Kind::Scroll { .. } => {
                 kids.iter().map(|k| self.least(*k)).fold(0.0, f32::max)
             }
             Kind::Grid { .. } | Kind::Flow { .. } => kids.iter().map(|k| self.least(*k)).fold(0.0, f32::max),
@@ -767,11 +777,9 @@ impl Lay<'_> {
             }
             Kind::Column => self.upright(i, w),
             Kind::Stack => {
-                // (a bubble over a chart comes and goes: nothing moves for it)
-                let chart = kids.first().is_some_and(|k| matches!(self.t.items[*k].node.kind, Kind::Chart(_)));
                 let mut h = 0.0f32;
                 for &k in kids.iter() {
-                    if chart && self.t.items[k].node.plate == Some(Plate::Bubble) {
+                    if self.is_over_chart(k) {
                         continue;
                     }
                     let kw = self.across(i, k, w);
@@ -972,7 +980,20 @@ impl Lay<'_> {
                     _ => None,
                 });
                 let looked = looked.map(|(c, x)| (parts::chart(&c, inner, self.m, self.fonts).area, x));
+                // (of several bubbles the first one that has room, or else the last)
+                let says: Vec<usize> = kids.iter().copied().filter(|k| self.is_over_chart(*k)).collect();
+                let has_room = |s: &mut Self, k: usize| {
+                    let w = s.natural(k);
+                    w <= inner.w + 0.5 && s.height(k, w) <= inner.h + 0.5
+                };
+                let shown = says.iter().copied().find(|k| has_room(self, *k)).or(says.last().copied());
+                for k in says {
+                    self.t.items[k].gone = Some(k) != shown;
+                }
                 for &k in kids.iter() {
+                    if self.t.items[k].gone {
+                        continue;
+                    }
                     let w = self.across(i, k, inner.w);
                     // `fill` means both ways; `Fit` is as large as needed
                     let w = if matches!(self.t.items[k].node.w, Len::Fit) { self.natural(k).min(inner.w) } else { w };

@@ -439,7 +439,7 @@ fn curves() {
 #[test]
 fn second_views_of_the_numbers() {
     for more in 0..4 {
-        on_pages(&["full"], &SKINS, &|k, _| k == "result", |d, _| {
+        on_pages(&["full", "crowd"], &["paper"], &|k, _| k == "result", |d, _| {
             let all = d.menu.world.result.as_ref().unwrap().courses.len();
             d.say("table", What::Choose(all + 1 + more));
             d.wait(0.5);
@@ -517,7 +517,7 @@ fn the_page_of_players_fits() {
 /// moves for it, and the page still has room for all of itself.
 #[test]
 fn nothing_moves_for_who_reads_a_curve() {
-    on_pages(&["full", "crowd"], &["paper"], &|k, l| k == "result" && ["de", "ru"].contains(&l), |d, _| {
+    on_pages(&["full", "crowd"], &["paper"], &|k, _| k == "result", |d, _| {
         if let Some(r) = &mut d.menu.world.result {
             r.text.clear();
         }

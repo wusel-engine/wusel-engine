@@ -155,7 +155,7 @@ fn peg(i: &Item) -> Node {
     held(i, word(i).plate(Plate::Button))
 }
 
-/// The same where even one of them hardly has room: a long name takes two lines.
+/// The same where it may have little room: a name too long for one line takes two.
 fn narrow_peg(i: &Item) -> Node {
     held(i, word_in(i, 2).plate(Plate::Button))
 }
