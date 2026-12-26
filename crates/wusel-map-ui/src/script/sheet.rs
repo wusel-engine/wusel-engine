@@ -210,10 +210,18 @@ impl Sheet {
 
     /// Where a word begins (or ends) from a place on.
     fn word(&self, at: usize, forth: bool) -> usize {
-        let step = |at: usize| if forth { self.after(at).map(|c| (c, at + c.len_utf8())) } else { self.before(at).map(|c| (c, at - c.len_utf8())) };
+        let step = |at: usize| {
+            if forth { self.after(at).map(|c| (c, at + c.len_utf8())) } else { self.before(at).map(|c| (c, at - c.len_utf8())) }
+        };
         let (mut at, mut kind) = (at, None);
         while let Some((c, next)) = step(at) {
-            let this = if c.is_whitespace() { 0 } else if is_letter(c) { 1 } else { 2 };
+            let this = if c.is_whitespace() {
+                0
+            } else if is_letter(c) {
+                1
+            } else {
+                2
+            };
             match kind {
                 // (what is empty before the word goes along)
                 None if this == 0 => {}
@@ -342,7 +350,9 @@ impl Sheet {
         if text == self.text {
             return;
         }
-        let same = |a: &mut dyn Iterator<Item = char>, b: &mut dyn Iterator<Item = char>| a.zip(b).take_while(|(a, b)| a == b).map(|(c, _)| c.len_utf8()).sum::<usize>();
+        let same = |a: &mut dyn Iterator<Item = char>, b: &mut dyn Iterator<Item = char>| {
+            a.zip(b).take_while(|(a, b)| a == b).map(|(c, _)| c.len_utf8()).sum::<usize>()
+        };
         let head = same(&mut self.text.chars(), &mut text.chars());
         let tail = same(&mut self.text[head..].chars().rev(), &mut text[head..].chars().rev());
         self.change(head..self.text.len() - tail, &text[head..text.len() - tail], false);
@@ -374,7 +384,9 @@ impl Sheet {
             return;
         }
         let mut above = (0..n).rev().map(|n| self.line(n)).filter(|l| !l.trim().is_empty());
-        let Some(wanted) = above.next().map(|l| if opens(l) { indent_of(l).len() } else { indent_of(l).len().saturating_sub(STEP) }) else { return };
+        let Some(wanted) = above.next().map(|l| if opens(l) { indent_of(l).len() } else { indent_of(l).len().saturating_sub(STEP) }) else {
+            return;
+        };
         if indent.len() > wanted {
             let start = self.line_at(n).start;
             let caret = self.caret - (indent.len() - wanted);
@@ -568,10 +580,11 @@ fn opens(line: &str) -> bool {
         return true;
     }
     // (a function whose names have just been closed)
-    line.ends_with(')') && line.rfind("function").is_some_and(|i| {
-        let rest = &line[i + 8..];
-        rest.matches('(').count() == rest.matches(')').count() && rest.find(')') == Some(rest.len() - 1)
-    })
+    line.ends_with(')')
+        && line.rfind("function").is_some_and(|i| {
+            let rest = &line[i + 8..];
+            rest.matches('(').count() == rest.matches(')').count() && rest.find(')') == Some(rest.len() - 1)
+        })
 }
 
 #[cfg(test)]
@@ -618,7 +631,8 @@ mod tests {
         s.go(Go::End, false);
         s.delete(true, false);
         assert_eq!(shown(&s), "wait|ü工b");
-        for (n, text) in ["wait|\nü工b", "wait|)\nü工b", "wait(|)\nü工b", "wait(5|)\nü工b", "wait(|)\nü工b"].into_iter().enumerate() {
+        for (n, text) in ["wait|\nü工b", "wait|)\nü工b", "wait(|)\nü工b", "wait(5|)\nü工b", "wait(|)\nü工b"].into_iter().enumerate()
+        {
             assert!(s.undo());
             assert_eq!(shown(&s), text, "{n}");
         }
@@ -638,7 +652,14 @@ mod tests {
         let mut s = sheet("a {|\n");
         typed(&mut s, "\nb = 1,\n}");
         assert_eq!(s.text(), "a {\n  b = 1,\n}\n");
-        for (line, is) in [("f(function() ", true), ("f(function() end)", false), ("x = f(a, function(a, b)", true), ("if a then return end", false), ("a = { -- x", true), ("-- then", false)] {
+        for (line, is) in [
+            ("f(function() ", true),
+            ("f(function() end)", false),
+            ("x = f(a, function(a, b)", true),
+            ("if a then return end", false),
+            ("a = { -- x", true),
+            ("-- then", false),
+        ] {
             assert_eq!(opens(line), is, "{line}");
         }
     }

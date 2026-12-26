@@ -151,7 +151,8 @@ impl Desk {
             1 => self.words.say("map-script-one-mistake"),
             n => self.words.fill("map-script-mistakes", &[("n", &n.to_string())]),
         };
-        let in_line = |n: u32, t: &str, words: &crate::words::Words| words.fill("map-script-line-says", &[("n", &n.to_string()), ("text", t)]);
+        let in_line =
+            |n: u32, t: &str, words: &crate::words::Words| words.fill("map-script-line-says", &[("n", &n.to_string()), ("text", t)]);
         let told: Vec<(wusel_ui::node::Id, String, bool)> =
             mistakes.iter().take(30).enumerate().map(|(n, m)| (id("mistake").at(n), in_line(m.0, &m.1, &self.words), m.2)).collect();
         for (n, m) in mistakes.iter().take(30).enumerate() {
@@ -159,7 +160,8 @@ impl Desk {
         }
         // (on a small screen one line has to do: the mistake here, the word here, any mistake)
         let here = mistakes.iter().find(|m| m.0 == line).map(|m| m.1.clone());
-        let one = here.or_else(|| help.as_ref().map(|h| if h.says.is_empty() { h.title.clone() } else { format!("{}: {}", h.title, h.says) }));
+        let one =
+            here.or_else(|| help.as_ref().map(|h| if h.says.is_empty() { h.title.clone() } else { format!("{}: {}", h.title, h.says) }));
         let one = one.or_else(|| told.first().map(|t| t.1.clone())).unwrap_or_else(|| says.clone());
         self.does(TEXT, Do::ScriptPoint);
         let lines = Rc::new(lines);
@@ -483,7 +485,11 @@ impl Desk {
         let line = w.text.line(n).trim_start().to_string();
         let title = self.words.fill("map-script-line-n", &[("n", &(n + 1).to_string())]);
         let hint = self.words.say("map-type-here");
-        let field = self.entry("script-line-text", Do::ScriptWrite, wusel_ui::page::Value::Text { text: line.into(), hint: hint.into(), most: 400 });
+        let field = self.entry(
+            "script-line-text",
+            Do::ScriptWrite,
+            wusel_ui::page::Value::Text { text: line.into(), hint: hint.into(), most: 400 },
+        );
         let acts = vec![
             self.small_item("script-line-before", Sign::Up, Do::ScriptStep(-1)),
             self.small_item("script-line-next", Sign::Down, Do::ScriptStep(1)),

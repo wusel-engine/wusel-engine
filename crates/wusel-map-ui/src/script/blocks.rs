@@ -129,7 +129,17 @@ pub(crate) struct Draft {
 
 impl Default for Draft {
     fn default() -> Self {
-        Draft { form: Form::Count, who: "player(1)".into(), what: "soldiers".into(), area: None, sign: 0, number: 10, text: String::new(), texts: Vec::new(), main: 0 }
+        Draft {
+            form: Form::Count,
+            who: "player(1)".into(),
+            what: "soldiers".into(),
+            area: None,
+            sign: 0,
+            number: 10,
+            text: String::new(),
+            texts: Vec::new(),
+            main: 0,
+        }
     }
 }
 
@@ -138,7 +148,14 @@ impl Draft {
     fn new(side: Side, words: &Words) -> Draft {
         match side {
             Side::When => Draft::default(),
-            Side::Does => Draft { form: Form::Say, who: "players".into(), what: "board".into(), number: 5, text: words.say("map-script-hello"), ..Draft::default() },
+            Side::Does => Draft {
+                form: Form::Say,
+                who: "players".into(),
+                what: "board".into(),
+                number: 5,
+                text: words.say("map-script-hello"),
+                ..Draft::default()
+            },
         }
     }
 
@@ -169,7 +186,9 @@ impl Draft {
         let (who, what, n) = (&self.who, quote(&self.what), self.number);
         let area = self.area.as_ref().map(|a| format!("area({})", quote(a)));
         match self.form {
-            Form::Count => format!("{{ {what}, {who}{}, \"{}\", {n} }}", area.map(|a| format!(", {a}")).unwrap_or_default(), SIGNS[self.sign]),
+            Form::Count => {
+                format!("{{ {what}, {who}{}, \"{}\", {n} }}", area.map(|a| format!(", {a}")).unwrap_or_default(), SIGNS[self.sign])
+            }
             Form::Time => format!("{{ \"time\", \"{}\", {n} }}", SIGNS[self.sign]),
             Form::Chance => format!("{{ \"chance\", {n} }}"),
             Form::Wait => format!("{{ \"wait\", {n} }}"),
@@ -178,7 +197,8 @@ impl Draft {
             Form::Forbid | Form::Allow => format!("{{ \"{}\", {who}, {what} }}", self.form.name()),
             Form::Say if self.texts.is_empty() => format!("{{ \"say\", {who}, {} }}", quote(&self.text)),
             Form::Say => {
-                let all = self.texts.iter().enumerate().map(|(n, (l, t))| (l.as_str(), if n == self.main { &self.text } else { t }.as_str()));
+                let all =
+                    self.texts.iter().enumerate().map(|(n, (l, t))| (l.as_str(), if n == self.main { &self.text } else { t }.as_str()));
                 format!("{{ \"say\", {who}, {} }}", in_languages(all))
             }
             Form::Win | Form::Lose => format!("{{ \"{}\", {who} }}", self.form.name()),
@@ -233,7 +253,9 @@ impl Draft {
                 _ => Draft { who: who(of)?, text: text(t)?, ..base },
             },
             (Form::Forbid | Form::Allow, [of, what]) => Draft { who: who(of)?, what: text(what)?, ..base },
-            (Form::Give | Form::Take | Form::Create, [of, what, n]) => Draft { who: who(of)?, what: text(what)?, number: whole(n)?, ..base },
+            (Form::Give | Form::Take | Form::Create, [of, what, n]) => {
+                Draft { who: who(of)?, what: text(what)?, number: whole(n)?, ..base }
+            }
             (Form::Create, [of, what, n, at]) => {
                 Draft { who: who(of)?, what: text(what)?, number: whole(n)?, area: Some(area(at, ".center")?), ..base }
             }
@@ -307,12 +329,15 @@ impl Desk {
         let text = self.words.fill("map-script-line-says", &[("n", &line.to_string()), ("text", why)]);
         let acts = vec![Item { rank: Rank::Main, ..self.item("script-mistake", Some(Sign::Brush), Do::ScriptLine(line)) }];
         let title = self.words.say("map-script-unread");
-        p.with("story", Body::Story { title: title.into(), text: text.into(), pic: None }).with("act", Body::Items(Items::new("rules", acts)))
+        p.with("story", Body::Story { title: title.into(), text: text.into(), pic: None })
+            .with("act", Body::Items(Items::new("rules", acts)))
     }
 
     fn told_rule(&self, b: &Block, source: &str) -> String {
         let say = |s: &Sentence, side| Draft::read(source, s, side).told(&self.words, |n| self.player_name(n));
-        let all = |l: &Option<wusel_match::script::blocks::List>, side| -> Vec<String> { l.iter().flat_map(|l| &l.all).map(|s| say(s, side)).collect() };
+        let all = |l: &Option<wusel_match::script::blocks::List>, side| -> Vec<String> {
+            l.iter().flat_map(|l| &l.all).map(|s| say(s, side)).collect()
+        };
         let mut when = all(&b.when, Side::When);
         if let Some(on) = &b.on {
             when.insert(0, self.event_said(on.event_name()));
@@ -366,7 +391,8 @@ impl Desk {
     }
 
     pub(super) fn rule_page(&mut self, n: usize) -> Page {
-        let p = Page::new("rule", "script", &self.words.fill("map-script-rule-n", &[("n", &(n + 1).to_string())])).back(&self.words.say("map-back"));
+        let p = Page::new("rule", "script", &self.words.fill("map-script-rule-n", &[("n", &(n + 1).to_string())]))
+            .back(&self.words.say("map-back"));
         let Some(w) = &self.writing else { return p };
         let source = w.text.text().to_string();
         let blocks = match Blocks::read(&source) {
@@ -389,7 +415,8 @@ impl Desk {
             let list = if side == Side::When { &b.when } else { &b.does };
             for (i, s) in list.iter().flat_map(|l| &l.all).enumerate() {
                 let told = begun_large(&Draft::read(&source, s, side).told(&self.words, |n| self.player_name(n)));
-                let id = self.does(&format!("sentence:{}:{i}", usize::from(side == Side::Does)), Do::Sentence { rule: n, side, n: Some(i) });
+                let id =
+                    self.does(&format!("sentence:{}:{i}", usize::from(side == Side::Does)), Do::Sentence { rule: n, side, n: Some(i) });
                 lines.push(Entry::new(id, &told, &self.words.say("map-script-sentence-help"), Value::Press("".into())));
             }
             let key = if side == Side::When { "script-more-when" } else { "script-more-does" };
@@ -466,7 +493,8 @@ impl Desk {
                 Form::Chance => "script-percent",
                 _ => "script-number",
             };
-            let v = Value::Slider { v: d.number as f32, from: from as f32, to: to.max(d.number) as f32, step: step as f32, unit: " ".into() };
+            let v =
+                Value::Slider { v: d.number as f32, from: from as f32, to: to.max(d.number) as f32, step: step as f32, unit: " ".into() };
             lines.push(self.entry(key, Do::Draft("number"), v));
         }
         match d.form {
@@ -521,7 +549,12 @@ impl Desk {
         let p = Page::new("script events", "script", &self.words.say("map-script-on")).back(&self.words.say("map-back"));
         let mut lines = Vec::new();
         let id = self.does("event:0", Do::RuleOn(rule, None));
-        lines.push(Entry::new(id, &self.words.say("map-script-each-second"), &self.words.say("map-script-each-second-help"), Value::Press("".into())));
+        lines.push(Entry::new(
+            id,
+            &self.words.say("map-script-each-second"),
+            &self.words.say("map-script-each-second-help"),
+            Value::Press("".into()),
+        ));
         for (n, e) in EventKind::ALL.iter().enumerate() {
             let id = self.does(&format!("event:{}", n + 1), Do::RuleOn(rule, Some(*e)));
             let help = e.says_in(self.words.language()).replace('`', "");
@@ -545,7 +578,9 @@ impl Desk {
         let n = w.rules().map_or(0, |b| b.blocks.len());
         let name = quote(&self.words.fill("map-script-rule-n", &[("n", &(n + 1).to_string())]));
         let says = quote(&self.words.say("map-script-hello"));
-        let rule = format!("rule{{\n  name = {name},\n  when = {{\n    {{ \"time\", \">\", 1 }},\n  }},\n  does = {{\n    {{ \"say\", players, {says} }},\n  }},\n  times = 1,\n}}");
+        let rule = format!(
+            "rule{{\n  name = {name},\n  when = {{\n    {{ \"time\", \">\", 1 }},\n  }},\n  does = {{\n    {{ \"say\", players, {says} }},\n  }},\n  times = 1,\n}}"
+        );
         let new = with_new(w.text.text(), &rule);
         self.change_script(|t| t.become_text(&new));
         self.show(Sheet::Script(View::Rule(n)));
@@ -689,10 +724,16 @@ mod tests {
         let b = &blocks.blocks[0];
         let read = |side| -> Vec<Draft> {
             let list = if side == Side::When { &b.when } else { &b.does };
-            list.as_ref().unwrap().all.iter().map(|s| (Draft::read(RULE, s, side), &RULE[s.at.clone()])).map(|(d, code)| {
-                assert_eq!(d.code(), code);
-                d
-            }).collect()
+            list.as_ref()
+                .unwrap()
+                .all
+                .iter()
+                .map(|s| (Draft::read(RULE, s, side), &RULE[s.at.clone()]))
+                .map(|(d, code)| {
+                    assert_eq!(d.code(), code);
+                    d
+                })
+                .collect()
         };
         use Form::*;
         assert_eq!(read(Side::When).iter().map(|d| d.form).collect::<Vec<_>>(), [Count, Time, Chance, Code, Code, Count]);

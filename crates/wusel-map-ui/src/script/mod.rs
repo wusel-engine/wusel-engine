@@ -35,9 +35,17 @@ pub(crate) enum View {
     /// One rule.
     Rule(usize),
     /// One sentence of it; `None`: a new one.
-    Sentence { rule: usize, side: Side, n: Option<usize> },
+    Sentence {
+        rule: usize,
+        side: Side,
+        n: Option<usize>,
+    },
     /// The words it can be about.
-    Words { rule: usize, side: Side, n: Option<usize> },
+    Words {
+        rule: usize,
+        side: Side,
+        n: Option<usize>,
+    },
     /// What a rule can wait for.
     Events(usize),
     /// Everything it says, by language.
