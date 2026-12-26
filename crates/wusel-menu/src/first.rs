@@ -6,7 +6,7 @@
 //! tiles beside each other, below them what is to be said about one of them
 //! and what can be done, as buttons for a thumb.
 
-use crate::usual::{button, held};
+use crate::usual::{button, held, standing};
 use wusel_ui::{
     draw::Pic,
     node::*,
@@ -171,6 +171,10 @@ pub fn arrange(page: &Page, room: &Room, skin: &dyn Skin) -> Node {
     // (and mist reaches beyond it)
     let high = if open { 880.0 } else { 1000.0 };
     let all = column(kids).gap(gap).fill().most(theme.page_width.min(1500.0), high).plate(Plate::Panel);
+    // (as every page of a look that leaves a part of the window free)
+    if let Some(at) = theme.stand(room) {
+        return standing(at, all);
+    }
     let (x, y) = if low { (8.0, 6.0) } else { (24.0, 20.0) };
     column(vec![all]).align(Align::Center, Align::Center).fill().pad(x, y)
 }

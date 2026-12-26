@@ -13,6 +13,7 @@ use crate::{
     draw::{CLEAR, Color, WHITE},
     geom::Sides,
     node::Node,
+    screen::Room,
 };
 use wusel_input::draw::Image;
 
@@ -442,6 +443,11 @@ pub struct Theme {
     pub panels: bool,
     /// … and long lists of settings become no wider than this.
     pub page_width: f32,
+    /// So large a part of a wide window stays free at the left of a page, for what is behind it
+    /// (0: a page stands in the middle) …
+    pub page_free: f32,
+    /// … and then a page is no wider than this.
+    pub page_most: f32,
     /// Dark or light button pictures.
     pub dark_hints: bool,
     /// Show the "confirm" button on the focused thing itself.
@@ -614,6 +620,8 @@ impl Default for Theme {
             go: "slide".into(),
             panels: true,
             page_width: 1500.0,
+            page_free: 0.0,
+            page_most: 1500.0,
             dark_hints: true,
             confirm_badge: false,
             target: 64.0,
@@ -732,7 +740,29 @@ impl Look {
     }
 }
 
+/// Beside a board that leaves a part of the window free, in units: to the right of it, …
+const BESIDE: f32 = 36.0;
+/// … the least that is worth seeing at its left, …
+const SEEN: f32 = 300.0;
+/// … and what everything on it needs.
+const NEEDED: f32 = 1290.0;
+
 impl Theme {
+    /// Where the board of a page stands in a window that has room for what is behind it, too
+    /// ([`page_free`](Self::page_free)): how far from the left, and how wide. `None`: it takes what
+    /// there is, as on everything small or in somebody's hands.
+    pub fn stand(&self, room: &Room) -> Option<(f32, f32)> {
+        // (of the whole screen: the page and the help below it have to agree)
+        if self.page_free <= 0.0 || room.screen.h < if room.touch { 1130.0 } else { 900.0 } {
+            return None;
+        }
+        let free = room.w * self.page_free;
+        let wide = (room.w - free - BESIDE).min(self.page_most * room.fine).max(NEEDED);
+        let left = room.w - BESIDE - wide;
+        // (in a very wide window what is left over lies at both sides: nobody turns the head for a page)
+        (left >= SEEN).then(|| (left.min(free) + (left - free).max(0.0) / 2.0, wide))
+    }
+
     pub fn look(&self, s: Plate) -> &Look {
         &self.looks[s as usize]
     }
@@ -857,6 +887,8 @@ impl Theme {
         f("go", F::Word(&mut self.go));
         f("panels", F::Flag(&mut self.panels));
         f("page_width", F::Num(&mut self.page_width));
+        f("page_free", F::Num(&mut self.page_free));
+        f("page_most", F::Num(&mut self.page_most));
         f("dark_hints", F::Flag(&mut self.dark_hints));
         f("confirm_badge", F::Flag(&mut self.confirm_badge));
         f("target", F::Num(&mut self.target));
@@ -1002,6 +1034,24 @@ pub(crate) fn color(s: &str) -> Option<Color> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Of a wide window a part stays free, of a small one nothing, and the board never leaves it.
+    #[test]
+    fn a_board_leaves_a_part_of_a_wide_window_free() {
+        let mut t = Theme::default();
+        let room = |w: f32, h: f32, touch: bool| Room { w, h, touch, finger: 0.0, fine: 1.0, screen: crate::geom::Rect::new(0.0, 0.0, w, h) };
+        assert_eq!(t.stand(&room(1920.0, 1080.0, false)), None);
+        t.read("page_free = 0.28\npage_most = 1480").unwrap();
+        let (left, wide) = t.stand(&room(1920.0, 1080.0, false)).unwrap();
+        assert!((537.0..539.0).contains(&left) && (1345.0..1348.0).contains(&wide), "{left} {wide}");
+        for (w, h) in [(1728.0, 1080.0), (2560.0, 1080.0), (3840.0, 1080.0), (5120.0, 1440.0)] {
+            let (left, wide) = t.stand(&room(w, h, false)).unwrap();
+            assert!(left >= SEEN && (NEEDED..=1480.0).contains(&wide) && left + wide <= w - BESIDE + 0.1, "{w} x {h}: {left} {wide}");
+        }
+        for (w, h, touch) in [(1500.0, 1080.0, false), (1920.0, 800.0, false), (1920.0, 1080.0, true), (1080.0, 1920.0, false)] {
+            assert_eq!(t.stand(&room(w, h, touch)), None, "{w} x {h}");
+        }
+    }
 
     #[test]
     fn a_theme_survives_its_file() {

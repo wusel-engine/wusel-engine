@@ -7,7 +7,7 @@ use crate::{
     draw::{Behind, Cmd, Color, List, Pic, State, WHITE, faded, mixed},
     files::{self, Large},
     focus,
-    geom::{DIRS, Dir, Rect},
+    geom::{DIRS, Dir, Rect, Sides},
     node::*,
     packed::Picture,
     page::{BACK, Body, EMPTY, Page, Rank, Told},
@@ -1098,12 +1098,24 @@ impl Ui {
         area
     }
 
-    /// Always equally wide, whatever stands in it.
-    fn strip(told: &Told, lines: u16, room: &Room) -> Node {
+    /// Where the board of this page stands, if the look leaves a part of the window free beside it.
+    fn stand(&self, l: usize, room: &Room) -> Option<(f32, f32)> {
+        let own = matches!(&self.layers[l].source, Source::Page(p) if &*p.kind == "start");
+        if own { None } else { self.th.stand(room) }
+    }
+
+    /// Always equally wide, whatever stands in it: as the board above it (`stand`), if that has a
+    /// place of its own.
+    fn strip(told: &Told, lines: u16, room: &Room, stand: Option<(f32, f32)>) -> Node {
         let low = room.h < LOW;
         let more = Node::new(Kind::More { word: told.word.clone(), mouse: told.mouse.clone(), touch: told.touch.clone() });
         let all = row(vec![explain(lines).wide(), more.own(Align::Center)]).gap(30.0).pad(10.0, 0.0).plate(Plate::Bubble);
         let edge = if low { 2.0 } else { 8.0 };
+        if let Some((left, wide)) = stand {
+            let mut n = column(vec![all.width(Len::Units(wide))]).align(Align::Start, Align::Start).wide();
+            n.pad = Sides { left, top: edge, right: 0.0, bottom: edge };
+            return n;
+        }
         column(vec![all.width(Len::Units((room.w - 32.0).min(1720.0))).own(Align::Center)]).pad(16.0, edge).wide()
     }
 
@@ -1126,8 +1138,9 @@ impl Ui {
         let (area, room) = (self.m.area, self.room());
         // (not one line here and two on the next part of the page, unless every line counts)
         let mut n = if room.h < LOW { 1 } else { 2 };
+        let stand = self.stand(l, &room);
         loop {
-            let mut tree = Tree::new(Self::strip(&told, n, &room));
+            let mut tree = Tree::new(Self::strip(&told, n, &room, stand));
             let mut lay = Lay { t: &mut tree, fonts: &mut self.fonts, th: &self.th, m: &self.m };
             let high = lay.wanted((area.w, area.h)).1;
             lay.run(Rect::new(0.0, 0.0, area.w, high));
@@ -1149,7 +1162,7 @@ impl Ui {
         (node.w, node.h) = (Len::Fill(1.0), Len::Fill(1.0));
         let (lines, high) = self.layers[l].foot;
         let room = self.room();
-        let mut strip = Self::strip(told, lines, &room);
+        let mut strip = Self::strip(told, lines, &room, self.stand(l, &room));
         let high = high / self.m.k;
         let ground = if self.special.is_none() { self.skin.ground(&Room { h: room.h - high, ..room }, high) } else { None };
         if let Some(n) = ground {

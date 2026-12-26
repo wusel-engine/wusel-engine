@@ -369,6 +369,27 @@ fn pick(k: &Pick) -> Node {
     if k.name.is_empty() { control } else { column(vec![note(&k.name), control]).gap(2.0) }
 }
 
+/// The same as one of the lines of settings: the name at the left, what is chosen at the right.
+fn pick_line(k: &Pick) -> Node {
+    let value = Value::Choice { names: k.names.clone(), at: k.at };
+    let mut n = skin::entry(&Entry::new(k.id, &k.name, &k.help, value));
+    if let Some(control) = n.kids.last_mut() {
+        control.key = k.key;
+    }
+    n
+}
+
+/// Lines of settings in a column that is not wide: a choice there takes less, so that it still
+/// stands beside its name.
+fn beside_names(mut n: Node) -> Node {
+    if n.plate == Some(Plate::Row) && n.holds {
+        n.kids.iter_mut().filter(|k| matches!(k.kind, Kind::Choice { .. })).for_each(|k| k.least_w = k.least_w.min(270.0));
+        return n;
+    }
+    n.kids = n.kids.into_iter().map(beside_names).collect();
+    n
+}
+
 /// What a button says that opens a part of the page: what is in there.
 fn contents(b: &Body) -> String {
     let some = |names: Vec<Rc<str>>| {
@@ -483,13 +504,17 @@ fn arranged(page: &Page, room: &Room, theme: &Theme, apart: Option<&mut Option<N
         _ => {}
     }
     let mut parts = Parts(page.parts.iter().collect());
+    // (some looks leave a part of a wide window free, for the room behind the page)
+    let stand = if is_inside(page) || !theme.panels { None } else { theme.stand(room) };
+    let of_board = stand.map(|(_, w)| Room { w, ..*room });
+    let room = of_board.as_ref().unwrap_or(room);
     let wide = room.w >= 1250.0 && room.h >= 640.0;
     let quiet = !page.parts.iter().any(|p| ["list", "main", "people"].contains(&p.slot));
     // (these reckon with every unit: what the frame around a page takes is not theirs)
     let look = theme.look(Plate::Panel);
     let within = match is_inside(page) {
         false => {
-            let (x, y) = margin(page, room, theme);
+            let (x, y) = if stand.is_some() { (0.0, STANDS) } else { margin(page, room, theme) };
             let rim = if theme.panels { (look.pad_x, look.pad_y) } else { (0.0, 0.0) };
             let w = (room.w - 2.0 * x).min(theme.page_width * room.fine) - 2.0 * rim.0;
             Room { w, h: room.h - 2.0 * (y + rim.1), ..*room }
@@ -502,9 +527,17 @@ fn arranged(page: &Page, room: &Room, theme: &Theme, apart: Option<&mut Option<N
         "briefing" => journey::briefing(page, &mut parts, &within, theme),
         _ => None,
     };
+    if let (Some(at), "free") = (stand, &*page.kind) {
+        return standing(at, boards(page, &mut parts, room, theme));
+    }
     let body = match &*page.kind {
         _ if roomy.is_some() => roomy.unwrap_or_default(),
-        _ if quiet && &*page.kind != "free" => alone(page, &mut parts, room),
+        _ if quiet && stand.is_some() => {
+            // (what is only told needs no board down to the floor)
+            let all = column(alone(page, &mut parts, room, true)).gap(16.0).wide().plate(Plate::Panel);
+            return standing(stand.unwrap_or_default(), all.most(0.0, room.h - 2.0 * STANDS));
+        }
+        _ if quiet && &*page.kind != "free" => alone(page, &mut parts, room, false),
         // a table and all rules next to each other need more
         "free" if wide && room.w >= 1450.0 => lobby(page, &mut parts, room),
         _ if wide && &*page.kind != "free" => broad(page, &mut parts, room, apart),
@@ -517,12 +550,25 @@ fn arranged(page: &Page, room: &Room, theme: &Theme, apart: Option<&mut Option<N
     };
     let all = column(body).gap(gap).fill();
     let mut all = if theme.panels { all.plate(Plate::Panel) } else { all };
+    if let Some(at) = stand {
+        return standing(at, all);
+    }
     if fills(page, room, theme) {
         // (what is behind the page is not to be seen, and its edge is that of the screen)
         all.pad = Sides::of(look.pad_x.min(14.0) - look.pad_x, look.pad_y.min(12.0) - look.pad_y);
     }
     let (x, y) = margin(page, room, theme);
     column(vec![all.most(theme.page_width * room.fine, 0.0)]).align(Align::Center, Align::Start).fill().pad(x, y)
+}
+
+/// Above and below a board that stands beside what is to be seen of the room.
+const STANDS: f32 = 16.0;
+
+/// A board there: so far from the left, and so wide.
+pub(crate) fn standing((left, wide): (f32, f32), board: Node) -> Node {
+    let mut n = column(vec![board.width(Len::Units(wide))]).align(Align::Start, Align::Start).fill();
+    n.pad = Sides { left, top: STANDS, right: 0.0, bottom: STANDS };
+    n
 }
 
 /// On a small screen a page with a frame of its own takes all of it: every line counts there.
@@ -600,6 +646,8 @@ fn aside(p: &Part, room: &Room, low: bool) -> Node {
             column(l.items.iter().enumerate().map(|(n, i)| line(i, l.chosen == Some(n))).collect()).gap(6.0)
         }
         Body::Items(l) => buttons(l, low),
+        // (who may join stands above the rules, and looks like them)
+        Body::Pick(k) if p.slot == "open" && !k.name.is_empty() => pick_line(k),
         Body::Pick(k) => pick(&Pick { tabs: false, ..k.clone() }),
         Body::Options(o) => column(o.iter().map(skin::entry).collect()).gap(6.0),
         // (the first line about it stays in sight below it)
@@ -638,7 +686,8 @@ fn heading(page: &Page, right: Vec<Node>) -> Option<Node> {
 }
 
 /// A page that only says something: in the middle, with its buttons below.
-fn alone(page: &Page, parts: &mut Parts, room: &Room) -> Vec<Node> {
+/// `fit`: no higher than that needs.
+fn alone(page: &Page, parts: &mut Parts, room: &Room, fit: bool) -> Vec<Node> {
     let low = room.h < 820.0;
     let act = parts.take("act");
     let help = parts.take("help");
@@ -659,8 +708,8 @@ fn alone(page: &Page, parts: &mut Parts, room: &Room) -> Vec<Node> {
     let middle = column(kids).gap(16.0);
     let mut out: Vec<Node> = heading(page, Vec::new()).into_iter().collect();
     out.extend(tabs);
-    let body = column(vec![scroll(page.id.at(2), middle)]).fill().most(1000.0, 0.0).own(Align::Center);
-    out.push(body);
+    let body = scroll(page.id.at(2), middle);
+    out.push(if fit { body.height(Len::Fit).wide().most(1000.0, 0.0) } else { column(vec![body]).fill().most(1000.0, 0.0).own(Align::Center) });
     let mut foot = Vec::new();
     if let (Some(h), false) = (help, low) {
         foot.push(skin::part(&h.body, room));
@@ -940,6 +989,48 @@ fn lobby(page: &Page, parts: &mut Parts, room: &Room) -> Vec<Node> {
         out.push(foot.gap(28.0));
     }
     out
+}
+
+/// The same on two boards, for a look that leaves a part of the window free: who plays, and what is
+/// played. Each is as high as what is on it, and below them one sees the room. (Help stands beside
+/// what it is about: a line for it would be one more empty place.)
+fn boards(page: &Page, parts: &mut Parts, room: &Room, theme: &Theme) -> Node {
+    let high = room.h - 2.0 * STANDS;
+    let rim = 2.0 * theme.look(Plate::Panel).pad_y;
+    let door = parts.take("door").map(|p| if let Body::Items(l) = &p.body { l.items.iter().map(|i| button(i, true)).collect() } else { Vec::new() });
+    parts.take("help");
+    let mut left: Vec<Node> = heading(page, skin::hints(page).into_iter().collect()).into_iter().collect();
+    // (beside a long name there is no room for the code and the address)
+    left.extend(door.map(|all: Vec<Node>| turning(all).gap(12.0)));
+    let chat = parts.take("chat");
+    let say = parts.take("say");
+    if let Some(p) = parts.take("people") {
+        left.push(match &p.body {
+            // (all of them, or as many as there is room for: the rest is moved)
+            Body::People(t) => {
+                let taken = rim + 110.0 + 80.0 * left.len().saturating_sub(1) as f32 + if chat.is_some() { 280.0 } else { 0.0 };
+                let lines = t.rows.len() as f32 * (theme.target.max(room.finger) + 6.0) + 48.0;
+                skin::people(t).height(Len::Units(lines.min((high - taken).max(240.0))))
+            }
+            _ => centre(p, page, room),
+        });
+    }
+    left.extend(parts.take("story").map(|p| scroll(page.id.at(3), aside(p, room, false)).height(Len::Fit)));
+    left.extend(chat.map(|c| scroll(page.id.at(4), aside(c, room, false)).height(Len::Units(170.0))));
+    left.extend(say.map(|s| skin::part(&s.body, room)));
+
+    let act = parts.take("act");
+    let map = parts.take("map");
+    let mut under: Vec<Node> = map.map(|p| aside(p, room, false)).into_iter().collect();
+    for slot in ["open", "rules", "more"] {
+        under.extend(parts.take(slot).map(|p| aside(p, room, true)));
+    }
+    under.extend(parts.0.drain(..).map(|p| aside(p, room, false)));
+    let mut right = vec![scroll(page.id.at(2), beside_names(column(under).gap(12.0))).height(Len::Fit)];
+    right.extend(act.map(|p| aside(p, room, false)));
+
+    let board = |kids: Vec<Node>| column(kids).gap(16.0).plate(Plate::Panel).most(0.0, high);
+    row(vec![board(left).width(Len::Fill(1.1)), board(right).width(Len::Fill(1.0))]).gap(16.0).align(Align::Start, Align::Start).tall()
 }
 
 fn narrow(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<Node>>) -> Vec<Node> {
