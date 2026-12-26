@@ -643,6 +643,38 @@ fn growing_takes_nothing_from_a_town() {
     assert!(still > 60 && grown * 20 >= still * 19, "houses: {still} without, {grown} with growth");
 }
 
+/// A hard one pulls an empty house down and builds the next one on the same ground, and its
+/// pioneers go to nobody's land together, never more of them than it has carriers for.
+#[test]
+fn a_hard_one_renews_houses_and_sends_groups() {
+    use wusel_game::specialists::PIONEER;
+    let Some(mut g) = game(RUSH) else { return };
+    (g.tweaks.make_way, g.tweaks.sturdy_computers) = (true, true);
+    g.step(&[(0, Command::SetAi { player: 1, level: 3 })]);
+    let homes = |g: &Game| -> BTreeMap<wusel_game::entity::Id, (Pos, bool)> {
+        let of = |e: &wusel_game::entity::Entity| match &e.kind {
+            Kind::Building(b) if e.alive && e.owner == 1 && matches!(b.btype, 40..=42) => Some((e.id, (e.pos, b.site.is_none() && b.to_release == 0))),
+            _ => None,
+        };
+        g.entities.iter().filter_map(of).collect()
+    };
+    let (mut empty, mut renewed, mut together) = (std::collections::BTreeSet::new(), 0, 0);
+    let mut before = homes(&g);
+    for _ in 0..80 * 6 {
+        (0..10_000 / 71).for_each(|_| g.step(&[]));
+        let now = homes(&g);
+        empty.extend(before.iter().filter(|(id, h)| h.1 && !now.contains_key(*id)).map(|(_, h)| h.0));
+        renewed += now.iter().filter(|(id, h)| !before.contains_key(*id) && empty.contains(&h.0)).count();
+        before = now;
+        let of = |t: u16| g.entities.iter().filter(move |e| e.alive && e.owner == 1 && matches!(&e.kind, Kind::Settler(s) if s.stype == t));
+        let pioneers: Vec<Pos> = of(PIONEER).map(|e| e.pos).collect();
+        assert!(pioneers.len() <= 21, "{} pioneers", pioneers.len());
+        together = together.max(pioneers.iter().map(|a| pioneers.iter().filter(|b| a.dist(**b) < 24).count()).max().unwrap_or(0));
+    }
+    eprintln!("{}: {renewed} houses renewed, {together} pioneers together", summary(&g, 1));
+    assert!(renewed > 0 && together >= 3, "{renewed} houses renewed, {together} pioneers together");
+}
+
 fn off_is_empty(g: &Game) -> bool {
     g.ai.players[0].mil.as_ref().is_none_or(|m| m.off.is_empty())
 }

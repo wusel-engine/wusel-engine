@@ -320,6 +320,38 @@ fn the_other_balancing_travels_with_the_match() {
     }
 }
 
+/// The campaigns of Settlers IV have three levels: at the second the computer players are hard, at
+/// the third they start with more on top. The scripts know the first two.
+#[test]
+fn a_mission_of_settlers_iv_has_three_levels() {
+    let Some(folder) = files::folder(GameId::S4) else { return };
+    let book: Rulebook = std::sync::Arc::new(wusel_game::rules::Rules::load(&folder, false).unwrap()).into();
+    let path = folder.join("Map/Campaign/AO_roman1.map");
+    let Ok(map) = MapData::open(GameId::S4, &path) else { return };
+    let begin = |difficulty: u8| {
+        let mut s = Setup::for_map(&map, "Mission", "Host", files::installed()).unwrap();
+        s.apply(0, Wish::Join { local: 0, name: "P".into(), device: Device::Mouse });
+        s.set_mission(&map, "s4:ao-roman", "1", difficulty).unwrap();
+        s.begin(&map, Some(&path), &book, 7).unwrap()
+    };
+    let of = |m: &Match| {
+        let g = m.s4().unwrap();
+        let players = 1..=g.players.len() as u8;
+        let more = players.clone().filter(|p| m.computer(*p).is_some_and(|c| c.head().is_some())).count();
+        (g.script.setup.difficulty, players.filter(|p| m.ai_level(*p) == 3).count(), more)
+    };
+    let [easy, normal, hard] = [0, 1, 2].map(|d| of(&begin(d)));
+    assert_eq!(easy, (0, 0, 0));
+    assert!(normal.0 == 1 && normal.1 > 0 && normal.2 == 0, "{normal:?}");
+    assert_eq!(hard, (1, normal.1, normal.1));
+    let mut m = begin(2);
+    (0..50).for_each(|_| m.step(&[]));
+    let mut again = Match::from_bytes(&m.to_bytes(), &book).unwrap();
+    assert_eq!(of(&again), hard);
+    [&mut m, &mut again].into_iter().for_each(|m| (0..50).for_each(|_| m.step(&[])));
+    assert_eq!(again.state_hash(), m.state_hash());
+}
+
 /// All missions of Settlers II begin with their script, some of Settlers III
 /// with their goals, and everybody in them plays the first player.
 #[test]
