@@ -786,7 +786,7 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<
     let both = tale.is_some();
     beside.extend(tale.map(|t| scroll(page.id.at(5), t)));
     if !side.is_empty() {
-        let side = scroll(page.id.at(2), column(side).gap(14.0));
+        let side = scroll(page.id.at(2), column(side).gap(if is_held(room) { 8.0 } else { 14.0 }));
         beside.push(if both { side.height(Len::Fit).most(0.0, room.h * 0.34) } else { side });
     }
     if let (Some(n), false, true) = (explains, low, has_side) {
@@ -818,7 +818,7 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<
         };
         let mut beside = column(beside).width(other).tall();
         if is_held(room) {
-            beside = beside.gap(10.0);
+            beside = beside.gap(8.0);
         }
         out.push(row(vec![middle.width(one).tall(), beside]).gap(28.0).fill());
     }
