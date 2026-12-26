@@ -209,6 +209,7 @@ impl Demo {
             build_order: true,
             trade: true,
             economy: true,
+            tries: true,
             fixed_defenders: false,
             troops: Troops::Ranks,
         };

@@ -20,7 +20,7 @@ pub(crate) enum Walked {
 }
 
 /// Ticks of a way inside the house, which nobody sees.
-fn way_ticks(dx: i32, dy: i32) -> u32 {
+pub(crate) fn way_ticks(dx: i32, dy: i32) -> u32 {
     (9 * dy.abs().max((dx - dy).abs())).max(1) as u32
 }
 
@@ -41,9 +41,13 @@ fn standing_ticks(node: &JobNode, frames: u32) -> u32 {
 /// Ticks of a job list for somebody who begins at `from` (counted from his house) and never
 /// leaves it. None: there are real ways in it, or no such list.
 pub fn list_ticks(rules: &Rules, tribe: u8, list: i32, from: (i32, i32)) -> Option<u32> {
+    nodes_ticks(rules, tribe, rules.data.job(tribe.into(), list)?, from)
+}
+
+pub(crate) fn nodes_ticks(rules: &Rules, tribe: u8, nodes: &[JobNode], from: (i32, i32)) -> Option<u32> {
     let mut at = from;
     let mut ticks = 0;
-    for node in rules.data.job(tribe.into(), list)? {
+    for node in nodes {
         ticks += match node.task {
             task::GO_TO_SOURCE_PILE | task::GO_TO_DESTINATION_PILE | task::GO_TO_TARGET | task::GO_TO_POS | task::GO_HOME => return None,
             task::GO_VIRTUAL => {

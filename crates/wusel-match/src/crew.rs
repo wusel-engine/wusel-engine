@@ -5,7 +5,7 @@
 //! No rule is in here: what they answer are orders, and those travel to every machine like the
 //! orders of people.
 
-use crate::ai::{Asleep, Brain, Computer, S4_OWN, Seat, Thought, find, get, issuer, stand_in};
+use crate::ai::{Asleep, Brain, Computer, Lasting, S4_OWN, Seat, Thought, find, get, issuer, stand_in};
 use crate::{Match, Order};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -17,6 +17,10 @@ use wusel_threads::pool;
 pub struct Crew {
     seats: BTreeMap<u8, (Computer, Box<dyn Brain>)>,
     kept: Kept,
+    /// Of a savegame, until they sit down.
+    lasting: BTreeMap<u8, Lasting>,
+    /// By player, until somebody asks.
+    faults: Vec<(u8, String)>,
 }
 
 /// What a savegame has of a crew.
@@ -30,11 +34,25 @@ struct Kept {
     seed: Option<u64>,
 }
 
+/// What every version finds in a savegame of any other ([`Brain::lasting`]): as JSON behind
+/// everything else, then its length in four bytes, then [`SIGN`].
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Durable {
+    version: u32,
+    players: BTreeMap<u8, Lasting>,
+}
+
+const SIGN: &[u8] = b"wuselnotes";
+/// A later one may only add to it, or it has to be read in both ways.
+const DURABLE: u32 = 1;
+
 /// Somebody who sits down now, with what a savegame has of them.
 struct New {
     player: u8,
     computer: Computer,
     memory: Option<Vec<u8>>,
+    lasting: Option<Lasting>,
     brain: Option<Box<dyn Brain>>,
 }
 
@@ -50,7 +68,8 @@ impl Crew {
         self.sit_down(m);
         let mut all: Vec<_> = self.seats.iter_mut().map(|(&player, (_, brain))| (player, brain, Vec::new())).collect();
         pool::each(&mut all, |_, (_, brain, orders)| *orders = brain.think(m));
-        for (player, _, own) in all {
+        for (player, brain, own) in all {
+            self.faults.extend(brain.faults().into_iter().map(|text| (player, text)));
             orders.extend(own.into_iter().map(|o| (issuer(player, &o), o)));
         }
         self.kept.orders.clone_from(&orders);
@@ -79,14 +98,18 @@ impl Crew {
             };
             if self.seats.get(&player).is_none_or(|(sits, _)| sits != computer) {
                 let memory = self.kept.memories.remove(&player).filter(|(of, _)| of == computer).map(|(_, bytes)| bytes);
-                new.push(New { player, computer: computer.clone(), memory, brain: None });
+                new.push(New { player, computer: computer.clone(), memory, lasting: self.lasting.remove(&player), brain: None });
             }
         }
         if new.is_empty() {
             return;
         }
         let of_match = *self.kept.seed.get_or_insert_with(|| m.state_hash());
-        pool::each(&mut new, |_, n| n.brain = Some(n.begin(of_match, m)));
+        pool::each(&mut new, |_, n| {
+            let mut brain = n.begin(of_match, m);
+            n.lasting.iter().for_each(|l| brain.recall(l));
+            n.brain = Some(brain);
+        });
         self.seats.extend(new.into_iter().filter_map(|n| Some((n.player, (n.computer, n.brain?)))));
     }
 
@@ -101,20 +124,43 @@ impl Crew {
         self.seats.get(&player).map(|(_, brain)| brain.plans(m))
     }
 
+    /// What was wrong with some of them since the last call ([`Brain::faults`]), with the player.
+    pub fn take_faults(&mut self) -> Vec<(u8, String)> {
+        std::mem::take(&mut self.faults)
+    }
+
     /// What the brains want to keep, for a savegame.
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut kept = self.kept.clone();
         kept.memories.extend(self.seats.iter().map(|(&player, (computer, brain))| (player, (computer.clone(), brain.memory()))));
-        bincode::serialize(&(env!("CARGO_PKG_VERSION"), kept)).unwrap_or_default()
+        let mut bytes = bincode::serialize(&(env!("CARGO_PKG_VERSION"), kept)).unwrap_or_default();
+        let mut players = self.lasting.clone();
+        players.extend(self.seats.iter().filter_map(|(&player, (_, brain))| Some((player, brain.lasting()?))));
+        if !players.is_empty() {
+            let notes = serde_json::to_vec(&Durable { version: DURABLE, players }).unwrap_or_default();
+            let length = u32::try_from(notes.len()).unwrap_or(0).to_le_bytes();
+            bytes.extend(notes.into_iter().chain(length).chain(SIGN.iter().copied()));
+        }
+        bytes
     }
 
     /// The crew of a savegame. A damaged one begins without memories, and so does that of another
     /// version: what a computer player notes down may have changed. It looks at the map and goes on.
-    pub fn from_bytes(mut b: &[u8]) -> Crew {
-        let version = bincode::deserialize_from::<_, String>(&mut b).unwrap_or_default();
-        let kept = if version == env!("CARGO_PKG_VERSION") { bincode::deserialize(b).unwrap_or_default() } else { Kept::default() };
-        Crew { seats: BTreeMap::new(), kept }
+    /// Only what is made to last ([`Brain::lasting`]) is there again.
+    pub fn from_bytes(b: &[u8]) -> Crew {
+        let lasting = durable(b).filter(|d| d.version == DURABLE).unwrap_or_default().players;
+        // (from the slice at once: a damaged length is seen before there is room for it)
+        let version = bincode::deserialize::<String>(b).unwrap_or_default();
+        let rest = b.get(size_of::<u64>() + version.len()..).filter(|_| version == env!("CARGO_PKG_VERSION"));
+        let kept = rest.and_then(|b| bincode::deserialize(b).ok()).unwrap_or_default();
+        Crew { kept, lasting, ..Crew::default() }
     }
+}
+
+fn durable(b: &[u8]) -> Option<Durable> {
+    let (b, length) = b.strip_suffix(SIGN)?.split_last_chunk()?;
+    let notes = b.len().checked_sub(u32::from_le_bytes(*length) as usize)?;
+    serde_json::from_slice(&b[notes..]).ok()
 }
 
 impl New {

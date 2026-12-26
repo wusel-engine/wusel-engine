@@ -17,6 +17,7 @@ use crate::{
     pages::Sheet,
     paper::{Paper, Pen},
     picked::{Picked, Site},
+    script::Writing,
     words::{Names, Words},
 };
 use std::{
@@ -47,9 +48,10 @@ use wusel_map::{
     select::{self, Clip, Paste},
     tools::Tool,
 };
+use wusel_match::modes::Mode;
 use wusel_ui::{
     draw::Pic,
-    node::Id,
+    node::{Id, MONO},
     render::Renderer,
     screen::Screen,
     skin::Skin,
@@ -143,6 +145,8 @@ pub struct Trial {
     /// Players who have nothing on the map yet, from 0. They stay out, or the match would be won
     /// before it begins.
     pub idle: Vec<usize>,
+    /// The map's own script with the places it can name; the file may have no room for it.
+    pub script: Option<Mode>,
 }
 
 /// What the program has to do.
@@ -167,6 +171,10 @@ pub enum Out {
     Pointer { x: f32, y: f32 },
     /// A sound of the skin, by name.
     Sound(String),
+    /// A text for the clipboard.
+    Copy(String),
+    /// What is in the clipboard is wanted: give it to [`Desk::paste`].
+    Paste,
 }
 
 /// What the button that is held does.
@@ -181,6 +189,8 @@ pub(crate) enum Doing {
     /// The chosen thing goes along with the pointer, which was there at first.
     Carry((f32, f32)),
     Start(usize),
+    /// An area with a name goes along with the pointer, its middle so far from it.
+    Area { n: usize, by: wusel_map::grid::Hex },
     Mini,
     /// Drawing on the sheet.
     Pen,
@@ -194,6 +204,8 @@ pub struct Desk {
     skin: Rc<dyn Skin>,
     /// When the look wants to be drawn again by itself.
     lively: f64,
+    /// Names of areas were over the land in the last picture.
+    had_names: bool,
     pub input: Input,
     make_canvas: MakeCanvas,
     /// How many maps were open before this one.
@@ -216,6 +228,8 @@ pub struct Desk {
     pub(crate) file: Option<PathBuf>,
     /// The file for the game itself, once there is one.
     pub(crate) exported: Option<PathBuf>,
+    /// The last time a script has gone with it.
+    exported_script: bool,
     pub(crate) folder: PathBuf,
     autosaves: Option<PathBuf>,
     pub(crate) author: String,
@@ -281,6 +295,8 @@ pub struct Desk {
     /// What the interface knows already, with its size.
     given: HashMap<Pic, (u32, u32)>,
     pub(crate) search: String,
+    /// The script, while somebody works on it.
+    pub(crate) writing: Option<Writing>,
     pub(crate) texts_in: usize,
     pub(crate) new_size: (u16, u16),
     pub(crate) tiles: Tiles,
@@ -384,11 +400,12 @@ const AUTOSAVE: f64 = 45.0;
 impl Desk {
     /// `file`: where the map comes from, if from the editor's own file.
     pub fn new(doc: Document, file: Option<PathBuf>, with: With) -> Desk {
-        let With { skin, fonts, screen, language, names, format, mut canvas, folder, autosaves, author, controls, profile, houses, tools, calm } = with;
+        let With { skin, mut fonts, screen, language, names, format, mut canvas, folder, autosaves, author, controls, profile, houses, tools, calm } = with;
         let bindings = controls.bindings(profile, &Actions::new());
         let mut input = Input::new(Devices::simulated(), bindings, screen.touch);
         input.seats.single = true;
         input.player_mut(0).touch.mode = touch::Mode::Use;
+        fonts.add(MONO, include_bytes!("../fonts/LiberationMono-Regular.ttf").as_slice());
         let mut ui = Ui::new(skin.clone(), fonts, screen);
         ui.language = language.clone();
         (ui.calm, ui.pointers, ui.pad_pointers) = (calm, true, true);
@@ -403,6 +420,7 @@ impl Desk {
             words: Words::new(&language, names),
             ui,
             skin,
+            had_names: false,
             lively: f64::INFINITY,
             input,
             make_canvas: canvas,
@@ -420,6 +438,7 @@ impl Desk {
             highest: 0,
             file,
             exported: None,
+            exported_script: false,
             folder,
             autosaves,
             author,
@@ -468,6 +487,7 @@ impl Desk {
             stale: false,
             given: HashMap::new(),
             search: String::new(),
+            writing: None,
             texts_in: 0,
             new_size: (0, 0),
             tiles: Tiles::default(),
@@ -513,6 +533,8 @@ impl Desk {
     /// Another map in the same window. The map before is gone: ask first (`is_saved`).
     pub fn open(&mut self, doc: Document, file: Option<PathBuf>) {
         self.close_all();
+        // (or it would be kept in the other map)
+        self.writing = None;
         self.canvas = (self.make_canvas)(&doc);
         // other pictures under the same names
         self.maps += 1;
@@ -520,7 +542,7 @@ impl Desk {
         self.recipe = None;
         self.hand.fit(&doc);
         self.ed = Editor::new(doc);
-        (self.file, self.exported) = (file, None);
+        (self.file, self.exported, self.exported_script) = (file, None, false);
         self.begin();
     }
 
@@ -571,7 +593,7 @@ impl Desk {
 
     /// Whether everything is in a file.
     pub fn is_saved(&self) -> bool {
-        self.ed.is_saved()
+        self.ed.is_saved() && !self.writing.as_ref().is_some_and(Writing::is_newer)
     }
 
     /// `paints`: the left button works at once, see [`Profile::paints`].
@@ -737,6 +759,9 @@ impl Desk {
         self.answers();
         self.panels = self.ui.panels();
         self.take_input(dt.clamp(0.0, 0.1));
+        self.leave_script();
+        self.check_script();
+        self.fit_script();
         self.go_on();
         self.follow_changes();
         self.keep_safe();
@@ -749,6 +774,8 @@ impl Desk {
     fn contexts(&self) -> Vec<Context> {
         if self.wheel.is_some() {
             vec![Context::Radial, Context::Editor, Context::Global]
+        } else if self.writes() {
+            vec![Context::Text, Context::Menu, Context::Global]
         } else if !self.sheets.is_empty() || self.is_typing() {
             self.ui.contexts(0)
         } else {
@@ -773,6 +800,7 @@ impl Desk {
             touch::Mode::Use
         };
         touch.panels = self.panels.iter().map(|p| [p.x, p.y, p.right(), p.bottom()]).collect();
+        self.input.writes = self.writes();
         let out = self.input.update(self.now, &[view]);
         self.ui.sense(&self.input);
         let at_desk = !self.screen.touch && self.input.mouse_hint(0, Context::Editor, Action::Paint).is_some();
@@ -813,7 +841,7 @@ impl Desk {
                 if let Doing::Mini = self.doing {
                     self.look_at_mini();
                 }
-                if !matches!(self.doing, Doing::Stroke { .. } | Doing::Box(..) | Doing::Carry(_) | Doing::Start(_) | Doing::Pen) {
+                if !matches!(self.doing, Doing::Stroke { .. } | Doing::Box(..) | Doing::Carry(_) | Doing::Start(_) | Doing::Area { .. } | Doing::Pen) {
                     self.ui.take(0, o);
                 }
             }
@@ -824,6 +852,8 @@ impl Desk {
                 (Action::Screenshot, Phase::Down) => self.out.push(Out::Screenshot),
                 _ => {}
             },
+            input::Out::Key { key, ch, mods } => self.key_in_script(*key, *ch, *mods),
+            input::Out::Text(t) if self.writes() => self.write_in_script(t),
             input::Out::Hints(h) => {
                 self.hints = *h;
                 self.fresh = true;
@@ -913,6 +943,7 @@ impl Desk {
                     _ if self.pasting => self.turn_clip(by),
                     _ => self.hand.resize(by),
                 }
+                self.fit_area();
                 self.fresh = true;
             }
             A::Stronger | A::Weaker if again => {
@@ -1121,6 +1152,7 @@ impl Desk {
             // what is chosen already can be pulled to another place
             Kit::Select if self.is_picked(at) => self.doing = Doing::Carry(self.pointer),
             Kit::Select => self.doing = Doing::Box(at, self.pointer),
+            Kit::Areas if self.names_areas() => self.press_area(at, other),
             _ => {
                 if kit == Kit::Height && self.hand.heights == Heights::Level && self.hand.from_start {
                     self.hand.level = self.ed.doc().get(Layer::Height, at).into();
@@ -1247,6 +1279,7 @@ impl Desk {
                 self.put_start(p, at);
                 self.hand.player = self.next_start(p);
             }
+            Doing::Area { n, by } => self.drop_area(n, by),
             _ => {}
         }
     }
@@ -1484,12 +1517,15 @@ impl Desk {
         let Some(folder) = &self.autosaves else { return };
         let state = self.ed.state();
         let still = matches!(self.doing, Doing::Nothing | Doing::Panel) && !self.ed.is_open();
-        if self.ed.is_saved() || state == self.kept.0 {
+        let writes = self.writing.as_ref().is_some_and(Writing::is_newer);
+        if !writes && (self.ed.is_saved() || state == self.kept.0) {
             // the time runs from the first change
             self.kept.1 = self.now;
         } else if still && self.now - self.kept.1 >= AUTOSAVE {
-            self.kept = (state, self.now);
             let path = keep::autosave_path(folder, &self.title());
+            self.keep_script();
+            let state = self.ed.state();
+            self.kept = (state, self.now);
             self.keeper.ask(Task::Save { doc: Arc::new(self.ed.doc().clone()), path, state, auto: true });
         }
     }
@@ -1497,6 +1533,7 @@ impl Desk {
     /// A copy at once, because the program ends: whatever is not saved can be found again.
     pub fn rescue(&mut self) {
         self.finish();
+        self.keep_script();
         if let Some(folder) = self.autosaves.as_ref().filter(|_| !self.ed.is_saved()) {
             let path = keep::autosave_path(folder, &self.title());
             let doc = Arc::new(self.ed.doc().clone());
@@ -1511,6 +1548,7 @@ impl Desk {
 
     pub(crate) fn save(&mut self) {
         self.finish();
+        self.keep_script();
         if self.ed.doc().info().author.is_empty() && !self.author.is_empty() {
             let author = self.author.clone();
             self.ed.edit_info("settings", |i| i.author = author);
@@ -1524,11 +1562,13 @@ impl Desk {
     }
 
     pub(crate) fn export(&mut self, path: PathBuf) {
-        self.keeper.ask(Task::Export { doc: Arc::new(self.ed.doc().clone()), path });
+        self.keep_script();
+        self.keeper.ask(Task::Export { doc: Arc::new(self.ed.doc().clone()), path, script: self.exported_script });
     }
 
     pub(crate) fn try_it(&mut self) {
         self.finish();
+        self.keep_script();
         if self.idle().len() == self.ed.doc().info().players.len() {
             let text = self.words.say("map-no-try-nobody");
             return self.message(&text);
@@ -1683,10 +1723,16 @@ impl Desk {
                     }
                 }
                 Done::Saved { path, .. } => log::debug!("a copy of the map: {}", path.display()),
-                Done::Exported(path) => {
-                    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                    let text = self.words.fill("map-saved", &[("file", &name)]);
-                    self.message(&text);
+                Done::Exported { path, script } => {
+                    let name = |p: &std::path::Path| p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                    if let Some(script) = &script {
+                        let text = self.words.fill("map-saved-both", &[("file", &name(&path)), ("script", &name(script))]);
+                        self.ui.notify(&text, 9.0);
+                    } else {
+                        let text = self.words.fill("map-saved", &[("file", &name(&path))]);
+                        self.message(&text);
+                    }
+                    self.exported_script = script.is_some();
                     self.exported = Some(path.clone());
                     self.out.push(Out::Exported(path));
                 }
@@ -1711,7 +1757,15 @@ impl Desk {
                     let idle = self.idle();
                     let who = (0..self.ed.doc().info().players.len()).find(|n| !idle.contains(n)).unwrap_or(0);
                     let player = self.nearest_start().filter(|n| !idle.contains(n)).unwrap_or(who);
-                    let trial = Trial { file, game: self.ed.doc().ground(), title: self.title(), player, idle };
+                    let script = match Mode::of_document(self.ed.doc()).transpose() {
+                        Ok(s) => s,
+                        Err(why) => {
+                            let text = self.words.fill("map-no-try", &[("why", &why)]);
+                            self.message(&text);
+                            continue;
+                        }
+                    };
+                    let trial = Trial { file, game: self.ed.doc().ground(), title: self.title(), player, idle, script };
                     self.out.push(Out::Try(trial));
                 }
                 Done::NoTry(why) => {
@@ -1853,6 +1907,7 @@ impl Desk {
         }
         self.mark_picked(&mut p);
         let grid = *self.ed.grid();
+        self.mark_areas(&mut p);
         let faded = self.hand.kit != Kit::Starts;
         let dragged = if let Doing::Start(n) = self.doing { Some(n) } else { None };
         for (n, player) in self.ed.doc().info().players.iter().enumerate() {
@@ -1899,6 +1954,12 @@ impl Desk {
                 }
             }
             Kit::Select => p.dot(p.sight.screen(p.sight.copy(at)), thin * 2.0, [255, 255, 255, 255]),
+            Kit::Areas if self.names_areas() => {
+                let is_new = self.hand.place >= self.ed.doc().info().places.len();
+                if !self.erasing && !busy && (is_new || self.areas_at(at).is_empty()) {
+                    p.area(p.sight.copy(at), self.hand.ring, 150, false);
+                }
+            }
             _ => {
                 let color = if self.erasing { [255, 150, 130, 255] } else { [255, 255, 255, 255] };
                 p.brush(&self.hand, self.ed.images(), at, color);
@@ -1937,6 +1998,9 @@ impl Desk {
         dots.prepare(gpu, self.size, &marks);
 
         self.pictures();
+        let names = self.area_names();
+        // (they move with the land)
+        let has_names = !names.cmds.is_empty();
         let (d, q) = (&gpu.device, &gpu.queue);
         let first = self.renderer.is_none();
         let renderer = self.renderer.get_or_insert_with(|| Renderer::new(d, self.format));
@@ -1948,9 +2012,14 @@ impl Desk {
         new |= self.ui.paint(self.now).changed;
         new |= renderer.take_from(d, q, &mut self.ui);
         new |= self.now >= self.lively;
+        new |= std::mem::replace(&mut self.had_names, has_names) || has_names;
         if new || std::mem::take(&mut self.stale) {
             let mut list = self.ui.paint(self.now).list.clone();
             self.lively = self.now + self.skin.alive(&mut list, self.now, self.ui.calm);
+            if has_names {
+                let above = std::mem::replace(&mut list, names);
+                list.append(&above);
+            }
             renderer.prepare(d, q, self.size, &list, self.ui.fonts());
         }
         let marks = self.mini_marks();

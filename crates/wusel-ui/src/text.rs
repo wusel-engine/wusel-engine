@@ -170,6 +170,17 @@ fn breaks(a: char, b: char) -> bool {
     (ideograph(a) || ideograph(b)) && !closes(b) && !opens(a)
 }
 
+/// How many cells a letter takes where all have one width.
+pub fn cells(c: char) -> usize {
+    match c {
+        '\t' => 2,
+        '\u{1100}'..='\u{115f}' | '\u{2e80}'..='\u{a4cf}' | '\u{ac00}'..='\u{d7a3}' | '\u{f900}'..='\u{faff}' => 2,
+        '\u{fe30}'..='\u{fe6f}' | '\u{ff00}'..='\u{ff60}' | '\u{ffe0}'..='\u{ffe6}' => 2,
+        '\u{300}'..='\u{36f}' | '\u{200b}'..='\u{200f}' | '\u{fe00}'..='\u{fe0f}' => 0,
+        _ => 1,
+    }
+}
+
 /// Fonts whose usual letters have been read, for whoever does that in a thread of its own:
 /// [`Fonts`] stay in one.
 pub struct Faces(Vec<(String, Option<Letters>)>);
@@ -348,6 +359,29 @@ impl Fonts {
                 before.advance += k / 100.0;
             }
             out.push(Unit { ch, info, strong, advance });
+        }
+        out
+    }
+
+    /// How wide a letter is, as a part of the size.
+    pub fn advance(&mut self, chain: u16, c: char) -> f32 {
+        self.info(chain, c).advance
+    }
+
+    /// Letters in cells `w` wide, each in the middle of its own; the first cell begins at 0, and
+    /// `y` is where the letters stand.
+    pub fn in_cells(&mut self, chain: u16, text: &str, size: f32, w: f32, y: f32) -> Vec<Glyph> {
+        self.read(chain, text);
+        let mut out = Vec::with_capacity(text.len());
+        let mut cell = 0;
+        for c in text.chars() {
+            let wide = cells(c);
+            if !c.is_whitespace() && wide > 0 {
+                let i = self.info(chain, c);
+                let x = cell as f32 * w + (wide as f32 * w - i.advance * size) / 2.0;
+                out.push(Glyph { face: i.face, index: i.index, size: (size * i.scale).round() as u16, x, y, strong: false });
+            }
+            cell += wide;
         }
         out
     }

@@ -11,7 +11,13 @@ const NAME: &str = "Wusel Engine";
 const LANGUAGE: u16 = 0x0409;
 
 /// `root`: the folder of the repository.
+#[allow(dead_code)]
 pub fn link(root: &Path) {
+    link_as(root, NAME, "wusel-engine.exe", &root.join("packaging/windows/program.manifest"));
+}
+
+/// For another program than the engine: what it is, the name of its file, what it asks of the system.
+pub fn link_as(root: &Path, what: &str, file: &str, manifest: &Path) {
     let files = root.join("packaging/windows");
     println!("cargo::rerun-if-changed={}", files.display());
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
@@ -22,8 +28,8 @@ pub fn link(root: &Path) {
     // (every file begins with an empty one)
     entry(&mut out, 0, 0, 0, &[]);
     icon(&mut out, &fs::read(files.join("icon.ico")).unwrap());
-    entry(&mut out, 16, 1, LANGUAGE, &about(&version));
-    entry(&mut out, 24, 1, LANGUAGE, &fs::read(files.join("program.manifest")).unwrap());
+    entry(&mut out, 16, 1, LANGUAGE, &about(&version, what, file));
+    entry(&mut out, 24, 1, LANGUAGE, &fs::read(manifest).unwrap());
     let to = Path::new(&env::var("OUT_DIR").unwrap()).join("program.res");
     fs::write(&to, out).unwrap();
     println!("cargo::rustc-link-arg-bins={}", to.display());
@@ -62,7 +68,7 @@ fn icon(out: &mut Vec<u8>, file: &[u8]) {
 }
 
 /// "Details" in the properties of the file; the name also stands in the list of running programs.
-fn about(version: &str) -> Vec<u8> {
+fn about(version: &str, what: &str, file: &str) -> Vec<u8> {
     let mut numbers = version.split(['.', '-', '+']).map_while(|n| n.parse::<u16>().ok()).chain([0; 4]);
     let [a, b, c, d] = std::array::from_fn(|_| numbers.next().unwrap());
     let mut fixed = Vec::new();
@@ -71,11 +77,11 @@ fn about(version: &str) -> Vec<u8> {
     }
     let texts = [
         ("CompanyName", NAME),
-        ("FileDescription", NAME),
+        ("FileDescription", what),
         ("FileVersion", version),
-        ("InternalName", "wusel-engine"),
+        ("InternalName", file.trim_end_matches(".exe")),
         ("LegalCopyright", "GPL-3.0-or-later"),
-        ("OriginalFilename", "wusel-engine.exe"),
+        ("OriginalFilename", file),
         ("ProductName", NAME),
         ("ProductVersion", version),
     ];

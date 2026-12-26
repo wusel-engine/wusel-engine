@@ -6,6 +6,7 @@
 mod agreed;
 mod ai;
 mod anim;
+mod balances;
 mod campaign_maps;
 mod campaign_play;
 mod civil;

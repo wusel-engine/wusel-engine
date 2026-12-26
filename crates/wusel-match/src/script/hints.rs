@@ -6,7 +6,7 @@
 use super::api::{self, Of, Row};
 use super::events::EventKind;
 use super::words::{self, Word};
-use super::{check, head};
+use super::{check, head, help};
 use crate::GameId;
 use std::collections::BTreeSet;
 use std::ops::Range;
@@ -77,6 +77,20 @@ impl About {
             _ => "",
         }
     }
+
+    /// The same for a reader of this language.
+    pub fn says_in(&self, language: &str) -> &'static str {
+        match self {
+            About::Row(r) | About::Field(r) => help::of_row(r, language),
+            About::Event(e) | About::Part(e) => help::of_event(*e, language),
+            _ => "",
+        }
+    }
+}
+
+/// Whether a word is one of those that are there for every script.
+pub fn knows(word: &str) -> bool {
+    api::rows().iter().any(|r| r.name == word)
 }
 
 #[derive(Clone, Debug, PartialEq)]

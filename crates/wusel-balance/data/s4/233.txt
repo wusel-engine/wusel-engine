@@ -1,0 +1,23 @@
+# Copyright (c) 2021 Settlers United
+# MIT
+# Numbers that this version of the balance changes, in the names of this engine.
+family ubo-test
+version 4.0.7
+date 2026-09-13
+after 232
+0/bigresidence.health 237
+1/bigresidence.health 237
+2/bigresidence.health 237
+4/bigresidence.health 237
+0/saboteur.damage 2
+1/saboteur.damage 2
+2/saboteur.damage 2
+4/saboteur.damage 2
+5/saboteur.damage 2
+6/saboteur.damage 2
+7/saboteur.damage 2
+8/saboteur.damage 2
+0/shipyard.health 237
+1/shipyard.health 237
+2/shipyard.health 237
+4/shipyard.health 237

@@ -61,6 +61,29 @@ impl Scene {
         true
     }
 
+    /// What somebody has in hand who tries things ([`crate::lab`]) goes to a point of the view.
+    /// False: they have nothing, or there is no land.
+    pub fn put_here(&mut self, x: f32, y: f32) -> bool {
+        if !self.session.is_armed() || self.cell_on_map(x, y).is_some() {
+            return false;
+        }
+        let Some(p) = self.shown_cell(x, y) else { return false };
+        let (Ok(x), Ok(y)) = (u16::try_from(p.x), u16::try_from(p.y)) else { return false };
+        if let Some(mut time) = self.session.timeline(&mut self.net.local_paused) {
+            time.put([x, y]);
+        }
+        true
+    }
+
+    /// They have nothing in hand any more. False: they had nothing.
+    pub fn put_away(&mut self) -> bool {
+        let armed = self.session.is_armed();
+        if let Some(mut time) = self.session.timeline(&mut self.net.local_paused).filter(|_| armed) {
+            time.put_away();
+        }
+        armed
+    }
+
     /// The buttons for fingers, as they are now.
     pub fn lay_fingers(&mut self) {
         let has = self.touch_ui && crate::options::on("touch_buttons");
@@ -166,6 +189,9 @@ impl Scene {
 
     /// What the scripts of the map and of modes have said.
     pub(super) fn listen_to_scripts(&mut self) {
+        for text in crate::told::faults(&mut self.session) {
+            self.ui.push_message(text, None, true);
+        }
         let viewer = [self.viewer()];
         let names = || {
             let mut names: BTreeMap<u8, String> = self.session.player_names().into_iter().collect();
@@ -199,13 +225,14 @@ impl Scene {
         let (viewer, mut open) = (self.viewer(), self.open_land((w, h)));
         // (the arrows at the edge stay above the messages)
         open[3] = self.ui.messages_top().map_or(open[3], |y| y.clamp(open[3] / 2.0, open[3]));
+        let camera = self.over_land(w, h);
         let pictures = self.signs.pictures.get_or_insert_with(|| Pictures::new(gpu, &mut self.sprites.atlas));
         let m = self.session.running();
         let world = &self.session.game().world;
         let spot = |s: &signals::Seen| {
             let p = Pos::new(s.shown.at[0].into(), s.shown.at[1].into());
             let at = landscape::point_pos(p.x as u32, p.y as u32, *world.height.get(world.idx(p))?);
-            Some(to_screen(&self.camera, w, h, at))
+            Some(to_screen(&camera, w, h, at))
         };
         let all = self.signs.all.of(m, viewer).map(|s| (s, spot(s)));
         pictures.draw(&mut self.ui_batch, all, open, signals::scale(h as f32), 0.0);

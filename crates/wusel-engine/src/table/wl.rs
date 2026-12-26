@@ -145,6 +145,7 @@ impl Screen {
             }
             wl::Out::Settings => Out::Settings,
             wl::Out::Chains { seat, player, house, area, beside } => Out::Chains { seat, player, house, area, beside },
+            wl::Out::TryThings => Out::TryThings,
             wl::Out::Covered { seat, done } => Out::Covered(seat, done),
             wl::Out::Help(asked) => Out::Help(asked),
             wl::Out::SwitchLook => Out::SwitchLook,
@@ -201,6 +202,10 @@ impl Table for Screen {
 
     fn node_at(&self, _m: &Match, seat: usize, x: f32, y: f32) -> Option<(u16, u16)> {
         self.table.node_at(seat, x, y)
+    }
+
+    fn pointer(&self, seat: usize) -> Option<(f32, f32)> {
+        self.table.pointer(seat)
     }
 
     fn touched(&self, seat: usize) -> bool {
@@ -379,8 +384,8 @@ impl Table for Screen {
         self.table.client().numbers = Pulse { time: None, speed: None, ..pulse }.lines();
     }
 
-    fn mode(&mut self, Mode { paused, speed, reached, ahead, network, chat, watches }: Mode) {
-        self.table.mode(wl::Mode { paused, speed, reached, ahead, network, chat, watches });
+    fn mode(&mut self, Mode { paused, speed, reached, ahead, network, chat, watches, tries }: Mode) {
+        self.table.mode(wl::Mode { paused, speed, reached, ahead, network, chat, watches, tries });
     }
 
     fn message(&mut self, text: &str) {
@@ -519,6 +524,7 @@ fn options() -> wl::Options {
         rumble: on("rumble"),
         pad: if on("pad_strategy") { PadStyle::Strategy } else { PadStyle::Mouse },
         chains: may_open_chains().then(|| tr!("ui-chains")),
+        try_things: Some(tr!("ui-simulation")),
         help: may_ask_for_help().then(|| [tr!("ui-help"), tr!("action-match-wl-help")]),
         report: may_report().then(|| tr!("page-report")),
         client_saves: crate::home::saving::has_page(),

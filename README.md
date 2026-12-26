@@ -17,9 +17,14 @@
   <a href="https://wusel.warpzone.gg/en/play">A little settlement to try in the browser</a>
 </p>
 
-Every game as you remember it, or with their rules, graphics and interfaces mixed. Wusel
-Engine is written anew and loads the maps, graphics, sounds, videos and texts from
-**your own copies of the games**. It runs natively, at any resolution, alone or together.
+Every game as you remember it, or with their rules, graphics and interfaces mixed. Written
+anew, it runs natively, at any resolution, alone or together.
+
+> [!IMPORTANT]
+> **You must own the original games.** Nothing of them is in Wusel Engine: no picture, no sound,
+> no map. It reads them from your own installed copies, the History Editions from Ubisoft Connect
+> or the editions from GOG ([where to buy them](https://wusel.warpzone.gg/download#own)). Only
+> Widelands is free, and the engine fetches it for you.
 
 ## Download
 
@@ -35,7 +40,10 @@ Engine is written anew and loads the maps, graphics, sounds, videos and texts fr
 Windows: start the file, press *Install*. It needs no administrator, finds your games by itself
 and is removed like any other program. The programs are not signed with a company certificate, so
 Windows and macOS warn the first time; the
-[wiki](https://github.com/wusel-engine/wusel-engine/wiki) explains what to do.
+[wiki](https://github.com/wusel-engine/wusel-engine/wiki) explains what to do. There is a
+[small online setup](https://github.com/wusel-engine/wusel-engine/releases/latest/download/Wusel-Engine-Online-Setup.exe),
+too (0.6 MB, [as a ZIP](https://github.com/wusel-engine/wusel-engine/releases/latest/download/Wusel-Engine-Online-Setup.zip)):
+it fetches the newest version and starts it, and is the same file in every release.
 
 <details>
 <summary><b>All files, and which one is for me?</b></summary>
@@ -46,6 +54,7 @@ The [latest release](https://github.com/wusel-engine/wusel-engine/releases/lates
 | System | File |
 |---|---|
 | **Windows** (64-bit) | `wusel-engine-…-setup.exe`: start it, press *Install* |
+| Windows, a small file | `Wusel-Engine-Online-Setup.exe`: loads the newest setup, checks it and starts it |
 | Windows, without installing | `wusel-engine-…-windows-x86_64.zip`: unpack, start `wusel-engine.exe` |
 | Linux, Steam Deck | `wusel-engine-…-linux-x86_64.tar.gz`: unpack, start `wusel-engine`, or `wusel-engine-setup` for an entry in the menu |
 | Linux, as one file | `wusel-engine-…-x86_64.AppImage`: put it where you like, allow it to be started, start it. It asks about the start menu and keeps itself up to date |
@@ -205,6 +214,8 @@ handhelds, and environment variables that name a folder.
 - **Games and add-ons**: where to find what players have made in more than 25 years, with their
   names and pages. 172 maps of Return to the Roots and 55 map packs for Widelands are loaded with
   one press, anything else you hand over as you downloaded it.
+- **About 2,000 maps for Settlers III and IV** from the community's collections on GitHub can be
+  searched and filtered in the program. It opens the page of a map and shows which ones you have.
 
 ### <img src="https://raw.githubusercontent.com/wusel-engine/media/main/brand/emblem-minds.webp" width="44" align="center" alt=""> Opponents and rules
 
@@ -231,6 +242,9 @@ handhelds, and environment variables that name a folder.
 - **Turn back a match** that you play alone, in every game: by a step, a minute or to any place on
   the line, and give your next order there. The other way is kept until you leave. (No achievements
   after that.)
+- **Try things out**: go on with a match as a simulation, place houses, people and goods by hand, let
+  computer players take over, and compare two ways. **Who wins?** lets two armies of your choice
+  fight up to a thousand times.
 - **Saves that keep working**: a game saved with an older version loads in every newer one.
 - **No fuss about versions**: whoever has the same rules can play together, even with different
   versions. If a match or a replay needs another one, one press fetches it.

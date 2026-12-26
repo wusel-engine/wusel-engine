@@ -26,6 +26,7 @@ mod along;
 mod area;
 mod extra;
 pub mod hand;
+mod damage;
 mod house_signs;
 mod large_map;
 mod marks;
@@ -764,14 +765,11 @@ fn to_screen(cam: &Camera, w: u32, h: u32, p: [f32; 2]) -> [f32; 2] {
 /// striped log) seemed to wobble and stutter. An HD picture goes with the
 /// original's `offset` too: with its own, the two would be rounded apart, and
 /// houses would move by a pixel when the HD graphics are switched.
-pub(crate) fn snap_to_pixels(cam: &Camera, w: u32, h: u32, at: [f32; 2], offset: [f32; 2]) -> [f32; 2] {
-    let o = [at[0] + offset[0], at[1] + offset[1]];
-    let s = to_screen(cam, w, h, o);
-    let back = |v: f32, c: f32, half: f32| c + (v.round() - half) / cam.zoom;
-    [
-        back(s[0], cam.center[0], w as f32 / 2.0) - offset[0],
-        back(s[1], cam.center[1], h as f32 / 2.0) - offset[1],
-    ]
+///
+/// The view has to be on whole pixels too ([`Camera::on_pixels`]): the land below glides with it.
+pub(crate) fn snap_to_pixels(cam: &Camera, at: [f32; 2], offset: [f32; 2]) -> [f32; 2] {
+    let [x, y] = cam.whole([at[0] + offset[0], at[1] + offset[1]]);
+    [x - offset[0], y - offset[1]]
 }
 
 /// A pass that draws into the whole of `target`.
@@ -836,6 +834,7 @@ pub struct Scene {
     signs: signals::Signs,
     ear: crate::told::Ear,
     house_signs: house_signs::Signs,
+    damage: damage::Damage,
     stuck: stuck::Sites,
     /// Dots for places to build, with the colours they were made for.
     site_dots: Option<(Palette, [SpriteRef; sites::STEPS])>,
@@ -940,7 +939,7 @@ impl wusel_gpu::Other for World4<'_> {
     fn land(&self, pass: &mut wgpu::RenderPass) {
         let s = self.scene;
         let (w, h) = s.view;
-        s.land_pipe.draw(&self.gpu.queue, pass, &s.land, s.camera.matrix(w, h), s.land_rect(w, h));
+        s.land_pipe.draw(&self.gpu.queue, pass, &s.land, s.on_screen(w, h).0.matrix(w, h), s.land_rect(w, h));
         if let Some(guests) = &s.guests {
             guests.flat(pass);
         }
@@ -970,6 +969,7 @@ pub struct Parts {
     land: LandscapeMesh,
     land_pipe: LandscapePipeline,
     sets: Sets,
+    damage: damage::Damage,
     guests: Option<crate::among::Guests>,
 }
 
@@ -996,7 +996,8 @@ impl Parts {
         let mil = crate::mil_view::MilView::new(game, player);
         let land = LandscapeMesh::new(&gpu.device, landscape_of(&game.world, mil.fog.as_ref()));
         let land_pipe = LandscapePipeline::new(&gpu.device, &gpu.queue, format, &tex, texture_set);
-        Ok(Self { player, data, texture_set, sprites, sprite_pipe, ui_pipe, ui, mil, land, land_pipe, sets: Sets::new(&gfx_dir), guests: None })
+        let damage = damage::Damage::load(&data);
+        Ok(Self { player, data, texture_set, sprites, sprite_pipe, ui_pipe, ui, mil, land, land_pipe, sets: Sets::new(&gfx_dir), damage, guests: None })
     }
 
     /// The same for a match that other games may take part in. `but`: the one that has a table
@@ -1104,7 +1105,7 @@ impl Scene {
     /// `parts`: made for this session's match and player.
     pub fn of_parts(parts: Parts, session: Session, center: Option<[f32; 2]>, zoom: f32) -> Self {
         let saved_at = session.running().seconds();
-        let Parts { player, data, texture_set, sprites, sprite_pipe, ui_pipe, ui, mil, land, land_pipe, sets, guests } = parts;
+        let Parts { player, data, texture_set, sprites, sprite_pipe, ui_pipe, ui, mil, land, land_pipe, sets, damage, guests } = parts;
         let game = session.game();
         let (w, h) = (game.world.w, game.world.h);
         let c = center.unwrap_or_else(|| {
@@ -1155,6 +1156,7 @@ impl Scene {
             signs: Default::default(),
             ear: Default::default(),
             house_signs: Default::default(),
+            damage,
             stuck: Default::default(),
             site_dots: None,
             land_refreshed: std::time::Instant::now(),
@@ -1219,8 +1221,8 @@ impl Scene {
     /// The match, and what is loaded so far: for the same scene again.
     pub fn into_parts(self) -> Result<(Session, Parts)> {
         let data = install::find().context("game data not found")?;
-        let Self { player, session, texture_set, sprites, sprite_pipe, ui_pipe, ui, mil, land, land_pipe, sets, guests, .. } = self;
-        Ok((session, Parts { player, data, texture_set, sprites, sprite_pipe, ui_pipe, ui, mil, land, land_pipe, sets, guests }))
+        let Self { player, session, texture_set, sprites, sprite_pipe, ui_pipe, ui, mil, land, land_pipe, sets, damage, guests, .. } = self;
+        Ok((session, Parts { player, data, texture_set, sprites, sprite_pipe, ui_pipe, ui, mil, land, land_pipe, sets, damage, guests }))
     }
 
     /// Start recording the game (once; again after a resync).
@@ -1288,12 +1290,15 @@ impl Scene {
     }
 
     /// The camera and the size of a view with so many pixels of the interface, in those of the
-    /// screen: the land is drawn for them.
+    /// screen: the land is drawn for them, all of it on whole ones.
     pub(crate) fn on_screen(&self, w: u32, h: u32) -> (Camera, (u32, u32)) {
-        if self.enlarged == 1.0 {
-            return (self.camera, (w, h));
-        }
-        (Camera { zoom: self.zoom(), ..self.camera }, self.screen)
+        let screen = if self.enlarged == 1.0 { (w, h) } else { self.screen };
+        (Camera { zoom: self.zoom(), ..self.camera }.on_pixels(screen), screen)
+    }
+
+    /// The same in pixels of the interface: for what it draws beside something on the land.
+    fn over_land(&self, w: u32, h: u32) -> Camera {
+        Camera { center: self.on_screen(w, h).0.center, ..self.camera }
     }
 
     /// Window size of the last frame.
@@ -1359,7 +1364,7 @@ impl Scene {
         let player = self.player;
         self.order_areas();
         let seconds = crate::ui::script::game_seconds(self.session.game().clock());
-        self.ui.pulse = crate::pulse::Pulse::now(seconds, self.session.delay(), (self.game_speed(), self.pace.short())).lines();
+        self.ui.pulse = crate::pulse::Pulse::now(seconds, self.session.delay(), (self.game_speed(), self.pace.short()));
         // the interface may narrow the selection (select wounded); the
         // scene drops dead units
         if self.ui.units != self.mil.selected {
@@ -1370,8 +1375,12 @@ impl Scene {
         let (w, h) = self.ui.screen;
         self.ui.view_center = self.pick(w as f32 / 2.0, h as f32 / 2.0, w, h);
         self.ui.touch = self.touch_ui && crate::options::on("touch_buttons");
+        self.ui.tries = self.session.offers_things();
         self.lay_fingers();
         self.ui.watches = self.session.is_replay();
+        if self.ui.lists_people() {
+            self.ui.seats = crate::ui::people::seats(&self.session, player, &self.net.to);
+        }
         self.ui.leaving = match self.ui.asks_to_leave() && crate::home::saving::asks() {
             true => crate::home::saving::question(&self.session, self.saved_at),
             false => Default::default(),
@@ -1610,6 +1619,7 @@ impl Scene {
 
     /// The time of a frame of the window: what a fast match cannot do in time is left out.
     pub(crate) fn advance_frame(&mut self, ms: f32, views: &mut [(u8, &mut crate::mil_view::MilView)]) {
+        self.session.share_speed(&mut self.speed);
         let (until, speed) = (std::time::Instant::now() + crate::ahead::slice(ms), self.game_speed());
         let (mut left, stands) = (ms, self.paused() || self.frozen || self.hold);
         loop {
@@ -1628,7 +1638,7 @@ impl Scene {
     /// `game_speed` option), or the host for everybody.
     pub fn game_speed(&self) -> f32 {
         match self.session {
-            Session::Local { .. } if self.cheats_on() || crate::pace::beyond() => self.speed.max(RANGE.0),
+            Session::Local { .. } if self.cheats_on() || crate::pace::beyond() || self.session.is_tried() => self.speed.max(RANGE.0),
             Session::Local { .. } if crate::options::on("game_speed") => self.speed.clamp(RANGE.0, RANGE.1),
             Session::Host(_) | Session::Guest(_) => crate::options::match_speed(),
             _ => 1.0,
@@ -1925,6 +1935,7 @@ impl Scene {
         let w = &g.world;
         let hpos = |p: Pos| landscape::point_pos(p.x as u32, p.y as u32, w.height[w.idx(p)]);
         let mut out = Vec::new();
+        self.damage.tidy(g);
         let mil = &self.mil;
         let player = self.player;
         let viewer = self.viewer();
@@ -2114,6 +2125,7 @@ impl Scene {
                     let order = (e.pos.y as u32 * 4 + 2, e.pos.x as u32);
                     if let Some(people) = whose.get(e.owner) {
                         let spot = Spot { at, order, tint, color: e.owner.saturating_sub(1) };
+                        let first = out.len();
                         let brush = Brush::new(&mut self.sprites, gpu, &mut out);
                         if brush.is_some_and(|mut brush| guise::building(&mut brush, g, e, b, people, spot, gfx, tick_f)) {
                             if b.site.is_none() {
@@ -2134,6 +2146,9 @@ impl Scene {
                                     &mut out,
                                     &mut worker_slots,
                                 );
+                                if fv < 3 {
+                                    self.damage.draw((&mut self.sprites, &mut self.sets, gpu), g, e, at, order, false, first, &mut out);
+                                }
                             }
                             continue;
                         }
@@ -2143,6 +2158,7 @@ impl Scene {
                         .and_then(|(i, _)| self.sprites.get(&gpu.device, &gpu.queue, gfx, i, 0));
                     match &b.site {
                         None => {
+                            let first = out.len();
                             if let Some(sprite) = finished {
                                 out.push(Draw {
                                     sprite,
@@ -2168,6 +2184,9 @@ impl Scene {
                                 &mut out,
                                 &mut worker_slots,
                             );
+                            if fv < 3 {
+                                self.damage.draw((&mut self.sprites, &mut self.sets, gpu), g, e, at, order, true, first, &mut out);
+                            }
                         }
                         Some(site) => {
                             if site.stage >= 5 {
@@ -2788,14 +2807,14 @@ impl Scene {
             } else {
                 15.0
             };
-            return Some(to_screen(&self.camera, w, h, [p[0], p[1] - lift]));
+            return Some(to_screen(&self.over_land(w, h), w, h, [p[0], p[1] - lift]));
         }
         let p = landscape::point_pos(
             e.pos.x as u32,
             e.pos.y as u32,
             world.height[world.idx(e.pos)],
         );
-        Some(to_screen(&self.camera, w, h, [p[0], p[1] - 15.0]))
+        Some(to_screen(&self.over_land(w, h), w, h, [p[0], p[1] - 15.0]))
     }
 
     /// Find-settler page search: type `t` (0 = none chosen), mode 0 next
@@ -3214,7 +3233,7 @@ impl Scene {
         self.batch.clear();
         self.rows.clear();
         for d in sweep.iter().filter_map(|s| draws.get(s.1 as usize)) {
-            let at = snap_to_pixels(&camera, screen.0, screen.1, d.at, d.sprite.offset);
+            let at = snap_to_pixels(&camera, d.at, d.sprite.offset);
             if d.fraction >= 1.0 {
                 self.batch.push(&d.sprite, at, d.tint);
             } else {
@@ -3250,9 +3269,10 @@ impl Scene {
         let own = g.mil.towers.keys().filter_map(|id| g.entities.get(*id)).filter(|e| e.alive).map(|e| (e.pos, e.owner));
         let guests = self.session.running().mixed().map(|m| m.towers()).unwrap_or_default();
         let seen = |p: Pos| g.world.inside(p) && self.mil.fog.as_ref().map_or(0, |f| f.value(p)) < 3;
+        let camera = self.over_land(w, h);
         let place = |(p, owner): (Pos, u8)| {
             let at = landscape::point_pos(p.x as u32, p.y as u32, g.world.height[g.world.idx(p)]);
-            (to_screen(&self.camera, w, h, [at[0], at[1] + 12.0]), owner)
+            (to_screen(&camera, w, h, [at[0], at[1] + 12.0]), owner)
         };
         let inside = |([x, y], _): &([f32; 2], u8)| (0.0..w as f32).contains(x) && (0.0..h as f32).contains(y);
         let all: Vec<_> = own.chain(guests).filter(|t| t.1 > 0 && seen(t.0)).map(place).filter(inside).collect();
@@ -3348,8 +3368,8 @@ impl Scene {
         }
         self.ui.script.ahead = self.minutes_left();
         let speed = self.game_speed();
-        // (it stands at the small map otherwise)
-        let elsewhere = !self.ui.pulse.is_empty() && !self.ui.pulse_hidden;
+        // (it stands with the other numbers otherwise)
+        let elsewhere = self.ui.pulse.speed.is_some() && !self.ui.pulse_hidden;
         self.ui.script.speed = (speed != 1.0 && !elsewhere).then(|| crate::pace::said(speed, self.pace.short()));
         self.ui.draw(
             &gpu.device,
@@ -3457,11 +3477,11 @@ mod walk_tests {
     /// A sprite's origin lands on a whole window pixel at any zoom.
     #[test]
     fn sprites_snap_to_window_pixels() {
-        let cam = crate::camera::Camera { center: [1000.3, 777.7], zoom: 1.15f32.powi(3) };
+        let cam = crate::camera::Camera { center: [1000.3, 777.7], zoom: 1.15f32.powi(3) }.on_pixels((1281, 720));
         for k in 0..40 {
             let at = [1003.0 + k as f32 * 0.37, 790.0 - k as f32 * 0.23];
             let off = [-17.0, -41.0];
-            let s = super::snap_to_pixels(&cam, 1281, 720, at, off);
+            let s = super::snap_to_pixels(&cam, at, off);
             let o = super::to_screen(&cam, 1281, 720, [s[0] + off[0], s[1] + off[1]]);
             assert!((o[0] - o[0].round()).abs() < 1e-2 && (o[1] - o[1].round()).abs() < 1e-2, "{o:?}");
             assert!((s[0] - at[0]).abs() * cam.zoom <= 0.51 && (s[1] - at[1]).abs() * cam.zoom <= 0.51);

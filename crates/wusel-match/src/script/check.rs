@@ -40,7 +40,7 @@ static OWN: LazyLock<Own> = LazyLock::new(|| {
 });
 
 /// What everybody has in Lua, and what texts can do.
-pub(super) fn globals() -> impl Iterator<Item = &'static str> {
+pub fn globals() -> impl Iterator<Item = &'static str> {
     OWN.globals.iter().map(String::as_str)
 }
 
@@ -57,6 +57,21 @@ const GONE: [(&str, &str); 6] = [
     ("io", "a script knows no files"),
     ("require", "a script is one text"),
 ];
+
+/// What to use instead of something other programs in Lua have.
+pub fn instead(name: &str) -> Option<&'static str> {
+    GONE.iter().find(|g| g.0 == name).map(|g| g.1)
+}
+
+/// The names outside of all functions that a script reads and sets. `Err`: it cannot be read at all.
+pub fn read(source: &str) -> Result<wusel_lua::Globals, Found> {
+    wusel_lua::globals("script", source.as_bytes()).map_err(|e| {
+        let mut parts = e.splitn(3, ':');
+        let (_, line, text) = (parts.next(), parts.next().and_then(|n| n.trim().parse().ok()), parts.next());
+        let text = text.unwrap_or(&e).trim().to_owned();
+        Found { line: line.unwrap_or(0), text, is_error: true }
+    })
+}
 
 /// What stands in the braces that begin at the word `i`, each with its first word and the one after
 /// its last, and the brace that closes them. `is`: whether a word is this sign; `count`: of all words.
@@ -123,7 +138,12 @@ impl Look<'_> {
     /// The names before `=` in the braces that begin at `i`, with where they stand and what follows.
     fn keys(&self, i: usize) -> Vec<(String, usize)> {
         let parts = self.parts(i).into_iter().map(|p| p.start);
-        parts.filter(|&at| self.sign(at + 1, "=")).filter_map(|at| Some((self.name(at)?.to_owned(), at))).collect()
+        let key = |at: usize| match self.sign(at, "[") && self.sign(at + 2, "]") {
+            // `["old mill"] = `: the word before the sign stands for all of it
+            true => (self.text(at + 1), at + 2),
+            false => (self.name(at), at),
+        };
+        parts.map(key).filter(|k| self.sign(k.1 + 1, "=")).filter_map(|(name, at)| Some((name?.to_owned(), at))).collect()
     }
 
     /// The name of an event at `i`, and at `braces` what it must have.
@@ -240,14 +260,9 @@ impl Look<'_> {
 /// All mistakes, in the order of the lines. `areas`: those of the map.
 pub fn check(source: &str, areas: &[String]) -> Vec<Found> {
     // (without this nothing else can be found)
-    let globals = match wusel_lua::globals("script", source.as_bytes()) {
+    let globals = match read(source) {
         Ok(g) => g,
-        Err(e) => {
-            let mut parts = e.splitn(3, ':');
-            let (_, line, text) = (parts.next(), parts.next().and_then(|n| n.trim().parse().ok()), parts.next());
-            let text = text.unwrap_or(&e).trim().to_owned();
-            return vec![Found { line: line.unwrap_or(0), text, is_error: true }];
-        }
+        Err(f) => return vec![f],
     };
     let Ok(all) = wusel_lua::words(source.as_bytes()) else { return Vec::new() };
     let mut l = Look { all: &all, found: Vec::new() };
@@ -299,7 +314,7 @@ pub fn check(source: &str, areas: &[String]) -> Vec<Found> {
         if !told.insert(name) {
             continue;
         }
-        let instead = GONE.iter().find(|g| g.0 == name).map(|g| format!(": {}", g.1)).unwrap_or_else(|| {
+        let instead = instead(name).map(|i| format!(": {i}")).unwrap_or_else(|| {
             let there = api::rows().iter().filter(|r| r.of == Of::Global).map(|r| r.name).chain(OWN.globals.iter().map(String::as_str));
             words::did_you_mean(name, there.chain(locals.iter().map(String::as_str)))
         });
@@ -408,6 +423,7 @@ mod tests {
         assert_eq!(m.len(), 4, "{m:?}");
         assert!(m[3].contains("start"), "{m:?}");
         assert_eq!(mistakes("map{ areas = { bridge = { 1, 2, 3 } } }\nprint(area(\"bridge\"))"), Vec::<String>::new());
+        assert_eq!(mistakes("map{ areas = { [\"old mill\"] = { 1, 2, 3 } } }\nprint(area(\"old mill\"))"), Vec::<String>::new());
     }
 
     #[test]

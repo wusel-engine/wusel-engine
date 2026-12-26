@@ -14,7 +14,7 @@
 //! — scripts and the default victory check are the only writers — and the
 //! `outbox` of messages/effects for the client.
 
-use crate::entity::{Id, Kind};
+use crate::entity::{Id, Kind, PileRole};
 use crate::game::Game;
 use crate::grid::{Pos, Spiral};
 use crate::ids::house;
@@ -861,6 +861,75 @@ impl Game {
             }
         }
         0
+    }
+
+    /// `AddSettlers`: `n` people around the place, as many as there is room for. The last of them.
+    pub(crate) fn script_add_settlers(&mut self, p: u8, stype: u16, at: Pos, n: u32) -> Id {
+        let (mut left, mut last) = (n, 0);
+        for e in Spiral::get().entries.iter().take(20000) {
+            if left == 0 {
+                break;
+            }
+            let c = at.offset(e.dx as i32, e.dy as i32);
+            if !self.world.inside(c) {
+                continue;
+            }
+            let i = self.world.idx(c);
+            if self.world.map_obj[i] != 0 || self.world.flags[i] & (flag::BLOCKED | flag::BUILDING | flag::DIG | flag::WORK) != 0 {
+                continue;
+            }
+            let Some(id) = self.spawn_settler(p, stype, c) else {
+                break; // entity limit
+            };
+            if crate::military::is_unit(stype) {
+                self.make_unit(id);
+                // announced to a computer player as a "new unit" (AI.NewSquad)
+                let w = crate::military::warrior_type(stype);
+                if w != 0 && w != crate::military::wt::DOOR && self.script.is_computer(p.into()) {
+                    self.script_new_unit(p, id);
+                }
+            }
+            (left, last) = (left - 1, id);
+        }
+        last
+    }
+
+    /// `AddPileEx`: `n` of a good around the place, as the people whose land it is know it.
+    pub(crate) fn script_add_pile(&mut self, good: u8, at: Pos, n: u8) {
+        let (mut left, limit) = (n, self.numbers().pile as u8);
+        for e in Spiral::get().entries.iter() {
+            if left == 0 {
+                break;
+            }
+            let c = at.offset(e.dx as i32, e.dy as i32);
+            if !self.world.inside(c) {
+                continue;
+            }
+            let i = self.world.idx(c);
+            let owner = self.world.owner[i];
+            let good = crate::script_api::convert_good(if owner == 0 { 255 } else { self.tribe_of(owner) }, good);
+            let pile = self.world.pile[i];
+            if pile != 0 {
+                if let Some(p) = self.entities.pile_mut(pile)
+                    && p.role == PileRole::Anywhere
+                    && p.good == good
+                    && p.has_space(limit)
+                {
+                    let k = left.min(limit - p.amount - p.coming);
+                    p.amount += k;
+                    left -= k;
+                }
+                continue;
+            }
+            let closed = flag::BLOCKED | flag::BUILDING | flag::DIG | flag::WORK | flag::REPELLING;
+            if self.world.deco[i] != 0 || self.world.map_obj[i] != 0 || ground::is_water(self.world.ground[i]) || self.world.flags[i] & closed != 0 {
+                continue;
+            }
+            let k = left.min(limit);
+            if self.create_pile(c, good, k, PileRole::Anywhere, 0).is_some() {
+                left -= k;
+            }
+        }
     }
 
     /// The building if it can stand at this very place, else 0.

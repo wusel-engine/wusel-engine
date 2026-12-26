@@ -256,6 +256,7 @@ impl Screen {
             }
             s2::Out::Settings => Out::Settings,
             s2::Out::Chains { seat, player, house, area, beside } => Out::Chains { seat, player: player + 1, house, area, beside },
+            s2::Out::TryThings => Out::TryThings,
             s2::Out::Covered { seat, done } => Out::Covered(seat, done),
             s2::Out::Help(asked) => Out::Help(asked),
             s2::Out::SwitchLook => Out::SwitchLook,
@@ -315,6 +316,10 @@ impl Table for Screen {
 
     fn node_at(&self, m: &Match, seat: usize, x: f32, y: f32) -> Option<(u16, u16)> {
         self.table.node_at(m.s2()?, seat, x, y)
+    }
+
+    fn pointer(&self, seat: usize) -> Option<(f32, f32)> {
+        self.table.pointer(seat)
     }
 
     fn touched(&self, seat: usize) -> bool {
@@ -535,9 +540,9 @@ impl Table for Screen {
         (client.numbers, client.live_map) = (pulse.lines(), on("live_map"));
     }
 
-    fn mode(&mut self, Mode { paused, speed, network, chat, watches, .. }: Mode) {
+    fn mode(&mut self, Mode { paused, speed, network, chat, watches, tries, .. }: Mode) {
         self.watched = watches;
-        self.table.mode(s2::Mode { paused, speed, network, chat });
+        self.table.mode(s2::Mode { paused, speed, network, chat, tries });
     }
 
     fn message(&mut self, text: &str) {

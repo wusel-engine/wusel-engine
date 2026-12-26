@@ -64,7 +64,7 @@ fn two_thousand() {
     assert!(found.presets.iter().all(|(p, when)| *when > 1_700_000_000 && p.custom));
     assert!(read < Duration::from_secs(5), "{read:?}");
     let all = f.0.list();
-    assert_eq!((all.len(), all[0].id.as_str(), all[3].name.as_str()), (2003, "vanilla", "Number 0"));
+    assert_eq!((all.len(), all[0].id.as_str(), all[5].name.as_str()), (2005, "vanilla", "Number 0"));
 }
 
 #[test]
@@ -95,7 +95,7 @@ fn deleted_and_back() {
 #[test]
 fn one_working_copy_for_each() {
     let f = Folder::new("working");
-    assert_eq!(["vanilla", "changed-vanilla-plus", "changed-x"].map(working), [None, Some(1), None]);
+    assert_eq!(["vanilla", "changed-vanilla-plus", "changed-x"].map(working), [None, Some("vanilla-plus"), None]);
     let plus = Preset::builtin(1);
     for n in 1..4 {
         let mut p = f.0.working_copy(&plus, "Vanilla+, changed").unwrap();
@@ -106,13 +106,13 @@ fn one_working_copy_for_each() {
         assert_eq!((f.ids().len(), f.deleted().len()), (1, n as usize - 1));
     }
     f.0.working_copy(&Preset::builtin(0), "Vanilla, changed").unwrap();
-    assert_eq!(f.ids(), [working_id(1), working_id(0)].map(|id| id.to_string()).into_iter().rev().collect::<Vec<_>>());
+    assert_eq!(f.ids(), [working_id("vanilla-plus"), working_id("vanilla")].map(|id| id.to_string()).into_iter().rev().collect::<Vec<_>>());
     // with a name it is a preset like all others
-    let p = f.0.rename(&working_id(1), "Wide woods").unwrap();
+    let p = f.0.rename(&working_id("vanilla-plus"), "Wide woods").unwrap();
     assert_eq!((p.id.as_str(), p.value(find("woodcutter_range").unwrap())), ("my-wide-woods", 12));
     assert_eq!(f.ids(), ["changed-vanilla", "my-wide-woods"]);
     // whoever takes everything back has the built-in one again
-    let mut p = f.0.load(&working_id(0)).unwrap();
+    let mut p = f.0.load(&working_id("vanilla")).unwrap();
     assert!(p.is_unchanged());
     let o = find("woodcutter_range").unwrap();
     p.set(o, 13);
@@ -122,11 +122,11 @@ fn one_working_copy_for_each() {
     f.0.delete(&p.id).unwrap();
     assert_eq!((f.ids().len(), f.deleted().len()), (1, before + 1));
     assert!(f.deleted().iter().all(|id| former(id).is_some() && working(id).is_none()), "{:?}", f.deleted());
-    assert_eq!(["changed-vanilla-plus", "changed-vanilla-plus-2", "changed-vanilla-3", "my-2"].map(former), [None, Some(1), Some(0), None]);
+    assert_eq!(["changed-vanilla-plus", "changed-vanilla-plus-2", "changed-vanilla-3", "my-2"].map(former), [None, Some("vanilla-plus"), Some("vanilla"), None]);
     // and it is what it was when it comes back
-    let id = f.deleted().into_iter().find(|id| former(id) == Some(0)).unwrap();
-    f.0.restore_as(&id, &working_id(0)).unwrap();
-    assert!(!f.0.load(&working_id(0)).unwrap().is_unchanged());
+    let id = f.deleted().into_iter().find(|id| former(id) == Some("vanilla")).unwrap();
+    f.0.restore_as(&id, &working_id("vanilla")).unwrap();
+    assert!(!f.0.load(&working_id("vanilla")).unwrap().is_unchanged());
 }
 
 #[test]

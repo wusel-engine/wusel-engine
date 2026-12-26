@@ -7,6 +7,7 @@ mod campaigns;
 pub(crate) mod chains;
 mod computers;
 mod copies;
+mod duel;
 mod edition;
 mod editor;
 mod everybody;
@@ -21,6 +22,7 @@ pub(crate) mod library;
 pub(crate) mod maps;
 mod minds;
 mod modes;
+mod newest;
 mod numbers;
 pub(crate) mod offer;
 mod online;
@@ -100,6 +102,7 @@ pub struct Pages {
     pub controls: options::Controls,
     /// What goes when everything is to be as on the first day.
     pub first_day: std::collections::BTreeSet<String>,
+    pub duel: duel::Armies,
     /// The game that is shown, `folder:s2`; empty: all of them.
     pub files: String,
     pub minds: List,
@@ -110,6 +113,8 @@ pub struct Pages {
     pub honours: List,
     pub credits: List,
     pub news: List,
+    /// The version that nobody has to be told about any more.
+    pub put_off: Option<String>,
     /// Table of the statistics after a match.
     pub table: usize,
     /// The players whose curves somebody picked out of a crowd.

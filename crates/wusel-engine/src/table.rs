@@ -20,6 +20,7 @@ use crate::pulse::Pulse;
 use crate::replay::{Recorder, SeatInfo};
 use crate::savegame::{self, Desk};
 use crate::scene::Scene;
+use crate::lab::{Aim, Aimed};
 use crate::session::{Hearers, Session};
 use crate::signals::{self, Eye, Paint, Signals};
 use anyhow::Result;
@@ -56,6 +57,11 @@ pub(crate) fn house_signs() -> wusel_players::signs::Which {
         1 => Which::Important,
         _ => Which::All,
     }
+}
+
+/// Damaged houses show it: smoke over all of them, their health in their window.
+pub(crate) fn house_damage() -> bool {
+    value("house_damage") != 0
 }
 
 /// Rings around what the player has chosen.
@@ -99,6 +105,8 @@ pub struct Mode {
     pub chat: bool,
     /// Nobody plays here: a replay, a match of others, or somebody looks at another player.
     pub watches: bool,
+    /// Whoever plays here plays alone and may try things in the match.
+    pub tries: bool,
 }
 
 /// What the people at this screen want from the client.
@@ -126,6 +134,8 @@ pub enum Out {
     QuickLoad(PathBuf),
     /// The client's own settings screen.
     Settings,
+    /// The panel for trying things in the match ([`crate::lab`]).
+    TryThings,
     /// The chains of goods, for this player (counted from 1) and from this kind of building.
     /// `area`: of the window (x, y, width and height), theirs who asked.
     /// `beside`: where the panel is that tells of this building, if it is open.
@@ -266,6 +276,10 @@ pub trait Table {
     }
     /// The place at a point of a seat's view, in pixels of the window; none under its windows.
     fn node_at(&self, _m: &Match, _seat: usize, _x: f32, _y: f32) -> Option<(u16, u16)> {
+        None
+    }
+    /// Where somebody points, in pixels of the window.
+    fn pointer(&self, _seat: usize) -> Option<(f32, f32)> {
         None
     }
     /// The building whose window or panel a seat has open: its kind, by its name in the rules, and
@@ -457,6 +471,9 @@ pub struct Play {
     signs: Option<Paint>,
     /// The buttons for them of every seat.
     fingers: Vec<Fingers>,
+    /// Mouse and fingers of whoever has something in hand for the land ([`crate::lab`]).
+    aim: Aim,
+    tap: Fingers,
     /// There are some on the small maps.
     marked: bool,
 }
@@ -540,6 +557,8 @@ impl Play {
             ear: Default::default(),
             signs: None,
             fingers: Vec::new(),
+            aim: Aim::default(),
+            tap: Fingers::default(),
             marked: false,
         })
     }
@@ -745,6 +764,9 @@ impl Play {
         if self.ahead.is_some() && self.stops(event) {
             return;
         }
+        if self.aims(event) {
+            return;
+        }
         if let WindowEvent::Touch(t) = event {
             for t in self.finger(t) {
                 self.table.window_event(&WindowEvent::Touch(t));
@@ -752,6 +774,48 @@ impl Play {
             return;
         }
         self.table.window_event(event);
+    }
+
+    /// The place at a point of the window as orders have it; none under a window of the game.
+    fn place_at(&self, x: f32, y: f32) -> Option<[u16; 2]> {
+        let here = |v: &WorldView| {
+            let [left, top, w, h] = v.area.map(|v| v as f32);
+            x >= left && x < left + w && y >= top && y < top + h
+        };
+        let seat = self.table.views().iter().position(here)?;
+        let at = self.node_at(seat, x, y)?.into();
+        let player = self.seats.get(seat).and_then(|s| s.player);
+        Some(player.map_or(at, |p| self.session.running().place_for_all(p, at)))
+    }
+
+    /// What somebody has in hand goes there. False: there is no land.
+    fn put(&mut self, x: f32, y: f32) -> bool {
+        let at = self.place_at(x, y);
+        if let (Some(at), Some(mut time)) = (at, self.session.timeline(&mut self.paused)) {
+            time.put(at);
+        }
+        at.is_some()
+    }
+
+    fn put_away(&mut self) {
+        if let Some(mut time) = self.session.timeline(&mut self.paused) {
+            time.put_away();
+        }
+    }
+
+    /// Whether the mouse was for something somebody has in hand.
+    fn aims(&mut self, event: &WindowEvent) -> bool {
+        let armed = self.session.is_armed();
+        let mut aim = std::mem::take(&mut self.aim);
+        let did = aim.event(event, armed, |x, y| self.place_at(x, y).is_some());
+        self.aim = aim;
+        match did {
+            Aimed::Pass => return false,
+            Aimed::Taken => {}
+            Aimed::Put(x, y) => _ = self.put(x, y),
+            Aimed::Away => self.put_away(),
+        }
+        true
     }
 
     /// While the match goes ahead a click only stops it; of a key, [`Play::frame`] sees whether it
@@ -774,6 +838,16 @@ impl Play {
     /// The buttons over the land take some of what fingers do; the rest is for the table.
     fn finger(&mut self, t: &winit::event::Touch) -> Vec<winit::event::Touch> {
         const SLOP: f32 = 14.0;
+        if self.session.is_armed() {
+            self.tap.arm(Signal::Look);
+            let high = self.table.views().first().map_or(0, |v| v.area[3]);
+            let slop = SLOP * signals::scale(high as f32);
+            return match self.tap.finger(t, slop) {
+                Finger::Taken | Finger::Press(_) => Vec::new(),
+                Finger::Pass(all) => all,
+                Finger::Show(_, [x, y], all) => if self.put(x, y) { Vec::new() } else { all },
+            };
+        }
         self.lay_fingers();
         let (x, y) = (t.location.x as f32, t.location.y as f32);
         let begins = t.phase == winit::event::TouchPhase::Started;
@@ -883,7 +957,14 @@ impl Play {
         };
         p.frame(&mut *time, dt, size);
         self.table.before((0..self.seats.len()).map(|i| p.contexts(&*time, i)).collect());
+        let puts = p.take_puts();
         drop(time);
+        for seat in puts {
+            // (over a window of the game: whoever has something in hand cannot do anything there)
+            if !self.table.pointer(seat).is_some_and(|(x, y)| self.put(x, y)) {
+                self.put_away();
+            }
+        }
         self.tell_mode();
         self.look_along(dt);
     }
@@ -925,6 +1006,7 @@ impl Play {
 
     /// The match alone, while nothing is drawn.
     pub fn advance(&mut self, ms: f32) {
+        self.session.share_speed(&mut self.speed);
         let until = Instant::now() + if self.ahead.is_some() { ahead::SLICE } else { ahead::slice(ms) };
         if self.ahead.is_some() {
             while self.step_ahead() && Instant::now() < until {}
@@ -1378,6 +1460,9 @@ impl Play {
 
     /// What the scripts of the map and of modes have said.
     fn listen_to_scripts(&mut self) {
+        for text in crate::told::faults(&mut self.session) {
+            self.table.message(&text);
+        }
         let viewers: Vec<Option<u8>> = self.seats.iter().map(|s| s.player).collect();
         let m = self.session.running();
         let mut said = Vec::new();
@@ -1484,6 +1569,7 @@ impl Play {
             network: self.session.is_shared(),
             chat: self.session.chat_allowed(),
             watches: self.session.is_replay() || self.looked.is_some(),
+            tries: self.session.offers_things(),
         };
         if self.mode.replace(mode) != Some(mode) {
             self.table.mode(mode);

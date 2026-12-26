@@ -319,6 +319,13 @@ impl Computer {
             && self.gifts.iter().map(|g| g.cheat).eq(self.cheats.iter().copied().filter(|&c| Gift::usual(c).is_some()))
     }
 
+    /// How strong it is among its own, in three steps: 1, 2 or 3. `None`: it has one level only, or
+    /// nobody here knows it.
+    pub fn step(&self) -> Option<u8> {
+        let levels = find(self).map_or(1, |a| a.about().levels.len());
+        (levels > 1).then(|| (usize::from(self.level).clamp(1, levels) * 3).div_ceil(levels) as u8)
+    }
+
     /// What it has more than others at the beginning, if it cheats like that.
     pub fn head(&self) -> Option<Head> {
         let levels = find(self).map_or(3, |a| a.about().levels.len()).max(1);
@@ -433,6 +440,16 @@ pub enum Thought {
     NeedsLand,
 }
 
+/// What a brain finds again in a savegame of any other version, too ([`Brain::lasting`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Lasting {
+    /// Of what it is, for whoever has to know whether it is still the same.
+    pub of: u64,
+    /// In a form that later versions can read.
+    pub notes: String,
+}
+
 /// One computer player in one match.
 pub trait Brain: Send {
     /// Called after every tick, 14 to 20 times a second: spread out what takes
@@ -450,6 +467,15 @@ pub trait Brain: Send {
         Vec::new()
     }
 
+    /// What it wants to find again whatever version loads the savegame; [`Brain::memory`] is only
+    /// for the same one.
+    fn lasting(&self) -> Option<Lasting> {
+        None
+    }
+
+    /// Before its first thought: what [`Brain::lasting`] has said, there or in another version.
+    fn recall(&mut self, _: &Lasting) {}
+
     /// What it is about to do, the most important things first.
     fn thoughts(&self) -> Vec<Thought> {
         Vec::new()
@@ -459,6 +485,12 @@ pub trait Brain: Send {
     /// its army, what it waits for. In the words of its own code: that is for whoever looks for
     /// a fault in it.
     fn plans(&self, _m: &Match) -> Vec<String> {
+        Vec::new()
+    }
+
+    /// Mistakes in what somebody has written for it, since the last call: for the people at the
+    /// machine where it thinks. Only a few, however often something goes wrong.
+    fn faults(&mut self) -> Vec<String> {
         Vec::new()
     }
 }

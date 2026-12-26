@@ -1,0 +1,37 @@
+# Copyright (c) 2021 Settlers United
+# MIT
+# Numbers that this version of the balance changes, in the names of this engine.
+family ubo-test
+version 3.3.0
+date 2022-07-22
+after 210
+5/brewery.pause 1988
+0/castle.garrison.bowmen 6
+1/castle.garrison.bowmen 6
+2/castle.garrison.bowmen 6
+4/castle.garrison.bowmen 6
+5/castle.garrison.bowmen 6
+6/castle.garrison.bowmen 6
+7/castle.garrison.bowmen 6
+8/castle.garrison.bowmen 6
+0/castle.garrison.swordsmen 6
+1/castle.garrison.swordsmen 6
+2/castle.garrison.swordsmen 6
+4/castle.garrison.swordsmen 6
+5/castle.garrison.swordsmen 6
+6/castle.garrison.swordsmen 6
+7/castle.garrison.swordsmen 6
+8/castle.garrison.swordsmen 6
+6/distillery.pause 1988
+4/goldmine.work 2698
+5/goldmine.work 2698
+4/ironmine.work 2911
+5/ironmine.work 2911
+1/meadmaker.pause 1988
+7/meadmaker.pause 1988
+1/smalltemple.pause 1988
+7/smalltemple.pause 1988
+1/stonecutter.pause 1988
+7/stonecutter.pause 1988
+4/sulfurmine.work 2911
+4/foodspell.radius -

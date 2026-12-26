@@ -217,6 +217,7 @@ impl Seat {
         ui.done_word = tr!("page-ok");
         (ui.pointers, ui.pad_pointers) = (true, true);
         ui.pointer_size = crate::cursor::percent() as f32 / 100.0;
+        ui.long_help = crate::options::on("long_help");
         let local = person.local;
         if local != 0 {
             ui.leave(0);

@@ -10,6 +10,7 @@ use wusel_input::{action::Action, draw::Image};
 use wusel_match::Rulebook;
 use wusel_match::ai::{Cheat, Gift};
 use wusel_mind::recipe::{Condition, Deed, Is, MOST_PARTS, MOST_RULES, MOST_STAGES, MOST_WANTS, Problem, Recipe, Rule, Stage, Want};
+use wusel_mind::script;
 use wusel_mind::words::{Act, Ask, GOALS, Of, TRAITS, Text, Trait, Unit, Whom, say};
 use wusel_mind::{play, styles};
 use wusel_ui::{
@@ -55,6 +56,10 @@ pub(crate) enum At {
     /// Choosing one of many.
     List(For),
     Result,
+    /// The program.
+    Script,
+    /// What a program can say; the chosen one of [`script::ROWS`].
+    Words(usize),
 }
 
 /// What a list is for. The second number is a place in its list; one behind the last: a new one.
@@ -172,6 +177,7 @@ impl Editor {
     pub fn paste(&mut self, ui: &mut Ui, text: &str) {
         let language = self.with.language.clone();
         match Recipe::from_code(text) {
+            Err(_) if self.at.last() == Some(&At::Script) => self.take_script(ui, text),
             Err(e) => ui.notify(&e.text(&language), 5.0),
             Ok((new, _)) => {
                 // this stays the one of the list that it was
@@ -181,6 +187,32 @@ impl Editor {
             }
         }
         self.changed = true;
+    }
+
+    /// A program from the clipboard. If it has a head, its name and character count.
+    fn take_script(&mut self, ui: &mut Ui, text: &str) {
+        let wrong = match script::check(text) {
+            Ok(()) if script::has_head(text) => match script::read(text, &self.recipe) {
+                Ok(new) => {
+                    if !self.add(ui, |r| *r = new) {
+                        return;
+                    }
+                    None
+                }
+                Err(why) => Some(why),
+            },
+            Ok(()) => {
+                if !self.add(ui, |r| r.script = text.to_owned()) {
+                    return;
+                }
+                None
+            }
+            Err(why) => Some(why),
+        };
+        match wrong {
+            None => ui.notify(self.say(&w::PASTED), 3.0),
+            Some(why) => ui.notify(&format!("{} {why}", self.say(&w::NO_SCRIPT)), 8.0),
+        }
     }
 
     // ---- names ----
@@ -264,7 +296,8 @@ impl Editor {
             // (a new one is not there yet)
             At::List(For::Ask(r, i)) => self.recipe.rules.get(r).is_some_and(|rule| i <= rule.when.len()),
             At::List(For::Deed(r, i)) => self.recipe.rules.get(r).is_some_and(|rule| i <= rule.then.len()),
-            At::List(For::Style) | At::Result => true,
+            At::List(For::Style) | At::Result | At::Script => true,
+            At::Words(n) => n < script::ROWS.len(),
         }
     }
 
@@ -305,6 +338,13 @@ impl Editor {
                 }
             }
             Some(At::Result) => self.on_result(key, &e.what),
+            Some(At::Script) => self.on_script(ui, key, &e.what),
+            Some(At::Words(_)) => {
+                if let (What::Press, "word", Some(r)) = (&e.what, key, rest.parse().ok().and_then(|n: usize| script::ROWS.get(n))) {
+                    self.out.push(Out::Copy(r.example.into()));
+                    ui.notify(self.say(&w::EXAMPLE_COPIED), 3.0);
+                }
+            }
         }
         if matches!(e.what, What::Done | What::Undone | What::Left) {
             self.last.clear();
@@ -318,6 +358,13 @@ impl Editor {
 
     /// The card somebody is at is the chosen one: all about it stands beside the cards.
     fn look_at(&mut self, id: Id) {
+        if let Some(At::Words(n)) = self.at.last_mut() {
+            let now = self.names.borrow().get(&id).and_then(|name| name.strip_prefix("word:")?.parse().ok());
+            if let Some(now) = now.filter(|x| x != n) {
+                (*n, self.changed) = (now, true);
+            }
+            return;
+        }
         if !self.at.is_empty() || !matches!(self.tab, PLAN | RULES) {
             return;
         }
@@ -381,6 +428,7 @@ impl Editor {
                 ui.notify(self.say(&w::COPIED), 3.0);
             }
             (What::Press, "paste") => self.out.push(Out::Paste),
+            (What::Press, "script") => self.at.push(At::Script),
             (What::Switch(on), "game") => {
                 _ = self.change("", |r| {
                     r.games.retain(|g| g != rest);
@@ -597,6 +645,19 @@ impl Editor {
         }
     }
 
+    fn on_script(&mut self, ui: &mut Ui, key: &str, what: &What) {
+        match (what, key) {
+            (What::Press, "script-paste") => self.out.push(Out::Paste),
+            (What::Press, "script-copy") => {
+                self.out.push(Out::Copy(self.recipe.script.clone()));
+                ui.notify(self.say(&w::COPIED), 3.0);
+            }
+            (What::Press, "script-words") => self.at.push(At::Words(0)),
+            (What::Press, "script-delete") => _ = self.change("", |r| r.script.clear()),
+            _ => {}
+        }
+    }
+
     fn on_result(&mut self, key: &str, what: &What) {
         if let (What::Slide(v), "minute") = (what, key) {
             self.trial.show_minute(*v);
@@ -700,6 +761,8 @@ impl Editor {
                 "deed" => At::List(For::Deed(rule, *n)),
                 "want" => At::List(For::Want(*n)),
                 "style" => At::List(For::Style),
+                "script" => At::Script,
+                "words" => At::Words(*n),
                 _ => At::Result,
             });
         }

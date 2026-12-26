@@ -91,7 +91,8 @@ impl Ui {
 
     /// A page that opens shows the player who looks at it.
     pub(super) fn first_leaf(&mut self) {
-        self.sel.leaf = usize::from(self.player.saturating_sub(1)) / ROWS;
+        let own = usize::from(self.player.saturating_sub(1));
+        self.sel.leaf = self.seated.iter().position(|at| *at == own).unwrap_or(own) / ROWS;
     }
 
     /// Whether the page that is open lists players and has more than fit.

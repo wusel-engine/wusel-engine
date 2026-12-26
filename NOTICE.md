@@ -38,7 +38,7 @@ https://github.com/tomsoftware/Settlers.ts
 
 | Files | Font | Copyright | Licence and origin |
 |---|---|---|---|
-| `assets/fonts/LiberationSans-*.ttf`, `crates/wusel-ui-s3/fonts/LiberationSerif-Regular.ttf` | Liberation Sans and Serif | 2012 Red Hat, Inc. | `assets/fonts/LICENSE` |
+| `assets/fonts/LiberationSans-*.ttf`, `crates/wusel-ui-s3/fonts/LiberationSerif-Regular.ttf`, `crates/wusel-map-ui/fonts/LiberationMono-Regular.ttf` | Liberation Sans, Serif and Mono | 2012 Red Hat, Inc. | `assets/fonts/LICENSE` |
 | `assets/fonts/NotoSansSC-Subset.otf` | Noto Sans SC, only the characters our texts need | 2014-2021 Adobe | `assets/fonts/NotoSansSC-OFL.txt` |
 | `crates/wusel-ui/assets/Bitter-ExtraBold.ttf`, `crates/wusel-skin-living/assets/Bitter-*.ttf` | Bitter | The Bitter Project Authors | `Bitter-OFL.txt` beside it |
 | `crates/wusel-skin-living/assets/NotoSans-*.ttf` | Noto Sans | 2015 Google LLC | `NotoSans-OFL.txt` beside it |
@@ -204,28 +204,11 @@ altered version of a part of it in another language and not the original softwar
 
 ## Settlers United plugin and balances for The Settlers IV — MIT License
 
-The names, arguments and answers of its script library are in
-`crates/wusel-game/src/script_api/su.rs` and the files beside it (`su/`), so that maps with scripts
-for it can be played.
-
-    MIT License
+The numbers in `crates/wusel-balance/data` (the Ultimate Balance Option, its test versions and the
+community patch, as differences to the game's own numbers) are taken from the balances of Settlers
+United, https://settlers-united.com, under the terms of the MIT License printed above. The names,
+arguments and answers of the plugin's script library are in `crates/wusel-game/src/script_api/su.rs`
+and the files beside it (`su/`), so that maps with scripts for it can be played, under the same
+terms.
 
     Copyright (c) 2021 Settlers United
-
-    Permission is hereby granted, free of charge, to any person obtaining a copy
-    of this software and associated documentation files (the "Software"), to deal
-    in the Software without restriction, including without limitation the rights
-    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-    copies of the Software, and to permit persons to whom the Software is
-    furnished to do so, subject to the following conditions:
-
-    The above copyright notice and this permission notice shall be included in all
-    copies or substantial portions of the Software.
-
-    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-    SOFTWARE.

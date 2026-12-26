@@ -1,0 +1,130 @@
+# Copyright (c) 2021 Settlers United
+# MIT
+# Numbers that this version of the balance changes, in the names of this engine.
+family ubo-test
+version 3.2.1
+date 2022-06-28
+after 208
+4/animalranch.cost.boards 7
+4/animalranch.cost.stone 3
+4/animalranch.health 40
+5/animalranch.health 40
+0/attackspell.amount.max 15
+4/attackspell.amount.max 20
+0/attackspell.amount.min 15
+4/attackspell.amount.min 20
+4/axe.start.high 9
+4/bakery.cost.stone 3
+4/bakery.health 36
+5/bakery.health 36
+4/bigtemple.cost.boards 5
+4/bigtemple.health 56
+5/bigtemple.health 56
+1/bigtower.cost.stone 4
+1/boards.start.high 63
+1/castle.cost.stone 6
+4/coalmine.work 2627
+5/coalmine.work 2627
+0/convertspell.amount.max 48
+0/convertspell.amount.min 48
+0/convertspell.mana 2
+2/convertspell.mana 12
+4/convertspell.mana 10
+0/defencespell.duration 34790
+1/defencespell.duration 9940
+1/eyecatcher10.cost.stone 5
+7/eyecatcher10.cost.stone 5
+1/eyecatcher10.health 36
+7/eyecatcher10.health 36
+1/eyecatcher11.cost.gold 4
+7/eyecatcher11.cost.gold 4
+1/eyecatcher11.health 44
+7/eyecatcher11.health 44
+1/eyecatcher12.cost.boards 2
+7/eyecatcher12.cost.boards 2
+1/eyecatcher12.cost.stone 6
+7/eyecatcher12.cost.stone 6
+1/eyecatcher12.health 40
+7/eyecatcher12.health 40
+1/eyecatcher5.cost.boards 6
+7/eyecatcher5.cost.boards 6
+1/eyecatcher5.health 44
+7/eyecatcher5.health 44
+1/eyecatcher8.cost.stone 4
+7/eyecatcher8.cost.stone 4
+1/eyecatcher8.health 32
+7/eyecatcher8.health 32
+1/eyecatcher9.cost.boards 3
+7/eyecatcher9.cost.boards 3
+1/eyecatcher9.health 32
+7/eyecatcher9.health 32
+1/foodspell.amount.max 20
+1/foodspell.amount.min 20
+2/foodspell.growth.time 0
+2/foodspell.radius 30
+1/forester.pause 4970
+7/forester.pause 4970
+4/goldmine.work 2130
+5/goldmine.work 2130
+4/grainfarm.cost.boards 7
+4/grainfarm.cost.stone 3
+4/grainfarm.health 40
+5/grainfarm.health 40
+4/ironmine.work 2130
+5/ironmine.work 2130
+0/medic1.heal 8
+0/medic2.heal 12
+0/medic3.heal 16
+4/mill.cost.stone 1
+4/mill.health 24
+5/mill.health 24
+4/slaughterhouse.cost.stone 2
+4/slaughterhouse.health 32
+5/slaughterhouse.health 32
+1/smalltower.cost.stone 1
+0/soldierspell.amount.max 7
+4/soldierspell.amount.max 10
+0/soldierspell.amount.min 7
+4/soldierspell.amount.min 10
+1/soldierspell.duration 19880
+2/soldierspell.mana 20
+1/specialspell.mana 20
+4/stonemine.cost.boards 5
+4/stonemine.health 28
+5/stonemine.health 28
+4/stonemine.work 2911
+5/stonemine.work 2911
+4/sulfurmine.cost.boards 4
+4/sulfurmine.health 28
+4/sulfurmine.work 2130
+4/waterworks.cost.boards 3
+4/waterworks.health 24
+5/waterworks.health 24
+1/waterworks.pause 1988
+7/waterworks.pause 1988
+0/axe.start.high -
+4/coalmine.pause -
+5/coalmine.pause -
+2/defencespell.amount.max -
+2/defencespell.amount.min -
+4/goldmine.pause -
+5/goldmine.pause -
+4/ironmine.pause -
+5/ironmine.pause -
+0/pickaxe.start.high -
+0/saw.start.high -
+4/stonemine.pause -
+5/stonemine.pause -
+4/sulfurmine.pause -
+ground 0 BUILDING_SMALLTEMPLE building -6,-2 -5,-1 5,-1 6,0 8,6 8,7 9,7 6,8 7,8 8,8 9,8 7,9 8,9 9,9 8,10 9,10
+ground 0 BUILDING_SMALLTEMPLE dig -5,-2 -4,-1 5,0
+ground 0 BUILDING_SMALLTEMPLE block -6,-5 -6,-4 5,0 4,4
+ground 0 BUILDING_SMALLTEMPLE free -6,-5 -6,-4 5,0
+ground 1 BUILDING_SMALLTEMPLE dig -3,4
+ground 1 BUILDING_SMALLTEMPLE free 2,4
+ground 1 BUILDING_STORAGEAREA dig 4,3 -1,4 5,4 5,5 6,6 1,7 6,7 2,8 6,8 3,9 4,9 5,9
+ground 2 BUILDING_GUARDTOWERBIG building -6,-11 -5,-11 -6,-10 -5,-10 -4,-10 -6,-9 -5,-9 -4,-9 -3,-9 -6,-8 -5,-8 -4,-8 -3,-8 -5,-7 -2,-7 -5,-6 3,-1 4,0
+ground 2 BUILDING_GUARDTOWERBIG dig -5,-10 -5,-9 -4,-9 -5,-8 -4,-8 -4,-7 -3,-7 -4,-6 3,0
+ground 2 BUILDING_GUARDTOWERBIG block -5,-10 -5,-9 -4,-9 -5,-8 -4,-8 -4,-7 -3,-7 -4,-6 3,0
+ground 2 BUILDING_GUARDTOWERBIG free -5,-10 -5,-9 -4,-9 -5,-8 -4,-8 -4,-7 -3,-7 -4,-6 3,0
+ground 4 BUILDING_SUNFLOWEROILMAKERHUT building 6,1
