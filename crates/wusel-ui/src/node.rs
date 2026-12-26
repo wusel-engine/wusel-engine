@@ -1371,8 +1371,10 @@ pub fn carousel(id: impl Into<Id>, stops: Vec<Stop>, at: usize) -> Node {
 }
 
 pub fn table(id: impl Into<Id>, columns: Vec<Column>, body: Vec<Node>) -> Node {
+    // (where the first column stands above the others, these can be narrower than their titles)
+    let lines = if columns.first().is_some_and(|c| c.above) { 2 } else { 1 };
     let titles = columns.iter().map(|c| {
-        let mut n = note(&c.title);
+        let mut n = note(&c.title).lines(lines);
         if let Kind::Text(t) = &mut n.kind {
             t.align = c.align;
         }

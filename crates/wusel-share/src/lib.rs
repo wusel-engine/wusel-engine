@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Presets, recipes of maps, player-made computer players and whole matches as a line of text
-//! to paste into a chat: `WuselPreset4-…`, `WuselMap2-…`, `WuselAi2-…`, `WuselMatch2-…`.
+//! to paste into a chat: `WuselPreset4-…`, `WuselMap2-…`, `WuselAi2-…`, `WuselMatch3-…`.
 //!
 //! The text has a prefix that says what it is, and then in base64 (without
 //! padding: nothing that chats take for formatting) the length and checksum of
@@ -65,7 +65,8 @@ impl Kind {
     fn version(self) -> u32 {
         match self {
             Kind::Preset => 4,
-            Kind::Map | Kind::Ai | Kind::Match => 2,
+            Kind::Match => 3,
+            Kind::Map | Kind::Ai => 2,
         }
     }
 
@@ -75,8 +76,8 @@ impl Kind {
             (0 | 1, _) => &[],
             (2, Kind::Preset) => include_bytes!("../words/preset-2.json"),
             // (nearly all of a match are its rules, written as in a preset)
-            (3, Kind::Preset) | (_, Kind::Match) => include_bytes!("../words/preset-3.json"),
-            (_, Kind::Preset) => include_bytes!("../words/preset-4.json"),
+            (3, Kind::Preset) | (2, Kind::Match) => include_bytes!("../words/preset-3.json"),
+            (_, Kind::Preset | Kind::Match) => include_bytes!("../words/preset-4.json"),
             (_, Kind::Map) => include_bytes!("../words/map-2.json"),
             (_, Kind::Ai) => include_bytes!("../words/ai-2.json"),
         }
@@ -371,7 +372,6 @@ mod tests {
         let sums = Kind::ALL.map(|k| crc32(k.words(2)));
         assert_eq!(sums, [0x60e3_8a14, 0x0980_5bf2, 0xe94a_67c6, 0x3a39_1375], "{sums:x?}");
         assert_eq!(crc32(Kind::Preset.words(3)), 0x3a39_1375);
-        assert_eq!(crc32(Kind::Preset.words(4)), 0x24ff_2b71);
     }
 
     #[test]

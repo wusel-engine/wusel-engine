@@ -362,7 +362,7 @@ fn guests_see_the_handicap() {
     w.machine = 1;
     let mut d = desk(w);
     d.show("free");
-    assert_eq!([1, 4].map(|n| who(&d, n)), ["Anna (handicap)", "Gudrun the Quick (hard+, cheats)"]);
+    assert_eq!([1, 4].map(|n| who(&d, n)), ["Anna (handicap)", "Gudrun the Quick (hard+*)"]);
     d.click("who:4");
     d.wait(0.4);
     assert!(d.reads("Strength of soldiers +10 %, Health of soldiers +20 %"));
