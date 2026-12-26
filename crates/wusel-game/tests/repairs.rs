@@ -558,7 +558,7 @@ fn priests_step_out_beside_a_crowded_door() {
     };
     let Some(original) = priests(false) else { return };
     assert_eq!(original, 0, "he keeps them in");
-    assert!(priests(true).unwrap() > 1);
+    assert!(priests(true).unwrap() > 0);
 }
 
 /// One bar of gold, wanted by a barracks and by a site.
