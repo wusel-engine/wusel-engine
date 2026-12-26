@@ -2074,6 +2074,39 @@ fn the_menu_of_an_original_game() {
     assert_eq!(d.menu.page(), "campaign");
 }
 
+/// In the menu of all games the first page leads to the lessons: to those of the only game that has
+/// some, or to a list of all, that of IV first.
+#[test]
+fn the_lessons_of_all_games() {
+    let mut d = desk(sample::learning());
+    d.show("start");
+    d.click("tutorial");
+    let list = |d: &Desk| match d.menu.shown().part("main") {
+        Some(Body::Items(l)) => l.items.iter().map(|i| d.menu.name_of(i.id).to_string()).collect::<Vec<_>>(),
+        _ => Vec::new(),
+    };
+    let lessons = ["campaign:s4:tutorial", "campaign:s3:tutorial", "campaign:s1:tutorial"];
+    assert_eq!((d.menu.page(), list(&d)), ("campaigns", lessons.map(String::from).to_vec()));
+    assert!(d.menu.shown().part("game").is_none() && d.menu.shown().part("packs").is_none());
+    d.click(lessons[1]);
+    assert_eq!(d.menu.page(), "campaign");
+    // "Campaigns" has all of them, as before
+    d.show("start");
+    d.click("campaigns");
+    assert!(list(&d).len() > 3 && d.menu.shown().part("game").is_some());
+
+    let mut one = sample::learning();
+    one.campaigns.retain(|c| !["s1:tutorial", "s3:tutorial"].contains(&&*c.id));
+    let mut d = desk(one);
+    d.show("start");
+    d.click("tutorial");
+    assert_eq!(d.menu.page(), "campaign");
+    // and without any there is no way to them
+    let mut d = desk(sample::full());
+    d.show("start");
+    assert!(d.at("tutorial").is_none());
+}
+
 /// Where nothing is to be tidied, the entries and the folders of maps are those that game had.
 #[test]
 fn an_original_menu_as_it_was() {

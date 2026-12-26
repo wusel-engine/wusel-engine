@@ -80,7 +80,7 @@ impl Menu {
     /// add-on has an entry of its own on the first page.
     fn packs_shown(&self) -> Vec<Pack<'_>> {
         let game = self.game_of(&self.at.campaigns);
-        if game.is_empty() || self.at.pack.is_some() || !self.tidy() {
+        if game.is_empty() || self.at.pack.is_some() || self.at.lessons || !self.tidy() {
             return Vec::new();
         }
         let mut packs: Vec<Pack> = Vec::new();
@@ -166,6 +166,9 @@ impl Menu {
     fn campaign_items(&self) -> Items {
         let l = &self.at.campaigns;
         self.kept("campaign-list", l, || {
+            if self.at.lessons {
+                return self.all_lessons().into_iter().map(|c| self.campaign_item(c)).collect();
+            }
             let game = self.game_of(l);
             // (in the menu of one game its lessons have their own button, or are the first of all)
             let own = |c: &Campaign| self.world.only.is_some_and(|g| tag(g) == c.source);
@@ -211,12 +214,13 @@ impl Menu {
         let items = self.campaign_items();
         let (game, _) = self.game_tabs(&l.game, |t| self.world.campaigns.iter().any(|c| c.source == t));
         let pack = self.at.pack.as_ref().filter(|_| self.world.only.is_some());
-        let mut p = Page::new("campaigns", "campaigns", pack.filter(|p| !p.is_empty()).unwrap_or(&self.t("campaigns")));
+        let title = self.t(if self.at.lessons { "original-tutorial" } else { "campaigns" });
+        let mut p = Page::new("campaigns", "campaigns", pack.filter(|p| !p.is_empty()).unwrap_or(&title));
         if self.world.campaigns.is_empty() {
             return p.with("story", self.empty("campaigns-none", "campaigns-none-text"));
         }
         let seen = self.seen_row(&items, l).and_then(|n| self.campaign_named(&n));
-        if pack.is_none() {
+        if pack.is_none() && !self.at.lessons {
             let packs = self.packs_shown();
             let tabs = self.world.alone().is_some();
             // (the way from tab to tab is that between the games where there are some)
@@ -240,6 +244,8 @@ impl Menu {
         // where somebody goes on: the one chosen before, else the campaign played last
         let last = self.world.progress.last.as_ref().map(|c| format!("campaign:{c}"));
         let last = Some(l.chosen.clone()).filter(|c| self.campaign_named(c).is_some()).or(last);
+        // (among the lessons only one of them)
+        let last = last.filter(|c| !self.at.lessons || self.all_lessons().iter().any(|l| c.strip_prefix("campaign:") == Some(&*l.id)));
         let more = [("keep-progress", Sign::Save), ("take-progress", Sign::Down)].map(|(n, sign)| self.small(n, n, Some(sign)));
         p.with("preset", Body::Pick(Pick { key: Some(Action::Extra), ..self.campaign_preset() }))
             .with("more", Body::Items(Items::new("campaigns-more", more.into())))

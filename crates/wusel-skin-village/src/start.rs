@@ -28,7 +28,7 @@ fn weight(i: &Item) -> Board {
     match i.rank {
         _ if is(&["continue", "files"]) => Board::Gold,
         Rank::Main => Board::Large,
-        _ if is(&["saves", "options", "online", "more"]) => Board::Small,
+        _ if is(&["tutorial", "saves", "options", "online", "more"]) => Board::Small,
         _ => Board::Dark,
     }
 }

@@ -61,6 +61,11 @@ impl Menu {
         }
         // what everybody needs; everything else is one page further
         let mut more = Vec::new();
+        if !self.all_lessons().is_empty() {
+            // (whoever has not played yet begins with them)
+            let help = if w.last.is_none() { "tutorial-new" } else { "original-tutorial-help" };
+            more.push(Item { help: self.t(help).into(), ..self.small("tutorial", "original-tutorial", Some(Sign::House)) });
+        }
         if can.lan || can.public || can.code {
             more.push(self.small("online", "online", Some(Sign::Globe)));
         }

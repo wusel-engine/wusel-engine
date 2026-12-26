@@ -598,5 +598,6 @@
  "The Settlers IV: outside missions, the page of the game names the level of the computer players instead of the setting for missions, and nothing if they are not alike.": "《工人物语4》：在任务之外，游戏页面显示电脑玩家的等级，而不是任务的难度设置；如果等级不同，则不显示。",
  "The common menu is called \"Wusel\" now and is built like the menus of the games: one board with the same things in the same places, on every screen from a phone to a wide desktop. Its first page is the village, as before.": "通用菜单现在叫“Wusel”，布局与各游戏的菜单一致：一块面板，相同的内容在相同的位置，从手机到宽屏显示器都一样。首页仍然是村庄。",
  "In a free game the picture of the map is seen whole.": "自由游戏中，地图图片现在能完整显示。",
- "Campaigns: the chosen mission has most of the page now, with its task, story and tips to read at once and in larger letters; the way through the missions is a low row above it. Before a mission a long story gets a board as high as the page.": "战役：所选任务现在占据页面的大部分，任务目标、故事和提示一眼可见，字体更大；任务路线缩为上方的一排。进入任务前，较长的故事会显示在与页面等高的面板上。"
+ "Campaigns: the chosen mission has most of the page now, with its task, story and tips to read at once and in larger letters; the way through the missions is a low row above it. Before a mission a long story gets a board as high as the page.": "战役：所选任务现在占据页面的大部分，任务目标、故事和提示一眼可见，字体更大；任务路线缩为上方的一排。进入任务前，较长的故事会显示在与页面等高的面板上。",
+ "The menu for all games has the tutorials on its first page: those of the game that has one, or a list with those of all games, The Settlers IV first.": "所有游戏共用的菜单首页上现在有教程：只有一个游戏有教程时直接打开，否则显示所有游戏的教程列表，《The Settlers IV》排在最前。"
 }

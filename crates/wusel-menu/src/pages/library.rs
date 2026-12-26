@@ -219,7 +219,7 @@ impl Menu {
                         }
                         None => {
                             self.at.campaigns.game = i.tag.clone();
-                            self.at.pack = None;
+                            (self.at.pack, self.at.lessons) = (None, false);
                             self.open(ui, "campaigns");
                         }
                     },

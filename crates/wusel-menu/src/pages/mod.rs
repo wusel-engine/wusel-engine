@@ -72,6 +72,8 @@ pub struct Pages {
     /// Of the campaigns of a game with add-ons only those of one are shown at a time: its name.
     /// `None`: that of the campaign played last.
     pub shelf: Option<String>,
+    /// Only the lessons are shown, of all games that have some.
+    pub lessons: bool,
     pub campaign: campaigns::Open,
     /// The tips of the mission that is open are shown.
     pub tips: bool,

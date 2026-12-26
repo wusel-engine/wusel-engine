@@ -19,11 +19,12 @@ use wusel_ui::{node::id, screen::Screen, skin::Plain};
 /// Built without optimization: it is slow then, and the tests make allowances for it.
 const SLOW: bool = cfg!(debug_assertions) && option_env!("WUSEL_OPTIMISED").is_none();
 
-const WORLDS: [(&str, fn() -> World); 4] = [("full", sample::full), ("empty", sample::empty), ("room", sample::room_world), ("crowd", sample::crowd_world)];
+const WORLDS: [(&str, fn() -> World); 5] = [("lessons", sample::learning), ("full", sample::full), ("empty", sample::empty), ("room", sample::room_world), ("crowd", sample::crowd_world)];
 const LANGUAGES: [&str; 6] = ["en", "de", "es", "fr", "ru", "zh-Hans"];
 
 fn kinds(world: &str) -> Vec<&'static str> {
     let some = |k: &&str| match world {
+        "lessons" => ["start"].contains(k),
         "room" => ["free", "people"].contains(k),
         "crowd" => ["free", "repeat", "modes", "result", "people"].contains(k),
         _ => *k != "mind",
@@ -101,6 +102,22 @@ fn nothing_is_cut_where_there_is_much() {
 #[test]
 fn nothing_is_cut_where_there_is_nothing() {
     everywhere(&["empty"], &LANGUAGES, all_of_it);
+}
+
+/// Whoever has games with lessons finds them on the first page, on a board of their own.
+#[test]
+fn the_lessons_have_a_board() {
+    everywhere(&["lessons"], &LANGUAGES, |d, kind| {
+        let mut out = all_of_it(d, kind);
+        if d.ui.rect(id("tutorial")).is_none() {
+            out.push("no board for the lessons".into());
+        }
+        // (no board lies over another one)
+        let all = d.ui.places();
+        let over = |a: &(wusel_ui::node::Id, wusel_ui::geom::Rect)| a.0 != id("tutorial") && all.iter().any(|b| b.0 == id("tutorial") && a.1.overlaps(&b.1, 2.0));
+        out.extend(all.iter().filter(|a| over(a)).map(|a| format!("the lessons lie over {:?}", d.menu.name_of(a.0))));
+        out
+    });
 }
 
 #[test]
