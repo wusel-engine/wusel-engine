@@ -19,7 +19,8 @@ pub static HISTORY: History = History {
     root: "Game",
     current: crate::SAVE_FORMAT,
     layouts: &[
-        layout!(15, "0.6.0 –", "15.json"),
+        layout!(16, "0.6.0 –", "16.json"),
+        layout!(15, "0.5 with network protocol 25", "15.json"),
         layout!(14, "0.5 with network protocol 24", "14.json"),
         layout!(13, "0.5 with network protocol 23", "13.json"),
         layout!(12, "0.5 with network protocol 22", "12.json"),

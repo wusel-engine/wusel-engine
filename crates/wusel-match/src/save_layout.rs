@@ -9,7 +9,7 @@
 use wusel_layout::{History, Layout};
 
 /// The number of the layouts in this file. Raise it when a stored type changes.
-pub const SAVE_FORMAT: u32 = 10;
+pub const SAVE_FORMAT: u32 = 11;
 
 macro_rules! layout {
     ($format:expr, $versions:expr, $file:expr) => {
@@ -22,7 +22,8 @@ pub static BESIDE: History = History {
     root: "Beside",
     current: SAVE_FORMAT,
     layouts: &[
-        layout!(10, "0.6.0 –", "beside/10.json"),
+        layout!(11, "0.6.0 –", "beside/11.json"),
+        layout!(10, "0.5 with network protocol 25", "beside/10.json"),
         layout!(9, "0.5 with network protocol 24", "beside/9.json"),
         layout!(8, "0.5 after 0.5.2783", "beside/8.json"),
         layout!(7, "0.5 after 0.5.2137", "beside/7.json"),
@@ -41,7 +42,8 @@ pub static MIXED: History = History {
     root: "Rest",
     current: SAVE_FORMAT,
     layouts: &[
-        layout!(10, "0.6.0 –", "mixed/10.json"),
+        layout!(11, "0.6.0 –", "mixed/11.json"),
+        layout!(10, "0.5 with network protocol 25", "mixed/10.json"),
         layout!(9, "0.5 with network protocol 24", "mixed/9.json"),
         layout!(8, "0.5 after 0.5.2783", "mixed/8.json"),
         layout!(7, "0.5 after 0.5.2137", "mixed/7.json"),
@@ -60,7 +62,8 @@ pub static S3_LINK: History = History {
     root: "S3Link",
     current: SAVE_FORMAT,
     layouts: &[
-        layout!(10, "0.6.0 –", "s3-link/10.json"),
+        layout!(11, "0.6.0 –", "s3-link/11.json"),
+        layout!(10, "0.5 with network protocol 25", "s3-link/10.json"),
         layout!(9, "0.5 with network protocol 24", "s3-link/9.json"),
         layout!(8, "0.5 after 0.5.2783", "s3-link/8.json"),
         layout!(7, "0.5 after 0.5.2137", "s3-link/7.json"),
