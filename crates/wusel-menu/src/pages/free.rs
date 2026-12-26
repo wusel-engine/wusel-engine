@@ -838,7 +838,7 @@ impl Menu {
         if more.is_empty() { name } else { format!("{name} ({})", more.join(", ")) }
     }
 
-    /// The same for a list of places: whoever cheats has a [`CHEATS`], which the choice of the strength explains, or the note of the page.
+    /// The same for a list of places: whoever cheats has a [`CHEATS`], which the note of the page explains.
     fn computer_marked(&self, c: &Computer, temper: Temper, mark: &str) -> String {
         let (name, more) = self.computer_words(c, temper, mark);
         let mark = if cheats(c) { CHEATS } else { "" };
@@ -846,7 +846,7 @@ impl Menu {
     }
 
     /// "* cheats", on one line.
-    fn star_means(&self) -> String {
+    pub(super) fn star_means(&self) -> String {
         format!("{CHEATS}\u{a0}{}", self.t("cheats"))
     }
 
@@ -1397,7 +1397,7 @@ impl Menu {
         let rules = self.host_chooses().unwrap_or_else(|| Menu::line(&[&again, &goal, &peace]));
         let cheats = if w.together() && self.with_cheats() { self.t("with-cheats") } else { String::new() };
         let marked = w.setup.as_ref().is_some_and(|s| !s.campaign && s.computer_places().iter().any(|n| s.at(*n).next().is_none() && s.place(*n).and_then(|p| p.computer.as_ref()).is_some_and(self::cheats)));
-        let marked = if marked && !self.strength_says() { self.star_means() } else { String::new() };
+        let marked = if marked { self.star_means() } else { String::new() };
         let note = state.unwrap_or_else(|| Menu::line(&[&rules, &cheats, &marked]));
         if !note.is_empty() {
             p = p.note(&note);
