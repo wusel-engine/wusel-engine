@@ -141,6 +141,9 @@ impl Menu {
 
     /// A short list next to a cell.
     pub(crate) fn choose(&self, cell: &str, _seat: usize) -> Option<Page> {
+        if let Some(page) = self.goal_sheet(cell) {
+            return Some(page);
+        }
         if let Some(key) = cell.strip_prefix("opt:") {
             let o = self.world.options.iter().find(|o| o.key == key)?;
             let items = self.people_items(o);
@@ -212,7 +215,7 @@ impl Menu {
             "preset-other" => return self.other_chosen(ui, seat, choice),
             "show-door" => return self.show_door_chosen(ui, choice),
             // as if somebody had gone there with the arrows
-            "filter:group" | "filter:balance" | "category" | "group" => {
+            "filter:group" | "filter:balance" | "category" | "group" | "opt:goal" | "wl-goal" => {
                 let e = Event { seat, page: id(self.page()), id: id(cell), index: 0, what: What::Choose(choice) };
                 return self.event(ui, &e);
             }
@@ -393,7 +396,7 @@ impl Menu {
                     // what people allowed it stays allowed
                     let before = ai::find(&old).map(|a| a.about().cheats_at(old.level)).unwrap_or_default();
                     old.cheats.iter().filter(|c| !before.contains(c)).for_each(|c| _ = new.set_cheat(*c, true));
-                    self.change(|s| _ = s.set_computer(n, Some(new)));
+                    self.set_by_hand(n, Some(new));
                 }
                 return false;
             }
@@ -411,28 +414,35 @@ impl Menu {
                     && let Some(mut c) = s.place(n).and_then(|p| p.computer.clone())
                     && c.set_cheat(cheat, *on)
                 {
-                    self.change(|s| _ = s.set_computer(n, Some(c)));
+                    self.set_by_hand(n, Some(c));
                 }
                 return false;
             }
             (What::Press, "sit") => {
                 // whoever pressed sits down here
                 let local = if self.world.people.iter().any(|p| p.seat == e.seat) { e.seat as u8 } else { 0 };
-                if self.world.host() {
-                    self.change(|s| {
-                        s.set_closed(n, false);
-                        s.set_computer(n, None);
-                    });
+                let sit = Wish::Sit { local, place: Some(n) };
+                if !self.world.host() {
+                    self.wish(sit);
+                    return true;
                 }
-                self.wish(Wish::Sit { local, place: Some(n) });
+                self.at.free.by_hand.remove(&n);
+                self.change(|s| {
+                    s.set_closed(n, false);
+                    s.set_computer(n, None);
+                    s.apply(0, sit);
+                });
             }
             (What::Press, "watch") => {
                 if let Some(local) = own {
                     self.wish(Wish::Sit { local, place: None });
                 }
             }
-            (What::Press, "nobody") => self.change(|s| _ = s.set_computer(n, None)),
-            (What::Press, "closed") => self.change(|s| s.set_closed(n, true)),
+            (What::Press, "nobody") => self.set_by_hand(n, None),
+            (What::Press, "closed") => {
+                self.at.free.by_hand.insert(n);
+                self.change(|s| s.set_closed(n, true));
+            }
             (What::Press, _) => {
                 if name == "others" {
                     self.at.free.others ^= true;
@@ -441,8 +451,8 @@ impl Menu {
                     let levels = s.computers(n).iter().filter(|c| c.ai == ai).count();
                     let old = s.place(n).and_then(|p| p.computer.as_ref()).map(|c| c.level).filter(|l| usize::from(*l) <= levels);
                     let level = level.or(old).unwrap_or(levels.div_ceil(2) as u8);
-                    let ai = ai.to_string();
-                    self.change(|s| _ = s.set_computer(n, Some(Computer::new(&ai, level))));
+                    let new = Computer::new(ai, level);
+                    self.set_by_hand(n, Some(new));
                 } else if let Some(c) = name.strip_prefix("its-color:").and_then(|c| c.parse().ok()) {
                     self.set_color(n, c);
                 } else if let Some(t) = name.strip_prefix("its-tribe:").and_then(|t| t.parse::<usize>().ok()) {

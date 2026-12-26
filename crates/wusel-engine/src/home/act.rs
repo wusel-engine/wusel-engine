@@ -48,7 +48,11 @@ impl Home {
             Out::OpenAnyway { campaign, missions } => super::keep_progress(|p| p.open_anyway(&campaign, missions)),
             Out::Land => self.survey(),
             Out::OpenMap { path, name, .. } => self.read_map(path, name, None, false),
-            Out::OpenKey { key, teams } => self.read_map_with(key.path(), key.title(), None, false, key.teams(teams)),
+            Out::OpenKey { key, teams } => {
+                // (the menu of the original deals them out as that one did, also on a mirrored map)
+                let teams = if self.menu.world.only.is_some() { key.teams(teams) } else { key.sides(teams) };
+                self.read_map_with(key.path(), key.title(), None, false, teams);
+            }
             Out::Start(setup) => self.start(*setup),
             Out::Simulate(setup) => {
                 self.start(*setup);
@@ -191,7 +195,8 @@ impl Home {
                     Ok(_) => {}
                     Err(e) => self.error(&e.to_string()),
                 }
-                self.preset_changed();
+                // (the window may be another)
+                self.acts.push(Act::Display);
             }
             Out::DeletePreset { id, kept } => {
                 let store = options::store();
@@ -235,7 +240,7 @@ impl Home {
                 if let Some(p) = options::store().load(&id) {
                     options::set_active(p);
                 }
-                self.preset_changed();
+                self.acts.push(Act::Display);
                 self.options_changed();
             }
             Out::CampaignPreset(n) => settings::update(|s| s.campaign_preset = n.min(2) as u8),
@@ -474,7 +479,8 @@ impl Home {
         let picture = match (&self.mission, &self.map) {
             _ if repeated => self.menu.match_picture(&setup),
             (Some(m), _) => Some(Picture::Mission(m.campaign.clone(), m.id.clone())),
-            (None, Some(m)) => Some(Picture::Map(m.path.clone())),
+            // (the one its card had)
+            (None, Some(m)) => Some(Picture::MapLarge(m.path.clone())),
             _ => None,
         };
         self.loading(title, picture, false);
@@ -745,24 +751,6 @@ impl Home {
         self.saves_changed();
         self.menu.speak(&mut self.ui, say());
         self.games_changed();
-    }
-
-    /// Another preset counts: so do its numbers, and the window may be
-    /// another.
-    fn preset_changed(&mut self) {
-        let Some(game) = self.map.as_ref().map(HostMap::game) else { return };
-        if self.menu.world.machine == 0
-            && let Some(s) = self.menu.world.setup.as_mut().filter(|s| !s.campaign)
-        {
-            for game in online::played_on(game) {
-                s.set_changes(game, options::numbers(game));
-            }
-            if let Some(Room::Host { lobby, .. }) = &mut self.rooms.room {
-                let s = s.clone();
-                lobby.change(|l| *l = s);
-            }
-        }
-        self.acts.push(Act::Display);
     }
 
     // ---- people ----

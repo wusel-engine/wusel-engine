@@ -4,13 +4,15 @@
 # then lines of `<what> = <value>`: name, base, unknown (what this version does
 # not know), an option, or `numbers <game> <name>`. Blocks are separated by an
 # empty line. New codes: see `new_codes` in presets.rs.
+#
+# `transport_plus` of the older codes is `transport_order = 2` now.
 
 WuselPreset1-pwIAAPtTZ0JtVEtu6zAMvErhdVEE6K67dxKBkWhbiCwKFFU3r+jdS9mJnLjeGPAMSZHDz3fnQKD7+O7OkLH76BgtTRNGh6577SJMFfwXwgvkl2fuE0LBXF2hCJk+wKB/PYSMrxpNJGDvMTiTmCYST3Fj/WAyBrQrKlwqWLwaEzvkO2QhSWF0BngiRTtiP/gIoXvgLPmY95xAKkFM8JOXHTcCnwvH+sotHTsiJDPrh+JWgiUIZvIR98GJkrEwJfBDS97huQxmLeGC1xbEYV/14l0MhxMFn0eDXyOULCro5lGpKow5Q6xufd89wYx9iepwUpSivmaYwG2J44Q8YLTXZtmIJNdWUiQZfRw0tmYYMGfTa0ab8VcKxLC8mC0V2ZXQe0bjymqxo4hRa2LDEAc85rKBT/LO9NrafFdxT9ZWEW806ziaQIOGrDNXw5UQsmXEuMq+Gg7VLiesst4Q0sY4TJT9vpCFOujzoNl7wSNqdEbZNHpbiZrDHaRF726CtCKTto2vW76jH0YtsSpzeY7ptQdqLhBm4kur2bPqf5BCQJDxYYb1RV0pYDvePSev8wJ81QWJwhSe/SMZCMHr/qSSm09F66oZEJ0GztLiK7Ms2iFTpxw2hJK2o0pwBxKC1VEMDajlmyyMcZDxOTFW2xHOKsZ5uQXbXDNqHFmXTH3y6HtZHFKAaxNMJ8j/X/xnHx3Nd1zF0dwF7CW3pcpYrxQfnYmss6fiCPszttj6ZLrP1ZOxXoKHXXg/nSoWB03i7/HLSfti1qFtgYUiTpDrdv/dGRUK6tE1WUfV/zkmQhTWu1nX+RZRqNhRtRJZbtoNZHDYEqlRcyIWk0J5sEHMJqkqOv4T7MZmBl3PGa4mHLRuxhDMYrHDdXzbqzORs5rW0Xn4+anHaFjMu9Pb+9up+/kF
 name = All as recommended
 base = recommended
 unknown = nothing
 hd_graphics = 2
-transport_plus = 1
+transport_order = 2
 settler_limit = 0
 tool_ordering = 1
 sign_duration = 300

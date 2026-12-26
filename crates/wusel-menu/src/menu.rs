@@ -4,7 +4,7 @@
 
 use crate::{
     out::{EditionStep, Out, OwnStep, PlacesStep},
-    pages::{Pages, free::Seated},
+    pages::{Pages, free::{MORE_RULES, Seated}},
     words::{self, Say},
     world::*,
 };
@@ -681,7 +681,11 @@ impl Menu {
                 if parts.is_empty() {
                     return None;
                 }
-                let title = if slot == "support" { self.t("support").into() } else { all.title };
+                let title = match slot.as_str() {
+                    "support" => self.t("support").into(),
+                    "rules" if self.page() == "free" => self.t("rules-word").into(),
+                    _ => all.title,
+                };
                 Page { parts, opens: all.opens, codes: all.codes, ..Page::new("behind", "behind", &title) }
             }
         };
@@ -815,7 +819,7 @@ impl Menu {
                 if e.what == What::Focus {
                     return;
                 }
-                let stays = matches!(&*slot, "search" | "people" | "list") || name.starts_with("go:") || slot == "filters" && (name.starts_with("filter:") || name == "unfilter");
+                let stays = matches!(&*slot, "search" | "people" | "list") || name.starts_with("go:") || slot == "filters" && (name.starts_with("filter:") || name == "unfilter") || name == MORE_RULES;
                 if self.page() == "mind" {
                     // (the page has buttons that change something in it, too)
                     self.on_insert(ui, e);
@@ -1006,6 +1010,11 @@ impl Menu {
     /// A number like `1.5` as people write it in their language.
     pub(crate) fn decimal(&self, number: &str) -> String {
         words::decimal(self.world.language, number)
+    }
+
+    /// A text of the client's with something in it; `None` if there is no such text.
+    pub(crate) fn theirs_with(&self, key: &str, with: &[(&str, &str)]) -> Option<String> {
+        (self.say)(key, with)
     }
 
     /// A text of the client's.

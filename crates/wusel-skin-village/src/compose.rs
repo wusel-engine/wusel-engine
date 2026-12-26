@@ -547,7 +547,7 @@ impl<'a> Maker<'a> {
             below.insert(0, badge(&i.badge, 42.0));
         }
         // (the card is its frame)
-        let pic = i.pic.map_or_else(|| full("village.plain"), |p| column(vec![on_planks(p)]).pad(8.0, 8.0).fill());
+        let pic = i.pic.map_or_else(|| full("village.plain"), |p| column(vec![full(p)]).pad(8.0, 8.0).fill());
         let mut n = press(i.id, column(vec![pic, row(below)]).gap(8.0)).plate(Plate::Card).pad(4.0, 2.0).wide();
         (n.key, n.first, n.off) = (i.key, i.first, i.locked);
         n.help(&i.help)
@@ -729,6 +729,12 @@ impl<'a> Maker<'a> {
                     }
                     let n = column(o.iter().map(skin::entry).collect()).gap(gap);
                     let to = if to_right { &mut right } else { &mut left };
+                    if let Some(first) = unfolded(o) {
+                        // (it stays where it was unfolded: there it can be moved)
+                        let least = o[..first].iter().map(|e| entry_h(e, w, self.room) + gap).sum::<f32>();
+                        to.push(piece(scroll(id(p.slot).at(1), n), least, 3.0, 6).most(h * 1.1));
+                        continue;
+                    }
                     to.push(piece(n, h, 0.0, 6));
                 }
                 Body::Story { title, text, pic } => {

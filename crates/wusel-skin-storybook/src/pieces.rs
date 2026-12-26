@@ -389,6 +389,11 @@ const SURE: f32 = 0.96;
 /// How high a setting is in this width: its control goes below its name if
 /// there is no room beside it.
 pub fn entry_h(e: &Entry, w: f32, room: &Room) -> f32 {
+    alone_h(e, w, room) + skin::note_h(e, w, lines_of)
+}
+
+/// The same without what stands below it.
+fn alone_h(e: &Entry, w: f32, room: &Room) -> f32 {
     let t = room.finger.max(64.0);
     let control = match &e.value {
         Value::Head => return 52.0,
@@ -418,8 +423,8 @@ pub fn entry_h(e: &Entry, w: f32, room: &Room) -> f32 {
         return if need + all <= (w - 36.0) * SURE { t } else { t.max(84.0) };
     }
     // (a long name takes two lines there, too)
-    let more = if wide(&e.name, 28.0) * 1.03 > (w - 36.0) * SURE { 36.0 } else { 0.0 };
-    t + 58.0 + more + if e.changed { 46.0 } else { 0.0 }
+    let more = if wide(&e.name, 28.0) * 1.03 + star > (w - 36.0) * SURE { 36.0 } else { 0.0 };
+    t + 58.0 + more
 }
 
 /// Something with dark letters, on a dark leaf.
