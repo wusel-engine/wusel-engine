@@ -618,6 +618,10 @@ fn boxes_below_fewer_pages() {
     // the second view over the land: the eye of a message opens it, its cross closes it
     ui.screen = (1280, 800);
     press(&mut ui, Local::Reset { original: false });
+    assert_eq!(order(&ui), [(Part::Overview, false)]);
+    for part in [Part::Overview, Part::View] {
+        press(&mut ui, Local::Below(part, Do::Turn));
+    }
     assert!(order(&ui).is_empty() && ui.window_rect().is_none());
     let place = g.players[0].start;
     ui.look_at(place);

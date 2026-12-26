@@ -356,9 +356,10 @@ pub const OPTIONS: &[Opt] = &[
             ("nothing", "opt-stock-view-nothing"),
             ("numbers", "opt-stock-view-numbers"),
         ]),
-        [0, 0, 3],
+        // (what the original shows is there in every preset)
+        [0, 0, 0],
     ),
-    local("second_view", C::Interface, &[S4], Kind::Choice(&[ORIGINAL, ("off", "sp-off")]), [0, 0, 1]),
+    local("second_view", C::Interface, &[S4], Kind::Choice(&[ORIGINAL, ("off", "sp-off")]), [0, 0, 0]),
     local("to_the_edges", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local(
         "message_list",
