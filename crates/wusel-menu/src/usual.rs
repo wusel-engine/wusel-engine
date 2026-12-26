@@ -587,6 +587,8 @@ fn centre(p: &Part, page: &Page, room: &Room) -> Node {
         }
         Body::Items(l) => lines(l),
         Body::People(t) => scroll(page.id.at(3), skin::people(t).height(Len::Fit)),
+        // (without the name of the page, the buttons below it and the line about them)
+        Body::Own(f) if page.is_broad() => f(&Room { h: room.h - if room.h < 820.0 { 150.0 } else { 220.0 }, ..*room }),
         b => skin::part(b, room),
     }
 }

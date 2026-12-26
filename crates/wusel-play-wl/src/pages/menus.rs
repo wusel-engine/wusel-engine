@@ -98,7 +98,7 @@ pub fn statistics(ask: &Ask) -> Page {
         all.insert(0, one("images/wui/buildings/start_expedition.png".into(), "Seafaring", Topic::Ships));
     }
     if let Some(words) = &ask.options.standing {
-        all.push(ask.entry("images/wui/stats/genstats_strength.png", words.clone(), Act::Then(Box::new(Act::Standing))));
+        all.push(ask.entry("images/wui/stats/genstats_militarystrength.png", words.clone(), Act::Then(Box::new(Act::Standing))));
     }
     list(ask.t("Statistics"), all)
 }

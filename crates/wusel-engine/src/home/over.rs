@@ -44,7 +44,9 @@ impl Goal {
     /// `game`: that of the match.
     pub(super) fn under(&self, game: Option<GameId>) -> Under {
         let all = match self {
-            Goal::Settings | Goal::After | Goal::Statistics | Goal::Cheats | Goal::Report { .. } => return Under { game, part: false },
+            Goal::Settings | Goal::Cheats | Goal::Report { .. } => return Under { game, part: false },
+            // (how it went belongs to the match, not to the menu)
+            Goal::After | Goal::Statistics => return Under { game, part: true },
             Goal::Chains { all, .. } => &**all,
             Goal::Help(h) => &h.all,
         };

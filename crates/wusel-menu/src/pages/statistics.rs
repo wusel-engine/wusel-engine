@@ -23,8 +23,14 @@ use wusel_ui::{
 
 /// More curves than this at once are a tangle: of a crowd the leading ones are shown.
 const CURVES: usize = 8;
-/// So high, in units, a screen has to be for the table and the curves together.
-const BOTH: f32 = 700.0;
+/// Height, in units, of the tabs above the curves with their gaps …
+const TABS: f32 = 84.0;
+/// … and of curves that can be read.
+const LOWEST: f32 = 290.0;
+/// Where the table and the curves have room beside each other: so wide and so high.
+const BESIDE: (f32, f32) = (1150.0, 390.0);
+/// Height of a line of the table, in units.
+const ROW: f32 = 48.0;
 /// So many lines the numbers of one moment take below each other.
 const READ: usize = 8;
 
@@ -115,25 +121,33 @@ impl Board {
     fn arrange(&self, room: &Room) -> Node {
         let Some(c) = &self.curves else { return self.table() };
         let tabs = |k: &Pick| node::tabs(k.id, &k.names.iter().map(|n| &**n).collect::<Vec<_>>(), k.at);
-        if room.h < BOTH {
+        let whole = 44.0 + self.entries.len() as f32 * (room.finger.max(ROW) + 6.0);
+        let below = whole + TABS + LOWEST <= room.h;
+        let beside = !below && room.w >= BESIDE.0 && room.h >= BESIDE.1;
+        if !beside && !below && room.h < 260.0 + TABS + LOWEST {
             let one = if self.table { self.table() } else { c.arrange(self.chart) };
             return column(vec![tabs(&self.pages).wide(), one]).gap(10.0).fill();
         }
-        let table = self.table().height(Len::Fit).most(0.0, (room.h * 0.36).max(260.0));
-        let tabs = tabs(&self.subjects);
         let crowd = self.crowd.as_ref().map(|(id, name)| press(*id, row(vec![label(name)])).plate(Plate::Tab));
-        let line = row([tabs.wide()].into_iter().chain(crowd).collect()).gap(12.0).align(Align::Start, Align::Center);
+        let line = row([tabs(&self.subjects).wide()].into_iter().chain(crowd).collect()).gap(12.0).align(Align::Center, Align::Start);
+        if beside {
+            let curves = column(vec![line, c.arrange(self.chart)]).gap(14.0);
+            return row(vec![self.table().width(Len::Fill(1.0)).tall(), curves.width(Len::Fill(1.2)).tall()]).align(Align::Stretch, Align::Start).gap(28.0).fill();
+        }
+        // (of a large crowd some of it: the rest can be moved there)
+        let most = (room.h - TABS - LOWEST).min(whole).max(260.0);
+        let table = self.table().height(Len::Fit).most(0.0, most);
         column(vec![table, line, c.arrange(self.chart)]).gap(14.0).fill()
     }
 
     fn table(&self) -> Node {
-        let least = 48.0;
+        let least = ROW;
         let mut all = Vec::new();
         for e in &self.entries {
             let mut cells = Vec::new();
             let named = |name: &str, won: bool| {
                 let wreath = won.then(|| sign(Sign::Laurel, 30.0));
-                row([label(name).lines(1)].into_iter().chain(wreath).collect()).gap(8.0).align(Align::Start, Align::Center)
+                row([label(name).lines(1)].into_iter().chain(wreath).collect()).gap(8.0).align(Align::Center, Align::Start)
             };
             match e {
                 Entry::Team { name, won, values } => {
@@ -170,7 +184,7 @@ impl Curves {
             let size = Len::Units(28.0);
             row(vec![disc(*color, usize::from(*n)).width(size).height(size), aligned(number(value), 1.0).width(Len::Units(92.0)), note(name).lines(1).most(220.0, 0.0)])
                 .gap(8.0)
-                .align(Align::Start, Align::Center)
+                .align(Align::Center, Align::Start)
         };
         let beside: Vec<Node> = all.chunks(READ).map(|some| column(some.iter().map(line).collect()).gap(2.0)).collect();
         let says = column(vec![label(time), row(beside).gap(22.0).align(Align::Start, Align::Start)]).gap(6.0).plate(Plate::Bubble);
@@ -344,7 +358,9 @@ impl Menu {
             columns.push(one(&self.t("col-end"), Len::Fill(1.2), 130.0, 0.0, 90));
         }
         columns.extend(r.goal.iter().map(|g| one(&g.0, Len::Fill(1.0), 90.0, 1.0, 0)));
-        columns.extend(r.courses.iter().map(|c| one(if c.short.is_empty() { &c.name } else { &c.short }, Len::Fill(1.0), 78.0, 1.0, c.spare)));
+        // (the number whose curves are shown always has its column)
+        let spare = |c: &Course| if course.is_some_and(|now| std::ptr::eq(now, c)) { 0 } else { c.spare };
+        columns.extend(r.courses.iter().map(|c| one(if c.short.is_empty() { &c.name } else { &c.short }, Len::Fill(1.0), 78.0, 1.0, spare(c))));
         let crowd = course.filter(|c| c.lines.len() > CURVES).map(|c| {
             let all = shown.len() >= c.lines.len();
             let name = if all { self.t("curves-best") } else { self.t("curves-all") };

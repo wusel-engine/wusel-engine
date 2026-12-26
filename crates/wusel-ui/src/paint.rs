@@ -1119,7 +1119,9 @@ impl<'a> Painter<'a> {
             self.disc(Rect::new(x, y - d / 2.0, d, d).snapped(), c.color, &c.text, ink.note);
             if f.names > 0.0 {
                 let at = Rect::new(x + d + gap * 0.6, y - h / 2.0, f.names - gap * 0.6, h);
-                self.words(&c.name, Role::Note, at, 0.0, ink.ink, 1);
+                let style = m.styles[Role::Note as usize];
+                let name = if self.fonts.width(&c.name, false, &style) <= at.w { c.name.clone() } else { self.beginning(&c.name, &style, at.w) };
+                self.words(&name, Role::Note, at, 0.0, ink.ink, 1);
             }
         }
     }

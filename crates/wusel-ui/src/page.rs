@@ -257,6 +257,12 @@ impl Page {
         self
     }
 
+    /// Its middle is ready made and as wide as the page, such as the numbers of everybody in a match:
+    /// what can be done belongs below it, not beside it.
+    pub fn is_broad(&self) -> bool {
+        self.parts.iter().any(|p| p.slot == "people" && matches!(p.body, Body::Own(_))) && self.part("story").is_none()
+    }
+
     pub fn note(mut self, s: &str) -> Page {
         self.note = s.into();
         self

@@ -1262,7 +1262,8 @@ impl Home {
             // (whoever reads does not need the match behind it)
             let dark = match self.menu.page() {
                 BESIDE => 0,
-                _ if self.under.part => 255,
+                // (but a question about a match that has ended lets it be seen)
+                page if self.under.part && page != "start" => 255,
                 _ => 120,
             };
             list.fill(Rect::new(0.0, 0.0, size.0 as f32, size.1 as f32), 0.0, [r, g, b, dark]);
