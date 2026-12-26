@@ -2652,7 +2652,7 @@ fn screenshot(r: &mut Running) -> String {
 
 /// Draw a picture again until all HD graphics in it are there; after 20 seconds, or
 /// `WUSEL_DEBUG_PATIENCE` ones, it is taken as it is.
-fn until_loaded(mut draw: impl FnMut() -> bool) {
+pub fn until_loaded(mut draw: impl FnMut() -> bool) {
     let started = std::time::Instant::now();
     let patience = std::env::var("WUSEL_DEBUG_PATIENCE").ok().and_then(|s| s.parse().ok()).unwrap_or(20);
     while draw() && started.elapsed().as_secs() < patience {
@@ -2733,7 +2733,10 @@ fn run_all() -> Result<()> {
             }
             t.frame(0.0, args.size);
             return shot::render_to_png(&gpu, format, args.size, path, |view, w, h| {
-                t.render(&gpu, view, (w, h));
+                until_loaded(|| {
+                    t.render(&gpu, view, (w, h));
+                    t.is_loading()
+                });
                 cursor::Cursors::default().paint_all(&gpu, format, view, (w, h), &t.pointers());
                 let games = t.session.running().games();
                 let at = t.node_at(0, w as f32 / 2.0, h as f32 / 2.0);

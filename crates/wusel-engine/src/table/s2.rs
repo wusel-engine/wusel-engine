@@ -100,14 +100,13 @@ pub(crate) fn open(
     let at_screen = seats.iter().map(people).collect();
     let mut table = play::Table::new(gpu, format, &files, state, Beside { terrain, who, among }, at_screen, options)?;
     table.input.set_phone(crate::touch::is_phone());
-    table.set_finer(crate::hd::for_looks());
+    table.set_finer(super::finer(m, seats.len()));
     Ok(table)
 }
 
 /// The options may have changed.
 pub(crate) fn refresh(table: &mut play::Table, gpu: &Gpu, state: &wusel_s2::State) {
     table.set_options(gpu, options(state));
-    table.set_finer(crate::hd::for_looks());
 }
 
 impl Land for play::Table {
@@ -460,11 +459,16 @@ impl Table for Screen {
         self.levels_in = 0.0;
         if let Some(state) = m.s2() {
             refresh(&mut self.table, gpu, state);
+            self.table.set_finer(super::finer(m, self.people.len()));
         }
     }
 
     fn finish(&mut self, gpu: &Gpu, _: &Match) {
         self.table.finish_looks(gpu);
+    }
+
+    fn is_loading(&self) -> bool {
+        self.table.is_loading()
     }
 
     fn views(&self) -> Vec<WorldView> {

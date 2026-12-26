@@ -19,7 +19,7 @@ use wusel_engine::gpu::Gpu;
 use wusel_engine::scene::Scene;
 use wusel_engine::session::Session;
 use wusel_engine::table::{Play, wanted};
-use wusel_engine::{landscape, savegame, shot};
+use wusel_engine::{landscape, savegame, shot, until_loaded};
 use wusel_match::ai::{Computer, Crew, stand_in};
 use wusel_match::setup::{MapData, Setup, Tribe};
 use wusel_match::{GameId, Rulebook, files};
@@ -115,13 +115,23 @@ fn picture(from: &Path, player: u8, to: &Path, rest: &[String]) -> Result<()> {
             t.show_place(x, y);
         }
         t.frame(0.0, size);
-        return shot::render_to_png(&gpu, format, size, to, |view, w, h| t.render(&gpu, view, (w, h)));
+        return shot::render_to_png(&gpu, format, size, to, |view, w, h| {
+            until_loaded(|| {
+                t.render(&gpu, view, (w, h));
+                t.is_loading()
+            })
+        });
     }
     let mut scene = Scene::new(&gpu, format, session, texture_set, None, zoom)?;
     if let Some((x, y)) = pair(2, ',') {
         scene.camera.center = landscape::point_pos(x, y, 0);
     }
-    shot::render_to_png(&gpu, format, size, to, |view, w, h| scene.render(&gpu, view, w, h))
+    shot::render_to_png(&gpu, format, size, to, |view, w, h| {
+        until_loaded(|| {
+            scene.render(&gpu, view, w, h);
+            scene.loading()
+        })
+    })
 }
 
 fn main() -> Result<()> {

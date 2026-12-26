@@ -475,15 +475,16 @@ impl Finer for ForLooks {
     }
 }
 
-/// For the views of other games, as long as HD graphics are there and wanted.
-pub fn for_looks() -> Option<Maker> {
+/// For the views of other games, as long as HD graphics are there and wanted. `views`: so many of
+/// a match may want them; they share the memory.
+pub fn for_looks(views: usize) -> Option<Maker> {
     if !on() {
         return None;
     }
     let gfx = wusel_formats::install::resolve(&files::folder(GameId::S4)?.join("Gfx"));
     Some(Arc::new(move |device| {
         let form = Form::of(device);
-        let budget = budget(crate::options::value("hd_memory"), device.adapter_info().device_type);
+        let budget = budget(crate::options::value("hd_memory"), device.adapter_info().device_type) / views.max(1) as u64;
         log::info!("HD graphics for the look of another game: up to {} MB on the card, {form:?}", budget >> 20);
         let hd = Hd::new(&gfx, form, true)?;
         Some((Box::new(ForLooks { hd, sets: HashMap::new() }), budget))

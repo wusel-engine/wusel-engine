@@ -22,7 +22,7 @@ use wusel_engine::gpu::Gpu;
 use wusel_engine::options::{self, Kind, Opt};
 use wusel_engine::session::Session;
 use wusel_engine::table::Play;
-use wusel_engine::{savegame, shot};
+use wusel_engine::{savegame, shot, until_loaded};
 use wusel_match::ai::{Crew, stand_in};
 use wusel_match::setup::{MapData, Setup, Tribe};
 use wusel_match::{GameId, Rulebook};
@@ -122,7 +122,12 @@ fn pictures(from: &Path, player: u8, folder: &Path, rest: &[String]) -> Result<(
         let file = folder.join(format!("{name}.png"));
         // (the first time some pictures are only asked for)
         for _ in 0..2 {
-            shot::render_to_png(&gpu, format, size, &file, |view, w, h| p.render(&gpu, view, (w, h)))?;
+            shot::render_to_png(&gpu, format, size, &file, |view, w, h| {
+                until_loaded(|| {
+                    p.render(&gpu, view, (w, h));
+                    p.is_loading()
+                })
+            })?;
         }
         let [most, now] = memory();
         println!("{name}: there after {ready:.0?}; memory {now} MB, at most {most} MB");
