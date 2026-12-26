@@ -14,6 +14,8 @@ use wusel_game::screen::News;
 use std::collections::HashMap;
 
 /// Our own buttons on the pages of the menu begin and end where the game's golden lines do.
+/// The button for a market place's destination: a lesson waits for it.
+const MARKET_TARGET: u16 = 1061;
 const LEFT: f32 = 16.0;
 const WIDE: f32 = 176.0;
 /// Whoever lives there has an area to work in.
