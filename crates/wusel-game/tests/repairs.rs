@@ -195,6 +195,29 @@ fn the_ground_is_flat_after_the_levelling() {
     assert_eq!(left(true), Some((0, true)));
 }
 
+/// No mistake of the original: once the ground is flat, whoever stands about there leaves, and
+/// those on their way go round it. So a crowd cannot hold a site up.
+#[test]
+fn a_crowd_leaves_a_site() {
+    for repairs in [false, true] {
+        let Some(mut g) = game(ARENA, repairs) else { return };
+        let (id, at) = site_where(&mut g, "WATERWORKHUT", |_, _, cost| cost == 1);
+        let info = g.building_info(g.players[0].tribe, bt("WATERWORKHUT")).unwrap();
+        let block: Vec<Pos> = info.block.cells(info.hotspot).map(|(x, y)| at.offset(x, y)).collect();
+        let inside = |g: &Game| block.iter().filter(|&&c| ![0, id].contains(&g.world.map_obj[g.world.idx(c)])).count();
+        for &c in &block {
+            if g.world.map_obj[g.world.idx(c)] == 0 {
+                g.spawn_settler(1, 1, c);
+            }
+        }
+        assert!(inside(&g) > 15, "{}", inside(&g));
+        // (in the original 7 of them were gone after 63 ticks)
+        let after = run_until(&mut g, 200, |g| site(g, id).is_some_and(|s| s.stage == 5));
+        assert!(after.is_some(), "{} are still there", inside(&g));
+        assert_eq!(inside(&g), 0);
+    }
+}
+
 /// Ground that is off by one step at a single cell needs no digger, and nothing remembers one:
 /// it can be built on again (with and without the option).
 #[test]

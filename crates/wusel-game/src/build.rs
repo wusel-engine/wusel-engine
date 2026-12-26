@@ -7,7 +7,7 @@ use crate::happened::Happened;
 use crate::grid::{DIRS, Pos};
 use crate::ids::{building, good, house, settler};
 use crate::notices::Notice;
-use crate::world::{Edge, cost, flag};
+use crate::world::{Edge, cost, flag, ground};
 use wusel_formats::gamedata::BuildingInfo;
 
 /// Levelling slots per player.
@@ -366,6 +366,20 @@ impl Game {
         self.world.map_obj[hot] = id;
     }
 
+    /// Nobody is to stay on these cells of a site any more. Whether that was known before.
+    fn keep_clear(&mut self, block: &[Pos]) -> bool {
+        let mut known = true;
+        for &c in block {
+            let i = self.world.idx(c);
+            if self.world.flags[i] & flag::REPELLING == 0 && !ground::is_water(self.world.ground[i]) {
+                self.world.flags[i] |= flag::REPELLING;
+                self.world.set_move_class(c, cost::REPELLED);
+                known = false;
+            }
+        }
+        known
+    }
+
     /// Block and repel masks (finished buildings, stage 4 of sites).
     fn set_blocking(&mut self, info: &BuildingInfo, at: Pos) -> Vec<Pos> {
         let mut changed = Vec::new();
@@ -541,14 +555,16 @@ impl Game {
             }
             4 => {
                 self.order_material(id);
-                // block the building's cells once nobody stands there
+                // whoever stands about there leaves, and those on their way go round it
                 let mut block = cells(&info, &info.block, at);
+                let known = self.keep_clear(&block);
+                // block the building's cells once nobody stands there
                 if info.house_kind == house::MILITARY {
                     block.push(at.offset(info.door.0, info.door.1));
                 }
                 for &c in &block {
                     let o = self.world.map_obj[self.world.idx(c)];
-                    if o != 0 && o != id {
+                    if o != 0 && o != id && (known || self.world.move_class(c) != cost::REPELLED) {
                         self.push_aside(o, at);
                     }
                 }
