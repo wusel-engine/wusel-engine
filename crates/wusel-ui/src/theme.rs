@@ -247,12 +247,15 @@ pub struct Look {
     /// Patterns that do not go on in themselves: over so many pixels one part
     /// passes over into the next. Not for what can be seen through.
     pub joint: f32,
-    /// Another picture with the same edges for boxes as large as a page, at least `wide_from` units
-    /// wide and half as high: what is repeated on a small one without anybody seeing it is a pattern
-    /// there. Between its edges it gets darker towards them, by `wide_dusk` (0 to 1).
+    /// Another picture for boxes as large as a page, at least `wide_from` units wide and half as
+    /// high: what is repeated on a small one without anybody seeing it is a pattern there. Between
+    /// its edges it gets darker towards them, by `wide_dusk` (0 to 1). `wide_edge` and `wide_scale`:
+    /// its own edges; 0: they are as those of the other picture.
     pub wide: String,
     pub wide_from: f32,
     pub wide_dusk: f32,
+    pub wide_edge: f32,
+    pub wide_scale: f32,
     /// There are so many of each picture, called `<name>.1`, `<name>.2` …;
     /// which one it is depends on the entry (in a list on its number).
     pub variants: f32,
@@ -510,6 +513,8 @@ impl Default for Look {
             wide: String::new(),
             wide_from: 640.0,
             wide_dusk: 0.0,
+            wide_edge: 0.0,
+            wide_scale: 0.0,
             variants: 0.0,
             over: [Layer::default(), Layer::default()],
             evening: None,
@@ -725,6 +730,8 @@ impl Look {
         g("wide", F::Word(&mut self.wide));
         g("wide_from", F::Num(&mut self.wide_from));
         g("wide_dusk", F::Num(&mut self.wide_dusk));
+        g("wide_edge", F::Num(&mut self.wide_edge));
+        g("wide_scale", F::Num(&mut self.wide_scale));
         g("variants", F::Num(&mut self.variants));
         for (n, l) in self.over.iter_mut().enumerate() {
             let n = n + 1;

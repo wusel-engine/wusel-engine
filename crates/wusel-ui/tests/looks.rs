@@ -43,6 +43,9 @@ look.wall.picture = plain
 look.wall.repeat = both
 look.wall.wide = wall
 look.wall.wide_dusk = 0.3
+look.wall.wide_edge = 26
+look.wall.wide_scale = 0.5
+look.wall.edge = 8
 look.bare.picture = plain
 look.bare.wide = nowhere
 look.chain.picture = chain
@@ -267,11 +270,11 @@ fn a_frame_is_filled_with_land() {
 fn a_large_box_has_another_ground() {
     let of = |look: &'static str, w: f32, h: f32| {
         let (l, _, _) = painted(12.0, move || vec![board("first"), column(vec![]).look(look).width(Len::Units(w)).height(Len::Units(h))]);
-        let one = |c: &Cmd| if let Cmd::Nine { pic, tile, .. } = c { Some((*pic, tile.dusk)) } else { None };
+        let one = |c: &Cmd| if let Cmd::Nine { pic, tile, edge, .. } = c { Some((*pic, tile.dusk, edge.left)) } else { None };
         l.cmds.iter().filter_map(one).find(|n| n.0 == id("wall") || n.0 == id("plain"))
     };
-    assert_eq!(of("wall", 1000.0, 600.0), Some((id("wall"), 0.3)));
-    assert_eq!(of("wall", 1000.0, 100.0), Some((id("plain"), 0.0)));
-    assert_eq!(of("wall", 300.0, 600.0), Some((id("plain"), 0.0)));
-    assert_eq!(of("bare", 1000.0, 600.0), Some((id("plain"), 0.0)));
+    assert_eq!(of("wall", 1000.0, 600.0), Some((id("wall"), 0.3, 26.0)));
+    assert_eq!(of("wall", 1000.0, 100.0), Some((id("plain"), 0.0, 8.0)));
+    assert_eq!(of("wall", 300.0, 600.0), Some((id("plain"), 0.0, 8.0)));
+    assert_eq!(of("bare", 1000.0, 600.0).map(|n| n.0), Some(id("plain")));
 }

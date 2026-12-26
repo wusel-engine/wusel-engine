@@ -315,6 +315,13 @@ impl<'a> Painter<'a> {
             let ground = if wide && name == l.picture { self.frame_picture(&l.wide, 0.0, 0) } else { None };
             // (it begins at the corner, where it goes on from what belongs to the edge)
             let tile = if ground.is_some() { Tile { from: (0.0, 0.0), joint: 0.0, dusk: l.wide_dusk, ..tile } } else { tile };
+            let (edge, scale) = match ground {
+                Some(_) => (
+                    if l.wide_edge > 0.0 { Sides::all(l.wide_edge) } else { edge },
+                    if l.wide_scale > 0.0 { l.wide_scale * self.m.k } else { scale },
+                ),
+                None => (edge, scale),
+            };
             let Some((pic, seen, size)) = ground.or_else(|| self.frame_picture(&name, l.variants, own.seed)) else { continue };
             let tint = faded(times(tint, dusk), t * seen);
             self.out.cmds.push(Cmd::Nine { pic, at, edge, scale, tint, tile: Tile { size, ..tile } });
