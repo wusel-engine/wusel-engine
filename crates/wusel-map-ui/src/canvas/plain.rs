@@ -75,13 +75,15 @@ fn form(kind: ObjectKind) -> (Form, f32, f32, [u8; 4]) {
 impl Canvas for Plain {
     fn measure(&self) -> Measure {
         match self.game {
-            Game::S2 | Game::Widelands => Measure { across: 56.0, down: 28.0, lift: 5.0 },
+            Game::S2 => Measure { across: 56.0, down: 28.0, lift: 5.0 },
+            Game::Widelands => Measure { across: 64.0, down: 32.0, lift: 5.0 },
+            Game::S1 => Measure { across: 32.0, down: 20.0, lift: 4.0 },
             _ => Measure { across: 16.0, down: 9.0, lift: 1.0 },
         }
     }
 
     fn zoom(&self) -> std::ops::RangeInclusive<f32> {
-        if self.measure().across > 40.0 { 0.06..=3.0 } else { 0.125..=6.0 }
+        if self.measure().across > 30.0 { 0.06..=3.0 } else { 0.125..=6.0 }
     }
 
     fn show(&mut self, doc: &Document, changed: &Changed) {

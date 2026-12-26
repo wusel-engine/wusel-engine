@@ -12,7 +12,7 @@ use wusel_mapgen::{Error, Recipe, apply, generate, steps};
 
 fn map(game: Game) -> (Document, Recipe) {
     let mut r = Recipe::new(game, "for the editor");
-    r.set("size", if game == Game::S2 { 64 } else { 192 }).unwrap();
+    r.set("size", if game.has_triangles() { 64 } else { 192 }).unwrap();
     r.set("players", 2).unwrap();
     (generate(&r).unwrap().doc, r)
 }
@@ -41,7 +41,7 @@ fn one_step_is_one_undo_step() {
             // these have nothing to do in this map
             let idle = matches!(
                 (step.id, game),
-                ("animals", Game::S3 | Game::S4) | ("dark" | "treasures" | "beaches" | "harbours", _)
+                ("animals", Game::S1 | Game::S3 | Game::S4) | ("dark" | "treasures" | "beaches" | "harbours", _)
             );
             assert!(idle || after != doc, "{game:?} {} does nothing", step.id);
             if after != doc {
@@ -97,5 +97,7 @@ fn what_cannot_be_done() {
     let mut e = Editor::new(doc);
     assert!(matches!(apply(&mut e, &r, &["land"], None), Err(Error::Step(_))));
     assert!(matches!(apply(&mut e, &r, &["moon"], None), Err(Error::Step(_))));
-    assert!(matches!(generate(&Recipe::new(Game::S1, "a")), Err(Error::Game(_))));
+    let mut world = Recipe::new(Game::S1, "a");
+    world.set("style", "world").unwrap();
+    assert!(world.is_world() && matches!(generate(&world), Err(Error::World)));
 }

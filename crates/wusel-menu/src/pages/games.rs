@@ -318,7 +318,6 @@ impl Menu {
     pub(crate) fn start_of(&self, g: GameId) -> Page {
         let (w, can, tidy) = (&self.world, &self.world.can, self.tidy());
         let entry = |t: &str, word: &str| Item { rank: Rank::Normal, ..self.small(t, word, None) };
-        let has_editor = can.editor && g != GameId::S1;
         if self.at.single && !alone(g, tidy).is_empty() {
             let mut all: Vec<Item> = alone(g, tidy).iter().flat_map(|e| self.start_entry(g, *e)).collect();
             if let Some(i) = all.first_mut() {
@@ -347,7 +346,7 @@ impl Menu {
         };
         add(!in_main("replays"), "replays", None);
         add(can.ranked, "ranked", Some(Sign::Star));
-        add(has_editor && !in_main("editor"), "editor", Some(Sign::Plus));
+        add(can.editor && !in_main("editor"), "editor", Some(Sign::Plus));
         add(true, "sources", None);
         add(can.minds, "minds", Some(Sign::Computer));
         add(!w.have().is_empty(), "chains", None);
@@ -486,7 +485,7 @@ impl Menu {
             }
             "tutorial" if self.lessons(g).is_none() => Vec::new(),
             "online" if !(can.lan || can.public || can.code) => Vec::new(),
-            "editor" if !can.editor || g == GameId::S1 => Vec::new(),
+            "editor" if !can.editor => Vec::new(),
             "generator" if !can.generator || self.games_with_maps().is_empty() => Vec::new(),
             "manual" if !w.games.iter().any(|x| x.tag == tag(g) && x.manual) => Vec::new(),
             _ => vec![entry(what)],

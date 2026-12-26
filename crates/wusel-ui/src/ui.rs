@@ -386,6 +386,8 @@ pub struct Ui {
     pub hour: f32,
     /// Draw a pointer for each mouse.
     pub pointers: bool,
+    /// Whoever uses a mouse sees what its buttons do, too, where a map is worked on.
+    pub mouse_hints: bool,
     /// The same for whoever moves a pointer with a controller or with keys.
     pub pad_pointers: bool,
     /// How large they are, times the usual.
@@ -466,6 +468,7 @@ impl Ui {
             calm: false,
             hour: 12.0,
             pointers: false,
+            mouse_hints: false,
             pad_pointers: false,
             pointer_size: 1.0,
             system_keyboard: entry::SYSTEM,
@@ -2681,7 +2684,8 @@ impl Ui {
         } else if input.hints(who) == Hints::None {
             who = (0..MAX_SEATS).find(|s| self.seats[*s].used && input.hints(*s) != Hints::None).unwrap_or(who);
         }
-        let set = HintSet::of(input, who);
+        let mouse = || self.mouse_hints.then(|| HintSet::of_mouse(input, who)).flatten();
+        let set = HintSet::of(input, who).or_else(mouse);
         self.show_hints(who, set);
         if input.devices.pads().next().is_some() {
             self.has_buttons();

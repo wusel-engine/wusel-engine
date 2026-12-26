@@ -251,6 +251,7 @@ fn shared_or_personal() {
         "explain_refusals",
         "edge_scroll",
         "drag_land",
+        "editor_mouse",
         "drag_hides_pointer",
         "map_middle",
         "side_columns",

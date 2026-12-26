@@ -70,7 +70,11 @@ pub fn usual_side(game: Game) -> u16 {
 /// The longest side offered for new maps. A match on a square map as large as that takes a few GB
 /// ([`of_match`]), which a computer of today has. ([`crate::repeat`] makes larger ones yet.)
 pub fn longest_side(game: Game) -> u16 {
-    usual_side(game) * 4
+    match game {
+        // (their own programs make no larger ones)
+        Game::S1 | Game::Widelands => usual_side(game),
+        _ => usual_side(game) * 4,
+    }
 }
 
 /// `5.1`, from MB.

@@ -26,7 +26,7 @@ pub struct HintSet {
 }
 
 /// Actions a page can show.
-const KEYS: [Action; 22] = [
+const KEYS: [Action; 25] = [
     Action::Confirm,
     Action::Back,
     Action::PreviousTab,
@@ -50,6 +50,9 @@ const KEYS: [Action; 22] = [
     Action::Undo,
     Action::GameMenu,
     Action::PaintLine,
+    Action::DropTool,
+    Action::DragMap,
+    Action::ZoomIn,
 ];
 /// From here on they are actions over a map that is worked on.
 const EDITOR: usize = 13;
@@ -72,6 +75,15 @@ impl HintSet {
             }
         }
         Some(HintSet { kind, icons })
+    }
+
+    /// Of a person with a mouse, who sees none elsewhere: only what the buttons do to a map that
+    /// is worked on.
+    pub fn of_mouse(input: &Input, seat: usize) -> Option<HintSet> {
+        let all = KEYS.into_iter().enumerate().skip(EDITOR);
+        let chords = all.filter_map(|(n, a)| Some((n, input.mouse_hint(seat, Context::Editor, a)?)));
+        let icons: BTreeMap<_, _> = chords.map(|(n, c)| ((false, n), icon::icons(&c, input.devices.labels(), &|_| None))).collect();
+        (!icons.is_empty()).then_some(HintSet { kind: PadKind::Generic, icons })
     }
 
     fn get(&self, a: Action, typing: bool) -> Option<&Vec<Icon>> {

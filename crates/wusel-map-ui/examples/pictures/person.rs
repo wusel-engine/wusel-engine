@@ -7,6 +7,7 @@ use std::{
     cell::RefCell,
     path::{Path, PathBuf},
     rc::Rc,
+    sync::Arc,
 };
 use wusel_input::{
     device::{EventKind, KEYBOARD, MOUSE, MouseButton, PadAxis, PadButton, TouchPhase},
@@ -16,6 +17,7 @@ use wusel_input::{
 use wusel_map::{
     doc::{Document, Game, Text, TextKind},
     edit::Editor,
+    houses::Houses,
     rings::Grow,
     terrain::Table,
     tools::Tool,
@@ -117,9 +119,11 @@ pub struct Person {
 /// The first of a game's folders the environment names, for pictures that need its files.
 pub fn data(game: Game) -> Option<PathBuf> {
     let list = std::env::var_os(match game {
+        Game::S1 => "WUSEL_DATA_S1",
         Game::S2 => "WUSEL_DATA_S2",
         Game::S3 => "WUSEL_DATA_S3",
-        _ => return None,
+        Game::Widelands => "WUSEL_DATA_WL",
+        Game::S4 => return None,
     })?;
     std::env::split_paths(&list).find(|p| p.is_dir())
 }
@@ -142,7 +146,21 @@ impl Person {
         doc: Document,
         folder: &Path,
     ) -> Person {
+        Person::knowing(None, canvas, skin, language, screen, doc, folder)
+    }
+
+    /// And with the rules for buildings.
+    pub fn knowing(
+        houses: Option<Arc<dyn Houses>>,
+        canvas: impl FnMut(&Document) -> Box<dyn Canvas> + 'static,
+        skin: Rc<dyn Skin>,
+        language: &str,
+        screen: Screen,
+        doc: Document,
+        folder: &Path,
+    ) -> Person {
         let with = With {
+            houses,
             fonts: FONTS.with(|f| f.clone()),
             screen,
             language: language.into(),
@@ -224,19 +242,22 @@ impl Person {
     }
 
     pub fn place_of(&mut self, what: impl Into<Id>) -> Option<Rect> {
-        self.desk.interface().rect(what.into())
+        let what = what.into();
+        let ui = self.desk.interface();
+        // (the rows of a long list have their names only there)
+        ui.rect(what).or_else(|| ui.places().into_iter().find(|p| p.0 == what).map(|p| p.1))
     }
 
-    /// Clicks on something of the interface; first moves the list it is in, if need be.
-    pub fn click(&mut self, what: impl Into<Id>) {
+    /// Moves the list something of the interface is in until it is in view.
+    pub fn show(&mut self, what: impl Into<Id>) {
         let what = what.into();
         for _ in 0..30 {
             let r = self.place_of(what).unwrap_or_else(|| panic!("{what:?} is not there: {:?}", self.texts()));
             let (x, y) = r.center();
             let panels = self.desk.interface().panels();
-            // what is half behind the edge of a list is not enough
+            // what is half behind the edge of a list or under the title is not enough
             let low = self.screen.h * 0.06;
-            if panels.iter().any(|p| p.contains(x, y) && (p.h < low * 4.0 || y < p.bottom() - low)) {
+            if panels.iter().any(|p| p.contains(x, y) && (p.h < low * 4.0 || (p.y + low * 1.5..p.bottom() - low).contains(&y))) {
                 break;
             }
             let Some(p) = panels.iter().find(|p| (p.x..p.right()).contains(&x)) else { break };
@@ -244,6 +265,12 @@ impl Person {
             self.wheel(if y > p.center().1 { -1.0 } else { 1.0 });
             self.wait(0.2);
         }
+    }
+
+    /// Clicks on something of the interface; first moves the list it is in, if need be.
+    pub fn click(&mut self, what: impl Into<Id>) {
+        let what = what.into();
+        self.show(what);
         let r = self.place_of(what).unwrap();
         self.press(MouseButton::Left, r.center());
         self.wait(0.3);

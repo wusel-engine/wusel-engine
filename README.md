@@ -146,7 +146,7 @@ handhelds, and environment variables that name a folder.
 </td>
 <td width="50%" align="center" valign="top">
 <a href="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/map-editor.jpg"><img src="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/map-editor.jpg" width="400" alt="The map editor with an island of Settlers II"></a><br>
-<b>One map editor</b> for Settlers II, III and IV
+<b>One map editor</b> for Settlers I to IV and Widelands
 </td>
 </tr>
 </table>
@@ -190,10 +190,12 @@ handhelds, and environment variables that name a folder.
 
 ### <img src="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/brand/emblem-editor.webp" width="44" align="center" alt=""> Maps, and more of them
 
-- **A map editor** for Settlers II, III and IV: paint the land, place players and buildings, let it
-  check whether the map is fair, and try it at once.
-- **A map generator** for Settlers I to IV. Draw a rough sketch of land, water and mountains, and it
-  makes a natural looking map of it (II, III and IV).
+- **A map editor for all five games**: click on a place to see and change what is there, or take a
+  tool: paint the land, plant, place players, build towns that follow the rules of a match. It checks
+  whether the map is fair, and you can try it at once. Settlers I never had an editor: open one of
+  its numbered worlds and change it, or draw your own.
+- **A map generator** for all five games. Draw a rough sketch of land, water and mountains, set a
+  flag where every player begins, and it makes a natural looking map of it.
 - **Games and add-ons**: where to find what players have made in more than 25 years, with their
   names and pages. 172 maps of Return to the Roots and 55 map packs for Widelands are loaded with
   one press, anything else you hand over as you downloaded it.
