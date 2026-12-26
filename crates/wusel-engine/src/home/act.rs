@@ -454,7 +454,8 @@ impl Home {
         let picture = match (&self.mission, &self.map) {
             _ if repeated => self.menu.match_picture(&setup),
             (Some(m), _) => Some(Picture::Mission(m.campaign.clone(), m.id.clone())),
-            (None, Some(m)) => Some(Picture::Map(m.path.clone())),
+            // (the one its card had)
+            (None, Some(m)) => Some(Picture::MapLarge(m.path.clone())),
             _ => None,
         };
         self.loading(title, picture, false);
