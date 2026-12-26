@@ -641,6 +641,9 @@
  "\"More maps\": about 1,330 maps for The Settlers IV from the collection of Settlers United can now be downloaded in the game, one by one or a whole group at once. They come straight from the collection on GitHub and then stand among your own maps.": "«Más mapas»: ahora puedes descargar en el juego unos 1330 mapas para The Settlers IV de la colección de Settlers United, uno a uno o un grupo entero a la vez. Vienen directamente de la colección en GitHub y luego están entre tus propios mapas.",
  "Warpzone build: with crash reports switched off, none is sent any more.": "Versión de Warpzone: con los informes de fallos desactivados ya no se envía ninguno.",
  "After an end without a word (a fault in a driver, say), the next start offers to send a report, as after any other crash.": "Si el programa se cierra sin decir nada (por ejemplo, por un fallo de un controlador), el siguiente inicio ofrece enviar un informe, como tras cualquier otro cierre inesperado.",
+ "Network games: whoever has joined sees at once that the match begins and whom everybody waits for, even if the host takes long to load.": "Partidas en red: quienes se han unido ven enseguida que la partida empieza y a quién se espera, aunque el anfitrión tarde en cargar.",
+ "Network games: what you write in the chat yourself no longer counts as unread.": "Partidas en red: lo que escribes tú en el chat ya no cuenta como no leído.",
+ "Network games: guests load the match at the same time as the host, not only after it, so it begins much sooner with a slow host.": "Partidas en red: los invitados cargan la partida a la vez que el anfitrión y no después de él, así que empieza mucho antes si el anfitrión es lento.",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "Pequeñas correcciones y mejoras dentro del motor; esta vez no hay nada nuevo que ver.",
  "Small fixes and improvements.": "Pequeñas correcciones y mejoras.",
  "0.4.357": [

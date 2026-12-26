@@ -78,6 +78,8 @@ net-loading-host = Waiting for the host, who is still loading the match
 net-loading = Waiting for { $players }, still loading — continuing without them in { $seconds } s at the latest
 net-loading-key = Waiting for { $players }, still loading — P to go on without them, else in { $seconds } s
 net-loading-tap = Waiting for { $players }, still loading — tap here to go on without them, else in { $seconds } s
+net-begins-host = The match begins as soon as { $name } has loaded it.
+net-begins = The match begins: it is on its way to you.
 
 ## Game data missing
 

@@ -78,6 +78,8 @@ net-loading-host = Warte auf den Host, der die Partie noch lädt
 net-loading = Warte auf { $players }, noch beim Laden — spätestens in { $seconds } s geht es ohne sie weiter
 net-loading-key = Warte auf { $players }, noch beim Laden — P: weiter ohne sie, sonst in { $seconds } s
 net-loading-tap = Warte auf { $players }, noch beim Laden — hier tippen: weiter ohne sie, sonst in { $seconds } s
+net-begins-host = Die Partie beginnt, sobald { $name } sie geladen hat.
+net-begins = Die Partie beginnt: Sie ist auf dem Weg zu dir.
 
 ## Spieldaten fehlen
 

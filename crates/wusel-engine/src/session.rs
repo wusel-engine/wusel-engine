@@ -821,6 +821,15 @@ impl Session {
         }
     }
 
+    /// Somebody at this machine has said it.
+    pub fn is_ours(&self, line: &Line) -> bool {
+        let own = match self {
+            Session::Host(h) => h.name.clone(),
+            _ => crate::platform::own_name(),
+        };
+        said_here(line, &self.players_here(), &self.running().known_as(self.player(), &own), &self.player_names())
+    }
+
     /// Who said a line, and to whom if not to everybody.
     pub fn sender(&self, line: &Line) -> String {
         if line.to.is_empty() {
@@ -1021,12 +1030,38 @@ fn with_thoughts(game: &mut Live, pending: &mut Vec<(u8, Order)>) -> Vec<(u8, Or
     orders
 }
 
+/// Whether one of the players `here` has said it. A line for everybody only tells a name, `own` or the
+/// one others know (`names`): if somebody else is called the same, it may be theirs.
+fn said_here(line: &Line, here: &[u8], own: &str, names: &std::collections::HashMap<u8, String>) -> bool {
+    if line.by > 0 {
+        return here.contains(&line.by);
+    }
+    let theirs = |ours: bool| names.iter().any(|(p, n)| *n == line.from && here.contains(p) == ours);
+    !theirs(false) && (line.from == own || theirs(true))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::path::Path;
     use wusel_match::setup::{MapData, Setup};
     use wusel_match::{GameId, Rulebook, files};
+
+    #[test]
+    fn whose_line_it_is() {
+        let names = |all: &[(u8, &str)]| all.iter().map(|(p, n)| (*p, n.to_string())).collect();
+        let line = |by: u8, from: &str| Line { by, from: from.into(), ..Line::default() };
+        // (a host does not find itself among the names, a guest does)
+        for known in [names(&[(2, "Bernd")]), names(&[(1, "Anna"), (2, "Bernd")])] {
+            assert!(said_here(&line(0, "Anna"), &[1], "Anna", &known));
+            assert!(!said_here(&line(0, "Bernd"), &[1], "Anna", &known));
+        }
+        assert!(said_here(&line(0, "Known"), &[1], "Anna", &names(&[(1, "Known")])), "others know them by another name");
+        assert!(!said_here(&line(0, "Anna"), &[1], "Anna", &names(&[(2, "Anna")])), "there are two of them");
+        // lines for some tell the player
+        assert!(said_here(&line(3, "Anna"), &[1, 3], "Anna", &names(&[(2, "Anna")])));
+        assert!(!said_here(&line(2, "Anna"), &[1, 3], "Anna", &names(&[])));
+    }
 
     #[test]
     fn pictures_go_on_while_a_tick_takes_long() {
