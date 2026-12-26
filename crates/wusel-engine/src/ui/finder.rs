@@ -279,7 +279,8 @@ mod tests {
         let donkeys = all(&g, 1, settler::DONKEY);
         assert!(donkeys.len() >= 2 && only_shown(settler::DONKEY));
         assert!(!all(&g, 1, VEHICLES + u16::from(vt::CART)).is_empty());
-        assert!(all(&g, 1, VEHICLES + u16::from(vt::WARSHIP)).is_empty());
+        // (a player who is not there has none)
+        assert!(all(&g, 8, VEHICLES + u16::from(vt::CART)).is_empty());
         // each of them once, then the first again
         let shown: Vec<_> = (0..=donkeys.len()).filter_map(|_| ui.next_shown(&g, settler::DONKEY).and(ui.finder.last)).collect();
         assert_eq!((&shown[..donkeys.len()], shown.last()), (&donkeys[..], donkeys.first()));
