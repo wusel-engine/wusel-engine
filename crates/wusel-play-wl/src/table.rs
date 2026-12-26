@@ -25,10 +25,12 @@ use std::sync::Arc;
 use wusel_formats_wl::Files;
 use wusel_formats_wl::po::Texts;
 use wusel_formats_wl::sheet::Picture;
+use wusel_gpu::fine::Maker;
 use wusel_gpu::layout::{Area, views};
 use wusel_gpu::sprite::Batch;
 use wusel_gpu::{Camera, Gpu};
-use wusel_input::action::Context;
+use wusel_input::action::{Action as Do, Context};
+use wusel_input::cover::Cover;
 use wusel_input::device::{KEYBOARD, MOUSE};
 use wusel_input::devices::Devices;
 use wusel_input::entry::Field;
@@ -115,6 +117,8 @@ pub struct Table {
     area: Option<[u32; 4]>,
     /// [`Table::set_before`].
     before: Vec<&'static [Context]>,
+    /// [`Table::lay_over`], for each seat.
+    covers: Vec<Cover>,
     /// Of the running step.
     part: f32,
     /// Milliseconds of the state that was looked at last.
@@ -173,6 +177,7 @@ impl Table {
             size: (640, 480),
             area: None,
             before: Vec::new(),
+            covers: Vec::new(),
             part: 0.0,
             seen: state.time,
             land_changed: false,
@@ -363,6 +368,18 @@ impl Table {
     /// The pictures of [`Self::set_options`] are not to be seen yet.
     pub fn is_changing_looks(&self) -> bool {
         self.closet.is_changing()
+    }
+
+    /// Things that look like another game's may be shown with finer pictures than that has;
+    /// `None`: no more. Each view makes its own store for them when there is something to show.
+    pub fn set_finer(&mut self, maker: Option<Maker>) {
+        let mut all: Vec<&mut Dressed> = self.viewers.iter_mut().filter_map(|v| v.dressed.as_mut()).collect();
+        self.closet.set_finer(maker, &mut all);
+    }
+
+    /// Finer pictures of what was seen last are on their way.
+    pub fn is_loading(&self) -> bool {
+        self.viewers.iter().filter_map(|v| v.dressed.as_ref()).any(Dressed::is_loading)
     }
 
     /// Waits until the pictures of [`Self::set_options`] are there: for pictures and tests.
@@ -654,6 +671,24 @@ impl Table {
         self.maps.retain(|id, _| open.contains(id));
     }
 
+    /// The building whose window a seat has open, by the name of its kind in the data, and where that
+    /// window is in the whole one (x, y, width and height).
+    pub fn house(&self, state: &State, seat: usize) -> Option<(String, [f32; 4])> {
+        let place = self.places.get(seat)?;
+        let (window, id) = place.windows.iter().rev().find_map(|w| if let Topic::Building(id) = w.topic { Some((w.id, id)) } else { None })?;
+        let kind = state.as_building(id)?.meant();
+        Some((state.data.buildings[kind.index()].object.name.clone(), place.on_screen(window)?))
+    }
+
+    /// Something of the client lies over this part of the window (x, y, width and height) in a seat's
+    /// view: what they do there is for the client ([`Out::Covered`]). `None`: no longer.
+    pub fn lay_over(&mut self, seat: usize, at: Option<[f32; 4]>) {
+        if self.covers.len() <= seat {
+            self.covers.resize_with(seat + 1, Cover::default);
+        }
+        self.covers[seat].lay(at.map(|[x, y, w, h]| Rect::new(x, y, w, h)));
+    }
+
     /// Something of the client goes before what the devices of each seat do here, such as the bar
     /// of a replay: [`Out::Before`]. (Not while somebody writes.)
     pub fn set_before(&mut self, all: Vec<&'static [Context]>) {
@@ -679,6 +714,11 @@ impl Table {
         });
         let all: Vec<input::View> = all.collect();
         let clock = self.clock;
+        let left = |a| match a {
+            Do::Select | Do::Click => Some(true),
+            Do::Order | Do::RightClick => Some(false),
+            _ => None,
+        };
         for (i, out) in self.input.update(clock, &all) {
             if i >= self.places.len() {
                 // Somebody new, for whom the client has to add a seat.
@@ -692,6 +732,13 @@ impl Table {
             {
                 self.out.push(Out::Before { seat: i, act: *act });
                 continue;
+            }
+            if let Some(c) = self.covers.get_mut(i) {
+                let (done, goes_on) = c.takes(&out, left);
+                self.out.extend(done.map(|done| Out::Covered { seat: i, done }));
+                if !goes_on {
+                    continue;
+                }
             }
             self.input_of(state, i, out);
         }

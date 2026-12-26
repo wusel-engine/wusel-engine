@@ -59,6 +59,7 @@ pub(crate) fn open(
     let people = seats.iter().map(|s| wl::Seat { player: s.player, name: s.name.clone() }).collect();
     let mut table = play::Table::new(gpu, format, state, beside, people, options())?;
     table.input.set_phone(crate::touch::is_phone());
+    table.set_finer(super::finer(m, seats.len()));
     Ok(table)
 }
 
@@ -143,13 +144,16 @@ impl Screen {
                 if out == wl::Out::LoadNow { Out::Load(path) } else { Out::QuickLoad(path) }
             }
             wl::Out::Settings => Out::Settings,
-            wl::Out::Chains { player, house, area, beside } => Out::Chains { player, house, area, beside },
+            wl::Out::Chains { seat, player, house, area, beside } => Out::Chains { seat, player, house, area, beside },
+            wl::Out::Covered { seat, done } => Out::Covered(seat, done),
             wl::Out::Help(asked) => Out::Help(asked),
             wl::Out::SwitchLook => Out::SwitchLook,
             wl::Out::Fullscreen => Out::Fullscreen,
             wl::Out::Screenshot => Out::Screenshot,
             wl::Out::Report { player, area } => Out::Report { player, area },
             wl::Out::Leave => Out::Leave,
+            wl::Out::Saves { load } => Out::Saves { load },
+            wl::Out::AskToLeave => Out::AskToLeave,
             wl::Out::Keep { name, text } => {
                 if let Err(e) = keep(name, text) {
                     log::warn!("for later scenarios: {e:#}");
@@ -209,6 +213,14 @@ impl Table for Screen {
 
     fn set_fingers(&mut self, seat: usize, all: Vec<Button>) {
         self.table.set_fingers(seat, all);
+    }
+
+    fn writes(&self, seat: usize) -> Option<bool> {
+        Some(self.table.writes(seat))
+    }
+
+    fn write(&mut self, seat: usize) {
+        self.table.write(seat);
     }
 
     fn mark(&mut self, seat: usize, marks: Vec<Mark>) {
@@ -337,6 +349,7 @@ impl Table for Screen {
     fn refresh(&mut self, gpu: &Gpu, m: &Match) {
         if let Some(state) = m.wl() {
             self.table.set_options(gpu, state, options());
+            self.table.set_finer(super::finer(m, self.people.len()));
         }
         // (this binds the keys anew as well; tests have the original ones)
         let changes = if self.speaker.is_some() { crate::home::controls::read() } else { Default::default() };
@@ -348,6 +361,10 @@ impl Table for Screen {
         if let Some(state) = m.wl() {
             self.table.finish_looks(gpu, state);
         }
+    }
+
+    fn is_loading(&self) -> bool {
+        self.table.is_loading()
     }
 
     fn reset(&mut self, m: &Match) {
@@ -403,6 +420,14 @@ impl Table for Screen {
 
     fn pointers(&self, _m: &Match) -> Vec<(Sign, (f32, f32))> {
         self.table.pointers()
+    }
+
+    fn house(&self, m: &Match, seat: usize) -> Option<(String, [f32; 4])> {
+        self.table.house(m.wl()?, seat)
+    }
+
+    fn lay_over(&mut self, seat: usize, at: Option<[f32; 4]>) {
+        self.table.lay_over(seat, at);
     }
 
     fn is_typing(&self) -> bool {
@@ -496,6 +521,8 @@ fn options() -> wl::Options {
         chains: may_open_chains().then(|| tr!("ui-chains")),
         help: may_ask_for_help().then(|| [tr!("ui-help"), tr!("action-match-wl-help")]),
         report: may_report().then(|| tr!("page-report")),
+        client_saves: crate::home::saving::has_page(),
+        client_asks: crate::home::saving::asks(),
         keys: crate::options::keys(),
         styles: super::s2::styles(),
         guises: guises(),

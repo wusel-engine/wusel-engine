@@ -19,7 +19,8 @@ usage: wusel-map <command> <map> [...]
 
   info <map>...                    what is on the map
   check <map>...                   errors, warnings and fairness
-  convert <map> <new file>         .wuselmap, .map/.edm (Settlers IV) or .swd/.wld
+  convert <map> <new file>         .wuselmap or that of its game (.map, .edm,
+                                   .swd, .wld, .wmf)
           [--lossy]                even if something gets lost
   picture <map> <new .png>         the whole map from above
           [--side <points>]        length of the longer side, 512 if not given
@@ -28,7 +29,8 @@ usage: wusel-map <command> <map> [...]
           [--mirrored]             every other one as a mirror image (Settlers II)
           [--side <points>] [--slanted]   for a picture
 
-Maps of Settlers II, III and IV and of the editor can be read.";
+Maps of Settlers II, III and IV, of Widelands and of the editor can be read, and the worlds of
+Settlers I by their number: 8667715887436237-3.s1world.";
 
 fn main() -> ExitCode {
     let mut args: Vec<String> = Vec::new();

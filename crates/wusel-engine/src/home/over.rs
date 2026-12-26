@@ -3,14 +3,15 @@
 //! Pages over a match that runs, the settings, the chains of goods or all help: whoever changes a
 //! setting sees it at once behind them, and on closing them is back where they were. A match alone waits
 //! meanwhile, one with others in the network goes on. One that has ended asks here what comes
-//! next ([`after`]).
+//! next ([`after`]). (The small window beside a building's panel is no such page: [`super::aside`].)
 
 use super::look::Under;
 use super::lookup::{self, Question};
-use super::{Act, Home, Prepared, after, cheating, reporting, window};
+use super::{Act, Home, Prepared, after, cheating, reporting, saving, window};
 use crate::report::Parts;
 use crate::table::Seat;
 use crate::{Args, Running, options, session::Session, shot, signals};
+use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Instant;
 use winit::event::{ElementState, Touch, WindowEvent};
@@ -19,7 +20,7 @@ use winit::keyboard::{KeyCode, PhysicalKey};
 use wusel_input::draw::Image;
 use wusel_input::lookup::Asked;
 use wusel_match::{GameId, Match};
-use wusel_menu::world::{Chains, Somebody};
+use wusel_menu::world::{Away, Chains, Somebody};
 
 /// What somebody in the match wants to see.
 pub enum Goal {
@@ -33,6 +34,10 @@ pub enum Goal {
     After,
     /// Do they really want to cheat in it?
     Cheats,
+    /// Its savegames. `load`: whoever asked wants another match.
+    Saves { load: bool },
+    /// Somebody leaves it, or closes the window: `note` says since when nothing is saved.
+    Leave { closing: bool, note: String, save: bool },
     /// Something for the makers of the program, with what is just being made ready; in the part of
     /// whoever pressed.
     Report { coming: Receiver<Parts>, part: Share },
@@ -41,13 +46,18 @@ pub enum Goal {
 impl Goal {
     /// `game`: that of the match.
     pub(super) fn under(&self, game: Option<GameId>) -> Under {
-        let all = match self {
-            Goal::Settings | Goal::After | Goal::Cheats | Goal::Report { .. } => return Under { game, part: false },
-            Goal::Chains { all, .. } => &**all,
-            Goal::Help(h) => &h.all,
-        };
-        Under { game: all.tribes.first().map(|t| t.game).or(game), part: true }
+        match self {
+            Goal::Settings | Goal::After | Goal::Cheats | Goal::Report { .. } => Under { game, ..Under::default() },
+            Goal::Saves { .. } | Goal::Leave { .. } => Under { game, dressed: true, ..Under::default() },
+            Goal::Chains { all, .. } => under(all, game),
+            Goal::Help(h) => under(&h.all, game),
+        }
     }
+}
+
+/// Pages about these chains, over a match of this game.
+pub(super) fn under(all: &Chains, game: Option<GameId>) -> Under {
+    Under { game: all.tribes.first().map(|t| t.game).or(game), part: true, dressed: false }
 }
 
 /// Everything one can look up.
@@ -104,8 +114,16 @@ pub struct Over {
     held: Option<WindowEvent>,
     /// They only ask whether this player gives up.
     asks: Option<u8>,
+    /// They ask whoever closes the window.
+    closing: bool,
     /// Somebody wants to report something as soon as they are there.
     reports: bool,
+}
+
+impl Over {
+    pub(super) fn is_closing(&self) -> bool {
+        self.closing
+    }
 }
 
 /// What closes the pages about cheats.
@@ -113,6 +131,13 @@ enum Cheat {
     /// Whether they want the first one.
     Asked(bool),
     Trick(u8, String),
+}
+
+/// What closes those about savegames.
+enum Kept {
+    Save(String),
+    Load(PathBuf),
+    Away(Away),
 }
 
 /// Player `player` wants to give up: are they sure?
@@ -229,7 +254,7 @@ pub(crate) fn ask(r: &mut Running, mut goal: Goal) -> bool {
     signals::set_people(r.table.as_ref().map(|t| t.mates()).or(r.scene.as_ref().map(|s| s.mates())).unwrap_or_default());
     let (to, from) = channel();
     let part = match &goal {
-        Goal::Settings | Goal::After | Goal::Cheats => WHOLE,
+        Goal::Settings | Goal::After | Goal::Cheats | Goal::Saves { .. } | Goal::Leave { .. } => WHOLE,
         Goal::Chains { part, .. } | Goal::Report { part, .. } => *part,
         Goal::Help(h) => h.part,
     };
@@ -237,17 +262,39 @@ pub(crate) fn ask(r: &mut Running, mut goal: Goal) -> bool {
     // (while a view of a split screen has an event, the window counts as large as the view)
     let size = (r.config.width, r.config.height);
     let under = goal.under(game_of(r));
+    let (gpu, format) = (r.gpu.clone(), r.format);
+    let closing = matches!(goal, Goal::Leave { closing: true, .. });
+    let with_saves = matches!(goal, Goal::Saves { .. });
     std::thread::spawn(move || {
         let ready = std::thread::scope(|s| {
             let lookup = question.map(|q| s.spawn(move || q.read()));
-            let mut ready = Home::prepare_settings(size, under);
+            let ready = if with_saves { Home::prepare_saves(size, under) } else { Home::prepare_settings(size, under) };
+            let mut ready = ready.with_paint(&gpu, format);
             ready.world.lookup = lookup.and_then(|l| l.join().ok()).map(Box::new);
             ready
         });
         to.send(ready)
     });
-    r.over = Some(Over { goal: Some(goal), drawn: false, coming: Some(from), home: None, part, mouse: None, held: None, asks: None, reports: false });
+    r.over = Some(Over { goal: Some(goal), drawn: false, coming: Some(from), home: None, part, mouse: None, held: None, asks: None, closing, reports: false });
     true
+}
+
+/// Somebody wants to see more than a small window has room for ([`super::aside`]): its pages have all
+/// events from now on, in this part of the window.
+pub(super) fn take_up(r: &mut Running, mut home: Box<Home>, part: [u32; 4]) {
+    if r.over.is_some() {
+        return;
+    }
+    home.input.devices.set_pads(crate::settings::get().controller);
+    let part = share(part, (r.config.width, r.config.height));
+    r.over = Some(Over { goal: None, drawn: true, coming: None, home: Some(home), part, mouse: None, held: None, asks: None, closing: false, reports: false });
+    let_go(r);
+}
+
+/// They close, whatever somebody was doing there.
+pub(super) fn shut(r: &mut Running) {
+    unsay(r);
+    close(r);
 }
 
 /// They are there, and all events are theirs.
@@ -283,8 +330,9 @@ pub(crate) fn look(r: &mut Running) {
         cheating::look(r);
         reporting::tell_match(r);
     }
-    if r.over.is_some() && r.table.is_none() && r.scene.is_none() {
+    if r.table.is_none() && r.scene.is_none() {
         r.over = None;
+        r.asides.clear();
         return;
     }
     draw_buttons(r);
@@ -308,13 +356,14 @@ pub(crate) fn look(r: &mut Running) {
     let givers = may_give_up(r);
     let players = players(r);
     let told = matches!(goal, Goal::After).then(|| after::told(r));
+    let saving = if matches!(goal, Goal::Saves { .. }) { saving::of_match(r) } else { None };
     if let Some(None) = told {
         r.over = None; // (somebody has loaded another match meanwhile)
         return;
     }
     match Home::with(&r.gpu, r.format, size, false, ready) {
         Ok(mut home) => {
-            (home.menu.world.may_give_up, home.menu.world.players) = (givers, players);
+            (home.menu.world.may_give_up, home.menu.world.players, home.menu.world.saving) = (givers, players, saving);
             let session = r.table.as_ref().map(|t| &t.session).or(r.scene.as_ref().map(|s| &s.session));
             home.menu.world.to_replay = session.is_some_and(|s| crate::again::can_go_back(s, r.behind.as_deref()));
             if let Some((ended, outcome)) = told.flatten() {
@@ -348,7 +397,8 @@ fn draw_buttons(r: &mut Running) {
     }
     let size = (r.config.width, r.config.height);
     let sheet = shot::Sheet::new(&r.gpu, r.format, size);
-    crate::draw_match(r, &sheet.view());
+    // (a small window may lie over one of them)
+    crate::draw_whole_match(r, &sheet.view());
     let rgba = match sheet.read(&r.gpu) {
         Ok(rgba) => rgba,
         Err(e) => return log::warn!("no pictures of the buttons: {e:#}"),
@@ -373,7 +423,7 @@ fn theirs(r: &Running) -> [u32; 4] {
 }
 
 /// The same event for pages that begin there.
-fn moved(event: &WindowEvent, [x, y, ..]: [u32; 4]) -> WindowEvent {
+pub(super) fn moved(event: &WindowEvent, [x, y, ..]: [u32; 4]) -> WindowEvent {
     let mut event = event.clone();
     if let WindowEvent::CursorMoved { position: at, .. } | WindowEvent::Touch(Touch { location: at, .. }) = &mut event {
         (at.x, at.y) = (at.x - f64::from(x), at.y - f64::from(y));
@@ -528,7 +578,13 @@ pub(crate) fn step(r: &mut Running, args: &Args, el: &ActiveEventLoop) -> Vec<Wi
         Act::Trick { player, trick } => Some(Cheat::Trick(*player, trick.clone())),
         _ => None,
     });
-    let done = home.is_done() || answered || after.is_some() || cheats.is_some() || acts.iter().any(|a| matches!(a, Act::GiveUp(_)));
+    let kept = acts.iter().find_map(|a| match a {
+        Act::SaveMatch(name) => Some(Kept::Save(name.clone())),
+        Act::Load(path) => Some(Kept::Load(path.clone())),
+        Act::Away(away) => Some(Kept::Away(*away)),
+        _ => None,
+    });
+    let done = home.is_done() || answered || after.is_some() || cheats.is_some() || kept.is_some() || acts.iter().any(|a| matches!(a, Act::GiveUp(_)));
     // the client does what they ask for in the place where it knows them
     let menu = r.home.replace(*home);
     for a in acts {
@@ -546,6 +602,10 @@ pub(crate) fn step(r: &mut Running, args: &Args, el: &ActiveEventLoop) -> Vec<Wi
         }
     }
     let home = std::mem::replace(&mut r.home, menu);
+    // (whoever closes the window from here is asked in new ones)
+    if r.over.as_ref().is_some_and(|o| o.coming.is_some()) {
+        return Vec::new();
+    }
     if let Some(leave) = after {
         let missed = close(r);
         match leave {
@@ -559,6 +619,16 @@ pub(crate) fn step(r: &mut Running, args: &Args, el: &ActiveEventLoop) -> Vec<Wi
         match cheat {
             Cheat::Asked(yes) => cheating::answered(r, yes),
             Cheat::Trick(player, trick) => cheating::act(r, player, &trick),
+        }
+        return missed;
+    }
+    if let Some(kept) = kept {
+        let closing = r.over.as_ref().is_some_and(Over::is_closing);
+        let missed = close(r);
+        match kept {
+            Kept::Save(name) => _ = saving::save(r, &name),
+            Kept::Load(path) => saving::load(r, &path),
+            Kept::Away(away) => saving::answered(r, el, away, closing),
         }
         return missed;
     }

@@ -217,9 +217,11 @@ impl World<'_> {
         })
     }
 
-    /// Where there are many others nearby, the direction away from them.
-    pub(crate) fn away_from_crowd(&self, p: Pos) -> (i32, i32) {
+    /// The direction away from others nearby, if one of them stands right beside this place: in
+    /// the running original nobody moves any more who has two steps to everybody else.
+    pub(crate) fn away_from_crowd(&self, p: Pos) -> Option<(i32, i32)> {
         const RADIUS: i32 = 2;
+        rings(p, 1, 1).find(|&q| !self.g.inside(q) || self.g.standing(q) != Standing::Nobody)?;
         let (mut x, mut y) = (0, 0);
         for q in rings(p, 1, RADIUS) {
             let radius = p.distance(q);
@@ -233,7 +235,7 @@ impl World<'_> {
             x += (p.x as i32 - q.x as i32) * weight;
             y += (p.y as i32 - q.y as i32) * weight;
         }
-        (x, y)
+        Some((x, y))
     }
 
     /// The movable's way to the nearest place that fits is planned; false when

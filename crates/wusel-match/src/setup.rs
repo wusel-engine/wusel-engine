@@ -19,13 +19,14 @@ use crate::{AllChanges, Changes, GameId, Match, Rulebook, Scenery, files, option
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use wusel_formats::map::MapFile;
-use wusel_formats_s1::map::World;
+use wusel_formats_s1::map::{Map as S1Map, World};
 use wusel_formats_s2::Map as S2Map;
 use wusel_formats_s3::map::{MapFile as S3Map, StartGoods};
 use wusel_formats_wl::map::Map as WlMap;
 use wusel_game::game::Game;
 use wusel_game::grid::Pos as S4Pos;
 use wusel_game::script::{GameSetup, Slot};
+use wusel_map::doc::{Document, Game as Ground};
 use wusel_s2::first::Level;
 use wusel_s2::geometry::Pt;
 use wusel_s2::settings as s2;
@@ -351,8 +352,64 @@ pub enum MapData {
     S2(Box<S2Map>),
     S3(Box<S3Map>),
     Wl(Box<WlMap>),
+    S1(Box<FirstWorld>),
+}
+
+/// A world of Settlers I.
+pub enum FirstWorld {
     /// Made by a number, see [`World::path`].
-    S1(World),
+    Numbered(World),
+    /// Drawn by somebody: the game itself has no files for that, so it is one of the map editor.
+    Drawn(Document),
+}
+
+impl FirstWorld {
+    pub fn open(path: &Path) -> Result<FirstWorld, String> {
+        if let Some(world) = World::from_path(path) {
+            return Ok(FirstWorld::Numbered(world));
+        }
+        if path.extension().is_none_or(|e| e != wusel_map::file::EXTENSION) {
+            return Err("no world number".into());
+        }
+        let doc = wusel_map::file::load(path).map_err(|e| e.to_string())?;
+        if doc.ground() != Ground::S1 {
+            return Err("the land of another game".into());
+        }
+        Ok(FirstWorld::Drawn(doc))
+    }
+
+    /// The land.
+    pub fn map(&self) -> Result<S1Map, String> {
+        match self {
+            FirstWorld::Numbered(world) => Ok(world.map()),
+            FirstWorld::Drawn(doc) => wusel_map::s1::world(doc).map_err(|e| e.to_string()),
+        }
+    }
+
+    /// Columns and rows.
+    pub fn sides(&self) -> (u16, u16) {
+        match self {
+            FirstWorld::Numbered(world) => (world.size.columns() as u16, world.size.rows() as u16),
+            FirstWorld::Drawn(doc) => doc.size(),
+        }
+    }
+
+    /// How many can play.
+    pub fn parties(&self) -> u8 {
+        match self {
+            FirstWorld::Numbered(world) => s1_parties(world),
+            FirstWorld::Drawn(doc) => doc.info().players.len().clamp(1, most_players(GameId::S1)) as u8,
+        }
+    }
+
+    /// Where the map has the castles; whoever has none there looks for a place.
+    pub fn castles(&self) -> Vec<Option<Node>> {
+        let FirstWorld::Drawn(doc) = self else { return Vec::new() };
+        let (w, h) = doc.size();
+        // (the rows of a map lean, those of a match go to and fro)
+        let node = |(x, y): (u16, u16)| (((u32::from(x) + u32::from(w) * u32::from(h) - u32::from(y.div_ceil(2))) % u32::from(w)) as u16, y);
+        doc.info().players.iter().take(self.parties().into()).map(|p| p.start.map(node)).collect()
+    }
 }
 
 impl MapData {
@@ -360,6 +417,10 @@ impl MapData {
     /// (`wusel-catalog`).
     pub fn open(game: GameId, path: &Path) -> Result<MapData, String> {
         let text = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
+        if game != GameId::S1 && path.extension().is_some_and(|e| e.eq_ignore_ascii_case(wusel_map::file::EXTENSION)) {
+            let map = wusel_map::file::load(path).map_err(|e| text(&e)).and_then(MapData::drawn)?;
+            return if map.game() == game { Ok(map) } else { Err(text(&"the land of another game")) };
+        }
         Ok(match game {
             // (also a random map, which has no file)
             GameId::S4 => MapData::S4(Box::new(random::settlers_iv(path).map_err(|e| text(&e))?)),
@@ -370,7 +431,25 @@ impl MapData {
                 files.mount("map", path).map_err(|e| text(&e))?;
                 MapData::Wl(Box::new(WlMap::read(&files, "map").map_err(|e| text(&e))?))
             }
-            GameId::S1 => MapData::S1(World::from_path(path).ok_or_else(|| format!("{}: no world number", path.display()))?),
+            GameId::S1 => MapData::S1(Box::new(FirstWorld::open(path).map_err(|e| text(&e))?)),
+        })
+    }
+
+    /// A map of the editor. It is played like the file its own game would get, so that it is the
+    /// same match with either of them.
+    pub fn drawn(doc: Document) -> Result<MapData, String> {
+        let text = |e: &dyn std::fmt::Display| e.to_string();
+        let file = || wusel_map::formats::for_playing(&doc).map_err(|e| text(&e));
+        Ok(match doc.ground() {
+            Ground::S4 => MapData::S4(Box::new(MapFile::parse(file()?).map_err(|e| text(&e))?)),
+            Ground::S2 => MapData::S2(Box::new(S2Map::parse(&file()?).map_err(|e| text(&e))?)),
+            Ground::S3 => MapData::S3(Box::new(S3Map::parse(file()?).map_err(|e| text(&e))?)),
+            Ground::Widelands => {
+                let mut files = wusel_formats_wl::Files::new();
+                files.mount_zip("map", file()?).map_err(|e| text(&e))?;
+                MapData::Wl(Box::new(WlMap::read(&files, "map").map_err(|e| text(&e))?))
+            }
+            Ground::S1 => MapData::S1(Box::new(FirstWorld::Drawn(doc))),
         })
     }
 
@@ -485,12 +564,14 @@ impl Setup {
             MapData::S3(m) => {
                 let players = m.players().map_err(|e| e.to_string())?;
                 let info = m.info().map_err(|e| e.to_string())?;
-                let mission = info.single_player;
-                let people = |p: &wusel_formats_s3::map::Player| {
+                // hardly a building has the same ground plan with two peoples: a town stands
+                // only with those it was drawn for
+                let towns: Vec<u8> = m.buildings().map_err(|e| e.to_string())?.iter().map(|b| b.player).collect();
+                let people = |(n, p): (u8, &wusel_formats_s3::map::Player)| {
                     let number = s3_number(p)?;
-                    mission.then_some(Tribe { game: GameId::S3, number })
+                    (info.single_player || towns.contains(&n)).then_some(Tribe { game: GameId::S3, number })
                 };
-                let mut s = Setup::new(about, players.iter().map(people).collect(), host, games);
+                let mut s = Setup::new(about, (0..).zip(&players).map(people).collect(), host, games);
                 s.goods = match info.start_goods {
                     StartGoods::Low => 1,
                     StartGoods::Medium => 2,
@@ -499,7 +580,18 @@ impl Setup {
                 Ok(s)
             }
             MapData::S1(world) => {
-                Ok(Setup::new(about, vec![None; s1_parties(world).into()], host, games))
+                let mut s = Setup::new(about, vec![None; world.parties().into()], host, games);
+                if let FirstWorld::Drawn(doc) = &**world
+                    && let Some(of_map) = doc.info().setups.first()
+                {
+                    let team = |n: usize| of_map.places.get(n).map_or(0, |p| p.0);
+                    for n in 0..s.places.len() {
+                        // (a team of one is none)
+                        let is_shared = (0..s.places.len()).any(|other| other != n && team(other) == team(n));
+                        s.places[n].team = if is_shared { team(n) } else { 0 };
+                    }
+                }
+                Ok(s)
             }
             // (the tribes in the file are proposals)
             MapData::Wl(m) => {
@@ -521,16 +613,19 @@ impl Setup {
             Some(Tribe { game: GameId::S4, number })
         });
         let mut s = Setup::new(Map { game: GameId::S4, name: title.into(), checksum: 0 }, tribes.collect(), host, games);
+        // (random maps of older versions begin with the second team)
+        let least = of_map.slots.iter().map(|s| s.team).min().filter(|_| !of_map.campaign).unwrap_or(1).max(1) - 1;
         for (p, slot) in s.places.iter_mut().zip(&of_map.slots) {
-            p.team = slot.team;
+            p.team = slot.team - least;
         }
         s.goods = of_map.start_resources.clamp(1, 3);
         Ok(s)
     }
 
     /// Make it a mission of a campaign: the people play the first player
-    /// together, the others are the mission's own. `difficulty`: 0 easy, 1 hard;
-    /// in Settlers II and III the computer players are a level better then.
+    /// together, the others are the mission's own. `difficulty`: 0 easy, 1 as the original's
+    /// harder one, 2 harder than that; in Settlers II and III the computer players are so many
+    /// levels better. In Settlers IV those of 2 are hard ones who start with more.
     pub fn set_mission(&mut self, map: &MapData, campaign: &str, mission: &str, difficulty: u8) -> Result<(), String> {
         let others = |game| move |i: usize, number: u8| -> (Tribe, Option<Computer>) {
             let tribe = Tribe { game, number };
@@ -1546,8 +1641,9 @@ impl Setup {
         Ok(m)
     }
 
-    fn begin_s1(&self, world: &World, seed: u64) -> Result<Match, String> {
+    fn begin_s1(&self, world: &FirstWorld, seed: u64) -> Result<Match, String> {
         use wusel_s2::first_land::node;
+        let map = world.map()?;
         self.numbers(GameId::S1)?;
         let (mut players, mut settings) = (self.s2_players(), self.s2_settings(seed));
         settings.options.influence = true;
@@ -1564,18 +1660,25 @@ impl Setup {
             let all = std::iter::once(own).chain(mission.opponents.iter().map(|o| (o.supplies, o.growth, o.castle)));
             for (i, (supplies, growth, castle)) in all.enumerate().take(players.len()) {
                 players[i].first = Some(Level { supplies, growth });
-                castles[i] = castle.map(|(column, row)| node(world.size, column.into(), row.into()));
+                castles[i] = castle.map(|(column, row)| node(map.size, column.into(), row.into()));
             }
             let task = if campaign == "s1:training" { S1_TASKS.get(name.parse::<usize>().unwrap_or(0).wrapping_sub(1)) } else { None };
             settings.objective = task.map_or(s2::Objective::Superiority, |t| s2::Objective::Task(*t));
         }
         let changes = |game| self.changes_for(game).cloned().unwrap_or_default();
         let (second, first) = (changes(GameId::S2), changes(GameId::S1));
-        let mut state = wusel_s2::State::from_world(&world.map(), &castles, &players, settings, &second, &first)
+        let mut state = wusel_s2::State::from_world(&map, &castles, &players, settings, &second, &first)
             .map_err(|e| e.to_string())?;
         for (player, at) in (0..).zip(self.begins(&[])) {
             if let Some((x, y)) = at.filter(|_| state.wants_castle(player)) {
                 state.place_castle(player, Pt::new(x, y)).map_err(|e| format!("a castle: {e:?}"))?;
+            }
+        }
+        // (a bad place on a map that somebody has drawn is as good as none)
+        let of_map = if self.starts_chosen() { Vec::new() } else { world.castles() };
+        for (player, at) in (0..).zip(self.begins(&of_map)) {
+            if let Some((x, y)) = at.filter(|_| state.wants_castle(player)) {
+                _ = state.place_castle(player, Pt::new(x, y));
             }
         }
         // computer players choose at once, people see where the others are
@@ -1683,7 +1786,8 @@ impl Setup {
         if self.campaign {
             setup = GameSetup::for_map_path(map, path.ok_or("a campaign mission without its file")?, &rules.game_dir);
             setup.campaign = !setup.tutorial;
-            setup.difficulty = self.difficulty;
+            // (its scripts know two)
+            setup.difficulty = self.difficulty.min(1);
             if self.difficulty > 0 {
                 // hard computer players are kind 3 (as in single player)
                 for s in setup.slots.iter_mut().filter(|s| s.kind == 2) {
@@ -1737,7 +1841,11 @@ impl Setup {
             let plays = |g| others.contains(&g);
             return Ok(Mixed::new(game, &starts, plays(GameId::S2).then(s2), plays(GameId::S3).then(s3))?.into());
         }
-        Ok(game.into())
+        let mut m = Match::from(game);
+        if self.campaign && self.difficulty > 1 {
+            m.mission_is_hard();
+        }
+        Ok(m)
     }
 
     /// The players as Settlers III has them. Who plays another game does not play there.

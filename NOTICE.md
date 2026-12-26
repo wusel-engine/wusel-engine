@@ -126,7 +126,9 @@ These are ported, wholly or in parts, from Widelands, https://github.com/widelan
 (commit 9746dcea8b5c), Copyright (C) 2002 - 2026 by the Widelands Development Team, used here
 under version 3 or later of the GNU General Public License (`LICENSE`):
 
-- `crates/wusel-formats-wl`: the reader for its data files (tribes, world, add-ons, maps)
+- `crates/wusel-formats-wl`: the reader for its data files (tribes, world, add-ons, maps) and the
+  writer of maps (`save.rs`)
+- `crates/wusel-map/src/wl.rs`: its terrains, what grows where and what can be built where
 - `crates/wusel-wl`: the rules
 - `crates/wusel-view-wl` (`eyes.rs`, `scene.rs`, `minimap.rs`, `ground.wgsl`): how a match is drawn
 - `crates/wusel-play-wl/src/pages`: what its windows show
@@ -175,6 +177,30 @@ change by TheRealDrNick (commit 83c8c3408 of their fork), both under the same li
     LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
     OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
     SOFTWARE.
+
+## innoextract — zlib License
+
+`crates/wusel-inno` (reads the files in setup programs made with Inno Setup, such as GOG's) is
+written after innoextract, https://constexpr.org/innoextract/ (commit 6e9e34ed0876). It is an
+altered version of a part of it in another language and not the original software.
+
+    Copyright (C) 2011-2020 Daniel Scharrer <daniel@constexpr.org>
+
+    This software is provided 'as-is', without any express or implied
+    warranty.  In no event will the author(s) be held liable for any damages
+    arising from the use of this software.
+
+    Permission is granted to anyone to use this software for any purpose,
+    including commercial applications, and to alter it and redistribute it
+    freely, subject to the following restrictions:
+
+    1. The origin of this software must not be misrepresented; you must not
+       claim that you wrote the original software. If you use this software
+       in a product, an acknowledgment in the product documentation would be
+       appreciated but is not required.
+    2. Altered source versions must be plainly marked as such, and must not be
+       misrepresented as being the original software.
+    3. This notice may not be removed or altered from any source distribution.
 
 ## Settlers United plugin and balances for The Settlers IV — MIT License
 

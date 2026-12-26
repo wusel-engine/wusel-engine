@@ -73,9 +73,7 @@ const ECONOMY: List = &[
     ("brewery.share.water", 100), ("meadbrewery.share.water", 100), ("donkeyfarm.share.water", 35),
     ("meadbrewery.share.honey", 100), ("sulfurmine.share.honey", 100),
     ("sulfurmine.share.bread", 10), ("gemsmine.share.meat", 10), ("gemsmine.share.fish", 100),
-    ("gold.stored", 1), ("gems.stored", 1), ("axe.stored", 1), ("pick.stored", 1), ("saw.stored", 1),
-    ("hammer.stored", 1), ("blade.stored", 1), ("scythe.stored", 1), ("fishingrod.stored", 1),
-    ("sword.stored", 1), ("bow.stored", 1), ("spear.stored", 1),
+    ("gold.stored", 1), ("gems.stored", 1),
     // people
     ("bearers.kept", 30), ("settlers.lift", 200), ("mountains.step", 125),
     ("smalllivinghouse.pause", 1000), ("mediumlivinghouse.pause", 1000), ("biglivinghouse.pause", 1000),

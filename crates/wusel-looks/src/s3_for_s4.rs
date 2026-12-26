@@ -13,6 +13,7 @@
 //! numbered after the original's ([`own`]).
 
 pub mod figures;
+pub mod fit;
 
 use std::sync::LazyLock;
 use wusel_drawings::{self as drawings, Growth, Kind as Own, Manner, art};

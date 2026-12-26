@@ -25,6 +25,11 @@ enum Source {
     Widelands(Box<wl::Speaker>),
 }
 
+/// Whether this look is one in which somebody can read aloud.
+pub(super) fn speaks(which: Which) -> bool {
+    heard(which) == GameId::S4
+}
+
 /// Whose sounds the pages have.
 fn heard(which: Which) -> GameId {
     match which {
@@ -85,6 +90,19 @@ impl Noise {
             Source::Other(s, _) => s.set_settings(levels()),
             Source::Widelands(s) => s.set_settings(levels()),
         }
+    }
+
+    /// Read this aloud, or be silent. (Only Settlers IV has anybody who does.)
+    pub fn speak(&mut self, file: Option<&Path>) {
+        match (&mut self.from, file) {
+            (Source::Four(a), Some(f)) => a.speak(f),
+            (Source::Four(a), None) => a.hush(),
+            _ => {}
+        }
+    }
+
+    pub fn is_speaking(&self) -> bool {
+        matches!(&self.from, Source::Four(a) if a.is_speaking())
     }
 
     /// For the videos of Settlers IV, which play through it.
