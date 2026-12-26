@@ -51,7 +51,6 @@ fn kinds(world: &str) -> Vec<&'static str> {
 /// Which page it is.
 #[derive(Clone, Copy)]
 struct Of<'a> {
-    game: GameId,
     world: &'a str,
     language: &'a str,
     kind: &'a str,
@@ -94,7 +93,7 @@ fn everywhere(worlds: &[&str]) {
                         d = begin();
                     }
                     d.show(kind);
-                    let of = Of { game, world: name, language, kind };
+                    let of = Of { world: name, language, kind };
                     out.extend(asked(&mut d, of, &mut known).into_iter().map(|p| format!("{game:?} {kind} {name} {size} {language}: {p}")));
                 }
             }
