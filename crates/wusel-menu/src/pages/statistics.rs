@@ -227,10 +227,8 @@ impl Board {
         }
         let crowd = self.crowd.as_ref().map(|(id, name)| press(*id, row(vec![label(name)])).plate(Plate::Tab));
         let more = self.more.as_ref().map(|(id, name, on)| press(*id, row(vec![label(name)])).plate(Plate::Tab).chosen(*on));
-        // (where the names of the numbers are long the buttons stand below them, beside each other)
-        let buttons: Vec<Node> = more.into_iter().chain(crowd).collect();
-        let buttons = (!buttons.is_empty()).then(|| row(buttons).gap(12.0));
-        let line = turning([tabs(&self.subjects).wide()].into_iter().chain(buttons).collect()).late().gap(12.0).align(Align::Center, Align::Start);
+        // (where the names of the numbers are long the button stands below them; there is one at most)
+        let line = turning([tabs(&self.subjects).wide()].into_iter().chain(more).chain(crowd).collect()).late().gap(12.0).align(Align::Center, Align::Start);
         if beside {
             let curves = column(vec![line, c.arrange(self.chart, free(room.w * 0.42, room.h))]).gap(14.0);
             // (as many columns as have room there: the long names of a few do not push the curves aside)
@@ -513,11 +511,15 @@ impl Menu {
             (self.id(if all { "curves:best" } else { "curves:all" }), name)
         });
         let names = || r.courses.iter().map(|c| c.name.clone());
-        let more = subject.and_then(|c| Some((self.id("more"), c.more.name()?.to_string(), at.more)));
-        // (where only one thing at a time has room the second views follow the numbers)
+        // (a crowd has its own button there, and room for one)
+        let many = subject.is_some_and(|c| c.lines.len() > CURVES);
+        let more = subject.filter(|_| !many).and_then(|c| Some((self.id("more"), c.more.name()?.to_string(), at.more)));
+        // (where only one thing at a time has room, and for a crowd, the second views follow the numbers)
         let second = seconds(r);
         let page = second.iter().position(|x| at.more && x.0 + 1 == at.subject).map_or(at.subject, |n| r.courses.len() + 1 + n);
-        let entries_of_pages = [self.t("numbers-of-all")].into_iter().chain(names()).chain(second.iter().map(|x| x.1.to_string())).collect();
+        let all = || names().chain(second.iter().map(|x| x.1.to_string()));
+        let entries_of_pages = [self.t("numbers-of-all")].into_iter().chain(all()).collect();
+        let (subjects, chosen) = if many { (all().collect(), page) } else { (names().collect(), at.subject) };
         let view = match parts {
             Some(t) => Some(View::Parts(self.table_of(t))),
             None => course.map(|c| View::Curves(self.curves(r, c, &shown))),
@@ -529,7 +531,7 @@ impl Menu {
             tribes,
             fates,
             entries,
-            subjects: self.pick("subject", "", names().collect(), at.subject.saturating_sub(1)),
+            subjects: self.pick("subject", "", subjects, chosen.saturating_sub(1)),
             pages: self.pick("table", "", entries_of_pages, page),
             crowd,
             more,
@@ -613,14 +615,12 @@ impl Menu {
     pub(crate) fn on_statistics(&mut self, e: &Event, name: &str) -> bool {
         let Some(r) = &self.world.result else { return false };
         match (&e.what, name) {
-            (What::Choose(n), "table") => {
+            (What::Choose(n), "table" | "subject") => {
+                // (the first page is the table)
+                let n = n + usize::from(name == "subject");
                 let second = n.checked_sub(r.courses.len() + 1).and_then(|n| Some(seconds(r).get(n)?.0 + 1));
                 let at = &mut self.at.statistics;
-                (at.subject, at.more) = (second.unwrap_or(*n), second.is_some());
-            }
-            (What::Choose(n), "subject") => {
-                let at = &mut self.at.statistics;
-                (at.subject, at.more) = (n + 1, false);
+                (at.subject, at.more) = (second.unwrap_or(n), second.is_some());
             }
             (What::Press, "more") => {
                 let at = &mut self.at.statistics;
