@@ -52,7 +52,7 @@ const CATEGORIES: [(&str, &str); 6] = [
     ("optcat-general", "language fullscreen fx-volume music-volume controller auto-updates show-changelog crash-reports"),
     ("optcat-display", "resizable-window fullscreen-key hd-graphics hd-ground"),
     ("optcat-interface", "touch-buttons replays repeat-build map-search big-selection game-speed"),
-    ("optcat-gameplay", "transport-plus settler-limit"),
+    ("optcat-gameplay", "transport-order settler-limit"),
     ("optcat-multiplayer", "split-screen shared-tribes coop-campaign"),
     ("optcat-advanced", "frame-log hd-memory threads debug-build-key"),
 ];
@@ -274,7 +274,7 @@ impl App {
             let choices: Vec<Rc<str>> = match n {
                 "language" => ["Deutsch", "English", "Español", "Français", "Русский", "简体中文"].map(Rc::from).to_vec(),
                 "game-speed" => ["1×", "2×", "4×", "8×"].map(Rc::from).to_vec(),
-                _ => w.keys(&format!("{key}-")).iter().filter(|k| !["-desc", "-more", "-help"].iter().any(|end| k.ends_with(end))).map(|k| w.get(k).into()).collect(),
+                _ => w.keys(&format!("{key}-")).iter().filter(|k| !["-desc", "-more", "-help", "-words"].iter().any(|end| k.ends_with(end))).map(|k| w.get(k).into()).collect(),
             };
             let at = v.unwrap_or(0.0) as usize;
             let value = match n {

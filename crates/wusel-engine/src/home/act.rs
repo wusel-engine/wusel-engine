@@ -195,7 +195,8 @@ impl Home {
                     Ok(_) => {}
                     Err(e) => self.error(&e.to_string()),
                 }
-                self.preset_changed();
+                // (the window may be another)
+                self.acts.push(Act::Display);
             }
             Out::DeletePreset { id, kept } => {
                 let store = options::store();
@@ -225,11 +226,21 @@ impl Home {
                     self.error(&e.to_string());
                 }
             }
+            Out::SaveStart(s) => {
+                if let Err(e) = remembered::save_start(&s) {
+                    self.error(&e.to_string());
+                }
+            }
+            Out::DeleteStart(id) => {
+                if let Err(e) = remembered::delete_start(&id) {
+                    self.error(&e.to_string());
+                }
+            }
             Out::UsePreset(id) => {
                 if let Some(p) = options::store().load(&id) {
                     options::set_active(p);
                 }
-                self.preset_changed();
+                self.acts.push(Act::Display);
                 self.options_changed();
             }
             Out::CampaignPreset(n) => settings::update(|s| s.campaign_preset = n.min(2) as u8),
@@ -284,6 +295,8 @@ impl Home {
             Out::Installing(step) => self.setup_step(step),
             Out::Own(step) => self.own_step(step),
             Out::Edition(step) => self.edition_step(step),
+            Out::Places(step) => self.places_step(step),
+            Out::OldPlace(gone) => self.old_place(gone),
             Out::NewsSeen => {
                 settings::set_last_seen_version(online::VERSION);
                 self.menu.world.news.iter_mut().for_each(|n| n.new = false);
@@ -672,6 +685,7 @@ impl Home {
         self.games_for_maps();
         self.library_campaigns();
         self.shelf_changed();
+        self.look_along();
         self.menu.refresh(&mut self.ui);
     }
 
@@ -737,24 +751,6 @@ impl Home {
         self.saves_changed();
         self.menu.speak(&mut self.ui, say());
         self.games_changed();
-    }
-
-    /// Another preset counts: so do its numbers, and the window may be
-    /// another.
-    fn preset_changed(&mut self) {
-        let Some(game) = self.map.as_ref().map(HostMap::game) else { return };
-        if self.menu.world.machine == 0
-            && let Some(s) = self.menu.world.setup.as_mut().filter(|s| !s.campaign)
-        {
-            for game in online::played_on(game) {
-                s.set_changes(game, options::numbers(game));
-            }
-            if let Some(Room::Host { lobby, .. }) = &mut self.rooms.room {
-                let s = s.clone();
-                lobby.change(|l| *l = s);
-            }
-        }
-        self.acts.push(Act::Display);
     }
 
     // ---- people ----

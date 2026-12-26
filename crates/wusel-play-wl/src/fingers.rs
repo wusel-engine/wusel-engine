@@ -23,6 +23,8 @@ pub fn picture(symbol: Symbol) -> &'static str {
         Symbol::Attack => "images/wui/messages/messages_warfare.png",
         Symbol::Help => "images/wui/buildings/prefer_heroes.png",
         Symbol::Chat => "images/wui/menus/chat.png",
+        // (a winding line)
+        Symbol::Draw => "images/wui/fieldaction/menu_build_way.png",
     }
 }
 

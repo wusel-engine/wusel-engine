@@ -237,6 +237,72 @@ fn a_match_with_a_name() {
     assert_eq!(d.asked(|o| matches!(o, Out::DeletePlan(_))), 1);
 }
 
+/// What is set in a match gets a name and belongs to its people; every people has one at most.
+#[test]
+fn a_start_of_their_own() {
+    let now = |n: usize, people: &str| Some(MyStart { id: String::new(), name: String::new(), ..sample::start(n, "", &[people]) });
+    let mut d = desk(World { starts: Vec::new(), start_now: now(0, "s4-1"), over: Some(GameId::S4), ..sample::full() });
+    let on = |d: &Desk, name: &str| {
+        let page = d.menu.shown();
+        let Some(Body::Options(all)) = page.part("main") else { panic!("{:?}", d.texts()) };
+        let e = all.iter().find(|e| e.id == name.into()).unwrap_or_else(|| panic!("no {name}"));
+        if let Value::Switch(on) = e.value { on } else { panic!("{name} is no switch") }
+    };
+    // over the match it is among the first things
+    d.show("options");
+    assert!(d.reads("My start"), "{:?}", d.texts());
+    d.say("my-starts", What::Press);
+    assert!(d.menu.page() == "my-starts" && d.reads("No start of your own yet"), "{:?}", d.texts());
+    d.say("keep", What::Press);
+    answer(&mut d, None);
+    assert_eq!(d.menu.world.starts.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Vikings"]);
+    assert!(on(&d, "start-for:s4-1") && !on(&d, "start-for:s4-0") && on(&d, "start-part:tools"));
+
+    // the next one for the same people takes its place there
+    d.menu.world.start_now = now(2, "s4-1");
+    d.say("keep", What::Press);
+    answer(&mut d, Some("Many swords"));
+    let of = |d: &Desk, n: usize| d.menu.world.starts[n].peoples.iter().cloned().collect::<Vec<_>>().join(" ");
+    assert_eq!((of(&d, 0), of(&d, 1)), (String::new(), "s4-1".into()));
+    assert!(on(&d, "start-for:s4-1"), "the new one is shown");
+    d.say("group", What::Choose(0));
+    assert!(!on(&d, "start-for:s4-1"));
+    d.say("start-for:s4-0", What::Switch(true));
+    d.say("start-part:tools", What::Switch(false));
+    assert!(!on(&d, "start-part:tools") && d.menu.world.starts[0].without.contains("tools"));
+    d.say("start-for:s4-1", What::Switch(true));
+    assert_eq!((of(&d, 0), of(&d, 1)), ("s4-0 s4-1".into(), String::new()));
+
+    // what is set now goes into the one that is shown
+    d.say("again", What::Press);
+    answer(&mut d, None);
+    assert_eq!(d.menu.world.starts[0].habits, d.menu.world.starts[1].habits);
+    // the client has all of it
+    let last = d.client.done.iter().rev().find_map(|o| if let Out::SaveStart(s) = o { Some((**s).clone()) } else { None });
+    assert_eq!(last.as_ref(), Some(&d.menu.world.starts[0]));
+
+    d.say("rename", What::Press);
+    answer(&mut d, Some("Mine"));
+    d.say("delete", What::Press);
+    assert!(d.reads("Mine"));
+    answer(&mut d, None);
+    assert_eq!((d.menu.world.starts.len(), d.asked(|o| matches!(o, Out::DeleteStart(_)))), (1, 1));
+
+    // ten of them are enough
+    d.menu.world.starts = (0..MOST_STARTS).map(|n| sample::start(n, &format!("Start {n}"), &[])).collect();
+    d.menu.refresh(&mut d.ui);
+    d.wait(0.3);
+    d.say("keep", What::Press);
+    assert!(!d.ui.is_open("message"), "{:?}", d.texts());
+    assert!(d.reads("There are ten already"), "{:?}", d.texts());
+
+    // without the game it is nowhere
+    let mut d = desk(World { games: Vec::new(), over: None, ..sample::full() });
+    d.show("options");
+    d.say("search", What::Text("my start".into()));
+    assert!(!d.reads("My start"), "{:?}", d.texts());
+}
+
 #[test]
 fn a_match_as_text() {
     let mut d = arranged();
@@ -265,7 +331,7 @@ fn a_match_as_text() {
     assert_eq!((&now.map, &now.places, &now.goods), (&before.map, &before.places, &before.goods));
     let rules = |s: &Setup| s.options.iter().cloned().collect::<std::collections::BTreeMap<_, _>>();
     assert_eq!(rules(&now), rules(&before));
-    assert_eq!(o.menu.world.preset, 0, "the own preset stays");
+    assert_eq!((o.menu.world.preset, now.called.id.as_str()), (0, "vanilla"), "the own preset stays");
     assert_eq!(now.people[0].name, "Bruno");
 }
 
@@ -394,7 +460,7 @@ fn peace_on_a_random_map() {
         assert_eq!(d.menu.page(), "preset");
         d.say(&format!("preset:{id}"), What::Press);
         assert_eq!(d.menu.page(), "free");
-        assert_eq!((&*d.menu.world.presets[d.menu.world.preset].id, peace(&d)), (id, wanted));
+        assert_eq!((&*setup(&d).called.id, peace(&d)), (id, wanted));
     }
     // nor does a map that is no random one
     let path = d.menu.world.maps.iter().find(|m| m.game == GameId::S4 && m.players >= 3 && m.needs.is_none() && !m.coop).and_then(|m| m.path()).unwrap().to_path_buf();
@@ -427,7 +493,7 @@ fn goods_at_the_start() {
         // (Vanilla+ is not among the few that are there at once)
         d.say("all-presets", What::Press);
         d.say(&format!("preset:{id}"), What::Press);
-        assert_eq!((d.menu.page(), &*d.menu.world.presets[d.menu.world.preset].id), ("free", id));
+        assert_eq!((d.menu.page(), &*setup(d).called.id), ("free", id));
     };
     let again = |d: &Desk| {
         let mut d = desk(with_option(later(d)));

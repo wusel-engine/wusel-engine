@@ -19,8 +19,7 @@ use std::{
 };
 use wusel_catalog::fold;
 use wusel_input::action::Action;
-use wusel_match::setup::RulesName;
-use wusel_options::{BUILTIN, balances::{self, Balance}, clean_name, former, in_order, originals, short_list, working, working_id};
+use wusel_options::{BUILTIN, balances::{self, Balance}, former, in_order, originals, short_list, working};
 use wusel_ui::{
     node::{Id, Sign},
     page::*,
@@ -153,6 +152,8 @@ pub struct Chooser {
     pub compares: bool,
     /// Only those at hand, and a way to all of them.
     pub few: bool,
+    /// Only for the rules of the match that is being arranged.
+    pub rules: bool,
 }
 
 fn games_of(tags: impl Iterator<Item = &'static str>) -> u8 {
@@ -184,7 +185,7 @@ impl Menu {
 
     /// What somebody calls their own. The one of the first start has its name in the language of that
     /// day: everybody reads it in theirs.
-    fn own_name(&self, name: &str) -> String {
+    pub(super) fn own_name(&self, name: &str) -> String {
         originals(name).map_or_else(|| name.into(), |rest| self.t("manner-old") + rest)
     }
 
@@ -211,35 +212,8 @@ impl Menu {
         }
     }
 
-    /// What the preset of this machine is called, for the others. Of a balance it says the version:
-    /// the newest one may be another where they are.
-    pub(crate) fn rules_called(&self, changed: bool) -> RulesName {
-        let Some(p) = self.world.presets.get(self.world.preset) else { return RulesName::default() };
-        let of = working(&p.id).or_else(|| former(&p.id));
-        let Some(id) = of.or_else(|| p.built_in.then_some(p.id.as_str())) else {
-            return RulesName { id: String::new(), name: p.name.clone(), changed };
-        };
-        let (id, name) = match balances::of(id) {
-            Some((b, _)) => (b.id(), self.balance_name(b, false)),
-            None => (id.into(), String::new()),
-        };
-        RulesName { id: if of.is_some() { working_id(&id) } else { id }, name, changed }
-    }
-
-    /// The same, read by anybody; `None` if the host's release does not say it.
-    pub(crate) fn rules_name(&self, c: &RulesName) -> Option<String> {
-        let of = working(&c.id);
-        let id = of.unwrap_or(&c.id);
-        let name = match balances::of(id) {
-            Some((b, _)) => self.balance_name(b, !balances::is_newest(b)),
-            None if BUILTIN.contains(&id) => self.built_in_name(id),
-            None => Some(self.own_name(&clean_name(&c.name))).filter(|n| !n.is_empty())?,
-        };
-        Some(if c.changed || of.is_some() { self.tw("preset-own", &[("name", &name)]) } else { name })
-    }
-
     /// A few words about a built-in one.
-    fn short_text(&self, p: &Preset) -> String {
+    pub(super) fn short_text(&self, p: &Preset) -> String {
         match balances::of(&p.id) {
             Some((_, true)) => self.t("preset-stays"),
             _ => self.t(&format!("preset-{}-short", p.id)),
@@ -350,7 +324,8 @@ impl Menu {
     pub(crate) fn preset_items(&self, name: &'static str, l: &List, shown: &Shown, picked: Option<&std::collections::BTreeSet<String>>) -> Items {
         let find = fold(&l.text);
         let words: Vec<&str> = find.split_whitespace().collect();
-        let used = self.world.presets.get(self.world.preset).map_or("", |p| p.id.as_str());
+        let of_rules = name == "preset-choice" && self.at.preset.rules;
+        let used = if of_rules { self.rules_in_use() } else { self.world.presets.get(self.world.preset).map_or(String::new(), |p| p.id.clone()) };
         let mut items = self.kept(name, l, || {
             let all = self.shelf(shown, &l.text).into_iter().filter(|(p, _)| picked.is_none() || !p.built_in);
             let row = |(p, f): (&Preset, Arc<Facts>)| {
@@ -463,7 +438,7 @@ impl Menu {
         }
         let c = &mut self.at.preset;
         let chosen = self.world.presets.get(self.world.preset).map_or(String::new(), |p| format!("preset:{}", p.id));
-        (c.compares, c.few, c.list) = (compares, !compares, List { chosen, ..List::default() });
+        (c.compares, c.few, c.rules, c.list) = (compares, !compares, false, List { chosen, ..List::default() });
         self.open(ui, "preset");
     }
 
@@ -472,15 +447,21 @@ impl Menu {
     pub(crate) fn preset_page(&self) -> Page {
         let c = &self.at.preset;
         if c.few {
-            return self.few_presets(&c.list);
+            return if c.rules { self.rules_page(&c.list) } else { self.few_presets(&c.list) };
         }
         let items = self.preset_items("preset-choice", &c.list, &c.shown, None);
-        let mut p = Page::new("preset", "preset", &self.t(if c.compares { "preset-compare" } else { "preset-choose" }));
-        let seen = self.seen_row(&items, &c.list).and_then(|n| self.preset_named(&n));
+        let title = match () {
+            _ if c.rules => "rules-word",
+            _ if c.compares => "preset-compare",
+            _ => "preset-choose",
+        };
+        let mut p = Page::new("preset", "preset", &self.t(title));
+        let seen = self.seen_row(&items, &c.list).and_then(|n| Some((self.preset_named(&n)?, n)));
         match seen {
-            Some(x) => {
+            Some((x, name)) => {
                 let first = items.chosen.map_or(Id::NONE, |n| items.items[n].id);
-                p = p.with("list", Body::Items(items)).with("story", self.preset_story(x, None)).first(first);
+                let story = self.story_of_rules(&name).filter(|_| c.rules);
+                p = p.with("list", Body::Items(items)).with("story", story.unwrap_or_else(|| self.preset_story(x, None))).first(first);
             }
             None => p = p.with("story", self.empty("no-hits", "no-hits-text")).first("search"),
         }
@@ -547,6 +528,7 @@ impl Menu {
                     ui.focus(e.seat, items.items[n].id, 0);
                 }
             }
+            (What::Press, _) if self.at.preset.rules && self.on_rules(name) => self.back(ui),
             (What::Press, _) if name.starts_with("preset:") => {
                 let Some(n) = self.preset_at(&name[7..]) else { return };
                 if self.at.preset.compares {

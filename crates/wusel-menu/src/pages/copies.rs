@@ -30,17 +30,37 @@ impl Menu {
         rows.iter().map(|r| self.copy_name(&r.tag)).collect::<Vec<_>>().join(", ")
     }
 
+    /// Whether there are games of which somebody could have a copy.
+    pub(super) fn can_copy(&self) -> bool {
+        self.world.own_copies.is_some() && !self.world.have().is_empty()
+    }
+
     /// The ways that make sense now, and the chosen one.
     fn own_ways(&self, c: &OwnCopies) -> (Vec<&'static str>, &'static str) {
         let make = c.rows.iter().any(|r| !r.done);
+        let more = c.poorer().next().is_some();
         let drop = c.now.is_none() && c.rows.iter().any(|r| r.done || r.begun > 0);
         let all = c.now.is_none() && self.world.edition.is_some();
-        let ways: Vec<_> = [("own-leave", true), ("own-make", make), ("own-drop", drop), ("own-all", all)].into_iter().filter(|w| w.1).map(|w| w.0).collect();
+        let ways: Vec<_> = [("own-leave", true), ("own-more", more), ("own-make", make), ("own-drop", drop), ("own-all", all)].into_iter().filter(|w| w.1).map(|w| w.0).collect();
         // (somebody comes back to what they have begun)
         let begun = c.now.is_some() || c.rows.iter().any(|r| !r.done && r.begun > 0);
-        let usual = if begun && make { "own-make" } else { "own-leave" };
+        let usual = match () {
+            _ if begun && make => "own-make",
+            _ if more => "own-more",
+            _ => "own-leave",
+        };
         let at = self.at.copies.0.filter(|a| ways.contains(a)).unwrap_or(usual);
         (ways, at)
+    }
+
+    /// "82 maps, 18 films, texts in 14 languages"
+    fn lacks_what(&self, all: &[&Lacks]) -> String {
+        let of = |key: &str, n: fn(&Lacks) -> usize| {
+            let n: usize = all.iter().map(|l| n(l)).sum();
+            (n > 0).then(|| self.tw(key, &[("n", &n.to_string())]))
+        };
+        let all = [of("maps-count", |l| l.maps), of("own-films", |l| l.films), of("own-sounds", |l| l.sounds), of("own-pictures", |l| l.pictures), of("own-texts", |l| l.texts)];
+        all.into_iter().flatten().collect::<Vec<_>>().join(", ")
     }
 
     pub(crate) fn own_copies(&self) -> Page {
@@ -53,19 +73,31 @@ impl Menu {
         let used: Vec<&OwnCopy> = c.rows.iter().filter(|r| r.used).collect();
         // (what is so now has two names)
         let word = |way: &'static str| if way == "own-leave" && !used.is_empty() { "own-stay" } else { way };
+        let (poorer, lacks): (Vec<&OwnCopy>, Vec<&Lacks>) = c.poorer().unzip();
+        let (what, added) = (self.lacks_what(&lacks), self.megabytes(lacks.iter().map(|l| l.bytes).sum()));
         let kept = self.megabytes(there.iter().map(|r| if r.done { r.bytes } else { r.begun }).sum());
 
-        let with = [("folder", c.folder.clone()), ("games", self.copy_names(if word(at) == "own-stay" { &used } else { &there })), ("size", if at == "own-drop" { kept.clone() } else { sum(&wanted) })];
-        let with: Vec<(&str, &str)> = with.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        let (used, all, poor) = (self.copy_names(&used), self.copy_names(&there), self.copy_names(&poorer));
+        // (what is so now has another list of games than what goes)
+        let desc = |way: &'static str| {
+            let (games, size) = match word(way) {
+                "own-stay" => (&used, sum(&wanted)),
+                "own-more" => (&poor, added.clone()),
+                "own-drop" => (&all, kept.clone()),
+                _ => (&all, sum(&wanted)),
+            };
+            self.tw(&format!("{}-desc", word(way)), &[("folder", &c.folder), ("games", games), ("size", &size), ("what", &what)])
+        };
         let item = |way: &&'static str| {
             let note = match *way {
                 "own-leave" => self.t(&format!("{}-note", word(way))),
                 "own-all" => self.t("own-all-note"),
+                "own-more" => added.clone(),
                 "own-make" => sum(&c.rows.iter().filter(|r| !r.done).collect::<Vec<_>>()),
                 _ => kept.clone(),
             };
             let item = Item::new(self.id(way), &self.t(word(way)));
-            Item { help: self.tw(&format!("{}-desc", word(way)), &with).into(), note: note.into(), first: *way == at, ..item }
+            Item { help: desc(way).into(), note: note.into(), first: *way == at, ..item }
         };
         let chosen = ways.iter().position(|w| *w == at);
         let items = Items { chosen, ..Items::new("own-ways", ways.iter().map(item).collect()) };
@@ -73,6 +105,9 @@ impl Menu {
         let mut parts = Vec::new();
         if let Some(why) = &c.failed {
             parts.push(format!("*{}*", plain(&self.tw("own-failed", &[("why", why)]))));
+        }
+        if let (Some((tag, part)), "own-more") = (&c.now, at) {
+            parts.push(plain(&self.tw("own-now", &[("name", &self.copy_name(tag)), ("part", &format!("{:.0}", part * 100.0))])));
         }
         if at == "own-make" {
             let free = c.free.map(|b| self.megabytes(b));
@@ -90,7 +125,7 @@ impl Menu {
             }
         }
         // (after what counts now: some looks show only a few lines at once)
-        parts.push(plain(&self.tw(&format!("{}-desc", word(at)), &with)));
+        parts.push(plain(&desc(at)));
         let gone: Vec<&OwnCopy> = there.iter().filter(|r| r.gone).copied().collect();
         if at == "own-drop" && !gone.is_empty() {
             parts.push(format!("*{}*", plain(&self.tw("own-gone", &[("games", &self.copy_names(&gone))]))));
@@ -102,6 +137,7 @@ impl Menu {
             _ if at == "own-all" => self.main("own-ok", "own-all-ok", None),
             _ if at == "own-drop" => self.main("own-ok", "own-drop-ok", Some(Sign::Cross)),
             Some((_, part)) => Item { progress: Some(*part), ..self.main("own-ok", "stop-loading", Some(Sign::Cross)) },
+            None if at == "own-more" => Item { locked: c.looking, ..self.main("own-ok", "own-more-ok", Some(Sign::Check)) },
             None => {
                 let begun = wanted.iter().any(|r| r.begun > 0);
                 Item { locked: !c.can_begin(), ..self.main("own-ok", if begun { "own-go-on" } else { "own-make-ok" }, Some(Sign::Check)) }
@@ -132,6 +168,9 @@ impl Menu {
                         self.out(Out::Own(OwnStep::Make));
                     }
                 }
+                "own-more" if c.now.is_some() => self.out(Out::Own(OwnStep::Stop)),
+                "own-more" if c.looking => {}
+                "own-more" => self.out(Out::Own(OwnStep::More)),
                 "own-all" => self.open(ui, "edition"),
                 "own-drop" => {
                     let sum = c.rows.iter().map(|r| if r.done { r.bytes } else { r.begun }).sum();

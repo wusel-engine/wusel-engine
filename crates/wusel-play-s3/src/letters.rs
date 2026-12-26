@@ -201,7 +201,7 @@ impl Letters {
             let is_attack = matches!(l.news, Attacked | BuildingAttacked | DonkeyAttacked | ShipAttacked);
             let age = now.checked_sub(l.time)? as f32 / 1000.0;
             let at = l.at.filter(|_| is_attack && age < ATTACK_LASTS)?;
-            Some(Mark { at, color: marks::ATTACK, age })
+            Some(Mark { at, color: marks::ATTACK, age, dot: false })
         })
     }
 

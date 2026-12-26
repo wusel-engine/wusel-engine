@@ -324,7 +324,7 @@ impl<'a> Maker<'a> {
                 if let Some(b) = p.body
                     && gone.contains(&i)
                 {
-                    row_of.push(door(p.slot, b, w / many as f32 - 12.0).height(Len::Units(self.stand.t)));
+                    row_of.push(door(p.slot, b, w / many as f32 - 12.0, self.stand.t).height(Len::Units(self.stand.t)));
                 }
                 continue;
             }
@@ -601,6 +601,13 @@ impl<'a> Maker<'a> {
                         continue;
                     }
                     let n = column(o.iter().map(skin::entry).collect()).gap(6.0);
+                    if let Some(first) = unfolded(o) {
+                        // (it stays where it was unfolded: there it can be moved)
+                        let least = o[..first].iter().map(|e| entry_h(e, w - 60.0, self.room) + 6.0).sum::<f32>();
+                        let to = if to_right { &mut right } else { &mut left };
+                        to.push(piece(scroll(id(p.slot).at(1), n), least, 3.0, 6));
+                        continue;
+                    }
                     if halves || repeat {
                         // what the page is for: more than there is room for can be moved
                         // (rather too much room than a line that is cut)
@@ -648,7 +655,7 @@ impl<'a> Maker<'a> {
                     if one_leaf && s.h < 440.0 {
                         // it stands in the index row, and several are behind a door
                         if !self.on_top(l) {
-                            left.push(piece(door(p.slot, &p.body, s.inner(s.w)), s.t, 0.0, 4));
+                            left.push(piece(door(p.slot, &p.body, s.inner(s.w), s.t), s.t, 0.0, 4));
                         }
                         continue;
                     }
@@ -780,7 +787,7 @@ impl<'a> Maker<'a> {
             kids.push(slip(one, rest).wide().height(Len::Units(h)));
         } else if l.items.len() > 2 {
             let more = Items::new("act-rest", l.items[1..].to_vec());
-            kids.push(door(self.act().map_or("act", |a| a.0), &Body::Items(more), rest).height(Len::Units(h)));
+            kids.push(door(self.act().map_or("act", |a| a.0), &Body::Items(more), rest, h).height(Len::Units(h)));
         }
         row(kids).gap(14.0)
     }

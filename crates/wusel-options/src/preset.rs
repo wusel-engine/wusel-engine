@@ -164,7 +164,7 @@ impl Preset {
     /// The options every player of a match shares, for a match of these games:
     /// what a host sends and the rules begin with.
     pub fn rules(&self, games: &[Game]) -> Vec<(String, i32)> {
-        rules_for(games).map(|o| (o.key.into(), self.value(o))).collect()
+        rules_for(games).map(|o| (o.key.into(), o.in_games(self.value(o), games))).collect()
     }
 
     /// Everything that is not the same in `other`, options first. (Not what is no matter of presets.)
@@ -200,7 +200,7 @@ impl Preset {
     /// Is a match of these games the same with the rules of `other`? With a
     /// built-in one: "is this still Vanilla+?"
     pub fn has_rules_of(&self, other: &Preset, games: &[Game]) -> bool {
-        rules_for(games).all(|o| self.value(o) == other.value(o)) && games.iter().all(|&g| self.numbers(g) == other.numbers(g))
+        rules_for(games).all(|o| o.in_games(self.value(o), games) == o.in_games(other.value(o), games)) && games.iter().all(|&g| self.numbers(g) == other.numbers(g))
     }
 }
 
