@@ -16,8 +16,8 @@ use wusel_ui::{
 /// The name of the game and the entries below it at the left; the last match and who is here at the
 /// right.
 ///
-/// `logo`: the picture of the name; without one it stands there in letters, in the box `title` of the
-/// look, if that has one.
+/// `logo`: the picture of the name; without one it stands there in letters, or it is part of what is
+/// behind the page ([`Theme::painted_name`]).
 pub fn arrange(page: &Page, room: &Room, theme: &Theme, logo: Option<Id>) -> Node {
     let mut s = Start::of(page);
     (s.signs, s.size, s.letters) = (true, (34.0, 34.0), Role::Head);
@@ -101,9 +101,11 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme, logo: Option<Id>) -> Nod
         }
         n
     } else {
-        column(vec![title(&page.title).lines(1).centered().wide()]).align(Align::Stretch, Align::Center).look("title")
+        column(vec![title(&page.title).lines(1).centered().wide()]).align(Align::Stretch, Align::Center)
     };
-    stage.put(title, x, top + above, broad, name);
+    if logo.is_some() || !theme.painted_name {
+        stage.put(title, x, top + above, broad, name);
+    }
     if let Some(i) = s.switch {
         stage.switch(i, Some((x, top + above, broad, name)), room, theme);
     }

@@ -92,8 +92,8 @@ fn compared(one: &[(String, Rect)], other: &[(String, Rect)]) -> Option<String> 
     (far(a, b) > FAR).then(|| format!("{name}: {a:?} and {b:?}"))
 }
 
-/// The plain first page of Wusel is that of the menu of IV. (Only its name stands on a board of its
-/// own in Wusel.)
+/// The plain first page of Wusel is that of the menu of IV. (Only its name is
+/// painted behind it in Wusel.)
 #[test]
 fn a_plain_first_page_stands_as_in_the_menu_of_iv() {
     let coat: Vec<(String, u32, u32)> = iv().pictures().into_iter().map(|(n, i)| (n, i.w, i.h)).collect();
