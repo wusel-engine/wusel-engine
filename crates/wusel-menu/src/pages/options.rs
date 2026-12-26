@@ -9,7 +9,7 @@ use crate::{
     out::Out,
     world::*,
 };
-use super::TAGS;
+use super::{TAGS, rest::MANNERS};
 use std::{collections::BTreeSet, rc::Rc};
 use wusel_input::action::Action;
 use wusel_match::{GameId, setup::{Setup, Tribe}};
@@ -173,6 +173,9 @@ impl Menu {
         all.extend(self.maybe(&format!("{}-more", key(o))));
         if o.restart {
             all.push(self.t("needs-restart"));
+        }
+        if self.is_menu(o) {
+            all.extend(self.menu_ways().iter().zip(MANNERS.iter().rev()).map(|(name, m)| format!("{name}: {}", self.t(&format!("{}-note", m.0)))));
         }
         let values = if let OptKind::Choice(c) = &o.kind { c.len() } else { 0 };
         all.extend((0..values as i32).filter_map(|v| Some(format!("{}: {}", self.value_name(o, v), self.value_help(o, v, true)?))));
@@ -477,6 +480,72 @@ impl Menu {
         places
     }
 
+    // ---- the main menu ----
+
+    /// Whether this is the choice of the main menu, which has more to say than its values.
+    fn is_menu(&self, o: &Opt) -> bool {
+        o.key == "menu" && matches!(o.kind, OptKind::Choice(_))
+    }
+
+    /// Whose menu it is, in the same words and the same order as at the first start: ours for all
+    /// games, the game's own drawn by us, or the old one.
+    fn menu_ways(&self) -> Vec<String> {
+        MANNERS.iter().rev().map(|m| self.t(&format!("{}-short", m.0))).collect()
+    }
+
+    fn menu_way(&self, o: &Opt) -> usize {
+        match (self.option_value(o), self.switched("menus_drawn")) {
+            (0, Some(false)) => 2,
+            (0, _) => 1,
+            _ => 0,
+        }
+    }
+
+    /// Its lines: whose it is, and for ours what it looks like.
+    fn menu_lines(&self, o: &Opt) -> Vec<Entry> {
+        let (value, at) = (self.option_value(o), self.menu_way(o));
+        let names = self.menu_ways().iter().map(|n| n.as_str().into()).collect();
+        let whose = Entry { value: Value::Choice { names, at }, ..self.option_entry(o, value) };
+        let looks: Vec<Rc<str>> = if let OptKind::Choice(all) = &o.kind { all.iter().skip(1).map(|c| self.text(&c.text).into()).collect() } else { Vec::new() };
+        let look = (value > 0 && looks.len() > 1).then(|| {
+            let what = Value::Choice { names: looks, at: value as usize - 1 };
+            Entry { off: whose.off, ..Entry::new(self.id("menu-look"), &self.t("options-look"), &self.t("options-look-help"), what) }
+        });
+        std::iter::once(whose).chain(look).collect()
+    }
+
+    /// All that can be chosen in a line.
+    fn names_in(&self, e: &Entry) -> Vec<String> {
+        if let Value::Choice { names, .. } = &e.value { names.iter().map(|n| n.to_string()).collect() } else { Vec::new() }
+    }
+
+    fn choose_menu(&mut self, ui: &mut Ui, way: usize) {
+        let Some(o) = self.world.options.iter().find(|o| o.key == "menu") else { return };
+        if o.off.is_some() || way == self.menu_way(o) {
+            return;
+        }
+        let usual = wusel_options::find("menu").map_or(1, |o| o.presets[wusel_options::RECOMMENDED]);
+        if way > 0 {
+            let value = i32::from(way == 1);
+            // (it is not among the others while the menu is ours)
+            match self.world.options.iter().any(|o| o.key == "menus_drawn") {
+                true => self.set_option(ui, "menus_drawn", value),
+                false => self.out(Out::Set { key: "menus_drawn".into(), value }),
+            }
+        }
+        self.set_option(ui, "menu", if way == 0 { usual } else { 0 });
+    }
+
+    /// The lines of an option in a list.
+    fn lines_of(&self, o: &Opt) -> Vec<Entry> {
+        if self.is_menu(o) { self.menu_lines(o) } else { vec![self.line_of(o)] }
+    }
+
+    /// What is chosen in the line of another option.
+    fn is_elsewhere(&self, o: &Opt) -> bool {
+        o.key == "menus_drawn" && self.world.options.iter().any(|m| self.is_menu(m))
+    }
+
     /// The line of an option, as it is now.
     fn line_of(&self, o: &Opt) -> Entry {
         self.option_entry(o, self.option_value(o))
@@ -541,14 +610,21 @@ impl Menu {
         let hit = |x: &&Opt| {
             // the words people look for it with, where its name has none of them
             let words = self.maybe(&format!("{}-words", key(x))).unwrap_or_default();
-            Menu::fits(text, &[&self.option_name(x), &self.theirs(&format!("{}-desc", key(x))), &words, &self.theirs(&x.category)])
+            let own = if self.is_menu(x) { self.menu_lines(x).iter().flat_map(|e| self.names_in(e)).collect::<Vec<_>>().join(" ") } else { String::new() };
+            Menu::fits(text, &[&self.option_name(x), &self.theirs(&format!("{}-desc", key(x))), &words, &own, &self.theirs(&x.category)])
         };
         // (over a match also those of other games: their heading says so)
         let only = self.world.alone().map_or("", tag);
         let mut hits: Vec<&Opt> = self.world.options.iter().filter(|x| self.fits_game(x, only) && !self.left_out(x)).filter(hit).collect();
+        if let Some(n) = hits.iter().position(|o| self.is_elsewhere(o)) {
+            hits.remove(n);
+            if !hits.iter().any(|o| self.is_menu(o)) {
+                hits.extend(self.world.options.iter().find(|o| self.is_menu(o)));
+            }
+        }
         // (those that are called like this come before those that only speak of it)
         hits.sort_by_key(|x| !Menu::fits(text, &[&self.option_name(x)]));
-        let mut all = self.at_places(hits.into_iter(), |o| self.place_of(o), |o| vec![self.line_of(o)]);
+        let mut all = self.at_places(hits.into_iter(), |o| self.place_of(o), |o| self.lines_of(o));
         let mut more: Vec<Entry> = [self.keys_entry()].into_iter().chain(self.where_it_lives()).chain(self.first_day_entry()).collect();
         more.retain(|e| Menu::fits(text, &[&e.name, &e.help]));
         self.in_general(&mut all, more);
@@ -630,7 +706,7 @@ impl Menu {
                     of.extend(self.together_entry(key, &options));
                 } else if let Some(o) = options.first() {
                     shown.insert(o.key.as_str());
-                    of.push(self.with_games(g, o));
+                    of.extend(self.lines_in(g, o));
                 }
             }
             // (what opens a page comes after what is changed here)
@@ -658,8 +734,8 @@ impl Menu {
 
     /// Everything else a group has, under the names of the categories.
     fn expert_entries(&self, g: &OptTab, shown: &BTreeSet<&str>) -> Vec<Entry> {
-        let of = |o: &&Opt| self.holds(g, o) && self.is_of_use(o) && !self.left_out(o) && !shown.contains(o.key.as_str());
-        let mut places = self.at_places(self.world.options.iter().filter(of), |o| self.category_of(o), |o| vec![self.with_games(g, o)]);
+        let of = |o: &&Opt| self.holds(g, o) && self.is_of_use(o) && !self.left_out(o) && !self.is_elsewhere(o) && !shown.contains(o.key.as_str());
+        let mut places = self.at_places(self.world.options.iter().filter(of), |o| self.category_of(o), |o| self.lines_in(g, o));
         if g.name == GENERAL {
             let program = self.theirs(wusel_options::Category::General.key());
             let more: Vec<Entry> = self.where_it_lives().into_iter().chain(self.first_day_entry()).collect();
@@ -672,6 +748,10 @@ impl Menu {
             places.push((usize::MAX, self.t("options-values"), vec![values]));
         }
         self.flat(places)
+    }
+
+    fn lines_in(&self, g: &OptTab, o: &Opt) -> Vec<Entry> {
+        if self.is_menu(o) { self.menu_lines(o) } else { vec![self.with_games(g, o)] }
     }
 
     /// The line of an option in this group. In that of all matches it says for which games it is, if not
@@ -836,6 +916,8 @@ impl Menu {
                     self.ask_give_up(ui, player);
                 }
             }
+            (What::Choose(n), "opt:menu") if self.world.options.iter().any(|o| self.is_menu(o)) => self.choose_menu(ui, *n),
+            (What::Choose(n), "menu-look") => self.set_option(ui, "menu", *n as i32 + 1),
             (What::More, _) if name.starts_with("opt:") => self.explain_option(ui, &name[4..]),
             (What::Press, _) if name.starts_with("undo:") => self.reset_option(&name[5..]),
             (What::Press, _) if name.starts_with("numbers:") => self.show_changed_numbers(ui, &name[8..]),

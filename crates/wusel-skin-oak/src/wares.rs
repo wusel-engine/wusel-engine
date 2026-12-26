@@ -505,12 +505,14 @@ fn few_w(names: &[Rc<str>], finger: f32) -> f32 {
 pub fn settings(all: &[Entry], w: f32, roomy: bool, finger: f32) -> (Vec<(Node, f32)>, u16) {
     let least = if all.iter().all(|e| matches!(e.value, Value::Switch(_))) { 110.0 } else { CONTROL };
     let control = all.iter().map(|e| control_w(e, finger)).fold(least, f32::max).min(w * 0.5);
-    let words = w - 52.0 - control - 24.0 - 46.0;
-    let roomy = roomy && words > 420.0;
-    let lines = |text: &str| Hand::Told.lines_of(text, 26.0, words);
-    let fits = |e: &Entry| e.help.is_empty() || lines(&e.help) <= 2;
+    // all controls stand in line; only a few names side by side may need more than the others
+    let wide_of = |e: &Entry| if let Value::Few { names, .. } = &e.value { few_w(names, finger).clamp(control, control.max(w * 0.6)) } else { control };
+    let roomy = roomy && w - 52.0 - control - 24.0 - 46.0 > 420.0;
     let mut left = 0;
     let mut plank = |e: &Entry| {
+        let control = wide_of(e);
+        let words = w - 52.0 - control - 24.0 - 46.0;
+        let lines = |text: &str| Hand::Told.lines_of(text, 26.0, words);
         if !roomy || matches!(e.value, Value::Head) {
             left = left.max(if e.help.is_empty() { 0 } else { Hand::Told.lines_of(&e.help, 28.0, w * 0.7) });
             return (skin::entry(e), f32::MAX);
@@ -519,7 +521,7 @@ pub fn settings(all: &[Entry], w: f32, roomy: bool, finger: f32) -> (Vec<(Node, 
         // what does not fit: nothing stands on the board twice
         let (help, rest) = match e.help.rsplit_once(" (").filter(|b| b.1.ends_with(')')) {
             Some((says, more)) if lines(says) <= 2 => (says.to_string(), more.strip_suffix(')').unwrap_or(more)),
-            _ if fits(e) => (e.help.to_string(), ""),
+            _ if e.help.is_empty() || lines(&e.help) <= 2 => (e.help.to_string(), ""),
             _ => (text::begun(&e.help, |t| lines(t) <= 2).map_or_else(|| Hand::Told.short(&e.help, 26.0, words, 2), str::to_string), &*e.help),
         };
         left = left.max(if rest.is_empty() { 0 } else { Hand::Told.lines_of(rest, 28.0, w * 0.7) });
@@ -536,8 +538,6 @@ pub fn settings(all: &[Entry], w: f32, roomy: bool, finger: f32) -> (Vec<(Node, 
             kids.push(skin::control(&e.value));
             press(e.id, row(kids))
         } else {
-            // all controls stand in line
-            let control = if let Value::Few { names, .. } = &e.value { few_w(names, finger).clamp(control, control.max(w * 0.6)) } else { control };
             kids.push(row(vec![skin::control(&e.value).id(e.id).wide()]).align(Align::Center, Align::End).width(Len::Units(control)));
             Node { holds: true, ..row(kids) }
         };

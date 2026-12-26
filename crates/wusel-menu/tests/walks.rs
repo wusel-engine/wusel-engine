@@ -1283,6 +1283,89 @@ fn options_of_one_game() {
     assert!(!has(&d, "three"));
 }
 
+/// Whose the main menu is: the settings call it as the first page does, in every language.
+#[test]
+fn the_main_menu_in_the_settings() {
+    let world = |menu: i32, drawn: i32| {
+        let mut w = sample::full();
+        let like = w.options.iter().find(|o| o.key == "updates").cloned().unwrap();
+        let looks = ["original", "living", "stone"].map(|l| Named::is(l, &format!("Look {l}"))).to_vec();
+        w.options.push(Opt { key: "menu".into(), kind: OptKind::Choice(looks), value: menu, ..like.clone() });
+        // (as in the program: only the menu of one game has something to say there)
+        if menu == 0 {
+            w.options.push(Opt { key: "menus_drawn".into(), value: drawn, ..like });
+        }
+        w.groups[0].first[1].1.push("menu".into());
+        w
+    };
+    let line = |d: &Desk, name: &str| {
+        let page = d.menu.shown();
+        let Some(Body::Options(all)) = page.part("main") else { panic!("no options") };
+        all.iter().find(|e| e.id == id(name)).and_then(|e| if let Value::Choice { names, at } = &e.value { Some((names.iter().map(|n| n.to_string()).collect::<Vec<_>>(), *at)) } else { None })
+    };
+    for (language, file) in [("en", words::ENGLISH), ("de", words::GERMAN)].into_iter().chain(words::OTHERS) {
+        let mut d = desk(world(1, 1));
+        d.menu.speak(&mut d.ui, words::of_file(file));
+        d.show("options");
+        let first = ["new", "game", "old"].map(|m| words::find(file, &format!("page-manner-{m}-short"), &[]).unwrap());
+        assert_eq!(line(&d, "opt:menu"), Some((first.to_vec(), 0)), "{language}");
+    }
+    let set = |d: &Desk, key: &str, v: i32| d.asked(|o| *o == Out::Set { key: key.into(), value: v });
+    // ours has several looks
+    let mut d = desk(world(1, 1));
+    d.show("options");
+    assert_eq!(line(&d, "menu-look"), Some((vec!["Look living".into(), "Look stone".into()], 0)));
+    d.say("menu-look", What::Choose(1));
+    assert_eq!((set(&d, "menu", 2), line(&d, "menu-look").unwrap().1), (1, 1));
+    // what is chosen already changes nothing
+    d.say("opt:menu", What::Choose(0));
+    assert_eq!(d.asked(|o| matches!(o, Out::Set { .. })), 1);
+    // the old one of a game, and the one drawn in its style
+    for (way, drawn) in [(1, 1), (2, 0)] {
+        let mut d = desk(world(1, 1));
+        d.show("options");
+        d.say("opt:menu", What::Choose(way));
+        assert_eq!((set(&d, "menus_drawn", drawn), set(&d, "menu", 0), line(&d, "menu-look")), (1, 1, None), "{way}");
+        // the program tells the menu, which is that of this game now, and it says the same
+        let mut d = desk(world(0, drawn));
+        d.show("options");
+        assert_eq!(line(&d, "opt:menu").unwrap().1, way);
+        d.click("experts");
+        assert!(!entries(&d).contains(&"opt:menus_drawn".to_string()), "one line is enough: {:?}", entries(&d));
+        d.say("opt:menu", What::Choose(3 - way));
+        assert_eq!((set(&d, "menus_drawn", 1 - drawn), line(&d, "opt:menu").unwrap().1), (1, 3 - way));
+    }
+    // a search for any of these words leads there, once
+    for word in ["style of the game", "as in the original", "look stone"] {
+        d.say("search", What::Text(word.into()));
+        assert_eq!(entries(&d).iter().filter(|e| *e == "opt:menu").count(), 1, "{word}: {:?}", entries(&d));
+    }
+}
+
+/// Whoever plays as in the original has no friends' list and no ladder, but others to play with.
+#[test]
+fn others_can_join_without_friends_and_ladder() {
+    let service = Can { friends: false, ranked: false, lan: false, public: true, code: true, ..sample::full().can };
+    let network = Can { public: false, code: false, lan: true, ..service };
+    for (can, door) in [(service, Door::Public), (network, Door::Lan)] {
+        for only in [None, Some(GameId::S4)] {
+            let mut w = if let Some(g) = only { sample::untidy(g) } else { sample::full() };
+            w.can = can;
+            let mut d = desk(w);
+            d.show("online");
+            let page = d.menu.shown();
+            assert!(page.part("tabs").is_none(), "a tab for friends");
+            assert!(page.part("code").is_some() && d.at("host").is_some() && d.at("ranked").is_none(), "{only:?} {door:?}");
+            d.say("code", What::Text("ABCD".into()));
+            d.click("join-code");
+            assert_eq!(d.asked(|o| *o == Out::JoinCode("ABCD".into())), 1);
+            d.show("online");
+            d.click("host");
+            assert_eq!((d.menu.page(), d.menu.world.lobby.door), ("free", door));
+        }
+    }
+}
+
 /// Help stands at the lower edge, always in the same place, and never over anything.
 #[test]
 fn help_in_its_place() {
@@ -1576,7 +1659,7 @@ fn egyptians_with_the_economy_of_the_trojans() {
     // at first only the tribes of the map's game are there, and one line for all others
     d.click(&format!("tribe:{own}"));
     d.wait(0.4);
-    assert!(!d.reads("Egyptians (Trojans)") && d.reads("Tribes of the other games …"));
+    assert!(!d.reads("Egyptians (Trojans)") && d.reads("More tribes …"));
     d.ui.focus(0, "foreign", 0);
     d.wait(0.6);
     d.click("foreign");

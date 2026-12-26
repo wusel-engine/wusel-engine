@@ -291,7 +291,10 @@ fn start(page: &Page, room: &Room, theme: &Theme, named: bool) -> Node {
             acts(i, press(i.id, row(vec![sign(i.sign.unwrap_or(Sign::Right), 30.0), word])).look("small")).height(Len::Units(few_high)).wide()
         };
         let lines = few.chunks(columns).map(|some| row(some.iter().map(of).collect()).gap(8.0)).collect();
-        stage.put(column(lines).gap(8.0), x, y + needed + 2.0 * gap, wide.max(broad).max((widest + 8.0) * columns as f32 - 8.0).min(if last.is_some() { beside } else { room.w }), below - 2.0 * gap);
+        // (as wide as the others, if the names only nearly fit: there is some air in them)
+        let need = (widest + 8.0) * columns as f32 - 8.0;
+        let wide = if need <= wide.max(broad) * 1.08 { wide.max(broad) } else { need };
+        stage.put(column(lines).gap(8.0), x, y + needed + 2.0 * gap, wide.min(if last.is_some() { beside } else { room.w }), below - 2.0 * gap);
     }
 
     let free = !slim && right >= x + wide + 24.0;
