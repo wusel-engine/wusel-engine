@@ -40,6 +40,7 @@ struct Quad {
 const LIGHT: u32 = 16;
 const BEHIND: u32 = 32;
 const JOINT: u32 = 64;
+const DUSK: u32 = 128;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct GlyphKey {
@@ -493,6 +494,12 @@ impl Renderer {
                     let across = spans((at.x, at.right()), (edge.left, edge.right), w, k, own(tile.x, tile.from.0));
                     let down = spans((at.y, at.bottom()), (edge.top, edge.bottom), h, k, own(tile.y, tile.from.1));
                     let from = self.quads.len();
+                    // which part of what is between the edges, 0 to 1
+                    let inside = |all: &[Span], s: &Span| {
+                        let (a, b) = (all[0].at.1, all[all.len() - 1].at.0);
+                        let long = (b - a).max(1.0);
+                        (s.at.0 >= a && s.at.1 <= b).then(|| ((s.at.0 - a) / long, (s.at.1 - s.at.0) / long))
+                    };
                     for y in &down {
                         for x in &across {
                             let r = Rect::new(x.at.0, y.at.0, x.at.1 - x.at.0, y.at.1 - y.at.0);
@@ -508,6 +515,12 @@ impl Renderer {
                                 let ((ax, bx), (ay, by)) = (part(x.soft, r.w), part(y.soft, r.h));
                                 for q in &mut self.quads[n..] {
                                     (q.more, q.kind) = ([ax, ay, bx, by], q.kind | JOINT);
+                                }
+                            } else if tile.dusk > 0.0
+                                && let (Some((ax, w)), Some((ay, h))) = (inside(&across, x), inside(&down, y))
+                            {
+                                for q in &mut self.quads[n..] {
+                                    (q.form[1], q.more, q.kind) = (tile.dusk, [ax, ay, w, h], q.kind | DUSK);
                                 }
                             }
                         }

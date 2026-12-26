@@ -464,8 +464,17 @@ impl Home {
         let begun = std::time::Instant::now();
         let look = (Which::now(under), unit);
         let (mut world, pictures) = std::thread::scope(|s| {
-            // (nobody has to draw what is made of the panels of a game)
-            let pictures = s.spawn(|| (if under.dressed { Default::default() } else { draw(look.0, screen(size)) }, begun.elapsed()));
+            let pictures = s.spawn(|| {
+                // (nobody has to draw what is made of the panels of a game)
+                let all = match under.game.filter(|_| under.dressed) {
+                    Some(game) => {
+                        matching::prepare(game);
+                        Default::default()
+                    }
+                    None => draw(look.0, screen(size)),
+                };
+                (all, begun.elapsed())
+            });
             (world(), pictures.join())
         });
         let (pictures, drawn) = pictures.unwrap_or_default();

@@ -6,6 +6,7 @@
 
 use crate::{
     board::{self, Stage, Start, acts},
+    calm::{Calm, DUSK},
     stuff::{self, CALM, DOWN, Hue, LIT, Made, Mood, Rim, Stuff, plate},
 };
 use std::{borrow::Cow, fmt::Write, path::Path};
@@ -18,6 +19,9 @@ use wusel_ui::{
     screen::Room,
     theme::{MEASURES, Plate, Role, Theme},
 };
+
+/// So large is the ground of a page before it begins again, in pixels.
+const PAGE: (u32, u32) = (1344, 832);
 
 /// Colours as they are written in a theme.
 struct Coat {
@@ -37,6 +41,13 @@ struct Coat {
     ink: u32,
     note: u32,
     title: u32,
+}
+
+impl Coat {
+    fn rim(&self, wide: f32) -> Rim {
+        let [light, middle, dark] = self.metal.map(hue);
+        Rim { light, middle, dark, wide, round: self.round, nails: self.nails }
+    }
 }
 
 fn coat(game: GameId) -> Coat {
@@ -136,6 +147,9 @@ pub fn theme(game: GameId) -> String {
         }
         _ = writeln!(t, "{name}.{edges}\n{name}.edge_scale = {}\n{name}.repeat = both\n{name}.shadow = 0", stuff::SCALE);
     }
+    for name in ["panel", "sheet"] {
+        _ = writeln!(t, "{name}.wide = coat.page\n{name}.wide_dusk = {DUSK}");
+    }
     for name in ["panel", "bar", "sheet", "button", "main", "tab", "key", "card", "row", "field", "quiet", "strip", "bubble", "page"] {
         _ = writeln!(t, "{name}.ink = {:06x}\n{name}.note = {:06x}", c.ink, if ["button", "main", "tab", "key"].contains(&name) { c.ink } else { c.note });
     }
@@ -158,13 +172,29 @@ pub fn fonts() -> Vec<(String, Cow<'static, [u8]>)> {
     ]
 }
 
+/// What a large page stands on, with its frame: [`stuff::EDGE`] pixels at each side, each of them
+/// [`stuff::SCALE`] units. Between them it goes on in itself.
+pub fn ground(game: GameId) -> Image {
+    let c = coat(game);
+    let seed = seed(game);
+    // (boards make a pattern: a page is of one piece)
+    let one = Made::Wood(0);
+    let kind = if matches!(c.board.0, Made::Wood(_)) { &one } else { &c.board.0 };
+    let stuff = Stuff::new(kind, hue(c.board.1), hue(c.board.2), seed);
+    stuff::page(&stuff.calm(PAGE, Calm { endless: true, seen: 0.75, bright: 0.86 }, seed), &c.rim(6.0), CALM, DUSK)
+}
+
+fn seed(game: GameId) -> u32 {
+    game as u32 * 100 + 7
+}
+
 /// `folder`: where the game is, for its name.
 pub fn pictures(game: GameId, folder: &Path, language: &str) -> Vec<(String, Image)> {
     let c = coat(game);
-    let seed = game as u32 * 100 + 7;
+    let seed = seed(game);
     let of = |(kind, dark, light): &(Made, u32, u32), seed| Stuff::new(kind, hue(*dark), hue(*light), seed);
-    let [light, middle, dark] = c.metal.map(hue);
-    let rim = |wide: f32| Rim { light, middle, dark, wide, round: c.round, nails: c.nails };
+    let light = hue(c.metal[0]);
+    let rim = |wide: f32| c.rim(wide);
     let plain = |c: u32, rough: f32, seed: u32| {
         let by = |k: f32| hue(c).map(|v| v * k);
         Stuff::new(&Made::Stone(rough), by(0.78), by(1.14), seed)
@@ -186,6 +216,7 @@ pub fn pictures(game: GameId, folder: &Path, language: &str) -> Vec<(String, Ima
     .into_iter()
     .map(|(name, of, rim, mood)| (format!("coat.{name}"), plate(of, &rim, mood)))
     .collect();
+    all.push(("coat.page".into(), ground(game)));
     all.extend(crate::logo(game, folder, language, false).map(|i| ("coat.logo".into(), i)));
     all
 }
@@ -378,7 +409,7 @@ mod tests {
                     }
                 }
                 let ground = light(sum.map(|v| v / n));
-                for ink in [c.ink, if name.contains("panel") { c.note } else { c.ink }] {
+                for ink in [c.ink, if name.contains("panel") || name.contains("page") { c.note } else { c.ink }] {
                     let contrast = (light(hue(ink)) + 0.05) / (ground + 0.05);
                     assert!(contrast >= 4.5, "{game:?} {name}: {contrast:.1}");
                 }

@@ -22,6 +22,9 @@ const LIGHT = 16u;
 const BEHIND = 32u;
 // a picture that begins to be seen at its left and upper edge: how far is in `more`
 const JOINT = 64u;
+// a picture that gets darker towards the edges of a larger box, by `form.y`: where in it
+// this is, 0 to 1, is in `more`
+const DUSK = 128u;
 
 struct Quad {
     @location(0) at: vec4f,
@@ -189,6 +192,12 @@ fn fs(v: Out) -> @location(0) vec4f {
     }
     if (v.kind & JOINT) != 0u {
         c *= clamp(v.more.x, 0.0, 1.0) * clamp(v.more.y, 0.0, 1.0);
+    }
+    if (v.kind & DUSK) != 0u {
+        let far = v.more * 2.0 - 1.0;
+        let near = 1.0 - far * far * far * far;
+        // (as an sRGB value that gets so much less: near enough for what is dark)
+        c = vec4f(c.rgb * pow(1.0 - v.form.y * (1.0 - near.x * near.y), 1.9), c.a);
     }
     c *= clamp(0.5 - edge(v.p, v.clip, v.form.w), 0.0, 1.0);
     if g.srgb < 0.5 && c.a > 0.0 {

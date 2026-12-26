@@ -16,20 +16,24 @@
 //! |---|---|
 //! | [`art`] | cutting, joining and enlarging pictures |
 //! | [`coat`], [`stuff`] | our own menus for them, all alike but for what they are made of |
+//! | [`calm`] | the ground of large pages, on which no pattern is seen |
 //! | [`board`] | what all games need: places on a page, the button of a page |
 //! | [`letters`] | a font made of the small pictures the older games have for letters |
 //! | [`i`], [`ii`], [`iii`], [`iv`] | Settlers I to IV |
+//! | [`moss`] | the calm ground of the board of Settlers IV |
 //! | [`wl`] | Widelands |
 #![forbid(unsafe_code)]
 
 pub mod art;
 pub mod board;
+pub mod calm;
 pub mod coat;
 pub mod i;
 pub mod ii;
 pub mod iii;
 pub mod iv;
 pub mod letters;
+pub mod moss;
 pub mod stuff;
 pub mod wl;
 

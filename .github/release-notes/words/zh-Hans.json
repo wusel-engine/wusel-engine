@@ -647,6 +647,7 @@
  "Network games: whoever has joined sees at once that the match begins and whom everybody waits for, even if the host takes long to load.": "联网对局：加入者会立即看到对局正在开始以及大家在等谁，即使主机加载很久也一样。",
  "Network games: what you write in the chat yourself no longer counts as unread.": "联网对局：你自己在聊天中写的内容不再算作未读。",
  "Network games: guests load the match at the same time as the host, not only after it, so it begins much sooner with a slow host.": "联网对局：客人与主机同时加载对局，而不是等主机加载完才开始，因此主机较慢时对局会早得多开始。",
+ "The menus of the older games and what lies over a match: large pages have a calm, darker ground on which no pattern repeats, in the stone, cloth or wood of the game": "旧作风格的菜单以及对局中弹出的页面：大页面采用平静、较暗的底纹，不再有明显重复的图案，材质仍是该游戏的石头、布料或木头",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "引擎内部的小修复和改进，这次没有新内容可看。",
  "Small fixes and improvements.": "小修复和改进。",
  "0.4.357": [
