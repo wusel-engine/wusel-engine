@@ -1035,6 +1035,17 @@ impl MilAi {
         let _ = player;
     }
 
+    /// Bowmen for a hundred swordsmen: more than usual when its enemies have more, above all as long
+    /// as an agreed peace gives everybody time for it.
+    fn bows(g: &Game, player: u8, pa: &PlayerAi) -> i64 {
+        let usual = i64::from(pa.skill_if_sturdy(g).bows.max(1));
+        if !pa.has_ways_of_its_own(g) {
+            return usual;
+        }
+        let theirs = (1..).zip(&g.ai.eval).filter(|e| g.enemies(player, e.0)).fold((0, 0), |n, (_, e)| (n.0 + i64::from(e.swordsmen), n.1 + i64::from(e.bowmen)));
+        usual.max(bows_against(theirs, g.tick < g.peace_ends()))
+    }
+
     /// Weapon orders to the economy.
     fn weapon_orders(&mut self, g: &mut Desk, player: u8, pa: &PlayerAi) {
         let ev =
@@ -1045,7 +1056,7 @@ impl MilAi {
         let sw = ev.swordsmen as i64;
         let bw = ev.bowmen as i64;
         // (so many bowmen for a hundred swordsmen)
-        let d = sw - bw * 100 / i64::from(pa.skill_if_sturdy(g).bows.max(1));
+        let d = sw - bw * 100 / Self::bows(g, player, pa);
         let (mut swords, mut bows) = match d {
             0..=6 => (12, 12),
             7..=12 => (4, 12),
@@ -1928,6 +1939,12 @@ impl MilAi {
     }
 }
 
+/// Bowmen for a hundred swordsmen against an army of so many swordsmen and bowmen.
+fn bows_against((swords, bows): (i64, i64), peace: bool) -> i64 {
+    // (a handful of them says nothing)
+    if bows < 10 { 0 } else { (bows * 100 / swords.max(1)).min(if peace { 150 } else { 100 }) }
+}
+
 /// Own finished towers (id, uid).
 fn own_towers(g: &Game, player: u8) -> Vec<(Id, u32)> {
     let own = g.entities.of(player).filter(|e| e.alive);
@@ -2001,4 +2018,17 @@ pub(super) fn sneak_position(g: &Game, player: u8, from: Pos, target: Pos) -> Op
         .find(|&p| {
             g.world.inside(p) && !g.world.blocked(p) && g.tiling().sector(&g.world, p) == sector
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bows_against_bows() {
+        assert_eq!(bows_against((2, 9), false), 0, "a handful of them");
+        assert_eq!(bows_against((40, 20), false), 50, "as many as everybody has");
+        assert_eq!(bows_against((20, 60), false), 100);
+        assert_eq!(bows_against((0, 60), true), 150);
+    }
 }
