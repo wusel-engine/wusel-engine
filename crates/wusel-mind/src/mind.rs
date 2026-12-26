@@ -12,6 +12,7 @@
 //! The same recipe, the same answers and the same seed lead to the same wishes.
 
 use crate::recipe::{Is, Recipe};
+use crate::script::{Rival, Said, Script};
 use crate::words::{self, Act, Ask, LAND, Of, SOLDIERS, TRAITS, Thing, Trait, Unit, Whom, Why};
 use serde::{Deserialize, Serialize};
 use wusel_match::ai::Temper;
@@ -21,6 +22,11 @@ pub trait Eyes {
     /// `None`: nobody can say, or the game has no such thing. A condition about it does not
     /// hold, whichever way it asks.
     fn answer(&mut self, ask: Ask, of: Option<&'static Thing>) -> Option<i64>;
+
+    /// The players of other teams who are still in the match, for a program ([`crate::script`]).
+    fn rivals(&mut self) -> Vec<Rival> {
+        Vec::new()
+    }
 }
 
 /// Carries out what a mind wants, by orders that a person could give.
@@ -221,6 +227,9 @@ pub struct Mind {
     told: Vec<&'static str>,
     /// By rule: what did not work the last time.
     failed: Vec<Vec<(Act, Why)>>,
+    /// The program of the recipe, or why there is none.
+    script: Option<Script>,
+    broken: Vec<Said>,
 }
 
 /// Seconds between two thoughts, by level.
@@ -233,7 +242,13 @@ impl Mind {
         let memory = Memory { chance: seed | 1, begun: now, stage_since: now, rules: vec![(0, 0); program.rules.len()], ..Memory::default() };
         let failed = vec![Vec::new(); program.rules.len()];
         let every = REACTION[usize::from(level).clamp(1, REACTION.len()) - 1];
-        let mut mind = Mind { program, memory, every, temper: Temper::Usual, next: now, log: Vec::new(), aims: Aims::default(), told: Vec::new(), failed };
+        let begun = (!recipe.script.is_empty()).then(|| Script::new(&recipe.script, level.clamp(1, 3), seed));
+        let (script, broken) = match begun {
+            Some(Err(text)) => (None, vec![Said { second: now, is_error: true, text }]),
+            script => (script.and_then(Result::ok), Vec::new()),
+        };
+        let (log, aims, told) = (Vec::new(), Aims::default(), Vec::new());
+        let mut mind = Mind { program, memory, every, temper: Temper::Usual, next: now, log, aims, told, failed, script, broken };
         mind.log_stage(now);
         mind
     }
@@ -241,13 +256,27 @@ impl Mind {
     /// Go on where another one of the same recipe stopped.
     pub fn remember(&mut self, bytes: &[u8]) {
         let Ok(m) = bincode::deserialize::<Memory>(bytes) else { return };
+        // (what the program keeps stands behind it)
+        let own = bincode::serialized_size(&m).map_or(bytes.len(), |n| n as usize);
+        if let (Some(script), Some(rest)) = (&mut self.script, bytes.get(own..)) {
+            script.remember(rest);
+        }
         if m.rules.len() == self.program.rules.len() && m.stage < self.program.stages.len().max(1) {
             self.memory = m;
         }
     }
 
     pub fn memory(&self) -> Vec<u8> {
-        bincode::serialize(&self.memory).unwrap_or_default()
+        let mut all = bincode::serialize(&self.memory).unwrap_or_default();
+        all.extend(self.script.iter().flat_map(Script::memory));
+        all
+    }
+
+    /// What its program has printed, and its mistakes, since somebody asked last.
+    pub fn take_said(&mut self) -> Vec<Said> {
+        let mut all = std::mem::take(&mut self.broken);
+        all.extend(self.script.iter_mut().flat_map(Script::take_said));
+        all
     }
 
     /// What has happened since somebody asked last.
@@ -270,6 +299,11 @@ impl Mind {
     /// Position in the recipe's plan of the stage it is at.
     pub fn stage(&self) -> Option<usize> {
         self.program.stages.get(self.memory.stage).map(|s| s.at)
+    }
+
+    /// The number of that stage, for rules and programs.
+    pub fn stage_key(&self) -> Option<u16> {
+        self.program.stages.get(self.memory.stage).map(|s| s.key)
     }
 
     pub fn aims(&self) -> &Aims {
@@ -305,6 +339,9 @@ impl Mind {
         if !done.is_empty() {
             lines.push(format!("rules that have worked: {}", done.join(", ")));
         }
+        let said = self.broken.iter().chain(self.script.iter().flat_map(|s| s.said()));
+        let said: Vec<&Said> = said.collect();
+        lines.extend(said.iter().skip(said.len().saturating_sub(5)).map(|s| format!("script, {} s: {}", s.second, s.text)));
         lines
     }
 
@@ -330,7 +367,16 @@ impl Mind {
         for i in 0..self.program.rules.len() {
             self.look_at_rule(i, now, eyes, hands);
         }
+        // (it is out while it runs: what it does is done by the rest of the mind)
+        let script = self.script.take().map(|mut s| {
+            s.think(now, self, eyes, hands);
+            s
+        });
         self.aims = self.aims_now(now, eyes);
+        if let Some(s) = &script {
+            s.add_to(&mut self.aims);
+        }
+        self.script = script;
         hands.aim(&self.aims);
         true
     }
@@ -373,7 +419,7 @@ impl Mind {
             Ask::Time => Some(i64::from(now / 60)),
             Ask::StageTime => Some(i64::from(now.saturating_sub(self.memory.stage_since) / 60)),
             Ask::Stage => {
-                let here = self.program.stages.get(self.memory.stage).map(|s| s.key);
+                let here = self.stage_key();
                 Some(i64::from(matches!(t.of, Object::Stage(k) if k.is_some() && k == here)))
             }
             // "at least 30" is thirty times in a hundred, whatever word stands there
@@ -420,7 +466,7 @@ impl Mind {
         }
     }
 
-    fn carry_out(&mut self, wish: &Wish, now: u32, eyes: &mut dyn Eyes, hands: &mut dyn Hands) -> Result<(), Why> {
+    pub(crate) fn carry_out(&mut self, wish: &Wish, now: u32, eyes: &mut dyn Eyes, hands: &mut dyn Hands) -> Result<(), Why> {
         let until = now + wish.minutes.max(0) as u32 * 60;
         match (wish.act, wish.of) {
             (Act::Peace, _) => self.memory.peace_until = until,

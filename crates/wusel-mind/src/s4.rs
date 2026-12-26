@@ -428,6 +428,7 @@ impl Body {
             Whom::Weakest => owners.into_iter().min_by_key(army),
             Whom::Strongest => owners.into_iter().max_by_key(army),
             Whom::Nearest => targets().max_by_key(|o| (o.distance, o.owner)).map(|o| o.owner),
+            Whom::Player(p) => Some(p).filter(|p| owners.contains(p)),
         };
         let target = target.ok_or(Why::NoEnemy)?;
         let squads = mil.squads.iter().filter(|s| s.kind == sk::DEFENCE).count() as i64;
@@ -586,6 +587,12 @@ pub struct S4Eyes<'a> {
 impl Eyes for S4Eyes<'_> {
     fn answer(&mut self, ask: Ask, of: Option<&'static Thing>) -> Option<i64> {
         self.body.borrow().value(self.game, ask, of)
+    }
+
+    fn rivals(&mut self) -> Vec<Rival> {
+        let body = self.body.borrow();
+        let land = |p: u8| body.land_of_others.get(&p).filter(|_| body.land > 0).map(|n| (n.saturating_mul(100) / body.land).min(10_000));
+        body.enemies(self.game).map(|p| Rival { player: p, soldiers: body.army(p).map(|a| a.0), land: land(p) }).collect()
     }
 }
 
