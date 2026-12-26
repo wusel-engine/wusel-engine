@@ -392,7 +392,8 @@ fn balances() -> impl Iterator<Item = Preset> {
 }
 
 fn numbers(game: GameId, subjects: usize) -> Numbers {
-    let tribes = game.tribes().to_vec();
+    // (the Dark Tribe of IV has numbers too)
+    let tribes = if game == GameId::S4 { vec![0, 1, 2, 3, 4] } else { game.tribes().to_vec() };
     const NAMES: [&str; 10] = ["Woodcutter", "Forester", "Sawmill", "Stonecutter", "Fisher", "Hunter", "Watchtower", "Castle", "Smithy", "Mill"];
     let mut stats = Vec::new();
     let mut titles = HashMap::new();

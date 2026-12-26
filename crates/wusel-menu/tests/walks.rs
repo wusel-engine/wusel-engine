@@ -2177,7 +2177,7 @@ fn tribes_side_by_side() {
         p.rows.iter().map(|r| (d.menu.name_of(r.id).to_string(), r.cells.iter().skip(1).map(text).collect::<Vec<_>>())).collect::<Vec<_>>()
     };
     let rows = table(&d);
-    assert!(rows.iter().all(|r| r.1.len() == GameId::S4.tribes().len()));
+    assert!(rows.iter().all(|r| r.1.len() == 5), "the Dark Tribe has numbers too");
     assert_eq!((rows[0].0.as_str(), &rows[0].1[..2]), ("line:s3.cost.boards", &["5".to_string(), "6".to_string()][..]));
     assert_eq!(rows.last().unwrap().1[..2], ["20 %", "20 %"], "one for all of them");
     // one tribe
@@ -2418,12 +2418,7 @@ fn a_number_is_compared_with_its_balance() {
 fn five_tribes_are_compared_on_a_screen_held_upright() {
     for language in ["en", "de", "fr", "es", "ru", "zh-Hans"] {
         for screen in [Screen::new(1080.0, 2400.0).touched(15.7), Screen::new(1600.0, 2560.0).touched(10.4)] {
-            let mut w = sample::many();
-            let n = w.numbers.iter_mut().find(|n| n.tag == "s4").unwrap();
-            let dark: Vec<_> = n.stats.iter().filter(|s| s.tribe == Some(0)).cloned().map(|s| wusel_stats::Stat { tribe: Some(3), ..s }).collect();
-            n.stats.extend(dark);
-            n.tribes = vec![0, 1, 2, 3, 4];
-            let mut d = Desk::new("paper", language, screen, w);
+            let mut d = Desk::new("paper", language, screen, sample::many());
             d.show("compare");
             d.wait(0.5);
             assert_eq!(d.ui.problems(), Vec::<String>::new(), "{language}");
