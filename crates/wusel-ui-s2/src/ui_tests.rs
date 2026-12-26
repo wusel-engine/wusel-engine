@@ -967,3 +967,20 @@ fn the_first_games_map_shows_one_kind_of_building() {
     click(&mut ui, &game, |i| i.special == seek);
     assert_eq!(ui.sought, None);
 }
+
+#[test]
+fn another_size_of_the_interface() {
+    for (usual, percent, view, is) in [
+        (2, 100, (1920, 1080), 2),
+        (2, 75, (1920, 1080), 1),
+        (2, 125, (1920, 1080), 3),
+        (2, 200, (1920, 1080), 4),
+        (1, 75, (640, 480), 1),
+        // (no room for more)
+        (1, 200, (640, 480), 1),
+        (3, 200, (1920, 1080), 4),
+        (4, 75, (3840, 2160), 3),
+    ] {
+        assert_eq!(Ui::sized(usual, percent, view.0, view.1), is, "{percent} % of {usual} in {view:?}");
+    }
+}

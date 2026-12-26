@@ -4,19 +4,21 @@
 //! thread, shown on the page and handed to [`crate::report`]. How it went is said on the page, or
 //! wherever people are by then.
 
-use super::{Act, Home, over};
+use super::{Act, Home, controls, over};
 use crate::report::{self, Parts, Playing, Raw, Words, crashed, queue};
 use crate::scene::Scene;
 use crate::session::Session;
-use crate::{Running, replay, table};
+use crate::{Running, options, replay, table};
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError};
+use wusel_input::action::{Action, Context};
+use wusel_input::bindings::Bindings;
 use wusel_input::draw::Image;
+use wusel_input::key::Mods;
 use wusel_menu::Written;
 use wusel_menu::world::{Report, ReportPart, Reporting as State, WaitingReport};
 use wusel_ui::draw::Pic;
-use winit::event::{ElementState, KeyEvent};
-use winit::keyboard::{KeyCode, PhysicalKey};
+use winit::event::{ElementState, KeyEvent, WindowEvent};
 
 /// The report that is being written.
 #[derive(Default)]
@@ -152,16 +154,65 @@ pub(crate) fn from_match(r: &mut Running, by: Option<u8>, part: over::Share) {
     }
 }
 
-/// With Ctrl that is the key for it on all pages, as it is in the matches: alone it is the full screen.
-pub(super) fn is_key(e: &KeyEvent) -> bool {
-    e.physical_key == PhysicalKey::Code(KeyCode::F11) && e.state == ElementState::Pressed && !e.repeat
+/// The key for it, the player's own if they have chosen another one: the same everywhere.
+#[derive(Default)]
+pub(crate) struct Keys(Option<(u32, Bindings)>);
+
+impl Keys {
+    fn has(&mut self, e: &KeyEvent, held: Mods) -> bool {
+        let now = options::version();
+        let known = self.0.take().filter(|k| k.0 == now);
+        let (_, all) = self.0.insert(known.unwrap_or_else(|| (now, controls::of_pages(&controls::read()))));
+        all.find(Context::Global, &wusel_input::window::key_inputs(e), held, &[]).iter().any(|a| a.0 == Action::Report)
+    }
+}
+
+/// Before anybody else hears of a key: whoever writes in the chat, lets a minute pass, makes a map
+/// or plays with the original's keys alone wants to tell of a mistake as well. True: it was that key.
+pub(crate) fn heard(r: &mut Running, event: &WindowEvent) -> bool {
+    let WindowEvent::KeyboardInput { event: e, .. } = event else { return false };
+    let held = crate::keys::held(r.shift, r.ctrl, r.alt);
+    // (there is nothing to tell of yet, or no more)
+    let between = r.video.is_some() || r.leaving.is_some() || r.notice.is_some();
+    if between || e.state != ElementState::Pressed || !r.report_keys.has(e, held) {
+        return false;
+    }
+    if (r.table.is_some() || r.scene.is_some()) && r.over.is_some() {
+        return over::report(r, e.repeat);
+    }
+    if let Some(home) = r.home.as_mut().filter(|_| r.table.is_none() && r.scene.is_none()) {
+        return home.hears_report(e.repeat);
+    }
+    let by = match (&r.table, &r.scene) {
+        // (whose keyboard it is, the match knows)
+        (Some(t), _) if t.seats.len() > 1 => return false,
+        (Some(t), _) => t.seats.first().and_then(|s| s.player),
+        (None, Some(_)) if r.is_split() => return false,
+        (None, Some(sc)) => Some(sc.player),
+        (None, None) => return false,
+    };
+    if !e.repeat {
+        from_match(r, by, over::WHOLE);
+    }
+    true
 }
 
 impl Home {
-    /// Somebody has pressed the key for it.
+    /// Somebody has pressed the key for it. False: it is for somebody else.
+    pub(super) fn hears_report(&mut self, again: bool) -> bool {
+        // (a new key is chosen for something; the others wait until everybody has a place on the land)
+        if self.menu.world.listening.is_some() || self.is_choosing() {
+            return false;
+        }
+        if !again {
+            self.ask_report();
+        }
+        true
+    }
+
     pub(super) fn ask_report(&mut self) {
         // (what they write there stays)
-        if self.menu.page() != "report" {
+        if self.menu.page() != "report" || self.at_bench() {
             self.acts.push(Act::Report);
         }
     }
@@ -171,6 +222,7 @@ impl Home {
         crashed::told();
         self.menu.world.report = Report { crashed: false, collecting: true, ..world() };
         (self.reporting.parts, self.reporting.coming) = (Parts::default(), Some(coming));
+        self.call_from_bench("report");
         self.open("report");
     }
 

@@ -24,6 +24,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use wusel_catalog::Progress;
 use wusel_files::carry::{self, Plan, Watch};
 use wusel_formats::home;
+use wusel_library::HD_PARTS;
 use wusel_match::{GameId, copies, files, lends};
 use wusel_menu::world::tag;
 use wusel_setup::{PROGRAM, Trouble, Wish};
@@ -34,11 +35,9 @@ pub const FETCHED: &str = "fetched";
 pub const SETTINGS: &str = "settings";
 pub const SAVES: &str = "saves";
 
-/// The graphics that the community has made for IV, their place in the game, and what we read of
-/// them.
+/// The graphics that the community has made for IV, and their place in the game.
 pub const HD: &str = "hd";
 pub const HD_PLACE: [&str; 2] = ["Plugins", "HDPatch"];
-const HD_PARTS: [&str; 3] = ["paks", "paks-lite", "settings"];
 
 /// Of what lies in our own folder. The rest belongs to the settings.
 const OF_FETCHED: [&str; 3] = ["library", "maps", "data"];

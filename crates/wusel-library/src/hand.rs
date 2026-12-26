@@ -383,6 +383,8 @@ impl Hand<'_> {
 }
 
 const ARCHIVES: [&str; 2] = ["zip", "7z"];
+/// The folders of the HD graphics that are read: their pictures, pointers and settings.
+pub const HD_PARTS: [&str; 4] = ["paks", "paks-lite", "cursor", "settings"];
 
 /// Is it a file that a collection of maps needs?
 fn belongs(source: Option<&Known>, path: &str, archives: bool) -> bool {
@@ -409,7 +411,7 @@ fn wanted(seen: &Seen, first: &str, path: &str) -> Option<String> {
             let at = path.get(..seen.at.len()).filter(|a| a.eq_ignore_ascii_case(&seen.at))?;
             let rest = &path[at.len()..];
             // (the patch has films, letters and a program for the original, too)
-            let read = |r: &str| r.split_once('/').is_some_and(|(f, _)| ["paks", "paks-lite", "settings"].iter().any(|x| f.eq_ignore_ascii_case(x)));
+            let read = |r: &str| r.split_once('/').is_some_and(|(f, _)| HD_PARTS.iter().any(|x| f.eq_ignore_ascii_case(x)));
             let all = seen.what != What::Graphics(Graphics::Hd);
             // (of a game only what we read: no programs, no films nobody can show)
             let ours = |r: &str| if let What::Game(g) = seen.what { wusel_match::copies::is_needed(g, r) } else { all || read(r) };

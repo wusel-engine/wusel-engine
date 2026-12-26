@@ -1,12 +1,14 @@
 //! What a button is called and what The Settlers IV says about it, in one box of the interface
 //! (the option `explain_beside`): close to the button, always at the same place for the same one,
-//! and never over it. Without the option it is as in the original: a yellow label at the pointer,
-//! and letters over the land in the lower right corner.
+//! and never over it. It has the frame of the panel or only a thin line around it. Without the
+//! option it is as in the original: a yellow label at the pointer, and letters over the land in the
+//! lower right corner.
 
 use super::edges::WIDTH;
+use super::glance::{UNDER, outline};
 use super::Ui;
 use crate::objects::{Sets, SpriteCache};
-use crate::sprite::Batch;
+use crate::sprite::{Batch, SpriteRef};
 use crate::text::{Align, TextRenderer};
 
 type Rect = [f32; 4];
@@ -14,10 +16,13 @@ type Rect = [f32; 4];
 /// The letters of the name and of the text below it.
 const NAME: u8 = 9;
 const TEXT: u8 = 6;
-/// The longest line, and what is left free with the frame: left, above and below, right (where the
-/// panel's frame is wider).
+/// The longest line, and what is left free: left, above and below, right. With the panel's frame,
+/// which is wider at the right, and with a line.
 const WIDEST: f32 = 250.0;
-const PAD: [f32; 3] = [14.0, 10.0, 21.0];
+const FRAMED: [f32; 3] = [14.0, 10.0, 21.0];
+const LINED: [f32; 3] = [7.0, 5.0, 7.0];
+/// The value of the option for the panel's frame.
+const FRAME: i32 = 1;
 /// Between the box and what it is about.
 const GAP: f32 = 6.0;
 /// Surfaces of the panel and the columns beside it.
@@ -104,7 +109,9 @@ impl Ui {
     }
 
     /// The box about what the pointer is on.
-    pub(super) fn draw_explanation(&mut self, (device, queue): (&wgpu::Device, &wgpu::Queue), cache: &mut SpriteCache, sets: &mut Sets, batch: &mut Batch) {
+    pub(super) fn draw_explanation(&mut self, (device, queue): (&wgpu::Device, &wgpu::Queue), cache: &mut SpriteCache, sets: &mut Sets, batch: &mut Batch, white: &SpriteRef) {
+        let framed = crate::options::value("explain_beside") == FRAME;
+        let pad = if framed { FRAMED } else { LINED };
         let Some((n, more, custom)) = self.tip.clone().filter(|_| self.label.spot().is_some()) else { return };
         let Some((thing, area)) = self.pointed() else { return };
         let name = custom.unwrap_or_else(|| self.text_id(n));
@@ -126,7 +133,7 @@ impl Ui {
         let wide = lines.iter().map(|(l, font)| self.text.line_width(l, *font)).fold(0.0, f32::max).ceil();
         let between = if name.is_empty() || text.is_empty() { 0.0 } else { 4.0 };
         let high: f32 = lines.iter().map(|l| TextRenderer::line_height(l.1)).sum::<f32>() + between;
-        let size = [wide + PAD[0] + PAD[2], high + 2.0 * PAD[1]];
+        let size = [wide + pad[0] + pad[2], high + 2.0 * pad[1]];
         let screen = [self.screen.0 as f32, self.screen.1 as f32];
         let (y, area, bottom) = match area {
             Some(area) => (level(thing, size[1]), area, screen[1]),
@@ -139,14 +146,20 @@ impl Ui {
             }
         };
         let [x, y] = place(thing, y, area, size, [screen[0], bottom]);
-        self.draw_box((device, queue), cache, sets, batch, [x, y, size[0], size[1]]);
-        let mut at = y + PAD[1];
+        let all = [x, y, size[0], size[1]];
+        if framed {
+            self.draw_box((device, queue), cache, sets, batch, all);
+        } else {
+            self.draw_ground((device, queue), cache, sets, batch, all);
+            outline(batch, white, all, UNDER);
+        }
+        let mut at = y + pad[1];
         for (i, (line, font)) in lines.iter().enumerate() {
             if i > 0 && lines[i - 1].1 != *font {
                 at += between;
             }
             let h = TextRenderer::line_height(*font);
-            self.text.draw(device, queue, &mut cache.atlas, batch, line, *font, [x + PAD[0], at, wide, h], Align::Left, false, false);
+            self.text.draw(device, queue, &mut cache.atlas, batch, line, *font, [x + pad[0], at, wide, h], Align::Left, false, false);
             at += h;
         }
     }

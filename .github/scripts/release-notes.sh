@@ -59,5 +59,16 @@ if [ -z "$lines" ]; then
   # Warpzone wants at least eight words.
   echo "Small fixes and improvements inside the engine, nothing new to see this time."
 else
-  echo "$lines" | sed 's/^/- /'
+  # what is about the whole program first, then game by game; the program and the players' site make
+  # headings of the names in front
+  awk '{
+    n = 1
+    if ($0 ~ /^(The )?Settlers IV[:, ]/) n = 2
+    else if ($0 ~ /^(The )?Settlers III[:,]/) n = 3
+    else if ($0 ~ /^(The )?Settlers II[:,]/) n = 4
+    else if ($0 ~ /^(The )?Settlers I[:,]/) n = 5
+    else if ($0 ~ /^Widelands[:,]/) n = 6
+    line[NR] = $0; part[NR] = n
+  }
+  END { for (n = 1; n <= 6; n++) for (i = 1; i <= NR; i++) if (part[i] == n) print "- " line[i] }' <<< "$lines"
 fi

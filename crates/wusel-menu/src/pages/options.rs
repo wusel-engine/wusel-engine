@@ -104,13 +104,13 @@ impl Menu {
         keys.iter().for_each(|k| self.option_of_match(k, &What::Switch(true)));
     }
 
-    /// The same switch among the options: a match that is being arranged goes by it, too.
-    fn experiments_changed(&mut self) {
+    /// A switch that decides what these options mean: a match that is being arranged goes by it, too.
+    fn match_follows(&mut self, which: impl Fn(&Opt) -> bool) {
         if self.plan_now().is_none() {
             return;
         }
         let Some(p) = self.world.presets.get(self.world.preset) else { return };
-        let new: Vec<(String, bool)> = self.world.options.iter().filter(|o| is_trial(o)).map(|o| (o.key.clone(), self.usual_rule(p, o) != 0)).collect();
+        let new: Vec<(String, bool)> = self.world.options.iter().filter(|o| which(o)).map(|o| (o.key.clone(), self.usual_rule(p, o) != 0)).collect();
         new.iter().for_each(|(k, on)| self.option_of_match(k, &What::Switch(*on)));
     }
 
@@ -237,11 +237,13 @@ impl Menu {
         }
         if o.presets.is_none() {
             self.world.options[n].value = value;
-            if key == "guests" {
-                self.guests_changed();
-            }
-            if key == "experimental" {
-                self.experiments_changed();
+            // (a match that is being set up goes on with more peoples to choose from; with fewer it may
+            // have some that are gone)
+            match key {
+                "guests" if value == 0 || self.world.setup.is_none() => self.guests_changed(),
+                "guests" => self.match_follows(|o| o.key == "more_tribes"),
+                "experimental" => self.match_follows(is_trial),
+                _ => {}
             }
             return self.out(Out::Set { key: key.into(), value });
         }

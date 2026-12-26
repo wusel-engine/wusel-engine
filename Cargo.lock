@@ -4955,7 +4955,6 @@ version = "0.5.0"
 dependencies = [
  "log",
  "png",
- "roxmltree",
  "wgpu",
  "wusel-drawings",
  "wusel-formats",

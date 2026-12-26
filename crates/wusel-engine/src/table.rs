@@ -291,9 +291,13 @@ pub trait Table {
     fn before(&mut self, _all: Vec<&'static [Context]>) {}
     /// Moves the view of a seat; the camera as in [`Table::views`].
     fn look_at(&mut self, _seat: usize, _camera: Camera) {}
-    /// Somebody writes: a phone shows its keyboard.
+    /// Somebody writes.
     fn is_typing(&self) -> bool {
         false
+    }
+    /// The field they write in, for the keyboard of a phone.
+    fn entry(&self) -> Option<wusel_input::entry::Field> {
+        None
     }
     /// A name for a new savegame, for a window that asks for one.
     fn save_name(&mut self, _name: String) {}
@@ -403,7 +407,8 @@ pub struct Play {
     mode: Option<Mode>,
     /// The options it knows, see [`crate::options::version`].
     options: u32,
-    /// The bar of somebody who watches a replay or somebody else's match.
+    /// The bar of somebody who watches a replay or somebody else's match, or who goes back in
+    /// their own.
     pub(crate) playback: Option<Playback>,
     /// What the table shows: a player instead of the own ones, or those that the people here follow
     /// in a replay, and whether without fog ([`crate::look`]).
@@ -465,8 +470,10 @@ impl Play {
         if let Session::Replay(v) = &mut play.session {
             v.sit(play.seats.iter().map(|s| s.name.clone()).collect());
             // (the seats begin with it, `seen_as`)
-            (play.playback, play.view) = (Some(Playback::new(gpu, format)), (vec![v.view(); play.seats.len()], v.open));
+            play.view = (vec![v.view(); play.seats.len()], v.open);
         }
+        play.session.keep_past();
+        play.playback = play.session.timeline(&mut play.paused).is_some().then(|| Playback::new(gpu, format));
         play.tell_mode();
         play.remember();
         play.record();
@@ -528,9 +535,9 @@ impl Play {
         self.table.read_keys();
     }
 
-    /// What is watched, and its bar.
-    pub fn bar(&mut self) -> (&mut Session, Option<&mut Playback>) {
-        (&mut self.session, self.playback.as_mut())
+    /// The match, its bar, and whether it stands still: for scripts.
+    pub fn bar(&mut self) -> (&mut Session, Option<&mut Playback>, &mut bool) {
+        (&mut self.session, self.playback.as_mut(), &mut self.paused)
     }
 
     pub fn devices(&mut self) -> Option<&mut wusel_input::devices::Devices> {
@@ -635,9 +642,12 @@ impl Play {
             self.autosave = None;
             return;
         }
+        if self.session.is_back() {
+            return;
+        }
         let m = self.session.running();
         let period = minutes * 60_000 / m.tick_ms();
-        let due = *self.autosave.get_or_insert(m.tick() + period);
+        let due = (*self.autosave.get_or_insert(m.tick() + period)).min(m.tick() + period);
         if m.tick() < due {
             return;
         }
@@ -684,8 +694,8 @@ impl Play {
     }
 
     pub fn window_event(&mut self, event: &WindowEvent) {
-        if let (Some(p), Session::Replay(v)) = (&mut self.playback, &mut self.session)
-            && p.window_event(v, event, self.table.is_typing())
+        if let (Some(p), Some(mut time)) = (&mut self.playback, self.session.timeline(&mut self.paused))
+            && p.window_event(&mut *time, event, self.table.is_typing())
         {
             return;
         }
@@ -802,11 +812,18 @@ impl Play {
         self.table.device_event(id, event);
     }
 
-    /// The bar of who watches: before the frame.
+    /// The bar of who watches, or goes back in time: before the frame.
     fn watch(&mut self, dt: f32, size: (u32, u32)) {
-        let (Some(p), Session::Replay(v)) = (&mut self.playback, &mut self.session) else { return };
-        p.frame(v, dt, size);
-        self.table.before((0..self.seats.len()).map(|i| p.contexts(v, i)).collect());
+        self.session.keep_past();
+        let Some(p) = &mut self.playback else { return };
+        let Some(mut time) = self.session.timeline(&mut self.paused) else {
+            // (the option is off again)
+            self.playback = None;
+            return self.table.before(Vec::new());
+        };
+        p.frame(&mut *time, dt, size);
+        self.table.before((0..self.seats.len()).map(|i| p.contexts(&*time, i)).collect());
+        drop(time);
         self.tell_mode();
         self.look_along(dt);
     }
@@ -843,7 +860,7 @@ impl Play {
     /// The match is somewhere else in time.
     pub(crate) fn jumped(&mut self) {
         self.acc = 0.0;
-        self.table.reset(self.session.running());
+        self.jump();
     }
 
     /// The match alone, while nothing is drawn.
@@ -898,22 +915,38 @@ impl Play {
         self.ahead.is_some()
     }
 
-    /// The host has sent the match anew, or a replay is somewhere else in time.
+    /// The host has sent the match anew, or it is somewhere else in time.
     fn look_up(&mut self) {
-        let jumped = if let Session::Replay(v) = &mut self.session { v.take_jumped() } else { false };
+        let jumped = self.session.take_jumped();
         if jumped || self.session.resyncs() != self.resyncs {
             self.resyncs = self.session.resyncs();
-            self.table.reset(self.session.running());
+            self.jump();
+        }
+    }
+
+    /// What is shown is not what comes after what was shown before.
+    pub(crate) fn jump(&mut self) {
+        self.listened = None;
+        self.table.reset(self.session.running());
+        if let Some(b) = &mut self.backdrop {
+            b.jump(self.session.running());
         }
     }
 
     fn pass(&mut self, ms: f32) {
-        let (rec, backdrop) = (&mut self.replay, &mut self.backdrop);
-        self.session.advance_with(ms, &mut self.acc, |m, orders| {
+        if let Some((tick, film)) = self.session.take_turned()
+            && self.replay.as_mut().is_some_and(|r| !r.turn(tick, &film))
+        {
+            self.record();
+        }
+        // (what was is in the recording already)
+        let back = self.session.is_back();
+        let (mut rec, backdrop) = (self.replay.as_mut().filter(|_| !back), &mut self.backdrop);
+        self.session.advance_with(ms, &mut self.acc, move |m, orders| {
             if let Some(b) = backdrop {
                 b.on_tick(m);
             }
-            if let Some(r) = rec {
+            if let Some(r) = &mut rec {
                 r.tick(orders, m);
             }
         });
@@ -1032,8 +1065,8 @@ impl Play {
             match out {
                 Out::Point(seat, signal, at) => self.point(seat, signal, at),
                 Out::Bar(seat, act) => {
-                    if let (Some(p), Session::Replay(v)) = (&mut self.playback, &mut self.session) {
-                        p.pad(v, seat, &act);
+                    if let (Some(p), Some(mut time)) = (&mut self.playback, self.session.timeline(&mut self.paused)) {
+                        p.pad(&mut *time, seat, &act);
                     }
                 }
                 // (whoever looks at another player plays for nobody)
@@ -1066,8 +1099,13 @@ impl Play {
             self.table.refresh(gpu, self.session.running());
         }
         self.follow_view(gpu);
+        let alone = owner.is_none();
         self.render_table(gpu, target, size, owner);
         self.draw_signals(gpu, target, size);
+        // (made here, where there is what draws it: `watch` takes it away again)
+        if alone && self.playback.is_none() && self.session.timeline(&mut self.paused).is_some() {
+            self.playback = Some(Playback::new(gpu, self.format));
+        }
         if let Some(p) = &mut self.playback {
             p.render(gpu, target, size);
         }
@@ -1378,6 +1416,10 @@ impl Play {
 
     pub fn is_typing(&self) -> bool {
         self.table.is_typing()
+    }
+
+    pub fn entry(&self) -> Option<wusel_input::entry::Field> {
+        self.table.entry()
     }
 
     pub fn message(&mut self, text: &str) {

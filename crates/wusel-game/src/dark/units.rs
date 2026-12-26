@@ -400,7 +400,7 @@ impl Game {
                 }
                 let i = self.world.idx(r.target);
                 if self.world.deco[i] == 0 && self.world.map_obj[i] == 0 && self.is_dark(r.target) {
-                    self.plant(r.target, crate::ids::plant::MUSHROOM);
+                    self.plant(r.target, crate::ids::plant::MUSHROOM, crate::military::DARK_TRIBE);
                 }
                 self.farmer_home(id);
             }
