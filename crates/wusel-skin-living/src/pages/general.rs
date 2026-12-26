@@ -44,7 +44,7 @@ fn sort(page: &Page) -> Sorted<'_> {
     let mut bars = Vec::new();
     for p in &page.parts {
         match (&p.body, p.slot) {
-            (Body::Pick(k), _) if k.tabs || ["game", "device"].contains(&p.slot) => s.tabs.push(p),
+            (Body::Pick(k), _) if k.tabs || ["game", "device", "level"].contains(&p.slot) => s.tabs.push(p),
             (Body::Search { .. }, "say") => s.side.push(p),
             (Body::Pick(_) | Body::Search { .. }, _) => s.head.push(p),
             (Body::Explain(n), _) => s.help = Some(*n),
@@ -134,11 +134,6 @@ pub fn general(page: &Page, room: &Room) -> Node {
     let list = |p: &&Part| if let Body::Items(l) = &p.body { l.chosen.and_then(|c| l.items.get(c)).map_or(0.0, |i| about(&i.name, 28.0) + 80.0) } else { 0.0 };
     let mut free = across - name - away.as_ref().map_or(0.0, list) - if wide { 420.0 } else { 300.0 };
     for p in &s.head {
-        // (how strong all computer players are can be set at each of them, too: the table needs that line more)
-        if p.slot == "level" && table && room.h < 1040.0 {
-            hidden.push(p);
-            continue;
-        }
         free -= length(&p.body);
         if free > 0.0 {
             right.push(small(p, room));

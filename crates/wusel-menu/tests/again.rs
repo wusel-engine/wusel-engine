@@ -595,7 +595,10 @@ fn tribes_are_mirrored() {
     // (the first line of the list is chance)
     let choose = |d: &mut Desk, place: u8, line: usize| {
         d.say(&format!("tribe:{place}"), What::Press);
-        d.menu.event(&mut d.ui, &Event { seat: 0, page: wusel_ui::node::id("choose").at(0), id: format!("choice:{line}").as_str().into(), index: 0, what: What::Press });
+        // (everybody at the screen has a list of their own)
+        let page = wusel_ui::node::id("choose").at(0);
+        assert!(d.ui.is_open(page), "the tribes of {place}");
+        d.menu.event(&mut d.ui, &Event { seat: 0, page, id: format!("choice:{line}").as_str().into(), index: 0, what: What::Press });
         d.wait(0.2);
     };
     let mut d = desk(World { preset: 2, ..with_option(fresh()) });
