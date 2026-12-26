@@ -20,6 +20,7 @@ mod fits;
 pub mod glance;
 pub mod guise;
 mod history;
+mod hospital;
 pub mod keys;
 mod leaves;
 mod map_sign;
@@ -532,6 +533,7 @@ impl Ui {
         let (set, mut dat) = pages(folk::kin(tribe))?;
         leaves::add(&mut dat);
         map_sign::add(&mut dat);
+        hospital::add(&mut dat);
         settings_pages::add(&mut dat);
         let (texts, tooltip_names) = crate::settings::load_texts(game_dir);
         let tname = |id: u16| -> &str {
@@ -1776,7 +1778,7 @@ impl Ui {
         const FONT: u8 = 6;
         if crate::options::on("explain_beside") {
             self.explained = None;
-            return self.draw_explanation((device, queue), cache, sets, batch);
+            return self.draw_explanation((device, queue), cache, sets, batch, white);
         }
         if let Some((_, ext, _)) = self.tip {
             let text = self.about.clone().unwrap_or_else(|| self.text_id(ext));

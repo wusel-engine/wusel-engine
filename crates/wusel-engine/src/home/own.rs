@@ -13,6 +13,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use wusel_files::carry::{self, Plan, Watch};
 use wusel_formats::home;
+use wusel_library::HD_PARTS;
 use wusel_match::{GameId, copies, files};
 use wusel_menu::OwnStep;
 use wusel_menu::world::{OwnCopies, OwnCopy, tag};
@@ -20,8 +21,6 @@ use wusel_menu::world::{OwnCopies, OwnCopy, tag};
 /// The tag of the graphics that the community has made for IV, and their place in the game.
 const HD: &str = "hd";
 const HD_PLACE: [&str; 2] = ["Plugins", "HDPatch"];
-/// What we read of them.
-const HD_PARTS: [&str; 3] = ["paks", "paks-lite", "settings"];
 /// Before the folder of a copy, where the pages want an id to forget it by.
 pub(super) const ID: &str = "own-copy:";
 

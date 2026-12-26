@@ -225,7 +225,6 @@ pub struct Home {
     acts: Vec<Act>,
     clock: f64,
     size: (u32, u32),
-    typing: bool,
     /// What the platform asks, and the last answer.
     question: Option<crate::menu::Question>,
     answer: Option<(&'static str, u8)>,
@@ -514,7 +513,6 @@ impl Home {
             acts: Vec::new(),
             clock: 0.0,
             size,
-            typing: false,
             question: None,
             answer: None,
             remote_saves: Vec::new(),
@@ -724,9 +722,26 @@ impl Home {
         }
     }
 
-    /// Somebody writes without the keys on the screen: a phone shows its keyboard.
-    pub fn is_typing(&self) -> bool {
-        self.typing || self.choosing.as_ref().is_some_and(|c| c.is_typing())
+    /// The field that somebody types in without our own keys on the screen.
+    pub fn entry(&self) -> Option<wusel_input::entry::Field> {
+        if self.at_bench() {
+            return self.bench.as_ref()?.desk.wanted_entry();
+        }
+        if self.is_choosing() {
+            return self.choosing.as_ref()?.entry();
+        }
+        self.ui.wanted_entry()
+    }
+
+    /// So many pixels at the lower edge of the window are under that keyboard.
+    pub fn covered(&mut self, pixels: u32) {
+        self.ui.covered(pixels as f32);
+        if let Some(b) = &mut self.bench {
+            b.desk.covered(pixels as f32);
+        }
+        if let Some(c) = &mut self.choosing {
+            c.covered(pixels, self.size.1);
+        }
     }
 
     pub fn window_event(&mut self, event: &WindowEvent) {
@@ -780,7 +795,6 @@ impl Home {
             self.heard(seat, heard);
         }
         self.look_bench();
-        self.typing = self.ui.wants_keyboard();
         self.look();
         // answers may ask for more
         for _ in 0..8 {

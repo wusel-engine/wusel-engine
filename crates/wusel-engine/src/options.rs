@@ -657,13 +657,14 @@ pub fn set(key: &str, v: i32) -> std::io::Result<()> {
 
 /// The value of a machine setting.
 pub fn global_value(o: &Opt, s: &crate::settings::Settings) -> i32 {
-    let a = s.audio(crate::audio::Settings { master: 100, fx: 100, music: 100, user_mp3: false });
+    let a = s.audio(crate::audio::Settings::default());
     match o.key {
         "language" => crate::settings::LANGUAGES.iter().position(|l| l.0 == s.language).unwrap_or(0) as i32,
         "fullscreen" => s.fullscreen.or(crate::platform::get().defaults().fullscreen).unwrap_or(true) as i32,
         "menu_size" => s.menu_size.into(),
         "fx_volume" => (a.fx as i32 + 5) / 10,
         "music_volume" => (a.music as i32 + 5) / 10,
+        "work_volume" => (a.work as i32 + 5) / 10,
         "own_music" => a.user_mp3 as i32,
         "controller" => s.controller as i32,
         "auto_updates" => s.auto_updates as i32,
@@ -682,6 +683,7 @@ fn set_global(o: &Opt, v: i32, s: &mut crate::settings::Settings) {
         "menu_size" => s.menu_size = o.clean(v) as u8,
         "fx_volume" => s.fx = Some((v * 10) as u8),
         "music_volume" => s.music = Some((v * 10) as u8),
+        "work_volume" => s.work = Some((v * 10) as u8),
         "own_music" => s.user_mp3 = Some(on),
         "controller" => s.controller = on,
         "auto_updates" => s.auto_updates = on,

@@ -77,7 +77,8 @@
 //!   table asks for a pause meanwhile. The words come from the folder in
 //!   [`Files`], or from [`Table::mission_texts`]. What to do when the mission is
 //!   over is up to the client: the state's `mission.outcome` tells.
-//! - While [`Table::is_typing`], keys are text and a phone shows its keyboard.
+//! - While [`Table::is_typing`], keys are text. [`Table::entry`] says which field the keyboard on the
+//!   screen of a phone is for.
 //!
 //! # What belongs to whom
 //!

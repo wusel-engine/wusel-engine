@@ -2,17 +2,21 @@
 //! object layer, drawn with sprite set 5.
 
 use crate::landscape::{point_pos, TILE_W};
+use crate::spots::Cells;
 use crate::sprite::{Atlas, SpriteRef};
 use wusel_formats::defines::{self, MAP_OBJECT_ANIMATION_JOBS, MAP_OBJECT_TYPES};
 use wusel_formats::gfx::{GfxFile, is_player_colored};
+use wusel_game::grid::Pos;
+use wusel_ui::text::Quickly;
 use std::collections::HashMap;
+use std::sync::OnceLock;
 
 pub(crate) const OBJECTS_SET: u32 = 5;
 
 /// Caches decoded sprites in the atlas, keyed by (set, image, player).
 pub struct SpriteCache {
     pub atlas: Atlas,
-    map: HashMap<(u32, usize, u8), SpriteRef>,
+    map: HashMap<(u32, usize, u8), SpriteRef, Quickly>,
     hd: Option<crate::hd::Hd>,
     /// HD pictures are given out (not while the interface is drawn).
     pub finer: bool,
@@ -28,7 +32,7 @@ impl SpriteCache {
     pub fn new(device: &wgpu::Device) -> Self {
         Self {
             atlas: Atlas::new(device),
-            map: HashMap::new(),
+            map: HashMap::default(),
             hd: None,
             finer: false,
             faces: None,
@@ -120,7 +124,7 @@ impl SpriteCache {
         if let Some(s) = self.map.get(&key) {
             return Some(*s);
         }
-        let img = match gfx.image_for(image, player as usize) {
+        let mut img = match gfx.image_for(image, player as usize) {
             Ok(i) => i,
             Err(e) => {
                 log::warn!("gfx {} image {image}: {e}", gfx.number);
@@ -134,17 +138,20 @@ impl SpriteCache {
         // that needs ~78 % black. GUI images draw them solid black.
         let gui = matches!(gfx.number, 0 | 9 | 18 | 19 | 28 | 29 | 39 | 40);
         let shadow = if gui { 255 } else { 200 };
-        let mut rgba = img.rgba.clone();
-        for p in rgba.chunks_mut(4) {
-            if p[3] == 128 && p[0] == 0 && p[1] == 0 && p[2] == 0 {
-                p[3] = shadow;
+        if gfx.is_smooth() {
+            img.mixed_as_light();
+        } else {
+            for p in img.rgba.chunks_mut(4) {
+                if p[3] == 128 && p[0] == 0 && p[1] == 0 && p[2] == 0 {
+                    p[3] = shadow;
+                }
             }
         }
         let offset = [-img.left as f32 * scale, -img.top as f32 * scale];
         let mut s = if is_player_colored(gfx.number) {
-            self.atlas.add_loose(device, queue, (img.width, img.height), &rgba, offset)
+            self.atlas.add_loose(device, queue, (img.width, img.height), &img.rgba, offset)
         } else {
-            self.atlas.add(device, queue, img.width, img.height, &rgba, offset)
+            self.atlas.add(device, queue, img.width, img.height, &img.rgba, offset)
         };
         s.size = [img.width as f32 * scale, img.height as f32 * scale];
         self.map.insert(key, s);
@@ -152,7 +159,7 @@ impl SpriteCache {
     }
 }
 
-fn is_plant(obj: u16) -> bool {
+pub(crate) fn is_plant(obj: u16) -> bool {
     wusel_game::crops::is_crop(obj)
         || wusel_game::crops::is_mushroom(obj)
         || obj == wusel_game::ids::object::HIVE
@@ -167,10 +174,53 @@ fn plant_job(obj: u16, stage: u8) -> Option<usize> {
     if !is_plant(obj) {
         return None;
     }
-    let name = defines::name(MAP_OBJECT_TYPES, obj as i32)?;
-    let job = |suffix: &str| {
-        defines::value(MAP_OBJECT_ANIMATION_JOBS, &format!("{name}_{suffix}")).map(|j| j as usize)
-    };
+    known(obj)?.stages[usize::from(stage).min(ROTTEN)]
+}
+
+/// Animation job to show for a placed object of type `obj`.
+pub(crate) fn object_job(gfx: &GfxFile, obj: usize) -> Option<usize> {
+    let known = known(u16::try_from(obj).ok()?)?;
+    if let Some(j) = known.grown {
+        return Some(j);
+    }
+    let sil = gfx.sil.as_ref()?;
+    let off = *sil.offsets.get(obj)?;
+    (off != 0).then(|| (off as usize - 20) / 4)
+}
+
+/// The last stage of a plant.
+const ROTTEN: usize = 5;
+
+/// The jobs of a type of objects that have names.
+struct Known {
+    grown: Option<usize>,
+    /// Of a plant, by its stage.
+    stages: [Option<usize>; ROTTEN + 1],
+}
+
+/// Looked up by name once: this is asked for everything on the land in every picture, and far
+/// zoomed out that is tens of thousands of trees.
+fn known(obj: u16) -> Option<&'static Known> {
+    static ALL: OnceLock<Vec<Option<Known>>> = OnceLock::new();
+    let all = ALL.get_or_init(|| {
+        let of = |obj: u16| {
+            let name = defines::name(MAP_OBJECT_TYPES, obj.into())?;
+            let grown = named_job(name, "GROWNUP");
+            let stage = |stage: usize| if is_plant(obj) { stage_job(name, obj, stage as u8) } else { None };
+            Some(Known { grown, stages: std::array::from_fn(stage) })
+        };
+        let last = MAP_OBJECT_TYPES.iter().filter_map(|e| u16::try_from(e.0).ok()).max().unwrap_or(0);
+        (0..=last).map(of).collect()
+    });
+    all.get(usize::from(obj))?.as_ref()
+}
+
+fn named_job(name: &str, suffix: &str) -> Option<usize> {
+    defines::value(MAP_OBJECT_ANIMATION_JOBS, &format!("{name}_{suffix}")).map(|j| j as usize)
+}
+
+fn stage_job(name: &str, obj: u16, stage: u8) -> Option<usize> {
+    let job = |suffix: &str| named_job(name, suffix);
     if obj == wusel_game::ids::object::SHADOW_HERB {
         return job(match stage {
             0 => "GROW",
@@ -187,17 +237,6 @@ fn plant_job(obj: u16, stage: u8) -> Option<usize> {
         4 => job("CUT").or_else(|| job("ROT")),
         _ => job("ROT").or_else(|| job("CUT")),
     }
-}
-
-/// Animation job to show for a placed object of type `obj`.
-pub(crate) fn object_job(gfx: &GfxFile, obj: usize) -> Option<usize> {
-    let name = defines::name(MAP_OBJECT_TYPES, obj as i32)?;
-    if let Some(j) = defines::value(MAP_OBJECT_ANIMATION_JOBS, &format!("{name}_GROWNUP")) {
-        return Some(j as usize);
-    }
-    let sil = gfx.sil.as_ref()?;
-    let off = *sil.offsets.get(obj)?;
-    (off != 0).then(|| (off as usize - 20) / 4)
 }
 
 pub struct PlacedSprite {
@@ -222,10 +261,10 @@ const ROCK: usize = 41;
 const STAGE_FALLING: u8 = 4;
 const STAGE_DISAPPEAR: u8 = 10;
 
-/// Decoration objects (trees, stones, plants) of the visible cells: rows
+/// Decoration objects (trees, stones, plants; `standing`: where any are) of the visible cells: rows
 /// `y0..y1`, and per row the columns `x0(y)..x0(y)+cols`. `anim_tick` drives
 /// the object animations (one frame per tick, phase-shifted per cell). `elsewhere`: what stands in
-/// this cell is drawn by somebody else.
+/// this cell is drawn by somebody else, or cannot be seen.
 #[allow(clippy::too_many_arguments)]
 pub fn deco_sprites(
     device: &wgpu::Device,
@@ -233,29 +272,30 @@ pub fn deco_sprites(
     cache: &mut SpriteCache,
     sets: &mut Sets,
     world: &wusel_game::world::World,
+    standing: &Cells<u16>,
     rows: (i32, i32),
     x0: impl Fn(i32) -> i32,
     cols: i32,
     anim_tick: u32,
     falls: &mut TreeFalls,
-    elsewhere: impl Fn(usize) -> bool,
+    elsewhere: impl Fn(Pos, usize) -> bool,
     out: &mut Vec<PlacedSprite>,
 ) {
     let Some(gfx) = sets.get(OBJECTS_SET) else {
         return;
     };
-    let (w, h) = (world.w, world.h);
+    let w = world.w;
     falls.0.retain(|&(i, stage), t0| {
         i < world.deco_stage.len()
             && world.deco_stage[i] == stage
             && anim_tick.wrapping_sub(*t0) < 10_000
     });
-    for y in rows.0.max(0)..rows.1.min(h) {
+    for y in rows.0..rows.1 {
         let xs = x0(y);
-        for x in xs.max(0)..(xs + cols).min(w) {
+        for &x in standing.row(y, xs, xs + cols) {
             let i = (y * w + x) as usize;
             let obj = world.deco[i];
-            if obj == 0 || elsewhere(i) {
+            if elsewhere(Pos::new(x, y), i) {
                 continue;
             }
             let stage = world.deco_stage[i];
@@ -386,7 +426,7 @@ pub(crate) fn wave_job(x: i32, y: i32, size: [i32; 2], ground: u8) -> Option<(us
 }
 
 /// Animated foam sprites on water, with the fog value of their cell.
-/// `fog(x, y)` is the displayed fog value (0..7) of a cell.
+/// `fog(x, y)` is the displayed fog value (0..7) of a cell; `waves`: where any may be.
 #[allow(clippy::too_many_arguments)]
 pub fn wave_sprites(
     device: &wgpu::Device,
@@ -394,6 +434,7 @@ pub fn wave_sprites(
     cache: &mut SpriteCache,
     sets: &mut Sets,
     world: &wusel_game::world::World,
+    waves: &Cells<u8>,
     rows: (i32, i32),
     x0: impl Fn(i32) -> i32,
     cols: i32,
@@ -407,10 +448,10 @@ pub fn wave_sprites(
     let (w, h) = (world.w, world.h);
     // fog shade > 58 (fog values 0..3)
     let visible = |x: i32, y: i32| fog(x, y) <= 3;
-    for y in rows.0.max(0)..rows.1.min(h) {
+    for y in rows.0..rows.1 {
         // waves reach up to ~7 cells left and ~3 cells right of their cell
         let xs = x0(y) - 4;
-        for x in xs.max(0)..(xs + cols + 12).min(w) {
+        for &x in waves.row(y, xs, xs + cols + 12) {
             let i = (y * w + x) as usize;
             if world.shade[i] & 0x20 != 0 {
                 continue;
@@ -446,6 +487,8 @@ pub fn wave_sprites(
 pub struct Sets {
     dir: std::path::PathBuf,
     open: HashMap<u32, Option<GfxFile>>,
+    /// The effects of the game and of its add-ons with see-through pictures, where there are some.
+    smooth: [Option<Option<GfxFile>>; 2],
 }
 
 impl Sets {
@@ -453,7 +496,21 @@ impl Sets {
         Self {
             dir: dir.to_owned(),
             open: HashMap::new(),
+            smooth: [None, None],
         }
+    }
+
+    /// Smoke, fire and the like; `addon`: those the add-ons brought.
+    pub fn effects(&mut self, addon: bool) -> Option<&GfxFile> {
+        let (smooth, plain) = if addon { (36, 37) } else { (4, 6) };
+        let dir = &self.dir;
+        let there = self.smooth[usize::from(addon)].get_or_insert_with(|| {
+            GfxFile::open_smooth(dir, smooth).inspect_err(|e| log::info!("gfx set {plain} instead of {smooth}: {e}")).ok()
+        });
+        if there.is_none() {
+            return self.get(plain);
+        }
+        self.smooth[usize::from(addon)].as_ref()?.as_ref()
     }
 
     pub fn get(&mut self, n: u32) -> Option<&GfxFile> {

@@ -7,6 +7,7 @@ use crate::{
     chord::Chord,
     device::{DeviceId, DeviceKind, Event, EventKind, KEYBOARD, MOUSE, MouseButton, TOUCH, TouchPhase},
     devices::{Devices, Rumble},
+    entry::Entry,
     feel::{Pointer, PointerFeel, Rect},
     hints::{HintTracker, Hints, Using},
     mapper::{Act, Mapper, POINTER, PadFeel, swap_confirm},
@@ -34,6 +35,8 @@ pub enum Out {
     Pointer { x: f32, y: f32, warp: bool },
     /// Typed, while `Context::Text` is active.
     Text(String),
+    /// The same from the keyboard on the screen of a phone, besides letters.
+    Entry(Entry),
     /// Other button pictures from now on.
     Hints(Hints),
     Seat(SeatEvent),
@@ -339,6 +342,7 @@ impl Input {
                     | EventKind::Pad { down: true, .. }
                     | EventKind::Wheel { .. }
                     | EventKind::Text(_)
+                    | EventKind::Entry(_)
                     | EventKind::Touch { .. }
             );
             if press {
@@ -360,6 +364,11 @@ impl Input {
             EventKind::Text(t) => {
                 if views.get(seat).is_some_and(|v| v.contexts.contains(&Context::Text)) {
                     out.push((seat, Out::Text(t.clone())));
+                }
+            }
+            EventKind::Entry(e) => {
+                if views.get(seat).is_some_and(|v| v.contexts.contains(&Context::Text)) {
+                    out.push((seat, Out::Entry(*e)));
                 }
             }
             EventKind::Touch { finger, phase, x, y } => {

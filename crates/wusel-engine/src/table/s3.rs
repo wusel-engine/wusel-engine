@@ -174,7 +174,7 @@ impl Screen {
         let client = self.table.client();
         (client.effects, client.music) = (now.fx, now.music);
         let Some(speaker) = &mut self.speaker else { return };
-        let levels = Levels { master: now.master, effects: now.fx, music: now.music, ..Default::default() };
+        let levels = Levels { master: now.master, effects: now.fx, music: now.music, work: now.work, ..Default::default() };
         if speaker.settings() != levels {
             speaker.set_settings(levels);
         }
@@ -529,6 +529,10 @@ impl Table for Screen {
         self.table.is_typing()
     }
 
+    fn entry(&self) -> Option<wusel_input::entry::Field> {
+        self.table.entry()
+    }
+
     /// The messages of the people at this screen, by player.
     fn memory(&mut self) -> Vec<(u8, String)> {
         self.table.memory().into_iter().map(|(p, text)| (p + 1, text)).collect()
@@ -621,6 +625,7 @@ fn options(treaties: bool) -> s3::Options {
             style("look_ground"),
             Style::SettlersThree,
         ],
+        panel_size: crate::panel_size::percent(),
         zoom: if free { (0.125, 4.0) } else { (1.0, 1.0) },
         free_zoom: free,
         sharpen: crate::options::sharpen(false),

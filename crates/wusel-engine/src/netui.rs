@@ -16,6 +16,8 @@ const LINES: usize = 6;
 pub struct NetUi {
     /// Chat line being typed (Enter opens, Enter sends, Esc cancels).
     pub input: Option<String>,
+    /// What stood in it when the keyboard of a phone was put away, for the next time.
+    draft: String,
     /// Whom the lines are for.
     pub to: Hearers,
     /// Why the last line was not sent, until the player has been told.
@@ -32,6 +34,9 @@ pub struct NetUi {
 
 /// Network games are saved this often (any player can host the save again).
 const AUTOSAVE: Duration = Duration::from_secs(300);
+
+/// Bytes of a line.
+pub const MOST: usize = 120;
 
 impl NetUi {
     /// Keyboard in game: a line that is typed. Returns true if the key was used here.
@@ -55,7 +60,7 @@ impl NetUi {
                 }
                 _ => {
                     for c in text.unwrap_or("").chars() {
-                        if !c.is_control() && line.len() < 120 {
+                        if !c.is_control() && line.len() < MOST {
                             line.push(c);
                         }
                     }
@@ -69,8 +74,13 @@ impl NetUi {
     /// The next keys are a line for the others, if one may talk here.
     pub fn open_chat(&mut self, session: &Session) {
         if session.chat_allowed() {
-            self.input = Some(String::new());
+            self.input = Some(std::mem::take(&mut self.draft));
         }
+    }
+
+    /// Nobody writes any more, but the line was not sent.
+    pub fn put_aside(&mut self) {
+        self.draft = self.input.take().unwrap_or_default();
     }
 
     /// The same, and only allies are to read it. Without any it is not sent: it must not go to

@@ -15,6 +15,7 @@ mod among;
 pub mod again;
 mod along;
 mod moments;
+pub mod moving;
 mod worn;
 mod guise;
 mod disguise;
@@ -67,7 +68,9 @@ pub mod pictures;
 pub mod pulse;
 #[cfg(not(target_os = "android"))]
 pub mod pad;
+pub mod panel_size;
 pub mod split;
+mod spots;
 pub mod paths;
 pub mod report;
 pub mod savegame;
@@ -79,6 +82,7 @@ pub mod setup;
 pub mod table;
 pub mod touch;
 pub mod ui;
+mod entering;
 pub mod updater;
 pub mod whatsnew;
 pub mod video;
@@ -840,9 +844,9 @@ fn border_scroll(r: &mut Running, dt: f32) {
     let speed = 300.0 + st.scroll_speed as f32 * 12.0;
     let d = speed * dt.min(0.1);
     if let Some(sc) = r.scene.as_mut() {
-        let cam = &mut sc.camera;
-        cam.center[0] += dx as f32 * d / cam.zoom;
-        cam.center[1] += dy as f32 * d / cam.zoom;
+        let (zoom, cam) = (sc.zoom(), &mut sc.camera);
+        cam.center[0] += dx as f32 * d / zoom;
+        cam.center[1] += dy as f32 * d / zoom;
     }
     r.window.request_redraw();
 }
@@ -1007,6 +1011,7 @@ pub struct Running {
     pub(crate) begun: Vec<hands::Begun>,
     /// What the player has bound to what.
     pub(crate) known: hands::Known,
+    pub(crate) report_keys: home::reporting::Keys,
     /// The part of a wheel's step that is left over.
     pub(crate) turned: f32,
     pub(crate) debug: debug_view::DebugView,
@@ -1015,6 +1020,8 @@ pub struct Running {
     /// Shown instead of the menu when the game data is missing.
     pub notice: Option<notice::Notice>,
     pub touch: touch::TouchInput,
+    /// The keyboard of a phone.
+    entering: entering::Entering,
     /// Screen pixels per game pixel (> 1 on phones and tablets: the game is
     /// drawn smaller and stretched, see `upscale`).
     pub scale: f32,
@@ -1216,7 +1223,7 @@ impl App {
         };
         let mut touch = touch::TouchInput::default();
         touch.set_screen(config.height);
-        let scale = upscale::factor(config.height);
+        let scale = panel_size::scale_of((config.width, config.height));
         self.run = Some(Running {
             window,
             maximize: (maximized && self.args.fullscreen).into(),
@@ -1257,6 +1264,7 @@ impl App {
             alt: false,
             begun: Vec::new(),
             known: Default::default(),
+            report_keys: Default::default(),
             turned: 0.0,
             debug: Default::default(),
             cursors: Default::default(),
@@ -1270,6 +1278,7 @@ impl App {
             pointer_hidden: false,
             hold: hold::Hold::default(),
             ime: false,
+            entering: Default::default(),
             video: None,
             #[cfg(not(target_os = "android"))]
             pad: pad::Pad::new(),
@@ -1348,6 +1357,15 @@ fn menu_audio(r: &mut Running) -> Option<&mut audio::Audio> {
 }
 
 impl Running {
+    /// The option for the size of the interface may have changed: the pointer stays where it is.
+    fn enlarge(&mut self) {
+        let was = std::mem::replace(&mut self.scale, panel_size::scale_of((self.config.width, self.config.height)));
+        let k = f64::from(was / self.scale);
+        if k != 1.0 {
+            self.cursor = (self.cursor.0 * k, self.cursor.1 * k);
+        }
+    }
+
     /// The size of the game's screen in game pixels.
     fn view_size(&self) -> (u32, u32) {
         upscale::game_size((self.config.width, self.config.height), self.scale)
@@ -1558,7 +1576,7 @@ impl App {
                     }
                 }),
                 pad::Action::Pan(dx, dy) => {
-                    let k = sizes.get(slot).map_or(1.0, |s| upscale::factor(s.1));
+                    let k = sizes.get(slot).map_or(1.0, |s| panel_size::scale_of(*s));
                     let cam = if slot == 0 {
                         r.scene.as_mut().map(|s| &mut s.camera)
                     } else {
@@ -1633,7 +1651,7 @@ impl App {
         let active = r.scene.as_ref().map(|s| s.uid);
         r.config.width = rect[2];
         r.config.height = rect[3];
-        r.scale = upscale::factor(rect[3]);
+        r.scale = panel_size::scale_of((rect[2], rect[3]));
         r.part = home::over::share(rect, (fw, fh));
         self.in_view = true;
         what(self, el);
@@ -1641,7 +1659,7 @@ impl App {
         let Some(r) = self.run.as_mut() else { return };
         r.config.width = fw;
         r.config.height = fh;
-        r.scale = upscale::factor(fh);
+        r.scale = panel_size::scale_of((fw, fh));
         r.part = home::over::WHOLE;
         if r.scene.as_ref().map(|s| s.uid) != active {
             // the game was left or another one started: no more views
@@ -1697,7 +1715,7 @@ fn on_buttons(r: &mut Running, t: &winit::event::Touch) -> bool {
         }
         // (the second finger on the land zooms)
         if on.is_none() && (!starts || here && idle) {
-            let k = f64::from(upscale::factor(rect[3]));
+            let k = f64::from(panel_size::scale_of((rect[2], rect[3])));
             let mut own = *t;
             own.location = ((x - left) / k, (y - top) / k).into();
             on = sc.press_button(&own);
@@ -1886,6 +1904,18 @@ impl ApplicationHandler for App {
             sync_ime(r);
             update_cursor(r, el);
         }
+        if wusel_input::entry::SYSTEM
+            && let Some(r) = self.run.as_mut()
+        {
+            let id = r.window.id();
+            if let Some(written) = entering::follow(r) {
+                self.window_event(el, id, WindowEvent::Ime(winit::event::Ime::Commit(written)));
+            }
+            // (its keyboard does not wake the program)
+            if self.run.as_ref().is_some_and(|r| r.entering.is_busy()) {
+                sleep = sleep.min(std::time::Duration::from_millis(16));
+            }
+        }
         if self.run.as_ref().is_some_and(is_away) {
             sleep = std::time::Duration::from_secs(1);
         }
@@ -1964,6 +1994,11 @@ impl ApplicationHandler for App {
                 _ => {}
             }
         }
+        if !self.from_pad && !self.in_view && !self.of_finger && home::reporting::heard(r, &event) {
+            r.window.request_redraw();
+            return;
+        }
+        let event = if self.from_pad || self.of_finger || self.in_view { event } else { entering::on_match(r, event) };
         if (r.table.is_some() || r.scene.is_some()) && !home::over::is_open(r)
             && let Some(press) = r.debug.event(&event)
         {
@@ -2060,7 +2095,7 @@ impl ApplicationHandler for App {
         }
         if let WindowEvent::Resized(s) = &event {
             r.touch.set_screen(s.height);
-            r.scale = upscale::factor(s.height);
+            r.scale = panel_size::scale_of((s.width, s.height));
         }
         // the game works in game pixels (the menu scales itself)
         let event = match event {
@@ -2168,6 +2203,7 @@ impl ApplicationHandler for App {
                 hands::key_down(r, el, &event);
             }
             WindowEvent::KeyboardInput { event, .. } => hands::key_up(r, el, &event),
+            WindowEvent::Ime(winit::event::Ime::Commit(text)) => entering::write(r, &text),
             WindowEvent::Focused(false) => hands::let_go(r),
             WindowEvent::MouseInput { state, button, .. } => {
                 // (a finger and a controller say themselves what they mean)
@@ -2235,6 +2271,9 @@ impl ApplicationHandler for App {
                 let sc = r.scene.as_mut().unwrap();
                 sc.hints = r.mode.hints();
                 sc.finger = r.mode.mode() == input::InputMode::Touch;
+                if !r.is_split() {
+                    r.enlarge();
+                }
                 let rects = r.layout().views;
                 let scenes = r.scene.iter_mut().chain(r.views.iter_mut().map(|v| &mut v.scene));
                 split::stretch(scenes, &rects);
@@ -2255,19 +2294,31 @@ impl ApplicationHandler for App {
     }
 }
 
-/// The match in the window, as all who share it see it.
+/// The match in the window, as all who share it see it, above the keyboard of a phone.
 fn draw_match(r: &mut Running, view: &wgpu::TextureView) {
+    let size = (r.config.width, r.config.height);
+    match r.entering.picture(&r.gpu, r.format, size) {
+        Some(higher) => {
+            draw_whole_match(r, &higher);
+            r.entering.show(&r.gpu, view, size);
+        }
+        None => draw_whole_match(r, view),
+    }
+}
+
+fn draw_whole_match(r: &mut Running, view: &wgpu::TextureView) {
     let (w, h) = (r.config.width, r.config.height);
     if let Some(t) = r.table.as_mut() {
         return t.render(&r.gpu, view, (w, h));
     }
     check_views(r);
-    let (split, (vw, vh)) = (r.is_split(), r.view_size());
+    let (split, stretched) = (r.is_split(), upscale::factor(h));
     let Some(sc) = r.scene.as_mut() else { return };
     let bar = r.bar.as_mut();
     if split {
         split::render(&r.gpu, view, w, h, sc, &mut r.views, r.beside.as_mut());
-    } else if r.scale > 1.0 {
+    } else if stretched > 1.0 {
+        let (vw, vh) = upscale::game_size((w, h), stretched);
         let up = r.upscale.get_or_insert_with(|| upscale::Upscale::new(&r.gpu, r.format));
         let target = up.target(&r.gpu, (vw, vh));
         sc.render(&r.gpu, &target, vw, vh);
@@ -2301,7 +2352,7 @@ fn bar_act(r: &mut Running, seat: usize, act: &wusel_input::mapper::Act) {
 /// and where everybody looks.
 fn watch_scene(r: &mut Running, dt: f32) {
     let (size, rects) = ((r.config.width, r.config.height), r.layout().views);
-    let scale = if r.is_split() { 1.0 } else { r.scale.max(1.0) };
+    let scale = if r.is_split() { 1.0 } else { upscale::factor(r.config.height).max(1.0) };
     let mut puts = Vec::new();
     let below = r.scene.as_mut().and_then(|sc| {
         sc.session.keep_past();
@@ -2450,7 +2501,7 @@ fn table_event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
             r.config.width = s.width.max(1);
             r.config.height = s.height.max(1);
             r.touch.set_screen(s.height);
-            r.scale = upscale::factor(s.height);
+            r.scale = panel_size::scale_of((s.width, s.height));
             if let Some(sf) = &r.surface {
                 sf.configure(&r.gpu.device, &r.config);
             }
@@ -2480,9 +2531,11 @@ fn table_event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
                 return;
             }
             home::window::follow(r);
-            let Some(t) = r.table.as_mut() else { return };
+            if r.table.is_none() {
+                return;
+            }
             let view = frame.texture.create_view(&Default::default());
-            t.render(&r.gpu, &view, size);
+            draw_match(r, &view);
             draw_debug(r, &view);
             show(r, frame);
             r.turn = ahead::Turn::of(began);
@@ -3161,7 +3214,8 @@ fn run_all() -> Result<()> {
                 let id = Some(cursor::choose(&scene, Default::default()));
                 let mut pointer = cursor::Cursors::default();
                 pointer.choose(cursor::Look::new(id.and_then(cursor::in_scene), true));
-                pointer.paint(&gpu, format, view, (w, h), scene.cursor);
+                let at = (scene.cursor.0 * scene.enlarged, scene.cursor.1 * scene.enlarged);
+                pointer.paint(&gpu, format, view, (w, h), at);
             }
         });
     }
@@ -3393,6 +3447,7 @@ fn paint_pointer(r: &mut Running, frame: &wgpu::TextureView) {
         // those of the people at the screen of a game that leaves them to us
         let mut all = r.table.as_ref().map_or_else(Vec::new, |t| t.pointers());
         all.extend(r.beside.as_ref().map_or_else(Vec::new, |b| b.play.pointers()));
+        all.iter_mut().for_each(|p| p.1.1 -= r.entering.up());
         r.cursors.paint_all(&r.gpu, r.format, frame, (r.config.width, r.config.height), &all);
     }
     if let Some((x, y)) = r.hold.from() {
@@ -3408,7 +3463,7 @@ fn paint_pointer(r: &mut Running, frame: &wgpu::TextureView) {
     }
     let own = r.scene.is_some() && !r.is_split() && !home::over::is_open(r);
     // (a controller moves the one of the match, which the system need not follow)
-    let at = if own { (r.cursor.0 * f64::from(r.scale), r.cursor.1 * f64::from(r.scale)) } else { r.mouse };
+    let at = if own { (r.cursor.0 * f64::from(r.scale), r.cursor.1 * f64::from(r.scale) - f64::from(r.entering.up())) } else { r.mouse };
     let here = r.pointer_in || own && r.mode.mode() == input::InputMode::Controller;
     if r.pointer_hidden && here && r.video.is_none() && r.mode.mode() != input::InputMode::Touch {
         r.cursors.paint(&r.gpu, r.format, frame, (r.config.width, r.config.height), (at.0 as f32, at.1 as f32));
@@ -3475,7 +3530,7 @@ fn resized(r: &mut Running, s: winit::dpi::PhysicalSize<u32>) {
     r.config.width = s.width.max(1);
     r.config.height = s.height.max(1);
     r.touch.set_screen(s.height);
-    r.scale = upscale::factor(s.height);
+    r.scale = panel_size::scale_of((s.width, s.height));
     if let Some(sf) = &r.surface {
         sf.configure(&r.gpu.device, &r.config);
     }
@@ -3506,16 +3561,18 @@ fn show_menu(r: &mut Running, el: &ActiveEventLoop, result: Option<launch::GameR
 /// if the game was left.
 /// The on-screen keyboard / IME while a text field has the focus.
 fn sync_ime(r: &mut Running) {
+    // (there it is another one: `entering`)
+    if wusel_input::entry::SYSTEM {
+        return;
+    }
     let wants = r.table.as_ref().is_some_and(|t| t.is_typing())
-        || home::over::pages(r).is_some_and(|h| h.is_typing())
+        || home::over::pages(r).is_some_and(|h| h.entry().is_some())
         || r.beside.as_ref().is_some_and(|b| b.play.is_typing())
-        || r.home.as_ref().is_some_and(|h| h.is_typing())
+        || r.home.as_ref().is_some_and(|h| h.entry().is_some())
         || r.scene.as_ref().is_some_and(|s| s.wants_text());
     if wants != r.ime {
         r.ime = wants;
         r.window.set_ime_allowed(wants);
-        #[cfg(target_os = "android")]
-        android::soft_keyboard(wants);
     }
 }
 
@@ -3635,7 +3692,7 @@ fn load_into(r: &mut Running, path: &std::path::Path) {
     match savegame::load(path, rules) {
         // with another game the match may need another screen
         Ok(saved) if saved.game.only_s4().is_none() || sc.session.running().mixed().is_some() => {
-            let (seats, zoom, texture_set) = (table::seats_of(&saved), sc.camera.zoom, saved.texture_set);
+            let (seats, zoom, texture_set) = (table::seats_of(&saved), sc.zoom(), saved.texture_set);
             let me = seats[0].player.unwrap_or(1);
             log::info!("loaded {}", path.display());
             show_match(r, session::Session::loaded(saved, me), texture_set, &savegame::display_name(path), seats, zoom);
@@ -3857,7 +3914,7 @@ fn video_event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
             r.config.width = s.width.max(1);
             r.config.height = s.height.max(1);
             r.touch.set_screen(s.height);
-            r.scale = upscale::factor(s.height);
+            r.scale = panel_size::scale_of((s.width, s.height));
             if let Some(sf) = &r.surface {
                 sf.configure(&r.gpu.device, &r.config);
             }

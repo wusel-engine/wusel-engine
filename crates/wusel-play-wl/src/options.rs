@@ -34,6 +34,8 @@ pub enum Drag {
 pub struct Options {
     /// Pixels of the screen for one of the interface; nothing: what fits.
     pub ui_scale: Option<f32>,
+    /// That much larger or smaller, as far as there is room; the land stays as it is.
+    pub panel_size: f32,
     /// The smallest and largest size of the land, times that of the interface.
     pub zoom: (f32, f32),
     /// Further out than the original, small maps until they are seen as a whole.
@@ -101,6 +103,7 @@ impl Options {
     pub fn vanilla() -> Self {
         Self {
             ui_scale: None,
+            panel_size: 1.0,
             zoom: (0.25, 4.0),
             free_zoom: false,
             drag: Drag::Land,

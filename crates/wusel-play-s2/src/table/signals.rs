@@ -50,7 +50,7 @@ impl Table {
     /// The node at a point of a seat's view (pixels of the window); none under a window.
     pub fn node_at(&self, state: &State, seat: usize, x: f32, y: f32) -> Option<(u16, u16)> {
         let p = self.places.get(seat).filter(|p| p.area.contains(x, y))?;
-        let camera = p.eye.camera(p.ui.scale());
+        let camera = p.camera();
         let at = [x - p.area.x as f32, y - p.area.y as f32];
         if p.has_window_at(Around { shared: &self.shared, state, can_warp: false }, at) {
             return None;

@@ -1218,6 +1218,7 @@ impl Game {
                 .is_some_and(|l| l.0 == uid && l.1);
             if near && !on {
                 self.notice(owner, at, Notice::Alarm);
+                self.stirs.push((id, wusel_formats::gamedata::trigger::LOOKOUT));
             }
             self.mil.lookouts.insert(id, (uid, near));
         }

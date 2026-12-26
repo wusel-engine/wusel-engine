@@ -47,14 +47,14 @@ impl Table {
         if p.hit(at).is_some() {
             return None;
         }
-        let node = node_at(land, &p.eye.camera(p.k), p.area.size(), at);
+        let node = node_at(land, &p.camera(), p.area.size(), at);
         Some((node.x, node.y))
     }
     /// What every seat sees of the land.
     pub fn views(&self) -> Vec<WorldView> {
         let one = |p: &Place| {
             let area = [p.area.x, p.area.y, p.area.w, p.area.h];
-            WorldView { area, camera: p.eye.camera(p.k), player: p.seat.player }
+            WorldView { area, camera: p.camera(), player: p.seat.player }
         };
         self.places.iter().map(one).collect()
     }
