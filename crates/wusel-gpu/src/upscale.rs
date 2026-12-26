@@ -218,26 +218,54 @@ impl Upscale {
                     | wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
             });
-            let view = tex.create_view(&Default::default());
-            let mut entries = vec![
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&self.sampler),
-                },
-            ];
-            entries.extend(self.reach.as_ref().map(|b| wgpu::BindGroupEntry { binding: 2, resource: b.as_entire_binding() }));
-            let bind = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("upscale"),
-                layout: &self.layout,
-                entries: &entries,
-            });
-            self.target = Some((tex, view, bind, size));
+            self.hold(gpu, tex, size);
         }
         self.target.as_ref().unwrap().1.clone()
+    }
+
+    fn hold(&mut self, gpu: &Gpu, tex: wgpu::Texture, size: (u32, u32)) {
+        let view = tex.create_view(&Default::default());
+        let mut entries = vec![
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::Sampler(&self.sampler),
+            },
+        ];
+        entries.extend(self.reach.as_ref().map(|b| wgpu::BindGroupEntry { binding: 2, resource: b.as_entire_binding() }));
+        let bind = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("upscale"),
+            layout: &self.layout,
+            entries: &entries,
+        });
+        self.target = Some((tex, view, bind, size));
+    }
+
+    /// The picture there is now, and its size.
+    pub fn picture(&self) -> Option<(&wgpu::TextureView, (u32, u32))> {
+        self.target.as_ref().map(|t| (&t.1, t.3))
+    }
+
+    /// These pixels (sRGB, no transparency) instead of a picture that is drawn.
+    pub fn show(&mut self, gpu: &Gpu, (width, height): (u32, u32), rgba: &[u8]) {
+        let format = if self.format.is_srgb() { wgpu::TextureFormat::Rgba8UnormSrgb } else { wgpu::TextureFormat::Rgba8Unorm };
+        let size = wgpu::Extent3d { width, height, depth_or_array_layers: 1 };
+        let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("picture"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let rows = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4 * width), rows_per_image: Some(height) };
+        gpu.queue.write_texture(texture.as_image_copy(), rgba, rows, size);
+        self.hold(gpu, texture, (width, height));
     }
 
     /// Stretch the last drawn game picture over `frame`.

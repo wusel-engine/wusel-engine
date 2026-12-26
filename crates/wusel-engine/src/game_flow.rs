@@ -266,6 +266,7 @@ impl Scene {
                 let t = self.ui.text_named(&name);
                 let opening = self.ui.script.tutorial.iter().all(|t| t.is_empty());
                 self.ui.script.tutorial[(line != 0) as usize] = t;
+                self.ui.script.tutorial_names[(line != 0) as usize] = name;
                 if opening {
                     self.tell_script(News::Button(AGAIN));
                 }

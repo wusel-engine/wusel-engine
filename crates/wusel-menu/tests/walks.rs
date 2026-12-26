@@ -1915,6 +1915,9 @@ fn the_main_menu_in_the_settings() {
         d.menu.speak(&mut d.ui, words::of_file(file));
         d.show("options");
         let first = ["new", "game", "old"].map(|m| words::find(file, &format!("page-manner-{m}-short"), &[]).unwrap());
+        // (the old one is for whoever wants to see all options)
+        assert_eq!(line(&d, "opt:menu"), Some((first[..2].to_vec(), 0)), "{language}");
+        d.click("experts");
         assert_eq!(line(&d, "opt:menu"), Some((first.to_vec(), 0)), "{language}");
     }
     let set = |d: &Desk, key: &str, v: i32| d.asked(|o| *o == Out::Set { key: key.into(), value: v });
@@ -1942,11 +1945,62 @@ fn the_main_menu_in_the_settings() {
         d.say("opt:menu", What::Choose(3 - way));
         assert_eq!((set(&d, "menus_drawn", 1 - drawn), line(&d, "opt:menu").unwrap().1), (1, 3 - way));
     }
+    // the usual look needs no line: the others come with all options, while one is worn, or in a search
+    let mut w = world(1, 1);
+    let looks = ["original", "living", "storybook", "toybox", "village", "oak", "stone"].map(|l| Named::is(l, &format!("Look {l}"))).to_vec();
+    w.options.iter_mut().filter(|o| o.key == "menu").for_each(|o| (o.kind, o.value) = (OptKind::Choice(looks.clone()), 4));
+    let mut d = desk(w);
+    d.show("options");
+    assert_eq!((line(&d, "menu-look"), line(&d, "opt:menu").unwrap().1), (None, 0));
+    d.click("experts");
+    assert_eq!(line(&d, "menu-look").map(|l| (l.0.len(), l.1)), Some((6, 3)));
+    d.say("menu-look", What::Choose(5));
+    d.click("experts");
+    assert_eq!((set(&d, "menu", 6), line(&d, "menu-look").map(|l| l.1)), (1, Some(5)));
+    d.say("menu-look", What::Choose(3));
+    assert_eq!((set(&d, "menu", 4), line(&d, "menu-look")), (1, None));
+    d.say("search", What::Text("look oak".into()));
+    assert!(entries(&d).contains(&"menu-look".to_string()), "{:?}", entries(&d));
+    let mut d = desk(world(1, 1));
+    d.show("options");
     // a search for any of these words leads there, once
     for word in ["style of the game", "as in the original", "look stone"] {
         d.say("search", What::Text(word.into()));
         assert_eq!(entries(&d).iter().filter(|e| *e == "opt:menu").count(), 1, "{word}: {:?}", entries(&d));
     }
+}
+
+/// Whoever wants a plain first page has the entries of a game's menu there, and everything else is one
+/// page further.
+#[test]
+fn a_plain_first_page() {
+    let ids = |d: &Desk| {
+        let page = d.menu.shown();
+        let Some(Body::Items(l)) = page.part("main") else { panic!("no entries") };
+        l.items.iter().map(|i| d.menu.name_of(i.id).to_string()).collect::<Vec<_>>()
+    };
+    let mut d = desk(sample::plain());
+    d.show("start");
+    let first = ["continue", "tutorial", "single", "online", "saves", "behind:support", "options", "editor", "extras", "quit"];
+    assert_eq!(ids(&d), first);
+    d.click("single");
+    assert_eq!((d.menu.page(), &ids(&d)[..2]), ("start", &["campaigns".to_string(), "maps".into()][..]));
+    d.click("back");
+    assert_eq!(ids(&d), first);
+    for (name, page) in [("tutorial", "campaigns"), ("saves", "saves"), ("options", "options"), ("extras", "extras")] {
+        d.click(name);
+        d.wait(0.3);
+        assert_eq!(d.menu.page(), page, "{name}");
+        d.show("start");
+        d.wait(0.3);
+    }
+    // nothing to go on with, and it is the village again as soon as somebody says so
+    let mut d = desk(sample::plain_new());
+    d.show("start");
+    assert_eq!(ids(&d)[0], "tutorial");
+    d.menu.world.options.iter_mut().filter(|o| o.key == "front_page").for_each(|o| o.value = 1);
+    d.menu.refresh(&mut d.ui);
+    assert!(ids(&d).contains(&"campaigns".to_string()) && !d.menu.shown().is_plain());
 }
 
 /// Whoever plays as in the original has no friends' list and no ladder, but others to play with.
@@ -2937,10 +2991,10 @@ fn the_first_start_on_a_phone() {
     assert!(d.menu.shown().back.is_none());
 }
 
-/// Whoever wants the old games back gets them, with few entries in the menu. Who says nothing has the
-/// same interface for all games. Whose menu it is makes no preset anybody's own.
+/// Who taps a game has its own menu then, and nothing else is asked: one menu for all games is among
+/// the options. That makes no preset anybody's own.
 #[test]
-fn the_first_start_asks_whose_interface() {
+fn the_first_choice_leads_into_the_menu_of_the_game() {
     let started = || {
         let mut d = first_start("found");
         (d.menu.world.preset, d.menu.world.campaign_preset) = (2, 2);
@@ -2956,35 +3010,22 @@ fn the_first_start_asks_whose_interface() {
         assert_eq!(d.menu.page(), "games");
         d
     };
-    let chosen = |d: &Desk| match d.menu.shown().part("manner") {
-        Some(Body::Items(l)) => l.chosen.map(|n| l.items[n].id),
-        _ => None,
-    };
     let page = started().menu.shown().clone();
     let Some(Body::Items(games)) = page.part("main") else { panic!("no games") };
     assert_eq!(games.items.iter().map(|i| &*i.badge).collect::<Vec<_>>(), ["I", "II", "W", "III", "IV"]);
     assert!(page.part("act").is_none() && !games.items.iter().any(|i| i.id == id("quit")), "a tap on a game goes on");
     // (with a controller one press is enough: the first that is here)
     assert!(games.items[3].first && games.chosen.is_none());
-    for (n, manner, own) in [(0, "manner-old", true), (2, "manner-game", true), (2, "manner-new", false)] {
-        let mut d = started();
-        assert_eq!(chosen(&d), Some(id("manner-new")));
-        d.click("manner-old");
-        d.click(manner);
-        assert_eq!((d.menu.page(), chosen(&d)), ("games", Some(id(manner))));
-        d.click("look:s3");
-        assert_eq!((d.menu.page(), d.menu.world.only), ("start", own.then_some(GameId::S3)), "{manner}");
-        let w = &d.menu.world;
-        assert_eq!((w.presets[w.preset].built_in, w.preset, w.campaign_preset), (true, n, n), "{manner}");
-        // (Vanilla brings its own menu, and few entries are easier for a beginner; the menu of the game
-        // is all that differs from Modern)
-        let set = |key: &str, v: i32| d.asked(|o| *o == Out::Set { key: key.into(), value: v });
-        assert_eq!((set("menus_tidy", 1), set("menu", 0)), (usize::from(n == 0), usize::from(manner == "manner-game")), "{manner}");
-        assert_eq!(set("menu", 1) + set("touch_buttons", 0), 0, "{manner}");
-        // (whoever is content with what there is keeps it)
-        assert_eq!(d.asked(|o| matches!(o, Out::UsePreset(_))), usize::from(n == 0), "{manner}");
-        assert_eq!(d.asked(|o| matches!(o, Out::SavePreset(_))), 0, "{manner}");
-    }
+    let mut d = started();
+    d.click("look:s3");
+    assert_eq!((d.menu.page(), d.menu.world.only), ("start", Some(GameId::S3)));
+    let w = &d.menu.world;
+    assert_eq!((w.presets[w.preset].built_in, w.preset, w.campaign_preset), (true, 2, 2));
+    assert_eq!(d.asked(|o| *o == Out::Set { key: "menu".into(), value: 0 }), 1);
+    assert_eq!(d.asked(|o| matches!(o, Out::Set { .. } | Out::UsePreset(_) | Out::SavePreset(_))), 1);
+    // and from there it is one press to the other games
+    d.click("games");
+    assert_eq!(d.menu.page(), "games");
     // what the program does by itself is one step further, and one that is missing leads to its files
     let mut d = started();
     d.click("behind:rules");
@@ -3077,6 +3118,13 @@ fn the_menu_of_an_original_game() {
     d.menu.open(&mut d.ui, "start");
     d.wait(0.3);
     d.click("behind:support");
+    d.wait(0.3);
+    // what explains the games on the left, whom to talk to on the right, the rest small below them
+    let at = |name: &str| d.ui.rect(id(name)).unwrap_or_else(|| panic!("no {name}"));
+    let (left, right) = (["book", "controls", "chains"].map(at), ["report", "news", "discord"].map(at));
+    assert!(left.windows(2).chain(right.windows(2)).all(|w| w[0].bottom() <= w[1].y), "{left:?} {right:?}");
+    assert!(left.iter().zip(&right).all(|(l, r)| l.y == r.y && l.right() < r.x), "{left:?} {right:?}");
+    assert!(["intro", "credits"].map(at).iter().all(|r| r.y >= left[2].bottom()));
     d.click("intro");
     assert_eq!(d.asked(|o| *o == Out::Intro(GameId::S4)), 1);
     d.click("saves");
@@ -4036,6 +4084,24 @@ fn chat() {
     }
     d.wait(0.2);
     assert_eq!(d.asked(|o| *o == Out::Say("hi".into())), 1, "{:?}", d.client.done);
+}
+
+/// What the others said last can be read without opening anything, however much was said and
+/// however little room there is.
+#[test]
+fn what_was_said_last_can_be_read() {
+    for (name, screen) in screens() {
+        let mut w = sample::room_world();
+        w.lobby.chat = (1..=12).map(|n| ("Bruno".to_string(), format!("This is line {n}."))).collect();
+        let mut d = Desk::new("paper", "en", screen, w);
+        d.show("free");
+        d.wait(0.5);
+        let seen: Vec<_> = d.ui.texts().iter().filter(|t| t.text.contains("This is line 12.")).collect();
+        assert!(!seen.is_empty(), "{name}: nothing of the chat is there");
+        for t in seen {
+            assert!(t.text.contains("This is line 11.") && t.at.h > 1.5 * t.size, "{name}: {t:?}");
+        }
+    }
 }
 
 #[test]
@@ -5839,7 +5905,6 @@ fn nobody_is_sent_away_after_a_match() {
 /// the match, and what everybody had at the moment somebody points at. The replay goes from there.
 #[test]
 fn the_statistics_can_be_read_and_lead_into_the_replay() {
-    use wusel_ui::ui::Grip;
     let mut world = sample::full();
     if let Some(r) = &mut world.result {
         (r.text, r.rewatch) = (String::new(), true);
@@ -6115,4 +6180,41 @@ fn a_report_says_what_became_of_it() {
     d.click(&format!("drop:{id}"));
     assert_eq!(d.asked(|o| *o == Out::DropReport(id.clone())), 1);
     assert!(d.menu.world.report.waiting.is_empty());
+}
+
+/// The page lies on a picture, but not where everything is as it was.
+#[test]
+fn the_choice_of_a_game_lies_on_a_picture() {
+    for (preset, ground) in [(0, "choice.dark"), (2, "choice.land")] {
+        let mut world = sample::full();
+        world.preset = preset;
+        let mut d = desk(world);
+        d.show("games");
+        assert_eq!(wusel_menu::choice::ground(&d.menu.shown()), ground);
+        assert_eq!(wusel_ui::skin::Skin::backdrop(&*desk::skin("paper"), &d.menu.shown()), wusel_ui::skin::Backdrop::Picture(ground.into()));
+    }
+}
+
+/// Where one chooses the game each has a sign of ours; with the option those that are here have
+/// their own name from their files.
+#[test]
+fn every_game_has_a_sign() {
+    for own in [false, true] {
+        let mut world = sample::full();
+        let mut o = world.options[0].clone();
+        (o.key, o.value) = ("game_logos".into(), own.into());
+        world.options.push(o);
+        let mut d = desk(world);
+        d.show("games");
+        let page = d.menu.shown();
+        let Some(Body::Items(all)) = page.part("main") else { panic!() };
+        assert!(all.items.len() > 2);
+        for i in all.items.iter() {
+            match d.menu.picture(i.pic.expect("a picture")) {
+                Some(Picture::Sign(t, here)) => assert!(here == d.menu.world.installed(&t) && !(own && here), "{t}"),
+                Some(Picture::Game(t)) => assert!(own && d.menu.world.installed(&t), "{t}"),
+                other => panic!("{other:?}"),
+            }
+        }
+    }
 }

@@ -59,6 +59,8 @@ pub struct ScriptUi {
     pub unread: Option<Pos>,
     /// Tutorial window lines (main text, second line).
     pub tutorial: [String; 2],
+    /// … and what the game calls these texts.
+    pub tutorial_names: [String; 2],
     /// Clock: `Some(0)` elapsed time, `Some(s)` countdown to game second s.
     pub clock: Option<i32>,
     /// Not now, although the settings want one all the time.
@@ -628,11 +630,8 @@ impl Ui {
             // this text or press the space bar") advances
             if self.script.tutorial_game {
                 let r = self.tutorial_rect();
-                return Some(if y < r[1] + 68.0 * self.lesson_letters() {
-                    UiEvent::TutorialReset
-                } else {
-                    UiEvent::TutorialNext
-                });
+                let below = y >= r[1] + 68.0 * self.lesson_letters();
+                return Some(if self.script.taps_on(below) { UiEvent::TutorialNext } else { UiEvent::TutorialReset });
             }
             return Some(UiEvent::Clicked);
         }
@@ -880,7 +879,7 @@ impl Ui {
             // (a finger that is gone points at nothing)
             let mouse = !self.touch;
             let over = |y0: f32, h: f32| mouse && px >= r[0] + 1.0 && px < r[0] + r[2] && py >= y0 && py < y0 + h;
-            for (i, t) in self.script.tutorial.clone().iter().enumerate() {
+            for (i, t) in [0, 1].map(|i| self.script.lesson_line(i)).iter().enumerate() {
                 let (y0, h, font) = if i == 0 { (r[1], 68.0 * k, 11) } else { (r[1] + 68.0 * k, 30.0 * k, 14) };
                 let font = if over(y0, h) { 13 } else { font };
                 let lh = crate::text::TextRenderer::line_height(font) * k;
@@ -944,6 +943,46 @@ impl Ui {
     }
 }
 
+impl ScriptUi {
+    /// The window of a lesson was pressed, on its second line (`below`) or the text above it. A finger
+    /// goes on wherever it is while the second line only says so.
+    fn taps_on(&self, below: bool) -> bool {
+        below || self.finger > 0.0 && ["TUT_NEXT", "TUT_01_SPACE_NEXT"].contains(&&*self.tutorial_names[1])
+    }
+
+    /// A line of a lesson's window: what the game says, or for a finger what it has to do where the
+    /// game speaks of the mouse and of keys.
+    fn lesson_line(&self, i: usize) -> String {
+        let own = if self.finger > 0.0 && !self.tutorial[i].is_empty() { for_fingers(&self.tutorial_names[i]) } else { None };
+        own.unwrap_or_else(|| self.tutorial[i].clone())
+    }
+}
+
+/// The texts of the lessons that speak of mouse and keyboard, for whoever has none.
+fn for_fingers(name: &str) -> Option<String> {
+    Some(match name {
+        "TUT_01_002_R" => tr!("lesson-lost"),
+        "TUT_01_004_R" => tr!("lesson-leave"),
+        "TUT_01_005_R" => tr!("lesson-move"),
+        "TUT_01_006_N" => tr!("lesson-zoom"),
+        "TUT_01_006_R" => tr!("lesson-practise"),
+        "TUT_01_009_N" => tr!("lesson-woodcutter"),
+        "TUT_01_013_N" => tr!("lesson-sawmill"),
+        "TUT_01_SPACE_NEXT" => tr!("lesson-next"),
+        "TUT_02_011_R" => tr!("lesson-box"),
+        "TUT_02_011_N" => tr!("lesson-box-end"),
+        "TUT_02_012_R" => tr!("lesson-send"),
+        "TUT_04_005_N" => tr!("lesson-geologists"),
+        "TUT_04_007_R" => tr!("lesson-signs"),
+        "TUT_05_012_R" => tr!("lesson-pioneers"),
+        "TUT_06_012_R" => tr!("lesson-colony"),
+        "TUT_07_014_R" => tr!("lesson-spell"),
+        "TUT_08_005_R" => tr!("lesson-tower"),
+        "TUT_11_004_R" => tr!("lesson-gardeners"),
+        _ => return None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -985,6 +1024,49 @@ mod tests {
             let k = letters_for(200.0, screen);
             assert!(k == 1.0 || (screen as f32 - 209.0) / k >= LESSON_LEAST - 0.01, "{screen}: {k}");
         }
+    }
+
+    /// A tap on the text goes on where the line below says so, and begins a task again. The mouse has
+    /// two places for that, as in the original.
+    #[test]
+    fn a_finger_goes_on_wherever_it_is() {
+        let window = |finger, below: &str| ScriptUi { finger, tutorial_names: ["TUT_01_002_R".into(), below.into()], tutorial: ["a".into(), "b".into()], ..Default::default() };
+        for (finger, below, above) in [(40.0, "TUT_NEXT", true), (40.0, "TUT_01_SPACE_NEXT", true), (40.0, "TUT_01_009_N", false), (40.0, "TUT_END", false), (0.0, "TUT_NEXT", false)] {
+            let w = window(finger, below);
+            assert_eq!((w.taps_on(false), w.taps_on(true)), (above, true), "{finger} {below}");
+        }
+        // what the game says stays for a mouse, and an empty line stays empty
+        assert_eq!([window(0.0, "").lesson_line(0), window(0.0, "TUT_01_SPACE_NEXT").lesson_line(1)], ["a", "b"]);
+        assert_ne!(window(40.0, "").lesson_line(0), "a");
+        assert_eq!(ScriptUi { finger: 40.0, tutorial_names: ["TUT_01_002_R".into(), String::new()], ..Default::default() }.lesson_line(0), "");
+    }
+
+    /// No lesson tells a finger of mouse buttons, and what it tells instead has room on a phone (with
+    /// the installed game only).
+    #[test]
+    fn lessons_do_not_speak_of_the_mouse_on_a_phone() {
+        let Some(dir) = wusel_formats::install::find() else { return };
+        let rules = wusel_game::rules::Rules::load(&dir, false).unwrap();
+        let ui = Ui::new(&dir, 0, rules.names()).unwrap();
+        let texts = ui.texts.as_ref().unwrap();
+        let mut told = 0;
+        for lesson in 1..=12 {
+            for step in 0..40 {
+                for kind in ["R", "N"] {
+                    let name = format!("TUT_{lesson:02}_{step:03}_{kind}");
+                    let Some(t) = texts.by_name(&name).map(str::to_lowercase) else { continue };
+                    let mouse = ["mouse", "right-click", "left-click", "space bar", "f12", "maustaste", "mausklick", "leertaste"].iter().any(|w| t.contains(w));
+                    if let Some(own) = for_fingers(&name) {
+                        assert!(own.chars().count() < 200, "{name}");
+                        told += 1;
+                    } else if mouse {
+                        // (these say "select it", with the mouse only in brackets)
+                        assert!(["TUT_04_020_N", "TUT_05_008_R", "TUT_06_004_R"].contains(&&*name), "{name}: {t}");
+                    }
+                }
+            }
+        }
+        assert!(told >= 17, "{told}");
     }
 
     /// Wherever a lesson puts its arrow there is a button, also below a larger map (with the

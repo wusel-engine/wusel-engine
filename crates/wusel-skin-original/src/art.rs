@@ -482,9 +482,68 @@ pub fn twice(i: &Image) -> Image {
     Image { w: i.w * 2, h: i.h * 2, rgba }
 }
 
+/// With its alpha multiplied into the colours, and back.
+fn multiplied(i: &Image) -> Vec<[f32; 4]> {
+    let of = |p: &[u8]| {
+        let a = f32::from(p[3]);
+        [f32::from(p[0]) * a / 255.0, f32::from(p[1]) * a / 255.0, f32::from(p[2]) * a / 255.0, a]
+    };
+    i.rgba.chunks_exact(4).map(of).collect()
+}
+
+/// Blurred by `by` pixels, in both directions.
+fn blurred(from: &[[f32; 4]], (w, h): (usize, usize), by: f32) -> Vec<[f32; 4]> {
+    let far = (by * 3.0).ceil() as i32;
+    let part: Vec<f32> = (-far..=far).map(|d| (-(d * d) as f32 / (2.0 * by * by)).exp()).collect();
+    let all: f32 = part.iter().sum();
+    let mix = |line: &dyn Fn(usize) -> [f32; 4], n: usize, most: usize| {
+        let mut out = [0.0f32; 4];
+        for (d, k) in (-far..=far).zip(&part) {
+            let p = line((n as i32 + d).clamp(0, most as i32 - 1) as usize);
+            out.iter_mut().zip(p).for_each(|(o, v)| *o += v * k / all);
+        }
+        out
+    };
+    let across: Vec<[f32; 4]> = (0..w * h).map(|n| mix(&|x| from[n / w * w + x], n % w, w)).collect();
+    (0..w * h).map(|n| mix(&|y| across[y * w + n % w], n / w, h)).collect()
+}
+
+/// For a small picture that was made larger: without the steps of its pixels, and with contours that
+/// are clear again. `by`: how large a step is; `clear`: how much of the contours comes back; `edge`:
+/// how much steeper what is transparent ends (1: as it is).
+pub fn soft(i: &Image, by: f32, clear: f32, edge: f32) -> Image {
+    if i.w == 0 || i.h == 0 {
+        return i.clone();
+    }
+    let size = (i.w as usize, i.h as usize);
+    let even = blurred(&multiplied(i), size, by);
+    let wide = blurred(&even, size, by * 1.8);
+    let mut rgba = Vec::with_capacity(i.rgba.len());
+    for (e, w) in even.iter().zip(&wide) {
+        let p: [f32; 4] = std::array::from_fn(|k| (e[k] + (e[k] - w[k]) * clear).clamp(0.0, 255.0));
+        let seen = p[3].max(0.01);
+        rgba.extend([p[0], p[1], p[2]].map(|v| (v * 255.0 / seen).round().clamp(0.0, 255.0) as u8));
+        rgba.push(((p[3] - 127.5) * edge + 127.5).round().clamp(0.0, 255.0) as u8);
+    }
+    Image { w: i.w, h: i.h, rgba }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn steps_go_and_what_is_even_stays() {
+        let even = soft(&plain(20, 12, [10, 200, 30, 255]), 2.0, 1.0, 2.0);
+        assert!(even.rgba.chunks_exact(4).all(|p| p == [10, 200, 30, 255]));
+        // half of it is empty: what is seen keeps its colour, and the edge its place
+        let mut half = empty(20, 12);
+        put(&mut half, &plain(10, 12, [10, 200, 30, 255]), (0, 0));
+        let half = soft(&half, 1.0, 0.0, 1.0);
+        assert!(pixel(&half, 9, 6)[3] > 128 && pixel(&half, 10, 6)[3] < 128 && pixel(&half, 18, 6)[3] == 0);
+        assert!(pixel(&half, 10, 6)[1].abs_diff(200) <= 2);
+        assert_eq!(soft(&empty(0, 3), 1.0, 1.0, 1.0).rgba.len(), 0);
+    }
 
     fn plain(w: u32, h: u32, c: [u8; 4]) -> Image {
         Image { w, h, rgba: c.repeat((w * h) as usize) }

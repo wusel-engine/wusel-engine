@@ -90,6 +90,12 @@ pub trait Skin {
         None
     }
 
+    /// Something in the picture behind a page of the usual arrangement, below everything that is on
+    /// the page.
+    fn below(&self, _page: &Page, _room: &Room) -> Option<Node> {
+        None
+    }
+
     fn backdrop(&self, _page: &Page) -> Backdrop {
         let b = &self.theme().backdrop;
         if b.is_empty() { Backdrop::Live } else { Backdrop::Picture(b.clone()) }
@@ -391,6 +397,14 @@ fn menu(page: &Page, room: &Room, theme: &Theme) -> Node {
         layers.push(column(foot).plate(Plate::Bubble).anchor(1.0, 1.0));
     }
     stack(layers).fill().pad(40.0, 16.0)
+}
+
+/// The last `lines` lines of a chat, if anybody has said something: each begins with a name in bold.
+pub fn said(b: &Body, lines: usize) -> Option<String> {
+    let Body::Story { text, .. } = b else { return None };
+    let mut last: Vec<&str> = text.lines().rev().take_while(|l| l.starts_with('*')).take(lines).collect();
+    last.reverse();
+    (!last.is_empty()).then(|| last.join("\n"))
 }
 
 pub fn part(b: &Body, room: &Room) -> Node {

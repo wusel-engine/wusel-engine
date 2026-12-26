@@ -95,6 +95,11 @@ fn board(i: &Item, l: &Layout, finger: f32, large: bool) -> Node {
     column(vec![b, posts]).gap(0.0)
 }
 
+/// Only a painting on the easel, for a page that hides what else is to be had here.
+pub fn easel(scene: &Rc<Scene>, room: &Room) -> Option<Node> {
+    Some(on_scene(scene, scene.choose(room)?, vec![(id("continue").at(1), full("village.painting"))]))
+}
+
 /// `None`: no layout suits this window, or something on the page is unknown.
 pub fn arrange(scene: &Rc<Scene>, page: &Page, room: &Room) -> Option<Node> {
     let n = scene.choose(room)?;

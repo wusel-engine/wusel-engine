@@ -44,6 +44,16 @@ impl Scroll {
         self.speed = (0.0, 0.0);
     }
 
+    /// The lower end stays in sight while something comes there, unless somebody has moved away from it.
+    /// `before`: how far down it was at the last time, nothing at the first. `most`: how far it is now.
+    pub fn keep_end(&mut self, before: Option<f32>, most: f32) {
+        match before {
+            None => (self.at.1, self.to.1) = (most, most),
+            Some(b) if self.to.1 >= b - 1.0 => self.to.1 = most,
+            _ => {}
+        }
+    }
+
     /// Show `r`, a part of the whole, with `rim` around it if possible.
     pub fn show(&mut self, r: Rect, view: Rect, rim: f32) {
         let one = |to: f32, from: f32, len: f32, room: f32| {
@@ -82,6 +92,19 @@ mod tests {
 
     const VIEW: Rect = Rect::new(0.0, 0.0, 100.0, 300.0);
     const ALL: (f32, f32) = (100.0, 5000.0);
+
+    #[test]
+    fn what_was_said_last_stays_in_sight() {
+        let mut s = Scroll::default();
+        s.keep_end(None, 300.0);
+        assert_eq!((s.at.1, s.to.1), (300.0, 300.0));
+        s.keep_end(Some(300.0), 340.0);
+        assert_eq!((s.at.1, s.to.1), (300.0, 340.0));
+        // whoever reads further up is left there
+        s.push(0.0, -100.0);
+        s.keep_end(Some(340.0), 380.0);
+        assert_eq!(s.to.1, 240.0);
+    }
 
     #[test]
     fn it_follows_and_comes_to_rest() {

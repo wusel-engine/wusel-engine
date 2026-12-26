@@ -8,6 +8,7 @@
 //! and the most important button stay; everything else is behind one button
 //! ([`behind`]`("*")`).
 
+pub mod front;
 mod journey;
 
 use crate::{
@@ -67,7 +68,13 @@ impl Skin for Usual {
         }
         Some(match &*page.kind {
             "files" => crate::first::arrange(page, room, &*self.0),
-            _ => arrange(page, room, self.theme()),
+            _ => {
+                let n = arrange(page, room, self.theme());
+                match self.0.below(page, room) {
+                    Some(below) => stack(vec![below, n]).fill(),
+                    None => n,
+                }
+            }
         })
     }
 
@@ -76,7 +83,7 @@ impl Skin for Usual {
             return Backdrop::Clear;
         }
         if &*page.kind == choice::KIND {
-            return Backdrop::Picture(choice::theme().backdrop.clone());
+            return Backdrop::Picture(choice::ground(page).into());
         }
         self.0.backdrop(page)
     }
@@ -122,7 +129,7 @@ impl Skin for Usual {
     }
 
     fn files(&self) -> Vec<(String, wusel_ui::files::Bytes)> {
-        self.0.files()
+        self.0.files().into_iter().chain(choice::files()).collect()
     }
 
     fn first(&self, page: &Page, room: &Room) -> Vec<String> {
@@ -499,6 +506,7 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Node {
 fn arranged(page: &Page, room: &Room, theme: &Theme, apart: Option<&mut Option<Node>>) -> Node {
     match &*page.kind {
         "choose" | "seat" | "message" | "behind" => return sheet(page, room),
+        "start" if page.is_plain() => return front::arrange(page, room, theme, None),
         "start" => return start(page, room, theme),
         "land" | "choosing" => return crate::land::arrange(page, room, theme),
         _ => {}
@@ -953,11 +961,12 @@ fn lobby(page: &Page, parts: &mut Parts, room: &Room) -> Vec<Node> {
     }
     match (parts.take("chat"), parts.take("say")) {
         (Some(c), say) if !low => {
-            left.push(scroll(page.id.at(4), aside(c, room, low)).height(Len::Units(170.0)));
+            left.push(scroll(page.id.at(4), aside(c, room, low)).at_end().height(Len::Units(170.0)));
             left.extend(say.map(|s| skin::part(&s.body, room)));
         }
-        // one line of it, and all in a sheet
+        // what was said last, and all in a sheet
         (Some(c), say) => {
+            left.extend(skin::said(&c.body, 2).map(|t| rich(&t).lines(2)));
             let mut kids = vec![opens("chat", &c.body).wide()];
             kids.extend(say.map(|s| skin::part(&s.body, room).wide()));
             left.push(row(kids));
@@ -1149,6 +1158,24 @@ fn saving(page: &Page, room: &Room) -> Node {
     column(vec![window]).align(Align::Center, Align::Center).fill()
 }
 
+/// What explains the games: with a sign and a few words each, in two columns that are read downwards,
+/// or in one where it is narrow. What is small stands below them, side by side.
+fn ways(l: &Items, width: f32) -> Node {
+    let (small, large): (Vec<&Item>, Vec<&Item>) = l.items.iter().partition(|i| i.rank == Rank::Small);
+    let one = |i: &Item| {
+        let words = column(vec![label(&i.name).lines(2), note(&i.note).lines(2)]).gap(0.0).wide();
+        let kids = mark(i).map(|s| sign(s, 36.0).own(Align::Center)).into_iter().chain([words.own(Align::Center)]).collect();
+        held(i, press(i.id, row(kids).gap(16.0))).plate(Plate::Button).help(&i.help)
+    };
+    let (columns, half) = if width < 640.0 { (1, large.len()) } else { (2, large.len().div_ceil(2)) };
+    let beside = (0..half).flat_map(|n| [large.get(n), large.get(half + n)]).flatten().map(|i| one(i)).collect();
+    let mut kids = vec![grid(100.0, columns, beside).gap(10.0)];
+    if !small.is_empty() {
+        kids.push(turning(small.into_iter().map(|i| button(i, true)).collect()).gap(10.0));
+    }
+    column(kids).gap(16.0)
+}
+
 fn sheet(page: &Page, room: &Room) -> Node {
     let low = room.h < 700.0;
     // (the longest name decides how wide a short list is: a letter takes about 15 units, and its sign stands behind it)
@@ -1183,6 +1210,7 @@ fn sheet(page: &Page, room: &Room) -> Node {
             }
             (Body::Items(l), "main" | "list") => foot.insert(0, lines(l).height(Len::Units(high))),
             (Body::People(t), _) => kids.push(skin::people(t).height(Len::Fit)),
+            (Body::Items(l), "support") => kids.push(ways(l, width)),
             (Body::Explain(_), _) if low => {}
             (Body::Explain(_), _) => foot.push(skin::part(&p.body, room)),
             // the question itself
@@ -1201,7 +1229,9 @@ fn sheet(page: &Page, room: &Room) -> Node {
         }
     }
     if !kids.is_empty() {
-        out.push(scroll(page.id.at(2), column(kids).gap(14.0)).height(Len::Fit).most(0.0, high));
+        let mut all = scroll(page.id.at(2), column(kids).gap(14.0)).height(Len::Fit).most(0.0, high);
+        all.ends = page.part("chat").is_some();
+        out.push(all);
     }
     out.extend(foot);
     column(out).gap(if low { 10.0 } else { 18.0 }).width(Len::Units(width))

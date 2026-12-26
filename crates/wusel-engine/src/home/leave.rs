@@ -2,14 +2,19 @@
 
 //! The way to the pages, from a match or when the program starts. What they show is
 //! read and drawn in a thread, which takes seconds on a phone; whoever waits sees at
-//! once that it worked, and the window goes on to answer the system.
+//! once that it worked, and the window goes on to answer the system. It is never black: the last
+//! picture of the match stays behind the text and then behind the pages, darkened, until there is
+//! something else; the program begins with a blurred picture of its menu, and a menu with a match
+//! behind it has a blurred one of some land until that match is there.
 
 use super::{Home, Prepared, window};
+use crate::gpu::Gpu;
 use crate::menu::LaunchIntent;
 use crate::notice::Notice;
 use crate::screens::Waiting;
 use crate::split::{Beside, View};
-use crate::{Running, launch, scene::Scene, table};
+use crate::upscale::Upscale;
+use crate::{Running, launch, options, scene::Scene, table};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 use winit::event::WindowEvent;
@@ -48,6 +53,54 @@ pub struct Leaving {
     stepped: Instant,
 }
 
+/// What lies over the last picture of a match, and over that of the menu to come.
+pub(super) const DARKER: [u8; 4] = [10, 16, 21, 140];
+const AT_FIRST: [u8; 4] = [10, 16, 21, 70];
+
+/// The match once more, without the pages that were over it.
+fn last_picture(r: &mut Running, old: &mut Old) -> Option<Upscale> {
+    r.surface.as_ref()?;
+    let mut picture = Upscale::new(&r.gpu, r.format);
+    let view = picture.target(&r.gpu, (r.config.width, r.config.height));
+    // (it is drawn where it was)
+    let swap = |r: &mut Running, old: &mut Old| {
+        std::mem::swap(&mut r.table, &mut old.table);
+        std::mem::swap(&mut r.scene, &mut old.scene);
+        std::mem::swap(&mut r.views, &mut old.views);
+        std::mem::swap(&mut r.beside, &mut old.beside);
+    };
+    swap(r, old);
+    let there = r.table.is_some() || r.scene.is_some();
+    if there {
+        crate::draw_match(r, &view);
+    }
+    swap(r, old);
+    there.then_some(picture)
+}
+
+/// The first page of our menu from far away, for the start.
+fn first_picture(r: &Running) -> Option<Upscale> {
+    if crate::setup::wanted() {
+        return None;
+    }
+    let size = (r.config.width, r.config.height);
+    if options::value("menu") != super::look::VILLAGE || !crate::settings::first_launch_done() {
+        return still_picture(&r.gpu, r.format, size);
+    }
+    let (w, h, rgba) = wusel_skin_village::from_afar(size, super::folders::phone())?;
+    let mut picture = Upscale::new(&r.gpu, r.format);
+    picture.show(&r.gpu, (w, h), &rgba);
+    Some(picture)
+}
+
+/// What is behind the pages until there is a match: land, blurred. `None`: nobody wants one there.
+pub(super) fn still_picture(gpu: &Gpu, format: wgpu::TextureFormat, size: (u32, u32)) -> Option<Upscale> {
+    let (w, h, rgba) = options::on("menu_match").then(|| wusel_menu::choice::from_afar(size))??;
+    let mut picture = Upscale::new(gpu, format);
+    picture.show(gpu, (w, h), &rgba);
+    Some(picture)
+}
+
 /// Leave `old`; the menu opens as soon as it is ready.
 pub(crate) fn begin(r: &mut Running, mut old: Old, result: Option<launch::GameResult>, outcome: Option<Outcome>) {
     if let Some(t) = &mut old.table {
@@ -58,21 +111,25 @@ pub(crate) fn begin(r: &mut Running, mut old: Old, result: Option<launch::GameRe
     old.waiting = std::mem::take(&mut r.waiting);
     r.after = Default::default();
     super::cheating::forget(&mut r.debug);
-    wait(r, old, tr!("leaving-match"), To::Back(result, outcome));
+    let last = last_picture(r, &mut old).map(|p| (p, DARKER));
+    wait(r, old, tr!("leaving-match"), To::Back(result, outcome), last);
 }
 
 /// The program begins: its name, until the menu is ready.
 pub(crate) fn start(r: &mut Running, intent: Option<LaunchIntent>) {
-    wait(r, Old::default(), "Wusel Engine".into(), To::Begin(intent));
+    let first = first_picture(r).map(|p| (p, AT_FIRST));
+    wait(r, Old::default(), "Wusel Engine".into(), To::Begin(intent), first);
 }
 
-fn wait(r: &mut Running, old: Old, text: String, to: To) {
+/// `behind`: what is seen behind the text, and what lies over that.
+fn wait(r: &mut Running, old: Old, text: String, to: To, behind: Option<(Upscale, [u8; 4])>) {
     // (what is drawn in the thread depends on it)
     window::measure(&r.window);
     let notice = Notice::new(&r.gpu, r.format, vec![text]);
     let mut notice = notice.inspect_err(|e| log::warn!("no notice: {e:#}")).ok();
     if let Some(n) = &mut notice {
         n.ground = super::BEHIND;
+        n.behind = behind;
     }
     let now = Instant::now();
     r.leaving = Some(Leaving { old: Some(old), notice, shown: false, seen: false, pages: None, to, since: now, stepped: now });
@@ -150,7 +207,7 @@ pub(crate) fn now(r: &mut Running, el: &ActiveEventLoop) {
 }
 
 fn finish(r: &mut Running, el: &ActiveEventLoop, pages: Option<Prepared>) {
-    let Some(l) = r.leaving.take() else { return };
+    let Some(mut l) = r.leaving.take() else { return };
     let ready = l.since.elapsed();
     r.prepared = pages;
     match l.to {
@@ -163,6 +220,9 @@ fn finish(r: &mut Running, el: &ActiveEventLoop, pages: Option<Prepared>) {
         }
         To::Back(result, outcome) => {
             crate::show_menu(r, el, result, outcome);
+            if let (Some(h), Some((picture, _))) = (r.home.as_mut(), l.notice.as_mut().and_then(|n| n.behind.take())) {
+                h.come_from(picture, DARKER);
+            }
             log::info!("back in the menu after {:?}, {ready:?} of it for what it shows", l.since.elapsed());
         }
     }

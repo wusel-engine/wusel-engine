@@ -18,7 +18,7 @@ use wusel_skin_village::Village;
 use wusel_ui::skin::{Plain, Skin};
 
 /// Its number in the option `menu`.
-const VILLAGE: i32 = 4;
+pub const VILLAGE: i32 = 4;
 
 /// Which look it is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

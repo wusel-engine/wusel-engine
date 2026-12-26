@@ -6,9 +6,9 @@
 
 use super::{
     named,
-    rest::{MANNERS, OWN_MENU},
+    shelf::is_strict,
 };
-use crate::{menu::Menu, out::Out, world::*};
+use crate::{menu::Menu, out::Out, words::plain, world::*};
 use wusel_catalog::campaigns::Kind;
 use wusel_input::action::Action;
 use wusel_match::GameId;
@@ -86,6 +86,15 @@ const TIDY: Entries = &[
     ("saves", "load-short"),
 ];
 
+/// Their signs. (A house: one learns to build. The flag is that of the report below them.)
+const SIGNS: [(&str, Sign); 5] = [
+    ("tutorial", Sign::House),
+    ("single", Sign::Person),
+    ("online", Sign::Globe),
+    ("continue", Sign::Play),
+    ("saves", Sign::Save),
+];
+
 /// The games beside each other where one chooses: the two oldest and the free one that is like them,
 /// then the others.
 const BESIDE: [GameId; 5] = [GameId::S1, GameId::S2, GameId::Wl, GameId::S3, GameId::S4];
@@ -112,23 +121,8 @@ impl Menu {
         self.world.only.into_iter().chain(self.world.home).chain(BESIDE).find(here)
     }
 
-    /// Whose interface, one of `MANNERS`: ours, until somebody answers. `None`: nobody is asked.
-    fn whose(&self) -> Option<usize> {
-        self.manner().map(|_| self.at.manner.unwrap_or(MANNERS.len() - 1))
-    }
-
-    /// Beside the games at the first start: whose interface, and what the program may do by itself.
+    /// Below the games at the first start: only what the program may do by itself, one step further.
     fn first_questions(&self, mut p: Page) -> Page {
-        if let Some(at) = self.whose() {
-            let item = |name: &str| Item {
-                note: self.t(&format!("{name}-note")).into(),
-                help: self.t(&format!("{name}-desc")).into(),
-                ..Item::new(self.id(name), &self.t(&format!("{name}-short")))
-            };
-            // (from ours to the oldest)
-            let all: Vec<Item> = MANNERS.iter().rev().map(|m| item(m.0)).collect();
-            p = p.with("manner", Body::Items(Items { chosen: Some(all.len() - 1 - at), ..Items::new("manners", all) }));
-        }
         let of = |k: &String| self.world.options.iter().find(|o| o.key == *k);
         let rules: Vec<Entry> = self.world.welcome.iter().filter_map(of).map(|o| self.option_entry(o, self.option_value(o))).collect();
         if !rules.is_empty() {
@@ -139,24 +133,21 @@ impl Menu {
         p
     }
 
-    /// The first start is over with the choice of a game.
+    /// The first start is over with the choice of a game: its own menu follows. Whoever wants one for
+    /// all games finds it among the options.
     fn begin_with(&mut self, ui: &mut Ui, g: GameId) {
-        let whose = self.whose();
         self.world.home = Some(g);
         self.out(Out::Original(g));
-        let own = whose.map_or(self.world.only.is_some(), |w| w + 1 < MANNERS.len());
+        // (what somebody has made their own, or somebody else decides, stays)
+        let free = self.world.preset_fixed.is_none() && self.world.presets.get(self.world.preset).is_some_and(|p| p.built_in);
+        let own = free || self.world.only.is_some();
         self.world.only = own.then_some(g);
+        if free {
+            self.set_option(ui, "menu", 0);
+        }
         if !own {
             // (all games are there: the lists begin with this one)
             (self.at.campaigns.game, self.at.maps.list.game) = (tag(g).into(), tag(g).into());
-        }
-        // (who is content with what there is keeps it)
-        let old = self.world.presets.get(self.world.preset).is_some_and(|p| p.base == 0);
-        self.at.manner = whose.filter(|w| (*w == 0) != old);
-        self.use_manner();
-        if whose.is_some_and(|w| MANNERS[w].0 == OWN_MENU) {
-            // the menu of the game, with everything else as in Modern
-            self.set_option(ui, "menu", 0);
         }
         self.guests_changed();
         self.world.first = false;
@@ -167,13 +158,14 @@ impl Menu {
 
     pub(crate) fn games_page(&self) -> Page {
         let (asks, home) = (self.asks(), self.at_home());
+        let own = self.switched("game_logos") == Some(true);
         let make = |g: &GameId| {
             let t = tag(*g);
             let there = self.world.installed(t);
             let item = Item {
                 badge: badge(t).into(),
-                // (made from its files)
-                pic: self.pic(Picture::Game(t.into())).filter(|_| there),
+                // (its own name is made from its files; whatever has none gets a sign of ours)
+                pic: if own && there { self.pic(Picture::Game(t.into())) } else { None }.or_else(|| self.pic(Picture::Sign(t.into(), there))),
                 first: home == Some(*g),
                 ..Item::new(self.id(&format!("look:{t}")), &self.t(&format!("game-{t}")))
             };
@@ -191,6 +183,10 @@ impl Menu {
         let mut p = Page::new("games", "games", &self.t("games"))
             .note(&self.t(if asks { "games-first" } else { "games-text" }))
             .with("main", Body::Items(Items { chosen, ..Items::new("game-list", items) }));
+        // (who wants everything as it was gets no picture of ours either)
+        if !self.world.presets.get(self.world.preset).is_some_and(is_strict) {
+            p = crate::choice::on_land(p);
+        }
         if asks {
             return self.first_questions(p).with("help", Body::Explain(2)).hint(Action::Confirm, &self.t("hint-choose"));
         }
@@ -228,10 +224,6 @@ impl Menu {
         }
         if name == "extra" && e.what == What::Press {
             return self.out(Out::Extra);
-        }
-        if let Some(n) = MANNERS.iter().position(|m| m.0 == name).filter(|_| self.asks() && e.what == What::Press) {
-            self.at.manner = Some(n);
-            return self.refresh(ui);
         }
         if self.follow(ui, e, name) {
             return;
@@ -321,18 +313,8 @@ impl Menu {
         let (w, can, tidy) = (&self.world, &self.world.can, self.tidy());
         let entry = |t: &str, word: &str| Item { rank: Rank::Normal, ..self.small(t, word, None) };
         if self.at.single && !alone(g, tidy).is_empty() {
-            let mut all: Vec<Item> = alone(g, tidy).iter().flat_map(|e| self.start_entry(g, *e)).collect();
-            if let Some(i) = all.first_mut() {
-                i.first = true;
-            }
-            if tidy {
-                let alone = w.people.len() < 2 && !w.together();
-                let ways = [("people", alone, Sign::Person), ("honours", !w.honours.is_empty(), Sign::Star), ("minds", can.minds, Sign::Computer)];
-                all.extend(ways.into_iter().filter(|x| x.1).map(|(name, _, sign)| self.small(name, name, Some(sign))));
-            }
-            all.push(Item { rank: Rank::Normal, ..self.small("back", "back", Some(Sign::Left)) });
-            let p = Page::new("start", "start", &self.t("original-alone")).with("main", Body::Items(Items::new("start-single", all)));
-            return p.with("help", Body::Explain(2)).hint(Action::Confirm, &self.t("hint-choose"));
+            let all = alone(g, tidy).iter().flat_map(|e| self.start_entry(g, *e)).collect();
+            return self.single(all, tidy, w.people.len() < 2 && !w.together());
         }
         if tidy {
             return self.start_tidy(g);
@@ -400,16 +382,8 @@ impl Menu {
     fn start_tidy(&self, g: GameId) -> Page {
         let (w, can) = (&self.world, &self.world.can);
         let mut main: Vec<Item> = TIDY.iter().flat_map(|e| self.start_entry(g, *e)).collect();
-        let signs = [
-            // (a house: one learns to build. The flag is that of the report below)
-            ("tutorial", Sign::House),
-            ("single", Sign::Person),
-            ("online", Sign::Globe),
-            ("continue", Sign::Play),
-            ("saves", Sign::Save),
-        ];
         for i in &mut main {
-            i.sign = signs.iter().find(|s| i.id == self.id(s.0)).map(|s| s.1);
+            i.sign = SIGNS.iter().find(|s| i.id == self.id(s.0)).map(|s| s.1);
         }
         let place = |name: &str| main.iter().position(|i| i.id == self.id(name));
         // whoever has played goes on; whoever has not begins with the lessons
@@ -449,22 +423,105 @@ impl Menu {
         if let Some(n) = news.or_else(|| (!w.version.is_empty()).then(this)) {
             p = p.with("news", self.small_items("start-news", vec![n]));
         }
-        // everything that explains the game, and whose work it is
-        let mut support = self.start_entry(g, ("manual", "manual"));
-        support.push(self.small("controls", "controls", None));
-        if !w.have().is_empty() {
-            support.push(self.small("chains", "chains", None));
+        let film = w.games.iter().any(|x| x.tag == tag(g) && x.intro);
+        self.explained(p, self.start_entry(g, ("manual", "manual")), film)
+    }
+
+    /// The same for all games together, in the look whose first page is a painted place: whoever wants
+    /// it plain ([`Menu::wants_plain`]) has the entries of a game's menu there.
+    pub(crate) fn start_plain(&self) -> Page {
+        let (w, can) = (&self.world, &self.world.can);
+        let of = |name: &str, word: &str| Item { rank: Rank::Normal, ..self.small(name, word, SIGNS.iter().find(|s| s.0 == name).map(|s| s.1)) };
+        let alone = w.people.len() < 2 && !w.together() && !self.keeps_places();
+        if self.at.single {
+            let here = |name: &str| name != "generator" || can.generator && !self.games_with_maps().is_empty();
+            let ways = [("campaigns", "campaigns"), ("maps", "original-maps"), ("generator", "generator")];
+            return self.single(ways.into_iter().filter(|x| here(x.0)).map(|x| of(x.0, x.1)).collect(), true, alone);
         }
-        if self.has_book() {
-            support.push(self.small("book", "book", None));
+        let mut main = Vec::new();
+        if let Some(last) = &w.last {
+            main.push(Item { note: Menu::line(&[&last.title, &last.note]).into(), pic: self.last_picture(), ..of("continue", "continue") });
         }
-        if w.games.iter().any(|x| x.tag == tag(g) && x.intro) {
-            support.push(self.small("intro", "intro", None));
+        if w.have().is_empty() {
+            // nothing can be played before
+            let (note, help) = (self.t("files-missing"), plain(&self.t("files-how")));
+            main.push(Item { note: note.into(), help: help.into(), sign: Some(Sign::Search), ..of("files", "files") });
         }
-        support.push(self.small("news", "news", None));
-        support.push(Item { sign: None, ..self.discord() });
-        support.push(self.small("credits", "credits", None));
-        let support = support.into_iter().map(|i| Item { rank: Rank::Small, ..i }).collect();
+        if !self.all_lessons().is_empty() {
+            let note = if w.last.is_none() { self.t("tutorial-new") } else { String::new() };
+            main.push(Item { note: note.into(), ..of("tutorial", "lessons") });
+        }
+        main.push(of("single", "original-alone"));
+        if can.lan || can.public || can.code {
+            main.push(of("online", "original-multi"));
+        }
+        main.push(of("saves", "load-short"));
+        if let Some(i) = main.first_mut() {
+            i.first = true;
+        }
+        main.push(self.small("behind:support", "support", Some(Sign::Ask)));
+        main.push(self.small("options", "options", Some(Sign::Gear)));
+        if can.editor {
+            main.push(self.small("editor", "editor-short", Some(Sign::Brush)));
+        }
+        let more = self.seldom();
+        let names: Vec<&str> = more.iter().map(|i| &*i.name).collect();
+        main.push(Item { help: names.join(" · ").into(), ..self.small("extras", "extras", Some(Sign::Menu)) });
+        if can.quit {
+            main.push(Item { rank: Rank::Normal, ..self.small("quit", "quit", Some(Sign::Cross)) });
+        }
+        let mut p = Page::new("start", "start", &self.t("name")).with("main", Body::Items(Items::new("start-main", main)));
+        if !alone {
+            p = p.with("people", Body::Party(self.party()));
+        }
+        if let Some(n) = self.start_news() {
+            let rank = if w.is_new() { Rank::Main } else { Rank::Small };
+            p = p.with("news", self.small_items("start-news", vec![Item { rank, ..n }]));
+        }
+        self.explained(p, Vec::new(), false)
+    }
+
+    /// The first page of all games is a list of entries like that of one game.
+    pub(crate) fn wants_plain(&self) -> bool {
+        self.switched("front_page") == Some(false)
+    }
+
+    /// What is behind "Single player", and the way back. `few`: with what else is about playing alone.
+    fn single(&self, mut all: Vec<Item>, few: bool, alone: bool) -> Page {
+        let w = &self.world;
+        if let Some(i) = all.first_mut() {
+            i.first = true;
+        }
+        if few {
+            let ways = [("people", alone, Sign::Person), ("honours", !w.honours.is_empty(), Sign::Star), ("minds", w.can.minds, Sign::Computer)];
+            all.extend(ways.into_iter().filter(|x| x.1).map(|(name, _, sign)| self.small(name, name, Some(sign))));
+        }
+        all.push(Item { rank: Rank::Normal, ..self.small("back", "back", Some(Sign::Left)) });
+        let p = Page::new("start", "start", &self.t("original-alone")).with("main", Body::Items(Items::new("start-single", all)));
+        p.with("help", Body::Explain(2)).hint(Action::Confirm, &self.t("hint-choose"))
+    }
+
+    /// With everything that explains the games behind one button: how to play, then what is new and
+    /// whom to talk to. `last`, a film and whose work it is stand small below.
+    fn explained(&self, p: Page, last: Vec<Item>, film: bool) -> Page {
+        let have = !self.world.have().is_empty();
+        let ways = [
+            ("book", "book", Sign::Ask, self.has_book()),
+            ("controls", "controls", Sign::Keyboard, true),
+            ("chains", "chains", Sign::Leads, have),
+            ("report", "report-open", Sign::Flag, true),
+            ("news", "news", Sign::Star, true),
+            ("discord", "discord", Sign::Talk, true),
+        ];
+        let way = |(name, word, sign, _): (&str, &str, Sign, bool)| {
+            let note = self.t(&format!("support-{name}")).into();
+            let help = self.known(&format!("{name}-help"), &[]).unwrap_or_default().into();
+            Item { rank: Rank::Normal, note, help, ..self.small(name, word, Some(sign)) }
+        };
+        let mut support: Vec<Item> = ways.into_iter().filter(|w| w.3).map(way).collect();
+        support.extend(last.into_iter().map(|i| Item { rank: Rank::Small, ..i }));
+        support.extend(film.then(|| self.small("intro", "intro", Some(Sign::Play))));
+        support.push(self.small("credits", "credits", Some(Sign::Heart)));
         p.with("support", self.small_items("start-support", support)).with("help", Body::Explain(2)).hint(Action::Confirm, &self.t("hint-choose"))
     }
 
