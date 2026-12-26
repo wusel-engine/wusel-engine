@@ -135,6 +135,11 @@ impl Nameless {
     }
 }
 
+/// One tribe of a match under its rules.
+pub fn of_tribe(m: &Match, tribe: Tribe) -> Option<Known> {
+    known(vec![(tribe, wusel_chains::in_match(m, tribe))]).pop()
+}
+
 /// With the names of everything in them; all of one game.
 fn known(all: Vec<(Tribe, Option<Economy>)>) -> Vec<Known> {
     let Some(game) = all.first().map(|a| a.0.game) else { return Vec::new() };
@@ -149,12 +154,14 @@ fn known(all: Vec<(Tribe, Option<Economy>)>) -> Vec<Known> {
         };
         return all.into_iter().map(of).collect();
     }
-    let names = Arc::new(names(game, all.iter().filter_map(|a| a.1.as_ref())));
+    // (no house makes soldiers of a higher level: they are promoted)
+    let army: Vec<String> = all.iter().flat_map(|a| wusel_match::duel::soldiers(a.0)).map(|s| s.word).collect();
+    let names = Arc::new(names(game, all.iter().filter_map(|a| a.1.as_ref()), &army));
     all.into_iter().map(|(tribe, e)| Known { tribe, economy: e.map(Into::into), names: names.clone() }).collect()
 }
 
 /// Everything that has a name in an economy.
-pub(super) fn things(e: &Economy) -> impl Iterator<Item = (Subject, &str)> {
+pub(crate) fn things(e: &Economy) -> impl Iterator<Item = (Subject, &str)> {
     let made = |i: &'_ Item| match i {
         Item::Good(_) => Some(Subject::Good),
         Item::Unit(_) => Some(Subject::Unit),
@@ -171,13 +178,14 @@ pub(super) fn things(e: &Economy) -> impl Iterator<Item = (Subject, &str)> {
 }
 
 /// What the game calls everything; also `about:building:…`, a few sentences about it.
-fn names<'a>(game: GameId, all: impl Iterator<Item = &'a Economy>) -> HashMap<String, String> {
+fn names<'a>(game: GameId, all: impl Iterator<Item = &'a Economy>, army: &'a [String]) -> HashMap<String, String> {
     let mut names = match game {
         GameId::Wl => files::widelands().map(|w| of_widelands(&w.data)).unwrap_or_default(),
         _ => {
             // (the first Settlers has the same things as the second)
             let folders = files::folders(if game == GameId::S1 { GameId::S2 } else { game });
-            return numbers::names(game, all.flat_map(things), &folders, gather::language());
+            let things = all.flat_map(things).chain(army.iter().map(|w| (Subject::Unit, w.as_str())));
+            return numbers::names(game, things, &folders, gather::language());
         }
     };
     all.for_each(|e| add_own(&mut names, e));

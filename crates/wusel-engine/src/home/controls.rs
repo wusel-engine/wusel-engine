@@ -24,8 +24,8 @@ use wusel_menu::world::Control;
 
 /// Where pages listen to keys.
 const PAGES: [Context; 3] = [Context::Global, Context::Menu, Context::Text];
-/// The bar of the time is the same in all games.
-const PAST: Context = Context::Past;
+/// The bar of the time and what belongs to it is the same in all games.
+const PAST: [Context; 2] = [Context::Past, Context::Lab];
 
 /// Games with matches of their own.
 const GAMES: [GameId; 4] = [GameId::S2, GameId::S3, GameId::S4, GameId::Wl];
@@ -75,7 +75,7 @@ impl Set {
     }
 
     fn pages(changes: &Controls) -> Self {
-        Self::new("all", "keys-pages", Actions::new(), of_pages(changes), |i| PAGES.contains(&i.context) || i.context == PAST)
+        Self::new("all", "keys-pages", Actions::new(), of_pages(changes), |i| PAGES.contains(&i.context) || PAST.contains(&i.context))
     }
 
     fn s2(changes: &Controls, layout: Layout) -> Self {
@@ -202,7 +202,7 @@ impl Set {
         match info.group {
             "s3-place" => "keys-s3-place",
             "s4-place" => "keys-s4-place",
-            _ if info.context == PAST => "keys-past",
+            _ if PAST.contains(&info.context) => "keys-past",
             _ => self.group,
         }
     }

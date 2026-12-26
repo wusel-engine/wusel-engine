@@ -643,6 +643,7 @@ impl Place {
             Act::Saves { load } => self.out.push(Out::Saves { load }),
             Act::AskToLeave => self.out.push(Out::AskToLeave),
             Act::Settings => self.out.push(Out::Settings),
+            Act::TryThings => self.out.push(Out::TryThings),
             Act::Chains(house) => {
                 let player = self.seat.player.unwrap_or(0);
                 let house = house.map(|b| a.state.data.buildings[b.index()].object.name.clone());

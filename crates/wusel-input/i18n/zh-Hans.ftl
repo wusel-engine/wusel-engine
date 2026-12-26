@@ -172,6 +172,9 @@ action-past-step-back = 后退一步
 action-past-step-forward = 前进一步
 action-past-present = 回到现在
 action-past-bar = 显示时间条
+action-past-lab = 模拟
+action-lab-put = 放在这里
+action-lab-away = 收起
 
 # Map editor: pointer and view
 action-editor-pointer-up = 指针上移

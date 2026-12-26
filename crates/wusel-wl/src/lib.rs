@@ -62,6 +62,7 @@ pub mod player;
 pub mod ports;
 pub mod production;
 pub mod road;
+pub mod sandbox;
 pub mod save_layout;
 pub mod script;
 pub mod scripted;
@@ -87,6 +88,8 @@ extern crate self as wusel_wl;
 #[cfg(test)]
 #[path = "../tests/common/mod.rs"]
 mod common;
+#[cfg(test)]
+mod by_hand;
 #[cfg(test)]
 mod fights;
 #[cfg(test)]

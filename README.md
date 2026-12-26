@@ -231,6 +231,9 @@ handhelds, and environment variables that name a folder.
 - **Turn back a match** that you play alone, in every game: by a step, a minute or to any place on
   the line, and give your next order there. The other way is kept until you leave. (No achievements
   after that.)
+- **Try things out**: go on with a match as a simulation, place houses, people and goods by hand, let
+  computer players take over, and compare two ways. **Who wins?** lets two armies of your choice
+  fight up to a thousand times.
 - **Saves that keep working**: a game saved with an older version loads in every newer one.
 - **No fuss about versions**: whoever has the same rules can play together, even with different
   versions. If a match or a replay needs another one, one press fetches it.
