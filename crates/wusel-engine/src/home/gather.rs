@@ -556,15 +556,17 @@ pub fn rooms(b: &Browser, to: &mut Online) {
 
 pub fn update() -> Update {
     match updater::status() {
+        updater::Status::There(v) => Update::There(v),
+        updater::Status::Loading(v, percent) => Update::Loading(v, f32::from(percent) / 100.0),
         updater::Status::Ready(v) => Update::Ready(v),
         updater::Status::Closed(v) => Update::Closed(v),
         _ => Update::None,
     }
 }
 
-/// What every version brought, also the one that is ready to be installed.
+/// What every version brought, also the one that comes next.
 pub fn news(update: &Update) -> Vec<News> {
-    let next = if let Update::Ready(v) = update { Some(v.as_str()) } else { None };
+    let next = update.version();
     let tell = settings::changelog_on();
     let news = |r: whatsnew::Release| News { lines: whatsnew::plain(&r.text), new: r.new && tell, version: r.version, date: dates::day_of(&r.date) };
     whatsnew::all(settings::last_seen_version().as_deref(), next).into_iter().map(news).collect()

@@ -105,6 +105,7 @@ impl Menu {
         }
         let text = match &w.update {
             Update::Ready(v) if w.is_new() => self.tw("news-update", &[("version", v)]),
+            Update::There(v) if w.is_new() => self.tw("news-there", &[("version", v)]),
             Update::Closed(v) => self.tw("news-there", &[("version", v)]),
             _ if w.news.iter().any(|n| n.new) => self.tw("news-new", &[("version", &w.version)]),
             _ => return None,

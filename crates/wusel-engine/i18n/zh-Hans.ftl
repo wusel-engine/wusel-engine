@@ -238,6 +238,8 @@ update-ready-title = 更新已就绪
 update-ready = 版本 { $version } 已下载，将在下次启动游戏时安装，也可以现在安装。
 update-restart = 立即重启
 update-later = 稍后
+update-slow = 新版本下载较慢。下载会继续，下次启动时生效。
+update-failed = 新版本未能安装：{ $why }。你现在用的还是原来的版本，稍后会再试一次。
 
 ## Engine settings and presets (options.rs, settings_ui.rs)
 optcat-general = 程序
@@ -278,7 +280,12 @@ opt-controller = 游戏手柄
 opt-controller-desc = Xbox、PlayStation 和 Steam Deck 手柄可当作鼠标使用：左摇杆移动指针，A 和 B 点击，肩键缩放。
 opt-controller-more = 如果手柄造成干扰，请关闭此项。
 opt-auto-updates = 自动更新
-opt-auto-updates-desc = 启动时自动下载并安装新版本。关闭：由你手动更新。
+opt-auto-updates-desc = 自动获取新版本。关闭：由你手动更新。
+opt-auto-updates-more = “启动之前”：短暂检查新版本，下载后立即启动；没有网络时游戏照常继续。“在后台”：下次启动时生效。
+opt-updates-off = 关闭
+opt-updates-before = 启动之前
+opt-updates-beside = 在后台
+opt-updates-ask = 询问我
 opt-desktop-entry = 加入开始菜单
 opt-desktop-entry-desc = 在你的程序列表中显示 Wusel Engine 和它的图标。只在你自己的文件夹里添加一个小条目；关闭后会移除。
 opt-show-changelog = 更新后显示新内容

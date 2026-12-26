@@ -1297,11 +1297,24 @@ pub struct Credit {
 pub enum Update {
     #[default]
     None,
-    Loading(f32),
+    /// There is this version, and somebody has to say that it is to be loaded.
+    There(String),
+    /// How much of it is here (0 to 1).
+    Loading(String, f32),
     /// This version starts next time.
     Ready(String),
     /// There is this version, but nothing can be written to where the program lies.
     Closed(String),
+}
+
+impl Update {
+    /// The version that can take the place of this one.
+    pub fn version(&self) -> Option<&str> {
+        match self {
+            Update::There(v) | Update::Loading(v, _) | Update::Ready(v) => Some(v),
+            Update::None | Update::Closed(_) => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1480,7 +1493,7 @@ impl World {
 
     /// Somebody can have a new version now that was not there when they came.
     pub fn is_new(&self) -> bool {
-        self.update_came && matches!(self.update, Update::Ready(_))
+        self.update_came && matches!(self.update, Update::Ready(_) | Update::There(_))
     }
 
     pub fn installed(&self, tag: &str) -> bool {

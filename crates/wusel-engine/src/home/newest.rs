@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! A newer version of the program, as the menu shows it: before the start page (`update`) until it
+//! is here, or beside whatever somebody does. The work is the updater's.
+
+use super::Home;
+use crate::updater::{self, Status};
+use std::time::{Duration, Instant};
+
+/// Without another percent for so long, the menu opens; it goes on loading.
+const STUCK: Duration = Duration::from_secs(12);
+/// So long the full bar is seen.
+const DONE: Duration = Duration::from_millis(700);
+
+/// What the page `update` waits for.
+pub(super) struct Waiting {
+    percent: Option<u8>,
+    since: Instant,
+}
+
+impl Default for Waiting {
+    fn default() -> Self {
+        Self { percent: None, since: Instant::now() }
+    }
+}
+
+impl Home {
+    /// Every frame. True if the page has to be drawn again.
+    pub(super) fn look_update(&mut self) -> bool {
+        updater::look_again();
+        let update = super::gather::update();
+        let w = &mut self.menu.world;
+        let changed = update != w.update;
+        if changed {
+            if update.version() != w.update.version() {
+                w.news = super::gather::news(&update);
+            }
+            (w.update, w.update_came) = (update, updater::is_told());
+        }
+        if self.menu.page() == "update" {
+            self.wait_for_update();
+        } else if self.at_beginning() && self.clock - self.touched > 1.0 {
+            // (not under the hand of somebody who is about to press something)
+            self.menu.tell_update(&mut self.ui);
+        }
+        changed
+    }
+
+    fn wait_for_update(&mut self) {
+        let status = updater::status();
+        let w = &mut self.waits;
+        let percent = match &status {
+            Status::Loading(_, percent) => Some(*percent),
+            Status::Ready(_) => Some(100),
+            _ => None,
+        };
+        if percent != w.percent || w.percent.is_none() {
+            *w = Waiting { percent, ..Waiting::default() };
+        }
+        let so_long = w.since.elapsed();
+        match status {
+            Status::Loading(..) if so_long < STUCK => {}
+            Status::Ready(_) if so_long < DONE => {}
+            Status::Ready(_) => self.restart_now(),
+            Status::Loading(..) => {
+                self.past_update();
+                self.ui.notify(&tr!("update-slow"), 6.0);
+            }
+            Status::Failed(why) => {
+                self.past_update();
+                self.ui.notify(&tr!("update-failed", why = why.as_str()), 8.0);
+            }
+            _ => self.past_update(),
+        }
+    }
+
+    /// Ends the program, unless the new version cannot take its place.
+    pub(super) fn restart_now(&mut self) {
+        let why = updater::restart_now();
+        self.menu.put_off_update();
+        self.past_update();
+        if let Some(why) = why {
+            self.ui.notify(&tr!("update-failed", why = why.as_str()), 8.0);
+        }
+    }
+
+    /// From the page `update` to the one that would have been the first.
+    pub(super) fn past_update(&mut self) {
+        if self.menu.page() == "update" {
+            self.waits = Waiting::default();
+            let first = self.first_page();
+            self.open(first);
+        }
+    }
+}

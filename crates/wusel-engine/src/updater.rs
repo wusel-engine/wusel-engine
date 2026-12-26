@@ -1,10 +1,11 @@
 //! Automatic updates from the project's releases: at start (unless the
 //! player switched it off, the build leaves it out with
 //! `WUSEL_UPDATES=off`, or a platform installs updates itself) the newest
-//! release is looked up in the background; its package for this platform
-//! is downloaded, checked against the release's `SHA256SUMS` and kept until
-//! the next start, which installs it before the window opens (or now, when
-//! the player chooses "restart now" in the menu). Never during a game.
+//! release is looked up beside everything else; its package for this platform
+//! is downloaded, checked against the release's `SHA256SUMS` and installed. When that
+//! happens is up to the player (`settings::Updates`): before the menu opens, on a page that says so
+//! (`home/newest.rs`), with the next start, or when somebody has said yes. Never during a game, and
+//! never between something that was opened by a double click and what it is to show.
 //!
 //! The package for one system may come later than the release (macOS): until
 //! then the newest release that has one is taken, and the menu asks again.
@@ -31,6 +32,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 use std::time::{Duration, Instant};
+use crate::settings::Updates;
 use wusel_formats::home::{self, Lock};
 use wusel_setup::{Alone, Later};
 
@@ -53,6 +55,10 @@ pub enum Status {
     UpToDate,
     /// A newer release is there, but nothing for this system yet.
     NotYet,
+    /// There is a newer one, and nobody has said yet that it is to be loaded.
+    There(String),
+    /// It is being loaded: how many percent of it are here.
+    Loading(String, u8),
     /// Downloaded and verified: installed at the next start.
     Ready(String),
     /// A newer release is there, but nothing can be written where this program lies.
@@ -90,7 +96,35 @@ pub fn came_later() -> bool {
 
 /// Whether updates run here at all.
 pub fn enabled() -> bool {
-    on_our_own() && crate::settings::updates_on()
+    on_our_own() && crate::settings::updates() != Updates::Off
+}
+
+/// Whether a newer version that is ready is to be told aloud. (Whoever wants them with the next
+/// start does not have to hear about one that was there at this one.)
+pub fn is_told() -> bool {
+    came_later() || crate::settings::updates() != Updates::Beside
+}
+
+/// The program is about to open its menu: a newer version comes first, on a page of its own.
+pub fn comes_first() -> bool {
+    let version = match status() {
+        Status::Loading(v, _) | Status::Ready(v) => v,
+        _ => return false,
+    };
+    // (on a phone the system asks, and that once for each version)
+    let refused = cfg!(target_os = "android") && std::fs::read_to_string(dir().join("asked")).is_ok_and(|v| v == version);
+    enabled() && !refused && crate::settings::updates() == Updates::Before
+}
+
+/// So long the program waits for an answer before it goes on without one.
+const PATIENCE: Duration = Duration::from_secs(3);
+
+/// Before the menu opens: waits for the answer whether there is a newer version, but not for long.
+pub fn wait() {
+    let Some(asked) = *ASKED.lock().unwrap() else { return };
+    while crate::settings::updates() == Updates::Before && status() == Status::Checking && asked.elapsed() < PATIENCE {
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 /// Whether this program gets its releases itself: no launcher does, and it is not one that
@@ -143,18 +177,38 @@ fn own_suffix() -> Option<&'static str> {
     if home::image().is_some() { Some(IMAGE) } else { asset_suffix() }
 }
 
-fn agent() -> ureq::Agent {
-    ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(600))).build().into()
+/// So long a package may take, also where the net is slow.
+const LOADING: Duration = Duration::from_secs(60 * 60);
+/// And so long an answer.
+const ASKING: Duration = Duration::from_secs(15);
+
+fn agent(limit: Duration) -> ureq::Agent {
+    ureq::Agent::config_builder().timeout_connect(Some(ASKING)).timeout_global(Some(limit)).build().into()
+}
+
+/// Where the releases are described. `WUSEL_RELEASES=http://127.0.0.1:<port>`: on this computer, for tests.
+fn api() -> String {
+    std::env::var("WUSEL_RELEASES").ok().filter(|a| a.starts_with("http://127.0.0.1:")).unwrap_or_else(|| API.into())
 }
 
 /// A release of the project, as the releases API describes it; `None`: the newest.
 pub(crate) fn release(version: Option<&str>) -> Result<serde_json::Value> {
     let which = version.map_or("latest".to_string(), |v| format!("tags/v{v}"));
-    get_json(&format!("{API}/{REPO}/releases/{which}"))
+    get_json(&format!("{}/{REPO}/releases/{which}", api()))
+}
+
+/// The newest release and its package for this system, if it is newer than this program.
+pub(crate) fn newest() -> Result<Option<(String, Package)>> {
+    let newest = release(None)?;
+    let version = newest["tag_name"].as_str().context("no tag")?.trim_start_matches('v').to_string();
+    if !newer(&version, VERSION) {
+        return Ok(None);
+    }
+    Ok(Some((version, Package::of(&newest, asset_suffix().context("no package for this system")?)?)))
 }
 
 fn get_json(url: &str) -> Result<serde_json::Value> {
-    let mut r = agent()
+    let mut r = agent(ASKING)
         .get(url)
         .header("User-Agent", &format!("wusel-engine/{VERSION}"))
         .header("Accept", "application/vnd.github+json")
@@ -164,7 +218,7 @@ fn get_json(url: &str) -> Result<serde_json::Value> {
 
 /// `watch` hears which part of it is here, and stops it with `false`.
 fn download(url: &str, to: &Path, watch: &mut dyn FnMut(f32) -> bool) -> Result<()> {
-    let mut r = agent().get(url).header("User-Agent", &format!("wusel-engine/{VERSION}")).call()?;
+    let mut r = agent(LOADING).get(url).header("User-Agent", &format!("wusel-engine/{VERSION}")).call()?;
     let all = r.body().content_length().unwrap_or(0).max(1);
     let tmp = to.with_extension("part");
     let mut f = std::fs::File::create(&tmp)?;
@@ -248,7 +302,20 @@ pub fn start() {
     }
     set_status(Status::Checking);
     *ASKED.lock().unwrap() = Some(Instant::now());
-    let _ = std::thread::Builder::new().name("update-check".into()).spawn(|| match alone(check) {
+    look(crate::settings::updates() != Updates::Ask);
+}
+
+/// Somebody wants the version that is there.
+pub fn load_now() {
+    if let Status::There(version) = status() {
+        set_status(Status::Loading(version, 0));
+        look(true);
+    }
+}
+
+/// In a thread; the answer is the status.
+fn look(load: bool) {
+    let _ = std::thread::Builder::new().name("update-check".into()).spawn(move || match alone(|| check(load)) {
         Ok(s) => set_status(s),
         Err(e) => {
             log::info!("update check: {e:#}");
@@ -274,17 +341,21 @@ pub fn look_again() {
         return;
     }
     *ASKED.lock().unwrap() = Some(Instant::now());
-    let _ = std::thread::Builder::new().name("update-check".into()).spawn(|| match alone(check) {
+    let before = status();
+    let load = crate::settings::updates() != Updates::Ask;
+    let _ = std::thread::Builder::new().name("update-check".into()).spawn(move || match alone(|| check(load)) {
         // (another program that is running looks after it)
         Ok(Status::Idle) => {}
         Ok(s) => {
-            let before = status();
-            if matches!(s, Status::Ready(_)) && s != before {
+            if matches!(s, Status::Ready(_) | Status::There(_)) && s != before {
                 CAME_LATER.store(true, Ordering::Relaxed);
             }
             set_status(s);
         }
-        Err(e) => log::info!("update check: {e:#}"),
+        Err(e) => {
+            log::info!("update check: {e:#}");
+            set_status(before);
+        }
     });
 }
 
@@ -292,8 +363,8 @@ pub fn look_again() {
 fn is_due(now: &Status, asked: Option<Duration>) -> bool {
     match now {
         Status::NotYet => asked.is_none_or(|t| t >= AGAIN),
-        Status::UpToDate | Status::Ready(_) | Status::Closed(_) | Status::Failed(_) => asked.is_some_and(|t| t >= HOUR),
-        Status::Idle | Status::Checking => false,
+        Status::UpToDate | Status::There(_) | Status::Ready(_) | Status::Closed(_) | Status::Failed(_) => asked.is_some_and(|t| t >= HOUR),
+        Status::Idle | Status::Checking | Status::Loading(..) => false,
     }
 }
 
@@ -317,25 +388,29 @@ fn newest_with_package<'a>(newest: &'a serde_json::Value, all: &'a serde_json::V
 fn history_of(release: &serde_json::Value) -> Result<()> {
     let assets = release["assets"].as_array().context("no assets")?;
     let file = assets.iter().find(|a| a["name"].as_str() == Some(crate::whatsnew::NEXT)).context("only in English")?;
-    let mut r = agent().get(file["browser_download_url"].as_str().context("no address")?).header("User-Agent", &format!("wusel-engine/{VERSION}")).call()?;
+    let mut r = agent(ASKING).get(file["browser_download_url"].as_str().context("no address")?).header("User-Agent", &format!("wusel-engine/{VERSION}")).call()?;
     crate::whatsnew::cache_history(&r.body_mut().read_to_vec()?)
 }
 
-/// Look for a newer release, cache the notes, download and verify it.
-fn check() -> Result<Status> {
-    // the notes of recent releases (for "what's new", also offline later)
-    let all = get_json(&format!("{API}/{REPO}/releases?per_page=30")).unwrap_or_default();
-    crate::whatsnew::cache_notes(&all);
+/// Look for a newer release, and if there is one, cache the notes, download (`load`) and verify it.
+fn check(load: bool) -> Result<Status> {
     let latest = release(None)?;
     let tag = latest["tag_name"].as_str().context("no tag")?;
     if !newer(tag, VERSION) {
         return Ok(Status::UpToDate);
     }
+    // the notes of recent releases (for "what's new", also offline later)
+    let all = get_json(&format!("{}/{REPO}/releases?per_page=30", api())).unwrap_or_default();
+    crate::whatsnew::cache_notes(&all);
     let suffix = own_suffix().context("no package for this platform")?;
     let Some((from, version, package)) = newest_with_package(&latest, &all, suffix, VERSION) else {
         log::info!("update: {tag} has nothing for this system yet");
         return Ok(Status::NotYet);
     };
+    if was_tried(&version) {
+        log::warn!("update: {version} was installed a moment ago, and this is still {VERSION}");
+        return Ok(Status::NotYet);
+    }
     if let Err(e) = history_of(from) {
         log::info!("what is new in {version}: {e:#}");
     }
@@ -350,7 +425,19 @@ fn check() -> Result<Status> {
     if read_pending().as_ref() == Some(&p) && file.is_file() {
         return Ok(Status::Ready(version));
     }
-    package.fetch(&dir(), &mut |_| true)?;
+    if !load {
+        return Ok(Status::There(version));
+    }
+    set_status(Status::Loading(version.clone(), 0));
+    let mut told = 0;
+    package.fetch(&dir(), &mut |part| {
+        // (the last percent is there when it is checked)
+        let now = (part * 99.0) as u8;
+        if now != std::mem::replace(&mut told, now) {
+            set_status(Status::Loading(version.clone(), now));
+        }
+        true
+    })?;
     std::fs::write(pending_file(), serde_json::to_vec(&p)?)?;
     // an older package that was put off
     for e in std::fs::read_dir(dir())?.flatten() {
@@ -366,37 +453,51 @@ fn read_pending() -> Option<Pending> {
     serde_json::from_slice(&std::fs::read(pending_file()).ok()?).ok()
 }
 
+/// The version that was installed last: if the program is not that one although it was started
+/// again, the package is wrong, and nobody is to load it over and over.
+fn tried_file() -> PathBuf {
+    dir().join("tried")
+}
+
+fn was_tried(version: &str) -> bool {
+    let now = |f: &Path| std::fs::metadata(f).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|e| e < AGAIN));
+    std::fs::read_to_string(tried_file()).is_ok_and(|v| v == version) && now(&tried_file())
+}
+
 /// At start, before the window: install a waiting update and start the new
 /// version in place of this one. Returns only when there was nothing to do
-/// (or it failed: this version runs on).
-pub fn install_pending() {
+/// (or it failed: this version runs on). `opens`: somebody has opened something with it, which
+/// comes first.
+pub fn install_pending(opens: bool) {
     cleanup_old();
     // (one that was loaded before somebody switched them off waits, too)
-    if enabled() {
-        install_waiting();
+    if enabled() && !opens && let Err(e) = install_waiting() {
+        log::warn!("update: {e:#}");
     }
 }
 
-fn install_waiting() {
+/// Ends the program if it worked.
+fn install_waiting() -> Result<()> {
     if !on_our_own() {
-        return;
+        return Ok(());
     }
-    let Some(p) = read_pending() else { return };
+    let Some(p) = read_pending() else { return Ok(()) };
     let file = dir().join(&p.file);
     if !newer(&p.version, VERSION) || !file.is_file() {
         let _ = std::fs::remove_file(pending_file());
         let _ = std::fs::remove_file(&file);
-        return;
+        return Ok(());
     }
     if cfg!(target_os = "android") {
         // the system installer runs once the activity is up (`android_install`)
-        return;
+        return Ok(());
     }
     // (another one that is loading or installing right now: then the next start does it)
     let _lock = match home::lock(&dir().join("lock")) {
-        Lock::Taken => return,
+        Lock::Taken => bail!("another one installs it right now"),
         ours => ours,
     };
+    let _ = std::fs::write(tried_file(), &p.version);
     match install(&file) {
         Ok(exe) => {
             log::info!("update: installed {}", p.version);
@@ -406,11 +507,11 @@ fn install_waiting() {
             if let Some(folder) = home::unpacked() {
                 let _ = std::fs::remove_dir_all(folder);
             }
-            restart(&exe);
+            restart(&exe)
         }
         Err(e) => {
-            log::warn!("update: installing {} failed: {e:#}", p.version);
             let _ = std::fs::remove_file(pending_file());
+            Err(e).with_context(|| format!("installing {} failed", p.version))
         }
     }
 }
@@ -418,29 +519,32 @@ fn install_waiting() {
 /// This version once more, from the beginning.
 pub(crate) fn start_again() {
     match home::program() {
-        Ok(exe) => restart(&exe),
+        Ok(exe) => _ = restart(&exe).inspect_err(|e| log::warn!("{e:#}")),
         Err(e) => log::warn!("starting again: {e}"),
     }
 }
 
 /// Start `exe` with this run's arguments and end this process.
-fn restart(exe: &Path) {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+fn restart(exe: &Path) -> Result<()> {
     home::leave();
-    match home::command(exe).args(&args).spawn() {
-        Ok(_) => std::process::exit(0),
-        Err(e) => log::warn!("update: starting {}: {e}", exe.display()),
-    }
+    home::command(exe).args(std::env::args_os().skip(1)).spawn().with_context(|| format!("starting {}", exe.display()))?;
+    std::process::exit(0)
 }
 
 /// "Restart now" in the menu: install the waiting update and restart. On a
 /// phone the system's installer comes up in front of this version, which stays
-/// if the player says no there.
-pub fn restart_now() {
+/// if the player says no there. Elsewhere this ends the program, or it says why it does not.
+pub fn restart_now() -> Option<String> {
     #[cfg(target_os = "android")]
     android_install(true);
     #[cfg(not(target_os = "android"))]
-    install_waiting();
+    if let Err(e) = install_waiting() {
+        log::warn!("update: {e:#}");
+        let why = format!("{e:#}");
+        set_status(Status::Failed(why.clone()));
+        return Some(why);
+    }
+    None
 }
 
 /// The program's folder (macOS: the .app bundle) and the program.

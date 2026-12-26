@@ -52,7 +52,10 @@ use wusel_ui::{
     theme::Theme,
 };
 
-const SETUP: Id = id("setup");
+/// The pages on which the settlers build the program.
+fn builds(page: &Page) -> bool {
+    [id("setup"), id("update")].contains(&page.id)
+}
 
 pub struct Village {
     theme: Theme,
@@ -162,7 +165,7 @@ impl Skin for Village {
     }
 
     fn arrange(&self, page: &Page, room: &Room) -> Option<Node> {
-        if page.id == SETUP {
+        if builds(page) {
             return Some(setup::arrange(page, room));
         }
         // bars over a land that is worked on: the usual ones, in this look
@@ -189,7 +192,7 @@ impl Skin for Village {
 
     fn backdrop(&self, page: &Page) -> Backdrop {
         match &*page.kind {
-            _ if page.id == SETUP => Backdrop::Picture(setup::GROUND.into()),
+            _ if builds(page) => Backdrop::Picture(setup::GROUND.into()),
             "land" | "choosing" => Backdrop::Live,
             "start" => Backdrop::Scene(self.start().clone()),
             kind => self.rooms.get(rooms::of(kind)).map_or(Backdrop::Live, |s| Backdrop::Scene(s.clone())),
@@ -197,7 +200,7 @@ impl Skin for Village {
     }
 
     fn first(&self, page: &Page, room: &Room) -> Vec<String> {
-        if page.id == SETUP {
+        if builds(page) {
             return setup::first(page);
         }
         // who walks behind the houses, and where those are

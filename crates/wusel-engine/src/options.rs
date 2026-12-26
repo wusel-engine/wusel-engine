@@ -777,7 +777,7 @@ fn set_global(o: &Opt, v: i32, s: &mut crate::settings::Settings) {
         "work_volume" => s.work = Some((v * 10) as u8),
         "own_music" => s.user_mp3 = Some(on),
         "controller" => s.controller = on,
-        "auto_updates" => s.auto_updates = on,
+        "auto_updates" => s.auto_updates = crate::settings::Updates::of(v.into()),
         "desktop_entry" => crate::desktop::set(on),
         "show_changelog" => s.show_changelog = on,
         "crash_reports" => s.crash_reports = on,

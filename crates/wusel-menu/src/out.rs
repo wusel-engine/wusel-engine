@@ -265,6 +265,10 @@ pub enum Out {
     /// Whether the first cheat of the match is to be done.
     Cheats(bool),
     Quit,
+    /// Past the page `update`: with the version that is here.
+    PlayOld,
+    /// Load the version of `World::update`.
+    LoadUpdate,
     /// The program as its own setup (`World::installing`).
     Installing(SetupStep),
     /// Copies of the games in our own folder (`World::own_copies`).

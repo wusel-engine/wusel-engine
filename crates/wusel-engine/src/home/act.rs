@@ -253,13 +253,10 @@ impl Home {
             }
             Out::Copy(text) => outside::copy(&text),
             Out::Paste => self.menu.pasted(&mut self.ui, &outside::paste()),
-            Out::RestartNow => {
-                updater::restart_now();
-                // (a phone's installer asks first, and ends the app itself)
-                if !cfg!(target_os = "android") {
-                    self.acts.push(Act::Quit);
-                }
-            }
+            // (a phone's installer asks first, and ends the app itself)
+            Out::RestartNow => self.restart_now(),
+            Out::PlayOld => self.past_update(),
+            Out::LoadUpdate => updater::load_now(),
             Out::KeepBeside => self.keep_beside(),
             Out::Install => match crate::setup::again() {
                 Ok(()) => self.acts.push(Act::Quit),

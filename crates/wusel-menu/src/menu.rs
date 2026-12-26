@@ -74,11 +74,14 @@ pub struct Menu {
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 47] = [
+pub const KINDS: [&str; 48] = [
     "start", "extras", "games", "campaigns", "campaign", "free", "starts", "repeat", "modes", "maps", "library", "generator", "map-key", "symmetry", "online", "ranked", "saves", "replays",
     "options", "topic", "first-day", "preset", "presets", "numbers", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits",
-    "news", "welcome", "loading", "result", "minds", "mind", "help", "plans", "sources", "own-copies", "edition", "setup", "players", "report", "book",
+    "news", "welcome", "loading", "result", "minds", "mind", "help", "plans", "sources", "own-copies", "edition", "setup", "players", "report", "book", "update",
 ];
+
+/// Nobody comes back to these.
+const PASSING: [&str; 4] = ["loading", "welcome", "setup", "update"];
 
 /// The page below what stands beside a window of a match ([`Menu::open_house`]): nothing is on it.
 pub const BESIDE: &str = "beside";
@@ -205,6 +208,8 @@ pub(crate) enum Then {
     Ended,
     /// They have read what is new.
     Read,
+    /// The version that is there, now.
+    Update,
     /// The last answer: they do want to cheat in the match below.
     Cheats,
     Account,
@@ -330,7 +335,7 @@ impl Menu {
             ui.close(s.id);
         }
         // what was waited for is there; the first questions are answered
-        if self.stack.len() > 1 && ["loading", "welcome", "setup"].contains(&self.page()) && self.page() != kind {
+        if self.stack.len() > 1 && PASSING.contains(&self.page()) && self.page() != kind {
             self.leave(ui);
         }
         if self.stack.contains(&kind) {
@@ -347,7 +352,7 @@ impl Menu {
         }
         self.stack.push(kind);
         // nobody goes back to those, also when nothing was before them, and nowhere from the start
-        let first = ["start", "welcome"].contains(&kind) || ["loading", "welcome", "setup"].contains(&self.stack[0]) && self.stack.len() == 2;
+        let first = ["start", "welcome"].contains(&kind) || PASSING.contains(&self.stack[0]) && self.stack.len() == 2;
         if first {
             let before: Vec<_> = self.stack.drain(..self.stack.len() - 1).collect();
             before.into_iter().for_each(|k| self.gone(k));
@@ -446,6 +451,7 @@ impl Menu {
             "loading" | "welcome" => return,
             "start" if self.at.single => return self.open_single(ui, 0, false),
             "setup" => return self.out(Out::Quit),
+            "update" => return self.play_old(),
             _ => {}
         }
         if self.page() == "free" && !self.at.leaving && self.world.together() && self.others() {
@@ -551,6 +557,7 @@ impl Menu {
             "own-copies" => self.own_copies(),
             "edition" => self.edition(),
             "setup" => self.setup(),
+            "update" => self.update(),
             "loading" => self.loading(),
             "result" => self.result(),
             "minds" => self.minds(),
@@ -569,9 +576,9 @@ impl Menu {
         }
         let first = if p.first.is_none() { beginning(&p) } else { p.first };
         // (what has the same parts as the page of the first start looks like it, in every skin)
-        let looks = if ["setup", "own-copies", "edition"].contains(&kind) { "welcome" } else { kind };
+        let looks = if ["setup", "own-copies", "edition", "update"].contains(&kind) { "welcome" } else { kind };
         let p = Page { id: id(kind), kind: looks.into(), first, folk: self.folk().into(), folks: self.folks(), ..p };
-        if self.stack.len() > 1 && !["loading", "welcome", "setup"].contains(&kind) { p.back(&self.t("back")) } else { p }
+        if self.stack.len() > 1 && !PASSING.contains(&kind) { p.back(&self.t("back")) } else { p }
     }
 
     /// The tribe of the first at this screen, chosen now or played last.

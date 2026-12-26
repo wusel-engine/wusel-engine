@@ -239,6 +239,8 @@ update-ready-title = Actualización lista
 update-ready = Se ha descargado la versión { $version }. Se instalará la próxima vez que inicies el juego, o ahora mismo.
 update-restart = Reiniciar ahora
 update-later = Más tarde
+update-slow = La nueva versión tarda en descargarse. La descarga continúa y la tendrás en el próximo inicio.
+update-failed = La nueva versión no ha funcionado: { $why }. Juegas con la que tienes y se volverá a intentar más tarde.
 
 ## Engine settings and presets (options.rs, settings_ui.rs)
 optcat-general = Programa
@@ -279,7 +281,12 @@ opt-controller = Mandos
 opt-controller-desc = Los mandos de Xbox, PlayStation y Steam Deck funcionan como un ratón: el stick izquierdo mueve el puntero, A y B hacen clic, los botones superiores hacen zoom.
 opt-controller-more = Desactívalo si un mando molesta.
 opt-auto-updates = Actualizaciones automáticas
-opt-auto-updates-desc = Descargar e instalar las nuevas versiones por sí solo al iniciar. Desactivado: actualizas tú a mano.
+opt-auto-updates-desc = Obtener las nuevas versiones por sí solo. Desactivado: actualizas tú a mano.
+opt-auto-updates-more = «Antes de empezar»: una mirada rápida, la versión nueva se descarga y arranca al momento; sin internet el juego sigue sin más. «En segundo plano»: la tendrás en el próximo inicio.
+opt-updates-off = Desactivado
+opt-updates-before = Antes de empezar
+opt-updates-beside = En segundo plano
+opt-updates-ask = Preguntarme
 opt-desktop-entry = En el menú de inicio
 opt-desktop-entry-desc = Muestra Wusel Engine entre tus programas, con su imagen. Una pequeña entrada en tu propia carpeta; al desactivarlo, desaparece.
 opt-show-changelog = Novedades tras una actualización

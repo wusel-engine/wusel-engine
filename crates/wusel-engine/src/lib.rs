@@ -3358,7 +3358,7 @@ fn run_all() -> Result<()> {
     }
     if args.shot.is_none() && args.headless.is_none() {
         // a downloaded update is installed now (this process then ends)
-        updater::install_pending();
+        updater::install_pending(args.explicit);
         updater::start();
         desktop::refresh();
         releases::collect();

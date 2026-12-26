@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The page with which the program puts itself on a computer (`setup`): above, the settlers put up
+//! The pages with which the program puts itself on a computer (`setup`) and a newer version in its place
+//! (`update`): above, the settlers put up
 //! its name; below, on paper, what one can do, as cards with a picture each, the games that were
 //! found, and one large button. While it is being done the name goes up letter by letter, and a
 //! carrier lays plank after plank. The scene gets what the words leave, so in a small window or
@@ -321,8 +322,15 @@ pub fn arrange(page: &Page, room: &Room) -> Node {
     let act = items(page, "act");
     if let Some((i, part)) = act.iter().find_map(|i| Some((i, i.progress?))) {
         let (bar, away) = (w.min(1100.0), i.sign == Some(Sign::Cross));
-        let kids = vec![head(&title).centered().wide(), planks(part, bar, away).id(i.id), text_line(&text)];
-        let high = 46.0 + 154.0 + high(&text, w) + 2.0 * GAP;
+        let mut kids = vec![head(&title).centered().wide(), planks(part, bar, away).id(i.id), text_line(&text)];
+        let mut high = 46.0 + 154.0 + high(&text, w) + 2.0 * GAP;
+        // (the way past it, where there is one)
+        if let Some(i) = act.iter().find(|i| i.progress.is_none()) {
+            let h = room.finger.max(72.0);
+            let all = i.sign.map(|s| sign(s, 28.0)).into_iter().chain([label(&i.name)]).collect();
+            kids.push(held(i, press(i.id, row(all).gap(10.0)).plate(Plate::Button).height(Len::Units(h))));
+            high += h + GAP;
+        }
         return on_paper(room, column(kids).gap(GAP).align(Align::Center, Align::Center), high, if away { 1.0 - part } else { part } * 0.95, true);
     }
 
