@@ -6,7 +6,7 @@
 //! ```text
 //! tournament <map…> [--ai jsettlers] [--against no-first_iron] [--peoples roman,egypt,asian,amazon]
 //!            [--only viking] [--seeds 1,2] [--minutes 90] [--level 4] [--jobs 4] [--diary 10]
-//!            [--options quick_steps=1] [--numbers medicl1.heal=4,…]
+//!            [--options quick_steps=1] [--numbers medicl1.heal=4,…] [--trace 5]
 //! ```
 //!
 //! Every people plays every other one on both seats of every map with every seed; `--only` leaves
@@ -16,7 +16,8 @@
 //!
 //! Every match is a line of JSON: who has beaten the other wins, otherwise whoever leads in land
 //! and soldiers; below 10 % it is a draw. `--diary` adds a line for each player every so many
-//! minutes.
+//! minutes. `--trace` tells every so many minutes what each player has, what its buildings wait for,
+//! what lies ready and what is planned.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -50,6 +51,7 @@ struct Rules {
     level: u8,
     minutes: u32,
     diary: u32,
+    trace: u32,
     options: Vec<(String, i32)>,
     numbers: Changes,
 }
@@ -183,6 +185,33 @@ impl Look {
     }
 }
 
+/// Everything about one player, for people who read it.
+fn trace(state: &State, me: u8, plans: &[String]) -> String {
+    let r = state.read().expect("a match with land");
+    let mut kinds: BTreeMap<String, (u32, u32, BTreeMap<String, u32>)> = BTreeMap::new();
+    for b in state.buildings.iter().filter(|b| b.player == me) {
+        let (all, done, waits) = kinds.entry(format!("{:?}", b.kind)).or_default();
+        (*all, *done) = (*all + 1, *done + u32::from(b.is_finished()));
+        if let Some(why) = r.why_idle(b.id).filter(|_| b.is_finished()) {
+            *waits.entry(format!("{why:?}")).or_default() += 1;
+        }
+    }
+    let kinds = kinds.iter().map(|(kind, (all, done, waits))| {
+        let waits: Vec<String> = waits.iter().map(|(why, n)| format!("{n} {why}")).collect();
+        format!("  {kind} {done}/{all} {}", waits.join(", "))
+    });
+    let goods = Good::droppable().iter().map(|&g| (g, r.goods_stored(me, g))).filter(|g| g.1 > 0);
+    let goods: Vec<String> = goods.map(|(good, n)| format!("{n} {good:?}")).collect();
+    let made = &state.players[usize::from(me)].statistics.produced;
+    let made = Good::droppable().iter().filter(|g| made[g.index()] > 0).map(|g| format!("{} {g:?}", made[g.index()]));
+    let lines = kinds.chain([
+        format!("  there: {}", goods.join(", ")),
+        format!("  made: {}", made.collect::<Vec<_>>().join(", ")),
+        format!("  plans: {}", plans.join("; ")),
+    ]);
+    lines.collect::<Vec<_>>().join("\n")
+}
+
 /// Of the first player: 1 for a victory, ½ for a draw.
 fn score(looks: &[Look; 2], out: [bool; 2]) -> f64 {
     if out[0] != out[1] {
@@ -213,6 +242,12 @@ fn play(job: &Job, rules: &Rules) -> Result<String, String> {
             orders = crew.think(&m);
         }
         minute += 1;
+        if rules.trace > 0 && minute % rules.trace == 0 {
+            for (i, &p) in seats.iter().enumerate() {
+                let (state, plans) = (m.s3().expect("Settlers III"), crew.plans(p, &m).unwrap_or_default());
+                eprintln!("minute {minute}, {} in seat {}\n{}", job.ais[i], i + 1, trace(state, p - 1, &plans));
+            }
+        }
         if rules.diary > 0 && minute % rules.diary == 0 {
             let looks = look(&m);
             diary.extend([0, 1].map(|i| format!("{{\"minute\":{minute},\"seat\":{},{}}}", i + 1, looks[i].json())));
@@ -260,6 +295,7 @@ fn run() -> Result<(), String> {
         level: number("level", 4) as u8,
         minutes: number("minutes", 90),
         diary: number("diary", 0),
+        trace: number("trace", 0),
         options: pairs(text("options", "")),
         numbers: Changes(pairs(text("numbers", "")).into_iter().collect()),
     };
