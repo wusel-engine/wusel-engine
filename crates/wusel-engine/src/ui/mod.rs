@@ -165,6 +165,12 @@ pub(super) enum Local {
     Take(u8),
     /// The player has had enough of the match.
     GiveUp,
+    /// Choose the working area of this building on the map.
+    WorkArea(Id),
+    /// The window of the finished house for a building site, or that of the site again.
+    SetUp(Option<Id>),
+    /// The chosen tool is made before the one ahead of it in the line (`false`: after the next).
+    ToolSooner(bool),
     /// The match goes on.
     Stay,
     Leave,
@@ -502,6 +508,8 @@ pub struct Ui {
     steel: [Option<SpriteRef>; 2],
     /// Trade building waiting for a map click on its destination.
     pub trade_pick: Option<Id>,
+    /// The building site whose finished house's window is open.
+    set_up: Option<Id>,
     /// The building clicked last cannot be that destination, and why.
     pub trade_refused: Option<wusel_game::trade::NoTrade>,
     /// Shaman cast chosen in the side bar: the next map click casts it.
@@ -736,6 +744,7 @@ impl Ui {
             mark: [None; 2],
             steel: [None; 2],
             trade_pick: None,
+            set_up: None,
             trade_refused: None,
             shaman_cast: None,
             shut: Vec::new(),
@@ -1266,6 +1275,16 @@ impl Ui {
                     crate::options::choose([("sharpen", next)]);
                 }
                 Some(Local::Chains(house)) => return Some(UiEvent::Chains(Some(house))),
+                Some(Local::WorkArea(id)) => {
+                    let on = self.work_area != Some(id);
+                    self.leave_modes();
+                    self.work_area = on.then_some(id);
+                }
+                Some(Local::SetUp(site)) => {
+                    self.leave_modes();
+                    self.set_up = site;
+                }
+                Some(Local::ToolSooner(sooner)) => self.move_tool(sooner),
                 Some(Local::TryThings) => return Some(UiEvent::TryThings),
                 Some(Local::Help) => return Some(UiEvent::Help),
                 None => {}

@@ -26,6 +26,7 @@ mod along;
 mod area;
 mod extra;
 pub mod hand;
+mod damage;
 mod house_signs;
 mod large_map;
 mod marks;
@@ -836,6 +837,7 @@ pub struct Scene {
     signs: signals::Signs,
     ear: crate::told::Ear,
     house_signs: house_signs::Signs,
+    damage: damage::Damage,
     stuck: stuck::Sites,
     /// Dots for places to build, with the colours they were made for.
     site_dots: Option<(Palette, [SpriteRef; sites::STEPS])>,
@@ -970,6 +972,7 @@ pub struct Parts {
     land: LandscapeMesh,
     land_pipe: LandscapePipeline,
     sets: Sets,
+    damage: damage::Damage,
     guests: Option<crate::among::Guests>,
 }
 
@@ -996,7 +999,8 @@ impl Parts {
         let mil = crate::mil_view::MilView::new(game, player);
         let land = LandscapeMesh::new(&gpu.device, landscape_of(&game.world, mil.fog.as_ref()));
         let land_pipe = LandscapePipeline::new(&gpu.device, &gpu.queue, format, &tex, texture_set);
-        Ok(Self { player, data, texture_set, sprites, sprite_pipe, ui_pipe, ui, mil, land, land_pipe, sets: Sets::new(&gfx_dir), guests: None })
+        let damage = damage::Damage::load(&data);
+        Ok(Self { player, data, texture_set, sprites, sprite_pipe, ui_pipe, ui, mil, land, land_pipe, sets: Sets::new(&gfx_dir), damage, guests: None })
     }
 
     /// The same for a match that other games may take part in. `but`: the one that has a table
@@ -1104,7 +1108,7 @@ impl Scene {
     /// `parts`: made for this session's match and player.
     pub fn of_parts(parts: Parts, session: Session, center: Option<[f32; 2]>, zoom: f32) -> Self {
         let saved_at = session.running().seconds();
-        let Parts { player, data, texture_set, sprites, sprite_pipe, ui_pipe, ui, mil, land, land_pipe, sets, guests } = parts;
+        let Parts { player, data, texture_set, sprites, sprite_pipe, ui_pipe, ui, mil, land, land_pipe, sets, damage, guests } = parts;
         let game = session.game();
         let (w, h) = (game.world.w, game.world.h);
         let c = center.unwrap_or_else(|| {
@@ -1155,6 +1159,7 @@ impl Scene {
             signs: Default::default(),
             ear: Default::default(),
             house_signs: Default::default(),
+            damage,
             stuck: Default::default(),
             site_dots: None,
             land_refreshed: std::time::Instant::now(),
@@ -1219,8 +1224,8 @@ impl Scene {
     /// The match, and what is loaded so far: for the same scene again.
     pub fn into_parts(self) -> Result<(Session, Parts)> {
         let data = install::find().context("game data not found")?;
-        let Self { player, session, texture_set, sprites, sprite_pipe, ui_pipe, ui, mil, land, land_pipe, sets, guests, .. } = self;
-        Ok((session, Parts { player, data, texture_set, sprites, sprite_pipe, ui_pipe, ui, mil, land, land_pipe, sets, guests }))
+        let Self { player, session, texture_set, sprites, sprite_pipe, ui_pipe, ui, mil, land, land_pipe, sets, damage, guests, .. } = self;
+        Ok((session, Parts { player, data, texture_set, sprites, sprite_pipe, ui_pipe, ui, mil, land, land_pipe, sets, damage, guests }))
     }
 
     /// Start recording the game (once; again after a resync).
@@ -1930,6 +1935,7 @@ impl Scene {
         let w = &g.world;
         let hpos = |p: Pos| landscape::point_pos(p.x as u32, p.y as u32, w.height[w.idx(p)]);
         let mut out = Vec::new();
+        self.damage.tidy(g);
         let mil = &self.mil;
         let player = self.player;
         let viewer = self.viewer();
@@ -2119,6 +2125,7 @@ impl Scene {
                     let order = (e.pos.y as u32 * 4 + 2, e.pos.x as u32);
                     if let Some(people) = whose.get(e.owner) {
                         let spot = Spot { at, order, tint, color: e.owner.saturating_sub(1) };
+                        let first = out.len();
                         let brush = Brush::new(&mut self.sprites, gpu, &mut out);
                         if brush.is_some_and(|mut brush| guise::building(&mut brush, g, e, b, people, spot, gfx, tick_f)) {
                             if b.site.is_none() {
@@ -2139,6 +2146,9 @@ impl Scene {
                                     &mut out,
                                     &mut worker_slots,
                                 );
+                                if fv < 3 {
+                                    self.damage.draw((&mut self.sprites, &mut self.sets, gpu), g, e, at, order, false, first, &mut out);
+                                }
                             }
                             continue;
                         }
@@ -2148,6 +2158,7 @@ impl Scene {
                         .and_then(|(i, _)| self.sprites.get(&gpu.device, &gpu.queue, gfx, i, 0));
                     match &b.site {
                         None => {
+                            let first = out.len();
                             if let Some(sprite) = finished {
                                 out.push(Draw {
                                     sprite,
@@ -2173,6 +2184,9 @@ impl Scene {
                                 &mut out,
                                 &mut worker_slots,
                             );
+                            if fv < 3 {
+                                self.damage.draw((&mut self.sprites, &mut self.sets, gpu), g, e, at, order, true, first, &mut out);
+                            }
                         }
                         Some(site) => {
                             if site.stage >= 5 {
