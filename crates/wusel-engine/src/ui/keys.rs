@@ -191,10 +191,18 @@ impl Ui {
         true
     }
 
+    /// The middle of the working area, if this is its button (option `near_work`).
+    fn area_shown_by(&self, g: &Game, tip: u16) -> Option<Pos> {
+        let its = matches!(self.tname(tip), "GUI_CT_WRKAR_TT" | "GUI_CTB_WORKAREA_TT") && crate::options::on("near_work");
+        let id = self.building_shown().filter(|_| its)?;
+        let (x, y) = g.entities.building(id)?.work_center;
+        Some(g.entities.get(id)?.pos.offset(x, y))
+    }
+
     /// What a click with the right button on the interface leads to: the crosshair to
     /// what the second view of the map shows, a building's button to the next one of the
     /// kind (`open`: with its panel), one of the numbers the player has chosen to the next one it
-    /// counts, a picture of units to the next of them.
+    /// counts, a picture of units to the next of them, the button for the working area to its middle.
     /// Any other number is chosen, or no more. What somebody has said is copied.
     pub fn right_click(&mut self, g: &Game, x: f32, y: f32, open: bool) -> Option<Jump> {
         if self.glance.covers(x, y) {
@@ -209,6 +217,9 @@ impl Ui {
         let (c, k) = self.control_at(x, y)?;
         if c == tables::WINDOW {
             return (k.id == tables::CROSSHAIR).then_some(Jump::Window);
+        }
+        if let Some(at) = self.area_shown_by(g, k.tooltip) {
+            return Some(Jump::To(at));
         }
         let Some(&btype) = self.build_buttons.get(&k.id) else {
             if let Some(what) = self.counted_at(x, y).filter(|_| super::glance::active()) {

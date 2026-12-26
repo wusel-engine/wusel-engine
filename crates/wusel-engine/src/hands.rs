@@ -19,6 +19,8 @@ const SLOP: f64 = 6.0;
 const STILL: f64 = 4.0;
 /// The map moves so far with each press of a key (screen pixels).
 const STEP: f32 = 200.0;
+/// Whoever holds a key that shows something so long wants to see it only while they hold it.
+const LOOK: std::time::Duration = std::time::Duration::from_millis(400);
 
 /// What a button, or a key in its place, began and goes on until it is let go.
 #[derive(Clone, Debug)]
@@ -30,6 +32,15 @@ pub struct Begun {
     fixed: bool,
     /// The map has moved with it.
     moved: bool,
+    /// What a key shows since then.
+    shows: Option<(Action, std::time::Instant)>,
+}
+
+impl Begun {
+    /// What it showed goes again when it was held.
+    fn looked(&self) -> Option<Action> {
+        self.shows.filter(|s| s.1.elapsed() >= LOOK).map(|s| s.0)
+    }
 }
 
 /// Where a hand began that drags the map with the mouse.
@@ -155,6 +166,10 @@ pub(crate) fn key_down(r: &mut Running, el: &ActiveEventLoop, e: &KeyEvent) {
         if a == Action::LastMessage && !space && let Some(sc) = r.scene.as_mut() {
             sc.tutorial_event(7, &[]);
         }
+        if matches!(a, Action::AllWorkAreas | Action::AllSigns) && let Some(&input) = inputs.first() {
+            let shows = Some((a, std::time::Instant::now()));
+            r.begun.push(Begun { input, start: Start::default(), from: r.cursor, fixed: false, moved: false, shows });
+        }
         // (the key goes on to the menu when there is nothing to step back from)
         act(r, el, if a == Action::Cancel { Action::GameMenu } else { a });
     }
@@ -183,6 +198,9 @@ pub(crate) fn let_go(r: &mut Running) {
         }
         if b.start.draw && let Some(sc) = r.scene.as_mut() {
             sc.draw_key(false);
+        }
+        if let (Some(a), Some(sc)) = (b.looked(), r.scene.as_mut()) {
+            sc.turn_shown(a);
         }
     }
     if let Some(sc) = r.scene.as_mut() {
@@ -228,7 +246,7 @@ fn begin(r: &mut Running, el: &ActiveEventLoop, input: Input, start: Start, fixe
     }
     let select = start.select;
     r.begun.retain(|b| b.input != input);
-    r.begun.push(Begun { input, start, from, fixed, moved: false });
+    r.begun.push(Begun { input, start, from, fixed, moved: false, shows: None });
     if select && press(r) {
         return;
     }
@@ -260,6 +278,9 @@ fn press(r: &mut Running) -> bool {
 fn end(r: &mut Running, el: &ActiveEventLoop, b: Begun, fixed: Option<Mods>) {
     if r.scene.is_none() {
         return;
+    }
+    if let Some(a) = b.looked() {
+        act(r, el, a);
     }
     let held = mods(r);
     let mut meant = |hand| match fixed {

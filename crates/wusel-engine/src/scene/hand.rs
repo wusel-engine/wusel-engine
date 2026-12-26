@@ -583,6 +583,12 @@ impl Scene {
         self.look_from(Reach::now().stepped(self.zoom(), steps, false));
     }
 
+    /// All working areas, or all signs and ranges, are shown or no longer.
+    pub fn turn_shown(&mut self, what: Action) {
+        let shown = if what == Action::AllSigns { &mut self.hand.signs } else { &mut self.hand.areas };
+        *shown = !*shown;
+    }
+
     /// What a key or a button does on the map view.
     pub fn act(&mut self, keys: &Keys, action: Action) -> Pressed {
         let event = |e: Option<UiEvent>| e.map_or(Pressed::Nothing, Pressed::Event);
@@ -622,8 +628,7 @@ impl Scene {
             Action::StopWorkOfKind => return done(self.stop_kind()),
             Action::Demolish => return event(self.ui.press_on_panel(&["GUI_CT_DSTROY_TT", "GUI_Q_YES_TT"])),
             Action::WorkArea => return event(self.ui.press_on_panel(&["GUI_CT_WRKAR_TT", "GUI_CTB_WORKAREA_TT"])),
-            Action::AllWorkAreas => self.hand.areas = !self.hand.areas,
-            Action::AllSigns => self.hand.signs = !self.hand.signs,
+            Action::AllWorkAreas | Action::AllSigns => self.turn_shown(action),
             Action::LargeMap => self.enlarge_map(),
             Action::Numbers => self.ui.pulse_hidden = !self.ui.pulse_hidden,
             Action::RepeatBuilding => return event(self.place_again()),
