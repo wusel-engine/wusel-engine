@@ -1167,7 +1167,7 @@ impl Game {
             return;
         };
         let max = self.max_ammo(id);
-        let shots = self.numbers().shots_per_good(max) as i32;
+        let shots = self.numbers().shots_per_good(tribe, v.vtype, max) as i32;
         let have = v.ammo as i32 + v.ammo_coming as i32 * shots;
         let need = (max as i32 - have) / shots;
         // the eco-sector of the vehicle, or of the nearest own land
@@ -1405,7 +1405,9 @@ impl Game {
                             g.foundation_good_arrived(vehicle, good);
                         } else {
                             let max = g.max_ammo(vehicle);
-                            let shots = g.numbers().shots_per_good(max);
+                            let tribe = g.entities.get(vehicle).map_or(0, |e| e.tribe);
+                            let vtype = g.entities.vehicle(vehicle).map_or(0, |v| v.vtype);
+                            let shots = g.numbers().shots_per_good(tribe, vtype, max);
                             let v = g.entities.vehicle_mut(vehicle).unwrap();
                             v.ammo = (v.ammo + shots).min(max.max(v.ammo));
                             v.ammo_coming = v.ammo_coming.saturating_sub(1);

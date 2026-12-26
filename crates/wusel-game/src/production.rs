@@ -101,9 +101,10 @@ pub fn round_ticks(rules: &Rules, tribe: u8, btype: u16) -> Option<u32> {
     // (one tick to see that there is work, one to begin it)
     let round = |list: &i32| Some(crate::job::list_ticks(rules, tribe, *list, info.door)? + rest + 2);
     match info.house_kind {
-        // five times "fetch a log", then "burn"
+        // five times "fetch a log", then "burn" (which takes the sixth)
         house::WORKUP if btype == building::CHARCOALMAKER && info.anim_lists.len() >= 2 => {
-            Some(5 * round(&info.anim_lists[1])? + round(&info.anim_lists[0])?)
+            let logs = rules.numbers.charcoal_input.max(1) as u32;
+            Some((logs - 1) * round(&info.anim_lists[1])? + round(&info.anim_lists[0])?)
         }
         house::WORKUP | house::PRODUCTION | house::SMALLTEMPLE | house::ANIMALRANCH | house::MINE => {
             let person = rules.data.settlers.get(usize::from(tribe))?.get(&info.inhabitant);
@@ -157,9 +158,10 @@ impl Game {
                 }
                 if b.btype == building::CHARCOALMAKER && blists.len() >= 2 {
                     // five times "fetch log", then once "burn"
-                    let c = b.counter;
-                    self.entities.building_mut(id).unwrap().counter = (c + 1) % 6;
-                    let list = if c < 5 { blists[1] } else { blists[0] };
+                    let (c, last) = (b.counter, self.numbers().charcoal_input.max(1) - 1);
+                    let burns = i64::from(c) >= i64::from(last);
+                    self.entities.building_mut(id).unwrap().counter = if burns { 0 } else { c + 1 };
+                    let list = if burns { blists[0] } else { blists[1] };
                     return Next::Job(list, None);
                 }
                 Next::Job(main, None)
@@ -463,6 +465,7 @@ impl Game {
     fn breed(&mut self, id: Id, btype: u16, flag: Pos, owner: u8) {
         let herd = self.entities.building(id).map_or(0, |b| b.counter);
         let donkeys = btype == building::DONKEYRANCH;
+        let room = if donkeys { self.numbers().young_donkeys.max(0) as u32 } else { 6 };
         // (sheep and pigs: 77 %, a draw above 23 %)
         let grows = if donkeys {
             self.rng.percent(self.numbers().donkey_chance as u32)
@@ -472,7 +475,7 @@ impl Game {
         if !grows {
             return;
         }
-        if donkeys && herd >= 3 {
+        if donkeys && herd >= room {
             // the pen is full: one of them goes to work
             let free = self.world.inside(flag) && self.world.free(flag);
             if free && self.spawn_settler(owner, settler::DONKEY, flag).is_some() {
@@ -480,7 +483,7 @@ impl Game {
             }
             return;
         }
-        self.entities.building_mut(id).unwrap().counter = (herd + 1).min(6);
+        self.entities.building_mut(id).unwrap().counter = (herd + 1).min(room);
         self.stirs.push((id, HERD));
     }
 

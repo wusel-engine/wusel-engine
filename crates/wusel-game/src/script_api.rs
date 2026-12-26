@@ -1460,31 +1460,6 @@ fn ring_free(g: &Game, x: i32, y: i32, mask: u8) -> bool {
     })
 }
 
-fn place_object(g: &mut Game, c: Pos, obj: u16) {
-    let i = g.world.idx(c);
-    g.world.deco[i] = obj;
-    g.world.deco_stage[i] = 3;
-    if crate::nature::is_tree(obj) {
-        g.world.resource[i] = crate::nature::RES_WOOD | 1;
-    }
-    g.world.deco_version += 1;
-    g.mark_object(c, obj);
-}
-
-fn remove_object(g: &mut Game, c: Pos) {
-    let i = g.world.idx(c);
-    let obj = g.world.deco[i];
-    if obj == 0 {
-        return;
-    }
-    g.world.deco[i] = 0;
-    if matches!(g.world.resource[i] >> 4, 6 | 7) {
-        g.world.resource[i] = 0;
-    }
-    g.world.deco_version += 1;
-    g.unmark_object(c, obj);
-}
-
 fn add_deco_object(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
     let (x, y, t) = (a.i(0), a.i(1), a.i(2));
     if !valid_xy(g, x, y) || !(1..=290).contains(&t) {
@@ -1492,7 +1467,7 @@ fn add_deco_object(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
     }
     let mask = flag::BLOCKED | flag::BUILDING | flag::DIG | flag::WORK | flag::DECO;
     if ring_free(g, x, y, mask) {
-        place_object(g, Pos::new(x, y), t as u16);
+        g.place_object(Pos::new(x, y), t as u16);
     }
     none()
 }
@@ -1504,7 +1479,7 @@ fn delete_deco_object(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
     }
     for c in g.spiral_area(x, y, r) {
         if g.world.flag(c, flag::DECO) {
-            remove_object(g, c);
+            g.remove_object(c);
         }
     }
     none()
@@ -1523,7 +1498,7 @@ fn add_reef(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
     let mask = flag::BUILDING | flag::DIG | flag::WORK | flag::DECO;
     if ring_free(g, x, y, mask) {
         let c = Pos::new(x, y);
-        place_object(g, c, t as u16);
+        g.place_object(c, t as u16);
         g.world.note_ground(g.world.idx(c));
     }
     none()
@@ -1534,7 +1509,7 @@ fn delete_reef(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
     if valid_xy(g, x, y) {
         let c = Pos::new(x, y);
         if (107..=110).contains(&g.world.deco[g.world.idx(c)]) {
-            remove_object(g, c);
+            g.remove_object(c);
             g.world.note_ground(g.world.idx(c));
         }
     }

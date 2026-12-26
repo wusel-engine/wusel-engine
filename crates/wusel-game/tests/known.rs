@@ -469,7 +469,7 @@ fn blows_until_somebody_falls() {
         let mut blows = |strength: i32| {
             g.mil.players[0].offence = strength;
             g.mil.players[0].defence = strength;
-            let d = g.attack_damage(who);
+            let d = g.attack_damage(who, false);
             (health + d - 1) / d
         };
         // (strength is counted in 256ths and shown in percent)

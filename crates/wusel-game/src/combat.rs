@@ -776,7 +776,7 @@ impl Game {
             } else {
                 [3, 5, 7][(level(stype).clamp(1, 3) - 1) as usize]
             };
-            let s = self.strength_at(owner, pos);
+            let s = if self.numbers().medics_strength != 0 { self.strength_at(owner, pos) } else { 256 };
             let add = ((s * misc + 127) >> 8).max(1);
             let te = self.entities.get(t).unwrap();
             let max = self.max_hp(te.tribe, self.entities.settler(t).map_or(0, |s| s.stype));
@@ -792,7 +792,8 @@ impl Game {
         if f & (tf::MELEE | tf::RANGED) == 0 {
             return;
         }
-        let mut d = self.attack_damage(id);
+        let building = matches!(self.entities.get(t).map(|e| &e.kind), Some(Kind::Building(_)));
+        let mut d = self.attack_damage(id, building);
         if fighter == crate::folk::SLINGER
             && self.target_props(t).is_some_and(|p| p.0 == crate::military::wt::BOW)
         {
@@ -813,6 +814,7 @@ impl Game {
                     crate::folk::FIRELANCER => (n.flame[l], 1),
                     _ => (n.splash[l], n.splash_radius),
                 };
+                let near = n.splash_near;
                 let victims: Vec<(Id, i32)> = Spiral::get()
                     .up_to(radius as usize)
                     .iter()
@@ -824,7 +826,7 @@ impl Game {
                     })
                     .collect();
                 for (v, dist) in victims {
-                    let dd = if dist <= 2 {
+                    let dd = if dist <= near {
                         pct * d / 100
                     } else {
                         pct * d / 200

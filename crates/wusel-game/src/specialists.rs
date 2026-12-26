@@ -969,6 +969,16 @@ impl Game {
         }
     }
 
+    /// A thief who is hit loses what he carries and goes on without it.
+    pub(crate) fn thief_hurt(&mut self, id: Id) {
+        let at = self.entity_pos(id);
+        let Some(s) = self.entities.settler_mut(id).filter(|s| s.stype == THIEF && s.carrying != 0) else {
+            return;
+        };
+        let good = std::mem::take(&mut s.carrying);
+        self.drop_goods(at, good, 1);
+    }
+
     /// First pile near the thief (the first 80 spiral entries) on
     /// non-allied land (or a ground pile on his own land) that can still
     /// give a unit.
@@ -1104,6 +1114,8 @@ impl Game {
                 o != 0 && o != id
             }
         };
+        let sites = self.numbers().sites_attacked != 0;
+        let beside = Spiral::get().up_to(self.numbers().saboteur_reach.clamp(0, 5) as usize);
         let mut best: Option<(i32, Id, Pos)> = None;
         for s in Spiral::get().up_to(radius as usize) {
             let at = pos.offset(s.dx as i32, s.dy as i32);
@@ -1117,7 +1129,7 @@ impl Game {
             let Kind::Building(building) = &be.kind else {
                 continue;
             };
-            if self.dark_untouchable(be) || building.site.is_some() || !self.at_war(owner, be.owner) {
+            if self.dark_untouchable(be) || building.site.is_some() && !sites || !self.at_war(owner, be.owner) {
                 continue;
             }
             let Some(info) = self.building_info(be.tribe, building.btype) else {
@@ -1126,7 +1138,7 @@ impl Game {
             let door = [(info.door.0, info.door.1)];
             let builders = info.builders.iter().map(|b| (b.0, b.1));
             let spots = builders.chain(door.into_iter().filter(|_| info.builders.is_empty()));
-            for (dx, dy) in spots {
+            for (dx, dy) in spots.flat_map(|(x, y)| beside.iter().map(move |e| (x + e.dx as i32, y + e.dy as i32))) {
                 let c = at.offset(dx, dy);
                 let d = c.dist(pos);
                 if d > reach || !self.world.inside(c) || d > 0 && self.world.blocked(c) {
@@ -1134,8 +1146,8 @@ impl Game {
                 }
                 let mut cost = d;
                 if d > 0 {
-                    let beside = DIRS.iter().filter(|&&(dx, dy)| occupied(c.offset(dx, dy))).count();
-                    cost += if occupied(c) { 8 } else { 0 } + 2 * beside as i32;
+                    let others = DIRS.iter().filter(|&&(dx, dy)| occupied(c.offset(dx, dy))).count();
+                    cost += if occupied(c) { 8 } else { 0 } + 2 * others as i32;
                 }
                 if best.is_none_or(|b| cost < b.0) {
                     best = Some((cost, b, c));
@@ -1155,10 +1167,10 @@ impl Game {
         let Some(bl) = self.entities.building(b) else {
             return;
         };
-        if bl.site.is_some() {
+        if bl.site.is_some() && self.numbers().sites_attacked == 0 {
             return;
         }
-        let tower = bt::is_tower(bl.btype);
+        let tower = bt::is_tower(bl.btype) && bl.site.is_none();
         let (owner, tribe) = self.entities.get(id).map_or((0, 0), |e| (e.owner, e.tribe));
         let chance = self
             .settler_values(0, SABOTEUR)
