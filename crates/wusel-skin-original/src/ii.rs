@@ -292,7 +292,7 @@ pub fn logo(folder: &Path, language: &str) -> Result<Image, String> {
 fn place(kind: &str) -> &'static str {
     match kind {
         "campaigns" | "campaign" | "loading" | "result" => "wreck",
-        "options" | "advanced" | "topic" | "first-day" | "extras" | "preset" | "presets" | "numbers" | "controls" | "credits" | "files" | "games" | "welcome" | "news" | "honours" | "library" | "sources" | "own-copies" | "setup" | "report" => "hold",
+        "options" | "topic" | "first-day" | "extras" | "preset" | "presets" | "numbers" | "controls" | "credits" | "files" | "games" | "welcome" | "news" | "honours" | "library" | "sources" | "own-copies" | "setup" | "report" => "hold",
         _ => "beach",
     }
 }

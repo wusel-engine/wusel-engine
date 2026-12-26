@@ -212,6 +212,7 @@ impl Home {
                     options::set_active(p);
                 }
                 self.preset_changed();
+                self.options_changed();
             }
             Out::CampaignPreset(n) => settings::update(|s| s.campaign_preset = n.min(2) as u8),
             Out::Folder { tag, folder } => self.folder(&tag, &folder),
@@ -660,9 +661,14 @@ impl Home {
         if let Some(who) = crate::signals::person(key) {
             return crate::signals::mute(&who, value == 0);
         }
-        let Some(o) = options::find(key).filter(|o| o.scope == Scope::Global) else { return };
+        let Some(o) = options::find(key).filter(|o| o.scope == Scope::Global || o.personal) else { return };
         if let Err(e) = options::set(key, gather::meant(o, value)) {
             return self.error(&e.to_string());
+        }
+        if o.personal {
+            // (the window may be another)
+            self.acts.push(Act::Display);
+            self.options_changed();
         }
         match key {
             "language" => self.speak(),
@@ -674,6 +680,12 @@ impl Home {
             }
             _ => {}
         }
+    }
+
+    /// What is not in presets may have other values, and some options are there only with others.
+    fn options_changed(&mut self) {
+        self.menu.world.options = gather::options();
+        self.menu.refresh(&mut self.ui);
     }
 
     /// Something to share, as a file of the player's.
