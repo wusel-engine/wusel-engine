@@ -631,7 +631,7 @@ impl Ui {
             if self.script.tutorial_game {
                 let r = self.tutorial_rect();
                 let below = y >= r[1] + 68.0 * self.lesson_letters();
-                return Some(if self.script.goes_on(below) { UiEvent::TutorialNext } else { UiEvent::TutorialReset });
+                return Some(if self.script.taps_on(below) { UiEvent::TutorialNext } else { UiEvent::TutorialReset });
             }
             return Some(UiEvent::Clicked);
         }
@@ -946,7 +946,7 @@ impl Ui {
 impl ScriptUi {
     /// The window of a lesson was pressed, on its second line (`below`) or the text above it. A finger
     /// goes on wherever it is while the second line only says so.
-    fn goes_on(&self, below: bool) -> bool {
+    fn taps_on(&self, below: bool) -> bool {
         below || self.finger > 0.0 && ["TUT_NEXT", "TUT_01_SPACE_NEXT"].contains(&&*self.tutorial_names[1])
     }
 
@@ -1033,7 +1033,7 @@ mod tests {
         let window = |finger, below: &str| ScriptUi { finger, tutorial_names: ["TUT_01_002_R".into(), below.into()], tutorial: ["a".into(), "b".into()], ..Default::default() };
         for (finger, below, above) in [(40.0, "TUT_NEXT", true), (40.0, "TUT_01_SPACE_NEXT", true), (40.0, "TUT_01_009_N", false), (40.0, "TUT_END", false), (0.0, "TUT_NEXT", false)] {
             let w = window(finger, below);
-            assert_eq!((w.goes_on(false), w.goes_on(true)), (above, true), "{finger} {below}");
+            assert_eq!((w.taps_on(false), w.taps_on(true)), (above, true), "{finger} {below}");
         }
         // what the game says stays for a mouse, and an empty line stays empty
         assert_eq!([window(0.0, "").lesson_line(0), window(0.0, "TUT_01_SPACE_NEXT").lesson_line(1)], ["a", "b"]);
