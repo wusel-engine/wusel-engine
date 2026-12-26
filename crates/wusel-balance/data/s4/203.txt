@@ -1,0 +1,9 @@
+# Copyright (c) 2021 Settlers United
+# MIT
+# Numbers that this version of the balance changes, in the names of this engine.
+family ubo-test
+version 3.1.1
+date 2022-02-10
+after 202
+ground 1 BUILDING_SMALLTEMPLE dig -3,4
+ground 1 BUILDING_SMALLTEMPLE free 2,4

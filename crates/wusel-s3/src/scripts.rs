@@ -7,7 +7,7 @@ use crate::arena::{BuildingId, MovableId};
 use crate::building::{barrack, tower};
 use crate::command::Command;
 use crate::geo::{Circle, Pos, rings};
-use crate::kinds::{BuildingKind, Good, MovableKind, People};
+use crate::kinds::{BuildingKind, Good, MovableKind, People, Priority};
 use crate::notify::Notice;
 use crate::player::Player;
 use crate::state::{State, World};
@@ -112,6 +112,25 @@ impl State {
 
     pub fn script_remove_unit(&mut self, unit: MovableId) {
         self.with(|w| w.vanish(unit));
+    }
+
+    /// A building stands still, or works as usual again.
+    pub fn script_stop(&mut self, building: BuildingId, on: bool) {
+        self.with(|w| w.set_building_priority(building, if on { Priority::Stopped } else { Priority::Low }));
+    }
+
+    /// Somebody has so much health, in percent of all there can be. Without any they die, killed
+    /// by nobody.
+    pub fn script_health(&mut self, unit: MovableId, percent: u8) {
+        self.with(|w| {
+            let Some((player, kind)) = w.s.movables.get(unit).map(|m| (m.player, m.kind)) else { return };
+            let full = i64::from(w.s.full_health(player, kind));
+            if percent == 0 {
+                w.kill(unit);
+            } else if let Some(m) = w.s.movables.get_mut(unit) {
+                m.health = ((full * i64::from(percent.min(100)) + 99) / 100) as i32;
+            }
+        });
     }
 
     /// Goods for the player; without a place beside the first building. Answers how many found

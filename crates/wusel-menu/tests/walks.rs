@@ -505,6 +505,21 @@ fn guests_read_what_the_rules_are_called() {
     });
     assert!(n.is_some());
     assert_eq!((rules_said(&d), said_to_a_guest(&d, "de")), ("Rules: Vanilla".into(), "Regeln: Vanilla".into()));
+    // a balance: with its version, because the newest one may be another where they are
+    let ubo = wusel_options::balances::of("ubo").unwrap().0;
+    let name = format!("UBO {}", ubo.version);
+    d.menu.world.presets.extend(sample::many().presets.into_iter().filter(|p| p.id == "ubo"));
+    d.show("numbers");
+    d.say("preset", What::Press);
+    d.click("all-presets");
+    d.click("preset:ubo");
+    d.show("free");
+    assert_eq!((rules_said(&d), said_to_a_guest(&d, "de")), (format!("Rules: {name}"), format!("Regeln: {name}")));
+    let called = &mut d.menu.world.setup.as_mut().unwrap().called;
+    assert_eq!((called.id.clone(), called.name.clone()), (ubo.id(), name.clone()));
+    called.id = "changed-ubo-9-9-9-2033-01-01".into();
+    called.changed = true;
+    assert_eq!(said_to_a_guest(&d, "de"), format!("Regeln: {name}, geändert"), "a version nobody here knows");
     // the host's release does not say it: then the first value says what it is about
     d.menu.world.setup = Some(old);
     d.menu.world.setup.as_mut().unwrap().called = Default::default();
@@ -834,7 +849,7 @@ fn a_preset_of_thousands() {
     d.say("preset", What::Press);
     d.click("all-presets");
     assert_eq!(d.menu.page(), "preset");
-    assert_eq!(rows(&d).len(), 2004);
+    assert_eq!(rows(&d).len(), 2007);
     // by the letters of the name, of the author, and of what it changes
     d.say("search", What::Text("zebra 101".into()));
     assert_eq!(rows(&d), ["Zebra 101"]);
@@ -861,7 +876,9 @@ fn a_preset_of_thousands() {
     d.say("preset", What::Press);
     d.click("all-presets");
     d.say("which", What::Choose(1));
-    assert_eq!(rows(&d), ["Vanilla", "Vanilla+", "Recommended"]);
+    assert_eq!(rows(&d)[..3], ["Vanilla", "Vanilla+", "Recommended"]);
+    // (and the balances of others)
+    assert_eq!(rows(&d).len(), 6);
     d.click("preset:recommended");
     assert_eq!((d.menu.page(), d.menu.world.preset), ("numbers", 2));
     // a group
@@ -883,7 +900,7 @@ fn a_preset_of_thousands() {
     assert!(l.items.len() > 600 && l.items.iter().all(|i| of(i).base == 0));
     assert!(l.items.windows(2).all(|i| of(&i[0]).mark.added >= of(&i[1]).mark.added), "the newest first");
     d.click("unfilter");
-    assert_eq!(rows(&d).len(), 2004);
+    assert_eq!(rows(&d).len(), 2007);
     // a group is found there as well, and what can be done with it
     over(&mut d, "filter:group", What::Press);
     d.click("choice:2");
@@ -1633,6 +1650,103 @@ fn a_number_and_back() {
     assert_eq!(changed(&d), 0);
 }
 
+/// A balance that others made is a preset like any other: one takes it, changes a number, takes
+/// that back, and finds an older version if somebody asks for it.
+#[test]
+fn a_balance_of_others() {
+    use wusel_options::balances::{self, Family, KEY};
+    let mut w = sample::many();
+    w.preset = 2;
+    let mut d = desk(w);
+    let id = |d: &Desk| d.menu.world.presets[d.menu.world.preset].id.clone();
+    let numbers = |d: &Desk| d.menu.world.presets[d.menu.world.preset].numbers.get("s4").cloned().unwrap_or_default().0;
+    let ubo = balances::of("ubo").unwrap().0;
+    let name = format!("UBO {}", ubo.version);
+    d.show("numbers");
+    d.say("preset", What::Press);
+    assert!(!rows(&d).contains(&name), "at first only what most people choose from");
+    d.click("all-presets");
+    d.say("which", What::Choose(1));
+    assert!(rows(&d).contains(&name), "{:?}", rows(&d));
+    d.click("preset:ubo");
+    assert_eq!((id(&d).as_str(), numbers(&d).into_iter().collect::<Vec<_>>()), ("ubo", vec![(KEY.to_string(), ubo.number)]));
+    assert_eq!(d.asked(|o| matches!(o, Out::UsePreset(p) if p == "ubo")), 1);
+    // the numbers' page says whose they are, and shows them as the usual ones
+    d.show("numbers");
+    let line = |d: &Desk| {
+        let page = d.menu.shown();
+        let Some(Body::Options(o)) = page.part("filter") else { panic!("no filter") };
+        o.iter().find(|e| e.id == "filter:balance".into()).map(|e| if let Value::Choice { names, at } = &e.value { names[*at].to_string() } else { String::new() })
+    };
+    assert_eq!(line(&d), Some(name.clone()));
+    assert!(d.at("reset-all").is_none(), "nothing of one's own yet");
+    // a change makes a copy that knows where it comes from
+    d.say("subject:building:BUILDING_0", What::Press);
+    d.say("stat:s0.health", What::Slide(250.0));
+    assert_eq!((id(&d).as_str(), numbers(&d).len(), numbers(&d)[KEY], numbers(&d)["s0.health"]), ("changed-ubo", 2, ubo.number, 250));
+    assert_eq!(line(&d), Some(name.clone()));
+    assert!(d.reads(&name), "whose it is");
+    d.click("reset-all");
+    d.click("answer:1");
+    assert_eq!(numbers(&d).into_iter().collect::<Vec<_>>(), [(KEY.to_string(), ubo.number)], "the balance stays");
+    // another one at the same place, and none
+    d.say("filter:balance", What::Choose(0));
+    assert_eq!((numbers(&d).contains_key(KEY), line(&d)), (false, Some("Original".into())));
+    d.say("filter:balance", What::Choose(3));
+    assert_eq!(numbers(&d)[KEY], balances::of("community").unwrap().0.number);
+    // every version is behind a tab of its own, and a search finds it from anywhere
+    d.show("presets");
+    let all = balances::versions().count();
+    let tab = |d: &Desk| {
+        let page = d.menu.shown();
+        let Some(Body::Pick(p)) = page.part("tabs") else { panic!("no tabs") };
+        p.names.iter().position(|n| **n == *"All versions").expect("no tab for the versions")
+    };
+    let at = tab(&d);
+    d.say("which", What::Choose(at));
+    assert_eq!(rows(&d).len(), all);
+    d.say("which", What::Choose(0));
+    let first = wusel_options::balances::versions().filter(|p| balances::of(&p.id).unwrap().0.family == Family::Ubo).last().unwrap();
+    d.say("search", What::Text(format!("ubo {}", balances::of(&first.id).unwrap().0.date)));
+    assert!(!rows(&d).is_empty() && rows(&d).iter().all(|n| n.contains("UBO")), "{:?}", rows(&d));
+    d.show("numbers");
+    d.say("preset", What::Press);
+    d.click("all-presets");
+    d.say("which", What::Choose(0));
+    d.say("search", What::Text(balances::of(&first.id).unwrap().0.date.clone()));
+    d.click(&format!("preset:{}", first.id));
+    assert_eq!(id(&d), first.id);
+    // what counts is at hand, also if it is one of the many older ones
+    d.show("numbers");
+    d.say("preset", What::Press);
+    assert!(rows(&d).iter().any(|n| n.contains("UBO")), "{:?}", rows(&d));
+}
+
+/// A number that somebody changed on top of a balance is not as in that balance, whatever the game
+/// itself has.
+#[test]
+fn a_number_is_compared_with_its_balance() {
+    use wusel_options::balances::{KEY, of};
+    let ubo = of("ubo").unwrap().0;
+    let mut w = sample::many();
+    let stats = &mut w.numbers.iter_mut().find(|n| n.tag == "s4").unwrap().stats;
+    let mut view = stats.iter().find(|s| s.name == "s2.health").unwrap().clone();
+    (view.name, view.original) = ("axewarrior1.view".into(), 40);
+    let usual = ubo.changes.value(&view);
+    assert_ne!(usual, view.original);
+    stats.push(view);
+    let numbers = wusel_stats::Changes([(KEY.to_string(), ubo.number), ("axewarrior1.view".to_string(), 40)].into());
+    w.presets.push(Preset { id: "mine".into(), name: "Mine".into(), base: 2, numbers: [("s4".to_string(), numbers)].into(), ..Preset::default() });
+    w.preset = 2;
+    let mut d = desk(w);
+    d.show("presets");
+    d.click("preset:mine");
+    let page = d.menu.shown();
+    let Some(Body::Story { text, .. }) = page.part("story") else { panic!("no story") };
+    assert!(text.contains(&format!("{usual} → *40*")), "{text}");
+    assert!(!text.contains("Original"), "the balance is what it was made from: {text}");
+}
+
 /// An option can give a game other usual numbers: the page shows them as such, and what is
 /// changed lies on top.
 #[test]
@@ -1807,7 +1921,9 @@ fn a_map_from_the_community() {
     let mut d = desk(sample::full());
     d.show("library");
     let of = |d: &Desk, id: &str| d.menu.world.library.iter().position(|o| o.id == id).unwrap();
-    // the first one is chosen, and its button is the one of the page
+    assert_eq!(d.asked(|o| *o == Out::Offers(false)), 1);
+    // what is chosen has the button of the page
+    d.choose("item:sample/0");
     d.click("download");
     assert_eq!(d.asked(|o| *o == Out::Download("sample/0".into())), 1);
     let n = of(&d, "sample/0");
@@ -1824,12 +1940,125 @@ fn a_map_from_the_community() {
     d.push(1, B::East);
     d.wait(0.3);
     // one that nobody has allowed us to load
-    d.say("item:sample/4", What::Press);
+    d.choose("item:sample/4");
     let page = d.menu.shown();
     let Some(Body::Items(act)) = page.part("act") else { panic!() };
     assert!(act.items.iter().all(|i| i.id != "download".into()));
+    assert_eq!(act.items[0].id, "page".into());
     d.click("page");
     assert_eq!(d.asked(|o| *o == Out::Web("https://maps.example/4".into())), 1);
+    // that is open in the browser now: next they have the file, and it is from there
+    let page = d.menu.shown();
+    let Some(Body::Items(act)) = page.part("act") else { panic!() };
+    assert_eq!(act.items[0].id, "downloads".into());
+    assert_eq!(d.menu.hand_for().as_deref(), Some("archive"));
+    d.say("file", What::Press);
+    assert_eq!(d.asked(|o| *o == Out::ChooseFile(Some("archive".into()))), 1);
+    // all maps of the collection at once
+    d.say("collection", What::Press);
+    assert_eq!(d.asked(|o| *o == Out::Web("https://archive.example/".into())), 1);
+    d.click("downloads");
+    assert_eq!((d.menu.page(), d.asked(|o| *o == Out::LookInDownloads)), ("sources", 1));
+}
+
+/// Collections come in groups: they stand in the list like folders, until somebody looks for something.
+#[test]
+fn groups_of_maps() {
+    let mut d = desk(sample::full());
+    d.show("library");
+    let rows = |d: &Desk| {
+        let Some(Body::Items(list)) = d.menu.shown().part("list").cloned() else { panic!("no list") };
+        list.items.iter().map(|i| i.name.to_string()).collect::<Vec<_>>()
+    };
+    // the title, and what is said about it
+    let story = |d: &Desk| match d.menu.shown().part("story") {
+        Some(Body::Story { title, text, .. }) => (title.to_string(), text.to_string()),
+        _ => Default::default(),
+    };
+    let all = d.menu.world.library.clone();
+    let of = |group: &str| all.iter().filter(|o| o.group == group).count();
+    let top = rows(&d);
+    assert_eq!(top[..3], ["Duels", "For patient builders", "Islands and ships"]);
+    assert_eq!(top.len(), 3 + of(""));
+    let (title, text) = story(&d);
+    assert!(title == "Duels" && text.contains(&format!("{} maps", of("Duels"))) && text.contains("C. Collector"), "{title}: {text}");
+    d.click("open-group");
+    assert_eq!(rows(&d).len(), 1 + of("Duels"));
+    // at its first map, and one step back are the groups
+    let first = all.iter().find(|o| o.group == "Duels").unwrap();
+    assert_eq!(story(&d).0, first.title);
+    d.say("", What::Back);
+    assert_eq!((d.menu.page(), rows(&d), story(&d).0), ("library", top.clone(), "Duels".into()));
+    // a press on the row does the same, and the first row leads back
+    d.say("folder:Islands and ships", What::Press);
+    assert_eq!(rows(&d).len(), 1 + of("Islands and ships"));
+    d.say("folder:", What::Press);
+    assert_eq!(rows(&d), top);
+    // whoever looks for something finds it in every group
+    d.say("filter:special", What::Choose(3));
+    assert_eq!(rows(&d).len(), all.iter().filter(|o| o.random).count());
+    d.say("filter:special", What::Choose(2));
+    assert_eq!(rows(&d).len(), all.iter().filter(|o| o.scripted).count());
+    d.say("filter:special", What::Choose(0));
+    d.say("filter:players", What::Choose(2));
+    assert_eq!(rows(&d).len(), all.iter().filter(|o| o.players == 2).count());
+    d.say("filter:players", What::Choose(0));
+    d.say("filter:size", What::Choose(1));
+    assert_eq!(rows(&d).len(), all.iter().filter(|o| o.class == Some(wusel_catalog::SizeClass::Small)).count());
+    d.say("filter:size", What::Choose(0));
+    d.say("search", What::Text("duels bay".into()));
+    assert_eq!(rows(&d).len(), all.iter().filter(|o| o.group == "Duels" && o.title.contains("Bay")).count());
+    d.say("search", What::Text(String::new()));
+    d.click("again");
+    assert_eq!(d.asked(|o| *o == Out::Offers(true)), 1);
+    // the same file is here under another name
+    let n = d.menu.world.library.iter().position(|o| o.id == "sample/0").unwrap();
+    d.menu.world.library[n].state = OfferState::Here { map: Some("/maps/what I call it.map".into()), newer: false, own: true };
+    d.menu.refresh(&mut d.ui);
+    d.choose("item:sample/0");
+    assert!(story(&d).1.contains("what I call it.map"), "{:?}", story(&d));
+    // a list without anything special has no filter for it
+    let filters = |d: &Desk| match d.menu.shown().part("filter") {
+        Some(Body::Options(all)) => all.iter().map(|e| e.id).collect::<Vec<_>>(),
+        _ => Vec::new(),
+    };
+    assert_eq!(filters(&d).len(), 5);
+    d.menu.world.library.retain(|o| !o.scripted && !o.random && !o.single_player);
+    d.menu.refresh(&mut d.ui);
+    assert!(filters(&d).len() == 4 && !filters(&d).contains(&"filter:special".into()));
+}
+
+/// The list of the community comes from the web while somebody is at the page already.
+#[test]
+fn maps_that_arrive_later() {
+    let mut d = desk(sample::full());
+    let all = std::mem::take(&mut d.menu.world.library);
+    d.menu.world.library = all.iter().filter(|o| o.group.is_empty()).take(1).cloned().collect();
+    d.show("library");
+    d.ui.focus(0, "library-list", 0);
+    d.wait(0.3);
+    let at = |d: &mut Desk| d.ui.focused(0).map(|s| (s.id, s.index));
+    let list = wusel_ui::node::id("library-list");
+    assert_eq!(at(&mut d), Some((list, 0)));
+    // whoever has just come sees the top of it
+    d.menu.set_library(&mut d.ui, all.clone());
+    d.menu.refresh(&mut d.ui);
+    d.wait(0.3);
+    assert_eq!(at(&mut d), Some((list, 0)));
+    let title = |d: &Desk| match d.menu.shown().part("story") {
+        Some(Body::Story { title, .. }) => title.to_string(),
+        _ => String::new(),
+    };
+    assert_eq!(title(&d), "Duels");
+    // and whoever is somewhere in it stays there
+    d.push(1, B::Down);
+    d.wait(0.3);
+    let (before, there) = (title(&d), at(&mut d));
+    assert_ne!(before, "Duels");
+    d.menu.set_library(&mut d.ui, all[..all.len() - 1].to_vec());
+    d.menu.refresh(&mut d.ui);
+    d.wait(0.3);
+    assert_eq!((title(&d), at(&mut d)), (before, there));
 }
 
 /// The files of a free game, loaded from the page about the games.
@@ -2132,6 +2361,20 @@ fn an_original_menu_as_it_was() {
     // Settlers II has an entry for each campaign
     let old = names(&desk(sample::untidy(GameId::S2)), "main");
     assert!(old[..2] == ["Roman campaign", "World campaign"] && !old.contains(&"Campaigns".into()), "{old:?}");
+}
+
+/// No two entries of the front page of a game have the same sign.
+#[test]
+fn every_entry_of_a_games_front_page_has_its_own_sign() {
+    for game in GameId::ALL {
+        let page = desk(sample::original(game)).menu.shown();
+        let all = page.parts.iter().filter_map(|p| if let Body::Items(i) = &p.body { Some(i.items.iter()) } else { None });
+        let mut signs: Vec<_> = all.flatten().filter_map(|i| Some((format!("{:?}", i.sign?), i.name.to_string()))).collect();
+        assert!(signs.len() > 6, "{game:?}: {signs:?}");
+        signs.sort();
+        let twice = signs.windows(2).find(|w| w[0].0 == w[1].0);
+        assert!(twice.is_none(), "{game:?}: {twice:?}");
+    }
 }
 
 /// The menu of one game can have the others as guests, and send them home again.
@@ -2699,15 +2942,41 @@ fn the_program_sets_itself_up() {
     assert!(d.reads("The whole path of a folder"));
     d.click("answer:0");
     d.say("setup-more", What::Press);
+    // whoever only wants to have a look does so with one press
     d.say("setup-start", What::Press);
-    d.say("setup-more", What::Press);
-    assert!(rules(&d).is_empty());
-    d.say("setup-more", What::Press);
-    d.say("setup-ok", What::Press);
     assert_eq!(last(&mut d), Some(Start));
-    // it is there already; the savegames stay unless somebody says otherwise
-    d.menu.world.installing.as_mut().unwrap().installed = Some("0.5.900".into());
+    // a newer version than the one in this file is offered instead of it, and nobody has to take it
+    assert!(!d.reads("is out"));
+    d.menu.world.installing.as_mut().unwrap().newest = Some(("99.0".into(), 90 << 20));
     d.menu.refresh(&mut d.ui);
+    d.wait(0.3);
+    assert!(d.reads("Version 99.0 is out, this file has"));
+    d.say("setup-more", What::Press);
+    d.wait(0.3);
+    let newest = |d: &Desk| {
+        let page = d.menu.shown();
+        let Some(Body::Options(all)) = page.part("rules") else { panic!("no switches") };
+        all.iter().find(|e| e.id == "setup-newest".into()).map(|e| (matches!(e.value, Value::Switch(true)), e.help.contains("90.0 MB"))).unwrap()
+    };
+    assert_eq!(newest(&d), (true, true));
+    d.say("setup-newest", What::Switch(false));
+    assert_eq!((newest(&d).0, d.menu.world.installing.as_ref().unwrap().takes()), (false, None));
+    d.say("setup-more", What::Press);
+    d.wait(0.3);
+    assert!(!d.reads("is out"));
+    // it is there already, and newer than this one: nothing to do, and it can be started
+    let s = d.menu.world.installing.as_mut().unwrap();
+    (s.newest, s.installed) = (None, Some("99.1".into()));
+    d.menu.refresh(&mut d.ui);
+    d.wait(0.3);
+    assert!(d.reads("There is nothing to do") && !d.reads("Bring it up to date"));
+    d.say("setup-open", What::Press);
+    assert_eq!(last(&mut d), Some(Open));
+    // an older one; the savegames stay unless somebody says otherwise
+    d.menu.world.installing.as_mut().unwrap().installed = Some("0.1.900".into());
+    d.menu.refresh(&mut d.ui);
+    d.wait(0.3);
+    assert!(!d.reads("There is nothing to do"));
     d.say("setup-remove", What::Press);
     for (answer, step) in [(0, None), (1, Some(Remove { all: true })), (2, Some(Remove { all: false }))] {
         d.say("setup-ok", What::Press);
@@ -2731,6 +3000,89 @@ fn the_program_sets_itself_up() {
     d.menu.refresh(&mut d.ui);
     d.click("setup-close");
     assert_eq!(last(&mut d), Some(Close));
+}
+
+/// A newer version before the first page: what it brings, how far it is, and always a way past it.
+#[test]
+fn the_newest_comes_first() {
+    let mut d = desk(sample::full());
+    d.menu = Menu::new(sample::full(), sample::say("en"));
+    d.menu.world.news.insert(0, News { version: "99.0".into(), lines: ["• One: boats", "• Two: rafts", "• Three", "• Four"].map(String::from).into(), ..News::default() });
+    d.menu.world.update = Update::Loading("99.0".into(), 0.42);
+    d.menu.open(&mut d.ui, "update");
+    d.wait(0.3);
+    assert!(d.reads("Version 99.0 is here") && d.reads("One: boats") && d.reads("Two: rafts") && !d.reads("Three") && d.reads("and 2 more") && d.reads("42 %"));
+    let past = |d: &mut Desk| std::mem::take(&mut d.client.done).into_iter().filter(|o| *o == Out::PlayOld).count();
+    d.click("play");
+    assert_eq!(past(&mut d), 1);
+    d.push(1, B::East);
+    assert_eq!(past(&mut d), 1, "back is the same");
+    // nobody comes back to it
+    d.menu.open(&mut d.ui, "start");
+    d.wait(0.3);
+    assert!(d.menu.page() == "start");
+    // whoever did not want to wait hears nothing more of it when it is ready, but finds it
+    d.menu.world.update = Update::Ready("99.0".into());
+    d.menu.refresh(&mut d.ui);
+    d.menu.tell_update(&mut d.ui);
+    d.wait(0.3);
+    assert!(!d.reads("One: boats") && d.reads("Version 99.0 is ready"));
+    // one that is made to be tried says so
+    d.menu.world.update = Update::Loading("99.0-3".into(), 0.42);
+    d.menu.open(&mut d.ui, "update");
+    d.wait(0.3);
+    assert!(d.reads("Test version 99.0-3 is here"));
+}
+
+/// One that comes while somebody is in the menu: a window over the start page, once for each version.
+#[test]
+fn a_newer_version_says_so_once() {
+    let mut d = desk(sample::full());
+    let told = |d: &mut Desk, to: Update| {
+        d.menu.world.update = to;
+        d.menu.refresh(&mut d.ui);
+        d.menu.tell_update(&mut d.ui);
+        d.wait(0.4);
+        d.reads("is here")
+    };
+    // not over another page, and not without one
+    d.show("options");
+    assert!(!told(&mut d, Update::Ready("99.0".into())));
+    d.menu.open(&mut d.ui, "start");
+    d.wait(0.5);
+    assert!(!told(&mut d, Update::None));
+    assert!(told(&mut d, Update::Ready("99.0".into())) && d.reads("Restart now") && d.reads("Later"));
+    d.click("answer:0");
+    assert_eq!(d.asked(|o| *o == Out::RestartNow), 0);
+    assert!(!told(&mut d, Update::Ready("99.0".into())));
+    // with a controller, and yes
+    assert!(told(&mut d, Update::Ready("99.1".into())));
+    d.push(1, B::East);
+    assert!(!told(&mut d, Update::Ready("99.1".into())));
+    assert!(told(&mut d, Update::Ready("99.2".into())));
+    d.click("answer:1");
+    assert_eq!(d.asked(|o| *o == Out::RestartNow), 1);
+    // whoever wants to be asked first sees it being loaded after that
+    assert!(told(&mut d, Update::There("99.3".into())) && d.reads("Load and restart"));
+    d.click("answer:1");
+    assert_eq!((d.asked(|o| *o == Out::LoadUpdate), d.menu.page()), (1, "update"));
+}
+
+/// Only for a try: the start page and the way out say that it can stay.
+#[test]
+fn a_try_can_stay() {
+    let mut d = desk(World { trying: true, update: Update::None, ..sample::full() });
+    d.show("start");
+    d.wait(0.5);
+    d.click("install-it");
+    assert_eq!(d.asked(|o| *o == Out::Install), 1);
+    d.click("quit");
+    assert!(d.reads("Shall Wusel Engine stay on this computer?"));
+    d.click("answer:1");
+    assert_eq!(d.asked(|o| *o == Out::Quit), 1);
+    d.click("quit");
+    d.click("answer:2");
+    assert_eq!(d.asked(|o| *o == Out::Install), 2);
 }
 
 #[test]
@@ -3828,6 +4180,19 @@ fn another_release() {
     assert!(d.reads("0.2.900"));
     d.click("answer:1");
     assert_eq!(d.asked(|o| *o == to(Errand::Code("192.0.2.7".into()))), 1);
+
+    // it says which of the two is the newer one, and that ours is about to become it
+    d.menu.world.version = "0.2.100".into();
+    d.menu.other_release(&mut d.ui, &needs(Way::Fetch).unwrap(), Errand::Code("a".into()));
+    d.wait(0.5);
+    assert!(d.reads("newer release 0.2.900") && d.reads("put beside yours"));
+    d.click("answer:0");
+    d.menu.world.version = "0.3.1".into();
+    d.menu.other_release(&mut d.ui, &needs(Way::Update).unwrap(), Errand::Code("b".into()));
+    d.wait(0.5);
+    assert!(d.reads("older release 0.2.900") && d.reads("becomes this release") && d.reads("Update and join"));
+    d.click("answer:1");
+    assert_eq!(d.asked(|o| *o == to(Errand::Code("b".into()))), 1);
 }
 
 /// The host has chosen a game whose rules are others here.
@@ -3848,6 +4213,65 @@ fn another_release_in_a_room() {
     d.menu.refresh(&mut d.ui);
     d.wait(0.3);
     assert_eq!(d.at("other-release"), None);
+}
+
+/// Two armies: people are chosen, copied to the other side, and the fights begin, are told about
+/// and are forgotten as soon as an army is another one.
+#[test]
+fn who_wins() {
+    let mut d = desk(sample::full());
+    d.click("free");
+    d.say("duel", What::Press);
+    d.wait(0.5);
+    assert_eq!(d.menu.page(), "duel");
+    let fights = |d: &Desk| {
+        let all = d.client.done.iter().filter_map(|o| if let Out::Duel { armies, runs, .. } = o { Some((armies.clone(), *runs)) } else { None });
+        all.collect::<Vec<_>>()
+    };
+    // somebody stands there already
+    d.click("fight");
+    d.wait(0.3);
+    let first = fights(&d);
+    assert_eq!(first.len(), 1);
+    let (armies, runs) = &first[0];
+    assert_eq!(*runs, 50);
+    assert!(armies.iter().all(|a| a.men.len() == 1 && a.men[0].1 == 10 && a.strength == 100), "{armies:?}");
+    // (12 of 50, and the rest had no winner)
+    assert!(d.reads("50 % : 24 %"), "{:?}", d.texts());
+    // more of them, and the other army the same
+    let kind = armies[0].men[0].0;
+    d.say(&format!("men:{kind}"), What::Slide(25.0));
+    d.wait(0.3);
+    assert!(!d.reads("50 % : 24 %"));
+    d.say("same", What::Press);
+    d.say("runs", What::Choose(0));
+    d.say("fight", What::Press);
+    d.wait(0.3);
+    let (armies, runs) = fights(&d).pop().unwrap();
+    assert_eq!((armies[0].clone(), runs), (armies[1].clone(), 10));
+    assert_eq!(armies[0].men, [(kind, 25)]);
+    // nobody cannot fight
+    d.say("nobody", What::Press);
+    d.say("fight", What::Press);
+    d.wait(0.3);
+    assert_eq!(fights(&d).len(), 2);
+    // whoever goes away wants to know no more
+    let before = d.asked(|o| *o == Out::EndDuel);
+    d.push(1, B::East);
+    d.wait(0.5);
+    assert_eq!(d.menu.page(), "free");
+    assert_eq!(d.asked(|o| *o == Out::EndDuel), before + 1);
+}
+
+/// The same match, with the panel for trying things.
+#[test]
+fn a_match_as_a_simulation() {
+    let mut d = desk(sample::full());
+    d.click("free");
+    d.say("simulate", What::Press);
+    d.wait(0.3);
+    assert_eq!(d.asked(|o| matches!(o, Out::Simulate(_))), 1);
+    assert_eq!(d.asked(|o| matches!(o, Out::Start(_))), 0);
 }
 
 /// Whoever gives up is asked first; only over a match, and not among what a search finds.

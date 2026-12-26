@@ -1,0 +1,13 @@
+# Copyright (c) 2021 Settlers United
+# MIT
+# Numbers that this version of the balance changes, in the names of this engine.
+family community
+version
+date 2024-02-13
+after 304
+ground 1 BUILDING_STONECUTTERHUT building -5,-3 -4,-3 -3,-3 -2,-3 -1,-3 0,-3 -5,-2 2,-2 -5,-1 6,2 6,3 6,4 6,5 6,6 3,7 4,7 5,7 6,7
+ground 1 BUILDING_STONECUTTERHUT dig -4,-2 -3,-2 -2,-2 -1,-2 0,-2 -4,-1 2,-1 -1,1 2,2 5,2 2,3 5,3 2,4 4,4 5,4 4,5 5,5 5,6
+ground 1 BUILDING_STONECUTTERHUT block -4,-2 -3,-2 -2,-2 -1,-2 0,-2 -4,-1 2,-1 2,2 5,2 2,3 5,3 2,4 4,4 5,4 4,5 5,5 5,6
+ground 1 BUILDING_STONECUTTERHUT free -2,1 2,2 2,3 2,4 4,4 4,5 3,6
+ground 1 BUILDING_STONECUTTERHUT door -2,1
+ground 1 BUILDING_STONECUTTERHUT builders 0,3,5 -2,1,5 5,4,4 5,2,4

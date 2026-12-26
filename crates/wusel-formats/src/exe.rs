@@ -115,6 +115,31 @@ impl<'a> Pe<'a> {
         None
     }
 
+    /// Where smoke rises from damaged towers. The table is found by its look: nothing else in the
+    /// file has the numbers of smoke effects, each with a place near by, in these ranks.
+    pub fn tower_smoke(&self) -> Option<TowerSmoke> {
+        const SMOKE: std::ops::RangeInclusive<i32> = 67..=90;
+        const NUMBERS: usize = 5 * 3 * 5 * 3;
+        let int = |o: usize| self.data.get(o..o + 4).map(|b| i32::from_le_bytes(b.try_into().unwrap()));
+        let table = |start: usize| -> Option<TowerSmoke> {
+            let mut all = TowerSmoke::default();
+            for (i, puff) in all.iter_mut().flatten().flatten().enumerate() {
+                let [effect, x, y] = [0, 1, 2].map(|k| int(start + (i * 3 + k) * 4));
+                let (effect, x, y) = (effect?, x?, y?);
+                // (the Dark Tribe has no towers)
+                let there = i / 15 != 3;
+                let fits = if there { SMOKE.contains(&effect) } else { effect == 0 };
+                if !fits || x.abs() > 400 || y.abs() > 400 {
+                    return None;
+                }
+                *puff = Puff { effect: effect as u8, at: [x as i16, y as i16] };
+            }
+            Some(all)
+        };
+        let last = self.data.len().checked_sub(NUMBERS * 4)?;
+        (0..=last).step_by(4).find_map(table)
+    }
+
     fn u16_at(&self, o: usize) -> Option<u16> {
         Some(u16::from_le_bytes(self.data.get(o..o + 2)?.try_into().ok()?))
     }
@@ -235,6 +260,17 @@ impl<'a> Pe<'a> {
         Some(Cursor { width: w as u16, height: h as u16, hotspot: (0, 0), rgba })
     }
 }
+
+/// One smoke of a damaged tower: the effect and its place beside the house's point.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Puff {
+    pub effect: u8,
+    pub at: [i16; 2],
+}
+
+/// For each tribe (0 Romans, 1 Vikings, 2 Mayans, 3 Dark Tribe, 4 Trojans) and each tower (small,
+/// big, castle) the smokes in the order in which they appear.
+pub type TowerSmoke = [[[Puff; 5]; 3]; 5];
 
 /// A Windows cursor resource, decoded.
 pub struct Cursor {

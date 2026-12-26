@@ -7,6 +7,7 @@ mod signals;
 use crate::act::{Act, Topic};
 use crate::art::Art;
 use crate::ask::{Mode, Who};
+use crate::asked;
 use crate::client::Client;
 use crate::desk::{self, Cut};
 use crate::dress::{Closet, Dressed};
@@ -325,6 +326,7 @@ impl Table {
             place.typing = None;
             place.shown.areas.clear();
             guide::reset(place);
+            asked::reset(place);
             place.windows.retain(|w| !matches!(w.topic, Topic::Building(_) | Topic::Attack(_) | Topic::Economy(_) | Topic::Ship(_) | Topic::Luggage(_) | Topic::Story(_)));
             place.worlds.values_mut().for_each(|w| w.follow = None);
         }
@@ -332,6 +334,10 @@ impl Table {
 
     pub fn mode(&mut self, mode: Mode) {
         self.mode = mode;
+    }
+
+    pub fn who(&self) -> &[Who] {
+        &self.who
     }
 
     /// How things went over the time.
@@ -620,6 +626,7 @@ impl Table {
             // (of several people with one player the first one looks for all)
             let first = self.places[..i].iter().all(|p| p.seat.player != self.places[i].seat.player);
             guide::guide(&mut self.places[i], a, first);
+            asked::follow(&mut self.places[i], a);
             if let Some((x, y)) = self.places[i].warp.take() {
                 self.places[i].pointer = (x, y);
                 self.input.player_mut(i).pointer.place(x, y);
@@ -766,7 +773,7 @@ impl Table {
             input::Out::Text(text) => place.typed(&text),
             input::Out::Entry(what) => place.entered(a, what),
             input::Out::Hints(hints) => place.hints = hints,
-            input::Out::Heard(_) => {}
+            input::Out::Heard(_) | input::Out::Key { .. } => {}
             input::Out::Seat(event) => {
                 match event {
                     SeatEvent::Joined(_) | SeatEvent::Returned(_) => {
@@ -834,6 +841,7 @@ impl Table {
                 self.out.extend(best.map(Out::Sound));
             }
             Note::Land { .. } => self.land_changed = true,
+            Note::Deed(_) => {}
             Note::Wish(wish) => {
                 let one = matches!(wish, wusel_wl::script::screen::Wish::Speed(_) | wusel_wl::script::screen::Wish::Keep { .. });
                 for i in 0..self.places.len() {

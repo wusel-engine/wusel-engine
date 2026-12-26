@@ -211,6 +211,36 @@ fn another_way() {
     }
 }
 
+/// The same start twice: one line goes on by hand, the other one beside it.
+#[test]
+fn two_ways_side_by_side() {
+    let (parted, end) = (700, 1200);
+    let mut t = Table::new();
+    t.play(parted, mine);
+    let (past, live) = t.live();
+    assert!(past.part(live));
+    t.play(end - parted, mine);
+    assert_eq!(hash(&t.game), played(end, mine)[end as usize]);
+    // (the one that is played goes on by itself, and nothing is calculated that is there)
+    assert!(!t.past.grow(1, 5000) && !t.past.grow(0, parted) && !t.past.grow(9, end));
+    assert!(t.past.grow(0, end) && !t.past.grow(0, end));
+    let begin = Instant::now();
+    while t.past.growing().is_some() {
+        assert!(begin.elapsed().as_secs() < 60, "it never gets there");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        t.past.tend();
+    }
+    let ways: Vec<_> = t.past.lines().iter().map(|w| (w.number, w.parted, w.end, w.now)).collect();
+    assert_eq!(ways, [(0, 0, end, false), (1, parted, end, true)]);
+    // nobody has done anything there
+    let alone = played(end, |t| mine(t).filter(|_| t <= parted));
+    let there = t.past.ending(0).expect("it is still there")().expect("it can be calculated");
+    assert_eq!((there.tick(), hash(&there)), (end, alone[end as usize]));
+    assert!(t.choose(0));
+    assert_eq!(hash(&t.game), alone[end as usize]);
+    assert_eq!(t.look(end - 77), alone[end as usize - 77]);
+}
+
 #[test]
 fn many_ways_have_an_end() {
     let mut t = Table::new();

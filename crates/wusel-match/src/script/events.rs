@@ -4,16 +4,24 @@
 //! It comes in the order in which it happened. What a script does itself is reported in the next
 //! tick, so nothing turns in a circle within one.
 
+use super::in_s2::{self, at2};
+use super::in_wl::{self, at_wl};
 use super::objects::{House, Unit};
-use super::state::{Area, At, Fight, Handle, Shared};
+use super::state::{Area, At, Fight, Handle, Measure, Shared};
 use super::words::{self, Thing, find};
-use crate::{GameId, Match, Part};
+use crate::{GameId, Match};
 use serde::{Deserialize, Serialize};
 use wusel_game::grid::Pos as Pos4;
 use wusel_game::happened::{Happened, Named};
+use wusel_s2::data::SOLDIERS;
+use wusel_s2::geometry::Pt;
+use wusel_s2::ground::ResourceKind;
+use wusel_s2::notes::{Message, Note as Note2};
 use wusel_s3::geo::Pos as Pos3;
 use wusel_s3::kinds::Resource;
 use wusel_s3::notify::Notice;
+use wusel_wl::Note as NoteWl;
+use wusel_wl::scripted::Deed;
 
 macro_rules! kinds {
     ($($kind:ident $name:literal [$($field:literal)*] $says:literal,)*) => {
@@ -66,6 +74,11 @@ impl EventKind {
         Self::ALL.iter().copied().find(|k| k.name() == words::plain(name))
     }
 
+    /// [`EventKind::says`] for a reader of this language.
+    pub fn says_in(self, language: &str) -> &'static str {
+        super::help::of_event(self, language)
+    }
+
     /// Somebody has to look all the time.
     pub fn is_about_areas(self) -> bool {
         matches!(self, EventKind::AreaEntered | EventKind::AreaLeft | EventKind::AreaTaken)
@@ -112,9 +125,9 @@ pub struct Filter {
 }
 
 impl Filter {
-    pub fn fits(&self, e: &Event) -> bool {
+    pub fn fits(&self, e: &Event, measure: Measure) -> bool {
         let among = |wanted: &Option<Vec<u8>>, p: u8| wanted.as_ref().is_none_or(|w| w.contains(&p));
-        let same_area = |a: &Area| if e.kind.is_about_areas() { e.area == Some(*a) } else { e.at.is_some_and(|p| a.has(p)) };
+        let same_area = |a: &Area| if e.kind.is_about_areas() { e.area == Some(*a) } else { e.at.is_some_and(|p| measure.has(*a, p)) };
         among(&self.player, e.player)
             && among(&self.other, e.other)
             && self.what.as_ref().is_none_or(|w| w.iter().any(|w| means(w, &e.what)))
@@ -141,6 +154,14 @@ pub(super) fn means(word: &str, own: &str) -> bool {
         || meet(&a.s3.houses, &b.s3.houses)
         || meet(&a.s3.people, &b.s3.people)
         || meet(&a.s3.spells, &b.s3.spells)
+        || meet(&a.s2.goods, &b.s2.goods)
+        || meet(&a.s2.houses, &b.s2.houses)
+        || meet(&a.s2.people, &b.s2.people)
+        || a.s2.ships && b.s2.ships
+        || meet(&a.wl.goods, &b.wl.goods)
+        || meet(&a.wl.houses, &b.wl.houses)
+        || meet(&a.wl.people, &b.wl.people)
+        || a.wl.ships && b.wl.ships
 }
 
 pub(super) fn at4(p: Pos4) -> Option<At> {
@@ -166,16 +187,28 @@ fn ground3(what: Resource) -> &'static str {
     }
 }
 
+fn ground2(what: ResourceKind) -> &'static str {
+    match what {
+        ResourceKind::Coal => "coal",
+        ResourceKind::Gold => "gold_ore",
+        ResourceKind::Iron => "iron_ore",
+        ResourceKind::Granite => "stone",
+        ResourceKind::Water => "water",
+        ResourceKind::Fish => "fish",
+        ResourceKind::Nothing => "",
+    }
+}
+
 /// Hits nearer than this and not longer ago belong to the same fight, as in Settlers III.
 const FIGHT_CELLS: u16 = 30;
 const FIGHT_ENDS: u64 = 30_000;
 
 impl Shared {
     /// Whether this hit begins a fight.
-    fn is_new_fight(&mut self, player: u8, by: u8, at: At, now: u64) -> bool {
+    fn is_new_fight(&mut self, measure: Measure, player: u8, by: u8, at: At, now: u64) -> bool {
         self.fights.retain(|f| now < f.last + FIGHT_ENDS);
         let near = Area { at, radius: FIGHT_CELLS };
-        match self.fights.iter_mut().find(|f| (f.player, f.by) == (player, by) && near.has(f.at)) {
+        match self.fights.iter_mut().find(|f| (f.player, f.by) == (player, by) && measure.has(near, f.at)) {
             Some(f) => {
                 (f.at, f.last) = (at, now);
                 false
@@ -199,6 +232,7 @@ impl Shared {
         let same = |b: &super::state::Both| match house {
             House::S4(id, uid) => b.s4 == Some((id, uid)),
             House::S3(id) => b.s3 == Some(id),
+            House::S2(_) | House::Wl(_) => false,
         };
         if let Some((n, _)) = self.towers.iter().find(|(_, b)| same(b)) {
             return Some(*n);
@@ -210,6 +244,7 @@ impl Shared {
         let both = match house {
             House::S4(id, uid) => super::state::Both { s4: Some((id, uid)), s3: None },
             House::S3(id) => super::state::Both { s4: None, s3: Some(id) },
+            House::S2(_) | House::Wl(_) => return None,
         };
         self.towers.insert(self.next_tower, both);
         Some(self.next_tower)
@@ -283,7 +318,7 @@ impl Shared {
             }
             Happened::Hit { player, at, by } if plays(player) && by != player => {
                 let place = at4(at)?;
-                self.is_new_fight(player, by, place, now).then(|| Event { player, at: Some(place), other: by, ..Event::new(K::Attacked) })?
+                self.is_new_fight(Measure::Slanted, player, by, place, now).then(|| Event { player, at: Some(place), other: by, ..Event::new(K::Attacked) })?
             }
             Happened::Found { player, what, at } => {
                 Event { player, at: at4(at), what: GROUND_4.get(usize::from(what))?.to_string(), ..Event::new(K::Found) }
@@ -345,6 +380,111 @@ impl Shared {
         })
     }
 
+    /// The news of The Settlers II, and of the first game: its players count from 0.
+    pub(super) fn of_s2<'a>(&mut self, m: &'a Match, notes: impl Iterator<Item = &'a Note2>, now: u64) -> Vec<Event> {
+        use EventKind as K;
+        let Some(g) = m.s2().filter(|_| m.mixed().is_none()) else { return Vec::new() };
+        let own = |thing: Thing| words::own_name(thing).to_owned();
+        let house = |at: Pt| in_s2::house_at(g, at).map(|id| House::S2(id).handle());
+        let new = |kind, player: u8, at: Pt| Event { player: player + 1, at: Some(at2(at)), ..Event::new(kind) };
+        let mut all = Vec::new();
+        // (a tower is lost before somebody else has it, and a castle falls before it is gone)
+        let (mut lost, mut fallen) = (None, None);
+        for n in notes {
+            let e = match n {
+                Note2::SitePlaced { player, at, building } => Event { what: own(Thing::House2(*building)), thing: house(*at), ..new(K::BuildingPlaced, *player, *at) },
+                Note2::BuildingFinished { player, at, building } => {
+                    Event { what: own(Thing::House2(*building)), thing: house(*at), ..new(K::BuildingFinished, *player, *at) }
+                }
+                Note2::CastleFalls { by, at, .. } => {
+                    fallen = Some((*at, by + 1));
+                    continue;
+                }
+                Note2::BuildingDestroyed { player, at, building } => {
+                    let by = fallen.take().filter(|f| f.0 == *at).map_or(0, |f| f.1);
+                    Event { what: own(Thing::House2(*building)), other: by, ..new(K::BuildingLost, *player, *at) }
+                }
+                Note2::Message { player, message: Message::Lost(_), at: Some(at) } => {
+                    lost = Some((*at, player + 1));
+                    continue;
+                }
+                Note2::Message { player, message: Message::Captured(typ), at: Some(at) } => {
+                    let from = lost.take().filter(|l| l.0 == *at).map_or(0, |l| l.1);
+                    Event { what: own(Thing::House2(*typ)), thing: house(*at), other: from, ..new(K::BuildingTaken, *player, *at) }
+                }
+                Note2::Message { player, message: Message::UnderAttack(_), at: Some(at) } => {
+                    let who = in_s2::house_at(g, *at).map(|id| g.attackers_of(id)).unwrap_or_default();
+                    for by in who.iter().map(|p| p as u8 + 1).filter(|by| *by != player + 1) {
+                        if self.is_new_fight(m.measure(), player + 1, by, at2(*at), now) {
+                            all.push(Event { other: by, ..new(K::Attacked, *player, *at) });
+                        }
+                    }
+                    continue;
+                }
+                Note2::Message { player, message: Message::Found(what), at: Some(at) } => Event { what: ground2(*what).into(), ..new(K::Found, *player, *at) },
+                Note2::ShipBuilt { player, ship } if m.unit(Unit::S2(*ship)).is_some() => {
+                    Event { what: own(Thing::Ship2), thing: Some(Unit::S2(*ship).handle()), ..new(K::ShipFinished, *player, g.pos(*ship)) }
+                }
+                Note2::Recruited { player, at, count } => {
+                    let one = Event { what: own(Thing::Unit2(SOLDIERS[0])), ..new(K::UnitMade, *player, *at) };
+                    all.extend(std::iter::repeat_n(one, *count as usize));
+                    continue;
+                }
+                Note2::SoldierDied { player, by, rank, at } => {
+                    Event { what: own(Thing::Unit2(SOLDIERS[*rank])), other: by.map_or(0, |b| b + 1), ..new(K::UnitDied, *player, *at) }
+                }
+                _ => continue,
+            };
+            all.push(e);
+        }
+        all
+    }
+
+    /// The news of Widelands.
+    pub(super) fn of_wl<'a>(&mut self, m: &'a Match, notes: impl Iterator<Item = &'a NoteWl>, now: u64) -> Vec<Event> {
+        use EventKind as K;
+        let Some(g) = m.wl() else { return Vec::new() };
+        let own = |thing: Thing| words::own_name(thing).to_owned();
+        let kind_of = |b| own(in_wl::house_thing(&g.data, b));
+        let trade_of = |w| own(in_wl::worker_thing(&g.data, w));
+        let house = |at| in_wl::house_at(g, at).map(|id| House::Wl(id).handle());
+        let new = |kind, player: u8, at| Event { player, at: Some(at_wl(at)), ..Event::new(kind) };
+        let mut all = Vec::new();
+        for n in notes {
+            let NoteWl::Deed(deed) = n else { continue };
+            all.push(match *deed {
+                Deed::Placed { player, at, kind } => Event { what: kind_of(kind), thing: house(at), ..new(K::BuildingPlaced, player, at) },
+                Deed::Finished { player, at, kind } => Event { what: kind_of(kind), thing: house(at), ..new(K::BuildingFinished, player, at) },
+                Deed::Gone { player, at, kind, by } => Event { what: kind_of(kind), other: by, ..new(K::BuildingLost, player, at) },
+                Deed::Taken { player, from, at, kind } => Event { what: kind_of(kind), thing: house(at), other: from, ..new(K::BuildingTaken, player, at) },
+                Deed::Made { player, at, kind } => Event { what: trade_of(kind), ..new(K::UnitMade, player, at) },
+                Deed::Died { player, at, kind, by } => Event { what: trade_of(kind), other: by, ..new(K::UnitDied, player, at) },
+                Deed::Attacked { player, at, by } if self.is_new_fight(m.measure(), player, by, at_wl(at), now) => {
+                    Event { other: by, ..new(K::Attacked, player, at) }
+                }
+                Deed::Found { player, at, what } => {
+                    let what = match g.data.resources[what.index()].name.as_str() {
+                        "resource_coal" => "coal",
+                        "resource_iron" => "iron_ore",
+                        "resource_gold" => "gold_ore",
+                        "resource_stones" => "stone",
+                        "resource_water" => "water",
+                        "resource_fish" => "fish",
+                        _ => "",
+                    };
+                    Event { what: what.into(), ..new(K::Found, player, at) }
+                }
+                Deed::ShipBuilt { player, ship } => {
+                    let unit = Unit::Wl(ship);
+                    let Some(at) = m.unit(unit).map(|i| i.at) else { continue };
+                    Event { player, at: Some(at), what: own(Thing::ShipWl), thing: Some(unit.handle()), ..Event::new(K::ShipFinished) }
+                }
+                Deed::Attacked { .. } => continue,
+            });
+        }
+        all
+    }
+
     /// Who is out since the last look, and whether the match is.
     pub(super) fn look_for_losers(&mut self, m: &Match) -> Vec<Event> {
         let mut all = Vec::new();
@@ -363,7 +503,7 @@ impl Shared {
                 all.push(Event { player, at: m.start_of(player), ..Event::new(EventKind::PlayerLost) });
             }
         }
-        if !self.over && m.is_decided() && matches!(m.part, Part::S4(_) | Part::S3(_) | Part::Mixed(_)) {
+        if !self.over && m.is_decided() {
             self.over = true;
             all.push(Event::new(EventKind::MatchOver));
         }
@@ -379,24 +519,24 @@ mod tests {
     fn filters_look_at_every_part() {
         let e = Event { player: 2, at: Some([50, 60]), what: "s4:guardtowersmall".into(), other: 3, ..Event::new(EventKind::BuildingTaken) };
         let none = Filter::default();
-        assert!(none.fits(&e));
+        assert!(none.fits(&e, Measure::Slanted));
         let what = |w: &str| Filter { what: Some(vec![w.into()]), ..Filter::default() };
-        assert!(["towers", "tower", "buildings", "s4:guardtowersmall"].iter().all(|w| what(w).fits(&e)));
-        assert!(["castle", "s3:tower", "land", "board"].iter().all(|w| !what(w).fits(&e)));
-        assert!(Filter { player: Some(vec![1, 2]), other: Some(vec![3]), ..none.clone() }.fits(&e));
-        assert!(!Filter { player: Some(vec![1]), ..none.clone() }.fits(&e) && !Filter { other: Some(vec![2]), ..none.clone() }.fits(&e));
+        assert!(["towers", "tower", "buildings", "s4:guardtowersmall"].iter().all(|w| what(w).fits(&e, Measure::Slanted)));
+        assert!(["castle", "s3:tower", "land", "board"].iter().all(|w| !what(w).fits(&e, Measure::Slanted)));
+        assert!(Filter { player: Some(vec![1, 2]), other: Some(vec![3]), ..none.clone() }.fits(&e, Measure::Slanted));
+        assert!(!Filter { player: Some(vec![1]), ..none.clone() }.fits(&e, Measure::Slanted) && !Filter { other: Some(vec![2]), ..none.clone() }.fits(&e, Measure::Slanted));
         let near = |radius| Filter { area: Some(Area { at: [50, 65], radius }), ..Filter::default() };
-        assert!(near(5).fits(&e) && !near(4).fits(&e));
+        assert!(near(5).fits(&e, Measure::Slanted) && !near(4).fits(&e, Measure::Slanted));
     }
 
     #[test]
     fn many_hits_are_one_fight() {
         let mut s = Shared::default();
-        assert!(s.is_new_fight(1, 2, [50, 50], 0));
-        assert!(!s.is_new_fight(1, 2, [60, 60], 20_000));
-        assert!(s.is_new_fight(1, 3, [60, 60], 20_000) && s.is_new_fight(1, 2, [150, 60], 20_000));
-        assert!(!s.is_new_fight(1, 2, [70, 60], 45_000));
-        assert!(s.is_new_fight(1, 2, [70, 60], 80_000));
+        assert!(s.is_new_fight(Measure::Slanted, 1, 2, [50, 50], 0));
+        assert!(!s.is_new_fight(Measure::Slanted, 1, 2, [60, 60], 20_000));
+        assert!(s.is_new_fight(Measure::Slanted, 1, 3, [60, 60], 20_000) && s.is_new_fight(Measure::Slanted, 1, 2, [150, 60], 20_000));
+        assert!(!s.is_new_fight(Measure::Slanted, 1, 2, [70, 60], 45_000));
+        assert!(s.is_new_fight(Measure::Slanted, 1, 2, [70, 60], 80_000));
     }
 
     #[test]

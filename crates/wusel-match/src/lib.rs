@@ -10,6 +10,7 @@
 //!
 //! Adding a computer player: see [`ai`].
 
+pub mod agreed;
 pub mod adopted;
 pub mod again;
 pub mod ai;
@@ -17,6 +18,7 @@ pub mod cheats;
 pub mod chronicle;
 pub mod copies;
 pub mod crew;
+pub mod duel;
 pub mod files;
 pub mod folders;
 pub mod guise;
@@ -30,15 +32,16 @@ pub mod options;
 pub mod plans;
 pub mod race;
 pub mod repeat;
-pub mod agreed;
-pub mod save_layout;
 pub mod same_tribes;
+pub mod sandbox;
+pub mod save_layout;
 pub mod script;
 pub mod setup;
 pub mod signals;
 pub mod spot;
 pub mod starts;
 pub mod stats;
+pub mod until;
 pub mod words;
 
 use ai::{Cheat, Computer, Temper};
@@ -178,6 +181,9 @@ impl Rulebook {
     /// The rules of Settlers IV for a match with these changes.
     fn s4_with(&self, changes: Option<&Changes>) -> Result<Arc<Rules>, String> {
         let rules = self.s4.as_ref().ok_or("the files of Settlers IV are missing")?;
+        if let Some(n) = changes.and_then(|c| wusel_balance::unknown("s4", c)) {
+            return Err(format!("balance {n} came with a later version"));
+        }
         Ok(changed_rules(rules, changes.unwrap_or(&Changes::default())))
     }
 }
@@ -950,10 +956,7 @@ impl Match {
             Part::S4(g) => g.defeated(player),
             Part::S2(g) => g.players.get(at).is_some_and(|p| p.defeated),
             Part::S3(g) => g.players.get(at).is_some_and(|p| p.lost),
-            Part::Wl(g) => {
-                let ending = g.script.as_ref().and_then(|s| s.ending(player));
-                self.plays(player) && ending.map_or_else(|| g.defeated(player), |e| !e.won)
-            }
+            Part::Wl(g) => self.plays(player) && g.is_out(player),
             // (each game is told about the players of the others)
             Part::Mixed(m) => match (m.s2(), m.s3()) {
                 (Some(g), _) if m.plays_s2(player) => g.players.get(at).is_some_and(|p| p.defeated),

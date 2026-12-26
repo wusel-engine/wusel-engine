@@ -9,6 +9,7 @@ use wusel_mapkeys::MapKey;
 use wusel_catalog::campaigns::Difficulty;
 use wusel_match::{
     GameId,
+    duel::{Army, Place},
     setup::{Setup, Tribe, Wish},
 };
 
@@ -51,6 +52,13 @@ pub enum Out {
     Land,
     /// Begin. All tribes are drawn; `Setup::begin` can take it as it is.
     Start(Box<Setup>),
+    /// The same, with the panel for whoever tries things in it (alone).
+    Simulate(Box<Setup>),
+    /// Let these armies fight so many times by the rules in force, beside the pages: how it stands
+    /// goes to `World::duel`.
+    Duel { armies: Box<[Army; 2]>, place: Place, runs: u32 },
+    /// Nobody wants to know any more.
+    EndDuel,
     /// The host changed the match: tell the guests, and keep it for next time.
     Setup(Box<Setup>),
     /// A guest wants something: send it to the host.
@@ -105,6 +113,8 @@ pub enum Out {
     /// call `Menu::refresh`.
     Economy(Tribe),
     ShowFolder(PathBuf),
+    /// Look for newer lists of maps by players; at most once a day unless `true`.
+    Offers(bool),
     Download(String),
     StopDownload(String),
     Remove(String),
@@ -272,6 +282,10 @@ pub enum Out {
     /// Whether the first cheat of the match is to be done.
     Cheats(bool),
     Quit,
+    /// Past the page `update`: with the version that is here.
+    PlayOld,
+    /// Load the version of `World::update`.
+    LoadUpdate,
     /// The program as its own setup (`World::installing`).
     Installing(SetupStep),
     /// Copies of the games in our own folder (`World::own_copies`).
@@ -313,8 +327,10 @@ pub enum SetupStep {
     Choose { portable: bool },
     /// Or bring the installed one up to date.
     Install { portable: bool },
-    /// Nothing is installed.
+    /// Nothing is installed: only for a try.
     Start,
+    /// The installed one, as it is.
+    Open,
     /// `all`: with settings and savegames.
     Remove { all: bool },
     /// It is installed: start it.

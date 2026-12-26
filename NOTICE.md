@@ -38,7 +38,7 @@ https://github.com/tomsoftware/Settlers.ts
 
 | Files | Font | Copyright | Licence and origin |
 |---|---|---|---|
-| `assets/fonts/LiberationSans-*.ttf`, `crates/wusel-ui-s3/fonts/LiberationSerif-Regular.ttf` | Liberation Sans and Serif | 2012 Red Hat, Inc. | `assets/fonts/LICENSE` |
+| `assets/fonts/LiberationSans-*.ttf`, `crates/wusel-ui-s3/fonts/LiberationSerif-Regular.ttf`, `crates/wusel-map-ui/fonts/LiberationMono-Regular.ttf` | Liberation Sans, Serif and Mono | 2012 Red Hat, Inc. | `assets/fonts/LICENSE` |
 | `assets/fonts/NotoSansSC-Subset.otf` | Noto Sans SC, only the characters our texts need | 2014-2021 Adobe | `assets/fonts/NotoSansSC-OFL.txt` |
 | `crates/wusel-ui/assets/Bitter-ExtraBold.ttf`, `crates/wusel-skin-living/assets/Bitter-*.ttf` | Bitter | The Bitter Project Authors | `Bitter-OFL.txt` beside it |
 | `crates/wusel-skin-living/assets/NotoSans-*.ttf` | Noto Sans | 2015 Google LLC | `NotoSans-OFL.txt` beside it |
@@ -201,3 +201,11 @@ altered version of a part of it in another language and not the original softwar
     2. Altered source versions must be plainly marked as such, and must not be
        misrepresented as being the original software.
     3. This notice may not be removed or altered from any source distribution.
+
+## Settlers United plugin and balances for The Settlers IV — MIT License
+
+The numbers in `crates/wusel-balance/data` (the Ultimate Balance Option, its test versions and the
+community patch, as differences to the game's own numbers) are taken from the balances of Settlers
+United, https://settlers-united.com, under the terms of the MIT License printed above.
+
+    Copyright (c) 2021 Settlers United

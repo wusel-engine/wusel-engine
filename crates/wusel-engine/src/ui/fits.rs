@@ -5,7 +5,7 @@
 use super::panels::Bind;
 use super::plate::{self, Look};
 use super::sidebars::GROUPS;
-use super::{Context, Extra, Ui, label_right, tables};
+use super::{Context, Extra, Local, Ui, label_right, tables};
 use crate::text::{Align, TextRenderer};
 use wusel_formats::guidat::{Container, Control};
 use wusel_game::entity::Kind;
@@ -304,6 +304,66 @@ fn nothing_of_ours_lies_on_something_else() {
     }
     assert!(faults.is_empty(), "{} faults", faults.len());
     assert!(lines > pages, "{lines} lines of ours on {pages} pages");
+}
+
+/// Which page a button of ours is on that leads somewhere or changes a setting. (`None`: it is about
+/// what the page shows, a good, a unit, a spell.)
+fn own_place(ui: &Ui, e: &Extra) -> Option<(&'static str, usize)> {
+    let what = match e.local? {
+        Local::SwitchLook => "other pictures",
+        Local::Settings => "all settings",
+        Local::Report => "report",
+        Local::GiveUp => "give up",
+        Local::Stay => "stay",
+        Local::Leave => "leave",
+        Local::SaveAndLeave => "save and leave",
+        Local::Autosave => "autosave",
+        Local::Fine => "HD",
+        Local::Sharper => "sharpness",
+        Local::Help => "help",
+        Local::TryThings => "simulation",
+        Local::WorkArea(_) | Local::SetUp(_) | Local::ToolSooner(_) => return None,
+        Local::ShamanCast(_) | Local::TradePick(_) | Local::Target { .. } | Local::Targets | Local::Ware(_) | Local::Free | Local::Take(_) | Local::Many { .. } | Local::Chains(_) => return None,
+    };
+    let inside = |c: &&Container| within(e.rect, [c.x, c.y, c.width, c.height].map(f32::from));
+    let page = ui.open.iter().rev().filter_map(|d| ui.container(d.container)).find(inside);
+    Some((what, page.map_or(usize::MAX, |c| c.index)))
+}
+
+/// Whoever looks for something finds it at one place, and only there: no button is on two pages.
+#[test]
+fn every_button_has_one_place() {
+    let Some(dir) = wusel_formats::install::find() else { return };
+    let Ok(map) = wusel_formats::map::MapFile::open(&dir.join("Map/Campaign/roman01.map")) else { return };
+    let rules = std::sync::Arc::new(wusel_game::rules::Rules::load(&dir, false).unwrap());
+    let g = Game::from_map(&map, rules).unwrap();
+    let mut ui = Ui::new(&dir, 0, g.rules().names()).unwrap();
+    crate::options::EVERY.set(Some(1));
+    for (screen, touch) in [((1920, 1080), false), ((1280, 720), true)] {
+        (ui.screen, ui.touch) = (screen, touch);
+        let mut places: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+        walk(&mut ui, &g, &[], &[], |ui, name| {
+            let mut here: Vec<_> = ui.extras.iter().filter_map(|e| own_place(ui, e)).collect();
+            let all = here.len();
+            here.sort_unstable();
+            here.dedup();
+            assert_eq!(here.len(), all, "{name}: one of them is there twice: {here:?}");
+            for (what, page) in here {
+                let known = places.entry(what).or_default();
+                if !known.contains(&page) {
+                    known.push(page);
+                }
+            }
+        });
+        println!("{places:?}");
+        assert!(places.values().all(|pages| pages.len() == 1), "{places:?}");
+        // where they are looked for: leaving, the game, its pictures
+        let on = |what: &str| places.get(what).map(|p| p[0]);
+        for (what, page) in [("leave", 34), ("save and leave", 34), ("give up", 34), ("all settings", 38), ("report", 38), ("autosave", 38), ("HD", 36), ("sharpness", 36), ("other pictures", 36)] {
+            assert_eq!(on(what), Some(page), "{what}");
+        }
+    }
+    crate::options::EVERY.set(None);
 }
 
 /// Coal and sulfur of the Trojans are named in another way than the other goods.

@@ -4648,6 +4648,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "wusel-balance"
+version = "0.5.0"
+dependencies = [
+ "wusel-stats",
+]
+
+[[package]]
 name = "wusel-catalog"
 version = "0.5.0"
 dependencies = [
@@ -4865,6 +4872,7 @@ dependencies = [
  "serde-reflection",
  "serde_json",
  "thiserror 2.0.21",
+ "wusel-balance",
  "wusel-formats",
  "wusel-haul",
  "wusel-layout",
@@ -4945,8 +4953,10 @@ dependencies = [
  "wusel-files",
  "wusel-formats",
  "wusel-formats-s2",
+ "wusel-game",
  "wusel-inno",
  "wusel-match",
+ "wusel-net",
  "zip 2.6.1",
 ]
 
@@ -5072,6 +5082,7 @@ dependencies = [
  "wusel-ai-s2",
  "wusel-ai-s3",
  "wusel-ai-wl",
+ "wusel-balance",
  "wusel-catalog",
  "wusel-formats",
  "wusel-formats-s1",
@@ -5137,6 +5148,7 @@ dependencies = [
  "wusel-files",
  "wusel-formats",
  "wusel-game",
+ "wusel-lua",
  "wusel-match",
  "wusel-net",
  "wusel-options",
@@ -5184,6 +5196,7 @@ name = "wusel-options"
 version = "0.5.0"
 dependencies = [
  "serde_json",
+ "wusel-balance",
  "wusel-files",
  "wusel-share",
  "wusel-stats",

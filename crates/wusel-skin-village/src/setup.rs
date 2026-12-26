@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The page with which the program puts itself on a computer (`setup`): above, the settlers put up
+//! The pages with which the program puts itself on a computer (`setup`) and a newer version in its place
+//! (`update`): above, the settlers put up
 //! its name; below, on paper, what one can do, as cards with a picture each, the games that were
 //! found, and one large button. While it is being done the name goes up letter by letter, and a
 //! carrier lays plank after plank. The scene gets what the words leave, so in a small window or
@@ -37,10 +38,9 @@ const LETTERS: f32 = 0.34;
 const ENDS: [f32; 11] = [0.176, 0.2437, 0.304, 0.3667, 0.4688, 0.540, 0.618, 0.6854, 0.728, 0.8125, 1.0];
 
 /// What is on each card.
-const WAYS: [(&str, &str); 5] = [
+const WAYS: [(&str, &str); 4] = [
     ("setup-install", "village.setup-install"),
     ("setup-portable", "village.setup-portable"),
-    ("setup-start", "village.setup-start"),
     ("setup-update", "village.setup-update"),
     ("setup-remove", "village.setup-remove"),
 ];
@@ -299,7 +299,9 @@ fn choices(page: &Page, room: &Room, w: f32, mut need: f32) -> (Vec<Node>, f32) 
         let shows = above.chain([beside]).find(fits).unwrap_or(beside);
         let ways_h = all(shows);
         need += ways_h + GAP;
-        let cards = ways.iter().enumerate().map(|(n, i)| (i, way(i, chosen == Some(n), shows, one)));
+        // (the last one takes what is left: every card and every gap is a whole number of pixels)
+        let card = |n: usize, i| if n + 1 == ways.len() { way(i, chosen == Some(n), shows, one).wide() } else { way(i, chosen == Some(n), shows, one) };
+        let cards = ways.iter().enumerate().map(|(n, i)| (i, card(n, i)));
         kids.push(if list {
             column(cards.map(|(i, c)| c.height(Len::Units(high(i, shows)))).collect()).gap(GAP).wide().group()
         } else {
@@ -321,9 +323,27 @@ pub fn arrange(page: &Page, room: &Room) -> Node {
     let act = items(page, "act");
     if let Some((i, part)) = act.iter().find_map(|i| Some((i, i.progress?))) {
         let (bar, away) = (w.min(1100.0), i.sign == Some(Sign::Cross));
-        let kids = vec![head(&title).centered().wide(), planks(part, bar, away).id(i.id), text_line(&text)];
-        let high = 46.0 + 154.0 + high(&text, w) + 2.0 * GAP;
-        return on_paper(room, column(kids).gap(GAP).align(Align::Center, Align::Center), high, if away { 1.0 - part } else { part } * 0.95, true);
+        let mut kids = vec![head(&title).centered().wide(), planks(part, bar, away).id(i.id)];
+        let mut high = 46.0 + 154.0 + high(&text, w) + 2.0 * GAP;
+        // (what is being done, where the title says something else)
+        if i.name != title {
+            let line = format!("{} · {}", i.name, i.note);
+            high += self::high(&line, w) + GAP;
+            kids.push(text_line(&line));
+        }
+        if !text.is_empty() {
+            kids.push(text_line(&text));
+        }
+        // (the way past it, where there is one)
+        if let Some(i) = act.iter().find(|i| i.progress.is_none()) {
+            let h = room.finger.max(72.0);
+            let all = i.sign.map(|s| sign(s, 28.0)).into_iter().chain([label(&i.name)]).collect();
+            kids.push(held(i, press(i.id, row(all).gap(10.0)).plate(Plate::Button).height(Len::Units(h))));
+            high += h + GAP;
+        }
+        // (after the setup's there is another page, on which the last letter goes up)
+        let built = if away { 0.95 - 0.95 * part } else if page.id == id("update") { part } else { part * 0.95 };
+        return on_paper(room, column(kids).gap(GAP).align(Align::Center, Align::Center), high, built, true);
     }
 
     let button = room.finger.max(if room.h < 620.0 { 80.0 } else { 96.0 });

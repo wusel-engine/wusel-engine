@@ -73,6 +73,20 @@ fn which_copy_of_a_game() {
     assert!(!has(&d, "act", "use-copy") && !has(&d, "act", "forget-copy"));
 }
 
+/// Its makers keep a list of their maps: one can search it.
+#[test]
+fn the_list_of_a_collection() {
+    let mut d = desk(sample::full());
+    d.menu.show_source(&mut d.ui, "ground");
+    assert!(!has(&d, "act", "list"));
+    d.menu.show_source(&mut d.ui, "archive");
+    d.click("list");
+    assert_eq!(d.menu.page(), "library");
+    let page = d.menu.shown();
+    let Some(Body::Pick(game)) = page.part("game") else { panic!("no games") };
+    assert_ne!(game.at, 0, "only those of its game");
+}
+
 #[test]
 fn handing_over_a_file() {
     let mut d = desk(sample::empty());

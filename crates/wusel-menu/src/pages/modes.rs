@@ -38,7 +38,7 @@ impl Menu {
 
     /// Whether modes can be played with the rules of this match.
     pub(crate) fn has_modes(&self, s: &Setup) -> bool {
-        !s.campaign && (s.scripted() || self.world.host() && wusel_match::script::knows(s.rules()) && !self.world.modes.is_empty())
+        !s.campaign && (s.scripted() || self.world.host() && !self.world.modes.is_empty())
     }
 
     /// The line of the rules that opens the page: what takes part.

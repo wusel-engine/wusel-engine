@@ -26,6 +26,13 @@ pub const THIEF: u16 = 48;
 pub const GEOLOGIST: u16 = 49;
 pub const GARDENER: u16 = 50;
 
+/// A pioneer takes so many cells to either side of a way,
+const WAY_SIDE: usize = 1;
+/// looks at so many steps of it per tick,
+const WAY_STEPS: usize = 48;
+/// and it has so many corners at most.
+const CORNERS: usize = 24;
+
 /// Settler types 46..=50.
 pub fn is_specialist(stype: u16) -> bool {
     (SABOTEUR..=GARDENER).contains(&stype)
@@ -101,6 +108,9 @@ pub struct Spec {
     /// Geologist, pioneer, gardener: how far out he has looked for the next cell without finding
     /// one (index into the spiral around him).
     pub from: u16,
+    /// Pioneer: the corners of the way he takes the land of, from the one he has passed on; none:
+    /// he takes what is around `order`.
+    pub way: Vec<Pos>,
     /// Geologist: the resource he reported last (for the messages only).
     #[serde(skip)]
     pub told: u8,
@@ -197,6 +207,7 @@ impl Game {
                     look: 0,
                     done: 0,
                     from: 0,
+                    way: Vec::new(),
                     told: 0,
                 },
             );
@@ -209,6 +220,62 @@ impl Game {
             }
             self.heed(id);
         }
+    }
+
+    /// `Command::PioneerWay`.
+    pub(crate) fn order_way(&mut self, player: u8, ids: &[Id], to: Pos) {
+        if !self.tweaks.pioneer_ways || !self.world.inside(to) {
+            return;
+        }
+        for &id in ids.iter().take(self.max_group()) {
+            let Some(from) = self.entities.get(id).filter(|e| e.alive && e.owner == player).map(|e| e.pos) else { continue };
+            if self.entities.settler(id).is_none_or(|s| s.stype != PIONEER) {
+                continue;
+            }
+            if let Some(s) = self.specialists.units.get_mut(&id).filter(|s| !s.way.is_empty()) {
+                if s.way.len() < CORNERS {
+                    s.way.push(to);
+                }
+                continue;
+            }
+            self.order_specialists(player, &[id], to);
+            let ordered = self.entities.settler(id).is_some_and(|s| matches!(s.activity, Activity::Specialist));
+            if let Some(s) = self.specialists.units.get_mut(&id).filter(|_| ordered) {
+                (s.way, s.phase) = (vec![from, s.order], Phase::Decide);
+            }
+        }
+    }
+
+    /// The next cell of a pioneer who takes the land of a way: the first one along it that is not
+    /// his owner's yet. When there is none left, he goes on to the next corner.
+    fn next_on_way(&mut self, id: Id, sp: &Spec) {
+        let (Some(pos), &[a, b, ..]) = (self.entities.get(id).map(|e| e.pos), &sp.way[..]) else {
+            return self.spec_finish(id);
+        };
+        let sector = self.tiling().sector(&self.world, pos);
+        let steps = a.dist(b).max(1);
+        let ok = |g: &Game, c: &Pos| g.pioneer_cell_ok(id, *c) && g.tiling().sector(&g.world, *c) == sector;
+        let found = (i32::from(sp.from)..=steps).take(WAY_STEPS).find_map(|k| {
+            let at = |a: i32, b: i32| a + ((b - a) * k * 2 + steps).div_euclid(steps * 2);
+            let middle = Pos::new(at(a.x, b.x), at(a.y, b.y));
+            let near = Spiral::get().up_to(WAY_SIDE).iter().map(|e| middle.offset(e.dx.into(), e.dy.into()));
+            near.filter(|c| ok(self, c)).min_by_key(|c| c.dist(pos)).map(|c| (k, c))
+        });
+        let Some(s) = self.specialists.units.get_mut(&id) else { return };
+        if let Some((k, c)) = found {
+            s.from = k as u16;
+            self.reserve_cell(id, PIONEER, c);
+            return self.goes_on(id, Phase::GoWork);
+        }
+        s.from += WAY_STEPS as u16;
+        if i32::from(s.from) > steps {
+            s.from = 0;
+            s.way.remove(0);
+            if s.way.len() < 2 {
+                return self.spec_finish(id);
+            }
+        }
+        self.sched.register(id, 1);
     }
 
     /// Those who have just been sent somewhere with [`Game::order_specialists`] only go
@@ -527,7 +594,7 @@ impl Game {
         if let Some(s) = self.specialists.units.get_mut(&id) {
             s.cell = None;
             s.done += 1;
-            s.from += 32;
+            s.from += if s.way.is_empty() { 32 } else { 1 };
         }
         self.set_phase(id, Phase::Decide, 0);
         self.sched.register(id, 1);
@@ -711,6 +778,7 @@ impl Game {
                     self.goes_on(id, Phase::Decide);
                 }
             }
+            Phase::Decide if !sp.way.is_empty() => self.next_on_way(id, &sp),
             Phase::Decide => {
                 let n = self.numbers();
                 let radius = if stype == PIONEER { n.pioneer_radius } else { n.gardener_radius };
@@ -764,11 +832,13 @@ impl Game {
         (o == 0 || o == id) && self.world.flags[i] & (flag::WORK | flag::BUILDING) == 0
     }
 
-    /// Nobody's land, or a border stone of an enemy away from his towers.
+    /// Nobody's land, or a border stone of an enemy away from his towers (with
+    /// `Tweaks::pioneers_allies` of an ally as well).
     fn pioneer_land(&self, owner: u8, c: Pos) -> bool {
         let o = self.world.owner_at(c);
+        let ally = self.tweaks.pioneers_allies && o != owner && !self.enemies(owner, o);
         self.world.flags[self.world.idx(c)] & (flag::BLOCKED | flag::BUILDING | flag::DIG | flag::MILITARY) == 0
-            && (o == 0 || (self.at_war(owner, o) && self.border_stone(c)))
+            && (o == 0 || ((ally || self.at_war(owner, o)) && self.border_stone(c)))
             && !self.beyond_axis(owner, c)
     }
 
@@ -969,6 +1039,16 @@ impl Game {
         }
     }
 
+    /// A thief who is hit loses what he carries and goes on without it.
+    pub(crate) fn thief_hurt(&mut self, id: Id) {
+        let at = self.entity_pos(id);
+        let Some(s) = self.entities.settler_mut(id).filter(|s| s.stype == THIEF && s.carrying != 0) else {
+            return;
+        };
+        let good = std::mem::take(&mut s.carrying);
+        self.drop_goods(at, good, 1);
+    }
+
     /// First pile near the thief (the first 80 spiral entries) on
     /// non-allied land (or a ground pile on his own land) that can still
     /// give a unit.
@@ -1019,6 +1099,7 @@ impl Game {
                 done: 0,
                 from: 0,
                 told: 0,
+                way: Vec::new(),
             },
         );
         self.entities.settler_mut(id).unwrap().activity = Activity::Specialist;
@@ -1104,6 +1185,8 @@ impl Game {
                 o != 0 && o != id
             }
         };
+        let sites = self.numbers().sites_attacked != 0;
+        let beside = Spiral::get().up_to(self.numbers().saboteur_reach.clamp(0, 5) as usize);
         let mut best: Option<(i32, Id, Pos)> = None;
         for s in Spiral::get().up_to(radius as usize) {
             let at = pos.offset(s.dx as i32, s.dy as i32);
@@ -1117,7 +1200,7 @@ impl Game {
             let Kind::Building(building) = &be.kind else {
                 continue;
             };
-            if self.dark_untouchable(be) || building.site.is_some() || !self.at_war(owner, be.owner) {
+            if self.dark_untouchable(be) || building.site.is_some() && !sites || !self.at_war(owner, be.owner) {
                 continue;
             }
             let Some(info) = self.building_info(be.tribe, building.btype) else {
@@ -1126,7 +1209,7 @@ impl Game {
             let door = [(info.door.0, info.door.1)];
             let builders = info.builders.iter().map(|b| (b.0, b.1));
             let spots = builders.chain(door.into_iter().filter(|_| info.builders.is_empty()));
-            for (dx, dy) in spots {
+            for (dx, dy) in spots.flat_map(|(x, y)| beside.iter().map(move |e| (x + e.dx as i32, y + e.dy as i32))) {
                 let c = at.offset(dx, dy);
                 let d = c.dist(pos);
                 if d > reach || !self.world.inside(c) || d > 0 && self.world.blocked(c) {
@@ -1134,8 +1217,8 @@ impl Game {
                 }
                 let mut cost = d;
                 if d > 0 {
-                    let beside = DIRS.iter().filter(|&&(dx, dy)| occupied(c.offset(dx, dy))).count();
-                    cost += if occupied(c) { 8 } else { 0 } + 2 * beside as i32;
+                    let others = DIRS.iter().filter(|&&(dx, dy)| occupied(c.offset(dx, dy))).count();
+                    cost += if occupied(c) { 8 } else { 0 } + 2 * others as i32;
                 }
                 if best.is_none_or(|b| cost < b.0) {
                     best = Some((cost, b, c));
@@ -1155,10 +1238,10 @@ impl Game {
         let Some(bl) = self.entities.building(b) else {
             return;
         };
-        if bl.site.is_some() {
+        if bl.site.is_some() && self.numbers().sites_attacked == 0 {
             return;
         }
-        let tower = bt::is_tower(bl.btype);
+        let tower = bt::is_tower(bl.btype) && bl.site.is_none();
         let (owner, tribe) = self.entities.get(id).map_or((0, 0), |e| (e.owner, e.tribe));
         let chance = self
             .settler_values(0, SABOTEUR)

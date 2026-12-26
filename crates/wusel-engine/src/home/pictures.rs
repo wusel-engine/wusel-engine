@@ -235,6 +235,11 @@ impl Pictures {
         }
     }
 
+    /// Something of a tribe, in the pictures it has in a match now.
+    pub fn want_thing(&self, pic: Pic, tribe: Tribe, thing: Thing) {
+        let _ = self.ask.send((pic, What::Dressed(tribe, thing, super::chains::worn(tribe.game))));
+    }
+
     /// The land of the open map as it is pointed at.
     pub fn want_land(&self, pic: Pic, map: HostMap, repeat: Repeat) {
         let _ = self.ask.send((pic, What::Land(map.into(), repeat)));

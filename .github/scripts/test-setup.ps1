@@ -66,6 +66,18 @@ Check "a version in the file ($($about.ProductName) $($about.ProductVersion))" (
 Check "no word of the web in it" ($null -eq (Get-Item $program -Stream Zone.Identifier -ErrorAction SilentlyContinue))
 Check "nothing for the player yet" (-not (Test-Path $data))
 
+"== an old file over a newer version"
+function Installed([string]$version = "") {
+  $file = "$folder\installed.json"
+  $is = Get-Content -Raw $file | ConvertFrom-Json
+  if ($version) { $is.version = $version; [IO.File]::WriteAllText($file, ($is | ConvertTo-Json)) }
+  return $is.version
+}
+$this = Installed
+$null = Installed "99.0.0"
+Check "leaves it alone and says so" ((Run $Setup "--silent") -eq 0 -and (Get-Content -Raw "$Pictures\out.txt") -match "99\.0\.0 is there already" -and (Installed) -eq "99.0.0")
+Check "unless somebody wants to go back" ((Run $Setup "--silent --older") -eq 0 -and (Installed) -eq $this)
+
 "== start"
 Check "starts and draws" ((Run $program "--size 1280x800" "open files; wait 1; shot $Pictures\installed.png") -eq 0 -and (Test-Path "$Pictures\installed.png"))
 Check "its own things in the usual place" (Test-Path "$data\*")
@@ -145,6 +157,35 @@ $null = Window $p; Start-Sleep 8
 Screen "remove"
 Stop-Process -Id $p.Id -ErrorAction SilentlyContinue
 $null = Run $Setup "--uninstall --silent --all"
+
+"== a newer version is there"
+# (this very program again, as the package of a made-up release on this computer)
+$made = "$env:RUNNER_TEMP\made up"
+$name = "wusel-engine-99.0.0-windows-x86_64"
+New-Item -ItemType Directory -Force "$made\$name" | Out-Null
+Copy-Item $Setup "$made\$name\wusel-engine.exe"
+Compress-Archive -Path "$made\$name" -DestinationPath "$made\$name.zip"
+$at = "http://127.0.0.1:47912"
+[IO.File]::WriteAllText("$made\SHA256SUMS", "$((Get-FileHash "$made\$name.zip").Hash.ToLower())  $name.zip`n")
+$assets = "$name.zip", "SHA256SUMS" | ForEach-Object { @{ name = $_; size = (Get-Item "$made\$_").Length; browser_download_url = "$at/good/$_" } }
+[IO.File]::WriteAllText("$made\latest.json", (@{ tag_name = "v99.0.0"; body = "### New`n- a well"; assets = @($assets) } | ConvertTo-Json -Depth 5))
+$server = Start-Process python "-u `"$PSScriptRoot\made-up-release.py`" 47912 `"$made`"" -PassThru -NoNewWindow -RedirectStandardOutput "$Pictures\server.txt"
+$null = Until { try { (Invoke-WebRequest "$at/good/SHA256SUMS").StatusCode -eq 200 } catch { $false } }
+$env:WUSEL_RELEASES = $at
+$p = Start-Process $Setup -PassThru -RedirectStandardError "$Pictures\newer.txt"
+$null = Window $p; Start-Sleep 8
+Screen "newer"
+Enter $p
+Check "that one is loaded and installs itself" ((Until { Test-Path $key } 90) -and (Get-Content -Raw "$Pictures\server.txt") -match "GET /good/$name.zip")
+Start-Sleep 4
+Screen "newer-done"
+$server.Kill()
+Remove-Item Env:WUSEL_RELEASES
+# (closed, not killed: it takes its own folder away when it ends)
+$p.Refresh(); $null = $p.CloseMainWindow(); $null = $p.WaitForExit(10000)
+Check "with its entry in the start menu" (Test-Path $links[0])
+$null = Run $Setup "--uninstall --silent --all"
+Check "nothing of it is left" (Until { -not (Test-Path $folder) -and -not (Get-ChildItem $env:TEMP -Filter "wusel-engine-*") })
 
 "== unpacked among the downloads"
 $loads = "$env:USERPROFILE\Downloads\wusel-engine-0.5.0-windows"

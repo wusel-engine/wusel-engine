@@ -250,7 +250,7 @@ impl Game {
             d.timer += 1;
             match d.stage {
                 0..=2 => {
-                    if d.timer as i32 >= self.numbers().crop_stage {
+                    if d.timer as i32 >= self.numbers().crop_stage(d.obj) {
                         d.stage += 1;
                         d.timer = 0;
                         // ripe crops become static objects

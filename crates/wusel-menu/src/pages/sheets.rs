@@ -189,7 +189,7 @@ impl Menu {
         if cell == "show-door" {
             return Some((self.t("watch-together"), self.show_doors()));
         }
-        if !["filter:group", "category", "group"].contains(&cell) {
+        if !["filter:group", "filter:balance", "category", "group"].contains(&cell) {
             return None;
         }
         let page = if cell == "filter:group" && self.page() == "presets" { self.filter_sheet() } else { self.shown() };
@@ -212,7 +212,7 @@ impl Menu {
             "preset-other" => return self.other_chosen(ui, seat, choice),
             "show-door" => return self.show_door_chosen(ui, choice),
             // as if somebody had gone there with the arrows
-            "filter:group" | "category" | "group" => {
+            "filter:group" | "filter:balance" | "category" | "group" => {
                 let e = Event { seat, page: id(self.page()), id: id(cell), index: 0, what: What::Choose(choice) };
                 return self.event(ui, &e);
             }
@@ -516,6 +516,8 @@ impl Menu {
             Then::Client | Then::Nothing | Then::Ended | Then::Away | Then::Cheats | Then::Read => {}
             Then::Do(all) => all.into_iter().for_each(|o| self.out(o)),
             Then::Source(id) => self.show_source(ui, &id),
+            Then::Update => self.take_update(ui),
+            Then::Tried => self.out(if answer == 1 { Out::Quit } else { Out::Install }),
             Then::Offer => self.offer_answered(ui, answer),
             Then::Experiments => self.show_experiments(ui),
             Then::OpenAnyway(campaign, mission) => self.open_anyway(ui, &campaign, &mission, answer == 1),
