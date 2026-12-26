@@ -147,7 +147,8 @@ impl Board {
         let line = row([tabs(&self.subjects).wide()].into_iter().chain(crowd).collect()).gap(12.0).align(Align::Center, Align::Start);
         if beside {
             let curves = column(vec![line, c.arrange(self.chart, room.h - TABS)]).gap(14.0);
-            return row(vec![self.table().width(Len::Fill(1.0)).tall(), curves.width(Len::Fill(1.2)).tall()]).align(Align::Stretch, Align::Start).gap(28.0).fill();
+            // (as many columns as have room there: the long names of a few do not push the curves aside)
+            return row(vec![self.table().width(Len::Part(0.56)).tall(), curves.width(Len::Fill(1.0)).tall()]).align(Align::Stretch, Align::Start).gap(28.0).fill();
         }
         // (of a large crowd some of it: the rest can be moved there)
         let most = (room.h - TABS - LOWEST).max(260.0).min(whole);
@@ -202,7 +203,8 @@ impl Curves {
                 .gap(8.0)
                 .align(Align::Center, Align::Start)
         };
-        let lines = (((high - 90.0) / READ.1) as usize).clamp(2, READ.0);
+        // (not over the times below the curves, nor over the words above them)
+        let lines = (((high - 140.0) / READ.1) as usize).clamp(2, READ.0);
         let beside: Vec<Node> = all.chunks(lines).map(|some| column(some.iter().map(line).collect()).gap(2.0)).collect();
         let says = column(vec![label(time), row(beside).gap(22.0).align(Align::Start, Align::Start)]).gap(6.0).plate(Plate::Bubble);
         // (beside the place somebody looks at, a little below the word of a mark)
@@ -259,7 +261,13 @@ impl Menu {
         }
         if !r.players.is_empty() {
             let board = Rc::new(self.board(r));
-            p = p.with("people", Body::Own(Rc::new(move |room| board.arrange(room))));
+            // (beside what a mission tells at its end there is about half of the page)
+            let told = p.part("story").is_some();
+            let within = move |room: &Room| match told {
+                true => Room { w: room.w * 0.6, h: room.h - 2.0 * room.finger.max(60.0) - 130.0, ..*room },
+                false => *room,
+            };
+            p = p.with("people", Body::Own(Rc::new(move |room| board.arrange(&within(room)))));
         }
         let mut act = Vec::new();
         let mut add = |on: bool, name: &str, key: &str, sign: Option<Sign>| {
