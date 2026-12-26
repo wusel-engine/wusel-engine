@@ -57,6 +57,7 @@ mod hold;
 mod secret;
 mod signals;
 pub mod keys;
+pub mod neighbours;
 pub mod netui;
 pub mod notice;
 pub mod options;

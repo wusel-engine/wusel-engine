@@ -2821,6 +2821,52 @@ fn saving_a_match() {
     assert!(shown.item("overwrite".into()).is_some() && shown.item("load".into()).is_none());
 }
 
+/// Another build on this machine has savegames, too: they can be loaded and, after a question that says
+/// whose they are, deleted. Nothing else is done to them, and whoever saves gets one of their own.
+#[test]
+fn saves_of_another_build() {
+    let mut d = desk(sample::full());
+    let w = &mut d.menu.world;
+    w.saves.truncate(3);
+    let of = |s: &mut wusel_menu::world::Save, name: &str, build: Option<&str>| {
+        (s.name, s.map, s.build) = (name.into(), "Green Valley".into(), build.map(Into::into));
+        (s.auto, s.unsaved, s.network, s.elsewhere, s.broken) = (false, false, false, false, None);
+    };
+    of(&mut w.saves[0], "Winter", Some("Launcher build"));
+    of(&mut w.saves[1], "Winter", None);
+    of(&mut w.saves[2], "Spring", Some("Launcher build"));
+    d.show("saves");
+    d.wait(0.2);
+    assert!(d.reads("Launcher build") && d.reads("your own savegames"));
+    assert!(d.menu.shown().item("rename".into()).is_none());
+    d.click("delete");
+    assert!(d.reads("belongs to another build (Launcher build)"));
+    assert_eq!(d.asked(|o| matches!(o, Out::DeleteSave(_))), 0);
+    d.click("answer:1");
+    assert_eq!(d.asked(|o| *o == Out::DeleteSave("save-0".into())), 1);
+    d.click("load");
+    assert_eq!(d.asked(|o| *o == Out::Load("save-0".into())), 1);
+    // over a match
+    d.menu.open_saving(&mut d.ui, false);
+    d.wait(0.3);
+    assert!(d.reads("Launcher build"));
+    d.say("save:save-2", What::Press);
+    let shown = d.menu.shown();
+    assert!(["overwrite", "rename"].iter().all(|n| shown.item((*n).into()).is_none()) && shown.item("delete".into()).is_some());
+    // theirs is no reason for a question, for it stays; one's own is
+    let typed = |d: &mut Desk, text: &str| {
+        d.menu.event(&mut d.ui, &wusel_ui::ui::Event { seat: 0, page: "saving".into(), id: "save-name".into(), index: 0, what: What::Text(text.into()) });
+    };
+    typed(&mut d, "Spring");
+    d.click("save");
+    assert_eq!(d.asked(|o| *o == Out::SaveMatch("Spring".into())), 1);
+    typed(&mut d, "Winter");
+    d.click("save");
+    assert_eq!(d.asked(|o| *o == Out::SaveMatch("Winter".into())), 0);
+    d.click("answer:1");
+    assert_eq!(d.asked(|o| *o == Out::SaveMatch("Winter".into())), 1);
+}
+
 /// Neither a long name nor a short list moves what stands at the right end of the lines, nor the titles over it.
 #[test]
 fn columns_of_savegames() {

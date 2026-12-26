@@ -350,7 +350,11 @@ pub struct SaveEntry {
 
 /// Those in the player's folder, the newest first.
 pub fn list_s4() -> Vec<SaveEntry> {
-    let files = std::fs::read_dir(crate::paths::saves_dir()).into_iter().flatten().flatten().map(|e| e.path());
+    list_s4_in(&crate::paths::saves_dir())
+}
+
+pub fn list_s4_in(folder: &Path) -> Vec<SaveEntry> {
+    let files = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|e| e.path());
     let entry = |path: std::path::PathBuf| {
         let modified = std::fs::metadata(&path).and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
         SaveEntry { name: display_name(&path), date: format_time(modified), path, modified }
@@ -368,7 +372,11 @@ fn format_time(t: std::time::SystemTime) -> String {
 /// The savegames of Settlers II and III matches: file, what it says about
 /// itself, date. The newest first.
 pub fn list_matches() -> Vec<(std::path::PathBuf, Head, String)> {
-    let files = std::fs::read_dir(crate::paths::saves_dir()).into_iter().flatten().flatten().map(|e| e.path());
+    list_matches_in(&crate::paths::saves_dir())
+}
+
+pub fn list_matches_in(folder: &Path) -> Vec<(std::path::PathBuf, Head, String)> {
+    let files = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|e| e.path());
     let mut found: Vec<_> = files
         .filter(|p| p.extension().is_some_and(|e| e == MATCH_EXT))
         .filter_map(|p| {

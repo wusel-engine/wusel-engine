@@ -141,9 +141,9 @@ fn beside(all: Option<&Items>, room: &Room, list: impl Fn(&Room) -> Node) -> Nod
 fn table(items: &Items, lines: &Rc<[Line]>, names: &[Rc<str>; 3], one: bool, room: &Room) -> Node {
     let c = Columns::of(room.w, !one);
     let (all, said, chosen) = (items.items.clone(), lines.clone(), items.chosen);
-    let bare = |i: &Item| Item { note: if one { "".into() } else { i.note.clone() }, ..i.clone() };
-    let all: Rc<[Item]> = all.iter().map(bare).collect();
-    let mut list = rows(items.id, all.len(), if one { LOW } else { ROW }, move |i| line(&all[i], &said[i], chosen == Some(i), c)).gap(6.0);
+    // (a second line says which build one is of)
+    let low = one && all.iter().all(|i| i.note.is_empty());
+    let mut list = rows(items.id, all.len(), if low { LOW } else { ROW }, move |i| line(&all[i], &said[i], chosen == Some(i), c)).gap(6.0);
     if let Kind::Rows(r) = &mut list.kind {
         r.ids = items.items.iter().map(|i| i.id).collect();
         r.chosen = items.chosen;
@@ -242,14 +242,18 @@ impl Menu {
 
     fn saving_items(&self) -> Items {
         self.kept("saving-list", &self.at.saving.list, || {
+            // (the map is named and drawn beside those of one)
+            let one = self.at.saving.list.text.is_empty() && !self.maps_of_saves().is_empty();
             let make = |s: &&Save| {
                 let name = if s.auto && !s.unsaved { self.t("saved-by-itself") } else { s.name.clone() };
+                let build = s.build.as_deref().unwrap_or_default();
+                let map = if one || s.map == name { "" } else { s.map.as_str() };
                 let help = match &s.broken {
                     Some(why) => why.clone(),
-                    None => Menu::line(&[&s.name, &s.when]),
+                    None => Menu::line(&[&s.name, &s.when, build]),
                 };
                 Item {
-                    note: if s.map == name { "" } else { s.map.as_str() }.into(),
+                    note: Menu::line(&[map, build]).into(),
                     pic: s.picture.clone().and_then(|p| self.pic(p)),
                     help: help.into(),
                     ..Item::new(self.id(&format!("save:{}", s.id)), &name)
@@ -328,10 +332,12 @@ impl Menu {
             }
             // (the next one that is written by itself would take its place)
             // (and a match of other games would be another file)
-            if !v.name.is_empty() && !s.auto && !s.unsaved && (v.games.is_empty() || s.games == v.games) {
+            if !v.name.is_empty() && !s.auto && !s.unsaved && s.build.is_none() && (v.games.is_empty() || s.games == v.games) {
                 act.push(self.small("overwrite", "overwrite", Some(Sign::Save)));
             }
-            act.push(self.small("rename", "rename", None));
+            if s.build.is_none() {
+                act.push(self.small("rename", "rename", None));
+            }
             act.push(self.small("delete", "delete", Some(Sign::Cross)));
             p = p.with("act", Body::Items(Items::new("saving-act", act)));
         }
@@ -373,8 +379,8 @@ impl Menu {
         let Some(v) = &self.world.saving else { return };
         let typed = self.at.saving.name.trim();
         let name = if typed.is_empty() { v.name.clone() } else { file_name(typed) };
-        // (also one of another game: they lie in the same folder)
-        let same = |s: &&Save| !s.elsewhere && !s.unsaved && s.network == v.network && s.name.to_lowercase() == name.to_lowercase();
+        // (also one of another game: they lie in the same folder, those of another build do not)
+        let same = |s: &&Save| !s.elsewhere && !s.unsaved && s.build.is_none() && s.network == v.network && s.name.to_lowercase() == name.to_lowercase();
         match self.world.saves.iter().find(same).map(|s| s.name.clone()) {
             Some(old) => self.ask_overwrite(ui, &old),
             None => self.out(Out::SaveMatch(name)),
@@ -400,9 +406,9 @@ impl Menu {
                     self.over(ui, None, Place::Center, Over::Ask(q, Then::Do(vec![Out::Load(s.id)])));
                 }
             },
-            "overwrite" => self.ask_overwrite(ui, &s.name),
-            "rename" => self.rename(ui, "save", &s.id, &s.name),
-            "delete" => self.ask_delete(ui, &s.name, Then::Do(vec![Out::DeleteSave(s.id)])),
+            "overwrite" if s.build.is_none() => self.ask_overwrite(ui, &s.name),
+            "rename" if s.build.is_none() => self.rename(ui, "save", &s.id, &s.name),
+            "delete" => self.delete_save(ui, &s),
             _ => {}
         }
     }

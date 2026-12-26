@@ -366,6 +366,8 @@ game-lacks-exe = Il manque le fichier S4_Main.exe : il contient les noms des tex
 save-date = { $day } { $month } { $time }
 save-months = janv févr mars avr mai juin juil août sept oct nov déc
 save-unsaved = Dernière partie, non sauvegardée
+build-of = Version { $name }
+build-without = Version sans { $name }
 save-never = Pas encore sauvegardée.
 save-last = Dernière sauvegarde il y a { $minutes ->
     [one] 1 minute.
@@ -456,6 +458,8 @@ opt-save-page = Grande page pour les sauvegardes
 opt-save-page-desc = Sauvegarder et charger ouvrent sur la partie une page qui montre l’image, la carte, le temps de jeu et la date de chaque sauvegarde. Sans cette option, la petite fenêtre de l’original s’ouvre.
 opt-save-folders = Sauvegardes par carte
 opt-save-folders-desc = Les sauvegardes de chaque carte sont réunies comme dans un dossier. Pendant une partie, celui de sa carte est ouvert, et le menu commence par la liste des cartes. Les fichiers restent où ils sont.
+opt-save-builds = Sauvegardes de toutes les versions
+opt-save-builds-desc = Si deux versions du moteur sont sur cet appareil, par exemple celle d’un lanceur et celle sans lanceur, la liste montre les sauvegardes des deux, avec une mention. Charger ne fait que les lire : ce que tu sauvegardes va avec les tiennes.
 opt-vehicle-details = Détails des navires et des machines
 opt-vehicle-details-desc = La page des machines et navires choisis montre aussi leur nombre, leur santé et leurs munitions.
 opt-vehicle-details-more = Un clic sur les munitions en fait apporter ; la coche dit s'ils vont en chercher eux-mêmes. Sans cette option, la page est comme dans l'original.

@@ -595,6 +595,7 @@ pub fn full() -> World {
         auto: n % 3 == 0,
         network: n % 7 == 3,
         elsewhere: n % 11 == 5,
+        build: (n % 13 == 9).then(|| "Launcher build".into()),
         broken: (n == 4).then(|| "The files of Settlers III are missing.".into()),
         picture: (n % 4 > 0).then(|| Picture::Save(format!("save-{n}"))),
         cheated: n % 8 == 2,

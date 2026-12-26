@@ -92,7 +92,7 @@ impl Menu {
                 let cheated = if s.cheated { self.t("cheated") } else { String::new() };
                 let item = Item {
                     badge: self.badges_of(&s.games).into(),
-                    note: Menu::line(&[map, &s.when, &cheated]).into(),
+                    note: Menu::line(&[map, s.build.as_deref().unwrap_or_default(), &s.when, &cheated]).into(),
                     pic: s.picture.clone().and_then(|p| self.pic(p)),
                     sign,
                     ..Item::new(self.id(&format!("save:{}", s.id)), &s.name)
@@ -217,6 +217,9 @@ impl Menu {
                     lines.push(self.t(key));
                 }
             }
+            if let Some(b) = &s.build {
+                lines.extend([b.clone(), self.t("save-build-text")]);
+            }
             lines.retain(|l| !l.is_empty());
             let broken = s.broken.as_ref().map_or(String::new(), |b| format!("*{}*\n\n", plain(b)));
             let pic = s.picture.clone().and_then(|p| self.pic(p));
@@ -237,7 +240,9 @@ impl Menu {
                 if s.network && s.broken.is_none() {
                     act.push(self.small("host", "save-host", Some(Sign::Person)));
                 }
-                act.push(self.small("rename", "rename", None));
+                if s.build.is_none() {
+                    act.push(self.small("rename", "rename", None));
+                }
             }
             act.push(self.small("delete", "delete", Some(Sign::Cross)));
             p = p.with("act", Body::Items(Items::new("save-act", act)));
@@ -347,8 +352,8 @@ impl Menu {
             },
             "" | "download" if s.elsewhere => self.out(Out::FetchSave(s.id)),
             "host" => self.out_alone(ui, Out::HostSave(s.id)),
-            "rename" => self.rename(ui, "save", &s.id, &s.name),
-            "delete" => self.ask_delete(ui, &s.name, Then::Do(vec![Out::DeleteSave(s.id)])),
+            "rename" if s.build.is_none() => self.rename(ui, "save", &s.id, &s.name),
+            "delete" => self.delete_save(ui, &s),
             _ => {}
         }
     }
@@ -391,6 +396,15 @@ impl Menu {
         let most = if kind == "preset" { 32 } else { 60 };
         let q = Question { input: Some((now.into(), self.t("new-name"), most)), ..self.question("rename", "", &["cancel", "rename"]) };
         self.over(ui, None, Place::Center, Over::Ask(q, Then::Rename(kind, id.into())));
+    }
+
+    /// That of another build is gone there, too: the question says so.
+    pub(crate) fn delete_save(&mut self, ui: &mut Ui, s: &Save) {
+        let then = Then::Do(vec![Out::DeleteSave(s.id.clone())]);
+        let Some(build) = &s.build else { return self.ask_delete(ui, &s.name, then) };
+        let text = self.tw("ask-delete-build", &[("name", &s.name), ("build", build)]);
+        let q = Question { text, ..self.question("delete", "", &["no", "delete"]) };
+        self.over(ui, None, Place::Center, Over::Ask(q, then));
     }
 
     pub(crate) fn ask_delete(&mut self, ui: &mut Ui, name: &str, then: Then) {

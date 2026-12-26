@@ -365,6 +365,8 @@ game-lacks-exe = 缺少文件 S4_Main.exe：其中有文字和按钮的名称。
 save-date = { $month }-{ $day } { $time }
 save-months = 1 2 3 4 5 6 7 8 9 10 11 12
 save-unsaved = 上一局，未保存
+build-of = { $name } 版本
+build-without = 不含 { $name } 的版本
 save-never = 尚未保存。
 save-last = 上次保存于 { $minutes ->
    *[other] { $minutes } 分钟前。
@@ -454,6 +456,8 @@ opt-save-page = 宽大的存档页
 opt-save-page-desc = 对局中保存和读取时会打开一个大页面，显示每个存档的图片、地图、游戏时间和日期。关闭时使用原版的小窗口。
 opt-save-folders = 按地图整理存档
 opt-save-folders-desc = 每张地图的存档像放在同一个文件夹里。对局中直接打开当前地图的存档，菜单里先显示地图列表。文件仍在原来的位置。
+opt-save-builds = 显示所有版本的存档
+opt-save-builds-desc = 如果这台设备上有两个版本的引擎，例如启动器版本和普通版本，列表会显示两者的存档并加以标注。读取时不会改动它们：新的存档保存在你自己的文件夹里。
 opt-vehicle-details = 船只与战争机器的详情
 opt-vehicle-details-desc = 选中机器和船只时，页面还会显示数量、生命和弹药。
 opt-vehicle-details-more = 点击弹药会让人送来更多；勾选表示它们会自己去取。关闭时页面与原版相同。

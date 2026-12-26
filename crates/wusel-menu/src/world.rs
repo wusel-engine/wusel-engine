@@ -693,6 +693,9 @@ pub struct Save {
     pub network: bool,
     /// On another machine of the player's.
     pub elsewhere: bool,
+    /// Another build of the program on this machine has written it, called like this. It can be
+    /// loaded and deleted; whoever saves gets one of their own.
+    pub build: Option<String>,
     /// Why it cannot be loaded.
     pub broken: Option<String>,
     /// Of the map it is from, if that is here.

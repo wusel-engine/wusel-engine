@@ -171,6 +171,7 @@ fn shared_or_personal() {
         "save_name",
         "save_page",
         "save_folders",
+        "save_builds",
         "vehicle_details",
         "keys",
         "wasd_scroll",

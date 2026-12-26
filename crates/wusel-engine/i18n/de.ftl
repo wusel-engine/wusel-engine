@@ -365,6 +365,8 @@ game-lacks-exe = Die Datei S4_Main.exe fehlt: Darin stehen die Namen von Texten 
 save-date = { $day }. { $month } { $time }
 save-months = Jan Feb Mär Apr Mai Jun Jul Aug Sep Okt Nov Dez
 save-unsaved = Letzte Partie, nicht gespeichert
+build-of = { $name }-Version
+build-without = Version ohne { $name }
 save-never = Noch nicht gespeichert.
 save-last = Zuletzt gespeichert vor { $minutes ->
     [one] 1 Minute.
@@ -455,6 +457,8 @@ opt-save-page = Breite Seite für Spielstände
 opt-save-page-desc = Speichern und Laden öffnen in der Partie eine Seite, die von jedem Spielstand Bild, Karte, Spielzeit und Datum zeigt. Ohne diese Option kommt das kleine Fenster des Originals.
 opt-save-folders = Spielstände nach Karten
 opt-save-folders-desc = Die Spielstände jeder Karte stehen beisammen wie in einem Ordner. In der Partie ist der ihrer Karte offen, im Menü kommt zuerst die Liste der Karten. Die Dateien bleiben, wo sie sind.
+opt-save-builds = Spielstände aller Versionen
+opt-save-builds-desc = Wer zwei Versionen der Engine auf diesem Gerät hat, zum Beispiel die eines Launchers und die ohne, findet die Spielstände beider in der Liste, mit einem Hinweis. Laden liest sie nur: Was du speicherst, kommt zu deinen eigenen.
 opt-vehicle-details = Einzelheiten zu Schiffen und Maschinen
 opt-vehicle-details-desc = Die Seite gewählter Maschinen und Schiffe zeigt auch, wie viele es sind, ihre Gesundheit und ihre Munition.
 opt-vehicle-details-more = Ein Klick auf die Munition lässt neue bringen, das Häkchen sagt, ob sie sich selbst welche holen. Ohne diese Option ist die Seite wie im Original.

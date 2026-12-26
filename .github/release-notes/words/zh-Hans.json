@@ -612,5 +612,6 @@
  "Settlers IV: the chosen savegame keeps the size of its letters, and pointing at a savegame shows its whole name and its date.": "工人物语4：选中的存档文字大小不再改变，指向存档会显示完整名称和日期。",
  "In the lobby a green field with a tick or a red one with a cross shows who is ready.": "在大厅里，带勾的绿色方块或带叉的红色方块表示谁已准备好。",
  "Settlers IV: computer players are called \"computer\" in a match, too, as in the menus.": "工人物语4：电脑玩家在对局中也统一称为“电脑”，与菜单一致。",
- "Savegames and replays show the picture of their map also where the map has another name in the lists.": "即使地图在列表中使用别的名称，存档和录像也会显示其地图的图片。"
+ "Savegames and replays show the picture of their map also where the map has another name in the lists.": "即使地图在列表中使用别的名称，存档和录像也会显示其地图的图片。",
+ "The build for Warpzone and the one without it show each other's savegames in one list, with a mark. Loading only reads them and what you save goes to your own; every savegame stays where it is. \"Savegames of all builds\" in the settings turns this off.": "Warpzone 版本和不含 Warpzone 的版本现在把双方的存档显示在同一个列表里，并加以标注。读取时不会改动它们，新的存档保存在你自己的存档里；每个存档都留在原处。可在设置中用“显示所有版本的存档”关闭。"
 }

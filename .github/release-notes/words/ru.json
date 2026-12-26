@@ -612,5 +612,6 @@
  "Settlers IV: the chosen savegame keeps the size of its letters, and pointing at a savegame shows its whole name and its date.": "The Settlers IV: выбранное сохранение не меняет размер букв, а при наведении на сохранение видны его полное имя и дата.",
  "In the lobby a green field with a tick or a red one with a cross shows who is ready.": "В лобби зелёное поле с галочкой или красное с крестиком показывает, кто готов.",
  "Settlers IV: computer players are called \"computer\" in a match, too, as in the menus.": "The Settlers IV: компьютерные игроки и в партии называются «компьютер», как в меню.",
- "Savegames and replays show the picture of their map also where the map has another name in the lists.": "Сохранения и повторы показывают картинку своей карты и тогда, когда в списках карта называется иначе."
+ "Savegames and replays show the picture of their map also where the map has another name in the lists.": "Сохранения и повторы показывают картинку своей карты и тогда, когда в списках карта называется иначе.",
+ "The build for Warpzone and the one without it show each other's savegames in one list, with a mark. Loading only reads them and what you save goes to your own; every savegame stays where it is. \"Savegames of all builds\" in the settings turns this off.": "Версия для Warpzone и версия без него показывают сохранения обеих в одном списке, с пометкой. При загрузке они только читаются, а новые сохранения попадают к твоим собственным; каждое сохранение остаётся на своём месте. Это отключается в настройках: «Сохранения всех версий»."
 }
