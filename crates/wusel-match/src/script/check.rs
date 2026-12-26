@@ -214,6 +214,10 @@ impl Look<'_> {
             }
             parts.truncate(parts.len() - 2);
         }
+        // (without anybody it is about the match)
+        if !does && parts.len() == 1 && !own.contains(&name) && api::row(Of::Match, &name).is_none() {
+            return self.error(i + 1, format!("whose `{name}`? {{ \"{name}\", player(1) }}"));
+        }
         // whose part it is, if it is a part of the event
         if let Some(who) = parts.get(1).filter(|p| p.len() == 1).map(|p| p.start)
             && let Some(part) = self.text(who).map(str::to_owned)
@@ -410,8 +414,8 @@ mod tests {
     fn rules_are_looked_at() {
         let good = "local me = player(1)\nrule{\n  name = \"Help\", on = { \"building_lost\", what = \"towers\" },\n  when = { { \"soldiers\", me, \"<\", 10 }, { \"any\", { \"time\", \">\", 20 }, { \"count\", \"by\", \"gold\", \"==\", 0 } }, { \"chance\", 30 }, function(e) if e.by then return 1 elseif me.alive then return 2 end end },\n  does = { { \"give\", \"player\", \"board\", 5 }, { \"wait\", 3 }, { \"win\", me } },\n  pause = 3, times = 2,\n}\nrule{ when = { \"alive\", me }, does = { \"draw\", match } }";
         assert_eq!(mistakes(good), Vec::<String>::new());
-        let m = mistakes("local me = player(1)\nrule{\n  whne = 3,\n  when = { { \"soldeirs\", me, \"<\", 10 },\n   { \"soldiers\", me, \"=\", 10 },\n   { \"soldiers\", \"player\" } },\n  does = { { \"giv\", me, \"board\", 5 },\n   { \"give\", me, \"baord\", 5 } },\n}\nrule{ on = \"attakced\" }\nrule{ on = \"attacked\", does = { \"say\", \"plyaer\", \"Hello\" } }");
-        let wanted = [("3: ", "\"when\""), ("4: ", "soldiers"), ("5: ", "no sign"), ("6: ", "no `on`"), ("7: ", "give"), ("8: ", "board"), ("10: ", "attacked"), ("10: ", "`does`"), ("11: ", "player")];
+        let m = mistakes("local me = player(1)\nrule{\n  whne = 3,\n  when = { { \"soldeirs\", me, \"<\", 10 },\n   { \"soldiers\", me, \"=\", 10 },\n   { \"soldiers\", \"player\" } },\n  does = { { \"giv\", me, \"board\", 5 },\n   { \"give\", me, \"baord\", 5 } },\n}\nrule{ on = \"attakced\" }\nrule{ on = \"attacked\", does = { \"say\", \"plyaer\", \"Hello\" } }\nrule{ when = { \"soldiers\", \">\", 5 }, does = { \"win\", me } }");
+        let wanted = [("3: ", "\"when\""), ("4: ", "soldiers"), ("5: ", "no sign"), ("6: ", "no `on`"), ("7: ", "give"), ("8: ", "board"), ("10: ", "attacked"), ("10: ", "`does`"), ("11: ", "player"), ("12: ", "whose `soldiers`")];
         assert_eq!(m.len(), wanted.len(), "{m:#?}");
         for (line, part) in wanted {
             assert!(m.iter().any(|m| m.starts_with(line) && m.contains(part)), "{line}{part}: {m:#?}");

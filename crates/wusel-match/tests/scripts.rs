@@ -195,7 +195,7 @@ local a, b, giv, gulden = player(1), player(2), "giv", "gulden"
 local gold = a:count("gold")
 rule{ name = "gold", when = { { "gold", a, "<", gold + 5 } }, does = { { "give", a, "gold", 3 } }, pause = 0.1 }
 rule{ does = function() print("twice") end, pause = 0, times = 2 }
-rule{ when = { { "time", ">", 0.05 }, { "any", { "alive", "==", 3 }, { "alive", b } }, { "not", { "number", a, ">", 1 } }, { "chance", 100 } }, does = { function() print("three") end }, times = 1 }
+rule{ when = { { "time", ">", 0.05 }, { "any", { "time", ">", 900 }, { "alive", b } }, { "not", { "number", a, ">", 1 } }, { "chance", 100 } }, does = { function() print("three") end }, times = 1 }
 rule{ when = { "chance", 0 }, does = function() print("never") end, pause = 0 }
 rule{ when = { { "count", a, "gold", ">=", function() return gold + 6 end }, { "all" } }, does = { function() print("rich") end, { "wait", 2 }, function() print("still") end }, times = 1 }
 rule{ on = "clock_over", does = { function(e) print(e.event) end }, times = 1 }
