@@ -433,9 +433,10 @@ impl Session {
                 let until = Instant::now() + LIMIT;
                 loop {
                     let due = *acc >= tick_ms;
+                    let waits = past.as_ref().is_some_and(|t| t.lab.waits());
                     // (ticks that somebody wants to have behind them, whatever the time)
-                    let ahead = past.as_mut().map(|t| &mut t.ahead).filter(|n| **n > 0 && Instant::now() < until);
-                    if !due && ahead.is_none() {
+                    let ahead = past.as_mut().map(|t| &mut t.ahead).filter(|n| **n > 0);
+                    if !due && (ahead.is_none() || Instant::now() >= until) {
                         break;
                     }
                     if !pace.allows(game, ran) {
@@ -443,9 +444,12 @@ impl Session {
                         break;
                     }
                     ran += 1;
-                    match ahead {
-                        Some(ahead) if !due => *ahead -= 1,
-                        _ => *acc -= tick_ms,
+                    if due {
+                        *acc -= tick_ms;
+                    }
+                    // (one whose time has come counts only for whoever waits for something)
+                    if let Some(ahead) = ahead.filter(|_| waits || !due) {
+                        *ahead -= 1;
                     }
                     let cmds = match begun.take() {
                         // (what people have ordered since then comes a tick later)
@@ -457,6 +461,10 @@ impl Session {
                     game.think();
                     if let Some(turn) = past {
                         turn.past.played(game, &cmds);
+                        if turn.look(game) {
+                            *acc = 0.0;
+                            break;
+                        }
                     }
                 }
                 // Long ticks are begun before their time, so that the picture does not wait for

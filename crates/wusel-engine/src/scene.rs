@@ -1370,6 +1370,7 @@ impl Scene {
         let (w, h) = self.ui.screen;
         self.ui.view_center = self.pick(w as f32 / 2.0, h as f32 / 2.0, w, h);
         self.ui.touch = self.touch_ui && crate::options::on("touch_buttons");
+        self.ui.tries = self.session.offers_things();
         self.lay_fingers();
         self.ui.watches = self.session.is_replay();
         if self.ui.lists_people() {
@@ -1613,6 +1614,7 @@ impl Scene {
 
     /// The time of a frame of the window: what a fast match cannot do in time is left out.
     pub(crate) fn advance_frame(&mut self, ms: f32, views: &mut [(u8, &mut crate::mil_view::MilView)]) {
+        self.session.share_speed(&mut self.speed);
         let (until, speed) = (std::time::Instant::now() + crate::ahead::slice(ms), self.game_speed());
         let (mut left, stands) = (ms, self.paused() || self.frozen || self.hold);
         loop {
@@ -1631,7 +1633,7 @@ impl Scene {
     /// `game_speed` option), or the host for everybody.
     pub fn game_speed(&self) -> f32 {
         match self.session {
-            Session::Local { .. } if self.cheats_on() || crate::pace::beyond() => self.speed.max(RANGE.0),
+            Session::Local { .. } if self.cheats_on() || crate::pace::beyond() || self.session.is_tried() => self.speed.max(RANGE.0),
             Session::Local { .. } if crate::options::on("game_speed") => self.speed.clamp(RANGE.0, RANGE.1),
             Session::Host(_) | Session::Guest(_) => crate::options::match_speed(),
             _ => 1.0,

@@ -39,6 +39,7 @@ mod ahead;
 pub mod goal;
 pub mod front;
 pub mod home;
+pub mod lab;
 pub mod label;
 pub mod launch;
 pub mod landscape;
@@ -2385,11 +2386,13 @@ fn bar_act(r: &mut Running, seat: usize, act: &wusel_input::mapper::Act) {
 fn watch_scene(r: &mut Running, dt: f32) {
     let (size, rects) = ((r.config.width, r.config.height), r.layout().views);
     let scale = if r.is_split() { 1.0 } else { upscale::factor(r.config.height).max(1.0) };
+    let mut puts = Vec::new();
     let below = r.scene.as_mut().and_then(|sc| {
         sc.session.keep_past();
         let mut time = sc.session.timeline(&mut sc.net.local_paused)?;
         let bar = r.bar.get_or_insert_with(|| home::playback::Playback::new(&r.gpu, r.format));
         bar.frame(&mut *time, dt, size);
+        puts = bar.take_puts();
         #[cfg(not(target_os = "android"))]
         {
             r.pad.before = (0..rects.len()).map(|i| bar.contexts(&*time, i)).collect();
@@ -2403,6 +2406,10 @@ fn watch_scene(r: &mut Running, dt: f32) {
         return;
     };
     if let Some(sc) = r.scene.as_mut() {
+        // (over a panel: whoever has something in hand cannot do anything there)
+        if !puts.is_empty() && !sc.put_here(r.cursor.0 as f32, r.cursor.1 as f32) {
+            sc.put_away();
+        }
         split::look_along(sc, &mut r.views, &rects, below, dt);
     }
 }
@@ -2632,6 +2639,7 @@ fn table_wish(r: &mut Running, wish: table::Out) {
             None => return,
         },
         table::Out::Settings => return home::over::open(r, home::over::Goal::Settings),
+        table::Out::TryThings => return t.session.try_things(false),
         table::Out::Report { player, area } => {
             let part = home::over::share(area, (r.config.width, r.config.height));
             return home::reporting::from_match(r, player, part);
@@ -2721,6 +2729,7 @@ fn beside_wish(r: &mut Running, wish: table::Out) {
             Some(text) => text,
             None => return,
         },
+        table::Out::TryThings => return sc.session.try_things(false),
         table::Out::Report { player, area } => {
             let part = home::over::share(area, (r.config.width, r.config.height));
             return home::reporting::from_match(r, player, part);
@@ -3896,6 +3905,11 @@ fn ui_event(r: &mut Running, ev: Option<ui::UiEvent>) -> bool {
             home::over::ask_give_up(r, player);
         }
         ui::UiEvent::Settings => home::over::open(r, home::over::Goal::Settings),
+        ui::UiEvent::TryThings => {
+            if let Some(sc) = r.scene.as_mut() {
+                sc.session.try_things(false);
+            }
+        }
         ui::UiEvent::Report => {
             let player = r.scene.as_ref().map(|sc| sc.player);
             home::reporting::from_match(r, player, r.part);

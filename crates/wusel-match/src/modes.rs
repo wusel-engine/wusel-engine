@@ -78,7 +78,7 @@ impl Mode {
 
     /// Whether it can be played in this game.
     pub fn plays(&self, game: GameId) -> bool {
-        script::knows(game) && (self.head.games.is_empty() || self.head.games.contains(&game))
+        self.head.games.is_empty() || self.head.games.contains(&game)
     }
 
     fn source(&self, kind: Kind) -> Source {
@@ -209,8 +209,8 @@ impl Setup {
         let mut say = |m: &Mode, why| all.push(Problem::Mode { id: m.id.clone(), why });
         let games = self.games();
         for m in self.scripts() {
-            if let Some(g) = games.iter().find(|g| !m.plays(**g)) {
-                say(m, Unfit::Game(*g));
+            if let Some(g) = games.iter().copied().find(|g| !m.plays(*g)).or_else(|| script::not_among(&games)) {
+                say(m, Unfit::Game(g));
             }
             let sits = |p: &crate::setup::Place| p.computer.as_ref().is_some_and(|c| c.ai == ai::SCRIPT && c.recipe == m.head.seat);
             if !m.head.seat.is_empty() && !self.places.iter().any(sits) {

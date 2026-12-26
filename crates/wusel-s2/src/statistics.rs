@@ -200,7 +200,7 @@ impl State {
     }
 
     pub(crate) fn check_objective(&mut self) {
-        if matches!(self.settings.objective, Objective::None | Objective::Task(_) | Objective::Economy { .. }) || self.decided {
+        if matches!(self.settings.objective, Objective::None | Objective::Task(_) | Objective::Economy { .. }) || self.decided || self.script_decides {
             return;
         }
         if (0..self.players.len() as u8).any(|p| self.wants_castle(p)) {
@@ -263,7 +263,7 @@ impl State {
     /// Looks whether somebody has done what is to be done in a training game.
     pub(crate) fn check_task(&mut self) {
         let Objective::Task(task) = self.settings.objective else { return };
-        if self.decided {
+        if self.decided || self.script_decides {
             return;
         }
         let done = |p: &usize| {

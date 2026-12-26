@@ -14,6 +14,7 @@ use crate::economy::{Policy, Purpose};
 use crate::immovable::NO_ANIMATION;
 use crate::player::News;
 use crate::road::CAPACITY;
+use crate::scripted::Deed;
 use crate::soldier::{Preference, SWAP, Wanted};
 use crate::state::{Class, State, class, number};
 use serde::{Deserialize, Serialize};
@@ -121,7 +122,7 @@ impl State {
     }
 
     /// Whether workers of this kind just appear.
-    fn costs_nothing(&self, kind: WorkerId) -> bool {
+    pub(crate) fn costs_nothing(&self, kind: WorkerId) -> bool {
         self.data.workers[kind.index()].buildcost.as_ref().is_some_and(|c| c.is_empty())
     }
 
@@ -479,6 +480,7 @@ impl State {
             let at = self.building(id).at;
             let w = self.create_worker(owner, kind, at, Some(id));
             self.warehouse_takes(id, w);
+            self.note_deed(Deed::Made { player: owner, at, kind });
         }
         if let Some(p) = self.warehouse_mut(id).plans.iter_mut().find(|p| p.kind == kind) {
             p.amount = p.amount.saturating_sub(1);

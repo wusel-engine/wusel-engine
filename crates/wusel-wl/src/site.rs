@@ -11,6 +11,7 @@ use crate::bob::Task;
 use crate::building::{Former, Settings, Use};
 use crate::economy::Purpose;
 use crate::ground::{Dir, Pt};
+use crate::scripted::Deed;
 use crate::state::{Class, Note, State};
 use serde::{Deserialize, Serialize};
 use wusel_formats_wl::model::{BuildingId, BuildingKind, Item, Sound, WareId, Wares};
@@ -363,7 +364,9 @@ impl State {
                 let s = s.clone();
                 let mut former = former;
                 former.push(Former::Building(s.becomes));
+                let name = self.first_name(id);
                 let new = self.create_building(owner, at, s.becomes, false, former);
+                self.goes_on_as(name, new);
                 if let Some(b) = s.builder.filter(|b| self.as_worker(*b).is_some()) {
                     self.reset_tasks(b);
                     self.set_location(b, Some(new));
@@ -379,6 +382,7 @@ impl State {
                     }
                 }
                 self.apply_settings(new, &s.settings);
+                self.note_deed(Deed::Finished { player: owner, at, kind: s.becomes });
             }
             Use::Construction(s) if s.done > 0 => {}
             Use::Dismantling(s) if s.done < s.steps => {}

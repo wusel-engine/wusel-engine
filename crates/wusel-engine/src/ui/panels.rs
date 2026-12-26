@@ -542,6 +542,10 @@ impl Ui {
                             }
                             if !self.watches && !crate::options::campaign() && !g.defeated(player) && g.mil.winner.is_none() {
                                 self.way_to_all(34, free, tr!("ui-give-up"), Local::GiveUp);
+                                free += 30.0;
+                            }
+                            if self.tries {
+                                self.way_to_all(34, free, tr!("ui-simulation"), Local::TryThings);
                             }
                         }
                     }
