@@ -175,6 +175,20 @@ fn builders_turn_back_when_nothing_is_left_to_do() {
     assert_eq!((original, hammers(true)), (true, Some(false)));
 }
 
+/// A geologist was at work where a site has come in the meantime, and puts up his sign there.
+#[test]
+fn signs_do_not_keep_anybody_from_building() {
+    let begins = |repairs| {
+        let mut g = game(ARENA, repairs)?;
+        let (id, at) = site_where(&mut g, "SAWMILL", |_, _, cost| cost == 1);
+        around(at, 3).for_each(|c| g.place_sign(c));
+        assert!(site(&g, id).unwrap().stage < 5);
+        Some(run_until(&mut g, 200, |g| site(g, id).unwrap().stage == 5).is_some())
+    };
+    let Some(original) = begins(false) else { return };
+    assert_eq!((original, begins(true)), (false, Some(true)));
+}
+
 /// Somebody else has something to do on a cell when the last digger looks for work.
 #[test]
 fn the_ground_is_flat_after_the_levelling() {

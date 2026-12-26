@@ -692,7 +692,7 @@ fn every_level_trains_its_own_soldiers() {
         let mut g = game(RUSH)?;
         (g.tweaks.make_way, g.tweaks.sturdy_computers) = (true, true);
         g.set_ai_classic(1, classic);
-        arm(&mut g, 1, 12);
+        let barracks = arm(&mut g, 1, 12);
         let start = g.players[0].start;
         let at = Spiral::get().up_to(40).iter().map(|e| start.offset(e.dx.into(), e.dy.into())).find(|&c| g.check_build(1, 19, c).is_some()).expect("a place for a smelter");
         g.place_finished_building(1, 19, at).unwrap();
@@ -702,7 +702,16 @@ fn every_level_trains_its_own_soldiers() {
             [0, 1, 2].map(|l| of(29 + l) + of(32 + l))
         };
         let before = soldiers(&g);
-        (0..8 * 840).for_each(|_| g.step(&[]));
+        for _ in 0..8 {
+            // (as long as there is gold)
+            for pid in g.entities.building(barracks).unwrap().piles.clone() {
+                let pile = g.entities.pile_mut(pid).unwrap();
+                if pile.good == wusel_game::ids::good::GOLDBAR {
+                    pile.amount = 8;
+                }
+            }
+            (0..840).for_each(|_| g.step(&[]));
+        }
         let now = soldiers(&g);
         Some([0, 1, 2].map(|l| now[l].saturating_sub(before[l])))
     };
@@ -810,12 +819,24 @@ fn towers_nobody_needs_are_torn_down() {
         let (now, has) = (towers(&g), land(&g, 1));
         let lost: Vec<Pos> = before.iter().filter(|t| !now.contains(t)).map(|t| t.1).collect();
         assert!(lost.is_empty() || has >= had, "minute {minute}: {had} fields before, {has} without the towers at {lost:?}");
+        if minute == 30 {
+            // others all around one far from the enemy: now nobody needs it any more
+            let (base, enemy) = (g.players[0].start, g.players[1].start);
+            let far = now.iter().map(|t| t.1).filter(|t| t.dist(base) > 20).max_by_key(|t| t.dist(enemy)).expect("a tower");
+            for (dx, dy) in wusel_game::grid::DIRS {
+                let there = far.offset(14 * dx, 14 * dy);
+                let Some(at) = Spiral::get().up_to(8).iter().map(|e| there.offset(e.dx.into(), e.dy.into())).find(|&c| g.check_build(1, TOWER, c).is_some()) else { continue };
+                let id = g.place_finished_building(1, TOWER, at).unwrap();
+                assert!(g.ensure_tower(id));
+                g.add_soldier_to_start_tower(id, 29);
+            }
+        }
         for at in lost {
             let foreign = |c: Pos| g.world.inside(c) && !matches!(g.world.owner_at(c), 0 | 1);
             assert!(!Spiral::get().up_to(37).iter().any(|e| foreign(at.offset(e.dx.into(), e.dy.into()))), "minute {minute}: a tower at the border, {at:?}");
             gone += 1;
         }
-        (before, had) = (now, has);
+        (before, had) = if minute == 30 { (towers(&g), land(&g, 1)) } else { (now, has) };
     }
     // (how far it is from each to the next one and to the border)
     let border = |at: Pos| Spiral::get().entries.iter().map(|e| at.offset(e.dx.into(), e.dy.into())).find(|c| g.world.inside(*c) && !g.world.blocked(*c) && g.world.owner_at(*c) != 1).map_or(0, |c| c.dist(at));

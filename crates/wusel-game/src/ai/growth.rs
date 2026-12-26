@@ -61,8 +61,8 @@ impl EcoAi {
         let fits = |t: u16| {
             let wood = matches!(t, b::WOODCUTTER | b::FORESTER) && at_once > 1 && pa.census.stock(good::LOG) >= MUCH_WOOD;
             // (what it brews is for the temples, and those want gold first)
-            let early = t != b::GRAINFARM && brewing.contains(&t) && !Self::prerequisite(pa, b::SMALLTEMPLE);
-            !wood && !early && info(g, tribe, t).is_some() && !self.no_place.iter().any(|x| x.0 == t) && Self::prerequisite(pa, t) && Self::work_for(pa, t, at_once) > 0 && !Self::lacks_food(pa, t)
+            let early = t != b::GRAINFARM && brewing.contains(&t) && !Self::prerequisite(g, pa, b::SMALLTEMPLE);
+            !wood && !early && info(g, tribe, t).is_some() && !self.no_place.iter().any(|x| x.0 == t) && Self::prerequisite(g, pa, t) && Self::work_for(pa, t, at_once) > 0 && !Self::lacks_food(pa, t)
         };
         let there: Vec<(u16, usize)> = town(pa, tribe, self.place(g, pa), 100).into_iter().filter(|k| fits(k.0)).map(|k| (k.0, self.count_all(pa, k.0))).collect();
         let mut tools = Vec::new();

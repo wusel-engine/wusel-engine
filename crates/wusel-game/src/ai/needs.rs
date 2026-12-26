@@ -6,7 +6,7 @@
 use super::PlayerAi;
 use super::desk::Desk;
 use super::eco::{EXPAND_CODES, EcoAi, b, prod, sq_amount};
-use super::steer::{SCARCE, begins, dial};
+use super::steer::{SCARCE, begins};
 use crate::entity::{Entity, Id, Kind};
 use crate::folk;
 use crate::game::{Command, Game};
@@ -179,9 +179,16 @@ impl EcoAi {
             good::STONE if short(good::STONE) => v + later(6000, 60),
             good::SWORD if war => (v + later(10_000, WEAPONS)).min(at_most(b::WEAPONSMITH)),
             good::GOLDBAR if war => (v.max(pa.skill().first_gold) + later(16_000, pa.skill().gold)).min(at_most(b::SMELTGOLD)),
+            good::GOLDBAR if Self::gold_first(g, pa) && Self::working(pa, b::SMELTIRON) > 0 => v.max(pa.skill().first_gold).min(at_most(b::SMELTGOLD)),
             _ if t > 5000 => v.max(Self::food_for_mines(g, pa, good_)),
             _ => v,
         }
+    }
+
+    /// It wants gold as soon as it makes iron, before there is a barracks: whoever trains nobody but the
+    /// best has no use for a weapon without gold.
+    pub(super) fn gold_first(g: &Game, pa: &PlayerAi) -> bool {
+        pa.has_ways_of_its_own(g) && pa.skill().first_gold > 0
     }
 
     /// Carriers without work, and those who are about to leave a new house; counted up to `most`.
