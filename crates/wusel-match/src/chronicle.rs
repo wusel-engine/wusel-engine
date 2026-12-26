@@ -57,7 +57,7 @@ impl Number {
         !matches!(self, Number::Goods | Number::Gold | Number::Beaten | Number::Weapons | Number::Lost)
     }
 
-    /// Not known in saves before format 8.
+    /// Not known in saves before [`COMPLETE`].
     fn is_late(self) -> bool {
         matches!(self, Number::Strength | Number::Weapons | Number::Lost)
     }
@@ -65,6 +65,9 @@ impl Number {
 
 /// By [`Number`].
 pub type Sample = [u32; Number::ALL.len()];
+
+/// Savegames know all numbers since this format, and when somebody was out.
+pub(crate) const COMPLETE: u32 = 9;
 
 /// The most samples that are kept. When there are more, every other one goes.
 const MOST: usize = 240;
@@ -86,7 +89,7 @@ pub struct Chronicle {
     samples: Vec<(u32, Vec<Sample>)>,
     /// As it happened, everybody once.
     ends: Vec<End>,
-    /// In a match from a save before format 8: the first minute with all numbers.
+    /// In a match from a save before [`COMPLETE`]: the first minute with all numbers.
     late: u32,
 }
 
@@ -161,7 +164,7 @@ impl Match {
             }
     }
 
-    /// It comes from a save before format 8.
+    /// It comes from a save before [`COMPLETE`].
     pub(crate) fn begin_late(&mut self) {
         let minute = (self.seconds() / 60) as u32 + 1;
         Arc::make_mut(&mut self.chronicle).late = minute;

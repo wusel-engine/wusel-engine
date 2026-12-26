@@ -1148,7 +1148,7 @@ impl Match {
         let (extras, chronicle, diary, format) = Extras::read(bytes)?;
         self.add(extras);
         (self.chronicle, self.diary) = (Arc::new(chronicle), Arc::new(diary));
-        if format < 8 {
+        if format < chronicle::COMPLETE {
             self.begin_late();
         }
         Ok(())
@@ -1225,7 +1225,7 @@ impl Match {
         };
         m.add(extras);
         (m.chronicle, m.diary) = (Arc::new(chronicle), Arc::new(diary));
-        if format < 8 {
+        if format < chronicle::COMPLETE {
             m.begin_late();
         }
         Ok(m)

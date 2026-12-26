@@ -271,8 +271,9 @@ fn savegames_of_every_version_load() {
     let book = Rulebook { s4, wl: None };
     let folder = std::env::var_os("WUSEL_MATCH_FIXTURES").map(PathBuf::from);
     let kept = folder.and_then(|f| std::fs::read_dir(f).ok()).into_iter().flatten().flatten().map(|e| e.path());
-    let mut wrong = Vec::new();
+    let (mut wrong, mut files, mut curves) = (Vec::new(), 0, 0);
     for path in kept {
+        files += 1;
         let mut m = match Match::from_bytes(&std::fs::read(&path).unwrap(), &book) {
             Ok(m) => m,
             Err(e) => {
@@ -280,6 +281,13 @@ fn savegames_of_every_version_load() {
                 continue;
             }
         };
+        // (its name says the format: <version>-f<of the game>-<of the match>-<game>)
+        let format = path.file_name().and_then(|n| n.to_str()?.split('-').nth(2)?.parse::<u32>().ok()).unwrap_or(0);
+        let seen = |n: Number| (1..=m.players()).map(|p| m.chronicle().curve(p, n).count()).sum::<usize>();
+        if format < 9 && seen(Number::Land) > 0 {
+            curves += 1;
+            assert_eq!([Number::Strength, Number::Weapons, Number::Lost].map(seen), [0; 3], "{} did not know them", path.display());
+        }
         for _ in 0..500 {
             m.step(&[]);
         }
@@ -288,6 +296,7 @@ fn savegames_of_every_version_load() {
         println!("{}: ok", path.display());
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+    assert!(files == 0 || curves > 0, "none of them has curves");
 }
 
 /// Options with another balancing are in the match, stay in its savegame, and nothing of them is
