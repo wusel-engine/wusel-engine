@@ -484,7 +484,12 @@ impl Menu {
 
     /// The tabs an option is in, by their names.
     fn place_of(&self, o: &Opt) -> (usize, String) {
-        let of: Vec<(usize, &OptTab)> = self.world.groups.iter().enumerate().filter(|(_, g)| self.holds(g, o)).collect();
+        let mut of: Vec<(usize, &OptTab)> = self.world.groups.iter().enumerate().filter(|(_, g)| self.holds(g, o)).collect();
+        // (only those that are there, if one of them is)
+        let here: Vec<&str> = self.option_tabs().iter().map(|g| g.name.as_str()).collect();
+        if of.iter().any(|g| here.contains(&g.1.name.as_str())) {
+            of.retain(|g| here.contains(&g.1.name.as_str()));
+        }
         (of.first().map_or(usize::MAX, |g| g.0), of.iter().map(|g| self.group_name(g.1)).collect::<Vec<_>>().join(", "))
     }
 

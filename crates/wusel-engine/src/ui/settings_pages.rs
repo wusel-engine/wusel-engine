@@ -362,7 +362,7 @@ mod tests {
                     check(&ui, OWN, tribe);
                     let rows = ui.container(OWN).unwrap().controls.len() / 2;
                     // (at most the last one has no room, where words are long)
-                    let least = WHILE_PLAYING.len() - usize::from(!["en", "de"].contains(lang));
+                    let least = WHILE_PLAYING.len() - usize::from(!["en", "de"].contains(&lang));
                     assert!(rows >= least, "tribe {tribe}, {lang}, values {every}: room for {rows} only");
                 }
             }

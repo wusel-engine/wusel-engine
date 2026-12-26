@@ -677,6 +677,11 @@ fn alone(page: &Page, parts: &mut Parts, room: &Room) -> Vec<Node> {
     out
 }
 
+/// About as many units as a small button or tab with this name takes.
+fn broad_as(name: &str) -> f32 {
+    name.chars().map(|c| if c as u32 >= 0x2e80 { 26.0 } else { 14.0 }).sum::<f32>() + 40.0
+}
+
 fn broad(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<Node>>) -> Vec<Node> {
     let low = room.h < 820.0;
     let mut right = Vec::new();
@@ -685,10 +690,31 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<
             right.push(skin::part(&p.body, room));
         }
     }
+    let of_tabs = parts.take_if(|p| matches!(&p.body, Body::Pick(k) if k.tabs));
+    let mut tabs: Vec<Node> = of_tabs.iter().map(|p| skin::part(&p.body, room)).collect();
+    // where every line counts nothing stands beside a list that has room beside its tabs, and these
+    // stand beside the name of the page if they can
+    let beside_tabs = low && !tabs.is_empty() && parts.0.iter().all(|p| ["list", "main", "people", "help", "more"].contains(&p.slot));
+    let few = parts.0.iter().position(|p| beside_tabs && p.slot == "more").map(|n| parts.0.remove(n));
+    if beside_tabs {
+        let long = |b: &Body| if let Body::Pick(k) = b { k.names.iter().map(|n| broad_as(n)).sum() } else { 0.0 };
+        // (what is found gets a tab of its own, which must not move the others)
+        let of_tabs = of_tabs.iter().map(|p| long(&p.body)).sum::<f32>() + 260.0;
+        let names = page.title.chars().count() as f32 * 28.0 + 90.0;
+        let buttons = few.and_then(|p| if let Body::Items(l) = &p.body { Some(&l.items) } else { None });
+        if !is_inside(page) && names + of_tabs + right.len() as f32 * 420.0 + 70.0 <= room.w {
+            right.splice(0..0, tabs.drain(..));
+            right.extend(few.map(|p| opens_all(&[p])));
+        } else if let Some(all) = buttons.filter(|all| of_tabs + all.iter().map(|i| broad_as(&i.name) + 30.0).sum::<f32>() <= room.w) {
+            tabs.push(space().wide());
+            tabs.extend(all.iter().map(|i| button(i, true)));
+        } else {
+            right.extend(few.map(|p| opens_all(&[p])));
+        }
+    }
     let mut out: Vec<Node> = heading(page, right).into_iter().collect();
-    let tabs: Vec<Node> = parts.take_if(|p| matches!(&p.body, Body::Pick(k) if k.tabs)).iter().map(|p| skin::part(&p.body, room)).collect();
     if !tabs.is_empty() {
-        out.push(turning(tabs).gap(24.0));
+        out.push(turning(tabs).gap(if beside_tabs { 10.0 } else { 24.0 }));
     }
     let middle = parts.take_if(|p| ["list", "main", "people"].contains(&p.slot));
     let wide_table = middle.iter().any(|p| p.slot == "people");
