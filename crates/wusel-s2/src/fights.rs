@@ -15,6 +15,7 @@
 use crate::State;
 use crate::arena::ObjId;
 use crate::event::Timer;
+use crate::notes::Note;
 use crate::object::{Blocking, Kind};
 use crate::pace::clock;
 use crate::settings::{Pace, RankStrength};
@@ -235,6 +236,7 @@ impl State {
         for player in [Some(lost), winner].into_iter().flatten() {
             self.recalc_visibility_around(pos, self.numbers.soldier_sight, player, None);
         }
+        self.note(Note::SoldierDied { player: lost, by: winner, rank: self.soldier_rank(loser), at: pos });
         self.figure_leaves_stock(loser);
         self.destroy(loser);
         if let Some(fight) = self.fight_mut(id) {
