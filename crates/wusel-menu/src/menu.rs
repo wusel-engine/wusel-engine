@@ -962,6 +962,11 @@ impl Menu {
         words::decimal(self.world.language, number)
     }
 
+    /// A text of the client's with something in it; `None` if there is no such text.
+    pub(crate) fn theirs_with(&self, key: &str, with: &[(&str, &str)]) -> Option<String> {
+        (self.say)(key, with)
+    }
+
     /// A text of the client's.
     pub(crate) fn theirs(&self, key: &str) -> String {
         (self.say)(key, &[]).unwrap_or_else(|| key.into())

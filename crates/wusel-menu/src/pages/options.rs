@@ -150,7 +150,7 @@ impl Menu {
         let Text::Key(k) = &all.get(usize::try_from(value).ok()?)?.text else { return None };
         // (how a match is won may be a matter of time)
         let time = if o.key == "goal" { self.goal_time(&[]) } else { String::new() };
-        let help = (self.say)(&format!("{k}-help"), &[("time", &time)])?;
+        let help = self.theirs_with(&format!("{k}-help"), &[("time", &time)])?;
         Some(match self.maybe(&format!("{k}-more")).filter(|_| more) {
             Some(more) => format!("{help} {more}"),
             None => help,
@@ -166,7 +166,7 @@ impl Menu {
     /// What a goal means in a match with these rules.
     pub(crate) fn goal_help(&self, o: &Opt, value: i32, rules: &[(String, i32)]) -> String {
         let OptKind::Choice(all) = &o.kind else { return String::new() };
-        let of = |c: &Named| if let Text::Key(k) = &c.text { (self.say)(&format!("{k}-help"), &[("time", &self.goal_time(rules))]) } else { None };
+        let of = |c: &Named| if let Text::Key(k) = &c.text { self.theirs_with(&format!("{k}-help"), &[("time", &self.goal_time(rules))]) } else { None };
         all.get(usize::try_from(value).unwrap_or(0)).and_then(of).unwrap_or_default()
     }
 

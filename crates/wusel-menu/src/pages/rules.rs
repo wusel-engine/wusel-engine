@@ -125,7 +125,7 @@ impl Menu {
     }
 
     /// Whether both mean the same for a match, whatever else is in them.
-    fn same_rules(&self, a: &Preset, b: &Preset) -> bool {
+    pub(crate) fn same_rules(&self, a: &Preset, b: &Preset) -> bool {
         let mut proposed = self.world.options.iter().filter(|o| PROPOSED.contains(&o.key.as_str()));
         proposed.all(|o| a.value(o) == b.value(o)) && self.said_by(a) == self.said_by(b)
     }
