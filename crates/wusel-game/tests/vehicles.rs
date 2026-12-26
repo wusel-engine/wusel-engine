@@ -1354,9 +1354,10 @@ fn a_port_that_ships_no_longer_reach() {
     run_until(&mut g, 12_000, |g| lying(g, b, bars) >= 8).expect("there they are");
 }
 
-/// Two market places that send to each other without end, with so many donkeys: how often
+/// Two market places that send to each other without end, with so many donkeys and so many carriers
+/// more than the player has: how often
 /// goods came to the first and to the second, in the first and the second half of the time.
-fn both_ways(option: bool, donkeys: usize, goods: [&[&str]; 2]) -> Option<[[u32; 2]; 2]> {
+fn both_ways(option: bool, donkeys: usize, carriers: usize, goods: [&[&str]; 2]) -> Option<[[u32; 2]; 2]> {
     use wusel_game::trade::ALWAYS;
     use wusel_game::vehicle::VehEvent;
     let mut g = game("Map/Campaign/roman01.map")?;
@@ -1372,9 +1373,9 @@ fn both_ways(option: bool, donkeys: usize, goods: [&[&str]; 2]) -> Option<[[u32;
             cmd(&mut g, 1, Command::SetTradeOrder { id: from, good: gd(good), count: ALWAYS });
         }
     }
-    for _ in 0..donkeys {
+    for stype in std::iter::repeat_n(60, donkeys).chain(std::iter::repeat_n(1, carriers)) {
         let p = g.free_cell_near(ap.offset(-3, 3)).unwrap();
-        g.spawn_settler(1, 60, p);
+        g.spawn_settler(1, stype, p);
     }
     let mut came = [[0; 2]; 2];
     for half in &mut came {
@@ -1389,6 +1390,15 @@ fn both_ways(option: bool, donkeys: usize, goods: [&[&str]; 2]) -> Option<[[u32;
                 let of = |good: &str| (lying(&g, a, gd(good)), lying(&g, b, gd(good)), all_of(&g, gd(good)));
                 let legs: Vec<_> = g.veh.couriers.values().collect();
                 eprintln!("{t:5} {half:?} {}: at A, at B, all {:?}, {}: {:?}, {legs:?}", goods[0][0], of(goods[0][0]), goods[1][0], of(goods[1][0]));
+                let (mut all, mut idle, mut carry) = (0, 0, std::collections::BTreeMap::<u8, u32>::new());
+                for e in g.entities.iter().filter(|e| e.alive && e.owner == 1) {
+                    if let Kind::Settler(s) = &e.kind && s.stype == 1 {
+                        all += 1;
+                        idle += u32::from(s.is_idle() && s.home == 0);
+                        *carry.entry(s.carrying).or_default() += 1;
+                    }
+                }
+                eprintln!("      {all} carriers, {idle} without work, by what they carry: {carry:?}");
                 for (name, m) in [("A", a), ("B", b)] {
                     let trade = &g.veh.trade[&m];
                     let slots: Vec<_> = (g.entities.building(m).unwrap().piles.iter().filter_map(|&p| g.entities.pile(p).map(|s| (p, s))))
@@ -1411,9 +1421,12 @@ fn both_ways(option: bool, donkeys: usize, goods: [&[&str]; 2]) -> Option<[[u32;
 #[test]
 fn two_market_places_send_to_each_other() {
     let goods: [&[&str]; 2] = [&["BOARD"], &["STONE"]];
-    for donkeys in [1, 6] {
-        let (Some(original), Some(both)) = (both_ways(false, donkeys, goods), both_ways(true, donkeys, goods)) else { return };
-        eprintln!("{donkeys} donkeys, came to A and B: original {original:?}, both ways {both:?}");
+    for (donkeys, carriers) in [(1, 0), (1, 20), (6, 0)] {
+        let (Some(original), Some(both)) = (both_ways(false, donkeys, carriers, goods), both_ways(true, donkeys, carriers, goods)) else { return };
+        eprintln!("{donkeys} donkeys, {carriers} more carriers, came to A and B: original {original:?}, both ways {both:?}");
+        if (donkeys, carriers) == (1, 0) {
+            continue;
+        }
         // a single donkey only ever serves one direction for a long time there (which one, and
         // when that changes, is chance)
         if donkeys == 1 {
@@ -1430,7 +1443,7 @@ fn two_market_places_send_to_each_other() {
 #[test]
 fn full_market_places_do_not_block_each_other() {
     let goods: [&[&str]; 2] = [&["BOARD", "LOG", "COAL"], &["STONE", "IRONORE", "GOLDORE"]];
-    let (Some(original), Some(both)) = (both_ways(false, 6, goods), both_ways(true, 6, goods)) else { return };
+    let (Some(original), Some(both)) = (both_ways(false, 6, 0, goods), both_ways(true, 6, 0, goods)) else { return };
     eprintln!("three goods each, came to A and B: original {original:?}, both ways {both:?}");
     assert_eq!(original, [[0; 2]; 2], "as in the original, both wait for ever");
     for half in both {
