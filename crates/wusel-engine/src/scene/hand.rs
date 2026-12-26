@@ -390,6 +390,7 @@ impl Scene {
         }
         self.player_command(Command::Build { player, btype, at });
         self.wish_area(btype, at);
+        self.set_new_house(btype, at);
         self.hand.placed = Some(btype);
         let again = match crate::options::value("repeat_build") {
             1 => shift,

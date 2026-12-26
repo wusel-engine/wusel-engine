@@ -25,6 +25,9 @@ const CLEARED: u32 = 6000;
 /// How long the ordered site is waited for.
 const PATIENCE: u32 = 600;
 
+/// Nothing was torn down there: no house has this number.
+const NONE: u32 = u32::MAX;
+
 /// Where a house stands, and its kind ([`building::plain`]): what is built there again is the
 /// same to the player.
 type Place = (Pos, u16);
@@ -282,7 +285,7 @@ fn add(all: &mut Vec<Step>, step: Step) {
     }
 }
 
-/// A house that shall stand again where one was.
+/// A house that shall stand again where one was, or a new one, and be set like one that is known.
 struct Waiting {
     place: Place,
     /// The one that is torn down.
@@ -356,6 +359,11 @@ pub struct Back {
 }
 
 impl Back {
+    /// A site was ordered whose house shall be set like another one.
+    pub fn set_new(&mut self, g: &Game, at: Pos, set: Settings) {
+        self.waiting.push(Waiting { stage: Stage::Ordered, ..Waiting::new(g, (at, set.btype), NONE, Box::new(set)) });
+    }
+
     fn note(&mut self, step: Step) {
         add(&mut self.now, step);
     }
@@ -387,9 +395,20 @@ impl Back {
             let last = if again { self.undone.pop().map(|steps| (steps, None)) } else { self.done.pop() };
             let Some((steps, then)) = last else { return Vec::new() };
             // (the site that was ordered this moment is not there yet: it, and nothing before it)
-            let coming = |s: &Step| matches!(s, Step::Away(place) if house_at(g, player, *place).is_none() && !self.waiting.iter().any(|w| w.place == *place));
-            if then.is_some_and(|t| when.duration_since(t) < TOGETHER) && steps.iter().any(coming) {
-                self.done.push((steps, then));
+            let recent = then.is_some_and(|t| when.duration_since(t) < TOGETHER);
+            let coming = |s: &Step| match s {
+                Step::Away(place) if house_at(g, player, *place).is_none() => match self.waiting.iter().find(|w| w.place == *place) {
+                    Some(w) => w.stage == Stage::Ordered,
+                    None => recent,
+                },
+                _ => false,
+            };
+            if steps.iter().any(coming) {
+                if again {
+                    self.undone.push(steps);
+                } else {
+                    self.done.push((steps, then));
+                }
                 return Vec::new();
             }
             let (mut all, mut back) = (Vec::new(), Vec::new());
@@ -676,5 +695,38 @@ mod tests {
         assert!(!d.run(200, |g| house_at(g, 1, place).is_some()));
         d.turn(false);
         assert_eq!(d.back.waiting.len(), 1);
+    }
+
+    #[test]
+    fn a_new_house_is_set_like_another_one() {
+        let (store, board) = (building::STORAGEAREA, good::BOARD);
+        let Some((g, ids)) = with(&[(store, true)]) else { return };
+        let mut d = Desk::new(g);
+        d.g.tweaks.site_settings = true;
+        let takes = d.accepts(ids[0], board);
+        d.order(Command::SetStorageAccept { id: ids[0], good: board, on: !takes });
+        let set = Settings::of(&d.g, ids[0]).unwrap().for_new();
+        let first = d.g.entities.get(ids[0]).unwrap().pos;
+        let near = wusel_game::grid::Spiral::get().up_to(40).iter().map(|s| first.offset(s.dx.into(), s.dy.into()));
+        let at = near.into_iter().find(|p| d.g.world.inside(*p) && d.g.check_build(1, store, *p).is_some()).unwrap();
+        let build = Command::Build { player: 1, btype: store, at };
+        d.back.note(Step::of(&d.g, 1, &build).unwrap());
+        d.back.set_new(&d.g, at, set);
+        d.now += TOGETHER * 2;
+        d.back.close(d.now);
+        // the order is still on its way: neither it nor the one before is taken back
+        assert_eq!(d.turn(false), 0);
+        assert_eq!(d.accepts(ids[0], board), !takes);
+        d.go(vec![build]);
+        d.run(3, |_| false);
+        let site = house_at(&d.g, 1, (at, store)).unwrap();
+        assert_eq!(d.accepts(site.id, board), !takes);
+        // now it can go, and come again
+        assert_eq!(d.turn(false), 1);
+        assert!(house_at(&d.g, 1, (at, store)).is_none());
+        d.turn(true);
+        assert!(d.run(PATIENCE, |g| house_at(g, 1, (at, store)).is_some()));
+        d.run(3, |_| false);
+        assert_eq!(d.accepts(house_at(&d.g, 1, (at, store)).unwrap().id, board), !takes);
     }
 }

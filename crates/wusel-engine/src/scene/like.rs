@@ -4,6 +4,7 @@
 //! way: whether it works, what it takes, makes and sends, how many soldiers it wants, and its
 //! working area.
 
+use serde_json::{Value, json};
 use wusel_game::entity::Id;
 use wusel_game::game::{Command, Game};
 use wusel_game::grid::Pos;
@@ -73,6 +74,41 @@ impl Settings {
         })
     }
 
+    /// For a new house of the same kind somewhere else: it works around itself, and vehicles that
+    /// were ordered once are not made there again.
+    pub fn for_new(self) -> Self {
+        // (that a site rests says nothing about the house)
+        let working = self.working || !self.built;
+        Self { built: true, working, first: false, middle: None, vehicles: None, ..self }
+    }
+
+    /// What another match can use, too: nothing that lies somewhere on the land.
+    pub fn to_json(&self) -> Value {
+        let new = self.clone().for_new();
+        json!({ "works": new.working, "stores": new.accept, "soldiers": new.soldiers, "sends": new.sends })
+    }
+
+    pub fn from_json(btype: u16, v: &Value) -> Option<Self> {
+        let number = |v: &Value| u8::try_from(v.as_u64()?).ok();
+        let numbers = |v: &Value| v.as_array()?.iter().map(number).collect::<Option<Vec<u8>>>();
+        let soldiers = match &v["soldiers"] {
+            Value::Null => None,
+            v => Some(numbers(v)?.try_into().ok()?),
+        };
+        Some(Self {
+            btype,
+            built: true,
+            working: v["works"].as_bool()?,
+            first: false,
+            accept: v["stores"].as_u64()?,
+            middle: None,
+            soldiers,
+            vehicles: None,
+            target: 0,
+            sends: numbers(&v["sends"])?,
+        })
+    }
+
     /// It has wishes for soldiers, but the house knows nothing of soldiers yet.
     pub fn too_early(&self, g: &Game, id: Id) -> bool {
         self.soldiers.is_some() && !g.mil.towers.contains_key(&id)
@@ -116,5 +152,38 @@ impl Settings {
             }
         }
         all
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::many::tests::with;
+    use super::*;
+
+    /// What is copied is there in the next match, but for what lies on the land of this one.
+    #[test]
+    fn settings_are_remembered() {
+        let (hut, store) = (building::WOODCUTTERHUT, building::STORAGEAREA);
+        let Some((mut g, ids)) = with(&[(hut, true), (store, true), (hut, false)]) else { return };
+        let at = g.work_center(ids[0], g.entities.get(ids[0]).unwrap().pos.offset(4, 4)).unwrap();
+        let takes = g.entities.building(ids[1]).unwrap().accept >> good::BOARD & 1 != 0;
+        g.step(&[
+            (1, Command::SetWorking { id: ids[0], on: false }),
+            (1, Command::SetWorkArea { id: ids[0], at }),
+            (1, Command::SetStorageAccept { id: ids[1], good: good::BOARD, on: !takes }),
+        ]);
+        let of = |id: Id| Settings::of(&g, id).unwrap();
+        assert!(of(ids[0]).middle.is_some());
+        for id in ids.iter().copied() {
+            let (set, new) = (of(id), of(id).for_new());
+            assert_eq!([new.middle.is_none(), new.built, new.first], [true, true, false]);
+            assert_eq!(new.working, id != ids[0], "a site that rests becomes a house that works");
+            let text = set.to_json().to_string();
+            let again = Settings::from_json(set.btype, &serde_json::from_str(&text).unwrap()).unwrap();
+            assert_eq!(again, Settings { target: 0, ..new });
+        }
+        for wrong in ["null", "{}", "[]", r#"{"works":true,"stores":-1,"soldiers":null,"sends":[]}"#, r#"{"works":true,"stores":1,"soldiers":[1],"sends":[]}"#] {
+            assert_eq!(Settings::from_json(hut, &serde_json::from_str(wrong).unwrap()), None, "{wrong}");
+        }
     }
 }

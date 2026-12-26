@@ -7,6 +7,7 @@
 
 use std::collections::BTreeMap;
 
+use serde_json::Value;
 use wusel_game::entity::{Building, Id, Kind};
 use wusel_game::game::{Command, Game};
 use wusel_game::grid::{Pos, Spiral};
@@ -29,8 +30,29 @@ pub struct Many {
     first: Id,
     /// The others.
     more: Vec<House>,
-    /// The settings that others can get, those of one house of each kind.
-    copied: BTreeMap<u16, Settings>,
+    /// The settings that others can get, those of one house of each kind. (`None`: nobody has
+    /// asked yet what is left of the matches before.)
+    copied: Option<BTreeMap<u16, Settings>>,
+    /// Those of the houses that are placed now.
+    new: Option<Settings>,
+}
+
+/// Where the copied settings are remembered.
+const KEPT: &str = "houses_of_4";
+
+fn from_json(v: &Value) -> BTreeMap<u16, Settings> {
+    let all = v.as_object().into_iter().flatten();
+    all.filter_map(|(kind, v)| kind.parse::<u16>().ok().and_then(|kind| Some((kind, Settings::from_json(kind, v)?)))).collect()
+}
+
+fn to_json(all: &BTreeMap<u16, Settings>) -> Value {
+    all.iter().map(|(kind, s)| (kind.to_string(), s.to_json())).collect::<serde_json::Map<_, _>>().into()
+}
+
+impl Many {
+    fn copied(&mut self) -> &mut BTreeMap<u16, Settings> {
+        self.copied.get_or_insert_with(|| from_json(&crate::remembered::get(KEPT)))
+    }
 }
 
 /// They have the same page: the same kind, and both are built or both are not.
@@ -112,6 +134,8 @@ impl Scene {
     /// page is open.
     pub(super) fn follow_houses(&mut self) {
         self.hand.many.more = self.others().into_iter().map(|id| self.house(id)).collect();
+        let placed = self.ui.selected_building.map(building::plain);
+        self.hand.many.new = self.hand.many.new.take().filter(|s| placed == Some(s.btype));
     }
 
     /// The page of a house opens, and all of these are chosen.
@@ -197,11 +221,23 @@ impl Scene {
         self.pick(x, y, w, h).and_then(|at| self.building_at(at))
     }
 
-    /// Begin to place a house like the one under the pointer.
+    /// Begin to place a house like the one under the pointer. It will be set like that one, too.
     pub(super) fn place_like(&mut self) -> Option<UiEvent> {
         let id = self.house_at_pointer().filter(|_| crate::options::on("many_houses"))?;
-        let btype = self.session.game().entities.building(id)?.btype;
-        self.place_house(building::canonical(btype))
+        let g = self.session.game();
+        let btype = g.entities.building(id)?.btype;
+        // (how others have set theirs cannot be seen)
+        let set = Settings::of(g, id).filter(|_| self.is_own_building(id)).map(Settings::for_new);
+        let event = self.place_house(building::canonical(btype))?;
+        self.hand.many.new = set;
+        Some(event)
+    }
+
+    /// A site was ordered: if it was placed like another house, it is set like that one.
+    pub(super) fn set_new_house(&mut self, btype: u16, at: Pos) {
+        if let Some(set) = self.hand.many.new.clone().filter(|s| s.btype == building::plain(btype)) {
+            self.hand.back.set_new(self.session.game(), at, set);
+        }
     }
 
     /// The settings of the house under the pointer, or of the one whose page is open, are
@@ -210,7 +246,9 @@ impl Scene {
         let id = self.house_at_pointer().filter(|id| self.is_own_building(*id)).or_else(|| self.ui.building_shown());
         let Some(id) = id.filter(|id| crate::options::on("many_houses") && self.is_own_building(*id)) else { return false };
         let Some(settings) = Settings::of(self.session.game(), id) else { return false };
-        self.hand.many.copied.insert(settings.btype, settings);
+        let copied = self.hand.many.copied();
+        copied.insert(settings.btype, settings);
+        crate::remembered::set(KEPT, to_json(copied));
         true
     }
 
@@ -223,8 +261,9 @@ impl Scene {
             Some(id) => vec![id],
             None => self.chosen_houses(),
         };
+        let copied = self.hand.many.copied().clone();
         let g = self.session.game();
-        let settings = |id: Id| self.hand.many.copied.get(&building::plain(g.entities.building(id)?.btype));
+        let settings = |id: Id| copied.get(&building::plain(g.entities.building(id)?.btype));
         let all: Vec<Command> = to.into_iter().filter_map(|id| Some(settings(id)?.orders(g, id))).flatten().collect();
         let done = !all.is_empty();
         for c in all {
