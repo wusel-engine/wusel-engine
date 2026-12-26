@@ -19,6 +19,7 @@ use wusel_ui::{
     node::{Align, Id, Kind, Len, Node, Sign, column, id, label, note, picture, press, row, rows, space},
     page::*,
     screen::Room,
+    skin,
     theme::Plate,
     ui::{Event, Place, Ui, What},
 };
@@ -39,10 +40,10 @@ pub struct At {
     pub folder: Option<String>,
 }
 
-/// From this width on (in units, of the whole window) the maps stand beside their savegames.
-pub(crate) const BESIDE: f32 = 1420.0;
+/// From this width of the list on (in units) the maps stand beside their savegames.
+pub(crate) const BESIDE: f32 = 1360.0;
 /// And that wide they are then.
-pub(crate) const MAPS: f32 = 380.0;
+const MAPS: f32 = 380.0;
 
 /// What a line says at its right end.
 struct Line {
@@ -83,6 +84,8 @@ const NAME: f32 = 480.0;
 /// Where a look has less room than it says, the other columns give way before a name gets less.
 const LEAST: f32 = 200.0;
 const ROW: f32 = 84.0;
+/// The name of the list of the maps.
+pub(crate) const MAP_LIST: &str = "saving-maps";
 /// Without a picture.
 const LOW: f32 = 62.0;
 const GAP: f32 = 14.0;
@@ -124,6 +127,13 @@ fn maps(items: &Items) -> Node {
         r.chosen = items.chosen;
     }
     list
+}
+
+/// Beside `list` all maps, where there is room for them. It is made for the rest of the width.
+fn beside(all: Option<&Items>, room: &Room, list: impl Fn(&Room) -> Node) -> Node {
+    let Some(all) = all.filter(|_| room.w >= BESIDE) else { return list(room) };
+    let rest = Room { w: room.w - MAPS - 16.0, ..*room };
+    row(vec![column(vec![maps(all)]).width(Len::Units(MAPS)).tall(), list(&rest).fill()]).gap(16.0).fill()
 }
 
 /// What the columns are, in the words of `names`, and below all savegames. `one`: all of one map, which
@@ -267,6 +277,7 @@ impl Menu {
         }
         let all_maps = self.maps_of_saves();
         let one = !all_maps.is_empty() && l.text.is_empty();
+        let mut folders = None;
         if !all_maps.is_empty() {
             let shown = self.map_shown();
             let at = shown.and_then(|map| all_maps.iter().position(|f| f.0 == map));
@@ -277,8 +288,7 @@ impl Menu {
                 pic: pic.clone().and_then(|p| self.pic(p)),
                 ..Item::new(self.id(&folder_row(map)), &called(map))
             };
-            let items = Items { chosen: at, ..Items::new("saving-maps", all_maps.iter().map(row).collect()) };
-            p = p.with("maps", Body::Own(Rc::new(move |_| maps(&items))));
+            folders = Some(Items { chosen: at, ..Items::new(MAP_LIST, all_maps.iter().map(row).collect()) });
             // (where there is no room for them)
             if let Some(at) = at {
                 let names = all_maps.iter().map(|f| called(&f.0)).collect();
@@ -288,7 +298,12 @@ impl Menu {
         let items = self.saving_items();
         if items.items.is_empty() {
             let (title, text) = if l.text.is_empty() { ("saves-none", "saves-none-text") } else { ("no-hits", "no-hits-text") };
-            return p.with("story", self.empty(title, text)).first(first);
+            let none = self.empty(title, text);
+            if folders.is_none() {
+                return p.with("story", none).first(first);
+            }
+            let words = move |room: &Room| column(vec![skin::part(&none, room)]).fill();
+            return p.with("list", Body::Own(Rc::new(move |room| beside(folders.as_ref(), room, &words)))).first(first);
         }
         if first.is_none() || loads {
             first = items.chosen.map_or(first, |n| items.items[n].id);
@@ -302,7 +317,9 @@ impl Menu {
         let lines: Rc<[Line]> = found.iter().map(said).collect();
         let names = ["saving-time", "saving-players", "saving-when"].map(|k| Rc::from(self.t(k)));
         let shown = items.clone();
-        p = p.with("list", Body::Own(Rc::new(move |room| table(&shown, &lines, &names, one, room))));
+        p = p.with("list", Body::Own(Rc::new(move |room| {
+            beside(folders.as_ref(), room, |room| table(&shown, &lines, &names, one, room))
+        })));
         if let Some(s) = items.chosen.and_then(|n| found.get(n)) {
             let mut act = Vec::new();
             if v.can_load {

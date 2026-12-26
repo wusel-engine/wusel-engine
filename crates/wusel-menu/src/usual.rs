@@ -13,7 +13,7 @@ mod journey;
 use crate::{
     choice,
     menu::behind,
-    pages::saving::{BESIDE, MAPS},
+    pages::saving::{BESIDE, MAP_LIST},
 };
 use std::{borrow::Cow, collections::HashSet, rc::Rc};
 use wusel_input::{action::Action, draw::Image};
@@ -165,7 +165,7 @@ pub fn forgotten(page: &Page, all: &Node) -> Vec<&'static str> {
             // the list itself: it is shown as something of its own, such as a road
             Body::Items(l) => there(l.id) || l.items.iter().all(|i| there(i.id)),
             // (the maps stand beside their savegames, or here)
-            Body::Pick(k) => there(k.id) || p.slot == "map" && page.part("maps").is_some(),
+            Body::Pick(k) => there(k.id) || p.slot == "map" && there(MAP_LIST.into()),
             Body::Options(o) => o.iter().all(|e| matches!(e.value, Value::Head) || there(e.id)),
             Body::Search { id, .. } => there(*id),
             Body::Party(p) => there(p.id),
@@ -1077,22 +1077,16 @@ fn saving(page: &Page, room: &Room) -> Node {
             kids.push(row(save).gap(14.0));
         }
     }
-    let beside = page.part("maps").filter(|_| w >= BESIDE);
-    let rest = if beside.is_some() { MAPS + 16.0 } else { 0.0 };
-    let inner = Room { w: w - 60.0 - rest, h: h - if low { 200.0 } else { 300.0 }, ..*room };
-    let list = match (page.part("list"), page.part("story")) {
+    let inner = Room { w: w - 60.0, h: h - if low { 200.0 } else { 300.0 }, ..*room };
+    // (with more room the list has them beside it)
+    if let Some(one) = page.part("map").filter(|_| inner.w < BESIDE) {
+        kids.push(skin::part(one, &inner));
+    }
+    kids.push(match (page.part("list"), page.part("story")) {
         (Some(list), _) => skin::part(list, &inner).fill(),
         (None, Some(story)) => column(vec![skin::part(story, &inner)]).fill(),
         _ => space().fill(),
-    };
-    match (beside, page.part("map")) {
-        (Some(all), _) => {
-            let maps = column(vec![skin::part(all, &Room { w: MAPS, ..inner })]).width(Len::Units(MAPS)).tall();
-            kids.push(row(vec![maps, list]).gap(16.0).fill());
-        }
-        (None, Some(one)) => kids.extend([skin::part(one, &inner), list]),
-        _ => kids.push(list),
-    }
+    });
     if let Some(Body::Items(l)) = page.part("act") {
         kids.push(row(l.items.iter().map(|i| button(i, true).wide()).collect()).gap(14.0));
     }
