@@ -496,7 +496,7 @@ fn camp(kind: MovableKind) -> (i32, i32) {
         Some(Arm::Bowman) => (15, 12),
         Some(Arm::Pikeman) => (-3, 12),
         Some(Arm::Swordsman) => (8, 16),
-        None => (-8, -16),
+        None => (-7, -15),
     }
 }
 
@@ -541,11 +541,16 @@ pub fn start_with_tower(w: &mut World<'_>, player: u8, goods: StartGoods) -> Lef
     let people = people.iter().flat_map(|&(kind, count)| std::iter::repeat_n(tribe.own(kind), count as usize));
     for kind in people {
         let camp = start.plus(camp(kind));
-        let place = |apart: i32, from: Pos| {
-            let is_apart = |p: Pos| taken.iter().all(|s| s.distance(p) >= apart) && !stacks.contains(&p);
-            rings(from, 0, CAMP_RADIUS).find(|&p| is_near(w, p) && is_apart(p))
+        let fits = |w: &World<'_>, apart: i32, p: Pos| {
+            is_near(w, p) && taken.iter().all(|s| s.distance(p) >= apart) && !stacks.contains(&p)
         };
-        let place = place(2, camp).or_else(|| place(2, start)).or_else(|| place(1, start));
+        // They stand as they came, not in rows: anywhere in the smallest circle that has room.
+        let loose = (2..=CAMP_RADIUS).find_map(|radius| {
+            let free: Vec<Pos> = rings(camp, 0, radius).filter(|&p| fits(w, 2, p)).collect();
+            (!free.is_empty()).then(|| free[w.s.rng.range(0, free.len() as i32 - 1) as usize])
+        });
+        let place = |apart: i32| rings(start, 0, CAMP_RADIUS).find(|&p| fits(w, apart, p));
+        let place = loose.or_else(|| place(2)).or_else(|| place(1));
         taken.extend(place);
         if !place.is_some_and(|p| place_movable(w, player, kind, p)) {
             left_out.push((kind.name(), start));
@@ -590,5 +595,10 @@ mod tests {
                 None => assert!(m.pos.y < 62, "{:?} at {:?}", m.kind, m.pos),
             }
         }
+        // two steps from each other, but not in rows
+        let all: Vec<Pos> = state.movables.iter().filter(|m| m.visible).map(|m| m.pos).collect();
+        let near = |p: &Pos| all.iter().filter(|q| *q != p).map(|q| q.distance(*p)).min();
+        assert!(all.iter().all(|p| near(p) >= Some(2)), "{all:?}");
+        assert!(all.iter().any(|p| p.x % 2 == 0) && all.iter().any(|p| p.x % 2 != 0), "{all:?}");
     }
 }

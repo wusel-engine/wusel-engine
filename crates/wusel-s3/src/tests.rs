@@ -673,6 +673,24 @@ fn the_searches_spread_evenly() {
     }
 }
 
+/// Who arrives side by side steps apart until nobody stands right beside another, and stays there.
+#[test]
+fn the_idle_step_apart_and_stay() {
+    let mut s = village();
+    let all = s.with(|w| people(w, 0, MovableKind::Bearer, 30, at(60, 60))).unwrap();
+    let places = |s: &State| all.iter().map(|&id| s.movables.get(id).unwrap().pos).collect::<Vec<_>>();
+    let nearest = |places: &[Pos]| {
+        let to_others = |p: &Pos| places.iter().filter(|q| *q != p).map(|q| q.distance(*p)).min().unwrap();
+        places.iter().map(to_others).collect::<Vec<_>>()
+    };
+    run(&mut s, 60);
+    let first = places(&s);
+    assert!(nearest(&first).iter().all(|&d| d >= 2), "{:?}", nearest(&first));
+    assert!(first.iter().all(|p| p.distance(at(65, 61)) <= 12), "{first:?}");
+    run(&mut s, 60);
+    assert_eq!(places(&s), first);
+}
+
 #[test]
 fn buildings_fall_on_lost_land() {
     let mut s = meadow(|_| Tile::default());
