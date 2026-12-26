@@ -159,6 +159,8 @@ struct Compiler<'a> {
     file: &'a str,
     tok: Tok,
     line: u32,
+    /// The line of what was read before `tok`: instructions belong to it.
+    last: u32,
     ahead: Option<(Tok, u32)>,
     functions: Vec<Function>,
     depth: u32,
@@ -179,7 +181,7 @@ const DEEPEST: u32 = 150;
 
 pub(crate) fn compile(file: &str, src: &[u8]) -> Result<Proto, String> {
     let lexer = Lexer::new(src);
-    let mut c = Compiler { lexer, file, tok: Tok::End, line: 1, ahead: None, functions: Vec::new(), depth: 0 };
+    let mut c = Compiler { lexer, file, tok: Tok::End, line: 1, last: 1, ahead: None, functions: Vec::new(), depth: 0 };
     let run = |c: &mut Compiler| {
         c.step()?;
         c.functions.push(Function::default());
@@ -210,7 +212,7 @@ impl Compiler<'_> {
             Some(n) => n,
             None => self.read()?,
         };
-        self.line = next.1;
+        (self.last, self.line) = (self.line, next.1);
         Ok(std::mem::replace(&mut self.tok, next.0))
     }
 
@@ -263,7 +265,7 @@ impl Compiler<'_> {
     }
 
     fn emit(&mut self, op: Op) -> usize {
-        let line = self.line;
+        let line = self.last;
         let f = self.f();
         f.proto.ops.push(op);
         f.proto.lines.push(line);

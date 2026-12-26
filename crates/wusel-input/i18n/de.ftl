@@ -6,6 +6,7 @@
 # Everywhere
 action-global-fullscreen = Vollbild
 action-global-screenshot = Bildschirmfoto
+action-global-report = Problem oder Idee melden
 
 # Pages and lists
 action-menu-up = Nach oben
@@ -104,6 +105,8 @@ action-match-messages = Nachrichten
 action-match-last-message = Zur letzten Nachricht
 action-match-go-home = Zum ersten Gebäude
 action-match-minimap-view = Minikarte: zeigen, ändern
+action-match-large-map = Kleine Karte vergrößern
+action-match-numbers = Zeit und Bildrate
 
 # Match: buildings
 action-match-next-of-kind = Nächstes gleiches Gebäude
@@ -158,6 +161,18 @@ action-replay-bar = Knöpfe, und wer zusieht
 action-takeover-start = Ab hier weiterspielen
 action-takeover-cancel = Abbrechen
 
+# Back and forth in time
+action-past-ten-back = 10 Sekunden zurück
+action-past-ten-forward = 10 Sekunden vor
+action-past-minute-back = 1 Minute zurück
+action-past-minute-forward = 1 Minute vor
+action-past-second-back = 1 Sekunde zurück
+action-past-second-forward = 1 Sekunde vor
+action-past-step-back = 1 Schritt zurück
+action-past-step-forward = 1 Schritt vor
+action-past-present = In die Gegenwart
+action-past-bar = Zeitleiste zeigen
+
 # Map editor: pointer and view
 action-editor-pointer-up = Zeiger nach oben
 action-editor-pointer-down = Zeiger nach unten
@@ -173,9 +188,10 @@ action-editor-zoom-out = Verkleinern
 action-editor-zoom-reset = Normaler Zoom
 
 # Map editor
-action-editor-paint = Malen
+action-editor-paint = Auswählen / Werkzeug nutzen
 action-editor-erase = Löschen oder senken
 action-editor-paint-line = Linie ab letztem Punkt
+action-editor-drop-tool = Werkzeug weglegen
 action-editor-pick = Aus der Karte aufnehmen
 action-editor-brush-bigger = Größerer Pinsel
 action-editor-brush-smaller = Kleinerer Pinsel

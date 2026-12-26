@@ -399,6 +399,7 @@ pub fn entry_h(e: &Entry, w: f32, room: &Room) -> f32 {
         }
         Value::Switch(_) => 84.0f32.max(room.finger),
         Value::Choice { names, .. } => names.iter().map(|n| wide(n, 28.0) * 1.03).fold(0.0, f32::max).max(400.0),
+        Value::Few { names, .. } => names.iter().map(|n| (wide(n, 28.0) * 1.03 + 44.0).max(room.finger)).sum::<f32>().max(400.0),
         Value::Slider { unit, .. } => if unit.is_empty() { 170.0 } else { 280.0 },
         Value::Keys { .. } | Value::Text { .. } => 200.0,
     };
@@ -539,10 +540,7 @@ pub fn people(p: &People, w: f32) -> Node {
 pub fn door(slot: &str, b: &Body, w: f32) -> Node {
     let (s, name): (Sign, String) = match b {
         Body::Options(o) => {
-            let first = o.iter().find_map(|e| match &e.value {
-                Value::Choice { names, at } => names.get(*at).map(|n| n.to_string()),
-                _ => None,
-            });
+            let first = o.iter().find_map(|e| e.value.chosen().map(|n| n.to_string()));
             // a page of its own that begins here is not found behind another word
             let page = o.first().filter(|e| first.is_none() || matches!(e.value, Value::Press(_))).map(|e| e.name.to_string());
             (Sign::Gear, page.into_iter().chain(leading(o).or(first)).collect::<Vec<_>>().join(", "))
@@ -561,7 +559,8 @@ pub fn door(slot: &str, b: &Body, w: f32) -> Node {
         Body::Explain(_) | Body::Own(_) => (Sign::Star, String::new()),
     };
     let mut kids = vec![sign(s, 28.0)];
-    if !name.is_empty() {
+    // (in the smallest place the sign has to do)
+    if !name.is_empty() && w > 160.0 {
         kids.push(label(&short(&name, 28.0, w - 116.0, 1)).wide());
     }
     kids.push(sign(Sign::Down, 22.0));

@@ -35,7 +35,7 @@ fn place([x, y, w, h]: Area) -> Rect {
 }
 
 /// Hours, minutes and seconds.
-pub(super) fn time(seconds: u32) -> String {
+pub(crate) fn time(seconds: u32) -> String {
     format!("{:02}:{:02}:{:02}", seconds / 3600, seconds / 60 % 60, seconds % 60)
 }
 

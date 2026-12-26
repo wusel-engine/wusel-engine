@@ -605,9 +605,13 @@ impl State {
 
     /// The most settlers a party can have.
     pub fn crowd(&self, player: u8) -> u32 {
-        let (parties, all) = (self.parties(), self.world.size().count() as u32 / 1024 * CROWD);
+        let more = match self.settings.options.settler_limit {
+            more @ 0..=2 => 1 << more,
+            _ => return u32::MAX,
+        };
+        let (parties, all) = (self.parties(), (self.world.size().count() as u32 / 1024).saturating_mul(CROWD * more));
         if !self.as_first_original(player) {
-            return (all / parties).max(100);
+            return (all / parties).max(100 * more);
         }
         // An eighth of them is certain. (Among more parties than that game had half of all is shared out like this.)
         // The rest goes by land.

@@ -394,6 +394,8 @@ stat-doors-mend-help = 塔楼受损的门恢复完好所需时间。0：如原�
 stat-buildings-mend = 建筑每点修复时间
 stat-buildings-mend-help = 修复战争机械造成的一点损伤所需时间。0：从不。
 stat-cost-gunpowder = 花费火药
+stat-cost-wood = 花费原木
+stat-cost-sulfur = 花费硫磺
 
 # Buildings, goods and settlers of Settlers I and II, where the files of II are not there
 stat-building-woodcutter = 伐木小屋

@@ -11,7 +11,7 @@ mod wl;
 use crate::{Language, Text, files::Files, texts::opening};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use wusel_match::GameId;
+use wusel_match::{GameId, lends};
 
 /// What part of its game a campaign is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -93,6 +93,8 @@ pub struct Mission {
     /// What to do.
     pub task: Option<Text>,
     pub tips: Option<Text>,
+    /// Somebody reads the story aloud: the file with that, in the player's language.
+    pub speech: Option<PathBuf>,
     pub tribe: Option<String>,
     pub map: MissionMap,
     /// Missions (numbers in [`Campaign::missions`]) of which one must be won
@@ -123,7 +125,15 @@ impl Mission {
 /// language changes, not per frame.
 pub fn all(language: Language) -> Vec<Campaign> {
     let games = GameId::ALL.into_iter();
-    games.flat_map(|g| of(g, wusel_match::files::folder(g).as_deref(), language)).collect()
+    let mut all: Vec<Campaign> = games.flat_map(|g| of(g, wusel_match::files::folder(g).as_deref(), language)).collect();
+    // what the copy in use lacks, another one may have
+    for c in all.iter_mut().filter(|c| !c.missing.is_empty()) {
+        for m in c.missions.iter_mut().filter(|m| m.map.path.is_none()) {
+            m.map.path = lends::mission(c.game, &m.map.name);
+        }
+        c.missing = missing(&c.missions);
+    }
+    all
 }
 
 /// The campaigns of one game; `folder` = `None`: it is not installed.
@@ -165,6 +175,7 @@ fn mission(number: usize, title: Text, map: MissionMap) -> Mission {
         story: None,
         task: None,
         tips: None,
+        speech: None,
         tribe: None,
         map,
         after: if number > 1 { vec![number - 2] } else { Vec::new() },

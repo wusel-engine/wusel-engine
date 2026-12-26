@@ -6,6 +6,7 @@
 use super::{Ui, UiEvent};
 use crate::savegame::SaveEntry;
 use wusel_formats::guidat::Control;
+use wusel_gpu::text::CHOSEN;
 
 /// Visible rows (controls 915..924).
 const ROWS: usize = 10;
@@ -16,6 +17,7 @@ const DELETE: u16 = 913;
 const UP: u16 = 925;
 const DOWN: u16 = 926;
 const BAR: u16 = 927;
+const NAME_LENGTH: usize = 40;
 
 #[derive(Default)]
 pub struct SavePage {
@@ -65,21 +67,26 @@ impl Ui {
             match self.saves.list.get(i) {
                 Some(s) => {
                     // the name alone: the list is newest first, and a long
-                    // name plus date ran over the side bar
+                    // name plus date ran over the side bar. All of it is told
+                    // to whoever points at it.
                     let t = s.name.clone();
+                    let whole = format!("{} · {}", s.name, s.date);
                     self.set_text(33, id, t);
                     self.set_hidden(33, id, false);
                     let sel = self.saves.sel == Some(i);
                     self.set_pressed(33, id, sel);
                     if let Some(k) = self.ctl(33, id) {
-                        // the selected slot in yellow
-                        k.font = sel.then_some(12);
+                        k.font = sel.then_some(CHOSEN);
+                        k.tip = Some(whole);
                     }
                 }
                 None => {
                     self.set_text(33, id, String::new());
                     self.set_pressed(33, id, false);
                     self.set_hidden(33, id, true);
+                    if let Some(k) = self.ctl(33, id) {
+                        k.tip = None;
+                    }
                 }
             }
         }
@@ -166,13 +173,24 @@ impl Ui {
         self.saves.editing && self.is_open(33)
     }
 
+    /// Its text, how many letters it may have, and from where to where it reaches down the screen,
+    /// with the button that saves.
+    pub fn name_field(&self) -> (&str, usize, Option<[f32; 2]>) {
+        let at = |c: &wusel_formats::guidat::Container| {
+            let all = c.controls.iter().filter(|k| [EDIT, SAVE].contains(&k.id));
+            let all = all.map(|k| (c.y as f32 + k.y as f32, k.height as f32));
+            all.map(|(y, h)| [y, y + h]).reduce(|a, b| [a[0].min(b[0]), a[1].max(b[1])])
+        };
+        (&self.saves.name, NAME_LENGTH, self.container(33).and_then(at))
+    }
+
     pub fn type_text(&mut self, s: &str) -> bool {
         if !self.saves.editing || !self.is_open(33) {
             self.saves.editing = false;
             return false;
         }
         for c in s.chars() {
-            if !c.is_control() && self.saves.name.chars().count() < 40 {
+            if !c.is_control() && self.saves.name.chars().count() < NAME_LENGTH {
                 self.saves.name.push(c);
             }
         }
@@ -199,21 +217,14 @@ impl Ui {
                 self.saves.editing = false;
                 None
             }
-            _ => None,
+            // (letters come as text)
+            _ => return None,
         })
     }
 
     // ---- autosave line on the game settings page (38) ----
 
-    /// Rectangle of the autosave line (window pixels), when page 38 is open.
-    pub(super) fn autosave_rect(&self) -> Option<[f32; 4]> {
-        if !self.is_open(38) {
-            return None;
-        }
-        let c = self.container(38)?;
-        Some([c.x as f32 + 16.0, c.y as f32 + 250.0, 180.0, 22.0])
-    }
-
+    /// How often the match is saved by itself.
     pub(super) fn autosave_text(&self) -> String {
         match crate::settings::get().autosave_minutes {
             0 => tr!("ui-autosave-off"),
@@ -229,5 +240,49 @@ impl Ui {
                 .unwrap_or(0);
             s.autosave_minutes = AUTOSAVE[(i + 1) % AUTOSAVE.len()];
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use winit::keyboard::KeyCode;
+
+    /// The name of a save: whoever clicks the field writes in it, Enter saves under what is there, and
+    /// Escape, or a click beside it, only ends the writing (with the installed game only).
+    #[test]
+    fn a_name_of_ones_own() {
+        let Some(dir) = wusel_formats::install::find() else { return };
+        let rules = wusel_game::rules::Rules::load(&dir, false).unwrap();
+        for tribe in 0..5 {
+            let mut ui = Ui::new(&dir, tribe, rules.names()).unwrap();
+            ui.open_container(33);
+            let middle = |ui: &Ui, id: u16| {
+                let c = ui.container(33).unwrap();
+                let k = c.controls.iter().find(|k| k.id == id).unwrap();
+                (f32::from(c.x + k.x) + f32::from(k.width) / 2.0, f32::from(c.y + k.y) + f32::from(k.height) / 2.0)
+            };
+            let click = |ui: &mut Ui, id: u16| {
+                let (x, y) = middle(ui, id);
+                assert!(ui.covers(x, y));
+                ui.click(x, y).into_iter().chain(ui.mouse_up(x, y)).last()
+            };
+            // (one that was made for the match goes, so that nobody has to delete it)
+            (ui.saves.name, ui.saves.auto_name) = ("The Bay - 26 Dec".into(), true);
+            assert!(!ui.editing_text() && !ui.type_text("x"));
+            click(&mut ui, EDIT);
+            assert!(ui.editing_text(), "tribe {tribe}: a click on the field and nobody writes");
+            assert_eq!(ui.name_field().0, "");
+            assert!(ui.edit_key(KeyCode::KeyH).is_none(), "letters are for `type_text`");
+            assert!(ui.type_text("Hill"));
+            assert!(matches!(ui.edit_key(KeyCode::Escape), Some(None)) && !ui.editing_text());
+            // one's own stays, and is gone on with
+            click(&mut ui, EDIT);
+            assert!(ui.type_text("s") && ui.edit_key(KeyCode::Backspace).is_some() && ui.type_text("y"));
+            assert_eq!(ui.name_field().0, "Hilly");
+            assert!(matches!(ui.edit_key(KeyCode::Enter), Some(Some(UiEvent::SaveAs(n))) if n == "Hilly"));
+            click(&mut ui, EDIT);
+            assert!(matches!(click(&mut ui, SAVE), Some(UiEvent::SaveAs(n)) if n == "Hilly") && !ui.editing_text());
+        }
     }
 }

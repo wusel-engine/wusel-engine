@@ -309,6 +309,19 @@ fn more_land_has_room_for_more_settlers() {
     assert!(one.abs_diff(two) < all / 20 && one > all / 8);
 }
 
+/// The players can agree on twice or four times as many, or on no limit at all.
+#[test]
+fn as_many_settlers_as_the_players_agree_on() {
+    let mut state = castles(64, 64, &[Pt::new(16, 16), Pt::new(48, 48)], 0, FirstPace::Original);
+    let mut both = |limit: u8| {
+        state.settings.options.settler_limit = limit;
+        [0, 1].map(|p| u64::from(state.crowd(p))).iter().sum::<u64>()
+    };
+    let [one, two, four, none] = [0, 1, 2, 3].map(&mut both);
+    assert!(two.abs_diff(2 * one) <= 4 && four.abs_diff(4 * one) <= 8, "{one} {two} {four}");
+    assert_eq!(none, 2 * u64::from(u32::MAX));
+}
+
 /// All gold counts for the morale, that in the ground too.
 #[test]
 fn morale_by_the_worlds_gold() {

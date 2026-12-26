@@ -26,17 +26,18 @@ const AREAS: [(Plate, usize); 6] = [(Plate::Page, 0), (Plate::Groove, 1), (Plate
 
 pub fn area(kind: &str) -> Area {
     let (n, emblem) = match kind {
-        "campaigns" | "campaign" => (0, "ship"),
+        "campaigns" | "campaign" | "briefing" => (0, "ship"),
         "start" | "news" | "welcome" => (0, "castle"),
         "free" | "people" | "maps" => (1, "castle"),
-        "library" | "sources" => (1, "chest"),
+        "library" | "sources" | "chains" => (1, "chest"),
+        "help" | "book" => (5, "lighthouse"),
         "generator" | "map-key" => (1, "treehouse"),
         "ranked" => (2, "colosseum"),
         "online" => (2, "pagoda"),
         "honours" => (2, "temple"),
         "result" => (2, "gate"),
         "editor" | "new-map" => (3, "mushroom"),
-        "options" | "advanced" | "topic" | "first-day" | "preset" | "presets" | "numbers" | "controls" | "files" => (4, "lighthouse"),
+        "options" | "topic" | "first-day" | "preset" | "presets" | "numbers" | "controls" | "files" => (4, "lighthouse"),
         "saves" | "replays" => (5, "chest"),
         _ => (5, "longship"),
     };
@@ -222,8 +223,11 @@ impl<'a> Maker<'a> {
             }
         }
         if !self.page.title.is_empty() {
-            let word = row(vec![head(&self.page.title).centered().wide()]).pad(26.0, 0.0);
-            kids.push(word.plate(self.area.tab).chosen(true).width(Len::Units(name.min(free).max(120.0))).height(Len::Units(high + 8.0)));
+            let w = name.min(free).max(120.0);
+            // (of a name that is too long, what is behind the colon, as on the map)
+            let own = self.page.title.rsplit_once(": ").filter(|_| wide(&self.page.title, 40.0) + 56.0 > w).map_or(&*self.page.title, |x| x.1);
+            let word = row(vec![head(&short(own, 40.0, w - 56.0, 1)).centered().wide()]).pad(26.0, 0.0);
+            kids.push(word.plate(self.area.tab).chosen(true).width(Len::Units(w)).height(Len::Units(high + 8.0)));
         }
         if let (Some((_, k)), true) = (tabs, shown) {
             kids.push(hint(Action::PreviousTab, "").width(Len::Units(66.0)).height(Len::Units(high)));
@@ -583,6 +587,7 @@ impl<'a> Maker<'a> {
                     let room = Room { w: s.inner(if one_leaf { s.w } else { wr }), ..*self.room };
                     right.push(Piece { slot: p.slot, body: Some(&p.body), make: Box::new(move |h| f(&Room { h, ..room })), least: 420.0f32.min(s.h * if repeat && one_leaf { 0.3 } else { 0.72 }), grows: 5.0, rank: 0 });
                 }
+                Body::Options(o) if o.is_empty() => {}
                 Body::Options(o) if p.slot == "main" => right.push(piece(skin::options_list(o, self.room, s.inner(if one_leaf { s.w } else { wr })), low(4.0), 5.0, 0)),
                 Body::Options(o) => {
                     // a few conditions: each is a line of its own
@@ -628,8 +633,15 @@ impl<'a> Maker<'a> {
                     // on the left the picture of the leaf stands below it
                     let grows = if pic.is_some() || need > 130.0 || right_here { 2.0 } else { 0.0 };
                     let least = words + if pic.is_some() && !right_here { 170.0 } else { 0.0 };
+                    let rank = match () {
+                        _ if right_here => 0,
+                        // (before a mission it is what the page is about)
+                        _ if &*self.page.kind == "briefing" => 1,
+                        _ if pictured => 3,
+                        _ => 5,
+                    };
                     let make = Box::new(move |h| story(p.slot, title, text, pic, (w, h)));
-                    let n = Piece { slot: p.slot, body: Some(&p.body), make, least, grows, rank: if right_here { 0 } else if pictured { 3 } else { 5 } };
+                    let n = Piece { slot: p.slot, body: Some(&p.body), make, least, grows, rank };
                     if right_here { right.push(n) } else { left.push(n) }
                 }
                 Body::Items(l) if self.act().is_some_and(|a| a.0 == p.slot) => {
@@ -744,12 +756,14 @@ impl<'a> Maker<'a> {
         let i = l.items.first()?;
         let all = self.stand.inner(self.stand.w);
         let w = if l.items.len() > 1 { all * 0.6 } else { all };
-        let h = slip_h(i, w).max(self.stand.t);
+        // (the one beside it may need more lines)
+        let beside = if let [_, one] = &l.items[..] { slip_h(one, all - w - 14.0) } else { 0.0 };
+        let h = slip_h(i, w).max(self.stand.t).max(beside);
         if h < 100.0 || self.stand.h >= 500.0 {
             return Some((slip(i, w), w, h));
         }
         let low = Item { rank: Rank::Small, note: "".into(), ..i.clone() };
-        let h = slip_h(&low, w).max(self.stand.t);
+        let h = slip_h(&low, w).max(self.stand.t).max(beside);
         Some((slip(&low, w).plate(Plate::Main), w, h))
     }
 

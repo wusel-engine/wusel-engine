@@ -5,6 +5,7 @@
 
 use crate::common;
 use common::*;
+use wusel_drawings::pointers::Sign;
 use wusel_input::device::{MouseButton, PadButton, TouchPhase};
 use wusel_play_s2::names;
 use wusel_play_s2::options::Options;
@@ -72,7 +73,13 @@ fn by_mouse() {
         desk.click(desk.at_node(0, flag));
         desk.click(desk.at_control(0, starts_road));
         assert!(desk.table.place(0).ui.road().is_some());
-        desk.click(desk.at_node(0, home_flag));
+        let goal = desk.at_node(0, home_flag);
+        desk.mouse(goal);
+        desk.frame();
+        assert_eq!(desk.table.pointers(), [(Sign::Road, goal)]);
+        desk.click(goal);
+        desk.frame();
+        assert_eq!(desk.table.pointers()[0].0, Sign::Arrow);
         check(&mut desk, at, home_flag);
         assert!(!desk.sounds.is_empty());
     }
@@ -382,4 +389,80 @@ fn settings_in_the_first_game() {
             assert_eq!(desk.outs.iter().filter(|o| matches!(o, Out::Settings)).count(), 1);
         }
     }
+}
+
+/// The same with the keyboard that a phone has itself.
+#[test]
+fn a_name_and_a_word_with_the_keyboard_of_the_system() {
+    use wusel_input::{
+        device::{EventKind, KEYBOARD},
+        entry::{Entry, pieces},
+        key::Key,
+    };
+    use wusel_play_s2::{Mode, Out};
+    let Some((mut desk, ..)) = desk(&[Some(0)], Options::recommended(), (2400, 1080)) else { return };
+    let write = |desk: &mut Desk, what: &str| {
+        pieces(what).into_iter().for_each(|e| desk.table.input.devices.window(KEYBOARD, e));
+        desk.frame();
+    };
+    desk.table.uses_system_keyboard(true);
+    desk.finger(1, TouchPhase::Down, (5.0, 5.0));
+    desk.finger(1, TouchPhase::Cancel, (5.0, 5.0));
+    desk.table.client().save_name = "The Bay".into();
+    desk.table.open(&desk.state, 0, Window::Save);
+    desk.frame();
+    assert!(desk.table.entry().is_none(), "only who taps the field writes");
+    desk.tap(desk.at_field(0));
+    assert_eq!(desk.table.place(0).ui.windows(), [Window::Save], "none of our letters");
+    let f = desk.table.entry().expect("somebody writes");
+    let at = f.at.expect("the field is somewhere");
+    assert!(f.text == "The Bay" && f.most > 10 && 0.0 < at[0] && at[0] < at[1] && at[1] < 1080.0, "{f:?}");
+    // a correction at the end, and a word
+    let [end, erase, done] = [Entry::End, Entry::Erase, Entry::Done].map(Entry::mark);
+    write(&mut desk, &format!("{end}{erase}{erase}{erase}Hill 2"));
+    assert_eq!(desk.table.entry().map(|f| f.text).as_deref(), Some("The Hill 2"));
+    desk.draw("save-with-the-keyboard-of-the-system");
+    // it is put away: the window stays, and what is in it
+    desk.table.input.devices.window(KEYBOARD, EventKind::Entry(Entry::Closed));
+    desk.frame();
+    assert!(desk.table.entry().is_none() && desk.outs.is_empty());
+    assert_eq!(desk.table.place(0).ui.windows(), [Window::Save]);
+    desk.tap(desk.at_field(0));
+    let again = desk.table.entry().expect("somebody writes again");
+    assert!(again.text == "The Hill 2" && again.id != f.id);
+    write(&mut desk, &done.to_string());
+    assert_eq!(desk.outs, [Out::Save("The Hill 2".into())]);
+    desk.frame();
+    assert!(desk.table.entry().is_none());
+    desk.outs.clear();
+
+    // chat, with letters that no key has
+    desk.table.mode(Mode { network: true, chat: true, ..Mode::default() });
+    desk.table.place_mut(0).ui.close_all();
+    desk.key(Key::Enter);
+    let f = desk.table.entry().expect("somebody writes");
+    assert_eq!(f.text, "");
+    write(&mut desk, "Schöne Grüße");
+    desk.table.input.devices.window(KEYBOARD, EventKind::Entry(Entry::Closed));
+    desk.frame();
+    assert!(desk.table.entry().is_none() && desk.outs.is_empty(), "not sent");
+    desk.key(Key::Enter);
+    assert_eq!(desk.table.entry().map(|f| f.text).as_deref(), Some("Schöne Grüße"), "and not lost");
+    write(&mut desk, &format!("!{done}"));
+    assert_eq!(desk.outs, [Out::Say { seat: 0, text: "Schöne Grüße!".into(), team: false }]);
+    desk.outs.clear();
+
+    // the button for fingers opens the line without any key, and puts it aside again
+    desk.frame();
+    assert!(!desk.table.writes(0));
+    desk.table.write(0);
+    desk.frame();
+    assert!(desk.table.writes(0) && desk.table.entry().is_some());
+    write(&mut desk, "Hello");
+    desk.table.write(0);
+    desk.frame();
+    assert!(!desk.table.writes(0) && desk.table.entry().is_none() && desk.outs.is_empty(), "put aside, not sent");
+    desk.table.write(0);
+    desk.frame();
+    assert_eq!(desk.table.entry().map(|f| f.text).as_deref(), Some("Hello"), "and not lost");
 }

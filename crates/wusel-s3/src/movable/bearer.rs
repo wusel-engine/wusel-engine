@@ -202,6 +202,7 @@ fn change_profession(w: &mut World<'_>, id: MovableId) {
     w.profession_taken(opening);
     me_mut(w, id).carries = None;
     w.change_kind(id, opening.kind);
+    w.made(id);
 }
 
 fn enlist(w: &mut World<'_>, id: MovableId) -> bool {
@@ -210,6 +211,7 @@ fn enlist(w: &mut World<'_>, id: MovableId) -> bool {
     let to = barrack::meeting_place(w, barrack);
     state_mut(w, id).errand = Errand::Nothing;
     w.change_kind(id, kind);
+    w.made(id);
     if let Some(to) = to {
         units::send(w, id, to);
     }

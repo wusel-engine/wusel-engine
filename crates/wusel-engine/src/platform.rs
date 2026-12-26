@@ -93,6 +93,12 @@ pub trait Platform: Send + Sync {
     fn manages_updates(&self) -> bool {
         false
     }
+    /// Where one opens or joins a match, a small button tells of the Warpzone build, which finds
+    /// players over the internet (until the player refuses it). Not in a program that another
+    /// one looks after; whoever has online play of their own says `false`.
+    fn offers_warpzone(&self) -> bool {
+        !self.manages_updates()
+    }
     /// The player may have everything copied into a folder beside the program (the options offer
     /// it). Not where the platform keeps more than we know of, such as accounts.
     fn can_keep_beside(&self) -> bool {
@@ -118,6 +124,18 @@ pub trait Platform: Send + Sync {
     /// Send a crash report; `false` = not handled (the engine's own then).
     fn report_crash(&self, _report: &CrashReport) -> bool {
         false
+    }
+    /// Whether reports of problems and ideas (`report`) can be sent from here. Without it the page
+    /// writes a file that people can pass on.
+    fn sends_reports(&self) -> bool {
+        !crate::report::URL.is_empty()
+    }
+    /// Send a report that somebody has written, and wait for the answer (it is called on a thread
+    /// of its own, again later after `Refused::Later`). `None`: not handled, it goes where this
+    /// build sends them. `report::post::post` speaks with a Warpzone server, with an account or
+    /// without.
+    fn send_report(&self, _letter: &crate::report::Letter) -> Option<Result<crate::report::Receipt, crate::report::Refused>> {
+        None
     }
     /// Where the player's savegames, progress and options live.
     fn save_dir(&self) -> PathBuf {

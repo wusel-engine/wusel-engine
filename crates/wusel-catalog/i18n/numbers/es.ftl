@@ -394,6 +394,8 @@ stat-doors-mend-help = Hasta que la puerta dañada de una torre queda entera. 0:
 stat-buildings-mend = Tiempo para reparar un edificio, por punto
 stat-buildings-mend-help = Por cada punto de vida de lo que rompieron las máquinas de guerra. 0: nunca.
 stat-cost-gunpowder = Cuesta pólvora
+stat-cost-wood = Cuesta troncos
+stat-cost-sulfur = Cuesta azufre
 
 # Buildings, goods and settlers of Settlers I and II, where the files of II are not there
 stat-building-woodcutter = Cabaña del leñador

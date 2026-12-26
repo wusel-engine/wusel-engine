@@ -25,8 +25,8 @@ pub struct Original {
 
 impl Original {
     pub fn read(gfx: &GfxFile, image: usize) -> Option<Self> {
-        let at = *gfx.gil.offsets.get(image)? as usize;
-        let mut r = Reader::at(&gfx.data, at);
+        let stored = gfx.stored(image)?;
+        let mut r = Reader::new(&stored);
         // the settler sets have a short header, as in `GfxFile::decode`
         if (20..=25).contains(&gfx.number) {
             let mut byte = || r.u8().ok();

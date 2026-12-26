@@ -21,6 +21,18 @@ pub fn title(goal: Goal) -> String {
     }
 }
 
+/// Its rule in a sentence or two; nothing for the usual one.
+pub fn about(goal: Goal) -> String {
+    match goal {
+        Goal::Usual => String::new(),
+        Goal::TerritorialLord => tr!("opt-goal-territorial-lord-help"),
+        Goal::TerritorialTime => tr!("opt-goal-territorial-time-help"),
+        Goal::Collectors => tr!("opt-goal-collectors-help"),
+        Goal::MostSettlers => tr!("opt-goal-most-settlers-help"),
+        Goal::LastSoldier => tr!("opt-goal-last-soldier-help"),
+    }
+}
+
 /// What is counted for it, as a word for a column.
 pub fn counted(goal: Goal) -> String {
     match goal {
@@ -37,7 +49,7 @@ pub fn number(race: &Race, team: &Team) -> String {
 }
 
 /// How somebody is called whose name nobody knows: computer players.
-fn name(m: &Match, names: &BTreeMap<u8, String>, player: u8) -> String {
+pub fn name(m: &Match, names: &BTreeMap<u8, String>, player: u8) -> String {
     match m.computer(player) {
         Some(c) => crate::computers::name(&c),
         None => names.get(&player).filter(|n| !n.trim().is_empty()).cloned().unwrap_or_else(|| tr!("net-player", player = u32::from(player))),
@@ -47,8 +59,14 @@ fn name(m: &Match, names: &BTreeMap<u8, String>, player: u8) -> String {
 /// What to show to `me` (`None`: somebody who only watches): the goal and the
 /// time that is left, the two best and the own team (without the others, if their
 /// statistics are hidden), and what will happen soon.
-/// Nothing for a match with the usual goal.
+/// Then what the scripts of the match show. Nothing for a match with the usual goal.
 pub fn lines(m: &Match, me: Option<u8>, names: &BTreeMap<u8, String>) -> Vec<String> {
+    let mut all = of_race(m, me, names);
+    all.extend(crate::told::lines(m, me, names));
+    all
+}
+
+fn of_race(m: &Match, me: Option<u8>, names: &BTreeMap<u8, String>) -> Vec<String> {
     let Some(race) = m.race() else { return Vec::new() };
     let now = m.race_time();
     let of = |players: &[u8]| {

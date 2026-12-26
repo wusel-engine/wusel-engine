@@ -338,6 +338,119 @@ fn the_production_chains() {
     assert_eq!(asked(&mut desk), []);
 }
 
+/// Something of the client lies beside the window of a house: what happens on it is for the client, all
+/// else for the match, and the client learns which house is open.
+#[test]
+fn beside_the_window_of_a_house() {
+    use wusel_input::cover::What;
+    let Some(mut desk) = desk_of(&[Some(0)], options()) else { return };
+    let asked = |desk: &mut Desk| -> Vec<What> {
+        std::mem::take(&mut desk.outs).into_iter().filter_map(|o| if let Out::Covered { seat: 0, done } = o { Some(done.what) } else { None }).collect()
+    };
+    let home = Window::House(Point { x: HOMES[0].x, y: HOMES[0].y });
+    let state = desk.state.clone();
+    assert_eq!(desk.table.house(&state, 0), None);
+    desk.table.open(&state, 0, home);
+    desk.wait(0.5);
+    let (name, [x, y, w, h]) = desk.table.house(&state, 0).expect("the open house");
+    assert_eq!(name, "Headquarters");
+    assert!(w > 50.0 && h > 50.0, "{w} x {h}");
+    // (it may as well lie over the window itself)
+    let at = (x + w / 2.0, y + h / 2.0);
+    desk.table.lay_over(0, Some([x, y, w, h]));
+    desk.click(at);
+    assert_eq!(asked(&mut desk), [What::Moved, What::Click { down: true }, What::Click { down: false }]);
+    desk.key(Key::Escape);
+    assert_eq!(asked(&mut desk), [What::Back]);
+    assert!(desk.table.house(&state, 0).is_some(), "the match has heard of nothing");
+    // it is gone
+    desk.table.lay_over(0, None);
+    desk.key(Key::Escape);
+    desk.wait(0.5);
+    assert_eq!(asked(&mut desk), []);
+    assert_eq!(desk.table.house(&state, 0), None);
+}
+
+/// The help tells what the buttons do that can be seen, and which house is open.
+#[test]
+fn all_help() {
+    let with = |help| {
+        let mut options = options();
+        options.ui.help = help;
+        options
+    };
+    let Some(mut desk) = desk_of(&[Some(0)], with(true)) else { return };
+    let asked = |desk: &mut Desk| -> Vec<Box<wusel_input::lookup::Asked>> {
+        let help = |o| if let Out::Help(asked) = o { Some(asked) } else { None };
+        std::mem::take(&mut desk.outs).into_iter().filter_map(help).collect()
+    };
+    asked(&mut desk);
+    desk.key(Key::F1);
+    let all = asked(&mut desk);
+    assert_eq!(all.len(), 1);
+    let (names, bar) = (all[0].seen.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), all[0].seen.len());
+    assert!((4..12).contains(&bar) && all[0].house.is_none(), "{names:?}");
+    assert_eq!(all[0].player, Some(1));
+    // each of the four says what it is for
+    assert!(all[0].seen.iter().filter(|s| !s.note.is_empty()).count() >= 4, "{:?}", all[0].seen);
+    // the button says the same, and with a window there is more
+    let state = desk.state.clone();
+    desk.table.open(&state, 0, Window::House(Point { x: HOMES[0].x, y: HOMES[0].y }));
+    desk.wait(0.5);
+    let button = |act: &Act| matches!(act, Act::Game(Action::Help));
+    let at = desk.find_in_bar(0, button).expect("no button for it");
+    desk.click(at);
+    let all = asked(&mut desk);
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].house.as_deref(), Some("Headquarters"));
+    assert!(all[0].seen.len() > bar && !all[0].open.is_empty(), "{:?}", all[0].seen);
+    // (what the game's own help says about the window has no place)
+    let (first, others) = all[0].seen.split_first().unwrap();
+    assert!(!first.note.is_empty() && first.at[2] == 0.0, "{first:?}");
+    assert!(others.iter().all(|s| s.at[2] > 0.0 && s.at[3] > 0.0), "{others:?}");
+
+    // without it the key has the original's window again
+    desk.table.set_options(&desk.gpu, with(false));
+    desk.wait(0.1);
+    desk.key(Key::F1);
+    assert_eq!(asked(&mut desk), []);
+    assert!(desk.find_in_bar(0, button).is_none());
+}
+
+/// The way to the makers of the program: a key, and a button that is gone before the picture is
+/// taken.
+#[test]
+fn a_report() {
+    let with = |report| {
+        let mut options = options();
+        options.ui.report = report;
+        options
+    };
+    let Some(mut desk) = desk_of(&[Some(0)], with(true)) else { return };
+    let asked = |desk: &mut Desk| -> Vec<_> {
+        std::mem::take(&mut desk.outs).into_iter().filter(|o| matches!(o, Out::Report { .. })).collect()
+    };
+    let whole = [Out::Report { player: Some(0), area: [0, 0, 1600, 700] }];
+    let button = |act: &Act| matches!(act, Act::All(all) if all.contains(&Act::Game(Action::Report)));
+    asked(&mut desk);
+    desk.key_with(Key::ControlLeft, Key::F11);
+    assert_eq!(asked(&mut desk), whole);
+    let state = desk.state.clone();
+    desk.table.open(&state, 0, Window::MainMenu);
+    desk.wait(0.5);
+    let at = desk.at_control(0, button);
+    desk.draw("report-menu");
+    desk.click(at);
+    assert_eq!(asked(&mut desk), whole);
+    desk.wait(0.1);
+    assert!(desk.find_control(0, button).is_none(), "the menu is still open");
+
+    desk.table.set_options(&desk.gpu, with(false));
+    desk.table.open(&state, 0, Window::MainMenu);
+    desk.wait(0.5);
+    assert!(desk.find_control(0, button).is_none());
+}
+
 /// Whoever plays alone can skip a minute, with the key that does it in every game.
 #[test]
 fn a_minute_ahead() {

@@ -42,9 +42,11 @@ use wusel_stats::{Changes, Stat, Subject, Unit};
 const BUILD_STACKS: usize = 6;
 /// How far most buildings see.
 const EMPTY_SIGHT: i32 = 5;
-/// Strokes of the hammer for a plank or stone, and of other pieces of work.
-/// The numbers have the time of all of them together.
-pub const BUILDER_STROKES: u32 = 12;
+/// How long a bricklayer's stroke takes. A plank or stone needs as many of them
+/// as fit into its time.
+const BUILDER_STROKE: u32 = 1000;
+/// Strokes for other pieces of work. The numbers have the time of all of them
+/// together.
 pub(crate) const FELLING_STROKES: u32 = 12;
 pub(crate) const CUTTING_STROKES: u32 = 6;
 pub(crate) const SAWING_STROKES: u32 = 5;
@@ -125,11 +127,11 @@ pub struct Person {
 /// `damage` is that to buildings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Machine {
-    /// What one is made of, and the time that takes.
-    pub cost: [(Good, u8); 3],
+    /// What one is made of with its first load, and the time that takes.
+    pub cost: [(Good, u8); 5],
     pub time: u32,
     /// The same for ammunition, and the pieces that are made at once.
-    pub ammo_cost: [(Good, u8); 3],
+    pub ammo_cost: [(Good, u8); 5],
     pub ammo_time: u32,
     pub ammo_output: u8,
     /// Most pieces a hall keeps, and most a machine has with it. With 0 it needs
@@ -149,6 +151,13 @@ pub struct Machine {
     pub mana: u32,
     /// How many of a hundred shots go where they should; the others land beside.
     pub hit_chance: u32,
+}
+
+impl Machine {
+    /// Some strike with the mana of their player, and a gong as often as it likes.
+    pub fn needs_ammo(&self) -> bool {
+        self.load > 0 && self.mana == 0
+    }
 }
 
 /// The numbers of a spell. What it has no use for stays at zero.
@@ -482,9 +491,14 @@ impl Numbers {
         self.house(kind).input.iter().flatten().find(|i| i.0 == good).map_or(1, |i| i.1)
     }
 
+    /// Strokes of the hammer for a plank or stone.
+    pub fn builder_strokes(&self) -> u32 {
+        (self.builder_time / BUILDER_STROKE).max(1)
+    }
+
     /// Time of one stroke of a bricklayer.
     pub fn builder_stroke(&self) -> u32 {
-        self.builder_time / BUILDER_STROKES
+        self.builder_time / self.builder_strokes()
     }
 
     /// Growing time of a crop in percent of the usual one: the land counts so, and
@@ -543,7 +557,9 @@ impl Numbers {
                 Start { goods: goods.to_vec(), people: people.to_vec() }
             }),
             empty_sight: EMPTY_SIGHT,
-            builder_time: 12_000,
+            // watched in the original: one man alone needs 134 seconds for the four
+            // pieces of a woodcutter's house, four men a quarter of that
+            builder_time: 32_000,
             digger_time: 1000,
             soldier_sight: 30,
             tower_sight: 40,
@@ -585,8 +601,8 @@ impl Numbers {
             shares: usual_shares(),
             weapon_shares: Good::ALL_WEAPONS.map(usual_weapon_share),
             weapon_stock: 0,
-            stored: Good::droppable().iter().map(|&g| u8::from(g == Good::Gold)).collect(),
-            kept_bearers: 10,
+            stored: Good::droppable().iter().map(|&g| u8::from(is_kept(g))).collect(),
+            kept_bearers: 20,
             temple_mana: 8,
             priests: 100,
             mage_range: 24,
@@ -825,48 +841,58 @@ fn usual_person(kind: MovableKind) -> Person {
     }
 }
 
+/// What stores take at first: gold, tools and weapons.
+fn is_kept(good: Good) -> bool {
+    good == Good::Gold || Good::TOOLS.contains(&good) || Good::ALL_WEAPONS.contains(&good)
+}
+
 /// In a cost: nothing. Other goods with 0 pieces can be asked for.
 const NO_GOOD: (Good, u8) = (Good::Iron, 0);
 
-/// The manual of the game tells what the machines are made of and how they
-/// differ, but has no numbers: these are chosen to fit what it says. Those of
-/// the peoples from The Settlers IV are made of what they take at home, and
-/// lie between the others.
+/// Milliseconds a hall works for each piece of what it makes.
+const MACHINE_PIECE: u32 = 3000;
+
+/// What the machines of the game's own peoples and their ammunition are made of is what the
+/// original asks for (the first load is part of the price), and how long that takes. The manual
+/// tells how the machines differ, but has no numbers: the others are chosen to fit what it says.
+/// Those of the peoples from The Settlers IV are made of what they take at home, and lie between
+/// the others.
 fn usual_machine(people: People) -> Machine {
-    let none = NO_GOOD;
-    let (cost, ammo_cost) = match people {
-        People::Roman => ([(Good::Iron, 2), (Good::Plank, 4), (Good::Stone, 2)], [(Good::Stone, 1), none, none]),
-        People::Egyptian => {
-            ([(Good::Iron, 3), (Good::Plank, 4), (Good::Stone, 1)], [(Good::Iron, 1), (Good::Plank, 1), none])
-        }
-        People::Asian => {
-            ([(Good::Iron, 6), (Good::Coal, 3), (Good::GunPowder, 0)], [(Good::Iron, 1), (Good::GunPowder, 1), none])
-        }
-        People::Amazon => ([(Good::Iron, 3), (Good::Plank, 4), (Good::Gold, 1)], [(Good::Gold, 1), none, none]),
-        People::Viking => ([(Good::Iron, 3), (Good::Plank, 4), (Good::Gold, 1)], [none; 3]),
-        People::Mayan => ([(Good::Iron, 3), (Good::Plank, 5), none], [(Good::GunPowder, 1), none, none]),
+    use Good::{Coal, Gold, GunPowder, Iron, Plank, Stone, Sulfur, Trunk};
+    // (what costs nothing is there for other rules)
+    let (cost, ammo_cost): (&[_], &[_]) = match people {
+        People::Roman => (&[(Iron, 3), (Plank, 6), (Stone, 6)], &[(Stone, 6)]),
+        People::Egyptian => (&[(Iron, 6), (Plank, 5), (Trunk, 6), (Stone, 0)], &[(Iron, 3), (Trunk, 6), (Plank, 0)]),
+        People::Asian => (&[(Iron, 8), (Plank, 3), (GunPowder, 6), (Coal, 0)], &[(Iron, 3), (GunPowder, 6)]),
+        People::Amazon => (&[(Iron, 4), (Plank, 8), (Gold, 6)], &[(Gold, 0)]),
+        People::Viking => (&[(Iron, 4), (Plank, 8), (Gold, 2)], &[]),
+        People::Mayan => (&[(Iron, 3), (Plank, 5), (GunPowder, 6)], &[(GunPowder, 6)]),
         People::Trojan => {
-            ([(Good::Iron, 3), (Good::Plank, 5), none], [(Good::Trunk, 1), (Good::Coal, 1), (Good::Sulfur, 1)])
+            (&[(Iron, 3), (Plank, 5), (Trunk, 2), (Coal, 2), (Sulfur, 2)], &[(Trunk, 2), (Coal, 2), (Sulfur, 2)])
         }
-        People::RomanFour => ([(Good::Iron, 2), (Good::Plank, 5), (Good::Stone, 1)], [(Good::Stone, 1), none, none]),
+        People::RomanFour => (&[(Iron, 3), (Plank, 6), (Stone, 6)], &[(Stone, 6)]),
     };
-    let (ammo_output, load, damage_people, radius, scatter, flight) = match people {
-        People::Roman => (2, 8, 60, 1, 7, 60),
-        People::Egyptian => (3, 8, 100, 0, 2, 25),
-        People::Asian => (2, 6, 80, 1, 0, 20),
-        People::Amazon => (1, 3, 40, 3, 0, 5),
-        People::Viking => (0, 0, 60, 1, 0, 5),
-        People::Mayan => (2, 6, 90, 2, 4, 50),
-        People::Trojan => (4, 8, 60, 1, 2, 25),
-        People::RomanFour => (2, 8, 60, 1, 6, 60),
+    let list = |goods: &[(Good, u8)]| std::array::from_fn(|i| goods.get(i).copied().unwrap_or(NO_GOOD));
+    let time = |goods: &[(Good, u8)]| MACHINE_PIECE * goods.iter().map(|g| u32::from(g.1)).sum::<u32>();
+    // (a gong strikes as often as it likes)
+    let load = if matches!(people, People::Amazon | People::Viking) { 0 } else { 6 };
+    let (damage_people, radius, scatter, flight) = match people {
+        People::Roman => (60, 1, 7, 60),
+        People::Egyptian => (100, 0, 2, 25),
+        People::Asian => (80, 1, 0, 20),
+        People::Amazon => (40, 3, 0, 5),
+        People::Viking => (60, 1, 0, 5),
+        People::Mayan => (90, 2, 4, 50),
+        People::Trojan => (60, 1, 2, 25),
+        People::RomanFour => (60, 1, 6, 60),
     };
     Machine {
-        cost,
-        time: 60_000,
-        ammo_cost,
-        ammo_time: 10_000,
-        ammo_output,
-        ammo_store: if ammo_output > 0 { 24 } else { 0 },
+        cost: list(cost),
+        time: time(cost),
+        ammo_cost: list(ammo_cost),
+        ammo_time: time(ammo_cost).max(1000),
+        ammo_output: 6,
+        ammo_store: 24,
         load,
         damage_people,
         radius,

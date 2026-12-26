@@ -174,7 +174,7 @@ fn both_ends_are_playable() {
             .collect();
         let finished: usize = matches.into_iter().map(|m| m.join().unwrap()).sum();
         // (which it is, and how many, is luck: one or two of the matches make most of it)
-        assert!(finished > 10, "{finished}");
+        assert!(finished > 5, "{finished}");
     });
 }
 

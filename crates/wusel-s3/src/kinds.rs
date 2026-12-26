@@ -567,9 +567,10 @@ impl MovableKind {
     pub fn view_distance(self) -> i32 {
         match self {
             Self::Donkey => 0,
-            Self::Thief => 14,
+            // Not measured. From farther away a catapult without company would hit hardly anything.
             _ if self.is_machine() => 12,
-            _ => 8,
+            // Measured for swordsmen and workers.
+            _ => 19,
         }
     }
 }

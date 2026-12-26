@@ -37,6 +37,15 @@ impl Home {
             }
             Out::Mission { campaign, mission, difficulty } => self.mission(Mission { campaign, id: mission, difficulty }, true),
             Out::OpenMission { campaign, mission, difficulty } => self.mission(Mission { campaign, id: mission, difficulty }, false),
+            Out::Speak(of) => {
+                let all = &self.menu.world.campaigns;
+                let of = of.and_then(|(c, m)| all.iter().find(|x| x.id == c)?.mission(&m)?.speech.clone());
+                if let Some(n) = &mut self.noise {
+                    n.speak(of.as_deref());
+                }
+                self.hear_reader();
+            }
+            Out::OpenAnyway { campaign, missions } => super::keep_progress(|p| p.open_anyway(&campaign, missions)),
             Out::Land => self.survey(),
             Out::OpenMap { path, name, .. } => self.read_map(path, name, None, false),
             Out::OpenKey { key, teams } => self.read_map_with(key.path(), key.title(), None, false, key.teams(teams)),
@@ -154,6 +163,11 @@ impl Home {
             Out::ShowFolder(path) if path.is_dir() => _ = outside::folder(&path),
             Out::ShowFolder(path) => _ = outside::folder(path.parent().unwrap_or(&path)),
 
+            Out::Modes => {
+                self.menu.world.modes = gather::modes();
+                self.menu.refresh(&mut self.ui);
+            }
+
             // ---- computer players ----
             Out::NewMind => self.new_mind(),
             Out::EditMind(id) => self.edit_mind(&id),
@@ -205,6 +219,7 @@ impl Home {
                     options::set_active(p);
                 }
                 self.preset_changed();
+                self.options_changed();
             }
             Out::CampaignPreset(n) => settings::update(|s| s.campaign_preset = n.min(2) as u8),
             Out::Folder { tag, folder } => self.folder(&tag, &folder),
@@ -260,12 +275,15 @@ impl Home {
             },
             Out::Installing(step) => self.setup_step(step),
             Out::Own(step) => self.own_step(step),
+            Out::Edition(step) => self.edition_step(step),
             Out::NewsSeen => {
                 settings::set_last_seen_version(online::VERSION);
                 self.menu.world.news.iter_mut().for_each(|n| n.new = false);
             }
             Out::Welcomed => {
+                crate::desktop::settle();
                 settings::set_first_launch_done();
+                updater::start();
                 self.menu.world.first = false;
                 settings::set_last_seen_version(online::VERSION);
             }
@@ -281,7 +299,12 @@ impl Home {
             Out::GiveUp(player) => self.acts.push(Act::GiveUp(player)),
             Out::Ended { leave } => self.acts.push(Act::Ended { leave }),
             Out::Cheats(yes) => self.acts.push(Act::Cheats(yes)),
+            Out::SaveMatch(name) => self.acts.push(Act::SaveMatch(name)),
+            Out::Away(away) => self.acts.push(Act::Away(away)),
             Out::Trick { player, trick } => self.acts.push(Act::Trick { player, trick }),
+            Out::AskReport => self.acts.push(Act::Report),
+            Out::SendReport(w) => self.send_report(*w),
+            Out::DropReport(id) => self.drop_report(&id),
             Out::Quit => self.acts.push(Act::Quit),
         }
     }
@@ -334,8 +357,8 @@ impl Home {
             if let Some(m) = &mission {
                 let level = match m.difficulty {
                     None | Some(Difficulty::Easy) => 0,
-                    // (only Widelands has three)
-                    Some(Difficulty::Hard) if m.campaign.starts_with("wl:") => 2,
+                    // (three levels)
+                    Some(Difficulty::Hard) if ["wl:", "s4:"].iter().any(|g| m.campaign.starts_with(g)) => 2,
                     Some(_) => 1,
                 };
                 files::keep(crate::table::kept());
@@ -373,8 +396,11 @@ impl Home {
                 // (the page wants to know where a map is that was made for it)
                 self.menu.world.last_map = Some(map.path.clone());
                 (self.map, self.mission, self.surveying) = (Some(map), mission, None);
+                let door = self.door_for.take();
                 if !start {
-                    return self.menu.map_opened(&mut self.ui, Ok(setup));
+                    self.menu.map_opened(&mut self.ui, Ok(setup));
+                    // (others were to come in before there was a map)
+                    return door.into_iter().for_each(|d| self.door(d));
                 }
                 // everybody at this screen plays the player's tribe together
                 for p in &self.menu.world.people {
@@ -587,6 +613,10 @@ impl Home {
             });
             let state = opened.map_or_else(|e| Net::Failed(format!("{e:#}")), |()| Net::Busy);
             self.menu.world.lobby = Lobby { door, state, ..Lobby::default() };
+        } else if door != Door::Here {
+            // the map is being chosen or read: then it opens
+            self.door_for = Some(door);
+            self.menu.world.lobby = Lobby { door, state: Net::Busy, ..Lobby::default() };
         }
         self.menu.refresh(&mut self.ui);
     }
@@ -595,7 +625,7 @@ impl Home {
     pub(super) fn close_room(&mut self) {
         self.rooms.leave();
         (self.choosing, self.preparing, self.settled) = (None, None, false);
-        self.shown = None;
+        (self.shown, self.door_for) = (None, None);
         let w = &mut self.menu.world;
         w.lobby = Lobby::default();
         if std::mem::take(&mut w.machine) != 0 {
@@ -643,20 +673,32 @@ impl Home {
         if let Some(who) = crate::signals::person(key) {
             return crate::signals::mute(&who, value == 0);
         }
-        let Some(o) = options::find(key).filter(|o| o.scope == Scope::Global) else { return };
+        let Some(o) = options::find(key).filter(|o| o.scope == Scope::Global || o.personal) else { return };
         if let Err(e) = options::set(key, gather::meant(o, value)) {
             return self.error(&e.to_string());
         }
+        if o.personal {
+            // (the window may be another)
+            self.acts.push(Act::Display);
+            self.options_changed();
+        }
         match key {
             "language" => self.speak(),
+            "join_copies" => self.games_changed(),
             "fullscreen" => self.acts.push(Act::Display),
-            "fx_volume" | "music_volume" => {
+            "fx_volume" | "music_volume" | "work_volume" | "own_music" => {
                 if let Some(n) = &mut self.noise {
                     n.set_levels();
                 }
             }
             _ => {}
         }
+    }
+
+    /// What is not in presets may have other values, and some options are there only with others.
+    fn options_changed(&mut self) {
+        self.menu.world.options = gather::options();
+        self.menu.refresh(&mut self.ui);
     }
 
     /// Something to share, as a file of the player's.

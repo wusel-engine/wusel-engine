@@ -54,6 +54,7 @@ pub(super) fn turn(w: &mut World<'_>, id: BuildingId) -> Option<u32> {
     }
     let settler = w.add_movable(MovableKind::Bearer, player, door);
     w.ask_to_leave(settler);
+    w.made(settler);
     let Some(Part::Residence(residence)) = w.s.buildings.get_mut(id).map(|b| &mut b.part) else { return None };
     residence.settlers += 1;
     (residence.settlers < room).then_some(pause)

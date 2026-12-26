@@ -46,9 +46,21 @@ pub fn is_id_part(part: &str) -> bool {
 
 /// May this name be kept as it is? For data whose files refer to each other.
 pub fn is_portable(name: &str) -> bool {
+    name.is_ascii() && is_file_name(name)
+}
+
+/// Like [`is_portable`], with the letters and signs of all languages: a game
+/// has maps called "Das Römerdorf".
+pub fn is_file_name(name: &str) -> bool {
+    let sign = |c: char| matches!(c, '\u{a1}'..='\u{ac}' | '\u{ae}'..='\u{ff}' | '\u{300}'..='\u{36f}' | '\u{2010}'..='\u{2026}');
+    let fits = |c: char| match c {
+        ' ' => true,
+        _ if c.is_ascii() => c.is_ascii_graphic() && !r#"<>:"/\|?*"#.contains(c),
+        _ => c.is_alphanumeric() || sign(c),
+    };
     !name.is_empty()
         && name.len() <= 120
-        && name.bytes().all(|b| (b.is_ascii_graphic() || b == b' ') && !br#"<>:"/\|?*"#.contains(&b))
+        && name.chars().all(fits)
         && !name.starts_with(' ')
         && !name.ends_with([' ', '.'])
         && !is_reserved(name)
@@ -81,6 +93,13 @@ mod tests {
         assert!(is_portable("Along the River.wmf") && is_portable("de@latin.po") && is_portable(".hidden"));
         for bad in ["", ".", "..", "a/b", "a\\b", "c:", "nul.txt", "a.", "a ", "ä", "a\n"] {
             assert!(!is_portable(bad), "{bad}");
+        }
+        for good in ["Das Römerdorf.map", "Ma\u{308}andertal.map", "Крепость.map", "村庄.map", "L’île – 2.map", "a.txt"] {
+            assert!(is_file_name(good), "{good}");
+        }
+        // with signs that turn the direction of writing, or that nobody sees
+        for bad in ["", "..", "ä/b", "ä\\b", "ä:", "nul.txt", "ä.", "ä ", "ä\n", "ä\u{202e}pam.exe", "a\u{200b}", "\u{feff}a", "a\u{ad}b"] {
+            assert!(!is_file_name(bad), "{bad:?}");
         }
     }
 }

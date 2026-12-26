@@ -39,6 +39,8 @@ const MORE: u32 = 240;
 const SKY: u32 = 480;
 /// The name of the game on the first picture.
 const NAME: Cut = Cut(0, 0, 200, 132);
+/// How much sky there is beside it, up to the ship.
+const FREE: u32 = 155;
 
 /// The pictures behind the pages, and what they are called here.
 const PLACES: [(&str, &str); 3] = [("hold", "SETUP013"), ("beach", "SETUP015"), ("wreck", "SETUP014")];
@@ -144,8 +146,23 @@ fn is_named(there: &Image) -> bool {
     there.rgba.chunks_exact(4).any(|c| c[0] > 180 && c[2] < 90)
 }
 
+/// The name for the first page if there is none on it: from another picture of the game, in the place
+/// and as large as the German one.
+fn other_name(folder: &Path) -> Option<Image> {
+    let l = Lbm::open(&resolve(folder, "GFX/PICS/SETUP901.LBM")).ok()?;
+    let mut n = art::crop(&image(&l.picture, &l.palette), Cut(0, 35, 640, 422));
+    // (the small mark beside it is not part of the name)
+    let wide = n.w as usize;
+    for (at, c) in n.rgba.chunks_exact_mut(4).enumerate() {
+        if at % wide >= 584 && at / wide >= 330 {
+            c.fill(0);
+        }
+    }
+    Some(n)
+}
+
 pub fn has_name(folder: &Path, language: &str) -> bool {
-    first_page(folder, language).is_ok_and(|l| is_named(&art::crop(&image(&l.picture, &l.palette), NAME)))
+    first_page(folder, language).is_ok_and(|l| is_named(&art::crop(&image(&l.picture, &l.palette), NAME))) || other_name(folder).is_some()
 }
 
 /// All pieces, from the files of the game.
@@ -164,9 +181,17 @@ pub fn pictures(folder: &Path, language: &str) -> Result<Vec<(String, Image)>, S
     let mut sea = first;
     if is_named(&name) {
         // the sky goes on where the name was, as a mirror shows it
-        let sky = art::mirrored(&art::crop(&sea, Cut(NAME.2 as i32 - 6, 0, NAME.2, NAME.3)));
-        art::lay(&mut sea, &sky, Cut(0, 0, NAME.2, NAME.3), (-6, 0), Fade { bottom: 14, ..Fade::NONE });
+        // (some way below it, too: the last of its shadow would shine through where that fades. Beside
+        // it there is less sky up to the ship than the name is wide, so what is left takes the same
+        // once more.)
+        let (high, edge) = (NAME.3 + 20, NAME.2 - 6);
+        for (from, wide) in [(edge, FREE), (edge - FREE, edge - FREE + 6)] {
+            let sky = art::mirrored(&art::crop(&sea, Cut(from as i32, 0, wide, high)));
+            art::lay(&mut sea, &sky, Cut(0, 0, wide, high), (from as i32 - wide as i32, 0), Fade { bottom: 14, ..Fade::NONE });
+        }
         p.add("ii.name", art::faded(name, Fade { right: 12, bottom: 12, ..Fade::NONE }));
+    } else if let Some(name) = other_name(folder) {
+        p.add("ii.name", name);
     }
     // its outermost column is a dark line: what lies beside it goes on there, as a mirror shows it
     // (one column again and again would be a stripe in the sky)
@@ -253,27 +278,21 @@ fn window(of: &dyn Fn(&str) -> Result<Image, String>) -> Result<Image, String> {
     Ok(out)
 }
 
-/// Its ship, and its name above it.
-pub fn poster(folder: &Path, language: &str) -> Result<Image, String> {
-    let l = first_page(folder, language)?;
-    let ship = art::sized(&art::crop(&image(&l.picture, &l.palette), Cut(292, 20, 345, 460)), 540, 720);
-    let mut out = art::shaded(ship, 300, 0.55);
-    // (the English and the French first page have none)
+/// Its name. (The English and the French first page have none, but another picture has it.)
+pub fn logo(folder: &Path, language: &str) -> Result<Image, String> {
     let file = if language == "de" { "GFX/PICS/SETUP900.LBM" } else { "GFX/PICS/SETUP901.LBM" };
-    if let Ok(l) = Lbm::open(&resolve(folder, file)) {
-        let all = image(&l.picture, &l.palette);
-        // (what stands below the name is not part of it)
-        let name = art::trimmed(&art::crop(&all, Cut(0, 0, all.w, all.h * if language == "de" { 52 } else { 66 } / 100)));
-        art::title(&mut out, &name, 120, 0.9);
-    }
-    Ok(out)
+    let l = Lbm::open(&resolve(folder, file)).map_err(|e| e.to_string())?;
+    let all = image(&l.picture, &l.palette);
+    // (what stands below the name is not part of it)
+    let name = art::crop(&all, Cut(0, 0, all.w, all.h * if language == "de" { 53 } else { 65 } / 100));
+    Ok(art::twice(&art::trimmed(&name)))
 }
 
 /// What is behind a page.
 fn place(kind: &str) -> &'static str {
     match kind {
-        "campaigns" | "campaign" | "loading" | "result" => "wreck",
-        "options" | "advanced" | "topic" | "first-day" | "extras" | "preset" | "presets" | "numbers" | "controls" | "credits" | "files" | "games" | "welcome" | "news" | "honours" | "library" | "sources" | "own-copies" | "setup" => "hold",
+        "campaigns" | "campaign" | "briefing" | "loading" | "result" => "wreck",
+        "options" | "topic" | "first-day" | "extras" | "preset" | "presets" | "numbers" | "controls" | "credits" | "files" | "games" | "welcome" | "news" | "honours" | "library" | "sources" | "own-copies" | "setup" | "report" => "hold",
         _ => "beach",
     }
 }
@@ -354,38 +373,52 @@ fn start(page: &Page, room: &Room, theme: &Theme, named: bool) -> Node {
     }
     b.piece("ii.ship", x, y, sw, sh);
     let first = if b.low { 0.8 } else { 1.0 };
+    // (in the corner, but not behind the camera of a phone)
+    let name = (b.x.max(0.0), b.y, NAME.2 as f32 * first * z, NAME.3 as f32 * first * z);
     if named {
-        b.piece("ii.name", 0.0, 0.0, NAME.2 as f32 * first, NAME.3 as f32 * first);
+        b.stage.piece("ii.name", name.0, name.1, name.2, name.3);
+    }
+    if let Some(i) = s.switch {
+        b.stage.switch(i, Some(name).filter(|_| named), room, theme);
     }
 
     let high = (22.0 * z).max(room.finger).max(46.0);
     let gap = (7.0 * z).clamp(5.0, 16.0);
     let edge = (18.0 * z).min(room.w * 0.05);
-    let broad = s.broad((190.0 * z).clamp(300.0, 460.0), 1.4, theme).min(room.w - 2.0 * edge);
+    let broad = s.broad((190.0 * z).clamp(300.0, 460.0), 1.4, theme);
+    // (its letters are broad: a little more, and the small entries have their names)
+    let broad = if s.is_tidy() { broad.max(s.small_wide(theme).min(broad * 1.15)) } else { broad }.min(room.w - 2.0 * edge);
     let bottom = room.h - if b.low { 8.0 } else { 14.0 * z };
     let dress = |_: &Item, n: Node| n.plate(Plate::Main);
     // below the name of the game, or beside it where that is too low for all
-    let under = (b.y + (NAME.3 as f32 - 6.0) * first * z).max(8.0);
-    let beside = (if named { (b.x + NAME.2 as f32 * first * z).max(edge) } else { edge }, if b.low { 8.0 } else { 16.0 * z });
-    let ask = |at: (f32, f32)| s.entries(page.id.at(1), (broad, high), (gap, 9.0 * z), ((room.w - at.0 - edge).max(broad), bottom - at.1), dress);
+    let under = (name.1 + name.3 - 6.0 * first * z + if named { s.switch.map_or(0.0, |_| board::SWITCH_BELOW + 6.0) } else { 0.0 }).max(8.0);
+    let beside = (if named { (name.0 + name.2).max(edge) } else { edge }, if b.low { 8.0 } else { 16.0 * z });
+    let ask = |at: (f32, f32), bottom: f32| s.entries(page.id.at(1), (broad, high), (gap, 9.0 * z), ((room.w - at.0 - edge).max(broad), bottom - at.1), theme, dress);
     let mut at = (edge, under);
-    let mut all = ask(at);
+    let mut all = ask(at, bottom);
     if all.1 > broad * 1.5 && room.w - beside.0 - edge >= broad {
         at = beside;
-        all = ask(at);
+        all = ask(at, bottom);
+    }
+    // (the version stands in the lower right corner, and nothing lies over it)
+    let news = s.news.map(|i| (i, (board::wide(&i.name, Role::Label, theme) * 1.25 + 60.0).min(room.w * 0.55)));
+    let line = room.h - high - 6.0;
+    if news.is_some_and(|(_, w)| at.0 + all.1 > room.w - w - edge) && at.1 + all.2 > line {
+        all = ask(at, line - gap);
     }
     let (list, wide, needed) = all;
     b.stage.put(list, at.0, at.1 + (bottom - at.1 - needed).max(0.0) * 0.3, wide, needed);
 
-    if let Some(i) = s.news {
+    if let Some((i, width)) = news {
         let n = board::acts(i, press(i.id, label(&i.name).lines(1)).look("version"));
-        let width = (board::wide(&i.name, Role::Label, theme) * 1.25 + 60.0).min(room.w * 0.55);
-        b.stage.put(n, room.w - width - edge, room.h - high - 6.0, width, high);
+        b.stage.put(n, room.w - width - edge, line, width, high);
     }
     if let Some(p) = s.party {
         let width = (room.w * 0.36).clamp(280.0, 560.0);
         let n = party::arrange(p, width, 84.0, &Default::default());
-        b.stage.put(column(vec![n]).plate(Plate::Bar), room.w - width - edge, 20.0, width, 190.0);
+        // (the way to another game may have that corner)
+        let top = if s.switch.is_some() && !named { 28.0 + room.finger.max(50.0) } else { 20.0 };
+        b.stage.put(column(vec![n]).plate(Plate::Bar), room.w - width - edge, top, width, 190.0);
     }
     b.stage.done()
 }

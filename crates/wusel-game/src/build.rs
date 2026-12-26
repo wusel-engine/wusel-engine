@@ -3,8 +3,9 @@
 
 use crate::entity::{Activity, Building, Id, Kind, PileRole, RoleState, Site};
 use crate::game::Game;
+use crate::happened::Happened;
 use crate::grid::{DIRS, Pos};
-use crate::ids::{good, house, settler};
+use crate::ids::{building, good, house, settler};
 use crate::notices::Notice;
 use crate::world::{Edge, cost, flag};
 use wusel_formats::gamedata::BuildingInfo;
@@ -78,12 +79,16 @@ impl Game {
             .cloned()
     }
 
-    /// Where the middle of a new building's working area is, seen from the building.
+    /// Where the middle of a new building's working area is, seen from the building: at its
+    /// flag. Only who makes vehicles or trades has a place of his own for it.
     pub fn first_work_center(&self, player: u8, btype: u16) -> Option<(i32, i32)> {
-        let (x, y) = self.building_info(self.tribe_of(player), btype)?.working_pos;
+        let info = self.building_info(self.tribe_of(player), btype)?;
+        let own = !crate::workshop::products(btype).is_empty() || crate::trade::is_trade_building(btype);
+        let at = |(x, y): (i8, i8)| (i32::from(x), i32::from(y));
+        let first = if own { at(info.working_pos) } else { info.flag };
         // (the farms people play with have their mushrooms all around them)
         let around = btype == crate::dark::set::FARM && self.dark_playable(player);
-        Some(if around { (0, 0) } else { (x as i32, y as i32) })
+        Some(if around { (0, 0) } else { first })
     }
 
     /// The house that stands on `p` with any part of it.
@@ -99,6 +104,12 @@ impl Game {
         })
     }
 
+    /// The nearest house around `p` that `fits`, its own place not farther than `reach`.
+    pub fn nearest_house(&self, p: Pos, reach: i32, fits: impl Fn(Id) -> bool) -> Option<Id> {
+        let near = self.entities.iter().filter(|e| e.alive && matches!(e.kind, Kind::Building(_)) && e.pos.dist(p) <= reach);
+        near.filter(|e| fits(e.id)).min_by_key(|e| (e.pos.dist(p), e.id)).map(|e| e.id)
+    }
+
     /// Whether `btype` can be built at `at` for `player`. "A port" (32) and "a shipyard" (31)
     /// get the direction the shore asks for; one of the eight kinds of each is taken as it is.
     pub fn check_build(&self, player: u8, btype: u16, at: Pos) -> Option<BuildCheck> {
@@ -112,6 +123,9 @@ impl Game {
         }
         // (dark land is no obstacle to those who live on it)
         let taken = if dark { flag::PLACEMENT & !flag::DARK } else { flag::PLACEMENT };
+        if self.is_forbidden_house(player, btype) {
+            return None;
+        }
         let w = &self.world;
         // (nor are trees, which their buildings swallow)
         let free = |i: usize| w.flags[i] & taken == 0 || dark && self.dark_swallows(i);
@@ -121,7 +135,7 @@ impl Game {
         if matches!(btype, 31 | 32) {
             let btype = self.shore_direction(player, btype, at)?;
             let info = self.building_info(tribe, btype)?;
-            return self.levelling(player, &info, at);
+            return self.levelled(player, &info, at);
         }
         let info = self.building_info(tribe, btype)?;
         let hot = w.idx(at);
@@ -164,8 +178,13 @@ impl Game {
                 dig: Vec::new(),
             });
         }
-        let check = self.levelling(player, &info, at)?;
-        // (where it could be levelled it can be built without as well)
+        self.levelled(player, &info, at)
+    }
+
+    /// What there is to level, if the match wants that at all. (Where it could be levelled it can
+    /// be built without as well.)
+    fn levelled(&self, player: u8, info: &BuildingInfo, at: Pos) -> Option<BuildCheck> {
+        let check = self.levelling(player, info, at)?;
         let as_it_is = self.tweaks.agreed.ground > 0;
         Some(if as_it_is { BuildCheck { level: 1, cost: 1, dig: Vec::new(), ..check } } else { check })
     }
@@ -192,6 +211,7 @@ impl Game {
             (0..N).contains(&i).then_some(())?;
             (0..N).contains(&j).then_some((j * N + i) as usize)
         };
+        let (less, more) = self.slopes();
         let mut h = [0i32; (N * N) as usize];
         let mut orig = [0i32; (N * N) as usize];
         let mut st = [0u8; (N * N) as usize];
@@ -249,10 +269,10 @@ impl Game {
                     let hk = h[k];
                     // (neighbour offset, low bound, high bound)
                     let checks = [
-                        ((-1, -1), hk - 5, hk + 7),
-                        ((0, -1), hk - 5, hk + 7),
-                        ((1, 1), hk - 7, hk + 5),
-                        ((0, 1), hk - 7, hk + 5),
+                        ((-1, -1), hk - less, hk + more),
+                        ((0, -1), hk - less, hk + more),
+                        ((1, 1), hk - more, hk + less),
+                        ((0, 1), hk - more, hk + less),
                     ];
                     for ((dx, dy), lo, hi) in checks {
                         let nk = ((j + dy) * N + (i + dx)) as usize;
@@ -313,7 +333,8 @@ impl Game {
             search: [(0, 0); 2],
             warned: false,
             to_release: 0,
-            counter: 0,
+            // (a pen is never quite empty at first)
+            counter: u32::from(matches!(btype, building::ANIMALRANCH | building::DONKEYRANCH)),
             accept: 0,
             product: 0,
             last_product: 0,
@@ -398,9 +419,9 @@ impl Game {
         let info = self.building_info(tribe, btype)?;
         let levels = check.cost > 1 && !is_mine(&info);
         if levels {
-            let max_sites = self.numbers().levelling_sites as u16;
+            let max_sites = self.widened(self.numbers().levelling_sites as usize);
             let p = self.player_mut(player)?;
-            if p.levelling_sites >= max_sites {
+            if usize::from(p.levelling_sites) >= max_sites.min(u16::MAX.into()) {
                 return None;
             }
             p.levelling_sites += 1;
@@ -474,6 +495,7 @@ impl Game {
             t.update(&self.world, &blocked);
         }
         self.sched.register(id, 16);
+        self.happens_to(id, |player, building, at| Happened::Placed { player, building, at });
         Some(id)
     }
 
@@ -606,7 +628,7 @@ impl Game {
             .collect()
     }
 
-    /// Toggle a site's priority; at most 10 priority sites per eco-sector.
+    /// Toggle a site's priority; the original allows 10 of them per eco-sector.
     pub fn toggle_site_priority(&mut self, id: Id) {
         let Some(e) = self.entities.get(id) else { return };
         let owner = e.owner;
@@ -615,7 +637,7 @@ impl Game {
             return;
         }
         let on = !b.priority;
-        if on && self.priority_sites(owner, self.entity_eco(id)).len() >= 10 {
+        if on && self.priority_sites(owner, self.entity_eco(id)).len() >= self.widened(10) {
             return;
         }
         let goes_on = on && self.tweaks.small_repairs;
@@ -919,6 +941,7 @@ impl Game {
             (e.owner, e.pos, self.entities.building(id).unwrap().btype)
         };
         self.tally_building(owner, btype);
+        self.happens_to(id, |player, building, at| Happened::Finished { player, building, at });
         if btype == crate::ids::building::STORAGEAREA {
             self.notice(owner, at, Notice::StorageReady);
         }
@@ -1006,6 +1029,8 @@ impl Game {
 
     /// A site that is stopped lets everybody go who works for it or brings it something;
     /// what has been levelled, built and brought stays.
+    /// Goods that are on their way are dropped there and then; not so for our own computer players
+    /// ([`Game::brings_on`]).
     pub(crate) fn stop_site(&mut self, id: Id) {
         let Some(site) = self.entities.building_mut(id).and_then(|b| {
             b.priority &= b.site.is_none();
@@ -1030,21 +1055,8 @@ impl Game {
                 self.builder_rest(b);
             }
         }
-        let bringing: Vec<(Id, crate::entity::JobRun)> = self
-            .entities
-            .iter()
-            .filter(|e| e.alive)
-            .filter_map(|e| match &e.kind {
-                Kind::Settler(s) => match &s.activity {
-                    Activity::Job(run) if run.return_to.is_some() && run.dest != 0 && piles.contains(&run.dest) => Some((e.id, run.clone())),
-                    _ => None,
-                },
-                _ => None,
-            })
-            .collect();
-        for (carrier, run) in bringing {
-            self.job_failed(carrier, &run);
-        }
+        let brings_on = self.brings_on(self.entities.get(id).map_or(0, |e| e.owner));
+        self.carriers_let_go(&piles, brings_on);
     }
 
     pub fn demolish(&mut self, id: Id, by_player: bool) {
@@ -1059,9 +1071,18 @@ impl Game {
         let Some(info) = self.building_info(tribe, b.btype) else {
             return;
         };
+        let by = self.culprit;
+        self.happens_to(id, |player, building, at| Happened::Gone { player, building, btype: b.btype, at, by });
         if b.site.is_some() {
             self.delete_stakes(id);
         }
+        self.falls.push(crate::game::Fall { at, btype: b.btype, big: info.big, destroyed: !by_player });
+        // whoever brings something here or was to fetch something is free where he is
+        let own: Vec<Id> = b.site.iter().flat_map(|s| s.piles).chain(b.piles.iter().copied()).filter(|&p| p != 0).collect();
+        self.carriers_let_go(&own, false);
+        // (builders who have worked step aside, once the place is clear)
+        let hammered = |b: &Id| matches!(self.entities.settler(*b).map(|s| &s.activity), Some(Activity::Build { until, .. }) if *until != 0);
+        let tired: Vec<Id> = b.site.iter().flat_map(|s| s.builders.iter().map(|b| b.1)).filter(hammered).collect();
         // material refund: half of what is built in (site) or of the cost
         let refund: [u8; 3] = if !by_player {
             [0; 3]
@@ -1117,8 +1138,7 @@ impl Game {
         // built there again
         let place = if self.tweaks.small_repairs { cells(&info, &info.footprint, at) } else { Vec::new() };
         let mut beside: Vec<(u8, u8)> = Vec::new();
-        let own = b.site.iter().flat_map(|s| s.piles).chain(b.piles.iter().copied());
-        for p in own.filter(|&p| p != 0 && !place.is_empty()) {
+        for p in own.into_iter().filter(|_| !place.is_empty()) {
             let Some((good, n)) = self.entities.pile(p).filter(|p| p.leaving == 0 && p.coming == 0).map(|p| (p.good, p.amount)) else {
                 continue;
             };
@@ -1168,10 +1188,14 @@ impl Game {
         for (good, n) in beside.into_iter().filter(|x| x.1 > 0) {
             self.drop_goods_beside(at, good, n, &place);
         }
+        for b in tired {
+            self.builder_rest(b);
+        }
     }
 
     /// The inhabitant of a removed building becomes a free (jobless) settler
-    /// of his profession again.
+    /// of his profession again. Who was still to fetch the tool for it leaves it and stays a
+    /// carrier.
     fn release_worker(&mut self, building: Id, w: Id, door: Pos) {
         let Some(s) = self.entities.settler(w).cloned() else {
             return;
@@ -1205,14 +1229,11 @@ impl Game {
                 e.pos = p;
             }
         }
-        if matches!(s.activity, Activity::Convert { .. }) {
-            // the conversion continues; he becomes a free worker afterwards
-            if let Some(st) = self.entities.settler_mut(w) {
-                if let Activity::Convert { then, .. } = &mut st.activity {
-                    *then = 0;
-                }
+        if let Activity::Convert { tool_pile, .. } = s.activity {
+            if let Some(p) = self.entities.pile_mut(tool_pile) {
+                p.leaving = p.leaving.saturating_sub(1);
             }
-            return;
+            self.release_slot_if_empty(tool_pile);
         }
         self.release_settler(w);
     }

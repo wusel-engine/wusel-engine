@@ -10,7 +10,7 @@ use crate::{
     geom::{DIRS, Dir, Rect},
     node::*,
     packed::Picture,
-    page::{Body, EMPTY, Page, Told},
+    page::{BACK, Body, EMPTY, Page, Rank, Told},
     scene::{self, Cover, Drawn, Point, Scene},
     paint::{Asks, Held, Here, Painted, Painter, Typed, token_reach},
     parts::{self, Part},
@@ -26,6 +26,7 @@ use wusel_input::{
     action::{Action, Context},
     bindings::Heard,
     draw::Image,
+    entry::{self, Entry, Field},
     hints::Hints,
     input::{Input, Out, View},
     mapper::{Act, Phase},
@@ -59,6 +60,8 @@ pub enum Place {
     Bottom,
     /// Next to this, like an open list.
     At(Id),
+    /// Next to something the application draws there (`Backdrop::Clear`), in pixels of the window.
+    Beside(Rect),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -87,8 +90,8 @@ pub enum What {
     /// … and that it is finished. After `Undone` it is as before.
     Done,
     Undone,
-    /// The phone's own keyboard is wanted, or not any more.
-    Keyboard(bool),
+    /// Nobody types any more, but nothing is finished: they put the phone's keyboard away.
+    Left,
     /// "Back", and nothing on the page takes it.
     Back,
     /// Any other action.
@@ -271,9 +274,14 @@ struct Edit {
     before: String,
     most: usize,
     secret: bool,
+    /// Our own letters are there for it …
     board: bool,
+    /// … or the system's.
+    system: bool,
     shift: bool,
     signs: bool,
+    /// Which one since the beginning.
+    turn: u64,
 }
 
 #[derive(Default)]
@@ -325,6 +333,8 @@ struct Note {
 pub struct Ui {
     skin: Rc<dyn Skin>,
     th: Theme,
+    /// It is that of this kind of page ([`Skin::theme_of`]).
+    special: Option<Rc<str>>,
     fonts: Fonts,
     screen: Screen,
     m: Measures,
@@ -376,12 +386,21 @@ pub struct Ui {
     pub hour: f32,
     /// Draw a pointer for each mouse.
     pub pointers: bool,
+    /// Whoever uses a mouse sees what its buttons do, too, where a map is worked on.
+    pub mouse_hints: bool,
     /// The same for whoever moves a pointer with a controller or with keys.
     pub pad_pointers: bool,
     /// How large they are, times the usual.
     pub pointer_size: f32,
-    /// The system shows a keyboard for fingers.
+    /// The system has a keyboard on the screen. Whoever has a controller in the hand still gets
+    /// ours, which it can press.
     pub system_keyboard: bool,
+    /// So many pixels at the lower edge of the screen are under that keyboard, and how far the pages
+    /// have gone up for it.
+    covered: f32,
+    lift: f32,
+    /// How often somebody has begun to type.
+    turns: u64,
     /// For the keyboard on the screen, as `de`; and the word on its last key.
     pub language: String,
     pub done_word: String,
@@ -413,6 +432,7 @@ impl Ui {
         let mut ui = Ui {
             skin: skin.clone(),
             th,
+            special: None,
             fonts,
             screen,
             m,
@@ -448,9 +468,13 @@ impl Ui {
             calm: false,
             hour: 12.0,
             pointers: false,
+            mouse_hints: false,
             pad_pointers: false,
             pointer_size: 1.0,
-            system_keyboard: false,
+            system_keyboard: entry::SYSTEM,
+            covered: 0.0,
+            lift: 0.0,
+            turns: 0,
             language: "en".into(),
             done_word: "OK".into(),
         };
@@ -486,11 +510,36 @@ impl Ui {
             self.art.fresh.push((pic, i));
         }
         self.bring(pictures, true);
-        self.th = skin.theme().clone();
         self.skin = skin;
         self.before = None;
-        self.color_seats();
+        self.special = self.page_with_a_theme();
+        self.take_theme();
         self.renew();
+    }
+
+    /// The kind of the open page, if it has a theme of its own.
+    fn page_with_a_theme(&self) -> Option<Rc<str>> {
+        let page = self.layers.iter().rev().find(|l| l.sheet.is_none())?;
+        self.skin.theme_of(&page.kind).map(|_| page.kind.clone())
+    }
+
+    fn take_theme(&mut self) {
+        let own = self.special.as_ref().and_then(|kind| self.skin.theme_of(kind));
+        self.th = own.unwrap_or(self.skin.theme()).clone();
+        self.color_seats();
+    }
+
+    /// Another page is open: it may have a theme of its own, or the one before had. (What leaves is
+    /// painted already.)
+    fn dress(&mut self) {
+        let special = self.page_with_a_theme();
+        if special != self.special {
+            self.special = special;
+            self.take_theme();
+            let leaving = self.leaving.take();
+            self.renew();
+            self.leaving = leaving;
+        }
     }
 
     /// The colours people have chosen for the match, by seat: their tokens and
@@ -503,8 +552,16 @@ impl Ui {
         }
     }
 
+    /// Whether numbers are written with a comma, as in `1,5`.
+    pub fn set_comma(&mut self, comma: bool) {
+        if comma != self.fonts.comma {
+            self.fonts.comma = comma;
+            self.fresh = true;
+        }
+    }
+
     fn color_seats(&mut self) {
-        let of = self.skin.theme();
+        let of = self.special.as_ref().and_then(|kind| self.skin.theme_of(kind)).unwrap_or(self.skin.theme());
         for (n, own) in self.colors.iter().enumerate() {
             (self.th.seats[n], self.th.seat_inks[n]) = own.map_or((of.seats[n], of.seat_inks[n]), |c| (c, ink_on(c)));
         }
@@ -712,6 +769,7 @@ impl Ui {
         }
         self.layers.retain(|l| l.sheet.is_none());
         self.layers.push(layer);
+        self.dress();
         self.settle_all();
     }
 
@@ -724,6 +782,25 @@ impl Ui {
         layer.enter = Some(Change { go: Go::Fade, since: self.now, back: false });
         self.layers.push(layer);
         self.settle_all();
+    }
+
+    /// A sheet goes there and does not appear anew. `top`: it shows something else now, from its
+    /// beginning.
+    pub fn place_sheet(&mut self, id: impl Into<Id>, at: Place, top: bool) {
+        let id = id.into();
+        if let Some(l) = self.layers.iter_mut().find(|l| l.id == id && l.sheet.is_some()) {
+            (l.sheet, l.arranged) = (Some(at), false);
+            if top {
+                l.memory.scrolls.clear();
+            }
+            self.fresh = true;
+        }
+    }
+
+    /// Where a sheet lies, in pixels of the window.
+    pub fn sheet_rect(&self, id: impl Into<Id>) -> Option<Rect> {
+        let id = id.into();
+        self.layers.iter().find(|l| l.id == id && l.sheet.is_some() && l.laid).map(|l| l.at)
     }
 
     /// The same page with new content. Focus and scrolling stay.
@@ -784,6 +861,7 @@ impl Ui {
         let id = new.id;
         self.leaving = Some((old, change));
         self.sound(self.last, |s| &s.back);
+        self.dress();
         self.settle_all();
         Some(id)
     }
@@ -840,7 +918,7 @@ impl Ui {
     /// Where the page shows the match in a frame (`node::live`): the application draws it in this
     /// size and says so with [`Ui::set_live`]. `None`: not on this page, or something lies over it.
     pub fn live_at(&self) -> Option<Rect> {
-        self.layers.last().filter(|l| l.sheet.is_none())?.live
+        Some(self.lifted_up(self.layers.last().filter(|l| l.sheet.is_none())?.live?))
     }
 
     /// The renderer has the match under the name `node::LIVE`, of this size, and so much of it can
@@ -914,21 +992,21 @@ impl Ui {
         self.layers[l].memory.here[seat]
     }
 
+    /// `id` may also be the name of a row of a long list.
     pub fn focus(&mut self, seat: usize, id: impl Into<Id>, index: usize) {
         let id = id.into();
         if let Some(l) = self.layer_of(seat) {
             self.ready(l);
-            if let Some(i) = self.layers[l].tree.find(id)
-                && self.allowed(l, i, seat)
-            {
-                self.go_to(l, seat, Spot { id, index });
+            let there = self.layers[l].tree.find(id).filter(|i| self.allowed(l, *i, seat)).map(|_| Spot { id, index });
+            if let Some(to) = there.or_else(|| self.named(l, seat, id)) {
+                self.go_to(l, seat, to);
             }
         }
     }
 
     /// Where something is on the screen now, on whatever lies uppermost.
     pub fn rect(&self, id: Id) -> Option<Rect> {
-        (0..self.layers.len()).rev().filter(|l| self.is_seen(*l)).find_map(|l| Some(self.target(l, self.layers[l].tree.find(id)?)))
+        (0..self.layers.len()).rev().filter(|l| self.is_seen(*l)).find_map(|l| Some(self.lifted_up(self.target(l, self.layers[l].tree.find(id)?))))
     }
 
     /// Everything in view that can be pressed on what lies uppermost, and where. Rows of a list
@@ -938,11 +1016,16 @@ impl Ui {
         let t = &self.layers[l].tree;
         let mut out = Vec::new();
         for (i, it) in t.items.iter().enumerate().filter(|(_, it)| it.can_focus()) {
-            let view = self.seen_in(l, i);
+            let mut view = self.seen_in(l, i);
+            if matches!(it.node.kind, Kind::Rows(_)) {
+                // (a list is a window itself: its other rows wait above and below it)
+                let (x, y) = self.shift(l, i);
+                view = view.cut(&it.view.shift(x, y));
+            }
             let mut take = |id: Id, r: Rect| {
                 let (x, y) = r.center();
                 if view.contains(x, y) {
-                    out.push((id, r));
+                    out.push((id, self.lifted_up(r)));
                 }
             };
             match &it.node.kind {
@@ -954,6 +1037,13 @@ impl Ui {
             }
         }
         out
+    }
+
+    /// The fields of what lies uppermost, also those further down.
+    pub fn fields(&self) -> Vec<Id> {
+        let Some(l) = (0..self.layers.len()).rev().find(|l| self.is_seen(*l)) else { return Vec::new() };
+        let all = self.layers[l].tree.items.iter().filter(|i| matches!(i.node.kind, Kind::Field { .. }) && i.can_focus());
+        all.map(|i| i.node.id).collect()
     }
 
     /// Where something of the interface is: plates and whatever can be used, the outermost only.
@@ -968,7 +1058,7 @@ impl Ui {
             for (i, it) in self.layers[l].tree.items.iter().enumerate() {
                 if !it.gone && (it.node.plate.is_some() || it.can_focus()) {
                     let (dx, dy) = self.shift(l, i);
-                    let r = it.rect.shift(dx, dy).cut(&self.seen_in(l, i));
+                    let r = self.lifted_up(it.rect.shift(dx, dy).cut(&self.seen_in(l, i)));
                     if r.w > 0.0 && r.h > 0.0 && !out.iter().any(|o| o.cut(&r) == r) {
                         out.push(r);
                     }
@@ -1073,7 +1163,7 @@ impl Ui {
     }
 
     fn arrange(&self, l: usize) -> Node {
-        self.with_strip(l, self.arrange_page(l))
+        self.with_strip(l, self.arrange_page(l, 0.0))
     }
 
     fn with_strip(&self, l: usize, mut node: Node) -> Node {
@@ -1083,14 +1173,17 @@ impl Ui {
         let room = self.room();
         let mut strip = Self::strip(told, lines, &room);
         let high = high / self.m.k;
-        if let Some(n) = self.skin.ground(&Room { h: room.h - high, ..room }, high) {
+        let ground = if self.special.is_none() { self.skin.ground(&Room { h: room.h - high, ..room }, high) } else { None };
+        if let Some(n) = ground {
             strip = stack(vec![n, strip]);
         }
         column(vec![node, strip]).gap(0.0).fill()
     }
 
-    fn arrange_page(&self, l: usize) -> Node {
+    /// `beside`: so much of the width is taken by a bar.
+    fn arrange_page(&self, l: usize, beside: f32) -> Node {
         let (mut room, layer) = (self.room(), &self.layers[l]);
+        room.w -= beside / self.m.k;
         room.h -= (self.m.area.h - self.area_of(l).h + layer.foot.1) / self.m.k;
         let mut node = match &layer.source {
             Source::Page(p) if &*p.kind == EMPTY => space(),
@@ -1146,7 +1239,9 @@ impl Ui {
         // more than there is room for, whatever the arrangement does: then all
         // of it is a window
         if self.too_high(&mut tree, area, place.is_some()) {
-            let mut node = self.arrange_page(l);
+            // (what counts with the whole width would stick out beside the bar; a sheet is as wide as
+            // it likes)
+            let mut node = self.arrange_page(l, if place.is_none() { self.m.bar + self.m.px(8.0) + 1.0 } else { 0.0 });
             let plate = node.plate.take();
             let mut all = column(vec![scroll("all of it", node).height(Len::Fill(1.0))]).fill();
             if place.is_some() {
@@ -1211,6 +1306,15 @@ impl Ui {
                 let above = r.y - gap - h >= area.y;
                 let y = if below || !above { r.bottom() + gap } else { r.y - gap - h };
                 Rect::new(r.x.min(area.right() - w).max(area.x), y.min(area.bottom() - h).max(area.y), w, h)
+            }
+            Place::Beside(r) => {
+                let gap = self.m.px(12.0);
+                let x = match (r.right() + gap, r.x - gap - w) {
+                    (right, _) if right + w <= area.right() => right,
+                    (_, left) if left >= area.x => left,
+                    _ => (area.right() - w).max(area.x),
+                };
+                Rect::new(x, r.y.min(area.bottom() - h).max(area.y), w, h)
             }
         }
     }
@@ -1373,29 +1477,47 @@ impl Ui {
     }
 
     /// Everything a person can go to. What is scrolled out of sight only
-    /// counts in the windows around `from`.
+    /// counts in the windows around `from`; but of a window with nothing else in
+    /// sight, such as a long text that leads on at its end, the nearest thing
+    /// stands for all of it.
     fn candidates(&self, l: usize, seat: usize, from: usize) -> Vec<(usize, Rect)> {
         let t = &self.layers[l].tree;
         let mut out = Vec::new();
+        // window, how far away, what, where the window is
+        let mut hidden: Vec<(usize, f32, usize, Rect)> = Vec::new();
         for i in 0..t.items.len() {
             if !self.allowed(l, i, seat) {
                 continue;
             }
             let r = self.target(l, i);
             let mut w = t.items[i].window;
+            let (mut c, mut hides) = (r.center(), None);
             let mut seen = true;
             while w != NONE && seen {
                 if from == NONE || !t.is_inside(from, w) {
                     let (x, y) = self.shift(l, w);
-                    let c = r.center();
-                    seen = t.items[w].view.shift(x, y).contains(c.0, c.1);
+                    let view = t.items[w].view.shift(x, y);
+                    if !view.contains(c.0, c.1) {
+                        // (a window that is out of sight itself)
+                        seen = hides.is_none();
+                        hides = Some((w, focus::away(view, c), view));
+                        c = view.center();
+                    }
                 }
                 w = t.items[w].window;
             }
-            if seen {
-                out.push((i, r));
+            match hides {
+                _ if !seen => {}
+                None => out.push((i, r)),
+                Some((w, far, view)) => match hidden.iter_mut().find(|h| h.0 == w) {
+                    Some(h) if h.1 <= far => {}
+                    Some(h) => (h.1, h.2) = (far, i),
+                    None => hidden.push((w, far, i, view)),
+                },
             }
         }
+        hidden.retain(|h| !out.iter().any(|o| t.is_inside(o.0, h.0)));
+        out.extend(hidden.into_iter().map(|h| (h.2, h.3)));
         out
     }
 
@@ -1713,7 +1835,7 @@ impl Ui {
             Kind::Choice { names, at, .. } => around(*at, names.len()).map(What::Choose),
             Kind::Carousel { stops, at } => around(*at, stops.len()).filter(|n| n.abs_diff(*at) == 1).map(What::Choose),
             Kind::Slider { v, from, to, step, .. } => {
-                let next = slid(v + by as f32 * step, *from, *to, *step);
+                let next = slid(v + by as f32 * parts::stride(*v, *from, *to, *step), *from, *to, *step);
                 (next != *v).then_some(What::Slide(next))
             }
             _ => None,
@@ -1901,7 +2023,7 @@ impl Ui {
         let plots = self.layers[l].tree.items.iter().enumerate().filter(|(_, i)| matches!(i.node.kind, Kind::Plot(_)) && !i.off && !i.gone);
         plots.map(|(i, it)| {
             let (dx, dy) = self.shift(l, i);
-            parts::plot(it).shift(dx, dy).cut(&self.seen_in(l, i))
+            self.lifted_up(parts::plot(it).shift(dx, dy).cut(&self.seen_in(l, i)))
         }).collect()
     }
 
@@ -2101,7 +2223,7 @@ impl Ui {
         let it = &self.layers[l].tree.items[i];
         if let Kind::Slider { v, from, to, step, .. } = it.node.kind {
             let t = parts::track(it, &self.m);
-            let new = slid(from + (to - from) * ((x - dx - t.x) / t.w).clamp(0.0, 1.0), from, to, step);
+            let new = slid(parts::value_at((x - dx - t.x) / t.w, from, to), from, to, step);
             if new != v && !it.off {
                 // one event per value, also if the page is slow to follow
                 if let Kind::Slider { v, .. } = &mut self.layers[l].tree.items[i].node.kind {
@@ -2276,7 +2398,7 @@ impl Ui {
     fn begin(&mut self, l: usize, seat: usize, field: Id, board: bool) {
         if let Some(e) = &mut self.seats[seat].edit {
             if e.id == field {
-                if board && !e.board {
+                if board && !e.board && !e.system {
                     e.board = true;
                     self.show_board(seat);
                 }
@@ -2287,8 +2409,9 @@ impl Ui {
         let Some(i) = self.layers[l].tree.find(field) else { return };
         let Kind::Field { text, most, secret, .. } = &self.layers[l].tree.items[i].node.kind else { return };
         let mode = self.seats[seat].mode;
-        let system = self.system_keyboard && mode == Mode::Touch;
+        let system = self.system_keyboard && mode != Mode::Pad;
         let board = !system && (board || matches!(mode, Mode::Pad | Mode::Touch));
+        self.turns += 1;
         let chars: Vec<char> = text.chars().collect();
         let shift = chars.is_empty();
         self.seats[seat].edit = Some(Edit {
@@ -2300,14 +2423,17 @@ impl Ui {
             most: *most,
             secret: *secret,
             board,
+            system,
             shift,
             signs: false,
+            turn: self.turns,
         });
         self.set_here(l, seat, Spot { id: field, index: 0 });
         self.seats[seat].shown |= matches!(mode, Mode::Pad | Mode::Keys);
         self.sound(seat, |s| &s.press);
         if system {
-            self.event(l, seat, Spot { id: field, index: 0 }, What::Keyboard(true));
+            // (then it is this window's part that goes up)
+            self.reveal(l, Spot { id: field, index: 0 });
         }
         if board {
             self.show_board(seat);
@@ -2352,10 +2478,13 @@ impl Ui {
         if e.text.len() == before {
             return self.sound(seat, |s| &s.refused);
         }
+        let system = e.system;
         if e.board && shifted {
             self.show_board(seat);
         }
-        self.sound(seat, |s| &s.key);
+        if !system {
+            self.sound(seat, |s| &s.key);
+        }
         self.typed(seat);
     }
 
@@ -2371,7 +2500,9 @@ impl Ui {
                 if e.caret > 0 {
                     e.caret -= 1;
                     e.text.remove(e.caret);
-                    self.sound(seat, |s| &s.key);
+                    if !e.system {
+                        self.sound(seat, |s| &s.key);
+                    }
                     return self.typed(seat);
                 }
             }
@@ -2392,9 +2523,6 @@ impl Ui {
             {
                 self.close(BOARD.at(s));
                 self.events.push(Event { seat: s, page: e.page, id: e.id, index: 0, what: What::Done });
-                if self.system_keyboard && self.seats[s].mode == Mode::Touch {
-                    self.events.push(Event { seat: s, page: e.page, id: e.id, index: 0, what: What::Keyboard(false) });
-                }
                 self.stir();
             }
         }
@@ -2411,6 +2539,23 @@ impl Ui {
         }
     }
 
+    /// What the keyboard of the system says besides letters.
+    fn entry(&mut self, seat: usize, what: Entry) {
+        match (&mut self.seats[seat].edit, what) {
+            (Some(e), Entry::End) => e.caret = e.text.len(),
+            (_, Entry::Erase) => self.press_key(seat, Do::Delete),
+            (_, Entry::Done) => self.finish_typing(Some(seat)),
+            (_, Entry::Closed) => {
+                if let Some(e) = self.seats[seat].edit.take() {
+                    self.close(BOARD.at(seat));
+                    self.events.push(Event { seat, page: e.page, id: e.id, index: 0, what: What::Left });
+                    self.stir();
+                }
+            }
+            (None, Entry::End) => {}
+        }
+    }
+
     /// Somebody begins to type in a field without having pressed it.
     pub fn type_in(&mut self, seat: usize, field: impl Into<Id>) {
         if let Some(l) = self.layer_of(seat) {
@@ -2419,9 +2564,92 @@ impl Ui {
         }
     }
 
-    /// Somebody types who has no keys on the screen for it: a phone shows its keyboard.
-    pub fn wants_keyboard(&self) -> bool {
-        self.seats.iter().any(|s| s.edit.as_ref().is_some_and(|e| !e.board))
+    /// The field that somebody types in without our keys on the screen: where the system has a keyboard
+    /// there, it is for this one. The pages keep it free themselves.
+    pub fn wanted_entry(&self) -> Option<Field> {
+        let e = self.seats.iter().find_map(|s| s.edit.as_ref().filter(|e| !e.board))?;
+        let code = |l: &Layer| matches!(&l.source, Source::Page(p) if p.codes.contains(&e.id));
+        let kind = match e.secret {
+            true => entry::Kind::Secret,
+            _ if self.layers.iter().any(|l| l.id == e.page && code(l)) => entry::Kind::Code,
+            _ => entry::Kind::Words,
+        };
+        Some(Field { id: e.id.at(e.turn as usize).0, text: e.text.iter().collect(), most: e.most, kind, at: None })
+    }
+
+    /// So many pixels at the lower edge of the screen are under the keyboard of the system. The pages
+    /// go up as far as it takes to see the field somebody types in, what it is called, and the
+    /// button that goes on from there.
+    pub fn covered(&mut self, pixels: f32) {
+        self.covered = pixels.clamp(0.0, self.m.screen.h);
+    }
+
+    /// How far the pages have to be up now.
+    fn needed(&self) -> f32 {
+        if self.covered <= 0.0 {
+            return 0.0;
+        }
+        let Some(e) = self.seats.iter().find_map(|s| s.edit.as_ref().filter(|e| !e.board)) else { return 0.0 };
+        let there = || {
+            let l = self.layers.iter().position(|l| l.id == e.page)?;
+            Some((l, self.layers[l].tree.find(e.id)?))
+        };
+        let Some((l, field)) = there() else { return self.lift };
+        let layer = &self.layers[l];
+        let seen = |i: usize| {
+            let (dx, dy) = self.shift(l, i);
+            let r = layer.tree.items[i].rect.shift(dx, dy).cut(&self.seen_in(l, i));
+            (r.w > 0.0 && r.h > 0.0).then_some(r)
+        };
+        // (somebody moved it out of sight)
+        let Some(at) = seen(field) else { return self.lift };
+        let all = || layer.tree.items.iter().enumerate().filter(|(_, i)| !i.gone);
+        let label = all()
+            .filter(|(_, i)| matches!(&i.node.kind, Kind::Text(t) if !t.text.is_empty()))
+            .filter_map(|(i, _)| seen(i))
+            .filter(|r| r.bottom() <= at.y + 1.0 && r.bottom() > at.y - 1.5 * self.m.target && r.x < at.right() && r.right() > at.x)
+            .max_by(|a, b| a.bottom().total_cmp(&b.bottom()));
+        let named = |id: Id| match &layer.source {
+            Source::Page(p) => p.parts.iter().any(|p| matches!(&p.body, Body::Items(all) if all.items.iter().any(|i| i.id == id && i.rank == Rank::Main))),
+            Source::Made(_) => false,
+        };
+        let far = |r: &Rect| (r.center().1 - at.center().1).abs();
+        // (some looks draw the way back as large as that, but it does not finish anything)
+        let button = all()
+            .filter(|(_, i)| i.node.id != BACK && (i.node.plate == Some(Plate::Main) || (!i.node.id.is_none() && named(i.node.id))))
+            .filter_map(|(i, _)| seen(i))
+            .min_by(|a, b| far(a).total_cmp(&far(b)));
+        let row = seen(layer.tree.items[field].target);
+        // (where there is not enough room for all of that, the button counts more than a title above)
+        let all: Vec<[f32; 2]> = [Some(at), row, button, label].into_iter().flatten().map(|r| [r.y, r.bottom()]).collect();
+        entry::lift(&all, self.m.gap, self.m.area.y, self.m.screen.h - self.covered)
+    }
+
+    /// Nothing moves away under a finger.
+    fn is_held(&self) -> bool {
+        self.seats.iter().any(|s| s.used && (s.finger || s.press.is_some_and(|p| !p.keys)))
+    }
+
+    /// The pages go up or down; `true`: they are not there yet.
+    fn go_up(&mut self, dt: f32) -> bool {
+        let to = self.needed();
+        if self.lift == to || self.is_held() {
+            return false;
+        }
+        let near = self.lift + (to - self.lift) * (1.0 - (-18.0 * dt).exp());
+        let new = if self.calm || (to - near).abs() < 1.0 { to } else { near };
+        // (a mouse stays where it is)
+        for s in self.seats.iter_mut().filter(|s| s.pointer != (0.0, 0.0)) {
+            s.pointer.1 += new - self.lift;
+        }
+        self.lift = new;
+        self.fresh = true;
+        new != to
+    }
+
+    /// From where the page has something to where it is on the screen.
+    fn lifted_up(&self, r: Rect) -> Rect {
+        r.shift(0.0, -self.lift)
     }
 
     /// Who types now, and what.
@@ -2498,7 +2726,8 @@ impl Ui {
         } else if input.hints(who) == Hints::None {
             who = (0..MAX_SEATS).find(|s| self.seats[*s].used && input.hints(*s) != Hints::None).unwrap_or(who);
         }
-        let set = HintSet::of(input, who);
+        let mouse = || self.mouse_hints.then(|| HintSet::of_mouse(input, who)).flatten();
+        let set = HintSet::of(input, who).or_else(mouse);
         self.show_hints(who, set);
         if input.devices.pads().next().is_some() {
             self.has_buttons();
@@ -2577,9 +2806,10 @@ impl Ui {
             Out::Pointer { x, y, .. } => {
                 self.last = seat;
                 self.ready_for(seat);
-                self.pointed(seat, *x, *y);
+                self.pointed(seat, *x, *y + self.lift);
             }
             Out::Text(t) => self.insert(seat, t),
+            Out::Entry(e) => self.entry(seat, *e),
             Out::Act(a) => {
                 self.last = seat;
                 self.ready_for(seat);
@@ -2820,7 +3050,7 @@ impl Ui {
             self.art.files.change(files::Change::Remove(pic));
         }
         self.ready_all();
-        let mut again = false;
+        let mut again = self.go_up(self.dt);
         for l in 0..self.layers.len() {
             if self.is_seen(l) {
                 again |= self.pass(l, dt);
@@ -2888,6 +3118,7 @@ impl Ui {
         let near = if self.calm { 0.0 } else { f64::from(self.th.quick) } + 0.05;
         let now = self.fresh
             || self.moves
+            || ((self.covered > 0.0 || self.lift > 0.0) && !self.is_held() && self.needed() != self.lift)
             || self.leaving.is_some()
             || !self.notes.is_empty()
             || self.art.files.busy()
@@ -3099,6 +3330,7 @@ impl Ui {
         let (screen, c, evening) = (self.m.screen, l.cover(self.m.screen), self.dimmed);
         let file = self.art.files.size(id(&l.picture));
         let of = |r: Rect| l.part_of(Rect::new((r.x - c.x) / c.k, (r.y - c.y) / c.k, r.w / c.k, r.h / c.k), file);
+        let pieces = l.pieces(screen, file);
         let dusk = mixed(WHITE, [l.dusk[0], l.dusk[1], l.dusk[2], 255], evening);
         self.out.push(State { alpha, ..State::default() });
         let fade = self.fade();
@@ -3108,7 +3340,8 @@ impl Ui {
             let Some(seen) = self.art.look(id(name), self.now, fade) else { continue };
             self.moves |= seen.moves();
             for (pic, t) in seen.of {
-                self.out.cmds.push(Cmd::Picture { pic, at: screen, part: of(screen), radius: 0.0, tint: faded(tint, t * over) });
+                let tint = faded(tint, t * over);
+                self.out.cmds.extend(pieces.iter().map(|&(at, part)| Cmd::Picture { pic, at, part, radius: 0.0, tint }));
             }
         }
         // (nobody waits for them)
@@ -3116,7 +3349,8 @@ impl Ui {
         if let Some(seen) = lamps.and_then(|n| self.art.look(n, self.now, fade)) {
             self.moves |= seen.moves();
             for (pic, t) in seen.of {
-                self.out.cmds.push(Cmd::Sprite { pic, at: screen, part: of(screen), tint: faded(WHITE, t * evening), light: true, behind: None });
+                let tint = faded(WHITE, t * evening);
+                self.out.cmds.extend(pieces.iter().map(|&(at, part)| Cmd::Sprite { pic, at, part, tint, light: true, behind: None }));
             }
         }
         if chosen.is_none() {
@@ -3360,6 +3594,8 @@ impl Ui {
         self.lively = false;
         let screen = self.m.screen;
         let skin = self.skin.clone();
+        // (what is behind the pages stays)
+        let up = State { dy: -self.lift, ..State::default() };
         let base = self.layers.iter().rposition(|l| l.sheet.is_none());
         let mut new = base.map(|b| self.backdrop(&self.layers[b]));
         // until it is read, what was there before stays
@@ -3384,8 +3620,10 @@ impl Ui {
                 self.behind(b, if *b == was { 1.0 } else { t }, base);
             }
             if t < 1.0 {
+                self.out.push(up);
                 self.out.push(skin.motion(c.go, t, true, c.back, screen));
                 self.out.append(&old.list);
+                self.out.pop();
                 self.out.pop();
             }
         } else if let Some(b) = &new {
@@ -3409,29 +3647,34 @@ impl Ui {
                     state = State::default();
                 }
             }
-            if sheet && self.layers[l].owner.is_none() {
+            let beside = matches!(self.layers[l].sheet, Some(Place::Beside(_)));
+            if sheet && !beside && self.layers[l].owner.is_none() {
                 let dim = faded(self.th.dim, state.alpha);
                 self.out.fill(screen, 0.0, dim);
             }
+            self.out.push(up);
             self.out.push(state);
             let list = std::mem::take(&mut self.layers[l].list);
             self.out.append(&list);
-            if l + 1 == self.layers.len() && state == State::default() {
+            if l + 1 == self.layers.len() && state == State::default() && self.lift == 0.0 {
                 self.out.places.clone_from(&list.places);
             }
             self.layers[l].list = list;
             self.out.pop();
+            self.out.pop();
         }
         self.out.hour = self.hour;
-        let (at, on) = (self.focused(self.last), self.layer_of(self.last));
+        let (at, on) = (self.focused(self.last).filter(|_| self.lift == 0.0), self.layer_of(self.last));
         self.out.focus = at.and_then(|s| Some((s.id, self.spot_rect(on?, s)?)));
         self.leaving = leaving.filter(|(_, c)| self.part_of(c) < 1.0);
         if let Some(l) = base.filter(|_| self.th.marker.side != "none") {
             let mut all = Vec::new();
             self.walkers(self.layer_of(self.last).filter(|x| *x >= l).unwrap_or(l), None, &mut all);
+            self.out.push(up);
             for (d, tint) in all {
                 self.sprite(&d, d.at, tint, None);
             }
+            self.out.pop();
         }
         self.tipped.clone_from(&tip);
         if let Some((text, mut r)) = tip {
@@ -3476,7 +3719,9 @@ impl Ui {
                 }
                 Rect::new(across(best.0), down(best.1), w, h)
             };
+            self.out.push(up);
             self.float(node, at, 1.0);
+            self.out.pop();
         }
         let mut y = self.m.px(20.0);
         for (text, since, until) in self.notes.iter().map(|n| (n.text.clone(), n.since, n.until)).collect::<Vec<_>>() {
@@ -3505,7 +3750,7 @@ impl Ui {
                     Mode::Touch => false,
                 };
                 if s.used && own && !s.finger {
-                    let (x, y) = s.pointer;
+                    let (x, y) = (s.pointer.0, s.pointer.1 - self.lift);
                     let pic = self.art.sign(Sign::Pointer, d);
                     let tint = if self.several() { self.th.seats[seat] } else { WHITE };
                     self.out.picture(pic, Rect::new(x - d * 0.15, y - d * 0.09, d, d), 0.0, tint);
@@ -3651,6 +3896,7 @@ fn group_id(t: &Tree, i: usize) -> Id {
 
 /// On a step, inside the limits.
 fn slid(v: f32, from: f32, to: f32, step: f32) -> f32 {
+    let step = parts::stride(v, from, to, step);
     let v = if step > 0.0 { from + ((v - from) / step).round() * step } else { v };
     v.clamp(from.min(to), to.max(from))
 }

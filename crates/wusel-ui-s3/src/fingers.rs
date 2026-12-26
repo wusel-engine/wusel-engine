@@ -32,7 +32,7 @@ fn found(symbol: Symbol) -> Option<Found> {
         // (the stone is blue)
         Symbol::Hand => (PictureRef::gui(3, 194), rect(5, 2, 21, 25), |[r, _, b]| r > b.saturating_add(12)),
         Symbol::Attack => (PictureRef::gui(3, 116), rect(8, 7, 25, 24), |c| c.iter().any(|v| *v > 78)),
-        Symbol::Minute | Symbol::Zoom | Symbol::Box | Symbol::Signals | Symbol::Look | Symbol::Help => return None,
+        Symbol::Minute | Symbol::Zoom | Symbol::Box | Symbol::Signals | Symbol::Look | Symbol::Help | Symbol::Chat => return None,
     })
 }
 

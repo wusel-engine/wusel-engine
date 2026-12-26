@@ -54,7 +54,7 @@ impl Menu {
     }
 
     /// (Not in the line itself: a narrow list leaves out what stands beside a name if it is too long.)
-    fn account_since(&self, since: &str) -> String {
+    pub(super) fn account_since(&self, since: &str) -> String {
         if since.is_empty() { String::new() } else { self.tw("account-since", &[("month", since)]) }
     }
 
@@ -74,7 +74,7 @@ impl Menu {
         self.kept("room-list", l, || {
             let make = |r: &Room| {
                 let item = Item {
-                    badge: r.games.first().map_or("", |g| badge(tag(*g))).into(),
+                    badge: r.games.first().map_or("", |g| self.badge_of(tag(*g))).into(),
                     note: self.room_note(r).into(),
                     ..Item::new(self.id(&format!("room:{}", r.id)), &r.name)
                 };
@@ -142,7 +142,7 @@ impl Menu {
     pub(crate) fn online(&self) -> Page {
         let (o, can, net) = (&self.at.online, &self.world.can, &self.world.online);
         let friends = o.tab == 1 && can.friends;
-        let mut p = Page::new("online", "online", &self.t("online"));
+        let mut p = Page::new("online", "online", &self.t(if self.world.only.is_some() { "original-multi" } else { "online" }));
         if can.friends {
             let names = vec![self.t("tab-rooms"), self.t("friends")];
             p = p.with("tabs", Body::Pick(Pick { tabs: true, ..self.pick("tab", "", names, friends as usize) }));
@@ -179,7 +179,7 @@ impl Menu {
                     act.push(self.small("decline", "withdraw", Some(Sign::Cross)));
                 }
             }
-            p = p.with("code", self.search("code", &o.friend, "friend-hint"));
+            p = p.with("code", self.search("code", &o.friend, "friend-hint")).code(self.id("code"));
             if !o.friend.trim().is_empty() {
                 act.push(self.small("add-friend", "add-friend", Some(Sign::Plus)));
             }
@@ -208,7 +208,7 @@ impl Menu {
                 }
             }
             if can.code || can.lan {
-                p = p.with("code", self.search("code", &o.code, if can.code { "code-hint" } else { "address-hint" }));
+                p = p.with("code", self.search("code", &o.code, if can.code { "code-hint" } else { "address-hint" })).code(self.id("code"));
             }
         }
         if !act.is_empty() {
@@ -224,6 +224,7 @@ impl Menu {
         if can.ranked {
             more.push(self.small("ranked", "ranked", Some(Sign::Star)));
         }
+        more.extend(self.offer());
         if let (Some(c), true) = (&net.friend_code, friends) {
             more.push(named(self.small("copy-friend", "copy-friend", None), &self.tw("friend-code", &[("code", c)])));
         }
@@ -317,7 +318,7 @@ impl Menu {
                 // the next one; a new one with a name or the code of another machine
                 let input = (String::new(), self.t("account-hint"), 40);
                 let text = self.tw("account-text", &[("names", &a.names.join(", "))]);
-                let q = Question { text, input: Some(input), ..self.question("account", "", &["cancel", "account-new", "account-link"]) };
+                let q = Question { text, input: Some(input), code: true, ..self.question("account", "", &["cancel", "account-new", "account-link"]) };
                 if a.names.len() > 1 {
                     let next = (a.at + 1) % a.names.len();
                     self.out(Out::Account(next));
@@ -327,7 +328,7 @@ impl Menu {
             }
             (What::More, "account") => {
                 let input = (String::new(), self.t("account-hint"), 40);
-                let q = Question { input: Some(input), ..self.question("account", "account-help", &["cancel", "account-new", "account-link"]) };
+                let q = Question { input: Some(input), code: true, ..self.question("account", "account-help", &["cancel", "account-new", "account-link"]) };
                 self.over(ui, None, Place::Center, Over::Ask(q, Then::Account));
             }
             (What::Press, "join" | "watch" | "accept" | "decline" | "remove") => self.with_chosen(ui, name),

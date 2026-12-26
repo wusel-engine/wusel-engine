@@ -60,6 +60,9 @@ pub fn decide_style(plan: &mut Plan, set: &mut Values, seed: u64) {
         let mut random = Random::new(hash(seed, "original"));
         let list: &[(&str, usize)] = match plan.game() {
             Game::S2 => &[("continent", 30), ("lakes", 20), ("pangaea", 15), ("valleys", 15), ("islands", 10), ("archipelago", 5), ("rivers", 5)],
+            // its own worlds have small seas everywhere
+            Game::S1 => &[("lakes", 60), ("pangaea", 20), ("inland_sea", 10), ("continent", 10)],
+            Game::Widelands => &[("continent", 25), ("lakes", 20), ("islands", 15), ("archipelago", 10), ("valleys", 10), ("rivers", 10), ("inland_sea", 10)],
             Game::S3 => &[("continent", 45), ("shared_islands", 10), ("islands", 10), ("fjords", 15), ("lakes", 10), ("inland_sea", 10)],
             _ => &[("continent", 30), ("islands", 20), ("shared_islands", 10), ("lakes", 15), ("inland_sea", 10), ("fjords", 5), ("pangaea", 10)],
         };

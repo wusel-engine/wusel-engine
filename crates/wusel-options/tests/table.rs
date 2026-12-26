@@ -1,7 +1,7 @@
 //! The table: complete, and what it promises holds for every option.
 
 use std::collections::BTreeSet;
-use wusel_options::{BUILTIN, CATEGORIES, Category, Game, Kind, OPTIONS, Preset, Scope, VANILLA, find, list, search, value_in};
+use wusel_options::{BUILTIN, CATEGORIES, Category, GENERAL, GROUPS, Game, Kind, MATCH, OPTIONS, Preset, Scope, TOGETHER, TOPICS, VANILLA, find, list, search, value_in};
 
 #[test]
 fn keys_and_values() {
@@ -14,8 +14,9 @@ fn keys_and_values() {
         assert_eq!(o.scope == Scope::Global, o.cat == Category::General, "{}", o.key);
         assert!(!o.games.is_empty(), "{}: for which games?", o.key);
         if o.in_presets() {
-            // (what the original shows as well, and can be switched off here)
-            let original = i32::from(o.key == "site_houses");
+            // (what the original shows as well and can be switched off here, and the key for
+            // the full screen, which is the same everywhere)
+            let original = i32::from(matches!(o.key, "site_houses" | "fullscreen_key"));
             assert_eq!(o.presets[VANILLA], original, "{} in Vanilla", o.key);
             for v in o.presets {
                 assert_eq!(o.clean(v), v, "{}", o.key);
@@ -85,6 +86,7 @@ fn shared_or_personal() {
         "archers_retreat",
         "leader_for_all",
         "signs_stay",
+        "sign_room",
         "cheats",
         "blow_counts",
         "trade_both_ways",
@@ -140,8 +142,11 @@ fn shared_or_personal() {
     let local = [
         "menu",
         "menus_tidy",
+        "menus_drawn",
         // only what is proposed to the host: the match has "peace_time"
         "random_peace",
+        // the same with the goods at the start
+        "usual_goods",
         "menu_match",
         "menu_hour",
         "resizable_window",
@@ -154,17 +159,24 @@ fn shared_or_personal() {
         "soft_fog",
         "match_settings",
         "chains_button",
+        "help_button",
+        "explain_beside",
+        "report_button",
         "touch_buttons",
         "replays",
         "repeat_build",
         "map_search",
         "destination_list",
         "save_name",
+        "save_page",
         "vehicle_details",
         "keys",
         "wasd_scroll",
         "game_speed",
+        // only for whoever plays alone; it is told to nobody as a match won
+        "turn_back",
         "after_match",
+        "leave_asks",
         "cheats_ask",
         "split_screen",
         "frame_log",
@@ -193,6 +205,7 @@ fn shared_or_personal() {
         "smooth_pixels",
         "sharpen",
         "free_zoom",
+        "zoom_to_pointer",
         "window_comfort",
         "quick_orders",
         "road_preview",
@@ -203,6 +216,7 @@ fn shared_or_personal() {
         // F7 shows it to anybody
         "clock",
         "counters",
+        "side_block",
         "to_the_edges",
         "message_list",
         "chat_see_through",
@@ -214,10 +228,12 @@ fn shared_or_personal() {
         "ranges",
         // the original shows it to anybody who sets it
         "work_area",
+        "healer_area",
         // the message about it leads there
         "attack_marks",
         // allies could tell each other in the chat
         "signals",
+        "pointer",
         "own_pointer",
         "pointer_size",
         // everybody could count this out, or ask for the place without a mark
@@ -228,6 +244,16 @@ fn shared_or_personal() {
         "computer_thoughts",
         "site_houses",
         "placement_preview",
+        "near_work",
+        "map_marks",
+        "panel_map",
+        "panel_size",
+        "large_map",
+        // (who is in the fog stays there)
+        "live_map",
+        "menu_names",
+        "fifty_at_once",
+        "ask_crush",
         "more_keys",
         "workshop_reasons",
         // everybody could count and multiply
@@ -235,10 +261,17 @@ fn shared_or_personal() {
         "explain_refusals",
         "edge_scroll",
         "drag_land",
+        "editor_mouse",
+        "drag_hides_pointer",
+        "map_middle",
+        "side_columns",
+        "message_kinds",
+        "fine_bars",
         "pad_strategy",
         "button_hints",
         "rumble",
         "stereo_effects",
+        "few_equal_sounds",
     ];
     for o in OPTIONS.iter().filter(|o| o.in_presets()) {
         let want = if matches!(o.cat, Category::Economy | Category::Military) || rule.contains(&o.key) {
@@ -256,9 +289,9 @@ fn shared_or_personal() {
 /// codes of presets carry all their values.)
 #[test]
 fn nothing_released_changes() {
-    let released = "resizable_window 0 1 1|fullscreen_key 0 1 1|hd_graphics 0 0 2 off small full|hd_ground 0 0 1 off map lava snow\
+    let released = "resizable_window 0 1 1|fullscreen_key 1 1 1|hd_graphics 0 2 2 off small full|hd_ground 0 0 1 off map lava snow\
         |touch_buttons 0 1 1|replays 0 0 1|repeat_build 0 1 1 off shift always|map_search 0 1 1|transport_plus 0 1 1\
-        |settler_limit 0 3 3 original double quadruple none|big_selection 0 0 1|game_speed 0 1 1|split_screen 0 0 0|shared_tribes 0 0 1\
+        |settler_limit 0 3 3 original double quadruple none|big_selection 0 1 1|game_speed 0 1 1|split_screen 0 0 0|shared_tribes 0 0 1\
         |coop_campaign 0 0 1|frame_log 0 1 1 off auto on|hd_memory 0 0 0 auto 128 256 512 1024|debug_build_key 0 0 0";
     for line in released.split('|') {
         let mut words = line.split_whitespace();
@@ -319,6 +352,10 @@ fn texts_in_every_language() {
             has(c.key());
             has(&format!("{}-desc", c.key()));
         }
+        for (name, _) in TOGETHER {
+            has(&format!("opt-{name}"));
+            has(&format!("opt-{name}-desc"));
+        }
         for b in BUILTIN {
             has(&format!("preset-{b}"));
             has(&format!("preset-{b}-desc"));
@@ -366,7 +403,9 @@ fn search_and_filter() {
     assert!(!keys(search("woodcutter", &[Game::S4], |k| text(&en, k))).contains(&"woodcutter_range"));
     let of = |games: &[Game], cat| list(games, cat).map(|o| o.key).collect::<Vec<_>>();
     assert_eq!(of(&[Game::S4], Some(Category::Economy)), ["stock_targets", "stone_mine", "endless_fish", "all_mines", "ground_stays"]);
-    assert!(of(&[Game::S3], None).contains(&"replays") && !of(&[Game::S3], None).contains(&"hd_graphics"));
+    assert!(of(&[Game::S3], None).contains(&"replays") && !of(&[Game::S3], None).contains(&"hd_ground"));
+    // (the pictures of Settlers IV can be seen in every game)
+    assert!(Game::ALL.iter().all(|g| of(&[*g], None).contains(&"hd_graphics")));
     assert_eq!(of(&[], None).len(), OPTIONS.len());
 }
 
@@ -403,4 +442,37 @@ fn peoples() {
     }
     // (of I, four of II, five of Widelands)
     assert_eq!(options, 10);
+}
+
+/// What the settings show at first is short, there is such an option, and it does something in the game
+/// under whose name it stands.
+#[test]
+fn groups_of_the_settings() {
+    for g in GROUPS {
+        let lines: Vec<&str> = g.first.iter().flat_map(|part| part.1).copied().collect();
+        assert!((1..=14).contains(&lines.len()), "{}: {lines:?}", g.name);
+        let keys: Vec<&str> = g.keys().chain(g.more.iter().copied()).collect();
+        for (n, key) in keys.iter().enumerate() {
+            let o = find(key).unwrap_or_else(|| panic!("{}: no option {key}", g.name));
+            assert!(!keys[..n].contains(key), "{}: {key} twice", g.name);
+            match g.name {
+                GENERAL => assert_eq!(o.games.len(), Game::ALL.len(), "{key} is not for all games"),
+                MATCH => {}
+                game => assert!(o.games.contains(&Game::from_name(game).unwrap()), "{key} does nothing in {game}"),
+            }
+            let of_match = GROUPS.iter().any(|m| m.name == MATCH && m.name != g.name && (m.more.contains(key) || m.keys().any(|k| k == *key)));
+            assert!(!of_match, "{key} is a rule of a match");
+        }
+    }
+    let names: Vec<&str> = GROUPS.iter().map(|g| g.name).collect();
+    let games = Game::ALL.iter().map(|g| g.name());
+    assert_eq!(names, std::iter::once(GENERAL).chain(games).chain([MATCH]).collect::<Vec<_>>());
+    // one line can only set what has the same values in the same games
+    for (name, all) in TOGETHER {
+        let all: Vec<_> = all.iter().map(|key| find(key).unwrap()).collect();
+        assert!(find(name).is_none() && all.windows(2).all(|w| w[0].kind == w[1].kind && w[0].games == w[1].games), "{name}");
+    }
+    for (name, of) in TOPICS {
+        assert!(of.iter().enumerate().all(|(n, key)| find(key).is_some() && !of[..n].contains(key)), "{name}: {of:?}");
+    }
 }

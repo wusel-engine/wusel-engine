@@ -2,10 +2,12 @@
 
 //! What is chosen on each page, and the pieces several pages use.
 
+mod book;
 mod campaigns;
-mod chains;
+pub(crate) mod chains;
 mod computers;
 mod copies;
+mod edition;
 mod editor;
 mod everybody;
 mod files;
@@ -13,11 +15,14 @@ mod first_day;
 mod games;
 pub(crate) mod free;
 mod generator;
+mod help;
 pub(crate) mod key;
 pub(crate) mod library;
 pub(crate) mod maps;
 mod minds;
+mod modes;
 mod numbers;
+pub(crate) mod offer;
 mod online;
 mod options;
 mod people;
@@ -27,12 +32,14 @@ mod presets;
 mod release;
 mod rest;
 mod saves;
+pub(crate) mod saving;
 mod setup;
 mod sheets;
 pub(crate) mod shelf;
 mod sources;
 mod start;
 mod repeat;
+pub(crate) mod report;
 mod starts;
 
 use crate::{
@@ -53,12 +60,21 @@ pub struct Pages {
     pub leaving: bool,
     /// Machines whose people are not shown one by one.
     pub folded: std::collections::BTreeSet<u32>,
+    /// This is the first time that the program runs.
+    pub newcomer: bool,
     /// The start page of an original game shows what one can play alone.
     pub single: bool,
     pub campaigns: List,
     /// Only the campaigns of this add-on are shown; `""`: only those of the game itself.
     pub pack: Option<String>,
+    /// Of the campaigns of a game with add-ons only those of one are shown at a time: its name.
+    /// `None`: that of the campaign played last.
+    pub shelf: Option<String>,
     pub campaign: campaigns::Open,
+    /// The tips of the mission that is open are shown.
+    pub tips: bool,
+    /// Nobody begins to read a briefing aloud by themselves.
+    pub quiet: bool,
     pub free: free::Free,
     pub starts: starts::Starts,
     pub maps: maps::Maps,
@@ -66,10 +82,12 @@ pub struct Pages {
     pub sources: sources::Sources,
     pub setup: setup::At,
     pub copies: copies::At,
+    pub edition: edition::At,
     pub generator: generator::Workshop,
     pub keyed: key::Keyed,
     pub online: online::Online,
     pub saves: List,
+    pub saving: saving::At,
     pub replays: List,
     pub options: options::Options,
     pub preset: shelf::Chooser,
@@ -77,13 +95,17 @@ pub struct Pages {
     pub plans: plans::Plans,
     pub numbers: numbers::Shown,
     pub chains: chains::Shown,
+    pub help: help::Shown,
+    pub book: book::Shown,
     pub controls: options::Controls,
     /// What goes when everything is to be as on the first day.
     pub first_day: std::collections::BTreeSet<String>,
     /// The game that is shown, `folder:s2`; empty: all of them.
     pub files: String,
     pub minds: List,
+    pub modes: List,
     pub players: List,
+    pub report: report::Writing,
     pub editor: editor::Editor,
     pub honours: List,
     pub credits: List,
@@ -108,9 +130,9 @@ pub struct List {
     pub seen: String,
 }
 
-const ROWS: [&str; 25] = [
+const ROWS: [&str; 28] = [
     "campaign:", "mission:", "map:", "item:", "room:", "friend:", "request:", "save:", "replay:", "preset:", "credit:",
-    "honour:", "recent:", "subject:", "folder:", "mind:", "news:", "source:", "copy:", "part:", "found:", "house:", "thing:", "plan:", "player:",
+    "honour:", "recent:", "subject:", "folder:", "mind:", "mode:", "news:", "source:", "copy:", "part:", "found:", "house:", "thing:", "look:", "plan:", "player:", "book:",
 ];
 
 pub const TAGS: [&str; 5] = ["s1", "s2", "s3", "s4", "wl"];
@@ -130,14 +152,18 @@ impl Pages {
             "online" if self.online.tab == 1 => &mut self.online.friends,
             "online" => &mut self.online.rooms,
             "saves" => &mut self.saves,
+            "saving" => &mut self.saving.list,
             "replays" => &mut self.replays,
             "preset" => &mut self.preset.list,
             "presets" => &mut self.presets.list,
             "minds" => &mut self.minds,
+            "modes" => &mut self.modes,
             "plans" => &mut self.plans.list,
             "players" => &mut self.players,
             "numbers" => &mut self.numbers.list,
             "chains" => &mut self.chains.list,
+            "help" => &mut self.help.list,
+            "book" => &mut self.book.list,
             "editor" => &mut self.editor.recent,
             "honours" => &mut self.honours,
             "credits" => &mut self.credits,
@@ -157,6 +183,20 @@ impl Menu {
         }
         l.seen = row.into();
         true
+    }
+
+    /// With a controller what somebody is at is what they mean. Whoever points is only on their way:
+    /// nothing changes before they choose something. `rows`: how the names of the rows begin.
+    pub(crate) fn look_by_steps(&mut self, kind: &str, points: bool, rows: &[&str], name: &str) -> bool {
+        if points {
+            return false;
+        }
+        let Some(l) = self.at.list(kind) else { return false };
+        if !rows.iter().any(|r| name.starts_with(r)) && !l.seen.is_empty() {
+            l.chosen = std::mem::take(&mut l.seen);
+            return false;
+        }
+        self.look(kind, name)
     }
 
     /// Choose a row by going there. True if another one was chosen before.
@@ -284,6 +324,21 @@ impl Menu {
 
     pub(crate) fn badges(games: &[GameId]) -> String {
         games.iter().map(|g| badge(crate::world::tag(*g))).collect::<Vec<_>>().join(" ")
+    }
+
+    /// The game's sign in a list, or nothing in the menu of that game alone, where it would stand on
+    /// every line.
+    pub(crate) fn badge_of(&self, name: &str) -> &'static str {
+        let sign = badge(name);
+        if self.world.alone().is_some_and(|g| badge(tag(g)) == sign) { "" } else { sign }
+    }
+
+    /// The same for something with parts of several games.
+    pub(crate) fn badges_of(&self, games: &[GameId]) -> String {
+        match games {
+            [one] => self.badge_of(tag(*one)).into(),
+            _ => Menu::badges(games),
+        }
     }
 
     pub(crate) fn size(&self, w: u32, h: u32) -> String {

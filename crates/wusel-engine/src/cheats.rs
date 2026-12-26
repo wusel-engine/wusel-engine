@@ -36,9 +36,12 @@ impl Scene {
         !self.session.is_replay() && self.session.running().cheats().on(self.own_player())
     }
 
-    /// For achievements: a match that is played from its beginning, and without cheats.
+    /// For achievements: a match that is played from its beginning, without cheats and without a script
+    /// that could give anything to anybody.
     pub fn counts(&self) -> bool {
-        !self.session.is_replay() && !self.session.is_again() && self.looked.is_none() && !self.session.running().cheats().used()
+        let m = self.session.running();
+        let counts = !self.session.is_replay() && !self.session.is_back() && !self.session.is_again();
+        counts && self.looked.is_none() && !m.cheats().used() && m.scripts().is_none()
     }
 
     /// The keys that the original has while its cheats are on. True: it was one.

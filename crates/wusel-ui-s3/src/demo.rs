@@ -37,6 +37,7 @@ pub struct Demo {
     pub end: Option<End>,
     /// What the bar over the land counts, if there is one.
     pub counted: Option<Vec<Counted>>,
+    pub asked: Option<Asked>,
     /// The small map is drawn once.
     map: RefCell<Option<(MapShow, Arc<Picture>)>>,
 }
@@ -64,6 +65,7 @@ pub fn scenes() -> Vec<(&'static str, Page, &'static str)> {
         ("output", Page::Output, "nothing"),
         ("crush", Page::Crush, "castle"),
         ("message", Page::Message, "nothing"),
+        ("asked", Page::Asked, "question"),
         ("players", Page::Players, "nothing"),
         ("system", Page::System, "nothing"),
         ("quit", Page::Quit, "nothing"),
@@ -82,6 +84,11 @@ const fn k(b: Building) -> House {
 }
 
 impl Demo {
+    /// The machines of the Amazons and the Vikings make do without.
+    fn needs_ammo(&self) -> bool {
+        self.people != People::Amazon && self.guest != Some(Guest::Viking)
+    }
+
     /// A match with `count` players, one of them this one.
     pub fn new(people: People, count: u8) -> Self {
         Self::of(people, None, count)
@@ -165,6 +172,7 @@ impl Demo {
             settings: Settings { effects: 70, music: 40, messages: 3, scroll_speed: 50, edge_scroll: true, hears: Hearers::Marked },
             end: None,
             counted: None,
+            asked: None,
             map: RefCell::new(None),
         }
     }
@@ -222,12 +230,12 @@ impl Demo {
             "tower" => {
                 let places = [taken(S::SwordsmanL2, 1), vec![Place::Called, Place::Empty]].concat();
                 let bowmen = vec![Place::Taken(S::BowmanL1), Place::Empty];
-                self.house(k(Tower), Inside::Soldiers(Garrison { bowmen, infantry: places, count: [2, 1, 0] }), &[])
+                self.house(k(Tower), Inside::Soldiers(Garrison { bowmen, infantry: places, count: [2, 1, 0], near: [10, 2, 0] }), &[])
             }
             "castle" => {
                 let bowmen = [taken(S::BowmanL1, 3), vec![Place::Called, Place::Empty]].concat();
                 let infantry = [taken(S::SwordsmanL3, 3), taken(S::PikemanL1, 2), vec![Place::Empty; 3]].concat();
-                self.house(k(Castle), Inside::Soldiers(Garrison { bowmen, infantry, count: [3, 4, 2] }), &[])
+                self.house(k(Castle), Inside::Soldiers(Garrison { bowmen, infantry, count: [3, 4, 2], near: [0, 7, 12] }), &[])
             }
             "store" => self.house(k(Stock), Inside::Store { takes: self.stored.clone() }, &[]),
             "market" | "landing" => {
@@ -242,7 +250,7 @@ impl Demo {
             }
             "hall" => {
                 let goods = [(Good::Plank, 2), (Good::Iron, 1), (Good::Coal, 1)];
-                self.house(House(Building::MachineHall), Inside::Machines { machine: true, ammo: false }, &goods)
+                self.house(House(Building::MachineHall), Inside::Machines { machine: true, ammo: self.needs_ammo().then_some(false) }, &goods)
             }
             "soldiers" => picked(&[
                 (S::SwordsmanL1, 12, 2),
@@ -258,12 +266,22 @@ impl Demo {
             "specialists" => picked(&[(S::Pioneer, 20, 0), (S::Geologist, 5, 0), (S::Thief, 2, 0)]),
             "mixed" => picked(&[(S::SwordsmanL1, 12, 2), (S::BowmanL1, 7, 0), (S::Mage, 1, 0), (S::Pioneer, 4, 0)]),
             "priests" => picked(&[(S::Mage, 3, 0)]),
-            "machines" => Selection::Machines { count: 3, ammo: 11 },
+            "machines" => Selection::Machines { count: 3, ammo: Some(11) },
             "ferry" | "trader" => {
                 let trade = what == "trader";
                 let people = if trade { vec![] } else { vec![(S::SwordsmanL1, 20), (S::Pioneer, 10), (S::BowmanL2, 6)] };
                 let goods = if trade { vec![(Good::Plank, 8), (Good::Stone, 8), (Good::Hammer, 1), (Good::Blade, 2), (Good::Saw, 1)] } else { vec![] };
                 Selection::Ship(Box::new(ShipInfo { id: 9, trade, people, goods, can_unload: true }))
+            }
+            "question" => {
+                self.asked = Some(Asked {
+                    id: 1,
+                    who: "Livia".into(),
+                    text: "The bridge is open. Shall the merchants of the north come into your land, or do the guards send them away?".into(),
+                    answers: ["Let them in", "Send them away", "Ask them for a toll of ten coins first"].map(String::from).into(),
+                    left: Some(83),
+                });
+                Selection::Nothing
             }
             _ => Selection::Nothing,
         };
@@ -317,7 +335,7 @@ impl Demo {
             Action::Make { product, on, .. } => match self.info().map(|h| &mut h.inside) {
                 Some(Inside::Shipyard(y)) => y.making = on.then_some(*product),
                 Some(Inside::Machines { machine, .. }) if *product == Product::Machine => *machine = *on,
-                Some(Inside::Machines { ammo, .. }) => *ammo = *on,
+                Some(Inside::Machines { ammo, .. }) => *ammo = Some(*on),
                 _ => {}
             },
             Action::Promote(arm) => self.army.promoting = Some(*arm),
@@ -434,6 +452,10 @@ impl Game for Demo {
 
     fn status(&self) -> Status {
         self.status
+    }
+
+    fn asked(&self) -> Option<Asked> {
+        self.asked.clone()
     }
 
     fn counters(&self) -> Option<Vec<Counter>> {

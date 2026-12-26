@@ -1,6 +1,6 @@
-//! The page of what is selected on the map. JSettlers' pages for settlers and
-//! ships are its own invention; the original's arrangement is not known, so
-//! these follow its other pages.
+//! The page of what is selected on the map. That of soldiers is arranged as in
+//! the running original; JSettlers' pages for settlers and ships are its own
+//! invention, and these follow the original's other pages.
 
 use super::{Ctx, goods::counted, house, people};
 use crate::{
@@ -36,6 +36,50 @@ fn icons(cx: &Ctx, s: &mut Sheet, y: i32, all: &[(Settler, u32)]) {
     }
 }
 
+/// The original's page for soldiers and specialists, as long as all soldiers of an arm have the
+/// same rank: three arms above, below them the specialists, and the machine. Who is not among the
+/// selected is dark there.
+fn army(cx: &Ctx, all: &[Picked]) -> Option<Sheet> {
+    // Where the lines are, from the last one upwards.
+    const ROWS: [i32; 3] = [260, 240, 222];
+    let count = |kind| all.iter().filter(|p| p.kind == kind).map(|p| p.count).sum::<u32>();
+    let mut s = Sheet::new(cx.filled(246, cx.game.army().offensive.into()));
+    let mut icon = |x, y, kind: Settler, n: u32| {
+        let g = s.group(x, y, 32, 63);
+        let pic = cx.settler_pic(kind, cx.game.people());
+        if n == 0 {
+            g.add(crate::item::button(rect(0, 0, 32, 48), pic, "", Act::Nothing).off_if(true));
+        } else {
+            g.add(Item::new(rect(0, 0, 32, 48), Kind::Pic { pic }));
+            g.add(text(rect(-2, 49, 36, 14), n.to_string()));
+        }
+    };
+    for (i, arm) in Arm::ALL.into_iter().enumerate() {
+        let mut levels = [2, 1, 0].into_iter().map(|l| arm.soldier(l)).filter(|k| count(*k) > 0);
+        let kind = levels.next().unwrap_or(arm.soldier(cx.game.army().levels[i].into()));
+        if levels.next().is_some() {
+            return None;
+        }
+        icon(2 + 52 * i as i32, 31, kind, count(kind));
+    }
+    for (i, kind) in [Settler::Geologist, Settler::Pioneer, Settler::Thief, Settler::Mage].into_iter().enumerate() {
+        icon(2 + 40 * i as i32, 103, kind, count(kind));
+    }
+    let ([machine, _], _) = machine(cx.game.people());
+    let pic = cx.machine_pic(machine.normal, cx.game.people(), cx.game.guest());
+    s.group(6, 174, 48, 48).add(crate::item::button(rect(0, 0, 48, 48), pic, "", Act::Nothing).off_if(true));
+    // Only words, the last ones at the bottom.
+    let lines: Vec<_> = work(all).0.into_iter().filter(|w| !w.2).rev().collect();
+    if lines.len() > ROWS.len() {
+        return None;
+    }
+    for (y, (label, action, _)) in ROWS.into_iter().zip(lines) {
+        let line = words(rect(0, 0, 157, 18), cx.t(label), Act::Game(action)).plain();
+        s.group(0, y, 157, 18).add(line);
+    }
+    Some(s)
+}
+
 /// Wide buttons from the bottom of the page upwards.
 fn tasks(cx: &Ctx, s: &mut Sheet, all: Vec<(u16, Action, bool)>) {
     let step = if all.len() > 2 { 27 } else { 36 };
@@ -48,15 +92,11 @@ fn tasks(cx: &Ctx, s: &mut Sheet, all: Vec<(u16, Action, bool)>) {
     }
 }
 
-fn settlers(cx: &Ctx, all: &[Picked]) -> Sheet {
+/// What the selected can be told to do, and whether there are soldiers among them.
+fn work(all: &[Picked]) -> (Vec<(u16, Action, bool)>, bool) {
     let has = |f: &dyn Fn(Settler) -> bool| all.iter().any(|p| f(p.kind));
     let soldiers = has(&|k| Arm::of(k).is_some());
-    let special = [Settler::Pioneer, Settler::Geologist, Settler::Thief];
-    let name = if soldiers { 242 } else if has(&|k| special.contains(&k)) { 248 } else { 238 };
-    let mut s = Sheet::new(cx.t(name));
-    let counts: Vec<_> = all.iter().map(|p| (p.kind, p.count)).collect();
-    // Twelve kinds fit; there are nine kinds of soldiers.
-    icons(cx, &mut s, 24, &counts[..counts.len().min(12)]);
+    let special = SPECIAL;
     let mut work = Vec::new();
     for (kind, label, task) in [(special[0], 281, Task::TakeLand), (special[1], 282, Task::FindResources), (special[2], 369, Task::StealGoods)] {
         if has(&|k| k == kind) {
@@ -69,25 +109,41 @@ fn settlers(cx: &Ctx, all: &[Picked]) -> Sheet {
         work.push((182, Action::SelectWounded, !(wounded && whole)));
         work.push((283, Action::Do(Task::HoldPosition), false));
     }
+    (work, soldiers)
+}
+
+const SPECIAL: [Settler; 3] = [Settler::Pioneer, Settler::Geologist, Settler::Thief];
+
+fn settlers(cx: &Ctx, all: &[Picked]) -> Sheet {
+    let (mut work, soldiers) = work(all);
+    if soldiers && !cx.small
+        && let Some(s) = army(cx, all)
+    {
+        return s;
+    }
+    let special = all.iter().any(|p| SPECIAL.contains(&p.kind));
+    let mut s = Sheet::new(cx.t(if soldiers { 242 } else if special { 248 } else { 238 }));
+    let counts: Vec<_> = all.iter().map(|p| (p.kind, p.count)).collect();
+    // Twelve kinds fit; there are nine kinds of soldiers.
+    icons(cx, &mut s, 24, &counts[..counts.len().min(12)]);
     // With all kinds of icons there is room for three.
     work.truncate(if counts.len() > 8 { 2 } else { 5 });
     tasks(cx, &mut s, work);
     s
 }
 
-fn machines(cx: &Ctx, count: u32, ammo: u32) -> Sheet {
+fn machines(cx: &Ctx, count: u32, ammo: Option<u32>) -> Sheet {
     let mut s = Sheet::new(cx.t(242));
     let (people, guest) = (cx.game.people(), cx.game.guest());
     let ([machine, ammunition], _) = machine(people);
     let g = s.group(20, 40, 117, 60);
-    let loads = guest.is_none_or(|g| g.has_ammunition());
     let mut one = |x, pic, n: u32| {
         g.add(Item::new(rect(x, 0, 48, 32), Kind::Pic { pic }));
         g.add(text(rect(x, 34, 48, 16), n.to_string()));
     };
-    one(if loads { 0 } else { 34 }, cx.machine_pic(machine.normal, people, guest), count);
+    one(if ammo.is_some() { 0 } else { 34 }, cx.machine_pic(machine.normal, people, guest), count);
     let mut all = vec![(283, Action::Do(Task::HoldPosition), false)];
-    if loads {
+    if let Some(ammo) = ammo {
         one(65, cx.ammunition_pic(ammunition, people, guest, false), ammo);
         all.insert(0, (280, Action::Do(Task::CollectAmmunition), false));
     }

@@ -5,7 +5,10 @@
 use super::List;
 use crate::{menu::Menu, out::Out, words::plain, world::*};
 use wusel_catalog::Land;
-use wusel_match::GameId;
+use wusel_match::{
+    GameId,
+    repeat::{gigabytes, longest_sides, memory_here, memory_of},
+};
 use wusel_ui::{
     node::Sign,
     page::*,
@@ -30,9 +33,12 @@ impl Default for Editor {
 
 /// Smallest and largest side, and the steps between them.
 fn sides(g: GameId) -> (u32, u32, u32) {
+    let (_, longest) = longest_sides(g);
     match g {
-        GameId::S4 | GameId::S3 => (128, 1024, 64),
-        _ => (32, 512, 16),
+        GameId::S4 | GameId::S3 => (128, longest, 64),
+        // (the game itself has no smaller ones)
+        GameId::Wl => (64, longest, 16),
+        _ => (32, longest, 16),
     }
 }
 
@@ -44,11 +50,14 @@ fn is_square(g: GameId) -> bool {
 /// As in `Land::ALL`. Names for ever: they are in `Out::NewMap`.
 const GROUNDS: [&str; 6] = ["green", "desert", "winter", "swamp", "wasteland", "dark"];
 
-/// What a whole map of the game can be made of, by number: in Settlers II
-/// nobody can walk on a swamp, and only Settlers IV has a Dark Tribe's land.
+/// What a whole map of the game can be made of, by number: in Settlers II and Widelands
+/// nobody can walk on a swamp, and only Settlers IV has a Dark Tribe's land. In Settlers I
+/// people build on grass and nowhere else.
 fn grounds(g: GameId) -> Vec<usize> {
     let has = |name: &str| match name {
-        "swamp" => g != GameId::S2,
+        "green" => true,
+        _ if g == GameId::S1 => false,
+        "swamp" => !matches!(g, GameId::S2 | GameId::Wl),
         "dark" => g == GameId::S4,
         _ => true,
     };
@@ -58,7 +67,7 @@ fn grounds(g: GameId) -> Vec<usize> {
 impl Menu {
     /// Games the editor can make maps for here.
     fn editor_games(&self) -> Vec<GameId> {
-        self.own_first(self.world.have().into_iter().filter(|g| *g != GameId::S1))
+        self.own_first(self.world.have())
     }
 
     /// What was chosen for a new map, to keep it.
@@ -127,7 +136,12 @@ impl Menu {
         };
         let (from, to, step) = sides(game);
         let side = |v: u32| Value::Slider { v: v.clamp(from, to) as f32, from: from as f32, to: to as f32, step: step as f32, unit: " ".into() };
-        let entry = |name: &str, v: Value| Entry::new(self.id(name), &self.t(name), &self.known(&format!("{name}-help"), &[]).unwrap_or_default(), v);
+        let high = if is_square(game) { ed.size.0 } else { ed.size.1 };
+        let memory = self.memory_of_land(game, (ed.size.0.clamp(from, to), high.clamp(from, to)));
+        let entry = |name: &str, v: Value| {
+            let help = if matches!(name, "new-size" | "new-width" | "new-height") { memory.clone() } else { None };
+            Entry::new(self.id(name), &self.t(name), &help.or_else(|| self.known(&format!("{name}-help"), &[])).unwrap_or_default(), v)
+        };
         let names = games.iter().map(|g| self.t(&format!("game-{}", tag(*g))).into()).collect();
         let grounds = grounds(game);
         let ground_names = grounds.iter().map(|n| self.cat(&Land::ALL[*n].text()).into()).collect();
@@ -138,16 +152,29 @@ impl Menu {
             entry("new-players", Value::Slider { v: ed.players as f32, from: 1.0, to: most_players(game) as f32, step: 1.0, unit: " ".into() }),
             entry("new-ground", Value::Choice { names: ground_names, at: grounds.iter().position(|n| *n == ed.ground).unwrap_or(0) }),
         ];
+        if grounds.len() < 2 {
+            entries.pop();
+        }
         if is_square(game) {
             entries.remove(2);
         }
-        let mut act = vec![self.main("create", "create", Some(Sign::Check))];
-        if has_sketches(game) {
-            act.push(self.small("sketch", "sketch", Some(Sign::Brush)));
-        }
+        let act = vec![self.main("create", "create", Some(Sign::Check)), self.small("sketch", "sketch", Some(Sign::Brush))];
         p.with("main", Body::Options(entries.into()))
             .with("act", Body::Items(Items::new("new-map-act", act)))
             .with("help", Body::Explain(2))
+    }
+
+    /// For land larger than the originals knew: what a match on it takes, and what is there.
+    pub(crate) fn memory_of_land(&self, game: GameId, size: (u32, u32)) -> Option<String> {
+        if size.0.max(size.1) <= longest_sides(game).0 {
+            return None;
+        }
+        let (need, have) = (memory_of(game, size), memory_here());
+        let mut text = self.tw("land-memory", &[("need", &gigabytes(need))]);
+        if have > 0 {
+            text = format!("{text} {}", self.tw("land-memory-here", &[("have", &gigabytes(have))]));
+        }
+        Some(text)
     }
 
     pub(crate) fn on_editor(&mut self, ui: &mut Ui, e: &Event, name: &str) {
@@ -179,9 +206,6 @@ impl Menu {
             (What::Press, "generator") => {
                 self.at.generator.for_editor = true;
                 self.open(ui, "generator");
-                if self.at.generator.recipe.game == GameId::S1 {
-                    self.generator_for(self.editor_games().first().copied().unwrap_or_default());
-                }
             }
             (What::Press, _) if name == "open" || name.starts_with("recent:") => {
                 let items = self.recent_items();
@@ -196,11 +220,6 @@ impl Menu {
             _ => _ = self.follow(ui, e, name),
         }
     }
-}
-
-/// Games the generator makes land for.
-fn has_sketches(g: GameId) -> bool {
-    matches!(g, GameId::S2 | GameId::S3 | GameId::S4)
 }
 
 fn most_players(g: GameId) -> u8 {
