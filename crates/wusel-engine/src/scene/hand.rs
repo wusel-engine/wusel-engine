@@ -84,6 +84,8 @@ pub struct Hand {
     pub(super) led: std::collections::HashMap<u32, Pos>,
     /// Houses that are chosen together.
     pub(super) many: super::many::Many,
+    /// What a soldier had to do, for others.
+    pub(super) way: Option<super::ways::Way>,
     /// How to take back what was ordered.
     pub(super) back: super::back::Back,
     /// What a finger has put somewhere to look at it, and where.
@@ -654,6 +656,8 @@ impl Scene {
                 Some(Own::AddGroup(n)) => self.group_key(n, Group::Add),
                 Some(Own::LastPlace) => return done(self.last_place(true)),
                 Some(Own::BuildLike) => return event(self.place_like()),
+                Some(Own::CopyHouse) if self.may_copy_ways() => return done(self.copy_way()),
+                Some(Own::PasteHouse) if self.may_copy_ways() => return done(self.paste_way()),
                 Some(Own::CopyHouse) => return done(self.copy_house()),
                 Some(Own::PasteHouse) => return done(self.paste_house()),
                 Some(Own::TakeBack) => return done(self.turn_orders(false)),

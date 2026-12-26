@@ -240,6 +240,7 @@ fn shared_or_personal() {
         "healer_area",
         "many_houses",
         "take_back",
+        "copy_orders",
         "unit_finder",
         "wounded_share",
         // the message about it leads there

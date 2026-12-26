@@ -409,6 +409,7 @@ pub const OPTIONS: &[Opt] = &[
     local("healer_area", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("many_houses", C::Interface, &[S4], Kind::Switch, [0, 0, 1]),
     local("take_back", C::Interface, &[S4], Kind::Switch, [0, 0, 1]),
+    local("copy_orders", C::Interface, &[S4], Kind::Switch, [0, 0, 0]),
     local("unit_finder", C::Interface, &[S4], Kind::Switch, [0, 0, 1]),
     local("wounded_share", C::Interface, &[S4], amount(Unit::Percent, 50, (5, 95), 5), [0, 0, 0]),
     local("attack_marks", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),

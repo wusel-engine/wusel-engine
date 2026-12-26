@@ -320,6 +320,8 @@ pub struct Rules {
     pub settings: bool,
     pub debug: bool,
     pub houses: bool,
+    /// Soldiers get the orders of others.
+    pub ways: bool,
     pub back: bool,
 }
 
@@ -339,6 +341,7 @@ impl Rules {
             settings: options::may_open_settings(),
             debug: options::on("debug_build_key"),
             houses: options::on("many_houses"),
+            ways: options::on("copy_orders"),
             back: options::on("take_back"),
         }
     }
@@ -369,7 +372,8 @@ impl Rules {
             "match.s4_settings" => !self.settings,
             "match.s4_debug_build" => !self.debug,
             "match.s4_take_back" | "match.s4_give_again" | "match.s4_build_again" => !self.back,
-            "match.s4_build_like" | "match.s4_copy_house" | "match.s4_paste_house" | "match.s4_all_sites" => !self.houses,
+            "match.s4_build_like" | "match.s4_all_sites" => !self.houses,
+            "match.s4_copy_house" | "match.s4_paste_house" => !self.houses && !self.ways,
             _ => false,
         }
     }
@@ -661,6 +665,7 @@ mod tests {
             strategy: on(n, 8),
             chains: on(n, 9),
             houses: on(n, 10),
+            ways: on(n, 9),
             back: on(n, 10),
         };
         (0..2048).map(rules).collect()

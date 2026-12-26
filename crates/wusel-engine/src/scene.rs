@@ -36,6 +36,7 @@ mod marks;
 mod near_work;
 mod preview;
 mod signals;
+mod ways;
 pub(crate) mod stuck;
 pub mod window;
 pub(crate) mod work;
