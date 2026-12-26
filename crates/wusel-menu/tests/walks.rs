@@ -2625,7 +2625,8 @@ fn egyptians_by_their_own_rules() {
     d.wait(0.5);
     let own = d.menu.world.setup.as_ref().unwrap().person(0, 0).and_then(|p| p.place).expect("a place");
     let egyptians = Tribe { game: GameId::S4, number: 5 };
-    let at = listed(d.menu.world.setup.as_ref().unwrap(), own).iter().position(|t| *t == egyptians).expect("Egyptians");
+    // (those of the other games are not offered here)
+    let at = listed(d.menu.world.setup.as_ref().unwrap(), own).iter().filter(|t| t.game == GameId::S4).position(|t| *t == egyptians).expect("Egyptians");
     d.click(&format!("tribe:{own}"));
     d.wait(0.4);
     // (the list begins with chance, and is longer than its window)

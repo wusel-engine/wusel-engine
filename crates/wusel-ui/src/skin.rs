@@ -788,6 +788,15 @@ fn cell(c: &Cell, lines: u16, under: Option<&Under>) -> Node {
     }
 }
 
+/// The note of an item, with the flask before it where something is still being tried out.
+pub fn noted(i: &Item, lines: u16) -> Node {
+    let n = note(&i.note).lines(lines);
+    match i.sign {
+        Some(Sign::Trial) => row(vec![sign(Sign::Trial, 22.0), n]).gap(6.0),
+        _ => n,
+    }
+}
+
 /// A name with the small words that belong below it, if there are any.
 pub fn with_under(name: Node, under: Option<&Under>) -> Node {
     let Some(u) = under else { return name };

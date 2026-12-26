@@ -252,7 +252,7 @@ impl Build<'_> {
         }
         let mut words = vec![head(&i.name).lines(2)];
         if !i.note.is_empty() {
-            words.push(note(&i.note).lines(2));
+            words.push(skin::noted(i, 2));
         }
         names.push(column(words).gap(0.0).wide());
         names.push(sign(Sign::Down, 30.0));

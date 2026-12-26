@@ -62,8 +62,10 @@ fn game(i: &Item, chosen: bool, high: f32, notes: u16) -> Node {
             vec![column(vec![name]).align(Align::Stretch, Align::Center).height(Len::Units(high)).wide()]
         }
     };
-    if notes > 0 && !i.note.is_empty() {
-        kids.push(note(&i.note).lines(notes).centered().wide());
+    if (notes > 1 || notes > 0 && i.sign == Some(Sign::Trial)) && !i.note.is_empty() {
+        let mut n = skin::noted(i, notes);
+        n = if n.kids.is_empty() { n.centered() } else { n.align(Align::Center, Align::Center) };
+        kids.push(n.wide());
     }
     let help = if i.help.is_empty() { &i.note } else { &i.help };
     held(i, press(i.id, column(kids).gap(8.0))).plate(Plate::Card).chosen(chosen).help(help)
@@ -135,7 +137,9 @@ pub fn arrange(page: &Page, room: &Room) -> Node {
         let wide = (room.w - 2.0 * edge).min(theme().page_width);
         let each = (wide + GAP) / columns as f32 - GAP - 2.0 * pad.pad_x;
         // (more lines where they are short)
-        let notes: u16 = if low { 0 } else { 2 + u16::from(each < 260.0) };
+        // (that a game is still being tried out is said in every window)
+        let trial = l.items.iter().any(|i| i.sign == Some(Sign::Trial));
+        let notes: u16 = if low { u16::from(trial) } else { 2 + u16::from(each < 260.0) };
         // what the page has left for the names of the games
         let around = 2.0 * pad.pad_y + 16.0 + line(Role::Label) + f32::from(notes) * line(Role::Note);
         let head = line(Role::Title) + if says { line(Role::Note) * if slim { 2.0 } else { 1.0 } } else { 0.0 };

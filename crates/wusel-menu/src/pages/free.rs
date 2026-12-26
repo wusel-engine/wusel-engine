@@ -1101,12 +1101,13 @@ impl Menu {
             Some((w, h)) if w > 0 => self.size(w.into(), h.into()),
             _ => self.map_here(s).map_or(String::new(), |m| self.size(m.width, m.height)),
         };
+        // (first, for the end is cut off where there is little room)
         let trial = is_on_trial(s.rules());
         let word = if trial { self.t("experimental") } else { String::new() };
         Item {
             pic,
             badge: badge(tag(s.map.game)).into(),
-            note: Menu::line(&[&self.room_line(s), &size, &word]).into(),
+            note: Menu::line(&[&word, &self.room_line(s), &size]).into(),
             sign: trial.then_some(Sign::Trial),
             ..super::named(item, &s.title())
         }

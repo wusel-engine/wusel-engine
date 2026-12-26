@@ -646,7 +646,11 @@ impl<'a> Maker<'a> {
     fn portrait(&self, i: &Item, w: f32) -> Node {
         let room = w - 40.0 - if i.badge.is_empty() { 0.0 } else { 56.0 };
         let mut below = vec![label(&short(&i.name, 28.0, room, 1)).wide()];
-        if !i.note.is_empty() && wide(&i.name, 28.0) + Hand::Told.wide(&i.note, 28.0) + 40.0 < room {
+        if i.sign == Some(Sign::Trial) && !i.note.is_empty() {
+            // (what is still being tried out says so, however long the name is)
+            let i = Item { note: Hand::Told.short(&i.note, 27.0, room - 28.0, 1).into(), ..i.clone() };
+            below = vec![column(vec![below.remove(0), skin::noted(&i, 1)]).gap(0.0).wide()];
+        } else if !i.note.is_empty() && wide(&i.name, 28.0) + Hand::Told.wide(&i.note, 28.0) + 40.0 < room {
             below.push(note(&i.note).right());
         }
         if !i.badge.is_empty() {

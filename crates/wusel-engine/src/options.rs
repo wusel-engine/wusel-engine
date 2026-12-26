@@ -788,6 +788,7 @@ pub fn global_value(o: &Opt, s: &crate::settings::Settings) -> i32 {
         "offer_warpzone" => s.offer_warpzone as i32,
         "join_copies" => s.join_copies as i32,
         "guests" => s.guests as i32,
+        "experimental" => s.experimental as i32,
         _ => 0,
     }
 }
@@ -815,6 +816,7 @@ fn set_global(o: &Opt, v: i32, s: &mut crate::settings::Settings) {
             wusel_match::lends::join(on);
         }
         "guests" => s.guests = on,
+        "experimental" => s.experimental = on,
         _ => {}
     }
 }
@@ -953,6 +955,21 @@ fn summary_of(p: &Preset) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// No switch of this machine is only drawn: what somebody turns on is on, and can be turned off.
+    #[test]
+    fn the_switches_of_the_machine_do_something() {
+        // (these two reach beyond the settings)
+        let elsewhere = ["desktop_entry", "join_copies"];
+        let all = wusel_options::OPTIONS.iter().filter(|o| o.scope == Scope::Global && matches!(o.kind, wusel_options::Kind::Switch) && !elsewhere.contains(&o.key));
+        for o in all {
+            let mut s = crate::settings::Settings::default();
+            for v in [1, 0, 1] {
+                set_global(o, v, &mut s);
+                assert_eq!(global_value(o, &s), v, "{}", o.key);
+            }
+        }
+    }
 
     /// The button of the side panel goes through all that can be seen, once each.
     #[test]
