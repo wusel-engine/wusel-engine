@@ -730,8 +730,10 @@ pub fn people_with(p: &People, first: &dyn Fn(&Person) -> Option<Node>) -> Node 
             if let Some(n) = own.take() {
                 return n;
             }
-            // (another machine can have more to say than its name, such as since when it is known)
-            let mut n = cell(c, if matches!(r.who, Who::House(_)) { 2 } else { 1 });
+            // (another machine can have more to say than its name, such as since when it is known; and
+            // several people at one place are too long for a line of a screen held upright)
+            let long = matches!(c, Cell::Press { name, .. } if name.chars().count() > 30);
+            let mut n = cell(c, if long || matches!(r.who, Who::House(_)) { 2 } else { 1 });
             if let Kind::Text(t) = &mut n.kind {
                 t.align = column.align;
             }

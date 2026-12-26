@@ -928,7 +928,7 @@ pub fn full() -> World {
 /// Three games that have lessons, in the menu for all games.
 pub fn learning() -> World {
     let mut w = full();
-    let lessons = |g: GameId| Campaign { kind: Kind::Tutorial, ..campaign(&format!("{}:tutorial", tag(g)), g, "Tutorial", None, 6, false) };
+    let lessons = |g: GameId| Campaign { kind: Kind::Tutorial, installed: true, ..campaign(&format!("{}:tutorial", tag(g)), g, "Tutorial", None, 6, false) };
     // (not in the order in which they are shown)
     w.campaigns.splice(0..0, [GameId::S1, GameId::S3, GameId::S4].map(lessons));
     w

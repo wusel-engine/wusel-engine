@@ -478,7 +478,11 @@ impl Lay<'_> {
                 Len::Units(u) => self.m.px(u),
                 _ => self.natural_in(i) + self.t.items[i].pad.wide(),
             };
-            self.t.items[i].natural = self.limit_w(i, w);
+            let mut w = self.limit_w(i, w);
+            if self.t.items[i].can_focus() {
+                w = w.max(self.m.finger);
+            }
+            self.t.items[i].natural = w;
         }
         self.t.items[i].natural
     }

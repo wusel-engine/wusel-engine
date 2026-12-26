@@ -831,6 +831,10 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<
     // each moves for itself: controls below a long story could not be reached
     // with a controller
     let both = tale.is_some();
+    // (between a story and several rows of buttons there is no room for it on a small screen: it
+    // floats beside what somebody is at)
+    let tight = both && !side.is_empty() && room.h < 940.0 && act.is_some_and(|p| count(&p.body) > 1);
+    let explains = explains.filter(|_| !tight);
     beside.extend(tale.map(|t| scroll(page.id.at(5), t)));
     if !side.is_empty() {
         let side = scroll(page.id.at(2), column(side).gap(if is_held(room) { 8.0 } else { 14.0 }));

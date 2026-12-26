@@ -382,6 +382,11 @@ grows = 2.6
 [layout small]
 least = 1560 860
 
+[place tutorial]
+at = 828 732
+pin = 0.5 0
+line = 790 732 866 732
+
 [box people]
 at = 1060 776 844 304
 
@@ -435,6 +440,11 @@ line = 150 966 190 966
 
 [layout touch]
 least = 1560 860
+
+[place tutorial]
+at = 828 732
+pin = 0.5 0
+line = 790 732 866 732
 
 [box people]
 at = 1060 776 844 304
@@ -531,7 +541,7 @@ stand = 690,772,143
 ways = left:campaigns right:free down:tutorial
 
 [place tutorial]
-at = 905 662
+at = 905 716
 pin = 0.5 0
 ways = up:continue down:online
 
