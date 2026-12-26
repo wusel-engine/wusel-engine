@@ -91,11 +91,11 @@ struct Nodes {
     data: Vec<[u8; 8]>,
     texture: wgpu::Texture,
     bind: wgpu::BindGroup,
-    /// What is drawn at each node besides the land: a bit for each of its three seams, then one
-    /// for each of its three roads.
+    /// What is drawn at each node besides the land: a bit for each of its three seams (in
+    /// Settlers I the first for a wave), then one for each of its three roads.
     more: Vec<u8>,
-    /// The terrains that the strip of each terrain is drawn over.
-    over: [u64; TERRAINS],
+    /// The terrains that the strip of each terrain is drawn over; none in Settlers I.
+    over: Option<[u64; TERRAINS]>,
     /// The window that the lists are made for; none: something has changed since.
     listed: Option<Window>,
 }
@@ -129,10 +129,16 @@ impl List {
 
 /// For [`Nodes::more`]: `own`, the terrains of the node; those of the nodes to the right and lower
 /// left; the code of its roads.
-fn more(over: &[u64; TERRAINS], own: [u8; 2], east: [u8; 2], south_west: [u8; 2], roads: u8) -> u8 {
-    let lies_over = |a: u8, b: u8| over[a as usize % TERRAINS] >> (b as usize % TERRAINS) & 1 == 1;
-    let seams = [[own[0], own[1]], [own[1], east[0]], [own[0], south_west[1]]];
-    let seams = seams.map(|[a, b]| lies_over(a, b) || lies_over(b, a));
+fn more(over: Option<&[u64; TERRAINS]>, own: [u8; 2], east: [u8; 2], south_west: [u8; 2], roads: u8) -> u8 {
+    let seams = match over {
+        Some(over) => {
+            let lies_over = |a: u8, b: u8| over[a as usize % TERRAINS] >> (b as usize % TERRAINS) & 1 == 1;
+            let seams = [[own[0], own[1]], [own[1], east[0]], [own[0], south_west[1]]];
+            seams.map(|[a, b]| lies_over(a, b) || lies_over(b, a))
+        }
+        // (as `masked.wgsl` sees it)
+        None => [own.iter().any(|kind| kind & 15 <= crate::masked::LAST_WATER), false, false],
+    };
     let roads = [roads % 5, roads / 5 % 5, roads / 25].map(|kind| kind != 0);
     (0..3).map(|i| (seams[i] as u8) << i | (roads[i] as u8) << (i + 3)).sum()
 }
@@ -150,7 +156,7 @@ impl Nodes {
                 let (wx, wy) = land.wrap(x, y);
                 let i = land.index(wx, wy);
                 let (sx, sy) = neighbour(x, y, Direction::SouthWest);
-                self.more[i] = more(&self.over, kinds(x, y), kinds(x + 1, y), kinds(sx, sy), self.data[i][3]);
+                self.more[i] = more(self.over.as_ref(), kinds(x, y), kinds(x + 1, y), kinds(sx, sy), self.data[i][3]);
             }
         }
         self.listed = None;
@@ -478,9 +484,7 @@ impl GroundRenderer {
                 },
             );
         }
-        if self.masked.is_none() {
-            changed.into_iter().for_each(|y| nodes.look(land, y));
-        }
+        changed.into_iter().for_each(|y| nodes.look(land, y));
         sent
     }
 
@@ -528,7 +532,7 @@ impl GroundRenderer {
             texture,
             bind,
             more: vec![0; land.width as usize * land.height as usize],
-            over: self.over(),
+            over: self.masked.is_none().then(|| self.over()),
             listed: None,
         }
     }
@@ -616,7 +620,7 @@ impl GroundRenderer {
             pad: [0; 3],
         };
         queue.write_buffer(&self.frame, 0, bytemuck::bytes_of(&frame));
-        let Some(nodes) = self.nodes.as_mut().filter(|n| self.masked.is_none() && n.listed != Some(*window)) else { return };
+        let Some(nodes) = self.nodes.as_mut().filter(|n| n.listed != Some(*window)) else { return };
         let [seams, roads] = &mut self.lists;
         list(&nodes.more, land, window, [&mut seams.parts, &mut roads.parts]);
         nodes.listed = Some(*window);
@@ -627,16 +631,16 @@ impl GroundRenderer {
     pub fn draw(&self, pass: &mut wgpu::RenderPass, window: &Window, only_roads: bool) {
         let Some(nodes) = &self.nodes else { return };
         pass.set_bind_group(0, &nodes.bind, &[]);
-        let instances = window.columns * window.rows;
-        if let Some(masked) = &self.masked {
-            return masked.draw(pass, instances);
-        }
-        // All seams over all terrains, all roads over all seams.
+        let only_roads = only_roads && self.masked.is_none();
+        // All seams (waves) over all terrains, all roads over all seams.
+        let (land, steps) = match self.masked.as_ref().map(MaskedGround::pipelines) {
+            Some((land, [wave, road])) => (land, [(wave, 6), (road, 6)]),
+            None => (&self.land, [(&self.edge, 3), (&self.road, 6)]),
+        };
         if !only_roads {
-            pass.set_pipeline(&self.land);
-            pass.draw(0..6, 0..instances);
+            pass.set_pipeline(land);
+            pass.draw(0..6, 0..window.columns * window.rows);
         }
-        let steps = [(&self.edge, 3), (&self.road, 6)];
         for ((pipeline, vertices), list) in steps.into_iter().zip(&self.lists).skip(only_roads as usize) {
             if !list.parts.is_empty() {
                 pass.set_pipeline(pipeline);
@@ -681,13 +685,15 @@ mod tests {
         // Terrain 1 lies over 0 and 2 over nothing: a seam only where the first two meet.
         let mut over = [0; TERRAINS];
         over[1] = 1;
-        let parts = |own, east, south_west, roads| more(&over, own, east, south_west, roads);
+        let parts = |own, east, south_west, roads| more(Some(&over), own, east, south_west, roads);
         assert_eq!(parts([0, 0], [0, 0], [0, 0], 0), 0);
         assert_eq!(parts([1, 1], [1, 1], [1, 1], 0), 0);
         assert_eq!(parts([0, 1], [1, 0], [2, 2], 0), 0b001);
         assert_eq!(parts([2, 1], [0, 1], [0, 1], 0), 0b010);
         assert_eq!(parts([0, 2], [0, 0], [0, 1], 1 + 5 * 4), 0b011_100);
         assert_eq!(parts([0, 0], [0, 0], [0, 0], 2 * 25), 0b100_000);
+        // The Settlers I: a wave wherever one of the triangles is water.
+        assert_eq!([[0, 9], [9, 3], [4, 4]].map(|own| more(None, own, [0, 0], [0, 0], 1)), [0b1001, 0b1001, 0b1000]);
 
         // A window twice as large as the map: each node is there as often as it is seen.
         let mut nodes = vec![0; 16];
