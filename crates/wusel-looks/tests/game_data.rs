@@ -56,7 +56,12 @@ impl Check {
                         GfxFile::open(&gfx, set).unwrap()
                     });
                     let own = files.image_for(number as usize, 0).unwrap();
-                    assert_eq!((image.width, image.height, image.origin), (own.width, own.height, [own.left, own.top]), "{what}");
+                    // (what is empty without the shadow is cut off)
+                    let [x, y] = [own.left - image.origin[0], own.top - image.origin[1]].map(|v| u32::try_from(v).unwrap());
+                    assert!(x + image.width <= own.width && y + image.height <= own.height, "{what}");
+                    let solid = |rgba: &[u8], width: u32, x: u32, y: u32| rgba[((y * width + x) * 4 + 3) as usize] == 255;
+                    let mut places = (0..image.height).flat_map(|b| (0..image.width).map(move |a| (a, b)));
+                    assert!(places.all(|(a, b)| !solid(&image.rgba, image.width, a, b) || solid(&own.rgba, own.width, a + x, b + y)), "{what}");
                 }
             }
         }

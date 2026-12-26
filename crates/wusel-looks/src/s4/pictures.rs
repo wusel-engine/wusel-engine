@@ -99,9 +99,21 @@ impl Picture {
 }
 
 /// Where a picture lies in the files, or that a shadow belongs to, if nothing is changed about it.
+/// Buildings of our own that are there [`large`], too, are named as if they were in the files.
 pub fn in_files(id: PictureId) -> Option<InFiles> {
     let (picture, _) = Picture::from_id(id)?;
-    (picture.set < SMALL && picture.paint == Paint::None).then(|| InFiles { set: picture.set.into(), number: picture.number })
+    let here = InFiles { set: picture.set.into(), number: picture.number };
+    let known = picture.set < SMALL || large(here).is_some();
+    (known && picture.paint == Paint::None).then_some(here)
+}
+
+/// A building of our own at twice the size of The Settlers IV's, with its shadow.
+pub fn large(which: InFiles) -> Option<&'static wusel_drawings::Picture> {
+    if which.set != BUILDINGS.into() {
+        return None;
+    }
+    let art = wusel_drawings::all().get(which.number as usize / 16)?;
+    wusel_drawings::large(art.kind, art.manner, which.number as usize % 16)
 }
 
 /// Stands for a graphics set with our own drawings.

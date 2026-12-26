@@ -35,6 +35,7 @@ pub mod folk;
 mod folk_table;
 pub mod land;
 mod land_table;
+mod large_table;
 pub mod people;
 mod people_table;
 pub mod pointers;
@@ -351,6 +352,11 @@ impl Picture {
             decode(self.file).unwrap_or_else(|_| Pixels { width: 0, height: 0, rgba: Vec::new() })
         })
     }
+
+    /// Decoded for the caller alone.
+    pub fn read(&self) -> Option<Pixels> {
+        decode(self.file).ok()
+    }
 }
 
 fn decode(file: &[u8]) -> Result<Pixels, png::DecodingError> {
@@ -520,9 +526,40 @@ pub fn picture(kind: Kind, manner: Manner, number: usize) -> Option<&'static Pic
     art(kind, manner)?.pictures.get(number)
 }
 
+/// The house of The Settlers IV (`number` [`HOUSE`]) or its frame ([`FRAME`]) with twice the detail and
+/// with the shadow, for those who play with high resolution graphics.
+pub fn large(kind: Kind, manner: Manner, number: usize) -> Option<&'static Picture> {
+    let which = [HOUSE, FRAME].iter().position(|&n| n == number)?;
+    let (_, _, pictures) = large_table::ALL.iter().find(|l| (l.0, l.1) == (kind, manner))?;
+    pictures.get(which)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What is solid in the picture lies in the same place in the large one.
+    #[test]
+    fn large_pictures_cover_the_others() {
+        for (art, number) in all().iter().flat_map(|a| [(a, HOUSE), (a, FRAME)]) {
+            let Some(large) = large(art.kind, art.manner, number) else { continue };
+            let what = format!("{:?} {:?} {number}", art.kind, art.manner);
+            let (small, fine) = (&art.pictures[number], large.read().expect(&what));
+            let solid = |p: &Pixels, x: i32, y: i32| {
+                (0..p.width as i32).contains(&x) && (0..p.height as i32).contains(&y) && p.rgba[((y * p.width as i32 + x) * 4 + 3) as usize] > 200
+            };
+            let own = small.get();
+            let places = (0..own.height as i32).flat_map(|y| (0..own.width as i32).map(move |x| (x, y))).filter(|&(x, y)| solid(own, x, y));
+            let there = |&(x, y): &(i32, i32)| {
+                let [x, y] = [(x - small.origin[0]) * 2 + large.origin[0], (y - small.origin[1]) * 2 + large.origin[1]];
+                [(0, 0), (1, 0), (0, 1), (1, 1)].iter().filter(|d| solid(&fine, x + d.0, y + d.1)).count() >= 2
+            };
+            let (covered, all) = (places.clone().filter(there).count(), places.count());
+            // (poles of a frame are only two pixels wide)
+            assert!(covered * 100 >= all * 90, "{what}: {covered} of {all}");
+        }
+        assert!(large(Kind::Winery, Manner::S4Romans, SHADOW).is_none());
+    }
 
     #[test]
     fn numbers_are_places_in_the_lists() {

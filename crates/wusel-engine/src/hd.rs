@@ -22,10 +22,11 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 use wusel_formats::gfx::{GfxFile, is_player_colored, player_color};
 use wusel_formats_hd::folder::{HdFolder, Size};
-use wusel_formats_hd::place::{Original, partner};
+use wusel_formats_hd::place::{Original, Placement, partner};
 use wusel_formats_hd::sprites::{Sprite, Sprites};
 use wusel_gpu::fine::{Fine, FineStore, Finer, Form, InFiles, LEVELS, Maker, Picture};
 use wusel_gpu::sprite::{NO_PAGE, SpriteRef};
+use wusel_looks::s4::pictures::large;
 use wusel_match::{GameId, files};
 
 /// Bytes put on the card in one frame.
@@ -450,6 +451,9 @@ impl Finer for ForLooks {
         if self.hd.full.is_none() || !may_be_finer(set, number as usize) {
             return None;
         }
+        if large(which).is_some() {
+            return Some(self.hd.shown(store, set, number, (number, 1))?.fine);
+        }
         let gfx = &self.hd.shared.gfx;
         let known = self.sets.entry(set).or_insert_with(|| {
             let known = Arc::<OnceLock<_>>::default();
@@ -569,6 +573,9 @@ impl Shared {
 
     fn load(&self, folder: &HdFolder, job: &Job) -> Vec<Option<Loaded>> {
         let Key { set, first, full } = job.key;
+        if let Some(own) = large(InFiles { set, number: first }) {
+            return vec![self.own(own, u32::from(!full))];
+        }
         let cell = self.set(folder, set);
         let Some(Some((sprites, from_full))) = cell.get() else { return Vec::new() };
         // the small one is the second level of the full one
@@ -582,6 +589,18 @@ impl Shared {
             }
         };
         (first..first + job.count).map(load).collect()
+    }
+
+    /// A building of our own, drawn with twice the detail.
+    fn own(&self, picture: &wusel_drawings::Picture, leave_out: u32) -> Option<Loaded> {
+        let wusel_drawings::Pixels { width, height, rgba } = picture.read()?;
+        let place = Placement {
+            offset: picture.origin.map(|v| v as f32 / -2.0),
+            size: [width, height].map(|v| v as f32 / 2.0),
+            detail: 2.0,
+        };
+        let sprite = Sprite::made(&wusel_formats_hd::picture::Picture { width, height, rgba }, LEVELS + leave_out, place);
+        self.convert(sprite, leave_out).ok()
     }
 
     /// A set, opened.
