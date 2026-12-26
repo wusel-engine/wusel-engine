@@ -107,3 +107,25 @@ fn what_a_look_draws_itself() {
     }
     assert!(wrong.is_empty(), "{wrong:?}");
 }
+
+/// The fonts of every look have the letters of Polish: one from another font would stand out in
+/// the middle of a word.
+#[test]
+fn every_font_knows_polish() {
+    let looks: [(&str, Box<dyn Skin>); 6] = [
+        ("living", Box::new(Living::new())),
+        ("storybook", Box::new(Storybook::new(1.0))),
+        ("toybox", Box::new(Toybox::new("Wusel Engine", 0.06))),
+        ("village", Box::new(Village::new())),
+        ("oak", Box::new(Oak::new())),
+        ("stone", Box::new(Stone::new(""))),
+    ];
+    for (look, skin) in looks {
+        for (name, bytes) in skin.fonts() {
+            let mut font = wusel_ui::text::Fonts::default();
+            font.add(&name, bytes);
+            let lacks: String = "ąćęłńóśźżĄĆĘŁŃÓŚŹŻ„”–…".chars().filter(|c| font.lacks(*c)).collect();
+            assert!(lacks.is_empty(), "{look}, {name}: {lacks}");
+        }
+    }
+}
