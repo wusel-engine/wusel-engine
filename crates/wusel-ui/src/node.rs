@@ -193,7 +193,7 @@ impl Sign {
 }
 
 /// With their names in a skin (`sign.check`).
-pub const SIGNS: [(Sign, &str); 62] = [
+pub const SIGNS: [(Sign, &str); 63] = [
     (Sign::Ready, "ready"),
     (Sign::Unready, "unready"),
     (Sign::Curves, "curves"),
