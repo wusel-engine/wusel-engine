@@ -1027,9 +1027,21 @@ impl Place {
         if what == Entry::Closed {
             // (a name that was changed holds, as if somebody had pressed something else)
             self.write_down();
-            if let Some(t) = self.typing.take() {
-                self.draft = t.text;
-            }
+            self.put_aside();
+        }
+    }
+
+    /// Begins a line for the others, or goes on with the one that was put aside.
+    pub fn write(&mut self, team: bool) {
+        self.write_down();
+        self.turns += 1;
+        self.typing = Some(Typing { text: std::mem::take(&mut self.draft), team, name: None });
+    }
+
+    /// Puts the line aside that somebody writes: it waits for the next time.
+    pub fn put_aside(&mut self) {
+        if let Some(t) = self.typing.take_if(|t| t.name.is_none()) {
+            self.draft = t.text;
         }
     }
 
@@ -1278,10 +1290,7 @@ impl Place {
                 let list = matches!(input.action, Do::ListUp | Do::ListDown);
                 self.wheel(a, input, if more { 1.0 } else { -1.0 }, list);
             }
-            Do::Chat | Do::TeamChat if down && a.mode.chat => {
-                self.turns += 1;
-                self.typing = Some(Typing { text: std::mem::take(&mut self.draft), team: input.action == Do::TeamChat, name: None });
-            }
+            Do::Chat | Do::TeamChat if down && a.mode.chat => self.write(input.action == Do::TeamChat),
             action if down => self.key(a, action),
             _ => {}
         }

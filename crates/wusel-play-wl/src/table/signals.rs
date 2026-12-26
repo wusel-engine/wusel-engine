@@ -75,6 +75,18 @@ impl Table {
         self.places.get(seat).map_or(0.0, |p| crate::node::BUTTON * p.k)
     }
 
+    /// The button for fingers that writes to the others: it begins a line, and pressed again it puts
+    /// it aside.
+    pub fn write(&mut self, seat: usize) {
+        let Some(p) = self.places.get_mut(seat).filter(|_| self.mode.chat) else { return };
+        if p.typing.as_ref().is_some_and(|t| t.name.is_none()) { p.put_aside() } else { p.write(false) }
+    }
+
+    /// Somebody writes to the others there.
+    pub fn writes(&self, seat: usize) -> bool {
+        self.places.get(seat).is_some_and(|p| p.typing.as_ref().is_some_and(|t| t.name.is_none()))
+    }
+
     /// The buttons for the fingers of a seat, with their places in the window.
     pub fn set_fingers(&mut self, seat: usize, all: Vec<Button>) {
         if let Some(place) = self.places.get_mut(seat) {

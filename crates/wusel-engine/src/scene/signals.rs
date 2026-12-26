@@ -87,7 +87,7 @@ impl Scene {
     /// The buttons for fingers, as they are now.
     pub fn lay_fingers(&mut self) {
         let has = self.touch_ui && crate::options::on("touch_buttons");
-        let there = There { minute: has && self.may_skip(), view: has.then_some(self.select_mode), signals: self.has_signal_button(), question: self.touch_ui };
+        let there = There { minute: has && self.may_skip(), view: has.then_some(self.select_mode), signals: self.has_signal_button(), question: self.touch_ui, chat: None };
         let density = crate::home::folders::density() / self.stretched.max(0.1);
         self.ui.fingers = self.fingers.lay(there, self.open_land(self.ui.screen), density, crate::ui::fingers::LEAST).to_vec();
         self.ui.help_at = self.fingers.question();

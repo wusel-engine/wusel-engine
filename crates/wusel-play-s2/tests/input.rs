@@ -450,4 +450,19 @@ fn a_name_and_a_word_with_the_keyboard_of_the_system() {
     assert_eq!(desk.table.entry().map(|f| f.text).as_deref(), Some("Schöne Grüße"), "and not lost");
     write(&mut desk, &format!("!{done}"));
     assert_eq!(desk.outs, [Out::Say { seat: 0, text: "Schöne Grüße!".into(), team: false }]);
+    desk.outs.clear();
+
+    // the button for fingers opens the line without any key, and puts it aside again
+    desk.frame();
+    assert!(!desk.table.writes(0));
+    desk.table.write(0);
+    desk.frame();
+    assert!(desk.table.writes(0) && desk.table.entry().is_some());
+    write(&mut desk, "Hello");
+    desk.table.write(0);
+    desk.frame();
+    assert!(!desk.table.writes(0) && desk.table.entry().is_none() && desk.outs.is_empty(), "put aside, not sent");
+    desk.table.write(0);
+    desk.frame();
+    assert_eq!(desk.table.entry().map(|f| f.text).as_deref(), Some("Hello"), "and not lost");
 }

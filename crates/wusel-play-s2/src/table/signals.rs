@@ -82,6 +82,18 @@ impl Table {
         })
     }
 
+    /// The button for fingers that writes to the others: it begins a line, and pressed again it puts
+    /// it aside.
+    pub fn write(&mut self, seat: usize) {
+        let Some(p) = self.places.get_mut(seat).filter(|_| self.shared.mode.chat) else { return };
+        if p.typing.is_some() { p.put_aside() } else { p.write(false) }
+    }
+
+    /// Somebody writes to the others there.
+    pub fn writes(&self, seat: usize) -> bool {
+        self.places.get(seat).is_some_and(|p| p.typing.is_some())
+    }
+
     /// The buttons for the fingers of a seat, with their places in the window.
     pub fn set_fingers(&mut self, seat: usize, all: Vec<Button>) {
         let Some(place) = self.places.get_mut(seat) else { return };

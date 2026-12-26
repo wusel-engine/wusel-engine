@@ -2589,6 +2589,7 @@ fn table_wish(r: &mut Running, wish: table::Out) {
     let result = match wish {
         table::Out::Save(name) => t
             .save(&name)
+            .inspect(|path| log::info!("saved {}", path.display()))
             .map(|path| tr!("game-saved", name = savegame::display_name(&path).as_str()))
             .map_err(|e| tr!("game-save-failed", error = format!("{e:#}").as_str())),
         table::Out::Load(path) => match online::rulebook(false).and_then(|b| savegame::load(&path, b)) {

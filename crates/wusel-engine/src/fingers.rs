@@ -19,6 +19,8 @@ pub struct There {
     pub signals: bool,
     /// The "?" of the interface is to be as large as a finger.
     pub question: bool,
+    /// One can write to the others, and whether somebody does now.
+    pub chat: Option<bool>,
 }
 
 /// The buttons of a view, and the fingers on them.
@@ -69,6 +71,7 @@ fn name(key: Key, chooses: bool) -> String {
         Key::Look => tr!("action-match-ping"),
         Key::Attack => tr!("action-match-ping-attack"),
         Key::Help => tr!("action-match-ping-defend"),
+        Key::Chat => tr!("touch-chat"),
     }
 }
 
@@ -82,7 +85,8 @@ impl Fingers {
         }
         let chooses = there.view == Some(true);
         let view = there.view.map(|_| [Key::Zoom, Key::Drag]).into_iter().flatten();
-        let row: Vec<Key> = there.minute.then_some(Key::Minute).into_iter().chain(view).collect();
+        let chat = there.chat.map(|_| Key::Chat);
+        let row: Vec<Key> = chat.into_iter().chain(there.minute.then_some(Key::Minute)).chain(view).collect();
         let group: &[Key] = match (there.signals, self.open) {
             (false, _) => &[],
             (true, false) => &[Key::Signals],
@@ -103,10 +107,12 @@ impl Fingers {
                 Key::Look => Symbol::Look,
                 Key::Attack => Symbol::Attack,
                 Key::Help => Symbol::Help,
+                Key::Chat => Symbol::Chat,
             };
             let lit = match key {
                 Key::Drag => chooses,
                 Key::Signals => self.open || self.armed.is_some(),
+                Key::Chat => there.chat == Some(true),
                 _ => false,
             };
             Button { key, symbol, at, held: self.pressed.is_some_and(|p| p.1 == key && p.2), lit, name: name(key, chooses) }
@@ -287,7 +293,7 @@ mod tests {
     fn a_question_mark_for_fingers() {
         let mut f = Fingers { open: true, ..Fingers::default() };
         assert!(lay(&mut f, There { signals: true, ..There::default() }).len() == 4 && f.question().is_none());
-        let all = lay(&mut f, There { minute: true, view: Some(false), signals: true, question: true });
+        let all = lay(&mut f, There { minute: true, view: Some(false), signals: true, question: true, chat: None });
         let [x, y, w, h] = f.question().unwrap();
         assert!(all.iter().all(|b| [b.at[2], b.at[3]] == [w, h] && b.at[1] + b.at[3] < y));
         assert!((x + w) as f32 <= LAND[0] + LAND[2] && (y + h) as f32 <= LAND[1] + LAND[3]);
@@ -296,12 +302,28 @@ mod tests {
     /// Every button has a name of its own.
     #[test]
     fn names() {
-        let there = |select| There { minute: true, view: Some(select), signals: true, question: true };
+        let there = |select| There { minute: true, view: Some(select), signals: true, question: true, chat: Some(false) };
         let mut f = Fingers { open: true, ..Fingers::default() };
         let mut all: Vec<String> = [false, true].into_iter().flat_map(|s| lay(&mut f, there(s))).map(|b| b.name).collect();
         assert!(all.iter().all(|n| !n.is_empty() && !n.contains("touch-") && !n.contains("action-")), "{all:?}");
         all.sort();
         all.dedup();
-        assert_eq!(all.len(), 8, "{all:?}");
+        assert_eq!(all.len(), 9, "{all:?}");
+    }
+
+    /// The one for writing is there where one can, and it is pressed as long as somebody writes.
+    #[test]
+    fn a_word_to_the_others() {
+        let mut f = Fingers::default();
+        assert!(lay(&mut f, There { signals: true, question: true, ..There::default() }).iter().all(|b| b.key != Key::Chat));
+        for writes in [false, true] {
+            let all = lay(&mut f, There { signals: true, question: true, chat: Some(writes), ..There::default() });
+            assert_eq!(all.iter().map(|b| (b.key, b.lit)).collect::<Vec<_>>(), [(Key::Chat, writes), (Key::Signals, false)]);
+            let [_, y, ..] = f.question().unwrap();
+            assert!(all.windows(2).all(|b| b[0].at[1] + b[0].at[3] < b[1].at[1]) && all[1].at[1] + all[1].at[3] < y);
+            let at = middle(&all, Key::Chat);
+            assert_eq!(f.finger(&touch(1, Started, at), 12.0), Finger::Taken);
+            assert_eq!(f.finger(&touch(1, Ended, at), 12.0), Finger::Press(Key::Chat));
+        }
     }
 }

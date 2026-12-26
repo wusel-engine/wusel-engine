@@ -333,6 +333,14 @@ impl Table for Screen {
         self.table.set_fingers(seat, all);
     }
 
+    fn writes(&self, seat: usize) -> Option<bool> {
+        Some(self.table.writes(seat))
+    }
+
+    fn write(&mut self, seat: usize) {
+        self.table.write(seat);
+    }
+
     fn set_question(&mut self, seat: usize, at: Option<Area>) {
         self.table.set_question(seat, at);
     }
