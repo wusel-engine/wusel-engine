@@ -1137,22 +1137,26 @@ impl Client {
     fn answer(&mut self, menu: &mut Menu, ui: &mut Ui, o: &Out) {
         match o {
             Out::OpenMap { path, .. } => {
-                let keyed = wusel_mapkeys::MapKey::from_path(path).map(|k| {
-                    let side = u32::from(k.size());
-                    setup(&MapEntry { game: crate::pages::key::game_of(&k), name: Words::Game(k.title()), players: k.players(), width: side, height: side, coop: false, ..map(0) })
-                });
-                let found = keyed.or_else(|| menu.world.maps.iter().find(|m| m.path() == Some(path)).map(setup));
+                let found = menu.world.maps.iter().find(|m| m.path() == Some(path)).map(setup);
                 menu.map_opened(ui, found.ok_or_else(|| "This map cannot be read.".into()));
             }
             Out::OpenKey { key, teams } => {
-                self.answer(menu, ui, &Out::OpenMap { game: crate::pages::key::game_of(key), path: key.path(), name: key.title() });
-                if let Some(s) = &mut menu.world.setup {
-                    s.places.iter_mut().zip(key.teams(*teams)).for_each(|(p, t)| p.team = t);
-                }
+                let side = u32::from(key.size());
+                let game = crate::pages::key::game_of(key);
+                let mut s = setup(&MapEntry { game, name: Words::Game(key.title()), players: key.players(), width: side, height: side, coop: false, ..map(0) });
+                let teams = if menu.world.only.is_some() { key.teams(*teams) } else { key.sides(*teams) };
+                s.places.iter_mut().zip(teams).for_each(|(p, t)| p.team = t);
+                menu.map_opened(ui, Ok(s));
             }
-            Out::OpenGenerated(_) => {
-                let m = map(0);
-                menu.map_opened(ui, Ok(setup(&MapEntry { players: 4, ..m })));
+            Out::OpenGenerated(r) => {
+                let number = |id: &str, usual| if let Some(Setting::Number(n)) = r.values.get(id) { *n as u8 } else { usual };
+                let (players, teams) = (number("players", 4), number("teams", 0));
+                let mut s = setup(&MapEntry { players, ..map(0) });
+                if teams > 1 {
+                    let team = |i: usize| (i * usize::from(teams) / usize::from(players)) as u8 + 1;
+                    s.places.iter_mut().enumerate().for_each(|(i, p)| p.team = team(i));
+                }
+                menu.map_opened(ui, Ok(s));
             }
             Out::OpenMission { .. } => {
                 let mut s = setup(&map(1));

@@ -23,8 +23,9 @@ pub struct Keyed {
     pub wrong: Option<String>,
     /// The picture is one of a key, not one of our generator's: both have the same place.
     pub shown: bool,
-    /// So many teams, 0: everybody alone. As in the original the key says nothing of them.
-    pub teams: u8,
+    /// So many teams in III and in IV, 0: everybody alone. As in the original the key says nothing of
+    /// them.
+    pub teams: [u8; 2],
 }
 
 /// Letters of a typed key, and of what may stand around it.
@@ -38,6 +39,11 @@ pub(crate) fn game_of(key: &MapKey) -> GameId {
         MapKey::S3(_) => GameId::S3,
         MapKey::S4(_) => GameId::S4,
     }
+}
+
+/// Which of [`Keyed::teams`] is that of a key.
+fn of(key: &MapKey) -> usize {
+    matches!(key, MapKey::S4(_)).into()
 }
 
 /// The numbers of teams that can be chosen. As many as players would be none at all.
@@ -184,7 +190,7 @@ impl Menu {
                     _ => {
                         let first = self.first_key();
                         if let Some(first) = first {
-                            self.at.keyed.teams = 2;
+                            self.at.keyed.teams[of(&first)] = 2;
                             with_seed(&first, seed)
                         } else {
                             with_seed(&Key::default().into(), seed)
@@ -265,7 +271,7 @@ impl Menu {
         }
         let all = teams(&key);
         if all.len() > 1 {
-            let at = all.iter().position(|n| *n == k.teams).unwrap_or(0);
+            let at = all.iter().position(|n| *n == k.teams[of(&key)]).unwrap_or(0);
             let names = all.iter().map(|n| if *n == 0 { self.t("key-teams-none") } else { n.to_string() }.into()).collect();
             entries.push(line("teams", Value::Choice { names, at }));
         }
@@ -317,18 +323,18 @@ impl Menu {
                 self.take_key(with_seed(&key, digits.parse().unwrap_or(0)));
             }
             (What::Choose(n), _) if name.strip_prefix("key-").is_some_and(|l| lists(&key).contains(&l)) => self.take_key(choose(&key, &name[4..], *n)),
-            (What::Choose(n), "key-teams") => self.at.keyed.teams = teams(&key).get(*n).copied().unwrap_or(0),
+            (What::Choose(n), "key-teams") => self.at.keyed.teams[of(&key)] = teams(&key).get(*n).copied().unwrap_or(0),
             (What::Press, "reseed") => {
                 let seed = self.a_seed();
                 self.take_key(with_seed(&key, seed));
             }
             (What::Press, "reset") => {
-                self.at.keyed.teams = 0;
+                self.at.keyed.teams[of(&key)] = 0;
                 self.take_key(usual(&key));
             }
             (What::Press, "sides") => {
                 if let Some(first) = self.first_key() {
-                    self.at.keyed.teams = 2;
+                    self.at.keyed.teams[of(&first)] = 2;
                     self.take_key(with_seed(&first, key.seed()));
                 }
             }
@@ -340,7 +346,7 @@ impl Menu {
             (What::Press, "paste") => self.out(Out::Paste),
             (What::Press, "take") if self.at.keyed.wrong.is_none() => {
                 // (somebody may have chosen fewer players since)
-                let teams = Some(self.at.keyed.teams).filter(|n| teams(&key).contains(n)).unwrap_or(0);
+                let teams = Some(self.at.keyed.teams[of(&key)]).filter(|n| teams(&key).contains(n)).unwrap_or(0);
                 self.take_key_map(key, teams);
                 self.open(ui, "free");
             }
