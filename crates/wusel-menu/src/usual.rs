@@ -615,7 +615,7 @@ fn card_button(i: &Item) -> Node {
     if !i.note.is_empty() {
         names.push(note(&i.note).lines(2));
     }
-    let mut kids: Vec<Node> = i.pic.map(|p| picture(p, 400.0, 190.0).wide()).into_iter().collect();
+    let mut kids: Vec<Node> = i.pic.map(|p| whole(p, 400.0, 190.0).wide()).into_iter().collect();
     let mut under: Vec<Node> = Vec::new();
     if !i.badge.is_empty() {
         under.push(label(&i.badge).tone(Tone::Accent));
