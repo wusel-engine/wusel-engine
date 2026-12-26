@@ -140,17 +140,19 @@ impl Painting {
             }
         }
         if options.settlers {
-            for s in &scene.settlers {
-                let soldier = s.kind.name().contains("MAN_L"); // SWORDSMAN_L1 and so on
-                let visible = land.fog(s.x as i32, s.y as i32) > EXPLORED;
+            // those in towers, too
+            let inside = scene.buildings.iter().filter(|b| !b.guards.is_empty()).map(|b| (b.x, b.y, b.player, true));
+            let outside = scene.settlers.iter().map(|s| (s.x, s.y, s.player, s.kind.name().contains("MAN_L"))); // SWORDSMAN_L1 and so on
+            for (x, y, player, soldier) in outside.chain(inside) {
+                let visible = land.fog(x as i32, y as i32) > EXPLORED;
                 if visible && (soldier || !options.only_soldiers) {
-                    let at_home = land.owner(s.x as i32, s.y as i32) == s.player;
+                    let at_home = land.owner(x as i32, y as i32) == player;
                     let color = match () {
                         _ if areas && at_home => [0; 3],
-                        _ if !areas && s.player == options.viewer => OWN,
-                        _ => player_color(&scene.players, s.player),
+                        _ if !areas && player == options.viewer => OWN,
+                        _ => player_color(&scene.players, player),
                     };
-                    dot(&mut map, land, (s.x, s.y), 0.5, reach, color);
+                    dot(&mut map, land, (x, y), 0.5, reach, color);
                 }
             }
         }
@@ -332,8 +334,8 @@ fn color(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scene::{BuildingView, SettlerView};
-    use wusel_formats_s3::contents::{Building, People, Settler};
+    use crate::scene::{BuildingView, GuardView, SettlerView};
+    use wusel_formats_s3::contents::{Action, Building, Direction, People, Settler};
 
     fn scene() -> SceneData {
         SceneData { land: Land::new(100, 100), ..SceneData::default() }
@@ -373,6 +375,12 @@ mod tests {
         assert_eq!(pixel(&scene, all, 20.0, 20.0), ui::player_color(1));
         let soldiers = Options { only_soldiers: true, buildings: false, ..all };
         assert_eq!(pixel(&scene, soldiers, 20.0, 20.0), [17, 90, 17]);
+        // Whoever is in a tower can be seen on it.
+        let mut tower = BuildingView::new(1, 50, 50, Building::Tower, People::Roman, 0);
+        tower.guards = vec![GuardView { kind: Settler::SwordsmanL1, place: 0, action: Action::NoAction, direction: Direction::East, progress: 0.0 }];
+        let guarded = SceneData { buildings: vec![tower], ..scene.clone() };
+        assert_eq!(pixel(&guarded, all, 50.0, 50.0), ui::player_color(0));
+        assert_eq!(pixel(&guarded, Options { settlers: false, ..all }, 50.0, 50.0), [0; 3]);
         // Those of whoever looks are white, and on land in the players' colours dark.
         scene.players = (0..2).map(|n| PlayerView { color: [200, n, 0], ..PlayerView::new(n, People::Roman) }).collect();
         let mine = Options { viewer: 1, buildings: false, ..all };
