@@ -321,6 +321,12 @@ impl Desk {
         }
     }
 
+    /// A letter goes down or up.
+    pub fn hold_key(&mut self, key: Key, down: bool) {
+        self.table.input.devices.window(KEYBOARD, EventKind::Key { key, ch: key.us_char(), down, repeat: false });
+        self.frame();
+    }
+
     // --- Fingers ---
 
     pub fn finger(&mut self, finger: u64, phase: TouchPhase, (x, y): (f32, f32)) {

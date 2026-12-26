@@ -122,6 +122,8 @@ pub struct Place {
     pub todo: Vec<Action>,
     /// The place somebody has shown last, until they went there.
     pub signal: Option<(u16, u16)>,
+    /// They draw on the land for the others.
+    draws: bool,
     /// The building that was placed last.
     pub placed: Option<Building>,
     pub out: Vec<Out>,
@@ -190,6 +192,7 @@ impl Place {
             chosen: None,
             todo: Vec::new(),
             signal: None,
+            draws: false,
             placed: None,
             out: Vec::new(),
             warp: None,
@@ -543,6 +546,12 @@ impl Place {
                     let Point { x, y } = self.node(a.shared);
                     self.out.push(Out::Signal { seat: self.number, what: input.action, at: (x, y) });
                 }
+            }
+            Do::Draw if down => self.draws = true,
+            Do::Draw if input.phase == Phase::Up => {
+                self.draw_on(a);
+                self.draws = false;
+                self.out.push(Out::Drawn { seat: self.number });
             }
             Do::NextOfKind | Do::PreviousOfKind if down => self.next_house(a, input.action == Do::PreviousOfKind),
             Do::StopWork | Do::StopWorkOfKind if down => self.stop_work(a, input.action == Do::StopWorkOfKind),
@@ -905,6 +914,14 @@ impl Place {
         self.lines.retain(|l| l.until > a.shared.clock);
         if self.sent.as_ref().is_some_and(|s| s.1 <= a.shared.clock) {
             self.sent = None;
+        }
+    }
+
+    /// For every picture: what somebody draws goes on to where the pointer is.
+    pub fn draw_on(&mut self, a: Around) {
+        if self.draws && !self.over_window(a) {
+            let Point { x, y } = self.node(a.shared);
+            self.out.push(Out::Signal { seat: self.number, what: Do::Draw, at: (x, y) });
         }
     }
 

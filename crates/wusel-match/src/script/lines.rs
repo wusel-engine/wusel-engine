@@ -292,8 +292,9 @@ impl One {
         desk::end(&mut self.lua, &mut self.own, n);
         let own = &mut self.own;
         let value = done.as_ref().ok().and_then(|v| v.first().cloned()).unwrap_or_default();
-        if let Err(e) = &done {
-            tell_error(own, now, common, &explain(e));
+        let why = done.as_ref().err().map(explain).unwrap_or_default();
+        if done.is_err() {
+            tell_error(own, now, common, &why);
         }
         let failed = done.is_err();
         let broken = match is_for {
@@ -334,7 +335,7 @@ impl One {
                 let function = own.handlers.remove(&n).map(|h| h.function).or_else(|| own.timers.remove(&n).map(|t| t.function));
                 function.map(|f| self.lua.let_go(f));
             }
-            own.write(now, true, format!("it failed {PATIENCE} times and is switched off"));
+            own.write(now, true, format!("{why} – it failed {PATIENCE} times and is switched off"));
         }
     }
 

@@ -508,6 +508,7 @@ impl Setup {
             at: None,
             guise: None,
             temper: self.temper_of_all().unwrap_or_default(),
+            given: false,
         }
     }
 

@@ -308,8 +308,10 @@ impl Menu {
             (What::Press, "host") => {
                 // the first kind of room that others can find
                 let can = self.world.can;
-                self.world.lobby.door = if can.public { Door::Public } else if can.lan { Door::Lan } else { Door::Code };
-                self.out(Out::Door(self.world.lobby.door));
+                let door = if can.public { Door::Public } else if can.lan { Door::Lan } else { Door::Code };
+                let before = std::mem::replace(&mut self.world.lobby.door, door);
+                self.out(Out::Door(door));
+                self.door_moved(before);
                 self.open(ui, "free");
             }
             (What::Press, "copy-friend") => {

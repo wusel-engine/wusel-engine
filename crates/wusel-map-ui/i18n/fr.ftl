@@ -396,7 +396,7 @@ map-lost-names = noms des joueurs
 map-lost-teams = équipes
 map-lost-texts = des morceaux de textes
 map-lost-settings = objectifs et marchandises de départ
-map-lost-script = le script
+map-lost-script = le script. Il fonctionne avec ton propre fichier : joue avec celui-ci.
 map-lost-layer = zones : { $n }
 map-lost-heights = endroits très hauts : { $n }
 
@@ -603,6 +603,7 @@ map-leave-help = Retour au menu principal.
 map-is-saved = Tout est enregistré
 map-is-not-saved = Il y a de nouveaux changements
 map-saved = Enregistré : { $file }
+map-saved-both = Enregistré : { $file }. Le script est à côté : { $script }. Garde les deux ensemble. Le jeu original ne le lit pas.
 map-not-saved = Impossible d’enregistrer : { $why }
 map-no-try = Cette carte ne peut pas encore être essayée : { $why }
 map-no-try-nobody = Cette carte ne peut pas encore être essayée : personne n’y commence. Pose un départ ou une maison de garde.

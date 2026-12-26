@@ -6,7 +6,7 @@
 //! is wanted.
 
 use fontdue::{Font, FontSettings, Metrics};
-use std::{borrow::Cow, cell::RefCell, collections::HashMap, ops::Range};
+use std::{borrow::Cow, cell::RefCell, collections::HashMap, ops::Range, sync::{Arc, Mutex}};
 use ttf_parser::cmap;
 
 /// These are read with the first one: nearly every page has them.
@@ -14,6 +14,15 @@ const USUAL: [Range<u32>; 2] = [0x20..0x7f, 0xa1..0x180];
 
 /// Where a letter is found in the table that is made here.
 const FROM: u32 = 0x10000;
+
+/// The usual letters of the fonts in the program that were wanted last: the next window or look
+/// with one of them need not read them again.
+static LAST: Mutex<Vec<(&[u8], Part)>> = Mutex::new(Vec::new());
+/// So many of them are kept: those of two or three looks.
+const KEPT: usize = 12;
+
+/// Some letters of a font, and which.
+type Part = (Arc<Font>, Vec<u16>);
 
 pub struct Letters {
     file: Cow<'static, [u8]>,
@@ -27,7 +36,7 @@ pub struct Letters {
 #[derive(Default)]
 struct Read {
     /// Each with some of the letters, the largest first.
-    parts: Vec<(Font, Vec<u16>)>,
+    parts: Vec<Part>,
     /// In which part a letter is.
     of: HashMap<u16, usize>,
 }
@@ -75,8 +84,13 @@ impl Letters {
     fn load(&self, letters: &[u16]) {
         let read = &mut *self.read.borrow_mut();
         let mut all = letters.to_vec();
-        if read.of.is_empty() {
-            all.extend(USUAL.into_iter().flatten().filter_map(char::from_u32).map(|c| self.lookup_glyph_index(c)));
+        if read.of.is_empty() && let Some(usual) = self.usual_part() {
+            read.of.extend(usual.1.iter().map(|g| (*g, 0)));
+            all.retain(|g| !read.of.contains_key(g));
+            read.parts.push(usual);
+            if all.is_empty() {
+                return;
+            }
         }
         // small parts become one with the new one: there are never many
         while read.parts.last().is_some_and(|p| p.1.len() <= all.len() * 2) {
@@ -84,21 +98,44 @@ impl Letters {
         }
         all.sort_unstable();
         all.dedup();
-        let font = {
-            let table = table(&all);
-            let mut file = Vec::with_capacity(self.file.len() + table.len());
-            file.extend_from_slice(&self.file);
-            let place = [file.len(), table.len()].map(|n| (n as u32).to_be_bytes()).concat();
-            file[self.entry + 8..self.entry + 16].copy_from_slice(&place);
-            file.extend(table);
-            Font::from_bytes(file, FontSettings { load_substitutions: false, ..FontSettings::default() })
-        };
         // (what was taken out of them comes with this one)
         let n = read.parts.len();
         read.of.extend(all.iter().map(|g| (*g, n)));
-        if let Ok(f) = font {
+        if let Some(f) = self.part(&all) {
             read.parts.push((f, all));
         }
+    }
+
+    fn part(&self, letters: &[u16]) -> Option<Arc<Font>> {
+        let table = table(letters);
+        let mut file = Vec::with_capacity(self.file.len() + table.len());
+        file.extend_from_slice(&self.file);
+        let place = [file.len(), table.len()].map(|n| (n as u32).to_be_bytes()).concat();
+        file[self.entry + 8..self.entry + 16].copy_from_slice(&place);
+        file.extend(table);
+        Font::from_bytes(file, FontSettings { load_substitutions: false, ..FontSettings::default() }).ok().map(Arc::new)
+    }
+
+    /// Those that nearly every page has.
+    fn usual_part(&self) -> Option<Part> {
+        let make = || {
+            let mut all: Vec<u16> = USUAL.into_iter().flatten().filter_map(char::from_u32).map(|c| self.lookup_glyph_index(c)).collect();
+            all.sort_unstable();
+            all.dedup();
+            Some((self.part(&all)?, all))
+        };
+        // (a file from elsewhere may be another one the next time)
+        let Cow::Borrowed(file) = self.file else { return make() };
+        // (while one reads them, the others wait and need not)
+        let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+        let found = match last.iter().position(|l| std::ptr::eq(l.0, file)) {
+            Some(i) => last.remove(i),
+            None => (file, make()?),
+        };
+        last.push(found.clone());
+        let more = last.len().saturating_sub(KEPT);
+        last.drain(..more);
+        Some(found.1)
     }
 
     fn with<T>(&self, letter: u16, f: impl Fn(&Font) -> T) -> Option<T> {
@@ -173,6 +210,28 @@ mod tests {
             }
             assert!(some.read.borrow().parts.len() < 12, "{name}: {}", some.read.borrow().parts.len());
         }
+    }
+
+    /// Whoever wants a font of the program again gets the usual letters that were read already.
+    #[test]
+    fn the_usual_letters_are_read_once() {
+        let bytes: &'static [u8] = include_bytes!("../../../assets/fonts/LiberationSans-Regular.ttf");
+        let new = || {
+            let l = Letters::new(bytes.into()).unwrap();
+            l.want("Жa定".chars().map(|c| l.lookup_glyph_index(c)));
+            l
+        };
+        let (one, other) = (new(), new());
+        let first = |l: &Letters| l.read.borrow().parts[0].0.clone();
+        assert!(Arc::ptr_eq(&first(&one), &first(&other)));
+        for c in "Wusel Жa定".chars() {
+            let g = one.lookup_glyph_index(c);
+            assert_eq!(one.rasterize_indexed(g, 20.0), other.rasterize_indexed(g, 20.0));
+        }
+        // a file that was read from somewhere is read each time
+        let own = Letters::new(bytes.to_vec().into()).unwrap();
+        own.usual();
+        assert!(!Arc::ptr_eq(&first(&one), &first(&own)));
     }
 
     #[test]

@@ -172,18 +172,25 @@ fn the_setup_is_seen_whole() {
     let mut all = screens();
     all.extend([("window", window(1140.0, 760.0, 1.0)), ("window on 1024", window(962.0, 660.0, 1.0)), ("window 125 %", window(1140.0, 743.0, 1.25))]);
     all.extend([("window 200 %", window(902.0, 464.0, 2.0)), ("window 200 % of uhd", window(1140.0, 760.0, 2.0)), ("window 200 % of 1024", window(481.0, 330.0, 2.0))]);
-    type Is = (&'static str, bool, &'static str, fn(&mut Installing));
-    let states: [Is; 10] = [
-        ("new", false, "setup-ok", |_| {}),
-        ("from the downloads", false, "setup-ok", |s| s.passing = true),
-        ("more", true, "setup-ok", |_| {}),
-        ("failed", false, "setup-ok", |s| s.failed = Some("Nothing can be written to C:\\Program Files\\Wusel Engine. Choose another folder.".into())),
-        ("there", false, "setup-ok", |s| s.installed = Some("0.5.900".into())),
-        ("there, more", true, "setup-ok", |s| s.installed = Some("0.5.900".into())),
-        ("begun", false, "setup-ok", |s| s.part = Some(0.0)),
-        ("under way", false, "setup-ok", |s| s.part = Some(0.55)),
-        ("done", false, "setup-play", |s| s.done = Some(Settled::There)),
-        ("gone", false, "setup-close", |s| s.done = Some(Settled::Gone)),
+    type Is = (&'static str, &'static str, &'static str, fn(&mut Installing));
+    let states: [Is; 13] = [
+        ("what comes along", "setup-ok", "setup-ok", sample::comes_along),
+        ("games", "", "setup-ok", |s| s.games.now = Some(("s3".into(), 0.4))),
+        ("done, with games", "", "setup-play", |s| {
+            sample::comes_along(s);
+            s.games.rows.iter_mut().for_each(|r| (r.on, r.done) = (true, true));
+            (s.done, s.aside) = (Some(Settled::There), Some(r"C:\Users\Anna\AppData\Roaming\wusel-engine-old-2026-12-26".into()));
+        }),
+        ("new", "", "setup-ok", |_| {}),
+        ("from the downloads", "", "setup-ok", |s| s.passing = true),
+        ("more", "setup-more", "setup-ok", |_| {}),
+        ("failed", "", "setup-ok", |s| s.failed = Some("Nothing can be written to C:\\Program Files\\Wusel Engine. Choose another folder.".into())),
+        ("there", "", "setup-ok", |s| s.installed = Some("0.5.900".into())),
+        ("there, more", "setup-more", "setup-ok", |s| s.installed = Some("0.5.900".into())),
+        ("begun", "", "setup-ok", |s| s.part = Some(0.0)),
+        ("under way", "", "setup-ok", |s| s.part = Some(0.55)),
+        ("done", "", "setup-play", |s| s.done = Some(Settled::There)),
+        ("gone", "", "setup-close", |s| s.done = Some(Settled::Gone)),
     ];
     let one = |(size, screen): (&'static str, Screen)| {
         let mut wrong = Vec::new();
@@ -195,8 +202,8 @@ fn the_setup_is_seen_whole() {
                     let mut d = Desk::new(false, language, screen, world);
                     d.plug_pad(1);
                     d.show("setup");
-                    if more {
-                        d.click("setup-more");
+                    if !more.is_empty() {
+                        d.click(more);
                     }
                     let mut out = all_of_it(&mut d, "setup");
                     if !d.ui.rect(id(button)).is_some_and(|r| r.h > 0.0 && screen.h >= r.bottom() && r.y >= 0.0) {

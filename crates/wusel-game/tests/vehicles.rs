@@ -186,6 +186,18 @@ fn vehicle_hall_builds_war_machine_and_cart() {
     }
     let hp = g.entities.get(wm).unwrap().health;
     assert_eq!(hp, 125, "Roman war machine: 250 (file) / 2");
+    // it was built on the yard of the hall and leaves it for the next one
+    let info = g.building_info(0, bt("VEHICLEHALL")).unwrap();
+    let yard = at.offset(info.working_pos.0.into(), info.working_pos.1.into());
+    assert_eq!((p, vehicle(&g, wm).dir), (yard, 2));
+    run_until(&mut g, 400, |g| g.vehicles_of(1).iter().any(|&v| vehicle(g, v).vtype == vt::CART)).expect("the yard is free again");
+    let cart = g.vehicles_of(1).into_iter().find(|&v| vehicle(&g, v).vtype == vt::CART).unwrap();
+    assert_eq!(g.entities.get(cart).unwrap().pos, yard);
+    run(&mut g, 200);
+    let parked = g.entities.get(wm).unwrap().pos;
+    assert!((3..15).contains(&parked.dist(yard)), "{parked:?} {yard:?}");
+    run(&mut g, 200);
+    assert_eq!(g.entities.get(wm).unwrap().pos, parked, "it stays there");
     // the cart is built, but needs a donkey
     let told = |g: &Game| g.notices.iter().any(|n| n.0 == 1 && n.2 == wusel_game::notices::Notice::NoDonkey);
     run_until(&mut g, 20_000, |g| told(g)).expect("no donkey for the cart");

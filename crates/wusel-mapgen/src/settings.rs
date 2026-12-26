@@ -288,7 +288,8 @@ pub fn about(game: Game) -> Vec<Setting> {
     let most = wusel_map::doc::MAX_PLAYERS as i32;
     add("players", Players, amount(1, most, (2, 6)), 4.into(), "Number of players");
     add("teams", Players, amount(0, most, (0, 0)), 0.into(), "Number of teams; 0 = everybody alone");
-    add("team_layout", Players, choice(&[("together", "Side by side"), ("opposite", "Far apart"), ("mixed", "By chance")], &["together", "opposite", "mixed"]),
+    add("team_layout", Players, choice(&[("together", "Side by side"), ("opposite", "Far apart"), ("mixed", "By chance"), ("west_east", "West against east")],
+        &["together", "opposite", "mixed"]),
         "together".into(), "Where the players of a team begin");
     add("layout", Players, choice(&[("spread", "Spread over the map"), ("ring", "In a ring"), ("line", "In a line"), ("free", "By chance")], &["spread", "ring"]),
         "spread".into(), "Where players begin");
@@ -387,7 +388,7 @@ pub fn about(game: Game) -> Vec<Setting> {
     add("fairness", Fairness, amount(2, 60, (5, 20)), 12.into(), "Largest difference between two starts that is left, in percent");
 
     for s in &mut out {
-        s.locked = matches!(s.id, "size" | "height" | "players" | "teams" | "symmetry" | "start_goods" | "start_kit" | "balance" | "fairness");
+        s.locked = matches!(s.id, "size" | "height" | "players" | "teams" | "team_layout" | "symmetry" | "start_goods" | "start_kit" | "balance" | "fairness");
     }
     if s1 {
         // For years a recipe of this game had nothing but the size of a world.

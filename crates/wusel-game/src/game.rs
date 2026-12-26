@@ -1366,12 +1366,6 @@ impl Game {
 
     /// Deterministic state hash for desync detection.
     pub fn state_hash(&self) -> u64 {
-        let bytes = bincode::serialize(self).expect("serialize game");
-        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-        for b in bytes {
-            h ^= b as u64;
-            h = h.wrapping_mul(0x0000_0100_0000_01b3);
-        }
-        h
+        wusel_threads::fnv::of(self)
     }
 }

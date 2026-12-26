@@ -933,7 +933,7 @@ fn lobby(page: &Page, parts: &mut Parts, room: &Room) -> Vec<Node> {
     if let (Some(p), false) = (&map, low) {
         under.push(aside(p, room, low));
     }
-    for slot in ["open", "rules", "more"] {
+    for slot in ["level", "open", "rules", "more"] {
         under.extend(parts.take(slot).map(|p| aside(p, room, true)));
     }
     under.extend(parts.0.drain(..).map(|p| aside(p, room, low)));

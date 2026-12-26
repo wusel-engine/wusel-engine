@@ -742,3 +742,14 @@ without its dash, and beside it the same in that language, with the words the me
 `release-notes.sh --missing [language]` lists what the next release has in English
 only; every branch and release says it as a hint. A line whose text changes needs its
 translation anew, because it is found by that text.
+
+### A release that is ready before its tests are
+
+The packages of all platforms take about 20 minutes to build. So push a commit that is to go out
+next to the branch `candidate` as well, as soon as its tests begin: the workflow `Release` builds
+everything there and publishes nothing. When the same commit comes to `main`, the job `ready` finds
+these packages (`.github/scripts/candidate.sh`; if they are not finished yet, it waits for them), and
+the release is out three minutes later. If anything is different (another commit, a package that was
+not built, another release in between, so that the notes inside the programs are not right any more),
+everything is built on `main` as if there had been no candidate. Have the translations of the notes
+in the commit before: they are inside the programs, too.

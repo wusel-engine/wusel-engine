@@ -247,6 +247,22 @@ pub fn remove(there: &Installed, data: &Path, all: bool) -> Result<bool, Trouble
     Ok(own)
 }
 
+/// Takes a program away that was only unpacked somewhere, with what came beside it. Whatever else
+/// lies in its folder stays, and so does the folder then.
+pub fn take_away(folder: &Path) -> Result<(), Trouble> {
+    home::can_write(folder).map_err(|e| Trouble::Closed(folder.into(), e))?;
+    // (the program first: one that runs cannot be deleted everywhere, and then all of it stays)
+    ours().try_for_each(|name| delete(&folder.join(name)))?;
+    aside::sweep(folder);
+    _ = std::fs::remove_dir(folder);
+    Ok(())
+}
+
+/// Bytes of the program in this folder and what came beside it.
+pub fn size(folder: &Path) -> u64 {
+    ours().filter_map(|name| std::fs::metadata(folder.join(name)).ok()).map(|m| m.len()).sum()
+}
+
 fn is_running(there: &Installed, data: &Path) -> bool {
     let taken = |n: usize| {
         let place = data.join("running").join(n.to_string());

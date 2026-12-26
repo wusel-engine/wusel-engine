@@ -57,7 +57,7 @@ fn key(o: &Opt) -> String {
 }
 
 /// It works, but is still being tried out.
-fn is_trial(o: &Opt) -> bool {
+pub(super) fn is_trial(o: &Opt) -> bool {
     wusel_options::EXPERIMENTAL.contains(&&*o.key)
 }
 
@@ -112,7 +112,7 @@ impl Menu {
         if self.plan_now().is_none() {
             return;
         }
-        let Some(p) = self.world.presets.get(self.world.preset) else { return };
+        let Some(p) = self.rules_preset() else { return };
         let new: Vec<(String, bool)> = self.world.options.iter().filter(|o| which(o)).map(|o| (o.key.clone(), self.usual_rule(p, o) != 0)).collect();
         new.iter().for_each(|(k, on)| self.option_of_match(k, &What::Switch(*on)));
     }
@@ -149,11 +149,26 @@ impl Menu {
     fn value_help(&self, o: &Opt, value: i32, more: bool) -> Option<String> {
         let OptKind::Choice(all) = &o.kind else { return None };
         let Text::Key(k) = &all.get(usize::try_from(value).ok()?)?.text else { return None };
-        let help = self.maybe(&format!("{k}-help"))?;
+        // (how a match is won may be a matter of time)
+        let time = if o.key == "goal" { self.goal_time(&[]) } else { String::new() };
+        let help = self.theirs_with(&format!("{k}-help"), &[("time", &time)])?;
         Some(match self.maybe(&format!("{k}-more")).filter(|_| more) {
             Some(more) => format!("{help} {more}"),
             None => help,
         })
+    }
+
+    /// The time until the goal, in words: that of these rules, or of the preset.
+    pub(crate) fn goal_time(&self, rules: &[(String, i32)]) -> String {
+        let Some(o) = self.world.options.iter().find(|o| o.key == "goal_time") else { return String::new() };
+        self.value_name(o, rules.iter().find(|v| v.0 == o.key).map_or_else(|| self.option_value(o), |v| v.1))
+    }
+
+    /// What a goal means in a match with these rules.
+    pub(crate) fn goal_help(&self, o: &Opt, value: i32, rules: &[(String, i32)]) -> String {
+        let OptKind::Choice(all) = &o.kind else { return String::new() };
+        let of = |c: &Named| if let Text::Key(k) = &c.text { self.theirs_with(&format!("{k}-help"), &[("time", &self.goal_time(rules))]) } else { None };
+        all.get(usize::try_from(value).unwrap_or(0)).and_then(of).unwrap_or_default()
     }
 
     /// What it does with this value, in one or two sentences. Everything else is in
@@ -178,21 +193,27 @@ impl Menu {
         if self.is_menu(o) {
             all.extend(self.menu_ways().iter().zip(MANNERS.iter().rev()).map(|(name, m)| format!("{name}: {}", self.t(&format!("{}-note", m.0)))));
         }
-        let values = if let OptKind::Choice(c) = &o.kind { c.len() } else { 0 };
-        all.extend((0..values as i32).filter_map(|v| Some(format!("{}: {}", self.value_name(o, v), self.value_help(o, v, true)?))));
+        let game = self.game_for(o);
+        all.extend(o.values(game).into_iter().filter_map(|v| Some(format!("{}: {}", self.value_name(o, v), self.value_help(o, v, true)?))));
         if !o.games.is_empty() && o.games.len() < TAGS.len() {
             let games: Vec<String> = o.games.iter().map(|g| self.t(&format!("game-{}", tag(*g)))).collect();
             all.push(format!("{}: {}", self.t("options-game"), games.join(", ")));
         }
         if let Some(p) = o.presets {
             let names = ["preset-vanilla", "preset-vanilla-plus", "preset-recommended"];
-            let of: Vec<String> = names.iter().zip(p).map(|(n, v)| format!("{}: {}", self.t(n), self.value_name(o, v))).collect();
+            let of: Vec<String> = names.iter().zip(p).map(|(n, v)| format!("{}: {}", self.t(n), self.value_name(o, o.in_game(v, game)))).collect();
             all.push(of.join(" · "));
         }
         all.join("\n\n")
     }
 
     pub(crate) fn option_entry(&self, o: &Opt, value: i32) -> Entry {
+        self.option_entry_in(o, value, self.game_for(o))
+    }
+
+    /// The same for a match of this game.
+    pub(crate) fn option_entry_in(&self, o: &Opt, value: i32, game: &str) -> Entry {
+        let value = o.in_game(value, game);
         let control = match &o.kind {
             // (nothing to choose between yet)
             _ if o.lacks.is_some() => Value::Press(self.t("get-here").into()),
@@ -202,7 +223,10 @@ impl Menu {
                 Some(two) => Value::Few { names: two.iter().map(|w| w.as_str().into()).collect(), at: usize::from(value != 0) },
                 None => Value::Switch(value != 0),
             },
-            OptKind::Choice(all) => Value::Choice { names: all.iter().map(|c| self.text(&c.text).into()).collect(), at: value.max(0) as usize },
+            OptKind::Choice(_) => {
+                let all = o.values(game);
+                Value::Choice { at: all.iter().position(|v| *v == value).unwrap_or(0), names: all.into_iter().map(|v| self.value_name(o, v).into()).collect() }
+            }
             OptKind::Amount { from, to, step, unit } => {
                 Value::Slider { v: value as f32, from: *from as f32, to: *to as f32, step: (*step).max(1) as f32, unit: unit.as_str().into() }
             }
@@ -210,7 +234,7 @@ impl Menu {
         let base = self.world.presets.get(self.world.preset).map_or(2, |p| p.base);
         let fixed = o.presets.is_some() && self.world.preset_fixed.is_some();
         Entry {
-            changed: o.presets.is_some_and(|p| p[base.min(2)] != value),
+            changed: o.presets.is_some_and(|p| o.in_game(p[base.min(2)], game) != value),
             off: o.off.is_some() || fixed,
             mark: is_trial(o).then(|| (Sign::Trial, self.t("experimental").into())),
             ..Entry::new(self.id(&format!("opt:{}", o.key)), &self.option_name(o), &self.option_help(o, value), control)
@@ -238,8 +262,19 @@ impl Menu {
 
     /// The value an event asks for.
     pub(crate) fn new_value(&self, o: &Opt, what: &What) -> Option<i32> {
+        self.new_value_in(o, what, self.game_for(o))
+    }
+
+    /// The same on a page about a match of this game.
+    pub(crate) fn new_value_in(&self, o: &Opt, what: &What, game: &str) -> Option<i32> {
         let v = match what {
             What::Switch(on) => *on as i32,
+            What::Choose(n) if !o.row.is_empty() => {
+                let v = *o.values(game).get(*n)?;
+                // (as in the original here: other games keep what the preset has for them)
+                let base = self.world.presets.get(self.world.preset).map_or(2, |p| p.base.min(2));
+                o.presets.map(|p| p[base]).filter(|usual| o.in_game(*usual, game) == v).unwrap_or(v)
+            }
             What::Choose(n) => *n as i32,
             What::Slide(v) => v.round() as i32,
             _ => return None,
@@ -300,6 +335,18 @@ impl Menu {
     /// The one game these pages are about: that of the match below them, or of this menu. Empty: all.
     fn only_game(&self) -> &'static str {
         self.world.over.or(self.world.alone()).map_or("", tag)
+    }
+
+    /// The game for which this option is to be seen: that one, or the one of the open group. Empty: any,
+    /// also where it makes no difference.
+    fn game_for(&self, o: &Opt) -> &'static str {
+        let open = || self.open_tab().map_or("", |g| g.name.as_str());
+        match self.only_game() {
+            _ if o.row.is_empty() => "",
+            "" if self.finding() || self.at.options.changed => "",
+            "" => TAGS.into_iter().find(|t| *t == open()).unwrap_or(""),
+            game => game,
+        }
     }
 
     /// The options a line of a group sets, and whether they are several that one line sets alike.
@@ -381,12 +428,12 @@ impl Menu {
         !self.at.options.text.trim().is_empty()
     }
 
-    fn head(&self, name: &str, title: &str) -> Entry {
+    pub(super) fn head(&self, name: &str, title: &str) -> Entry {
         Entry::new(self.id(&format!("head:{name}")), title, "", Value::Head)
     }
 
     /// A line that opens something.
-    fn opener(&self, name: &str, title: &str, help: &str) -> Entry {
+    pub(super) fn opener(&self, name: &str, title: &str, help: &str) -> Entry {
         Entry::new(self.id(name), title, help, Value::Press(self.t("option-show").into()))
     }
 
@@ -596,7 +643,7 @@ impl Menu {
 
     /// No options that a preset has a value for, but where people look for them: among the general
     /// ones, at the end.
-    fn where_it_lives(&self) -> Vec<Entry> {
+    pub(super) fn where_it_lives(&self) -> Vec<Entry> {
         let install = || Entry::new(self.id("install"), &self.t("install"), &self.t("setup-install-desc"), Value::Press(self.t("install-do").into()));
         let k = &self.world.keeping;
         // (on a phone there is nothing beside the program)
@@ -643,9 +690,12 @@ impl Menu {
         // (those that are called like this come before those that only speak of it)
         hits.sort_by_key(|x| !Menu::fits(text, &[&self.option_name(x)]));
         let mut all = self.at_places(hits.into_iter(), |o| self.place_of(o), |o| self.lines_of(o));
-        let mut more: Vec<Entry> = [self.keys_entry()].into_iter().chain(self.where_it_lives()).chain(self.first_day_entry()).collect();
+        let mut more: Vec<Entry> = [self.keys_entry()].into_iter().chain(self.places_entry()).chain(self.where_it_lives()).chain(self.first_day_entry()).collect();
         more.retain(|e| Menu::fits(text, &[&e.name, &e.help]));
         self.in_general(&mut all, more);
+        if let Some(e) = self.starts_entry().filter(|e| Menu::fits(text, &[&e.name, &e.help])) {
+            all.push((usize::MAX, self.t("game-s4"), vec![e]));
+        }
         self.flat(all)
     }
 
@@ -683,8 +733,9 @@ impl Menu {
 
     /// The options that are not as in what this preset was made from, as far as they matter here.
     fn not_usual(&self, p: &Preset) -> Vec<&Opt> {
-        let differs = |o: &&Opt| o.presets.is_some_and(|all| all[p.base.min(2)] != p.value(o));
-        self.world.options.iter().filter(|o| self.fits_game(o, self.only_game())).filter(differs).collect()
+        let game = self.only_game();
+        let differs = |o: &&Opt| o.presets.is_some_and(|all| o.in_game(all[p.base.min(2)], game) != o.in_game(p.value(o), game));
+        self.world.options.iter().filter(|o| self.fits_game(o, game)).filter(differs).collect()
     }
 
     /// The same for the numbers of buildings and units: how many in which game.
@@ -738,6 +789,9 @@ impl Menu {
             }
             all.append(&mut of);
         }
+        if g.name == tag(GameId::S4) {
+            all.extend(self.starts_entry());
+        }
         let more = self.expert_entries(g, &shown);
         let count = more.iter().filter(|e| !matches!(e.value, Value::Head)).count();
         if count > 0 {
@@ -756,7 +810,7 @@ impl Menu {
         let mut places = self.at_places(self.world.options.iter().filter(of), |o| self.category_of(o), |o| self.lines_in(g, o));
         if g.name == GENERAL {
             let program = self.theirs(wusel_options::Category::General.key());
-            let more: Vec<Entry> = self.where_it_lives().into_iter().chain(self.first_day_entry()).collect();
+            let more: Vec<Entry> = self.places_entry().into_iter().chain(self.where_it_lives()).chain(self.first_day_entry()).collect();
             match places.iter_mut().find(|p| p.1 == program) {
                 Some(p) => p.2.extend(more),
                 None => places.insert(0, (0, program, more)),
@@ -795,7 +849,8 @@ impl Menu {
     }
 
     /// Over a running match, before all options: the ways out of it, back to the replay from which it
-    /// goes on, and giving up for each player at this screen, and the page of cheats.
+    /// goes on, and giving up for each player at this screen, and the page of cheats. And what is set
+    /// in the match can be kept for the next ones.
     /// (On small screens the buttons beside the list lie behind one with another name.)
     fn ways_out(&self) -> Vec<Entry> {
         let all = &self.world.may_give_up;
@@ -806,8 +861,9 @@ impl Menu {
         let to = |key: &str| Entry::new(self.id(key), &self.t(key), &self.t(&format!("ask-{key}")), Value::Press(self.t("back").into()));
         let cheats = (!self.world.players.is_empty())
             .then(|| Entry::new(self.id("players"), &self.t("players"), &self.t("players-help"), Value::Press(self.t("players-open").into())));
+        let starts = self.starts_entry().filter(|_| self.world.over.is_some() && self.world.start_now.is_some());
         let report = self.world.over.map(|_| Entry::new(self.id("report"), &self.t("report"), &self.t("report-help"), Value::Press(self.t("report-open").into())));
-        self.world.to_replay.then(|| to("to-replay")).into_iter().chain(all.iter().map(row)).chain(cheats).chain(report).collect()
+        self.world.to_replay.then(|| to("to-replay")).into_iter().chain(all.iter().map(row)).chain(cheats).chain(starts).chain(report).collect()
     }
 
     /// Help has a strip of its own at the lower edge: what stands there at first, and what has more to tell.
@@ -908,7 +964,7 @@ impl Menu {
             (What::Press, _) if name.starts_with("topic:") => self.open_topic(ui, &name[6..]),
             (What::Text(t), "search") => self.at.options.text = t.clone(),
             (What::Press, "install") => self.out(Out::Install),
-            (What::Press, "edition") => self.open(ui, "edition"),
+            (What::Press, "edition" | "places") => self.open(ui, if name == "places" { "places" } else { "edition" }),
             (What::Press, "report") => self.out(Out::AskReport),
             (What::Press, "report-waiting") => self.over(ui, None, Place::Center, Over::ReportWaiting),
             (What::Press, "keep-beside") => {
