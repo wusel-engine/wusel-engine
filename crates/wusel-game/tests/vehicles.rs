@@ -1469,10 +1469,14 @@ fn a_full_market(market_room: bool) -> Option<(usize, u32, u32, bool)> {
     }
     let left = (lying(&g, a, board), g.veh.trade[&a].leave[usize::from(board)], g.veh.trade[&a].orders[usize::from(board)]);
     eprintln!("room {market_room}: {came} boards came, {before} lie there; at the first place {left:?}; stones {}", lying(&g, b, stone));
-    let beside = (g.entities.iter().filter(|e| e.alive && e.pos.dist(bp) < 16))
-        .filter_map(|e| g.entities.pile(e.id).filter(|p| p.role == wusel_game::entity::PileRole::Anywhere && p.good == stone))
-        .map(|p| u32::from(p.amount))
-        .sum();
+    let beside = |good: u8| -> u32 {
+        (g.entities.iter().filter(|e| e.alive && e.pos.dist(bp) < 16))
+            .filter_map(|e| g.entities.pile(e.id).filter(|p| p.role == wusel_game::entity::PileRole::Anywhere && p.good == good))
+            .map(|p| u32::from(p.amount))
+            .sum()
+    };
+    eprintln!("beside the second place: {} stones, {} boards; boards in all: {}", beside(stone), beside(board), all_of(&g, board));
+    let beside = beside(stone);
     // (somebody may carry some)
     let kept = all_of(&g, stone) + 8 >= all;
     Some((most, came, beside, kept))
