@@ -7,6 +7,7 @@
 
 mod act;
 pub(crate) mod after;
+pub(crate) mod aside;
 pub mod bench;
 pub mod beside;
 pub(crate) mod chains;
@@ -266,6 +267,8 @@ pub struct Home {
     places: Option<places::Places>,
     /// Then the memory that pictures needed on their way to the card is given back.
     untidy: f64,
+    /// What the last picture of the pages covered.
+    painted: Option<Rect>,
 }
 
 /// The texts of the pages come from this client's catalogues, which have those
@@ -533,6 +536,7 @@ impl Home {
             near: None,
             places: places::Places::wanted(),
             untidy: f64::INFINITY,
+            painted: None,
         };
         for (pic, i) in home.menu.take_pictures() {
             home.ui.picture(pic, i.w as f32, i.h as f32);
@@ -1277,6 +1281,7 @@ impl Home {
             self.lively = self.clock;
         }
         list.append(&page);
+        self.painted = list.bounds();
         self.paint.time = if self.ui.calm { 0.0 } else { self.clock as f32 };
         self.paint.prepare(&gpu.device, &gpu.queue, size, &list, self.ui.fonts());
         let [r, g, b, a] = BEHIND;

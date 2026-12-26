@@ -398,6 +398,9 @@ pub(crate) fn act(r: &mut Running, el: &ActiveEventLoop, action: Action) {
         Action::GameMenu => drop(game_escape(r, el)),
         // a button does not end a match by accident
         Action::Cancel => {
+            if crate::home::aside::back(r) {
+                return;
+            }
             if r.building.take().is_none() {
                 sc.step_back();
             }

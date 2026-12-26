@@ -30,6 +30,8 @@
 //! | `times <seconds>` | draw as in a window, and print how long the frames take |
 //! | `play <seconds> <file>` | wait for the match (a new one or a savegame), let it run, take a picture; with `WUSEL_HASH_EVERY=<ticks>` its state is printed |
 //! | `chains <file> [house] [beside] [n/of]` | the same with the chains of goods, at this house (or only this house in the small window beside a panel); in the nth part of a split screen for so many |
+//! | `beside <file>` | the small window about the building whose panel the first person has open; the match goes on below it, so that `hit`, `tap`, `go` and `run` show both. `beside closed`: it goes |
+//! | `speed <seconds>` | how long the frames of `play` take, with what lies over it |
 //! | `help <file> [n/of]` | the same with the page of all help, about what is on the screen now |
 //! | `save <name>` | what `play` has shown |
 //! | `switch <file>` | the key for other pictures in what `play` has shown, and how long that takes |
@@ -47,7 +49,7 @@
 //! | `monkey <seed> <steps> <file>` | somebody clicks and types without any sense in what `play` has shown (before that: on the pages or in the map editor), with four pictures |
 //! | `result <file>` | the page after the match of a savegame, as if it had been won now; `saved`: the one `save` wrote |
 
-use super::{Act, Begin, Home, hit, monkey, over::Goal, reporting};
+use super::{Act, Begin, Home, aside, hit, monkey, over::Goal, reporting};
 use crate::gpu::Gpu;
 use crate::session::Session;
 use crate::screens::{self, On};
@@ -81,16 +83,23 @@ impl On {
         Ok(On::Scene(Box::new(screen)))
     }
 
-    fn frame(&mut self, size: (u32, u32)) {
+    /// What comes back is what somebody at a table wants of the client.
+    fn frame(&mut self, size: (u32, u32)) -> Vec<table::Out> {
         match self {
-            On::Table(t) => {
-                t.frame(FRAME, size);
-            }
+            On::Table(t) => t.frame(FRAME, size),
             On::Scene(s) => {
                 s.advance(FRAME * 1000.0);
                 s.frame(FRAME, size);
                 s.scene.ui_frame();
+                Vec::new()
             }
+        }
+    }
+
+    fn place(&mut self, size: (u32, u32)) -> aside::Place<'_> {
+        match self {
+            On::Table(t) => aside::Place { table: Some(t), scene: None, views: &[], beside: None, size },
+            On::Scene(s) => aside::Place { table: None, scene: Some(&mut s.scene), views: &s.views, beside: s.beside.as_mut(), size },
         }
     }
 }
@@ -101,6 +110,8 @@ struct Played {
     people: Vec<table::Seat>,
     behind: Option<Box<Viewer>>,
     waiting: screens::Waiting,
+    /// The small windows over it.
+    asides: aside::Asides,
     hashes: Hashes,
     gpu: Gpu,
     format: wgpu::TextureFormat,
@@ -109,7 +120,7 @@ struct Played {
 impl Played {
     fn new(gpu: &Gpu, format: wgpu::TextureFormat, b: Begin) -> Result<Played> {
         let people = b.seats.clone();
-        Ok(Played { on: On::open(gpu, format, b)?, people, behind: None, waiting: Default::default(), hashes: Hashes::default(), gpu: gpu.clone(), format })
+        Ok(Played { on: On::open(gpu, format, b)?, people, behind: None, waiting: Default::default(), asides: Default::default(), hashes: Hashes::default(), gpu: gpu.clone(), format })
     }
 
     /// What F1 asks for, by whoever is the first at this screen.
@@ -162,7 +173,14 @@ impl Played {
                 }
                 println!("the screen of {:?} for player {player}, new: {new}", self.on.game());
             }
-            self.on.frame(size);
+            for wish in self.on.frame(size) {
+                match wish {
+                    table::Out::Chains { seat, player, house: Some(house), beside, .. } if beside[2] > 0.0 => self.asides.ask(aside::Who::Table(seat), player, house),
+                    table::Out::Covered(seat, done) => self.asides.done(aside::Who::Table(seat), done),
+                    _ => {}
+                }
+            }
+            let _ = self.asides.frame(&self.gpu, self.format, FRAME, &mut self.on.place(size));
             self.hashes.print(self.on.session());
             if again::is_due(self.on.session()) {
                 self.change()?;
@@ -185,10 +203,72 @@ impl Played {
     }
 
     fn shot(&mut self, size: (u32, u32), file: &str) -> Result<()> {
-        shot::render_to_png(&self.gpu, self.format, size, Path::new(file), |view, w, x| match &mut self.on {
-            On::Table(t) => t.render(&self.gpu, view, (w, x)),
-            On::Scene(s) => s.render(&self.gpu, view, w, x),
+        shot::render_to_png(&self.gpu, self.format, size, Path::new(file), |view, w, x| {
+            match &mut self.on {
+                On::Table(t) => t.render(&self.gpu, view, (w, x)),
+                On::Scene(s) => s.render(&self.gpu, view, w, x),
+            }
+            self.asides.draw(&self.gpu, self.format, view, (w, x));
         })
+    }
+
+    /// The small window about the building that the first person has open, or (`true`) no longer.
+    fn aside(&mut self, size: (u32, u32), closed: bool) -> Result<()> {
+        let who = if let On::Table(_) = self.on { aside::Who::Table(0) } else { aside::Who::View(0) };
+        if closed {
+            ensure!(self.asides.back(who, None), "there is no window");
+            return self.go(0.1, size);
+        }
+        let house = self.on.place(size).house(who).context("no building is open")?;
+        println!("the window about {house}");
+        self.asides.ask(who, self.on.session().player(), house);
+        let end = Instant::now() + PATIENCE;
+        while !self.asides.is_still() {
+            ensure!(Instant::now() < end, "no window comes");
+            self.go(0.1, size)?;
+            let sheet = shot::Sheet::new(&self.gpu, self.format, size);
+            self.asides.draw(&self.gpu, self.format, &sheet.view(), size);
+        }
+        Ok(())
+    }
+
+    /// A click, or a finger, if it is for one of the small windows. (A table says itself what is.)
+    fn on_aside(&mut self, (x, y): (f32, f32), finger: bool) -> bool {
+        use winit::event::{DeviceId, ElementState, MouseButton, Touch, TouchPhase, WindowEvent};
+        let (device_id, position) = (DeviceId::dummy(), winit::dpi::PhysicalPosition::new(x.into(), y.into()));
+        let touch = |phase| WindowEvent::Touch(Touch { device_id, phase, location: position, force: None, id: 1 });
+        let click = |state| WindowEvent::MouseInput { device_id, state, button: MouseButton::Left };
+        let [first, last] = match finger {
+            true => [touch(TouchPhase::Started), touch(TouchPhase::Ended)],
+            false => [click(ElementState::Pressed), click(ElementState::Released)],
+        };
+        if !finger {
+            self.asides.event(&WindowEvent::CursorMoved { device_id, position }, None);
+        }
+        self.asides.event(&first, None) && self.asides.event(&last, None)
+    }
+
+    /// How long a frame takes, and how often the small windows were drawn for so many.
+    fn speed(&mut self, seconds: f32, size: (u32, u32)) -> Result<()> {
+        let sheet = shot::Sheet::new(&self.gpu, self.format, size);
+        let (from, drawn, mut all) = (Instant::now(), self.asides.drawn, Vec::new());
+        while from.elapsed().as_secs_f32() < seconds {
+            let at = Instant::now();
+            self.run(FRAME, size)?;
+            let view = sheet.view();
+            match &mut self.on {
+                On::Table(t) => t.render(&self.gpu, &view, size),
+                On::Scene(s) => s.render(&self.gpu, &view, size.0, size.1),
+            }
+            self.asides.draw(&self.gpu, self.format, &view, size);
+            self.gpu.device.poll(wgpu::PollType::wait_indefinitely())?;
+            all.push(at.elapsed().as_secs_f32() * 1000.0);
+            std::thread::sleep(Duration::from_secs_f32(FRAME).saturating_sub(at.elapsed()));
+        }
+        all.sort_by(f32::total_cmp);
+        let part = |n: usize| all[(all.len() * n / 100).min(all.len() - 1)];
+        println!("{} frames: middle {:.2} ms, 95 % below {:.2} ms; the small windows were drawn {} times", all.len(), part(50), part(95), self.asides.drawn - drawn);
+        Ok(())
     }
 }
 
@@ -396,7 +476,13 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 let part = |n: usize| parts.get(n).and_then(|p| p.parse::<f32>().ok()).context("what and where?");
                 let at = |n: usize, (w, h): (u32, u32)| anyhow::Ok((part(n)? * w as f32, part(n + 1)? * h as f32));
                 let by = || anyhow::Ok((part(2)? as i32, part(3)? as i32));
+                let on_aside = match what {
+                    "hit" if first == "MouseLeft" && matches!(p.on, On::Scene(_)) => p.on_aside(at(1, size)?, false),
+                    "tap" => p.on_aside(at(0, size)?, true),
+                    _ => false,
+                };
                 match &mut p.on {
+                    _ if on_aside => {}
                     On::Table(t) => match what {
                         "hit" => hit::at_table(t, first, at(1, size)?)?,
                         "tap" | "hold" => hit::finger_at_table(t, at(0, size)?, what == "hold"),
@@ -476,6 +562,14 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 if what == "go" { p.go(seconds, size)? } else { p.run(seconds, size)? }
                 p.shot(size, second)?;
             }
+            "beside" => {
+                let p = played.as_mut().context("no match was played")?;
+                p.aside(size, rest == "closed")?;
+                if rest != "closed" {
+                    p.shot(size, rest)?;
+                }
+            }
+            "speed" => played.as_mut().context("no match was played")?.speed(first.parse()?, size)?,
             "back" => {
                 let p = played.as_mut().context("no match was played")?;
                 ensure!(again::can_go_back(p.on.session(), p.behind.as_deref()), "there is no way back");
