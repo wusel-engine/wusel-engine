@@ -1844,6 +1844,22 @@ fn the_way_to_the_others() {
     assert!(!on(&d), "there are matches to join");
 }
 
+/// What a version brought has most of the page: the list of all versions is as wide as their numbers
+/// need, and on a small screen it is behind a button.
+#[test]
+fn the_list_of_versions_is_narrow() {
+    for (screen, most) in [(HD, 0.4), (Screen::new(1280.0, 720.0), 0.45), (Screen::new(1100.0, 620.0), 0.2)] {
+        let mut d = Desk::new("paper", "en", screen, World { update: Update::None, ..sample::full() });
+        d.show("news");
+        d.wait(0.5);
+        let page = d.menu.shown();
+        let Some(Body::Story { title, .. }) = page.part("story") else { panic!("nothing to read") };
+        let at = d.ui.texts().iter().find(|t| *t.text == **title).unwrap_or_else(|| panic!("no {title}")).at;
+        assert!(at.x < screen.w * most, "{title} begins at {}", at.x);
+        assert_eq!(d.ui.problems(), Vec::<String>::new());
+    }
+}
+
 /// Among the options two presets are in sight, and one way to all others: in the menu of one game as in
 /// that for all.
 #[test]

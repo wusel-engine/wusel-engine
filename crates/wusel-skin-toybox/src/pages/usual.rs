@@ -358,7 +358,7 @@ impl Build<'_> {
         let head_h = (self.finger + 19.0).max(98.0) + 12.0;
         let body_h = self.h - 2.0 * my - head_h - noted - if explains { 130.0 } else { 0.0 };
         let high = BLOCK.max(self.finger) + 8.0;
-        let side_w = (self.w - 2.0 * mx - if blocks.is_some() { 390.0 } else { 0.0 } - 20.0) / 2.9;
+        let side_w = (self.w - 2.0 * mx - if blocks.is_some() { 390.0 } else { 0.0 } - 20.0) / if &*self.page.kind == "news" { 1.45 } else { 2.9 };
         // as much of it as there is room for, the rest behind the last button
         let mut acts = act.and_then(|p| if let Body::Items(l) = &p.body { Some(l.clone()) } else { None });
         if let (Some(p), Some(l), Some(_)) = (act, &mut acts, tale) {

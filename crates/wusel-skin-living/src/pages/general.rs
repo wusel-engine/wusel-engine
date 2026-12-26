@@ -208,7 +208,8 @@ pub fn general(page: &Page, room: &Room) -> Node {
     }
 
     // the middle, and how wide a list will be there
-    let aside = ((across - 120.0) / 2.75).max(470.0);
+    // (numbers of versions are short, what they brought is long)
+    let aside = ((across - 120.0) / if &*page.kind == "news" { 1.6 } else { 2.75 }).max(470.0);
     let several = s.centre.iter().filter(|p| fills(p)).count();
     let list = across - 170.0 - if beside && !s.side.is_empty() { aside + 40.0 } else { 0.0 };
     let list = if beside && several == 2 { list / 2.7 } else { list };

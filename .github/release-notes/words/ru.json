@@ -674,6 +674,7 @@
  "After an update what is new opens by itself once, and the button with the version says so until somebody has pressed \"Read\"": "После обновления список нового один раз открывается сам, а кнопка с версией напоминает о нём, пока кто-нибудь не нажмёт «Прочитано»",
  "The version on the start page can be read well in every look": "Версия на начальной странице хорошо читается в любом оформлении",
  "\"Report\" is called \"Report a bug\" everywhere, and says that wishes are welcome there, too": "«Сообщить» теперь везде называется «Сообщить об ошибке», и там сказано, что пожелания тоже приветствуются",
+ "The page with what is new gives most of its room to the text, not to the list of versions": "На странице новостей почти всё место занимает текст, а не список версий",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "Небольшие исправления и улучшения внутри движка, в этот раз ничего нового не видно.",
  "Small fixes and improvements.": "Небольшие исправления и улучшения.",
  "0.4.357": [

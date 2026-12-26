@@ -674,6 +674,7 @@
  "After an update what is new opens by itself once, and the button with the version says so until somebody has pressed \"Read\"": "Tras una actualización, las novedades se abren solas una vez, y el botón de la versión lo indica hasta que alguien pulse «Leído»",
  "The version on the start page can be read well in every look": "La versión en la página de inicio se lee bien con cualquier aspecto",
  "\"Report\" is called \"Report a bug\" everywhere, and says that wishes are welcome there, too": "«Contar» se llama en todas partes «Informar de un error» y dice que allí también son bienvenidos los deseos",
+ "The page with what is new gives most of its room to the text, not to the list of versions": "En la página de novedades, casi todo el espacio es para el texto y no para la lista de versiones",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "Pequeñas correcciones y mejoras dentro del motor; esta vez no hay nada nuevo que ver.",
  "Small fixes and improvements.": "Pequeñas correcciones y mejoras.",
  "0.4.357": [
