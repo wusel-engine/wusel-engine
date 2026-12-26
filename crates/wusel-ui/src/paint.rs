@@ -840,8 +840,8 @@ impl<'a> Painter<'a> {
             Kind::Text(x) => {
                 let color = self.tone(x.tone, ink);
                 // (half a heading at the lower edge of a list looks like a mistake; half a line says that there is more)
-                let (top, end) = (self.clip.y, self.clip.bottom());
-                let is_cut = x.role == Role::Head && mark == NONE && rect.y < end && rect.bottom() > end + 1.0 && rect.y - top > rect.h;
+                let (r, top, end) = (it.rect.shift(dx, dy), self.clip.y, self.clip.bottom());
+                let is_cut = x.role == Role::Head && it.mark == NONE && r.y < end && r.bottom() > end + 1.0 && r.y - top > r.h;
                 if let Some(l) = it.laid.clone().filter(|_| !is_cut) {
                     let (text, align, role, brief) = (x.text.clone(), x.align, x.role, it.node.brief);
                     let known = self.texts.len();
