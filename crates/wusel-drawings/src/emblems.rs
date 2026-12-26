@@ -245,9 +245,10 @@ fn soft(of: &[u8], (w, h): (usize, usize), r: usize) -> Vec<u8> {
     along(&along(of, w, 1, h, w), h, w, w, 1)
 }
 
-/// The emblem of this name, or `None` if there is none.
+/// The emblem of this name, or `None` if there is none. A wide one has room above and below: the
+/// cards of the campaigns are lower than their pictures, and cut some of them off there.
 pub fn emblem(name: &str, width: u32, height: u32) -> Option<Emblem> {
-    drawn(name, (width, height), 0.8)
+    drawn(name, (width, height), if width > height { 0.6 } else { 0.8 })
 }
 
 /// The same on a round badge with a rim and a little shadow, clear around it: for a place on a map.
