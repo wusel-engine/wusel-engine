@@ -24,7 +24,7 @@ const FIRST_FISHERS: u32 = 2;
 /// More iron than the first tools need at once.
 const SPARE_IRON: u32 = 2;
 /// Tiles with fish that are worth a fisher.
-const FISH: usize = 40;
+pub const FISH: usize = 40;
 /// So much coal or ore is more than the smiths need soon.
 const PLENTY: u32 = 8;
 /// So much iron is enough for everybody.
@@ -37,11 +37,6 @@ const LITTLE: u32 = 20;
 pub fn best_food(people: People, mine: BuildingKind) -> Good {
     let work = data::building(people, mine).and_then(|d| d.mine_work.as_ref());
     work.and_then(|work| work.foods.first().copied()).unwrap_or(Good::Bread)
-}
-
-/// Neither bakers nor pigs can do without.
-pub fn has_water(s: &Scene) -> bool {
-    s.census.all[Waterworks] > 0 || !s.home.rivers.is_empty()
 }
 
 fn maker(food: Good) -> BuildingKind {
@@ -72,7 +67,7 @@ impl Mind {
         if c.offered(Good::Iron) >= SPARE_IRON {
             kinds.extend([Weaponsmith, Barrack]);
         }
-        if has_water(s) {
+        if self.finder(s).has_water() {
             kinds.extend([Farm, Waterworks, Mill, Baker]);
             if c.all[IronMine] > 0 && c.finished[Mill] > 0 {
                 kinds.extend([PigFarm, Slaughterhouse]);
@@ -89,7 +84,8 @@ impl Mind {
     /// likes best is worth five fish.
     pub(super) fn missing_food(&self, s: &Scene, mine: BuildingKind) -> [Good; 2] {
         let best = best_food(s.v.people(), mine);
-        if !has_water(s) {
+        let has_place = !s.home.rivers.is_empty() && !(self.fixes.finds_water && self.has_no_place(Waterworks));
+        if s.census.all[Waterworks] == 0 && !has_place {
             return [Good::Fish; 2];
         }
         if s.census.all[Fisher] >= FIRST_FISHERS { [best, Good::Fish] } else { [Good::Fish, best] }

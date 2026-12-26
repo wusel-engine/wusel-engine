@@ -178,7 +178,9 @@ pub(crate) fn finish(w: &mut World<'_>, id: BuildingId) {
             w.reopen_stacks(id);
             let at = place_for(w, player, door);
             let movable = w.add_movable(kind, player, at);
+            machine::fill(w, movable);
             w.notify(Notice::MachineFinished { player, movable, at });
+            w.made(movable);
         }
         Some(Product::Ammunition) => {
             hall.ammo = hall.ammo.saturating_add(numbers.ammo_output).min(numbers.ammo_store);

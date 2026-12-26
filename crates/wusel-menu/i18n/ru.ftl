@@ -1408,6 +1408,26 @@ page-credit-portmaster = Переносит игры на портативные
 page-credit-font = Один из шрифтов, которые ты сейчас читаешь.
 page-credit-tools = Сделано с помощью Rust, wgpu, winit, cpal, Symphonia, gilrs, Fluent и многого другого.
 
+page-modes = Режимы
+page-modes-help = О чём партия помимо обычного: царь горы, волны нападающих и другое. Можно сочетать несколько.
+page-modes-none = нет
+page-modes-none-text = Для этой партии нет режимов.
+page-mode-take = Играть с ним
+page-mode-remove = Без него
+page-mode-of-map = Сценарий карты
+page-mode-of-map-help = Он принадлежит карте и всегда участвует.
+page-mode-broken = содержит ошибку
+page-mode-broken-text = В этот режим нельзя играть, в его сценарии ошибка:
+page-mode-seat = Одно место в партии занимает режим: { $name }.
+page-mode-areas = На карте должны быть области с такими именами: { $names }.
+page-mode-not-for = Не предназначен для: { $games }.
+page-mode-fixes = Эти настройки заданы:
+page-mode-fixed = Задано: { $name }.
+page-mode-too-many = Больше режимов добавить нельзя.
+page-modes-folder = Папка моих режимов
+page-problem-mode-game = { $name }: не предназначено для { $game }.
+page-problem-mode-seat = { $name }: нужно свободное место.
+page-problem-mode-missing = { $name }: нет на этом устройстве. Выберите заново.
 # Games and add-ons
 page-sources = Игры и карты
 page-sources-help = Твои игры, а также карты, кампании и графика игроков: чьи они, где их взять и что уже есть.
