@@ -517,7 +517,7 @@ impl Build<'_> {
         let mut foot = Vec::new();
         // with very large letters a row less, and no notes on buttons
         let tiny = self.tiny();
-        let options = middle.iter().any(|m| matches!(m.body, Body::Options(_)));
+        let options = middle.iter().any(|m| matches!(m.body, Body::Options(_) | Body::People(_)));
         if !(tiny && options && middle.len() > 1) {
             let mut tabs = rest.take(is_tabs);
             tabs.sort_by_key(|p| p.slot != "tabs");

@@ -187,6 +187,9 @@ impl Menu {
         if cell == "preset-other" {
             return Some((self.t("presets-other"), self.other_items()));
         }
+        if cell == "numbers-other" {
+            return Some((self.t("presets-other"), self.number_act_items()));
+        }
         if cell == "game" {
             return Some((self.t("options-game"), self.option_game_items()));
         }
@@ -217,6 +220,7 @@ impl Menu {
         match cell {
             "preset-group" => return self.group_chosen(ui, choice),
             "preset-other" => return self.other_chosen(ui, seat, choice),
+            "numbers-other" => return self.number_act_chosen(ui, seat, choice),
             "show-door" => return self.show_door_chosen(ui, choice),
             // as if somebody had gone there with the arrows
             "filter:group" | "filter:show" | "category" | "group" | "game" | "tribe" | "compare:peoples" => {

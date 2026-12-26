@@ -694,14 +694,20 @@ pub fn people(p: &People, w: f32) -> Node {
     // a very long name must not push the other columns out
     let rows = p.rows.iter().map(|r| {
         let mut r = r.clone();
+        // (since when another machine is known may end early: it has two lines, and brackets are long there)
+        let short_name = |s: &str| match r.who {
+            Who::House(_) => short(s, 28.0, most, 1),
+            Who::Nobody => short(s, 28.0, most, 2),
+            _ => short_name(s, 28.0, most),
+        };
         for c in &mut r.cells {
             match c {
-                Cell::Name(s) => *s = short_name(s, 28.0, most).into(),
+                Cell::Name(s) => *s = short_name(s).into(),
                 Cell::Press { name, help, .. } if wide(name, 28.0) > most => {
                     if help.is_empty() {
                         *help = name.clone();
                     }
-                    *name = short_name(name, 28.0, most).into();
+                    *name = short_name(name).into();
                 }
                 _ => {}
             }

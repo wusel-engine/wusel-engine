@@ -52,6 +52,20 @@ pub fn titles() -> impl Iterator<Item = (String, String)> {
     HOUSES.iter().flat_map(of)
 }
 
+/// Their names for the list of all numbers, which every tribe shares. A house that is the tribe's own
+/// in the game's files stands there with its number of the campaigns; one that has the number of
+/// somebody else's house here is called so by this tribe only (`…@<tribe>`).
+pub fn titles_of_numbers() -> impl Iterator<Item = (String, String)> {
+    use wusel_formats::{defines, own};
+    let word = |id: u16| own::name(defines::BUILDING_TYPES, own::BUILDING_TYPES, id.into()).unwrap_or_default();
+    let of = move |h: &set::House| {
+        let files = (h.look.tribe == DARK_TRIBE).then(|| (format!("building:{}", word(h.look.btype)), name(h.id)));
+        let here = (h.look.tribe != DARK_TRIBE || h.look.btype != h.id).then(|| (format!("{}@{DARK_TRIBE}", word(h.id)), name(h.id)));
+        files.into_iter().chain(here)
+    };
+    HOUSES.iter().flat_map(of)
+}
+
 /// A house whose panel takes orders for new people: temples, fortresses, and
 /// the tower that stands in for them.
 pub(super) fn makes(g: &Game, id: Id) -> bool {

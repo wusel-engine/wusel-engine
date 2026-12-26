@@ -47,7 +47,7 @@ mod vehicles;
 mod wares;
 pub mod zoom;
 
-pub use dark::titles as dark_titles;
+pub use dark::{titles as dark_titles, titles_of_numbers as dark_titles_of_numbers};
 pub use own_names::own_titles;
 use crate::guise::SpellLook;
 use plate::Look;

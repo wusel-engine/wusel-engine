@@ -14,8 +14,9 @@ use wusel_ui::{
     page::*,
 };
 
-/// So many tribes stay whatever room there is: two are the least that can be compared.
-const STAY: usize = 2;
+/// So many tribes stay whatever room there is, which are all of any game. (Names take a second line,
+/// or the list goes behind a button, before one of them is missing.)
+const STAY: usize = 6;
 
 /// The games whose tribes there are, this one first.
 fn homes(n: &Numbers) -> Vec<GameId> {
@@ -60,7 +61,7 @@ impl Menu {
                 let mut lines = self.lines(n, &row);
                 // what they do not have in common stands first (as the game has it: nothing jumps while somebody changes it)
                 let original = |l: &Line, t: &Tribe| l.of(t.number).map(|s| s.original);
-                lines.sort_by_key(|l| tribes.iter().all(|t| original(l, t) == original(l, &tribes[0])));
+                lines.sort_by_key(|l| (tribes.iter().all(|t| original(l, t) == original(l, &tribes[0])), l.is_free()));
                 if lines.iter().any(|l| tribes.iter().filter_map(|t| l.of(t.number)).any(|s| changes.value(s) != s.original)) {
                     p = p.note(&self.t("compare-changed"));
                 }
@@ -73,17 +74,13 @@ impl Menu {
                     let mut cells = vec![Cell::Press { id: self.id(&format!("about:{}", s.name)), name: name.as_str().into(), help: self.meaning(n, s).into() }];
                     cells.extend(tribes.iter().map(|t| {
                         let text = self.compared_text(l, t.number, &changes);
-                        match l.of(t.number) {
-                            None => Cell::Note(text.into()),
-                            // (one number for all of them: it is changed for all of them)
-                            Some(s) if s.tribe.is_none() => Cell::Number(text.into()),
-                            Some(_) => {
-                                let help = format!("{}, {name}. {}", self.tribe_name(*t), self.meaning(n, s));
-                                Cell::Press { id: self.id(&format!("about:{}/{}", t.number, s.name)), name: text.into(), help: help.into() }
-                            }
-                        }
+                        let Some(own) = l.of(t.number) else { return Cell::Note(text.into()) };
+                        // (one number for all of them is changed for all of them)
+                        let whose = if own.tribe.is_none() { self.t("all-tribes") } else { self.tribe_name(*t) };
+                        let help = format!("{whose}, {name}. {}", self.meaning(n, s));
+                        Cell::Press { id: self.id(&format!("about:{}/{}", t.number, s.name)), name: text.into(), help: help.into() }
                     }));
-                    Person { id: self.id(&format!("line:{}", s.name)), seat: None, who: Who::Here, cells }
+                    Person { id: self.id(&format!("line:{}", s.name)), seat: None, who: Who::Nobody, cells }
                 };
                 p = p.with("people", Body::People(People { id: self.id("compared"), columns, rows: lines.iter().map(person).collect() }));
                 let first = items.chosen.map(|n| items.items[n].id).unwrap_or_default();

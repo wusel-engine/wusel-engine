@@ -701,7 +701,7 @@ pub fn people_with(p: &People, first: &dyn Fn(&Person) -> Option<Node>) -> Node 
                 return n;
             }
             // (another machine can have more to say than its name, such as since when it is known)
-            let mut n = cell(c, if matches!(r.who, Who::House(_)) { 2 } else { 1 });
+            let mut n = cell(c, if matches!(r.who, Who::House(_) | Who::Nobody) { 2 } else { 1 });
             if let Kind::Text(t) = &mut n.kind {
                 t.align = column.align;
             }

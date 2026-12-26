@@ -747,6 +747,9 @@ impl Menu {
         if self.world.presets.iter().any(|p| !p.built_in) {
             all.push(("several", "presets-several", None));
         }
+        if self.world.preset_fixed.is_none() {
+            all.push(("balance", "balance", None));
+        }
         all
     }
 
@@ -814,9 +817,6 @@ impl Menu {
         }
         let sign = if self.filtered().is_empty() { Sign::Gear } else { Sign::Check };
         more.push(self.small("filters", "presets-filter", Some(sign)));
-        if l.many.is_none() && self.world.preset_fixed.is_none() {
-            more.push(self.small("balance", "balance", None));
-        }
         if l.many.is_none() {
             more.push(self.small("paste", "preset-paste", None));
         }

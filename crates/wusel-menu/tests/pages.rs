@@ -104,6 +104,8 @@ fn sheets(d: &mut Desk, kind: &str) -> Vec<String> {
         "free" => &["who:1", "who:2", "tribe:1", "tribe:2"],
         "saves" | "minds" => &["delete", "copy", "rename"],
         "presets" => &["other", "filters"],
+        "numbers" => &["other", "tribe", "filter:show"],
+        "compare" => &["about:s0.cost.boards", "about:1/s0.cost.boards", "filter:show"],
         "preset" => &["filter:group"],
         "advanced" => &["category", "game"],
         "report" => &["report-parts"],

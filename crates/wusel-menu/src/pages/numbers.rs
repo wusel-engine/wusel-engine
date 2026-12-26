@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use wusel_input::action::Action;
 use wusel_stats::{Changes, Stat, Subject, Unit};
 use wusel_ui::{
-    node::{Column, Len, Sign},
+    node::{Column, Len, Sign, id},
     page::*,
     ui::{Event, Place, Ui, What},
 };
@@ -148,7 +148,7 @@ impl<'a> Line<'a> {
     }
 
     /// No tribe pays with this.
-    fn is_free(&self) -> bool {
+    pub(super) fn is_free(&self) -> bool {
         self.stats[0].field.contains("cost.") && self.stats.iter().all(|s| s.original == 0)
     }
 
@@ -354,14 +354,15 @@ impl Menu {
         if s.unit == Unit::Switch { self.t(if v != 0 { "on" } else { "off" }) } else { self.decimal(&format!("{}{}", v as f32 / per, unit.trim_end())) }
     }
 
-    /// The line with this id: `name`, or `2/name` for one tribe of a line for all.
+    /// The line with this id: `name`, or `2/name` for one tribe of a line for all. (Where all of them have
+    /// the same number it is theirs, whoever asks.)
     fn line_at<'a>(&self, n: &'a Numbers, row: &str, id: &str) -> Option<Line<'a>> {
         let (tribe, name) = match id.split_once('/') {
             Some((t, name)) => (Some(t.parse::<u8>().ok()?), name),
             None => (None, id),
         };
         let mut line = self.lines(n, row).into_iter().find(|l| l.stats[0].name == name)?;
-        if tribe.is_some() {
+        if tribe.is_some() && line.stats.iter().any(|s| s.tribe.is_some()) {
             line.stats.retain(|s| s.tribe == tribe);
             line.all = false;
         }
@@ -472,7 +473,7 @@ impl Menu {
         let n = self.numbers_of()?;
         let l = self.line_at(n, &self.numbers_row(), id)?;
         let (s, c) = (l.stats[0], self.changes(&n.tag));
-        let title = format!("{}: {}", self.subject_name(n, s), self.field_name(n, s));
+        let title = format!("{} · {}", self.subject_name(n, s), self.field_name(n, s));
         let mut text = vec![self.meaning(n, s)];
         if s.unit != Unit::Switch {
             text.push(self.tw("number-range", &[("from", &self.number_text(s, s.min)), ("to", &self.number_text(s, s.max))]));
@@ -664,14 +665,8 @@ impl Menu {
             if self.before() != "balance" {
                 act.push(self.small("balance", "balance", None));
             }
-            if chosen.is_some() {
-                act.push(self.small("several", "several", None));
-            }
-            if chosen.is_some_and(|row| self.lines(n, &row).iter().any(|l| l.changed(&changes))) {
-                act.push(self.small("reset-subject", "reset-subject", None));
-            }
-            if !changes.is_empty() {
-                act.push(self.small("reset-all", "reset-all", None));
+            if !self.number_acts().is_empty() {
+                act.push(self.small("other", "presets-other", None));
             }
         }
         if !act.is_empty() {
@@ -679,6 +674,37 @@ impl Menu {
         }
         p = self.with_preset(p);
         p.with("help", Body::Explain(3)).hint(Action::Confirm, &self.t("hint-type")).hint(Action::Details, &self.t("details")).hint(Action::Search, &self.t("search"))
+    }
+
+    /// What few people need, in a list of its own: the page keeps its room for the numbers.
+    fn number_acts(&self) -> Vec<&'static str> {
+        let Some(n) = self.numbers_of() else { return Vec::new() };
+        let changes = self.changes(&n.tag);
+        let row = self.numbers_row();
+        let mut all = Vec::new();
+        if !row.is_empty() {
+            all.push("several");
+        }
+        if self.lines(n, &row).iter().any(|l| l.changed(&changes)) {
+            all.push("reset-subject");
+        }
+        if !changes.is_empty() {
+            all.push("reset-all");
+        }
+        all
+    }
+
+    pub(crate) fn number_act_items(&self) -> Items {
+        let make = |(n, key): (usize, &&'static str)| Item { id: self.id(&format!("choice:{n}")), ..self.small(key, key, None) };
+        Items::new("choice", self.number_acts().iter().enumerate().map(make).collect())
+    }
+
+    /// As if there had been a button for it on the page.
+    pub(crate) fn number_act_chosen(&mut self, ui: &mut Ui, seat: usize, n: usize) {
+        if let Some(what) = self.number_acts().get(n).copied() {
+            let e = Event { seat, page: id("numbers"), id: id("other"), index: 0, what: What::Press };
+            self.on_numbers(ui, &e, what);
+        }
     }
 
     /// Change numbers in the preset.
@@ -751,6 +777,7 @@ impl Menu {
                 self.at.numbers.several = Several::default();
             }
             (What::Press, "balance") => self.open_balance(ui),
+            (What::Press, "other") => self.over(ui, Some(e.seat), Place::At(e.id), Over::Choose("numbers-other".into(), e.seat)),
             (What::Press, "reset-subject") => {
                 let row = self.numbers_row();
                 self.reset_numbers(ui, Some(&row));

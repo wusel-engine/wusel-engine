@@ -522,14 +522,15 @@ pub fn people(p: &People, w: f32) -> Node {
     // a very long name must not push the other columns out
     let rows = p.rows.iter().map(|r| {
         let mut r = r.clone();
+        let lines = if r.who == Who::Nobody { 2 } else { 1 };
         for c in &mut r.cells {
             match c {
-                Cell::Name(s) => *s = short(s, 28.0, most, 1).into(),
+                Cell::Name(s) => *s = short(s, 28.0, most, lines).into(),
                 Cell::Press { name, help, .. } if wide(name, 28.0) > most => {
                     if help.is_empty() {
                         *help = name.clone();
                     }
-                    *name = short(name, 28.0, most, 1).into();
+                    *name = short(name, 28.0, most, lines).into();
                 }
                 _ => {}
             }

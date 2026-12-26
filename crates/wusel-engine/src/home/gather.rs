@@ -302,7 +302,7 @@ fn titles_of_s4(folder: &Path) -> HashMap<String, String> {
             *title = tr!("own-soldier", name = title.as_str(), level = level);
         }
     }
-    titles.extend(crate::ui::dark_titles().filter(|t| t.0.starts_with("building:")));
+    titles.extend(crate::ui::dark_titles_of_numbers());
     titles.extend(crate::ui::own_titles());
     titles
 }

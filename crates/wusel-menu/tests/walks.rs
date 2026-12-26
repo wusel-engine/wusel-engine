@@ -726,6 +726,10 @@ const DELETE: usize = 4;
 const SEVERAL: usize = 5;
 /// With several of them marked.
 const GROUP_ALL: usize = 1;
+/// On the page with all numbers.
+const SEVERAL_NUMBERS: usize = 0;
+const RESET: usize = 1;
+const RESET_ALL: usize = 2;
 
 fn rows(d: &Desk) -> Vec<String> {
     let page = d.menu.shown();
@@ -1428,7 +1432,7 @@ fn a_number_and_back() {
     assert_eq!((d.menu.shown().part("list").is_none(), changed(&d)), (true, 0), "nothing is changed any more");
     d.say("filter:show", What::Choose(0));
     d.say("stat:s0.health", What::Slide(250.0));
-    d.click("reset-subject");
+    other(&mut d, RESET);
     assert_eq!((stat(&d), changed(&d)), (Some((false, 100.0)), 0));
     // one tribe, all tribes
     d.say("tribe", What::Choose(2));
@@ -1457,7 +1461,7 @@ fn a_number_and_back() {
     d.say("stat:s0.cost.boards", What::Slide(4.0));
     assert_eq!(boards(&d), [("s0.cost.boards".to_string(), 4)], "one for all takes the place of those of the tribes");
     d.say("open:s0.cost.boards", What::Press);
-    d.click("reset-all");
+    other(&mut d, RESET_ALL);
     d.click("answer:1");
     assert_eq!(changed(&d), 0);
 }
@@ -1493,9 +1497,10 @@ fn tribes_side_by_side() {
     let own = |d: &Desk| d.menu.world.presets[d.menu.world.preset].numbers.get("s4").map(|c| c.0.clone().into_iter().collect::<Vec<_>>()).unwrap_or_default();
     assert_eq!((own(&d), table(&d)[0].1[1].as_str()), (vec![("1/s3.cost.boards".to_string(), 9)], "9 (6)"));
     over(&mut d, "", What::Back);
-    // one number all of them have
-    d.say("about:s3.health", What::Press);
-    over(&mut d, "stat:s3.health", What::Slide(120.0));
+    // one number all of them have, wherever somebody presses
+    d.say("about:1/s3.health", What::Press);
+    assert!(d.reads("All tribes"));
+    over(&mut d, "stat:1/s3.health", What::Slide(120.0));
     assert!(own(&d).contains(&("s3.health".to_string(), 120)));
     over(&mut d, "", What::Back);
     // another building without going back; then the lines of each tribe, for whoever wants them
@@ -1519,7 +1524,7 @@ fn several_numbers_at_once() {
     d.menu.world.preset = 0;
     d.show("numbers");
     d.say("search", What::Text("woodcutter".into()));
-    d.click("several");
+    other(&mut d, SEVERAL_NUMBERS);
     assert!(d.ui.is_open("behind") && d.reads("Nothing changes yet"));
     over(&mut d, "several:percent", What::Slide(200.0));
     assert!(d.reads("This will change") && !d.reads("Nothing changes yet"));
@@ -1637,7 +1642,7 @@ fn an_option_brings_its_own_numbers() {
     d.say("stat:s0.health", What::Slide(100.0));
     let c = d.menu.world.presets[d.menu.world.preset].numbers["s4"].0.clone();
     assert_eq!(c.into_iter().collect::<Vec<_>>(), [("s0.health".to_string(), 100)]);
-    d.click("reset-subject");
+    other(&mut d, RESET);
     let own = d.menu.world.preset;
     assert_eq!(health(&mut d, own), (false, 130.0));
 }
