@@ -1485,7 +1485,7 @@ fn tribes_side_by_side() {
     let rows = table(&d);
     assert!(rows.iter().all(|r| r.1.len() == GameId::S4.tribes().len()));
     assert_eq!((rows[0].0.as_str(), &rows[0].1[..2]), ("line:s3.cost.boards", &["5".to_string(), "6".to_string()][..]));
-    assert_eq!(rows.last().unwrap().1[..2], ["20%", "20%"], "one for all of them");
+    assert_eq!(rows.last().unwrap().1[..2], ["20 %", "20 %"], "one for all of them");
     // one tribe
     d.say("about:1/s3.cost.boards", What::Press);
     assert!(d.ui.is_open("behind") && d.reads("In the original: 6") && d.reads("From 0 to 50"));
