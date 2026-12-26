@@ -31,9 +31,6 @@ const SPARE_FOOD: u32 = 10;
 /// The share of the fish for the mines whose people like something else better, when there is plenty.
 const BESIDES: u8 = 20;
 const MOST_FISH: i32 = 160;
-/// Boards it shall be able to make at least when it is short of them, whatever its tribe builds
-/// with.
-const BOARDS: i32 = 155;
 /// So many more weapons it wants to be able to make in time than the original wants.
 const WEAPONS: i32 = 200;
 /// Ticks after which it wants to make ten more.
@@ -179,8 +176,8 @@ impl EcoAi {
             town.iter().find(|k| k.0 == btype).map_or(0, |k| k.1 as i32) * prod(btype).map_or(0, |p| p.cap)
         };
         match good_ {
-            good::BOARD if short(good::BOARD) => v.max(BOARDS) + later(20_000, 100),
-            good::STONE if short(good::STONE) => v + later(6000, 60),
+            good::BOARD if short(good::BOARD) => v.max(pa.skill().boards) + later(20_000, 100),
+            good::STONE if short(good::STONE) => v + pa.skill().stones + later(6000, 60),
             good::SWORD if war => (v + later(10_000, WEAPONS)).min(at_most(b::WEAPONSMITH)),
             good::GOLDBAR if war => (v.max(pa.skill().first_gold) + later(16_000, pa.skill().gold)).min(at_most(b::SMELTGOLD)),
             good::GOLDBAR if Self::gold_first(g, pa) && Self::working(pa, b::SMELTIRON) > 0 => v.max(pa.skill().first_gold).min(at_most(b::SMELTGOLD)),

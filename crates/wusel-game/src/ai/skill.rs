@@ -52,6 +52,11 @@ skill! {
     short_towers: i32 = 1,
     /// Foresters for a hundred woodcutters.
     foresters: i32 = 50,
+    /// Boards it shall be able to make at least when it is short of them, whatever its tribe builds
+    /// with.
+    boards: i32 = 155,
+    /// So many more stones than the original's, when it is short of them.
+    stones: i32 = 0,
     /// How early it wants mines, weapons and gold: percent of the time that has gone by.
     pace: i32 = 100,
     /// The most gold it wants to be able to make in time, above what the original wants, as far as
