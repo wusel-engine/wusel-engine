@@ -24,7 +24,7 @@ Licence: GPL-3.0-or-later or CC-BY-SA-4.0, as you like.
 | `iv.py` | Renders them; one file for each kind: `stores4.py` storehouse, `gems4.py` gems mine, `labs4.py` laboratory (all for the Romans, Vikings, Mayans and Trojans), `powder4.py` ammunition maker of the Vikings, `vines4.py` vine grower of the Romans; what only The Settlers II knows, for all four: `heads4.py` headquarters, `guards4.py` guard hut, `cata4.py` emplacement of a catapult (its machine is a figure, `../people/engines.py`) |
 | `trades4.py`, `skins4.py`, `wine4.py` | The trades that fans added to The Settlers II, for the tribes of The Settlers IV: skinner, tannery and leather works, winery and vineyard (that of the Romans is in `vines4.py`). `trades4.py` has their parts: hides in frames and over poles, vats and basins of tan, leather armour, presses, vines, a small house for each tribe |
 | `small4.py`, `places4.py` | Make their pictures small, with light and contrast for each; where flag, door, piles and work are, and which cells of the map they cover, read off the model |
-| `large4.py` | The same renderings at twice the size, for players who use high resolution graphics: as painted with a brush, with wavering lines, dabs along each stone and board and no gloss. A picture has about 200 kB; `pack.py OUT large` takes them |
+| `large4.py` | The same renderings at twice the size, for players who use high resolution graphics: as painted with a brush, with wavering lines, dabs along each stone and board and no gloss. Every material gets the light and colour it has in the small picture (a test of the crate compares both). A picture has about 200 kB; `pack.py OUT large` takes them |
 | `kit3.py` | Materials and parts for the peoples of The Settlers III: walls of blocks, slabs and plaster, tiled and shingled roofs, hoists, skins, horns |
 | `mines3.py`, `hunters3.py` | Stone mines for the Romans, Egyptians, Asians and Amazons, hunters' huts for the Egyptians and Amazons, built with `kit3.py` |
 | `kit.py`, `charcoal.py` | Charcoal burners for the Romans, Mayans and Trojans of The Settlers IV and the Egyptians, Asians and Amazons of The Settlers III, and the parts they are made of: single stones, sods, tiles, logs, coals, bent poles |
@@ -39,7 +39,9 @@ Licence: GPL-3.0-or-later or CC-BY-SA-4.0, as you like.
 | `ornaments3.py` | Twelve ornaments for each of the four peoples of The Settlers III |
 | `pack.py` | Puts finished pictures into the crate and writes its table |
 
-Needs Python 3.11 with numpy and Pillow, and Blender 4.5 for the buildings of The Settlers III and IV and the large pictures:
+Needs Python 3.11 with numpy and Pillow, and Blender 4.5 for the buildings of The Settlers III and IV and the large pictures
+(`iv.py` needs Pillow in Blender's own Python: `python3 -m pip install --only-binary=:all: --python-version 3.11 --target
+BLENDER/4.5/python/lib/python3.11/site-packages pillow`):
 
     python3 roman2.py OUT
     python3 viking2.py OUT                                        # or with names: reedyard tavern ...
