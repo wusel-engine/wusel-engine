@@ -11,7 +11,7 @@ Envoyez des géologues à la montagne la plus proche. Construisez de quoi nourri
 Comptez d'abord les porteurs libres. Chaque nouveau métier en prend un, et il doit en rester pour porter les marchandises.
 
 # s4.tribes
-Ce qui distingue les peuples
+Différences entre peuples
 Tous les peuples ont besoin de planches, de pierre, de nourriture et de fer de la même façon. Ils diffèrent par le sol sur lequel ils bâtissent, par la boisson de leurs temples et par une sorte de soldats.
 Romains | herbe ; vin ; infirmiers qui soignent
 Vikings | herbe et marais ; hydromel ; guerriers à la hache qui abattent les tours
@@ -443,7 +443,7 @@ Un chantier naval au bord de l'eau construit d'abord des barques ; sa fenêtre l
 Des soldats dans un port peuvent attaquer les ports et les maisons près de la côte. Gardez-en dans le vôtre, car les autres font pareil.
 
 # s1.begin
-Le château et les premières maisons
+Château, premières maisons
 Vous choisissez vous-même la place du château, et c'est le choix le plus important de la partie : un grand terrain libre, des arbres et des rochers à côté, une montagne pas trop loin, et de l'eau pour le poisson.
 * Deux bûcherons, un forestier, un tailleur de pierre et une scierie.
 * Des cabanes de chevaliers vers les montagnes.

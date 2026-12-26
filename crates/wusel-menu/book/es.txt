@@ -11,7 +11,7 @@ Envía geólogos a la montaña más cercana. Prepara la comida de las minas ante
 Cuenta primero los porteadores libres. Cada oficio nuevo se lleva a uno, y alguien tiene que quedar para llevar las cosas.
 
 # s4.tribes
-En qué se diferencian los pueblos
+Diferencias entre pueblos
 Todos los pueblos necesitan tablas, piedra, comida y hierro de la misma manera. Se diferencian en el suelo donde construyen, en la bebida de sus templos y en un tipo de soldado.
 Romanos | hierba; vino; sanitarios que curan
 Vikingos | hierba y pantano; hidromiel; guerreros con hacha que rompen torres
@@ -264,7 +264,7 @@ Ajusta las partes para que cada mina reciba lo que le gusta. Lo demás es derroc
 Los geólogos ponen señales en la montaña; cuanto más hay en la señal, más hay debajo. Una mina cava solo muy cerca de sí misma. Cuando dé cada vez menos, construye otra un poco más allá.
 
 # s3.metal
-Hierro, armas y herramientas
+Hierro, armas y útiles
 Una fundición gasta un mineral y un carbón por cada hierro. Los herreros gastan un hierro y un carbón por cada arma o herramienta. Son dos piezas de carbón por espada.
 * Di en el menú de armas qué se hace: espadas, lanzas y arcos. Si no eliges nada, el herrero se para.
 * Pide las herramientas de una en una. Un herrero que las hace sin parar se come el hierro de tus soldados.
@@ -443,7 +443,7 @@ Un astillero junto al agua construye primero barcas; en su ventana lo cambias a 
 Los soldados de un puerto pueden atacar puertos y casas cerca de la costa. Deja algunos en el tuyo, porque otros hacen lo mismo.
 
 # s1.begin
-El castillo y las primeras casas
+Castillo y primeras casas
 Tú eliges el sitio del castillo, y es la decisión más importante de la partida: mucho suelo libre, árboles y rocas cerca, una montaña no muy lejos y agua con peces.
 * Dos leñadores, un guardabosques, un cantero y un aserradero.
 * Cabañas para caballeros hacia las montañas.

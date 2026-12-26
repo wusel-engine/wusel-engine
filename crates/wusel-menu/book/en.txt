@@ -11,7 +11,7 @@ Send geologists to the nearest mountain. Build the food for the mines before the
 Count the free carriers first. Every new job takes one of them, and somebody must be left to carry things.
 
 # s4.tribes
-What the tribes do differently
+How the tribes differ
 All tribes need boards, stone, food and iron in the same way. They differ in the ground they build on, in the drink for their temples and in one kind of soldier.
 Romans | grass; wine; medics who heal
 Vikings | grass and swamp; mead; axe warriors who break towers
@@ -443,7 +443,7 @@ A shipyard by the water builds boats first; its window switches it over to ships
 Soldiers in a harbour can attack harbours and houses near the coast. Keep some in your own, because others do the same.
 
 # s1.begin
-The castle and the first houses
+Castle and first houses
 You choose the place of the castle yourself, and it is the most important choice of the game: large free ground, trees and rocks near by, a mountain not too far, and water for fish.
 * Two lumberjacks, a forester, a stonecutter and a sawmill.
 * Huts for knights towards the mountains.

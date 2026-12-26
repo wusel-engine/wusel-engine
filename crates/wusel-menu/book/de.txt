@@ -11,7 +11,7 @@ Schick Geologen zum nächsten Gebirge. Bau die Nahrung für die Minen vor den Mi
 Zähl zuerst die freien Träger. Jeder neue Beruf nimmt einen von ihnen, und irgendwer muss die Waren noch tragen.
 
 # s4.tribes
-Was die Völker unterscheidet
+Unterschiede der Völker
 Alle Völker brauchen Bretter, Steine, Nahrung und Eisen auf dieselbe Weise. Verschieden sind der Boden, auf dem sie bauen, das Getränk für ihre Tempel und eine Art von Soldaten.
 Römer | Gras; Wein; Sanitäter, die heilen
 Wikinger | Gras und Sumpf; Met; Axtkrieger, die Türme aufbrechen
@@ -443,7 +443,7 @@ Eine Werft am Wasser baut zuerst Boote; in ihrem Fenster stellst du sie auf Schi
 Soldaten in einem Hafen können Häfen und Häuser in Küstennähe angreifen. Lass in deinem eigenen ein paar, denn andere tun dasselbe.
 
 # s1.begin
-Die Burg und die ersten Häuser
+Burg und erste Häuser
 Den Platz der Burg wählst du selbst, und es ist die wichtigste Entscheidung im Spiel: viel freier Boden, Bäume und Felsen in der Nähe, ein Berg nicht zu weit weg und Wasser für Fische.
 * Zwei Holzfäller, ein Förster, ein Steinmetz und ein Sägewerk.
 * Wachhütten für Ritter in Richtung Gebirge.
