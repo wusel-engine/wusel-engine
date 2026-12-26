@@ -29,6 +29,8 @@ pub(super) struct Reporting {
     pic: Option<Pic>,
     /// It is on its way.
     sent: Option<String>,
+    /// What was to be seen before the help was opened.
+    before: Option<Image>,
 }
 
 /// What the pages know before anybody presses.
@@ -48,6 +50,14 @@ fn waiting() -> Vec<WaitingReport> {
 /// The window as it is now, without the pages over a match, and all there is to know of the match.
 /// `by`: the player who pressed, counted from 1; `home`: the menu, if there is no match.
 pub(crate) fn capture(r: &mut Running, by: Option<u8>, mut home: Option<&mut Home>) -> Raw {
+    let picture = window(r, home.as_deref_mut());
+    let size = (r.config.width, r.config.height);
+    let controllers = home.map_or_else(|| controllers(r), |h| h.input.devices.pads().count());
+    Raw { picture, playing: playing(r, by), crashed: None, screen: (size, r.window.scale_factor()), controllers }
+}
+
+/// The picture of it.
+fn window(r: &mut Running, mut home: Option<&mut Home>) -> Option<Image> {
     let size = (r.config.width, r.config.height);
     let (gpu, format) = (r.gpu.clone(), r.format);
     let rgba = crate::shot::pixels(&gpu, format, size, |view, w, h| {
@@ -56,9 +66,7 @@ pub(crate) fn capture(r: &mut Running, by: Option<u8>, mut home: Option<&mut Hom
             home.render(&gpu, view, (w, h));
         }
     });
-    let picture = rgba.map(|rgba| Image { w: size.0, h: size.1, rgba }).map_err(|e| log::warn!("no picture for the report: {e:#}")).ok();
-    let controllers = home.map_or_else(|| controllers(r), |h| h.input.devices.pads().count());
-    Raw { picture, playing: playing(r, by), crashed: None, screen: (size, r.window.scale_factor()), controllers }
+    rgba.map(|rgba| Image { w: size.0, h: size.1, rgba }).map_err(|e| log::warn!("no picture for the report: {e:#}")).ok()
 }
 
 #[cfg(not(target_os = "android"))]
@@ -134,14 +142,29 @@ pub(super) fn tell_match(r: &mut Running) {
     }
 }
 
-/// Somebody wants to write one on the pages of `r.home`: the menu, or (`over`) those over a match.
-pub(super) fn from_pages(r: &mut Running, over: bool) {
+/// Somebody wants the help on the pages of `r.home`: the menu, or (`over`) those over a match.
+pub(super) fn help(r: &mut Running, over: bool) {
     let Some(mut home) = r.home.take() else { return };
-    let raw = match crashed::last().filter(|_| !over) {
+    if !home.menu.is_on_way("help") {
+        let picture = window(r, (!over).then_some(&mut home));
+        home.keep_picture(picture);
+    }
+    home.menu.open_help(&mut home.ui);
+    r.home = Some(home);
+}
+
+/// Somebody wants to write one on the same pages. `before`: about what was there before the help.
+pub(super) fn from_pages(r: &mut Running, over: bool, before: bool) {
+    let Some(mut home) = r.home.take() else { return };
+    let kept = home.reporting.before.clone().filter(|_| before);
+    let mut raw = match crashed::last().filter(|_| !over) {
         // (about the last time: the menu is nothing to look at then)
         Some(crash) => Raw { crashed: Some(crash), screen: ((r.config.width, r.config.height), r.window.scale_factor()), ..Raw::default() },
         None => capture(r, None, (!over).then_some(&mut home)),
     };
+    if raw.crashed.is_none() && kept.is_some() {
+        raw.picture = kept;
+    }
     home.open_report(raw.begin());
     r.home = Some(home);
 }
@@ -213,8 +236,13 @@ impl Home {
     pub(super) fn ask_report(&mut self) {
         // (what they write there stays)
         if self.menu.page() != "report" || self.at_bench() {
-            self.acts.push(Act::Report);
+            self.acts.push(Act::Report { before: false });
         }
+    }
+
+    /// For a report that somebody writes from the help.
+    pub(super) fn keep_picture(&mut self, picture: Option<Image>) {
+        self.reporting.before = picture;
     }
 
     /// The page, while the parts are on their way.
@@ -264,6 +292,9 @@ impl Home {
     /// What is ready, and what has arrived. True: something on the page is new.
     pub(super) fn look_report(&mut self) -> bool {
         let mut changed = false;
+        if self.reporting.before.is_some() && !self.menu.is_on_way("help") {
+            self.reporting.before = None;
+        }
         let ready = match self.reporting.coming.as_ref().map(Receiver::try_recv) {
             Some(Ok(parts)) => Some(parts),
             Some(Err(TryRecvError::Disconnected)) => Some(Parts::default()),

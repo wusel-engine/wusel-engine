@@ -47,7 +47,7 @@ impl Menu {
     }
 
     /// The one that is shown: what somebody chose, what they play, or the newest.
-    fn book_game(&self) -> Option<GameId> {
+    pub(super) fn book_game(&self) -> Option<GameId> {
         let all = self.book_games();
         let of = |t: &str| all.iter().copied().find(|g| tag(*g) == t);
         let played = self.world.lookup.as_deref().map(|l| &*l.game);

@@ -1079,7 +1079,7 @@ pub fn many() -> World {
         p
     };
     let all: Vec<Preset> = (0..2000).map(preset).collect();
-    let working = Preset { id: wusel_options::working_id(wusel_options::BUILTIN[1]), name: "Vanilla+".into(), base: 1, values: BTreeMap::from([("zoom".into(), 6), ("repeat".into(), 0)]), ..Preset::default() };
+    let working = Preset { id: wusel_options::working_id(wusel_options::BUILTIN[1]), name: "Classic".into(), base: 1, values: BTreeMap::from([("zoom".into(), 6), ("repeat".into(), 0)]), ..Preset::default() };
     w.presets.truncate(3);
     w.presets.push(working);
     w.presets.extend(all);

@@ -17,7 +17,7 @@ use wusel_match::{
     setup::{RulesName, Setup},
 };
 use wusel_options::{
-    BESIDE, BUILTIN, RECOMMENDED, VANILLA_PLUS,
+    BESIDE, BUILTIN, RECOMMENDED,
     balances::{self, Balance},
     clean_name, is_built_in, working,
 };
@@ -356,7 +356,7 @@ impl Menu {
         if self.world.presets.get(used).is_some_and(same) { Some(used) } else { self.world.presets.iter().position(same) }
     }
 
-    /// The preset that the rules of a match are compared with: Recommended if nobody here has the one that
+    /// The preset that the rules of a match are compared with: Modern if nobody here has the one that
     /// they were made from.
     pub(crate) fn compared_with(&self, c: &RulesName) -> Option<Preset> {
         let own = || self.rules_preset().filter(|p| self.world.host() && !c.name.is_empty() && p.name == c.name).cloned();
@@ -379,7 +379,7 @@ impl Menu {
         Some(Told { like, own: own && (with.is_none() || !lines.is_empty()), lines })
     }
 
-    /// In one line, for a match that is not arranged now: "Recommended", "Own rules (based on Recommended)".
+    /// In one line, for a match that is not arranged now: "Modern", "Own rules (based on Modern)".
     pub(crate) fn rules_name(&self, c: &RulesName) -> Option<String> {
         let like = self.like_what(c)?;
         if !c.changed && working(&c.id).is_none() {
@@ -392,7 +392,7 @@ impl Menu {
         if t.own { self.t("rules-own") } else { t.like.clone() }
     }
 
-    /// "Based on Recommended: 3 changes"; empty if nothing is different.
+    /// "Based on Modern: 3 changes"; empty if nothing is different.
     pub(crate) fn told_note(&self, t: &Told) -> String {
         match t.lines.len() {
             _ if !t.own => String::new(),
@@ -422,14 +422,14 @@ impl Menu {
         at.map_or(Rules::Own, Rules::Like)
     }
 
-    /// Vanilla, Recommended, those of the player's own that say anything about rules, and what was changed. The
+    /// Classic, Modern, those of the player's own that say anything about rules, and what was changed. The
     /// number of the one that counts.
     fn rules_at_hand(&self, s: &Setup) -> (Vec<Rules>, usize) {
         let (all, now) = (&self.world.presets, self.rules_now(s));
         let mut few = self.presets_at_hand();
         // (a balance says nothing about the other games)
         let balanced = playable(s).contains(&GameId::S4);
-        few.retain(|n| if all[*n].built_in { all[*n].id != BUILTIN[VANILLA_PLUS] && (balanced || balances::of(&all[*n].id).is_none()) } else { Self::is_named(&all[*n]) && self.has_own_rules(&all[*n]) });
+        few.retain(|n| if all[*n].built_in { balanced || balances::of(&all[*n].id).is_none() } else { Self::is_named(&all[*n]) && self.has_own_rules(&all[*n]) });
         if let Rules::Like(n) = now
             && !few.contains(&n)
         {
