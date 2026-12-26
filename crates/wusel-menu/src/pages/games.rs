@@ -177,7 +177,8 @@ impl Menu {
                 ..Item::new(self.id(&format!("look:{t}")), &self.t(&format!("game-{t}")))
             };
             match there {
-                true => Item { note: self.world.games.iter().find(|x| x.tag == t).map_or("", |x| x.edition.as_str()).into(), ..item },
+                // (which edition it is makes no difference; the page of the sources says it)
+                true => item,
                 false => Menu::lock(Item { note: self.t("games-get").into(), help: self.t("games-lacking").into(), ..item }),
             }
         };

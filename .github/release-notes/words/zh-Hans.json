@@ -374,6 +374,7 @@
  "Settlers IV: the small map in the panel can be one and a half times or twice as large, everything around it moves along (option \"Size of the small map in the panel\")": "《工人物语 IV》：面板中的小地图可以放大为一倍半或两倍，周围的一切随之移动（选项“面板中小地图的大小”）",
  "Settlers IV: with the arrows for fifty at once, all arrows of the pages for trades and specialists stand equally far apart in the middle": "《工人物语 IV》：启用一次五十的箭头后，职业页和专家页上的所有箭头等距居中排列",
  "Settlers IV: the name of a button and its explanation stand together in one box that looks like the panel, close to the button, always at the same place and never over it (option \"Explanations in one box\"; Vanilla: as the original)": "《工人物语 IV》：按钮的名称和说明一起显示在与面板同样外观的方框中，靠近按钮，位置始终不变，且绝不遮住按钮（选项“说明合并为一个方框”；Vanilla：与原版相同）",
+ "Dragging the land with the right mouse button on Windows is no longer held up when the hand is quick or the picture slow. On remote desktops and in virtual machines, the land goes on by itself at the edge of the window.": "在 Windows 上用鼠标右键拖动地图时，即使手很快或画面较慢也不会再卡住。在远程桌面和虚拟机中，地图会在窗口边缘自动继续移动。",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "引擎内部的小修复和改进，这次没有新内容可看。",
  "Small fixes and improvements.": "小修复和改进。",
  "0.4.357": [
