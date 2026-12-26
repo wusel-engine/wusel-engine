@@ -90,13 +90,16 @@ impl Menu {
             Entry::new(self.id(&format!("start-part:{part}")), &self.t(&format!("my-start-{part}")), words, Value::Switch(!s.without.contains(part)))
         });
         entries.extend(parts);
+        // (lines and no buttons: with large letters those would leave no room for the list)
+        entries.push(Entry::new(self.id("head:start"), &s.name, "", Value::Head));
+        let line = |name: &str, title: &str, help: &str, word: &str| Entry::new(self.id(name), title, help, Value::Press(self.t(word).into()));
+        if over {
+            entries.push(line("again", &self.t("my-start-again"), &self.t("my-start-again-help"), "save"));
+        }
+        entries.push(line("rename", &self.t("new-name"), "", "rename"));
+        entries.push(line("delete", &self.tw("ask-delete", &[("name", &s.name)]), "", "delete"));
         p.first = entries[1].id;
         p.told = Some(self.told("my-starts-help", entries.iter().map(|e| e.id).filter(|id| self.name_of(*id).starts_with("start-part:")).collect()));
-        if over {
-            act.push(self.small("again", "my-start-again", None));
-        }
-        act.push(self.small("rename", "rename", None));
-        act.push(self.small("delete", "delete", Some(Sign::Cross)));
         if over && all.len() >= MOST {
             p = p.note(&self.t("my-start-full"));
         }
@@ -107,9 +110,8 @@ impl Menu {
         } else {
             p = p.note(&s.name);
         }
-        p.with("main", Body::Options(entries.into()))
-            .with("act", Body::Items(Items::new("start-act", act)))
-            .hint(Action::Confirm, &self.t("hint-choose"))
+        p = p.with("main", Body::Options(entries.into())).hint(Action::Confirm, &self.t("hint-choose"));
+        if act.is_empty() { p } else { p.with("act", Body::Items(Items::new("start-act", act))) }
     }
 
     pub(crate) fn on_my_starts(&mut self, ui: &mut Ui, e: &Event, name: &str) {

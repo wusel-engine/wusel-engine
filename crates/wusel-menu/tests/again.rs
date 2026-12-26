@@ -241,7 +241,7 @@ fn a_match_with_a_name() {
 #[test]
 fn a_start_of_their_own() {
     let now = |n: usize, people: &str| Some(MyStart { id: String::new(), name: String::new(), ..sample::start(n, "", &[people]) });
-    let mut d = desk(World { starts: Vec::new(), start_now: now(1, "s4-1"), over: Some(GameId::S4), ..sample::full() });
+    let mut d = desk(World { starts: Vec::new(), start_now: now(0, "s4-1"), over: Some(GameId::S4), ..sample::full() });
     let on = |d: &Desk, name: &str| {
         let page = d.menu.shown();
         let Some(Body::Options(all)) = page.part("main") else { panic!("{:?}", d.texts()) };
