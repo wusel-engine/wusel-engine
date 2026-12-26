@@ -230,6 +230,9 @@ pub enum Out {
     /// Ask the system to let us see the files (`World::no_access`).
     AskAccess,
     Rescan,
+    /// Somebody wants the help: keep a picture of what they see now (it goes with a report they may
+    /// write from there), then call [`Menu::open_help`](crate::Menu::open_help).
+    AskHelp,
     // ---- reports to the makers ----
     /// Somebody wants to report something: collect what goes with it, first of all a picture of what
     /// they see now, then fill `World::report` and open the page `report`.
