@@ -424,7 +424,10 @@ impl EcoAi {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Bld, steer::Steer};
+    use super::super::{
+        Bld,
+        steer::{Steer, dial},
+    };
     use super::*;
 
     /// A computer player as fair as people who has these buildings (or sites), and so many of
