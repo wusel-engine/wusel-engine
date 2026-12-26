@@ -32,7 +32,7 @@ ru = "установленная The Settlers IV: History Edition (Ubisoft Conne
 
 [description]
 en = """
-Wusel Engine has one goal: The Settlers I, II, III and IV in one modern open-source engine, each as you remember it, and more comfortable where you want that. You play with your own copies of the games.
+Wusel Engine has one goal: The Settlers I, II, III and IV in one modern open-source engine, each as you remember it, and more comfortable where you want that. You must own the original games: nothing of them is in Wusel Engine.
 
 What you can play today: The Settlers IV with all tribes, campaigns, add-ons and multiplayer. The Settlers II with free games and all its campaigns. The Settlers III and the first Settlers are playable and still growing.
 
@@ -48,7 +48,7 @@ Open source (GPL-3.0): https://github.com/wusel-engine/wusel-engine
 
 Not affiliated with Ubisoft or Blue Byte. You need an installed copy of The Settlers IV (History Edition from Ubisoft: https://www.ubisoft.com/en-gb/games/the-settlers-iv-history-edition, or the Gold Edition from GOG: https://www.gog.com/en/game/the_settlers_4_gold_edition); your other Settlers games are found by themselves or chosen in the menu."""
 de = """
-Wusel Engine hat ein Ziel: Die Siedler I, II, III und IV in einer modernen, quelloffenen Engine, jedes so, wie du es in Erinnerung hast, und bequemer, wo du es möchtest. Du spielst mit deinen eigenen Exemplaren der Spiele.
+Wusel Engine hat ein Ziel: Die Siedler I, II, III und IV in einer modernen, quelloffenen Engine, jedes so, wie du es in Erinnerung hast, und bequemer, wo du es möchtest. Du musst die Originalspiele besitzen: In der Wusel Engine steckt nichts davon.
 
 Das kannst du heute schon spielen: Die Siedler IV mit allen Völkern, Kampagnen, Add-ons und Mehrspieler. Die Siedler II mit freien Spielen und allen Kampagnen. Die Siedler III und das erste Siedler sind spielbar und wachsen noch.
 
@@ -64,7 +64,7 @@ Quelloffen (GPL-3.0): https://github.com/wusel-engine/wusel-engine
 
 Keine Verbindung zu Ubisoft oder Blue Byte. Du brauchst eine installierte Kopie von Die Siedler IV (History Edition von Ubisoft: https://www.ubisoft.com/en-gb/games/the-settlers-iv-history-edition, oder die Gold Edition von GOG: https://www.gog.com/en/game/the_settlers_4_gold_edition); deine anderen Siedler-Spiele werden von selbst gefunden oder im Menü ausgewählt."""
 fr = """
-Wusel Engine a un seul but : réunir The Settlers I, II, III et IV dans un moteur moderne et open source, chacun comme dans tes souvenirs, et plus confortable là où tu le souhaites. Tu joues avec tes propres exemplaires des jeux.
+Wusel Engine a un seul but : réunir The Settlers I, II, III et IV dans un moteur moderne et open source, chacun comme dans tes souvenirs, et plus confortable là où tu le souhaites. Tu dois posséder les jeux originaux : rien d'eux ne se trouve dans Wusel Engine.
 
 Ce que tu peux déjà jouer : The Settlers IV avec tous ses peuples, ses campagnes, ses extensions et le multijoueur. The Settlers II avec les parties libres et toutes ses campagnes. The Settlers III et le premier The Settlers sont jouables et progressent encore.
 
@@ -80,7 +80,7 @@ Open source (GPL-3.0) : https://github.com/wusel-engine/wusel-engine
 
 Sans lien avec Ubisoft ni Blue Byte. Il te faut une copie installée de The Settlers IV (History Edition d'Ubisoft : https://www.ubisoft.com/en-gb/games/the-settlers-iv-history-edition, ou Gold Edition de GOG : https://www.gog.com/en/game/the_settlers_4_gold_edition) ; tes autres jeux The Settlers sont trouvés automatiquement ou choisis dans le menu."""
 es = """
-Wusel Engine tiene un objetivo: reunir The Settlers I, II, III y IV en un motor moderno de código abierto, cada uno como lo recuerdas, y más cómodo donde tú quieras. Juegas con tus propias copias de los juegos.
+Wusel Engine tiene un objetivo: reunir The Settlers I, II, III y IV en un motor moderno de código abierto, cada uno como lo recuerdas, y más cómodo donde tú quieras. Debes tener los juegos originales: Wusel Engine no contiene nada de ellos.
 
 Lo que ya puedes jugar: The Settlers IV con todos los pueblos, campañas, expansiones y multijugador. The Settlers II con partidas libres y todas sus campañas. The Settlers III y el primer The Settlers se pueden jugar y siguen creciendo.
 
@@ -96,7 +96,7 @@ Código abierto (GPL-3.0): https://github.com/wusel-engine/wusel-engine
 
 Sin relación con Ubisoft ni Blue Byte. Necesitas una copia instalada de The Settlers IV (History Edition de Ubisoft: https://www.ubisoft.com/en-gb/games/the-settlers-iv-history-edition, o Gold Edition de GOG: https://www.gog.com/en/game/the_settlers_4_gold_edition); tus otros juegos de The Settlers se encuentran solos o se eligen en el menú."""
 zh-Hans = """
-Wusel Engine 只有一个目标：把《工人物语》一、二、三、四代放进同一个现代的开源引擎，每一代都和你记忆中的一样，并在你需要的地方更加方便。你使用自己拥有的游戏来玩。
+Wusel Engine 只有一个目标：把《工人物语》一、二、三、四代放进同一个现代的开源引擎，每一代都和你记忆中的一样，并在你需要的地方更加方便。你必须拥有原版游戏：Wusel Engine 不包含其中的任何内容。
 
 现在就能玩到：《工人物语4》，包含全部部族、战役、资料片和多人游戏；《工人物语2》，包含自由游戏和全部战役；《工人物语3》和初代《工人物语》也已可以玩，并仍在完善。
 
@@ -112,7 +112,7 @@ Wusel Engine 只有一个目标：把《工人物语》一、二、三、四代�
 
 与 Ubisoft 和 Blue Byte 无关。你需要已安装的《工人物语4》（Ubisoft 的 History Edition：https://www.ubisoft.com/en-gb/games/the-settlers-iv-history-edition ，或 GOG 的 Gold Edition：https://www.gog.com/en/game/the_settlers_4_gold_edition ）；你的其他《工人物语》游戏会自动找到，也可以在菜单中选择。"""
 ru = """
-У Wusel Engine одна цель: The Settlers I, II, III и IV в одном современном движке с открытым кодом, каждая игра такая, какой вы её помните, и удобнее там, где вам этого хочется. Вы играете со своими копиями игр.
+У Wusel Engine одна цель: The Settlers I, II, III и IV в одном современном движке с открытым кодом, каждая игра такая, какой вы её помните, и удобнее там, где вам этого хочется. Нужно иметь оригинальные игры: в Wusel Engine от них ничего нет.
 
 Во что можно играть уже сегодня: The Settlers IV со всеми народами, кампаниями, дополнениями и сетевой игрой. The Settlers II со свободными играми и всеми кампаниями. The Settlers III и первая The Settlers уже играбельны и продолжают расти.
 
