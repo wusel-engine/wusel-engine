@@ -21,6 +21,7 @@ pub mod game;
 pub mod gift;
 pub mod grid;
 pub mod guests;
+pub mod habits;
 pub mod happened;
 pub mod haul;
 pub mod granite;

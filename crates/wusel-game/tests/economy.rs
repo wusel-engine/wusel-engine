@@ -1243,6 +1243,52 @@ fn transport_priority_and_supply_defaults() {
     assert_eq!(g.players[0].transport.len(), 28);
 }
 
+/// What somebody has set in one match is set again in another by ordinary orders.
+#[test]
+fn habits_go_along() {
+    use wusel_game::habits::{Habits, PARTS, Part, Weapons};
+    let Some(mut g) = game("Map/Campaign/roman01.map") else { return };
+    let fresh = g.habits_of(1).unwrap();
+    assert!(PARTS.iter().all(|p| *p == Part::Trades || fresh.is_usual(*p)), "{fresh:?}");
+    assert!(g.orders_for(1, &fresh, &PARTS).is_empty());
+    let (wine, saw, bow, sword) = (gd("WINE"), gd("SAW"), gd("BOW"), gd("SWORD"));
+    let (mill, builder) = (bt("MILL"), wusel_game::ids::settler::BUILDER);
+    // (the first ones may still be on their way to the trade)
+    let there = fresh.trades.iter().find(|t| t.0 == builder).map_or(0, |t| t.1);
+    let orders = [
+        Command::MoveTransportPriority { player: 1, good: wine, to: PriorityMove::Top },
+        Command::MoveTransportPriority { player: 1, good: saw, to: PriorityMove::Up },
+        Command::SetSupplyWeight { player: 1, btype: mill, good: gd("GRAIN"), weight: 90 },
+        Command::SetWeaponPercent { player: 1, good: bow, percent: 80 },
+        Command::SetWeaponOrder { player: 1, good: sword, count: 100 },
+        Command::SetAutoWeapons { player: 1, on: false },
+        Command::SetToolOrder { player: 1, good: saw, count: 2 },
+        Command::SetMinCarriers { player: 1, count: 9 },
+        Command::WantSpecialists { player: 1, stype: builder, delta: 3 },
+    ];
+    let mut set = g.clone();
+    orders.into_iter().for_each(|c| set.apply(1, &c));
+    let habits = set.habits_of(1).unwrap();
+    assert_eq!(habits.shares, [(mill, gd("GRAIN"), 90)]);
+    assert_eq!(habits.weapons, Weapons { by_shares: Some(false), shares: vec![(bow, 80), (sword, 50)], orders: vec![(sword, 100)] });
+    assert_eq!((habits.tools.as_slice(), habits.carriers), ([(saw, 2)].as_slice(), Some(9)));
+    assert!(habits.trades.contains(&(builder, there + 3)));
+    // kept in a file, and one part of it left out
+    let kept: Habits = serde_json::from_str(&serde_json::to_string(&habits).unwrap()).unwrap();
+    let some: Vec<Part> = PARTS.into_iter().filter(|p| *p != Part::Tools).collect();
+    let mut without = g.clone();
+    without.orders_for(1, &kept, &some).iter().for_each(|c| without.apply(1, c));
+    assert_eq!(without.habits_of(1).unwrap(), Habits { tools: Vec::new(), ..habits.clone() });
+    // all of it, as in a match: all orders in its first tick
+    let all: Vec<(u8, Command)> = g.orders_for(1, &kept, &PARTS).into_iter().map(|c| (1, c)).collect();
+    // (each good is moved at most once, everything else takes one order)
+    let moves = all.iter().filter(|c| matches!(c.1, Command::MoveTransportPriority { .. })).count();
+    assert!(moves < set.players[0].transport.len() && all.len() - moves <= 9, "{moves} moves of {} orders", all.len());
+    g.step(&all);
+    assert_eq!(g.players[0].transport, set.players[0].transport);
+    assert!(g.orders_for(1, &kept, &PARTS).iter().all(|c| !matches!(c, Command::MoveTransportPriority { .. } | Command::SetSupplyWeight { .. } | Command::SetAutoWeapons { .. })));
+}
+
 /// Random maps (randmap.rs): every start has its own territory with
 /// trees, quarry rocks and places for a woodcutter and a stonecutter,
 /// and a mountain with coal and iron for mines nearby.
