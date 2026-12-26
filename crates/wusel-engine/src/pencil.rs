@@ -270,20 +270,29 @@ fn round(points: &[[f32; 2]]) -> Vec<[f32; 2]> {
     std::iter::once(*first).chain(cut).chain([*last]).collect()
 }
 
-/// Places along a line, so far from each other. What is beyond one edge of `open` is left out.
+/// Places along a line, so far from each other. What is beyond one edge of `open` is left out,
+/// however far it goes: others say where their lines lead.
 fn along(points: &[[f32; 2]], gap: f32, [x, y, w, h]: [f32; 4]) -> Vec<[f32; 2]> {
     let mut all: Vec<[f32; 2]> = points.first().copied().into_iter().collect();
     let mut left = gap;
-    let beyond = |i: usize, from: f32, to: f32, s: &[[f32; 2]]| s.iter().all(|p| p[i] < from) || s.iter().all(|p| p[i] > to);
-    for w in points.windows(2).filter(|s| !beyond(0, x, x + w, s) && !beyond(1, y, y + h, s)) {
-        let (dx, dy) = (w[1][0] - w[0][0], w[1][1] - w[0][1]);
-        let long = dx.hypot(dy);
-        let mut at = left;
-        while at <= long {
-            all.push([w[0][0] + dx * at / long, w[0][1] + dy * at / long]);
-            at += gap;
+    let sides = [(x, x + w), (y, y + h)];
+    let beyond = |s: &[[f32; 2]]| (0..2).any(|i| s.iter().all(|p| p[i] < sides[i].0) || s.iter().all(|p| p[i] > sides[i].1));
+    for s in points.windows(2).filter(|s| !beyond(s)) {
+        let way = [s[1][0] - s[0][0], s[1][1] - s[0][1]];
+        let long = way[0].hypot(way[1]);
+        let (mut from, mut to) = (0.0, long);
+        for (i, side) in sides.iter().enumerate().filter(|(i, _)| way[*i] != 0.0) {
+            let at = |edge: f32| (edge - s[0][i]) / way[i] * long;
+            let (a, b) = (at(side.0), at(side.1));
+            (from, to) = (f32::max(from, a.min(b)), f32::min(to, a.max(b)));
         }
-        left = at - long;
+        let first = left + ((from - left) / gap).ceil().max(0.0) * gap;
+        let many = (((to - first) / gap).floor() + 1.0).max(0.0);
+        for k in 0..many as usize {
+            let part = (first + k as f32 * gap) / long;
+            all.push([s[0][0] + way[0] * part, s[0][1] + way[1] * part]);
+        }
+        left = if to < long { gap } else { first + many * gap - long };
     }
     all
 }
@@ -394,5 +403,8 @@ mod tests {
         assert!(line.ink(1.0, |p| (p[0] < 2).then_some([0.0; 2])).is_empty());
         let dots = along(&[[0.0, 0.0], [10.0, 0.0], [10.0, 5.0], [10.0, 9e9], [0.0, 9e9]], 2.0, [0.0, 0.0, 20.0, 5.0]);
         assert_eq!((dots.len(), dots[5], dots.last().copied()), (8, [10.0, 0.0], Some([10.0, 4.0])));
+        // only what is seen of a line that comes from far away and goes far away
+        let dots = along(&[[-9e6, 2.5], [9e6, 2.5]], 2.0, [0.0, 0.0, 20.0, 5.0]);
+        assert!((9..14).contains(&dots.len()) && dots[1..].iter().all(|p| (-2.0..22.0).contains(&p[0])), "{dots:?}");
     }
 }
