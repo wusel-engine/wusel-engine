@@ -1,3 +1,5 @@
 {
- "Polish is the seventh language: the menus, the settings, the help, the map editor, the map generator and the editor for computer players speak it. Whoever has a Polish system gets it by itself.": "Polski jest siódmym językiem: mówią nim menu, ustawienia, pomoc, edytor map, generator map i edytor graczy komputerowych. Kto ma system po polsku, dostanie go od razu."
+ "Polish is the seventh language: the menus, the settings, the help, the map editor, the map generator and the editor for computer players speak it. Whoever has a Polish system gets it by itself.": "Polski jest siódmym językiem: mówią nim menu, ustawienia, pomoc, edytor map, generator map i edytor graczy komputerowych. Kto ma system po polsku, dostanie go od razu.",
+ "Warpzone build: with crash reports switched off, none is sent any more.": "Wersja Warpzone: gdy raporty o błędach są wyłączone, żaden nie jest już wysyłany.",
+ "After an end without a word (a fault in a driver, say), the next start offers to send a report, as after any other crash.": "Gdy program zakończy się bez słowa (na przykład przez błąd sterownika), przy następnym uruchomieniu zaproponuje wysłanie raportu, jak po każdej innej awarii."
 }
