@@ -65,8 +65,6 @@ pub struct Screen {
     goal_in: f32,
     /// Seconds until whoever reads how the match stands gets newer numbers.
     standing_in: f32,
-    /// People watch the match, or look at others in it.
-    watches: bool,
     paused: bool,
     /// In a match with Settlers IV: the version of its land.
     land: Option<u64>,
@@ -160,7 +158,6 @@ impl Screen {
             strangers_in: 0.0,
             goal_in: 0.0,
             standing_in: 0.0,
-            watches: false,
             paused: false,
             land: m.mixed().map(|mixed| mixed.s4.world.ground_version),
         };
