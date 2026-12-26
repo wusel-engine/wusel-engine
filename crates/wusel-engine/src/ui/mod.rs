@@ -429,7 +429,8 @@ pub struct Ui {
     question: Option<crush::Question>,
     /// Current tooltip: (text id, extended text id) or a replacement.
     tip: Option<(u16, u16, Option<String>)>,
-    pub ext_tips: bool,
+    /// How hard the mission is that is played.
+    mission_level: Option<u8>,
     /// The label with the name at the pointer, and the explanation in the
     /// corner with the time it was last asked for.
     pub label: crate::label::Label,
@@ -693,9 +694,9 @@ impl Ui {
             held: None,
             hold: None,
             tip: None,
-            ext_tips: crate::settings::get().ext_tips,
             map_title: String::new(),
             label: Default::default(),
+            mission_level: None,
             explained: None,
             commands: Vec::new(),
             audio: None,
@@ -1816,7 +1817,7 @@ impl Ui {
         }
         let (tip, screen) = (self.tip.clone(), self.screen);
         if let Some((text, since)) = self.explained.clone()
-            && self.ext_tips
+            && has_long_help()
             && since.elapsed() < crate::label::STAYS
         {
             if !text.trim().is_empty() {
@@ -1843,6 +1844,11 @@ impl Ui {
             crate::label::draw(device, queue, &mut cache.atlas, &mut self.text, batch, white, &name, at, screen.0 as f32, 1.0);
         }
     }
+}
+
+/// Things are explained, not only named ("extended tooltips"; the menus go by it as well).
+fn has_long_help() -> bool {
+    crate::options::on("long_help")
 }
 
 /// Kinds of controls that say what they are when the pointer is over them.

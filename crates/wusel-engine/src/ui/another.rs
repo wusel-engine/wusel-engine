@@ -19,7 +19,7 @@ impl Ui {
             ($($field:ident),*) => { $(std::mem::swap(&mut new.$field, &mut self.$field);)* };
         }
         keep!(worn, text, screen, touch, pointer, view_center, zoom_wish, minimap_mask, above_window, window);
-        keep!(ext_tips, label, audio, audio_cur, audio_saved, saves, map_title, commands, ai_names);
+        keep!(label, audio, audio_cur, audio_saved, saves, map_title, commands, ai_names);
         keep!(script, glance, news, history, player, players, seats, grey_pics, small_pics, white);
         keep!(pulse, pulse_hidden, enlarge);
         // (whoever compares two players has the same page before them)

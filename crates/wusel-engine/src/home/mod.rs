@@ -840,6 +840,7 @@ impl Home {
             n.keep_up();
         }
         self.ui.hour = hour();
+        self.ui.long_help = options::on("long_help");
         self.fit();
         self.change_look(screen(size));
         if self.at_bench() {

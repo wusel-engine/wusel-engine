@@ -374,6 +374,7 @@ impl Ui {
     pub fn update(&mut self, g: &Game, player: u8, audio: &crate::audio::Settings) {
         self.player = player;
         self.seated = self.seated(g);
+        self.mission_level = Some(&g.script.setup).filter(|s| s.campaign).map(|s| s.difficulty);
         self.messages_frame();
         self.news_frame(g);
         self.extras.clear();
@@ -2375,15 +2376,16 @@ impl Ui {
                     self.way_to_all(38, 310.0, tr!("ui-report"), Local::Report);
                 }
                 if let Some(k) = self.by_tip(38, "GUI_ETT_TT") {
-                    self.set_pressed(38, k.id, self.ext_tips);
+                    self.set_pressed(38, k.id, super::has_long_help());
                 }
                 if let Some(k) = self.by_tip(38, "GUI_SHOWMESSAGES_TT") {
                     self.set_pressed(38, k.id, crate::settings::get().show_messages);
                 }
                 // as the original's game settings page: difficulty title and
                 // level, captions; the scroll-speed slider is usable only
-                // with border scrolling on
-                let level = if crate::settings::get().difficulty != 0 { 891 } else { 889 };
+                // with border scrolling on (a mission has the level it was begun with)
+                let level = self.mission_level.unwrap_or_else(|| crate::settings::get().difficulty);
+                let level = if level != 0 { 891 } else { 889 };
                 for (id, text) in [(1141, 888), (1142, level), (1140, 890), (1147, 894), (1151, 895)] {
                     let t = self.text_id(text);
                     self.set_text(38, id, t);
@@ -2430,9 +2432,7 @@ impl Ui {
                 }
             }
             "GUI_ETT_TT" => {
-                self.ext_tips = !self.ext_tips;
-                let on = self.ext_tips;
-                crate::settings::update(|s| s.ext_tips = on);
+                crate::settings::update(|s| s.ext_tips = !s.ext_tips);
                 return Some(UiEvent::Clicked);
             }
             _ if c == 39 => return self.message_page_action(k.id),

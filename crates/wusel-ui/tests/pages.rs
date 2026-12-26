@@ -96,6 +96,25 @@ fn messages_do_not_pile_up() {
     assert_eq!(shown(&d), 4);
 }
 
+/// What a page has no line for is told beside it after a while, if whoever plays wants that.
+#[test]
+fn long_help_can_be_switched_off() {
+    for on in [true, false] {
+        let mut d = Desk::new(SKINS[0], "en", HD);
+        d.plug_pad(1, 0x045e, 0x0b13);
+        d.show(KINDS[0]);
+        d.ui.long_help = on;
+        d.ui.open_sheet("asked", column(vec![press(id("thing"), label("Thing")).help("Told at length")]), None, Place::Center);
+        d.wait(0.5);
+        d.push(1, B::Down);
+        d.ui.focus(0, id("thing"), 0);
+        d.wait(0.2);
+        d.now += 1.0;
+        d.wait(0.05);
+        assert_eq!(d.ui.explained("Told at length"), on);
+    }
+}
+
 /// A page may be as high as the window. Shown as a sheet, it goes without the paper above and
 /// below it instead of moving as a whole.
 #[test]

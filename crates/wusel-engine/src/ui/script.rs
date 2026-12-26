@@ -338,7 +338,7 @@ impl Ui {
         } else {
             64
         };
-        base + usize::from(!self.ext_tips)
+        base + usize::from(!super::has_long_help())
     }
 
     /// Put a bottom-anchored container (icon, window) at the screen bottom.

@@ -141,6 +141,8 @@ pub const OPTIONS: &[Opt] = &[
     global("fullscreen", Kind::Switch),
     // how large everything on the pages is: a matter of this screen and of somebody's eyes
     global("menu_size", Kind::Choice(&[("small", "opt-size-small"), ("normal", "opt-size-normal"), ("large", "opt-size-large"), ("largest", "opt-size-largest")])),
+    // whether things are explained or only named: the same switch in the menus and in Settlers IV
+    global("long_help", Kind::Switch),
     global("fx_volume", Kind::Volume),
     global("music_volume", Kind::Volume),
     global("work_volume", Kind::Volume),
