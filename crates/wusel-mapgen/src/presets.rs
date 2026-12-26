@@ -89,8 +89,6 @@ fn game_value(game: Game, &(id, big, small): &(&str, &'static str, &'static str)
         (Game::S1, "greenland" | "wasteland" | "winter" | "palms") => "",
         (Game::S1, "left_right") => "both_diagonals",
         (Game::S1, _) if matches!(id, "swamp" | "harbours") => "",
-        // (its grid is slanted, too)
-        (Game::S1, "left_right") => big,
         (Game::Widelands, "greenland") => "summer",
         (Game::Widelands, "wasteland") if big == "south" => "desert",
         _ if game.has_triangles() => small,
