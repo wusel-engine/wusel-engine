@@ -60,6 +60,9 @@ const TRIED: usize = 9;
 const NEAR: (f32, f32) = (0.3, 0.38);
 /// So many maps are opened before one is found that suits.
 const MAPS: usize = 8;
+/// So much of the best place has to be green, else (lava, only snow or rock) another map is tried, so many times.
+const GREEN: f32 = 0.12;
+const BARE: usize = 2;
 /// The next match is prepared while so many places of this one are left: two at once need
 /// twice the memory. (A phone has none to spare.)
 const AHEAD: usize = if cfg!(target_os = "android") { 0 } else { 1 };
@@ -132,12 +135,20 @@ pub(super) fn roomiest(taken: impl Iterator<Item = Rect>, (w, h): (f32, f32)) ->
         taken.iter().map(to).fold(x.min(w - x).min(y).min(h - y), f32::min)
     };
     let all = (1..STEPS.0).flat_map(|x| (1..STEPS.1).map(move |y| (x as f32 / STEPS.0 as f32, y as f32 / STEPS.1 as f32)));
-    all.map(|p| (free(p.0 * w, p.1 * h), p)).max_by(|a, b| a.0.total_cmp(&b.0)).map(|b| b.1)
+    let all: Vec<(f32, (f32, f32))> = all.map(|p| (free(p.0 * w, p.1 * h), p)).collect();
+    // (on a wide screen many are as good: the one in the middle of them)
+    let most = all.iter().fold(0.0, |m, p| p.0.max(m));
+    let best: Vec<(f32, f32)> = all.iter().filter(|p| p.0 >= most * 0.97).map(|p| p.1).collect();
+    let (x, y) = best.iter().fold((0.0, 0.0), |s, p| (s.0 + p.0 / best.len() as f32, s.1 + p.1 / best.len() as f32));
+    let far = |p: &(f32, f32)| ((p.0 - x) * w).hypot((p.1 - y) * h);
+    best.iter().min_by(|a, b| far(a).total_cmp(&far(b))).copied()
 }
 
 struct Ready {
     what: Made,
     places: Vec<Place>,
+    /// How much of the best place is green.
+    green: f32,
 }
 
 /// What the thread has made of a match.
@@ -369,6 +380,7 @@ impl Shell {
         let work = move || {
             let begun = Instant::now();
             let mut ready = Err(anyhow::anyhow!("no map"));
+            let mut bare = 0;
             for path in &paths {
                 ready = match begin(path, &mut dice, &stop) {
                     Ok(None) => continue,
@@ -379,7 +391,14 @@ impl Shell {
                     Err(e) => Err(e),
                 }
                 .with_context(|| path.display().to_string());
-                break;
+                if bare == BARE || !ready.as_ref().is_ok_and(|r: &Ready| r.green < GREEN) {
+                    break;
+                }
+                // (it goes before the next one comes, for its memory; the last map is better than none)
+                bare += 1;
+                if path != &paths[paths.len() - 1] {
+                    ready = Err(anyhow::anyhow!("no green map"));
+                }
             }
             log::info!("ready after {:.1} s", begun.elapsed().as_secs_f32());
             _ = send.send(ready);
@@ -514,8 +533,20 @@ fn busiest(homes: &[[f32; 2]], reach: (f32, f32), dice: &mut Dice) -> Vec<[f32; 
     out
 }
 
+fn is_green([red, green, blue]: [i32; 3]) -> bool {
+    green > red + 10 && green > blue + 10
+}
+
+/// The part of a picture that is green.
+fn greenness(picture: &[u8]) -> f32 {
+    let points = picture.chunks_exact(4).step_by(23);
+    let all = points.len().max(1) as f32;
+    points.filter(|p| is_green([p[0], p[1], p[2]].map(i32::from))).count() as f32 / all
+}
+
 /// How good a place looks, from two pictures of it with some seconds between them: a river or a shore on
-/// one side is good, only water is not, nor what is black; and somebody has to be at work there.
+/// one side is good, only water is not, nor what is black; green is better than bare ground, and somebody has
+/// to be at work there.
 fn beauty(a: &[u8], b: &[u8], width: u32) -> f32 {
     let (mut all, mut black, mut water, mut moved) = (0, 0, 0, 0);
     // (one point of so many is enough)
@@ -536,7 +567,7 @@ fn beauty(a: &[u8], b: &[u8], width: u32) -> f32 {
         w if w < 0.35 => 2.0,
         w => 2.0 - (w - 0.35) * 12.0,
     };
-    shore + (part(moved) * 100.0).min(2.0) - part(black) * 20.0
+    shore + (part(moved) * 100.0).min(2.0) + (greenness(a) * 4.0).min(1.5) - part(black) * 20.0
 }
 
 impl Place {
@@ -564,9 +595,9 @@ impl Place {
     }
 }
 
-/// The buildings of a match of Settlers IV, in pixels of the land.
+/// The buildings of a match of Settlers IV that are finished, in pixels of the land.
 fn homes(game: &Game) -> Vec<[f32; 2]> {
-    let all = game.entities.iter().filter(|e| e.alive && e.owner > 0 && matches!(e.kind, Kind::Building(_)));
+    let all = game.entities.iter().filter(|e| e.alive && e.owner > 0 && matches!(&e.kind, Kind::Building(b) if b.site.is_none()));
     all.map(|e| landscape::point_pos(e.pos.x as u32, e.pos.y as u32, game.world.height[game.world.idx(e.pos)])).collect()
 }
 
@@ -580,8 +611,8 @@ fn load(gpu: &Gpu, format: TextureFormat, (on, window): (View, Option<(f32, f32)
     let glide = if on.framed { GLIDE_FRAMED } else { GLIDE };
     let reach = (NEAR.0 * size.0 as f32 / zoom, NEAR.1 * size.1 as f32 / zoom);
     // `draw`: with this in the middle, then some time passes
-    let mut choose = |homes: Vec<[f32; 2]>, draw: &mut dyn FnMut([f32; 2])| -> Result<Vec<Place>> {
-        let mut all: Vec<(f32, Place)> = Vec::new();
+    let mut choose = |homes: Vec<[f32; 2]>, draw: &mut dyn FnMut([f32; 2])| -> Result<(Vec<Place>, f32)> {
+        let mut all: Vec<(f32, Place, f32)> = Vec::new();
         for at in busiest(&homes, reach, dice) {
             let near = homes.iter().filter(|h| (h[0] - at[0]).abs() < reach.0 && (h[1] - at[1]).abs() < reach.1).count();
             let place = Place::of(at, glide, dice);
@@ -593,10 +624,11 @@ fn load(gpu: &Gpu, format: TextureFormat, (on, window): (View, Option<(f32, f32)
             look(0.5)?;
             let (a, b) = (look(0.5)?, look(0.5)?);
             anyhow::ensure!(!stop.load(Ordering::Relaxed), "the pages are gone");
-            all.push((beauty(&a, &b, size.0) + near.min(8) as f32 * 0.5, place));
+            all.push((beauty(&a, &b, size.0) + near.min(8) as f32 * 0.5, place, greenness(&a)));
         }
         // the best one is the last: it is shown first
         all.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let green = all.last().map_or(0.0, |p| p.2);
         let many = if glides() { PLACES } else { STAYS };
         let places: Vec<Place> = all.split_off(all.len().saturating_sub(many)).into_iter().map(|p| p.1).collect();
         anyhow::ensure!(!places.is_empty(), "nothing to be seen");
@@ -607,31 +639,31 @@ fn load(gpu: &Gpu, format: TextureFormat, (on, window): (View, Option<(f32, f32)
                 }
             }
         }
-        Ok(places)
+        Ok((places, green))
     };
     let Some(s4) = game.s4() else {
         let land = open_land(gpu, format, &game, 1)?;
         let homes = land.sights(&game);
         let mut other = Other { game: game.into(), land, acc: 0.0, dt: 0.0 };
-        let places = choose(homes, &mut |center| {
+        let (places, green) = choose(homes, &mut |center| {
             other.go_on(0.4);
             other.render(gpu, &target, on, center);
         })?;
-        return Ok(Ready { what: Made::Other(Box::new(other)), places });
+        return Ok(Ready { what: Made::Other(Box::new(other)), places, green });
     };
     let homes = homes(s4);
     let mut parts = Parts::of_match(gpu, format, &game, PLAYER, ground, None, None)?;
     parts.seen_at(zoom);
     let mut scene = Scene::of_parts(parts, Session::local(game, PLAYER), None, zoom);
     scene.watch_only();
-    let places = choose(homes, &mut |center| {
+    let (places, green) = choose(homes, &mut |center| {
         scene.camera.center = center;
         scene.go_on_alone(400.0);
         scene.render(gpu, &target, size.0, size.1);
     })?;
     let (session, parts) = scene.into_parts()?;
     let Session::Local { game, .. } = session else { anyhow::bail!("not a local match") };
-    Ok(Ready { what: Made::Four(Box::new((game.into_match(), parts))), places })
+    Ok(Ready { what: Made::Four(Box::new((game.into_match(), parts))), places, green })
 }
 
 fn path(m: &MapEntry) -> Option<&Path> {
@@ -757,6 +789,9 @@ mod tests {
         let buttons = [Rect::new(30.0, 200.0, 400.0, 360.0), Rect::new(960.0, 18.0, 290.0, 36.0)];
         let (x, y) = roomiest(buttons.into_iter(), (1280.0, 720.0)).unwrap();
         assert!((0.6..0.75).contains(&x) && (0.4..0.65).contains(&y), "{x} {y}");
+        // a wide one: in the middle of what is free, not at its end
+        let (x, y) = roomiest([Rect::new(30.0, 130.0, 270.0, 290.0)].into_iter(), (1100.0, 508.0)).unwrap();
+        assert!((0.58..0.7).contains(&x) && (0.45..0.55).contains(&y), "{x} {y}");
         // a small screen that is nearly full
         let full = [(30.0, 145.0), (440.0, 145.0), (30.0, 340.0), (440.0, 340.0)].map(|(x, y)| Rect::new(x, y, 410.0, 195.0));
         let (x, _) = roomiest(full.into_iter(), (1100.0, 540.0)).unwrap();
@@ -785,6 +820,8 @@ mod tests {
         let good = |a: &[u8], b: &[u8]| beauty(a, b, w as u32);
         let (land, water, dark) = (picture(&|_| grass), picture(&|_| sea), picture(&|_| black));
         assert!(good(&shore, &busy) > good(&shore, &shore) && good(&shore, &shore) > good(&land, &land));
+        let lava = picture(&|_| [220, 120, 20]);
+        assert!(good(&land, &land) > good(&lava, &lava) && greenness(&land) == 1.0 && greenness(&lava) == 0.0);
         assert!(good(&land, &land) > good(&water, &water) && good(&land, &land) > good(&dark, &dark));
     }
 }
