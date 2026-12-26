@@ -16,6 +16,7 @@ const DELETE: u16 = 913;
 const UP: u16 = 925;
 const DOWN: u16 = 926;
 const BAR: u16 = 927;
+const NAME_LENGTH: usize = 40;
 
 #[derive(Default)]
 pub struct SavePage {
@@ -166,13 +167,24 @@ impl Ui {
         self.saves.editing && self.is_open(33)
     }
 
+    /// Its text, how many letters it may have, and from where to where it reaches down the screen,
+    /// with the button that saves.
+    pub fn name_field(&self) -> (&str, usize, Option<[f32; 2]>) {
+        let at = |c: &wusel_formats::guidat::Container| {
+            let all = c.controls.iter().filter(|k| [EDIT, SAVE].contains(&k.id));
+            let all = all.map(|k| (c.y as f32 + k.y as f32, k.height as f32));
+            all.map(|(y, h)| [y, y + h]).reduce(|a, b| [a[0].min(b[0]), a[1].max(b[1])])
+        };
+        (&self.saves.name, NAME_LENGTH, self.container(33).and_then(at))
+    }
+
     pub fn type_text(&mut self, s: &str) -> bool {
         if !self.saves.editing || !self.is_open(33) {
             self.saves.editing = false;
             return false;
         }
         for c in s.chars() {
-            if !c.is_control() && self.saves.name.chars().count() < 40 {
+            if !c.is_control() && self.saves.name.chars().count() < NAME_LENGTH {
                 self.saves.name.push(c);
             }
         }
@@ -205,15 +217,7 @@ impl Ui {
 
     // ---- autosave line on the game settings page (38) ----
 
-    /// Rectangle of the autosave line (window pixels), when page 38 is open.
-    pub(super) fn autosave_rect(&self) -> Option<[f32; 4]> {
-        if !self.is_open(38) {
-            return None;
-        }
-        let c = self.container(38)?;
-        Some([c.x as f32 + 16.0, c.y as f32 + 250.0, 180.0, 22.0])
-    }
-
+    /// How often the match is saved by itself.
     pub(super) fn autosave_text(&self) -> String {
         match crate::settings::get().autosave_minutes {
             0 => tr!("ui-autosave-off"),

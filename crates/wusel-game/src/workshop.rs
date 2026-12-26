@@ -7,7 +7,7 @@ use crate::grid::{Pos, Spiral};
 use crate::ids::{building, good, settler, task};
 use crate::notices::Notice;
 use crate::production::Next;
-use crate::trade::Courier;
+use crate::trade::{ALWAYS, Courier};
 use crate::vehicle::{is_ship, vt};
 use wusel_formats::gamedata::BuildingInfo;
 use serde::{Deserialize, Serialize};
@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Workshop {
     pub uid: u32,
-    /// Order count per vehicle type (0..99).
+    /// Order count per vehicle type: 0..99, [`ALWAYS`].
     pub orders: [u8; vt::COUNT],
     /// Vehicle under construction (0 = none) and its uid.
     pub current: Id,
@@ -42,6 +42,14 @@ pub fn products(btype: u16) -> &'static [u8] {
     } else {
         &[]
     }
+}
+
+/// How many are ordered after a change by `delta`: 0..99, or [`ALWAYS`] if it is that much at once.
+pub fn ordered(now: u8, delta: i16) -> u8 {
+    if delta >= i16::from(ALWAYS) || (now >= ALWAYS && delta >= 0) {
+        return ALWAYS;
+    }
+    i16::from(now).saturating_add(delta).clamp(0, 99) as u8
 }
 
 impl Game {
@@ -81,7 +89,7 @@ impl Game {
             return;
         };
         let o = &mut w.orders[vtype as usize];
-        *o = i16::from(*o).saturating_add(delta).clamp(0, 99) as u8;
+        *o = ordered(*o, delta);
     }
 
     /// Position of the PRODUCE_VIRTUAL node of the board job (where the
@@ -192,7 +200,8 @@ impl Game {
                             v.workshop = id;
                         }
                         let ws = self.workshop_entry(id).unwrap();
-                        ws.orders[vtype as usize] -= 1;
+                        let left = &mut ws.orders[vtype as usize];
+                        *left -= u8::from(*left != ALWAYS);
                         ws.current = vid;
                         ws.current_uid = uid;
                         ws.last = vtype;
@@ -308,5 +317,19 @@ impl Game {
             ws.current = 0;
         }
         self.vehicle_completed(cart);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn orders_end_unless_wanted_always() {
+        assert_eq!([ordered(0, 5), ordered(97, 5), ordered(3, -5)], [5, 99, 0]);
+        // (two clicks at once are not more than 99)
+        assert_eq!(ordered(ordered(95, 4), 4), 99);
+        assert_eq!([ordered(7, 100), ordered(ALWAYS, 1), ordered(ALWAYS, -100)], [ALWAYS, ALWAYS, 0]);
+        assert_eq!(ordered(ALWAYS, -1), 99);
     }
 }

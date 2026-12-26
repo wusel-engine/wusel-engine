@@ -43,12 +43,25 @@ pub struct Page {
     pub folks: Vec<(Id, Rc<str>)>,
     /// Places worth a look on the sliders with these names, in their own numbers. No skin has to care.
     pub marks: Vec<(Id, Rc<[(f32, crate::draw::Color)]>)>,
+    /// Fields for codes, numbers and names of files: the keyboard of a phone suggests nothing there
+    /// and corrects nothing. No skin has to care.
+    pub codes: Vec<Id>,
     /// Help has a strip of its own at the lower edge of the screen, the same in every look, and never
     /// lies over anything. No skin has to care: it gets a page that is a little lower.
     pub told: Option<Told>,
-    /// Ways to go that stand one page further, for looks whose scenery has a place for them. No skin
-    /// has to care.
+    /// Ways to go that stand one page further as well, for looks whose scenery has a place for them. No
+    /// skin has to care.
     pub aside: Vec<Item>,
+    /// What all of the page is about, for looks that have room for it above the rest: a few words
+    /// and a picture. Nothing is lost where it is left out.
+    pub about: Option<About>,
+}
+
+/// See [`Page::about`].
+#[derive(Clone, Debug, Default)]
+pub struct About {
+    pub text: Rc<str>,
+    pub pic: Option<Pic>,
 }
 
 /// See [`Page::told`].
@@ -135,6 +148,8 @@ pub struct Item {
     /// A few letters in a corner, such as the number of the game.
     pub badge: Rc<str>,
     pub progress: Option<f32>,
+    /// The same as a number of a few: done, and all of them.
+    pub steps: Option<(u16, u16)>,
     /// On a map or picture, 0 to 1.
     pub place: Option<(f32, f32)>,
     pub locked: bool,
@@ -156,6 +171,8 @@ pub struct Pick {
     /// Decides what the rest of the page shows ("next tab").
     pub tabs: bool,
     pub key: Option<Action>,
+    /// More about each of them, where there is room for that; empty: nothing.
+    pub notes: Vec<Rc<str>>,
 }
 
 /// A line of the options.
@@ -171,6 +188,9 @@ pub struct Entry {
     pub off: bool,
     /// It stands for all of them where there is only room for one line, see [`leading`].
     pub leads: bool,
+    /// What stands beside its name: a sign and a word, such as [`Sign::Trial`] for what is still
+    /// being tried out.
+    pub mark: Option<(Sign, Rc<str>)>,
 }
 
 #[derive(Clone)]
@@ -283,6 +303,12 @@ impl Page {
         self
     }
 
+    /// See [`Page::codes`].
+    pub fn code(mut self, field: impl Into<Id>) -> Page {
+        self.codes.push(field.into());
+        self
+    }
+
     pub fn first(mut self, id: impl Into<Id>) -> Page {
         self.first = id.into();
         self
@@ -315,7 +341,7 @@ impl Items {
 
 impl Entry {
     pub fn new(id: impl Into<Id>, name: &str, help: &str, value: Value) -> Entry {
-        Entry { id: id.into(), name: name.into(), help: help.into(), value, changed: false, off: false, leads: false }
+        Entry { id: id.into(), name: name.into(), help: help.into(), value, changed: false, off: false, leads: false, mark: None }
     }
 }
 

@@ -222,7 +222,7 @@ mod tests {
     /// The colour of whoever stands at a place on the small map.
     #[test]
     fn the_small_map_does_not_tell() {
-        use crate::minimap::Shown;
+        use crate::minimap::{SMALL, Shown, people};
         let Some(mut g) = game() else { return };
         let start = g.players[0].start;
         let id = put(&mut g, 1, SABOTEUR, start);
@@ -230,8 +230,14 @@ mod tests {
         let worn = crate::worn::Worn::default();
         let look = |g: &Game, id: Id, viewer: Option<u8>| {
             let at = g.entities.get(id).unwrap().pos;
-            let shown = Shown { game: g, me: viewer.unwrap_or(1), viewer, fog: None, mask: 2 | 4, numbered: false, worn: &worn };
+            let shown = Shown { game: g, me: viewer.unwrap_or(1), viewer, fog: None, mask: 2 | 4, live: false, numbered: false, worn: &worn };
             shown.on(at).unwrap().0
+        };
+        // the same with everybody in every picture: how many of a colour there are for the enemy
+        let live = |g: &Game, color: [u8; 3]| {
+            let shown = Shown { game: g, me: 3, viewer: Some(3), fog: None, mask: 2 | 4, live: true, numbered: false, worn: &worn };
+            assert!(shown.on(g.entities.get(id).unwrap().pos).is_none_or(|on| !on.1));
+            people(SMALL, &shown, &[]).iter().filter(|p| p.1 == color).count()
         };
         let harmless = look(&g, carrier, Some(3));
         let all = [Some(1), Some(2), Some(3), None];
@@ -239,8 +245,10 @@ mod tests {
         // he can be seen: own, ally, enemy
         let [own, ally, enemy, _] = all.map(|v| look(&g, id, v));
         assert!(own != ally && ally != enemy && own != enemy && ![own, ally, enemy].contains(&harmless));
+        let before = [enemy, harmless].map(|c| live(&g, c));
         disguised(&mut g, id);
         assert_eq!(all.map(|v| look(&g, id, v)), [harmless, harmless, harmless, own]);
+        assert_eq!([enemy, harmless].map(|c| live(&g, c)), [before[0] - 1, before[1] + 1]);
     }
 
     #[test]

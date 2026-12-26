@@ -108,8 +108,8 @@ impl Portrait {
     /// as whole pixels allow.
     pub fn framed_large(&self, width: u32, height: u32) -> Self {
         let most = self.most(width, height);
-        let grown = [6.0, 5.0, 4.0, 3.0, 2.0].into_iter().find(|s| *s <= most).unwrap_or(most);
-        self.amid(width, height, grown)
+        // (those of the oldest game are eight pixels high)
+        self.amid(width, height, if most < 2.0 { most } else { most.floor().min(14.0) })
     }
 
     /// How much it can grow in a picture of this size.

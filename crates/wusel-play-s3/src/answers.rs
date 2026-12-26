@@ -29,7 +29,7 @@ use wusel_ui_s3::guest::Guest;
 use wusel_ui_s3::kinds::{Arm, House, Miracle, is_made_by};
 use wusel_ui_s3::look::Thing;
 use wusel_view_s3::look::Lent;
-use wusel_view_s3::minimap::{self, Territory};
+use wusel_view_s3::minimap::{self, Painting, Territory};
 
 /// Small maps that were drawn, so that they are not drawn for every picture.
 #[derive(Default)]
@@ -47,11 +47,21 @@ struct Mini {
     /// The last picture that used it.
     used: u32,
     image: Arc<Picture>,
+    /// Its land, and the newer one that is being drawn since `begun`.
+    land: Painting,
+    next: Option<Painting>,
+    begun: u32,
 }
 
 /// Milliseconds of the game until a small map is drawn again: people move all
 /// the time.
 const MINI_AGE: u32 = 1000;
+/// The same if it shall always be up to date.
+const LIVE_AGE: u32 = 100;
+/// Up to so many pixels.
+const LIVE_AREA: u32 = 640_000;
+/// Pixels of the land that are drawn for one picture of the game.
+const PART: usize = 65_536;
 /// Small maps of different sizes and layers that are kept.
 const MINIS: usize = 6;
 
@@ -60,22 +70,12 @@ impl Minis {
         self.list.borrow_mut().clear();
     }
 
-    fn get(&self, state: &State, eyes: &Eyes, crowd: &Crowd, show: ui::MapShow, size: (u32, u32), numbers: bool) -> Arc<Picture> {
+    fn get(&self, state: &State, eyes: &Eyes, crowd: &Crowd, show: ui::MapShow, size: (u32, u32), numbers: bool, live: bool) -> Arc<Picture> {
         let mut list = self.list.borrow_mut();
         let now = state.now;
-        if let Some(mini) = list.iter_mut().find(|m| (m.show, m.size) == (show, size)) {
-            mini.used = now;
-            if (mini.drawn..mini.drawn + MINI_AGE).contains(&now) {
-                return mini.image.clone();
-            }
-        }
-        let before = list.len();
-        list.retain(|m| (m.show, m.size) != (show, size));
-        let is_new = list.len() == before;
-        while list.len() >= MINIS {
-            let oldest = list.iter().enumerate().min_by_key(|(_, m)| m.used).map_or(0, |(i, _)| i);
-            list.swap_remove(oldest);
-        }
+        // Of a large one more has to be moved.
+        let times = (size.0 * size.1).div_ceil(LIVE_AREA).max(1);
+        let age = if live { (LIVE_AGE * times).min(MINI_AGE) } else { MINI_AGE };
         let options = minimap::Options {
             territory: match show.land {
                 ui::Land::Players => Territory::Areas,
@@ -88,20 +88,41 @@ impl Minis {
             viewer: eyes.player.unwrap_or(wusel_view_s3::scene::NOBODY),
             numbers,
         };
+        let (land, players) = (&eyes.scene.land, &eyes.scene.players);
+        let picture = |painting: &Painting| {
+            let begun = std::time::Instant::now();
+            let minimap::Minimap { width, height, rgba } = painting.with(land, &eyes.whole_map(state, crowd), options);
+            log::debug!("the people on the small map took {:?}", begun.elapsed());
+            Arc::new(Picture { width, height, offset_x: 0, offset_y: 0, rgba })
+        };
+        if let Some(mini) = list.iter_mut().find(|m| (m.show, m.size) == (show, size)) {
+            let young = |since: u32| (since..since + age).contains(&now);
+            mini.used = now;
+            if mini.next.is_none() && !young(mini.begun) {
+                (mini.next, mini.begun) = (Some(Painting::new(size.0, size.1)), now);
+            }
+            if mini.next.as_mut().is_some_and(|next| next.go_on(land, players, options, PART))
+                && let Some(done) = mini.next.take()
+            {
+                mini.land = done;
+            }
+            if !young(mini.drawn) {
+                (mini.image, mini.drawn) = (picture(&mini.land), now);
+            }
+            return mini.image.clone();
+        }
+        while list.len() >= MINIS {
+            let oldest = list.iter().enumerate().min_by_key(|(_, m)| m.used).map_or(0, |(i, _)| i);
+            list.swap_remove(oldest);
+        }
         let begun = std::time::Instant::now();
-        let drawn = minimap::draw(&eyes.whole_map(state, crowd), options, size.0, size.1);
-        log::debug!("the small map took {:?}", begun.elapsed());
-        let image = Arc::new(Picture {
-            width: drawn.width,
-            height: drawn.height,
-            offset_x: 0,
-            offset_y: 0,
-            rgba: drawn.rgba,
-        });
+        let mut painting = Painting::new(size.0, size.1);
+        painting.go_on(land, players, options, usize::MAX);
+        log::debug!("the land of the small map took {:?}", begun.elapsed());
+        let image = picture(&painting);
         // Not all people's maps are due in the same picture.
-        let early = eyes.player.map_or(0, |p| p as u32 * 130 % MINI_AGE);
-        let drawn = if is_new { now.saturating_sub(early) } else { now };
-        list.push(Mini { show, size, drawn, used: now, image: image.clone() });
+        let since = now.saturating_sub(eyes.player.map_or(0, |p| p as u32 * 130 % age));
+        list.push(Mini { show, size, drawn: since, used: now, image: image.clone(), land: painting, next: None, begun: since });
         image
     }
 
@@ -138,6 +159,10 @@ pub struct ClientInfo {
     pub asked: Vec<Option<ui::Asked>>,
     /// What a bar over the land counts for the people here; `None`: there is none.
     pub counters: Option<Vec<ui::Counted>>,
+    /// Numbers at the small map.
+    pub numbers: Vec<String>,
+    /// It is always up to date.
+    pub live_map: bool,
     /// Numbers that are ready to be taken for it.
     pub counter_sets: Vec<ui::CounterSet>,
     /// The words for "keep those of now", if the client can.
@@ -146,7 +171,7 @@ pub struct ClientInfo {
 
 impl Default for ClientInfo {
     fn default() -> Self {
-        Self { saves: Vec::new(), effects: 80, music: 60, can_save: true, left: None, goal: Vec::new(), asked: Vec::new(), counters: None, counter_sets: Vec::new(), counter_keeper: None }
+        Self { saves: Vec::new(), effects: 80, music: 60, can_save: true, left: None, goal: Vec::new(), asked: Vec::new(), counters: None, counter_sets: Vec::new(), counter_keeper: None, numbers: Vec::new(), live_map: false }
     }
 }
 
@@ -161,6 +186,8 @@ pub struct Own {
     pub hears: ui::Hearers,
     /// Whom the person writes to with "individual setup".
     pub marked: wusel_s3::Players,
+    /// The numbers at the small map are hidden.
+    pub no_numbers: bool,
 }
 
 /// One seat's view of the running match.
@@ -488,6 +515,10 @@ impl ui::Game for Answers<'_> {
         }
     }
 
+    fn numbers(&self) -> Vec<String> {
+        if self.own.no_numbers { Vec::new() } else { self.client.numbers.clone() }
+    }
+
     fn goal(&self) -> Vec<String> {
         let at = self.player.map_or(0, |p| usize::from(p) + 1);
         self.client.goal.get(at).cloned().unwrap_or_default()
@@ -506,7 +537,7 @@ impl ui::Game for Answers<'_> {
         if width == 0 || height == 0 {
             return None;
         }
-        let image = self.minis.get(self.state, self.eyes, self.crowd, show, (width, height), self.numbers);
+        let image = self.minis.get(self.state, self.eyes, self.crowd, show, (width, height), self.numbers, self.client.live_map);
         let attacks: Vec<Mark> = if self.attacks { self.letters.attacks(self.state.now).collect() } else { Vec::new() };
         let image = self.minis.marked(image, &self.eyes.scene.land, &attacks);
         let [x, y, w, h] = minimap::frame(&self.eyes.scene.land, self.area, width, height);

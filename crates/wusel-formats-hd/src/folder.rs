@@ -45,6 +45,12 @@ impl HdFolder {
         (folder.size_folder(Size::Full).is_some() || folder.size_folder(Size::Lite).is_some()).then_some(folder)
     }
 
+    /// One of its pointers for the mouse, by its name.
+    pub fn pointer(&self, name: &str) -> Option<wusel_formats::exe::Cursor> {
+        let file = find_ci(&find_ci(&self.root, "cursor")?, &format!("{name}.cur"))?;
+        wusel_formats::cur::read(&std::fs::read(file).ok()?)
+    }
+
     fn size_folder(&self, size: Size) -> Option<PathBuf> {
         let name = match size {
             Size::Full => "paks",

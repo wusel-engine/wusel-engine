@@ -7,6 +7,7 @@ use crate::{
     chord::Chord,
     device::{DeviceId, DeviceKind, Event, EventKind, KEYBOARD, MOUSE, MouseButton, TOUCH, TouchPhase},
     devices::{Devices, Rumble},
+    entry::Entry,
     feel::{Pointer, PointerFeel, Rect},
     hints::{HintTracker, Hints, Using},
     key::{Key, Mods},
@@ -35,6 +36,8 @@ pub enum Out {
     Pointer { x: f32, y: f32, warp: bool },
     /// Typed, while `Context::Text` is active.
     Text(String),
+    /// The same from the keyboard on the screen of a phone, besides letters.
+    Entry(Entry),
     /// While somebody writes a long text ([`Input::writes`]): a key went down, or is held.
     /// `ch`: what it types on this keyboard.
     Key { key: Key, ch: Option<char>, mods: Mods },
@@ -355,6 +358,7 @@ impl Input {
                     | EventKind::Pad { down: true, .. }
                     | EventKind::Wheel { .. }
                     | EventKind::Text(_)
+                    | EventKind::Entry(_)
                     | EventKind::Touch { .. }
             );
             if press {
@@ -389,6 +393,11 @@ impl Input {
                     out.push((seat, Out::Text(t.clone())));
                 }
             }
+            EventKind::Entry(e) => {
+                if views.get(seat).is_some_and(|v| v.contexts.contains(&Context::Text)) {
+                    out.push((seat, Out::Entry(*e)));
+                }
+            }
             EventKind::Touch { finger, phase, x, y } => {
                 let mut gestures = Vec::new();
                 p.touch.event(*finger, *phase, *x, *y, &mut gestures);
@@ -414,7 +423,19 @@ impl Input {
         pass(seat, &mut acts, out);
     }
 
+    /// The system's pointer is this player's.
+    pub fn has_mouse(&self, seat: usize) -> bool {
+        let own = if self.is_mouse_shared() { self.shared == Some(seat) } else { self.seats.single || self.seats.devices(seat).contains(&MOUSE) };
+        own && !self.devices.several_mice()
+    }
+
+    /// One mouse serves whoever's view it is in.
+    fn is_mouse_shared(&self) -> bool {
+        self.seats.keyboard_mouse == KeyboardMouse::Shared && !self.seats.single
+    }
+
     fn frame(&mut self, seat: usize, now: f64, dt: f32, views: &[View], out: &mut Vec<(usize, Out)>) {
+        let warps = self.can_warp && !self.is_mouse_shared() && self.has_mouse(seat);
         let p = &mut self.players[seat];
         if let Some((l, _)) = &p.listener {
             if l.update(now) == Heard::Cancelled {
@@ -432,13 +453,10 @@ impl Input {
             let feel = PointerFeel { speed: self.feel.speed * speed, ..self.feel };
             if p.pointer.push(push, dt, &feel, &view.targets) {
                 let (x, y) = (p.pointer.x, p.pointer.y);
-                let own = self.seats.single || self.seats.devices(seat).contains(&MOUSE);
-                let shared = self.seats.keyboard_mouse == KeyboardMouse::Shared && !self.seats.single;
-                let warp = self.can_warp && own && !shared && !self.devices.several_mice();
-                if warp {
+                if warps {
                     self.devices.warped(x, y);
                 }
-                out.push((seat, Out::Pointer { x, y, warp }));
+                out.push((seat, Out::Pointer { x, y, warp: warps }));
             }
         }
         // the player may have chosen other pictures meanwhile

@@ -11,12 +11,15 @@ use crate::out::Out;
 use crate::shared::{Shared, Viewpoint};
 use std::collections::{HashMap, VecDeque};
 use wusel_formats_s2::content::Building;
+use wusel_drawings::pointers::Sign;
 use wusel_input::action::{Action as Do, Context};
+use wusel_input::entry::{self, Entry, Field};
 use wusel_input::hints::Hints;
 use wusel_input::mapper::{Act as Input, Phase};
 use wusel_s2::State;
 use wusel_s2::arena::ObjId;
 use wusel_ui_s2::game::{Action, Game, Inside, Point, Road};
+use wusel_ui_s2::geom::Rect;
 use wusel_ui_s2::input::{Button, Event, Key, Way};
 use wusel_ui_s2::item::{Act, Item, Kind, row_height};
 use wusel_ui_s2::window::Window;
@@ -85,13 +88,21 @@ pub struct Place {
     pub aid: Option<bool>,
     pub names: bool,
     pub productivity: bool,
+    /// The numbers in the corner are hidden.
+    pub no_numbers: bool,
     pub lines: Vec<Line>,
     pub typing: Option<Typing>,
+    /// How often they have begun to write, and what they had written when the keyboard of the phone
+    /// was put away.
+    turns: u32,
+    draft: String,
     pub worlds: HashMap<u32, World>,
     /// Ordered, but not built yet.
     pub sent: Option<(Road, f64)>,
     pub hints: Hints,
     pub touch: bool,
+    /// The system has a keyboard on the screen.
+    pub system_keyboard: bool,
     /// Has a keyboard but no mouse.
     pub alone: bool,
     /// Their controller is gone.
@@ -102,6 +113,8 @@ pub struct Place {
     pub number: usize,
     /// What the interface was last fitted to.
     sized: Option<(Area, Screen, u32)>,
+    /// Pixels of the screen for one of the land at its usual size.
+    pub near: u32,
     held: Option<Held>,
     /// The point whose window was open last, for new observation windows.
     chosen: Option<Point>,
@@ -156,18 +169,23 @@ impl Place {
             outside: false,
             aid: None,
             names: false,
+            no_numbers: false,
             productivity: false,
             lines: Vec::new(),
             typing: None,
+            turns: 0,
+            draft: String::new(),
             worlds: HashMap::new(),
             sent: None,
             hints: Hints::None,
             touch: false,
+            system_keyboard: entry::SYSTEM,
             alone: false,
             lost: false,
             waiting: index > 0,
             number: index,
             sized: None,
+            near: 1,
             held: None,
             chosen: None,
             todo: Vec::new(),
@@ -196,7 +214,7 @@ impl Place {
     }
 
     pub fn viewpoint(&self, shared: &Shared) -> Viewpoint {
-        let ((x, y), view) = self.eye.frame(self.land(shared), self.ui.scale(), self.area.size());
+        let ((x, y), view) = self.eye.frame(self.land(shared), self.near, self.area.size());
         Viewpoint { player: self.seat.player, viewer: self.viewer, center: Point { x, y }, view, page: self.pages.front().copied() }
     }
 
@@ -208,7 +226,8 @@ impl Place {
 
     pub fn place(&mut self, shared: &Shared, area: Area, views: usize) {
         let screen = if self.is_couch(shared, views) { Screen::Couch } else { Screen::Desk };
-        let scale = shared.options.ui_scale.unwrap_or_else(|| self.ui.fitting_scale(area.w, area.h, screen)).max(1);
+        self.near = shared.options.ui_scale.unwrap_or_else(|| self.ui.fitting_scale(area.w, area.h, screen)).max(1);
+        let scale = wusel_ui_s2::Ui::sized(self.near, shared.options.panel_size, area.w, area.h);
         if self.sized.replace((area, screen, scale)) == Some((area, screen, scale)) {
             return;
         }
@@ -224,9 +243,25 @@ impl Place {
         [self.pointer.0 - self.area.x as f32, self.pointer.1 - self.area.y as f32]
     }
 
+    /// What a click does here, for pointers that show it.
+    pub fn sign(&self) -> Sign {
+        use wusel_ui_s2::look::Part;
+        match (&self.held, self.ui.cursor()) {
+            (Some(Held::Map { .. }), _) | (_, Part::HandScroll) => Sign::Scroll,
+            (_, Part::HandDown) => Sign::Hand,
+            (_, Part::HandRoad) => Sign::Road,
+            _ => Sign::Arrow,
+        }
+    }
+
+    /// What this seat sees of the land, in pixels of the screen.
+    pub fn camera(&self) -> wusel_gpu::Camera {
+        self.eye.camera(self.near)
+    }
+
     /// The node below the pointer.
     pub fn node(&self, shared: &Shared) -> Point {
-        let camera = self.eye.camera(self.ui.scale());
+        let camera = self.camera();
         let (x, y) = view::pick_node(self.land(shared), &camera, self.area.size(), self.local());
         Point { x, y }
     }
@@ -249,8 +284,9 @@ impl Place {
     /// What this seat's keys mean at the moment.
     pub fn contexts(&self, shared: &Shared) -> Vec<Context> {
         let pad = matches!(self.hints, Hints::Pad(_));
-        // (fingers and a controller have letters on the screen)
-        let naming = matches!(self.ui.windows().last(), Some(Window::Save | Window::Letters)) && !pad && !self.touch;
+        // (fingers and a controller have letters on the screen, or the keyboard of the system)
+        let keys = !pad && !self.touch || self.ui.is_writing();
+        let naming = matches!(self.ui.windows().last(), Some(Window::Save | Window::Letters)) && keys;
         if self.typing.is_some() || naming {
             return vec![Context::Text, Context::Pointing, Context::Global];
         }
@@ -301,8 +337,7 @@ impl Place {
                 *last = (x, y);
                 // The original moves the view twice as far as the mouse.
                 let by = if *land { by.map(|v| -v) } else { by.map(|v| v * 2.0) };
-                let scale = self.ui.scale();
-                self.eye.scroll(&a.shared.viewers[self.viewer].eyes.scene.land, scale, by);
+                self.eye.scroll(&a.shared.viewers[self.viewer].eyes.scene.land, self.near, by);
             }
             Some(Held::List { y: last }) => {
                 let row = (row_height(&self.ui.look) * self.ui.scale() as i32) as f32;
@@ -321,8 +356,9 @@ impl Place {
     /// At the end of a frame the mouse goes back to where it began to move
     /// the view.
     pub fn end_frame(&mut self, a: Around) {
-        if let Some(Held::Map { last, origin, land: false }) = &mut self.held
+        if let Some(Held::Map { last, origin, .. }) = &mut self.held
             && a.can_warp
+            && !self.touch
             && *last != *origin
         {
             *last = *origin;
@@ -338,6 +374,7 @@ impl Place {
             Context::Global if input.phase == Phase::Down => match input.action {
                 Do::Fullscreen => self.out.push(Out::Fullscreen),
                 Do::Screenshot => self.out.push(Out::Screenshot),
+                Do::Report => self.todo.push(Action::Report),
                 _ => {}
             },
             _ => self.act_world(a, input),
@@ -385,6 +422,39 @@ impl Place {
                 }
             }
         }
+    }
+
+    /// What the keyboard of the system says besides letters.
+    pub fn entered(&mut self, a: Around, what: Entry) {
+        match (what.act(), &mut self.typing) {
+            (Some(act), _) => self.act(a, act),
+            (None, Some(typing)) if what == Entry::Closed => {
+                self.draft = std::mem::take(&mut typing.text);
+                self.typing = None;
+            }
+            (None, None) if what == Entry::Closed => self.ui.stop_writing(),
+            // (everything is written at the end here)
+            _ => {}
+        }
+    }
+
+    /// The field that the keyboard of the system is for.
+    pub fn entry(&self, a: Around) -> Option<Field> {
+        let of = |kind: u64, turn: u32, text: &str, most: usize, at: Rect| {
+            let scale = self.ui.scale() as f32;
+            let at = [at.y, at.y + at.h].map(|y| self.area.y as f32 + y as f32 * scale);
+            let id = (self.number as u64) << 40 | kind << 32 | u64::from(turn);
+            Some(Field { id, text: text.into(), most, at: Some(at), ..Field::default() })
+        };
+        if let Some(t) = &self.typing {
+            return of(0, self.turns, &t.text, CHAT_LENGTH, crate::overlay::line(self));
+        }
+        if !self.ui.is_writing() {
+            return None;
+        }
+        let game = a.shared.answers(a.state, self.viewpoint(a.shared));
+        let w = self.ui.writing(&game)?;
+        of(1, w.turn, &w.text, w.most, w.at)
     }
 
     /// Buttons walk through the windows.
@@ -456,9 +526,11 @@ impl Place {
                 self.wheel(a, input, if more { 1.0 } else { -1.0 }, list);
             }
             Do::Chat | Do::TeamChat if down && a.shared.mode.chat => {
-                self.typing = Some(Typing { text: String::new(), team: input.action == Do::TeamChat });
+                self.turns += 1;
+                self.typing = Some(Typing { text: std::mem::take(&mut self.draft), team: input.action == Do::TeamChat });
             }
             Do::Statistics if down => self.open(a, Window::Statistics),
+            Do::Numbers if down => self.no_numbers = !self.no_numbers,
             Do::Ping | Do::PingAttack | Do::PingDefend if down => {
                 if !self.over_window(a) {
                     let Point { x, y } = self.node(a.shared);
@@ -503,6 +575,8 @@ impl Place {
                     if !a.shared.mode.network {
                         self.out.push(Out::SkipMinute);
                     }
+                } else if own == Some(crate::keys::Own::Keyboard) && a.shared.options.ui.help {
+                    self.todo.push(Action::Help);
                 } else if let Some(key) = a.shared.keys.ui_key(action) {
                     let taken = self.feed(a, Event::Key(key));
                     // Escape with nothing to close.
@@ -518,7 +592,7 @@ impl Place {
     }
 
     /// The building whose window is open.
-    fn open_house(&self) -> Option<Point> {
+    pub fn open_house(&self) -> Option<Point> {
         self.ui.windows().iter().rev().find_map(|w| if let Window::House(p) = w { Some(*p) } else { None })
     }
 
@@ -578,7 +652,7 @@ impl Place {
             }
             // A button that is not the wheel; held ones zoom in `glide`.
             Phase::Down if !a.shared.options.free_zoom && self.eye.is_large() != (way > 0.0) => {
-                self.eye.toggle_zoom(self.land(a.shared), self.ui.scale());
+                self.eye.toggle_zoom(self.land(a.shared), self.near);
             }
             _ => {}
         }
@@ -586,7 +660,7 @@ impl Place {
 
     fn zoom(&mut self, shared: &Shared, by: f32) {
         let (low, high) = shared.options.zoom;
-        let scale = self.ui.scale();
+        let scale = self.near;
         let low = wusel_gpu::farthest(low, scale as f32, self.area.size(), self.land(shared).size());
         let zoom = (self.eye.zoom * by).clamp(low, high);
         let [x, y] = self.local();
@@ -605,7 +679,7 @@ impl Place {
             x += edge(px, self.area.w) as f32;
             y += edge(py, self.area.h) as f32;
         }
-        let scale = self.ui.scale();
+        let scale = self.near;
         if (x, y) != (0.0, 0.0) {
             let way = options.scroll_speed * scale as f32 * dt;
             let land = self.land(a.shared);
@@ -626,6 +700,14 @@ impl Place {
         let (x, y) = (x - window.at.x, y - window.at.y);
         let mut items = window.placed.items.iter().rev();
         items.find(|i| i.at.contains(x, y) && (i.is_live() || is_large(&i.kind))).cloned()
+    }
+
+    /// Where the hand began to drag the map, if it does.
+    pub fn drags_map(&self) -> Option<(f32, f32)> {
+        match self.held {
+            Some(Held::Map { origin, .. }) if !self.touch => Some(origin),
+            _ => None,
+        }
     }
 
     fn begin_drag(&mut self, a: Around) {

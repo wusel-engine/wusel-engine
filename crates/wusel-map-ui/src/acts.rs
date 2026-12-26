@@ -248,7 +248,7 @@ impl Desk {
             }
             What::Point { at, grip } if matches!(d, Do::ScriptPoint) => self.point_in_script(*at, *grip),
             What::Roll(steps) => self.roll_script(*steps),
-            What::Done => {
+            What::Done | What::Left => {
                 let text = std::mem::take(&mut self.search);
                 self.typed(d, text);
             }

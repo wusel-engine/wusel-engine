@@ -563,6 +563,15 @@ fn missions_open_in_a_row_or_by_choice() {
     p.won("s4:dark", "5", Win::default());
     assert_eq!(p.open_missions(dark)[..7], [true, true, true, true, true, true, false]);
     assert_eq!(p.next_mission(dark), Some(1));
+    // what somebody opened is open, and nothing more; it is kept, also on another device
+    p.open_anyway("s4:dark", ["9".into()]);
+    assert_eq!(p.open_missions(dark)[6..], [false, false, true, false, false, false]);
+    assert!(p.win("s4:dark", "9").is_none() && p.next_mission(dark) == Some(1));
+    let mut other = Progress::parse(&p.to_text()).unwrap();
+    assert_eq!(other, p);
+    other.open_anyway("s4:dark", ["12".into()]);
+    p.merge(other);
+    assert_eq!(p.open_missions(dark)[6..], [false, false, true, false, false, true]);
 
     let world = &campaigns::of(GameId::S2, None, Language::English)[1];
     assert_eq!(world.kind, Kind::MissionCd);

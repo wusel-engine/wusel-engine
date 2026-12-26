@@ -35,7 +35,7 @@ mod pattern {
 }
 
 /// Icons with a meaning, by their numbers.
-mod sign {
+pub(super) mod sign {
     pub const EXIT: usize = 60;
     pub const TURN: usize = 61;
     /// The first good.
@@ -1529,16 +1529,21 @@ fn options(s: &mut Sheet) -> usize {
     s.press(6, 82, sign::LOAD, Act::Open(Window::Load));
     let keys = !s.cx.texts().keys.is_empty();
     let ours = s.cx.has_settings();
-    for (_, y, name, act) in [
-        (s.cx.opt.chains, 98, s.cx.own(Word::ChainsShort), game(Action::Chains(None))),
-        (keys, 111, s.cx.t(182), Act::Open(Window::Keyboard)),
-        (ours, 124, s.cx.own(Word::Settings), game(Action::Settings)),
+    // (closer together with a fourth one)
+    let report = s.cx.opt.report;
+    let step = if report { 10 } else { 13 };
+    for (_, row, name, act) in [
+        (s.cx.opt.chains, 0, s.cx.own(Word::ChainsShort), game(Action::Chains(None))),
+        (keys, 1, s.cx.t(182), Act::Open(Window::Keyboard)),
+        (ours, 2, s.cx.own(Word::Settings), game(Action::Settings)),
+        (report, 3, s.cx.own(Word::ReportShort), Act::All(vec![Act::Close, game(Action::Report)])),
     ]
     .into_iter()
     .filter(|e| e.0)
     {
+        let y = 98 + step * row;
         let show = Show::Text(name.to_string(), Font::Small);
-        s.add(Item::new(rect(16, y, 96, 14), Kind::Button { face: Face::Bare, show, on: false })).act = act;
+        s.add(Item::new(rect(16, y, 96, step.min(14)), Kind::Button { face: Face::Bare, show, on: false })).act = act;
     }
     s.turn(0, Act::Open(Window::MainMenu));
     s.exit();

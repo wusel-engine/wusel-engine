@@ -31,6 +31,7 @@ use wusel_gpu::{Camera, Gpu};
 use wusel_input::action::Context;
 use wusel_input::device::{KEYBOARD, MOUSE};
 use wusel_input::devices::Devices;
+use wusel_input::entry::Field;
 use wusel_input::feel::{self, Rect};
 use wusel_input::input::{self, Input};
 use wusel_input::key::Mods;
@@ -107,6 +108,8 @@ pub struct Table {
     batch: Batch,
     cuts: Vec<Cut>,
     banner: Option<String>,
+    /// A question that waits for the next frame.
+    question: Option<[String; 3]>,
     size: (u32, u32),
     /// The part of the window that is theirs: [`Table::keep_to`].
     area: Option<[u32; 4]>,
@@ -166,6 +169,7 @@ impl Table {
             batch: Batch::default(),
             cuts: Vec::new(),
             banner: None,
+            question: None,
             size: (640, 480),
             area: None,
             before: Vec::new(),
@@ -398,6 +402,12 @@ impl Table {
         self.places.iter_mut().for_each(|p| p.say(clock, text));
     }
 
+    /// Asks whether to load the game saved last: the question, what it is about, and the keys for
+    /// the answer. Yes is [`Out::LoadNow`].
+    pub fn ask_to_load(&mut self, words: [String; 3]) {
+        self.question = Some(words);
+    }
+
     /// A message is no longer true.
     pub fn take_back(&mut self, text: &str) {
         self.places.iter_mut().for_each(|p| p.unsay(text));
@@ -474,15 +484,32 @@ impl Table {
         self.input.devices.device_event(id, event);
     }
 
-    /// Text goes to a seat: the client's own keys have to wait, and a phone
-    /// shows its keyboard.
+    /// Text goes to a seat: the client's own keys have to wait.
     pub fn is_typing(&self) -> bool {
         self.places.iter().any(|p| p.contexts(&self.options).contains(&Context::Text))
+    }
+
+    /// The field that the keyboard of the system is for.
+    pub fn entry(&self) -> Option<Field> {
+        self.places.iter().find_map(|p| p.entry())
     }
 
     /// The table paints the pointers itself; the system's own is hidden.
     pub fn hides_pointer(&self) -> bool {
         true
+    }
+
+    /// Where the pointers of the people are in the window and what they say, for somebody who paints them
+    /// (`pointer_size` of the options is 0 then).
+    pub fn pointers(&self) -> Vec<(wusel_drawings::pointers::Sign, (f32, f32))> {
+        let hidden = |p: &Place| p.touch || p.waiting || self.options.hide_dragging && p.drags_map().is_some();
+        self.places.iter().filter(|p| !hidden(p)).map(|p| (p.sign(), p.drags_map().unwrap_or(p.pointer))).collect()
+    }
+
+    /// Where the hand with the window's mouse began to drag the land, if it does: the pointer
+    /// has to stay there.
+    pub fn holds_pointer(&self) -> Option<(f32, f32)> {
+        self.places.iter().enumerate().find_map(|(i, p)| p.drags_map().filter(|_| self.input.has_mouse(i)))
     }
 
     // --- A match that nobody plays here ---
@@ -505,7 +532,7 @@ impl Table {
     /// Somebody else moves a seat's view: as in [`Self::views`].
     pub fn look_at(&mut self, seat: usize, camera: wusel_gpu::Camera) {
         let Some(place) = self.places.get_mut(seat) else { return };
-        place.eye.put(&self.viewers[place.viewer].eyes.land, place.k, camera);
+        place.eye.put(&self.viewers[place.viewer].eyes.land, place.near, camera);
     }
 
     /// From now on the first seat's view is all there is, without an interface,
@@ -520,7 +547,7 @@ impl Table {
         self.bare = true;
         for (place, &(center, zoom)) in self.places.iter_mut().zip(eyes) {
             place.eye.center = center;
-            place.eye.zoom = zoom / place.k;
+            place.eye.zoom = zoom / place.near;
         }
     }
 
@@ -575,6 +602,9 @@ impl Table {
         let can_warp = self.input.can_warp;
         for i in 0..self.places.len() {
             let a = around!(self, state, self.places[i].viewer);
+            if let Some(words) = self.question.take() {
+                self.places[i].show(a, crate::act::Topic::Sure(crate::act::Sure::Load(words)));
+            }
             desk::arrange(&mut self.places[i], a, &mut self.art, can_warp);
             // (of several people with one player the first one looks for all)
             let first = self.places[..i].iter().all(|p| p.seat.player != self.places[i].seat.player);
@@ -694,6 +724,7 @@ impl Table {
                 }
             }
             input::Out::Text(text) => place.typed(&text),
+            input::Out::Entry(what) => place.entered(a, what),
             input::Out::Hints(hints) => place.hints = hints,
             input::Out::Heard(_) | input::Out::Key { .. } => {}
             input::Out::Seat(event) => {
@@ -789,7 +820,7 @@ impl Table {
         if far >= 255.0 {
             return None;
         }
-        let x = place.area.x as f32 + place.area.w as f32 / 2.0 + away[0] * place.eye.zoom * place.k;
+        let x = place.area.x as f32 + place.area.w as f32 / 2.0 + away[0] * place.eye.zoom * place.near;
         let pan = (x / self.size.0 as f32 * 2.0 - 1.0).clamp(-1.0, 1.0);
         Some(Heard { sound: sound.into(), seat: i, priority, several, interface: false, volume: 1.0 - far / 255.0, pan })
     }
@@ -841,12 +872,12 @@ impl Table {
         let land = self.sharpen.land(gpu, target, self.options.sharpen);
         for i in 0..self.places.len() {
             let Area { x, y, w, h } = self.places[i].area;
-            let camera = self.places[i].eye.camera(self.places[i].k);
+            let camera = self.places[i].camera();
             self.world(gpu, &land, state, i, camera, [x, y, w, h], load);
             load = wgpu::LoadOp::Load;
         }
         let parts = self.places.iter().map(|p| [p.area.x, p.area.y, p.area.w, p.area.h]);
-        let zoom = self.places.iter().map(|p| p.eye.zoom * p.k).fold(1.0, f32::max);
+        let zoom = self.places.iter().map(|p| p.eye.zoom * p.near).fold(1.0, f32::max);
         self.sharpen.put(gpu, target, first, parts, zoom);
         if self.bare {
             return self.go_on_dressing(gpu, state);
@@ -998,7 +1029,7 @@ impl Table {
     pub fn screen(&self, seat: usize, node: Pt) -> [f32; 2] {
         let place = &self.places[seat];
         let land = &self.viewers[place.viewer].eyes.land;
-        crate::overlay::screen(place, &place.eye.camera(place.k), land.place(node.x.into(), node.y.into()))
+        crate::overlay::screen(place, &place.camera(), land.place(node.x.into(), node.y.into()))
     }
 
     /// Whether all pictures that were needed are there.

@@ -948,7 +948,7 @@ impl Desk {
     fn map_page(&mut self, tab: usize) -> Page {
         self.acts.insert(id("tabs"), Do::Tabs);
         let names = TABS.iter().map(|t| self.words.say(&format!("map-tab-{t}")).into()).collect();
-        let tabs = Pick { id: id("tabs"), name: "".into(), names, at: tab, help: "".into(), tabs: true, key: None };
+        let tabs = Pick { id: id("tabs"), name: "".into(), names, at: tab, help: "".into(), tabs: true, key: None, notes: Vec::new() };
         let mut p = Page::new("map", "map", &self.title()).with("tabs", Body::Pick(tabs));
         let doc = self.ed.doc();
         let (w, h) = doc.size();
@@ -1139,10 +1139,20 @@ impl Desk {
         let (w, h) = self.new_size;
         let grid = *self.ed.grid();
         let step = if self.ed.doc().ground().has_triangles() { 4.0 } else { 16.0 };
-        let size = |v: u16| Value::Slider { v: v.into(), from: f32::from(MIN_SIDE).max(step), to: f32::from(MAX_SIDE).min(1024.0f32.max(v.into())), step, unit: " ".into() };
+        let game = self.ed.doc().ground();
+        let longest = memory::longest_side(game);
+        let size = |v: u16| Value::Slider { v: v.into(), from: MIN_SIDE.into(), to: longest.max(v).into(), step, unit: " ".into() };
         let mut lines = vec![self.head("size-of-map")];
         lines.push(self.entry("width", Do::Width, size(w)));
         lines.push(self.entry("height", Do::Height, size(h)));
+        if w.max(h) > memory::usual_side(game) {
+            let need = memory::of_match(game, u64::from(w) * u64::from(h), 0);
+            let mut text = self.words.fill("map-land-memory", &[("need", &memory::gigabytes(need))]);
+            if memory::here() > 0 {
+                text = format!("{text} {}", self.words.fill("map-land-memory-here", &[("have", &memory::gigabytes(memory::here()))]));
+            }
+            lines[1..].iter_mut().for_each(|e| e.help = text.as_str().into());
+        }
         let mut e = self.line_to_press("resize", Do::Resize);
         e.off = self.ed.doc().size() == (w, h);
         lines.push(e);
@@ -1216,7 +1226,7 @@ impl Desk {
         let groups: Vec<Group> = Group::ALL.into_iter().filter(|g| table.iter().any(|s| s.group == *g)).collect();
         self.acts.insert(id("groups"), Do::Group);
         let names = groups.iter().map(|g| self.words.say(&format!("map-group-{}", format!("{g:?}").to_lowercase())).into()).collect();
-        let tabs = Pick { id: id("groups"), name: "".into(), names, at: group, help: "".into(), tabs: true, key: None };
+        let tabs = Pick { id: id("groups"), name: "".into(), names, at: group, help: "".into(), tabs: true, key: None, notes: Vec::new() };
         let mut lines = Vec::new();
         if group == 0 {
             lines.push(self.typed_line("seed", Do::Seed, r.seed.clone(), 60));
@@ -1243,7 +1253,7 @@ impl Desk {
         let presets = wusel_mapgen::presets::presets();
         self.acts.insert(id("presets"), Do::Preset(""));
         let names = presets.iter().map(|p| self.words.say(&format!("gen-preset-{}", p.id.replace('_', "-"))).into()).collect();
-        let preset = Pick { id: id("presets"), name: self.words.say("map-preset").into(), names, at: self.preset, help: self.words.say("map-preset-help").into(), tabs: false, key: None };
+        let preset = Pick { id: id("presets"), name: self.words.say("map-preset").into(), names, at: self.preset, help: self.words.say("map-preset-help").into(), tabs: false, key: None, notes: Vec::new() };
         let mut acts = vec![Item { rank: Rank::Small, ..self.item("surprise", Some(Sign::Dice), Do::Surprise) }];
         if self.on_paper() {
             // the sheet is below, and has its own way to the map

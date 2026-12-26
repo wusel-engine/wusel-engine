@@ -3,6 +3,7 @@
 //! images and by geometry (label below an icon), so the same code serves
 //! all four tribe layouts.
 
+use super::plate::{self, Look};
 use super::{tables, wares};
 use super::{Extra, Local, Ui, UiEvent, guise::Shown, label_beside, label_right, labels_below};
 use wusel_formats::guidat::{Container, Control};
@@ -10,6 +11,14 @@ use wusel_game::entity::{Activity, Id, Kind, PileRole};
 use wusel_game::game::{Command, Game, PriorityMove};
 use wusel_game::ids::{building, house, settler};
 use std::collections::HashMap;
+
+/// Our own buttons on the pages of the menu begin and end where the game's golden lines do.
+const LEFT: f32 = 16.0;
+const WIDE: f32 = 176.0;
+/// Whoever lives there has an area to work in.
+fn works_around(g: &Game, tribe: u8, btype: u16) -> bool {
+    g.building_info(tribe, btype).is_some_and(|i| i.working_area_radius > 0)
+}
 
 /// What a count label shows.
 #[derive(Clone)]
@@ -49,11 +58,15 @@ pub(super) struct Stats {
 #[derive(Default, Clone)]
 pub(super) struct CtxInfo {
     pub id: Id,
+    pub btype: u16,
     pub container: usize,
     pub working: bool,
     pub next: Option<Id>,
     pub sidebar: Option<usize>,
     pub accept: u64,
+    /// A tower with enemies about: it cannot be pulled down.
+    pub besieged: bool,
+    pub last_tower: bool,
 }
 
 /// Values from the last update that the click handlers need.
@@ -65,6 +78,7 @@ pub(super) struct Snap {
     /// shown with the wanted ones as "+n" until they are done.
     pub converting: HashMap<u16, i16>,
     pub min_carriers: u16,
+    pub most_carriers: u16,
     pub tool_orders: Vec<u8>,
     pub weapon_orders: Vec<u8>,
     /// Target stocks per good.
@@ -96,6 +110,8 @@ pub(super) struct Snap {
     pub next_vehicle: Option<(Id, wusel_game::grid::Pos)>,
     /// The selection is a manakopter.
     pub kopter: bool,
+    /// A priest (or shaman) is selected.
+    pub priest: bool,
     /// Workshop: vehicle under construction, order counts.
     pub workshop_current: Option<Id>,
     pub workshop_orders: [u8; wusel_game::vehicle::vt::COUNT],
@@ -106,6 +122,11 @@ pub(super) struct Snap {
     pub trade_orders: Vec<u8>,
     /// Recruitment orders.
     pub recruit: [u8; 10],
+    /// In the part of the realm at the screen's centre: how many people of a trade, and how many
+    /// carriers may still learn one; and those of the whole realm.
+    pub people: HashMap<u16, u32>,
+    pub free: u32,
+    pub spare: u32,
 }
 
 /// A player setting changed by a command in flight.
@@ -176,15 +197,15 @@ impl Snap {
 /// The way to the chains in a building's panel, near the arrow to the next one: above it where
 /// the switch to stop the work is missing, else below it, left of what the original has there.
 pub(super) fn chains_place(c: &Container, next: &Control) -> [f32; 4] {
-    const SIZE: (i32, i32) = (24, 22);
+    const SIZE: (i32, i32) = (28, 28);
     let free = |x: i32, y: i32| {
         c.controls.iter().all(|k| {
             let (kx, ky) = (i32::from(k.x), i32::from(k.y));
             kx > x + SIZE.0 || kx + i32::from(k.width) < x || ky > y + SIZE.1 || ky + i32::from(k.height) < y
         })
     };
-    let (right, top) = (i32::from(next.x) + i32::from(next.width) - 2 - SIZE.0, i32::from(next.y));
-    let (above, below) = (top - SIZE.1 - 3, top + i32::from(next.height) + 6);
+    let (right, top) = (i32::from(next.x) + i32::from(next.width) - 1 - SIZE.0, i32::from(next.y));
+    let (above, below) = (top - SIZE.1 - 1, top + i32::from(next.height) + 3);
     let (x, y) = if free(right, above) { (right, above) } else { ((0..=right).rev().find(|x| free(*x, below)).unwrap_or(right), below) };
     [c.x as f32 + x as f32, c.y as f32 + y as f32, SIZE.0 as f32, SIZE.1 as f32]
 }
@@ -245,8 +266,8 @@ impl Ui {
             }
             for k in c.controls.iter().filter(|k| k.kind == 6) {
                 let name = self.tname(k.tooltip);
-                // (the add-on's own ones: coal and sulfur of the Trojans)
-                let bind = if name.contains("_GOODS_") || name.starts_with("AO_GUI_NEW_") {
+                // (the second: coal and sulfur of the Trojans)
+                let bind = if name.contains("_GOODS_") || name.starts_with("GUI_NEW_") {
                     match self.tip_good.get(&k.tooltip) {
                         Some(&g) => Bind::Good(g),
                         None => continue,
@@ -355,10 +376,12 @@ impl Ui {
         self.messages_frame();
         self.news_frame(g);
         self.extras.clear();
+        self.help_button();
         self.script.tick = g.tick;
         self.script.peace = wusel_match::agreed::Peace::of_s4(g);
         self.audio_cur = *audio;
         self.repeat();
+        self.go_on();
         let pi = player.saturating_sub(1) as usize;
         let Some(ps) = g.players.get(pi) else { return };
         // snapshot for the click handlers
@@ -383,6 +406,7 @@ impl Ui {
             }
         }
         self.snap.min_carriers = ps.min_carriers;
+        self.snap.most_carriers = g.most_kept_carriers();
         self.snap.tool_orders = ps.tool_orders.clone();
         self.snap.weapon_orders = ps.weapon_orders.clone();
         self.snap.targets = ps.targets.clone();
@@ -448,6 +472,11 @@ impl Ui {
         } else {
             self.fill_build_counts(g, player, &open);
         }
+        if super::sidebars::columns() == super::sidebars::Columns::Themselves
+            && let Some(k) = self.by_tip(tables::TOWN, "GUI_BB_EYECATCHERGENERAL_TT")
+        {
+            self.set_pressed(tables::TOWN, k.id, self.is_open(tables::ORNAMENTS));
+        }
         for id in [614, 616, 615, 617] {
             let on = minimap_bit(id).is_some_and(|b| self.minimap_mask & b != 0);
             self.set_pressed(0, id, on);
@@ -464,8 +493,13 @@ impl Ui {
                 46 => self.fill_weapons(&ps.weapon_pct, ps.auto_weapons),
                 28 | 75 | 76 => self.fill_statistics(c, g, &stats),
                 36..=39 => self.fill_options(c),
+                super::settings_pages::OWN => self.fill_own_page(),
+                7 => self.fill_settings_bar(),
                 34 => {
-                    let t = self.text_by_name("GUI_ACAP_EXTRAS_QUIT");
+                    let t = match &self.asked {
+                        Some(a) => a.words[0].clone(),
+                        None => self.text_by_name("GUI_ACAP_EXTRAS_QUIT"),
+                    };
                     if let Some(k) = self
                         .container(34)
                         .and_then(|k| k.controls.iter().find(|k| k.kind == 21))
@@ -473,11 +507,27 @@ impl Ui {
                     {
                         self.set_text(34, k, t);
                     }
-                    self.settings_button(34, 32.0);
-                    self.chains_button(34, 62.0);
-                    // (below its question whether to leave)
-                    if !self.watches && !crate::options::campaign() && !g.defeated(player) && g.mil.winner.is_none() {
-                        self.way_to_all(34, 216.0, tr!("ui-give-up"), Local::GiveUp);
+                    match self.asked.as_ref().map(|a| a.words.clone()) {
+                        Some([_, about, keys]) => {
+                            for (y, h, text) in [(12.0, 76.0, about), (214.0, 60.0, keys)] {
+                                if let Some((x, top)) = self.container(34).map(|k| (f32::from(k.x), f32::from(k.y))) {
+                                    self.extras.push(Extra { wrap: true, ..Extra::label([x + 13.0, top + y, 184.0, h], text) });
+                                }
+                            }
+                        }
+                        None => {
+                            self.settings_button(34, 32.0);
+                            self.chains_button(34, 62.0);
+                            // (below its question whether to leave)
+                            let mut free = 216.0;
+                            if !self.watches && !crate::options::campaign() && !g.defeated(player) && g.mil.winner.is_none() {
+                                self.way_to_all(34, free, tr!("ui-give-up"), Local::GiveUp);
+                                free += 30.0;
+                            }
+                            if crate::options::may_report() {
+                                self.way_to_all(34, free, tr!("ui-report"), Local::Report);
+                            }
+                        }
                     }
                 }
                 33 => self.fill_saves(),
@@ -498,6 +548,9 @@ impl Ui {
                 _ => {}
             }
         }
+        let spare = |(&sector, &n): (&u32, &u32)| if sector == 0 { 0 } else { n.saturating_sub(ps.min_carriers.into()) };
+        self.snap.spare = stats.idle_here.iter().map(spare).sum();
+        self.add_fifty();
     }
 
     /// The way to all settings, at the top of a page that is free there.
@@ -510,8 +563,8 @@ impl Ui {
 
     /// A button for one of the pages that lie over the match.
     fn way_to_all(&mut self, c: usize, y: f32, text: String, what: Local) {
-        if let Some((x, top)) = self.container(c).map(|k| (f32::from(k.x) + 12.0, f32::from(k.y) + y)) {
-            self.extras.push(Extra::local([x, top, 160.0, 26.0], text, what));
+        if let Some((x, top)) = self.container(c).map(|k| (f32::from(k.x) + LEFT, f32::from(k.y) + y)) {
+            self.extras.push(Extra::local([x, top, WIDE, 26.0], text, what));
         }
     }
 
@@ -547,9 +600,7 @@ impl Ui {
         if !crate::options::may_open_chains() {
             return;
         }
-        if let Some((x, top)) = self.container(c).map(|k| (f32::from(k.x) + 12.0, f32::from(k.y) + y)) {
-            self.extras.push(Extra::local([x, top, 160.0, 26.0], tr!("ui-chains"), Local::Chains(None)));
-        }
+        self.way_to_all(c, y, tr!("ui-chains"), Local::Chains(None));
     }
 
     /// The overview below the side panel.
@@ -577,6 +628,39 @@ impl Ui {
         ];
         for (id, line) in lines {
             self.set_text(tables::OVERVIEW, id, line);
+        }
+        self.explain_strength(g, player, tables::OVERVIEW, &[634, 637], true);
+        self.explain_strength(g, player, tables::OVERVIEW, &[635, 638], false);
+    }
+
+    /// Show with these controls how strong the soldiers are (abroad or at home), to a decimal,
+    /// and what that comes from.
+    pub(super) fn explain_strength(&mut self, g: &Game, player: u8, c: usize, ids: &[u16], abroad: bool) {
+        let percent = |of_256: i32| format!("{:.1}", f64::from(of_256) * 100.0 / 256.0);
+        let words = g.strength_parts(player).filter(|_| crate::options::on("fine_bars")).map(|parts| {
+            if !abroad {
+                return (tr!("ui-strength-home", all = percent(g.defence(player)).as_str()), tr!("ui-strength-home-parts"));
+            }
+            let [start, buildings, ornaments, sets] = parts.map(percent);
+            let mut why = tr!(
+                "ui-strength-parts",
+                start = start.as_str(),
+                buildings = buildings.as_str(),
+                ornaments = ornaments.as_str(),
+                sets = sets.as_str()
+            );
+            let all: i32 = parts.iter().sum();
+            if all > 128 {
+                why += &tr!("ui-strength-less", less = percent((all - g.offence(player)).max(0)).as_str());
+            }
+            (tr!("ui-strength-abroad", all = percent(g.offence(player)).as_str()), why)
+        });
+        let (tip, about) = words.unzip();
+        for &id in ids {
+            if let Some(k) = self.ctl(c, id) {
+                k.tip.clone_from(&tip);
+                k.about.clone_from(&about);
+            }
         }
     }
 
@@ -720,15 +804,12 @@ impl Ui {
     // ---- context panels ----
 
     /// Container for a building.
-    fn context_container(&self, g: &Game, tribe: u8, btype: u16, site: bool) -> usize {
+    pub(super) fn context_container(&self, g: &Game, tribe: u8, btype: u16, site: bool) -> usize {
         if site {
             return 14;
         }
         if btype == 24 {
             return 22; // barracks
-        }
-        if btype == wusel_game::ids::building::TOOLSMITH {
-            return 21;
         }
         if wusel_game::workshop::products(btype).len() > 0 {
             return 24; // vehicle hall, shipyard
@@ -745,6 +826,8 @@ impl Ui {
             house::MILITARY | house::CASTLE => 16,
             house::SMALLTEMPLE => 20,
             house::GATHER | house::MINE | house::FARM => 18,
+            // (the forester; the healer has it only as long as it is a building site)
+            _ if btype != wusel_game::ids::building::HEALERHUT && works_around(g, tribe, btype) => 18,
             house::WORKUP | house::PRODUCTION | house::WORKSHOP | house::ANIMALRANCH => 19,
             _ => 15,
         }
@@ -775,11 +858,6 @@ impl Ui {
             c => c,
         };
         let (tribe, btype) = (e.tribe, b.btype);
-        if !self.is_open(c) {
-            self.close_slot(6);
-            self.close_slot(3);
-            self.open_container(c);
-        }
         let Some(cont) = self.container(c).cloned() else {
             return;
         };
@@ -800,7 +878,8 @@ impl Ui {
             .copied()
             .filter(|&x| x != id);
         let sidebar = match c {
-            21 => Some(47),
+            // (the files have a page 21 for him, which the original does not use)
+            19 if b.btype == wusel_game::ids::building::TOOLSMITH => Some(47),
             19 if b.btype == wusel_game::ids::building::WEAPONSMITH => Some(46),
             23 => Some(50),
             22 => Some(48),
@@ -810,14 +889,34 @@ impl Ui {
         };
         self.snap.ctx = CtxInfo {
             id,
+            btype: b.btype,
             container: c,
             working: b.working,
             next,
             sidebar,
             accept: b.accept,
+            besieged: g.besieged(id),
+            last_tower: g.last_tower(id),
         };
+        if self.asks_about(id) {
+            self.snap.ctx.container = super::crush::PAGE;
+            return;
+        }
+        if !self.is_open(c) {
+            self.close_slot(6);
+            self.close_slot(3);
+            self.open_container(c);
+            if let Some(column) = sidebar {
+                self.offer_column(column);
+                // (as in the original: what an empty storage takes is the first question)
+                let empty = || b.piles.iter().all(|&p| g.entities.pile(p).is_none_or(|p| p.amount == 0));
+                if c == 23 && empty() {
+                    self.open_container(column);
+                }
+            }
+        }
         let name = self.building_name(b.btype);
-        let wa = info.as_ref().is_some_and(|i| i.working_area_radius > 0) || c == 22;
+        let wa = works_around(g, e.tribe, b.btype) && super::hospital::has_button(c) || c == 22;
         // file y of the input/output separator (178×16 image)
         let sep = cont
             .controls
@@ -829,7 +928,12 @@ impl Ui {
         for k in cont.controls.iter() {
             let n = self.tname(k.tooltip);
             if n == "GUI_CT_DSTROY_TT" {
-                continue;
+                if crate::options::on("explain_refusals") {
+                    let why = self.snap.ctx.besieged.then(|| self.text_by_name("GUI_WARN_TOWER_NO_CRUSH"));
+                    if let Some(s) = self.ctl(c, k.id) {
+                        (s.disabled, s.tip) = (why.is_some(), why);
+                    }
+                }
             } else if n == "GUI_CT_STPWRK_TT" {
                 self.set_pressed(c, k.id, !b.working);
             } else if n == "GUI_CT_HIGHPRIORITY_TT" {
@@ -837,10 +941,11 @@ impl Ui {
             } else if n == "GUI_CT_NEXT_TT" {
                 // always enabled in the original
                 if crate::options::may_open_chains() {
-                    self.extras.push(Extra::local(chains_place(&cont, k), "?", Local::Chains(Some(building::canonical(b.btype)))));
+                    let ask = Extra::local(chains_place(&cont, k), "?", Local::Chains(Some(building::canonical(b.btype))));
+                    self.extras.push(Extra { tip: Some(tr!("ui-chains-house")), ..ask });
                 }
             } else if n == "GUI_CT_WRKAR_TT" || n == "GUI_CTB_WORKAREA_TT" {
-                self.set_disabled(c, k.id, !wa);
+                self.set_hidden(c, k.id, !wa);
                 self.set_pressed(c, k.id, self.work_area == Some(id));
             } else if n.contains("SDBAR")
                 || n.contains("SBAR")
@@ -1100,9 +1205,10 @@ impl Ui {
             }
         }
         let n = self.tname(k.tooltip).to_string();
-        if n == "GUI_CT_DSTROY_TT" {
-            self.commands.push(Command::Demolish { id: ctx.id });
-            self.close_context();
+        if c == super::crush::PAGE {
+            return self.answer_crush(n == "GUI_Q_YES_TT");
+        } else if n == "GUI_CT_DSTROY_TT" {
+            return Some(self.crush());
         } else if n == "GUI_CT_HIGHPRIORITY_TT" {
             self.commands.push(Command::SitePriority { id: ctx.id });
         } else if n == "GUI_CT_STPWRK_TT" {
@@ -1125,11 +1231,7 @@ impl Ui {
             self.leave_modes();
             self.work_area = on.then_some(ctx.id);
         } else if let Some(side) = ctx.sidebar.filter(|_| k.kind == 3) {
-            if self.is_open(side) {
-                self.close_slot(3);
-            } else {
-                self.open_container(side);
-            }
+            self.toggle_sidebar(side);
         } else {
             return None;
         }
@@ -1196,6 +1298,7 @@ impl Ui {
         } else {
             0
         };
+        (self.snap.free, self.snap.people) = (free, settlers.clone());
         // the original always hides the extra tool icon and its count
         // under the bottom row (controls 1267/1281, the same in every DAT)
         self.set_hidden(30, 1267, true);
@@ -1302,6 +1405,7 @@ impl Ui {
         let n_of = |t: u16| settlers.get(&t).copied().unwrap_or(0);
         let carriers = n_of(settler::CARRIER);
         let min = if looks { self.snap.min_carriers as u32 } else { 0 };
+        (self.snap.free, self.snap.people) = (carriers.saturating_sub(min), settlers.clone());
         for k in cont.controls.iter() {
             let n = self.tname(k.tooltip);
             // the original hides "Zero" when the page opens and never
@@ -1446,6 +1550,11 @@ impl Ui {
             }
         }
         let (delta, abs) = Self::step_of(&n)?;
+        self.settlers_step(c, delta, abs)
+    }
+
+    /// More or fewer of the trade chosen on one of these pages.
+    pub(super) fn settlers_step(&mut self, c: usize, delta: i32, abs: Option<i32>) -> Option<UiEvent> {
         let player = self.player;
         let stype = if c == 30 {
             if self.sel.spec == 0 {
@@ -1456,8 +1565,9 @@ impl Ui {
             match self.sel.basic {
                 0 => {
                     let cur = self.snap.min_carriers as i32;
-                    let count = abs.map_or(cur + delta, |a| if a == 100 { 999 } else { a });
-                    let count = count.clamp(5, 999);
+                    let most = i32::from(self.snap.most_carriers);
+                    let count = abs.map_or(cur + delta, |a| if a == 100 { most } else { a });
+                    let count = count.clamp(5, most);
                     self.commands.push(Command::SetMinCarriers {
                         player,
                         count: count as u16,
@@ -2235,7 +2345,7 @@ impl Ui {
         }
         match c {
             36 => {
-                let (x, y) = (f32::from(cont.x) + 12.0, f32::from(cont.y));
+                let (x, y) = (f32::from(cont.x) + LEFT, f32::from(cont.y));
                 if crate::options::may_change_pictures() {
                     // What the page was made for (size of the screen, two
                     // engines, filtering) there is nothing to choose of: what
@@ -2244,23 +2354,24 @@ impl Ui {
                         self.set_hidden(36, k.id, true);
                     }
                     // (below the ways to other pages, which end with that to the chains)
-                    let mut top = y + if crate::options::may_open_chains() { 130.0 } else { 100.0 };
+                    let mut top = y + if crate::options::may_open_chains() { 124.0 } else { 94.0 };
+                    self.extras.push(Extra { look: plate::LINE, ..Extra::label([x, top, WIDE, 5.0], "") });
+                    top += 12.0;
                     for (key, act) in [("hd_graphics", Local::Fine), ("sharpen", Local::Sharper)] {
                         let Some(o) = crate::options::find(key).filter(|o| crate::options::offered(o)) else { continue };
-                        let v = crate::options::value(key);
-                        let shown = match act {
-                            Local::Fine => tr!(if v != 0 { "sp-on" } else { "sp-off" }),
-                            _ => crate::options::label(o, v),
-                        };
-                        let text = format!("{}: {shown}", tr!(&o.name_key()));
-                        self.extras.push(Extra::local([x, top, 176.0, 26.0], text, act));
+                        let (v, name) = (crate::options::value(key), tr!(&o.name_key()));
+                        let rect = [x, top, WIDE, 26.0];
+                        self.extras.push(match act {
+                            Local::Fine => Extra { look: Look::Switch, font: 7, on: v != 0, ..Extra::local(rect, name, act) },
+                            _ => Extra::local(rect, format!("{name}: {}", crate::options::label(o, v)), act),
+                        });
                         top += 30.0;
                     }
                 } else {
                     self.fill_original_graphics();
                 }
                 if crate::options::may_switch_pictures() {
-                    self.extras.push(Extra::local([x, y + 32.0, 160.0, 26.0], tr!("ui-other-pictures"), Local::SwitchLook));
+                    self.way_to_all(36, 32.0, tr!("ui-other-pictures"), Local::SwitchLook);
                 }
                 self.settings_button(36, 62.0);
                 self.chains_button(36, 92.0);
@@ -2281,26 +2392,24 @@ impl Ui {
                         _ => self.set_disabled(37, t.id, true),
                     }
                 }
-                // captions: Sound FX, Music,
-                // Voice Chat, microphone / voice volume, own music
-                for (id, text) in [(1220, 921), (1221, 920), (1222, 923), (1231, 919), (1232, 924), (1230, 922)] {
+                // captions: Sound FX, Music
+                for (id, text) in [(1220, 921), (1221, 920)] {
                     let t = self.text_id(text);
                     self.set_text(37, id, t);
                 }
                 for (name, on) in [
                     ("GUI_SND_SNDONF_TT", a.fx > 0),
                     ("GUI_SND_MUSONF_TT", a.music > 0),
-                    ("GUI_SND_USERSONGS_TT", a.user_mp3),
                 ] {
                     if let Some(k) = self.by_tip(37, name) {
                         self.set_pressed(37, k.id, on);
                     }
                 }
-                if let Some(k) = self.by_tip(37, "GUI_SND_VCHONF_TT") {
-                    self.set_disabled(37, k.id, true);
-                }
+                self.tidy_sound_page();
             }
             38 => {
+                self.explain_game_page();
+                self.way_to_all(38, 250.0, self.autosave_text(), Local::Autosave);
                 if let Some(k) = self.by_tip(38, "GUI_ETT_TT") {
                     self.set_pressed(38, k.id, self.ext_tips);
                 }
@@ -2331,37 +2440,8 @@ impl Ui {
                     }
                 }
             }
-            39 => {
-                // message filter (Init/UpdateGuiDlgSettingsMessages)
-                for (id, text) in [
-                    (1180, 910), (1181, 915), (1182, 913), (1183, 904), (1184, 918),
-                    (1185, 909), (1186, 908), (1188, 906), (1189, 911), (1190, 912),
-                    (1191, 914), (1192, 916), (1193, 781), (1187, 917),
-                ] {
-                    let t = self.text_id(text);
-                    self.fit_beside_picture(39, id, &t);
-                    self.set_text(39, id, t);
-                }
-                let mask = crate::settings::get().msg_mask;
-                for (id, m) in MSG_FILTER {
-                    self.set_pressed(39, id, mask & m != 0);
-                }
-            }
+            39 => self.fill_message_page(),
             _ => {}
-        }
-    }
-
-    /// Words in a line with a picture at its end get letters that end before it.
-    fn fit_beside_picture(&mut self, c: usize, id: u16, text: &str) {
-        let Some(cont) = self.container(c) else { return };
-        let Some(k) = cont.controls.iter().find(|k| k.id == id) else { return };
-        let beside = |p: &&Control| p.kind == 6 && p.height > 10 && p.x > k.x && p.y.abs_diff(k.y) < 10;
-        let Some(room) = cont.controls.iter().filter(beside).map(|p| p.x - k.x).min() else { return };
-        let (room, usual) = (f32::from(room) - 3.0, k.font);
-        // (the usual bold ones, a little smaller, and not bold)
-        let fits = [usual, 11, 9].into_iter().find(|&f| self.text.line_width(text, f) <= room).unwrap_or(9);
-        if let Some(k) = self.ctl(c, id) {
-            k.font = (fits != usual).then_some(fits);
         }
     }
 
@@ -2385,25 +2465,13 @@ impl Ui {
                     a.music = self.audio_saved.1.max(10);
                 }
             }
-            "GUI_SND_USERSONGS_TT" => a.user_mp3 = !a.user_mp3,
             "GUI_ETT_TT" => {
                 self.ext_tips = !self.ext_tips;
                 let on = self.ext_tips;
                 crate::settings::update(|s| s.ext_tips = on);
                 return Some(UiEvent::Clicked);
             }
-            _ if c == 39 && MSG_FILTER.iter().any(|f| f.0 == k.id) => {
-                let m = MSG_FILTER.iter().find(|f| f.0 == k.id).map_or(0, |f| f.1);
-                crate::settings::update(|s| {
-                    if s.msg_mask & m != 0 {
-                        s.msg_mask &= !m;
-                    } else {
-                        s.msg_mask |= m;
-                    }
-                });
-                self.filter_messages();
-                return Some(UiEvent::Clicked);
-            }
+            _ if c == 39 => return self.message_page_action(k.id),
             "GUI_SCROLLING_TT" if k.kind == 1 => {
                 crate::settings::update(|s| s.border_scroll = !s.border_scroll);
                 return Some(UiEvent::Clicked);
@@ -2499,17 +2567,23 @@ impl Ui {
         }
         let name = self.tname(k.tooltip).to_string();
         if c == 0 {
-            if let Some(bit) = minimap_bit(k.id) {
-                self.minimap_mask ^= bit;
+            if k.id == super::map_sign::SIGN {
+                self.enlarge = true;
                 return Some(UiEvent::Clicked);
             }
-            if let Some(&(_, bar, page)) = tables::MAIN_TABS.iter().find(|t| t.0 == name) {
-                self.press_radio(0, k.id);
+            if let Some(bit) = minimap_bit(k.id) {
+                self.minimap_mask ^= bit;
+                if crate::options::on("map_marks") {
+                    let marks = self.minimap_mask;
+                    crate::settings::update(|s| s.map_marks = Some(marks));
+                }
+                return Some(UiEvent::Clicked);
+            }
+            if let Some(&tab) = tables::MAIN_TABS.iter().find(|t| t.0 == name) {
                 self.context = super::Context::None;
                 self.work_area = None;
                 self.selected_building = None;
-                self.close_slot(3);
-                self.open_bar(bar, page);
+                self.show_main_tab(tab);
                 return Some(UiEvent::PlaceBuilding(None));
             }
             return None;
@@ -2523,6 +2597,9 @@ impl Ui {
                 self.window.choosing = true;
                 return Some(UiEvent::PlaceBuilding(None));
             }
+            return Some(UiEvent::Clicked);
+        }
+        if self.settings_tab(k.id) {
             return Some(UiEvent::Clicked);
         }
         if let Some(&(_, page)) = tables::SUB_TABS.iter().find(|t| t.0 == name) {
@@ -2540,16 +2617,22 @@ impl Ui {
             // opens and closes the bar with the ornamental buildings
             let open = self.is_open(tables::ORNAMENTS);
             self.cancel_selection();
-            if !open {
+            self.shut.retain(|&s| s != tables::ORNAMENTS);
+            if open {
+                self.close_slot(3);
+                self.shut.push(tables::ORNAMENTS);
+            } else {
                 self.press_radio(c, k.id);
                 self.open_container(tables::ORNAMENTS);
             }
             return Some(UiEvent::PlaceBuilding(None));
         }
         if let Some(&b) = self.build_buttons.get(&k.id) {
-            if c != tables::ORNAMENTS && self.is_open(tables::ORNAMENTS) {
+            if c != tables::ORNAMENTS && self.is_open(tables::ORNAMENTS) && !self.keeps_ornaments() {
                 self.close_slot(3);
             }
+            // (only one of the two shows something chosen)
+            self.release_buttons(if c == tables::ORNAMENTS { tables::TOWN } else { tables::ORNAMENTS });
             if self.pressed(c, k.id) {
                 self.set_pressed(c, k.id, false);
                 self.selected_building = None;
@@ -2561,7 +2644,7 @@ impl Ui {
             return Some(UiEvent::PlaceBuilding(self.selected_building));
         }
         let ev = match c {
-            14..=24 => self.context_action(c, k),
+            14..=24 | super::crush::PAGE => self.context_action(c, k),
             25 => self.priority_action(k),
             45 => self.units_action(k),
             40..=42 => self.vehicles_action(k),
@@ -2594,6 +2677,8 @@ impl Ui {
             }
             28 | 75 | 76 => self.statistics_action(c, k),
             36..=39 => self.options_action(c, k),
+            super::settings_pages::OWN => self.own_page_action(k.id),
+            34 if self.asked.is_some() => self.answer(name == "GUI_Q_YES_TT"),
             34 => match name.as_str() {
                 "GUI_Q_YES_TT" => Some(UiEvent::QuitToMenu),
                 "GUI_Q_NO_TT" => {
@@ -2642,7 +2727,16 @@ mod tests {
     }
 }
 
-/// Minimap filter button (container 0) → mask bit (UpdateGuiDlgMinimap).
+/// What the small map shows when a match begins: buildings, soldiers and settlers as in the
+/// original, or what the player had last, at first the soldiers.
+pub(super) fn first_marks() -> u8 {
+    match crate::options::on("map_marks") {
+        true => crate::settings::get().map_marks.unwrap_or(2),
+        false => 7,
+    }
+}
+
+/// Minimap filter button (container 0) → mask bit.
 fn minimap_bit(id: u16) -> Option<u8> {
     match id {
         614 => Some(1),
@@ -2652,20 +2746,3 @@ fn minimap_bit(id: u16) -> Option<u8> {
         _ => None,
     }
 }
-
-/// Message filter toggles (container 39) → `MsgLevelMask` bits.
-const MSG_FILTER: [(u16, u32); 13] = [
-    (1206, 0x3),
-    (1205, 0x5),
-    (1204, 0x300),
-    (1203, 0x500),
-    (1202, 0x900),
-    (1201, 0x1100),
-    (1199, 0x4100),
-    (1198, 0x30000),
-    (1197, 0x50000),
-    (1196, 0x90000),
-    (1195, 0x500_0000),
-    (1194, 0x900_0000),
-    (1200, 0x300_0000),
-];

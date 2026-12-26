@@ -27,6 +27,8 @@ pub struct Client {
     pub goal: Vec<Vec<String>>,
     /// What each player is asked, in the same order.
     pub asked: Vec<Option<Asked>>,
+    /// The pictures a second and so on, beside the time.
+    pub numbers: Vec<String>,
 }
 
 impl Client {

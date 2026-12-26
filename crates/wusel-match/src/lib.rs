@@ -1132,6 +1132,11 @@ impl Match {
         }
     }
 
+    /// The rules that its states need ([`Match::from_bytes`]).
+    pub fn book(&self) -> Rulebook {
+        Rulebook { s4: self.s4().and_then(|g| g.rules.clone()), wl: self.wl().map(|g| g.data.clone()) }
+    }
+
     pub fn from_bytes(b: &[u8], book: &Rulebook) -> Result<Match, String> {
         let (&id, r) = b.split_first().ok_or("the state is empty")?;
         let (len, r) = r.split_first_chunk::<8>().ok_or("the state is cut short")?;

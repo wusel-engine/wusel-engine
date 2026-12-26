@@ -485,7 +485,8 @@ impl Hand {
     pub fn kept(&self) -> BTreeMap<String, i32> {
         let mut out = BTreeMap::new();
         let mut add = |key: &str, n: usize| _ = out.insert(key.to_owned(), n as i32);
-        for (kit, b) in Kit::ALL.iter().zip(&self.brushes).filter(|k| k.0.has_brush()) {
+        for kit in Kit::ALL.into_iter().filter(|k| k.has_brush()) {
+            let b = &self.brushes[kit as usize];
             let of = |key: &str| format!("{}.{key}", kit.key());
             add(&of("size"), b.radius.into());
             add(&of("shape"), SHAPES.iter().position(|s| s.0 == b.shape).unwrap_or(0));
@@ -533,7 +534,7 @@ impl Hand {
         }
         let at = |key: &str| kept.get(key).and_then(|n| usize::try_from(*n).ok());
         // (whoever chooses with an empty hand begins with one)
-        let tool = at("tool").and_then(|n| Kit::ALL.get(n)).copied();
+        let tool = at("tool").and_then(|n| Kit::ALL.into_iter().find(|k| *k as usize == n));
         self.kit = if self.rest == Kit::Select { Kit::Select } else { tool.unwrap_or(self.rest) };
         self.heights = at("heights").and_then(|n| HEIGHTS.get(n)).copied().unwrap_or(self.heights);
         self.fit(doc);
@@ -618,13 +619,13 @@ mod tests {
         h.set(&s4, "density", 65.0);
         h.set(&s4, "spacing", 5.0);
         h.kit = Kit::Things;
-        h.set(&s4, "count", 12.0);
+        h.set(&s4, "count", 5.0);
         (h.heights, h.what.things) = (Heights::Rough, false);
         let kept = h.kept();
         assert_ne!(kept, fresh);
         let mut empty = Hand::new(&s4);
         empty.take_up(&s4, &kept);
-        assert_eq!((empty.kit, empty.count, empty.brushes[Kit::Nature as usize].radius), (Kit::Select, 12, 9));
+        assert_eq!((empty.kit, empty.count, empty.brushes[Kit::Nature as usize].radius), (Kit::Select, 5, 9));
         // whoever paints with the left button always has a tool
         let mut other = Hand { rest: Kit::Ground, ..Hand::new(&s4) };
         other.take_up(&s4, &kept);

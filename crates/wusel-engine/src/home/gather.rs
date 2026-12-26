@@ -138,10 +138,12 @@ pub fn library_folders() -> wusel_library::store::Folders {
 
 /// Numbers of the options as the pages show them: an amount shows itself where
 /// the table has 0 for "the original", volumes are percent.
-fn shown(o: &options::Opt, v: i32) -> i32 {
+pub(super) fn shown(o: &options::Opt, v: i32) -> i32 {
     match o.kind {
         Kind::Volume => v * 10,
         Kind::Amount(a) if v == 0 => a.original,
+        // (a preset of somebody who has more here)
+        Kind::Choice(_) => options::there(o, v),
         _ => v,
     }
 }
@@ -181,7 +183,7 @@ pub fn options() -> Vec<Opt> {
         games: o.games.iter().filter_map(|g| game_of(tag_of(*g))).collect(),
         kind: match o.kind {
             Kind::Switch => OptKind::Switch,
-            Kind::Choice(words) => OptKind::Choice(words.iter().map(|w| Named::key(w.0, w.1)).collect()),
+            Kind::Choice(words) => OptKind::Choice(words[..options::choices(o)].iter().map(|w| Named::key(w.0, w.1)).collect()),
             Kind::Language => OptKind::Choice(settings::LANGUAGES.iter().map(|l| Named::is(l.1, l.1)).collect()),
             Kind::Volume => OptKind::Amount { from: 0, to: 100, step: 10, unit: "%".into() },
             Kind::Amount(a) => OptKind::Amount {
@@ -219,12 +221,16 @@ fn preset(p: &options::Preset, mark: Mark, offered: &[(&'static options::Opt, bo
     let (mut values, mut unknown) = (BTreeMap::new(), p.unknown());
     for (o, here) in offered {
         let v = p.value(o);
-        if v == o.presets[p.base.min(options::RECOMMENDED)] {
-            continue;
-        }
-        if *here {
+        let usual = v == o.presets[p.base.min(options::RECOMMENDED)];
+        if *here && !usual {
             values.insert(o.key.to_string(), shown(o, v));
-        } else if let Some(all) = unknown.entry("values").or_insert_with(|| serde_json::json!({})).as_object_mut() {
+        }
+        // (a choice that is not here, too, even the usual one: shown is what it comes to, kept is
+        // what was meant)
+        let gone = options::there(o, v) != v;
+        if (gone || !here && !usual)
+            && let Some(all) = unknown.entry("values").or_insert_with(|| serde_json::json!({})).as_object_mut()
+        {
             all.insert(o.key.into(), p.written(o));
         }
     }
@@ -320,19 +326,24 @@ pub fn numbers(language: Language) -> Vec<Numbers> {
         if stats.is_empty() {
             continue;
         }
-        let words = wusel_catalog::numbers::words(game, &stats, &folders, language);
-        let mut titles = words.titles;
-        if game == GameId::S4 {
-            // (its files name them on the buttons of its interface)
-            titles.extend(crate::ui::tables::titles(folder));
-            titles.extend(crate::ui::own_titles());
-        }
         let tribes: std::collections::BTreeSet<u8> = stats.iter().filter_map(|s| s.tribe).collect();
         let bases = stats::bases(game).into_iter().map(|(option, base)| (option.to_string(), base)).collect();
-        let (tag, tribes) = (tag(game).into(), tribes.into_iter().collect());
-        all.push(Numbers { tag, stats, tribes, titles, fields: words.fields, helps: words.helps, bases, ..Numbers::default() });
+        all.push(Numbers { tribes: tribes.into_iter().collect(), bases, ..with_words(game, stats, &folders, language) });
     }
     all
+}
+
+/// What the game calls everything these numbers are about. `folders`: all copies of it, the one in
+/// use first.
+pub(super) fn with_words(game: GameId, stats: Vec<wusel_match::stats::Stat>, folders: &[PathBuf], language: Language) -> Numbers {
+    let words = wusel_catalog::numbers::words(game, &stats, folders, language);
+    let mut titles = words.titles;
+    if let Some(folder) = folders.first().filter(|_| game == GameId::S4) {
+        // (its files name them on the buttons of its interface)
+        titles.extend(crate::ui::tables::titles(folder));
+        titles.extend(crate::ui::own_titles());
+    }
+    Numbers { tag: tag(game).into(), stats, titles, fields: words.fields, helps: words.helps, ..Numbers::default() }
 }
 
 // ---- savegames and replays ----

@@ -5,8 +5,10 @@ use std::path::PathBuf;
 
 fn data() -> Option<PathBuf> {
     let d = install::find();
-    if d.is_none() {
-        eprintln!("game data not found (set WUSEL_DATA); skipping");
+    match &d {
+        // (the Gold Edition has most of its files in archives)
+        Some(d) => install::prepare_archives(d),
+        None => eprintln!("game data not found (set WUSEL_DATA); skipping"),
     }
     d
 }
@@ -44,6 +46,37 @@ fn sprites_decode() {
     );
 }
 
+/// Smoke is partly see-through where the installation has such pictures, which stay in their
+/// file until they are needed.
+#[test]
+fn smoke_is_see_through() {
+    let Some(d) = data() else { return };
+    let Ok(smooth) = GfxFile::open_smooth(&d.join("Gfx"), 4) else {
+        eprintln!("only plain effects here");
+        return;
+    };
+    let whole = GfxFile::open(&d.join("Gfx"), 4).unwrap();
+    for job in [59, 67, 74] {
+        let first = smooth.first_frame(job, 0).unwrap();
+        for i in [first, first + smooth.frame_count(job, 0) - 1] {
+            let (a, b) = (smooth.image(i).unwrap(), whole.image(i).unwrap());
+            assert_eq!((a.width, a.height, a.left, a.top), (b.width, b.height, b.left, b.top));
+            assert!(a.rgba.chunks(4).any(|p| (1..255).contains(&p[3])), "picture {i} of {job}");
+            assert!(smooth.is_smooth() && !whole.is_smooth());
+            // for light: dark smoke hides more of what is behind it, white smoke less
+            let mut lit = a.clone();
+            lit.mixed_as_light();
+            for (p, l) in a.rgba.chunks(4).zip(lit.rgba.chunks(4)) {
+                let bright = p[..3].iter().map(|&c| u32::from(c)).sum::<u32>() / 3;
+                assert!(p[..3] == l[..3] && (p[3] > 0) == (l[3] > 0), "{p:?} {l:?}");
+                assert!(bright > 60 || l[3] >= p[3], "{p:?} {l:?}");
+                assert!(bright < 200 || l[3] <= p[3], "{p:?} {l:?}");
+            }
+        }
+    }
+    assert!(smooth.image(smooth.len()).is_err());
+}
+
 /// The arms of the players: a set without jobs has a palette for every picture.
 #[test]
 fn arms_have_their_own_colours() {
@@ -61,7 +94,7 @@ fn arms_have_their_own_colours() {
 
 #[test]
 fn game_data_loads() {
-    use wusel_formats::gamedata::GameData;
+    use wusel_formats::gamedata::{self, GameData};
     let Some(d) = data() else { return };
     let gd = GameData::load(&d.join("GameData"), false).unwrap();
     let total: usize = gd.buildings.iter().map(|b| b.len()).sum();
@@ -83,9 +116,37 @@ fn game_data_loads() {
     );
     let sword = &gd.settlers[0][&n.g("SETTLER_SWORDSMAN_01")];
     assert_eq!((sword.health, sword.damage), (100, 10));
+    // what the steps of the lists start at the houses, and the smoke of a Roman baker
+    assert_eq!(gd.triggers.iter().map(|t| t.len()).collect::<Vec<_>>(), [11, 3, 6, 0, 13]);
+    let smoke = gd.triggers[0][&n.t("TRIGGER_BAKER_WORK")].smoke.unwrap();
+    assert_eq!((smoke.job, smoke.ticks, smoke.at, smoke.rises), (n.g("EFFECT_SMOKE02"), 84, (61, -57), true));
+    let bell = gd.triggers[0][&gamedata::trigger::LOOKOUT].patch.as_ref().unwrap();
+    assert_eq!((bell.job, bell.slot), (n.g("BUILDING_LOOKOUTTOWER_MOVEBELL"), 5));
+    let miller = gd.job(0, n.g("JOB_MILLER_WORK")).unwrap();
+    let wheel: Vec<i32> = miller.iter().map(|n| n.trigger).filter(|t| *t > 0).collect();
+    assert_eq!(wheel, [n.t("TRIGGER_START_SLOT5"), n.t("TRIGGER_STOP_SLOT5")]);
     // trees: blocking 1, building 1
     let tree = &gd.objects[&n.g("OBJECT_TREE01A")];
     assert_eq!((tree.blocking, tree.building), (1, 1));
+}
+
+/// Whoever has the Gold Edition plays by the same numbers as somebody with the History Edition.
+#[test]
+fn both_editions_have_the_same_numbers() {
+    use wusel_formats::gamedata::GameData;
+    let Some(d) = data() else { return };
+    let gd = |others: bool| GameData::load(&d.join("GameData"), others).unwrap();
+    let (alone, together) = (gd(false), gd(true));
+    let n = &alone.names;
+    for tribe in [0, 1, 2, 4] {
+        assert_eq!(alone.buildings[tribe][&n.g("BUILDING_FISHERHUT")].working_area_radius, 20, "tribe {tribe}");
+    }
+    assert_eq!(alone.buildings[4][&n.g("BUILDING_HEALERHUT")].explorer_radius, 5);
+    let bowmen = |gd: &GameData| [1, 2, 3].map(|l| &gd.settlers[4][&n.g(&format!("SETTLER_BOWMAN_0{l}"))]).map(|s| (s.health, s.damage));
+    let (alone, together) = (bowmen(&alone), bowmen(&together));
+    assert_eq!((alone.map(|s| s.0), alone[2].1), ([60, 105, 135], 7));
+    assert_eq!((together.map(|s| s.0), together[2].1), ([75, 120, 160], 8));
+    assert_eq!((alone[0].1, alone[1].1), (together[0].1, together[1].1));
 }
 
 #[test]
@@ -95,7 +156,7 @@ fn config_parses() {
     let names = Names::default();
     let mut c = Config::default();
     for f in ["Balancing", "Magic", "Animals", "Transport"] {
-        let t = std::fs::read(d.join(format!("Config/{f}.cfg"))).unwrap();
+        let t = std::fs::read(install::resolve(&d.join(format!("Config/{f}.cfg")))).unwrap();
         c.load_str(&String::from_utf8_lossy(&t), &names, None);
     }
     assert!(!c.sections.is_empty());
@@ -128,7 +189,7 @@ fn job_sounds_parse() {
     use wusel_formats::{gamedata::Names, sound::parse_job_sounds};
     let Some(d) = data() else { return };
     let names = Names::default();
-    let t = std::fs::read(d.join("GameData/jobSoundList.xml")).unwrap();
+    let t = std::fs::read(install::resolve(&d.join("GameData/jobSoundList.xml"))).unwrap();
     let list = parse_job_sounds(&String::from_utf8_lossy(&t), &names).unwrap();
     let dig = list
         .iter()
@@ -140,14 +201,17 @@ fn job_sounds_parse() {
     assert!(list.len() >= 20, "{}", list.len());
 }
 
-/// The in-game cursors are cursor resources of the user's exe.
+/// The in-game cursors are cursor resources of the user's exe, or of a library beside it in the
+/// Gold Edition.
 #[test]
 fn exe_cursors_decode() {
     let Some(d) = data() else { return };
-    let Some(exe) = install::exe_path(&d).and_then(|p| std::fs::read(p).ok()) else {
-        return;
-    };
-    let pe = wusel_formats::exe::Pe::parse(&exe).unwrap();
+    let Some(exe) = install::exe_path(&d) else { return };
+    let read = |p: PathBuf| std::fs::read(p).ok();
+    let beside = exe.with_file_name("GfxEngine.dll");
+    let files: Vec<Vec<u8>> = [exe, beside].into_iter().filter_map(read).collect();
+    let all: Vec<_> = files.iter().filter_map(|f| wusel_formats::exe::Pe::parse(f).ok()).collect();
+    let pe = all.iter().find(|pe| pe.cursor(101).is_some()).expect("the pointers");
     for (id, hot) in [(101, (9, 5)), (102, (8, 8)), (128, (1, 1)), (143, (28, 26))] {
         let c = pe.cursor(id).unwrap_or_else(|| panic!("cursor {id}"));
         assert_eq!((c.width, c.height), (32, 32));

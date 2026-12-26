@@ -7,6 +7,7 @@ use crate::art::{Art, Pen, Rgb};
 use crate::ask::{Mode, clock, fill};
 use crate::node::{HIGH, LOW, MEDIUM};
 use crate::seat::{Around, Place};
+use wusel_input::entry;
 use wusel_s2::geometry::Pt;
 use wusel_view_wl::view;
 use wusel_wl::Id;
@@ -68,7 +69,7 @@ pub fn buildings(place: &Place, a: Around, pen: &mut Pen) {
     if !(place.shown.names || place.shown.status) || place.eye.zoom < 0.5 {
         return;
     }
-    let camera = place.eye.camera(place.k);
+    let camera = place.camera();
     let window = view::window(&camera, place.area.size());
     for y in window.y..window.y + window.rows as i32 {
         for x in window.x..window.x + window.columns as i32 {
@@ -104,7 +105,7 @@ pub fn numbers(place: &Place, a: Around, sees: impl Fn(Pt) -> bool, pen: &mut Pe
     if place.eye.zoom < 0.3 || !a.options.numbers.now(a.who.iter().map(|w| w.color)) {
         return;
     }
-    let camera = place.eye.camera(place.k);
+    let camera = place.camera();
     let window = view::window(&camera, place.area.size());
     let px = 12.0 * place.k;
     let high = Art::line_height(px);
@@ -144,7 +145,11 @@ pub fn texts(place: &Place, a: Around, banner: Option<&str>, pen: &mut Pen) {
     let line = Art::line_height(px);
     let area = place.area;
     let (left, top, w, h) = (area.x as f32, area.y as f32, area.w as f32, area.h as f32);
-    pen.text(&clock(a.state.time), [left + 6.0 * k, top + 4.0 * k], px, true, PALE, true);
+    let mut numbers = vec![clock(a.state.time)];
+    if !place.no_numbers {
+        numbers.extend(a.client.numbers.iter().cloned());
+    }
+    pen.text(&numbers.join("   "), [left + 6.0 * k, top + 4.0 * k], px, true, PALE, true);
     let speed = match a.mode {
         m if m.paused => Some(a.texts.get("PAUSE")),
         Mode { ahead: Some(minutes), .. } => Some(format!("+{minutes}:00")),
@@ -185,9 +190,9 @@ pub fn texts(place: &Place, a: Around, banner: Option<&str>, pen: &mut Pen) {
     for l in &place.lines {
         say(pen, &l.text, PALE);
     }
-    if let Some(typing) = place.typing.as_ref().filter(|t| t.name.is_none() || place.touch) {
+    if let Some(typing) = place.typing.as_ref().filter(|t| t.name.is_none() || place.touch || entry::SYSTEM) {
         // (a phone's keyboard covers the lower half)
-        let y = if place.touch { y + 4.0 * k } else { top + h - 90.0 * k };
+        let y = if place.touch || entry::SYSTEM { y + 4.0 * k } else { top + h - 90.0 * k };
         let text = format!("{}: {}|", place.seat.name, typing.text);
         pen.fill([left + 6.0 * k, y, w * 0.6, line + 4.0 * k], [0, 0, 0, 160]);
         pen.text(&text, [left + 10.0 * k, y + 2.0 * k], px, false, [255; 3], false);

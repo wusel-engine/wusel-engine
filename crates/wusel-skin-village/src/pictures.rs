@@ -28,6 +28,7 @@ pub static LARGE: &[File] = files![
     "tower" "tower.tiny" "tower-lamps" "terrace" "terrace.tiny" "terrace-lamps" "stall" "stall.tiny" "stall-lamps" "lab" "lab.tiny" "lab-lamps" "toolmaker" "toolmaker.tiny" "toolmaker-lamps"
     "treasury" "treasury.tiny" "treasury-lamps" "garden" "garden.tiny" "garden-lamps" "beach" "beach.tiny" "beach-lamps" "gate" "gate.tiny" "gate-lamps" "road" "road.tiny" "road-lamps" "fire" "flames" "painting"
     "stool"
+    "setup-site" "setup-place" "setup-ground" "setup-install" "setup-portable" "setup-start" "setup-update" "setup-remove" "setup-walk" "setup-games"
     "back0" "back1" "back2" "back3" "back4" "back5" "back6" "back7" "back8" "back9" "back10" "back11" "back12" "back13"
     "back14" "back15" "back16" "back17" "back18" "back19"
     "walker" "walker.seat" "near-tall" "near-wide" "near-phone"

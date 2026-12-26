@@ -55,9 +55,10 @@ Check "installs ($([math]::Round((Get-Item $Setup).Length / 1MB)) MB)" ((Run $Se
 "        in $([math]::Round($w.Elapsed.TotalSeconds, 1)) s"
 Check "the files" ((Files $folder | Sort-Object) -join " " -eq "installed.json LICENSE LICENSE-fonts NOTICE.md README.txt wusel-engine.exe")
 Files $folder | ForEach-Object { "        $_" }
-Check "two shortcuts" ((Test-Path $links[0]) -and (Test-Path $links[1]))
+Check "in the start menu, not on the desktop" ((Test-Path $links[0]) -and -not (Test-Path $links[1]))
 $shell = New-Object -ComObject WScript.Shell
-Check "that lead to the program" ($shell.CreateShortcut($links[0]).TargetPath -eq $program -and $shell.CreateShortcut($links[1]).WorkingDirectory -eq $folder)
+Check "that leads to the program" ($shell.CreateShortcut($links[0]).TargetPath -eq $program -and $shell.CreateShortcut($links[0]).WorkingDirectory -eq $folder)
+Check "both where somebody wants that" ((Run $Setup "--silent --desktop") -eq 0 -and (Test-Path $links[0]) -and $shell.CreateShortcut($links[1]).TargetPath -eq $program)
 Get-ItemProperty $key | Select-Object DisplayName, DisplayVersion, Publisher, DisplayIcon, InstallLocation, UninstallString, QuietUninstallString, EstimatedSize | Out-String
 Check "an entry in the list of programs" ((Get-ItemProperty $key).InstallLocation -eq $folder)
 $about = (Get-Item $program).VersionInfo
@@ -75,6 +76,7 @@ $null = Window $p; Start-Sleep 3
 Check "runs" (-not $p.HasExited)
 Check "installs over it" ((Run $Setup "--silent") -eq 0)
 Check "it runs on" (-not $p.HasExited)
+Check "and is on the desktop as before" (Test-Path $links[1])
 Check "it is not removed" ((Run $program "--uninstall --silent") -ne 0 -and (Test-Path $program) -and (Test-Path $key))
 Stop-Process -Id $p.Id -ErrorAction SilentlyContinue; $null = $p.WaitForExit(10000)
 Check "an old file is there" (Test-Path "$folder\*.old")
@@ -96,8 +98,8 @@ Check "nothing in the folder for temporary files" (Until { -not (Get-ChildItem $
 Get-ChildItem $env:TEMP -Filter "wusel-engine-*" | ForEach-Object { "        $($_.Name)" }
 
 "== remove with everything"
-$null = Run $Setup "--silent --no-desktop"
-Check "only one shortcut" ((Test-Path $links[0]) -and -not (Test-Path $links[1]))
+$null = Run $Setup "--silent --desktop"; $null = Run $Setup "--silent --no-desktop"
+Check "no longer on the desktop" ((Test-Path $links[0]) -and -not (Test-Path $links[1]))
 Check "removes, by the setup" ((Run $Setup "--uninstall --silent --all") -eq 0)
 Check "all is gone at once" (-not (Test-Path $folder) -and -not (Test-Path $data) -and -not (Test-Path $key))
 
@@ -125,8 +127,13 @@ Start-Sleep 8
 Screen "setup"
 Check "nothing is written before somebody has chosen" (-not (Test-Path $data) -and -not (Test-Path $folder))
 Enter $p
-Check "the Enter key installs, and the setup ends" (Until { $p.HasExited } 60)
-Check "the program is there" (Until { Test-Path $key })
+Check "the Enter key installs" (Until { Test-Path $key } 60)
+# (the carrier is on his way for a moment; then the large button starts the program)
+Start-Sleep 4
+Screen "done"
+Check "and it waits for the player" (-not $p.HasExited)
+Enter $p
+Check "the second time it starts the program, and the setup ends" (Until { $p.HasExited } 60)
 $null = Until { Get-Process wusel-engine -ErrorAction SilentlyContinue } 20
 Start-Sleep 10
 Screen "after"
@@ -148,7 +155,10 @@ $null = Window $p; Start-Sleep 8
 Screen "downloads"
 Check "asks before it writes anything" (-not $p.HasExited -and -not (Test-Path $data) -and -not (Test-Path "$loads\portable"))
 Enter $p
-Check "installs from there" ((Until { $p.HasExited } 60) -and (Until { Test-Path $key }))
+Check "installs from there" (Until { Test-Path $key } 60)
+Start-Sleep 4
+Enter $p
+Check "and ends" (Until { $p.HasExited } 60)
 $null = Until { Get-Process wusel-engine -ErrorAction SilentlyContinue } 20
 Get-Process wusel-engine -ErrorAction SilentlyContinue | Stop-Process; Start-Sleep 1
 $null = Run $Setup "--uninstall --silent --all"

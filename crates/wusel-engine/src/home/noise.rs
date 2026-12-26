@@ -28,7 +28,7 @@ enum Source {
 /// Whose sounds the pages have.
 fn heard(which: Which) -> GameId {
     match which {
-        Which::Original(g, ..) => g,
+        Which::Original(g, ..) | Which::Drawn(g, _) => g,
         Which::Ours(_) | Which::Stone(_) => GameId::S4,
     }
 }
@@ -126,5 +126,5 @@ fn widelands(folder: &Path) -> Source {
 
 fn levels() -> Levels {
     let now = settings::get().audio(Default::default());
-    Levels { master: now.master, effects: now.fx, music: now.music, stereo: options::on("stereo_effects"), ..Default::default() }
+    Levels { master: now.master, effects: now.fx, music: now.music, work: now.work, stereo: options::on("stereo_effects"), ..Default::default() }
 }

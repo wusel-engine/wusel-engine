@@ -180,7 +180,7 @@ impl Menu {
     }
 
     fn here_lines(&self, h: &Here, name: bool) -> Vec<String> {
-        let size = if h.bytes > 0 { Menu::megabytes(h.bytes) } else { String::new() };
+        let size = if h.bytes > 0 { self.megabytes(h.bytes) } else { String::new() };
         let mut lines = vec![Menu::line(&[if name { &h.title } else { "" }, &self.maps_of(h.maps), &size, &h.when])];
         if h.gone {
             lines.push(self.t("source-gone-text"));
@@ -212,7 +212,7 @@ impl Menu {
             Row::Found(_, f) => {
                 let from = f.source.as_ref().and_then(|id| self.world.sources.iter().find(|s| s.id == *id));
                 let from = from.map(|s| self.tw("found-from", &[("name", &s.name)]));
-                let lines = [Some(Menu::line(&[&f.what, &Menu::megabytes(f.bytes)])), from, Some(self.t(if f.here { "found-here" } else { "found-text" }))];
+                let lines = [Some(Menu::line(&[&f.what, &self.megabytes(f.bytes)])), from, Some(self.t(if f.here { "found-here" } else { "found-text" }))];
                 (f.name.clone(), plain(&lines.into_iter().flatten().collect::<Vec<_>>().join("\n")))
             }
             Row::Source(s) => (s.name.clone(), self.source_text(s)),
