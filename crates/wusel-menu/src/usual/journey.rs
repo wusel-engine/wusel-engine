@@ -355,7 +355,7 @@ const LAND: f32 = 4.0 / 3.0;
 /// Before a mission: its whole land as large as there is room for, and beside it (below it on a
 /// screen held upright) what to do, what happened so far, and how to play it.
 pub(super) fn briefing(page: &Page, parts: &mut Parts, room: &Room, theme: &Theme) -> Option<Vec<Node>> {
-    let Some(Body::Story { title, text, .. }) = page.part("story") else { return None };
+    let Some(Body::Story { text, .. }) = page.part("story") else { return None };
     let Some(Body::Own(land)) = page.part("main") else { return None };
     let upright = room.w < 1.2 * room.h;
     let low = room.h < 640.0;
@@ -365,7 +365,9 @@ pub(super) fn briefing(page: &Page, parts: &mut Parts, room: &Room, theme: &Them
         parts.take(slot);
     }
     let card = theme.look(Plate::Card);
-    let (pad_x, pad_y) = if low || upright { (0.0, 0.0) } else { (2.0 * card.pad_x, 2.0 * card.pad_y) };
+    // (some cards have little of a rim, which is enough for buttons but not for so much to read)
+    let rim = ((22.0 - card.pad_x).max(0.0), (16.0 - card.pad_y).max(0.0));
+    let (pad_x, pad_y) = if low || upright { (0.0, 0.0) } else { (2.0 * (card.pad_x + rim.0), 2.0 * (card.pad_y + rim.1)) };
     let top = if is_inside(page) { 0.0 } else if low { 64.0 } else { 100.0 };
     // (as much as is left, or a good part of it where the words are below)
     let high = room.h - top - foot_h(act, room) - if low { 24.0 } else { 40.0 };
@@ -388,7 +390,7 @@ pub(super) fn briefing(page: &Page, parts: &mut Parts, room: &Room, theme: &Them
     let more = (!small_ones.is_empty()).then(|| turning(small_ones).gap(12.0));
     let mut out: Vec<Node> = heading(page, Vec::new()).into_iter().collect();
     out.push(if upright {
-        let mut all = vec![land.own(Align::Center), head(title).lines(3), rich(text)];
+        let mut all = vec![land.own(Align::Center), rich(text)];
         all.extend(more);
         all.append(&mut choices);
         scroll(page.id.at(5), column(all).gap(14.0)).fill()
@@ -398,11 +400,11 @@ pub(super) fn briefing(page: &Page, parts: &mut Parts, room: &Room, theme: &Them
             // every line counts: what can be chosen moves along with the words
             words.append(&mut choices);
         }
-        let mut side = vec![head(title).lines(2), scroll(page.id.at(5), column(words).gap(14.0)).fill()];
+        let mut side = vec![scroll(page.id.at(5), column(words).gap(14.0)).fill()];
         side.extend(more);
         side.append(&mut choices);
         let side = column(side).gap(if low { 6.0 } else { 14.0 });
-        let side = if low { side } else { side.plate(Plate::Card) };
+        let side = if low { side } else { side.plate(Plate::Card).pad(rim.0, rim.1) };
         // (never higher than the land, at least not by much)
         let side = side.wide().height(Len::Units(high.min((wide / LAND).max(high * 0.8) + pad_y)));
         row(vec![land, side]).gap(gap).align(Align::Center, Align::Start).fill()

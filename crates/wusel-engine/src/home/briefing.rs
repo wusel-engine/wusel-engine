@@ -18,6 +18,8 @@ const SIZE: (u32, u32) = (1024, 768);
 /// Of a badge.
 const BADGE: u32 = 76;
 const PIN: u32 = 84;
+/// Whoever plays a mission has the first place of its map, in every game.
+const OWN: u8 = 1;
 
 pub fn picture(path: &Path, campaign: &str, mission: &str) -> anyhow::Result<Image> {
     let text = anyhow::Error::msg::<String>;
@@ -26,11 +28,10 @@ pub fn picture(path: &Path, campaign: &str, mission: &str) -> anyhow::Result<Ima
     setup.set_mission(&map.data, campaign, mission, 0).map_err(text)?;
     let land = Ground::of(&map.data).map_err(text)?.picture(SIZE.0, SIZE.1);
     let mut image = Image { w: land.width, h: land.height, rgba: land.rgba };
-    let own = setup.people.first().and_then(|p| p.place).unwrap_or(1);
     let places = land.starts.iter().filter(|s| is_there(&setup, s.player + 1));
     // (the player's own on top of all others)
     let mut places: Vec<(u8, f32, f32)> = places.map(|s| (s.player + 1, s.x, s.y)).collect();
-    places.sort_by_key(|p| p.0 == own);
+    places.sort_by_key(|p| p.0 == OWN);
     for (n, x, y) in places {
         let name = setup.place(n).and_then(|p| p.tribe).map_or("banner", sign);
         let half = BADGE as f32 / 2.0;
@@ -40,7 +41,7 @@ pub fn picture(path: &Path, campaign: &str, mission: &str) -> anyhow::Result<Ima
         if let Some(e) = emblems::badge(name, BADGE) {
             stamp(&mut image, &e, mx - half, my - half);
         }
-        if n == own {
+        if n == OWN {
             let size = PIN as f32;
             // it stands at the upper edge of the badge
             let (px, py) = (mx + half * 0.35, (my - half * 0.55).max(size * POINT.1));
@@ -52,7 +53,7 @@ pub fn picture(path: &Path, campaign: &str, mission: &str) -> anyhow::Result<Ima
 
 /// Whether anybody plays there.
 fn is_there(s: &Setup, place: u8) -> bool {
-    s.place(place).is_some_and(|p| p.computer.is_some() || s.people.iter().any(|x| x.place == Some(place)))
+    place == OWN || s.place(place).is_some_and(|p| p.computer.is_some())
 }
 
 /// The emblem of a people.
