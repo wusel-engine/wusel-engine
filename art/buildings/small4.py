@@ -3,12 +3,12 @@
 import sys
 import numpy as np
 from finish4 import fallen, small
-from looks import FOUR
+from looks import FOUR, LOOKS
 from PIL import Image
 
 # light and contrast, measured beside the buildings of the tribe; for one building where it needs its own
 TRIBE = dict(
-    roman4=dict(FOUR, gain=1.12, black=.05),
+    roman4=dict(FOUR, gain=1.12, black=.05, clay=.1),
     viking4=dict(FOUR, gain=1.55, black=.07, sharp=.55, seam=.4, color=1.0),
     mayan4=dict(FOUR, gain=1.02, black=.08, sharp=.3),
     trojan4=dict(FOUR, gain=1.12, black=.08, sharp=.25, seam=.3))
@@ -50,14 +50,48 @@ ONE = {
     "trojan4-tannery": dict(gain=1.4, gamma=1.15, color=.95),
     "trojan4-vineyard": dict(gain=1.35, gamma=1.15),
 }
+# What is half built, where it needs its own: the timber of the Vikings' frames is as golden brown as that in the game, that of
+# the Romans is not toned down with the tiles of their trades.
+FRAME = {"viking4": dict(gain=1.05, gamma=1.2, color=1.8)}
+FRAME.update({f"roman4-{trade}": dict(gain=1.12, color=1.1) for trade in ("skinner", "tannery", "leather", "winery")})
+
+
+def settings(name):
+    """What `small` needs for a picture, `shadow` (how dark) and `clay` (see `fired`)."""
+    building, what = name.rsplit("-", 1)
+    if "-" not in building:  # the charcoal burners
+        return dict(LOOKS[building])
+    tribe = building.split("-")[0]
+    options = dict(TRIBE[tribe], **ONE.get(building, {}))
+    if what == "frame":
+        options.update(FRAME.get(building, FRAME.get(tribe, {})))
+    return options
+
+
+def fired(rgb, clay):
+    """Tiles are red as burnt clay, without blue: at most `clay` of their red. (Toned down as a whole they became pink.)"""
+    v = rgb.astype(float)
+    r, g, b = v[..., 0], v[..., 1], v[..., 2]
+    red = np.clip(((r - g) / np.maximum(r, 1) - .35) / .12, 0, 1) * (b <= g)
+    v[..., 2] = b + (np.minimum(b, clay * r) - b) * red
+    return v.round().astype(np.uint8)
+
+
+def picture(folder, name, times, **more):
+    """The small picture, where it is solid, and how dark its shadow is."""
+    options = settings(name)
+    options.update(more)
+    dark, clay = int(options.pop("shadow")), options.pop("clay", 1)
+    rgb, solid = small(folder, name, times, **options)
+    if clay < 1:
+        top = np.array([2 ** b - 1 for b in options["bits"]])
+        rgb = np.round(np.round(fired(rgb, clay) / 255 * top) * 255 / top).astype(np.uint8)
+    return rgb, solid, dark
+
 
 if __name__ == "__main__":
     folder, name, times = sys.argv[1:4]
-    building = name.rsplit("-", 1)[0]
-    options = dict(TRIBE[building.split("-")[0]], **ONE.get(building, {}))
-    options.update((k, float(v)) for k, v in (a.split("=") for a in sys.argv[4:]))
-    dark = int(options.pop("shadow"))
-    rgb, solid = small(folder, name, int(times), **options)
+    rgb, solid, dark = picture(folder, name, int(times), **{k: float(v) for k, v in (a.split("=") for a in sys.argv[4:])})
     h, w = solid.shape
     Image.fromarray(np.dstack([rgb, np.where(solid, 255, 0).astype(np.uint8)])).save(f"{folder}/{name}.png")
     s = fallen(folder, name, h, w, solid)

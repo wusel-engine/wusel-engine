@@ -5,9 +5,8 @@ begins above and dark where it ends below. large4.py FOLDER NAME-house|frame TIM
 import sys
 import numpy as np
 from finish4 import seams
-from looks import FOUR
 from PIL import Image, ImageDraw
-from small4 import ONE, TRIBE
+from small4 import picture, settings
 
 LARGE = dict(seam=.55, light=.45, dark=.22, calm=3, sharp=-.4, vivid=1.25, gain=1.26, deep=.03, brush=.2, fire=.6, timber=.3, gloss=.6, dabs=.45, mute=.45, wobble=1.7)
 
@@ -138,6 +137,77 @@ def large(folder, name, times, seam, light, dark, calm, sharp, vivid, gain=1.0, 
     return (v * 255).round().astype(np.uint8), cover[..., 0]
 
 
+def lightness(c):
+    """Lab, in which equal distances look equally different."""
+    c = np.asarray(c, float) / 255
+    c = np.where(c > .04045, ((c + .055) / 1.055) ** 2.4, c / 12.92)
+    x = c @ np.array([[.4124, .2126, .0193], [.3576, .7152, .1192], [.1805, .0722, .9505]]) / np.array([.9505, 1, 1.089])
+    f = np.where(x > .008856, np.cbrt(x), 7.787 * x + 16 / 116)
+    return np.stack([116 * f[..., 1] - 16, 500 * (f[..., 0] - f[..., 1]), 200 * (f[..., 1] - f[..., 2])], -1)
+
+
+def materials(raw, ids, solid, count=9, near=9.0):
+    """How much every piece belongs to each material: the pieces' colours in the rendering, sorted into groups."""
+    key = ids.astype(np.int64) @ np.array([65536, 256, 1])
+    number, piece = np.unique(key, return_inverse=True)
+    piece = piece.reshape(key.shape)
+    size = np.bincount(piece.ravel(), solid.ravel().astype(float))
+    color = np.stack([np.bincount(piece.ravel(), (raw[..., c] * solid).ravel()) for c in range(3)], -1) / np.maximum(size, 1)[:, None]
+    color = lightness(color)
+    middle = color[np.argmax(size)][None]
+    while len(middle) < count:  # the next one is what is farthest from all, and large
+        far = ((color[:, None] - middle[None]) ** 2).sum(2).min(1)
+        middle = np.vstack([middle, color[np.argmax(np.minimum(far, 1200) * np.sqrt(size))]])
+    for _ in range(20):
+        own = ((color[:, None] - middle[None]) ** 2).sum(2).argmin(1)
+        middle = np.stack([(color[own == m] * size[own == m, None]).sum(0) / size[own == m].sum() if size[own == m].sum() else middle[m]
+                           for m in range(count)])
+    d = ((color[:, None] - middle[None]) ** 2).sum(2)
+    k = np.exp(-(d - d.min(1, keepdims=True)) / (2 * near ** 2))
+    return piece, k / k.sum(1, keepdims=True)
+
+
+def alike(rgb, cover, shown, there, raw, ids, scale=2):
+    """The large picture with the light and the colours of the small one, material by material: a house does not change
+    its colour when it is drawn finer."""
+    h, w = there.shape
+    k = raw.shape[0] // h // scale
+    solid = raw[..., 3] > 127
+    piece, share = materials(raw[..., :3], ids, solid)
+    box = lambda v, n: v.reshape(v.shape[0] // n, n, v.shape[1] // n, n, -1).mean((1, 3))
+    parts = [box((share[:, m][piece] * solid)[..., None], k)[..., 0] for m in range(share.shape[1])]
+    total = np.maximum(sum(parts), 1e-6)
+    parts = [p / total for p in parts]
+    fine = cover[..., None]
+    ok = there & (box(fine, scale)[..., 0] > .9)
+    calm = lambda v: sum(shift(v * ok[..., None], dy, dx) for dy in (-1, 0, 1) for dx in (-1, 0, 1)) / np.maximum(
+        sum(shift(ok[..., None] * 1.0, dy, dx) for dy in (-1, 0, 1) for dx in (-1, 0, 1)), 1)
+    goal, out = calm(shown.astype(float)), rgb.astype(float)
+    for _ in range(4):  # (what is as bright or dark as can be does not follow at once)
+        have = calm(box(out * fine, scale) / np.maximum(box(fine, scale), 1e-6))
+        new = np.zeros_like(out)
+        for p in parts:
+            weight = (box(p[..., None], scale)[..., 0] ** 2 * ok)[..., None]
+            if weight.sum() < 12:
+                new += p[..., None] * out
+                continue
+            mean = lambda v: (v * weight).sum((0, 1)) / weight.sum()
+            a, b = mean(have), mean(goal)
+            spread = lambda v, m: np.sqrt(mean((v - m) ** 2).mean())
+            gain = np.clip((spread(goal, b) + 2) / (spread(have, a) + 2), .7, 1.35)
+            new += p[..., None] * ((out - a) * gain + b)
+        out = np.clip(new, 0, 255)
+    # what is left in some corner: only the difference in the large, not the drawing itself
+    for _ in range(2):
+        rest = (goal - calm(box(out * fine, scale) / np.maximum(box(fine, scale), 1e-6))) * ok[..., None]
+        near = ok[..., None] * 1.0
+        for step in (1, 2, 1):
+            rest, near = [sum(shift(v, dy, dx) for dy in (-step, 0, step) for dx in (-step, 0, step)) / 9 for v in (rest, near)]
+        rest = np.clip(rest / np.maximum(near, .05), -24, 24)
+        out = np.clip(out + rest.repeat(scale, 0).repeat(scale, 1), 0, 255)
+    return out.round().astype(np.uint8)
+
+
 def fallen(folder, name, h, w, cover, scale=2, times=3):
     im = Image.new("L", (w * times, h * times))
     d = ImageDraw.Draw(im)
@@ -148,12 +218,14 @@ def fallen(folder, name, h, w, cover, scale=2, times=3):
 
 if __name__ == "__main__":
     folder, name, times = sys.argv[1:4]
-    building = name.rsplit("-", 1)[0]
-    options = dict(TRIBE[building.split("-")[0]], **ONE.get(building, {}))
+    more = {k: float(v) for k, v in (a.split("=") for a in sys.argv[4:])}
+    shown, there, dark = picture(folder, name, int(times))
+    options = settings(name)
     options.update(LARGE)
-    options.update((k, float(v)) for k, v in (a.split("=") for a in sys.argv[4:]))
-    dark = int(options.pop("shadow"))
+    options.update(more)
     rgb, cover = large(folder, name, int(times), **options)
+    raw = np.array(Image.open(f"{folder}/{name}-x{times}.png").convert("RGBA")).astype(np.float32)
+    rgb = alike(rgb, cover, shown, there, raw, np.array(Image.open(f"{folder}/{name}-piece.png").convert("RGB")))
     h, w = cover.shape
     Image.fromarray(np.dstack([rgb, (cover * 255).round().astype(np.uint8)])).save(f"{folder}/{name}-large.png")
     s = fallen(folder, name, h, w, cover)
