@@ -1080,7 +1080,7 @@ impl MilAi {
         let armor = ((no_leader - leaders_pool) / 2).clamp(0, 2).min(pa.skill_if_sturdy(g).leaders.into());
         // soldier limit
         let fighters = sw + bw + ev.specialists as i64 + ev.leaders as i64;
-        let abs = pa.var(var::SOLDIER_LIMIT_ABSOLUTE) as i64;
+        let abs = i64::from(pa.enough_soldiers(g, pa.eco.as_ref().map_or(0, |e| e.room)));
         let rel = pa.var(var::SOLDIER_LIMIT_RELATIVE) as i64;
         let moderate =
             d.abs() <= 30 || (d.abs() <= 45 && fighters > 120) || (d.abs() <= 60 && fighters > 240);
@@ -1154,6 +1154,7 @@ impl MilAi {
             .collect();
         let mut want = [0u8; 10];
         let skill = pa.skill_if_sturdy(g);
+        let reckons = pa.sturdy(g) && pa.level > 0;
         for _ in &barracks {
             want = [12, 0, 0, 12, 0, 0, 0, 0, 0, skill.leaders as u8];
             if pa.level != 1 {
@@ -1184,6 +1185,9 @@ impl MilAi {
                 }
             }
         }
+        if reckons && !barracks.is_empty() {
+            self.levels(g, player, pa, &barracks, &mut want);
+        }
         // not what a script does not let the player train
         let not = |slot: usize| crate::barracks::recruit_need(tribe, slot).is_none_or(|n| g.is_forbidden_unit(player, n.stype));
         for (slot, w) in want.iter_mut().enumerate() {
@@ -1208,6 +1212,33 @@ impl MilAi {
             }
         }
         (0, 0)
+    }
+
+    /// Which levels it trains: a sturdy one waits for gold as long as few weapons lie about, so that
+    /// most of its soldiers are of the levels it wants ([`PlayerAi::mix`]). Leaders only for the
+    /// squads that have none.
+    fn levels(&self, g: &mut Desk, player: u8, pa: &PlayerAi, barracks: &[Id], want: &mut [u8; 10]) {
+        let in_barracks = |good: u8| -> u32 {
+            let piles = barracks.iter().filter_map(|id| g.entities.building(*id)).flat_map(|b| &b.piles);
+            piles.filter_map(|p| g.entities.pile(*p)).filter(|p| p.good == good).map(|p| u32::from(p.amount)).sum()
+        };
+        let weapons = [good::SWORD, good::BOW].map(|k| pa.census.stock(k) + in_barracks(k)).into_iter().sum::<u32>();
+        let smelts = pa.census.built(super::eco::b::SMELTGOLD) > 0;
+        let [first, second, _] = pa.mix();
+        let draw = i64::from(g.rng.modulo(100));
+        let level = if draw < first { 1 } else if draw < first + second { 2 } else { 3 };
+        // without gold, or with too many weapons lying about, it takes the best it can get
+        let waits = smelts && weapons <= (pa.skill().saves_up.max(0) as u32) && self.squads.len() > 1;
+        for class in [0, 3] {
+            for l in 0..3 {
+                want[class + l] = if l + 1 == level || l + 1 < level && !waits { 12 } else { 0 };
+            }
+        }
+        let led = pa.skill().led as usize;
+        let alone = self.squads.iter().filter(|s| Self::squad_counts(g, s).3 == 0 && s.members.len() >= led.max(1)).count() as i32;
+        let there = g.ai.eval.get(usize::from(player) - 1).map_or(0, |e| e.leaders);
+        let lead = self.squads.iter().map(|s| Self::squad_counts(g, s).3 as i32).sum::<i32>();
+        want[9] = (alone - (there - lead).max(0)).clamp(0, 12) as u8;
     }
 
     /// Moving-home agent: squads back home become defence squads.
@@ -1439,7 +1470,9 @@ impl MilAi {
                     .get(o.owner as usize - 1)
                     .map_or(0, |e| e.fighters)
             };
-            if 100 * ev.fighters / threshold <= ef {
+            // (how well they fight counts as much as how many there are: its own abroad, the others at home)
+            let (mine, theirs) = if pa.sturdy(g) && !pa.blind() { (g.offence(player), g.defence(o.owner)) } else { (256, 256) };
+            if (100 * i64::from(ev.fighters) * i64::from(mine) / i64::from(threshold) / 256) as i32 <= (i64::from(ef) * i64::from(theirs) / 256) as i32 {
                 excluded.push(o.owner);
                 continue;
             }

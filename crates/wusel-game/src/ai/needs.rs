@@ -33,6 +33,8 @@ const MOST_FISH: i32 = 160;
 /// Boards it shall be able to make at least when it is short of them, whatever its tribe builds
 /// with.
 const BOARDS: i32 = 155;
+/// So many more weapons it wants to be able to make in time than the original wants.
+const WEAPONS: i32 = 200;
 /// Ticks after which it wants to make ten more.
 const GROWS: u32 = 2000;
 /// With fewer carriers without work than this it wants another house for them.
@@ -41,6 +43,10 @@ const IDLE: usize = 8;
 /// Carriers that stay carriers, however many weapons there are: with fewer of them nobody
 /// brings the next house its material, and then nobody comes any more.
 const KEEPS: usize = 25;
+/// Nor does it make soldiers of these, in percent of those it needs; but of all that are more than
+/// this.
+const AT_WORK: usize = 60;
+const MOST_KEPT: usize = 250;
 /// With fewer than this the next house comes before (almost) everything else.
 const FEW: u32 = 25;
 /// Digs in a hundred that bring something at a usual place, as long as nobody has dug.
@@ -107,10 +113,11 @@ fn meals(mine: u16, [fish, meat, bread]: [Food; 3], stones: Stones) -> [u8; 3] {
 }
 
 impl Game {
-    /// A sturdy computer player makes no soldiers of its last carriers.
+    /// A sturdy computer player makes no soldiers of its last carriers, nor of those without whom its
+    /// workshops wait for what they need.
     pub(crate) fn ai_spares_a_soldier(&self, player: u8) -> bool {
-        let sturdy = self.ai_level(player) > 0 && self.ai.players.get(usize::from(player).wrapping_sub(1)).is_some_and(|p| p.sturdy(self));
-        !sturdy || self.carriers_left(player, None) > KEEPS
+        let sturdy = self.ai.players.get(usize::from(player).wrapping_sub(1)).filter(|p| p.level > 0 && p.sturdy(self));
+        sturdy.is_none_or(|pa| self.carriers_left(player, None) > (EcoAi::carriers_needed(pa) * AT_WORK / 100).clamp(KEEPS, MOST_KEPT))
     }
 }
 
@@ -158,15 +165,20 @@ impl EcoAi {
     /// What it shall be able to make of a good: `v` at first, and more and more as long as the
     /// match goes on, first what it is short of and with enough of that to build with for the
     /// war. The original's always stop at the same number.
-    pub(super) fn grown(pa: &PlayerAi, good_: u8, t: u32, v: i32) -> i32 {
+    pub(super) fn grown(&self, g: &Game, pa: &PlayerAi, tribe: u8, good_: u8, t: u32, v: i32) -> i32 {
         let later = |from: u32, most: i32| ((t.saturating_sub(from) / GROWS).min(100) as i32 * 10).min(most);
         let short = |k: u8| pa.census.stock(k) < SCARCE;
         let war = Self::working(pa, b::BARRACKS) > 0 && !short(good::BOARD) && !short(good::STONE);
+        // (never more than its army needs)
+        let at_most = |btype: u16| {
+            let town = super::plan::town(pa, tribe, self.room, pa.grows_to(g).max(100));
+            town.iter().find(|k| k.0 == btype).map_or(0, |k| k.1 as i32) * prod(btype).map_or(0, |p| p.cap)
+        };
         match good_ {
             good::BOARD if short(good::BOARD) => v.max(BOARDS) + later(20_000, 100),
             good::STONE if short(good::STONE) => v + later(6000, 60),
-            good::SWORD if war => v + later(10_000, pa.skill().weapons),
-            good::GOLDBAR if war => v.max(pa.skill().first_gold) + later(16_000, pa.skill().gold),
+            good::SWORD if war => (v + later(10_000, WEAPONS)).min(at_most(b::WEAPONSMITH)),
+            good::GOLDBAR if war => (v.max(pa.skill().first_gold) + later(16_000, pa.skill().gold)).min(at_most(b::SMELTGOLD)),
             _ if t > 5000 => v.max(Self::food_for_mines(pa, good_)),
             _ => v,
         }
@@ -175,10 +187,15 @@ impl EcoAi {
     /// Carriers without work, and those who are about to leave a new house; counted up to `most`.
     /// (Whoever has no bed is on strike and does nothing until there is one.)
     fn idle(g: &Game, player: u8, pa: &PlayerAi, most: usize) -> usize {
-        let homes = pa.census.buildings.iter().filter(|x| matches!(x.btype, 40..=b::RES_BIG));
-        let coming: usize = homes.filter_map(|x| g.entities.building(x.id)).map(|h| usize::from(h.to_release)).sum();
+        let coming = Self::coming(g, pa);
         let idle = |e: &Entity| e.alive && e.owner == player && matches!(&e.kind, Kind::Settler(s) if s.stype == settler::CARRIER && s.is_idle() && !s.strike);
         coming + g.entities.iter().filter(|e| idle(e)).take(most.saturating_sub(coming)).count()
+    }
+
+    /// Those who are about to leave a new house.
+    fn coming(g: &Game, pa: &PlayerAi) -> usize {
+        let homes = pa.census.buildings.iter().filter(|x| matches!(x.btype, 40..=b::RES_BIG));
+        homes.filter_map(|x| g.entities.building(x.id)).map(|h| usize::from(h.to_release)).sum()
     }
 
     /// Goods lie about because nobody has time to carry them.
@@ -186,12 +203,13 @@ impl EcoAi {
         Self::idle(g, player, pa, IDLE) < IDLE
     }
 
-    /// It could do with another house: soon nobody will be left for the weapons there are. (What a
-    /// house takes is worth more elsewhere as long as many carriers have nothing to do.)
+    /// It could do with another house: its workshops need more carriers, or soon nobody will be left
+    /// for the weapons there are. (What a house takes is worth more elsewhere as long as many
+    /// carriers have nothing to do.)
     pub(super) fn wants_people(g: &Game, player: u8, pa: &PlayerAi) -> bool {
         let weapons = (pa.census.stock(good::SWORD) + pa.census.stock(good::BOW)).min(50) as usize;
         let enough = weapons + pa.skill_if_sturdy(g).spare as usize;
-        Self::idle(g, player, pa, enough) < enough
+        pa.census.settlers(settler::CARRIER) as usize + Self::coming(g, pa) < Self::carriers_needed(pa) || Self::idle(g, player, pa, enough) < enough
     }
 
     /// It has too few people to carry things, or to make soldiers of.
@@ -321,7 +339,7 @@ impl EcoAi {
     }
 
     /// Its miners find no more than those of people, and only when they have eaten.
-    fn digs_like_people(pa: &PlayerAi) -> bool {
+    pub(super) fn digs_like_people(pa: &PlayerAi) -> bool {
         pa.level < 2 || pa.fair(dial::FAIR_MINES)
     }
 

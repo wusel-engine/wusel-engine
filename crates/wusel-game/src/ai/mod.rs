@@ -24,6 +24,7 @@ mod homes;
 mod land;
 pub mod mil;
 mod needs;
+mod plan;
 pub mod script_squads;
 mod skill;
 pub mod steer;

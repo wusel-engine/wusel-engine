@@ -348,6 +348,7 @@ impl PlayerAi {
 impl EcoAi {
     /// Ask the planner for the next building that is wanted, one at a time.
     pub(super) fn want_buildings(&mut self, g: &mut Desk, player: u8, pa: &PlayerAi) {
+        self.measure_room(g);
         self.hurry(g, player, pa);
         self.give_back(g, player, pa);
         if let Some((btype, id)) = self.wanted {

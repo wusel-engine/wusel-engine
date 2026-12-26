@@ -632,6 +632,8 @@ pub struct EcoAi {
     /// Since when what would bring new stones (boards) cannot be built because there are none
     /// left, 0: not so (`steer.rs`).
     pub(super) starved: u32,
+    /// Dry land for each player, in thousand cells; 0: not measured yet (`plan.rs`).
+    pub(super) room: u16,
 }
 
 /// Fields a tower has to bring to be worth its material, and every which one is counted.
@@ -826,6 +828,7 @@ impl EcoAi {
             no_place: Vec::new(),
             hurried: Vec::new(),
             starved: 0,
+            room: 0,
         };
         ai.add(Entry::People {
             pending: None,
@@ -1168,7 +1171,7 @@ impl EcoAi {
             _ => {}
         }
         if pa.sturdy(g) {
-            v = Self::grown(pa, good_, t, v);
+            v = self.grown(g, pa, tribe, good_, t, v);
         }
         match pa.dial(dial::WAR_GOODS) {
             Some(p) if !matches!(good_, good::STONE | good::BOARD) => v * p / 100,

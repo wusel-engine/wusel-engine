@@ -21,13 +21,11 @@ skill! {
     /// Towers begun at the same time while boards or stones are short.
     short_towers: 1,
     /// Foresters for a hundred woodcutters.
-    foresters: 100,
-    /// How big its economy becomes, in percent of a big one (`growth.rs`).
-    economy: 60,
+    foresters: 50,
     /// How early it wants mines, weapons and gold: percent of the time that has gone by.
     pace: 100,
-    /// The most weapons and gold it wants to be able to make, above what the original wants.
-    weapons: 200,
+    /// The most gold it wants to be able to make in time, above what the original wants, as far as
+    /// its army needs that much (`plan.rs`).
     gold: 75,
     /// The gold it wants to begin with, at least.
     first_gold: 0,
@@ -52,6 +50,8 @@ skill! {
     homes: 1,
     /// Geologists that look at the mountains now and then.
     geologists: 0,
+    /// So many weapons may lie about while it waits for gold.
+    saves_up: 0,
     /// Leaders it orders at once.
     leaders: 12,
     /// Only a squad of so many gets a leader.
@@ -63,14 +63,13 @@ skill! {
 /// early on, houses, carriers to spare and towers torn down did most; more bowmen, only soldiers of
 /// high levels, and swordsmen that go for bowmen first did nothing or harm.)
 const LEVELS: [Skill; 3] = [
-    Skill { think: 250, economy: 30, pioneers: 5, geologists: 3, ..USUAL },
-    Skill { together: 2, homes: 2, spare: 40, pioneers: 10, geologists: 3, led: 4, ..USUAL },
+    Skill { think: 250, pioneers: 5, geologists: 3, ..USUAL },
+    Skill { together: 2, homes: 2, spare: 40, pioneers: 10, geologists: 3, saves_up: 10, led: 4, ..USUAL },
     Skill {
         think: 30,
         pioneers: 20,
         geologists: 5,
         short_towers: 2,
-        economy: 100,
         gold: 200,
         first_gold: 30,
         sites: 25,
@@ -79,6 +78,7 @@ const LEVELS: [Skill; 3] = [
         spare: 60,
         caution: 70,
         raids: 40,
+        saves_up: 20,
         led: 4,
         ..USUAL
     },
