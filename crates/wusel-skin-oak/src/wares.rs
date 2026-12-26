@@ -436,6 +436,25 @@ pub fn pick(k: &Pick, above: bool) -> Node {
     Node { holds: true, ..if above { column(kids) } else { turning(kids) } }.plate(Plate::Bubble).pad(0.0, -4.0).gap(8.0).help(&k.help)
 }
 
+/// Long names end early on a board `w` wide between the arrows, and the help has the whole one.
+pub fn whole_or_short(k: &Pick, w: f32, room: &Room) -> Pick {
+    let mut k = k.clone();
+    let hints = if k.tabs { 2.0 } else if k.key.is_some() { 1.0 } else { 0.0 } * 56.0;
+    let between = w - 64.0 - hints - 2.0 * room.finger.max(44.0);
+    if between < 60.0 || pick_w(&k, room).0 <= w {
+        return k;
+    }
+    // (a little smaller than usual is still easy to read)
+    let names: Vec<Rc<str>> = k.names.iter().map(|n| short(n, 20.0, between, 1).into()).collect();
+    if let (Some(name), Some(cut)) = (k.names.get(k.at), names.get(k.at))
+        && name != cut
+    {
+        k.help = if k.help.is_empty() { name.clone() } else { format!("{name}. {}", k.help).into() };
+    }
+    k.names = names;
+    k
+}
+
 /// What the control of a pick needs at least, and with its name beside it.
 pub fn pick_w(k: &Pick, room: &Room) -> (f32, f32) {
     let finger = room.finger.max(44.0);
