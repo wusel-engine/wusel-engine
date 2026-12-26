@@ -9,6 +9,7 @@ mod act;
 pub(crate) mod after;
 pub(crate) mod aside;
 pub mod bench;
+mod briefing;
 pub mod beside;
 pub(crate) mod chains;
 pub(crate) mod cheating;
@@ -769,6 +770,17 @@ impl Home {
         self.rooms.room.is_some() || self.rooms.busy()
     }
 
+    /// Whether somebody reads a briefing aloud now, and whether anybody can.
+    fn hear_reader(&mut self) {
+        let speaking = self.noise.as_ref().is_some_and(|n| n.is_speaking());
+        let w = &mut self.menu.world;
+        let now = (speaking, noise::speaks(self.look.which));
+        if now != (w.speaking, w.can.speak) {
+            (w.speaking, w.can.speak) = now;
+            self.menu.refresh(&mut self.ui);
+        }
+    }
+
     fn click(&mut self) {
         if let Some(n) = &mut self.noise {
             n.click();
@@ -839,6 +851,7 @@ impl Home {
         if let Some(n) = &mut self.noise {
             n.keep_up();
         }
+        self.hear_reader();
         self.ui.hour = hour();
         self.ui.long_help = options::on("long_help");
         self.fit();
