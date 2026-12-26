@@ -4,7 +4,7 @@
 //! stand about, and nothing happens in its town for the rest of the match.
 
 use super::desk::Desk;
-use super::eco::{EcoAi, Entry, HOMES, b, prod};
+use super::eco::{EcoAi, Entry, HOMES, MUCH_WOOD, b, prod};
 use super::steer::{SCARCE, begins, dial};
 use super::{PlayerAi, info};
 use crate::game::{Command, Game};
@@ -82,7 +82,8 @@ impl EcoAi {
             }
         }
         let fits = |t: u16| {
-            info(g, tribe, t).is_some() && !self.no_place.iter().any(|x| x.0 == t) && Self::prerequisite(pa, t) && Self::work_for(pa, t, at_once) > 0 && !Self::lacks_food(pa, t)
+            let wood = matches!(t, b::WOODCUTTER | b::FORESTER) && at_once > 1 && pa.census.stock(good::LOG) >= MUCH_WOOD;
+            !wood && info(g, tribe, t).is_some() && !self.no_place.iter().any(|x| x.0 == t) && Self::prerequisite(pa, t) && Self::work_for(pa, t, at_once) > 0 && !Self::lacks_food(pa, t)
         };
         let kinds: Vec<(u16, usize)> = BIG.into_iter().filter(|k| fits(k.0)).collect();
         let mut tools = Vec::new();
@@ -109,6 +110,21 @@ impl EcoAi {
             }
         }
         next.map(|n| n.0)
+    }
+
+    /// Logs lie about in heaps while there is no place for something else: a forester in the middle
+    /// of the town who is not needed goes, and the woodcutters make room.
+    pub(super) fn clear_wood(&self, g: &mut Desk, player: u8, pa: &PlayerAi) {
+        let c = &pa.census;
+        let needed = 2 * c.built(b::SAWMILL) + 1;
+        if pa.together(g) < 2 || self.no_place.is_empty() || self.alert != 0 || c.stock(good::LOG) < MUCH_WOOD || c.stock(good::BOARD) < 2 * SCARCE || c.built(b::FORESTER) <= needed {
+            return;
+        }
+        let middle = Self::mean_pos(pa, b::SAWMILL).unwrap_or(pa.base);
+        let next = c.buildings.iter().filter(|x| x.btype == b::FORESTER && x.built).min_by_key(|x| (x.pos.dist(middle), x.id));
+        if let Some(id) = next.map(|x| x.id) {
+            g.ai_cmd(player, Command::Demolish { id });
+        }
     }
 
     /// Boards and stones that lie about without a purpose: neither does a site still wait for

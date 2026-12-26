@@ -1163,7 +1163,7 @@ impl MilAi {
                     want[4] = 2;
                 }
                 if skill.trains > 0 {
-                    want[..6].copy_from_slice(&self.by_level(pa, skill.trains));
+                    want[..6].copy_from_slice(&Self::by_level(skill.trains));
                 }
                 parity = !parity;
                 match tribe {
@@ -1202,20 +1202,11 @@ impl MilAi {
         (0, 0)
     }
 
-    /// Swordsmen and bowmen of the levels 1 to 3 for a barracks that shall train those of `best`.
-    /// It takes the best ones it can pay, and whoever is ordered besides takes away the weapon of
-    /// somebody for whom the gold is on its way.
-    fn by_level(&self, pa: &PlayerAi, best: i32) -> [u8; 6] {
-        const WEAK: i32 = 20;
-        const PILES_UP: u32 = 12;
-        let weapons = pa.census.stock(good::SWORD) + pa.census.stock(good::BOW);
-        let waits = pa.census.built(super::eco::b::SMELTGOLD) > 0 && self.fighters >= WEAK && weapons < PILES_UP;
-        let low = if waits { 0 } else { 12 };
-        match best {
-            1 => [12, 0, 0, 12, 0, 0],
-            2 => [low, 12, 0, low, 12, 0],
-            _ => [low, low, 12, low, low, 12],
-        }
+    /// Swordsmen and bowmen of the levels 1 to 3 for a barracks that shall train them up to `best`.
+    /// It takes the best ones it can pay. (To wait for the gold with weapons lying about loses more
+    /// than it brings.)
+    fn by_level(best: i32) -> [u8; 6] {
+        std::array::from_fn(|k| if k as i32 % 3 < best { 12 } else { 0 })
     }
 
     /// Moving-home agent: squads back home become defence squads.

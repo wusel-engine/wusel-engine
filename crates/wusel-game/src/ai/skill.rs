@@ -51,8 +51,8 @@ skill! {
     fish: 42,
     /// Bowmen for a hundred swordsmen.
     bows: 50,
-    /// The level its soldiers shall have if there is gold: with a gold smelter at work it trains
-    /// lower ones only while weapons pile up or it is weak. 0: as the original.
+    /// The highest level its barracks trains, whenever there is gold for it. 0: as the original,
+    /// which orders all levels in turn.
     trains: 0,
     /// Percent of the strength over its enemy that the scripts' variables ask for before it attacks.
     caution: 100,
@@ -75,9 +75,9 @@ skill! {
 /// (Over all tribes the hard one is ahead of the middle one in four matches of five, and that one of
 /// the easy one in more. What sets them apart most is how fast they find places.)
 const LEVELS: [Skill; 3] = [
-    Skill { think: 250, economy: 30, ..USUAL },
-    Skill { together: 2, ..USUAL },
-    Skill { think: 30, pioneers: 4, short_towers: 2, tears_down: 1, economy: 100, sites: 25, together: 4, ..USUAL },
+    Skill { think: 250, economy: 30, pioneers: 5, geologists: 3, ..USUAL },
+    Skill { together: 2, homes: 2, spare: 40, pioneers: 10, geologists: 3, ..USUAL },
+    Skill { think: 30, pioneers: 20, geologists: 5, short_towers: 2, tears_down: 1, economy: 100, sites: 25, together: 4, homes: 3, spare: 60, ..USUAL },
 ];
 
 impl PlayerAi {

@@ -648,7 +648,7 @@ const MINE_NEAR: i32 = 40;
 const LATE: u32 = 9000;
 
 /// With so many logs in stock nobody has to plant more trees than there are.
-const MUCH_WOOD: u32 = 60;
+pub(super) const MUCH_WOOD: u32 = 60;
 
 /// Houses for people, the smallest first.
 pub(super) const HOMES: [u16; 3] = [40, b::RES_MEDIUM, b::RES_BIG];
@@ -1732,6 +1732,7 @@ impl EcoAi {
         if pa.sturdy(g) {
             self.feed_mines(g, player, pa);
             self.want_buildings(g, player, pa);
+            self.clear_wood(g, player, pa);
             let skill = pa.skill();
             if skill.tears_down > 0 {
                 self.tear_down(g, player, pa);
@@ -2381,7 +2382,9 @@ impl EcoAi {
                 } else {
                     near(b::FORESTER) + planned(u8::MAX) > 0
                 };
+                let heaps = pa.together(g) > 1 && pa.census.stock(good::LOG) >= MUCH_WOOD;
                 if !enough
+                    && !heaps
                     && !self.looked_for(b::FORESTER)
                     && trees as i32 <= prod(b::WOODCUTTER).unwrap().min_wl
                 {
@@ -2631,7 +2634,9 @@ impl EcoAi {
         let Some((t, pos)) = best else {
             // the only one of its kind may stand anywhere, and so may a house: without people
             // everything stops sooner or later
-            let only = pa.sturdy(g) && job.kind == JOB_NEAR && (HOMES.contains(&search.btype) || self.count_all(pa, search.btype) == 0);
+            // (nor does a town that has grown up to its middle's edge stop there)
+            let grows = pa.together(g) > 1 && self.wanted.is_some_and(|w| w.1 == job.id);
+            let only = pa.sturdy(g) && job.kind == JOB_NEAR && (grows || HOMES.contains(&search.btype) || self.count_all(pa, search.btype) == 0);
             if only && !self.no_place.iter().any(|x| x.0 == search.btype) {
                 if !job.everywhere {
                     job.everywhere = true;

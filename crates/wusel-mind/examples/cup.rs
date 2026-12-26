@@ -210,7 +210,16 @@ fn play(rules: &Arc<Rules>, t: &Terms, sides: [&Side; 2], number: u32) -> End {
                         Entry::Site(s) if s.state <= 2 => Some(s.btype.to_string()),
                         _ => None,
                     }).collect();
-                    let no: Vec<String> = eco.no_place.iter().map(|n| n.0.to_string()).collect();
+                    // (and how many there are in truth, near by or not)
+                    let mut none: Vec<u16> = eco.no_place.iter().map(|n| n.0).collect();
+                    none.sort_unstable();
+                    none.dedup();
+                    let there = |t: u16| {
+                        let w = &g.world;
+                        let own = (0..w.owner.len()).filter(|&i| w.owner[i] == p).map(|i| w.pos(i));
+                        own.filter(|&c| g.eco_of(c) == g.eco_of(home) && g.check_build(p, t, c).is_some()).count()
+                    };
+                    let no: Vec<String> = none.into_iter().map(|t| format!("{t}={}", there(t))).collect();
                     format!("planned [{}] no place [{}] alarm {} wanted {:?}", planned.join(" "), no.join(" "), eco.alert, eco.wanted.map(|w| w.0))
                 });
                 // for each kind of mine: places in its own land, those people get to, and the most of
