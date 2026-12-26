@@ -55,6 +55,7 @@ mod hands;
 mod hold;
 mod secret;
 mod signals;
+mod pencil;
 pub mod keys;
 pub mod netui;
 pub mod notice;

@@ -7,6 +7,7 @@
 
 use crate::gpu::Gpu;
 use crate::options;
+use crate::pencil::{self, Ink};
 use crate::sprite::{Atlas, Batch, SpritePipeline, SpriteRef};
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -211,7 +212,7 @@ impl Signals {
     /// For the small maps of a player.
     pub fn marks(&self, m: &Match, viewer: Option<u8>) -> Vec<Mark> {
         let place = |s: &Seen| viewer.map_or(s.shown.at, |v| m.place_for(v, s.shown.at));
-        self.of(m, viewer).map(|s| Mark { at: place(s).into(), color: s.color, age: s.age }).collect()
+        self.of(m, viewer).map(|s| Mark { at: place(s).into(), color: s.color, age: s.age, dot: false }).collect()
     }
 
     /// For tests and pictures: they are so many seconds old.
@@ -235,6 +236,8 @@ const SIGNS: usize = 1;
 /// Pins; the first one points to the right, the others go on clockwise.
 const PINS: usize = 4;
 const DISC: usize = PINS + WAYS;
+/// The same without an edge, for lines.
+const DOT: usize = DISC + 1;
 
 /// Size of a pin's picture against that of its round part, and how far the tip is from the
 /// middle of that.
@@ -324,6 +327,7 @@ impl Pictures {
             }));
         }
         all.push(picture(SIDE, |x, y| (x.hypot(y) - 0.88, 0.1)));
+        all.push(picture(SIDE / 4, |x, y| (x.hypot(y) - 0.9, 0.0)));
         let mut add = |(side, rgba): (u32, Vec<u8>)| atlas.add(&gpu.device, &gpu.queue, side, side, &rgba, [0.0; 2]);
         Self(all.drain(..).map(&mut add).collect())
     }
@@ -336,6 +340,17 @@ impl Pictures {
                 batch.push_rect(&self.0[n], rect, tint);
             }
         }
+    }
+
+    /// Lines that somebody has drawn, below the signals.
+    pub fn draw_lines(&self, batch: &mut Batch, all: &[Ink], open: [f32; 4], k: f32) {
+        pencil::draw(batch, &self.0[DOT], all, open, k);
+    }
+
+    /// On the small map: a place that a line goes over.
+    pub fn draw_dot(&self, batch: &mut Batch, [r, g, b]: [u8; 3], at: [f32; 2]) {
+        const SIDE: f32 = 3.0;
+        batch.push_rect(&self.0[DOT], [at[0] - SIDE / 2.0, at[1] - SIDE / 2.0, SIDE, SIDE], [r, g, b, 255]);
     }
 
     /// On the small map: the same ring as in the pictures of the others' small maps.
@@ -394,6 +409,7 @@ pub struct Eye {
     pub height: f32,
     /// Where the signals are, in the window, in the order of [`Signals::of`].
     pub spots: Vec<Option<[f32; 2]>>,
+    pub lines: Vec<Ink>,
 }
 
 /// Draws them over a picture that is finished otherwise: the tables of the other games have
@@ -416,6 +432,7 @@ impl Paint {
         self.batch.clear();
         for e in eyes {
             let k = scale(e.height);
+            self.pictures.draw_lines(&mut self.batch, &e.lines, e.open, k);
             self.pictures.draw(&mut self.batch, signals.of(m, e.viewer).zip(e.spots.iter().copied()), e.open, k, LINES * k.max(1.0));
         }
         if self.batch.is_empty() {
