@@ -477,6 +477,13 @@ fn rules_said(d: &Desk) -> String {
     wusel_ui::page::leading(all).expect("one of them stands for all")
 }
 
+/// The names of all lines about the rules.
+fn rows_of_rules(d: &Desk) -> Vec<String> {
+    let page = d.menu.shown();
+    let Some(Body::Options(all)) = page.part("rules") else { panic!("no rules") };
+    all.iter().map(|e| e.name.to_string()).collect()
+}
+
 /// The words below that row.
 fn rules_noted(d: &Desk) -> String {
     let page = d.menu.shown();
@@ -2097,7 +2104,7 @@ fn egyptians_with_the_economy_of_the_trojans() {
     // at first only the tribes of the map's game are there, and one line for all others
     d.click(&format!("tribe:{own}"));
     d.wait(0.4);
-    assert!(!d.reads("Egyptians (Trojans)") && d.reads("Tribes of the other games …"));
+    assert!(!d.reads("Egyptians (Trojans)") && d.reads("Tribes from other games …"));
     d.ui.focus(0, "foreign", 0);
     d.wait(0.6);
     d.click("foreign");
@@ -2108,6 +2115,17 @@ fn egyptians_with_the_economy_of_the_trojans() {
     assert_eq!(d.asked(|o| matches!(o, Out::Set { key, value: 1 } if key == "guests")), 1);
     d.key(Key::Escape);
     d.wait(0.4);
+    // among all other rules it is a line of its own, by the same name; it is no rule of the match
+    let rules = d.menu.world.setup.as_ref().unwrap().options.clone();
+    d.say("more-rules", What::Press);
+    assert!(rows_of_rules(&d).contains(&"Tribes from other games".to_string()), "{:?}", rows_of_rules(&d));
+    d.say("opt:guests", What::Switch(false));
+    assert_eq!(d.asked(|o| matches!(o, Out::Set { key, value: 0 } if key == "guests")), 1);
+    assert!(!rules_said(&d).contains("Own"), "{}", rules_said(&d));
+    d.say("opt:guests", What::Switch(true));
+    assert_eq!(d.menu.world.setup.as_ref().map(|s| s.options.iter().any(|o| o.0 == "guests")), Some(false));
+    assert_eq!(d.menu.world.setup.as_ref().unwrap().options.len(), rules.len());
+    d.say("more-rules", What::Press);
     // they stand below the tribes of the map's game, each with the economy it usually has
     let s = d.menu.world.setup.clone().unwrap();
     let first = 1 + s.all_tribes(own).len();

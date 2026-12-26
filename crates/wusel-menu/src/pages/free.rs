@@ -1147,6 +1147,10 @@ impl Menu {
             let at = all.iter().position(|g| *g == s.rules()).unwrap_or(0);
             out.push(self.of_match("tribes-of", "tribes-of", Value::Choice { names, at }, at > 0));
         }
+        // (no rule of the match: whether the tribes of other games are offered to whoever sits here)
+        if let Some(o) = self.guests().filter(|_| host && self.world.only.is_none()) {
+            out.push(Entry { changed: false, ..self.option_entry(o, o.value) });
+        }
         if let Some(wl) = &s.wl {
             let names = wl.starts().iter().map(|n| self.t(&format!("wl-start-{}", WL_STARTS[usize::from(*n)].replace('_', "-"))).into()).collect();
             let at = wl.starts().iter().position(|n| *n == wl.start).unwrap_or(0);
@@ -1474,6 +1478,7 @@ impl Menu {
             (What::Switch(on), "wl-peaceful") => self.change_wl(|w| w.peaceful = *on),
             (What::Choose(n), "level-of-mission") => self.change(|s| s.difficulty = *n as u8),
             (What::Switch(on), "shared") => self.change(|s| s.set_shared(*on)),
+            (w, "opt:guests") => self.turn_option(ui, "guests", w),
             (w, _) if name.starts_with("opt:") => self.option_of_match(&name[4..], w),
             _ => _ = self.follow(ui, e, name),
         }
