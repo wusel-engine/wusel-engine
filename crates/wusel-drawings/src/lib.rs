@@ -571,8 +571,8 @@ mod tests {
             let (small, fine) = (&art.pictures[number], large.read().expect(&what));
             let point = |p: &Pixels, x: i32, y: i32| {
                 let inside = (0..p.width as i32).contains(&x) && (0..p.height as i32).contains(&y);
-                let at = (y * p.width as i32 + x) as usize * 4;
-                (inside && p.rgba[at + 3] > 200).then(|| [0, 1, 2].map(|c| p.rgba[at + c] as i32))
+                let color = &p.rgba[inside.then(|| (y * p.width as i32 + x) as usize * 4)?..];
+                (color[3] > 200).then(|| [0, 1, 2].map(|c| color[c] as i32))
             };
             let own = small.get();
             // of every part: how many points, and four times the sum of their colours in both pictures
