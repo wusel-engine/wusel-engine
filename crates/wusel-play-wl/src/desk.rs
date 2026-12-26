@@ -118,6 +118,13 @@ fn first_place(place: &Place, w: &Window, [ww, wh]: [f32; 2], room: [f32; 2], ba
     }
 }
 
+/// The bar is as wide as `whole` or as there is room for; with a finger of so many pixels its
+/// buttons are as wide as that, as far as the bar does not take a seventh of the height.
+fn bar_scale([w, h]: [f32; 2], whole: f32, finger: f32) -> f32 {
+    let high = (finger.min(h / 7.0) / node::BUTTON).max(1.0);
+    (w / whole).min(high)
+}
+
 fn bar(place: &mut Place, a: Around, art: &mut Art) {
     let room = place.room();
     let player = place.seat.player;
@@ -132,7 +139,7 @@ fn bar(place: &mut Place, a: Around, art: &mut Art) {
     let ends = wide("left_corner") + wide("center") + wide("right_corner");
     let pieces = ((size[0] - ends) / (wide("left") + wide("right"))).ceil().max(0.0);
     let whole = ends + pieces * (wide("left") + wide("right"));
-    let k = (room[0] / whole).min(1.0);
+    let k = bar_scale(room, whole, place.finger / place.k);
     let height = node::BUTTON * k;
     let left = ((room[0] - whole * k) / 2.0).round();
     let rect = [left, room[1] - height, whole * k, height];
@@ -363,4 +370,21 @@ pub(crate) fn card(place: &Place, pen: &mut Pen, node: Node, at: impl FnOnce([f3
     pen.fill(r, [63, 52, 34, 255]);
     items.iter().skip(1).for_each(|i| i.paint(pen, f, false, false));
     edges(pen, r, k, false);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_bar_is_large_enough_for_fingers() {
+        // a mouse: as it is, or smaller where there is no room
+        assert_eq!(bar_scale([1000.0, 700.0], 500.0, 0.0), 1.0);
+        assert_eq!(bar_scale([400.0, 700.0], 500.0, 0.0), 0.8);
+        // a finger on a tablet, a small one that needs nothing, and one on a phone
+        assert_eq!(bar_scale([1024.0, 640.0], 500.0, 51.0), 1.5);
+        assert_eq!(bar_scale([1024.0, 640.0], 500.0, 20.0), 1.0);
+        assert!((bar_scale([1370.0, 617.0], 500.0, 120.0) * node::BUTTON - 617.0 / 7.0).abs() < 0.01);
+        assert_eq!(bar_scale([600.0, 900.0], 500.0, 120.0), 1.2);
+    }
 }
