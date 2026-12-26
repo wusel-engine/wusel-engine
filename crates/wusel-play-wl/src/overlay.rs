@@ -133,6 +133,8 @@ pub fn numbers(place: &Place, a: Around, sees: impl Fn(Pt) -> bool, pen: &mut Pe
 
 /// Pixels of the window where a place of the land is.
 pub fn screen(place: &Place, camera: &wusel_gpu::Camera, at: [f32; 2]) -> [f32; 2] {
+    // (as the land is drawn)
+    let camera = camera.on_pixels(place.area.size());
     let half = [place.area.w as f32 / 2.0, place.area.h as f32 / 2.0];
     let origin = [place.area.x as f32, place.area.y as f32];
     [0, 1].map(|i| (at[i] - camera.center[i]) * camera.zoom + half[i] + origin[i])

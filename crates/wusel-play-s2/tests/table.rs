@@ -288,6 +288,15 @@ fn only_the_land() {
         let (x, y) = desk.table.screen(0, home);
         assert!((x - 450.0).abs() < 1.0 && (y - 300.0).abs() < 1.0, "{x} {y}");
     }
+    // as large as it was said to be, also in the first picture on another screen, where the
+    // interface is larger
+    desk.table.show_land(at, 1.5);
+    let near = desk.table.place(0).near;
+    _ = desk.table.frame(&desk.state, [], 0.0, 0.0, (2700, 1800));
+    assert!(desk.table.place(0).near > near);
+    assert_eq!(desk.table.place(0).camera().zoom, 1.5);
+    desk.table.show_land(at, 1.5);
+    desk.wait(0.2);
     let without = desk.draw("land");
     // the bar at the bottom is gone
     let bar = [400, 560, 100, 30];

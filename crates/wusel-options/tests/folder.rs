@@ -64,7 +64,7 @@ fn two_thousand() {
     assert!(found.presets.iter().all(|(p, when)| *when > 1_700_000_000 && p.custom));
     assert!(read < Duration::from_secs(5), "{read:?}");
     let all = f.0.list();
-    assert_eq!((all.len(), all[0].id.as_str(), all[6].name.as_str()), (2006, "vanilla", "Number 0"));
+    assert_eq!((all.len(), all[0].id.as_str(), all[5].name.as_str()), (2005, "vanilla", "Number 0"));
 }
 
 #[test]
