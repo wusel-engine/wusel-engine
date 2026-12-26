@@ -52,6 +52,9 @@ pub enum Trick {
     /// Something for nothing, one of [`Cheat::GIFTS`]: as much as a computer player can get at a
     /// time.
     Gift(Cheat),
+    /// Somebody has gone back in time and played on from there. Only the game itself says so
+    /// (player 0), on the machine where the match runs.
+    Turned,
 }
 
 /// What a match knows of them.
@@ -131,6 +134,7 @@ impl Match {
 
     /// After the tick that the orders were given for.
     pub(crate) fn take_cheats(&mut self, orders: &[(u8, Order)]) {
+        self.cheats.used |= orders.iter().any(|(player, order)| *player == 0 && matches!(order, Order::Cheat(Trick::Turned)));
         if !self.cheats.allowed() {
             return;
         }
@@ -159,6 +163,8 @@ impl Match {
                 self.cheats.used = true;
                 self.cheats.debug.insert(player);
             }
+            // (see `take_cheats`)
+            Trick::Turned => {}
             Trick::Sight(true) => _ = self.cheats.sight.insert(player),
             Trick::Sight(false) => _ = self.cheats.sight.remove(player),
             Trick::Win => self.let_win(player),

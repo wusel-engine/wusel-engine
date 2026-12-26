@@ -10,6 +10,7 @@ pub mod fps;
 pub mod fresh;
 pub mod releases;
 pub mod replay;
+pub mod rewind;
 mod among;
 pub mod again;
 mod along;
@@ -1810,6 +1811,8 @@ impl ApplicationHandler for App {
         }
         if let Some(t) = r.table.as_mut() {
             t.mute(true);
+            // (the system may end the app, and what is to be kept is the match itself)
+            t.session.leave_past();
             t.autosave_now(true);
             if !t.session.is_shared() && !t.paused() {
                 t.pause(true);
@@ -1817,7 +1820,8 @@ impl ApplicationHandler for App {
             }
         }
         if r.scene.is_some() {
-            if r.scene.as_ref().is_some_and(|s| !s.session.is_shared()) {
+            if let Some(s) = r.scene.as_mut().filter(|s| !s.session.is_shared()) {
+                s.session.leave_past();
                 quick_save(r);
                 let sc = r.scene.as_mut().unwrap();
                 if !sc.net.local_paused {
@@ -2309,7 +2313,7 @@ fn draw_whole_match(r: &mut Running, view: &wgpu::TextureView) {
     check_views(r);
     let (split, stretched) = (r.is_split(), upscale::factor(h));
     let Some(sc) = r.scene.as_mut() else { return };
-    let bar = r.bar.as_mut().filter(|_| sc.session.is_replay());
+    let bar = r.bar.as_mut();
     if split {
         split::render(&r.gpu, view, w, h, sc, &mut r.views, r.beside.as_mut());
     } else if stretched > 1.0 {
@@ -2326,41 +2330,45 @@ fn draw_whole_match(r: &mut Running, view: &wgpu::TextureView) {
     }
 }
 
-/// An event of the window for the bar of a replay. False: it is for the match.
+/// An event of the window for the bar of the time. False: it is for the match.
 fn bar_event(r: &mut Running, event: &WindowEvent) -> bool {
     let (Some(sc), Some(bar)) = (r.scene.as_mut(), r.bar.as_mut()) else { return false };
     let typing = sc.wants_text();
-    let session::Session::Replay(v) = &mut sc.session else { return false };
-    bar.window_event(v, event, typing)
+    let Some(mut time) = sc.session.timeline(&mut sc.net.local_paused) else { return false };
+    bar.window_event(&mut *time, event, typing)
 }
 
 /// Somebody uses it with a controller.
 #[cfg(not(target_os = "android"))]
 fn bar_act(r: &mut Running, seat: usize, act: &wusel_input::mapper::Act) {
     let (Some(sc), Some(bar)) = (r.scene.as_mut(), r.bar.as_mut()) else { return };
-    if let session::Session::Replay(v) = &mut sc.session {
-        bar.pad(v, seat, act);
+    if let Some(mut time) = sc.session.timeline(&mut sc.net.local_paused) {
+        bar.pad(&mut *time, seat, act);
     }
 }
 
-/// Before a frame of the scene: if it is a replay, its bar, and where everybody looks.
+/// Before a frame of the scene: the bar of a replay, or of a match that somebody goes back in,
+/// and where everybody looks.
 fn watch_scene(r: &mut Running, dt: f32) {
     let (size, rects) = ((r.config.width, r.config.height), r.layout().views);
     let scale = if r.is_split() { 1.0 } else { upscale::factor(r.config.height).max(1.0) };
-    let replay = r.scene.as_mut().and_then(|sc| if let session::Session::Replay(v) = &mut sc.session { Some(v) } else { None });
-    let Some(v) = replay else {
+    let below = r.scene.as_mut().and_then(|sc| {
+        sc.session.keep_past();
+        let mut time = sc.session.timeline(&mut sc.net.local_paused)?;
+        let bar = r.bar.get_or_insert_with(|| home::playback::Playback::new(&r.gpu, r.format));
+        bar.frame(&mut *time, dt, size);
+        #[cfg(not(target_os = "android"))]
+        {
+            r.pad.before = (0..rects.len()).map(|i| bar.contexts(&*time, i)).collect();
+        }
+        Some(bar.bottom() / scale)
+    });
+    let Some(below) = below else {
         r.bar = None;
         #[cfg(not(target_os = "android"))]
         r.pad.before.clear();
         return;
     };
-    let bar = r.bar.get_or_insert_with(|| home::playback::Playback::new(&r.gpu, r.format));
-    bar.frame(v, dt, size);
-    #[cfg(not(target_os = "android"))]
-    {
-        r.pad.before = (0..rects.len()).map(|i| bar.contexts(v, i)).collect();
-    }
-    let below = bar.bottom() / scale;
     if let Some(sc) = r.scene.as_mut() {
         split::look_along(sc, &mut r.views, &rects, below, dt);
     }
