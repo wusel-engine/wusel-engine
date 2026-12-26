@@ -110,6 +110,8 @@ mod tests {
             wusel_game::magic::FutureKind,
             wusel_game::military::Mode,
             wusel_game::military::TowerOp,
+            wusel_game::screen::News,
+            wusel_game::screen::Question,
             wusel_game::script::ScriptOutput,
             wusel_game::specialists::Phase,
             wusel_game::trade::Courier,
