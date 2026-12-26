@@ -15,7 +15,7 @@ number git gives a file, so the next run fetches only what is new.
 Kept by hand, and stronger than anything imported (see README.md):
     sources.toml      where maps come from, and what is allowed
     corrections.toml  titles, authors, notes for single maps
-    entries.toml      campaigns, packs and maps that no importer finds
+    entries.toml      packs and maps that no importer finds
     removed.toml      what authors or sites do not want here
 Written by this program, and kept as well:
     ids.json          which id belongs to which file, for ever
@@ -43,7 +43,7 @@ from urllib.parse import quote
 
 HERE = Path(__file__).resolve().parent
 FORMAT = 1
-MAPS = (".map", ".edm", ".swd", ".wld")
+MAPS = (".map", ".edm", ".swd", ".wld", ".wmf")
 MAX_MAP = 32 << 20
 OFFICIAL_AUTHORS = re.compile(r"blue ?byte|ubi ?soft", re.I)
 TO_DOWNLOAD = ("licence", "yes")
@@ -316,6 +316,13 @@ def import_wl_addons(repo, source):
             "page": repo.page(f"addons/{name}", "tree"),
             "files": sorted(p for p in repo.files if p.startswith(f"addons/{name}/")),
         }
+        # Of those with maps only the maps are loaded, which are in a folder of
+        # the add-on or, in older ones, beside its description. (Some have them as open
+        # folders, which nobody could load as one file, and some need another
+        # add-on, which the game cannot use yet.)
+        maps = [p for p in entry["files"] if re.fullmatch(rf"addons/{re.escape(name)}/([A-Za-z0-9_-]+/)?[A-Za-z0-9_-][A-Za-z0-9._-]*\.wmf", p)]
+        if entry["tags"] == ["maps"] and maps and not needs:
+            entry |= {"kind": "map", "files": maps}
         out.append((f"addons/{name}", entry, 0))
     return out
 
@@ -453,16 +460,16 @@ def import_source(name, source, args, ids, facts, numbers):
     repo = Repository(source["git"], args.work / name)
     found = IMPORTERS[name](repo, source)
     numbers["in the source"] = len(found)
-    maps = [f for f in found if f[1].get("kind") != "add-on"]
+    maps = [f for f in found if f[1].get("kind") != "add-on" and not f[1].get("files")]
     unread = [f for f in maps if repo.files[f[0]] not in facts and not by_the_publisher(f[1])]
     unread.sort(key=lambda f: f[2])
     unread = unread[: args.maps] if args.maps is not None else unread
     read_maps(args.tool, repo, [f[0] for f in unread], facts, args.work)
-    if args.for_tests:
-        measure_addons(repo, found, args.addons)
+    downloads = args.for_tests or source["permission"] in TO_DOWNLOAD and source.get("downloads", True)
+    if downloads:
+        measure_addons(args.tool, repo, found, facts, args)
 
     entries = []
-    downloads = args.for_tests or source["permission"] in TO_DOWNLOAD and source.get("downloads", True)
     for path, entry, _ in found:
         entry = {"kind": "map", "game": source["game"], "source": name, "page": repo.page(path)} | entry
         entry["licence"], entry["permission"] = source["licence"], source["permission"]
@@ -471,9 +478,12 @@ def import_source(name, source, args, ids, facts, numbers):
             entry["permission"] = "open"
         blob, sha256, files = repo.files.get(path, ""), entry.pop("sha256", None), entry.pop("files", None)
         if files:
-            if downloads and entry.get("sizes"):
-                entry["get"] = {"url": repo.raw("addons/"), "files": entry["sizes"]}
-            entry.pop("sizes", None)
+            sizes = entry.pop("sizes", None)
+            if downloads and sizes:
+                entry["get"] = {"url": repo.raw(f"{path}/"), "files": sizes}
+            if len(files) == 1 and (about := facts.get(repo.files[files[0]], {})) and "error" not in about:
+                merge_facts(entry, about)
+                entry["sketch"], entry["preview"] = about["sketch"], {"from": "sketch"}
         else:
             about = facts.get(blob, {})
             if about.get("error"):
@@ -497,17 +507,26 @@ def import_source(name, source, args, ids, facts, numbers):
     return entries
 
 
-def measure_addons(repo, found, most):
-    """Sizes and hashes of a few small add-ons, for tests."""
-    small = [f[1] for f in found if len(f[1].get("files", [])) in range(1, 30)][:most]
-    if small:
-        contents = together(sorted({repo.files[p] for e in small for p in e["files"]}), repo)
-    for e in small:
-        e["sizes"] = [
-            {"name": p.removeprefix("addons/"), "bytes": len(contents[repo.files[p]]),
-             "sha256": hashlib.sha256(contents[repo.files[p]]).hexdigest()}
-            for p in e["files"]
-        ]
+def measure_addons(tool, repo, found, facts, args):
+    """Sizes and hashes of the maps in add-ons; for tests also of a few others."""
+    maps = [(path, e) for path, e, _ in found if e.get("files") and e["kind"] == "map"]
+    unread = [p for _, e in maps for p in e["files"] if repo.files[p] not in facts]
+    read_maps(tool, repo, unread, facts, args.work)
+    few = [(path, e) for path, e, _ in found if e.get("files") and e["kind"] == "add-on" and len(e["files"]) < 30]
+    few = few[: args.addons] if args.for_tests else []
+    contents = together(sorted({repo.files[p] for _, e in few for p in e["files"]}), repo) if few else {}
+    for path, e in maps + few:
+        about = [facts.get(repo.files[p], {}) for p in e["files"]] if e["kind"] == "map" else [
+            {"bytes": len(d), "sha256": hashlib.sha256(d).hexdigest()} for d in (contents[repo.files[p]] for p in e["files"])]
+        good = [n for n, a in enumerate(about) if "error" not in a and "sha256" in a]
+        if len(good) < len(about) and e["kind"] == "map":
+            # (a template that nobody can play, for example; the others are fine)
+            for n in set(range(len(about))) - set(good):
+                log(f"{e['files'][n]}: left out, cannot be read: {about[n].get('error', 'no facts')}")
+            e["files"], about = [e["files"][n] for n in good], [about[n] for n in good]
+        if not good or len(about) != len(e["files"]):
+            continue
+        e["sizes"] = [{"name": p.removeprefix(f"{path}/"), "bytes": a["bytes"], "sha256": a["sha256"]} for p, a in zip(e["files"], about)]
 
 
 def by_the_publisher(entry):
@@ -628,7 +647,7 @@ def main():
     p.add_argument("--tool", type=Path, help="the program library-tool")
     p.add_argument("--work", type=Path, help="folder for clones; what is there is used again, delete it for the newest state")
     p.add_argument("--out", type=Path, help="folder for the finished files; nothing is written without it")
-    p.add_argument("--sources", default=",".join(IMPORTERS), help="which importers run")
+    p.add_argument("--sources", help="which importers run (default: those whose maps may be loaded, with --for-tests all)")
     p.add_argument("--maps", type=int, help="read at most so many new maps per source (default: all)")
     p.add_argument("--addons", type=int, default=10, help="with --for-tests: so many add-ons get addresses")
     p.add_argument("--serial", type=int, default=int(time.strftime("%Y%m%d%H%M", time.gmtime())))
@@ -655,7 +674,8 @@ def main():
     sources = read_toml("sources.toml")
     ids, facts = Ids(), unpacked(HERE / "facts.json.gz")
     entries, counts = [], {}
-    for name in filter(None, args.sources.split(",")):
+    allowed = [n for n in IMPORTERS if args.for_tests or sources[n]["permission"] in TO_DOWNLOAD]
+    for name in allowed if args.sources is None else filter(None, args.sources.split(",")):
         counts[name] = numbers = {}
         entries += refuse_official(import_source(name, sources[name], args, ids, facts, numbers), numbers)
     entries = join_doubles(entries, counts)
@@ -671,6 +691,8 @@ def main():
         counts.setdefault(e["source"], {}).setdefault("by hand", 0)
         counts[e["source"]]["by hand"] += 1
     entries = correct(entries)
+    # What can only be found on its page stands in known-sources.toml.
+    entries = [e for e in entries if args.for_tests or "get" in e]
     sketches = {e["id"]: e["sketch"] for e in entries if e.get("sketch")}
     entries = sorted(map(finish, entries), key=lambda e: e["id"])
     sketch_file = packed({"format": FORMAT, "sketches": sketches})

@@ -25,13 +25,14 @@ impl Menu {
     fn save_items(&self) -> Items {
         let l = &self.at.saves;
         self.kept("save-list", l, || {
-            let shown = |s: &&Save| of_game(&s.games, &l.game) && Menu::fits(&l.text, &[&s.name, &s.map, &s.when]);
+            let shown = |s: &&Save| of_game(&s.games, self.game_of(l)) && Menu::fits(&l.text, &[&s.name, &s.map, &s.when]);
             let make = |s: &Save| {
                 let sign = if s.elsewhere { Some(Sign::Globe) } else if s.network { Some(Sign::Person) } else { None };
                 let map = if s.map == s.name { "" } else { s.map.as_str() };
+                let cheated = if s.cheated { self.t("cheated") } else { String::new() };
                 let item = Item {
-                    badge: Menu::badges(&s.games).into(),
-                    note: Menu::line(&[map, &s.when]).into(),
+                    badge: self.badges_of(&s.games).into(),
+                    note: Menu::line(&[map, &s.when, &cheated]).into(),
                     pic: s.picture.clone().and_then(|p| self.pic(p)),
                     sign,
                     ..Item::new(self.id(&format!("save:{}", s.id)), &s.name)
@@ -51,13 +52,14 @@ impl Menu {
             let shown = |r: &&Replay| {
                 let mut words = vec![r.name.as_str(), &r.map, &r.when];
                 words.extend(r.players.iter().map(String::as_str));
-                of_game(&r.games, &l.game) && Menu::fits(&l.text, &words)
+                of_game(&r.games, self.game_of(l)) && Menu::fits(&l.text, &words)
             };
             let make = |r: &Replay| {
                 let map = if r.map == r.name { "" } else { r.map.as_str() };
+                let cheated = if r.cheated { self.t("cheated") } else { String::new() };
                 let item = Item {
-                    badge: Menu::badges(&r.games).into(),
-                    note: Menu::line(&[&self.needs_note(r.needs.as_ref()), map, &r.when]).into(),
+                    badge: self.badges_of(&r.games).into(),
+                    note: Menu::line(&[&self.needs_note(r.needs.as_ref()), map, &r.when, &cheated]).into(),
                     pic: r.picture.clone().and_then(|p| self.pic(p)),
                     sign: r.kept.then_some(Sign::Star),
                     ..Item::new(self.id(&format!("replay:{}", r.id)), &r.name)
@@ -107,7 +109,7 @@ impl Menu {
             // (those of Settlers IV made by 0.5.0 and older do not say how long)
             let time = if s.seconds > 0 { self.tw("played", &[("time", &clock(s.seconds))]) } else { String::new() };
             let mut lines = vec![s.map.clone(), self.games_line(&s.games), s.when.clone(), time];
-            for (on, key) in [(s.auto, "save-auto"), (s.network, "save-network"), (s.elsewhere, "save-elsewhere")] {
+            for (on, key) in [(s.auto, "save-auto"), (s.network, "save-network"), (s.elsewhere, "save-elsewhere"), (s.cheated, "cheated")] {
                 if on {
                     lines.push(self.t(key));
                 }
@@ -137,6 +139,10 @@ impl Menu {
             act.push(self.small("delete", "delete", Some(Sign::Cross)));
             p = p.with("act", Body::Items(Items::new("save-act", act)));
         }
+        // (the start page of one game has no other way to them)
+        if self.world.only.is_some() && self.tidy() {
+            p = p.with("more", self.small_items("saves-more", vec![self.small("replays", "replays", Some(Sign::Play))]));
+        }
         p
     }
 
@@ -153,7 +159,7 @@ impl Menu {
                 let key = if when.is_empty() { "replay-parent-lost" } else { "replay-parent" };
                 lines.push(self.tw(key, &[("when", when), ("time", &clock(*at))]));
             }
-            for (on, key) in [(r.network, "replay-network"), (r.kept, "replay-kept"), (r.still == Still::Left, "replay-left")] {
+            for (on, key) in [(r.network, "replay-network"), (r.kept, "replay-kept"), (r.still == Still::Left, "replay-left"), (r.cheated, "cheated")] {
                 if on {
                     lines.push(self.t(key));
                 }
@@ -199,6 +205,7 @@ impl Menu {
                     l.game = tag;
                 }
             }
+            (What::Press, "replays") if saves => self.open(ui, "replays"),
             (What::Text(t), "search") => {
                 if let Some(l) = self.at.list(kind) {
                     l.text = t.clone();

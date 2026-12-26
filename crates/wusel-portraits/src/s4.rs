@@ -8,6 +8,7 @@ use std::path::Path;
 use wusel_formats::defines;
 use wusel_formats::gfx::HEADER;
 use wusel_formats_s3::contents::{Building, Good, Settler};
+use wusel_game::dark::set as dark;
 use wusel_looks::equals::Tribe;
 use wusel_looks::s4::files::{Files, Set, set};
 use wusel_looks::s4::pictures::{self, Paint, Picture};
@@ -55,6 +56,16 @@ impl Fourth {
 
     fn house(&self, tribe: u8, name: &str) -> Option<Portrait> {
         let id = defines::value(defines::BUILDING_TYPES, name)?;
+        if tribe != DARK_TRIBE.number {
+            return self.building(tribe, id, [255; 3]);
+        }
+        // its fortress, temple and slave camp have the numbers of other houses, and some wait for
+        // pictures of their own: as a match draws them
+        let look = dark::look(tribe, u16::try_from(id).ok()?);
+        self.building(look.tribe, look.btype.into(), look.tint)
+    }
+
+    fn building(&self, tribe: u8, id: i32, tint: [u8; 3]) -> Option<Portrait> {
         let number = set::BUILDINGS.checked_add(tribe)?;
         let gfx = self.files.set(number)?;
         let (_, finished) = gfx.building(u32::try_from(id).ok()?)?;
@@ -69,6 +80,7 @@ impl Fourth {
                 all.extend(self.layer(Picture::new(number, frames.first)));
             }
         }
+        let all: Vec<Layer> = all.into_iter().map(|l| l.tint(tint, 1.0)).collect();
         Portrait::of(&all)
     }
 

@@ -3,9 +3,11 @@
 
 use crate::grid::{DIRS, Pos, hex_dist};
 use crate::tiling::{
-    CLASS_CATAPULT, CLASS_LAND, CLASS_LANDING, CLASS_SLOW, CLASS_WATER, FIRST_REAL, Tiling,
+    CLASS_CATAPULT, CLASS_LANDING, CLASS_SLOW, CLASS_WATER, FIRST_REAL, Tile, Tiling,
 };
 use crate::world::World;
+use std::cell::RefCell;
+use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
 /// How a walker may move.
@@ -24,18 +26,64 @@ pub const COARSE_WAYPOINTS: usize = 16;
 
 const W: i32 = 64;
 
+/// What the searches of a thread note down. It is kept from one search to the next: to fill new
+/// lists takes longer than most searches, above all on large maps.
+#[derive(Default)]
+struct Notes {
+    /// The number of the search. Whatever has another one is of an earlier search.
+    search: u32,
+    cells: Vec<Cell>,
+    near: Heap,
+    tiles: Vec<Reached>,
+    far: BinaryHeap<Reverse<(u32, u64, u32)>>,
+}
+
+/// A cell of the window that a search has reached.
+#[derive(Clone, Copy, Default)]
+struct Cell {
+    search: u32,
+    cost: u32,
+    dir: u8,
+    closed: bool,
+}
+
+/// A tile that a search has reached.
+#[derive(Clone, Copy, Default)]
+struct Reached {
+    search: u32,
+    cost: u32,
+    parent: u32,
+}
+
+thread_local! {
+    static NOTES: RefCell<Notes> = RefCell::default();
+}
+
+impl Notes {
+    fn with<R>(search: impl FnOnce(&mut Notes) -> R) -> R {
+        NOTES.with_borrow_mut(|n| {
+            n.search = n.search.wrapping_add(1);
+            if n.search == 0 {
+                *n = Notes { search: 1, ..Notes::default() };
+            }
+            search(n)
+        })
+    }
+}
+
 /// 1-based binary min-heap with the original's sift rules.
+#[derive(Default)]
 struct Heap {
     keys: Vec<u64>,
     cells: Vec<u16>,
 }
 
 impl Heap {
-    fn new() -> Self {
-        Self {
-            keys: vec![0],
-            cells: vec![0],
-        }
+    fn clear(&mut self) {
+        self.keys.clear();
+        self.cells.clear();
+        self.keys.push(0);
+        self.cells.push(0);
     }
 
     fn len(&self) -> usize {
@@ -159,10 +207,11 @@ pub fn fine_path(
     start: Pos,
     target: Pos,
 ) -> Option<Vec<u8>> {
-    stat(0, || fine_path_inner(w, t, kind, occ, start, target))
+    stat(0, || Notes::with(|n| fine_path_inner(n, w, t, kind, occ, start, target)))
 }
 
 fn fine_path_inner(
+    notes: &mut Notes,
     w: &World,
     t: &Tiling,
     kind: WalkerKind,
@@ -211,36 +260,30 @@ fn fine_path_inner(
         c
     };
     const TURN: [u32; 6] = [0, 1, 2, 3, 3, 2];
-    let size = 128 * W as usize;
-    let mut g = vec![u32::MAX; size];
-    let mut dir = vec![8u8; size];
-    let mut closed = vec![false; size];
-    let mut heap = Heap::new();
+    let Notes { search, cells, near: heap, .. } = notes;
+    let search = *search;
+    cells.resize(128 * W as usize, Cell::default());
+    heap.clear();
     let key = |f: u32, c: u16| ((f as u64) << 8) + (c as u64 >> 8);
     let s = local(start)?;
-    g[s as usize] = 0;
+    cells[s as usize] = Cell { search, cost: 0, dir: 8, closed: false };
     heap.push(key(128 * hex_dist(dx, dy) as u32, s), s);
     while let Some(c) = heap.pop() {
-        if closed[c as usize] {
+        let from = &mut cells[c as usize];
+        if from.closed {
             continue;
         }
-        closed[c as usize] = true;
+        from.closed = true;
+        let (gc, p) = (from.cost, from.dir);
         let cp = at(c);
-        let gc = g[c as usize];
         let k = gc & 7;
-        let p = dir[c as usize];
-        let dirs: Vec<u8> = if p == 8 {
-            (0..6).collect()
-        } else {
-            vec![(p + 5) % 6, p, (p + 1) % 6]
-        };
-        for d in dirs {
+        let dirs = if p == 8 { [0, 1, 2, 3, 4, 5] } else { [(p + 5) % 6, p, (p + 1) % 6, 0, 0, 0] };
+        for &d in &dirs[..if p == 8 { 6 } else { 3 }] {
             let n = cp.offset(DIRS[d as usize].0, DIRS[d as usize].1);
             let Some(nl) = local(n) else { continue };
             if n == target {
-                dir[nl as usize] = d;
-                g[nl as usize] = gc;
-                return Some(trace(&dir, nl, s, &at, local));
+                cells[nl as usize].dir = d;
+                return Some(trace(cells, nl, s, &at, local));
             }
             if !passable(n) {
                 continue;
@@ -251,19 +294,16 @@ fn fine_path_inner(
                 TURN[((d + 6 - p) % 6) as usize]
             };
             let ng = gc + 8 * (turn + move_cost(n, k)) + if k < 7 { 1 } else { 0 };
-            let ni = nl as usize;
-            if g[ni] != u32::MAX {
-                if ng >= g[ni] {
+            let to = &mut cells[nl as usize];
+            if to.search == search {
+                if ng >= to.cost {
                     continue;
                 }
-                if closed[ni] {
-                    closed[ni] = false;
-                } else {
+                if !to.closed {
                     heap.remove(nl);
                 }
             }
-            g[ni] = ng;
-            dir[ni] = d;
+            *to = Cell { search, cost: ng, dir: d, closed: false };
             heap.push(key(ng + 128 * n.dist(target) as u32, nl), nl);
         }
     }
@@ -271,7 +311,7 @@ fn fine_path_inner(
 }
 
 fn trace(
-    dir: &[u8],
+    cells: &[Cell],
     target: u16,
     start: u16,
     at: &dyn Fn(u16) -> Pos,
@@ -280,7 +320,7 @@ fn trace(
     let mut steps = Vec::new();
     let mut c = target;
     while c != start {
-        let d = dir[c as usize];
+        let d = cells[c as usize].dir;
         steps.push(d);
         let p = at(c);
         let (dx, dy) = DIRS[d as usize];
@@ -302,10 +342,11 @@ pub fn coarse_path(
     goal: Pos,
     nearest: bool,
 ) -> Option<Vec<Pos>> {
-    stat(3, || coarse_path_inner(w, t, kind, start, goal, nearest))
+    stat(3, || Notes::with(|n| coarse_path_inner(n, w, t, kind, start, goal, nearest)))
 }
 
 fn coarse_path_inner(
+    notes: &mut Notes,
     w: &World,
     t: &Tiling,
     kind: WalkerKind,
@@ -321,67 +362,66 @@ fn coarse_path_inner(
     if st == gt {
         return Some(vec![goal]);
     }
-    let mut mask = CLASS_WATER | CLASS_LANDING | CLASS_CATAPULT;
-    if let WalkerKind::Worker { owner } = kind {
-        mask |= (0..=8u32)
-            .filter(|&o| o != owner as u32)
-            .map(|o| 16u32 << o)
-            .fold(0, |a, b| a | b);
+    const CLOSED: u32 = CLASS_WATER | CLASS_LANDING | CLASS_CATAPULT;
+    // workers stay on their own land: a way across somebody else's, or nobody's, ends at the border
+    let open = |t: &Tile| {
+        t.alive && t.ty & CLOSED == 0 && !matches!(kind, WalkerKind::Worker { owner } if t.owner() != owner)
+    };
+    let Notes { search, tiles: reached, far: heap, .. } = notes;
+    let search = *search;
+    if reached.len() < t.tiles.len() {
+        reached.resize(t.tiles.len(), Reached::default());
     }
-    let _ = CLASS_LAND;
-    let n = t.tiles.len();
-    let mut g = vec![u32::MAX; n];
-    let mut parent = vec![u32::MAX; n];
-    let mut heap = BinaryHeap::new();
+    heap.clear();
     let mut order = 0u64;
-    g[st as usize] = 0;
-    heap.push(std::cmp::Reverse((
+    reached[st as usize] = Reached { search, cost: 0, parent: u32::MAX };
+    heap.push(Reverse((
         goal.dist(t.tiles[st as usize].center) as u32,
         order,
         st,
     )));
     let mut best = (u32::MAX, st);
-    while let Some(std::cmp::Reverse((_, _, a))) = heap.pop() {
+    while let Some(Reverse((_, _, a))) = heap.pop() {
         let ta = &t.tiles[a as usize];
         for &b in &ta.links {
             let tb = &t.tiles[b as usize];
-            if !tb.alive || tb.ty & mask != 0 {
+            if !open(tb) {
                 continue;
             }
             let mut c = ta.center.dist(tb.center) as u32;
             if tb.ty & CLASS_SLOW != 0 {
                 c *= 2;
             }
-            let ng = g[a as usize] + c.max(1);
+            let ng = reached[a as usize].cost + c.max(1);
             if b == gt {
-                parent[b as usize] = a;
-                return Some(waypoints(t, &parent, st, b, goal));
+                reached[b as usize].parent = a;
+                return Some(waypoints(t, reached, st, b, goal));
             }
-            if ng < g[b as usize] {
-                g[b as usize] = ng;
-                parent[b as usize] = a;
+            let to = &mut reached[b as usize];
+            if to.search != search || ng < to.cost {
+                *to = Reached { search, cost: ng, parent: a };
                 let h = tb.center.dist(goal) as u32;
                 if h < best.0 {
                     best = (h, b);
                 }
                 order += 1;
-                heap.push(std::cmp::Reverse((ng + h, order, b)));
+                heap.push(Reverse((ng + h, order, b)));
             }
         }
     }
     if nearest && best.0 < 80 && best.1 != st {
         let c = t.tiles[best.1 as usize].center;
-        return Some(waypoints(t, &parent, st, best.1, c));
+        return Some(waypoints(t, reached, st, best.1, c));
     }
     None
 }
 
-fn waypoints(t: &Tiling, parent: &[u32], start: u32, end: u32, goal: Pos) -> Vec<Pos> {
+fn waypoints(t: &Tiling, reached: &[Reached], start: u32, end: u32, goal: Pos) -> Vec<Pos> {
     let mut chain = vec![goal];
-    let mut c = parent[end as usize];
+    let mut c = reached[end as usize].parent;
     while c != start && c != u32::MAX {
         chain.push(t.tiles[c as usize].center);
-        c = parent[c as usize];
+        c = reached[c as usize].parent;
     }
     chain.reverse();
     chain.truncate(COARSE_WAYPOINTS);

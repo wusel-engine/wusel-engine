@@ -49,5 +49,5 @@ mod paper;
 mod words;
 
 pub use canvas::{Canvas, Moment};
-pub use desk::{Desk, Out, Trial, With};
+pub use desk::{Desk, Drag, Out, Trial, With};
 pub use words::{Names, TEXTS, Words};

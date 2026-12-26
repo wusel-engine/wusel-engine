@@ -6,10 +6,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use wusel_engine::input::{Hints, PadButton, PadFamily, PadNav};
 use wusel_engine::menu::{Choice, MenuAction, Question, QuestionKey};
-use wusel_engine::platform::{AccountApplied, AccountRow, Action, CrashReport, Defaults, Platform, Start, Win};
+use wusel_engine::platform::{Action, CrashReport, Defaults, Platform, Start, Win};
+use wusel_engine::report::{Letter, Receipt, Refused};
 use wusel_engine::scene::Scene;
 use wusel_engine::session::Session;
-use wusel_engine::{Running, spmenu};
+use wusel_engine::{Running, launch};
+use wusel_formats::home::{self, Rule};
 use wusel_game::game::Command;
 use wusel_match::ai::Computer;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
@@ -68,6 +70,30 @@ impl Warpzone {
     pub fn new() -> Warpzone {
         Warpzone { standby: Mutex::new(MainThread(None)), standby_at_start: false.into() }
     }
+}
+
+/// A folder `portable` beside the program holds everything (`wusel_formats::home`), Warpzone's own
+/// things too. A program that the launcher has installed lies in the launcher's data folder: a
+/// `portable` there is not meant for it. If the launcher itself is portable, ours is in its folder.
+fn choose_place() {
+    let named = std::env::var_os("WARPZONE_HOME").filter(|h| !h.is_empty()).map(PathBuf::from);
+    if let Some(h) = &named {
+        home::set_rule(rule(h, home::program_folder().as_deref()));
+    } else if home::is_portable() {
+        // SAFETY: at start, before any other thread of the game runs
+        unsafe { std::env::set_var("WARPZONE_HOME", home::folder()) };
+    }
+}
+
+fn rule(warpzone: &Path, program: Option<&Path>) -> Rule {
+    if program.is_some_and(|p| p.join(home::PORTABLE) == warpzone) {
+        return Rule::Beside;
+    }
+    if warpzone.file_name().is_some_and(|n| n == home::PORTABLE) {
+        return Rule::Here(warpzone.join("wusel-engine"));
+    }
+    let inside = program.is_some_and(|p| p.starts_with(warpzone.canonicalize().as_deref().unwrap_or(warpzone)));
+    if inside { Rule::Usual } else { Rule::Beside }
 }
 
 /// The player's folders from before the rename (`s4`) move to the new
@@ -207,7 +233,7 @@ fn follow_account(r: &mut Running) {
 fn poll_cloud(r: &mut Running, el: &ActiveEventLoop) {
     let Some(c) = state!(r).cloud.as_mut() else { return };
     c.poll();
-    if let Some(mut f) = wusel_engine::front::Front::of(&mut r.home, &mut r.menu) {
+    if let Some(mut f) = wusel_engine::front::Front::of(&mut r.home) {
         if let Some(a) = f.take_answer("sync") {
             c.answer(answer_of(a));
             c.poll();
@@ -391,7 +417,7 @@ fn warp_outcome(r: &mut Running, el: &ActiveEventLoop, o: warpmenu::Outcome) {
 /// The warp menu's mode page started a new game: it replaces the running
 /// one straight away (the warp state records the new settings), without
 /// going through the main menu.
-fn warp_new_game(r: &mut Running, el: &ActiveEventLoop, l: spmenu::Launch) {
+fn warp_new_game(r: &mut Running, el: &ActiveEventLoop, l: launch::Launch) {
     if let Some(sc) = r.scene.as_mut() {
         sc.audio.stop_music();
     }
@@ -420,56 +446,9 @@ pub fn keep_for_warp(sc: &Scene) {
     }
 }
 
-/// The account row of account_row.rs behind the engine's interface.
-struct Row(crate::account_row::AccountRow);
-
-fn applied(a: Option<crate::account_row::Applied>) -> Option<AccountApplied> {
-    a.map(|a| AccountApplied { tribe: a.tribe })
-}
-
-fn entry(i: wusel_engine::input::TextInput) -> warpzone_kit::accounts::EntryInput {
-    use warpzone_kit::accounts::EntryInput;
-    use wusel_engine::input::TextInput;
-    match i {
-        TextInput::Char(c) => EntryInput::Char(c),
-        TextInput::Backspace => EntryInput::Backspace,
-        TextInput::Done => EntryInput::Done,
-        TextInput::Cancel => EntryInput::Cancel,
-    }
-}
-
-impl AccountRow for Row {
-    fn label(&self) -> String {
-        self.0.label()
-    }
-    fn seat_name(&self) -> String {
-        self.0.seat_name()
-    }
-    fn typing(&self) -> bool {
-        self.0.typing()
-    }
-    fn step(&mut self, forward: bool) -> Option<AccountApplied> {
-        applied(self.0.step(forward))
-    }
-    fn input(&mut self, i: wusel_engine::input::TextInput) -> Option<AccountApplied> {
-        applied(self.0.input(entry(i)))
-    }
-    fn click(&mut self, x: f32, y: f32) -> Option<Option<AccountApplied>> {
-        self.0.click(x, y).map(applied)
-    }
-    fn save_tribe(&mut self, tribe: u8) {
-        self.0.save_tribe(tribe)
-    }
-    fn commit(&mut self) {
-        self.0.commit()
-    }
-    fn draw(&self, p: &mut wusel_engine::painter::Painter) {
-        self.0.draw(p)
-    }
-}
-
 impl Platform for Warpzone {
     fn init(&self) {
+        choose_place();
         migrate_old_folders();
         // the folder the launcher found the game in (the others are found by the engine)
         if std::env::var_os("WUSEL_DATA").is_none()
@@ -521,7 +500,7 @@ impl Platform for Warpzone {
         s
     }
 
-    fn resume_failed(&self) -> Option<spmenu::Launch> {
+    fn resume_failed(&self) -> Option<launch::Launch> {
         if warp::active() { warp::resume_failed() } else { None }
     }
 
@@ -577,11 +556,26 @@ impl Platform for Warpzone {
         crate::release::advice(version)
     }
 
+    fn can_keep_beside(&self) -> bool {
+        false
+    }
+
     fn report_crash(&self, report: &CrashReport) -> bool {
         crate::crash::report(report)
     }
 
+    fn sends_reports(&self) -> bool {
+        true
+    }
+
+    fn send_report(&self, letter: &Letter) -> Option<Result<Receipt, Refused>> {
+        Some(crate::crash::send(letter))
+    }
+
     fn save_dir(&self) -> PathBuf {
+        if wusel_engine::fresh::is_clean() {
+            return wusel_engine::paths::user_dir();
+        }
         accounts::save_dir()
     }
 
@@ -591,14 +585,6 @@ impl Platform for Warpzone {
 
     fn party(&self) -> Vec<String> {
         warp::party_devices()
-    }
-
-    fn account_row(&self, at: Option<[f32; 4]>) -> Option<Box<dyn AccountRow>> {
-        let row = crate::account_row::AccountRow::new();
-        Some(Box::new(Row(match at {
-            Some(r) => row.compact_at(r),
-            None => row,
-        })))
     }
 
     fn player_name(&self) -> String {
@@ -714,7 +700,8 @@ impl Platform for Warpzone {
             }
         }
         // switching games: standby, the room's warp messages, the switch
-        online_warp::poll(r, el).map(|(s, ts)| Action::Start(s, ts))
+        online_warp::poll(r, el);
+        None
     }
 
     fn window_event(&self, r: &mut Running, el: &ActiveEventLoop, e: &WindowEvent) -> bool {
@@ -783,7 +770,7 @@ impl Platform for Warpzone {
         cloud::saved(path);
     }
 
-    fn game_started(&self, launch: Option<&spmenu::Launch>) {
+    fn game_started(&self, launch: Option<&launch::Launch>) {
         if let Some(l) = launch {
             warp::record_new(l);
         }
@@ -867,5 +854,25 @@ impl wusel_engine::scene::Overlay for warpmenu::WarpUi {
 
     fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
         self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_place_of_our_data() {
+        let of = |warpzone: &str, program: &str| rule(Path::new(warpzone), Some(Path::new(program)));
+        let normal = "/home/anna/.local/share/warpzone";
+        // on its own, with a `portable` that Warpzone uses as well
+        assert_eq!(of("/stick/Wusel Engine/portable", "/stick/Wusel Engine"), Rule::Beside);
+        // installed by the launcher
+        assert_eq!(of(normal, "/home/anna/.local/share/warpzone/games/wusel-engine"), Rule::Usual);
+        // started by the launcher, but installed by the player
+        assert_eq!(of(normal, "/opt/Wusel Engine"), Rule::Beside);
+        // the launcher is portable
+        let own = Rule::Here("/stick/Warpzone/portable/wusel-engine".into());
+        assert_eq!(of("/stick/Warpzone/portable", "/stick/Warpzone/portable/games/wusel-engine"), own);
     }
 }

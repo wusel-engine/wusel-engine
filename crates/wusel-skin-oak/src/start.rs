@@ -113,7 +113,7 @@ fn tip(i: &Item) -> Option<Tone> {
     let is = |names: &[&str]| names.iter().any(|n| id(n) == i.id);
     match () {
         _ if is(&["online", "saves", "replays"]) => Some(Tone::Is([0xb4, 0x30, 0x26, 255])),
-        _ if is(&["editor", "library", "minds"]) => Some(Tone::Is([0x4c, 0x7c, 0x4a, 255])),
+        _ if is(&["editor", "sources", "minds"]) => Some(Tone::Is([0x4c, 0x7c, 0x4a, 255])),
         _ if is(&["quit", "behind:more"]) => None,
         _ => Some(Tone::Is([0x3c, 0x6c, 0x98, 255])),
     }
@@ -122,7 +122,7 @@ fn tip(i: &Item) -> Option<Tone> {
 /// The picture on a sign of the post.
 fn icon(i: &Item) -> Option<&'static str> {
     const ALL: [(&str, &str); 16] = [
-        ("online", "join"), ("saves", "load"), ("replays", "replays"), ("editor", "editor"), ("library", "maps"), ("minds", "minds"), ("options", "options"),
+        ("online", "join"), ("saves", "load"), ("replays", "replays"), ("editor", "editor"), ("sources", "maps"), ("minds", "minds"), ("options", "options"),
         ("honours", "honours"), ("files", "library"), ("credits", "thanks"), ("quit", "quit"), ("news", "news"), ("generator", "generator"), ("ranked", "ranked"),
         ("extra", "library"), ("chains", "library"),
     ];
@@ -133,7 +133,7 @@ fn icon(i: &Item) -> Option<&'static str> {
 const OWN: &str = "raising-5";
 
 /// Which of the signs may go behind a door first.
-const SELDOM: [&str; 11] = ["credits", "extra", "honours", "chains", "minds", "replays", "library", "quit", "editor", "saves", "online"];
+const SELDOM: [&str; 11] = ["credits", "extra", "honours", "chains", "minds", "replays", "sources", "quit", "editor", "saves", "online"];
 
 impl<'a> Maker<'a> {
     /// `None`: there is no room for it, or something on it is unknown.

@@ -106,7 +106,7 @@
 //!   click. Dragging with the right button moves the map.
 //! - In the original one building is placed at a time; Shift, or
 //!   [`Options::keep_placing`], goes on. That Shift does this is an addition.
-//! - The time is shown if the match has a limit, or with [`Options::clock`].
+//! - The time is shown if the match has a limit, or among [`game::Game::numbers`].
 //!   The manual's pictures show it, but not when.
 //! - The place of the line for writing is a guess.
 //! - Left out: dropping tools, of which only a text is known, and the anvil
@@ -124,6 +124,7 @@
 
 pub mod art;
 pub mod demo;
+pub mod fingers;
 pub mod game;
 pub mod geom;
 pub mod gpu;
@@ -136,6 +137,7 @@ pub mod look;
 pub mod options;
 pub mod pages;
 pub mod paint;
+pub mod told;
 pub mod ui;
 pub mod words;
 

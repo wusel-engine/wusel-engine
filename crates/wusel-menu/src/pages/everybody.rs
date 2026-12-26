@@ -5,7 +5,7 @@
 
 use crate::menu::Menu;
 use wusel_match::{
-    ai::{self, Computer},
+    ai::{self, Computer, Temper},
     setup::Setup,
 };
 use wusel_ui::{
@@ -46,16 +46,16 @@ impl Menu {
         most.map(|c| Computer::new(&c.ai, c.level)).or_else(|| (1..=s.places.len() as u8).find_map(|n| s.usual_computer(n)))
     }
 
-    /// The computer players for the places of this map, each once.
-    fn computers_of_all(s: &Setup) -> Vec<String> {
+    /// The computer players for the places of this map, each at all its levels, once.
+    fn computers_of_all(s: &Setup) -> Vec<Computer> {
         // (places without a tribe of their own have the same ones: one of those will do)
         let open = s.places.iter().position(|p| !p.fixed);
         let fixed = s.places.iter().enumerate().filter(|(_, p)| p.fixed).map(|(n, _)| n);
-        let mut all: Vec<String> = Vec::new();
+        let mut all: Vec<Computer> = Vec::new();
         for n in open.into_iter().chain(fixed) {
             for c in s.computers(n as u8 + 1) {
-                if !all.contains(&c.ai) {
-                    all.push(c.ai);
+                if !all.iter().any(|a| (&a.ai, a.level) == (&c.ai, c.level)) {
+                    all.push(c);
                 }
             }
         }
@@ -81,15 +81,7 @@ impl Menu {
         let s = self.world.setup.as_ref().filter(|_| self.all_open())?;
         let now = self.computer_of_all(s);
         let who = Menu::computers_of_all(s);
-        let item = |id: &String| {
-            let ai = ai::get(id)?;
-            let about = ai.about();
-            let by = if about.author.is_empty() { String::new() } else { self.tw("by", &[("name", &about.author)]) };
-            let help = Some(self.ai_text(about)).filter(|t| !t.is_empty()).unwrap_or_else(|| self.t("all-who-help"));
-            Some(Item { sign: Some(Sign::Computer), note: by.into(), help: help.into(), rank: Rank::Small, ..Item::new(self.id(&format!("all-ai:{id}")), &self.ai_title(about)) })
-        };
-        let items: Vec<Item> = who.iter().filter_map(item).collect();
-        let chosen = now.as_ref().and_then(|c| who.iter().position(|id| *id == c.ai));
+        let (items, chosen) = self.computer_lines("all-ai", &who, now.as_ref());
         let computers = s.computer_places().len();
         let people = s.players().len() - computers;
         let free = s.places.iter().filter(|p| !p.closed).count() - s.players().len();
@@ -105,6 +97,14 @@ impl Menu {
         {
             let names = ai.about().levels.iter().map(|l| self.level_name(l)).collect();
             page = page.with("level", Body::Pick(self.pick("all-level", "all-level", names, usize::from(c.level).saturating_sub(1))));
+        }
+        if now.as_ref().and_then(ai::find).is_some_and(|a| a.has_tempers()) {
+            let mut names = self.temper_names();
+            let at = s.temper_of_all().and_then(|now| Temper::ALL.iter().position(|t| *t == now));
+            if at.is_none() {
+                names.push(self.t("all-teams-own"));
+            }
+            page = page.with("temper", Body::Pick(self.pick("all-temper", "all-temper", names, at.unwrap_or(Temper::ALL.len()))));
         }
         let (teams, at) = Menu::teams_of_all(s);
         let name = |t: &Teams| match t {
@@ -142,10 +142,13 @@ impl Menu {
                     s.set_computer(n, None);
                 }
             }),
+            (What::Press, "others") => self.at.free.others ^= true,
             (What::Press, _) => {
-                let Some(ai) = name.strip_prefix("all-ai:") else { return };
-                // as strong as those that were there
-                let Some(new) = now.map(|c| Computer::like(ai, &c)).or_else(|| ai::get(ai).map(|_| Computer::new(ai, 1))) else { return };
+                let Some(line) = name.strip_prefix("all-ai:") else { return };
+                let (ai, level) = super::computers::behind(line);
+                // (without a level as strong as those that were there)
+                let like = now.map(|c| Computer::like(ai, &c)).filter(|_| level.is_none());
+                let Some(new) = like.or_else(|| ai::get(ai).map(|_| Computer::new(ai, level.unwrap_or(1)))) else { return };
                 self.at.free.all = Some(new.clone());
                 self.change(|s| s.set_computers(&new));
             }
@@ -153,6 +156,10 @@ impl Menu {
                 let Some(new) = now.map(|c| Computer::new(&c.ai, *l as u8 + 1)) else { return };
                 self.at.free.all = Some(new.clone());
                 self.change(|s| s.set_strength(&new));
+            }
+            (What::Choose(t), "all-temper") => {
+                let Some(temper) = Temper::ALL.get(*t).copied() else { return };
+                self.change(|s| s.set_temper_of_all(temper));
             }
             (What::Choose(t), "all-teams") => {
                 let teams = Menu::teams_of_all(s).0.get(*t).copied();

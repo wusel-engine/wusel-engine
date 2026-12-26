@@ -79,6 +79,12 @@ pub enum Backdrop {
 pub trait Skin {
     fn theme(&self) -> &Theme;
 
+    /// Another theme for as long as a page of this kind is open, with all that lies over it: for a
+    /// page that is no part of this look, such as the one on which somebody chooses between them.
+    fn theme_of(&self, _kind: &str) -> Option<&Theme> {
+        None
+    }
+
     /// Its own arrangement of a page; `None`: the usual one ([`standard`]).
     fn arrange(&self, _page: &Page, _room: &Room) -> Option<Node> {
         None
@@ -258,7 +264,7 @@ pub fn standard(page: &Page, room: &Room, theme: &Theme) -> Node {
     }
     let all = column(kids).fill();
     let all = if theme.panels { all.plate(Plate::Panel) } else { all };
-    column(vec![all.most(theme.page_width, 0.0)]).align(Align::Center, Align::Start).fill().pad(24.0, 20.0)
+    column(vec![all.most(theme.page_width * room.fine, 0.0)]).align(Align::Center, Align::Start).fill().pad(24.0, 20.0)
 }
 
 /// A page as a scene: every item that has a place there as a `board`, each part
@@ -391,7 +397,7 @@ pub fn part(b: &Body, room: &Room) -> Node {
     match b {
         Body::Items(l) => item_cards(l, room),
         Body::Pick(k) => pick(k),
-        Body::Options(o) => options_list(o, room),
+        Body::Options(o) => options_list(o, room, room.w),
         Body::Search { id, text, hint } => field(text, hint, 40).id(*id).key(Action::Search).least(300.0, 0.0),
         Body::People(p) => people(p),
         Body::Party(p) => {
@@ -564,12 +570,21 @@ pub fn control(v: &Value) -> Node {
     }
 }
 
+/// A quiet word beside a name, with its sign: the same in every look.
+pub fn mark(s: Sign, word: &str) -> Node {
+    let sign = sign(s, 24.0).tone(Tone::Accent);
+    if word.is_empty() { sign } else { row(vec![sign, note(word).lines(1)]).gap(6.0) }
+}
+
 /// A line of the options. Under each other they all end at the same edge.
 pub fn entry(e: &Entry) -> Node {
     if let Value::Head = e.value {
         return head(&e.name);
     }
     let mut kids = vec![label(&e.name).lines(2).wide()];
+    if let Some((s, word)) = &e.mark {
+        kids.push(mark(*s, word));
+    }
     if e.changed {
         kids.push(sign(Sign::Star, 26.0).tone(Tone::Accent));
     }
@@ -587,8 +602,71 @@ pub fn entry(e: &Entry) -> Node {
     n.plate(Plate::Row).gap(20.0).off(e.off).help(&e.help)
 }
 
-pub fn options_list(all: &Rc<[Entry]>, _room: &Room) -> Node {
-    scroll("options", column(all.iter().map(entry).collect()).gap(6.0))
+/// From this width on a list of options has room for what each of them does.
+pub const TELLS: f32 = 2100.0;
+
+/// So wide is a list with room for that between a name and what is set, or for two columns.
+const WIDE: f32 = 1120.0;
+
+/// Whether a list of this width says beside every name what it does. Not where most say the same,
+/// as the keys do: that is told once, below the list.
+pub fn tells(all: &[Entry], room: &Room, w: f32) -> bool {
+    let mut helps: Vec<&str> = all.iter().map(|e| &*e.help).filter(|h| !h.is_empty()).collect();
+    let said = helps.len();
+    helps.sort_unstable();
+    helps.dedup();
+    room.w >= TELLS && w >= WIDE && helps.len() * 2 > said
+}
+
+/// The lines of a list, with what each of them does between its name and what is set, where the
+/// list, `w` units wide, has room for it.
+pub fn entries(all: &[Entry], room: &Room, w: f32) -> Vec<Node> {
+    entries_in(all, room, w, |n| n)
+}
+
+/// The same, each of them dressed by the look. A long list of names that need no more words has two
+/// columns in a wide window.
+pub fn entries_in(all: &[Entry], room: &Room, w: f32, dress: impl Fn(Node) -> Node) -> Vec<Node> {
+    // (all of them or none)
+    let tells = tells(all, room, w);
+    let line = |e: &Entry| {
+        let mut n = entry(e);
+        if tells && !e.help.is_empty() && !matches!(e.value, Value::Head) {
+            // all of them begin at the same place, whatever there is to set, and none is left out
+            // while those around it have room
+            let least = if matches!(e.value, Value::Switch(_) | Value::Press(_)) { 660.0 } else { 360.0 };
+            let name = n.kids.remove(0).lines(3).width(Len::Part(0.26));
+            // (whoever is at it reads all of it below the list)
+            let does = note(&e.help).lines(4).begun().wide().least(least, 0.0).spare();
+            n.kids.splice(0..0, [name, does]);
+        }
+        dress(n)
+    };
+    if tells || room.w < TELLS || w < WIDE || all.len() < MANY {
+        return all.iter().map(line).collect();
+    }
+    let mut out = Vec::new();
+    for some in all.chunk_by(|_, b| !matches!(b.value, Value::Head)) {
+        let head = some.first().filter(|e| matches!(e.value, Value::Head));
+        out.extend(head.map(&line));
+        let mut left: Vec<Node> = some.iter().skip(head.iter().count()).map(&line).collect();
+        let right = left.split_off(left.len().div_ceil(2));
+        if right.is_empty() {
+            out.extend(left);
+        } else {
+            // (a few long names take two lines for it, most stay as they are)
+            let half = |n: Vec<Node>| column(n.into_iter().map(Node::late).collect()).gap(4.0).wide().least(820.0, 0.0);
+            out.push(turning(vec![half(left), half(right)]).late().align(Align::Stretch, Align::Start).gap(44.0));
+        }
+    }
+    out
+}
+
+/// From so many lines on they stand in two columns.
+const MANY: usize = 12;
+
+pub fn options_list(all: &Rc<[Entry]>, room: &Room, w: f32) -> Node {
+    scroll("options", column(entries(all, room, w)).gap(6.0))
 }
 
 pub fn people(p: &People) -> Node {
@@ -605,7 +683,8 @@ pub fn people_with(p: &People, first: &dyn Fn(&Person) -> Option<Node>) -> Node 
             if let Some(n) = own.take() {
                 return n;
             }
-            let mut n = cell(c);
+            // (another machine can have more to say than its name, such as since when it is known)
+            let mut n = cell(c, if matches!(r.who, Who::House(_)) { 2 } else { 1 });
             if let Kind::Text(t) = &mut n.kind {
                 t.align = column.align;
             }
@@ -620,14 +699,45 @@ pub fn people_with(p: &People, first: &dyn Fn(&Person) -> Option<Node>) -> Node 
     table(p.id, p.columns.clone(), rows.collect())
 }
 
-fn cell(c: &Cell) -> Node {
+/// `lines`: so many a name that can be pressed may take where there is little room.
+fn cell(c: &Cell, lines: u16) -> Node {
     match c {
         Cell::Empty => space().height(Len::Fit),
         Cell::Name(s) => label(s),
-        Cell::Note(s) => note(s),
+        Cell::Note(s) => note(s).lines(2).roomy(),
         Cell::Number(s) => number(s),
         Cell::Sign(s) => sign(*s, 34.0),
         Cell::Place { number, color } => disc(*color, *number),
-        Cell::Press { id, name, help } => press(*id, row(vec![label(name).wide()])).plate(Plate::Quiet).help(help),
+        Cell::Press { id, name, help } => press(*id, row(vec![label(name).lines(lines).wide()])).plate(Plate::Quiet).help(help),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_wide_list_says_more_or_has_two_columns() {
+        let room = |w: f32| Room { w, h: 1600.0, touch: false, finger: 0.0, fine: 1.0, screen: crate::geom::Rect::new(0.0, 0.0, w, 1600.0) };
+        let some = |n: usize, help: &dyn Fn(usize) -> String| -> Vec<Entry> {
+            (0..n).map(|i| Entry::new(id("line").at(i), "A name", &help(i), Value::Switch(true))).collect()
+        };
+        let words = |n: &Node| n.kids.iter().filter(|k| matches!(k.kind, Kind::Text(_))).count();
+        // each of them says something else: it stands beside the name
+        let told = some(14, &|i| format!("What number {i} does"));
+        assert!(entries(&told, &room(3000.0), 3000.0).iter().all(|n| words(n) == 2));
+        assert!(entries(&told, &room(1920.0), 1920.0).iter().all(|n| words(n) == 1));
+        // none of them in a narrow one
+        assert!(entries(&told, &room(3000.0), 900.0).iter().all(|n| words(n) == 1));
+        // all say the same, which is told once below them: two columns, a head over both
+        let mut same = some(15, &|_| "Press it, then the new key".into());
+        same[0].value = Value::Head;
+        let wide = entries(&same, &room(3000.0), 3000.0);
+        assert_eq!(wide.len(), 2);
+        assert_eq!(wide[1].kids.iter().map(|c| c.kids.len()).collect::<Vec<_>>(), [7, 7]);
+        assert_eq!(entries(&same, &room(1920.0), 1920.0).len(), 15);
+        assert_eq!(entries(&same, &room(3000.0), 900.0).len(), 15);
+        // a few lines are seen at once anyway
+        assert_eq!(entries(&same[..6], &room(3000.0), 3000.0).len(), 6);
     }
 }

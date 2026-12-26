@@ -6,15 +6,18 @@
 
 use super::{Land, Mode, Out, Seat, Table, Volumes, player_at};
 use crate::among;
+use crate::fingers::{Area, Button};
 use crate::gpu::Gpu;
-use crate::options::{has_touch_buttons, may_open_chains, may_open_settings, may_switch_pictures, on, value};
+use crate::options::{has_touch_buttons, may_ask_for_help, may_open_chains, may_open_settings, may_report, may_switch_pictures, on, value};
 use crate::session::Hearers as To;
 use crate::signals::{may_sound, of_action};
+use crate::pulse::Pulse;
 use crate::savegame;
 use anyhow::{Context, Result};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use winit::event::{DeviceEvent, DeviceId, WindowEvent};
+use wusel_drawings::pointers::Sign;
 use wusel_formats::gfx::player_color;
 use wusel_gpu::{Other, WorldView};
 use wusel_match::setup::Tribe;
@@ -69,6 +72,7 @@ pub(crate) fn open(
     seats: &[Seat],
     names: &BTreeMap<u8, String>,
 ) -> Result<s3::Table> {
+    crate::home::sources::use_packs();
     let state = m.s3().context("no match of Settlers III")?;
     let folder = files::folder(GameId::S3).context("the files of Settlers III are missing")?;
     let who = (1..=m.players()).map(|p| who(m, p, names)).collect();
@@ -214,10 +218,12 @@ impl Screen {
                 return None;
             }
             s3::Out::Settings => Out::Settings,
-            s3::Out::Chains { player, house, area } => Out::Chains { player: player + 1, house, area },
+            s3::Out::Chains { player, house, area, beside } => Out::Chains { player: player + 1, house, area, beside },
+            s3::Out::Help(asked) => Out::Help(asked),
             s3::Out::SwitchLook => Out::SwitchLook,
             s3::Out::Fullscreen => Out::Fullscreen,
             s3::Out::Screenshot => Out::Screenshot,
+            s3::Out::Report { player, area } => Out::Report { player: player.map(|p| p + 1), area },
             s3::Out::Leave => Out::Leave,
             s3::Out::Pointer { x, y } => Out::Pointer { x, y },
             s3::Out::Volumes { effects, music } => {
@@ -274,6 +280,22 @@ impl Table for Screen {
 
     fn touched(&self, seat: usize) -> bool {
         self.table.touched(seat)
+    }
+
+    fn is_covered(&self, m: &Match, seat: usize, x: f32, y: f32) -> bool {
+        m.s3().is_some_and(|s| self.table.is_covered(s, seat, x, y))
+    }
+
+    fn least_finger(&self, seat: usize) -> f32 {
+        self.table.least_finger(seat)
+    }
+
+    fn set_fingers(&mut self, seat: usize, all: Vec<Button>) {
+        self.table.set_fingers(seat, all);
+    }
+
+    fn set_question(&mut self, seat: usize, at: Option<Area>) {
+        self.table.set_question(seat, at);
     }
 
     fn mark(&mut self, seat: usize, marks: Vec<Mark>) {
@@ -444,8 +466,14 @@ impl Table for Screen {
         }
     }
 
-    fn mode(&mut self, Mode { paused, speed, network, chat, .. }: Mode) {
-        self.table.mode(s3::Mode { paused, speed, network, chat });
+    fn pulse(&mut self, pulse: Pulse) {
+        let client = self.table.client();
+        (client.numbers, client.live_map) = (pulse.lines(), on("live_map"));
+    }
+
+    fn mode(&mut self, Mode { paused, speed, reached, ahead, network, chat, watches }: Mode) {
+        let told = (speed != 1.0 && ahead.is_none() && !watches).then_some((speed, reached));
+        self.table.mode(s3::Mode { paused, speed, network, chat, told });
         self.paused = paused;
         self.tell_world();
     }
@@ -466,6 +494,10 @@ impl Table for Screen {
         self.table.sign(text);
     }
 
+    fn tells_speed(&self) -> bool {
+        self.table.tells_speed()
+    }
+
     fn blind(&mut self, on: bool) {
         self.table.blind(on);
     }
@@ -479,6 +511,13 @@ impl Table for Screen {
 
     fn hides_pointer(&self) -> bool {
         self.table.hides_pointer()
+    }
+    fn holds_pointer(&self) -> Option<(f32, f32)> {
+        self.table.holds_pointer()
+    }
+
+    fn pointers(&self, m: &Match) -> Vec<(Sign, (f32, f32))> {
+        m.s3().map_or_else(Vec::new, |state| self.table.pointers(state))
     }
 
     fn is_typing(&self) -> bool {
@@ -558,9 +597,13 @@ fn options(treaties: bool) -> s3::Options {
             all_settings: may_open_settings(),
             touch_settings: has_touch_buttons(),
             chains: may_open_chains(),
+            help: may_ask_for_help(),
+            report: may_report(),
             reasons: on("workshop_reasons"),
             ranks: on("army_ranks"),
-            pointer_size: crate::cursor::percent_here() as i32,
+            menu_names: on("menu_names"),
+            large_map: on("large_map"),
+            pointer_size: crate::cursor::percent_of(GameId::S3) as i32,
             ..ui
         },
         language: language(),
@@ -575,8 +618,9 @@ fn options(treaties: bool) -> s3::Options {
         ],
         zoom: if free { (0.125, 4.0) } else { (1.0, 1.0) },
         free_zoom: free,
-        sharpen: crate::options::sharpen(),
+        sharpen: crate::options::sharpen(false),
         drag: if on("drag_land") { Drag::Land } else { Drag::View },
+        hide_dragging: crate::options::dragging() == crate::options::Dragging::Hidden,
         // (the original does, too, and has a switch for it in its own window)
         edge_scroll: true,
         scroll_speed: crate::settings::get().scroll_speed.clamp(0, 100) as u8,

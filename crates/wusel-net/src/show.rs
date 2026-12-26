@@ -13,6 +13,8 @@
 //!   their machine can ([`follow`]); the clock keeps to the faster half of them.
 //! - Where everybody looks is told now and then ([`Eye`]), so that others can look there too.
 //!
+//! How they play on from it: [`crate::again`].
+//!
 //! [`Host`] and [`Guest`] are the two sides without any network or window; the lobby carries their
 //! [`Word`]s.
 
@@ -23,7 +25,7 @@ mod host;
 mod reel;
 mod screen;
 
-pub use clock::{Clock, SPEEDS, Step, bound, follow};
+pub use clock::{Clock, SPEEDS, Step, USUAL, bound, follow};
 pub use film::{Film, Shelf};
 pub use guest::Guest;
 pub use host::{Host, To};
@@ -37,8 +39,9 @@ use wusel_match::signals::Signal;
 /// tick (the film itself has the first one).
 pub const FILM: u32 = 0;
 
-/// The oldest protocol that knows of this.
-pub const PROTOCOL: u32 = 20;
+/// The oldest protocol that can be in such a room. (20 can watch, but a match that goes on from there
+/// would leave its people behind.)
+pub const PROTOCOL: u32 = 21;
 
 /// What host and guests tell each other ([`crate::msg::Msg::Show`]). New kinds go to the end.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -70,6 +73,8 @@ pub enum Ask {
     Speed(u8),
     /// To this tick.
     Go(u32),
+    /// Everybody chooses a settlement to play on with from here, or only watches again.
+    Take(bool),
 }
 
 /// One of the people in the room: the machine's number and which of its people.
@@ -88,6 +93,8 @@ pub enum Did {
     Pause,
     Speed,
     Jump,
+    /// Wants to play on from here.
+    Take,
 }
 
 /// Where the replay is, and why.

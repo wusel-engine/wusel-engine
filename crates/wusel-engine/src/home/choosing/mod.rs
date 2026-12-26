@@ -13,7 +13,7 @@ mod marks;
 mod stage;
 
 use super::act::SHOWN;
-use super::{Act, Home, Look, fonts, screen};
+use super::{Act, Home, Look, Under, fonts, screen};
 use crate::gpu::Gpu;
 use crate::online;
 use crate::rooms::Room;
@@ -282,7 +282,7 @@ impl Choosing {
             layout: Layout::new(spots.game, spots.width, spots.height),
             spots,
             seats: Vec::new(),
-            look: Look::new(screen((1280, 720)).unit()),
+            look: Look::new(screen((1280, 720)).unit(), Under::default()),
             paint: Renderer::new(&gpu.device, format),
             dots: Vec::new(),
             format,
@@ -321,8 +321,8 @@ impl Choosing {
         let people = if people.is_empty() { vec![&nobody] } else { people };
         let areas = views(people.len(), size);
         let unit = screen(areas[0].size()).unit();
-        if self.look.is_old(unit) {
-            self.look = Look::new(unit);
+        if let Some(which) = self.look.next(unit, Under::default()) {
+            self.look = Look::of(which, unit, Under::default());
             self.seats.iter_mut().for_each(|s| s.ui.wear(self.look.skin.clone()));
         }
         if self.seats.iter().map(|s| s.local).ne(people.iter().map(|p| p.local)) {
@@ -1026,17 +1026,14 @@ impl Home {
             lobby.poll(|_, _| None);
         }
         let wants = c.frame(&mut self.input, room, dt, self.size);
+        let noise = &mut self.noise;
         for w in &wants {
             match *w {
                 Want::Back => {}
                 Want::Fullscreen => self.acts.push(Act::Fullscreen),
                 Want::Screenshot => self.acts.push(Act::Screenshot),
                 Want::Pointer(x, y) => self.acts.push(Act::Pointer(x, y)),
-                Want::Click => {
-                    if let Some(a) = &mut self.audio {
-                        a.gui_click();
-                    }
-                }
+                Want::Click => noise.iter_mut().for_each(|n| n.click()),
             }
         }
         let back = wants.contains(&Want::Back);
@@ -1125,7 +1122,7 @@ mod tests {
     use wusel_match::setup::Place;
 
     fn setup() -> Setup {
-        let place = |n| Place { tribe: None, guise: None, fixed: false, team: 0, color: n, computer: None, closed: false, at: None };
+        let place = |n| Place { tribe: None, guise: None, fixed: false, team: 0, color: n, computer: None, closed: false, at: None, temper: Default::default() };
         let mut s = Setup { places: (0..4).map(place).collect(), ..Setup::default() };
         for (machine, local, place) in [(0, 0, Some(1)), (0, 1, None), (1, 0, None), (1, 1, None), (0, 2, Some(3))] {
             s.people.push(Person { machine, local, name: format!("{machine}{local}"), device: Default::default(), place, ready: false });

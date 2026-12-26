@@ -151,7 +151,7 @@ impl Mark {
 
 /// What the application says, unless there is a better picture for it here.
 fn mark(i: &Item) -> Option<Mark> {
-    const OWN: [(&str, &str); 29] = [
+    const OWN: [(&str, &str); 31] = [
         ("editor", "hammer"),
         ("quit", "door"),
         ("leave", "door"),
@@ -159,9 +159,11 @@ fn mark(i: &Item) -> Option<Mark> {
         ("saves", "disk"),
         ("replays", "film"),
         ("library", "book"),
+        ("sources", "book"),
         ("honours", "cup"),
         ("ranked", "cup"),
         ("chains", "chain"),
+        ("to-chains", "chain"),
         ("extra", "heart"),
         ("credits", "people"),
         ("people", "people"),
@@ -418,8 +420,23 @@ impl Build<'_> {
         // a title of two lines, a window for the text, what is around them
         let left = high - 92.0 - 2.0 * self.finger.max(64.0) - 76.0;
         let roomy = left > if pic.is_some() { 150.0 } else { 0.0 };
-        let h = if roomy { (self.h * 0.26).min(280.0).min(left) } else { (high * 0.4).max(90.0) };
-        let pic = pic.map(|p| framed(p, 100.0, h).wide());
+        // of the map that somebody is making nothing is missing. It has what a few words leave;
+        // where there are more they are scrolled to, and it has all but its name
+        let made = matches!(self.page.part("main"), Some(Body::Options(_)));
+        let few = high - 96.0 - 38.0 * text.lines().count().max(1) as f32;
+        let h = match () {
+            _ if roomy => (self.h * 0.26).min(280.0).min(left),
+            _ if made && few > high * 0.5 => few.min(high * 0.62).max(90.0),
+            _ if made => (high - 96.0).max(90.0),
+            _ => (high * 0.4).max(90.0),
+        };
+        let pic = pic.map(|p| {
+            let mut n = framed(p, 100.0, h).wide();
+            if let (Kind::Picture { fit, .. }, true) = (&mut n.kind, made) {
+                *fit = Fit::Whole;
+            }
+            n
+        });
         let mut kids = vec![head(title).lines(2)];
         if !roomy {
             kids.splice(0..0, pic);

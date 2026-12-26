@@ -1,0 +1,133 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! From the first copy to the last file that is gone, in a home that is made up. (Windows has its
+//! own test with the real program: `.github/scripts/test-setup.ps1`.)
+#![cfg(target_os = "linux")]
+
+use std::cell::Cell;
+use std::fs;
+use std::path::{Path, PathBuf};
+use wusel_files::carry::{Plan, Watch};
+use wusel_formats::home;
+use wusel_setup::{Installed, Trouble, Wish, in_folder, install, installed, remove};
+
+fn all(folder: &Path) -> Vec<String> {
+    fn walk(folder: &Path, top: &Path, out: &mut Vec<String>) {
+        for e in fs::read_dir(folder).into_iter().flatten().flatten().map(|e| e.path()) {
+            if e.is_dir() { walk(&e, top, out) } else { out.push(e.strip_prefix(top).unwrap().display().to_string()) }
+        }
+    }
+    let mut out = Vec::new();
+    walk(folder, folder, &mut out);
+    out.sort();
+    out
+}
+
+fn put(file: PathBuf) {
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(file, b"text").unwrap();
+}
+
+/// (one test: all of it looks at the same variables)
+#[test]
+fn there_and_gone_again() {
+    let top = std::env::temp_dir().join(format!("wusel setup {}", std::process::id()));
+    _ = fs::remove_dir_all(&top);
+    let (anna, data) = (top.join("anna"), top.join("anna/.local/share/wusel-engine"));
+    fs::create_dir_all(&anna).unwrap();
+    // SAFETY: nothing else runs yet
+    unsafe {
+        std::env::set_var("HOME", &anna);
+        std::env::remove_var("XDG_DATA_HOME");
+        std::env::remove_var("WUSEL_HOME");
+    }
+    assert_eq!(home::usual(), data);
+    assert_eq!(installed(), None);
+
+    // into a folder of its own
+    let folder = in_folder(&anna.join("Spiele 100 %"));
+    assert_eq!(folder, anna.join("Spiele 100 %/Wusel Engine"));
+    let (told, once) = (Cell::new(0.0), Cell::new(true));
+    let tell = |part| once.set(once.get() && part >= told.replace(part));
+    let wish = Wish { folder: folder.clone(), portable: false, in_menu: true, on_desktop: false };
+    let program = install(&wish, "0.5.1", &tell).unwrap();
+    assert!(told.get() > 0.9 && once.get());
+    assert_eq!(program, folder.join("wusel-engine"));
+    let beside = ["LICENSE", "LICENSE-fonts", "NOTICE.md", "README.txt", "installed.json", "wusel-engine"];
+    assert_eq!(all(&folder), beside);
+    assert!(std::os::unix::fs::PermissionsExt::mode(&program.metadata().unwrap().permissions()) & 0o100 != 0);
+    let entries = [".local/share/applications/io.github.wusel_engine.desktop", ".local/share/icons/hicolor/256x256/apps/io.github.wusel_engine.png"];
+    assert_eq!(all(&anna).iter().filter(|f| f.starts_with(".local")).collect::<Vec<_>>(), entries.iter().collect::<Vec<_>>());
+    let there = installed().expect("the menu knows where");
+    assert_eq!((there.folder.as_path(), there.version.as_str(), there.in_menu), (folder.as_path(), "0.5.1", true));
+
+    // a newer one over it, without the entry
+    assert_eq!(in_folder(&folder), folder, "it is the one already");
+    install(&Wish { in_menu: false, ..wish.clone() }, "0.5.2", &|_| {}).unwrap();
+    assert_eq!(all(&folder), beside);
+    assert_eq!(all(&anna.join(".local")), [""; 0]);
+    assert_eq!(installed(), None, "nothing tells about it");
+    install(&wish, "0.5.2", &|_| {}).unwrap();
+
+    // what an update brought, what is the player's, what can be made again
+    wusel_setup::note_files(&folder, &["wusel-tool".into(), "extra/new.txt".into(), "README.txt".into()]);
+    for f in ["wusel-tool", "extra/new.txt", "wusel-engine.old", "wusel-engine.1.old", "games/s4/map.map"] {
+        put(folder.join(f));
+    }
+    for f in ["settings.cfg", "saves/a.s4ms", "cache/looks/x", "running/1", "releases/0.4.1/program/x", "releases/0.4.1/release.json", "releases/0.4.2/program/x", "releases/0.4.2/home/saves/b"] {
+        put(data.join(f));
+    }
+    let there = installed().unwrap();
+    let home::Lock::Ours(playing) = home::lock(&data.join("running/1")) else { panic!("not locked") };
+    assert!(matches!(remove(&there, &data, false), Err(Trouble::Running)));
+    assert!(program.is_file() && data.join("cache/looks/x").is_file(), "nothing is gone while somebody plays");
+    drop(playing);
+    assert!(!remove(&there, &data, false).unwrap());
+    assert_eq!(all(&folder), ["games/s4/map.map"], "the player's own stays");
+    assert_eq!(all(&data), ["releases/0.4.2/home/saves/b", "saves/a.s4ms", "settings.cfg"]);
+    assert_eq!(installed(), None);
+
+    // with everything; but never a folder that has another name
+    install(&wish, "0.5.2", &|_| {}).unwrap();
+    remove(&installed().unwrap(), &anna, true).unwrap();
+    assert!(anna.is_dir());
+
+    // copies of games are ours: they stay with the savegames and go with everything. What
+    // somebody has put beside them does not.
+    let original = anna.join("GOG Games/Siedler");
+    put(original.join("Gfx/1.gfx"));
+    let plan = Plan::new(&original, &["Gfx".into()]);
+    for (copies, all_of_it) in [(folder.join("games"), false), (folder.join("games"), true), (data.join("games"), true)] {
+        install(&wish, "0.5.2", &|_| {}).unwrap();
+        let copy = copies.join("The Settlers IV");
+        if !copy.exists() {
+            plan.carry(&copies, "IV", &copy, &Watch::default()).unwrap();
+        }
+        put(copies.join("unfinished/III/a"));
+        put(copies.join("mine/map.map"));
+        remove(&installed().unwrap(), &data, all_of_it).unwrap();
+        assert_eq!(copy.exists(), !all_of_it, "{}", copy.display());
+        assert!(!copies.join("unfinished").exists() && copies.join("mine/map.map").is_file());
+        assert_eq!(data.join("settings.cfg").exists(), !all_of_it);
+    }
+    fs::remove_dir_all(data.join("games")).unwrap();
+    assert!(original.join("Gfx/1.gfx").is_file());
+
+    install(&wish, "0.5.2", &|_| {}).unwrap();
+    remove(&installed().unwrap(), &data, true).unwrap();
+    assert!(!data.exists());
+
+    // everything in one folder
+    let stick = top.join("stick");
+    fs::create_dir_all(&stick).unwrap();
+    let portable = Wish { folder: in_folder(&stick), portable: true, in_menu: true, on_desktop: true };
+    assert_eq!(portable.folder, stick, "an empty one is taken as it is");
+    install(&portable, "0.5.2", &|_| {}).unwrap();
+    assert!(stick.join("portable").is_dir() && Installed::read(&stick).is_none());
+    assert_eq!(all(&stick).len(), 5);
+    assert_eq!(all(&anna.join(".local")), [""; 0], "and nothing elsewhere");
+
+    // where nothing can be written
+    assert!(matches!(install(&Wish { folder: "/proc/wusel".into(), ..portable }, "0.5.2", &|_| {}), Err(Trouble::Closed(..))));
+    fs::remove_dir_all(&top).unwrap();
+}

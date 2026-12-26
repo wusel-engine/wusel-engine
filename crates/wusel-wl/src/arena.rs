@@ -4,6 +4,7 @@
 //! old one simply finds nothing. Ids sort by age.
 
 use serde::{Deserialize, Serialize};
+use wusel_threads::pieces::Pieces;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct Id {
@@ -35,19 +36,19 @@ impl std::fmt::Debug for Id {
 
 #[derive(Clone)]
 pub struct Arena<T> {
-    slots: Vec<Option<(u32, T)>>,
+    slots: Pieces<Option<(u32, T)>, 32>,
     free: Vec<u32>,
     last: u32,
 }
-wusel_layout::nameless!(Arena { slots, free, last });
+wusel_layout::nameless!(Arena: Clone { slots, free, last });
 
 impl<T> Default for Arena<T> {
     fn default() -> Self {
-        Self { slots: Vec::new(), free: Vec::new(), last: 0 }
+        Self { slots: Pieces::default(), free: Vec::new(), last: 0 }
     }
 }
 
-impl<T> Arena<T> {
+impl<T: Clone> Arena<T> {
     pub fn add(&mut self, thing: T) -> Id {
         self.last += 1;
         let slot = self.free.pop().unwrap_or_else(|| {
@@ -61,7 +62,7 @@ impl<T> Arena<T> {
     pub fn remove(&mut self, id: Id) -> Option<T> {
         self.get(id)?;
         self.free.push(id.slot);
-        self.slots[id.slot as usize].take().map(|(_, thing)| thing)
+        self.slots.get_mut(id.slot as usize)?.take().map(|(_, thing)| thing)
     }
 
     pub fn get(&self, id: Id) -> Option<&T> {

@@ -416,7 +416,9 @@ pub fn entry_h(e: &Entry, w: f32, room: &Room) -> f32 {
         };
         return if need + all <= (w - 36.0) * SURE { t } else { t.max(84.0) };
     }
-    t + 58.0 + if e.changed { 46.0 } else { 0.0 }
+    // (a long name takes two lines there, too)
+    let more = if wide(&e.name, 28.0) * 1.03 > (w - 36.0) * SURE { 36.0 } else { 0.0 };
+    t + 58.0 + more + if e.changed { 46.0 } else { 0.0 }
 }
 
 /// Something with dark letters, on a dark leaf.
@@ -559,7 +561,8 @@ pub fn door(slot: &str, b: &Body, w: f32) -> Node {
         Body::Explain(_) | Body::Own(_) => (Sign::Star, String::new()),
     };
     let mut kids = vec![sign(s, 28.0)];
-    if !name.is_empty() {
+    // (in the smallest place the sign has to do)
+    if !name.is_empty() && w > 160.0 {
         kids.push(label(&short(&name, 28.0, w - 116.0, 1)).wide());
     }
     kids.push(sign(Sign::Down, 22.0));

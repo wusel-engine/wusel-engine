@@ -44,6 +44,7 @@ pub fn view(list: &FriendList, rooms: &[RoomInfo], code: Option<String>, game: &
                 in_this_game,
                 other_game: f.game.clone().filter(|g| f.online && g != game),
                 room,
+                since: f.account_created,
             }
         })
         .collect();
@@ -55,6 +56,7 @@ pub fn view(list: &FriendList, rooms: &[RoomInfo], code: Option<String>, game: &
         incoming: list.incoming.iter().map(|r| (r.id, full(&r.username, &r.server))).collect(),
         outgoing: list.outgoing.iter().map(|r| (r.id, full(&r.username, &r.server))).collect(),
         code,
+        since: list.incoming.iter().map(|r| (full(&r.username, &r.server), r.account_created)).collect(),
     }
 }
 
@@ -110,16 +112,17 @@ mod tests {
     #[test]
     fn friends_and_their_rooms() {
         crate::test_platform();
-        let f = |n: &str, online: bool, game: Option<&str>| FriendInfo {
+        let f = |n: &str, online: bool, game: Option<&str>, account_created| FriendInfo {
             username: n.into(),
             server: None,
             since: 0,
+            account_created,
             online,
             game: game.map(String::from),
         };
         let list = FriendList {
-            friends: vec![f("zoe", false, None), f("ann", true, Some("wusel-engine")), f("bob", true, Some("tetrinet")), f("cid", true, Some("wusel-engine"))],
-            incoming: vec![FriendRequestInfo { id: 7, username: "dan".into(), server: None, created: 0 }],
+            friends: vec![f("zoe", false, None, 1), f("ann", true, Some("wusel-engine"), 2), f("bob", true, Some("tetrinet"), 0), f("cid", true, Some("wusel-engine"), 4)],
+            incoming: vec![FriendRequestInfo { id: 7, username: "dan".into(), server: None, created: 0, account_created: 7 }],
             outgoing: vec![],
             blocks: vec![],
             appear_offline: false,
@@ -129,6 +132,8 @@ mod tests {
             room("r2", "ann", &["ann"], Visibility::Unlisted),
         ];
         let v = view(&list, &rooms, Some("ABCD2345".into()), "wusel-engine");
+        assert_eq!(v.friends.iter().map(|f| f.since).collect::<Vec<_>>(), [4, 2, 0, 1]);
+        assert_eq!(v.since, [("dan".to_string(), 7)].into());
         let names: Vec<&str> = v.friends.iter().map(|f| f.name.as_str()).collect();
         assert_eq!(names, ["cid", "ann", "bob", "zoe"]);
         assert_eq!(v.friends[0].room.as_ref().map(|r| r.id.as_str()), Some("r1"));

@@ -57,6 +57,22 @@ pub fn check(game: Game, points: u64, players: u64) -> Result<()> {
     }
 }
 
+/// The same for a new map, or one that gets another size: those the originals knew are never refused.
+pub fn check_new(game: Game, (w, h): (u16, u16)) -> Result<()> {
+    if w.max(h) <= usual_side(game) { Ok(()) } else { check(game, u64::from(w) * u64::from(h), 0) }
+}
+
+/// The longest side of a map the originals and their editors knew.
+pub fn usual_side(game: Game) -> u16 {
+    if game.has_triangles() { 512 } else { 1024 }
+}
+
+/// The longest side offered for new maps. A match on a square map as large as that takes a few GB
+/// ([`of_match`]), which a computer of today has. ([`crate::repeat`] makes larger ones yet.)
+pub fn longest_side(game: Game) -> u16 {
+    usual_side(game) * 4
+}
+
 /// `5.1`, from MB.
 pub fn gigabytes(mb: u32) -> String {
     let tenths = (u64::from(mb) * 10).div_ceil(1024);

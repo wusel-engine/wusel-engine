@@ -1,0 +1,34 @@
+WUSEL-TOOL
+Looks into the files of The Settlers IV and takes pictures, sounds and texts
+out of them: for people who make maps, or who are curious. Nobody needs it to
+play. It belongs to Wusel Engine.
+
+(Deutsch: weiter unten)
+
+It has no window. Open a terminal in this folder and type
+
+    wusel-tool                      all it can do
+    wusel-tool data                 which copy of the game it has found
+    wusel-tool map-info <file>      what is in a map or savegame
+    wusel-tool map-check <folder>   whether all maps in a folder can be read
+    wusel-tool gfx-sheet 5          the pictures of a file, on one sheet
+
+(Windows: .\wusel-tool, Linux: ./wusel-tool.) Your game is only read. What you
+take out of it belongs to its makers: it is for you, please do not pass it on.
+
+Help: https://github.com/wusel-engine/wusel-engine/wiki
+
+
+======================================================================
+
+
+Schaut in die Dateien von Die Siedler IV und holt Bilder, Klänge und Texte
+heraus: für alle, die Karten bauen oder neugierig sind. Zum Spielen braucht es
+niemand. Es gehört zu Wusel Engine.
+
+Es hat kein Fenster. Öffne ein Terminal in diesem Ordner und gib eine der
+Zeilen von oben ein. (Windows: .\wusel-tool, Linux: ./wusel-tool.) Dein Spiel
+wird nur gelesen. Was du herausholst, gehört seinen Herstellern: Es ist für
+dich, bitte gib es nicht weiter.
+
+Hilfe: https://github.com/wusel-engine/wusel-engine/wiki

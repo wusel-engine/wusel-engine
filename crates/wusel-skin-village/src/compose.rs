@@ -4,7 +4,11 @@
 //! what is told lies on paper beside it. A page nobody has thought of yet is
 //! laid out by the same rules.
 
-use crate::{measure::*, pieces::*, rooms::LOW, rooms::cover};
+use crate::{
+    measure::*,
+    pieces::*,
+    rooms::{END, LOW, cover},
+};
 use std::rc::Rc;
 use wusel_input::action::Action;
 use wusel_ui::{node::*, page::*, screen::Room, skin, theme::Plate};
@@ -35,6 +39,8 @@ pub struct Stand {
     pub low: f32,
 }
 
+/// All boards together are never wider.
+const WIDEST: f32 = 2200.0;
 /// Between two boards.
 const GAP: f32 = 26.0;
 /// Above and below what is on a board.
@@ -63,11 +69,11 @@ impl Stand {
             (16.0, 16.0, t + 18.0, 16.0)
         } else if rack {
             let left = (room.w * 0.27).clamp(470.0, 560.0);
-            // on very wide windows the land outside is seen: the boards end in the room
-            let end = cover(room).point((1925.0, 0.0)).0;
-            (left, (room.w - end).max(36.0), of_1080(room, BEAM.1) + 18.0, 40.0)
+            // (nobody reads lines from one end of a very wide window to the other)
+            let rest = (room.w - left - 36.0 - WIDEST).max(0.0) / 2.0;
+            (left + rest, 36.0 + rest, of_1080(room, BEAM.1) + 18.0, 40.0)
         } else {
-            let x = 36.0 + (room.w - 1600.0).max(0.0) * 0.31;
+            let x = 36.0 + (room.w.min(1920.0) - 1600.0).max(0.0) * 0.31 + (room.w - 1920.0).max(0.0) * 0.1;
             (x, x, t.max(66.0) + 28.0, if room.h < 800.0 { 16.0 } else { 36.0 })
         };
         let (w, h) = (room.w - left - right, room.h - top - bottom);
@@ -272,9 +278,12 @@ impl<'a> Maker<'a> {
         self.stand.rack && !self.stand.side && (self.drawer() || self.tabs().is_none_or(|(_, k)| self.racked(k))) && names + w + 6.0 + self.bolts() < self.room.w
     }
 
-    /// From the bolts of the beam to the right edge. (In a very wide window the landscape goes on beyond them.)
+    /// From the bolts of the beam to the right edge. (In a wide window it goes on beyond them and
+    /// their like on the other side of the wall: they are in nobody's way there.)
     fn bolts(&self) -> f32 {
-        (self.room.w - cover(self.room).point((1836.0, 0.0)).0).max(84.0)
+        let c = cover(self.room);
+        let past = self.room.w - c.point((1836.0, 0.0)).0;
+        if past > 2.0 * (END - 1836.0) * c.k + 60.0 { 84.0 } else { past.max(84.0) }
     }
 
     /// Words at the right end of the beam, light on the dark wood.
@@ -439,6 +448,9 @@ impl<'a> Maker<'a> {
         let beside = n > 0 && n <= 2 && names < room;
         let first_w = if beside { room - rest.iter().map(|i| Self::need(i) * room / names).sum::<f32>() } else { w };
         let high = t.max(84.0).max(plank_h(first, first_w));
+        // (those beside it have something to say below their names, too)
+        let others = rest.iter().filter(|i| beside && !i.note.is_empty()).map(|i| plank_h(i, Self::need(i) * room / names));
+        let high = others.fold(high, f32::max);
         let first = plank(first, first_w).height(Len::Units(high));
         if n == 0 {
             return (first.wide(), high);
@@ -552,6 +564,8 @@ impl<'a> Maker<'a> {
         let settings = has(&|p| p.slot == "main" && matches!(p.body, Body::Options(_)));
         let own = has(&|p| matches!(p.body, Body::Own(_)));
         let told = has(&|p| p.slot == "story");
+        // a map that is seen while somebody turns its settings stays in sight
+        let pictured = settings && has(&|p| p.slot == "story" && matches!(p.body, Body::Story { pic: Some(_), .. }));
         let act_less = self.act().is_none();
         // what is told is told on the right, unless something large is there
         let story_right = !(table || settings || own);
@@ -563,6 +577,8 @@ impl<'a> Maker<'a> {
         let few = |x: &People| &*self.page.kind == "people" && x.rows.iter().filter(|r| r.who != Who::Free).count() <= 4;
         let broad = parts.iter().any(|p| matches!(&p.body, Body::People(x) if table_w(x, right_w) > right_w || few(x) && !all_columns(x, right_w)));
         let one_board = !s.spread || alone || broad;
+        // a large window shows the rules of a match, too
+        let open = table && !one_board && self.room.w >= skin::TELLS;
         let list_left = (told && story_right) || settings || table;
         // everybody on a large board, and what to do beside it
         let crowd = !one_board && s.rack && &*self.page.kind == "people";
@@ -581,6 +597,9 @@ impl<'a> Maker<'a> {
         } else if table {
             // (a long name of a computer player on one line)
             if s.rack { 0.315 } else { 0.36 }
+        } else if &*self.page.kind == "news" {
+            // (a number and a day need little room, what is told about them needs much)
+            (500.0 / s.w).clamp(0.3, 0.5)
         } else {
             0.5
         };
@@ -601,6 +620,8 @@ impl<'a> Maker<'a> {
             Body::Items(l) => l.items.is_empty() || p.slot == "bar" || self.act().is_some_and(|a| a.0 == p.slot),
             _ => false,
         });
+        // (the numbers of the games are short: all of them in one row, and more room for a picture)
+        let games = |p: &Part, k: &Pick| p.slot == "game" && pick_w(k, self.room).0 <= s.inner(wl);
         let below = if one_board || table { None } else { self.below(s.inner(wl)) };
         // on paper, which has no frame, they need no distance from it
         let words = Rc::new(std::cell::Cell::new(WORDS));
@@ -633,14 +654,14 @@ impl<'a> Maker<'a> {
             let piece = |node: Node, least, grows, rank| Piece { slot: p.slot, body: Some(&p.body), make: Box::new(|_| node), least, grows, most: f32::MAX, rank };
             match &p.body {
                 Body::Pick(k) if k.tabs && shown && self.tabs().is_some_and(|t| t.0 == p.slot) => {}
-                Body::Pick(k) if k.tabs && s.spread && !s.side && (k.names.len() > 3 || drawer) && !lists => {
+                Body::Pick(k) if k.tabs && s.spread && !s.side && (k.names.len() > 3 && !games(p, k) || drawer) && !lists => {
                     // many parts: signs under each other
                     let n = k.names.len() as f32;
                     let high = if drawer { self.contents_line(n) } else { s.t.min(58.0).max(self.room.finger) };
                     let signs: Vec<Node> = skin::pick_items(k, |_, n| row(vec![label(n).wide()])).into_iter().map(|n| n.height(Len::Units(high))).collect();
                     let all = n * (if drawer { high } else { s.t } + 7.0) + 24.0;
                     // a contents page with a few lines is as long as these
-                    let (least, grows) = if drawer && n < 6.0 { (all, 0.0) } else { ((n * (s.t + 1.0) + 16.0).min(4.5 * s.t), 3.0) };
+                    let (least, grows) = if drawer && n < 6.0 { (all, 0.0) } else { ((n * (s.t + 1.0) + 16.0).min(if pictured { 3.0 } else { 4.5 } * s.t), 3.0) };
                     left.push(piece(scroll(p.slot, column(signs).gap(7.0).pad(9.0, 8.0)), least, grows, 1).most(all));
                 }
                 Body::Pick(k) if drawer && pick_w(k, self.room).1 <= s.inner(wr) => tools.push((pick_w(k, self.room).1, tool(k))),
@@ -690,7 +711,9 @@ impl<'a> Maker<'a> {
                 Body::Options(o) if p.slot == "main" => {
                     let w = s.inner(if one_board { s.w } else { wr });
                     let all = o.iter().map(|e| entry_h(e, w, self.room) + 10.0).sum::<f32>() + 24.0;
-                    right.push(piece(skin::options_list(o, self.room), low(4.0), 5.0, 0).most(all));
+                    // (what they do may take more than one line)
+                    let all = if skin::tells(o, self.room, w) { all * 1.25 } else { all };
+                    right.push(piece(skin::options_list(o, self.room, w), low(4.0), 5.0, 0).most(all));
                 }
                 Body::Options(o) => {
                     // a few conditions: each is a line of its own
@@ -698,6 +721,12 @@ impl<'a> Maker<'a> {
                     let to_right = table || (p.slot == "rules" && !one_board && below.is_none());
                     let w = s.inner(if one_board { s.w } else if to_right { wr } else { wl });
                     let h = o.iter().map(|e| entry_h(e, w, self.room) + gap).sum::<f32>() - gap + if below.is_some() { uneven(o.len()) } else { 0.0 };
+                    if open {
+                        // as many of them as there is room for below the places
+                        let n = scroll(id(p.slot).at(1), column(skin::entries(o, self.room, w)).gap(gap));
+                        right.push(piece(n, h.min(s.h * 0.3), 3.0, 6).most(h * 1.4));
+                        continue;
+                    }
                     let n = column(o.iter().map(skin::entry).collect()).gap(gap);
                     let to = if to_right { &mut right } else { &mut left };
                     to.push(piece(n, h, 0.0, 6));
@@ -746,7 +775,10 @@ impl<'a> Maker<'a> {
                 Body::Items(l) if !buttons(l) => {
                     let w = if list_left { s.inner(wl) } else { iw };
                     let shelved = has_pictures(l) && w > 520.0 && s.h > 420.0;
-                    let least = if shelved { 230.0f32.min(s.h * 0.42) } else { low(2.5) };
+                    // (in a large window what narrows the list down waits behind its button rather than leave little of it)
+                    let much = self.room.w >= skin::TELLS && has(&|p| p.slot == "filter");
+                    let (cards, few) = if much { (460.0f32, 6.0) } else { (230.0, 2.5) };
+                    let least = if shelved { cards.min(s.h * 0.42) } else { low(few) };
                     let n = if shelved { shelf(l, w, told, self.room.finger) } else { lines(l, w, self.room.finger) };
                     // a list and what belongs to the chosen one: the list can be opened
                     let rank = if tiny && p.slot == "list" && has(&|p| p.slot == "main") { 1 } else { 0 };

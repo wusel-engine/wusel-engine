@@ -38,6 +38,16 @@ pub fn path_for(name: &str) -> std::path::PathBuf {
     crate::paths::saves_dir().join(format!("{clean}.{EXT}"))
 }
 
+/// The name of a savegame that is written over again and again: two running programs with the
+/// same folder keep theirs apart.
+pub fn slot(name: &str) -> String {
+    slot_of(name, wusel_formats::home::instance())
+}
+
+fn slot_of(name: &str, instance: usize) -> String {
+    if instance == 1 { name.into() } else { format!("{name} {instance}") }
+}
+
 /// The longest name the games' own windows take.
 const NAME_LENGTH: usize = 40;
 
@@ -118,6 +128,10 @@ pub struct Desk {
     pub memory: Vec<(u8, String)>,
     /// Campaign and mission, if the match is one.
     pub mission: Option<(String, String)>,
+    /// It goes on from a replay ([`crate::session::Session::is_again`]).
+    pub again: bool,
+    /// The curves of Settlers IV's statistics (`ui::history`); empty: not known.
+    pub curves: Vec<u8>,
 }
 
 /// The beginning of a match's savegame, for lists: read without the rest, and
@@ -136,6 +150,10 @@ pub struct Head {
     pub people: Vec<(u8, String)>,
     /// Campaign and mission, if the match is one.
     pub mission: Option<(String, String)>,
+    /// Somebody cheated in the match.
+    pub cheated: bool,
+    /// It goes on from a replay.
+    pub again: bool,
 }
 
 impl Head {
@@ -218,6 +236,7 @@ pub fn save(path: &Path, m: &Match, crew: &[u8], texture_set: u32) -> Result<()>
 pub fn save_with(path: &Path, m: &Match, crew: &[u8], texture_set: u32, desk: &Desk) -> Result<()> {
     wusel_files::replace(path, &bytes_of(m, crew, texture_set, desk)?)?;
     WRITTEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    crate::report::crashed::saved(path.to_path_buf());
     Ok(())
 }
 
@@ -270,11 +289,12 @@ fn save_match(m: &Match, crew: &[u8], texture_set: u32, desk: &Desk) -> Result<V
     let games = m.games();
     let with = games[1..].to_vec();
     let (map, people) = (desk.map.clone(), desk.people.clone());
-    let head = Head { game: Some(games[0]), map, seconds, with, texture_set, people, mission: desk.mission.clone() };
+    let (mission, cheated) = (desk.mission.clone(), m.cheats().used());
+    let head = Head { game: Some(games[0]), map, seconds, with, texture_set, people, mission, again: desk.again, cheated };
     let head = serde_json::to_vec(&head)?;
     out.extend_from_slice(&(head.len() as u32).to_le_bytes());
     out.extend_from_slice(&head);
-    out.extend_from_slice(&wusel_net::msg::compress(&bincode::serialize(&(m.to_bytes(), crew, &desk.memory))?));
+    out.extend_from_slice(&wusel_net::msg::compress(&bincode::serialize(&(m.to_bytes(), crew, &desk.memory, &desk.curves))?));
     seal(&mut out);
     Ok(out)
 }
@@ -299,6 +319,32 @@ fn head_of(d: &[u8]) -> Option<(Head, String, usize)> {
 /// Longer than any [`Head`].
 const HEAD: u64 = 8 << 10;
 
+/// A savegame of a match of Settlers IV.
+#[derive(Clone, Debug)]
+pub struct SaveEntry {
+    pub path: std::path::PathBuf,
+    pub name: String,
+    pub date: String,
+    pub modified: std::time::SystemTime,
+}
+
+/// Those in the player's folder, the newest first.
+pub fn list_s4() -> Vec<SaveEntry> {
+    let files = std::fs::read_dir(crate::paths::saves_dir()).into_iter().flatten().flatten().map(|e| e.path());
+    let entry = |path: std::path::PathBuf| {
+        let modified = std::fs::metadata(&path).and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
+        SaveEntry { name: display_name(&path), date: format_time(modified), path, modified }
+    };
+    let mut all: Vec<SaveEntry> = files.filter(|p| p.extension().is_some_and(|x| x == "s4save")).map(entry).collect();
+    all.sort_by_key(|s| std::cmp::Reverse(s.modified));
+    all
+}
+
+/// "YYYY-MM-DD HH:MM", as the clock of the player shows it.
+fn format_time(t: std::time::SystemTime) -> String {
+    crate::dates::moment(t.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()) as i64)
+}
+
 /// The savegames of Settlers II and III matches: file, what it says about
 /// itself, date. The newest first.
 pub fn list_matches() -> Vec<(std::path::PathBuf, Head, String)> {
@@ -313,19 +359,47 @@ pub fn list_matches() -> Vec<(std::path::PathBuf, Head, String)> {
         })
         .collect();
     found.sort_by(|a, b| b.0.cmp(&a.0));
-    found.into_iter().map(|(when, p, head)| (p, head, crate::spmenu::format_time(when))).collect()
+    found.into_iter().map(|(when, p, head)| (p, head, format_time(when))).collect()
 }
 
 fn load_match(d: &[u8], book: &Rulebook) -> Result<Loaded> {
     let d = unseal(d)?;
     let (head, version, at) = head_of(d).context("savegame is cut short (an incomplete copy?)")?;
     let state = wusel_net::msg::decompress(&d[at..]).context("savegame is damaged")?;
-    let (state, crew, memory): (Vec<u8>, Vec<u8>, Vec<(u8, String)>) =
-        bincode::deserialize(&state).context("savegame is damaged")?;
-    let game = Match::from_bytes(&state, book)
+    let mut state = &state[..];
+    let (body, crew, memory): (Vec<u8>, Vec<u8>, Vec<(u8, String)>) =
+        bincode::deserialize_from(&mut state).context("savegame is damaged")?;
+    // (up to 0.5.2534 it ended here)
+    let curves = bincode::deserialize_from(&mut state).unwrap_or_default();
+    let game = Match::from_bytes(&body, book)
         .map_err(|e| anyhow::anyhow!("{e} (written by version {version})"))?;
-    let desk = Desk { map: head.map, people: head.people, memory, mission: head.mission };
+    let desk = Desk { map: head.map, people: head.people, memory, mission: head.mission, again: head.again, curves };
     Ok(Loaded { game, crew: Crew::from_bytes(&crew), texture_set: head.texture_set, desk })
+}
+
+/// What a savegame says about itself, without reading the rest.
+fn head_at(path: &Path) -> Option<Head> {
+    let mut first = Vec::new();
+    std::io::Read::read_to_end(&mut std::io::Read::take(std::fs::File::open(path).ok()?, HEAD), &mut first).ok()?;
+    head_of(&first).map(|h| h.0).or_else(|| head_of_s4(path))
+}
+
+/// So many seconds of a match are lost without a question.
+const SHORT: u64 = 60;
+
+/// Before a key puts a savegame in place of a match: the question, what is loaded and lost, and
+/// which keys answer. `None`: nothing worth asking for is lost. `saved`: the second of the match
+/// at which it was last saved or loaded.
+pub fn question(path: &Path, m: &Match, saved: u64) -> Option<[String; 3]> {
+    let lost = m.seconds().saturating_sub(saved);
+    let written = std::fs::metadata(path).and_then(|m| m.modified()).ok()?;
+    if lost <= SHORT {
+        return None;
+    }
+    let date = crate::dates::moment(written.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64));
+    let name = head_at(path).map(|h| h.map).filter(|n| !n.is_empty()).unwrap_or_else(|| display_name(path));
+    let about = tr!("game-load-about", name = name.as_str(), date = date.as_str(), minutes = lost.div_ceil(60) as i64);
+    Some([tr!("game-load-ask"), about, tr!("game-load-keys")])
 }
 
 /// Another name for a savegame; it stays in its folder.
@@ -363,8 +437,8 @@ fn save_s4(m: &Match, crew: &[u8], texture_set: u32, desk: &Desk) -> Result<Vec<
     // show, at the end, where earlier versions do not look
     let seconds = (m.tick() as u64 * m.tick_ms() as u64 / 1000) as u32;
     let (map, mission) = (desk.map.clone(), desk.mission.clone());
-    let head = Head { game: Some(GameId::S4), map, seconds, texture_set, mission, ..Head::default() };
-    let players = bincode::serialize(&(m.extras(), crew, serde_json::to_vec(&head)?))?;
+    let head = Head { game: Some(GameId::S4), map, seconds, texture_set, mission, again: desk.again, cheated: m.cheats().used(), ..Head::default() };
+    let players = bincode::serialize(&(m.extras(), crew, serde_json::to_vec(&head)?, &desk.curves))?;
     out.extend_from_slice(&(players.len() as u32).to_le_bytes());
     out.extend_from_slice(&players);
     out.extend_from_slice(&body);
@@ -403,11 +477,13 @@ pub fn head_of_s4(path: &Path) -> Option<Head> {
     None
 }
 
-/// The additions to the match, the memory of its computer players, and what the lists show.
-fn players_of(mut block: &[u8]) -> bincode::Result<(Vec<u8>, Vec<u8>, Head)> {
+/// The additions to the match, the memory of its computer players, what the lists show, and the
+/// curves of the statistics (since 0.5.2535).
+fn players_of(mut block: &[u8]) -> bincode::Result<(Vec<u8>, Vec<u8>, Head, Vec<u8>)> {
     let (extras, crew) = bincode::deserialize_from(&mut block)?;
     let head = bincode::deserialize_from::<_, Vec<u8>>(&mut block).ok();
-    Ok((extras, crew, head.and_then(|h| serde_json::from_slice(&h).ok()).unwrap_or_default()))
+    let curves = bincode::deserialize_from(&mut block).unwrap_or_default();
+    Ok((extras, crew, head.and_then(|h| serde_json::from_slice(&h).ok()).unwrap_or_default(), curves))
 }
 
 fn load_s4(d: &[u8], path: &Path, rules: Arc<Rules>) -> Result<Loaded> {
@@ -459,10 +535,10 @@ fn load_s4(d: &[u8], path: &Path, rules: Arc<Rules>) -> Result<Loaded> {
     game.script_loaded_from_save();
     let mut game = Match::from(game);
     let (mut crew, mut desk) = (Crew::default(), Desk::default());
-    if let Some((extras, remembered, head)) = players {
+    if let Some((extras, remembered, head, curves)) = players {
         game.set_extras(&extras).map_err(anyhow::Error::msg)?;
         crew = Crew::from_bytes(&remembered);
-        (desk.map, desk.mission) = (head.map, head.mission);
+        (desk.map, desk.mission, desk.again, desk.curves) = (head.map, head.mission, head.again, curves);
     }
     // (only now it has the numbers that were changed for this match)
     if game.s4().is_some_and(|g| g.rules().hash != hash) {
@@ -719,7 +795,7 @@ mod tests {
         }
         let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../out/test-saves");
         let path = dir.join("roundtrip.s4save");
-        let written = Desk { map: "The Bay".into(), mission: Some(("a".into(), "b".into())), ..Desk::default() };
+        let written = Desk { map: "The Bay".into(), mission: Some(("a".into(), "b".into())), curves: vec![1, 2, 3], ..Desk::default() };
         let memory = Crew::default().to_bytes();
         save_with(&path, &g, &memory, 2, &written).unwrap();
         let Loaded { game: mut h, texture_set, desk, .. } = load(&path, rules.clone()).unwrap();
@@ -763,11 +839,13 @@ mod tests {
         let mut setup = Setup::for_map(&map, "Test", "", vec![GameId::S2]).unwrap();
         setup.apply(0, wusel_match::setup::Wish::Join { local: 0, name: "Ann".into(), device: Default::default() });
         let mut m = setup.begin(&map, None, &Rulebook::default(), 5).unwrap();
-        for _ in 0..200 {
+        m.play_alone(true);
+        m.step(&[(1, wusel_match::Order::Cheat(wusel_match::cheats::Trick::Look))]);
+        for _ in 1..200 {
             m.step(&[]);
         }
         let people = vec![(1, "Ann".to_owned())];
-        let desk = Desk { map: "Test".into(), people: people.clone(), memory: vec![(1, "a letter\n".into())], mission: Some(("a".into(), "b".into())) };
+        let desk = Desk { map: "Test".into(), people: people.clone(), memory: vec![(1, "a letter\n".into())], mission: Some(("a".into(), "b".into())), again: true, curves: vec![7; 9] };
         let path = std::env::temp_dir().join(format!("wusel-{}-test.wsave", std::process::id()));
         save_with(&path, &m, &Crew::default().to_bytes(), 0, &desk).unwrap();
         let data = std::fs::read(&path).unwrap();
@@ -779,7 +857,7 @@ mod tests {
         assert_eq!(back.game.scenery().landscape(), m.scenery().landscape());
         assert_eq!(back.people(), people);
         assert_eq!((back.game.state_hash(), &back.desk), (m.state_hash(), &desk));
-        let head = Head { game: Some(GameId::S2), map: "Test".into(), seconds: 10, people, mission: desk.mission, ..Default::default() };
+        let head = Head { game: Some(GameId::S2), map: "Test".into(), seconds: 10, people, mission: desk.mission, cheated: true, again: desk.again, ..Default::default() };
         let (found, _, start) = head_of(&data).unwrap();
         assert_eq!(found, head);
         // cut short anywhere in the head: an error, no panic

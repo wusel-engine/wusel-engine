@@ -48,7 +48,7 @@ impl Menu {
         Party {
             id: self.id("people"),
             here: w.people.iter().map(guest).collect(),
-            places: w.can.people.max(1),
+            places: if self.invites() { w.can.people.max(1) } else { w.people.len().max(1) },
             join: self.t("people-add").into(),
             press: self.t("press-to-join").into(),
             count: self.afar_count(&afar).into(),
@@ -62,6 +62,17 @@ impl Menu {
             .into(),
             afar,
         }
+    }
+
+    /// Is there a free place on the start page for somebody else at this screen? Without it they press a
+    /// button all the same, or are asked before a match.
+    fn invites(&self) -> bool {
+        self.world.options.iter().find(|o| o.key == "split_screen").is_none_or(|o| self.option_value(o) != 0)
+    }
+
+    /// Has somebody asked for a free place on the start page?
+    pub(super) fn keeps_places(&self) -> bool {
+        self.world.can.people > 1 && self.world.options.iter().any(|o| o.key == "split_screen" && self.option_value(o) != 0)
     }
 
     /// The other machines of the room, and who is at them.
@@ -113,7 +124,8 @@ impl Menu {
             Stand::Lost => self.t("stand-lost"),
         };
         let told: Vec<&str> = h.people.iter().map(|p| &**p).chain([&*stand]).filter(|t| !t.is_empty()).collect();
-        let name = Cell::Press { id: h.id, name: h.label().into(), help: told.join(", ").into() };
+        let since = self.world.lobby.since.iter().find(|s| s.0 == number).map_or("", |s| s.1.as_str());
+        let name = Cell::Press { id: h.id, name: self.known_since(&h.label(), since).into(), help: told.join(", ").into() };
         let stands = if stand.is_empty() { Cell::Empty } else { Cell::Note(stand.into()) };
         let note = |t: String| if t.is_empty() { Cell::Empty } else { Cell::Note(t.into()) };
         // tribe, colour and team of somebody

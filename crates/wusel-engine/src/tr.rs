@@ -48,6 +48,12 @@ pub struct Catalogs {
     active: String,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The language of this thread instead of the one of the settings.
+    pub static SPOKEN: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
+}
+
 impl Catalogs {
     pub fn new(active: &str) -> Catalogs {
         Catalogs { bundles: BTreeMap::new(), active: active.to_string() }
@@ -87,6 +93,10 @@ impl Catalogs {
     }
 
     fn render(&self, id: &str, args: Option<&FluentArgs<'_>>) -> String {
+        #[cfg(test)]
+        if let Some(text) = SPOKEN.get().and_then(|lang| self.lookup(lang, id, args)) {
+            return text;
+        }
         self.lookup(&self.active, id, args).or_else(|| self.lookup("en", id, args)).unwrap_or_else(|| id.to_string())
     }
 

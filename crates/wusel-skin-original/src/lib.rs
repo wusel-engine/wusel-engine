@@ -1,0 +1,233 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The menus as the original games had them: every page of ours in the look of
+//! Settlers I, II, III or IV or of Widelands. Nothing of the games is in here: backgrounds, buttons and
+//! figures are cut out of the files of the player's own copy when the look is
+//! made ([`Skin::pictures`]), and pieces that repeat themselves make them as
+//! wide as any screen.
+//!
+//! ```no_run
+//! use wusel_match::GameId;
+//! use wusel_skin_original::Original;
+//! let look = Original::new(GameId::S4, std::path::Path::new("the game's folder"), "en").expect("its files");
+//! ```
+//!
+//! | Module | What |
+//! |---|---|
+//! | [`art`] | cutting, joining and enlarging pictures |
+//! | [`coat`], [`stuff`] | our own menus for them, all alike but for what they are made of |
+//! | [`board`] | what all games need: places on a page, the button of a page |
+//! | [`letters`] | a font made of the small pictures the older games have for letters |
+//! | [`i`], [`ii`], [`iii`], [`iv`] | Settlers I to IV |
+//! | [`wl`] | Widelands |
+#![forbid(unsafe_code)]
+
+pub mod art;
+pub mod board;
+pub mod coat;
+pub mod i;
+pub mod ii;
+pub mod iii;
+pub mod iv;
+pub mod letters;
+pub mod stuff;
+pub mod wl;
+
+pub use iv::Paintings;
+
+use std::borrow::Cow;
+use std::path::{Path, PathBuf};
+use wusel_input::draw::Image;
+use wusel_match::GameId;
+use wusel_ui::{
+    node::{Node, space},
+    page::Page,
+    screen::Room,
+    skin::Skin,
+    theme::Theme,
+};
+
+/// The games whose menus are here.
+pub const GAMES: [GameId; 5] = [GameId::S4, GameId::S3, GameId::S2, GameId::S1, GameId::Wl];
+
+/// The language of the pictures of the games for somebody who reads this one.
+pub fn language_of(language: &str) -> &'static str {
+    match language {
+        "de" => "de",
+        "fr" => "fr",
+        _ => "en",
+    }
+}
+
+pub struct Original {
+    game: GameId,
+    folder: PathBuf,
+    language: String,
+    theme: Theme,
+    /// See [`ii::arrange`].
+    named: bool,
+    /// See [`Original::fine`].
+    fine: bool,
+    /// See [`Original::drawn`].
+    drawn: bool,
+}
+
+impl Original {
+    /// `None`: the files of this game are not in this folder.
+    pub fn new(game: GameId, folder: &Path, language: &str) -> Option<Original> {
+        Original::is_there(game, folder).then(|| Original::with(game, folder, language, theme_of(game)))
+    }
+
+    /// The files its look is made of are in this folder.
+    pub fn is_there(game: GameId, folder: &Path) -> bool {
+        match game {
+            GameId::S4 => iv::is_there(folder),
+            GameId::S3 => iii::is_there(folder),
+            GameId::S2 => ii::is_there(folder),
+            GameId::S1 => i::is_there(folder),
+            GameId::Wl => wl::is_there(folder),
+        }
+    }
+
+    /// With another theme file, to try one.
+    pub fn with(game: GameId, folder: &Path, language: &str, text: &str) -> Original {
+        let mut theme = Theme::default();
+        // our own file belongs to the program: a mistake shows in the tests
+        let pieces: String = stretched(game).iter().map(|p| format!("look.{p} = quiet\nlook.{p}.picture = {p}\n")).collect();
+        for part in [text, &pieces] {
+            if let Err(e) = theme.read(part) {
+                log::error!("the theme of {game:?}, {e}");
+            }
+        }
+        let named = game == GameId::S2 && ii::has_name(folder, language);
+        Original { game, folder: folder.into(), language: language.into(), theme, named, fine: false, drawn: false }
+    }
+
+    /// Finer pictures, if the player has put some into the folder of the game: those of the HD patch
+    /// for Settlers IV.
+    pub fn fine(self, fine: bool) -> Original {
+        Original { fine, ..self }
+    }
+
+    /// Our own menu for this game in place of the one it had: see [`coat`].
+    pub fn drawn(self) -> Original {
+        let mut theme = Theme::default();
+        if let Err(e) = theme.read(&coat::theme(self.game)) {
+            log::error!("our theme for {:?}, {e}", self.game);
+        }
+        Original { theme, drawn: true, named: Original::is_there(self.game, &self.folder), ..self }
+    }
+}
+
+pub fn theme_of(game: GameId) -> &'static str {
+    match game {
+        GameId::S4 => iv::THEME,
+        GameId::S3 => iii::THEME,
+        GameId::S2 => ii::THEME,
+        GameId::S1 => i::THEME,
+        GameId::Wl => wl::THEME,
+    }
+}
+
+/// Its name as it writes it itself, to choose it by. `fine`: as [`Original::fine`].
+pub fn logo(game: GameId, folder: &Path, language: &str, fine: bool) -> Option<Image> {
+    let made = match game {
+        GameId::S4 => iv::logo(folder, language == "de", fine),
+        GameId::S3 => iii::logo(folder, language == "de"),
+        GameId::S2 => ii::logo(folder, language),
+        GameId::S1 => i::logo(folder, language),
+        GameId::Wl => wl::logo(folder),
+    };
+    made.inspect_err(|e| log::info!("no name of {game:?}: {e}")).ok()
+}
+
+/// The pointer of a game, and the point of it that points.
+pub struct Pointer {
+    pub image: Image,
+    pub at: (u32, u32),
+}
+
+/// `None`: here is nothing to make one of. (That of Settlers IV is in its
+/// program, that of Settlers III is the system's arrow.)
+pub fn pointer(game: GameId, folder: &Path) -> Option<Pointer> {
+    let made = match game {
+        GameId::S2 => ii::pointer(folder),
+        GameId::S1 => i::pointer(folder),
+        GameId::Wl => wl::pointer(folder),
+        GameId::S4 | GameId::S3 => return None,
+    };
+    let (image, at) = made.inspect_err(|e| log::info!("no pointer of {game:?}: {e}")).ok()?;
+    if image.w == 0 || image.h == 0 {
+        return None;
+    }
+    let inside = |at: i32, size: u32| at.clamp(0, size as i32 - 1) as u32;
+    Some(Pointer { at: (inside(at.0, image.w), inside(at.1, image.h)), image })
+}
+
+fn stretched(game: GameId) -> &'static [&'static str] {
+    match game {
+        GameId::S4 => &iv::STRETCHED,
+        GameId::S3 => &iii::STRETCHED,
+        GameId::S2 => &ii::STRETCHED,
+        GameId::S1 => &i::STRETCHED,
+        GameId::Wl => &[],
+    }
+}
+
+impl Skin for Original {
+    fn theme(&self) -> &Theme {
+        &self.theme
+    }
+
+    fn arrange(&self, page: &Page, room: &Room) -> Option<Node> {
+        if self.drawn {
+            return coat::arrange(page, room, &self.theme, self.named);
+        }
+        match self.game {
+            GameId::S4 => iv::arrange(page, room, &self.theme),
+            GameId::S3 => iii::arrange(page, room, &self.theme),
+            GameId::S2 => ii::arrange(page, room, &self.theme, self.named),
+            GameId::S1 => i::arrange(page, room, &self.theme),
+            GameId::Wl => wl::arrange(page, room, &self.theme),
+        }
+    }
+
+    /// The page of Settlers IV ends above the help; the land of the others goes on behind it.
+    fn ground(&self, _room: &Room, _high: f32) -> Option<Node> {
+        (self.game == GameId::S4 && !self.drawn).then(|| space().look("below").fill().bleed())
+    }
+
+    fn fonts(&self) -> Vec<(String, Cow<'static, [u8]>)> {
+        if self.drawn {
+            return coat::fonts();
+        }
+        let made = match self.game {
+            GameId::S2 => ii::fonts(&self.folder),
+            GameId::S1 => i::fonts(&self.folder),
+            _ => Ok(Vec::new()),
+        };
+        let all = made.unwrap_or_else(|e| {
+            log::error!("the menu of {:?} has only our letters: {e}", self.game);
+            Vec::new()
+        });
+        all.into_iter().map(|(name, file)| (name, file.into())).collect()
+    }
+
+    fn pictures(&self) -> Vec<(String, Image)> {
+        if self.drawn {
+            return coat::pictures(self.game, &self.folder, &self.language);
+        }
+        let german = self.language == "de";
+        let made = match self.game {
+            GameId::S4 => iv::pictures(&self.folder, german, self.fine),
+            GameId::S3 => iii::pictures(&self.folder, german),
+            GameId::S2 => ii::pictures(&self.folder, &self.language),
+            GameId::S1 => i::pictures(&self.folder, &self.language),
+            GameId::Wl => wl::pictures(&self.folder),
+        };
+        made.unwrap_or_else(|e| {
+            log::error!("the menu of {:?} has no pictures: {e}", self.game);
+            Vec::new()
+        })
+    }
+}

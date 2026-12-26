@@ -563,6 +563,30 @@ fn steering() {
     assert!(on.ai.players[0].steer.is_none() && on.ai.players[0].seen.is_empty());
 }
 
+/// What it never builds by itself finds a place as well: whoever makes ammunition, and all that
+/// the drink needs.
+#[test]
+fn it_brews_and_makes_ammunition_when_told() {
+    use wusel_game::ai::steer::Steer;
+    let Some(mut g) = game(RUSH) else { return };
+    let brewing: &[u16] = match g.tribe_of(1) {
+        0 => &[35],
+        1 => &[38, 39],
+        2 => &[36, 37],
+        _ => &[82, 81],
+    };
+    let wants: Vec<(u16, u16)> = brewing.iter().chain(&[28]).map(|&t| (t, 1)).collect();
+    g.step(&[(0, Command::SteerAi { player: 1, level: 2, steer: Steer { wants: wants.clone(), ..Steer::default() } })]);
+    let missing = |g: &Game| wants.iter().map(|w| w.0).filter(|&t| g.ai.players[0].census.count(t) == 0).collect::<Vec<_>>();
+    for _ in 0..12_000 {
+        g.step(&[]);
+        if g.tick % 100 == 0 && missing(&g).is_empty() {
+            return;
+        }
+    }
+    panic!("without {:?}", missing(&g));
+}
+
 /// Little land and few places for towers, few goods to begin with: where the original's computer
 /// players soon stand still, sturdy ones go on. (The two maps where the difference is largest; two
 /// more with `WUSEL_DEEP=1`.)
@@ -594,6 +618,29 @@ fn sturdy_computers_go_on() {
         sturdy += b.iter().map(|x| x.0).sum::<usize>();
     }
     assert!(sturdy * 10 > original * 13, "land: original {original}, sturdy {sturdy}");
+}
+
+/// What a town of a computer player builds beyond all it was asked for costs it nothing of that.
+#[test]
+fn growing_takes_nothing_from_a_town() {
+    use wusel_game::ai::steer::{Steer, dial};
+    let Some(g) = game(RUSH) else { return };
+    let after = |growth: i32| {
+        let mut g = g.clone();
+        // (nobody else plays, and it is not to look for somebody to fight)
+        g.step(&[(0, Command::SteerAi { player: 1, level: 3, steer: Steer { vars: vec![(0, 0)], dials: vec![(dial::GROWTH, growth)], wants: Vec::new() } })]);
+        (0..90 * 60_000 / 71).for_each(|_| g.step(&[]));
+        eprintln!("growth {growth}: {}", summary(&g, 1));
+        let houses = g.entities.iter().filter(|e| e.alive && e.owner == 1);
+        houses.filter(|e| matches!(&e.kind, Kind::Building(b) if b.site.is_none() && !matches!(b.btype, 46 | 47))).count()
+    };
+    let after = &after;
+    let (still, grown) = std::thread::scope(|s| {
+        let grown = s.spawn(move || after(100));
+        (after(0), grown.join().unwrap())
+    });
+    // (what comes on top begins when all that was asked for stands: after an hour and a half that is little)
+    assert!(still > 60 && grown * 20 >= still * 19, "houses: {still} without, {grown} with growth");
 }
 
 fn off_is_empty(g: &Game) -> bool {

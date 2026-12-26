@@ -5,7 +5,7 @@
 //! called at the points below. Everything here has a default that does
 //! nothing, so a platform overrides only what it offers.
 
-use crate::{Running, menu, session::Session, spmenu};
+use crate::{Running, launch, menu, session::Session};
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use winit::event::WindowEvent;
@@ -32,7 +32,7 @@ pub struct Start {
     /// Skip the menus: resume this savegame (`resume`), or start this game.
     pub load: Option<PathBuf>,
     pub resume: bool,
-    pub launch: Option<spmenu::Launch>,
+    pub launch: Option<launch::Launch>,
     /// Watch this replay, optionally playing on from a tick.
     pub replay: Option<PathBuf>,
     pub replay_tick: Option<u64>,
@@ -67,7 +67,7 @@ pub trait Platform: Send + Sync {
         Start::default()
     }
     /// The game `Start::load` named could not be resumed: start this instead.
-    fn resume_failed(&self) -> Option<spmenu::Launch> {
+    fn resume_failed(&self) -> Option<launch::Launch> {
         None
     }
     /// The game the command line asked for could not start.
@@ -93,6 +93,11 @@ pub trait Platform: Send + Sync {
     fn manages_updates(&self) -> bool {
         false
     }
+    /// The player may have everything copied into a folder beside the program (the options offer
+    /// it). Not where the platform keeps more than we know of, such as accounts.
+    fn can_keep_beside(&self) -> bool {
+        true
+    }
     /// How this machine gets to another release of the game, for matches and replays with other
     /// rules than ours: `Fetch` or `Here` if the platform can start it (`start_release`),
     /// `Instead` with words for the player if not. `None`: the engine's own way (`releases.rs`),
@@ -114,6 +119,18 @@ pub trait Platform: Send + Sync {
     fn report_crash(&self, _report: &CrashReport) -> bool {
         false
     }
+    /// Whether reports of problems and ideas (`report`) can be sent from here. Without it the page
+    /// writes a file that people can pass on.
+    fn sends_reports(&self) -> bool {
+        !crate::report::URL.is_empty()
+    }
+    /// Send a report that somebody has written, and wait for the answer (it is called on a thread
+    /// of its own, again later after `Refused::Later`). `None`: not handled, it goes where this
+    /// build sends them. `report::post::post` speaks with a Warpzone server, with an account or
+    /// without.
+    fn send_report(&self, _letter: &crate::report::Letter) -> Option<Result<crate::report::Receipt, crate::report::Refused>> {
+        None
+    }
     /// Where the player's savegames, progress and options live.
     fn save_dir(&self) -> PathBuf {
         crate::paths::user_dir()
@@ -129,8 +146,7 @@ pub trait Platform: Send + Sync {
         Vec::new()
     }
     /// The accounts on this machine, if the platform has some: the pages show
-    /// who is signed in and change it with `use_account`. (The original main
-    /// menu has the `account_row` instead.)
+    /// who is signed in and change it with `use_account`.
     fn accounts(&self) -> Option<Accounts> {
         None
     }
@@ -140,19 +156,9 @@ pub trait Platform: Send + Sync {
     fn use_account(&self, _to: ToAccount) -> anyhow::Result<()> {
         Ok(())
     }
-    /// The account row of the set-up screens (`at`: a compact row there,
-    /// the label above it), if the platform has accounts.
-    fn account_row(&self, _at: Option<[f32; 4]>) -> Option<Box<dyn AccountRow>> {
-        None
-    }
     /// The local player's name (seat lists, network games).
     fn player_name(&self) -> String {
         crate::settings::player_name()
-    }
-    /// This platform's own screens (accounts, questions about savegames) work
-    /// with the menu for all games. Without it there is the one of Settlers IV.
-    fn menu_for_all_games(&self) -> bool {
-        true
     }
     /// A button of the platform's on the main screen: (label, tooltip).
     fn main_button(&self) -> Option<(String, String)> {
@@ -235,7 +241,7 @@ pub trait Platform: Send + Sync {
     /// A savegame was written (quick save, autosave, save page).
     fn saved(&self, _path: &std::path::Path) {}
     /// A game started from the menus or the command line.
-    fn game_started(&self, _launch: Option<&spmenu::Launch>) {}
+    fn game_started(&self, _launch: Option<&launch::Launch>) {}
     /// The scene's game came to its end (`network`: a network game).
     fn game_finished(&self, _network: bool) {}
     /// Fetch the player's savegame `name` from elsewhere (the menu lists
@@ -268,32 +274,6 @@ pub enum ToAccount {
     New(String),
     /// The one behind a code that another machine shows.
     Link(String),
-}
-
-/// The player's account on a platform with accounts: a row in the game
-/// set-up (and the multiplayer screen) that switches between them.
-pub trait AccountRow {
-    /// The account's name (or the entry being chosen) to show.
-    fn label(&self) -> String;
-    /// The player's name in the seat list.
-    fn seat_name(&self) -> String;
-    /// A name or code is being typed (the row takes the keys).
-    fn typing(&self) -> bool;
-    /// Left / right on the row.
-    fn step(&mut self, forward: bool) -> Option<AccountApplied>;
-    fn input(&mut self, i: crate::input::TextInput) -> Option<AccountApplied>;
-    /// A click (design pixels): `Some` when the row took it.
-    fn click(&mut self, x: f32, y: f32) -> Option<Option<AccountApplied>>;
-    /// The player chose a tribe: remembered with the account.
-    fn save_tribe(&mut self, _tribe: u8) {}
-    /// The game starts with this account.
-    fn commit(&mut self) {}
-    fn draw(&self, p: &mut crate::painter::Painter);
-}
-
-/// What the game applies after another account was chosen.
-pub struct AccountApplied {
-    pub tribe: Option<u8>,
 }
 
 /// A savegame of the player's that is elsewhere (another machine): the
@@ -334,4 +314,15 @@ pub fn install(p: Box<dyn Platform>) {
 /// The platform the engine runs on.
 pub fn get() -> &'static dyn Platform {
     PLATFORM.get_or_init(|| Box::new(Standalone)).as_ref()
+}
+
+/// The name of the player here as everybody reads it in a match, its rooms, savegames and replays.
+pub fn own_name() -> String {
+    known_as(&get().player_name())
+}
+
+/// A name that somebody here has, for others: whoever has started with the debug view is known
+/// for it.
+pub fn known_as(name: &str) -> String {
+    if crate::options::started_with_debug() { wusel_match::cheats::marked(name) } else { name.to_owned() }
 }

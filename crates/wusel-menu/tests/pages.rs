@@ -67,7 +67,7 @@ fn on_pages(worlds: &[&str], skins: &[&'static str], those: &(dyn Fn(&str, &str)
 }
 
 fn small(d: &Desk, screen: Screen) -> Vec<String> {
-    let least = 18.0 * (screen.h / 720.0).min(screen.w / 1280.0).max(1.0);
+    let least = screen.least();
     // (a person's number stands on a disc and is a sign rather than a text)
     let least = |t: &str| if t.len() < 3 && t.parse::<u8>().is_ok() { least * 0.85 } else { least };
     d.ui.texts().iter().filter(|t| t.size + 0.5 < least(&t.text)).map(|t| format!("small text: {:?} {}", t.text, t.size)).collect()
@@ -106,6 +106,8 @@ fn sheets(d: &mut Desk, kind: &str) -> Vec<String> {
         "presets" => &["other", "filters"],
         "preset" => &["filter:group"],
         "advanced" => &["category", "game"],
+        "report" => &["report-parts"],
+        "options" => &["report-waiting"],
         _ => &[],
     };
     for name in ["behind:*", "behind:list", "behind:filter", "behind:chat"].iter().chain(more) {
@@ -138,7 +140,7 @@ fn sheets(d: &mut Desk, kind: &str) -> Vec<String> {
 
 /// B leads back to the start page from everywhere.
 fn back(d: &mut Desk, kind: &str) -> Option<String> {
-    if ["start", "welcome"].contains(&kind) {
+    if ["start", "welcome", "setup"].contains(&kind) {
         return None;
     }
     for _ in 0..6 {
@@ -281,8 +283,10 @@ fn the_table_says_all_slots_and_ids() {
     let row = |kind: &str| docs.lines().rfind(|l| l.starts_with(&format!("//! | `{kind}` | "))).unwrap_or_else(|| panic!("no row for {kind}"));
     let mut wrong = std::collections::BTreeSet::new();
     let mut seen = std::collections::BTreeSet::new();
-    for (world, make) in WORLDS {
-        for kind in kinds(world) {
+    // (cheats are allowed in one of them, the page of players needs it)
+    let cheats = || World { players: sample::somebodies(), ..sample::full() };
+    for (world, make) in WORLDS.into_iter().chain([("cheats", cheats as fn() -> World)]) {
+        for kind in if world == "cheats" { vec!["players"] } else { kinds(world) } {
             let mut d = Desk::new("paper", "en", Screen::new(1920.0, 1080.0), make());
             d.show(kind);
             for part in d.menu.shown().parts {
@@ -302,8 +306,28 @@ fn the_table_says_all_slots_and_ids() {
             }
         }
     }
-    // slots that no page has, except those that need a button or a search first
-    let asked = [("generator", "locks")];
+    // slots that no page has, except those that need a button or a search first, or the menu of one
+    // original game
+    let asked = [
+        ("sources", "game"),
+        ("generator", "locks"),
+        ("maps", "tabs"),
+        ("maps", "kind"),
+        ("generator", "folders"),
+        ("map-key", "folders"),
+        // (behind other tabs)
+        ("help", "category"),
+        ("help", "device"),
+        ("help", "main"),
+        // (behind "More")
+        ("setup", "rules"),
+        // (at the first start)
+        ("games", "manner"),
+        ("games", "rules"),
+        ("saves", "more"),
+        // (with a second person)
+        ("start", "people"),
+    ];
     for kind in KINDS.into_iter().filter(|k| *k != "mind") {
         let slots = row(kind).split('|').nth(2).unwrap();
         for slot in slots.split('`').skip(1).step_by(2).filter(|s| !s.contains(char::is_uppercase)) {
@@ -420,6 +444,44 @@ fn the_question_after_a_match_fits() {
             let mut out = d.ui.problems();
             if !d.reads(word) || d.at("answer:2").is_none() {
                 out.push(format!("no question: {:?}", d.texts()));
+            }
+            wrong.extend(out.into_iter().map(|p| format!("{skin} {size} {language}: {p}")));
+        }
+    }
+    assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// The page of players and cheats, its list of cheats and the question before the first one fit
+/// everywhere.
+#[test]
+fn the_page_of_players_fits() {
+    let mut wrong = Vec::new();
+    for ((size, screen), language) in sizes().into_iter().flat_map(|s| ["en", "de", "fr", "ru"].map(|l| (s, l))) {
+        for skin in SKINS.iter() {
+            let mut world = sample::full();
+            world.players = sample::somebodies();
+            let mut d = Desk::new(skin, language, screen, world);
+            d.show("players");
+            d.wait(0.7);
+            let mut out = d.ui.problems();
+            if !d.reads("Anna") {
+                out.push(format!("no players: {:?}", d.texts()));
+            }
+            if d.at("tricks").is_some() {
+                d.click("tricks");
+                d.wait(0.7);
+                out.extend(d.ui.problems());
+                if d.at("win").is_none() {
+                    out.push(format!("no cheats: {:?}", d.texts()));
+                }
+                d.key(Key::Escape);
+                d.wait(0.5);
+            }
+            d.menu.ask_cheats(&mut d.ui);
+            d.wait(0.7);
+            out.extend(d.ui.problems());
+            if d.at("answer:1").is_none() {
+                out.push("no question".into());
             }
             wrong.extend(out.into_iter().map(|p| format!("{skin} {size} {language}: {p}")));
         }

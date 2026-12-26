@@ -13,7 +13,7 @@ the licence and a link to that page.
 - what others may do with it: a licence such as `CC-BY-4.0` or `GPL-3.0`, or a sentence like "The game may load it
   from my page". Without that, the list only links to your page. That is fine, too.
 
-The entry goes into `entries.toml`:
+If the game may load it, the entry goes into `entries.toml`:
 
 ```toml
 [[entry]]
@@ -30,7 +30,13 @@ players = 4
 get = { url = "https://example.org/two-rivers.map", bytes = 123456, sha256 = "…" }
 ```
 
-A campaign has `kind = "campaign"` and its `missions`; the ones in `entries.toml` show how.
+A campaign has `kind = "campaign"` and its `missions` (`id`, `title`, and `file` or `map`).
+
+**You know a page with maps, a campaign or graphics.** The page "Games and add-ons" of the program says what there is,
+whose it is and where it is found, and the player loads it there and hands it over. All of that stands in
+`known-sources.toml`, one entry each; its first lines explain every field. Write an entry, run `cargo test -p
+wusel-library`, done: no code is needed. Whatever nobody has stated a licence for belongs there and not into
+`entries.toml`.
 
 **Something is wrong.** Name, title, licence, players: write it into `corrections.toml`. It wins over everything a
 program found.
@@ -53,7 +59,7 @@ cargo build --release --example library-tool
 python3 -I library/build.py --tool target/release/examples/library-tool --work <folder> --out <folder>
 ```
 
-It clones each repository in `sources.toml` once without the maps, fetches the maps it has not read yet, reads them
+It clones each repository in `sources.toml` whose maps may be loaded once without the maps, fetches the maps it has not read yet, reads them
 with the readers of the game, and writes `index.json.gz` and `sketches.json.gz` (little pictures of the land). Nothing
 is written if an entry has no author line, no page, no licence line, is an official map, or has an address without a
 permission. Without `--out` it only shows the numbers. Clones in the work folder are used again; delete them to get the
@@ -61,6 +67,7 @@ newest state. `python3 -I library/test_build.py` tests its rules.
 
 | File | |
 |---|---|
+| `known-sources.toml` | what others made and where it is found; read by the game itself, not by `build.py` |
 | `sources.toml` | where maps come from, what is allowed there, what is still to be asked |
 | `entries.toml`, `corrections.toml`, `removed.toml` | written by hand |
 | `ids.json` | written by the program; keep it in the repository |

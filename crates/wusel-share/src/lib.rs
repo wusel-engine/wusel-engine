@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Presets, recipes of maps and player-made computer players as a line of text
-//! to paste into a chat: `WuselPreset3-…`, `WuselMap2-…`, `WuselAi2-…`.
+//! Presets, recipes of maps, player-made computer players and whole matches as a line of text
+//! to paste into a chat: `WuselPreset3-…`, `WuselMap2-…`, `WuselAi2-…`, `WuselMatch2-…`.
 //!
 //! The text has a prefix that says what it is, and then in base64 (without
 //! padding: nothing that chats take for formatting) the length and checksum of
@@ -43,10 +43,12 @@ pub enum Kind {
     Map,
     /// A computer player somebody made in the game.
     Ai,
+    /// A whole match as somebody has arranged it: map, places, rules.
+    Match,
 }
 
 impl Kind {
-    const ALL: [Kind; 3] = [Kind::Preset, Kind::Map, Kind::Ai];
+    const ALL: [Kind; 4] = [Kind::Preset, Kind::Map, Kind::Ai, Kind::Match];
 
     /// The word of the prefix, for ever.
     fn word(self) -> &'static str {
@@ -54,6 +56,7 @@ impl Kind {
             Kind::Preset => "Preset",
             Kind::Map => "Map",
             Kind::Ai => "Ai",
+            Kind::Match => "Match",
         }
     }
 
@@ -62,7 +65,7 @@ impl Kind {
     fn version(self) -> u32 {
         match self {
             Kind::Preset => 3,
-            Kind::Map | Kind::Ai => 2,
+            Kind::Map | Kind::Ai | Kind::Match => 2,
         }
     }
 
@@ -71,7 +74,8 @@ impl Kind {
         match (version, self) {
             (0 | 1, _) => &[],
             (2, Kind::Preset) => include_bytes!("../words/preset-2.json"),
-            (_, Kind::Preset) => include_bytes!("../words/preset-3.json"),
+            // (nearly all of a match are its rules, written as in a preset)
+            (_, Kind::Preset | Kind::Match) => include_bytes!("../words/preset-3.json"),
             (_, Kind::Map) => include_bytes!("../words/map-2.json"),
             (_, Kind::Ai) => include_bytes!("../words/ai-2.json"),
         }
@@ -364,7 +368,7 @@ mod tests {
     #[test]
     fn the_words_stay() {
         let sums = Kind::ALL.map(|k| crc32(k.words(2)));
-        assert_eq!(sums, [0x60e3_8a14, 0x0980_5bf2, 0xe94a_67c6], "{sums:x?}");
+        assert_eq!(sums, [0x60e3_8a14, 0x0980_5bf2, 0xe94a_67c6, 0x3a39_1375], "{sums:x?}");
         assert_eq!(crc32(Kind::Preset.words(3)), 0x3a39_1375);
     }
 

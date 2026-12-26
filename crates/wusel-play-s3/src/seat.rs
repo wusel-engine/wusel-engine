@@ -14,11 +14,13 @@ use crate::out::Out;
 use crate::selection::{Class, GROUPS, Selection, middle, near};
 use crate::shared::Shared;
 use crate::sounds::Listened;
+use wusel_drawings::pointers::Sign;
 use wusel_input::action::{Action as Do, Context};
 use wusel_input::hints::Hints;
 use wusel_input::mapper::{Act as Input, Phase};
 use wusel_s3::arena::{BuildingId, MovableId};
 use wusel_s3::geo::{Pos, rings};
+use wusel_s3::kinds::MovableKind;
 use wusel_s3::movable::Movable;
 use wusel_s3::state::State;
 use wusel_ui_s3::game::{Action, ChatLine, Counted, Hearers, Pick, Spot, Task, Work, Words};
@@ -222,6 +224,7 @@ impl Place {
             edge_scroll: options.edge_scroll,
             hears: Hearers::All,
             marked: Default::default(),
+            no_numbers: false,
         };
         Self {
             me: Person {
@@ -429,8 +432,9 @@ impl Place {
     /// At the end of a frame the mouse goes back to where it began to move
     /// the view.
     pub fn end_frame(&mut self, a: Around) {
-        if let Some(Held::Map { last, origin, land: false }) = &mut self.held
+        if let Some(Held::Map { last, origin, .. }) = &mut self.held
             && a.can_warp
+            && !self.touch
             && *last != *origin
         {
             *last = *origin;
@@ -446,6 +450,7 @@ impl Place {
             Context::Global if input.phase == Phase::Down => match input.action {
                 Do::Fullscreen => self.out.push(Out::Fullscreen),
                 Do::Screenshot => self.out.push(Out::Screenshot),
+                Do::Report => self.todo.push(Action::Report),
                 _ => {}
             },
             _ => self.act_world(a, input),
@@ -558,6 +563,10 @@ impl Place {
             Do::BuildMenu => self.show(Page::Build(0)),
             Do::GameMenu => self.show(Page::System),
             Do::MinimapView if self.ui.is_small() => self.show(Page::Map),
+            Do::LargeMap if self.ui.is_small() || a.shared.options.ui.large_map => {
+                self.ui.enlarge_map(&self.me.answers(a.shared, a.state));
+            }
+            Do::Numbers => self.me.own.no_numbers = !self.me.own.no_numbers,
             Do::LastMessage => {
                 if let Some(at) = self.signal.take() {
                     self.me.eye.jump(at);
@@ -593,6 +602,7 @@ impl Place {
             }
             action => match a.shared.keys.own(action) {
                 Some(Mine::Settings) if a.shared.options.ui.all_settings => self.out.push(Out::Settings),
+                Some(Mine::Help) if a.shared.options.ui.help => self.todo.push(Action::Help),
                 Some(Mine::LastPlace) => self.me.eye.step(true),
                 Some(Mine::NextPlace) => self.me.eye.step(false),
                 Some(Mine::KeepGroup) => self.keep_group(),
@@ -619,7 +629,7 @@ impl Place {
     /// A step back for somebody without a keyboard. The question whether to
     /// quit is in the menu; nobody wants it after one press too many.
     fn leave_one(&mut self, a: Around) {
-        let is_open = self.ui.is_small() && self.ui.page().is_some() || self.ui.wants_keys();
+        let is_open = self.ui.is_small() && self.ui.page().is_some() || self.ui.wants_keys() || self.ui.is_map_large();
         if is_open || self.ui.mode().is_some() || self.ui.is_typing() {
             self.feed(a, Event::Key(Key::Back));
         } else {
@@ -628,12 +638,16 @@ impl Place {
     }
 
     fn wheel(&mut self, a: Around, input: Input, way: f32, list: bool) {
+        let by = way * input.amount.abs();
+        if self.touch && !list && input.phase == Phase::Step && self.ui.pinch_map(&self.me.answers(a.shared, a.state), by) {
+            return;
+        }
         // Held keys and sticks zoom in `glide`.
         if input.phase != Phase::Step || self.feed(a, Event::Wheel(way as i32)) || list {
             return;
         }
         if a.shared.options.free_zoom {
-            self.me.eye.zoom_by(&a.shared.options, 1.15f32.powf(way * input.amount.abs()), self.local());
+            self.me.eye.zoom_by(&a.shared.options, 1.15f32.powf(by), self.local());
         }
     }
 
@@ -687,6 +701,35 @@ impl Place {
         self.me.eye.to_view(self.corner.0)
     }
 
+    /// What a click does here, for pointers that show it. The original's never does.
+    pub fn sign(&self, a: Around) -> Sign {
+        match self.held {
+            Some(Held::Map { .. }) => return Sign::Scroll,
+            Some(Held::Page(_) | Held::List { .. }) => return Sign::Arrow,
+            _ => {}
+        }
+        let first = self.me.selection.movables().iter().find_map(|&id| a.state.movables.get(id));
+        if self.ui.mode().is_none() && first.is_none() || self.item(a).0 {
+            return Sign::Arrow;
+        }
+        match self.ui.mode() {
+            Some(Aim::Build(_)) => return Sign::Build,
+            Some(Aim::WorkArea(_)) => return Sign::Area,
+            Some(Aim::Miracle(_)) => return Sign::Magic,
+            Some(Aim::Dock(_)) => return Sign::Ship,
+            Some(Aim::TradePlace { .. }) => return Sign::Trade,
+            None => {}
+        }
+        match first.map(|m| m.kind) {
+            Some(k) if k.is_soldier() => Sign::Attack,
+            Some(MovableKind::Pioneer) => Sign::Dig,
+            Some(MovableKind::Geologist) => Sign::Geologist,
+            Some(MovableKind::Thief) => Sign::Steal,
+            Some(k) if k.is_ship() => Sign::Ship,
+            _ => Sign::Move,
+        }
+    }
+
     /// The control below the pointer, and whether a page is there at all.
     fn item(&self, a: Around) -> (bool, Option<Item>) {
         self.item_at(a, self.local())
@@ -698,8 +741,16 @@ impl Place {
         let scale = self.ui.scale() as f32;
         let [x, y] = at.map(|v| (v / scale) as i32);
         let item = shown.items.iter().rev().find(|i| i.at.contains(x, y) && i.is_live()).cloned();
-        let page = at[0] < self.ui.panel_width() as f32 || shown.window.is_some_and(|w| w.contains(x, y));
+        let page = at[0] < self.ui.panel_width() as f32 || [shown.window, shown.large].into_iter().flatten().any(|w| w.contains(x, y));
         (page || item.is_some(), item)
+    }
+
+    /// Where the hand began to drag the map, if it does.
+    pub fn drags_map(&self) -> Option<(f32, f32)> {
+        match self.held {
+            Some(Held::Map { origin, .. }) if !self.touch => Some(origin),
+            _ => None,
+        }
     }
 
     fn begin_drag(&mut self, a: Around) {
@@ -971,7 +1022,7 @@ impl Place {
     }
 
     /// Units of a kind for the pages about specialists.
-    pub fn choose_kind(&mut self, a: Around, kind: wusel_s3::kinds::MovableKind, reach: wusel_ui_s3::game::Reach) {
+    pub fn choose_kind(&mut self, a: Around, kind: MovableKind, reach: wusel_ui_s3::game::Reach) {
         use wusel_ui_s3::game::Reach;
         let all = self.own(a.state).filter(|m| m.kind == kind || m.kind.arm().is_some() && m.kind.arm() == kind.arm());
         match reach {
@@ -999,16 +1050,7 @@ impl Place {
     }
 }
 
-const SPEEDS: [f32; 7] = [0.5, 1.0, 1.5, 2.0, 3.0, 5.0, 10.0];
-
-/// The next speed.
-pub fn speed(now: f32, faster: bool) -> f32 {
-    let next = match faster {
-        true => SPEEDS.into_iter().find(|&s| s > now * 1.01),
-        false => SPEEDS.into_iter().rev().find(|&s| s < now * 0.99),
-    };
-    next.unwrap_or(now)
-}
+pub use wusel_input::speed::next as speed;
 
 /// The one after another in a list, or before it; it goes round.
 fn neighbour<T: Copy + Ord>(all: &[T], of: T, back: bool) -> Option<T> {

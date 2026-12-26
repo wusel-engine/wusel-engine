@@ -88,6 +88,25 @@ fn game_data_loads() {
     assert_eq!((tree.blocking, tree.building), (1, 1));
 }
 
+/// Whoever has the Gold Edition plays by the same numbers as somebody with the History Edition.
+#[test]
+fn both_editions_have_the_same_numbers() {
+    use wusel_formats::gamedata::GameData;
+    let Some(d) = data() else { return };
+    let gd = |others: bool| GameData::load(&d.join("GameData"), others).unwrap();
+    let (alone, together) = (gd(false), gd(true));
+    let n = &alone.names;
+    for tribe in [0, 1, 2, 4] {
+        assert_eq!(alone.buildings[tribe][&n.g("BUILDING_FISHERHUT")].working_area_radius, 20, "tribe {tribe}");
+    }
+    assert_eq!(alone.buildings[4][&n.g("BUILDING_HEALERHUT")].explorer_radius, 5);
+    let bowmen = |gd: &GameData| [1, 2, 3].map(|l| &gd.settlers[4][&n.g(&format!("SETTLER_BOWMAN_0{l}"))]).map(|s| (s.health, s.damage));
+    let (alone, together) = (bowmen(&alone), bowmen(&together));
+    assert_eq!((alone.map(|s| s.0), alone[2].1), ([60, 105, 135], 7));
+    assert_eq!((together.map(|s| s.0), together[2].1), ([75, 120, 160], 8));
+    assert_eq!((alone[0].1, alone[1].1), (together[0].1, together[1].1));
+}
+
 #[test]
 fn config_parses() {
     use wusel_formats::{cfg::Config, gamedata::Names};

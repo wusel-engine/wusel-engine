@@ -18,7 +18,7 @@ use wusel_ui::{
 /// Built without optimization: it is slow then, and the tests make allowances for it.
 const SLOW: bool = cfg!(debug_assertions) && option_env!("WUSEL_OPTIMISED").is_none();
 
-const HD: Screen = Screen { w: 1920.0, h: 1080.0, safe: wusel_ui::geom::Sides { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 }, mm: 0.0, touch: false, zoom: 1.0 };
+const HD: Screen = Screen { w: 1920.0, h: 1080.0, safe: wusel_ui::geom::Sides { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 }, mm: 0.0, touch: false, zoom: 1.0, near: false, desk: 0.0 };
 
 /// One size per thread: every page, skin and language.
 fn everywhere(check: impl Fn(&str, &str, &str, Screen) -> Vec<String> + Sync) {
@@ -59,7 +59,7 @@ fn nothing_is_cut_or_covered() {
         d.wait(0.5);
         out.extend(d.ui.problems());
         for t in d.ui.texts() {
-            let least = 18.0 * (screen.h / 720.0).min(screen.w / 1280.0).max(1.0);
+            let least = screen.least();
             if t.size + 0.5 < least {
                 out.push(format!("small text: {:?} {}", t.text, t.size));
             }

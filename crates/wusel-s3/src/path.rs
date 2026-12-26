@@ -11,6 +11,7 @@ use crate::geo::{Pos, at, grid_distance};
 use crate::ground::{Ground, Standing};
 use crate::kinds::{Landscape, Passage};
 use serde::{Deserialize, Serialize};
+use std::cell::RefCell;
 
 /// Around the walker, tiles somebody stands on cost more.
 pub const NEAR: i32 = 10;
@@ -106,15 +107,25 @@ fn is_narrow(g: &dyn Ground, p: Pos) -> bool {
         || p.neighbours().into_iter().any(|q| g.inside(q) && g.is_blocked(q))
 }
 
-/// A large walker who found no way over so many tiles gives up: what connects
-/// people may be too narrow for it, and nothing tells that before.
+/// A large walker who found no way over so many tiles, or over a sixteenth of a larger map, gives
+/// up: what connects people may be too narrow for it, and nothing tells that before.
 const MOST_TILES: u32 = 100_000;
 
 /// After so many tiles without a way the search asks whether the goal is shut in: else it would
 /// go over the whole continent, only to find that out.
 const DOUBT: u32 = 4096;
 
-/// Finds ways. Only holds working memory, nothing of the game's state.
+thread_local! {
+    static FINDER: RefCell<PathFinder> = RefCell::default();
+}
+
+/// With the working memory of this thread, whatever match it is for.
+pub(crate) fn with_finder<A>(find: impl FnOnce(&mut PathFinder) -> A) -> A {
+    FINDER.with_borrow_mut(find)
+}
+
+/// Finds ways. Only holds working memory, nothing of the game's state: what is found does not
+/// depend on earlier searches.
 #[derive(Clone, Debug, Default)]
 pub struct PathFinder {
     /// Marks the tiles seen in the current search.
@@ -166,7 +177,7 @@ impl PathFinder {
         let (start, goal) = (index(from), index(to));
         // someone who stands in a blocked place may leave it over blocked tiles
         let start_blocked = walker.is_blocked(g, from);
-        let most = if walker.large { most.min(MOST_TILES) } else { most };
+        let most = if walker.large { most.min(MOST_TILES.max(count as u32 / 16)) } else { most };
         self.nodes[start as usize] = Node { turn: self.turn, closed: false, cost: 0, parent: start };
         let mut current = bucket(0, from);
         self.buckets[current].push((start, 0));
