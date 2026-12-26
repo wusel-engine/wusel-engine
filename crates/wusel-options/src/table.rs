@@ -926,7 +926,7 @@ pub const GROUPS: &[Group] = &[
             ("picture", &["fullscreen", "menu_size", "panel_size", "menu"]),
             ("sound", &["music_volume", "fx_volume"]),
             ("controls", &["keys", "pointer_size", "wasd_scroll"]),
-            ("program", &["auto_updates"]),
+            ("program", &["auto_updates", "debug_view"]),
         ],
     ),
     of(
