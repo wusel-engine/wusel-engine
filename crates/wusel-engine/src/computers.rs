@@ -45,9 +45,10 @@ mod tests {
 
     #[test]
     fn cheating_is_marked() {
-        // (it knows the map, as in the original: that is not called cheating, but better soldiers are)
+        // (it knows the map, as in the original: that is not called cheating)
         let own = |level| name(&Computer::new(ai::S4_OWN, level));
         assert!(own(1).contains(&tr!("ai-level-easy")) && !own(1).contains(&tr!("ai-cheats")), "{}", own(1));
+        // from the second level on its soldiers fight better than a person's, as in the original
         assert!(own(2).contains(&tr!("ai-level-normal")) && own(2).contains(&tr!("ai-cheats")), "{}", own(2));
         // only the host has this one
         let mut other = Computer { name: "Anna".into(), ..Computer::new("anna", 1) };

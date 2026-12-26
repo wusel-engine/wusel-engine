@@ -1238,7 +1238,7 @@ impl MilAi {
         };
         for kind in want[..9].chunks_mut(3) {
             let most = kind.iter().copied().max().unwrap_or(0);
-            *kind = [0; 3];
+            kind.fill(0);
             kind[0] = most.min(must);
             kind[level] = most;
         }
