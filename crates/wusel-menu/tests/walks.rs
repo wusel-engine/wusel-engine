@@ -2847,6 +2847,11 @@ fn saves_of_another_build() {
     d.wait(0.2);
     assert!(d.reads("Launcher build") && d.reads("your own savegames"));
     assert!(d.menu.shown().item("rename".into()).is_none());
+    let signs: Vec<Option<Sign>> = match d.menu.shown().part("list") {
+        Some(Body::Items(l)) => l.items.iter().map(|i| i.sign).collect(),
+        _ => Vec::new(),
+    };
+    assert_eq!(signs, [Some(Sign::Swap), None, Some(Sign::Swap)]);
     d.click("delete");
     assert!(d.reads("belongs to another build (Launcher build)"));
     assert_eq!(d.asked(|o| matches!(o, Out::DeleteSave(_))), 0);

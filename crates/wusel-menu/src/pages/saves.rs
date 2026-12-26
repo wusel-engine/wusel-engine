@@ -87,7 +87,9 @@ impl Menu {
             let inside = |s: &&Save| folder.is_none_or(|map| s.map == map);
             let shown = |s: &&Save| of_game(&s.games, self.game_of(l)) && Menu::fits(&l.text, &[&s.name, &s.map, &s.when]);
             let make = |s: &Save| {
-                let sign = if s.elsewhere { Some(Sign::Globe) } else if s.network { Some(Sign::Person) } else { None };
+                // (a card has no room for words: whose it is has to be seen there, too)
+                let signs = [(s.elsewhere, Sign::Globe), (s.build.is_some(), Sign::Swap), (s.network, Sign::Person)];
+                let sign = signs.into_iter().find(|s| s.0).map(|s| s.1);
                 let map = if s.map == s.name || folder.is_some() { "" } else { s.map.as_str() };
                 let cheated = if s.cheated { self.t("cheated") } else { String::new() };
                 let item = Item {
