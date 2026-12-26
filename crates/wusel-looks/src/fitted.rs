@@ -9,8 +9,8 @@ use wusel_drawings::wares::Ware;
 use wusel_formats_s1::content::object;
 use wusel_formats_s2::content::{Building, Good, MapPicture, Nation, map};
 use wusel_view_s2::look::{
-    BuildingInfo, Door, FireInfo, FlagKind, GoodPlace, Ground, GroundTexture, Image, Look, Mapping, MarkInfo, Moment,
-    NatureInfo, Parts, PictureId, SettlerInfo, ShipInfo, ShotInfo, TreePhase,
+    BuildingInfo, Door, FireInfo, FlagKind, GoodPlace, Ground, GroundTexture, Image, InFiles, Look, Mapping, MarkInfo,
+    Moment, NatureInfo, Parts, PictureId, SettlerInfo, ShipInfo, ShotInfo, TreePhase,
 };
 
 /// How large things are on other land than that of Settlers II.
@@ -151,6 +151,10 @@ impl Look for Fitted {
 
     fn files(&self) -> Option<usize> {
         self.look.files()
+    }
+
+    fn in_files(&self, picture: PictureId) -> Option<InFiles> {
+        self.look.in_files(picture)
     }
 
     fn native_zoom(&self) -> f32 {

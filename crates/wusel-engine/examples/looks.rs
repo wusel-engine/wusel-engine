@@ -5,7 +5,7 @@
 //!
 //! ```text
 //! looks make <map> <minutes> <savegame> [people,people…]
-//! looks shot <savegame> <player> <folder> [WxH] [x,y] <picture:option=value,option=value…>…
+//! looks shot <savegame> <player> <folder> [WxH] [x,y] [+notches] <picture:option=value,option=value…>…
 //! ```
 //!
 //! The map is one of Settlers II or Widelands (`.wmf`), or `<16 digits from 1 to 8>-<size>.s1world`
@@ -14,15 +14,18 @@
 //! each place). The options are those that begin with `look_`, their values `original`, `s4`, `s3`,
 //! `s2` or for a people `fits`, `s4-romans` …; `all=s3` is short for everything from one game, and
 //! without any option a picture shows the originals. Options stay in the folder `WUSEL_HOME`.
+//! `+3`: three notches of the mouse wheel nearer.
 
 use anyhow::{Context, Result, bail};
 use std::path::Path;
 use std::time::Instant;
+use winit::dpi::PhysicalPosition;
+use winit::event::{DeviceId, MouseScrollDelta, TouchPhase, WindowEvent};
 use wusel_engine::gpu::Gpu;
 use wusel_engine::options::{self, Kind, Opt};
 use wusel_engine::session::Session;
 use wusel_engine::table::Play;
-use wusel_engine::{savegame, shot};
+use wusel_engine::{savegame, shot, until_loaded};
 use wusel_match::ai::{Crew, stand_in};
 use wusel_match::setup::{MapData, Setup, Tribe};
 use wusel_match::{GameId, Rulebook};
@@ -100,10 +103,11 @@ fn pictures(from: &Path, player: u8, folder: &Path, rest: &[String]) -> Result<(
     let mut rest = rest.iter().peekable();
     let size = rest.next_if(|r| pair(r, 'x').is_some()).and_then(|r| pair(r, 'x')).unwrap_or((1280, 800));
     let place = rest.next_if(|r| pair(r, ',').is_some()).and_then(|r| pair(r, ','));
+    let notches: f32 = rest.next_if(|r| r.starts_with('+')).map_or(Ok(0.0), |r| r[1..].parse())?;
     let mut session = Some(Session::loaded(savegame::load(from, Rulebook::default())?, player));
     let gpu = Gpu::new(None, Gpu::instance(None))?;
     let format = wgpu::TextureFormat::Rgba8UnormSrgb;
-    let mut play = None;
+    let (mut play, mut near) = (None, notches == 0.0);
     for one in rest {
         let (name, wanted) = one.split_once(':').unwrap_or((one, ""));
         wear(wanted)?;
@@ -118,11 +122,26 @@ fn pictures(from: &Path, player: u8, folder: &Path, rest: &[String]) -> Result<(
         let p = play.as_mut().expect("made for the first picture");
         p.finish(&gpu);
         let ready = begun.elapsed();
+        if !std::mem::replace(&mut near, true) {
+            let device_id = DeviceId::dummy();
+            let position = PhysicalPosition::new(f64::from(size.0) / 2.0, f64::from(size.1) / 2.0);
+            p.frame(0.0, size);
+            p.window_event(&WindowEvent::CursorMoved { device_id, position });
+            p.window_event(&WindowEvent::MouseWheel { device_id, delta: MouseScrollDelta::LineDelta(0.0, notches), phase: TouchPhase::Moved });
+            for _ in 0..60 {
+                p.frame(0.05, size);
+            }
+        }
         p.frame(0.0, size);
         let file = folder.join(format!("{name}.png"));
         // (the first time some pictures are only asked for)
         for _ in 0..2 {
-            shot::render_to_png(&gpu, format, size, &file, |view, w, h| p.render(&gpu, view, (w, h)))?;
+            shot::render_to_png(&gpu, format, size, &file, |view, w, h| {
+                until_loaded(|| {
+                    p.render(&gpu, view, (w, h));
+                    p.is_loading()
+                })
+            })?;
         }
         let [most, now] = memory();
         println!("{name}: there after {ready:.0?}; memory {now} MB, at most {most} MB");
@@ -133,6 +152,7 @@ fn pictures(from: &Path, player: u8, folder: &Path, rest: &[String]) -> Result<(
 fn main() -> Result<()> {
     env_logger::init();
     wusel_mind::play::install();
+    wusel_ai_wl::register();
     let args: Vec<String> = std::env::args().skip(1).collect();
     match &args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["make", map, minutes, to] => make(map, minutes.parse()?, Path::new(to), &[]),

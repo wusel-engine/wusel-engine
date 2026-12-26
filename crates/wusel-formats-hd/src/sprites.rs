@@ -12,7 +12,7 @@
 
 use crate::{
     Error, Result,
-    dds::{Dds, HAZE, compress},
+    dds::{BORDER, Dds, HAZE, compress},
     folder::{HdFolder, Size},
     mask::{Strength, colour, compress_grey, grey},
     pak::Pak,
@@ -38,6 +38,22 @@ pub struct Sprite {
 }
 
 impl Sprite {
+    /// One from elsewhere, that has nothing in the player's colour, with `levels` sizes.
+    pub fn made(p: &Picture, levels: u32, place: Placement) -> Self {
+        let levels = levels.clamp(1, 5);
+        let align = 4 << (levels - 1);
+        let side = |length: u32| (length + 2 * BORDER).next_multiple_of(align);
+        let inner = Rect { x: BORDER, y: BORDER, w: p.width, h: p.height };
+        let mut first = Picture::new(side(p.width), side(p.height));
+        for (y, row) in p.rgba.chunks_exact((p.width as usize * 4).max(1)).enumerate() {
+            let to = ((y as u32 + inner.y) * first.width + inner.x) as usize * 4;
+            first.rgba[to..to + row.len()].copy_from_slice(row);
+        }
+        let mut levels: Vec<Dds> = smaller(first, levels).iter().map(compress).collect();
+        levels.iter_mut().for_each(Dds::spread_colours);
+        Self { levels, mask: None, inner, place }
+    }
+
     /// Bytes on the graphics card.
     pub fn bytes(&self) -> usize {
         let masks = self.mask.iter().flatten().map(Vec::len);
@@ -237,6 +253,19 @@ mod tests {
     use super::*;
     use crate::{dds::file, place::Placement};
     use std::path::{Path, PathBuf};
+
+    #[test]
+    fn made_from_a_picture() {
+        let mut p = Picture::new(21, 9);
+        p.rgba.chunks_exact_mut(4).for_each(|c| c.copy_from_slice(&[200, 100, 48, 255]));
+        let place = Placement { offset: [-3.0, -4.0], size: [10.5, 4.5], detail: 2.0 };
+        let s = Sprite::made(&p, 3, place);
+        assert_eq!(s.levels.iter().map(|l| (l.width, l.height)).collect::<Vec<_>>(), [(32, 16), (16, 8), (8, 4)]);
+        let back = s.picture(Some([0; 3])).unwrap();
+        assert_eq!((back.width, back.height), (21, 9));
+        assert!(back.rgba.chunks_exact(4).all(|c| c.iter().zip([200, 100, 48, 255]).all(|(a, b)| a.abs_diff(b) < 8)));
+        assert_eq!(s.levels[0].decode().pixel(0, 0)[3], 0);
+    }
 
     struct Folder(PathBuf);
 

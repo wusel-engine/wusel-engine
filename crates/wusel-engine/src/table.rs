@@ -68,6 +68,12 @@ pub(crate) fn ranges() -> wusel_players::ranges::Show {
     }
 }
 
+/// HD graphics for a table that `seats` people look at, where its things look like Settlers IV's.
+pub(crate) fn finer(m: &Match, seats: usize) -> Option<wusel_gpu::fine::Maker> {
+    // (in a mixed match others need room for theirs)
+    crate::hd::for_looks(seats.max(1) + usize::from(m.mixed().is_some()))
+}
+
 /// In which colours places to build are marked; nothing: with the pictures of the game.
 pub(crate) fn site_colors() -> Option<wusel_players::sites::Palette> {
     use wusel_players::sites::Palette;
@@ -197,6 +203,10 @@ pub trait Table {
     /// Waits for pictures that are still being read: for screenshots without a
     /// window, and tests.
     fn finish(&mut self, _gpu: &Gpu, _m: &Match) {}
+    /// Finer pictures of what was drawn last are still being read.
+    fn is_loading(&self) -> bool {
+        false
+    }
     /// The views of the world in this picture, if another game's part of the match is to be
     /// drawn in them.
     fn views(&self) -> Vec<WorldView> {
@@ -1412,6 +1422,11 @@ impl Play {
         self.options = crate::options::version();
         self.table.refresh(gpu, self.session.running());
         self.table.finish(gpu, self.session.running());
+    }
+
+    /// HD graphics for the picture just drawn are still being loaded.
+    pub fn is_loading(&self) -> bool {
+        self.table.is_loading()
     }
 
     /// The name of the map or mission.

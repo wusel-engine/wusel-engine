@@ -3,7 +3,8 @@
 
 Without names it takes every building it finds in the folder. Beside the pictures of a building
 the crate keeps their numbers in a small file; the table is written from all of these files, so
-buildings that are already there stay. `pack.py -` only writes the table."""
+buildings that are already there stay. `pack.py -` only writes the tables. `pack.py FOLDER large [NAME...]`
+takes the pictures of large4.py, which belong to buildings that are already there."""
 import glob
 import json
 import os
@@ -84,6 +85,8 @@ STAGES = ["grow0", "grow1", "grow2", "grow3", "ripe", "harvested"]
 LAND = dict(blackroot=5, cassava=5, cocoa=4, pond=3, dike=1, blueberry=4, currantblack=4, currantred=4, hackberry=4, juniper=4, raspberry=4,
             seabuckthorn=4, stinktree=4, strawberry=4)
 ORDER = ["house", "shadow", "frame", "frameshadow", "door", "winter", "winterdoor"]
+
+LARGE = ["house", "frame"]                          # what there is at twice the size, too
 
 PLACES = ["door", "takes", "gives", "works"]        # of a ground plan
 
@@ -296,6 +299,57 @@ def land(src):
                 f"{tables}/// For each thing its stages, each with its shadow.\npub static LAND: [&[Picture]; {len(LAND)}] = [\n{rows}];\n")
 
 
+def node_of(src, name, what):
+    """Where the point of a building of The Settlers IV lies in the canvas of its house or frame."""
+    if name in BURNERS:
+        corner, points = BURNERS[name][:2]
+        return [round(v) for v in pixel(1, *points[0], corner)]
+    with open(f"{src}/{name}-{what}.json") as f:
+        model = json.load(f)
+    return [round(a + b) for a, b in zip(model["origin"], places4.pixel(name, places4.PLACES[name][0]))]
+
+
+def large(src, names):
+    """Houses and frames of The Settlers IV at twice the size, each in one picture with its shadow."""
+    for name, kind, manner in BUILDINGS:
+        files = [f"{src}/{name}-{what}-large.png" for what in LARGE]
+        if not manner.startswith("S4") or names and name not in names or not all(map(os.path.exists, files)):
+            continue
+        folder, about = f"{CRATE}/pictures/{FOLDER[manner]}/large", {}
+        os.makedirs(folder, exist_ok=True)
+        for what, file in zip(LARGE, files):
+            ground = Image.open(file.replace("-large.png", "-large-shadow.png")).convert("RGBA")
+            im = Image.alpha_composite(ground, Image.open(file).convert("RGBA"))
+            x, y, r, b = im.getchannel("A").point(lambda a: 255 * (a > 4)).getbbox()
+            node = node_of(src, name, what)
+            im.crop((x, y, r, b)).save(f"{folder}/{kind.lower()}-{what}.png", optimize=True)
+            about[what] = [2 * node[0] - x, 2 * node[1] - y]
+        with open(f"{folder}/{kind.lower()}.json", "w") as f:
+            json.dump(about, f)
+            f.write("\n")
+        print(name)
+
+
+def large_table():
+    statics, rows = [], []
+    for manner, folder in FOLDER.items():
+        for kind in KINDS:
+            path = f"{CRATE}/pictures/{folder}/large/{kind.lower()}.json"
+            if not os.path.exists(path):
+                continue
+            with open(path) as f:
+                about = json.load(f)
+            own = f"{folder}_{kind}".replace("-", "_").upper()
+            pictures = "".join(f"    Picture::new(include_bytes!(\"../pictures/{folder}/large/{kind.lower()}-{what}.png\"), "
+                               f"[{about[what][0]}, {about[what][1]}], false),\n" for what in LARGE)
+            statics.append(f"#[rustfmt::skip]\nstatic {own}: [Picture; {len(LARGE)}] = [\n{pictures}];\n")
+            rows.append(f"    (Kind::{rust(kind)}, Manner::{manner}, &{own}),\n")
+    with open(f"{CRATE}/src/large_table.rs", "w") as f:
+        f.write("// SPDX-License-Identifier: GPL-3.0-or-later\n\n//! Written by `art/buildings/pack.py`.\n\n"
+                "use crate::{Kind, Manner, Picture};\n\n" + "\n".join(statics) +
+                f"\n/// The house and the frame of a building, with their shadows.\npub static ALL: [(Kind, Manner, &[Picture; {len(LARGE)}]); {len(rows)}] = [\n{''.join(rows)}];\n")
+
+
 def rust(kind):
     return re.sub(r"^Ornament(\d+)$", r"Ornament(\1)", kind)
 
@@ -340,6 +394,10 @@ def table():
 
 if __name__ == "__main__":
     src, names = sys.argv[1], sys.argv[2:]
+    if names[:1] == ["large"]:
+        large(src, names[1:])
+        large_table()
+        sys.exit()
     for name, kind, manner in BUILDINGS if src != "-" else []:
         if name in names or not names and glob.glob(f"{src}/{name}-house.png"):
             take(src, name, kind, manner)
@@ -351,3 +409,4 @@ if __name__ == "__main__":
         land(src)
         print("land")
     table()
+    large_table()
