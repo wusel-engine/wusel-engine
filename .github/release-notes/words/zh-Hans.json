@@ -455,5 +455,8 @@
  "Changing the menu, its size, full screen or HD graphics no longer turns your preset into \"My own\".": "更改菜单、菜单大小、全屏或高清画面，不再会让预设变成“我的预设”。",
  "Settlers IV: the settings during a match fit into their frame in every language, with the frame rate and the names of buildings among them.": "工人物语4：对局中的设置在每种语言下都能完整放进边框，其中也包括帧率和建筑名称。",
  "The setting for the main menu has the three names of the first page: one interface for all games (with its styles), in the style of the game, as in the original": "主菜单的设置沿用首页的三个名称：“统一界面”（含多种风格）、“游戏自己的风格”、“和原版一样”",
- "Whoever plays as in the original finds and opens public matches as well; only friends, accounts and the ladder are missing there": "按原版方式游玩时，也能找到并创建公开对局；那里只是没有好友、账号和天梯"
+ "Whoever plays as in the original finds and opens public matches as well; only friends, accounts and the ladder are missing there": "按原版方式游玩时，也能找到并创建公开对局；那里只是没有好友、账号和天梯",
+ "Campaigns: every mission has its briefing: the land with a sign where each people begins and a pin for your own place, what to do and what happened so far, tips if you ask for them, and how you want to play it.": "战役：每个任务都有任务简报：地图上标出每个种族的起点，并用图钉标出你自己的位置；还有任务目标、前情、按需显示的提示，以及你想用的玩法。",
+ "Settlers IV: the briefings are read aloud in the menu, as in the original; whoever stops the reading is not read to by itself again.": "工人物语4：任务简报会像原版一样在菜单里朗读；一旦停止朗读，之后就不会再自动开始。",
+ "The emblems of the campaigns and the pictures of maps to choose from are seen whole.": "战役徽章和可选地图的图片现在能完整显示。"
 }
