@@ -209,3 +209,15 @@ fn nothing_gets_lost_in_silence() {
     }
     assert!(silent.is_empty(), "lost in silence:\n{}", silent.join("\n"));
 }
+
+/// A script for this engine means nothing to the game itself: its file goes without it, and that is said.
+#[test]
+fn a_script_of_our_own_stays_here() {
+    let mut e = new(Game::S4);
+    let source = "players:say(\"hello from here\")";
+    e.edit_info("test", |i| i.script = Some(Script { game: Game::S4, language: Script::OWN.into(), source: source.into() }));
+    assert!(formats::losses(e.doc(), Format::S4).iter().any(|l| l.what == formats::Lost::Script));
+    let file = formats::write(e.doc(), Format::S4).unwrap();
+    let again = formats::read(file).unwrap();
+    assert!(again.info().script.as_ref().is_none_or(|s| !s.source.contains("hello")), "{:?}", again.info().script);
+}
