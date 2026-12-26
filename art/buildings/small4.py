@@ -50,10 +50,12 @@ ONE = {
     "trojan4-tannery": dict(gain=1.4, gamma=1.15, color=.95),
     "trojan4-vineyard": dict(gain=1.35, gamma=1.15),
 }
-# What is half built, where it needs its own: the timber of the Vikings' frames is as golden brown as that in the game, that of
-# the Romans is not toned down with the tiles of their trades.
-FRAME = {"viking4": dict(gain=1.05, gamma=1.2, color=1.8)}
-FRAME.update({f"roman4-{trade}": dict(gain=1.12, color=1.1) for trade in ("skinner", "tannery", "leather", "winery")})
+# What is half built, where it needs its own. The Vikings' trades have golden brown timber, as the farms, craftsmen and homes in
+# the game; their mines, towers, stores and smiths have pale timber there. The Romans' is not toned down with their tiles.
+FRAME = {}
+for trade in ("skinner", "tannery", "leather", "winery", "vineyard"):
+    FRAME[f"viking4-{trade}"] = dict(gain=.98, gamma=1.25, color=1.6, warm=(1, 1.03, 1))
+    FRAME[f"roman4-{trade}"] = dict(gain=1.12, color=1.1)
 
 
 def settings(name):
@@ -64,7 +66,7 @@ def settings(name):
     tribe = building.split("-")[0]
     options = dict(TRIBE[tribe], **ONE.get(building, {}))
     if what == "frame":
-        options.update(FRAME.get(building, FRAME.get(tribe, {})))
+        options.update(FRAME.get(building, {}))
     return options
 
 

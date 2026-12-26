@@ -11,6 +11,48 @@ static S4_ROMANS_CHARBURNER: [Picture; 2] = [
 ];
 
 #[rustfmt::skip]
+static S4_ROMANS_LABORATORY: [Picture; 2] = [
+    Picture::new(include_bytes!("../pictures/s4-romans/large/laboratory-house.png"), [233, 231], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/large/laboratory-frame.png"), [201, 190], false),
+];
+
+#[rustfmt::skip]
+static S4_ROMANS_GEMSMINE: [Picture; 2] = [
+    Picture::new(include_bytes!("../pictures/s4-romans/large/gemsmine-house.png"), [209, 298], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/large/gemsmine-frame.png"), [203, 294], false),
+];
+
+#[rustfmt::skip]
+static S4_ROMANS_DRINKFARM: [Picture; 2] = [
+    Picture::new(include_bytes!("../pictures/s4-romans/large/drinkfarm-house.png"), [215, 207], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/large/drinkfarm-frame.png"), [210, 176], false),
+];
+
+#[rustfmt::skip]
+static S4_ROMANS_STOREHOUSE: [Picture; 2] = [
+    Picture::new(include_bytes!("../pictures/s4-romans/large/storehouse-house.png"), [215, 347], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/large/storehouse-frame.png"), [198, 339], false),
+];
+
+#[rustfmt::skip]
+static S4_ROMANS_HEADQUARTERS: [Picture; 2] = [
+    Picture::new(include_bytes!("../pictures/s4-romans/large/headquarters-house.png"), [275, 367], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/large/headquarters-frame.png"), [273, 337], false),
+];
+
+#[rustfmt::skip]
+static S4_ROMANS_GUARDHUT: [Picture; 2] = [
+    Picture::new(include_bytes!("../pictures/s4-romans/large/guardhut-house.png"), [164, 203], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/large/guardhut-frame.png"), [147, 233], false),
+];
+
+#[rustfmt::skip]
+static S4_ROMANS_CATAPULT: [Picture; 2] = [
+    Picture::new(include_bytes!("../pictures/s4-romans/large/catapult-house.png"), [215, 209], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/large/catapult-frame.png"), [171, 205], false),
+];
+
+#[rustfmt::skip]
 static S4_ROMANS_WINERY: [Picture; 2] = [
     Picture::new(include_bytes!("../pictures/s4-romans/large/winery-house.png"), [228, 245], false),
     Picture::new(include_bytes!("../pictures/s4-romans/large/winery-frame.png"), [173, 236], false),
@@ -32,6 +74,48 @@ static S4_ROMANS_TANNERY: [Picture; 2] = [
 static S4_ROMANS_LEATHERWORKS: [Picture; 2] = [
     Picture::new(include_bytes!("../pictures/s4-romans/large/leatherworks-house.png"), [200, 255], false),
     Picture::new(include_bytes!("../pictures/s4-romans/large/leatherworks-frame.png"), [149, 246], false),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_LABORATORY: [Picture; 2] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/large/laboratory-house.png"), [245, 283], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/large/laboratory-frame.png"), [239, 283], false),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_GEMSMINE: [Picture; 2] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/large/gemsmine-house.png"), [197, 328], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/large/gemsmine-frame.png"), [135, 329], false),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_AMMOMAKER: [Picture; 2] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/large/ammomaker-house.png"), [196, 270], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/large/ammomaker-frame.png"), [196, 270], false),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_STOREHOUSE: [Picture; 2] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/large/storehouse-house.png"), [213, 365], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/large/storehouse-frame.png"), [209, 365], false),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_HEADQUARTERS: [Picture; 2] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/large/headquarters-house.png"), [233, 393], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/large/headquarters-frame.png"), [180, 385], false),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_GUARDHUT: [Picture; 2] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/large/guardhut-house.png"), [171, 253], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/large/guardhut-frame.png"), [132, 242], false),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_CATAPULT: [Picture; 2] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/large/catapult-house.png"), [190, 305], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/large/catapult-frame.png"), [148, 293], false),
 ];
 
 #[rustfmt::skip]
@@ -71,6 +155,42 @@ static S4_MAYANS_CHARBURNER: [Picture; 2] = [
 ];
 
 #[rustfmt::skip]
+static S4_MAYANS_LABORATORY: [Picture; 2] = [
+    Picture::new(include_bytes!("../pictures/s4-mayans/large/laboratory-house.png"), [176, 232], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/large/laboratory-frame.png"), [119, 225], false),
+];
+
+#[rustfmt::skip]
+static S4_MAYANS_GEMSMINE: [Picture; 2] = [
+    Picture::new(include_bytes!("../pictures/s4-mayans/large/gemsmine-house.png"), [190, 225], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/large/gemsmine-frame.png"), [125, 203], false),
+];
+
+#[rustfmt::skip]
+static S4_MAYANS_STOREHOUSE: [Picture; 2] = [
+    Picture::new(include_bytes!("../pictures/s4-mayans/large/storehouse-house.png"), [208, 367], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/large/storehouse-frame.png"), [196, 350], false),
+];
+
+#[rustfmt::skip]
+static S4_MAYANS_HEADQUARTERS: [Picture; 2] = [
+    Picture::new(include_bytes!("../pictures/s4-mayans/large/headquarters-house.png"), [276, 348], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/large/headquarters-frame.png"), [254, 292], false),
+];
+
+#[rustfmt::skip]
+static S4_MAYANS_GUARDHUT: [Picture; 2] = [
+    Picture::new(include_bytes!("../pictures/s4-mayans/large/guardhut-house.png"), [167, 208], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/large/guardhut-frame.png"), [103, 174], false),
+];
+
+#[rustfmt::skip]
+static S4_MAYANS_CATAPULT: [Picture; 2] = [
+    Picture::new(include_bytes!("../pictures/s4-mayans/large/catapult-house.png"), [208, 208], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/large/catapult-frame.png"), [178, 194], false),
+];
+
+#[rustfmt::skip]
 static S4_MAYANS_VINEYARD: [Picture; 2] = [
     Picture::new(include_bytes!("../pictures/s4-mayans/large/vineyard-house.png"), [234, 236], false),
     Picture::new(include_bytes!("../pictures/s4-mayans/large/vineyard-frame.png"), [219, 223], false),
@@ -107,6 +227,42 @@ static S4_TROJANS_CHARBURNER: [Picture; 2] = [
 ];
 
 #[rustfmt::skip]
+static S4_TROJANS_LABORATORY: [Picture; 2] = [
+    Picture::new(include_bytes!("../pictures/s4-trojans/large/laboratory-house.png"), [189, 230], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/large/laboratory-frame.png"), [162, 182], false),
+];
+
+#[rustfmt::skip]
+static S4_TROJANS_GEMSMINE: [Picture; 2] = [
+    Picture::new(include_bytes!("../pictures/s4-trojans/large/gemsmine-house.png"), [203, 322], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/large/gemsmine-frame.png"), [119, 312], false),
+];
+
+#[rustfmt::skip]
+static S4_TROJANS_STOREHOUSE: [Picture; 2] = [
+    Picture::new(include_bytes!("../pictures/s4-trojans/large/storehouse-house.png"), [207, 380], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/large/storehouse-frame.png"), [198, 362], false),
+];
+
+#[rustfmt::skip]
+static S4_TROJANS_HEADQUARTERS: [Picture; 2] = [
+    Picture::new(include_bytes!("../pictures/s4-trojans/large/headquarters-house.png"), [244, 356], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/large/headquarters-frame.png"), [249, 325], false),
+];
+
+#[rustfmt::skip]
+static S4_TROJANS_GUARDHUT: [Picture; 2] = [
+    Picture::new(include_bytes!("../pictures/s4-trojans/large/guardhut-house.png"), [165, 215], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/large/guardhut-frame.png"), [107, 136], false),
+];
+
+#[rustfmt::skip]
+static S4_TROJANS_CATAPULT: [Picture; 2] = [
+    Picture::new(include_bytes!("../pictures/s4-trojans/large/catapult-house.png"), [184, 246], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/large/catapult-frame.png"), [146, 213], false),
+];
+
+#[rustfmt::skip]
 static S4_TROJANS_VINEYARD: [Picture; 2] = [
     Picture::new(include_bytes!("../pictures/s4-trojans/large/vineyard-house.png"), [248, 215], false),
     Picture::new(include_bytes!("../pictures/s4-trojans/large/vineyard-frame.png"), [237, 211], false),
@@ -137,24 +293,50 @@ static S4_TROJANS_LEATHERWORKS: [Picture; 2] = [
 ];
 
 /// The house and the frame of a building, with their shadows.
-pub static ALL: [(Kind, Manner, &[Picture; 2]); 22] = [
+pub static ALL: [(Kind, Manner, &[Picture; 2]); 48] = [
     (Kind::Charburner, Manner::S4Romans, &S4_ROMANS_CHARBURNER),
+    (Kind::Laboratory, Manner::S4Romans, &S4_ROMANS_LABORATORY),
+    (Kind::GemsMine, Manner::S4Romans, &S4_ROMANS_GEMSMINE),
+    (Kind::DrinkFarm, Manner::S4Romans, &S4_ROMANS_DRINKFARM),
+    (Kind::Storehouse, Manner::S4Romans, &S4_ROMANS_STOREHOUSE),
+    (Kind::Headquarters, Manner::S4Romans, &S4_ROMANS_HEADQUARTERS),
+    (Kind::GuardHut, Manner::S4Romans, &S4_ROMANS_GUARDHUT),
+    (Kind::Catapult, Manner::S4Romans, &S4_ROMANS_CATAPULT),
     (Kind::Winery, Manner::S4Romans, &S4_ROMANS_WINERY),
     (Kind::Skinner, Manner::S4Romans, &S4_ROMANS_SKINNER),
     (Kind::Tannery, Manner::S4Romans, &S4_ROMANS_TANNERY),
     (Kind::LeatherWorks, Manner::S4Romans, &S4_ROMANS_LEATHERWORKS),
+    (Kind::Laboratory, Manner::S4Vikings, &S4_VIKINGS_LABORATORY),
+    (Kind::GemsMine, Manner::S4Vikings, &S4_VIKINGS_GEMSMINE),
+    (Kind::AmmoMaker, Manner::S4Vikings, &S4_VIKINGS_AMMOMAKER),
+    (Kind::Storehouse, Manner::S4Vikings, &S4_VIKINGS_STOREHOUSE),
+    (Kind::Headquarters, Manner::S4Vikings, &S4_VIKINGS_HEADQUARTERS),
+    (Kind::GuardHut, Manner::S4Vikings, &S4_VIKINGS_GUARDHUT),
+    (Kind::Catapult, Manner::S4Vikings, &S4_VIKINGS_CATAPULT),
     (Kind::Vineyard, Manner::S4Vikings, &S4_VIKINGS_VINEYARD),
     (Kind::Winery, Manner::S4Vikings, &S4_VIKINGS_WINERY),
     (Kind::Skinner, Manner::S4Vikings, &S4_VIKINGS_SKINNER),
     (Kind::Tannery, Manner::S4Vikings, &S4_VIKINGS_TANNERY),
     (Kind::LeatherWorks, Manner::S4Vikings, &S4_VIKINGS_LEATHERWORKS),
     (Kind::Charburner, Manner::S4Mayans, &S4_MAYANS_CHARBURNER),
+    (Kind::Laboratory, Manner::S4Mayans, &S4_MAYANS_LABORATORY),
+    (Kind::GemsMine, Manner::S4Mayans, &S4_MAYANS_GEMSMINE),
+    (Kind::Storehouse, Manner::S4Mayans, &S4_MAYANS_STOREHOUSE),
+    (Kind::Headquarters, Manner::S4Mayans, &S4_MAYANS_HEADQUARTERS),
+    (Kind::GuardHut, Manner::S4Mayans, &S4_MAYANS_GUARDHUT),
+    (Kind::Catapult, Manner::S4Mayans, &S4_MAYANS_CATAPULT),
     (Kind::Vineyard, Manner::S4Mayans, &S4_MAYANS_VINEYARD),
     (Kind::Winery, Manner::S4Mayans, &S4_MAYANS_WINERY),
     (Kind::Skinner, Manner::S4Mayans, &S4_MAYANS_SKINNER),
     (Kind::Tannery, Manner::S4Mayans, &S4_MAYANS_TANNERY),
     (Kind::LeatherWorks, Manner::S4Mayans, &S4_MAYANS_LEATHERWORKS),
     (Kind::Charburner, Manner::S4Trojans, &S4_TROJANS_CHARBURNER),
+    (Kind::Laboratory, Manner::S4Trojans, &S4_TROJANS_LABORATORY),
+    (Kind::GemsMine, Manner::S4Trojans, &S4_TROJANS_GEMSMINE),
+    (Kind::Storehouse, Manner::S4Trojans, &S4_TROJANS_STOREHOUSE),
+    (Kind::Headquarters, Manner::S4Trojans, &S4_TROJANS_HEADQUARTERS),
+    (Kind::GuardHut, Manner::S4Trojans, &S4_TROJANS_GUARDHUT),
+    (Kind::Catapult, Manner::S4Trojans, &S4_TROJANS_CATAPULT),
     (Kind::Vineyard, Manner::S4Trojans, &S4_TROJANS_VINEYARD),
     (Kind::Winery, Manner::S4Trojans, &S4_TROJANS_WINERY),
     (Kind::Skinner, Manner::S4Trojans, &S4_TROJANS_SKINNER),
