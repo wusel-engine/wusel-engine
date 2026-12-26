@@ -348,7 +348,7 @@ mod tests {
 
     #[test]
     fn a_house_like_another_one() {
-        let (hut, store, tower) = (building::WOODCUTTERHUT, building::STORAGEAREA, wusel_game::military::bt::GUARDTOWERSMALL);
+        let (hut, store, tower) = (building::WOODCUTTERHUT, building::STORAGEAREA, wusel_game::military::bt::SMALL_TOWER);
         let Some((mut g, ids)) = with(&[(hut, true), (hut, true), (store, true), (store, true), (tower, true), (tower, true)]) else { return };
         let [a, b, c, d, x, y] = ids[..] else { unreachable!() };
         assert_eq!([like(&g, a, b), like(&g, a, c), like(&g, a, a)], [vec![], vec![], vec![]]);
