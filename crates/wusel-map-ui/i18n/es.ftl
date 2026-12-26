@@ -433,6 +433,7 @@ map-language-en = Inglés
 map-language-de = Alemán
 map-language-es = Español
 map-language-fr = Francés
+map-language-pl = Polaco
 map-language-ru = Ruso
 map-language-zh-Hans = Chino
 map-description = Sobre el mapa
