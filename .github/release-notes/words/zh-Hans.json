@@ -560,6 +560,10 @@
  "Phones and tablets: a tip in the menu is only there while the finger rests on something, beside or below it, and no longer covers headings": "手机和平板：菜单提示只在手指停留在某处时出现在其旁边或下方，不再遮住标题",
  "Widelands: windows and the bar with the buttons are large enough for fingers on phones and tablets": "Widelands：手机和平板上的窗口和按钮栏大小已适合手指操作",
  "HD graphics: a device that runs short of memory goes back to the original pictures by itself": "HD图像：内存不足的设备会自动恢复为原版图像",
+ "The setup asks what comes along: your games as copies, each one whole, and your settings and savegames from before. Or you begin afresh: then the old ones are put aside, and nothing is deleted.": "安装程序会询问要带上什么：以完整副本的形式带上你的游戏，以及你以前的设置和存档。或者重新开始：旧的内容会被搁置，不会删除任何东西。",
+ "“Where everything lies”, in the options under General, Expert options: the folders of the program, your savegames, maps and games, and a page to clean up old versions and copies. Only what you tick goes.": "选项的“常规”“高级选项”里有“文件都在哪里”：列出程序、存档、地图和游戏所在的文件夹，还有一个用来清理旧版本和副本的页面。只会删除你勾选的内容。",
+ "A copy of the Gold Edition of IV can be made complete: with the missions, maps, films and voices that only your own History Edition has.": "《工人物语4》Gold Edition 的副本可以补全：加入只有你自己的 History Edition 才有的任务、地图、影片和语音。",
+ "When everything has moved into one folder beside the program, the copies are checked, and the game asks once whether the old folder may go.": "当一切都搬到程序旁边的一个文件夹后，会核对副本，游戏会询问一次旧文件夹是否可以删除。",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "引擎内部的小修复和改进，这次没有新内容可看。",
  "Small fixes and improvements.": "小修复和改进。",
  "0.4.357": [
