@@ -655,6 +655,7 @@ page-people-here-help = Wer hier mitspielt, alle mit eigenem Controller.
 page-join-others = Bei anderen mitspielen
 page-ask-leave = Diese Partie verlassen?
 page-ask-leave-text = Die anderen sehen, dass du gegangen bist.
+page-ask-leave-begun = Die Partie beginnt gerade. Wenn du gehst, spielt der Computer für dich, bis du wieder da bist.
 page-ask-leave-yes = Verlassen
 page-tribe-s1-0 = Siedler
 page-tribe-s2-0 = Römer

@@ -641,6 +641,9 @@
  "\"More maps\": about 1,330 maps for The Settlers IV from the collection of Settlers United can now be downloaded in the game, one by one or a whole group at once. They come straight from the collection on GitHub and then stand among your own maps.": "“更多地图”：现在可以在游戏中下载 Settlers United 合集里的约1330张《工人物语4》地图，可逐张下载，也可一次下载整个分组。地图直接来自 GitHub 上的合集，下载后就在你自己的地图里。",
  "Warpzone build: with crash reports switched off, none is sent any more.": "Warpzone 版本：关闭崩溃报告后，不再发送任何报告。",
  "After an end without a word (a fault in a driver, say), the next start offers to send a report, as after any other crash.": "如果程序无声无息地关闭（例如因为驱动程序出错），下次启动时会像其他崩溃一样提示发送报告。",
+ "Network games: whoever has joined sees at once that the match begins and whom everybody waits for, even if the host takes long to load.": "联网对局：加入者会立即看到对局正在开始以及大家在等谁，即使主机加载很久也一样。",
+ "Network games: what you write in the chat yourself no longer counts as unread.": "联网对局：你自己在聊天中写的内容不再算作未读。",
+ "Network games: guests load the match at the same time as the host, not only after it, so it begins much sooner with a slow host.": "联网对局：客人与主机同时加载对局，而不是等主机加载完才开始，因此主机较慢时对局会早得多开始。",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "引擎内部的小修复和改进，这次没有新内容可看。",
  "Small fixes and improvements.": "小修复和改进。",
  "0.4.357": [
@@ -724,5 +727,7 @@
  "The statistics of a match also show everybody's share of the land, goods per minute and what people do. In The Settlers III, F8 opens them in a window of its own beside the match, and the charts of the economy show the value under the pointer.": "对局统计还会显示每位玩家的领土份额、每分钟产量以及人们从事的工作。在《The Settlers III》中，按 F8 会在对局旁打开单独的统计窗口，经济图表会显示指针所指处的数值。",
  "The handicap and the ways of selected units on the ground are off until you switch them on in the settings.": "让子和所选单位在地面上的路线默认关闭，可在设置中开启。",
  "Warpzone build on Linux and macOS: savegames taken over at the first start keep the date they were saved.": "Linux 和 macOS 上的 Warpzone 版：首次启动时接管的存档保留原来的保存日期。",
- "The texts for sharing a preset or a whole match are short again and fit into one message on Discord; versions before this one cannot read the new ones": "用来分享预设或整局比赛的文本又变短了，一条 Discord 消息就能放下；更早的版本读不了新的文本"
+ "The texts for sharing a preset or a whole match are short again and fit into one message on Discord; versions before this one cannot read the new ones": "用来分享预设或整局比赛的文本又变短了，一条 Discord 消息就能放下；更早的版本读不了新的文本",
+ "A new version is found within minutes while the menu is open, and at once by opening the page behind the version number": "菜单打开时，几分钟内就会发现新版本；打开版本号后面的页面则会立即检查",
+ "The Settlers IV: random maps begin with 1024 × 1024, mirrored for two teams of four, also where the game was chosen first; larger ones can be chosen there, too": "《工人物语4》：先选择游戏时，随机地图也以 1024 × 1024 开始，为两支四人队伍镜像；更大的尺寸也可以在那里选择"
 }

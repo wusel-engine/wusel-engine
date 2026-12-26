@@ -79,6 +79,8 @@ net-loading-host = En attente de l'hôte, qui charge encore la partie
 net-loading = En attente de { $players }, chargement en cours — on continue sans eux dans { $seconds } s au plus tard
 net-loading-key = En attente de { $players }, chargement en cours — P pour continuer sans eux, sinon dans { $seconds } s
 net-loading-tap = En attente de { $players }, chargement en cours — touchez ici pour continuer sans eux, sinon dans { $seconds } s
+net-begins-host = La partie commence dès que { $name } l’a chargée.
+net-begins = La partie commence : elle est en route vers toi.
 
 ## Game data missing
 

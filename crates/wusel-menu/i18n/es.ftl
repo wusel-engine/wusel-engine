@@ -656,6 +656,7 @@ page-people-here-help = Quién juega aquí contigo, cada uno con su mando.
 page-join-others = Jugar con otros
 page-ask-leave = ¿Salir de esta partida?
 page-ask-leave-text = Los demás verán que te has ido.
+page-ask-leave-begun = La partida está empezando. Si sales, el ordenador juega por ti hasta que vuelvas.
 page-ask-leave-yes = Salir
 page-tribe-s1-0 = Colonos
 page-tribe-s2-0 = Romanos

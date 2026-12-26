@@ -8,7 +8,8 @@
 //!   loads, another thread does ([`Loading`]): answers and what others have sent go their way, and
 //!   what comes in is kept for later. So the usual time after which a link is dead can stay short.
 //! - **Everybody knows.** Through the same thread a guest says again and again that it is loading
-//!   (`Msg::Stand`), and a host that all wait for it (`Msg::Waits`).
+//!   (`Msg::Stand`), and a host that all wait for it (`Msg::Waits`). Guests hear that in the room, as
+//!   soon as the host begins, and long before they have the match ([`GuestSession::match_comes`]).
 //! - **The match waits** at the host's: it stands still until everybody has loaded, at most for
 //!   [`PATIENCE`] ([`Host::loads`]), or until the host does not want to wait any longer
 //!   ([`Host::go_on_without`]). Whoever comes later catches up; the computer does not play for them.
@@ -18,7 +19,7 @@
 //! `load` goes before the long work and `loaded` behind it, for all that have a link: [`Host`],
 //! [`GuestSession`] and [`HostLobby`]. In between the session has a link that hears nothing.
 
-use crate::lobby::{BEAT, HostLobby};
+use crate::lobby::{BEAT, HOST, HostLobby};
 use crate::lockstep::{GuestSession, Host};
 use crate::msg::{Msg, Stand, encode};
 use crate::transport::{DynLink, Link, LinkEvent, NetEvent, PeerId, Transport};
@@ -247,9 +248,12 @@ impl Host<DynLink> {
     /// The match is being opened here, and this machine has time for nothing else until
     /// [`Host::loaded`].
     pub fn load(&mut self) -> Loading {
-        // (the guests get it now, so that all load it at the same time)
-        self.send_packed(true);
+        // (first of all: the match itself is on its way for a while)
         let word = self.loads_itself();
+        self.broadcast(&word);
+        // (the guests get all of it now, so that everybody loads it at the same time)
+        self.tell_roster_now();
+        self.send_packed(true);
         Loading::begin(&mut self.transport, self.guests.keys().copied().collect(), Some(word), false)
     }
 
@@ -278,7 +282,9 @@ impl HostLobby<DynLink> {
         self.stand(Stand::Loading, self.chooses());
         self.tell_stands();
         let peers = self.peers();
-        Loading::begin(&mut self.transport, peers, None, false)
+        let player = self.setup.players_of(HOST).into_iter().find(|p| *p > 0).unwrap_or(0);
+        let word = self.show.is_none().then(|| Msg::Waits { players: vec![player], ms: 0 });
+        Loading::begin(&mut self.transport, peers, word, false)
     }
 
     pub fn loaded(&mut self, loading: Loading) {

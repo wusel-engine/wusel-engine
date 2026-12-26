@@ -487,7 +487,7 @@ impl Menu {
     pub(crate) fn back(&mut self, ui: &mut Ui) {
         match self.page() {
             // these are left with their buttons, or by the client
-            "loading" if self.world.loading.can_stop => return self.out(Out::StopLoading),
+            "loading" if self.world.loading.can_stop => return self.stop_loading(ui),
             "loading" | "welcome" => return,
             "start" if self.at.single => return self.open_single(ui, 0, false),
             // (out of the savegames of one map to those of all)

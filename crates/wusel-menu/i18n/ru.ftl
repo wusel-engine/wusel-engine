@@ -662,6 +662,7 @@ page-people-here-help = Кто играет здесь с тобой, кажды
 page-join-others = Играть с другими
 page-ask-leave = Выйти из этой игры?
 page-ask-leave-text = Остальные увидят, что тебя больше нет.
+page-ask-leave-begun = Партия начинается. Если ты уйдёшь, за тебя будет играть компьютер, пока ты не вернёшься.
 page-ask-leave-yes = Выйти
 page-tribe-s1-0 = Поселенцы
 page-tribe-s2-0 = Римляне

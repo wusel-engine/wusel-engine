@@ -656,6 +656,7 @@ page-people-here-help = Who plays here with you, each with a controller of their
 page-join-others = Join others
 page-ask-leave = Leave this match?
 page-ask-leave-text = The others will see that you have gone.
+page-ask-leave-begun = The match is beginning. If you leave, the computer plays for you until you are back.
 page-ask-leave-yes = Leave
 page-tribe-s1-0 = Settlers
 page-tribe-s2-0 = Romans

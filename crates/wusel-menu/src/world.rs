@@ -1558,6 +1558,8 @@ pub struct Loading {
     pub picture: Option<Picture>,
     pub part: Option<f32>,
     pub can_stop: bool,
+    /// A match with others begins: whoever wants to leave is asked first.
+    pub begins: bool,
 }
 
 /// After a match.

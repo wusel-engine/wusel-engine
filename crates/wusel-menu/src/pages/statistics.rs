@@ -234,9 +234,10 @@ impl Board {
             // (as many columns as have room there: the long names of a few do not push the curves aside)
             return row(vec![self.table().width(Len::Part(0.56)).tall(), curves.width(Len::Fill(1.0)).tall()]).align(Align::Stretch, Align::Start).gap(28.0).fill();
         }
-        // (of a large crowd some of it: the rest can be moved there)
+        // (of a large crowd some of it: the rest can be moved there. The room is only about so high: with less
+        // the curves get lower first, and then the table: these shares are how it is told)
         let most = (room.h - TABS - LOWEST).max(260.0).min(whole);
-        let table = self.table().height(Len::Units(most));
+        let table = self.table().height(Len::Fill(most / LEAST)).most(0.0, most).least(0.0, LEAST.min(most));
         column(vec![table, line, c.arrange(self.chart, free(room.w, room.h - most))]).gap(14.0).fill()
     }
 
@@ -289,26 +290,29 @@ impl Curves {
         // within one half of the curves, so that the names at their ends and the times stay free;
         // where that is too small over these as well
         let within = below(150.0);
-        let lines = if all.len().div_ceil(within) <= beside(0.4) { within } else { below(72.0) };
+        let most = if all.len().div_ceil(within) <= beside(0.4) { within } else { below(72.0) };
         let own = |n: u8| self.chart.curves.iter().any(|c| c.strong && *c.text == *n.to_string());
-        let mut shown: Vec<_> = all.iter().collect();
-        while shown.len() > lines * beside(0.9) {
-            let last = shown.iter().rposition(|x| !own(x.0)).unwrap_or(shown.len() - 1);
-            shown.remove(last);
-        }
-        // (without the name everybody is still known by colour and number)
-        let columns = shown.len().div_ceil(lines) as f32;
-        let longest = shown.iter().map(|x| x.2.chars().count()).max().unwrap_or(0) as f32 * 13.0;
-        let named = columns * (size + NUMBER + 38.0 + longest.min(NAME)) + 40.0 < (wide - 130.0) * 0.4;
-        let line = |(n, color, name, value): &&(u8, Color, Rc<str>, String)| {
-            let one = disc(*color, usize::from(*n)).width(Len::Units(size)).height(Len::Units(size));
-            let name = named.then(|| note(name).lines(1).most(NAME, 0.0));
-            row([one, aligned(number(value), 1.0).width(Len::Units(NUMBER))].into_iter().chain(name).collect()).gap(8.0).align(Align::Center, Align::Start)
+        let says = |lines: usize| {
+            let mut shown: Vec<_> = all.iter().collect();
+            while shown.len() > lines * beside(0.9) {
+                let last = shown.iter().rposition(|x| !own(x.0)).unwrap_or(shown.len() - 1);
+                shown.remove(last);
+            }
+            // (without the name everybody is still known by colour and number)
+            let columns = shown.len().div_ceil(lines) as f32;
+            let longest = shown.iter().map(|x| x.2.chars().count()).max().unwrap_or(0) as f32 * 13.0;
+            let named = columns * (size + NUMBER + 38.0 + longest.min(NAME)) + 40.0 < (wide - 130.0) * 0.4;
+            let line = |(n, color, name, value): &&(u8, Color, Rc<str>, String)| {
+                let one = disc(*color, usize::from(*n)).width(Len::Units(size)).height(Len::Units(size));
+                let name = named.then(|| note(name).lines(1).most(NAME, 0.0));
+                row([one, aligned(number(value), 1.0).width(Len::Units(NUMBER))].into_iter().chain(name).collect()).gap(8.0).align(Align::Center, Align::Start)
+            };
+            let columns: Vec<Node> = shown.chunks(lines).map(|some| column(some.iter().map(line).collect()).gap(2.0)).collect();
+            // (beside the place somebody looks at, a little below the word of a mark)
+            column(vec![label(time), row(columns).gap(22.0).align(Align::Start, Align::Start)]).gap(6.0).plate(Plate::Bubble).anchor(0.0, 0.12)
         };
-        let columns: Vec<Node> = shown.chunks(lines).map(|some| column(some.iter().map(line).collect()).gap(2.0)).collect();
-        let says = column(vec![label(time), row(columns).gap(22.0).align(Align::Start, Align::Start)]).gap(6.0).plate(Plate::Bubble);
-        // (beside the place somebody looks at, a little below the word of a mark)
-        stack(vec![chart, says.anchor(0.0, 0.12)]).fill()
+        // (how high the curves are is known only when all is in its place: the first of these with room is shown)
+        stack([chart].into_iter().chain((1..=most).rev().map(says)).collect()).fill()
     }
 }
 
