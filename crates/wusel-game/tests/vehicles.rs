@@ -1389,6 +1389,17 @@ fn both_ways(option: bool, donkeys: usize, goods: [&[&str]; 2]) -> Option<[[u32;
                 let of = |good: &str| (lying(&g, a, gd(good)), lying(&g, b, gd(good)), all_of(&g, gd(good)));
                 let legs: Vec<_> = g.veh.couriers.values().collect();
                 eprintln!("{t:5} {half:?} {}: at A, at B, all {:?}, {}: {:?}, {legs:?}", goods[0][0], of(goods[0][0]), goods[1][0], of(goods[1][0]));
+                for (name, m) in [("A", a), ("B", b)] {
+                    let trade = &g.veh.trade[&m];
+                    let slots: Vec<_> = (g.entities.building(m).unwrap().piles.iter().filter_map(|&p| g.entities.pile(p).map(|s| (p, s))))
+                        .filter(|(_, s)| s.good != 0)
+                        .map(|(p, s)| {
+                            let wanted = trade.wanted.get(&p).copied().unwrap_or(0);
+                            format!("{} {}+{}-{} w{wanted}{}", s.good, s.amount, s.coming, s.leaving, if trade.imports.contains(&p) { " in" } else { "" })
+                        })
+                        .collect();
+                    eprintln!("      {name}: {}", slots.join(", "));
+                }
             }
         }
     }
