@@ -777,6 +777,28 @@ fn a_script_is_written() {
     assert!(p.desk.doc().info().script.is_none());
 }
 
+/// What the script says gets another language, and nothing else in it changes.
+#[test]
+fn a_script_is_translated() {
+    let mut p = walk("translated", Game::S4, 64);
+    p.desk.set_script("-- mine\nplayers:say(text{ en = \"Hello\" })\nplayers:say(\"Go\")\n");
+    tab(&mut p, "Script");
+    p.choose(id("script-texts"), 0);
+    assert!(p.reads("Line 2") && p.reads("Line 3"), "{:?}", p.texts());
+    // every language, English, German
+    p.choose(id("text-language"), 0);
+    p.choose(id("text-language"), 0);
+    for (line, text) in [("text:0", "Hallo"), ("text:1", "Los")] {
+        p.click(id(line));
+        p.write(text);
+        p.key(Key::Enter);
+    }
+    (0..3).for_each(|_| p.key(Key::Escape));
+    p.wait(0.3);
+    let own = "-- mine\nplayers:say(text{ en = \"Hello\", de = \"Hallo\" })\nplayers:say(text{ en = \"Go\", de = \"Los\" })\n";
+    assert_eq!(source(&p), own);
+}
+
 /// Areas for the script: put down, pulled, called something, made larger and taken away again.
 #[test]
 fn areas_with_a_name() {
