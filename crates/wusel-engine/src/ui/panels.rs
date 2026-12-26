@@ -2222,6 +2222,9 @@ impl Ui {
                 }
                 let Some(at) = at else { continue };
                 let name = self.player_name(g, at as u8 + 1);
+                // (its number stands beside it)
+                let (font, room) = self.container(c).and_then(|k| k.controls.iter().find(|k| k.id == name0 + i)).map_or((7, 120.0), |k| (k.font, f32::from(k.width)));
+                let name = self.shortened(&name, font as u8, room);
                 self.set_text(c, name0 + i, name);
                 // toggle images by the player's colour
                 let imgs = [(153, 154), (151, 152), (149, 150), (147, 148), (145, 146), (143, 144), (141, 142), (136, 140)];
