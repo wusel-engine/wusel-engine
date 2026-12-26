@@ -1214,9 +1214,10 @@ impl MilAi {
     }
 
     /// Which levels it trains, and how many leaders. Each of the three levels has one of its own, with
-    /// a few of the next one among them ([`super::skill::Skill::mix`]): nobody of a lower one unless
-    /// it must, because there is no gold for the weapons that lie about, or the enemy comes with more
-    /// people than there are. Leaders only for the squads that have none.
+    /// a few of the next one among them ([`super::skill::Skill::mix`]). Only as long as there is no gold
+    /// for one of these, and it must, those of the first are good enough: nobody makes gold yet, the
+    /// enemy comes with more people than there are, or more weapons lie about than it saves up.
+    /// Leaders only for the squads that have none.
     fn levels(&self, g: &mut Desk, player: u8, pa: &PlayerAi, barracks: &[Id], want: &mut [u8; 10]) {
         let skill = pa.skill();
         let in_barracks = |good: u8| -> u32 {
@@ -1226,14 +1227,20 @@ impl MilAi {
         let weapons: u32 = [good::SWORD, good::BOW].map(|k| pa.census.stock(k) + in_barracks(k)).into_iter().sum();
         let smelts = pa.census.built(super::eco::b::SMELTGOLD) > 0;
         let in_danger = self.goals.values().any(|x| x.enemy > x.own);
-        let must = !smelts || in_danger || weapons > skill.saves_up;
+        let gold = pa.census.stock(good::GOLDBAR) + in_barracks(good::GOLDBAR);
         let draw = g.rng.modulo(100);
         let [first, second, _] = skill.mix;
         let level = if draw < first { 0 } else if draw < first + second { 1 } else { 2 };
+        let must = match gold {
+            n if n as usize >= level => 0,
+            _ if !smelts || in_danger => u8::MAX,
+            _ => weapons.saturating_sub(skill.saves_up).min(99) as u8,
+        };
         for kind in want[..9].chunks_mut(3) {
-            // (of what is on offer the barracks train the best there is gold for)
             let most = kind.iter().copied().max().unwrap_or(0);
-            kind.iter_mut().enumerate().for_each(|(l, w)| *w = if l == level || must && l < level { most } else { 0 });
+            *kind = [0; 3];
+            kind[0] = most.min(must);
+            kind[level] = most;
         }
         let leaders = |s: &Squad| Self::squad_counts(g, s).3 as i32;
         let alone = self.squads.iter().filter(|s| leaders(s) == 0 && s.members.len() >= (skill.led.max(1)) as usize).count() as i32;
