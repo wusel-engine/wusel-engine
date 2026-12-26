@@ -94,6 +94,7 @@
 pub mod addons;
 pub mod art;
 pub mod demo;
+pub mod fingers;
 pub mod first;
 pub mod frame;
 pub mod game;

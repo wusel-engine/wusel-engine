@@ -327,6 +327,8 @@ struct Note {
 pub struct Ui {
     skin: Rc<dyn Skin>,
     th: Theme,
+    /// It is that of this kind of page ([`Skin::theme_of`]).
+    special: Option<Rc<str>>,
     fonts: Fonts,
     screen: Screen,
     m: Measures,
@@ -415,6 +417,7 @@ impl Ui {
         let mut ui = Ui {
             skin: skin.clone(),
             th,
+            special: None,
             fonts,
             screen,
             m,
@@ -488,11 +491,36 @@ impl Ui {
             self.art.fresh.push((pic, i));
         }
         self.bring(pictures, true);
-        self.th = skin.theme().clone();
         self.skin = skin;
         self.before = None;
-        self.color_seats();
+        self.special = self.page_with_a_theme();
+        self.take_theme();
         self.renew();
+    }
+
+    /// The kind of the open page, if it has a theme of its own.
+    fn page_with_a_theme(&self) -> Option<Rc<str>> {
+        let page = self.layers.iter().rev().find(|l| l.sheet.is_none())?;
+        self.skin.theme_of(&page.kind).map(|_| page.kind.clone())
+    }
+
+    fn take_theme(&mut self) {
+        let own = self.special.as_ref().and_then(|kind| self.skin.theme_of(kind));
+        self.th = own.unwrap_or(self.skin.theme()).clone();
+        self.color_seats();
+    }
+
+    /// Another page is open: it may have a theme of its own, or the one before had. (What leaves is
+    /// painted already.)
+    fn dress(&mut self) {
+        let special = self.page_with_a_theme();
+        if special != self.special {
+            self.special = special;
+            self.take_theme();
+            let leaving = self.leaving.take();
+            self.renew();
+            self.leaving = leaving;
+        }
     }
 
     /// The colours people have chosen for the match, by seat: their tokens and
@@ -514,7 +542,7 @@ impl Ui {
     }
 
     fn color_seats(&mut self) {
-        let of = self.skin.theme();
+        let of = self.special.as_ref().and_then(|kind| self.skin.theme_of(kind)).unwrap_or(self.skin.theme());
         for (n, own) in self.colors.iter().enumerate() {
             (self.th.seats[n], self.th.seat_inks[n]) = own.map_or((of.seats[n], of.seat_inks[n]), |c| (c, ink_on(c)));
         }
@@ -722,6 +750,7 @@ impl Ui {
         }
         self.layers.retain(|l| l.sheet.is_none());
         self.layers.push(layer);
+        self.dress();
         self.settle_all();
     }
 
@@ -794,6 +823,7 @@ impl Ui {
         let id = new.id;
         self.leaving = Some((old, change));
         self.sound(self.last, |s| &s.back);
+        self.dress();
         self.settle_all();
         Some(id)
     }
@@ -1083,7 +1113,7 @@ impl Ui {
     }
 
     fn arrange(&self, l: usize) -> Node {
-        self.with_strip(l, self.arrange_page(l))
+        self.with_strip(l, self.arrange_page(l, 0.0))
     }
 
     fn with_strip(&self, l: usize, mut node: Node) -> Node {
@@ -1093,14 +1123,17 @@ impl Ui {
         let room = self.room();
         let mut strip = Self::strip(told, lines, &room);
         let high = high / self.m.k;
-        if let Some(n) = self.skin.ground(&Room { h: room.h - high, ..room }, high) {
+        let ground = if self.special.is_none() { self.skin.ground(&Room { h: room.h - high, ..room }, high) } else { None };
+        if let Some(n) = ground {
             strip = stack(vec![n, strip]);
         }
         column(vec![node, strip]).gap(0.0).fill()
     }
 
-    fn arrange_page(&self, l: usize) -> Node {
+    /// `beside`: so much of the width is taken by a bar.
+    fn arrange_page(&self, l: usize, beside: f32) -> Node {
         let (mut room, layer) = (self.room(), &self.layers[l]);
+        room.w -= beside / self.m.k;
         room.h -= (self.m.area.h - self.area_of(l).h + layer.foot.1) / self.m.k;
         let mut node = match &layer.source {
             Source::Page(p) if &*p.kind == EMPTY => space(),
@@ -1156,7 +1189,9 @@ impl Ui {
         // more than there is room for, whatever the arrangement does: then all
         // of it is a window
         if self.too_high(&mut tree, area, place.is_some()) {
-            let mut node = self.arrange_page(l);
+            // (what counts with the whole width would stick out beside the bar; a sheet is as wide as
+            // it likes)
+            let mut node = self.arrange_page(l, if place.is_none() { self.m.bar + self.m.px(8.0) + 1.0 } else { 0.0 });
             let plate = node.plate.take();
             let mut all = column(vec![scroll("all of it", node).height(Len::Fill(1.0))]).fill();
             if place.is_some() {
@@ -1732,7 +1767,7 @@ impl Ui {
             Kind::Choice { names, at, .. } => around(*at, names.len()).map(What::Choose),
             Kind::Carousel { stops, at } => around(*at, stops.len()).filter(|n| n.abs_diff(*at) == 1).map(What::Choose),
             Kind::Slider { v, from, to, step, .. } => {
-                let next = slid(v + by as f32 * step, *from, *to, *step);
+                let next = slid(v + by as f32 * parts::stride(*v, *from, *to, *step), *from, *to, *step);
                 (next != *v).then_some(What::Slide(next))
             }
             _ => None,
@@ -2120,7 +2155,7 @@ impl Ui {
         let it = &self.layers[l].tree.items[i];
         if let Kind::Slider { v, from, to, step, .. } = it.node.kind {
             let t = parts::track(it, &self.m);
-            let new = slid(from + (to - from) * ((x - dx - t.x) / t.w).clamp(0.0, 1.0), from, to, step);
+            let new = slid(parts::value_at((x - dx - t.x) / t.w, from, to), from, to, step);
             if new != v && !it.off {
                 // one event per value, also if the page is slow to follow
                 if let Kind::Slider { v, .. } = &mut self.layers[l].tree.items[i].node.kind {
@@ -3118,6 +3153,7 @@ impl Ui {
         let (screen, c, evening) = (self.m.screen, l.cover(self.m.screen), self.dimmed);
         let file = self.art.files.size(id(&l.picture));
         let of = |r: Rect| l.part_of(Rect::new((r.x - c.x) / c.k, (r.y - c.y) / c.k, r.w / c.k, r.h / c.k), file);
+        let pieces = l.pieces(screen, file);
         let dusk = mixed(WHITE, [l.dusk[0], l.dusk[1], l.dusk[2], 255], evening);
         self.out.push(State { alpha, ..State::default() });
         let fade = self.fade();
@@ -3127,7 +3163,8 @@ impl Ui {
             let Some(seen) = self.art.look(id(name), self.now, fade) else { continue };
             self.moves |= seen.moves();
             for (pic, t) in seen.of {
-                self.out.cmds.push(Cmd::Picture { pic, at: screen, part: of(screen), radius: 0.0, tint: faded(tint, t * over) });
+                let tint = faded(tint, t * over);
+                self.out.cmds.extend(pieces.iter().map(|&(at, part)| Cmd::Picture { pic, at, part, radius: 0.0, tint }));
             }
         }
         // (nobody waits for them)
@@ -3135,7 +3172,8 @@ impl Ui {
         if let Some(seen) = lamps.and_then(|n| self.art.look(n, self.now, fade)) {
             self.moves |= seen.moves();
             for (pic, t) in seen.of {
-                self.out.cmds.push(Cmd::Sprite { pic, at: screen, part: of(screen), tint: faded(WHITE, t * evening), light: true, behind: None });
+                let tint = faded(WHITE, t * evening);
+                self.out.cmds.extend(pieces.iter().map(|&(at, part)| Cmd::Sprite { pic, at, part, tint, light: true, behind: None }));
             }
         }
         if chosen.is_none() {
@@ -3519,7 +3557,8 @@ impl Ui {
             for seat in 0..MAX_SEATS {
                 let s = &self.seats[seat];
                 let own = match s.mode {
-                    Mode::Mouse => self.pointers,
+                    // (a phone without a mouse: nobody has moved it yet)
+                    Mode::Mouse => self.pointers && !(self.screen.touch && s.pointer == (0.0, 0.0)),
                     Mode::Pad | Mode::Keys => self.pad_pointers,
                     Mode::Touch => false,
                 };
@@ -3670,6 +3709,7 @@ fn group_id(t: &Tree, i: usize) -> Id {
 
 /// On a step, inside the limits.
 fn slid(v: f32, from: f32, to: f32, step: f32) -> f32 {
+    let step = parts::stride(v, from, to, step);
     let v = if step > 0.0 { from + ((v - from) / step).round() * step } else { v };
     v.clamp(from.min(to), to.max(from))
 }

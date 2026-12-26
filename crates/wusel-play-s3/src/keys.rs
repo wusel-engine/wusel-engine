@@ -131,6 +131,8 @@ const TABLE: &[Line] = {
         (O(Own::Bar), "", "F4", None, "PadMenu", "PadMenu"),
         (A(GameMenu), "", "F10", None, "PadLeftTrigger+PadNorth", ""),
         (A(MinimapView), "", "'m'", None, "PadView", "PadView"),
+        (A(Numbers), "", "", None, "", ""),
+        (A(LargeMap), "", "", None, "", ""),
         (A(LastMessage), "", "Backspace", None, "PadUp", ""),
         // (they do nothing without their option)
         (A(Ping), "", "'j'", None, "PadLeftStick", "PadLeftStick"),
@@ -155,8 +157,8 @@ const TABLE: &[Line] = {
         (A(Chat), "F5, Enter, NumpadEnter", "", None, "", ""),
         (A(TeamChat), "F6", "Shift+Enter", None, "", ""),
         (A(QuickSave), "", "Ctrl+'s'", None, "", ""),
-        (O(Own::SkipMinute), "F9", "", None, "PadRightTrigger+PadMenu", ""),
-        (O(Own::Settings), "", "F11", None, "", ""),
+        (O(Own::SkipMinute), "F9", "F12", None, "PadRightTrigger+PadMenu", ""),
+        (O(Own::Settings), "", "Shift+F12", None, "", ""),
         (O(Own::Help), "", "Ctrl+F1", None, "PadRightTrigger+PadLeftStick", ""),
         (O(Own::Panel(0)), "F1", "", None, "", ""),
         (O(Own::Panel(1)), "F2", "", None, "", ""),
@@ -274,8 +276,9 @@ impl Keys {
             bindings.set(Context::Match, Action::MakeGroup(n), &read(&format!("Alt+Digit{n}{more}")));
         }
         let mut set = |context, action, chords: &str| bindings.set(context, action, &read(chords));
-        set(Context::Global, Action::Screenshot, if more { "PrintScreen, F12" } else { "" });
-        set(Context::Global, Action::Fullscreen, if more { "Alt+Enter" } else { "" });
+        set(Context::Global, Action::Screenshot, if more { "PrintScreen" } else { "" });
+        set(Context::Global, Action::Report, if more { "Ctrl+F11" } else { "" });
+        set(Context::Global, Action::Fullscreen, if more { "F11, Alt+Enter" } else { "F11" });
         // While a page is open in a small view.
         set(Context::Menu, Action::Details, "PadNorth");
         set(Context::Menu, Action::Extra, "PadWest");
@@ -380,11 +383,13 @@ mod tests {
     }
 
     #[test]
-    fn f9_skips_a_minute() {
+    fn f9_and_f12_skip_a_minute() {
         use wusel_input::{chord::Input, key::{Key, Mods}};
         for keys in all() {
-            let f9 = keys.bindings(PadStyle::Strategy, true, false).find(Context::Match, &[Input::Key(Key::F9)], Mods::NONE, &[]);
-            assert_eq!(f9.iter().map(|f| f.0).collect::<Vec<_>>(), [keys.action(Own::SkipMinute)], "{:?}", keys.layout);
+            for key in [Key::F9, Key::F12] {
+                let does = keys.bindings(PadStyle::Strategy, true, false).find(Context::Match, &[Input::Key(key)], Mods::NONE, &[]);
+                assert_eq!(does.iter().map(|f| f.0).collect::<Vec<_>>(), [keys.action(Own::SkipMinute)], "{key:?} {:?}", keys.layout);
+            }
         }
     }
 

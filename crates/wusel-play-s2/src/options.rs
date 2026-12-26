@@ -70,6 +70,8 @@ pub struct Options {
     /// switch between small and large.
     pub free_zoom: bool,
     pub drag: Drag,
+    /// No pointer is seen while the mouse drags the map.
+    pub hide_dragging: bool,
     /// The view moves while the pointer is at the edge of the view.
     pub edge_scroll: bool,
     /// Pixels of the interface per second for keys, sticks and the edge.
@@ -125,6 +127,7 @@ impl Options {
             zoom: (1.0, 2.0),
             free_zoom: false,
             drag: Drag::View,
+            hide_dragging: false,
             edge_scroll: false,
             scroll_speed: 600.0,
             quick_orders: false,

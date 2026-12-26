@@ -32,6 +32,10 @@ pub struct Mode {
     pub paused: bool,
     /// Times the normal speed.
     pub speed: f32,
+    /// What the machine reaches of that, if it is less.
+    pub reached: Option<f32>,
+    /// So many minutes the match still goes ahead.
+    pub ahead: Option<u32>,
     /// With other machines: nobody can load, or change the speed alone.
     pub network: bool,
     /// Somebody else can read what is written here.
@@ -42,7 +46,7 @@ pub struct Mode {
 
 impl Default for Mode {
     fn default() -> Self {
-        Mode { paused: false, speed: 1.0, network: false, chat: false, watches: false }
+        Mode { paused: false, speed: 1.0, reached: None, ahead: None, network: false, chat: false, watches: false }
     }
 }
 

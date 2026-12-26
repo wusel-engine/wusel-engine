@@ -5,7 +5,7 @@
 
 use crate::act::{Act, Topic};
 use crate::art::{Art, Image, Pen, Rect};
-use crate::node::{self, Frame, Kind, Placed, Scroller, YELLOW, edges, holds, place as lay, plate, row};
+use crate::node::{self, Frame, Kind, Node, Placed, Scroller, YELLOW, edges, holds, place as lay, plate, row};
 use crate::pages;
 use crate::seat::{Around, Place};
 use crate::window::{Seen, Window};
@@ -176,6 +176,7 @@ pub fn paint(place: &Place, a: Around, pen: &mut Pen, banner: Option<&str>, cuts
         paint_bar(place, a, pen, b);
         items(place, pen, b, None, under, cuts);
     }
+    crate::fingers::paint(place, pen);
     for (n, s) in place.seen.iter().enumerate() {
         if s.framed {
             frame(place, pen, s, n + 1 == place.seen.len());
@@ -183,9 +184,13 @@ pub fn paint(place: &Place, a: Around, pen: &mut Pen, banner: Option<&str>, cuts
         items(place, pen, s, Some(s.id), under, cuts);
     }
     crate::overlay::texts(place, a, banner, pen);
-    if !place.touch && !place.waiting {
+    let hidden = a.options.hide_dragging && place.drags_map().is_some();
+    if !place.touch && !place.waiting && !hidden {
         if !place.is_dragging() {
             tip(place, pen);
+        }
+        if a.options.pointer_size <= 0.0 {
+            return;
         }
         let image = Image::file(if place.is_dragging() { "images/ui_basic/cursor_click.png" } else { "images/ui_basic/cursor.png" });
         let size = pen.art.size(&image);
@@ -339,14 +344,20 @@ fn paint_bar(place: &Place, a: Around, pen: &mut Pen, s: &Seen) {
 /// What the thing under the pointer is.
 fn tip(place: &Place, pen: &mut Pen) {
     let Some(node) = place.told(place.local()).and_then(|i| i.tip.clone()) else { return };
-    let (size, items) = lay(plate([31, 33, 26], *node), pen.art, [0.0; 2], &mut Scroller::default());
-    let k = place.k;
-    let area = place.area;
+    let (k, bottom) = (place.k, (place.area.y + place.area.h) as f32);
+    card(place, pen, *node, |[_, high]| {
+        let below = place.pointer.1 + 32.0 * k;
+        [place.pointer.0 + 2.0 * k, if below + high > bottom { place.pointer.1 - high - 8.0 * k } else { below }]
+    });
+}
+
+/// Something small on a ground of its own; `at`: where, for its size, in pixels of the window.
+pub(crate) fn card(place: &Place, pen: &mut Pen, node: Node, at: impl FnOnce([f32; 2]) -> [f32; 2]) {
+    let (size, items) = lay(plate([31, 33, 26], node), pen.art, [0.0; 2], &mut Scroller::default());
+    let (k, area) = (place.k, place.area);
     let whole = size.map(|v| v * k);
-    let right = (area.x + area.w) as f32 - whole[0];
-    let x = (place.pointer.0 + 2.0 * k).min(right).max(area.x as f32);
-    let below = place.pointer.1 + 32.0 * k;
-    let y = if below + whole[1] > (area.y + area.h) as f32 { place.pointer.1 - whole[1] - 8.0 * k } else { below };
+    let [x, y] = at(whole);
+    let x = x.min((area.x + area.w) as f32 - whole[0]).max(area.x as f32);
     let f = Frame { at: [x.round(), y.max(area.y as f32).round()], k };
     let r = f.rect([0.0, 0.0, size[0], size[1]]);
     pen.fill(r, [63, 52, 34, 255]);

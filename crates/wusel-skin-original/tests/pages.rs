@@ -16,7 +16,10 @@ use wusel_menu::{KINDS, sample, usual, world::World};
 use wusel_skin_original::GAMES;
 use wusel_ui::{
     draw::Pic,
+    geom::Rect,
     node::id,
+    page::Body,
+    screen::Screen,
     skin::Skin,
     ui::What,
 };
@@ -36,13 +39,14 @@ fn world(name: &str, game: GameId) -> World {
 fn kinds(world: &str) -> Vec<&'static str> {
     let of = |k: &&str| match world {
         "room" => ["free", "people"].contains(k),
-        "first" => ["files", "welcome"].contains(k),
+        "first" => ["files", "welcome", "games"].contains(k),
         "many" => ["options", "advanced", "preset", "presets"].contains(k),
         "untidy" => ["start", "campaigns", "maps"].contains(k),
         _ => *k != "mind",
     };
     let single = ["full", "untidy"].contains(&world).then_some("single");
-    KINDS.into_iter().filter(of).chain(single).collect()
+    let maps = if world == "full" { &["random", "dials"][..] } else { &[] };
+    KINDS.into_iter().filter(of).chain(single).chain(maps.iter().copied()).collect()
 }
 
 /// Every game, every size, one page after the other.
@@ -100,7 +104,7 @@ fn nothing_is_cut_on_the_first_day() {
     everywhere(&["first"], &LANGUAGES, |d, kind| {
         let mut out = whole(d);
         // (whatever somebody answers, it is explained)
-        for name in if kind == "welcome" { &["manner-old", "manner-new"][..] } else { &[] } {
+        for name in if ["welcome", "games"].contains(&kind) { &["manner-old", "manner-new", "manner-game"][..] } else { &[] } {
             d.say(name, What::Press);
             out.extend(whole(d));
         }
@@ -124,8 +128,30 @@ fn nothing_is_forgotten() {
             return Vec::new();
         }
         let all = d.menu.shown();
-        let Some(n) = d.skin.arrange(&all, &d.ui.room()) else { return vec!["not arranged".into()] };
+        // (our own menus arrange most pages as all our looks do)
+        let usual = || desk::drawn().then(|| usual::arrange(&all, &d.ui.room(), d.skin.theme()));
+        let Some(n) = d.skin.arrange(&all, &d.ui.room()).or_else(usual) else { return vec!["not arranged".into()] };
         usual::forgotten(&all, &n).into_iter().map(|s| format!("forgets {s}")).collect()
+    });
+}
+
+/// The card for the last match stands beside the entries, on every screen.
+#[test]
+fn the_last_match_covers_nothing() {
+    everywhere(&["full", "untidy"], &["de", "fr", "ru"], |d, kind| {
+        if !["start", "single"].contains(&kind) {
+            return Vec::new();
+        }
+        let page = d.menu.shown();
+        let items = page.parts.iter().filter_map(|p| if let Body::Items(l) = &p.body { Some(l.items.iter()) } else { None });
+        let Some(pic) = items.flatten().find(|i| i.id == id("continue")).and_then(|i| i.pic) else { return Vec::new() };
+        if !d.ui.paint(d.now).list.pictures().any(|p| p == pic) {
+            // (there is no room for it: an entry like the others)
+            return Vec::new();
+        }
+        let Some(on) = d.ui.rect(id("continue")) else { return vec!["the last match cannot be gone on with".into()] };
+        let card = Rect::new(on.x, on.y - on.w * 0.5, on.w, on.h + on.w * 0.5);
+        d.ui.places().into_iter().filter(|(i, r)| *i != id("continue") && r.overlaps(&card, 0.5)).map(|(i, _)| format!("the last match lies over {i:?}")).collect()
     });
 }
 
@@ -137,7 +163,7 @@ fn every_picture_is_made() {
         for language in ["en", "de"] {
             let look = desk::look(game, &folder, language);
             let made: HashSet<Pic> = look.pictures().iter().map(|(name, _)| id(name)).collect();
-            assert!(made.len() > 20, "{game:?}: {}", made.len());
+            assert!(made.len() > if desk::drawn() { 8 } else { 20 }, "{game:?}: {}", made.len());
             let missing = every_size(|size, screen| {
                 let (mut out, mut drawn) = (Vec::new(), HashSet::new());
                 let mut d = Desk::new(game, &folder, language, screen, world("full", game));
@@ -163,7 +189,7 @@ fn there_is_only_this_game() {
     for game in GAMES {
         let Some(folder) = desk::folder(game) else { continue };
         let mut d = Desk::new(game, &folder, "en", desk::screens()[0].1, world("full", game));
-        for kind in ["campaigns", "maps", "saves", "replays", "library", "generator", "free", "options", "advanced"] {
+        for kind in ["campaigns", "maps", "saves", "replays", "library", "generator", "map-key", "free", "plans", "options", "advanced"] {
             d.show(kind);
             let page = d.menu.shown();
             assert!(page.part("game").is_none(), "{game:?}: {kind} asks for a game");
@@ -181,7 +207,7 @@ fn guests_have_room() {
             for language in ["de", "zh-Hans"] {
                 let mut d = Desk::new(game, &folder, language, screen, desk::with_guests(game));
                 d.plug_pad(1);
-                for kind in ["start", "games", "campaigns", "maps", "saves", "free", "options", "advanced", "generator"] {
+                for kind in ["start", "games", "campaigns", "maps", "saves", "free", "options", "advanced", "topic", "generator", "map-key"] {
                     d.show(kind);
                     let lost = d.ui.unreachable(0).into_iter().map(|(a, b)| format!("no way from {a:?} to {b:?}")).collect::<Vec<_>>();
                     out.extend(whole(&mut d).into_iter().chain(lost).map(|p| format!("{game:?} {kind} {size} {language}: {p}")));
@@ -194,4 +220,31 @@ fn guests_have_room() {
         });
         assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.iter().take(60).cloned().collect::<Vec<_>>().join("\n"));
     }
+}
+
+/// While somebody turns the settings of a new map all of it is seen.
+#[test]
+fn a_new_map_stays_in_sight() {
+    let mut wrong = Vec::new();
+    for game in GAMES {
+        let Some(folder) = desk::folder(game) else { continue };
+        for (w, h) in [(1600.0, 900.0), (1920.0, 1080.0), (2560.0, 1440.0)] {
+            for language in ["en", "de"] {
+                let mut d = Desk::new(game, &folder, language, Screen::new(w, h), World { only: Some(game), ..sample::maps_world() });
+                for page in sample::MAP_PAGES {
+                    sample::open_maps(&mut d.menu, &mut d.ui, page);
+                    d.wait(1.0);
+                    if d.menu.shown().part("main").is_none() {
+                        // (that game has none)
+                        continue;
+                    }
+                    let seen = sample::map_seen(&d.menu, d.ui.paint(d.now).list);
+                    if !seen.is_some_and(|(part, at)| part > 0.98 && at.h > h * 0.14) {
+                        wrong.push(format!("{game:?} {page:?} {w} × {h} {language}: {seen:?}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

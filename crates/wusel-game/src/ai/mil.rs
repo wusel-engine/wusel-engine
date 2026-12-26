@@ -2,6 +2,7 @@
 //! evaluation, defence squads, recruitment and weapon orders, the attack
 //! state machine, tower occupation and priests.
 
+use super::desk::Desk;
 use super::{PlayerAi, pct, var};
 use crate::entity::Id;
 use crate::game::{Command, Game};
@@ -132,7 +133,8 @@ pub struct MilAi {
     pub attack: Attack,
     /// Tower occupation assignments: (tower, unit, unit uid).
     pub occupation: Vec<(Id, Id, u32)>,
-    /// Roman medics are recruited while the squad agent asks for specialists.
+    /// Roman medics are recruited only as long as there are fewer specialists than
+    /// [`MilAi::weapon_orders`] wants; it decides that anew every time.
     pub want_specialists: bool,
     pub priests: Vec<Priest>,
     /// Own fighter count and value told to the attack agent.
@@ -163,7 +165,7 @@ fn is_fighter(stype: u16) -> bool {
 }
 
 impl MilAi {
-    pub fn new(g: &mut Game, player: u8) -> Self {
+    pub fn new(g: &mut Desk, player: u8) -> Self {
         let mut m = MilAi {
             agents: Vec::new(),
             squads: Vec::new(),
@@ -218,7 +220,7 @@ impl MilAi {
         }
     }
 
-    pub fn execute(&mut self, g: &mut Game, player: u8, pa: &mut PlayerAi) {
+    pub fn execute(&mut self, g: &mut Desk, player: u8, pa: &mut PlayerAi) {
         let now = g.tick;
         // re-pick the base when it is lost (or every 256 ticks)
         if (now + player as u32) % 256 == 0 || g.world.owner_at(pa.base) != player {
@@ -261,7 +263,7 @@ impl MilAi {
     }
 
     /// Returns (delay, cost); 0 = default.
-    fn run_agent(&mut self, g: &mut Game, player: u8, pa: &mut PlayerAi, kind: u8) -> (u32, u32) {
+    fn run_agent(&mut self, g: &mut Desk, player: u8, pa: &mut PlayerAi, kind: u8) -> (u32, u32) {
         match kind {
             ag::ATTACK => self.attack_agent(g, player, pa),
             ag::DEF_EVAL => self.defence_eval(g, player, pa),
@@ -275,7 +277,7 @@ impl MilAi {
                     g.entities.get(u).is_some_and(|e| e.alive && e.uid == uid)
                         && g.unit(u)
                             .is_some_and(|x| x.building == 0 || x.building == t)
-                        && g.mil.towers.get(&t).is_some_and(|tw| !tw.occupied)
+                        && (g.mil.towers.get(&t).is_some_and(|tw| !tw.occupied) || Self::is_site(g, player, t))
                 });
                 (0, 0)
             }
@@ -309,20 +311,11 @@ impl MilAi {
         // them if no script will ever call for them
         let kept = pa.steer.is_none() && g.has_script_units(player) && !(pa.sturdy(g) && !g.script_calls_units());
         let mut v = Vec::new();
-        for (&id, u) in &g.mil.units {
+        for (e, u, s) in g.units_of(player) {
+            let id = e.id;
             if !u.free() || u.spell.is_some() {
                 continue;
             }
-            let Some(e) = g
-                .entities
-                .get(id)
-                .filter(|e| e.alive && e.owner == player && e.uid == u.uid)
-            else {
-                continue;
-            };
-            let Some(s) = g.entities.settler(id) else {
-                continue;
-            };
             if !g.on_map(id)
                 || self.in_squad(id)
                 || self.occupation.iter().any(|o| o.1 == id)
@@ -386,7 +379,7 @@ impl MilAi {
             .any(|m| g.unit(m.0).is_some_and(|u| u.dest.is_some()))
     }
 
-    fn order(g: &mut Game, player: u8, s: &mut Squad, to: Pos) {
+    fn order(g: &mut Desk, player: u8, s: &mut Squad, to: Pos) {
         let ids: Vec<Id> = s.members.iter().map(|m| m.0).collect();
         if ids.is_empty() || !g.world.inside(to) {
             return;
@@ -422,7 +415,7 @@ impl MilAi {
     }
 
     /// Event 3: an own tower changed owner → counter-attack.
-    fn lost_towers(&mut self, g: &mut Game, player: u8, pa: &PlayerAi) {
+    fn lost_towers(&mut self, g: &mut Desk, player: u8, pa: &PlayerAi) {
         let now = own_towers(g, player);
         let mut lost = None;
         for &(id, uid) in &self.own_towers {
@@ -493,7 +486,7 @@ impl MilAi {
     }
 
     /// Defence evaluation, about 5 towers per run.
-    fn defence_eval(&mut self, g: &mut Game, player: u8, pa: &mut PlayerAi) -> (u32, u32) {
+    fn defence_eval(&mut self, g: &mut Desk, player: u8, pa: &mut PlayerAi) -> (u32, u32) {
         let sector = Self::sector(g, pa);
         let towers: Vec<(Id, u32, Pos)> = own_towers(g, player)
             .into_iter()
@@ -537,6 +530,9 @@ impl MilAi {
             // tower occupation
             self.occupy(g, player, pa, id);
         }
+        if pa.sturdy(g) {
+            self.wait_at_sites(g, player, pa);
+        }
         if alarm {
             let due = g.tick + 15;
             self.wake(ag::SQUADS, due);
@@ -544,26 +540,53 @@ impl MilAi {
         (0, 0)
     }
 
-    fn occupy(&mut self, g: &mut Game, player: u8, pa: &PlayerAi, tower: Id) {
+    fn is_site(g: &Game, player: u8, tower: Id) -> bool {
+        g.entities.get(tower).is_some_and(|e| e.alive && e.owner == player) && g.entities.building(tower).is_some_and(|b| bt::is_tower(b.btype) && b.site.is_some())
+    }
+
+    /// Somebody is there already when a tower is finished: until then its land is nobody's.
+    fn wait_at_sites(&mut self, g: &mut Desk, player: u8, pa: &PlayerAi) {
+        const SOON: u8 = 50;
+        let next = pa.census.buildings.iter().find(|x| {
+            !x.built && x.progress >= SOON && bt::is_tower(x.btype) && Self::is_site(g, player, x.id) && self.occupation.iter().all(|o| o.0 != x.id)
+        });
+        let Some((tower, btype, at)) = next.map(|x| (x.id, x.btype, x.pos)) else { return };
+        let Some(info) = super::info(g, g.tribe_of(player), btype) else { return };
+        let to = at.offset(info.flag.0, info.flag.1);
+        // (only of those who have nothing else to do, and of them the one who is of the least use)
+        let free = self.pool(g, player, pa);
+        let who = free.iter().filter(|u| warrior_type(u.1) == wt::SWORD).min_by_key(|u| (u.1, u.2.dist(to), u.0));
+        let Some(who) = who.map(|u| u.0) else { return };
+        self.occupation.push((tower, who, g.entities.get(who).map_or(0, |e| e.uid)));
+        g.ai_cmd(player, Command::MoveUnits { player, ids: vec![who], to, flags: 0 });
+    }
+
+    fn occupy(&mut self, g: &mut Desk, player: u8, pa: &PlayerAi, tower: Id) {
         let Some(t) = g.mil.towers.get(&tower) else {
             return;
         };
         if t.occupied || t.slots.iter().any(|&s| s != 0) {
             return;
         }
-        if g.mil.units.values().any(|u| u.building == tower)
-            || self.occupation.iter().any(|o| o.0 == tower)
-        {
+        if g.mil.units.values().any(|u| u.building == tower) {
             return;
         }
         let Some(tpos) = g.entities.get(tower).map(|e| e.pos) else {
             return;
         };
+        if let Some(&(_, who, _)) = self.occupation.iter().find(|o| o.0 == tower) {
+            // (he has waited outside until it was finished)
+            if pa.sturdy(g) && g.unit(who).is_some_and(|u| u.free() && u.dest.is_none()) {
+                g.ai_cmd(player, Command::MoveUnits { player, ids: vec![who], to: tpos, flags: 0 });
+            }
+            return;
+        }
         let pool = self.pool(g, player, pa);
         let mut cand = pool
             .iter()
             .filter(|u| warrior_type(u.1) == wt::SWORD)
-            .min_by_key(|u| (u.2.dist(tpos), u.0))
+            // (the better ones are of more use outside)
+            .min_by_key(|u| (if pa.sturdy(g) { u.1 } else { 0 }, u.2.dist(tpos), u.0))
             .map(|u| u.0);
         if cand.is_none() {
             // take one from a defence squad
@@ -593,7 +616,7 @@ impl MilAi {
     }
 
     /// Offence evaluation: one enemy tower per run.
-    fn offence_eval(&mut self, g: &mut Game, player: u8, pa: &mut PlayerAi) -> (u32, u32) {
+    fn offence_eval(&mut self, g: &mut Desk, player: u8, pa: &mut PlayerAi) -> (u32, u32) {
         let sector = Self::sector(g, pa);
         self.off.retain(|&id, o| {
             g.entities
@@ -673,7 +696,7 @@ impl MilAi {
     // ------------------------------------------------------------------- squads
 
     /// Visit a squad's state machine; returns the wait in ticks.
-    fn visit_squad(&mut self, g: &mut Game, player: u8, pa: &PlayerAi, i: usize) -> u32 {
+    fn visit_squad(&mut self, g: &mut Desk, player: u8, pa: &PlayerAi, i: usize) -> u32 {
         let mut s = self.squads[i].clone();
         s.members.retain(|&m| Self::member_valid(g, player, m));
         let wait = match s.kind {
@@ -734,7 +757,7 @@ impl MilAi {
     }
 
     /// Squad management.
-    fn squad_agent(&mut self, g: &mut Game, player: u8, pa: &mut PlayerAi) -> (u32, u32) {
+    fn squad_agent(&mut self, g: &mut Desk, player: u8, pa: &mut PlayerAi) -> (u32, u32) {
         // goal lists
         let mut infl: Vec<(Id, &DefGoal)> = self
             .goals
@@ -847,7 +870,7 @@ impl MilAi {
         if free > 0 && !under.is_empty() {
             let k = SQUAD_MAX_RECRUITS.min(need.max(free) / under.len()).max(1);
             for &i in &under {
-                self.recruit_into(g, player, i, k, &mut pool);
+                self.recruit_into(g, player, i, k, &mut pool, 50);
             }
         }
         self.rebalance(g, player, &goals);
@@ -871,11 +894,12 @@ impl MilAi {
     /// A squad takes `k` fighters nearest to its tower.
     fn recruit_into(
         &mut self,
-        g: &mut Game,
+        g: &mut Desk,
         _player: u8,
         i: usize,
         k: usize,
         pool: &mut Vec<(Id, u16, Pos)>,
+        bows: usize,
     ) {
         let Some(at) = Self::ensign(g, self.squads[i].tower) else {
             return;
@@ -890,7 +914,7 @@ impl MilAi {
         };
         let mut new: Vec<Id> = Vec::new();
         while taken < k {
-            let want_bow = bw * 2 < sw;
+            let want_bow = bw * 100 < sw * bows;
             let pick = if want_bow {
                 take(pool, &|t| warrior_type(t) == wt::BOW)
                     .or_else(|| take(pool, &|t| warrior_type(t) == wt::SWORD))
@@ -908,10 +932,7 @@ impl MilAi {
             taken += 1;
         }
         while sp < ((sw + bw) / 6).min(4) {
-            let Some((id, _)) = take(pool, &|t| warrior_type(t) == wt::SPECIAL) else {
-                self.want_specialists = true;
-                break;
-            };
+            let Some((id, _)) = take(pool, &|t| warrior_type(t) == wt::SPECIAL) else { break };
             sp += 1;
             new.push(id);
         }
@@ -933,7 +954,7 @@ impl MilAi {
     }
 
     /// Rebalancing.
-    fn rebalance(&mut self, g: &mut Game, player: u8, goals: &[(Id, i64, i64, i32)]) {
+    fn rebalance(&mut self, g: &mut Desk, player: u8, goals: &[(Id, i64, i64, i32)]) {
         let protected: Vec<(usize, Id)> = self
             .squads
             .iter()
@@ -1008,7 +1029,7 @@ impl MilAi {
     }
 
     /// Weapon orders to the economy.
-    fn weapon_orders(&mut self, g: &mut Game, player: u8, pa: &PlayerAi) {
+    fn weapon_orders(&mut self, g: &mut Desk, player: u8, pa: &PlayerAi) {
         let ev =
             g.ai.eval
                 .get(player as usize - 1)
@@ -1016,6 +1037,7 @@ impl MilAi {
                 .unwrap_or_default();
         let sw = ev.swordsmen as i64;
         let bw = ev.bowmen as i64;
+        // (so many bowmen for a hundred swordsmen)
         let d = sw - 2 * bw;
         let (mut swords, bows) = match d {
             0..=6 => (12, 12),
@@ -1027,7 +1049,13 @@ impl MilAi {
         };
         let tribe = g.tribe_of(player);
         let mut special = 0;
-        if pa.level != 1 && sw > 10 && (ev.specialists as i64) < (sw + bw) / 8 {
+        self.want_specialists = false;
+        let enough = match pa.dial(super::steer::dial::SPECIAL) {
+            Some(percent) => (sw + bw) * i64::from(percent) / 100,
+            None if pa.level != 1 => (sw + bw) / 8,
+            None => 0,
+        };
+        if sw > 10 && (ev.specialists as i64) < enough {
             special = (g.rng.next() & 3) as i64 + 1;
             if matches!(tribe, 0 | crate::folk::ROMANS_3) {
                 swords += special;
@@ -1055,6 +1083,7 @@ impl MilAi {
                 .map(|e| (e.weapons + e.units) as i64)
                 .sum();
             if rel <= 0 || fighters * 100 > rel * enemies {
+                self.want_specialists = false;
                 return self.set_weapon_orders(g, player, pa, 0, 0, 0, armor);
             }
         }
@@ -1064,7 +1093,7 @@ impl MilAi {
     #[allow(clippy::too_many_arguments)]
     fn set_weapon_orders(
         &mut self,
-        g: &mut Game,
+        g: &mut Desk,
         player: u8,
         pa: &PlayerAi,
         swords: i64,
@@ -1098,7 +1127,7 @@ impl MilAi {
     }
 
     /// Barracks orders, every 250 ticks.
-    fn recruit_agent(&mut self, g: &mut Game, player: u8, pa: &mut PlayerAi) -> (u32, u32) {
+    fn recruit_agent(&mut self, g: &mut Desk, player: u8, pa: &mut PlayerAi) -> (u32, u32) {
         let mut parity = g.rng.next() & 1 != 0;
         let tribe = g.tribe_of(player);
         let barracks: Vec<Id> = pa
@@ -1126,6 +1155,9 @@ impl MilAi {
                     _ if crate::production::special_weapon(tribe).is_some() => {
                         want[6] = 12;
                         want[7] = 4;
+                        if pa.dial(super::steer::dial::SPECIAL).is_some() {
+                            (want[7], want[8]) = (8, 8);
+                        }
                     }
                     0 | crate::folk::ROMANS_3 if self.want_specialists => {
                         want[6] = 1;
@@ -1156,7 +1188,7 @@ impl MilAi {
     }
 
     /// Moving-home agent: squads back home become defence squads.
-    fn moving_home(&mut self, g: &mut Game, player: u8, pa: &mut PlayerAi) -> (u32, u32) {
+    fn moving_home(&mut self, g: &mut Desk, player: u8, pa: &mut PlayerAi) -> (u32, u32) {
         let eco = g.eco_of(pa.base);
         let sector = Self::sector(g, pa);
         let tower = nearest_own_tower(g, player, pa.base);
@@ -1188,7 +1220,7 @@ impl MilAi {
     // ------------------------------------------------------------------- attack
 
     /// Attack agent.
-    fn attack_agent(&mut self, g: &mut Game, player: u8, pa: &mut PlayerAi) -> (u32, u32) {
+    fn attack_agent(&mut self, g: &mut Desk, player: u8, pa: &mut PlayerAi) -> (u32, u32) {
         let now = g.tick;
         match self.attack.state {
             0 => {
@@ -1287,7 +1319,7 @@ impl MilAi {
 
     /// Script `AI.AttackNow`: no strength check, no minimum army;
     /// ignored while an attack runs.
-    pub fn attack_now(&mut self, g: &mut Game, player: u8, pa: &PlayerAi, target: u8, n: u32) {
+    pub fn attack_now(&mut self, g: &mut Desk, player: u8, pa: &PlayerAi, target: u8, n: u32) {
         if self.attack.state != 0 || g.peace() {
             return;
         }
@@ -1331,7 +1363,7 @@ impl MilAi {
     }
 
     /// FindTarget: weakest-defended enemy towers first.
-    fn find_target(&mut self, g: &mut Game, player: u8, pa: &PlayerAi, partial: bool) -> bool {
+    fn find_target(&mut self, g: &mut Desk, player: u8, pa: &PlayerAi, partial: bool) -> bool {
         let ev =
             g.ai.eval
                 .get(player as usize - 1)
@@ -1381,7 +1413,7 @@ impl MilAi {
 
     /// SendSquads: defence squads with swordsmen become attack squads. `all`: as many as were
     /// ordered, even if nobody stays at home.
-    fn send_squads(&mut self, g: &mut Game, player: u8, pa: &PlayerAi, limit: i32, target: Id, all: bool) -> bool {
+    fn send_squads(&mut self, g: &mut Desk, player: u8, pa: &PlayerAi, limit: i32, target: Id, all: bool) -> bool {
         let mut cands: Vec<(usize, usize)> = self
             .squads
             .iter()
@@ -1425,7 +1457,7 @@ impl MilAi {
     }
 
     /// CheckSquads.
-    fn check_squads(&mut self, g: &mut Game, player: u8) {
+    fn check_squads(&mut self, g: &mut Desk, player: u8) {
         let now = g.tick;
         let main = (self.attack.target, self.attack.target_uid);
         for i in 0..self.squads.len() {
@@ -1494,7 +1526,7 @@ impl MilAi {
         }
     }
 
-    pub(super) fn all_home(&mut self, g: &mut Game, _player: u8) {
+    pub(super) fn all_home(&mut self, g: &mut Desk, _player: u8) {
         for s in &mut self.squads {
             if s.kind == sk::ATTACK {
                 s.kind = sk::HOME;
@@ -1531,7 +1563,7 @@ impl MilAi {
     }
 
     /// Priests escort the biggest defence squad and cast spells.
-    fn priests_tick(&mut self, g: &mut Game, player: u8, pa: &PlayerAi) {
+    fn priests_tick(&mut self, g: &mut Desk, player: u8, pa: &PlayerAi) {
         if self.priests.is_empty() {
             return;
         }
@@ -1591,12 +1623,8 @@ impl MilAi {
 
     /// Where at least six own soldiers stand idle, too far from `at` to come in time: most of them.
     fn help_from(g: &Game, player: u8, at: Pos) -> Option<Pos> {
-        let idle = g.mil.units.iter().filter(|(_, u)| !u.inside && u.recruit.is_none() && u.target == 0);
-        let far: Vec<Pos> = idle
-            .filter_map(|(&id, u)| g.entities.get(id).filter(|e| e.alive && e.uid == u.uid && e.owner == player))
-            .filter(|e| g.entities.settler(e.id).is_some_and(|s| is_fighter(s.stype)) && e.pos.dist(at) > 30)
-            .map(|e| e.pos)
-            .collect();
+        let idle = g.units_of(player).filter(|(_, u, _)| !u.inside && u.recruit.is_none() && u.target == 0);
+        let far: Vec<Pos> = idle.filter(|(e, _, s)| is_fighter(s.stype) && e.pos.dist(at) > 30).map(|(e, ..)| e.pos).collect();
         let around = |c: Pos| far.iter().filter(|p| p.dist(c) <= 8).count();
         let best = far.iter().map(|&c| (around(c), std::cmp::Reverse((c.x, c.y)), c)).max_by_key(|b| (b.0, b.1))?;
         (best.0 >= 6).then_some(best.2)
@@ -1606,7 +1634,7 @@ impl MilAi {
     /// the fight that the mana is there for is as likely as the others and as
     /// none, if there is somebody it is good for.
     fn folk_spell(
-        g: &mut Game,
+        g: &mut Desk,
         player: u8,
         tribe: u8,
         at: Pos,
@@ -1661,7 +1689,7 @@ impl MilAi {
     }
 
     /// Spell decision of one priest.
-    fn choose_spell(&self, g: &mut Game, player: u8, pa: &PlayerAi, at: Pos) -> Option<(u8, Pos)> {
+    fn choose_spell(&self, g: &mut Desk, player: u8, pa: &PlayerAi, at: Pos) -> Option<(u8, Pos)> {
         use crate::magic::spell;
         if pa.var(var::MAGIC_MODE) != 0 || g.peace() {
             return None;

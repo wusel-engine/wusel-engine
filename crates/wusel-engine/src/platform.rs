@@ -93,6 +93,11 @@ pub trait Platform: Send + Sync {
     fn manages_updates(&self) -> bool {
         false
     }
+    /// The player may have everything copied into a folder beside the program (the options offer
+    /// it). Not where the platform keeps more than we know of, such as accounts.
+    fn can_keep_beside(&self) -> bool {
+        true
+    }
     /// How this machine gets to another release of the game, for matches and replays with other
     /// rules than ours: `Fetch` or `Here` if the platform can start it (`start_release`),
     /// `Instead` with words for the player if not. `None`: the engine's own way (`releases.rs`),
@@ -113,6 +118,18 @@ pub trait Platform: Send + Sync {
     /// Send a crash report; `false` = not handled (the engine's own then).
     fn report_crash(&self, _report: &CrashReport) -> bool {
         false
+    }
+    /// Whether reports of problems and ideas (`report`) can be sent from here. Without it the page
+    /// writes a file that people can pass on.
+    fn sends_reports(&self) -> bool {
+        !crate::report::URL.is_empty()
+    }
+    /// Send a report that somebody has written, and wait for the answer (it is called on a thread
+    /// of its own, again later after `Refused::Later`). `None`: not handled, it goes where this
+    /// build sends them. `report::post::post` speaks with a Warpzone server, with an account or
+    /// without.
+    fn send_report(&self, _letter: &crate::report::Letter) -> Option<Result<crate::report::Receipt, crate::report::Refused>> {
+        None
     }
     /// Where the player's savegames, progress and options live.
     fn save_dir(&self) -> PathBuf {
@@ -297,4 +314,15 @@ pub fn install(p: Box<dyn Platform>) {
 /// The platform the engine runs on.
 pub fn get() -> &'static dyn Platform {
     PLATFORM.get_or_init(|| Box::new(Standalone)).as_ref()
+}
+
+/// The name of the player here as everybody reads it in a match, its rooms, savegames and replays.
+pub fn own_name() -> String {
+    known_as(&get().player_name())
+}
+
+/// A name that somebody here has, for others: whoever has started with the debug view is known
+/// for it.
+pub fn known_as(name: &str) -> String {
+    if crate::options::started_with_debug() { wusel_match::cheats::marked(name) } else { name.to_owned() }
 }

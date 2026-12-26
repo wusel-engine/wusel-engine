@@ -2,7 +2,7 @@
 
 //! Choosing a map.
 
-use super::List;
+use super::{List, sources};
 use crate::{menu::Menu, out::Out, words::plain, world::*};
 use std::{collections::HashMap, path::PathBuf};
 use wusel_catalog::{Description, Filter, Land, MapEntry, SizeClass, SortBy, What as Map, find};
@@ -21,10 +21,12 @@ pub struct Maps {
     pub for_editor: bool,
     /// Which choice of each filter.
     pub filter: [usize; 6],
+    /// Only those of this source (`World::sources`).
+    pub origin: String,
 }
 
 /// The filters, with the number of their choices, "all" included.
-const FILTERS: [(&str, usize); 6] = [("players", 7), ("size", 5), ("kind", 3), ("origin", 3), ("land", 7), ("sort", 3)];
+pub(crate) const FILTERS: [(&str, usize); 6] = [("players", 7), ("size", 5), ("kind", 3), ("origin", 3), ("land", 7), ("sort", 3)];
 
 /// Where the originals kept their maps, as choices of the filters `kind` and `origin`. The first:
 /// all of them.
@@ -51,6 +53,9 @@ fn key(m: &MapEntry) -> String {
         None => format!("map:random-{}", m.source),
     }
 }
+
+/// Its place in [`FILTERS`]; the sources that have brought maps follow its own choices.
+const ORIGIN: usize = 3;
 
 /// Not yet: maps of Widelands are folders of many files.
 fn editable(m: &MapEntry) -> bool {
@@ -124,13 +129,7 @@ impl Menu {
     /// Another tab. `random`: the page for random maps is open.
     pub(crate) fn take_folder(&mut self, ui: &mut Ui, n: usize, random: bool) {
         match self.map_tabs().get(n) {
-            Some(Tab::Random) if !random => {
-                self.at.generator.for_editor = false;
-                self.open(ui, "generator");
-                if let Some(g) = self.world.only {
-                    self.generator_for(g);
-                }
-            }
+            Some(Tab::Random) if !random => self.open_random(ui),
             Some(Tab::Folder(n)) => {
                 // (the tab of all maps leaves their kind as it is)
                 if *n > 0 {
@@ -175,13 +174,16 @@ impl Menu {
             let own = self.map_kind().1;
             // (random ones have their own tab)
             let apart = self.map_tabs().contains(&Tab::Random);
+            // (a source may be gone, or switched off, since it was chosen)
+            let origin = self.map_sources().into_iter().find(|s| s.id == m.origin);
+            let from = |x: &MapEntry| origin.is_none_or(|s| self.origin(x).is_some_and(|o| o.source == s.id));
             // a random map is only something to play on
             let random = |x: &MapEntry| match &x.what {
                 Map::File(_) => true,
                 Map::Random(r) => !apart && !m.for_editor && self.world.can.generator && !r.sizes.is_empty(),
             };
             let shown = |x: &MapEntry| {
-                (game.is_empty() || x.source == game) && (own == 0 || (own == 2) == x.own) && random(x) && (!m.for_editor || editable(x))
+                (game.is_empty() || x.source == game) && (own == 0 || (own == 2) == x.own) && from(x) && random(x) && (!m.for_editor || editable(x))
             };
             let found = find(&self.world.maps, &filter, sort, sort != SortBy::Name);
             found.into_iter().map(|n| &self.world.maps[n]).filter(|x| shown(x)).map(|x| self.map_row(x)).collect()
@@ -194,7 +196,7 @@ impl Menu {
         let players = self.tw("map-players", &[("n", &m.players.to_string())]);
         let size = if m.width > 0 { self.size(m.width, m.height) } else { String::new() };
         let item = Item {
-            badge: badge(&m.source).into(),
+            badge: self.badge_of(&m.source).into(),
             note: Menu::line(&[&players, &size]).into(),
             pic: m.path().and_then(|p| self.pic(Picture::Map(p.into()))),
             sign: matches!(m.what, Map::Random(_)).then_some(Sign::Dice),
@@ -210,10 +212,25 @@ impl Menu {
         self.world.maps.iter().find(|m| key(m) == name)
     }
 
+    /// Where a map is from that somebody handed over or loaded.
+    fn origin(&self, m: &MapEntry) -> Option<&Origin> {
+        self.world.origins.get(m.path()?).map(|o| &**o)
+    }
+
+    /// The sources that have brought maps.
+    fn map_sources(&self) -> Vec<&Source> {
+        self.world.sources.iter().filter(|s| s.on && s.here.iter().any(|h| h.maps > 0 && !h.gone)).collect()
+    }
+
     pub(crate) fn map_filters(&self) -> Vec<Entry> {
         let entry = |(n, (name, count)): (usize, &(&str, usize))| {
-            let names = (0..*count).map(|c| self.t(&format!("filter-{name}-{c}")).into()).collect();
-            let at = self.at.maps.filter[n];
+            let mut names: Vec<std::rc::Rc<str>> = (0..*count).map(|c| self.t(&format!("filter-{name}-{c}")).into()).collect();
+            let mut at = self.at.maps.filter[n];
+            if n == ORIGIN {
+                let all = self.map_sources();
+                at = all.iter().position(|s| s.id == self.at.maps.origin).map_or(at, |n| count + n);
+                names.extend(all.iter().map(|s| s.name.as_str().into()));
+            }
             let value = Value::Choice { names, at };
             Entry { changed: at > 0, ..Entry::new(self.id(&format!("filter:{name}")), &self.t(&format!("filter-{name}")), "", value) }
         };
@@ -257,6 +274,9 @@ impl Menu {
             if x.path().is_some() && self.world.can.editor && !m.for_editor && editable(x) {
                 act.push(self.small("edit", "maps-to-editor", None));
             }
+            if self.origin(x).is_some_and(|o| self.world.sources.iter().any(|s| s.id == o.source)) {
+                act.push(self.small("source", "map-source", None));
+            }
             if x.own && self.world.can.folders && !self.world.can.phone {
                 act.push(self.small("folder", "show-folder", None));
             }
@@ -265,21 +285,29 @@ impl Menu {
         let mut more = Vec::new();
         if self.world.can.generator && !self.games_with_maps().is_empty() && !self.map_tabs().contains(&Tab::Random) {
             more.push(self.small("generator", "generator", Some(Sign::Dice)));
+            if self.can_key() && !m.for_editor {
+                more.push(self.small("map-key", "map-key", Some(Sign::Dice)));
+            }
         }
-        if self.world.can.community {
-            more.push(self.small("library", "library", None));
-        }
-        if !more.is_empty() {
-            p = p.with("more", self.small_items("map-more", more));
-        }
+        // what can be loaded and what is found elsewhere
+        more.push(self.small("sources", "library", None));
+        p = p.with("more", self.small_items("map-more", more));
         p.hint(Action::Confirm, &self.t("hint-choose")).hint(Action::Search, &self.t("search"))
     }
 
     fn map_story(&self, m: &MapEntry) -> Body {
         let described = m.path().and_then(|p| self.at.maps.described.get(p));
         let mut lines = vec![self.t(&format!("game-{}", m.source))];
-        if let Some(a) = &m.author {
+        let origin = self.origin(m);
+        let people = origin.map(|o| o.people.join(", ")).filter(|p| !p.is_empty());
+        if let Some(a) = m.author.as_ref().or(people.as_ref()) {
             lines.push(self.tw("by", &[("name", a)]));
+        }
+        // whose it is belongs to everything that others have made
+        if let Some(s) = origin.and_then(|o| self.world.sources.iter().find(|s| s.id == o.source)).filter(|s| !s.own) {
+            let licence = origin.and_then(|o| o.licence.as_ref()).or(s.licence.as_ref());
+            let licence = licence.map_or_else(|| self.t("licence-none"), |l| self.tw("licence", &[("name", l)]));
+            lines.push(Menu::line(&[&self.tw("from-source", &[("name", &s.name)]), &licence]));
         }
         let size = if m.width > 0 { self.size(m.width, m.height) } else { String::new() };
         let land = m.land.map_or(String::new(), |l| self.cat(&l.text()));
@@ -291,7 +319,8 @@ impl Menu {
         if m.coop {
             kind.push(self.t("map-coop"));
         }
-        if m.own {
+        // (not what others have made)
+        if m.own && origin.is_none_or(|o| self.world.sources.iter().any(|s| s.id == o.source && s.own)) {
             kind.push(self.t("map-own"));
         }
         lines.push(kind.join(" · "));
@@ -334,10 +363,24 @@ impl Menu {
             (What::Text(t), "search") => self.at.maps.list.text = t.clone(),
             (What::Choose(n), _) if name.starts_with("filter:") => {
                 if let Some(f) = FILTERS.iter().position(|f| f.0 == &name[7..]) {
-                    self.at.maps.filter[f] = (*n).min(FILTERS[f].1 - 1);
+                    if f == ORIGIN {
+                        let more = n.checked_sub(FILTERS[f].1).and_then(|n| Some(self.map_sources().get(n)?.id.clone()));
+                        self.at.maps.origin = more.unwrap_or_default();
+                    }
+                    self.at.maps.filter[f] = if *n < FILTERS[f].1 { *n } else { 0 };
                 }
             }
             (What::Press, "take") => self.take_chosen(ui),
+            (What::Press, "source") => {
+                let items = self.map_items();
+                let chosen = self.chosen_row(&items, &self.at.maps.list);
+                let from = chosen.and_then(|n| Some(self.origin(self.map_named(&n)?)?.source.clone()));
+                return from.into_iter().for_each(|id| self.show_source(ui, &id));
+            }
+            (What::Press, "sources") => {
+                (self.at.sources.tab, self.at.sources.list) = (sources::Tab::Of(Group::Maps), List::default());
+                self.open(ui, "sources");
+            }
             (What::Press, "edit" | "folder") => {
                 let items = self.map_items();
                 let chosen = self.chosen_row(&items, &self.at.maps.list);
@@ -375,7 +418,7 @@ impl Menu {
         if !m.game.rules().iter().any(|g| self.world.installed(tag(*g))) {
             let text = format!("{}\n\n{}", self.tw("campaign-no-game", &[("game", &self.t(&format!("game-{source}")))]), self.t("files-how"));
             let title = self.cat(&m.name);
-            return self.no_files(ui, &title, text);
+            return self.no_files(ui, &title, text, &source);
         }
         self.take_map(path);
         self.open(ui, "free");

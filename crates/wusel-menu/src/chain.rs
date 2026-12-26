@@ -99,34 +99,36 @@ pub(crate) struct Section {
 }
 
 /// Things beside each other, and on below where `w` ends.
-fn in_lines(all: Vec<(Node, f32)>, w: f32) -> Node {
+/// What stands before one goes with it. (There are hundreds on a page: no node more than needed.)
+fn in_lines(all: Vec<(Option<Node>, Node, f32)>, w: f32) -> Node {
     let mut lines = vec![Vec::new()];
     let mut taken = 0.0;
-    for (n, wide) in all {
+    for (mark, n, wide) in all {
         if taken > 0.0 && taken + wide > w {
             lines.push(Vec::new());
             taken = 0.0;
         }
         taken += wide + GAP;
-        lines.last_mut().expect("the first is there").push(n);
+        lines.last_mut().expect("the first is there").extend(mark.into_iter().chain([n]));
     }
-    column(lines.into_iter().map(|l| row(l).gap(GAP).align(Align::Center, Align::Center)).collect()).gap(2.0)
+    let mut lines: Vec<Node> = lines.into_iter().map(|l| row(l).gap(GAP).align(Align::Center, Align::Center)).collect();
+    if lines.len() == 1 { lines.remove(0) } else { column(lines).gap(2.0) }
 }
 
 /// "coal bread / fish → 2× iron", in a card of this width.
 fn recipe(c: &Card, w: f32) -> Node {
-    // (what stands before a thing stays with it)
-    let after = |mark: Node, wide: f32, (n, w): (Node, f32)| (row(vec![mark, n]).gap(GAP).align(Align::Start, Align::Center), w + wide + GAP);
+    let after = |mark: Node, wide: f32, (n, w): (Node, f32)| (Some(mark), n, w + wide + GAP);
+    let plain = |(n, w): (Node, f32)| (None, n, w);
     let mut all = Vec::new();
     for any in &c.needs {
         for (i, m) in any.iter().enumerate() {
             let n = m.node(THING);
-            all.push(if i > 0 { after(note("/"), 9.0, n) } else { n });
+            all.push(if i > 0 { after(note("/"), 9.0, n) } else { plain(n) });
         }
     }
     for (i, m) in c.makes.iter().enumerate() {
         let n = m.node(THING);
-        all.push(if i > 0 { n } else { after(leads(20.0), 20.0, n) });
+        all.push(if i > 0 { plain(n) } else { after(leads(20.0), 20.0, n) });
     }
     in_lines(all, w)
 }
@@ -269,14 +271,19 @@ impl Tale {
     }
 }
 
-fn line(l: &Line, tight: bool) -> Node {
-    let what = Mini { count: 0, ..l.what.clone() };
+/// `w`: of the whole page.
+fn line(l: &Line, w: f32, fine: bool) -> Node {
+    let tight = fine || w < 1200.0;
+    // (a tall figure is as wide as it is high: it would take the room of the words)
+    let what = Mini { count: 0, tall: l.what.tall && !fine && w >= 1500.0, ..l.what.clone() };
     let mut names = vec![label(if l.text.is_empty() { &l.what.name } else { &l.text }).lines(2)];
     if !l.note.is_empty() {
         names.push(note(&l.note).lines(2));
     }
-    // (two lines would stand on the edge of a small plate)
-    let names = column(names).gap(0.0).pad(0.0, if tight && !l.note.is_empty() { 3.0 } else { 0.0 }).wide();
+    // (two lines of a note such as "or · enough for 2" need this much)
+    let least = if l.note.is_empty() { 0.0 } else { 110.0 };
+    // (and two lines would stand on the edge of a small plate)
+    let names = column(names).gap(0.0).pad(0.0, if tight && !l.note.is_empty() { 3.0 } else { 0.0 }).least(least, 0.0).wide();
     let has_look = what.pic.is_some() || what.sign.is_some();
     let (high, gap) = if tight { (32.0, 7.0) } else { (38.0, 10.0) };
     let mut kids = if has_look { vec![what.node(high).0, names] } else { vec![names] };
@@ -302,11 +309,11 @@ pub(crate) fn tale(t: &Tale, room: &Room) -> Node {
         // every line counts: the picture beside the name, not above it
         let high = if fine || room.h < 700.0 { 70.0 } else { 100.0 };
         let look = t.pic.map(|p| whole(p, high * 1.5).width(Len::Units(high * 1.5)).height(Len::Units(high))).or(t.sign.map(|s| sign(s, high * 0.8)));
-        kids.push(row(look.into_iter().chain([names.wide()]).collect()).gap(14.0).align(Align::Center, Align::Start));
+        // (but above it where a long word has no room there)
+        kids.push(turning(look.into_iter().chain([names.wide()]).collect()).late().gap(14.0).align(Align::Center, Align::Start));
     }
-    // (where it is narrow, a third of the page is all it has)
-    let tight = fine || room.w < 1200.0;
-    let each = |all: &[Line]| all.iter().map(|l| line(l, tight)).collect::<Vec<_>>();
+    // (a third of the page is all it has)
+    let each = |all: &[Line]| all.iter().map(|l| line(l, room.w, fine)).collect::<Vec<_>>();
     let lines = |all: &[Line]| column(each(all)).gap(4.0);
     let beside = |all: &[Line]| grid(if fine { 200.0 } else { 230.0 }, 3, each(all)).gap(4.0);
     for b in &t.bits {
@@ -324,8 +331,8 @@ pub(crate) fn tale(t: &Tale, room: &Room) -> Node {
                 if !to.is_empty() {
                     sides.push(row(vec![leads(26.0), lines(to).wide()]).gap(8.0).wide());
                 }
-                // (below each other where it is too narrow for both)
-                let work = turning(sides).gap(8.0);
+                // (below each other where the words have no room beside each other)
+                let work = turning(sides).late().gap(8.0);
                 if n.is_empty() { work } else { column(vec![work, note(n).lines(3)]).gap(2.0) }
             }
         });

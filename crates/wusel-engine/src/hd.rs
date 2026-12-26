@@ -18,7 +18,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 use wusel_formats::gfx::{GfxFile, is_player_colored, player_color};
 use wusel_formats_hd::folder::{HdFolder, Size};
@@ -35,10 +35,74 @@ const PAUSE: Duration = Duration::from_secs(2);
 /// here `fine.wgsl` draws from the halves alone.
 const NEAR: f32 = 0.5;
 
-/// The HD graphics of the installation in use, if there are any.
+/// The folders that the player has handed over, and what is in use.
+#[derive(Default)]
+struct Place {
+    handed: Vec<PathBuf>,
+    /// The player wants to see nothing of them, wherever they are.
+    off: bool,
+    /// `None`: not looked for yet.
+    found: Option<Option<&'static HdFolder>>,
+}
+
+static PLACE: Mutex<Place> = Mutex::new(Place { handed: Vec::new(), off: false, found: None });
+
+impl Place {
+    /// Also while they are switched off.
+    /// `installs`: the installation in use, then all others.
+    fn there(&mut self, installs: impl FnOnce() -> Vec<PathBuf>) -> Option<&'static HdFolder> {
+        let handed = &self.handed;
+        *self.found.get_or_insert_with(|| {
+            let mut all = installs().into_iter();
+            let found = all.next().and_then(|f| HdFolder::find(&f)).or_else(|| handed.iter().find_map(|f| HdFolder::at(f)));
+            // (a copy of the game may have been made without them)
+            let found = found.or_else(|| all.find_map(|f| HdFolder::find(&f)));
+            // (there are never more than a few of them in the life of a program)
+            found.map(|f| &*Box::leak(Box::new(f)))
+        })
+    }
+
+    fn used(&mut self, installs: impl FnOnce() -> Vec<PathBuf>) -> Option<&'static HdFolder> {
+        if self.off { None } else { self.there(installs) }
+    }
+
+    fn set(&mut self, handed: Vec<PathBuf>, on: bool) {
+        self.off = !on;
+        if self.handed != handed {
+            (self.handed, self.found) = (handed, None);
+        }
+    }
+}
+
+fn place() -> MutexGuard<'static, Place> {
+    PLACE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn installs() -> Vec<PathBuf> {
+    let used = wusel_formats::install::find();
+    used.into_iter().chain(wusel_match::files::folders(wusel_match::GameId::S4)).collect()
+}
+
+/// The HD graphics of the installation in use, else those that the player has
+/// handed over, if there are any and they are not switched off.
 pub fn folder() -> Option<&'static HdFolder> {
-    static FOLDER: OnceLock<Option<HdFolder>> = OnceLock::new();
-    FOLDER.get_or_init(|| HdFolder::find(&wusel_formats::install::find()?)).as_ref()
+    place().used(installs)
+}
+
+/// The same, also if they are switched off.
+pub fn there() -> Option<&'static HdFolder> {
+    place().there(installs)
+}
+
+/// Folders of the player with HD graphics, and whether any are to be seen; a
+/// match that runs keeps its own.
+pub fn use_folders(handed: Vec<PathBuf>, on: bool) {
+    place().set(handed, on);
+}
+
+/// Another copy of the game is in use.
+pub fn look_again() {
+    place().found = None;
 }
 
 /// They are there and wanted.
@@ -74,6 +138,10 @@ fn sizes(form: Form) -> [Size; 2] {
 fn drawn_in_hd(set: u32) -> bool {
     !matches!(set, 0 | 9 | 18 | 19 | 28 | 29 | 39 | 40)
 }
+
+/// Pictures that are worse in HD than the original ones: (set, picture).
+/// The Viking warship, turning: its sail has lost the player's stripes.
+const SPOILT: [(u32, usize); 1] = [(31, 16)];
 
 /// An animation (the first picture's number) of a set, full or small.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -213,7 +281,7 @@ impl Hd {
     /// `player` counts from 0.
     pub fn get(&mut self, store: &mut FineStore, gfx: &GfxFile, image: usize, player: u8) -> Option<SpriteRef> {
         let full = self.full?;
-        if !drawn_in_hd(gfx.number) {
+        if !drawn_in_hd(gfx.number) || SPOILT.contains(&(gfx.number, image)) {
             return None;
         }
         let (first, count) = self.animation(gfx, image as u32)?;
@@ -471,5 +539,40 @@ impl Shared {
             }
         };
         Ok(Loaded { picture, inner, offset, size: drawn })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Those next to the game come first; whoever switches them off sees none,
+    /// wherever they are, and still finds them on the page.
+    #[test]
+    fn switched_off_is_off_everywhere() {
+        let own = std::env::temp_dir().join(format!("wusel-hd-{}", std::process::id()));
+        let (game, handed) = (own.join("game"), own.join("handed"));
+        let installed = game.join("Plugins/HDPatch");
+        for folder in [&installed, &handed] {
+            std::fs::create_dir_all(folder.join("paks-lite")).unwrap();
+        }
+        let root = |f: Option<&HdFolder>| f.map(|f| f.root.clone());
+
+        let mut p = Place::default();
+        assert_eq!(root(p.used(|| vec![game.clone()])), Some(installed.clone()));
+        p.set(Vec::new(), false);
+        assert_eq!(root(p.used(|| vec![game.clone()])), None);
+        assert_eq!(root(p.there(|| vec![game.clone()])), Some(installed.clone()));
+        p.set(vec![handed.clone()], true);
+        assert_eq!(root(p.used(|| vec![game.clone()])), Some(installed.clone()));
+        // a game without any
+        p.set(Vec::new(), true);
+        assert_eq!(root(p.used(Vec::new)), None);
+        p.set(vec![handed.clone()], true);
+        assert_eq!(root(p.used(Vec::new)), Some(handed));
+        // a copy of the game without them: those of the original
+        p.set(Vec::new(), true);
+        assert_eq!(root(p.used(|| vec![own.join("copy"), game.clone()])), Some(installed));
+        std::fs::remove_dir_all(own).unwrap();
     }
 }

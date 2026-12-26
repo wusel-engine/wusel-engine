@@ -8,6 +8,7 @@
 //! choice made with keys or a controller, and the road being built.
 
 use crate::{
+    fingers,
     first::{self, panel::{self, Panel}},
     frame::{self, Frame, Handle},
     game::{Action, BuildOrder, Cargo, Click, Game, Point, Road, Setting, Sought},
@@ -87,11 +88,17 @@ pub struct Ui {
     pub border: bool,
     /// Paints the pointer; off where the system's own is shown.
     pub show_pointer: bool,
+    /// The map is being dragged.
+    pub scrolls: bool,
     /// A finger is the pointer: it is over something only while it is down.
     pub touch: bool,
     /// Whether the places for buildings are shown. If this is set, the first game's panel has a
     /// button for them; there the original only knows a click with both mouse buttons.
     pub aid: Option<bool>,
+    /// Buttons for fingers over the land, with their places in the interface's own pixels.
+    pub fingers: Vec<wusel_players::fingers::Button>,
+    /// Where the "?" is for them, over the land, too; none: at the panel, as large as its buttons.
+    pub question: Option<Rect>,
     scale: u32,
     size: (i32, i32),
     small: bool,
@@ -145,8 +152,11 @@ impl Ui {
             options,
             border: true,
             show_pointer: true,
+            scrolls: false,
             touch: false,
             aid: None,
+            fingers: Vec::new(),
+            question: None,
             scale: 1,
             size: (0, 0),
             small: false,
@@ -455,7 +465,7 @@ impl Ui {
                 lit: self.now / 600 % 2 == 0,
                 aid: self.aid,
                 help: self.options.help,
-                boards: self.border,
+                question: self.question,
             };
             return state.items(self.panel());
         }
@@ -466,7 +476,8 @@ impl Ui {
         let help = self.options.help.then(|| {
             // beside the bar, in a narrow view above its end
             let right = (self.size.0 + s.w) / 2;
-            let at = if right + 36 <= self.size.0 { rect(right + 2, self.size.1 - 34, 32, 32) } else { rect(right - 34, self.size.1 - s.h - 34, 32, 32) };
+            let beside = if right + 36 <= self.size.0 { rect(right + 2, self.size.1 - 34, 32, 32) } else { rect(right - 34, self.size.1 - s.h - 34, 32, 32) };
+            let at = self.question.unwrap_or(beside);
             item::icon(at, ButtonColor::Grey, io::HELP, Word::Help.get(self.look.language), Act::Game(Action::Help))
         });
         [
@@ -1598,12 +1609,29 @@ impl Ui {
         Some((at, game.range(b))).filter(|r| r.1 > 0)
     }
 
+    /// Somebody's pointer is to be seen, and what clicks is not chosen with keys.
+    pub fn has_pointer(&self) -> bool {
+        self.show_pointer && !self.keys && self.pointer.is_some()
+    }
+
     pub fn cursor(&self) -> Part {
         match self.held {
+            _ if self.scrolls => Part::HandScroll,
             Some(Held::World { .. }) => Part::HandScroll,
             Some(_) => Part::HandDown,
             None if self.road.is_some() => Part::HandRoad,
             None => Part::Hand,
+        }
+    }
+
+    /// So many pixels at the left and right, and at the top, are under the frame of the view.
+    pub fn margin(&self) -> (i32, i32) {
+        let part = |p| self.look.size(Pic::Part(p));
+        match () {
+            _ if !self.border => (0, 0),
+            _ if self.is_first() => first::FRAME,
+            _ if self.small => (0, 0),
+            _ => (part(Part::ScreenSide).w, part(Part::ScreenTop).h),
         }
     }
 
@@ -1621,6 +1649,12 @@ impl Ui {
         }
         if self.paused && !self.options.busy_pause {
             p.shade(view, PAUSE);
+        }
+        for b in &self.fingers {
+            fingers::draw(&mut p, b);
+            if b.held {
+                hint = Some((b.name.clone(), fingers::area(b)));
+            }
         }
         let first = if self.single() { self.windows.len().saturating_sub(1) } else { 0 };
         let over = if self.keys { None } else { self.over_window(game) };
@@ -1673,7 +1707,7 @@ impl Ui {
         if let Some((text, near)) = hint {
             frame::hint(&mut p, &text, near, view.inset(2));
         }
-        if let (true, false, Some(at)) = (self.show_pointer, self.keys, self.pointer) {
+        if let Some(at) = self.pointer.filter(|_| self.has_pointer() && self.options.pointer_size > 0) {
             let (pic, tip) = match self.is_first() {
                 // Its middle points.
                 true => (first::entry(wusel_formats_s1::content::CURSOR), (8, 8)),

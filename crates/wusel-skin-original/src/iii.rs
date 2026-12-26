@@ -30,6 +30,8 @@ const LEFT: u32 = 112;
 const RIGHT: u32 = 124;
 /// The middle of the first page: the name of the game and the helmets.
 const MIDDLE: Cut = Cut(296, 0, 456, 600);
+/// Only the name in its wreath.
+const NAME: Cut = Cut(306, 4, 388, 290);
 /// The plate with the title.
 const TITLE: Cut = Cut(312, 26, 210, 28);
 const TITLE_ENDS: (u32, u32) = (12, 12);
@@ -72,13 +74,6 @@ fn first_page(g: &Graphics, german: bool) -> Result<(Image, Image, Image), Strin
     Err(why)
 }
 
-/// Its pointer, and the point that points.
-pub fn pointer(folder: &Path) -> Result<(Image, (i32, i32)), String> {
-    let hand = Graphics::open(&gfx(folder)).and_then(|g| g.file(4)?.settler(14, 0)).map_err(|e| e.to_string())?;
-    let at = (-hand.picture.offset_x, -hand.picture.offset_y);
-    Ok((image(hand.picture), at))
-}
-
 /// All pieces, from the files of the game.
 pub fn pictures(folder: &Path, german: bool) -> Result<Vec<(String, Image)>, String> {
     let g = Graphics::open(&gfx(folder)).map_err(|e| e.to_string())?;
@@ -96,7 +91,7 @@ pub fn pictures(folder: &Path, german: bool) -> Result<Vec<(String, Image)>, Str
     p.add("iii.first-left", art::crop(&first, Cut(0, 0, 30, 600)));
     p.add("iii.first-right", art::crop(&first, Cut(770, 0, 30, 600)));
     p.add("iii.helmets", art::crop(&first, MIDDLE));
-    p.add("iii.name", art::faded(art::crop(&first, Cut(306, 4, 388, 290)), Fade::all(6)));
+    p.add("iii.name", art::faded(art::crop(&first, NAME), Fade::all(6)));
     p.add("iii.entry-lit", art::lit(&up, 1.18));
     p.add("iii.entry-down", down);
     p.add("iii.entry", up);
@@ -147,11 +142,11 @@ pub fn pictures(folder: &Path, german: bool) -> Result<Vec<(String, Image)>, Str
     Ok(p.done())
 }
 
-/// The name and the helmets of the first page.
-pub fn poster(folder: &Path, german: bool) -> Result<Image, String> {
+/// Its name in the wreath, as on the first page.
+pub fn logo(folder: &Path, german: bool) -> Result<Image, String> {
     let g = Graphics::open(&gfx(folder)).map_err(|e| e.to_string())?;
     let first = first_page(&g, german)?.0;
-    Ok(art::sized(&art::crop(&first, Cut(296, 0, 450, 600)), 540, 720))
+    Ok(art::twice(&art::faded(art::crop(&first, NAME), Fade::all(26))))
 }
 
 /// In the middle of a square, as signs are; with light on it and a shade, for the game has them on
@@ -310,7 +305,7 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Option<Node> {
 fn figure(kind: &str) -> Option<(&'static str, f32, f32)> {
     Some(match kind {
         "welcome" | "news" | "loading" => ("iii.roman", 111.0, 187.0),
-        "online" | "files" => ("iii.egyptian", 205.0, 166.0),
+        "online" | "files" | "sources" | "own-copies" | "setup" => ("iii.egyptian", 205.0, 166.0),
         "honours" => ("iii.soldiers", 208.0, 181.0),
         _ => return None,
     })
@@ -333,15 +328,25 @@ fn start(page: &Page, room: &Room, theme: &Theme) -> Node {
     let broad = s.broad((172.0 * z).max(290.0), 1.1, theme).min(room.w - left - edge);
     let most = room.w - left - edge;
     let dress = |_: &Item, n: Node| n.look("entry");
-    let (list, wide, needed) = s.entries(page.id.at(1), (broad, high), (gap, 20.0 * z), (most, to - from), dress);
+    let (list, wide, needed) = s.entries(page.id.at(1), (broad, high), (gap, 20.0 * z), (most, to - from), theme, dress);
     // the helmets stay as long as they have room beside the entries
     let after = (left + wide - b.x) / z + 16.0;
     let at = (296.0 + 0.62 * more).max(after);
+    let mut name = None;
     if at + MIDDLE.2 as f32 + 26.0 <= w {
         b.piece("iii.helmets", at, 0.0, MIDDLE.2 as f32, h);
+        let k = h / MIDDLE.3 as f32;
+        name = Some((at + (NAME.0 - MIDDLE.0) as f32, NAME.1 as f32 * k, NAME.2 as f32, NAME.3 as f32 * k));
     } else if w - after > 250.0 {
         let k = ((w - after - 40.0) / 388.0).min(h * 0.8 / 290.0);
-        b.piece("iii.name", after + (w - after - 30.0 - 388.0 * k) / 2.0, (h - 290.0 * k) / 2.0, 388.0 * k, 290.0 * k);
+        let all = (after + (w - after - 30.0 - 388.0 * k) / 2.0, (h - 290.0 * k) / 2.0, 388.0 * k, 290.0 * k);
+        b.piece("iii.name", all.0, all.1, all.2, all.3);
+        name = Some(all);
+    }
+    let cornered = s.switch.is_some() && name.is_none();
+    if let Some(i) = s.switch {
+        let name = name.map(|(x, y, w, h)| (b.x + x * z, b.y + y * z, w * z, h * z));
+        b.stage.switch(i, name, room, theme);
     }
     b.piece("iii.first-left", 0.0, 0.0, 30.0, h);
     b.piece("iii.first-right", w - 30.0, 0.0, 30.0, h);
@@ -365,7 +370,9 @@ fn start(page: &Page, room: &Room, theme: &Theme) -> Node {
     if let Some(p) = s.party {
         let width = (room.w * 0.36).clamp(280.0, 560.0);
         let n = party::arrange(p, width, 84.0, &Default::default());
-        b.stage.put(column(vec![n]).plate(Plate::Bar), room.w - width - edge, 20.0, width, 190.0);
+        // (the way to another game may have that corner)
+        let top = if cornered { 28.0 + room.finger.max(50.0) } else { 20.0 };
+        b.stage.put(column(vec![n]).plate(Plate::Bar), room.w - width - edge, top, width, 190.0);
     }
     b.stage.done()
 }

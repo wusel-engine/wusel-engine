@@ -20,11 +20,18 @@ png.workspace = true
 ring = "0.17"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# 7z archives: only what unpacks LZMA, in Rust alone.
+sevenz-rust2 = { version = "0.30", default-features = false }
 sha2 = "0.10"
 thiserror.workspace = true
+toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }
 wusel-catalog = { path = "../wusel-catalog" }
 wusel-formats = { path = "../wusel-formats" }
 wusel-formats-s2 = { path = "../wusel-formats-s2" }
 wusel-match = { path = "../wusel-match" }
+
+[dev-dependencies]
+# (the tests also pack)
+sevenz-rust2 = { version = "0.30", default-features = false, features = ["compress"] }

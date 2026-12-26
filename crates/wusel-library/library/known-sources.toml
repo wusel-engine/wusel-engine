@@ -1,0 +1,971 @@
+# Where players find more: graphics, maps, campaigns and add-ons made by others.
+# The page "Games and add-ons" shows what stands here. Adding something needs
+# no code: write an entry, run `cargo test -p wusel-library`, done.
+#
+# The program links to these pages and takes what the player loaded there. It
+# loads nothing by itself, except where a licence allows it: then `one_press`
+# names what in the list of the library it is.
+#
+#   id         never changes again: files and progress of players refer to it
+#   kind       pictures, maps, campaign, add-ons
+#   games      s1, s2, s3, s4, wl
+#   name       as its makers write it
+#   page       where to find it. https if the site has it; if not, say
+#              `only_http = true`
+#   people     who made it; leave it out if nobody knows. `more_people = true`: and others
+#   licence    its short name (GPL-3.0) or "not-stated". Somebody who uploads
+#              the work of others cannot give it a licence
+#   permission "licence", "yes" (they said so), "open" (nobody asked, or no
+#              answer). Only the first two may have `one_press`
+#   steps      what to do, in this order; words of the program:
+#              page        open the page and load the file
+#              page-map    look for a map there and load it
+#              github-zip  the button "Code", then "Download ZIP"
+#              installer   put it into the game with its own installer
+#              unpack      unpack what is no .zip or .7z first
+#              hand-over   choose the file here, or drop it on the window
+#              one-press   load it here
+#              nothing     it is there already
+#   about      one or two plain sentences of our own, in all six languages
+#   note       something people should know, if there is anything
+#
+# How it is recognised (not needed if the player comes from its entry):
+#   names      names of the files people load: `*` is anything, `?` one letter.
+#              Lower case, everything but letters, digits, `_` and `.` is a `-`
+#   holds      paths that only this has inside
+#   hashes     SHA-256 of the file
+#   leave_out  folders in it that nobody should see: maps of the games' makers
+#   parts      the middle of the ids in the list of the library, if it is
+#              there under another name
+#
+# Of a campaign:
+#   maps       which files are its missions; `??` is their number
+#   first      the number of the first one, if it is not 1
+#   missions   how many
+#   titles     their titles, if the files do not say them
+#   progress   its id in the players' progress, if it is not the one here
+#
+# siedler-welt.de and siedler-portal.de have other owners today: never link.
+
+# ---- pictures ------------------------------------------------------------
+
+[[source]]
+id = "own-drawings"
+kind = "pictures"
+games = ["s1", "s2", "s3", "s4", "wl"]
+name = "Wusel Engine"
+page = "https://github.com/wusel-engine/wusel-engine"
+people = ["Wusel Engine"]
+licence = "GPL-3.0"
+permission = "licence"
+built_in = true
+steps = ["nothing"]
+[source.about]
+en = "Our own drawings: buildings, people and wares that one of the games does not have, painted in its manner. They come with the program."
+de = "Unsere eigenen Zeichnungen: Gebäude, Leute und Waren, die eines der Spiele nicht hat, in seiner Art gemalt. Sie gehören zum Programm."
+fr = "Nos propres dessins : des bâtiments, des gens et des marchandises qu'un des jeux n'a pas, peints dans son style. Ils sont fournis avec le programme."
+es = "Nuestros propios dibujos: edificios, gente y mercancías que a uno de los juegos le faltan, pintados a su estilo. Vienen con el programa."
+ru = "Наши собственные рисунки: здания, люди и товары, которых в одной из игр нет, в её манере. Они входят в программу."
+zh-Hans = "我们自己画的图：某个游戏没有的建筑、人物和货物，按它的风格绘制。随程序提供。"
+
+[[source]]
+id = "hd-patch"
+kind = "pictures"
+games = ["s4"]
+name = "Settlers 4 HD Patch"
+page = "https://settlers4-hd.com/"
+people = ["WizzardMaker", "Cydra", "kdsystem1337", "nyfrk"]
+licence = "not-stated"
+permission = "open"
+steps = ["installer", "hand-over"]
+holds = ["paks/*.dds", "paks/*.pak", "paks-lite/*.dds", "paks-lite/*.pak"]
+[source.about]
+en = "Every picture of The Settlers IV in twice the size or more, made by fans. The game reads them where they are in your own copy."
+de = "Alle Bilder von Die Siedler IV in mindestens doppelter Größe, von Fans gemacht. Das Spiel liest sie dort, wo sie in deiner eigenen Kopie liegen."
+fr = "Toutes les images de The Settlers IV en taille double ou plus, faites par des fans. Le jeu les lit là où elles se trouvent dans ta propre copie."
+es = "Todas las imágenes de The Settlers IV al doble de tamaño o más, hechas por aficionados. El juego las lee donde están en tu propia copia."
+ru = "Все картинки The Settlers IV вдвое крупнее и больше, сделаны поклонниками. Игра читает их там, где они лежат в твоей собственной копии."
+zh-Hans = "爱好者制作的《工人物语4》全部图像，尺寸至少翻倍。游戏直接从你自己的安装文件夹里读取。"
+[source.note]
+en = "Its installer needs Windows and the History Edition; Settlers United can load it, too. The pictures work with the GOG edition as well. Only “paks” or “paks-lite” and “settings” from “Plugins/HDPatch” are needed: hand over that folder or an archive with it."
+de = "Das Installationsprogramm braucht Windows und die History Edition; auch Settlers United kann es laden. Die Bilder gehen genauso mit der GOG-Ausgabe. Gebraucht werden nur „paks“ oder „paks-lite“ und „settings“ aus „Plugins/HDPatch“: Gib diesen Ordner oder ein Archiv davon her."
+fr = "Son installateur a besoin de Windows et de la History Edition ; Settlers United peut aussi le charger. Les images vont aussi avec l’édition GOG. Il suffit de « paks » ou « paks-lite » et de « settings » dans « Plugins/HDPatch » : donne ce dossier ou une archive qui le contient."
+es = "Su instalador necesita Windows y la History Edition; Settlers United también puede cargarlo. Las imágenes sirven igual con la edición de GOG. Solo hacen falta «paks» o «paks-lite» y «settings» de «Plugins/HDPatch»: añade esa carpeta o un archivo comprimido con ella."
+ru = "Для установщика нужны Windows и History Edition; загрузить его может и Settlers United. Картинки подходят и к изданию GOG. Нужны только «paks» или «paks-lite» и «settings» из «Plugins/HDPatch»: добавь эту папку или архив с ней."
+zh-Hans = "它的安装程序需要 Windows 和 History Edition，也可以用 Settlers United 下载。图像同样适用于 GOG 版。只需要“Plugins/HDPatch”里的“paks”或“paks-lite”以及“settings”：添加这个文件夹或包含它的压缩包即可。"
+
+[[source]]
+id = "winter-skin"
+kind = "pictures"
+games = ["s3"]
+name = "Winter_Skin"
+page = "https://www.siedler-maps.de/s3maps/map-3887.htm"
+people = ["mavmav"]
+licence = "not-stated"
+permission = "open"
+steps = ["page", "hand-over"]
+names = ["winter_skin*", "*winter*skin*"]
+[source.about]
+en = "Snow on the land of The Settlers III, on every map."
+de = "Schnee auf dem Land von Die Siedler III, auf jeder Karte."
+fr = "De la neige sur les terres de The Settlers III, sur toutes les cartes."
+es = "Nieve en las tierras de The Settlers III, en todos los mapas."
+ru = "Снег на землях The Settlers III, на любой карте."
+zh-Hans = "让《工人物语3》的土地在每张地图上都盖满白雪。"
+[source.note]
+en = "Players report small faults at coasts and rivers. Your own game stays as it is: the pictures are only used in their place."
+de = "Spieler berichten von kleinen Fehlern an Küsten und Flüssen. Dein eigenes Spiel bleibt, wie es ist: Die Bilder werden nur an ihrer Stelle benutzt."
+fr = "Des joueurs signalent de petits défauts sur les côtes et les rivières. Ton jeu reste tel quel : ces images sont seulement utilisées à la place des siennes."
+es = "Hay jugadores que ven pequeños fallos en costas y ríos. Tu juego queda como está: estas imágenes solo se usan en lugar de las suyas."
+ru = "Игроки замечали мелкие огрехи у берегов и рек. Твоя игра не меняется: эти картинки только показываются вместо её собственных."
+zh-Hans = "有玩家反映海岸和河流处有小瑕疵。你自己的游戏不会被改动，只是显示时换用这些图。"
+
+[[source]]
+id = "rusty-polar"
+kind = "pictures"
+games = ["s2"]
+name = "Rusty Polar"
+page = "https://settlers2.net/archives/texture-pack-rusty-polar/"
+licence = "not-stated"
+permission = "open"
+steps = ["page", "hand-over"]
+names = ["tex_rusty_polar*"]
+[source.about]
+en = "New ground for all three lands of The Settlers II: wetlands, a rusty valley and a polar night."
+de = "Neuer Boden für alle drei Landschaften von Die Siedler II: Feuchtland, ein rostiges Tal und eine Polarnacht."
+fr = "Un nouveau sol pour les trois paysages de The Settlers II : zones humides, vallée rouillée et nuit polaire."
+es = "Suelo nuevo para los tres paisajes de The Settlers II: humedales, un valle oxidado y una noche polar."
+ru = "Новая земля для всех трёх ландшафтов The Settlers II: болотистые луга, ржавая долина и полярная ночь."
+zh-Hans = "为《工人物语2》的三种地貌换上新地面：湿地、锈色山谷和极夜。"
+
+[[source]]
+id = "s2-textures"
+kind = "pictures"
+games = ["s2"]
+name = "New Greenland (settlers2.net)"
+page = "https://settlers2.net/archives/textures/"
+people = ["Merri"]
+licence = "not-stated"
+permission = "open"
+steps = ["page", "hand-over"]
+[source.about]
+en = "Other ground for the green land of The Settlers II. The page collects all sets of ground pictures that are known."
+de = "Anderer Boden für das grüne Land von Die Siedler II. Die Seite sammelt alle bekannten Sätze von Bodenbildern."
+fr = "Un autre sol pour les terres vertes de The Settlers II. La page réunit tous les jeux de textures connus."
+es = "Otro suelo para las tierras verdes de The Settlers II. La página reúne todos los juegos de texturas conocidos."
+ru = "Другая земля для зелёных краёв The Settlers II. На странице собраны все известные наборы картинок земли."
+zh-Hans = "为《工人物语2》的绿地换一种地面。该页面收集了所有已知的地面贴图。"
+
+# ---- maps ----------------------------------------------------------------
+
+[[source]]
+id = "s25maps"
+kind = "maps"
+games = ["s2"]
+name = "Return to the Roots"
+page = "https://github.com/Return-To-The-Roots/s25maps"
+people = ["Return to the Roots"]
+licence = "GPL-3.0"
+permission = "licence"
+one_press = "s25maps"
+steps = ["one-press"]
+names = ["s25maps*"]
+parts = ["rttr"]
+[source.about]
+en = "Maps for The Settlers II from the free game Return to the Roots, many of them for sea travel."
+de = "Karten für Die Siedler II aus dem freien Spiel Return to the Roots, viele davon mit Seefahrt."
+fr = "Des cartes pour The Settlers II du jeu libre Return to the Roots, dont beaucoup avec navigation."
+es = "Mapas para The Settlers II del juego libre Return to the Roots, muchos con navegación."
+ru = "Карты для The Settlers II из свободной игры Return to the Roots, многие с мореплаванием."
+zh-Hans = "来自自由游戏 Return to the Roots 的《工人物语2》地图，其中许多可以航海。"
+
+[[source]]
+id = "rttr-campaigns"
+kind = "maps"
+games = ["s2"]
+name = "RttR_Campaigns"
+page = "https://github.com/Spikeone/RttR_Campaigns"
+people = ["Spikeone"]
+licence = "not-stated"
+permission = "open"
+steps = ["github-zip", "hand-over"]
+names = ["rttr_campaigns*"]
+holds = ["campaign_fanpaign/*", "campaign_2ndpaign/*"]
+leave_out = ["campaign_originalroman", "campaign_settlersiv", "nintendods"]
+[source.about]
+en = "Several campaigns by fans of The Settlers II in one file, and some hundred single maps."
+de = "Mehrere Kampagnen von Fans für Die Siedler II in einer Datei, dazu einige hundert einzelne Karten."
+fr = "Plusieurs campagnes de fans pour The Settlers II dans un seul fichier, et quelques centaines de cartes."
+es = "Varias campañas de aficionados para The Settlers II en un solo archivo, y unos cientos de mapas sueltos."
+ru = "Несколько кампаний поклонников The Settlers II в одном файле и несколько сотен отдельных карт."
+zh-Hans = "一个文件里有多个《工人物语2》爱好者战役，另有数百张单独的地图。"
+[source.note]
+en = "The maps of the games' makers in it are left out."
+de = "Die Karten der Spielehersteller darin werden weggelassen."
+fr = "Les cartes des éditeurs des jeux qui s'y trouvent sont laissées de côté."
+es = "Los mapas de los creadores de los juegos que contiene se dejan fuera."
+ru = "Карты создателей игр, которые там есть, пропускаются."
+zh-Hans = "其中属于游戏厂商的地图会被略过。"
+
+[[source]]
+id = "settlers2-net"
+kind = "maps"
+games = ["s2"]
+name = "The Settlers II.net"
+page = "https://settlers2.net/archives/"
+licence = "not-stated"
+permission = "open"
+steps = ["page-map", "unpack", "hand-over"]
+[source.about]
+en = "The archive of the community of The Settlers II: maps, map tools and other ground."
+de = "Das Archiv der Gemeinschaft um Die Siedler II: Karten, Werkzeuge für Karten und anderer Boden."
+fr = "Les archives de la communauté de The Settlers II : cartes, outils et autres sols."
+es = "El archivo de la comunidad de The Settlers II: mapas, herramientas y otros suelos."
+ru = "Архив сообщества The Settlers II: карты, инструменты и другая земля."
+zh-Hans = "《工人物语2》玩家社区的资料库：地图、制图工具和其他地面贴图。"
+
+[[source]]
+id = "golden-archipelago"
+kind = "maps"
+games = ["s2"]
+name = "The Golden Archipelago"
+page = "https://www.moddb.com/downloads/thegoldenarchipelago"
+licence = "not-stated"
+permission = "open"
+steps = ["page", "unpack", "hand-over"]
+names = ["*golden*archipelago*"]
+[source.about]
+en = "A pack of maps for The Settlers II."
+de = "Ein Paket mit Karten für Die Siedler II."
+fr = "Un paquet de cartes pour The Settlers II."
+es = "Un paquete de mapas para The Settlers II."
+ru = "Набор карт для The Settlers II."
+zh-Hans = "一个《工人物语2》地图包。"
+
+[[source]]
+id = "rttr-moddb"
+kind = "maps"
+games = ["s2"]
+name = "Return to the Roots (ModDB)"
+page = "https://www.moddb.com/mods/return-to-the-roots/addons"
+licence = "not-stated"
+permission = "open"
+steps = ["page", "unpack", "hand-over"]
+[source.about]
+en = "Older map packs for The Settlers II, mostly with sea travel and for several players."
+de = "Ältere Kartenpakete für Die Siedler II, meist mit Seefahrt und für mehrere Spieler."
+fr = "D'anciens paquets de cartes pour The Settlers II, surtout avec navigation et pour plusieurs joueurs."
+es = "Paquetes de mapas más antiguos para The Settlers II, casi todos con navegación y para varios jugadores."
+ru = "Старые наборы карт для The Settlers II, в основном с мореплаванием и для нескольких игроков."
+zh-Hans = "较早的《工人物语2》地图包，大多可航海、适合多人。"
+
+[[source]]
+id = "jnsoftware"
+kind = "maps"
+games = ["s2"]
+name = "jnsoftware.de"
+page = "http://www.jnsoftware.de/Siedler2/"
+only_http = true
+people = ["Jürgen Nagel"]
+licence = "not-stated"
+permission = "open"
+steps = ["page-map", "unpack", "hand-over"]
+[source.about]
+en = "A page for The Settlers II since 1999, in German: maps, map packs and the classic campaigns by fans."
+de = "Eine Seite für Die Siedler II seit 1999: Karten, Kartenpakete und die klassischen Kampagnen von Fans."
+fr = "Une page pour The Settlers II depuis 1999, en allemand : cartes, paquets et les campagnes classiques de fans."
+es = "Una página para The Settlers II desde 1999, en alemán: mapas, paquetes y las campañas clásicas de aficionados."
+ru = "Страница о The Settlers II с 1999 года, на немецком: карты, наборы и классические кампании поклонников."
+zh-Hans = "自1999年起的《工人物语2》网站（德语）：地图、地图包和经典的爱好者战役。"
+
+[[source]]
+id = "siedler-maps-3"
+kind = "maps"
+games = ["s3"]
+name = "siedler-maps.de"
+page = "https://www.siedler-maps.de/s3maps/"
+licence = "not-stated"
+permission = "open"
+steps = ["page-map", "unpack", "hand-over"]
+[source.about]
+en = "The largest archive of maps for The Settlers III, about 4,100, with descriptions and opinions of players."
+de = "Das größte Archiv mit Karten für Die Siedler III, etwa 4.100, mit Beschreibungen und Meinungen von Spielern."
+fr = "La plus grande archive de cartes pour The Settlers III, environ 4 100, avec descriptions et avis de joueurs."
+es = "El mayor archivo de mapas para The Settlers III, unos 4100, con descripciones y opiniones de jugadores."
+ru = "Самый большой архив карт для The Settlers III, около 4100, с описаниями и отзывами игроков."
+zh-Hans = "最大的《工人物语3》地图库，约4100张，附说明和玩家评价。"
+
+[[source]]
+id = "su-s3"
+kind = "maps"
+games = ["s3"]
+name = "Settlers United"
+page = "https://github.com/settlers-united/s3-maps"
+people = ["Settlers United"]
+licence = "not-stated"
+permission = "open"
+steps = ["github-zip", "hand-over"]
+names = ["s3-maps*"]
+parts = ["su"]
+[source.about]
+en = "746 maps for The Settlers III in one file, picked by the project Settlers United. The file has about 2 GB."
+de = "746 Karten für Die Siedler III in einer Datei, zusammengestellt vom Projekt Settlers United. Die Datei hat etwa 2 GB."
+fr = "746 cartes pour The Settlers III en un seul fichier, réunies par le projet Settlers United. Le fichier fait environ 2 Go."
+es = "746 mapas para The Settlers III en un solo archivo, reunidos por el proyecto Settlers United. Ocupa unos 2 GB."
+ru = "746 карт для The Settlers III в одном файле, собраны проектом Settlers United. Файл занимает около 2 ГБ."
+zh-Hans = "一个文件包含746张《工人物语3》地图，由 Settlers United 项目整理。文件约2 GB。"
+
+[[source]]
+id = "siedler3-net"
+kind = "maps"
+games = ["s3"]
+name = "MapBase (siedler3.net)"
+page = "https://mapbase.siedler3.net/map-pakete"
+licence = "not-stated"
+permission = "open"
+steps = ["page", "unpack", "hand-over"]
+[source.about]
+en = "Maps for The Settlers III, one pack for each year, by the community of siedler3.net."
+de = "Karten für Die Siedler III, ein Paket für jedes Jahr, von der Gemeinschaft um siedler3.net."
+fr = "Des cartes pour The Settlers III, un paquet par année, de la communauté de siedler3.net."
+es = "Mapas para The Settlers III, un paquete por año, de la comunidad de siedler3.net."
+ru = "Карты для The Settlers III, набор за каждый год, от сообщества siedler3.net."
+zh-Hans = "《工人物语3》地图，每年一个包，来自 siedler3.net 社区。"
+
+[[source]]
+id = "s3-moddb"
+kind = "maps"
+games = ["s3"]
+name = "The Settlers III Maps Pack (ModDB)"
+page = "https://www.moddb.com/games/the-settlers-iii/addons"
+licence = "not-stated"
+permission = "open"
+steps = ["page", "unpack", "hand-over"]
+[source.about]
+en = "Two collections for The Settlers III, one of them with more than 2,200 maps. Who made the single maps is not said there."
+de = "Zwei Sammlungen für Die Siedler III, eine davon mit über 2.200 Karten. Wer die einzelnen Karten gemacht hat, steht dort nicht."
+fr = "Deux collections pour The Settlers III, dont une de plus de 2 200 cartes. Les auteurs des cartes n'y sont pas nommés."
+es = "Dos colecciones para The Settlers III, una con más de 2200 mapas. Allí no se dice quién hizo cada mapa."
+ru = "Две коллекции для The Settlers III, в одной больше 2200 карт. Кто сделал отдельные карты, там не сказано."
+zh-Hans = "两套《工人物语3》地图集，其中一套超过2200张。页面没有写明各地图的作者。"
+
+[[source]]
+id = "siedler-maps-4"
+kind = "maps"
+games = ["s4"]
+name = "siedler-maps.de"
+page = "https://www.siedler-maps.de/s4maps/"
+licence = "not-stated"
+permission = "open"
+steps = ["page-map", "unpack", "hand-over"]
+[source.about]
+en = "The largest archive of maps for The Settlers IV, more than 10,000, most of them for one player. New ones still arrive."
+de = "Das größte Archiv mit Karten für Die Siedler IV, über 10.000, die meisten für einen Spieler. Es kommen immer noch neue dazu."
+fr = "La plus grande archive de cartes pour The Settlers IV, plus de 10 000, surtout pour un joueur. Il en arrive encore."
+es = "El mayor archivo de mapas para The Settlers IV, más de 10 000, casi todos para un jugador. Aún llegan nuevos."
+ru = "Самый большой архив карт для The Settlers IV, больше 10 000, в основном для одного игрока. Новые появляются до сих пор."
+zh-Hans = "最大的《工人物语4》地图库，超过一万张，多数为单人地图，至今仍在更新。"
+
+[[source]]
+id = "su-s4"
+kind = "maps"
+games = ["s4"]
+name = "Settlers United"
+page = "https://github.com/settlers-united/s4-maps"
+people = ["Settlers United"]
+licence = "not-stated"
+permission = "open"
+steps = ["github-zip", "hand-over"]
+names = ["s4-maps*"]
+holds = ["maps/global.json"]
+parts = ["su"]
+[source.about]
+en = "More than 1,500 maps for The Settlers IV in one file, picked by the project Settlers United, with three campaigns and sets for tournaments. The file has about 1 GB."
+de = "Über 1.500 Karten für Die Siedler IV in einer Datei, zusammengestellt vom Projekt Settlers United, mit drei Kampagnen und Sätzen für Turniere. Die Datei hat etwa 1 GB."
+fr = "Plus de 1 500 cartes pour The Settlers IV en un seul fichier, réunies par le projet Settlers United, avec trois campagnes et des séries de tournoi. Le fichier fait environ 1 Go."
+es = "Más de 1500 mapas para The Settlers IV en un solo archivo, reunidos por el proyecto Settlers United, con tres campañas y series de torneo. Ocupa alrededor de 1 GB."
+ru = "Более 1500 карт для The Settlers IV в одном файле, собраны проектом Settlers United, с тремя кампаниями и турнирными наборами. Файл занимает около 1 ГБ."
+zh-Hans = "一个文件包含1500多张《工人物语4》地图，由 Settlers United 项目整理，含三个战役和比赛用图。文件约1 GB。"
+
+[[source]]
+id = "siedler4-turnier"
+kind = "maps"
+games = ["s4"]
+name = "siedler4-turnier.de"
+page = "http://siedler4-turnier.de/index.php?main=showArchiv"
+only_http = true
+licence = "not-stated"
+permission = "open"
+steps = ["page-map", "hand-over"]
+names = ["aufgabe-*"]
+[source.about]
+en = "607 tasks for The Settlers IV from the years of a tournament, in German, with the best times."
+de = "607 Aufgaben für Die Siedler IV aus den Jahren eines Turniers, mit den besten Zeiten."
+fr = "607 défis pour The Settlers IV tirés des années d'un tournoi, en allemand, avec les meilleurs temps."
+es = "607 retos para The Settlers IV de los años de un torneo, en alemán, con los mejores tiempos."
+ru = "607 заданий для The Settlers IV из многолетнего турнира, на немецком, с лучшими временами."
+zh-Hans = "多年比赛留下的607个《工人物语4》任务（德语），附最佳用时。"
+
+[[source]]
+id = "frank-wiedecke"
+kind = "maps"
+games = ["s4"]
+name = "frank-wiedecke.de"
+page = "http://www.frank-wiedecke.de/siedler-4-maps.html"
+only_http = true
+people = ["Frank Wiedecke"]
+licence = "not-stated"
+permission = "open"
+steps = ["page-map", "hand-over"]
+[source.about]
+en = "A few maps for The Settlers IV by one author."
+de = "Einige Karten für Die Siedler IV von einem Autor."
+fr = "Quelques cartes pour The Settlers IV d'un même auteur."
+es = "Algunos mapas para The Settlers IV de un solo autor."
+ru = "Несколько карт для The Settlers IV одного автора."
+zh-Hans = "同一位作者的几张《工人物语4》地图。"
+
+[[source]]
+id = "widelands-maps"
+kind = "maps"
+games = ["wl"]
+name = "widelands.org"
+page = "https://www.widelands.org/maps/"
+licence = "not-stated"
+permission = "open"
+steps = ["page-map", "hand-over"]
+[source.about]
+en = "Maps for Widelands by its players, on the page of the game."
+de = "Karten für Widelands von seinen Spielern, auf der Seite des Spiels."
+fr = "Des cartes pour Widelands faites par ses joueurs, sur le site du jeu."
+es = "Mapas para Widelands hechos por sus jugadores, en la página del juego."
+ru = "Карты для Widelands от его игроков, на странице игры."
+zh-Hans = "Widelands 玩家制作的地图，位于该游戏的网站上。"
+
+# ---- campaigns -----------------------------------------------------------
+
+[[source]]
+id = "fanpaign"
+kind = "campaign"
+games = ["s2"]
+name = "FANpaign"
+page = "https://github.com/Spikeone/RttR_Campaigns"
+people = ["Achim Ruziczka"]
+more_people = true
+licence = "not-stated"
+permission = "open"
+languages = ["de"]
+steps = ["github-zip", "hand-over"]
+maps = ["campaign_fanpaign/*/miss2??.wld"]
+first = 0
+missions = 10
+progress = "s2/rttr-campaigns/fanpaign"
+[source.about]
+en = "Ten missions for The Settlers II, some of them by ship."
+de = "Zehn Missionen für Die Siedler II, manche davon per Schiff."
+fr = "Dix missions pour The Settlers II, dont certaines par bateau."
+es = "Diez misiones para The Settlers II, algunas en barco."
+ru = "Десять миссий для The Settlers II, некоторые на кораблях."
+zh-Hans = "《工人物语2》的十个任务，部分需要乘船。"
+
+[[source]]
+id = "2ndpaign"
+kind = "campaign"
+games = ["s2"]
+name = "2NDpaign"
+page = "https://github.com/Spikeone/RttR_Campaigns"
+people = ["Jörg Scholl"]
+more_people = true
+licence = "not-stated"
+permission = "open"
+languages = ["de", "en"]
+steps = ["github-zip", "hand-over"]
+maps = ["campaign_2ndpaign/*/miss2??.wld"]
+first = 0
+missions = 10
+progress = "s2/rttr-campaigns/2ndpaign"
+[source.about]
+en = "Ten missions for The Settlers II, in German and English."
+de = "Zehn Missionen für Die Siedler II, auf Deutsch und Englisch."
+fr = "Dix missions pour The Settlers II, en allemand et en anglais."
+es = "Diez misiones para The Settlers II, en alemán e inglés."
+ru = "Десять миссий для The Settlers II, на немецком и английском."
+zh-Hans = "《工人物语2》的十个任务，有德语和英语。"
+
+[[source]]
+id = "oktavianus-reise"
+kind = "campaign"
+games = ["s2"]
+name = "Oktavianus' Reise"
+page = "http://www.jnsoftware.de/Siedler2/"
+only_http = true
+people = ["Patrick Winzer"]
+licence = "not-stated"
+permission = "open"
+languages = ["de"]
+steps = ["page", "hand-over"]
+names = ["siedlerkampagne*"]
+hashes = ["f01c6a08399e8965bf861be5eb5ff920c9974d61499c4d8622de5da65c254077"]
+maps = ["campaign_oktavianusreise/*/miss2??.wld"]
+first = 0
+missions = 10
+progress = "s2/jnsoftware/oktavianus-reise"
+[source.about]
+en = "Ten missions for The Settlers II from 2004, about equally hard."
+de = "Zehn Missionen für Die Siedler II von 2004, etwa gleich schwer."
+fr = "Dix missions pour The Settlers II de 2004, de difficulté comparable."
+es = "Diez misiones para The Settlers II de 2004, de dificultad parecida."
+ru = "Десять миссий для The Settlers II 2004 года, примерно одной сложности."
+zh-Hans = "2004年的《工人物语2》十个任务，难度大致相同。"
+
+[[source]]
+id = "roman-campaign-2"
+kind = "campaign"
+games = ["s2"]
+name = "Roman Campaign II"
+page = "https://github.com/Spikeone/RttR_Campaigns"
+people = ["Berciq"]
+licence = "not-stated"
+permission = "open"
+steps = ["github-zip", "hand-over"]
+maps = ["campaign_berciq/miss2??.wld"]
+first = 10
+missions = 10
+progress = "s2/rttr-campaigns/roman-campaign-2"
+[source.about]
+en = "Ten missions for The Settlers II, made for Return to the Roots."
+de = "Zehn Missionen für Die Siedler II, gemacht für Return to the Roots."
+fr = "Dix missions pour The Settlers II, faites pour Return to the Roots."
+es = "Diez misiones para The Settlers II, hechas para Return to the Roots."
+ru = "Десять миссий для The Settlers II, сделаны для Return to the Roots."
+zh-Hans = "为 Return to the Roots 制作的《工人物语2》十个任务。"
+
+[[source]]
+id = "peter-wiem-1"
+kind = "campaign"
+games = ["s2"]
+name = "Tyrann (Peter Wiem)"
+page = "https://github.com/Spikeone/RttR_Campaigns"
+people = ["Peter Wiem"]
+licence = "not-stated"
+permission = "open"
+steps = ["github-zip", "hand-over"]
+maps = ["campaign_peterwiem/basefiles/tyrann??.wld"]
+missions = 10
+[source.about]
+en = "Ten maps for The Settlers II that belong together."
+de = "Zehn Karten für Die Siedler II, die zusammengehören."
+fr = "Dix cartes pour The Settlers II qui vont ensemble."
+es = "Diez mapas para The Settlers II que van juntos."
+ru = "Десять карт для The Settlers II, которые составляют одно целое."
+zh-Hans = "《工人物语2》的十张成套地图。"
+
+[[source]]
+id = "peter-wiem-2"
+kind = "campaign"
+games = ["s2"]
+name = "Mcamp (Peter Wiem)"
+page = "https://github.com/Spikeone/RttR_Campaigns"
+people = ["Peter Wiem"]
+licence = "not-stated"
+permission = "open"
+steps = ["github-zip", "hand-over"]
+maps = ["campaign_peterwiem2/basefiles/mcamp??.swd"]
+missions = 15
+[source.about]
+en = "Fifteen maps for The Settlers II that belong together."
+de = "Fünfzehn Karten für Die Siedler II, die zusammengehören."
+fr = "Quinze cartes pour The Settlers II qui vont ensemble."
+es = "Quince mapas para The Settlers II que van juntos."
+ru = "Пятнадцать карт для The Settlers II, которые составляют одно целое."
+zh-Hans = "《工人物语2》的十五张成套地图。"
+
+[[source]]
+id = "marcus-aurelius"
+kind = "campaign"
+games = ["s3"]
+name = "Marcus Aurelius"
+page = "https://www.siedler-maps.de/mappack/MAK-Marcus-Aurelius-Kampagne-7.htm"
+people = ["Perlus"]
+licence = "not-stated"
+permission = "open"
+languages = ["de"]
+steps = ["page", "unpack", "hand-over"]
+missions = 10
+progress = "s3/siedler-maps/marcus-aurelius"
+[source.about]
+en = "Ten missions for The Settlers III, the first of three campaigns that belong together."
+de = "Zehn Missionen für Die Siedler III, die erste von drei Kampagnen, die zusammengehören."
+fr = "Dix missions pour The Settlers III, la première de trois campagnes liées."
+es = "Diez misiones para The Settlers III, la primera de tres campañas que van juntas."
+ru = "Десять миссий для The Settlers III, первая из трёх связанных кампаний."
+zh-Hans = "《工人物语3》的十个任务，三部曲战役的第一部。"
+
+[[source]]
+id = "cassandra"
+kind = "campaign"
+games = ["s3"]
+name = "Cassandra, Königin der Amazonen"
+page = "https://www.siedler-maps.de/mappack/Cassandra-Koenigin-der-Amazonen-10.htm"
+people = ["Perlus"]
+licence = "not-stated"
+permission = "open"
+languages = ["de"]
+steps = ["page", "unpack", "hand-over"]
+missions = 13
+progress = "s3/siedler-maps/cassandra"
+[source.about]
+en = "Thirteen missions for The Settlers III; follows Marcus Aurelius."
+de = "Dreizehn Missionen für Die Siedler III; folgt auf Marcus Aurelius."
+fr = "Treize missions pour The Settlers III ; la suite de Marcus Aurelius."
+es = "Trece misiones para The Settlers III; sigue a Marcus Aurelius."
+ru = "Тринадцать миссий для The Settlers III; продолжение «Marcus Aurelius»."
+zh-Hans = "《工人物语3》的十三个任务，承接 Marcus Aurelius。"
+
+[[source]]
+id = "vermaechtnis-der-amazonen"
+kind = "campaign"
+games = ["s3"]
+name = "Das Vermächtnis der Amazonen"
+page = "https://www.siedler-maps.de/mappack/DV-Das-Vermaechtnis-der-Amazonen-14.htm"
+people = ["Perlus"]
+licence = "not-stated"
+permission = "open"
+languages = ["de"]
+steps = ["page", "unpack", "hand-over"]
+missions = 17
+progress = "s3/siedler-maps/das-vermaechtnis-der-amazonen"
+[source.about]
+en = "Seventeen missions for The Settlers III; follows Cassandra."
+de = "Siebzehn Missionen für Die Siedler III; folgt auf Cassandra."
+fr = "Dix-sept missions pour The Settlers III ; la suite de Cassandra."
+es = "Diecisiete misiones para The Settlers III; sigue a Cassandra."
+ru = "Семнадцать миссий для The Settlers III; продолжение «Cassandra»."
+zh-Hans = "《工人物语3》的十七个任务，承接 Cassandra。"
+
+[[source]]
+id = "legende-von-ischar"
+kind = "campaign"
+games = ["s3"]
+name = "Die Legende von Ischar"
+page = "https://www.siedler-maps.de/mappack/Die-Legende-von-Ischar-2.htm"
+people = ["Perlus"]
+licence = "not-stated"
+permission = "open"
+languages = ["de"]
+steps = ["page", "unpack", "hand-over"]
+missions = 8
+progress = "s3/siedler-maps/die-legende-von-ischar"
+[source.about]
+en = "Eight missions for The Settlers III."
+de = "Acht Missionen für Die Siedler III."
+fr = "Huit missions pour The Settlers III."
+es = "Ocho misiones para The Settlers III."
+ru = "Восемь миссий для The Settlers III."
+zh-Hans = "《工人物语3》的八个任务。"
+
+[[source]]
+id = "pharaonenkampagne"
+kind = "campaign"
+games = ["s3"]
+name = "Die Pharaonenkampagne"
+page = "https://www.siedler-maps.de/mappack/Die-Pharaonenkampagne-8.htm"
+people = ["Perlus"]
+licence = "not-stated"
+permission = "open"
+languages = ["de"]
+steps = ["page", "unpack", "hand-over"]
+missions = 8
+progress = "s3/siedler-maps/die-pharaonenkampagne"
+[source.about]
+en = "Eight missions for The Settlers III, with the Egyptians."
+de = "Acht Missionen für Die Siedler III, mit den Ägyptern."
+fr = "Huit missions pour The Settlers III, avec les Égyptiens."
+es = "Ocho misiones para The Settlers III, con los egipcios."
+ru = "Восемь миссий для The Settlers III, за египтян."
+zh-Hans = "《工人物语3》的八个任务，扮演埃及人。"
+
+[[source]]
+id = "hedon-saga"
+kind = "campaign"
+games = ["s3"]
+name = "Hedon-Saga"
+page = "https://www.siedler-maps.de/mappack/Hedon-Saga-15.htm"
+people = ["Perlus"]
+licence = "not-stated"
+permission = "open"
+languages = ["de"]
+steps = ["page", "unpack", "hand-over"]
+missions = 5
+progress = "s3/siedler-maps/hedon-saga"
+[source.about]
+en = "Five missions for The Settlers III."
+de = "Fünf Missionen für Die Siedler III."
+fr = "Cinq missions pour The Settlers III."
+es = "Cinco misiones para The Settlers III."
+ru = "Пять миссий для The Settlers III."
+zh-Hans = "《工人物语3》的五个任务。"
+
+[[source]]
+id = "held-aus-kapima"
+kind = "campaign"
+games = ["s3"]
+name = "Der Held aus Kapima"
+page = "https://www.siedler-maps.de/mappack/Der-Held-aus-Kapima-32.htm"
+people = ["Mana"]
+licence = "not-stated"
+permission = "open"
+languages = ["de"]
+steps = ["page", "unpack", "hand-over"]
+missions = 3
+progress = "s3/siedler-maps/der-held-aus-kapima"
+[source.about]
+en = "Three missions for The Settlers III."
+de = "Drei Missionen für Die Siedler III."
+fr = "Trois missions pour The Settlers III."
+es = "Tres misiones para The Settlers III."
+ru = "Три миссии для The Settlers III."
+zh-Hans = "《工人物语3》的三个任务。"
+
+[[source]]
+id = "atlantis-lebt"
+kind = "campaign"
+games = ["s4"]
+name = "Atlantis lebt"
+page = "https://www.siedler-maps.de/mappack/Atlantis-lebt-27.htm"
+people = ["10-Jahre-Siedler-IV-Team"]
+licence = "not-stated"
+permission = "open"
+languages = ["de"]
+steps = ["page", "unpack", "hand-over"]
+maps = ["k01-al??-*.map"]
+missions = 10
+progress = "s4/su/atlantis-lebt"
+titles = [
+    "Die Piratenbrut", "Der Überfall", "Die Sklaveninsel", "Blutige Strafaktion", "Brücke des Todes",
+    "Schlacht um Novaska", "Unter schwarzer Flagge", "Tania, Land der Allerersten", "Der Plan des Regenten", "Atlantis brennt",
+]
+[source.about]
+en = "Ten missions made for the tenth birthday of The Settlers IV. The collection of Settlers United has them, too."
+de = "Zehn Missionen zum zehnten Geburtstag von Die Siedler IV. Auch in der Sammlung von Settlers United enthalten."
+fr = "Dix missions faites pour les dix ans de The Settlers IV. Elles sont aussi dans la collection de Settlers United."
+es = "Diez misiones hechas para el décimo cumpleaños de The Settlers IV. También están en la colección de Settlers United."
+ru = "Десять миссий к десятилетию The Settlers IV. Есть и в коллекции Settlers United."
+zh-Hans = "为《工人物语4》十周年制作的十个任务。Settlers United 的合集里也有。"
+
+[[source]]
+id = "punische-kriege-1"
+kind = "campaign"
+games = ["s4"]
+name = "Die Punischen Kriege: 1. Krieg"
+page = "https://www.siedler-maps.de/mappack/Die-Punischen-Kriege-1-Krieg-23.htm"
+people = ["Treestone", "Holli", "Drea"]
+more_people = true
+licence = "not-stated"
+permission = "open"
+languages = ["de"]
+steps = ["page", "unpack", "hand-over"]
+maps = ["k02-dpk_??_*.map"]
+missions = 10
+progress = "s4/su/die-punischen-kriege-1"
+titles = [
+    "Die Besetzung Messinas", "Kampf um Syrakus", "Akragas", "Die Liparischen Inseln", "Kampf auf drei Inseln",
+    "Kap Ecnomus", "Kampf um Tunes", "Kap Bon", "Die Besetzung Siziliens", "Mitwirkende",
+]
+[source.about]
+en = "Rome against Carthage, from the landing in Messina to the conquest of Sicily, in nine missions. The collection of Settlers United has them, too."
+de = "Rom gegen Karthago, von der Landung in Messina bis zur Eroberung Siziliens, in neun Missionen. Auch in der Sammlung von Settlers United enthalten."
+fr = "Rome contre Carthage, du débarquement à Messine à la conquête de la Sicile, en neuf missions. Elles sont aussi dans la collection de Settlers United."
+es = "Roma contra Cartago, del desembarco en Mesina a la conquista de Sicilia, en nueve misiones. También están en la colección de Settlers United."
+ru = "Рим против Карфагена, от высадки в Мессине до завоевания Сицилии, в девяти миссиях. Есть и в коллекции Settlers United."
+zh-Hans = "罗马对迦太基，从登陆墨西拿到征服西西里，共九个任务。Settlers United 的合集里也有。"
+
+[[source]]
+id = "punische-kriege-2-3"
+kind = "campaign"
+games = ["s4"]
+name = "Die Punischen Kriege: 2. und 3. Krieg"
+page = "https://www.siedler-maps.de/mappack/Die-Punischen-Kriege-2-3-Krieg-24.htm"
+people = ["Concyl", "Holzbude"]
+more_people = true
+licence = "not-stated"
+permission = "open"
+languages = ["de"]
+steps = ["page", "unpack", "hand-over"]
+missions = 9
+progress = "s4/siedler-maps/die-punischen-kriege-2-3"
+[source.about]
+en = "Nine missions for The Settlers IV; the sequel of the First War."
+de = "Neun Missionen für Die Siedler IV; die Fortsetzung des 1. Krieges."
+fr = "Neuf missions pour The Settlers IV ; la suite de la première guerre."
+es = "Nueve misiones para The Settlers IV; la continuación de la primera guerra."
+ru = "Девять миссий для The Settlers IV; продолжение Первой войны."
+zh-Hans = "《工人物语4》的九个任务，第一次战争的续篇。"
+
+[[source]]
+id = "dark-mirror"
+kind = "campaign"
+games = ["s4"]
+name = "Dark Mirror"
+page = "https://www.siedler-maps.de/s4maps/map-9499.htm"
+people = ["UltimateSpinDash"]
+licence = "not-stated"
+permission = "open"
+steps = ["page", "unpack", "hand-over"]
+maps = ["sp-dv-darkmirror??*.map"]
+missions = 7
+progress = "s4/su/dark-mirror"
+[source.about]
+en = "Seven missions for The Settlers IV on the other side: here you lead the Dark Tribe. The collection of Settlers United has them, too."
+de = "Sieben Missionen für Die Siedler IV auf der anderen Seite: Hier führst du das Dunkle Volk. Auch in der Sammlung von Settlers United enthalten."
+fr = "Sept missions pour The Settlers IV de l'autre côté : ici, tu mènes le Peuple sombre. Elles sont aussi dans la collection de Settlers United."
+es = "Siete misiones para The Settlers IV en el otro bando: aquí guías al Pueblo Oscuro. También están en la colección de Settlers United."
+ru = "Семь миссий для The Settlers IV на другой стороне: здесь ты ведёшь Тёмный народ. Есть и в коллекции Settlers United."
+zh-Hans = "《工人物语4》的七个任务，站在另一边：由你带领黑暗部族。Settlers United 的合集里也有。"
+[source.note]
+en = "In the original it needs changed numbers for the houses of the Dark Tribe. They are not built in here yet."
+de = "Im Original braucht sie geänderte Werte für die Häuser des Dunklen Volks. Die sind hier noch nicht eingebaut."
+fr = "Dans l'original, il lui faut des valeurs modifiées pour les maisons du Peuple sombre. Elles ne sont pas encore intégrées ici."
+es = "En el original necesita valores cambiados para las casas del Pueblo Oscuro. Aquí aún no están incluidos."
+ru = "В оригинале для неё нужны изменённые числа домов Тёмного народа. Здесь их пока нет."
+zh-Hans = "在原版中需要修改黑暗部族房屋的数值，这里尚未内置。"
+
+[[source]]
+id = "kriegerherz"
+kind = "campaign"
+games = ["s4"]
+name = "Kriegerherz"
+page = "https://www.siedler-maps.de/mappack/Kriegerherz-Kampagne-19.htm"
+people = ["Perlus"]
+licence = "not-stated"
+permission = "open"
+languages = ["de", "en"]
+steps = ["page", "unpack", "hand-over"]
+missions = 6
+progress = "s4/siedler-maps/kriegerherz"
+[source.about]
+en = "Six missions for The Settlers IV, in German and English."
+de = "Sechs Missionen für Die Siedler IV, auf Deutsch und Englisch."
+fr = "Six missions pour The Settlers IV, en allemand et en anglais."
+es = "Seis misiones para The Settlers IV, en alemán e inglés."
+ru = "Шесть миссий для The Settlers IV, на немецком и английском."
+zh-Hans = "《工人物语4》的六个任务，有德语和英语。"
+
+[[source]]
+id = "alexander-der-grosse"
+kind = "campaign"
+games = ["s4"]
+name = "Alexander der Große"
+page = "https://www.siedler-maps.de/mappack/Alexander-der-Grosse-21.htm"
+licence = "not-stated"
+permission = "open"
+languages = ["de"]
+steps = ["page", "unpack", "hand-over"]
+missions = 12
+progress = "s4/siedler-maps/alexander-der-grosse"
+[source.about]
+en = "Twelve missions for The Settlers IV by nine map makers."
+de = "Zwölf Missionen für Die Siedler IV von neun Kartenbauern."
+fr = "Douze missions pour The Settlers IV par neuf créateurs de cartes."
+es = "Doce misiones para The Settlers IV de nueve creadores de mapas."
+ru = "Двенадцать миссий для The Settlers IV от девяти авторов карт."
+zh-Hans = "九位制图者为《工人物语4》制作的十二个任务。"
+
+[[source]]
+id = "waldroeschen"
+kind = "campaign"
+games = ["s4"]
+name = "Karl May: Das Waldröschen"
+page = "https://www.siedler-maps.de/mappack/Karl-May-Das-Waldroeschen-30.htm"
+people = ["Mapper-Team"]
+licence = "not-stated"
+permission = "open"
+languages = ["de", "en"]
+steps = ["page", "unpack", "hand-over"]
+missions = 11
+progress = "s4/siedler-maps/das-waldroeschen"
+[source.about]
+en = "Eleven missions for The Settlers IV after the novel."
+de = "Elf Missionen für Die Siedler IV nach dem Roman."
+fr = "Onze missions pour The Settlers IV d'après le roman."
+es = "Once misiones para The Settlers IV basadas en la novela."
+ru = "Одиннадцать миссий для The Settlers IV по роману."
+zh-Hans = "根据小说改编的《工人物语4》十一个任务。"
+
+[[source]]
+id = "herr-der-ringe"
+kind = "campaign"
+games = ["s4"]
+name = "Der Herr der Ringe"
+page = "https://www.siedler-maps.de/mappack/Der-Herr-der-Ringe-29.htm"
+people = ["Kolibri", "Concyl"]
+more_people = true
+licence = "not-stated"
+permission = "open"
+languages = ["de", "en"]
+steps = ["page", "unpack", "hand-over"]
+missions = 8
+[source.about]
+en = "Eight missions for The Settlers IV, made by fans of the books."
+de = "Acht Missionen für Die Siedler IV, gemacht von Freunden der Bücher."
+fr = "Huit missions pour The Settlers IV, faites par des amateurs des livres."
+es = "Ocho misiones para The Settlers IV, hechas por aficionados a los libros."
+ru = "Восемь миссий для The Settlers IV от поклонников книг."
+zh-Hans = "书迷为《工人物语4》制作的八个任务。"
+[source.note]
+en = "Maps 2 to 7 are locked with code words that the map before tells. Unpack them yourself, then choose the folder."
+de = "Die Karten 2 bis 7 sind mit Codewörtern verschlossen, die die Karte davor verrät. Entpacke sie selbst und wähle dann den Ordner."
+fr = "Les cartes 2 à 7 sont protégées par des mots de passe donnés par la carte précédente. Décompresse-les toi-même, puis choisis le dossier."
+es = "Los mapas 2 a 7 están cerrados con palabras clave que revela el mapa anterior. Descomprímelos tú y luego elige la carpeta."
+ru = "Карты со 2 по 7 закрыты словами, которые открывает предыдущая карта. Распакуй их сам и выбери папку."
+zh-Hans = "第2至7张地图用密码锁住，密码由前一张地图给出。请自行解压后选择文件夹。"
+
+[[source]]
+id = "geschichte-siziliens"
+kind = "campaign"
+games = ["s4"]
+name = "Die Geschichte Siziliens"
+page = "https://www.siedler-maps.de/mappack/Die-Geschichte-Siziliens-13.htm"
+people = ["Sascha_S3", "Perikles", "hunley9001"]
+licence = "not-stated"
+permission = "open"
+languages = ["de", "en"]
+steps = ["page", "unpack", "hand-over"]
+[source.about]
+en = "The history of Sicily as a row of missions for The Settlers IV."
+de = "Die Geschichte Siziliens als Reihe von Missionen für Die Siedler IV."
+fr = "L'histoire de la Sicile en une suite de missions pour The Settlers IV."
+es = "La historia de Sicilia en una serie de misiones para The Settlers IV."
+ru = "История Сицилии в ряде миссий для The Settlers IV."
+zh-Hans = "以《工人物语4》的一系列任务讲述西西里的历史。"
+[source.note]
+en = "Each map tells the code word that unpacks the next one. Unpack them yourself, then choose the folder."
+de = "Jede Karte verrät das Codewort, mit dem sich die nächste entpacken lässt. Entpacke sie selbst und wähle dann den Ordner."
+fr = "Chaque carte donne le mot de passe de la suivante. Décompresse-les toi-même, puis choisis le dossier."
+es = "Cada mapa revela la palabra clave del siguiente. Descomprímelos tú y luego elige la carpeta."
+ru = "Каждая карта открывает слово для распаковки следующей. Распакуй их сам и выбери папку."
+zh-Hans = "每张地图会给出解压下一张的密码。请自行解压后选择文件夹。"
+
+# ---- Widelands' add-ons --------------------------------------------------
+
+[[source]]
+id = "wl-addons"
+kind = "add-ons"
+games = ["wl"]
+name = "Widelands add-ons"
+page = "https://www.widelands.org/documentation/add-ons/"
+people = ["Widelands"]
+licence = "GPL-2.0"
+permission = "licence"
+one_press = "wl-addons"
+steps = ["one-press"]
+names = ["wl_addons_server*"]
+holds = ["*.wad/addon"]
+parts = ["addons"]
+[source.about]
+en = "Add-ons for Widelands by its players. This program can use the map packs so far; new tribes, worlds and rules come later."
+de = "Erweiterungen für Widelands von seinen Spielern. Dieses Programm kann bisher die Kartenpakete benutzen; neue Völker, Welten und Regeln kommen später."
+fr = "Des extensions pour Widelands faites par ses joueurs. Ce programme sait utiliser les paquets de cartes ; peuples, mondes et règles viendront plus tard."
+es = "Extensiones para Widelands hechas por sus jugadores. Este programa ya usa los paquetes de mapas; las tribus, los mundos y las reglas llegarán más adelante."
+ru = "Дополнения для Widelands от его игроков. Пока программа использует наборы карт; новые народы, миры и правила появятся позже."
+zh-Hans = "Widelands 玩家制作的附加内容。本程序目前可以使用其中的地图包，新部族、世界和规则以后再支持。"

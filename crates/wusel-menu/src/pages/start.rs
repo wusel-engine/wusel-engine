@@ -17,7 +17,24 @@ pub(crate) fn device(d: Device) -> Sign {
     }
 }
 
+/// A name on a small button: the first one of several, and no more of it than other buttons have.
+fn short(name: &str) -> String {
+    const MOST: usize = 10;
+    let first = name.split_whitespace().next().unwrap_or_default();
+    match first.chars().count() {
+        0..=MOST => first.into(),
+        _ => format!("{}…", first.chars().take(MOST - 1).collect::<String>()),
+    }
+}
+
 impl Menu {
+    /// How the last match looked when it was left.
+    pub(crate) fn last_picture(&self) -> Option<wusel_ui::draw::Pic> {
+        let last = self.world.last.as_ref()?;
+        let save = self.world.saves.iter().find(|s| last.save.as_ref() == Some(&s.id))?;
+        self.pic(save.picture.clone()?)
+    }
+
     pub(crate) fn start(&self) -> Page {
         if let Some(g) = self.world.only {
             return self.start_of(g);
@@ -25,8 +42,7 @@ impl Menu {
         let (w, can) = (&self.world, &self.world.can);
         let mut main = Vec::new();
         if let Some(last) = &w.last {
-            let save = w.saves.iter().find(|s| last.save.as_ref() == Some(&s.id));
-            let pic = save.and_then(|s| self.pic(s.picture.clone()?));
+            let pic = self.last_picture();
             let note = Menu::line(&[&last.title, &last.note]);
             main.push(Item { note: note.into(), pic, ..self.button("continue", "continue", Some(Sign::Right), Rank::Main) });
         }
@@ -43,41 +59,35 @@ impl Menu {
         if let Some(i) = main.first_mut() {
             i.first = true;
         }
+        // what everybody needs; everything else is one page further
         let mut more = Vec::new();
         if can.lan || can.public || can.code {
             more.push(self.small("online", "online", Some(Sign::Globe)));
         }
-        more.push(self.small("saves", "saves", None));
-        more.push(self.small("replays", "replays", None));
-        if can.editor {
-            more.push(self.small("editor", "editor", Some(Sign::Plus)));
-        }
-        if can.community {
-            more.push(self.small("library", "library", None));
-        }
-        if can.minds {
-            more.push(self.small("minds", "minds", Some(Sign::Computer)));
-        }
-        if !w.have().is_empty() {
-            more.push(self.small("chains", "chains", None));
-        }
-        if self.has_book() {
-            more.push(self.small("book", "book", None));
-        }
+        more.push(self.small("saves", "saves", Some(Sign::Save)));
         more.push(self.small("options", "options", Some(Sign::Gear)));
-        if !w.honours.is_empty() {
-            more.push(self.small("honours", "honours", Some(Sign::Star)));
+        // alone nobody needs to see who is here: a small button with the own name leads there
+        // (unless there shall always be a place for somebody else)
+        let alone = w.people.len() < 2 && !w.together() && !self.keeps_places();
+        if alone {
+            let me = self.small("people", "people", Some(Sign::Person));
+            more.push(match w.people.first().filter(|p| !p.name.trim().is_empty()) {
+                Some(p) => named(me, &short(&p.name)),
+                None => me,
+            });
         }
-        if let Some((name, help)) = &w.extra {
-            more.push(Item { help: help.as_str().into(), ..named(self.small("extra", "extra", None), name) });
-        }
-        more.push(self.small("credits", "credits", None));
+        let aside: Vec<Item> = self.seldom().into_iter().map(|i| Item { rank: Rank::Small, ..i }).collect();
+        let names: Vec<&str> = aside.iter().map(|i| &*i.name).collect();
+        more.push(Item { help: names.join(" · ").into(), ..self.small("extras", "extras", Some(Sign::Menu)) });
         if can.quit {
             more.push(self.small("quit", "quit", Some(Sign::Cross)));
         }
         let mut p = Page::new("start", "start", &self.t("name"))
-            .with("main", Body::Items(Items::new("start-main", main)))
-            .with("people", Body::Party(self.party()));
+            .with("main", Body::Items(Items::new("start-main", main)));
+        if !alone {
+            p = p.with("people", Body::Party(self.party()));
+        }
+        p.aside = aside;
         if let Some(n) = self.start_news() {
             p = p.with("news", self.small_items("start-news", vec![n]));
         }
@@ -86,15 +96,57 @@ impl Menu {
             .hint(Action::Confirm, &self.t("hint-choose"))
     }
 
-    /// There is a new version, or this one is new.
+    /// A new version came while somebody was here, or this one is new. (One that was there at the start
+    /// comes by itself the next time, and nobody has to do anything about it.)
     pub(crate) fn start_news(&self) -> Option<Item> {
         let w = &self.world;
+        if w.report.crashed {
+            return Some(Item { help: self.t("report-crashed-help").into(), ..named(self.small("report", "report", Some(Sign::Flag)), &self.t("report-crashed")) });
+        }
         let text = match &w.update {
-            Update::Ready(v) => self.tw("news-update", &[("version", v)]),
+            Update::Ready(v) if w.is_new() => self.tw("news-update", &[("version", v)]),
             _ if w.news.iter().any(|n| n.new) => self.tw("news-new", &[("version", &w.version)]),
             _ => return None,
         };
         Some(named(self.small("news", "news", Some(Sign::Star)), &text))
+    }
+
+    /// The ways that are not needed for playing.
+    fn seldom(&self) -> Vec<Item> {
+        let (w, can) = (&self.world, &self.world.can);
+        let way = |name: &str, sign| self.button(name, name, Some(sign), Rank::Normal);
+        let mut all = vec![way("replays", Sign::Play)];
+        if can.editor {
+            all.push(way("editor", Sign::Plus));
+        }
+        all.push(way("sources", Sign::Layers));
+        if can.minds {
+            all.push(way("minds", Sign::Computer));
+        }
+        if !w.have().is_empty() {
+            all.push(way("chains", Sign::House));
+        }
+        if self.has_book() {
+            all.push(way("book", Sign::Ask));
+        }
+        if !w.honours.is_empty() {
+            all.push(way("honours", Sign::Star));
+        }
+        if let Some((name, help)) = &w.extra {
+            all.push(Item { help: help.as_str().into(), ..named(way("extra", Sign::Globe), name) });
+        }
+        all.push(way("report", Sign::Flag));
+        all.push(way("credits", Sign::Person));
+        all
+    }
+
+    /// Everything the start page leads to and has no room for.
+    pub(crate) fn extras(&self) -> Page {
+        Page::new("extras", "extras", &self.t("extras"))
+            .with("main", Body::Items(Items::new("extras-main", self.seldom())))
+            .with("help", Body::Explain(2))
+            .first("replays")
+            .hint(Action::Confirm, &self.t("hint-choose"))
     }
 
     pub(crate) fn on_start(&mut self, ui: &mut Ui, e: &Event, name: &str) {
@@ -104,6 +156,7 @@ impl Menu {
         match name {
             "continue" => self.out_alone(ui, Out::Continue),
             "extra" => self.out(Out::Extra),
+            "report" => self.out(Out::AskReport),
             "intro" => {
                 if let Some(g) = self.world.only {
                     self.out(Out::Intro(g));
@@ -125,13 +178,7 @@ impl Menu {
             "quit" => self.back(ui),
             "campaigns" => self.open_campaigns(ui),
             "single" => self.open_single(ui, e.seat, true),
-            "generator" => {
-                self.at.generator.for_editor = false;
-                self.open(ui, "generator");
-                if let Some(g) = self.world.only {
-                    self.generator_for(g);
-                }
-            }
+            "generator" => self.open_random(ui),
             _ if name.starts_with("pack:") => self.open_pack(ui, name["pack:".len()..].parse().unwrap_or(0)),
             _ if name.starts_with("campaign:") => self.open_campaign(ui, &name["campaign:".len()..]),
             _ if name.starts_with("person:") || name.starts_with("house:") => self.open(ui, "people"),

@@ -45,6 +45,8 @@ pub enum Out {
     SwitchLook,
     Fullscreen,
     Screenshot,
+    /// Write to the makers of the program. `area`: of the window, theirs who asked.
+    Report { player: Option<u8>, area: [u32; 4] },
     /// End the match, or this machine's part in it.
     Leave,
     /// The player lost or won and watches on.

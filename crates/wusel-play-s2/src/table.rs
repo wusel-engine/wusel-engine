@@ -23,9 +23,10 @@ use crate::sounds;
 use crate::terrain::Terrain;
 use crate::words::{self, Word};
 use anyhow::Context as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use wusel_drawings::pointers::Sign;
 use wusel_formats_s2::Image;
 use wusel_formats_s2::content::sound;
 use wusel_formats_s2::lbm::Lbm;
@@ -160,6 +161,23 @@ impl First {
             texts: FirstTexts(texts.by_name),
         })
     }
+}
+
+/// What the windows of the second game are filled with; can be repeated in both directions.
+pub fn ground_of_second(root: &Path) -> Option<Image> {
+    use wusel_formats_s2::{archive::Archive, content, palette::Palette, resolve};
+    let archive = Archive::open(&resolve(root, content::RESOURCE_ARCHIVE)).ok()?;
+    let palette = Palette::open(&resolve(root, content::PALETTE)).ok()?;
+    Some(archive.picture_named(content::resource::WINDOW_BACKGROUND)?.rgba(&palette))
+}
+
+/// What the windows of the first game are filled with; can be repeated in both directions.
+pub fn ground_of_first(root: &Path) -> Option<Image> {
+    use wusel_formats_s1::{Game, Language as Tongue};
+    let game = Game::open(root).ok()?;
+    let archive = [Tongue::English, Tongue::German, Tongue::French].into_iter().find_map(|t| game.archive(t).ok())?;
+    let art = FirstArt::new(Arc::new(archive)).ok()?;
+    art.image(wusel_ui_s2::first::windows::filling(), false)
 }
 
 impl Table {
@@ -503,6 +521,11 @@ impl Table {
 
     pub fn mode(&mut self, mode: Mode) {
         self.shared.mode = mode;
+    }
+
+    /// The speed stands at the small map, not in the sign.
+    pub fn tells_speed(&self) -> bool {
+        !self.shared.client.numbers.is_empty()
     }
 
     /// Saved games, volumes, pieces of music, the text of a map.
@@ -929,6 +952,10 @@ impl Table {
             Action::ToggleZoom => place.eye.toggle_zoom(land, scale),
             Action::SwitchLook => self.out.push(Out::SwitchLook),
             Action::Settings => self.out.push(Out::Settings),
+            Action::Report => {
+                let area = [place.area.x, place.area.y, place.area.w, place.area.h];
+                self.out.push(Out::Report { player: place.seat.player, area });
+            }
             Action::Chains(house) => {
                 let (player, area) = (place.seat.player.unwrap_or(0), place.area);
                 let area = [area.x, area.y, area.w, area.h];
@@ -1541,7 +1568,9 @@ impl Table {
     fn interface(&mut self, gpu: &Gpu, state: &State, i: usize) {
         let a = around!(self, state);
         let place = &mut self.places[i];
-        place.ui.show_pointer = !place.touch && !place.waiting;
+        let drags = place.drags_map().is_some();
+        place.ui.show_pointer = !place.touch && !place.waiting && !(drags && a.shared.options.hide_dragging);
+        place.ui.scrolls = drags;
         let place = &self.places[i];
         let mut below = Painter::new(&a.shared.look);
         let camera = place.eye.camera(place.ui.scale());
@@ -1568,6 +1597,18 @@ impl Table {
     /// The table paints the pointers itself; the system's own is hidden.
     pub fn hides_pointer(&self) -> bool {
         true
+    }
+
+    /// Where the pointers of the people are in the window and what they say, for somebody who paints them
+    /// (`pointer_size` of the interface is 0 then).
+    pub fn pointers(&self) -> Vec<(Sign, (f32, f32))> {
+        self.places.iter().filter(|p| p.ui.has_pointer()).map(|p| (p.sign(), p.drags_map().unwrap_or(p.pointer))).collect()
+    }
+
+    /// Where the hand with the window's mouse began to drag the map, if it does: the pointer
+    /// has to stay there.
+    pub fn holds_pointer(&self) -> Option<(f32, f32)> {
+        self.places.iter().enumerate().find_map(|(i, p)| p.drags_map().filter(|_| self.input.has_mouse(i)))
     }
 
     /// Pictures and bytes on the graphics card, for all views.

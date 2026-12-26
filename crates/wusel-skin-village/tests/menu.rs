@@ -7,7 +7,10 @@ use crate::desk;
 use desk::{Desk, screens};
 use std::time::{Duration, Instant};
 use wusel_input::device::PadButton as B;
-use wusel_menu::{KINDS, sample, usual, world::World};
+use wusel_menu::{
+    KINDS, sample, usual,
+    world::{Installing, Settled, World},
+};
 use wusel_ui::{node::id, screen::Screen};
 
 /// Built without optimization: it is slow then, and the tests make allowances for it.
@@ -80,7 +83,7 @@ fn whole(d: &mut Desk) -> Vec<String> {
     d.wait(0.5);
     out.extend(d.ui.problems());
     let screen = d.ui.screen();
-    let least = 18.0 * (screen.h / 720.0).min(screen.w / 1280.0).max(1.0);
+    let least = screen.least();
     out.extend(d.ui.texts().iter().filter(|t| t.size + 0.5 < least).map(|t| format!("small text: {:?} {}", t.text, t.size)));
     out.dedup();
     out
@@ -135,6 +138,64 @@ fn the_first_question_is_seen_whole() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// The setup in every state, also in its own window on small screens and with the system's largest
+/// scale: all of it is there, and the large button is always seen.
+#[test]
+fn the_setup_is_seen_whole() {
+    let window = |w: f32, h: f32, k: f32| Screen::new(w * k, h * k).at_desk(k);
+    let mut all = screens();
+    all.extend([("window", window(1140.0, 760.0, 1.0)), ("window on 1024", window(962.0, 660.0, 1.0)), ("window 125 %", window(1140.0, 743.0, 1.25))]);
+    all.extend([("window 200 %", window(902.0, 464.0, 2.0)), ("window 200 % of uhd", window(1140.0, 760.0, 2.0)), ("window 200 % of 1024", window(481.0, 330.0, 2.0))]);
+    type Is = (&'static str, bool, &'static str, fn(&mut Installing));
+    let states: [Is; 10] = [
+        ("new", false, "setup-ok", |_| {}),
+        ("from the downloads", false, "setup-ok", |s| s.passing = true),
+        ("more", true, "setup-ok", |_| {}),
+        ("failed", false, "setup-ok", |s| s.failed = Some("Nothing can be written to C:\\Program Files\\Wusel Engine. Choose another folder.".into())),
+        ("there", false, "setup-ok", |s| s.installed = Some("0.5.900".into())),
+        ("there, more", true, "setup-ok", |s| s.installed = Some("0.5.900".into())),
+        ("begun", false, "setup-ok", |s| s.part = Some(0.0)),
+        ("under way", false, "setup-ok", |s| s.part = Some(0.55)),
+        ("done", false, "setup-play", |s| s.done = Some(Settled::There)),
+        ("gone", false, "setup-close", |s| s.done = Some(Settled::Gone)),
+    ];
+    let one = |(size, screen): (&'static str, Screen)| {
+        let mut wrong = Vec::new();
+        for language in LANGUAGES {
+            for make in [sample::full, sample::empty] {
+                for (state, more, button, change) in states {
+                    let mut world = make();
+                    change(world.installing.get_or_insert_default());
+                    let mut d = Desk::new(false, language, screen, world);
+                    d.plug_pad(1);
+                    d.show("setup");
+                    if more {
+                        d.click("setup-more");
+                    }
+                    let mut out = all_of_it(&mut d, "setup");
+                    if !d.ui.rect(id(button)).is_some_and(|r| r.h > 0.0 && screen.h >= r.bottom() && r.y >= 0.0) {
+                        out.push(format!("no {button}"));
+                    }
+                    out.extend(d.ui.texts().iter().filter(|t| t.text.contains("{$")).map(|t| format!("a gap in \"{}\"", t.text)));
+                    wrong.extend(out.into_iter().map(|p| (p, format!("{size}, {state}, {language}"))));
+                }
+            }
+        }
+        wrong
+    };
+    let wrong: Vec<(String, String)> = std::thread::scope(|s| {
+        let all: Vec<_> = all.into_iter().map(|a| s.spawn(move || one(a))).collect();
+        all.into_iter().flat_map(|t| t.join().unwrap()).collect()
+    });
+    // (the same mistake is in many states)
+    let mut by = std::collections::BTreeMap::<&str, Vec<&str>>::new();
+    for (what, place) in &wrong {
+        by.entry(what).or_default().push(place);
+    }
+    let lines: Vec<String> = by.iter().map(|(what, at)| format!("{what}: {} times, {}", at.len(), at[..at.len().min(4)].join("; "))).collect();
+    assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), lines.join("\n"));
+}
+
 /// Whatever is pressed, on pages and sheets.
 #[test]
 fn a_walk_by_chance() {
@@ -171,7 +232,14 @@ fn a_page_takes_less_than_a_millisecond() {
         d.show(kind);
         let page = d.menu.shown();
         let mut best = Duration::MAX;
-        for _ in 0..30 {
+        for n in 0..300 {
+            // (where much else runs, thirty tries may all meet a busy moment)
+            if n >= 30 {
+                if best < Duration::from_millis(1) {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(2));
+            }
             d.ui.set(kind, page.clone());
             d.now += 1.0;
             let t = Instant::now();
@@ -185,4 +253,24 @@ fn a_page_takes_less_than_a_millisecond() {
         }
     }
     assert!(slow.is_empty(), "{slow:?}");
+}
+
+/// While somebody turns the settings of a new map all of it is seen.
+#[test]
+fn a_new_map_stays_in_sight() {
+    let mut wrong = Vec::new();
+    for (w, h) in [(1600.0, 900.0), (1920.0, 1080.0), (2560.0, 1440.0)] {
+        for language in ["en", "de"] {
+            let mut d = Desk::new(false, language, Screen::new(w, h), sample::maps_world());
+            for page in sample::MAP_PAGES {
+                sample::open_maps(&mut d.menu, &mut d.ui, page);
+                d.wait(1.0);
+                let seen = sample::map_seen(&d.menu, d.ui.paint(d.now).list);
+                if !seen.is_some_and(|(part, at)| part > 0.98 && at.h > h * 0.09) {
+                    wrong.push(format!("{page:?} {w} × {h} {language}: {seen:?}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

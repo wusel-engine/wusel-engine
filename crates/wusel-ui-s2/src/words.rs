@@ -100,6 +100,8 @@ pub enum Word {
     MainMenuNote,
     PlacesNote,
     PostNote,
+    Report,
+    ReportShort,
 }
 
 impl Word {
@@ -220,6 +222,8 @@ impl Word {
                 "Was aus dem Land gemeldet wurde: Funde der Geologen, fertige Häuser, Angriffe. Jeder Brief führt an seinen Ort.",
                 "Les nouvelles du pays : trouvailles des géologues, bâtiments achevés, attaques. Chaque lettre mène à son endroit.",
             ],
+            Report => ["Report a problem or an idea", "Problem oder Idee melden", "Signaler un problème ou une idée"],
+            ReportShort => ["Problem?", "Problem?", "Problème?"],
             NoSaves => ["No saved games", "Keine Spielstände", "Aucune partie"],
         };
         match language {

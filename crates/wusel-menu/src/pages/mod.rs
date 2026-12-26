@@ -5,28 +5,37 @@
 mod book;
 mod campaigns;
 pub(crate) mod chains;
+mod computers;
+mod copies;
 mod editor;
 mod everybody;
 mod files;
+mod first_day;
 mod games;
 pub(crate) mod free;
 mod generator;
 mod help;
-mod library;
+pub(crate) mod key;
+pub(crate) mod library;
 pub(crate) mod maps;
 mod minds;
 mod numbers;
 mod online;
 mod options;
 mod people;
+mod plans;
+mod players;
 mod presets;
 mod release;
 mod rest;
 mod saves;
+mod setup;
 mod sheets;
 pub(crate) mod shelf;
+mod sources;
 mod start;
 mod repeat;
+pub(crate) mod report;
 mod starts;
 
 use crate::{
@@ -52,26 +61,38 @@ pub struct Pages {
     pub campaigns: List,
     /// Only the campaigns of this add-on are shown; `""`: only those of the game itself.
     pub pack: Option<String>,
+    /// Of the campaigns of a game with add-ons only those of one are shown at a time: its name.
+    /// `None`: that of the campaign played last.
+    pub shelf: Option<String>,
     pub campaign: campaigns::Open,
     pub free: free::Free,
     pub starts: starts::Starts,
     pub maps: maps::Maps,
     pub library: library::Library,
+    pub sources: sources::Sources,
+    pub setup: setup::At,
+    pub copies: copies::At,
     pub generator: generator::Workshop,
+    pub keyed: key::Keyed,
     pub online: online::Online,
     pub saves: List,
     pub replays: List,
     pub options: options::Options,
     pub preset: shelf::Chooser,
     pub presets: presets::Shelf,
+    pub plans: plans::Plans,
     pub numbers: numbers::Shown,
     pub chains: chains::Shown,
     pub help: help::Shown,
     pub book: book::Shown,
     pub controls: options::Controls,
+    /// What goes when everything is to be as on the first day.
+    pub first_day: std::collections::BTreeSet<String>,
     /// The game that is shown, `folder:s2`; empty: all of them.
     pub files: String,
     pub minds: List,
+    pub players: List,
+    pub report: report::Writing,
     pub editor: editor::Editor,
     pub honours: List,
     pub credits: List,
@@ -96,9 +117,9 @@ pub struct List {
     pub seen: String,
 }
 
-const ROWS: [&str; 21] = [
+const ROWS: [&str; 27] = [
     "campaign:", "mission:", "map:", "item:", "room:", "friend:", "request:", "save:", "replay:", "preset:", "credit:",
-    "honour:", "recent:", "subject:", "folder:", "mind:", "news:", "house:", "thing:", "look:", "book:",
+    "honour:", "recent:", "subject:", "folder:", "mind:", "news:", "source:", "copy:", "part:", "found:", "house:", "thing:", "look:", "plan:", "player:", "book:",
 ];
 
 pub const TAGS: [&str; 5] = ["s1", "s2", "s3", "s4", "wl"];
@@ -114,6 +135,7 @@ impl Pages {
             "campaign" => &mut self.campaign.list,
             "maps" => &mut self.maps.list,
             "library" => &mut self.library.list,
+            "sources" => &mut self.sources.list,
             "online" if self.online.tab == 1 => &mut self.online.friends,
             "online" => &mut self.online.rooms,
             "saves" => &mut self.saves,
@@ -121,6 +143,8 @@ impl Pages {
             "preset" => &mut self.preset.list,
             "presets" => &mut self.presets.list,
             "minds" => &mut self.minds,
+            "plans" => &mut self.plans.list,
+            "players" => &mut self.players,
             "numbers" => &mut self.numbers.list,
             "chains" => &mut self.chains.list,
             "help" => &mut self.help.list,
@@ -285,6 +309,21 @@ impl Menu {
 
     pub(crate) fn badges(games: &[GameId]) -> String {
         games.iter().map(|g| badge(crate::world::tag(*g))).collect::<Vec<_>>().join(" ")
+    }
+
+    /// The game's sign in a list, or nothing in the menu of that game alone, where it would stand on
+    /// every line.
+    pub(crate) fn badge_of(&self, name: &str) -> &'static str {
+        let sign = badge(name);
+        if self.world.alone().is_some_and(|g| badge(tag(g)) == sign) { "" } else { sign }
+    }
+
+    /// The same for something with parts of several games.
+    pub(crate) fn badges_of(&self, games: &[GameId]) -> String {
+        match games {
+            [one] => self.badge_of(tag(*one)).into(),
+            _ => Menu::badges(games),
+        }
     }
 
     pub(crate) fn size(&self, w: u32, h: u32) -> String {

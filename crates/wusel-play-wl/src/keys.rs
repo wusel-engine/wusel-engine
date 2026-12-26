@@ -88,6 +88,8 @@ const TABLE: &[Line] = {
         (A(GoHome), "Home", "", None, "PadDown", ""),
         (A(Messages), "'n'", "", None, "PadUp", ""),
         (A(MinimapView), "'m'", "", None, "PadView", ""),
+        (A(Numbers), "", "", None, "", ""),
+        (A(LargeMap), "", "", None, "", ""),
         (A(BuildingSites), "Space", "", None, "PadRight", "PadNorth"),
         (A(GoodsMenu), "'i'", "", None, "PadLeftTrigger+PadWest", ""),
         (A(Statistics), "'a'", "", Some("F6"), "PadLeftTrigger+PadView", ""),
@@ -95,7 +97,7 @@ const TABLE: &[Line] = {
         (A(QuickSave), "Ctrl+'s'", "", None, "", ""),
         (A(Chat), "Enter, NumpadEnter", "", None, "", ""),
         (A(TeamChat), "", "Shift+Enter", None, "", ""),
-        (A(SwitchLook), "", "F7", None, "PadLeftTrigger+PadRight", ""),
+        (A(SwitchLook), "", "", None, "PadLeftTrigger+PadRight", ""),
         (A(Chains), "", "Shift+F1", None, "", ""),
         (A(NextOfKind), "", "'k'", None, "", ""),
         (A(PreviousOfKind), "", "Shift+'k'", None, "", ""),
@@ -119,7 +121,7 @@ const TABLE: &[Line] = {
         (O(Own::Help), "F1", "", None, "PadLeftTrigger+PadLeft", ""),
         (O(Own::NewsPlace), "'g'", "", None, "", ""),
         (O(Own::Quit), "Ctrl+'q'", "", None, "", ""),
-        (O(Own::SkipMinute), "", "F9", None, "", ""),
+        (O(Own::SkipMinute), "", "F9, F12", None, "", ""),
     ]
 };
 
@@ -249,6 +251,7 @@ impl Keys {
             bindings.set(context, action, &Chord::parse_list(chords).unwrap_or_default());
         };
         set(Context::Global, Action::Screenshot, if extras { "F11, PrintScreen" } else { "F11" });
+        set(Context::Global, Action::Report, if extras { "Ctrl+F11" } else { "" });
         set(Context::Global, Action::Fullscreen, if extras { "Ctrl+'f', Alt+Enter" } else { "Ctrl+'f'" });
         set(Context::Menu, Action::Details, "PadNorth");
         set(Context::Menu, Action::Extra, "PadWest");
@@ -308,6 +311,20 @@ mod tests {
                         let has = |b: &Bindings| b.chords(i.context, i.action).iter().any(counts);
                         assert!(has(&now) || !has(&before), "{} {slot:?} {:?} {pad:?} {alone}", i.id, keys.layout);
                     }
+                }
+            }
+        }
+    }
+
+    /// The original has no key for it.
+    #[test]
+    fn f9_and_f12_skip_a_minute() {
+        use wusel_input::{chord::Input, key::Mods};
+        for keys in all() {
+            for (extras, does) in [(true, vec![keys.action(Own::SkipMinute)]), (false, vec![])] {
+                for key in [Key::F9, Key::F12] {
+                    let found = keys.bindings(PadStyle::Strategy, extras, false).find(Context::Match, &[Input::Key(key)], Mods::NONE, &[]);
+                    assert_eq!(found.iter().map(|f| f.0).collect::<Vec<_>>(), does, "{key:?} {extras} {:?}", keys.layout);
                 }
             }
         }

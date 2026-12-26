@@ -153,7 +153,7 @@ impl Menu {
     pub fn open_book(&mut self, ui: &mut Ui, chapter: Option<&str>) {
         let list = match chapter.and_then(book::find) {
             Some(c) => List { game: c.tag().into(), chosen: format!("{ROW}{}", c.id), ..List::default() },
-            None => List::default(),
+            None => List { game: self.at.book.list.game.clone(), ..List::default() },
         };
         self.at.book = Shown { list };
         self.open(ui, "book");

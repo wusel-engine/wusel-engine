@@ -190,8 +190,10 @@ const TABLE: &[Line] = {
         (A(PingDefend), "", "Shift+KeyJ", "", "PadNorth+PadEast"),
         (A(QuickSave), "F5, Ctrl+KeyS", "", "", ""),
         (A(QuickLoad), "Ctrl+KeyL", "", "", ""),
+        (A(Numbers), "", "", "", ""),
+        (A(LargeMap), "", "", "", ""),
         (O(Own::Clock), "F7", "", "", ""),
-        (O(Own::SkipMinute), "F9", "F12", "", "PadNorth+PadRightTrigger"),
+        (O(Own::SkipMinute), "F9, F12", "", "", "PadNorth+PadRightTrigger"),
         (O(Own::Players), "F6", "", "", ""),
         (O(Own::PlayersBack), "", "Shift+PageUp", "", ""),
         (O(Own::PlayersNext), "", "Shift+PageDown", "", ""),
@@ -259,7 +261,6 @@ impl Rules {
             A(ZoomIn) if self.speed => "WheelUp, PageUp",
             A(ZoomOut) if self.speed => "WheelDown, PageDown",
             A(Faster | Slower) if !self.speed => "",
-            A(SwitchLook) if self.look => "Shift+F7",
             A(Chains) if self.chains => "Shift+F1",
             O(Own::Settings) if self.settings => "Shift+F12",
             O(Own::DebugBuild) if self.debug => "KeyB",
@@ -271,7 +272,7 @@ impl Rules {
     fn off(self, id: &str) -> bool {
         match id {
             "global.fullscreen" => !self.fullscreen,
-            "global.screenshot" => !self.more,
+            "global.screenshot" | "global.report" => !self.more,
             "match.faster" | "match.slower" | "match.normal_speed" => !self.speed,
             "match.switch_look" => !self.look,
             "match.chains" => !self.chains,
@@ -380,6 +381,7 @@ impl Keys {
         };
         bindings.set(Context::Global, Action::Fullscreen, &read(full));
         bindings.set(Context::Global, Action::Screenshot, &read(if rules.more { "PrintScreen, Ctrl+F12" } else { "" }));
+        bindings.set(Context::Global, Action::Report, &read(if rules.more { "Ctrl+F11" } else { "" }));
         bindings
     }
 
@@ -588,7 +590,8 @@ mod tests {
             (Key::F6, NONE, o(Own::Players)),
             (Key::F7, NONE, o(Own::Clock)),
             (Key::F7, SHIFT, o(Own::Clock)),
-            (Key::F12, SHIFT, nothing),
+            (Key::F12, NONE, o(Own::SkipMinute)),
+            (Key::F12, SHIFT, o(Own::SkipMinute)),
             (Key::Space, NONE, a(A::LastMessage)),
             (Key::KeyH, SHIFT, a(A::GoHome)),
             (Key::Home, NONE, a(A::GoHome)),
@@ -633,7 +636,7 @@ mod tests {
             (Key::NumpadAdd, NONE, a(A::Faster)),
             (Key::NumpadSubtract, NONE, a(A::Slower)),
             (Key::F11, NONE, a(A::Fullscreen)),
-            (Key::F7, SHIFT, a(A::SwitchLook)),
+            (Key::F7, SHIFT, o(Own::Clock)),
             (Key::F1, SHIFT, a(A::Chains)),
             (Key::F7, NONE, o(Own::Clock)),
             (Key::F12, SHIFT, o(Own::Settings)),
@@ -663,9 +666,8 @@ mod tests {
         let k = keys(rules);
         let o = |own| k.action(own);
         for (key, mods, action) in [
-            (Key::F7, NONE, A::SwitchLook),
+            (Key::F7, NONE, o(Own::Clock)),
             (Key::F1, SHIFT, A::Chains),
-            (Key::F7, SHIFT, o(Own::Clock)),
             (Key::F10, NONE, A::GameMenu),
             (Key::Escape, NONE, A::Cancel),
             (Key::KeyP, NONE, A::Pause),
@@ -681,6 +683,7 @@ mod tests {
             (Key::F9, NONE, o(Own::SkipMinute)),
             (Key::F12, NONE, o(Own::SkipMinute)),
             (Key::F12, CTRL, A::Screenshot),
+            (Key::F11, CTRL, A::Report),
             (Key::PrintScreen, NONE, A::Screenshot),
             (Key::F12, SHIFT, o(Own::Settings)),
         ] {

@@ -279,6 +279,23 @@ fn results_come_while_reading() {
     drop(MapList::start(Request { games: Some(vec![]), own_folders: vec![dir], ..Request::new(Language::German) }));
 }
 
+/// A source that is switched off lies in the folder of the others.
+#[test]
+fn folders_that_are_left_out() {
+    let dir = folder("left_out");
+    for f in ["su/a.map", "su/deep/er/and/deeper/still/deeper/b.map", "own/c.map"] {
+        write(&dir, f, &s3_map(10, false, 32, |_, _| 16));
+    }
+    let read = |without: Vec<PathBuf>| {
+        let mut list = MapList::start(Request { games: Some(vec![]), own_folders: vec![dir.clone()], without, ..Request::new(Language::German) });
+        list.wait();
+        list.maps.len()
+    };
+    assert_eq!(read(vec![]), 3);
+    assert_eq!(read(vec![dir.join("su"), dir.join("nowhere")]), 1);
+    assert_eq!(read(vec![dir.join("su/deep")]), 2);
+}
+
 /// A map of a kind this crate does not know: a folder with one file in it.
 #[test]
 fn another_format_needs_no_new_types() {
@@ -503,6 +520,15 @@ fn missions_open_in_a_row_or_by_choice() {
     p.won("s4:dark", "5", Win::default());
     assert_eq!(p.open_missions(dark)[..7], [true, true, true, true, true, true, false]);
     assert_eq!(p.next_mission(dark), Some(1));
+    // what somebody opened is open, and nothing more; it is kept, also on another device
+    p.open_anyway("s4:dark", ["9".into()]);
+    assert_eq!(p.open_missions(dark)[6..], [false, false, true, false, false, false]);
+    assert!(p.win("s4:dark", "9").is_none() && p.next_mission(dark) == Some(1));
+    let mut other = Progress::parse(&p.to_text()).unwrap();
+    assert_eq!(other, p);
+    other.open_anyway("s4:dark", ["12".into()]);
+    p.merge(other);
+    assert_eq!(p.open_missions(dark)[6..], [false, false, true, false, false, true]);
 
     let world = &campaigns::of(GameId::S2, None, Language::English)[1];
     assert_eq!(world.kind, Kind::MissionCd);

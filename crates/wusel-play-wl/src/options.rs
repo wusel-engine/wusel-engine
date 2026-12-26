@@ -39,6 +39,8 @@ pub struct Options {
     /// Further out than the original, small maps until they are seen as a whole.
     pub free_zoom: bool,
     pub drag: Drag,
+    /// No pointer is seen while the mouse drags the map.
+    pub hide_dragging: bool,
     /// The view moves while the pointer is at the edge of the view.
     pub edge_scroll: bool,
     /// Pixels of the interface per second for keys, sticks and the edge.
@@ -71,6 +73,8 @@ pub struct Options {
     /// The names of the page with everything one can look up ([`crate::Out::Help`]) and of the
     /// encyclopedia: both hang on the button for help then. `None`: it leads to the encyclopedia.
     pub help: Option<[String; 2]>,
+    /// The same for writing to the makers of the program.
+    pub report: Option<String>,
     /// Which keys everybody begins with.
     pub keys: Layout,
     /// Whose pictures each group has, in the order of [`Group::ALL`].
@@ -86,7 +90,7 @@ pub struct Options {
     pub sharpen: i32,
     /// With the ground of another game the land fades out where nobody has been.
     pub soft_fog: bool,
-    /// How large the pointer is, times the original's.
+    /// How large the pointer is, times the original's. 0: somebody else paints it.
     pub pointer_size: f32,
 }
 
@@ -98,6 +102,7 @@ impl Options {
             zoom: (0.25, 4.0),
             free_zoom: false,
             drag: Drag::Land,
+            hide_dragging: false,
             edge_scroll: false,
             scroll_speed: 800.0,
             road_follows: true,
@@ -112,6 +117,7 @@ impl Options {
             pad: PadStyle::Mouse,
             chains: None,
             help: None,
+            report: None,
             keys: Layout::default(),
             styles: [Style::Original; Group::ALL.len()],
             guises: Vec::new(),

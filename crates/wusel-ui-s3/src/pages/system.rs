@@ -130,6 +130,10 @@ pub fn system(cx: &Ctx) -> Sheet {
     if cx.options.chains && !(cx.small && cx.options.help) {
         all.push((cx.word(Word::Chains), Act::Game(Action::Chains(None)), false));
     }
+    if cx.options.report {
+        // (without this page in the picture)
+        all.push((cx.word(Word::Report), Act::All(vec![Act::Close, Act::Game(Action::Report)]), false));
+    }
     // (there is a key for it, too)
     if cx.touch && cx.options.touch_settings && status.alone {
         all.push((cx.word(Word::SkipMinute), Act::All(vec![Act::Game(Action::SkipMinute), Act::Close]), false));

@@ -24,7 +24,7 @@ pub struct Library {
     pub filter: [usize; 2],
 }
 
-const FILTERS: [(&str, usize); 2] = [("what", 4), ("state", 4)];
+pub(crate) const FILTERS: [(&str, usize); 2] = [("what", 4), ("state", 4)];
 
 const KINDS: [OfferKind; 3] = [OfferKind::Map, OfferKind::Campaign, OfferKind::Data];
 
@@ -62,7 +62,7 @@ impl Menu {
 
     fn library_row(&self, i: &Offer) -> Item {
         let row = Item {
-            badge: badge(&i.tag).into(),
+            badge: self.badge_of(&i.tag).into(),
             pic: if i.drawn { self.pic(Picture::Offer(i.id.clone())) } else { None },
             ..Item::new(self.id(&format!("item:{}", i.id)), &i.title)
         };
@@ -88,7 +88,11 @@ impl Menu {
     }
 
     pub(super) fn megabytes(&self, bytes: u64) -> String {
-        if bytes < 100 << 10 { format!("{} KB", bytes.div_ceil(1 << 10)) } else { self.decimal(&format!("{:.1} MB", bytes as f64 / (1 << 20) as f64)) }
+        match bytes {
+            0..0x1_9000 => format!("{} KB", bytes.div_ceil(1 << 10)),
+            0x1_9000..0x4000_0000 => self.decimal(&format!("{:.1} MB", bytes as f64 / (1 << 20) as f64)),
+            _ => self.decimal(&format!("{:.1} GB", bytes as f64 / (1 << 30) as f64)),
+        }
     }
 
     pub(crate) fn library(&self) -> Page {

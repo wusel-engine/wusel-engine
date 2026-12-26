@@ -15,6 +15,10 @@ const PANEL: [u16; 5] = [0, 2, 4, 5, 6];
 pub(super) const WIDTH: f32 = 210.0;
 /// So much of the frame around a box of the panel is its upper and its lower edge.
 const EDGE: f32 = 16.0;
+/// How thick the bar of brass at its side is.
+const RIM: f32 = 5.0;
+/// The one below the small map, in the picture of that page.
+const BAR: [f32; 4] = [40.0, 168.0, 120.0, 4.0];
 /// The window with the messages: its rows of text and the line for typing.
 const ROWS: std::ops::RangeInclusive<u16> = 958..=961;
 const TYPED: u16 = 969;
@@ -41,6 +45,16 @@ fn middle(of: f32, long: f32) -> Vec<(f32, f32, f32)> {
     let mut all = pieces(of, long + 2.0 * EDGE);
     all.pop();
     all.into_iter().skip(1).map(|(from, to, at)| (from, to, at - EDGE)).collect()
+}
+
+/// Pieces of a picture beside and below each other, from a corner on.
+fn lay(batch: &mut Batch, s: &SpriteRef, [x, y]: [f32; 2], across: &[(f32, f32, f32)], down: &[(f32, f32, f32)]) {
+    for &(y0, y1, below) in down {
+        for &(x0, x1, right) in across {
+            let (w, h) = (x1 - x0, y1 - y0);
+            batch.push_part(s, [x0, y0, w, h], [x + right, y + below, w.abs(), h.abs()], [255; 4]);
+        }
+    }
 }
 
 /// The window with the messages, `more` pixels wider: the rows grow, what stands at their end
@@ -71,9 +85,15 @@ impl Ui {
         (left > 0.0).then_some([0.0, end, WIDTH, left])
     }
 
+    /// All of it if the panel goes on there, whatever stands on it. (The block of numbers has a box
+    /// of its own else, as high as it is: `glance`.)
+    pub(super) fn ground(&self) -> Option<[f32; 4]> {
+        self.rest().filter(|_| crate::options::on("to_the_edges") || !crate::glance::block())
+    }
+
     /// The panel goes on there.
     pub(super) fn draw_rest(&self, gpu: (&wgpu::Device, &wgpu::Queue), cache: &mut SpriteCache, sets: &mut Sets, batch: &mut Batch) {
-        if let Some(rest) = self.rest() {
+        if let Some(rest) = self.ground() {
             self.draw_box(gpu, cache, sets, batch, rest);
         }
     }
@@ -83,11 +103,20 @@ impl Ui {
         let Some(of) = self.container(tables::OVERVIEW) else { return };
         let ground = sets.get(self.set).and_then(|gfx| cache.get(device, queue, gfx, of.background.into(), 0));
         let Some(ground) = ground else { return };
-        for (y0, y1, down) in pieces(of.height.into(), h) {
-            for (x0, x1, right) in pieces(of.width.into(), w) {
-                batch.push_part(&ground, [x + right, y + down], [x0, y0, x1, y1]);
-            }
-        }
+        lay(batch, &ground, [x, y], &pieces(of.width.into(), w), &pieces(of.height.into(), h));
+    }
+
+    /// The lower edge of the frame around a larger small map, where the rest of the panel is not as
+    /// wide as it: the bar of brass that is below the map, once more.
+    pub(super) fn draw_map_foot(&self, (device, queue): (&wgpu::Device, &wgpu::Queue), cache: &mut SpriteCache, sets: &mut Sets, batch: &mut Batch) {
+        let Some(page) = self.container(0) else { return };
+        let page = sets.get(self.set).and_then(|gfx| cache.get(device, queue, gfx, page.background.into(), 0));
+        let Some(page) = page else { return };
+        let (times, [x, y, _, thick]) = (self.map_times(), BAR);
+        // (from the bar at the panel's side to that of the larger page)
+        let (from, to) = (WIDTH - RIM, (WIDTH - RIM) * times);
+        let bottom = self.map_shape().h as f32;
+        batch.push_part(&page, [x, y, (to - from) / times, thick], [from, bottom - thick * times, to - from, thick * times], [255; 4]);
     }
 
     /// The ground of the side panel without its frame.
@@ -95,11 +124,7 @@ impl Ui {
         let Some(of) = self.container(tables::OVERVIEW) else { return };
         let ground = sets.get(self.set).and_then(|gfx| cache.get(device, queue, gfx, of.background.into(), 0));
         let Some(ground) = ground else { return };
-        for (y0, y1, down) in middle(of.height.into(), h) {
-            for (x0, x1, right) in middle(of.width.into(), w) {
-                batch.push_part(&ground, [x + right, y + down], [x0, y0, x1, y1]);
-            }
-        }
+        lay(batch, &ground, [x, y], &middle(of.width.into(), w), &middle(of.height.into(), h));
     }
 
     /// A button with words: the panel's ground in a thin frame.
@@ -147,6 +172,13 @@ mod tests {
             for two in all[1..all.len() - 1].windows(2) {
                 assert_eq!(two[0].1, two[1].0, "{long}: {all:?}");
             }
+        }
+    }
+
+    #[test]
+    fn the_bar_below_the_map_is_long_enough() {
+        for times in [1.5, 2.0] {
+            assert!((WIDTH - RIM) * (times - 1.0) / times <= BAR[2], "{times}");
         }
     }
 

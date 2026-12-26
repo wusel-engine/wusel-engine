@@ -21,7 +21,7 @@ use wusel_ui::{draw::List, node::id, render::Renderer, screen::Screen, skin::Ski
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 /// Sheets that lie over a page.
-const SHEETS: [&str; 6] = ["seat", "tribe", "rename", "behind", "more", "leave"];
+const SHEETS: [&str; 6] = ["seat", "tribe", "rename", "behind", "support", "leave"];
 
 struct Studio {
     gpu: Gpu,
@@ -84,29 +84,32 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
         }
         println!("{game:?}: its pictures were ready in {:.0?}", start.elapsed());
-        for (size, screen) in screens() {
-            for language in LANGUAGES {
+        let mut loaded = "en";
+        for language in LANGUAGES {
+            for (size, screen) in screens() {
                 for input in ["mouse", "pad"] {
                     let kinds = KINDS.iter().flat_map(|k| [("menu", *k), ("empty", *k)]);
                     let kinds = kinds.chain(["games", "start", "campaigns", "maps", "free"].map(|k| ("guests", k)));
-                    let kinds = kinds.chain(["free", "people"].map(|k| ("room", k))).chain(["files", "welcome"].map(|k| ("first", k)));
+                    let kinds = kinds.chain(["free", "people"].map(|k| ("room", k))).chain(["files", "welcome", "games"].map(|k| ("first", k)));
                     let kinds = kinds.chain(["options", "advanced", "preset", "presets"].map(|k| ("many", k)));
-                    let kinds = kinds.chain(["start", "maps", "random", "single"].map(|k| ("untidy", k))).chain([("menu", "single")]);
+                    let kinds = kinds.chain(["start", "maps", "random", "single"].map(|k| ("untidy", k))).chain(["single", "random", "dials"].map(|k| ("menu", k)));
                     for (world, page) in kinds.chain(SHEETS.map(|k| ("sheet", k))) {
                         let name = format!("{}-{world}-{page}-{size}-{language}-{input}", tag(game));
                         // that one opens only from within another page
                         if page == "mind" || !wanted(&name) {
                             continue;
                         }
+                        // (some have words on them)
+                        if loaded != language {
+                            loaded = language;
+                            for (name, i) in desk::look(game, &folder, language).pictures() {
+                                s.r.set(&s.gpu.device, &s.gpu.queue, id(&name), i.w, i.h, &i.rgba);
+                            }
+                        }
                         let mut d = Desk::new(game, &folder, language, screen, world_of(world, game));
                         d.plug_pad(1);
                         if world == "sheet" {
                             sheet(&mut d, page);
-                        } else if page == "random" {
-                            // (the tab of the maps)
-                            d.show("maps");
-                            d.menu.open(&mut d.ui, "generator");
-                            d.wait(0.6);
                         } else {
                             d.show(page);
                         }
@@ -142,7 +145,7 @@ fn sheet(d: &mut Desk, which: &str) {
         "tribe" => ("free", "tribe:1"),
         "rename" => ("saves", "rename"),
         "behind" => ("free", "behind:rules"),
-        "more" => ("start", "behind:more"),
+        "support" => ("start", "behind:support"),
         _ => ("options", "reset"),
     };
     d.show(page);

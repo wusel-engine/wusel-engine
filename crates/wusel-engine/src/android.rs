@@ -104,16 +104,17 @@ fn property(name: &std::ffi::CStr) -> Option<String> {
 /// Run the game in the activity of `app` (a platform's own `android_main`
 /// installs its `Platform` first, then calls this).
 pub fn main(app: AndroidApp) {
-    android_logger::init_once(
+    let notes = android_logger::AndroidLogger::new(
         android_logger::Config::default()
             .with_max_level(log::LevelFilter::Info)
             .with_tag("wusel-engine")
             .with_filter(
                 android_logger::FilterBuilder::new()
-                    .parse("info,wgpu_core=warn,wgpu_hal=warn,naga=warn,symphonia_bundle_mp3=warn")
+                    .parse("info,wgpu_core=warn,wgpu_hal=warn,naga=warn,symphonia_bundle_mp3=error")
                     .build(),
             ),
     );
+    crate::report::notes::begin(Box::new(notes), log::LevelFilter::Info);
     log::info!("the program begins");
     crate::crash::install();
     let _ = APP.set(app.clone());
@@ -132,7 +133,10 @@ pub fn main(app: AndroidApp) {
     }
     // the platform's start (a launcher's extras become arguments)
     let launch_args = crate::platform::get().android_start();
+    let clean = property(c"debug.wusel.clean").is_some_and(|v| v != "0").then(|| "--clean".to_string());
+    crate::fresh::clean(launch_args.iter().cloned().chain(clean));
     crate::platform::get().init();
+    crate::fresh::begin();
     // (all pages can wait for the games; a launcher's game cannot)
     if launch_args.is_empty() {
         UNREAD.store(true, Ordering::Relaxed);
@@ -165,6 +169,7 @@ pub fn main(app: AndroidApp) {
         log::error!("{e:#}");
         crate::crash::report(&format!("failed to start: {e}"), &format!("{e:#}"));
     }
+    crate::fresh::run_again();
     quit();
 }
 
@@ -471,8 +476,13 @@ pub fn choose_folder() -> bool {
 /// The address of the folder chosen there, once; empty if the window was
 /// closed without one, `None` while there is no answer.
 pub fn take_folder() -> Option<String> {
+    answer(jni::jni_str!("takeFolder"))
+}
+
+/// What a method of the activity without arguments says: a text or nothing.
+fn answer(method: &'static jni::strings::JNIStr) -> Option<String> {
     with_activity(|env, activity| {
-        let s = env.call_method(activity, jni::jni_str!("takeFolder"), jni::jni_sig!("()Ljava/lang/String;"), &[])?.l()?;
+        let s = env.call_method(activity, method, jni::jni_sig!("()Ljava/lang/String;"), &[])?.l()?;
         if s.is_null() {
             return Ok(None);
         }
@@ -480,6 +490,32 @@ pub fn take_folder() -> Option<String> {
         Ok(Some(s.try_to_string(env)?))
     })
     .flatten()
+}
+
+/// Show the system's window for files; false if there is none.
+pub fn choose_files() -> bool {
+    with_activity(|env, activity| env.call_method(activity, jni::jni_str!("chooseFiles"), jni::jni_sig!("()Z"), &[])?.z())
+        .unwrap_or(false)
+}
+
+/// The files chosen there, once: copies that are ours. Empty if the window was
+/// closed without any, `None` while there is no answer.
+pub fn take_files() -> Option<Vec<PathBuf>> {
+    answer(jni::jni_str!("takeFiles")).map(|all| all.lines().map(PathBuf::from).collect())
+}
+
+/// Copies of files that another app opened with the game or shared with it;
+/// asked for at most a few times a second.
+pub fn take_handed() -> Vec<PathBuf> {
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+    static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if last.is_some_and(|t| t.elapsed() < Duration::from_millis(400)) {
+        return Vec::new();
+    }
+    *last = Some(Instant::now());
+    answer(jni::jni_str!("takeHanded")).map_or_else(Vec::new, |all| all.lines().map(PathBuf::from).collect())
 }
 
 /// The storage that the player sees in a file manager.

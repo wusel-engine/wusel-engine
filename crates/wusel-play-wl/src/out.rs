@@ -21,8 +21,10 @@ pub enum Out {
     SkipMinute,
     /// Under a name that fits; the client makes one up.
     Save,
-    /// The game saved last.
+    /// The game saved last; the client may ask first ([`crate::Table::ask_to_load`]).
     Load,
+    /// The answer was yes.
+    LoadNow,
     /// Open the client's own settings.
     Settings,
     /// Show what is made of what: for this player (counted from 1), and from this kind of
@@ -37,6 +39,8 @@ pub enum Out {
     SwitchLook,
     Fullscreen,
     Screenshot,
+    /// Write to the makers of the program. `area`: of the window, theirs who asked.
+    Report { player: Option<u8>, area: [u32; 4] },
     /// To be there when a later scenario asks for it.
     Keep { name: String, text: String },
     /// End the match, or this machine's part in it.

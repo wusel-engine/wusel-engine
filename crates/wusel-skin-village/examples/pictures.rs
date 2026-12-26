@@ -102,7 +102,7 @@ impl Studio {
         println!("{name}: painted in {painted:.0?}, pictures read in {read:.0?}, {} MB on the card", d.ui.large().0 >> 20);
         d.ui.problems().iter().for_each(|p| println!("    {p}"));
         if std::env::var_os("RECTS").is_some() {
-            for n in ["continue", "campaigns", "free", "ranked", "saves", "options", "online", "replays", "honours", "minds", "editor", "library", "extra", "credits", "quit", "news", "people"] {
+            for n in ["continue", "campaigns", "free", "ranked", "saves", "options", "online", "replays", "honours", "minds", "editor", "sources", "extra", "credits", "quit", "news", "people"] {
                 println!("    {n}: {:?}", d.ui.rect(wusel_ui::node::id(n)));
             }
         }

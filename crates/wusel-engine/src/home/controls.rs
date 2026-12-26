@@ -334,10 +334,10 @@ fn labels_of(games: &[Set]) -> Vec<(&'static str, String)> {
     // (while the option is off, the key it would have)
     [
         ("full", "global.fullscreen", "F11"),
-        ("look", "match.switch_look", "F7"),
         ("settings", "match.settings", "Shift+F12"),
         ("chains", "match.chains", "Shift+F1"),
         ("help", "match.help", "F1"),
+        ("report", "global.report", "Ctrl+F11"),
         ("places", "match.building_sites", "Space"),
     ]
     .map(|(name, id, usual)| {
@@ -686,6 +686,10 @@ mod tests {
             let first = |b: &Bindings, i: &ActionInfo, slot| b.chords(i.context, i.action).iter().find(|c| Slot::of(c) == slot).copied();
             for i in &k.sets[0].lines {
                 let f = alike::of(&i.id).unwrap();
+                // (some originals have a key for other pictures, ours has none for the others)
+                if i.id == "match.switch_look" {
+                    continue;
+                }
                 for s in &k.sets[2..] {
                     let Some(there) = s.line(f) else { continue };
                     for slot in [Slot::KeysAndMouse, Slot::Pad] {
@@ -746,7 +750,8 @@ mod tests {
     #[test]
     fn texts_say_a_key_once() {
         let of = |layout| labels_of(&Set::of_games(&Controls::default(), layout, &GAMES)).into_iter().map(|l| l.1).collect::<Vec<_>>();
-        assert_eq!(of(SAME), ["F11", "F7", "Shift + F12", "Shift + F1", "F1", "Space"]);
-        assert_eq!(of(Layout::default())[1], "F7 (IV: Shift + F7)");
+        assert_eq!(of(SAME), ["F11", "Shift + F12", "Shift + F1", "F1", "Ctrl + F11", "Space"]);
+        // (that of Widelands has another key for it)
+        assert!(of(Layout::default())[0].starts_with("F11 ("), "{:?}", of(Layout::default()));
     }
 }

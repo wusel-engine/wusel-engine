@@ -15,6 +15,7 @@
 //! | Module | What |
 //! |---|---|
 //! | [`art`] | cutting, joining and enlarging pictures |
+//! | [`coat`], [`stuff`] | our own menus for them, all alike but for what they are made of |
 //! | [`board`] | what all games need: places on a page, the button of a page |
 //! | [`letters`] | a font made of the small pictures the older games have for letters |
 //! | [`i`], [`ii`], [`iii`], [`iv`] | Settlers I to IV |
@@ -23,12 +24,16 @@
 
 pub mod art;
 pub mod board;
+pub mod coat;
 pub mod i;
 pub mod ii;
 pub mod iii;
 pub mod iv;
 pub mod letters;
+pub mod stuff;
 pub mod wl;
+
+pub use iv::Paintings;
 
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
@@ -63,6 +68,8 @@ pub struct Original {
     named: bool,
     /// See [`Original::fine`].
     fine: bool,
+    /// See [`Original::drawn`].
+    drawn: bool,
 }
 
 impl Original {
@@ -93,13 +100,22 @@ impl Original {
             }
         }
         let named = game == GameId::S2 && ii::has_name(folder, language);
-        Original { game, folder: folder.into(), language: language.into(), theme, named, fine: false }
+        Original { game, folder: folder.into(), language: language.into(), theme, named, fine: false, drawn: false }
     }
 
     /// Finer pictures, if the player has put some into the folder of the game: those of the HD patch
     /// for Settlers IV.
     pub fn fine(self, fine: bool) -> Original {
         Original { fine, ..self }
+    }
+
+    /// Our own menu for this game in place of the one it had: see [`coat`].
+    pub fn drawn(self) -> Original {
+        let mut theme = Theme::default();
+        if let Err(e) = theme.read(&coat::theme(self.game)) {
+            log::error!("our theme for {:?}, {e}", self.game);
+        }
+        Original { theme, drawn: true, named: Original::is_there(self.game, &self.folder), ..self }
     }
 }
 
@@ -113,16 +129,16 @@ pub fn theme_of(game: GameId) -> &'static str {
     }
 }
 
-/// A tall picture to choose it by: three units wide and four high. `fine`: as [`Original::fine`].
-pub fn poster(game: GameId, folder: &Path, language: &str, fine: bool) -> Option<Image> {
+/// Its name as it writes it itself, to choose it by. `fine`: as [`Original::fine`].
+pub fn logo(game: GameId, folder: &Path, language: &str, fine: bool) -> Option<Image> {
     let made = match game {
-        GameId::S4 => iv::poster(folder, language == "de", fine),
-        GameId::S3 => iii::poster(folder, language == "de"),
-        GameId::S2 => ii::poster(folder, language),
-        GameId::S1 => i::poster(folder, language),
-        GameId::Wl => wl::poster(folder),
+        GameId::S4 => iv::logo(folder, language == "de", fine),
+        GameId::S3 => iii::logo(folder, language == "de"),
+        GameId::S2 => ii::logo(folder, language),
+        GameId::S1 => i::logo(folder, language),
+        GameId::Wl => wl::logo(folder),
     };
-    made.inspect_err(|e| log::info!("no picture of {game:?}: {e}")).ok()
+    made.inspect_err(|e| log::info!("no name of {game:?}: {e}")).ok()
 }
 
 /// The pointer of a game, and the point of it that points.
@@ -132,14 +148,13 @@ pub struct Pointer {
 }
 
 /// `None`: here is nothing to make one of. (That of Settlers IV is in its
-/// program.)
+/// program, that of Settlers III is the system's arrow.)
 pub fn pointer(game: GameId, folder: &Path) -> Option<Pointer> {
     let made = match game {
-        GameId::S3 => iii::pointer(folder),
         GameId::S2 => ii::pointer(folder),
         GameId::S1 => i::pointer(folder),
         GameId::Wl => wl::pointer(folder),
-        GameId::S4 => return None,
+        GameId::S4 | GameId::S3 => return None,
     };
     let (image, at) = made.inspect_err(|e| log::info!("no pointer of {game:?}: {e}")).ok()?;
     if image.w == 0 || image.h == 0 {
@@ -165,6 +180,9 @@ impl Skin for Original {
     }
 
     fn arrange(&self, page: &Page, room: &Room) -> Option<Node> {
+        if self.drawn {
+            return coat::arrange(page, room, &self.theme, self.named);
+        }
         match self.game {
             GameId::S4 => iv::arrange(page, room, &self.theme),
             GameId::S3 => iii::arrange(page, room, &self.theme),
@@ -176,10 +194,13 @@ impl Skin for Original {
 
     /// The page of Settlers IV ends above the help; the land of the others goes on behind it.
     fn ground(&self, _room: &Room, _high: f32) -> Option<Node> {
-        (self.game == GameId::S4).then(|| space().look("below").fill().bleed())
+        (self.game == GameId::S4 && !self.drawn).then(|| space().look("below").fill().bleed())
     }
 
     fn fonts(&self) -> Vec<(String, Cow<'static, [u8]>)> {
+        if self.drawn {
+            return coat::fonts();
+        }
         let made = match self.game {
             GameId::S2 => ii::fonts(&self.folder),
             GameId::S1 => i::fonts(&self.folder),
@@ -193,6 +214,9 @@ impl Skin for Original {
     }
 
     fn pictures(&self) -> Vec<(String, Image)> {
+        if self.drawn {
+            return coat::pictures(self.game, &self.folder, &self.language);
+        }
         let german = self.language == "de";
         let made = match self.game {
             GameId::S4 => iv::pictures(&self.folder, german, self.fine),

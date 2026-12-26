@@ -7,6 +7,7 @@
 //! files; [`Look::plain`] is a stand-in without them.
 
 use crate::{
+    fingers::FACE,
     game::Color,
     geom::{Rect, rect},
     words::Language,
@@ -17,6 +18,7 @@ use std::{
 };
 use wusel_formats_s3::contents::{Building, Good, People, PictureRef, Settler};
 use wusel_gpu::letters::font_with;
+use wusel_players::fingers::Symbol;
 
 /// The game has all pictures of its interface in three sizes, for the screens
 /// of its time. Places are given in pixels of the middle one, where the others
@@ -73,11 +75,17 @@ pub enum Pic {
     Cloth,
     /// Bare stone, to be repeated.
     Stone,
+    /// A magnifier on the stone button of the small map's buildings.
+    Magnifier(Size),
     /// The arrow that computers have for a pointer, in percent of its usual size.
     Arrow(u16),
     /// The same thing as on the map, for a player who has another look than
     /// their people's own; drawn to fit `w` x `h`. See [`crate::art::Lender`].
     Lent { look: u8, thing: Thing, w: u16, h: u16 },
+    /// The stone of a button, to be repeated.
+    Slab,
+    /// What is on a button for fingers, in a square of this size.
+    Symbol(Symbol, u16),
 }
 
 /// What a lent picture shows, with the player's colour.
@@ -109,10 +117,12 @@ pub enum Font {
     Title,
     Text,
     Small,
+    /// For names on pictures that are too long for the others.
+    Tiny,
 }
 
 /// Font sizes, by [`Font`] and [`Size`].
-const PX: [[i32; 3]; 3] = [[14, 18, 23], [11, 13, 16], [10, 11, 13]];
+const PX: [[i32; 3]; 4] = [[14, 18, 23], [11, 13, 16], [10, 11, 13], [8, 9, 11]];
 
 /// The original has no letters of its own but uses the system's Times New Roman
 /// and Arial. These fonts have the same widths.
@@ -150,8 +160,7 @@ impl Fonts {
         };
         let faces: Vec<_> = [(SERIF, 0), (SANS, 0)].iter().chain(more).filter_map(open).collect();
         let mut fonts = Self { faces, widths: Vec::new() };
-        for n in 0..9 {
-            let (font, size) = ([Font::Title, Font::Text, Font::Small][n / 3], Size::ALL[n % 3]);
+        for (font, size) in [Font::Title, Font::Text, Font::Small, Font::Tiny].into_iter().flat_map(|f| Size::ALL.map(|s| (f, s))) {
             let mut widths = [0; KNOWN];
             for (code, w) in widths.iter_mut().enumerate() {
                 let c = char::from_u32(code as u32).unwrap_or(' ');
@@ -289,6 +298,7 @@ impl Look {
             Pic::PanelEdge { size, extra } => of(8, panel(size).main_height + extra as i32),
             Pic::Cloth => of(2 * CLOTH.w, 2 * CLOTH.h),
             Pic::Stone => of(2 * STONE.w, 2 * STONE.h),
+            Pic::Magnifier(size) => of(panel(size).map_button.0, panel(size).map_button.1),
             Pic::Arrow(percent) => {
                 let (w, h) = arrow(percent).size;
                 of(w as i32, h as i32)
@@ -296,6 +306,8 @@ impl Look {
             Pic::Colored(p, _) => self.sizes.get(&Pic::File(p)).copied().unwrap_or(of(24, 24)),
             Pic::File(_) => self.sizes.get(&pic).copied().unwrap_or(of(24, 24)),
             Pic::Lent { w, h, .. } => of(w as i32, h as i32),
+            Pic::Slab => of(2 * FACE.w, 2 * FACE.h),
+            Pic::Symbol(_, side) => of(side.into(), side.into()),
         }
     }
 

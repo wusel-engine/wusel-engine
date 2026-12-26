@@ -193,9 +193,10 @@ impl State {
 
     /// Checks a road and puts up the flag at its end.
     fn check_road(&mut self, player: u8, start: Pt, route: &[Dir], boats: bool) -> Result<(), Refused> {
-        // Longer than any sensible road; keeps nonsense from the network small.
+        // Longer than any sensible road, there and back again; keeps nonsense from the network small.
         const LONGEST: usize = 2000;
-        if route.len() < 2 || route.len() > LONGEST {
+        let longest = LONGEST.max(2 * (usize::from(self.world.size().w) + usize::from(self.world.size().h)));
+        if route.len() < 2 || route.len() > longest {
             return Err(Refused::Route);
         }
         let limit = usize::from(self.settings.options.waterway_length);

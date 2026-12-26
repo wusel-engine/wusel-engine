@@ -25,8 +25,8 @@ thread_local! {
 
 fn sizes() -> Vec<(&'static str, Screen)> {
     let mut all = desk::screens();
-    all.push(("wqhd", Screen::new(2560.0, 1440.0)));
-    all.push(("uhd", Screen::new(3840.0, 2160.0)));
+    all.push(("wqhd", Screen::new(2560.0, 1440.0).at_desk(1.0)));
+    all.push(("uhd", Screen::new(3840.0, 2160.0).at_desk(1.0)));
     all
 }
 
@@ -88,7 +88,7 @@ fn nothing_is_cut_or_covered() {
         d.wait(0.5);
         out.extend(d.ui.problems());
         for t in d.ui.texts() {
-            let least = 18.0 * (screen.h / 720.0).min(screen.w / 1280.0).max(1.0);
+            let least = screen.least();
             if t.size + 0.5 < least {
                 out.push(format!("small text: {:?} {}", t.text, t.size));
             }

@@ -7,10 +7,13 @@ pub mod android;
 #[macro_use]
 pub mod tr;
 pub mod fps;
+pub mod fresh;
 pub mod releases;
 pub mod replay;
 mod among;
+pub mod again;
 mod along;
+mod moments;
 mod worn;
 mod guise;
 mod disguise;
@@ -19,6 +22,7 @@ pub mod audio;
 pub mod campaign;
 pub mod cheats;
 pub mod computers;
+mod console;
 pub mod crash;
 pub mod critters;
 pub mod cursor;
@@ -42,7 +46,9 @@ pub mod memory;
 pub mod online;
 pub mod platform;
 pub mod input;
+mod fingers;
 mod hands;
+mod hold;
 mod secret;
 mod signals;
 pub mod keys;
@@ -50,18 +56,24 @@ pub mod netui;
 pub mod notice;
 pub mod options;
 pub mod outside;
+pub mod remembered;
 pub mod rooms;
 pub mod objects;
+pub mod pace;
 pub mod painter;
 pub mod pictures;
+pub mod pulse;
 #[cfg(not(target_os = "android"))]
 pub mod pad;
 pub mod split;
 pub mod paths;
+pub mod report;
 pub mod savegame;
 pub mod scene;
+mod screens;
 pub mod session;
 pub mod settings;
+pub mod setup;
 pub mod table;
 pub mod touch;
 pub mod ui;
@@ -104,6 +116,8 @@ pub struct Args {
     pub explicit: bool,
     /// Start fullscreen (`--fullscreen`/`--windowed`, the setting, Gaming Mode).
     fullscreen: bool,
+    /// Somebody wants the window in `size`. Else it is maximized whenever it is not fullscreen.
+    sized: bool,
     /// The platform starts this game straight away (`platform::Start`).
     start_launch: Option<launch::Launch>,
     /// `load` is a game the platform resumes (on failure it starts anew).
@@ -132,6 +146,7 @@ pub fn parse_args_from(args: impl Iterator<Item = String>) -> Result<Args> {
     let mut shot = None;
     // the window size a launcher chose, else 1600×900
     let mut size = platform.defaults().size.unwrap_or((1600, 900));
+    let mut sized = platform.defaults().size.is_some();
     let mut center = None;
     let mut zoom = 1.0;
     let mut ticks = 0;
@@ -162,7 +177,7 @@ pub fn parse_args_from(args: impl Iterator<Item = String>) -> Result<Args> {
             "--size" => {
                 let v = it.next().context("--size WxH")?;
                 let (w, h) = v.split_once('x').context("--size WxH")?;
-                size = (w.parse()?, h.parse()?);
+                (size, sized) = ((w.parse()?, h.parse()?), true);
             }
             "--center" => {
                 let v = it.next().context("--center X,Y (map coords)")?;
@@ -173,6 +188,10 @@ pub fn parse_args_from(args: impl Iterator<Item = String>) -> Result<Args> {
             "--ticks" => ticks = it.next().context("--ticks N")?.parse()?,
             "--wander" => wander = true,
             "--host" => host = true,
+            // (paths.rs has read it)
+            "--home" => _ = it.next(),
+            // (setup.rs has read these)
+            own if setup::own_arg(own).is_some() => (1..setup::own_arg(own).unwrap_or(1)).for_each(|_| _ = it.next()),
             "--repeat" => online::set_repeat(&it.next().context("--repeat 2x3")?)?,
             "--fullscreen" => fullscreen = Some(true),
             "--windowed" => fullscreen = Some(false),
@@ -183,6 +202,9 @@ pub fn parse_args_from(args: impl Iterator<Item = String>) -> Result<Args> {
             "--select" => select = Some(it.next().context("--select BUILDING_NAME")?),
             "--headless" => headless = Some(it.next().context("--headless SECONDS")?.parse()?),
             "--no-world" => options::start_without_world(),
+            // (`fresh::clean` has seen to it)
+            "--clean" => {}
+            "--debug" => options::start_with_debug(),
             // (into the lobby, and with the menu; another release starts this one like that)
             "--invite" => intent = Some(menu::LaunchIntent::Join(online::Target::Code(it.next().context("--invite ADDRESS")?))),
             "--join" => join = Some(it.next().context("--join CODE")?),
@@ -245,6 +267,7 @@ pub fn parse_args_from(args: impl Iterator<Item = String>) -> Result<Args> {
         load,
         explicit,
         fullscreen: fullscreen.unwrap_or_else(default_fullscreen),
+        sized,
         start_launch,
         resume,
         replay,
@@ -260,6 +283,10 @@ fn default_fullscreen() -> bool {
     if pad::gaming_mode() {
         return true;
     }
+    // (a setup that covers everything frightens people)
+    if setup::wanted() {
+        return false;
+    }
     settings::get()
         .fullscreen
         .or(platform::get().defaults().fullscreen)
@@ -273,9 +300,30 @@ fn apply_display(r: &Running, fullscreen: Option<bool>) {
         return;
     }
     if let Some(on) = fullscreen.filter(|&on| on != r.window.fullscreen().is_some()) {
-        r.window.set_fullscreen(on.then_some(winit::window::Fullscreen::Borderless(None)));
+        fill_screen(r, on);
     }
-    r.window.set_resizable(options::on("resizable_window"));
+    if !r.growing.get() {
+        r.window.set_resizable(options::on("resizable_window"));
+    }
+}
+
+/// Fullscreen, or a window. The first time that is a maximized one, unless somebody wants it in a
+/// size; after that the system knows how large it was.
+fn fill_screen(r: &Running, on: bool) {
+    r.window.set_fullscreen(on.then_some(winit::window::Fullscreen::Borderless(None)));
+    if !on && r.maximize.take() {
+        r.window.set_resizable(true);
+        r.window.set_maximized(true);
+        r.growing.set(true);
+    }
+}
+
+/// Some systems do not maximize what cannot be resized: only now it is as the options say.
+fn has_grown(r: &Running) {
+    if r.growing.get() && r.window.is_maximized() {
+        r.growing.set(false);
+        r.window.set_resizable(options::on("resizable_window"));
+    }
 }
 
 /// F11 / the pad's Back button: fullscreen on or off, kept for next time.
@@ -285,8 +333,7 @@ pub fn toggle_fullscreen(r: &Running) {
     }
     let on = r.window.fullscreen().is_none();
     log::info!("fullscreen: {on}");
-    r.window
-        .set_fullscreen(on.then_some(winit::window::Fullscreen::Borderless(None)));
+    fill_screen(r, on);
     settings::update(|s| s.fullscreen = Some(on));
 }
 
@@ -629,30 +676,17 @@ fn demo_builds(scene: &mut Scene, names: &[String]) {
 /// Create the session (local, host or guest) and its landscape texture set.
 fn make_session(args: &Args) -> Result<(session::Session, u32)> {
     if let Some(p) = &args.replay {
-        let mut v = replay::Viewer::open(p)?;
+        // (the folder of a report: its match, at the moment somebody pressed the button)
+        let of_report = p.is_dir();
+        let mut v = replay::Viewer::open(&if of_report { p.join("match.replay") } else { p.clone() })?;
+        if of_report {
+            v.seek(u32::MAX);
+        }
         if let Some(t) = args.resume_tick {
             v.seek(t as u32);
-            v.choose_seats();
-            // WUSEL_RESUME_SEATS=me,open,ai,idle: play on at once (tests)
-            if let Ok(list) = std::env::var("WUSEL_RESUME_SEATS") {
-                v.seats = Some(
-                    list.split(',')
-                        .map(|c| match c.trim() {
-                            "me" => replay::SeatChoice::Me,
-                            "open" => replay::SeatChoice::Open,
-                            "idle" => replay::SeatChoice::Idle,
-                            _ => replay::SeatChoice::Ai,
-                        })
-                        .collect(),
-                );
-                let r = v.resumed()?;
-                if !r.open.is_empty() {
-                    return online::provider().host_replay(r);
-                }
-                let ts = r.texture_set;
-                return Ok((session::Session::local(r.game, r.me), ts));
-            }
+            v.press(replay::Control::PlayOn);
         }
+        v.as_last_time();
         let ts = v.texture_set;
         return Ok((session::Session::Replay(Box::new(v)), ts));
     }
@@ -733,8 +767,9 @@ fn other_match(args: &Args) -> Result<Option<(session::Session, u32)>> {
         };
     }
     let game = wusel_catalog::format_of(&args.map, &wusel_catalog::FORMATS).map(|f| f.game);
-    // (the worlds of Settlers I are no files)
-    if args.host || args.join.is_some() || !args.map.exists() && game != Some(wusel_match::GameId::S1) {
+    // (the worlds of Settlers I and random maps are no files)
+    let there = args.map.exists() || game == Some(wusel_match::GameId::S1) || wusel_match::setup::random::is_name(&args.map);
+    if args.host || args.join.is_some() || !there {
         return Ok(None);
     }
     // a repeated map is played like one of a lobby with somebody on every place
@@ -748,7 +783,7 @@ fn other_match(args: &Args) -> Result<Option<(session::Session, u32)>> {
     let text = |e: String| anyhow::anyhow!("{}: {e}", args.map.display());
     let map = MapData::open(game, &args.map).map_err(text)?;
     let mut setup = Setup::for_map(&map, &title, "", wusel_match::files::installed()).map_err(text)?;
-    setup.apply(0, Wish::Join { local: 0, name: platform::get().player_name(), device: Device::Mouse });
+    setup.apply(0, Wish::Join { local: 0, name: platform::own_name(), device: Device::Mouse });
     // the same picture every time in tests
     let seed = match args.shot.is_some() || args.headless.is_some() {
         true => 1,
@@ -776,6 +811,7 @@ fn other_match(args: &Args) -> Result<Option<(session::Session, u32)>> {
 fn border_scroll(r: &mut Running, dt: f32) {
     let st = settings::get();
     if r.is_split() || !st.border_scroll
+        || r.hold.from().is_some()
         || !r.pointer_in
         || !r.focused
         || r.mode.mode() != input::InputMode::KeyboardMouse
@@ -813,7 +849,7 @@ pub fn launch_game(
     l: &launch::Launch,
     rules: Arc<wusel_game::rules::Rules>,
 ) -> Result<(session::Session, u32)> {
-    let map = wusel_game::randmap::open_map(&l.map)
+    let map = wusel_match::setup::random::settlers_iv(&l.map)
         .with_context(|| format!("loading {}", l.map.display()))?;
     let texture_set = if map.general()?.mcd2_textures() {
         41
@@ -904,6 +940,10 @@ const DEBUG_BUILDINGS: &[&str] = &[
 
 pub struct Running {
     pub window: Arc<Window>,
+    /// It has been fullscreen since the start: the window under it is maximized the first time.
+    maximize: std::cell::Cell<bool>,
+    /// Until it is maximized: [`has_grown`].
+    growing: std::cell::Cell<bool>,
     /// None while the app is in the background (Android drops the window).
     pub surface: Option<wgpu::Surface<'static>>,
     /// The last picture taken from it was not shown (yet), see [`next_frame`].
@@ -920,8 +960,12 @@ pub struct Running {
     pub beside: Option<split::Beside>,
     /// The bar of somebody who watches a replay in the scene.
     bar: Option<home::playback::Playback>,
-    /// They want to play on from here.
-    play_on: bool,
+    /// Of a replay in which several games are played: the screens nobody looks at now.
+    waiting: screens::Waiting,
+    /// The people at this screen, as they were when the match began.
+    people: Vec<table::Seat>,
+    /// The replay from which the match goes on ([`again`]).
+    behind: Option<Box<replay::Viewer>>,
     /// The menu.
     pub home: Option<home::Home>,
     /// The settings over the match at the table.
@@ -975,10 +1019,14 @@ pub struct Running {
     pub upscale: Option<upscale::Upscale>,
     /// What is seen while the match goes ahead.
     pub(crate) still: Option<ahead::Still>,
+    /// The last picture of a match of the other games.
+    turn: ahead::Turn,
     /// A local game was paused because the app went to the background.
     pub paused_by_suspend: bool,
     /// The match draws the pointers of its people itself.
     pointer_hidden: bool,
+    /// It stands still while the map is dragged.
+    hold: hold::Hold,
     /// The on-screen keyboard is requested (a text field has the focus).
     pub ime: bool,
     /// Cut-scenes playing over the menu or before the game.
@@ -1017,22 +1065,74 @@ struct App {
     error: Option<anyhow::Error>,
 }
 
+/// Our picture, for systems that show the one of the window.
+#[cfg(target_os = "linux")]
+fn icon() -> Option<winit::window::Icon> {
+    let mut reader = png::Decoder::new(std::io::Cursor::new(include_bytes!("../../../packaging/icon-256.png"))).read_info().ok()?;
+    let mut rgba = vec![0; reader.output_buffer_size()];
+    let of = reader.next_frame(&mut rgba).ok()?;
+    winit::window::Icon::from_rgba(rgba, of.width, of.height).ok()
+}
+
+/// A window with our picture. (Wayland looks it up by this name in the menu, macOS and Android have it
+/// from the package.)
+fn own_attributes() -> winit::window::WindowAttributes {
+    let window = Window::default_attributes();
+    #[cfg(target_os = "linux")]
+    let window = winit::platform::wayland::WindowAttributesExtWayland::with_name(window, wusel_setup::NAME, "wusel-engine").with_window_icon(icon());
+    #[cfg(windows)]
+    let window = {
+        use winit::platform::windows::{IconExtWindows, WindowAttributesExtWindows};
+        // (the one the program itself has: `packaging/windows/resources.rs`)
+        let icon = |size| winit::window::Icon::from_resource(1, Some(winit::dpi::PhysicalSize::new(size, size))).ok();
+        window.with_window_icon(icon(32)).with_taskbar_icon(icon(256))
+    };
+    window
+}
+
+/// The window of the setup, in points of the system.
+const SETUP: (f64, f64) = (1140.0, 760.0);
+
+/// A window that fits on the screen with its frame and the system's bar, however small that is.
+fn fitting((w, h): (u32, u32), screen: winit::dpi::PhysicalSize<u32>) -> (u32, u32) {
+    if screen.width == 0 || screen.height == 0 {
+        return (w, h);
+    }
+    (w.min(screen.width * 94 / 100).max(320), h.min(screen.height * 86 / 100).max(240))
+}
+
 impl App {
     fn start(&mut self, el: &ActiveEventLoop) -> Result<()> {
+        // (a setup is a window of its own among the others)
+        let small = setup::wanted() && !self.args.sized;
+        let maximized = !self.args.sized && !small && !cfg!(target_os = "android");
+        let screen = el.primary_monitor().or_else(|| el.available_monitors().next());
+        if small {
+            let k = screen.as_ref().map_or(1.0, |s| s.scale_factor());
+            self.args.size = ((SETUP.0 * k) as u32, (SETUP.1 * k) as u32);
+        }
+        if let Some(screen) = &screen
+            && !self.args.fullscreen
+            && !cfg!(target_os = "android")
+            && !self.args.sized
+        {
+            self.args.size = fitting(self.args.size, screen.size());
+        }
         let window = Arc::new(
             el.create_window(
-                Window::default_attributes()
+                own_attributes()
                     .with_title("Wusel Engine")
                     .with_inner_size(winit::dpi::PhysicalSize::new(
                         self.args.size.0,
                         self.args.size.1,
                     ))
+                    .with_maximized(maximized)
                     .with_fullscreen(
                         self.args
                             .fullscreen
                             .then_some(winit::window::Fullscreen::Borderless(None)),
                     )
-                    .with_resizable(options::on("resizable_window") || cfg!(target_os = "android"))
+                    .with_resizable(options::on("resizable_window") || maximized || small || cfg!(target_os = "android"))
                     // the platform may keep the window hidden at first
                     .with_visible(!platform::get().start_hidden()),
             )?,
@@ -1040,6 +1140,11 @@ impl App {
         cursor::measure(&window);
         if self.args.fullscreen {
             log::info!("fullscreen");
+        } else if let Some(screen) = screen.filter(|_| cfg!(windows) && !maximized) {
+            // (Windows puts it a bit further down each time, and in the end behind its bar)
+            let (all, own, at) = (screen.size(), window.outer_size(), screen.position());
+            let middle = |all: u32, own: u32, part: i32| (all as i32 - own as i32).max(0) / part;
+            window.set_outer_position(winit::dpi::PhysicalPosition::new(at.x + middle(all.width, own.width, 2), at.y + middle(all.height, own.height, 3)));
         }
         let instance = Gpu::instance(Some(Box::new(el.owned_display_handle())));
         let surface = instance.create_surface(window.clone())?;
@@ -1112,6 +1217,8 @@ impl App {
         let scale = upscale::factor(config.height);
         self.run = Some(Running {
             window,
+            maximize: (maximized && self.args.fullscreen).into(),
+            growing: (maximized && !self.args.fullscreen).into(),
             surface: Some(surface),
             unshown: false,
             config,
@@ -1131,7 +1238,9 @@ impl App {
             views: Vec::new(),
             beside: None,
             bar: None,
-            play_on: false,
+            waiting: Default::default(),
+            people: Vec::new(),
+            behind: None,
             drag: None,
             cursor: (0.0, 0.0),
             last_frame: std::time::Instant::now(),
@@ -1154,8 +1263,10 @@ impl App {
             scale,
             upscale: None,
             still: None,
+            turn: ahead::Turn::of(std::time::Instant::now()),
             paused_by_suspend: false,
             pointer_hidden: false,
+            hold: hold::Hold::default(),
             ime: false,
             video: None,
             #[cfg(not(target_os = "android"))]
@@ -1488,6 +1599,13 @@ impl App {
         self.as_view(el, i, |app, el| app.window_event(el, id, event));
     }
 
+    /// The mouse is there now, says somebody else than the system.
+    fn pointer_at(&mut self, el: &ActiveEventLoop, (x, y): hold::At) {
+        let Some(r) = self.run.as_ref() else { return };
+        let position = winit::dpi::PhysicalPosition::new(x, y);
+        self.window_event(el, r.window.id(), WindowEvent::CursorMoved { device_id: winit::event::DeviceId::dummy(), position });
+    }
+
     /// Do something while view `i` has the window's place.
     fn as_view(&mut self, el: &ActiveEventLoop, i: usize, what: impl FnOnce(&mut App, &ActiveEventLoop)) {
         let Some(r) = self.run.as_mut() else { return };
@@ -1561,6 +1679,42 @@ impl Running {
     fn layout(&self) -> split::Layout {
         split::layout(self.views.len() + 1, self.beside.as_ref(), self.config.width, self.config.height)
     }
+}
+
+/// The buttons for fingers take one for themselves, in any view of Settlers IV.
+fn on_buttons(r: &mut Running, t: &winit::event::Touch) -> bool {
+    let (rects, idle) = (r.layout().views, r.touch.idle());
+    let starts = t.phase == winit::event::TouchPhase::Started;
+    let (x, y) = (t.location.x, t.location.y);
+    let mut on = None;
+    for (sc, rect) in r.scene.iter_mut().chain(r.views.iter_mut().map(|v| &mut v.scene)).zip(rects) {
+        let [left, top, w, h] = rect.map(f64::from);
+        let here = x >= left && x < left + w && y >= top && y < top + h;
+        if starts && here {
+            sc.touch_ui = true;
+        }
+        // (the second finger on the land zooms)
+        if on.is_none() && (!starts || here && idle) {
+            let k = f64::from(upscale::factor(rect[3]));
+            let mut own = *t;
+            own.location = ((x - left) / k, (y - top) / k).into();
+            on = sc.press_button(&own);
+        }
+        if here {
+            r.touch.select = sc.select_mode;
+        }
+    }
+    let Some(sc) = r.scene.as_mut() else { return on.is_some() };
+    match on {
+        Some(Some(fingers::Key::Minute)) => {
+            sc.skip_minute();
+        }
+        // (while the match goes ahead: one more minute there, anywhere else it stops)
+        Some(Some(_)) => sc.ahead = None,
+        None if starts && sc.ahead.take().is_some() => return true,
+        _ => {}
+    }
+    on.is_some()
 }
 
 /// Advance the game (and every view of a split screen).
@@ -1716,6 +1870,12 @@ impl ApplicationHandler for App {
         if !self.run.as_ref().is_some_and(|r| platform::get().hidden(r)) {
             self.poll_pad(el);
         }
+        if let Some(back) = self.run.as_mut().and_then(hold::look) {
+            self.pointer_at(el, back);
+        }
+        if let Some(there) = self.run.as_mut().and_then(hold::push) {
+            self.pointer_at(el, there);
+        }
         // a tap on a text field: the keyboard comes up right away
         if let Some(r) = self.run.as_mut() {
             sync_ime(r);
@@ -1727,8 +1887,15 @@ impl ApplicationHandler for App {
         el.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(now + sleep));
     }
 
-    fn device_event(&mut self, _el: &ActiveEventLoop, id: winit::event::DeviceId, event: winit::event::DeviceEvent) {
+    fn device_event(&mut self, el: &ActiveEventLoop, id: winit::event::DeviceId, event: winit::event::DeviceEvent) {
         let Some(r) = self.run.as_mut() else { return };
+        if let winit::event::DeviceEvent::MouseMotion { delta } = event {
+            // (points of a Mac, pixels elsewhere)
+            let k = if cfg!(target_os = "macos") { r.window.scale_factor() } else { 1.0 };
+            if let Some(to) = r.hold.motion((delta.0 * k, delta.1 * k)) {
+                return self.pointer_at(el, to);
+            }
+        }
         if home::over::is_open(r) {
             if let Some(h) = home::over::pages_mut(r) {
                 h.device_event(id, &event);
@@ -1744,6 +1911,9 @@ impl ApplicationHandler for App {
 
     fn window_event(&mut self, el: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
         let Some(r) = self.run.as_mut() else { return };
+        if matches!(event, WindowEvent::Resized(_)) {
+            has_grown(r);
+        }
         // hidden by the platform, or a game being left for another: no
         // input, nothing drawn
         if platform::get().hidden(r) || r.scene.as_ref().is_some_and(|s| s.frozen) {
@@ -1759,6 +1929,13 @@ impl ApplicationHandler for App {
             },
             false => event,
         };
+        let event = match event {
+            WindowEvent::CursorMoved { device_id, position } if !self.from_pad && !self.of_finger && !self.in_view => {
+                let (x, y) = r.hold.moved(&*r.window, (position.x, position.y));
+                WindowEvent::CursorMoved { device_id, position: winit::dpi::PhysicalPosition::new(x, y) }
+            }
+            e => e,
+        };
         if !self.from_pad {
             match &event {
                 WindowEvent::KeyboardInput { .. } => r.mode.key_input(),
@@ -1772,6 +1949,10 @@ impl ApplicationHandler for App {
                     r.mode.mouse_button()
                 }
                 WindowEvent::Touch(_) => r.mode.touch(),
+                // (also while pages of the menu are open, which have keys with Ctrl, too)
+                WindowEvent::ModifiersChanged(m) => {
+                    (r.shift, r.ctrl, r.alt) = (m.state().shift_key(), m.state().control_key(), m.state().alt_key());
+                }
                 WindowEvent::CursorLeft { .. } => r.pointer_in = false,
                 WindowEvent::Focused(f) => r.focused = *f,
                 WindowEvent::Occluded(o) => r.unseen = *o,
@@ -1819,10 +2000,11 @@ impl ApplicationHandler for App {
         }
         // people who play another game have a part of the window, and what
         // happens there is not for the scene
+        let mouse = r.hold.from().unwrap_or(r.mouse);
         if !self.in_view && r.scene.is_some()
             && let Some(area) = r.layout().table
             && let Some(b) = r.beside.as_mut()
-            && b.event(&event, area, r.mouse)
+            && b.event(&event, area, mouse)
         {
             r.window.request_redraw();
             return;
@@ -1832,11 +2014,9 @@ impl ApplicationHandler for App {
         if !self.in_view && r.is_split() && r.scene.is_some() {
             let rects = r.layout().views;
             let route = match &event {
-                WindowEvent::CursorMoved { position, .. } => {
-                    Some(split::view_at(&rects, position.x, position.y))
-                }
-                WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. } => {
-                    Some(split::view_at(&rects, r.mouse.0, r.mouse.1))
+                // (a hand that drags a map stays in its view)
+                WindowEvent::CursorMoved { .. } | WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. } => {
+                    Some(split::view_at(&rects, mouse.0, mouse.1))
                 }
                 WindowEvent::KeyboardInput { .. } => Some(0),
                 _ => None,
@@ -1848,20 +2028,9 @@ impl ApplicationHandler for App {
         }
         if let WindowEvent::Touch(t) = event {
             let menu = r.scene.is_none();
-            if let Some(sc) = r.scene.as_mut() {
-                sc.touch_ui = true;
-                // the top-right touch buttons take a finger for themselves
-                if t.phase == winit::event::TouchPhase::Started {
-                    let k = r.scale as f64;
-                    let w = (r.config.width as f64 / k) as u32;
-                    let (x, y) = (t.location.x / k, t.location.y / k);
-                    if r.touch.idle() && sc.touch_button(x as f32, y as f32, w) {
-                        r.touch.ignore(t.id);
-                        r.window.request_redraw();
-                        return;
-                    }
-                }
-                r.touch.select = sc.select_mode;
+            if on_buttons(r, &t) {
+                r.window.request_redraw();
+                return;
             }
             let events = r.touch.handle(t, menu);
             #[cfg(target_os = "android")]
@@ -1941,7 +2110,6 @@ impl ApplicationHandler for App {
         if hands::stops(r, &event) {
             return;
         }
-        let cam = &mut r.scene.as_mut().unwrap().camera;
         match event {
             WindowEvent::CloseRequested => request_exit(r, el),
             WindowEvent::Resized(s) => {
@@ -1955,6 +2123,19 @@ impl ApplicationHandler for App {
                 let sc = r.scene.as_mut().unwrap();
                 // the save page's name field has the keyboard
                 if let PhysicalKey::Code(code) = event.physical_key {
+                    if !sc.wants_text() && sc.ui.asks_to_load() {
+                        let answer = match code {
+                            KeyCode::Enter | KeyCode::NumpadEnter if !event.repeat => sc.ui.answer(true),
+                            KeyCode::Escape => sc.ui.answer(false),
+                            _ => None,
+                        };
+                        if answer.is_some() {
+                            ui_event(r, answer);
+                            r.window.request_redraw();
+                            return;
+                        }
+                    }
+                    let sc = r.scene.as_mut().unwrap();
                     if !sc.wants_text() && sc.cheat_key(code, Mods::new(r.shift, r.ctrl, r.alt), event.repeat) {
                         r.window.request_redraw();
                         return;
@@ -1994,11 +2175,8 @@ impl ApplicationHandler for App {
                 r.alt = m.state().alt_key();
             }
             WindowEvent::CursorMoved { position, .. } => {
-                if let Some((x, y)) = r.drag {
-                    cam.center[0] -= ((position.x - x) as f32) / cam.zoom;
-                    cam.center[1] -= ((position.y - y) as f32) / cam.zoom;
-                    r.drag = Some((position.x, position.y));
-                    r.window.request_redraw();
+                if hands::drag(r, (position.x, position.y)) {
+                    return;
                 }
                 r.cursor = (position.x, position.y);
                 if let Some((x, y)) = r.press {
@@ -2019,6 +2197,9 @@ impl ApplicationHandler for App {
             }
             WindowEvent::MouseWheel { delta, .. } => hands::wheel(r, el, delta, self.from_pad || self.of_finger),
             WindowEvent::RedrawRequested => {
+                if screens::follow(r) {
+                    return;
+                }
                 home::over::look(r);
                 if ahead::frame(r, el) {
                     return;
@@ -2049,6 +2230,9 @@ impl ApplicationHandler for App {
                 let sc = r.scene.as_mut().unwrap();
                 sc.hints = r.mode.hints();
                 sc.finger = r.mode.mode() == input::InputMode::Touch;
+                let rects = r.layout().views;
+                let scenes = r.scene.iter_mut().chain(r.views.iter_mut().map(|v| &mut v.scene));
+                split::stretch(scenes, &rects);
                 platform::get().before_draw(r, el);
                 if r.scene.is_none() {
                     return;
@@ -2096,7 +2280,7 @@ fn bar_event(r: &mut Running, event: &WindowEvent) -> bool {
     let (Some(sc), Some(bar)) = (r.scene.as_mut(), r.bar.as_mut()) else { return false };
     let typing = sc.wants_text();
     let session::Session::Replay(v) = &mut sc.session else { return false };
-    bar.window_event(v, event, typing, &mut r.play_on)
+    bar.window_event(v, event, typing)
 }
 
 /// Somebody uses it with a controller.
@@ -2104,7 +2288,7 @@ fn bar_event(r: &mut Running, event: &WindowEvent) -> bool {
 fn bar_act(r: &mut Running, seat: usize, act: &wusel_input::mapper::Act) {
     let (Some(sc), Some(bar)) = (r.scene.as_mut(), r.bar.as_mut()) else { return };
     if let session::Session::Replay(v) = &mut sc.session {
-        r.play_on |= bar.pad(v, seat, act);
+        bar.pad(v, seat, act);
     }
 }
 
@@ -2120,10 +2304,10 @@ fn watch_scene(r: &mut Running, dt: f32) {
         return;
     };
     let bar = r.bar.get_or_insert_with(|| home::playback::Playback::new(&r.gpu, r.format));
-    r.play_on |= bar.frame(v, dt, size);
+    bar.frame(v, dt, size);
     #[cfg(not(target_os = "android"))]
     {
-        r.pad.before = (0..rects.len()).map(|i| bar.contexts(i)).collect();
+        r.pad.before = (0..rects.len()).map(|i| bar.contexts(v, i)).collect();
     }
     let below = bar.bottom() / scale;
     if let Some(sc) = r.scene.as_mut() {
@@ -2139,13 +2323,22 @@ fn looked_at() -> Option<u8> {
 /// Whom the people at this screen look at with the debug view.
 fn looks(r: &Running) -> debug_view::Looks {
     match (&r.table, &r.scene) {
-        (Some(t), _) => debug_view::Looks { may: t.may_look(), at: t.looks_at(), plays: !t.session.is_replay() },
-        (_, Some(sc)) => debug_view::Looks { may: sc.may_look() && !r.is_split(), at: sc.looks_at(), plays: !sc.session.is_replay() },
+        (Some(t), _) => debug_view::Looks { may: t.may_look(), at: t.looks_at(), plays: !t.session.is_replay(), speed: t.speed_now() },
+        (_, Some(sc)) => {
+            let (may, plays) = (sc.may_look() && !r.is_split(), !sc.session.is_replay());
+            debug_view::Looks { may, at: sc.looks_at(), plays, speed: sc.speed_now() }
+        }
         _ => debug_view::Looks::default(),
     }
 }
 
 fn look_at(r: &mut Running, player: Option<u8>) {
+    let session = r.table.as_ref().map(|t| &t.session).or(r.scene.as_ref().map(|s| &s.session));
+    if let (Some(session), Some(player)) = (session, player)
+        && home::cheating::waits(session, home::cheating::Later::Look(player))
+    {
+        return;
+    }
     if let Some(t) = &mut r.table {
         t.look_at(player);
     } else if let Some(sc) = &mut r.scene {
@@ -2166,7 +2359,7 @@ fn look_further(r: &mut Running, back: bool) {
 /// The page for whoever looks for a fault, over the match.
 fn draw_debug(r: &mut Running, view: &wgpu::TextureView) {
     let (size, looks) = ((r.config.width, r.config.height), looks(r));
-    if looks.plays && looks.at.is_some() && !options::on("debug_view") {
+    if looks.plays && looks.at.is_some() && !r.debug.is_there() {
         look_at(r, None);
     }
     let (session, under) = if let Some(t) = &r.table {
@@ -2230,6 +2423,10 @@ fn show(r: &mut Running, frame: wgpu::SurfaceTexture) {
 
 /// An event of the window while a match of another game runs.
 fn table_event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
+    // (the last picture of its screen was the one before)
+    if matches!(event, WindowEvent::RedrawRequested) && screens::follow(r) {
+        return;
+    }
     let Some(t) = r.table.as_mut() else { return };
     t.window_event(&event);
     match event {
@@ -2245,6 +2442,14 @@ fn table_event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
         }
         WindowEvent::RedrawRequested => {
             home::over::look(r);
+            // (a match that goes ahead needs the time for itself)
+            if let Some(t) = r.table.as_mut() && t.goes_ahead() && !r.turn.over(ahead::FEW, 3) {
+                t.advance(0.0);
+                r.last_frame = std::time::Instant::now();
+                r.window.request_redraw();
+                return;
+            }
+            let began = std::time::Instant::now();
             let Some(frame) = next_frame(r) else { return };
             let size = (r.config.width, r.config.height);
             let now = std::time::Instant::now();
@@ -2254,7 +2459,10 @@ fn table_event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
             let wishes = t.frame(interval.as_secs_f32(), size);
             let sim = now.elapsed();
             for w in wishes {
-                table_wish(r, el, w);
+                table_wish(r, w);
+            }
+            if again::follow(r, el) {
+                return;
             }
             home::window::follow(r);
             let Some(t) = r.table.as_mut() else { return };
@@ -2262,6 +2470,7 @@ fn table_event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
             t.render(&r.gpu, &view, size);
             draw_debug(r, &view);
             show(r, frame);
+            r.turn = ahead::Turn::of(began);
             r.fps.frame(interval, now.elapsed(), sim);
             r.debug.frame(interval, now.elapsed());
             r.window.request_redraw();
@@ -2271,7 +2480,7 @@ fn table_event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
 }
 
 /// What the people in a match of another game asked the client for.
-fn table_wish(r: &mut Running, el: &ActiveEventLoop, wish: table::Out) {
+fn table_wish(r: &mut Running, wish: table::Out) {
     let Some(t) = r.table.as_mut() else { return };
     #[cfg(target_os = "android")]
     let _busy = matches!(wish, table::Out::Load(_)).then(android::Busy::new);
@@ -2308,16 +2517,7 @@ fn table_wish(r: &mut Running, el: &ActiveEventLoop, wish: table::Out) {
                 .map_err(|e| tr!("screenshot-failed", error = format!("{e:#}").as_str()))
         }
         table::Out::Pointer { x, y } => {
-            let _ = r.window.set_cursor_position(winit::dpi::PhysicalPosition::new(x, y));
-            return;
-        }
-        table::Out::PlayOn => {
-            let session::Session::Replay(v) = &mut t.session else { return };
-            let title = v.map.clone();
-            return match v.resumed() {
-                Ok(res) => go_on_from(r, el, res, &title, 1.0),
-                Err(e) => log::warn!("playing on: {e:#}"),
-            };
+            return hold::put(r, (x.into(), y.into()));
         }
         table::Out::Leave => {
             t.session.leave_ranked();
@@ -2330,6 +2530,10 @@ fn table_wish(r: &mut Running, el: &ActiveEventLoop, wish: table::Out) {
             None => return,
         },
         table::Out::Settings => return home::over::open(r, home::over::Goal::Settings),
+        table::Out::Report { player, area } => {
+            let part = home::over::share(area, (r.config.width, r.config.height));
+            return home::reporting::from_match(r, player, part);
+        }
         table::Out::Chains { player, house, area, beside } => {
             let part = home::over::share(area, (r.config.width, r.config.height));
             let goal = home::over::chains(t.session.running(), player, house, part, beside);
@@ -2341,6 +2545,8 @@ fn table_wish(r: &mut Running, el: &ActiveEventLoop, wish: table::Out) {
             return home::over::open(r, goal);
         }
         table::Out::Order(..) | table::Out::Say(_) | table::Out::Tell(..) | table::Out::Pause(_) | table::Out::Speed(_) | table::Out::Skip(_) => return,
+        // (the table has asked)
+        table::Out::QuickLoad(_) => return,
         table::Out::Point(..) | table::Out::Bar(..) => return,
     };
     match result {
@@ -2377,7 +2583,7 @@ fn beside_wish(r: &mut Running, wish: table::Out) {
         }
         table::Out::Speed(speed) => {
             if alone {
-                sc.speed = speed.round().clamp(1.0, scene::MAX_SPEED.into()) as u8;
+                sc.speed = pace::step(sc.game_speed(), speed, pace::beyond()).clamp(wusel_input::speed::RANGE.0, pace::most());
             }
             return;
         }
@@ -2393,17 +2599,19 @@ fn beside_wish(r: &mut Running, wish: table::Out) {
         }
         table::Out::Save(name) => save_as(r, &name),
         table::Out::Load(path) => return load_into(r, &path),
+        table::Out::QuickLoad(path) => return quick_load(r, &path),
         table::Out::Screenshot => screenshot(r),
         table::Out::Fullscreen => return toggle_fullscreen(r),
-        table::Out::Pointer { x, y } => {
-            let _ = r.window.set_cursor_position(winit::dpi::PhysicalPosition::new(x, y));
-            return;
-        }
+        table::Out::Pointer { x, y } => return hold::put(r, (x.into(), y.into())),
         table::Out::Leave => return leave_match(r, None),
         table::Out::SwitchLook => match pictures::switch_lands(&sc.session.running().games()) {
             Some(text) => text,
             None => return,
         },
+        table::Out::Report { player, area } => {
+            let part = home::over::share(area, (r.config.width, r.config.height));
+            return home::reporting::from_match(r, player, part);
+        }
         table::Out::Settings => {
             if !home::over::ask(r, home::over::Goal::Settings) {
                 return;
@@ -2426,7 +2634,7 @@ fn beside_wish(r: &mut Running, wish: table::Out) {
             }
             tr!("settings-coming")
         }
-        table::Out::Order(..) | table::Out::Say(_) | table::Out::Tell(..) | table::Out::PlayOn | table::Out::Point(..) | table::Out::Bar(..) => return,
+        table::Out::Order(..) | table::Out::Say(_) | table::Out::Tell(..) | table::Out::Point(..) | table::Out::Bar(..) => return,
     };
     if let Some(b) = r.beside.as_mut() {
         b.play.message(&text);
@@ -2458,18 +2666,37 @@ fn until_loaded(mut draw: impl FnMut() -> bool) {
 
 #[cfg_attr(target_os = "android", allow(dead_code))]
 pub fn run() -> Result<()> {
+    let done = run_all();
+    setup::end();
+    done
+}
+
+fn run_all() -> Result<()> {
     memory::begin();
-    env_logger::Builder::from_env(
+    paths::use_argument();
+    let mut notes = env_logger::Builder::from_env(
         env_logger::Env::default()
-            .default_filter_or("info,wgpu_core=warn,wgpu_hal=warn,symphonia_bundle_mp3=warn"),
-    )
-    .init();
+            .default_filter_or("info,wgpu_core=warn,wgpu_hal=warn,symphonia_bundle_mp3=error"),
+    );
+    console::begin(&mut notes);
+    let notes = notes.build();
+    let most = notes.filter();
+    report::notes::begin(Box::new(notes), most);
+    fresh::clean(std::env::args());
     crash::install();
     platform::get().init();
+    if setup::begin()? {
+        return Ok(());
+    }
+    fresh::begin();
     let args = parse_args()?;
+    // (whoever starts first is the first one)
+    wusel_formats::home::instance();
+    console::open();
+    home::beside::move_along();
     home::window::use_folders();
     home::minds::install();
-    if let Ok(script) = std::env::var("WUSEL_PAGES") {
+    if let Some(script) = std::env::var("WUSEL_PAGES").ok().filter(|s| !s.is_empty()) {
         return home::script::run(&script, args.size);
     }
     if let (Some(path), Ok(spec)) = (&args.shot, std::env::var("WUSEL_VIDEO_SHOT")) {
@@ -2502,13 +2729,19 @@ pub fn run() -> Result<()> {
             if let Some([x, y]) = args.center {
                 t.show_place(x as u16, y as u16);
             }
+            if let Ok(h) = std::env::var("WUSEL_DEBUG_HOVER") {
+                let (x, y) = h.split_once(',').unwrap_or(("0", "0"));
+                let position = winit::dpi::PhysicalPosition::new(x.trim().parse().unwrap_or(0.0), y.trim().parse().unwrap_or(0.0));
+                t.window_event(&WindowEvent::CursorMoved { device_id: winit::event::DeviceId::dummy(), position });
+            }
             t.frame(0.0, args.size);
             return shot::render_to_png(&gpu, format, args.size, path, |view, w, h| {
                 t.render(&gpu, view, (w, h));
+                cursor::Cursors::default().paint_all(&gpu, format, view, (w, h), &t.pointers());
                 let games = t.session.running().games();
                 let at = t.node_at(0, w as f32 / 2.0, h as f32 / 2.0);
                 let under = games.first().zip(at).map(|(&game, at)| debug_view::Under { game, at });
-                debug.draw(&gpu, format, view, (w, h), &t.session, under, debug_view::Looks { may: t.may_look(), at: t.looks_at(), plays: true });
+                debug.draw(&gpu, format, view, (w, h), &t.session, under, debug_view::Looks { may: t.may_look(), at: t.looks_at(), plays: true, speed: t.speed_now() });
             });
         }
         let mut debug = debug_view::DebugView::for_picture();
@@ -2599,10 +2832,21 @@ pub fn run() -> Result<()> {
             scene.net.local_paused = true;
         }
         if let Ok(m) = std::env::var("WUSEL_DEBUG_MESSAGE") {
-            // messages ('|'-separated) with a map position (icon / window)
+            // messages ('|'-separated) with a map position (icon / window); "!…": an attack;
+            // "2>Anna>…": what this player says
             let at = scene.game().players.first().map(|p| p.start);
             for m in m.split('|') {
-                scene.ui.push_message(m.to_string(), at, false);
+                let said: Vec<&str> = m.splitn(3, '>').collect();
+                if let (&[by, who, text], Some(tick)) = (&said[..], at.map(|_| scene.game().tick)) {
+                    scene.ui.script.tick = tick;
+                    scene.ui.stage(who, by.parse().unwrap_or(1), text);
+                } else if let (Some(text), Some(at)) = (m.strip_prefix('!'), at) {
+                    let what = crate::ui::news::About::Event(wusel_game::notices::Notice::Attacked);
+                    let spot = crate::ui::news::Spot { at, house: None, what, tick: scene.game().tick };
+                    scene.ui.push_kind(text.to_string(), crate::warnings::kind::BATTLE, spot);
+                } else {
+                    scene.ui.push_message(m.to_string(), at, false);
+                }
             }
         }
         if let Ok(list) = std::env::var("WUSEL_DEBUG_CLICKS") {
@@ -2631,6 +2875,15 @@ pub fn run() -> Result<()> {
                 if let Some(n) = item.strip_prefix('t') {
                     // "tN": let N game ticks pass
                     scene.run_ticks(n.trim().parse().unwrap_or(0));
+                    scene.ui_frame();
+                    continue;
+                }
+                if let Some(save) = item.strip_prefix("load ") {
+                    // "load FILE": the question before a quick load
+                    let path = PathBuf::from(save);
+                    if let Some(words) = savegame::question(&path, scene.session.running(), 0) {
+                        scene.ui.ask_to_load(path, words);
+                    }
                     scene.ui_frame();
                     continue;
                 }
@@ -2744,6 +2997,29 @@ pub fn run() -> Result<()> {
                         scene.ui_frame();
                         continue;
                     }
+                    if let Some((x, y)) = item.strip_prefix('h').and_then(|at| at.split_once(',')) {
+                        // "hX,Y": the pointer rests there
+                        let (x, y) = (x.parse().unwrap_or(0.0), y.parse().unwrap_or(0.0));
+                        scene.cursor = (x, y);
+                        scene.ui.mouse_move(x, y);
+                        scene.ui.label.at_once();
+                        continue;
+                    }
+                    if let Some(n) = item.strip_prefix('g').and_then(|n| n.parse().ok()) {
+                        // "gN": the selected become group N (then "t4": it is so)
+                        scene.press_group(n, true);
+                        scene.ui_frame();
+                        continue;
+                    }
+                    if let Some(b) = item.strip_prefix('b') {
+                        // "bX,Y,X2,Y2": a box around others
+                        let v: Vec<f32> = b.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+                        if let Ok(v) = <[f32; 4]>::try_from(v) {
+                            scene.select_units_in(v, args.size, false);
+                            scene.ui_frame();
+                        }
+                        continue;
+                    }
                     let (x, y) = item.split_once(',').unwrap_or(("0", "0"));
                     let (x, y) = (
                         x.trim().parse().unwrap_or(0.0),
@@ -2818,6 +3094,26 @@ pub fn run() -> Result<()> {
                 shot::render_to_png(&gpu, format, args.size, &p, |view, w, h| {
                     scene.render(&gpu, view, w, h)
                 })?;
+                if let Ok(list) = std::env::var("WUSEL_DEBUG_CLICKS_DRAWN") {
+                    // "x,y;x,y|hX,Y": clicks after the first picture, after the second … on what has
+                    // its place only when it is drawn; "hX,Y": the pointer rests there
+                    for item in list.split('|').nth(k).unwrap_or_default().split(';') {
+                        let (rests, at) = item.strip_prefix('h').map_or((false, item), |at| (true, at));
+                        let Some((x, y)) = at.split_once(',') else { continue };
+                        let (x, y) = (x.trim().parse().unwrap_or(0.0), y.trim().parse().unwrap_or(0.0));
+                        if rests {
+                            scene.cursor = (x, y);
+                            scene.ui.mouse_move(x, y);
+                            scene.ui.label.at_once();
+                            continue;
+                        }
+                        let ev = scene.ui.click(x, y);
+                        debug_ui_event(&mut scene, ev);
+                        let ev = scene.ui.mouse_up(x, y);
+                        debug_ui_event(&mut scene, ev);
+                        scene.ui_frame();
+                    }
+                }
                 scene.advance(every * wusel_game::game::MS_PER_TICK as f32);
             }
             return Ok(());
@@ -2842,12 +3138,12 @@ pub fn run() -> Result<()> {
                 scene.loading()
             });
             let middle = (f64::from(w) / 2.0, f64::from(h) / 2.0);
-            let looks = debug_view::Looks { may: scene.may_look(), at: scene.looks_at(), plays: true };
+            let looks = debug_view::Looks { may: scene.may_look(), at: scene.looks_at(), plays: true, speed: scene.speed_now() };
             debug.draw(&gpu, format, view, (w, h), &scene.session, debug_view::Under::of_scene(&scene, middle), looks);
-            if options::on("own_pointer") {
+            if cursor::painted() {
                 let id = Some(cursor::choose(&scene, Default::default()));
                 let mut pointer = cursor::Cursors::default();
-                pointer.choose(cursor::Look { shown: id.map(cursor::Shown::Four), percent: cursor::percent(), painted: true });
+                pointer.choose(cursor::Look::new(id.and_then(cursor::in_scene), true));
                 pointer.paint(&gpu, format, view, (w, h), scene.cursor);
             }
         });
@@ -2859,7 +3155,7 @@ pub fn run() -> Result<()> {
         // WUSEL_SAVE_AT=<seconds>:<file>: a savegame then (busy late-game saves
         // for frame-time checks on devices: `--load` it there)
         if let session::Session::Local { game: g, .. } = &mut session {
-            seat_computers(g);
+            seat_computers(g.get_mut());
         }
         let mut save_at = std::env::var("WUSEL_SAVE_AT").ok().and_then(|v| {
             let (t, f) = v.split_once(':')?;
@@ -2906,6 +3202,7 @@ pub fn run() -> Result<()> {
         let mut next_log = std::time::Instant::now();
         while std::time::Instant::now() < end {
             let now = std::time::Instant::now();
+            let speed = if session.is_multiplayer() { options::match_speed() } else { speed };
             session.advance_with((now - last).as_secs_f32() * 1000.0 * speed, &mut acc, |g, cmds| {
                 if let Some(r) = rec.as_mut() {
                     r.tick(cmds, g);
@@ -2961,6 +3258,7 @@ pub fn run() -> Result<()> {
     run_window(el, args)?;
     // another release, if somebody has chosen a match or a replay that needs it
     releases::run_next();
+    fresh::run_again();
     Ok(())
 }
 
@@ -2987,8 +3285,11 @@ pub fn run_window(el: EventLoop<()>, args: Args) -> Result<()> {
         run: None,
         error: None,
     };
+    session::set_watched(true);
+    report::begin();
     el.run_app(&mut app)?;
     platform::get().shutdown();
+    report::crashed::all_well();
     app.error.or(app.run.and_then(|r| r.failed)).map_or(Ok(()), Err)
 }
 
@@ -3001,7 +3302,7 @@ pub fn game_escape(r: &mut Running, el: &ActiveEventLoop) -> bool {
         sc.flow.exit = true;
         return true;
     }
-    if sc.leave_modes() || r.building.take().is_some() || platform::get().escape(r, el) {
+    if sc.ui.answer_crush(false).is_some() || sc.close_large_map() || sc.leave_modes() || r.building.take().is_some() || platform::get().escape(r, el) {
         return true;
     }
     if ended && home::after::ask(r) {
@@ -3040,41 +3341,54 @@ fn update_cursor(r: &mut Running, el: &ActiveEventLoop) {
     let over = home::over::is_open(r).then(|| home::over::pages(r)).flatten();
     let table = || r.table.as_ref().is_some_and(|t| t.hides_pointer());
     let covered = over.is_some();
-    // the pages in the look of a game have its pointer
-    let of_pages = over.or(r.home.as_ref()).and_then(|h| h.pointer()).map(|g| match g {
-        wusel_match::GameId::S4 => cursor::Shown::Four(cursor::res::ARROW),
-        g => cursor::Shown::Of(g),
-    });
+    let of_pages = cursor::on_pages(over.or(r.home.as_ref()).and_then(|h| h.pointer()));
     let elsewhere = over.map_or_else(|| beside || table(), |h| h.hides_pointer()) || r.home.as_ref().is_some_and(|h| h.hides_pointer());
-    let painted = !elsewhere && options::on("own_pointer");
-    let hidden = elsewhere || painted;
+    let painted = !elsewhere && cursor::painted();
+    let hidden = elsewhere || painted || r.hold.from().is_some();
     if hidden != r.pointer_hidden {
         r.pointer_hidden = hidden;
         r.window.set_cursor_visible(!hidden);
     }
     let raw = keys::held(r.shift, r.ctrl, r.alt);
     let held = if r.scene.is_some() { hands::keys(r).would_mean(keys::Hand::Order, raw) } else { Mods::default() };
+    let scrolling = r.drag.is_some() && (r.right.is_none() || hands::has_moved(&r.begun));
     let id = r.scene.as_ref().filter(|_| !covered).map(|sc| {
-        let scrolling = r.drag.is_some()
-            && r.right.is_none_or(|(x, y)| (r.cursor.0 - x).abs() + (r.cursor.1 - y).abs() > 4.0);
         cursor::choose(
             sc,
             cursor::Input {
                 shift: held.shift,
                 ctrl: held.ctrl,
                 alt: held.alt,
-                scrolling,
+                scrolling: scrolling && options::dragging() != options::Dragging::Stays,
             },
         )
     });
     if let Some(sc) = r.scene.as_mut() {
-        sc.scrolling = id == Some(cursor::res::SCROLL);
+        sc.scrolling = scrolling && !matches!(id, None | Some(cursor::res::PAUSED));
     }
-    r.cursors.show(el, &r.window, cursor::Look { shown: id.map(cursor::Shown::Four).or(of_pages), percent: cursor::percent(), painted });
+    r.cursors.show(el, &r.window, cursor::Look::new(id.map_or(of_pages, cursor::in_scene), painted));
 }
 
 /// The pointer over the finished picture, if it is ours to paint.
 fn paint_pointer(r: &mut Running, frame: &wgpu::TextureView) {
+    let covered = home::over::is_open(r) || r.home.is_some() || r.video.is_some();
+    if !covered {
+        // those of the people at the screen of a game that leaves them to us
+        let mut all = r.table.as_ref().map_or_else(Vec::new, |t| t.pointers());
+        all.extend(r.beside.as_ref().map_or_else(Vec::new, |b| b.play.pointers()));
+        r.cursors.paint_all(&r.gpu, r.format, frame, (r.config.width, r.config.height), &all);
+    }
+    if let Some((x, y)) = r.hold.from() {
+        // (the tables of the other games paint what is theirs)
+        let ours = r.scene.is_some() && !home::over::is_open(r) && r.beside.as_ref().is_none_or(|b| b.play.holds_pointer().is_none());
+        let (screen, at) = ((r.config.width, r.config.height), (x as f32, y as f32));
+        match options::dragging() {
+            options::Dragging::Original if ours => r.cursors.paint_mark(&r.gpu, r.format, frame, screen, at),
+            options::Dragging::Stays if ours => r.cursors.paint_held(&r.gpu, r.format, frame, screen, at),
+            _ => {}
+        }
+        return;
+    }
     let own = r.scene.is_some() && !r.is_split() && !home::over::is_open(r);
     // (a controller moves the one of the match, which the system need not follow)
     let at = if own { (r.cursor.0 * f64::from(r.scale), r.cursor.1 * f64::from(r.scale)) } else { r.mouse };
@@ -3090,6 +3404,7 @@ pub fn drop_to_menu(r: &mut Running) -> Result<()> {
     (r.scene, r.table, r.beside, r.mission) = (None, None, None, None);
     r.over = None;
     r.after = Default::default();
+    home::cheating::forget(&mut r.debug);
     home::window::open(r)
 }
 
@@ -3128,7 +3443,13 @@ fn leave_match(r: &mut Running, result: Option<launch::GameResult>) {
     let told = r.scene.as_ref().is_some_and(|s| s.flow.told);
     let result = result.filter(|_| !told);
     let outcome = result.as_ref().map(|res| home::window::outcome_s4(r, res));
-    let old = home::leave::Old { table: r.table.take(), scene: r.scene.take(), views: std::mem::take(&mut r.views), beside: r.beside.take() };
+    let old = home::leave::Old {
+        table: r.table.take(),
+        scene: r.scene.take(),
+        views: std::mem::take(&mut r.views),
+        beside: r.beside.take(),
+        waiting: Default::default(),
+    };
     home::leave::begin(r, old, result, outcome);
 }
 
@@ -3181,64 +3502,21 @@ fn sync_ime(r: &mut Running) {
     }
 }
 
-/// The replay viewer's "Play on": the game from here with the chosen
-/// seats, on this machine or, with seats for players online, hosted in a
-/// code room (through the menu, which connects in the background).
-fn play_on(r: &mut Running, el: &ActiveEventLoop) -> bool {
-    let Some(sc) = r.scene.as_mut() else { return false };
-    if !std::mem::take(&mut r.play_on) {
-        return false;
-    }
-    let zoom = sc.camera.zoom;
-    let session::Session::Replay(v) = &mut sc.session else { return false };
-    let title = v.map.clone();
-    let res = v.resumed();
-    let res = match res {
-        Ok(res) => res,
-        Err(e) => {
-            log::warn!("playing on: {e:#}");
-            return false;
-        }
-    };
-    if let Some(sc) = r.scene.as_mut() {
-        sc.audio.stop_music();
-    }
-    go_on_from(r, el, res, &title, zoom);
-    true
-}
-
-/// A match that goes on from a replay.
-fn go_on_from(r: &mut Running, el: &ActiveEventLoop, res: replay::Resumed, title: &str, zoom: f32) {
-    if !res.open.is_empty() {
-        back_to_menu(r, el);
-        if let Some(h) = r.home.as_mut() {
-            h.host_replay(res);
-        }
-        return;
-    }
-    let session = session::Session::local(res.game, res.me);
-    (r.scene, r.table) = (None, None);
-    show_match(r, session, res.texture_set, title, Vec::new(), zoom);
-    if r.scene.is_none() && r.table.is_none() {
-        show_menu(r, el, None, None);
-    }
-}
-
 fn game_housekeeping(r: &mut Running, el: &ActiveEventLoop) -> bool {
-    if play_on(r, el) {
+    if again::follow(r, el) {
         return true;
     }
     let Some(sc) = r.scene.as_mut() else {
         return false;
     };
     if sc.autosave_due() {
-        // written in the background (compressing takes a moment)
-        let path = savegame::path_of("autosave", sc.session.running());
-        let (game, crew, ts) = (sc.session.running().clone(), sc.session.crew_memory(), sc.texture_set);
+        // written in the background (that takes a moment)
+        let path = savegame::path_of(&savegame::slot("autosave"), sc.session.running());
+        let (kept, ts) = (sc.session.kept(), sc.texture_set);
         let local = sc.session.roster().is_none();
         let desk = split::desk(sc, &r.views, r.beside.as_mut());
         std::thread::spawn(move || {
-            let done = savegame::save_with(&path, &game, &crew, ts, &desk);
+            let done = kept.crew().and_then(|crew| savegame::save_with(&path, &kept.game, &crew, ts, &desk));
             savegame::autosaved(&path, &done);
             if done.is_ok() && local {
                 platform::get().saved(&path);
@@ -3264,20 +3542,21 @@ pub fn quick_save(r: &mut Running) {
     let Some(sc) = r.scene.as_ref() else { return };
     if let Some(roster) = sc.session.roster() {
         // network game: a save any of its players can host again
-        let path = savegame::network_dir().join("quicksave.s4mp");
+        let path = savegame::network_dir().join(savegame::slot("quicksave") + ".s4mp");
         match savegame::save_network(&path, sc.session.running(), &sc.session.crew_memory(), sc.texture_set, &roster) {
             Ok(()) => log::info!("saved {}", path.display()),
             Err(e) => log::warn!("save failed: {e:#}"),
         }
         return;
     }
-    save_as(r, "quicksave");
+    save_as(r, &savegame::slot("quicksave"));
 }
 
 /// Save the running game under a name (save page, quick save).
 /// and say how that went.
 pub fn save_as(r: &mut Running, name: &str) -> String {
     let Some(sc) = r.scene.as_mut() else { return String::new() };
+    r.cursors.busy(&r.window);
     let desk = split::desk(sc, &r.views, r.beside.as_mut());
     let path = savegame::path_of(name, sc.session.running());
     let result = match sc.session.roster() {
@@ -3291,6 +3570,7 @@ pub fn save_as(r: &mut Running, name: &str) -> String {
     let msg = match result {
         Ok(()) => {
             log::info!("saved {}", path.display());
+            sc.saved_at = sc.session.running().seconds();
             if sc.session.roster().is_none() {
                 platform::get().saved(&path);
             }
@@ -3306,9 +3586,25 @@ pub fn save_as(r: &mut Running, name: &str) -> String {
     msg
 }
 
+/// The key for it: asks first if that would lose more than a moment of the match. The same key
+/// once more is a yes.
+pub fn quick_load(r: &mut Running, path: &std::path::Path) {
+    let Some(sc) = r.scene.as_mut() else { return };
+    let words = match sc.session.is_multiplayer() || sc.ui.asks_to_load() {
+        true => None,
+        false => savegame::question(path, sc.session.running(), sc.saved_at),
+    };
+    let ev = match words {
+        Some(words) => sc.ui.ask_to_load(path.to_path_buf(), words),
+        None => sc.ui.answer(true).or_else(|| Some(ui::UiEvent::LoadSave(path.to_path_buf()))),
+    };
+    ui_event(r, ev);
+}
+
 /// Replace the running local game by a savegame.
 fn load_into(r: &mut Running, path: &std::path::Path) {
     let Some(sc) = r.scene.as_mut() else { return };
+    r.cursors.busy(&r.window);
     #[cfg(target_os = "android")]
     let _busy = android::Busy::new();
     let Some(rules) = sc.session.game_mut().map(|g| g.rules()) else {
@@ -3329,9 +3625,12 @@ fn load_into(r: &mut Running, path: &std::path::Path) {
         }
         Ok(saved) => {
             sc.session.replace(saved);
+            sc.saved_at = sc.session.running().seconds();
             log::info!("loaded {}", path.display());
             sc.flow = Default::default();
             sc.ui.script = Default::default();
+            sc.recall();
+            r.views.iter_mut().for_each(|v| v.scene.ui.share_history(&sc.ui));
             sc.init_flow(None);
         }
         Err(e) => {
@@ -3371,6 +3670,11 @@ fn ui_event(r: &mut Running, ev: Option<ui::UiEvent>) -> bool {
                 sc.center_on(p);
             }
         }
+        ui::UiEvent::Unit(id, p) => {
+            if let Some(sc) = r.scene.as_mut() {
+                sc.show_unit(id, p);
+            }
+        }
         ui::UiEvent::Visit(p, house) => {
             if let Some(sc) = r.scene.as_mut() {
                 sc.visit(p, house);
@@ -3407,8 +3711,9 @@ fn ui_event(r: &mut Running, ev: Option<ui::UiEvent>) -> bool {
         }
         ui::UiEvent::SaveAs(name) => drop(save_as(r, &name)),
         ui::UiEvent::SelectGroup(n) => {
+            let make = r.ctrl;
             if let Some(sc) = r.scene.as_mut() {
-                sc.select_group(n);
+                sc.press_group(n, make);
             }
         }
         ui::UiEvent::FindSettler(t, m) => {
@@ -3426,6 +3731,10 @@ fn ui_event(r: &mut Running, ev: Option<ui::UiEvent>) -> bool {
             home::over::ask_give_up(r, player);
         }
         ui::UiEvent::Settings => home::over::open(r, home::over::Goal::Settings),
+        ui::UiEvent::Report => {
+            let player = r.scene.as_ref().map(|sc| sc.player);
+            home::reporting::from_match(r, player, r.part);
+        }
         ui::UiEvent::Chains(house) => {
             let Some(sc) = r.scene.as_ref() else { return false };
             let house = house.and_then(ui::rule_name);
@@ -3603,7 +3912,9 @@ fn debug_ui_event(scene: &mut Scene, ev: Option<ui::UiEvent>) {
         }
         Some(ui::UiEvent::TutorialReset) => scene.tutorial_event(16, &[1711]),
         Some(ui::UiEvent::GoTo(p)) => scene.center_on(p),
+        Some(ui::UiEvent::SelectGroup(n)) => scene.press_group(n, false),
         Some(ui::UiEvent::Visit(p, house)) => scene.visit(p, house),
+        Some(ui::UiEvent::Unit(id, p)) => scene.show_unit(id, p),
         Some(ui::UiEvent::Write) => scene.net.open_chat(&scene.session),
         Some(ui::UiEvent::Hearers) => scene.net.next_hearers(&scene.session),
         Some(ui::UiEvent::FindSettler(t, m)) => scene.find_settlers(t, m),

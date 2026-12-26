@@ -5,6 +5,9 @@ import numpy as np
 from figure import UP, V, ring, smooth, strap, trunk, turn, unit, wave
 
 
+FRIENDLY = [False]                                      # for large pictures as in art/brand: raised brows, a smile, open eyes, a smooth chest
+
+
 def face(s, b, skin="skin", nose=1.0, eyes=True, brow=None, ear=True, jaw=1.0, chin=0.0):
     r, R, at = b.b["head"], b.HEAD, b.head
 
@@ -20,14 +23,17 @@ def face(s, b, skin="skin", nose=1.0, eyes=True, brow=None, ear=True, jaw=1.0, c
     for m in (1, -1):
         if ear:
             s.blob(at + R @ V(-.1, m * r * .90, -r * .10), (.95, .55, 1.35), skin, R, (6, 8))
-        if eyes == "slit":
+        if eyes == "slit" and not FRIENDLY[0]:
             s.blob(at + R @ V(r * .86, m * r * .38, r * .10), (.42, .8, .26), "dark", R @ turn(0, 0, 10 * m), (6, 8))
         elif eyes:
             s.blob(at + R @ V(r * .82, m * r * .36, r * .13), (.5, .72, .62), "eye", R, (6, 8))
             s.blob(at + R @ V(r * .82 + .32, m * r * .34, r * .11), (.3, .42, .52), "dark", R, (6, 8))
         if brow:
-            s.blob(at + R @ V(r * .84, m * r * .38, r * .32), (.55, 1.05, .34), brow, R @ turn(0, 0, -8 * m), (6, 8))
-    s.blob(at + R @ V(r * .84, 0, -r * .46), (.5, 1.1, .28), "mouth", R, (6, 8))
+            s.blob(at + R @ V(r * .84, m * r * .38, r * (.40 if FRIENDLY[0] else .32)), (.55, 1.05, .34), brow, R @ turn(0, 0, (9 if FRIENDLY[0] else -8) * m), (6, 8))
+    if FRIENDLY[0]:
+        s.tube([at + R @ V(r * (.90 - .05 * q * q), q * r * .27, r * (-.52 + .10 * q * q)) for q in (-1, -.5, 0, .5, 1)], (.16, .27, .32, .27, .16), "mouth", 8, 3)
+    else:
+        s.blob(at + R @ V(r * .84, 0, -r * .46), (.5, 1.1, .28), "mouth", R, (6, 8))
     s.tube([b.neck - b.C @ UP * 1.5, b.neck + b.C @ UP * .5, at - R @ UP * r * .5], (2.3, 2.0, 2.0), skin, 10, 2)
 
 
@@ -153,7 +159,10 @@ def limbs(s, b, skin="skin", sleeve=None, leggings=None, shoes=None, gloves=None
             s.tube([e + (h - e) * .62, e + (h - e) * .92], (r[3] + .55, r[3] + .5), cuffs, 12, 2, straight=True)
         hip, knee, ank, F = b.legs[k]
         r = B["leg"]
-        s.tube([hip, hip + (knee - hip) * .5, knee, knee + (ank - knee) * .4, ank], (r[0], r[0] * .92, r[1], r[2], r[3]), skin, 12, 3)
+        if FRIENDLY[0]:                                 # large, one would see the hips through the cloth
+            s.tube([hip, hip + (knee - hip) * .3, hip + (knee - hip) * .6, knee, knee + (ank - knee) * .4, ank], (r[0] * .6, r[0] * .72, r[0] * .88, r[1], r[2], r[3]), skin, 12, 3)
+        else:
+            s.tube([hip, hip + (knee - hip) * .5, knee, knee + (ank - knee) * .4, ank], (r[0], r[0] * .92, r[1], r[2], r[3]), skin, 12, 3)
         if leggings:
             mat, part, wide = leggings
             pts, rad = [hip, hip + (knee - hip) * min(1, part)], [r[0] + wide, r[1] + wide]
@@ -365,6 +374,8 @@ def vest(s, b, mat, low=.02, gap=26, out=.5, levels=None):
 
 def muscles(s, b, mat="skin", belly=1.0):
     """Of somebody with a bare chest: breast, shoulder blades, belly."""
+    if FRIENDLY[0]:
+        return
     K, B = b.b["chest"], b.b["belly"]
     gx, gy = b.girth(.72)
     p, R = b.at(.72)
@@ -377,6 +388,8 @@ def muscles(s, b, mat="skin", belly=1.0):
 
 
 def bosom(s, b, mat, size=1.0):
+    if FRIENDLY[0]:
+        return
     for m in (1, -1):
         s.blob(b.middle + b.C @ V(b.b["chest"][0] * b.girth(.7)[0] * .62, m * 2.0, -2.7), (2.0 * size, 1.9 * size, 1.8 * size), mat, b.C, (8, 10))
 

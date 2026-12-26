@@ -8,19 +8,25 @@
 mod act;
 pub(crate) mod after;
 pub mod bench;
+pub mod beside;
 pub(crate) mod chains;
+pub(crate) mod cheating;
 mod choosing;
 pub mod controls;
 mod drawn;
+mod first_day;
 pub mod folders;
 mod gather;
 mod generator;
 mod ground;
 pub(crate) mod leave;
+mod installing;
 mod library;
 mod look;
 pub(crate) mod lookup;
+mod matching;
 pub(crate) mod over;
+mod own;
 mod pictures;
 mod places;
 mod platform;
@@ -28,12 +34,14 @@ pub mod playback;
 mod hit;
 mod hotkeys;
 mod release;
+pub(crate) mod reporting;
 mod monkey;
 mod noise;
 pub mod script;
 mod seen;
 pub mod minds;
 mod shell;
+pub mod sources;
 pub mod window;
 
 use crate::gpu::Gpu;
@@ -41,7 +49,7 @@ use crate::online::{self, Browser, HostMap};
 use crate::rooms::{News, Room, Rooms};
 use crate::session::Session;
 use wusel_match::repeat::Repeat;
-use crate::{audio, options, settings, table};
+use crate::{audio, options, remembered, settings, table};
 use noise::Noise;
 use anyhow::Result;
 use look::{Look, Under, Which};
@@ -58,7 +66,7 @@ use wusel_input::draw::Image;
 use wusel_input::input::Input;
 use wusel_match::GameId;
 use wusel_match::setup::{Device, Setup};
-use wusel_menu::world::{Door, Land, Local, Net, Outcome, Picture, World};
+use wusel_menu::world::{Door, Land, Local, Memory, Net, Outcome, Picture, World};
 use wusel_menu::{BESIDE, Menu, words::Say};
 use wusel_net::msg::Stand;
 use wusel_ui::draw::{List, Pic};
@@ -82,8 +90,12 @@ pub enum Act {
     Platform(crate::menu::MenuAction),
     Fullscreen,
     Screenshot,
-    /// Show the system's window for folders, for this game (empty: any).
-    ChooseFolder(String),
+    /// Somebody wants to tell the makers something: take the picture now.
+    Report,
+    /// Out of the match, back to the replay from which it goes on.
+    ToReplay,
+    /// Show the system's window for folders or files.
+    Choose(folders::Wanted),
     /// Put the system's pointer there.
     Pointer(f32, f32),
     /// The film this game begins with.
@@ -92,6 +104,10 @@ pub enum Act {
     GiveUp(u8),
     /// The match below has ended: away from it, or stay.
     Ended { leave: bool },
+    /// Whether they want to cheat in the match below.
+    Cheats(bool),
+    /// Something for this player of the match below ([`cheating`]).
+    Trick { player: u8, trick: String },
     Quit,
 }
 
@@ -194,6 +210,8 @@ pub struct Home {
     choosing: Option<Box<choosing::Choosing>>,
     preparing: Option<choosing::Preparing>,
     settled: bool,
+    /// Who may come in as soon as a map is open.
+    door_for: Option<Door>,
     /// The land of the open map, for the page on which places are set.
     surveying: Option<Receiver<Result<wusel_match::starts::Spots, String>>>,
     surveyed: u64,
@@ -216,10 +234,22 @@ pub struct Home {
     arriving: bool,
     /// Another release that comes, or starts.
     release: release::Coming,
+    reporting: reporting::Reporting,
     /// The system's window for folders is open.
     asked: Option<folders::Asked>,
     /// The games are searched for again.
     searching: Option<folders::Search>,
+    looking: Option<sources::Looking>,
+    taken: sources::Taken,
+    /// Everything is being copied beside the program.
+    moving: Option<beside::Moving>,
+    /// The program is being installed or removed.
+    working: Option<installing::Work>,
+    /// The program that was installed, and where it keeps its things.
+    installed: Option<PathBuf>,
+    installed_home: Option<PathBuf>,
+    /// Copies of the games are being made or deleted.
+    owning: Option<own::Work>,
     /// The window is there, with sound and devices.
     awake: bool,
     /// When (`clock`) the skin moves something the next time.
@@ -266,14 +296,32 @@ fn fonts() -> Fonts {
     f
 }
 
+/// How much larger the values of `menu_size` make everything.
+const SIZES: [f32; 4] = [0.8, 1.0, 1.25, 1.5];
+
 /// As the player likes it on all pages.
 fn screen((w, h): (u32, u32)) -> Screen {
-    let s = Screen::new(w as f32, h as f32);
-    if folders::phone() { s.touched(folders::density()) } else { s }
+    let size = SIZES.get(options::value("menu_size").max(0) as usize).copied().unwrap_or(1.0);
+    let s = Screen::new(w as f32, h as f32).zoomed(size);
+    match folders::scale() {
+        _ if folders::phone() => s.touched(folders::density()),
+        0.0 => s,
+        scale if crate::setup::wanted() => {
+            // (its window is as small on a large screen as on a small one, and its letters as the system wants them)
+            let s = s.at_desk(scale);
+            s.zoomed(size * (SETUP_UNIT * scale / s.unit()).max(1.0))
+        }
+        scale => s.at_desk(scale),
+    }
 }
 
-/// The match somebody has arranged, kept for the next time while the program
-/// runs.
+/// Points of the system for a unit of the setup, at least.
+const SETUP_UNIT: f32 = 0.62;
+
+/// What [`remembered`] calls the memory of the pages.
+const MENU: &str = "menu";
+
+/// The match that was played last, for "once more".
 fn last_setup() -> &'static Mutex<Option<Setup>> {
     static LAST: OnceLock<Mutex<Option<Setup>>> = OnceLock::new();
     LAST.get_or_init(Default::default)
@@ -309,7 +357,7 @@ impl Home {
     /// For the settings over a match ([`Home::over_match`]): whoever waits for them does
     /// not wait for campaigns and savegames, too.
     /// In the menu of the original games they are those of this one.
-    pub fn prepare_settings(size: (u32, u32), under: Under) -> Prepared {
+    fn prepare_settings(size: (u32, u32), under: Under) -> Prepared {
         Self::prepare_with(size, under, Self::settings)
     }
 
@@ -342,8 +390,17 @@ impl Home {
             no_access: folders::no_access(),
             campaign_preset: settings::get().campaign_preset.min(2) as usize,
             options: gather::options(),
-            short: short(folders::phone()),
+            short: few(wusel_options::SHORT, folders::phone()),
+            topics: few(wusel_options::TOPICS, folders::phone()),
             update: gather::update(),
+            update_came: crate::updater::came_later(),
+            home: settings::get().original.and_then(|t| gather::game_of(&t)),
+            keeping: beside::keeping(false),
+            installing: crate::setup::wanted().then(crate::setup::state),
+            own_copies: own::offered(),
+            report: reporting::world(),
+            // (also over a match: what is remembered there is remembered with all the rest)
+            memory: Memory::read(&remembered::get(MENU)),
             ..World::default()
         };
         gather::presets(&mut world);
@@ -358,6 +415,7 @@ impl Home {
             World {
                 power: gather::power(),
                 first: !settings::first_launch_done(),
+                first_day: first_day::offered(),
                 campaigns: gather::campaigns(language),
                 progress: progress(),
                 numbers: gather::numbers(language),
@@ -368,19 +426,19 @@ impl Home {
                 minds: minds::all(),
                 recent: bench::recent(),
                 extra: crate::platform::get().main_button(),
-                setup: last_setup().lock().unwrap_or_else(|e| e.into_inner()).clone(),
+                plans: remembered::plans(),
                 ..settings.join().unwrap_or_else(|e| std::panic::resume_unwind(e))
             }
         });
         world.last = gather::last(&world.saves);
         gather::previews(&mut world);
         world.online.account = gather::account();
-        let name = crate::platform::get().player_name();
+        let name = crate::platform::own_name();
         world.people = vec![Local { seat: 0, name, device: Device::Mouse }];
         world.news = gather::news(&world.update);
         world.welcome = ["auto_updates", "show_changelog", "crash_reports"].map(String::from).into();
         let kept = settings::get();
-        world.last_map = world.setup.as_ref().and(kept.last_map);
+        world.last_map = kept.last_map;
         world.last_tribe = kept.last_tribe.unwrap_or_default();
         world
     }
@@ -442,6 +500,7 @@ impl Home {
             choosing: None,
             preparing: None,
             settled: false,
+            door_for: None,
             surveying: None,
             surveyed: 0,
             before: "start",
@@ -456,8 +515,16 @@ impl Home {
             shown: None,
             arriving: false,
             release: Default::default(),
+            reporting: Default::default(),
             asked: folders::left_open(),
             searching: None,
+            looking: None,
+            taken: Default::default(),
+            moving: None,
+            working: None,
+            installed: None,
+            installed_home: None,
+            owning: None,
             awake: false,
             lively: 0.0,
             touched: 0.0,
@@ -471,14 +538,7 @@ impl Home {
             home.ui.picture(pic, i.w as f32, i.h as f32);
             home.paint.set(&gpu.device, &gpu.queue, pic, i.w, i.h, &i.rgba);
         }
-        let w = &home.menu.world;
-        let first = match () {
-            // nothing else makes sense without them, and whoever comes for the first
-            // time hears why one of them cannot be played
-            _ if w.have().is_empty() || w.first && w.games.iter().any(|g| g.problem.is_some()) => "files",
-            _ if w.first => "welcome",
-            _ => "start",
-        };
+        let first = home.first_page();
         home.menu.open(&mut home.ui, first);
         home.fit();
         home.release_came_back();
@@ -486,6 +546,18 @@ impl Home {
             home.wake();
         }
         Ok(home)
+    }
+
+    fn first_page(&self) -> &'static str {
+        let w = &self.menu.world;
+        match () {
+            _ if w.installing.is_some() => "setup",
+            // nothing else makes sense without them, and whoever comes for the first
+            // time hears why one of them cannot be played
+            _ if w.have().is_empty() || w.first && w.games.iter().any(|g| g.problem.is_some()) => "files",
+            _ if w.first => w.questions(),
+            _ => "start",
+        }
     }
 
     /// The window is to be seen: with sound and controllers from now on.
@@ -512,11 +584,11 @@ impl Home {
         self.below = Some(self.menu.page());
         match what {
             over::Goal::Settings => {
-                self.fix_preset();
+                self.in_match();
                 self.open("options");
             }
             over::Goal::Help(help) => {
-                self.fix_preset();
+                self.in_match();
                 self.menu.world.chains = help.all;
                 let all = (0..).zip(help.pictures).filter_map(|(n, i)| Some((n, i?)));
                 for (n, i) in all {
@@ -533,6 +605,11 @@ impl Home {
                 self.menu.refresh(&mut self.ui);
                 self.menu.ask_after_match(&mut self.ui);
             }
+            over::Goal::Cheats => {
+                self.menu.world.bare = true;
+                self.menu.refresh(&mut self.ui);
+                self.menu.ask_cheats(&mut self.ui);
+            }
             over::Goal::Chains { all, house, beside: [x, y, w, h], .. } => {
                 let tribe = all.tribes.first().copied();
                 self.menu.world.chains = *all;
@@ -541,11 +618,13 @@ impl Home {
                     None => self.menu.open_chains(&mut self.ui, tribe, house.as_deref()),
                 }
             }
+            over::Goal::Report { coming, .. } => self.open_report(coming),
         }
     }
 
-    /// A mission has the options of its campaign.
-    fn fix_preset(&mut self) {
+    /// What the options have to know of the match: a mission has those of its campaign.
+    fn in_match(&mut self) {
+        self.menu.world.keeping = beside::keeping(true);
         self.menu.world.preset_fixed = options::campaign().then(|| tr!("options-of-mission"));
     }
 
@@ -555,8 +634,8 @@ impl Home {
 
     /// Whoever came for them has left them.
     pub fn is_done(&self) -> bool {
-        // (after a match only an answer ends it)
-        self.menu.world.ended.is_none() && self.below.is_some_and(|page| page == self.menu.page() || self.menu.page() == "start")
+        // (only an answer ends a question)
+        !self.menu.world.bare && self.menu.world.ended.is_none() && self.below.is_some_and(|page| page == self.menu.page() || self.menu.page() == "start")
     }
 
     /// The first page, and nothing going on.
@@ -602,10 +681,10 @@ impl Home {
         }
     }
 
-    /// Play on from a replay, with players who join.
-    pub fn host_replay(&mut self, r: crate::replay::Resumed) {
-        let begun = self.rooms.host_replay(r);
-        self.connecting(begun);
+    /// The host of a match has gone back to a replay that is not here yet.
+    pub fn wait_for(&mut self, room: Room) {
+        self.rooms.room = Some(room);
+        self.news(News::Opened);
     }
 
     /// For the videos of Settlers IV, if it is that game that is heard.
@@ -627,7 +706,7 @@ impl Home {
     /// The game whose pointer the pages have.
     pub fn pointer(&self) -> Option<GameId> {
         match self.look.which {
-            Which::Original(g, ..) => Some(g),
+            Which::Original(g, ..) | Which::Drawn(g, _) => Some(g),
             Which::Ours(_) | Which::Stone(_) => None,
         }
     }
@@ -713,7 +792,7 @@ impl Home {
             Some(view) => {
                 self.shell.window = self.look.skin.window();
                 let ready = self.maps.done && (!view.framed || self.clock > SETTLED && !self.is_drawing());
-                self.shell.go_on(dt, &self.menu.world.maps, ready, view);
+                self.shell.go_on(dt, &self.menu.world.maps, ready, view, self.menu.world.alone());
             }
             None => self.shell.rest(dt, self.starting.is_some()),
         }
@@ -727,9 +806,10 @@ impl Home {
         }
         for pic in self.ui.take_wanted() {
             match self.menu.picture(pic) {
-                Some(Picture::Generated(_)) => self.generated_picture(pic),
+                Some(Picture::Generated(n)) => self.generated_picture(pic, n),
                 Some(Picture::Symmetry(game, choice)) => self.symmetry_picture(pic, &game, &choice),
                 Some(Picture::Offer(id)) => self.offered_picture(pic, &id),
+                Some(Picture::Report) => self.report_picture(pic),
                 Some(Picture::Land(_)) => {
                     if let Some(map) = &self.map {
                         let repeat = self.menu.world.setup.as_ref().map(|s| s.repeat.clone()).unwrap_or_default();
@@ -863,6 +943,10 @@ impl Home {
     fn look(&mut self) {
         let mut changed = false;
         for (pic, i) in self.pictures.take() {
+            if i.w == 0 {
+                self.menu.no_picture(&mut self.ui, pic);
+                continue;
+            }
             self.ui.lend(pic, i.w as f32, i.h as f32);
             self.fresh.push_back((pic, i));
         }
@@ -882,6 +966,7 @@ impl Home {
                 gather::lacking(&mut w.maps, &w.campaigns);
                 w.maps_done = self.maps.done;
                 gather::previews(w);
+                w.origins = sources::origins(&self.shelf.library, &w.maps);
                 changed = true;
             }
         }
@@ -918,6 +1003,11 @@ impl Home {
         self.look_release();
         changed |= self.look_generator();
         changed |= self.look_library();
+        changed |= self.look_sources();
+        changed |= self.look_beside();
+        changed |= self.look_setup();
+        changed |= self.look_own();
+        changed |= self.look_report();
         changed |= self.look_keys();
         let stand = match () {
             _ if self.menu.page() == "loading" => Stand::Loading,
@@ -959,6 +1049,7 @@ impl Home {
         if update != self.menu.world.update {
             self.menu.world.news = gather::news(&update);
             self.menu.world.update = update;
+            self.menu.world.update_came = crate::updater::came_later();
             changed = true;
         }
         if changed {
@@ -989,6 +1080,8 @@ impl Home {
         (w.setup, w.machine) = (Some(setup.clone()), room.machine());
         (w.lobby.chat, w.lobby.may_chat) = (room.said(), room.may_chat());
         w.lobby.needs = room.host_release().map(|v| crate::releases::needs(v, false));
+        let since = setup.machines.iter().map(|m| (m.number, crate::dates::month(room.since(m))));
+        w.lobby.since = since.filter(|s| !s.1.is_empty()).collect();
         match online::provider().caps().address {
             true => w.lobby.address = code,
             false => w.lobby.code = code,
@@ -1209,12 +1302,12 @@ impl Home {
     }
 }
 
-/// The options of the first page that mean something on this machine: a phone has no edge to push the
-/// mouse against, and a desk nothing to press with a finger.
-fn short(phone: bool) -> Vec<(String, Vec<String>)> {
-    let here = |k: &&&str| if phone { !["fullscreen", "wasd_scroll", "edge_scroll"].contains(*k) } else { **k != "touch_buttons" };
+/// The options of the first page, or of the pages about one thing, that mean something on this machine:
+/// a phone has no letters to hold and no edge to push the mouse against.
+fn few(all: &[(&str, &[&str])], phone: bool) -> Vec<(String, Vec<String>)> {
+    let here = |k: &&&str| !phone || !["fullscreen", "wasd_scroll", "edge_scroll", "own_pointer", "pointer_size"].contains(*k);
     let part = |(part, keys): &(&str, &[&str])| (part.to_string(), keys.iter().filter(here).map(|k| k.to_string()).collect());
-    wusel_options::SHORT.iter().map(part).collect()
+    all.iter().map(part).collect()
 }
 
 /// Seconds without a touch after which people count as gone for a while.
@@ -1239,8 +1332,9 @@ const BEHIND: [f64; 4] = [0.01, 0.02, 0.03, 1.0];
 
 fn maps_to_read() -> Request {
     let mut own_folders = gather::own_maps();
-    own_folders.push(gather::library_folders().maps);
-    Request { own_folders, cache: Some(crate::paths::user_dir().join("cache")), ..Request::new(gather::language()) }
+    let (more, without) = wusel_library::kept::map_places(&gather::library_folders());
+    own_folders.extend(more);
+    Request { own_folders, without, cache: Some(crate::paths::user_dir().join("cache")), ..Request::new(gather::language()) }
 }
 
 /// The missions won so far, also those the older menu of Settlers IV knows.
@@ -1255,8 +1349,15 @@ pub fn progress() -> Progress {
 /// The player won a mission. `seconds`: only if the time counts, that is without cheats.
 pub fn won(mission: &Mission, seconds: Option<u32>) {
     let now = std::time::UNIX_EPOCH.elapsed().map_or(0, |t| t.as_secs());
+    keep_progress(|all| {
+        all.won(&mission.campaign, &mission.id, wusel_catalog::Win::new(mission.difficulty, Some(now), seconds));
+    });
+}
+
+/// Change what is stored of the campaigns.
+fn keep_progress(change: impl FnOnce(&mut Progress)) {
     let mut all = progress();
-    all.won(&mission.campaign, &mission.id, wusel_catalog::Win::new(mission.difficulty, Some(now), seconds));
+    change(&mut all);
     if let Err(e) = all.save(&crate::platform::get().save_dir()) {
         log::warn!("campaign progress: {e}");
     }

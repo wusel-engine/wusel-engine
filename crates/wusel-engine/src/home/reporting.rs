@@ -1,0 +1,251 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The page `report`: what goes along is taken when somebody presses ([`capture`]), made ready in a
+//! thread, shown on the page and handed to [`crate::report`]. How it went is said on the page, or
+//! wherever people are by then.
+
+use super::{Act, Home, over};
+use crate::report::{self, Parts, Playing, Raw, Words, crashed, queue};
+use crate::scene::Scene;
+use crate::session::Session;
+use crate::{Running, replay, table};
+use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, TryRecvError};
+use wusel_input::draw::Image;
+use wusel_menu::Written;
+use wusel_menu::world::{Report, ReportPart, Reporting as State, WaitingReport};
+use wusel_ui::draw::Pic;
+use winit::event::{ElementState, KeyEvent};
+use winit::keyboard::{KeyCode, PhysicalKey};
+
+/// The report that is being written.
+#[derive(Default)]
+pub(super) struct Reporting {
+    coming: Option<Receiver<Parts>>,
+    parts: Parts,
+    /// The page knows the picture under this name.
+    pic: Option<Pic>,
+    /// It is on its way.
+    sent: Option<String>,
+}
+
+/// What the pages know before anybody presses.
+pub(super) fn world() -> Report {
+    Report { to_file: !report::can_send(), account: has_account(), crashed: crashed::last().is_some(), waiting: waiting(), ..Report::default() }
+}
+
+/// Whoever is known where the report goes is asked nothing about an answer.
+fn has_account() -> bool {
+    crate::platform::get().accounts().is_some_and(|a| !a.names.is_empty())
+}
+
+fn waiting() -> Vec<WaitingReport> {
+    queue::waiting().into_iter().map(|w| WaitingReport { id: w.id, title: w.title, bytes: w.bytes }).collect()
+}
+
+/// The window as it is now, without the pages over a match, and all there is to know of the match.
+/// `by`: the player who pressed, counted from 1; `home`: the menu, if there is no match.
+pub(crate) fn capture(r: &mut Running, by: Option<u8>, mut home: Option<&mut Home>) -> Raw {
+    let size = (r.config.width, r.config.height);
+    let (gpu, format) = (r.gpu.clone(), r.format);
+    let rgba = crate::shot::pixels(&gpu, format, size, |view, w, h| {
+        crate::draw_match(r, view);
+        if let Some(home) = home.as_deref_mut() {
+            home.render(&gpu, view, (w, h));
+        }
+    });
+    let picture = rgba.map(|rgba| Image { w: size.0, h: size.1, rgba }).map_err(|e| log::warn!("no picture for the report: {e:#}")).ok();
+    let controllers = home.map_or_else(|| controllers(r), |h| h.input.devices.pads().count());
+    Raw { picture, playing: playing(r, by), crashed: None, screen: (size, r.window.scale_factor()), controllers }
+}
+
+#[cfg(not(target_os = "android"))]
+fn controllers(r: &mut Running) -> usize {
+    match r.table.as_mut().and_then(table::Play::devices) {
+        Some(d) => d.pads().count(),
+        None => r.pad.connected(),
+    }
+}
+
+#[cfg(target_os = "android")]
+fn controllers(r: &mut Running) -> usize {
+    r.table.as_mut().and_then(table::Play::devices).map_or(0, |d| d.pads().count())
+}
+
+fn playing(r: &Running, by: Option<u8>) -> Option<Playing> {
+    match (&r.table, &r.scene) {
+        (Some(t), _) => Some(of_table(t, by)),
+        (None, Some(sc)) => Some(of_scene(sc, by)),
+        _ => None,
+    }
+}
+
+pub(super) fn of_table(t: &table::Play, by: Option<u8>) -> Playing {
+    of_match(&t.session, t.recording(), t.texture_set, &t.title, &t.seats, by)
+}
+
+pub(super) fn of_scene(sc: &Scene, by: Option<u8>) -> Playing {
+    let recording = sc.replay_rec.as_ref().map(|r| r.path.clone());
+    of_match(&sc.session, recording, sc.texture_set, &sc.flow.info.title, &table::people(&sc.session), by)
+}
+
+fn of_match(session: &Session, replay: Option<PathBuf>, texture_set: u32, title: &str, seats: &[table::Seat], by: Option<u8>) -> Playing {
+    let now = session.shared();
+    let (header, film) = match session {
+        Session::Replay(v) => (v.header.clone(), v.film()),
+        _ => {
+            let known = table::names(session, seats);
+            let seat = |p: u8| (p, known.get(&p).cloned(), !known.contains_key(&p));
+            let all: Vec<replay::SeatInfo> = (1..=now.players()).map(seat).collect();
+            (replay::Header::of(&now, session.is_multiplayer(), texture_set, title, &all), None)
+        }
+    };
+    let names = header.names();
+    let player = by.or_else(|| session.local_players().first().copied()).filter(|_| !session.is_replay());
+    Playing { now, header, replay, film, player, names }
+}
+
+/// What becomes of a report, in one line.
+fn said(news: &queue::News) -> String {
+    match news {
+        queue::News::Sent { number, later } => {
+            let text = if *later { tr!("page-report-sent-later-text", number = number.as_str()) } else { tr!("page-report-sent-text", number = number.as_str()) };
+            format!("{} {text}", tr!("page-report-sent"))
+        }
+        queue::News::Kept => tr!("page-report-kept-text"),
+        queue::News::Refused(why) => tr!("page-report-refused-text", why = why.as_str()),
+    }
+}
+
+/// For a match without pages over it: what there is to say about reports that somebody sent.
+pub(super) fn tell_match(r: &mut Running) {
+    if r.over.is_some() {
+        return;
+    }
+    for news in queue::take_news(None) {
+        let text = said(&news);
+        if let Some(t) = r.table.as_mut() {
+            t.message(&text);
+        } else if let Some(sc) = r.scene.as_mut() {
+            sc.ui.push_state(text);
+        }
+    }
+}
+
+/// Somebody wants to write one on the pages of `r.home`: the menu, or (`over`) those over a match.
+pub(super) fn from_pages(r: &mut Running, over: bool) {
+    let Some(mut home) = r.home.take() else { return };
+    let raw = match crashed::last().filter(|_| !over) {
+        // (about the last time: the menu is nothing to look at then)
+        Some(crash) => Raw { crashed: Some(crash), screen: ((r.config.width, r.config.height), r.window.scale_factor()), ..Raw::default() },
+        None => capture(r, None, (!over).then_some(&mut home)),
+    };
+    home.open_report(raw.begin());
+    r.home = Some(home);
+}
+
+/// About the match, from somebody in it (`by`) whose part of the window this is.
+pub(crate) fn from_match(r: &mut Running, by: Option<u8>, part: over::Share) {
+    if r.over.is_none() {
+        let coming = capture(r, by, None).begin();
+        over::open(r, over::Goal::Report { coming, part });
+    }
+}
+
+/// With Ctrl that is the key for it on all pages, as it is in the matches: alone it is the full screen.
+pub(super) fn is_key(e: &KeyEvent) -> bool {
+    e.physical_key == PhysicalKey::Code(KeyCode::F11) && e.state == ElementState::Pressed && !e.repeat
+}
+
+impl Home {
+    /// Somebody has pressed the key for it.
+    pub(super) fn ask_report(&mut self) {
+        // (what they write there stays)
+        if self.menu.page() != "report" {
+            self.acts.push(Act::Report);
+        }
+    }
+
+    /// The page, while the parts are on their way.
+    pub(crate) fn open_report(&mut self, coming: Receiver<Parts>) {
+        crashed::told();
+        self.menu.world.report = Report { crashed: false, collecting: true, ..world() };
+        (self.reporting.parts, self.reporting.coming) = (Parts::default(), Some(coming));
+        self.open("report");
+    }
+
+    /// The page wants to show it.
+    pub(super) fn report_picture(&mut self, pic: Pic) {
+        self.reporting.pic = Some(pic);
+        if let Some(i) = &self.reporting.parts.picture {
+            self.ui.lend(pic, i.w as f32, i.h as f32);
+            self.fresh.push_back((pic, i.clone()));
+        }
+    }
+
+    pub(super) fn send_report(&mut self, w: Written) {
+        let words = Words { idea: w.idea, text: w.text, answer: w.answer, parts: w.parts };
+        let letter = report::letter(&words, &self.reporting.parts.all);
+        let failed = |e: anyhow::Error| {
+            log::warn!("the report is not written: {e:#}");
+            State::Refused(e.to_string())
+        };
+        self.menu.world.report.state = match report::can_send() {
+            true => match queue::hand_in(&letter) {
+                Ok(id) => {
+                    self.reporting.sent = Some(id);
+                    State::Sending
+                }
+                Err(e) => failed(e),
+            },
+            false => queue::write(&letter).map_or_else(failed, |p| State::Written(p.display().to_string())),
+        };
+        self.menu.refresh(&mut self.ui);
+    }
+
+    pub(super) fn drop_report(&mut self, id: &str) {
+        queue::drop(id);
+        self.menu.world.report.waiting = waiting();
+        self.menu.refresh(&mut self.ui);
+    }
+
+    /// What is ready, and what has arrived. True: something on the page is new.
+    pub(super) fn look_report(&mut self) -> bool {
+        let mut changed = false;
+        let ready = match self.reporting.coming.as_ref().map(Receiver::try_recv) {
+            Some(Ok(parts)) => Some(parts),
+            Some(Err(TryRecvError::Disconnected)) => Some(Parts::default()),
+            _ => None,
+        };
+        if let Some(parts) = ready {
+            let shown = |p: &report::Part| ReportPart { name: p.name, bytes: p.bytes(), text: p.text.clone() };
+            let r = &mut self.menu.world.report;
+            (r.parts, r.collecting) = (parts.all.iter().map(shown).collect(), false);
+            (self.reporting.parts, self.reporting.coming) = (parts, None);
+            if let Some(pic) = self.reporting.pic {
+                self.report_picture(pic);
+            }
+            changed = true;
+        }
+        let of_ours = self.reporting.sent.as_deref().and_then(queue::take_news_of);
+        if let Some(news) = of_ours {
+            self.reporting.sent = None;
+            self.menu.world.report.waiting = waiting();
+            if self.menu.page() == "report" {
+                self.menu.world.report.state = match news {
+                    queue::News::Sent { number, later } => State::Sent { number, later },
+                    queue::News::Kept => State::Kept,
+                    queue::News::Refused(why) => State::Refused(why),
+                };
+            } else {
+                self.menu.world.report.state = State::Writing;
+                self.ui.notify(&said(&news), 6.0);
+            }
+            changed = true;
+        }
+        for news in queue::take_news(self.reporting.sent.as_deref()) {
+            self.ui.notify(&said(&news), 6.0);
+        }
+        changed
+    }
+}
