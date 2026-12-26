@@ -22,8 +22,13 @@ gen-style-archipelago = Beaucoup d’îles de toutes tailles
 gen-style-fjords = Terres aux criques profondes
 gen-style-plateau = Plateaux à plusieurs niveaux
 gen-style-original = Comme une carte du jeu
+gen-style-world = Un monde du jeu lui-même
+gen-world-size = Taille du monde
+gen-world-size-help = 1 est petit et vite joué, 3 est la taille de toutes les missions des Settlers I, 8 est le plus grand. La graine peut aussi être les 16 chiffres (de 1 à 8) d’un monde que vous connaissez.
 gen-theme = Paysage
 gen-theme-help = Le climat de la carte, et donc ce qui y pousse.
+gen-theme-summer = Été
+gen-theme-desert = Désert
 gen-theme-greenland = Terre verte
 gen-theme-wasteland = Terre aride
 gen-theme-winter = Monde d’hiver
@@ -268,7 +273,7 @@ gen-preset-original-help = Comme les cartes livrées avec le jeu.
 # Esquisses
 
 gen-sketch-no-land = Il n’y a de terre pour personne. Dessines-en.
-gen-sketch-too-few = Il y a de la place pour { $room } joueurs sur { $players }. Dessine plus de terre ou choisis moins de joueurs.
+gen-sketch-too-few = Place pour { $room } joueurs sur { $players }. Dessine plus de terre ou choisis moins de joueurs.
 gen-sketch-in-water = Le joueur { $n } commence dans l’eau et reçoit une place sur terre.
 gen-sketch-narrow = Le joueur { $n } a peu de place : plus de terre aiderait.
-gen-sketch-too-close = Les joueurs { $a } et { $b } commencent très près l’un de l’autre.
+gen-sketch-too-close = Les joueurs { $a } et { $b } commencent très près.

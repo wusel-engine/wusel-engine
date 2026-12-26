@@ -432,6 +432,21 @@ impl Guide {
         self.starts = taken;
     }
 
+    /// On a mirrored sheet the flags of one group become exact images of each
+    /// other: each has looked for better ground by itself, and with a step
+    /// between them they would be two groups, with homes one in the other.
+    pub fn join_images(&mut self, space: &Space) {
+        let least = crate::game::rules(space.game).starts * STEP * 3 / 4;
+        let mut done: Vec<usize> = Vec::new();
+        for (_, at) in &mut self.starts {
+            let images = done.iter().flat_map(|&o| space.orbit(o)).filter(|i| !done.contains(i));
+            if let Some((_, image)) = images.map(|i| (space.distance(i, *at), i)).min().filter(|d| d.0 < least) {
+                *at = image;
+            }
+            done.push(*at);
+        }
+    }
+
     pub fn has(&self, p: Paint) -> bool {
         self.has[p as usize]
     }

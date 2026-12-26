@@ -158,6 +158,7 @@ fn what_would_be_lost() {
         i.author = "me".into();
         i.players.resize(10, Player::default());
         i.players[0].tribe = "s2:roman".into();
+        i.texts.push(Text { kind: TextKind::Description, language: "en".into(), text: "Alpha@@The beginning".into() });
         i.texts.push(Text { kind: TextKind::Tips, language: "fr".into(), text: "eau".into() });
         i.places.push(Place { name: "gate".into(), x: 3, y: 4, radius: 5 });
     });
@@ -170,6 +171,10 @@ fn what_would_be_lost() {
         assert_eq!(find(&w), Some(1), "{w:?}");
     }
     assert!(find(&Lost::Resource(Resource::Gems)).is_some_and(|n| n >= 2));
+    // without a description the map is called like its file
+    let mut named = s4_map();
+    named.edit_info("title", |i| i.title = "Ω".into());
+    assert!(!formats::losses(named.doc(), Format::S4).iter().any(|l| l.what == Lost::Title));
     assert!(lost.iter().all(|l| !l.fatal && !l.to_string().is_empty()));
     // it can be written all the same, without them
     let again = formats::read(formats::write(e.doc(), Format::S4).unwrap()).unwrap();

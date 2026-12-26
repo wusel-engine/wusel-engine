@@ -20,6 +20,7 @@ pub mod crew;
 pub mod files;
 pub mod folders;
 pub mod guise;
+pub mod houses;
 pub mod lends;
 pub mod live;
 pub mod load;
