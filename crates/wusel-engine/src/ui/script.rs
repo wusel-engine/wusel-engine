@@ -896,6 +896,7 @@ impl Ui {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use wusel_formats::guidat::{Container, Control};
 
     /// Messages stay as long and the letter lights up as softly, however many pictures there are.
     #[test]
@@ -920,5 +921,39 @@ mod tests {
         }
         log.light();
         assert!(glow(log.age - log.lit) > 0.99);
+    }
+
+    /// Wherever a lesson puts its arrow there is a button, also below a larger map (with the
+    /// installed game only).
+    #[test]
+    fn the_arrow_is_at_a_button() {
+        let Some(dir) = wusel_formats::install::find() else { return };
+        let rules = wusel_game::rules::Rules::load(&dir, false).unwrap();
+        let mut ui = Ui::new(&dir, 0, rules.names()).unwrap();
+        for high in [768, 1080] {
+            ui.screen = (1920, high);
+            ui.fit_window();
+            let mut arrows = 0;
+            for lesson in 1..=12 {
+                let names = [format!("Script/Tutorial{lesson:02}.txt"), format!("Script/tutorial{lesson:02}.txt")];
+                let text = names.iter().find_map(|n| std::fs::read(dir.join(n)).ok()).unwrap();
+                let text = String::from_utf8_lossy(&text).into_owned();
+                for line in text.lines().filter(|l| !l.trim_start().starts_with("--")) {
+                    let Some((_, at)) = line.split_once("SetMarker(") else { continue };
+                    let mut at = at.split([',', ')']).map_while(|n| n.trim().parse::<f32>().ok());
+                    let (Some(x), Some(y)) = (at.next(), at.next()) else { continue };
+                    // (it points up and to the left, and twice it is below the last row)
+                    let (x, y) = (x - 5.0, ui.below_the_map(y) - 14.0);
+                    let inside = |c: &Container, k: &Control| {
+                        let (l, t) = (f32::from(c.x) + f32::from(k.x), f32::from(c.y) + f32::from(k.y));
+                        x >= l && x < l + f32::from(k.width) && y + 9.0 >= t && y < t + f32::from(k.height)
+                    };
+                    let button = ui.dat.containers.iter().flatten().any(|c| c.controls.iter().any(|k| !matches!(k.kind, 4 | 6) && inside(c, k)));
+                    assert!(button, "lesson {lesson}, {high} high: no button at {x},{y}");
+                    arrows += 1;
+                }
+            }
+            assert!(arrows > 60, "{arrows}");
+        }
     }
 }
