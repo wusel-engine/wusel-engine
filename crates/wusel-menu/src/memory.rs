@@ -39,6 +39,8 @@ pub struct Memory {
     pub computer: Option<Computer>,
     /// Table of the statistics after a match.
     pub table: usize,
+    /// Briefings are not read aloud by themselves.
+    pub quiet: bool,
     /// What goes along with a report.
     pub report: Along,
 }
@@ -140,6 +142,7 @@ impl Memory {
             lists: part(v, "lists"),
             computer: part(v, "computer"),
             table: part(v, "table"),
+            quiet: part(v, "quiet"),
             report: part(v, "report"),
         }
     }
@@ -298,7 +301,7 @@ impl Menu {
             m.new_map = Some(self.new_map_now());
         }
         m.computer.clone_from(&at.free.all);
-        m.table = at.table;
+        (m.table, m.quiet) = (at.table, at.quiet);
         m.report.clone_from(&at.report.along);
         for kind in LISTS {
             self.keep_list(&mut m, kind, self.list_left(kind));
@@ -377,7 +380,7 @@ impl Menu {
     /// Before anybody has touched anything.
     pub(crate) fn recall_pages(&mut self) {
         let m = self.world.memory.clone();
-        (self.at.free.all, self.at.table) = (m.computer, m.table);
+        (self.at.free.all, self.at.table, self.at.quiet) = (m.computer, m.table, m.quiet);
         self.at.report.along = m.report;
         self.at.generator.group = m.random.group;
         self.at.generator.locks = m.random.locks;
