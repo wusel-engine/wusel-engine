@@ -4,6 +4,7 @@
 
 use crate::common;
 use common::*;
+use wusel_wl::ground::Dir;
 use wusel_wl::scripted::Deed;
 use wusel_wl::state::Note;
 use wusel_wl::{Order, State};
@@ -52,7 +53,9 @@ fn wares_and_people_come_and_go() {
 fn houses_stand_at_once_and_change_their_owner() {
     for tribe in TRIBES {
         let Some(mut s) = begin("Crater.wmf", &[tribe], 1) else { return };
-        let home = s.as_building(headquarters(&s, 1)).unwrap().at;
+        // (whoever gets a tower gets the ground around its walls as well: right beside the
+        // headquarters that would burn, as after a fight)
+        let home = (0..14).fold(s.as_building(headquarters(&s, 1)).unwrap().at, |p, _| s.ground.next(p, Dir::W));
         // the smallest one that holds land, and one that is only made out of another
         let mut kinds: Vec<_> = s.tribe(1).buildings.iter().map(|b| b.0).filter(|b| s.data.buildings[b.index()].conquers() > 0).collect();
         kinds.retain(|b| !s.data.buildings[b.index()].object.name.contains("headquarters") && !s.data.buildings[b.index()].object.name.contains("port"));
