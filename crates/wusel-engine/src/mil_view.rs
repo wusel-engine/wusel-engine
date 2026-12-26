@@ -313,6 +313,30 @@ impl MilView {
         }
     }
 
+    /// The match is at another time now: what happened just before is not to be seen there.
+    pub fn jump(&mut self, g: &Game, player: u8) {
+        match &mut self.fog {
+            Some(fog) => fog.renew(g),
+            None if self.fog_on => self.fog = Some(Fog::new(g, player)),
+            None => {}
+        }
+        self.missiles.clear();
+        self.nets.clear();
+        self.fallen.clear();
+        self.stood.clear();
+        self.angels.clear();
+        self.effects.clear();
+        self.sounds.clear();
+        self.kopters.clear();
+        self.strikes.clear();
+        self.spores.clear();
+        self.critters.clear();
+        self.attacks.clear();
+        self.notices.clear();
+        self.selected.retain(|&id| selectable(g, player, id));
+        self.last_tick = g.tick;
+    }
+
     /// After every simulated tick.
     pub fn on_tick(&mut self, g: &Game, player: u8) {
         if g.tick == self.last_tick {
@@ -325,17 +349,7 @@ impl MilView {
                 .as_ref()
                 .is_some_and(|f| f.shown.len() != g.world.cells())
         {
-            // a savegame was loaded
-            self.fog = self.fog_on.then(|| Fog::new(g, player));
-            self.missiles.clear();
-            self.nets.clear();
-            self.fallen.clear();
-            self.stood.clear();
-            self.angels.clear();
-            self.effects.clear();
-            self.critters.clear();
-            self.attacks.clear();
-            self.selected.clear();
+            self.jump(g, player);
         }
         if g.tick == self.last_tick.wrapping_add(1) {
             self.moving.on_tick(g);

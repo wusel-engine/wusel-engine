@@ -75,6 +75,9 @@ const USUAL_GOODS: Kind = Kind::Choice(&[
     ("many", "opt-usual-goods-many"),
 ]);
 
+/// Name and explanation of a button in one box. The first: as the original shows them.
+const EXPLAIN: Kind = Kind::Choice(&[ORIGINAL, ("frame", "opt-explain-beside-frame"), ("line", "opt-explain-beside-line")]);
+
 /// The mouse pointer while the map is dragged. The first: what that original shows, which is a sign
 /// of its own in some.
 const DRAG_POINTER: Kind = Kind::Choice(&[ORIGINAL, ("hidden", "opt-drag-hides-pointer-hidden"), ("stays", "opt-drag-hides-pointer-stays")]);
@@ -250,7 +253,8 @@ pub const OPTIONS: &[Opt] = &[
     local("chains_button", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local("match_statistics", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local("help_button", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
-    local("explain_beside", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
+    // (before there was a third way, 0 and 1 were off and on)
+    local("explain_beside", C::Interface, &[S4], EXPLAIN, [0, 2, 2]),
     local("report_button", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local("touch_buttons", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("replays", C::Interface, ALL, Kind::Switch, [0, 0, 1]),
@@ -349,6 +353,8 @@ pub const OPTIONS: &[Opt] = &[
         Kind::Choice(&[("choosing", "opt-work-area-choosing"), ("off", "sp-off"), ("chosen", "opt-work-area-chosen")]),
         [0, 0, 0],
     ),
+    // (the original forgot the button: what is set at the building site counts for good)
+    local("healer_area", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("attack_marks", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("signals", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     // (without the HD graphics `best` is as `ours` and `hd` as `original`)
@@ -395,6 +401,7 @@ pub const OPTIONS: &[Opt] = &[
         Kind::Choice(&[ORIGINAL, ("larger", "opt-panel-map-larger"), ("double", "opt-panel-map-double")]),
         [0, 0, 0],
     ),
+    local("panel_size", C::Interface, ALL, amount(Unit::Percent, 100, (75, 200), 25), [0, 0, 0]),
     local("large_map", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("live_map", C::Interface, &[S2, S3, S4], Kind::Switch, [0, 1, 1]),
     local("menu_names", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
@@ -460,6 +467,7 @@ pub const OPTIONS: &[Opt] = &[
     rule("small_repairs", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     rule("sites_first", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     local("game_speed", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),
+    local("turn_back", C::Gameplay, ALL, Kind::Switch, [0, 0, 1]),
     local("after_match", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),
     local("cheats_ask", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),
     rule("first_fog", C::Gameplay, &[S1], Kind::Switch, [0, 0, 0]),
@@ -887,7 +895,7 @@ pub const SHORT: &[(&str, &[&str])] = &[
 /// Options that belong together and have a page of their own behind one line, called
 /// `page-topic-<name>`. `places` is among [`SHORT`], `steering` beside the keys.
 pub const TOPICS: &[(&str, &[&str])] = &[
-    ("places", &["building_places", "place_colours", "placement_preview", "site_houses", "work_area", "building_ranges", "ranges", "repeat_build"]),
+    ("places", &["building_places", "place_colours", "placement_preview", "site_houses", "work_area", "healer_area", "building_ranges", "ranges", "repeat_build"]),
     (
         "steering",
         &[

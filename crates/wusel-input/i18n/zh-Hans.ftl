@@ -162,6 +162,18 @@ action-replay-bar = 按钮和观众
 action-takeover-start = 从此继续
 action-takeover-cancel = 取消
 
+# Back and forth in time
+action-past-ten-back = 后退 10 秒
+action-past-ten-forward = 前进 10 秒
+action-past-minute-back = 后退 1 分钟
+action-past-minute-forward = 前进 1 分钟
+action-past-second-back = 后退 1 秒
+action-past-second-forward = 前进 1 秒
+action-past-step-back = 后退一步
+action-past-step-forward = 前进一步
+action-past-present = 回到现在
+action-past-bar = 显示时间条
+
 # Map editor: pointer and view
 action-editor-pointer-up = 指针上移
 action-editor-pointer-down = 指针下移

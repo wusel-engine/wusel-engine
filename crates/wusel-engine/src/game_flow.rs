@@ -39,9 +39,18 @@ pub struct Flow {
     pub told: bool,
     /// The player has lost and knows it, but others at this screen play on.
     out: bool,
+    /// The platform knows that this match was won: once is enough, whoever goes back in it.
+    known: bool,
     /// Tick of the next autosave.
     next_autosave: Option<u32>,
     pub(crate) cheats: crate::cheats::Seen,
+}
+
+impl Flow {
+    /// The match is at another time now.
+    pub fn jump(&mut self) {
+        (self.ended, self.out) = (None, false);
+    }
 }
 
 impl GameInfo {
@@ -255,7 +264,8 @@ impl Scene {
                 if (0..109).contains(&sound) {
                     if let Some(p) = self.cell_pos(x, y) {
                         let (w, h) = self.view_size();
-                        let view = crate::audio::View::new(&self.camera, w, h);
+                        let (camera, (w, h)) = self.on_screen(w, h);
+                        let view = crate::audio::View::new(&camera, w, h);
                         let g = self.session.game();
                         self.audio.play_at_cell(g, &view, sound as u16, p);
                     }
@@ -273,7 +283,7 @@ impl Scene {
                 self.ui.script.world_cursor = m.and_then(|(x, y)| self.cell_pos(x, y));
             }
             ScriptOutput::Zoom(z) => {
-                self.camera.zoom = crate::ui::zoom::Reach::Original.of_slider(z.clamp(1, 99));
+                self.look_from(crate::ui::zoom::Reach::Original.of_slider(z.clamp(1, 99)));
             }
             ScriptOutput::PressButton(d, c) => {
                 let _ = self.ui.press_control(d, c);
@@ -345,7 +355,7 @@ impl Scene {
         };
         self.ui.script.banner = Some(text);
         self.audio.gui_sound(4);
-        if won && self.counts() {
+        if won && self.counts() && !std::mem::replace(&mut self.flow.known, true) {
             let g = self.session.game();
             let me = self.own_player();
             let foes: Vec<u8> = (1..=g.players.len() as u8).filter(|&p| g.alliance(p) != g.alliance(me)).collect();
@@ -373,7 +383,7 @@ impl Scene {
     /// Victory/defeat of the local player from the game state (also after
     /// a savegame was loaded or a message was missed).
     fn check_end(&mut self) {
-        if self.flow.ended.is_some() {
+        if self.flow.ended.is_some() || self.session.is_back() {
             return;
         }
         let g = self.game();
@@ -426,7 +436,8 @@ impl Scene {
     /// Autosave is due (single-player games, every N game minutes).
     pub fn autosave_due(&mut self) -> bool {
         // (whoever has won may play on)
-        if self.session.is_multiplayer() || self.flow.ended.as_ref().is_some_and(|e| !e.won) {
+        let lost = self.flow.ended.as_ref().is_some_and(|e| !e.won);
+        if self.session.is_multiplayer() || lost || self.session.is_back() {
             return false;
         }
         let m = crate::settings::get().autosave_minutes;
@@ -437,7 +448,7 @@ impl Scene {
         // ticks per game minute: 60 s / 0.071 s
         let period = (m as f32 * 60.0 / 0.071) as u32;
         let tick = self.game().tick;
-        let next = *self.flow.next_autosave.get_or_insert(tick + period);
+        let next = (*self.flow.next_autosave.get_or_insert(tick + period)).min(tick + period);
         if tick >= next {
             self.flow.next_autosave = Some(tick + period);
             return true;

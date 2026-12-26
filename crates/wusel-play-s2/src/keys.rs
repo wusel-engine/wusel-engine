@@ -7,7 +7,7 @@
 
 use crate::options::PadStyle;
 use wusel_input::action::{Action, ActionInfo, Actions, Context, Use};
-use wusel_input::alike::{self, Layout};
+use wusel_input::alike::{self, Layout, REPORT};
 use wusel_input::bindings::Bindings;
 use wusel_input::controls::Controls;
 use wusel_input::chord::Chord;
@@ -200,7 +200,7 @@ impl Keys {
             bindings.set(context, action, &Chord::parse_list(chords).unwrap_or_default());
         };
         set(Context::Global, Action::Screenshot, if extras { "PrintScreen" } else { "" });
-        set(Context::Global, Action::Report, if extras { "Ctrl+F11" } else { "" });
+        set(Context::Global, Action::Report, REPORT);
         set(Context::Global, Action::Fullscreen, if pad == PadStyle::Mouse { "F11, PadView" } else { "F11" });
         set(Context::Menu, Action::Details, "PadNorth");
         set(Context::Menu, Action::Extra, "PadWest");

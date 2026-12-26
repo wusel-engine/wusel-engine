@@ -283,7 +283,7 @@ impl Editor {
             self.look_at(e.id);
             return false;
         }
-        if matches!(e.what, What::Seat(_) | What::Keyboard(_)) {
+        if matches!(e.what, What::Seat(_)) {
             return false;
         }
         self.changed = true;
@@ -306,7 +306,7 @@ impl Editor {
             }
             Some(At::Result) => self.on_result(key, &e.what),
         }
-        if matches!(e.what, What::Done | What::Undone) {
+        if matches!(e.what, What::Done | What::Undone | What::Left) {
             self.last.clear();
             // typing that was taken back is no step
             if self.past.last() == Some(&self.recipe) {

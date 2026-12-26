@@ -128,7 +128,7 @@ impl Played {
             On::Scene(s) => {
                 let [x, y, w, h] = crate::split::layout(s.views.len() + 1, s.beside.as_ref(), size.0, size.1).views[0];
                 s.render(gpu, &sheet.view(), size.0, size.1);
-                let asked = s.scene.ui.asked(s.scene.game(), [0, 0, w, h], crate::upscale::factor(h));
+                let asked = s.scene.ui.asked(s.scene.game(), [0, 0, w, h], crate::panel_size::scale_of((w, h)));
                 super::over::help(&s.scene.session, asked, super::over::share([x, y, w, h], size))
             }
         };
@@ -418,18 +418,19 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 let p = played.as_mut().context("no match was played")?;
                 let end = Instant::now() + PATIENCE;
                 loop {
-                    let (session, bar) = match &mut p.on {
+                    let (session, bar, paused) = match &mut p.on {
                         On::Table(t) => t.bar(),
-                        On::Scene(s) => (&mut s.scene.session, s.bar.as_mut()),
+                        On::Scene(s) => (&mut s.scene.session, s.bar.as_mut(), &mut s.scene.net.local_paused),
                     };
-                    let (Session::Replay(v), Some(bar)) = (session, bar) else { bail!("this is no replay") };
+                    let (Some(mut time), Some(bar)) = (session.timeline(paused), bar) else { bail!("this match has no bar") };
                     if first == "go" {
-                        v.go_to(second.parse()?);
+                        time.go_to(second.parse()?);
                         break;
                     }
-                    if bar.press(v, first, second.parse().ok()) {
+                    if bar.press(&mut *time, first, second.parse().ok()) {
                         break;
                     }
+                    drop(time);
                     ensure!(Instant::now() < end, "nothing on the bar is called {rest}");
                     p.go(0.2, size)?;
                 }

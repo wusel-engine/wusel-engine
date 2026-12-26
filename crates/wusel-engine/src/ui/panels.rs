@@ -920,7 +920,7 @@ impl Ui {
             }
         }
         let name = self.building_name(b.btype);
-        let wa = works_around(g, e.tribe, b.btype) || c == 22;
+        let wa = works_around(g, e.tribe, b.btype) && super::hospital::has_button(c) || c == 22;
         // file y of the input/output separator (178×16 image)
         let sep = cont
             .controls

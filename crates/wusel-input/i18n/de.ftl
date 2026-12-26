@@ -162,6 +162,18 @@ action-replay-bar = Knöpfe, und wer zusieht
 action-takeover-start = Ab hier weiterspielen
 action-takeover-cancel = Abbrechen
 
+# Back and forth in time
+action-past-ten-back = 10 Sekunden zurück
+action-past-ten-forward = 10 Sekunden vor
+action-past-minute-back = 1 Minute zurück
+action-past-minute-forward = 1 Minute vor
+action-past-second-back = 1 Sekunde zurück
+action-past-second-forward = 1 Sekunde vor
+action-past-step-back = 1 Schritt zurück
+action-past-step-forward = 1 Schritt vor
+action-past-present = In die Gegenwart
+action-past-bar = Zeitleiste zeigen
+
 # Map editor: pointer and view
 action-editor-pointer-up = Zeiger nach oben
 action-editor-pointer-down = Zeiger nach unten

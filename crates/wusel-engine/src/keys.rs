@@ -6,7 +6,7 @@
 use crate::options;
 use crate::scene::hand::Mods;
 use wusel_input::action::{Action, Actions, Context, Use};
-use wusel_input::alike::{self, Layout};
+use wusel_input::alike::{self, Layout, REPORT};
 use wusel_input::bindings::{Bindings, Slot};
 use wusel_input::chord::{Chord, Input};
 use wusel_input::controls::Controls;
@@ -386,7 +386,7 @@ impl Keys {
         };
         bindings.set(Context::Global, Action::Fullscreen, &read(full));
         bindings.set(Context::Global, Action::Screenshot, &read(if rules.more { "PrintScreen, Ctrl+F12" } else { "" }));
-        bindings.set(Context::Global, Action::Report, &read(if rules.more { "Ctrl+F11" } else { "" }));
+        bindings.set(Context::Global, Action::Report, &read(REPORT));
         bindings
     }
 

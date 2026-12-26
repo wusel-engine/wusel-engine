@@ -71,14 +71,10 @@ pub fn event(r: &mut Running, args: &Args, el: &ActiveEventLoop, event: WindowEv
             r.config.width = s.width.max(1);
             r.config.height = s.height.max(1);
             r.touch.set_screen(s.height);
-            r.scale = upscale::factor(s.height);
+            r.scale = crate::panel_size::scale_of((s.width, s.height));
             if let Some(sf) = &r.surface {
                 sf.configure(&r.gpu.device, &r.config);
             }
-        }
-        // (the map editor and the land have their own keys)
-        WindowEvent::KeyboardInput { event, .. } if r.ctrl && !home.at_bench() && !home.is_choosing() && super::reporting::is_key(&event) => {
-            home.ask_report();
         }
         WindowEvent::KeyboardInput { event, .. }
             if event.physical_key == PhysicalKey::Code(KeyCode::F11)
@@ -227,7 +223,7 @@ pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
         r.over = None;
     } else {
         let split::Screen { mut scene, views, mut beside, bar } =
-            split::Screen::open(&r.gpu, r.format, session, texture_set, map.as_deref(), zoom, &seats, r.scale > 1.0)?.named(&title);
+            split::Screen::open(&r.gpu, r.format, session, texture_set, map.as_deref(), zoom, &seats, upscale::factor(r.config.height) > 1.0)?.named(&title);
         if let Some(b) = &mut beside {
             b.attach(&mut scene);
         }
@@ -528,7 +524,7 @@ pub fn follow(r: &mut Running) {
 /// come to an end.
 pub fn outcome(r: &Running) -> Option<Outcome> {
     let t = r.table.as_ref()?;
-    let m = t.session.running();
+    let m = t.session.live();
     let player = t.seats.first().and_then(|s| s.player)?;
     let won = ended(m, player).filter(|_| !t.session.is_replay())?;
     let here: Vec<u8> = t.seats.iter().filter_map(|s| s.player).collect();

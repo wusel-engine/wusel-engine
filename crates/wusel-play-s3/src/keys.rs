@@ -7,7 +7,7 @@
 
 use crate::options::PadStyle;
 use wusel_input::action::{Action, ActionInfo, Actions, Context, Use};
-use wusel_input::alike::{self, Layout};
+use wusel_input::alike::{self, Layout, REPORT};
 use wusel_input::bindings::Bindings;
 use wusel_input::chord::Chord;
 use wusel_input::controls::Controls;
@@ -278,7 +278,7 @@ impl Keys {
         }
         let mut set = |context, action, chords: &str| bindings.set(context, action, &read(chords));
         set(Context::Global, Action::Screenshot, if more { "PrintScreen" } else { "" });
-        set(Context::Global, Action::Report, if more { "Ctrl+F11" } else { "" });
+        set(Context::Global, Action::Report, REPORT);
         set(Context::Global, Action::Fullscreen, if more { "F11, Alt+Enter" } else { "F11" });
         // While a page is open in a small view.
         set(Context::Menu, Action::Details, "PadNorth");
