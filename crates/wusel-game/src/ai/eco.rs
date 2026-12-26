@@ -1168,7 +1168,7 @@ impl EcoAi {
             _ => {}
         }
         if pa.sturdy(g) {
-            v = Self::grown(pa, good_, t, v);
+            v = Self::grown(g, pa, good_, t, v);
         }
         match pa.dial(dial::WAR_GOODS) {
             Some(p) if !matches!(good_, good::STONE | good::BOARD) => v * p / 100,

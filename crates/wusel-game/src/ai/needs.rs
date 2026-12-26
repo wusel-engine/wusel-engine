@@ -158,7 +158,7 @@ impl EcoAi {
     /// What it shall be able to make of a good: `v` at first, and more and more as long as the
     /// match goes on, first what it is short of and with enough of that to build with for the
     /// war. The original's always stop at the same number.
-    pub(super) fn grown(pa: &PlayerAi, good_: u8, t: u32, v: i32) -> i32 {
+    pub(super) fn grown(g: &Game, pa: &PlayerAi, good_: u8, t: u32, v: i32) -> i32 {
         let later = |from: u32, most: i32| ((t.saturating_sub(from) / GROWS).min(100) as i32 * 10).min(most);
         let short = |k: u8| pa.census.stock(k) < SCARCE;
         let war = Self::working(pa, b::BARRACKS) > 0 && !short(good::BOARD) && !short(good::STONE);
@@ -167,7 +167,7 @@ impl EcoAi {
             good::STONE if short(good::STONE) => v + later(6000, 60),
             good::SWORD if war => v + later(10_000, pa.skill().weapons),
             good::GOLDBAR if war => v.max(pa.skill().first_gold) + later(16_000, pa.skill().gold),
-            _ if t > 5000 => v.max(Self::food_for_mines(pa, good_)),
+            _ if t > 5000 => v.max(Self::food_for_mines(g, pa, good_)),
             _ => v,
         }
     }
@@ -207,7 +207,7 @@ impl EcoAi {
         if Self::has_no_work(pa, btype) {
             return PLENTY;
         }
-        if mine_kind(btype).is_none() || !pa.sturdy(g) || !Self::digs_like_people(pa) {
+        if mine_kind(btype).is_none() || !pa.sturdy(g) || !pa.digs_like_people(g) {
             return usual;
         }
         if Self::is_starving(g, pa, btype) {
@@ -221,7 +221,7 @@ impl EcoAi {
     /// would only cost stones, and fill its shelves with what the first one lacks. (Not so a sawmill:
     /// boards are what everything waits for, and its logs hardly ever lie about.)
     fn has_no_work(pa: &PlayerAi, btype: u16) -> bool {
-        pa.steer.is_some() && Self::digs_like_people(pa) && Self::lacks_work(pa, btype)
+        pa.steer.is_some() && pa.miners_are_people() && Self::lacks_work(pa, btype)
     }
 
     /// The same, whoever plays.
@@ -256,7 +256,7 @@ impl EcoAi {
 
     /// The people in its mines of a kind have nothing to eat: another one is of no use.
     fn is_starving(g: &Game, pa: &PlayerAi, btype: u16) -> bool {
-        if mine_kind(btype).is_none() || !Self::digs_like_people(pa) || Self::working(pa, btype) == 0 || FOODS.iter().any(|f| pa.census.stock(*f) > 0) {
+        if mine_kind(btype).is_none() || !pa.digs_like_people(g) || Self::working(pa, btype) == 0 || FOODS.iter().any(|f| pa.census.stock(*f) > 0) {
             return false;
         }
         let food = |id: Id| -> u32 {
@@ -310,19 +310,14 @@ impl EcoAi {
 
     /// Hardly anything is found in any of its mines of a kind.
     fn finds_little(g: &Game, pa: &PlayerAi, btype: u16) -> bool {
-        Self::digs_like_people(pa) && Self::mines(pa, btype).next().is_some() && Self::mines(pa, btype).all(|id| Self::finds(g, id).is_some_and(|n| n < FINDS_LITTLE))
+        pa.digs_like_people(g) && Self::mines(pa, btype).next().is_some() && Self::mines(pa, btype).all(|id| Self::finds(g, id).is_some_and(|n| n < FINDS_LITTLE))
     }
 
     /// A mine where hardly anything is found eats as much as a good one: it goes when there is a
     /// better one, or when there is nothing left at all.
     pub(super) fn gives_up(g: &Game, pa: &PlayerAi, btype: u16, mine: Id) -> bool {
         let better = |id: Id| id != mine && g.entities.building(id).is_some_and(|m| m.site.is_none()) && Self::finds(g, id).is_none_or(|n| n >= 2 * FINDS_LITTLE);
-        Self::digs_like_people(pa) && Self::finds(g, mine).is_some_and(|n| n == 0 || n < FINDS_LITTLE && Self::mines(pa, btype).any(better))
-    }
-
-    /// Its miners find no more than those of people, and only when they have eaten.
-    fn digs_like_people(pa: &PlayerAi) -> bool {
-        pa.level < 2 || pa.fair(dial::FAIR_MINES)
+        pa.digs_like_people(g) && Self::finds(g, mine).is_some_and(|n| n == 0 || n < FINDS_LITTLE && Self::mines(pa, btype).any(better))
     }
 
     /// What a mine at a place would dig up, and for how long: where the miners look
@@ -352,10 +347,10 @@ impl EcoAi {
     }
 
     /// Food its mines want: how much more of one its buildings should be able to make.
-    pub(super) fn food_for_mines(pa: &PlayerAi, food: u8) -> i32 {
+    pub(super) fn food_for_mines(g: &Game, pa: &PlayerAi, food: u8) -> i32 {
         let has = |t: u16| Self::working(pa, t) as i32;
         // (with the advantages of the original's they work without any food)
-        let must_eat = Self::digs_like_people(pa);
+        let must_eat = pa.digs_like_people(g);
         match food {
             good::BREAD => BREAD_EACH * (has(b::COALMINE) + has(b::STONEMINE)),
             good::MEAT => MEAT_EACH * has(b::IRONMINE),
@@ -372,7 +367,7 @@ impl EcoAi {
     /// stands, or whoever carries takes the few provisions of the start wherever somebody asks for
     /// them.
     pub(super) fn feed_mines(&self, g: &mut Desk, player: u8, pa: &PlayerAi) {
-        let short = Self::digs_like_people(pa) && pa.census.stock(good::STONE) < SCARCE && Self::working(pa, b::STONEMINE) > 0;
+        let short = pa.digs_like_people(g) && pa.census.stock(good::STONE) < SCARCE && Self::working(pa, b::STONEMINE) > 0;
         let stones = match (self.in_ground(g, player, ROCKS) >= LITTLE, short) {
             // (without stones there will be no farm and no mine more)
             (false, true) => Stones::Missing,

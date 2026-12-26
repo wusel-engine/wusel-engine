@@ -1184,6 +1184,9 @@ impl MilAi {
                 }
             }
         }
+        if pa.has_ways_of_its_own(g) && !barracks.is_empty() {
+            self.levels(g, player, pa, &barracks, &mut want);
+        }
         // not what a script does not let the player train
         let not = |slot: usize| crate::barracks::recruit_need(tribe, slot).is_none_or(|n| g.is_forbidden_unit(player, n.stype));
         for (slot, w) in want.iter_mut().enumerate() {
@@ -1208,6 +1211,34 @@ impl MilAi {
             }
         }
         (0, 0)
+    }
+
+    /// Which levels it trains, and how many leaders. Each of the three levels has one of its own, with
+    /// a few of the next one among them ([`super::skill::Skill::mix`]): nobody of a lower one unless
+    /// it must, because there is no gold for the weapons that lie about, or the enemy comes with more
+    /// people than there are. Leaders only for the squads that have none.
+    fn levels(&self, g: &mut Desk, player: u8, pa: &PlayerAi, barracks: &[Id], want: &mut [u8; 10]) {
+        let skill = pa.skill();
+        let in_barracks = |good: u8| -> u32 {
+            let piles = barracks.iter().filter_map(|id| g.entities.building(*id)).flat_map(|b| &b.piles);
+            piles.filter_map(|p| g.entities.pile(*p)).filter(|p| p.good == good).map(|p| u32::from(p.amount)).sum()
+        };
+        let weapons: u32 = [good::SWORD, good::BOW].map(|k| pa.census.stock(k) + in_barracks(k)).into_iter().sum();
+        let smelts = pa.census.built(super::eco::b::SMELTGOLD) > 0;
+        let in_danger = self.goals.values().any(|x| x.enemy > x.own);
+        let must = !smelts || in_danger || weapons > skill.saves_up;
+        let draw = g.rng.modulo(100);
+        let [first, second, _] = skill.mix;
+        let level = if draw < first { 0 } else if draw < first + second { 1 } else { 2 };
+        for kind in want[..9].chunks_mut(3) {
+            // (of what is on offer the barracks train the best there is gold for)
+            let most = kind.iter().copied().max().unwrap_or(0);
+            kind.iter_mut().enumerate().for_each(|(l, w)| *w = if l == level || must && l < level { most } else { 0 });
+        }
+        let leaders = |s: &Squad| Self::squad_counts(g, s).3 as i32;
+        let alone = self.squads.iter().filter(|s| leaders(s) == 0 && s.members.len() >= (skill.led.max(1)) as usize).count() as i32;
+        let free = g.ai.eval.get(usize::from(player) - 1).map_or(0, |e| e.leaders) - self.squads.iter().map(leaders).sum::<i32>();
+        want[9] = (alone - free.max(0)).clamp(0, skill.leaders) as u8;
     }
 
     /// Moving-home agent: squads back home become defence squads.

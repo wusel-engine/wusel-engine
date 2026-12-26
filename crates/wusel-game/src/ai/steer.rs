@@ -181,6 +181,23 @@ impl PlayerAi {
         self.dial(dial::FAIR).is_some_and(|f| f & what != 0)
     }
 
+    /// Its miners are no better than those of people: the original's are from the middle level on.
+    pub(super) fn miners_are_people(&self) -> bool {
+        self.level < 2 || self.fair(dial::FAIR_MINES)
+    }
+
+    /// Its miners find no more than those of people, and only when they have eaten. For those who
+    /// play better than the original's that is all the help they get: their mines never run dry.
+    pub(super) fn digs_like_people(&self, g: &Game) -> bool {
+        self.miners_are_people() || self.has_ways_of_its_own(g)
+    }
+
+    /// It is one of the three levels of a free match, not steered by somebody, and not in a mission,
+    /// which is made for the original's.
+    pub(super) fn has_ways_of_its_own(&self, g: &Game) -> bool {
+        self.steer.is_none() && self.sturdy(g) && !g.script.setup.campaign
+    }
+
     /// It knows only what its people have seen.
     pub fn blind(&self) -> bool {
         self.fair(dial::FAIR_SIGHT)
@@ -227,6 +244,7 @@ impl Game {
     /// (`what`: one of `dial::FAIR_…`); 0: nothing, like people.
     pub(crate) fn ai_bonus_level(&self, player: u8, what: i32) -> u8 {
         match self.ai.players.get(usize::from(player).wrapping_sub(1)) {
+            Some(p) if what == dial::FAIR_MINES && p.level > 1 && !p.fair(what) && p.digs_like_people(self) => 1,
             Some(p) if !p.fair(what) => p.level,
             _ => 0,
         }
