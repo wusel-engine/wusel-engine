@@ -493,7 +493,7 @@ crate are good examples to begin with. For now maps of Settlers III and IV can h
 ## Texts to share
 
 Presets, the settings of generated maps and computer players that people have
-made can be copied as a line of text (`wusel-share`: `WuselPreset3-…`,
+made can be copied as a line of text (`wusel-share`: `WuselPreset4-…`,
 `WuselMap2-…`, `WuselAi2-…`). People keep such codes for years, so an old one
 must work in every later version: names instead of positions, all values written
 out, unknown names kept and reported, and a setting that a code does not mention

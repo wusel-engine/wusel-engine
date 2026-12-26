@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Presets, recipes of maps, player-made computer players and whole matches as a line of text
-//! to paste into a chat: `WuselPreset3-…`, `WuselMap2-…`, `WuselAi2-…`, `WuselMatch2-…`.
+//! to paste into a chat: `WuselPreset4-…`, `WuselMap2-…`, `WuselAi2-…`, `WuselMatch3-…`.
 //!
 //! The text has a prefix that says what it is, and then in base64 (without
 //! padding: nothing that chats take for formatting) the length and checksum of
@@ -64,8 +64,9 @@ impl Kind {
     /// unpack the new one, or for new words.
     fn version(self) -> u32 {
         match self {
-            Kind::Preset => 3,
-            Kind::Map | Kind::Ai | Kind::Match => 2,
+            Kind::Preset => 4,
+            Kind::Match => 3,
+            Kind::Map | Kind::Ai => 2,
         }
     }
 
@@ -75,7 +76,8 @@ impl Kind {
             (0 | 1, _) => &[],
             (2, Kind::Preset) => include_bytes!("../words/preset-2.json"),
             // (nearly all of a match are its rules, written as in a preset)
-            (_, Kind::Preset | Kind::Match) => include_bytes!("../words/preset-3.json"),
+            (3, Kind::Preset) | (2, Kind::Match) => include_bytes!("../words/preset-3.json"),
+            (_, Kind::Preset | Kind::Match) => include_bytes!("../words/preset-4.json"),
             (_, Kind::Map) => include_bytes!("../words/map-2.json"),
             (_, Kind::Ai) => include_bytes!("../words/ai-2.json"),
         }
@@ -304,7 +306,7 @@ mod tests {
     #[test]
     fn in_a_chat() {
         let text = encode(Kind::Preset, "1", &sample(300));
-        assert!(text.starts_with("WuselPreset3-") && text.chars().all(|c| c.is_ascii_alphanumeric() || "+/-".contains(c)));
+        assert!(text.starts_with("WuselPreset4-") && text.chars().all(|c| c.is_ascii_alphanumeric() || "+/-".contains(c)));
         // broken into quoted lines, followed at once by more words
         let lines: Vec<String> = text.as_bytes().chunks(60).map(|l| format!("> {}\r\n", String::from_utf8_lossy(l))).collect();
         let message = format!("Wusel Engine is fun, WuselBla-bla: ```\n{}``` have fun", lines.concat());
@@ -322,7 +324,7 @@ mod tests {
         let (good, bad) = find_all(&text);
         assert!(bad.is_empty() && good.iter().map(|s| &s.data).eq((0..50).map(sample).collect::<Vec<_>>().iter()));
         // nothing in between, one cut, and one from the future
-        let text = format!("{}\n{}{}\n{}", all[1], &all[40][..all[40].len() - 9], all[2], all[3].replace("Preset3", "Preset9"));
+        let text = format!("{}\n{}{}\n{}", all[1], &all[40][..all[40].len() - 9], all[2], all[3].replace("Preset4", "Preset9"));
         let (good, bad) = find_all(&text);
         assert_eq!(good.iter().map(|s| s.data.clone()).collect::<Vec<_>>(), [sample(1), sample(2)]);
         assert!(bad.len() == 2 && bad[1] == Error::Newer, "{bad:?}");
