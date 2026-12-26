@@ -199,7 +199,7 @@ fn turning_line(i: &Item, chosen: bool, most: u16) -> Node {
         kids.push(picture(p, 78.0, 48.0).spare());
     }
     // beside a badge there is less room: a long name goes on below
-    let turns = if !i.badge.is_empty() && i.name.chars().count() > 12 { most } else { 1 };
+    let turns = if i.name.chars().count() > if i.badge.is_empty() { 22 } else { 12 } { most } else { 1 };
     let name = label(&i.name).lines(turns);
     // (that something is still being tried out has to be read in a narrow list, too)
     let below = most > 1 && i.sign == Some(Sign::Trial) && i.progress.is_none() && !i.note.is_empty();
@@ -1007,7 +1007,9 @@ fn house(page: &Page, room: &Room) -> Node {
 
 fn sheet(page: &Page, room: &Room) -> Node {
     let low = room.h < 700.0;
-    let width = (room.w - 60.0).min(if &*page.kind == "choose" { 460.0 } else { 820.0 });
+    // (the longest name decides how wide a short list is: a letter takes about 15 units, and its sign stands behind it)
+    let names = page.parts.iter().filter_map(|p| if let Body::Items(l) = &p.body { l.items.iter().map(|i| i.name.chars().count()).max() } else { None }).max().unwrap_or(0);
+    let width = (room.w - 60.0).min(if &*page.kind == "choose" { (names as f32 * 15.0 + 200.0).clamp(460.0, 620.0) } else { 820.0 });
     let high = room.h - if low { 130.0 } else { 260.0 };
     let mut kids = Vec::new();
     let mut foot = Vec::new();
