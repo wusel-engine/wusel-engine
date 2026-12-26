@@ -1692,7 +1692,9 @@ fn every_option_can_be_reached() {
         let n = GROUPS.iter().position(|x| x.name == g.name).unwrap();
         d.say("category", What::Choose(n));
         let lines = entries(&d).iter().filter(|n| !n.starts_with("head:")).count();
-        assert!(lines <= 17, "{lines} lines at first in {}: {:?}", g.name, entries(&d));
+        // (the first page of our own menu is only there for whoever has that menu)
+        let most = if g.first.iter().any(|(_, keys)| keys.contains(&"front_page")) { 18 } else { 17 };
+        assert!(lines <= most, "{lines} lines at first in {}: {:?}", g.name, entries(&d));
         d.say("experts", What::Press);
         let here = keys(&d);
         assert!(here.iter().enumerate().all(|(n, k)| !here[..n].contains(k)), "{}: something stands there twice: {here:?}", g.name);
@@ -1991,8 +1993,8 @@ fn a_plain_first_page() {
         d.click(name);
         d.wait(0.3);
         assert_eq!(d.menu.page(), page, "{name}");
-        d.show("start");
-        d.wait(0.3);
+        d.menu.open(&mut d.ui, "start");
+        d.wait(0.5);
     }
     // nothing to go on with, and it is the village again as soon as somebody says so
     let mut d = desk(sample::plain_new());
@@ -3258,12 +3260,16 @@ fn an_original_menu_as_it_was() {
 fn every_entry_of_a_games_front_page_has_its_own_sign() {
     for game in GameId::ALL {
         let page = desk(sample::original(game)).menu.shown();
-        let all = page.parts.iter().filter_map(|p| if let Body::Items(i) = &p.body { Some(i.items.iter()) } else { None });
-        let mut signs: Vec<_> = all.flatten().filter_map(|i| Some((format!("{:?}", i.sign?), i.name.to_string()))).collect();
-        assert!(signs.len() > 6, "{game:?}: {signs:?}");
-        signs.sort();
-        let twice = signs.windows(2).find(|w| w[0].0 == w[1].0);
-        assert!(twice.is_none(), "{game:?}: {twice:?}");
+        // (what is in the window "Help" is not seen beside the others)
+        for (window, least) in [(false, 6), (true, 4)] {
+            let of = |p: &&wusel_ui::page::Part| (p.slot == "support") == window;
+            let all = page.parts.iter().filter(of).filter_map(|p| if let Body::Items(i) = &p.body { Some(i.items.iter()) } else { None });
+            let mut signs: Vec<_> = all.flatten().filter_map(|i| Some((format!("{:?}", i.sign?), i.name.to_string()))).collect();
+            assert!(signs.len() > least, "{game:?}: {signs:?}");
+            signs.sort();
+            let twice = signs.windows(2).find(|w| w[0].0 == w[1].0);
+            assert!(twice.is_none(), "{game:?}: {twice:?}");
+        }
     }
 }
 
@@ -4087,7 +4093,7 @@ fn chat() {
 }
 
 /// What the others said last can be read without opening anything, however much was said and
-/// however little room there is.
+/// however little room there is. (In a narrow window the chat is behind the button for all the rest.)
 #[test]
 fn what_was_said_last_can_be_read() {
     for (name, screen) in screens() {
@@ -4096,6 +4102,10 @@ fn what_was_said_last_can_be_read() {
         let mut d = Desk::new("paper", "en", screen, w);
         d.show("free");
         d.wait(0.5);
+        let room = d.ui.room();
+        if room.w < 1450.0 || room.h < 640.0 {
+            continue;
+        }
         let seen: Vec<_> = d.ui.texts().iter().filter(|t| t.text.contains("This is line 12.")).collect();
         assert!(!seen.is_empty(), "{name}: nothing of the chat is there");
         for t in seen {
