@@ -410,6 +410,37 @@ fn in_two_lines(mut n: Node) -> Node {
     n
 }
 
+/// How high the line of somebody in a match is there: a name and what is said below it.
+fn person_h(room: &Room, theme: &Theme) -> f32 {
+    let line = |r: Role| (theme.texts[r as usize].size * theme.texts[r as usize].line).ceil();
+    (line(Role::Label) + line(Role::Note) + 10.0).max(theme.target).max(room.finger)
+}
+
+/// The tables in there with "Computer" and small below it "normal, cheats", all lines equally high,
+/// so that nothing jumps when somebody else takes a place.
+fn names_over(mut n: Node, high: f32) -> Node {
+    if let Kind::Table(_) = n.kind {
+        for line in n.kids.iter_mut().skip(1) {
+            line.least_h = high;
+            // (the first words of a line are who it is)
+            _ = line.kids.iter_mut().any(name_over);
+        }
+        return n;
+    }
+    n.kids = n.kids.into_iter().map(|k| names_over(k, high)).collect();
+    n
+}
+
+/// Whether there is a name in it, which has what stands in brackets below it now.
+fn name_over(n: &mut Node) -> bool {
+    let Kind::Text(t) = &n.kind else { return n.kids.iter_mut().any(name_over) };
+    let parts = t.text.strip_suffix(')').and_then(|s| s.split_once(" (")).map(|(a, b)| (a.to_string(), b.to_string()));
+    if let Some((name, more)) = parts {
+        *n = column(vec![label(&name).lines(1), note(&more).lines(2).roomy()]).gap(0.0).wide();
+    }
+    true
+}
+
 /// What a button says that opens a part of the page: what is in there.
 fn contents(b: &Body) -> String {
     let some = |names: Vec<Rc<str>>| {
@@ -562,6 +593,10 @@ fn arranged(page: &Page, room: &Room, theme: &Theme, apart: Option<&mut Option<N
         "free" if wide && room.w >= 1450.0 => lobby(page, &mut parts, room),
         _ if wide && &*page.kind != "free" => broad(page, &mut parts, room, apart, stand.is_some()),
         _ => narrow(page, &mut parts, room, apart),
+    };
+    let body = match &*page.kind {
+        "free" if theme.page_free > 0.0 => body.into_iter().map(|n| names_over(n, person_h(room, theme))).collect(),
+        _ => body,
     };
     let gap = match () {
         _ if room.h < 640.0 => 8.0,
@@ -1038,16 +1073,14 @@ fn boards(page: &Page, parts: &mut Parts, room: &Room, theme: &Theme) -> Node {
             // (all of them, or as many as there is room for: the rest is moved)
             Body::People(t) => {
                 let taken = rim + 110.0 + 80.0 * left.len().saturating_sub(1) as f32 + if chat.is_some() { 280.0 } else { 0.0 };
-                // (a long name may have a second line)
-                let long = |p: &&Person| p.cells.iter().any(|c| matches!(c, Cell::Press { name, .. } | Cell::Name(name) if is_long(name)));
-                let second = t.rows.iter().filter(long).count() as f32 * 26.0;
-                let lines = t.rows.len() as f32 * (theme.target.max(room.finger) + 6.0) + 48.0 + second;
+                let each = person_h(room, theme);
+                let lines = t.rows.len() as f32 * (each + 6.0) + 48.0;
                 // (the teams are as much a part of a match as who plays; only what is said last may go, and
                 // no column takes more than its words while the other board can use it)
                 let last = t.columns.iter().map(|c| c.drop).max().unwrap_or(0);
                 let column = |c: &Column| Column { least: c.least.min(100.0), drop: if c.drop < last { 0 } else { c.drop }, ..c.clone() };
                 let t = People { columns: t.columns.iter().map(column).collect(), ..t.clone() };
-                in_two_lines(skin::people(&t)).height(Len::Units(lines.min((high - taken).max(240.0))))
+                names_over(in_two_lines(skin::people(&t)), each).height(Len::Units(lines.min((high - taken).max(240.0))))
             }
             _ => centre(p, page, room),
         });
