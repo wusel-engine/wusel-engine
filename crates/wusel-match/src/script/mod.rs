@@ -19,6 +19,7 @@ pub mod check;
 mod desk;
 pub mod events;
 pub mod head;
+pub mod help;
 pub mod hints;
 mod in_s2;
 mod in_wl;
@@ -39,6 +40,7 @@ use state::{Area, Kind, Metas, Note, One, Own, Purpose, Scripts, Setting, Shared
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use wusel_lua::{Lua, Object, Table, Value};
+pub use wusel_lua::{Paint, paints};
 use wusel_s2::notes::Note as Note2;
 use wusel_s3::notify::Notice;
 

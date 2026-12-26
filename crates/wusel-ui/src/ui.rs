@@ -85,6 +85,8 @@ pub enum What {
     Slide(f32),
     /// Somebody points at the picture of a `Plot`, 0 to 1 to the right and down.
     Point { at: (f32, f32), grip: Grip },
+    /// The wheel over a page of lines (`Plot::lines`), in steps down.
+    Roll(f32),
     /// The text while it is typed …
     Text(String),
     /// … and that it is finished. After `Undone` it is as before.
@@ -2316,6 +2318,11 @@ impl Ui {
         let Some(l) = self.layer_of(seat) else { return };
         let (x, y) = self.seats[seat].pointer;
         let finger = self.seats[seat].finger;
+        if let Some((s, Part::Plot)) = self.hit(l, seat, x, y)
+            && self.is_lines(l, s.id)
+        {
+            return self.event(l, seat, s, What::Roll(steps));
+        }
         let w = self.window_at(l, x, y).or_else(|| if finger { None } else { self.window_of(l, seat) });
         if finger {
             self.end_press(seat);
@@ -2339,6 +2346,49 @@ impl Ui {
         }
         s.limit(it.view, it.size);
         self.stir();
+    }
+
+    fn is_lines(&self, l: usize, id: Id) -> bool {
+        let t = &self.layers[l].tree;
+        t.find(id).is_some_and(|i| matches!(&t.items[i].node.kind, Kind::Plot(p) if p.lines.is_some()))
+    }
+
+    /// The page of lines with this name, wherever it is open: its place and how many lines it has.
+    fn lines_at(&self, id: Id) -> Option<(Rect, usize)> {
+        self.layers.iter().rev().find_map(|l| {
+            let it = &l.tree.items[l.tree.find(id)?];
+            let Kind::Plot(p) = &it.node.kind else { return None };
+            Some((parts::plot(it), p.lines.as_ref()?.all))
+        })
+    }
+
+    /// What such a page showed last.
+    pub fn lines_of(&self, id: impl Into<Id>) -> Option<Rc<Lines>> {
+        let id = id.into();
+        self.layers.iter().rev().find_map(|l| match &l.tree.items[l.tree.find(id)?].node.kind {
+            Kind::Plot(p) => p.lines.clone(),
+            _ => None,
+        })
+    }
+
+    /// How many lines and cells are seen of a page of lines.
+    pub fn lines_room(&mut self, id: impl Into<Id>) -> Option<(usize, usize)> {
+        let (r, all) = self.lines_at(id.into())?;
+        Some(parts::Cells::new(&mut self.fonts, &self.th, &self.m).room(r, all, &self.m))
+    }
+
+    /// The row and cell of what is seen that `What::Point` means.
+    pub fn lines_spot(&mut self, id: impl Into<Id>, at: (f32, f32)) -> Option<(usize, usize)> {
+        let (r, all) = self.lines_at(id.into())?;
+        Some(parts::Cells::new(&mut self.fonts, &self.th, &self.m).spot(r, all, at))
+    }
+
+    /// Where a row and cell of it are on the screen, as for a list that opens there.
+    pub fn lines_place(&mut self, id: impl Into<Id>, (row, cell): (usize, usize)) -> Option<Rect> {
+        let (r, all) = self.lines_at(id.into())?;
+        let g = parts::Cells::new(&mut self.fonts, &self.th, &self.m);
+        let x = r.x + (parts::Cells::beside(all) + cell) as f32 * g.w;
+        Some(Rect::new(x, r.y + row as f32 * g.h, g.w, g.h))
     }
 
     fn window_of(&self, l: usize, seat: usize) -> Option<usize> {
@@ -2816,6 +2866,8 @@ impl Ui {
                 self.act(seat, a);
             }
             Out::Heard(h) => self.heard.push((seat, *h)),
+            // (whoever has a text of many lines on a page takes them before)
+            Out::Key { .. } => {}
         }
     }
 
