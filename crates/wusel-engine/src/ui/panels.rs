@@ -517,13 +517,10 @@ impl Ui {
                 7 => self.fill_settings_bar(),
                 34 => {
                     let ours = self.asked.is_none() && super::match_page::on();
-                    if ours && self.leaving.save {
-                        self.ask_above();
-                    }
                     let t = match &self.asked {
                         Some(a) => a.words[0].clone(),
                         // (there the buttons say what the question is)
-                        None if self.leaving.save => self.leaving.note.clone(),
+                        None if self.leaving.save && !ours => self.leaving.note.clone(),
                         None => {
                             // (the question fills its place: what is lost stands above it)
                             let note = self.leaving.note.clone();
