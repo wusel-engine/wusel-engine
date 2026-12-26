@@ -132,7 +132,7 @@ impl Row {
             (Of::Global, "rule") => IN_RULE,
             (Of::Global, "map") => head::known(Kind::Map),
             (Of::Global, "mode") => head::known(Kind::Mode),
-            (Of::Global, "text") => &["en", "de", "es", "fr", "ru"],
+            (Of::Global, "text") => &["en", "de", "es", "fr", "ru", "pl"],
             (Of::Player, "ask") => IN_QUESTION,
             (Of::Player, "create") | (Of::Building, "man") => &["level"],
             (Of::Player, "build") => &["site"],

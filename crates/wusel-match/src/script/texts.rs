@@ -39,7 +39,13 @@ fn form(language: &str, n: i64) -> &'static str {
     match language.split(['-', '_']).next().unwrap_or("") {
         "zh" | "ja" | "ko" => "other",
         "fr" if n < 2 => "one",
-        "ru" | "uk" | "pl" => match (n % 10, n % 100) {
+        // 1 plik, 22 pliki, but 21 plików
+        "pl" => match (n, n % 10, n % 100) {
+            (1, ..) => "one",
+            (_, 2..=4, tens) if !(12..=14).contains(&tens) => "few",
+            _ => "many",
+        },
+        "ru" | "uk" => match (n % 10, n % 100) {
             (1, tens) if tens != 11 => "one",
             (2..=4, tens) if !(12..=14).contains(&tens) => "few",
             _ => "many",

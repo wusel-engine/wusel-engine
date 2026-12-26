@@ -11,12 +11,13 @@ use std::sync::OnceLock;
 
 type Texts = HashMap<&'static str, &'static str>;
 
-const FILES: [(&str, &str); 5] = [
+const FILES: [(&str, &str); 6] = [
     ("de", include_str!("../../help/de.txt")),
     ("es", include_str!("../../help/es.txt")),
     ("fr", include_str!("../../help/fr.txt")),
     ("ru", include_str!("../../help/ru.txt")),
     ("zh", include_str!("../../help/zh-Hans.txt")),
+    ("pl", include_str!("../../help/pl.txt")),
 ];
 
 fn texts(language: &str) -> Option<&'static Texts> {
