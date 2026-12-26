@@ -571,6 +571,22 @@ pub fn control(v: &Value) -> Node {
     }
 }
 
+/// The control of an entry, with the entry's name for events.
+pub fn control_of(e: &Entry) -> Node {
+    Node { fine: e.fine, ..control(&e.value) }.id(e.id)
+}
+
+/// The button that takes the change of an entry back, or the room for it.
+pub fn undo_of(e: &Entry) -> Option<Node> {
+    const ROOM: Len = Len::Units(56.0);
+    let (id, help) = e.undo.as_ref()?;
+    if !e.changed || e.off {
+        return Some(space().width(ROOM).height(Len::Fit).thumb());
+    }
+    let inside = row(vec![sign(Sign::Undo, 28.0).tone(Tone::Accent)]).align(Align::Center, Align::Center);
+    Some(press(*id, inside).plate(Plate::Quiet).pad(-6.0, -6.0).width(ROOM).thumb().help(help))
+}
+
 /// A quiet word beside a name, with its sign: the same in every look.
 pub fn mark(s: Sign, word: &str) -> Node {
     let sign = sign(s, 24.0).tone(Tone::Accent);
@@ -623,7 +639,7 @@ pub fn entry_alone(e: &Entry) -> Node {
     if let Some((s, word)) = &e.mark {
         kids.push(mark(*s, word));
     }
-    if e.changed {
+    if e.changed && e.undo.is_none() {
         kids.push(sign(Sign::Star, 26.0).tone(Tone::Accent));
     }
     let n = if let Value::Press(_) = e.value {
@@ -631,10 +647,14 @@ pub fn entry_alone(e: &Entry) -> Node {
         kids.extend(e.folds.map(|open| sign(if open { Sign::Up } else { Sign::Down }, 26.0)));
         press(e.id, row(kids))
     } else {
-        let c = control(&e.value).id(e.id);
+        let c = control_of(e);
         // choices are equally wide, so that their arrows stand in line
         let c = if let Value::Choice { .. } | Value::Few { .. } = e.value { c.least(400.0, 0.0) } else { c };
-        kids.push(c);
+        // (the button that takes the change back stays beside it)
+        kids.push(match undo_of(e) {
+            Some(back) => row(vec![if let Value::Switch(_) = e.value { c } else { c.wide() }, back]).gap(20.0),
+            None => c,
+        });
         // under the name where there is no room beside it
         Node { holds: true, ..turning(kids) }
     };
@@ -730,8 +750,17 @@ pub fn people_with(p: &People, first: &dyn Fn(&Person) -> Option<Node>) -> Node 
             if let Some(n) = own.take() {
                 return n;
             }
-            // (another machine can have more to say than its name, such as since when it is known)
-            let mut n = cell(c, if matches!(r.who, Who::House(_)) { 2 } else { 1 });
+            // (another machine can have more to say than its name, such as since when it is known; several
+            // people at one place are too long for a line of a screen held upright; and the name of a
+            // thing stands nowhere else: three, where many columns leave little of it)
+            let long = matches!(c, Cell::Press { name, .. } if name.chars().count() > 30);
+            let lines = match r.who {
+                Who::House(_) => 2,
+                Who::Nobody => 3,
+                _ if long => 2,
+                _ => 1,
+            };
+            let mut n = cell(c, lines);
             if let Kind::Text(t) = &mut n.kind {
                 t.align = column.align;
             }

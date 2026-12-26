@@ -170,6 +170,12 @@ pub fn general(page: &Page, room: &Room) -> Node {
             b => tabs.push(wusel_ui::skin::part(b, room)),
         }
     }
+    let mut lines: Vec<Node> = over.iter().flat_map(|p| if let Body::Options(o) = &p.body { &o[..] } else { &[] }).map(entry).collect();
+    // in a low window the first of two lines over a list stands beside the tabs: the list needs the room
+    let first = over.iter().find_map(|p| if let Body::Options(o) = &p.body { o.first() } else { None });
+    if room.h < 1040.0 && lines.len() == 2 && tabs.len() == 1 && first.is_some_and(|e| about(&e.name, 28.0) + 480.0 < free) {
+        tabs.push(lines.remove(0));
+    }
     let (rows, tabbed) = (tabs.len(), !tabs.is_empty());
     let kept = s.act.len();
     let mut top = Vec::new();
@@ -230,9 +236,8 @@ pub fn general(page: &Page, room: &Room) -> Node {
             begin(&mut n);
             begun = true;
         }
-        if p.slot == "list" && !over.is_empty() {
-            let lines = |p: &Part| if let Body::Options(o) = &p.body { o.iter().map(entry).collect() } else { Vec::new() };
-            let mut kids: Vec<Node> = over.drain(..).flat_map(lines).collect();
+        if p.slot == "list" && !lines.is_empty() {
+            let mut kids = std::mem::take(&mut lines);
             kids.push(n.fill());
             n = column(kids).gap(8.0);
         }

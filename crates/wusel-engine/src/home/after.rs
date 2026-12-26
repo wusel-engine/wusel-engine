@@ -12,7 +12,7 @@ use crate::{Running, options, session::Session, table};
 use std::time::{Duration, Instant};
 use wusel_match::Match;
 use wusel_match::chronicle::Number;
-use wusel_menu::world::{Ended, Outcome};
+use wusel_menu::world::{Ended, More, Outcome};
 
 /// So long the match goes on before the question: something burns, a sign says who has won.
 const MOMENT: Duration = Duration::from_secs(3);
@@ -165,18 +165,18 @@ pub(crate) fn ask(r: &mut Running) -> bool {
 /// What the question and the statistics tell.
 pub(super) fn told(r: &Running) -> Option<(Ended, Outcome)> {
     let won = verdict_here(r)?;
-    let outcome = match (&r.table, &r.scene) {
-        (Some(_), _) => window::outcome(r)?,
-        (None, Some(sc)) => window::outcome_s4(r, &sc.result()),
-        _ => return None,
-    };
     let m = r.table.as_ref().map(|t| &t.session).or(r.scene.as_ref().map(|s| &s.session))?.running();
     let here = here(r);
     let numbers = here.first().map_or_else(String::new, |p| numbers(m, *p));
-    let outcome = Outcome { won: Some(won), rewatch: can_rewatch(r), ..outcome };
     // (who sees the whole land may see how everybody does)
-    let known = |p: u8| may_open(r, won) || here.iter().any(|own| *own == p || m.shows_statistics(*own, p));
-    Some((Ended { mission: is_mission(r), numbers }, known_of(outcome, known)))
+    let open = may_open(r, won);
+    let known = |p: u8| open || here.iter().any(|own| *own == p || m.shows_statistics(*own, p));
+    let outcome = match (&r.table, &r.scene) {
+        (Some(_), _) => window::outcome_for(r, known)?,
+        (None, Some(sc)) => window::outcome_s4_for(r, &sc.result(), known),
+        _ => return None,
+    };
+    Some((Ended { mission: is_mission(r), numbers }, Outcome { won: Some(won), rewatch: can_rewatch(r), ..outcome }))
 }
 
 /// How it stands while the match goes on, or at this moment of a replay.
@@ -217,9 +217,33 @@ pub(super) fn recording(r: &Running) -> Option<String> {
 }
 
 /// Only what these players' numbers are; who else is in it is no secret.
-fn known_of(mut o: Outcome, known: impl Fn(u8) -> bool) -> Outcome {
-    o.goal.iter_mut().for_each(|g| g.1.retain(|v| known(v.0)));
-    o.courses.iter_mut().for_each(|c| c.lines.retain(|l| known(l.who.0)));
+pub(crate) fn known_of(mut o: Outcome, known: impl Fn(u8) -> bool) -> Outcome {
+    // (the number of a team tells something about everybody in it)
+    let team = |p: u8| o.players.iter().find(|c| c.number == p).map_or(0, |c| c.team);
+    let secret: Vec<u8> = o.players.iter().filter(|c| c.team > 0 && !known(c.number)).map(|c| c.team).collect();
+    let told = |p: u8| known(p) && !secret.contains(&team(p));
+    if let Some(g) = &mut o.goal {
+        g.1.retain(|v| told(v.0));
+    }
+    for c in &mut o.courses {
+        c.lines.retain(|l| known(l.who.0));
+        let gone = match &mut c.more {
+            More::Nothing => false,
+            // (a share tells how much the others have)
+            More::Course(x) if x.shares => x.lines.iter().any(|l| !known(l.who.0)),
+            More::Course(x) => {
+                x.lines.retain(|l| known(l.who.0));
+                x.lines.is_empty()
+            }
+            More::Table(t) => {
+                t.rows.retain(|r| known(r.0));
+                t.rows.is_empty()
+            }
+        };
+        if gone {
+            c.more = More::Nothing;
+        }
+    }
     o.courses.retain(|c| !c.lines.is_empty());
     o
 }
@@ -259,6 +283,7 @@ pub(super) fn leave(r: &mut Running) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::{BTreeMap, BTreeSet};
     use wusel_menu::world::{Contender, Course, Line};
     use wusel_s2::settings::{Control, PlayerSetup, Settings};
     use wusel_s2::{State, data::Nation, geometry::{Pt, Size}, ground::{Land, S2Ground, Surface}};
@@ -311,6 +336,18 @@ mod tests {
         assert_eq!(own.goal, Some(("points".into(), vec![(1, "7".into())])));
         assert_eq!(own.courses, [Course { name: "land".into(), lines: vec![line(1)], ..Course::default() }]);
         assert_eq!(known_of(all.clone(), |_| true), all);
+        // the same of a match
+        let m = match_of(false, &[]);
+        let whose = |seen: &dyn Fn(u8) -> bool| {
+            let o = known_of(window::standing(&m, &BTreeMap::new(), &[1], true), seen);
+            assert!(!o.courses.is_empty());
+            // (everybody's part of the land tells what the others have)
+            let parts = o.courses.iter().any(|c| matches!(&c.more, More::Course(x) if x.shares));
+            let more = o.courses.iter().filter_map(|c| if let More::Course(x) = &c.more { Some(x) } else { None });
+            (more.flat_map(|x| x.lines.iter().map(|l| l.who.0)).chain(o.courses.iter().flat_map(|c| c.lines.iter().map(|l| l.who.0))).collect::<BTreeSet<u8>>(), parts)
+        };
+        assert_eq!(whose(&|p| p == 1), (BTreeSet::from([1]), false));
+        assert_eq!(whose(&|_| true), (BTreeSet::from([1, 2, 3]), true));
     }
 
     /// The page after a match tells who played with whom and who lasted longest; the teams and their

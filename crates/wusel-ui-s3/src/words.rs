@@ -84,6 +84,9 @@ words! {
     /// How the last pieces of work went; `{a}` and `{b}` are numbers.
     Efficiency = "Ausbeute: {a} %|Efficiency: {a} %|Resa: {a} %|Rendement : {a} %|Wydajność: {a} %|Rendimiento: {a} %|효율: {a} %|効率：{a} %",
     LastRuns = "Letzte Arbeitsgänge: {a} brachten etwas, {b} nichts.|Last rounds of work: {a} brought something, {b} nothing.|Ultimi turni: {a} riusciti, {b} a vuoto.|Derniers essais : {a} réussis, {b} sans rien.|Ostatnie próby: {a} udane, {b} bez skutku.|Últimos intentos: {a} con éxito, {b} sin nada.|최근 작업: 성공 {a}, 허탕 {b}.|直近の作業：成功{a}、空振り{b}。",
+    Statistics = "Statistik|Statistics|Statistiche|Statistiques|Statystyka|Estadísticas|통계|統計",
+    /// How much of a good was made, and so many minutes ago.
+    MadeBefore = "%u, vor %u Min.|%u, %u min ago|%u, %u min fa|%u, il y a %u min|%u, %u min temu|%u, hace %u min|%u개, %u분 전|%u個、%u分前",
     /// What the bar over the land can count.
     IdleCarriers = "Träger ohne Arbeit|Idle carriers|Portatori inattivi|Porteurs inoccupés|Tragarze bez pracy|Porteadores sin trabajo|쉬는 운반꾼|手の空いた運搬人",
     IdleDiggers = "Planierer ohne Arbeit|Idle diggers|Sterratori inattivi|Terrassiers inoccupés|Kopacze bez pracy|Niveladores sin trabajo|쉬는 땅파기꾼|手の空いた整地人",

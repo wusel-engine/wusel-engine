@@ -100,6 +100,7 @@ fn shared_or_personal() {
         "houses_heal",
         "first_fog",
         "more_tribes",
+        "handicap",
         "open_map",
         "peaceful",
         // what people agree on before a match
@@ -261,6 +262,8 @@ fn shared_or_personal() {
         "fifty_at_once",
         "ask_crush",
         "more_keys",
+        "order_ring",
+        "order_routes",
         "workshop_reasons",
         // everybody could count and multiply
         "army_ranks",
@@ -444,7 +447,7 @@ fn choices_of_one_game() {
     assert_eq!([Game::S3, Game::S4].map(|g| o.in_games(2, &[g])), [0, 2]);
     let plus = Preset::builtin(1);
     assert_eq!([Game::S3, Game::S4].map(|g| value_in(&plus.rules(&[g]), o.key)), [0, 2]);
-    // as Vanilla+ in III, which knows no difference there
+    // as Classic in III, which knows no difference there
     let mut p = Preset::own("Mine", 1);
     p.set(o, 0);
     assert_eq!([Game::S3, Game::S4].map(|g| p.has_rules_of(&plus, &[g])), [true, false]);

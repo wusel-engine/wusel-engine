@@ -42,6 +42,9 @@ pub struct Options {
     pub all_settings: bool,
     /// The same for whoever plays with fingers.
     pub touch_settings: bool,
+    /// A button there for how the match stands, and the numbers of the curve of
+    /// what was made below the pointer.
+    pub statistics: bool,
     /// Buttons for what is made of what, in the game menu and on the pages of buildings.
     pub chains: bool,
     /// A button in the game menu for the page that compares everybody in the match, and the goods
@@ -81,6 +84,7 @@ impl Options {
             look_switch: false,
             all_settings: false,
             touch_settings: false,
+            statistics: false,
             chains: false,
             standing: false,
             help: false,
@@ -113,6 +117,6 @@ impl Options {
 
     /// Everything, also what needs support by the rules.
     pub const fn all() -> Self {
-        Self { diplomacy: true, look_switch: true, all_settings: true, touch_settings: true, chains: true, standing: true, help: true, report: true, ..Self::plus() }
+        Self { diplomacy: true, look_switch: true, all_settings: true, touch_settings: true, statistics: true, chains: true, standing: true, help: true, report: true, ..Self::plus() }
     }
 }

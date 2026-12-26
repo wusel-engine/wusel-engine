@@ -11,6 +11,7 @@
 pub mod color;
 pub mod fingers;
 pub mod glance;
+mod handicap;
 pub mod marks;
 mod numbers;
 pub mod ranges;
@@ -18,6 +19,7 @@ mod set;
 pub mod signs;
 pub mod sites;
 
+pub use handicap::Handicap;
 pub use numbers::{Numbers, Show};
 pub use set::Players;
 

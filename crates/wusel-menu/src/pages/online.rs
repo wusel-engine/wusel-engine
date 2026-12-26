@@ -228,6 +228,10 @@ impl Menu {
         if let (Some(c), true) = (&net.friend_code, friends) {
             more.push(named(self.small("copy-friend", "copy-friend", None), &self.tw("friend-code", &[("code", c)])));
         }
+        // (while nobody has a match open there is somebody to ask, and room to say so)
+        if !friends && net.rooms.is_empty() {
+            more.push(self.discord());
+        }
         p.with("more", self.small_items("online-more", more)).with("help", Body::Explain(2)).hint(Action::Confirm, &self.t("hint-choose"))
     }
 

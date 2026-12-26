@@ -832,6 +832,37 @@ fn an_alliance_is_between_two() {
     assert_eq!(s.players.iter().map(|p| p.won).collect::<Vec<_>>(), [true, false, true, false]);
 }
 
+/// Strength, health and people of a house as the host wants them; nothing for the others.
+#[test]
+fn a_handicap() {
+    let hardcore = wusel_players::Handicap::HARDCORE;
+    let mut s = meadow(|_| Tile::default());
+    let [me, other] = s.with(|w| [0, 1].map(|p| people(w, p, Swordsman1, 1, at(60, 40 + 40 * i32::from(p)))[0])).unwrap();
+    let of = |s: &State| {
+        let numbers = |player: u8| {
+            let r = s.read().unwrap();
+            let id = if player == 0 { me } else { other };
+            (r.combat_strength(player, true), s.movables.get(id).unwrap().health, s.residents(player, s.players[usize::from(player)].people, BuildingKind::MediumResidence))
+        };
+        [0, 1].map(numbers)
+    };
+    let before = of(&s);
+    s.set_handicap(0, hardcore);
+    let after = of(&s);
+    assert_eq!(after[1], before[1], "the others have none");
+    assert_eq!(after[0].0, before[0].0 + 100);
+    assert_eq!(after[0].1, before[0].1 / HEALTH_UNIT * 120 / 100 * HEALTH_UNIT);
+    assert_eq!(after[0].2, (u32::from(before[0].2) * 130 / 100) as u8);
+    // a wounded one is healed up to there, and new ones have it at once
+    let new = s.with(|w| people(w, 0, Swordsman1, 1, at(30, 30))[0]).unwrap();
+    assert_eq!(s.movables.get(new).unwrap().health, after[0].1);
+    // it is part of the state and of the savegame
+    let again = State::load(&s.save()).unwrap();
+    assert_eq!((again.players[0].handicap(), of(&again)), (hardcore, after));
+    s.set_handicap(0, wusel_players::Handicap::NONE);
+    assert_eq!(of(&s), before);
+}
+
 /// A tower that was emptied and torn down protects its land no longer: pioneers take it.
 #[test]
 fn a_demolished_tower_protects_nothing() {

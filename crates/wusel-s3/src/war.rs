@@ -148,7 +148,8 @@ impl<'a> Reader<'a> {
         let gold = self.goods_stored(player, Good::Gold);
         let gold = if people == People::Egyptian { gold / 2 + 2 * self.goods_stored(player, Good::Gems) } else { gold };
         let abroad = strength_of(gold.saturating_add(self.s.numbers.first_gold(players)));
-        if on_own_land { abroad.max(self.s.numbers.home_strength * WHOLE / 100) } else { abroad }
+        let usual = if on_own_land { abroad.max(self.s.numbers.home_strength * WHOLE / 100) } else { abroad };
+        self.s.players.get(player as usize).map_or(usual, |p| p.handicap().strength(usual, WHOLE))
     }
 
     /// How many bars of gold a player has to have for soldiers that are so strong abroad, in percent.

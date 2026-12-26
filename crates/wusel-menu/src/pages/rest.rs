@@ -19,13 +19,14 @@ use wusel_ui::{
 
 /// The page of the program.
 const OURS: &str = "https://github.com/wusel-engine/wusel-engine";
+/// Where players and makers talk with each other.
+pub const DISCORD: &str = "https://discord.gg/fzqeXfgyVQ";
 
 /// Whose interface somebody wants, and the built-in preset for it: as it was in the old game, the
 /// game's own menu with all that is better now, or one for all games.
 pub(super) const MANNERS: [(&str, &str); 3] = [("manner-old", "vanilla"), (OWN_MENU, "recommended"), ("manner-new", "recommended")];
 /// The one of these that needs a game whose menu one can have.
 pub(super) const OWN_MENU: &str = "manner-game";
-
 
 impl Menu {
     pub(crate) fn honours(&self) -> Page {
@@ -111,12 +112,18 @@ impl Menu {
         p
     }
 
+    /// The way to where players talk with each other. It stands behind everything else, and only where
+    /// there is room.
+    pub(crate) fn discord(&self) -> Item {
+        self.small("discord", "discord", Some(Sign::Talk))
+    }
+
     pub(crate) fn news(&self) -> Page {
         let w = &self.world;
         let ready = matches!(w.update, Update::Ready(_));
         let state = match &w.update {
             Update::Ready(v) => self.tw("news-update", &[("version", v)]),
-            Update::Closed(v) | Update::There(v) => self.tw("news-there", &[("version", v)]),
+            Update::Closed(v) | Update::There(v) | Update::Full(v, _) => self.tw("news-there", &[("version", v)]),
             Update::Loading(_, part) => self.tw("news-loading", &[("part", &format!("{:.0}", part * 100.0))]),
             Update::None => self.tw("news-now", &[("version", &w.version)]),
         };
@@ -128,6 +135,8 @@ impl Menu {
             _ => vec![self.main("ok", "ok", Some(Sign::Check))],
         };
         let act_later = act.len() > 1;
+        // (beside a new version there is something else to decide)
+        let act = if act_later { act } else { act.into_iter().chain([self.discord()]).collect() };
         // all versions, and above them everything since the last time if that is more than one
         let new = w.news.iter().filter(|n| n.new).count();
         let new_ones = new.to_string();
@@ -161,7 +170,11 @@ impl Menu {
             (None, None) => (state, String::new()),
         };
         // (why it does not come by itself)
-        let text = if closed { format!("{}\n\n{text}", self.t("news-closed")) } else { text };
+        let text = match &w.update {
+            Update::Closed(_) => format!("{}\n\n{text}", self.t("news-closed")),
+            Update::Full(_, missing) => format!("{}\n\n{text}", self.tw("news-full", &[("size", &self.megabytes(*missing))])),
+            _ => text,
+        };
         if items.items.len() > 1 {
             p = p.with("list", Body::Items(items));
         }
@@ -184,6 +197,9 @@ impl Menu {
     pub(crate) fn news_seen(&mut self) {
         self.world.news.iter_mut().for_each(|n| n.new = false);
         (self.at.news.chosen, self.at.news.seen) = Default::default();
+        if matches!(self.world.update, Update::Full(..)) {
+            self.world.update_came = false;
+        }
         self.out(Out::NewsSeen);
     }
 

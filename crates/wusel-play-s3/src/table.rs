@@ -613,6 +613,11 @@ impl Table {
         &mut self.shared.client
     }
 
+    /// Somebody reads how the match stands: [`ClientInfo::standing`] is wanted.
+    pub fn reads_standing(&self) -> bool {
+        self.places.iter().any(|p| p.ui.page() == Some(Page::Standing))
+    }
+
     /// Something to read for everybody here.
     pub fn message(&mut self, text: &str) {
         self.chat(None, text, &[]);
@@ -858,6 +863,9 @@ impl Table {
             }
         };
         let views: Vec<input::View> = self.places.iter().map(view).collect();
+        for (i, place) in self.places.iter().enumerate() {
+            self.input.player_mut(i).touch.ring = place.may_ring(around!(self, state));
+        }
         for (i, out) in self.input.update(self.shared.clock, &views) {
             if i >= self.places.len() {
                 // Somebody new, for whom the client has to add a seat.
@@ -885,8 +893,10 @@ impl Table {
         let only = self.places.len() == 1;
         for i in 0..self.places.len() {
             let (scroll, zoom) = (self.input.scroll(i), self.input.zoom(i));
+            let (finger, stick) = (self.input.player(i).touch.ringing(), self.input.wheel(i));
             let a = around!(self, state);
             let place = &mut self.places[i];
+            place.turn_ring(a, finger, stick);
             place.glide(a, scroll, zoom, dt, only);
             place.draw_on(a);
             place.settle_focus(a);
@@ -1508,10 +1518,12 @@ impl Table {
         rings::draw(place, a, &mut below);
         signs::draw(place, a, &mut below);
         overlay::numbers(place, a, &mut below);
+        overlay::routes(place, a, &mut below);
         let mut draws = below.out;
         draws.extend(place.ui.paint(&place.me.answers(a.shared, state)));
         let mut above = Painter::new(&a.shared.look, Size::Small);
         overlay::hints(place, a, &self.input, &mut above);
+        overlay::ring(place, a, &mut above);
         overlay::texts(place, a, self.banner.as_deref(), self.sign.as_ref(), &mut above);
         if self.places.len() > 1 {
             overlay::frame(place, &mut above);

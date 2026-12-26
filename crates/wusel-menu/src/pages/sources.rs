@@ -639,6 +639,7 @@ impl Menu {
                 };
                 let chosen = self.world.campaigns.iter().filter(own).find(|c| of(c)).map(|c| format!("campaign:{}", c.id));
                 self.at.campaigns.chosen = chosen.unwrap_or_default();
+                self.at.lessons = false;
                 self.open(ui, "campaigns");
             }
             "show" => {

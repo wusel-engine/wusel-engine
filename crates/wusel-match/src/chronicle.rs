@@ -7,10 +7,18 @@
 
 use crate::{Match, Part};
 use serde::{Deserialize, Serialize};
-use wusel_game::{entity::Kind, game::{Game, PlayerState}, ids::good};
 use std::sync::Arc;
+use wusel_game::{
+    entity::Kind,
+    game::{Game, PlayerState},
+    ids::{good, settler},
+    military::{warrior_type, wt},
+};
 use wusel_s2::{State as S2, data::{Good as S2Good, SOLDIERS}, statistics::Stat as S2Stat};
-use wusel_s3::{kinds::Good, state::State as S3};
+use wusel_s3::{
+    kinds::{Arm, Good, MovableKind},
+    state::State as S3,
+};
 use wusel_wl::{State as Wl, diary::{Count, Counts}};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,6 +70,36 @@ impl Number {
         matches!(self, Number::Strength | Number::Weapons | Number::Lost)
     }
 }
+
+/// What people do. Donkeys, ships and machines are not among them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Work {
+    Carriers,
+    /// Everybody with a trade, also who digs and builds.
+    Workers,
+    /// Geologists, pioneers, thieves, gardeners …
+    Specialists,
+    Priests,
+    Swordsmen,
+    Archers,
+    /// Pikemen, leaders, and what only one tribe has.
+    OtherSoldiers,
+}
+
+impl Work {
+    pub const ALL: [Work; 7] = [
+        Work::Carriers,
+        Work::Workers,
+        Work::Specialists,
+        Work::Priests,
+        Work::Swordsmen,
+        Work::Archers,
+        Work::OtherSoldiers,
+    ];
+}
+
+/// By [`Work`].
+pub type People = [u32; Work::ALL.len()];
 
 /// By [`Number`].
 pub type Sample = [u32; Number::ALL.len()];
@@ -199,6 +237,72 @@ impl Match {
 
 /// What soldiers carry; powder and armour are none.
 const WEAPONS_S4: [u8; 7] = [good::SWORD, good::BOW, good::BATTLEAXE, good::BLOWGUN, good::BACKPACKCATAPULT, good::SLING, good::FIRELANCE];
+
+impl Match {
+    /// What everybody's people do now, by player; empty for players of Settlers I and II and of
+    /// Widelands, whose people are bound to their houses.
+    pub fn people_by_work(&self) -> Vec<Option<People>> {
+        let s4 = |g: &Game| people_of_s4(g).into_iter().map(Some).collect();
+        let s3 = |g: &S3| people_of_s3(g).into_iter().map(Some).collect();
+        match &self.part {
+            Part::S4(g) => s4(g),
+            Part::S3(g) => s3(g),
+            Part::S2(_) | Part::Wl(_) => vec![None; usize::from(self.players())],
+            Part::Mixed(m) => {
+                let mut all: Vec<Option<People>> = s4(&m.s4);
+                let of_s3: Vec<Option<People>> = m.s3().map(s3).unwrap_or_default();
+                for (player, p) in (1u8..).zip(&mut all) {
+                    if m.plays_s2(player) {
+                        *p = None;
+                    } else if m.plays_s3(player) {
+                        *p = of_s3.get(usize::from(player) - 1).copied().flatten();
+                    }
+                }
+                all
+            }
+        }
+    }
+}
+
+fn people_of_s4(g: &Game) -> Vec<People> {
+    let mut all = vec![People::default(); g.players.len()];
+    for e in g.entities.iter().filter(|e| e.alive) {
+        let (Kind::Settler(s), Some(p)) = (&e.kind, all.get_mut(usize::from(e.owner).wrapping_sub(1))) else { continue };
+        let work = match warrior_type(s.stype) {
+            wt::NONE if s.stype == settler::CARRIER => Work::Carriers,
+            wt::NONE | wt::DARK_WORKER => Work::Workers,
+            wt::MISC => Work::Specialists,
+            wt::PRIEST => Work::Priests,
+            wt::SWORD => Work::Swordsmen,
+            wt::BOW => Work::Archers,
+            wt::SPECIAL | wt::LEADER => Work::OtherSoldiers,
+            _ => continue,
+        };
+        p[work as usize] += 1;
+    }
+    all
+}
+
+fn people_of_s3(g: &S3) -> Vec<People> {
+    let mut all = vec![People::default(); g.players.len()];
+    for m in g.movables.iter() {
+        let Some(p) = all.get_mut(usize::from(m.player)) else { continue };
+        let work = match m.kind {
+            MovableKind::Bearer => Work::Carriers,
+            MovableKind::Geologist | MovableKind::Pioneer | MovableKind::Thief => Work::Specialists,
+            MovableKind::Mage => Work::Priests,
+            k if k.is_ship() || k.is_trader() || k.is_machine() => continue,
+            k => match k.arm() {
+                Some(Arm::Swordsman) => Work::Swordsmen,
+                Some(Arm::Bowman) => Work::Archers,
+                Some(Arm::Pikeman) => Work::OtherSoldiers,
+                None => Work::Workers,
+            },
+        };
+        p[work as usize] += 1;
+    }
+    all
+}
 
 fn of_s4(g: &Game) -> Vec<Sample> {
     let made = |p: &PlayerState| {

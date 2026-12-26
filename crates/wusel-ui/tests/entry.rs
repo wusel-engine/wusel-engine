@@ -10,6 +10,7 @@ use wusel_input::{
 };
 use wusel_ui::{
     node::{Id, Len, Node, button, column, field, head, id, label, row, space},
+    page,
     screen::Screen,
     theme::Plate,
     ui::{Event, Place, What},
@@ -95,6 +96,48 @@ fn a_mouse_gets_it_as_well() {
     let (x, y) = d.at("search");
     d.click(x, y);
     assert!(d.ui.wanted_entry().is_some() && !board(&d));
+}
+
+/// Our digits are larger than those above its letters.
+#[test]
+fn a_number_has_our_digits() {
+    let mut d = desk("night", phone());
+    d.show("options");
+    tap(&mut d, "search");
+    d.ui.type_in(0, "opt-music-volume");
+    d.wait(0.4);
+    assert!(board(&d) && d.ui.wanted_entry().is_none());
+    assert_eq!(d.ui.typing(0).as_deref(), Some("70"));
+}
+
+/// The button that takes a change back is large enough for a finger, beside what it belongs to also
+/// where that stands below its name, and its place is there before: nothing moves away under it.
+#[test]
+fn a_change_is_taken_back_with_a_finger() {
+    for (skin, screen) in SKINS.into_iter().flat_map(|s| [(s, phone()), (s, upright())]) {
+        let mut d = desk(skin, screen);
+        d.show("options");
+        let mut slider = |changed: bool| {
+            let value = page::Value::Slider { v: 4.0, from: 0.0, to: 9.0, step: 1.0, unit: "%".into() };
+            let mut e = page::Entry::new("speed", "How fast everybody is at their work", "", value);
+            (e.changed, e.undo) = (changed, Some((id("back"), "It was 3".into())));
+            d.ui.set("options", column(vec![wusel_ui::skin::entry(&e)]).wide());
+            d.wait(0.5);
+            assert_eq!(d.ui.problems(), Vec::<String>::new(), "{skin}");
+            let words: Vec<_> = d.ui.texts().iter().map(|t| (t.text.clone(), t.at)).collect();
+            (words, d.ui.rect(id("back")))
+        };
+        let (before, none) = slider(false);
+        let (after, back) = slider(true);
+        let on = format!("{skin} {} x {}", screen.w, screen.h);
+        assert!(before.len() == 2 && none.is_none(), "{on}: {before:?}");
+        assert_eq!(before, after, "{on}");
+        let (back, number) = (back.unwrap(), after[1].1);
+        assert!(back.w >= 9.0 * 15.7 && back.h >= 9.0 * 15.7, "{on}: {back:?}");
+        assert!(back.x >= number.right() && back.y < number.y && back.bottom() > number.bottom(), "{on}: {back:?}, {number:?}");
+        let below = number.y > after[0].1.bottom();
+        assert_eq!(below, screen.w < screen.h, "{on}: {after:?}");
+    }
 }
 
 #[test]

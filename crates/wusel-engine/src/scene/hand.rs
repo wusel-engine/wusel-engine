@@ -423,8 +423,8 @@ impl Scene {
     /// A click with the right button: it ends placing and choosing, casts the chosen
     /// spell, sends the selected units or closes the panel of a building. On the small
     /// map it is the same; on the interface see [`Jump`].
-    pub fn right_click(&mut self, x: f32, y: f32, (w, h): (u32, u32), held: Mods) {
-        if let Some(at) = self.cell_on_map(x, y) {
+    pub fn right_click(&mut self, x: f32, y: f32, size: (u32, u32), held: Mods) {
+        if let Some(at) = self.ordered_at(x, y, size) {
             self.order_at(at, held);
         } else if self.ui.covers(x, y) {
             match self.ui.right_click(self.session.game(), x, y, held.ctrl) {
@@ -436,7 +436,17 @@ impl Scene {
                 }
                 None => {}
             }
-        } else if let Some(at) = self.pick(x, y, w, h) {
+        }
+    }
+
+    /// The cell of the map, or of the small one, that an order at this point is for.
+    fn ordered_at(&self, x: f32, y: f32, (w, h): (u32, u32)) -> Option<Pos> {
+        self.cell_on_map(x, y).or_else(|| if self.ui.covers(x, y) { None } else { self.pick(x, y, w, h) })
+    }
+
+    /// An order as the ring gives it (`held`: with the keys of the original).
+    pub(super) fn order_from(&mut self, x: f32, y: f32, size: (u32, u32), held: Mods) {
+        if let Some(at) = self.ordered_at(x, y, size) {
             self.order_at(at, held);
         }
     }

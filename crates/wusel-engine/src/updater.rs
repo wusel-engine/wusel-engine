@@ -26,6 +26,10 @@
 //! Where nothing can be written to the program's folder nothing is loaded: the menu says so and
 //! leads to the page of the releases.
 //!
+//! Nor is anything loaded where there is too little room for the package, what it unpacks to and a
+//! reserve (`Need`): the menu says once how much is missing, and it is loaded as soon as there is room.
+//! What was cut off on its way leaves nothing behind.
+//!
 //! The release notes are cached on the way (`whatsnew.rs` shows them).
 
 use anyhow::{Context, Result, bail};
@@ -69,6 +73,8 @@ pub enum Status {
     Ready(String),
     /// A newer release is there, but nothing can be written where this program lies.
     Closed(String),
+    /// A newer release is there, but no room for it: so many bytes are missing.
+    Full(String, u64),
     Failed(String),
 }
 
@@ -116,10 +122,24 @@ pub fn enabled() -> bool {
 }
 
 /// Whether a newer version that is ready is to be told aloud. (Whoever wants them with the next
-/// start does not have to hear about one that was there at this one.)
+/// start does not have to hear about one that was there at this one. That there is no room for it is
+/// told once for each version.)
 pub fn is_told() -> bool {
+    if let Status::Full(version, _) = status() {
+        return crate::remembered::get(NO_ROOM).as_str() != Some(&*version);
+    }
     came_later() || crate::settings::updates() != Updates::Beside
 }
+
+/// Somebody has read what there is to say about new versions.
+pub fn was_read() {
+    if let Status::Full(version, _) = status() {
+        crate::remembered::set(NO_ROOM, version.into());
+    }
+}
+
+/// What [`crate::remembered`] calls the version of which somebody has read that there is no room for it.
+const NO_ROOM: &str = "no_room_for";
 
 /// The program is about to open its menu: a newer version comes first, on a page of its own.
 pub fn comes_first() -> bool {
@@ -244,25 +264,85 @@ fn get_json(url: &str) -> Result<serde_json::Value> {
 fn download(url: &str, to: &Path, watch: &mut dyn FnMut(f32) -> bool) -> Result<()> {
     let mut r = agent(LOADING).get(url).header("User-Agent", &format!("wusel-engine/{VERSION}")).call()?;
     let all = r.body().content_length().unwrap_or(0).max(1);
-    let tmp = to.with_extension("part");
-    let mut f = std::fs::File::create(&tmp)?;
-    let (mut from, mut done, mut block) = (r.body_mut().as_reader(), 0, vec![0; 1 << 16]);
-    loop {
-        let n = std::io::Read::read(&mut from, &mut block)?;
-        if n == 0 {
-            break;
-        }
-        std::io::Write::write_all(&mut f, &block[..n])?;
+    let mut done = 0;
+    write_whole(to, r.body_mut().as_reader(), &mut |n| {
         done += n as u64;
-        if !watch((done as f32 / all as f32).min(1.0)) {
-            drop(f);
-            let _ = std::fs::remove_file(&tmp);
-            bail!("stopped");
+        watch((done as f32 / all as f32).min(1.0))
+    })
+}
+
+/// All of `from` into the file `to`, or nothing: what was cut off (a full disk, no net any more) does
+/// not stay. `watch` hears how many bytes came, and stops it with `false`.
+fn write_whole(to: &Path, mut from: impl std::io::Read, watch: &mut dyn FnMut(usize) -> bool) -> Result<()> {
+    let tmp = to.with_extension(PART);
+    let mut write = || -> Result<()> {
+        let (mut f, mut block) = (std::fs::File::create(&tmp)?, vec![0; 1 << 16]);
+        loop {
+            let n = from.read(&mut block)?;
+            if n == 0 {
+                break;
+            }
+            std::io::Write::write_all(&mut f, &block[..n])?;
+            if !watch(n) {
+                bail!("stopped");
+            }
         }
+        drop(f);
+        Ok(std::fs::rename(&tmp, to)?)
+    };
+    write().inspect_err(|_| _ = std::fs::remove_file(&tmp))
+}
+
+/// The end of the name of a file that is still on its way.
+const PART: &str = "part";
+
+/// Whether something did not work out because the disk is full.
+fn is_full(e: &anyhow::Error) -> bool {
+    use std::io::ErrorKind::{QuotaExceeded, StorageFull};
+    e.chain().filter_map(|c| c.downcast_ref::<std::io::Error>()).any(|e| matches!(e.kind(), StorageFull | QuotaExceeded))
+}
+
+/// The room a package needs, in bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Need {
+    package: u64,
+    /// What it unpacks to.
+    unpacked: u64,
+    /// Stays free for everything else.
+    reserve: u64,
+}
+
+impl Need {
+    /// Of a package with this name and size. The packages unpack to one and a half times to one and
+    /// two thirds of their size.
+    fn of(name: &str, package: u64) -> Need {
+        const MB: u64 = 1 << 20;
+        let more = package / 4 * 7;
+        let (unpacked, reserve) = match () {
+            // (a phone keeps the package, too, beside what it takes out of it, and installs nothing if
+            // less than this stays free)
+            _ if name.ends_with(".apk") => (package + more, 500 * MB),
+            _ if name.ends_with(IMAGE) => (package, 200 * MB),
+            _ => (more, 200 * MB),
+        };
+        Need { package, unpacked, reserve }
     }
-    drop(f);
-    std::fs::rename(&tmp, to)?;
-    Ok(())
+
+    /// So much is missing where the package is loaded to (`here`) and where the program lies
+    /// (`there`), if anything is. `None`: nobody can tell how much is free.
+    fn missing(&self, here: Option<u64>, there: Option<u64>) -> Option<u64> {
+        let lack = |free: Option<u64>, need: u64| need.saturating_sub(free.unwrap_or(u64::MAX));
+        let most = lack(here, self.package + self.unpacked + self.reserve).max(lack(there, self.unpacked + self.reserve));
+        (most > 0).then_some(most)
+    }
+}
+
+/// Bytes that are free there. `WUSEL_ROOM` says it for tests.
+fn room(folder: &Path) -> Option<u64> {
+    match std::env::var("WUSEL_ROOM") {
+        Ok(given) => given.parse().ok(),
+        Err(_) => wusel_files::carry::room(folder),
+    }
 }
 
 /// The package of a release for this system.
@@ -292,8 +372,23 @@ impl Package {
         Ok(Package { name, size, url, sums })
     }
 
-    /// Into the folder `to`, checked against the release's `SHA256SUMS`.
+    /// How much room is missing to load it into this folder and to put it in place of the program in
+    /// `program`, in bytes; `None`: there is enough.
+    pub fn missing(&self, to: &Path, program: Option<&Path>) -> Option<u64> {
+        Need::of(&self.name, self.size).missing(room(to), program.and_then(room))
+    }
+
+    /// Into the folder `to`, checked against the release's `SHA256SUMS`. If it does not work out,
+    /// nothing of it stays there.
     pub fn fetch(&self, to: &Path, watch: &mut dyn FnMut(f32) -> bool) -> Result<PathBuf> {
+        self.load(to, watch).inspect_err(|_| {
+            for left in [&self.name, "SHA256SUMS"] {
+                let _ = std::fs::remove_file(to.join(left));
+            }
+        })
+    }
+
+    fn load(&self, to: &Path, watch: &mut dyn FnMut(f32) -> bool) -> Result<PathBuf> {
         let (name, file) = (&self.name, to.join(&self.name));
         log::info!("downloading {name}");
         download(&self.url, &file, watch)?;
@@ -307,7 +402,6 @@ impl Package {
             .map(|(h, _)| h.trim().to_ascii_lowercase())
             .context("the package is not in SHA256SUMS")?;
         if sha256_hex(&file)? != want {
-            let _ = std::fs::remove_file(&file);
             bail!("the download of {name} is damaged (checksum)");
         }
         Ok(file)
@@ -372,7 +466,7 @@ fn alone(work: impl FnOnce() -> Result<Status>) -> Result<Status> {
 /// everything stays as it is.
 pub fn look_again() {
     let asked = ASKED.lock().unwrap().map(|t| t.elapsed());
-    if !is_due(&status(), asked) || !enabled() || own_suffix().is_none() {
+    if !(is_due(&status(), asked) || has_room_now()) || !enabled() || own_suffix().is_none() {
         return;
     }
     *ASKED.lock().unwrap() = Some(Instant::now());
@@ -394,11 +488,33 @@ pub fn look_again() {
     });
 }
 
+/// There was no room for the new version, and now there is. (Asked in every frame, looked up from
+/// time to time.)
+fn has_room_now() -> bool {
+    static LOOKED: Mutex<Option<Instant>> = Mutex::new(None);
+    let lately = |at: &Mutex<Option<Instant>>, time: Duration| at.lock().unwrap().is_some_and(|t| t.elapsed() < time);
+    if !matches!(status(), Status::Full(..)) || lately(&LOOKED, ROOM_AGAIN) || lately(&ASKED, SOON) {
+        return false;
+    }
+    *LOOKED.lock().unwrap() = Some(Instant::now());
+    let need = *NEEDED.lock().unwrap();
+    need.is_some_and(|n| n.missing(room(&dir()), home::program_folder().as_deref().and_then(room)).is_none())
+}
+
+/// How long until the free room is looked up again.
+const ROOM_AGAIN: Duration = Duration::from_secs(5);
+/// And so long after the last question at least (there may be room, but no net).
+const SOON: Duration = Duration::from_secs(60);
+
+/// What the version needs that there was no room for. `None`: the disk was full although there
+/// seemed to be room, so nobody can tell when there is.
+static NEEDED: Mutex<Option<Need>> = Mutex::new(None);
+
 /// It is time for another look, `asked` after the last one.
 fn is_due(now: &Status, asked: Option<Duration>) -> bool {
     match now {
         Status::NotYet => asked.is_none_or(|t| t >= AGAIN),
-        Status::UpToDate | Status::There(_) | Status::Ready(_) | Status::Closed(_) | Status::Failed(_) => asked.is_some_and(|t| t >= HOUR),
+        Status::UpToDate | Status::There(_) | Status::Ready(_) | Status::Closed(_) | Status::Full(..) | Status::Failed(_) => asked.is_some_and(|t| t >= HOUR),
         Status::Idle | Status::Checking | Status::Loading(..) => false,
     }
 }
@@ -478,19 +594,43 @@ fn check(load: bool) -> Result<Status> {
     if read_pending().as_ref() == Some(&p) && file.is_file() {
         return Ok(Status::Ready(version));
     }
+    // (of one that was stopped with the program)
+    for e in std::fs::read_dir(dir())?.flatten() {
+        if e.path().extension().is_some_and(|x| x == PART) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+    let full = |missing: u64, need: Option<Need>| {
+        log::warn!("update: {version} is there, but there is no room for it: {} MB are missing", missing.div_ceil(1 << 20));
+        *NEEDED.lock().unwrap() = need;
+        Ok(Status::Full(version.clone(), missing))
+    };
+    let need = Need::of(&package.name, package.size);
+    let missing = || package.missing(&dir(), home::program_folder().as_deref());
+    if let Some(missing) = missing() {
+        return full(missing, Some(need));
+    }
     if !load {
         return Ok(Status::There(version));
     }
     set_status(Status::Loading(version.clone(), 0));
     let mut told = 0;
-    package.fetch(&dir(), &mut |part| {
+    let loaded = package.fetch(&dir(), &mut |part| {
         // (the last percent is there when it is checked)
         let now = (part * 99.0) as u8;
         if now != std::mem::replace(&mut told, now) {
             set_status(Status::Loading(version.clone(), now));
         }
         true
-    })?;
+    });
+    match loaded {
+        // (somebody else has filled the disk meanwhile)
+        Err(e) if is_full(&e) => {
+            let missing = missing();
+            return full(missing.unwrap_or(package.size), missing.map(|_| need));
+        }
+        other => other?,
+    };
     std::fs::write(pending_file(), serde_json::to_vec(&p)?)?;
     // an older package that was put off
     for e in std::fs::read_dir(dir())?.flatten() {
@@ -572,6 +712,9 @@ fn install_waiting(arguments: impl Fn() -> Vec<OsString>) -> Result<()> {
         }
         Err(e) => {
             let _ = std::fs::remove_file(pending_file());
+            // (it would only take room: it is loaded anew)
+            let _ = std::fs::remove_file(&file);
+            let _ = std::fs::remove_dir_all(dir().join("stage"));
             Err(e).with_context(|| format!("installing {} failed", p.version))
         }
     }
@@ -950,6 +1093,62 @@ mod tests {
         std::fs::remove_dir_all(top).unwrap();
     }
 
+    /// The package, what it unpacks to and a reserve; what is free is counted where each of them goes.
+    #[test]
+    fn needs_room_for_all_of_it() {
+        const MB: u64 = 1 << 20;
+        let need = |name: &str| Need::of(name, 100 * MB);
+        let whole = |n: Need| (n.package + n.unpacked + n.reserve) / MB;
+        let names = ["wusel-engine-9-windows-x86_64.zip", "wusel-engine-9-linux-x86_64.tar.gz", "wusel-engine-9-x86_64.AppImage", "wusel-engine-9-android.apk"];
+        assert_eq!(names.map(|n| whole(need(n))), [475, 475, 400, 875]);
+        let zip = need(names[0]);
+        assert_eq!(zip.missing(Some(475 * MB), Some(475 * MB)), None);
+        assert_eq!(zip.missing(Some(475 * MB - 1), None), Some(1));
+        // the program lies on another disk than what is loaded
+        assert_eq!((zip.missing(Some(900 * MB), Some(375 * MB)), zip.missing(Some(900 * MB), Some(300 * MB))), (None, Some(75 * MB)));
+        assert_eq!(zip.missing(Some(0), Some(0)), Some(475 * MB));
+        // nobody can tell: it is tried
+        assert_eq!(zip.missing(None, None), None);
+    }
+
+    /// What is cut off on its way does not stay, nor what was there under its name before.
+    #[test]
+    fn leaves_nothing_behind() {
+        struct Cut(u8);
+        impl std::io::Read for Cut {
+            fn read(&mut self, to: &mut [u8]) -> std::io::Result<usize> {
+                self.0 = self.0.checked_sub(1).ok_or(std::io::ErrorKind::ConnectionReset)?;
+                to[..9].fill(7);
+                Ok(9)
+            }
+        }
+        let top = std::env::temp_dir().join(format!("wusel-cut-{}", std::process::id()));
+        std::fs::create_dir_all(&top).unwrap();
+        let left = || std::fs::read_dir(&top).unwrap().map(|e| e.unwrap().file_name()).collect::<Vec<_>>();
+        let to = top.join("a.apk");
+        let cut = write_whole(&to, Cut(3), &mut |_| true).unwrap_err();
+        assert!(!is_full(&cut) && left().is_empty(), "{cut:?}");
+        assert!(write_whole(&to, Cut(3), &mut |_| false).is_err() && left().is_empty());
+        // a disk without any room
+        #[cfg(target_os = "linux")]
+        {
+            std::os::unix::fs::symlink("/dev/full", top.join("a.part")).unwrap();
+            let full = write_whole(&to, &b"new version"[..], &mut |_| true).unwrap_err();
+            assert!(is_full(&full) && is_full(&full.context("around it")) && left().is_empty());
+        }
+        write_whole(&to, &b"new version"[..], &mut |_| true).unwrap();
+        assert_eq!((left().len(), std::fs::read(&to).unwrap()), (1, b"new version".to_vec()));
+        std::fs::remove_dir_all(top).unwrap();
+    }
+
+    /// Once for each version, until it is there.
+    #[test]
+    fn looks_for_room_now_and_then() {
+        let full = Status::Full("9.9.9".into(), 5);
+        assert!(!is_due(&full, Some(HOUR / 2)) && is_due(&full, Some(HOUR)));
+        assert_eq!(full.version(), None, "it cannot take the place of this one yet");
+    }
+
     /// From a server of our own: what is damaged on the way is not kept.
     #[test]
     fn loads_what_the_sums_say() {
@@ -977,7 +1176,7 @@ mod tests {
             let release = serde_json::json!({ "assets": [asset("wusel-engine-9-x86_64.AppImage"), asset("SHA256SUMS")] });
             let got = Package::of(&release, IMAGE).unwrap().fetch(&to, &mut |_| true);
             assert_eq!(got.is_ok(), right, "{got:?}");
-            assert_eq!(to.join("wusel-engine-9-x86_64.AppImage").exists(), right);
+            assert_eq!(std::fs::read_dir(&to).unwrap().count(), if right { 2 } else { 0 });
         }
         std::fs::remove_dir_all(&to).unwrap();
     }
@@ -1051,10 +1250,11 @@ mod tests {
         let home = std::env::temp_dir().join(format!("wusel-look-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         std::fs::create_dir_all(&home).unwrap();
+        let room = std::cell::Cell::new(4_u64 << 30);
         let look = |scene: &str, at: &str| {
             let mut c = std::process::Command::new(std::env::current_exe().unwrap());
             c.args(["--exact", "updater::tests::looks_as_somebody_says", "--nocapture"]);
-            let out = c.env("WUSEL_TEST_LOOK", scene).env("WUSEL_RELEASES", at).env("WUSEL_HOME", &home).output().unwrap();
+            let out = c.env("WUSEL_TEST_LOOK", scene).env("WUSEL_RELEASES", at).env("WUSEL_HOME", &home).env("WUSEL_ROOM", room.get().to_string()).output().unwrap();
             let out = String::from_utf8_lossy(&out.stdout).into_owned();
             out.lines().find_map(|l| Some(l.split_once("said ")?.1.to_string())).unwrap_or(out)
         };
@@ -1063,6 +1263,16 @@ mod tests {
         let package = |asked: &std::sync::mpsc::Receiver<String>| asked.try_iter().filter(|n| n.starts_with("wusel-engine-")).collect::<Vec<_>>();
         assert!(look("ask", &at).starts_with(r#"There("9.9.9"), waiting None, packages 0"#));
         assert_eq!(package(&asked), [""; 0]);
+        // no room for it: nothing is loaded, and what one that was stopped has left goes
+        let left = home.join("updates/wusel-engine-9.9.8.part");
+        std::fs::write(&left, "half").unwrap();
+        room.set(100 << 20);
+        for scene in ["ask", "load"] {
+            let said = look(scene, &at);
+            assert!(said.starts_with(r#"Full("9.9.9", 1048"#) && said.contains("waiting None, packages 0"), "{said}");
+        }
+        assert!(package(&asked).is_empty() && !left.exists());
+        room.set(4 << 30);
         // the newest one, not the one before it, nor Warpzone's build; and only once
         for loads in [1, 0] {
             let said = look("load", &at);

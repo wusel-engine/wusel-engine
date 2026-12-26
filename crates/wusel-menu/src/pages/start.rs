@@ -61,6 +61,11 @@ impl Menu {
         }
         // what everybody needs; everything else is one page further
         let mut more = Vec::new();
+        if !self.all_lessons().is_empty() {
+            // (whoever has not played yet begins with them)
+            let help = if w.last.is_none() { "tutorial-new" } else { "original-tutorial-help" };
+            more.push(Item { help: self.t(help).into(), ..self.small("tutorial", "original-tutorial", Some(Sign::House)) });
+        }
         if can.lan || can.public || can.code {
             more.push(self.small("online", "online", Some(Sign::Globe)));
         }
@@ -110,6 +115,8 @@ impl Menu {
             Update::Ready(v) if w.is_new() => self.tw("news-update", &[("version", v)]),
             Update::There(v) if w.is_new() => self.tw("news-there", &[("version", v)]),
             Update::Closed(v) => self.tw("news-there", &[("version", v)]),
+            // (once for each version)
+            Update::Full(v, _) if w.update_came => self.tw("news-there", &[("version", v)]),
             _ if w.news.iter().any(|n| n.new) => self.tw("news-new", &[("version", &w.version)]),
             _ => return None,
         };
@@ -140,6 +147,7 @@ impl Menu {
         if let Some((name, help)) = &w.extra {
             all.push(Item { help: help.as_str().into(), ..named(way("extra", Sign::Globe), name) });
         }
+        all.push(way("discord", Sign::Talk));
         all.push(way("report", Sign::Flag));
         all.push(way("credits", Sign::Person));
         all

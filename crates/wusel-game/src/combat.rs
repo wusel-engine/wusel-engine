@@ -505,7 +505,7 @@ impl Game {
             && e.owner != 0
             && self.alliance(e.owner) == self.alliance(m.owner)
             && e.health > 0
-            && e.health < self.max_hp(e.tribe, s.stype)
+            && e.health < self.full_hp(e.owner, e.tribe, s.stype)
     }
 
     /// A standard bearer who heals `t` heals all others around himself as well.
@@ -519,7 +519,7 @@ impl Game {
             .filter(|&o| o >= 7 && o != t && self.is_patient(id, o))
             .collect();
         for o in others {
-            let max = self.entities.get(o).map_or(0, |e| self.max_hp(e.tribe, self.entities.settler(o).map_or(0, |s| s.stype)));
+            let max = self.entities.get(o).map_or(0, |e| self.full_hp(e.owner, e.tribe, self.entities.settler(o).map_or(0, |s| s.stype)));
             if let Some(e) = self.entities.get_mut(o) {
                 e.health = (e.health + add).min(max);
             }
@@ -779,7 +779,7 @@ impl Game {
             let s = if self.numbers().medics_strength != 0 { self.strength_at(owner, pos) } else { 256 };
             let add = ((s * misc + 127) >> 8).max(1);
             let te = self.entities.get(t).unwrap();
-            let max = self.max_hp(te.tribe, self.entities.settler(t).map_or(0, |s| s.stype));
+            let max = self.full_hp(te.owner, te.tribe, self.entities.settler(t).map_or(0, |s| s.stype));
             let te = self.entities.get_mut(t).unwrap();
             te.health = (te.health + add).min(max);
             if fighter == crate::folk::STANDARDBEARER {
@@ -913,7 +913,7 @@ impl Game {
         crate::script_api::settler_changed_type(self, r.stype);
         self.unit_made(id);
         let tribe = self.entities.get(id).map_or(0, |e| e.tribe);
-        let hp = self.max_hp(tribe, r.stype);
+        let hp = self.full_hp(owner, tribe, r.stype);
         self.entities.get_mut(id).unwrap().health = hp;
         // walk to a free cell within 15 of the gathering point
         let wc = self.entities.building(barracks).map_or(
@@ -981,7 +981,7 @@ impl Game {
                         && g.alliance(e.owner) == me
                         && e.health > 0
                         && e.health
-                            < g.max_hp(e.tribe, g.entities.settler(o).map_or(0, |s| s.stype))
+                            < g.full_hp(e.owner, e.tribe, g.entities.settler(o).map_or(0, |s| s.stype))
                 })
         };
         let leave = self.tweaks.healed_leave;
@@ -1044,7 +1044,7 @@ impl Game {
             return;
         }
         let Some(e) = self.entities.get(patient) else { return };
-        let max = self.max_hp(e.tribe, self.entities.settler(patient).map_or(0, |s| s.stype));
+        let max = self.full_hp(e.owner, e.tribe, self.entities.settler(patient).map_or(0, |s| s.stype));
         if let Some(e) = self.entities.get_mut(patient).filter(|e| e.health > 0) {
             e.health = max;
         }

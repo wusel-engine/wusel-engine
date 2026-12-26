@@ -9,9 +9,6 @@ use super::*;
 /// How wide the column with the add-ons is.
 const PACKS: f32 = 400.0;
 
-/// The painted cards take over up to so many campaigns; more of them are a shelf.
-const MANY: usize = 12;
-
 /// The things at the foot of a page, and the corner that a frame has taken.
 fn foot(mut left: Vec<Node>, act: Option<&Part>, room: &Room) -> Option<Node> {
     let taken = act.and_then(|p| if let Body::Own(f) = &p.body { Some(f(room)) } else { None });
@@ -39,10 +36,10 @@ fn small(l: &Items) -> impl Iterator<Item = Node> + '_ {
     l.items.iter().map(|i| button(i, true).width(Len::Fit).most(520.0, 0.0))
 }
 
-/// All campaigns, if there are few enough to show each as a picture.
+/// All campaigns, each as a picture.
 pub(super) fn campaigns(page: &Page, parts: &mut Parts, room: &Room, theme: &Theme) -> Option<Vec<Node>> {
     let Some(Body::Items(all)) = page.part("main") else { return None };
-    if all.items.is_empty() || all.items.len() > MANY {
+    if all.items.is_empty() {
         return None;
     }
     let low = room.h < 820.0;
@@ -81,9 +78,13 @@ pub(super) fn campaigns(page: &Page, parts: &mut Parts, room: &Room, theme: &The
     let look = &theme.texts[Role::Label as usize];
     // (as large as they are meant to be, also in a game with wide letters)
     let letter = look.size * look.wide * 1.3;
+    // (how far one is stands there as a number, too: a narrow card has no room for both)
+    let notes = &theme.texts[Role::Note as usize];
+    let told = |i: &Item| i.note.chars().map(breadth).sum::<f32>() * notes.size * notes.wide;
+    let drawn = all.items.iter().map(told).fold(0.0, f32::max) + 120.0 <= each;
     let mut cards = cards(all.id, items.len(), each, high, {
         let items = items.clone();
-        move |n| card(&items[n], called(&items[n].name, each - 24.0, letter), chosen == Some(n), low)
+        move |n| card(&items[n], called(&items[n].name, each - 24.0, letter), chosen == Some(n), low, drawn)
     });
     cards.gap = Some(16.0);
     if let Kind::Rows(r) = &mut cards.kind {
@@ -128,8 +129,9 @@ fn called(name: &str, wide: f32, letter: f32) -> &str {
     }
 }
 
-/// One campaign: what it looks like, its name, and how far one is.
-fn card(i: &Item, name: &str, chosen: bool, low: bool) -> Node {
+/// One campaign: what it looks like, its name, and how far one is. `drawn`: that not only as a
+/// number.
+fn card(i: &Item, name: &str, chosen: bool, low: bool, drawn: bool) -> Node {
     let mut over = match i.pic {
         Some(p) => vec![picture(p, 1.0, 1.0).fill()],
         None => vec![space().fill()],
@@ -145,7 +147,7 @@ fn card(i: &Item, name: &str, chosen: bool, low: bool) -> Node {
         None => {}
     }
     let mut under = vec![note(&i.note).lines(1).wide()];
-    under.extend(i.steps.filter(|s| s.1 > 1).map(|s| steps(s.0.into(), s.1.into()).own(Align::Center)));
+    under.extend(i.steps.filter(|s| drawn && s.1 > 1).map(|s| steps(s.0.into(), s.1.into()).own(Align::Center)));
     let kids = vec![stack(over).fill(), label(name).lines(3), row(under).gap(12.0)];
     held(i, press(i.id, column(kids).gap(4.0))).plate(Plate::Card).chosen(chosen).fill().help(if i.help.is_empty() { &i.note } else { &i.help })
 }
@@ -193,8 +195,44 @@ fn lines_of(name: &str, wide: f32, letter: f32) -> Option<usize> {
     Some(lines)
 }
 
-/// The missions of a campaign as stations of a way. `room`: how much there is for them.
-fn way(l: &Items, (w, h): (f32, f32), theme: &Theme) -> Node {
+/// Between the paragraphs of a text, in units.
+const APART: f32 = 12.0;
+
+/// How much larger than others the letters of a story may be. (A little smaller is better than to
+/// have the end of it out of sight.)
+const LARGER: [f32; 8] = [1.3, 1.24, 1.18, 1.12, 1.06, 1.0, 0.95, 0.9];
+
+fn paragraphs(text: &str) -> Vec<&str> {
+    text.split("\n\n").map(str::trim).filter(|p| !p.is_empty()).collect()
+}
+
+/// The tips at the end of what a mission says, if they are there: a paragraph with its own heading
+/// that does not stand first.
+fn tips_of(text: &str) -> (Vec<&str>, Option<&str>) {
+    let mut all = paragraphs(text);
+    let tips = if all.len() > 1 { all.pop_if(|p| p.starts_with('*')) } else { None };
+    (all, tips)
+}
+
+/// About how high these paragraphs are in letters so many times as large as usual.
+fn tall_as(all: &[&str], wide: f32, times: f32, theme: &Theme) -> f32 {
+    let look = &theme.texts[Role::Body as usize];
+    let size = (look.size * times).round();
+    // (in long texts letters take a little less than a name may need)
+    let lines: usize = all.iter().flat_map(|p| p.split('\n')).map(|l| lines_of(l, wide, size * look.wide * 0.87).unwrap_or(2)).sum();
+    lines as f32 * (size * look.line).ceil() + APART * all.len().saturating_sub(1) as f32
+}
+
+/// What somebody reads at leisure, in letters as large as there is room for: nothing of it has to be
+/// moved if that can be helped.
+fn tale(all: &[&str], (wide, high): (f32, f32), theme: &Theme) -> Node {
+    let times = LARGER.into_iter().find(|t| tall_as(all, wide, *t, theme) <= high).unwrap_or(1.0);
+    column(all.iter().map(|p| rich(p).times(times)).collect()).gap(APART)
+}
+
+/// The missions of a campaign as stations of a way, and about how high that is. The second: how much
+/// room there is for them.
+fn way(l: &Items, (w, h): (f32, f32), theme: &Theme) -> (Node, f32) {
     let many = l.items.len().max(1);
     let note_look = &theme.texts[Role::Note as usize];
     let line = (note_look.size * note_look.line).ceil();
@@ -210,6 +248,9 @@ fn way(l: &Items, (w, h): (f32, f32), theme: &Theme) -> Node {
     let most = fit.map_or(2, lines_in);
     let named = fit.is_some();
     let each = many.div_ceil(fit.unwrap_or_else(|| many.div_ceil(((w / (STATION + 4.0)) as usize).max(3))));
+    let names = |i: &Item| lines_of(&i.name, w / each as f32 - 6.0, note_look.size * note_look.wide).unwrap_or(most).min(most);
+    let under = if named { l.items.iter().map(names).max().unwrap_or(1) as f32 * line } else { 0.0 };
+    let high = many.div_ceil(each) as f32 * (STATION + LOWER + under);
     let won = theme.look(Plate::Level).fill;
     let make = |(n, i): (usize, &Item)| {
         let chosen = l.chosen == Some(n);
@@ -251,29 +292,19 @@ fn way(l: &Items, (w, h): (f32, f32), theme: &Theme) -> Node {
         held(i, press(i.id, column(kids).gap(0.0))).chosen(chosen).help(&help)
     };
     let all = l.items.iter().enumerate().map(make).collect();
-    grid(60.0, each, all).gap(0.0).trail().id(l.id)
-}
-
-/// What the whole campaign is about: a few words, how far one is, and a painting beside them.
-fn banner(about: &About, page: &Page, l: &Items, high: f32) -> Node {
-    let done = l.items.iter().filter(|i| i.sign == Some(Sign::Check)).count();
-    let mut words = Vec::new();
-    if !about.text.is_empty() {
-        words.push(scroll(page.id.at(7), rich(&about.text)));
-    }
-    let far = vec![steps(done, l.items.len()).own(Align::Center), note(&page.note).lines(1)];
-    words.push(row(far).gap(14.0));
-    let mut kids = vec![column(words).gap(8.0).align(Align::Stretch, Align::End).plate(Plate::Bubble).fill()];
-    kids.extend(about.pic.map(|p| picture(p, high * 2.0, high)));
-    row(kids).gap(0.0).wide().height(Len::Units(high))
+    (grid(60.0, each, all).gap(0.0).trail().id(l.id), high)
 }
 
 /// Which way to play: its name over the choices, all of them in sight and so wide together.
+/// (Where they do not all fit side by side: one after the other.)
 fn levels(k: &Pick, wide: f32, theme: &Theme) -> Node {
     const GAP: f32 = 10.0;
     let look = &theme.texts[Role::Label as usize];
     let each = (wide + GAP) / k.names.len().max(1) as f32 - GAP - 2.0 * theme.look(Plate::Button).pad_x;
     let word = |name: &str| name.chars().map(breadth).sum::<f32>() * look.min * look.wide * 1.1;
+    if k.names.iter().any(|n| word(n) > each) {
+        return pick(k);
+    }
     // (their signs are the first that go)
     let signs = k.names.len() <= 3 && k.names.iter().all(|n| word(n) + 30.0 + 8.0 <= each);
     let make = |n: usize, name: &str| {
@@ -286,47 +317,73 @@ fn levels(k: &Pick, wide: f32, theme: &Theme) -> Node {
     column(vec![note(&k.name), row(all).gap(GAP)]).gap(4.0)
 }
 
-/// A campaign and its missions.
+/// A campaign and its missions: the way through them, and with most of the room the one somebody
+/// looks at, with all it has to say. (What the whole campaign is about stands on the page before.)
 pub(super) fn campaign(page: &Page, parts: &mut Parts, room: &Room, theme: &Theme) -> Option<Vec<Node>> {
     let (Some(Body::Items(l)), Some(about)) = (page.part("main"), &page.about) else { return None };
     if l.items.is_empty() {
         return None;
     }
-    // two things to choose, one below the other, are the highest in the panel
-    let choices = 2.0 * (40.0 + theme.target.max(room.finger)) + 16.0 + 2.0 * theme.look(Plate::Card).pad_y;
-    let panel_h = (room.h * 0.3).clamp(210.0, 330.0).max(choices);
-    let banner_h = (room.h * 0.22).clamp(110.0, 250.0);
-    let below = foot_h(parts.0.iter().copied().find(|p| p.slot == "act"), room);
-    let left = room.h - if is_inside(page) { 0.0 } else { 120.0 } - panel_h - banner_h - below - 64.0;
-    if left < STATION + LOWER + 24.0 {
+    // (the button that goes on stands in the corner of the mission itself, if there is nothing else at
+    // the foot and no frame has it)
+    let slots = ["main", "story", "act", "help", "difficulty"];
+    let own = page.part("act").is_some_and(|b| matches!(b, Body::Items(_))) && parts.0.iter().all(|p| slots.contains(&p.slot));
+    let below = if own { 0.0 } else { foot_h(parts.0.iter().copied().find(|p| p.slot == "act"), room) + 16.0 };
+    // (where every line counts, only what somebody needs)
+    let low = room.h < 900.0;
+    let top = if is_inside(page) { 44.0 } else { (room.finger + 8.0).max(100.0) };
+    let left = room.h - top - below - 2.0 * 16.0;
+    // (at least half of the page is for the mission)
+    let most = left - room.h * 0.5;
+    if most < STATION + LOWER + 8.0 {
         return None;
     }
     parts.take("main");
-    let mut out: Vec<Node> = if is_inside(page) { Vec::new() } else { vec![skin::heading(page, Vec::new())] };
+    let mut out: Vec<Node> = heading(page, Vec::new()).into_iter().collect();
     let act = parts.take("act");
     parts.take("help");
-    out.push(banner(about, page, l, banner_h));
-    let way = way(l, (room.w, left), theme);
-    out.push(column(vec![scroll(page.id.at(8), way).height(Len::Fit).most(0.0, left)]).align(Align::Stretch, Align::Center).fill());
+    // the picture of the campaign at the end of the way, where that has more room than it needs
+    let pic = about.pic.filter(|_| !low && (room.w - 340.0) / l.items.len() as f32 >= 120.0);
+    let pic_h = most.min(160.0);
+    let (stations, way_h) = way(l, (room.w - if pic.is_some() { 2.0 * pic_h + 20.0 } else { 0.0 }, most), theme);
+    let mut first = vec![scroll(page.id.at(8), stations).height(Len::Fit).most(0.0, most).wide()];
+    first.extend(pic.map(|p| picture(p, 2.0 * pic_h, pic_h)));
+    let way_h = if pic.is_some() { way_h.max(pic_h) } else { way_h }.min(most);
+    out.push(row(first).gap(20.0));
 
-    // the one somebody looks at
+    let card = theme.look(Plate::Card);
+    let rim = ((22.0 - card.pad_x).max(0.0), (14.0 - card.pad_y).max(0.0));
+    // (so much is in the panel, about)
+    let (wide, high) = (room.w - 2.0 * (card.pad_x + rim.0), left - way_h - 2.0 * (card.pad_y + rim.1));
     let mut panel = Vec::new();
+    let mut side: Vec<Node> = Vec::new();
+    let mut under: Vec<Node> = Vec::new();
+    let mut side_w = (wide * 0.27).clamp(330.0, 480.0);
     if let Some(Part { body: Body::Story { title, text, pic }, .. }) = parts.take("story") {
         let seen = l.items.iter().find(|i| i.name == *title);
-        if let Some(p) = seen.and_then(|i| i.pic).or(*pic) {
-            let h = panel_h - 2.0 * theme.look(Plate::Card).pad_y;
-            panel.push(picture(p, h * if room.w < 1500.0 { 0.9 } else { 1.34 }, h));
+        let (words, tips) = tips_of(text);
+        let name_h = { let look = &theme.texts[Role::Head as usize]; look.size * look.line + 8.0 };
+        // (a bar for what is too long takes some of it)
+        let read_w = |side: f32| wide - side - 28.0 - 24.0;
+        // little to read: the land is the larger part
+        if tall_as(&words, read_w(wide * 0.42), LARGER[0], theme) <= high * 0.5 {
+            side_w = wide * 0.42;
         }
-        let mut words = vec![head(title).lines(1)];
+        let body = &theme.texts[Role::Note as usize];
         // (a number alone says nothing that its place on the way does not say)
-        let line = seen.filter(|i| !i.note.is_empty()).map(|i| format!("{} · {}", i.badge, i.note));
-        words.extend(line.map(|t| note(&t).lines(1)));
-        words.push(scroll(page.id.at(5), rich(text)));
-        panel.push(column(words).gap(2.0).fill());
+        let line = seen.filter(|i| !low && !i.note.is_empty()).map(|i| format!("{} · {}", i.badge, i.note));
+        let line_h = if line.is_some() { body.size * body.line + 12.0 } else { 0.0 };
+        let tips_h = tips.map_or(0.0, |t| tall_as(&[t], side_w - 24.0, 1.0, theme) + 12.0);
+        let button_h = if own { theme.target.max(room.finger) + 40.0 } else { 0.0 };
+        let land_h = (high - line_h - tips_h - button_h).min(side_w * 0.7);
+        if let Some(p) = seen.and_then(|i| i.pic).or(*pic).filter(|_| land_h >= 80.0) {
+            side.push(whole(p, side_w, land_h));
+        }
+        side.extend(line.map(|t| note(&t).lines(1).centered()));
+        side.extend(tips.map(|t| scroll(page.id.at(9), rich(t)).height(Len::Fit)));
+        let story = tale(&words, (read_w(side_w), high - name_h), theme);
+        panel.push(column(vec![head(title).lines(1), scroll(page.id.at(5), story)]).gap(8.0).fill());
     }
-    let mut side: Vec<Node> = Vec::new();
-    let side_w = (room.w * 0.36).clamp(550.0, 680.0);
-    let mut under: Vec<Node> = Vec::new();
     for p in parts.0.drain(..) {
         match &p.body {
             Body::Pick(k) if p.slot == "difficulty" => side.insert(0, levels(k, side_w, theme)),
@@ -335,16 +392,20 @@ pub(super) fn campaign(page: &Page, parts: &mut Parts, room: &Room, theme: &Them
             _ => under.push(aside(p, room, true)),
         }
     }
-    if !side.is_empty() {
-        panel.push(column(side).gap(12.0).width(Len::Units(side_w)));
+    if let (Some(Part { body: Body::Items(a), .. }), true) = (act, own) {
+        side.push(space().fill());
+        side.extend(a.items.iter().map(|i| button(i, true).wide()));
     }
-    out.push(row(panel).gap(20.0).align(Align::Stretch, Align::Start).plate(Plate::Card).height(Len::Units(panel_h)));
+    if !side.is_empty() {
+        panel.push(column(side).gap(12.0).width(Len::Units(side_w)).tall());
+    }
+    out.push(row(panel).gap(28.0).align(Align::Stretch, Align::Start).plate(Plate::Card).pad(rim.0, rim.1).fill());
     // (the button itself where no frame has it)
-    if let Some(Part { body: Body::Items(a), .. }) = act {
+    if let (Some(Part { body: Body::Items(a), .. }), false) = (act, own) {
         under.push(space().height(Len::Fit).wide());
         under.extend(a.items.iter().map(|i| button(i, true).least(300.0, 0.0).width(Len::Fit)));
         out.push(row(under).gap(16.0));
-    } else {
+    } else if !own {
         out.extend(foot(under, act, room));
     }
     Some(out)
@@ -386,7 +447,7 @@ pub(super) fn briefing(page: &Page, parts: &mut Parts, room: &Room, theme: &Them
         true => (high * 0.45 * LAND).min(room.w),
         false => (high * LAND).min(room.w * if low { 0.46 } else { 0.58 }),
     };
-    let land = land(room).width(Len::Units(wide)).height(Len::Units(wide / LAND));
+    let land = land(room);
     let side_w = if upright { room.w } else { room.w - wide - gap } - pad_x;
     let (mut small_ones, mut picks, mut under) = (Vec::new(), Vec::new(), Vec::new());
     for p in parts.0.drain(..) {
@@ -398,6 +459,34 @@ pub(super) fn briefing(page: &Page, parts: &mut Parts, room: &Room, theme: &Them
             _ => under.push(aside(p, room, true)),
         }
     }
+    // Much to read: the words get a board as high as the page, and the land with what can be chosen
+    // below it the rest.
+    let (all, tips) = tips_of(text);
+    let asks = page.part("more").is_some_and(|b| matches!(b, Body::Items(l) if l.items.iter().any(|i| i.sign == Some(Sign::Ask))));
+    // (tips that nobody has asked for yet need their room, too: nothing may move for them)
+    let kept = if tips.is_none() && asks { 5.0 * theme.texts[Role::Body as usize].size * theme.texts[Role::Body as usize].line } else { 0.0 };
+    let all: Vec<&str> = all.into_iter().chain(tips).collect();
+    let choices_h = picks.len() as f32 * (theme.target.max(room.finger) + 60.0);
+    if !upright && !low && room.w >= 1250.0 {
+        let button_h = theme.target.max(room.finger) + 20.0;
+        let usual_h = high - pad_y - choices_h - if small_ones.is_empty() { 0.0 } else { button_h };
+        if tall_as(&all, side_w - 24.0, 1.0, theme) + kept > usual_h {
+            let land_w = (room.w * if room.w < 1500.0 { 0.36 } else { 0.42 }).min((high - choices_h) * LAND);
+            // (what can be chosen has its room, also below a small land)
+            let wide = land_w.max(460.0);
+            let side_w = room.w - wide - gap - pad_x;
+            let mut left = vec![land_of(land, land_w).own(Align::Center)];
+            left.extend(picks.into_iter().map(|(k, way)| if way { levels(k, wide, theme) } else { pick(k) }));
+            let words = scroll(page.id.at(5), tale(&all, (side_w - 24.0, high - pad_y - kept), theme)).fill();
+            let side = column(vec![words]).plate(Plate::Card).pad(rim.0, rim.1).wide().height(Len::Units(high));
+            let mut out: Vec<Node> = heading(page, Vec::new()).into_iter().collect();
+            out.push(row(vec![column(left).gap(14.0).width(Len::Units(wide)), side]).gap(gap).align(Align::Start, Align::Start).fill());
+            under.splice(0..0, small_ones);
+            out.extend(begins(act, under, room, 300.0));
+            return Some(out);
+        }
+    }
+    let land = land_of(land, wide);
     // (never higher than the land, at least not by much)
     let side_h = high.min((wide / LAND).max(high * 0.8) + pad_y);
     // Large buttons leave little of the card for the words: then what can be chosen stands side by
@@ -412,20 +501,23 @@ pub(super) fn briefing(page: &Page, parts: &mut Parts, room: &Room, theme: &Them
     }
     let along = low || left_over(!small_ones.is_empty(), lines) < 150.0;
     let each = if abreast { (side_w - 24.0) / 2.0 } else { side_w };
-    let choice = |(k, way): (&Pick, bool)| if way && (each >= 440.0 || each >= 400.0 && k.names.len() < 3) { levels(k, each, theme) } else { pick(k) };
+    let choice = |(k, way): (&Pick, bool)| if way { levels(k, each, theme) } else { pick(k) };
     let mut choices: Vec<Node> = picks.into_iter().map(choice).collect();
     if abreast {
         choices = vec![row(choices.into_iter().map(|n| n.width(Len::Units(each))).collect()).gap(24.0).align(Align::Stretch, Align::Start)];
     }
+    // (what remains of the card for the words)
+    let room_h = left_over(!small_ones.is_empty(), lines);
     let more = (!small_ones.is_empty()).then(|| turning(small_ones).gap(12.0));
     let mut out: Vec<Node> = heading(page, Vec::new()).into_iter().collect();
+    let story = if upright || along { rich(text) } else { tale(&all, (side_w - 24.0, room_h), theme) };
     out.push(if upright {
-        let mut all = vec![land.own(Align::Center), rich(text)];
+        let mut all = vec![land.own(Align::Center), story];
         all.extend(more);
         all.append(&mut choices);
         scroll(page.id.at(5), column(all).gap(14.0)).fill()
     } else {
-        let mut words = vec![rich(text)];
+        let mut words = vec![story];
         if along {
             words.append(&mut choices);
         }
@@ -437,15 +529,20 @@ pub(super) fn briefing(page: &Page, parts: &mut Parts, room: &Room, theme: &Them
         let side = side.wide().height(Len::Units(side_h));
         row(vec![land, side]).gap(gap).align(Align::Center, Align::Start).fill()
     });
-    if let Some(Part { body: Body::Items(a), .. }) = act {
-        under.push(space().height(Len::Fit).wide());
-        // (what begins the mission stands in the corner)
-        under.extend(a.items.iter().skip(1).map(|i| button(i, true).width(Len::Fit)));
-        let least = if upright { 200.0 } else { 300.0 };
-        under.extend(a.items.first().map(|i| button(i, true).least(least, 0.0).width(Len::Fit)));
-        out.push(row(under).gap(16.0));
-    } else {
-        out.extend(foot(under, act, room));
-    }
+    out.extend(begins(act, under, room, if upright { 200.0 } else { 300.0 }));
     Some(out)
+}
+
+/// The land of a mission, so wide.
+fn land_of(n: Node, wide: f32) -> Node {
+    n.width(Len::Units(wide)).height(Len::Units(wide / LAND))
+}
+
+/// The foot of a briefing: `under`, and in the corner what begins the mission.
+fn begins(act: Option<&Part>, mut under: Vec<Node>, room: &Room, least: f32) -> Option<Node> {
+    let Some(Part { body: Body::Items(a), .. }) = act else { return foot(under, act, room) };
+    under.push(space().height(Len::Fit).wide());
+    under.extend(a.items.iter().skip(1).map(|i| button(i, true).width(Len::Fit)));
+    under.extend(a.items.first().map(|i| button(i, true).least(least, 0.0).width(Len::Fit)));
+    Some(row(under).gap(16.0))
 }

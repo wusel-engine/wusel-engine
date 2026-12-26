@@ -12,7 +12,7 @@ use std::{error::Error, fs, path::PathBuf};
 use wusel_gpu::{gpu::Gpu, shot::render_to_png};
 use wusel_input::device::PadButton;
 use wusel_menu::{KINDS, sample};
-use wusel_ui::{draw::List, geom::Rect, node::id, render::Renderer, ui::What};
+use wusel_ui::{draw::List, geom::Rect, node::id, render::Renderer, ui::{Grip, What}};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut args = std::env::args().skip(1);
@@ -26,7 +26,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     r.set(&gpu.device, &gpu.queue, id("live"), live.w, live.h, &live.rgba);
     // pages, and sheets over them; `mind` comes from outside
     let scenes = KINDS.into_iter().filter(|k| !["mind"].contains(k));
-    let scenes: Vec<&str> = scenes.chain(["seat", "tribe", "everybody", "curves", "question", "typing"]).collect();
+    let scenes: Vec<&str> = scenes.chain(["seat", "handicap", "tribe", "everybody", "curves", "shares", "question", "typing"]).collect();
     for (size, screen) in screens() {
         for (skin, language) in SKINS.iter().flat_map(|s| LANGUAGES.map(|l| (*s, l))) {
             let name = format!("choosing-land-{skin}-{size}-{language}");
@@ -106,6 +106,12 @@ fn show(d: &mut Desk, scene: &str) {
             d.show("free");
             d.click(if scene == "seat" { "who:2" } else { "tribe:2" });
         }
+        "handicap" => {
+            d.show("free");
+            d.click("who:2");
+            // (their numbers one by one)
+            d.say_on("seat", "handicap", What::Choose(2));
+        }
         "everybody" => {
             d.show("free");
             behind(d, "everybody");
@@ -113,6 +119,12 @@ fn show(d: &mut Desk, scene: &str) {
         "curves" => {
             d.show("result");
             d.say("table", What::Choose(3));
+        }
+        "shares" => {
+            d.show("result");
+            d.say("subject", What::Choose(2));
+            d.say("more", What::Press);
+            d.say("moment", What::Point { at: (0.6, 0.5), grip: Grip::Over });
         }
         "question" => {
             d.show("saves");

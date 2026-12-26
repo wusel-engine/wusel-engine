@@ -47,7 +47,7 @@ pub struct World {
 
     pub campaigns: Vec<Campaign>,
     pub progress: Progress,
-    /// The one preset of all campaigns: 0 Vanilla, 1 Vanilla+, 2 Recommended.
+    /// The one preset of all campaigns: 0 Vanilla (exactly the original), 1 Classic, 2 Modern.
     pub campaign_preset: usize,
     /// A briefing is being read aloud.
     pub speaking: bool,
@@ -1098,7 +1098,7 @@ pub struct Numbers {
     /// The same for [`Stat::field`], such as `cost.boards`. Else the text
     /// `stat-cost-boards`.
     pub fields: HashMap<String, String>,
-    /// What a number means, by [`Stat::field`], where its name does not say it.
+    /// What a number means: `wusel_catalog::numbers::Words::helps`.
     pub helps: HashMap<String, String>,
     /// Options ([`Opt::key`]) that give the game other usual numbers, each with
     /// those that differ.
@@ -1111,6 +1111,10 @@ pub struct Numbers {
 }
 
 impl Numbers {
+    pub(crate) fn help(&self, s: &Stat) -> Option<&str> {
+        wusel_catalog::numbers::help_of(&self.helps, s)
+    }
+
     /// Makes the numbers of those bases that are `on` the usual ones, and those of a balance on
     /// top of them. False if they were already.
     pub(crate) fn choose_bases(&mut self, on: Vec<bool>, balance: i32) -> bool {
@@ -1532,6 +1536,8 @@ pub enum Update {
     Ready(String),
     /// There is this version, but nothing can be written to where the program lies.
     Closed(String),
+    /// There is this version, but no room for it: so many bytes are missing.
+    Full(String, u64),
 }
 
 impl Update {
@@ -1539,7 +1545,7 @@ impl Update {
     pub fn version(&self) -> Option<&str> {
         match self {
             Update::There(v) | Update::Loading(v, _) | Update::Ready(v) => Some(v),
-            Update::None | Update::Closed(_) => None,
+            Update::None | Update::Closed(_) | Update::Full(..) => None,
         }
     }
 }
@@ -1612,7 +1618,42 @@ pub struct Course {
     pub sums: bool,
     /// Where the table has no room for all numbers, those with the highest go first; 0: never.
     pub spare: u8,
+    /// Everybody's part of what all have together, in percent, one above the other. All lines
+    /// have the same times then.
+    pub shares: bool,
+    /// What else is known about it.
+    pub more: More,
     pub lines: Vec<Line>,
+}
+
+/// Another way to look at a number, one press away from its curves.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum More {
+    #[default]
+    Nothing,
+    /// Curves again: shares of the whole, or how many in a minute.
+    Course(Box<Course>),
+    /// What it is made of now.
+    Table(Score),
+}
+
+impl More {
+    pub fn name(&self) -> Option<&str> {
+        match self {
+            More::Nothing => None,
+            More::Course(c) => Some(&c.name),
+            More::Table(t) => Some(&t.name),
+        }
+    }
+}
+
+/// A table of everybody.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Score {
+    pub name: String,
+    pub columns: Vec<String>,
+    /// Player number, name, colour (`gfx::player_color`), a number for each column.
+    pub rows: Vec<(u8, String, u8, Vec<u32>)>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

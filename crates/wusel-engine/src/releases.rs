@@ -197,6 +197,9 @@ fn fetch(dir: &Path, version: &str, watch: &mut dyn FnMut(f32) -> bool) -> Resul
     let package = updater::Package::of(&release, suffix).map_err(|_| anyhow::anyhow!("{}", tr!("release-not-there", version = version)))?;
     let folder = dir.join(version);
     std::fs::create_dir_all(&folder)?;
+    if package.missing(&folder, None).is_some() {
+        anyhow::bail!("{}", tr!("lib-disk-full"));
+    }
     let file = package.fetch(&folder, watch)?;
     let done = take_in(&folder, &file);
     let _ = std::fs::remove_file(&file);

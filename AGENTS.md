@@ -53,7 +53,7 @@ Every crate describes itself at the top of its `src/lib.rs`: read that before yo
 | **Menus and settings** | |
 | `wusel-menu` | All pages outside a match, without a window, a file or a network: the client puts what there is into a `World` and carries out the `Out`s it gets back |
 | `wusel-ui` | Widgets, layout, focus and themes. A look of the menus is a `Skin` |
-| `wusel-skin-village`, `-storybook`, `-living`, `-toybox`, `-oak`, `-stone` | The looks. The village is what they begin with |
+| `wusel-skin-village`, `-storybook`, `-living`, `-toybox`, `-oak`, `-stone` | The looks. `-village` is "Wusel", which they begin with: its first page is a village, all others stand as in our menus for the games, with the same sizes (`wusel-ui/src/measures.theme`; `wusel-skin-original/tests/same.rs` compares them) |
 | `wusel-skin-original` | The looks of the original games, made of the player's own files at run time (nothing of them is in here) |
 | `wusel-options` | The table of all options, presets and their files |
 | `wusel-share` | Presets, map recipes and computer players as a line of text |
@@ -112,11 +112,14 @@ new mode) must be:
 2. **in the right category**, with a name and a short description for players in every
    language the engine has (`crates/wusel-engine/i18n/*.ftl`);
 3. **in every built-in preset** with a deliberate value:
-   - *Vanilla*: off, as close to the original as possible;
-   - *Vanilla+*: on only for obvious conveniences (any resolution …) and
-     repaired faults, so the game still feels the same;
-   - *Recommended* (the default): on for non-obtrusive improvements of the
+   - strict *Vanilla* (`vanilla`; for players a switch among the expert options,
+     "Exactly as the original"): off, with the mistakes and limits of the original;
+   - *Classic* (`vanilla-plus`): on only for obvious conveniences (any
+     resolution …) and repaired faults, so the game still feels the same;
+   - *Modern* (`recommended`, the default): on for non-obtrusive improvements of the
      interface and the picture, but no significant change of the gameplay;
+
+   The names in brackets are those in files, savegames and the network: they stay for ever.
 4. **shared or personal**, declared with `rule(…)` or `local(…)` in the
    table and listed in the test `shared_or_personal` of its crate:
    - `rule`: must be the same for every player of a network game, because
@@ -134,7 +137,7 @@ new mode) must be:
 ### Adding an option
 
 1. A line in `crates/wusel-options/src/table.rs`: key, category, kind, the
-   games it does something in, its values in Vanilla, Vanilla+ and Recommended.
+   games it does something in, its values in Vanilla, Classic and Modern.
    **The value 0 is the original.** If another game has the same idea already,
    add your game to that option instead of making a second one.
 2. Its texts in every language: `opt-<key>`, `opt-<key>-desc` and a name for
@@ -198,7 +201,7 @@ lifts it so far that the field, its label and the button that goes on stay above
 that is no word (a code, an address) is named with `Page::code`, then nothing is corrected. A field inside
 a match says with `Table::entry` where it is, and the whole picture goes up.
 
-### Help in a match
+### Help
 
 The "?" of each game's panel and F1 ask for one page (`help` in `wusel-menu`,
 `pages/help.rs`). What is on the screen is told by each interface itself: a new
@@ -206,6 +209,10 @@ button needs a name (its tip) and is on the page then (`told.rs` of
 `wusel-ui-s2`, `-s3`, `wusel-play-wl` and of the client's `ui`, which fill in
 `wusel_input::lookup::Asked`). Goal, rules, numbers and tables of the match come
 from `home/lookup.rs`: computed from the rules in force, never typed in.
+
+In the menu F1 (`menu.help`) opens the same page: it lists what the open page has that says what it is
+for (`Item::help`, `Entry::help`), so a new button or option is there by itself. Every side of the page
+has the button for a report, with the picture that was kept before the page opened (`Act::Help`).
 
 The tests of these crates find two things on one key and actions that lost theirs.
 
@@ -585,7 +592,8 @@ distribution:
   release are two names: `SHA256SUMS` and `Wusel-Engine-Setup.exe`, never rename them;
 - the updater (`updater.rs`) looks for a newer version while the program starts, for three seconds
   at most. If there is one, the menu begins with the page `update`, which loads it and starts it, and
-  can always be left. Nothing of that in a match, or if the program was started with a file or an
+  can always be left. With too little room for it nothing is loaded, and the menu says how much is
+  missing (`Need`; `WUSEL_ROOM=<bytes>` pretends so much is free). Nothing of that in a match, or if the program was started with a file or an
   invitation. The option `auto_updates` has the other ways, `test_versions` says which versions count
   (below, "Test versions"). To try it with releases of your own:
   `WUSEL_RELEASES=http://127.0.0.1:<port>`, `.github/scripts/made-up-release.py`;

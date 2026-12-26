@@ -390,7 +390,7 @@ impl Game {
                 break;
             };
             if is_unit(stype) {
-                let hp = self.max_hp(tribe, stype);
+                let hp = self.full_hp(owner, tribe, stype);
                 self.entities.get_mut(id).unwrap().health = hp;
             }
             let uid = self.entities.get(id).unwrap().uid;

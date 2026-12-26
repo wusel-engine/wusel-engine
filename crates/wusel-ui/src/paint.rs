@@ -44,6 +44,8 @@ pub struct Typed {
     pub caret: usize,
     /// With the keyboard on the screen.
     pub board: bool,
+    /// The next letter takes the place of all.
+    pub marked: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -622,11 +624,17 @@ impl<'a> Painter<'a> {
             // (on a ground of its own kind it could not be read)
             Tone::Accent if contrast(self.th.accent, ink.ink) > 5.0 => ink.ink,
             Tone::Accent => self.th.accent,
-            Tone::Good => self.th.good,
-            Tone::Warn => self.th.warn,
+            Tone::Good => self.on_other(self.th.good, ink),
+            Tone::Warn => self.on_other(self.th.warn, ink),
             Tone::Seat(n) => self.th.seats[n % 12],
             Tone::Is(c) => c,
         }
+    }
+
+    /// Such a colour is made for the ground most things have: on one of the other kind it is lighter or
+    /// darker, as the text there.
+    fn on_other(&self, c: Color, ink: Ink) -> Color {
+        if contrast(c, ink.ink) > 5.0 { mixed(c, ink.ink, 0.6) } else { c }
     }
 
     fn sign(&mut self, s: Sign, at: Rect, color: Color) {
@@ -742,6 +750,9 @@ impl<'a> Painter<'a> {
             let chosen = it.node.chosen;
             let seed = row.map_or(if it.node.id.is_none() { i as u64 } else { it.node.id.0 }, |r| r.1 as u64);
             let look = self.th.box_of(&it.node).unwrap_or(self.th.look(p));
+            // (without a colour of its own its text has that of what it lies on)
+            let on = (look.ink[3] == 0).then(|| Look { ink: ink.ink, note: ink.note, ..look.clone() });
+            let look = on.as_ref().unwrap_or(look);
             let l = self.boxed(at, (p, look), Own { seed, paint: it.node.paint }, focus, chosen, held.is_some_and(|h| h.part <= 0.0));
             (ink.ink, ink.note, ink.made) = (l.ink, l.note, self.th.letters_named(&l.letters));
             radius = (l.radius * self.m.k).min(rect.h / 2.0);
@@ -830,7 +841,10 @@ impl<'a> Painter<'a> {
         match &it.node.kind {
             Kind::Text(x) => {
                 let color = self.tone(x.tone, ink);
-                if let Some(l) = it.laid.clone() {
+                // (half a heading at the lower edge of a list looks like a mistake; half a line says that there is more)
+                let (r, top, end) = (it.rect.shift(dx, dy), self.clip.y, self.clip.bottom());
+                let is_cut = x.role == Role::Head && it.mark == NONE && r.y < end && r.bottom() > end + 1.0 && r.y - top > r.h;
+                if let Some(l) = it.laid.clone().filter(|_| !is_cut) {
                     let (text, align, role, brief) = (x.text.clone(), x.align, x.role, it.node.brief);
                     let known = self.texts.len();
                     self.made = self.made_of(role, ink.made).filter(|_| x.tone == Tone::Ink);
@@ -893,8 +907,7 @@ impl<'a> Painter<'a> {
             Kind::Slider { v, from, to, step, unit } => {
                 let part = parts::share_of(*v, *from, *to);
                 let track = parts::track(it, m).shift(dx, dy);
-                let digits = if step.fract() == 0.0 { 0 } else { 1 };
-                let text = format!("{v:.digits$}{unit}");
+                let text = format!("{}{unit}", crate::ui::digits(*v, *step, it.node.fine));
                 let text: Rc<str> = if self.fonts.comma { text.replace('.', ",") } else { text }.into();
                 let numbered = !unit.is_empty();
                 let x = track.x + track.w * part;
@@ -904,8 +917,19 @@ impl<'a> Painter<'a> {
                 self.marks(&marks, track, (*from, *to));
                 self.plate(Rect::new(x - w / 2.0, track.center().1 - h / 2.0, w, h).snapped(), Plate::Knob, 0.0, false, false);
                 if numbered {
-                    let w = m.px(104.0);
-                    self.words(&text, Role::Table, Rect::new(inner.right() - w, inner.y, w, inner.h), 1.0, ink.ink, 1);
+                    let (w, edge) = (m.px(104.0), m.px(crate::parts::NUMBER - 104.0));
+                    let at = Rect::new(inner.right() - w, inner.y, w, inner.h);
+                    let id = it.node.id;
+                    if let Some(x) = self.typed.iter().find(|x| x.id == id).cloned() {
+                        return self.number(&x, Rect::new(at.x - edge, at.y, at.w + edge, at.h));
+                    }
+                    // (it looks like what can be written in as soon as somebody is there)
+                    let mut color = ink.ink;
+                    let field = it.node.fine > 0.0 && focus > 0.5 && !it.off;
+                    if field {
+                        color = self.plate(Rect::new(at.x - edge, at.y, at.w + edge, at.h), Plate::Field, 0.0, false, false).ink;
+                    }
+                    self.words(&text, Role::Table, if field { Rect { w: at.w - edge, ..at } } else { at }, 1.0, color, 1);
                 }
             }
             Kind::Choice { .. } => self.choice(t, i, dx, dy, ink),
@@ -1101,12 +1125,30 @@ impl<'a> Painter<'a> {
                 self.words(text, Role::Note, at, 0.0, ink.note, 1);
             }
         }
+        if c.filled {
+            // (stripes from top to bottom: few of them, however many points there are)
+            let wide = (area.w / 400.0).max(1.0).ceil();
+            let mut from = area.x;
+            while from < area.right() {
+                let w = wide.min(area.right() - from);
+                let x = (from + w / 2.0 - area.x) / area.w;
+                let mut low = area.bottom();
+                for s in &c.curves {
+                    let high = place((x, s.height_at(x).unwrap_or(0.0))).1.round().min(low);
+                    if low > high {
+                        self.out.fill(Rect::new(from, high, w, low - high), 0.0, s.color);
+                    }
+                    low = high;
+                }
+                from += w;
+            }
+        }
         let look = c.at.map(|x| x.clamp(0.0, 1.0));
         if let Some(x) = look {
             self.out.fill(Rect::new(place((x, 0.0)).0.round(), area.y, thin, area.h), 0.0, ink.ink);
         }
         let rim = m.px(2.0).max(1.5);
-        for c in &c.curves {
+        for c in c.curves.iter().filter(|_| !c.filled) {
             // a rim here as well
             let line = m.px(if c.strong { 5.0 } else { 3.0 }).max(2.0);
             for (width, color) in [(line + rim, mixed(ink_on(c.color), c.color, 0.3)), (line, c.color)] {
@@ -1115,7 +1157,7 @@ impl<'a> Painter<'a> {
                 first.into_iter().chain(pairs).for_each(|[a, b]| self.out.line(place(a), place(b), width, color));
             }
         }
-        for c in &c.curves {
+        for c in c.curves.iter().filter(|_| !c.filled) {
             // (one number alone is no line: it is a dot, too)
             let alone = c.points.first().filter(|_| c.points.len() == 1).copied();
             let Some(p) = look.and_then(|x| Some((x, c.height_at(x)?))).or(alone) else { continue };
@@ -1125,8 +1167,14 @@ impl<'a> Painter<'a> {
             self.out.fill(dot.grow(rim), 2.0 * r, on);
             self.out.fill(dot, 2.0 * r, c.color);
         }
-        let mut ends: Vec<(f32, (f32, f32), &Curve)> =
-            c.curves.iter().filter_map(|c| c.points.last().map(|p| (place(*p).1, place(*p), c))).collect();
+        // (of a share the middle of what it fills)
+        let low = |n: usize| if c.filled { n.checked_sub(1).and_then(|n| c.curves[n].points.last()).map_or(0.0, |p| p.1) } else { f32::NAN };
+        let mut ends: Vec<(f32, (f32, f32), &Curve)> = Vec::new();
+        for (n, s) in c.curves.iter().enumerate() {
+            let Some(&(x, high)) = s.points.last() else { continue };
+            let at = place((x, if c.filled { (high + low(n)) / 2.0 } else { high }));
+            ends.push((at.1, at, s));
+        }
         ends.sort_by(|a, b| a.0.total_cmp(&b.0));
         let apart = (f.step / f.columns as f32).min(area.h / ends.len().saturating_sub(1).max(1) as f32);
         let mut least = f32::NEG_INFINITY;
@@ -1462,7 +1510,7 @@ impl<'a> Painter<'a> {
         let mut l = self.plate(body, Plate::Strip, 0.0, false, false);
         if l.fill[3] == 0 && l.picture.is_empty() {
             // it is written on what is under it
-            l.ink = ink.ink;
+            (l.ink, l.note) = (ink.ink, ink.note);
         }
         if !it.parts.is_empty() {
             for (n, name) in names.iter().enumerate() {
@@ -1580,6 +1628,19 @@ impl<'a> Painter<'a> {
             at.w = (r.x - at.x).max(0.0);
         }
         self.typing_in(&shown(&x.text), x.caret, at, l.ink);
+    }
+
+    /// A number while somebody types it.
+    fn number(&mut self, x: &Typed, r: Rect) {
+        let (m, r) = (self.m, r.anchor(r.w, r.h.min(self.m.px(56.0)), 0.5, 0.5));
+        let l = self.plate(r, Plate::Field, 0.0, false, false);
+        let at = r.inset(Sides::of(m.px(10.0), 0.0));
+        if x.marked {
+            let w = self.fonts.width(&x.text, false, &m.styles[Role::Body as usize]);
+            let mark = Rect { w: (w + m.px(4.0)).min(at.w), ..at.anchor(at.w, m.px(36.0), 0.0, 0.5) };
+            self.out.fill(mark, m.px(4.0), faded(self.th.accent, 0.5));
+        }
+        self.typing_in(&x.text, x.caret, at, l.ink);
     }
 
     /// As much of a text as there is room for, and "…".
@@ -1726,7 +1787,8 @@ impl<'a> Painter<'a> {
         // not enough room: every second, third … letter
         let every = of.len().div_ceil(room);
         let l = self.th.look(Plate::Panel);
-        let (ink, strong) = (l.note, self.th.accent);
+        // (as for a text with this colour: where it could not be read the others step back)
+        let (ink, strong) = if contrast(self.th.accent, l.ink) > 5.0 { (faded(l.note, 0.62), l.ink) } else { (l.note, self.th.accent) };
         for (n, group) in of.chunks(every).enumerate() {
             let end = of.get((n + 1) * every).map_or(usize::MAX, |x| x.1);
             let here = group[0].1 < last && end > first;

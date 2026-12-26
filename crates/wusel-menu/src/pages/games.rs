@@ -155,7 +155,7 @@ impl Menu {
         self.at.manner = whose.filter(|w| (*w == 0) != old);
         self.use_manner();
         if whose.is_some_and(|w| MANNERS[w].0 == OWN_MENU) {
-            // the menu of the game, with everything else as it is recommended
+            // the menu of the game, with everything else as in Modern
             self.set_option(ui, "menu", 0);
         }
         self.guests_changed();
@@ -298,6 +298,7 @@ impl Menu {
     pub(crate) fn open_campaigns(&mut self, ui: &mut Ui) {
         let apart = self.world.alone().filter(|g| !self.tidy() && !self.packs(*g).is_empty() && of_the_original(*g).iter().any(|e| e.0 == "packs"));
         self.at.pack = apart.map(|_| String::new());
+        self.at.lessons = false;
         self.open(ui, "campaigns");
     }
 
@@ -357,6 +358,7 @@ impl Menu {
         add(alone, "people", Some(Sign::Person));
         add(w.games.iter().any(|x| x.tag == tag(g) && x.intro), "intro", None);
         add(!in_main("manual") && w.games.iter().any(|x| x.tag == tag(g) && x.manual), "manual", None);
+        more.push(self.discord());
         more.push(self.small("report", "report", Some(Sign::Flag)));
         if !in_main("credits") {
             more.push(self.small("credits", "original-credits", None));
@@ -459,6 +461,7 @@ impl Menu {
             support.push(self.small("intro", "intro", None));
         }
         support.push(self.small("news", "news", None));
+        support.push(Item { sign: None, ..self.discord() });
         support.push(self.small("credits", "credits", None));
         let support = support.into_iter().map(|i| Item { rank: Rank::Small, ..i }).collect();
         p.with("support", self.small_items("start-support", support)).with("help", Body::Explain(2)).hint(Action::Confirm, &self.t("hint-choose"))
@@ -508,11 +511,24 @@ impl Menu {
         ui.focus(seat, next.unwrap_or(BACK), 0);
     }
 
-    /// "Tutorial": straight to the lessons.
+    /// The lessons of every game that has some and is here: IV first, as most people begin there.
+    pub(crate) fn all_lessons(&self) -> Vec<&wusel_catalog::Campaign> {
+        let mut all: Vec<_> = self.world.campaigns.iter().filter(|c| c.kind == Kind::Tutorial && c.ready()).collect();
+        all.sort_by_key(|c| ["s4", "s3", "s2", "s1", "wl"].iter().position(|t| *t == c.source).unwrap_or(9));
+        all
+    }
+
+    /// "Tutorial": straight to the lessons, or to a list of them where several games have some.
     pub(crate) fn open_lessons(&mut self, ui: &mut Ui) {
-        let id = self.world.only.and_then(|g| self.lessons(g)).map(|c| c.id.clone());
-        if let Some(id) = id {
-            self.open_campaign(ui, &id);
+        let own = self.world.only.map(|g| self.lessons(g).into_iter().collect());
+        let ids: Vec<String> = own.unwrap_or_else(|| self.all_lessons()).into_iter().map(|c| c.id.clone()).collect();
+        match &ids[..] {
+            [] => {}
+            [id] => self.open_campaign(ui, id),
+            _ => {
+                (self.at.lessons, self.at.pack, self.at.campaigns) = (true, None, Default::default());
+                self.open(ui, "campaigns");
+            }
         }
     }
 }

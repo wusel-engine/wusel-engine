@@ -507,6 +507,7 @@ impl Setup {
             closed: p.closed,
             at: None,
             guise: None,
+            handicap: Default::default(),
             temper: self.temper_of_all().unwrap_or_default(),
             given: false,
         }

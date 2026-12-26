@@ -24,11 +24,12 @@ use wusel_ui::{
 /// Built without optimization: it is slow then, and the tests make allowances for it.
 const SLOW: bool = cfg!(debug_assertions) && option_env!("WUSEL_OPTIMISED").is_none();
 
-const WORLDS: [(&str, fn() -> World); 4] = [("full", sample::full), ("empty", sample::empty), ("room", sample::room_world), ("crowd", sample::crowd_world)];
+const WORLDS: [(&str, fn() -> World); 5] = [("lessons", sample::learning), ("full", sample::full), ("empty", sample::empty), ("room", sample::room_world), ("crowd", sample::crowd_world)];
 const LANGUAGES: [&str; 6] = ["en", "de", "es", "fr", "ru", "zh-Hans"];
 
 fn kinds(world: &str) -> Vec<&'static str> {
     let some = |k: &&str| match world {
+        "lessons" => ["start"].contains(k),
         "room" => ["free", "people"].contains(k),
         "crowd" => ["free", "repeat", "modes", "result", "people"].contains(k),
         _ => *k != "mind",
@@ -70,12 +71,13 @@ fn all_of_it(d: &mut Desk, kind: &str) -> Vec<String> {
     if ["de", "zh-Hans"].contains(&language.as_str()) {
         out.extend(d.ui.unreachable(0).into_iter().map(|(a, b)| format!("no way from {a:?} to {b:?}")));
     }
-    // ("files" is the same in all looks, see `wusel_menu::first`)
-    if language == "de" && kind != "files" {
+    // (only the first page and those of the setup are arranged by the look itself)
+    if language == "de" {
         let all = d.menu.shown();
-        match d.skin.arrange(&all, &d.ui.room()) {
-            Some(n) => out.extend(usual::forgotten(&all, &n).into_iter().map(|s| format!("forgets {s}"))),
-            None => out.push("not arranged".into()),
+        let own = d.skin.arrange(&all, &d.ui.room());
+        out.extend(own.iter().flat_map(|n| usual::forgotten(&all, n)).map(|s| format!("forgets {s}")));
+        if own.is_some() && !["start", "setup", "update"].contains(&kind) {
+            out.push("not arranged as in the menus of the games".into());
         }
     }
     out.extend(whole(d));
@@ -105,6 +107,22 @@ fn nothing_is_cut_where_there_is_much() {
 #[test]
 fn nothing_is_cut_where_there_is_nothing() {
     everywhere(&["empty"], &LANGUAGES, all_of_it);
+}
+
+/// Whoever has games with lessons finds them on the first page, on a board of their own.
+#[test]
+fn the_lessons_have_a_board() {
+    everywhere(&["lessons"], &LANGUAGES, |d, kind| {
+        let mut out = all_of_it(d, kind);
+        if d.ui.rect(id("tutorial")).is_none() {
+            out.push("no board for the lessons".into());
+        }
+        // (no board lies over another one)
+        let all = d.ui.places();
+        let over = |a: &(wusel_ui::node::Id, wusel_ui::geom::Rect)| a.0 != id("tutorial") && all.iter().any(|b| b.0 == id("tutorial") && a.1.overlaps(&b.1, 2.0));
+        out.extend(all.iter().filter(|a| over(a)).map(|a| format!("the lessons lie over {:?}", d.menu.name_of(a.0))));
+        out
+    });
 }
 
 #[test]
@@ -150,13 +168,18 @@ fn the_first_question_is_seen_whole() {
             let world = World { preset: 2, welcome: ["updates", "crashes", "hints"].map(String::from).into(), ..sample::full() };
             let mut d = Desk::new(false, language, screen, world);
             d.show("welcome");
-            for name in ["manner-old", "manner-new", "opt:updates", "opt:crashes", "opt:hints", "ok"] {
-                if !d.ui.rect(id(name)).is_some_and(|r| r.h > 0.0 && screen.h >= r.bottom()) {
+            // (lines of a list have names of their own; on a phone the switches are behind a button,
+            // as in the menus of the games)
+            let places = d.ui.places();
+            let seen = |name: &str| places.iter().find(|p| p.0 == id(name)).map(|p| p.1).or_else(|| d.ui.rect(id(name)));
+            let switches = ["opt:updates", "opt:crashes", "opt:hints"];
+            for name in ["manner-old", "manner-new", "ok"].iter().chain(switches.iter().filter(|_| !size.starts_with("phone"))) {
+                if !seen(name).is_some_and(|r| r.h > 0.0 && screen.h >= r.bottom()) {
                     wrong.push(format!("{size} {language}: no {name}"));
                 }
             }
             // (a text that is longer than its window is cut at its end)
-            let window = d.ui.rect(id("story").at(1));
+            let window = d.ui.rect(id("welcome").at(5));
             let whole = |w: wusel_ui::geom::Rect| d.ui.texts().iter().any(|t| t.text.contains('\n') && w.holds(&t.at, 1.5) && t.at.bottom() < w.bottom() - 1.0);
             if !window.is_some_and(whole) {
                 wrong.push(format!("{size} {language}: the text has to be moved ({window:?})"));

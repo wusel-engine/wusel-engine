@@ -14,6 +14,7 @@ use crate::magic::Mana;
 use crate::read::Reader;
 use crate::scripts::Forbidden;
 use serde::{Deserialize, Serialize};
+use wusel_players::Handicap;
 
 /// As many as a byte can tell apart: there is no limit of the rules.
 pub const MAX_PLAYERS: usize = wusel_players::MOST;
@@ -27,6 +28,8 @@ pub struct Player {
     /// [`Reader::same_team`].
     pub team: u8,
     pub(crate) treaties: Treaties,
+    /// An advantage or a burden, see [`crate::state::State::set_handicap`].
+    pub(crate) handicap: Handicap,
     /// Plays The Settlers III. False for players of other games of the match
     /// and for places nobody took.
     pub playing: bool,
@@ -52,6 +55,7 @@ impl Player {
             people,
             team,
             treaties: Treaties::default(),
+            handicap: Handicap::NONE,
             playing: true,
             lost: false,
             settled: false,
@@ -70,6 +74,10 @@ impl Player {
     /// nobody took is not.
     pub fn takes_part(&self) -> bool {
         self.playing || self.settled
+    }
+
+    pub fn handicap(&self) -> Handicap {
+        self.handicap
     }
 
     /// Beds in the player's houses, and settlers who sleep in them.

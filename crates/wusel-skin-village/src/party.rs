@@ -10,8 +10,7 @@ use crate::{
 use wusel_ui::{
     draw::Color,
     node::*,
-    party::{self, Guest, House, Party, Stand},
-    screen::Room,
+    party::{Guest, House, Party, Stand},
     theme::{Plate, Role, ink_on},
 };
 
@@ -27,11 +26,6 @@ const CELL: (f32, f32) = (117.3, 102.0);
 const FOOT: (f32, f32) = (51.0, 79.5);
 /// The middle of the banner's cloth, from the feet.
 const CLOTH: (f32, f32) = (-27.0, -26.0);
-/// Of the pictures of whoever sits at the table, and where the number is.
-/// Tall ones reach over [`Table::top`].
-const SEATED: (f32, f32) = (150.0, 250.0);
-const SEATED_OVER: f32 = 50.0;
-const SEATED_BACK: f32 = 112.0;
 /// Letters of what stands below somebody, the smallest of them, how much narrower they are than
 /// [`wide`] says, and what is left free beside them.
 const NAME: f32 = 27.0;
@@ -302,118 +296,4 @@ pub fn banner(p: &Party, w: f32, h: f32) -> Node {
         tall_board(&mut g, below, left + bw / 2.0, y - 74.0 * k + 76.0, w - left);
     }
     whole(p, g)
-}
-
-/// Where the places at the long table are in the picture of the inn
-/// (`art/menu/village/guests.py`).
-pub struct Table {
-    /// Above the heads.
-    pub top: f32,
-    /// The middle of the first stool, from one to the next.
-    first: f32,
-    step: f32,
-    /// Where the table begins, for the first stool.
-    least: f32,
-}
-
-pub const TABLE: Table = Table { top: 880.0, first: 454.0, step: 124.3, least: 424.0 };
-
-/// Everybody at this screen (place and colour) at the table of the inn, which
-/// is drawn `k` as large as its picture: whoever is there sits with their back
-/// to us and wears their number.
-pub fn table(here: &[(usize, Color)], room: &Room, k: f32) -> Node {
-    let (w, h) = (SEATED.0 * k, SEATED.1 * k);
-    let mut g = Ground { w: room.w, h: room.h, size: NAME, kids: Vec::new() };
-    // the picture begins at the edge of the screen, the page inside of it; a
-    // window of 16:10 does not show all of the table: they move together
-    let (left, top) = (room.screen.x, room.screen.y);
-    let end = (TABLE.first + 11.0 * TABLE.step).min((room.w - left) / k - SEATED.0 / 2.0);
-    let first = TABLE.first.min(end - 11.0 * TABLE.step).max(TABLE.least);
-    let step = (end - first) / 11.0;
-    // (in a wide window the house goes on behind the wall, and there the table has stools, too)
-    for s in 0..12 {
-        let x = left + (2.0 * crate::rooms::END - TABLE.first - s as f32 * TABLE.step) * k;
-        if x - w / 2.0 < left + room.screen.w {
-            let stool = picture("village.stool", w, h).width(Len::Units(w)).height(Len::Units(h));
-            g.kids.push(stool.hangs((0.0, 0.0), (0.0, 0.0), (x - w / 2.0, top + (TABLE.top - SEATED_OVER) * k)));
-        }
-    }
-    for s in 0..12 {
-        let x = left + (first + s as f32 * step) * k;
-        let who = here.iter().find(|p| p.0 == s);
-        let name = who.map_or("stool".to_string(), |p| format!("back{}", nearest(p.1)));
-        // down to the edge of the screen, also where a page ends before it
-        let back = picture(&*format!("village.{name}"), w, h).width(Len::Units(w)).height(Len::Units(h));
-        g.kids.push(back.hangs((0.0, 0.0), (0.0, 0.0), (x - w / 2.0, top + (TABLE.top - SEATED_OVER) * k)));
-        if let Some((_, c)) = who {
-            // the same as before their name on the board
-            g.put(disc(*c, s + 1), x - 21.0, top + (TABLE.top + SEATED_BACK) * k - 21.0, 42.0, 42.0);
-        }
-    }
-    stack(g.kids).fill()
-}
-
-/// One button on a board, for windows without the village: up to four as
-/// figures, more as small flags in two rows, then who they are and a line
-/// about the others.
-pub fn area(p: &Party, w: f32, h: f32) -> Node {
-    let high = h - 20.0;
-    let n = p.here.len();
-    let room = w - 32.0;
-    let mut g = Ground { w: 0.0, h: high, size: NAME, kids: Vec::new() };
-    let k = high / CELL.1;
-    let step = 82.0 * k;
-    let half = p.places.div_ceil(2).max(1);
-    let flag = (high - 4.0) / 2.0;
-    match n {
-        // (some room for the words has to be left)
-        1..=4 if n as f32 * step + 260.0 <= room => {
-            g.w = n as f32 * step + 20.0 * k;
-            for (i, x) in p.here.iter().enumerate() {
-                g.guest(x, FOOT.0 * k + i as f32 * step, FOOT.1 * k, k);
-            }
-        }
-        5.. if half as f32 * (flag + 6.0) + 260.0 <= room => {
-            g.w = half as f32 * (flag + 6.0);
-            for s in 0..p.places {
-                let (x, y) = ((s % half) as f32 * (flag + 6.0), (s / half) as f32 * (flag + 4.0));
-                match p.at(s) {
-                    Some(x_) => g.put(party::token(x_, flag), x, y, flag, flag),
-                    None => g.put(picture("village.place", flag * 1.15, flag), x, y, flag, flag),
-                }
-            }
-        }
-        0 => {}
-        _ => {
-            g.w = 102.0 * k;
-            g.guest(&p.here[0], FOOT.0 * k, FOOT.1 * k, k);
-        }
-    }
-    let left = room - g.w - 14.0;
-    let line = if !p.says.is_empty() { &p.says } else { &p.count };
-    let line = if line.is_empty() && n < p.places && n > 0 && short(&p.press, NAME, left, 1) == *p.press { &p.press } else { line };
-    let lines = if line.is_empty() { 2 } else { 1 };
-    // all names where they fit, else "Anna +11"
-    let all: Vec<&str> = p.here.iter().map(|g| &*g.name).collect();
-    let all = all.join(", ");
-    let name = if n > 0 && short(&all, 30.0, left, lines) == all {
-        all
-    } else {
-        let more = if n > 1 { format!(" +{}", n - 1) } else { String::new() };
-        let first = p.here.first().map_or(&p.join, |g| &g.name);
-        format!("{}{more}", short(first, 30.0, left - wide(&more, 30.0), 1))
-    };
-    let mut words = vec![label(&name).lines(lines)];
-    if !line.is_empty() {
-        words.push(note(&short(line, NAME, left, 1)).lines(1));
-    }
-    let words = column(words).gap(0.0).align(Align::Stretch, Align::Center).width(Len::Units(left)).tall();
-    let mut kids = Vec::new();
-    if g.w > 0.0 {
-        kids.push(stack(g.kids).width(Len::Units(g.w)).height(Len::Units(high)));
-    }
-    kids.push(words);
-    let names: Vec<String> = p.here.iter().map(|g| g.name.to_string()).chain(p.afar.iter().map(House::label)).collect();
-    let help = if names.len() > 1 { format!("{}. {}", names.join(", "), p.help) } else { p.help.to_string() };
-    press(p.id, row(kids).gap(14.0).align(Align::Center, Align::Start).fill()).plate(Plate::Button).help(&help).height(Len::Units(h)).wide().pad(4.0, 0.0)
 }

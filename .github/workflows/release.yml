@@ -205,6 +205,7 @@ jobs:
           .github/scripts/set-version.sh "$V"
           export WUSEL_HISTORY=history.json
           cargo build --release -p wusel-engine -p wusel-tool -p wusel-warpzone
+          python .github/scripts/stack.py target/release/{wusel-engine,wusel-tool,wusel-engine-wz}.exe
       - name: Package
         shell: pwsh
         run: |

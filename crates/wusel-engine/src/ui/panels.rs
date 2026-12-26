@@ -383,6 +383,8 @@ impl Ui {
     /// Fill the open panels from the game state (call once per frame).
     pub fn update(&mut self, g: &Game, player: u8, audio: &crate::audio::Settings) {
         self.player = player;
+        // (the view of a new match has the first tower in its middle, and that is on no part of the land)
+        self.view_center = self.view_center.map(|p| g.ground_meant(player, p));
         self.seated = self.seated(g);
         self.mission_level = Some(&g.script.setup).filter(|s| s.campaign).map(|s| s.difficulty);
         self.messages_frame();
@@ -699,7 +701,7 @@ impl Ui {
                 if b.site.is_none() {
                     if let Some(i) = g.building_info(e.tribe, b.btype) {
                         if i.house_kind == wusel_game::ids::house::RESIDENCE {
-                            extra += i.dummy.max(0) as u32;
+                            extra += u32::from(g.residents(player, &i));
                         }
                     }
                 }

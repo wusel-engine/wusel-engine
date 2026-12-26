@@ -146,6 +146,32 @@ fn a_large_window_says_more() {
     }
 }
 
+/// The first page has room for the way to the lessons in every look.
+#[test]
+fn the_lessons_in_every_look() {
+    let mut wrong = Vec::new();
+    for look in LOOKS {
+        for (size, screen) in screens() {
+            for language in ["en", "de", "ru"] {
+                let mut d = Desk::new(if look == "paper" { look } else { "night" }, "en", screen, sample::learning());
+                wear(&mut d, look, language);
+                d.show("start");
+                d.plug_pad(1);
+                d.wait(0.5);
+                let all = d.menu.shown();
+                let mut out = d.ui.problems();
+                match d.skin.arrange(&all, &d.ui.room()) {
+                    Some(n) => out.extend(wusel_menu::usual::forgotten(&all, &n).into_iter().map(|s| format!("forgets {s}"))),
+                    None => out.push("not arranged".into()),
+                }
+                out.dedup();
+                wrong.extend(out.into_iter().map(|p| format!("{look} {size} {language}: {p}")));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.iter().take(80).cloned().collect::<Vec<_>>().join("\n"));
+}
+
 /// The few presets most people choose from, and the way to all of them.
 #[test]
 fn the_few_presets_in_every_look() {

@@ -393,13 +393,17 @@ impl Lay<'_> {
     fn limit_w(&self, i: usize, w: f32) -> f32 {
         let n = &self.t.items[i].node;
         let w = if n.most_w > 0.0 { w.min(self.m.px(n.most_w)) } else { w };
-        w.max(self.m.px(n.least_w))
+        let w = w.max(self.m.px(n.least_w));
+        if n.thumb { w.max(self.m.finger) } else { w }
     }
 
     fn limit_h(&self, i: usize, h: f32) -> f32 {
         let it = &self.t.items[i];
         let h = if it.node.most_h > 0.0 { h.min(self.m.px(it.node.most_h)) } else { h };
         let h = h.max(self.m.px(it.node.least_h));
+        if it.node.thumb && !matches!(it.node.h, Len::Units(_)) {
+            return h.max(self.m.finger);
+        }
         // a control that belongs to a row is pressed with it
         let pressed = (it.node.press || it.node.holds || is_control(&it.node.kind)) && it.target == i;
         if pressed && !matches!(it.node.h, Len::Units(_)) { h.max(self.m.target) } else { h }
@@ -407,6 +411,11 @@ impl Lay<'_> {
 
     fn style(&self, r: Role) -> crate::text::Style {
         self.m.styles[r as usize]
+    }
+
+    fn style_of(&self, t: &crate::node::Text) -> crate::text::Style {
+        let s = self.style(t.role);
+        if t.times == 1.0 { s } else { crate::text::Style { size: (s.size * t.times).round().max(s.min), ..s } }
     }
 
     /// Of an open choice: the widths of its options.
@@ -449,7 +458,7 @@ impl Lay<'_> {
         match &self.t.items[i].node.kind {
             Kind::Switch(_) => (m.px(self.th.switch.w).max(m.finger), m.px(self.th.switch.w).max(m.finger)),
             Kind::Slider { unit, .. } => {
-                let number = if unit.is_empty() { 0.0 } else { m.px(110.0) };
+                let number = if unit.is_empty() { 0.0 } else { m.px(crate::parts::NUMBER) };
                 (m.px(170.0) + number, m.px(300.0) + number)
             }
             Kind::Field { .. } => (m.px(200.0), m.px(440.0)),
@@ -475,7 +484,11 @@ impl Lay<'_> {
                 Len::Units(u) => self.m.px(u),
                 _ => self.natural_in(i) + self.t.items[i].pad.wide(),
             };
-            self.t.items[i].natural = self.limit_w(i, w);
+            let mut w = self.limit_w(i, w);
+            if self.t.items[i].can_focus() {
+                w = w.max(self.m.finger);
+            }
+            self.t.items[i].natural = w;
         }
         self.t.items[i].natural
     }
@@ -493,7 +506,7 @@ impl Lay<'_> {
             }
             Kind::Text(x) => {
                 let x = x.clone();
-                let w = self.fonts.widths(&x.text, x.rich, &self.style(x.role)).0 + 1.0;
+                let w = self.fonts.widths(&x.text, x.rich, &self.style_of(&x)).0 + 1.0;
                 if x.lines == 1 { w } else { w.min(m.px(PARAGRAPH)) }
             }
             Kind::Hint { text, .. } => {
@@ -559,7 +572,7 @@ impl Lay<'_> {
             Kind::Text(_) if self.t.items[i].node.whole || self.t.items[i].node.begun => 0.0,
             Kind::Text(x) => {
                 let x = x.clone();
-                let s = self.style(x.role);
+                let s = self.style_of(&x);
                 let (whole, word) = self.fonts.widths(&x.text, x.rich, &s);
                 let w = match x.lines {
                     1 => whole,
@@ -593,6 +606,12 @@ impl Lay<'_> {
         }
     }
 
+    /// A control, or one with the button beside it that takes a change back ([`Node::thumb`]).
+    fn sets(&self, i: usize) -> bool {
+        let it = &self.t.items[i];
+        is_control(&it.node.kind) || matches!(it.node.kind, Kind::Row { turns: false }) && it.kids.iter().any(|k| self.t.items[*k].node.thumb)
+    }
+
     /// Whether a turning row stands upright at this width.
     fn turned(&mut self, i: usize, w: f32) -> bool {
         if !matches!(self.t.items[i].node.kind, Kind::Row { turns: true }) {
@@ -602,7 +621,7 @@ impl Lay<'_> {
         let kids: Vec<usize> = self.kids(i).iter().copied().filter(|k| !self.t.items[*k].node.spare).collect();
         let gaps = self.gap(i) * kids.len().saturating_sub(1) as f32;
         let late = self.t.items[i].node.late;
-        let of = |s: &mut Self, k: usize| if late || is_control(&s.t.items[k].node.kind) { s.least(k) } else { s.natural(k).max(s.least(k)) };
+        let of = |s: &mut Self, k: usize| if late || s.sets(k) { s.least(k) } else { s.natural(k).max(s.least(k)) };
         kids.iter().map(|k| of(self, *k)).sum::<f32>() + gaps > w + 0.5
     }
 
@@ -648,7 +667,7 @@ impl Lay<'_> {
             // that turns late everything may get narrower, and so may what has a part of the row or is
             // only begun)
             let n = &self.t.items[*k].node;
-            let keeps = part.is_none() && !n.begun && !is_control(&n.kind);
+            let keeps = part.is_none() && !n.begun && !self.sets(*k);
             if keeps && matches!(self.t.items[i].node.kind, Kind::Row { turns: true }) && !self.t.items[i].node.late {
                 least = least.max(natural);
             }
@@ -679,7 +698,7 @@ impl Lay<'_> {
             Len::Units(u) => self.m.px(u).min(w),
             Len::Fit if align == Align::Stretch => cap,
             // under its name a control takes the whole row
-            Len::Fit if matches!(self.t.items[i].node.kind, Kind::Row { .. }) && matches!(n.kind, Kind::Slider { .. } | Kind::Choice { .. }) => cap,
+            Len::Fit if matches!(self.t.items[i].node.kind, Kind::Row { .. }) && (matches!(n.kind, Kind::Slider { .. } | Kind::Choice { .. }) || matches!(n.kind, Kind::Row { .. }) && self.sets(k)) => cap,
             Len::Fit => self.natural(k).min(w),
         }
     }
@@ -774,7 +793,7 @@ impl Lay<'_> {
             Kind::Scroll { .. } => kids.first().map_or(0.0, |k| self.height(*k, w)),
             Kind::Text(x) => {
                 let x = x.clone();
-                let s = self.style(x.role);
+                let s = self.style_of(&x);
                 match x.lines {
                     1 => (s.size * s.line).ceil(),
                     n if self.t.items[i].node.begun => self.fonts.begin(&x.text, &s, w, n).h,
@@ -1040,7 +1059,7 @@ impl Lay<'_> {
             Kind::Scene(_) => self.place_scene(i, inner),
             Kind::Text(x) if self.t.items[i].node.begun => {
                 let x = x.clone();
-                let s = self.style(x.role);
+                let s = self.style_of(&x);
                 let mut laid = self.fonts.begin(&x.text, &s, inner.w, x.lines);
                 while laid.h > inner.h + 1.0 && laid.lines.len() > 1 {
                     laid = self.fonts.begin(&x.text, &s, inner.w, laid.lines.len() as u16 - 1);
@@ -1049,7 +1068,7 @@ impl Lay<'_> {
             }
             Kind::Text(x) => {
                 let x = x.clone();
-                let s = self.style(x.role);
+                let s = self.style_of(&x);
                 let mut laid = self.fonts.lay(&x.text, x.rich, &s, inner.w, x.lines);
                 if x.lines == 1 && laid.size * TIGHT > inner.h && laid.size > s.min {
                     // a line lower than the letters are high: smaller letters

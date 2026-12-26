@@ -2,7 +2,8 @@
 
 //! How everybody does or did in a match: a table of all players, their teams with sums, and below
 //! one number in the course of the match, chosen with a tab. Whoever points at the curves reads
-//! what everybody had then.
+//! what everybody had then. Some numbers have a second view, one press away: shares of the whole,
+//! how many in a minute, or what they are made of.
 
 use crate::{
     menu::{Menu, color},
@@ -10,7 +11,7 @@ use crate::{
     words::plain,
     world::*,
 };
-use std::rc::Rc;
+use std::{collections::BTreeSet, rc::Rc};
 use wusel_input::action::Action;
 use wusel_ui::{
     draw::Color,
@@ -38,6 +39,8 @@ const ROW: f32 = 48.0;
 const LEAST: f32 = 140.0;
 /// … and what it takes with its edge and the gap below it: most looks draw it a little higher.
 const LINE: f32 = 70.0;
+/// Whoever is not among the shares that are shown, all together.
+const OTHERS: Color = [128, 128, 128, 255];
 /// So many lines the numbers of one moment take below each other at most.
 const READ: usize = 8;
 
@@ -46,12 +49,19 @@ const READ: usize = 8;
 pub struct Shown {
     /// The number whose curves are shown, from 1; 0: the table, where there is no room for both.
     pub subject: usize,
+    /// The second view of that number, where it has one.
+    pub more: bool,
     /// The players whose curves are shown, if somebody chose them.
     pub curves: Option<Vec<u8>>,
     /// The moment somebody points at, in seconds of the match …
     pub look: Option<u32>,
     /// … and the one they have pressed: from there the replay goes.
     pub pinned: Option<u32>,
+}
+
+/// Which numbers have a second view, and how it is called.
+fn seconds(r: &Outcome) -> Vec<(usize, &str)> {
+    r.courses.iter().enumerate().filter_map(|(n, c)| Some((n, c.more.name()?))).collect()
 }
 
 /// The step for a scale up to `high` with about `parts` parts: 1, 2 or 5 with zeros.
@@ -92,6 +102,33 @@ fn nearest(c: &Course, second: u32) -> Option<u32> {
     c.lines.iter().flat_map(|l| &l.points).map(|p| p.0).min_by_key(|s| s.abs_diff(second))
 }
 
+/// Shares of the whole on top of each other, in the order of the players; whoever is not shown is
+/// part of the last one. `across`: where a second is.
+fn stacked(c: &Course, shown: &[u8], across: impl Fn(u32) -> f32) -> Vec<Curve> {
+    let times: BTreeSet<u32> = c.lines.iter().flat_map(|l| &l.points).map(|p| p.0).collect();
+    let sum = |lines: &[&Line], s: u32| lines.iter().map(|l| u64::from(value_at(l, s).unwrap_or(0))).sum::<u64>();
+    let all: Vec<&Line> = c.lines.iter().collect();
+    // (when it was, how much is below, how much there is)
+    let mut below: Vec<(u32, u64, u64)> = times.into_iter().map(|s| (s, 0, sum(&all, s))).collect();
+    let mut one = |lines: &[&Line], color: Color, text: String| {
+        below.iter_mut().for_each(|b| b.1 += sum(lines, b.0));
+        let points = below.iter().map(|b| (across(b.0), b.1 as f32 / b.2.max(1) as f32)).collect();
+        Curve { color, text: text.into(), points, ..Curve::default() }
+    };
+    let (some, others): (Vec<&Line>, Vec<&Line>) = all.iter().copied().partition(|l| shown.contains(&l.who.0));
+    let mut curves: Vec<Curve> = some.into_iter().map(|l| Curve { name: if shown.len() <= CURVES { brief(&l.who.1) } else { "".into() }, ..one(&[l], color(l.who.2), l.who.0.to_string()) }).collect();
+    if !others.is_empty() {
+        curves.push(one(&others, OTHERS, "…".into()));
+    }
+    curves
+}
+
+/// Everybody's part of the whole at a moment, in percent.
+fn share(c: &Course, value: u32, second: u32) -> u32 {
+    let whole: u64 = c.lines.iter().filter_map(|l| value_at(l, second)).map(u64::from).sum();
+    (u64::from(value) * 100 + whole / 2).checked_div(whole).unwrap_or(0) as u32
+}
+
 /// A line of the table.
 enum Entry {
     Team { name: Rc<str>, won: bool, values: Vec<Rc<str>> },
@@ -113,11 +150,27 @@ struct Board {
     pages: Pick,
     /// Shows all curves of a crowd, or the leading ones again.
     crowd: Option<(Id, String)>,
+    /// Leads to the second view of a number and back.
+    more: Option<(Id, String, bool)>,
     help: String,
     /// `None`: nobody has a number.
-    curves: Option<Curves>,
+    view: Option<View>,
     /// Without room for both: this is the table.
     table: bool,
+}
+
+/// What is shown of a number.
+enum View {
+    Curves(Curves),
+    Parts(Parts),
+}
+
+/// What a number is made of, for everybody.
+struct Parts {
+    id: Id,
+    columns: Vec<Column>,
+    /// Number, colour, name.
+    rows: Vec<(u8, Color, Rc<str>, Vec<String>)>,
 }
 
 struct Curves {
@@ -133,16 +186,36 @@ fn aligned(mut n: Node, x: f32) -> Node {
     n
 }
 
+impl View {
+    /// `free`: about so much room there is, wide and high.
+    fn arrange(&self, chart: Id, free: (f32, f32)) -> Node {
+        match self {
+            View::Curves(c) => c.arrange(chart, free),
+            View::Parts(p) => p.arrange(),
+        }
+    }
+}
+
+impl Parts {
+    fn arrange(&self) -> Node {
+        let line = |(n, color, name, values): &(u8, Color, Rc<str>, Vec<String>)| {
+            let who = [disc(*color, usize::from(*n)), label(name).lines(1)];
+            row(who.into_iter().chain(values.iter().map(|v| aligned(number(v), 1.0))).collect()).plate(Plate::Row).pad(0.0, -6.0).least(0.0, ROW)
+        };
+        node::table(self.id, self.columns.clone(), self.rows.iter().map(line).collect()).fill().least(0.0, LEAST)
+    }
+}
+
 impl Board {
     fn arrange(&self, room: &Room) -> Node {
-        let Some(c) = &self.curves else { return self.table() };
+        let Some(c) = &self.view else { return self.table() };
         let tabs = |k: &Pick| node::tabs(k.id, &k.names.iter().map(|n| &**n).collect::<Vec<_>>(), k.at);
         let whole = 46.0 + self.entries.len() as f32 * LINE.max(room.finger + 10.0);
         let below = whole + TABS + LOWEST <= room.h;
         // what is left for the curves, for so much with the tabs: these are as high as a finger needs, and in a
         // narrow place the button of a crowd stands below them
         let free = |wide: f32, high: f32| {
-            let button = if self.crowd.is_some() && wide < TURNS { room.finger.max(56.0) + 12.0 } else { 0.0 };
+            let button = if (self.crowd.is_some() || self.more.is_some()) && wide < TURNS { room.finger.max(56.0) + 12.0 } else { 0.0 };
             (wide, high - TABS.max(room.finger + 28.0) - button)
         };
         let beside = !below && room.w >= BESIDE.0 && room.h >= BESIDE.1;
@@ -153,8 +226,9 @@ impl Board {
             return column(vec![tabs(&self.pages).wide(), one]).gap(if room.h < 420.0 { 4.0 } else { 10.0 }).fill();
         }
         let crowd = self.crowd.as_ref().map(|(id, name)| press(*id, row(vec![label(name)])).plate(Plate::Tab));
-        // (where the names of the numbers are long the button stands below them)
-        let line = turning([tabs(&self.subjects).wide()].into_iter().chain(crowd).collect()).late().gap(12.0).align(Align::Center, Align::Start);
+        let more = self.more.as_ref().map(|(id, name, on)| press(*id, row(vec![label(name)])).plate(Plate::Tab).chosen(*on));
+        // (where the names of the numbers are long the buttons stand below them)
+        let line = turning([tabs(&self.subjects).wide()].into_iter().chain(more).chain(crowd).collect()).late().gap(12.0).align(Align::Center, Align::Start);
         if beside {
             let curves = column(vec![line, c.arrange(self.chart, free(room.w * 0.42, room.h))]).gap(14.0);
             // (as many columns as have room there: the long names of a few do not push the curves aside)
@@ -194,7 +268,7 @@ impl Board {
                     }
                     cells.extend(values.iter().map(|v| aligned(number(v), 1.0)));
                     let line = row(cells).plate(Plate::Row).pad(0.0, -6.0).least(0.0, least).chosen(*own);
-                    all.push(if self.curves.is_some() { press(*id, line).help(&self.help) } else { line });
+                    all.push(if self.view.is_some() { press(*id, line).help(&self.help) } else { line });
                 }
             }
         }
@@ -347,16 +421,34 @@ impl Menu {
     /// The number that is shown in the course of the match, and of whom.
     pub fn curves_now(&self) -> (&str, Vec<u8>) {
         let now = self.world.result.as_ref().and_then(|r| Some((r, self.course(r)?)));
-        now.map_or_else(Default::default, |(r, c)| (c.name.as_str(), self.curves_shown(r, c)))
+        now.map_or_else(Default::default, |(r, c)| (self.parts(r).map_or(c.name.as_str(), |t| t.name.as_str()), self.curves_shown(r, c)))
     }
 
-    fn course<'a>(&self, r: &'a Outcome) -> Option<&'a Course> {
+    /// The number that is chosen.
+    fn subject<'a>(&self, r: &'a Outcome) -> Option<&'a Course> {
         r.courses.get(self.at.statistics.subject.saturating_sub(1)).or(r.courses.first())
+    }
+
+    /// Whose curves are shown: its own, or those of its second view.
+    fn course<'a>(&self, r: &'a Outcome) -> Option<&'a Course> {
+        let c = self.subject(r)?;
+        match &c.more {
+            More::Course(x) if self.at.statistics.more => Some(x),
+            _ => Some(c),
+        }
+    }
+
+    /// The second view, if it is a table.
+    fn parts<'a>(&self, r: &'a Outcome) -> Option<&'a Score> {
+        match &self.subject(r)?.more {
+            More::Table(t) if self.at.statistics.more => Some(t),
+            _ => None,
+        }
     }
 
     fn board(&self, r: &Outcome) -> Board {
         let at = &self.at.statistics;
-        let course = self.course(r);
+        let (subject, course, parts) = (self.subject(r), self.course(r), self.parts(r));
         let shown = course.map_or_else(Vec::new, |c| self.curves_shown(r, c));
         let now = |c: &Course, n: u8| c.lines.iter().find(|l| l.who.0 == n).and_then(|l| l.points.last()).map(|p| p.1);
         let written = |c: &Course, v: Option<u32>| -> Rc<str> { v.map_or_else(|| "–".into(), |v| format!("{}{}", grouped(v), c.unit).into()) };
@@ -411,14 +503,23 @@ impl Menu {
         }
         columns.extend(r.goal.iter().map(|g| one(&g.0, Len::Fill(1.0), 90.0, 1.0, 0)));
         // (the number whose curves are shown always has its column)
-        let spare = |c: &Course| if course.is_some_and(|now| std::ptr::eq(now, c)) { 0 } else { c.spare };
+        let spare = |c: &Course| if subject.is_some_and(|now| std::ptr::eq(now, c)) { 0 } else { c.spare };
         columns.extend(r.courses.iter().map(|c| one(if c.short.is_empty() { &c.name } else { &c.short }, Len::Fill(1.0), 78.0, 1.0, spare(c))));
-        let crowd = course.filter(|c| c.lines.len() > CURVES).map(|c| {
+        let crowd = course.filter(|c| parts.is_none() && c.lines.len() > CURVES).map(|c| {
             let all = shown.len() >= c.lines.len();
             let name = if all { self.t("curves-best") } else { self.t("curves-all") };
             (self.id(if all { "curves:best" } else { "curves:all" }), name)
         });
         let names = || r.courses.iter().map(|c| c.name.clone());
+        let more = subject.and_then(|c| Some((self.id("more"), c.more.name()?.to_string(), at.more)));
+        // (where only one thing at a time has room the second views follow the numbers)
+        let second = seconds(r);
+        let page = second.iter().position(|x| at.more && x.0 + 1 == at.subject).map_or(at.subject, |n| r.courses.len() + 1 + n);
+        let entries_of_pages = [self.t("numbers-of-all")].into_iter().chain(names()).chain(second.iter().map(|x| x.1.to_string())).collect();
+        let view = match parts {
+            Some(t) => Some(View::Parts(self.table_of(t))),
+            None => course.map(|c| View::Curves(self.curves(r, c, &shown))),
+        };
         Board {
             scores: self.id("scores"),
             chart: self.id("moment"),
@@ -427,12 +528,23 @@ impl Menu {
             fates,
             entries,
             subjects: self.pick("subject", "", names().collect(), at.subject.saturating_sub(1)),
-            pages: self.pick("table", "", [self.t("numbers-of-all")].into_iter().chain(names()).collect(), at.subject),
+            pages: self.pick("table", "", entries_of_pages, page),
             crowd,
+            more,
             help: self.t("curves-help"),
-            curves: course.map(|c| self.curves(r, c, &shown)),
+            view,
             table: at.subject == 0,
         }
+    }
+
+    /// What a number is made of.
+    fn table_of(&self, t: &Score) -> Parts {
+        let one = |t: &str, w: Len, least: f32, align: f32, drop: u8| Column { title: t.into(), w, least, align, drop };
+        let mut columns = vec![one("", Len::Units(44.0), 44.0, 0.5, 0), one(&self.t("col-who"), Len::Fill(2.0), 180.0, 0.0, 0)];
+        // (the first ones are the last to go)
+        columns.extend((0..).zip(&t.columns).map(|(n, c)| one(c, Len::Fill(1.0), 90.0, 1.0, n)));
+        let row = |(n, name, c, values): &(u8, String, u8, Vec<u32>)| (*n, color(*c), Rc::from(name.as_str()), values.iter().map(|v| grouped(*v)).collect());
+        Parts { id: self.id("parts"), columns, rows: t.rows.iter().map(row).collect() }
     }
 
     fn curves(&self, r: &Outcome, c: &Course, shown: &[u8]) -> Curves {
@@ -440,9 +552,9 @@ impl Menu {
         let lines = || c.lines.iter().filter(|l| shown.contains(&l.who.0));
         let points = || lines().flat_map(|l| &l.points);
         let long = (r.seconds as u32).max(points().map(|p| p.0).max().unwrap_or(0)).max(60);
-        let high = points().map(|p| p.1).max().unwrap_or(0).max(4);
+        let high = if c.shares { 100 } else { points().map(|p| p.1).max().unwrap_or(0).max(4) };
         // even numbers with room above the highest curve
-        let step = round_step(high, 4);
+        let step = if c.shares { 25 } else { round_step(high, 4) };
         let top = high.div_ceil(step).saturating_mul(step);
         const TIMES: [u32; 10] = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
         let time = TIMES.into_iter().find(|t| long / 60 / t <= 8).unwrap_or(long / 480);
@@ -473,16 +585,24 @@ impl Menu {
             // (of a very large crowd those who lead then, and whoever is here)
             let most = 3 * READ;
             let kept = all.iter().enumerate().filter(|(n, (_, l))| *n < most || own(l.who.0)).map(|x| x.1);
-            let line = |(v, l): &(u32, &Line)| (l.who.0, color(l.who.2), brief(&l.who.1), format!("{}{}", grouped(*v), c.unit));
+            let line = |(v, l): &(u32, &Line)| {
+                let v = if c.shares { share(c, *v, s) } else { *v };
+                (l.who.0, color(l.who.2), brief(&l.who.1), format!("{}{}", grouped(v), c.unit))
+            };
             (clock(s.into()), kept.map(line).collect())
         });
+        let curves = match c.shares {
+            true => stacked(c, shown, across),
+            false => others.into_iter().rev().chain(mine).map(curve).collect(),
+        };
         let chart = Chart {
-            curves: others.into_iter().rev().chain(mine).map(curve).collect(),
+            curves,
             up: (0..=top / step).map(|n| ((n * step) as f32 / top as f32, format!("{}{}", grouped(n * step), c.unit).into())).collect(),
             along: (0..=long / 60 / time).map(|n| (across(n * time * 60), when(n * time).into())).collect(),
             marks: marks.into_iter().map(|(s, t)| (across(s), t.into())).collect(),
             at: look.map(across),
             reads: true,
+            filled: c.shares,
         };
         Curves { chart, says }
     }
@@ -491,8 +611,19 @@ impl Menu {
     pub(crate) fn on_statistics(&mut self, e: &Event, name: &str) -> bool {
         let Some(r) = &self.world.result else { return false };
         match (&e.what, name) {
-            (What::Choose(n), "table") => self.at.statistics.subject = *n,
-            (What::Choose(n), "subject") => self.at.statistics.subject = n + 1,
+            (What::Choose(n), "table") => {
+                let second = n.checked_sub(r.courses.len() + 1).and_then(|n| Some(seconds(r).get(n)?.0 + 1));
+                let at = &mut self.at.statistics;
+                (at.subject, at.more) = (second.unwrap_or(*n), second.is_some());
+            }
+            (What::Choose(n), "subject") => {
+                let at = &mut self.at.statistics;
+                (at.subject, at.more) = (n + 1, false);
+            }
+            (What::Press, "more") => {
+                let at = &mut self.at.statistics;
+                (at.subject, at.more) = (at.subject.max(1), !at.more);
+            }
             (What::Point { at, grip }, "moment") => {
                 let long = self.course(r).map_or(0, |c| c.lines.iter().flat_map(|l| &l.points).map(|p| p.0).max().unwrap_or(0)).max(r.seconds as u32).max(60);
                 let second = self.course(r).and_then(|c| nearest(c, (at.0 * long as f32).round() as u32));
@@ -543,6 +674,19 @@ mod tests {
     fn names_beside_curves_are_brief() {
         let all = ["Anna", "Computer (medium, cheats) 4", "Computer (easy)", "电脑（中等）3", "(Anna)", "Anna (", ""];
         assert_eq!(all.map(|n| brief(n).to_string()), ["Anna", "Computer 4", "Computer", "电脑3", "(Anna)", "Anna (", ""]);
+    }
+
+    /// Shares lie on each other up to the whole, also with some of them hidden and somebody who came later.
+    #[test]
+    fn shares_fill_the_whole() {
+        let line = |n: u8, points: &[(u32, u32)]| Line { who: (n, format!("Player {n}"), n), points: points.to_vec() };
+        let c = Course { shares: true, lines: vec![line(1, &[(0, 10), (60, 30)]), line(2, &[(0, 10), (60, 10)]), line(3, &[(60, 60)])], ..Course::default() };
+        let heights = |shown: &[u8]| stacked(&c, shown, |s| s as f32 / 60.0).into_iter().map(|c| (c.text.to_string(), c.points)).collect::<Vec<_>>();
+        let of = |t: &str, a: f32, b: f32| (t.to_string(), vec![(0.0, a), (1.0, b)]);
+        assert_eq!(heights(&[1, 2, 3]), [of("1", 0.5, 0.3), of("2", 1.0, 0.4), of("3", 1.0, 1.0)]);
+        assert_eq!(heights(&[2]), [of("2", 0.5, 0.1), of("…", 1.0, 1.0)]);
+        assert_eq!([(30, 60), (60, 60), (10, 0)].map(|(v, s)| share(&c, v, s)), [30, 60, 50]);
+        assert_eq!(share(&Course::default(), 0, 5), 0);
     }
 
     /// Nobody reads a number that was not there yet, or that of the next minute.

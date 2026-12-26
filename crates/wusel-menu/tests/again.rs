@@ -70,7 +70,7 @@ fn arranged() -> Desk {
     d.say(&row, What::Press);
     d.say("take", What::Press);
     assert_eq!(d.menu.page(), "free");
-    change(&mut d, &[("goods", What::Choose(2)), ("opt:carriers", What::Switch(false)), ("rules-preset", What::Choose(0)), ("opt:settlers", What::Slide(9000.0))]);
+    change(&mut d, &[("rules-preset", What::Press), ("all-presets", What::Press), ("search", What::Text("vanilla".into())), ("preset:vanilla", What::Press), ("goods", What::Choose(2)), ("opt:settlers", What::Slide(9000.0))]);
     d.say("who:4", What::Press);
     let closed = Event { seat: 0, page: "seat".into(), id: "closed".into(), index: 0, what: What::Press };
     d.menu.event(&mut d.ui, &closed);
@@ -458,6 +458,9 @@ fn peace_on_a_random_map() {
     for (id, wanted) in [("vanilla", 0), ("recommended", peace_time(90))] {
         d.say("rules-preset", What::Press);
         assert_eq!(d.menu.page(), "preset");
+        // (Vanilla is there for whoever looks for it)
+        d.say("all-presets", What::Press);
+        d.say("search", What::Text(if id == "vanilla" { id } else { "" }.into()));
         d.say(&format!("preset:{id}"), What::Press);
         assert_eq!(d.menu.page(), "free");
         assert_eq!((&*setup(&d).called.id, peace(&d)), (id, wanted));
@@ -490,8 +493,9 @@ fn goods_at_the_start() {
     };
     let preset = |d: &mut Desk, id: &str| {
         d.say("rules-preset", What::Press);
-        // (Vanilla+ is not among the few that are there at once)
+        // (Vanilla is not among the few that are there at once)
         d.say("all-presets", What::Press);
+        d.say("search", What::Text(if id == "vanilla" { id } else { "" }.into()));
         d.say(&format!("preset:{id}"), What::Press);
         assert_eq!((d.menu.page(), &*setup(d).called.id), ("free", id));
     };
@@ -747,6 +751,27 @@ fn lists_as_they_were_left() {
     let mut d = desk(w);
     d.show("maps");
     assert!(!read(&d, "list").is_empty());
+}
+
+/// Which values were looked at last, also as the first releases with this wrote it.
+#[test]
+fn the_values_come_back_as_they_were_shown() {
+    let shows = |d: &mut Desk| {
+        d.show("numbers");
+        let page = d.menu.shown();
+        let Some(Body::Options(filters)) = page.part("filter") else { panic!("no filters") };
+        let show = filters.iter().find(|e| e.id == "filter:show".into()).unwrap();
+        if let Value::Choice { at, .. } = show.value { at } else { panic!("nothing to choose") }
+    };
+    let mut d = desk(fresh());
+    assert_eq!(shows(&mut d), 0);
+    d.say("filter:show", What::Choose(3));
+    let mut m = kept(&d);
+    assert_eq!(shows(&mut restart(&d)), 3);
+    for (old, now) in [(1, 1), (0, 0)] {
+        m.lists.entry("numbers".into()).or_default().filters = [("changed".to_string(), old)].into();
+        assert_eq!(shows(&mut desk(World { memory: Memory::read(&m.to_json()), ..sample::full() })), now);
+    }
 }
 
 /// Only what somebody chooses is written, and only once.

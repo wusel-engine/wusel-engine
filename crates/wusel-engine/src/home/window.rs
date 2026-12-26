@@ -14,8 +14,8 @@ use std::sync::Arc;
 use winit::event::{ElementState, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::{KeyCode, PhysicalKey};
-use wusel_match::{GameId, Match, chronicle::Number, files, race::Team};
-use wusel_menu::world::{Contender, Course, Line, Outcome};
+use wusel_match::{GameId, Match, chronicle::{Number, Work}, files, race::Team};
+use wusel_menu::world::{Contender, Course, Line, More, Outcome, Score};
 
 /// The folders of the games as the player has chosen them. Once, at start.
 pub fn use_folders() {
@@ -169,8 +169,12 @@ pub(crate) fn act(r: &mut Running, args: &Args, el: &ActiveEventLoop, a: Act) {
             screenshot(r);
             Ok(())
         }
-        Act::Report => {
-            super::reporting::from_pages(r, false);
+        Act::Help => {
+            super::reporting::help(r, false);
+            Ok(())
+        }
+        Act::Report { before } => {
+            super::reporting::from_pages(r, false, before);
             Ok(())
         }
         Act::Pointer(x, y) => {
@@ -394,6 +398,18 @@ pub(super) fn ended(m: &Match, player: u8) -> Option<bool> {
     (others.peek().is_some() && others.all(|p| m.defeated(p))).then_some(true)
 }
 
+/// Goods per minute from what was made until then: by the number at least two minutes before,
+/// so that a single good does not make a peak.
+fn per_minute(made: &[(u32, u32)]) -> Vec<(u32, u32)> {
+    let one = |(at, &(time, n)): (usize, &(u32, u32))| {
+        let before = made[..at].iter().rev().find(|p| p.0 + 120 <= time).or(made.first());
+        let (since, had) = before.copied().unwrap_or((time, n));
+        let minute = 60 * u64::from(n.saturating_sub(had));
+        (time, (minute as f64 / f64::from((time - since).max(1))).round() as u32)
+    };
+    made.iter().enumerate().map(one).collect()
+}
+
 /// The name of a number, what stands behind it, and how soon the table can do without it.
 fn told(m: &Match, n: Number) -> (String, &'static str, u8) {
     let percent = m.games()[..] == [GameId::S3] || m.games()[..] == [GameId::S4];
@@ -473,7 +489,7 @@ fn contenders(m: &Match, names: &BTreeMap<u8, String>, here: &[u8], running: boo
 
 /// How everybody does or has done: who they are, their numbers, and the same in the course of the
 /// match. `here`: the players of the people at this screen.
-pub(super) fn standing(m: &Match, names: &BTreeMap<u8, String>, here: &[u8], running: bool) -> Outcome {
+pub(crate) fn standing(m: &Match, names: &BTreeMap<u8, String>, here: &[u8], running: bool) -> Outcome {
     let players = contenders(m, names, here, running);
     let (now, end) = (m.samples(), m.seconds() as u32);
     let of = |p: u8, n: Number| now.get(usize::from(p) - 1).map_or(0, |s| s[n as usize]);
@@ -484,11 +500,43 @@ pub(super) fn standing(m: &Match, names: &BTreeMap<u8, String>, here: &[u8], run
         };
         let (name, unit, spare) = told(m, n);
         let short = if n == Number::Goods { tr!("flow-stat-goods-short") } else { String::new() };
-        Course { name, short, unit, sums: unit.is_empty(), spare, lines: players.iter().map(line).collect() }
+        Course { name, short, unit, sums: unit.is_empty(), spare, shares: false, more: More::Nothing, lines: players.iter().map(line).collect() }
+    };
+    let work = |w: Work| match w {
+        Work::Carriers => tr!("flow-stat-carriers"),
+        Work::Workers => tr!("flow-stat-workers"),
+        Work::Specialists => tr!("flow-stat-specialists"),
+        Work::Priests => tr!("flow-stat-priests"),
+        Work::Swordsmen => tr!("flow-stat-swordsmen"),
+        Work::Archers => tr!("flow-stat-archers"),
+        Work::OtherSoldiers => tr!("flow-stat-other-soldiers"),
+    };
+    // (players of the other games have none in a match of several)
+    let people = m.people_by_work();
+    let table = |name: String, works: std::ops::Range<usize>| {
+        let row = |c: &Contender| {
+            let all = people.get(usize::from(c.number) - 1).copied().flatten()?;
+            Some((c.number, c.name.clone(), c.color, all[works.clone()].to_vec()))
+        };
+        let rows: Vec<_> = players.iter().filter_map(row).collect();
+        let columns = Work::ALL[works.clone()].iter().map(|w| work(*w)).collect();
+        if rows.is_empty() { More::Nothing } else { More::Table(Score { name, columns, rows }) }
+    };
+    let more = |n: Number, c: &Course| match n {
+        Number::Settlers => table(tr!("flow-stat-people"), 0..Work::Swordsmen as usize),
+        Number::Soldiers => table(tr!("flow-stat-arms"), Work::Swordsmen as usize..Work::ALL.len()),
+        Number::Land if players.len() > 1 => {
+            More::Course(Box::new(Course { name: tr!("flow-stat-share"), unit: "%", shares: true, lines: c.lines.clone(), ..Course::default() }))
+        }
+        Number::Goods => {
+            let lines = c.lines.iter().map(|l| Line { who: l.who.clone(), points: per_minute(&l.points) }).collect();
+            More::Course(Box::new(Course { name: tr!("flow-stat-rate"), sums: true, lines, ..Course::default() }))
+        }
+        _ => More::Nothing,
     };
     // (where nobody has any there is nothing to see)
     let some = |c: &Course| c.lines.iter().flat_map(|l| &l.points).any(|p| p.1 > 0);
-    let courses = ORDER.map(course).into_iter().filter(some).collect();
+    let courses = ORDER.map(|n| (n, course(n))).into_iter().filter(|(_, c)| some(c)).map(|(n, c)| Course { more: more(n, &c), ..c }).collect();
     let decided = players.iter().any(|p| p.won).then(|| m.chronicle().decided()).flatten();
     Outcome { running, players, decided, goal: of_goal(m), courses, seconds: m.seconds(), cheated: m.cheats().used(), ..Outcome::default() }
 }
@@ -528,11 +576,18 @@ pub fn follow(r: &mut Running) {
 /// come to an end.
 pub fn outcome(r: &Running) -> Option<Outcome> {
     let t = r.table.as_ref()?;
+    let player = t.seats.first().and_then(|s| s.player)?;
+    outcome_for(r, |p| may_know(t.session.live(), t.session.is_multiplayer(), player, p))
+}
+
+/// The same for a reader who may know the numbers of these.
+pub(super) fn outcome_for(r: &Running, seen: impl Fn(u8) -> bool) -> Option<Outcome> {
+    let t = r.table.as_ref()?;
     let m = t.session.live();
     let player = t.seats.first().and_then(|s| s.player)?;
     let won = ended(m, player).filter(|_| !t.session.is_replay())?;
     let here: Vec<u8> = t.seats.iter().filter_map(|s| s.player).collect();
-    let known = standing(m, &table::names(&t.session, &t.seats), &here, false);
+    let known = after::known_of(standing(m, &table::names(&t.session, &t.seats), &here, false), seen);
     let replay = after::recording(r);
     // (whoever has lost need not wait for the others)
     let own = m.chronicle().ends().iter().filter(|e| e.second > 0 && here.contains(&e.player)).map(|e| e.second).max();
@@ -540,14 +595,25 @@ pub fn outcome(r: &Running) -> Option<Outcome> {
     Some(Outcome { won: Some(won), title: t.title().into(), again: !t.session.is_multiplayer(), rewatch: replay.is_some(), replay, ..known })
 }
 
+/// Whether somebody who leaves the match may know another player's numbers. The others of a network
+/// match may play on, and some matches keep the numbers secret until the end.
+fn may_know(m: &Match, network: bool, player: u8, other: u8) -> bool {
+    !network || m.shows_statistics(player, other)
+}
+
 /// The same from Settlers IV.
 pub fn outcome_s4(r: &Running, res: &launch::GameResult) -> Outcome {
+    let seen = |p| r.scene.as_ref().is_none_or(|s| may_know(s.session.running(), s.session.is_multiplayer(), s.player, p));
+    outcome_s4_for(r, res, seen)
+}
+
+pub(super) fn outcome_s4_for(r: &Running, res: &launch::GameResult, seen: impl Fn(u8) -> bool) -> Outcome {
     let network = r.scene.as_ref().is_some_and(|s| s.session.is_multiplayer());
     let seconds = r.scene.as_ref().map_or(0, |s| crate::ui::script::game_seconds(s.game().clock()));
     let mut known = r.scene.as_ref().map_or_else(Default::default, |s| {
         let people = table::people(&s.session);
         let here: Vec<u8> = people.iter().filter_map(|p| p.player).collect();
-        standing(s.session.running(), &table::names(&s.session, &people), &here, false)
+        after::known_of(standing(s.session.running(), &table::names(&s.session, &people), &here, false), seen)
     });
     // (a map's own script decides without anybody being out)
     for c in known.players.iter_mut().filter(|c| c.here) {
@@ -603,4 +669,18 @@ fn screenshot(r: &mut Running) {
         Err(e) => tr!("screenshot-failed", error = format!("{e:#}").as_str()),
     });
     r.home = Some(h);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::per_minute;
+
+    #[test]
+    fn goods_per_minute() {
+        // ten every minute, then nothing, and a last number in the middle of a minute
+        let made = [(0, 0), (60, 10), (120, 20), (180, 30), (240, 30), (300, 30), (330, 40)];
+        assert_eq!(per_minute(&made), [(0, 0), (60, 10), (120, 10), (180, 10), (240, 5), (300, 0), (330, 4)]);
+        assert!(per_minute(&[]).is_empty());
+        assert_eq!(per_minute(&[(17, 3)]), [(17, 0)]);
+    }
 }
