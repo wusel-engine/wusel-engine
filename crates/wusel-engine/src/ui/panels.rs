@@ -33,6 +33,13 @@ pub(super) enum Bind {
     Beds,
 }
 
+/// How many carriers may still learn a trade: in each economy sector those above the least
+/// number, whether they stand about, carry something or are on their way to a tool. Those
+/// outside all sectors don't count.
+fn spare(carriers: &HashMap<u32, u32>, least: u16) -> u32 {
+    carriers.iter().filter(|(sector, _)| **sector != 0).map(|(_, n)| n.saturating_sub(least.into())).sum()
+}
+
 /// Per-frame numbers about all players.
 #[derive(Default)]
 pub(super) struct Stats {
@@ -43,8 +50,8 @@ pub(super) struct Stats {
     pub(super) local: HashMap<u16, u32>,
     /// Per player index: idle carriers, striking carriers.
     idle: Vec<u32>,
-    /// The local player's idle carriers in each of their economy sectors.
-    idle_here: HashMap<u32, u32>,
+    /// The local player's carriers in each of their economy sectors.
+    carriers_here: HashMap<u32, u32>,
     strike: Vec<u32>,
     /// The local player's settlers without work, see [`super::glance::idle`].
     pub(super) waiting: [u32; 4],
@@ -344,13 +351,13 @@ impl Ui {
                         s.waiting[who] += 1;
                     }
                     if st.stype == settler::CARRIER {
+                        if e.owner == self.player {
+                            *s.carriers_here.entry(eco_at(e.pos)).or_default() += 1;
+                        }
                         if st.strike {
                             s.strike[pi] += 1;
                         } else if matches!(st.activity, Activity::Idle) && st.carrying == 0 {
                             s.idle[pi] += 1;
-                            if e.owner == self.player {
-                                *s.idle_here.entry(eco_at(e.pos)).or_default() += 1;
-                            }
                         }
                     }
                 }
@@ -576,8 +583,7 @@ impl Ui {
                 _ => {}
             }
         }
-        let spare = |(&sector, &n): (&u32, &u32)| if sector == 0 { 0 } else { n.saturating_sub(ps.min_carriers.into()) };
-        self.snap.spare = stats.idle_here.iter().map(spare).sum();
+        self.snap.spare = spare(&stats.carriers_here, ps.min_carriers);
         self.add_fifty();
     }
 
@@ -622,8 +628,6 @@ impl Ui {
         let pi = usize::from(player).saturating_sub(1);
         let Some(ps) = g.players.get(pi) else { return };
         let goods = |of: &[u8]| of.iter().map(|&x| s.goods[pi][usize::from(x)]).sum::<u32>();
-        // those that may still learn a trade
-        let spare = |(&sector, &n): (&u32, &u32)| if sector == 0 { 0 } else { n.saturating_sub(ps.min_carriers.into()) };
         let soldiers: Vec<u16> = (29..=44).chain(61..=63).collect();
         let percent = |strength: i32| format!("{}%", strength * 100 / 256);
         let lines = [
@@ -632,7 +636,7 @@ impl Ui {
             (625, goods(&[good::GOLDBAR]).to_string()),
             (624, goods(&[good::SWORD, good::BOW, good::BATTLEAXE, good::BLOWGUN, good::BACKPACKCATAPULT]).to_string()),
             (630, goods(&[good::BREAD, good::MEAT, good::FISH]).to_string()),
-            (631, s.idle_here.iter().map(spare).sum::<u32>().to_string()),
+            (631, spare(&s.carriers_here, ps.min_carriers).to_string()),
             (632, ps.beds.to_string()),
             (633, self.count(s, player, &soldiers).to_string()),
             (637, percent(g.offence(player))),
@@ -2778,7 +2782,19 @@ impl Ui {
 
 #[cfg(test)]
 mod tests {
-    use super::spread;
+    use super::{spare, spread};
+
+    /// Carriers, and what the original showed for them in the first minutes of a match; while
+    /// it showed them, some carried building material and up to ten went for their tools.
+    #[test]
+    fn carriers_that_may_learn_a_trade() {
+        for (carriers, shown) in [(100, 95), (99, 94), (90, 85), (88, 83), (87, 82), (86, 81)] {
+            assert_eq!(spare(&[(1, carriers)].into(), 5), shown);
+        }
+        // each sector keeps its own, and nobody is taken from outside
+        assert_eq!(spare(&[(1, 20), (2, 3), (0, 9)].into(), 5), 15);
+        assert_eq!(spare(&[(1, 20)].into(), 25), 0);
+    }
 
     #[test]
     fn spread_keeps_sum() {
