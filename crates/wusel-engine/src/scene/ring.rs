@@ -15,7 +15,6 @@ use crate::gpu::Gpu;
 use crate::label;
 use crate::landscape;
 use crate::mil_view::{SelKind, sel_kind};
-use crate::minimap;
 use crate::options;
 use crate::text::{Align, TextRenderer};
 use crate::ui::orders;
