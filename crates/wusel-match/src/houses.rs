@@ -356,11 +356,9 @@ fn ask_s3(s: &State, player: u8, people: People, number: u16, at: (i32, i32)) ->
         let p = at.plus(*o);
         !r.g.inside(p) || b.ground.contains(&r.g.landscape(p))
     };
-    if !b.border.iter().all(around) {
-        return Err(if b.mine { Obstacle::Mountain } else { Obstacle::Ground });
-    }
     if b.mine {
-        return Ok(());
+        // (what lies beside a house does not matter, only beside a mine)
+        return if b.border.iter().all(around) { Ok(()) } else { Err(Obstacle::Mountain) };
     }
     // as much digging as the rules allow
     let heights: Vec<i64> = b.area_at(at).map(|p| i64::from(r.g.height(p))).collect();
