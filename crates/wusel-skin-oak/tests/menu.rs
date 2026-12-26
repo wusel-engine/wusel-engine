@@ -19,7 +19,6 @@ use wusel_ui::{
     node::id,
     screen::Screen,
     skin::Plain,
-    ui::What,
 };
 
 /// Built without optimization: it is slow then, and the tests make allowances for it.
@@ -108,15 +107,7 @@ fn nothing_is_cut_where_there_is_nothing() {
 
 #[test]
 fn nothing_is_cut_on_the_first_day() {
-    everywhere(&["first"], &LANGUAGES, |d, kind| {
-        let mut out = all_of_it(d, kind);
-        // (whatever somebody answers, it is explained)
-        for name in if kind == "welcome" { &["manner-old", "manner-new"][..] } else { &[] } {
-            d.say(name, What::Press);
-            out.extend(whole(d));
-        }
-        out
-    });
+    everywhere(&["first"], &LANGUAGES, all_of_it);
 }
 
 #[test]

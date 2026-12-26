@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The page on which somebody chooses a game (kind `games`): the same whatever the menu looks like,
-//! and with a theme of its own, for it belongs to none of the games. Each of them shows its own
-//! name, as it is written in its files; what else there is to say stands quietly below.
+//! and with a theme and a ground of its own, for it belongs to none of the games. Each of them has a
+//! sign; what else there is to say stands quietly below.
 
 use crate::usual::{button, held};
 use std::{borrow::Cow, sync::LazyLock};
 use wusel_input::action::Action;
 use wusel_ui::{
+    draw::Pic,
     node::*,
     page::*,
     screen::Room,
@@ -38,6 +39,33 @@ pub fn fonts() -> [(String, Cow<'static, [u8]>); 2] {
         ("choice-names".into(), Cow::Borrowed(include_bytes!("../../wusel-skin-village/assets/Alegreya-ExtraBold.ttf"))),
         ("choice-text".into(), Cow::Borrowed(include_bytes!("../../wusel-skin-village/assets/AlegreyaSans-Medium.ttf"))),
     ]
+}
+
+/// What lies behind the page: a still picture that is already dark enough to write on, and at first
+/// a tiny one like it. Another picture only has to take the place of `signs/land.webp` (and be made
+/// small for `land.tiny.webp`): it covers the window whatever shape that has, so what counts belongs
+/// in its middle.
+const LAND: &str = "choice.land";
+/// The same without a picture: from one dark colour to another.
+const DARK: &str = "choice.dark";
+
+pub fn files() -> [(String, Cow<'static, [u8]>); 3] {
+    [
+        (LAND.into(), Cow::Borrowed(include_bytes!("../signs/land.webp"))),
+        (format!("{LAND}.tiny"), Cow::Borrowed(include_bytes!("../signs/land.tiny.webp"))),
+        (DARK.into(), Cow::Borrowed(include_bytes!("../signs/dark.webp"))),
+    ]
+}
+
+/// The picture belongs to the page ([`Page::about`]); one without it has the plain ground.
+pub fn on_land(mut page: Page) -> Page {
+    page.about = Some(About { pic: Some(LAND.into()), ..About::default() });
+    page
+}
+
+pub fn ground(page: &Page) -> &'static str {
+    let land = Pic::from(LAND);
+    if page.about.as_ref().is_some_and(|a| a.pic == Some(land)) { LAND } else { DARK }
 }
 
 /// Our own sign for a game (`s2`), a WebP file: a number, and beside it something the game is known for.
@@ -186,6 +214,23 @@ mod tests {
     #[test]
     fn its_theme_can_be_read() {
         Theme::default().read(include_str!("choice.theme")).unwrap();
+    }
+
+    /// Of the ground the letters are light on: the brightest part of it is still dark.
+    #[test]
+    fn one_can_write_on_the_ground() {
+        let all = files();
+        assert_eq!([&*all[0].0, &*all[1].0, &*all[2].0], ["choice.land", "choice.land.tiny", "choice.dark"]);
+        for (name, file) in &all {
+            let (w, h, rgba) = wusel_ui::files::decode(file).unwrap();
+            let bright = |c: u32| {
+                let of = |x: u32, y: u32| rgba[((y * w + x) * 4) as usize..][..3].iter().map(|v| u64::from(*v)).sum::<u64>() / 3;
+                (0..h / 6).map(|y| of(c, y)).sum::<u64>() / u64::from((h / 6).max(1))
+            };
+            let most = (0..w).map(bright).max().unwrap();
+            assert!(most < 130, "{name}: {most}");
+        }
+        assert_eq!((ground(&Page::new("games", KIND, "")), ground(&on_land(Page::new("games", KIND, "")))), (DARK, LAND));
     }
 
     #[test]

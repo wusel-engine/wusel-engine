@@ -192,7 +192,7 @@ fn the_first_question_is_seen_whole() {
             let places = d.ui.places();
             let seen = |name: &str| places.iter().find(|p| p.0 == id(name)).map(|p| p.1).or_else(|| d.ui.rect(id(name)));
             let switches = ["opt:updates", "opt:crashes", "opt:hints"];
-            for name in ["manner-old", "manner-new", "ok"].iter().chain(switches.iter().filter(|_| !size.starts_with("phone"))) {
+            for name in ["ok"].iter().chain(switches.iter().filter(|_| !size.starts_with("phone"))) {
                 if !seen(name).is_some_and(|r| r.h > 0.0 && screen.h >= r.bottom()) {
                     wrong.push(format!("{size} {language}: no {name}"));
                 }

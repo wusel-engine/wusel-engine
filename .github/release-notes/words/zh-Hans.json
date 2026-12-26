@@ -730,5 +730,7 @@
  "The menu \"Wusel\" can have a plain first page: the same buttons at the same places as in the menu of The Settlers IV, with the village behind them (Settings, General, \"Start page\")": "“Wusel”菜单可以使用简洁的首页：按钮及其位置与《The Settlers IV》的菜单相同，背后是村庄（设置、常规、“首页”）",
  "New setting \"The games' own logos\": on the page where one chooses the game, the names of the games from their own files stand there instead of our signs; those of III and IV are cleaner now.": "新选项“游戏自己的标志”：在选择游戏的页面上显示各游戏文件中自带的标志，而不是我们的招牌；III 和 IV 的标志现在更清晰。",
  "The first page of \"Wusel\" is a plain list of buttons before the village now, the same for all games; the village whose houses lead on is still there (Settings, General, \"Start page\")": "“Wusel”的首页现在默认是村庄前的一列简洁按钮，所有游戏都一样；每座房屋通向一处的村庄首页仍可选择（设置、常规、“首页”）",
- "A new version is found within minutes while the menu is open, and at once by opening the page behind the version number": "菜单打开时，几分钟内就会发现新版本；打开版本号后面的页面则会立即检查"
+ "A new version is found within minutes while the menu is open, and at once by opening the page behind the version number": "菜单打开时，几分钟内就会发现新版本；打开版本号后面的页面则会立即检查",
+ "The page \"Which game?\" lies on a picture instead of dark ground. At the first start it no longer offers \"As in the original\": the old menu is in the settings, among all options": "“选择哪款游戏？”页面现在以图片为背景，不再是深色底。首次启动时不再询问“和原版一样”：旧菜单仍可在设置的全部选项中找到",
+ "The window \"Help\" in the menu is in order: how it works, controls and production chains on the left, report, news and Discord on the right, each with a sign and a few words": "菜单中的“帮助”窗口重新整理：左侧是玩法说明、操作和生产链，右侧是反馈、新消息和 Discord，每项都有图标和简短说明"
 }
