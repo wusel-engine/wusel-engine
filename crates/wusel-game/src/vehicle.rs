@@ -1816,6 +1816,7 @@ impl Game {
             Command::SetTradeTarget { id, target } => self.set_trade_target(*id, *target),
             Command::SetTradeOrder { id, good, count } => self.set_trade_order(*id, *good, *count),
             Command::CallBack { id } => self.trade_call_back(*id),
+            Command::SendOff { id } => self.trade_send_off(*id),
             _ => {}
         }
     }

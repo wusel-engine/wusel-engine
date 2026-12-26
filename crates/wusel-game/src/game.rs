@@ -166,6 +166,8 @@ pub enum Command {
     /// Geologists look at a mountain with their signs close together or far apart, whatever the
     /// match has set for all: `room` as in `Tweaks::sign_room`, which must not be 0 for it.
     Probe { player: u8, ids: Vec<Id>, to: Pos, room: u8 },
+    /// Whoever is loaded at a trade building sets out with what he has (`Tweaks::trade_call_back`).
+    SendOff { id: Id },
 }
 
 /// What a player wants of the free people in one part of their land ([`Command::WantHere`]).
@@ -265,7 +267,8 @@ impl Command {
             | Command::UnloadFerry { id }
             | Command::SetTradeTarget { id, .. }
             | Command::SetTradeOrder { id, .. }
-            | Command::CallBack { id } => g.entities.get(id).map(|e| e.owner),
+            | Command::CallBack { id }
+            | Command::SendOff { id } => g.entities.get(id).map(|e| e.owner),
             Command::DarkFly { kopter: id, .. }
             | Command::DarkUnload { kopter: id }
             | Command::DarkShamanCast { shaman: id, .. } => g.entities.get(id).map(|e| e.owner),
@@ -501,7 +504,8 @@ pub struct Tweaks {
     /// What is to leave a market place or port shares all its places, not three for each good, and
     /// goods that nobody fetches there are put beside it when others find no place.
     pub market_room: bool,
-    /// Whoever carries goods from a market place or port to another one can be called back.
+    /// Whoever carries goods from a market place or port to another one can be called back, and
+    /// whoever is still being loaded can be sent off.
     pub trade_call_back: bool,
     /// What a market place or port is to send in a certain number goes there before any workshop
     /// gets of it (not what is sent without end).
@@ -1262,7 +1266,8 @@ impl Game {
             | Command::UnloadFerry { .. }
             | Command::SetTradeTarget { .. }
             | Command::SetTradeOrder { .. }
-            | Command::CallBack { .. } => self.apply_vehicle(cmd),
+            | Command::CallBack { .. }
+            | Command::SendOff { .. } => self.apply_vehicle(cmd),
             Command::DarkTempleOrder { .. }
             | Command::DarkWork { .. }
             | Command::DarkBoard { .. }

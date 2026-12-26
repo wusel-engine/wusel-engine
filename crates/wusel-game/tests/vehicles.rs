@@ -1519,6 +1519,42 @@ fn traders_can_be_called_back() {
     assert!(back[2] >= original[2], "nothing is lost");
 }
 
+/// Whoever waits at a market place for more goods sets out with what he has.
+#[test]
+fn a_waiting_trader_can_be_sent_off() {
+    use wusel_game::trade::{ALWAYS, Courier, leg};
+    let Some(mut g) = game("Map/Campaign/roman01.map") else { return };
+    g.tweaks.trade_call_back = true;
+    let start = g.players[0].start;
+    let a = place_near(&mut g, 1, bt("MARKETPLACE"), start, 40).expect("market A");
+    let ap = g.entities.get(a).unwrap().pos;
+    let b = place_near(&mut g, 1, bt("MARKETPLACE"), ap.offset(24, 16), 40).expect("market B");
+    let board = gd("BOARD");
+    let p = g.free_cell_near(ap.offset(-3, 3)).unwrap();
+    let donkey = g.spawn_settler(1, 60, p);
+    give(&mut g, 1, ap, board, 24);
+    cmd(&mut g, 1, Command::SetTradeTarget { id: a, target: b });
+    cmd(&mut g, 1, Command::SetTradeOrder { id: a, good: board, count: ALWAYS });
+    let on_him = |g: &Game| match g.veh.couriers.get(&donkey) {
+        Some(Courier::Trade { phase, load, .. }) => (*phase, load.iter().map(|x| u32::from(x.1)).sum::<u32>()),
+        _ => (leg::HOME, 0),
+    };
+    run_until(&mut g, 10_000, |g| g.trade_loaded_so_far(a).is_some()).expect("somebody waits there with a part of his load");
+    let (has, room) = g.trade_loaded_so_far(a).unwrap();
+    assert!((1..room).contains(&has) && on_him(&g) == (leg::LOADING, has), "{has} of {room}");
+    // (without the option it does nothing)
+    g.tweaks.trade_call_back = false;
+    g.step(&[(1, Command::SendOff { id: a })]);
+    assert_eq!((on_him(&g).0, g.trade_loaded_so_far(a)), (leg::LOADING, None));
+    g.tweaks.trade_call_back = true;
+    let has = on_him(&g).1;
+    g.step(&[(1, Command::SendOff { id: a })]);
+    let now = on_him(&g);
+    assert!(now.0 == leg::TO_TARGET && now.1 >= has && g.trade_loaded_so_far(a).is_none(), "{now:?} instead of {has}");
+    eprintln!("sent off with {} of {room}", now.1);
+    run_until(&mut g, 10_000, |g| lying(g, b, board) >= now.1).expect("they come there");
+}
+
 /// A market place shall send eight trunks, and a sawmill next to it wants them, too: how many the
 /// market gets in a minute, of eight that lie there.
 fn trunks_for_trade(trade_first: bool, count: u8) -> Option<u32> {

@@ -994,6 +994,31 @@ impl Game {
         }
     }
 
+    /// Who is loaded at trade building `b`, has something already and could set out with it.
+    fn trade_ready(&self, b: Id) -> Option<Trip> {
+        let target = self.trade_target(b);
+        if !self.tweaks.trade_call_back || target == 0 || !self.trade_open(target) || !self.trade_possible(b, target) {
+            return None;
+        }
+        self.trips().into_iter().find(|t| t.from == b && t.leg == leg::LOADING && self.trade_goods_of(t.id).iter().any(|x| x.1 > 0))
+    }
+
+    /// What he has who waits at trade building `b` for more, and how much he can take
+    /// (`Tweaks::trade_call_back`).
+    pub fn trade_loaded_so_far(&self, b: Id) -> Option<(u32, u32)> {
+        let t = self.trade_ready(b)?;
+        Some((self.trade_goods_of(t.id).iter().map(|x| u32::from(x.1)).sum(), self.trade_load_limit(t.by)))
+    }
+
+    /// He does not wait any longer.
+    pub(crate) fn trade_send_off(&mut self, b: Id) {
+        if let Some(t) = self.trade_ready(b) {
+            let to = self.trade_target(b);
+            let to_uid = self.entities.get(to).map_or(0, |e| e.uid);
+            self.start_leg(&Trip { to, to_uid, leg: leg::TO_TARGET, ..t });
+        }
+    }
+
     /// Trade building `b` is stopped (or `gone`): bearers on their way there
     /// turn round.
     fn trade_closed(&mut self, b: Id, gone: bool) {
