@@ -10,6 +10,7 @@
 //!
 //! Adding a computer player: see [`ai`].
 
+pub mod agreed;
 pub mod adopted;
 pub mod again;
 pub mod ai;
@@ -17,6 +18,7 @@ pub mod cheats;
 pub mod chronicle;
 pub mod copies;
 pub mod crew;
+pub mod duel;
 pub mod files;
 pub mod folders;
 pub mod guise;
@@ -30,15 +32,16 @@ pub mod options;
 pub mod plans;
 pub mod race;
 pub mod repeat;
-pub mod agreed;
-pub mod save_layout;
 pub mod same_tribes;
+pub mod sandbox;
+pub mod save_layout;
 pub mod script;
 pub mod setup;
 pub mod signals;
 pub mod spot;
 pub mod starts;
 pub mod stats;
+pub mod until;
 pub mod words;
 
 use ai::{Cheat, Computer, Temper};

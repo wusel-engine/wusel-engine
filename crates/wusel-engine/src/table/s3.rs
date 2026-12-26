@@ -227,6 +227,7 @@ impl Screen {
             }
             s3::Out::Settings => Out::Settings,
             s3::Out::Chains { seat, player, house, area, beside } => Out::Chains { seat, player: player + 1, house, area, beside },
+            s3::Out::TryThings => Out::TryThings,
             s3::Out::Covered { seat, done } => Out::Covered(seat, done),
             s3::Out::Help(asked) => Out::Help(asked),
             s3::Out::SwitchLook => Out::SwitchLook,
@@ -287,6 +288,10 @@ impl Table for Screen {
 
     fn covered(&self, seat: usize) -> u32 {
         self.table.covered(seat)
+    }
+
+    fn pointer(&self, seat: usize) -> Option<(f32, f32)> {
+        self.table.pointer(seat)
     }
 
     fn touched(&self, seat: usize) -> bool {
@@ -491,9 +496,9 @@ impl Table for Screen {
         (client.numbers, client.live_map) = (pulse.lines(), on("live_map"));
     }
 
-    fn mode(&mut self, Mode { paused, speed, reached, ahead, network, chat, watches }: Mode) {
+    fn mode(&mut self, Mode { paused, speed, reached, ahead, network, chat, watches, tries }: Mode) {
         let told = (speed != 1.0 && ahead.is_none() && !watches).then_some((speed, reached));
-        self.table.mode(s3::Mode { paused, speed, network, chat, told });
+        self.table.mode(s3::Mode { paused, speed, network, chat, told, tries });
         (self.paused, self.watches) = (paused, watches);
         self.tell_world();
     }
