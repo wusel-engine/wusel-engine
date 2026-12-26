@@ -5056,6 +5056,7 @@ dependencies = [
  "wusel-formats-wl",
  "wusel-game",
  "wusel-layout",
+ "wusel-lua",
  "wusel-map",
  "wusel-mapgen",
  "wusel-mapkeys",
