@@ -56,7 +56,8 @@ fn with_marks(kept: &RefCell<Vec<(Arc<Picture>, Vec<Mark>, Arc<Picture>)>>, imag
     let with = Arc::new(with);
     if !Mark::is_moving(&marks) {
         kept.retain(|k| !Arc::ptr_eq(&k.0, &image));
-        kept.drain(..(kept.len() + 1).saturating_sub(DRAWN_ON));
+        let many = (kept.len() + 1).saturating_sub(DRAWN_ON);
+        kept.drain(..many);
         kept.push((image, marks, with.clone()));
     }
     with
