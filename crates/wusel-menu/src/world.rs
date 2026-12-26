@@ -1715,7 +1715,7 @@ pub enum Picture {
     Honour(String),
     /// The name of a game as it writes it itself: `s2`.
     Game(String),
-    /// Our own sign for it ([`crate::choice::sign`]); `false`: the game is not here.
+    /// Our own sign for it ([`crate::choice::drawing`]); `false`: the game is not here.
     Sign(String, bool),
     /// What was seen in the match: the number in [`Lookup::seen`]. The client brings these along.
     Seen(usize),
