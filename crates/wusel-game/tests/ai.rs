@@ -643,21 +643,85 @@ fn growing_takes_nothing_from_a_town() {
     assert!(still > 60 && grown * 20 >= still * 19, "houses: {still} without, {grown} with growth");
 }
 
+/// Whoever hurts a sturdy computer player is attacked at once, also by a peaceful one if he goes on
+/// and on; not without the option, not in peace, and not by one that plays as the original's.
+#[test]
+fn who_provokes_a_computer_player_is_attacked() {
+    #[derive(Clone, Copy, PartialEq)]
+    enum Who {
+        Usual,
+        Peaceful,
+        Classic,
+        Patient,
+    }
+    // minutes until its first attack
+    let begins = |who: Who, hits: u32| -> Option<Option<u32>> {
+        let mut g = game(RUSH)?;
+        (g.tweaks.make_way, g.tweaks.sturdy_computers, g.tweaks.never_provoked) = (true, true, who == Who::Patient);
+        if who == Who::Peaceful {
+            g.set_ai_temper(1, false);
+        }
+        g.set_ai_classic(1, who == Who::Classic);
+        arm(&mut g, 1, 30);
+        g.set_ai(1, 2);
+        g.step(&[]);
+        let soldiers: Vec<_> = g.entities.iter().filter(|e| e.alive && e.owner == 1 && matches!(&e.kind, Kind::Settler(s) if s.stype == 29)).map(|e| e.id).collect();
+        (0..hits as usize).for_each(|k| g.decrease(soldiers[k % soldiers.len()], 1, 2));
+        let attacks = |g: &Game| g.ai.players[0].mil.as_ref().is_some_and(|m| m.attacks > 0);
+        Some((0..15 * 840).find(|_| {
+            g.step(&[]);
+            attacks(&g)
+        }).map(|t| t / 840))
+    };
+    let Some(usual) = begins(Who::Usual, 60) else { return };
+    let all: Vec<_> = std::thread::scope(|s| {
+        let others = [(Who::Usual, 5), (Who::Peaceful, 60), (Who::Peaceful, 300), (Who::Classic, 300), (Who::Patient, 300)];
+        let others: Vec<_> = others.into_iter().map(|(who, hits)| s.spawn(move || begins(who, hits).unwrap())).collect();
+        others.into_iter().map(|t| t.join().unwrap()).collect()
+    });
+    eprintln!("first attack after {usual:?} minutes; {all:?}");
+    assert!(usual.is_some() && all[2].is_some(), "nobody fights back");
+    assert_eq!([all[0], all[1], all[3], all[4]], [None; 4]);
+}
+
+/// Fields of a player that do not touch most of the land.
+fn lone_fields(g: &Game, p: u8) -> usize {
+    let mut seen = vec![false; g.world.cells()];
+    let mut parts = Vec::new();
+    for i in 0..g.world.cells() {
+        let (mut todo, mut n) = (vec![i], 0);
+        while let Some(i) = todo.pop() {
+            if g.world.owner[i] != p || std::mem::replace(&mut seen[i], true) {
+                continue;
+            }
+            n += 1;
+            let at = g.world.pos(i);
+            todo.extend(wusel_game::grid::DIRS.iter().map(|d| at.offset(d.0, d.1)).filter(|c| g.world.inside(*c)).map(|c| g.world.idx(c)));
+        }
+        parts.push(n);
+    }
+    parts.iter().sum::<usize>() - parts.iter().max().unwrap_or(&0)
+}
+
 /// The pioneers of a hard one go to nobody's land together, never more of them than it has
-/// carriers for.
+/// carriers for, and what they take is one with its land.
 #[test]
 fn pioneers_go_out_in_groups() {
     use wusel_game::specialists::PIONEER;
     let Some(mut g) = game(RUSH) else { return };
     (g.tweaks.make_way, g.tweaks.sturdy_computers) = (true, true);
     g.step(&[(0, Command::SetAi { player: 1, level: 3 })]);
-    let mut together = 0;
+    let (mut together, mut after) = (0, 0);
     for _ in 0..50 * 6 {
         (0..10_000 / 71).for_each(|_| g.step(&[]));
         let at: Vec<Pos> = g.entities.iter().filter(|e| e.alive && e.owner == 1 && matches!(&e.kind, Kind::Settler(s) if s.stype == PIONEER)).map(|e| e.pos).collect();
         assert!(at.len() <= 21, "{} pioneers", at.len());
         together = together.max(at.iter().map(|a| at.iter().filter(|b| a.dist(**b) < 24).count()).max().unwrap_or(0));
-        if together >= 4 {
+        after += i32::from(together >= 4);
+        if after > 60 {
+            let (alone, all) = (lone_fields(&g, 1), land(&g, 1));
+            eprintln!("{alone} fields of {all} alone");
+            assert!(alone * 50 <= all, "{alone} fields of {all} alone");
             return;
         }
     }
@@ -694,7 +758,7 @@ fn empty_houses_are_renewed() {
     assert_eq!((sturdy, renewed(false)), (true, Some(false)));
 }
 
-/// A hard one tears down small towers whose land others hold as well, away from everybody else, and
+/// A computer player tears down small towers whose land others hold as well, away from everybody else, and
 /// loses no land by it.
 #[test]
 fn towers_nobody_needs_are_torn_down() {

@@ -1255,12 +1255,15 @@ impl MilAi {
         match self.attack.state {
             0 => {
                 let mode = pa.var(var::ATTACK_MODE);
-                if mode <= 0 {
+                let presses = Self::presses(g, pa) && mode > 0;
+                let waits = mode <= 0 || now <= pa.waits(g) && !presses;
+                // (somebody who has gone too far is attacked all the same, and nobody else)
+                let provoked = pa.provoked_by(g);
+                if now <= self.attack.next_check || waits && provoked.is_none() {
                     return (0, 0);
                 }
-                let presses = Self::presses(g, pa);
-                if now <= self.attack.next_check || now <= pa.var(var::ATTACK_DELAY) as u32 * 840 && !presses {
-                    return (0, 0);
+                if waits {
+                    self.attack.against = provoked.unwrap_or(0);
                 }
                 // in peace they gather their army and set out when it is nearly over (with an axis
                 // they may not go near the enemy before)
@@ -1268,7 +1271,7 @@ impl MilAi {
                 if g.peace_left() > early {
                     return (0, 0);
                 }
-                if presses {
+                if presses || provoked.is_some() {
                     self.attack.chance = self.attack.chance.max(pct(PRESSES));
                 }
                 let r1 = g.rng.next();
@@ -1277,7 +1280,7 @@ impl MilAi {
                     let raids = pa.skill_if_sturdy(g).raids - 20 + pa.var(var::ATTACK_CHANCE_PARTIAL);
                     // (what they have saved up in peace goes all at once)
                     let partial = r2 < pct(raids.clamp(1, 100) as u32) && !presses;
-                    if (partial || mode > 1) && self.find_target(g, player, pa, partial) {
+                    if (partial || mode > 1 || waits) && self.find_target(g, player, pa, partial) {
                         let limit = if partial { 1 } else { 0 };
                         if self.send_squads(g, player, pa, limit, self.attack.target, false) {
                             self.attack.state = 1;
@@ -1285,6 +1288,9 @@ impl MilAi {
                             return (0, 0);
                         }
                     }
+                }
+                if waits {
+                    self.attack.against = 0;
                 }
                 if self.attack.chance < pct(16) {
                     self.attack.chance += pct(2);

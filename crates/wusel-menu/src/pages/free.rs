@@ -769,7 +769,7 @@ impl Menu {
         let about = known.as_ref().map(|a| a.about());
         let name = about.map_or_else(|| c.name.clone(), |a| self.ai_title(a));
         let level = match about {
-            Some(a) if a.levels.len() < 2 => None,
+            Some(a) if a.levels.len() < 2 && a.id != ai::S4_CLASSIC => None,
             Some(a) => a.levels.get(usize::from(c.level).saturating_sub(1)).map(|l| self.level_name(l)),
             None => Some(c.level.to_string()),
         };

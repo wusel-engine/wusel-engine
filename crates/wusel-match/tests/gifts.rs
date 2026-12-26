@@ -191,6 +191,22 @@ fn the_original_one_too() {
     assert_eq!(m.computer(2), Some(Computer::new(ai::S4_OWN, 1)));
 }
 
+/// The one that plays as the original's did is a line of its own, and stays it in a savegame.
+#[test]
+fn the_classic_one() {
+    let old = Computer::new(ai::S4_CLASSIC, 1);
+    assert_eq!((old.level_by_rules(), old.cheats.clone(), old.is_possible()), (Some(2), Computer::new(ai::S4_OWN, 2).cheats, true));
+    assert_eq!([Computer::like(ai::S4_OWN, &old).level, Computer::like(ai::S4_CLASSIC, &Computer::new(ai::S4_OWN, 3)).level], [2, 1]);
+    let Some((mut m, book)) = s4() else { return };
+    m.set_computer(2, Some(old.clone()));
+    let mut again = Match::from_bytes(&m.to_bytes(), &book).unwrap();
+    assert_eq!((again.computer(2), again.guest_computer(2)), (Some(old), None));
+    let classic = |m: &Match| m.s4().unwrap().ai.players[1].classic;
+    assert!(classic(&again));
+    again.step(&[(0, Order::Computer { player: 2, computer: Some(Computer::new(ai::S4_OWN, 3)) })]);
+    assert_eq!((again.computer(2), classic(&again)), (Some(Computer::new(ai::S4_OWN, 3)), false));
+}
+
 /// With "starts with more" it has goods, people and soldiers from the first moment on, by its
 /// level, and only once; without it, at any level, what everybody has.
 #[test]

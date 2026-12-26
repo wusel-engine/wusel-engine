@@ -299,7 +299,7 @@ fn sign(s: Sign, px: u32) -> Image {
             c.fill(&disc(8.0, 5.0, 3.2), ink);
             c.fill(&square(2.5, 9.2, 11.0, 5.3, 2.6), ink);
         }
-        Sign::Computer => {
+        Sign::Computer | Sign::Classic => {
             c.outline(&square(1.5, 2.5, 13.0, 8.6, 1.2), 1.5 * k, ink);
             line(&mut c, &[(8.0, 11.0), (8.0, 13.6)], 1.8);
             line(&mut c, &[(5.0, 13.8), (11.0, 13.8)], 1.6);

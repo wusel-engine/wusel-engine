@@ -22,8 +22,6 @@ skill! {
     short_towers: 1,
     /// Foresters for a hundred woodcutters.
     foresters: 100,
-    /// It tears down towers that stand far inside its land.
-    tears_down: 0,
     /// How big its economy becomes, in percent of a big one (`growth.rs`).
     economy: 60,
     /// How early it wants mines, weapons and gold: percent of the time that has gone by.
@@ -72,7 +70,6 @@ const LEVELS: [Skill; 3] = [
         pioneers: 20,
         geologists: 5,
         short_towers: 2,
-        tears_down: 1,
         economy: 100,
         gold: 200,
         first_gold: 30,

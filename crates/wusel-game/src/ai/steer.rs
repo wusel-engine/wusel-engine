@@ -169,7 +169,7 @@ impl PlayerAi {
     /// up a building for the goods in it, looks for land all around. The original's computer
     /// players then stand still for the rest of the match.
     pub(super) fn sturdy(&self, g: &Game) -> bool {
-        self.steer.is_some() || g.tweaks.sturdy_computers
+        self.steer.is_some() || g.tweaks.sturdy_computers && !self.classic
     }
 
     /// A lever's value, `None` without steering.

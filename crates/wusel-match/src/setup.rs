@@ -1809,6 +1809,8 @@ impl Setup {
         game.tweaks = options::s4(&self.options);
         if self.campaign {
             game.tweaks.agreed = Default::default();
+            // (a mission is made for the towers it begins with, and its script says who attacks)
+            (game.tweaks.keeps_towers, game.tweaks.never_provoked) = (true, true);
         }
         // (missions are as they are, and Settlers IV by itself has all it needs)
         let stone_mine = game.tweaks.stone_mine && !self.campaign && others.contains(&GameId::S3);

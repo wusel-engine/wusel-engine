@@ -428,6 +428,12 @@ pub struct Tweaks {
     /// Computer players that are stuck do something about it (`PlayerAi::sturdy`). (The
     /// original's then stand still for the rest of the match.)
     pub sturdy_computers: bool,
+    /// What such computer players leave alone, on whose maps or by whose wish: towers nobody needs
+    /// any more stay, nobody is sent out to take land without towers, and whoever hurts them is no
+    /// enemy before the time of the first attack.
+    pub keeps_towers: bool,
+    pub no_pioneers: bool,
+    pub never_provoked: bool,
     /// Archers and other shooters run away from an enemy who came too close. (The original's
     /// always run to the left, wherever he stands.)
     pub archers_retreat: bool,

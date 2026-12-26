@@ -1740,7 +1740,7 @@ impl EcoAi {
             self.want_buildings(g, player, pa);
             self.clear_wood(g, player, pa);
             let skill = pa.skill();
-            if skill.tears_down > 0 {
+            if !g.tweaks.keeps_towers {
                 self.tear_down(g, player, pa);
             }
             if skill.pioneers > 0 {

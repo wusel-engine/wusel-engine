@@ -160,6 +160,8 @@ pub enum Sign {
     Easy,
     Fair,
     Hard,
+    /// A computer player of old: grey.
+    Classic,
     /// Help.
     Ask,
     Heart,
@@ -181,6 +183,7 @@ impl Sign {
             Sign::Easy => Some([246, 206, 52]),
             Sign::Fair => Some([240, 138, 32]),
             Sign::Hard => Some([214, 44, 36]),
+            Sign::Classic => Some([158, 154, 148]),
             Sign::Ready => Some([104, 204, 72]),
             Sign::Unready => Some([232, 78, 60]),
             _ => None,
@@ -189,7 +192,7 @@ impl Sign {
 }
 
 /// With their names in a skin (`sign.check`).
-pub const SIGNS: [(Sign, &str); 61] = [
+pub const SIGNS: [(Sign, &str); 62] = [
     (Sign::Ready, "ready"),
     (Sign::Unready, "unready"),
     (Sign::Trial, "trial"),
@@ -201,6 +204,7 @@ pub const SIGNS: [(Sign, &str); 61] = [
     (Sign::Easy, "easy"),
     (Sign::Fair, "fair"),
     (Sign::Hard, "hard"),
+    (Sign::Classic, "classic"),
     (Sign::Wait, "wait"),
     (Sign::Moon, "moon"),
     (Sign::Left, "left"),

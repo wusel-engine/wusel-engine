@@ -12,7 +12,7 @@ pub fn name(c: &Computer) -> String {
     let about = known.as_ref().map(|a| a.about());
     let name = about.map_or_else(|| c.name.clone(), title);
     let of_level = match about {
-        Some(a) if a.levels.len() == 1 => None,
+        Some(a) if a.levels.len() == 1 && a.id != ai::S4_CLASSIC => None,
         Some(a) => a.levels.get(usize::from(c.level).saturating_sub(1)).map(|l| level(l)),
         None => Some(c.level.to_string()),
     };
@@ -33,6 +33,7 @@ pub fn level(name: &str) -> String {
         "normal" => tr!("ai-level-normal"),
         "hard" => tr!("ai-level-hard"),
         "very hard" => tr!("ai-level-very-hard"),
+        "classic" => tr!("ai-level-classic"),
         own => own.to_owned(),
     }
 }

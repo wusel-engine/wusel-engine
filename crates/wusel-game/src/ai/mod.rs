@@ -10,6 +10,7 @@
 //! * `eco.rs`: economic AI: schedule, managers, planner, sites.
 //! * `dark.rs`: the economy of the Dark Tribe.
 //! * `steer.rs`: orders to a computer player from outside.
+//! * `grudge.rs`: who has done something to it.
 //! * `mil.rs`: military AI: evaluations, squads, recruitment, attack,
 //!   priests.
 //! * `tribe.rs`: the Dark Tribe of campaign maps, in place of both.
@@ -17,6 +18,7 @@
 pub mod dark;
 mod desk;
 pub mod eco;
+pub(crate) mod grudge;
 mod growth;
 mod homes;
 mod land;
@@ -115,6 +117,11 @@ pub struct PlayerAi {
     pub seen: Vec<bool>,
     /// Economy of the Dark Tribe, instead of `eco`.
     pub dark: Option<dark::DarkAi>,
+    /// It plays as the original's did, whatever is agreed on for the others.
+    pub classic: bool,
+    /// What it holds against whom, by player (`grudge.rs`), and how much it puts up with (0: as usual).
+    pub wrongs: Vec<(u8, u16)>,
+    pub patience: u16,
 }
 
 impl PlayerAi {
@@ -354,6 +361,7 @@ impl Game {
             p.tribe = None;
             p.steer = None;
             p.seen = Vec::new();
+            p.wrongs = Vec::new();
             return;
         }
         let was = self.ai.players[i].level;
@@ -382,6 +390,17 @@ impl Game {
         }
     }
 
+    /// The computer player of a place plays as the original's did, or does not. Before it begins.
+    pub fn set_ai_classic(&mut self, player: u8, classic: bool) {
+        let n = self.players.len();
+        if self.ai.players.len() < n {
+            self.ai.players.resize_with(n, PlayerAi::new);
+        }
+        if let Some(p) = usize::from(player).checked_sub(1).and_then(|i| self.ai.players.get_mut(i)) {
+            p.classic = classic;
+        }
+    }
+
     /// The computer player never sends its army out, or sends it early and against almost anybody.
     /// Once, when the match begins; it is kept in the variables that the maps' scripts know.
     pub fn set_ai_temper(&mut self, player: u8, aggressive: bool) {
@@ -395,12 +414,13 @@ impl Game {
         if p.vars.len() != var::COUNT {
             p.vars = VARS.iter().map(|v| v.3).collect();
         }
+        p.patience = if aggressive { grudge::SOON } else { grudge::LATE };
         if !aggressive {
             p.vars[var::ATTACK_MODE] = [0; 3];
             return;
         }
         for (k, percent) in [
-            (var::ATTACK_DELAY, 40),
+            (var::ATTACK_DELAY, grudge::EAGER),
             (var::ATTACK_THRESHOLD_PARTIAL, 65),
             (var::ATTACK_THRESHOLD_TOTAL, 65),
             (var::DT_ATTACK_CHECK_DELAY, 50),
@@ -503,6 +523,7 @@ impl Game {
         }
         self.ai_resmap_slice();
         // player evaluation: one player every 15 ticks, more at once if there are more than eight
+        self.ai_forgets();
         if self.tick >= self.ai.eval_next {
             self.ai.eval_next = self.tick + 15;
             let n = self.players.len() as u8;

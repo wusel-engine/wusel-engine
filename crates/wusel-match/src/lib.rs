@@ -877,7 +877,7 @@ impl Match {
         self.guest_computer(player).cloned().or_else(|| match self.s4() {
             Some(g) if g.ai_level(player) > 0 => {
                 let level = g.ai_level(player);
-                let chosen = self.seat(player).filter(|c| c.level == level).cloned();
+                let chosen = self.seat(player).filter(|c| c.level_by_rules() == Some(level)).cloned();
                 Some(chosen.unwrap_or_else(|| Computer::new(ai::S4_OWN, level)))
             }
             _ => None,
@@ -892,7 +892,7 @@ impl Match {
     /// The computer player on a seat if it is not part of the rules, but
     /// somebody has to run it (see [`ai::Crew`]).
     pub fn guest_computer(&self, player: u8) -> Option<&Computer> {
-        self.seat(player).filter(|c| c.ai != ai::S4_OWN)
+        self.seat(player).filter(|c| c.level_by_rules().is_none())
     }
 
     /// What was chosen for a seat, if it is more than the rules know themselves.
@@ -913,12 +913,14 @@ impl Match {
     /// Let a computer player have a seat, or give it to people (`None`),
     /// before the match runs. Afterwards it takes an [`Order::Computer`].
     pub fn set_computer(&mut self, player: u8, computer: Option<Computer>) {
-        let own = computer.as_ref().filter(|c| c.ai == ai::S4_OWN).map(|c| c.level);
+        let own = computer.as_ref().and_then(Computer::level_by_rules);
+        let classic = computer.as_ref().is_some_and(|c| c.ai == ai::S4_CLASSIC);
         if let Some(g) = self.s4_mut().filter(|g| !g.is_guest(player)) {
+            g.set_ai_classic(player, classic);
             g.set_ai(player, own.unwrap_or(0));
         }
         // (the rules know their own by its level; only the match knows about gifts)
-        self.set_guest_computer(player, computer.filter(|c| own.is_none() || !c.gifts.is_empty() || c.head().is_some()));
+        self.set_guest_computer(player, computer.filter(|c| own.is_none() || classic || !c.gifts.is_empty() || c.head().is_some()));
     }
 
     /// The third level of the campaigns of Settlers IV: a mission's computer players are hard ones
@@ -1265,7 +1267,7 @@ fn s4_orders(computers: &[Option<Computer>], orders: &[(u8, Order)]) -> Vec<(u8,
 /// steer the one of the rules depends on the cheats that its seat shows to everybody, not on
 /// what its host says.
 fn allowed(computers: &[Option<Computer>], c: &S4Command) -> Option<S4Command> {
-    let seat = |player: u8| computers.get(usize::from(player).checked_sub(1)?)?.as_ref().filter(|c| c.ai != ai::S4_OWN);
+    let seat = |player: u8| computers.get(usize::from(player).checked_sub(1)?)?.as_ref().filter(|c| c.level_by_rules().is_none());
     let mut c = c.clone();
     match &mut c {
         S4Command::SteerAi { player, steer, .. } => {
