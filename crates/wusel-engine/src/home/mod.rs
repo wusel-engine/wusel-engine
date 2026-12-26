@@ -7,6 +7,7 @@
 
 mod act;
 pub(crate) mod after;
+mod arena;
 pub(crate) mod aside;
 pub mod bench;
 mod briefing;
@@ -211,8 +212,12 @@ pub struct Home {
     opening: Option<Receiver<Result<Opened, String>>>,
     reading: Vec<Receiver<Read>>,
     kitchen: chains::Kitchen,
+    /// Two armies that somebody wants to know about.
+    arena: arena::Arena,
     /// The match begins in so many frames.
     starting: Option<(u8, Box<Setup>)>,
+    /// As one in which somebody tries things.
+    simulating: bool,
     /// First everybody chooses where he begins; that land being made, and that
     /// the match in `starting` is through with it.
     choosing: Option<Box<choosing::Choosing>>,
@@ -558,6 +563,8 @@ impl Home {
             reading: Vec::new(),
             kitchen: Default::default(),
             starting: None,
+            simulating: false,
+            arena: Default::default(),
             choosing: None,
             preparing: None,
             settled: false,
@@ -948,7 +955,7 @@ impl Home {
             Some(_) if self.shell.is_there() => self.framed.as_ref().map_or(self.clock, |f| f.next),
             _ => f64::INFINITY,
         };
-        self.ui.due().min(self.lively.min(framed) - self.clock).max(0.0)
+        self.ui.due().min(self.lively.min(framed).min(self.arena.due()) - self.clock).max(0.0)
     }
 
     /// Seconds that may pass before somebody looks at the controllers again, and what has come from
@@ -1099,6 +1106,7 @@ impl Home {
             let land = land.map(|spots| Land { spots: Arc::new(spots), picture });
             self.menu.land(&mut self.ui, land);
         }
+        changed |= self.look_arena();
         self.look_drafts();
         self.look_dropped();
         self.look_release();
@@ -1278,7 +1286,10 @@ impl Home {
     }
 
     /// Give the match to the client.
-    fn begin(&mut self, session: Session, texture_set: u32) {
+    fn begin(&mut self, mut session: Session, texture_set: u32) {
+        if std::mem::take(&mut self.simulating) {
+            session.try_things(true);
+        }
         let machine = self.menu.world.machine;
         let setup = self.menu.world.setup.clone();
         // (a guest may still have a map of their own from before; it stays here for another try,

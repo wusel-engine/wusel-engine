@@ -8,6 +8,7 @@ use super::*;
 use crate::buildings::military::share_that_comes;
 use crate::buildings::usual::approaches;
 use crate::data::{Good, HIT_POINTS, Job, MILITARY_SCALE};
+use crate::fights::Champion;
 use crate::figures::Role;
 use crate::figures::worker::WorkState;
 use crate::nature::{Crop, FieldState};
@@ -208,8 +209,33 @@ fn blows_hit_by_rank() {
     war.station(tower, 1, 4);
     let [private, general] = [0, 1].map(|i| Some(war.state.military(tower).troops[i]));
     for (striker, other, expected) in [(private, private, 303), (general, private, 476), (private, general, 168)] {
+        let [striker, other] = [striker, other].map(|f| war.state.skill(f));
         let hits = (0..20_000).filter(|_| war.state.hits(striker, other)).count() / 20;
         assert!(hits.abs_diff(expected) < 25, "{hits} of 1000 instead of {expected}");
+    }
+}
+
+/// Fights beside the map end as those on it: equal ones as often either way, a general nearly always
+/// against a private.
+#[test]
+fn champions_fight_like_soldiers() {
+    let mut war = world(24, 16, 2);
+    for original in [false, true] {
+        if original {
+            as_original(&mut war.state);
+        }
+        let mut wins = |ranks: [usize; 2]| {
+            let men = [0, 1].map(|i| Champion {
+                player: i as u8,
+                rank: ranks[i],
+                hit_points: war.state.hit_points_of(i as u8, ranks[i]),
+                morale: 100,
+            });
+            (0..2000).filter(|_| war.state.try_fight(men).0 == 0).count()
+        };
+        assert!(wins([2, 2]).abs_diff(1000) < 100);
+        assert!(wins([4, 0]) > 1700);
+        assert!(wins([0, 4]) < 300);
     }
 }
 

@@ -1073,6 +1073,7 @@ impl Table {
             Action::AskToLeave => self.out.push(Out::AskToLeave),
             Action::SwitchLook => self.out.push(Out::SwitchLook),
             Action::AllSettings => self.out.push(Out::Settings),
+            Action::TryThings => self.out.push(Out::TryThings),
             Action::Report => {
                 let area = [place.area.x, place.area.y, place.area.w, place.area.h];
                 self.out.push(Out::Report { player: me, area });

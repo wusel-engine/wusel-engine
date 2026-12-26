@@ -6,9 +6,9 @@
 
 use super::desk::{Answer, Desk, fields, object, player};
 use super::head;
-use super::objects::{Unit, class};
+use super::objects::{Made, Unit, Why, class};
 use super::state::{Area, Clock, Goal, GoalState, Handle, Handler, Kind, Purpose, Question, Raid, Score, Setting, Target, Timer, Wait};
-use super::words;
+use super::words::{self, What};
 use std::collections::HashMap;
 use std::sync::LazyLock;
 use wusel_lua::{Args, Error, Lua, Result, Value};
@@ -30,7 +30,7 @@ pub enum Of {
     Clock,
     Goal,
     Score,
-    /// What `on`, `every`, `after` and `start` answer with.
+    /// What `on`, `every`, `after`, `start` and `rule` answer with.
     Job,
 }
 
@@ -43,8 +43,8 @@ impl Of {
             class::LIST => Of::List,
             class::PLACE => Of::Place,
             class::AREA => Of::Area,
-            class::HOUSE4 | class::HOUSE3 | class::TOWER => Of::Building,
-            class::UNIT4 | class::UNIT3 => Of::Unit,
+            class::HOUSE4 | class::HOUSE3 | class::HOUSE2 | class::HOUSE_WL | class::TOWER => Of::Building,
+            class::UNIT4 | class::UNIT3 | class::UNIT2 | class::UNIT_WL => Of::Unit,
             class::CLOCK => Of::Clock,
             class::GOAL => Of::Goal,
             class::SCORE => Of::Score,
@@ -103,6 +103,7 @@ pub(super) enum Run {
 const IN_GOAL: &[&str] = &["text", "count", "of", "players", "hidden"];
 const IN_CLOCK: &[&str] = &["text", "seconds", "paused", "players"];
 const IN_SCORE: &[&str] = &["text", "count", "hidden"];
+const IN_RULE: &[&str] = &["name", "on", "when", "does", "pause", "times"];
 const IN_QUESTION: &[&str] = &["text", "who", "answers", "seconds", "otherwise"];
 
 pub struct Row {
@@ -128,6 +129,7 @@ impl Row {
             (Of::Global, "goal") => IN_GOAL,
             (Of::Global, "clock") => IN_CLOCK,
             (Of::Global, "score") => IN_SCORE,
+            (Of::Global, "rule") => IN_RULE,
             (Of::Global, "map") => head::known(Kind::Map),
             (Of::Global, "mode") => head::known(Kind::Mode),
             (Of::Global, "text") => &["en", "de", "es", "fr", "ru"],
@@ -227,6 +229,7 @@ rows! {
             let n = d.start(lua, function, Purpose::Free, Wait::Ready(None))?;
             Ok(vec![object((class::JOB, n.into()))])
         });
+        "rule" ("{ when = …, does = … }") Other "When all in `when` is true, all in `does` happens. It looks once a second, or with `on` when that event happens, rests for `pause` minutes (1 if nothing is said) and does it at most `times` times." "rule{ when = { { \"soldiers\", player(1), \"<\", 10 } }, does = { { \"give\", player(1), \"swordsman\", 5 } }, pause = 10, times = 3 }" There;
         "text" ("{ en = …, de = … }") Other "A text in several languages; everybody sees their own. Called with braces it fills the gaps." "local hello = text{ en = \"Welcome, {who}!\" }  player(1):say(hello{ who = player(1) })" Do(|d, lua, _, a| {
             let t = a.table(0)?;
             d.say_of(lua, a.get(0))?;
@@ -283,15 +286,15 @@ rows! {
     }
     Player {
         "number" ("") Number "From 1." "print(player(1).number)" Read(|_, _, h| Ok((h.1 as i64).into()));
-        "tribe" ("") Other "\"roman\", \"viking\", \"mayan\", \"trojan\", \"dark\", \"egyptian\", \"asian\", \"amazon\" and so on." "print(player(1).tribe)" Read(|d, _, h| Ok(d.m.tribe_word(h.1 as u8).into()));
+        "tribe" ("") Other "\"roman\", \"viking\", \"mayan\", \"trojan\", \"dark\", \"egyptian\", \"asian\", \"amazon\", \"nubian\", \"japanese\", \"barbarians\" and so on." "print(player(1).tribe)" Read(|d, _, h| Ok(d.m.tribe_word(h.1 as u8).into()));
         "game" ("") Other "The game whose rules the player plays by, like \"s4\"." "print(player(1).game)" Read(|d, _, h| Ok(game_word(d.m.game_of(h.1 as u8)).into()));
         "team" ("") Other "The player's team at the beginning." "player(1).team:say(\"Hello!\")" Read(|d, _, h| {
             let n = d.shared.teams.iter().position(|t| t.contains(&(h.1 as u8)));
             Ok(n.map_or(Value::Nil, |n| object((class::TEAM, n as u64))))
         });
         "alive" ("") Truth "Whether the player is still in it." "print(player(1).alive)" Read(|d, _, h| Ok(d.is_in(h.1 as u8).into()));
-        "start" ("") Other "The place where the player began." "player(1):look(player(1).start)" Read(|d, _, h| Ok(d.m.start_of(h.1 as u8).map_or(Value::Nil, super::desk::place)));
-        "count" ("what, area?") Number "How many the player has: goods in stock, finished buildings, people, or points of land with \"land\"." "print(player(1):count(\"board\"))" Do(|d, lua, me, a| {
+        "start" ("") Other "The place where the player began. In The Settlers I there is none until the castle stands." "player(1):look(player(1).start)" Read(|d, _, h| Ok(d.m.start_of(h.1 as u8).map_or(Value::Nil, super::desk::place)));
+        "count" ("what, area?") Number "How many the player has: goods in stock, finished buildings, people, or points of land with \"land\", \"trees\" and \"rocks\" on it." "print(player(1):count(\"board\"))" Do(|d, lua, me, a| {
             let (p, what) = (one(me), d.what(lua, a.get(0))?);
             let area = d.area_or_all(lua, a.get(1))?;
             Ok(vec![d.count(lua, p, &what, area).into()])
@@ -324,7 +327,7 @@ rows! {
             let took = d.m.take(p, &what, most);
             d.answer(p, "take", took.map(|n| i64::from(n).into()))
         });
-        "create" ("whom, how many?, where?, { level = … }?") List "New people, ships or machines. Answers a list that takes orders." "player(1):create(\"swordsman\", 10, player(1).start, { level = 2 })" Do(create);
+        "create" ("whom, how many?, where?, { level = … }?") List "New people, ships or machines. Answers a list that takes orders. In The Settlers II nobody commands people: the list is empty, and they wait in a storehouse." "player(1):create(\"swordsman\", 10, player(1).start, { level = 2 })" Do(create);
         "build" ("what, where, { site = true }?") Other "A finished building, or a building site, as near as there is room. Answers it." "player(1):build(\"tower\", player(1).start)" Do(|d, lua, me, a| {
             let (p, what) = (one(me), d.single(lua, a.get(0))?);
             if !what.has_houses() {
@@ -340,7 +343,7 @@ rows! {
         });
         "forbid" ("what") Nothing "The player may not build or have it from now on. What is there stays." "players:forbid(\"soldiers\")" Do(|d, lua, me, a| forbid(d, lua, me, a, true));
         "allow" ("what") Nothing "Takes a `forbid` back." "players:allow(\"bowman\")" Do(|d, lua, me, a| forbid(d, lua, me, a, false));
-        "peace" ("with whom, on?") Nothing "A treaty between players, where there are treaties (Settlers III)." "player(1):peace(player(2))" Do(|d, lua, me, a| {
+        "peace" ("with whom, on?") Nothing "A treaty between players, where there are treaties (Settlers II and III)." "player(1):peace(player(2))" Do(|d, lua, me, a| {
             let (p, on) = (one(me), a.0.len() < 2 || a.get(1).truthy());
             for other in d.players_of(lua, a.get(0))? {
                 if other != p
@@ -369,6 +372,12 @@ rows! {
         "look" ("where") Nothing "Moves the player's view." "player(1):look(player(1).start)" Do(|d, lua, me, a| {
             if let Some(at) = d.at(lua, a.get(0))? {
                 d.look(one(me), at);
+            }
+            Ok(vec![])
+        });
+        "point" ("where") Nothing "Shows the player a place with a sign, on the land and on the small map, for a few seconds." "player(1):point(player(1).start)" Do(|d, lua, me, a| {
+            if let Some(at) = d.at(lua, a.get(0))? {
+                d.point(one(me), at);
             }
             Ok(vec![])
         });
@@ -403,6 +412,17 @@ rows! {
     Place {
         "x" ("") Number "From the left." "print(player(1).start.x)" Read(|_, _, h| Ok(i64::from(super::desk::place_at(h.1)[0]).into()));
         "y" ("") Number "From the top." "print(player(1).start.y)" Read(|_, _, h| Ok(i64::from(super::desk::place_at(h.1)[1]).into()));
+        "player" ("") Other "Whose land it is; nil if it is nobody's." "print(place(100, 120).player == player(1))" Read(|d, _, h| {
+            let owner = d.m.ground_at(super::desk::place_at(h.1)).map(|s| s.owner).filter(|o| *o > 0 && *o <= d.m.players());
+            Ok(owner.map_or(Value::Nil, player))
+        });
+        "ground" ("") Other "\"water\", \"mountain\" (where mines can be) or \"land\"." "print(player(1).start.ground)" Read(|d, _, h| Ok(d.m.ground_at(super::desk::place_at(h.1)).map_or(Value::Nil, |s| s.ground.into())));
+        "reaches" ("where") Truth "Whether somebody could walk from here to there." "print(player(1).start:reaches(player(2).start))" Do(|d, lua, me, a| {
+            lua.charge(200);
+            let from = handle(&me[0]).map(|h| super::desk::place_at(h.1)).and_then(|p| d.m.ground_near(p));
+            let to = d.at(lua, a.get(0))?.and_then(|p| d.m.ground_near(p));
+            Ok(vec![from.zip(to).is_some_and(|(a, b)| d.m.can_walk(a, b)).into()])
+        });
         "edge" ("") Other "The nearest point at the edge of the map from which one can walk here." "local gate = player(1).start:edge()" Do(|d, lua, me, _| {
             lua.charge(1_000);
             let at = handle(&me[0]).map(|h| super::desk::place_at(h.1));
@@ -411,7 +431,7 @@ rows! {
         "distance" ("to where") Other "How far it is, in points of the map." "print(player(1).start:distance(player(2).start))" Do(|d, lua, me, a| {
             let from = handle(&me[0]).map(|h| super::desk::place_at(h.1));
             let to = d.at(lua, a.get(0))?;
-            Ok(vec![from.zip(to).map_or(Value::Nil, |(a, b)| i64::from(super::objects::distance(a, b)).into())])
+            Ok(vec![from.zip(to).map_or(Value::Nil, |(a, b)| i64::from(d.m.measure().distance(a, b)).into())])
         });
     }
     Area {
@@ -419,10 +439,14 @@ rows! {
         "radius" ("") Number "From the middle to its edge." "print(area(player(1).start, 9).radius)" Read(|_, _, h| Ok(i64::from(super::desk::area_at(h.1).radius).into()));
         "has" ("thing") Truth "Whether a place, a building or somebody is in it." "print(area(player(1).start, 9):has(player(1).start))" Do(|d, lua, me, a| {
             let at = d.at(lua, a.get(0))?;
-            Ok(vec![at.is_some_and(|p| area_of(me).has(p)).into()])
+            Ok(vec![at.is_some_and(|p| d.m.measure().has(area_of(me), p)).into()])
         });
-        "count" ("what, whose?") Number "How many there are in it, of everybody or of some players." "print(area(player(1).start, 20):count(\"soldiers\", player(2)))" Do(|d, lua, me, a| {
-            let (what, who) = (d.what(lua, a.get(0))?, d.whose(lua, a.get(1))?);
+        "count" ("what, whose?") Number "How many there are in it, of everybody or of some players. \"trees\" and \"rocks\" also count on land of nobody." "print(area(player(1).start, 20):count(\"soldiers\", player(2)))" Do(|d, lua, me, a| {
+            let what = d.what(lua, a.get(0))?;
+            if a.get(1).is_nil() {
+                return Ok(vec![d.count_all(lua, &what, area_of(me)).into()]);
+            }
+            let who = d.whose(lua, a.get(1))?;
             let n: i64 = who.into_iter().map(|p| d.count(lua, p, &what, Some(area_of(me)))).sum();
             Ok(vec![n.into()])
         });
@@ -454,6 +478,12 @@ rows! {
         "place" ("") Other "Where it stands." "player(1):look(player(1):buildings()[1].place)" Read(|d, _, h| Ok(d.house(h).map_or(Value::Nil, |i| super::desk::place(i.at))));
         "finished" ("") Truth "False: it is a building site." "print(player(1):buildings()[1].finished)" Read(|d, _, h| Ok(d.house(h).is_some_and(|i| i.finished).into()));
         "alive" ("") Truth "Whether it still stands." "print(player(1):buildings()[1].alive)" Read(|d, _, h| Ok(d.house(h).is_some().into()));
+        "working" ("") Truth "False after `stop`, or if its player has stopped it." "print(player(1):buildings()[1].working)" Read(|d, _, h| {
+            let house = d.shared.house_of(d.m, h).filter(|&h| d.m.is_there(h));
+            Ok(house.is_some_and(|h| !d.m.is_stopped(h)).into())
+        });
+        "stop" ("") Nothing "It stands still until `go_on`, or until its player starts it again. Houses of soldiers and stores do not care." "player(1):buildings(\"mines\"):stop()" Do(|d, lua, me, _| stop(d, lua, me, true));
+        "go_on" ("") Nothing "It works again." "player(1):buildings(\"mines\"):go_on()" Do(|d, lua, me, _| stop(d, lua, me, false));
         "is" ("what") Truth "Whether it is one of these." "print(player(1):buildings()[1]:is(\"towers\"))" Do(|d, lua, me, a| {
             let thing = handle(&me[0]).and_then(|h| d.house(h)).map(|i| i.thing);
             is(d, lua, thing, a)
@@ -468,7 +498,7 @@ rows! {
             let inside = house.map_or(0, |h| d.m.man(h, &what, level, count));
             Ok(vec![i64::from(inside).into()])
         });
-        "give_to" ("player") Nothing "The tower belongs to somebody else with everything around it." "player(1):buildings(\"towers\")[1]:give_to(player(2))" Do(|d, lua, me, a| {
+        "give_to" ("player") Nothing "The tower belongs to somebody else, and the land it holds. What others have on that land burns, as after a fight." "player(1):buildings(\"towers\")[1]:give_to(player(2))" Do(|d, lua, me, a| {
             let heir = d.one_player(lua, a.get(0))?;
             let Some(house) = handle(&me[0]).and_then(|h| d.shared.house_of(d.m, h)) else { return Ok(vec![]) };
             lua.charge(5_000);
@@ -487,7 +517,7 @@ rows! {
         "kind" ("") Other "What it is." "print(player(1):units()[1].kind)" Read(|d, _, h| Ok(d.unit(h).map_or(Value::Nil, |i| words::name_of(i.thing).into())));
         "player" ("") Other "Whose it is." "print(player(1):units()[1].player == player(1))" Read(|d, _, h| Ok(d.unit(h).map_or(Value::Nil, |i| player(i.player))));
         "place" ("") Other "Where it is." "player(1):look(player(1):units()[1].place)" Read(|d, _, h| Ok(d.unit(h).map_or(Value::Nil, |i| super::desk::place(i.at))));
-        "level" ("") Number "Of soldiers: 1 to 3." "print(player(1):units(\"soldiers\")[1].level)" Read(|d, _, h| Ok(d.unit(h).map_or(Value::Nil, |i| i64::from(i.level).into())));
+        "level" ("") Number "Of soldiers: 1 to 3, in The Settlers II to 5." "print(player(1):units(\"soldiers\")[1].level)" Read(|d, _, h| Ok(d.unit(h).map_or(Value::Nil, |i| i64::from(i.level).into())));
         "health" ("") Number "In percent." "print(player(1):units(\"soldiers\")[1].health)" Read(|d, _, h| Ok(d.unit(h).map_or(0, |i| i64::from(i.health)).into()));
         "alive" ("") Truth "Whether it still lives." "print(player(1):units()[1].alive)" Read(|d, _, h| Ok(d.unit(h).is_some().into()));
         "is" ("what") Truth "Whether it is one of these." "print(player(1):units()[1]:is(\"soldiers\"))" Do(|d, lua, me, a| {
@@ -514,6 +544,14 @@ rows! {
                 },
             };
             send(d, lua, me, target)
+        });
+        "heal" ("percent?") Nothing "It gets so many percent of its health back, or all of it." "player(1):units(\"soldiers\"):heal(20)" Do(|d, lua, me, a| {
+            let percent = d.amount_or(a, 0, 100, 100)?;
+            change_health(d, lua, me, percent as i32)
+        });
+        "hurt" ("percent") Nothing "It loses so many percent of its health, and dies without any." "player(1):units(\"soldiers\"):hurt(20)" Do(|d, lua, me, a| {
+            let percent = d.amount(a, 0, 100)?;
+            change_health(d, lua, me, -(percent as i32))
         });
         "remove" ("") Nothing "It is gone, without a trace." "player(2):units(\"soldiers\"):remove()" Do(|d, lua, me, _| {
             lua.charge(100);
@@ -758,15 +796,21 @@ fn give(d: &mut Desk, lua: &mut Lua, me: &[Value], a: &Args) -> Answer {
         let given = d.m.give_to(p, &what, count, at);
         return d.answer(p, "give", given.map(|n| i64::from(n).into()));
     }
-    let all = create(d, lua, me, a)?;
-    match all.first() {
-        Some(Value::Table(t)) => Ok(vec![(lua.table(*t).len() as i64).into()]),
-        _ => Ok(all),
-    }
+    let made = make(d, lua, a, p, what)?.map(|made| (made.count as i64).into());
+    d.answer(p, "give", made)
 }
 
 fn create(d: &mut Desk, lua: &mut Lua, me: &[Value], a: &Args) -> Answer {
     let (p, what) = (one(me), d.single(lua, a.get(0))?);
+    let made = make(d, lua, a, p, what)?.map(|made| {
+        let all = made.units.into_iter().map(Unit::handle).map(object).collect();
+        d.list(lua, all)
+    });
+    d.answer(p, "create", made)
+}
+
+/// New people, ships or machines, or why there are none.
+fn make(d: &mut Desk, lua: &mut Lua, a: &Args, p: u8, what: &What) -> Result<std::result::Result<Made, Why>> {
     if !what.has_units() {
         return Err(Error::new("only people, ships and machines can be created; there are `give` and `build`, too"));
     }
@@ -776,16 +820,13 @@ fn create(d: &mut Desk, lua: &mut Lua, me: &[Value], a: &Args) -> Answer {
     let count = d.room_for_people(count);
     lua.charge(500 + count as u64 * 100);
     let Some(at) = at.or_else(|| d.m.home(p)) else {
-        return d.answer(p, "create", Err("there is no place for them".into()));
+        return Ok(Err("there is no place for them".into()));
     };
-    let made = d.m.create_units(p, &what, level, count, at);
-    let made = made.map(|all| {
-        let all: Vec<Handle> = all.into_iter().map(Unit::handle).collect();
-        d.shared.made.extend(&all);
-        let all = all.into_iter().map(object).collect();
-        d.list(lua, all)
-    });
-    d.answer(p, "create", made)
+    let made = d.m.create_units(p, what, level, count, at);
+    if let Ok(made) = &made {
+        d.shared.made.extend(made.units.iter().map(|u| u.handle()));
+    }
+    Ok(made)
 }
 
 fn forbid(d: &mut Desk, lua: &mut Lua, me: &[Value], a: &Args, on: bool) -> Answer {
@@ -798,6 +839,22 @@ fn forbid(d: &mut Desk, lua: &mut Lua, me: &[Value], a: &Args, on: bool) -> Answ
 }
 
 /// Somebody goes somewhere and may come back to it.
+fn stop(d: &mut Desk, lua: &mut Lua, me: &[Value], on: bool) -> Answer {
+    lua.charge(200);
+    if let Some(h) = handle(&me[0]).and_then(|h| d.shared.house_of(d.m, h)).filter(|&h| d.m.is_there(h)) {
+        d.m.stop_house(h, on);
+    }
+    Ok(vec![])
+}
+
+fn change_health(d: &mut Desk, lua: &mut Lua, me: &[Value], by: i32) -> Answer {
+    lua.charge(100);
+    if let Some(u) = handle(&me[0]).and_then(Unit::of).filter(|_| by != 0) {
+        d.m.change_health(u, by);
+    }
+    Ok(vec![])
+}
+
 fn send(d: &mut Desk, lua: &mut Lua, me: &[Value], target: Target) -> Answer {
     let units: Vec<Unit> = me.iter().filter_map(handle).filter_map(Unit::of).collect();
     lua.charge(500 + units.len() as u64 * 20);

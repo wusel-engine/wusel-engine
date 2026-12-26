@@ -194,7 +194,8 @@ impl State {
         }
     }
 
-    fn guest_moves_in(&mut self, id: ObjId, job: Job) {
+    /// Somebody new is in the building at once.
+    pub(crate) fn guest_moves_in(&mut self, id: ObjId, job: Job) {
         let (pos, player) = (self.pos(id), self.node(id).player);
         let soldier = self.new_soldier(job, pos, player, id);
         let figure = self.fig_mut(soldier);
