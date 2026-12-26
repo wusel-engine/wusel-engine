@@ -95,7 +95,7 @@ impl Menu {
                     let pic = all.iter().find(|i| i.drawn).and_then(|i| self.pic(Picture::Offer(i.id.clone())));
                     let (badge, note) = (badge(&all[0].tag).into(), note.into());
                     let loading = all.iter().any(|i| matches!(i.state, OfferState::Loading(_)));
-                    let progress = loading.then(|| here(all) as f32 / all.len() as f32);
+                    let progress = loading.then(|| here(&all) as f32 / all.len() as f32);
                     Item { badge, note, pic, progress, sign: Some(Sign::Layers), ..Item::new(self.id(&format!("{GROUP}{name}")), name) }
                 }));
             }
@@ -340,7 +340,7 @@ impl Menu {
         if maps.iter().any(|i| matches!(i.state, OfferState::Loading(_))) {
             act.push(self.small("stop-all", "stop-loading", Some(Sign::Cross)));
         } else {
-            let bytes = maps.iter().filter(|i| to_load(i)).map(|i| i.bytes).sum();
+            let bytes: u64 = maps.iter().filter(|i| to_load(i)).map(|i| i.bytes).sum();
             if bytes > 0 {
                 let name = self.tw("download-all", &[("size", &self.megabytes(bytes))]);
                 act.push(Item { name: name.into(), ..self.small("download-all", "download", Some(Sign::Down)) });
