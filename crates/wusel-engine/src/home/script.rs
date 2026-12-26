@@ -31,7 +31,7 @@
 //! | `play <seconds> <file>` | wait for the match (a new one or a savegame), let it run, take a picture; with `WUSEL_HASH_EVERY=<ticks>` its state is printed |
 //! | `chains <file> [house] [beside] [n/of]` | the same with the chains of goods, at this house (or only this house in the small window beside a panel); in the nth part of a split screen for so many |
 //! | `beside <file>` | the small window about the building whose panel the first person has open; the match goes on below it, so that `hit`, `tap`, `go` and `run` show both. `beside closed`: it goes |
-//! | `speed <seconds>` | how long the frames of `play` take, with what lies over it |
+//! | `speed <seconds>` | how long the frames of `play` take, with what lies over it and without |
 //! | `help <file> [n/of]` | the same with the page of all help, about what is on the screen now |
 //! | `save <name>` | what `play` has shown |
 //! | `switch <file>` | the key for other pictures in what `play` has shown, and how long that takes |
@@ -255,26 +255,37 @@ impl Played {
         self.asides.event(&first, None) && self.asides.event(&last, None)
     }
 
-    /// How long a frame takes, and how often the small windows were drawn for so many.
+    /// How long a frame takes, with the small windows and, every second time, without them: whatever else
+    /// the machine does counts for both.
     fn speed(&mut self, seconds: f32, size: (u32, u32)) -> Result<()> {
         let sheet = shot::Sheet::new(&self.gpu, self.format, size);
-        let (from, drawn, mut all) = (Instant::now(), self.asides.drawn, Vec::new());
+        let (from, drawn) = (Instant::now(), self.asides.drawn);
+        let (mut with, mut without, mut steps) = (Vec::new(), Vec::new(), Vec::new());
         while from.elapsed().as_secs_f32() < seconds {
-            let at = Instant::now();
+            self.waited = 0.0;
             self.run(FRAME, size)?;
+            steps.push(self.waited);
             let view = sheet.view();
+            let at = Instant::now();
             match &mut self.on {
                 On::Table(t) => t.render(&self.gpu, &view, size),
                 On::Scene(s) => s.render(&self.gpu, &view, size.0, size.1),
             }
-            self.asides.draw(&self.gpu, self.format, &view, size);
+            let over = with.len() <= without.len();
+            if over {
+                self.asides.draw(&self.gpu, self.format, &view, size);
+            }
             self.gpu.device.poll(wgpu::PollType::wait_indefinitely())?;
+            let all = if over { &mut with } else { &mut without };
             all.push(at.elapsed().as_secs_f32() * 1000.0);
             std::thread::sleep(Duration::from_secs_f32(FRAME).saturating_sub(at.elapsed()));
         }
-        all.sort_by(f32::total_cmp);
-        let part = |n: usize| all[(all.len() * n / 100).min(all.len() - 1)];
-        println!("{} frames: middle {:.2} ms, 95 % below {:.2} ms; the small windows were drawn {} times", all.len(), part(50), part(95), self.asides.drawn - drawn);
+        let part = |all: &mut Vec<f32>, n: usize| {
+            all.sort_by(f32::total_cmp);
+            all.get((all.len() * n / 100).min(all.len().saturating_sub(1))).copied().unwrap_or_default()
+        };
+        println!("{} frames, middle and 95 %: {:.2} and {:.2} ms with the small windows, {:.2} and {:.2} ms without", steps.len(), part(&mut with, 50), part(&mut with, 95), part(&mut without, 50), part(&mut without, 95));
+        println!("their own step takes {:.3} and {:.3} ms; they were drawn {} times", part(&mut steps, 50), part(&mut steps, 95), self.asides.drawn - drawn);
         Ok(())
     }
 }
