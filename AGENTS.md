@@ -151,12 +151,15 @@ new mode) must be:
    them for every picture; whatever keeps a value looks at it again when
    `options::version()` is another number. The tables of the other games get
    `Table::refresh` then and must lose nothing of what is open.
-6. The first page of the options has language, picture, sound and controls
-   (`SHORT` in the same table, less than ten). A new one belongs there only if
-   somebody looks for it in the first ten minutes of playing; what belongs
-   together stands behind one line (`TOPICS`). Everything else is found by the
-   search and behind "Everything", which shows the options of one game at a time.
+6. The settings have a tab for what concerns all games, one for each game and one for
+   what new matches begin with (`GROUPS` in the same table). Each names the few options
+   that stand there at once: a new one belongs among them only if somebody looks for it
+   in the first ten minutes of playing. What most people want alike is one line
+   (`TOGETHER`). Everything else is found by the search and behind "Expert options".
    No option is ever taken away; a test counts that all can be reached.
+7. What belongs to the screen or to the person before it (which menu, the size of the
+   pointer, HD graphics, how many threads) is made with `personal`: the player's own choice
+   is kept in the settings beside every preset, and choosing it makes no preset their own.
 
 The key and the words of its choices are for ever: people keep and share
 presets. A key that has to change moves into `Opt::old`, a former word into

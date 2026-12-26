@@ -70,7 +70,7 @@ fn everywhere(languages: &[&str], long: Option<&'static str>) {
                         let say = sample::say(language);
                         d.menu.speak(&mut d.ui, Rc::new(move |key, with| if key.ends_with("-desc") { Some(long.into()) } else { say(key, with) }));
                     }
-                    for kind in ["options", "advanced", "topic", "controls"] {
+                    for kind in ["options", "topic", "controls"] {
                         d.show(kind);
                         let mut top = None;
                         let mut all = check(&mut d, &mut top);
@@ -106,21 +106,23 @@ fn long_help_is_whole() {
     everywhere(&LANGUAGES[1..2], Some(long));
 }
 
-/// Over a sheet as well: the choice of a game or of a part leaves the strip alone.
+/// Over a sheet as well: the choice of a part leaves the strip alone.
 #[test]
 fn a_sheet_leaves_it_alone() {
     for look in LOOKS {
         for (size, screen) in screens() {
             let mut d = Desk::new(if look == "paper" { look } else { "night" }, "en", screen, sample::full());
             wear(&mut d, look, "de");
-            d.show("advanced");
+            d.show("options");
             let idle = d.menu.shown().told.expect("a strip").idle;
             d.cursor(1.0, 1.0);
             d.wait(1.0);
             let strip = d.ui.texts().iter().find(|t| t.text == idle).map(|t| t.at).unwrap_or_else(|| panic!("{look} {size}: {:?}", d.ui.texts()));
-            d.say("game", What::Press);
+            d.say("category", What::Press);
             d.wait(1.0);
-            assert!(d.ui.places().iter().all(|(_, r)| r.bottom() <= strip.y + 1.0), "{look} {size}: the sheet reaches into the strip");
+            // (a row at the end of its list may be cut off there: its middle counts, as above)
+            let over: Vec<_> = d.ui.places().into_iter().map(|p| p.1).filter(|r| r.center().1 >= strip.y).collect();
+            assert!(over.is_empty(), "{look} {size}: the sheet reaches into the strip {strip:?}: {over:?}");
         }
     }
 }
@@ -133,7 +135,7 @@ fn a_large_window_says_more() {
     for look in LOOKS {
         let mut d = Desk::new(if look == "paper" { look } else { "night" }, "en", size("uhd"), sample::full());
         wear(&mut d, look, "en");
-        d.show("advanced");
+        d.show("options");
         d.cursor(1.0, 1.0);
         d.wait(0.5);
         let helps = helps(&d);
@@ -153,7 +155,7 @@ fn the_few_presets_in_every_look() {
             for language in ["en", "de"] {
                 let mut d = Desk::new(if look == "paper" { look } else { "night" }, "en", screen, sample::full());
                 wear(&mut d, look, language);
-                d.show("options");
+                d.show("numbers");
                 d.say("preset", What::Press);
                 d.wait(0.5);
                 assert_eq!(d.menu.page(), "preset");

@@ -745,13 +745,20 @@ pub fn wz_of(link: &mut DynLink) -> &mut WzTransport {
     link.as_any_mut().downcast_mut::<WzTransport>().expect("a Warpzone link")
 }
 
+/// What there is to play with others. The Vanilla preset only goes without what the accounts add:
+/// matches are opened, listed and joined as ever. A launcher that asks for the original game wants
+/// none of that to be seen.
+fn caps(launcher: bool, vanilla: bool) -> Caps {
+    let full = !launcher && !vanilla;
+    Caps { visibility: !launcher, friends: full, ranked: full, spectate: true, address: false }
+}
+
 /// Multiplayer over Warpzone, as the engine's `Online`.
 pub struct WarpzoneOnline;
 
 impl Online for WarpzoneOnline {
     fn caps(&self) -> Caps {
-        let full = !wusel_engine::vanilla();
-        Caps { visibility: full, friends: full, ranked: full, spectate: true, address: false }
+        caps(crate::warp::vanilla(), wusel_engine::vanilla())
     }
     fn host_lobby(&self, map: &std::path::Path, vis: HostVis) -> Result<(HostLobby<DynLink>, HostMap)> {
         host_lobby(map, vis)
@@ -782,5 +789,21 @@ impl Online for WarpzoneOnline {
     }
     fn mod_maps(&self) -> Vec<(String, std::path::PathBuf)> {
         mod_maps()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// Whoever plays as in the original has others to play with: only what accounts add is missing.
+    #[test]
+    fn matches_are_there_without_friends_and_ladder() {
+        let of = |launcher, vanilla| {
+            let c = super::caps(launcher, vanilla);
+            ([c.visibility, c.friends, c.ranked], c.spectate, c.address)
+        };
+        assert_eq!(of(false, false), ([true; 3], true, false));
+        assert_eq!(of(false, true), ([true, false, false], true, false));
+        // (a launcher that wants the original shows nothing of the service, but a code still counts)
+        assert_eq!(of(true, true), ([false; 3], true, false));
     }
 }
