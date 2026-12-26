@@ -66,7 +66,8 @@ impl Menu {
                 if lines.iter().any(|l| tribes.iter().filter_map(|t| l.of(t.number)).any(|s| changes.value(s) != s.original)) {
                     p = p.note(&self.t("compare-changed"));
                 }
-                let column = |title: String, w: f32, least: f32, drop: usize| Column { title: title.into(), w: Len::Fill(w), least, align: 0.0, drop: drop as u8 };
+                // (a screen held upright has no room for the names beside five tribes: they stand above the values)
+                let column = |title: String, w: f32, least: f32, drop: usize| Column { title: title.into(), w: Len::Fill(w), least, align: 0.0, drop: drop as u8, above: w > 1.0 };
                 let mut columns = vec![column(self.t("compare-value"), 2.0, 200.0, 0)];
                 columns.extend(tribes.iter().enumerate().map(|(i, t)| column(self.tribe_name(*t), 1.0, 90.0, (i + 1).saturating_sub(STAY))));
                 let person = |l: &Line| {

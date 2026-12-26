@@ -1030,6 +1030,7 @@ impl Desk {
             least,
             align: 0.0,
             drop,
+            above: false,
         };
         let mut columns = vec![column(&self.words, "", 0.3, 60.0, 0), column(&self.words, "column-start", 1.0, 170.0, 0)];
         let tribes = names::has_tribes(game);
@@ -1134,8 +1135,8 @@ impl Desk {
             let (title, text) = (self.words.say(key), self.words.say(&format!("{key}-text")));
             return p.with("story", Body::Story { title: title.into(), text: text.into(), pic: None });
         };
-        let number = |title: String, least: f32, drop: u8| Column { title: title.into(), w: Len::Fill(1.0), least, align: 1.0, drop };
-        let mut columns = vec![Column { title: "".into(), w: Len::Fill(0.5), least: 60.0, align: 0.0, drop: 0 }];
+        let number = |title: String, least: f32, drop: u8| Column { title: title.into(), w: Len::Fill(1.0), least, align: 1.0, drop, above: false };
+        let mut columns = vec![Column { title: "".into(), w: Len::Fill(0.5), least: 60.0, align: 0.0, drop: 0, above: false }];
         columns.push(number(self.words.say("map-fair-score"), 100.0, 0));
         // gold and distance are what people argue about, stones are the least of it
         let drops = [1, 2, 6, 7, 4, 5, 3, 8];
