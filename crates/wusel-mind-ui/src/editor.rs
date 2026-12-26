@@ -10,8 +10,8 @@ use wusel_input::{action::Action, draw::Image};
 use wusel_match::Rulebook;
 use wusel_match::ai::{Cheat, Gift};
 use wusel_mind::recipe::{Condition, Deed, Is, MOST_PARTS, MOST_RULES, MOST_STAGES, MOST_WANTS, Problem, Recipe, Rule, Stage, Want};
-use wusel_mind::words::{Act, Ask, GOALS, Of, TRAITS, Text, Trait, Unit, Whom, say};
 use wusel_mind::script;
+use wusel_mind::words::{Act, Ask, GOALS, Of, TRAITS, Text, Trait, Unit, Whom, say};
 use wusel_mind::{play, styles};
 use wusel_ui::{
     draw::Pic,

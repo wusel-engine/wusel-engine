@@ -326,8 +326,14 @@ pub static ROWS: &[Row] = rows! {
 };
 
 /// What happens, and what is in the table that a function gets.
-pub const EVENTS: [(&str, &[&str]); 6] =
-    [("attacked", &[]), ("tower_lost", &[]), ("tower_taken", &[]), ("enemy_seen", &["player"]), ("player_lost", &["player"]), ("stage", &["stage"])];
+pub const EVENTS: [(&str, &[&str]); 6] = [
+    ("attacked", &[]),
+    ("tower_lost", &[]),
+    ("tower_taken", &[]),
+    ("enemy_seen", &["player"]),
+    ("player_lost", &["player"]),
+    ("stage", &["stage"]),
+];
 
 const ATTACKED: usize = 0;
 const TOWER_LOST: usize = 1;
@@ -350,7 +356,7 @@ const JOB: u32 = 4;
 /// slow machine, and only at the host.
 const STEPS: u64 = 100_000;
 /// Those of a line that never waits: more is a mistake.
-const WITHOUT_WAITING: u64 = 2_000_000;
+const WITHOUT_WAITING: u64 = 1_000_000;
 const IN_ONE_GO: u64 = 500_000;
 /// Bytes of everything it holds, and of what is saved of it.
 const MEMORY: u64 = 4 << 20;
@@ -460,7 +466,14 @@ fn lua(natives: &mut Vec<Value>) -> Result<Lua, String> {
     let random = if let Value::Table(math) = lua.global("math") { lua.table(math).field("random") } else { Value::Nil };
     let memory = lua.add_table(Vec::new());
     let enemies = lua.add_table(Vec::new());
-    for (name, v) in [("me", object(ME, 0)), ("match", object(MATCH, 0)), ("minute", 60i64.into()), ("random", random), ("memory", memory), ("enemies", enemies)] {
+    for (name, v) in [
+        ("me", object(ME, 0)),
+        ("match", object(MATCH, 0)),
+        ("minute", 60i64.into()),
+        ("random", random),
+        ("memory", memory),
+        ("enemies", enemies),
+    ] {
         lua.set_global(name, v);
     }
     let prelude = lua.compile(PRELUDE.0, PRELUDE.1.as_bytes()).map_err(|e| lines::explain(&e))?;
@@ -503,7 +516,8 @@ impl Script {
             self.own.start(&mut self.lua, main, now, None, None);
         }
         self.hear(now, mind, eyes);
-        let due: Vec<i64> = self.own.jobs.iter().filter(|(_, j)| matches!(j.when, When::Every(_, next) if next <= now)).map(|(n, _)| *n).collect();
+        let due: Vec<i64> =
+            self.own.jobs.iter().filter(|(_, j)| matches!(j.when, When::Every(_, next) if next <= now)).map(|(n, _)| *n).collect();
         for n in due {
             // (a round is left out while the last one still waits)
             let waits = self.own.lines.iter().any(|l| l.job == Some(n));
@@ -637,7 +651,8 @@ impl Script {
     /// `memory` and its wants. `Err`: why that cannot be saved.
     fn kept(&self) -> Result<Vec<u8>, String> {
         let mut room = MOST_MEMORY;
-        let memory = to_json(&self.lua, &self.lua.global("memory"), 0, &mut room).ok_or("`memory` cannot be saved: there is too much in it")?;
+        let memory =
+            to_json(&self.lua, &self.lua.global("memory"), 0, &mut room).ok_or("`memory` cannot be saved: there is too much in it")?;
         let wants: Vec<(&str, u16)> = self.own.wants.iter().map(|(t, n)| (t.name, *n)).collect();
         let all = json!({ "memory": memory, "wants": wants, "soldiers": self.own.soldiers, "land": self.own.land }).to_string();
         if all.len() > MOST_MEMORY {
@@ -653,7 +668,10 @@ impl Script {
 
     /// Before the first thought. What cannot be read is left alone: it may come from anywhere.
     pub fn remember(&mut self, bytes: &[u8]) {
-        let Some(all) = Some(bytes).filter(|b| b.len() <= MOST_MEMORY).and_then(|b| serde_json::from_slice::<serde_json::Value>(b).ok()) else { return };
+        let Some(all) = Some(bytes).filter(|b| b.len() <= MOST_MEMORY).and_then(|b| serde_json::from_slice::<serde_json::Value>(b).ok())
+        else {
+            return;
+        };
         let memory = from_json(&mut self.lua, &all["memory"]);
         if matches!(memory, Value::Table(_)) {
             self.lua.set_global("memory", memory);
@@ -934,7 +952,8 @@ impl Desk<'_> {
             "mood" => {
                 let name = a.text(0)?.to_string();
                 let known = || words::TRAITS.iter().map(|t| t.name);
-                let t = Trait::named(&plain(&name)).ok_or_else(|| Error::new(format!("there is no trait \"{name}\"{}", did_you_mean(&name, known()))))?;
+                let t = Trait::named(&plain(&name))
+                    .ok_or_else(|| Error::new(format!("there is no trait \"{name}\"{}", did_you_mean(&name, known()))))?;
                 self.act(Act::Mood, About::Trait(t), a.integer(1)?.clamp(-100, 100), a.integer_or(2, 5)?.clamp(1, 600))
             }
             "go_to" => {
@@ -1057,7 +1076,9 @@ impl Reader {
         for (key, v) in lua.table(*t).iter() {
             let key = wusel_lua::written(&key);
             let wrong = |how: &str| Error::new(format!("`{key}` is written like this: {how}"));
-            let list = |v: &Value| if let Value::Table(t) = v { Some(lua.table(*t).iter().map(|(k, v)| (k, v.clone())).collect::<Vec<_>>()) } else { None };
+            let list = |v: &Value| {
+                if let Value::Table(t) = v { Some(lua.table(*t).iter().map(|(k, v)| (k, v.clone())).collect::<Vec<_>>()) } else { None }
+            };
             let value = match key.as_str() {
                 "name" | "about" | "author" => json!(v.text().ok_or_else(|| wrong("\"a text\""))?.to_string()),
                 "games" => {
@@ -1069,7 +1090,10 @@ impl Reader {
                     for (k, v) in list(v).ok_or_else(|| wrong("{ attack = 80, defence = 20 }"))? {
                         let name = plain(&wusel_lua::written(&k));
                         if Trait::named(&name).is_none() {
-                            return Err(Error::new(format!("there is no trait \"{name}\"{}", did_you_mean(&name, words::TRAITS.iter().map(|t| t.name)))));
+                            return Err(Error::new(format!(
+                                "there is no trait \"{name}\"{}",
+                                did_you_mean(&name, words::TRAITS.iter().map(|t| t.name))
+                            )));
                         }
                         character.insert(name, v.integer().ok_or_else(|| wrong("{ attack = 80, defence = 20 }"))?);
                     }
@@ -1184,7 +1208,9 @@ pub fn mistakes(text: &str) -> Vec<Found> {
     let own_me = is_set("me") || (0..all.len()).any(|i| sign(i, "local") && name(i + 1) == Some("me"));
     for i in 0..all.len() {
         let line = all[i].1;
-        if name(i) == Some("me") && !own_me && (sign(i + 1, ".") || sign(i + 1, ":"))
+        if name(i) == Some("me")
+            && !own_me
+            && (sign(i + 1, ".") || sign(i + 1, ":"))
             && let Some(n) = name(i + 2)
         {
             match row(Of::Me, n) {
@@ -1205,7 +1231,9 @@ pub fn mistakes(text: &str) -> Vec<Found> {
                 Some(_) => {}
             }
         }
-        if matches!(name(i), Some("on" | "once")) && sign(i + 1, "(") && !(i > 0 && (sign(i - 1, ".") || sign(i - 1, ":")))
+        if matches!(name(i), Some("on" | "once"))
+            && sign(i + 1, "(")
+            && !(i > 0 && (sign(i - 1, ".") || sign(i - 1, ":")))
             && let Some(e) = word(i + 2)
             && !EVENTS.iter().any(|x| x.0 == plain(e))
         {
@@ -1220,7 +1248,9 @@ pub fn mistakes(text: &str) -> Vec<Found> {
 /// The help as a page: a table for each kind of thing.
 pub fn reference(language: &str) -> String {
     let mut out = String::new();
-    for (of, title) in [(Of::Global, "Functions and values"), (Of::Me, "`me`: the computer player"), (Of::Enemy, "Enemies"), (Of::Job, "Handlers")] {
+    for (of, title) in
+        [(Of::Global, "Functions and values"), (Of::Me, "`me`: the computer player"), (Of::Enemy, "Enemies"), (Of::Job, "Handlers")]
+    {
         out += &format!("### {title}\n\n| | |\n|---|---|\n");
         for r in ROWS.iter().filter(|r| r.of == of) {
             let example = r.example.replace('|', "\\|");

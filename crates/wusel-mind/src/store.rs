@@ -224,7 +224,14 @@ mod tests {
         assert_eq!((owl.id.as_str(), owl.games.len(), owl.character["attack"]), ("mind-nightowl", 2, 90));
 
         // changed in the editor: what stands there counts, until the program is changed again
-        let age = |path: &Path, seconds: u64| std::fs::File::options().write(true).open(path).unwrap().set_modified(SystemTime::now() - std::time::Duration::from_secs(seconds)).unwrap();
+        let age = |path: &Path, seconds: u64| {
+            std::fs::File::options()
+                .write(true)
+                .open(path)
+                .unwrap()
+                .set_modified(SystemTime::now() - std::time::Duration::from_secs(seconds))
+                .unwrap()
+        };
         age(&program, 60);
         owl.name = "Uhu".into();
         owl.plan.push(crate::recipe::Stage { key: 1, minutes: 5, ..Default::default() });
