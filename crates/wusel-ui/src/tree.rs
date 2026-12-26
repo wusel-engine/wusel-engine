@@ -1001,10 +1001,10 @@ impl Lay<'_> {
                 self.place(k, Rect::new(inner.x, inner.y, w, h.max(if own { 0.0 } else { inner.h })));
             }
             Kind::Rows(r) => {
-                let strip = if r.letters.len() > 1 { self.m.finger.max(self.m.px(48.0)) } else { 0.0 };
+                let (strip, steady) = (if r.letters.len() > 1 { self.m.finger.max(self.m.px(48.0)) } else { 0.0 }, r.steady);
                 let mut w = inner.w - strip;
                 let (mut cols, mut h, mut step) = self.rows_size(i, w);
-                if h > inner.h + 0.5 {
+                if steady || h > inner.h + 0.5 {
                     w -= self.m.bar + self.m.px(8.0);
                     (cols, h, step) = self.rows_size(i, w);
                 }
