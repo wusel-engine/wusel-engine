@@ -10,6 +10,7 @@ use super::steer::{SCARCE, begins};
 use super::{PlayerAi, info};
 use crate::game::{Command, Game};
 use crate::ids::{building, good};
+use crate::military::bt;
 
 /// It grows by so many percent of what it wants ([`super::plan`]), one step after the other.
 const STEP: i64 = 10;
@@ -42,7 +43,7 @@ impl EcoAi {
 
     /// The next building of an economy that goes on growing, if there is something left for it.
     pub(super) fn next_to_grow(&self, g: &mut Desk, player: u8, pa: &PlayerAi) -> Option<u16> {
-        if begins(pa) || self.alert != 0 || self.is_content(g, player, pa) {
+        if begins(pa) || self.alert != 0 {
             return None;
         }
         let (tribe, at_once) = (g.tribe_of(player), pa.together(g));
@@ -56,6 +57,12 @@ impl EcoAi {
             if [good::BOARD, good::STONE].iter().any(|k| pa.census.stock(*k) < SCARCE + FOR_EACH * (open + 1)) {
                 return None;
             }
+        }
+        if let Some(ornament) = self.next_ornament(g, player, pa) {
+            return Some(ornament);
+        }
+        if self.is_content(g, player, pa) {
+            return None;
         }
         let brewing = super::eco::chain(super::eco::drink(tribe).0, tribe);
         let fits = |t: u16| {
@@ -89,6 +96,23 @@ impl EcoAi {
             }
         }
         next.map(|n| n.0)
+    }
+
+    /// The next ornament: its share of the gold that was made is not used up. The more of them the
+    /// better its soldiers fight abroad, and every set of all kinds counts once more, so it is the
+    /// kind it has the fewest of.
+    fn next_ornament(&self, g: &Game, player: u8, pa: &PlayerAi) -> Option<u16> {
+        let share = pa.gold_for_ornaments(self.room);
+        if !pa.has_ways_of_its_own(g) || share == 0 || Self::working(pa, b::SMELTGOLD) == 0 {
+            return None;
+        }
+        let tribe = g.tribe_of(player);
+        let all = bt::EYECATCHER_FIRST..=bt::EYECATCHER_LAST;
+        let kinds: Vec<(usize, u16, i64)> = all.filter_map(|t| info(g, tribe, t).map(|i| (self.count_all(pa, t), t, i64::from(i.gold)))).collect();
+        let spent: i64 = kinds.iter().map(|(n, _, gold)| *n as i64 * gold).sum();
+        let made = i64::from(g.players.get(usize::from(player) - 1)?.produced[usize::from(good::GOLDBAR)]);
+        let next = kinds.into_iter().filter(|k| !self.no_place.iter().any(|x| x.0 == k.1)).min()?;
+        (spent + next.2 <= made * share / 100).then_some(next.1)
     }
 
     /// Logs lie about in heaps while there is no place for something else: a forester in the middle

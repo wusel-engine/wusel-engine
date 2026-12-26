@@ -130,6 +130,13 @@ impl PlayerAi {
         (second + 2 * third) * 95 / 100 + 15
     }
 
+    /// Of a hundred bars of gold so many are for ornaments.
+    pub(super) fn gold_for_ornaments(&self, room: u16) -> i64 {
+        let of = |of: [i64; 3]| by_room(room.into(), of);
+        let (ornaments, soldiers) = (of(goals(self).ornaments), of(goals(self).soldiers) * self.gold_for_a_hundred() / 100);
+        100 * ornaments / (ornaments + soldiers)
+    }
+
     /// Who finds and eats like people in the mines (0), or as well as the original's.
     fn miners(&self, g: &Game) -> usize {
         if self.digs_like_people(g) { 0 } else { usize::from(self.level.clamp(1, 3)) - 1 }
@@ -302,6 +309,16 @@ mod tests {
             assert!(of(1, 55) <= of(2, 55) && of(2, 55) <= of(3, 55), "{t}");
             assert!(of(3, 16) <= of(3, 55) && of(3, 55) <= of(3, 110), "{t}");
         }
+    }
+
+    #[test]
+    fn some_of_the_gold_is_for_ornaments() {
+        let share = |level, room| player(level).gold_for_ornaments(room);
+        for level in 1..=3 {
+            assert!([16, 55, 110].iter().all(|room| share(level, *room) <= 45), "level {level}");
+        }
+        assert_eq!(share(1, 16), 0);
+        assert!(share(3, 110) > 0 && share(2, 55) > 0);
     }
 
     #[test]
