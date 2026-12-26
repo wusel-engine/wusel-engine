@@ -380,12 +380,12 @@ pub fn cheat(c: Cheat) -> (Text, Text) {
     }
 }
 pub const CHEATS_SEEN: Text = [
-    "Everybody in the match sees how it cheats and which bonus it has.",
-    "Alle in der Partie sehen, womit er schummelt und welchen Bonus er hat.",
-    "Todos en la partida ven qué trampas y qué ventajas tiene.",
-    "Tout le monde dans la partie voit comment il triche et quel bonus il a.",
-    "Все в партии видят, как он хитрит и какой у него бонус.",
-    "比赛中的所有人都能看到它的作弊方式和加成。",
+    "Everybody sees its cheats and its bonus.",
+    "Alle sehen, wie er schummelt, und den Bonus.",
+    "Todos ven sus trampas y sus ventajas.",
+    "Tout le monde voit ses triches et son bonus.",
+    "Все видят его хитрости и бонус.",
+    "所有人都能看到它的作弊方式和加成。",
 ];
 pub const AMOUNT: Text = ["How much at a time", "Wie viel auf einmal", "Cuánto cada vez", "Combien à la fois", "Сколько за раз", "每次数量"];
 pub const EVERY: Text = ["Time between", "Zeit dazwischen", "Tiempo entre medias", "Temps entre deux", "Промежуток", "间隔时间"];
