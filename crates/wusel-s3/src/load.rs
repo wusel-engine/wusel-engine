@@ -551,7 +551,12 @@ pub fn start_with_tower(w: &mut World<'_>, player: u8, goods: StartGoods) -> Lef
         let group = list.iter().filter(|&&(k, _)| camp(tribe.own(k)) == camp(kind)).map(|&(_, count)| count as i32).sum::<i32>();
         let smallest = (2..CAMP_RADIUS).find(|r| 3 * r * (r + 1) + 1 >= group * 47 / 10).unwrap_or(CAMP_RADIUS);
         let loose = (smallest..=CAMP_RADIUS).find_map(|radius| {
-            let free: Vec<Pos> = rings(place, 0, radius).filter(|&p| fits(w, 2, p)).collect();
+            let mut free: Vec<Pos> = rings(place, 0, radius).filter(|&p| fits(w, 2, p)).collect();
+            // nobody stands alone: the nearest is two steps away
+            let beside = |p: &Pos| taken.iter().any(|s| s.distance(*p) == 2);
+            if free.iter().any(beside) {
+                free.retain(beside);
+            }
             (!free.is_empty()).then(|| free[w.s.rng.range(0, free.len() as i32 - 1) as usize])
         });
         let place = |apart: i32| rings(start, 0, CAMP_RADIUS).find(|&p| fits(w, apart, p));
@@ -654,6 +659,9 @@ mod tests {
             let away: Vec<i32> = behind.map(|m| m.pos.distance(middle)).collect();
             let within = |r: i32| away.iter().filter(|&&d| d <= r).count();
             assert_eq!(away.len(), 38);
+            let all: Vec<Pos> = state.movables.iter().filter(|m| m.visible).map(|m| m.pos).collect();
+            let nearest = |p: &Pos| all.iter().filter(|q| *q != p).map(|q| q.distance(*p)).min();
+            assert!(all.iter().all(|p| nearest(p) == Some(2)), "{all:?}");
             assert!((11..=23).contains(&within(5)) && within(9) == 38, "{away:?}");
         }
     }
