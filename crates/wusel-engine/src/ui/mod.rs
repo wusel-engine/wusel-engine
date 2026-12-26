@@ -418,8 +418,8 @@ pub struct Ui {
     hover: Option<(usize, u16)>,
     held: Option<Held>,
     hold: Option<fifty::Hold>,
-    /// The numbers at the small map (`crate::pulse`), and whether the player hides them.
-    pub pulse: Vec<String>,
+    /// The numbers in the upper right corner (`crate::pulse`), and whether the player hides them.
+    pub pulse: crate::pulse::Pulse,
     pub pulse_hidden: bool,
     /// The sign at the small map was pressed.
     pub enlarge: bool,
@@ -658,7 +658,7 @@ impl Ui {
             trp_slots: None,
             context: Context::None,
             question: None,
-            pulse: Vec::new(),
+            pulse: Default::default(),
             pulse_hidden: false,
             enlarge: false,
             map_size: Default::default(),
@@ -2042,10 +2042,9 @@ mod tests {
     }
 
     /// The "?" covers nothing of the original in anything that stands at the panel (with the
-    /// installed game only), and not the numbers at the small map.
+    /// installed game only).
     #[test]
     fn the_way_to_the_help_has_room() {
-        const { assert!(told::PLACE[1] + told::PLACE[3] <= pulse::TOP) };
         let Some(dir) = wusel_formats::install::find() else { return };
         let rules = wusel_game::rules::Rules::load(&dir, false).unwrap();
         for tribe in [0, 1, 2, 4] {

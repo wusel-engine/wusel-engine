@@ -615,6 +615,12 @@ impl Scene {
                     let clock = &mut script.clock;
                     if clock.is_none_or(|c| c == 0) && crate::glance::on() && !crate::glance::block() {
                         (*clock, script.clock_off) = (None, !script.clock_off);
+                        // (or the other numbers would tell the time in its place)
+                        self.ui.pulse_hidden = script.clock_off;
+                        return Pressed::Done;
+                    }
+                    if clock.is_none_or(|c| c == 0) && self.ui.pulse.time.is_some() {
+                        self.ui.pulse_hidden = !self.ui.pulse_hidden;
                         return Pressed::Done;
                     }
                     *clock = match *clock {

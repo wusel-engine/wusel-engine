@@ -1,6 +1,6 @@
-//! The numbers at the small map of a match (option `clock`): how long it has lasted, how many
-//! pictures a second there are, in a network match how long the way there and back takes, and a
-//! speed other than the usual one.
+//! The numbers of a match (option `clock`), in Settlers IV in the upper right corner and in the other
+//! games at the small map: how long it has lasted, how many pictures a second there are, in a
+//! network match how long the way there and back takes, and a speed other than the usual one.
 
 /// How the option counts.
 const ALL: i32 = 2;

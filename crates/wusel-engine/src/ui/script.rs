@@ -469,10 +469,13 @@ impl Ui {
         let (w, h) = self
             .container(74)
             .map_or((70.0, 20.0), |c| (c.width as f32, c.height as f32));
-        // (beside the buttons for fingers)
-        let right = self.finger_row().map_or(self.screen.0 as f32, |r| r[0]);
-        // (and below the bar)
-        [right - w, self.glance.height(), w, h]
+        // (below the bar and the numbers)
+        [self.corner_right() - w, self.glance.height() + self.pulse_height(), w, h]
+    }
+
+    /// Where the upper right corner ends: beside the buttons for fingers.
+    pub(super) fn corner_right(&self) -> f32 {
+        self.finger_row().map_or(self.screen.0 as f32, |r| r[0])
     }
 
     /// Tutorial window and its "next" line. The tutorial window
@@ -667,8 +670,8 @@ impl Ui {
         white: &SpriteRef,
     ) {
         // clock
-        // (the bar has one of its own; what a script counts down stays)
-        let clock = self.script.clock.filter(|&target| target != 0 || !self.glance.has_clock());
+        // (the bar has one of its own, and so have the numbers; what a script counts down stays)
+        let clock = self.script.clock.filter(|&target| target != 0 || !(self.glance.has_clock() || self.pulse_tells_time()));
         if let Some(target) = clock {
             let r = self.clock_rect();
             let now = game_seconds(self.script.tick);
@@ -706,7 +709,7 @@ impl Ui {
             self.text.draw(device, queue, &mut cache.atlas, batch, text, 6, r, crate::text::Align::Center, true, false);
         }
         // the goal of a match, in the same corner
-        let mut y = if clock.is_some() || self.script.speed.is_some() { self.clock_rect()[1] + self.clock_rect()[3] } else { self.glance.height() };
+        let mut y = if clock.is_some() || self.script.speed.is_some() { self.clock_rect()[1] + self.clock_rect()[3] } else { self.glance.height() + self.pulse_height() };
         for (n, line) in self.script.goal.clone().into_iter().enumerate() {
             let font = if n == 0 { 6 } else { 9 };
             let text = self.shortened(&line, font, (self.screen.0 as f32 - 220.0).max(120.0));

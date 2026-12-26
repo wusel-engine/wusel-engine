@@ -567,5 +567,6 @@
  "The Settlers IV: a second click on a group in the side panel shows where it is, as pressing its number twice does.": "《The Settlers IV》：再次点击侧边面板里的编队会跳到它所在的位置，与连按两次编队数字键相同。",
  "The Settlers IV: the page with the players shows how strong each computer player is, with one to three steps in yellow, orange or red. Places where nobody plays are no longer listed, here and in the statistics.": "《The Settlers IV》：玩家页面用一到三级黄、橙、红色台阶表示每个电脑玩家的强弱。无人的位置不再列出，统计页面也是如此。",
  "The Settlers IV: on the page with the players, the ticks and the three buttons choose who reads what you write. They are gone where nobody else is there to read it.": "《The Settlers IV》：在玩家页面，勾选框和三个按钮决定谁能看到你写的内容。如果没有其他人能看到，它们就不显示。",
- "The Settlers IV: below the side panel is nothing at first with the recommended settings. The original's overview, or the block of numbers and groups, and the small second view of the map are two choices in the settings.": "《The Settlers IV》：使用推荐设置时，侧边面板下方起初不显示任何内容。原版概览或数字与编队区块，以及小型第二地图视图，是设置中的两个选项。"
+ "The Settlers IV: below the side panel is nothing at first with the recommended settings. The original's overview, or the block of numbers and groups, and the small second view of the map are two choices in the settings.": "《The Settlers IV》：使用推荐设置时，侧边面板下方起初不显示任何内容。原版概览或数字与编队区块，以及小型第二地图视图，是设置中的两个选项。",
+ "The Settlers IV: the time, the pictures a second and the delay stand small and white in the upper right corner of the window, no longer at the small map.": "《The Settlers IV》：时间、每秒帧数和延迟以白色小字显示在窗口右上角，不再位于小地图旁。"
 }

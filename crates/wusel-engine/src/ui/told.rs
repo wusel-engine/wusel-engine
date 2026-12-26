@@ -12,7 +12,7 @@ use wusel_game::ids::building;
 use wusel_input::lookup::Asked;
 
 /// Where the "?" stands: at the panel, between the lower one of the two buttons left of the small map
-/// and the map. (Below them are the numbers: [`super::pulse`].)
+/// and the map.
 pub(super) const PLACE: [f32; 4] = [43.0, 40.0, 23.0, 23.0];
 
 /// The round piece of metal behind a "?", like those the panels of the game have, with its shadow.
