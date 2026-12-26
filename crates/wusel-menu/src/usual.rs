@@ -191,18 +191,18 @@ pub fn forgotten(page: &Page, all: &Node) -> Vec<&'static str> {
 
 /// An item as one line, with its sign and how far it is.
 pub fn line(i: &Item, chosen: bool) -> Node {
-    turning_line(i, chosen, 1)
+    turning_line(i, chosen, 1, &[])
 }
 
 /// The same with a name that may go on below, for lists whose lines can be of different heights.
-fn turning_line(i: &Item, chosen: bool, most: u16) -> Node {
+fn turning_line(i: &Item, chosen: bool, most: u16, columns: &[Head]) -> Node {
     let mut kids = Vec::new();
     if !i.badge.is_empty() {
         // on the plate of what is chosen the accent cannot be read
         kids.push(label(&i.badge).tone(if chosen { Tone::Ink } else { Tone::Accent }).least(44.0, 0.0));
     }
     if let Some(p) = i.pic {
-        kids.push(picture(p, 78.0, 48.0).spare());
+        kids.push(skin::thumb(i, p, 78.0, 48.0).spare());
     }
     // beside a badge there is less room: a long name goes on below
     let turns = if i.name.chars().count() > if i.badge.is_empty() { 22 } else { 12 } { most } else { 1 };
@@ -210,14 +210,18 @@ fn turning_line(i: &Item, chosen: bool, most: u16) -> Node {
     // (that something is still being tried out has to be read in a narrow list, too)
     let below = most > 1 && i.sign == Some(Sign::Trial) && i.progress.is_none() && !i.note.is_empty();
     kids.push(if below { column(vec![name, note(&i.note).lines(2)]).gap(0.0) } else { name }.width(Len::Fill(1.6)));
+    let cells = skin::cells(i, columns);
     match i.progress {
         _ if below => {}
         Some(p) => kids.push(progress(p).width(Len::Units(150.0)).spare()),
+        None if cells.is_some() => {}
         None if !i.note.is_empty() => kids.push(note(&i.note).right().width(Len::Fill(1.0)).spare()),
         None => {}
     }
     kids.extend(mark(i).map(|s| sign(s, 32.0)));
-    held(i, press(i.id, row(kids)).plate(Plate::Row).chosen(chosen)).help(&i.help)
+    // (behind the sign, which would push them aside)
+    kids.extend(cells.filter(|_| i.progress.is_none()));
+    skin::trimmed(i, held(i, press(i.id, row(kids)).plate(Plate::Row).chosen(chosen))).help(&i.help)
 }
 
 fn mark(i: &Item) -> Option<Sign> {
@@ -229,18 +233,19 @@ pub(crate) fn held(i: &Item, mut n: Node) -> Node {
     n
 }
 
-/// A long list as lines, made when they come into view.
-pub fn lines(l: &Items) -> Node {
-    let (items, chosen) = (l.items.clone(), l.chosen);
-    let mut n = rows(l.id, items.len(), 64.0, move |i| line(&items[i], chosen == Some(i))).gap(6.0);
+/// A long list as lines, about so `wide`, made when they come into view.
+pub fn lines(l: &Items, wide: f32) -> Node {
+    let (items, chosen, columns) = (l.items.clone(), l.chosen, l.columns(wide).to_vec());
+    let mut n = rows(l.id, items.len(), 64.0, move |i| turning_line(&items[i], chosen == Some(i), 1, &columns)).gap(6.0);
     if let Kind::Rows(r) = &mut n.kind {
         r.ids = l.items.iter().map(|i| i.id).collect();
         r.chosen = l.chosen;
+        r.steady = !l.columns(wide).is_empty();
         if l.sorted {
             r.letters = letters(l.items.iter().map(|i| &*i.name));
         }
     }
-    n
+    skin::headed(l, wide, 0.0, n)
 }
 
 /// How long the longest line below a name is.
@@ -342,6 +347,30 @@ fn story(title: &Rc<str>, text: &Rc<str>, pic: Option<wusel_ui::draw::Pic>, high
         kids.push(rich(text));
     }
     column(kids)
+}
+
+/// The same beside a list ([`Page::is_steady`]): whoever goes from one to the next finds everything
+/// where it was. What there is to read moves in a window of its own, and begins at its top.
+fn steady_story((title, text, pic): (&Rc<str>, &Rc<str>, Option<wusel_ui::draw::Pic>), page: &Page, room: &Room) -> Node {
+    // (with little room the picture moves with the words, or two lines of these would be left)
+    let low = room.h < 1000.0 || is_held(room);
+    let roomy = room.h >= 1200.0;
+    let high = if low || roomy { story_high(room, room.h < 820.0) } else { 150.0 };
+    let mut kids: Vec<Node> = Vec::new();
+    match pic {
+        Some(p) => kids.push(picture(p, 420.0, high).fitted(if ["maps", "library", "campaign", "plans"].contains(&&*page.kind) { Fit::Land } else { Fit::Cover }).wide()),
+        None if page.is_pictured() => kids.push(space().height(Len::Units(high))),
+        None => {}
+    }
+    // (the list has the whole name as well)
+    kids.push(if low || roomy { head(title).lines(2).steady() } else { head(title).lines(1).brief() });
+    let own = page.id.at(5).at(wusel_ui::node::id(title).0 as usize);
+    if low {
+        kids.push(rich(text));
+        return scroll(own, column(kids));
+    }
+    kids.push(scroll(own, rich(text)));
+    column(kids).fill()
 }
 
 /// A picture of which nothing is cut off.
@@ -607,7 +636,7 @@ fn centre(p: &Part, page: &Page, room: &Room) -> Node {
             let all = l.items.iter().map(|i| button(i, room.h < 820.0).wide()).collect();
             grid(300.0, 3, all)
         }
-        Body::Items(l) => lines(l),
+        Body::Items(l) => lines(l, if page.part("story").is_some() && room.w >= 1250.0 { room.w * 0.66 } else { room.w } - 40.0),
         Body::People(t) => scroll(page.id.at(3), skin::people(t).height(Len::Fit)),
         Body::Own(f) if page.is_broad() => {
             // without the name of the page above it, and the buttons below
@@ -634,10 +663,15 @@ fn aside(p: &Part, room: &Room, low: bool) -> Node {
         Body::Pick(k) => pick(&Pick { tabs: false, ..k.clone() }),
         Body::Options(o) => column(o.iter().map(skin::entry).collect()).gap(6.0),
         // (the first line about it stays in sight below it)
-        Body::Story { title, text, pic } => story(title, text, *pic, if low { 140.0 } else { (room.h * 0.24).clamp(140.0, 220.0) }),
+        Body::Story { title, text, pic } => story(title, text, *pic, story_high(room, low)),
         Body::Search { id, text, hint } => field(text, hint, 60).id(*id).key(Action::Search),
         b => skin::part(b, room),
     }
+}
+
+/// How high the picture of a story beside something is.
+fn story_high(room: &Room, low: bool) -> f32 {
+    if low { 140.0 } else { (room.h * 0.24).clamp(140.0, 220.0) }
 }
 
 /// A button with a large picture, such as the map of a match.
@@ -777,6 +811,7 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<
             let taken = act.map_or(0.0, |p| if let Body::Own(f) = &p.body && let Len::Units(w) = f(room).w { w } else { 0.0 });
             new_map(title, text, *pic, ((room.w - 28.0) / 3.1).max(taken), room)
         }
+        Body::Story { title, text, pic } if page.is_steady() => steady_story((title, text, *pic), page, room),
         // (a map with nothing cut off)
         _ if ["maps", "library", "campaign"].contains(&&*page.kind) => {
             let mut n = aside(p, room, low);
@@ -861,7 +896,7 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<
         side.extend(l.items.iter().enumerate().filter(|(n, _)| *n != main).map(|(_, i)| button(i, true)));
         stays = Some(button(&l.items[main], low));
     }
-    beside.extend(tale.map(|t| scroll(page.id.at(5), t)));
+    beside.extend(tale.map(|t| if page.is_steady() { t } else { scroll(page.id.at(5), t) }));
     if !side.is_empty() {
         let side = scroll(page.id.at(2), column(side).gap(if is_held(room) { 8.0 } else { 14.0 }));
         beside.push(if both { side.height(Len::Fit).most(0.0, room.h * 0.34) } else { side });
@@ -1172,9 +1207,9 @@ fn sheet(page: &Page, room: &Room) -> Node {
             }
             // a short list: all lines are there. A long one moves by itself
             (Body::Items(l), "main" | "tribe" | "list") if l.items.len() <= 60 => {
-                kids.push(column(l.items.iter().enumerate().map(|(n, i)| turning_line(i, l.chosen == Some(n), 2)).collect()).gap(6.0));
+                kids.push(column(l.items.iter().enumerate().map(|(n, i)| turning_line(i, l.chosen == Some(n), 2, &[])).collect()).gap(6.0));
             }
-            (Body::Items(l), "main" | "list") => foot.insert(0, lines(l).height(Len::Units(high))),
+            (Body::Items(l), "main" | "list") => foot.insert(0, lines(l, 0.0).height(Len::Units(high))),
             (Body::People(t), _) => kids.push(skin::people(t).height(Len::Fit)),
             (Body::Explain(_), _) if low => {}
             (Body::Explain(_), _) => foot.push(skin::part(&p.body, room)),

@@ -131,6 +131,7 @@ impl Menu {
     fn library_row(&self, i: &Offer) -> Item {
         let row = Item {
             badge: self.badge_of(&i.tag).into(),
+            map: i.kind == OfferKind::Map,
             pic: if i.drawn { self.pic(Picture::Offer(i.id.clone())) } else { None },
             ..Item::new(self.id(&format!("item:{}", i.id)), &i.title)
         };
@@ -227,7 +228,7 @@ impl Menu {
         let pic = if i.drawn { self.pic(Picture::Offer(i.id.clone())) } else { None };
         p = p.with("story", Body::Story { title: i.title.as_str().into(), text: text.trim().into(), pic });
         if let Some(c) = chosen {
-            let titled = |item: Item| Item { note: c.title.as_str().into(), ..item };
+            let titled = |item: Item| if item.help.is_empty() { Item { help: c.title.as_str().into(), ..item } } else { item };
             let mut act = Vec::new();
             match &c.state {
                 OfferState::Away | OfferState::Failed(_) => act.push(titled(self.main("download", "download", Some(Sign::Down)))),

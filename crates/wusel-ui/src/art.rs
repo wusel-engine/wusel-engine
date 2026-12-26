@@ -139,6 +139,11 @@ impl Slant {
         is_land.then_some(Slant { at, lean: step * high as f32 })
     }
 
+    /// All of the land, with the corners that are empty because it leans, in pixels.
+    pub fn around(&self) -> Rect {
+        Rect::new(self.at.x + self.lean.min(0.0), self.at.y, self.at.w + self.lean.abs(), self.at.h)
+    }
+
     /// The largest piece of the land with this shape (width by height), in pixels.
     pub fn filling(&self, aspect: f32) -> Rect {
         // (a little of the edge may be half clear)

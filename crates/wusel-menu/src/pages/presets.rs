@@ -729,9 +729,9 @@ impl Menu {
 
     fn preset_actions(&self, p: &Preset) -> Vec<Item> {
         if self.at.presets.shown.which == Which::Deleted {
-            return vec![Item { note: self.preset_name(p).into(), ..self.main("restore", "preset-restore", Some(Sign::Check)) }];
+            return vec![self.main_for("restore", "preset-restore", Some(Sign::Check), &self.preset_name(p))];
         }
-        let mut go = Item { note: self.preset_name(p).into(), ..self.main("use", "preset-use", Some(Sign::Check)) };
+        let mut go = self.main_for("use", "preset-use", Some(Sign::Check), &self.preset_name(p));
         if let Some(why) = &self.world.preset_fixed {
             (go.locked, go.help) = (true, why.as_str().into());
         } else if self.world.presets.get(self.world.preset).is_some_and(|x| x.id == p.id) {

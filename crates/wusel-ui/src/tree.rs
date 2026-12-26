@@ -358,6 +358,11 @@ impl Lay<'_> {
                 }
                 p.bottom += self.m.px(l.depth);
             }
+            if let Some(letters) = n.heads {
+                let row = self.m.px(self.th.look(Plate::Row).pad_x);
+                p.left += row;
+                p.right += row + self.m.bar + self.m.px(8.0) + if letters { self.m.finger.max(self.m.px(48.0)) } else { 0.0 };
+            }
             if n.key.is_some() && !matches!(n.kind, Kind::Choice { .. }) && !self.t.only_sign(i) {
                 p.right += hint_room(self.m);
                 // a name in the middle stays there
@@ -809,7 +814,10 @@ impl Lay<'_> {
                 match x.lines {
                     1 => (s.size * s.line).ceil(),
                     n if self.t.items[i].node.begun => self.fonts.begin(&x.text, &s, w, n).h,
-                    n => self.fonts.lay(&x.text, x.rich, &s, w, n).h,
+                    n => {
+                        let h = self.fonts.lay(&x.text, x.rich, &s, w, n).h;
+                        if self.t.items[i].node.steady { h.max((s.size * s.line).ceil() * n as f32) } else { h }
+                    }
                 }
             }
             Kind::Hint { text, .. } => {

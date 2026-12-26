@@ -256,7 +256,7 @@ impl App {
             let low = room.h < 900.0;
             let stops = node::carousel("stops", stops.clone(), at).height(Len::Units(if low { 250.0 } else { 320.0 }));
             let right = vec![places.fill(), node::progress(0.4).wide(), stops];
-            let list = item_lines(&list);
+            let list = item_lines(&list, 0.0);
             if room.w < 1000.0 {
                 return list;
             }

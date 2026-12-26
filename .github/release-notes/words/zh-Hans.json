@@ -730,5 +730,6 @@
  "The texts for sharing a preset or a whole match are short again and fit into one message on Discord; versions before this one cannot read the new ones": "用来分享预设或整局比赛的文本又变短了，一条 Discord 消息就能放下；更早的版本读不了新的文本",
  "A new version is found within minutes while the menu is open, and at once by opening the page behind the version number": "菜单打开时，几分钟内就会发现新版本；打开版本号后面的页面则会立即检查",
  "The Settlers IV: random maps begin with 1024 × 1024, mirrored for two teams of four, also where the game was chosen first; larger ones can be chosen there, too": "《工人物语4》：先选择游戏时，随机地图也以 1024 × 1024 开始，为两支四人队伍镜像；更大的尺寸也可以在那里选择",
- "With the mouse only what can be pressed answers, quietly: no more bright frames around rows of tabs and whole lists. With a controller or the keyboard the frame shows where you are, as before": "使用鼠标时，只有可以按下的项目会有反应，而且很柔和：整排标签页和整个列表周围不再出现明亮的边框。使用手柄或键盘时，边框仍会像以前一样显示当前位置"
+ "With the mouse only what can be pressed answers, quietly: no more bright frames around rows of tabs and whole lists. With a controller or the keyboard the frame shows where you are, as before": "使用鼠标时，只有可以按下的项目会有反应，而且很柔和：整排标签页和整个列表周围不再出现明亮的边框。使用手柄或键盘时，边框仍会像以前一样显示当前位置",
+ "The list of the maps shows the whole map in each row, players and size stand in columns, and a press on their names sorts the list. Beside this and the other lists nothing jumps any more when you go from one to the next: long descriptions move in a place of their own": "地图列表的每一行都显示整张地图，玩家数和大小各占一列，按列名即可排序。在这个列表和其他列表里切换条目时，旁边的内容不再跳动：较长的说明在自己的区域内滚动"
 }

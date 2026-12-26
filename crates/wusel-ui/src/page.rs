@@ -92,6 +92,14 @@ pub struct Part {
 }
 
 impl Part {
+    /// A list has no columns where it is not wide enough for them.
+    pub fn within(&self, wide: f32) -> Part {
+        match &self.body {
+            Body::Items(l) if l.columns(wide).is_empty() => Part { slot: self.slot, body: Body::Items(l.bare()) },
+            _ => self.clone(),
+        }
+    }
+
     /// All about what is chosen, ready made: where there is no room for it the page opens it
     /// when somebody chooses something, so a skin leaves it out without a button for it.
     pub fn opens_itself(&self) -> bool {
@@ -125,6 +133,19 @@ pub struct Items {
     pub chosen: Option<usize>,
     /// They are sorted by name.
     pub sorted: bool,
+    /// What stands over [`Item::cells`], and first of all over the names.
+    pub heads: Rc<[Head]>,
+}
+
+/// The name over a column of a list. Pressing it is a `What::Press`.
+#[derive(Clone, Debug)]
+pub struct Head {
+    pub id: Id,
+    pub name: Rc<str>,
+    /// Units. The names have what the others leave.
+    pub wide: f32,
+    /// The list is sorted by it.
+    pub sorts: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -158,6 +179,10 @@ pub struct Item {
     /// Seconds to hold "confirm" on a controller, see [`Node::hold`].
     pub hold: f32,
     pub rank: Rank,
+    /// The same as `note` in columns, for lists that have [`Items::heads`].
+    pub cells: Rc<[Rc<str>]>,
+    /// Its picture is a map: all of it is shown, without the empty corners around it.
+    pub map: bool,
 }
 
 /// One of a few: parts of the page, a preset, a difficulty.
@@ -280,6 +305,20 @@ impl Page {
         self.parts.iter().any(|p| p.slot == "people" && matches!(p.body, Body::Own(_))) && self.part("story").is_none()
     }
 
+    /// Somebody goes through a list, and beside it stands what there is to say about each: every part of
+    /// that has the same place and size, however much it is.
+    pub fn is_steady(&self) -> bool {
+        let list = |slot| matches!(self.part(slot), Some(Body::Items(l)) if !l.items.is_empty());
+        let of_campaigns = matches!(&*self.kind, "campaign" | "campaigns");
+        matches!(self.part("story"), Some(Body::Story { .. })) && (list("list") && !matches!(self.part("main"), Some(Body::Options(_))) || of_campaigns && list("main"))
+    }
+
+    /// … and some of them have a picture: the place of one stays empty beside the others.
+    pub fn is_pictured(&self) -> bool {
+        let of = |slot| matches!(self.part(slot), Some(Body::Items(l)) if l.items.iter().any(|i| i.pic.is_some()));
+        self.is_steady() && (of("list") || of("main"))
+    }
+
     pub fn note(mut self, s: &str) -> Page {
         self.note = s.into();
         self
@@ -355,9 +394,22 @@ impl Item {
 
 impl Items {
     pub fn new(id: impl Into<Id>, items: Vec<Item>) -> Items {
-        Items { id: id.into(), items: items.into(), chosen: None, sorted: false }
+        Items { id: id.into(), items: items.into(), chosen: None, sorted: false, heads: Rc::from([]) }
+    }
+
+    /// The same without columns.
+    pub fn bare(&self) -> Items {
+        Items { heads: Rc::from([]), ..self.clone() }
+    }
+
+    /// The columns beside the names, if a list about so `wide` has room for them.
+    pub fn columns(&self, wide: f32) -> &[Head] {
+        if wide < COLUMNS { &[] } else { self.heads.get(1..).unwrap_or(&[]) }
     }
 }
+
+/// In a list narrower than this the columns are a line below or beside the name.
+const COLUMNS: f32 = 720.0;
 
 impl Value {
     /// The name of what is chosen.

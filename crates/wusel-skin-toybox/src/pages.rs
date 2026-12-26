@@ -240,23 +240,26 @@ fn dot(on: bool) -> Option<Node> {
 
 /// An item as one line. `marks`: something in this list is chosen, so all
 /// lines keep a place for the dot. `turns`: its name may go on below.
-fn line(i: &Item, chosen: bool, marks: bool, turns: bool) -> Node {
+fn line(i: &Item, chosen: bool, marks: bool, turns: bool, columns: &[Head]) -> Node {
     let mut kids: Vec<Node> = Vec::new();
     if marks {
         kids.push(dot(chosen).unwrap_or_else(|| space().width(Len::Units(18.0)).height(Len::Units(18.0))));
     }
     kids.extend(tokens_of(i, 44.0));
     if let Some(p) = i.pic {
-        kids.push(framed(p, 74.0, 46.0).spare());
+        kids.push(if i.map { framed(p, 84.0, 52.0).fitted(Fit::Land) } else { framed(p, 74.0, 46.0) }.spare());
     }
     kids.push(label(&i.name).lines(if turns { 2 } else { 1 }).wide());
     if let Some(p) = i.progress {
         kids.push(progress(p).width(Len::Units(150.0)).spare());
     }
-    if !i.note.is_empty() {
+    let cells = skin::cells(i, columns);
+    if cells.is_none() && !i.note.is_empty() {
         kids.push(note(&i.note).right().spare());
     }
     kids.extend(mark(i).map(|m| m.node(32.0)));
+    // (behind the sign, which would push them aside)
+    kids.extend(cells);
     let mut n = press(i.id, row(kids).gap(16.0)).plate(Plate::Row).chosen(chosen);
     (n.hold, n.first, n.off) = (i.hold, i.first, i.locked);
     if marks {
@@ -266,18 +269,19 @@ fn line(i: &Item, chosen: bool, marks: bool, turns: bool) -> Node {
 }
 
 fn lines(l: &Items) -> Node {
-    let (items, chosen) = (l.items.clone(), l.chosen);
-    let mut n = rows(l.id, items.len(), 74.0, move |i| line(&items[i], chosen == Some(i), chosen.is_some(), false)).gap(4.0);
+    let (items, chosen, columns) = (l.items.clone(), l.chosen, l.columns(f32::MAX).to_vec());
+    let mut n = rows(l.id, items.len(), 74.0, move |i| line(&items[i], chosen == Some(i), chosen.is_some(), false, &columns)).gap(4.0);
     if let (true, Kind::Rows(r)) = (l.sorted, &mut n.kind) {
         r.letters = letters(l.items.iter().map(|i| &*i.name));
     }
-    with_ids(n, l)
+    skin::headed(l, f32::MAX, 0.0, with_ids(n, l))
 }
 
 fn with_ids(mut n: Node, l: &Items) -> Node {
     if let Kind::Rows(r) = &mut n.kind {
         r.ids = l.items.iter().map(|i| i.id).collect();
         r.chosen = l.chosen;
+        r.steady |= !l.heads.is_empty();
     }
     n
 }
@@ -419,6 +423,9 @@ impl Build<'_> {
     /// Words about what is chosen, on a card of about this height. Where
     /// that is little, the picture goes with the words when they are read on.
     fn story(&self, slot: &str, title: &str, text: &str, pic: Option<Pic>, high: f32) -> Node {
+        if slot == "story" && self.page.is_steady() {
+            return self.steady_story(title, text, pic, high);
+        }
         let name = id("story").at(slot.len());
         // a title of two lines, a window for the text, what is around them
         let left = high - 92.0 - 2.0 * self.finger.max(64.0) - 76.0;
@@ -453,6 +460,23 @@ impl Build<'_> {
         }
         let words = column(kids).gap(8.0).pad(14.0, 6.0).fill();
         column(pic.into_iter().chain([words]).collect()).plate(Plate::Card)
+    }
+
+    /// The same beside a list: whoever goes from one to the next finds everything where it was, and only
+    /// what there is to read moves.
+    fn steady_story(&self, title: &str, text: &str, pic: Option<Pic>, high: f32) -> Node {
+        let own = id("story").at(id(title).0 as usize);
+        let how = if ["maps", "library", "plans"].contains(&&*self.page.kind) { Fit::Land } else { Fit::Cover };
+        let place = |h: f32| pic.map_or_else(space, |p| framed(p, 100.0, h).fitted(how)).wide().height(Len::Units(h));
+        let pictured = self.page.is_pictured();
+        let left = (high - 96.0 - 200.0).min(self.h * 0.26).min(280.0);
+        let name = head(title).lines(2).steady();
+        if left < 110.0 && pictured {
+            let all = column(vec![place((high * 0.4).max(90.0)), name, rich(text)]).gap(8.0).pad(8.0, 4.0);
+            return column(vec![scroll(own, all).tall()]).plate(Plate::Card);
+        }
+        let words = column(vec![name, scroll(own, rich(text))]).gap(8.0).pad(14.0, 6.0).fill();
+        column(pictured.then(|| place(left)).into_iter().chain([words]).collect()).plate(Plate::Card)
     }
 
     fn low(&self) -> bool {

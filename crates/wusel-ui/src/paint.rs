@@ -690,7 +690,14 @@ impl<'a> Painter<'a> {
         };
         self.again |= seen.moves();
         let slant = if of.is_none() && fit == Fit::Cover { self.art.slants.get(&pic) } else { None };
-        let of = of.unwrap_or(Rect::new(0.0, 0.0, 1.0, 1.0));
+        let land = if of.is_none() && fit == Fit::Land { self.art.slants.get(&pic) } else { None };
+        let of = match land {
+            Some(s) => {
+                let r = s.around();
+                Rect::new(r.x / seen.size.0, r.y / seen.size.1, r.w / seen.size.0, r.h / seen.size.1)
+            }
+            None => of.unwrap_or(Rect::new(0.0, 0.0, 1.0, 1.0)),
+        };
         let (w, h) = (seen.size.0 * of.w, seen.size.1 * of.h);
         // (a frame in the shape of the picture shows the whole map)
         let (aspect, own) = (at.w / at.h.max(1.0), w / h.max(1.0));
@@ -705,7 +712,7 @@ impl<'a> Painter<'a> {
         for (pic, t) in seen.of {
             let tint = faded(tint, t);
             let k = (at.w / w.max(1.0), at.h / h.max(1.0));
-            if fit == Fit::Whole {
+            if fit != Fit::Cover {
                 let k = k.0.min(k.1);
                 let at = at.anchor(w * k, h * k, 0.5, 0.5).snapped();
                 self.out.cmds.push(Cmd::Picture { pic, at, part: of, radius, tint });

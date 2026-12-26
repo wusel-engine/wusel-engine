@@ -91,6 +91,7 @@ impl Menu {
                 badge: badge(tag(r.game)).into(),
                 note: r.when.as_str().into(),
                 pic: self.pic(Picture::Map(r.path.clone())),
+                map: true,
                 ..Item::new(self.id(&format!("recent:{}", r.path.display())), &self.recent_name(r))
             };
             self.world.recent.iter().filter(|r| self.shows(r.game)).map(make).collect()

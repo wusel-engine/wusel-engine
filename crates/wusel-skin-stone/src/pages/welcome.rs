@@ -55,7 +55,7 @@ impl Build<'_> {
             answers.push(grid(100.0, n, plates.collect()).id(l.id).gap(8.0));
         } else {
             // little room: one line each, close together
-            answers.extend(l.items.iter().enumerate().map(|(k, i)| line(i, l.chosen == Some(k), true, false, false).wide().height(Len::Units(54.0f32.max(self.finger)))));
+            answers.extend(l.items.iter().enumerate().map(|(k, i)| line(i, l.chosen == Some(k), true, false, false, &[]).wide().height(Len::Units(54.0f32.max(self.finger)))));
             if asked > 1 {
                 answers[0] = label(title).lines(3).tone(Tone::Note);
             }

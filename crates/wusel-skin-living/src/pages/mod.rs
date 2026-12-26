@@ -20,6 +20,7 @@ use wusel_ui::{
     node::*,
     page::*,
     screen::Room,
+    skin::{cells, headed, thumb, trimmed},
     theme::{Plate, Role, Theme},
 };
 
@@ -218,11 +219,15 @@ struct Look {
     /// Its note can be read in the line, and need not be the help as well.
     roomy: bool,
     high: f32,
+    /// So wide are its columns; 0: there are none.
+    cells: f32,
 }
 
 impl Look {
     /// For a list about so `wide`.
-    fn of(all: &[Item], wide: f32, room: &Room) -> Look {
+    fn of(l: &Items, wide: f32, room: &Room) -> Look {
+        let all = &l.items;
+        let cells = l.columns(wide).iter().map(|h| h.wide + 16.0).sum::<f32>();
         let badge = all.iter().map(|i| about(&i.badge, 28.0) + 8.0).fold(46.0, f32::max);
         let pictures = all.iter().any(|i| i.pic.is_some());
         let (mut below, mut lines, mut noted) = (false, 1.0f32, false);
@@ -231,27 +236,28 @@ impl Look {
                 + if i.badge.is_empty() { 0.0 } else { badge + 16.0 }
                 + if pictures { 100.0 } else { 0.0 }
                 + if i.progress.is_some() { 166.0 } else { 0.0 }
-                + if mark(i).is_some() { 46.0 } else { 0.0 };
+                + if mark(i).is_some() { 46.0 } else { 0.0 }
+                + cells;
             let name = about(&i.name, 28.0);
-            below |= !i.note.is_empty() && name + about(&i.note, 25.0) + 16.0 > wide - taken;
+            below |= cells == 0.0 && !i.note.is_empty() && name + about(&i.note, 25.0) + 16.0 > wide - taken;
             noted |= !i.note.is_empty();
             if name > wide - taken {
                 lines = 2.0;
             }
         }
         let high = 30.0 + lines * 34.0 + if below && noted { 24.0 } else { 0.0 };
-        Look { badge, pictures, below, roomy: room.w >= 1320.0, high }
+        Look { badge, pictures, below, roomy: room.w >= 1320.0, high, cells }
     }
 }
 
 /// An item of a long list: a stop along a trail.
-fn line(i: &Item, chosen: bool, look: Look) -> Node {
+fn line(i: &Item, chosen: bool, look: Look, columns: &[Head]) -> Node {
     let mut kids = Vec::new();
     if !i.badge.is_empty() {
         kids.push(badge(&i.badge).width(Len::Units(look.badge)));
     }
     if let Some(p) = i.pic {
-        kids.push(pictured(p, 84.0, 48.0).spare());
+        kids.push(rounded(thumb(i, p, 84.0, 48.0)).spare());
     } else if look.pictures {
         kids.push(space().width(Len::Units(84.0)).height(Len::Fit).spare());
     }
@@ -260,7 +266,7 @@ fn line(i: &Item, chosen: bool, look: Look) -> Node {
         names.push(note(&i.note));
     }
     kids.push(column(names).gap(0.0).wide());
-    if !look.below && !i.note.is_empty() {
+    if look.cells == 0.0 && !look.below && !i.note.is_empty() {
         kids.push(note(&i.note).right().spare());
     }
     if let Some(p) = i.progress {
@@ -269,12 +275,14 @@ fn line(i: &Item, chosen: bool, look: Look) -> Node {
     if let Some(s) = mark(i) {
         kids.push(sign(s, 30.0));
     }
+    // (behind the sign, which would push them aside)
+    kids.extend(cells(i, columns));
     let mut n = held(i, press(i.id, row(kids).gap(16.0)).plate(Plate::Row).chosen(chosen));
     if look.roomy {
         n = n.help(&i.help);
     }
     n.pad.right = -24.0;
-    n
+    trimmed(i, n)
 }
 
 /// The number of a game, in the brown of old charts.
@@ -283,7 +291,10 @@ fn badge(s: &str) -> Node {
 }
 
 fn pictured(p: wusel_ui::draw::Pic, w: f32, h: f32) -> Node {
-    let mut n = picture(p, w, h);
+    rounded(picture(p, w, h))
+}
+
+fn rounded(mut n: Node) -> Node {
     if let Kind::Picture { radius, .. } = &mut n.kind {
         *radius = 9.0;
     }
@@ -303,21 +314,22 @@ fn lines(l: &Items, wide: f32, room: &Room) -> Node {
     if l.items.is_empty() {
         return asleep();
     }
-    let (items, chosen, look) = (l.items.clone(), l.chosen, Look::of(&l.items, wide, room));
-    let mut n = rows(l.id, items.len(), look.high, move |i| line(&items[i], chosen == Some(i), look)).gap(4.0);
+    let (items, chosen, look, columns) = (l.items.clone(), l.chosen, Look::of(l, wide, room), l.columns(wide).to_vec());
+    let mut n = rows(l.id, items.len(), look.high, move |i| line(&items[i], chosen == Some(i), look, &columns)).gap(4.0);
     named(&mut n, l);
     if let Kind::Rows(r) = &mut n.kind
         && l.sorted
     {
         r.letters = letters(l.items.iter().map(|i| &*i.name));
     }
-    n
+    headed(l, wide, 24.0, n)
 }
 
 fn named(n: &mut Node, l: &Items) {
     if let Kind::Rows(r) = &mut n.kind {
         r.ids = l.items.iter().map(|i| i.id).collect();
         r.chosen = l.chosen;
+        r.steady |= !l.heads.is_empty();
     }
 }
 

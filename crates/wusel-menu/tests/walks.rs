@@ -2,7 +2,7 @@
 
 //! What people do with the pages, step by step.
 
-use crate::desk;
+use crate::{desk, looks};
 use desk::{Desk, screens};
 use std::path::PathBuf;
 use wusel_input::{device::PadButton as B, key::Key};
@@ -2443,6 +2443,74 @@ fn only_buttons_and_keys_have_a_frame() {
     }
 }
 
+/// Whoever goes through a list finds every button where it was, however much there is to say about
+/// each, in every look.
+#[test]
+fn nothing_beside_a_list_moves() {
+    let mut wrong = Vec::new();
+    for look in looks::LOOKS {
+        for screen in [HD, Screen::new(1366.0, 768.0), Screen::new(2560.0, 1440.0)] {
+            let mut d = Desk::new(if look == "paper" { look } else { "night" }, "en", screen, sample::many());
+            looks::wear(&mut d, look, "en");
+            // one map has much to say, one nothing
+            let maps: Vec<PathBuf> = d.menu.world.maps.iter().filter_map(|m| m.path().map(PathBuf::from)).collect();
+            for (n, path) in maps.iter().enumerate() {
+                let title = if n % 3 == 0 { "A valley with a name that is a good deal longer than that of all the others" } else { "" };
+                let text = if n % 2 == 0 { "The river has two arms, and whoever holds the bridge holds the land. ".repeat(40) } else { String::new() };
+                d.menu.described(&mut d.ui, path, Some(wusel_catalog::Description { title: title.into(), text, tips: String::new() }));
+            }
+            for kind in ["maps", "saves", "replays", "presets", "plans"] {
+                d.show(kind);
+                d.wait(0.5);
+                let page = d.menu.shown();
+                let Some(Body::Items(list)) = page.part("list") else { continue };
+                let mut first: Option<Vec<(String, wusel_ui::geom::Rect)>> = None;
+                for i in list.items.iter().skip(1).take(6) {
+                    let name = d.menu.name_of(i.id).to_string();
+                    d.say(&name, What::Press);
+                    d.wait(0.5);
+                    if d.menu.page() != kind {
+                        break;
+                    }
+                    let of = |b: Option<&Body>| if let Some(Body::Items(l)) = b { l.items.iter().map(|i| i.id).collect() } else { Vec::new() };
+                    let now = d.menu.shown();
+                    let mut ids: Vec<_> = of(now.part("act"));
+                    ids.extend(of(now.part("more")));
+                    ids.extend(["behind:filter", "behind:*", "behind:act", "behind:more"].map(id));
+                    let places: Vec<_> = ids.into_iter().filter_map(|i| Some((d.menu.name_of(i).to_string(), d.ui.rect(i)?))).collect();
+                    match &first {
+                        None => first = Some(places),
+                        Some(f) if *f != places => {
+                            wrong.push(format!("{look} {} × {} {kind}, {name}: {places:?} instead of {f:?}", screen.w, screen.h));
+                            break;
+                        }
+                        Some(_) => {}
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// The columns of the maps say what they are, and sort the list.
+#[test]
+fn the_heads_of_the_maps_sort_them() {
+    let mut d = desk(sample::many());
+    d.show("maps");
+    d.wait(0.3);
+    let players = |d: &Desk| match d.menu.shown().part("list") {
+        Some(Body::Items(l)) => l.items.iter().map(|i| i.cells[0].parse::<u32>().unwrap()).collect::<Vec<_>>(),
+        _ => Vec::new(),
+    };
+    let by_name = players(&d);
+    d.click("sort:players");
+    let sorted = players(&d);
+    assert!(sorted.is_sorted_by(|a, b| a >= b) && sorted != by_name, "{sorted:?}");
+    d.click("sort:players");
+    assert_eq!(players(&d), by_name, "once more: by name");
+}
+
 /// All five tribes stand side by side on a screen held upright too: the names go above the values.
 #[test]
 fn five_tribes_are_compared_on_a_screen_held_upright() {
@@ -3698,7 +3766,7 @@ fn saves_of_another_build() {
     d.show("saves");
     d.wait(0.2);
     assert!(d.reads("Launcher build") && d.reads("your own savegames"));
-    assert!(d.menu.shown().item("rename".into()).is_none());
+    assert!(d.menu.shown().item("rename".into()).is_none_or(|i| i.locked));
     let signs: Vec<Option<Sign>> = match d.menu.shown().part("list") {
         Some(Body::Items(l)) => l.items.iter().map(|i| i.sign).collect(),
         _ => Vec::new(),

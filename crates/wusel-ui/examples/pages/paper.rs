@@ -71,7 +71,7 @@ impl Paper {
 
     fn campaigns(&self, page: &Page, room: &Room) -> Option<Node> {
         let (Some(Body::Items(l)), Some(Body::Pick(game))) = (page.part("main"), page.part("game")) else { return None };
-        let left = vec![heading(page, vec![]), pick(game), item_lines(l)];
+        let left = vec![heading(page, vec![]), pick(game), item_lines(l, 0.0)];
         let story = scroll("story", part(page.part("story")?, room));
         Some(book(page, room, left, vec![story]))
     }

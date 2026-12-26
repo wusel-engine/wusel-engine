@@ -1126,6 +1126,17 @@ impl Menu {
         Item { key: Some(Action::Extra), ..self.button(name, key, sign, Rank::Main) }
     }
 
+    /// The button for what is chosen in a list. Its help says what that is: a name on it would make it
+    /// higher for one than for another, and everything beside the list would move.
+    pub(crate) fn main_for(&self, name: &str, key: &str, sign: Option<Sign>, of: &str) -> Item {
+        Item { help: of.into(), ..self.main(name, key, sign) }
+    }
+
+    /// A button that keeps its place where there is nothing for it to do with what is chosen.
+    pub(crate) fn small_if(&self, can: bool, name: &str, key: &str, sign: Option<Sign>) -> Item {
+        Item { locked: !can, ..self.small(name, key, sign) }
+    }
+
     pub(crate) fn small(&self, name: &str, key: &str, sign: Option<Sign>) -> Item {
         self.button(name, key, sign, Rank::Small)
     }

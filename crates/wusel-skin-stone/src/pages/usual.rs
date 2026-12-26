@@ -563,6 +563,8 @@ impl Build<'_> {
             body.push(turning(tools).gap(12.0));
         }
         let left = self.inner() - side_w - 20.0 - if blocks.is_some() { 330.0 } else { 0.0 };
+        let middle: Vec<Part> = middle.into_iter().map(|p| p.within(left - 60.0)).collect();
+        let middle: Vec<&Part> = middle.iter().collect();
         body.push(match middle[..] {
             [Part { body: Body::Items(l), .. }] if tale.is_some() && self.atlas_of(l, (left, body_h)) => self.atlas(l, (left, body_h)),
             _ => self.middle(middle),
@@ -647,6 +649,8 @@ impl Build<'_> {
 
     /// Little room: the middle, the button of the page, and one for the rest.
     fn tight(&self, middle: Vec<&Part>, mut rest: Rest) -> Node {
+        let middle: Vec<Part> = middle.into_iter().map(|p| p.within(self.inner() - 60.0)).collect();
+        let middle: Vec<&Part> = middle.iter().collect();
         rest.0.retain(|p| !p.opens_itself());
         let mut kids = Vec::new();
         let mut foot = Vec::new();
@@ -1046,7 +1050,7 @@ impl Build<'_> {
     fn choice(&self, i: &Item, chosen: bool, marks: bool) -> Node {
         // a long name beside the token of a game, such as a tribe with the economy of another
         let turns = i.name.chars().count() > if i.badge.is_empty() { 22 } else { 12 };
-        let mut n = line(i, chosen, marks, false, turns);
+        let mut n = line(i, chosen, marks, false, turns, &[]);
         n.least_h = 70.0;
         n
     }

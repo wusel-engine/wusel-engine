@@ -184,6 +184,13 @@ impl Menu {
             found.into_iter().map(|n| &self.world.maps[n]).filter(|x| shown(x)).map(|x| self.map_row(x)).collect()
         });
         items.sorted = m.filter[5] == 0;
+        // (as wide as their names and as "1024 × 1024")
+        let wide = |s: &str| s.chars().map(|c| if c as u32 >= 0x2e80 { 27.0 } else { 15.0 }).sum::<f32>() + 6.0;
+        let head = |(n, (key, least)): (usize, (&str, f32))| {
+            let name = self.t(&format!("filter-sort-{n}"));
+            Head { id: self.id(&format!("sort:{key}")), wide: wide(&name).max(least), name: name.into(), sorts: m.filter[5] == n }
+        };
+        items.heads = [("name", 0.0), ("players", 60.0), ("size", 160.0)].into_iter().enumerate().map(head).collect();
         items
     }
 
@@ -193,6 +200,8 @@ impl Menu {
         let item = Item {
             badge: self.badge_of(&m.source).into(),
             note: Menu::line(&[&players, &size]).into(),
+            cells: vec![std::rc::Rc::<str>::from(m.players.to_string()), size.as_str().into()].into(),
+            map: true,
             pic: m.path().and_then(|p| self.pic(Picture::Map(p.into()))),
             sign: matches!(m.what, Map::Random(_)).then_some(Sign::Dice),
             ..Item::new(self.id(&key(m)), &self.cat(&m.name))
@@ -265,15 +274,17 @@ impl Menu {
         }
         if let Some(x) = chosen {
             let take = if m.for_editor { "maps-open" } else { "maps-take" };
-            let mut act = vec![Item { note: self.cat(&x.name).into(), ..self.main("take", take, Some(Sign::Check)) }];
-            if x.path().is_some() && self.world.can.editor && !m.for_editor {
-                act.push(self.small("edit", "maps-to-editor", None));
+            let mut act = vec![self.main_for("take", take, Some(Sign::Check), &self.cat(&x.name))];
+            // (what only some of them have stays in its place beside the others)
+            if self.world.can.editor && !m.for_editor {
+                act.push(self.small_if(x.path().is_some(), "edit", "maps-to-editor", None));
             }
-            if self.origin(x).is_some_and(|o| self.world.sources.iter().any(|s| s.id == o.source)) {
-                act.push(self.small("source", "map-source", None));
+            if !self.map_sources().is_empty() {
+                let known = self.origin(x).is_some_and(|o| self.world.sources.iter().any(|s| s.id == o.source));
+                act.push(self.small_if(known, "source", "map-source", None));
             }
-            if x.own && self.world.can.folders && !self.world.can.phone {
-                act.push(self.small("folder", "show-folder", None));
+            if self.world.can.folders && !self.world.can.phone && self.world.maps.iter().any(|m| m.own) {
+                act.push(self.small_if(x.own, "folder", "show-folder", None));
             }
             p = p.with("act", Body::Items(Items::new("map-act", act)));
         }
@@ -356,6 +367,12 @@ impl Menu {
                 self.set_folder(folder);
             }
             (What::Text(t), "search") => self.at.maps.list.text = t.clone(),
+            (What::Press, "sort:name" | "sort:players" | "sort:size") => {
+                let by = ["sort:name", "sort:players", "sort:size"].iter().position(|s| *s == name).unwrap_or(0);
+                // (once more: by name again)
+                let now = &mut self.at.maps.filter[5];
+                *now = if *now == by { 0 } else { by };
+            }
             (What::Choose(n), _) if name.starts_with("filter:") => {
                 if let Some(f) = FILTERS.iter().position(|f| f.0 == &name[7..]) {
                     if f == ORIGIN {

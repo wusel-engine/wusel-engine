@@ -390,10 +390,13 @@ pub(super) fn length(b: &Body) -> f32 {
 
 /// The focus of whoever comes to the page.
 fn begin(n: &mut Node) {
+    if n.heads.is_some() {
+        return;
+    }
     let can = n.press || n.holds || matches!(n.kind, Kind::Rows(_));
     if can {
         n.first = true;
-    } else if let Some(k) = n.kids.iter_mut().find(|k| !matches!(k.kind, Kind::Text(_))) {
+    } else if let Some(k) = n.kids.iter_mut().find(|k| !matches!(k.kind, Kind::Text(_)) && k.heads.is_none()) {
         begin(k);
     }
 }
@@ -470,8 +473,34 @@ fn filling(i: &Item) -> Node {
     column(vec![row(kids), bar]).gap(6.0).pad(0.0, 8.0).id(i.id)
 }
 
+/// Beside a list: whoever goes from one to the next finds everything where it was, and only what
+/// there is to read moves.
+fn steady_story(key: Id, (name, text, pic): (&str, &str, Option<wusel_ui::draw::Pic>), page: &Page, high: f32) -> Node {
+    let of_map = ["maps", "library", "plans"].contains(&&*page.kind);
+    let most = (high * 0.32 - 145.0).clamp(90.0, 200.0);
+    let mut kids = Vec::new();
+    match pic {
+        Some(p) => kids.push(pictured(p, 1.0, most).fitted(if of_map { Fit::Land } else { Fit::Cover }).wide()),
+        None if page.is_pictured() => kids.push(space().height(Len::Units(most))),
+        None => {}
+    }
+    if !name.is_empty() {
+        kids.push(head(name).lines(2).steady());
+    }
+    let own = key.at(id(name).0 as usize);
+    if high < 1000.0 {
+        kids.push(rich(text));
+        return scroll(own, column(kids).gap(10.0));
+    }
+    kids.push(scroll(own, rich(text)));
+    column(kids).gap(10.0).fill()
+}
+
 /// Picture and words. In the middle of a page a line is not too long.
 fn story(key: Id, name: &str, text: &str, pic: Option<wusel_ui::draw::Pic>, page: &Page, (alone, high): (bool, f32)) -> Node {
+    if !alone && page.is_steady() {
+        return steady_story(key, (name, text, pic), page, high);
+    }
     // nothing here to look at: he can as well take a nap
     let empty = alone && pic.is_none() && text.len() < 400 && &*page.kind != "news";
     let middle = |n: Node| if empty { n.centered() } else { n };

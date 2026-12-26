@@ -230,22 +230,23 @@ impl Menu {
             p = p.with("story", Body::Story { title: s.name.as_str().into(), text: text.into(), pic });
         }
         if let Some(s) = self.chosen_row(&items, l).and_then(|n| self.save_named(&n)) {
-            let titled = |i: Item| Item { note: s.name.as_str().into(), ..i };
             let mut act = Vec::new();
             if s.elsewhere {
-                act.push(titled(self.main("download", "save-fetch", Some(Sign::Down))));
+                act.push(self.main_for("download", "save-fetch", Some(Sign::Down), &s.name));
             } else {
-                let load = titled(self.main("load", "load", Some(Sign::Flag)));
+                let load = self.main_for("load", "load", Some(Sign::Flag), &s.name);
                 act.push(match &s.broken {
                     Some(why) => Item { locked: true, help: why.as_str().into(), ..load },
                     None => load,
                 });
-                if s.network && s.broken.is_none() {
-                    act.push(self.small("host", "save-host", Some(Sign::Person)));
-                }
-                if s.build.is_none() {
-                    act.push(self.small("rename", "rename", None));
-                }
+            }
+            // (what only some of them have stays in its place beside the others)
+            let some = |f: &dyn Fn(&Save) -> bool| self.world.saves.iter().any(f);
+            if some(&|s| s.network && !s.elsewhere) {
+                act.push(self.small_if(s.network && s.broken.is_none() && !s.elsewhere, "host", "save-host", Some(Sign::Person)));
+            }
+            if some(&|s| s.build.is_none() && !s.elsewhere) {
+                act.push(self.small_if(s.build.is_none() && !s.elsewhere, "rename", "rename", None));
             }
             act.push(self.small("delete", "delete", Some(Sign::Cross)));
             p = p.with("act", Body::Items(Items::new("save-act", act)));
@@ -285,13 +286,13 @@ impl Menu {
             let mut act = vec![match &r.needs {
                 Some(n) => self.release_button("watch", n, "watch"),
                 None => {
-                    let watch = Item { note: r.name.as_str().into(), ..self.main("watch", "watch-replay", Some(Sign::Right)) };
-                    let help = if r.still == Still::Here { self.t("replay-here") } else { String::new() };
+                    let watch = self.main("watch", "watch-replay", Some(Sign::Right));
+                    let help = if r.still == Still::Here { self.t("replay-here") } else { r.name.clone() };
                     Item { locked: r.still == Still::Here, help: help.into(), ..watch }
                 }
             }];
-            if r.needs.is_none() && r.still != Still::Here && self.door_names().len() > 1 {
-                act.push(self.small("together", "watch-together", Some(Sign::Person)));
+            if self.door_names().len() > 1 {
+                act.push(self.small_if(r.needs.is_none() && r.still != Still::Here, "together", "watch-together", Some(Sign::Person)));
             }
             act.extend([
                 self.small("keep", if r.kept { "replay-let-go" } else { "replay-keep" }, Some(Sign::Star)),

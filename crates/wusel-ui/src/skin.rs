@@ -504,42 +504,90 @@ pub fn item_cards(l: &Items, room: &Room) -> Node {
     named(n, l)
 }
 
+/// The names over the columns of a list, and the list below them. Those rows end with [`cells`]; `rim`: so
+/// much further to the right than usual.
+pub fn headed(l: &Items, wide: f32, rim: f32, list: Node) -> Node {
+    let columns = l.columns(wide);
+    if columns.is_empty() {
+        return list;
+    }
+    let named = |h: &Head| note(&h.name).tone(if h.sorts { Tone::Ink } else { Tone::Note });
+    let first = press(l.heads[0].id, row(vec![named(&l.heads[0])])).wide();
+    let others = columns.iter().map(|h| press(h.id, row(vec![named(h).right().wide()])).width(Len::Units(h.wide)));
+    let mut over = row([first].into_iter().chain(others).collect()).gap(GAP);
+    over.heads = Some(l.sorted && letters(l.items.iter().map(|i| &*i.name)).len() > 1);
+    over.pad.right = -rim;
+    column(vec![over, list.tall()]).gap(4.0).fill()
+}
+
+/// Between the columns of a list.
+const GAP: f32 = 16.0;
+
+/// What stands in the columns of a list, at the end of a row; `None`: there are none.
+pub fn cells(i: &Item, columns: &[Head]) -> Option<Node> {
+    let one = |(h, s): (&Head, &Rc<str>)| note(s).right().width(Len::Units(h.wide));
+    let all: Vec<Node> = columns.iter().zip(i.cells.iter()).map(one).collect();
+    let wide = columns.iter().map(|h| h.wide).sum::<f32>() + GAP * columns.len().saturating_sub(1) as f32;
+    (!all.is_empty()).then(|| row(all).gap(GAP).width(Len::Units(wide)))
+}
+
+/// The picture of an item in a row: of a map nothing is missing, and it has all the height.
+pub fn thumb(i: &Item, p: Pic, w: f32, h: f32) -> Node {
+    if i.map { picture(p, w, h + 8.0).fitted(Fit::Land) } else { picture(p, w, h) }
+}
+
+/// Rows with such pictures have so much less above and below them.
+pub fn trimmed(i: &Item, mut n: Node) -> Node {
+    if i.map && i.pic.is_some() {
+        (n.pad.top, n.pad.bottom) = (n.pad.top - 4.0, n.pad.bottom - 4.0);
+    }
+    n
+}
+
 /// An item as one line, for long lists.
 pub fn item_line(i: &Item, chosen: bool) -> Node {
+    columned(i, chosen, &[])
+}
+
+fn columned(i: &Item, chosen: bool, columns: &[Head]) -> Node {
     let mut kids = Vec::new();
     if !i.badge.is_empty() {
         kids.push(label(&i.badge).tone(Tone::Accent).width(Len::Units(44.0)));
     }
     if let Some(p) = i.pic {
-        kids.push(picture(p, 78.0, 48.0).spare());
+        kids.push(thumb(i, p, 78.0, 48.0).spare());
     }
     kids.push(label(&i.name).wide());
-    if !i.note.is_empty() {
-        kids.push(note(&i.note).right().spare());
-    }
-    if i.locked {
-        kids.push(sign(Sign::Lock, 32.0));
+    let lock = i.locked.then(|| sign(Sign::Lock, 32.0));
+    if let Some(n) = cells(i, columns) {
+        // (no sign pushes the columns aside)
+        kids.extend(lock.into_iter().chain([n]));
+    } else {
+        kids.extend((!i.note.is_empty()).then(|| note(&i.note).right().spare()));
+        kids.extend(lock);
     }
     let mut n = press(i.id, row(kids)).plate(Plate::Row).chosen(chosen);
     (n.hold, n.off) = (i.hold, i.locked);
-    n.help(&i.help)
+    trimmed(i, n).help(&i.help)
 }
 
-pub fn item_lines(l: &Items) -> Node {
-    let (items, chosen) = (l.items.clone(), l.chosen);
-    let mut n = rows(l.id, items.len(), 64.0, move |i| item_line(&items[i], chosen == Some(i))).gap(6.0);
+/// A list about so `wide`.
+pub fn item_lines(l: &Items, wide: f32) -> Node {
+    let (items, chosen, columns) = (l.items.clone(), l.chosen, l.columns(wide).to_vec());
+    let mut n = rows(l.id, items.len(), 64.0, move |i| columned(&items[i], chosen == Some(i), &columns)).gap(6.0);
     if l.sorted
         && let Kind::Rows(r) = &mut n.kind
     {
         r.letters = letters(l.items.iter().map(|i| &*i.name));
     }
-    named(n, l)
+    headed(l, wide, 0.0, named(n, l))
 }
 
 fn named(mut n: Node, l: &Items) -> Node {
     if let Kind::Rows(r) = &mut n.kind {
         r.ids = l.items.iter().map(|i| i.id).collect();
         r.chosen = l.chosen;
+        r.steady |= !l.heads.is_empty();
     }
     n
 }

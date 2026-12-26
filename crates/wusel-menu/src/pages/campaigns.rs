@@ -376,7 +376,7 @@ impl Menu {
             let pic = if world { Picture::Campaign(c.id.clone()) } else { Picture::Mission(c.id.clone(), m.id.clone()) };
             p = p.with("story", Body::Story { title: self.cat(&m.title).into(), text: text.into(), pic: self.pic(pic) });
         }
-        let on = Item { note: chosen.map_or(String::new(), |m| self.cat(&m.title)).into(), ..self.main("briefing", "briefing-open", Some(Sign::Flag)) };
+        let on = self.main_for("briefing", "briefing-open", Some(Sign::Flag), &chosen.map_or(String::new(), |m| self.cat(&m.title)));
         p.with("act", Body::Items(Items::new("campaign-act", vec![on])))
             .with("help", Body::Explain(2))
             .first(self.id(&first))

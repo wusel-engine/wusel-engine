@@ -284,6 +284,8 @@ pub enum Fit {
     /// Cut off what is too much.
     Cover,
     Whole,
+    /// The same without the empty corners around the land of a slanted map.
+    Land,
 }
 
 /// A window on thousands of rows. Rows and cards are made when they come
@@ -705,6 +707,11 @@ pub struct Node {
     pub hint_over: bool,
     /// Of a text with a number of lines: never narrower than these lines need.
     pub roomy: bool,
+    /// Of a text with a number of lines: always as high as all of them.
+    pub steady: bool,
+    /// The names over the columns of the list below: as far in as the rows of that list, beside whose bar
+    /// (and first letters, if this is true) nothing stands.
+    pub heads: Option<bool>,
     /// Of a picture: only this rectangle, 0 to 1.
     pub part: Option<Rect>,
     /// Of a picture: others of the same size for the states of the button it
@@ -798,6 +805,8 @@ impl Node {
             bleed: false,
             hint_over: false,
             roomy: false,
+            steady: false,
+            heads: None,
             part: None,
             stages: [Id::NONE; 3],
             marks: MARKS.with(Rc::clone),
@@ -1068,6 +1077,19 @@ impl Node {
 
     pub fn roomy(mut self) -> Node {
         self.roomy = true;
+        self
+    }
+
+    pub fn steady(mut self) -> Node {
+        self.steady = true;
+        self
+    }
+
+    /// Of a picture.
+    pub fn fitted(mut self, how: Fit) -> Node {
+        if let Kind::Picture { fit, .. } = &mut self.kind {
+            *fit = how;
+        }
         self
     }
 
