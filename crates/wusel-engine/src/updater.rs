@@ -98,6 +98,11 @@ fn set_status(s: Status) {
     *STATUS.lock().unwrap() = s;
 }
 
+/// For pictures of the pages about it: a version of which so many percent are here.
+pub(crate) fn pretend(version: &str, percent: u8) {
+    set_status(if percent < 100 { Status::Loading(version.into(), percent) } else { Status::Ready(version.into()) });
+}
+
 /// How long until a release is asked again for its package for this system.
 const AGAIN: Duration = Duration::from_secs(30 * 60);
 
