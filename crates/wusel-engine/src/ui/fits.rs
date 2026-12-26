@@ -313,6 +313,249 @@ fn nothing_of_ours_lies_on_something_else() {
     assert!(lines > pages, "{lines} lines of ours on {pages} pages");
 }
 
+/// The page of a building site has the game's own buttons for what its house can be set to, those of
+/// the finished house and no other, with room for each, and they open the same columns beside it. A
+/// site with nothing but a working area has only the button for that. Without the option the page is
+/// the game's.
+#[test]
+fn a_site_shows_what_can_be_set() {
+    use super::sites::{BUTTONS, GOODS, PARTNERS, SOLDIERS, TOOLS, TRADE, VEHICLES, WEAPONS, Way};
+    // (the last two of the first list need a shore: not every map has one near the start)
+    const SET: [(&str, Way); 9] = [
+        ("WEAPONSMITH", Way::Column(WEAPONS)),
+        ("TOOLSMITH", Way::Column(TOOLS)),
+        ("BARRACKS", Way::Column(SOLDIERS)),
+        ("STORAGEAREA", Way::Column(GOODS)),
+        ("VEHICLEHALL", Way::Column(VEHICLES)),
+        ("MARKETPLACE", Way::Column(TRADE)),
+        ("BIGTEMPLE", Way::Priests),
+        ("SHIPYARD", Way::Column(VEHICLES)),
+        ("PORT", Way::Column(TRADE)),
+    ];
+    const AREA: [&str; 8] = ["WOODCUTTERHUT", "FORESTERHUT", "STONECUTTERHUT", "HUNTERHUT", "FISHERHUT", "GRAINFARM", "HEALERHUT", "BARRACKS"];
+    const NEITHER: [&str; 4] = ["SAWMILL", "SMALLTEMPLE", "RESIDENCESMALL", "GUARDTOWERSMALL"];
+    let Some(dir) = wusel_formats::install::find() else { return };
+    let Ok(map) = wusel_formats::map::MapFile::open(&dir.join("Map/Multiplayer/Arena.map")) else { return };
+    let rules = std::sync::Arc::new(wusel_game::rules::Rules::load(&dir, false).unwrap());
+    let sound = crate::audio::Settings::default();
+    let kinds: std::collections::BTreeSet<&str> = SET.iter().map(|s| s.0).chain(AREA).chain(NEITHER).collect();
+    let mut seen = BTreeMap::new();
+    for tribe in [0, 1, 2, 4] {
+        let mut land = Game::from_map(&map, rules.clone()).unwrap();
+        land.players[0].tribe = tribe;
+        land.tweaks.priests_place = true;
+        let start = land.players[0].start;
+        let mut ui = Ui::new(&dir, tribe, rules.names()).unwrap();
+        for &name in &kinds {
+            let btype = rules.names().g(&format!("BUILDING_{name}")) as u16;
+            let mut g = land.clone();
+            let near = wusel_game::grid::Spiral::get().up_to(45).iter().map(|s| start.offset(s.dx.into(), s.dy.into()));
+            let place = near.into_iter().find(|&p| g.world.inside(p) && g.check_build(1, btype, p).is_some());
+            let Some(id) = place.and_then(|p| g.place_site(1, btype, p)) else {
+                assert!(["SHIPYARD", "PORT"].contains(&name), "no place for {name}, tribe {tribe}");
+                continue;
+            };
+            *seen.entry(name).or_insert(0) += 1;
+            let way = SET.iter().find(|s| s.0 == name).map(|s| s.1);
+            let look = |ui: &mut Ui, g: &Game| (0..2).for_each(|_| ui.update(g, 1, &sound));
+            let area = ui.by_tip(14, "GUI_CT_WRKAR_TT").unwrap();
+            for on in [false, true] {
+                g.tweaks.site_settings = on;
+                crate::options::EVERY.set(Some(2));
+                ui.show_building(id);
+                look(&mut ui, &g);
+                assert!(ui.is_open(14), "{name}");
+                if AREA.contains(&name) {
+                    assert!(!ui.ctl_ref(14, area.id).unwrap().hidden, "{name}, tribe {tribe}, {on}: no button for the working area");
+                    assert!(ui.press_on_panel(&["GUI_CT_WRKAR_TT"]).is_some() && ui.work_area == Some(id), "{name}, {on}");
+                    ui.leave_modes();
+                }
+                let way = way.filter(|_| on);
+                // none of our own; of the game's those that the finished house has, too
+                assert!(!ui.extras.iter().any(|e| matches!(e.local, Some(Local::WorkArea(_)))), "{name}, tribe {tribe}, {on}");
+                let finished = ui.context_container(&g, tribe, btype, false);
+                let seen_on = |ui: &Ui, page: usize| -> Vec<Control> { ui.container(page).unwrap().controls.iter().filter(|k| super::can_be_pointed_at(k.kind) && !ui.ctl_ref(page, k.id).is_some_and(|s| s.hidden)).cloned().collect() };
+                let all = seen_on(&ui, 14);
+                let own: Vec<Control> = all.iter().filter(|k| BUTTONS.iter().any(|b| b.1 == k.id)).cloned().collect();
+                let want: Vec<u16> = BUTTONS.iter().filter(|b| b.0 == finished && matches!(way, Some(Way::Column(_)))).map(|b| b.1).collect();
+                assert_eq!(own.iter().map(|k| k.id).collect::<Vec<_>>(), want, "{name}, tribe {tribe}, {on}");
+                assert_eq!(want.is_empty(), !matches!(way, Some(Way::Column(_))), "{name}, tribe {tribe}, {on}");
+                let place = |k: &Control| [k.x, k.y, k.width, k.height].map(f32::from);
+                for k in &own {
+                    for other in all.iter().filter(|o| o.id != k.id) {
+                        assert!(!meet(place(k), place(other)), "{name}, tribe {tribe}: {} lies on {}", k.id, other.id);
+                    }
+                }
+                let beside = |ui: &Ui| ui.open.iter().map(|d| d.container).find(|c| [WEAPONS, TOOLS, SOLDIERS, GOODS, VEHICLES, TRADE, PARTNERS].contains(c));
+                let column = way.and_then(|w| if let Way::Column(c) = w { Some(c) } else { None });
+                assert_eq!(beside(&ui), column, "{name}, tribe {tribe}, {on}");
+                let Some(way) = way else { continue };
+                for (lang, _) in crate::tr::CATALOGS {
+                    crate::tr::SPOKEN.set(Some(lang));
+                    look(&mut ui, &g);
+                    assert_eq!(ui.faults(), Vec::<String>::new(), "{lang}, tribe {tribe}, {name}");
+                }
+                crate::tr::SPOKEN.set(None);
+                let press_on = |ui: &mut Ui, g: &Game, page: usize, id: u16| {
+                    let c = ui.container(page).unwrap();
+                    let k = c.controls.iter().find(|k| k.id == id).unwrap();
+                    let (x, y) = (f32::from(c.x + k.x + k.width / 2), f32::from(c.y + k.y + k.height / 2));
+                    ui.click(x, y);
+                    ui.mouse_up(x, y);
+                    look(ui, g);
+                };
+                let book = own.iter().find(|k| k.kind == 3 && ui.tname(k.tooltip) != "GUI_TRADESIDEBAR_TT").map(|k| k.id);
+                let press = |ui: &mut Ui, g: &Game| press_on(ui, g, 14, book.unwrap());
+                match way {
+                    Way::Column(c) => {
+                        // it shuts and opens, and what is set there is ordered
+                        press(&mut ui, &g);
+                        assert!(beside(&ui).is_none() && ui.is_open(14), "{name}");
+                        press(&mut ui, &g);
+                        assert!(beside(&ui) == Some(c) && ui.is_open(14), "{name}");
+                        let more = |ui: &Ui, k: &Control| if c == GOODS { k.kind == 3 && ui.button_good.contains_key(&k.image) } else { ui.tname(k.tooltip).contains("_1MOR") };
+                        let k = ui.container(c).unwrap().controls.iter().find(|k| more(&ui, k)).unwrap().clone();
+                        assert!(!ui.ctl_ref(c, k.id).is_some_and(|s| s.disabled || s.hidden), "{name}");
+                        ui.take_commands();
+                        ui.action(c, &k);
+                        assert_eq!(ui.take_commands().len(), 1, "{name}, tribe {tribe}");
+                        // the house is finished: whoever had opened the column still has it
+                        crate::options::EVERY.set(Some(1));
+                        ui.show_building(id);
+                        look(&mut ui, &g);
+                        assert!(beside(&ui).is_none(), "{name}: only a click opens it");
+                        press(&mut ui, &g);
+                        let mut done = g.clone();
+                        done.entities.building_mut(id).unwrap().site = None;
+                        look(&mut ui, &done);
+                        assert!(beside(&ui) == Some(c) && !ui.is_open(14), "{name}");
+                        if c == TRADE {
+                            // where the goods go: from the list, or with a click on the map
+                            crate::options::EVERY.set(Some(2));
+                            ui.show_building(id);
+                            look(&mut ui, &g);
+                            press_on(&mut ui, &g, 14, 1060);
+                            assert_eq!(beside(&ui), Some(PARTNERS), "{name}");
+                            press_on(&mut ui, &g, 14, 1061);
+                            assert!(ui.trade_pick == Some(id) && ui.is_open(14), "{name}");
+                            for (lang, _) in crate::tr::CATALOGS {
+                                crate::tr::SPOKEN.set(Some(lang));
+                                look(&mut ui, &g);
+                                assert_eq!(ui.faults(), Vec::<String>::new(), "{lang}, tribe {tribe}, {name}: the destination");
+                            }
+                            crate::tr::SPOKEN.set(None);
+                            ui.leave_modes();
+                        }
+                    }
+                    Way::Priests => {
+                        // (with the button for a working area, which this house does not have otherwise)
+                        assert!(ui.ctl_ref(14, area.id).unwrap().tip.is_some(), "{name}");
+                        press_on(&mut ui, &g, 14, area.id);
+                        assert!(ui.work_area == Some(id) && ui.is_open(14), "{name}");
+                        ui.leave_modes();
+                    }
+                }
+            }
+        }
+    }
+    crate::options::EVERY.set(None);
+    println!("{seen:?}");
+    assert!(kinds.iter().filter(|k| !["SHIPYARD", "PORT"].contains(k)).all(|k| seen.get(k) == Some(&4)), "{seen:?}");
+}
+
+/// What a site waits for and its land does not have is red, as in the original, and what has come
+/// is not named any more; the costs on the pages for building are red with the option only, and so
+/// is the mark beside the numbers. All of it has room.
+#[test]
+fn goods_that_are_short_are_red() {
+    use super::short::{MATERIAL, waits_for};
+    let Some(dir) = wusel_formats::install::find() else { return };
+    let Ok(map) = wusel_formats::map::MapFile::open(&dir.join("Map/Multiplayer/Arena.map")) else { return };
+    let rules = std::sync::Arc::new(wusel_game::rules::Rules::load(&dir, false).unwrap());
+    let sound = crate::audio::Settings::default();
+    for tribe in [0, 1, 2, 4] {
+        let mut g = Game::from_map(&map, rules.clone()).unwrap();
+        g.players[0].tribe = tribe;
+        let start = g.players[0].start;
+        // (it costs something of everything)
+        let btype = rules.names().g("BUILDING_BIGTEMPLE") as u16;
+        let near = wusel_game::grid::Spiral::get().up_to(45).iter().map(|s| start.offset(s.dx.into(), s.dy.into()));
+        let place = near.into_iter().find(|&p| g.world.inside(p) && g.check_build(1, btype, p).is_some());
+        let id = g.place_site(1, btype, place.expect("room for a temple")).unwrap();
+        let cost = g.entities.building(id).unwrap().site.as_ref().unwrap().cost;
+        assert!(cost.iter().all(|&c| c > 0), "{cost:?}");
+        let have = |g: &mut Game, n: [u8; 3]| {
+            let of = |e: &wusel_game::entity::Entity| matches!(&e.kind, Kind::Pile(p) if MATERIAL.contains(&p.good));
+            let all: Vec<u32> = g.entities.iter().filter(|e| e.owner == 1 && of(e)).map(|e| e.id).collect();
+            for pile in all {
+                g.entities.pile_mut(pile).unwrap().amount = 0;
+            }
+            for (good, n) in MATERIAL.into_iter().zip(n) {
+                g.drop_goods(start, good, n);
+            }
+        };
+        let mut ui = Ui::new(&dir, tribe, rules.names()).unwrap();
+        // text and letters of the labels; `None`: hidden
+        let read = |ui: &Ui, page: usize, ids: [u16; 3]| ids.map(|id| ui.ctl_ref(page, id).filter(|s| !s.hidden).map(|s| (s.text.clone().unwrap_or_default(), s.font)));
+        for on in [0, 1] {
+            crate::options::EVERY.set(Some(on));
+            let mark = if on == 0 { "" } else { "!" };
+            let plain = |n: u8| Some((n.to_string(), None));
+            let red = |n: u8, font: u8| Some((format!("{n}{mark}"), Some(font)));
+
+            // the site: enough boards, one stone too few, no gold
+            let mut land = g.clone();
+            have(&mut land, [cost[0], cost[1] - 1, 0]);
+            ui.show_building(id);
+            (0..2).for_each(|_| ui.update(&land, 1, &sound));
+            assert!(ui.is_open(14), "tribe {tribe}");
+            let row = [416, 415, 414];
+            assert_eq!(read(&ui, 14, row), [plain(cost[0]), red(cost[1], 18), red(cost[2], 18)], "tribe {tribe}, {on}");
+            // the gold lies there already, a stone is on its way: nothing is short
+            let piles = land.entities.building(id).unwrap().site.as_ref().unwrap().piles;
+            land.entities.pile_mut(piles[2]).unwrap().amount = cost[2];
+            land.entities.pile_mut(piles[1]).unwrap().coming = 1;
+            let site = land.entities.building(id).unwrap().site.clone().unwrap();
+            assert_eq!(waits_for(&land, id, &site), [(cost[0].into(), false), (cost[1].into(), false), (0, false)], "tribe {tribe}");
+            ui.update(&land, 1, &sound);
+            assert_eq!(read(&ui, 14, row), [plain(cost[0]), plain(cost[1]), None], "tribe {tribe}, {on}");
+            assert_eq!(read(&ui, 14, [425, 426, 427])[2], plain(cost[2]), "tribe {tribe}, {on}: what has come");
+
+            // the costs of the house below the pointer, on each page
+            let mut land = g.clone();
+            for &(page, list, labels) in super::tables::BUILD_COUNTERS {
+                ui.close_context();
+                ui.open_container(page);
+                let houses: Vec<(u16, u16)> = ui.container(page).unwrap().controls.iter().filter_map(|k| Some((k.id, *ui.build_buttons.get(&k.id)?))).collect();
+                assert!(!houses.is_empty() && !list.is_empty());
+                for (button, house) in houses {
+                    let house = match house { 31 => 58, 32 => 52, b => b };
+                    let Some(i) = g.building_info(tribe, house) else { continue };
+                    let cost = [i.boards, i.stone, i.gold].map(|c| c.max(0) as u8);
+                    for less in [0, 1] {
+                        have(&mut land, cost.map(|c| c.saturating_sub(less)));
+                        ui.hover = Some((page, button));
+                        ui.update(&land, 1, &sound);
+                        let want = cost.map(|c| if on == 1 && less == 1 && c > 0 { red(c, 13) } else { plain(c) });
+                        assert_eq!(read(&ui, page, labels), want, "tribe {tribe}, {on}, page {page}, house {house}, {less} too few");
+                        // (centred: as much over the one edge as over the other, up to the pictures)
+                        for (id, label) in labels.into_iter().zip(&want) {
+                            let (text, font) = label.clone().unwrap();
+                            let wide = ui.text.line_width(&text, font.unwrap_or(9));
+                            assert!(wide <= 24.0, "page {page}, {id}: \"{text}\" is {wide} wide");
+                        }
+                    }
+                }
+                // nothing chosen: nothing is short
+                ui.hover = None;
+                ui.update(&g, 1, &sound);
+                assert_eq!(read(&ui, page, labels), [plain(0), plain(0), plain(0)]);
+            }
+        }
+    }
+    crate::options::EVERY.set(None);
+}
+
 /// Which page a button of ours is on that leads somewhere or changes a setting. (`None`: it is about
 /// what the page shows, a good, a unit, a spell.)
 fn own_place(ui: &Ui, e: &Extra) -> Option<(&'static str, usize)> {
@@ -331,7 +574,7 @@ fn own_place(ui: &Ui, e: &Extra) -> Option<(&'static str, usize)> {
         Local::TryThings => "simulation",
         // (above each of the pages with statistics)
         Local::Standing => return None,
-        Local::WorkArea(_) | Local::SetUp(_) | Local::ToolSooner(_) => return None,
+        Local::WorkArea(_) | Local::ToolSooner(_) => return None,
         Local::ShamanCast(_) | Local::TradePick(_) | Local::Target { .. } | Local::Targets | Local::Ware(_) | Local::Free | Local::Take(_) | Local::Many { .. } | Local::Chains(_) => return None,
     };
     let inside = |c: &&Container| within(e.rect, [c.x, c.y, c.width, c.height].map(f32::from));

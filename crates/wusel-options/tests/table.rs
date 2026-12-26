@@ -269,6 +269,8 @@ fn shared_or_personal() {
         "order_ring",
         "order_routes",
         "workshop_reasons",
+        // (every number is there without it)
+        "missing_goods",
         // everybody could count and multiply
         "army_ranks",
         "explain_refusals",

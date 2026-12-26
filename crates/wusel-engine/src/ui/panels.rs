@@ -4,6 +4,7 @@
 //! all four tribe layouts.
 
 use super::plate::Look;
+use super::sites::Way;
 use super::{people, tables, wares};
 use super::{Extra, Local, Ui, UiEvent, guise::Shown, label_beside, label_right, labels_below};
 use wusel_formats::guidat::{Container, Control};
@@ -207,24 +208,14 @@ impl Snap {
 }
 
 /// A big temple, and the player may say where its new priests go.
-fn sends_priests(g: &Game, tribe: u8, btype: u16) -> bool {
+pub(super) fn sends_priests(g: &Game, tribe: u8, btype: u16) -> bool {
     g.tweaks.priests_place && g.building_info(tribe, btype).is_some_and(|i| i.house_kind == house::BIGTEMPLE)
 }
 
-/// The way to the chains in a building's panel, near the arrow to the next one: above it where
-/// the switch to stop the work is missing, else below it, left of what the original has there.
-pub(super) fn chains_place(c: &Container, next: &Control) -> [f32; 4] {
-    const SIZE: (i32, i32) = (28, 28);
-    let free = |x: i32, y: i32| {
-        c.controls.iter().all(|k| {
-            let (kx, ky) = (i32::from(k.x), i32::from(k.y));
-            kx > x + SIZE.0 || kx + i32::from(k.width) < x || ky > y + SIZE.1 || ky + i32::from(k.height) < y
-        })
-    };
-    let (right, top) = (i32::from(next.x) + i32::from(next.width) - 1 - SIZE.0, i32::from(next.y));
-    let (above, below) = (top - SIZE.1 - 1, top + i32::from(next.height) + 3);
-    let (x, y) = if free(right, above) { (right, above) } else { ((0..=right).rev().find(|x| free(*x, below)).unwrap_or(right), below) };
-    [c.x as f32 + x as f32, c.y as f32 + y as f32, SIZE.0 as f32, SIZE.1 as f32]
+/// The way to the chains in a building's panel: at the end of the line with its name, the same for
+/// all of them, away from the game's buttons.
+pub(super) fn chains_place(c: &Container) -> [f32; 4] {
+    [f32::from(c.x) + 171.0, f32::from(c.y) + 9.0, 26.0, 26.0]
 }
 
 fn icon32(k: &Control) -> bool {
@@ -801,9 +792,9 @@ impl Ui {
                 self.set_hidden(*c, plus_id, n == 0);
             }
             let here = hovered.is_some_and(|h| h.0 == *c);
-            for (id, v) in cost_ids.iter().zip(cost) {
-                self.set_text(*c, *id, if here { v } else { 0 }.to_string());
-            }
+            // (what is chosen while the view is outside the own land will be built somewhere on it)
+            let part = (local && sector != 0).then_some(sector);
+            self.show_costs(g, player, *c, *cost_ids, if here { cost } else { [0; 3] }, part);
         }
     }
 
@@ -859,18 +850,6 @@ impl Ui {
         }
     }
 
-    /// The player may set up a house of this kind while it is still built, and there is something
-    /// to set up.
-    fn has_settings(&self, g: &Game, tribe: u8, btype: u16) -> bool {
-        g.tweaks.site_settings
-            && match self.context_container(g, tribe, btype, false) {
-                17 | 21..=24 => true,
-                19 if btype == wusel_game::ids::building::WEAPONSMITH => true,
-                16 => false,
-                _ => sends_priests(g, tribe, btype) || g.building_info(tribe, btype).is_some_and(|i| i.working_area_radius > 0),
-            }
-    }
-
     fn update_context(&mut self, g: &Game) {
         if self.context == super::Context::Units {
             self.update_units(g);
@@ -891,12 +870,8 @@ impl Ui {
             self.close_context();
             return;
         };
-        // the window of the finished house while it is still built
-        let early = b.site.is_some() && self.set_up == Some(id) && self.has_settings(g, e.tribe, b.btype);
-        if !early {
-            self.set_up = None;
-        }
-        let site = b.site.as_ref().filter(|_| !early);
+        let way = self.way_for_site(g, id);
+        let site = b.site.as_ref();
         let c = match self.context_container(g, e.tribe, b.btype, site.is_some()) {
             c if c != 14 && self.dark && crate::ui::dark::makes(g, id) => 15,
             c => c,
@@ -921,15 +896,9 @@ impl Ui {
             .or(same.first())
             .copied()
             .filter(|&x| x != id);
-        let sidebar = match c {
-            // (the files have a page 21 for him, which the original does not use)
-            19 if b.btype == wusel_game::ids::building::TOOLSMITH => Some(47),
-            19 if b.btype == wusel_game::ids::building::WEAPONSMITH => Some(46),
-            23 => Some(50),
-            22 => Some(48),
-            24 => Some(51),
-            17 => Some(53),
-            _ => None,
+        let sidebar = match way {
+            Some(Way::Column(column)) => Some(column),
+            _ => super::sites::column_of(c, b.btype),
         };
         self.snap.ctx = CtxInfo {
             id,
@@ -948,7 +917,11 @@ impl Ui {
         }
         if !self.is_open(c) {
             self.close_slot(6);
-            self.close_slot(3);
+            // (whoever sets a house up goes on with it when it is finished)
+            let stays = |column| self.is_open(column) || column == super::sites::TRADE && self.is_open(super::sites::PARTNERS);
+            if !sidebar.is_some_and(stays) {
+                self.close_slot(3);
+            }
             self.open_container(c);
             if let Some(column) = sidebar {
                 self.offer_column(column);
@@ -984,16 +957,17 @@ impl Ui {
                 self.set_pressed(c, k.id, b.priority);
             } else if n == "GUI_CT_NEXT_TT" {
                 // always enabled in the original
-                if early {
-                    // (the way back to the site, whose own window has the one to the chains)
-                    self.extras.push(Extra { tip: Some(tr!("ui-set-up-back")), ..Extra::local(chains_place(&cont, k), "<", Local::SetUp(None)) });
-                } else if crate::options::may_open_chains() {
-                    let ask = Extra::local(chains_place(&cont, k), "?", Local::Chains(building::canonical(b.btype)));
+                if crate::options::may_open_chains() {
+                    let ask = Extra::local(chains_place(&cont), "?", Local::Chains(building::canonical(b.btype)));
                     self.extras.push(Extra { tip: Some(tr!("ui-chains-house")), ..ask });
                 }
             } else if n == "GUI_CT_WRKAR_TT" || n == "GUI_CTB_WORKAREA_TT" {
-                self.set_hidden(c, k.id, !wa);
+                let priests = way == Some(Way::Priests);
+                self.set_hidden(c, k.id, !wa && !priests);
                 self.set_pressed(c, k.id, self.work_area == Some(id));
+                if let Some(s) = self.ctl(c, k.id).filter(|_| c == super::sites::PAGE) {
+                    s.tip = priests.then(|| tr!("ui-priests-place"));
+                }
             } else if n.contains("SDBAR")
                 || n.contains("SBAR")
                 || n == "GUI_CTB_SIDEBAR_TT"
@@ -1019,7 +993,7 @@ impl Ui {
             } else if k.kind == 4 && k.font == 4 && k.width >= 150 && k.y < 20 {
                 // (so many of them are chosen together)
                 let title = if self.houses > 1 { format!("{name} ×{}", self.houses) } else { name.clone() };
-                self.set_text(c, k.id, title);
+                self.name_house(&cont, k, title, crate::options::may_open_chains());
             } else if k.kind == 6 && k.width == 83 && k.height == 74 {
                 // GUI house picture: military buildings by the local
                 // player's tribe, others by the building's
@@ -1094,8 +1068,8 @@ impl Ui {
                 }
             }
         }
-        if site.is_some() && self.has_settings(g, tribe, btype) {
-            self.way_to_all(c, 240.0, tr!("ui-set-up"), Local::SetUp(Some(id)));
+        if site.is_some() {
+            self.show_site_buttons(way, self.context_container(g, tribe, btype, false));
         }
         if site.is_none() && sends_priests(g, tribe, btype) {
             let (x, y) = (f32::from(cont.x) + 12.0, f32::from(cont.y) + 180.0);
@@ -1149,23 +1123,18 @@ impl Ui {
         inputs.sort_by_key(|k| (k.y, k.x));
         outputs.sort_by_key(|k| (k.y, k.x));
         // goods shown in the slots
-        let mut ins: Vec<(u8, String)> = Vec::new();
-        let mut outs: Vec<(u8, String)> = Vec::new();
+        let mut ins: Vec<(u8, String, Option<u8>)> = Vec::new();
+        let mut outs: Vec<(u8, String, Option<u8>)> = Vec::new();
         if let Some(site) = site {
-            // top row: delivered (arrow into the house); bottom row: missing ("!")
-            let goods = [
-                wusel_game::ids::good::BOARD,
-                wusel_game::ids::good::STONE,
-                wusel_game::ids::good::GOLDBAR,
-            ];
-            for m in 0..3 {
-                if site.cost[m] == 0 {
-                    continue;
-                }
+            // top row: delivered (arrow into the house); bottom row: missing ("!"), as long as
+            // something is, and red if there is not enough of it
+            for (m, (missing, short)) in super::short::waits_for(g, id, site).into_iter().enumerate() {
+                // (each good has its own place in both rows, also if there is nothing of another one)
+                let good = if site.cost[m] > 0 { super::short::MATERIAL[m] } else { 0 };
                 let here = g.entities.pile(site.piles[m]).map_or(0, |p| p.amount);
-                let missing = site.cost[m].saturating_sub(site.consumed[m] + here);
-                ins.push((goods[m], here.to_string()));
-                outs.push((goods[m], missing.to_string()));
+                ins.push((good, here.to_string(), None));
+                let (number, font) = super::short::on_site(missing, short);
+                outs.push((if missing > 0 { good } else { 0 }, number, font));
             }
             // the bottom row is in reading order right to left in the file
             outputs.sort_by_key(|k| k.x);
@@ -1177,7 +1146,7 @@ impl Ui {
                 if p.good == 0 || (p.role == PileRole::Trade && p.amount == 0 && p.coming == 0) {
                     continue;
                 }
-                let entry = (p.good, p.amount.to_string());
+                let entry = (p.good, p.amount.to_string(), None);
                 match p.role {
                     PileRole::Deliver => ins.push(entry),
                     PileRole::Production | PileRole::Trade => outs.push(entry),
@@ -1199,8 +1168,8 @@ impl Ui {
         for (slots, goods) in [(inputs, ins), (outputs, outs)] {
             for (i, k) in slots.iter().enumerate() {
                 let labels = labels_below(&cont, k);
-                match goods.get(i) {
-                    Some((good, txt)) => {
+                match goods.get(i).filter(|g| g.0 != 0) {
+                    Some((good, txt, font)) => {
                         let img = self
                             .good_icon
                             .get(good)
@@ -1218,6 +1187,9 @@ impl Ui {
                         }
                         if let Some(l) = labels.first() {
                             self.set_text(c, l.id, txt.clone());
+                            if let Some(s) = self.ctl(c, l.id) {
+                                s.font = *font;
+                            }
                         }
                     }
                     None => {
@@ -1241,7 +1213,7 @@ impl Ui {
                 .map(|w| w.current);
             self.update_workshop(g, id);
         }
-        if c == 17 {
+        if c == 17 || way == Some(Way::Column(super::sites::TRADE)) {
             self.update_trade(g, id);
         }
         if c == 15 && wusel_game::dark::is_dark_temple(tribe, btype) {
@@ -1254,6 +1226,24 @@ impl Ui {
         }
     }
 
+    /// The name above a building's panel, in the middle as always. Where it `shares` its line with
+    /// the way to the chains, a long one moves aside, and gets smaller if that is not enough.
+    fn name_house(&mut self, page: &Container, k: &Control, name: String, shares: bool) {
+        let wide = self.text.line_width(&name, k.font);
+        let (left, end) = (f32::from(page.x) + 8.0, chains_place(page)[0]);
+        let middle = f32::from(page.x) + f32::from(k.x) + f32::from(k.width) / 2.0;
+        if !shares || middle + wide / 2.0 <= end {
+            self.set_text(page.index, k.id, name);
+            return;
+        }
+        self.set_text(page.index, k.id, String::new());
+        let place = [left, f32::from(page.y) + f32::from(k.y), end - left, f32::from(k.height)];
+        let most = (place[2] - 6.0) / super::plate::SMALLEST;
+        // (a few names of the original are wider than the whole panel)
+        let (name, font) = if wide > most { (self.shortened(&name, 9, most), 9) } else { (name, k.font) };
+        self.extras.push(Extra { font, right: true, ..Extra::label(place, name) });
+    }
+
     pub(super) fn context_action(&mut self, c: usize, k: &Control) -> Option<UiEvent> {
         let ctx = self.snap.ctx.clone();
         if ctx.container != c || ctx.id == 0 {
@@ -1264,7 +1254,7 @@ impl Ui {
                 return Some(ev);
             }
         }
-        if c == 17 {
+        if ctx.sidebar == Some(super::sites::TRADE) {
             if let Some(ev) = self.trade_action(ctx.id, k) {
                 return Some(ev);
             }
@@ -1310,7 +1300,7 @@ impl Ui {
             return;
         };
         let accept = self.snap.ctx.accept;
-        let storage = self.snap.ctx.container == 23;
+        let storage = self.sets(super::sites::GOODS);
         for k in cont.controls.iter().filter(|k| k.kind == 3) {
             if let Some(&g) = self.button_good.get(&k.image) {
                 self.set_pressed(50, k.id, storage && accept & (1 << g) != 0);
