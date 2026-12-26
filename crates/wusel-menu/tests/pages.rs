@@ -23,7 +23,7 @@ fn kinds(world: &str) -> Vec<&'static str> {
     let some: &[&str] = match world {
         "room" => &["free", "people", "starts", "repeat", "modes"],
         "crowd" => &["free", "starts", "repeat", "result"],
-        "many" => &["options", "advanced", "preset", "presets", "numbers"],
+        "many" => &["options", "preset", "presets", "numbers"],
         _ => &KINDS,
     };
     KINDS.into_iter().filter(|k| *k != "mind" && some.contains(k)).collect()
@@ -105,9 +105,8 @@ fn sheets(d: &mut Desk, kind: &str) -> Vec<String> {
         "saves" | "minds" => &["delete", "copy", "rename"],
         "presets" => &["other", "filters"],
         "preset" => &["filter:group"],
-        "advanced" => &["category", "game"],
         "report" => &["report-parts"],
-        "options" => &["report-waiting"],
+        "options" => &["report-waiting", "category", "experts"],
         _ => &[],
     };
     for name in ["behind:*", "behind:list", "behind:filter", "behind:chat"].iter().chain(more) {

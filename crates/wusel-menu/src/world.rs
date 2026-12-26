@@ -81,9 +81,10 @@ pub struct World {
     pub replays: Vec<Replay>,
 
     pub options: Vec<Opt>,
-    /// The few that most people look for, by the parts of the page `options`: the text
-    /// `page-options-<part>` (none for an empty one), and keys, or `topic:<name>`.
-    pub short: Vec<(String, Vec<String>)>,
+    /// The tabs of the page `options`.
+    pub groups: Vec<OptTab>,
+    /// Lines that set several options alike: `opt-<name>` in the client's texts, and keys.
+    pub together: Vec<(String, Vec<String>)>,
     /// Options that belong together, each with a page of their own: a name (`page-topic-<name>`), and keys.
     pub topics: Vec<(String, Vec<String>)>,
     /// The pages lie over a match of this game: only its options are shown.
@@ -714,6 +715,19 @@ pub enum Net {
     Ready,
     Busy,
     Failed(String),
+}
+
+/// A tab of the page `options`: `page-options-tab-<name>`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OptTab {
+    /// `general`, `match`, or the tag of a game.
+    pub name: String,
+    /// What it shows at first: headings (`page-options-<heading>`, none for an empty one), and keys of
+    /// options or names of [`World::together`].
+    pub first: Vec<(String, Vec<String>)>,
+    /// More that is here, whatever games it is for. All other options stand in the groups of their
+    /// games, those of all games in `general`.
+    pub more: Vec<String>,
 }
 
 /// An option. Its name is the text `opt-<key>`, its help (one or two sentences) `opt-<key>-desc`
