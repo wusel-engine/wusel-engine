@@ -272,11 +272,7 @@ impl MaskedGround {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let part = [Some(wgpu::VertexBufferLayout {
-            array_stride: 4,
-            step_mode: wgpu::VertexStepMode::Instance,
-            attributes: &wgpu::vertex_attr_array![0 => Uint32],
-        })];
+        let part = [Some(wusel_gpu::parts::LAYOUT)];
         let pipeline = |vertex, fragment, buffers: &[Option<wgpu::VertexBufferLayout>]| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(vertex),

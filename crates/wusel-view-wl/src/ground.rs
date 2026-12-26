@@ -12,11 +12,12 @@
 use crate::scene::{Land, Node, ROW, WIDTH, Window};
 use anyhow::{Context, Result};
 use bytemuck::{Pod, Zeroable};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use wusel_formats_wl::Files;
 use wusel_formats_wl::model::Data;
 use wusel_formats_wl::sheet::Picture;
 use wusel_gpu::Gpu;
+use wusel_gpu::parts::{self, Parts};
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -43,6 +44,10 @@ pub(crate) struct Ground {
     samplers: [wgpu::Sampler; 2],
     srgb: bool,
     nodes: Option<Nodes>,
+    /// The layer of the soft edge of each terrain: it creeps over those with a lower one.
+    layers: Vec<u32>,
+    /// The soft edges and the roads in the window.
+    lists: [Parts; 2],
     /// The colour of each terrain seen from far away.
     pub colors: Vec<[u8; 3]>,
 }
@@ -52,6 +57,47 @@ struct Nodes {
     data: Vec<Node>,
     texture: wgpu::Texture,
     bind: wgpu::BindGroup,
+    /// What is drawn at each node besides the land: a bit for each of its six edges that a
+    /// neighbour's ground creeps over, then one for each of its three roads.
+    more: Vec<u16>,
+    /// The window that the lists are made for; none: something has changed since.
+    listed: Option<Window>,
+}
+
+impl Nodes {
+    /// Looks again at the nodes of these rows and of those above and below them, whose edges they
+    /// share.
+    fn look(&mut self, layers: &[u32], changed: &[usize]) {
+        if changed.is_empty() {
+            return;
+        }
+        let (w, h) = (i32::from(self.size.0), i32::from(self.size.1));
+        let at = |x: i32, y: i32| (y.rem_euclid(h) * w + x.rem_euclid(w)) as usize;
+        let rows: BTreeSet<i32> = changed.iter().flat_map(|&y| [-1, 0, 1].map(|d| (y as i32 + d).rem_euclid(h))).collect();
+        for y in rows {
+            let odd = y & 1;
+            for x in 0..w {
+                // The right (0) or the lower (1) triangle of a node, as in the shader.
+                let terrain = |x, y, which: usize| u16::from_le_bytes(self.data[at(x, y)].terrains[which]) as usize;
+                let own = [0, 1].map(|which| terrain(x, y, which));
+                let others = [
+                    own[1],
+                    terrain(x + 1, y, 1),
+                    terrain(x + odd, y - 1, 1),
+                    own[0],
+                    terrain(x - 1 + odd, y + 1, 0),
+                    terrain(x - 1, y, 0),
+                ];
+                let layer = |terrain: usize| layers.get(terrain).copied().unwrap_or(0);
+                let creeps = |i: usize| layer(own[i / 3]) < layer(others[i]);
+                let roads = self.data[at(x, y)].roads;
+                let edges = (0..6).map(|i| u16::from(creeps(i)) << i);
+                let roads = (0..3).map(|i| u16::from(roads >> (i * 2) & 3 != 0) << (i + 6));
+                self.more[at(x, y)] = edges.chain(roads).sum();
+            }
+        }
+        self.listed = None;
+    }
 }
 
 /// The same picture, half as large.
@@ -198,11 +244,12 @@ impl Ground {
             entries: &[entry(0, uniform), entry(1, uniform), entry(2, numbers), entry(3, array), entry(4, array), entry(5, array), entry(6, filter), entry(7, filter)],
         });
         let pipelines = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("ground"), bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
-        let pipeline = |vertex, fragment| {
+        let part = [Some(parts::LAYOUT)];
+        let pipeline = |vertex, fragment, buffers: &[Option<wgpu::VertexBufferLayout>]| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(vertex),
                 layout: Some(&pipelines),
-                vertex: wgpu::VertexState { module: &shader, entry_point: Some(vertex), compilation_options: Default::default(), buffers: &[] },
+                vertex: wgpu::VertexState { module: &shader, entry_point: Some(vertex), compilation_options: Default::default(), buffers },
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
                     entry_point: Some(fragment),
@@ -234,7 +281,7 @@ impl Ground {
         gpu.queue.write_buffer(&tables, 0, bytemuck::cast_slice(&terrains));
         gpu.queue.write_buffer(&tables, (TERRAINS * 16) as u64, bytemuck::cast_slice(&roads));
         Ok(Ground {
-            pipelines: [pipeline("land", "paint_land"), pipeline("edge", "paint_edge"), pipeline("roads", "paint_road")],
+            pipelines: [pipeline("land", "paint_land", &[]), pipeline("edge", "paint_edge", &part), pipeline("roads", "paint_road", &part)],
             frame: buffer("ground frame", size_of::<Frame>()),
             tables,
             pictures: [pile.view(gpu, "ground")?, lanes.view(gpu, "roads")?, mask],
@@ -242,6 +289,8 @@ impl Ground {
             layout,
             srgb: format.is_srgb(),
             nodes: None,
+            layers: terrains.iter().map(|t| t[2]).collect(),
+            lists: [0..6, 6..9].map(|bits| Parts::new(device, bits)),
             colors,
         })
     }
@@ -254,11 +303,16 @@ impl Ground {
         }
         let Some(nodes) = &mut self.nodes else { return };
         let width = usize::from(map.0);
+        let mut changed = Vec::new();
         for y in 0..window.rows.min(u32::from(map.1)) {
             let y = (window.y + y as i32).rem_euclid(i32::from(map.1)) as usize;
             let (new, old) = (&land.nodes[y * width..(y + 1) * width], &mut nodes.data[y * width..(y + 1) * width]);
             let Some(first) = new.iter().zip(old.iter()).position(|(a, b)| a != b) else { continue };
             let last = new.iter().zip(old.iter()).rposition(|(a, b)| a != b).unwrap_or(first);
+            // (light changes far more often than what lies there)
+            if new.iter().zip(old.iter()).any(|(a, b)| (a.terrains, a.roads) != (b.terrains, b.roads)) {
+                changed.push(y);
+            }
             old[first..=last].copy_from_slice(&new[first..=last]);
             let mut to = nodes.texture.as_image_copy();
             to.origin = wgpu::Origin3d { x: first as u32 * 2, y: y as u32, z: 0 };
@@ -269,6 +323,14 @@ impl Ground {
                 wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(count * 8), rows_per_image: None },
                 wgpu::Extent3d { width: count * 2, height: 1, depth_or_array_layers: 1 },
             );
+        }
+        nodes.look(&self.layers, &changed);
+        if nodes.listed != Some(window) {
+            nodes.listed = Some(window);
+            let wrap = |n: i32, size: u16| n.rem_euclid(i32::from(size)) as usize;
+            let rows = (window.y..window.y + window.rows as i32).map(|y| (wrap(window.x, map.0), wrap(y, map.1)));
+            parts::list(&mut self.lists, &nodes.more, width, window.columns, rows);
+            self.lists.iter_mut().for_each(|l| l.send(&gpu.device, &gpu.queue));
         }
         let frame = Frame {
             center,
@@ -312,15 +374,22 @@ impl Ground {
             ],
         });
         // (what the card has at first: nothing but zeros)
-        Nodes { size, data: vec![Node::default(); usize::from(size.0) * usize::from(size.1)], texture, bind }
+        let count = usize::from(size.0) * usize::from(size.1);
+        Nodes { size, data: vec![Node::default(); count], texture, bind, more: vec![0; count], listed: None }
     }
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass, window: Window) {
         let Some(nodes) = &self.nodes else { return };
         pass.set_bind_group(0, &nodes.bind, &[]);
-        for (pipeline, vertices) in self.pipelines.iter().zip([6, 18, 18]) {
-            pass.set_pipeline(pipeline);
-            pass.draw(0..vertices, 0..window.columns * window.rows);
+        let [land, edge, road] = &self.pipelines;
+        if !wusel_gpu::tries(1) {
+            pass.set_pipeline(land);
+            pass.draw(0..6, 0..window.columns * window.rows);
+        }
+        if !wusel_gpu::tries(2) {
+            let [edges, roads] = &self.lists;
+            edges.draw(pass, edge, 3);
+            roads.draw(pass, road, 6);
         }
     }
 }

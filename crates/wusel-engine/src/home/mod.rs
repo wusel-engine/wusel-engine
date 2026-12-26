@@ -1281,8 +1281,9 @@ impl Home {
     fn begin(&mut self, session: Session, texture_set: u32) {
         let machine = self.menu.world.machine;
         let setup = self.menu.world.setup.clone();
-        // (a guest may still have a map of their own from before)
-        let own = self.map.take().filter(|_| machine == 0);
+        // (a guest may still have a map of their own from before; it stays here for another try,
+        // should the match not begin)
+        let own = self.map.clone().filter(|_| machine == 0);
         let (title, map) = match (own, &setup) {
             // (what the map says of itself is about the one map)
             (Some(_), Some(s)) if !s.repeat.is_once() => (s.title(), None),

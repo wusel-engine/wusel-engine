@@ -73,10 +73,14 @@ struct Wave {
     @location(4) @interpolate(flat) cut: vec2<i32>,
 }
 
+// The node on the map for one beyond its edges. (Whole numbers are slow to divide on the graphics
+// cards of phones; the half keeps the quotient away from the next one.)
 fn wrap(node: vec2<i32>) -> vec2<i32> {
-    let y = ((node.y % frame.map.y) + frame.map.y) % frame.map.y;
-    let x = node.x + (node.y - y) / frame.map.y * frame.shift;
-    return vec2(((x % frame.map.x) + frame.map.x) % frame.map.x, y);
+    let map = vec2<f32>(frame.map);
+    let down = i32(floor((f32(node.y) + 0.5) / map.y));
+    let x = node.x + down * frame.shift;
+    let across = i32(floor((f32(x) + 0.5) / map.x));
+    return vec2(x - across * frame.map.x, node.y - down * frame.map.y);
 }
 
 struct Node {
@@ -107,9 +111,9 @@ fn next(n: vec2<i32>, direction: i32) -> vec2<i32> {
     }
 }
 
-fn node_of(instance: u32) -> vec2<i32> {
-    let i = i32(instance);
-    return frame.first + vec2(i % frame.columns, i / frame.columns);
+fn node_of(number: u32) -> vec2<i32> {
+    let row = i32((f32(number) + 0.5) / f32(frame.columns));
+    return frame.first + vec2(i32(number) - row * frame.columns, row);
 }
 
 fn place(n: vec2<i32>, height: i32) -> vec2<i32> {
