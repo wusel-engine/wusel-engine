@@ -74,6 +74,8 @@ pub struct Hand {
     /// Working areas for buildings that were just ordered, and the last one that was looked for.
     pub(super) wishes: Vec<super::near_work::Wish>,
     pub(super) found: Option<super::near_work::Found>,
+    /// Houses that are chosen together.
+    pub(super) many: super::many::Many,
     /// What a finger has put somewhere to look at it, and where.
     pub(super) tried: Option<(u16, Pos)>,
 }
@@ -195,6 +197,14 @@ impl Scene {
         // row by row as they are drawn: it says who is in a group before its leader, and who is
         // left out if there are too many
         found.sort_by_key(|&(id, _)| self.session.game().entities.get(id).map(|e| (e.pos.y, e.pos.x)));
+        let foot = |sc: &Self, p: Pos| {
+            let g = sc.session.game();
+            let at = landscape::point_pos(p.x as u32, p.y as u32, g.world.height[g.world.idx(p)]);
+            to_screen(&sc.camera, w, h, at)
+        };
+        if more && self.add_houses(|sc, p| inside(foot(sc, p), 0.0, 0.0)) {
+            return true;
+        }
         let present = self.selected_sort().filter(|_| more);
         let best = found.iter().map(|x| x.1).rev().max_by_key(|s| s.class);
         if let Some(sort) = present.or(best) {
@@ -208,14 +218,10 @@ impl Scene {
             }
         }
         let g = self.session.game();
-        let foot = |p: Pos| {
-            let at = landscape::point_pos(p.x as u32, p.y as u32, g.world.height[g.world.idx(p)]);
-            to_screen(&self.camera, w, h, at)
-        };
         let house = g
             .entities
             .iter()
-            .find(|e| e.alive && e.owner == self.player && matches!(e.kind, Kind::Building(_)) && inside(foot(e.pos), 0.0, 0.0))
+            .find(|e| e.alive && e.owner == self.player && matches!(e.kind, Kind::Building(_)) && inside(foot(self, e.pos), 0.0, 0.0))
             .map(|e| e.id);
         if let Some(id) = house {
             self.select(id);
@@ -322,12 +328,12 @@ impl Scene {
         } else if let Some(id) = self.ui.work_area {
             // (as in the original one click after the other moves it, until the right button)
             if let Some(at) = self.session.game().work_center(id, at) {
-                self.player_command(Command::SetWorkArea { id, at });
+                self.house_command(Command::SetWorkArea { id, at });
             }
         } else if let Some(id) = self.ui.trade_pick {
             if let Some(target) = self.trade_target_at(id, at) {
                 self.ui.leave_modes();
-                self.player_command(Command::SetTradeTarget { id, target });
+                self.house_command(Command::SetTradeTarget { id, target });
             } else {
                 self.ui.trade_refused = self.building_at(at).and_then(|b| self.session.game().no_trade(id, b));
             }
@@ -344,10 +350,12 @@ impl Scene {
             }
         } else {
             self.ui.leave_modes();
-            if self.select_unit_at(x, y, size, held) {
+            // (whoever chooses houses means houses)
+            let house = if held.ctrl && self.has_houses() { self.own_house_at(at) } else { None };
+            if house.is_none() && self.select_unit_at(x, y, size, held) {
                 // selected
-            } else if let Some(id) = self.own_house_at(at) {
-                self.select(id);
+            } else if let Some(id) = house.or_else(|| self.own_house_at(at)) {
+                self.click_house(id, held, ALIKE[usize::from(held.alt)]);
             } else if !held.ctrl {
                 self.set_selection(Vec::new());
                 self.ui.land_clicked();
@@ -600,6 +608,9 @@ impl Scene {
                 Some(Own::MakeGroupZero) => self.group_key(0, Group::Make),
                 Some(Own::AddGroup(n)) => self.group_key(n, Group::Add),
                 Some(Own::LastPlace) => return done(self.last_place(true)),
+                Some(Own::BuildLike) => return event(self.place_like()),
+                Some(Own::CopyHouse) => return done(self.copy_house()),
+                Some(Own::PasteHouse) => return done(self.paste_house()),
                 Some(Own::NextPlace) => return done(self.last_place(false)),
                 Some(Own::Clock) => {
                     // (a countdown stays)

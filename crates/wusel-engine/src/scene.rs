@@ -29,6 +29,7 @@ pub mod hand;
 mod damage;
 mod house_signs;
 mod large_map;
+mod many;
 mod marks;
 mod near_work;
 mod preview;
@@ -1363,6 +1364,7 @@ impl Scene {
     pub fn ui_frame(&mut self) {
         let player = self.player;
         self.order_areas();
+        self.count_houses();
         let seconds = crate::ui::script::game_seconds(self.session.game().clock());
         self.ui.pulse = crate::pulse::Pulse::now(seconds, self.session.delay(), (self.game_speed(), self.pace.short())).lines();
         // the interface may narrow the selection (select wounded); the
@@ -1400,8 +1402,9 @@ impl Scene {
             self.audio.gui_sound(snd as usize);
         }
         for c in self.ui.take_commands() {
-            self.player_command(c);
+            self.house_command(c);
         }
+        self.follow_houses();
         if let Some(s) = self.ui.take_audio() {
             self.audio.set_settings(s);
             // remembered for the next start (settings.cfg)
@@ -3218,6 +3221,7 @@ impl Scene {
         self.border_stones(gpu, rows, &xmin, cols, &mut draws);
         self.effects(gpu, &mut draws);
         self.work_area_rings(gpu, &mut draws);
+        self.house_rings(gpu, &mut draws);
         crate::fps::lap(2);
         // one sweep over the cells: rows top to bottom, cells left to
         // right, per cell deco/pile/border stone under the entity;

@@ -492,6 +492,8 @@ pub struct Ui {
     mark: [Option<(u32, SpriteRef)>; 2],
     /// Trade building waiting for a map click on its destination.
     pub trade_pick: Option<Id>,
+    /// So many houses are chosen together, with the one whose window is open.
+    pub houses: usize,
     /// The building site whose finished house's window is open.
     set_up: Option<Id>,
     /// The building clicked last cannot be that destination, and why.
@@ -723,6 +725,7 @@ impl Ui {
             round: [None; 2],
             mark: [None; 2],
             trade_pick: None,
+            houses: 1,
             set_up: None,
             trade_refused: None,
             shaman_cast: None,
