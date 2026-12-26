@@ -138,7 +138,12 @@ impl Look<'_> {
     /// The names before `=` in the braces that begin at `i`, with where they stand and what follows.
     fn keys(&self, i: usize) -> Vec<(String, usize)> {
         let parts = self.parts(i).into_iter().map(|p| p.start);
-        parts.filter(|&at| self.sign(at + 1, "=")).filter_map(|at| Some((self.name(at)?.to_owned(), at))).collect()
+        let key = |at: usize| match self.sign(at, "[") && self.sign(at + 2, "]") {
+            // `["old mill"] = `: the word before the sign stands for all of it
+            true => (self.text(at + 1), at + 2),
+            false => (self.name(at), at),
+        };
+        parts.map(key).filter(|k| self.sign(k.1 + 1, "=")).filter_map(|(name, at)| Some((name?.to_owned(), at))).collect()
     }
 
     /// The name of an event at `i`, and at `braces` what it must have.
@@ -418,6 +423,7 @@ mod tests {
         assert_eq!(m.len(), 4, "{m:?}");
         assert!(m[3].contains("start"), "{m:?}");
         assert_eq!(mistakes("map{ areas = { bridge = { 1, 2, 3 } } }\nprint(area(\"bridge\"))"), Vec::<String>::new());
+        assert_eq!(mistakes("map{ areas = { [\"old mill\"] = { 1, 2, 3 } } }\nprint(area(\"old mill\"))"), Vec::<String>::new());
     }
 
     #[test]
