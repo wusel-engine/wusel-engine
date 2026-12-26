@@ -597,9 +597,13 @@ impl Lay<'_> {
             Kind::Places(_) => m.px(240.0),
             Kind::Scene(_) => m.area.w,
             Kind::Table(_) => {
-                let cols = self.columns(i, true);
                 let Kind::Table(c) = &self.t.items[i].node.kind else { return 0.0 };
-                let kept = cols.iter().zip(c).filter(|(_, c)| c.drop == 0).map(|(w, _)| w.0).sum::<f32>();
+                let c = c.clone();
+                // (the first column may stand above the others)
+                let above = c.len() > 1 && c[0].above;
+                let cols = self.columns(i, !above);
+                let kept = |from: usize| cols.iter().zip(&c).skip(from).filter(|(_, c)| c.drop == 0).map(|(w, _)| w.0).sum::<f32>();
+                let kept = if above { (kept(1) - self.m.gap).max(cols[0].0) } else { kept(0) };
                 kept + self.table_rim(i)
             }
             _ => self.control(i).0,

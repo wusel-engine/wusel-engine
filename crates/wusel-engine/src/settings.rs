@@ -538,9 +538,17 @@ fn launcher_language() -> Option<u32> {
     crate::platform::get().defaults().language.filter(|l| !l.is_empty()).map(|l| language_for(&l))
 }
 
-/// Crash reports may be sent (the player can switch them off).
+/// Crash reports may be sent (the player can switch them off). Never waits: a crash may come before
+/// the settings are read, or while they are in use. The file says it then.
 pub fn crash_reports_on() -> bool {
-    CURRENT.try_lock().ok().and_then(|c| c.as_ref().map(|s| s.crash_reports)).unwrap_or(true)
+    let known = CURRENT.try_lock().ok().and_then(|c| c.as_ref().map(|s| s.crash_reports));
+    known.unwrap_or_else(|| crash_reports_in(&crate::paths::text_of(&path())))
+}
+
+fn crash_reports_in(file: &str) -> bool {
+    let mut s = Settings::default();
+    s.read(file, |k| k == "crash_reports");
+    s.crash_reports
 }
 
 /// The settings a crash report names: the preset and the options that
@@ -762,6 +770,17 @@ mod tests {
         assert!(new.starts_with("# head\n") && new.contains("\nlater = 7\n") && !new.contains("scroll_speed"), "{new}");
         // nothing there yet
         assert_eq!(with_changes("", &started, &started, is_account_key), started);
+    }
+
+    /// What a crash finds in the file before anybody has read it.
+    #[test]
+    fn crash_reports_before_the_settings_are_read() {
+        assert!(crash_reports_in("") && crash_reports_in("language = 2
+crash_reports = 1
+"));
+        assert!(!crash_reports_in("language = 2
+crash_reports = 0
+"));
     }
 
     #[test]

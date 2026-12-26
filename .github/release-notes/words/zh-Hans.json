@@ -639,6 +639,8 @@
  "The Settlers IV: some maps have more ore than before: what lies under trees and stones is no longer lost when a match begins. Matches already saved keep their land as it is.": "《工人物语4》：部分地图的矿石比以前更多：树木和石头下面的矿石在对局开始时不再丢失。已保存的对局保持原有的土地不变。",
  "The Settlers IV: maps with scripts for Settlers United can be played: the words its plugin adds (`SU.…`) work here, too.": "《工人物语4》：现在可以游玩带有 Settlers United 脚本的地图：其插件添加的指令（`SU.…`）在这里同样有效。",
  "\"More maps\": about 1,330 maps for The Settlers IV from the collection of Settlers United can now be downloaded in the game, one by one or a whole group at once. They come straight from the collection on GitHub and then stand among your own maps.": "“更多地图”：现在可以在游戏中下载 Settlers United 合集里的约1330张《工人物语4》地图，可逐张下载，也可一次下载整个分组。地图直接来自 GitHub 上的合集，下载后就在你自己的地图里。",
+ "Warpzone build: with crash reports switched off, none is sent any more.": "Warpzone 版本：关闭崩溃报告后，不再发送任何报告。",
+ "After an end without a word (a fault in a driver, say), the next start offers to send a report, as after any other crash.": "如果程序无声无息地关闭（例如因为驱动程序出错），下次启动时会像其他崩溃一样提示发送报告。",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "引擎内部的小修复和改进，这次没有新内容可看。",
  "Small fixes and improvements.": "小修复和改进。",
  "0.4.357": [
@@ -725,5 +727,6 @@
  "The texts for sharing a preset or a whole match are short again and fit into one message on Discord; versions before this one cannot read the new ones": "用来分享预设或整局比赛的文本又变短了，一条 Discord 消息就能放下；更早的版本读不了新的文本",
  "Settings: the other styles of the menu (living map, picture book, toy box, oak, stone) are among the expert options now. Whoever uses one of them sees them as before.": "设置：菜单的其他风格（活地图、图画书、玩具箱、橡木、石刻）现在位于专家选项中。正在使用其中一种的人仍像以前一样看到它们。",
  "The menu \"Wusel\" can have a plain first page: the same buttons at the same places as in the menu of The Settlers IV, with the village behind them (Settings, General, \"Start page\")": "“Wusel”菜单可以使用简洁的首页：按钮及其位置与《The Settlers IV》的菜单相同，背后是村庄（设置、常规、“首页”）",
- "The first page of \"Wusel\" is a plain list of buttons before the village now, the same for all games; the village whose houses lead on is still there (Settings, General, \"Start page\")": "“Wusel”的首页现在默认是村庄前的一列简洁按钮，所有游戏都一样；每座房屋通向一处的村庄首页仍可选择（设置、常规、“首页”）"
+ "The first page of \"Wusel\" is a plain list of buttons before the village now, the same for all games; the village whose houses lead on is still there (Settings, General, \"Start page\")": "“Wusel”的首页现在默认是村庄前的一列简洁按钮，所有游戏都一样；每座房屋通向一处的村庄首页仍可选择（设置、常规、“首页”）",
+ "A new version is found within minutes while the menu is open, and at once by opening the page behind the version number": "菜单打开时，几分钟内就会发现新版本；打开版本号后面的页面则会立即检查"
 }
