@@ -103,7 +103,7 @@ fn larger_ones_too() {
         }
         format!("{key} {:016x}", sum(&map))
     });
-    assert_eq!(all, ["", "", ""]);
+    assert_eq!(all, ["NGHN5SF01 b4fae2011dea4305", "C0AI44002 810615e6a7759008", "NGHD20004 66536fd94b9c5caa"]);
 }
 
 /// Both halves have the same ores and the starts opposite each other.
