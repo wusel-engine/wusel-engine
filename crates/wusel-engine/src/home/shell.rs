@@ -187,6 +187,8 @@ pub(super) struct Shell {
     last: Option<GameId>,
     /// Only this game, for pictures and tests.
     only: Option<GameId>,
+    /// The pages are the menu of this game, without anything of the others: so is what is behind them.
+    own: Option<GameId>,
     failed: u32,
     dice: Dice,
     /// Where on the screen it is seen best ([`Skin::window`](wusel_ui::skin::Skin::window)).
@@ -211,12 +213,20 @@ impl Drop for Shell {
 
 impl Shell {
     pub fn new(gpu: Gpu, format: TextureFormat) -> Self {
-        Self { gpu, format, coming: None, stop: Default::default(), show: None, next: None, last: None, only: None, failed: 0, unseen: 0.0, window: None, dice: Dice(online::seed() | 1) }
+        Self { gpu, format, coming: None, stop: Default::default(), show: None, next: None, last: None, only: None, own: None, failed: 0, unseen: 0.0, window: None, dice: Dice(online::seed() | 1) }
     }
 
-    /// Time goes on. `maps`: what can be shown, once it is known (`done`).
-    pub fn go_on(&mut self, dt: f32, maps: &[MapEntry], done: bool, view: View) {
+    /// Time goes on. `maps`: what can be shown, once it is known (`done`). `own`: only this game, and
+    /// nobody of another one in it.
+    pub fn go_on(&mut self, dt: f32, maps: &[MapEntry], done: bool, view: View, own: Option<GameId>) {
         self.unseen = 0.0;
+        if self.own != own {
+            // (a match of any game suits the menu of all of them)
+            if own.is_some() {
+                self.empty();
+            }
+            (self.own, self.failed) = (own, 0);
+        }
         if let Some(r) = self.coming.as_ref().and_then(|r| r.try_recv().ok()) {
             self.coming = None;
             match r {
@@ -258,12 +268,16 @@ impl Shell {
         self.unseen += dt;
         let some = self.show.is_some() || self.next.is_some() || self.coming.is_some();
         if some && (now || self.unseen > REST) {
-            // (the old one tells its thread to end)
-            let mut empty = Self::new(self.gpu.clone(), self.format);
-            (empty.last, empty.only, empty.window) = (self.last, self.only, self.window);
-            *self = empty;
-            crate::memory::give_back();
+            self.empty();
         }
+    }
+
+    fn empty(&mut self) {
+        // (the old one tells its thread to end)
+        let mut empty = Self::new(self.gpu.clone(), self.format);
+        (empty.last, empty.only, empty.own, empty.window) = (self.last, self.only, self.own, self.window);
+        *self = empty;
+        crate::memory::give_back();
     }
 
     /// Another map, in the background.
@@ -274,7 +288,7 @@ impl Shell {
             let one = (2..=8).contains(&m.players) && !m.single_player && !m.coop && !m.own && m.width <= 640;
             one && played.contains(&m.game) && path(m).is_some()
         };
-        let good: Vec<&MapEntry> = maps.iter().filter(good).filter(|m| self.only.is_none_or(|g| g == m.game)).collect();
+        let good: Vec<&MapEntry> = maps.iter().filter(good).filter(|m| self.only.or(self.own).is_none_or(|g| g == m.game)).collect();
         let mut games: Vec<GameId> = good.iter().map(|m| m.game).collect();
         games.sort();
         games.dedup();
@@ -294,10 +308,10 @@ impl Shell {
         let path = all[self.dice.roll(all.len())].to_path_buf();
         let (send, coming) = channel();
         let (stop, gpu, format, window) = (self.stop.clone(), self.gpu.clone(), self.format, view.window(self.window));
-        let mut dice = Dice(online::seed() | 1);
+        let (mut dice, alone) = (Dice(online::seed() | 1), self.own.is_some());
         let work = move || {
             let begun = Instant::now();
-            let ready = begin(&path, &mut dice, &stop).and_then(|(game, ground)| {
+            let ready = begin(&path, alone, &mut dice, &stop).and_then(|(game, ground)| {
                 log::info!("behind the pages: {} after {:.1} s", path.display(), begun.elapsed().as_secs_f32());
                 load(&gpu, format, (view, window), game, ground, &mut dice, &stop)
             });
@@ -464,11 +478,11 @@ fn path(m: &MapEntry) -> Option<&Path> {
     }
 }
 
-/// The match of a map, some minutes old, and the map's ground.
-fn begin(path: &Path, dice: &mut Dice, stop: &AtomicBool) -> Result<(Match, u32)> {
+/// The match of a map, some minutes old, and the map's ground. `alone`: with nobody of another game.
+fn begin(path: &Path, alone: bool, dice: &mut Dice, stop: &AtomicBool) -> Result<(Match, u32)> {
     let map = HostMap::open(path)?;
     let texture_set = map.texture_set().into();
-    let kept = kept_file(path, map.game());
+    let kept = kept_file(path, map.game(), alone);
     if let Some(game) = std::fs::read(&kept).ok().and_then(|b| read(&b)) {
         return Ok((game, texture_set));
     }
@@ -476,7 +490,7 @@ fn begin(path: &Path, dice: &mut Dice, stop: &AtomicBool) -> Result<(Match, u32)
     setup.people.clear();
     // now and then tribes of two games on one map
     let mut guests: Vec<GameId> = map.game().guests().iter().copied().filter(|g| *g != map.game() && setup.common_games().contains(g)).collect();
-    let mixed = !guests.is_empty() && dice.roll(3) == 0;
+    let mixed = !alone && !guests.is_empty() && dice.roll(3) == 0;
     let guest = mixed.then(|| guests.swap_remove(dice.roll(guests.len())));
     for p in 1..=setup.places.len() as u8 {
         // any of them, as good as it can
@@ -511,12 +525,13 @@ fn folder() -> PathBuf {
 }
 
 /// Where the match of this map is kept: of this version, with these rules.
-fn kept_file(path: &Path, game: GameId) -> PathBuf {
+fn kept_file(path: &Path, game: GameId, alone: bool) -> PathBuf {
     use std::hash::{Hash, Hasher};
     let mut h = std::hash::DefaultHasher::new();
     path.hash(&mut h);
     std::fs::metadata(path).map(|m| m.len()).unwrap_or_default().hash(&mut h);
     options::rules(&[game]).hash(&mut h);
+    alone.hash(&mut h);
     online::VERSION.hash(&mut h);
     folder().join(format!("{:016x}.match", h.finish()))
 }

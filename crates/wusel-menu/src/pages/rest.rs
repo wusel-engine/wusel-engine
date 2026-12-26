@@ -153,20 +153,20 @@ impl Menu {
                 let name = mark(n).map_or(n.version.clone(), |m| format!("{} · {}", n.version, self.t(m)));
                 Item { note: n.date.as_str().into(), ..Item::new(self.id(&format!("news:{}", n.version)), &name) }
             };
-            (new > 1).then_some(several).into_iter().chain(w.news.iter().map(one)).collect()
+            // (who has only just come reads what the program is, not what has changed; later that stands at the end)
+            let about = || Item::new(self.id("news:about"), &self.t("news-about"));
+            let (before, after) = if self.at.newcomer { (Some(about()), None) } else { ((new > 1).then_some(several), Some(about())) };
+            before.into_iter().chain(w.news.iter().map(one)).chain(after).collect()
         });
         // (once is enough: the list says which one this is)
         let listed = items.items.len() > 1 && matches!(w.update, Update::None) && w.news.iter().any(|n| n.version == w.version);
         let mut p = Page::new("news", "news", &self.t("news")).note(if listed { "" } else { &state });
         let seen = self.seen_row(&items, l);
         let seen = seen.as_deref().and_then(|n| n.strip_prefix("news:"));
-        let lines = |n: &News| n.lines.iter().map(|l| plain(l)).collect::<Vec<_>>().join("\n");
         let (title, text) = match (seen, seen.and_then(|v| w.news.iter().find(|n| n.version == v))) {
-            (_, Some(n)) => (self.tw("news-version", &[("version", &n.version)]), lines(n)),
-            (Some(_), None) => {
-                let all = w.news.iter().filter(|n| n.new).map(|n| format!("*{}*\n{}", plain(&n.version), lines(n)));
-                (self.tw("news-since", &[("n", &new_ones)]), all.collect::<Vec<_>>().join("\n\n"))
-            }
+            (_, Some(n)) => (self.tw("news-version", &[("version", &n.version)]), self.brought(&[n])),
+            (Some("about"), None) => (self.t("news-about"), self.what_it_is()),
+            (Some(_), None) => (self.tw("news-since", &[("n", &new_ones)]), self.brought(&w.news.iter().filter(|n| n.new).collect::<Vec<_>>())),
             (None, None) => (state, String::new()),
         };
         if items.items.len() > 1 {
@@ -175,6 +175,17 @@ impl Menu {
         p.with("story", Body::Story { title: title.into(), text: text.into(), pic: None })
             .with("act", Body::Items(Items::new("news-act", act)))
             .first(if ready { "later" } else { "ok" })
+    }
+
+    /// What the program is and can do, for somebody who has only just come.
+    fn what_it_is(&self) -> String {
+        let point = |key: &str| format!("• {}", plain(&self.tw(&format!("news-about-{key}"), &[("report", &self.t("report"))])));
+        ["games", "play", "rules", "hands", "more", "help", "report"].map(point).join("\n")
+    }
+
+    /// What these versions brought, by game.
+    fn brought(&self, news: &[&News]) -> String {
+        crate::telling::told(news, self.world.only, |g| self.t(&g.map_or("name".into(), |g| format!("game-{}", tag(g)))))
     }
 
     pub(crate) fn news_seen(&mut self) {
@@ -189,11 +200,11 @@ impl Menu {
     pub(crate) fn tell_news(&mut self, ui: &mut Ui) -> bool {
         let new: Vec<&News> = self.world.news.iter().filter(|n| n.new).collect();
         let (Some(newest), Update::None) = (new.first(), &self.world.update) else { return false };
-        let (title, text) = match new.len() {
-            1 => (self.tw("news-new", &[("version", &newest.version)]), newest.lines.join("\n")),
-            n => (self.tw("news-since", &[("n", &n.to_string())]), new.iter().map(|n| format!("{}\n{}", n.version, n.lines.join("\n"))).collect::<Vec<_>>().join("\n\n")),
+        let title = match new.len() {
+            1 => self.tw("news-new", &[("version", &newest.version)]),
+            n => self.tw("news-since", &[("n", &n.to_string())]),
         };
-        let q = Question { title, text, ..self.question("", "", &["news-read"]) };
+        let q = Question { id: crate::menu::TOLD.into(), title, text: self.brought(&new), ..self.question("", "", &["news-read"]) };
         self.over(ui, None, Place::Center, Over::Ask(q, Then::Read));
         true
     }
@@ -458,6 +469,7 @@ impl Menu {
                 // (without a game: whoever has one is asked which, too)
                 self.use_manner();
                 self.world.first = false;
+                self.at.newcomer = true;
                 self.out(Out::Welcomed);
                 self.open(ui, "start");
             }

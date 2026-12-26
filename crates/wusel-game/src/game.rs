@@ -304,6 +304,16 @@ pub struct PlayerState {
     pub targets: Vec<u8>,
 }
 
+/// A house or site that is gone: pulled down by its owner, or destroyed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Fall {
+    pub at: Pos,
+    pub btype: u16,
+    /// It took much ground.
+    pub big: bool,
+    pub destroyed: bool,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Game {
     pub tick: u32,
@@ -354,6 +364,13 @@ pub struct Game {
     /// What this tick has to tell the players: whom, where, what.
     #[serde(skip)]
     pub notices: Vec<(u8, Pos, crate::notices::Notice)>,
+    /// What began at a house in this tick, for those who look at it: the `TRIGGER_*` that a step
+    /// of its worker's list names, or [`crate::ids::HERD`].
+    #[serde(skip)]
+    pub stirs: Vec<(Id, i32)>,
+    /// Houses that fell in this tick, for those who look on.
+    #[serde(skip)]
+    pub falls: Vec<Fall>,
     /// Opt-in time per phase of `step` (profiling; see `PROF_PHASES`).
     #[serde(skip)]
     pub prof: Option<Box<[std::time::Duration; PROF_PHASES.len()]>>,
@@ -416,6 +433,9 @@ pub struct Tweaks {
     /// Market places and ports call bearers for their own goods while others bring goods to
     /// them, and keep room for what comes. (The original's wait until nobody comes any more.)
     pub trade_both_ways: bool,
+    /// Room between two signs of geologists: 0 a cell as in the original, 1 none, 2 three cells.
+    /// With 1 and 2 the first one stands where he is sent to, not above it.
+    pub sign_room: u8,
     /// Small mistakes of the original put right: a site that was stopped after its last material
     /// was used up is finished; builders on their way turn back when nothing is left to do; the
     /// ground of a house is flat when the levelling is over; what remains of a house lies beside
@@ -581,6 +601,8 @@ impl Game {
             spells: Default::default(),
             work_offset: (0, 0),
             notices: Vec::new(),
+            stirs: Vec::new(),
+            falls: Vec::new(),
             waits: Default::default(),
             prof: None,
             veh: Default::default(),
@@ -969,8 +991,14 @@ impl Game {
             }
             Command::MorphFoundationCart { id } => self.morph_foundation_cart(id),
             Command::SetWorking { id, on } => {
-                if let Some(b) = self.entities.building_mut(id) {
-                    b.working = on;
+                let before = self.entities.building_mut(id).map(|b| std::mem::replace(&mut b.working, on));
+                if before == Some(!on) {
+                    // nobody brings something to a house that stops; what lies there is there for
+                    // the others until it goes on
+                    let input = |p: &Id| self.entities.pile(*p).is_some_and(|p| matches!(p.role, PileRole::Deliver | PileRole::Trade));
+                    let own = self.entities.building(id).map_or(&[][..], |b| &b.piles[..]);
+                    let own: Vec<Id> = own.iter().copied().filter(input).collect();
+                    self.carriers_let_go(&own, false);
                 }
                 if !on {
                     // a stopped building's requests are removed
@@ -997,6 +1025,12 @@ impl Game {
                         } else {
                             b.accept &= !(1 << good);
                         }
+                    }
+                    if !on {
+                        let slot = |p: &Id| self.entities.pile(*p).is_some_and(|p| p.good == good);
+                        let slots = self.entities.building(id).map_or(&[][..], |b| &b.piles[..]);
+                        let slots: Vec<Id> = slots.iter().copied().filter(slot).collect();
+                        self.carriers_let_go(&slots, false);
                     }
                 }
             }
@@ -1147,6 +1181,8 @@ impl Game {
         self.tick = self.tick.wrapping_add(1);
         self.ai.units_moved();
         self.notices.clear();
+        self.stirs.clear();
+        self.falls.clear();
         for (p, c) in commands {
             self.apply(*p, c);
         }

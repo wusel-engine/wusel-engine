@@ -220,6 +220,9 @@ handhelds, and environment variables that name a folder.
 
 - **Replays of every game** with a line of time you can pull, alone or together, as any of the
   players saw it. **Play on from any moment**, also with friends.
+- **Turn back a match** that you play alone, in every game: by a step, a minute or to any place on
+  the line, and give your next order there. The other way is kept until you leave. (No achievements
+  after that.)
 - **Saves that keep working**: a game saved with an older version loads in every newer one.
 - **No fuss about versions**: whoever has the same rules can play together, even with different
   versions. If a match or a replay needs another one, one press fetches it.
