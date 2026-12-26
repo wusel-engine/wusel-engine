@@ -467,28 +467,6 @@ impl Game {
         self.step_left(id).is_none() && self.push_at_once(id, avoid)
     }
 
-    /// The same in a crowd: where he has no room himself, up to `deep` idle people behind him, seen
-    /// from `avoid`, step back first.
-    pub(crate) fn push_out(&mut self, id: Id, avoid: Pos, deep: u8) -> bool {
-        if self.push_aside(id, avoid) {
-            return true;
-        }
-        if deep == 0 || self.step_left(id).is_some() || !self.may_be_pushed(id) {
-            return false;
-        }
-        let pos = self.entity_pos(id);
-        let away = pos.dist(avoid);
-        let mut behind: Vec<Pos> = (0..6).map(|d| pos.step(d)).filter(|c| self.world.inside(*c) && c.dist(avoid) > away).collect();
-        behind.sort_by_key(|c| std::cmp::Reverse(c.dist(avoid)));
-        for c in behind {
-            let other = self.world.map_obj[self.world.idx(c)];
-            if other >= 7 && self.entities.settler(other).is_some() && self.push_out(other, avoid, deep - 1) {
-                return self.push_aside(id, avoid);
-            }
-        }
-        false
-    }
-
     /// The same for a place that is needed now, also in the middle of a step.
     pub(crate) fn push_at_once(&mut self, id: Id, avoid: Pos) -> bool {
         if !self.may_be_pushed(id) {
