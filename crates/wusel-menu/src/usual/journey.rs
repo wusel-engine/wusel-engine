@@ -369,7 +369,17 @@ pub(super) fn briefing(page: &Page, parts: &mut Parts, room: &Room, theme: &Them
     // (some cards have little of a rim, which is enough for buttons but not for so much to read)
     let rim = ((22.0 - card.pad_x).max(0.0), (16.0 - card.pad_y).max(0.0));
     let (pad_x, pad_y) = if low || upright { (0.0, 0.0) } else { (2.0 * (card.pad_x + rim.0), 2.0 * (card.pad_y + rim.1)) };
-    let top = if is_inside(page) { 0.0 } else if low { 64.0 } else { 100.0 };
+    // (a frame of its own says what the page is, but not the note below that)
+    let note = &theme.texts[Role::Note as usize];
+    let top = match is_inside(page) {
+        true if page.note.is_empty() => 0.0,
+        true => {
+            let lines = if page.note.chars().count() as f32 * note.size * note.wide > room.w { 2.0 } else { 1.0 };
+            lines * note.size * note.line + 16.0
+        }
+        false if low => 64.0,
+        false => 100.0,
+    };
     // (as much as is left, or a good part of it where the words are below)
     let high = room.h - top - foot_h(act, room) - if low { 24.0 } else { 40.0 };
     let wide = match upright {

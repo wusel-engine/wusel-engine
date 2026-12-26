@@ -2964,8 +2964,8 @@ fn a_briefing() {
     let speaks = |d: &Desk| d.asked(|o| matches!(o, Out::Speak(Some(_))));
     d.menu.open_campaign(&mut d.ui, "s4:dark");
     d.wait(0.3);
-    // (the seventh has a voice and tips)
-    d.say("mission:7", What::Press);
+    // (the eighth has a voice and tips)
+    d.say("mission:8", What::Press);
     d.wait(0.5);
     assert_eq!((d.menu.page(), speaks(&d), d.menu.world.speaking), ("briefing", 1, true));
     assert!(d.reads("Build a settlement and find out who made the paths."));
@@ -2978,7 +2978,7 @@ fn a_briefing() {
     d.click("back");
     d.wait(0.5);
     assert_eq!((d.menu.page(), d.menu.world.speaking), ("campaign", false));
-    d.say("mission:7", What::Press);
+    d.say("mission:8", What::Press);
     d.wait(0.5);
     assert_eq!((speaks(&d), d.menu.world.speaking), (2, true));
     // … unless somebody stopped it
@@ -2986,7 +2986,7 @@ fn a_briefing() {
     assert!(!d.menu.world.speaking);
     d.click("back");
     d.wait(0.5);
-    d.say("mission:7", What::Press);
+    d.say("mission:8", What::Press);
     d.wait(0.5);
     assert_eq!((speaks(&d), d.menu.world.speaking), (2, false));
     d.click("listen");
@@ -2994,7 +2994,7 @@ fn a_briefing() {
     // how to play it belongs here
     assert!(["difficulty", "preset"].iter().all(|s| d.menu.shown().part(s).is_some()));
     d.click("play");
-    assert_eq!(d.asked(|o| matches!(o, Out::Mission { mission, .. } if mission == "7")), 1);
+    assert_eq!(d.asked(|o| matches!(o, Out::Mission { mission, .. } if mission == "8")), 1);
     assert!(!d.menu.world.speaking);
 }
 
