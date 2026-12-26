@@ -112,6 +112,8 @@ struct Played {
     waiting: screens::Waiting,
     /// The small windows over it.
     asides: aside::Asides,
+    /// The longest that a frame has waited for them, in milliseconds.
+    waited: f32,
     hashes: Hashes,
     gpu: Gpu,
     format: wgpu::TextureFormat,
@@ -120,7 +122,7 @@ struct Played {
 impl Played {
     fn new(gpu: &Gpu, format: wgpu::TextureFormat, b: Begin) -> Result<Played> {
         let people = b.seats.clone();
-        Ok(Played { on: On::open(gpu, format, b)?, people, behind: None, waiting: Default::default(), asides: Default::default(), hashes: Hashes::default(), gpu: gpu.clone(), format })
+        Ok(Played { on: On::open(gpu, format, b)?, people, behind: None, waiting: Default::default(), asides: Default::default(), waited: 0.0, hashes: Hashes::default(), gpu: gpu.clone(), format })
     }
 
     /// What F1 asks for, by whoever is the first at this screen.
@@ -180,7 +182,9 @@ impl Played {
                     _ => {}
                 }
             }
+            let at = Instant::now();
             let _ = self.asides.frame(&self.gpu, self.format, FRAME, &mut self.on.place(size));
+            self.waited = self.waited.max(at.elapsed().as_secs_f32() * 1000.0);
             self.hashes.print(self.on.session());
             if again::is_due(self.on.session()) {
                 self.change()?;
@@ -222,13 +226,16 @@ impl Played {
         let house = self.on.place(size).house(who).context("no building is open")?;
         println!("the window about {house}");
         self.asides.ask(who, self.on.session().player(), house);
-        let end = Instant::now() + PATIENCE;
+        let (begin, sheet, mut drawing) = (Instant::now(), shot::Sheet::new(&self.gpu, self.format, size), 0.0f32);
+        self.waited = 0.0;
         while !self.asides.is_still() {
-            ensure!(Instant::now() < end, "no window comes");
-            self.go(0.1, size)?;
-            let sheet = shot::Sheet::new(&self.gpu, self.format, size);
+            ensure!(begin.elapsed() < PATIENCE, "no window comes");
+            self.go(FRAME, size)?;
+            let at = Instant::now();
             self.asides.draw(&self.gpu, self.format, &sheet.view(), size);
+            drawing = drawing.max(at.elapsed().as_secs_f32() * 1000.0);
         }
+        println!("it is there after {:.1?}; a frame of the match waited {:.1} ms for it at most, and {drawing:.1} ms for its picture", begin.elapsed(), self.waited);
         Ok(())
     }
 
