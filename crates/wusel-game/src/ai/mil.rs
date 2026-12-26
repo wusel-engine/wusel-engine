@@ -1477,8 +1477,11 @@ impl MilAi {
                     .get(o.owner as usize - 1)
                     .map_or(0, |e| e.fighters)
             };
-            // (one of the three levels counts, too, how well they fight: its own abroad, the others at home)
-            let strength = if pa.has_ways_of_its_own(g) { (g.offence(player), g.defence(o.owner)) } else { (1, 1) };
+            // (one of the three levels counts, too, how well they fight: its own abroad, the others at
+            // home. Nobody fights well abroad in the first hour: whoever has provoked it is attacked
+            // all the same.)
+            let counts = pa.has_ways_of_its_own(g) && pa.provoked_by(g) != Some(o.owner);
+            let strength = if counts { (g.offence(player), g.defence(o.owner)) } else { (1, 1) };
             if !dares((ev.fighters, ef), strength, threshold) {
                 excluded.push(o.owner);
                 continue;
