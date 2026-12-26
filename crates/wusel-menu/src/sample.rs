@@ -976,6 +976,7 @@ pub fn empty() -> World {
         library_state: Net::Failed("There is no connection.".into()),
         sources: sources(false),
         saving: Some(saving()),
+        start_now: Some(MyStart { id: String::new(), name: String::new(), ..start(0, "", &["s4-1"]) }),
         ..World::default()
     }
 }

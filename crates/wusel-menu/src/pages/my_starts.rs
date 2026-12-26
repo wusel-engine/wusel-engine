@@ -69,15 +69,19 @@ impl Menu {
     pub(crate) fn my_starts(&self) -> Page {
         let (all, over) = (&self.world.starts, self.world.start_now.is_some());
         let mut p = Page::new("my-starts", "my-starts", &self.t("my-starts"));
-        let mut act = Vec::new();
-        if over && all.len() < MOST {
-            act.push(self.main("keep", "my-start-keep", Some(Sign::Plus)));
-        }
+        let room = over && all.len() < MOST;
         let Some(s) = self.start_shown() else {
             p = p.with("story", self.empty("my-starts-none", if over { "my-starts-none-now" } else { "my-starts-none-text" }));
-            return if act.is_empty() { p } else { p.with("act", Body::Items(Items::new("start-act", act))) };
+            let keep = || Items::new("start-act", vec![self.main("keep", "my-start-keep", Some(Sign::Plus))]);
+            return if room { p.with("act", Body::Items(keep())) } else { p };
         };
-        let mut entries = vec![Entry::new(self.id("head:start-for"), &self.t("my-start-for"), "", Value::Head)];
+        // (lines and no buttons: with large letters those would leave no room for the list)
+        let line = |name: &str, title: &str, help: &str, word: &str| Entry::new(self.id(name), title, help, Value::Press(self.t(word).into()));
+        let mut entries = Vec::new();
+        if room {
+            entries.push(line("keep", &self.t("my-start-keep"), &self.t("my-start-keep-help"), "save"));
+        }
+        entries.push(Entry::new(self.id("head:start-for"), &self.t("my-start-for"), "", Value::Head));
         let of = |t: Tribe| {
             let tag = tribe_tag(t);
             let other = all.iter().find(|o| o.id != s.id && o.peoples.contains(&tag));
@@ -90,15 +94,13 @@ impl Menu {
             Entry::new(self.id(&format!("start-part:{part}")), &self.t(&format!("my-start-{part}")), words, Value::Switch(!s.without.contains(part)))
         });
         entries.extend(parts);
-        // (lines and no buttons: with large letters those would leave no room for the list)
         entries.push(Entry::new(self.id("head:start"), &s.name, "", Value::Head));
-        let line = |name: &str, title: &str, help: &str, word: &str| Entry::new(self.id(name), title, help, Value::Press(self.t(word).into()));
         if over {
             entries.push(line("again", &self.t("my-start-again"), &self.t("my-start-again-help"), "save"));
         }
         entries.push(line("rename", &self.t("new-name"), "", "rename"));
         entries.push(line("delete", &self.tw("ask-delete", &[("name", &s.name)]), "", "delete"));
-        p.first = entries[1].id;
+        p.first = entries.iter().find(|e| !matches!(e.value, Value::Head)).map(|e| e.id).unwrap_or_default();
         p.told = Some(self.told("my-starts-help", entries.iter().map(|e| e.id).filter(|id| self.name_of(*id).starts_with("start-part:")).collect()));
         if over && all.len() >= MOST {
             p = p.note(&self.t("my-start-full"));
@@ -110,8 +112,7 @@ impl Menu {
         } else {
             p = p.note(&s.name);
         }
-        p = p.with("main", Body::Options(entries.into())).hint(Action::Confirm, &self.t("hint-choose"));
-        if act.is_empty() { p } else { p.with("act", Body::Items(Items::new("start-act", act))) }
+        p.with("main", Body::Options(entries.into())).hint(Action::Confirm, &self.t("hint-choose"))
     }
 
     pub(crate) fn on_my_starts(&mut self, ui: &mut Ui, e: &Event, name: &str) {
