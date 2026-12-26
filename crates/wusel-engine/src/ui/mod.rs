@@ -876,6 +876,14 @@ impl Ui {
         }
     }
 
+    /// A button that can do nothing now is grey and says why (option `explain_refusals`).
+    fn refuse(&mut self, c: usize, id: u16, why: Option<String>) {
+        let why = why.filter(|_| crate::options::on("explain_refusals"));
+        if let Some(k) = self.ctl(c, id) {
+            (k.disabled, k.tip) = (why.is_some(), why);
+        }
+    }
+
     fn set_disabled(&mut self, c: usize, id: u16, on: bool) {
         if let Some(k) = self.ctl(c, id) {
             k.disabled = on;

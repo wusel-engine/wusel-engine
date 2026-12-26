@@ -163,6 +163,8 @@ impl Ui {
                 }
             } else if n == "GUI_CT_PATROL_TT" {
                 self.set_pressed(45, k.id, self.patrol);
+            } else if n == "GUI_CT_SELBAD_TT" {
+                self.refuse(45, k.id, self.snap.wounded.is_empty().then(|| tr!("ui-nobody-wounded")));
             } else if n == "GUI_CT_SBGROUP_TT" {
                 self.set_pressed(45, k.id, self.is_open(GROUPS));
             } else if n == "GUI_CT_SBMAGIC_TT" {
@@ -280,6 +282,16 @@ impl Ui {
             }
         }
         self.snap.tower_wish = wish;
+        // (with several towers chosen an order may still mean one of the others)
+        let one = self.houses <= 1;
+        let room = tower.map_or([0; 2], |t| [false, true].map(|top| t.top.iter().filter(|x| **x == top).count()));
+        let full = one && wish.map(usize::from) == room;
+        let last = one && inside.iter().map(Vec::len).sum::<usize>() <= 1 && coming == [0; 2] && wish.iter().sum::<u8>() <= 1;
+        for (name, why) in [("GUI_CT_FULL_TT", full.then_some("ui-tower-full")), ("GUI_CT_EMPTY_TT", last.then_some("ui-tower-last"))] {
+            if let Some(k) = self.by_tip(16, name) {
+                self.refuse(16, k.id, why.map(|why| tr!(why)));
+            }
+        }
     }
 
     pub(super) fn tower_action(&mut self, id: Id, k: &Control) -> Option<UiEvent> {
@@ -366,7 +378,30 @@ impl Ui {
 
 #[cfg(test)]
 mod tests {
-    use super::soldier_of;
+    use super::*;
+
+    #[test]
+    fn a_tower_says_what_it_cannot_do() {
+        let Some((mut ui, mut g, _)) = crate::ui::finder::tests::some() else { return };
+        ui.player = 1;
+        ui.open_container(16);
+        let own = |g: &Game, id: Id| g.entities.get(id).is_some_and(|e| e.alive && e.owner == 1);
+        let Some(id) = g.mil.towers.iter().find(|(id, t)| t.occupied && t.slots.len() > 1 && own(&g, **id)).map(|t| *t.0) else { return };
+        let grey = |ui: &mut Ui, g: &Game, options: i32| {
+            crate::options::EVERY.set(Some(options));
+            ui.update_tower(g, id);
+            crate::options::EVERY.set(None);
+            ["GUI_CT_FULL_TT", "GUI_CT_EMPTY_TT"].map(|name| {
+                let button = ui.by_tip(16, name).expect("the button");
+                ui.ctl_ref(16, button.id).is_some_and(|s| s.disabled && s.tip.is_some())
+            })
+        };
+        g.step(&[(1, Command::TowerCommand { id, op: TowerOp::ReleaseAllButOne })]);
+        (0..400).for_each(|_| g.step(&[]));
+        assert_eq!([3, 0].map(|options| grey(&mut ui, &g, options)), [[false, true], [false, false]]);
+        g.step(&[(1, Command::TowerCommand { id, op: TowerOp::Fill })]);
+        assert_eq!([3, 0].map(|options| grey(&mut ui, &g, options)), [[true, false], [false, false]]);
+    }
 
     #[test]
     fn soldier_tooltips() {

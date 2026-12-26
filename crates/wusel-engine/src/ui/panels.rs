@@ -961,12 +961,8 @@ impl Ui {
         for k in cont.controls.iter() {
             let n = self.tname(k.tooltip);
             if n == "GUI_CT_DSTROY_TT" {
-                if crate::options::on("explain_refusals") {
-                    let why = self.snap.ctx.besieged.then(|| self.text_by_name("GUI_WARN_TOWER_NO_CRUSH"));
-                    if let Some(s) = self.ctl(c, k.id) {
-                        (s.disabled, s.tip) = (why.is_some(), why);
-                    }
-                }
+                let why = self.snap.ctx.besieged.then(|| self.text_by_name("GUI_WARN_TOWER_NO_CRUSH"));
+                self.refuse(c, k.id, why);
             } else if n == "GUI_CT_STPWRK_TT" {
                 self.set_pressed(c, k.id, !b.working);
             } else if n == "GUI_CT_HIGHPRIORITY_TT" {

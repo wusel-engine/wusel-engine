@@ -236,7 +236,7 @@ pub(super) fn is_of(e: &Entity, trades: &[u16]) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     #[test]
@@ -255,7 +255,7 @@ mod tests {
     }
 
     /// A match with some of everybody (with the installed game only).
-    fn some() -> Option<(Ui, Game, Vec<Id>)> {
+    pub(in crate::ui) fn some() -> Option<(Ui, Game, Vec<Id>)> {
         let dir = wusel_formats::install::find()?;
         let map = wusel_formats::map::MapFile::open(&dir.join("Map/Campaign/roman01.map")).ok()?;
         let rules = std::sync::Arc::new(wusel_game::rules::Rules::load(&dir, false).unwrap());
