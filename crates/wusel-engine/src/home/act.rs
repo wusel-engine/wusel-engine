@@ -267,12 +267,15 @@ impl Home {
             },
             Out::Installing(step) => self.setup_step(step),
             Out::Own(step) => self.own_step(step),
+            Out::Edition(step) => self.edition_step(step),
             Out::NewsSeen => {
                 settings::set_last_seen_version(online::VERSION);
                 self.menu.world.news.iter_mut().for_each(|n| n.new = false);
             }
             Out::Welcomed => {
+                crate::desktop::settle();
                 settings::set_first_launch_done();
+                updater::start();
                 self.menu.world.first = false;
                 settings::set_last_seen_version(online::VERSION);
             }
@@ -671,6 +674,7 @@ impl Home {
         }
         match key {
             "language" => self.speak(),
+            "join_copies" => self.games_changed(),
             "fullscreen" => self.acts.push(Act::Display),
             "fx_volume" | "music_volume" | "work_volume" | "own_music" => {
                 if let Some(n) = &mut self.noise {

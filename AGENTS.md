@@ -17,6 +17,7 @@ Every crate describes itself at the top of its `src/lib.rs`: read that before yo
 | `wusel-lzhl` | The compression in maps and savegames of Settlers IV |
 | `wusel-catalog` | One list of the campaigns and maps of all installed games. Settlers I has no map files: names like `8667715887436237-3.s1world` (number and size) stand for its worlds |
 | `wusel-library` | What others have made: where people get it (`library/known-sources.toml`), what they hand over is recognised by its contents, unpacked safely and kept; what has a free licence can be loaded with one press, from a signed list |
+| `wusel-inno` | Reads the setup programs made with Inno Setup, as those from GOG: what is in them, without running them |
 | `wusel-portraits` | Single pictures of tribes and buildings for menus and help pages |
 | **Rules** (deterministic, no drawing) | |
 | `wusel-game` | Settlers IV |
@@ -24,7 +25,7 @@ Every crate describes itself at the top of its `src/lib.rs`: read that before yo
 | `wusel-s3` | Settlers III, ported from JSettlers. The tribes of Settlers IV are further peoples here (`kinds.rs`, `data/buildings-*.txt`) |
 | `wusel-wl` | Widelands, ported from the original. It knows no tribe by name: everything comes from the data files |
 | `wusel-script`, `wusel-lua` | The Lua of Settlers IV's map scripts; Lua 5.3 for Widelands, whose whole state can be saved |
-| `wusel-match` | A match: the state of every game that takes part, stepped together. Network play, replays and sessions work on this and know no game's rules |
+| `wusel-match` | A match: the state of every game that takes part, stepped together. Network play, replays and sessions work on this and know no game's rules. `lends.rs`: what the copy in use of a game lacks is read from another copy |
 | `wusel-layout` | Loads savegames of older versions |
 | `wusel-players` | Any number of players: a set of them, a colour and a number for each |
 | `wusel-haul` | The balanced order of transports in Settlers III and IV: which waiting goods the carriers take first, and who takes them |
@@ -570,6 +571,10 @@ distribution:
   of it on Windows before each release;
 - a package that updates the engine itself builds it with
   `WUSEL_UPDATES=off` (or its platform answers `manages_updates`);
+- where one opens or joins a match, the program on its own tells of the Warpzone
+  build with one small button (`pages/offer.rs` of the menu, option
+  `offer_warpzone`). It is not there where `manages_updates`; online play of your
+  own answers `Platform::offers_warpzone` with `false`;
 - a match or a replay may need another release (above, "Who can play with
   whom"). The engine fetches it from the project's releases, puts it beside
   itself with a folder of its own (`releases.rs`) and starts it. Where a launcher
@@ -642,6 +647,16 @@ the job `macos-later` adds the package and its line in `SHA256SUMS`, and the upd
 newest release that has one until then. The version on warpzone.gg gets it in the same way
 (`add-to-warpzone.sh`). `macos-check.yml` starts the newest release on a Mac if GitHub has one
 after all.
+
+## The AppImage
+
+`.github/scripts/appimage.sh <version> <program> <folder>` makes it from the finished program (job
+`appimage` of a release, which goes out without it if it fails); `try-appimage.sh` starts it once.
+Nothing of the system goes in. Inside, `/proc/self/exe` is a file in a folder that is read only and
+gone after the end, so ask `wusel_formats::home`: `program()` is the file somebody starts,
+`program_folder()` the folder with it, `command()` starts it (or another one) again; never
+`std::env::current_exe()`. The updater replaces that one file, `wusel_setup::image` puts it into the
+start menu, `packaging/linux/` has the entry (also for `wusel-engine-setup`) and the description.
 
 ## Tests
 

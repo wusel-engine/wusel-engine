@@ -48,6 +48,7 @@ The [latest release](https://github.com/wusel-engine/wusel-engine/releases/lates
 | **Windows** (64-bit) | `wusel-engine-…-setup.exe`: start it, press *Install* |
 | Windows, without installing | `wusel-engine-…-windows-x86_64.zip`: unpack, start `wusel-engine.exe` |
 | Linux, Steam Deck | `wusel-engine-…-linux-x86_64.tar.gz`: unpack, start `wusel-engine`, or `wusel-engine-setup` for an entry in the menu |
+| Linux, as one file | `wusel-engine-…-x86_64.AppImage`: put it where you like, allow it to be started, start it. It asks about the start menu and keeps itself up to date |
 | macOS (Apple Silicon and Intel) | `wusel-engine-…-macos-universal.zip`: unpack, open *Wusel Engine*. It may come a little later than the others |
 | Android (64-bit ARM) | `wusel-engine-…-android.apk` |
 | Handhelds (PortMaster, experimental) | `wusel-engine-…-portmaster.zip` |
@@ -72,6 +73,10 @@ the program instead, choose it in the setup, make a folder named `portable` ther
 the app), or let the options do it: *Advanced*, *General*, *Keep everything beside the program*.
 Games in a folder `games` beside the program are found by themselves. `--home <folder>` names
 another place for one start.
+
+*My own edition*, in the same place, puts the program, your games, maps, settings and savegames
+together in one folder or ZIP file: for a stick, for another computer or to keep. It is for you
+alone, as the games in it belong to their makers.
 
 </details>
 
@@ -99,8 +104,9 @@ plain links: nobody pays us for them.
 On Windows and Linux an installed copy is usually found by itself. If not, the first page of the
 menu lists the games and lets you choose their folders; later the page **Games and add-ons** does.
 If you have a game more than once, for example as the History Edition and from GOG, choose there
-which one is used. On a Mac, copy the folders from another computer into `Games` in your home
-folder. On Android, copy them to the device, best into a folder named `WuselEngine`. The
+which one is used: what it lacks (music, films, texts, maps) is read from the other. The setup of
+a game that you downloaded from GOG can be handed over there as it is, without installing it. On a
+Mac, copy the folders from another computer into `Games` in your home folder. On Android, copy them to the device, best into a folder named `WuselEngine`. The
 [wiki](https://github.com/wusel-engine/wusel-engine/wiki/Game-files) has the details, also for
 handhelds, and environment variables that name a folder.
 

@@ -4891,6 +4891,17 @@ name = "wusel-haul"
 version = "0.5.0"
 
 [[package]]
+name = "wusel-inno"
+version = "0.5.0"
+dependencies = [
+ "flate2",
+ "lzma-rust2",
+ "sha1",
+ "sha2",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "wusel-input"
 version = "0.5.0"
 dependencies = [
@@ -4918,11 +4929,13 @@ dependencies = [
  "base64 0.23.1",
  "flate2",
  "log",
+ "lzma-rust2",
  "png",
  "ring",
  "serde",
  "serde_json",
  "sevenz-rust2",
+ "sha1",
  "sha2",
  "thiserror 2.0.21",
  "toml",
@@ -4931,6 +4944,7 @@ dependencies = [
  "wusel-files",
  "wusel-formats",
  "wusel-formats-s2",
+ "wusel-inno",
  "wusel-match",
  "zip 2.6.1",
 ]

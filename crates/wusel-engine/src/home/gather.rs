@@ -557,6 +557,7 @@ pub fn rooms(b: &Browser, to: &mut Online) {
 pub fn update() -> Update {
     match updater::status() {
         updater::Status::Ready(v) => Update::Ready(v),
+        updater::Status::Closed(v) => Update::Closed(v),
         _ => Update::None,
     }
 }

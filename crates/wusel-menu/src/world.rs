@@ -152,6 +152,8 @@ pub struct World {
     pub installing: Option<Installing>,
     /// Copies of the games in a folder of ours; `None`: this is not the place for it.
     pub own_copies: Option<OwnCopies>,
+    /// Everything in one folder, to take along. `None`: not here, as on a phone.
+    pub edition: Option<Edition>,
     /// A button of the platform on the start page: name and help.
     pub extra: Option<(String, String)>,
 
@@ -454,6 +456,45 @@ impl OwnCopy {
     }
 }
 
+/// The program, the games and all that is the player's, in one folder or file.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Edition {
+    /// Where it goes. Empty: nobody has said it yet.
+    pub folder: String,
+    /// How much still fits there; `None`: the system does not tell.
+    pub free: Option<u64>,
+    pub rows: Vec<EditionPart>,
+    /// We are still looking how large they are.
+    pub looking: bool,
+    /// It is being made: how much of it is done (0 to 1).
+    pub part: Option<f32>,
+    /// Why it did not work, ready to read.
+    pub failed: Option<String>,
+    /// It is complete, and here.
+    pub done: Option<PathBuf>,
+    /// This program runs from such a folder. On this computer it would all go here.
+    pub back: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EditionPart {
+    /// A game, `hd` as in [`OwnCopy`], or `program`, `fetched`, `settings`, `saves`.
+    pub tag: String,
+    pub bytes: u64,
+    pub on: bool,
+}
+
+impl Edition {
+    /// Of what is wanted.
+    pub fn bytes(&self) -> u64 {
+        self.rows.iter().filter(|r| r.on).map(|r| r.bytes).sum()
+    }
+
+    pub fn is_full(&self) -> bool {
+        self.free.is_some_and(|f| f < self.bytes())
+    }
+}
+
 /// One copy of a game: many people have several.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct GameCopy {
@@ -471,6 +512,16 @@ pub struct GameCopy {
     pub ours: Option<String>,
     /// What it lacks, if it cannot be played.
     pub lacks: Option<String>,
+    /// Not in use, but this is read from it, as the copy in use lacks it.
+    pub lends: Lends,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Lends {
+    pub music: bool,
+    pub films: bool,
+    pub texts: bool,
+    pub maps: usize,
 }
 
 /// The parts of the page `sources` beside the games.
@@ -1249,6 +1300,8 @@ pub enum Update {
     Loading(f32),
     /// This version starts next time.
     Ready(String),
+    /// There is this version, but nothing can be written to where the program lies.
+    Closed(String),
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

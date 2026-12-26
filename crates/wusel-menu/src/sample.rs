@@ -389,7 +389,7 @@ fn copies() -> Vec<GameCopy> {
     };
     vec![
         GameCopy { used: true, ..copy("s2", "Gold Edition", "Deutsch", "/games/settlers2") },
-        GameCopy { added: true, ..copy("s2", "History Edition", "English, Français, Deutsch", "/home/anna/Settlers 2") },
+        GameCopy { added: true, lends: Lends { music: true, maps: 2, ..Lends::default() }, ..copy("s2", "History Edition", "English, Français, Deutsch", "/home/anna/Settlers 2") },
         GameCopy { lacks: Some("GFX, SND".into()), ..copy("s2", "", "", "/old/S2") },
         GameCopy { used: true, ..copy("s3", "History Edition", "English, Deutsch", "/games/The Settlers 3 – History Edition with a long name") },
         GameCopy { used: true, ..copy("s4", "History Edition", "English, Deutsch, Polski", "/games/settlers4") },
@@ -706,6 +706,14 @@ pub fn full() -> World {
             free: Some(48 << 30),
             rows: vec![own_copy("s2", 60 << 20, 0, true), own_copy("s3", 790 << 20, 0, false), own_copy("s4", 1200 << 20, 340 << 20, false), own_copy("hd", 4700 << 20, 0, false)],
             ..OwnCopies::default()
+        }),
+        edition: Some(Edition {
+            folder: "/media/anna/STICK".into(),
+            free: Some(28 << 30),
+            rows: [("program", 124 << 20), ("s2", 60 << 20), ("s3", 790 << 20), ("s4", 1200 << 20), ("hd", 4700 << 20), ("fetched", 210 << 20), ("settings", 40 << 10), ("saves", 35 << 20)]
+                .map(|(tag, bytes)| EditionPart { tag: tag.into(), bytes, on: tag != "hd" })
+                .into(),
+            ..Edition::default()
         }),
         keeping: Keeping { here: "/home/anna/.local/share/wusel-engine".into(), beside: "/opt/Wusel Engine/portable".into(), can_install: true, ..Keeping::default() },
         origins: (0..600).step_by(11).map(map).filter_map(|m| Some((m.path()?.to_path_buf(), Arc::new(origin(tag(m.game)))))).collect(),

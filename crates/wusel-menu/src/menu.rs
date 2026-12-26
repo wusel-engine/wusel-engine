@@ -3,7 +3,7 @@
 //! Which pages are open, and what an event does to them.
 
 use crate::{
-    out::{Out, OwnStep},
+    out::{EditionStep, Out, OwnStep},
     pages::{Pages, free::Seated},
     words::{self, Say},
     world::*,
@@ -74,10 +74,10 @@ pub struct Menu {
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 45] = [
+pub const KINDS: [&str; 46] = [
     "start", "extras", "games", "campaigns", "campaign", "free", "starts", "repeat", "modes", "maps", "library", "generator", "map-key", "symmetry", "online", "ranked", "saves", "replays",
     "options", "topic", "first-day", "preset", "presets", "numbers", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits",
-    "news", "welcome", "loading", "result", "minds", "mind", "help", "plans", "sources", "own-copies", "setup", "players", "report",
+    "news", "welcome", "loading", "result", "minds", "mind", "help", "plans", "sources", "own-copies", "edition", "setup", "players", "report",
 ];
 
 /// The page below what stands beside a window of a match ([`Menu::open_house`]): nothing is on it.
@@ -175,6 +175,8 @@ pub(crate) enum Then {
     Leave,
     /// Take the program off the computer: with everything of the player's, or without it.
     Remove,
+    /// About the build for matches over the internet: never again, or its page.
+    Offer,
     /// Leave the room, and then do these.
     Apart(Vec<Out>),
     /// Kind of thing and its id.
@@ -381,6 +383,7 @@ impl Menu {
             "map-key" => self.start_key(),
             "chains" => self.ask_economy(),
             "own-copies" => self.out(Out::Own(OwnStep::Look)),
+            "edition" => self.out(Out::Edition(EditionStep::Look)),
             "online" => self.out(Out::Look(true)),
             "presets" => self.first_preset(),
             "first-day" => self.start_first_day(),
@@ -539,6 +542,7 @@ impl Menu {
             "news" => self.news(),
             "welcome" => self.welcome(),
             "own-copies" => self.own_copies(),
+            "edition" => self.edition(),
             "setup" => self.setup(),
             "loading" => self.loading(),
             "result" => self.result(),
@@ -558,7 +562,7 @@ impl Menu {
         }
         let first = if p.first.is_none() { beginning(&p) } else { p.first };
         // (what has the same parts as the page of the first start looks like it, in every skin)
-        let looks = if ["setup", "own-copies"].contains(&kind) { "welcome" } else { kind };
+        let looks = if ["setup", "own-copies", "edition"].contains(&kind) { "welcome" } else { kind };
         let p = Page { id: id(kind), kind: looks.into(), first, folk: self.folk().into(), folks: self.folks(), ..p };
         if self.stack.len() > 1 && !["loading", "welcome", "setup"].contains(&kind) { p.back(&self.t("back")) } else { p }
     }
@@ -882,6 +886,7 @@ impl Menu {
             "controls" => self.on_controls(ui, e, name),
             "files" => self.on_files(ui, e, name),
             "own-copies" => self.on_own_copies(ui, e, name),
+            "edition" => self.on_edition(ui, e, name),
             "setup" => self.on_setup(ui, e, name),
             "people" => self.on_people(ui, e, name, seat),
             "minds" => self.on_minds(ui, e, name),
@@ -899,6 +904,10 @@ impl Menu {
 
     /// Open the page of this name if it is one: many buttons are just that.
     pub(crate) fn follow(&mut self, ui: &mut Ui, e: &Event, name: &str) -> bool {
+        if e.what == What::Press && name == "offer" {
+            self.show_offer(ui);
+            return true;
+        }
         let there = e.what == What::Press && KINDS.contains(&name);
         if there && !(name == "news" && self.tell_news(ui)) {
             self.open(ui, name);

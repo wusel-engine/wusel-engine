@@ -29,10 +29,12 @@ pub mod crash;
 pub mod critters;
 pub mod cursor;
 mod debug_view;
+mod desktop;
 pub mod dates;
 pub mod look;
 pub mod game_flow;
 pub mod hd;
+pub mod edition;
 mod ahead;
 pub mod goal;
 pub mod front;
@@ -3320,6 +3322,7 @@ fn run_all() -> Result<()> {
         // a downloaded update is installed now (this process then ends)
         updater::install_pending();
         updater::start();
+        desktop::refresh();
         releases::collect();
     }
     let el = EventLoop::new()?;

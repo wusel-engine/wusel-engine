@@ -1172,6 +1172,9 @@ impl Menu {
         if !w.together() && (w.can.lan || w.can.public || w.can.code) {
             more.push(self.small("online", "join-others", Some(Sign::Globe)));
         }
+        if w.together() && w.host() {
+            more.extend(self.offer());
+        }
         if self.at.free.recalled {
             more.push(self.small("clean", "plan-clean", Some(Sign::Plus)));
         }

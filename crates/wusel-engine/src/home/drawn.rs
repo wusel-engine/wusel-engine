@@ -131,7 +131,7 @@ pub(super) fn cache(what: &str) -> PathBuf {
 fn program() -> &'static str {
     static NAME: OnceLock<String> = OnceLock::new();
     NAME.get_or_init(|| {
-        let built = std::env::current_exe().and_then(|p| p.metadata()).and_then(|m| m.modified()).ok();
+        let built = wusel_formats::home::program().and_then(|p| p.metadata()).and_then(|m| m.modified()).ok();
         let built = built.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |t| t.as_secs());
         format!("{}-{built:x}-", online::VERSION)
     })

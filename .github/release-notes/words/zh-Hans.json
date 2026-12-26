@@ -497,5 +497,13 @@
  "The setting for the main menu has the three names of the first page: one interface for all games (with its styles), in the style of the game, as in the original": "主菜单的设置沿用首页的三个名称：“统一界面”（含多种风格）、“游戏自己的风格”、“和原版一样”",
  "Whoever plays as in the original finds and opens public matches as well; only friends, accounts and the ladder are missing there": "按原版方式游玩时，也能找到并创建公开对局；那里只是没有好友、账号和天梯",
  "Settlers IV: in Recommended, geologists put their signs close together, as they stay there anyway": "《工人物语4》：在“推荐”预设中，地质学家会把标牌插得更密，因为它们在那里本来就会一直保留。",
- "The town behind a game's own menu shows only the peoples of that game": "游戏自带菜单的背景中现在只会出现该游戏自己的部族。"
+ "The town behind a game's own menu shows only the peoples of that game": "游戏自带菜单的背景中现在只会出现该游戏自己的部族。",
+ "Where you open or join a match, a small button tells how to play over the internet without setting anything up. Refuse it once and it is gone (Options, General).": "在你创建或加入对局的地方，一个小按钮会告诉你如何无需设置就能通过互联网游玩。拒绝一次它就会消失（选项，常规）。",
+ "If a game is here in two editions, what one lacks is read from the other: music, films, texts and maps. The page of your games says what.": "如果同一款游戏有两个版本，一个版本缺少的内容会取自另一个：音乐、影片、文字和地图。你的游戏页面会说明具体是什么。",
+ "The setup of a game that you downloaded from GOG can be handed over as it is (\"Games and add-ons\", \"Add a file\", or drop it on the window): its files are read, nothing is installed or started.": "从 GOG 下载的游戏安装程序可以直接交给我们（“游戏与附加内容”，“添加文件”，或拖到窗口上）：只读取其中的文件，不安装也不运行任何东西。",
+ "The program, your games, maps, settings and savegames together in one folder or ZIP file, for a stick or another computer: Options, Advanced, “My own edition”.": "把程序、你的游戏、地图、设置和存档一起放进一个文件夹或ZIP文件，方便放进U盘或带到另一台电脑：选项 → 高级 →“我的专属版本”。",
+ "“Copy the games” also takes along the music, films and maps that only a second copy of a game has, such as the music of the CD of The Settlers II.": "“复制游戏”也会带上只有另一份游戏才有的音乐、影片和地图，例如《工人物语2》光盘里的音乐。",
+ "For Linux there is an AppImage now: one file that you put anywhere and start. The first start proposes to keep it up to date and to show it in the start menu, with its picture; both can be changed in the options.": "Linux 现在有 AppImage 版本：只有一个文件，放在哪里都可以直接启动。第一次启动时会建议自动更新，并带图标加入开始菜单；两者都可以在选项中更改。",
+ "When a new version is there but cannot be put in place, because nothing can be written to the folder of the program, the menu says so and leads to the download.": "如果有新版本，但因程序文件夹无法写入而不能替换，菜单会说明原因并带你前往下载。",
+ "The first start asks whether there are to be automatic updates before it loads one, and a loaded version is no longer installed after they were switched off.": "第一次启动时会先询问是否自动更新，然后才下载；关闭自动更新后，已下载的版本也不会再安装。"
 }

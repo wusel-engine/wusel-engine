@@ -19,7 +19,7 @@
 //! | `pad <up, down, left, right, a, b, x, y, lb or rb>` | a button of a controller |
 //! | `shot <file>` | |
 //! | `edit <file>` | a map in the map editor |
-//! | `hand <path>` | hand over this file or folder, as if somebody had dropped it, and wait until it is taken in; `WUSEL_DOWNLOADS` is the folder for `press downloads` |
+//! | `hand <path>` | hand over this file or folder, as if somebody had dropped it, and wait until it is taken in; after a button that asks for a folder: this one; `WUSEL_DOWNLOADS` is the folder for `press downloads` |
 //! | `check [pages]` | every page (or these): text that is cut or covered, letters no font has, texts that are missing |
 //! | `key <name>`, `click <id>`, `point <x> <y>` | in the map editor and on the land; places in parts of the window (on the land: of the person's view), from 0 to 1 |
 //! | `until land` | everybody can choose where to begin |
@@ -232,9 +232,13 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
             "press" => event(rest, What::Press),
             "close" => event("", What::Back),
             "hand" => {
-                h.add_file(rest.into());
-                let end = Instant::now() + PATIENCE;
-                frames(&mut h, size, &mut begun, |h| h.menu.asking().is_some() || Instant::now() >= end)?;
+                frames(&mut h, size, &mut begun, |_| true)?;
+                // (to whoever asks for a folder, else as a file that is drawn here)
+                if !h.answer_with(Path::new(rest)) {
+                    h.add_file(rest.into());
+                    let end = Instant::now() + PATIENCE;
+                    frames(&mut h, size, &mut begun, |h| h.menu.asking().is_some() || Instant::now() >= end)?;
+                }
             }
             "more" => event(rest, What::More),
             "as" => seat = rest.parse::<usize>()?.saturating_sub(1),
@@ -750,7 +754,13 @@ fn frames(h: &mut Home, size: (u32, u32), begun: &mut Vec<Act>, done: impl Fn(&H
     let mut still = 0;
     while still < 40 && begun.is_empty() {
         ensure!(started.elapsed() < PATIENCE, "page {}: nothing comes of it", h.menu.page());
-        begun.extend(h.frame(FRAME, size).into_iter().filter(|a| matches!(a, Act::Begin(_) | Act::Load(_))));
+        for a in h.frame(FRAME, size) {
+            match a {
+                Act::Begin(_) | Act::Load(_) => begun.push(a),
+                Act::Choose(what) => h.keep_question(what),
+                _ => {}
+            }
+        }
         let clock = h.clock;
         h.ui.paint(clock);
         h.lay_out_choosing();

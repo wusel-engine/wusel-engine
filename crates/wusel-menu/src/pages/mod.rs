@@ -6,6 +6,7 @@ mod campaigns;
 pub(crate) mod chains;
 mod computers;
 mod copies;
+mod edition;
 mod editor;
 mod everybody;
 mod files;
@@ -20,6 +21,7 @@ pub(crate) mod maps;
 mod minds;
 mod modes;
 mod numbers;
+pub(crate) mod offer;
 mod online;
 mod options;
 mod people;
@@ -74,6 +76,7 @@ pub struct Pages {
     pub sources: sources::Sources,
     pub setup: setup::At,
     pub copies: copies::At,
+    pub edition: edition::At,
     pub generator: generator::Workshop,
     pub keyed: key::Keyed,
     pub online: online::Online,
