@@ -15,6 +15,10 @@ const PANEL: [u16; 5] = [0, 2, 4, 5, 6];
 pub(super) const WIDTH: f32 = 210.0;
 /// So much of the frame around a box of the panel is its upper and its lower edge.
 const EDGE: f32 = 16.0;
+/// In the picture of a box, what lies outside its thin golden line: left, above, right and below.
+const OUTSIDE: [f32; 4] = [6.0, 3.0, 11.0, 6.0];
+/// How thick that line is.
+pub(super) const LINE: f32 = 3.0;
 /// How thick the bar of brass at its side is.
 const RIM: f32 = 5.0;
 /// The one below the small map, in the picture of that page.
@@ -37,6 +41,18 @@ fn pieces(of: f32, long: f32) -> Vec<(f32, f32, f32)> {
         (at, mirrored) = (at + part, !mirrored);
     }
     all.push((last, of, end));
+    all
+}
+
+/// The same without so much of the picture before the first and after the last piece.
+fn without(of: f32, long: f32, before: f32, after: f32) -> Vec<(f32, f32, f32)> {
+    let mut all: Vec<_> = pieces(of, before + long + after).into_iter().map(|(from, to, at)| (from, to, at - before)).collect();
+    if let Some(first) = all.first_mut() {
+        (first.0, first.2) = (before, 0.0);
+    }
+    if let Some(last) = all.last_mut() {
+        last.1 -= after;
+    }
     all
 }
 
@@ -106,6 +122,15 @@ impl Ui {
         lay(batch, &ground, [x, y], &pieces(of.width.into(), w), &pieces(of.height.into(), h));
     }
 
+    /// The same without the brown edge: the thin golden line, and the ground within it.
+    pub(super) fn draw_golden(&self, (device, queue): (&wgpu::Device, &wgpu::Queue), cache: &mut SpriteCache, sets: &mut Sets, batch: &mut Batch, [x, y, w, h]: [f32; 4]) {
+        let Some(of) = self.container(tables::OVERVIEW) else { return };
+        let ground = sets.get(self.set).and_then(|gfx| cache.get(device, queue, gfx, of.background.into(), 0));
+        let Some(ground) = ground else { return };
+        let [left, above, right, below] = OUTSIDE;
+        lay(batch, &ground, [x, y], &without(of.width.into(), w, left, right), &without(of.height.into(), h, above, below));
+    }
+
     /// The lower edge of the frame around a larger small map, where the rest of the panel is not as
     /// wide as it: the bar of brass that is below the map, once more.
     pub(super) fn draw_map_foot(&self, (device, queue): (&wgpu::Device, &wgpu::Queue), cache: &mut SpriteCache, sets: &mut Sets, batch: &mut Batch) {
@@ -153,6 +178,22 @@ impl Ui {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Without its brown edge a box is as large as it should be, and nothing of that edge is left.
+    #[test]
+    fn a_box_without_its_edge() {
+        let [left, above, right, below] = OUTSIDE;
+        for (of, long, before, after) in [(210.0, 46.0, left, right), (210.0, 300.0, left, right), (168.0, 38.0, above, below), (168.0, 32.0, above, below)] {
+            let all = without(of, long, before, after);
+            let mut at = 0.0;
+            for (from, to, place) in &all {
+                assert_eq!(*place, at, "{all:?}");
+                assert!(from.min(*to) >= before && from.max(*to) <= of - after, "{all:?}");
+                at += (to - from).abs();
+            }
+            assert_eq!((at, all[0].0, all[all.len() - 1].1), (long, before, of - after));
+        }
+    }
 
     /// Without a gap, nothing stretched, both edges whole where there is room for them.
     #[test]

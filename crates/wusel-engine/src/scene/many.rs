@@ -11,7 +11,6 @@ use wusel_game::entity::{Building, Id, Kind};
 use wusel_game::game::{Command, Game};
 use wusel_game::grid::{Pos, Spiral};
 use wusel_game::ids::building;
-use wusel_game::military::TowerOp;
 
 use super::hand::Mods;
 use super::like::{Settings, can_stop};
@@ -257,6 +256,7 @@ impl Scene {
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
+    use wusel_game::military::TowerOp;
 
     fn like(g: &Game, from: Id, id: Id) -> Vec<Command> {
         Settings::of(g, from).unwrap().orders(g, id)

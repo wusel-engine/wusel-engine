@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Small pictures of our own for Settlers IV: a list, a speech bubble and an exclamation mark for
-//! messages and chat, and a plus for the numbers to choose. They are lit from above on the left like
+//! messages and chat, arrows for the size of their box, and a plus for the numbers to choose. They are lit from above on the left like
 //! the metal of its panel, and drawn in the size they are shown in, so that they stay clear at 16
 //! pixels.
 
@@ -19,12 +19,20 @@ pub(super) enum Sign {
     Note,
     /// Something can be added.
     More,
+    /// A box opens, or folds up.
+    Up,
+    Down,
+    /// It gets large, or smaller again.
+    Larger,
+    Smaller,
 }
 
 /// A colour in the light, as it is, and in the shadow.
 type Tone = [[f32; 3]; 3];
 
 pub(super) const GOLD: [u8; 3] = [226, 170, 52];
+/// The same of what is chosen.
+pub(super) const BRIGHT: [u8; 3] = [255, 232, 140];
 pub(super) const ORANGE: [u8; 3] = [240, 138, 30];
 pub(super) const RED: [u8; 3] = [226, 60, 28];
 pub(super) const PALE: [u8; 3] = [206, 204, 180];
@@ -50,6 +58,12 @@ fn stroke([x, y]: [f32; 2], a: [f32; 2], b: [f32; 2], wide: [f32; 2]) -> f32 {
     (x - a[0] - t * ux).hypot(y - a[1] - t * uy) - (wide[0] + (wide[1] - wide[0]) * t)
 }
 
+/// An arrow without a shaft that points up, its tip here.
+fn arrow(at: [f32; 2], tip: f32) -> f32 {
+    let side = |x: f32| stroke(at, [0.0, tip], [x, tip + 0.62], [0.19, 0.17]);
+    side(-0.74).min(side(0.74))
+}
+
 fn shape(sign: Sign, at: [f32; 2]) -> f32 {
     let [x, y] = at;
     match sign {
@@ -60,6 +74,11 @@ fn shape(sign: Sign, at: [f32; 2]) -> f32 {
         Sign::Talk => plate(at, [0.0, -0.2], [0.86, 0.58], 0.34).min(stroke(at, [-0.28, 0.25], [-0.52, 0.8], [0.2, 0.03])),
         Sign::Note => stroke(at, [0.0, -0.72], [0.0, 0.2], [0.27, 0.13]).min(x.hypot(y - 0.68) - 0.22),
         Sign::More => plate(at, [0.0, 0.0], [0.8, 0.22], 0.08).min(plate(at, [0.0, 0.0], [0.22, 0.8], 0.08)),
+        Sign::Up => arrow(at, -0.34),
+        Sign::Down => arrow([x, -y], -0.34),
+        // (up to a line, or down from it: two arrows would be those that turn the pages of a list)
+        Sign::Larger => plate(at, [0.0, -0.66], [0.8, 0.16], 0.08).min(arrow(at, -0.12)),
+        Sign::Smaller => plate(at, [0.0, -0.66], [0.8, 0.16], 0.08).min(arrow([x, -y], -0.7)),
     }
 }
 
@@ -113,7 +132,7 @@ mod tests {
     /// Nothing is cut off at the edge, and at 16 pixels no two look alike.
     #[test]
     fn small_and_still_different() {
-        const ALL: [Sign; 4] = [Sign::All, Sign::Talk, Sign::Note, Sign::More];
+        const ALL: [Sign; 8] = [Sign::All, Sign::Talk, Sign::Note, Sign::More, Sign::Up, Sign::Down, Sign::Larger, Sign::Smaller];
         for side in [16_u32, 18, 24, 40] {
             let seen = |sign: Sign| picture(sign, side, GOLD).chunks(4).map(|p| p[3] > 127).collect::<Vec<_>>();
             for sign in ALL {
@@ -123,7 +142,7 @@ mod tests {
                 assert!(corner.iter().all(|&n| !all[n as usize]), "{sign:?} {side}");
                 assert!(all.iter().filter(|s| **s).count() > (side * side / 8) as usize, "{sign:?} {side}");
             }
-            for (a, b) in [(0, 1), (1, 2), (0, 2), (2, 3)] {
+            for (a, b) in [(0, 1), (1, 2), (0, 2), (2, 3), (4, 5), (4, 6), (5, 7), (6, 7)] {
                 let (a, b) = (seen(ALL[a]), seen(ALL[b]));
                 let other = a.iter().zip(&b).filter(|(a, b)| a != b).count();
                 assert!(other > (side * side / 6) as usize, "{side}: {other}");
