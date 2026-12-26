@@ -50,7 +50,7 @@ impl Home {
             Out::OpenMap { path, name, .. } => self.read_map(path, name, None, false),
             Out::OpenKey { key, teams } => {
                 // (the menu of the original deals them out as that one did, also on a mirrored map)
-                let teams = if self.menu.world.only.is_some() { key.teams(teams) } else { key.sides(teams) };
+                let teams = if self.menu.is_as_it_was() { key.teams(teams) } else { key.sides(teams) };
                 self.read_map_with(key.path(), key.title(), None, false, teams);
             }
             Out::Start(setup) => self.start(*setup),

@@ -725,5 +725,6 @@
  "The handicap and the ways of selected units on the ground are off until you switch them on in the settings.": "让子和所选单位在地面上的路线默认关闭，可在设置中开启。",
  "Warpzone build on Linux and macOS: savegames taken over at the first start keep the date they were saved.": "Linux 和 macOS 上的 Warpzone 版：首次启动时接管的存档保留原来的保存日期。",
  "The texts for sharing a preset or a whole match are short again and fit into one message on Discord; versions before this one cannot read the new ones": "用来分享预设或整局比赛的文本又变短了，一条 Discord 消息就能放下；更早的版本读不了新的文本",
- "A new version is found within minutes while the menu is open, and at once by opening the page behind the version number": "菜单打开时，几分钟内就会发现新版本；打开版本号后面的页面则会立即检查"
+ "A new version is found within minutes while the menu is open, and at once by opening the page behind the version number": "菜单打开时，几分钟内就会发现新版本；打开版本号后面的页面则会立即检查",
+ "The Settlers IV: random maps begin with 1024 × 1024, mirrored for two teams of four, also where the game was chosen first; larger ones can be chosen there, too": "《工人物语4》：先选择游戏时，随机地图也以 1024 × 1024 开始，为两支四人队伍镜像；更大的尺寸也可以在那里选择"
 }
