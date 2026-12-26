@@ -346,3 +346,40 @@ fn places_far_outside_the_map() {
         run(&mut g, 0, 30, &[]);
     }
 }
+
+/// Up to 0.5.3458 a new match threw away the ore below trees and stones. A match saved then keeps its
+/// land just as it was saved, one of today keeps the ore, and whoever loads goes on like whoever played on.
+#[test]
+fn a_saved_match_keeps_its_land() {
+    use wusel_game::nature::{RES_WOOD, is_tree};
+    for repairs in [false, true] {
+        let Some(mut now) = game("Map/Campaign/XMD3_viking1.map") else { return };
+        now.tweaks.small_repairs = repairs;
+        let above: Vec<usize> = (0..now.world.cells())
+            .filter(|&i| is_tree(now.world.deco[i]) && (1..=5).contains(&(now.world.resource[i] >> 4)))
+            .collect();
+        assert!(above.len() > 100, "{} trees above ore", above.len());
+        let mut old = now.clone();
+        for &i in &above {
+            old.world.resource[i] = RES_WOOD | 1;
+        }
+        for (mut a, today) in [(old, false), (now, true)] {
+            run(&mut a, 0, 300, &[]);
+            let mut b: Game = bincode::deserialize(&bincode::serialize(&a).unwrap()).unwrap();
+            b.rebuild_derived(rules());
+            assert!(a.world.resource == b.world.resource && a.world.deco == b.world.deco, "the land as it was saved");
+            let tree = *above.iter().find(|&&i| is_tree(a.world.deco[i]) && a.world.deco_stage[i] == 3).unwrap();
+            let (ore, p) = (a.world.resource[tree], a.world.pos(tree));
+            assert_eq!((1..=5).contains(&(ore >> 4)), today);
+            assert_eq!(a.stands_at(tree) != 0, repairs || !today, "can be cut");
+            for g in [&mut a, &mut b] {
+                g.work_on_object(p);
+                g.gather_from(p);
+                run(g, 300, 900, &[]);
+                assert_eq!(g.world.resource[tree], if today { ore } else { 0 });
+            }
+            assert!(a.world.resource == b.world.resource && a.world.deco == b.world.deco);
+            assert_eq!(a.state_hash(), b.state_hash(), "repairs {repairs}, today {today}");
+        }
+    }
+}
