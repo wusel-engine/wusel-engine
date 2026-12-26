@@ -24,11 +24,13 @@ use wusel_players::sites::{self, Palette};
 
 mod along;
 mod area;
+mod back;
 mod extra;
 pub mod hand;
 mod damage;
 mod house_signs;
 mod large_map;
+mod like;
 mod many;
 mod marks;
 mod near_work;
@@ -1406,6 +1408,7 @@ impl Scene {
             self.house_command(c);
         }
         self.follow_houses();
+        self.follow_orders();
         if let Some(s) = self.ui.take_audio() {
             self.audio.set_settings(s);
             // remembered for the next start (settings.cfg)
@@ -1481,6 +1484,14 @@ impl Scene {
 
     /// A command issued by the local player.
     pub fn player_command(&mut self, c: Command) {
+        if self.looked.is_none() {
+            self.note_order(&c);
+        }
+        self.send_order(c);
+    }
+
+    /// The same for what follows from an order: nobody takes it back on its own.
+    pub(super) fn send_order(&mut self, c: Command) {
         // (whoever looks at another player plays for nobody)
         if self.looked.is_none() {
             self.session.command(self.player, c);

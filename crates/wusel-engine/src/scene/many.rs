@@ -5,6 +5,8 @@
 //! house is built like one that stands there, and one gets the settings of another. All of it
 //! becomes ordinary orders, one for each house.
 
+use std::collections::BTreeMap;
+
 use wusel_game::entity::{Building, Id, Kind};
 use wusel_game::game::{Command, Game};
 use wusel_game::grid::{Pos, Spiral};
@@ -12,6 +14,7 @@ use wusel_game::ids::building;
 use wusel_game::military::TowerOp;
 
 use super::hand::Mods;
+use super::like::{Settings, can_stop};
 use super::{Draw, Gpu, PEARLS, Scene, landscape};
 use crate::ui::UiEvent;
 
@@ -27,8 +30,8 @@ pub struct Many {
     first: Id,
     /// The others.
     more: Vec<House>,
-    /// Whose settings others can get.
-    copied: Option<House>,
+    /// The settings that others can get, those of one house of each kind.
+    copied: BTreeMap<u16, Settings>,
 }
 
 /// They have the same page: the same kind, and both are built or both are not.
@@ -52,11 +55,6 @@ fn house_of(c: &Command) -> Option<Id> {
     }
 }
 
-/// A finished tower cannot be stopped.
-fn can_stop(g: &Game, id: Id, b: &Building) -> bool {
-    b.site.is_some() || !g.mil.towers.contains_key(&id)
-}
-
 /// The order that was given to the first of the chosen, for another of them. Nothing if it
 /// already is as it shall be, or has no such thing.
 fn also(g: &Game, c: &Command, id: Id) -> Option<Command> {
@@ -64,7 +62,7 @@ fn also(g: &Game, c: &Command, id: Id) -> Option<Command> {
     match *c {
         // (a tower with enemies about cannot be pulled down)
         Command::Demolish { .. } => return (!g.besieged(id)).then_some(Command::Demolish { id }),
-        Command::SetWorking { on, .. } => return (b.working != on && can_stop(g, id, b)).then_some(Command::SetWorking { id, on }),
+        Command::SetWorking { on, .. } => return (b.working != on && can_stop(g, id)).then_some(Command::SetWorking { id, on }),
         // (it turns round what is: only for those that are like the first)
         Command::SitePriority { .. } => {
             return (b.site.is_some() && b.priority == a.priority).then_some(Command::SitePriority { id });
@@ -84,54 +82,6 @@ fn also(g: &Game, c: &Command, id: Id) -> Option<Command> {
     })
 }
 
-/// The orders that make a house like another one of its kind: whether it works, what it takes,
-/// makes and sends, how many soldiers it wants, and its working area if the player has moved it.
-fn like(g: &Game, from: Id, id: Id) -> Vec<Command> {
-    let (Some(a), Some(b)) = (g.entities.building(from), g.entities.building(id)) else { return Vec::new() };
-    if from == id || building::plain(a.btype) != building::plain(b.btype) {
-        return Vec::new();
-    }
-    let mut all = Vec::new();
-    if a.working != b.working && can_stop(g, id, b) {
-        all.push(Command::SetWorking { id, on: a.working });
-    }
-    if a.site.is_some() && b.site.is_some() && a.priority != b.priority {
-        all.push(Command::SitePriority { id });
-    }
-    let good = (0..64u8).filter(|good| (a.accept ^ b.accept) & (1 << good) != 0);
-    all.extend(good.map(|good| Command::SetStorageAccept { id, good, on: a.accept & (1 << good) != 0 }));
-    if let (Some(x), Some(y)) = (g.entities.get(from), g.entities.get(id)) {
-        let moved = g.first_work_center(x.owner, a.btype).is_some_and(|first| first != a.work_center);
-        let at = x.pos.offset(a.work_center.0, a.work_center.1);
-        let there = y.pos.offset(b.work_center.0, b.work_center.1);
-        let at = g.work_center(id, at).filter(|at| moved && *at != there);
-        all.extend(at.map(|at| Command::SetWorkArea { id, at }));
-    }
-    if let (Some(x), Some(y)) = (g.mil.towers.get(&from), g.mil.towers.get(&id)) {
-        for (kind, (x, y)) in (0u8..).zip(x.wish.into_iter().zip(y.wish)) {
-            let op = if x > y { TowerOp::More { kind } } else { TowerOp::Less { kind } };
-            all.extend((0..x.abs_diff(y)).map(|_| Command::TowerCommand { id, op }));
-        }
-    }
-    if let Some(x) = g.workshop(from) {
-        let there = g.workshop(id).map_or([0; wusel_game::vehicle::vt::COUNT], |w| w.orders);
-        let orders = (0u8..).zip(x.orders.into_iter().zip(there)).filter(|(_, (x, y))| x != y);
-        all.extend(orders.map(|(vtype, (x, y))| Command::WorkshopOrder { id, vtype, delta: i16::from(x) - i16::from(y) }));
-    }
-    if let Some(x) = g.trade_state(from) {
-        let there = g.trade_state(id);
-        if x.target != 0 && there.is_none_or(|t| t.target != x.target) && g.trade_possible(id, x.target) {
-            all.push(Command::SetTradeTarget { id, target: x.target });
-        }
-        for (good, &count) in (0u8..).zip(&x.leave) {
-            if there.map_or(0, |t| t.leave.get(usize::from(good)).copied().unwrap_or(0)) != count {
-                all.push(Command::SetTradeOrder { id, good, count });
-            }
-        }
-    }
-    all
-}
-
 impl Scene {
     /// One of the player's own houses that still stands.
     fn own_house(&self, (id, uid): House) -> bool {
@@ -147,6 +97,11 @@ impl Scene {
         let many = &self.hand.many;
         let open = self.ui.building_shown() == Some(many.first);
         many.more.iter().filter(|h| open && self.own_house(**h)).map(|h| h.0).collect()
+    }
+
+    /// The house whose page is open, and those that are chosen with it.
+    pub(super) fn chosen_houses(&self) -> Vec<Id> {
+        self.ui.building_shown().filter(|id| self.is_own_building(*id)).into_iter().chain(self.others()).collect()
     }
 
     /// Before the page is filled.
@@ -251,23 +206,27 @@ impl Scene {
     }
 
     /// The settings of the house under the pointer, or of the one whose page is open, are
-    /// remembered.
+    /// remembered for others of its kind.
     pub(super) fn copy_house(&mut self) -> bool {
         let id = self.house_at_pointer().filter(|id| self.is_own_building(*id)).or_else(|| self.ui.building_shown());
         let Some(id) = id.filter(|id| crate::options::on("many_houses") && self.is_own_building(*id)) else { return false };
-        self.hand.many.copied = Some(self.house(id));
+        let Some(settings) = Settings::of(self.session.game(), id) else { return false };
+        self.hand.many.copied.insert(settings.btype, settings);
         true
     }
 
     /// The house under the pointer gets them, or all that are chosen.
     pub(super) fn paste_house(&mut self) -> bool {
-        let Some((from, _)) = self.hand.many.copied.filter(|h| crate::options::on("many_houses") && self.own_house(*h)) else { return false };
+        if !crate::options::on("many_houses") {
+            return false;
+        }
         let to = match self.house_at_pointer().filter(|id| self.is_own_building(*id)) {
             Some(id) => vec![id],
-            None => self.ui.building_shown().into_iter().chain(self.others()).collect(),
+            None => self.chosen_houses(),
         };
         let g = self.session.game();
-        let all: Vec<Command> = to.into_iter().filter(|id| self.is_own_building(*id)).flat_map(|id| like(g, from, id)).collect();
+        let settings = |id: Id| self.hand.many.copied.get(&building::plain(g.entities.building(id)?.btype));
+        let all: Vec<Command> = to.into_iter().filter_map(|id| Some(settings(id)?.orders(g, id))).flatten().collect();
         let done = !all.is_empty();
         for c in all {
             self.player_command(c);
@@ -296,12 +255,16 @@ impl Scene {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
+
+    fn like(g: &Game, from: Id, id: Id) -> Vec<Command> {
+        Settings::of(g, from).unwrap().orders(g, id)
+    }
 
     /// A match with houses of player 1 of these kinds, finished or not (with the installed game
     /// only).
-    fn with(houses: &[(u16, bool)]) -> Option<(Game, Vec<Id>)> {
+    pub fn with(houses: &[(u16, bool)]) -> Option<(Game, Vec<Id>)> {
         let dir = wusel_formats::install::find()?;
         let map = wusel_formats::map::MapFile::open(&dir.join("Map/Multiplayer/Arena.map")).ok()?;
         let rules = std::sync::Arc::new(wusel_game::rules::Rules::load(&dir, false).unwrap());

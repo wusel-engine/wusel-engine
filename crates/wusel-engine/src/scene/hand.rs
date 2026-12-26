@@ -76,6 +76,8 @@ pub struct Hand {
     pub(super) found: Option<super::near_work::Found>,
     /// Houses that are chosen together.
     pub(super) many: super::many::Many,
+    /// How to take back what was ordered.
+    pub(super) back: super::back::Back,
     /// What a finger has put somewhere to look at it, and where.
     pub(super) tried: Option<(u16, Pos)>,
 }
@@ -611,6 +613,9 @@ impl Scene {
                 Some(Own::BuildLike) => return event(self.place_like()),
                 Some(Own::CopyHouse) => return done(self.copy_house()),
                 Some(Own::PasteHouse) => return done(self.paste_house()),
+                Some(Own::TakeBack) => return done(self.turn_orders(false)),
+                Some(Own::GiveAgain) => return done(self.turn_orders(true)),
+                Some(Own::BuildAgain) => return done(self.build_again()),
                 Some(Own::NextPlace) => return done(self.last_place(false)),
                 Some(Own::Clock) => {
                     // (a countdown stays)
