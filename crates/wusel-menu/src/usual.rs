@@ -747,7 +747,8 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<
         // what is chosen from is narrower than what belongs to it
         kids.push(if stacked { n } else { n.width(Len::Fill(if p.slot == "list" { 1.0 } else { 1.35 })) });
     }
-    if !stacked && kids.len() > 1 {
+    let two = !stacked && kids.len() > 1;
+    if two && middle[0].slot != "list" {
         // the list first, as in a book
         kids.reverse();
     }
@@ -801,8 +802,8 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<
         act = act.filter(|p| matches!(p.body, Body::Own(_)));
         controls.clear();
     }
-    // a table with few buttons and not much room: they stand above it
-    let few = wide_table && tale.is_none() && room.w < 1560.0;
+    // a table with few buttons and not much room, such as beside a list: they stand above it
+    let few = wide_table && tale.is_none() && (two || room.w < 1560.0);
     let mut above: Vec<Node> = Vec::new();
     for p in controls {
         if few {
@@ -1050,9 +1051,9 @@ fn narrow(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option
         first.push(skin::part(&p.body, room));
     }
     // both have to be seen: half and half, or the list as a button
-    let list = middle.len() > 1 && middle.iter().any(|p| p.slot == "list") && middle.iter().any(|p| p.slot == "main");
+    let list = middle.iter().any(|p| p.slot != "list" && !matches!(p.body, Body::Items(_)));
     for p in &middle {
-        if list && p.slot == "list" && !matches!(&middle[0].body, Body::Items(_)) {
+        if list && p.slot == "list" {
             let chosen = if let Body::Items(l) = &p.body { l.chosen.and_then(|c| l.items.get(c)) } else { None };
             let name = chosen.map_or_else(|| contents(&p.body), |i| i.name.to_string());
             let n = press(behind("list"), row(vec![label(&name).wide(), sign(Sign::Down, 26.0)])).plate(Plate::Button).help(&name);

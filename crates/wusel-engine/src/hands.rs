@@ -215,6 +215,27 @@ pub(crate) fn mouse(r: &mut Running, el: &ActiveEventLoop, state: ElementState, 
     begin(r, el, input, start, fixed.is_some());
 }
 
+/// The button for orders of a finger or a controller goes down or up. True: the ring of orders
+/// opened (`opens`: it may) or gave its order, and the button does nothing else.
+pub(crate) fn ring(r: &mut Running, down: bool, opens: bool) -> bool {
+    let (size, (x, y)) = (r.view_size(), (r.cursor.0 as f32, r.cursor.1 as f32));
+    let Some(sc) = r.scene.as_mut() else { return false };
+    if down {
+        let rings = opens && sc.may_ring(x, y);
+        if rings {
+            sc.hold_ring(x, y, size);
+        }
+        return rings;
+    }
+    if !sc.close_ring(size) {
+        return false;
+    }
+    // (a finger's button began as every other one does)
+    r.begun.retain(|b| b.input != Input::Mouse(mouse_button(MouseButton::Right)));
+    (r.right, r.drag) = (None, None);
+    true
+}
+
 fn begin(r: &mut Running, el: &ActiveEventLoop, input: Input, start: Start, fixed: bool) {
     let from = r.cursor;
     let at_once = if start.drag { Vec::new() } else { start.other.clone() };

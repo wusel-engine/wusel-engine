@@ -212,6 +212,8 @@ struct Layer {
     texts: Vec<Painted>,
     /// Where it shows the match (`node::live`).
     live: Option<Rect>,
+    /// Where the charts lie that people point at, from the corner of their place.
+    faces: Vec<(Id, Rect)>,
     /// The page shows no help itself, or not this one.
     unexplained: bool,
     /// The strip with the help below it (`Page::told`): its lines, and its height in pixels.
@@ -230,6 +232,11 @@ enum Mode {
     /// A controller, or a keyboard.
     Pad,
     Keys,
+}
+
+/// Something people point at, not only a control.
+fn is_pointed(k: &Kind) -> bool {
+    matches!(k, Kind::Plot(_)) || matches!(k, Kind::Chart(c) if c.pointed)
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -282,8 +289,54 @@ struct Edit {
     system: bool,
     shift: bool,
     signs: bool,
+    number: Option<Number>,
     /// Which one since the beginning.
     turn: u64,
+}
+
+/// The number of a slider while somebody types it. The page hears of it when it is finished.
+struct Number {
+    from: f32,
+    to: f32,
+    step: f32,
+    fine: f32,
+    unit: Rc<str>,
+    /// Nothing is typed yet: the first digit takes the place of all.
+    marked: bool,
+    /// Written as `1,5`.
+    comma: bool,
+}
+
+impl Number {
+    fn least(&self) -> f32 {
+        if self.fine > 0.0 { self.fine } else { self.step }
+    }
+
+    /// `None`: that is no number, or not one of those that are allowed.
+    fn read(&self, text: &str) -> Option<f32> {
+        let v = text.trim().replace(',', ".").parse::<f32>().ok().filter(|v| v.is_finite())?;
+        let near = (self.to - self.from).abs() * 1e-5;
+        ((self.from - near)..=(self.to + near)).contains(&v).then(|| slid(v, self.from, self.to, self.least()))
+    }
+
+    fn write(&self, v: f32) -> String {
+        let text = digits(v, self.step, self.fine);
+        if self.comma { text.replace('.', ",") } else { text }
+    }
+
+    /// "0 – 20 s".
+    fn range(&self) -> Rc<str> {
+        format!("{} – {}{}", self.write(self.from), self.write(self.to), self.unit.trim_end()).into()
+    }
+}
+
+/// A number with as many digits as it needs.
+pub(crate) fn digits(v: f32, step: f32, fine: f32) -> String {
+    let least = usize::from(step.fract() != 0.0);
+    let most = if fine <= 0.0 || fine.fract() == 0.0 { least } else { 3 };
+    let near = |n: &usize| (format!("{v:.n$}").parse::<f32>().unwrap_or(v) - v).abs() < 0.0005;
+    let n = if fine > 0.0 { (0..=most).find(near).unwrap_or(most) } else { least };
+    format!("{v:.n$}")
 }
 
 #[derive(Default)]
@@ -306,6 +359,8 @@ struct Seat {
     held: bool,
     /// The stick for lists.
     stick: f32,
+    /// So often left or right has come again since it is held.
+    held_on: u16,
     /// Moving up and down began at this place across.
     aim: Option<(bool, f32)>,
     cross: Option<Cross>,
@@ -756,6 +811,7 @@ impl Ui {
             list: List::default(),
             texts: Vec::new(),
             live: None,
+            faces: Vec::new(),
             unexplained: true,
             foot: (0, 0.0),
             touched: false,
@@ -1835,6 +1891,16 @@ impl Ui {
         let side = matches!(dir, Dir::Left | Dir::Right);
         if side {
             let by = if dir == Dir::Right { 1 } else { -1 };
+            // a slider goes faster the longer it is held
+            let on = if repeated { self.seats[seat].held_on.saturating_add(1) } else { 0 };
+            self.seats[seat].held_on = on;
+            let by = match &self.layers[l].tree.items[i].node.kind {
+                Kind::Slider { from, to, step, .. } if *step > 0.0 => {
+                    let most = ((to - from).abs() / step / 20.0).max(1.0) as i32;
+                    by * [1i32, 2, 5, 10][usize::from(on / 10).min(3)].min(most)
+                }
+                _ => by,
+            };
             if let Some(what) = self.turned(l, i, by, next.is_none() && !repeated) {
                 self.sound(seat, |s| &s.change);
                 return self.event(l, seat, s, what);
@@ -1955,7 +2021,8 @@ impl Ui {
                 Some(w) => w,
                 None => return,
             },
-            (Kind::Slider { .. } | Kind::Plot(_), _) => return,
+            (Kind::Slider { unit, .. }, Part::Number) if !unit.is_empty() => return self.begin(l, seat, s.id, false),
+            (Kind::Slider { .. } | Kind::Plot(_) | Kind::Chart(_), _) => return,
             (Kind::Field { .. }, _) => return self.begin(l, seat, s.id, part == Part::Board),
             _ => What::Press,
         };
@@ -2005,11 +2072,23 @@ impl Ui {
 
     // ---- pictures to point at ----
 
+    /// Where the picture of a plot is, or what lies between the lines of a chart (which only its
+    /// painter knows, for the numbers beside it need room).
+    fn face(&self, l: usize, i: usize) -> Rect {
+        let it = &self.layers[l].tree.items[i];
+        if matches!(it.node.kind, Kind::Plot(_)) {
+            return parts::plot(it);
+        }
+        let inner = it.inner();
+        let face = self.layers[l].faces.iter().find(|f| f.0 == it.node.id);
+        face.map_or(inner, |f| f.1.shift(inner.x, inner.y))
+    }
+
     /// The pointer of a person, on the picture of a plot.
     fn point(&mut self, l: usize, seat: usize, s: Spot, grip: Grip) {
         let Some(i) = self.layers[l].tree.find(s.id) else { return };
         let ((dx, dy), (x, y)) = (self.shift(l, i), self.seats[seat].pointer);
-        let r = parts::plot(&self.layers[l].tree.items[i]).shift(dx, dy);
+        let r = self.face(l, i).shift(dx, dy);
         let part = |v: f32, from: f32, size: f32| ((v - from) / size.max(1.0)).clamp(0.0, 1.0);
         let at = (part(x, r.x, r.w), part(y, r.y, r.h));
         self.event(l, seat, s, What::Point { at, grip });
@@ -2038,7 +2117,7 @@ impl Ui {
     /// `far`: as a part of the picture's height.
     fn move_cross(&mut self, seat: usize, by: (f32, f32), far: f32) {
         let Some((l, i, c)) = self.cross(seat) else { return };
-        let r = parts::plot(&self.layers[l].tree.items[i]);
+        let r = self.face(l, i);
         let at = ((c.at.0 + by.0 * far * r.h / r.w.max(1.0)).clamp(0.0, 1.0), (c.at.1 + by.1 * far).clamp(0.0, 1.0));
         if at != c.at {
             self.seats[seat].cross = Some(Cross { at, ..c });
@@ -2059,10 +2138,10 @@ impl Ui {
     /// Pictures that are drawn on, for fingers (`Touch::sheets`).
     pub fn sheets(&self) -> Vec<Rect> {
         let Some(l) = self.layers.len().checked_sub(1) else { return Vec::new() };
-        let plots = self.layers[l].tree.items.iter().enumerate().filter(|(_, i)| matches!(i.node.kind, Kind::Plot(_)) && !i.off && !i.gone);
-        plots.map(|(i, it)| {
+        let plots = self.layers[l].tree.items.iter().enumerate().filter(|(_, i)| is_pointed(&i.node.kind) && !i.off && !i.gone);
+        plots.map(|(i, _)| {
             let (dx, dy) = self.shift(l, i);
-            self.lifted_up(parts::plot(it).shift(dx, dy).cut(&self.seen_in(l, i)))
+            self.lifted_up(self.face(l, i).shift(dx, dy).cut(&self.seen_in(l, i)))
         }).collect()
     }
 
@@ -2075,7 +2154,7 @@ impl Ui {
         let Some(s) = self.layers[l].memory.here[seat] else { return };
         let (hold, off) = self.feel(l, s);
         let hold = self.holds(seat, hold);
-        let plot = self.layers[l].tree.find(s.id).is_some_and(|i| matches!(self.layers[l].tree.items[i].node.kind, Kind::Plot(_)));
+        let plot = self.layers[l].tree.find(s.id).is_some_and(|i| is_pointed(&self.layers[l].tree.items[i].node.kind));
         if plot && !off {
             if self.cross(seat).is_some() {
                 return self.cross_says(seat, Grip::Down);
@@ -2084,9 +2163,12 @@ impl Ui {
             self.seats[seat].cross = Some(Cross { page: self.layers[l].id, id: s.id, at: (0.5, 0.5), down: false });
             return self.cross_says(seat, Grip::Over);
         }
-        self.start_press(l, seat, s, Part::Whole, hold, true);
+        // (on a slider there is nothing to press but its number)
+        let slider = self.layers[l].tree.find(s.id).is_some_and(|i| matches!(self.layers[l].tree.items[i].node.kind, Kind::Slider { .. }));
+        let part = if slider { Part::Number } else { Part::Whole };
+        self.start_press(l, seat, s, part, hold, true);
         if hold <= 0.0 || off {
-            self.fire(l, seat, s, Part::Whole);
+            self.fire(l, seat, s, part);
         }
     }
 
@@ -2307,6 +2389,7 @@ impl Ui {
             let (_, off) = self.feel(l, s);
             self.start_press(l, seat, s, part, 0.0, false);
             if part == Part::Track && !off {
+                self.finish_typing(Some(seat));
                 if let Some(p) = &mut self.seats[seat].press {
                     p.drag = Drag::Slider;
                 }
@@ -2363,6 +2446,9 @@ impl Ui {
         let w = self.window_at(l, x, y).or_else(|| if finger { None } else { self.window_of(l, seat) });
         if finger {
             self.end_press(seat);
+        }
+        if !finger && self.seats[seat].edit.as_ref().is_some_and(|e| e.number.is_some()) {
+            return self.nudge(seat, if steps < 0.0 { 1.0 } else { -1.0 });
         }
         let Some(w) = w else { return };
         // `wusel_input::touch` counts a finger's way in these steps
@@ -2494,25 +2580,35 @@ impl Ui {
             self.finish_typing(Some(seat));
         }
         let Some(i) = self.layers[l].tree.find(field) else { return };
-        let Kind::Field { text, most, secret, .. } = &self.layers[l].tree.items[i].node.kind else { return };
+        let it = &self.layers[l].tree.items[i];
+        let (text, most, secret, number) = match &it.node.kind {
+            Kind::Field { text, most, secret, .. } => (text.clone(), *most, *secret, None),
+            Kind::Slider { v, from, to, step, unit } if !it.off => {
+                let n = Number { from: from.min(*to), to: to.max(*from), step: *step, fine: it.node.fine, unit: unit.clone(), marked: true, comma: self.fonts.comma };
+                (n.write(*v).into(), 12, false, Some(n))
+            }
+            _ => return,
+        };
         let mode = self.seats[seat].mode;
-        let system = self.system_keyboard && mode != Mode::Pad;
-        let board = !system && (board || matches!(mode, Mode::Pad | Mode::Touch));
+        // (our digits are larger than those above the letters of a phone)
+        let system = self.system_keyboard && mode != Mode::Pad && number.is_none();
+        let board = !system && (board || self.system_keyboard || matches!(mode, Mode::Pad | Mode::Touch));
         self.turns += 1;
         let chars: Vec<char> = text.chars().collect();
-        let shift = chars.is_empty();
+        let shift = chars.is_empty() && number.is_none();
         self.seats[seat].edit = Some(Edit {
             page: self.layers[l].id,
             id: field,
             caret: chars.len(),
             before: text.to_string(),
             text: chars,
-            most: *most,
-            secret: *secret,
+            most,
+            secret,
             board,
             system,
             shift,
             signs: false,
+            number,
             turn: self.turns,
         });
         self.set_here(l, seat, Spot { id: field, index: 0 });
@@ -2530,10 +2626,10 @@ impl Ui {
 
     fn show_board(&mut self, seat: usize) {
         let Some(e) = &self.seats[seat].edit else { return };
-        let (shift, signs, secret) = (e.shift, e.signs, e.secret);
+        let (shift, signs, secret, number) = (e.shift, e.signs, e.secret, e.number.is_some());
         let (language, done) = (self.language.clone(), self.done_word.clone());
         let make = move |room: &Room, _: &Theme| {
-            board::view(&board::Look { language: &language, shift, signs, done: &done, seat, secret }, room)
+            board::view(&board::Look { language: &language, shift, signs, done: &done, seat, secret, number }, room)
         };
         let source = Source::Made(Rc::new(make));
         let id = BOARD.at(seat);
@@ -2547,6 +2643,9 @@ impl Ui {
     /// The text changed under the caret.
     fn typed(&mut self, seat: usize) {
         let Some(e) = &self.seats[seat].edit else { return };
+        if e.number.is_some() {
+            return self.stir();
+        }
         let (page, id, text) = (e.page, e.id, e.text.iter().collect::<String>());
         self.events.push(Event { seat, page, id, index: 0, what: What::Text(text) });
         self.stir();
@@ -2554,8 +2653,17 @@ impl Ui {
 
     fn insert(&mut self, seat: usize, s: &str) {
         let Some(e) = &mut self.seats[seat].edit else { return };
+        let is_number = e.number.is_some();
+        let fits = |c: &char| if is_number { c.is_ascii_digit() || "-,.".contains(*c) } else { !c.is_control() };
+        if let Some(n) = &mut e.number
+            && s.chars().any(|c| fits(&c))
+            && std::mem::take(&mut n.marked)
+        {
+            e.text.clear();
+            e.caret = 0;
+        }
         let before = e.text.len();
-        for c in s.chars().filter(|c| !c.is_control()) {
+        for c in s.chars().filter(fits) {
             if e.most == 0 || e.text.len() < e.most {
                 e.text.insert(e.caret, c);
                 e.caret += 1;
@@ -2577,6 +2685,17 @@ impl Ui {
 
     fn press_key(&mut self, seat: usize, k: Do) {
         let Some(e) = &mut self.seats[seat].edit else { return };
+        if let Some(n) = &mut e.number {
+            match k {
+                Do::Shift | Do::Signs => return,
+                Do::Delete if n.marked => {
+                    e.text.truncate(1);
+                    e.caret = e.text.len();
+                }
+                _ => {}
+            }
+            n.marked &= matches!(k, Do::Type(_) | Do::Done);
+        }
         match k {
             Do::Type(c) => return self.insert(seat, &c.to_string()),
             Do::Shift => e.shift = !e.shift,
@@ -2593,12 +2712,42 @@ impl Ui {
                     return self.typed(seat);
                 }
             }
-            Do::Done => return self.finish_typing(Some(seat)),
+            Do::Done => return self.typed_all(seat),
         }
         if matches!(k, Do::Shift | Do::Signs) && self.seats[seat].edit.as_ref().is_some_and(|e| e.board) {
             self.show_board(seat);
         }
         self.sound(seat, |s| &s.key);
+        self.stir();
+    }
+
+    /// Somebody says that it is finished. A number that is not allowed stays, and they are told
+    /// which ones are.
+    fn typed_all(&mut self, seat: usize) {
+        if self.wrong_number(seat).is_some() {
+            return self.sound(seat, |s| &s.refused);
+        }
+        self.finish_typing(Some(seat));
+    }
+
+    /// The numbers that are allowed, if what somebody types is none of them.
+    fn wrong_number(&self, seat: usize) -> Option<Rc<str>> {
+        let e = self.seats[seat].edit.as_ref()?;
+        let n = e.number.as_ref()?;
+        n.read(&e.text.iter().collect::<String>()).is_none().then(|| n.range())
+    }
+
+    /// One more or less while a number is typed.
+    fn nudge(&mut self, seat: usize, by: f32) {
+        let Some(e) = &mut self.seats[seat].edit else { return };
+        let Some(n) = &mut e.number else { return };
+        let typed = e.text.iter().collect::<String>().replace(',', ".").parse::<f32>().unwrap_or(n.from);
+        let by = by * if n.fine > 0.0 && n.fine.fract() == 0.0 { n.fine } else { n.step };
+        // (not in the slider's steps from its beginning: from here)
+        let next = slid((typed + by).clamp(n.from, n.to), n.from, n.to, n.least());
+        e.text = n.write(next).chars().collect();
+        (e.caret, n.marked) = (e.text.len(), true);
+        self.sound(seat, |s| &s.change);
         self.stir();
     }
 
@@ -2609,7 +2758,13 @@ impl Ui {
                 && let Some(e) = self.seats[s].edit.take()
             {
                 self.close(BOARD.at(s));
-                self.events.push(Event { seat: s, page: e.page, id: e.id, index: 0, what: What::Done });
+                let text: String = e.text.iter().collect();
+                let what = match &e.number {
+                    None => Some(What::Done),
+                    // (what is not allowed is as if nothing had been typed)
+                    Some(n) => n.read(&text).filter(|_| text != e.before).map(What::Slide),
+                };
+                self.events.extend(what.map(|what| Event { seat: s, page: e.page, id: e.id, index: 0, what }));
                 self.stir();
             }
         }
@@ -2619,8 +2774,10 @@ impl Ui {
         if let Some(e) = self.seats[seat].edit.take() {
             self.close(BOARD.at(seat));
             let mut say = |what| self.events.push(Event { seat, page: e.page, id: e.id, index: 0, what });
-            say(What::Text(e.before));
-            say(What::Undone);
+            if e.number.is_none() {
+                say(What::Text(e.before));
+                say(What::Undone);
+            }
             self.sound(seat, |s| &s.back);
             self.stir();
         }
@@ -2654,7 +2811,7 @@ impl Ui {
     /// The field that somebody types in without our keys on the screen: where the system has a keyboard
     /// there, it is for this one. The pages keep it free themselves.
     pub fn wanted_entry(&self) -> Option<Field> {
-        let e = self.seats.iter().find_map(|s| s.edit.as_ref().filter(|e| !e.board))?;
+        let e = self.seats.iter().find_map(|s| s.edit.as_ref().filter(|e| !e.board && e.number.is_none()))?;
         let code = |l: &Layer| matches!(&l.source, Source::Page(p) if p.codes.contains(&e.id));
         let kind = match e.secret {
             true => entry::Kind::Secret,
@@ -2929,7 +3086,7 @@ impl Ui {
         let on_board = self.seats[seat].edit.as_ref().is_some_and(|e| e.board);
         if a.context == Context::Text {
             match (a.action, a.phase) {
-                (A::Confirm, Phase::Down) => self.finish_typing(Some(seat)),
+                (A::Confirm, Phase::Down) => self.typed_all(seat),
                 (A::Cancel, Phase::Down) => self.undo_typing(seat),
                 (A::DeleteLetter, Phase::Down | Phase::Repeat) => self.press_key(seat, Do::Delete),
                 _ => {}
@@ -2949,6 +3106,8 @@ impl Ui {
                 return match (d, a.phase) {
                     (Dir::Left, Phase::Down | Phase::Repeat) => self.press_key(seat, Do::Left),
                     (Dir::Right, Phase::Down | Phase::Repeat) => self.press_key(seat, Do::Right),
+                    (Dir::Up, Phase::Down | Phase::Repeat) => self.nudge(seat, 1.0),
+                    (Dir::Down, Phase::Down | Phase::Repeat) => self.nudge(seat, -1.0),
                     _ => {}
                 };
             }
@@ -2981,7 +3140,7 @@ impl Ui {
                     self.event(l, seat, s, What::More);
                 }
             }
-            (A::Confirm, Phase::Down) if typing && !on_board => self.finish_typing(Some(seat)),
+            (A::Confirm, Phase::Down) if typing && !on_board => self.typed_all(seat),
             (A::Confirm, Phase::Down) => self.confirm(seat),
             (A::Confirm, Phase::Up) if self.seats[seat].cross.is_some_and(|c| c.down) => self.cross_says(seat, Grip::Up),
             (A::Back, Phase::Down) if !typing && self.cross(seat).is_some() => self.leave_cross(seat),
@@ -3114,7 +3273,7 @@ impl Ui {
         for e in keys {
             let Some(seat) = mine(&e) else { continue };
             let Some(x) = &self.seats[seat].edit else { continue };
-            let all = board::keys(&self.language, x.shift, x.signs);
+            let all = board::keys(&self.language, x.shift, x.signs, x.number.is_some());
             let mut found = None;
             for (r, line) in all.iter().enumerate() {
                 for (n, k) in line.iter().enumerate() {
@@ -3263,7 +3422,8 @@ impl Ui {
         for (n, s) in self.seats.iter().enumerate().filter(|s| s.1.used) {
             if let Some(e) = &s.edit {
                 let text: String = e.text.iter().collect();
-                let one = |id| Typed { seat: n, id, text: text.clone(), caret: e.caret, board: e.board };
+                let marked = e.number.as_ref().is_some_and(|n| n.marked);
+                let one = |id| Typed { seat: n, id, text: text.clone(), caret: e.caret, board: e.board, marked };
                 if e.page == self.layers[l].id {
                     typed.push(one(e.id));
                 }
@@ -3313,8 +3473,9 @@ impl Ui {
         p.dusk = scene::dusk(self.hour);
         p.out.clear();
         p.run(&mut tree);
-        let (list, again, texts, unexplained) = (p.out, p.again, p.texts, p.unexplained);
+        let (list, again, texts, unexplained, faces) = (p.out, p.again, p.texts, p.unexplained, p.faces);
         let layer = &mut self.layers[l];
+        layer.faces = faces;
         layer.unexplained = unexplained || !tree.items.iter().any(|i| matches!(i.node.kind, Kind::Explain { .. }));
         (layer.list, layer.again, layer.texts, layer.tree, layer.painted) = (list, again, texts, tree, true);
         self.work.painted += 1;
@@ -3338,6 +3499,9 @@ impl Ui {
         let none: Rc<str> = "".into();
         let seat = if self.layer_of(self.last) == Some(l) { self.last } else { return none };
         let who = &self.seats[seat];
+        if let Some(allowed) = self.wrong_number(seat) {
+            return allowed;
+        }
         if who.mode == Mode::Mouse && !who.shown && who.edit.is_none() {
             // the pointer is at nothing: it would be about something that nobody sees
             return none;
@@ -3362,8 +3526,11 @@ impl Ui {
     fn tip(&self) -> Option<(Rc<str>, Rect)> {
         let l = self.layer_of(self.last)?;
         let s = &self.seats[self.last];
-        if s.edit.is_some() || !self.layers[l].unexplained || self.told_below(l).is_some() {
+        if !self.layers[l].unexplained || self.told_below(l).is_some() {
             return None;
+        }
+        if let Some(e) = &s.edit {
+            return self.wrong_number(self.last).and_then(|allowed| Some((allowed, self.spot_rect(l, Spot { id: e.id, index: 0 })?)));
         }
         let spot = if s.held {
             s.press.filter(|p| p.page == self.layers[l].id)?.spot

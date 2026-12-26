@@ -36,7 +36,7 @@ pub fn trade(kind: &str) -> Trade {
         "editor" | "new-map" => ("editor", HOUSE),
         "options" | "topic" | "first-day" | "report" => ("options", HOUSE),
         "preset" | "presets" => ("presets", HOUSE),
-        "numbers" => ("numbers", HOUSE),
+        "numbers" | "balance" => ("numbers", HOUSE),
         "controls" => ("controls", HOUSE),
         "minds" | "mind" => ("minds", ARMS),
         "files" => ("files", HOUSE),
@@ -575,8 +575,8 @@ impl<'a> Maker<'a> {
     fn boards(&self, l: &[Item], chosen: Option<usize>, w: f32, least: f32) -> (Node, f32) {
         let long = l.iter().map(Self::need).fold(least, f32::max).min(w);
         let mut most = (((w + 12.0) / (long + 12.0)) as usize).clamp(1, l.len().max(1));
-        // many under each other: rather long names on two lines
-        if most == 1 && l.len() > 3 && l.iter().all(|i| has_room(i, (w - 12.0) / 2.0)) {
+        // several under each other: rather long names on two lines
+        if most == 1 && l.len() > 2 && l.iter().all(|i| has_room(i, (w - 12.0) / 2.0)) {
             most = 2;
         }
         let one = (w - 12.0 * (most as f32 - 1.0)) / most as f32;
@@ -716,6 +716,8 @@ impl<'a> Maker<'a> {
         let mut foot_of_all = None;
         // what a list needs at least, where there is not much
         let low = |lines: f32| (lines * s.t).min(s.h * 0.42);
+        // a list and a table under each other, on a phone
+        let stacked = single && table && self.room.h < 830.0 && has(&|p| p.slot == "list" && matches!(p.body, Body::Items(_)));
         // something is only told: then the other board has the picture
         let quiet = s.spread && !single && told && parts.iter().all(|p| match &p.body {
             Body::Story { .. } => p.slot == "story",
@@ -807,7 +809,11 @@ impl<'a> Maker<'a> {
                 }
                 Body::People(x) => {
                     let all = x.rows.len() as f32 * (s.t + 6.0) + 46.0;
-                    let least = if s.h > 720.0 { all.min(s.h * 0.62).max(low(4.0)) } else { low(4.0) };
+                    let least = match () {
+                        _ if s.h > 720.0 => all.min(s.h * 0.62).max(low(4.0)),
+                        _ if stacked => (4.0 * s.t).min(s.h * 0.55),
+                        _ => low(4.0),
+                    };
                     // (what is left over is for the rules below them, if these are open)
                     let rules = open && has(&|p| p.slot == "rules" && matches!(p.body, Body::Options(_)));
                     right.push(Piece { most: all + 10.0, ..piece(people(x, iw), least, if rules && least >= all { 0.01 } else { 5.0 }, 0) });
@@ -819,8 +825,10 @@ impl<'a> Maker<'a> {
                     left.push(Piece { slot: p.slot, body, make: Box::new(move |h| f(&Room { h, ..room })), least: 300.0, grows: 5.0, rank: 5, most: f32::MAX });
                 }
                 Body::Own(f) => {
-                    let room = Room { w: s.inner(if single { s.w } else { wr }), ..*self.room };
-                    right.push(Piece { slot: p.slot, body: Some(&p.body), make: Box::new(move |h| f(&Room { h, ..room })), least: 420.0f32.min(s.h * 0.72), grows: 5.0, rank: 0, most: f32::MAX });
+                    // (a land goes to the edge of its board, curves with numbers beside them do not)
+                    let beside = if &*self.page.kind == "result" { INSET } else { 0.0 };
+                    let room = Room { w: s.inner(if single { s.w } else { wr }) - 2.0 * beside, ..*self.room };
+                    right.push(Piece { slot: p.slot, body: Some(&p.body), make: Box::new(move |h| f(&Room { h, ..room }).pad(beside, 0.0)), least: 420.0f32.min(s.h * 0.72), grows: 5.0, rank: 0, most: f32::MAX });
                 }
                 Body::Options(o) if o.is_empty() => {}
                 Body::Options(o) if p.slot == "main" => {
@@ -931,7 +939,8 @@ impl<'a> Maker<'a> {
                     let placed = if p.slot == "main" { self.on_picture() } else { None };
                     let w = if list_left { s.inner(wl) } else { iw };
                     // (a card would be alone on a phone)
-                    let shelved = has_pictures(l) && w > 520.0 && s.h > 420.0 && !s.side;
+                    // (where one is only chosen to set it there may be hundreds: lines, or two of them would be all there is)
+                    let shelved = has_pictures(l) && w > 520.0 && s.h > 420.0 && !s.side && !(set && p.slot == "list");
                     // (in a large window, or with many of them, the filters wait behind their button rather than leave little of the list)
                     let much = skin::many_filters(self.page) || self.room.w >= skin::TELLS && has(&|p| p.slot == "filter");
                     let (cards, few) = if much { (460.0f32, 6.0) } else { (230.0, 2.5) };
@@ -942,7 +951,8 @@ impl<'a> Maker<'a> {
                     let most = if shelved || l.sorted || placed.is_some() { f32::MAX } else { lines_h(l, w, finger) };
                     let n = move |h: f32| if shelved { shelf(l, (w, h), told, finger, sign) } else { lines(l, (w, h), finger) };
                     // a list and what belongs to the chosen one: the list can be opened
-                    let rank = if tiny && p.slot == "list" && has(&|p| p.slot == "main") { 1 } else { 0 };
+                    // (so can one above a table, of which two lines would be left)
+                    let rank = if p.slot == "list" && (stacked || tiny && has(&|p| p.slot == "main")) { 1 } else { 0 };
                     let make = Box::new(move |h: f32| if boards < w * h * 0.42 { placed.unwrap_or_else(|| n(h)) } else { n(h) });
                     let n = Piece { slot: p.slot, body: Some(&p.body), make, least, grows: 4.0, rank, most };
                     if list_left || single { left.push(n) } else { right.push(n) }

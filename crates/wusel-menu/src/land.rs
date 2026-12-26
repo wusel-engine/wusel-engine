@@ -386,7 +386,7 @@ fn line_with(e: &Entry, name: Node) -> Node {
             let n = press(e.id, row(vec![label(&e.name).wide(), note(name).right()])).plate(Plate::Row);
             return n.off(e.off).help(&e.help);
         }
-        v => wusel_ui::skin::control(v).id(e.id).wide(),
+        _ => wusel_ui::skin::control_of(e).wide(),
     };
     holds(column(vec![name, control]).gap(0.0), e)
 }

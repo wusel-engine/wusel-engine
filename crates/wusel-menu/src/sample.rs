@@ -87,6 +87,8 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("opt-start-apart-desc", "Nobody may begin nearer than this.", "Niemand darf näher beginnen."),
     ("opt-start-secret", "Hidden places", "Verdeckte Plätze"),
     ("opt-start-secret-desc", "You see only the places of your own team.", "Du siehst nur die Plätze deines eigenen Teams."),
+    ("opt-handicap", "Handicap", "Handicap"),
+    ("opt-handicap-desc", "An advantage or a burden for each player.", "Ein Vorteil oder eine Last für jeden Spieler."),
     ("opt-peace-time", "Peace time", "Friedenszeit"),
     (
         "opt-peace-time-desc",
@@ -311,6 +313,7 @@ fn options() -> Vec<Opt> {
         Opt { rule: true, lobby: true, ..s4(option("carriers", "optcat-rules", OptKind::Switch, Some([0, 1, 1]), 1)) },
         Opt { rule: true, lobby: true, ..option("settlers", "optcat-rules", amount(1000, 20000, 1000, " "), Some([4000, 4000, 8000]), 4000) },
         Opt { rule: true, games: vec![GameId::S2], ..option("swamp", "optcat-rules", OptKind::Switch, Some([1, 1, 0]), 0) },
+        Opt { rule: true, games: vec![GameId::S3, GameId::S4], ..option("handicap", "optcat-rules", OptKind::Switch, Some([0, 0, 1]), 1) },
         starts("start_kind", choice(&["map", "free", "areas"], "opt-start-kind-"), [0, 0, 0]),
         starts("start_choose", OptKind::Switch, [0, 0, 1]),
         starts("start_time", choice(&["none", "60"], "opt-start-time-"), [0, 0, 1]),
@@ -352,7 +355,7 @@ fn groups() -> Vec<OptTab> {
         of("general", &[("", &["hints"]), ("picture", &["zoom"]), ("sound", &["music", "effects"]), ("controls", &["repeat"]), ("program", &["updates"])]),
         of("s2", &[("play", &["swamp"])]),
         of("s4", &[("picture", &["hd"]), ("play", &["carriers"])]),
-        OptTab { more: ["speed", "settlers", "start_time", "start_apart", "start_secret"].map(String::from).to_vec(), ..of("match", &rules) },
+        OptTab { more: ["speed", "settlers", "handicap", "start_time", "start_apart", "start_secret"].map(String::from).to_vec(), ..of("match", &rules) },
     ]
 }
 
@@ -413,8 +416,11 @@ fn numbers(game: GameId, subjects: usize) -> Numbers {
         add("health", Unit::Points, 100, 1, 10_000, false);
         add("strength", Unit::Percent, 100, 0, 500, false);
         add("can_swim", Unit::Switch, 0, 0, 1, false);
+        // (what few people look for)
+        add("sight", Unit::Fields, 12, 1, 60, true);
+        add("scatter", Unit::Percent, 20, 0, 100, false);
     }
-    let fields = [("health", "Health"), ("strength", "Strength"), ("can_swim", "Can swim")];
+    let fields = [("health", "Health"), ("strength", "Strength"), ("can_swim", "Can swim"), ("sight", "Sight"), ("scatter", "Scatter")];
     let fields = fields.into_iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
     let helps = [("strength".to_string(), "How much of the usual damage a blow does.".to_string())].into();
     Numbers { tag: tag(game).into(), stats, tribes, titles, fields, helps, ..Numbers::default() }
@@ -792,7 +798,7 @@ pub fn full() -> World {
         // some grow faster than others, and the second one loses at the end
         let at = |p: u8, minute: u32| much * (10 + minute * (6 - u32::from(p)) / 3 + minute * u32::from(p) % 7) / if p == 2 && minute > 70 { minute - 69 } else { 1 };
         let line = |p: u8| Line { who: (p, format!("Player {p}"), p - 1), points: (0..=88).map(|m| (m * 60, at(p, m))).collect() };
-        Course { name: name.into(), lines: (1..=4).map(line).collect() }
+        Course { name: name.into(), shares: false, lines: (1..=4).map(line).collect() }
     };
     let mind = |n: usize| Mind {
         id: format!("mind-{n}"),
@@ -915,7 +921,7 @@ pub fn full() -> World {
             text: "The garden is safe, and the paths in the forest have a name now.".into(),
             seconds: 5321,
             tables: vec![table("Buildings", &["Houses", "Farms", "Mines", "Towers", "Lost"]), table("Soldiers", &["Swords", "Bows", "Fallen"]), table("Goods", &["Boards", "Stone", "Bread", "Iron"])],
-            courses: vec![course("Land", 40), course("Soldiers", 1)],
+            courses: vec![course("Land", 40), course("Soldiers", 1), Course { name: "Share of land".into(), shares: true, ..course("", 40) }],
             next: true,
             again: true,
             replay: Some("replay-1".into()),
@@ -1215,14 +1221,18 @@ pub fn room_world() -> World {
     s.starts.kind = starts::Kind::Areas;
     let area = |team: u8, left: u16| Area { team, rect: Rect { left, top: 10, width: 46, height: 100 } };
     s.starts.areas = vec![area(2, 10), area(1, 70)];
+    // (the preset they play with allows a handicap, so nothing is changed for this match only)
+    w.presets.iter_mut().filter(|p| !p.built_in).for_each(|p| _ = p.values.insert("handicap".into(), 1));
     // the rules of the host's preset, but everybody chooses where to begin and what to be
     let p = &w.presets[w.preset];
     s.options = w.options.iter().filter(|o| o.rule && o.presets.is_some()).map(|o| (o.key.clone(), p.value(o))).collect();
-    for (key, v) in [("start_kind", 2), ("start_choose", 0), ("same_tribes", 0)] {
+    for (key, v) in [("start_kind", 2), ("start_choose", 0), ("same_tribes", 0), ("handicap", 1)] {
         s.options.iter_mut().filter(|o| o.0 == key).for_each(|o| o.1 = v);
     }
     s.set_changes(GameId::S4, p.numbers.get("s4").cloned().unwrap_or_default());
     s.called = RulesName { name: p.name.clone(), ..RulesName::default() };
+    s.set_handicap(1, wusel_match::Handicap { strength: -20, health: -10, settlers: 0 });
+    s.set_handicap(4, wusel_match::Handicap::HARDCORE);
     if let Some(Ok(mode)) = w.modes.iter().find(|f| f.id == "king-of-the-hill").map(|f| f.mode.clone()) {
         s.add_mode(mode);
     }

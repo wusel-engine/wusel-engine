@@ -143,6 +143,9 @@ pub fn system(cx: &Ctx) -> Sheet {
         all.push((cx.look.texts.menu(213), load, false));
         all.push((cx.word(Word::Settings), Act::Show(Page::Settings), false));
     }
+    if cx.options.statistics {
+        all.push((cx.word(Word::Statistics), Act::Show(Page::Standing), false));
+    }
     if cx.options.look_switch {
         all.push((cx.word(Word::OtherPictures), Act::Game(Action::SwitchLook), false));
     }

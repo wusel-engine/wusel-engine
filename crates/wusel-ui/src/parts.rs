@@ -21,6 +21,8 @@ pub enum Part {
     Option(usize),
     /// Of a slider.
     Track,
+    /// The number beside it.
+    Number,
     /// The sign in a text field that opens the keyboard.
     Board,
     /// The picture of a plot.
@@ -61,11 +63,21 @@ pub fn switch(it: &Item, th: &Theme, m: &Measures) -> Rect {
     r.anchor(w, h, 1.0, 0.5).snapped()
 }
 
+/// Room for the number beside a slider, in units.
+pub const NUMBER: f32 = 110.0;
+
+/// The number beside a slider; empty if it has none.
+pub fn number(it: &Item, m: &Measures) -> Rect {
+    let r = it.inner();
+    let w = if matches!(&it.node.kind, Kind::Slider { unit, .. } if !unit.is_empty()) { m.px(NUMBER) } else { 0.0 };
+    Rect::new(r.right() - w, r.y, w, r.h)
+}
+
 /// The way the knob goes, from its middle to its middle.
 pub fn track(it: &Item, m: &Measures) -> Rect {
     let r = it.inner();
     let number = match &it.node.kind {
-        Kind::Slider { unit, .. } if !unit.is_empty() => m.px(110.0),
+        Kind::Slider { unit, .. } if !unit.is_empty() => m.px(NUMBER),
         _ => 0.0,
     };
     let (knob, h) = (m.px(38.0), m.px(14.0));
@@ -196,9 +208,16 @@ pub fn under(it: &Item, th: &Theme, m: &Measures, x: f32, y: f32) -> Part {
         }
         Kind::Slider { .. } => {
             let t = track(it, m).grow(m.px(24.0));
-            if x >= t.x && x < t.right() { Part::Track } else { Part::Whole }
+            let n = number(it, m);
+            if x >= t.x && x < t.right() {
+                Part::Track
+            } else if x >= n.x && x < n.right() {
+                Part::Number
+            } else {
+                Part::Whole
+            }
         }
-        Kind::Plot(_) => Part::Plot,
+        Kind::Plot(_) | Kind::Chart(_) => Part::Plot,
         Kind::Field { .. } if board(it, m).contains(x, y) => Part::Board,
         _ => Part::Whole,
     }

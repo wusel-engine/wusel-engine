@@ -116,6 +116,17 @@ flow-stat-goods = Hergestellte Waren
 flow-stat-gold = Gold
 flow-stat-beaten = Besiegt
 flow-stat-all = Zahlen
+flow-stat-share = Anteil am Land
+flow-stat-rate = Waren pro Minute
+flow-stat-people = Berufe
+flow-stat-arms = Waffengattungen
+flow-stat-carriers = Träger
+flow-stat-workers = Arbeiter
+flow-stat-specialists = Spezialisten
+flow-stat-priests = Priester
+flow-stat-swordsmen = Schwertkämpfer
+flow-stat-archers = Bogenschützen
+flow-stat-other-soldiers = Andere Soldaten
 
 ## Spieloberfläche (ui/)
 
@@ -667,6 +678,9 @@ opt-pace-roots = Return to the Roots
 opt-more-tribes = Mehr Völker
 opt-more-tribes-desc = Die Völker von Die Siedler IV stehen in Die Siedler III zur Wahl und die von III in IV, für Menschen und Computerspieler.
 opt-more-tribes-more = Sie leben nach den Regeln des Spiels, in dem sie mitspielen, haben aber eigene Werte, ein eigenes Getränk, eigene Spezialkämpfer, eine eigene Kriegsmaschine und eigene Zauber. In den Originalen hat jedes Spiel nur seine eigenen Völker.
+opt-handicap = Handicap
+opt-handicap-desc = Vor der Partie kann der Gastgeber jedem Spieler, Menschen wie Computerspielern, einen Vorteil oder eine Last geben. Es steht neben dem Namen, alle sehen es.
+opt-handicap-more = Es geht um Kampfkraft und Gesundheit der Soldaten und um die Siedler je Wohnhaus; „Hardcore“ stellt alle drei in einem Schritt ein. Das gilt im freien Spiel und online. Für alle ohne Handicap ändert sich nichts.
 opt-open-map = Offene Karte
 opt-open-map-desc = Alle sehen von Anfang an die ganze Karte und alles, was dort geschieht. Im Original siehst du nur, was deine eigenen Leute erkundet haben.
 opt-peaceful = Friedliches Spiel
@@ -1222,6 +1236,9 @@ opt-zoom-to-pointer-desc = Das Mausrad geht näher an das heran, was unter dem M
 opt-window-comfort = Praktischere Fenster
 opt-window-comfort-desc = Fenster lassen sich anheften und rasten aneinander ein, Regler zeigen ihren Wert. Knöpfe und Listen führen von Haus zu Haus.
 opt-window-comfort-more = Fenster lassen sich anheften und rasten aneinander ein, Regler folgen dem Zeiger und zeigen ihren Wert, Häuser zeigen, wie viel sie wovon haben, ein Knopf führt zum nächsten Haus derselben Art, und ein Klick in der Häuserliste zeigt eins auf der Karte. In Die Siedler III: Namen der Waren, eine Uhr, ältere Nachrichten, Speichern und Laden in der Partie, und Gebäude lassen sich hintereinander setzen.
+opt-match-statistics = Statistik während der Partie
+opt-match-statistics-desc = Ein Knopf im Spielmenü und die Taste für die Statistik zeigen, wie es dir und deinen Verbündeten bisher ergangen ist.
+opt-match-statistics-more = Es gibt Tabellen und Kurven mit den Zahlen jedes Zeitpunkts. Wer zuschaut, sieht alle. Zeigt die „Statistik der anderen“ niemanden, stehen dort nur deine eigenen Zahlen. Die Kurve der hergestellten Waren nennt ihre Zahlen unter dem Zeiger.
 opt-quick-orders = Schnelle Straßen und Flaggen
 opt-quick-orders-desc = Rechte Maustaste, zweite Taste des Controllers oder gehaltener Finger beginnt an deiner Flagge eine Straße und setzt anderswo eine Flagge, ohne Fenster.
 opt-road-preview = Straßenvorschau
@@ -1399,6 +1416,11 @@ opt-ask-never = Nie
 opt-more-keys = Mehr Tasten
 opt-more-keys-desc = Tasten, die das Original nicht hat: alle Soldaten wählen, zurück zum letzten Ort, von einem Gebäude zum nächsten seiner Art und andere.
 opt-more-keys-more = Unter „Steuerung“ kannst du alle ändern.
+opt-order-ring = Befehlsring
+opt-order-ring-desc = Halte einen Finger oder die Befehlstaste des Controllers gedrückt, während Einheiten ausgewählt sind: Ein Ring mit den anderen Befehlen geht auf.
+opt-order-ring-more = Das sind: danach dorthin, hingehen ohne zu kämpfen, Stellung halten, patrouillieren und nur die Verletzten. Loslassen in der Mitte schickt sie wie gewohnt dorthin.
+opt-order-routes = Wege der Einheiten zeigen
+opt-order-routes-desc = Solange Einheiten ausgewählt sind, zeigen Punkte auf dem Boden, wohin sie gehen: jeden Ort auf dem Weg und beide Enden einer Patrouille.
 opt-workshop-reasons = Wie gut ein Betrieb arbeitet
 opt-workshop-reasons-desc = Das Fenster jedes Betriebs sagt in wenigen Worten, wie gut er arbeitet („Ausbeute: 60 %“) und warum dort niemand arbeitet: was fehlt, dass das Lager voll ist, dass kein Arbeiter da ist …
 opt-workshop-reasons-more = Die Zahl sagt, wie viele der letzten Arbeitsgänge etwas gebracht haben. Einzelheiten stehen im Hinweis, wenn man auf die Zeile zeigt. Minen behalten die Zahl des Originals.
@@ -1547,6 +1569,15 @@ keys-taken = { $count } Tasten übernommen.
 keys-left = { $count } Funktionen aus dieser Datei gibt es hier nicht.
 keys-unreadable = Die Datei mit den Tasten ist nicht lesbar.
 
+# The ring of orders around a place, for a finger or a controller
+ring-go = Dorthin gehen
+ring-then = Danach dorthin
+ring-march = Hingehen ohne zu kämpfen
+ring-walk = Hingehen ohne zu arbeiten
+ring-halt = Stellung halten
+ring-wounded = Nur die Verletzten
+ring-patrol = Patrouillieren
+ring-work = Dort arbeiten
 # Short names on the pictures of the building menu. A | is where a word may be divided.
 short-wood = Holz|fäller
 short-forr = Förster

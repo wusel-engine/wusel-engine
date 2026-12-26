@@ -11,6 +11,7 @@ use crate::{
 };
 use wusel_formats::gfx::PLAYER_COLORS;
 use wusel_match::{
+    Handicap,
     ai::{self, Cheat, Computer, Temper},
     setup::{DARK_TRIBE, Setup, Tribe, Wish},
 };
@@ -189,10 +190,16 @@ impl Menu {
         if cell == "preset-other" {
             return Some((self.t("presets-other"), self.other_items()));
         }
+        if cell == "numbers-other" {
+            return Some((self.t("presets-other"), self.number_act_items()));
+        }
+        if cell == "filter:balance" {
+            return Some((self.t("numbers-balance"), self.balance_items()?));
+        }
         if cell == "show-door" {
             return Some((self.t("watch-together"), self.show_doors()));
         }
-        if !["filter:group", "filter:balance", "category", "group"].contains(&cell) {
+        if !cell.starts_with("balance:") && !["filter:group", "filter:show", "category", "group", "tribe", "compare:peoples"].contains(&cell) {
             return None;
         }
         let page = if cell == "filter:group" && self.page() == "presets" { self.filter_sheet() } else { self.shown() };
@@ -205,7 +212,10 @@ impl Menu {
             _ => None,
         })?;
         let item = |(n, name): (usize, &std::rc::Rc<str>)| Item { rank: Rank::Small, ..Item::new(self.id(&format!("choice:{n}")), name) };
-        let items = names.iter().enumerate().map(item).collect();
+        let mut items: Vec<Item> = names.iter().enumerate().map(item).collect();
+        if cell == "balance:picture" {
+            items.iter_mut().zip(self.face_pictures()).for_each(|(i, pic)| i.pic = pic);
+        }
         Some((title.to_string(), Items { chosen: Some(at), ..Items::new("choice", items) }))
     }
 
@@ -213,10 +223,15 @@ impl Menu {
         match cell {
             "preset-group" => return self.group_chosen(ui, choice),
             "preset-other" => return self.other_chosen(ui, seat, choice),
+            "numbers-other" => return self.number_act_chosen(ui, seat, choice),
             "show-door" => return self.show_door_chosen(ui, choice),
-            // as if somebody had gone there with the arrows
-            "filter:group" | "filter:balance" | "category" | "group" | "opt:goal" | "wl-goal" => {
-                let e = Event { seat, page: id(self.page()), id: id(cell), index: 0, what: What::Choose(choice) };
+            // as if somebody had gone there with the arrows (on the page itself it need not stand)
+            "filter:group" | "filter:balance" | "filter:show" | "category" | "group" | "tribe" | "compare:peoples" | "opt:goal" | "wl-goal" => {
+                let e = Event { seat, page: id(self.page()), id: self.id(cell), index: 0, what: What::Choose(choice) };
+                return self.event(ui, &e);
+            }
+            _ if cell.starts_with("balance:") => {
+                let e = Event { seat, page: id(self.page()), id: self.id(cell), index: 0, what: What::Choose(choice) };
                 return self.event(ui, &e);
             }
             _ => {}
@@ -313,7 +328,13 @@ impl Menu {
                 let at = Temper::ALL.iter().position(|t| *t == p.temper).unwrap_or_default();
                 page = page.with("temper", Body::Pick(self.pick("temper", "temper", self.temper_names(), at)));
             }
-            page = page.with("story", self.computer_story(c));
+            page = page.with("story", self.computer_story(c, s.handicap(n)));
+        } else if !s.handicap(n).is_none() {
+            let names: Vec<&str> = s.at(n).map(|p| p.name.as_str()).collect();
+            page = page.with("story", Body::Story { title: names.join(" + ").into(), text: self.handicap_text(s.handicap(n)).into(), pic: None });
+        }
+        if let Some(body) = self.handicap_options(s, n) {
+            page = page.with("handicap", body);
         }
         if let (Some(c), true) = (&p.computer, host)
             && let Some(ai) = ai::find(c)
@@ -363,7 +384,7 @@ impl Menu {
 
     /// Who the computer player of a place is and how it cheats: from the place
     /// itself, guests may not have that one.
-    fn computer_story(&self, c: &Computer) -> Body {
+    fn computer_story(&self, c: &Computer, handicap: Handicap) -> Body {
         let known = ai::find(c);
         let about = known.as_ref().map(|a| a.about());
         let mut text = Vec::new();
@@ -381,12 +402,16 @@ impl Menu {
             let more = [("goods", h.goods), ("people", h.people), ("soldiers", h.soldiers)].map(|(k, n)| (k, n.to_string()));
             text.push(plain(&self.tw("cheat-start-what", &more.each_ref().map(|(k, n)| (*k, n.as_str())))));
         }
+        text.push(self.handicap_text(handicap));
         text.retain(|t| !t.is_empty());
         Body::Story { title: self.computer_name(c).into(), text: text.join("\n\n").into(), pic: None }
     }
 
     /// True: that was all, the sheet can go.
     pub(crate) fn on_place(&mut self, n: u8, e: &Event, name: &str) -> bool {
+        if self.on_handicap(n, &e.what, name) {
+            return false;
+        }
         let Some(s) = &self.world.setup else { return true };
         let own = self.own_at(s, n);
         match (&e.what, name) {
@@ -559,12 +584,12 @@ impl Menu {
                 self.at.minds.chosen = row;
                 self.open(ui, "minds");
             }
-            Then::Number(name) => self.typed_number(ui, &name, (answer == 2).then_some(typed.as_str())),
             Then::Option(key) => self.reset_option(&key),
             Then::Control(id) if answer == 1 => self.out(Out::ResetKey(id)),
             Then::Control(id) => self.out(Out::Unbind { id, pad: self.at.controls.pad }),
             Then::Folder(tag) => self.out(Out::Folder { tag, folder: typed }),
             Then::ResetNumbers => self.reset_numbers(ui, None),
+            Then::Balance(what) => self.balance_told(what, &typed),
             Then::Account if typed.is_empty() => {}
             Then::Account if answer == 1 => self.out(Out::NewAccount(typed)),
             Then::Account => self.out(Out::LinkAccount(typed)),

@@ -132,7 +132,7 @@ pub struct Generator {
     recipe: Recipe,
     set: Values,
     seed: u64,
-    plan: Plan,
+    pub(crate) plan: Plan,
     next: usize,
 }
 

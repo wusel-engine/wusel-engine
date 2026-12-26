@@ -104,6 +104,8 @@ fn sheets(d: &mut Desk, kind: &str) -> Vec<String> {
         "free" => &["who:1", "who:2", "tribe:1", "tribe:2"],
         "saves" | "minds" => &["delete", "copy", "rename"],
         "presets" => &["other", "filters"],
+        "numbers" => &["other", "tribe", "filter:show"],
+        "compare" => &["about:s0.cost.boards", "about:1/s0.cost.boards", "filter:show"],
         "preset" => &["filter:group"],
         "report" => &["report-parts"],
         "options" => &["report-waiting", "category", "experts"],
@@ -309,7 +311,7 @@ fn the_table_says_all_slots_and_ids() {
             }
         }
     }
-    // slots that no page has, except those that need a button or a search first, or the menu of one
+    // slots that no page has, except those that need a button, a step or a search first, or the menu of one
     // original game
     let asked = [
         ("sources", "game"),
@@ -330,6 +332,10 @@ fn the_table_says_all_slots_and_ids() {
         ("games", "manner"),
         ("games", "rules"),
         ("saves", "more"),
+        // (at another step)
+        ("balance", "list"),
+        ("balance", "story"),
+        ("balance", "filter"),
         // (with a second person)
         ("start", "people"),
     ];

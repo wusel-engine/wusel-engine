@@ -35,6 +35,7 @@ mod many;
 mod marks;
 mod near_work;
 mod preview;
+pub mod ring;
 mod signals;
 pub(crate) mod stuck;
 pub mod window;
@@ -839,6 +840,8 @@ pub struct Scene {
     /// Fog of war, missiles, angels, unit selection.
     pub mil: crate::mil_view::MilView,
     hand: hand::Hand,
+    /// The ring of orders of a finger or a controller.
+    ring: Option<ring::Open>,
     signs: signals::Signs,
     ear: crate::told::Ear,
     house_signs: house_signs::Signs,
@@ -1161,6 +1164,7 @@ impl Scene {
             large: Default::default(),
             mil,
             hand: Default::default(),
+            ring: None,
             signs: Default::default(),
             ear: Default::default(),
             house_signs: Default::default(),
@@ -3357,6 +3361,7 @@ impl Scene {
         self.draw_ranges(gpu, (w, h));
         self.draw_house_signs(gpu, (w, h));
         self.tower_numbers(gpu, w, h);
+        self.draw_routes(gpu, w, h);
         self.look_for_signals();
         self.draw_work_areas(gpu, (w, h));
         self.draw_signals(gpu, (w, h));
@@ -3417,6 +3422,7 @@ impl Scene {
                 self.ui_batch.push_rect(&white, r, c);
             }
         }
+        self.draw_ring(gpu, w);
         let heard = self.net.shown(&self.session);
         // (or it stands among the messages)
         let rows = if self.ui.has_chat() {

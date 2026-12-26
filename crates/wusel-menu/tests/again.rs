@@ -753,6 +753,27 @@ fn lists_as_they_were_left() {
     assert!(!read(&d, "list").is_empty());
 }
 
+/// Which values were looked at last, also as the first releases with this wrote it.
+#[test]
+fn the_values_come_back_as_they_were_shown() {
+    let shows = |d: &mut Desk| {
+        d.show("numbers");
+        let page = d.menu.shown();
+        let Some(Body::Options(filters)) = page.part("filter") else { panic!("no filters") };
+        let show = filters.iter().find(|e| e.id == "filter:show".into()).unwrap();
+        if let Value::Choice { at, .. } = show.value { at } else { panic!("nothing to choose") }
+    };
+    let mut d = desk(fresh());
+    assert_eq!(shows(&mut d), 0);
+    d.say("filter:show", What::Choose(3));
+    let mut m = kept(&d);
+    assert_eq!(shows(&mut restart(&d)), 3);
+    for (old, now) in [(1, 1), (0, 0)] {
+        m.lists.entry("numbers".into()).or_default().filters = [("changed".to_string(), old)].into();
+        assert_eq!(shows(&mut desk(World { memory: Memory::read(&m.to_json()), ..sample::full() })), now);
+    }
+}
+
 /// Only what somebody chooses is written, and only once.
 #[test]
 fn looking_changes_nothing() {

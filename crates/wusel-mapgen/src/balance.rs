@@ -124,6 +124,10 @@ fn owners(plan: &Plan) -> Vec<Option<u8>> {
             let near = plan.first_distance[i] <= i32::from(reach) * STEP;
             *o = (near && plan.first_distance[i] < plan.second_distance[i]).then_some(plan.nearest[i]);
         }
+        if plan.is_on_hill(i) {
+            // whoever holds it, it is nobody's home
+            *o = None;
+        }
     }
     out
 }
@@ -207,7 +211,8 @@ fn even_land(plan: &mut Plan, set: &Values, seed: u64, only_grounds: bool) {
     let strait = plan.rules.strait * STEP;
     let apart = |plan: &Plan| {
         let (lands, _) = plan.lands();
-        plan.sites.iter().map(|&s| lands[s]).collect::<Vec<_>>()
+        let hills = plan.hill.iter().flat_map(|h| &h.centres);
+        plan.sites.iter().chain(hills).map(|&s| lands[s]).collect::<Vec<_>>()
     };
     let wobble = plan.noise(seed, "coasts", if plan.has_triangles() { 9 } else { 30 }, 3);
     let least_edge = if plan.has_triangles() { 4 } else { 10 };
@@ -278,7 +283,7 @@ fn even_land(plan: &mut Plan, set: &Values, seed: u64, only_grounds: bool) {
                 // snow and swamps belong to nobody on foot
                 let o = plan.nearest[i] as usize;
                 let near = plan.first_distance[i] < i32::from(reach(plan)) * STEP;
-                let is_swamp = plan.class[i] == Class::Swamp && !is_wanted(plan, i, |p| p == Paint::Swamp);
+                let is_swamp = plan.class[i] == Class::Swamp && !plan.is_on_hill(i) && !is_wanted(plan, i, |p| p == Paint::Swamp);
                 if near && is_swamp && plan.space.is_first(plan.sites[o]) {
                     more[o].push((60, i as u32));
                 }

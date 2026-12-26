@@ -165,26 +165,18 @@ pub(crate) fn ask(r: &mut Running) -> bool {
 /// What the question and the statistics tell.
 pub(super) fn told(r: &Running) -> Option<(Ended, Outcome)> {
     let won = verdict_here(r)?;
-    let outcome = match (&r.table, &r.scene) {
-        (Some(_), _) => window::outcome(r)?,
-        (None, Some(sc)) => window::outcome_s4(r, &sc.result()),
-        _ => return None,
-    };
     let m = r.table.as_ref().map(|t| &t.session).or(r.scene.as_ref().map(|s| &s.session))?.running();
     let here = here(r);
     let numbers = here.first().map_or_else(String::new, |p| numbers(m, *p));
-    let outcome = Outcome { won: Some(won), ..outcome };
     // (who sees the whole land may see how everybody does)
-    let known = |p: u8| may_open(r, won) || here.iter().any(|own| *own == p || m.shows_statistics(*own, p));
-    Some((Ended { mission: is_mission(r), numbers }, known_of(outcome, known)))
-}
-
-/// Only what these players' numbers are.
-fn known_of(mut o: Outcome, known: impl Fn(u8) -> bool) -> Outcome {
-    o.tables.iter_mut().for_each(|t| t.rows.retain(|row| known(row.0)));
-    o.courses.iter_mut().for_each(|c| c.lines.retain(|l| known(l.who.0)));
-    o.courses.retain(|c| !c.lines.is_empty());
-    o
+    let open = may_open(r, won);
+    let known = |p: u8| open || here.iter().any(|own| *own == p || m.shows_statistics(*own, p));
+    let outcome = match (&r.table, &r.scene) {
+        (Some(_), _) => window::outcome_for(r, known)?,
+        (None, Some(sc)) => window::outcome_s4_for(r, &sc.result(), known),
+        _ => return None,
+    };
+    Some((Ended { mission: is_mission(r), numbers }, Outcome { won: Some(won), ..outcome }))
 }
 
 pub(super) fn numbers(m: &Match, player: u8) -> String {
@@ -222,7 +214,7 @@ pub(super) fn leave(r: &mut Running) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wusel_menu::world::{Course, Line, Score};
+    use std::collections::{BTreeMap, BTreeSet};
     use wusel_s2::settings::{Control, PlayerSetup, Settings};
     use wusel_s2::{State, data::Nation, geometry::{Pt, Size}, ground::{Land, S2Ground, Surface}};
 
@@ -261,17 +253,16 @@ mod tests {
 
     #[test]
     fn the_numbers_of_others_stay_theirs() {
-        let who = |p: u8| (p, format!("player {p}"), p);
-        let row = |p: u8| (p, format!("player {p}"), p, vec!["1".to_string()]);
-        let line = |p: u8| Line { who: who(p), points: vec![(0, 1)] };
-        let all = Outcome {
-            tables: vec![Score { rows: vec![row(1), row(2), row(3)], ..Score::default() }],
-            courses: vec![Course { name: "land".into(), lines: vec![line(1), line(2)] }, Course { name: "gold".into(), lines: vec![line(2)] }],
-            ..Outcome::default()
+        let m = match_of(false, &[]);
+        let whose = |seen: &dyn Fn(u8) -> bool| {
+            let (tables, courses) = window::numbers(&m, &BTreeMap::new(), seen);
+            assert!(!tables.is_empty() && !courses.is_empty());
+            // (everybody's part of the land tells what the others have)
+            let parts = courses.iter().any(|c| c.shares);
+            let of_tables = tables.iter().flat_map(|t| t.rows.iter().map(|r| r.0));
+            (of_tables.chain(courses.iter().flat_map(|c| c.lines.iter().map(|l| l.who.0))).collect::<BTreeSet<u8>>(), parts)
         };
-        let own = known_of(all.clone(), |p| p == 1);
-        assert_eq!(own.tables[0].rows, [row(1)]);
-        assert_eq!(own.courses, [Course { name: "land".into(), lines: vec![line(1)] }]);
-        assert_eq!(known_of(all.clone(), |_| true), all);
+        assert_eq!(whose(&|p| p == 1), (BTreeSet::from([1]), false));
+        assert_eq!(whose(&|_| true), (BTreeSet::from([1, 2, 3]), true));
     }
 }

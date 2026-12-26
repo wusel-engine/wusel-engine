@@ -205,12 +205,20 @@ impl Build<'_> {
         main.iter().map(|i| self.button_h(i, w) + 6.0).sum::<f32>() + other.chunks(1 + pairs as usize).map(|c| high(c, half)).sum::<f32>()
     }
 
-    /// Units that one of several buttons side by side needs, so that no word
-    /// is cut.
+    /// How wide a name is on two lines, for a letter of one unit.
+    fn halved(&self, name: &str) -> f32 {
+        let at = |(n, c): (usize, char)| {
+            let (a, b) = (&name[..n], &name[n + c.len_utf8()..]);
+            matches!(c, ' ' | '\u{ad}').then(|| self.skin.wide(a).max(self.skin.wide(b)))
+        };
+        name.char_indices().filter_map(at).fold(self.skin.wide(name), f32::min)
+    }
+
+    /// Units that one of several buttons side by side needs, so that its name
+    /// has room on two lines.
     fn half(&self, some: &[&Item], least: f32) -> f32 {
         let need = |i: &&Item| {
-            let word = i.name.split([' ', '\u{ad}']).map(|w| self.skin.wide(w)).fold(0.0, f32::max) * 28.0;
-            word + 65.0 + if mark(i).is_some() { 48.0 } else { 0.0 } + if i.key.is_some() { 60.0 } else { 0.0 }
+            self.halved(&i.name) * 28.0 + 65.0 + if mark(i).is_some() { 48.0 } else { 0.0 } + if i.key.is_some() { 60.0 } else { 0.0 }
         };
         some.iter().map(need).fold(least, f32::max)
     }
@@ -514,7 +522,7 @@ impl Build<'_> {
         let mut foot = Vec::new();
         // with very large letters a row less, and no notes on buttons
         let tiny = self.tiny();
-        let options = middle.iter().any(|m| matches!(m.body, Body::Options(_)));
+        let options = middle.iter().any(|m| matches!(m.body, Body::Options(_) | Body::People(_)));
         if !(tiny && options && middle.len() > 1) {
             let mut tabs = rest.take(is_tabs);
             tabs.sort_by_key(|p| p.slot != "tabs");

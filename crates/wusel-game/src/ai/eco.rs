@@ -1887,7 +1887,7 @@ impl EcoAi {
         }
         // demolish surplus residences
         let tribe = g.tribe_of(player);
-        let capa = |t: u16| super::info(g, tribe, t).map_or(0, |i| i.dummy.max(0));
+        let capa = |t: u16| super::info(g, tribe, t).map_or(0, |i| i32::from(g.residents(player, &i)));
         let space: i32 = c
             .buildings
             .iter()

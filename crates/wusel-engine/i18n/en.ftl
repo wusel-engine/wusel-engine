@@ -116,6 +116,17 @@ flow-stat-goods = Goods made
 flow-stat-gold = Gold
 flow-stat-beaten = Defeated
 flow-stat-all = Numbers
+flow-stat-share = Share of land
+flow-stat-rate = Goods per minute
+flow-stat-people = Occupations
+flow-stat-arms = Kinds of soldiers
+flow-stat-carriers = Carriers
+flow-stat-workers = Workers
+flow-stat-specialists = Specialists
+flow-stat-priests = Priests
+flow-stat-swordsmen = Swordsmen
+flow-stat-archers = Archers
+flow-stat-other-soldiers = Other soldiers
 
 ## In-game panels (ui/)
 
@@ -667,6 +678,9 @@ opt-pace-roots = Return to the Roots
 opt-more-tribes = More tribes
 opt-more-tribes-desc = The tribes of The Settlers IV can be chosen in The Settlers III, and those of III in IV, by people and for computer players.
 opt-more-tribes-more = They live by the rules of the game they are played in, but have their own numbers, drink, special fighter, war machine and spells. In the originals every game has only its own tribes.
+opt-handicap = Handicap
+opt-handicap-desc = Before the match the host can give every player, people and computer players, an advantage or a burden. It stands next to the name, so everybody sees it.
+opt-handicap-more = It is about the strength and health of the soldiers and the number of settlers per house; “Hardcore” sets all three in one step. It works in free play and online. Nothing changes for whoever has none.
 opt-open-map = Open map
 opt-open-map-desc = Everybody sees the whole map from the start, and everything that happens on it. In the original you only see what your own people have explored.
 opt-peaceful = Peaceful game
@@ -1222,6 +1236,9 @@ opt-zoom-to-pointer-desc = The wheel of the mouse goes nearer to what is below t
 opt-window-comfort = Handier windows
 opt-window-comfort-desc = Windows can be pinned and join each other at the edges, and sliders show their value. Buttons and lists lead from one house to the next.
 opt-window-comfort-more = Windows can be pinned and join each other at the edges, sliders follow the pointer and show their value, houses show how much of what they have, a button leads to the next house of the same kind, and a click in the list of houses shows one on the map. In The Settlers III: names of goods, a clock, older messages, saving and loading in the match, and buildings are placed one after the other.
+opt-match-statistics = Statistics during the match
+opt-match-statistics-desc = A button in the game menu, and the key for statistics, show how you and your allies have done so far.
+opt-match-statistics-more = There are tables, and curves with the numbers of any moment. Whoever watches sees everybody. Where “Statistics of the others” shows nobody, only your own numbers are there. The curve of the goods made tells its numbers under the pointer.
 opt-quick-orders = Quick roads and flags
 opt-quick-orders-desc = The right mouse button, a controller's second button or a held finger begins a road at your flag and sets a flag elsewhere, without a window.
 opt-road-preview = Road preview
@@ -1399,6 +1416,11 @@ opt-ask-never = Never
 opt-more-keys = More keys
 opt-more-keys-desc = Keys the original does not have: choose all soldiers, back to the last place, from one building to the next of its kind and others.
 opt-more-keys-more = You can change all of them under “Controls”.
+opt-order-ring = Ring of orders
+opt-order-ring-desc = Hold a finger, or the controller's button for orders, while units are selected: a ring with the other orders opens.
+opt-order-ring-more = These are: then go there, go there without fighting, hold this place, patrol, and only the wounded. Letting go in the middle sends them there as usual.
+opt-order-routes = Show the ways of units
+opt-order-routes-desc = While units are selected, dots on the ground show where they are going: every place on the way, and both ends of a patrol.
 opt-workshop-reasons = How well a workshop works
 opt-workshop-reasons-desc = The window of every workshop says in a few words how well it works ("Efficiency: 60 %") and why nobody works there: what is missing, that the store is full, that nobody is there to work …
 opt-workshop-reasons-more = The number says how many of the last rounds of work brought something. Point at the line for the details. Mines keep the number of the original.
@@ -1547,6 +1569,15 @@ keys-taken = { $count } keys taken over.
 keys-left = { $count } functions of that file do not exist here.
 keys-unreadable = The file with the keys cannot be read.
 
+# The ring of orders around a place, for a finger or a controller
+ring-go = Go there
+ring-then = Then go there
+ring-march = Go there without fighting
+ring-walk = Go there without working
+ring-halt = Hold this place
+ring-wounded = Only the wounded
+ring-patrol = Patrol
+ring-work = Work there
 # Short names on the pictures of the building menu. A | is where a word may be divided.
 short-wood = Wood|cutter
 short-forr = Forester

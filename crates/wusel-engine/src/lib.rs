@@ -1477,6 +1477,7 @@ impl App {
         }
         let k = if r.scene.is_some() { r.scale as f64 } else { 1.0 };
         r.pad.set_pos(r.cursor.0 * k, r.cursor.1 * k);
+        r.pad.ringing = vec![r.scene.as_ref().is_some_and(|s| s.rings_with_pad())];
         if r.scene.is_some() {
             hands::keys(r);
         }
@@ -1520,6 +1521,11 @@ impl App {
                     self.window_event(el, id, ev);
                     self.from_pad = false;
                 }
+                pad::Action::Stick(x, y) => {
+                    if let Some(sc) = r.scene.as_mut() {
+                        sc.point_ring(x, y);
+                    }
+                }
                 pad::Action::Hand(button, down, mods) => {
                     self.pad_mods = mods;
                     self.from_pad = true;
@@ -1561,6 +1567,8 @@ impl App {
         let Some(r) = self.run.as_mut() else { return };
         let sizes: Vec<(u32, u32)> = r.layout().views.iter().map(|q| (q[2], q[3])).collect();
         let others = r.beside.as_ref().map_or(0, |b| b.play.seats.len());
+        let scenes = r.scene.iter().chain(r.views.iter().map(|v| &v.scene));
+        r.pad.ringing = scenes.map(|s| s.rings_with_pad()).collect();
         hands::keys(r);
         let known = std::mem::take(&mut r.known);
         let actions = known.keys().map_or_else(Vec::new, |keys| r.pad.poll_split(&sizes, others, keys));
@@ -1587,6 +1595,15 @@ impl App {
                     self.from_pad = true;
                     self.view_event(el, slot, ev, true);
                     self.from_pad = false;
+                }
+                pad::Action::Stick(x, y) => {
+                    let scene = match slot {
+                        0 => r.scene.as_mut(),
+                        _ => r.views.get_mut(slot - 1).map(|v| &mut v.scene),
+                    };
+                    if let Some(sc) = scene {
+                        sc.point_ring(x, y);
+                    }
                 }
                 pad::Action::Hand(button, down, mods) => {
                     self.pad_mods = mods;
@@ -1736,7 +1753,7 @@ fn on_buttons(r: &mut Running, t: &winit::event::Touch) -> Vec<winit::event::Tou
     let starts = t.phase == winit::event::TouchPhase::Started;
     let (x, y) = (t.location.x, t.location.y);
     let (mut on, mut drawn) = (None, None);
-    for (sc, rect) in r.scene.iter_mut().chain(r.views.iter_mut().map(|v| &mut v.scene)).zip(rects) {
+    for (n, (sc, rect)) in r.scene.iter_mut().chain(r.views.iter_mut().map(|v| &mut v.scene)).zip(rects).enumerate() {
         let [left, top, w, h] = rect.map(f64::from);
         let here = x >= left && x < left + w && y >= top && y < top + h;
         if starts && here {
@@ -1748,6 +1765,10 @@ fn on_buttons(r: &mut Running, t: &winit::event::Touch) -> Vec<winit::event::Tou
             let mut own = *t;
             own.location = ((x - left) / k, (y - top) / k).into();
             on = sc.press_button(&own);
+            if starts {
+                // (the ring of orders is that of the first view, as everything a finger does without a view of its own)
+                r.touch.ring = n == 0 && on.is_none() && sc.may_ring(own.location.x as f32, own.location.y as f32);
+            }
             if on.is_none() && drawn.is_none() {
                 let back = |t: winit::event::Touch| {
                     let location = (t.location.x * k + left, t.location.y * k + top).into();
@@ -2251,6 +2272,12 @@ impl ApplicationHandler for App {
             WindowEvent::MouseInput { state, button, .. } => {
                 // (a finger and a controller say themselves what they mean)
                 let fixed = (self.from_pad || self.of_finger).then_some(self.pad_mods);
+                let down = state == ElementState::Pressed;
+                // (a chord of the controller says already which order it is)
+                let opens = self.from_pad && self.pad_mods == Mods::default();
+                if fixed.is_some() && button == MouseButton::Right && hands::ring(r, down, opens) {
+                    return r.window.request_redraw();
+                }
                 hands::mouse(r, el, state, button, fixed);
             }
             WindowEvent::ModifiersChanged(m) => {
@@ -2318,6 +2345,7 @@ impl ApplicationHandler for App {
                 if !r.is_split() {
                     r.enlarge();
                 }
+                turn_rings(r);
                 let rects = r.layout().views;
                 let scenes = r.scene.iter_mut().chain(r.views.iter_mut().map(|v| &mut v.scene));
                 split::stretch(scenes, &rects);
@@ -2335,6 +2363,21 @@ impl ApplicationHandler for App {
             }
             _ => {}
         }
+    }
+}
+
+/// The ring of orders of everybody here, before a picture.
+fn turn_rings(r: &mut Running) {
+    let [left, top, w, h] = r.layout().views[0];
+    let (k, whole, size) = (f64::from(panel_size::scale_of((w, h))), f64::from(r.scale), r.view_size());
+    let here = |x: f64, y: f64| (((x - f64::from(left)) / k) as f32, ((y - f64::from(top)) / k) as f32);
+    let finger = r.touch.ringing().map(|(x, y)| here(x, y));
+    let now = here(r.cursor.0 * whole, r.cursor.1 * whole);
+    if let Some(sc) = r.scene.as_mut() {
+        sc.turn_ring(finger, now, size);
+    }
+    for v in &mut r.views {
+        v.scene.turn_ring(None, (0.0, 0.0), size);
     }
 }
 
@@ -3149,6 +3192,28 @@ fn run_all() -> Result<()> {
                         scene.ui_frame();
                         continue;
                     }
+                    let place = |s: &str| {
+                        let (x, y) = s.split_once(',').unwrap_or(("0", "0"));
+                        (x.trim().parse().unwrap_or(0.0f32), y.trim().parse().unwrap_or(0.0f32))
+                    };
+                    if let Some(at) = item.strip_prefix('r') {
+                        // "r[s|c|a]X,Y": an order there, with Shift, Ctrl or Alt
+                        let has = |c| at.starts_with(c);
+                        let keys = keys::Keys::new(keys::Rules::now(true), &home::controls::read());
+                        let held = keys.would_mean(keys::Hand::Order, keys::held(has('s'), has('c'), has('a')));
+                        let (x, y) = place(at.trim_start_matches(['s', 'c', 'a']));
+                        scene.right_click(x, y, args.size, held);
+                        scene.run_ticks(1);
+                        scene.ui_frame();
+                        continue;
+                    }
+                    if let Some((from, to)) = item.strip_prefix('o').and_then(|o| o.split_once('>')) {
+                        // "oX,Y>X,Y": a finger held there and moved to the other place
+                        for _ in 0..2 {
+                            scene.turn_ring(Some(place(from)), place(to), args.size);
+                        }
+                        continue;
+                    }
                     if let Some((x, y)) = item.strip_prefix('h').and_then(|at| at.split_once(',')) {
                         // "hX,Y": the pointer rests there
                         let (x, y) = (x.parse().unwrap_or(0.0), y.parse().unwrap_or(0.0));
@@ -3172,11 +3237,7 @@ fn run_all() -> Result<()> {
                         }
                         continue;
                     }
-                    let (x, y) = item.split_once(',').unwrap_or(("0", "0"));
-                    let (x, y) = (
-                        x.trim().parse().unwrap_or(0.0),
-                        y.trim().parse().unwrap_or(0.0),
-                    );
+                    let (x, y) = place(item);
                     let ev = scene.ui.click(x, y);
                     debug_ui_event(&mut scene, ev);
                     let ev = scene.ui.mouse_up(x, y);

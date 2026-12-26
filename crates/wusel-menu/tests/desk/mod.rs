@@ -327,8 +327,12 @@ impl Desk {
 
     /// Something people do to a control: what the toolkit would report.
     pub fn say(&mut self, name: &str, what: What) {
-        let page = self.ui.focused(0).map_or(self.ui.page(), |_| self.ui.page());
-        self.menu.event(&mut self.ui, &Event { seat: 0, page, id: name.into(), index: 0, what });
+        self.say_on(self.ui.page(), name, what);
+    }
+
+    /// The same on a sheet over the page.
+    pub fn say_on(&mut self, page: impl Into<Id>, name: &str, what: What) {
+        self.menu.event(&mut self.ui, &Event { seat: 0, page: page.into(), id: name.into(), index: 0, what });
         self.client.serve(&mut self.menu, &mut self.ui);
         self.wait(0.2);
     }

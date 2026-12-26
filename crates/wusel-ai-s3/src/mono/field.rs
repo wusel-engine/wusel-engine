@@ -229,7 +229,7 @@ impl<'a> Field<'a> {
 
     /// Of a new soldier of a kind abroad.
     pub fn new_soldier(&self, kind: MovableKind) -> i64 {
-        self.might(kind, self.s.v.numbers().health(self.s.v.people(), kind), self.own[0])
+        self.might(kind, self.s.v.state().full_health(self.s.v.me(), kind), self.own[0])
     }
 
     pub fn sum(&self, members: &[&Movable], p: Pos) -> i64 {
@@ -254,7 +254,7 @@ impl<'a> Field<'a> {
         for place in v.numbers().garrison(b.people, b.kind) {
             let arm = if place.class == SoldierClass::Bowman { Arm::Bowman } else { Arm::Swordsman };
             let kind = MovableKind::soldier(arm, 0);
-            add(kind, self.might(kind, v.numbers().health(b.people, kind), self.morale(b.player, b.door())));
+            add(kind, self.might(kind, v.state().full_health(b.player, kind), self.morale(b.player, b.door())));
         }
         fort
     }

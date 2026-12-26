@@ -116,6 +116,17 @@ flow-stat-goods = 生产的货物
 flow-stat-gold = 黄金
 flow-stat-beaten = 击败
 flow-stat-all = 数据
+flow-stat-share = 领土占比
+flow-stat-rate = 每分钟货物
+flow-stat-people = 职业
+flow-stat-arms = 兵种
+flow-stat-carriers = 搬运工
+flow-stat-workers = 工人
+flow-stat-specialists = 专业人员
+flow-stat-priests = 祭司
+flow-stat-swordsmen = 剑士
+flow-stat-archers = 弓箭手
+flow-stat-other-soldiers = 其他士兵
 
 ## 游戏内面板（ui/）
 
@@ -666,6 +677,9 @@ opt-pace-roots = Return to the Roots
 opt-more-tribes = 更多部族
 opt-more-tribes-desc = 《工人物语4》的部族可以在《工人物语3》中选择，3代的部族也可以在4代中选择，真人和电脑玩家均可。
 opt-more-tribes-more = 他们遵循所在游戏的规则，但拥有自己的数值、饮品、特殊战士、战争机器和法术。在原版中，每个游戏只有自己的部族。
+opt-handicap = 让子
+opt-handicap-desc = 对局开始前，房主可以给每名玩家（真人或电脑）一份优势或负担。它显示在名字旁边，所有人都能看到。
+opt-handicap-more = 它涉及士兵的战力和生命，以及每屋居民数；“硬核”一步设定这三项。适用于自由对局和联机对局。没有让子的玩家不受任何影响。
 opt-open-map = 地图全开
 opt-open-map-desc = 所有人从一开始就能看到整张地图以及上面发生的一切。在原版中，你只能看到自己人探索过的地方。
 opt-peaceful = 和平游戏
@@ -1221,6 +1235,9 @@ opt-zoom-to-pointer-desc = 滚动鼠标滚轮时，以指针所指的地方为�
 opt-window-comfort = 更方便的窗口
 opt-window-comfort-desc = 窗口可以固定并互相吸附，滑块会显示数值。按钮和列表可在房屋之间跳转。
 opt-window-comfort-more = 窗口可以固定并互相吸附，滑块跟随指针并显示数值，房屋显示库存数量，有按钮跳到下一座同类房屋，点击房屋列表可在地图上显示一座。 在《工人物语3》中：货物名称、时钟、旧消息、对局中存档和读档，并可连续放置建筑。
+opt-match-statistics = 对局中的统计
+opt-match-statistics-desc = 游戏菜单中的按钮和统计键会显示你和盟友至今的情况。
+opt-match-statistics-more = 其中有表格，以及带有任意时刻数值的曲线。观战者可以看到所有玩家。如果“其他玩家的统计”不显示任何人，那里只有你自己的数值。货物产量曲线会在指针下显示数值。
 opt-quick-orders = 快速道路和旗帜
 opt-quick-orders-desc = 鼠标右键、手柄第二按钮或长按，在你的旗帜处开始修路，在其他地方插旗，不打开窗口。
 opt-road-preview = 道路预览
@@ -1398,6 +1415,11 @@ opt-ask-never = 从不
 opt-more-keys = 更多按键
 opt-more-keys-desc = 原版没有的按键：选择所有士兵、回到上一个地点、从一座建筑跳到下一座同类建筑等。
 opt-more-keys-more = 全部都可以在“操作”中更改。
+opt-order-ring = 命令圆环
+opt-order-ring-desc = 选中单位时按住手指或手柄的命令按钮：会打开一个列出其他命令的圆环。
+opt-order-ring-more = 这些命令是：然后去那里、去那里而不战斗、坚守此地、巡逻、只选受伤者。在中间松开则照常派他们过去。
+opt-order-routes = 显示单位的路线
+opt-order-routes-desc = 选中单位时，地面上的点显示他们要去哪里：路上的每个地点和巡逻的两端。
 opt-workshop-reasons = 作坊的工作效率
 opt-workshop-reasons-desc = 每个作坊的窗口都会简短说明工作得怎么样（“效率：60%”），以及为什么没有人干活：缺少什么、仓位已满、没有工人……
 opt-workshop-reasons-more = 数字表示最近几次工作中有多少次有收获。把指针移到这一行可看到详情。矿井保留原版的数字。
@@ -1546,6 +1568,15 @@ keys-taken = 已采用 { $count } 个按键。
 keys-left = 该文件中有 { $count } 项功能在这里不存在。
 keys-unreadable = 无法读取按键文件。
 
+# The ring of orders around a place, for a finger or a controller
+ring-go = 去那里
+ring-then = 然后去那里
+ring-march = 去那里而不战斗
+ring-walk = 去那里而不工作
+ring-halt = 坚守此地
+ring-wounded = 只选受伤者
+ring-patrol = 巡逻
+ring-work = 在那里工作
 # Short names on the pictures of the building menu. A | is where a word may be divided.
 short-wood = 伐木工
 short-forr = 护林员

@@ -117,6 +117,17 @@ flow-stat-goods = Marchandises produites
 flow-stat-gold = Or
 flow-stat-beaten = Vaincus
 flow-stat-all = Chiffres
+flow-stat-share = Part du territoire
+flow-stat-rate = Marchandises par minute
+flow-stat-people = Métiers
+flow-stat-arms = Types de soldats
+flow-stat-carriers = Porteurs
+flow-stat-workers = Ouvriers
+flow-stat-specialists = Spécialistes
+flow-stat-priests = Prêtres
+flow-stat-swordsmen = Épéistes
+flow-stat-archers = Archers
+flow-stat-other-soldiers = Autres soldats
 
 ## In-game panels (ui/)
 
@@ -668,6 +679,9 @@ opt-pace-roots = Return to the Roots
 opt-more-tribes = Plus de peuples
 opt-more-tribes-desc = Les peuples de The Settlers IV peuvent être choisis dans The Settlers III, et ceux du III dans le IV, par les joueurs et pour l'ordinateur.
 opt-more-tribes-more = Ils suivent les règles du jeu qui les accueille, mais gardent leurs propres valeurs, leur boisson, leur guerrier spécial, leur machine de guerre et leurs sorts. Dans les originaux, chaque jeu n'a que ses propres peuples.
+opt-handicap = Handicap
+opt-handicap-desc = Avant la partie, l'hôte peut donner à chaque joueur, humain ou ordinateur, un avantage ou un fardeau. C'est indiqué à côté du nom, tout le monde le voit.
+opt-handicap-more = Il s'agit de la force et de la santé des soldats et du nombre de colons par maison ; « Hardcore » règle les trois en une seule étape. Cela vaut en partie libre et en ligne. Rien ne change pour ceux qui n'en ont pas.
 opt-open-map = Carte dévoilée
 opt-open-map-desc = Tout le monde voit dès le début la carte entière et tout ce qui s'y passe. Dans l'original, vous ne voyez que ce que vos gens ont exploré.
 opt-peaceful = Partie pacifique
@@ -1223,6 +1237,9 @@ opt-zoom-to-pointer-desc = La molette rapproche ce qui se trouve sous le pointeu
 opt-window-comfort = Fenêtres plus pratiques
 opt-window-comfort-desc = Les fenêtres peuvent être épinglées et s'accrochent entre elles, les curseurs montrent leur valeur. Des boutons et des listes mènent d'une maison à l'autre.
 opt-window-comfort-more = Les fenêtres peuvent être épinglées et s'accrochent entre elles, les curseurs suivent le pointeur et montrent leur valeur, les maisons montrent leurs quantités, un bouton mène à la maison suivante du même type et un clic dans la liste des maisons en montre une sur la carte. Dans The Settlers III : noms des marchandises, une horloge, anciens messages, sauvegarde et chargement pendant la partie, et des bâtiments placés l'un après l'autre.
+opt-match-statistics = Statistiques pendant la partie
+opt-match-statistics-desc = Un bouton du menu de jeu et la touche des statistiques montrent comment vous et vos alliés vous en êtes sortis jusqu'ici.
+opt-match-statistics-more = Il y a des tableaux, et des courbes avec les chiffres de chaque instant. Les spectateurs voient tout le monde. Là où les « Statistiques des autres » ne montrent personne, seuls vos propres chiffres y figurent. La courbe des marchandises produites donne ses chiffres sous le pointeur.
 opt-quick-orders = Routes et drapeaux rapides
 opt-quick-orders-desc = Le clic droit, le deuxième bouton d'une manette ou un doigt maintenu commence une route à votre drapeau et pose un drapeau ailleurs, sans fenêtre.
 opt-road-preview = Aperçu de la route
@@ -1400,6 +1417,11 @@ opt-ask-never = Jamais
 opt-more-keys = Plus de touches
 opt-more-keys-desc = Des touches que l'original n'a pas : choisir tous les soldats, retour au dernier endroit, d'un bâtiment au suivant du même type et d'autres.
 opt-more-keys-more = Tu peux toutes les changer sous « Commandes ».
+opt-order-ring = Anneau des ordres
+opt-order-ring-desc = Gardez un doigt posé, ou le bouton des ordres de la manette enfoncé, quand des unités sont sélectionnées : un anneau avec les autres ordres s'ouvre.
+opt-order-ring-more = Ce sont : puis aller là, y aller sans combattre, tenir la position, patrouiller et seulement les blessés. Relâcher au milieu les y envoie comme d'habitude.
+opt-order-routes = Montrer le chemin des unités
+opt-order-routes-desc = Tant que des unités sont sélectionnées, des points au sol montrent où elles vont : chaque lieu du chemin et les deux bouts d'une patrouille.
 opt-workshop-reasons = Rendement des ateliers
 opt-workshop-reasons-desc = La fenêtre de chaque atelier dit en quelques mots comment il travaille (« Rendement : 60 % ») et pourquoi personne n'y travaille : ce qui manque, que le stock est plein, qu'il n'y a pas d'ouvrier…
 opt-workshop-reasons-more = Le nombre dit combien des derniers essais ont rapporté quelque chose. Pointez la ligne pour les détails. Les mines gardent le nombre du jeu original.
@@ -1548,6 +1570,15 @@ keys-taken = { $count } touches reprises.
 keys-left = { $count } fonctions de ce fichier n’existent pas ici.
 keys-unreadable = Le fichier des touches est illisible.
 
+# The ring of orders around a place, for a finger or a controller
+ring-go = Aller là
+ring-then = Puis aller là
+ring-march = Y aller sans combattre
+ring-walk = Y aller sans travailler
+ring-halt = Tenir la position
+ring-wounded = Seulement les blessés
+ring-patrol = Patrouiller
+ring-work = Travailler là
 # Short names on the pictures of the building menu. A | is where a word may be divided.
 short-wood = Bûcheron
 short-forr = Forestier

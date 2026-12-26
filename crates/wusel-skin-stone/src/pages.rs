@@ -155,7 +155,7 @@ impl Mark {
 
 /// What the application says, unless there is a better one here.
 fn mark_of(i: &Item) -> Option<Mark> {
-    const OWN: [(&str, &str); 36] = [
+    const OWN: [(&str, &str); 37] = [
         ("editor", "editor"),
         ("quit", "quit"),
         ("leave", "quit"),
@@ -189,6 +189,7 @@ fn mark_of(i: &Item) -> Option<Mark> {
         ("files", "folder"),
         ("presets", "shield"),
         ("numbers", "anvil"),
+        ("balance", "anvil"),
         ("controls", "keys"),
         ("rename", "feather"),
         ("ship", "ship"),

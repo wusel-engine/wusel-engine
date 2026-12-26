@@ -220,6 +220,9 @@ impl Menu {
             Teams::Even(n) => self.tw("all-teams-n", &[("n", &n.to_string())]),
         };
         page = page.with("team", Body::Pick(self.pick("all-teams", "col-team", teams.iter().map(name).collect(), at)));
+        if let Some(pick) = self.handicap_of_all(s) {
+            page = page.with("handicap", Body::Pick(pick));
+        }
         let mut more = Vec::new();
         if free > 0 && now.is_some() {
             more.push(self.small("all-fill", "all-fill", Some(Sign::Plus)));
@@ -265,6 +268,7 @@ impl Menu {
                 self.at.free.by_hand.clear();
                 self.change(|s| s.set_strength(&new));
             }
+            (What::Choose(at), "all-handicap") => self.set_handicap_of_all(*at),
             (What::Choose(t), "all-temper") => {
                 let Some(temper) = Temper::ALL.get(*t).copied() else { return };
                 self.change(|s| s.set_temper_of_all(temper));

@@ -153,6 +153,20 @@ pub fn short(s: &str, size: f32, w: f32, lines: u16) -> String {
     Hand::Cut.short(s, size, w, lines)
 }
 
+/// A name on one line. If it is too long it ends early, but what stands in brackets behind it stays:
+/// "Anna of the… (hard, cheats)". That somebody cheats is said last there and goes last.
+pub fn short_name(s: &str, size: f32, w: f32) -> String {
+    let cut = short(s, size, w, 1);
+    let Some(at) = s.rfind(" (").filter(|_| s.ends_with(')') && cut != s) else { return cut };
+    let (name, mark) = s.split_at(at);
+    let last = mark.rfind(", ").map(|at| format!(" ({}", &mark[at + 2..]));
+    let with = |mark: &str| {
+        let room = w - wide(mark, size) * 1.06;
+        (room > size * 3.0).then(|| format!("{}{mark}", short(name, size, room, 1)))
+    };
+    with(mark).or_else(|| last.and_then(|l| with(&l))).unwrap_or(cut)
+}
+
 /// A picture that fills its place.
 pub fn full(pic: impl Into<Pic>) -> Node {
     picture(pic, 1.0, 1.0).fill()
@@ -529,13 +543,14 @@ fn few_w(names: &[Rc<str>], finger: f32) -> f32 {
 pub fn settings(all: &[Entry], w: f32, roomy: bool, finger: f32) -> (Vec<(Node, f32)>, u16) {
     let least = if all.iter().all(|e| matches!(e.value, Value::Switch(_))) { 110.0 } else { CONTROL };
     let control = all.iter().map(|e| control_w(e, finger)).fold(least, f32::max).min(w * 0.5);
+    let back = if all.iter().any(|e| e.undo.is_some()) { finger.max(56.0) + 20.0 } else { 0.0 };
     // all controls stand in line; only a few names side by side may need more than the others
     let wide_of = |e: &Entry| if let Value::Few { names, .. } = &e.value { few_w(names, finger).clamp(control, control.max(w * 0.6)) } else { control };
-    let roomy = roomy && w - 52.0 - control - 24.0 - 46.0 > 420.0;
+    let roomy = roomy && w - 52.0 - control - 24.0 - 46.0 - back > 420.0;
     let mut left = 0;
     let mut plank = |e: &Entry| {
         let control = wide_of(e);
-        let words = w - 52.0 - control - 24.0 - 46.0;
+        let words = w - 52.0 - control - 24.0 - 46.0 - back;
         let lines = |text: &str| Hand::Told.lines_of(text, 26.0, words);
         if !roomy || matches!(e.value, Value::Head) {
             left = left.max(if e.help.is_empty() { 0 } else { Hand::Told.lines_of(&e.help, 28.0, w * 0.7) });
@@ -559,14 +574,15 @@ pub fn settings(all: &[Entry], w: f32, roomy: bool, finger: f32) -> (Vec<(Node, 
         let mut names = vec![label(&e.name).lines(2)];
         names.extend((told > 0).then(|| note(&help).lines(most)));
         let mut kids = vec![column(names).gap(0.0).wide()];
-        if e.changed {
+        if e.changed && e.undo.is_none() {
             kids.push(sign(Sign::Star, 26.0).tone(Tone::Accent));
         }
         let n = if let Value::Press(_) = e.value {
             kids.push(skin::control(&e.value));
             press(e.id, row(kids))
         } else {
-            kids.push(row(vec![skin::control(&e.value).id(e.id).wide()]).align(Align::Center, Align::End).width(Len::Units(control)));
+            kids.push(row(vec![skin::control_of(e).wide()]).align(Align::Center, Align::End).width(Len::Units(control)));
+            kids.extend(skin::undo_of(e));
             Node { holds: true, ..row(kids) }
         };
         (n.plate(Plate::Row).gap(20.0).off(e.off).help(rest), high.max(finger + 20.0))
@@ -714,14 +730,20 @@ pub fn people(p: &People, w: f32) -> Node {
     // a very long name must not push the other columns out
     let rows = p.rows.iter().map(|r| {
         let mut r = r.clone();
+        // (since when another machine is known may end early: it has two lines, and brackets are long there)
+        let short_name = |s: &str| match r.who {
+            Who::House(_) => short(s, 28.0, most, 1),
+            Who::Nobody => short(s, 28.0, most, 2),
+            _ => short_name(s, 28.0, most),
+        };
         for c in &mut r.cells {
             match c {
-                Cell::Name(s) => *s = short(s, 28.0, most, 1).into(),
+                Cell::Name(s) => *s = short_name(s).into(),
                 Cell::Press { name, help, .. } if wide(name, 28.0) > most => {
                     if help.is_empty() {
                         *help = name.clone();
                     }
-                    *name = short(name, 28.0, most, 1).into();
+                    *name = short_name(name).into();
                 }
                 _ => {}
             }
@@ -760,4 +782,25 @@ pub fn door(slot: &str, b: &Body, (w, h): (f32, f32)) -> Node {
     }
     kids.push(sign(Sign::Down, 22.0));
     press(id(&format!("behind:{slot}")), row(kids).gap(10.0)).plate(Plate::Button).wide().height(Len::Units(h))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{short_name, wide};
+
+    #[test]
+    fn a_long_name_keeps_what_stands_behind_it() {
+        let all = "Queen Morgyn of the Rainy Isles (hard+, cheats)";
+        assert_eq!(short_name(all, 28.0, 2000.0), all);
+        let of = |w: f32| {
+            let s = short_name(all, 28.0, w);
+            assert!(wide(&s, 28.0) <= w * 1.02, "{s} in {w}");
+            s
+        };
+        assert!(of(480.0).ends_with("… (hard+, cheats)"), "{}", of(480.0));
+        assert!(of(280.0).ends_with("… (cheats)"), "{}", of(280.0));
+        // (no room for both: better a name than none)
+        assert!(of(150.0).starts_with("Que"), "{}", of(150.0));
+        assert!(short_name("Queen Morgyn of the Rainy Isles", 28.0, 300.0).ends_with('…'));
+    }
 }

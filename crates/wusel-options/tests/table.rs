@@ -100,6 +100,7 @@ fn shared_or_personal() {
         "houses_heal",
         "first_fog",
         "more_tribes",
+        "handicap",
         "open_map",
         "peaceful",
         // what people agree on before a match
@@ -207,6 +208,7 @@ fn shared_or_personal() {
         "smooth_pixels",
         "sharpen",
         "free_zoom",
+        "match_statistics",
         "zoom_to_pointer",
         "window_comfort",
         "quick_orders",
@@ -260,6 +262,8 @@ fn shared_or_personal() {
         "fifty_at_once",
         "ask_crush",
         "more_keys",
+        "order_ring",
+        "order_routes",
         "workshop_reasons",
         // everybody could count and multiply
         "army_ranks",

@@ -218,7 +218,7 @@ impl Game {
         let Some(e) = self.entities.get(id).filter(|e| e.alive) else { return };
         let drives = matches!(e.kind, Kind::Vehicle(_));
         let full = match &e.kind {
-            Kind::Settler(s) if self.unit(id).is_some() => self.max_hp(e.tribe, s.stype),
+            Kind::Settler(s) if self.unit(id).is_some() => self.full_hp(e.owner, e.tribe, s.stype),
             Kind::Vehicle(v) => self.vehicle_max_hp(e.tribe, v.vtype),
             _ => return,
         };

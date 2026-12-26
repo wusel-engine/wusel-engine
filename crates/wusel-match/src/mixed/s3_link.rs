@@ -535,7 +535,7 @@ impl S3Link {
     /// How many points of health the two of a pair have when they are whole, in Settlers III and
     /// in Settlers IV.
     fn full_points(pair: &SoldierPair, s3: &S3, s4: &Game) -> (i64, i64) {
-        let there = s4.entities.get(pair.s4).zip(s4.entities.settler(pair.s4)).map_or(1, |(e, s)| s4.max_hp(e.tribe, s.stype));
+        let there = s4.entities.get(pair.s4).zip(s4.entities.settler(pair.s4)).map_or(1, |(e, s)| s4.full_hp(e.owner, e.tribe, s.stype));
         (i64::from(s3.toughness(pair.s3)).max(1), i64::from(there).max(1))
     }
 

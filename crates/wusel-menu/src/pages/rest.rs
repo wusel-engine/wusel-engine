@@ -14,10 +14,10 @@ use wusel_input::action::Action;
 use wusel_match::GameId;
 use std::rc::Rc;
 use wusel_ui::{
-    node::{self, Align, Chart, Column, Curve, Id, Len, Sign, column, disc, grid, note, press, row, scroll},
+    node::{self, Align, Chart, Column, Curve, Id, Len, Sign, column, disc, grid, label, note, press, row, scroll},
     page::*,
     theme::Plate,
-    ui::{Event, Place, Ui, What},
+    ui::{Event, Grip, Place, Ui, What},
 };
 
 /// The step for a scale up to `high` with about `parts` parts: 1, 2 or 5 with zeros.
@@ -40,6 +40,50 @@ pub(super) const OWN_MENU: &str = "manner-game";
 
 /// More curves than this at once are a tangle.
 const CURVES: usize = 12;
+
+/// Seconds from the left of the curves to their right.
+fn length(c: &Course) -> u32 {
+    c.lines.iter().flat_map(|l| &l.points).map(|p| p.0).max().unwrap_or(0).max(60)
+}
+
+/// The number at a time, in a straight line between two points.
+fn value_at(points: &[(u32, u32)], time: u32) -> f32 {
+    match (points.iter().position(|p| p.0 >= time), points.last()) {
+        (Some(0), _) => points[0].1 as f32,
+        (Some(n), _) => {
+            let (a, b) = (points[n - 1], points[n]);
+            let part = (time - a.0) as f32 / (b.0 - a.0).max(1) as f32;
+            a.1 as f32 + (b.1 as f32 - a.1 as f32) * part
+        }
+        (None, last) => last.map_or(0.0, |p| p.1 as f32),
+    }
+}
+
+/// Everybody's share of the whole, one above the other. Those that are not shown are one grey
+/// area above all.
+fn stacked(c: &Course, shown: &[u8], long: u32) -> Vec<Curve> {
+    let times: Vec<u32> = c.lines.first().map_or_else(Vec::new, |l| l.points.iter().map(|p| p.0).collect());
+    let of = |l: &Line, n: usize| l.points.get(n).map_or(0, |p| u64::from(p.1));
+    let whole: Vec<u64> = (0..times.len()).map(|n| c.lines.iter().map(|l| of(l, n)).sum()).collect();
+    let mut below = vec![0u64; times.len()];
+    let mut curves = Vec::new();
+    let mut add = |lines: Vec<&Line>, color, text: String| {
+        for (n, b) in below.iter_mut().enumerate() {
+            *b += lines.iter().map(|l| of(l, n)).sum::<u64>();
+        }
+        let point = |n: usize| (times[n] as f32 / long as f32, below[n] as f32 / whole[n].max(1) as f32);
+        curves.push(Curve { color, text: text.into(), points: (0..times.len()).map(point).collect() });
+    };
+    let (own, others): (Vec<&Line>, Vec<&Line>) = c.lines.iter().partition(|l| shown.contains(&l.who.0));
+    own.into_iter().for_each(|l| add(vec![l], color(l.who.2), l.who.0.to_string()));
+    if !others.is_empty() {
+        add(others, OTHERS, "…".into());
+    }
+    curves
+}
+
+/// Of everybody together who has no colour in a picture.
+const OTHERS: [u8; 4] = [128, 128, 128, 255];
 
 impl Menu {
     pub(crate) fn honours(&self) -> Page {
@@ -330,7 +374,7 @@ impl Menu {
             };
             p = p.with("people", Body::People(People { id: self.id("scores"), columns, rows: t.rows.iter().map(row).collect() }));
         }
-        if let Some(c) = at.checked_sub(r.tables.len()).and_then(|n| r.courses.get(n)) {
+        if let Some(c) = self.course() {
             p = p.with("people", self.curves(c));
         }
         if all > 1 {
@@ -353,6 +397,13 @@ impl Menu {
         }
         let first = act.first().map_or(Id::NONE, |i| i.id);
         p.with("act", Body::Items(Items::new("result-act", act))).first(first).hint(Action::Confirm, &self.t("hint-choose"))
+    }
+
+    /// The curves on the page now, if it shows any.
+    fn course(&self) -> Option<&Course> {
+        let r = self.world.result.as_ref()?;
+        let at = self.at.table.min((r.tables.len() + r.courses.len()).saturating_sub(1));
+        r.courses.get(at.checked_sub(r.tables.len())?)
     }
 
     /// Over a match that has ended for the people here: nobody is sent away from it.
@@ -396,14 +447,15 @@ impl Menu {
         all.into_iter().map(|a| a.1).collect()
     }
 
-    /// The curves, and below who is who.
+    /// The curves, and below who is who and how much they have at the time somebody points at.
     fn curves(&self, c: &Course) -> Body {
         let shown = self.curves_shown(c);
         let many = c.lines.len() > CURVES;
-        let points = || c.lines.iter().flat_map(|l| &l.points);
-        let (long, high) = (points().map(|p| p.0).max().unwrap_or(0).max(60), points().map(|p| p.1).max().unwrap_or(0).max(4));
+        let long = length(c);
+        let shown_lines = || c.lines.iter().filter(|l| shown.contains(&l.who.0));
+        let high = if c.shares { 100 } else { c.lines.iter().flat_map(|l| &l.points).map(|p| p.1).max().unwrap_or(0).max(4) };
         // even numbers with room above the highest curve
-        let step = round_step(high, 4);
+        let step = if c.shares { 25 } else { round_step(high, 4) };
         let top = high.div_ceil(step) * step;
         const TIMES: [u32; 10] = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
         let time = TIMES.into_iter().find(|t| long / 60 / t <= 6).unwrap_or(long / 360);
@@ -411,22 +463,41 @@ impl Menu {
             true => self.tw("axis-minutes", &[("n", &minutes.to_string())]),
             false => self.tw("axis-hours", &[("n", &format!("{}:{:02}", minutes / 60, minutes % 60))]),
         };
+        let unit = |n: u32| if c.shares { format!("{n} %") } else { n.to_string() };
         let place = |p: &(u32, u32)| (p.0 as f32 / long as f32, p.1 as f32 / top as f32);
-        let chart = Chart {
-            curves: c.lines.iter().rev().filter(|l| shown.contains(&l.who.0)).map(|l| Curve { color: color(l.who.2), text: l.who.0.to_string().into(), points: l.points.iter().map(place).collect() }).collect(),
-            up: (0..=top / step).map(|n| ((n * step) as f32 / top as f32, (n * step).to_string().into())).collect(),
-            along: (0..=long / 60 / time).map(|n| ((n * time * 60) as f32 / long as f32, when(n * time).into())).collect(),
+        let curves = if c.shares {
+            stacked(c, &shown, long)
+        } else {
+            shown_lines().rev().map(|l| Curve { color: color(l.who.2), text: l.who.0.to_string().into(), points: l.points.iter().map(place).collect() }).collect()
         };
-        let who: Vec<(Id, (u8, String, u8))> = c.lines.iter().map(|l| (self.id(&format!("curve:{}", l.who.0)), l.who.clone())).collect();
+        let moment = self.at.moment.map(|t| t.min(long));
+        let chart = Chart {
+            curves,
+            up: (0..=top / step).map(|n| ((n * step) as f32 / top as f32, unit(n * step).into())).collect(),
+            along: (0..=long / 60 / time).map(|n| ((n * time * 60) as f32 / long as f32, when(n * time).into())).collect(),
+            filled: c.shares,
+            mark: moment.map(|t| t as f32 / long as f32),
+            pointed: true,
+        };
+        let at = moment.unwrap_or(long);
+        let all: f32 = c.lines.iter().map(|l| value_at(&l.points, at)).sum();
+        let value = |l: &Line| match (value_at(&l.points, at), c.shares) {
+            (v, false) => format!("{v:.0}"),
+            (v, true) => format!("{:.0} %", 100.0 * v / all.max(1.0)),
+        };
+        let who: Vec<(Id, (u8, String, u8), String)> = c.lines.iter().map(|l| (self.id(&format!("curve:{}", l.who.0)), l.who.clone(), value(l))).collect();
         let help = self.t("curves-help");
+        let time = self.tw("curves-at", &[("time", &clock(at.into()))]);
+        let id = self.id("chart");
         Body::Own(Rc::new(move |_| {
-            let one = |(id, (number, name, colour)): &(Id, (u8, String, u8))| {
-                let node = row(vec![disc(color(*colour), usize::from(*number)).width(Len::Units(30.0)).height(Len::Units(30.0)), note(name).lines(1)]).gap(8.0).align(Align::Start, Align::Center);
+            let one = |(id, (number, name, colour), value): &(Id, (u8, String, u8), String)| {
+                let words = row(vec![note(name).lines(1), label(value).lines(1)]).gap(8.0).align(Align::Center, Align::Start);
+                let node = row(vec![disc(color(*colour), usize::from(*number)).width(Len::Units(30.0)).height(Len::Units(30.0)), words]).gap(8.0).align(Align::Center, Align::Start);
                 if many { press(*id, node.pad(6.0, 4.0)).plate(Plate::Tab).chosen(shown.contains(number)).help(&help) } else { node }
             };
-            let names = grid(150.0, 6, who.iter().map(one).collect()).gap(if many { 4.0 } else { 10.0 }).wide();
+            let names = grid(190.0, 6, who.iter().map(one).collect()).gap(if many { 4.0 } else { 10.0 }).wide();
             let names = if many { scroll(node::id("curve-names"), names).height(Len::Units(150.0)) } else { names };
-            column(vec![node::chart(chart.clone()).fill(), names]).gap(14.0).fill()
+            column(vec![node::chart(chart.clone()).id(id).fill(), note(&time).lines(1), names]).gap(12.0).fill()
         }))
     }
 
@@ -436,11 +507,15 @@ impl Menu {
             return self.turn_option(ui, key, &e.what);
         }
         if let (What::Press, Some(n)) = (&e.what, name.strip_prefix("curve:").and_then(|n| n.parse::<u8>().ok())) {
-            let r = self.world.result.as_ref();
-            let course = r.and_then(|r| r.courses.get(self.at.table.checked_sub(r.tables.len())?));
-            if let Some(mut shown) = course.map(|c| self.curves_shown(c)) {
+            if let Some(mut shown) = self.course().map(|c| self.curves_shown(c)) {
                 if shown.contains(&n) { shown.retain(|x| *x != n) } else { shown.push(n) }
                 self.at.curves = Some(shown);
+            }
+            return;
+        }
+        if let (What::Point { at, grip }, "chart") = (&e.what, name) {
+            if *grip != Grip::Cancel {
+                self.at.moment = self.course().map(|c| (at.0.clamp(0.0, 1.0) * length(c) as f32) as u32);
             }
             return;
         }

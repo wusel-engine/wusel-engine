@@ -223,7 +223,8 @@ fn moved(goods: &[Good], good: Good, to: Good, behind: bool) -> Vec<Good> {
 pub fn output(cx: &Ctx) -> Sheet {
     let mut s = Sheet::new(cx.t(337));
     let chosen = cx.state.good(Page::Output);
-    let chart = chosen.map(|good| Item::new(rect(0, 0, 133, 121), Kind::Chart { values: cx.game.produced(good) }));
+    let numbers = if cx.options.statistics { cx.word(Word::MadeBefore) } else { "" };
+    let chart = chosen.map(|good| Item::new(rect(0, 0, 133, 121), Kind::Chart { values: cx.game.produced(good) }).tip(numbers));
     s.group(13, 21, 133, 121).items.extend(chart);
     let g = s.group(7, 143, 144, 144);
     for (i, good) in GOODS.into_iter().enumerate() {

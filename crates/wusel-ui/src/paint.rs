@@ -44,6 +44,8 @@ pub struct Typed {
     pub caret: usize,
     /// With the keyboard on the screen.
     pub board: bool,
+    /// The next letter takes the place of all.
+    pub marked: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -100,6 +102,8 @@ pub struct Painter<'a> {
     pub typed: Vec<Typed>,
     /// Who points at which plot without a pointer, where, and whether they hold something.
     pub crosses: Vec<(usize, Id, (f32, f32), bool)>,
+    /// Where the charts lie that people point at, from the corner of their place.
+    pub faces: Vec<(Id, Rect)>,
     /// More than one person: everybody has their colour.
     pub several: bool,
     /// Whose button pictures are shown.
@@ -175,6 +179,7 @@ impl<'a> Painter<'a> {
             held: Vec::new(),
             typed: Vec::new(),
             crosses: Vec::new(),
+            faces: Vec::new(),
             several: false,
             hint_seat: 0,
             now,
@@ -879,7 +884,9 @@ impl<'a> Painter<'a> {
             }
             Kind::Chart(c) => {
                 let c = c.clone();
-                self.chart(&c, inner, ink);
+                if let Some(area) = self.chart(&c, inner, ink).filter(|_| c.pointed) {
+                    self.faces.push((it.node.id, area.shift(-inner.x, -inner.y)));
+                }
             }
             Kind::Plot(p) => {
                 let (p, at) = (p.clone(), parts::plot(it).shift(dx, dy));
@@ -903,8 +910,7 @@ impl<'a> Painter<'a> {
             Kind::Slider { v, from, to, step, unit } => {
                 let part = parts::share_of(*v, *from, *to);
                 let track = parts::track(it, m).shift(dx, dy);
-                let digits = if step.fract() == 0.0 { 0 } else { 1 };
-                let text = format!("{v:.digits$}{unit}");
+                let text = format!("{}{unit}", crate::ui::digits(*v, *step, it.node.fine));
                 let text: Rc<str> = if self.fonts.comma { text.replace('.', ",") } else { text }.into();
                 let numbered = !unit.is_empty();
                 let x = track.x + track.w * part;
@@ -914,8 +920,19 @@ impl<'a> Painter<'a> {
                 self.marks(&marks, track, (*from, *to));
                 self.plate(Rect::new(x - w / 2.0, track.center().1 - h / 2.0, w, h).snapped(), Plate::Knob, 0.0, false, false);
                 if numbered {
-                    let w = m.px(104.0);
-                    self.words(&text, Role::Table, Rect::new(inner.right() - w, inner.y, w, inner.h), 1.0, ink.ink, 1);
+                    let (w, edge) = (m.px(104.0), m.px(crate::parts::NUMBER - 104.0));
+                    let at = Rect::new(inner.right() - w, inner.y, w, inner.h);
+                    let id = it.node.id;
+                    if let Some(x) = self.typed.iter().find(|x| x.id == id).cloned() {
+                        return self.number(&x, Rect::new(at.x - edge, at.y, at.w + edge, at.h));
+                    }
+                    // (it looks like what can be written in as soon as somebody is there)
+                    let mut color = ink.ink;
+                    let field = it.node.fine > 0.0 && focus > 0.5 && !it.off;
+                    if field {
+                        color = self.plate(Rect::new(at.x - edge, at.y, at.w + edge, at.h), Plate::Field, 0.0, false, false).ink;
+                    }
+                    self.words(&text, Role::Table, if field { Rect { w: at.w - edge, ..at } } else { at }, 1.0, color, 1);
                 }
             }
             Kind::Choice { .. } => self.choice(t, i, dx, dy, ink),
@@ -1056,7 +1073,8 @@ impl<'a> Painter<'a> {
         self.show(text, &l, at, 0.5, on, Role::Label, None);
     }
 
-    fn chart(&mut self, c: &Chart, at: Rect, ink: Ink) {
+    /// Says where the curves are, if there is room for them.
+    fn chart(&mut self, c: &Chart, at: Rect, ink: Ink) -> Option<Rect> {
         let m = self.m;
         let s = &m.styles[Role::Note as usize];
         let number = &m.styles[Role::Label as usize];
@@ -1071,7 +1089,7 @@ impl<'a> Painter<'a> {
         let columns = (c.curves.len() as f32 / (high / step).floor().max(1.0)).ceil().clamp(1.0, 4.0);
         let area = Rect::new(left, top, at.right() - step * columns - d * 0.4 - left, high);
         if area.w < d || area.h < d {
-            return;
+            return None;
         }
         let place = |(x, y): (f32, f32)| (area.x + x * area.w, area.bottom() - y * area.h);
         let thin = m.px(1.0).round().max(1.0);
@@ -1097,7 +1115,25 @@ impl<'a> Painter<'a> {
             }
         }
         let line = m.px(3.5).max(2.0);
-        for c in &c.curves {
+        if c.filled {
+            // (stripes from top to bottom: few of them, however many points there are)
+            let wide = (area.w / 400.0).max(1.0).ceil();
+            let mut from = area.x;
+            while from < area.right() {
+                let w = wide.min(area.right() - from);
+                let x = (from + w / 2.0 - area.x) / area.w;
+                let mut low = area.bottom();
+                for s in &c.curves {
+                    let high = place((x, s.height(x))).1.round().min(low);
+                    if low > high {
+                        self.out.fill(Rect::new(from, high, w, low - high), 0.0, s.color);
+                    }
+                    low = high;
+                }
+                from += w;
+            }
+        }
+        for c in c.curves.iter().filter(|_| !c.filled) {
             // a rim here as well
             for (width, color) in [(line + m.px(2.0).max(1.5), mixed(ink_on(c.color), c.color, 0.3)), (line, c.color)] {
                 let first = c.points.first().map(|p| [*p, *p]);
@@ -1105,7 +1141,25 @@ impl<'a> Painter<'a> {
                 first.into_iter().chain(pairs).for_each(|[a, b]| self.out.line(place(a), place(b), width, color));
             }
         }
-        let mut ends: Vec<(f32, &Curve)> = c.curves.iter().filter_map(|c| Some((place(*c.points.last()?).1, c))).collect();
+        if let Some(x) = c.mark {
+            let x = x.clamp(0.0, 1.0);
+            let across = place((x, 0.0)).0.round();
+            let thick = m.px(2.0).max(1.0).round();
+            self.out.fill(Rect::new(across - thick, area.y, thick * 3.0, area.h), 0.0, [0, 0, 0, 120]);
+            self.out.fill(Rect::new(across, area.y, thick, area.h), 0.0, WHITE);
+            for s in c.curves.iter().filter(|s| !c.filled && s.points.first().is_some_and(|p| p.0 <= x)) {
+                let (y, d) = (place((x, s.height(x))).1, m.px(12.0).max(6.0));
+                let dot = Rect::new(across + thick / 2.0 - d / 2.0, y - d / 2.0, d, d);
+                self.out.fill(dot.grow(m.px(2.0).max(1.0)), d, WHITE);
+                self.out.fill(dot, d, s.color);
+            }
+        }
+        let end = |n: usize| {
+            let high = c.curves[n].points.last()?.1;
+            let low = if c.filled { n.checked_sub(1).and_then(|n| c.curves[n].points.last()).map_or(0.0, |p| p.1) } else { high };
+            Some((place((1.0, (high + low) / 2.0)).1, &c.curves[n]))
+        };
+        let mut ends: Vec<(f32, &Curve)> = (0..c.curves.len()).filter_map(end).collect();
         ends.sort_by(|a, b| a.0.total_cmp(&b.0));
         let apart = (step / columns).min(area.h / ends.len().saturating_sub(1).max(1) as f32);
         let mut least = f32::NEG_INFINITY;
@@ -1120,6 +1174,7 @@ impl<'a> Painter<'a> {
             let x = area.right() + d * 0.4 + (i % columns as usize) as f32 * step;
             self.disc(Rect::new(x, y - d / 2.0, d, d).snapped(), c.color, &c.text, ink.note);
         }
+        Some(area)
     }
 
     /// A picture with fields, discs and the crosses of people without a pointer.
@@ -1546,6 +1601,19 @@ impl<'a> Painter<'a> {
             at.w = (r.x - at.x).max(0.0);
         }
         self.typing_in(&shown(&x.text), x.caret, at, l.ink);
+    }
+
+    /// A number while somebody types it.
+    fn number(&mut self, x: &Typed, r: Rect) {
+        let (m, r) = (self.m, r.anchor(r.w, r.h.min(self.m.px(56.0)), 0.5, 0.5));
+        let l = self.plate(r, Plate::Field, 0.0, false, false);
+        let at = r.inset(Sides::of(m.px(10.0), 0.0));
+        if x.marked {
+            let w = self.fonts.width(&x.text, false, &m.styles[Role::Body as usize]);
+            let mark = Rect { w: (w + m.px(4.0)).min(at.w), ..at.anchor(at.w, m.px(36.0), 0.0, 0.5) };
+            self.out.fill(mark, m.px(4.0), faded(self.th.accent, 0.5));
+        }
+        self.typing_in(&x.text, x.caret, at, l.ink);
     }
 
     /// As much of a text as there is room for, and "…".

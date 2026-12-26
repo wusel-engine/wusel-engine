@@ -59,6 +59,7 @@ use wusel_game::ai::steer::dial;
 use wusel_game::game::{Command as S4Command, Game, MS_PER_TICK};
 use wusel_formats_s2::terrain::Landscape;
 use wusel_game::rules::Rules;
+pub use wusel_players::Handicap;
 use wusel_s2::{State as S2, commands::Command as S2Command, notes::Note as S2Note};
 use wusel_formats_wl::model::Data as WlData;
 use wusel_wl::diary::Diary;
@@ -637,6 +638,32 @@ impl Match {
         self.guises = guises;
     }
 
+    /// An advantage or a burden for a player, before the match begins. With tribes of several games
+    /// on one map their rules all know it: each shows the soldiers of the others.
+    pub fn set_handicap(&mut self, player: u8, handicap: Handicap) {
+        let (s4, s3) = match &mut self.part {
+            Part::S4(g) => (Some(&mut **g), None),
+            Part::S3(g) => (None, Some(&mut **g)),
+            Part::Mixed(m) => (Some(&mut m.s4), m.s3.as_mut().map(|(g, _)| g)),
+            Part::S2(_) | Part::Wl(_) => (None, None),
+        };
+        if let Some(g) = s4 {
+            g.set_handicap(player, handicap);
+        }
+        if let (Some(g), Some(n)) = (s3, player.checked_sub(1)) {
+            g.set_handicap(n, handicap);
+        }
+    }
+
+    /// What this player has got, see [`Match::set_handicap`].
+    pub fn handicap(&self, player: u8) -> Handicap {
+        match (self.s4(), self.s3()) {
+            (Some(g), _) => g.handicap(player),
+            (_, Some(g)) => g.players.get(usize::from(player).wrapping_sub(1)).map_or(Handicap::NONE, |p| p.handicap()),
+            _ => Handicap::NONE,
+        }
+    }
+
     /// How quick a computer player here is to go to war.
     pub fn temper(&self, player: u8) -> Temper {
         usize::from(player).checked_sub(1).and_then(|i| self.tempers.get(i)).copied().unwrap_or_default()
@@ -852,6 +879,25 @@ impl Match {
             Part::Mixed(m) => {
                 m.plays_s2(player) || m.plays_s3(player) || m.s4.script.setup.slots.get(at).is_some_and(|s| s.kind != 0)
             }
+        }
+    }
+
+    /// Whether two players (from 1) stand together now. Everybody does with themselves.
+    pub fn allied(&self, a: u8, b: u8) -> bool {
+        if a == 0 || b == 0 || a == b {
+            return a == b;
+        }
+        let of_s4 = |g: &Game| g.alliance(a) == g.alliance(b);
+        let of_s3 = |g: &S3| g.read().is_some_and(|r| r.same_team(a - 1, b - 1));
+        match &self.part {
+            Part::S4(g) => of_s4(g),
+            Part::S2(g) => usize::from(a.max(b)) <= g.players.len() && g.is_ally(a - 1, b - 1),
+            Part::S3(g) => of_s3(g),
+            Part::Wl(g) => {
+                let team = |p: u8| g.players.get(usize::from(p)).map(|p| p.team).filter(|t| *t != 0);
+                team(a).is_some() && team(a) == team(b)
+            }
+            Part::Mixed(m) => m.s3().filter(|_| m.plays_s3(a)).map_or_else(|| of_s4(&m.s4), of_s3),
         }
     }
 

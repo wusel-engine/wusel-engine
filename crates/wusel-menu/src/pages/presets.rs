@@ -108,7 +108,7 @@ impl Menu {
     }
 
     /// What people did with their presets has changed.
-    fn keep_marks(&mut self) {
+    pub(super) fn keep_marks(&mut self) {
         let marks = self.world.presets.iter().filter(|p| p.mark != Mark::default()).map(|p| (p.id.clone(), p.mark.clone())).collect();
         // (only the newest counts, wherever the last one stands)
         self.out.retain(|o| !matches!(o, Out::KeepMarks(_)));
@@ -592,7 +592,7 @@ impl Menu {
         }
     }
 
-    fn share_presets(&mut self, ui: &mut Ui, ids: &[String], group: &str, as_file: bool) {
+    pub(super) fn share_presets(&mut self, ui: &mut Ui, ids: &[String], group: &str, as_file: bool) {
         let Some(text) = self.text_of(ids, group) else { return };
         if as_file {
             let name = if group.is_empty() { self.t("presets") } else { group.to_string() };
@@ -772,6 +772,9 @@ impl Menu {
         if self.world.presets.iter().any(|p| !p.built_in) {
             all.push(("several", "presets-several", None));
         }
+        if self.world.preset_fixed.is_none() {
+            all.push(("balance", "balance", None));
+        }
         all
     }
 
@@ -867,6 +870,7 @@ impl Menu {
         let group = self.at.presets.shown.group.clone();
         match name {
             "paste" => return self.out(Out::Paste),
+            "balance" => return self.open_balance(ui),
             "undo" => {
                 let undo = std::mem::take(&mut self.at.presets.undo);
                 return self.restore_presets(ui, undo);
