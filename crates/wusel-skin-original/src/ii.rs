@@ -291,7 +291,7 @@ pub fn logo(folder: &Path, language: &str) -> Result<Image, String> {
 /// What is behind a page.
 fn place(kind: &str) -> &'static str {
     match kind {
-        "campaigns" | "campaign" | "loading" | "result" => "wreck",
+        "campaigns" | "campaign" | "briefing" | "loading" | "result" => "wreck",
         "options" | "topic" | "first-day" | "extras" | "preset" | "presets" | "numbers" | "controls" | "credits" | "files" | "games" | "welcome" | "news" | "honours" | "library" | "sources" | "own-copies" | "setup" | "report" => "hold",
         _ => "beach",
     }

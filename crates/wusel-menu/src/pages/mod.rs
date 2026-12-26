@@ -71,6 +71,10 @@ pub struct Pages {
     /// `None`: that of the campaign played last.
     pub shelf: Option<String>,
     pub campaign: campaigns::Open,
+    /// The tips of the mission that is open are shown.
+    pub tips: bool,
+    /// Nobody begins to read a briefing aloud by themselves.
+    pub quiet: bool,
     pub free: free::Free,
     pub starts: starts::Starts,
     pub maps: maps::Maps,
