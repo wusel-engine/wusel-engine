@@ -9,6 +9,7 @@ use super::{Ui, UiEvent};
 use crate::objects::{Sets, SpriteCache};
 use crate::sprite::{Batch, SpriteRef};
 use wusel_game::grid::Pos;
+use wusel_game::screen::News;
 use std::time::Instant;
 
 /// The log goes by steps, so many a second however many pictures there are.
@@ -18,6 +19,9 @@ const MSG_TTL: i32 = 60;
 /// The letter beside the panel, and its images when it is lit (free and pressed).
 pub(super) const LETTER: (usize, u16) = (59, 891);
 pub(super) const LIT: [u16; 2] = [330, 331];
+/// The arrow of the lessons, and how often a second it moves.
+const ARROW: usize = 57;
+const KNOCKS: f64 = 4.0;
 /// How long it takes to light up or to go dark once, in seconds.
 const SWELL: f64 = 0.7;
 /// History limit (`MsgHistory` default), and with an archive (`news.rs`).
@@ -73,9 +77,14 @@ pub struct ScriptUi {
     pub banner: Option<String>,
     /// Mission title and briefing text for the briefing page.
     pub briefing: Option<(String, String)>,
-    /// Tutorial marker and world cursor cells.
-    pub marker: Option<Pos>,
+    /// The arrow of a lesson: a place in the panel, as it is in the files.
+    pub marker: Option<[i32; 2]>,
+    /// The cell a lesson speaks of.
     pub world_cursor: Option<Pos>,
+    /// How wide a finger is on this screen, in pixels of the interface.
+    pub finger: f32,
+    /// What was opened and pressed, for the lessons (`lesson.rs`).
+    pub news: Vec<News>,
     /// Tutorial control mask: only these control ids react (None = all).
     pub allowed: Option<Vec<i32>>,
     /// Tutorial game: the window has a "next" button and sends events.
@@ -97,6 +106,26 @@ pub struct ScriptUi {
     counted: Option<Instant>,
     /// GUI sounds to play (bell 4 …), drained by the scene.
     pub sounds: Vec<u16>,
+}
+
+/// How wide the text of a lesson is, as in the original, by the width of the screen.
+fn lesson_width(screen: u32) -> f32 {
+    match screen {
+        0..1024 => LESSON_LEAST,
+        1024..1280 => 519.0,
+        _ => 775.0,
+    }
+}
+
+const LESSON_LEAST: f32 = 295.0;
+
+/// On a phone the letters of the lessons are larger, so that one can read them: a line is as high as
+/// a good quarter of a finger's width, if there is room beside the panel for as much text as the
+/// original has at least.
+fn letters_for(finger: f32, screen: u32) -> f32 {
+    let line = crate::text::TextRenderer::line_height(11);
+    let room = (screen as f32 - 209.0) / LESSON_LEAST;
+    (0.28 * finger / line).min(1.6).min(room).max(1.0)
 }
 
 /// The messages are the original's in everything.
@@ -533,12 +562,29 @@ impl Ui {
     /// (containers 66/68/70): right of the side bar at the bottom, 98 px
     /// high, its width by output width.
     pub(super) fn tutorial_rect(&self) -> [f32; 4] {
-        let w = match self.screen.0 {
-            0..1024 => 295.0,
-            1024..1280 => 519.0,
-            _ => 775.0,
-        };
-        [209.0, self.screen.1 as f32 - 98.0, w, 98.0]
+        let k = self.lesson_letters();
+        let w = lesson_width(self.screen.0) * k;
+        let high = (98.0 * k).round();
+        [209.0, self.screen.1 as f32 - high, w.min((self.screen.0 as f32 - 209.0).max(LESSON_LEAST)), high]
+    }
+
+    /// So many times as large as in the original the letters of a lesson are.
+    fn lesson_letters(&self) -> f32 {
+        if self.touch { letters_for(self.script.finger, self.screen.0) } else { 1.0 }
+    }
+
+    /// As much of the land as one sees during a lesson, beside `p`: without its text, and without
+    /// the buttons for fingers. All of it, if `p` is to be seen.
+    pub(crate) fn lesson_view(&self, land: [f32; 4], p: [f32; 2]) -> [f32; 4] {
+        let [x0, y0, x1, y1] = land;
+        let text = self.tutorial_shown().then(|| self.tutorial_rect());
+        let under = text.is_some_and(|r| p[0] < r[0] + r[2] && p[1] >= r[1]);
+        if !under && (x0..x1).contains(&p[0]) && (y0..y1).contains(&p[1]) {
+            return land;
+        }
+        let right = self.help_at.filter(|_| self.touch).map_or(x1, |b| b[0] as f32);
+        let top = self.finger_row().map_or(y0, |r| r[1] + r[3]).max(self.glance.height());
+        [x0, top, right, text.map_or(y1, |r| r[1])]
     }
 
     /// As much of a line as there is room for.
@@ -573,7 +619,7 @@ impl Ui {
             // this text or press the space bar") advances
             if self.script.tutorial_game {
                 let r = self.tutorial_rect();
-                return Some(if y < r[1] + 68.0 {
+                return Some(if y < r[1] + 68.0 * self.lesson_letters() {
                     UiEvent::TutorialReset
                 } else {
                     UiEvent::TutorialNext
@@ -695,6 +741,16 @@ impl Ui {
 
     // ---- drawing ----
 
+    /// The arrow of a lesson at the button that is wanted: it knocks at it.
+    fn draw_arrow(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, cache: &mut SpriteCache, sets: &mut Sets, batch: &mut Batch) {
+        let Some([x, y]) = self.script.marker else { return };
+        let image = self.container(ARROW).map_or(0, |c| c.background);
+        let Some(s) = sets.get(self.set).filter(|_| image > 0).and_then(|g| cache.get(device, queue, g, image as usize, 0)) else { return };
+        let away = if (self.script.age * KNOCKS) as u64 % 2 == 0 { 0.0 } else { 10.0 };
+        let y = self.below_the_map(y as f32);
+        batch.push(&s, [x as f32 + away, y + away], [255; 4]);
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn panel_bg(
         &mut self,
@@ -778,6 +834,7 @@ impl Ui {
             batch.push_rect(white, r, [0, 0, 0, 128]);
             self.text.draw(device, queue, &mut cache.atlas, batch, &text, font, r, crate::text::Align::Center, true, false);
         }
+        self.draw_arrow(device, queue, cache, sets, batch);
         self.draw_peace(device, queue, cache, batch, white);
         self.draw_ahead((device, queue), cache, sets, batch, white);
         // win/loss banner
@@ -807,21 +864,24 @@ impl Ui {
         // in the top 68 px, the second line (font 14, light blue) below; red
         // (13) under the mouse; wrapped, cut at the bottom
         if self.tutorial_shown() {
-            let r = self.tutorial_rect();
-            batch.push_rect(white, r, [0, 0, 0, 128]);
+            let (r, k) = (self.tutorial_rect(), self.lesson_letters());
+            // (every second point black in the original: as dark as that to the eye, and even)
+            batch.push_rect(white, r, [0, 0, 0, 180]);
             let (px, py) = self.pointer;
-            let over = |y0: f32, h: f32| px >= r[0] + 1.0 && px < r[0] + r[2] && py >= y0 && py < y0 + h;
+            // (a finger that is gone points at nothing)
+            let mouse = !self.touch;
+            let over = |y0: f32, h: f32| mouse && px >= r[0] + 1.0 && px < r[0] + r[2] && py >= y0 && py < y0 + h;
             for (i, t) in self.script.tutorial.clone().iter().enumerate() {
-                let (y0, h, font) = if i == 0 { (r[1], 68.0, 11) } else { (r[1] + 68.0, 30.0, 14) };
+                let (y0, h, font) = if i == 0 { (r[1], 68.0 * k, 11) } else { (r[1] + 68.0 * k, 30.0 * k, 14) };
                 let font = if over(y0, h) { 13 } else { font };
-                let lh = crate::text::TextRenderer::line_height(font);
-                let lines = self.wrap_lines(device, queue, cache, t, font, r[2] - 1.0 - 4.0);
+                let lh = crate::text::TextRenderer::line_height(font) * k;
+                let lines = self.wrap_lines(device, queue, cache, t, font, (r[2] - 1.0 - 4.0) / k);
                 for (n, l) in lines.iter().enumerate() {
                     let y = y0 + n as f32 * lh;
                     if y + lh > y0 + h {
                         break;
                     }
-                    self.text.draw(
+                    self.text.draw_scaled(
                         device,
                         queue,
                         &mut cache.atlas,
@@ -831,7 +891,7 @@ impl Ui {
                         [r[0] + 3.0, y, r[2] - 5.0, lh],
                         crate::text::Align::Left,
                         false,
-                        false,
+                        k,
                     );
                 }
             }
@@ -878,6 +938,7 @@ impl Ui {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use wusel_formats::guidat::{Container, Control};
 
     /// Messages stay as long and the letter lights up as softly, however many pictures there are.
     #[test]
@@ -902,5 +963,52 @@ mod tests {
         }
         log.light();
         assert!(glow(log.age - log.lit) > 0.99);
+    }
+
+    /// The letters of a lesson are larger on a phone, not on a tablet, and they always have the room.
+    #[test]
+    fn lessons_can_be_read_on_a_phone() {
+        // (a phone of 6 inches and 1080 lines, a tablet of 11 inches and 1600)
+        assert!((1.5..=1.6).contains(&letters_for(79.0, 1200)));
+        assert_eq!(letters_for(35.0, 960), 1.0);
+        assert_eq!(letters_for(0.0, 1920), 1.0);
+        for screen in [400, 600, 800, 1333] {
+            let k = letters_for(200.0, screen);
+            assert!(k == 1.0 || (screen as f32 - 209.0) / k >= LESSON_LEAST - 0.01, "{screen}: {k}");
+        }
+    }
+
+    /// Wherever a lesson puts its arrow there is a button, also below a larger map (with the
+    /// installed game only).
+    #[test]
+    fn the_arrow_is_at_a_button() {
+        let Some(dir) = wusel_formats::install::find() else { return };
+        let rules = wusel_game::rules::Rules::load(&dir, false).unwrap();
+        let mut ui = Ui::new(&dir, 0, rules.names()).unwrap();
+        for high in [768, 1080] {
+            ui.screen = (1920, high);
+            ui.fit_window();
+            let mut arrows = 0;
+            for lesson in 1..=12 {
+                let names = [format!("Script/Tutorial{lesson:02}.txt"), format!("Script/tutorial{lesson:02}.txt")];
+                let text = names.iter().find_map(|n| std::fs::read(dir.join(n)).ok()).unwrap();
+                let text = String::from_utf8_lossy(&text).into_owned();
+                for line in text.lines().filter(|l| !l.trim_start().starts_with("--")) {
+                    let Some((_, at)) = line.split_once("SetMarker(") else { continue };
+                    let mut at = at.split([',', ')']).map_while(|n| n.trim().parse::<f32>().ok());
+                    let (Some(x), Some(y)) = (at.next(), at.next()) else { continue };
+                    // (it points up and to the left, and twice it is below the last row)
+                    let (x, y) = (x - 5.0, ui.below_the_map(y) - 14.0);
+                    let inside = |c: &Container, k: &Control| {
+                        let (l, t) = (f32::from(c.x) + f32::from(k.x), f32::from(c.y) + f32::from(k.y));
+                        x >= l && x < l + f32::from(k.width) && y + 9.0 >= t && y < t + f32::from(k.height)
+                    };
+                    let button = ui.dat.containers.iter().flatten().any(|c| c.controls.iter().any(|k| !matches!(k.kind, 4 | 6) && inside(c, k)));
+                    assert!(button, "lesson {lesson}, {high} high: no button at {x},{y}");
+                    arrows += 1;
+                }
+            }
+            assert!(arrows > 60, "{arrows}");
+        }
     }
 }

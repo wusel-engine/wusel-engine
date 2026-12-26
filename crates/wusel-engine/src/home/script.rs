@@ -21,7 +21,7 @@
 //! | `edit <file>` | a map in the map editor |
 //! | `hand <path>` | hand over this file or folder, as if somebody had dropped it, and wait until it is taken in; after a button that asks for a folder: this one; `WUSEL_DOWNLOADS` is the folder for `press downloads` |
 //! | `check [pages]` | every page (or these): text that is cut or covered, letters no font has, texts that are missing |
-//! | `key <name>`, `click <id>`, `point <x> <y>` | in the map editor and on the land; places in parts of the window (on the land: of the person's view), from 0 to 1 |
+//! | `key <name>`, `click <id>`, `point <x> <y>` | in the map editor and on the land, a key on the pages, too; places in parts of the window (on the land: of the person's view), from 0 to 1 |
 //! | `until land` | everybody can choose where to begin |
 //! | `until replay` | the list of replays has been read |
 //! | `look <x> <y> <zoom>` | on the land: at which part of it, from 0 to 1; the zoom 1 shows all of it |
@@ -149,7 +149,7 @@ impl Played {
             }
         };
         if let Goal::Help(help) = &mut goal {
-            help.look_at(&sheet.read(gpu)?, size);
+            help.look_at(sheet.read(gpu)?, size);
         }
         Ok(goal)
     }
@@ -447,6 +447,14 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 h.on_land(seat as u8, what, id(rest), &numbers).with_context(|| format!("{rest} is not there"))?;
                 for _ in 0..3 {
                     begun.extend(h.frame(FRAME, size).into_iter().filter(|a| matches!(a, Act::Begin(_))));
+                }
+            }
+            "key" if !h.at_bench() => {
+                use wusel_input::device::{EventKind, KEYBOARD};
+                let key = wusel_input::key::Key::from_name(rest).with_context(|| format!("no key {rest}"))?;
+                for down in [true, false] {
+                    h.input.devices.window(KEYBOARD, EventKind::Key { key, ch: key.us_char(), down, repeat: false });
+                    frames(&mut h, size, &mut begun, |_| true)?;
                 }
             }
             "key" | "click" | "point" => {
@@ -926,6 +934,7 @@ fn frames(h: &mut Home, size: (u32, u32), begun: &mut Vec<Act>, done: impl Fn(&H
             match a {
                 Act::Begin(_) | Act::Load(_) => begun.push(a),
                 Act::Choose(what) => h.keep_question(what),
+                Act::Help => h.menu.open_help(&mut h.ui),
                 _ => {}
             }
         }

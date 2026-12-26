@@ -24,6 +24,7 @@ action-menu-last = To the bottom
 action-menu-details = Details
 action-menu-extra = Main button of the page
 action-menu-search = Search
+action-menu-help = Help
 action-menu-list-up = Scroll list up
 action-menu-list-down = Scroll list down
 action-menu-click = Click

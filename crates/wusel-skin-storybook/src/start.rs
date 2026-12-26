@@ -233,7 +233,9 @@ impl Maker<'_> {
         }
         if !rules.is_empty() {
             told = told.max(rules_h + 6.0 * (rules.len() - 1) as f32).max(143.0);
-            foot.push(column(rules).gap(6.0).plate(Plate::Bubble).align(Align::Stretch, Align::Center).wide().tall());
+            let rules = column(rules).gap(6.0).plate(Plate::Bubble).align(Align::Stretch, Align::Center).tall();
+            // (all of their leaf, however much there is to say on the other one)
+            foot.push(if foot.is_empty() { rules.wide() } else { rules.width(Len::Units(lw - 54.0)) });
         }
         if !behind.is_empty() {
             // they share the width of the book

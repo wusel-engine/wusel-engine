@@ -432,6 +432,7 @@ impl Menu {
             "editor" => (self.at.maps.for_editor, self.at.generator.for_editor) = (false, false),
             "controls" => self.world.listening = None,
             "mind" => self.insert = None,
+            "saves" => self.at.save_folder = None,
             "report" => self.report_gone(),
             "options" | "topic" => self.left_options(),
             _ => {}
@@ -468,6 +469,8 @@ impl Menu {
             "loading" if self.world.loading.can_stop => return self.out(Out::StopLoading),
             "loading" | "welcome" => return,
             "start" if self.at.single => return self.open_single(ui, 0, false),
+            // (out of the savegames of one map to those of all)
+            "saves" if self.leave_save_folder() => return self.refresh(ui),
             // (out of the group first)
             "library" if !self.at.library.group.is_empty() => return self.open_group(ui, ""),
             "setup" => return self.out(Out::Quit),
@@ -707,6 +710,22 @@ impl Menu {
         })
     }
 
+    /// This page is open, or people come back to it from the one that is.
+    pub fn is_on_way(&self, kind: &str) -> bool {
+        self.stack.contains(&kind)
+    }
+
+    /// The key for the help, wherever they are: not while they have to answer something.
+    fn ask_help(&mut self) {
+        let page = self.page();
+        let stays = ["", "help", "mind", BESIDE].contains(&page) || PASSING.contains(&page);
+        // (from a report that was begun in the help "back" leads there)
+        let stays = stays || page == "report" && self.is_on_way("help");
+        if !stays && !self.world.bare && self.asking().is_none() {
+            self.out(Out::AskHelp);
+        }
+    }
+
     /// The question is out of date.
     pub fn unask(&mut self, ui: &mut Ui, id: &str) {
         if self.asking() == Some(id) {
@@ -847,6 +866,9 @@ impl Menu {
                 ui.notify(&self.tw("hold-to", &[("name", &i.name)]), 3.0);
             }
             return;
+        }
+        if e.what == What::Act(Action::Help) {
+            return self.ask_help();
         }
         let name = self.name_of(e.id);
         // (the line stands in lists of several pages, and in those that lie over them)

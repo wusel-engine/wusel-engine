@@ -47,7 +47,7 @@ pub struct World {
 
     pub campaigns: Vec<Campaign>,
     pub progress: Progress,
-    /// The one preset of all campaigns: 0 Vanilla, 1 Vanilla+, 2 Recommended.
+    /// The one preset of all campaigns: 0 Vanilla (exactly the original), 1 Classic, 2 Modern.
     pub campaign_preset: usize,
     /// A briefing is being read aloud.
     pub speaking: bool,
@@ -786,6 +786,9 @@ pub struct Save {
     pub network: bool,
     /// On another machine of the player's.
     pub elsewhere: bool,
+    /// Another build of the program on this machine has written it, called like this. It can be
+    /// loaded and deleted; whoever saves gets one of their own.
+    pub build: Option<String>,
     /// Why it cannot be loaded.
     pub broken: Option<String>,
     /// Of the map it is from, if that is here.

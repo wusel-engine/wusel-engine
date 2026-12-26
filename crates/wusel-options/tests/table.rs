@@ -169,6 +169,8 @@ fn shared_or_personal() {
         "destination_list",
         "save_name",
         "save_page",
+        "save_folders",
+        "save_builds",
         "vehicle_details",
         "keys",
         "wasd_scroll",
@@ -441,7 +443,7 @@ fn choices_of_one_game() {
     assert_eq!([Game::S3, Game::S4].map(|g| o.in_games(2, &[g])), [0, 2]);
     let plus = Preset::builtin(1);
     assert_eq!([Game::S3, Game::S4].map(|g| value_in(&plus.rules(&[g]), o.key)), [0, 2]);
-    // as Vanilla+ in III, which knows no difference there
+    // as Classic in III, which knows no difference there
     let mut p = Preset::own("Mine", 1);
     p.set(o, 0);
     assert_eq!([Game::S3, Game::S4].map(|g| p.has_rules_of(&plus, &[g])), [true, false]);

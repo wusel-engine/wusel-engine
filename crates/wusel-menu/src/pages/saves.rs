@@ -9,6 +9,7 @@ use crate::{
     words::plain,
     world::*,
 };
+use std::cmp::Reverse;
 use wusel_input::action::Action;
 use wusel_match::GameId;
 use wusel_ui::{
@@ -21,18 +22,79 @@ fn of_game(games: &[GameId], t: &str) -> bool {
     t.is_empty() || games.iter().any(|g| tag(*g) == t)
 }
 
+/// The savegames of one map. There is no such folder on the disk: everything stays where it was written.
+pub(crate) struct Folder<'a> {
+    /// Empty: they do not say of which map they are.
+    pub map: &'a str,
+    pub saves: Vec<&'a Save>,
+}
+
+impl Folder<'_> {
+    /// The one that was written last.
+    pub fn newest(&self) -> Option<&Save> {
+        self.saves.iter().max_by_key(|s| s.written).copied()
+    }
+
+    pub fn picture(&self) -> Option<Picture> {
+        self.saves.iter().find_map(|s| s.picture.clone())
+    }
+}
+
+/// By map: first where somebody has saved last, and at the end those of no map.
+pub(crate) fn folders<'a>(saves: impl IntoIterator<Item = &'a Save>) -> Vec<Folder<'a>> {
+    let mut all: Vec<Folder> = Vec::new();
+    for s in saves {
+        match all.iter_mut().find(|f| f.map == s.map) {
+            Some(f) => f.saves.push(s),
+            None => all.push(Folder { map: &s.map, saves: vec![s] }),
+        }
+    }
+    all.sort_by_key(|f| (f.map.is_empty(), Reverse(f.newest().map(|s| s.written))));
+    all
+}
+
+/// The name of its row.
+pub(crate) fn folder_row(map: &str) -> String {
+    format!("folder:{map}")
+}
+
 impl Menu {
+    /// Savegames are shown map by map.
+    pub(crate) fn by_map(&self) -> bool {
+        self.switched("save_folders").unwrap_or(true)
+    }
+
+    /// The map whose savegames the page shows; `None`: all maps, or whatever somebody searches.
+    fn save_folder(&self) -> Option<&str> {
+        let map = self.at.save_folder.as_deref()?;
+        let l = &self.at.saves;
+        let there = |s: &Save| s.map == map && of_game(&s.games, self.game_of(l));
+        (self.by_map() && l.text.is_empty() && self.world.saves.iter().any(there)).then_some(map)
+    }
+
+    /// Out of a folder, if somebody is in one.
+    pub(crate) fn leave_save_folder(&mut self) -> bool {
+        let Some(map) = self.save_folder().map(folder_row) else { return false };
+        self.at.save_folder = None;
+        (self.at.saves.chosen, self.at.saves.seen) = (map, String::new());
+        true
+    }
+
     fn save_items(&self) -> Items {
         let l = &self.at.saves;
         self.kept("save-list", l, || {
+            let folder = self.save_folder();
+            let inside = |s: &&Save| folder.is_none_or(|map| s.map == map);
             let shown = |s: &&Save| of_game(&s.games, self.game_of(l)) && Menu::fits(&l.text, &[&s.name, &s.map, &s.when]);
             let make = |s: &Save| {
-                let sign = if s.elsewhere { Some(Sign::Globe) } else if s.network { Some(Sign::Person) } else { None };
-                let map = if s.map == s.name { "" } else { s.map.as_str() };
+                // (a card has no room for words: whose it is has to be seen there, too)
+                let signs = [(s.elsewhere, Sign::Globe), (s.build.is_some(), Sign::Swap), (s.network, Sign::Person)];
+                let sign = signs.into_iter().find(|s| s.0).map(|s| s.1);
+                let map = if s.map == s.name || folder.is_some() { "" } else { s.map.as_str() };
                 let cheated = if s.cheated { self.t("cheated") } else { String::new() };
                 let item = Item {
                     badge: self.badges_of(&s.games).into(),
-                    note: Menu::line(&[map, &s.when, &cheated]).into(),
+                    note: Menu::line(&[map, s.build.as_deref().unwrap_or_default(), &s.when, &cheated]).into(),
                     pic: s.picture.clone().and_then(|p| self.pic(p)),
                     sign,
                     ..Item::new(self.id(&format!("save:{}", s.id)), &s.name)
@@ -42,8 +104,44 @@ impl Menu {
                     None => item,
                 }
             };
-            self.world.saves.iter().filter(shown).map(make).collect()
+            let all: Vec<&Save> = self.world.saves.iter().filter(shown).filter(inside).collect();
+            // (whoever searches gets them all, and a single map is no reason for one more step)
+            let maps = folders(all.iter().copied().filter(|s| !s.map.is_empty()));
+            if folder.is_some() || !self.by_map() || !l.text.is_empty() || maps.len() < 2 {
+                return all.into_iter().map(make).collect();
+            }
+            let dir = |f: &Folder| {
+                let games: std::collections::BTreeSet<GameId> = f.saves.iter().flat_map(|s| s.games.iter().copied()).collect();
+                let games: Vec<GameId> = games.into_iter().collect();
+                Item {
+                    // (the signs of several have no room on a card)
+                    badge: if games.len() == 1 { self.badges_of(&games) } else { String::new() }.into(),
+                    note: Menu::line(&[&self.save_count(f.saves.len()), f.newest().map_or("", |s| &s.when)]).into(),
+                    pic: f.picture().and_then(|p| self.pic(p)),
+                    sign: Some(Sign::Right),
+                    ..Item::new(self.id(&folder_row(f.map)), f.map)
+                }
+            };
+            // (what nobody has saved is found at once)
+            let first = all.iter().filter(|s| s.unsaved).map(|s| make(s));
+            let last = all.iter().filter(|s| s.map.is_empty() && !s.unsaved).map(|s| make(s));
+            first.chain(maps.iter().map(dir)).chain(last).collect()
         })
+    }
+
+    pub(crate) fn save_count(&self, n: usize) -> String {
+        self.tw("folder-saves", &[("n", &n.to_string())])
+    }
+
+    /// Of the row that somebody is at, if it is one of a map.
+    fn seen_folder(&self, row: &str) -> Option<Body> {
+        let map = row.strip_prefix("folder:")?;
+        let of_it = self.world.saves.iter().filter(|s| s.map == map && of_game(&s.games, self.game_of(&self.at.saves)));
+        let all = folders(of_it);
+        let f = all.first()?;
+        let last = f.newest().map_or(String::new(), |s| self.tw("folder-last", &[("when", &s.when)]));
+        let text = [self.save_count(f.saves.len()), last].join("\n");
+        Some(Body::Story { title: map.into(), text: plain(&text).into(), pic: f.picture().and_then(|p| self.pic(p)) })
     }
 
     fn replay_items(&self) -> Items {
@@ -105,6 +203,13 @@ impl Menu {
     pub(crate) fn saves(&self) -> Page {
         let (l, items) = (&self.at.saves, self.save_items());
         let mut p = self.list_page("saves", l, &items, |t| self.world.saves.iter().any(|s| of_game(&s.games, t)), self.world.saves.len());
+        if let Some(map) = self.save_folder() {
+            p.title = map.into();
+            p.parts.retain(|x| x.slot != "game");
+        }
+        if let Some(story) = self.seen_row(&items, l).and_then(|n| self.seen_folder(&n)) {
+            p = p.with("story", story);
+        }
         if let Some(s) = self.seen_row(&items, l).and_then(|n| self.save_named(&n)) {
             // (those of Settlers IV made by 0.5.0 and older do not say how long)
             let time = if s.seconds > 0 { self.tw("played", &[("time", &clock(s.seconds))]) } else { String::new() };
@@ -114,6 +219,9 @@ impl Menu {
                 if on {
                     lines.push(self.t(key));
                 }
+            }
+            if let Some(b) = &s.build {
+                lines.extend([b.clone(), self.t("save-build-text")]);
             }
             lines.retain(|l| !l.is_empty());
             let broken = s.broken.as_ref().map_or(String::new(), |b| format!("*{}*\n\n", plain(b)));
@@ -135,7 +243,9 @@ impl Menu {
                 if s.network && s.broken.is_none() {
                     act.push(self.small("host", "save-host", Some(Sign::Person)));
                 }
-                act.push(self.small("rename", "rename", None));
+                if s.build.is_none() {
+                    act.push(self.small("rename", "rename", None));
+                }
             }
             act.push(self.small("delete", "delete", Some(Sign::Cross)));
             p = p.with("act", Body::Items(Items::new("save-act", act)));
@@ -212,6 +322,14 @@ impl Menu {
                     l.text = t.clone();
                 }
             }
+            (What::Press, _) if saves && name.starts_with("folder:") => {
+                self.at.save_folder = name.strip_prefix("folder:").map(String::from);
+                (self.at.saves.chosen, self.at.saves.seen) = Default::default();
+                self.refresh(ui);
+                if let Some(first) = self.save_items().items.first() {
+                    ui.focus(e.seat, first.id, 0);
+                }
+            }
             (What::Press, "together") => self.over(ui, Some(e.seat), Place::At(e.id), Over::Choose("show-door".into(), e.seat)),
             (What::Press, _) => {
                 let items = if saves { self.save_items() } else { self.replay_items() };
@@ -237,8 +355,8 @@ impl Menu {
             },
             "" | "download" if s.elsewhere => self.out(Out::FetchSave(s.id)),
             "host" => self.out_alone(ui, Out::HostSave(s.id)),
-            "rename" => self.rename(ui, "save", &s.id, &s.name),
-            "delete" => self.ask_delete(ui, &s.name, Then::Do(vec![Out::DeleteSave(s.id)])),
+            "rename" if s.build.is_none() => self.rename(ui, "save", &s.id, &s.name),
+            "delete" => self.delete_save(ui, &s),
             _ => {}
         }
     }
@@ -285,6 +403,15 @@ impl Menu {
         };
         let q = Question { input: Some((now.into(), self.t("new-name"), most)), ..self.question("rename", "", &["cancel", "rename"]) };
         self.over(ui, None, Place::Center, Over::Ask(q, Then::Rename(kind, id.into())));
+    }
+
+    /// That of another build is gone there, too: the question says so.
+    pub(crate) fn delete_save(&mut self, ui: &mut Ui, s: &Save) {
+        let then = Then::Do(vec![Out::DeleteSave(s.id.clone())]);
+        let Some(build) = &s.build else { return self.ask_delete(ui, &s.name, then) };
+        let text = self.tw("ask-delete-build", &[("name", &s.name), ("build", build)]);
+        let q = Question { text, ..self.question("delete", "", &["no", "delete"]) };
+        self.over(ui, None, Place::Center, Over::Ask(q, then));
     }
 
     pub(crate) fn ask_delete(&mut self, ui: &mut Ui, name: &str, then: Then) {
