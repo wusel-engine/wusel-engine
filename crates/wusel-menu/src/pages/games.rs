@@ -160,6 +160,7 @@ impl Menu {
         }
         self.guests_changed();
         self.world.first = false;
+        self.at.newcomer = true;
         self.out(Out::Welcomed);
         self.open(ui, "start");
     }
