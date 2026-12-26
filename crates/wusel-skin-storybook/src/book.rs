@@ -504,6 +504,8 @@ impl<'a> Maker<'a> {
         let line = s.t + 12.0;
         // what a list needs at least, where there is not much
         let low = |lines: f32| (lines * s.t).min(s.h * 0.42);
+        // a list and a table under each other, on a phone
+        let stacked = one_leaf && table && s.h <= 720.0 && has(&|p| p.slot == "list" && matches!(p.body, Body::Items(_)));
         // something is only told: then the other leaf has the picture
         let quiet = s.spread && !one_leaf && told && parts.iter().all(|p| match &p.body {
             Body::Story { .. } => p.slot == "story",
@@ -572,7 +574,11 @@ impl<'a> Maker<'a> {
                 }
                 Body::People(x) => {
                     let all = x.rows.len() as f32 * (s.t + 6.0) + 46.0;
-                    let least = if s.h > 720.0 { all.min(s.h * 0.62).max(low(4.0)) } else { low(4.0) };
+                    let least = match () {
+                        _ if s.h > 720.0 => all.min(s.h * 0.62).max(low(4.0)),
+                        _ if stacked => (4.0 * s.t).min(s.h * 0.55),
+                        _ => low(4.0),
+                    };
                     // (what is left over is for the rules below them, if these are open)
                     let rules = open && has(&|p| p.slot == "rules" && matches!(p.body, Body::Options(_)));
                     right.push(piece(people(x, iw), least, if rules && least >= all { 0.01 } else { 5.0 }, 0));
@@ -665,7 +671,7 @@ impl<'a> Maker<'a> {
                     let make = Box::new(move |room| if shelved && room >= card_size(l, w, finger).1 { shelf(l, w, told, finger) } else { lines(l, w, finger) });
                     // a list and what belongs to the chosen one: the list can be opened
                     // (so can one above a table, of which two lines would be left)
-                    let rank = if tiny && p.slot == "list" && (one_leaf && table || has(&|p| p.slot == "main")) { 1 } else { 0 };
+                    let rank = if p.slot == "list" && (stacked || tiny && has(&|p| p.slot == "main")) { 1 } else { 0 };
                     let mut n = Piece { slot: p.slot, body: Some(&p.body), make, least, grows: 4.0, rank };
                     if let Some((placed, need)) = placed {
                         // (names that lie on each other can be neither read nor touched)

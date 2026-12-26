@@ -715,6 +715,8 @@ impl<'a> Maker<'a> {
         let mut foot_of_all = None;
         // what a list needs at least, where there is not much
         let low = |lines: f32| (lines * s.t).min(s.h * 0.42);
+        // a list and a table under each other, on a phone
+        let stacked = single && table && s.h <= 720.0 && has(&|p| p.slot == "list" && matches!(p.body, Body::Items(_)));
         // something is only told: then the other board has the picture
         let quiet = s.spread && !single && told && parts.iter().all(|p| match &p.body {
             Body::Story { .. } => p.slot == "story",
@@ -805,7 +807,11 @@ impl<'a> Maker<'a> {
                 }
                 Body::People(x) => {
                     let all = x.rows.len() as f32 * (s.t + 6.0) + 46.0;
-                    let least = if s.h > 720.0 { all.min(s.h * 0.62).max(low(4.0)) } else { low(4.0) };
+                    let least = match () {
+                        _ if s.h > 720.0 => all.min(s.h * 0.62).max(low(4.0)),
+                        _ if stacked => (4.0 * s.t).min(s.h * 0.55),
+                        _ => low(4.0),
+                    };
                     // (what is left over is for the rules below them, if these are open)
                     let rules = open && has(&|p| p.slot == "rules" && matches!(p.body, Body::Options(_)));
                     right.push(Piece { most: all + 10.0, ..piece(people(x, iw), least, if rules && least >= all { 0.01 } else { 5.0 }, 0) });
@@ -933,7 +939,7 @@ impl<'a> Maker<'a> {
                     let n = move |h: f32| if shelved { shelf(l, (w, h), told, finger, sign) } else { lines(l, (w, h), finger) };
                     // a list and what belongs to the chosen one: the list can be opened
                     // (so can one above a table, of which two lines would be left)
-                    let rank = if tiny && p.slot == "list" && (single && table || has(&|p| p.slot == "main")) { 1 } else { 0 };
+                    let rank = if p.slot == "list" && (stacked || tiny && has(&|p| p.slot == "main")) { 1 } else { 0 };
                     let make = Box::new(move |h: f32| if boards < w * h * 0.42 { placed.unwrap_or_else(|| n(h)) } else { n(h) });
                     let n = Piece { slot: p.slot, body: Some(&p.body), make, least, grows: 4.0, rank, most };
                     if list_left || single { left.push(n) } else { right.push(n) }
