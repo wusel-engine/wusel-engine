@@ -4,8 +4,8 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later AND GPL-2.0-or-later
 //
-// The land. No vertex buffers: one instance is one node of the visible part of
-// the map, and its triangles are made from the texture `nodes`.
+// The land. One instance is one node of the visible part of the map, and its triangles are made
+// from the texture `nodes`; of the seams and roads each is one, from a list of those there are.
 
 struct Frame {
     // Land pixels in the middle of the picture, and from there to clip space.
@@ -131,9 +131,9 @@ struct Corner {
 }
 
 fn corner(n: vec2<i32>) -> Corner {
-    let i = info(n);
     var c: Corner;
     let w = wrap(n);
+    let i = textureLoad(nodes, vec2(w.x * 2, w.y), 0);
     let lift = textureLoad(nodes, vec2(w.x * 2 + 1, w.y), 0).zw;
     c.at = flat_place(n) - vec2(0.0, f32(lift.x + lift.y * 256u) / 16.0);
     c.light = vec2(f32(i.y), f32(i.z) * 0.5);
@@ -204,9 +204,11 @@ fn lies_over(t: Terrain, other: u32) -> bool {
 }
 
 // Three seams per node: to the south-east, and the two in the row below.
+// `part`: three times the node's number, and which of its seams.
 @vertex
-fn edge(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u32) -> Out {
-    let node = node_of(instance);
+fn edge(@builtin(vertex_index) vertex: u32, @location(0) part: u32) -> Out {
+    let node = node_of(part / 3u);
+    let seam = part % 3u;
     let se = south_east(node);
     let own = terrains(node);
     // The seam's ends, and the third corner of the triangle on either side.
@@ -214,7 +216,7 @@ fn edge(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u
     var b = se;
     var third = array(south_west(node), east(node));
     var kinds = own;
-    switch vertex / 3u {
+    switch seam {
         case 0u: {}
         case 1u: {
             a = se;
@@ -239,14 +241,14 @@ fn edge(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u
     }
     let strip = t[over].edge;
     // The strips run around the triangle they cover, always the same way.
-    let back = (vertex < 3u) == (over == 0u);
+    let back = (seam == 0u) == (over == 0u);
     let ca = corner(a);
     let cb = corner(b);
     var o: Out;
     o.area = strip;
     o.repeat = 0u;
     var at: vec2<f32>;
-    switch vertex % 3u {
+    switch vertex {
         case 0u: {
             at = ca.at;
             o.light = ca.light;
@@ -275,7 +277,7 @@ fn edge(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u
         // Right at the seam, and a hair over the terrain it belongs to: whatever is beneath both
         // would show through the smallest gap. Away from the tip, so that two strips in one
         // triangle still meet in the same line.
-        if vertex % 3u < 2u {
+        if vertex < 2u {
             at += (at - (ca.at + cb.at + corner(third[1u - over]).at) / 3.0) * 0.02;
         }
         o.position = clip(at);
@@ -288,9 +290,9 @@ fn edge(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u
 
 // Three roads per node: to the east, south-east and south-west.
 @vertex
-fn road(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u32) -> Out {
-    let node = node_of(instance);
-    let dir = vertex / 6u;
+fn road(@builtin(vertex_index) vertex: u32, @location(0) part: u32) -> Out {
+    let node = node_of(part / 3u);
+    let dir = part % 3u;
     let kinds = info(node).w;
     let kind = array(kinds % 5u, kinds / 5u % 5u, kinds / 25u)[dir];
     let column = node.x + (node.y + 1) / 2;
@@ -301,7 +303,7 @@ fn road(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u
     let strip = tables.roads[kind - 1u];
     // On the way from the node: left start, right start, right end, left end.
     // The numbers were measured in a picture of the original.
-    let which = array(0u, 1u, 2u, 2u, 3u, 0u)[vertex % 6u];
+    let which = array(0u, 1u, 2u, 2u, 3u, 0u)[vertex];
     var side = array(vec2(0.0, -2.66), vec2(0.0, 3.47), vec2(0.0, 3.47), vec2(0.0, -2.66));
     var to = east(node);
     if dir == 1u {
@@ -396,6 +398,10 @@ fn paint(in: Out) -> @location(0) vec4<f32> {
     let along = fwidth(in.texel);
     if in.light.y < 0.0 {
         return vec4(select(UNKNOWN, to_linear(UNKNOWN), frame.srgb == 1u), 1.0);
+    }
+    if in.light.y == 0.0 {
+        // Dark whatever the picture shows.
+        return vec4(0.0, 0.0, 0.0, 1.0);
     }
     var c: vec4<f32>;
     if frame.zoom < 0.999 {

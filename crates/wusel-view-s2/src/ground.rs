@@ -78,6 +78,8 @@ pub(crate) struct GroundRenderer {
     indexed: u32,
     srgb: bool,
     nodes: Option<Nodes>,
+    /// The seams and the roads in the window, see [`Nodes::list`].
+    lists: [List; 2],
     /// The ground of Settlers I, instead of all pipelines above.
     masked: Option<MaskedGround>,
 }
@@ -89,6 +91,90 @@ struct Nodes {
     data: Vec<[u8; 8]>,
     texture: wgpu::Texture,
     bind: wgpu::BindGroup,
+    /// What is drawn at each node besides the land: a bit for each of its three seams, then one
+    /// for each of its three roads.
+    more: Vec<u8>,
+    /// The terrains that the strip of each terrain is drawn over.
+    over: [u64; TERRAINS],
+    /// The window that the lists are made for; none: something has changed since.
+    listed: Option<Window>,
+}
+
+/// Seams or roads to draw, each as three times the node's number in the window and which of the
+/// node's three it is. Far away there are a quarter of a million nodes in the window, most of them
+/// with neither.
+struct List {
+    parts: Vec<u32>,
+    buffer: wgpu::Buffer,
+}
+
+impl List {
+    fn new(device: &wgpu::Device, parts: usize) -> Self {
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("seams or roads"),
+            size: parts as u64 * 4,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        Self { parts: Vec::new(), buffer }
+    }
+
+    fn send(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        if self.parts.len() as u64 * 4 > self.buffer.size() {
+            self.buffer = Self::new(device, self.parts.len().next_power_of_two()).buffer;
+        }
+        queue.write_buffer(&self.buffer, 0, bytemuck::cast_slice(&self.parts));
+    }
+}
+
+/// For [`Nodes::more`]: `own`, the terrains of the node; those of the nodes to the right and lower
+/// left; the code of its roads.
+fn more(over: &[u64; TERRAINS], own: [u8; 2], east: [u8; 2], south_west: [u8; 2], roads: u8) -> u8 {
+    let lies_over = |a: u8, b: u8| over[a as usize % TERRAINS] >> (b as usize % TERRAINS) & 1 == 1;
+    let seams = [[own[0], own[1]], [own[1], east[0]], [own[0], south_west[1]]];
+    let seams = seams.map(|[a, b]| lies_over(a, b) || lies_over(b, a));
+    let roads = [roads % 5, roads / 5 % 5, roads / 25].map(|kind| kind != 0);
+    (0..3).map(|i| (seams[i] as u8) << i | (roads[i] as u8) << (i + 3)).sum()
+}
+
+impl Nodes {
+    /// Looks again at the nodes of a row, and at those of the row above it, whose seams it shares.
+    fn look(&mut self, land: &Land, y: u16) {
+        let kinds = |x: i32, y: i32| {
+            let (x, y) = land.wrap(x, y);
+            let data = self.data[land.index(x, y)];
+            [data[4], data[5]]
+        };
+        for y in [y as i32 - 1, y as i32] {
+            for x in 0..self.width as i32 {
+                let (wx, wy) = land.wrap(x, y);
+                let i = land.index(wx, wy);
+                let (sx, sy) = neighbour(x, y, Direction::SouthWest);
+                self.more[i] = more(&self.over, kinds(x, y), kinds(x + 1, y), kinds(sx, sy), self.data[i][3]);
+            }
+        }
+        self.listed = None;
+    }
+}
+
+/// The numbers for the lists of seams and roads in a window; `more` as in [`Nodes`].
+fn list(more: &[u8], land: &Land, window: &Window, [seams, roads]: [&mut Vec<u32>; 2]) {
+    seams.clear();
+    roads.clear();
+    let width = land.width.max(1) as usize;
+    let mut number = 0;
+    for y in window.y..window.y + window.rows as i32 {
+        let (first, row) = land.wrap(window.x, y);
+        let row = &more[row as usize * width..][..width];
+        for x in 0..window.columns as usize {
+            let more = row[(first as usize + x) % width];
+            if more != 0 {
+                seams.extend((0..3).filter(|i| more >> i & 1 == 1).map(|i| number + i));
+                roads.extend((0..3).filter(|i| more >> (i + 3) & 1 == 1).map(|i| number + i));
+            }
+            number += 3;
+        }
+    }
 }
 
 /// So many parts of a land pixel tell the shader how far a node is lifted.
@@ -274,7 +360,13 @@ impl GroundRenderer {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let pipeline = |name| {
+        let part = wgpu::VertexBufferLayout {
+            array_stride: 4,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &wgpu::vertex_attr_array![0 => Uint32],
+        };
+        let part = [Some(part)];
+        let pipeline = |name: &str, buffers: &[Option<wgpu::VertexBufferLayout>]| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(name),
                 layout: Some(&pipelines),
@@ -282,7 +374,7 @@ impl GroundRenderer {
                     module: &shader,
                     entry_point: Some(name),
                     compilation_options: Default::default(),
-                    buffers: &[],
+                    buffers,
                 },
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
@@ -313,9 +405,9 @@ impl GroundRenderer {
         let masked = masked.map(|m| MaskedGround::new(device, queue, format, m)).transpose()?;
         Ok(Self {
             masked,
-            land: pipeline("land"),
-            edge: pipeline("edge"),
-            road: pipeline("road"),
+            land: pipeline("land", &[]),
+            edge: pipeline("edge", &part),
+            road: pipeline("road", &part),
             layout,
             frame: buffer("ground frame", size_of::<Frame>()),
             tables: buffer("ground tables", TERRAINS * size_of::<Terrain>() + 64),
@@ -324,6 +416,7 @@ impl GroundRenderer {
             indexed,
             srgb: format.is_srgb(),
             nodes: None,
+            lists: [List::new(device, 256), List::new(device, 256)],
             ground,
         })
     }
@@ -349,6 +442,7 @@ impl GroundRenderer {
         }
         let Some(nodes) = &mut self.nodes else { return 0 };
         let mut sent = 0;
+        let mut changed = Vec::new();
         let all = rows.map_or(0..height, |_| 0..0);
         for y in all.chain(rows.unwrap_or_default().iter().copied().filter(|y| *y < height)) {
             let start = y as usize * width as usize;
@@ -365,6 +459,7 @@ impl GroundRenderer {
             }
             let Some(first) = first else { continue };
             sent += 1;
+            changed.push(y);
             let row = &nodes.data[start + first as usize..=start + last as usize];
             let mut to = nodes.texture.as_image_copy();
             to.origin = wgpu::Origin3d { x: first as u32 * 2, y: y as u32, z: 0 };
@@ -382,6 +477,9 @@ impl GroundRenderer {
                     depth_or_array_layers: 1,
                 },
             );
+        }
+        if self.masked.is_none() {
+            changed.into_iter().for_each(|y| nodes.look(land, y));
         }
         sent
     }
@@ -429,7 +527,20 @@ impl GroundRenderer {
             data: vec![[255; 8]; land.width as usize * land.height as usize],
             texture,
             bind,
+            more: vec![0; land.width as usize * land.height as usize],
+            over: self.over(),
+            listed: None,
         }
+    }
+
+    /// See [`Nodes::over`]; unknown terrains look like the first one, as in [`Self::table_data`].
+    fn over(&self) -> [u64; TERRAINS] {
+        let one = |t: &crate::look::GroundTexture| if t.edge.is_some() { t.edge_over } else { 0 };
+        let mut over = [self.ground.terrains.first().map_or(0, one); TERRAINS];
+        for t in &self.ground.terrains {
+            over[t.terrain as usize % TERRAINS] = one(t);
+        }
+        over
     }
 
     fn table_data(&self, land: &Land) -> Vec<u8> {
@@ -476,7 +587,7 @@ impl GroundRenderer {
     /// pixels.
     pub fn prepare(
         &mut self,
-        queue: &wgpu::Queue,
+        (device, queue): (&wgpu::Device, &wgpu::Queue),
         land: &Land,
         window: &Window,
         (center, zoom, size): ([f32; 2], f32, (u32, u32)),
@@ -505,6 +616,11 @@ impl GroundRenderer {
             pad: [0; 3],
         };
         queue.write_buffer(&self.frame, 0, bytemuck::bytes_of(&frame));
+        let Some(nodes) = self.nodes.as_mut().filter(|n| self.masked.is_none() && n.listed != Some(*window)) else { return };
+        let [seams, roads] = &mut self.lists;
+        list(&nodes.more, land, window, [&mut seams.parts, &mut roads.parts]);
+        nodes.listed = Some(*window);
+        self.lists.iter_mut().for_each(|l| l.send(device, queue));
     }
 
     /// `only_roads`: for the land of another game.
@@ -516,10 +632,17 @@ impl GroundRenderer {
             return masked.draw(pass, instances);
         }
         // All seams over all terrains, all roads over all seams.
-        let steps = [(&self.land, 6), (&self.edge, 9), (&self.road, 18)];
-        for &(pipeline, vertices) in &steps[if only_roads { 2 } else { 0 }..] {
-            pass.set_pipeline(pipeline);
-            pass.draw(0..vertices, 0..instances);
+        if !only_roads {
+            pass.set_pipeline(&self.land);
+            pass.draw(0..6, 0..instances);
+        }
+        let steps = [(&self.edge, 3), (&self.road, 6)];
+        for ((pipeline, vertices), list) in steps.into_iter().zip(&self.lists).skip(only_roads as usize) {
+            if !list.parts.is_empty() {
+                pass.set_pipeline(pipeline);
+                pass.set_vertex_buffer(0, list.buffer.slice(..));
+                pass.draw(0..vertices, 0..list.parts.len() as u32);
+            }
         }
     }
 }
@@ -549,6 +672,35 @@ mod tests {
         assert_eq!(codes(&land), [1, 4, 3]);
         land.terrains[i] = [land_id, mountain];
         assert_eq!(codes(&land), [4, 4, 3]);
+    }
+
+    #[test]
+    fn only_seams_and_roads_that_are_there_are_drawn() {
+        let mut land = Land::new(Landscape::Greenland, 4, 4, 0);
+        land.shift = 1;
+        // Terrain 1 lies over 0 and 2 over nothing: a seam only where the first two meet.
+        let mut over = [0; TERRAINS];
+        over[1] = 1;
+        let parts = |own, east, south_west, roads| more(&over, own, east, south_west, roads);
+        assert_eq!(parts([0, 0], [0, 0], [0, 0], 0), 0);
+        assert_eq!(parts([1, 1], [1, 1], [1, 1], 0), 0);
+        assert_eq!(parts([0, 1], [1, 0], [2, 2], 0), 0b001);
+        assert_eq!(parts([2, 1], [0, 1], [0, 1], 0), 0b010);
+        assert_eq!(parts([0, 2], [0, 0], [0, 1], 1 + 5 * 4), 0b011_100);
+        assert_eq!(parts([0, 0], [0, 0], [0, 0], 2 * 25), 0b100_000);
+
+        // A window twice as large as the map: each node is there as often as it is seen.
+        let mut nodes = vec![0; 16];
+        nodes[land.index(2, 3)] = 0b100_010;
+        let window = Window { x: -3, y: -2, columns: 8, rows: 8 };
+        let (mut seams, mut roads) = (Vec::new(), Vec::new());
+        list(&nodes, &land, &window, [&mut seams, &mut roads]);
+        let there: Vec<u32> = (0..64)
+            .filter(|i| land.wrap(window.x + (i % 8) as i32, window.y + (i / 8) as i32) == (2, 3))
+            .collect();
+        assert_eq!(there.len(), 4);
+        assert_eq!(seams, there.iter().map(|i| i * 3 + 1).collect::<Vec<_>>());
+        assert_eq!(roads, there.iter().map(|i| i * 3 + 2).collect::<Vec<_>>());
     }
 
     #[test]
