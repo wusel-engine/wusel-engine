@@ -12,6 +12,8 @@ pub struct Mark {
     pub color: [u8; 3],
     /// Seconds since it was made.
     pub age: f32,
+    /// Only a dot, no ring.
+    pub dot: bool,
 }
 
 /// The colour of an attack, and for how many seconds of the match it is shown: the games report
@@ -23,11 +25,20 @@ pub const ATTACK_LASTS: f32 = 30.0;
 const BEAT: f32 = 0.8;
 
 impl Mark {
+    pub fn dot(at: (u16, u16), color: [u8; 3]) -> Self {
+        Self { at, color, age: 0.0, dot: true }
+    }
+
+    /// Rings grow: a small map with them is drawn again and again.
+    pub fn is_moving(all: &[Self]) -> bool {
+        all.iter().any(|m| !m.dot)
+    }
+
     /// Draws it into a picture of RGBA pixels, around one of them. `round`: the picture goes on
     /// at its other edges. `scale`: 1 for small pictures.
     pub fn draw(&self, rgba: &mut [u8], (width, height): (u32, u32), [x, y]: [f32; 2], round: bool, scale: f32) {
         let part = (self.age / BEAT).fract();
-        let radius = (2.0 + 6.0 * part) * scale;
+        let radius = if self.dot { 0.0 } else { (2.0 + 6.0 * part) * scale };
         let reach = radius as i32 + 2;
         let (w, h) = (width as i32, height as i32);
         for dy in -reach..=reach {
@@ -35,6 +46,7 @@ impl Mark {
                 let far = (dx as f32).hypot(dy as f32);
                 // (a dark edge outside, so that it is seen on every ground)
                 let color = match far - radius {
+                    d if self.dot => if d <= 0.8 * scale { self.color } else { continue },
                     d if d.abs() <= 0.8 || far < 1.5 * scale => self.color,
                     d if (0.8..1.8).contains(&d) => [0; 3],
                     _ => continue,
@@ -60,7 +72,7 @@ mod tests {
 
     #[test]
     fn a_ring_stays_in_the_picture() {
-        let mark = Mark { at: (0, 0), color: [255, 0, 0], age: 0.3 };
+        let mark = Mark { at: (0, 0), color: [255, 0, 0], age: 0.3, dot: false };
         for round in [false, true] {
             let mut rgba = vec![9u8; 20 * 10 * 4];
             mark.draw(&mut rgba, (20, 10), [0.0, 0.0], round, 1.0);

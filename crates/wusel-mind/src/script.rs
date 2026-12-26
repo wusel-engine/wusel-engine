@@ -16,6 +16,7 @@ use crate::words::{self, Act, Ask, LAND, SOLDIERS, Text, Thing, Trait, Unit, Who
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 use wusel_lua::{Args, Error, Host, Lua, Object, Ref, Result, Table, Value, Went, Word};
+use wusel_match::ai::Lasting;
 use wusel_match::script::check::{self, Found};
 use wusel_match::script::words::{did_you_mean, plain};
 use wusel_match::script::{PRELUDE, api, lines};
@@ -453,6 +454,8 @@ pub struct Script {
     before: Option<Before>,
     /// Compiled, until it begins.
     main: Option<Value>,
+    /// See [`checksum`].
+    text: u64,
     /// `memory` was too large when somebody last looked.
     measured: u32,
 }
@@ -486,6 +489,11 @@ fn lua(natives: &mut Vec<Value>) -> Result<Lua, String> {
     Ok(lua)
 }
 
+/// To know a script again (FNV). It stands in savegames: never another way.
+fn checksum(text: &str) -> u64 {
+    text.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3))
+}
+
 /// `Err`: the line and what is wrong there.
 fn compiled(lua: &mut Lua, text: &str) -> Result<Value, String> {
     lua.compile("script", text.as_bytes()).map_err(|e| {
@@ -505,7 +513,7 @@ impl Script {
         let mut lua = lua(&mut own.natives)?;
         let main = compiled(&mut lua, text)?;
         lua.keep(main.clone());
-        Ok(Script { lua, own, before: None, main: Some(main), measured: 0 })
+        Ok(Script { lua, own, before: None, main: Some(main), text: checksum(text), measured: 0 })
     }
 
     /// What it has printed, and its mistakes, since somebody asked last.
@@ -643,14 +651,15 @@ impl Script {
         };
         self.own.end(&mut self.lua, i);
         if let Err(e) = done {
-            self.own.error(now, lines::explain(&e));
+            let why = lines::explain(&e);
+            self.own.error(now, why.clone());
             let failed = job.and_then(|n| self.own.jobs.get_mut(&n)).map(|j| {
                 j.failed += 1;
                 j.failed
             });
             if let Some(n) = job.filter(|_| failed == Some(PATIENCE)) {
                 self.own.stop(&mut self.lua, n);
-                self.own.error(now, format!("it failed {PATIENCE} times and is switched off"));
+                self.own.error(now, format!("{why} – it failed {PATIENCE} times and is switched off"));
             }
         }
         used
@@ -679,17 +688,18 @@ impl Script {
         Ok(all.into_bytes())
     }
 
-    /// For the savegame, and for whoever goes on as the host.
-    pub fn memory(&self) -> Vec<u8> {
-        self.kept().unwrap_or_default()
+    /// For a savegame of any version.
+    pub fn lasting(&self) -> Option<Lasting> {
+        Some(Lasting { of: self.text, notes: String::from_utf8(self.kept().ok()?).ok()? })
     }
 
     /// Before the first thought. What cannot be read is left alone: it may come from anywhere.
-    pub fn remember(&mut self, bytes: &[u8]) {
-        let Some(all) = Some(bytes).filter(|b| b.len() <= MOST_MEMORY).and_then(|b| serde_json::from_slice::<serde_json::Value>(b).ok())
-        else {
-            return;
-        };
+    pub fn recall(&mut self, lasting: &Lasting, now: u32) {
+        if lasting.of != self.text {
+            return self.own.error(now, "this is not the script that was saved: `memory` begins empty".into());
+        }
+        let notes = Some(&lasting.notes).filter(|n| n.len() <= MOST_MEMORY);
+        let Some(all) = notes.and_then(|n| serde_json::from_str::<serde_json::Value>(n).ok()) else { return };
         let memory = from_json(&mut self.lua, &all["memory"]);
         if matches!(memory, Value::Table(_)) {
             self.lua.set_global("memory", memory);

@@ -176,6 +176,15 @@ pub struct SqStat {
 }
 
 impl SqStat {
+    fn add_owned(&mut self, (owner, cells): (u8, u16)) {
+        if cells > 0 {
+            match self.owners.binary_search_by_key(&owner, |o| o.0) {
+                Ok(at) => self.owners[at].1 += cells,
+                Err(at) => self.owners.insert(at, (owner, cells)),
+            }
+        }
+    }
+
     /// Cells that belong to a player.
     pub fn owned_by(&self, player: impl Into<usize>) -> u16 {
         let player = player.into();
@@ -735,6 +744,8 @@ impl Game {
         let w = &self.world;
         let mut s = SqStat::default();
         for y in sy * SQ..(sy * SQ + SQ).min(w.h) {
+            // (neighbours mostly have the same owner)
+            let mut run = (0, 0);
             for x in sx * SQ..(sx * SQ + SQ).min(w.w) {
                 let i = (y * w.w + x) as usize;
                 let r = w.resource[i];
@@ -743,11 +754,14 @@ impl Game {
                     s.res[k] = s.res[k].saturating_add((r & 15) as u16);
                 }
                 s.ground[(w.ground[i] >> 4) as usize] += 1;
-                match s.owners.binary_search_by_key(&w.owner[i], |o| o.0) {
-                    Ok(at) => s.owners[at].1 += 1,
-                    Err(at) => s.owners.insert(at, (w.owner[i], 1)),
+                let owner = w.owner[i];
+                if owner != run.0 {
+                    s.add_owned(run);
+                    run = (owner, 0);
                 }
+                run.1 += 1;
             }
+            s.add_owned(run);
         }
         s
     }

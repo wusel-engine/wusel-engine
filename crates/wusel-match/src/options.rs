@@ -337,8 +337,13 @@ pub fn apply_s3(values: &[(String, i32)], options: &mut S3Options) {
         statistics: value_in(values, "statistics_of_others") as u8,
         given_up: value_in(values, "giving_up") as u8,
     };
-    options.transport_order = value_in(values, "transport_order") as u8;
+    // (Transport+ is a thing of Settlers IV)
+    options.transport_order = u8::from(value_in(values, "transport_order") == BALANCED);
 }
+
+/// Values of the option `transport_order`: 0 is the original.
+const BALANCED: i32 = 1;
+const TRANSPORT_PLUS: i32 = 2;
 
 /// The options a match of Settlers III was begun with.
 pub fn of_s3(o: &S3Options) -> Values {
@@ -368,8 +373,9 @@ pub fn of_s3(o: &S3Options) -> Values {
 pub fn s4(values: &[(String, i32)]) -> Tweaks {
     let v = |key: &str| value_in(values, key);
     Tweaks {
-        transport_plus: v("transport_plus") != 0,
-        transport_order: v("transport_order") as u8,
+        // (the balanced order takes on every transport, too)
+        transport_plus: v("transport_order") != 0,
+        transport_order: u8::from(v("transport_order") == BALANCED),
         settler_limit: v("settler_limit") as u8,
         big_selection: v("big_selection") != 0,
         make_way: v("make_way") != 0,
@@ -436,8 +442,7 @@ fn choice_of(list: &[u16], minutes: u16) -> i32 {
 /// The options a match of Settlers IV was begun with.
 pub fn of_s4(t: &Tweaks) -> Values {
     values([
-        ("transport_plus", t.transport_plus.into()),
-        ("transport_order", t.transport_order.into()),
+        ("transport_order", if t.transport_order != 0 { BALANCED } else { i32::from(t.transport_plus) * TRANSPORT_PLUS }),
         ("settler_limit", t.settler_limit.into()),
         ("big_selection", t.big_selection.into()),
         ("make_way", t.make_way.into()),
@@ -522,12 +527,32 @@ mod tests {
                 let at = expected.iter().position(|(k, _)| k == o.key).unwrap();
                 let mut v = o.step(0, 1);
                 while v != 0 {
-                    expected[at].1 = v;
+                    // (a value that this game does not have is the original there)
+                    expected[at].1 = o.in_games(v, &[game]);
                     assert_eq!(turn(&[(o.key.into(), v)]), expected, "{game:?}: {} = {v}", o.key);
                     v = o.step(v, 1);
                 }
                 expected[at].1 = 0;
             }
+        }
+    }
+
+    /// Up to 0.5 there were two options about transports: matches and presets of that time mean what
+    /// they meant.
+    #[test]
+    fn transports_of_older_matches() {
+        for (plus, order, now) in [(0, 0, 0), (1, 0, TRANSPORT_PLUS), (0, 1, BALANCED), (1, 1, BALANCED)] {
+            let old = vec![("transport_plus".to_owned(), plus), ("transport_order".to_owned(), order)];
+            let t = s4(&old);
+            assert_eq!((t.transport_order, t.transport_plus || order == 1), (order as u8, plus == 1 || order == 1), "{plus} {order}");
+            assert_eq!((value_in(&old, "transport_order"), value_in(&of_s4(&t), "transport_order")), (now, now));
+            assert_eq!(s3(&old).transport_order, order as u8);
+            let mut new = old.clone();
+            wusel_options::renew_rules(&mut new);
+            assert_eq!(new, [("transport_order".to_owned(), now)]);
+            // a savegame of that time
+            let kept = Tweaks { transport_plus: plus == 1, transport_order: order as u8, ..Tweaks::default() };
+            assert_eq!(value_in(&of_s4(&kept), "transport_order"), now);
         }
     }
 

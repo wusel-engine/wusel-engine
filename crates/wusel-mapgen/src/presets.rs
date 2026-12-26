@@ -28,6 +28,11 @@ const fn preset(
 
 #[rustfmt::skip]
 pub const PRESETS: &[Preset] = &[
+    preset("west_east", "West against east", "Two teams of four, mirrored: much land, much of everything", &[
+        ("players", "8", "8"), ("teams", "2", "2"), ("team_layout", "west_east", "west_east"), ("size", "1024", "256"), ("symmetry", "both_diagonals", "left_right"),
+        ("style", "pangaea", "pangaea"), ("water", "0", "20"), ("edge", "9", ""), ("coast", "15", "30"), ("lakes", "5", "10"), ("mountains", "45", "50"),
+        ("richness", "75", "75"), ("ore_cover", "70", "90"), ("forest", "60", "60"), ("stone", "75", "75"), ("fish", "70", "70"), ("start_goods", "many", "many"),
+    ]),
     preset("balanced", "Balanced", "One continent for four, with all that is needed", &[]),
     preset("duel", "Duel", "Two players on an exactly symmetric small map", &[
         ("players", "2", "2"), ("size", "320", "80"), ("symmetry", "auto", "auto"), ("fairness", "5", "5"), ("frontier", "mountains", "mountains"), ("passes", "2", "2"),
@@ -82,6 +87,7 @@ pub const PRESETS: &[Preset] = &[
 fn game_value(game: Game, &(id, big, small): &(&str, &'static str, &'static str)) -> &'static str {
     match (game, small) {
         (Game::S1, "greenland" | "wasteland" | "winter" | "palms") => "",
+        (Game::S1, "left_right") => "both_diagonals",
         (Game::S1, _) if matches!(id, "swamp" | "harbours") => "",
         (Game::Widelands, "greenland") => "summer",
         (Game::Widelands, "wasteland") if big == "south" => "desert",
@@ -93,6 +99,22 @@ fn game_value(game: Game, &(id, big, small): &(&str, &'static str, &'static str)
 pub fn presets() -> &'static [Preset] {
     PRESETS
 }
+
+/// What a page for such maps begins with: in Settlers III and IV two teams, west against east.
+/// `modest`: for a device that has trouble with a match on so much land.
+pub fn beginning(game: Game, modest: bool) -> Recipe {
+    let id = if game.has_rings() { "west_east" } else { "balanced" };
+    let mut out = PRESETS.iter().find(|p| p.id == id).map_or_else(|| Recipe::new(game, ""), |p| p.recipe(game, ""));
+    if modest && game.has_rings() {
+        for (id, value) in MODEST {
+            let _ = out.set(id, value);
+        }
+    }
+    out
+}
+
+/// Less land and fewer players.
+pub const MODEST: [(&str, i32); 2] = [("size", 512), ("players", 4)];
 
 impl Preset {
     pub fn recipe(&self, game: Game, seed: &str) -> Recipe {

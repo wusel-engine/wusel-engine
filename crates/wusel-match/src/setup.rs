@@ -128,6 +128,9 @@ pub struct Place {
     /// Of the computer player here.
     #[serde(default)]
     pub temper: Temper,
+    /// The computer player here has its tribe from the option [`crate::same_tribes`]; nobody chose it.
+    #[serde(default)]
+    pub given: bool,
 }
 
 /// A machine that takes part. The host is number 0.
@@ -201,6 +204,7 @@ pub struct Setup {
     pub difficulty: u8,
     /// The options everybody shares (key, value), from the host's preset: the
     /// match begins with them ([`crate::options`]).
+    #[serde(deserialize_with = "options_of_today")]
     pub options: Vec<(String, i32)>,
     /// The changed numbers of buildings and units, from the host's preset. A
     /// campaign mission is played with the original ones.
@@ -221,6 +225,13 @@ pub struct Setup {
     pub show: Option<Show>,
     /// What the host calls the rules, for the others to read.
     pub called: RulesName,
+}
+
+/// Kept matches and other releases may have written options that are something else now.
+fn options_of_today<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Vec<(String, i32)>, D::Error> {
+    let mut all: Vec<(String, i32)> = Vec::deserialize(from)?;
+    wusel_options::renew_rules(&mut all);
+    Ok(all)
 }
 
 /// The preset a host plays with. It says nothing about the rules: they are in [`Setup::options`].
@@ -727,6 +738,8 @@ impl Setup {
         self.campaign = true;
         self.shared = true;
         for i in 0..self.places.len() {
+            // (Romans where the map says nothing)
+            self.places[i].tribe.get_or_insert(Tribe { game: GameId::S4, number: 0 });
             self.places[i].fixed = true;
             if i > 0 {
                 let computer = of_map.slots.get(i).is_some_and(|s| s.kind != 0);
@@ -780,6 +793,7 @@ impl Setup {
                 at: None,
                 guise: None,
                 temper: Temper::Usual,
+                given: false,
             });
             // (whoever was adopted elsewhere is at home here)
             let moves = |t: Tribe| !self.playable().contains(&t.game) || t.is_adopted() && t.home().game == self.rules();
@@ -883,7 +897,7 @@ impl Setup {
         self.places.truncate(count);
         while self.places.len() < count {
             let color = self.free_color(self.places.len());
-            self.places.push(Place { tribe: None, fixed: false, team: 0, color, computer: None, closed: false, at: None, guise: None, temper: Temper::Usual });
+            self.places.push(Place { tribe: None, fixed: false, team: 0, color, computer: None, closed: false, at: None, guise: None, temper: Temper::Usual, given: false });
         }
         for p in self.people.iter_mut().filter(|p| p.place.is_some_and(|at| usize::from(at) > count)) {
             (p.place, p.ready) = (None, false);
@@ -1014,6 +1028,7 @@ impl Setup {
                     Some(show) => show.from.is_some() && self.keeper(n) != Keeper::Lost,
                 };
                 let choosing = self.starts.now.is_some();
+                let from = self.person(machine, local).and_then(|p| p.place);
                 if !self.campaign
                     && place.is_none_or(open)
                     && let Some(p) = self.person_mut(machine, local)
@@ -1023,6 +1038,7 @@ impl Setup {
                 {
                     p.place = place;
                     p.ready = false;
+                    self.carry_tribe(from, place);
                 }
             }
             Wish::Ready { local, on } => {
@@ -1036,7 +1052,7 @@ impl Setup {
                     && !p.fixed
                     && tribe.is_none_or(|t| offered.contains(&t))
                 {
-                    (p.tribe, p.guise) = (tribe, None);
+                    (p.tribe, p.guise, p.given) = (tribe, None, false);
                 }
             }
             Wish::Guise { local, tribe, guise } => {
@@ -1046,7 +1062,7 @@ impl Setup {
                     false => tribe.is_none_or(|t| offered.contains(&t)),
                 };
                 if let Some(p) = self.own_place(machine, local).filter(|p| can(p)) {
-                    (p.tribe, p.guise) = (tribe, guise);
+                    (p.tribe, p.guise, p.given) = (tribe, guise, false);
                     self.check_guises();
                     // (one that does not go with the tribe changes nothing at all)
                     if self.own_place(machine, local).is_some_and(|p| p.guise != guise) {
@@ -1236,9 +1252,18 @@ impl Setup {
     /// Host: this computer player on every free place, as many as there are; where it cannot play,
     /// one that can, about as strong. Says how many came.
     pub fn fill(&mut self, computer: &Computer) -> usize {
-        let free = |s: &Setup, n: u8| s.place(n).is_some_and(|p| !p.closed) && !s.taken(n);
-        let places: Vec<u8> = (1..=self.places.len() as u8).filter(|n| free(self, *n)).collect();
-        places.into_iter().filter(|n| self.set_like(*n, computer)).count()
+        let free = self.free_places();
+        self.fill_places(&free, computer)
+    }
+
+    /// Host: the same for these places.
+    pub fn fill_places(&mut self, places: &[u8], computer: &Computer) -> usize {
+        places.iter().filter(|n| self.set_like(**n, computer)).count()
+    }
+
+    /// Open places where nobody plays yet.
+    pub fn free_places(&self) -> Vec<u8> {
+        (1..=self.places.len() as u8).filter(|n| self.place(*n).is_some_and(|p| !p.closed) && !self.taken(*n)).collect()
     }
 
     /// Host: this one for all computer players that are there.
@@ -1250,7 +1275,12 @@ impl Setup {
 
     /// Host: every computer player stays who it is and becomes as strong as this one.
     pub fn set_strength(&mut self, like: &Computer) {
-        for n in self.computer_places() {
+        self.set_strength_at(&self.computer_places(), like);
+    }
+
+    /// Host: the same for the computer players of these places.
+    pub fn set_strength_at(&mut self, places: &[u8], like: &Computer) {
+        for &n in places {
             let Some(old) = self.place(n).and_then(|p| p.computer.clone()) else { continue };
             self.set_computer(n, Some(if old.ai == like.ai { like.clone() } else { Computer::like(&old.ai, like) }));
         }
@@ -1258,14 +1288,9 @@ impl Setup {
 
     /// How strong the strongest computer player is: 0 easy, 1 normal, 2 hard. `None`: there is none.
     pub fn strongest(&self) -> Option<u8> {
-        let of_three = |c: &Computer| match ai::find(c).map_or(1, |a| a.about().levels.len()) {
-            0 | 1 => 1,
-            all => ((usize::from(c.level).clamp(1, all) * 3).div_ceil(all) - 1) as u8,
-        };
         self.places.iter().filter_map(|p| p.computer.as_ref()).map(of_three).max()
     }
 
-    /// Places with a computer player.
     /// Places with a computer player. (Those of scripts are no computer players.)
     pub fn computer_places(&self) -> Vec<u8> {
         let plays = |p: &Place| p.computer.as_ref().is_some_and(|c| c.ai != ai::SCRIPT);
@@ -1365,7 +1390,7 @@ impl Setup {
         let fits = tribe.is_none_or(|t| self.tribes(player).contains(&t));
         match self.place_mut(player) {
             Some(p) if fits && !p.fixed && p.computer.is_some() => {
-                (p.tribe, p.guise) = (tribe, None);
+                (p.tribe, p.guise, p.given) = (tribe, None, false);
                 true
             }
             _ => false,
@@ -1478,6 +1503,8 @@ impl Setup {
                 z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
                 z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
                 p.tribe = Some(choices[((z ^ (z >> 31)) % choices.len() as u64) as usize]);
+                // (where each team has every tribe somebody may have had this one)
+                self.spread_tribes(Some(n));
             }
         }
     }
@@ -1882,7 +1909,9 @@ impl Setup {
             (false, _) => Slot { team: 0, kind: 0 },
             _ if self.places[n as usize - 1].tribe.is_some_and(|t| t.game != GameId::S4) => Slot { team, kind: Slot::GUEST },
             (true, None) => Slot { team, kind: 1 },
-            (true, _) => Slot { team, kind: 2 },
+            // (the goods at the start know two kinds of computer players: easy ones get some more
+            // than people, all others twice that and a few soldiers)
+            (true, Some(c)) => Slot { team, kind: if of_three(c) == 0 { 2 } else { 3 } },
         };
         (1..).zip(self.teams()).map(slot).collect()
     }
@@ -1891,6 +1920,14 @@ impl Setup {
     pub fn teams(&self) -> Vec<u8> {
         let mut unused = (1..=u8::MAX).filter(|t| self.places.iter().all(|p| p.team != *t));
         self.places.iter().map(|p| if p.team > 0 { p.team } else { unused.next().unwrap_or(0) }).collect()
+    }
+}
+
+/// How strong a computer player is among its own: 0 easy, 1 normal, 2 hard.
+fn of_three(c: &Computer) -> u8 {
+    match ai::find(c).map_or(1, |a| a.about().levels.len()) {
+        0 | 1 => 1,
+        all => ((usize::from(c.level).clamp(1, all) * 3).div_ceil(all) - 1) as u8,
     }
 }
 

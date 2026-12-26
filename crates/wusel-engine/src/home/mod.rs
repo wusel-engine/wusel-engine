@@ -7,6 +7,7 @@
 
 mod act;
 pub(crate) mod after;
+mod along;
 mod arena;
 pub(crate) mod aside;
 pub mod bench;
@@ -48,6 +49,7 @@ mod shell;
 pub(crate) mod saving;
 pub mod sources;
 pub mod window;
+mod tidying;
 mod wrapping;
 
 use crate::gpu::Gpu;
@@ -260,15 +262,19 @@ pub struct Home {
     taken: sources::Taken,
     /// Everything is being copied beside the program.
     moving: Option<beside::Moving>,
+    /// Where it was before, once somebody has been asked about it.
+    old_place: Option<beside::Old>,
     /// The program is being installed or removed.
     working: Option<installing::Work>,
     /// The program that was installed, and where it keeps its things.
     installed: Option<PathBuf>,
-    installed_home: Option<PathBuf>,
+    hands: Option<along::Hands>,
+    along: Option<std::sync::mpsc::Receiver<along::Found>>,
     /// Copies of the games are being made or deleted.
     owning: Option<own::Work>,
     /// Everything is being put into one folder or file, or back.
     wrapping: Option<wrapping::Work>,
+    tidying: Option<tidying::Work>,
     /// The window is there, with sound and devices.
     awake: bool,
     /// When (`clock`) the skin moves something the next time.
@@ -415,7 +421,12 @@ impl Home {
     /// not wait for campaigns and savegames, too.
     /// In the menu of the original games they are those of this one.
     fn prepare_settings(size: (u32, u32), under: Under) -> Prepared {
-        Self::prepare_with(size, under, Self::settings, drawn::over_match)
+        let world = || {
+            // (what is set in the match is told in the words of the game: they are read here, where nobody waits)
+            crate::my_start::titles();
+            Self::settings()
+        };
+        Self::prepare_with(size, under, world, drawn::over_match)
     }
 
     /// The same for the savegames of a match.
@@ -476,9 +487,11 @@ impl Home {
             installing: crate::setup::wanted().then(crate::setup::state),
             own_copies: own::offered(),
             edition: wrapping::offered(),
+            places: tidying::offered(),
             report: reporting::world(),
             // (also over a match: what is remembered there is remembered with all the rest)
             memory: Memory::read(&remembered::get(MENU)),
+            starts: crate::my_start::all(),
             ..World::default()
         };
         gather::presets(&mut world);
@@ -610,9 +623,12 @@ impl Home {
             moving: None,
             working: None,
             installed: None,
-            installed_home: None,
+            hands: None,
+            along: None,
             owning: None,
+            old_place: None,
             wrapping: None,
+            tidying: None,
             awake: false,
             lively: 0.0,
             touched: 0.0,
@@ -637,6 +653,7 @@ impl Home {
             home.fit();
             home.release_came_back();
         }
+        home.look_along();
         if window {
             home.wake();
         }
@@ -1078,6 +1095,7 @@ impl Home {
                 continue;
             }
             self.ui.lend(pic, i.w as f32, i.h as f32);
+            self.ui.land(pic, &i);
             self.fresh.push_back((pic, i));
         }
         while let Some(later) = &self.later {
@@ -1148,6 +1166,7 @@ impl Home {
         changed |= self.look_setup();
         changed |= self.look_own();
         changed |= self.look_edition();
+        changed |= self.look_places();
         changed |= self.look_report();
         changed |= self.look_keys();
         let stand = match () {
@@ -1339,8 +1358,9 @@ impl Home {
         }
         let machine = self.menu.world.machine;
         let setup = self.menu.world.setup.clone();
-        // (a guest may still have a map of their own from before)
-        let own = self.map.take().filter(|_| machine == 0);
+        // (a guest may still have a map of their own from before; it stays here for another try,
+        // should the match not begin)
+        let own = self.map.clone().filter(|_| machine == 0);
         let (title, map) = match (own, &setup) {
             // (what the map says of itself is about the one map)
             (Some(_), Some(s)) if !s.repeat.is_once() => (s.title(), None),

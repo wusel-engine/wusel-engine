@@ -335,9 +335,12 @@ impl Room {
 /// The match of this room begins, with everybody who has a place in it.
 pub(crate) fn begin(lobby: HostLobby<DynLink>, code: Option<String>, game: Match, texture_set: u8) -> Session {
     let (name, identity, again) = (lobby.name(), lobby.transport.identity(), lobby.show.is_some());
+    let agreed = lobby.setup.options.clone();
     let mut host = lobby.start(game, texture_set);
-    let rules = if again { crate::options::session_rules_again } else { crate::options::session_rules };
-    host.set_options(rules(&host.game));
+    host.set_options(match again {
+        true => crate::options::session_rules_again(&host.game),
+        false => crate::options::session_rules_as(&host.game, &agreed),
+    });
     (host.name, host.identity) = (name, identity);
     host.set_room_code(code);
     Session::Host(Box::new(host))

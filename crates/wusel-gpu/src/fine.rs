@@ -213,6 +213,14 @@ impl Space {
         Some(Spot { layer: open as u32, age: layer.age, at })
     }
 
+    /// Nothing that was put anywhere is there any more.
+    fn forget(&mut self) {
+        for l in &mut self.layers {
+            *l = Layer { age: l.age.wrapping_add(1), ..Default::default() };
+        }
+        self.open = [usize::MAX; 2];
+    }
+
     fn empty_layer(&mut self, extra: bool) -> Option<usize> {
         let extras = self.layers.iter().filter(|l| l.extra).count();
         let enough = extra && extras >= (self.most * EXTRA / 4).max(1);
@@ -389,6 +397,12 @@ impl FineStore {
         Some(spot)
     }
 
+    /// Everything goes, and most of the memory: the machine needs it for something else.
+    pub fn give_back(&mut self, device: &wgpu::Device) {
+        self.space.forget();
+        self.arrays = Self::arrays(device, self.form, &self.layout, &self.sampler, 1);
+    }
+
     /// Twice as many layers, with what is there.
     fn grow(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
         let old = self.arrays.layers;
@@ -483,6 +497,16 @@ mod tests {
         }
         space.layers[3].used = 5000;
         assert!(space.place(PAGE, PAGE, false).is_none() && space.place(16, 16, true).is_none());
+    }
+
+    #[test]
+    fn nothing_is_left_after_giving_back() {
+        let mut space = Space::new(2);
+        let old = [space.place(PAGE, PAGE, false).unwrap(), space.place(16, 16, true).unwrap()];
+        space.forget();
+        assert!(old.iter().all(|s| space.layers[s.layer as usize].age != s.age));
+        space.now = 5000;
+        assert!(space.place(PAGE, PAGE, false).is_some_and(|new| !old.contains(&new)));
     }
 
     #[test]

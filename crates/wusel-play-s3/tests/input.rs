@@ -6,6 +6,7 @@
 use crate::common;
 use common::*;
 use wusel_drawings::pointers::Sign;
+use wusel_input::action::Action as Do;
 use wusel_input::controls::Controls;
 use wusel_input::device::{MouseButton, PadButton, TouchPhase};
 use wusel_input::key::Key;
@@ -496,4 +497,28 @@ fn a_word_with_the_keyboard_of_the_system() {
     assert_eq!(said(&desk), ["Schöne Grüße"]);
     desk.frame();
     assert!(desk.table.entry().is_none());
+}
+
+/// While the key is held there is a point for the others in every picture, and then the line ends.
+#[test]
+fn draws_for_allies() {
+    let Some(mut desk) = desk(&[Some(0)], Options::recommended(), (1280, 900)) else { return };
+    let at = site(&desk, 0);
+    let (x, y) = desk.at_point(0, at);
+    desk.mouse((x, y));
+    desk.outs.clear();
+    desk.hold_key(Key::AltLeft, true);
+    desk.hold_key(Key::KeyJ, true);
+    desk.mouse((x + 60.0, y));
+    desk.frame();
+    desk.hold_key(Key::KeyJ, false);
+    desk.hold_key(Key::AltLeft, false);
+    desk.frame();
+    let drawn: Vec<_> = desk.outs.iter().filter(|o| matches!(o, Out::Signal { .. } | Out::Drawn { .. })).collect();
+    let place = |o: &Out| if let Out::Signal { what: Do::Draw, at, .. } = o { Some(*at) } else { None };
+    assert_eq!(drawn.iter().filter(|o| matches!(o, Out::Drawn { seat: 0 })).count(), 1);
+    assert!(matches!(drawn.last(), Some(Out::Drawn { seat: 0 })), "{drawn:?}");
+    let (first, last) = (drawn.first().and_then(|o| place(o)), drawn.iter().rev().nth(1).and_then(|o| place(o)));
+    let (Some(first), Some(last)) = (first, last) else { panic!("{drawn:?}") };
+    assert!(last.0 > first.0 && last.1 == first.1, "{first:?} {last:?}");
 }

@@ -4,8 +4,8 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later AND GPL-2.0-or-later
 //
-// The land. No vertex buffers: one instance is one node of the visible part of
-// the map, and its triangles are made from the texture `nodes`.
+// The land. One instance is one node of the visible part of the map, and its triangles are made
+// from the texture `nodes`; of the soft edges and roads each is one, from a list of those there are.
 
 struct Frame {
     // Land pixels in the middle of the picture, and from there to clip space.
@@ -48,10 +48,10 @@ struct Out {
     @location(3) @interpolate(flat) picture: u32,
 }
 
-const NOTHING = Out(vec4<f32>(2.0, 2.0, 2.0, 1.0), vec2<f32>(), vec2<f32>(), 0.0, 0u);
-
+// (Whole numbers are slow to divide on the graphics cards of phones; the half keeps the quotient
+// away from the next one.)
 fn wrap(p: vec2<i32>) -> vec2<i32> {
-    return ((p % frame.map) + frame.map) % frame.map;
+    return p - vec2<i32>(floor((vec2<f32>(p) + 0.5) / vec2<f32>(frame.map))) * frame.map;
 }
 
 fn texel(p: vec2<i32>, n: i32) -> vec4<u32> {
@@ -79,9 +79,9 @@ fn on_screen(place: vec2<f32>) -> vec4<f32> {
     return vec4<f32>((place - frame.center) * frame.scale, 0.0, 1.0);
 }
 
-fn node_of(instance: u32) -> vec2<i32> {
-    let i = i32(instance);
-    return frame.first + vec2<i32>(i % frame.columns, i / frame.columns);
+fn node_of(number: u32) -> vec2<i32> {
+    let row = i32((f32(number) + 0.5) / f32(frame.columns));
+    return frame.first + vec2(i32(number) - row * frame.columns, row);
 }
 
 fn right(p: vec2<i32>) -> vec2<i32> { return p + vec2<i32>(1, 0); }
@@ -115,11 +115,11 @@ fn land(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u
     return Out(on_screen(c.place), c.uv, vec2<f32>(0.0, 1.0), c.light, picture_of(terrain_of(n, which)));
 }
 
-// A neighbour's ground creeps over the edge.
+// A neighbour's ground creeps over the edge. `part`: six times the node's number, and which edge.
 @vertex
-fn edge(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u32) -> Out {
-    let n = node_of(instance);
-    let side = vertex / 3u;
+fn edge(@builtin(vertex_index) vertex: u32, @location(0) part: u32) -> Out {
+    let n = node_of(part / 6u);
+    let side = part % 6u;
     let r = right(n);
     let br = below_right(n);
     let bl = below_left(n);
@@ -135,26 +135,19 @@ fn edge(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u
         case 4u: { corners = array(bl, br, n); from_ = bl; }
         default: { corners = array(n, bl, br); from_ = n - vec2<i32>(1, 0); }
     }
-    let mine = terrain_of(n, which);
     let other = terrain_of(from_, 1 - which);
-    if mine == other || tables.terrains[mine & 511u].z >= tables.terrains[other & 511u].z {
-        return NOTHING;
-    }
-    let i = vertex % 3u;
-    let c = corner(corners[i]);
+    let c = corner(corners[vertex]);
     var fades = array<vec2<f32>, 3>(vec2<f32>(1.0, 0.0), vec2<f32>(0.0, 0.0), vec2<f32>(0.5, 1.0));
-    return Out(on_screen(c.place), c.uv, fades[i], c.light, picture_of(other));
+    return Out(on_screen(c.place), c.uv, fades[vertex], c.light, picture_of(other));
 }
 
+// `part`: three times the node's number, and which of its roads.
 @vertex
-fn roads(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u32) -> Out {
-    let n = node_of(instance);
-    let dir = vertex / 6u;
+fn roads(@builtin(vertex_index) vertex: u32, @location(0) part: u32) -> Out {
+    let n = node_of(part / 3u);
+    let dir = part % 3u;
     let t = texel(n, 0);
     let kind = (t.z >> (dir * 2u)) & 3u;
-    if kind == 0u {
-        return NOTHING;
-    }
     var to = right(n);
     if dir == 1u { to = below_right(n); }
     if dir == 2u { to = below_left(n); }
@@ -167,7 +160,7 @@ fn roads(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: 
         vec2<f32>(0.0, 1.0), vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 1.0),
         vec2<f32>(1.0, 1.0), vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 0.0),
     );
-    let uv = corners[vertex % 6u];
+    let uv = corners[vertex];
     let place = mix(a.place - over, b.place + over, uv.x) + side * (uv.y * 2.0 - 1.0);
     let set_ = tables.roads[(t.w * 2u + u32(kind == 3u)) & 63u];
     let pictures = select(set_.xy, set_.zw, kind == 2u);
