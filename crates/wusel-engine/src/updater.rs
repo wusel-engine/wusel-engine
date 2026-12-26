@@ -417,7 +417,7 @@ fn check(load: bool) -> Result<Status> {
         return Ok(Status::UpToDate);
     }
     // the notes of recent releases (for "what's new", also offline later)
-    let all = get_json(&format!("{}/{REPO}/releases?per_page=30", api())).unwrap_or_default();
+    let all = get_json(&format!("{}/{REPO}/releases?per_page=30", api())).unwrap_or_else(|_| serde_json::json!([latest]));
     crate::whatsnew::cache_notes(&all);
     let suffix = own_suffix().context("no package for this platform")?;
     let Some((from, version, package)) = newest_with_package(&latest, &all, suffix, VERSION) else {
@@ -574,7 +574,7 @@ pub fn restart_now(next: &[String]) -> Option<String> {
 
 /// The program's folder (macOS: the .app bundle) and the program.
 fn install_target() -> Result<(PathBuf, PathBuf)> {
-    let exe = std::env::current_exe()?.canonicalize()?;
+    let exe = home::plain(std::env::current_exe()?.canonicalize()?);
     if cfg!(target_os = "macos") {
         // …/Wusel Engine.app/Contents/MacOS/wusel-engine
         let app = exe.ancestors().nth(3).context("not inside an .app")?.to_path_buf();

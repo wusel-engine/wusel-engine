@@ -1007,10 +1007,10 @@ fn a_few_options_and_all_of_them() {
     assert_eq!(entries(&d), few);
     assert_eq!(chosen_tab(&d), ("General".into(), 4));
     // the others come below that line, and go again
-    let more = ["head:Program", "opt:crashes", "install", "keep-beside", "first-day", "head:Picture", "opt:shadows", "head:Sound", "opt:voices"];
+    let more = ["head:Program", "opt:crashes", "install", "keep-beside", "edition", "first-day", "head:Picture", "opt:shadows", "head:Sound", "opt:voices"];
     let page = d.menu.shown();
     let Some(Body::Options(all)) = page.part("main") else { panic!("no options") };
-    assert_eq!(all.last().map(|e| &*e.name), Some("Expert options (6)"));
+    assert_eq!(all.last().map(|e| &*e.name), Some("Expert options (7)"));
     d.click("experts");
     assert_eq!(entries(&d), [&few[..], &more[..]].concat());
     d.click("experts");
@@ -2661,7 +2661,7 @@ fn a_newer_version_says_so_once() {
     // not over another page, and not without one
     d.show("options");
     assert!(!told(&mut d, Update::Ready("99.0".into())));
-    d.show("start");
+    d.menu.open(&mut d.ui, "start");
     d.wait(0.5);
     assert!(!told(&mut d, Update::None));
     assert!(told(&mut d, Update::Ready("99.0".into())) && d.reads("Restart now") && d.reads("Later"));

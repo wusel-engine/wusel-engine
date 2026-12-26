@@ -569,6 +569,14 @@ distribution:
   packages of a release goes into the list in `wusel_setup`, or it stays behind
   when somebody removes the program. `.github/scripts/test-setup.ps1` tries all
   of it on Windows before each release;
+- `packaging/online-setup/` is a small program of its own, the online setup for Windows. The same
+  file is in every release, so read its README before you change anything there. What it needs of a
+  release are two names: `SHA256SUMS` and `Wusel-Engine-Setup.exe`, never rename them;
+- the updater (`updater.rs`) looks for a newer version while the program starts, for three seconds
+  at most. If there is one, the menu begins with the page `update`, which loads it and starts it, and
+  can always be left. Nothing of that in a match, or if the program was started with a file or an
+  invitation. The option `auto_updates` has the other ways. To try it with releases of your own:
+  `WUSEL_RELEASES=http://127.0.0.1:<port>`, `.github/scripts/made-up-release.py`;
 - a package that updates the engine itself builds it with
   `WUSEL_UPDATES=off` (or its platform answers `manages_updates`);
 - where one opens or joins a match, the program on its own tells of the Warpzone

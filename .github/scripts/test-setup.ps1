@@ -181,7 +181,8 @@ Start-Sleep 4
 Screen "newer-done"
 $server.Kill()
 Remove-Item Env:WUSEL_RELEASES
-Stop-Process -Id $p.Id -ErrorAction SilentlyContinue; $null = $p.WaitForExit(10000)
+# (closed, not killed: it takes its own folder away when it ends)
+$p.Refresh(); $null = $p.CloseMainWindow(); $null = $p.WaitForExit(10000)
 Check "with its entry in the start menu" (Test-Path $links[0])
 $null = Run $Setup "--uninstall --silent --all"
 Check "nothing of it is left" (Until { -not (Test-Path $folder) -and -not (Get-ChildItem $env:TEMP -Filter "wusel-engine-*") })
