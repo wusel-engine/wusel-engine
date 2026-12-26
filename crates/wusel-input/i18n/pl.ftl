@@ -263,9 +263,9 @@ action-match-s3-build-resources = Budynki: surowce
 action-match-s3-build-food = Budynki: żywność
 action-match-s3-build-military = Budynki: wojsko
 action-match-s3-build-others = Budynki: inne
-action-match-s3-stock = Towary w magazynach
+action-match-s3-stock = Materiały w magazynach
 action-match-s3-tools = Narzędzia i broń
-action-match-s3-shares = Podział towarów
+action-match-s3-shares = Podział materiałów
 action-match-s3-transport = Kolejność transportu
 action-match-s3-population = Osadnicy: przegląd
 action-match-s3-professions = Zawody
@@ -316,8 +316,8 @@ action-match-s4-population = Osadnicy: przegląd
 action-match-s4-professions = Zawody
 action-match-s4-specialists = Specjaliści
 action-match-s4-find = Znajdź osadników
-action-match-s4-stock = Towary w magazynach
-action-match-s4-shares = Podział towarów
+action-match-s4-stock = Dobra w magazynach
+action-match-s4-shares = Podział dóbr
 action-match-s4-transport = Kolejność transportu
 
 # Widelands

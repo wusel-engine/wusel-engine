@@ -42,7 +42,7 @@ words! {
     Letters = "Buchstaben|Letters|Lettere|Lettres|Litery|Letras|글자|文字",
     OtherPictures = "Andere Grafik|Other graphics|Altra grafica|Autres graphismes|Inna grafika|Otros gráficos|다른 그래픽|別のグラフィック",
     AllSettings = "Alle Einstellungen|All settings|Tutte le impostazioni|Tous les réglages|Wszystkie ustawienia|Todos los ajustes|모든 설정|すべての設定",
-    Chains = "Warenketten|Production chains|Catene di merci|Chaînes de production|Łańcuchy towarów|Cadenas de producción|생산 사슬|生産の流れ",
+    Chains = "Warenketten|Production chains|Catene di merci|Chaînes de production|Łańcuchy materiałów|Cadenas de producción|생산 사슬|生産の流れ",
     Standing = "Statistik der Partie|Match statistics|Statistiche della partita|Statistiques de la partie|Statystyka partii|Estadísticas de la partida|경기 통계|対戦の統計",
     Help = "Hilfe|Help|Aiuto|Aide|Pomoc|Ayuda|도움말|ヘルプ",
     MapLand = "Kleine Karte: was das Land zeigt|Small map: what the land shows|Mappa piccola: che cosa mostra il terreno|Petite carte : ce que montre le terrain|Mała mapa: co pokazuje teren|Mapa pequeño: qué muestra el terreno|작은 지도: 땅에 표시할 것|小さな地図：土地の表示",
