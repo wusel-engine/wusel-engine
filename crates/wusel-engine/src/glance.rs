@@ -1,25 +1,40 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The numbers of a match its player wants to have an eye on (option `counters`): kept in the
-//! settings, for each game its own, with ready sets to begin with. The interfaces of the games
+//! The numbers of a match its player wants to have an eye on (options `counters` and `stock_view`): kept
+//! in the settings, for each game its own, with ready sets to begin with. The interfaces of the games
 //! draw them, `wusel_players::glance` says where.
 
 use crate::settings;
 
-/// Are there any?
+/// Are there any in Settlers III?
 pub fn on() -> bool {
     crate::options::on("counters")
 }
 
-/// In Settlers IV one block of numbers and groups takes the lower part of the side panel, where the
-/// original has its overview and the second view of the map (option `side_block`).
+/// Where Settlers IV shows stocks and people: the values of its option `stock_view`.
+pub const PANEL: i32 = 0;
+pub const CORNER: i32 = 1;
+pub const BOTH: i32 = 2;
+pub const NUMBERS: i32 = 4;
+
+pub fn view() -> i32 {
+    crate::options::value("stock_view")
+}
+
+/// The bar in the upper right corner.
+pub fn bar() -> bool {
+    matches!(view(), CORNER | BOTH)
+}
+
+/// One block of numbers and groups takes the lower part of the side panel, where the original has its
+/// overview and the second view of the map.
 pub fn block() -> bool {
-    crate::options::value("side_block") == 1
+    view() == NUMBERS
 }
 
 /// The original's overview is there, if the window is high enough.
 pub fn overview() -> bool {
-    crate::options::value("side_block") == 0
+    matches!(view(), PANEL | BOTH)
 }
 
 /// Its second view of the map, too (option `second_view`).
@@ -27,35 +42,10 @@ pub fn second_view() -> bool {
     !block() && crate::options::value("second_view") == 0
 }
 
-/// Where they stand.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Place {
-    /// In the room below the side panel, if all of them fit there; else as [`Self::Corner`].
-    #[default]
-    Below,
-    /// A bar in the upper right corner.
-    Corner,
-    /// Where the side panel has something that can be done without.
-    Window,
-}
-
-const PLACES: [(Place, &str); 3] = [(Place::Below, "below"), (Place::Corner, "corner"), (Place::Window, "window")];
-
-pub fn place(game: &str) -> Place {
-    let settings = settings::get();
-    let name = settings.counters_place.get(game);
-    PLACES.iter().find(|p| name.is_some_and(|n| n == p.1)).map(|p| p.0).unwrap_or_default()
-}
-
-pub fn put(game: &str, place: Place) {
-    let name = PLACES.iter().find(|p| p.0 == place).map_or("", |p| p.1);
-    settings::update(|s| _ = s.counters_place.insert(game.into(), name.into()));
-}
-
 /// The ready sets, the first one for somebody who has never chosen.
 pub const SETS: [&str; 4] = ["little", "economy", "war", "everything"];
 
-/// One more for the block of Settlers IV, which begins with it.
+/// One more for Settlers IV, which begins with it: the numbers come instead of the overview.
 pub const OVERVIEW: &str = "overview";
 
 /// The block's own numbers in the settings, beside those of `s4`.

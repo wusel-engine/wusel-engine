@@ -52,12 +52,13 @@ impl Build<'_> {
             if matches!(p.who, Who::House(_)) {
                 let mut name = None;
                 let mut said = Vec::new();
-                for c in &p.cells {
+                for (at, c) in p.cells.iter().enumerate() {
                     match c {
                         Cell::Press { id, name: n, help } => name = Some(press(*id, row(vec![label(n).lines(2).wide()])).plate(Plate::Quiet).help(help).wide()),
                         Cell::Note(t) => said.push(t.to_string()),
                         _ => {}
                     }
+                    said.extend(p.under(at).map(|u| u.text.to_string()));
                 }
                 // somebody alone says it all in the first line
                 let number = p.cells.iter().find_map(|c| if let Cell::Place { number, color } = c { Some(disc(*color, *number)) } else { None });
@@ -72,7 +73,7 @@ impl Build<'_> {
             } else if let Some((_, lines)) = cards.last_mut() {
                 let mut it = Vec::new();
                 let mut said = Vec::new();
-                for c in &p.cells {
+                for (at, c) in p.cells.iter().enumerate() {
                     match c {
                         Cell::Place { number, color } => it.push(disc(*color, *number)),
                         Cell::Sign(Sign::Person) => it.push(sign(Sign::Person, 34.0)),
@@ -81,6 +82,7 @@ impl Build<'_> {
                         Cell::Note(t) => said.push(t.to_string()),
                         _ => {}
                     }
+                    said.extend(p.under(at).map(|u| u.text.to_string()));
                 }
                 lines.push(row(it).gap(10.0).align(Align::Center, Align::Start));
                 if !said.is_empty() {

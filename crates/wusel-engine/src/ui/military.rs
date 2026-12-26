@@ -295,7 +295,7 @@ impl Ui {
             .get(self.player as usize - 1)
             .map_or([0; 10], |m| m.recruit);
         self.snap.recruit = orders;
-        let barracks = self.snap.ctx.container == 22;
+        let barracks = self.sets(super::sites::SOLDIERS);
         for k in cont.controls.iter().filter(|k| k.kind == 2) {
             let Some((_, slot)) = soldier_of(self.tribe, self.tname(k.tooltip)) else {
                 continue;
@@ -328,7 +328,7 @@ impl Ui {
     /// More or fewer of the soldiers chosen in the bar.
     pub(super) fn recruit_step(&mut self, delta: i32, abs: Option<i32>) -> Option<UiEvent> {
         let id = self.snap.ctx.id;
-        if self.snap.ctx.container != 22 || id == 0 {
+        if !self.sets(super::sites::SOLDIERS) {
             return None;
         }
         let slot = self.sel.recruit;

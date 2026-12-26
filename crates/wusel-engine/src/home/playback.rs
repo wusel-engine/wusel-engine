@@ -820,7 +820,7 @@ fn person(r: &Row) -> Person {
         (None, None) => Cell::Empty,
     };
     let cells = vec![first, Cell::Name(r.name.as_str().into()), Cell::Note(r.note.as_str().into())];
-    Person { id: id_of(r.control), seat: r.chosen.then_some(0), who: Default::default(), cells }
+    Person { id: id_of(r.control), seat: r.chosen.then_some(0), who: Default::default(), cells, under: None }
 }
 
 fn page_of(now: &Shown) -> Page {
@@ -892,7 +892,7 @@ fn part_of(row: &lab::Row) -> (&'static str, Body) {
         lab::Row::Players(all) => {
             let one = |(id, number, color, name, on): &(Id, u8, [u8; 4], String, bool)| {
                 let cells = vec![Cell::Place { number: usize::from(*number), color: *color }, Cell::Name(name.as_str().into())];
-                Person { id: *id, seat: on.then_some(0), who: Default::default(), cells }
+                Person { id: *id, seat: on.then_some(0), who: Default::default(), cells, under: None }
             };
             ("owner", Body::People(People { id: id("lab-owner"), columns: Vec::new(), rows: all.iter().map(one).collect() }))
         }

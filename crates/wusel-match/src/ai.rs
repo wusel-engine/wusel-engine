@@ -111,11 +111,16 @@ impl Cheat {
     /// Those that the match itself carries out, for any computer player of any game: see [`Gift`].
     pub const GIFTS: [Cheat; 3] = [Cheat::Goods, Cheat::Soldiers, Cheat::Settlers];
 
-    /// Whether it is called cheating: what it is given, or its soldiers are. To know the map, and mines
-    /// that never run dry, belong to the computer players of the originals, and who begins with more
-    /// gets nothing later: that is said as well, but not by this word.
+    /// Whether it is called cheating: only what it is given during a match. To know the map, and mines
+    /// that never run dry, belong to the computer players of the originals, and [`Cheat::is_bonus`] is
+    /// another thing: all of that is said as well, but not by this word.
     pub fn is_cheating(self) -> bool {
-        !matches!(self, Cheat::Sight | Cheat::Mines | Cheat::Start)
+        Cheat::GIFTS.contains(&self)
+    }
+
+    /// Soldiers that fight better, and more at the start.
+    pub fn is_bonus(self) -> bool {
+        matches!(self, Cheat::Strength | Cheat::Start)
     }
 
     /// For texts and files, for ever.

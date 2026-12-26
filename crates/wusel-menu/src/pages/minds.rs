@@ -11,7 +11,7 @@ use crate::{
     world::*,
 };
 use wusel_input::action::Action;
-use wusel_match::ai::Cheat;
+use wusel_match::ai::{Cheat, Computer, Head};
 use wusel_ui::{
     node::Sign,
     page::*,
@@ -27,11 +27,11 @@ impl Menu {
                 games.sort();
                 games.dedup();
                 let by = if m.author.is_empty() { String::new() } else { self.tw("by", &[("name", &m.author)]) };
-                let cheats = if m.cheats.iter().any(|c| c.1.is_cheating()) { self.t("cheats") } else { String::new() };
+                let [cheats, bonus] = self.cheat_words(m.cheats.iter().map(|c| c.1));
                 Item {
                     sign: Some(Sign::Computer),
                     badge: games.first().map_or("", |g| badge(tag(*g))).into(),
-                    note: Menu::line(&[&by, &cheats]).into(),
+                    note: Menu::line(&[&by, &cheats, &bonus]).into(),
                     ..Item::new(self.id(&format!("mind:{}", m.id)), &m.name)
                 }
             };
@@ -56,7 +56,7 @@ impl Menu {
         let mut cheats: Vec<Cheat> = m.cheats.iter().map(|c| c.1).collect();
         cheats.sort();
         cheats.dedup();
-        text.push(self.cheat_text(&cheats));
+        text.push(self.cheat_text(&cheats, None));
         let mut tribes: Vec<String> = Vec::new();
         for name in m.tribes.iter().map(|t| self.tribe_name(*t)) {
             // (there are Romans in several games)
@@ -70,14 +70,53 @@ impl Menu {
         text.join("\n\n")
     }
 
-    /// What it may do for a story: a heading and a line for each, or that it does not cheat.
-    pub(crate) fn cheat_text(&self, cheats: &[Cheat]) -> String {
-        if cheats.is_empty() {
-            return plain(&self.t("cheats-not"));
+    /// What it may do, in plain words: how it cheats, what is normal for a computer player (without a
+    /// heading), and its bonus. Only what there is. `head`: what it has more at the start, if that is known.
+    fn cheat_groups(&self, cheats: &[Cheat], head: Option<Head>) -> Vec<(String, Vec<String>)> {
+        let words = |c: &Cheat| match head.filter(|_| *c == Cheat::Start) {
+            Some(h) => {
+                let more = [("goods", h.goods), ("people", h.people), ("soldiers", h.soldiers)].map(|(k, n)| (k, n.to_string()));
+                // (at the lowest level there are no soldiers)
+                let key = if h.soldiers > 0 { "cheat-start-with" } else { "cheat-start-with-people" };
+                self.tw(key, &more.each_ref().map(|(k, n)| (*k, n.as_str())))
+            }
+            None => self.t(&format!("cheat-{}", c.name())),
+        };
+        let group = |name: String, of: fn(Cheat) -> bool| (name, cheats.iter().filter(|c| of(**c)).map(words).collect::<Vec<_>>());
+        let groups = [
+            group(self.t("cheats-so"), Cheat::is_cheating),
+            group(String::new(), |c| !c.is_cheating() && !c.is_bonus()),
+            group(self.t("bonus-so"), Cheat::is_bonus),
+        ];
+        groups.into_iter().filter(|g| !g.1.is_empty()).collect()
+    }
+
+    /// The same for a story: a line for each. Whoever does not cheat is said not to.
+    pub(crate) fn cheat_text(&self, cheats: &[Cheat], head: Option<Head>) -> String {
+        let mut text = Vec::new();
+        if !cheats.iter().any(|c| c.is_cheating()) {
+            text.push(plain(&self.t("cheats-not")));
         }
-        let lines = self.cheat_lines(cheats).into_iter().map(|l| format!("• {}", plain(&l)));
-        let head = if cheats.iter().any(|c| c.is_cheating()) { "cheats-so" } else { "cheats-but" };
-        std::iter::once(format!("*{}*", plain(&self.t(head)))).chain(lines).collect::<Vec<_>>().join("\n")
+        for (name, lines) in self.cheat_groups(cheats, head) {
+            let lines = lines.iter().map(|l| format!("• {}", plain(l)));
+            let name = (!name.is_empty()).then(|| format!("*{}*", plain(&name)));
+            text.push(name.into_iter().chain(lines).collect::<Vec<_>>().join("\n"));
+        }
+        text.join("\n\n")
+    }
+
+    /// And in one line: "It cheats: gets goods for nothing · knows the whole map · Bonus: starts
+    /// with more". Empty if there is nothing.
+    pub(crate) fn cheat_line(&self, c: &Computer) -> String {
+        let groups = self.cheat_groups(&c.cheats, c.head());
+        let line = |(name, lines): &(String, Vec<String>)| format!("{name} {}", lines.join(", ")).trim_start().to_owned();
+        groups.iter().map(line).collect::<Vec<_>>().join(" · ")
+    }
+
+    /// Only the words, for a list: "cheats" and "bonus", each empty if there is none.
+    pub(crate) fn cheat_words(&self, cheats: impl Iterator<Item = Cheat> + Clone) -> [String; 2] {
+        let word = |key: &str, there: bool| if there { self.t(key) } else { String::new() };
+        [word("cheats", cheats.clone().any(Cheat::is_cheating)), word("bonus", cheats.clone().any(Cheat::is_bonus))]
     }
 
     pub(crate) fn minds(&self) -> Page {

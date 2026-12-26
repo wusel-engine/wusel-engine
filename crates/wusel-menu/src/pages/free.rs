@@ -6,6 +6,7 @@ use super::{
     key,
     presets::first_of,
     rules::{Profile, playable},
+    sheets::on_trial,
     start::device,
 };
 use crate::{
@@ -15,7 +16,7 @@ use crate::{
     world::*,
 };
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
 };
 use wusel_catalog::What as Map;
@@ -69,6 +70,9 @@ pub struct Free {
     pub rules: Profile,
     /// All rules stand on the page, not only the first ones.
     pub all_rules: bool,
+    /// The places in whose list of tribes somebody has unfolded those that only have other pictures
+    /// (`false`: folded again), until the list is opened the next time.
+    pub pictures: BTreeMap<u8, bool>,
 }
 
 /// The goods at the start.
@@ -259,9 +263,23 @@ impl Menu {
         self.mend_starts(&before);
         self.mend_goods();
         self.name_rules();
+        self.tell_guests();
         if let Some(s) = self.world.setup.as_ref().filter(|s| **s != before) {
             let s = Box::new(s.clone());
             self.out(Out::Setup(s));
+        }
+    }
+
+    /// In a room everybody is offered the tribes that the host lets in: it stands among the options
+    /// of the match, while others may take part and only if it is on.
+    fn tell_guests(&mut self) {
+        let on = self.world.together() && self.switched("guests") == Some(true);
+        let Some(s) = self.world.setup.as_mut().filter(|s| s.show.is_none()) else { return };
+        if on != s.options.iter().any(|o| o.0 == "guests") {
+            s.options.retain(|o| o.0 != "guests");
+            if on {
+                s.options.push(("guests".into(), 1));
+            }
         }
     }
 
@@ -634,7 +652,10 @@ impl Menu {
     pub(crate) fn door_moved(&mut self, before: Door) {
         match (before, self.world.lobby.door) {
             (Door::Here, Door::Here) => {}
-            (Door::Here, _) => self.empty_places(),
+            (Door::Here, _) => {
+                self.empty_places();
+                self.change(|_| {});
+            }
             (_, Door::Here) => self.change(|_| {}),
             _ => {}
         }
@@ -823,7 +844,7 @@ impl Menu {
     }
 
     /// "Anna (hard, cheats)": whoever cheats is marked, also where only the
-    /// host has that computer player.
+    /// host has that computer player; whoever does not, but has a bonus, is "Anna (hard, bonus)".
     pub(crate) fn computer_name(&self, c: &Computer) -> String {
         self.computer_with(c, Temper::Usual, "")
     }
@@ -832,9 +853,7 @@ impl Menu {
     /// "Anna (hard+, cheats)".
     pub(crate) fn computer_with(&self, c: &Computer, temper: Temper, mark: &str) -> String {
         let (name, mut more) = self.computer_words(c, temper, mark);
-        if cheats(c) {
-            more.push(self.t("cheats"));
-        }
+        more.extend(self.cheat_words(c.cheats.iter().copied()).into_iter().find(|w| !w.is_empty()));
         if more.is_empty() { name } else { format!("{name} ({})", more.join(", ")) }
     }
 
@@ -864,40 +883,44 @@ impl Menu {
         (name, more.collect())
     }
 
-    /// One line per cheat, in plain words; empty if there are none.
-    pub(crate) fn cheat_lines(&self, cheats: &[ai::Cheat]) -> Vec<String> {
-        cheats.iter().map(|c| self.t(&format!("cheat-{}", c.name()))).collect()
-    }
-
     pub(crate) fn level_name(&self, level: &str) -> String {
         self.known(&format!("ai-level-{}", level.replace(' ', "-")), &[]).unwrap_or_else(|| level.into())
     }
 
     /// What somebody plays at place `n`, with the game where there is a choice
-    /// between several: most of them have Romans. Whoever has the pictures of another game's tribe
-    /// is called after that one, with the tribe whose economy it has. Who lives by the rules of
-    /// another game than at home is "III Vikings (IV)": those who play at home are "IV Vikings".
+    /// between several: most of them have Romans. What is unusual about it is said by
+    /// [`Menu::tribe_under`].
     pub(crate) fn tribe_at(&self, s: &Setup, n: u8) -> String {
-        let tribe = s.place(n).and_then(|p| p.tribe);
-        if let Some(guise) = s.place(n).and_then(|p| p.guise) {
-            return format!("{} {}", crate::world::badge(crate::world::tag(guise.game)), self.disguised(guise, tribe));
-        }
-        let Some(t) = tribe else { return self.t("by-chance") };
+        let Some(p) = s.place(n) else { return String::new() };
+        let Some(t) = p.tribe else { return self.t("by-chance") };
         let name = self.tribe_name(t);
-        let badge = |t: Tribe| crate::world::badge(crate::world::tag(t.game));
-        if t.is_adopted() {
-            return format!("{} {name} ({})", badge(t), badge(t.home()));
-        }
-        match s.all_tribes(n).iter().any(|o| o.game != t.game) {
-            true => format!("{} {name}", badge(t)),
+        match t.is_adopted() || p.guise.is_some() || s.all_tribes(n).iter().any(|o| o.game != t.game) {
+            true => format!("{} {name}", badge(tag(t.home().game))),
             false => name,
         }
     }
 
-    /// The pictures of one tribe with the economy of another: "Egyptians (Trojans)".
-    pub(crate) fn disguised(&self, guise: Tribe, economy: Option<Tribe>) -> String {
-        let economy = economy.map_or_else(|| self.t("by-chance"), |t| self.tribe_name(t));
-        format!("{} ({economy})", self.tribe_name(guise))
+    /// What everybody shall know about the tribe of place `n`, below its name: by whose rules it plays
+    /// if not by those of a tribe of this match, whom it looks like, and whether that is still being
+    /// tried out. (The cell is for the caller to say.)
+    pub(crate) fn tribe_under(&self, s: &Setup, n: u8) -> Option<Under> {
+        let p = s.place(n).filter(|_| !s.campaign)?;
+        let foreign = |t: &Tribe| t.game != s.rules() || t.is_adopted();
+        let rules = p.tribe.filter(foreign).map(|t| self.rules_of(t.game));
+        let looks = p.guise.map(|g| self.tw("looks-like", &[("name", &self.tribe_name(g))]));
+        // (what the map itself decides is nothing to try out)
+        let trial = p.guise.is_some() || p.tribe.is_some_and(|t| is_on_trial(t.home().game) || !p.fixed && on_trial(s, t));
+        let mut words: Vec<String> = rules.into_iter().chain(looks).collect();
+        if words.is_empty() && trial {
+            words.push(self.t("experimental"));
+        }
+        let sign = trial.then_some(Sign::Trial);
+        (!words.is_empty()).then(|| Under { cell: 0, text: words.join(" · ").into(), sign })
+    }
+
+    /// "Rules of III".
+    pub(crate) fn rules_of(&self, game: GameId) -> String {
+        self.tw("tribe-adopted", &[("short", badge(tag(game)))])
     }
 
     pub(crate) fn team_name(&self, team: u8) -> String {
@@ -926,8 +949,8 @@ impl Menu {
             Cell::Name(who.into())
         } else {
             let mut cell = cell(format!("who:{n}"), who, "who-help");
-            if let (Cell::Press { help, .. }, Some(c)) = (&mut cell, p.computer.as_ref().filter(|c| names.is_empty() && cheats(c))) {
-                *help = format!("{} {}. {help}", self.t("cheats-so"), self.cheat_lines(&c.cheats).join(", ")).into();
+            if let (Cell::Press { help, .. }, Some(c)) = (&mut cell, p.computer.as_ref().filter(|c| names.is_empty() && !c.cheats.is_empty())) {
+                *help = format!("{}. {help}", self.cheat_line(c)).into();
             }
             cell
         };
@@ -949,7 +972,8 @@ impl Menu {
         // (with that column a small window has no room for a computer player's name, level and cheats
         // in one line)
         let who = if together && p.computer.is_some() { Who::Nobody } else { Who::Here };
-        Person { id: self.id(&format!("place:{n}")), seat, who, cells }
+        let under = self.tribe_under(s, n).filter(|_| s.taken(n)).map(|u| Under { cell: 2 + usize::from(together), ..u });
+        Person { id: self.id(&format!("place:{n}")), seat, who, cells, under }
     }
 
     /// With others: the green or red field right behind the number, where there is room for it on
@@ -1012,7 +1036,7 @@ impl Menu {
             if together {
                 cells.insert(1, Cell::Sign(if p.ready || p.machine == 0 { Sign::Ready } else { Sign::Unready }));
             }
-            rows.push(Person { id, seat: None, who: Who::Here, cells });
+            rows.push(Person { id, seat: None, who: Who::Here, cells, under: None });
         }
         People { id: self.id("places"), columns, rows }
     }
@@ -1087,10 +1111,14 @@ impl Menu {
             Some((w, h)) if w > 0 => self.size(w.into(), h.into()),
             _ => self.map_here(s).map_or(String::new(), |m| self.size(m.width, m.height)),
         };
+        // (first, for the end is cut off where there is little room)
+        let trial = is_on_trial(s.rules());
+        let word = if trial { self.t("experimental") } else { String::new() };
         Item {
             pic,
             badge: badge(tag(s.map.game)).into(),
-            note: Menu::line(&[&self.room_line(s), &size]).into(),
+            note: Menu::line(&[&word, &self.room_line(s), &size]).into(),
+            sign: trial.then_some(Sign::Trial),
             ..super::named(item, &s.title())
         }
     }

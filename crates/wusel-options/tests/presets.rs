@@ -129,7 +129,7 @@ fn transports_of_older_presets() {
             assert_eq!((&written["transport_order"], &written["transport_plus"]), (&word["transport_order"], &Value::Null));
         }
         let mut list = values.as_object().unwrap().clone();
-        wusel_options::text::renew(&mut list);
+        wusel_options::text::renew(&mut list, 0);
         assert_eq!(Value::from(list), word, "{values}");
     }
     // only the switch: the order is as in the preset it was made from (codes: as in the original)
@@ -144,6 +144,69 @@ fn transports_of_older_presets() {
     let (p, report) = from_text(&encode(Kind::Preset, "9.0.0", &later)).unwrap();
     assert_eq!(report.unknown, ["transport_order = by-weight"]);
     assert_eq!(f.json(&f.0.add(p).unwrap().id)["values"]["transport_order"], "by-weight");
+}
+
+/// The bar of Settlers IV and what stands in its panel were two options once. Nobody gets the stocks twice
+/// out of that, and nobody loses them.
+#[test]
+fn stocks_of_older_presets() {
+    let f = Folder::new("stocks");
+    let words = ["panel", "corner", "both", "nothing", "numbers"];
+    let cases = [
+        (json!({ "counters": true, "side_block": "original" }), 1),
+        (json!({ "counters": true, "side_block": "nothing" }), 1),
+        (json!({ "counters": true, "side_block": "numbers" }), 4),
+        (json!({ "counters": false, "side_block": "original" }), 0),
+        (json!({ "counters": false, "side_block": "nothing" }), 3),
+        (json!({ "counters": false, "side_block": "numbers" }), 4),
+        // from before there was a block, and when it was a switch
+        (json!({ "counters": true }), 1),
+        (json!({ "counters": 1, "side_block": 0 }), 1),
+        (json!({ "counters": 0, "side_block": 2 }), 3),
+        (json!({ "counters": false, "side_block": true }), 4),
+        (json!({ "counters": true, "side_block": false }), 1),
+        // and as they are written now: the bar of Settlers III says nothing about Settlers IV
+        (json!({ "counters": true, "stock_view": "panel" }), 0),
+        (json!({ "counters": true, "stock_view": "both" }), 2),
+        (json!({ "counters": true, "side_block": "original", "stock_view": "nothing" }), 3),
+    ];
+    for (values, said) in cases {
+        for (n, base) in BUILTIN.into_iter().enumerate() {
+            // (Modern had nothing there: nobody chose that)
+            let old = values.get("stock_view").is_none();
+            let now = if old && said == 3 && n == RECOMMENDED { 0 } else { said };
+            // the pages of the menu read presets with a table of their own
+            let mut list = values.as_object().unwrap().clone();
+            wusel_options::text::renew(&mut list, n);
+            let word = if now == said { json!(words[now as usize]) } else { Value::Null };
+            assert_eq!((list.get("stock_view").unwrap_or(&Value::Null), list.get("side_block")), (&word, None), "{base}: {values}");
+            let data = json!({ "name": "Old", "base": base, "values": values });
+            std::fs::write(f.file("my-old"), data.to_string()).unwrap();
+            let (file, a) = f.0.read("my-old").unwrap();
+            let (code, b) = from_text(&encode(Kind::Preset, "0.5.0", &data)).unwrap();
+            assert_eq!([value(&file, "stock_view"), value(&code, "stock_view")], [now; 2], "{data}");
+            assert!(a.unknown.is_empty() && b.unknown.is_empty(), "{data}: {:?} {:?}", a.unknown, b.unknown);
+            let bar = i32::from(values["counters"] == json!(true) || values["counters"] == json!(1));
+            assert_eq!(value(&file, "counters"), bar, "Settlers III keeps its own: {data}");
+            // saved and read once more it is the same
+            f.0.save(&file).unwrap();
+            let written = &f.json("my-old")["values"];
+            assert_eq!((&written["stock_view"], &written["side_block"]), (&json!(words[now as usize]), &Value::Null));
+            assert_eq!(value(&f.0.load("my-old").unwrap(), "stock_view"), now);
+        }
+    }
+    // a preset that says nothing of it is as the original
+    for (base, now) in BUILTIN.into_iter().zip([0; 3]) {
+        std::fs::write(f.file("my-other"), json!({ "name": "Other", "base": base, "values": { "clock": "time" } }).to_string()).unwrap();
+        assert_eq!(value(&f.0.load("my-other").unwrap(), "stock_view"), now, "{base}");
+    }
+    // the second view of the map was off in Modern as well; whoever switches it off now means it
+    for (base, more, off) in [(RECOMMENDED, json!({}), 0), (0, json!({}), 1), (RECOMMENDED, json!({ "stock_view": "panel" }), 1)] {
+        let mut values = json!({ "side_block": "nothing", "second_view": "off" });
+        values.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        std::fs::write(f.file("my-view"), json!({ "name": "View", "base": BUILTIN[base], "values": values }).to_string()).unwrap();
+        assert_eq!(value(&f.0.load("my-view").unwrap(), "second_view"), off, "{values}");
+    }
 }
 
 /// The rules of a match without its preset, as savegames have them, are still called by its name.

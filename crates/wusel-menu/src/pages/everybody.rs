@@ -62,6 +62,8 @@ impl Menu {
         let mut pick = self.pick("computers", "computers", names, usize::from(c.level).saturating_sub(1));
         if (1..).zip(levels).any(|(n, _)| cheats(n)) {
             pick.help = format!("{} ({})", pick.help, self.star_means()).into();
+            // (in words where a skin has room: not all of them show the note of the page on a phone)
+            pick.notes = (1..).zip(levels).map(|(n, _)| if cheats(n) { self.t("cheats").into() } else { "".into() }).collect();
         }
         (levels.len() > 1).then_some(pick)
     }
@@ -147,13 +149,13 @@ impl Menu {
     }
 
     /// The computer players for the places of this map, each at all its levels, once.
-    fn computers_of_all(s: &Setup) -> Vec<Computer> {
+    fn computers_of_all(&self, s: &Setup) -> Vec<Computer> {
         // (places without a tribe of their own have the same ones: one of those will do)
         let open = s.places.iter().position(|p| !p.fixed);
         let fixed = s.places.iter().enumerate().filter(|(_, p)| p.fixed).map(|(n, _)| n);
         let mut all: Vec<Computer> = Vec::new();
         for n in open.into_iter().chain(fixed) {
-            for c in s.computers(n as u8 + 1) {
+            for c in self.computers_here(s, n as u8 + 1) {
                 if !all.iter().any(|a| (&a.ai, a.level) == (&c.ai, c.level)) {
                     all.push(c);
                 }
@@ -188,7 +190,7 @@ impl Menu {
     pub(crate) fn all_sheet(&self) -> Option<Page> {
         let s = self.world.setup.as_ref().filter(|_| self.all_open())?;
         let now = self.computer_of_all(s);
-        let who = Menu::computers_of_all(s);
+        let who = self.computers_of_all(s);
         let (items, chosen) = self.computer_lines("all-ai", &who, now.as_ref());
         let computers = s.computer_places().len();
         let people = s.players().len() - computers;
@@ -215,7 +217,8 @@ impl Menu {
             page = page.with("temper", Body::Pick(self.pick("all-temper", "all-temper", names, at.unwrap_or(Temper::ALL.len()))));
         }
         if let Some(on) = now.as_ref().and_then(|c| Menu::start_of_all(s, c)) {
-            let more = Entry::new(self.id("all-start"), &self.t("cheat-start"), &self.t("cheat-help"), Value::Switch(on));
+            let (name, help) = self.cheat_switch(Cheat::Start);
+            let more = Entry::new(self.id("all-start"), &name, &help, Value::Switch(on));
             page = page.with("cheats", Body::Options(vec![more].into()));
         }
         let (teams, at) = Menu::teams_of_all(s);

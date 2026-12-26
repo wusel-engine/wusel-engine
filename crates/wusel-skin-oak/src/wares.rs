@@ -429,6 +429,19 @@ pub fn lines_h(l: &Items, w: f32, finger: f32) -> f32 {
     l.items.len() as f32 * (line_size(l, w, finger).1 * 1.08 + 6.0)
 }
 
+/// A short list with headings, `w` wide: all of it moves together.
+pub fn parted(l: &Items, w: f32, finger: f32) -> Node {
+    let w = w - 28.0;
+    let mut all = Vec::new();
+    for (head, part) in l.parted() {
+        if !head.is_empty() {
+            all.push(column(vec![batten(), note(&head).lines(2).pad(6.0, 0.0)]).gap(2.0));
+        }
+        all.extend(part.items.iter().enumerate().map(|(n, i)| line(i, part.chosen == Some(n), w).least(0.0, 62.0f32.max(finger))));
+    }
+    scroll(l.id, column(all).gap(6.0)).height(Len::Fit)
+}
+
 /// A list `w` wide, in a place `h` high.
 pub fn lines(l: &Items, (w, h): (f32, f32), finger: f32) -> Node {
     let (items, chosen) = (l.items.clone(), l.chosen);
@@ -676,7 +689,9 @@ pub fn story(slot: &str, title: &str, text: &str, pic: Option<Node>, all: bool, 
         kids.push(column(vec![head(title).lines(2)]).pad(INSET, 0.0).height(Len::Units(title_h(title, w) - 8.0)));
     }
     if !text.is_empty() {
-        kids.push(scroll(id(slot).at(1), rich(text).pad(INSET, 0.0)).height(Len::Units(left.max(37.0))));
+        let mut window = scroll(id(slot).at(1), rich(text).pad(INSET, 0.0)).height(Len::Units(left.max(37.0)));
+        window.ends = slot == "chat";
+        kids.push(window);
     }
     column(kids).gap(8.0).wide()
 }
@@ -777,7 +792,8 @@ pub fn door(slot: &str, b: &Body, (w, h): (f32, f32)) -> Node {
             let first = o.iter().find_map(|e| e.value.chosen().map(|n| n.to_string()));
             (Sign::Gear, leading(o).or(first).or_else(|| o.first().map(|e| e.name.to_string())).unwrap_or_default())
         }
-        Body::Story { title, .. } => (Sign::Flag, title.to_string()),
+        // (what was said last tells more than that there is a chat)
+        Body::Story { title, .. } => (Sign::Flag, wusel_ui::skin::said(b, 1).filter(|_| slot == "chat").map_or_else(|| title.to_string(), |t| t.replace('*', ""))),
         Body::Items(l) => {
             let first = l.chosen.and_then(|n| l.items.get(n)).or(l.items.first());
             (first.and_then(sign_of).unwrap_or(Sign::Plus), first.map(|i| i.name.to_string()).unwrap_or_default())

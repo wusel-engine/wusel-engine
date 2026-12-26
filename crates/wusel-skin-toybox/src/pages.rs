@@ -281,7 +281,7 @@ fn with_ids(mut n: Node, l: &Items) -> Node {
     if let Kind::Rows(r) = &mut n.kind {
         r.ids = l.items.iter().map(|i| i.id).collect();
         r.chosen = l.chosen;
-        r.steady |= !l.heads.is_empty();
+        r.steady |= !l.titles.is_empty();
     }
     n
 }
@@ -453,10 +453,10 @@ impl Build<'_> {
             if !text.is_empty() {
                 kids.push(rich(text));
             }
-            return column(vec![scroll(name, column(kids).gap(8.0).pad(8.0, 4.0)).tall()]).plate(Plate::Card);
+            return column(vec![Node { ends: slot == "chat", ..scroll(name, column(kids).gap(8.0).pad(8.0, 4.0)) }.tall()]).plate(Plate::Card);
         }
         if !text.is_empty() {
-            kids.push(scroll(name, column(vec![rich(text)])));
+            kids.push(Node { ends: slot == "chat", ..scroll(name, column(vec![rich(text)])) });
         }
         let words = column(kids).gap(8.0).pad(14.0, 6.0).fill();
         column(pic.into_iter().chain([words]).collect()).plate(Plate::Card)

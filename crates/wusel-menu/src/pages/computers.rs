@@ -35,11 +35,11 @@ impl Menu {
             let ai = ai::find(c)?;
             let about = ai.about();
             let by = if about.author.is_empty() || about.original { String::new() } else { self.tw("by", &[("name", &about.author)]) };
-            // whoever cheats is marked in the list already
-            let cheats = self.cheat_lines(&c.cheats);
+            // whoever cheats is marked in the list already, and so is a bonus
+            let [cheats, bonus] = self.cheat_words(c.cheats.iter().copied());
             let old = if c.ai == ai::S4_CLASSIC { self.t("ai-as-original") } else { String::new() };
-            let note = Menu::line(&[&old, &by, &if c.cheats.iter().any(|x| x.is_cheating()) { self.t("cheats") } else { String::new() }]);
-            let help = Menu::line(&[&self.ai_text(about), &cheats.join(", ")]);
+            let note = Menu::line(&[&old, &by, &cheats, &bonus]);
+            let help = Menu::line(&[&self.ai_text(about), &self.cheat_line(c)]);
             Some(Item { sign: Some(sign), note: note.into(), help: help.into(), rank: Rank::Small, ..Item::new(self.id(&format!("{name}:{id}")), &title) })
         };
         let mut lines = Vec::new();

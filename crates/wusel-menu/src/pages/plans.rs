@@ -163,7 +163,8 @@ impl Menu {
                 None => names.join(" + "),
             };
             let team = if p.team == 0 { String::new() } else { self.team_name(p.team) };
-            Some(format!("{n}. {}", Menu::line(&[&who, &self.tribe_at(s, *n), &team])))
+            let under = self.tribe_under(s, *n).map_or_else(String::new, |u| u.text.to_string());
+            Some(format!("{n}. {}", Menu::line(&[&who, &self.tribe_at(s, *n), &under, &team])))
         };
         let mut out: Vec<String> = there.iter().take(PLAYERS).filter_map(one).collect();
         if there.len() > PLAYERS {

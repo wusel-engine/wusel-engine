@@ -787,10 +787,15 @@ impl Build<'_> {
                 Body::Items(l) if l.items.len() > 60 => long.push(lines(l)),
                 Body::Items(l) if x.slot == "more" || x.slot == "map" => kids.push(self.buttons(l, 260.0)),
                 Body::Items(l) => {
-                    let all = l.items.iter().enumerate().map(|(n, i)| self.choice(i, l.chosen == Some(n), l.chosen.is_some()));
                     let long = l.items.iter().any(|i| self.text_w(&i.name) + self.text_w(&i.note) > 330.0);
                     let cols = if short || self.small() || long { 1 } else { 1 + (l.items.len() > 5) as usize };
-                    kids.push(grid(270.0, cols, all.collect()).gap(5.0));
+                    for (head, part) in l.parted() {
+                        if !head.is_empty() {
+                            kids.push(label(&head).lines(2).pad(8.0, 6.0));
+                        }
+                        let all = part.items.iter().enumerate().map(|(n, i)| self.choice(i, part.chosen == Some(n), l.chosen.is_some()));
+                        kids.push(grid(270.0, cols, all.collect()).gap(5.0));
+                    }
                 }
                 Body::Options(o) => kids.push(column(o.iter().map(skin::entry).collect()).gap(4.0)),
                 Body::Explain(_) => {}

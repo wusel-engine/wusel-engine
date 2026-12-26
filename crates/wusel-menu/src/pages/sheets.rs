@@ -4,14 +4,15 @@
 
 use super::named;
 use crate::{
-    menu::{EXPERIMENTS, FOREIGN, Menu, Question, Then},
+    menu::{EXPERIMENTS, FOREIGN, Menu, PICTURES, Question, Then},
     out::{Out, SetupStep},
     words::plain,
     world::*,
 };
+use std::rc::Rc;
 use wusel_formats::gfx::PLAYER_COLORS;
 use wusel_match::{
-    Handicap,
+    GameId, Handicap,
     ai::{self, Cheat, Computer, Temper},
     setup::{DARK_TRIBE, Setup, Tribe, Wish},
 };
@@ -35,46 +36,132 @@ struct Played {
     guise: Option<Tribe>,
 }
 
+/// The parts of a list of tribes, in the order they stand in: by whose rules they play.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Kin {
+    Chance,
+    /// Those of the match's own game.
+    Home,
+    /// Guests that bring their own rules.
+    Guests,
+    /// Tribes of another game by the rules of the map.
+    Adopted,
+    /// Guests that play by other rules than at home and than the map's.
+    Strange,
+    /// Only the pictures are other ones.
+    Pictures,
+}
+
+impl Played {
+    fn kin(&self, s: &Setup) -> Kin {
+        match self.tribe {
+            _ if self.guise.is_some() => Kin::Pictures,
+            None => Kin::Chance,
+            Some(t) => match (t.game == s.rules(), t.is_adopted()) {
+                (true, false) => Kin::Home,
+                (false, false) => Kin::Guests,
+                (true, true) => Kin::Adopted,
+                (false, true) => Kin::Strange,
+            },
+        }
+    }
+}
+
+/// A tribe that works but is still being tried out in this match: it has a flask wherever it stands.
+pub(super) fn on_trial(s: &Setup, t: Tribe) -> bool {
+    is_on_trial(t.home().game) || is_hidden(s, t)
+}
+
+/// Offered only with "Show experimental things".
+fn is_hidden(s: &Setup, t: Tribe) -> bool {
+    t.is_adopted() || t == DARK_TRIBE || t.game == GameId::S2 && s.rules() != GameId::S2
+}
+
 impl Menu {
     /// Tribes for a place: chance, those that play there, and those of another game that only lend
     /// their pictures. Of the one that is chosen now there is a line for every economy it can have.
-    /// Whoever has not asked for the peoples of the other games is offered those of the map's.
+    /// Whoever has not asked for the peoples of the other games is offered those of the map's, and
+    /// what is still being tried out only whoever asked for that. What somebody has stays in the list.
     fn tribe_choices(&self, s: &Setup, n: u8) -> Vec<Played> {
         let Some(p) = s.place(n) else { return Vec::new() };
         let chance = (!p.fixed).then_some(None).into_iter();
-        // (in the menu of one game its own people play)
-        let only = self.world.alone();
-        let alone = only.is_some() || !self.with_foreign();
-        let own = |t: &Tribe| match only {
-            _ if !alone || Some(*t) == p.tribe => true,
-            Some(_) => self.shows(t.game) && !t.is_adopted(),
-            None => t.game == s.rules(),
+        let alone = !self.with_foreign();
+        let trials = self.experiments();
+        let own = |t: &Tribe| match t {
+            _ if Some(*t) == p.tribe => true,
+            _ if !trials && is_hidden(s, *t) => false,
+            _ => !alone || t.game == s.rules() && !t.is_adopted(),
         };
         let tribes = s.all_tribes(n).into_iter().filter(|t| (!p.fixed || Some(*t) == p.tribe) && own(t)).map(Some);
         let mut all: Vec<Played> = chance.chain(tribes).map(|tribe| Played { tribe, guise: None }).collect();
-        for (guise, usual) in s.guises(n).into_iter().filter(|g| !alone || only.is_none() && p.guise == Some(g.0)) {
+        for (guise, usual) in s.guises(n).into_iter().filter(|g| !alone && trials || p.guise == Some(g.0)) {
             let variants = if p.guise == Some(guise) { s.variants(n, guise) } else { vec![usual] };
             let variants = variants.into_iter().filter(|v| !p.fixed || Some(*v) == p.tribe);
             all.extend(variants.map(|v| Played { tribe: Some(v), guise: Some(guise) }));
         }
+        all.sort_by_key(|x| (x.kin(s), x.tribe.is_some_and(|t| is_hidden(s, t))));
         all
     }
 
-    /// Somebody has asked for the peoples of all games.
-    fn with_foreign(&self) -> bool {
-        self.switched("guests").unwrap_or(true)
+    /// Whether the tribes that only have other pictures stand in the list of this place: once somebody
+    /// has unfolded them, or if one of them plays there.
+    fn shows_pictures(&self, s: &Setup, n: u8) -> bool {
+        self.at.free.pictures.get(&n).copied().unwrap_or_else(|| s.place(n).is_some_and(|p| p.guise.is_some()))
     }
 
-    /// The last line of a list of tribes, where there would be more with those of the other games.
+    /// They are unfolded or folded again.
+    pub(crate) fn fold_pictures(&mut self, n: u8) {
+        let Some(open) = self.world.setup.as_ref().map(|s| self.shows_pictures(s, n)) else { return };
+        self.at.free.pictures.insert(n, !open);
+    }
+
+    /// There are tribes or pictures for this place that only whoever asks for experimental things sees.
+    fn hides_trials(&self, s: &Setup, n: u8) -> bool {
+        let there = || s.all_tribes(n).iter().any(|t| is_hidden(s, *t)) || !s.guises(n).is_empty();
+        !self.experiments() && self.with_foreign() && s.place(n).is_some_and(|p| !p.fixed) && there()
+    }
+
+    /// Somebody has asked for the peoples of all games: in a room that is for the host to say.
+    fn with_foreign(&self) -> bool {
+        match &self.world.setup {
+            Some(s) if !self.world.host() => s.options.iter().any(|o| o.0 == "guests" && o.1 != 0),
+            _ => self.switched("guests").unwrap_or(self.world.only.is_none()),
+        }
+    }
+
+    /// Computer players that only play tribes of other games are there with those, or if one of them
+    /// plays already.
+    pub(super) fn computers_here(&self, s: &Setup, n: u8) -> Vec<Computer> {
+        let mut all = s.computers(n);
+        if self.with_foreign() || s.place(n).is_some_and(|p| p.fixed) {
+            return all;
+        }
+        let now = s.place(n).and_then(|p| p.computer.as_ref());
+        let at_home = |c: &Computer| ai::find(c).is_some_and(|a| a.about().tribes.iter().any(|t| t.game == s.rules()));
+        if all.iter().any(at_home) {
+            all.retain(|c| at_home(c) || now.is_some_and(|x| x.ai == c.ai));
+        }
+        all
+    }
+
+    /// The line below the tribes at home, where there are more with those of the other games: a switch,
+    /// the same as on the page with the games.
     fn foreign_line(&self, s: &Setup, n: u8) -> Option<Item> {
-        let more = || s.all_tribes(n).iter().any(|t| t.game != s.rules()) || !s.guises(n).is_empty();
-        let hidden = self.world.alone().is_none() && !self.with_foreign() && s.place(n).is_some_and(|p| !p.fixed) && more();
-        hidden.then(|| Item { rank: Rank::Small, sign: Some(Sign::Layers), ..Item::new(self.id(FOREIGN), &self.t("foreign-hidden")) })
+        let trials = self.experiments();
+        let more = || s.all_tribes(n).iter().any(|t| t.game != s.rules() && (trials || !is_hidden(s, *t)));
+        let there = self.world.host() && self.guests().is_some() && s.place(n).is_some_and(|p| !p.fixed) && more();
+        let on = self.with_foreign();
+        there.then(|| Item {
+            rank: Rank::Small,
+            note: self.t(if on { "on" } else { "off" }).into(),
+            sign: on.then_some(Sign::Check),
+            ..Item::new(self.id(FOREIGN), &self.t("guests"))
+        })
     }
 
     /// There is something to choose in the list of tribes.
     pub(crate) fn can_choose_tribe(&self, s: &Setup, n: u8) -> bool {
-        s.place(n).is_some_and(|p| !p.fixed) || !s.guises(n).is_empty()
+        s.place(n).is_some_and(|p| !p.fixed) || self.tribe_choices(s, n).len() > 1
     }
 
     fn team_choices(s: &Setup) -> Vec<u8> {
@@ -86,40 +173,73 @@ impl Menu {
     fn tribe_items(&self, s: &Setup, n: u8, name: &str) -> Items {
         let now = s.place(n).map(|p| Played { tribe: p.tribe, guise: p.guise });
         let all = self.tribe_choices(s, n);
-        let make = |(i, p): (usize, &Played)| {
+        let make = |i: usize, p: &Played| {
             let item = Item { rank: Rank::Small, ..Item::new(self.id(&format!("{name}:{i}")), "") };
-            // the pictures of another game: whose economy goes with them stands in the name (no
-            // note says it again: a narrow list needs the room for the picture)
-            let item = match (p.guise, p.tribe) {
-                (Some(_), Some(_)) => Item { help: self.t("guise-help").into(), ..item },
-                _ => item,
-            };
             match &p.guise.or(p.tribe) {
                 None => Item { sign: Some(Sign::Dice), ..named(item, &self.t("by-chance")) },
-                Some(t) => {
-                    // (at home in one game and by the rules of another: those who play at home are there as well)
-                    let rules = self.t(&format!("game-{}", tag(t.game)));
-                    // (short in the list, which is narrow; the whole name below)
-                    let text = |key: &str| self.tw(key, &[("game", &rules), ("short", badge(tag(t.game)))]).into();
-                    let item = match t.is_adopted() {
-                        true => Item { note: text("tribe-adopted"), help: text("tribe-adopted-help"), ..item },
-                        false => item,
+                Some(shown) => {
+                    // (called after who really plays, whatever it looks like)
+                    let t = p.tribe.unwrap_or(*shown);
+                    let game = self.t(&format!("game-{}", tag(t.game)));
+                    let (note, help) = match p.kin(s) {
+                        Kin::Pictures => (self.tw("looks-like", &[("name", &self.tribe_name(*shown))]), self.t("guise-help")),
+                        // (the heading says whose rules)
+                        Kin::Guests => (String::new(), self.tw("tribe-guest-help", &[("game", &game)])),
+                        Kin::Adopted | Kin::Strange => (String::new(), self.tw("tribe-adopted-help", &[("game", &game)])),
+                        _ if on_trial(s, t) => (self.t("experimental"), String::new()),
+                        _ => (String::new(), String::new()),
                     };
-                    let name = p.guise.map_or_else(|| self.tribe_name(*t), |g| self.disguised(g, p.tribe));
-                    let item = Item { badge: badge(tag(t.home().game)).into(), pic: self.pic(Picture::Tribe(*t)), ..named(item, &name) };
                     // (nobody shall take for finished what is still being tried out)
-                    let trial = p.guise.is_none() && (t.is_adopted() || *t == DARK_TRIBE);
-                    let item = match trial {
-                        true if item.note.is_empty() => Item { sign: Some(Sign::Trial), note: self.t("experimental").into(), ..item },
-                        true => Item { sign: Some(Sign::Trial), help: format!("{} ({})", item.help, self.t("experimental")).into(), ..item },
-                        false => item,
-                    };
-                    if self.world.installed(tag(t.game)) { item } else { Menu::lock(Item { note: self.t("files-missing").into(), ..item }) }
+                    let trial = p.guise.is_some() || on_trial(s, t);
+                    let help = if trial && !help.is_empty() { format!("{help} ({})", self.t("experimental")) } else { help };
+                    let item = Item { note: note.into(), help: help.into(), sign: trial.then_some(Sign::Trial), ..item };
+                    let item = Item { badge: badge(tag(t.home().game)).into(), pic: self.pic(Picture::Tribe(*shown)), ..named(item, &self.tribe_name(t)) };
+                    if self.world.installed(tag(shown.game)) { item } else { Menu::lock(Item { note: self.t("files-missing").into(), ..item }) }
                 }
             }
         };
-        let items = all.iter().enumerate().map(make).chain(self.foreign_line(s, n)).collect();
-        Items { chosen: all.iter().position(|p| Some(*p) == now), ..Items::new(name, items) }
+        // each game has a heading of its own; where only one kind of them is there, nobody has to be told which
+        let kind = |p: &Played| (p.kin(s), p.tribe.filter(|_| p.guise.is_none()).map(|t| t.game));
+        let kinds = all.iter().map(kind).filter(|k| k.0 != Kin::Chance).collect::<Vec<_>>();
+        let several = kinds.first() != kinds.last();
+        let open = self.shows_pictures(s, n);
+        let (mut items, mut heads, mut chosen, mut last): (Vec<Item>, Vec<(usize, Rc<str>)>, _, _) = (Vec::new(), Vec::new(), None, (Kin::Chance, None));
+        let mut switch = self.foreign_line(s, n);
+        for (i, p) in all.iter().enumerate() {
+            let kin = p.kin(s);
+            if kin > Kin::Home {
+                items.extend(switch.take());
+            }
+            if kind(p) != last {
+                last = kind(p);
+                let short = p.tribe.map_or("", |t| badge(tag(t.game)));
+                let game = p.tribe.map_or(String::new(), |t| self.t(&format!("game-{}", tag(t.game))));
+                let head = match kin {
+                    Kin::Chance | Kin::Pictures => String::new(),
+                    Kin::Home => game,
+                    Kin::Guests => self.tw("tribes-guests", &[("game", &game)]),
+                    Kin::Adopted => self.tw("tribes-adopted", &[("short", short)]),
+                    Kin::Strange => self.tw("tribes-strange", &[("short", short)]),
+                };
+                if several && !head.is_empty() {
+                    heads.push((items.len(), head.into()));
+                }
+                if kin == Kin::Pictures {
+                    // its line is its heading: it folds and unfolds them
+                    let sign = Some(if open { Sign::Up } else { Sign::Down });
+                    items.push(Item { rank: Rank::Small, sign, help: self.t("tribes-pictures-help").into(), ..Item::new(self.id(PICTURES), &self.t("tribes-pictures")) });
+                }
+            }
+            if kin == Kin::Pictures && !open {
+                continue;
+            }
+            if Some(*p) == now {
+                chosen = Some(items.len());
+            }
+            items.push(make(i, p));
+        }
+        items.extend(switch);
+        Items { chosen, heads: heads.into(), ..Items::new(name, items) }
     }
 
     /// "Red"; from the twenty-first on they only have a number.
@@ -162,7 +282,8 @@ impl Menu {
             "tribe" => {
                 let mut items = self.tribe_items(s, n, "choice");
                 // (there would be more of them)
-                if self.hides_tribes(s) {
+                // (with the tribes of other games: without them the list is as short as it can be)
+                if (self.with_foreign() || self.guests().is_none()) && (self.hides_tribes(s) || self.hides_trials(s, n)) {
                     let more = Item { rank: Rank::Small, sign: Some(Sign::Trial), ..Item::new(self.id(EXPERIMENTS), &self.t("experimental-hidden")) };
                     items.items = items.items.iter().cloned().chain([more]).collect();
                 }
@@ -318,7 +439,7 @@ impl Menu {
             main.push(self.small("watch", "place-watch", None));
         }
         if host && own.is_none() {
-            let (lines, there) = self.computer_lines("ai", &s.computers(n), p.computer.as_ref());
+            let (lines, there) = self.computer_lines("ai", &self.computers_here(s, n), p.computer.as_ref());
             chosen = there.map(|c| main.len() + c);
             main.extend(lines);
             if !people {
@@ -355,8 +476,8 @@ impl Menu {
             let always = about.cheats_at(c.level);
             let choice = |x: &&Cheat| !always.contains(x);
             let switch = |x: &Cheat| {
-                let (id, name) = (self.id(&format!("cheat:{}", x.name())), self.t(&format!("cheat-{}", x.name())));
-                Entry::new(id, &name, &self.t("cheat-help"), Value::Switch(c.cheats.contains(x)))
+                let (name, help) = self.cheat_switch(*x);
+                Entry::new(self.id(&format!("cheat:{}", x.name())), &name, &help, Value::Switch(c.cheats.contains(x)))
             };
             let entries: Vec<Entry> = about.choices.iter().filter(choice).map(switch).collect();
             if !entries.is_empty() {
@@ -390,6 +511,12 @@ impl Menu {
         Temper::ALL.iter().map(|t| self.t(&format!("temper-{}", t.name()))).collect()
     }
 
+    /// Name and help of the switch that lets a computer player do this.
+    pub(crate) fn cheat_switch(&self, x: Cheat) -> (String, String) {
+        let name = self.t(&format!("cheat-{}", x.name()));
+        if x.is_bonus() { (format!("{} {name}", self.t("bonus-so")), self.t("bonus-help")) } else { (name, self.t("cheat-help")) }
+    }
+
     pub(crate) fn ai_text(&self, a: &ai::About) -> String {
         self.known(&format!("ai-{}-text", a.id), &[]).unwrap_or_else(|| a.text.clone())
     }
@@ -409,11 +536,7 @@ impl Menu {
         if known.as_ref().is_some_and(|a| !a.has_tempers()) {
             text.push(self.t("temper-own"));
         }
-        text.push(self.cheat_text(&c.cheats));
-        if let Some(h) = c.head() {
-            let more = [("goods", h.goods), ("people", h.people), ("soldiers", h.soldiers)].map(|(k, n)| (k, n.to_string()));
-            text.push(plain(&self.tw("cheat-start-what", &more.each_ref().map(|(k, n)| (*k, n.as_str())))));
-        }
+        text.push(self.cheat_text(&c.cheats, c.head()));
         text.push(self.handicap_text(handicap));
         text.retain(|t| !t.is_empty());
         Body::Story { title: self.computer_name(c).into(), text: text.join("\n\n").into(), pic: None }
@@ -479,6 +602,10 @@ impl Menu {
             (What::Press, "closed") => {
                 self.at.free.by_hand.insert(n);
                 self.change(|s| s.set_closed(n, true));
+            }
+            (What::Press, PICTURES) => {
+                self.fold_pictures(n);
+                return false;
             }
             (What::Press, _) => {
                 if name == "others" {

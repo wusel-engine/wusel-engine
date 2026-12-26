@@ -329,7 +329,7 @@ fn named(n: &mut Node, l: &Items) {
     if let Kind::Rows(r) = &mut n.kind {
         r.ids = l.items.iter().map(|i| i.id).collect();
         r.chosen = l.chosen;
-        r.steady |= !l.heads.is_empty();
+        r.steady |= !l.titles.is_empty();
     }
 }
 

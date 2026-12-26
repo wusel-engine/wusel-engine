@@ -90,6 +90,8 @@ pub fn offered(o: &Opt) -> bool {
         "look_tribes" => wusel_match::files::folder(GameId::S3).is_some(),
         // what the own menu of a game is like
         "menus_tidy" | "menus_drawn" => value("menu") == 0,
+        // the other looks have only one
+        "front_page" => value("menu") == crate::home::look::VILLAGE,
         // these looks have no evening
         "menu_hour" => !(0..=3).contains(&value("menu")),
         "fullscreen" | "resizable_window" | "fullscreen_key" | "controller" | "split_screen" => !cfg!(target_os = "android"),
@@ -153,7 +155,8 @@ struct Active {
     /// The same with the player's own choices over it, for what is seen.
     look: Preset,
     session: Session,
-    /// A campaign mission runs: the built-in preset of all campaigns.
+    /// A campaign mission runs: the built-in preset whose rules all campaigns have. What the player
+    /// sees is the player's own there, too.
     campaign: Option<usize>,
     /// What the key for the pictures says, for each of [`Pictures`].
     shown: [Option<Shown>; 3],
@@ -305,8 +308,8 @@ fn applied(a: &Active) -> std::borrow::Cow<'_, Preset> {
     a.campaign.map_or(Cow::Borrowed(&a.preset), |n| Cow::Owned(Preset::builtin(n)))
 }
 
-/// A mission of a campaign begins (`Some`: the preset of all campaigns), or
-/// it is over.
+/// A mission of a campaign begins (`Some`: the preset whose rules all campaigns
+/// have), or it is over.
 pub fn set_campaign(preset: Option<usize>) {
     if with_active(|a| a.campaign == preset) {
         return;
@@ -317,7 +320,7 @@ pub fn set_campaign(preset: Option<usize>) {
     changed();
 }
 
-/// A campaign mission runs: its preset stays as it is.
+/// A campaign mission runs: its rules stay as they are.
 pub fn campaign() -> bool {
     with_active(|a| a.campaign.is_some())
 }
@@ -356,8 +359,9 @@ fn chosen(a: &Active, o: &Opt) -> i32 {
     match a.campaign {
         _ if o.personal => a.look.value(o),
         // (asked many times per frame: no preset is made for it)
-        Some(n) if a.session.is_none() => o.presets[n.min(2)],
-        _ => resolve(o, &applied(a), &a.session),
+        Some(n) if o.scope == Scope::Rule && a.session.is_none() => o.presets[n.min(2)],
+        Some(_) if o.scope == Scope::Rule => resolve(o, &applied(a), &a.session),
+        _ => resolve(o, &a.preset, &a.session),
     }
 }
 
@@ -372,7 +376,7 @@ pub enum Dragging {
     /// The pointer or the sign of the original stands where the hand began.
     Original,
     Hidden,
-    /// It stands there as it was.
+    /// It stands there, as the one for moving the land.
     Stays,
 }
 
@@ -633,9 +637,9 @@ pub fn may_open_settings() -> bool {
 }
 
 /// Pages of the games themselves can change how the player's own preset draws
-/// (not that of a campaign, nor the original game a launcher asks for).
+/// (not the original game a launcher asks for).
 pub fn may_change_pictures() -> bool {
-    !forced_vanilla() && !campaign()
+    !forced_vanilla()
 }
 
 /// The recommended value of an option.
@@ -788,6 +792,7 @@ pub fn global_value(o: &Opt, s: &crate::settings::Settings) -> i32 {
         "offer_warpzone" => s.offer_warpzone as i32,
         "join_copies" => s.join_copies as i32,
         "guests" => s.guests as i32,
+        "experimental" => s.experimental as i32,
         _ => 0,
     }
 }
@@ -815,6 +820,7 @@ fn set_global(o: &Opt, v: i32, s: &mut crate::settings::Settings) {
             wusel_match::lends::join(on);
         }
         "guests" => s.guests = on,
+        "experimental" => s.experimental = on,
         _ => {}
     }
 }
@@ -953,6 +959,21 @@ fn summary_of(p: &Preset) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// No switch of this machine is only drawn: what somebody turns on is on, and can be turned off.
+    #[test]
+    fn the_switches_of_the_machine_do_something() {
+        // (these two reach beyond the settings)
+        let elsewhere = ["desktop_entry", "join_copies"];
+        let all = wusel_options::OPTIONS.iter().filter(|o| o.scope == Scope::Global && matches!(o.kind, wusel_options::Kind::Switch) && !elsewhere.contains(&o.key));
+        for o in all {
+            let mut s = crate::settings::Settings::default();
+            for v in [1, 0, 1] {
+                set_global(o, v, &mut s);
+                assert_eq!(global_value(o, &s), v, "{}", o.key);
+            }
+        }
+    }
 
     /// The button of the side panel goes through all that can be seen, once each.
     #[test]
@@ -1095,13 +1116,13 @@ mod tests {
         assert_eq!([ask(&a, "hd_graphics"), ask(&a, "hd_ground")], [0, 0]);
         press(&mut a, Pictures::Fine);
         assert_eq!([ask(&a, "hd_graphics"), ask(&a, "hd_ground")], [1, 0]);
-        // campaigns have a preset of their own, but this is no rule
+        // campaigns have the rules of another preset, but this is no rule
         a.campaign = Some(VANILLA);
         assert_eq!(ask(&a, "hd_graphics"), 1);
         a.shown = Default::default();
-        assert_eq!([ask(&a, "hd_graphics"), ask(&a, "look_settlers")], [1, 0], "what the player wants on this screen stays");
+        assert_eq!(["hd_graphics", "look_settlers", "look_buildings"].map(|key| ask(&a, key)), [1, 1, 0], "what the player wants on this screen stays");
         press(&mut a, Pictures::Lands);
-        assert_eq!([ask(&a, "look_settlers"), ask(&a, "look_buildings")], [1, 1]);
+        assert_eq!([ask(&a, "look_settlers"), ask(&a, "look_buildings")], [0, 0]);
         // every option is one of the table, and only a matter of this screen
         for kind in PICTURES {
             for key in kind.keys() {
@@ -1154,6 +1175,27 @@ mod tests {
         assert_eq!(walk(&preset), [two, three, four, Shown::Originals, two]);
         preset.set(find("look_frisians").unwrap(), 11);
         assert_eq!(walk(&preset), [Shown::Originals, two, three, four, Shown::Others]);
+    }
+
+    /// A mission has the rules of the campaigns' preset, and everything else as its player wants it: in
+    /// each preset, and with everything changed.
+    #[test]
+    fn a_mission_looks_as_its_player_wants() {
+        let other = |o: &Opt, v: i32| [o.step(v, 1), o.step(v, -1)].into_iter().find(|n| *n != v).unwrap_or(v);
+        for base in 0..3 {
+            let mut own = Preset::own("Mine", base);
+            OPTIONS.iter().filter(|o| o.in_presets()).for_each(|o| own.set(o, other(o, o.presets[base])));
+            for mine in [Preset::builtin(base), own] {
+                for campaigns in 0..3 {
+                    let mut a = Active::new(mine.clone());
+                    a.campaign = Some(campaigns);
+                    for o in OPTIONS.iter().filter(|o| o.in_presets()) {
+                        let expected = if o.scope == Scope::Rule { o.presets[campaigns] } else { mine.value(o) };
+                        assert_eq!(chosen(&a, o), expected, "{} of preset {base}, campaigns {campaigns}", o.key);
+                    }
+                }
+            }
+        }
     }
 
     #[test]

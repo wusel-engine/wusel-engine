@@ -42,7 +42,6 @@ pub fn arrange(skin: &Stone, page: &Page, room: &Room) -> Option<Node> {
         "campaigns" => b.campaigns(),
         "campaign" => b.campaign(),
         "people" | "free" => b.places(),
-        "welcome" => b.welcome(),
         "files" => return b.files().map(finished),
         "choose" | "seat" | "message" | "behind" => Some(b.sheet()),
         _ => None,
@@ -86,7 +85,6 @@ mod party;
 mod places;
 mod start;
 mod usual;
-mod welcome;
 
 // ---- small things ----
 
@@ -314,7 +312,7 @@ fn with_ids(mut n: Node, l: &Items) -> Node {
     if let Kind::Rows(r) = &mut n.kind {
         r.ids = l.items.iter().map(|i| i.id).collect();
         r.chosen = l.chosen;
-        r.steady |= !l.heads.is_empty();
+        r.steady |= !l.titles.is_empty();
     }
     n
 }
@@ -526,10 +524,10 @@ impl Build<'_> {
             if !text.is_empty() {
                 kids.push(rich(text));
             }
-            return column(vec![scroll(name, column(kids).gap(8.0).pad(6.0, 4.0)).tall()]).plate(Plate::Panel).pad(-6.0, -4.0);
+            return column(vec![Node { ends: slot == "chat", ..scroll(name, column(kids).gap(8.0).pad(6.0, 4.0)) }.tall()]).plate(Plate::Panel).pad(-6.0, -4.0);
         }
         if !text.is_empty() {
-            kids.push(if few { rich(text) } else { scroll(name, column(vec![rich(text)])) });
+            kids.push(if few { rich(text) } else { Node { ends: slot == "chat", ..scroll(name, column(vec![rich(text)])) } });
         }
         let words = column(kids).gap(8.0).pad(16.0, 8.0).fill();
         column(pic.into_iter().chain([words]).collect()).plate(Plate::Panel).pad(-4.0, -4.0)

@@ -127,7 +127,7 @@ impl Build<'_> {
             names.iter().map(|n| self.lines_of(n, 28.6, w)).max().unwrap_or(1)
         };
         // and for tribe, colour and team beside each other
-        let pair = |some: &[(&Cell, f32)]| some.iter().map(|(c, _)| match c {
+        let pair = |some: &[(&Cell, f32, Option<&Under>)]| some.iter().map(|(c, ..)| match c {
             Cell::Press { name, .. } => self.skin.wide(name) * 29.0 + 54.0,
             Cell::Name(t) | Cell::Note(t) | Cell::Number(t) => self.skin.wide(t) * 27.0 + 32.0,
             _ => 0.0,
@@ -163,7 +163,8 @@ impl Build<'_> {
         let sizes = |cols: usize, less: (f32, f32)| -> Vec<(SeatSize, f32)> {
             // (four in a narrow window, for a computer player that cheats and has a handicap)
             let (lines, least) = (most(cols).clamp(1, 4), least(cols));
-            let size = |strips: usize| SeatSize { lines, strips, less, head: 0.0 };
+            let under = if here.iter().any(|p| p.under.is_some()) { UNDER } else { 0.0 };
+            let size = |strips: usize| SeatSize { lines, strips, under, less, head: 0.0 };
             here.chunks(cols).map(|r| strips(r).map_or((size(0), least), |n| (size(n), self.seat_h(size(n)).max(least)))).collect()
         };
         let all = |s: &[(SeatSize, f32)]| s.iter().map(|s| s.1 + 4.0).sum::<f32>() + 14.0;
@@ -251,7 +252,7 @@ impl Build<'_> {
         }
         let mut words = vec![head(&i.name).lines(2)];
         if !i.note.is_empty() {
-            words.push(note(&i.note).lines(2));
+            words.push(skin::note_of(i, 2));
         }
         names.push(column(words).gap(0.0).wide());
         names.push(sign(Sign::Down, 30.0));
@@ -274,7 +275,7 @@ impl Build<'_> {
             let mut line: Vec<Node> = Vec::new();
             let mut told: Vec<&str> = Vec::new();
             let mut press_ = None;
-            for c in &p.cells {
+            for (at, c) in p.cells.iter().enumerate() {
                 match c {
                     Cell::Place { number, color } => line.push(coin(&number.to_string(), *color, 40.0)),
                     Cell::Sign(Sign::Globe) => line.insert(0, Mark::Own("ship").node(32.0)),
@@ -287,6 +288,7 @@ impl Build<'_> {
                     Cell::Note(t) | Cell::Number(t) => told.push(t),
                     Cell::Empty => {}
                 }
+                told.extend(p.under(at).map(|u| &*u.text));
             }
             let head = matches!(p.who, Who::House(_));
             if let Who::House(stand) = p.who {
@@ -307,7 +309,7 @@ impl Build<'_> {
 
     fn seat_h(&self, size: SeatSize) -> f32 {
         let line_h = 64.0f32.max(self.finger);
-        self.cloth_h(size) + size.strips as f32 * (line_h + 2.0) + 40.0 - size.less.1
+        self.cloth_h(size) + size.strips as f32 * (line_h + 2.0) + size.under + 40.0 - size.less.1
     }
 
     fn cloth_h(&self, size: SeatSize) -> f32 {
@@ -384,13 +386,13 @@ impl Build<'_> {
         }
         banner.push(row(vec![face, right]).align(Align::Stretch, Align::Start).gap(6.0).pad(8.0, 0.0).fill());
         let banner = stack(banner).width(Len::Fill(1.0)).height(Len::Units(cloth_h));
-        let below: Vec<Node> = s.below.iter().map(|(c, share)| {
+        let below: Vec<Node> = s.below.iter().map(|(c, share, under)| {
             let n = match c {
                 Cell::Press { id, name, help } => {
-                    let n = press(*id, row(vec![label(name).wide(), sign(Sign::Down, 18.0).spare()]).gap(4.0)).plate(Plate::Quiet).help(help);
+                    let n = press(*id, row(vec![skin::with_under(label(name), *under).wide(), sign(Sign::Down, 18.0).spare()]).gap(4.0)).plate(Plate::Quiet).help(help);
                     begins(n)
                 }
-                Cell::Name(t) | Cell::Note(t) | Cell::Number(t) => row(vec![note(t).tone(Tone::Ink)]).pad(14.0, 0.0).least(0.0, line_h),
+                Cell::Name(t) | Cell::Note(t) | Cell::Number(t) => row(vec![skin::with_under(note(t).tone(Tone::Ink), *under)]).pad(14.0, 0.0).least(0.0, line_h),
                 _ => space().height(Len::Fit),
             };
             n.width(Len::Fill(*share))
@@ -404,7 +406,7 @@ impl Build<'_> {
         }
         let mut inside = vec![banner];
         if size.strips > 0 && (s.taken || !lines.is_empty()) {
-            inside.push(column(lines).gap(2.0).height(Len::Units(size.strips as f32 * (line_h + 2.0))));
+            inside.push(column(lines).gap(2.0).height(Len::Units(size.strips as f32 * (line_h + 2.0) + size.under)));
         }
         let mut n = column(inside).gap(6.0).plate(Plate::Card).height(high);
         n.pad = Sides::of(-4.0, -4.0);
@@ -429,6 +431,8 @@ struct SeatSize {
     lines: usize,
     /// Lines of tribe, team and so on.
     strips: usize,
+    /// Units for the small words below a tribe.
+    under: f32,
     /// How much lower the cloth and what is around it are than usual.
     less: (f32, f32),
     /// How much larger the heads are than usual.
@@ -443,13 +447,14 @@ struct Seated<'a> {
     who: Option<&'a Cell>,
     signs: Vec<Sign>,
     states: Vec<Rc<str>>,
-    below: Vec<(&'a Cell, f32)>,
+    /// Tribe, team and so on: how much of the line each takes, and the small words below it.
+    below: Vec<(&'a Cell, f32, Option<&'a Under>)>,
 }
 
 impl Seated<'_> {
     fn of<'a>(p: &'a Person, columns: &[Column]) -> Option<Seated<'a>> {
         let mut out: Option<Seated> = None;
-        for (c, col) in p.cells.iter().zip(columns) {
+        for (at, (c, col)) in p.cells.iter().zip(columns).enumerate() {
             if let Cell::Place { number, color } = c {
                 let new = Seated { number: *number, color: *color, taken: false, who: None, signs: vec![], states: vec![], below: vec![] };
                 out.get_or_insert(new);
@@ -467,7 +472,7 @@ impl Seated<'_> {
                 _ => {
                     let share = if let Len::Fill(f) = col.w { f } else { 1.0 };
                     s.taken = true;
-                    s.below.push((c, share));
+                    s.below.push((c, share, p.under(at)));
                 }
             }
         }

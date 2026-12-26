@@ -42,6 +42,8 @@ pub mod script;
 mod settings_pages;
 mod sidebars;
 mod signs;
+mod short;
+mod sites;
 pub(crate) mod tables;
 mod targets;
 mod told;
@@ -171,8 +173,6 @@ pub(super) enum Local {
     GiveUp,
     /// Choose the working area of this building on the map.
     WorkArea(Id),
-    /// The window of the finished house for a building site, or that of the site again.
-    SetUp(Option<Id>),
     /// The chosen tool is made before the one ahead of it in the line (`false`: after the next).
     ToolSooner(bool),
     /// The match goes on.
@@ -508,18 +508,14 @@ pub struct Ui {
     ai_names: Vec<String>,
     /// Owner-drawn lines of the open panels (rebuilt every update).
     extras: Vec<Extra>,
-    /// What is behind a "?", and the same with the pointer on it.
-    round: [Option<SpriteRef>; 2],
-    /// A "?" as large as a finger, with its size.
+    /// A "?" as large as a finger, with its size; and the same with the pointer on it.
     mark: [Option<(u32, SpriteRef)>; 2],
-    /// The one beside the small map.
+    /// The small one, on the panel.
     steel: [Option<SpriteRef>; 2],
     /// Trade building waiting for a map click on its destination.
     pub trade_pick: Option<Id>,
     /// So many houses are chosen together, with the one whose window is open.
     pub houses: usize,
-    /// The building site whose finished house's window is open.
-    set_up: Option<Id>,
     /// The building clicked last cannot be that destination, and why.
     pub trade_refused: Option<wusel_game::trade::NoTrade>,
     /// Shaman cast chosen in the side bar: the next map click casts it.
@@ -574,6 +570,7 @@ impl Ui {
         leaves::add(&mut dat);
         map_sign::add(&mut dat);
         hospital::add(&mut dat);
+        sites::add(&mut dat);
         settings_pages::add(&mut dat);
         let (texts, tooltip_names) = crate::settings::load_texts(game_dir);
         let tname = |id: u16| -> &str {
@@ -751,12 +748,10 @@ impl Ui {
             history: Default::default(),
             ai_names: load_ai_names(),
             extras: Vec::new(),
-            round: [None; 2],
             mark: [None; 2],
             steel: [None; 2],
             trade_pick: None,
             houses: 1,
-            set_up: None,
             trade_refused: None,
             shaman_cast: None,
             shut: Vec::new(),
@@ -1239,7 +1234,11 @@ impl Ui {
         if let Some(group) = self.glance.group_at(x, y) {
             return Some(UiEvent::SelectGroup(group));
         }
+        let view = crate::glance::view();
         if self.glance.click(x, y) {
+            if crate::glance::view() != view {
+                self.tell_room_below();
+            }
             return Some(UiEvent::Clicked);
         }
         if let Some(event) = self.news_click(x, y) {
@@ -1297,10 +1296,6 @@ impl Ui {
                     let on = self.work_area != Some(id);
                     self.leave_modes();
                     self.work_area = on.then_some(id);
-                }
-                Some(Local::SetUp(site)) => {
-                    self.leave_modes();
-                    self.set_up = site;
                 }
                 Some(Local::ToolSooner(sooner)) => self.move_tool(sooner),
                 Some(Local::TryThings) => return Some(UiEvent::TryThings),
@@ -2091,15 +2086,18 @@ mod tests {
             let ui = Ui::new(&dir, tribe, rules.names()).unwrap();
             for n in 14..=24 {
                 let c = ui.container(n).unwrap();
-                let next = c.controls.iter().find(|k| ui.tname(k.tooltip) == "GUI_CT_NEXT_TT").unwrap();
-                let [x, y, w, h] = panels::chains_place(c, next).map(|v| v as i32);
-                for k in &c.controls {
+                let [x, y, w, h] = panels::chains_place(c).map(|v| v as i32);
+                // (the name of the building makes room for it: `name_house`)
+                let name = c.controls.iter().find(|k| k.kind == 4 && k.font == 4 && k.width >= 150 && k.y < 20).unwrap();
+                for k in c.controls.iter().filter(|k| k.id != name.id) {
                     let (kx, ky) = (i32::from(c.x) + i32::from(k.x), i32::from(c.y) + i32::from(k.y));
                     let apart = kx >= x + w || kx + i32::from(k.width) <= x || ky >= y + h || ky + i32::from(k.height) <= y;
                     assert!(apart, "tribe {tribe}, panel {n}: {} at {kx},{ky} lies under {x},{y}", ui.tname(k.tooltip));
                 }
-                // (inside of the panel's frame)
-                assert!(x > i32::from(c.x) + 60 && y < i32::from(c.y) + 140, "tribe {tribe}, panel {n}: {x},{y}");
+                // (in the line of the name)
+                let line = i32::from(c.y) + i32::from(name.y);
+                assert!(y <= line && y + h >= line + i32::from(name.height), "tribe {tribe}, panel {n}: {x},{y}");
+                assert!(x + w <= i32::from(c.x) + i32::from(c.width), "tribe {tribe}, panel {n}: {x},{y}");
             }
         }
     }

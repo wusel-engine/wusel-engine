@@ -90,6 +90,12 @@ pub trait Skin {
         None
     }
 
+    /// Something in the picture behind a page of the usual arrangement, below everything that is on
+    /// the page.
+    fn below(&self, _page: &Page, _room: &Room) -> Option<Node> {
+        None
+    }
+
     fn backdrop(&self, _page: &Page) -> Backdrop {
         let b = &self.theme().backdrop;
         if b.is_empty() { Backdrop::Live } else { Backdrop::Picture(b.clone()) }
@@ -393,6 +399,14 @@ fn menu(page: &Page, room: &Room, theme: &Theme) -> Node {
     stack(layers).fill().pad(40.0, 16.0)
 }
 
+/// The last `lines` lines of a chat, if anybody has said something: each begins with a name in bold.
+pub fn said(b: &Body, lines: usize) -> Option<String> {
+    let Body::Story { text, .. } = b else { return None };
+    let mut last: Vec<&str> = text.lines().rev().take_while(|l| l.starts_with('*')).take(lines).collect();
+    last.reverse();
+    (!last.is_empty()).then(|| last.join("\n"))
+}
+
 pub fn part(b: &Body, room: &Room) -> Node {
     match b {
         Body::Items(l) => item_cards(l, room),
@@ -512,7 +526,7 @@ pub fn headed(l: &Items, wide: f32, rim: f32, list: Node) -> Node {
         return list;
     }
     let named = |h: &Head| note(&h.name).tone(if h.sorts { Tone::Ink } else { Tone::Note });
-    let first = press(l.heads[0].id, row(vec![named(&l.heads[0])])).wide();
+    let first = press(l.titles[0].id, row(vec![named(&l.titles[0])])).wide();
     let others = columns.iter().map(|h| press(h.id, row(vec![named(h).right().wide()])).width(Len::Units(h.wide)));
     let mut over = row([first].into_iter().chain(others).collect()).gap(GAP);
     over.heads = Some(l.sorted && letters(l.items.iter().map(|i| &*i.name)).len() > 1);
@@ -587,7 +601,7 @@ fn named(mut n: Node, l: &Items) -> Node {
     if let Kind::Rows(r) = &mut n.kind {
         r.ids = l.items.iter().map(|i| i.id).collect();
         r.chosen = l.chosen;
-        r.steady |= !l.heads.is_empty();
+        r.steady |= !l.titles.is_empty();
     }
     n
 }
@@ -794,7 +808,7 @@ pub fn people_with(p: &People, first: &dyn Fn(&Person) -> Option<Node>) -> Node 
     let rows = p.rows.iter().map(|r| {
         let mut mine = r.seat;
         let mut own = first(r);
-        let cells = r.cells.iter().zip(&p.columns).map(|(c, column)| {
+        let cells = r.cells.iter().zip(&p.columns).enumerate().map(|(at, (c, column))| {
             if let Some(n) = own.take() {
                 return n;
             }
@@ -808,7 +822,7 @@ pub fn people_with(p: &People, first: &dyn Fn(&Person) -> Option<Node>) -> Node 
                 _ if long => 2,
                 _ => 1,
             };
-            let mut n = cell(c, lines);
+            let mut n = cell(c, lines, r.under(at));
             if let Kind::Text(t) = &mut n.kind {
                 t.align = column.align;
             }
@@ -824,16 +838,33 @@ pub fn people_with(p: &People, first: &dyn Fn(&Person) -> Option<Node>) -> Node 
 }
 
 /// `lines`: so many a name that can be pressed may take where there is little room.
-fn cell(c: &Cell, lines: u16) -> Node {
+fn cell(c: &Cell, lines: u16, under: Option<&Under>) -> Node {
     match c {
         Cell::Empty => space().height(Len::Fit),
-        Cell::Name(s) => label(s),
-        Cell::Note(s) => note(s).lines(2).roomy(),
+        Cell::Name(s) => with_under(label(s), under),
+        Cell::Note(s) => with_under(note(s).lines(2).roomy(), under),
         Cell::Number(s) => number(s),
         Cell::Sign(s) => sign(*s, 34.0),
         Cell::Place { number, color } => disc(*color, *number),
-        Cell::Press { id, name, help } => press(*id, row(vec![label(name).lines(lines).roomy().wide()])).plate(Plate::Quiet).help(help),
+        Cell::Press { id, name, help } => press(*id, row(vec![with_under(label(name).lines(lines).roomy(), under).wide()])).plate(Plate::Quiet).help(help),
     }
+}
+
+/// The note of an item, with the flask before it where something is still being tried out.
+pub fn note_of(i: &Item, lines: u16) -> Node {
+    let n = note(&i.note).lines(lines);
+    match i.sign {
+        Some(Sign::Trial) => row(vec![sign(Sign::Trial, 22.0), n]).gap(6.0),
+        _ => n,
+    }
+}
+
+/// A name with the small words that belong below it, if there are any.
+pub fn with_under(name: Node, under: Option<&Under>) -> Node {
+    let Some(u) = under else { return name };
+    let mut said: Vec<Node> = u.sign.map(|s| sign(s, 22.0)).into_iter().collect();
+    said.push(note(&u.text).lines(2).wide());
+    column(vec![name, row(said).gap(6.0)]).gap(0.0)
 }
 
 #[cfg(test)]

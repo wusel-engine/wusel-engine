@@ -329,7 +329,6 @@ fn the_table_says_all_slots_and_ids() {
         // (behind "More")
         ("setup", "rules"),
         // (at the first start)
-        ("games", "manner"),
         ("games", "rules"),
         ("saves", "more"),
         // (at another step)

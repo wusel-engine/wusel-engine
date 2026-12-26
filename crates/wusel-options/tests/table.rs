@@ -145,6 +145,8 @@ fn shared_or_personal() {
     // orders the original allows as well; game speed: single player only
     let local = [
         "menu",
+        "front_page",
+        "game_logos",
         "menus_tidy",
         "menus_drawn",
         // only what is proposed to the host: the match has "peace_time"
@@ -224,7 +226,7 @@ fn shared_or_personal() {
         // F7 shows it to anybody
         "clock",
         "counters",
-        "side_block",
+        "stock_view",
         "to_the_edges",
         "message_list",
         "chat_see_through",
@@ -269,6 +271,8 @@ fn shared_or_personal() {
         "order_ring",
         "order_routes",
         "workshop_reasons",
+        // (every number is there without it)
+        "missing_goods",
         // everybody could count and multiply
         "army_ranks",
         "explain_refusals",

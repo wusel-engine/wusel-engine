@@ -186,6 +186,8 @@ struct Memory {
     groups: HashMap<(Id, usize), Spot>,
     rows: HashMap<(Id, usize), usize>,
     scrolls: HashMap<Id, Scroll>,
+    /// Of the windows that stay at their end (`Node::ends`): how far down it was.
+    ends: HashMap<Id, f32>,
     slides: HashMap<Id, f32>,
 }
 
@@ -866,6 +868,7 @@ impl Ui {
             (l.sheet, l.arranged) = (Some(at), false);
             if top {
                 l.memory.scrolls.clear();
+                l.memory.ends.clear();
             }
             self.fresh = true;
         }
@@ -909,6 +912,7 @@ impl Ui {
             }
         }
         layer.memory.scrolls.iter_mut().filter(|(id, _)| !within.contains(id)).for_each(|(_, s)| *s = Scroll::default());
+        layer.memory.ends.clear();
         self.stir();
     }
 
@@ -1362,7 +1366,12 @@ impl Ui {
         let layer = &mut self.layers[l];
         for i in &layer.tree.items {
             if i.is_window() {
-                layer.memory.scrolls.entry(i.node.id).or_default().limit(i.view, i.size);
+                let s = layer.memory.scrolls.entry(i.node.id).or_default();
+                if i.node.ends {
+                    let most = (i.size.1 - i.view.h).max(0.0);
+                    s.keep_end(layer.memory.ends.insert(i.node.id, most), most);
+                }
+                s.limit(i.view, i.size);
             }
         }
         self.mend(l);

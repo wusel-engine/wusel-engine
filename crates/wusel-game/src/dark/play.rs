@@ -690,7 +690,7 @@ impl Game {
             if !self.enemy_fighter_within(at, player, reach) {
                 continue;
             }
-            let mut targets: Vec<(Id, u32, Pos)> = Vec::new();
+            let mut targets: Vec<(Id, u32, Pos, u8)> = Vec::new();
             for e in Spiral::get().up_to(reach as usize) {
                 let c = at.offset(e.dx.into(), e.dy.into());
                 if targets.len() >= bolts {
@@ -707,20 +707,21 @@ impl Game {
                     _ => false,
                 };
                 if hostile && self.at_war(player, t.owner) && self.on_map(o) {
-                    targets.push((o, t.uid, c));
+                    targets.push((o, t.uid, c, t.owner));
                 }
             }
             let from = self.door_of(id).unwrap_or(at);
-            for (target, uid, to) in targets {
+            for (target, uid, to, owner) in targets {
                 let p = &mut self.players[usize::from(player) - 1];
                 if p.mana < FIRE_MANA {
                     return;
                 }
                 p.mana -= FIRE_MANA;
-                let at = self.tick + 6 + (self.rng.next() & 15);
+                let when = self.tick + 6 + (self.rng.next() & 15);
                 let kind = FutureKind::Damage { id: target, uid, amount: FIRE_DAMAGE, by: player };
-                self.mil.future.push(Future { at, kind });
+                self.mil.future.push(Future { at: when, kind });
                 self.dark.events.push(DarkEvent::Strike { from, to });
+                self.show_temple(owner, at);
             }
         }
     }

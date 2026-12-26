@@ -99,6 +99,8 @@ pub struct Tile {
     pub light: bool,
     /// Over so many pixels of the picture its parts pass over into each other.
     pub joint: f32,
+    /// What is between the edges gets darker towards them, by so much (0 to 1). Not with a `joint`.
+    pub dusk: f32,
     /// The size `edge` belongs to, if the picture is there in another one.
     pub size: Option<(f32, f32)>,
 }

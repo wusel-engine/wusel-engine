@@ -4,7 +4,8 @@
 //! cartouche, and the red stones that lead on and back.
 //!
 //! The game has one picture of 800 by 600 for every page. All of them have the same board, whose
-//! moss repeats itself every 324 pixels: cut in the middle, it is as wide as any screen.
+//! moss repeats itself every 324 pixels: cut in the middle, it is as wide as any screen. Where words
+//! stand on it, on every page but the first, it is calmer than in the game (see [`moss`]).
 //!
 //! Players who have the HD patch in their game's folder have the same pictures twice as fine or
 //! finer: with them the pages are sharp on large screens.
@@ -12,6 +13,7 @@
 use crate::{
     art::{self, Cut, Fade},
     board::{self, Ground, Pieces, Start},
+    moss::{self, Part},
 };
 use std::path::{Path, PathBuf};
 use wusel_formats::gfx::GfxFile;
@@ -51,7 +53,8 @@ const TITLE: (u32, u32) = (110, 116);
 const PLATE_ENDS: (u32, u32) = (84, 78);
 
 /// Pieces that are stretched where the screen has another shape.
-pub const STRETCHED: [&str; 5] = ["iv.ground", "iv.left", "iv.right", "iv.title-mid", "iv.plate-mid"];
+pub const STRETCHED: [&str; 8] =
+    ["iv.ground", "iv.left", "iv.right", "iv.calm-ground", "iv.calm-left", "iv.calm-right", "iv.title-mid", "iv.plate-mid"];
 
 /// The figures that stand on some pages: name, picture, which part of it.
 const FIGURES: [(&str, usize, Cut); 3] = [
@@ -175,23 +178,31 @@ pub fn pictures(folder: &Path, german: bool, fine: bool) -> Result<Vec<(String, 
     let plain = plain(&board, &menu, &from)?;
     let part = |i: &Image, c: Cut| art::crop(i, c.by(k));
     let faded = |i: Image, f: Fade| art::faded(i, f.by(k));
-    p.add("iv.left", faded(part(&plain, Cut(0, 0, LEFT + JOINT, 600)), Fade { right: JOINT, ..Fade::NONE }));
+    let left = part(&plain, Cut(0, 0, LEFT + JOINT, 600));
     let mut tile = part(&plain, Cut(LEFT as i32, 0, TILE, 600));
     // its end goes on in its beginning
     art::lay(&mut tile, &plain, Cut((LEFT + TILE) as i32, 0, JOINT, 600).by(k), (0, 0), Fade { right: JOINT, ..Fade::NONE }.by(k));
-    p.add("iv.ground", tile);
     let right = part(&plain, Cut((800 - RIGHT) as i32, 0, RIGHT, 600));
-    p.add("iv.right", faded(right, Fade { left: 60, ..Fade::NONE }));
+    let ends = |p: &mut Pieces, name: &str, left: Image, right: Image| {
+        p.add(&format!("iv.{name}left"), faded(left, Fade { right: JOINT, ..Fade::NONE }));
+        p.add(&format!("iv.{name}right"), faded(right, Fade { left: 60, ..Fade::NONE }));
+    };
+    // (twice as wide as the frame repeats itself: more than there is between the ends on most screens)
+    let calm = moss::field(&part(&plain, MOSS), 2 * TILE, k);
+    p.add("iv.calm-ground", moss::calmed(moss::twice(&tile), Part::Middle, LEFT as f32, &calm, k));
+    ends(&mut p, "calm-", moss::calmed(left.clone(), Part::Left, 0.0, &calm, k), moss::calmed(right.clone(), Part::Right, (800 - RIGHT) as f32, &calm, k));
+    p.add("iv.ground", tile);
+    ends(&mut p, "", left, right);
     p.add("iv.rocks", whole(49)?);
 
-    // the cartouche and the plate bring the moss around them along
+    // the cartouche and the plate, with a little of the moss around them
     let mut title = part(&board, Cut(200, 0, 406, 106));
     art::lay(&mut title, &get(183)?, Cut(200, 0, 48, 53).by(k), (0, 0), Fade::NONE);
     art::put(&mut title, &get(184)?, (354 * k as i32, 4 * k as i32));
-    p.add_in_three("iv.title", &faded(title, Fade { top: 0, ..Fade::all(8) }), TITLE);
+    p.add_in_three("iv.title", &faded(moss::title(title, k), Fade { top: 0, ..Fade::all(8) }), TITLE);
     let mut plate = part(&board, Cut(492, 490, 246, 110));
     decorate(&mut plate, (492, 490), &from)?;
-    p.add_in_three("iv.plate", &faded(plate, Fade { bottom: 0, ..Fade::all(8) }), PLATE_ENDS);
+    p.add_in_three("iv.plate", &faded(moss::plate(plate, k), Fade { bottom: 0, ..Fade::all(8) }), PLATE_ENDS);
     for (name, n) in [("iv.back", 65), ("iv.go", 67)] {
         let stone = get(n)?;
         p.add(&format!("{name}-lit"), art::lit(&stone, 1.4));
@@ -208,8 +219,12 @@ pub fn pictures(folder: &Path, german: bool, fine: bool) -> Result<Vec<(String, 
     }
 
     for (name, n, cut) in FIGURES {
-        let all = if n == FIGURES[0].1 { menu.clone() } else { without_title(whole(n)?, k) };
-        p.add(name, faded(part(&all, cut), Fade::all(12)));
+        // (the heroes stand on the page that has the game's moss, the others on that with the calm one)
+        let one = match n == FIGURES[0].1 {
+            true => part(&menu, cut),
+            false => moss::figure(part(&without_title(whole(n)?, k), cut), &part(&board, cut), k),
+        };
+        p.add(name, faded(one, Fade::all(12)));
     }
     p.add("iv.logo", from.name(german)?);
 
@@ -265,7 +280,8 @@ pub fn pictures(folder: &Path, german: bool, fine: bool) -> Result<Vec<(String, 
 pub fn logo(folder: &Path, german: bool, fine: bool) -> Result<Image, String> {
     let from = Source::open(folder, fine)?;
     let name = art::trimmed(&from.name(german)?);
-    Ok(if from.k() > 1 { name } else { art::twice(&name) })
+    // (its letters are so small that steps would be seen even twice as large)
+    Ok(if from.k() > 1 { name } else { art::soft(&art::twice(&art::twice(&name)), 2.2, 1.1, 2.4) })
 }
 
 /// Where the game has painted what its campaigns are about: the campaign, the set, the page in it
@@ -474,14 +490,18 @@ fn ring(from: &Image, k: u32) -> Image {
     out
 }
 
-/// The board on a screen.
-fn ground(room: &Room) -> Ground {
+/// The board on a screen. `calm`: words stand on it.
+fn ground(room: &Room, calm: bool) -> Ground {
     // (the rocks above and below may leave a low one)
     let mut b = Ground::new(room, (9.0, 13.0));
     let (w, h) = (b.w, b.h);
-    b.repeated("iv.ground", (LEFT as f32, w - RIGHT as f32 + 60.0), TILE as f32, 0.0, h);
-    b.stretched("iv.left", 0.0, 0.0, (LEFT + JOINT) as f32, h);
-    b.stretched("iv.right", w - RIGHT as f32, 0.0, RIGHT as f32, h);
+    let (middle, left, right, wide) = match calm {
+        true => ("iv.calm-ground", "iv.calm-left", "iv.calm-right", 2 * TILE),
+        false => ("iv.ground", "iv.left", "iv.right", TILE),
+    };
+    b.repeated(middle, (LEFT as f32, w - RIGHT as f32 + 60.0), wide as f32, 0.0, h);
+    b.stretched(left, 0.0, 0.0, (LEFT + JOINT) as f32, h);
+    b.stretched(right, w - RIGHT as f32, 0.0, RIGHT as f32, h);
     b
 }
 
@@ -495,8 +515,9 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Option<Node> {
     if !board::has_a_ground(page) {
         return None;
     }
-    let mut b = ground(&board::above_the_help(page, room));
-    if &*page.kind == "start" {
+    let first = &*page.kind == "start";
+    let mut b = ground(&board::above_the_help(page, room), !first);
+    if first {
         return Some(start(page, room, b, theme));
     }
     let z = b.z;

@@ -4,6 +4,7 @@
 //! taken from anywhere, and plates of it with a rim. Every piece goes on in itself, so nothing of it is
 //! ever stretched.
 
+use crate::calm::{self, Calm};
 use wusel_input::draw::Image;
 
 /// Red, green, blue, 0 to 255.
@@ -26,7 +27,11 @@ pub enum Made {
 }
 
 /// A piece that goes on in itself in both directions.
-pub struct Stuff(Vec<Hue>);
+pub struct Stuff {
+    w: usize,
+    h: usize,
+    all: Vec<Hue>,
+}
 
 fn dice(x: usize, y: usize, seed: u32) -> f32 {
     let mut v = (x as u32).wrapping_mul(0x9e37_79b9) ^ (y as u32).wrapping_mul(0x85eb_ca6b) ^ seed.wrapping_mul(0xc2b2_ae35);
@@ -120,7 +125,15 @@ impl Stuff {
                 *c = mix(*c, *vein, near.max(0.0) * thick[i] * 0.6);
             }
         }
-        Stuff(out)
+        Stuff { w: N, h: N, all: out }
+    }
+
+    /// The same as a ground for large pages: see [`calm`]. So wide and high.
+    pub fn calm(&self, size: (u32, u32), how: Calm, seed: u32) -> Stuff {
+        let rgba = self.all.iter().flat_map(|c| [c[0] as u8, c[1] as u8, c[2] as u8, 255]).collect();
+        let i = calm::ground(&Image { w: self.w as u32, h: self.h as u32, rgba }, size, Calm { endless: true, ..how }, seed);
+        let all = i.rgba.chunks_exact(4).map(|p| [f32::from(p[0]), f32::from(p[1]), f32::from(p[2])]).collect();
+        Stuff { w: i.w as usize, h: i.h as usize, all }
     }
 }
 
@@ -151,21 +164,28 @@ pub const DOWN: Mood = Mood { bright: 0.82, sunk: true };
 
 /// A plate whose inside goes on in itself: [`EDGE`] pixels around it are its rim.
 pub fn plate(of: &Stuff, rim: &Rim, mood: Mood) -> Image {
-    let size = N + 2 * EDGE as usize;
-    let all = size as f32;
-    let mut rgba = Vec::with_capacity(size * size * 4);
+    page(of, rim, mood, 0.0)
+}
+
+/// The same, and what lies between the rim and the inside is darker by `dusk` (0 to 1): there the
+/// inside of a page is at its darkest.
+pub fn page(of: &Stuff, rim: &Rim, mood: Mood, dusk: f32) -> Image {
+    let side = EDGE as usize;
+    let (w, h) = (of.w + 2 * side, of.h + 2 * side);
+    let (all_w, all_h) = (w as f32, h as f32);
+    let mut rgba = Vec::with_capacity(w * h * 4);
     let at = rim.wide + 9.0;
-    for y in 0..size {
-        for x in 0..size {
+    for y in 0..h {
+        for x in 0..w {
             let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
             // how far inside it is, and which way out
-            let (cx, cy) = ((rim.round - px).max(px - (all - rim.round)), (rim.round - py).max(py - (all - rim.round)));
+            let (cx, cy) = ((rim.round - px).max(px - (all_w - rim.round)), (rim.round - py).max(py - (all_h - rim.round)));
             let (inside, out) = if cx > 0.0 && cy > 0.0 {
                 let far = cx.hypot(cy);
-                (rim.round - far, (cx / far * (px - all / 2.0).signum(), cy / far * (py - all / 2.0).signum()))
+                (rim.round - far, (cx / far * (px - all_w / 2.0).signum(), cy / far * (py - all_h / 2.0).signum()))
             } else {
-                let (h, v) = (px.min(all - px), py.min(all - py));
-                (h.min(v), if h < v { ((px - all / 2.0).signum(), 0.0) } else { (0.0, (py - all / 2.0).signum()) })
+                let (h, v) = (px.min(all_w - px), py.min(all_h - py));
+                (h.min(v), if h < v { ((px - all_w / 2.0).signum(), 0.0) } else { (0.0, (py - all_h / 2.0).signum()) })
             };
             let faces = -(out.0 + out.1 * 1.3) / 1.64 * if mood.sunk { -1.0 } else { 1.0 };
             let metal = |s: f32| if s > 0.0 { mix(rim.middle, rim.light, s) } else { mix(rim.middle, rim.dark, -s * 0.8) };
@@ -175,17 +195,19 @@ pub fn plate(of: &Stuff, rim: &Rim, mood: Mood) -> Image {
                 _ if deep < rim.wide => times(metal(if deep < rim.wide * 0.55 { faces } else { -faces * 0.7 }), mood.bright.min(1.12)),
                 _ if deep < rim.wide + 1.4 => times(rim.dark, 0.8),
                 _ => {
-                    let c = of.0[(y + N - EDGE as usize) % N * N + (x + N - EDGE as usize) % N];
-                    let (above, below) = (py - rim.wide - 3.0, all - py - rim.wide - 3.0);
+                    let c = of.all[(y + of.h - side % of.h) % of.h * of.w + (x + of.w - side % of.w) % of.w];
+                    let between = x < side || y < side || x >= w - side || y >= h - side;
+                    let c = if between { times(c, 1.0 - dusk) } else { c };
+                    let (above, below) = (py - rim.wide - 3.0, all_h - py - rim.wide - 3.0);
                     let edge = 0.26 * (-above / 4.5).exp() - 0.34 * (-below / 5.5).exp();
                     times(c, mood.bright * (1.0 + if mood.sunk { -1.6 * (edge.max(0.0)) } else { edge }))
                 }
             };
             if rim.nails {
-                let (h, v) = (px.min(all - px) - at, py.min(all - py) - at);
+                let (h, v) = (px.min(all_w - px) - at, py.min(all_h - py) - at);
                 let far = h.hypot(v);
                 if far < 4.6 {
-                    let (x, y) = (if px < all / 2.0 { h } else { -h }, if py < all / 2.0 { v } else { -v });
+                    let (x, y) = (if px < all_w / 2.0 { h } else { -h }, if py < all_h / 2.0 { v } else { -v });
                     let nail = metal((-(x + y) / 4.6).clamp(-1.0, 1.0));
                     c = mix(nail, times(rim.dark, 0.7), far - 3.6);
                 }
@@ -194,7 +216,7 @@ pub fn plate(of: &Stuff, rim: &Rim, mood: Mood) -> Image {
             rgba.push((inside.clamp(0.0, 1.0) * 255.0) as u8);
         }
     }
-    Image { w: size as u32, h: size as u32, rgba }
+    Image { w: w as u32, h: h as u32, rgba }
 }
 
 #[cfg(test)]
@@ -210,7 +232,7 @@ mod tests {
     #[test]
     fn it_goes_on_in_itself() {
         for kind in [Made::Wood(0), Made::Stone(2.0), Made::Marble([200.0; 3])] {
-            let s = Stuff::new(&kind, [40.0; 3], [160.0; 3], 5).0;
+            let s = Stuff::new(&kind, [40.0; 3], [160.0; 3], 5).all;
             let line = |x: usize| s.iter().skip(x).step_by(N).copied();
             let inside = (1..N).map(|x| step(line(x - 1), line(x))).fold(0.0, f32::max);
             assert!(step(line(N - 1), line(0)) <= inside * 1.3, "from right to left");
@@ -231,5 +253,17 @@ mod tests {
         // the light comes from above
         assert!(at(p.w / 2, 3)[0] > 200 && at(p.w / 2, p.h - 4)[0] < 100);
         assert!((30..80).contains(&at(p.w / 2, p.h / 2)[0]));
+    }
+
+    #[test]
+    fn a_page_is_darkest_at_its_rim() {
+        let of = Stuff::new(&Made::Stone(2.0), [90.0; 3], [110.0; 3], 5).calm((300, 200), Calm { endless: true, seen: 0.5, bright: 1.0 }, 1);
+        let rim = Rim { light: [250.0; 3], middle: [150.0; 3], dark: [20.0; 3], wide: 3.0, round: 6.0, nails: false };
+        let (a, b) = (plate(&of, &rim, CALM), page(&of, &rim, CALM, 0.5));
+        assert_eq!((b.w, b.h), (300 + 2 * EDGE, 200 + 2 * EDGE));
+        let light = |i: &Image, x: u32, y: u32| f32::from(i.rgba[((y * i.w + x) * 4) as usize]);
+        assert!((light(&b, EDGE - 3, 100) - light(&a, EDGE - 3, 100) / 2.0).abs() <= 1.0);
+        assert_eq!(light(&b, EDGE, 100), light(&a, EDGE, 100));
+        assert_eq!(light(&b, 1, 100), light(&a, 1, 100));
     }
 }

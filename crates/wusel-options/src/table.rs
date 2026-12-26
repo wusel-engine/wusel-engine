@@ -178,6 +178,11 @@ pub const OPTIONS: &[Opt] = &[
         ]),
         [0, 4, 4],
     ),
+    // … and what the first page of ours is: the entries of a game's own menu, or a village whose houses
+    // lead on
+    personal("front_page", C::Interface, ALL, Kind::Choice(&[("plain", "opt-front-page-plain"), ("village", "opt-front-page-village")]), [0, 0, 0]),
+    // where one chooses the game: its own name as it writes it, instead of a sign of ours
+    personal("game_logos", C::Interface, ALL, Kind::Switch, [0, 0, 0]),
     // the menu of one original game also has what the others have (of this machine, so that nobody
     // needs a preset of their own to have friends over)
     global("guests", Kind::Switch),
@@ -343,16 +348,23 @@ pub const OPTIONS: &[Opt] = &[
         Kind::Choice(&[("off", "sp-off"), ("time", "opt-clock-time"), ("all", "opt-clock-all")]),
         [0, 1, 2],
     ),
-    local("counters", C::Interface, &[S3, S4], Kind::Switch, [0, 0, 0]),
-    // (a switch in older files: on is the block of numbers and groups)
+    local("counters", C::Interface, &[S3], Kind::Switch, [0, 0, 0]),
+    // (two options in older files, see `stock_view` in text.rs)
     local(
-        "side_block",
+        "stock_view",
         C::Interface,
         &[S4],
-        Kind::Choice(&[ORIGINAL, ("numbers", "opt-side-block-numbers"), ("nothing", "opt-side-block-nothing")]),
-        [0, 0, 2],
+        Kind::Choice(&[
+            ("panel", "opt-stock-view-panel"),
+            ("corner", "opt-stock-view-corner"),
+            ("both", "opt-stock-view-both"),
+            ("nothing", "opt-stock-view-nothing"),
+            ("numbers", "opt-stock-view-numbers"),
+        ]),
+        // (what the original shows is there in every preset)
+        [0, 0, 0],
     ),
-    local("second_view", C::Interface, &[S4], Kind::Choice(&[ORIGINAL, ("off", "sp-off")]), [0, 0, 1]),
+    local("second_view", C::Interface, &[S4], Kind::Choice(&[ORIGINAL, ("off", "sp-off")]), [0, 0, 0]),
     local("to_the_edges", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local(
         "message_list",
@@ -461,6 +473,8 @@ pub const OPTIONS: &[Opt] = &[
     local("order_ring", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("order_routes", C::Interface, &[S3, S4], Kind::Switch, [0, 0, 0]),
     local("workshop_reasons", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
+    // (on a building site the original has them red, too)
+    local("missing_goods", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("army_ranks", C::Interface, &[S3], Kind::Switch, [0, 1, 1]),
     local("explain_refusals", C::Interface, &[S1, S2, S3, S4], Kind::Switch, [0, 1, 1]),
     local("edge_scroll", C::Interface, &[S1, S2], Kind::Switch, [0, 0, 1]),
@@ -999,7 +1013,7 @@ pub const GROUPS: &[Group] = &[
         GENERAL,
         &[
             ("", &["language"]),
-            ("picture", &["fullscreen", "menu_size", "panel_size", "menu"]),
+            ("picture", &["fullscreen", "menu_size", "panel_size", "menu", "front_page"]),
             ("sound", &["music_volume", "fx_volume"]),
             ("controls", &["keys", "pointer_size", "wasd_scroll"]),
             ("program", &["auto_updates", "debug_view"]),

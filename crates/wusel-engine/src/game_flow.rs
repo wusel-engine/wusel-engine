@@ -210,7 +210,8 @@ impl Scene {
             })
             .collect();
         self.converting = now;
-        if !done.is_empty() {
+        // (whoever places a house meanwhile goes on with it)
+        if !done.is_empty() && self.ui.selected_building.is_none() {
             self.mil.selected = done;
             self.ui.units = self.mil.selected.clone();
             self.ui.show_units();
@@ -265,6 +266,7 @@ impl Scene {
                 let t = self.ui.text_named(&name);
                 let opening = self.ui.script.tutorial.iter().all(|t| t.is_empty());
                 self.ui.script.tutorial[(line != 0) as usize] = t;
+                self.ui.script.tutorial_names[(line != 0) as usize] = name;
                 if opening {
                     self.tell_script(News::Button(AGAIN));
                 }

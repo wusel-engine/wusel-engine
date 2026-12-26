@@ -964,6 +964,23 @@ pub fn learning() -> World {
     w
 }
 
+/// The same with a plain first page: the entries of a game's menu.
+pub fn plain() -> World {
+    let mut w = learning();
+    let kind = OptKind::Choice(["plain", "village"].map(|c| Named::is(c, c)).to_vec());
+    w.options.push(option("front_page", "optcat-picture", kind, Some([0, 0, 0]), 0));
+    w
+}
+
+/// The same for one who is alone and has not played yet.
+pub fn plain_new() -> World {
+    let mut w = plain();
+    w.people.truncate(1);
+    (w.last, w.update) = (None, Update::None);
+    w.honours.clear();
+    w
+}
+
 /// The same in the menu of one of the original games, which has lessons.
 pub fn original(game: GameId) -> World {
     let mut w = World { only: Some(game), ..full() };

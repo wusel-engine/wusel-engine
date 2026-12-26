@@ -1,5 +1,5 @@
-# The page on which somebody chooses a game: a calm dark ground of our own, so that nothing but the
-# games themselves catches the eye.
+# The page on which somebody chooses a game: a calm ground of our own (a picture, see `choice.rs`), so
+# that nothing but the games themselves catches the eye. The tiles let a little of it through.
 name = choice
 panels = false
 go = fade
@@ -19,12 +19,13 @@ good = 8fe08a
 warn = ffb860
 dim = 05090cb0
 dark_hints = false
-backdrop = choice
 
 text.title.fonts = choice-names, bold, chinese!
 text.title.size = 60
 text.title.min = 34
 text.title.line = 1.12
+text.title.drop = 3
+text.title.drop_color = 05090ce0
 text.head.fonts = choice-names, bold, chinese!
 text.head.size = 40
 text.head.min = 26
@@ -42,14 +43,16 @@ text.note.strong = bold, chinese!
 text.note.size = 26
 text.note.min = 22
 text.note.line = 1.2
+text.note.drop = 2
+text.note.drop_color = 05090ce0
 text.table.fonts = choice-text, regular, chinese
 text.table.strong = bold, chinese!
 
-page.fill = 2b3c47
-page.fill2 = 10181d
+page.fill = 2b3c4700
+page.fill2 = 10181d00
 page.radius = 0
 page.ink = f6f1e4
-page.note = c9d0cf
+page.note = f2ecdc
 panel.fill = 1a262e
 panel.fill2 = 1a262e
 panel.ink = f6f1e4
@@ -74,8 +77,8 @@ bar.fill = 1a262e
 bar.fill2 = 1a262e
 bar.ink = f6f1e4
 bar.note = c9d0cf
-card.fill = 1c2931
-card.fill2 = 141d23
+card.fill = 1c2931ec
+card.fill2 = 141d23ec
 card.line = 2
 card.line_color = 3f545f
 card.radius = 18
@@ -84,8 +87,8 @@ card.pad_x = 16
 card.pad_y = 16
 card.ink = f6f1e4
 card.note = c9d0cf
-button.fill = 1f2d36
-button.fill2 = 1a262e
+button.fill = 1f2d36ec
+button.fill2 = 1a262eec
 button.line = 2
 button.line_color = 3f545f
 button.radius = 12
@@ -100,8 +103,8 @@ main.radius = 12
 main.shadow = 0
 main.ink = f6f1e4
 main.note = c9d0cf
-row.fill = 1f2d36
-row.fill2 = 1f2d36
+row.fill = 1f2d36ec
+row.fill2 = 1f2d36ec
 row.radius = 10
 row.ink = f6f1e4
 row.note = c9d0cf

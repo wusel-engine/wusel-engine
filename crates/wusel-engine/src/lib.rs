@@ -3293,6 +3293,11 @@ fn without_window(args: Args) -> Result<()> {
                         scene.ui.label.at_once();
                         continue;
                     }
+                    if item == "drag" {
+                        // the land is being dragged
+                        scene.scrolling = true;
+                        continue;
+                    }
                     if let Some(n) = item.strip_prefix('g').and_then(|n| n.parse().ok()) {
                         // "gN": the selected become group N (then "t4": it is so)
                         scene.press_group(n, true);
@@ -3425,7 +3430,7 @@ fn without_window(args: Args) -> Result<()> {
             let looks = debug_view::Looks { may: scene.may_look(), at: scene.looks_at(), plays: true, speed: scene.speed_now() };
             debug.draw(&gpu, format, view, (w, h), &scene.session, debug_view::Under::of_scene(&scene, middle), looks);
             if cursor::painted() {
-                let id = Some(cursor::choose(&scene, Default::default()));
+                let id = Some(cursor::choose(&scene, cursor::Input { scrolling: scene.scrolling, ..Default::default() }));
                 let mut pointer = cursor::Cursors::default();
                 pointer.choose(cursor::Look::new(id.and_then(cursor::in_scene), true));
                 let at = (scene.cursor.0 * scene.enlarged, scene.cursor.1 * scene.enlarged);
@@ -3644,7 +3649,7 @@ fn update_cursor(r: &mut Running, el: &ActiveEventLoop) {
                 shift: held.shift,
                 ctrl: held.ctrl,
                 alt: held.alt,
-                scrolling: scrolling && options::dragging() != options::Dragging::Stays,
+                scrolling,
             },
         )
     });

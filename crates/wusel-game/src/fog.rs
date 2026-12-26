@@ -200,11 +200,14 @@ impl Fog {
             if !e.alive || e.id as u32 % 32 != slice {
                 continue;
             }
-            // a dark temple / fortress is visible to everyone
+            // The Dark Tribe has no land: whoever plays it sees its temple by this. Others see
+            // one only while it strikes them (`Game::show_temple`).
             if matches!(&e.kind, Kind::Building(b) if b.site.is_none()
                 && crate::dark::is_dark_temple(e.tribe, b.btype))
             {
-                spots.push((e.pos, 25));
+                if e.owner == self.player {
+                    spots.push((e.pos, crate::dark::TEMPLE_SEEN));
+                }
                 continue;
             }
             if !self.sees_for_us(g, e.owner) {

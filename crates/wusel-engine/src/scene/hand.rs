@@ -108,9 +108,26 @@ impl Scene {
             self.ui.close_context();
             return;
         }
+        self.end_placing();
         self.mil.selected = ids;
         self.ui.units = self.mil.selected.clone();
         self.ui.show_units();
+    }
+
+    /// As in the original either a house is being placed or somebody is selected, and what comes
+    /// later counts: a click could mean both, and the pointer shows one. Here somebody or something
+    /// is selected …
+    pub(super) fn end_placing(&mut self) {
+        if self.ui.selected_building.is_some() {
+            self.ui.cancel_selection();
+        }
+    }
+
+    /// … and here a house was chosen while people were selected.
+    pub(super) fn one_of_both(&mut self) {
+        if self.ui.selected_building.is_some() && !self.mil.selected.is_empty() {
+            self.clear_selection();
+        }
     }
 
     /// All of the player's own who can be selected.
@@ -651,7 +668,7 @@ impl Scene {
                     // (a countdown stays)
                     let script = &mut self.ui.script;
                     let clock = &mut script.clock;
-                    if clock.is_none_or(|c| c == 0) && crate::glance::on() && !crate::glance::block() {
+                    if clock.is_none_or(|c| c == 0) && crate::glance::bar() {
                         (*clock, script.clock_off) = (None, !script.clock_off);
                         // (or the other numbers would tell the time in its place)
                         self.ui.pulse_hidden = script.clock_off;

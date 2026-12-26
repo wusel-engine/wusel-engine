@@ -4,8 +4,9 @@
 
 use crate::camera::Camera;
 use crate::gpu::Gpu;
-use crate::sprite::{Atlas, Batch, SpritePipeline};
+use crate::sprite::{Atlas, Batch, SpritePipeline, SpriteRef};
 use crate::text::{Align, TextRenderer};
+use crate::upscale::Upscale;
 
 /// The height of a line at the text's own size, and of an empty one.
 const LINE: f32 = 26.0;
@@ -66,6 +67,9 @@ pub struct Notice {
     text: TextRenderer,
     pub lines: Vec<String>,
     pub ground: [f64; 4],
+    /// What is seen behind the text instead of the ground, and what colour lies over that.
+    pub behind: Option<(Upscale, [u8; 4])>,
+    white: Option<SpriteRef>,
 }
 
 impl Notice {
@@ -79,12 +83,24 @@ impl Notice {
             text: TextRenderer::new()?,
             lines,
             ground: [0.05, 0.04, 0.03, 1.0],
+            behind: None,
+            white: None,
         })
     }
 
     pub fn render(&mut self, gpu: &Gpu, target: &wgpu::TextureView, w: u32, h: u32) {
         let (dev, q) = (&gpu.device, &gpu.queue);
         self.batch.clear();
+        if let Some((picture, over)) = &self.behind {
+            picture.present(gpu, target);
+            let atlas = &mut self.atlas;
+            let white = self.white.get_or_insert_with(|| {
+                let s = atlas.add(dev, q, 3, 3, &[255; 36], [0.0, 0.0]);
+                let (u, v) = ((s.uv[0] + s.uv[2]) / 2.0, (s.uv[1] + s.uv[3]) / 2.0);
+                SpriteRef { uv: [u, v, u, v], ..s }
+            });
+            self.batch.push_rect(white, [0.0, 0.0, w as f32, h as f32], *over);
+        }
         let (k, rows) = fit(&self.lines, w as f32, h as f32, |s, t| self.text.line_width(s, t));
         let mut y = ((h as f32 - height(&rows) * k) / 2.0).max(8.0);
         for (row, t) in &rows {
@@ -100,6 +116,7 @@ impl Notice {
         .matrix(w, h);
         self.pipe.prepare(dev, q, &self.batch, view);
         let [r, g, b, a] = self.ground;
+        let load = if self.behind.is_some() { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a }) };
         let mut enc = dev.create_command_encoder(&Default::default());
         {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -109,7 +126,7 @@ impl Notice {
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a }),
+                        load,
                         store: wgpu::StoreOp::Store,
                     },
                 })],

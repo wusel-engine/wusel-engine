@@ -20,7 +20,6 @@ use wusel_ui::{
     node::id,
     page::{Body, Item, Rank},
     screen::Screen,
-    ui::What,
 };
 
 fn world(name: &str, game: GameId) -> World {
@@ -121,13 +120,6 @@ fn asked(d: &mut Desk, of: Of, known: &mut Known) -> Vec<String> {
         out.extend(forgotten(d));
     }
     out.extend(goes_on(d));
-    // whatever somebody answers on the first day, it is explained
-    if of.world == "first" && ["welcome", "games"].contains(&of.kind) {
-        for name in ["manner-old", "manner-new", "manner-game"] {
-            d.say(name, What::Press);
-            out.extend(whole(d));
-        }
-    }
     out
 }
 

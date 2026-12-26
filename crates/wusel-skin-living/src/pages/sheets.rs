@@ -23,11 +23,6 @@ pub fn sheet(page: &Page, room: &Room) -> Node {
             Body::Items(l) => {
                 // plain colours and the like are small, names need a line
                 let tiny = l.items.iter().all(|i| i.pic.is_some() && i.badge.is_empty() && i.note.is_empty());
-                let all = l.items.iter().enumerate().map(|(n, i)| {
-                    let mut c = if tiny { color(i) } else { choice(i) }.chosen(l.chosen == Some(n));
-                    c.first |= l.chosen == Some(n) && page.first == i.id;
-                    c
-                });
                 colors |= tiny;
                 // a picture beside the name of a tribe needs its own room
                 let pics = !tiny && l.items.iter().any(|i| i.pic.is_some());
@@ -35,7 +30,17 @@ pub fn sheet(page: &Page, room: &Room) -> Node {
                 let least = if tiny { 170.0 } else if pics { 340.0 } else { 270.0 };
                 let most = if tiny { 4 } else if l.items.len() > 5 { 2 } else { 1 };
                 pairs |= most == 2;
-                says.push(grid(least, most, all.collect()).gap(4.0));
+                for (head, part) in l.parted() {
+                    if !head.is_empty() {
+                        says.push(label(&head).role(Role::Note).lines(2).pad(6.0, 4.0));
+                    }
+                    let all = part.items.iter().enumerate().map(|(n, i)| {
+                        let mut c = if tiny { color(i) } else { choice(i) }.chosen(part.chosen == Some(n));
+                        c.first |= part.chosen == Some(n) && page.first == i.id;
+                        c
+                    });
+                    says.push(grid(least, most, all.collect()).gap(4.0));
+                }
             }
             Body::Pick(q) => says.push(wusel_ui::skin::pick(q)),
             Body::Options(o) => says.push(column(o.iter().map(entry).collect()).gap(4.0)),

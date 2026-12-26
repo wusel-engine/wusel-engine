@@ -560,6 +560,7 @@ impl Menu {
                 seat: None,
                 who: Who::Here,
                 cells: vec![Cell::Name(self.tribe_of(n, s).into()), Cell::Number(self.number_text(s, c.value(s)).into()), Cell::Number(self.number_text(s, s.original).into())],
+                under: None,
             };
             p = p.with("list", Body::People(People { id: self.id("number-tribes"), columns, rows: l.stats.iter().map(row).collect() }));
         }

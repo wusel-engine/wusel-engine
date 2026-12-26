@@ -3,7 +3,7 @@
 //! cycle) and the manakopter hall.
 
 use super::{
-    DarkEvent, ENDLESS, Farm, FarmPhase, MANAKOPTER, MUSHROOM_FARMER, ORDER_SLOTS, SPHERE, Task, bt, is_dark_building,
+    DarkEvent, ENDLESS, Farm, FarmPhase, MANAKOPTER, MUSHROOM_FARMER, ORDER_SLOTS, SPHERE, TEMPLE_SEEN, Task, bt, is_dark_building,
 };
 use crate::entity::{Activity, Id, Kind, RoleState};
 use crate::game::Game;
@@ -11,6 +11,7 @@ use crate::grid::{Pos, Spiral};
 use crate::ids::good;
 use crate::magic::{Future, FutureKind};
 use crate::military::{DOOR_TYPE, warrior_type};
+use crate::scripted::Revealed;
 use crate::world::flag;
 
 /// Update period of Dark Tribe buildings (the temple: every 31 ticks).
@@ -183,7 +184,7 @@ impl Game {
     /// always, unlimited). Beyond radius 16 at most `clamp(4 + 4m, 8, 15)`
     /// units and the chance falls linearly with the distance (the original is
     /// only known to hit 8..15, falling). A struck unit takes 255 damage 6..21 ticks
-    /// later.
+    /// later, and its player sees the temple for a moment.
     fn temple_strike(&mut self, id: Id, owner: u8, at: Pos, m: i32) {
         let (r, chance, cap) = if m >= 4 {
             (24, 100, u32::MAX)
@@ -276,9 +277,22 @@ impl Game {
                 },
             });
             self.dark.events.push(DarkEvent::Strike { from: at, to: c });
+            if let Some(player) = self.entities.get(o).map(|e| e.owner) {
+                self.show_temple(player, at);
+            }
             if struck >= cap {
                 break;
             }
+        }
+    }
+
+    /// Whoever is struck sees where it comes from until the temple has been updated twice more.
+    pub(super) fn show_temple(&mut self, player: u8, at: Pos) {
+        let (tick, until) = (self.tick, self.tick + 2 * UPDATE);
+        self.revealed.retain(|r| r.until > tick);
+        match self.revealed.iter_mut().find(|r| (r.player, r.at, r.radius) == (player, at, TEMPLE_SEEN)) {
+            Some(r) => r.until = r.until.max(until),
+            None => self.revealed.push(Revealed { player, at, radius: TEMPLE_SEEN, until }),
         }
     }
 
