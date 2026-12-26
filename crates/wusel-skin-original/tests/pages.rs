@@ -20,7 +20,6 @@ use wusel_ui::{
     node::id,
     page::Body,
     screen::Screen,
-    skin::Skin,
     ui::What,
 };
 
@@ -75,7 +74,7 @@ fn everywhere(worlds: &[&str]) {
         };
         let mut made = HashMap::new();
         for language in ["en", "de"].into_iter().filter(|_| worlds.contains(&"full")) {
-            let all: HashSet<Pic> = desk::look(game, &folder, language).pictures().iter().map(|(name, _)| id(name)).collect();
+            let all: HashSet<Pic> = desk::sizes(game, &folder, language).iter().map(|p| p.0).collect();
             assert!(all.len() > if desk::drawn() { 8 } else { 20 }, "{game:?}: {}", all.len());
             made.insert(language, all);
         }
