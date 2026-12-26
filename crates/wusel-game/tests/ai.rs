@@ -704,15 +704,15 @@ fn every_level_trains_its_own_soldiers() {
             [0, 1, 2].map(|l| of(29 + l) + of(32 + l))
         };
         let before = soldiers(&g);
-        for _ in 0..8 * 14 {
-            // (as long as there is gold: with an enemy near it takes whoever it can get)
+        for _ in 0..8 * 840 {
+            // (as long as there is gold, at every moment: with an enemy near it takes whoever it can get)
             for pid in g.entities.building(barracks).unwrap().piles.clone() {
                 let pile = g.entities.pile_mut(pid).unwrap();
                 if pile.good == wusel_game::ids::good::GOLDBAR {
                     pile.amount = 8;
                 }
             }
-            (0..60).for_each(|_| g.step(&[]));
+            g.step(&[]);
         }
         let now = soldiers(&g);
         Some([0, 1, 2].map(|l| now[l].saturating_sub(before[l])))
