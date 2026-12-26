@@ -272,7 +272,7 @@ pub(super) mod tests {
         let soldiers: Vec<Id> = (0..4).filter_map(|_| spawn(&mut g, 29, at)).collect();
         soldiers.iter().for_each(|id| _ = g.make_unit(*id));
         for _ in 0..2 {
-            g.spawn_settler(1, settler::DONKEY, at);
+            spawn(&mut g, settler::DONKEY, at);
         }
         g.add_vehicle(1, vt::CART, at.offset(6, 0), -1);
         Some((ui, g, soldiers))
