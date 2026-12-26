@@ -41,10 +41,10 @@ lesson 4
 20 every 300 build SMELTGOLD 185 249
 22 every 300 build TOOLSMITH 194 227
 23 every 300 build WEAPONSMITH 190 210
-25 page 55
+25 page 47
 26 tool PICKAXE 3
 26 tool SAW 2
-28 page 54
+28 page 46
 29 weapon SWORD 3
 29 weapon BOW 2
 
@@ -57,7 +57,7 @@ lesson 5
 19 every 600 send PIONEER 152 149
 20 every 300 build GUARDTOWERSMALL 152 151
 22 every 300 build LOOKOUTTOWER 185 168
-25 page 53
+25 page 52
 26 every 100 build EYECATCHER01 126 205 25
 26 every 100 build EYECATCHER02 126 205 25
 26 every 100 build EYECATCHER03 126 205 25
@@ -98,7 +98,7 @@ lesson 8
 4 every 300 build GUARDTOWERBIG 170 95
 9 every 300 man GUARDTOWERBIG 0
 13 every 300 build BARRACKS 170 65
-17 page 51
+17 page 48
 22 recruit 4 3
 24 every 300 man GUARDTOWERBIG 1
 29 recruit 1 4
@@ -127,7 +127,7 @@ lesson 10
 14 every 300 cast 7 331 303
 17 want THIEF 15
 24 every 600 send THIEF 330 303
-99 page 54
+99 page 46
 26 weapon BATTLEAXE 9
 28 recruit 6 10
 31 every 400 send 38 331 303

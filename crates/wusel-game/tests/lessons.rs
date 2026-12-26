@@ -307,7 +307,8 @@ fn to_the_end(lesson: u32) {
         again.step(now);
         again.script.outbox.clear();
         if again.tick == middle {
-            again = Game::from_bytes(&again.to_bytes(), rules()).unwrap();
+            again = bincode::deserialize(&bincode::serialize(&again).unwrap()).unwrap();
+            again.rebuild_derived(rules());
         }
     }
     assert_eq!(again.state_hash(), end.g.state_hash(), "lesson {lesson} is another one the second time");
