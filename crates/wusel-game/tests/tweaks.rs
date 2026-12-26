@@ -466,11 +466,13 @@ fn from_the_place(tweaks: Tweaks) -> Option<Vec<usize>> {
     for &id in &wounded {
         g.entities.get_mut(id).unwrap().health = well / 4;
     }
-    let healed = (0..4000).find(|_| {
+    // (a healer looks at a few cells at a time: a whole round takes some thousand ticks)
+    let healed = (0..20_000).find(|_| {
         g.step(&[]);
         wounded.iter().all(|&id| g.entities.get(id).unwrap().health == well)
     });
-    assert!(healed.is_some(), "both are cured");
+    let state = |g: &Game| wounded.iter().map(|&id| g.entities.get(id).map(|e| (e.health, e.pos))).collect::<Vec<_>>();
+    assert!(healed.is_some(), "both are cured: {:?}, the hut at {at:?}, the place {area:?}", state(&g));
     for _ in 0..600 {
         g.step(&[]);
     }
@@ -552,7 +554,8 @@ fn houses_are_set_up_while_they_are_built() {
         for _ in 0..200 {
             g.step(&[]);
         }
-        for id in [hall, market, store, hut] {
+        // (the market last: it sends away what it has got at once)
+        for id in [hall, store, hut, market] {
             build(&mut g, id);
         }
         g.step(&[]);

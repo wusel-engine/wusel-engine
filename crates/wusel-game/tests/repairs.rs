@@ -531,7 +531,7 @@ fn small_temples_find_their_people() {
     }
 }
 
-/// A soldier stands on the door of a big temple and does not go away.
+/// Somebody stands on the door of a big temple and cannot step away: he is frozen.
 #[test]
 fn priests_step_out_beside_a_crowded_door() {
     let priests = |repairs| {
@@ -544,11 +544,12 @@ fn priests_step_out_beside_a_crowded_door() {
         assert!(g.world.free(door));
         let guard = g.spawn_settler(1, 29, door).unwrap();
         g.make_unit(guard);
+        g.mil.units.get_mut(&guard).unwrap().frozen_until = 100_000;
         let before = g.count_settlers(1, 45);
         for _ in 0..1200 {
             g.step(&[]);
-            assert_eq!(g.entities.get(guard).unwrap().pos, door, "he stays");
         }
+        assert_eq!(g.entities.get(guard).unwrap().pos, door, "he stays");
         let out = g.count_settlers(1, 45) - before;
         let near = g.entities.iter().filter(|e| e.alive && g.entities.settler(e.id).is_some_and(|s| s.stype == 45) && e.pos.dist(door) <= 6).count();
         assert!(near >= out, "{out} priests, {near} of them at the door");

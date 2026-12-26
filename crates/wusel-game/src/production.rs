@@ -464,8 +464,8 @@ impl Game {
     }
 
     /// Where somebody new comes out of the door of a house: on its cell, if nobody stands there.
-    /// In the original he waits until it is free, so that a soldier who stands guard there keeps
-    /// the priests in for ever; with `Tweaks::small_repairs` he steps out beside it.
+    /// In the original he waits until it is free, so that a crowd at the temple or somebody frozen
+    /// keeps the priests in; with `Tweaks::small_repairs` he steps out beside it.
     fn way_out(&self, door: Pos) -> Option<Pos> {
         let free = |c: &Pos| self.world.inside(*c) && self.world.free(*c);
         if free(&door) || !self.tweaks.small_repairs || !self.world.inside(door) {
