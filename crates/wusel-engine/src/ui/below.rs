@@ -88,6 +88,11 @@ fn options() -> [i32; 2] {
     ["side_block", "second_view"].map(crate::options::value)
 }
 
+/// Those two options want this box below the panel.
+pub(super) fn is_asked(part: Part) -> bool {
+    lines_of(options()).iter().any(|l| l.part == part && l.on)
+}
+
 /// For the settings: what the options were, and then every box, `-` before those that are not there
 /// and `.` before those that are folded up.
 /// `corner`: the second view is over the land.

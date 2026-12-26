@@ -7,6 +7,7 @@
 //! one block that is the lower part of the panel ([`Block`], option `side_block`), and with fewer
 //! pages two boxes there (`below.rs`).
 
+use super::below::{self, Part};
 use super::guise::Shown;
 use super::panels::{Bind, Stats};
 use super::sidebars::{Band, Member};
@@ -842,7 +843,7 @@ impl Ui {
 
     /// The box with the groups: where it is, and where they are.
     fn draw_groups(&mut self, gpu: (&wgpu::Device, &wgpu::Queue), cache: &mut SpriteCache, sets: &mut Sets, batch: &mut Batch, white: &SpriteRef) -> Option<(Area, Vec<(Area, u8)>)> {
-        let p = self.below_at(super::below::Part::Groups)?;
+        let p = self.below_at(Part::Groups)?;
         let area = [0, p.y, super::edges::WIDTH as i32, p.high];
         let row = if p.high >= self.groups_high()[0] { BESIDE[0] } else { BESIDE[1] };
         self.draw_box(gpu, cache, sets, batch, rect(area));
@@ -866,12 +867,12 @@ impl Ui {
         // (the original's overview begins where the panel ends)
         let Some(k) = self.container(tables::OVERVIEW) else { return false };
         let left = self.screen.1 as i32 - i32::from(k.y);
-        if glance::block() {
+        if below::is_asked(Part::Numbers) {
             // (one number is the least)
             let inner = [0, 0, super::edges::WIDTH as i32 - FRAME - RIGHT, left - 2 * FRAME];
             block(inner, [1, 0, 0], 0, 0).is_none()
         } else {
-            glance::overview() && left < i32::from(k.height)
+            below::is_asked(Part::Overview) && left < i32::from(k.height)
         }
     }
 
@@ -880,7 +881,7 @@ impl Ui {
     fn draw_block(&mut self, gpu: (&wgpu::Device, &wgpu::Queue), cache: &mut SpriteCache, sets: &mut Sets, batch: &mut Batch, white: &SpriteRef) -> bool {
         let boxes = self.glance.boxes;
         let place = if boxes {
-            self.below_at(super::below::Part::Numbers).map(|p| [0, p.y, super::edges::WIDTH as i32, p.high])
+            self.below_at(Part::Numbers).map(|p| [0, p.y, super::edges::WIDTH as i32, p.high])
         } else {
             self.rest().map(|r| r.map(|v| v as i32))
         };
