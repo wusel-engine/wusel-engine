@@ -110,6 +110,8 @@ impl Menu {
             Update::Ready(v) if w.is_new() => self.tw("news-update", &[("version", v)]),
             Update::There(v) if w.is_new() => self.tw("news-there", &[("version", v)]),
             Update::Closed(v) => self.tw("news-there", &[("version", v)]),
+            // (once for each version)
+            Update::Full(v, _) if w.update_came => self.tw("news-there", &[("version", v)]),
             _ if w.news.iter().any(|n| n.new) => self.tw("news-new", &[("version", &w.version)]),
             _ => return None,
         };

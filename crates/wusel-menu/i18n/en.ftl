@@ -80,6 +80,7 @@ page-news = News
 page-news-update = Version { $version } is ready
 page-news-there = Version { $version } is there
 page-news-closed = Nothing can be written to where the program lies, so the new version cannot take its place. Load it from its page, or put the program into a folder of your own.
+page-news-full = There is not enough room for the new version: { $size } are missing. It is loaded by itself as soon as there is room.
 page-news-page = To the download
 page-news-new = New in version { $version }
 page-news-loading = A new version is being loaded: { $part } %

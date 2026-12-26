@@ -624,6 +624,7 @@ pub fn update() -> Update {
         updater::Status::Loading(v, percent) => Update::Loading(v, f32::from(percent) / 100.0),
         updater::Status::Ready(v) => Update::Ready(v),
         updater::Status::Closed(v) => Update::Closed(v),
+        updater::Status::Full(v, missing) => Update::Full(v, missing),
         _ => Update::None,
     }
 }

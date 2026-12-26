@@ -80,6 +80,7 @@ page-news = Nouveautés
 page-news-update = La version { $version } est prête
 page-news-there = La version { $version } est disponible
 page-news-closed = Rien ne peut être écrit là où se trouve le programme : la nouvelle version ne peut donc pas prendre sa place. Télécharge-la depuis sa page, ou mets le programme dans un dossier à toi.
+page-news-full = Il n’y a pas assez de place pour la nouvelle version : il manque { $size }. Elle se télécharge d’elle-même dès qu’il y a de la place.
 page-news-page = Vers le téléchargement
 page-news-new = Nouveau en version { $version }
 page-news-loading = Téléchargement d’une nouvelle version : { $part } %

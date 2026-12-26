@@ -1532,6 +1532,8 @@ pub enum Update {
     Ready(String),
     /// There is this version, but nothing can be written to where the program lies.
     Closed(String),
+    /// There is this version, but no room for it: so many bytes are missing.
+    Full(String, u64),
 }
 
 impl Update {
@@ -1539,7 +1541,7 @@ impl Update {
     pub fn version(&self) -> Option<&str> {
         match self {
             Update::There(v) | Update::Loading(v, _) | Update::Ready(v) => Some(v),
-            Update::None | Update::Closed(_) => None,
+            Update::None | Update::Closed(_) | Update::Full(..) => None,
         }
     }
 }

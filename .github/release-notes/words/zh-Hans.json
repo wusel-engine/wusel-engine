@@ -587,6 +587,7 @@
  "The Settlers IV: a house that you build like another one gets its settings, too, and copied settings are still there in the next match.": "《工人物语4》：照着另一座房屋建造的房屋也会得到它的设置，复制的设置在下一局中仍然可用。",
  "Savegames are sorted by map, as in folders: during a match the page opens with those of its map and lists the others beside them, and in the menu the maps come first. It uses the whole window now. Every savegame stays where it is; \"Savegames by map\" in the settings turns this off.": "存档像文件夹一样按地图整理：对局中页面直接打开当前地图的存档，旁边列出其他地图；菜单里先显示地图。页面现在使用整个窗口。所有存档都留在原处；可在设置中用“按地图整理存档”关闭。",
  "The build for Warpzone and the one without it show each other's savegames in one list, with a mark. Loading only reads them and what you save goes to your own; every savegame stays where it is. \"Savegames of all builds\" in the settings turns this off.": "Warpzone 版本和不含 Warpzone 的版本现在把双方的存档显示在同一个列表里，并加以标注。读取时不会改动它们，新的存档保存在你自己的存档里；每个存档都留在原处。可在设置中用“显示所有版本的存档”关闭。",
+ "Updates: before a new version is loaded, the game looks whether there is room for it. If not, it loads nothing, says once how much is missing, and gets it by itself as soon as there is room. A download that is cut off leaves nothing behind.": "更新：下载新版本之前，游戏会先检查空间是否足够。如果不够，就不下载，只提示一次还缺多少，等有了空间再自动下载。中断的下载不会留下任何文件。",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "引擎内部的小修复和改进，这次没有新内容可看。",
  "Small fixes and improvements.": "小修复和改进。",
  "0.4.357": [

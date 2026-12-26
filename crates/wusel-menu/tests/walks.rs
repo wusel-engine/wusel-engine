@@ -99,6 +99,11 @@ fn the_news_of_all_versions() {
     assert!(d.reads("Nothing can be written to where the program lies"));
     d.click("page");
     assert_eq!(d.asked(|o| matches!(o, Out::Web(to) if to.ends_with("/wusel-engine/releases/latest"))), 1);
+    // no room for it: how much is missing
+    d.menu.world.update = Update::Full("0.3.1".into(), 340 << 20);
+    d.menu.refresh(&mut d.ui);
+    d.wait(0.3);
+    assert!(d.reads("340.0 MB are missing") && !d.reads("To the download"));
     // at the end of the list stands what the program is
     d.click("news:about");
     assert!(d.reads("General") && d.reads("The help shows every building and good"));
@@ -3476,6 +3481,26 @@ fn a_newer_version_says_so_once() {
     assert!(told(&mut d, Update::There("99.3".into())) && d.reads("Load and restart"));
     d.click("answer:1");
     assert_eq!((d.asked(|o| *o == Out::LoadUpdate), d.menu.page()), (1, "update"));
+}
+
+/// No room for a newer version: a line on the start page, until somebody has read it.
+#[test]
+fn no_room_is_said_once() {
+    let mut d = desk(sample::full());
+    d.menu.world.news.clear();
+    (d.menu.world.update, d.menu.world.update_came) = (Update::Full("99.0".into(), 5 << 20), true);
+    d.menu.open(&mut d.ui, "start");
+    d.menu.tell_update(&mut d.ui);
+    d.wait(0.5);
+    assert!(d.reads("Version 99.0 is there") && !d.reads("is here"));
+    d.click("news");
+    assert!(d.reads("5.0 MB are missing"));
+    let button = if d.reads("Later") { "later" } else { "ok" };
+    d.click(button);
+    d.menu.open(&mut d.ui, "start");
+    d.wait(0.5);
+    assert!(!d.reads("Version 99.0 is there"));
+    assert_eq!(d.asked(|o| matches!(o, Out::NewsSeen)), 1);
 }
 
 /// Only for a try: the start page and the way out say that it can stay.
