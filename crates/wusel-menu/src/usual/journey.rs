@@ -201,8 +201,9 @@ fn lines_of(name: &str, wide: f32, letter: f32) -> Option<usize> {
 /// Between the paragraphs of a text, in units.
 const APART: f32 = 12.0;
 
-/// How much larger than others the letters of a story may be.
-const LARGER: [f32; 6] = [1.3, 1.24, 1.18, 1.12, 1.06, 1.0];
+/// How much larger than others the letters of a story may be. (A little smaller is better than to
+/// have the end of it out of sight.)
+const LARGER: [f32; 8] = [1.3, 1.24, 1.18, 1.12, 1.06, 1.0, 0.95, 0.9];
 
 fn paragraphs(text: &str) -> Vec<&str> {
     text.split("\n\n").map(str::trim).filter(|p| !p.is_empty()).collect()
@@ -325,9 +326,13 @@ pub(super) fn campaign(page: &Page, parts: &mut Parts, room: &Room, theme: &Them
     if l.items.is_empty() {
         return None;
     }
-    let below = foot_h(parts.0.iter().copied().find(|p| p.slot == "act"), room);
+    // (the button that goes on stands in the corner of the mission itself, if there is nothing else at
+    // the foot and no frame has it)
+    let slots = ["main", "story", "act", "help", "difficulty"];
+    let own = page.part("act").is_some_and(|b| matches!(b, Body::Items(_))) && parts.0.iter().all(|p| slots.contains(&p.slot));
+    let below = if own { 0.0 } else { foot_h(parts.0.iter().copied().find(|p| p.slot == "act"), room) + 16.0 };
     let top = if is_inside(page) { 44.0 } else { 100.0 };
-    let left = room.h - top - below - 3.0 * 16.0;
+    let left = room.h - top - below - 2.0 * 16.0;
     // (at least half of the page is for the mission)
     let most = left - room.h * 0.5;
     if most < STATION + LOWER + 8.0 {
@@ -369,8 +374,9 @@ pub(super) fn campaign(page: &Page, parts: &mut Parts, room: &Room, theme: &Them
         let line = seen.filter(|i| !i.note.is_empty()).map(|i| format!("{} · {}", i.badge, i.note));
         let line_h = if line.is_some() { body.size * body.line + 12.0 } else { 0.0 };
         let tips_h = tips.map_or(0.0, |t| tall_as(&[t], side_w - 24.0, 1.0, theme) + 12.0);
+        let button_h = if own { theme.target.max(room.finger) + 32.0 } else { 0.0 };
         if let Some(p) = seen.and_then(|i| i.pic).or(*pic) {
-            side.push(whole(p, side_w, (high - line_h - tips_h).clamp(110.0, side_w * 0.7)));
+            side.push(whole(p, side_w, (high - line_h - tips_h - button_h).clamp(110.0, side_w * 0.7)));
         }
         side.extend(line.map(|t| note(&t).lines(1).centered()));
         side.extend(tips.map(|t| scroll(page.id.at(9), rich(t)).height(Len::Fit)));
@@ -385,16 +391,20 @@ pub(super) fn campaign(page: &Page, parts: &mut Parts, room: &Room, theme: &Them
             _ => under.push(aside(p, room, true)),
         }
     }
+    if let (Some(Part { body: Body::Items(a), .. }), true) = (act, own) {
+        side.push(space().fill());
+        side.extend(a.items.iter().map(|i| button(i, true).wide()));
+    }
     if !side.is_empty() {
         panel.push(column(side).gap(12.0).width(Len::Units(side_w)).tall());
     }
     out.push(row(panel).gap(28.0).align(Align::Stretch, Align::Start).plate(Plate::Card).pad(rim.0, rim.1).fill());
     // (the button itself where no frame has it)
-    if let Some(Part { body: Body::Items(a), .. }) = act {
+    if let (Some(Part { body: Body::Items(a), .. }), false) = (act, own) {
         under.push(space().height(Len::Fit).wide());
         under.extend(a.items.iter().map(|i| button(i, true).least(300.0, 0.0).width(Len::Fit)));
         out.push(row(under).gap(16.0));
-    } else {
+    } else if !own {
         out.extend(foot(under, act, room));
     }
     Some(out)
