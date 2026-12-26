@@ -372,7 +372,7 @@ pub enum Dragging {
     /// The pointer or the sign of the original stands where the hand began.
     Original,
     Hidden,
-    /// It stands there as it was.
+    /// It stands there, as the one for moving the land.
     Stays,
 }
 

@@ -505,67 +505,80 @@ fn pictures(folder: &Path) -> (HashMap<u16, Picture>, Option<Picture>) {
     Default::default()
 }
 
+/// Who the first of the selected is: the pointer is theirs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum First {
+    /// By their type.
+    Settler(u16),
+    Vehicle(u8),
+    Other,
+}
+
+/// What the next click on the land is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    /// It selects or gives an order.
+    Usual,
+    Placing,
+    Area,
+    Window,
+    Trade,
+    Patrol,
+}
+
 /// The cursor for the scene's state.
 pub fn choose(scene: &Scene, input: Input) -> u16 {
-    use res::*;
     let ui = &scene.ui;
     if scene.paused() {
-        return PAUSED;
+        return res::PAUSED;
     }
-    if input.scrolling {
-        return SCROLL;
-    }
-    if ui.selected_building.is_some() {
-        return BUILD;
-    }
-    if ui.work_area.is_some() {
-        return WORK_AREA;
-    }
-    if ui.window.choosing {
-        return WINDOW;
-    }
-    if ui.trade_pick.is_some() {
-        return TRADE_DEST;
-    }
-    if ui.patrol_pending() {
-        return PATROL;
+    let mode = match () {
+        _ if ui.selected_building.is_some() => Mode::Placing,
+        _ if ui.work_area.is_some() => Mode::Area,
+        _ if ui.window.choosing => Mode::Window,
+        _ if ui.trade_pick.is_some() => Mode::Trade,
+        _ if ui.patrol_pending() => Mode::Patrol,
+        _ => Mode::Usual,
+    };
+    let g = scene.game();
+    // (somebody who has just died may still be among them)
+    let first = scene.mil.selected.iter().find_map(|&id| g.entities.get(id).filter(|e| e.alive)).map(|e| match &e.kind {
+        Kind::Settler(s) => First::Settler(s.stype),
+        Kind::Vehicle(v) => First::Vehicle(v.vtype),
+        _ => First::Other,
+    });
+    meant(mode, first, input)
+}
+
+/// The rule of the original: whoever is selected has their pointer wherever it is and whatever
+/// the panel shows, unless the next click is for something else.
+fn meant(mode: Mode, first: Option<First>, input: Input) -> u16 {
+    use res::*;
+    match mode {
+        _ if input.scrolling => return SCROLL,
+        Mode::Placing => return BUILD,
+        Mode::Area => return WORK_AREA,
+        Mode::Window => return WINDOW,
+        Mode::Trade => return TRADE_DEST,
+        Mode::Patrol => return PATROL,
+        Mode::Usual => {}
     }
     // Ctrl+Shift counts as Alt
     let alt = input.alt || (input.ctrl && input.shift);
-    let g = scene.game();
-    let Some(first) = scene.mil.selected.first().and_then(|&id| g.entities.get(id)) else {
-        return ARROW;
-    };
-    match &first.kind {
-        Kind::Vehicle(v) => {
-            if alt {
-                MOVE
-            } else if v.vtype == wusel_game::vehicle::vt::CART {
-                CART
-            } else {
-                SWORD
-            }
-        }
-        Kind::Settler(s) => {
-            let special = match s.stype {
-                47 => Some(PIONEER),
-                49 => Some(GEOLOGIST),
-                48 => Some(THIEF),
-                45 => Some(PRIEST),
-                46 => Some(SABOTEUR),
-                50 => Some(GARDENER),
-                1 | 60 => return ARROW,
-                _ => None,
-            };
-            match special {
-                _ if alt => MOVE,
-                Some(c) => c,
-                None if input.shift => WAY,
-                None if input.ctrl => PATROL,
-                None => SWORD,
-            }
-        }
-        _ => ARROW,
+    match first {
+        None | Some(First::Other | First::Settler(1 | 60)) => return ARROW,
+        _ if alt => return MOVE,
+        Some(First::Vehicle(wusel_game::vehicle::vt::CART)) => CART,
+        Some(First::Vehicle(_)) => SWORD,
+        Some(First::Settler(47)) => PIONEER,
+        Some(First::Settler(49)) => GEOLOGIST,
+        Some(First::Settler(48)) => THIEF,
+        Some(First::Settler(45)) => PRIEST,
+        Some(First::Settler(46)) => SABOTEUR,
+        Some(First::Settler(50)) => GARDENER,
+        Some(First::Settler(_)) if input.shift => WAY,
+        Some(First::Settler(_)) if input.ctrl => PATROL,
+        Some(First::Settler(_)) => SWORD,
     }
 }
 
@@ -623,6 +636,38 @@ mod tests {
         assert_eq!([0, 1].map(|v| seen(v, true)), [original, ours]);
         assert_eq!(seen(2, true), [hd(Sign::Attack), ours[1], hd(Sign::Arrow), hd(Sign::Arrow)]);
         assert_eq!(seen(3, true), [hd(Sign::Attack), dig, original[2], None]);
+    }
+
+    /// The keys as they are held, and the mode, for each of those who can be selected.
+    #[test]
+    fn whoever_is_selected_has_a_pointer() {
+        use res::*;
+        let none = Input::default();
+        let (shift, ctrl, alt) = (Input { shift: true, ..none }, Input { ctrl: true, ..none }, Input { alt: true, ..none });
+        let of = |first, input| meant(Mode::Usual, first, input);
+        // a swordsman, a bowman
+        for soldier in [29, 32].map(|t| Some(First::Settler(t))) {
+            assert_eq!([none, shift, ctrl, alt].map(|i| of(soldier, i)), [SWORD, WAY, PATROL, MOVE]);
+            assert_eq!(of(soldier, Input { shift: true, ctrl: true, ..none }), MOVE);
+        }
+        for (kind, own) in [(47, PIONEER), (49, GEOLOGIST), (48, THIEF), (45, PRIEST), (46, SABOTEUR), (50, GARDENER)] {
+            assert_eq!([none, shift, ctrl, alt].map(|i| of(Some(First::Settler(kind)), i)), [own, own, own, MOVE], "{kind}");
+        }
+        let cart = Some(First::Vehicle(wusel_game::vehicle::vt::CART));
+        assert_eq!((of(cart, none), of(cart, alt), of(Some(First::Vehicle(wusel_game::vehicle::vt::FERRY)), none)), (CART, MOVE, SWORD));
+        for nobody in [None, Some(First::Other), Some(First::Settler(1)), Some(First::Settler(60))] {
+            assert_eq!([none, alt].map(|i| of(nobody, i)), [ARROW; 2]);
+        }
+        // what the next click is for, and the land while it is dragged
+        for (mode, own) in [(Mode::Placing, BUILD), (Mode::Area, WORK_AREA), (Mode::Window, WINDOW), (Mode::Trade, TRADE_DEST), (Mode::Patrol, PATROL)] {
+            assert_eq!(meant(mode, Some(First::Settler(29)), none), own);
+        }
+        // whatever is chosen and whoever is selected
+        for mode in [Mode::Usual, Mode::Placing, Mode::Area, Mode::Window, Mode::Trade, Mode::Patrol] {
+            for first in [None, Some(First::Settler(29)), Some(First::Settler(47)), cart] {
+                assert_eq!(meant(mode, first, Input { scrolling: true, ..none }), SCROLL, "{mode:?} {first:?}");
+            }
+        }
     }
 
     /// Those of the HD graphics, where they are installed.

@@ -1,7 +1,7 @@
 //! The building that is about to be placed, at the place under the pointer. The original
-//! shows it where it can stand, solid as the finished house. The option
-//! `placement_preview` lets the land shine through, marks the working area, shows it
-//! where it cannot stand, too, and shows it to those who play with a finger.
+//! shows it where it can stand, solid as the finished house, and so do we. The option
+//! `placement_preview` marks the working area, shows it where it cannot stand, too (red, and
+//! the land shines through), and shows it to those who play with a finger.
 //! A port or shipyard is shown the way it turns to the shore there.
 
 use wusel_game::game::Game;
@@ -13,8 +13,6 @@ use crate::options;
 
 /// Taps closer than this (cells) mean the same place.
 const SAME_PLACE: i32 = 2;
-/// How much of the building is seen while the land shines through.
-const CLEAR: u8 = 215;
 /// The colour of one that cannot stand there.
 const WRONG: [u8; 4] = [255, 70, 60, 215];
 
@@ -23,6 +21,15 @@ pub(super) struct Preview {
     pub btype: u16,
     pub at: Pos,
     tint: [u8; 4],
+}
+
+/// How it is painted where it fits and where it does not; `more`: with the option.
+fn tint(fits: bool, more: bool) -> Option<[u8; 4]> {
+    match (fits, more) {
+        (true, _) => Some([255; 4]),
+        (false, true) => Some(WRONG),
+        (false, false) => None,
+    }
 }
 
 impl Scene {
@@ -43,12 +50,7 @@ impl Scene {
         let check = g.check_build(self.player, btype, at);
         let fits = check.is_some();
         let btype = check.map_or_else(|| g.facing(self.player, btype, at), |c| c.btype);
-        let tint = match (fits, more) {
-            (true, true) => [255, 255, 255, CLEAR],
-            (true, false) => [255; 4],
-            (false, true) => WRONG,
-            (false, false) => return None,
-        };
+        let tint = tint(fits, more)?;
         Some(Preview { btype, at, tint })
     }
 
@@ -100,4 +102,19 @@ pub(super) fn area(g: &Game, player: u8, p: Preview) -> Option<(Pos, i32)> {
     let radius = g.building_info(g.tribe_of(player), p.btype)?.working_area_radius;
     let (x, y) = g.first_work_center(player, p.btype)?;
     (radius > 0).then(|| (p.at.offset(x, y), radius))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// As solid as the finished house, with the option and without it; where it cannot stand
+    /// nobody takes it for one that can.
+    #[test]
+    fn as_solid_as_in_the_original() {
+        assert_eq!([tint(true, false), tint(true, true)], [Some([255; 4]); 2]);
+        let wrong = tint(false, true).unwrap();
+        assert!(wrong[0] == 255 && wrong[1] < 100 && wrong[2] < 100 && wrong[3] < 255);
+        assert_eq!(tint(false, false), None);
+    }
 }

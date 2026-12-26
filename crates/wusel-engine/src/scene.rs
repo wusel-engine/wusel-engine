@@ -1357,6 +1357,7 @@ impl Scene {
     /// Open the context panel for building `id`. Those of others have none.
     pub fn select(&mut self, id: Id) {
         if self.is_own_building(id) {
+            self.end_placing();
             self.clear_selection();
             self.ui.show_building(id);
         }
@@ -1385,6 +1386,7 @@ impl Scene {
         self.count_houses();
         let seconds = crate::ui::script::game_seconds(self.session.game().clock());
         self.ui.pulse = crate::pulse::Pulse::now(seconds, self.session.delay(), (self.game_speed(), self.pace.short()));
+        self.one_of_both();
         // the interface may narrow the selection (select wounded); the
         // scene drops dead units
         if self.ui.units != self.mil.selected {
@@ -2956,6 +2958,7 @@ impl Scene {
         found.retain(|&id| crate::mil_view::selectable(g, player, id));
         let at = found.first().and_then(|&id| g.entities.get(id)).map(|e| e.pos);
         // the find page stays open (no context panel)
+        self.end_placing();
         self.mil.selected = found;
         self.ui.units = self.mil.selected.clone();
         if let (true, Some(p)) = (centre, at) {
