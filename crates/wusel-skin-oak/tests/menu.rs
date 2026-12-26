@@ -3,13 +3,13 @@
 //! and in a room with guests, on every screen: nothing is cut or forgotten,
 //! everything can be reached.
 
-use crate::{desk, real};
+use crate::{desk, real, worked::worked};
 use desk::every_size;
 use real::Desk;
 use std::{
     collections::HashSet,
     rc::Rc,
-    time::{Duration, Instant},
+    time::Duration,
 };
 use wusel_input::device::PadButton as B;
 use wusel_menu::{KINDS, sample, usual, world::World};
@@ -257,10 +257,10 @@ fn a_page_takes_less_than_a_millisecond() {
             for ((d, page), best) in both.iter_mut().zip(&pages).zip(&mut best) {
                 d.ui.set(kind, page.clone());
                 d.now += 1.0;
-                let t = Instant::now();
+                let t = worked();
                 d.ui.tick(d.now);
                 d.ui.paint(d.now);
-                *best = t.elapsed().min(*best);
+                *best = (worked() - t).min(*best);
             }
         }
         let [own, plain] = best;

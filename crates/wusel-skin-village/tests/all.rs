@@ -4,6 +4,8 @@
 //! each. A new file needs a line here. `cargo test -p wusel-skin-village --test all memory::` runs one of them.
 
 mod desk;
+#[path = "../../wusel-ui/examples/pages/worked.rs"]
+mod worked;
 
 mod memory;
 mod menu;
