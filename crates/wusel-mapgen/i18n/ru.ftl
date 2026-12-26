@@ -55,6 +55,7 @@ gen-team-layout-help = Где начинают игроки одной кома�
 gen-team-layout-together = Рядом
 gen-team-layout-opposite = Далеко друг от друга
 gen-team-layout-mixed = Случайно
+gen-team-layout-west-east = Запад против востока
 gen-layout = Старт игроков
 gen-layout-help = Как места старта распределены по карте.
 gen-layout-spread = По всей карте
@@ -238,6 +239,8 @@ gen-fairness-help = Наибольшая разница, которая може
 
 # Presets
 
+gen-preset-west-east = Запад против востока
+gen-preset-west-east-help = Две команды по четыре, зеркально: много земли и много всего.
 gen-preset-balanced = Равновесие
 gen-preset-balanced-help = Один континент на четверых, со всем, что нужно.
 gen-preset-duel = Дуэль

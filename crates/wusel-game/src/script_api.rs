@@ -950,7 +950,7 @@ fn add_building(g: &mut Game, a: &A, ring: usize) -> Vec<Value> {
     if !valid_xy(g, x, y) || !g.script.used(p) || !(1..=82).contains(&t) {
         return n(0);
     }
-    n(g.script_add_building(x, y, p as u8, t as u16, ring) as i32)
+    n(g.script_add_building(x, y, p as u8, t as u16, ring, false) as i32)
 }
 
 fn add_building4(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {

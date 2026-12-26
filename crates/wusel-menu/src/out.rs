@@ -2,7 +2,7 @@
 
 //! What the client has to do.
 
-use crate::world::{Away, Door, Mark, Memory, Mind, Plan, Preset, Recipe};
+use crate::world::{Away, Door, Mark, Memory, Mind, MyStart, Plan, Preset, Recipe};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use wusel_mapkeys::MapKey;
@@ -244,6 +244,9 @@ pub enum Out {
     SavePlan(Box<Plan>),
     /// Id of one that can go.
     DeletePlan(String),
+    /// Keep what is set at the beginning of a match under its id. `World` has it already.
+    SaveStart(Box<MyStart>),
+    DeleteStart(String),
     // ---- people ----
     /// Whoever presses a button takes a seat of their own while `true`
     /// (`Seats::open` and not `single`).
@@ -292,6 +295,20 @@ pub enum Out {
     Own(OwnStep),
     /// Everything in one folder or file (`World::edition`).
     Edition(EditionStep),
+    /// Where everything lies (`World::places`).
+    Places(PlacesStep),
+    /// Somebody was asked about the place where everything was before (`Keeping::old`); `true`: it
+    /// may go.
+    OldPlace(bool),
+}
+
+/// What the pages `places` and `cleanup` ask for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlacesStep {
+    /// What there is and how large it is.
+    Look,
+    /// Away with what is ticked.
+    Take,
 }
 
 /// What the page `own-copies` asks for.
@@ -303,6 +320,8 @@ pub enum OwnStep {
     Make,
     /// Not now; it can go on later.
     Stop,
+    /// Bring into the copies what another edition has besides.
+    More,
     /// Delete the copies and use the games where they were again.
     Drop,
 }
@@ -327,6 +346,8 @@ pub enum SetupStep {
     Choose { portable: bool },
     /// Or bring the installed one up to date.
     Install { portable: bool },
+    /// It is there, and its games are being copied: go on without the rest of them.
+    Skip,
     /// Nothing is installed: only for a try.
     Start,
     /// The installed one, as it is.

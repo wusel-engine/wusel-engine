@@ -95,22 +95,23 @@ impl Picture {
         }
         let mut raw = vec![0; reader.output_buffer_size()];
         let info = reader.next_frame(&mut raw).map_err(|e| e.to_string())?;
-        let raw = &raw[..info.buffer_size()];
-        let mut rgba = Vec::with_capacity(pixels as usize * 4);
-        match info.color_type {
-            png::ColorType::Rgba => rgba.extend_from_slice(raw),
-            png::ColorType::Rgb => {
-                raw.chunks_exact(3)
-                    .for_each(|p| rgba.extend([p[0], p[1], p[2], 255]));
+        raw.truncate(info.buffer_size());
+        // (whole pixels, not byte by byte: a tribe has thousands of pictures)
+        let turn = |size: usize, pixel: fn(&[u8]) -> [u8; 4]| {
+            let mut rgba = vec![0; raw.len() / size * 4];
+            for (to, from) in rgba.chunks_exact_mut(4).zip(raw.chunks_exact(size)) {
+                to.copy_from_slice(&pixel(from));
             }
-            png::ColorType::Grayscale => raw.iter().for_each(|&g| rgba.extend([g, g, g, 255])),
-            png::ColorType::GrayscaleAlpha => {
-                raw.chunks_exact(2)
-                    .for_each(|p| rgba.extend([p[0], p[0], p[0], p[1]]));
-            }
+            rgba
+        };
+        let rgba = match info.color_type {
+            png::ColorType::Rgb => turn(3, |p| [p[0], p[1], p[2], 255]),
+            png::ColorType::Grayscale => turn(1, |p| [p[0], p[0], p[0], 255]),
+            png::ColorType::GrayscaleAlpha => turn(2, |p| [p[0], p[0], p[0], p[1]]),
+            png::ColorType::Rgba => raw,
             // Turned into colours above.
             png::ColorType::Indexed => return Err("colours are missing".into()),
-        }
+        };
         match rgba.len() as u64 == pixels * 4 {
             true => Ok(Picture {
                 width,

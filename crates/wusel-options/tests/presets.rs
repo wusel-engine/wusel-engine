@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use wusel_options::text::{Error, from_text};
-use wusel_options::{Changes, Difference, Game, OPTIONS, Preset, Scope, Stat, Store, Unit, find};
+use wusel_options::{BESIDE, BUILTIN, Changes, Difference, EXPERIMENTAL, Game, Kind as Of, OPTIONS, Preset, RECOMMENDED, Scope, Stat, Store, Unit, find, most_like};
 use wusel_share::{Kind, encode};
 
 fn value(p: &Preset, key: &str) -> i32 {
@@ -45,7 +45,7 @@ fn copy_rename_delete() {
     let f = Folder::new("store");
     let s = &f.0;
     // (three, and the newest of each kind of balance)
-    assert_eq!(s.list().len(), 6);
+    assert_eq!(s.list().len(), 5);
     let mut p = s.copy(&Preset::builtin(1), "  My game\n").unwrap();
     assert_eq!((p.name.as_str(), p.id.as_str(), p.custom, p.base), ("My game", "my-my-game", true, 1));
     assert_eq!(value(&p, "replays"), 0);
@@ -55,7 +55,7 @@ fn copy_rename_delete() {
     // a second copy of the same name gets its own file
     let q = s.copy(&p, "My game").unwrap();
     assert_ne!(q.id, p.id);
-    assert_eq!((value(&q, "replays"), s.list().len()), (1, 8));
+    assert_eq!((value(&q, "replays"), s.list().len()), (1, 7));
     let r = s.rename(&q.id, "Another").unwrap();
     assert_eq!((s.load(&q.id).unwrap().name.as_str(), &r.id), ("Another", &q.id));
     assert!(s.rename("vanilla", "x").is_err());
@@ -64,7 +64,7 @@ fn copy_rename_delete() {
     assert!(s.load("../etc").is_none());
     s.delete(&q.id).unwrap();
     assert!(s.load(&q.id).is_none());
-    assert_eq!(s.list().len(), 7);
+    assert_eq!(s.list().len(), 6);
 }
 
 /// A file of version 0.3, as it lies in many folders: numbers for choices, and
@@ -85,15 +85,88 @@ fn todays_files() {
     let (p, report) = f.0.read("my-abends").unwrap();
     assert_eq!((p.name.as_str(), p.base, p.custom), ("Abends", 2, true));
     let all: Value = serde_json::from_str(old).unwrap();
-    for (key, v) in all["values"].as_object().unwrap() {
+    for (key, v) in all["values"].as_object().unwrap().iter().filter(|(k, _)| *k != "transport_plus") {
         assert_eq!(value(&p, key), v.as_i64().unwrap() as i32, "{key}");
     }
     assert!(report.unknown.is_empty() && report.limited.is_empty());
+    // (made from Recommended before there was an order of the transports)
+    assert_eq!(value(&p, "transport_order"), 1);
     // what is new is as in the preset it was made from
     assert!(report.missing.contains(&"tool_ordering") && value(&p, "tool_ordering") == 1);
     f.0.save(&p).unwrap();
     assert_eq!(f.0.load("my-abends").unwrap(), p);
     assert_eq!(f.json("my-abends")["values"]["settler_limit"], "quadruple");
+}
+
+/// The transports were two options once, a switch and a choice: files, codes and lists of values with
+/// both of them, or with one.
+#[test]
+fn transports_of_older_presets() {
+    let f = Folder::new("transports");
+    let cases = [
+        (json!({ "transport_plus": false, "transport_order": "original" }), 0),
+        (json!({ "transport_plus": true, "transport_order": "original" }), 2),
+        (json!({ "transport_plus": false, "transport_order": "balanced" }), 1),
+        (json!({ "transport_plus": true, "transport_order": "balanced" }), 1),
+        // as numbers, as very old files have them
+        (json!({ "transport_plus": 1, "transport_order": 0 }), 2),
+        // and as they are written now
+        (json!({ "transport_order": "plus" }), 2),
+        (json!({ "transport_order": "original" }), 0),
+    ];
+    for (values, now) in cases {
+        let name = ["original", "balanced", "plus"][now as usize];
+        let word = json!({ "transport_order": name });
+        for base in BUILTIN {
+            let data = json!({ "name": "Old", "base": base, "values": values });
+            std::fs::write(f.file("my-old"), data.to_string()).unwrap();
+            let (file, a) = f.0.read("my-old").unwrap();
+            let (code, b) = from_text(&encode(Kind::Preset, "0.5.0", &data)).unwrap();
+            assert_eq!([value(&file, "transport_order"), value(&code, "transport_order")], [now; 2], "{data}");
+            assert!(a.unknown.is_empty() && b.unknown.is_empty(), "{data}: {:?} {:?}", a.unknown, b.unknown);
+            f.0.save(&file).unwrap();
+            let written = &f.json("my-old")["values"];
+            assert_eq!((&written["transport_order"], &written["transport_plus"]), (&word["transport_order"], &Value::Null));
+        }
+        let mut list = values.as_object().unwrap().clone();
+        wusel_options::text::renew(&mut list);
+        assert_eq!(Value::from(list), word, "{values}");
+    }
+    // only the switch: the order is as in the preset it was made from (codes: as in the original)
+    for (on, base, now) in [(true, 1, [2, 2]), (false, 1, [0, 0]), (true, 2, [1, 2]), (false, 2, [1, 0]), (true, 0, [2, 2])] {
+        let data = json!({ "name": "Older", "base": BUILTIN[base], "values": { "transport_plus": on } });
+        std::fs::write(f.file("my-older"), data.to_string()).unwrap();
+        let code = from_text(&encode(Kind::Preset, "0.3.0", &data)).unwrap().0;
+        assert_eq!([&f.0.load("my-older").unwrap(), &code].map(|p| value(p, "transport_order")), now, "{data}");
+    }
+    // a word of a later version stays in the file
+    let later = json!({ "name": "Later", "base": "vanilla", "values": { "transport_plus": true, "transport_order": "by-weight" } });
+    let (p, report) = from_text(&encode(Kind::Preset, "9.0.0", &later)).unwrap();
+    assert_eq!(report.unknown, ["transport_order = by-weight"]);
+    assert_eq!(f.json(&f.0.add(p).unwrap().id)["values"]["transport_order"], "by-weight");
+}
+
+/// The rules of a match without its preset, as savegames have them, are still called by its name.
+#[test]
+fn rules_are_like_a_preset() {
+    for game in [Game::S1, Game::S2, Game::S3, Game::S4] {
+        for base in 0..BUILTIN.len() {
+            let mut rules = Preset::builtin(base).rules(&[game]);
+            let (like, others) = most_like(&rules, game);
+            // (two of them may have the same rules)
+            let same = |a: usize| Preset::builtin(a).rules(&[game]).into_iter().filter(|r| !BESIDE.contains(&&*r.0)).collect::<Vec<_>>();
+            assert_eq!((same(like), others), (same(base), 0), "{game:?} {base}");
+            // what is chosen beside the rules says nothing about them
+            rules.iter_mut().filter(|r| BESIDE.contains(&&*r.0)).for_each(|r| r.1 = 1);
+            assert_eq!(most_like(&rules, game), (like, 0), "{game:?} {base}");
+        }
+        let mut rules = Preset::builtin(RECOMMENDED).rules(&[game]);
+        let counts = |key: &str| find(key).is_some_and(|o| o.kind == Of::Switch && o.fits(&[game])) && !BESIDE.contains(&key) && !EXPERIMENTAL.contains(&key);
+        let own = rules.iter_mut().find(|r| counts(&r.0)).unwrap();
+        own.1 = 1 - own.1;
+        assert_eq!(most_like(&rules, game), (RECOMMENDED, 1), "{game:?}");
+    }
+    assert!(BESIDE.iter().all(|key| find(key).is_some_and(|o| o.scope == Scope::Rule)));
 }
 
 #[test]
@@ -111,7 +184,7 @@ fn files_are_forgiven() {
     assert_eq!(report.unknown, ["language", "nonsense"]);
     assert_eq!(report.limited, [("frame_log".to_owned(), 0), ("replays".to_owned(), 1)]);
     assert!(f.0.load("broken").is_none());
-    assert_eq!(f.0.list().len(), 7);
+    assert_eq!(f.0.list().len(), 6);
 }
 
 /// From a later version: other options, words, games and things around them.

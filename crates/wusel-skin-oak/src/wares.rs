@@ -478,6 +478,11 @@ pub fn pick_h(k: &Pick, w: f32, room: &Room) -> (bool, f32) {
 /// How high a setting is in this width: its control goes below its name if
 /// there is no room beside it.
 pub fn entry_h(e: &Entry, w: f32, room: &Room) -> f32 {
+    alone_h(e, w, room) + skin::note_h(e, w, lines_of)
+}
+
+/// The same without what stands below it.
+fn alone_h(e: &Entry, w: f32, room: &Room) -> f32 {
     // (what is locked has no focus, and then its control is as high as a finger)
     let t = room.finger.max(64.0) + if e.off { 16.0 } else { 0.0 };
     // (a name that takes two lines needs more than its row has)
@@ -497,7 +502,7 @@ pub fn entry_h(e: &Entry, w: f32, room: &Room) -> f32 {
     if wide(&e.name, 28.0) * 1.03 + 20.0 + star + control <= w - 60.0 {
         return t;
     }
-    t + 58.0 + second(w - 60.0) + if e.changed { 46.0 } else { 0.0 }
+    t + 58.0 + second(w - 60.0 - star)
 }
 
 /// Room for the control of a setting, as wide as the longest of its words.
@@ -534,17 +539,21 @@ pub fn settings(all: &[Entry], w: f32, roomy: bool, finger: f32) -> (Vec<(Node, 
         }
         // what is in brackets at the end is told below, and so is the whole of
         // what does not fit: nothing stands on the board twice
+        // (what is chosen says it in all its words)
+        let noted = !e.note.is_empty();
         let (help, rest) = match e.help.rsplit_once(" (").filter(|b| b.1.ends_with(')')) {
+            _ if noted => (e.note.to_string(), &*e.help),
             Some((says, more)) if lines(says) <= 2 => (says.to_string(), more.strip_suffix(')').unwrap_or(more)),
             _ if e.help.is_empty() || lines(&e.help) <= 2 => (e.help.to_string(), ""),
             _ => (text::begun(&e.help, |t| lines(t) <= 2).map_or_else(|| Hand::Told.short(&e.help, 26.0, words, 2), str::to_string), &*e.help),
         };
         left = left.max(if rest.is_empty() { 0 } else { Hand::Told.lines_of(rest, 28.0, w * 0.7) });
-        let told = if help.is_empty() { 0 } else { lines(&help).min(2) };
+        let most = if noted { 4 } else { 2 };
+        let told = if help.is_empty() { 0 } else { lines(&help).min(most) };
         // (a plank that is lower would be pressed)
         let high = if lines_of(&e.name, 28.0, words) > 1 { f32::MAX } else { (52.0 + 33.0 * f32::from(told)).max(76.0) };
         let mut names = vec![label(&e.name).lines(2)];
-        names.extend((told > 0).then(|| note(&help).lines(2)));
+        names.extend((told > 0).then(|| note(&help).lines(most)));
         let mut kids = vec![column(names).gap(0.0).wide()];
         if e.changed && e.undo.is_none() {
             kids.push(sign(Sign::Star, 26.0).tone(Tone::Accent));

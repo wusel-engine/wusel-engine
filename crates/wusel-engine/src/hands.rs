@@ -137,7 +137,7 @@ pub(crate) fn key_down(r: &mut Running, el: &ActiveEventLoop, e: &KeyEvent) {
         return;
     }
     let actions = keys(r).pressed(&inputs, held, e.repeat);
-    let hand = |r: &mut Running, a: Action| keys(r).hand(a).is_some() || a == Action::DragMap;
+    let hand = |r: &mut Running, a: Action| keys(r).hand(a).is_some() || matches!(a, Action::DragMap | Action::Draw);
     let (hands, once): (Vec<Action>, Vec<Action>) = actions.into_iter().partition(|a| hand(r, *a));
     if !hands.is_empty() && let Some(input) = inputs.first() {
         let mut start = Start::default();
@@ -145,6 +145,7 @@ pub(crate) fn key_down(r: &mut Running, el: &ActiveEventLoop, e: &KeyEvent) {
             match keys(r).hand(a) {
                 Some((Hand::Select, _)) => start.select = true,
                 Some((Hand::Order, _)) => start.order = true,
+                None if a == Action::Draw => start.draw = true,
                 None => start.drag = true,
             }
         }
@@ -179,6 +180,9 @@ pub(crate) fn let_go(r: &mut Running) {
         }
         if b.start.order {
             r.right = None;
+        }
+        if b.start.draw && let Some(sc) = r.scene.as_mut() {
+            sc.draw_key(false);
         }
     }
     if let Some(sc) = r.scene.as_mut() {
@@ -240,6 +244,9 @@ fn begin(r: &mut Running, el: &ActiveEventLoop, input: Input, start: Start, fixe
     if start.order {
         r.right = Some(from);
     }
+    if start.draw && let Some(sc) = r.scene.as_mut() {
+        sc.draw_key(true);
+    }
     let select = start.select;
     r.begun.retain(|b| b.input != input);
     r.begun.push(Begun { input, start, from, fixed, moved: false });
@@ -287,6 +294,9 @@ fn end(r: &mut Running, el: &ActiveEventLoop, b: Begun, fixed: Option<Mods>) {
     let near = stood && (r.cursor.0 - b.from.0).abs() + (r.cursor.1 - b.from.1).abs() < SLOP;
     if b.start.drag {
         r.drag = None;
+    }
+    if b.start.draw && let Some(sc) = r.scene.as_mut() {
+        sc.draw_key(false);
     }
     if b.start.select {
         release(r, select);

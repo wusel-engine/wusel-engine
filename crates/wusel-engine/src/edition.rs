@@ -215,13 +215,8 @@ impl Goods {
         }
         if wants(wanted, SETTINGS) {
             let place = |game: GameId| Some(games.join(game.title())).filter(|p| carry::origin(p).is_some());
-            // (for a program that moves, as seen from it)
-            let shown = |p: PathBuf| match data.parent().filter(|_| data.ends_with(home::PORTABLE)).and_then(|top| p.strip_prefix(top).ok()) {
-                Some(inside) => format!("./{}", slashes(inside)),
-                None => p.display().to_string(),
-            };
             let to = data.join(SETTINGS_FILE);
-            if let Some(text) = self.settings(|g| place(g).map(shown), &to) {
+            if let Some(text) = self.settings(|g| place(g).map(|p| seen(&p, data)), &to) {
                 wusel_files::replace(&to, text.as_bytes())?;
             }
         }
@@ -337,12 +332,19 @@ fn without(from: &Path, place: PathBuf, used: &[&Path]) -> Vec<PathBuf> {
 }
 
 /// Nobody may play with what is changed here: their program writes its settings when it ends.
-fn free_to_change(data: &Path) -> std::result::Result<(), Trouble> {
+pub(crate) fn free_to_change(data: &Path) -> std::result::Result<(), Trouble> {
     let taken = |n: usize| {
         let place = data.join("running").join(n.to_string());
         place.is_file() && matches!(home::lock(&place), home::Lock::Taken)
     };
     if (1..=9).any(taken) { Err(Trouble::Running) } else { Ok(()) }
+}
+
+/// The folder of a game as the program with this folder for its data has it in its settings: where
+/// both move together, as seen from the program.
+pub(crate) fn seen(place: &Path, data: &Path) -> String {
+    let inside = data.parent().filter(|_| data.ends_with(home::PORTABLE)).and_then(|top| place.strip_prefix(top).ok());
+    inside.map_or_else(|| place.display().to_string(), |p| format!("./{}", slashes(p)))
 }
 
 fn slashes(path: &Path) -> String {

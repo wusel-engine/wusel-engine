@@ -173,6 +173,8 @@ pub struct Place {
     pub todo: Vec<Action>,
     /// The place somebody has shown last, until they went there.
     pub signal: Option<(u16, u16)>,
+    /// They draw on the land for the others.
+    draws: bool,
     /// The building that was placed last.
     pub placed: Option<wusel_ui_s3::kinds::House>,
     /// The work areas of all buildings are shown.
@@ -276,6 +278,7 @@ impl Place {
             start,
             todo: Vec::new(),
             signal: None,
+            draws: false,
             placed: None,
             areas: false,
             all_signs: false,
@@ -720,7 +723,13 @@ impl Place {
                 let list = matches!(input.action, Do::ListUp | Do::ListDown);
                 self.wheel(a, input, if more { 1.0 } else { -1.0 }, list);
             }
+            Do::Draw if up => {
+                self.draw_on(a);
+                self.draws = false;
+                self.out.push(Out::Drawn { seat: self.number });
+            }
             _ if !down => {}
+            Do::Draw => self.draws = true,
             Do::ZoomReset if a.shared.options.free_zoom => self.me.eye.zoom_to(1.0, self.local()),
             Do::Halt => self.todo.push(Action::Do(Task::HoldPosition)),
             Do::SelectSoldiers => self.choose_soldiers(a),
@@ -744,9 +753,7 @@ impl Place {
                 }
             }
             Do::Ping | Do::PingAttack | Do::PingDefend => {
-                let [x, y] = self.local();
-                let at = self.point(a.shared, Spot::View { x: x as i32, y: y as i32 }).filter(|_| !self.item(a).0);
-                if let Some(at) = at {
+                if let Some(at) = self.shown(a) {
                     self.out.push(Out::Signal { seat: self.number, what: input.action, at });
                 }
             }
@@ -979,6 +986,19 @@ impl Place {
         let steps = self.contexts(a.shared).first() == Some(&Context::Menu);
         if std::mem::take(&mut self.focus) && steps {
             self.feed(a, Event::Focus(Way::Down));
+        }
+    }
+
+    /// The point of the land below the pointer, if no window is there.
+    fn shown(&self, a: Around) -> Option<(u16, u16)> {
+        let [x, y] = self.local();
+        self.point(a.shared, Spot::View { x: x as i32, y: y as i32 }).filter(|_| !self.item(a).0)
+    }
+
+    /// For every picture: what somebody draws goes on to where the pointer is.
+    pub fn draw_on(&mut self, a: Around) {
+        if self.draws && let Some(at) = self.shown(a) {
+            self.out.push(Out::Signal { seat: self.number, what: Do::Draw, at });
         }
     }
 

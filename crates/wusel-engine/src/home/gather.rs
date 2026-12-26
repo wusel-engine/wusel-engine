@@ -167,6 +167,14 @@ fn peoples(o: &options::Opt) -> Vec<Option<Tribe>> {
     if all.iter().any(Option::is_some) { all } else { Vec::new() }
 }
 
+/// The values as people see them, if that is not simply one after the other.
+fn row(o: &options::Opt) -> Vec<(i32, Vec<GameId>)> {
+    let all = o.row(&[]);
+    let games = |v: i32| o.only(v).iter().filter_map(|g| game_of(tag_of(*g))).collect::<Vec<_>>();
+    let usual = all.iter().enumerate().all(|(n, v)| n as i32 == *v && games(*v).is_empty());
+    if usual { Vec::new() } else { all.into_iter().map(|v| (v, games(v))).collect() }
+}
+
 /// Which source has the pictures an option needs, if they are not here.
 fn lacks(o: &options::Opt) -> Option<String> {
     let source = match o.key {
@@ -208,6 +216,7 @@ pub fn options() -> Vec<Opt> {
         off: (locked && o.scope == Scope::Rule).then(|| tr!("opt-host-rules")),
         lacks: lacks(o),
         peoples: peoples(o),
+        row: row(o),
     };
     let mut all: Vec<Opt> = options::OPTIONS.iter().filter(|o| options::offered(o) || lacks(o).is_some()).map(one).collect();
     // over a match: whose signals are to be seen
@@ -422,6 +431,7 @@ pub fn saves(elsewhere: &[RemoteSave]) -> Vec<Save> {
         picture: head.mission.map(|(campaign, mission)| Picture::Mission(campaign, mission)),
         cheated: head.cheated,
         players: head.players,
+        rules: head.rules,
         unsaved: savegame::is_unsaved(path),
         written: seconds(at),
         ..Save::default()

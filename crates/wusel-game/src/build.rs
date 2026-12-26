@@ -25,7 +25,7 @@ pub struct BuildCheck {
     pub dig: Vec<(Pos, u8)>,
 }
 
-fn is_mine(info: &BuildingInfo) -> bool {
+pub(crate) fn is_mine(info: &BuildingInfo) -> bool {
     info.house_kind == house::MINE
 }
 
@@ -121,15 +121,7 @@ impl Game {
         if dark && crate::dark::set::house(btype).is_none() {
             return None;
         }
-        // (dark land is no obstacle to those who live on it)
-        let taken = if dark { flag::PLACEMENT & !flag::DARK } else { flag::PLACEMENT };
-        if self.is_forbidden_house(player, btype) {
-            return None;
-        }
-        let w = &self.world;
-        // (nor are trees, which their buildings swallow)
-        let free = |i: usize| w.flags[i] & taken == 0 || dark && self.dark_swallows(i);
-        if w.near_edge(at, 16) {
+        if self.is_forbidden_house(player, btype) || self.world.near_edge(at, 16) {
             return None;
         }
         if matches!(btype, 31 | 32) {
@@ -138,37 +130,8 @@ impl Game {
             return self.levelled(player, &info, at);
         }
         let info = self.building_info(tribe, btype)?;
-        let hot = w.idx(at);
-        if !free(hot) || w.owner[hot] != player || self.beyond_axis(player, at) {
+        if self.beyond_axis(player, at) || !self.may_stand(player, player, &info, at) {
             return None;
-        }
-        for c in info.footprint.cells(info.hotspot).map(|(dx, dy)| at.offset(dx, dy)) {
-            if !w.inside(c) {
-                return None;
-            }
-            let i = w.idx(c);
-            if !free(i) || w.owner[i] != player {
-                return None;
-            }
-            let g = w.ground[i];
-            if is_mine(&info) {
-                if !(g == 0x11 || (0x20..=0x2F).contains(&g)) {
-                    return None;
-                }
-                if g != 0x20 && DIRS.iter().any(|&(dx, dy)| w.blocked(c.offset(dx, dy))) {
-                    return None;
-                }
-            } else {
-                if g == 0x15 {
-                    return None;
-                }
-                if g >> 4 == 3 && DIRS.iter().map(|&(dx, dy)| c.offset(dx, dy)).any(|q| w.inside(q) && !free(w.idx(q))) {
-                    return None;
-                }
-                if !(if dark { self.dark_ground(btype, i) } else { builds_on(tribe, g) }) {
-                    return None;
-                }
-            }
         }
         if is_mine(&info) {
             return Some(BuildCheck {
@@ -181,16 +144,49 @@ impl Game {
         self.levelled(player, &info, at)
     }
 
+    /// Whether nothing is in the way of the house on land of `owner`, and the ground is one it can
+    /// stand on, however steep.
+    pub(crate) fn may_stand(&self, player: u8, owner: u8, info: &BuildingInfo, at: Pos) -> bool {
+        let (w, btype) = (&self.world, info.id as u16);
+        let (tribe, dark) = (self.tribe_of(player), self.dark_playable(player));
+        // (dark land is no obstacle to those who live on it, nor are trees, which their
+        // buildings swallow)
+        let taken = if dark { flag::PLACEMENT & !flag::DARK } else { flag::PLACEMENT };
+        let free = |i: usize| w.flags[i] & taken == 0 || dark && self.dark_swallows(i);
+        let hot = w.idx(at);
+        if !free(hot) || w.owner[hot] != owner {
+            return false;
+        }
+        info.footprint.cells(info.hotspot).map(|(dx, dy)| at.offset(dx, dy)).all(|c| {
+            if !w.inside(c) {
+                return false;
+            }
+            let i = w.idx(c);
+            if !free(i) || w.owner[i] != owner {
+                return false;
+            }
+            let g = w.ground[i];
+            let mut round = DIRS.iter().map(|&(dx, dy)| c.offset(dx, dy));
+            if is_mine(info) {
+                return g == 0x20 || (g == 0x11 || (0x20..=0x2F).contains(&g)) && !round.any(|q| w.blocked(q));
+            }
+            let is_shore = g >> 4 == 3;
+            g != 0x15
+                && !(is_shore && round.any(|q| w.inside(q) && !free(w.idx(q))))
+                && if dark { self.dark_ground(btype, i) } else { builds_on(tribe, g) }
+        })
+    }
+
     /// What there is to level, if the match wants that at all. (Where it could be levelled it can
     /// be built without as well.)
     fn levelled(&self, player: u8, info: &BuildingInfo, at: Pos) -> Option<BuildCheck> {
-        let check = self.levelling(player, info, at)?;
+        let check = self.levelling(player, player, info, at)?;
         let as_it_is = self.tweaks.agreed.ground > 0;
         Some(if as_it_is { BuildCheck { level: 1, cost: 1, dig: Vec::new(), ..check } } else { check })
     }
 
-    /// The levelling simulation in a 31×31 window.
-    fn levelling(&self, player: u8, info: &BuildingInfo, at: Pos) -> Option<BuildCheck> {
+    /// The levelling simulation in a 31×31 window; only land of `owner` can be moved.
+    pub(crate) fn levelling(&self, player: u8, owner: u8, info: &BuildingInfo, at: Pos) -> Option<BuildCheck> {
         let w = &self.world;
         let dark = self.dark_playable(player);
         const N: i32 = 31;
@@ -241,7 +237,7 @@ impl Game {
                         }
                     }
                 } else if w.flags[c] & 0x49 != 0 && !(dark && self.dark_swallows(c))
-                    || w.owner[c] != player
+                    || w.owner[c] != owner
                     || w.ground[c] >> 4 == 3
                 {
                     st[k] = FIXED;

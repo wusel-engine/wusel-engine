@@ -140,6 +140,7 @@ const TABLE: &[Line] = {
         (A(Ping), "", "'j'", None, "PadLeftStick", "PadLeftStick"),
         (A(PingAttack), "", "Ctrl+'j'", None, "PadLeftTrigger+PadLeftStick", ""),
         (A(PingDefend), "", "Shift+'j'", None, "PadLeftTrigger+PadRightStick", ""),
+        (A(Draw), "", "Alt+'j'", None, "", ""),
         (A(GoHome), "", "Home", None, "PadDown", ""),
         (O(Own::LastPlace), "", "'b'", None, "PadRightTrigger+PadDown", ""),
         (O(Own::NextPlace), "", "Shift+'b'", None, "", ""),

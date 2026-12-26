@@ -6,7 +6,7 @@
 
 use crate::{Menu, Out, pages::TAGS, words, words::Say, world::*};
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     rc::Rc,
     sync::{Arc, Once},
 };
@@ -17,7 +17,7 @@ use wusel_catalog::{
 use wusel_match::{
     GameId, Match, Order,
     ai::{self, About, Ai, Brain, Cheat, Computer},
-    setup::{Device, Map as Place, Setup, Tribe, Wish},
+    setup::{Device, Map as Place, RulesName, Setup, Tribe, Wish},
     starts::{self, Area, Rect, Spots},
 };
 use wusel_stats::{Changes, Stat, Subject, Unit};
@@ -44,7 +44,7 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("opt-zoom-desc", "How far you can go away from the land.", "Wie weit du dich vom Land entfernen kannst."),
     ("opt-menus-tidy", "Tidy original menus", "Aufgeräumte Originalmenüs"),
     ("opt-menus-tidy-desc", "As little as possible on the menu, all campaigns behind one button and all maps in one list.", "So wenig wie möglich im Menü, alle Kampagnen hinter einem Knopf und alle Karten in einer Liste."),
-    ("opt-guests", "Guests from the other games", "Gäste aus den anderen Spielen"),
+    ("opt-guests", "Tribes from other games", "Völker aus anderen Spielen"),
     ("opt-guests-desc", "Also offers the campaigns, maps and tribes of your other games.", "Bietet auch die Kampagnen, Karten und Völker deiner anderen Spiele an."),
     ("opt-music", "Music", "Musik"),
     ("opt-music-desc", "How loud the music is.", "Wie laut die Musik ist."),
@@ -89,6 +89,74 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("opt-start-secret-desc", "You see only the places of your own team.", "Du siehst nur die Plätze deines eigenen Teams."),
     ("opt-handicap", "Handicap", "Handicap"),
     ("opt-handicap-desc", "An advantage or a burden for each player.", "Ein Vorteil oder eine Last für jeden Spieler."),
+    ("opt-peace-time", "Peace time", "Friedenszeit"),
+    (
+        "opt-peace-time-desc",
+        "Until this minute nobody can hurt, rob or take land from another side. A clock shows how long it lasts.",
+        "Bis zu dieser Minute kann niemand einer anderen Seite schaden, sie bestehlen oder ihr Land nehmen. Eine Uhr zeigt die Restzeit.",
+    ),
+    ("sp-off", "Off", "Aus"),
+    ("opt-peace-time-10", "10 minutes", "10 Minuten"),
+    ("opt-peace-time-20", "20 minutes", "20 Minuten"),
+    ("opt-same-tribes", "Choice of tribes", "Wahl der Völker"),
+    (
+        "opt-same-tribes-desc",
+        "Everybody chooses. The same for allies or for all. Every tribe in each team: computer players take what is missing. Or chance decides and both sides are alike: whoever is opposite you gets your tribe.",
+        "Jeder wählt selbst. Dasselbe für Verbündete oder alle. Alle Völker in jedem Team: Computerspieler nehmen, was fehlt. Oder der Zufall wählt, und beide Seiten sind gleich: Wer dir gegenüber ist, bekommt dein Volk.",
+    ),
+    ("opt-same-tribes-free", "Everybody chooses", "Jeder wählt selbst"),
+    ("opt-same-tribes-team", "The same for each team", "Gleich in jedem Team"),
+    ("opt-same-tribes-all", "The same for all", "Gleich für alle"),
+    ("opt-same-tribes-each", "Every tribe in each team", "Jedes Volk in jedem Team"),
+    ("opt-same-tribes-mirrored", "By chance, both sides alike", "Zufall, beide Seiten gleich"),
+    ("opt-goal", "Goal of the match", "Spielziel"),
+    ("opt-goal-desc", "How a free match is won.", "Wie ein freies Spiel gewonnen wird."),
+    (
+        "opt-goal-words",
+        "Territorial Lord, Territorial Time, Collectors, Last one standing, the usual one, win condition",
+        "Landherr, Landherr (Zeit), Sammler, Wer zuletzt steht, wie üblich, Siegbedingung",
+    ),
+    ("opt-goal-usual", "Defeat all opponents", "Alle Gegner besiegen"),
+    ("opt-goal-usual-help", "The last team left wins.", "Das Team, das als letztes übrig bleibt, gewinnt."),
+    ("opt-goal-territorial-lord", "More land than all others", "Mehr Land als alle anderen"),
+    (
+        "opt-goal-territorial-lord-help",
+        "Whoever holds more than half of the land for 20 minutes without a break wins. Water does not count.",
+        "Wer 20 Minuten ohne Unterbrechung mehr als die Hälfte des Landes hält, gewinnt. Wasser zählt nicht.",
+    ),
+    ("opt-goal-territorial-time", "Most land after a time", "Nach einer Zeit das meiste Land"),
+    (
+        "opt-goal-territorial-time-help",
+        "Whoever has the most land after { $time } wins, or whoever holds more than half of it for 20 minutes without a break before that. Water does not count.",
+        "Wer nach { $time } das meiste Land hat, gewinnt – oder wer vorher 20 Minuten ohne Unterbrechung mehr als die Hälfte hält. Wasser zählt nicht.",
+    ),
+    ("opt-goal-collectors", "Most goods in stock", "Die meisten Waren im Vorrat"),
+    (
+        "opt-goal-collectors-help",
+        "Every good in stock counts, and more the more work is in it. Whoever has the most points after { $time } wins.",
+        "Jede Ware im Vorrat zählt, und zwar umso mehr, je mehr Arbeit in ihr steckt. Wer nach { $time } die meisten Punkte hat, gewinnt.",
+    ),
+    ("opt-goal-most-settlers", "Most settlers", "Die meisten Siedler"),
+    (
+        "opt-goal-most-settlers-help",
+        "All settlers and soldiers count. Whoever has the most after { $time } wins.",
+        "Alle Siedler und Soldaten zählen. Wer nach { $time } die meisten hat, gewinnt.",
+    ),
+    ("opt-goal-last-soldier", "Last one with soldiers", "Als Letzter noch Soldaten haben"),
+    (
+        "opt-goal-last-soldier-help",
+        "Whoever loses the last tower is not out yet: as long as there are soldiers, 10 minutes are left to take or build another one. The last team wins.",
+        "Wer den letzten Turm verliert, ist noch nicht draußen: Solange es Soldaten gibt, bleiben 10 Minuten, um einen anderen zu erobern oder zu bauen. Die letzte Mannschaft gewinnt.",
+    ),
+    ("opt-goal-time", "Time until the goal", "Zeit bis zum Ziel"),
+    (
+        "opt-goal-time-desc",
+        "When a match with a time is decided: Most land after a time, Most goods in stock and Most settlers. If two are even then, it goes on until one of them is ahead.",
+        "Wann ein Spiel mit Zeit entschieden wird: Nach einer Zeit das meiste Land, Die meisten Waren im Vorrat und Die meisten Siedler. Haben dann zwei gleich viel, geht es weiter, bis einer vorne liegt.",
+    ),
+    ("opt-economy-match-120", "2 hours", "2 Stunden"),
+    ("opt-economy-match-30", "30 minutes", "30 Minuten"),
+    ("opt-economy-match-60", "1 hour", "1 Stunde"),
     ("quality-low", "Low", "Niedrig"),
     ("quality-medium", "Medium", "Mittel"),
     ("quality-high", "High", "Hoch"),
@@ -111,9 +179,11 @@ pub fn say(language: &str) -> Say {
     let client: HashMap<&str, &str> = TEXTS.iter().map(|t| (t.0, if de { t.2 } else { t.1 })).collect();
     let names = |l: &str| wusel_catalog::messages::CATALOGS.iter().find(|c| c.0 == l).map(|c| words::index(c.1));
     let (own, names) = (words::index(own), names(language).or_else(|| names("en")).unwrap_or_default());
+    let language = language.to_string();
     Rc::new(move |key, with| {
-        let text = client.get(key).or_else(|| own.get(key)).or_else(|| names.get(key))?;
-        Some(words::fill(text, with))
+        let text = |key: &str| client.get(key).or_else(|| own.get(key)).or_else(|| names.get(key));
+        let form = words::numbered(&language, key, with);
+        Some(words::fill(form.and_then(|k| text(&k)).or_else(|| text(key))?, with))
     })
 }
 
@@ -221,7 +291,7 @@ fn map(n: usize) -> MapEntry {
 }
 
 fn option(key: &str, category: &str, kind: OptKind, presets: Option<[i32; 3]>, value: i32) -> Opt {
-    Opt { key: key.into(), category: category.into(), games: Vec::new(), kind, presets, value, rule: false, lobby: false, restart: false, off: None, lacks: None, peoples: Vec::new() }
+    Opt { key: key.into(), category: category.into(), games: Vec::new(), kind, presets, value, rule: false, lobby: false, restart: false, off: None, lacks: None, peoples: Vec::new(), row: Vec::new() }
 }
 
 fn options() -> Vec<Opt> {
@@ -252,6 +322,23 @@ fn options() -> Vec<Opt> {
         option("guests", "optcat-general", OptKind::Switch, None, 0),
         option("updates", "optcat-general", OptKind::Switch, None, 1),
         Opt { off: Some("Your launcher decides this.".into()), ..option("crashes", "optcat-general", OptKind::Switch, None, 1) },
+    ]
+}
+
+/// What people choose for a match with others: the first rules on its page, and how it is won.
+pub fn rules_of_matches() -> Vec<Opt> {
+    let rule = |key: &str, games: &[GameId], names: &[(&str, &str)], usual: i32| {
+        let kind = OptKind::Choice(names.iter().map(|n| Named::key(n.0, n.1)).collect());
+        Opt { rule: true, lobby: true, games: games.to_vec(), ..option(key, "optcat-rules", kind, Some([0, 0, usual]), usual) }
+    };
+    let tribes = ["free", "team", "all", "each", "mirrored"].map(|n| (n, format!("opt-same-tribes-{n}")));
+    let goals = ["usual", "territorial-lord", "territorial-time", "collectors", "most-settlers", "last-soldier"].map(|n| (n, format!("opt-goal-{n}")));
+    let both = [GameId::S3, GameId::S4];
+    vec![
+        rule("peace_time", &[], &[("off", "sp-off"), ("10", "opt-peace-time-10"), ("20", "opt-peace-time-20")], 0),
+        rule("same_tribes", &[], &tribes.each_ref().map(|n| (n.0, n.1.as_str())), 4),
+        rule("goal", &both, &goals.each_ref().map(|n| (n.0, n.1.as_str())), 0),
+        rule("goal_time", &both, &[("120", "opt-economy-match-120"), ("30", "opt-economy-match-30"), ("60", "opt-economy-match-60")], 0),
     ]
 }
 
@@ -398,6 +485,45 @@ fn dials() -> Vec<Dial> {
 }
 
 /// Two copies of one game, and one that lacks something.
+fn places() -> Places {
+    let home = "/home/anna/.local/share/wusel-engine";
+    let lies = |id: &str, folder: &str, bytes: u64| Lies { id: id.into(), name: folder.rsplit('/').next().unwrap_or_default().into(), folder: folder.into(), bytes, ..Lies::default() };
+    let spare = |kind: &str, folder: &str, bytes: u64| Lies { dear: ["aside", "data"].contains(&kind), ..lies(&format!("{kind}:{folder}"), folder, bytes) };
+    Places {
+        ours: vec![
+            lies("program", "/opt/Wusel Engine", 124 << 20),
+            lies("settings", home, 0),
+            lies("saves", &format!("{home}/saves"), 35 << 20),
+            lies("replays", &format!("{home}/replays"), 12 << 20),
+            lies("maps", &format!("{home}/maps"), 3 << 20),
+            lies("fetched", &format!("{home}/library"), 210 << 20),
+            lies("copies", "/home/anna/Wusel Engine/games", 60 << 20),
+            lies("launcher", "/home/anna/.local/share/warpzone/saves", 18 << 20),
+        ],
+        spare: vec![
+            spare("copy", "/home/anna/Wusel Engine/games/The Settlers II", 60 << 20),
+            spare("begun", "/home/anna/Wusel Engine/games/unfinished", 340 << 20),
+            spare("old", "/home/anna/Games/wusel-engine-0.5.2700-linux-x86_64", 118 << 20),
+            Lies { name: "0.5.2622".into(), ..spare("installed", "/home/anna/.local/opt/wusel-engine", 117 << 20) },
+            spare("release", &format!("{home}/releases/0.5.2100"), 96 << 20),
+            spare("aside", &format!("{home}-old-2026-12-20"), 34 << 20),
+            spare("caches", home, 480 << 20),
+        ],
+        downloads: Some(false),
+        ..Places::default()
+    }
+}
+
+/// The setup on a computer with games, and with settings from before.
+pub fn comes_along(s: &mut Installing) {
+    let old = |folder: &str, elsewhere| Some(Older { folder: folder.into(), bytes: 35 << 20, elsewhere });
+    let usual = r"C:\Users\Anna\AppData\Roaming\wusel-engine";
+    s.before = [old(usual, false), old(usual, true)];
+    s.room = [Some(48 << 30), Some(48 << 30)];
+    let game = |(tag, bytes): (&str, u64)| OwnCopy { tag: tag.into(), bytes, used: tag == "s1", ..OwnCopy::default() };
+    s.games.rows = [("s1", 21 << 20), ("s2", 60 << 20), ("s3", 790 << 20), ("s4", 1200 << 20), ("hd", 4700 << 20)].map(game).into();
+}
+
 fn own_copy(tag: &str, bytes: u64, begun: u64, done: bool) -> OwnCopy {
     OwnCopy { tag: tag.into(), bytes, begun, done, used: done, on: true, ..OwnCopy::default() }
 }
@@ -604,6 +730,7 @@ pub fn full() -> World {
         broken: (n == 4).then(|| "The files of Settlers III are missing.".into()),
         picture: (n % 4 > 0).then(|| Picture::Save(format!("save-{n}"))),
         cheated: n % 8 == 2,
+        rules: (n % 5 > 0).then(|| RulesName { id: ["recommended", "vanilla"][n % 2].into(), name: String::new(), changed: n % 5 == 3 }),
         players: (n % 5) as u8,
         unsaved: n == 6,
         written: 1_760_000_000 - 7200 * n as u64,
@@ -746,6 +873,7 @@ pub fn full() -> World {
             rows: vec![own_copy("s2", 60 << 20, 0, true), own_copy("s3", 790 << 20, 0, false), own_copy("s4", 1200 << 20, 340 << 20, false), own_copy("hd", 4700 << 20, 0, false)],
             ..OwnCopies::default()
         }),
+        places: Some(places()),
         edition: Some(Edition {
             folder: "/media/anna/STICK".into(),
             free: Some(28 << 30),
@@ -782,6 +910,8 @@ pub fn full() -> World {
         welcome: vec!["updates".into(), "crashes".into()],
         memory: Memory { last: plans(GameId::S4).into_iter().next().map(|p| Plan { id: String::new(), name: String::new(), star: false, ..p }), ..Memory::default() },
         plans: plans(GameId::S4),
+        starts: vec![start(0, "Romans", &["s4-0"]), start(1, "Many swords", &["s4-1", "s4-4"])],
+        start_now: Some(MyStart { id: String::new(), name: String::new(), ..start(2, "", &["s4-2"]) }),
         extra: Some(("My games".into(), "Back to the library of your games.".into())),
         loading: Loading { title: "Green Valley".into(), tip: "Foresters work for free. Build two for each woodcutter.".into(), picture: Some(Picture::Map("/maps/s4/0.map".into())), part: Some(0.6), can_stop: true },
         result: Some(Outcome {
@@ -827,6 +957,26 @@ pub fn untidy(game: GameId) -> World {
     let mut w = original(game);
     w.options.push(option("menus_tidy", "optcat-picture", OptKind::Switch, Some([0, 1, 1]), 0));
     w
+}
+
+/// What somebody sets in every match of Settlers IV.
+pub fn start(n: usize, name: &str, peoples: &[&str]) -> MyStart {
+    let told = [
+        ("transport", "First: Coal, Iron ore, Gold ore, Iron bars, Gold bars, Boards …"),
+        ("shares", "Weaponsmith: Coal 100 % · Toolsmith: Coal 20 % · Mill: Grain 80 % · Coal mine: Bread 100 %"),
+        ("weapons", "Sword 70 %, Bow 30 %"),
+        ("trades", "Digger 8, Builder 12 · Carriers at least 20"),
+        ("tools", "Pickaxe 4, Fishing rod ∞"),
+    ];
+    MyStart {
+        id: format!("start-{n:08x}"),
+        name: name.into(),
+        added: 1_760_000_000 + n as u64,
+        peoples: peoples.iter().map(|p| p.to_string()).collect(),
+        without: if n == 0 { BTreeSet::new() } else { ["tools".to_string()].into() },
+        habits: serde_json::json!({ "carriers": 20 + n }),
+        told: told.map(|(part, words)| (part.into(), words.into())).into(),
+    }
 }
 
 /// Matches that somebody has given a name: on a map that is here, on one that is gone, and a random one.
@@ -960,6 +1110,7 @@ pub fn empty() -> World {
         library_state: Net::Failed("There is no connection.".into()),
         sources: sources(false),
         saving: Some(saving()),
+        start_now: Some(MyStart { id: String::new(), name: String::new(), ..start(0, "", &["s4-1"]) }),
         ..World::default()
     }
 }
@@ -1040,6 +1191,7 @@ pub fn land(game: GameId) -> crate::world::Land {
 /// files, somebody who is not ready, a computer player that cheats.
 pub fn room_world() -> World {
     let mut w = full();
+    w.options.extend(rules_of_matches());
     let entry = w.maps.iter().find(|m| m.players == 6 && m.game == GameId::S4).cloned();
     let mut s = entry.map_or_else(Setup::default, |m| setup(&m));
     s.machines[0].games = w.have();
@@ -1059,11 +1211,18 @@ pub fn room_world() -> World {
     s.starts.kind = starts::Kind::Areas;
     let area = |team: u8, left: u16| Area { team, rect: Rect { left, top: 10, width: 46, height: 100 } };
     s.starts.areas = vec![area(2, 10), area(1, 70)];
-    s.options = vec![("start_kind".into(), 2), ("start_choose".into(), 0), ("handicap".into(), 1)];
+    // (the preset they play with allows a handicap, so nothing is changed for this match only)
+    w.presets.iter_mut().filter(|p| !p.built_in).for_each(|p| _ = p.values.insert("handicap".into(), 1));
+    // the rules of the host's preset, but everybody chooses where to begin and what to be
+    let p = &w.presets[w.preset];
+    s.options = w.options.iter().filter(|o| o.rule && o.presets.is_some()).map(|o| (o.key.clone(), p.value(o))).collect();
+    for (key, v) in [("start_kind", 2), ("start_choose", 0), ("same_tribes", 0), ("handicap", 1)] {
+        s.options.iter_mut().filter(|o| o.0 == key).for_each(|o| o.1 = v);
+    }
+    s.set_changes(GameId::S4, p.numbers.get("s4").cloned().unwrap_or_default());
+    s.called = RulesName { name: p.name.clone(), ..RulesName::default() };
     s.set_handicap(1, wusel_match::Handicap { strength: -20, health: -10, settlers: 0 });
     s.set_handicap(4, wusel_match::Handicap::HARDCORE);
-    // (the preset they play with allows it, so nothing is changed for this match only)
-    w.presets.iter_mut().filter(|p| !p.built_in).for_each(|p| _ = p.values.insert("handicap".into(), 1));
     if let Some(Ok(mode)) = w.modes.iter().find(|f| f.id == "king-of-the-hill").map(|f| f.mode.clone()) {
         s.add_mode(mode);
     }
@@ -1196,22 +1355,26 @@ impl Client {
     fn answer(&mut self, menu: &mut Menu, ui: &mut Ui, o: &Out) {
         match o {
             Out::OpenMap { path, .. } => {
-                let keyed = wusel_mapkeys::MapKey::from_path(path).map(|k| {
-                    let side = u32::from(k.size());
-                    setup(&MapEntry { game: crate::pages::key::game_of(&k), name: Words::Game(k.title()), players: k.players(), width: side, height: side, coop: false, ..map(0) })
-                });
-                let found = keyed.or_else(|| menu.world.maps.iter().find(|m| m.path() == Some(path)).map(setup));
+                let found = menu.world.maps.iter().find(|m| m.path() == Some(path)).map(setup);
                 menu.map_opened(ui, found.ok_or_else(|| "This map cannot be read.".into()));
             }
             Out::OpenKey { key, teams } => {
-                self.answer(menu, ui, &Out::OpenMap { game: crate::pages::key::game_of(key), path: key.path(), name: key.title() });
-                if let Some(s) = &mut menu.world.setup {
-                    s.places.iter_mut().zip(key.teams(*teams)).for_each(|(p, t)| p.team = t);
-                }
+                let side = u32::from(key.size());
+                let game = crate::pages::key::game_of(key);
+                let mut s = setup(&MapEntry { game, name: Words::Game(key.title()), players: key.players(), width: side, height: side, coop: false, ..map(0) });
+                let teams = if menu.world.only.is_some() { key.teams(*teams) } else { key.sides(*teams) };
+                s.places.iter_mut().zip(teams).for_each(|(p, t)| p.team = t);
+                menu.map_opened(ui, Ok(s));
             }
-            Out::OpenGenerated(_) => {
-                let m = map(0);
-                menu.map_opened(ui, Ok(setup(&MapEntry { players: 4, ..m })));
+            Out::OpenGenerated(r) => {
+                let number = |id: &str, usual| if let Some(Setting::Number(n)) = r.values.get(id) { *n as u8 } else { usual };
+                let (players, teams) = (number("players", 4), number("teams", 0));
+                let mut s = setup(&MapEntry { players, ..map(0) });
+                if teams > 1 {
+                    let team = |i: usize| (i * usize::from(teams) / usize::from(players)) as u8 + 1;
+                    s.places.iter_mut().enumerate().for_each(|(i, p)| p.team = team(i));
+                }
+                menu.map_opened(ui, Ok(s));
             }
             Out::Speak(of) => {
                 menu.world.speaking = of.is_some();

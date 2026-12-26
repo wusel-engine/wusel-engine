@@ -43,6 +43,8 @@ pub struct Memory {
     pub quiet: bool,
     /// What goes along with a report.
     pub report: Along,
+    /// All rules stand on the page of a match, not only the first ones.
+    pub all_rules: bool,
 }
 
 /// The page of random maps.
@@ -55,7 +57,13 @@ pub struct Random {
     pub group: usize,
     /// As in the workshop: settings whose lock was turned, and [`SEED`].
     pub locks: BTreeSet<String>,
+    /// With which values the page began then: [`BEGINNING`]. Whoever had only looked at it before
+    /// they changed gets the new ones.
+    pub beginning: u8,
 }
+
+/// 0: the usual values of all settings. 1: a template, two teams in the west and in the east.
+pub const BEGINNING: u8 = 1;
 
 /// In the locks: the random number stays, too.
 pub const SEED: &str = "seed";
@@ -105,14 +113,20 @@ pub struct Plan {
     pub file: String,
     /// How a random map was made.
     pub recipe: Option<Recipe>,
-    /// The preset that counted; empty: one that is not here.
+    /// The preset whose rules counted; empty: one that is not here.
     pub preset: String,
+    /// It was chosen for this match, and is not the one that counts everywhere.
+    pub apart: bool,
     /// What this match had in other ways than that preset.
     pub own: BTreeMap<String, i32>,
     /// The host has drawn the areas of the teams.
     pub drawn: bool,
     /// Somebody has chosen the goods at the start. `None`: from a version that did not know.
     pub goods_chosen: Option<bool>,
+    /// Free places have computer players by themselves; as `goods_chosen`.
+    pub filled: Option<bool>,
+    /// The places that somebody has arranged one by one ([`Free::by_hand`](crate::pages::free::Free)).
+    pub by_hand: BTreeSet<u8>,
     pub door: Door,
 }
 
@@ -127,13 +141,14 @@ impl Memory {
         Memory {
             now: v.get("now").and_then(Plan::read),
             last: v.get("last").and_then(Plan::read),
-            random: Random { recipe: part(random, "recipe"), last: part(random, "last"), group: part(random, "group"), locks: part(random, "locks") },
+            random: Random { recipe: part(random, "recipe"), last: part(random, "last"), group: part(random, "group"), locks: part(random, "locks"), beginning: part(random, "beginning") },
             new_map: part(v, "new_map"),
             lists: part(v, "lists"),
             computer: part(v, "computer"),
             table: part(v, "table"),
             quiet: part(v, "quiet"),
             report: part(v, "report"),
+            all_rules: part(v, "all_rules"),
         }
     }
 
@@ -145,7 +160,7 @@ impl Memory {
 impl Plan {
     /// `None`: nothing in it can be played.
     pub fn read(v: &Value) -> Option<Plan> {
-        let p = Plan {
+        let mut p = Plan {
             id: String::new(),
             name: clean_name(&part::<String>(v, "name")),
             star: part(v, "star"),
@@ -157,11 +172,22 @@ impl Plan {
             file: part(v, "file"),
             recipe: part(v, "recipe"),
             preset: part(v, "preset"),
+            apart: part(v, "apart"),
             own: part(v, "own"),
             drawn: part(v, "drawn"),
             goods_chosen: part(v, "goods_chosen"),
+            filled: part(v, "filled"),
+            by_hand: part(v, "by_hand"),
             door: part(v, "door"),
         };
+        // (options that were a switch of their own when this was kept: the setup knows what became of them)
+        for (switch, choice, _) in wusel_options::BECAME {
+            let was = p.own.remove(*switch).is_some() || p.own.contains_key(*choice);
+            let now = p.setup.iter().flat_map(|s| &s.options).find(|o| o.0 == *choice);
+            if let Some((key, v)) = now.filter(|_| was) {
+                p.own.insert(key.clone(), *v);
+            }
+        }
         (p.setup.as_ref().is_some_and(|s| !s.places.is_empty()) || p.recipe.is_some()).then_some(p)
     }
 
@@ -229,9 +255,9 @@ const LISTS: [&str; 9] = ["campaigns", "maps", "library", "saves", "replays", "n
 impl Menu {
     // ---- what to keep ----
 
-    /// How this match differs from the preset that counts.
+    /// How this match differs from the preset for matches.
     pub(crate) fn own_rules(&self, s: &Setup) -> BTreeMap<String, i32> {
-        let Some(p) = self.world.presets.get(self.world.preset) else { return BTreeMap::new() };
+        let Some(p) = self.rules_preset() else { return BTreeMap::new() };
         let rules = self.world.options.iter().filter(|o| o.rule && o.presets.is_some());
         // (a proposed peace time comes from the preset, too)
         let rules = rules.filter(|o| o.key != "peace_time" || !self.proposes_peace());
@@ -259,10 +285,13 @@ impl Menu {
             path: at.on.path.clone(),
             file: at.on.path.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
             recipe: at.on.recipe.clone(),
-            preset: self.world.presets.get(self.world.preset).map(|p| p.id.clone()).unwrap_or_default(),
+            preset: self.rules_preset().map(|p| p.id.clone()).unwrap_or_default(),
+            apart: at.rules.like.is_some(),
             own: self.own_rules(s).into_iter().chain(self.chosen_peace(s)).collect(),
             drawn: self.areas_drawn(),
             goods_chosen: Some(at.goods.chosen),
+            filled: Some(at.filled),
+            by_hand: at.by_hand.clone(),
             door: self.world.lobby.door,
             ..Plan::default()
         })
@@ -280,13 +309,13 @@ impl Menu {
         }
         let g = &at.generator;
         if !g.recipe.seed.is_empty() {
-            m.random = Random { recipe: Some(g.recipe.clone()), last: m.random.last, group: g.group, locks: g.locks.clone() };
+            m.random = Random { recipe: Some(g.recipe.clone()), last: m.random.last, group: g.group, locks: g.locks.clone(), beginning: BEGINNING };
         }
         if at.editor.touched {
             m.new_map = Some(self.new_map_now());
         }
         m.computer.clone_from(&at.free.all);
-        (m.table, m.quiet) = (at.table, at.quiet);
+        (m.table, m.quiet, m.all_rules) = (at.table, at.quiet, at.free.all_rules);
         m.report.clone_from(&at.report.along);
         for kind in LISTS {
             self.keep_list(&mut m, kind, self.list_left(kind));
@@ -365,7 +394,7 @@ impl Menu {
     /// Before anybody has touched anything.
     pub(crate) fn recall_pages(&mut self) {
         let m = self.world.memory.clone();
-        (self.at.free.all, self.at.table, self.at.quiet) = (m.computer, m.table, m.quiet);
+        (self.at.free.all, self.at.table, self.at.quiet, self.at.free.all_rules) = (m.computer, m.table, m.quiet, m.all_rules);
         self.at.report.along = m.report;
         self.at.generator.group = m.random.group;
         self.at.generator.locks = m.random.locks;

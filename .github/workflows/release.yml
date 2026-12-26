@@ -4,16 +4,21 @@ name: Release
 # (the standalone game: LAN and direct-IP multiplayer, its own updater) and the
 # same version on warpzone.gg (the game with the Warpzone layer, installed and
 # updated by the Warpzone launcher).
+#
+# A commit that is to go out next may be pushed to `candidate` while its tests still run: all
+# packages are built there, and nothing is published. When the same commit comes to main, they are
+# taken as they are (AGENTS.md, "A release that is ready before its tests are").
 on:
   push:
-    branches: [main]
+    branches: [main, candidate]
     # (a better text on the front page is no new version of the game)
     paths-ignore: [README.md]
   workflow_dispatch:
 
 concurrency:
-  group: release
-  cancel-in-progress: false
+  # (a release is never cut short; of the candidates only the newest counts)
+  group: release${{ github.ref_name == 'candidate' && '-candidate' || '' }}
+  cancel-in-progress: ${{ github.ref_name == 'candidate' }}
 
 permissions:
   contents: read
@@ -59,8 +64,34 @@ jobs:
             rules.txt
             stamps.txt
 
-  linux:
+  # Has this very commit been built already, on the branch `candidate`?
+  ready:
     needs: prepare
+    if: github.ref_name != 'candidate'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run: ${{ steps.ask.outputs.run }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: notes
+          path: notes
+      - id: ask
+        # (no answer: everything is built here)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(.github/scripts/candidate.sh packages notes)
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+  linux:
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && !needs.ready.outputs.run }}
+    needs: [prepare, ready]
     runs-on: ubuntu-latest
     # an old base, so older distributions run the program too
     container: ubuntu:22.04
@@ -121,6 +152,7 @@ jobs:
 
   # The same program as one file. The release goes out without it if something is wrong with it.
   appimage:
+    if: ${{ !cancelled() && needs.linux.result == 'success' }}
     needs: [prepare, linux]
     runs-on: ubuntu-latest
     continue-on-error: true
@@ -155,7 +187,8 @@ jobs:
           echo "**$V has no AppImage**: it could not be made (job appimage)" >> "$GITHUB_STEP_SUMMARY"
 
   windows:
-    needs: prepare
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && !needs.ready.outputs.run }}
+    needs: [prepare, ready]
     runs-on: windows-latest
     env:
       V: ${{ needs.prepare.outputs.version }}
@@ -221,7 +254,8 @@ jobs:
 
   # The release does not wait for this one, and it may fail: `macos-later` adds what comes late.
   macos:
-    needs: prepare
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && !needs.ready.outputs.run }}
+    needs: [prepare, ready]
     # on Linux, without Apple's SDK: this project gets no macOS machines
     # (AGENTS.md, "The macOS build")
     runs-on: ubuntu-latest
@@ -249,7 +283,8 @@ jobs:
           path: wusel-engine-*-macos-universal.zip
 
   android:
-    needs: prepare
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && !needs.ready.outputs.run }}
+    needs: [prepare, ready]
     runs-on: ubuntu-latest
     env:
       V: ${{ needs.prepare.outputs.version }}
@@ -286,7 +321,8 @@ jobs:
           path: wusel-engine-*-android.apk
 
   portmaster:
-    needs: prepare
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && !needs.ready.outputs.run }}
+    needs: [prepare, ready]
     runs-on: ubuntu-22.04-arm
     env:
       V: ${{ needs.prepare.outputs.version }}
@@ -319,21 +355,32 @@ jobs:
 
   publish:
     # (with or without the AppImage)
-    if: ${{ !cancelled() && needs.linux.result == 'success' && needs.windows.result == 'success' && needs.android.result == 'success' && needs.portmaster.result == 'success' }}
-    needs: [prepare, linux, appimage, windows, android, portmaster]
+    if: >-
+      ${{ !cancelled() && github.ref_name != 'candidate' && needs.prepare.result == 'success' && (needs.ready.outputs.run ||
+      (needs.linux.result == 'success' && needs.windows.result == 'success' && needs.android.result == 'success' && needs.portmaster.result == 'success')) }}
+    needs: [prepare, ready, linux, appimage, windows, android, portmaster]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
     env:
       V: ${{ needs.prepare.outputs.version }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
       # (with the macOS version if that is ready by now)
-      - uses: actions/download-artifact@v8
+      - if: ${{ !needs.ready.outputs.run }}
+        uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
+      - if: needs.ready.outputs.run
+        uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+          run-id: ${{ needs.ready.outputs.run }}
+          github-token: ${{ github.token }}
       - name: Release
         run: |
           cd dist
@@ -373,12 +420,13 @@ jobs:
 
   # The macOS version if it was not ready when the rest went out.
   macos-later:
-    needs: [prepare, publish, macos]
+    needs: [prepare, ready, publish, macos]
     if: ${{ !cancelled() && needs.publish.result == 'success' }}
     runs-on: ubuntu-latest
     continue-on-error: true
     permissions:
       contents: write
+      actions: read
     env:
       V: ${{ needs.prepare.outputs.version }}
       GH_TOKEN: ${{ github.token }}
@@ -386,12 +434,17 @@ jobs:
       WARPZONE_SERVER: https://warpzone.gg
     steps:
       - uses: actions/checkout@v7
+      - if: needs.ready.outputs.run
+        continue-on-error: true
+        run: .github/scripts/candidate.sh macos "${{ needs.ready.outputs.run }}"
       - id: built
         uses: actions/download-artifact@v8
         continue-on-error: true
         with:
           name: macos
           path: dist
+          run-id: ${{ needs.ready.outputs.run || github.run_id }}
+          github-token: ${{ github.token }}
       - run: |
           say() { printf '%s\n\n' "$1" | tee -a "$GITHUB_STEP_SUMMARY"; }
           if [ "${{ steps.built.outcome }}" != success ]; then

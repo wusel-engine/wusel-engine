@@ -646,7 +646,8 @@ impl<'a> Painter<'a> {
         self.out.picture(pic, at, 0.0, color);
     }
 
-    /// `of`: only this part of it.
+    /// `of`: only this part of it. All of it: a frame that would cut it is filled with the land of a
+    /// slanted map alone.
     fn picture(&mut self, pic: Pic, of: Option<Rect>, at: Rect, fit: Fit, radius: f32, tint: Color) {
         if pic == LIVE && !self.art.known.contains_key(&pic) {
             // (what is there instead lies below it)
@@ -663,7 +664,18 @@ impl<'a> Painter<'a> {
             return self.out.fill(at, radius, c);
         };
         self.again |= seen.moves();
+        let slant = if of.is_none() && fit == Fit::Cover { self.art.slants.get(&pic) } else { None };
         let of = of.unwrap_or(Rect::new(0.0, 0.0, 1.0, 1.0));
+        let (w, h) = (seen.size.0 * of.w, seen.size.1 * of.h);
+        // (a frame in the shape of the picture shows the whole map)
+        let (aspect, own) = (at.w / at.h.max(1.0), w / h.max(1.0));
+        let of = match slant.filter(|_| (aspect / own - 1.0).abs() > 0.03) {
+            Some(s) => {
+                let r = s.filling(aspect);
+                Rect::new(r.x / w, r.y / h, r.w / w, r.h / h)
+            }
+            None => of,
+        };
         let (w, h) = (seen.size.0 * of.w, seen.size.1 * of.h);
         for (pic, t) in seen.of {
             let tint = faded(tint, t);
@@ -999,7 +1011,7 @@ impl<'a> Painter<'a> {
                     p.sideways = true;
                     let whole = Rect::new(view.x - offset.0, view.y - offset.1, size.0, size.1);
                     if let Some(pic) = pic {
-                        p.picture(pic, None, whole, Fit::Cover, 0.0, WHITE);
+                        p.picture(pic, Some(Rect::new(0.0, 0.0, 1.0, 1.0)), whole, Fit::Cover, 0.0, WHITE);
                     }
                     // a thread to where it belongs, if it was pushed away
                     for (k, (u, v)) in kids.iter().zip(points) {

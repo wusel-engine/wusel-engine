@@ -7,7 +7,7 @@
 use crate::replay::clock;
 use std::collections::BTreeMap;
 use wusel_match::Match;
-use wusel_match::race::{Goal, Race, Team};
+use wusel_match::race::{Goal, MINUTES, Race, Team};
 
 /// The words of the menu's option.
 pub fn title(goal: Goal) -> String {
@@ -21,14 +21,22 @@ pub fn title(goal: Goal) -> String {
     }
 }
 
-/// Its rule in a sentence or two; nothing for the usual one.
-pub fn about(goal: Goal) -> String {
-    match goal {
-        Goal::Usual => String::new(),
+/// The time until it is decided, as the option has it.
+fn time(minutes: u16) -> String {
+    let at = MINUTES.iter().position(|m| *m == minutes).and_then(|at| i32::try_from(at).ok());
+    let named = at.zip(crate::options::find("goal_time")).map(|(at, o)| crate::options::label(o, at));
+    named.unwrap_or_else(|| clock(u64::from(minutes) * 60))
+}
+
+/// Its rule in a sentence or two.
+pub fn about(race: &Race) -> String {
+    let time = time(race.minutes);
+    match race.goal {
+        Goal::Usual => tr!("opt-goal-usual-help"),
         Goal::TerritorialLord => tr!("opt-goal-territorial-lord-help"),
-        Goal::TerritorialTime => tr!("opt-goal-territorial-time-help"),
-        Goal::Collectors => tr!("opt-goal-collectors-help"),
-        Goal::MostSettlers => tr!("opt-goal-most-settlers-help"),
+        Goal::TerritorialTime => tr!("opt-goal-territorial-time-help", time = time.as_str()),
+        Goal::Collectors => tr!("opt-goal-collectors-help", time = time.as_str()),
+        Goal::MostSettlers => tr!("opt-goal-most-settlers-help", time = time.as_str()),
         Goal::LastSoldier => tr!("opt-goal-last-soldier-help"),
     }
 }

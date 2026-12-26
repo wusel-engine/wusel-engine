@@ -668,6 +668,21 @@ mod tests {
         assert_eq!(hex(1, 1).straight2(), 1);
     }
 
+    /// Who asks which points are near may ask either way.
+    #[test]
+    fn around_is_what_is_not_far() {
+        for g in grids() {
+            for i in [0, g.len() / 3, g.len() / 2 + 1, g.len() - 1] {
+                for r in [1, 3, 8, 39] {
+                    let mut around = g.around(i, r);
+                    around.sort_unstable();
+                    let near: Vec<usize> = (0..g.len()).filter(|&j| g.distance(i, j) <= r).collect();
+                    assert_eq!(around, near, "{g:?} {i} {r}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn neighbours_go_both_ways() {
         for g in grids() {

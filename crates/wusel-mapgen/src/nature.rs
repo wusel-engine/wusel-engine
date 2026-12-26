@@ -468,10 +468,13 @@ pub fn harbours(plan: &mut Plan, set: &Values, seed: u64) {
     let (lands, _) = plan.lands();
     let apart = if small { 9 } else { 40 };
     let mut done: Vec<usize> = Vec::new();
-    let put = |plan: &mut Plan, done: &mut Vec<usize>, i: usize| {
+    // by point: nearer than `apart` to a harbour
+    let mut close = vec![false; plan.len()];
+    let put = |plan: &mut Plan, done: &mut Vec<usize>, close: &mut [bool], i: usize| {
         for j in plan.space.orbit(i) {
             plan.harbour[j] = true;
             done.push(j);
+            plan.space.around(j, apart - 1).into_iter().for_each(|k| close[k] = true);
             for k in plan.space.around(j, if small { 2 } else { 6 }) {
                 if plan.class[k].is_special() {
                     plan.class[k] = Class::Grass;
@@ -486,26 +489,29 @@ pub fn harbours(plan: &mut Plan, set: &Values, seed: u64) {
             continue;
         }
         let area = set.n("start_area");
+        // where one could be reached from here, and how far that is
+        let known: Vec<(usize, i32)> = good
+            .iter()
+            .map(|&i| i as usize)
+            .filter(|&i| lands[i] == lands[s])
+            .map(|i| (i, plan.space.distance(s, i) / STEP))
+            .filter(|&(_, far)| far > plan.rules.clear + 2)
+            .collect();
         for n in 0..count {
             // near for the first one, the others farther along the coast
             let want = area * 3 / 4 + n * apart;
-            let worth = |i: usize, random: &mut Random| {
-                (plan.space.distance(s, i) / STEP - want).abs() * 4 + random.between(0, apart)
-            };
             let mut best: Option<(i32, usize)> = None;
-            for &i in &good {
-                let i = i as usize;
-                let far = plan.space.distance(s, i) / STEP;
-                if lands[i] != lands[s] || far <= plan.rules.clear + 2 || done.iter().any(|&d| plan.space.grid.distance(d, i) < apart) {
+            for &(i, far) in &known {
+                if close[i] {
                     continue;
                 }
-                let w = worth(i, &mut random);
+                let w = (far - want).abs() * 4 + random.between(0, apart);
                 if best.is_none_or(|b| w < b.0) {
                     best = Some((w, i));
                 }
             }
             match best {
-                Some((_, i)) => put(plan, &mut done, i),
+                Some((_, i)) => put(plan, &mut done, &mut close, i),
                 None => missing |= n == 0 && good.iter().any(|&i| lands[i as usize] == lands[s]),
             }
         }
@@ -519,7 +525,7 @@ pub fn harbours(plan: &mut Plan, set: &Values, seed: u64) {
         for &i in &good {
             let i = i as usize;
             if lands[i] != 0 && !seen.contains(&lands[i]) {
-                put(plan, &mut done, i);
+                put(plan, &mut done, &mut close, i);
                 seen.extend(plan.space.orbit(i).into_iter().map(|j| lands[j]));
             }
         }

@@ -23,16 +23,19 @@ pub struct Pos {
 }
 
 /// Shorthand for [`Pos::new`].
+#[inline]
 pub fn at(x: i32, y: i32) -> Pos {
     Pos::new(x, y)
 }
 
 impl Pos {
+    #[inline]
     pub fn new(x: i32, y: i32) -> Self {
         let clamp = |v: i32| v.clamp(i16::MIN as i32, i16::MAX as i32) as i16;
         Pos { x: clamp(x), y: clamp(y) }
     }
 
+    #[inline]
     pub fn xy(self) -> (i32, i32) {
         (self.x as i32, self.y as i32)
     }

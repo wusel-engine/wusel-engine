@@ -289,6 +289,7 @@ impl State {
         self.land.as_ref()
     }
 
+    #[inline]
     pub(crate) fn land_of_state(&mut self) -> Option<&mut S3Ground> {
         self.land.as_mut()
     }
@@ -496,8 +497,10 @@ impl Hasher {
 }
 
 fn hash_of(value: &impl Serialize) -> u64 {
-    let mut hasher = Hasher::new();
-    bincode::serialize_into(&mut hasher, value).expect("the hasher takes everything");
+    // (thousands of single numbers are gathered first: the same hash, much sooner)
+    let mut out = std::io::BufWriter::with_capacity(1 << 13, Hasher::new());
+    bincode::serialize_into(&mut out, value).expect("the hasher takes everything");
+    let Ok(hasher) = out.into_inner() else { unreachable!("the hasher takes everything") };
     hasher.finish()
 }
 
@@ -528,6 +531,7 @@ impl<'a> Reader<'a> {
         crate::geo::at(tile as i32 % width, tile as i32 / width)
     }
 
+    #[inline]
     pub fn building_at(self, p: Pos) -> Option<BuildingId> {
         self.s.sites.get(self.tile(p)?).filter(|&&n| n > 0).map(|n| BuildingId(n - 1))
     }
@@ -593,5 +597,20 @@ impl Part {
     /// Whether this is the part of a building of this kind.
     fn fits(&self, kind: crate::kinds::BuildingKind) -> bool {
         std::mem::discriminant(self) == std::mem::discriminant(&Part::new(kind))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// However it is written: other machines and savegames have the values.
+    #[test]
+    fn a_hash_is_that_of_all_bytes_together() {
+        let value = ((0..9000u32).collect::<Vec<_>>(), 7u8, "text", vec![(1u16, true, 3u64); 700], Some(5u8));
+        let bytes = bincode::serialize(&value).unwrap();
+        let mut one_by_one = Hasher::new();
+        bytes.iter().for_each(|b| one_by_one.write_all(&[*b]).unwrap());
+        assert_eq!((hash_of(&value), one_by_one.finish()), (hash_bytes(&bytes), hash_bytes(&bytes)));
     }
 }
