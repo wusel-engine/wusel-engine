@@ -10,7 +10,7 @@ use crate::{
     scroll::Scroll,
     text::{Fonts, Laid, Style},
     theme::{Look, Plate, Role, Theme, Tint, Token, contrast, ink_on},
-    tree::{Lay, NONE, Tree},
+    tree::{Lay, NONE, STEP, Tree},
 };
 use std::{collections::HashMap, rc::Rc};
 use wusel_input::action::Action;
@@ -867,6 +867,10 @@ impl<'a> Painter<'a> {
                 let at = inner.anchor(inner.w, h, 0.5, 0.5).snapped();
                 self.groove(at, at.x + at.w * p);
             }
+            Kind::Steps { done, of } => {
+                let (done, of) = (*done, *of);
+                self.steps(inner, done, of, ink);
+            }
             Kind::Switch(on) => {
                 let on = *on;
                 let at = parts::switch(it, self.th, m).shift(dx, dy);
@@ -994,7 +998,12 @@ impl<'a> Painter<'a> {
             }
             Kind::Rows(_) => self.rows(t, i, dx, dy, ink, offset.1),
             Kind::Carousel { .. } => self.carousel(t, i, inner, ink),
-            Kind::Row { .. } | Kind::Column | Kind::Stack | Kind::Grid { .. } | Kind::Flow { .. } | Kind::Scene(_) => self.kids(t, i, dx, dy, ink),
+            Kind::Row { .. } | Kind::Column | Kind::Stack | Kind::Grid { .. } | Kind::Flow { .. } | Kind::Scene(_) => {
+                if it.node.trail {
+                    self.trail(t, i, dx, dy, ink);
+                }
+                self.kids(t, i, dx, dy, ink);
+            }
             Kind::Space => {}
         }
     }
@@ -1187,6 +1196,61 @@ impl<'a> Painter<'a> {
         self.plate(at, Plate::Groove, 0.0, false, false);
         if x > at.x + 1.0 {
             self.plate(Rect { w: x - at.x, ..at }, Plate::Level, 0.0, false, false);
+        }
+    }
+
+    /// Marks beside each other, filled as far as it is done.
+    fn steps(&mut self, at: Rect, done: u16, of: u16, ink: Ink) {
+        let d = at.h.min(self.m.px(14.0)).round();
+        let step = self.m.px(STEP).min(at.w / f32::from(of.max(1)));
+        if step < d + 2.0 {
+            let at = at.anchor(at.w, d, 0.5, 0.5).snapped();
+            return self.groove(at, at.x + at.w * f32::from(done) / f32::from(of.max(1)));
+        }
+        let full = self.th.look(Plate::Level).fill;
+        let y = (at.y + (at.h - d) / 2.0).round();
+        for n in 0..of {
+            let one = Rect::new((at.x + step * f32::from(n)).round(), y, d, d);
+            if n < done {
+                // (a dark rim, so that it can be told from any ground)
+                self.out.fill(one.grow(1.0), d, faded([0, 0, 0, 255], 0.6));
+                self.out.fill(one, d, full);
+            } else {
+                self.out.ring(one, d, self.m.px(2.0).max(1.0), faded(ink.note, 0.75));
+            }
+        }
+    }
+
+    /// Dots from the disc in one child to that in the next one, if that is beside it.
+    fn trail(&mut self, t: &Tree, i: usize, dx: f32, dy: f32, ink: Ink) {
+        fn disc(t: &Tree, i: usize) -> Option<Rect> {
+            let it = &t.items[i];
+            if matches!(it.node.kind, Kind::Disc { .. }) { Some(it.rect) } else { it.kids.iter().find_map(|k| disc(t, *k)) }
+        }
+        let all: Vec<Rect> = t.items[i].kids.iter().filter_map(|k| disc(t, *k)).map(|r| r.shift(dx, dy)).collect();
+        let (dot, step) = (self.m.px(7.0).round().max(2.0), self.m.px(17.0));
+        for pair in all.windows(2) {
+            let middle = |r: &Rect| (r.x + r.w / 2.0, r.y + r.h / 2.0);
+            let ((ax, ay), (bx, by)) = (middle(&pair[0]), middle(&pair[1]));
+            let long = (bx - ax).hypot(by - ay);
+            // (the first of the next line is no neighbour)
+            if bx <= ax || long <= 1.0 {
+                continue;
+            }
+            // none of them under a disc or what is around it
+            let (from, to) = (pair[0].w * 0.62, long - pair[1].w * 0.62);
+            let count = ((to - from) / step).floor();
+            if count < 1.0 {
+                continue;
+            }
+            let first = (from + to - (count - 1.0) * step) / 2.0;
+            for n in 0..count as usize {
+                let part = (first + n as f32 * step) / long;
+                let (x, y) = (ax + (bx - ax) * part, ay + (by - ay) * part);
+                let at = Rect::new(x - dot / 2.0, y - dot / 2.0, dot, dot).snapped();
+                self.out.fill(at.grow(1.0), dot, faded([0, 0, 0, 255], 0.45));
+                self.out.fill(at, dot, faded(ink.note, 0.9));
+            }
         }
     }
 

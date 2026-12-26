@@ -1609,6 +1609,11 @@ impl Ui {
         Some((at, game.range(b))).filter(|r| r.1 > 0)
     }
 
+    /// Somebody's pointer is to be seen, and what clicks is not chosen with keys.
+    pub fn has_pointer(&self) -> bool {
+        self.show_pointer && !self.keys && self.pointer.is_some()
+    }
+
     pub fn cursor(&self) -> Part {
         match self.held {
             _ if self.scrolls => Part::HandScroll,
@@ -1702,7 +1707,7 @@ impl Ui {
         if let Some((text, near)) = hint {
             frame::hint(&mut p, &text, near, view.inset(2));
         }
-        if let (true, false, Some(at)) = (self.show_pointer, self.keys, self.pointer) {
+        if let Some(at) = self.pointer.filter(|_| self.has_pointer() && self.options.pointer_size > 0) {
             let (pic, tip) = match self.is_first() {
                 // Its middle points.
                 true => (first::entry(wusel_formats_s1::content::CURSOR), (8, 8)),

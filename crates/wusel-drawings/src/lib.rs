@@ -15,6 +15,8 @@
 //!
 //! [`field`] has plants that belong to a building, [`land`] what else grows and lies on the land,
 //! [`people`] figures that move: people, carts and ships.
+//! [`emblems`] are signs of the peoples for campaigns, drawn from a few lines.
+//! [`pointers`] the pointers of the mouse, for all games.
 //! [`folk`] the trades of Widelands, their work outside and its pack animals for The Settlers II, [`wares`] its wares.
 //!
 //! Nothing here comes from a game. The programs that paint the pictures are in `art/buildings`
@@ -28,12 +30,15 @@
 //! assert!(art(Kind::Charburner, Manner::S3Romans).is_none()); // that game has its own
 //! ```
 
+pub mod emblems;
 pub mod folk;
 mod folk_table;
 pub mod land;
 mod land_table;
 pub mod people;
 mod people_table;
+pub mod pointers;
+mod pointers_table;
 pub mod sheet;
 pub mod small;
 mod small_table;

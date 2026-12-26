@@ -17,6 +17,7 @@ use anyhow::{Context, Result};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use winit::event::{DeviceEvent, DeviceId, WindowEvent};
+use wusel_drawings::pointers::Sign;
 use wusel_formats::gfx::player_color;
 use wusel_gpu::{Other, WorldView};
 use wusel_match::setup::Tribe;
@@ -516,6 +517,10 @@ impl Table for Screen {
         self.table.holds_pointer()
     }
 
+    fn pointers(&self, m: &Match) -> Vec<(Sign, (f32, f32))> {
+        m.s3().map_or_else(Vec::new, |state| self.table.pointers(state))
+    }
+
     fn is_typing(&self) -> bool {
         self.table.is_typing()
     }
@@ -599,7 +604,7 @@ fn options(treaties: bool) -> s3::Options {
             ranks: on("army_ranks"),
             menu_names: on("menu_names"),
             large_map: on("large_map"),
-            pointer_size: crate::cursor::percent_here() as i32,
+            pointer_size: crate::cursor::percent_of(GameId::S3) as i32,
             ..ui
         },
         language: language(),
@@ -616,7 +621,7 @@ fn options(treaties: bool) -> s3::Options {
         free_zoom: free,
         sharpen: crate::options::sharpen(false),
         drag: if on("drag_land") { Drag::Land } else { Drag::View },
-        hide_dragging: on("drag_hides_pointer"),
+        hide_dragging: crate::options::dragging() == crate::options::Dragging::Hidden,
         // (the original does, too, and has a switch for it in its own window)
         edge_scroll: true,
         scroll_speed: crate::settings::get().scroll_speed.clamp(0, 100) as u8,

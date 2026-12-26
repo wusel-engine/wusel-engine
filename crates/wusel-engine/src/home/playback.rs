@@ -511,6 +511,7 @@ fn page_of(v: &Viewer, now: &Shown) -> Page {
             changed: false,
             off: chooses || now.steers.is_err(),
             leads: false,
+            mark: None,
         };
         let from = v.begins_at();
         let mark = |m: &Moment| Some((u64::from(m.second).checked_sub(from)? as f32, v.color(m.player)));

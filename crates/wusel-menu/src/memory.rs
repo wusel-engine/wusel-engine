@@ -109,6 +109,8 @@ pub struct Plan {
     pub own: BTreeMap<String, i32>,
     /// The host has drawn the areas of the teams.
     pub drawn: bool,
+    /// Somebody has chosen the goods at the start. `None`: from a version that did not know.
+    pub goods_chosen: Option<bool>,
     pub door: Door,
 }
 
@@ -154,6 +156,7 @@ impl Plan {
             preset: part(v, "preset"),
             own: part(v, "own"),
             drawn: part(v, "drawn"),
+            goods_chosen: part(v, "goods_chosen"),
             door: part(v, "door"),
         };
         (p.setup.as_ref().is_some_and(|s| !s.places.is_empty()) || p.recipe.is_some()).then_some(p)
@@ -237,7 +240,11 @@ impl Menu {
     /// What this preset means for a match here: who has guests wants to see them at the table,
     /// whatever it says.
     pub(crate) fn usual_rule(&self, p: &Preset, o: &Opt) -> i32 {
-        if o.key == "more_tribes" && self.world.has_guests() { 1 } else { p.value(o) }
+        match () {
+            _ if self.left_out(o) => 0,
+            _ if o.key == "more_tribes" && self.world.has_guests() => 1,
+            _ => p.value(o),
+        }
     }
 
     /// The match on the page of a free game; `None`: there is none of our own.
@@ -253,6 +260,7 @@ impl Menu {
             preset: self.world.presets.get(self.world.preset).map(|p| p.id.clone()).unwrap_or_default(),
             own: self.own_rules(s).into_iter().chain(self.chosen_peace(s)).collect(),
             drawn: self.areas_drawn(),
+            goods_chosen: Some(at.goods.chosen),
             door: self.world.lobby.door,
             ..Plan::default()
         })

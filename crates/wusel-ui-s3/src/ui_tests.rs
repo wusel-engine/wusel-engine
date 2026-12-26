@@ -567,23 +567,20 @@ fn the_large_map() {
     assert!(sign(&demo, &ui).is_none());
     let (mut demo, mut ui) = open(Options::plus());
     let at = middle(&ui, sign(&demo, &ui).expect("a sign"));
-    let mut wide = panel(ui.panel).map.w;
-    for _ in 0..2 {
-        assert!(!click(&mut demo, &mut ui, at, Button::Left).iter().any(|a| matches!(a, Action::GoTo(_))));
-        let map = ui.shown(&demo).large.expect("a large map");
-        let free = ui.free();
-        assert!(map.w > wide && free.holds(map.inset(-MAP_RIM)), "{map:?} in {free:?}");
-        assert_eq!((map.w / 3, map.w % 3), (map.h / 2, 0));
-        wide = map.w;
-        check("large map", &demo, &ui, false);
-        // It does what the small one does.
-        let to = middle(&ui, map);
-        let near = |p: &Point| p.x.abs_diff(192) < 4 && p.y.abs_diff(192) < 4;
-        let done = click(&mut demo, &mut ui, to, Button::Left);
-        assert!(matches!(&done[..], [Action::GoTo(Spot::Map(p))] if near(p)), "{done:?}");
-        let done = click(&mut demo, &mut ui, to, Button::Right);
-        assert!(matches!(&done[..], [Action::Go { at: Spot::Map(p), .. }] if near(p)), "{done:?}");
-    }
+    let wide = panel(ui.panel).map.w;
+    assert!(!click(&mut demo, &mut ui, at, Button::Left).iter().any(|a| matches!(a, Action::GoTo(_))));
+    let map = ui.shown(&demo).large.expect("a large map");
+    let free = ui.free();
+    assert!(map.w > wide && free.holds(map.inset(-MAP_RIM)), "{map:?} in {free:?}");
+    assert_eq!((map.w / 3, map.w % 3), (map.h / 2, 0));
+    check("large map", &demo, &ui, false);
+    // It does what the small one does.
+    let to = middle(&ui, map);
+    let near = |p: &Point| p.x.abs_diff(192) < 4 && p.y.abs_diff(192) < 4;
+    let done = click(&mut demo, &mut ui, to, Button::Left);
+    assert!(matches!(&done[..], [Action::GoTo(Spot::Map(p))] if near(p)), "{done:?}");
+    let done = click(&mut demo, &mut ui, to, Button::Right);
+    assert!(matches!(&done[..], [Action::Go { at: Spot::Map(p), .. }] if near(p)), "{done:?}");
     click(&mut demo, &mut ui, at, Button::Left);
     assert!(ui.shown(&demo).large.is_none());
     // Escape closes it, too, and nothing else at once.
@@ -594,8 +591,8 @@ fn the_large_map() {
     // Two fingers on it.
     let map = middle(&ui, panel(ui.panel).map);
     point(&mut demo, &mut ui, map);
-    assert!(ui.pinch_map(&demo, 2.0) && ui.large == 0 && ui.pinch_map(&demo, 1.5) && ui.large == 1);
-    assert!(ui.pinch_map(&demo, -3.0) && ui.large == 0);
+    assert!(ui.pinch_map(&demo, 2.0) && !ui.large && ui.pinch_map(&demo, 1.5) && ui.large);
+    assert!(ui.pinch_map(&demo, -3.0) && !ui.large);
     point(&mut demo, &mut ui, (1800, 900));
     assert!(!ui.pinch_map(&demo, 5.0));
 }
@@ -666,8 +663,12 @@ fn the_pointer() {
             assert_eq!(to, rect(701, 503, size(12), size(19)), "enlarged {scale} times");
         }
         ui.show_pointer = false;
-        assert!(ui.paint_pointer().is_empty());
+        assert!(ui.paint_pointer().is_empty() && !ui.has_pointer());
     }
+    // somebody else paints it
+    let (mut demo, mut ui) = open(&look, People::Roman, "resources", VIEWS[1], Options { pointer_size: 0, ..Options::vanilla() });
+    point(&mut demo, &mut ui, (701, 503));
+    assert!(ui.paint_pointer().is_empty() && ui.has_pointer());
 }
 
 #[test]

@@ -134,8 +134,11 @@ fn shared_or_personal() {
     let local = [
         "menu",
         "menus_tidy",
+        "menus_drawn",
         // only what is proposed to the host: the match has "peace_time"
         "random_peace",
+        // the same with the goods at the start
+        "usual_goods",
         "menu_match",
         "menu_hour",
         "resizable_window",
@@ -190,6 +193,7 @@ fn shared_or_personal() {
         "smooth_pixels",
         "sharpen",
         "free_zoom",
+        "zoom_to_pointer",
         "window_comfort",
         "quick_orders",
         "road_preview",
@@ -215,6 +219,7 @@ fn shared_or_personal() {
         "attack_marks",
         // allies could tell each other in the chat
         "signals",
+        "pointer",
         "own_pointer",
         "pointer_size",
         // everybody could count this out, or ask for the place without a mark
@@ -227,6 +232,7 @@ fn shared_or_personal() {
         "placement_preview",
         "near_work",
         "map_marks",
+        "panel_map",
         "large_map",
         // (who is in the fog stays there)
         "live_map",
@@ -241,6 +247,7 @@ fn shared_or_personal() {
         "edge_scroll",
         "drag_land",
         "drag_hides_pointer",
+        "map_middle",
         "side_columns",
         "message_kinds",
         "fine_bars",

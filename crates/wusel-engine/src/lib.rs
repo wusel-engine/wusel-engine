@@ -1948,6 +1948,10 @@ impl ApplicationHandler for App {
                     r.mode.mouse_button()
                 }
                 WindowEvent::Touch(_) => r.mode.touch(),
+                // (also while pages of the menu are open, which have keys with Ctrl, too)
+                WindowEvent::ModifiersChanged(m) => {
+                    (r.shift, r.ctrl, r.alt) = (m.state().shift_key(), m.state().control_key(), m.state().alt_key());
+                }
                 WindowEvent::CursorLeft { .. } => r.pointer_in = false,
                 WindowEvent::Focused(f) => r.focused = *f,
                 WindowEvent::Occluded(o) => r.unseen = *o,
@@ -2671,7 +2675,7 @@ fn run_all() -> Result<()> {
     paths::use_argument();
     let mut notes = env_logger::Builder::from_env(
         env_logger::Env::default()
-            .default_filter_or("info,wgpu_core=warn,wgpu_hal=warn,symphonia_bundle_mp3=warn"),
+            .default_filter_or("info,wgpu_core=warn,wgpu_hal=warn,symphonia_bundle_mp3=error"),
     );
     console::begin(&mut notes);
     let notes = notes.build();
@@ -2724,9 +2728,15 @@ fn run_all() -> Result<()> {
             if let Some([x, y]) = args.center {
                 t.show_place(x as u16, y as u16);
             }
+            if let Ok(h) = std::env::var("WUSEL_DEBUG_HOVER") {
+                let (x, y) = h.split_once(',').unwrap_or(("0", "0"));
+                let position = winit::dpi::PhysicalPosition::new(x.trim().parse().unwrap_or(0.0), y.trim().parse().unwrap_or(0.0));
+                t.window_event(&WindowEvent::CursorMoved { device_id: winit::event::DeviceId::dummy(), position });
+            }
             t.frame(0.0, args.size);
             return shot::render_to_png(&gpu, format, args.size, path, |view, w, h| {
                 t.render(&gpu, view, (w, h));
+                cursor::Cursors::default().paint_all(&gpu, format, view, (w, h), &t.pointers());
                 let games = t.session.running().games();
                 let at = t.node_at(0, w as f32 / 2.0, h as f32 / 2.0);
                 let under = games.first().zip(at).map(|(&game, at)| debug_view::Under { game, at });
@@ -3132,7 +3142,7 @@ fn run_all() -> Result<()> {
             if cursor::painted() {
                 let id = Some(cursor::choose(&scene, Default::default()));
                 let mut pointer = cursor::Cursors::default();
-                pointer.choose(cursor::Look { shown: id.map(cursor::Shown::Four), percent: cursor::percent(), painted: true });
+                pointer.choose(cursor::Look::new(id.and_then(cursor::in_scene), true));
                 pointer.paint(&gpu, format, view, (w, h), scene.cursor);
             }
         });
@@ -3331,12 +3341,7 @@ fn update_cursor(r: &mut Running, el: &ActiveEventLoop) {
     let over = home::over::is_open(r).then(|| home::over::pages(r)).flatten();
     let table = || r.table.as_ref().is_some_and(|t| t.hides_pointer());
     let covered = over.is_some();
-    // the pages in the look of a game have its pointer; that of Settlers III is the system's arrow
-    let of_pages = over.or(r.home.as_ref()).and_then(|h| h.pointer()).and_then(|g| match g {
-        wusel_match::GameId::S4 => Some(cursor::Shown::Four(cursor::res::ARROW)),
-        wusel_match::GameId::S3 => None,
-        g => Some(cursor::Shown::Of(g)),
-    });
+    let of_pages = cursor::on_pages(over.or(r.home.as_ref()).and_then(|h| h.pointer()));
     let elsewhere = over.map_or_else(|| beside || table(), |h| h.hides_pointer()) || r.home.as_ref().is_some_and(|h| h.hides_pointer());
     let painted = !elsewhere && cursor::painted();
     let hidden = elsewhere || painted || r.hold.from().is_some();
@@ -3346,31 +3351,41 @@ fn update_cursor(r: &mut Running, el: &ActiveEventLoop) {
     }
     let raw = keys::held(r.shift, r.ctrl, r.alt);
     let held = if r.scene.is_some() { hands::keys(r).would_mean(keys::Hand::Order, raw) } else { Mods::default() };
+    let scrolling = r.drag.is_some() && (r.right.is_none() || hands::has_moved(&r.begun));
     let id = r.scene.as_ref().filter(|_| !covered).map(|sc| {
-        let scrolling = r.drag.is_some() && (r.right.is_none() || hands::has_moved(&r.begun));
         cursor::choose(
             sc,
             cursor::Input {
                 shift: held.shift,
                 ctrl: held.ctrl,
                 alt: held.alt,
-                scrolling,
+                scrolling: scrolling && options::dragging() != options::Dragging::Stays,
             },
         )
     });
     if let Some(sc) = r.scene.as_mut() {
-        sc.scrolling = id == Some(cursor::res::SCROLL);
+        sc.scrolling = scrolling && !matches!(id, None | Some(cursor::res::PAUSED));
     }
-    r.cursors.show(el, &r.window, cursor::Look { shown: id.map(cursor::Shown::Four).or(of_pages), percent: cursor::percent(), painted });
+    r.cursors.show(el, &r.window, cursor::Look::new(id.map_or(of_pages, cursor::in_scene), painted));
 }
 
 /// The pointer over the finished picture, if it is ours to paint.
 fn paint_pointer(r: &mut Running, frame: &wgpu::TextureView) {
+    let covered = home::over::is_open(r) || r.home.is_some() || r.video.is_some();
+    if !covered {
+        // those of the people at the screen of a game that leaves them to us
+        let mut all = r.table.as_ref().map_or_else(Vec::new, |t| t.pointers());
+        all.extend(r.beside.as_ref().map_or_else(Vec::new, |b| b.play.pointers()));
+        r.cursors.paint_all(&r.gpu, r.format, frame, (r.config.width, r.config.height), &all);
+    }
     if let Some((x, y)) = r.hold.from() {
         // (the tables of the other games paint what is theirs)
         let ours = r.scene.is_some() && !home::over::is_open(r) && r.beside.as_ref().is_none_or(|b| b.play.holds_pointer().is_none());
-        if ours && !options::on("drag_hides_pointer") {
-            r.cursors.paint_mark(&r.gpu, r.format, frame, (r.config.width, r.config.height), (x as f32, y as f32));
+        let (screen, at) = ((r.config.width, r.config.height), (x as f32, y as f32));
+        match options::dragging() {
+            options::Dragging::Original if ours => r.cursors.paint_mark(&r.gpu, r.format, frame, screen, at),
+            options::Dragging::Stays if ours => r.cursors.paint_held(&r.gpu, r.format, frame, screen, at),
+            _ => {}
         }
         return;
     }
@@ -3614,6 +3629,8 @@ fn load_into(r: &mut Running, path: &std::path::Path) {
             log::info!("loaded {}", path.display());
             sc.flow = Default::default();
             sc.ui.script = Default::default();
+            sc.recall();
+            r.views.iter_mut().for_each(|v| v.scene.ui.share_history(&sc.ui));
             sc.init_flow(None);
         }
         Err(e) => {

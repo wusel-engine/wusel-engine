@@ -4,7 +4,7 @@
 
 use super::named;
 use crate::{
-    menu::{Menu, Question, Then},
+    menu::{EXPERIMENTS, FOREIGN, Menu, Question, Then},
     out::{Out, SetupStep},
     words::plain,
     world::*,
@@ -12,7 +12,7 @@ use crate::{
 use wusel_formats::gfx::PLAYER_COLORS;
 use wusel_match::{
     ai::{self, Cheat, Computer, Temper},
-    setup::{Setup, Tribe, Wish},
+    setup::{DARK_TRIBE, Setup, Tribe, Wish},
 };
 use wusel_ui::{
     node::{Sign, id},
@@ -37,20 +37,38 @@ struct Played {
 impl Menu {
     /// Tribes for a place: chance, those that play there, and those of another game that only lend
     /// their pictures. Of the one that is chosen now there is a line for every economy it can have.
+    /// Whoever has not asked for the peoples of the other games is offered those of the map's.
     fn tribe_choices(&self, s: &Setup, n: u8) -> Vec<Played> {
         let Some(p) = s.place(n) else { return Vec::new() };
         let chance = (!p.fixed).then_some(None).into_iter();
         // (in the menu of one game its own people play)
-        let alone = self.world.alone().is_some();
-        let own = |t: &Tribe| !alone || (self.shows(t.game) && !t.is_adopted()) || Some(*t) == p.tribe;
+        let only = self.world.alone();
+        let alone = only.is_some() || !self.with_foreign();
+        let own = |t: &Tribe| match only {
+            _ if !alone || Some(*t) == p.tribe => true,
+            Some(_) => self.shows(t.game) && !t.is_adopted(),
+            None => t.game == s.rules(),
+        };
         let tribes = s.all_tribes(n).into_iter().filter(|t| (!p.fixed || Some(*t) == p.tribe) && own(t)).map(Some);
         let mut all: Vec<Played> = chance.chain(tribes).map(|tribe| Played { tribe, guise: None }).collect();
-        for (guise, usual) in s.guises(n).into_iter().filter(|_| !alone) {
+        for (guise, usual) in s.guises(n).into_iter().filter(|g| !alone || only.is_none() && p.guise == Some(g.0)) {
             let variants = if p.guise == Some(guise) { s.variants(n, guise) } else { vec![usual] };
             let variants = variants.into_iter().filter(|v| !p.fixed || Some(*v) == p.tribe);
             all.extend(variants.map(|v| Played { tribe: Some(v), guise: Some(guise) }));
         }
         all
+    }
+
+    /// Somebody has asked for the peoples of all games.
+    fn with_foreign(&self) -> bool {
+        self.switched("guests").unwrap_or(true)
+    }
+
+    /// The last line of a list of tribes, where there would be more with those of the other games.
+    fn foreign_line(&self, s: &Setup, n: u8) -> Option<Item> {
+        let more = || s.all_tribes(n).iter().any(|t| t.game != s.rules()) || !s.guises(n).is_empty();
+        let hidden = self.world.alone().is_none() && !self.with_foreign() && s.place(n).is_some_and(|p| !p.fixed) && more();
+        hidden.then(|| Item { rank: Rank::Small, sign: Some(Sign::Layers), ..Item::new(self.id(FOREIGN), &self.t("foreign-hidden")) })
     }
 
     /// There is something to choose in the list of tribes.
@@ -88,11 +106,18 @@ impl Menu {
                     };
                     let name = p.guise.map_or_else(|| self.tribe_name(*t), |g| self.disguised(g, p.tribe));
                     let item = Item { badge: badge(tag(t.home().game)).into(), pic: self.pic(Picture::Tribe(*t)), ..named(item, &name) };
+                    // (nobody shall take for finished what is still being tried out)
+                    let trial = p.guise.is_none() && (t.is_adopted() || *t == DARK_TRIBE);
+                    let item = match trial {
+                        true if item.note.is_empty() => Item { sign: Some(Sign::Trial), note: self.t("experimental").into(), ..item },
+                        true => Item { sign: Some(Sign::Trial), help: format!("{} ({})", item.help, self.t("experimental")).into(), ..item },
+                        false => item,
+                    };
                     if self.world.installed(tag(t.game)) { item } else { Menu::lock(Item { note: self.t("files-missing").into(), ..item }) }
                 }
             }
         };
-        let items = all.iter().enumerate().map(make).collect();
+        let items = all.iter().enumerate().map(make).chain(self.foreign_line(s, n)).collect();
         Items { chosen: all.iter().position(|p| Some(*p) == now), ..Items::new(name, items) }
     }
 
@@ -130,7 +155,15 @@ impl Menu {
         let (what, n) = parts(cell)?;
         s.place(n)?;
         let (title, items) = match what {
-            "tribe" => ("col-tribe", self.tribe_items(s, n, "choice")),
+            "tribe" => {
+                let mut items = self.tribe_items(s, n, "choice");
+                // (there would be more of them)
+                if self.hides_tribes(s) {
+                    let more = Item { rank: Rank::Small, sign: Some(Sign::Trial), ..Item::new(self.id(EXPERIMENTS), &self.t("experimental-hidden")) };
+                    items.items = items.items.iter().cloned().chain([more]).collect();
+                }
+                ("col-tribe", items)
+            }
             "color" => ("col-color", self.color_items(s, n, "choice")),
             "team" => {
                 let now = s.place(n)?.team;
@@ -461,15 +494,20 @@ impl Menu {
         if then == Then::Cheats {
             return self.out(Out::Cheats(answer > 0));
         }
+        if then == Then::Read {
+            return self.news_seen();
+        }
         if answer == 0 {
             return;
         }
         let typed = text.trim().to_string();
         match then {
-            Then::Client | Then::Nothing | Then::Ended | Then::Cheats => {}
+            Then::Client | Then::Nothing | Then::Ended | Then::Cheats | Then::Read => {}
             Then::Do(all) => all.into_iter().for_each(|o| self.out(o)),
             Then::Source(id) => self.show_source(ui, &id),
             Then::Offer => self.offer_answered(ui, answer),
+            Then::Experiments => self.show_experiments(ui),
+            Then::OpenAnyway(campaign, mission) => self.open_anyway(ui, &campaign, &mission, answer == 1),
             Then::Remove => self.out(Out::Installing(SetupStep::Remove { all: answer == 1 })),
             Then::Leave => {
                 self.at.leaving = true;

@@ -754,6 +754,34 @@ impl Game {
         }
     }
 
+    /// What a carrier was to fetch is there for others again, and nobody waits for it any more.
+    fn nobody_comes(&mut self, run: &JobRun, carrying: u8) {
+        if carrying == 0 {
+            if let Some(p) = self.entities.pile_mut(run.source) {
+                p.leaving = p.leaving.saturating_sub(1);
+            }
+            self.release_slot_if_empty(run.source);
+        }
+        if let Some(p) = self.entities.pile_mut(run.dest) {
+            p.coming = p.coming.saturating_sub(1);
+        }
+        self.release_slot_if_empty(run.dest);
+    }
+
+    /// Somebody who was on his way for a good or a tool is no more: others may have it.
+    pub(crate) fn never_arrives(&mut self, id: Id) {
+        let Some((activity, carrying)) = self.entities.settler(id).map(|s| (s.activity.clone(), s.carrying)) else { return };
+        match activity {
+            Activity::Job(run) if run.return_to.is_some() => self.nobody_comes(&run, carrying),
+            Activity::Convert { tool_pile, .. } => {
+                if let Some(p) = self.entities.pile_mut(tool_pile) {
+                    p.leaving = p.leaving.saturating_sub(1);
+                }
+            }
+            _ => {}
+        }
+    }
+
     pub(crate) fn job_failed(&mut self, id: Id, run: &JobRun) {
         if let (Some(t), true) = (run.target, run.reserved) {
             self.release_work_cell(t);
@@ -763,16 +791,7 @@ impl Game {
         let carrying = self.entities.settler(id).map_or(0, |s| s.carrying);
         if run.return_to.is_some() {
             self.no_way_for_goods(run, carrying);
-            if carrying == 0 {
-                if let Some(p) = self.entities.pile_mut(run.source) {
-                    p.leaving = p.leaving.saturating_sub(1);
-                }
-                self.release_slot_if_empty(run.source);
-            }
-            if let Some(p) = self.entities.pile_mut(run.dest) {
-                p.coming = p.coming.saturating_sub(1);
-            }
-            self.release_slot_if_empty(run.dest);
+            self.nobody_comes(run, carrying);
         }
         let carrying = self.entities.settler(id).map_or(0, |s| s.carrying);
         if carrying != 0 {

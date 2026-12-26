@@ -1010,6 +1010,8 @@ impl Game {
 
     /// A site that is stopped lets everybody go who works for it or brings it something;
     /// what has been levelled, built and brought stays.
+    /// Goods that are on their way are dropped there and then; not so for our own computer players
+    /// ([`Game::brings_on`]).
     pub(crate) fn stop_site(&mut self, id: Id) {
         let Some(site) = self.entities.building_mut(id).and_then(|b| {
             b.priority &= b.site.is_none();
@@ -1034,13 +1036,14 @@ impl Game {
                 self.builder_rest(b);
             }
         }
+        let brings_on = self.brings_on(self.entities.get(id).map_or(0, |e| e.owner));
         let bringing: Vec<(Id, crate::entity::JobRun)> = self
             .entities
             .iter()
             .filter(|e| e.alive)
             .filter_map(|e| match &e.kind {
                 Kind::Settler(s) => match &s.activity {
-                    Activity::Job(run) if run.return_to.is_some() && run.dest != 0 && piles.contains(&run.dest) => Some((e.id, run.clone())),
+                    Activity::Job(run) if !(brings_on && s.carrying != 0) && run.return_to.is_some() && run.dest != 0 && piles.contains(&run.dest) => Some((e.id, run.clone())),
                     _ => None,
                 },
                 _ => None,

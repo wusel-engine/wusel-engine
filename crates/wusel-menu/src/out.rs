@@ -39,6 +39,9 @@ pub enum Out {
     /// The same with a campaign's mission, to play it with others
     /// (`Setup::set_campaign`).
     OpenMission { campaign: String, mission: String, difficulty: Option<Difficulty> },
+    /// These missions can be played from now on, although nobody has won what leads to them.
+    /// `World::progress` says so already.
+    OpenAnyway { campaign: String, missions: Vec<String> },
     /// The same with the map of the generator.
     OpenGenerated(Recipe),
     /// Where people can begin on the map that is open: answer with `Menu::land`.

@@ -8,7 +8,7 @@ use crate::{
     words::{self, Say},
     world::*,
 };
-use std::{cell::RefCell, collections::HashMap, rc::Rc};
+use std::{cell::RefCell, collections::{HashMap, HashSet}, rc::Rc};
 use wusel_catalog::Description;
 use wusel_formats::gfx::player_color;
 use wusel_match::setup::COLORS;
@@ -49,12 +49,14 @@ pub struct Menu {
     say: Say,
     /// The lowest first. A kind is there once.
     stack: Vec<&'static str>,
-    sheets: Vec<Sheet>,
+    pub(crate) sheets: Vec<Sheet>,
     pub(crate) out: Vec<Out>,
     pub(crate) at: Pages,
     /// What the ids stand for.
     names: RefCell<HashMap<Id, Rc<str>>>,
     pictures: RefCell<HashMap<Pic, Picture>>,
+    /// Of these nothing can be made.
+    lacking: HashSet<Pic>,
     /// Long lists, until something other than the focus changes.
     pub(crate) lists: RefCell<HashMap<&'static str, Items>>,
     /// Grows with every new language: what was written in another one is out of date.
@@ -93,6 +95,12 @@ pub trait Insert {
     /// done, go back.
     fn event(&mut self, ui: &mut Ui, world: &mut World, e: &Event) -> bool;
 }
+
+/// The quiet line at the end of a list that would be longer: there is more that is still being
+/// tried out.
+pub(crate) const EXPERIMENTS: &str = "experiments";
+/// The one at the end of a list of tribes: those of the other games, too.
+pub(crate) const FOREIGN: &str = "foreign";
 
 /// The id of a button that opens a slot as a sheet over the page, for skins
 /// that have no room for it. `*`: everything but `list`, `main`, `people`,
@@ -191,11 +199,17 @@ pub(crate) enum Then {
     ResetNumbers,
     /// What the people do whose match has ended.
     Ended,
+    /// They have read what is new.
+    Read,
     /// The last answer: they do want to cheat in the match below.
     Cheats,
     Account,
     /// What the page `sources` says about this game (`s2`) or source.
     Source(String),
+    /// Campaign and mission: open all of them (answer 1), or this one.
+    OpenAnyway(String, String),
+    /// Show what is still being tried out.
+    Experiments,
 }
 
 impl Menu {
@@ -213,6 +227,7 @@ impl Menu {
             at: Pages::default(),
             names: RefCell::default(),
             pictures: RefCell::default(),
+            lacking: HashSet::new(),
             lists: RefCell::default(),
             said: 1,
             shelf: RefCell::default(),
@@ -260,6 +275,13 @@ impl Menu {
     /// ours.
     pub fn picture(&self, pic: Pic) -> Option<Picture> {
         self.pictures.borrow().get(&pic).cloned()
+    }
+
+    /// Nothing can be made of what this one shows: the page does without it.
+    pub fn no_picture(&mut self, ui: &mut Ui, pic: Pic) {
+        if self.lacking.insert(pic) {
+            self.refresh(ui);
+        }
     }
 
     /// Pictures of this crate for the renderer (and `Ui::picture`): the plain
@@ -605,7 +627,8 @@ impl Menu {
                 if parts.is_empty() {
                     return None;
                 }
-                Page { parts, opens: all.opens, ..Page::new("behind", "behind", &all.title) }
+                let title = if slot == "support" { self.t("support").into() } else { all.title };
+                Page { parts, opens: all.opens, ..Page::new("behind", "behind", &title) }
             }
         };
         p.id = s.id;
@@ -763,6 +786,15 @@ impl Menu {
             return;
         }
         let name = self.name_of(e.id);
+        // (the line stands in lists of several pages, and in those that lie over them)
+        if &*name == EXPERIMENTS && e.what == What::Press {
+            return self.ask_experiments(ui, e.page);
+        }
+        if &*name == FOREIGN && e.what == What::Press {
+            // (the list stays open, and is longer now)
+            self.set_option(ui, "guests", 1);
+            return self.refresh(ui);
+        }
         if let Some(n) = self.sheets.iter().position(|s| s.id == e.page) {
             return self.sheet_event(ui, n, e, &name);
         }
@@ -867,7 +899,7 @@ impl Menu {
             return true;
         }
         let there = e.what == What::Press && KINDS.contains(&name);
-        if there {
+        if there && !(name == "news" && self.tell_news(ui)) {
             self.open(ui, name);
         }
         there
@@ -946,6 +978,9 @@ impl Menu {
             return None;
         }
         let pic = p.id();
+        if self.lacking.contains(&pic) {
+            return None;
+        }
         self.pictures.borrow_mut().entry(pic).or_insert(p);
         Some(pic)
     }
@@ -970,7 +1005,7 @@ impl Menu {
         let help = self.known(&format!("{name}-pick-help"), &[]).unwrap_or_default();
         let names: Vec<Rc<str>> = names.into_iter().map(Rc::from).collect();
         let at = at.min(names.len().saturating_sub(1));
-        Pick { id: self.id(name), name: label.into(), names, at, help: help.into(), tabs: false, key: None }
+        Pick { id: self.id(name), name: label.into(), names, at, help: help.into(), tabs: false, key: None, notes: Vec::new() }
     }
 
     pub(crate) fn chance(&mut self) -> u64 {

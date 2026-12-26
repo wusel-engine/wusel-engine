@@ -262,7 +262,7 @@ impl Home {
             b.aside = false;
             b.desk.set_devices(std::mem::take(&mut self.input.devices));
             b.desk.set_pointer_size(crate::cursor::percent() as f32 / 100.0);
-            let (pulls, hides_pointer) = (options::on("drag_land"), options::on("drag_hides_pointer"));
+            let (pulls, hides_pointer) = (options::on("drag_land"), options::dragging() == options::Dragging::Hidden);
             b.desk.set_drag(Drag { pulls, hides_pointer });
             b.desk.wear(self.look.skin.clone());
         }

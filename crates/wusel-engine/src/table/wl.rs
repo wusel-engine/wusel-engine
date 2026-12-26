@@ -14,6 +14,7 @@ use crate::signals::{may_sound, of_action};
 use anyhow::{Context, Result, anyhow};
 use std::collections::BTreeMap;
 use winit::event::{DeviceEvent, DeviceId, WindowEvent};
+use wusel_drawings::pointers::Sign;
 use wusel_formats::gfx::player_color;
 use wusel_gpu::WorldView;
 use wusel_looks::guise::Guise;
@@ -387,6 +388,10 @@ impl Table for Screen {
         self.table.holds_pointer()
     }
 
+    fn pointers(&self, _m: &Match) -> Vec<(Sign, (f32, f32))> {
+        self.table.pointers()
+    }
+
     fn is_typing(&self) -> bool {
         self.table.is_typing()
     }
@@ -451,7 +456,7 @@ fn options() -> wl::Options {
         zoom: if on("free_zoom") { (0.125, 4.0) } else { (0.25, 4.0) },
         free_zoom: on("free_zoom"),
         drag: if on("drag_land") { Drag::Land } else { Drag::View },
-        hide_dragging: on("drag_hides_pointer"),
+        hide_dragging: crate::options::dragging() == crate::options::Dragging::Hidden,
         edge_scroll: on("edge_scroll"),
         scroll_speed: 300.0 + crate::settings::get().scroll_speed as f32 * 12.0,
         quick_orders: on("quick_orders"),
@@ -474,7 +479,7 @@ fn options() -> wl::Options {
         look_switch: if may_switch_pictures() { tr!("ui-other-pictures") } else { String::new() },
         smooth: on("smooth_pixels"),
         sharpen: crate::options::sharpen(false),
-        pointer_size: crate::cursor::percent() as f32 / 100.0,
+        pointer_size: crate::cursor::percent_of(GameId::Wl) as f32 / 100.0,
         ..wl::Options::vanilla()
     }
 }

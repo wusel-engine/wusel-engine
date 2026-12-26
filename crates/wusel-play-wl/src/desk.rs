@@ -189,6 +189,9 @@ pub fn paint(place: &Place, a: Around, pen: &mut Pen, banner: Option<&str>, cuts
         if !place.is_dragging() {
             tip(place, pen);
         }
+        if a.options.pointer_size <= 0.0 {
+            return;
+        }
         let image = Image::file(if place.is_dragging() { "images/ui_basic/cursor_click.png" } else { "images/ui_basic/cursor.png" });
         let size = pen.art.size(&image);
         let k = place.k * a.options.pointer_size;

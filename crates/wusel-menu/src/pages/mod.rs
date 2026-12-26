@@ -62,6 +62,9 @@ pub struct Pages {
     pub campaigns: List,
     /// Only the campaigns of this add-on are shown; `""`: only those of the game itself.
     pub pack: Option<String>,
+    /// Of the campaigns of a game with add-ons only those of one are shown at a time: its name.
+    /// `None`: that of the campaign played last.
+    pub shelf: Option<String>,
     pub campaign: campaigns::Open,
     pub free: free::Free,
     pub starts: starts::Starts,
@@ -292,6 +295,21 @@ impl Menu {
 
     pub(crate) fn badges(games: &[GameId]) -> String {
         games.iter().map(|g| badge(crate::world::tag(*g))).collect::<Vec<_>>().join(" ")
+    }
+
+    /// The game's sign in a list, or nothing in the menu of that game alone, where it would stand on
+    /// every line.
+    pub(crate) fn badge_of(&self, name: &str) -> &'static str {
+        let sign = badge(name);
+        if self.world.alone().is_some_and(|g| badge(tag(g)) == sign) { "" } else { sign }
+    }
+
+    /// The same for something with parts of several games.
+    pub(crate) fn badges_of(&self, games: &[GameId]) -> String {
+        match games {
+            [one] => self.badge_of(tag(*one)).into(),
+            _ => Menu::badges(games),
+        }
     }
 
     pub(crate) fn size(&self, w: u32, h: u32) -> String {

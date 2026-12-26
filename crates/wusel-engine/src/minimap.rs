@@ -24,9 +24,6 @@ use wusel_players::Numbers;
 use crate::disguise;
 use crate::worn::Worn;
 
-pub const W: u32 = SMALL.w;
-pub const H: u32 = SMALL.h;
-
 /// Where the parallelogram lies in its picture: pixel (0, 0) of the map at (x, y), `n` pixels a
 /// side.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -36,9 +33,11 @@ pub struct Shape {
     y: i32,
     pub w: u32,
     pub h: u32,
+    /// It lies under the panel's frame and has none of its own.
+    panel: bool,
 }
 
-pub const SMALL: Shape = Shape { n: 160, x: 95, y: 8, w: 281, h: 210 };
+pub const SMALL: Shape = Shape { n: 160, x: 95, y: 8, w: 281, h: 210, panel: true };
 /// The frame that a large map has in its picture; the small one lies under the panel's.
 const FRAME: i32 = 4;
 /// Its colours from the outside in.
@@ -48,7 +47,14 @@ impl Shape {
     /// So many times as large as the small one.
     pub const fn large(times: i32) -> Self {
         let n = SMALL.n * times;
-        Self { n, x: 2 * FRAME + n / 2, y: FRAME, w: (4 * FRAME + n + n / 2) as u32, h: (2 * FRAME + n) as u32 }
+        Self { n, x: 2 * FRAME + n / 2, y: FRAME, w: (4 * FRAME + n + n / 2) as u32, h: (2 * FRAME + n) as u32, panel: false }
+    }
+
+    /// The small one in so many halves of its size (option `panel_map`).
+    pub const fn panel(halves: u32) -> Self {
+        let Self { n, x, y, w, h, panel } = SMALL;
+        let part = halves as i32;
+        Self { n: n * part / 2, x: x * part / 2, y: y * part / 2, w: w * halves / 2, h: h * halves / 2, panel }
     }
 
     /// Pixels of the map's own from one end of a row to the other.
@@ -85,7 +91,7 @@ impl Shape {
     /// An empty picture, with the frame of a large map around it.
     fn empty(self) -> Vec<u8> {
         let mut picture = vec![0; (self.w * self.h * 4) as usize];
-        if self == SMALL {
+        if self.panel {
             return picture;
         }
         for (at, pixel) in picture.chunks_exact_mut(4).enumerate() {

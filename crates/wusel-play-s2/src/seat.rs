@@ -11,6 +11,7 @@ use crate::out::Out;
 use crate::shared::{Shared, Viewpoint};
 use std::collections::{HashMap, VecDeque};
 use wusel_formats_s2::content::Building;
+use wusel_drawings::pointers::Sign;
 use wusel_input::action::{Action as Do, Context};
 use wusel_input::hints::Hints;
 use wusel_input::mapper::{Act as Input, Phase};
@@ -225,6 +226,17 @@ impl Place {
     /// The pointer in pixels of the view.
     pub fn local(&self) -> [f32; 2] {
         [self.pointer.0 - self.area.x as f32, self.pointer.1 - self.area.y as f32]
+    }
+
+    /// What a click does here, for pointers that show it.
+    pub fn sign(&self) -> Sign {
+        use wusel_ui_s2::look::Part;
+        match (&self.held, self.ui.cursor()) {
+            (Some(Held::Map { .. }), _) | (_, Part::HandScroll) => Sign::Scroll,
+            (_, Part::HandDown) => Sign::Hand,
+            (_, Part::HandRoad) => Sign::Road,
+            _ => Sign::Arrow,
+        }
     }
 
     /// The node below the pointer.

@@ -67,8 +67,8 @@ pub fn offered(o: &Opt) -> bool {
         "graphics_packs" => crate::home::sources::has_packs(),
         "ground_set" => crate::landscape::sets_to_choose(),
         "look_tribes" => wusel_match::files::folder(GameId::S3).is_some(),
-        // only the menu of one game leaves the others out
-        "guests" | "menus_tidy" => value("menu") == 0,
+        // what the own menu of a game is like
+        "menus_tidy" | "menus_drawn" => value("menu") == 0,
         // these looks have no evening
         "menu_hour" => !(0..=3).contains(&value("menu")),
         "fullscreen" | "resizable_window" | "fullscreen_key" | "controller" | "split_screen" => !cfg!(target_os = "android"),
@@ -76,9 +76,27 @@ pub fn offered(o: &Opt) -> bool {
     }
 }
 
+/// So many of its choices there are on this machine.
+pub fn choices(o: &Opt) -> usize {
+    match (o.kind, o.key) {
+        (Kind::Choice(_), "pointer") if crate::hd::folder().is_none() => 3,
+        (Kind::Choice(words), _) => words.len(),
+        _ => 0,
+    }
+}
+
+/// What a choice comes to on this machine: a preset may want one that is not here, which is as the
+/// first then, the original's.
+pub fn there(o: &Opt, v: i32) -> i32 {
+    match o.kind {
+        Kind::Choice(_) if v as usize >= choices(o) => 0,
+        _ => v,
+    }
+}
+
 /// The value as shown.
 pub fn label(o: &Opt, v: i32) -> String {
-    let v = o.clean(v);
+    let v = there(o, o.clean(v));
     match o.kind {
         Kind::Switch => tr!(if v != 0 { "sp-on" } else { "sp-off" }),
         Kind::Choice(words) => tr!(words[v as usize].1),
@@ -262,6 +280,24 @@ pub fn on(key: &str) -> bool {
     value(key) != 0
 }
 
+/// The mouse pointer while the map is dragged (option `drag_hides_pointer`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dragging {
+    /// The pointer or the sign of the original stands where the hand began.
+    Original,
+    Hidden,
+    /// It stands there as it was.
+    Stays,
+}
+
+pub fn dragging() -> Dragging {
+    match value("drag_hides_pointer") {
+        0 => Dragging::Original,
+        1 => Dragging::Hidden,
+        _ => Dragging::Stays,
+    }
+}
+
 /// How much sharper the land is drawn, in percent. `hd`: it is drawn with the HD graphics, which
 /// the original with them sharpens as much as this. The steps are far enough apart to be seen.
 pub fn sharpen(hd: bool) -> i32 {
@@ -317,7 +353,8 @@ pub fn set_active(p: Preset) {
     if p.id != active().id {
         for game in PINNED {
             if let Some(all) = p.pinned(game) {
-                crate::settings::update(|s| _ = s.counters.insert(game.into(), all.into()));
+                let block = (game == "s4").then_some(crate::glance::BLOCK);
+                crate::settings::update(|s| s.counters.extend([game].into_iter().chain(block).map(|kept| (kept.into(), all.into()))));
             }
         }
     }

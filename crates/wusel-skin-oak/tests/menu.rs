@@ -36,7 +36,7 @@ const LANGUAGES: [&str; 6] = ["en", "de", "fr", "es", "ru", "zh-Hans"];
 fn kinds(world: &str) -> Vec<&'static str> {
     let of = |k: &&str| match world {
         "room" => ["free", "people"].contains(k),
-        "first" => ["files", "welcome"].contains(k),
+        "first" => ["files", "welcome", "games"].contains(k),
         _ => *k != "mind",
     };
     KINDS.into_iter().filter(of).collect()

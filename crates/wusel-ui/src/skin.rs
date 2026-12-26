@@ -79,6 +79,12 @@ pub enum Backdrop {
 pub trait Skin {
     fn theme(&self) -> &Theme;
 
+    /// Another theme for as long as a page of this kind is open, with all that lies over it: for a
+    /// page that is no part of this look, such as the one on which somebody chooses between them.
+    fn theme_of(&self, _kind: &str) -> Option<&Theme> {
+        None
+    }
+
     /// Its own arrangement of a page; `None`: the usual one ([`standard`]).
     fn arrange(&self, _page: &Page, _room: &Room) -> Option<Node> {
         None
@@ -564,12 +570,21 @@ pub fn control(v: &Value) -> Node {
     }
 }
 
+/// A quiet word beside a name, with its sign: the same in every look.
+pub fn mark(s: Sign, word: &str) -> Node {
+    let sign = sign(s, 24.0).tone(Tone::Accent);
+    if word.is_empty() { sign } else { row(vec![sign, note(word).lines(1)]).gap(6.0) }
+}
+
 /// A line of the options. Under each other they all end at the same edge.
 pub fn entry(e: &Entry) -> Node {
     if let Value::Head = e.value {
         return head(&e.name);
     }
     let mut kids = vec![label(&e.name).lines(2).wide()];
+    if let Some((s, word)) = &e.mark {
+        kids.push(mark(*s, word));
+    }
     if e.changed {
         kids.push(sign(Sign::Star, 26.0).tone(Tone::Accent));
     }

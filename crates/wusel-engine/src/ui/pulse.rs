@@ -11,9 +11,10 @@ const LETTERS: [u8; 2] = [11, 12];
 pub(super) const TOP: f32 = 82.0;
 const LEFT: f32 = 4.0;
 
-/// How far to the right a line may go that ends at this height.
-fn edge(bottom: f32) -> f32 {
-    91.0 - bottom / 2.0
+/// How far to the right a line may go that ends at this height, beside a map so many times as
+/// large as the original's.
+fn edge(bottom: f32, times: f32) -> f32 {
+    91.0 * times - bottom / 2.0
 }
 
 impl Ui {
@@ -21,11 +22,12 @@ impl Ui {
         if self.pulse_hidden {
             return;
         }
-        let mut y = TOP;
+        let times = self.map_times();
+        let mut y = TOP * times;
         for line in self.pulse.clone() {
-            let mut fits = |f: &u8| LEFT + self.text.line_width(&line, *f) <= edge(y + TextRenderer::line_height(*f));
+            let mut fits = |f: &u8| LEFT + self.text.line_width(&line, *f) <= edge(y + TextRenderer::line_height(*f), times);
             let font = LETTERS.into_iter().find(|f| fits(f)).unwrap_or(LETTERS[1]);
-            let r = [LEFT, y, edge(y) - LEFT, TextRenderer::line_height(font)];
+            let r = [LEFT, y, edge(y, times) - LEFT, TextRenderer::line_height(font)];
             self.text.draw(device, queue, &mut cache.atlas, batch, &line, font, r, Align::Left, true, false);
             y += r[3];
         }

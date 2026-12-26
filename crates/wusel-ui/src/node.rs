@@ -160,6 +160,15 @@ pub enum Sign {
     Easy,
     Fair,
     Hard,
+    /// Help.
+    Ask,
+    Heart,
+    /// One thing for another.
+    Swap,
+    /// All of it is won: a wreath, open at the top.
+    Laurel,
+    /// Still being tried out: a flask.
+    Trial,
 }
 
 impl Sign {
@@ -175,7 +184,12 @@ impl Sign {
 }
 
 /// With their names in a skin (`sign.check`).
-pub const SIGNS: [(Sign, &str); 54] = [
+pub const SIGNS: [(Sign, &str); 59] = [
+    (Sign::Trial, "trial"),
+    (Sign::Laurel, "laurel"),
+    (Sign::Ask, "ask"),
+    (Sign::Heart, "heart"),
+    (Sign::Swap, "swap"),
     (Sign::Leads, "leads"),
     (Sign::Easy, "easy"),
     (Sign::Fair, "fair"),
@@ -388,6 +402,9 @@ pub enum Kind {
     Sign(Sign, Tone),
     Space,
     Progress(f32),
+    /// So many of so few that each has a mark of its own; where they have no room it is a
+    /// `Progress`.
+    Steps { done: u16, of: u16 },
     Chart(Rc<Chart>),
     /// The event is `What::Point`.
     Plot(Rc<Plot>),
@@ -433,6 +450,7 @@ impl std::fmt::Debug for Kind {
             Kind::Sign(s, _) => return write!(f, "Sign({s:?})"),
             Kind::Space => "Space",
             Kind::Progress(_) => "Progress",
+            Kind::Steps { .. } => "Steps",
             Kind::Chart(_) => "Chart",
             Kind::Plot(_) => "Plot",
             Kind::Disc { .. } => "Disc",
@@ -530,6 +548,9 @@ pub struct Node {
     pub brief: bool,
     /// `pad` is all the room around what is inside, whatever the plate says.
     pub tight: bool,
+    /// Of a row or a grid: a dotted way leads from the disc (`Kind::Disc`) in each child to that in
+    /// the next one beside it.
+    pub trail: bool,
     /// Moving stays inside while there is something in that direction, and
     /// who comes back finds what they left.
     pub group: bool,
@@ -630,6 +651,7 @@ impl Node {
             begun: false,
             brief: false,
             tight: false,
+            trail: false,
             group: false,
             wraps: false,
             ways: [Id::NONE; 4],
@@ -904,6 +926,11 @@ impl Node {
         self
     }
 
+    pub fn trail(mut self) -> Node {
+        self.trail = true;
+        self
+    }
+
     pub fn hint_over(mut self) -> Node {
         self.hint_over = true;
         self
@@ -1076,6 +1103,12 @@ pub fn sign(s: Sign, size: f32) -> Node {
 
 pub fn progress(part: f32) -> Node {
     Node::new(Kind::Progress(part))
+}
+
+/// How many of them are done, each as a mark.
+pub fn steps(done: usize, of: usize) -> Node {
+    let n = |v: usize| v.min(999) as u16;
+    Node::new(Kind::Steps { done: n(done.min(of)), of: n(of) })
 }
 
 pub fn chart(c: Chart) -> Node {

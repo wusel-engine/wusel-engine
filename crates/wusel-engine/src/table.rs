@@ -26,6 +26,7 @@ use anyhow::Result;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Instant;
+use wusel_drawings::pointers::Sign;
 use wusel_input::action::Context;
 use wusel_input::mapper::Act;
 use wusel_input::speed::{Pace, RANGE};
@@ -230,6 +231,12 @@ pub trait Table {
     fn hides_pointer(&self) -> bool {
         false
     }
+    /// What the pointers of the people say and where they are in the window, if it leaves them to
+    /// [`crate::cursor`].
+    fn pointers(&self, _m: &Match) -> Vec<(Sign, (f32, f32))> {
+        Vec::new()
+    }
+
     /// Where the hand with the window's mouse began to drag the map, if it does: the pointer has
     /// to stay there ([`crate::hold`]).
     fn holds_pointer(&self) -> Option<(f32, f32)> {
@@ -572,7 +579,7 @@ impl Play {
     fn desk(&mut self) -> Desk {
         let m = self.session.running();
         let people = self.seats.iter().filter_map(|s| Some((s.player?, m.known_as(s.player?, &s.name)))).collect();
-        Desk { map: self.title.clone(), people, memory: self.memory(), mission: self.mission.clone(), again: self.session.is_again() }
+        Desk { map: self.title.clone(), people, memory: self.memory(), mission: self.mission.clone(), again: self.session.is_again(), curves: Vec::new() }
     }
 
     /// Write a savegame. That of a network game can be hosted again by
@@ -1355,6 +1362,10 @@ impl Play {
         if let Some(backdrop) = &mut self.backdrop {
             backdrop.mute(on);
         }
+    }
+
+    pub fn pointers(&self) -> Vec<(Sign, (f32, f32))> {
+        if self.hides_pointer() { self.table.pointers(self.session.running()) } else { Vec::new() }
     }
 
     pub fn holds_pointer(&self) -> Option<(f32, f32)> {

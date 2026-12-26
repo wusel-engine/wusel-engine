@@ -115,6 +115,7 @@ pub fn make_views(
         match Scene::with_sprites(gpu, format, session, primary.texture_set, None, zoom, Some(primary)) {
             Ok(mut scene) => {
                 scene.player = p;
+                scene.ui.share_history(&primary.ui);
                 // one sound for the whole screen: the first view's
                 scene.audio.mute(true);
                 if let Some(start) = primary.game().players.get(p as usize - 1).map(|pl| pl.start) {

@@ -20,7 +20,7 @@ use wusel_menu::{
     usual::Usual,
     world::{Generator, Picture, World, tag},
 };
-use wusel_skin_original::{Original, poster, theme_of};
+use wusel_skin_original::{Original, Paintings, logo, theme_of};
 use wusel_ui::{
     geom::Sides,
     node::{Id, id},
@@ -73,7 +73,13 @@ fn fine() -> bool {
 /// The look; `THEME=<file>` tries another theme.
 pub fn look(game: GameId, folder: &std::path::Path, language: &str) -> Original {
     let theme = std::env::var("THEME").ok().and_then(|f| std::fs::read_to_string(f).ok());
-    Original::with(game, folder, language, theme.as_deref().unwrap_or(theme_of(game))).fine(fine())
+    let look = Original::with(game, folder, language, theme.as_deref().unwrap_or(theme_of(game))).fine(fine());
+    if drawn() { look.drawn() } else { look }
+}
+
+/// Our own menus for the games: `DRAWN=1`, and in the tests of this name.
+pub fn drawn() -> bool {
+    module_path!().starts_with("drawn") || std::env::var("DRAWN").is_ok_and(|v| v == "1")
 }
 
 /// Tells the pages how large the pictures of a look are.
@@ -201,7 +207,8 @@ impl Desk {
         self.client.serve(&mut self.menu, &mut self.ui);
         for pic in self.ui.take_wanted() {
             if let Some(p) = self.menu.picture(pic) {
-                let (w, h) = if let Picture::Game(_) = p { (540.0, 720.0) } else { (480.0, 300.0) };
+                // (the names of the games have many shapes)
+                let (w, h) = if let Picture::Game(_) = p { (480.0, 200.0) } else { (480.0, 300.0) };
                 self.ui.picture(pic, w, h);
                 self.wanted.push(pic);
             }
@@ -300,7 +307,12 @@ pub fn picture(d: &Desk, pic: wusel_ui::draw::Pic) -> Option<Image> {
     if let Picture::Game(t) = &p {
         // the real one, if this game is here
         let g = GameId::ALL.into_iter().find(|g| tag(*g) == &**t)?;
-        return poster(g, &folder(g)?, "en", fine());
+        return logo(g, &folder(g)?, "en", fine());
+    }
+    if let Picture::Painting(campaign, _) = &p
+        && let Some(Ok(i)) = folder(GameId::S4).map(|f| Paintings::new(&f, fine()).get(campaign))
+    {
+        return Some(i);
     }
     let n = id(&format!("{p:?}")).0 as u32 % 97;
     let (w, h) = (480u32, 300u32);

@@ -440,7 +440,8 @@ impl Menu {
         // where one goes on from here
         // (a building leads there itself: not two buttons with one name)
         let chains = self.help_tribe().filter(|_| !at_chains).map(|_| self.small("chains", "chains", None));
-        let report = || self.small("report", "report", Some(Sign::Flag));
+        // (the whole name is too long for a small button)
+        let report = || Item { help: self.t("report").into(), ..self.small("report", "report-open", Some(Sign::Flag)) };
         let more: Vec<Item> = match at {
             _ if finding => Vec::new(),
             "here" => chains.into_iter().chain(l.manual.then(|| self.small("manual", "manual", None))).chain([report()]).collect(),

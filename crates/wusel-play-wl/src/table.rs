@@ -488,6 +488,13 @@ impl Table {
         true
     }
 
+    /// Where the pointers of the people are in the window and what they say, for somebody who paints them
+    /// (`pointer_size` of the options is 0 then).
+    pub fn pointers(&self) -> Vec<(wusel_drawings::pointers::Sign, (f32, f32))> {
+        let hidden = |p: &Place| p.touch || p.waiting || self.options.hide_dragging && p.drags_map().is_some();
+        self.places.iter().filter(|p| !hidden(p)).map(|p| (p.sign(), p.drags_map().unwrap_or(p.pointer))).collect()
+    }
+
     /// Where the hand with the window's mouse began to drag the land, if it does: the pointer
     /// has to stay there.
     pub fn holds_pointer(&self) -> Option<(f32, f32)> {

@@ -128,6 +128,8 @@ pub(super) fn shown(o: &options::Opt, v: i32) -> i32 {
     match o.kind {
         Kind::Volume => v * 10,
         Kind::Amount(a) if v == 0 => a.original,
+        // (a preset of somebody who has more here)
+        Kind::Choice(_) => options::there(o, v),
         _ => v,
     }
 }
@@ -167,7 +169,7 @@ pub fn options() -> Vec<Opt> {
         games: o.games.iter().filter_map(|g| game_of(tag_of(*g))).collect(),
         kind: match o.kind {
             Kind::Switch => OptKind::Switch,
-            Kind::Choice(words) => OptKind::Choice(words.iter().map(|w| Named::key(w.0, w.1)).collect()),
+            Kind::Choice(words) => OptKind::Choice(words[..options::choices(o)].iter().map(|w| Named::key(w.0, w.1)).collect()),
             Kind::Language => OptKind::Choice(settings::LANGUAGES.iter().map(|l| Named::is(l.1, l.1)).collect()),
             Kind::Volume => OptKind::Amount { from: 0, to: 100, step: 10, unit: "%".into() },
             Kind::Amount(a) => OptKind::Amount {
@@ -205,12 +207,16 @@ fn preset(p: &options::Preset, mark: Mark, offered: &[(&'static options::Opt, bo
     let (mut values, mut unknown) = (BTreeMap::new(), p.unknown());
     for (o, here) in offered {
         let v = p.value(o);
-        if v == o.presets[p.base.min(options::RECOMMENDED)] {
-            continue;
-        }
-        if *here {
+        let usual = v == o.presets[p.base.min(options::RECOMMENDED)];
+        if *here && !usual {
             values.insert(o.key.to_string(), shown(o, v));
-        } else if let Some(all) = unknown.entry("values").or_insert_with(|| serde_json::json!({})).as_object_mut() {
+        }
+        // (a choice that is not here, too, even the usual one: shown is what it comes to, kept is
+        // what was meant)
+        let gone = options::there(o, v) != v;
+        if (gone || !here && !usual)
+            && let Some(all) = unknown.entry("values").or_insert_with(|| serde_json::json!({})).as_object_mut()
+        {
             all.insert(o.key.into(), p.written(o));
         }
     }

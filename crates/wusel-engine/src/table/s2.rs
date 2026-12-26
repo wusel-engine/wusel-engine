@@ -20,6 +20,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use winit::event::{DeviceEvent, DeviceId, WindowEvent};
 use wusel_catalog::MissionTexts;
+use wusel_drawings::pointers::Sign;
 use wusel_formats::gfx::player_color;
 use wusel_match::cheats::Trick;
 use wusel_match::{GameId, Match, Order, Why, files, lends};
@@ -541,6 +542,10 @@ impl Table for Screen {
         self.table.holds_pointer()
     }
 
+    fn pointers(&self, _m: &Match) -> Vec<(Sign, (f32, f32))> {
+        self.table.pointers()
+    }
+
     fn is_typing(&self) -> bool {
         self.table.is_typing()
     }
@@ -691,7 +696,7 @@ fn options(state: &wusel_s2::State) -> s2::Options {
             chains: may_open_chains(),
             help: may_ask_for_help(),
             report: may_report(),
-            pointer_size: crate::cursor::percent() as i32,
+            pointer_size: crate::cursor::percent_of(GameId::S2) as i32,
             ..ui
         },
         language: language(),
@@ -706,7 +711,7 @@ fn options(state: &wusel_s2::State) -> s2::Options {
         zoom: if on("free_zoom") { (0.25, 4.0) } else { (1.0, 2.0) },
         free_zoom: on("free_zoom"),
         drag: if on("drag_land") { Drag::Land } else { Drag::View },
-        hide_dragging: on("drag_hides_pointer"),
+        hide_dragging: crate::options::dragging() == crate::options::Dragging::Hidden,
         edge_scroll: on("edge_scroll"),
         scroll_speed: 300.0 + crate::settings::get().scroll_speed as f32 * 12.0,
         quick_orders: on("quick_orders"),

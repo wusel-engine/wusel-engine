@@ -30,6 +30,8 @@ pub(super) enum Which {
     /// Of this game, with its name in one of its own languages. `true`: with finer pictures, if the
     /// player has them.
     Original(GameId, &'static str, bool),
+    /// Our own menu for this game, with its name in this language.
+    Drawn(GameId, &'static str),
 }
 
 /// What the pages lie over.
@@ -51,6 +53,7 @@ pub(super) struct Asked {
     folk: &'static str,
     guests: bool,
     fine: bool,
+    drawn: bool,
     under: Under,
 }
 
@@ -90,17 +93,20 @@ impl Asked {
     pub fn now(under: Under) -> Asked {
         // (the setup is made for this one, whatever the program looks like later)
         let option = if crate::setup::wanted() { VILLAGE } else { options::value("menu") };
-        let plain = Asked { option, game: None, language: "", folk: if option == 6 { folk_of(&played()) } else { "" }, guests: false, fine: false, under };
+        let plain = Asked { option, game: None, language: "", folk: if option == 6 { folk_of(&played()) } else { "" }, guests: false, fine: false, drawn: false, under };
         if option != 0 && !under.part {
             return plain;
         }
         let game = if option == 0 { settings::get().original } else { None };
-        Asked { game, language: language_of(&crate::tr::language()), guests: options::on("guests"), fine: fine(), ..plain }
+        Asked { game, language: language_of(&crate::tr::language()), guests: options::on("guests"), fine: fine(), drawn: options::on("menus_drawn"), ..plain }
     }
 
     /// Looks at the disk.
     pub fn which(&self) -> Which {
-        let of = |g: GameId| Which::Original(g, self.language, self.fine && g == GameId::S4 && crate::hd::folder().is_some());
+        let of = |g: GameId| match self.drawn {
+            true => Which::Drawn(g, self.language),
+            false => Which::Original(g, self.language, self.fine && g == GameId::S4 && crate::hd::folder().is_some()),
+        };
         if self.option != 0
             && self.under.part
             && let Some(g) = self.under.game.filter(|g| lends(*g))
@@ -124,8 +130,8 @@ impl Which {
     pub fn only(self, under: Under) -> Option<GameId> {
         match self {
             // (the menu itself has another look)
-            Which::Original(..) if under.part && options::value("menu") != 0 => None,
-            Which::Original(g, ..) => Some(g),
+            Which::Original(..) | Which::Drawn(..) if under.part && options::value("menu") != 0 => None,
+            Which::Original(g, ..) | Which::Drawn(g, _) => Some(g),
             Which::Ours(0) => under.game,
             Which::Ours(_) | Which::Stone(_) => None,
         }
@@ -141,12 +147,17 @@ impl Which {
                 files::folder(g).hash(&mut h);
                 format!("{}{language}{}{:x}", tag(g), if fine { "-fine-" } else { "" }, h.finish() as u32)
             }
+            Which::Drawn(g, language) => {
+                let mut h = DefaultHasher::new();
+                files::folder(g).hash(&mut h);
+                format!("drawn-{}{language}{:x}", tag(g), h.finish() as u32)
+            }
         }
     }
 
     /// Pixels per unit its pictures are drawn for. (Those of the games have their own size.)
     pub fn unit(self, unit: f32) -> f32 {
-        if matches!(self, Which::Original(..)) { 1.0 } else { unit }
+        if matches!(self, Which::Original(..) | Which::Drawn(..)) { 1.0 } else { unit }
     }
 
     pub fn skin(self, unit: f32) -> Rc<dyn Skin> {
@@ -164,6 +175,10 @@ impl Which {
                     None => Which::Ours(0).skin(unit),
                 }
             }
+            Which::Drawn(g, language) => match files::folder(g).and_then(|f| Original::new(g, &f, language)) {
+                Some(o) => Rc::new(o.drawn()),
+                None => Which::Ours(0).skin(unit),
+            },
             Which::Ours(_) => {
                 let night = include_str!("../../../wusel-ui/examples/pages/night.theme");
                 Rc::new(Plain::read(night, Vec::new()).expect("our own theme"))
