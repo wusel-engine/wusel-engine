@@ -382,15 +382,11 @@ impl Ground {
         let Some(nodes) = &self.nodes else { return };
         pass.set_bind_group(0, &nodes.bind, &[]);
         let [land, edge, road] = &self.pipelines;
-        if !wusel_gpu::tries(1) {
-            pass.set_pipeline(land);
-            pass.draw(0..6, 0..window.columns * window.rows);
-        }
-        if !wusel_gpu::tries(2) {
-            let [edges, roads] = &self.lists;
-            edges.draw(pass, edge, 3);
-            roads.draw(pass, road, 6);
-        }
+        pass.set_pipeline(land);
+        pass.draw(0..6, 0..window.columns * window.rows);
+        let [edges, roads] = &self.lists;
+        edges.draw(pass, edge, 3);
+        roads.draw(pass, road, 6);
     }
 }
 
