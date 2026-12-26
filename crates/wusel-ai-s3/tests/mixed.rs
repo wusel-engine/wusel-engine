@@ -28,8 +28,9 @@ fn towers_change_hands_in_both_games() {
     // (`WUSEL_DEEP=1`: both.)
     let seeds: &[u32] = if SLOW { &[1] } else { &[1, 2] };
     let deep = std::env::var_os("WUSEL_DEEP").is_some();
-    // (without optimization the fights would take minutes)
-    let end = if SLOW { 2_000 } else { 48_000 };
+    // Without optimization the fights would take minutes. Otherwise an hour of the game: both train
+    // soldiers before the first attack, which comes after some fifty minutes.
+    let end = if SLOW { 2_000 } else { 72_000 };
     // (at the usual pace the first attack comes much later)
     let taken = |ends: &[End]| ends.iter().any(|end| end.1.is_some());
     let mut ends = Vec::new();
