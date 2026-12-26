@@ -143,7 +143,7 @@ fn the_last_match_covers_nothing() {
             return Vec::new();
         }
         let page = d.menu.shown();
-        let items = page.parts.iter().filter_map(|p| if let Body::Items(l) = &p.body { Some(&l.items) } else { None });
+        let items = page.parts.iter().filter_map(|p| if let Body::Items(l) = &p.body { Some(l.items.iter()) } else { None });
         let Some(pic) = items.flatten().find(|i| i.id == id("continue")).and_then(|i| i.pic) else { return Vec::new() };
         if !d.ui.paint(d.now).list.pictures().any(|p| p == pic) {
             // (there is no room for it: an entry like the others)
