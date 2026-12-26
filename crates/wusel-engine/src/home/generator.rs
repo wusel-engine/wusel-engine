@@ -736,6 +736,21 @@ mod tests {
         }
     }
 
+    /// Nobody has chosen a tribe on a new map: chance decides, or the option about tribes.
+    #[test]
+    fn a_new_map_leaves_the_tribes_open() {
+        let mut r = Recipe::new(Game::S4, "tribes");
+        r.set("size", 128).unwrap();
+        r.set("players", 4).unwrap();
+        let bytes = wusel_map::formats::for_playing(&wusel_mapgen::generate(&r).unwrap().doc).unwrap();
+        let path = std::env::temp_dir().join(format!("wusel-tribes-{}.map", std::process::id()));
+        std::fs::write(&path, bytes).unwrap();
+        let setup = crate::online::HostMap::open(&path).and_then(|m| m.setup("Host"));
+        std::fs::remove_file(&path).unwrap();
+        let places = setup.unwrap().places;
+        assert!(places.len() == 4 && places.iter().all(|p| p.tribe.is_none() && !p.fixed), "{places:?}");
+    }
+
     #[test]
     fn a_picture_is_still_there_when_the_next_has_come() {
         let mut w = Workshop::default();

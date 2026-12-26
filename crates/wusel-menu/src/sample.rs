@@ -239,7 +239,9 @@ fn campaign(id: &str, game: GameId, title: &str, pack: Option<&str>, missions: u
         title: words(["The landing", "Old stones", "Beyond the river", "The mountain pass", "Winter", "Homecoming"][n % 6]),
         story: Some(words("The ships lie on the beach and the first trees have been cut. Nobody has lived here for a long time, and yet there are paths in the forest.")),
         task: Some(words("Build a settlement and find out who made the paths.")),
-        tips: (n % 2 == 0).then(|| words("A lookout tower on the hill shows more than you think.")),
+        // (the eighth, which is the next one in the world with lots of everything, has both)
+        tips: (n % 2 == 1).then(|| words("A lookout tower on the hill shows more than you think.")),
+        speech: (n % 3 == 1).then(|| format!("/speech/{id}/{n}.mp3").into()),
         tribe: Some("roman".into()),
         map: MissionMap { name: format!("m{n}.map"), path: (n != 4 || missions < 8).then(|| format!("/maps/{id}/{n}.map").into()) },
         after: n.checked_sub(1).into_iter().collect(),
@@ -1273,6 +1275,10 @@ impl Client {
                     s.places.iter_mut().enumerate().for_each(|(i, p)| p.team = team(i));
                 }
                 menu.map_opened(ui, Ok(s));
+            }
+            Out::Speak(of) => {
+                menu.world.speaking = of.is_some();
+                menu.refresh(ui);
             }
             Out::OpenMission { .. } => {
                 let mut s = setup(&map(1));

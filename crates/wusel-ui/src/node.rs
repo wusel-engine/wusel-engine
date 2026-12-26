@@ -291,6 +291,8 @@ pub struct Rows {
     pub chosen: Option<usize>,
     /// The name of each row, if it has one: it stands in the events.
     pub ids: Rc<[Id]>,
+    /// The room of its bar stays free also where all of it can be seen: titles above it stay over their columns.
+    pub steady: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1191,7 +1193,7 @@ pub fn setting(id: impl Into<Id>, name: &str, control: Node) -> Node {
 }
 
 pub fn rows(id: impl Into<Id>, count: usize, row_h: f32, row: impl Fn(usize) -> Node + 'static) -> Node {
-    let rows = Rows { count, row: Rc::new(row), row_h, card_w: 0.0, letters: Rc::from([]), chosen: None, ids: Rc::from([]) };
+    let rows = Rows { count, row: Rc::new(row), row_h, card_w: 0.0, letters: Rc::from([]), chosen: None, ids: Rc::from([]), steady: false };
     Node::new(Kind::Rows(rows)).id(id).fill()
 }
 

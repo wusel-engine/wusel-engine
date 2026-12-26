@@ -39,6 +39,9 @@ pub enum Out {
     /// The same with a campaign's mission, to play it with others
     /// (`Setup::set_campaign`).
     OpenMission { campaign: String, mission: String, difficulty: Option<Difficulty> },
+    /// Read the briefing of this mission aloud (campaign, mission: `Mission::speech`) without music;
+    /// `None`: be silent. `World::speaking` says how it is.
+    Speak(Option<(String, String)>),
     /// These missions can be played from now on, although nobody has won what leads to them.
     /// `World::progress` says so already.
     OpenAnyway { campaign: String, missions: Vec<String> },

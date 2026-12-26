@@ -164,8 +164,11 @@ impl Desk {
     /// Straight to a page; the start page stays below it.
     pub fn show(&mut self, kind: &str) {
         assert!(KINDS.contains(&kind), "{kind}");
-        if kind == "campaign" && !self.menu.world.campaigns.is_empty() {
+        if ["campaign", "briefing"].contains(&kind) && !self.menu.world.campaigns.is_empty() {
             self.menu.open_campaign(&mut self.ui, "s4:dark");
+            if kind == "briefing" {
+                self.menu.open(&mut self.ui, kind);
+            }
         } else if kind != "start" {
             if kind == "welcome" {
                 // as on a first start: nobody has a preset of their own yet

@@ -102,7 +102,7 @@ impl Spot {
 }
 
 /// What the batch needs to draw a finer picture instead of a sprite.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Fine {
     pub layer: u32,
     pub uv: [f32; 4],
@@ -111,6 +111,32 @@ pub struct Fine {
     pub offset: [f32; 2],
     /// The player's colour; the last byte is 0 for pictures without any.
     pub team: [u8; 4],
+}
+
+/// A picture of a game's files, by its place there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct InFiles {
+    pub set: u32,
+    pub number: u32,
+}
+
+/// Makes a [`Finer`] for a view that has something to show it could be for, and tells how many
+/// bytes on the card its store may have.
+pub type Maker = std::sync::Arc<dyn Fn(&wgpu::Device) -> Option<(Box<dyn Finer>, u64)> + Send + Sync>;
+
+/// Whoever has finer pictures for those in a game's files. Each view has one of its own, and a
+/// store that it fills.
+pub trait Finer: Send {
+    /// Once for every frame, before anything is asked for. `scale`: pixels of the target for one
+    /// of the original pictures'.
+    fn update(&mut self, store: &mut FineStore, device: &wgpu::Device, queue: &wgpu::Queue, scale: f32);
+
+    /// What to draw instead of an original, in that one's pixels from its anchor. `None`: there is
+    /// nothing, or nothing yet; once asked for it is on its way.
+    fn get(&mut self, store: &mut FineStore, which: InFiles, color: [u8; 3]) -> Option<Fine>;
+
+    /// Something that was asked for is still to come.
+    fn is_busy(&self) -> bool;
 }
 
 struct Shelf {
@@ -298,11 +324,11 @@ impl FineStore {
         self.form
     }
 
-    pub(crate) fn layout(&self) -> &wgpu::BindGroupLayout {
+    pub fn layout(&self) -> &wgpu::BindGroupLayout {
         &self.layout
     }
 
-    pub(crate) fn bind(&self) -> &wgpu::BindGroup {
+    pub fn bind(&self) -> &wgpu::BindGroup {
         &self.arrays.bind
     }
 

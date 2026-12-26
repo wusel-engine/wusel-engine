@@ -732,6 +732,8 @@ impl Setup {
         self.campaign = true;
         self.shared = true;
         for i in 0..self.places.len() {
+            // (Romans where the map says nothing)
+            self.places[i].tribe.get_or_insert(Tribe { game: GameId::S4, number: 0 });
             self.places[i].fixed = true;
             if i > 0 {
                 let computer = of_map.slots.get(i).is_some_and(|s| s.kind != 0);

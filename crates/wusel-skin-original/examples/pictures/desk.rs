@@ -2,7 +2,13 @@
 //! The pages of the menu in the look of one original game, at a desk with simulated devices and a
 //! client that answers at once: for the pictures and the tests.
 
-use std::{collections::HashMap, path::PathBuf, rc::Rc, sync::Mutex};
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, HashMap},
+    path::{Path, PathBuf},
+    rc::Rc,
+    sync::{Arc, Mutex, OnceLock},
+};
 use wusel_input::{
     action::Actions,
     bindings::Bindings,
@@ -22,8 +28,10 @@ use wusel_menu::{
 };
 use wusel_skin_original::{Original, Paintings, logo, theme_of};
 use wusel_ui::{
+    draw::Pic,
     geom::Sides,
     node::{Id, id},
+    packed::Picture as Packed,
     screen::Screen,
     skin::Skin,
     text::Fonts,
@@ -33,7 +41,7 @@ use wusel_ui::{
 thread_local! {
     pub static FONTS: Fonts = {
         let mut f = Fonts::default();
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts");
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts");
         for (name, file) in [("regular", "LiberationSans-Regular.ttf"), ("bold", "LiberationSans-Bold.ttf"), ("chinese", "NotoSansSC-Subset.otf")] {
             f.add(name, std::fs::read(dir.join(file)).unwrap_or_default());
         }
@@ -71,7 +79,7 @@ fn fine() -> bool {
 }
 
 /// The look; `THEME=<file>` tries another theme.
-pub fn look(game: GameId, folder: &std::path::Path, language: &str) -> Original {
+pub fn look(game: GameId, folder: &Path, language: &str) -> Original {
     let theme = std::env::var("THEME").ok().and_then(|f| std::fs::read_to_string(f).ok());
     let look = Original::with(game, folder, language, theme.as_deref().unwrap_or(theme_of(game))).fine(fine());
     if drawn() { look.drawn() } else { look }
@@ -82,15 +90,29 @@ pub fn drawn() -> bool {
     module_path!().starts_with("drawn") || std::env::var("DRAWN").is_ok_and(|v| v == "1")
 }
 
-/// Tells the pages how large the pictures of a look are.
-pub fn sizes(game: GameId, look: &dyn Skin, ui: &mut Ui) {
-    type Sizes = Vec<(String, u32, u32)>;
-    static KEPT: Mutex<Option<HashMap<u8, Sizes>>> = Mutex::new(None);
-    let mut kept = KEPT.lock().unwrap();
-    let known = kept.get_or_insert_default().entry(game as u8).or_insert_with(|| look.pictures().into_iter().map(|(name, i)| (name, i.w, i.h)).collect());
-    for (name, w, h) in known {
-        ui.picture(id(name), *w as f32, *h as f32);
+/// The names of the pictures of a look and how large they are.
+pub type Sizes = Arc<[(Pic, u32, u32)]>;
+
+/// They are cut out of the files once for each language: that takes longer than everything else here
+/// together.
+pub fn sizes(game: GameId, folder: &Path, language: &str) -> Sizes {
+    static KNOWN: Mutex<BTreeMap<(u8, String), Arc<OnceLock<Sizes>>>> = Mutex::new(BTreeMap::new());
+    let one = KNOWN.lock().unwrap().entry((game as u8, language.into())).or_default().clone();
+    // (who needs others does not wait for these)
+    one.get_or_init(|| look(game, folder, language).pictures().into_iter().map(|(name, i)| (id(&name), i.w, i.h)).collect()).clone()
+}
+
+/// The look for the pages: nobody sees its pictures here, only how large they are counts. (A
+/// program that shows them takes them from `look`.)
+fn worn(game: GameId, folder: &Path, language: &str) -> (Rc<dyn Skin>, Rc<dyn Skin>) {
+    thread_local! {
+        // (reading a theme takes longer than showing a page)
+        static LOOKS: RefCell<HashMap<(u8, String), Rc<dyn Skin>>> = RefCell::default();
     }
+    let look = LOOKS.with_borrow_mut(|all| all.entry((game as u8, language.into())).or_insert_with(|| Rc::new(look(game, folder, language))).clone());
+    let sizes = sizes(game, folder, language);
+    let pictures = move || sizes.iter().map(|(pic, w, h)| (*pic, Packed::kept(*w, *h, Vec::new()).expect("a size"))).collect();
+    (look.clone(), Rc::new(Usual(look, Some(Box::new(pictures)))))
 }
 
 /// Something for every size, on a few threads: each window needs memory.
@@ -132,15 +154,14 @@ pub struct Desk {
     pub input: Input,
     pub now: f64,
     /// Pictures the pages have asked for.
-    pub wanted: Vec<wusel_ui::draw::Pic>,
+    pub wanted: Vec<Pic>,
 }
 
 impl Desk {
-    pub fn new(game: GameId, folder: &std::path::Path, language: &str, screen: Screen, world: World) -> Desk {
-        let skin: Rc<dyn Skin> = Rc::new(look(game, folder, language));
+    pub fn new(game: GameId, folder: &Path, language: &str, screen: Screen, world: World) -> Desk {
+        let (skin, whole) = worn(game, folder, language);
         let bindings = Bindings::new(Profile::new(Game::S4), &Actions::new());
-        let mut ui = Ui::new(Rc::new(Usual(skin.clone(), None)), FONTS.with(|f| f.clone()), screen);
-        sizes(game, &*skin, &mut ui);
+        let mut ui = Ui::new(whole, FONTS.with(|f| f.clone()), screen);
         ui.language = language.into();
         ui.done_word = "OK".into();
         let menu = Menu::new(world, sample::say(language)).seeded(7);
@@ -185,13 +206,16 @@ impl Desk {
             return;
         }
         assert!(KINDS.contains(&kind), "{kind}");
-        if kind == "campaign" {
+        if ["campaign", "briefing"].contains(&kind) {
             // (one that has begun, if there is one)
             let all = &self.menu.world.campaigns;
             let mut of_it = all.iter().filter(|c| self.menu.world.only.is_none_or(|g| wusel_menu::world::tag(g) == c.source));
             let begun = of_it.clone().find(|c| self.menu.world.progress.campaigns.contains_key(&c.id));
             let id = begun.or(of_it.next()).map_or(String::new(), |c| c.id.clone());
             self.menu.open_campaign(&mut self.ui, &id);
+            if kind == "briefing" {
+                self.menu.open(&mut self.ui, kind);
+            }
         } else if kind != "start" {
             self.menu.open(&mut self.ui, kind);
         }
@@ -199,7 +223,11 @@ impl Desk {
     }
 
     pub fn frame(&mut self) -> Vec<Event> {
-        self.now += 1.0 / 60.0;
+        self.step(1.0 / 60.0)
+    }
+
+    fn step(&mut self, seconds: f64) -> Vec<Event> {
+        self.now += seconds;
         let events = self.ui.run(&mut self.input, self.now);
         for e in &events {
             self.menu.event(&mut self.ui, e);
@@ -217,13 +245,10 @@ impl Desk {
         events
     }
 
-    /// At a third of the usual pace, to get on with it.
+    /// Time passes, in larger steps than on a screen: nobody watches.
     pub fn wait(&mut self, seconds: f64) -> Vec<Event> {
-        let more = |d: &mut Self| {
-            d.now += 1.0 / 30.0;
-            d.frame()
-        };
-        (0..(seconds * 20.0).ceil() as usize).flat_map(|_| more(self)).collect()
+        let n = (seconds * 8.0).ceil().max(2.0);
+        (0..n as usize).flat_map(|_| self.step(seconds / n)).collect()
     }
 
     /// Somebody has done that with this control.
@@ -302,7 +327,7 @@ impl Desk {
 }
 
 /// What the client would draw for a picture of the menu: hills in some colour.
-pub fn picture(d: &Desk, pic: wusel_ui::draw::Pic) -> Option<Image> {
+pub fn picture(d: &Desk, pic: Pic) -> Option<Image> {
     let p = d.menu.picture(pic)?;
     if let Picture::Game(t) = &p {
         // the real one, if this game is here

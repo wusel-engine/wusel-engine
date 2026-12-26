@@ -505,7 +505,14 @@ impl Menu {
 
     /// The map for it is there. `new`: what that map says of itself.
     fn recalled(&mut self, ui: &mut Ui, new: Setup, r: Recall) {
-        let old = r.plan.as_ref().and_then(|p| p.setup.clone());
+        let mut old = r.plan.as_ref().and_then(|p| p.setup.clone());
+        // (once everybody began as Romans in Settlers IV: nobody had chosen them)
+        if let (Some(p), Some(old)) = (&r.plan, &mut old)
+            && !r.asked && p.filled.is_none()
+            && old.places.iter().all(|p| !p.fixed && p.tribe == Some(Tribe { game: GameId::S4, number: 0 }))
+        {
+            old.places.iter_mut().for_each(|p| p.tribe = None);
+        }
         // the file of a random map is another one now: made again it is as it was
         if let (Some(p), Some(old)) = (&r.plan, &old)
             && let Some(recipe) = &p.recipe
@@ -1029,8 +1036,13 @@ impl Menu {
         let Some(s) = &self.world.setup else {
             return Item { note: f.failed.clone().unwrap_or_default().into(), ..super::named(item, &self.t("map-none")) };
         };
-        // guests see a picture if they have the same map
-        let large = |p| if let Picture::Map(path) = p { Picture::MapLarge(path) } else { p };
+        // guests see a picture if they have the same map; (the sketch of a random map has numbers
+        // on it, which the card would cut off: its file is there now)
+        let large = |p| match p {
+            Picture::Map(path) => Picture::MapLarge(path),
+            Picture::Generated(_) => f.on.path.clone().map_or(p, Picture::MapLarge),
+            _ => p,
+        };
         let pic = self.match_picture(s).and_then(|p| self.pic(large(p)));
         let size = match s.repeat.sides() {
             Some((w, h)) if w > 0 => self.size(w.into(), h.into()),

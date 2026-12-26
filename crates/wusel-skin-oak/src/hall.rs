@@ -23,7 +23,7 @@ const ARMS: (&str, f32, f32) = ("oak.toy-arms", 308.0, 288.0);
 
 pub fn trade(kind: &str) -> Trade {
     let (emblem, toy) = match kind {
-        "campaigns" | "campaign" => ("campaigns", SHIP),
+        "campaigns" | "campaign" | "briefing" => ("campaigns", SHIP),
         "free" | "starts" | "modes" | "choosing" => ("free", HOUSE),
         "people" | "players" | "seat" | "tribe" => ("people", ARMS),
         "map" | "maps" => ("maps", HOUSE),
@@ -900,6 +900,8 @@ impl<'a> Maker<'a> {
                     let (least, rank) = match () {
                         _ if seen => (whole, 0),
                         _ if right_here => (least, 0),
+                        // (before a mission it is what the page is about)
+                        _ if &*self.page.kind == "briefing" => (least, 1),
                         _ if ladder => (beside_h(title, text, w - 2.0 * INSET).max(title_h(title, w - 2.0 * INSET) + 4.0 * 37.0), PICTURED),
                         _ if pictured => (least, 3),
                         _ => (least, 5),
