@@ -9,7 +9,7 @@ use crate::signals;
 use crate::platform::RemoteSave;
 use crate::savegame::Head;
 use crate::{dates, releases, replay, savegame, settings, updater, whatsnew};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use wusel_catalog::{Campaign, Language, MapEntry};
 use wusel_library::widelands;
@@ -411,14 +411,29 @@ pub fn replays() -> Vec<Replay> {
 }
 
 /// Savegames and replays get the picture of the map they are from, if it is here. Replays and
-/// most savegames know no more of it than its name, some the one in its file: they get the one that
-/// all lists show.
+/// most savegames know no more of it than its name, some another one than the lists have (the title
+/// in its file, say): they get that of the lists.
 pub fn previews(w: &mut World) {
-    let shown: HashMap<(GameId, &str), String> = w.maps.iter().filter_map(|m| Some(((m.game, m.title.as_deref()?), m.name.show(w.language)))).collect();
-    for s in &mut w.saves {
-        let name = s.games.iter().find_map(|g| shown.get(&(*g, s.map.as_str())));
-        if let Some(name) = name.cloned() {
-            s.map = name;
+    let shown: HashSet<(GameId, String)> = w.maps.iter().map(|m| (m.game, m.name.show(w.language))).collect();
+    let mut other: HashMap<(GameId, &str), String> = HashMap::new();
+    for m in &w.maps {
+        for t in &m.titles {
+            other.entry((m.game, t)).or_insert_with(|| m.name.show(w.language));
+        }
+    }
+    let in_lists = |map: &mut String, games: &[GameId]| {
+        let title = wusel_catalog::plain(map);
+        let of = |g: &GameId| if shown.contains(&(*g, map.clone())) { None } else { other.get(&(*g, title.as_str())) };
+        if let Some(name) = games.iter().find_map(of).cloned() {
+            *map = name;
+        }
+    };
+    w.saves.iter_mut().for_each(|s| in_lists(&mut s.map, &s.games));
+    for r in &mut w.replays {
+        let nameless = r.name == r.map;
+        in_lists(&mut r.map, &r.games);
+        if nameless {
+            r.name.clone_from(&r.map);
         }
     }
     let mut all: HashMap<String, Vec<(GameId, Picture)>> = HashMap::new();
@@ -601,7 +616,7 @@ mod tests {
                 map(GameId::S3, "Two Islands", "/s3/islands.map"),
                 map(GameId::S4, "Two Islands", "/s4/islands.map"),
                 map(GameId::S4, "Green Valley", "/s4/valley.map"),
-                MapEntry { title: Some("Carthage".into()), ..map(GameId::S4, "Karthago", "/s4/karthago.map") },
+                MapEntry { titles: vec!["Carthage".into()], ..map(GameId::S4, "Karthago", "/s4/karthago.map") },
             ],
             saves: vec![
                 save("Two Islands", &[GameId::S4], None),

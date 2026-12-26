@@ -203,7 +203,7 @@ fn map(n: usize) -> MapEntry {
         source: if n % 41 == 40 { "wl".into() } else { tag(game).into() },
         what: Map::File(format!("/maps/{}/{n}.map", tag(game)).into()),
         name: words(&name),
-        title: None,
+        titles: Vec::new(),
         author: (n % 3 == 0).then(|| "A. Player".into()),
         width: side,
         height: if n % 5 == 0 { side / 2 } else { side },

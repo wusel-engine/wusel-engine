@@ -454,5 +454,6 @@
  "Whoever leaves a match or closes the window sees when it was last saved, and can save it first. A match that was left without saving stands first among the savegames.": "Wer eine Partie verlässt oder das Fenster schließt, sieht, wann zuletzt gespeichert wurde, und kann vorher noch speichern. Eine Partie, die ohne Speichern verlassen wurde, steht bei den Spielständen ganz oben.",
  "Settlers IV: the chosen savegame keeps the size of its letters, and pointing at a savegame shows its whole name and its date.": "Die Siedler IV: Der gewählte Spielstand behält seine Schriftgröße, und wer auf einen Spielstand zeigt, sieht den ganzen Namen und das Datum.",
  "In the lobby a green field with a tick or a red one with a cross shows who is ready.": "In der Lobby zeigt ein grünes Feld mit Haken oder ein rotes mit Kreuz, wer bereit ist.",
- "Settlers IV: computer players are called \"computer\" in a match, too, as in the menus.": "Die Siedler IV: Computerspieler heißen auch in der Partie „Computer“, wie in den Menüs."
+ "Settlers IV: computer players are called \"computer\" in a match, too, as in the menus.": "Die Siedler IV: Computerspieler heißen auch in der Partie „Computer“, wie in den Menüs.",
+ "Savegames and replays show the picture of their map also where the map has another name in the lists.": "Spielstände und Wiederholungen zeigen das Bild ihrer Karte auch dann, wenn die Karte in den Listen anders heißt."
 }

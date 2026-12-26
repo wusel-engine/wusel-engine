@@ -708,7 +708,7 @@ fn cell(c: &Cell, lines: u16) -> Node {
         Cell::Number(s) => number(s),
         Cell::Sign(s) => sign(*s, 34.0),
         Cell::Place { number, color } => disc(*color, *number),
-        Cell::Press { id, name, help } => press(*id, row(vec![label(name).lines(lines).wide()])).plate(Plate::Quiet).help(help),
+        Cell::Press { id, name, help } => press(*id, row(vec![label(name).lines(lines).roomy().wide()])).plate(Plate::Quiet).help(help),
     }
 }
 

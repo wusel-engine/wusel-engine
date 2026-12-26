@@ -454,5 +454,6 @@
  "Whoever leaves a match or closes the window sees when it was last saved, and can save it first. A match that was left without saving stands first among the savegames.": "При выходе из партии или закрытии окна видно, когда она была сохранена в последний раз, и её можно сохранить перед выходом. Партия, из которой вышли без сохранения, стоит первой среди сохранений.",
  "Settlers IV: the chosen savegame keeps the size of its letters, and pointing at a savegame shows its whole name and its date.": "The Settlers IV: выбранное сохранение не меняет размер букв, а при наведении на сохранение видны его полное имя и дата.",
  "In the lobby a green field with a tick or a red one with a cross shows who is ready.": "В лобби зелёное поле с галочкой или красное с крестиком показывает, кто готов.",
- "Settlers IV: computer players are called \"computer\" in a match, too, as in the menus.": "The Settlers IV: компьютерные игроки и в партии называются «компьютер», как в меню."
+ "Settlers IV: computer players are called \"computer\" in a match, too, as in the menus.": "The Settlers IV: компьютерные игроки и в партии называются «компьютер», как в меню.",
+ "Savegames and replays show the picture of their map also where the map has another name in the lists.": "Сохранения и повторы показывают картинку своей карты и тогда, когда в списках карта называется иначе."
 }

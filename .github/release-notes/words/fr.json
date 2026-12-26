@@ -454,5 +454,6 @@
  "Whoever leaves a match or closes the window sees when it was last saved, and can save it first. A match that was left without saving stands first among the savegames.": "Quand on quitte une partie ou ferme la fenêtre, on voit de quand date la dernière sauvegarde et on peut encore sauvegarder. Une partie quittée sans sauvegarde figure en tête des sauvegardes.",
  "Settlers IV: the chosen savegame keeps the size of its letters, and pointing at a savegame shows its whole name and its date.": "The Settlers IV : la sauvegarde choisie garde la taille de ses lettres, et pointer une sauvegarde montre son nom entier et sa date.",
  "In the lobby a green field with a tick or a red one with a cross shows who is ready.": "Dans le salon, un champ vert avec une coche ou rouge avec une croix montre qui est prêt.",
- "Settlers IV: computer players are called \"computer\" in a match, too, as in the menus.": "The Settlers IV : les joueurs ordinateur s’appellent « ordinateur » aussi pendant la partie, comme dans les menus."
+ "Settlers IV: computer players are called \"computer\" in a match, too, as in the menus.": "The Settlers IV : les joueurs ordinateur s’appellent « ordinateur » aussi pendant la partie, comme dans les menus.",
+ "Savegames and replays show the picture of their map also where the map has another name in the lists.": "Les sauvegardes et les rediffusions montrent l’image de leur carte même si la carte porte un autre nom dans les listes."
 }

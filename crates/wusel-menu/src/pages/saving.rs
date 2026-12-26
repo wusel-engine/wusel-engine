@@ -115,11 +115,12 @@ impl Menu {
         let v = self.world.saving.clone().unwrap_or_default();
         let ours = |s: &&Save| !s.elsewhere && s.network == v.network && (v.games.is_empty() || s.games.iter().any(|g| v.games.contains(g)));
         let mut all: Vec<&Save> = self.world.saves.iter().filter(ours).collect();
-        // (the match may know its map by the name in its file, which the lists show in our language)
-        let known = |m: &&wusel_catalog::MapEntry| m.title.as_deref() == Some(v.map.as_str()) && (v.games.is_empty() || v.games.contains(&m.game));
+        // (the match may know its map by another name than the lists)
+        let title = wusel_catalog::plain(&v.map);
+        let known = |m: &&wusel_catalog::MapEntry| m.titles.contains(&title) && (v.games.is_empty() || v.games.contains(&m.game));
         let map = self.world.maps.iter().find(known).map_or_else(|| v.map.clone(), |m| m.name.show(self.world.language));
         // (they come sorted by when they were written)
-        all.sort_by_key(|s| (!s.unsaved, map.is_empty() || s.map != map));
+        all.sort_by_key(|s| (!s.unsaved, map.is_empty() || s.map != map && s.map != v.map));
         all
     }
 

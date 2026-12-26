@@ -2242,7 +2242,8 @@ fn saving_a_match() {
     d.wait(0.3);
     assert!(d.reads("Nothing found") && d.menu.shown().item("load".into()).is_none());
     // in a network nobody can load, and theirs are others
-    d.menu.world.saving = Some(Saving { network: true, ..sample::saving() });
+    d.menu.world.saving = Some(Saving { network: true, can_load: false, ..sample::saving() });
+    d.menu.refresh(&mut d.ui);
     typed(&mut d, "search", "saving", "");
     let shown = d.menu.shown();
     assert!(shown.item("overwrite".into()).is_some() && shown.item("load".into()).is_none());
