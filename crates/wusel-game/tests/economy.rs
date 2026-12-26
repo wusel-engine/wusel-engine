@@ -1549,12 +1549,13 @@ fn no_tool_for_a_house_that_is_gone() {
     let at = g.entities.get(who).unwrap().pos;
     let before = free_saws(&g);
     cmd(&mut g, Command::Demolish { id: mill });
+    // (somebody free may get other work at once, here as a digger)
+    let s = g.entities.settler(who).unwrap();
+    assert!(s.stype == wusel_game::ids::settler::CARRIER && !matches!(s.activity, Activity::Convert { then, .. } if then == mill), "{:?}", s.activity);
+    assert!(g.entities.get(who).unwrap().pos.dist(at) <= 1);
     assert_eq!(free_saws(&g), before + 1);
     (0..200).for_each(|_| g.step(&[]));
     assert_eq!(free_saws(&g), before + 1);
-    let s = g.entities.settler(who).unwrap();
-    assert!(s.is_idle() && s.stype == wusel_game::ids::settler::CARRIER, "{:?}", s.activity);
-    assert!(g.entities.get(who).unwrap().pos.dist(at) <= 5);
 }
 
 /// Builders who have hammered at a site step aside when it is pulled down, as when it is

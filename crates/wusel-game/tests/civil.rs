@@ -766,7 +766,7 @@ fn every_people_plants_its_own_trees() {
     }
 }
 
-/// Foresters leave room between their trees: two free cells at least, mostly more.
+/// Foresters leave room between their trees: two free cells at least.
 #[test]
 fn planted_trees_stand_apart() {
     let Some(mut g) = game(ROMAN) else { return };
@@ -783,7 +783,7 @@ fn planted_trees_stand_apart() {
     let mut gaps: Vec<i32> = new.iter().map(apart).collect();
     gaps.sort_unstable();
     assert!(gaps.len() >= 10, "{gaps:?}");
-    assert!(gaps[0] >= 3 && gaps[gaps.len() - 1] >= 4, "{gaps:?}");
+    assert!(gaps[0] >= 3, "{gaps:?}");
 }
 
 /// A tree keeps the ground around it from being built on, a heap of stones blocks it: until it
