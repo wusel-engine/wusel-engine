@@ -284,7 +284,7 @@ fn grant(place: &mut Place, a: Around, wish: &Wish) -> bool {
             place.guide.view = (far > 1.0).then_some(Travel { from, to, begun: clock });
         }
         Wish::Point(p) => {
-            let camera = place.eye.camera(place.k);
+            let camera = place.camera();
             let to = crate::overlay::screen(place, &camera, a.land.place(p.x.into(), p.y.into()));
             point(place, to, clock);
         }

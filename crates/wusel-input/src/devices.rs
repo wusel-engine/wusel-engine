@@ -505,7 +505,7 @@ impl Devices {
                 }
                 self.emit(i, kind);
             }
-            EventKind::Motion { .. } | EventKind::Wheel { .. } | EventKind::Text(_) => self.emit(i, kind),
+            EventKind::Motion { .. } | EventKind::Wheel { .. } | EventKind::Text(_) | EventKind::Entry(_) => self.emit(i, kind),
             EventKind::Connected | EventKind::Disconnected => {}
         }
     }

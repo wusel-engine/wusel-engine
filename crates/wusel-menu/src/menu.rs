@@ -101,6 +101,8 @@ pub trait Insert {
 pub(crate) const EXPERIMENTS: &str = "experiments";
 /// The one at the end of a list of tribes: those of the other games, too.
 pub(crate) const FOREIGN: &str = "foreign";
+/// The question that tells what is new: its text has headings.
+pub(crate) const TOLD: &str = "told";
 
 /// The id of a button that opens a slot as a sheet over the page, for skins
 /// that have no room for it. `*`: everything but `list`, `main`, `people`,
@@ -130,6 +132,8 @@ pub struct Question {
     /// Something is typed: what is there, what stands in the empty field, how
     /// many letters.
     pub input: Option<(String, String, usize)>,
+    /// It is no word: a phone's keyboard suggests and corrects nothing.
+    pub code: bool,
     /// The first is where the focus begins: the harmless one. "Back" gives it.
     pub answers: Vec<String>,
 }
@@ -627,7 +631,7 @@ impl Menu {
                     return None;
                 }
                 let title = if slot == "support" { self.t("support").into() } else { all.title };
-                Page { parts, opens: all.opens, ..Page::new("behind", "behind", &title) }
+                Page { parts, opens: all.opens, codes: all.codes, ..Page::new("behind", "behind", &title) }
             }
         };
         p.id = s.id;
@@ -668,10 +672,15 @@ impl Menu {
     }
 
     fn message(&self, q: &Question) -> Page {
-        let story = Body::Story { title: q.title.as_str().into(), text: words::plain(&q.text).into(), pic: None };
+        // (the notes of a version come with their headings)
+        let text = if q.id == TOLD { q.text.clone() } else { words::plain(&q.text) };
+        let story = Body::Story { title: q.title.as_str().into(), text: text.into(), pic: None };
         let mut p = Page::new("message", "message", &q.title).with("story", story);
         if let Some((text, hint, _)) = &q.input {
             p = p.with("text", Body::Search { id: self.id("text"), text: text.as_str().into(), hint: hint.as_str().into() });
+            if q.code {
+                p = p.code(self.id("text"));
+            }
         }
         let last = q.answers.len().saturating_sub(1);
         let answer = |(n, a): (usize, &String)| Item {

@@ -78,6 +78,15 @@ impl Event {
 }
 
 impl Doing {
+    /// Everything but fights.
+    pub fn is_work(self) -> bool {
+        use Settler as S;
+        let Self::Settler(settler, _) = self else { return true };
+        let swords = matches!(settler, S::SwordsmanL1 | S::SwordsmanL2 | S::SwordsmanL3);
+        let bows = matches!(settler, S::BowmanL1 | S::BowmanL2 | S::BowmanL3);
+        !(swords || bows || matches!(settler, S::PikemanL1 | S::PikemanL2 | S::PikemanL3))
+    }
+
     /// The sound of an action, and the part of the action (0 to 1) after which it begins.
     pub fn sound(self) -> Option<(f32, Sound)> {
         use Settler as S;

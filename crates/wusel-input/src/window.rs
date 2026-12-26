@@ -103,9 +103,7 @@ impl Devices {
                 }
             }
             WindowEvent::Ime(Ime::Commit(t)) => {
-                if let Some(t) = typed(t) {
-                    self.window(KEYBOARD, t);
-                }
+                crate::entry::pieces(t).into_iter().for_each(|p| self.window(KEYBOARD, p));
             }
             WindowEvent::CursorMoved { position, .. } => {
                 let (x, y) = (position.x as f32, position.y as f32);

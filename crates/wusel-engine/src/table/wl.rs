@@ -103,7 +103,7 @@ impl Screen {
         self.levels_in = 1.0;
         let Some(speaker) = &mut self.speaker else { return };
         let now = crate::settings::get().audio(Default::default());
-        let levels = Levels { master: now.master, effects: now.fx, music: now.music, ..Default::default() };
+        let levels = Levels { master: now.master, effects: now.fx, music: now.music, work: now.work, ..Default::default() };
         if speaker.settings() != levels {
             speaker.set_settings(levels);
         }
@@ -398,6 +398,10 @@ impl Table for Screen {
         self.table.is_typing()
     }
 
+    fn entry(&self) -> Option<wusel_input::entry::Field> {
+        self.table.entry()
+    }
+
     /// Which messages the people at this screen have read, by player.
     fn memory(&mut self) -> Vec<(u8, String)> {
         let mut players: Vec<u8> = self.people.iter().filter_map(|s| s.player).collect();
@@ -454,6 +458,7 @@ fn guises() -> Vec<(String, Guise)> {
 /// What the active preset says about the picture and the interface.
 fn options() -> wl::Options {
     wl::Options {
+        panel_size: crate::panel_size::percent() as f32 / 100.0,
         // (the original zooms freely, but not as far out)
         zoom: if on("free_zoom") { (0.125, 4.0) } else { (0.25, 4.0) },
         free_zoom: on("free_zoom"),

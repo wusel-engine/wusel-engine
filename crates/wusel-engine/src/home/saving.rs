@@ -37,6 +37,16 @@ fn told(r: &Running) -> Option<(&Session, String, u64)> {
     }
 }
 
+/// Whoever looks at what was leaves the match as it is now.
+fn look_at_now(r: &mut Running) {
+    if let Some(t) = r.table.as_mut() {
+        t.session.leave_past();
+    }
+    if let Some(sc) = r.scene.as_mut() {
+        sc.session.leave_past();
+    }
+}
+
 /// So many seconds of the match nobody has saved, if they are worth a word.
 fn lost(m: &Match, saved: u64) -> Option<u64> {
     Some(m.seconds().saturating_sub(saved)).filter(|s| *s > savegame::SHORT)
@@ -69,7 +79,7 @@ pub(super) fn of_match(r: &Running) -> Option<Saving> {
 
 pub(super) fn of(session: &Session, map: String, saved: u64) -> Saving {
     let m = session.running();
-    let lost = lost(m, saved).filter(|_| is_kept(session));
+    let lost = lost(session.live(), saved).filter(|_| is_kept(session));
     let words = with_loss(in_words(lost, saved), saved);
     // (what somebody watches can become a savegame, too)
     let can_save = !session.is_multiplayer() || session.roster().is_some();
@@ -97,8 +107,9 @@ pub(super) fn save(r: &mut Running, name: &str) -> bool {
     told(r).is_some_and(|(s, _, saved)| s.running().seconds() == saved)
 }
 
-/// The same under the name the page suggests.
+/// The same under the name the page suggests, before somebody leaves.
 pub(crate) fn save_now(r: &mut Running) -> bool {
+    look_at_now(r);
     let name = told(r).map(|t| savegame::suggest(&t.1)).unwrap_or_default();
     save(r, &name)
 }
@@ -122,7 +133,7 @@ pub(crate) fn question(session: &Session, saved: u64) -> Question {
     if !is_kept(session) {
         return Question::default();
     }
-    let lost = lost(session.running(), saved);
+    let lost = lost(session.live(), saved);
     // (one in a network goes on without them: whoever wants to keep it saves it before)
     Question { note: in_words(lost, saved), save: lost.is_some() && !session.is_multiplayer() }
 }
@@ -189,6 +200,7 @@ pub(crate) fn keep(r: &mut Running) {
     if !asks() || after::has_ended(r) {
         return;
     }
+    look_at_now(r);
     let Some((session, _, saved)) = told(r) else { return };
     let m = session.running();
     if !is_kept(session) || session.is_multiplayer() || lost(m, saved).is_none() {

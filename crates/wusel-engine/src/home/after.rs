@@ -93,9 +93,15 @@ pub(super) fn look(r: &mut Running) {
     // (a match that has just begun may look like a lost one until everybody has a house)
     let open = since >= Duration::from_secs(1) && now.is_some_and(|won| may_open(r, won));
     open_land(r, open || sees_by_cheat(r));
-    if since >= MOMENT && !r.after.asked && is_wanted() {
+    // (whoever has the bar of the time open may want to go back from here)
+    if since >= MOMENT && !r.after.asked && is_wanted() && !is_turning(r) {
         ask(r);
     }
+}
+
+fn is_turning(r: &Running) -> bool {
+    let session = r.table.as_ref().map(|t| &t.session).or(r.scene.as_ref().map(|s| &s.session));
+    session.is_some_and(|s| s.is_turning())
 }
 
 fn may_open(r: &Running, won: bool) -> bool {

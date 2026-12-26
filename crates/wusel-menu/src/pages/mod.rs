@@ -56,6 +56,8 @@ pub struct Pages {
     pub leaving: bool,
     /// Machines whose people are not shown one by one.
     pub folded: std::collections::BTreeSet<u32>,
+    /// This is the first time that the program runs.
+    pub newcomer: bool,
     /// The start page of an original game shows what one can play alone.
     pub single: bool,
     pub campaigns: List,

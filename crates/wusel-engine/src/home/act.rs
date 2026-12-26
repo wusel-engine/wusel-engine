@@ -663,7 +663,7 @@ impl Home {
         match key {
             "language" => self.speak(),
             "fullscreen" => self.acts.push(Act::Display),
-            "fx_volume" | "music_volume" | "own_music" => {
+            "fx_volume" | "music_volume" | "work_volume" | "own_music" => {
                 if let Some(n) = &mut self.noise {
                     n.set_levels();
                 }

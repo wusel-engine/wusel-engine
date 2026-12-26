@@ -83,12 +83,17 @@ fn the_news_of_all_versions() {
     assert!(d.reads("0.2.41 · new") && !d.reads("0.2.9 · new"));
     let shown = d.menu.shown();
     let list = shown.parts.iter().find_map(|p| if let ("list", wusel_ui::page::Body::Items(l)) = (p.slot, &p.body) { Some(l.clone()) } else { None }).unwrap();
-    assert!(list.items.iter().all(|i| i.sign.is_none()) && list.items[1..].iter().all(|i| &*i.note == "24.12.2026"));
+    assert!(list.items.iter().all(|i| i.sign.is_none()) && list.items[1..list.items.len() - 1].iter().all(|i| &*i.note == "24.12.2026"));
+    // what is told is divided by the games: a line does not have to name its own any more
+    assert!(d.reads("• The rings of a fisher go on over water.") && !d.reads("The Settlers IV: the rings"));
     let dots = |d: &Desk| d.ui.texts().iter().filter(|t| t.text.contains('•')).map(|t| t.text.matches('•').count()).max();
     assert!(d.ui.texts().iter().all(|t| !t.text.contains("• •")), "one dot before a point");
     assert!(dots(&d).is_some());
     d.click("news:0.2.9");
     assert!(d.reads("Version 0.2.9") && d.reads("Small fixes and improvements."));
+    // at the end of the list stands what the program is
+    d.click("news:about");
+    assert!(d.reads("New here?") && d.reads("The help shows every building and good"));
     d.menu.world.update = Update::None;
     d.menu.refresh(&mut d.ui);
     d.wait(0.3);
@@ -1442,7 +1447,9 @@ fn egyptians_with_the_economy_of_the_trojans() {
     d.wait(0.6);
     d.click("foreign");
     d.wait(0.4);
-    assert!(d.at("foreign").is_none() && d.ui.is_open("choose"));
+    // the list stays open, is longer now, and nothing of the match is lost
+    assert!(d.at("foreign").is_none() && d.ui.is_open(id("choose").at(0)));
+    assert!(d.menu.page() == "free" && d.menu.world.setup.as_ref().is_some_and(|s| s.person(0, 0).and_then(|p| p.place) == Some(own)));
     assert_eq!(d.asked(|o| matches!(o, Out::Set { key, value: 1 } if key == "guests")), 1);
     d.key(Key::Escape);
     d.wait(0.4);
@@ -1639,7 +1646,7 @@ fn the_first_start_asks_whose_interface() {
     assert!(page.part("act").is_none() && !games.items.iter().any(|i| i.id == id("quit")), "a tap on a game goes on");
     // (with a controller one press is enough: the first that is here)
     assert!(games.items[3].first && games.chosen.is_none());
-    for (n, manner, preset, own) in [(0, "manner-old", "own-", true), (2, "manner-game", "own-", true), (2, "manner-new", "recommended", false)] {
+    for (n, manner, preset, own) in [(0, "manner-old", "own-", true), (2, "manner-game", "changed-", true), (2, "manner-new", "recommended", false)] {
         let mut d = started();
         assert_eq!(chosen(&d), Some(id("manner-new")));
         d.click("manner-old");
@@ -1653,8 +1660,8 @@ fn the_first_start_asks_whose_interface() {
         assert_eq!((p.base, w.campaign_preset), (n, n), "{manner}");
         let value = |key: &str| p.value(w.options.iter().find(|o| o.key == key).unwrap());
         assert_eq!((value("touch_buttons"), value("repeat")), (1, i32::from(n != 0)), "{manner}");
-        // (the menu of the game is all that differs from what is recommended)
-        assert_eq!(value("menu"), i32::from(manner == "manner-new" || n == 0), "{manner}");
+        // (the old game has its own menu, too; otherwise that is all that differs from what is recommended)
+        assert_eq!(value("menu"), i32::from(manner == "manner-new"), "{manner}");
         // (few entries are easier for a beginner, in whosever menu)
         assert_eq!(value("menus_tidy"), 1);
         // (whoever is content with what there is keeps it)
@@ -1706,7 +1713,7 @@ fn the_menu_of_an_original_game() {
         _ => Vec::new(),
     };
     // as little as possible, and nothing is further away than two steps
-    let all = ["Tutorial", "Single player", "Multiplayer", "Continue", "Load", "Help", "Options", "Editor", "Quit"];
+    let all = ["Tutorial", "Single player", "Multiplayer", "Continue", "Load", "Help", "Options", "Editor", "Report", "Quit"];
     assert_eq!(names(&d, "main"), all);
     d.click("single");
     let alone = ["Campaigns", "Maps", "Random map", "Who plays here?", "Achievements", "Computer players", "Back"];

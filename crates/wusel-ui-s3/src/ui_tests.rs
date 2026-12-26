@@ -737,6 +737,23 @@ fn panel_sizes() {
     assert_eq!(best(2560, 1440), (Size::Small, 3));
     assert_eq!(best(3840, 2160), (Size::Small, 4));
     assert_eq!(Ui::best_panel(1920, 1080, Some(1), None), (Size::Large, 1));
+    // The option makes it smaller; the best one fills the height, so there is nothing larger.
+    let (_, mut ui) = plain("resources");
+    for (percent, w, h, is) in [
+        (100, 1920, 1080, (Size::Small, 2)),
+        (75, 1920, 1080, (Size::Large, 1)),
+        (75, 3840, 2160, (Size::Small, 3)),
+        (75, 640, 480, (Size::Small, 1)),
+        (200, 1920, 1080, (Size::Small, 2)),
+    ] {
+        ui.percent = percent;
+        ui.resize(w, h, Seat::Desk, None);
+        assert_eq!((ui.panel, ui.scale), is, "{percent} % in {w}x{h}");
+        let smaller = (ui.scale, ui.usual_scale());
+        ui.percent = 100;
+        ui.resize(w, h, Seat::Desk, None);
+        assert_eq!((ui.usual_scale(), ui.scale), (smaller.1, smaller.1), "{percent} % in {w}x{h}: {smaller:?}");
+    }
     // The keys of the original choose one.
     let (mut demo, mut ui) = plain("resources");
     ui.resize(1920, 1080, Seat::Desk, None);
