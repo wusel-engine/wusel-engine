@@ -94,6 +94,18 @@ pub fn there() -> Option<&'static HdFolder> {
     place().there(installs)
 }
 
+/// One of their pointers for the mouse. For a while copies of the pack were made without them:
+/// then those of where it is from, or of any other one that is here.
+pub fn pointer(name: &str) -> Option<wusel_formats::exe::Cursor> {
+    let used = folder()?;
+    used.pointer(name).or_else(|| {
+        let handed = place().handed.clone();
+        let origin = wusel_files::carry::origin(&used.root).map(|o| o.from);
+        let others = origin.into_iter().chain(handed).filter_map(|f| HdFolder::at(&f));
+        others.chain(installs().iter().filter_map(|f| HdFolder::find(f))).find_map(|f| f.pointer(name))
+    })
+}
+
 /// Folders of the player with HD graphics, and whether any are to be seen; a
 /// match that runs keeps its own.
 pub fn use_folders(handed: Vec<PathBuf>, on: bool) {

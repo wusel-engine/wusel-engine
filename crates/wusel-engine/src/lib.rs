@@ -1005,6 +1005,7 @@ pub struct Running {
     pub(crate) begun: Vec<hands::Begun>,
     /// What the player has bound to what.
     pub(crate) known: hands::Known,
+    pub(crate) report_keys: home::reporting::Keys,
     /// The part of a wheel's step that is left over.
     pub(crate) turned: f32,
     pub(crate) debug: debug_view::DebugView,
@@ -1255,6 +1256,7 @@ impl App {
             alt: false,
             begun: Vec::new(),
             known: Default::default(),
+            report_keys: Default::default(),
             turned: 0.0,
             debug: Default::default(),
             cursors: Default::default(),
@@ -1955,6 +1957,10 @@ impl ApplicationHandler for App {
                 WindowEvent::Occluded(o) => r.unseen = *o,
                 _ => {}
             }
+        }
+        if !self.from_pad && !self.in_view && !self.of_finger && home::reporting::heard(r, &event) {
+            r.window.request_redraw();
+            return;
         }
         if (r.table.is_some() || r.scene.is_some()) && !home::over::is_open(r)
             && let Some(press) = r.debug.event(&event)

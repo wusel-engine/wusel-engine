@@ -424,6 +424,10 @@ impl Menu {
         if can.editor && g != GameId::S1 {
             main.push(self.small("editor", "editor-short", Some(Sign::Brush)));
         }
+        // (after a crash the news say so, larger)
+        if !w.report.crashed {
+            main.push(Item { help: self.t("report-help").into(), ..self.small("report", "report-open", Some(Sign::Flag)) });
+        }
         if can.quit {
             main.push(Item { rank: Rank::Normal, ..self.small("quit", "quit", Some(Sign::Cross)) });
         }
@@ -449,7 +453,6 @@ impl Menu {
             support.push(self.small("intro", "intro", None));
         }
         support.push(self.small("news", "news", None));
-        support.push(self.small("report", "report", None));
         support.push(self.small("credits", "credits", None));
         let support = support.into_iter().map(|i| Item { rank: Rank::Small, ..i }).collect();
         p.with("support", self.small_items("start-support", support)).with("help", Body::Explain(2)).hint(Action::Confirm, &self.t("hint-choose"))
