@@ -459,6 +459,13 @@
  "Savegames and replays show the picture of their map also where the map has another name in the lists.": "即使地图在列表中使用别的名称，存档和录像也会显示其地图的图片。",
  "Touch screens: in network matches of The Settlers I and II and of Widelands, a button at the upper right opens the chat, so that you can write to the others without a keyboard. The Settlers III and IV have a button of their own for that.": "触摸屏：在《工人物语 I》、《工人物语 II》和 Widelands 的联机对局中，右上角的按钮可以打开聊天，不用键盘也能给其他人发消息。《工人物语 III》和《工人物语 IV》有自己的聊天按钮。",
  "The Settlers IV: you can give a savegame a name of your own. A click or tap on the name on the save page did nothing, and neither did the keys.": "《工人物语 IV》：可以给存档起自己的名字了。以前在保存页面上点击或轻触名称没有反应，按键也没有反应。",
+ "Campaigns: every mission has its briefing: the land with a sign where each people begins and a pin for your own place, what to do and what happened so far, tips if you ask for them, and how you want to play it.": "战役：每个任务都有任务简报：地图上标出每个种族的起点，并用图钉标出你自己的位置；还有任务目标、前情、按需显示的提示，以及你想用的玩法。",
+ "Settlers IV: the briefings are read aloud in the menu, as in the original; whoever stops the reading is not read to by itself again.": "工人物语4：任务简报会像原版一样在菜单里朗读；一旦停止朗读，之后就不会再自动开始。",
+ "The emblems of the campaigns and the pictures of maps to choose from are seen whole.": "战役徽章和可选地图的图片现在能完整显示。",
+ "HD graphics also in Settlers I, II and III and in Widelands, wherever they are shown in the look of The Settlers IV, and in mixed matches": "工人物语1至3和 Widelands 以工人物语4的外观显示时，以及在混合对局中，也有高清图像",
+ "In the look of The Settlers IV, the houses we drew ourselves have the same colours with and without HD graphics, and the roofs of the Romans' ones are as red as the game's": "以工人物语4的外观显示时，我们自己绘制的房屋无论有无高清图像颜色都一致，罗马人房屋的屋顶也和游戏原有的一样红",
+ "Settlers II in the look of The Settlers IV: the wine growers' fields are vines of The Settlers IV, too": "工人物语2以工人物语4的外观显示时，葡萄种植者的田地里现在也是工人物语4的葡萄藤",
+ "HD graphics: all houses we drew ourselves in the look of The Settlers IV are now sharp, too: also headquarters, storehouse, laboratory, gem mine, guardhouse and catapult of all four peoples": "高清图像：我们以工人物语4的外观绘制的所有房屋现在也都清晰了，包括四个民族的总部、仓库、实验室、宝石矿、警卫室和投石机",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "引擎内部的小修复和改进，这次没有新内容可看。",
  "Small fixes and improvements.": "小修复和改进。",
  "0.4.357": [
