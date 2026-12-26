@@ -49,6 +49,14 @@ pub fn here() -> u32 {
     })
 }
 
+/// What programs could still get on this machine now, in MB. `None`: the system does not tell.
+/// `WUSEL_MEMORY_FREE` (MB) says it for tests.
+pub fn free() -> Option<u32> {
+    static GIVEN: OnceLock<Option<u32>> = OnceLock::new();
+    let given = *GIVEN.get_or_init(|| std::env::var("WUSEL_MEMORY_FREE").ok().and_then(|s| s.trim().parse().ok()));
+    given.or_else(|| u32::try_from(system::free()? >> 20).ok())
+}
+
 /// Whether this machine can bear a match on such land.
 pub fn check(game: Game, points: u64, players: u64) -> Result<()> {
     match (of_match(game, points, players), here()) {
@@ -88,9 +96,18 @@ mod system {
     /// All of the machine, or what the group of programs is allowed that this one belongs to
     /// (servers in containers).
     pub fn bytes() -> Option<u64> {
-        let info = std::fs::read_to_string("/proc/meminfo").ok()?;
-        let all = info.lines().find_map(|l| l.strip_prefix("MemTotal:")?.split_whitespace().next()?.parse::<u64>().ok())? * 1024;
+        let all = said("MemTotal:")?;
         Some(of_group().map_or(all, |g| g.min(all)))
+    }
+
+    /// With what the system keeps only until somebody needs the room.
+    pub fn free() -> Option<u64> {
+        said("MemAvailable:")
+    }
+
+    fn said(name: &str) -> Option<u64> {
+        let info = std::fs::read_to_string("/proc/meminfo").ok()?;
+        Some(info.lines().find_map(|l| l.strip_prefix(name)?.split_whitespace().next()?.parse::<u64>().ok())? * 1024)
     }
 
     fn of_group() -> Option<u64> {
@@ -124,11 +141,19 @@ mod system {
         fn GlobalMemoryStatusEx(status: *mut Status) -> i32;
     }
 
-    pub fn bytes() -> Option<u64> {
+    fn sizes() -> Option<[u64; 7]> {
         let mut s = Status { length: size_of::<Status>() as u32, load: 0, sizes: [0; 7] };
         // SAFETY: the structure is as the system knows it, and says how long it is.
         let done = unsafe { GlobalMemoryStatusEx(&mut s) };
-        (done != 0).then_some(s.sizes[0])
+        (done != 0).then_some(s.sizes)
+    }
+
+    pub fn bytes() -> Option<u64> {
+        Some(sizes()?[0])
+    }
+
+    pub fn free() -> Option<u64> {
+        Some(sizes()?[1])
     }
 }
 
@@ -138,11 +163,19 @@ mod system {
         let out = std::process::Command::new("/usr/sbin/sysctl").args(["-n", "hw.memsize"]).output().ok()?;
         String::from_utf8(out.stdout).ok()?.trim().parse().ok()
     }
+
+    pub fn free() -> Option<u64> {
+        None
+    }
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos", windows)))]
 mod system {
     pub fn bytes() -> Option<u64> {
+        None
+    }
+
+    pub fn free() -> Option<u64> {
         None
     }
 }
@@ -167,5 +200,7 @@ mod tests {
     fn the_machine_tells_what_it_has() {
         // (all systems the tests run on do)
         assert!(here() > 200, "{} MB", here());
+        #[cfg(target_os = "linux")]
+        assert!(free().is_some());
     }
 }

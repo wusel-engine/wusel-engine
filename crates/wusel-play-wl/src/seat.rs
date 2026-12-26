@@ -198,6 +198,8 @@ pub struct Place {
     pub touch: bool,
     /// Buttons for their fingers over the land, in pixels of the window.
     pub fingers: Vec<wusel_players::fingers::Button>,
+    /// So wide is a button for them, in pixels of the window; 0: nobody uses any here.
+    pub finger: f32,
     /// Has a keyboard but no mouse.
     pub alone: bool,
     /// Their controller is gone.
@@ -223,6 +225,8 @@ pub struct Place {
     chosen: Option<Pt>,
     /// The place somebody has shown last, until they went there.
     pub signal: Option<Pt>,
+    /// They draw on the land for the others.
+    draws: bool,
     /// The building that was placed last.
     placed: Option<BuildingId>,
 }
@@ -283,6 +287,7 @@ impl Place {
             hints: Hints::None,
             touch: false,
             fingers: Vec::new(),
+            finger: 0.0,
             alone: false,
             lost: false,
             waiting: number > 0,
@@ -298,17 +303,23 @@ impl Place {
             first: None,
             chosen: None,
             signal: None,
+            draws: false,
             placed: None,
         }
     }
 
     pub fn place(&mut self, options: &Options, area: Area, views: usize) {
         self.area = area;
+        let fitting = |rows: f32| {
+            let fits = (area.h as f32 / rows).min(area.w as f32 / (rows * 1.4));
+            options.ui_scale.unwrap_or_else(|| (fits * 4.0).round() / 4.0).clamp(0.5, 4.0)
+        };
         // (a view shared with others is looked at from afar)
-        let rows = if views > 1 { 620.0 } else { 900.0 };
-        let fits = (area.h as f32 / rows).min(area.w as f32 / (rows * 1.4));
-        self.near = options.ui_scale.unwrap_or_else(|| (fits * 4.0).round() / 4.0).clamp(0.5, 4.0);
-        self.k = sized(self.near, options.panel_size, area.size());
+        const FAR: f32 = 620.0;
+        self.near = fitting(if views > 1 { FAR } else { 900.0 });
+        // fingers need more room than a pointer; the land stays as large as it is
+        let usual = if self.touch { fitting(FAR) } else { self.near };
+        self.k = sized(usual, options.panel_size, area.size());
         if !area.contains(self.pointer.0, self.pointer.1) {
             self.pointer = (area.x as f32 + area.w as f32 / 2.0, area.y as f32 + area.h as f32 / 2.0);
         }
@@ -1301,8 +1312,22 @@ impl Place {
                 self.wheel(a, input, if more { 1.0 } else { -1.0 }, list);
             }
             Do::Chat | Do::TeamChat if down && a.mode.chat => self.write(input.action == Do::TeamChat),
+            Do::Draw if down => self.draws = true,
+            Do::Draw if up => {
+                self.draw_on(a);
+                self.draws = false;
+                self.out.push(Out::Drawn { seat: self.number });
+            }
             action if down => self.key(a, action),
             _ => {}
+        }
+    }
+
+    /// For every picture: what somebody draws goes on to where the pointer is.
+    pub fn draw_on(&mut self, a: Around) {
+        if self.draws && self.hit(self.local()).is_none() {
+            let at = self.node(a.land);
+            self.out.push(Out::Signal { seat: self.number, what: Do::Draw, at: (at.x, at.y) });
         }
     }
 

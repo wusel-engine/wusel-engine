@@ -9,6 +9,7 @@ use wusel_input::{
     mapper::{Act, Phase},
 };
 use wusel_ui::{
+    art::Slant,
     draw::{Cmd, List, Pic},
     geom::Rect,
     node::*,
@@ -207,4 +208,50 @@ fn a_page_has_the_match_in_a_frame() {
     assert!(ui.live_at().is_some());
     ui.set_live(None, 1.0);
     assert_eq!(seen(&mut ui, 3.5), [(instead, 255)]);
+}
+
+/// A map as Settlers III and IV lay it out: each row begins further to the left than the one above.
+fn slanted(w: u32, h: u32, wide: u32) -> Image {
+    let mut rgba = vec![0; (w * h * 4) as usize];
+    for y in 0..h {
+        let from = (w - wide) * (h - 1 - y) / (h - 1);
+        for x in from..from + wide {
+            rgba[((y * w + x) * 4) as usize..][..4].copy_from_slice(&[90, 140, 60, 255]);
+        }
+    }
+    Image { w, h, rgba }
+}
+
+#[test]
+fn a_frame_is_filled_with_land() {
+    let map = slanted(600, 225, 400);
+    // wide, square and narrow frames, and one in the shape of the picture
+    for (w, h) in [(700.0, 300.0), (300.0, 300.0), (200.0, 400.0), (400.0, 150.0)] {
+        let mut ui = shown(12.0, move || vec![press("first", picture("map", w, h))]);
+        ui.picture("map", 600.0, 225.0);
+        ui.land("map", &map);
+        ui.tick(9.0);
+        let list = ui.paint(9.0).list;
+        let (at, part) = list.cmds.iter().find_map(|c| if let Cmd::Picture { pic, at, part, .. } = c { (*pic == id("map")).then_some((*at, *part)) } else { None }).unwrap();
+        // never drawn out of shape
+        let shape = (part.w * 600.0) / (part.h * 225.0);
+        assert!((shape / (at.w / at.h) - 1.0).abs() < 0.02, "{w} x {h}: {part:?} in {at:?}");
+        if (w, h) == (400.0, 150.0) {
+            assert_eq!(part, Rect::new(0.0, 0.0, 1.0, 1.0), "the whole map");
+            continue;
+        }
+        for (x, y) in [(part.x, part.y), (part.right(), part.y), (part.x, part.bottom()), (part.right(), part.bottom())] {
+            let (x, y) = ((x * 600.0) as usize, (y * 225.0) as usize);
+            assert_eq!(map.rgba[(y * 600 + x) * 4 + 3], 255, "{w} x {h}: an empty corner at {x}, {y}");
+        }
+        assert!(part.h > 0.4, "{w} x {h}: more than needed is cut, {part:?}");
+    }
+    // a map without empty corners and anything else that is not a land stay as they are
+    assert_eq!(Slant::of(&Image { w: 200, h: 100, rgba: vec![255; 80000] }), None);
+    let mut round = slanted(200, 200, 200);
+    for (n, p) in round.rgba.chunks_exact_mut(4).enumerate() {
+        let (x, y) = ((n % 200) as i32 - 100, (n / 200) as i32 - 100);
+        p[3] = if x * x + y * y < 9000 { 255 } else { 0 };
+    }
+    assert_eq!(Slant::of(&round), None);
 }

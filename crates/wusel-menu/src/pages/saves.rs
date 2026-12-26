@@ -213,7 +213,8 @@ impl Menu {
         if let Some(s) = self.seen_row(&items, l).and_then(|n| self.save_named(&n)) {
             // (those of Settlers IV made by 0.5.0 and older do not say how long)
             let time = if s.seconds > 0 { self.tw("played", &[("time", &clock(s.seconds))]) } else { String::new() };
-            let mut lines = vec![s.map.clone(), self.games_line(&s.games), s.when.clone(), time];
+            let rules = s.rules.as_ref().and_then(|c| self.rules_name(c)).map_or(String::new(), |n| format!("{}: {n}", self.t("rules-word")));
+            let mut lines = vec![s.map.clone(), self.games_line(&s.games), s.when.clone(), time, rules];
             for (on, key) in [(s.auto, "save-auto"), (s.network, "save-network"), (s.elsewhere, "save-elsewhere"), (s.cheated, "cheated")] {
                 if on {
                     lines.push(self.t(key));
@@ -395,7 +396,11 @@ impl Menu {
 
     /// Ask for another name.
     pub(crate) fn rename(&mut self, ui: &mut Ui, kind: &'static str, id: &str, now: &str) {
-        let most = if kind == "preset" { 32 } else { 60 };
+        let most = match kind {
+            "preset" => 32,
+            "start" => super::my_starts::NAME,
+            _ => 60,
+        };
         let q = Question { input: Some((now.into(), self.t("new-name"), most)), ..self.question("rename", "", &["cancel", "rename"]) };
         self.over(ui, None, Place::Center, Over::Ask(q, Then::Rename(kind, id.into())));
     }

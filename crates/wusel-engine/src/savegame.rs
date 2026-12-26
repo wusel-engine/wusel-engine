@@ -7,6 +7,8 @@ use wusel_game::rules::Rules;
 use std::path::Path;
 use wusel_match::{GameId, Match, Rulebook};
 use wusel_match::ai::Crew;
+use wusel_match::setup::RulesName;
+use wusel_options::balances;
 use std::sync::Arc;
 
 /// Files written up to 0.2.22: no format version; their layout is found
@@ -168,6 +170,23 @@ pub struct Head {
     pub again: bool,
     /// So many play, people and computers; 0: an earlier version did not say.
     pub players: u8,
+    /// What the rules of the match are called; nothing in those of older versions.
+    pub rules: Option<RulesName>,
+}
+
+/// The built-in preset whose rules a match has, or is most like. The savegame itself has the rules.
+fn rules_of(m: &Match) -> Option<RulesName> {
+    let (all, games) = (wusel_match::options::of(m), m.games());
+    if all.is_empty() {
+        return None;
+    }
+    let (base, others) = wusel_options::most_like(&all, games[0].into());
+    // (a balance that others made is a preset of its own)
+    let balance = games.iter().find_map(|g| balances::find(wusel_options::Game::from(*g).name(), *m.changes(*g).0.get(balances::KEY)?));
+    let balance = balance.filter(|_| base == wusel_options::RECOMMENDED);
+    let numbers = |g: &GameId| if balance.is_some() { balances::own_changes(m.changes(*g)) } else { m.changes(*g).0.len() };
+    let changed = others > 0 || games.iter().any(|g| numbers(g) > 0);
+    Some(RulesName { id: balance.map_or_else(|| wusel_options::BUILTIN[base].into(), |b| b.id()), name: String::new(), changed })
 }
 
 impl Head {
@@ -310,7 +329,7 @@ fn save_match(m: &Match, crew: &[u8], texture_set: u32, desk: &Desk) -> Result<V
     let (map, people) = (desk.map.clone(), desk.people.clone());
     let (mission, cheated) = (desk.mission.clone(), m.cheats().used());
     let players = playing(m);
-    let head = Head { game: Some(games[0]), map, seconds, with, texture_set, people, mission, again: desk.again, cheated, players };
+    let head = Head { game: Some(games[0]), map, seconds, with, texture_set, people, mission, again: desk.again, cheated, players, rules: rules_of(m) };
     let head = serde_json::to_vec(&head)?;
     out.extend_from_slice(&(head.len() as u32).to_le_bytes());
     out.extend_from_slice(&head);
@@ -481,7 +500,7 @@ fn save_s4(m: &Match, crew: &[u8], texture_set: u32, desk: &Desk) -> Result<Vec<
     let seconds = (m.tick() as u64 * m.tick_ms() as u64 / 1000) as u32;
     let (map, mission) = (desk.map.clone(), desk.mission.clone());
     let (cheated, players) = (m.cheats().used(), playing(m));
-    let head = Head { game: Some(GameId::S4), map, seconds, texture_set, mission, again: desk.again, cheated, players, ..Head::default() };
+    let head = Head { game: Some(GameId::S4), map, seconds, texture_set, mission, again: desk.again, cheated, players, rules: rules_of(m), ..Head::default() };
     let players = bincode::serialize(&(m.extras(), crew, serde_json::to_vec(&head)?, &desk.curves))?;
     out.extend_from_slice(&(players.len() as u32).to_le_bytes());
     out.extend_from_slice(&players);
@@ -915,7 +934,7 @@ mod tests {
         assert_eq!(back.game.scenery().landscape(), m.scenery().landscape());
         assert_eq!(back.people(), people);
         assert_eq!((back.game.state_hash(), &back.desk), (m.state_hash(), &desk));
-        let head = Head { game: Some(GameId::S2), map: "Test".into(), seconds: 10, people, mission: desk.mission, cheated: true, again: desk.again, players: playing(&m), ..Default::default() };
+        let head = Head { game: Some(GameId::S2), map: "Test".into(), seconds: 10, people, mission: desk.mission, cheated: true, again: desk.again, players: playing(&m), rules: rules_of(&m), ..Default::default() };
         let (found, _, start) = head_of(&data).unwrap();
         assert_eq!(found, head);
         assert!(head.players > 0);
@@ -928,6 +947,20 @@ mod tests {
         assert_eq!(found, Some(head));
         // cut short anywhere in the head: an error, no panic
         assert!((0..start).all(|n| head_of(&data[..n]).is_none()));
+
+        // lists say what the rules are called: the preset, or what they are most like
+        for (n, id) in [(wusel_options::VANILLA, "vanilla"), (wusel_options::RECOMMENDED, "recommended")] {
+            let mut rules = wusel_options::Preset::builtin(n).rules(&[wusel_options::Game::S2]);
+            for changed in [false, true] {
+                if changed {
+                    let fish = rules.iter_mut().find(|r| r.0 == "endless_fish").unwrap();
+                    fish.1 = 1 - fish.1;
+                }
+                setup.set_options(rules.clone());
+                let said = rules_of(&setup.begin(&map, None, &Rulebook::default(), 5).unwrap()).unwrap();
+                assert_eq!((said.id.as_str(), said.changed), (id, changed));
+            }
+        }
     }
 
     /// Wrong bytes or a missing end are noticed before anything is made of the state.

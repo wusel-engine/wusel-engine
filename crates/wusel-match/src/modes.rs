@@ -75,6 +75,13 @@ impl Mode {
         Some(Self::with_areas(Kind::Map, name, &s.source, areas))
     }
 
+    /// The script in a map of the editor as text for a file beside a map of the game itself.
+    pub fn text_beside(doc: &Document) -> Option<String> {
+        let script = doc.info().script.as_ref().filter(|s| s.is_own())?;
+        let areas = doc.info().places.iter().map(|p| (p.name.as_str(), Area { at: [p.x, p.y], radius: p.radius }));
+        Some(script::with_areas(&script.source, areas))
+    }
+
     /// The script that lies beside a map.
     pub fn of_map(file: &std::path::Path) -> Result<Mode, String> {
         let id = file.file_stem().unwrap_or_default().to_string_lossy();

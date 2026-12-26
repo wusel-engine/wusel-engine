@@ -18,7 +18,7 @@
 //! and writes again, until the player gives that option another value.
 
 use crate::preset::{BUILTIN, Preset, RECOMMENDED, clean_description, clean_name};
-use crate::table::OLD_WORDS;
+use crate::table::{BECAME, OLD_WORDS};
 use crate::{Changes, Game, Kind, OPTIONS, Opt, Scope, Stat, find_in};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
@@ -99,6 +99,7 @@ pub(crate) enum Missing {
 /// the keys and words of today where others were written, and none of what `understand` forgives.
 /// What nobody here knows stays as it is.
 pub fn renew(values: &mut Map<String, Value>) {
+    join(values, None);
     for (key, v) in std::mem::take(values) {
         let Some(o) = find_in(OPTIONS, &key).filter(|o| o.in_presets()) else {
             values.insert(key, v);
@@ -117,6 +118,28 @@ pub fn renew(values: &mut Map<String, Value>) {
             values.insert(key, new);
         } else {
             values.entry(o.key).or_insert(new);
+        }
+    }
+}
+
+/// What was a switch of its own is a value of the choice it belongs to ([`BECAME`]). `base`: the preset
+/// this was made from, if what is missing is as in that one.
+fn join(values: &mut Map<String, Value>, base: Option<usize>) {
+    for (switch, choice, value) in BECAME {
+        let Some(on) = values.remove(*switch) else { continue };
+        let on = on.as_bool().unwrap_or_else(|| on.as_i64().is_some_and(|n| n != 0));
+        let Some(o) = find_in(OPTIONS, choice) else { continue };
+        // (what it was in the presets while the switch was there: that of Vanilla+ has it now)
+        let usual = |b: usize| Some(o.presets[b]).filter(|v| v != value).unwrap_or(0);
+        let now = match values.get(*choice) {
+            Some(v) => understand(o, v).map(|v| v.0),
+            None => Some(base.map_or(0, usual)),
+        };
+        match now {
+            Some(0) if on => _ = values.insert(choice.to_string(), write(o, *value)),
+            Some(v) => _ = values.insert(choice.to_string(), write(o, v)),
+            // (a word of a later version stays)
+            None => {}
         }
     }
 }
@@ -272,13 +295,18 @@ pub(crate) fn read(table: &'static [Opt], data: &Value, missing: Missing) -> Opt
         }
     }
 
-    for (key, v) in values.into_iter().flatten() {
+    let values = values.map(|all| {
+        let mut all = all.clone();
+        join(&mut all, (missing == Missing::AsBase).then_some(p.base));
+        all
+    });
+    for (key, v) in values.iter().flatten() {
         let Some(o) = find_in(table, key).filter(|o| o.in_presets()) else {
             report.unknown.push(key.clone());
             kept.values.insert(key.clone(), v.clone());
             continue;
         };
-        if o.key != key && values.is_some_and(|all| all.contains_key(o.key)) {
+        if o.key != key && values.as_ref().is_some_and(|all| all.contains_key(o.key)) {
             continue; // it is there with its present key too
         }
         let (value, exact) = match understand(o, v) {

@@ -1,7 +1,7 @@
 //! The table: complete, and what it promises holds for every option.
 
 use std::collections::BTreeSet;
-use wusel_options::{BUILTIN, CATEGORIES, Category, GENERAL, GROUPS, Game, Kind, MATCH, OPTIONS, Preset, Scope, TOGETHER, TOPICS, VANILLA, find, list, search, value_in};
+use wusel_options::{BECAME, BUILTIN, CATEGORIES, Category, GENERAL, GROUPS, Game, Kind, MATCH, OPTIONS, Preset, Scope, TOGETHER, TOPICS, VANILLA, find, list, renew_rules, search, value_in};
 
 #[test]
 fn keys_and_values() {
@@ -76,7 +76,6 @@ fn round_and_round() {
 #[test]
 fn shared_or_personal() {
     let rule = [
-        "transport_plus",
         "transport_order",
         "settler_limit",
         "big_selection",
@@ -232,10 +231,13 @@ fn shared_or_personal() {
         // the original shows it to anybody who sets it
         "work_area",
         "healer_area",
+        "many_houses",
+        "take_back",
         // the message about it leads there
         "attack_marks",
         // allies could tell each other in the chat
         "signals",
+        "map_drawing",
         "pointer",
         "own_pointer",
         "pointer_size",
@@ -291,12 +293,13 @@ fn shared_or_personal() {
 }
 
 /// Keys, words and values of the released versions. Never change or remove a key or a word here;
-/// what is new comes at the end. (What a built-in preset holds may change on purpose: files and
+/// what is new comes at the end. A switch that is a value of a choice now is named with that value,
+/// and its own key never comes back. (What a built-in preset holds may change on purpose: files and
 /// codes of presets carry all their values.)
 #[test]
 fn nothing_released_changes() {
     let released = "resizable_window 0 1 1|fullscreen_key 1 1 1|hd_graphics 0 2 2 off small full|hd_ground 0 0 1 off map lava snow\
-        |touch_buttons 0 1 1|replays 0 0 1|repeat_build 0 1 1 off shift always|map_search 0 1 1|transport_plus 0 1 1\
+        |touch_buttons 0 1 1|replays 0 0 1|repeat_build 0 1 1 off shift always|map_search 0 1 1|transport_order 0 2 1 original balanced plus\
         |settler_limit 0 3 3 original double quadruple none|big_selection 0 1 1|game_speed 0 1 1|split_screen 0 0 0|shared_tribes 0 0 1\
         |coop_campaign 0 0 1|frame_log 0 1 1 off auto on|hd_memory 0 0 0 auto 128 256 512 1024|debug_build_key 0 0 0";
     for line in released.split('|') {
@@ -308,6 +311,11 @@ fn nothing_released_changes() {
             Kind::Choice(own) => assert!(words.eq(own.iter().map(|w| w.0)), "{line}"),
             kind => assert_eq!((kind, words.next()), (Kind::Switch, None), "{line}"),
         }
+    }
+    assert!(BECAME.contains(&("transport_plus", "transport_order", 2)));
+    for (switch, choice, v) in BECAME {
+        let o = find(choice).unwrap();
+        assert!(find(switch).is_none() && matches!(o.kind, Kind::Choice(words) if words.get(*v as usize).is_some()), "{switch}");
     }
 }
 
@@ -419,10 +427,50 @@ fn search_and_filter() {
 fn rules_of_a_match() {
     let mine = Preset::builtin(2);
     let s4 = mine.rules(&[Game::S4]);
-    assert_eq!((value_in(&s4, "transport_plus"), value_in(&s4, "tool_ordering")), (1, 0));
+    assert_eq!((value_in(&s4, "transport_order"), value_in(&s4, "settler_limit")), (1, 3));
     assert!(s4.iter().all(|(k, _)| find(k).is_some_and(|o| o.scope == Scope::Rule && o.games.contains(&Game::S4))));
     let odd = [("settler_limit".to_owned(), 99), ("from_the_future".to_owned(), 3)];
     assert_eq!((value_in(&odd, "settler_limit"), value_in(&odd, "peaceful")), (3, 0));
+}
+
+/// Three choices for the transports of IV, two for III, in an order of their own; what III does not have
+/// is as in the original there.
+#[test]
+fn choices_of_one_game() {
+    let o = find("transport_order").unwrap();
+    assert_eq!([&[][..], &[Game::S4], &[Game::S3], &[Game::S3, Game::S4]].map(|g| o.row(g)), [vec![0, 2, 1], vec![0, 2, 1], vec![0, 1], vec![0, 2, 1]]);
+    assert_eq!([o.step(0, 1), o.step(2, 1), o.step(1, 1), o.step(0, -1)], [2, 1, 0, 1]);
+    assert_eq!([Game::S3, Game::S4].map(|g| o.in_games(2, &[g])), [0, 2]);
+    let plus = Preset::builtin(1);
+    assert_eq!([Game::S3, Game::S4].map(|g| value_in(&plus.rules(&[g]), o.key)), [0, 2]);
+    // as Vanilla+ in III, which knows no difference there
+    let mut p = Preset::own("Mine", 1);
+    p.set(o, 0);
+    assert_eq!([Game::S3, Game::S4].map(|g| p.has_rules_of(&plus, &[g])), [true, false]);
+    // every other choice: its values as they are
+    let other = find("settler_limit").unwrap();
+    assert_eq!((other.row(&[Game::S4]), other.only(2).len()), (vec![0, 1, 2, 3], 0));
+}
+
+/// The rules of a match that another release wrote: a switch and a choice beside it.
+#[test]
+fn rules_of_other_releases() {
+    // (order, plus) and what they were together
+    for (order, plus, now) in [(0, 0, 0), (0, 1, 2), (1, 0, 1), (1, 1, 1)] {
+        for turn in [false, true] {
+            let mut rules = vec![("transport_plus".to_owned(), plus), ("peaceful".to_owned(), 1), ("transport_order".to_owned(), order)];
+            if turn {
+                rules.reverse();
+            }
+            assert_eq!(value_in(&rules, "transport_order"), now, "{order} {plus}");
+            renew_rules(&mut rules);
+            assert_eq!((value_in(&rules, "transport_order"), value_in(&rules, "peaceful"), rules.len()), (now, 1, 2), "{order} {plus}");
+        }
+    }
+    // from the time before the choice
+    let mut old = vec![("transport_plus".to_owned(), 1)];
+    renew_rules(&mut old);
+    assert_eq!(old, [("transport_order".to_owned(), 2)]);
 }
 
 /// A choice of a people names it, and nothing else does.

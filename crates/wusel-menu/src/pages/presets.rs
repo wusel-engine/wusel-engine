@@ -55,8 +55,12 @@ struct Undo {
 
 /// The first few of many.
 pub(super) fn few(names: &[String]) -> String {
-    let more = names.len().saturating_sub(8);
-    let mut all = names.iter().take(8).cloned().collect::<Vec<_>>().join(", ");
+    first_of(names, 8, ", ")
+}
+
+pub(super) fn first_of(names: &[String], most: usize, between: &str) -> String {
+    let more = names.len().saturating_sub(most);
+    let mut all = names.iter().take(most).cloned().collect::<Vec<_>>().join(between);
     if more > 0 {
         all.push_str(&format!(" … (+{more})"));
     }
@@ -86,14 +90,21 @@ impl Menu {
     }
 
     pub(crate) fn use_preset(&mut self, n: usize) {
+        if self.switch_preset(n) {
+            self.settings_moved(true);
+        }
+    }
+
+    /// The same without a word to a match that has rules of its own.
+    fn switch_preset(&mut self, n: usize) -> bool {
         if self.world.preset_fixed.is_some() || n >= self.world.presets.len() {
-            return;
+            return false;
         }
         self.world.preset = n;
         self.world.presets[n].mark.used = now();
         self.out(Out::UsePreset(self.world.presets[n].id.clone()));
         self.keep_marks();
-        self.set_rules();
+        true
     }
 
     /// What people did with their presets has changed.
@@ -173,7 +184,8 @@ impl Menu {
         let n = self.world.presets.len() - 1;
         // nobody can use what is not saved yet
         self.save_preset(n);
-        self.use_preset(n);
+        self.switch_preset(n);
+        self.settings_moved(false);
         // (once is enough; the answers of the first page are no changes anybody thinks of keeping)
         if !self.world.first && self.at.presets.told.insert(built_in) {
             ui.notify(&self.tw("preset-now-own", &[("name", &self.t("preset-mine"))]), 4.0);
@@ -231,9 +243,7 @@ impl Menu {
             Some(Out::SavePreset(old)) => *old = p,
             _ => self.out(Out::SavePreset(p)),
         }
-        if n == self.world.preset {
-            self.set_rules();
-        }
+        self.settings_moved(false);
     }
 
     /// Whatever people want to keep gets a place of its own: the next change of a built-in preset
@@ -249,6 +259,7 @@ impl Menu {
         if n == self.world.preset {
             self.out(Out::UsePreset(id.clone()));
         }
+        self.at.free.rules.renamed(&old, &id);
         self.out(Out::DeletePreset { id: old.clone(), kept: None });
         self.keep_marks();
         let l = &mut self.at.presets;
@@ -302,8 +313,9 @@ impl Menu {
         if let Some((_, base)) = used.filter(|_| self.world.preset == usize::MAX) {
             // what it was made from
             self.world.preset = 0;
-            self.use_preset(self.preset_at(&base).unwrap_or(0));
+            self.switch_preset(self.preset_at(&base).unwrap_or(0));
         }
+        self.settings_moved(false);
         self.keep_marks();
         kept
     }
