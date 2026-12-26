@@ -28,6 +28,8 @@ const CURVES: usize = 8;
 const TABS: f32 = 84.0;
 /// … and of curves that can be read.
 const LOWEST: f32 = 290.0;
+/// Tabs and the button of a crowd have room beside each other from about this width on.
+const TURNS: f32 = 760.0;
 /// Where the table and the curves have room beside each other: so wide and so high.
 const BESIDE: (f32, f32) = (1150.0, 390.0);
 /// Least height of a line of the table, in units …
@@ -137,10 +139,16 @@ impl Board {
         let tabs = |k: &Pick| node::tabs(k.id, &k.names.iter().map(|n| &**n).collect::<Vec<_>>(), k.at);
         let whole = 46.0 + self.entries.len() as f32 * LINE.max(room.finger + 10.0);
         let below = whole + TABS + LOWEST <= room.h;
+        // what is left for the curves, for so much with the tabs: these are as high as a finger needs, and in a
+        // narrow place the button of a crowd stands below them
+        let free = |wide: f32, high: f32| {
+            let button = if self.crowd.is_some() && wide < TURNS { room.finger.max(56.0) + 12.0 } else { 0.0 };
+            (wide, high - TABS.max(room.finger + 28.0) - button)
+        };
         let beside = !below && room.w >= BESIDE.0 && room.h >= BESIDE.1;
         if !beside && !below && room.h < 260.0 + TABS + LOWEST {
             // (with very large letters there is hardly more than two lines)
-            let one = if self.table { self.table() } else { c.arrange(self.chart, (room.w, room.h - TABS)) };
+            let one = if self.table { self.table() } else { c.arrange(self.chart, free(room.w.max(TURNS), room.h)) };
             let one = one.fill().least(0.0, LEAST);
             return column(vec![tabs(&self.pages).wide(), one]).gap(if room.h < 420.0 { 4.0 } else { 10.0 }).fill();
         }
@@ -148,14 +156,14 @@ impl Board {
         // (where the names of the numbers are long the button stands below them)
         let line = turning([tabs(&self.subjects).wide()].into_iter().chain(crowd).collect()).late().gap(12.0).align(Align::Center, Align::Start);
         if beside {
-            let curves = column(vec![line, c.arrange(self.chart, (room.w * 0.42, room.h - TABS))]).gap(14.0);
+            let curves = column(vec![line, c.arrange(self.chart, free(room.w * 0.42, room.h))]).gap(14.0);
             // (as many columns as have room there: the long names of a few do not push the curves aside)
             return row(vec![self.table().width(Len::Part(0.56)).tall(), curves.width(Len::Fill(1.0)).tall()]).align(Align::Stretch, Align::Start).gap(28.0).fill();
         }
         // (of a large crowd some of it: the rest can be moved there)
         let most = (room.h - TABS - LOWEST).max(260.0).min(whole);
         let table = self.table().height(Len::Units(most));
-        column(vec![table, line, c.arrange(self.chart, (room.w, room.h - TABS - most))]).gap(14.0).fill()
+        column(vec![table, line, c.arrange(self.chart, free(room.w, room.h - most))]).gap(14.0).fill()
     }
 
     fn table(&self) -> Node {
@@ -207,7 +215,7 @@ impl Curves {
         // within one half of the curves, so that the names at their ends and the times stay free;
         // where that is too small over these as well
         let within = below(150.0);
-        let lines = if all.len().div_ceil(within) <= beside(0.4) { within } else { below(60.0) };
+        let lines = if all.len().div_ceil(within) <= beside(0.4) { within } else { below(72.0) };
         let own = |n: u8| self.chart.curves.iter().any(|c| c.strong && *c.text == *n.to_string());
         let mut shown: Vec<_> = all.iter().collect();
         while shown.len() > lines * beside(0.9) {

@@ -507,6 +507,10 @@ fn nothing_moves_for_who_reads_a_curve() {
         if before.is_none() || before != after {
             out.push(format!("the curves were at {before:?}, and are at {after:?}"));
         }
+        if let Some(chart) = after {
+            let cut = |t: &&wusel_ui::paint::Painted| t.at.overlaps(&chart, 2.0) && !chart.holds(&t.at, 2.0);
+            out.extend(d.ui.texts().iter().filter(cut).map(|t| format!("sticks out of the curves: {:?}", t.text)));
+        }
         if !d.reads("44:00") {
             out.push("no time".into());
         }
