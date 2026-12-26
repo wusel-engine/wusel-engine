@@ -98,11 +98,14 @@ impl Menu {
     /// A chapter, ready to read; what names a number nobody knows is left out.
     fn book_tale(&self, c: &Chapter, w: &Words) -> Tale {
         let fill = |t: &str| book::filled(t, |name| self.number_now(c.tag(), name)).map(Rc::<str>::from);
+        // (sentences have no room beside a name)
+        let long = w.parts.iter().any(|p| matches!(p, Part::Pair(_, v) if v.chars().count() > 40));
         let part = |p: &Part| {
             Some(match *p {
                 Part::Text(t) => Bit::Text(fill(t)?),
                 Part::Head(t) => Bit::Head(t.into()),
                 Part::Point(t) => Bit::Point(fill(t)?),
+                Part::Pair(name, value) if long => Bit::About(name.into(), fill(value)?),
                 Part::Pair(name, value) => Bit::Pair(name.into(), fill(value)?),
             })
         };
@@ -115,12 +118,12 @@ impl Menu {
         let see = |id: &&str| {
             let (c, w) = self.chapters(c.tag()).find(|c| c.0.id == *id)?;
             let i = self.book_row(c, w);
-            let what = Mini { pic: i.pic, sign: None, name: i.name, count: 1, tall: true };
+            let what = Mini { pic: i.pic, sign: None, name: i.name, count: 1, tall: false };
             Some(Line { id: self.id(&format!("go:{ROW}{}", c.id)), what, ..Line::default() })
         };
         let see: Vec<Line> = c.see.iter().filter_map(see).collect();
         if !see.is_empty() {
-            bits.extend([Bit::Head(self.t("book-see").into()), Bit::Lines(see)]);
+            bits.extend([Bit::Head(self.t("book-see").into()), Bit::Ways(see)]);
         }
         Tale { pic: self.book_row(c, w).pic, name: w.title.into(), bits, ..Tale::default() }
     }

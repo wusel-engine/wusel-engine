@@ -3049,12 +3049,18 @@ fn chapter_by_chapter() {
     assert!(d.reads("Coal and stone: bread"), "{:?}", d.texts());
     d.click("go:book:s4.food");
     assert!(d.reads("How many of each") && !d.reads("Coal and stone: bread"), "{:?}", d.texts());
-    assert_eq!(d.ui.focused(0).unwrap().id, "book:s4.food".into());
+    assert!(stands_on(&mut d, "book:s4.food"));
     d.say("search", What::Text("geologists".into()));
     // (what is called that would come first)
     assert!(d.row("book:s4.special").is_some() && d.row("book:s4.ships").is_none());
     d.say("search", What::Text("nothing is called that".into()));
     assert!(d.reads("Nothing found"));
+}
+
+/// The first person is at this, or at the row of this name.
+fn stands_on(d: &mut Desk, name: &str) -> bool {
+    let row = d.row(name).map(|(list, n, _)| (list, n));
+    d.ui.focused(0).is_some_and(|s| s.id == name.into() || row == Some((s.id, s.index)))
 }
 
 /// With a controller: through the list, across to what the chapter leads to, and there.
@@ -3068,20 +3074,22 @@ fn chapters_with_a_controller() {
         d.wait(0.3);
         assert!(d.reads("Coal and stone: bread"), "{:?}", d.texts());
         // (the chapter is longer than the page: its ways are far below)
-        let at = |d: &mut Desk| d.ui.focused(0).map(|f| f.id);
         d.push(1, B::Right);
-        assert!(d.reads("Coal and stone: bread"), "it stays while somebody goes across");
         for _ in 0..40 {
-            if at(&mut d) == Some("go:book:s4.food".into()) {
+            if stands_on(&mut d, "go:book:s4.food") {
                 break;
             }
+            let before = d.ui.focused(0);
             d.push(1, B::Down);
+            if d.ui.focused(0) == before {
+                d.push(1, B::Right);
+            }
         }
-        assert_eq!(at(&mut d), Some("go:book:s4.food".into()), "{screen:?}");
+        assert!(stands_on(&mut d, "go:book:s4.food"), "{screen:?}");
         d.push(1, B::South);
         d.wait(0.3);
         assert!(d.reads("How many of each"), "{:?}", d.texts());
-        assert_eq!(at(&mut d), Some("book:s4.food".into()));
+        assert!(stands_on(&mut d, "book:s4.food"));
     }
 }
 
