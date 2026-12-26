@@ -1262,6 +1262,23 @@ mod tests {
         assert_eq!(a.part_hashes(), b.part_hashes());
     }
 
+    /// What is written down for the statistics is never read by the rules: a machine that has
+    /// lost all of it plays the same match, with the same check sums.
+    #[test]
+    fn the_chronicle_changes_nothing() {
+        let Some((mut a, book)) = small_match() else { return };
+        let mut b = Match::from_bytes(&a.to_bytes(), &book).unwrap();
+        let minutes = 3 * 60_000 / a.tick_ms();
+        for _ in 0..=minutes {
+            a.step(&[]);
+            b.step(&[]);
+            b.chronicle = Arc::default();
+        }
+        assert!(a.chronicle().curve(1, chronicle::Number::Land).count() > 2, "nothing was written down");
+        assert_eq!((a.state_hash(), a.quick_hash()), (b.state_hash(), b.quick_hash()));
+        assert_eq!(a.part_hashes(), b.part_hashes());
+    }
+
     /// Damaged states, unknown games and missing files are errors, never
     /// panics: these bytes come from the network.
     #[test]
