@@ -631,3 +631,34 @@ fn a_tree_left_half_felled_stands_again() {
     assert_eq!(later, first, "nobody comes back for it");
     assert_eq!(left(true).unwrap().0, (3, RES_WOOD | 1));
 }
+
+/// Land of a person that no tower holds stays theirs when a computer player on their side mans a
+/// tower beside it.
+#[test]
+fn computers_leave_the_land_of_their_allies() {
+    use wusel_game::script::Slot;
+    let taken = |repairs, team, kind| {
+        let mut g = game(ARENA, repairs)?;
+        g.script.setup.slots = vec![Slot { team: 1, kind: 1 }, Slot { team, kind }];
+        for (p, team) in g.mil.players.iter_mut().zip([1, team]) {
+            p.alliance = team;
+        }
+        let start = g.players[1].start;
+        let at = around(start, 40).find(|&p| g.check_build(2, house::SMALL_TOWER, p).is_some()).expect("room for a tower");
+        let tower = g.place_finished_building(2, house::SMALL_TOWER, at).unwrap();
+        // the first player has land there that nothing holds
+        let theirs: Vec<Pos> = around(at, 12).filter(|&c| c.dist(at) > 9 && g.world.inside(c)).collect();
+        for &c in &theirs {
+            let i = g.world.idx(c);
+            g.world.owner[i] = 1;
+        }
+        g.script_man(tower, 29).expect("a soldier in the tower");
+        g.territory_update(at, 0);
+        Some(theirs.iter().filter(|&&c| g.world.owner_at(c) != 1).count())
+    };
+    let Some(original) = taken(false, 1, 2) else { return };
+    assert!(original > 50, "{original} cells");
+    assert_eq!(taken(true, 1, 2), Some(0), "an ally");
+    assert_eq!(taken(true, 2, 2), Some(original), "an enemy");
+    assert_eq!(taken(true, 1, 1), Some(original), "another person");
+}

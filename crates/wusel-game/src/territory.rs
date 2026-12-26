@@ -98,6 +98,7 @@ impl Game {
             if old != b
                 && (old == 0 || inf[a * n + (old as usize).min(n - 1)] == 0)
                 && !(self.peace() && (self.enemies(old, b) || self.beyond_axis(b, c)))
+                && !(self.tweaks.small_repairs && self.helps(b, old))
             {
                 if self.world.flags[i] & flag::BUILDING != 0 && old != 0 {
                     burn.push(c);
@@ -108,6 +109,14 @@ impl Game {
         }
         self.mil.land_version = self.mil.land_version.wrapping_add(1);
         self.apply_owner_changes_ex(&changed, &burn, exempt);
+    }
+
+    /// `ally` is a computer player on the side of `player`, a person who still plays: it leaves the
+    /// land that no tower holds to `player`. (In the original it takes it, and burns what
+    /// stands there.)
+    fn helps(&self, ally: u8, player: u8) -> bool {
+        let computer = |p: u8| self.script.is_computer(p.into());
+        player != 0 && computer(ally) && !computer(player) && !self.enemies(ally, player) && !self.defeated(player)
     }
 
     /// A tower that stands on the map from the start holds what the map gives its player
