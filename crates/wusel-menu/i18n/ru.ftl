@@ -758,6 +758,7 @@ page-from-site = С сайта { $site }
 page-only-linked = Авторы не говорили, что это можно загружать отсюда. Скачай на странице, вернись и нажми «{ $button }».
 page-download-failed = Не удалось загрузить: { $why }
 page-download = Скачать
+page-download-all = Скачать все ({ $size })
 page-stop-loading = Стоп
 page-update-it = Обновить
 page-remove = Убрать

@@ -754,6 +754,7 @@ page-from-site = De { $site }
 page-only-linked = Ses auteurs n’ont pas dit qu’on peut le télécharger d’ici. Télécharge-le sur sa page, puis reviens et appuie sur « { $button } ».
 page-download-failed = Le téléchargement a échoué : { $why }
 page-download = Télécharger
+page-download-all = Tout télécharger ({ $size })
 page-stop-loading = Arrêter
 page-update-it = Mettre à jour
 page-remove = Retirer

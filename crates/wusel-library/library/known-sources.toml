@@ -20,7 +20,13 @@
 #   index      address of a list of its maps that its makers keep, with the
 #              name, the page and the SHA-256 of each (`src/collections.rs`).
 #              It is read when the player opens the page of maps, to look for
-#              one and to see which are there. No map is loaded from it
+#              one and to see which are there. No map is loaded from it,
+#              except with `files`:
+#   files      whoever published the maps on their authors' behalf said that
+#              programs may load them. `at` is the folder of one fixed state,
+#              `allowed_by` and `allowed_on` say who said yes (no name) and
+#              when. Which maps were checked stands in `<id>.txt`, written by
+#              `collection.py`; all others keep only their page
 #   steps      what to do, in this order; words of the program:
 #              page        open the page and load the file
 #              page-map    look for a map there and load it
@@ -392,6 +398,10 @@ fr = "Plus de 1 500 cartes pour The Settlers IV en un seul fichier, réunies par
 es = "Más de 1500 mapas para The Settlers IV en un solo archivo, reunidos por el proyecto Settlers United, con tres campañas y series de torneo. Ocupa alrededor de 1 GB."
 ru = "Более 1500 карт для The Settlers IV в одном файле, собраны проектом Settlers United, с тремя кампаниями и турнирными наборами. Файл занимает около 1 ГБ."
 zh-Hans = "一个文件包含1500多张《工人物语4》地图，由 Settlers United 项目整理，含三个战役和比赛用图。文件约1 GB。"
+[source.files]
+at = "https://raw.githubusercontent.com/settlers-united/s4-maps/b3d4b35eed05b0f9b04226728b20c32c965eb808/"
+allowed_by = "the publisher of the collection"
+allowed_on = "2026-12-26"
 
 [[source]]
 id = "siedler4-turnier"

@@ -6,7 +6,9 @@
 use crate::common;
 use common::*;
 use serde_json::{Value, json};
-use wusel_library::collections::{self, Collection};
+use std::sync::Arc;
+use wusel_library::collections::{self, Collection, Files};
+use wusel_library::entry::Allowed;
 use wusel_library::{Error, Library, Order, Preview, State};
 use wusel_match::GameId;
 
@@ -113,6 +115,42 @@ fn the_same_file_under_another_name() {
     assert_eq!(library.state("s4/su-s4/two-rivers"), State::AlreadyThere(mine));
     assert!(library.has_preview("s4/su-s4/two-rivers"), "a picture of the player's own map");
     assert_eq!(library.state("s4/su-s4/other"), State::OnlyOnPage, "a name says nothing");
+}
+
+/// Its publisher said yes: what was checked is loaded from the state that was checked, and from nowhere else.
+#[test]
+fn loaded_from_the_collection_itself() {
+    let (server, folder) = (Server::start(), Folder::new());
+    let maps = ["Two Rivers", "Changed", "New"].map(|n| map("s4", n, 64));
+    publish(&server, &["B01-Two Rivers", "Changed", "New"].iter().zip(&maps).map(|(n, m)| line(n, m)).collect::<Vec<_>>(), "\"1\"");
+    let mut c = collection(&server);
+    let checked = [("Maps/B01-Two%20Rivers.map", &maps[0]), ("Maps/Changed.map", &maps[1])];
+    c.files = Some(Files {
+        at: server.url("/0123abc/"),
+        allowed: Allowed { by: "the publisher of the collection".into(), on: "2026-12-26".into() },
+        checked: Arc::new(checked.map(|(path, m)| (Files::key(path, &sha256(m)), m.len() as u64)).into()),
+    });
+    let mut config = config(&folder, &list(&server, 1, vec![]));
+    config.collections = vec![c];
+    let library = start(config);
+    refresh(&library, false);
+    let state = |name: &str| library.state(&format!("s4/su-s4/{name}"));
+    assert_eq!(["b01-two-rivers", "changed", "new"].map(state), [State::Available, State::Available, State::OnlyOnPage]);
+    server.asked();
+
+    server.put("/0123abc/Maps/B01-Two%20Rivers.map", Page::of(maps[0].clone()));
+    // something else is there than what was checked
+    let other = vec![b'x'; maps[1].len()];
+    server.put("/0123abc/Maps/Changed.map", Page::of(other));
+    assert!(library.download("s4/su-s4/b01-two-rivers") && library.download("s4/su-s4/changed") && !library.download("s4/su-s4/new"));
+    until("both are done", || !library.is_loading());
+    assert_eq!((state("b01-two-rivers"), state("changed"), state("new")), (State::Installed, State::Failed(Error::Changed), State::OnlyOnPage));
+    assert!(server.asked().iter().all(|a| a.path.starts_with("/0123abc/Maps/")), "nothing from elsewhere");
+    let installed = library.installed();
+    let i = &installed[0];
+    assert_eq!((installed.len(), i.maps[0].file.as_str(), i.entry.collected_by.as_deref()), (1, "B01-Two Rivers.map", Some("somebody")));
+    assert_eq!(std::fs::read(i.path(&i.maps[0])).unwrap(), maps[0]);
+    assert_eq!(i.entry.allowed_by.as_ref().map(|a| a.on.as_str()), Some("2026-12-26"));
 }
 
 /// Somebody has loaded a map on its page, and later the whole collection.

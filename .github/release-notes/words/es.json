@@ -553,6 +553,7 @@
  "Map editor: areas with a name, for the script of the map.": "Editor de mapas: zonas con nombre, para el guion del mapa.",
  "Map editor: all texts of a script on one page, to translate them.": "Editor de mapas: todos los textos de un guion en una página, para traducirlos.",
  "Computer players can have a script: a program in Lua on a page of its own in their editor, or a file ending in .lua in the folder “minds”.": "Los jugadores del ordenador pueden tener un script: un programa en Lua en una página propia de su editor, o un archivo terminado en .lua en la carpeta «minds».",
+ "\"More maps\": about 1,490 maps for The Settlers IV from the collection of Settlers United can now be downloaded in the game, one by one or a whole group at once. They come straight from the collection on GitHub and then stand among your own maps.": "«Más mapas»: ahora puedes descargar en el juego unos 1490 mapas para The Settlers IV de la colección de Settlers United, uno a uno o un grupo entero a la vez. Vienen directamente de la colección en GitHub y luego están entre tus propios mapas.",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "Pequeñas correcciones y mejoras dentro del motor; esta vez no hay nada nuevo que ver.",
  "Small fixes and improvements.": "Pequeñas correcciones y mejoras.",
  "0.4.357": [

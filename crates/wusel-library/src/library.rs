@@ -345,6 +345,11 @@ impl Library {
         any
     }
 
+    /// Whether something is being loaded or waits for it.
+    pub fn is_loading(&self) -> bool {
+        self.shared.lock().jobs.iter().any(|j| !j.stop.is_paused())
+    }
+
     /// Keeps what has arrived; [`Library::download`] goes on.
     pub fn pause(&self, id: &str) {
         let inner = self.shared.lock();
@@ -1083,6 +1088,10 @@ impl Shared {
             // the one the entry means comes first
             let main = entry.get.as_ref().and_then(|g| g.file.clone());
             maps.sort_by_key(|m| Some(&m.file) != main.as_ref());
+            // (named by the collection, as if the player had handed it over)
+            if self.config.collections.iter().any(|c| c.key == entry.source) {
+                hand::read_well(&work, &mut content.files, &mut maps, Some(entry.title.show(Language::English)))?;
+            }
         }
         store::install(&self.config.folders, work, entry, &entry.version_name(), &content, maps)
     }

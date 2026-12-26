@@ -38,14 +38,15 @@ whose it is and where it is found, and the player loads it there and hands it ov
 wusel-library`, done: no code is needed. Whatever nobody has stated a licence for belongs there and not into
 `entries.toml`. If its makers keep a list of their maps with the SHA-256 of each, `index` names it: the program reads
 it from there, so that the player can look for a map and see which are there already. The maps themselves are still
-loaded on their pages.
+loaded on their pages, unless whoever published them on their authors' behalf says that the game may load them: then
+`files` names the state that was checked, who said yes and when, and `collection.py` writes which maps those are.
 
 **Something is wrong.** Name, title, licence, players: write it into `corrections.toml`. It wins over everything a
 program found.
 
 **You want it gone.** Say so, without a reason. Its id goes into `removed.toml`, and it leaves the list with the next
 build. Files that players already have stay with them. A map in the list of a collection is left out by a line
-`file <SHA-256>` in `official.txt`.
+`file <SHA-256>` in `official.txt`, one that shall only not be loaded by the game in `LEFT_OUT` of `collection.py`.
 
 **You changed the map.** Nothing to do for repositories we read by ourselves. Else tell us the new size and SHA-256:
 until then the game does not install the new file, as it is not the one that was checked.

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Maps and campaigns from the community. What has a free licence is loaded
-//! from where its author put it; of the rest there is the way to its page, and
-//! back with the file.
+//! Maps and campaigns from the community. What has a free licence, or a yes of
+//! whoever published it, is loaded from where that is; of the rest there is the
+//! way to its page, and back with the file.
 
 use super::{List, TAGS};
 use crate::{
@@ -39,6 +39,16 @@ const LIST: &str = "library-list";
 const KINDS: [OfferKind; 3] = [OfferKind::Map, OfferKind::Campaign, OfferKind::Data];
 const PLAYERS: [Option<(u8, u8)>; 7] = [None, Some((1, 1)), Some((2, 2)), Some((3, 3)), Some((4, 4)), Some((5, 8)), Some((9, 255))];
 const SIZES: [SizeClass; 4] = [SizeClass::Small, SizeClass::Medium, SizeClass::Large, SizeClass::Huge];
+
+/// How many of them are on this computer.
+fn here(maps: &[&Offer]) -> usize {
+    maps.iter().filter(|i| matches!(i.state, OfferState::Here { .. })).count()
+}
+
+/// It is not here, and may be loaded by the game.
+fn to_load(i: &Offer) -> bool {
+    i.press && matches!(i.state, OfferState::Away | OfferState::Failed(_))
+}
 
 impl Menu {
     /// The groups stand in the list: nobody has opened one or looks for something.
@@ -84,7 +94,9 @@ impl Menu {
                     let note = self.tw("maps-count", &[("n", &all.len().to_string())]);
                     let pic = all.iter().find(|i| i.drawn).and_then(|i| self.pic(Picture::Offer(i.id.clone())));
                     let (badge, note) = (badge(&all[0].tag).into(), note.into());
-                    Item { badge, note, pic, sign: Some(Sign::Layers), ..Item::new(self.id(&format!("{GROUP}{name}")), name) }
+                    let loading = all.iter().any(|i| matches!(i.state, OfferState::Loading(_)));
+                    let progress = loading.then(|| here(all) as f32 / all.len() as f32);
+                    Item { badge, note, pic, progress, sign: Some(Sign::Layers), ..Item::new(self.id(&format!("{GROUP}{name}")), name) }
                 }));
             }
             rows.extend(self.world.library.iter().filter(fits).map(|i| self.library_row(i)));
@@ -312,7 +324,7 @@ impl Menu {
         let open = if name.is_empty() { self.at.library.group.as_str() } else { name };
         let groups = self.library_groups();
         let maps = groups.get(open).map_or(&[][..], Vec::as_slice);
-        let here = maps.iter().filter(|i| matches!(i.state, OfferState::Here { .. })).count();
+        let here = here(maps);
         let mut lines = vec![self.tw("maps-count", &[("n", &maps.len().to_string())])];
         if let Some(i) = maps.first() {
             lines.extend([self.library_collected("", i), self.tw("from-site", &[("site", &i.site)])]);
@@ -325,6 +337,15 @@ impl Menu {
             Some(name) => vec![Item { note: name.into(), ..self.main("open-group", "open-group", Some(Sign::Layers)) }],
             None => Vec::new(),
         };
+        if maps.iter().any(|i| matches!(i.state, OfferState::Loading(_))) {
+            act.push(self.small("stop-all", "stop-loading", Some(Sign::Cross)));
+        } else {
+            let bytes = maps.iter().filter(|i| to_load(i)).map(|i| i.bytes).sum();
+            if bytes > 0 {
+                let name = self.tw("download-all", &[("size", &self.megabytes(bytes))]);
+                act.push(Item { name: name.into(), ..self.small("download-all", "download", Some(Sign::Down)) });
+            }
+        }
         if let Some(i) = maps.iter().find(|i| i.state == OfferState::Linked) {
             let (name, key, sign) = self.hand_way();
             act.push(self.small(name, key, Some(sign)));
@@ -336,6 +357,26 @@ impl Menu {
             .with("act", Body::Items(Items::new("library-act", act)))
             .hint(Action::Confirm, &self.t("hint-choose"))
             .hint(Action::Search, &self.t("search"))
+    }
+
+    /// Loads all maps of the group that is chosen or open, or stops that.
+    fn load_group(&mut self, start: bool) {
+        let row = self.chosen_row(&self.library_items(), &self.at.library.list).unwrap_or_default();
+        let name = row.strip_prefix(GROUP).filter(|n| !n.is_empty()).unwrap_or(&self.at.library.group).to_string();
+        let game = self.game_of(&self.at.library.list).to_string();
+        let mut ids = Vec::new();
+        for i in self.world.library.iter_mut().filter(|i| !name.is_empty() && i.group == name && (game.is_empty() || i.tag == game)) {
+            if start && to_load(i) {
+                // the page shows it at once
+                i.state = OfferState::Loading(0.0);
+                ids.push(i.id.clone());
+            } else if !start && matches!(i.state, OfferState::Loading(_)) {
+                ids.push(i.id.clone());
+            }
+        }
+        for id in ids {
+            self.out(if start { Out::Download(id) } else { Out::StopDownload(id) });
+        }
     }
 
     /// No name: back to all of them.
@@ -386,6 +427,8 @@ impl Menu {
                 }
             }
             (What::Press, "again") => self.out(Out::Offers(true)),
+            (What::Press, "download-all") => self.load_group(true),
+            (What::Press, "stop-all") => self.load_group(false),
             (What::Press, "all-groups") => self.open_group(ui, ""),
             (What::Press, "open-group") => {
                 let row = self.chosen_row(&self.library_items(), &self.at.library.list);

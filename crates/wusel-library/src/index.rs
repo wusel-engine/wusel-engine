@@ -97,7 +97,9 @@ pub(crate) fn check(mut e: Entry, sources: &BTreeMap<String, Source>, all_addres
         return Err("no page".into());
     }
     e.also_at.retain(|p| address::is_page(&p.page));
-    if !all_addresses && !e.permission.to_download() {
+    // a licence with a name, or somebody who said yes
+    let said = !matches!(e.licence.as_str(), "" | "not-stated") || e.allowed_by.as_ref().is_some_and(|a| !a.by.is_empty() && !a.on.is_empty());
+    if !all_addresses && !(e.permission.to_download() && said) {
         e.get = None;
     }
     if let Some(get) = &mut e.get {

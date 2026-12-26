@@ -27,6 +27,8 @@ pub struct Shelf {
     looked: Instant,
     /// Something has changed since then.
     stale: bool,
+    /// Files have come or gone that the list of all maps does not know yet.
+    unread: bool,
     /// What was on the disk when the menu opened has been seen here, too.
     known: bool,
     /// Somebody has opened the page: only then are the maps on the disk compared with it.
@@ -47,6 +49,7 @@ impl Shelf {
             drawing: Vec::new(),
             looked: Instant::now(),
             stale: false,
+            unread: false,
             known: false,
             visited: false,
         }
@@ -298,7 +301,10 @@ impl Home {
                 }
             }
         }
-        if other_files {
+        // (a group of a hundred maps is read once, not after each of them)
+        self.shelf.unread |= other_files;
+        if self.shelf.unread && !self.shelf.library.is_loading() {
+            self.shelf.unread = false;
             self.maps = wusel_catalog::MapList::start(maps_to_read());
         }
         self.shelf_changed();
