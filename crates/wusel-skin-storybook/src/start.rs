@@ -228,7 +228,7 @@ impl Maker<'_> {
         }
         if wide_enough && !foot.is_empty() {
             let mut first = vec![foot.remove(0)];
-            first.extend(behind.drain(..).map(|(slot, b)| door(slot, b, DOOR).width(Len::Units(DOOR)).height(Len::Units(s.t))));
+            first.extend(behind.drain(..).map(|(slot, b)| door(slot, b, DOOR, s.t).width(Len::Units(DOOR)).height(Len::Units(s.t))));
             foot.insert(0, row(first).gap(12.0).align(Align::Start, Align::Center).wide().tall());
         }
         if !rules.is_empty() {
@@ -238,7 +238,7 @@ impl Maker<'_> {
         if !behind.is_empty() {
             // they share the width of the book
             let w = (s.w - 68.0 + 12.0) / behind.len() as f32 - 12.0;
-            let doors = behind.into_iter().map(|(slot, b)| door(slot, b, w)).collect();
+            let doors = behind.into_iter().map(|(slot, b)| door(slot, b, w, 0.0)).collect();
             foot.push(row(doors).gap(12.0).align(Align::Center, Align::Center).wide());
             told = told.max(s.t);
         }
