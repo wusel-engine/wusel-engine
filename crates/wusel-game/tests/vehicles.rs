@@ -1546,7 +1546,7 @@ fn a_waiting_trader_can_be_sent_off() {
     let b = place_near(&mut g, 1, bt("MARKETPLACE"), ap.offset(24, 16), 40).expect("market B");
     let board = gd("BOARD");
     let p = g.free_cell_near(ap.offset(-3, 3)).unwrap();
-    let donkey = g.spawn_settler(1, 60, p);
+    let donkey = g.spawn_settler(1, 60, p).expect("a donkey");
     give(&mut g, 1, ap, board, 24);
     cmd(&mut g, 1, Command::SetTradeTarget { id: a, target: b });
     cmd(&mut g, 1, Command::SetTradeOrder { id: a, good: board, count: ALWAYS });
