@@ -452,6 +452,32 @@ panic. All names in it are for ever; one that has to change goes into
   minute what a mind does, `--example tournament -- s4` lets all styles play each other.
   Change a style only with its numbers from there.
 
+## Scripts of maps and modes
+
+A map can bring a script (`<map>.lua` beside it), written in one language for all games:
+`crates/wusel-match/src/script`. It stands above the games, so a match of several games has one script, too. It runs on
+every machine at the end of a tick and is saved with the match, with all lines that wait. `tests/scripts/*.lua` in that
+crate are good examples to begin with. For now maps of Settlers III and IV can have one.
+
+- **Everything a script can call is a row in `api.rs`**: name, what goes in and comes out, a sentence and an example. The
+  functions, the check before the match and the help come from it. Names and rows are for ever: saved matches find
+  their functions by name, and people have written scripts with them.
+- **Words for things** (`board`, `woodcutter`, `soldiers`) are in `words.rs`, the same in every game. A wrong word is an error
+  before the match; a right word that a game lacks does nothing, and says so in the script's log.
+- **An event is told where it happens** (`Happened` in `wusel-game`, `Notice` in `wusel-s3`) and gets its name in
+  `events.rs`. What a script does itself comes back to it in the next tick.
+- **Nothing in there may look at this machine**: no clock, language, view or order of a hash map. Texts go to the screens in
+  all languages (`Note`), and the client reads them (`crates/wusel-engine/src/told.rs`).
+- **Work is counted in steps, not in time** (`lines.rs`). Whatever goes through many things costs steps
+  (`Lua::charge`); `cargo run --release -p wusel-match --example script_speed` shows whether that is enough.
+- Changes there have a rules number of their own (`script`), which counts only for matches with a script.
+- **A mode** is a script that works on many maps and is chosen in the lobby. Ours are in `crates/wusel-match/modes`, those of
+  players in `modes/` of their folder. What it says about itself (`mode{…}`, `head.rs`) is read without a match; only that and
+  what the host has chosen travel in the lobby (`Setup::modes`), the script itself stays with the host until the match begins.
+  A mode of ours has its texts in all languages, and `our_own_modes_can_be_played` plays it.
+- **What a script asks** (`player:ask`) is answered with an order (`Order::Answer`), so it is in replays. The questions that are open
+  are in the state (`questions()`); a view shows the first one of its player: `told::asked`.
+
 ## Texts to share
 
 Presets, the settings of generated maps and computer players that people have

@@ -164,6 +164,23 @@ impl Scene {
         }
     }
 
+    /// What the scripts of the map and of modes have said.
+    pub(super) fn listen_to_scripts(&mut self) {
+        let viewer = [self.viewer()];
+        let names = || {
+            let mut names: BTreeMap<u8, String> = self.session.player_names().into_iter().collect();
+            names.extend(self.company.iter().cloned());
+            names
+        };
+        let place = |at: [u16; 2]| Pos::new(at[0].into(), at[1].into());
+        for (_, told) in self.ear.listen(self.session.running(), &viewer, names) {
+            match told {
+                crate::told::Told::Line { text, at, is_error } => self.ui.push_message(text, at.map(place), is_error),
+                crate::told::Told::Look(at) => self.center_on(place(at)),
+            }
+        }
+    }
+
     /// On the land, under the interface.
     pub(super) fn draw_signals(&mut self, gpu: &Gpu, (w, h): (u32, u32)) {
         if self.signs.all.is_empty() {

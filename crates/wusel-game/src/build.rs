@@ -3,6 +3,7 @@
 
 use crate::entity::{Activity, Building, Id, Kind, PileRole, RoleState, Site};
 use crate::game::Game;
+use crate::happened::Happened;
 use crate::grid::{DIRS, Pos};
 use crate::ids::{building, good, house, settler};
 use crate::notices::Notice;
@@ -122,6 +123,9 @@ impl Game {
         }
         // (dark land is no obstacle to those who live on it)
         let taken = if dark { flag::PLACEMENT & !flag::DARK } else { flag::PLACEMENT };
+        if self.is_forbidden_house(player, btype) {
+            return None;
+        }
         let w = &self.world;
         // (nor are trees, which their buildings swallow)
         let free = |i: usize| w.flags[i] & taken == 0 || dark && self.dark_swallows(i);
@@ -131,7 +135,7 @@ impl Game {
         if matches!(btype, 31 | 32) {
             let btype = self.shore_direction(player, btype, at)?;
             let info = self.building_info(tribe, btype)?;
-            return self.levelling(player, &info, at);
+            return self.levelled(player, &info, at);
         }
         let info = self.building_info(tribe, btype)?;
         let hot = w.idx(at);
@@ -174,8 +178,13 @@ impl Game {
                 dig: Vec::new(),
             });
         }
-        let check = self.levelling(player, &info, at)?;
-        // (where it could be levelled it can be built without as well)
+        self.levelled(player, &info, at)
+    }
+
+    /// What there is to level, if the match wants that at all. (Where it could be levelled it can
+    /// be built without as well.)
+    fn levelled(&self, player: u8, info: &BuildingInfo, at: Pos) -> Option<BuildCheck> {
+        let check = self.levelling(player, info, at)?;
         let as_it_is = self.tweaks.agreed.ground > 0;
         Some(if as_it_is { BuildCheck { level: 1, cost: 1, dig: Vec::new(), ..check } } else { check })
     }
@@ -485,6 +494,7 @@ impl Game {
             t.update(&self.world, &blocked);
         }
         self.sched.register(id, 16);
+        self.happens_to(id, |player, building, at| Happened::Placed { player, building, at });
         Some(id)
     }
 
@@ -930,6 +940,7 @@ impl Game {
             (e.owner, e.pos, self.entities.building(id).unwrap().btype)
         };
         self.tally_building(owner, btype);
+        self.happens_to(id, |player, building, at| Happened::Finished { player, building, at });
         if btype == crate::ids::building::STORAGEAREA {
             self.notice(owner, at, Notice::StorageReady);
         }
@@ -1059,6 +1070,8 @@ impl Game {
         let Some(info) = self.building_info(tribe, b.btype) else {
             return;
         };
+        let by = self.culprit;
+        self.happens_to(id, |player, building, at| Happened::Gone { player, building, btype: b.btype, at, by });
         if b.site.is_some() {
             self.delete_stakes(id);
         }

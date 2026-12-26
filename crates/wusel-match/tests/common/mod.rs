@@ -4,6 +4,7 @@
 //! example `crowd`.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Once};
 use wusel_map::doc::Game;
 use wusel_mapgen::Recipe;
@@ -77,8 +78,11 @@ fn land(game: GameId, size: u16) -> Option<MapData> {
     recipe.set("style", "continent").unwrap();
     let map = wusel_mapgen::generate(&recipe).unwrap();
     let bytes = wusel_map::formats::for_playing(&map.doc).unwrap();
+    // (several tests may make the same at once)
+    static NUMBER: AtomicU32 = AtomicU32::new(0);
+    let number = NUMBER.fetch_add(1, Ordering::Relaxed);
     let path = PathBuf::from(std::env::var_os("CARGO_TARGET_TMPDIR").unwrap_or_else(|| std::env::temp_dir().into()))
-        .join(format!("wusel-crowd-{}-{of:?}-{size}", std::process::id()));
+        .join(format!("wusel-crowd-{}-{number}-{of:?}-{size}", std::process::id()));
     std::fs::write(&path, bytes).unwrap();
     let map = MapData::open(game, &path);
     let _ = std::fs::remove_file(&path);

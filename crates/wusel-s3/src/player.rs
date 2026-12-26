@@ -12,6 +12,7 @@ use crate::geo::Pos;
 use crate::kinds::{BuildingKind, Good, People};
 use crate::magic::Mana;
 use crate::read::Reader;
+use crate::scripts::Forbidden;
 use serde::{Deserialize, Serialize};
 
 /// As many as a byte can tell apart: there is no limit of the rules.
@@ -41,6 +42,8 @@ pub struct Player {
     pub mana: Mana,
     pub recruits: Recruits,
     pub statistics: Statistics,
+    /// What a script of the match does not let the player build and train.
+    pub forbidden: Forbidden,
 }
 
 impl Player {
@@ -59,6 +62,7 @@ impl Player {
             mana: Mana::default(),
             recruits: Recruits::default(),
             statistics: Statistics::default(),
+            forbidden: Forbidden::default(),
         }
     }
 

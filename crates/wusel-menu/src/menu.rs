@@ -74,8 +74,8 @@ pub struct Menu {
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 44] = [
-    "start", "extras", "games", "campaigns", "campaign", "free", "starts", "repeat", "maps", "library", "generator", "map-key", "symmetry", "online", "ranked", "saves", "replays",
+pub const KINDS: [&str; 45] = [
+    "start", "extras", "games", "campaigns", "campaign", "free", "starts", "repeat", "modes", "maps", "library", "generator", "map-key", "symmetry", "online", "ranked", "saves", "replays",
     "options", "topic", "first-day", "preset", "presets", "numbers", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits",
     "news", "welcome", "loading", "result", "minds", "mind", "help", "plans", "sources", "own-copies", "setup", "players", "report",
 ];
@@ -374,6 +374,7 @@ impl Menu {
         self.mend_lists();
         match kind {
             "free" | "starts" | "repeat" => self.first_map(),
+            "modes" => self.out(Out::Modes),
             "maps" => self.describe(),
             "files" => self.first_game(),
             "generator" | "symmetry" => self.start_generator(),
@@ -508,6 +509,7 @@ impl Menu {
             "free" => self.free(),
             "starts" => self.starts(),
             "repeat" => self.repeat(),
+            "modes" => self.modes(),
             "maps" => self.maps(),
             "library" => self.library(),
             "sources" => self.sources(),
@@ -861,6 +863,7 @@ impl Menu {
             "free" => self.on_free(ui, e, name, seat),
             "starts" => self.on_starts(ui, e, name),
             "repeat" => self.on_repeat(ui, e, name),
+            "modes" => self.on_modes(ui, e, name),
             "maps" => self.on_maps(ui, e, name),
             "library" => self.on_library(ui, e, name),
             "sources" => self.on_sources(ui, e, name),

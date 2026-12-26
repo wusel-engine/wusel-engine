@@ -12,6 +12,7 @@ pub mod random;
 use crate::ai::{self, Computer, Temper};
 use crate::cheats::{MARK, is_marked, marked};
 use crate::mixed::{Mixed, PartS2, PartS3};
+use crate::modes::{Mode, Unfit};
 use crate::repeat::{Repeat, most_players};
 use crate::starts::{Node, Starts};
 use crate::{AllChanges, Changes, GameId, Match, Rulebook, Scenery, files, options};
@@ -148,6 +149,9 @@ pub struct Machine {
     /// When the account of its first person was made (Unix time); 0: not known, or it has none.
     #[serde(default)]
     pub since: i64,
+    /// And for the scripts of maps and modes.
+    #[serde(default)]
+    pub unscripted: bool,
 }
 
 /// How somebody plays (shown next to the name).
@@ -207,6 +211,10 @@ pub struct Setup {
     pub repeat: Repeat,
     /// Whose rules and tribes the match has, if not those of the map's game: see [`Setup::rules`].
     pub rules: Option<GameId>,
+    /// What the map's script says about itself, if it has one ([`crate::modes`]).
+    pub script: Option<Mode>,
+    /// In the order in which they were chosen.
+    pub modes: Vec<Mode>,
     /// No new match: the people here watch a replay together.
     pub show: Option<Show>,
     /// What the host calls the rules, for the others to read.
@@ -408,6 +416,10 @@ pub enum Problem {
     Files { machine: u32, game: GameId },
     /// Its release plays the game by other rules; `None`: matches of several games.
     Release { machine: u32, game: Option<GameId> },
+    /// Scripts go another way with its release.
+    Scripts { machine: u32 },
+    /// This mode, or the script of the map.
+    Mode { id: String, why: Unfit },
     /// Two people at one machine whose games cannot be shown side by side.
     Screens { machine: u32 },
     /// Somebody is not ready.
@@ -645,7 +657,7 @@ impl Setup {
     /// of the map's game.
     pub fn set_map(&mut self, map: Map, places: Vec<Option<Tribe>>) {
         let before = std::mem::replace(&mut self.map, map).game;
-        (self.campaign, self.mission) = (false, None);
+        (self.campaign, self.mission, self.script) = (false, None, None);
         let before_rules = self.rules.filter(|r| self.map.game.rules().contains(r) && self.map.game == before);
         self.rules = before_rules.or_else(|| self.only_rules());
         self.wl = (self.rules() == GameId::Wl).then(|| self.wl.unwrap_or_default());
@@ -693,6 +705,7 @@ impl Setup {
                 self.people[i].place = self.place_for_new();
             }
         }
+        self.keep_seats();
     }
 
     /// A computer player who cannot play the tribe here makes room for one who can.
@@ -774,6 +787,7 @@ impl Setup {
         for p in self.people.iter_mut().filter(|p| p.place.is_some_and(|at| usize::from(at) > count)) {
             (p.place, p.ready) = (None, false);
         }
+        self.keep_seats();
     }
 
     pub fn place(&self, player: u8) -> Option<&Place> {
@@ -820,7 +834,8 @@ impl Setup {
     fn computer_makes_room(&mut self) -> Option<u8> {
         let can_go = |p: &Place| {
             let playable = p.tribe.is_none_or(|t| t.game.all_tribes().any(|n| n == t.number));
-            !p.closed && p.computer.is_some() && (playable || !p.fixed)
+            let is_somebody = p.computer.as_ref().is_some_and(|c| c.ai != ai::SCRIPT);
+            !p.closed && is_somebody && (playable || !p.fixed)
         };
         let at = self.places.iter().position(can_go)?;
         let offered = self.offered();
@@ -1054,6 +1069,7 @@ impl Setup {
         if let Some(p) = self.place_mut(player) {
             (p.computer, p.tribe, p.closed) = (computer, tribe, false);
         }
+        self.keep_seats();
         self.check_guises();
         true
     }
@@ -1149,8 +1165,10 @@ impl Setup {
     }
 
     /// Places with a computer player.
+    /// Places with a computer player. (Those of scripts are no computer players.)
     pub fn computer_places(&self) -> Vec<u8> {
-        (1..=self.places.len() as u8).filter(|n| self.place(*n).is_some_and(|p| p.computer.is_some())).collect()
+        let plays = |p: &Place| p.computer.as_ref().is_some_and(|c| c.ai != ai::SCRIPT);
+        (1..=self.places.len() as u8).filter(|n| self.place(*n).is_some_and(plays)).collect()
     }
 
     fn set_like(&mut self, player: u8, computer: &Computer) -> bool {
@@ -1262,6 +1280,7 @@ impl Setup {
         if closed {
             self.clear(player);
         }
+        self.keep_seats();
     }
 
     fn clear(&mut self, player: u8) {
@@ -1299,7 +1318,11 @@ impl Setup {
             if m.unmixed && is_mix(&games) {
                 v.push(Problem::Release { machine: m.number, game: None });
             }
+            if m.unscripted && self.scripted() {
+                v.push(Problem::Scripts { machine: m.number });
+            }
         }
+        v.extend(self.mode_problems());
         v.extend(self.too_large(&self.repeat));
         for m in &self.machines {
             let game = |n: u8| self.place(n).and_then(|p| p.tribe).map_or(self.rules(), |t| t.game);
@@ -1435,6 +1458,9 @@ impl Setup {
                     m.set_computer(n, Some(c.clone()));
                 }
             }
+        }
+        if let Some(start) = s.start_of_scripts(seed)? {
+            m.begin_scripts(start)?;
         }
         m.set_tempers((1..=s.places.len() as u8).map(|n| s.temper(n)).collect());
         Ok(m)

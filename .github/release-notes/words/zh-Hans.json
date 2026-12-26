@@ -401,6 +401,8 @@
  "Android: a tap on a text field always opens your device's own keyboard, in the menu and in matches of all games, so swiping, corrections, suggestions and every language work. The page moves up so that the keyboard never covers what you are writing. With a controller you still get letters it can press.": "Android：点按文本框时，菜单和所有游戏的对局中都会打开设备自带的键盘，因此滑行输入、自动更正、候选词和各种语言都能使用。页面会向上移动，键盘不会再挡住正在输入的内容。使用手柄时，仍会显示可用手柄选择的字母。",
  "A match that you play alone can be turned back: by a second, a minute or to any moment. A new order goes on from there, and the way it went before can be chosen again.": "独自进行的对局可以倒退一秒、一分钟或回到任意时刻。新的命令会从那里继续，之前的走向也可以重新选择。",
  "What is new is divided by game, and whoever starts for the first time reads there what the program can do": "“新内容”按游戏分类；第一次启动的玩家可以在那里了解本程序的功能",
+ "Modes for The Settlers III and IV: small scripts that change how a match is played or won, chosen before the match, several at once. Five are there: King of the hill, Capital, Only bows, Waves (all people together against raiders) and Helping hand.": "工人物语3和4的模式：改变对局玩法或胜利条件的小脚本，开局前选择，可同时选多个。自带五个：山丘之王、都城、只用弓箭、敌潮（所有玩家共同对抗强盗）和援助之手。",
+ "Scripts of your own in Lua for maps and modes of The Settlers III and IV: goals, clocks, messages, questions, new troops and what makes somebody win. A file with the map's name and \".lua\" beside the map starts with it; modes belong into the folder \"modes\". Everything is saved with the match and works with several players.": "可以用 Lua 为工人物语3和4的地图和模式编写自己的脚本：目标、时钟、消息、提问、新部队以及胜利条件。与地图同名、扩展名为“.lua”的文件放在地图旁边就会随地图启动；模式放入“modes”文件夹。一切都随对局保存，多人对局也可使用。",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "引擎内部的小修复和改进，这次没有新内容可看。",
  "Small fixes and improvements.": "小修复和改进。",
  "0.4.357": [

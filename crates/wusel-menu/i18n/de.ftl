@@ -1389,6 +1389,26 @@ page-credit-portmaster = Bringt Spiele auf Handhelds.
 page-credit-font = Eine der Schriften, die du hier liest.
 page-credit-tools = Gebaut mit Rust, wgpu, winit, cpal, Symphonia, gilrs, Fluent und vielem mehr.
 
+page-modes = Modi
+page-modes-help = Worum es außer dem Üblichen geht: König des Hügels, Wellen von Angreifern und mehr. Mehrere lassen sich verbinden.
+page-modes-none = keine
+page-modes-none-text = Für diese Partie gibt es keine Modi.
+page-mode-take = Damit spielen
+page-mode-remove = Ohne ihn
+page-mode-of-map = Skript der Karte
+page-mode-of-map-help = Es gehört zur Karte und ist immer dabei.
+page-mode-broken = hat einen Fehler
+page-mode-broken-text = Dieser Modus lässt sich nicht spielen, sein Skript hat einen Fehler:
+page-mode-seat = Ein Platz der Partie gehört dem Modus: { $name }.
+page-mode-areas = Die Karte braucht Gebiete mit diesen Namen: { $names }.
+page-mode-not-for = Nicht gemacht für: { $games }.
+page-mode-fixes = Diese Optionen stehen fest:
+page-mode-fixed = Festgelegt durch: { $name }.
+page-mode-too-many = Mehr Modi als diese sind nicht möglich.
+page-modes-folder = Ordner meiner Modi
+page-problem-mode-game = { $name } ist nicht für { $game } gemacht.
+page-problem-mode-seat = { $name } braucht einen freien Platz.
+page-problem-mode-missing = { $name } ist nicht auf diesem Gerät. Wähle es neu aus.
 # Games and add-ons
 page-sources = Spiele und Zusätze
 page-sources-help = Deine Spiele und dazu Karten, Kampagnen und Grafiken von Spielern: wem sie gehören, wo es sie gibt und was hier ist.

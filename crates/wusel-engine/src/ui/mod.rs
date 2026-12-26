@@ -8,6 +8,7 @@
 
 mod ahead;
 mod another;
+mod asked;
 mod bars;
 mod crush;
 mod dark;
@@ -251,6 +252,8 @@ pub enum UiEvent {
     TutorialNext,
     /// Tutorial window's main text: "reset" (script event COMMAND 1711).
     TutorialReset,
+    /// An answer to the question in the window below.
+    Answer { question: u64, choice: u8 },
     /// The win/loss banner was clicked: leave to the result screen.
     EndGame,
     SaveAs(String),
