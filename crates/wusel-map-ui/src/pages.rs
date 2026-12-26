@@ -989,13 +989,18 @@ impl Desk {
         self.entry(key, d, Value::Text { text: text.into(), hint: hint.into(), most })
     }
 
+    /// The language of the texts below.
+    pub(crate) fn language_line(&mut self) -> Entry {
+        let names = LANGUAGES.iter().map(|l| if *l == "*" { self.words.say("map-every-language") } else { self.words.say(&format!("map-language-{l}")) });
+        let languages = Value::Choice { names: names.map(Rc::from).collect(), at: self.texts_in };
+        self.entry("text-language", Do::TextLanguage, languages)
+    }
+
     fn about_tab(&mut self, p: Page) -> Page {
         let info = self.ed.doc().info().clone();
         let language = text_language(self.texts_in);
         let texts = [TextKind::Description, TextKind::Tips].map(|k| text_of(self.ed.doc(), k, language));
         let [description, tips] = texts;
-        let names = LANGUAGES.iter().map(|l| if *l == "*" { self.words.say("map-every-language") } else { self.words.say(&format!("map-language-{l}")) });
-        let languages = Value::Choice { names: names.map(Rc::from).collect(), at: self.texts_in };
         let mode = [Mode::Conflict, Mode::Mission, Mode::Cooperation].iter().position(|m| *m == info.mode).unwrap_or(0);
         let goods = [StartGoods::Default, StartGoods::Few, StartGoods::Medium, StartGoods::Many].iter().position(|m| *m == info.start_goods).unwrap_or(0);
         let mut lines = vec![
@@ -1008,7 +1013,7 @@ impl Desk {
         let v = self.choice("goods", &["default", "few", "medium", "many"], goods);
         lines.push(self.entry("goods", Do::Goods, v));
         lines.push(self.head("texts"));
-        lines.push(self.entry("text-language", Do::TextLanguage, languages));
+        lines.push(self.language_line());
         lines.push(self.typed_line("description", Do::Description, description, 900));
         lines.push(self.typed_line("tips", Do::Tips, tips, 900));
         p.with("main", Body::Options(lines.into()))

@@ -10,11 +10,12 @@ use wusel_input::{
 use wusel_mapgen::Recipe;
 use wusel_ui::node::id;
 
-pub const SCENES: [&str; 43] = [
+pub const SCENES: [&str; 44] = [
     "ground", "height", "nature", "resources", "starts", "things", "areas", "select", "paste", "wheel", "pad", "layer", "more", "layers",
     "symmetry", "leave", "map", "players", "check", "fair", "whole", "file", "random", "tribe", "drawer", "mirrored",
     "sheet", "sketch", "sketch-starts", "sketch-tools", "sketch-wheel", "sketch-mirror", "four",
     "script", "rules-none", "rules", "rule", "sentence", "script-words", "script-events", "script-text", "script-line", "named",
+    "script-texts",
 ];
 
 /// Only for pictures: somebody is just drawing, and what comes of it.
@@ -37,7 +38,7 @@ rule{
   },
   does = {
     { "give", player(1), "board", 20 },
-    { "say", players, "The mill is ours!" },
+    { "say", players, text{ en = "The mill is ours!", de = "Die Mühle ist unser!" } },
   },
   times = 3,
 }
@@ -272,10 +273,14 @@ pub fn walk(p: &mut Person, scene: &str) {
             tab(p, SCRIPT);
             p.choose(id("script-rules"), 0);
         }
-        "rules" | "rule" | "sentence" | "script-words" | "script-events" | "script-text" | "script-line" => {
+        "rules" | "rule" | "sentence" | "script-words" | "script-events" | "script-text" | "script-line" | "script-texts" => {
             p.desk.set_script(TEXT);
             tab(p, SCRIPT);
-            if scene.starts_with("script-t") || scene == "script-line" {
+            if scene == "script-texts" {
+                p.choose(id("script-texts"), 0);
+                return p.wait(0.5);
+            }
+            if scene == "script-text" || scene == "script-line" {
                 p.choose(id("script-text"), 0);
                 if scene == "script-line" {
                     // (whoever has a keyboard needs no field for one line)

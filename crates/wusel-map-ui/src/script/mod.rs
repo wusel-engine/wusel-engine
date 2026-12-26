@@ -5,6 +5,7 @@
 
 mod blocks;
 pub(crate) mod sheet;
+mod texts;
 mod write;
 
 use crate::{
@@ -39,6 +40,8 @@ pub(crate) enum View {
     Words { rule: usize, side: Side, n: Option<usize> },
     /// What a rule can wait for.
     Events(usize),
+    /// Everything it says, by language.
+    Texts,
 }
 
 impl View {
@@ -52,6 +55,7 @@ impl View {
             View::Sentence { .. } => "sentence",
             View::Words { .. } => "script words",
             View::Events(_) => "script events",
+            View::Texts => "script texts",
         }
     }
 }
@@ -179,6 +183,7 @@ impl Desk {
             View::Sentence { rule, side, n } => self.sentence_page(rule, side, n),
             View::Words { .. } => self.words_page(),
             View::Events(n) => self.events_page(n),
+            View::Texts => self.texts_page(),
         }
     }
 
@@ -196,6 +201,7 @@ impl Desk {
             lines.push(self.press_line("script-rules", Do::Script(View::Rules)));
             lines.push(self.press_line("script-text", Do::Script(View::Text)));
             if has_own {
+                lines.push(self.press_line("script-texts", Do::Script(View::Texts)));
                 lines.push(self.press_line("script-try", Do::Try));
                 lines.push(self.press_line("script-away", Do::ScriptAway));
             }

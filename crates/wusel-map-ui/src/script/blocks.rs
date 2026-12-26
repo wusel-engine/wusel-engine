@@ -9,7 +9,7 @@ use std::rc::Rc;
 use wusel_match::{
     GameId,
     script::{
-        blocks::{Block, Blocks, Is, SIGNS, Sentence, Side, Term, quote, with_new},
+        blocks::{Block, Blocks, Is, SIGNS, Sentence, Side, Term, in_languages, quote, with_new},
         events::EventKind,
         words,
     },
@@ -122,11 +122,14 @@ pub(crate) struct Draft {
     pub number: i64,
     /// What is said, or the code.
     pub text: String,
+    /// What is said in all languages, and which of them `text` is; nothing for a plain text.
+    pub texts: Vec<(String, String)>,
+    pub main: usize,
 }
 
 impl Default for Draft {
     fn default() -> Self {
-        Draft { form: Form::Count, who: "player(1)".into(), what: "soldiers".into(), area: None, sign: 0, number: 10, text: String::new() }
+        Draft { form: Form::Count, who: "player(1)".into(), what: "soldiers".into(), area: None, sign: 0, number: 10, text: String::new(), texts: Vec::new(), main: 0 }
     }
 }
 
@@ -173,7 +176,11 @@ impl Draft {
             Form::Give | Form::Take => format!("{{ \"{}\", {who}, {what}, {n} }}", self.form.name()),
             Form::Create => format!("{{ \"create\", {who}, {what}, {n}{} }}", area.map(|a| format!(", {a}.center")).unwrap_or_default()),
             Form::Forbid | Form::Allow => format!("{{ \"{}\", {who}, {what} }}", self.form.name()),
-            Form::Say => format!("{{ \"say\", {who}, {} }}", quote(&self.text)),
+            Form::Say if self.texts.is_empty() => format!("{{ \"say\", {who}, {} }}", quote(&self.text)),
+            Form::Say => {
+                let all = self.texts.iter().enumerate().map(|(n, (l, t))| (l.as_str(), if n == self.main { &self.text } else { t }.as_str()));
+                format!("{{ \"say\", {who}, {} }}", in_languages(all))
+            }
             Form::Win | Form::Lose => format!("{{ \"{}\", {who} }}", self.form.name()),
             Form::Code => self.text.clone(),
         }
@@ -218,7 +225,13 @@ impl Draft {
         let draft = match (form, &s.parts[..]) {
             (Form::Wait, [n]) => Draft { number: whole(n)?, ..base },
             (Form::Win | Form::Lose, [of]) => Draft { who: who(of)?, ..base },
-            (Form::Say, [of, t]) => Draft { who: who(of)?, text: text(t)?, ..base },
+            (Form::Say, [of, t]) => match &t.is {
+                Is::Worded(all) => {
+                    let main = all.iter().position(|a| a.0 == "en").unwrap_or(0);
+                    Draft { who: who(of)?, text: all[main].1.clone(), texts: all.clone(), main, ..base }
+                }
+                _ => Draft { who: who(of)?, text: text(t)?, ..base },
+            },
             (Form::Forbid | Form::Allow, [of, what]) => Draft { who: who(of)?, what: text(what)?, ..base },
             (Form::Give | Form::Take | Form::Create, [of, what, n]) => Draft { who: who(of)?, what: text(what)?, number: whole(n)?, ..base },
             (Form::Create, [of, what, n, at]) => {
@@ -284,7 +297,7 @@ impl Writing {
 
 impl Desk {
     /// The page while the text cannot be read.
-    fn unread(&mut self, p: Page, why: &str, line: u32) -> Page {
+    pub(super) fn unread(&mut self, p: Page, why: &str, line: u32) -> Page {
         let text = self.words.fill("map-script-line-says", &[("n", &line.to_string()), ("text", why)]);
         let acts = vec![Item { rank: Rank::Main, ..self.item("script-mistake", Some(Sign::Brush), Do::ScriptLine(line)) }];
         let title = self.words.say("map-script-unread");
@@ -657,7 +670,7 @@ mod tests {
 
     const RULE: &str = r#"rule{
   when = { { "soldiers", player(1), area("hill"), "<", 10 }, { "time", ">", 20 }, { "chance", 30 }, { "alive", me }, function() return x end, { "board", "player", ">=", 3 } },
-  does = { { "give", players, "board", 5 }, { "create", player(2), "swordsman", 3, area("hill").center }, { "say", players, "He said \"no\"" },
+  does = { { "give", players, "board", 5 }, { "create", player(2), "swordsman", 3, area("hill").center }, { "say", players, "He said \"no\"" }, { "say", me, text{ de = "Ja", en = "Yes", ["zh-Hans"] = "是" } },
     { "win", player(1) }, { "wait", 5 }, { "forbid", player(1), "castle" }, { "give", me, "board", 5, place(1, 2) }, { "look", player(1), player(2).start } },
 }"#;
 
@@ -675,8 +688,9 @@ mod tests {
         };
         use Form::*;
         assert_eq!(read(Side::When).iter().map(|d| d.form).collect::<Vec<_>>(), [Count, Time, Chance, Code, Code, Count]);
-        assert_eq!(read(Side::Does).iter().map(|d| d.form).collect::<Vec<_>>(), [Give, Create, Say, Win, Wait, Forbid, Code, Code]);
+        assert_eq!(read(Side::Does).iter().map(|d| d.form).collect::<Vec<_>>(), [Give, Create, Say, Say, Win, Wait, Forbid, Code, Code]);
         assert_eq!((read(Side::When)[0].area.as_deref(), read(Side::Does)[2].text.as_str()), (Some("hill"), "He said \"no\""));
+        assert_eq!((read(Side::Does)[3].text.as_str(), read(Side::Does)[3].main), ("Yes", 1));
     }
 
     #[test]

@@ -190,6 +190,8 @@ pub(crate) enum Do {
     NewRule,
     NoRule(usize),
     RuleName(usize),
+    /// One of its texts, by number.
+    ScriptSays(usize),
     RulePause(usize),
     RuleTimes(usize),
     RuleAsCode(usize),
@@ -495,7 +497,7 @@ impl Desk {
 
             Do::Script(view) => self.open_script(view),
             Do::ScriptAway => self.drop_script(),
-            Do::ScriptPoint | Do::ScriptFind | Do::ScriptWrite | Do::RuleName(_) | Do::RulePause(_) | Do::RuleTimes(_) | Do::Draft(_) => {}
+            Do::ScriptPoint | Do::ScriptFind | Do::ScriptWrite | Do::RuleName(_) | Do::ScriptSays(_) | Do::RulePause(_) | Do::RuleTimes(_) | Do::Draft(_) => {}
             Do::ScriptLine(n) => self.show_line_of_script(n),
             Do::ScriptBack(back) => self.step_script(back),
             Do::ScriptStep(by) => self.step_line(by),
@@ -901,6 +903,7 @@ impl Desk {
             Do::ScriptFind => self.find_in_script(Some(&text), true),
             Do::ScriptWrite => self.write_line(&text),
             Do::RuleName(n) => self.name_rule(n, &text),
+            Do::ScriptSays(n) => self.say_in_script(n, &text),
             Do::Draft(_) => self.say_draft(text),
             _ => {}
         }
