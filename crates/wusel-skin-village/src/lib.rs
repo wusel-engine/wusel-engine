@@ -71,9 +71,14 @@ impl Default for Village {
 
 impl Village {
     pub fn new() -> Village {
+        Village::with_theme(include_str!("village.theme"))
+    }
+
+    /// With another text than `village.theme`, to try one.
+    pub fn with_theme(text: &str) -> Village {
         let mut theme = Theme::default();
         // the file belongs to the program: a mistake shows in the tests
-        if let Err(e) = theme.read(include_str!("village.theme")) {
+        if let Err(e) = theme.read(text) {
             eprintln!("village.theme, {e}");
         }
         Village { theme, rooms: rooms::scenes(), village: village().map(Rc::new), touched: Cell::new(false) }
@@ -165,26 +170,12 @@ impl Skin for Village {
         if page.id == SETUP {
             return Some(setup::arrange(page, room));
         }
-        // bars over a land that is worked on: the usual ones, in this look
-        if matches!(&*page.kind, "land" | "choosing") {
+        // (every page but the first stands as in the menus of the games, in this look)
+        if &*page.kind != "start" {
             return None;
         }
-        // the first page of all has to be seen whole: on a small screen the usual one is best at that
-        if &*page.kind == "files" && !compose::Stand::of(room).rack {
-            return None;
-        }
-        // (what is mirrored in the map editor lies over its map; in the menu it is a page)
-        let mirrors = &*page.kind == "symmetry" && page.part("story").is_none();
-        if mirrors || matches!(&*page.kind, "choose" | "seat" | "message" | "behind") {
-            return Some(compose::sheet(page, room));
-        }
-        let start = if &*page.kind == "start" {
-            self.touched.set(room.finger > 44.0);
-            start::arrange(self.start(), page, room)
-        } else {
-            None
-        };
-        Some(start.unwrap_or_else(|| compose::Maker::new(page, room).compose()))
+        self.touched.set(room.finger > 44.0);
+        start::arrange(self.start(), page, room)
     }
 
     fn backdrop(&self, page: &Page) -> Backdrop {

@@ -3,8 +3,8 @@
 # belong to its shadow.
 name = village
 panels = true
-page_width = 1500
-target = 64
+page_width = 1840
+target = 62
 gap = 14
 bar = 12
 ring = 0
