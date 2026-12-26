@@ -303,6 +303,7 @@ action-match-s4-give-again = Вернуть отменённый приказ
 action-match-s4-build-again = Снести и построить заново
 action-match-s4-next-site = Следующая стройка
 action-match-s4-previous-site = Предыдущая стройка
+action-match-s4-all-sites = Все стройки
 action-match-s4-next-same = Следующее в том же виде
 action-match-s4-previous-same = Предыдущее в том же виде
 action-match-s4-priority = Приоритет стройке

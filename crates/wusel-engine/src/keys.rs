@@ -64,6 +64,8 @@ pub enum Own {
     BuildAgain,
     /// The next building site, or the one before.
     Site { back: bool },
+    /// All own building sites are chosen together.
+    AllSites,
     /// The next building of the kind that does as this one does: is built, works or stands still,
     /// has priority or not.
     Same { back: bool },
@@ -91,7 +93,7 @@ pub enum Own {
     Page(u8, u8),
 }
 
-const OWN: [(Own, &str, &str, Use); 59] = [
+const OWN: [(Own, &str, &str, Use); 60] = [
     (Own::Alike, "s4_alike", "Select all like this nearby", Use::Hold),
     (Own::AllAlike, "s4_all_alike", "The same, further away", Use::Hold),
     (Own::Straight, "s4_straight", "Go there without fighting", Use::Press),
@@ -124,6 +126,7 @@ const OWN: [(Own, &str, &str, Use); 59] = [
     (Own::BuildAgain, "s4_build_again", "Tear down and build again", Use::Press),
     (Own::Site { back: false }, "s4_next_site", "Next building site", Use::Press),
     (Own::Site { back: true }, "s4_previous_site", "Previous building site", Use::Press),
+    (Own::AllSites, "s4_all_sites", "All building sites", Use::Press),
     (Own::Same { back: false }, "s4_next_same", "Next one in the same state", Use::Press),
     (Own::Same { back: true }, "s4_previous_same", "Previous in the same state", Use::Press),
     (Own::Priority, "s4_priority", "Priority for a site", Use::Press),
@@ -240,6 +243,7 @@ const TABLE: &[Line] = {
         (O(Own::BuildAgain), "", "Ctrl+Delete", "", ""),
         (O(Own::Site { back: false }), "", "", "", ""),
         (O(Own::Site { back: true }), "", "", "", ""),
+        (O(Own::AllSites), "", "", "", ""),
         (O(Own::Same { back: false }), "", "", "", ""),
         (O(Own::Same { back: true }), "", "", "", ""),
         (O(Own::Priority), "", "", "", ""),
@@ -361,7 +365,7 @@ impl Rules {
             "match.s4_settings" => !self.settings,
             "match.s4_debug_build" => !self.debug,
             "match.s4_take_back" | "match.s4_give_again" | "match.s4_build_again" => !self.back,
-            "match.s4_build_like" | "match.s4_copy_house" | "match.s4_paste_house" => !self.houses,
+            "match.s4_build_like" | "match.s4_copy_house" | "match.s4_paste_house" | "match.s4_all_sites" => !self.houses,
             _ => false,
         }
     }

@@ -303,6 +303,7 @@ action-match-s4-give-again = 重新下达该命令
 action-match-s4-build-again = 拆除并重建
 action-match-s4-next-site = 下一个工地
 action-match-s4-previous-site = 上一个工地
+action-match-s4-all-sites = 所有工地
 action-match-s4-next-same = 下一个同状态建筑
 action-match-s4-previous-same = 上一个同状态建筑
 action-match-s4-priority = 工地优先

@@ -303,6 +303,7 @@ action-match-s4-give-again = Redonner l'ordre annulé
 action-match-s4-build-again = Démolir et reconstruire
 action-match-s4-next-site = Chantier suivant
 action-match-s4-previous-site = Chantier précédent
+action-match-s4-all-sites = Tous les chantiers
 action-match-s4-next-same = Suivant dans le même état
 action-match-s4-previous-same = Précédent dans le même état
 action-match-s4-priority = Priorité à un chantier

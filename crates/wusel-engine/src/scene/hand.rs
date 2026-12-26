@@ -652,6 +652,7 @@ impl Scene {
                 Some(Own::GiveAgain) => return done(self.turn_orders(true)),
                 Some(Own::BuildAgain) => return done(self.build_again()),
                 Some(Own::Site { back }) => return done(self.next_site(back)),
+                Some(Own::AllSites) => return done(self.choose_sites()),
                 Some(Own::Same { back }) => return done(self.next_same(back)),
                 Some(Own::Priority) => return event(self.ui.press_on_panel(&["GUI_CT_HIGHPRIORITY_TT"])),
                 Some(Own::FillTower) => return event(self.ui.press_on_panel(&["GUI_CT_FULL_TT"])),

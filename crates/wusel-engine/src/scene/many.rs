@@ -70,6 +70,15 @@ fn ring(info: &BuildingInfo, at: Pos) -> (Pos, i32) {
     (middle, all.iter().map(|p| middle.dist(*p)).max().unwrap_or(0) + 1)
 }
 
+/// The building sites of a player, those near `at` first.
+fn sites(g: &Game, player: u8, at: Option<Pos>) -> Vec<Id> {
+    let own = g.entities.iter().filter(|e| e.alive && e.owner == player);
+    let own = own.filter(|e| matches!(&e.kind, Kind::Building(b) if b.site.is_some()));
+    let mut all: Vec<(i32, Id)> = own.map(|e| (at.map_or(0, |at| at.dist(e.pos)), e.id)).collect();
+    all.sort_unstable();
+    all.into_iter().map(|s| s.1).collect()
+}
+
 /// The house an order is for.
 fn house_of(c: &Command) -> Option<Id> {
     match *c {
@@ -193,6 +202,20 @@ impl Scene {
         let fits = |o: &Building| if b.site.is_some() { o.site.is_some() } else { same_page(b, o) };
         let all = g.entities.iter().filter(|e| e.alive && e.owner == self.player);
         all.filter(|e| matches!(&e.kind, Kind::Building(o) if fits(o)) && there(g, e.pos)).map(|e| e.id).collect()
+    }
+
+    /// All building sites of the player are chosen: the page is that of the one that is open, or of
+    /// the nearest to the middle of the picture. False: there are none.
+    pub(super) fn choose_sites(&mut self) -> bool {
+        if !crate::options::on("many_houses") {
+            return false;
+        }
+        let g = self.session.game();
+        let all = sites(g, self.player, self.ui.view_center);
+        let open = self.ui.building_shown().filter(|id| all.contains(id));
+        let Some(first) = open.or(all.first().copied()) else { return false };
+        self.choose_houses(first, all);
+        true
     }
 
     /// Those in a box like the one whose page is open join the chosen ones. False: there are none.
@@ -357,6 +380,10 @@ pub(super) mod tests {
         g.step(&[(1, Command::SitePriority { id: other })]);
         assert_eq!(also(&g, &first, other), None);
         assert_eq!(also(&g, &first, a), None, "it is no building site");
+        // all sites, the nearest first, and none of another player
+        let [near, far] = [site, other].map(|id| g.entities.get(id).unwrap().pos);
+        assert_eq!([near, far].map(|at| sites(&g, 1, Some(at))), [vec![site, other], vec![other, site]]);
+        assert!(sites(&g, 2, Some(near)).is_empty());
         // what is not for a house goes to nobody else
         assert_eq!(also(&g, &Command::GiveUp { player: 1 }, b), None);
     }
