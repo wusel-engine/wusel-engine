@@ -1269,10 +1269,11 @@ fn two_ponds() -> Option<Ponds> {
     Some(Ponds { g, ports, canal })
 }
 
-/// How much of `good` the first player has in piles and on ships.
+/// How much of `good` the first player has in piles and on ships, with what lies on the shore and
+/// is nobody's.
 fn all_of(g: &Game, good: u8) -> u32 {
     (g.entities.iter())
-        .filter(|e| e.alive && e.owner == 1)
+        .filter(|e| e.alive && e.owner < 2)
         .map(|e| match &e.kind {
             Kind::Pile(p) if p.good == good => u32::from(p.amount),
             Kind::Vehicle(v) => v.goods.iter().filter(|x| x.0 == good).map(|x| u32::from(x.1)).sum(),
@@ -1377,12 +1378,17 @@ fn both_ways(option: bool, donkeys: usize, goods: [&[&str]; 2]) -> Option<[[u32;
     }
     let mut came = [[0; 2]; 2];
     for half in &mut came {
-        for _ in 0..12_000 {
+        for t in 0..12_000 {
             g.step(&[]);
             for e in &g.veh.events {
                 if let VehEvent::TradeArrived { building, .. } = *e {
                     half[usize::from(building == b)] += 1;
                 }
+            }
+            if donkeys == 1 && t % 500 == 0 {
+                let of = |good: &str| (lying(&g, a, gd(good)), lying(&g, b, gd(good)), all_of(&g, gd(good)));
+                let legs: Vec<_> = g.veh.couriers.values().collect();
+                eprintln!("{t:5} {half:?} {}: at A, at B, all {:?}, {}: {:?}, {legs:?}", goods[0][0], of(goods[0][0]), goods[1][0], of(goods[1][0]));
             }
         }
     }
