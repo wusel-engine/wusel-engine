@@ -585,6 +585,8 @@ impl Desk {
                     self.entry("its-land", Do::Its("its-land"), Value::Choice { names, at: usize::from(owner).min(players) })
                 }
                 Areas::Dark => self.entry("its-dark", Do::Its("its-dark"), Value::Switch(dark)),
+                // (a place can be in several of them; their tool has them)
+                Areas::Named => continue,
                 Areas::Harbour => self.entry("its-harbour", Do::Its("its-harbour"), Value::Switch(harbour)),
                 Areas::Animals => {
                     let mut names: Vec<Rc<str>> = vec![self.words.say("map-nothing-there").into()];

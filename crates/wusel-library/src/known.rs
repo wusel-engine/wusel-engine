@@ -60,6 +60,10 @@ pub struct Known {
     pub more_people: bool,
     pub licence: String,
     pub permission: Permission,
+    /// Address of a list of its maps that its makers keep, with their hashes
+    /// ([`crate::collections`]).
+    #[serde(default)]
+    pub index: Option<String>,
     /// Which source in the list of the library can be loaded with one press.
     #[serde(default)]
     pub one_press: Option<String>,

@@ -58,6 +58,8 @@ struct Thinkers {
     away: Option<Later<(Crew, Orders)>>,
     /// Their orders that nobody has asked for yet.
     orders: Orders,
+    /// The same of [`Crew::take_faults`].
+    faults: Vec<(u8, String)>,
 }
 
 impl Thinkers {
@@ -68,6 +70,7 @@ impl Thinkers {
             self.here = crew;
             self.orders.extend(orders);
         }
+        self.faults.append(&mut self.here.take_faults());
         self
     }
 }
@@ -247,6 +250,11 @@ impl Live {
     /// See [`Crew::plans`].
     pub fn plans(&self, player: u8) -> Option<Vec<String>> {
         self.thinkers().back().here.plans(player, &self.shown)
+    }
+
+    /// See [`Crew::take_faults`]; waits for nobody, so the newest may come a tick later.
+    pub fn take_faults(&mut self) -> Vec<(u8, String)> {
+        std::mem::take(&mut self.crew.get_mut().unwrap_or_else(PoisonError::into_inner).faults)
     }
 
     /// See [`Crew::to_bytes`].

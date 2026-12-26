@@ -55,10 +55,20 @@ pub enum Difference<'a> {
 /// Before the name of the built-in one: `changed-vanilla`.
 const WORKING: &str = "changed-";
 
+/// One of [`BUILTIN`], or one with a balance ([`crate::balances`]).
+pub fn is_built_in(id: &str) -> bool {
+    BUILTIN.contains(&id) || crate::balances::of(id).is_some()
+}
+
 /// The id of what people make of a built-in preset by changing something, until they give it a name:
-/// there is one for each of the three, used again and again.
-pub fn working_id(base: usize) -> String {
-    format!("{WORKING}{}", BUILTIN[base.min(RECOMMENDED)])
+/// there is one for each, used again and again.
+pub fn working_id(built_in: &str) -> String {
+    format!("{WORKING}{built_in}")
+}
+
+/// The id of the built-in preset if this is one of those.
+pub fn working(id: &str) -> Option<&str> {
+    id.strip_prefix(WORKING).filter(|b| is_built_in(b))
 }
 
 /// What the first start called the preset it made for whoever wanted the original games (up to 0.5: now
@@ -72,17 +82,17 @@ pub fn originals(name: &str) -> Option<&str> {
     ORIGINALS.iter().find_map(|o| name.strip_prefix(o)).filter(end)
 }
 
-/// The built-in preset if the id is one of those.
-pub fn working(id: &str) -> Option<usize> {
-    let base = id.strip_prefix(WORKING)?;
-    BUILTIN.iter().position(|b| *b == base)
+/// On which of [`BUILTIN`] the preset with this id is built, if that can be read from it.
+pub fn base_of(id: &str) -> Option<usize> {
+    let id = working(id).or_else(|| former(id)).unwrap_or(id);
+    BUILTIN.iter().position(|b| *b == id).or_else(|| crate::balances::of(id).map(|_| RECOMMENDED))
 }
 
 static NO_CHANGES: Changes = Changes(BTreeMap::new());
 
 /// Of which built-in one a deleted preset was the changed version: its id is the one it had, a dash
 /// and a number.
-pub fn former(id: &str) -> Option<usize> {
+pub fn former(id: &str) -> Option<&str> {
     let (was, _) = id.rsplit_once('-').filter(|_| working(id).is_none())?;
     working(was)
 }
@@ -94,7 +104,7 @@ impl Preset {
     }
 
     pub fn by_id(id: &str) -> Option<Preset> {
-        BUILTIN.iter().position(|b| *b == id).map(Preset::builtin)
+        BUILTIN.iter().position(|b| *b == id).map(Preset::builtin).or_else(|| crate::balances::preset(id))
     }
 
     /// A new one that begins like a built-in one. [`crate::Store::add`] gives it
@@ -131,7 +141,7 @@ impl Preset {
     /// The changed numbers of buildings and units of a game, for the beginning
     /// of a match.
     pub fn numbers(&self, game: Game) -> &Changes {
-        self.numbers.get(game.name()).filter(|_| self.custom).unwrap_or(&NO_CHANGES)
+        self.numbers.get(game.name()).unwrap_or(&NO_CHANGES)
     }
 
     pub fn set_numbers(&mut self, game: Game, changes: Changes) {
@@ -177,9 +187,14 @@ impl Preset {
         all
     }
 
+    /// The built-in one it was made from, as far as it knows.
+    pub fn origin(&self) -> Preset {
+        working(&self.id).and_then(Preset::by_id).unwrap_or_else(|| Preset::builtin(self.base))
+    }
+
     /// The same as the built-in one it was made from.
     pub fn is_unchanged(&self) -> bool {
-        self.kept == Kept::default() && self.differences(&Preset::builtin(self.base)).is_empty()
+        self.kept == Kept::default() && self.differences(&self.origin()).is_empty()
     }
 
     /// Is a match of these games the same with the rules of `other`? With a

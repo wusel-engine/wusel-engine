@@ -174,6 +174,9 @@ pub(crate) fn from_json(data: Json, options: &[Opt], numbers: &[Numbers]) -> Opt
                 out.unknown.extend(report.unknown);
                 out.limited.extend(report.limited.into_iter().map(|l| l.0));
             }
+            if wusel_options::balances::unknown(&game, &good).is_some() {
+                out.unknown.push(wusel_options::balances::KEY.into());
+            }
             if !good.is_empty() {
                 out.preset.numbers.insert(game, good);
             }

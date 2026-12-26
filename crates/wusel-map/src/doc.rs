@@ -320,9 +320,19 @@ pub struct Text {
 pub struct Script {
     /// The game whose functions it calls.
     pub game: Game,
-    /// `lua3.2` or `lua5.3`.
+    /// `lua3.2` and `lua5.3`: with the functions of that game. [`Script::OWN`]: with those of
+    /// this engine, the same in all games.
     pub language: String,
     pub source: String,
+}
+
+impl Script {
+    pub const OWN: &str = "wusel";
+
+    /// It is for this engine: the original games know nothing of it.
+    pub fn is_own(&self) -> bool {
+        self.language == Self::OWN
+    }
 }
 
 /// A place scripts can refer to.

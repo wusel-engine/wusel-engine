@@ -1,0 +1,15 @@
+# Copyright (c) 2021 Settlers United
+# MIT
+# Numbers that this version of the balance changes, in the names of this engine.
+family ubo
+version 3.4.0
+date 2022-09-27
+after 111
+1/axewarrior2.health 170
+1/axewarrior3.health 255
+2/blowgunner1.health 100
+2/blowgunner2.health 150
+2/blowgunner3.health 210
+0/medic1.heal 6
+0/medic2.heal 10
+0/medic3.heal 14

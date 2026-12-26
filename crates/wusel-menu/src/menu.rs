@@ -401,6 +401,7 @@ impl Menu {
             "duel" => self.first_armies(),
             "edition" => self.out(Out::Edition(EditionStep::Look)),
             "online" => self.out(Out::Look(true)),
+            "library" => self.out(Out::Offers(false)),
             "briefing" if !self.at.quiet => self.read_aloud(),
             "presets" => self.first_preset(),
             "first-day" => self.start_first_day(),
@@ -462,8 +463,13 @@ impl Menu {
             "loading" if self.world.loading.can_stop => return self.out(Out::StopLoading),
             "loading" | "welcome" => return,
             "start" if self.at.single => return self.open_single(ui, 0, false),
+<<<<<<< HEAD
             // (out of the savegames of one map to those of all)
             "saves" if self.leave_save_folder() => return self.refresh(ui),
+=======
+            // (out of the group first)
+            "library" if !self.at.library.group.is_empty() => return self.open_group(ui, ""),
+>>>>>>> next
             "setup" => return self.out(Out::Quit),
             "update" => return self.play_old(),
             _ => {}

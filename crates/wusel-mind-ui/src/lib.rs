@@ -49,7 +49,7 @@ pub use editor::{Editor, Out, With};
 /// Every kind of page there is, for tests and pictures of skins: a name, the tab, and the way
 /// from there ([`Editor::walk`]).
 #[doc(hidden)]
-pub const PAGES: [(&str, usize, &[(&str, usize)]); 17] = [
+pub const PAGES: [(&str, usize, &[(&str, usize)]); 19] = [
     ("start", 0, &[]),
     ("character", 1, &[]),
     ("plan", 2, &[]),
@@ -67,4 +67,6 @@ pub const PAGES: [(&str, usize, &[(&str, usize)]); 17] = [
     ("ask-of", 3, &[("rule", 0), ("ask-of", 0)]),
     ("deed", 3, &[("rule", 0), ("deed", 0)]),
     ("result", 5, &[("result", 0)]),
+    ("script", 0, &[("script", 0)]),
+    ("words", 0, &[("script", 0), ("words", 4)]),
 ];

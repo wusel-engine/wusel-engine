@@ -75,7 +75,7 @@ impl Game {
     /// How far around its target a spell works, and the most it does there.
     pub fn spell_size(&self, tribe: u8, k: u8) -> (i32, i32) {
         let radius = self.magic_array("SpellRadii", tribe, k, 8).clamp(0, 30);
-        (radius, self.magic_array("SpellLimitsMax", tribe, k, 10).clamp(1, 1000))
+        (radius, self.magic_array("SpellLimitsMax", tribe, k, 10).clamp(1, 5000))
     }
 
     /// Spell range: unlimited for the Maya defence and Trojan special spell.
@@ -173,11 +173,12 @@ impl Game {
         if let Some(p) = self.player_mut(owner) {
             p.mana -= cost as u32;
         }
-        let inc256 = self.rules().config.int("MAGIC", "SpellCostIncrease", 25) * 256 / 100;
-        let maxinc = self
-            .rules()
-            .config
-            .int("MAGIC", "SpellCostMaxIncrease", 400);
+        let of = |own: &[[i32; 8]], key: &str, usual: i32| {
+            let own = own.get(usize::from(tribe)).map_or(-1, |t| t[usize::from(job.spell & 7)]);
+            if own < 0 { self.rules().config.int("MAGIC", key, usual) } else { own }
+        };
+        let inc256 = of(&self.numbers().increase, "SpellCostIncrease", 25) * 256 / 100;
+        let maxinc = of(&self.numbers().increase_max, "SpellCostMaxIncrease", 400);
         let base = self.base_cost(tribe, job.spell);
         let cap = base * (maxinc + 100) / 100;
         if let Some(p) = self.mil_player(owner) {
@@ -233,10 +234,10 @@ impl Game {
         let radius = self.magic_array("SpellRadii", tribe, k, 8).clamp(0, 30);
         let lmin = self
             .magic_array("SpellLimitsMin", tribe, k, 10)
-            .clamp(1, 1000);
+            .clamp(1, 5000);
         let lmax = self
             .magic_array("SpellLimitsMax", tribe, k, 10)
-            .clamp(1, 1000);
+            .clamp(1, 5000);
         let limit = if lmin >= lmax {
             lmin
         } else {
@@ -257,6 +258,9 @@ impl Game {
                 .get(id)
                 .is_some_and(|e| g.at_war(owner, e.owner))
         };
+        // soldiers, and priests if a number says so
+        let priests = self.numbers().spells_priests != 0;
+        let soldier = |g: &Game, id: Id| (2..=5).contains(&g.unit_wt(id)) || priests && g.unit_wt(id) == wt::PRIEST;
         let (like, what) = match folk::effect(tribe, k) {
             Effect::Of(like, what) => (like, what),
             Effect::Pioneers => return self.spell_pioneers(owner, at, radius, limit),
@@ -271,7 +275,7 @@ impl Game {
                 let ids: Vec<Id> = self
                     .settlers_in(at, radius)
                     .into_iter()
-                    .filter(|&i| own(self, i) && (2..=5).contains(&self.unit_wt(i)))
+                    .filter(|&i| own(self, i) && soldier(self, i))
                     .filter(|&i| self.unit(i).is_some_and(|u| u.shield_until <= tick))
                     .take(limit)
                     .collect();
@@ -291,12 +295,12 @@ impl Game {
                     .rules()
                     .config
                     .int("MAGIC", "LightningBoltDamageMax", 100);
-                let ids: Vec<Id> = self
-                    .settlers_in(at, radius)
-                    .into_iter()
-                    .filter(|&i| enemy(self, i) && (2..=7).contains(&self.unit_wt(i)))
-                    .take(limit)
-                    .collect();
+                let mut ids = self.settlers_in(at, radius);
+                ids.retain(|&i| enemy(self, i) && (2..=7).contains(&self.unit_wt(i)));
+                if self.numbers().lightning_soldiers != 0 {
+                    ids.sort_by_key(|&i| self.unit_wt(i) == 7);
+                }
+                ids.truncate(limit);
                 let done = ids.len();
                 for i in ids {
                     let d = if dmax > dmin {
@@ -314,13 +318,22 @@ impl Game {
                 let ids: Vec<Id> = self
                     .settlers_in(at, radius)
                     .into_iter()
-                    .filter(|&i| enemy(self, i) && (2..=5).contains(&self.unit_wt(i)))
+                    .filter(|&i| enemy(self, i) && soldier(self, i))
                     .take(limit)
                     .collect();
                 let done = ids.len();
                 for i in ids {
                     let stype = self.entities.settler(i).unwrap().stype;
+                    let normal = self.numbers().convert_normal != 0;
                     let new_type = match warrior_type(stype) {
+                        // (medics stay what they are)
+                        4 if normal && crate::military::class_of(stype) == Some(crate::military::Class::M) => stype,
+                        4 if normal => {
+                            // those of the axe get swords, all who shoot get bows
+                            let class = if crate::military::class_of(stype) == Some(crate::military::Class::A) { 0 } else { 3 };
+                            let slot = class + level(stype).clamp(1, 3) as usize - 1;
+                            crate::barracks::recruit_need(tribe, slot).map_or(stype, |n| n.stype)
+                        }
                         4 => {
                             let slot = 5 + level(stype).clamp(1, 3) as usize;
                             crate::barracks::recruit_need(tribe, slot).map_or(stype, |n| n.stype)
@@ -401,7 +414,7 @@ impl Game {
                 let ids: Vec<Id> = self
                     .settlers_in(ppos, radius)
                     .into_iter()
-                    .filter(|&i| enemy(self, i) && (2..=5).contains(&self.unit_wt(i)))
+                    .filter(|&i| enemy(self, i) && soldier(self, i))
                     .filter(|&i| self.unit(i).is_some())
                     .take(limit)
                     .collect();
@@ -423,10 +436,13 @@ impl Game {
             }
             // Maya punish bowmen
             (2, spell::ATTACK) => {
+                // (those of the Mayas and Trojans shoot)
+                let special = self.numbers().butterflies_special != 0;
+                let shoots = |g: &Game, i: Id| special && g.unit_wt(i) == wt::SPECIAL && g.entities.get(i).is_some_and(|e| matches!(e.tribe, 2 | 4));
                 let ids: Vec<Id> = self
                     .settlers_in(at, radius)
                     .into_iter()
-                    .filter(|&i| enemy(self, i) && self.unit_wt(i) == 3)
+                    .filter(|&i| enemy(self, i) && (self.unit_wt(i) == 3 || shoots(self, i)))
                     .take(limit)
                     .collect();
                 let done = ids.len();
@@ -469,7 +485,7 @@ impl Game {
                     .filter(|c| self.world.inside(*c))
                     .map(|c| self.world.map_obj[self.world.idx(c)])
                     .filter(|&o| {
-                        own(self, o)
+                        self.entities.get(o).is_some_and(|e| self.helped_by(owner, e.owner))
                             && self
                                 .entities
                                 .building(o)
@@ -485,17 +501,16 @@ impl Game {
                 }
                 done
             }
-            // Trojan invisibility (own units only)
+            // Trojan invisibility (own units only, unless a number says otherwise)
             (4, spell::ATTACK) => {
-                let ids: Vec<Id> = self
-                    .settlers_in(at, radius)
-                    .into_iter()
-                    .filter(|&i| {
-                        self.entities.get(i).is_some_and(|e| e.owner == owner)
-                            && (2..=5).contains(&self.unit_wt(i))
-                    })
-                    .take(limit)
-                    .collect();
+                let mut ids = self.settlers_in(at, radius);
+                ids.retain(|&i| self.entities.get(i).is_some_and(|e| self.helped_by(owner, e.owner)) && (2..=5).contains(&self.unit_wt(i)));
+                // (who is invisible already leaves room for another one)
+                ids.retain(|&i| self.unit(i).is_some_and(|u| u.invisible_until <= tick));
+                if self.numbers().invisible_first != 0 {
+                    ids.sort_by_key(|&i| [wt::LEADER, wt::SWORD, wt::SPECIAL].iter().position(|w| *w == self.unit_wt(i)).unwrap_or(3));
+                }
+                ids.truncate(limit);
                 let done = ids.len();
                 for i in ids {
                     if let Some(u) = self.unit_mut(i) {
@@ -509,7 +524,7 @@ impl Game {
                 let ids: Vec<Id> = self
                     .settlers_in(at, radius)
                     .into_iter()
-                    .filter(|&i| enemy(self, i) && (2..=5).contains(&self.unit_wt(i)))
+                    .filter(|&i| enemy(self, i) && soldier(self, i))
                     .filter(|&i| self.unit(i).is_some())
                     .collect();
                 let mut done = 0;
@@ -529,10 +544,14 @@ impl Game {
                         continue;
                     }
                     done += 1;
+                    let fitting = self.numbers().peace_weapons != 0;
+                    // (medics carry swords wherever they are)
+                    let land = Some(self.world.owner_at(pos)).filter(|o| fitting && *o != 0 && etribe != 0);
                     let weapon = match kind {
                         wt::SWORD => crate::ids::good::SWORD,
                         wt::BOW => crate::ids::good::BOW,
-                        wt::SPECIAL => crate::barracks::recruit_need(etribe, 6).map_or(0, |n| n.weapon),
+                        wt::SPECIAL => crate::barracks::recruit_need(land.map_or(etribe, |o| self.tribe_of(o)), 6).map_or(0, |n| n.weapon),
+                        wt::LEADER if fitting => crate::ids::good::SWORD,
                         // a squad leader leaves neither sword nor armour
                         _ => 0,
                     };
@@ -544,6 +563,9 @@ impl Game {
                     self.release_settler(i);
                     if weapon != 0 {
                         self.drop_goods(pos, weapon, 1);
+                    }
+                    if kind == wt::LEADER && fitting {
+                        self.drop_goods(pos, crate::ids::good::ARMOR, 1);
                     }
                 }
                 done
