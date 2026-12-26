@@ -65,12 +65,12 @@ fn all_of_it(d: &mut Desk, kind: &str) -> Vec<String> {
     if ["de", "zh-Hans"].contains(&language.as_str()) {
         out.extend(d.ui.unreachable(0).into_iter().map(|(a, b)| format!("no way from {a:?} to {b:?}")));
     }
-    // (only the first page and the setup are arranged by the look itself)
+    // (only the first page and those of the setup are arranged by the look itself)
     if language == "de" {
         let all = d.menu.shown();
         let own = d.skin.arrange(&all, &d.ui.room());
         out.extend(own.iter().flat_map(|n| usual::forgotten(&all, n)).map(|s| format!("forgets {s}")));
-        if own.is_some() && !["start", "setup"].contains(&kind) {
+        if own.is_some() && !["start", "setup", "update"].contains(&kind) {
             out.push("not arranged as in the menus of the games".into());
         }
     }

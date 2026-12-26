@@ -159,7 +159,7 @@ fn around(exe: &Path, bundles: bool) -> Option<PathBuf> {
 
 /// Windows writes `\\?\C:\Games` for the real place of `C:\Games`. Many
 /// programs do not know that, and nobody wants to read it.
-fn plain(path: PathBuf) -> PathBuf {
+pub fn plain(path: PathBuf) -> PathBuf {
     let Some(rest) = path.to_str().and_then(|p| p.strip_prefix(r"\\?\")) else { return path };
     match rest.strip_prefix(r"UNC\") {
         Some(share) => format!(r"\\{share}").into(),

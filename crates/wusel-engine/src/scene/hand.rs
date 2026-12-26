@@ -41,6 +41,12 @@ impl Mods {
     }
 }
 
+/// The same ones, in whatever order. (Nobody is not a group.)
+fn same_members(some: &[Id], others: &[Id]) -> bool {
+    let there: HashSet<Id> = some.iter().copied().collect();
+    !others.is_empty() && some.len() == others.len() && others.iter().all(|id| there.contains(id))
+}
+
 /// `more` join `ids`, each once, until there are as many as one order reaches.
 fn add_to(ids: &mut Vec<Id>, more: impl Iterator<Item = Id>, limit: usize) {
     let mut there: HashSet<Id> = ids.iter().copied().collect();
@@ -242,12 +248,24 @@ impl Scene {
         }
     }
 
-    /// The button of group `n` was clicked: its members are selected. If the key is held that
+    /// All members of group `n` and nobody else are selected.
+    fn group_is_selected(&self, n: u8) -> bool {
+        same_members(&self.mil.selected, &self.group(n))
+    }
+
+    /// The button of group `n` was clicked: its members are selected, with the next click the view
+    /// goes there. If the key is held that
     /// makes a group, or the button is there for the next new one, the selected become it.
     pub fn press_group(&mut self, n: u8, make: bool) {
         let free = self.group(n).is_empty() && crate::options::value("side_columns") != 0;
         if !(make || free) {
-            self.select_group(n);
+            // (as its number does when it is pressed twice; here it may take longer)
+            let again = self.group_is_selected(n) && crate::options::value("side_columns") != 0;
+            if again {
+                self.look_at_group(n);
+            } else {
+                self.select_group(n);
+            }
             self.ui.came_by_group();
         } else if !self.mil.selected.is_empty() {
             self.assign_group(n);
@@ -261,9 +279,7 @@ impl Scene {
         if back {
             groups.reverse();
         }
-        let selected: HashSet<Id> = self.mil.selected.iter().copied().collect();
-        let all = |ids: &[Id]| ids.len() == selected.len() && ids.iter().all(|id| selected.contains(id));
-        let next = groups.iter().position(|g| all(&g.1)).map_or(0, |at| (at + 1) % groups.len());
+        let next = groups.iter().position(|g| same_members(&self.mil.selected, &g.1)).map_or(0, |at| (at + 1) % groups.len());
         let Some((_, ids)) = groups.into_iter().nth(next) else { return false };
         self.set_selection(ids);
         true
@@ -599,6 +615,12 @@ impl Scene {
                     let clock = &mut script.clock;
                     if clock.is_none_or(|c| c == 0) && crate::glance::on() && !crate::glance::block() {
                         (*clock, script.clock_off) = (None, !script.clock_off);
+                        // (or the other numbers would tell the time in its place)
+                        self.ui.pulse_hidden = script.clock_off;
+                        return Pressed::Done;
+                    }
+                    if clock.is_none_or(|c| c == 0) && self.ui.pulse.time.is_some() {
+                        self.ui.pulse_hidden = !self.ui.pulse_hidden;
                         return Pressed::Done;
                     }
                     *clock = match *clock {
@@ -647,6 +669,14 @@ impl Scene {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The second click on a group goes to it, whichever way it was selected.
+    #[test]
+    fn a_group_that_is_selected() {
+        assert!(same_members(&[3, 1, 2], &[1, 2, 3]));
+        assert!(!same_members(&[1, 2], &[1, 2, 3]) && !same_members(&[1, 2, 3], &[1, 2]));
+        assert!(!same_members(&[1, 2, 4], &[1, 2, 3]) && !same_members(&[], &[]));
+    }
 
     #[test]
     fn keys_held_together() {

@@ -35,7 +35,10 @@ Engine is written anew and loads the maps, graphics, sounds, videos and texts fr
 Windows: start the file, press *Install*. It needs no administrator, finds your games by itself
 and is removed like any other program. The programs are not signed with a company certificate, so
 Windows and macOS warn the first time; the
-[wiki](https://github.com/wusel-engine/wusel-engine/wiki) explains what to do.
+[wiki](https://github.com/wusel-engine/wusel-engine/wiki) explains what to do. There is a
+[small online setup](https://github.com/wusel-engine/wusel-engine/releases/latest/download/Wusel-Engine-Online-Setup.exe),
+too (0.6 MB, [as a ZIP](https://github.com/wusel-engine/wusel-engine/releases/latest/download/Wusel-Engine-Online-Setup.zip)):
+it fetches the newest version and starts it, and is the same file in every release.
 
 <details>
 <summary><b>All files, and which one is for me?</b></summary>
@@ -46,6 +49,7 @@ The [latest release](https://github.com/wusel-engine/wusel-engine/releases/lates
 | System | File |
 |---|---|
 | **Windows** (64-bit) | `wusel-engine-…-setup.exe`: start it, press *Install* |
+| Windows, a small file | `Wusel-Engine-Online-Setup.exe`: loads the newest setup, checks it and starts it |
 | Windows, without installing | `wusel-engine-…-windows-x86_64.zip`: unpack, start `wusel-engine.exe` |
 | Linux, Steam Deck | `wusel-engine-…-linux-x86_64.tar.gz`: unpack, start `wusel-engine`, or `wusel-engine-setup` for an entry in the menu |
 | Linux, as one file | `wusel-engine-…-x86_64.AppImage`: put it where you like, allow it to be started, start it. It asks about the start menu and keeps itself up to date |

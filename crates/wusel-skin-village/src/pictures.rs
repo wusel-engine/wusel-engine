@@ -26,7 +26,7 @@ pub static LARGE: &[File] = files![
     "harbour" "harbour.tiny" "harbour-lamps" "hall" "hall.tiny" "hall-lamps" "armoury" "armoury.tiny" "armoury-lamps" "inn" "inn.tiny" "inn-lamps" "store" "store.tiny" "store-lamps"
     "tower" "tower.tiny" "tower-lamps" "terrace" "terrace.tiny" "terrace-lamps" "stall" "stall.tiny" "stall-lamps" "lab" "lab.tiny" "lab-lamps" "toolmaker" "toolmaker.tiny" "toolmaker-lamps"
     "treasury" "treasury.tiny" "treasury-lamps" "garden" "garden.tiny" "garden-lamps" "beach" "beach.tiny" "beach-lamps" "gate" "gate.tiny" "gate-lamps" "road" "road.tiny" "road-lamps" "fire" "flames" "painting"
-    "setup-site" "setup-place" "setup-ground" "setup-install" "setup-portable" "setup-start" "setup-update" "setup-remove" "setup-walk" "setup-games"
+    "setup-site" "setup-place" "setup-ground" "setup-install" "setup-portable" "setup-update" "setup-remove" "setup-walk" "setup-games"
     "walker" "walker.seat" "near-tall" "near-wide" "near-phone"
     "desk-lit-arena" "desk-lit-easel" "desk-lit-harbour" "desk-lit-hq" "desk-lit-inn" "desk-lit-lab"
     "desk-lit-lookout" "desk-lit-map_stall" "desk-lit-monument" "desk-lit-store" "desk-lit-table_land"
