@@ -2335,7 +2335,7 @@ fn a_map_from_a_key() {
     };
     let first = last(&d);
     let of = |seed, size, land, minerals, mirror, players| wusel_mapkeys::MapKey::from(wusel_mapkeys::Key { seed, size, land, minerals, mirror, players });
-    let sides = of(first.seed(), 1024, 90, 15, wusel_mapkeys::Mirror::Short, 8);
+    let sides = of(first.seed(), 1024, 90, 15, wusel_mapkeys::Mirror::Both, 8);
     assert_eq!(first, sides, "two teams, west against east");
     assert!(d.reads(&first.title()));
     d.click("reset");

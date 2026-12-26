@@ -44,7 +44,7 @@ fn sort(page: &Page) -> Sorted<'_> {
     let mut bars = Vec::new();
     for p in &page.parts {
         match (&p.body, p.slot) {
-            (Body::Pick(k), _) if k.tabs || ["game", "device", "level"].contains(&p.slot) => s.tabs.push(p),
+            (Body::Pick(k), _) if k.tabs || ["game", "device"].contains(&p.slot) => s.tabs.push(p),
             (Body::Search { .. }, "say") => s.side.push(p),
             (Body::Pick(_) | Body::Search { .. }, _) => s.head.push(p),
             (Body::Explain(n), _) => s.help = Some(*n),
