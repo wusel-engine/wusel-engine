@@ -2311,8 +2311,12 @@ fn watch_scene(r: &mut Running, dt: f32) {
         r.pad.before = (0..rects.len()).map(|i| bar.contexts(v, i)).collect();
     }
     let below = bar.bottom() / scale;
+    let compares = std::mem::take(&mut v.compares);
     if let Some(sc) = r.scene.as_mut() {
         split::look_along(sc, &mut r.views, &rects, below, dt);
+    }
+    if compares {
+        home::over::open(r, home::over::Goal::Statistics);
     }
 }
 

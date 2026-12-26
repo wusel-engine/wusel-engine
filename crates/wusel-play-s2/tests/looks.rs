@@ -338,6 +338,24 @@ fn the_production_chains() {
     assert_eq!(asked(&mut desk), []);
 }
 
+/// The key for the page that compares everybody, and nothing without the option.
+#[test]
+fn the_statistics_of_the_match() {
+    let with = |standing| {
+        let mut options = options();
+        options.ui.standing = standing;
+        options
+    };
+    let Some(mut desk) = desk_of(&[Some(0)], with(true)) else { return };
+    let asked = |desk: &mut Desk| std::mem::take(&mut desk.outs).into_iter().filter(|o| matches!(o, Out::Standing)).count();
+    asked(&mut desk);
+    desk.key_with(Key::ShiftLeft, Key::F8);
+    assert_eq!(asked(&mut desk), 1);
+    desk.table.set_options(&desk.gpu, with(false));
+    desk.key_with(Key::ShiftLeft, Key::F8);
+    assert_eq!(asked(&mut desk), 0);
+}
+
 /// The help tells what the buttons do that can be seen, and which house is open.
 #[test]
 fn all_help() {

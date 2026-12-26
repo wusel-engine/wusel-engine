@@ -169,6 +169,8 @@ pub enum Sign {
     Laurel,
     /// Still being tried out: a flask.
     Trial,
+    /// How numbers went: two curves over their axes.
+    Curves,
 }
 
 impl Sign {
@@ -184,7 +186,8 @@ impl Sign {
 }
 
 /// With their names in a skin (`sign.check`).
-pub const SIGNS: [(Sign, &str); 59] = [
+pub const SIGNS: [(Sign, &str); 60] = [
+    (Sign::Curves, "curves"),
     (Sign::Trial, "trial"),
     (Sign::Laurel, "laurel"),
     (Sign::Ask, "ask"),

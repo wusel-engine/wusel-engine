@@ -944,6 +944,11 @@ impl Play {
         // (somebody else may have paused it, or it has begun by itself)
         self.tell_mode();
         let (mut left, mut more) = (Vec::new(), false);
+        if let Session::Replay(v) = &mut self.session
+            && std::mem::take(&mut v.compares)
+        {
+            left.push(Out::Standing);
+        }
         for out in self.show(dt, size) {
             match out {
                 Out::Pause(on) => self.pause(on),
