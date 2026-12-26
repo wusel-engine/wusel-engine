@@ -69,8 +69,9 @@ fn line(i: &Item, l: &Line, chosen: bool, c: Columns) -> Node {
         // (the names begin below each other, also where a picture is missing)
         kids.push(i.pic.map_or_else(space, |p| picture(p, c.pic, 60.0)).width(Len::Units(c.pic)).height(Len::Units(60.0)));
     }
-    let name = label(&i.name).lines(1);
-    let name = if i.note.is_empty() { name } else { column(vec![name, note(&i.note).lines(1)]).gap(0.0) };
+    // (a long one takes nothing from the columns: all of it is in the help)
+    let name = label(&i.name).lines(1).brief();
+    let name = if i.note.is_empty() { name } else { column(vec![name, note(&i.note).lines(1).brief()]).gap(0.0) };
     kids.push(name.wide());
     for (text, w) in [(&l.time, c.time), (&l.players, c.players), (&l.when, c.when)] {
         if w > 0.0 {
@@ -89,6 +90,7 @@ fn table(items: &Items, lines: &Rc<[Line]>, names: &[Rc<str>; 3], room: &Room) -
     if let Kind::Rows(r) = &mut list.kind {
         r.ids = items.items.iter().map(|i| i.id).collect();
         r.chosen = items.chosen;
+        r.steady = room.h >= 420.0;
     }
     if room.h < 420.0 {
         return list;
