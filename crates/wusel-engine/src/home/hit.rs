@@ -57,6 +57,9 @@ pub fn at_scene(sc: &mut Scene, name: &str, at: (f32, f32), size: (u32, u32)) ->
         if button == MouseButton::Right { sc.right_click(at.0, at.1, size, held) } else { click(sc, at, size, held) }
         return Ok(());
     }
+    if input == Input::Key(Key::Space) {
+        sc.tell_script(wusel_game::screen::News::Space);
+    }
     if input == Input::Key(Key::F8) && sc.cheat_key(winit::keyboard::KeyCode::F8, held, false) {
         return Ok(());
     }

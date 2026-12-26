@@ -156,6 +156,19 @@ pub enum Command {
     /// Pioneers take the land all the way from where they stand to a cell; those who are on such a
     /// way go on to it afterwards (`Tweaks::pioneer_ways`).
     PioneerWay { player: u8, ids: Vec<Id>, to: Pos },
+    /// What this player's screen tells the script of the map (`screen.rs`).
+    Screen { player: u8, news: crate::screen::News },
+    /// [`Command::WantSpecialists`] for the part of the land around a cell: only who is free there
+    /// learns (or forgets) the trade.
+    WantHere { player: u8, stype: u16, delta: i16, at: Pos },
+}
+
+/// What a player wants of the free people in one part of their land ([`Command::WantHere`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Wanted {
+    pub at: Pos,
+    pub stype: u16,
+    pub n: i16,
 }
 
 /// Transport priority edits.
@@ -236,6 +249,8 @@ impl Command {
             | Command::DarkTempleOrder { player, .. }
             | Command::DarkWork { player, .. }
             | Command::DarkBoard { player, .. }
+            | Command::Screen { player, .. }
+            | Command::WantHere { player, .. }
             | Command::GiveUp { player } => Some(player),
             Command::WorkshopOrder { id, .. }
             | Command::SetVehicleAutoAmmo { id, .. }
@@ -277,6 +292,7 @@ impl Command {
             | Command::DarkFly { to, .. } => Some(to),
             Command::Build { at, .. }
             | Command::SetWorkArea { at, .. }
+            | Command::WantHere { at, .. }
             | Command::CastSpell { at, .. }
             | Command::VehicleAttack { at, .. }
             | Command::DarkWork { at, .. }
@@ -326,6 +342,8 @@ pub struct PlayerState {
     pub tally: crate::tally::Tally,
     /// How much of each good shall lie in stock (`targets.rs`), 0 = no matter.
     pub targets: Vec<u8>,
+    /// Wanted changes in single parts of the land, beside those above that are for all of it.
+    pub wanted: Vec<Wanted>,
 }
 
 /// A house or site that is gone: pulled down by its owner, or destroyed.
@@ -644,6 +662,7 @@ impl Game {
                     produced: vec![0; good::COUNT],
                     tally: Default::default(),
                     targets: vec![0; good::COUNT],
+                    wanted: Vec::new(),
                 }
             })
             .collect();
@@ -1211,6 +1230,8 @@ impl Game {
                 to,
             } => self.order_specialists(player, ids, to),
             Command::PioneerWay { player, ref ids, to } => self.order_way(player, ids, to),
+            Command::Screen { player, news } => self.hear_screen(player, news),
+            Command::WantHere { player, stype, delta, at } => self.want_here(player, stype, delta, at),
             Command::DismissSpecialists { player, ref ids } => {
                 self.dismiss_specialists(player, ids)
             }
@@ -1232,6 +1253,7 @@ impl Game {
             | Command::DarkUnload { .. }
             | Command::DarkShamanCast { .. } => self.apply_dark(cmd),
         }
+        self.tell_lesson(issuer, cmd);
     }
 
     /// Run one tick with the commands scheduled for it, as (issuer, command).

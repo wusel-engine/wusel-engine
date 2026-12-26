@@ -166,6 +166,9 @@ impl Game {
             v.cargo = cargo.map(|(g, _)| (g, 0)).to_vec();
         }
         self.sched.register(id, LOAD_PERIOD);
+        if self.script.setup.tutorial {
+            self.script_event(crate::script::event::CREATE_FOUNDATION_CART, &[]);
+        }
     }
 
     /// Settlers walking to cart `id` to board, of `stype`.
