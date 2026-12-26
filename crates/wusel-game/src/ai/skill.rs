@@ -42,6 +42,11 @@ skill! {
     gold: 75,
     /// The gold it wants to begin with, at least.
     first_gold: 0,
+    /// Building sites at the same time.
+    sites: 15,
+    /// Buildings of the same kind it puts down together, as far as goods, tools and work for them
+    /// are there.
+    together: 1,
     /// Fish for each mine whose people eat, in the count of what its fishers can make.
     fish: 42,
     /// Bowmen for a hundred swordsmen.
@@ -71,8 +76,8 @@ skill! {
 /// the easy one in more. What sets them apart most is how fast they find places.)
 const LEVELS: [Skill; 3] = [
     Skill { think: 250, economy: 30, ..USUAL },
-    USUAL,
-    Skill { think: 30, pioneers: 4, short_towers: 2, tears_down: 1, economy: 100, ..USUAL },
+    Skill { together: 2, ..USUAL },
+    Skill { think: 30, pioneers: 4, short_towers: 2, tears_down: 1, economy: 100, sites: 25, together: 4, ..USUAL },
 ];
 
 impl PlayerAi {

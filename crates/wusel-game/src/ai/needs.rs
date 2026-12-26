@@ -226,16 +226,32 @@ impl EcoAi {
 
     /// The same, whoever plays.
     pub(super) fn lacks_work(pa: &PlayerAi, btype: u16) -> bool {
-        let workshop = matches!(btype, b::MILL | b::BAKERY | b::SMELTIRON | b::SMELTGOLD | b::TOOLSMITH | b::WEAPONSMITH);
-        let lacks = |k: &u8| !matches!(*k, 0 | good::WATER) && pa.census.stock(*k) < LIES_ABOUT;
+        Self::work_for(pa, btype, 1) == 0
+    }
+
+    /// So many more of a kind of workshop would have something to work with, if `at_once` of them
+    /// may be planned and built at the same time.
+    pub(super) fn work_for(pa: &PlayerAi, btype: u16, at_once: usize) -> usize {
         let (all, built) = (pa.census.count(btype), pa.census.built(btype));
-        let enough = || all > built || prod(btype).is_some_and(|p| p.inputs.iter().any(lacks));
-        workshop && all > 0 && enough()
+        if !matches!(btype, b::MILL | b::BAKERY | b::SMELTIRON | b::SMELTGOLD | b::TOOLSMITH | b::WEAPONSMITH) || all == 0 {
+            return at_once;
+        }
+        let inputs = prod(btype).map_or([0; 2], |p| p.inputs);
+        let lies = inputs.iter().filter(|k| !matches!(**k, 0 | good::WATER)).map(|k| (pa.census.stock(*k) / LIES_ABOUT) as usize).min();
+        lies.unwrap_or(at_once).min(at_once).saturating_sub(all - built)
     }
 
     /// There is hardly anything to eat for the people of one more mine of a kind.
     pub(super) fn lacks_food(pa: &PlayerAi, btype: u16) -> bool {
-        mine_kind(btype).is_some() && pa.census.count(btype) > 0 && FOODS.iter().map(|f| pa.census.stock(*f)).sum::<u32>() < SPARE_FOOD
+        Self::food_for(pa, btype, 1) == 0
+    }
+
+    /// The people of so many more mines of a kind would find something to eat, at most `most`.
+    pub(super) fn food_for(pa: &PlayerAi, btype: u16, most: usize) -> usize {
+        if mine_kind(btype).is_none() || pa.census.count(btype) == 0 {
+            return most;
+        }
+        most.min((FOODS.iter().map(|f| pa.census.stock(*f)).sum::<u32>() / SPARE_FOOD) as usize)
     }
 
     /// The people in its mines of a kind have nothing to eat: another one is of no use.

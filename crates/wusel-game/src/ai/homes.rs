@@ -43,7 +43,7 @@ impl EcoAi {
     }
 
     /// Houses that are planned or being built.
-    fn homes_underway(&self, pa: &PlayerAi) -> usize {
+    pub(super) fn homes_underway(&self, pa: &PlayerAi) -> usize {
         HOMES.iter().map(|t| self.count_all(pa, *t) - pa.census.built(*t)).sum()
     }
 

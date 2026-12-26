@@ -4,7 +4,7 @@
 //! stand about, and nothing happens in its town for the rest of the match.
 
 use super::desk::Desk;
-use super::eco::{EcoAi, b, prod};
+use super::eco::{EcoAi, Entry, HOMES, b, prod};
 use super::steer::{SCARCE, begins, dial};
 use super::{PlayerAi, info};
 use crate::game::{Command, Game};
@@ -38,6 +38,8 @@ const STEPS: usize = 10;
 /// Boards and stones that have to be left for every building that is planned or begun, besides
 /// what is little ([`SCARCE`]).
 const FOR_EACH: u32 = 4;
+/// So many boards and as many stones without a purpose are a heap.
+const HEAP: i32 = 16;
 
 /// So many buildings of a kind make a step of an economy of `size` percent.
 fn share(all: usize, size: usize, step: usize) -> usize {
@@ -53,6 +55,11 @@ impl PlayerAi {
         }
         (self.skill().economy * self.dial(dial::GROWTH).unwrap_or(100) / 100).max(0) as usize
     }
+
+    /// So many buildings of a kind it begins at the same time once it has grown.
+    pub(super) fn together(&self, g: &Game) -> usize {
+        if self.sturdy(g) { self.skill().together.max(1) as usize } else { 1 }
+    }
 }
 
 impl EcoAi {
@@ -62,18 +69,26 @@ impl EcoAi {
         if size == 0 || begins(pa) || self.alert != 0 {
             return None;
         }
-        let open = (pa.census.sites() + self.unplaced()) as u32;
-        if [good::BOARD, good::STONE].iter().any(|k| pa.census.stock(*k) < SCARCE + FOR_EACH * (open + 1)) {
-            return None;
+        let (tribe, at_once) = (g.tribe_of(player), pa.together(g));
+        if at_once > 1 {
+            // (exactly: whatever nobody has to bring to a site and is not little)
+            if self.unused(g, player, pa).iter().any(|n| *n < FOR_EACH as i32) {
+                return None;
+            }
+        } else {
+            let open = (pa.census.sites() + self.unplaced()) as u32;
+            if [good::BOARD, good::STONE].iter().any(|k| pa.census.stock(*k) < SCARCE + FOR_EACH * (open + 1)) {
+                return None;
+            }
         }
-        let tribe = g.tribe_of(player);
         let fits = |t: u16| {
-            info(g, tribe, t).is_some() && !self.no_place.iter().any(|x| x.0 == t) && Self::prerequisite(pa, t) && !Self::lacks_work(pa, t) && !Self::lacks_food(pa, t)
+            info(g, tribe, t).is_some() && !self.no_place.iter().any(|x| x.0 == t) && Self::prerequisite(pa, t) && Self::work_for(pa, t, at_once) > 0 && !Self::lacks_food(pa, t)
         };
         let kinds: Vec<(u16, usize)> = BIG.into_iter().filter(|k| fits(k.0)).collect();
         let mut tools = Vec::new();
         let next = (1..=STEPS).flat_map(|step| kinds.iter().map(move |&(t, n)| (t, share(n, size, step)))).find(|&(t, n)| {
-            if self.count_all(pa, t) >= n {
+            // (one that costs more than there is does not hold the smaller ones up)
+            if self.count_all(pa, t) >= n || at_once > 1 && self.enough_for(g, player, pa, t) == 0 {
                 return false;
             }
             // (without its tool it would only stand in the way of the others)
@@ -94,6 +109,71 @@ impl EcoAi {
             }
         }
         next.map(|n| n.0)
+    }
+
+    /// Boards and stones that lie about without a purpose: neither does a site still wait for
+    /// them, begun or planned, nor would there be little left.
+    fn unused(&self, g: &Game, player: u8, pa: &PlayerAi) -> [i32; 2] {
+        let mut left = [good::BOARD, good::STONE].map(|k| pa.census.stock(k) as i32 - SCARCE as i32);
+        for s in pa.census.buildings.iter().filter(|x| !x.built).filter_map(|x| g.entities.building(x.id)?.site.as_ref()) {
+            left.iter_mut().enumerate().for_each(|(k, n)| *n -= i32::from(Self::lacks(g, s, k)));
+        }
+        let planned = self.entries.iter().filter_map(|(_, e)| match e {
+            Entry::Site(s) if s.state <= 2 => Some(Self::cost(g, player, s.btype)),
+            _ => None,
+        });
+        planned.for_each(|c| left.iter_mut().zip(c).for_each(|(n, c)| *n -= c));
+        left
+    }
+
+    /// How long it looks for a place, in percent of the original's time: with a heap of goods lying
+    /// about it does not think twice.
+    pub(super) fn thinks(&self, g: &Game, player: u8, pa: &PlayerAi) -> u32 {
+        let usual = pa.skill_if_sturdy(g).think as u32;
+        let heap = pa.together(g) > 1 && self.unused(g, player, pa).iter().all(|n| *n >= HEAP);
+        if heap { usual / 2 } else { usual }
+    }
+
+    /// Boards and stones a building takes.
+    fn cost(g: &Game, player: u8, btype: u16) -> [i32; 2] {
+        info(g, g.tribe_of(player), btype).map_or([0; 2], |i| [i.boards, i.stone])
+    }
+
+    /// The unused boards and stones are enough for so many buildings of a type.
+    fn enough_for(&self, g: &Game, player: u8, pa: &PlayerAi, btype: u16) -> usize {
+        let each = self.unused(g, player, pa).into_iter().zip(Self::cost(g, player, btype));
+        each.map(|(n, cost)| (n / cost.max(1)).max(0) as usize).min().unwrap_or(0)
+    }
+
+    /// One building of a type has a place: so many more like it are put down with it, beside the
+    /// search for the next one, since a big town has goods and builders for several at once.
+    pub(super) fn more_like_it(&self, g: &Game, player: u8, pa: &PlayerAi, btype: u16) -> usize {
+        let at_once = pa.together(g);
+        if at_once < 2 || self.alert != 0 || begins(pa) {
+            return 0;
+        }
+        let there = self.count_all(pa, btype);
+        let wanted = if HOMES.contains(&btype) {
+            (pa.skill().homes.max(0) as usize).saturating_sub(self.homes_underway(pa))
+        } else {
+            let told = pa.steer.iter().flat_map(|s| &s.wants).filter(|w| w.0 == btype).map(|w| usize::from(w.1)).max().unwrap_or(0);
+            let size = pa.grows_to(g);
+            let grown = BIG.iter().find(|k| k.0 == btype).map_or(0, |k| {
+                // (what the next step but one wants)
+                let step = (1..=STEPS).find(|s| share(k.1, size, *s) > there).unwrap_or(STEPS);
+                share(k.1, size, (step + 1).min(STEPS))
+            });
+            told.max(grown).saturating_sub(there)
+        };
+        let limits = [
+            at_once,
+            Self::work_for(pa, btype, at_once),
+            Self::food_for(pa, btype, at_once),
+            Self::hands_left(g, player, pa, btype).max(0) as usize,
+            self.enough_for(g, player, pa, btype),
+            super::steer::most_sites(g, pa).saturating_sub(pa.census.sites() + self.unplaced()),
+        ];
+        limits.into_iter().fold(wanted, usize::min).saturating_sub(1)
     }
 
     /// Next to which buildings a building of a kind belongs, the best first.

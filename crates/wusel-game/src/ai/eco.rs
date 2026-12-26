@@ -1596,12 +1596,15 @@ impl EcoAi {
         // diggers and builders
         let d = census.settlers(crate::ids::settler::DIGGER) as i32;
         let bl = census.settlers(crate::ids::settler::BUILDER) as i32;
+        // (a grown one with many sites wants more hands for them)
+        let more = if pa.together(g) > 1 && !Self::few_people(g, player, pa) { census.sites().saturating_sub(6).min(15) as i32 } else { 0 };
+        let (all_d, all_b) = (10 + more / 2, 15 + more);
         let (td, tb) = if toolsmith_working {
             let orders = g.players[player as usize - 1].tool_orders.clone();
             // (pioneers want shovels, too)
             let pioneers = (pa.skill_if_sturdy(g).pioneers - census.settlers(crate::specialists::PIONEER) as i32).max(0);
-            let want_sh = (10 - 2 * d + pioneers).clamp(0, 99) as u8;
-            let want_ha = (15 - 2 * bl).clamp(0, 99) as u8;
+            let want_sh = (all_d - 2 * d + pioneers).clamp(0, 99) as u8;
+            let want_ha = (all_b - 2 * bl).clamp(0, 99) as u8;
             if orders[good::SHOVEL as usize] < want_sh {
                 g.ai_cmd(
                     player,
@@ -1622,7 +1625,7 @@ impl EcoAi {
                     },
                 );
             }
-            (10 - d, 15 - bl)
+            (all_d - d, all_b - bl)
         } else {
             (7, 7)
         };
@@ -2606,6 +2609,7 @@ impl EcoAi {
         let kept = job.kept();
         let found: Vec<(u16, Pos)> = job.chosen.drain(kept..).collect();
         let worth = |c: &(u16, Pos)| self.last_value(g, player, &search, job.kind, c.1, (c.0 >> 8) as u8);
+        let others = if job.kind == JOB_NEAR { found.clone() } else { Vec::new() };
         let mut best = found.into_iter().max_by_key(worth).or(search.best.map(|b| (search.btype, b.1)));
         if job.kind == JOB_WEAKEST {
             // the best one of all groups
@@ -2649,6 +2653,17 @@ impl EcoAi {
             if job.step < job.steps.len() {
                 self.job = Some(job);
                 return;
+            }
+        }
+        if !others.is_empty() {
+            // (the places of the other squares it has just found)
+            let more = self.more_like_it(g, player, pa, search.btype);
+            let mut others: Vec<(i64, Pos)> = others.iter().map(|c| (worth(c), c.1)).collect();
+            others.sort_by_key(|c| std::cmp::Reverse(c.0));
+            for (_, at) in others {
+                if job.chosen.len() <= more && job.chosen.iter().all(|c| c.1.dist(at) >= 5 && !boxes_overlap(at, search.bbox, c.1, search.bbox)) {
+                    job.chosen.push((search.btype, at));
+                }
             }
         }
         for &(btype, pos) in &job.chosen {
@@ -2783,7 +2798,7 @@ impl EcoAi {
             bbox: bbox_of(g, tribe, btype),
             ends: match job.everywhere {
                 true => g.tick,
-                false => g.tick + self.search_ticks(g, tribe, btype, &fresh, whole.then_some(own.len())) * pa.skill_if_sturdy(g).think as u32 / 100,
+                false => g.tick + self.search_ticks(g, tribe, btype, &fresh, whole.then_some(own.len())) * self.thinks(g, player, pa) / 100,
             },
         }
     }
