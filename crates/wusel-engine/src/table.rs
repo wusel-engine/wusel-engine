@@ -291,9 +291,13 @@ pub trait Table {
     fn before(&mut self, _all: Vec<&'static [Context]>) {}
     /// Moves the view of a seat; the camera as in [`Table::views`].
     fn look_at(&mut self, _seat: usize, _camera: Camera) {}
-    /// Somebody writes: a phone shows its keyboard.
+    /// Somebody writes.
     fn is_typing(&self) -> bool {
         false
+    }
+    /// The field they write in, for the keyboard of a phone.
+    fn entry(&self) -> Option<wusel_input::entry::Field> {
+        None
     }
     /// A name for a new savegame, for a window that asks for one.
     fn save_name(&mut self, _name: String) {}
@@ -1378,6 +1382,10 @@ impl Play {
 
     pub fn is_typing(&self) -> bool {
         self.table.is_typing()
+    }
+
+    pub fn entry(&self) -> Option<wusel_input::entry::Field> {
+        self.table.entry()
     }
 
     pub fn message(&mut self, text: &str) {

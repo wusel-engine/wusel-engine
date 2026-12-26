@@ -396,6 +396,10 @@ impl Table for Screen {
         self.table.is_typing()
     }
 
+    fn entry(&self) -> Option<wusel_input::entry::Field> {
+        self.table.entry()
+    }
+
     /// Which messages the people at this screen have read, by player.
     fn memory(&mut self) -> Vec<(u8, String)> {
         let mut players: Vec<u8> = self.people.iter().filter_map(|s| s.player).collect();

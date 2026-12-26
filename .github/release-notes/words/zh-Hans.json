@@ -449,5 +449,6 @@
  "The list of tribes shows those of the game first; the tribes of the other games come with its last line.": "部族列表先显示本作的部族；点最后一行可显示其他游戏的部族。",
  "On small screens the pages of the menu use the whole screen.": "在小屏幕上，菜单页面会占满整个屏幕。",
  "Settlers IV: the Gold Edition and the History Edition now play by the same numbers, also in network matches: a fisher's working area is 20 instead of 8, a Trojan healer sees less far, and Trojan bowmen have more health in matches with others.": "《工人物语4》：黄金版和历史版现在使用相同的数值，联机时也一样：渔夫的工作范围由 8 改为 20，特洛伊医馆的视野变小，特洛伊弓箭手在与他人对战时生命值更高。",
- "Settlers IV: the rings of a fisher's working area go on over the water.": "《工人物语4》：渔夫工作范围的圆环现在也会显示在水面上。"
+ "Settlers IV: the rings of a fisher's working area go on over the water.": "《工人物语4》：渔夫工作范围的圆环现在也会显示在水面上。",
+ "Android: a tap on a text field always opens your device's own keyboard, in the menu and in matches of all games, so swiping, corrections, suggestions and every language work. The page moves up so that the keyboard never covers what you are writing. With a controller you still get letters it can press.": "Android：点按文本框时，菜单和所有游戏的对局中都会打开设备自带的键盘，因此滑行输入、自动更正、候选词和各种语言都能使用。页面会向上移动，键盘不会再挡住正在输入的内容。使用手柄时，仍会显示可用手柄选择的字母。"
 }

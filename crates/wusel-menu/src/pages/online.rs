@@ -179,7 +179,7 @@ impl Menu {
                     act.push(self.small("decline", "withdraw", Some(Sign::Cross)));
                 }
             }
-            p = p.with("code", self.search("code", &o.friend, "friend-hint"));
+            p = p.with("code", self.search("code", &o.friend, "friend-hint")).code(self.id("code"));
             if !o.friend.trim().is_empty() {
                 act.push(self.small("add-friend", "add-friend", Some(Sign::Plus)));
             }
@@ -208,7 +208,7 @@ impl Menu {
                 }
             }
             if can.code || can.lan {
-                p = p.with("code", self.search("code", &o.code, if can.code { "code-hint" } else { "address-hint" }));
+                p = p.with("code", self.search("code", &o.code, if can.code { "code-hint" } else { "address-hint" })).code(self.id("code"));
             }
         }
         if !act.is_empty() {
@@ -317,7 +317,7 @@ impl Menu {
                 // the next one; a new one with a name or the code of another machine
                 let input = (String::new(), self.t("account-hint"), 40);
                 let text = self.tw("account-text", &[("names", &a.names.join(", "))]);
-                let q = Question { text, input: Some(input), ..self.question("account", "", &["cancel", "account-new", "account-link"]) };
+                let q = Question { text, input: Some(input), code: true, ..self.question("account", "", &["cancel", "account-new", "account-link"]) };
                 if a.names.len() > 1 {
                     let next = (a.at + 1) % a.names.len();
                     self.out(Out::Account(next));
@@ -327,7 +327,7 @@ impl Menu {
             }
             (What::More, "account") => {
                 let input = (String::new(), self.t("account-hint"), 40);
-                let q = Question { input: Some(input), ..self.question("account", "account-help", &["cancel", "account-new", "account-link"]) };
+                let q = Question { input: Some(input), code: true, ..self.question("account", "account-help", &["cancel", "account-new", "account-link"]) };
                 self.over(ui, None, Place::Center, Over::Ask(q, Then::Account));
             }
             (What::Press, "join" | "watch" | "accept" | "decline" | "remove") => self.with_chosen(ui, name),

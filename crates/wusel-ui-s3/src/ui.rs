@@ -80,6 +80,8 @@ pub struct Ui {
     pub show_pointer: bool,
     /// A finger is used here.
     pub touch: bool,
+    /// The system has a keyboard on the screen, and whoever plays here can use it: no letters of ours.
+    pub system_keyboard: bool,
     /// Buttons for fingers over the land, with their places in the interface's own pixels.
     pub fingers: Vec<wusel_players::fingers::Button>,
     /// Where the "?" is for them, over the land, too; none: at the panel, as large as its buttons.
@@ -108,6 +110,9 @@ pub struct Ui {
     state: State,
     /// Something is being written in the line at the bottom.
     typing: bool,
+    /// How often that has begun, and whether what was written then waits for the next time.
+    turns: u32,
+    kept: bool,
     /// After the match: watching on.
     watching: bool,
     /// The list of what the bar can count is open.
@@ -157,6 +162,7 @@ impl Ui {
             options,
             show_pointer: true,
             touch: false,
+            system_keyboard: false,
             fingers: Vec::new(),
             question: None,
             scale: 1,
@@ -176,6 +182,8 @@ impl Ui {
             fold: 0,
             state: State::default(),
             typing: false,
+            turns: 0,
+            kept: false,
             watching: false,
             counting: false,
             pointer: None,
@@ -1130,12 +1138,26 @@ impl Ui {
         }
     }
 
+    /// The line at the bottom: which one since the beginning, what is in it, how long it may
+    /// be, and where it is in the interface's pixels.
+    pub fn writing(&self) -> Option<(u32, &str, usize, Rect)> {
+        self.typing.then(|| (self.turns, self.state.text.as_str(), TEXT_LENGTH, self.line()))
+    }
+
+    /// Somebody put the system's keyboard away. What they wrote waits.
+    pub fn stop_writing(&mut self) {
+        self.kept = std::mem::take(&mut self.typing);
+    }
+
     /// Begins to write to `to`. Whoever uses a controller, or a finger in a
     /// small view, gets letters to choose.
     fn write(&mut self, to: Hearers) {
         self.state.to = to;
-        self.state.text.clear();
-        if self.small || self.keys && self.in_panel {
+        self.turns += 1;
+        if !std::mem::take(&mut self.kept) {
+            self.state.text.clear();
+        }
+        if !self.system_keyboard && (self.small || self.keys && self.in_panel) {
             if self.page != Some(Page::Letters) {
                 self.show(Page::Letters);
             }
@@ -1660,11 +1682,14 @@ impl Ui {
         }
     }
 
-    fn paint_typing(&self, p: &mut Painter) {
+    fn line(&self) -> Rect {
         let free = self.free();
-        let line = self.look.height(Font::Text, p.size);
-        let at = rect(free.x + 6, self.size.1 - 2 * line - 14, free.w - 12, line + 6);
-        let edit = Item::new(at, Kind::Edit { text: self.state.text.clone() });
+        let line = self.look.height(Font::Text, self.picture_size());
+        rect(free.x + 6, self.size.1 - 2 * line - 14, free.w - 12, line + 6)
+    }
+
+    fn paint_typing(&self, p: &mut Painter) {
+        let edit = Item::new(self.line(), Kind::Edit { text: self.state.text.clone() });
         item::draw(p, &edit, Touch::default());
     }
 }

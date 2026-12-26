@@ -539,6 +539,10 @@ impl Table for Screen {
         self.table.is_typing()
     }
 
+    fn entry(&self) -> Option<wusel_input::entry::Field> {
+        self.table.entry()
+    }
+
     fn save_name(&mut self, name: String) {
         self.table.client().save_name = name;
     }

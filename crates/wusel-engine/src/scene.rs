@@ -1029,6 +1029,18 @@ impl Scene {
         self.ui.editing_text() || self.net.input.is_some()
     }
 
+    /// The field with it, for the keyboard of a phone; where it is in pixels of the game.
+    pub fn entry(&self) -> Option<wusel_input::entry::Field> {
+        use wusel_input::entry::Field;
+        if self.ui.editing_text() {
+            let (text, most, at) = self.ui.name_field();
+            return Some(Field { id: 1, text: text.into(), most, at, ..Field::default() });
+        }
+        // (without the list of messages it stands at the top)
+        let line = self.net.input.as_ref()?;
+        Some(Field { id: 2, text: line.clone(), most: crate::netui::MOST, at: self.ui.writing_at(), ..Field::default() })
+    }
+
     /// `texture_set`: landscape textures (2 normal, 41 Mission CD 2).
     pub fn new(
         gpu: &Gpu,
