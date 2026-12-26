@@ -9,10 +9,10 @@ use wusel_input::{device::PadButton as B, key::Key};
 use wusel_menu::{KINDS, sample, world::World};
 use wusel_ui::{
     draw::Cmd,
-    node::Id,
+    node::{Id, id},
     page::{Body, Cell, Value},
     screen::Screen,
-    ui::What,
+    ui::{Grip, What},
 };
 
 const WORLDS: [(&str, fn() -> World); 5] =
@@ -487,4 +487,32 @@ fn the_page_of_players_fits() {
         }
     }
     assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// Whoever points at a curve reads what everybody had then, in a box that comes and goes: nothing
+/// moves for it, and the page still has room for all of itself.
+#[test]
+fn nothing_moves_for_who_reads_a_curve() {
+    on_pages(&["full", "crowd"], &["paper"], &|k, l| k == "result" && ["de", "ru"].contains(&l), |d, _| {
+        if let Some(r) = &mut d.menu.world.result {
+            r.text.clear();
+        }
+        d.menu.refresh(&mut d.ui);
+        d.say("table", What::Choose(1));
+        d.wait(1.0);
+        let before = d.ui.rect(id("moment"));
+        d.say("moment", What::Point { at: (0.5, 0.5), grip: Grip::Over });
+        d.wait(0.5);
+        let (mut out, after) = (d.ui.problems(), d.ui.rect(id("moment")));
+        if before.is_none() || before != after {
+            out.push(format!("the curves were at {before:?}, and are at {after:?}"));
+        }
+        if !d.reads("44:00") {
+            out.push("no time".into());
+        }
+        if d.ui.rect(id("all of it")).is_some() {
+            out.push("higher than the screen".into());
+        }
+        out
+    });
 }

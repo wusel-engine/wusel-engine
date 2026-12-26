@@ -731,7 +731,12 @@ impl Lay<'_> {
         let m = self.m;
         let kids = self.kids(i);
         let turned = self.turned(i, w);
-        match &self.t.items[i].node.kind {
+        let node = &self.t.items[i].node;
+        // (somebody says how low it may get where others need the room)
+        if matches!(node.kind, Kind::Table(_) | Kind::Chart(_)) && matches!(node.h, Len::Fill(_)) && node.least_h > 0.0 {
+            return m.px(node.least_h);
+        }
+        match &node.kind {
             Kind::Row { .. } if turned => self.upright(i, w),
             Kind::Row { .. } => {
                 let ws = self.row_widths(i, w);
@@ -739,8 +744,13 @@ impl Lay<'_> {
             }
             Kind::Column => self.upright(i, w),
             Kind::Stack => {
+                // (a bubble over a chart comes and goes: nothing moves for it)
+                let chart = kids.first().is_some_and(|k| matches!(self.t.items[*k].node.kind, Kind::Chart(_)));
                 let mut h = 0.0f32;
                 for &k in kids.iter() {
+                    if chart && self.t.items[k].node.plate == Some(Plate::Bubble) {
+                        continue;
+                    }
                     let kw = self.across(i, k, w);
                     h = h.max(self.height(k, kw));
                 }

@@ -31,10 +31,12 @@ const LOWEST: f32 = 290.0;
 const BESIDE: (f32, f32) = (1150.0, 390.0);
 /// Least height of a line of the table, in units …
 const ROW: f32 = 48.0;
+/// Least height of the table or of the curves where only one of them has room.
+const LEAST: f32 = 140.0;
 /// … and what it takes with its edge and the gap below it: most looks draw it a little higher.
 const LINE: f32 = 70.0;
-/// So many lines the numbers of one moment take below each other.
-const READ: usize = 8;
+/// So many lines the numbers of one moment take below each other at most, and the height of one.
+const READ: (usize, f32) = (8, 40.0);
 
 /// What somebody looks at.
 #[derive(Clone, Default)]
@@ -136,19 +138,21 @@ impl Board {
         let below = whole + TABS + LOWEST <= room.h;
         let beside = !below && room.w >= BESIDE.0 && room.h >= BESIDE.1;
         if !beside && !below && room.h < 260.0 + TABS + LOWEST {
-            let one = if self.table { self.table() } else { c.arrange(self.chart) };
+            // (with very large letters there is hardly more than two lines)
+            let one = if self.table { self.table() } else { c.arrange(self.chart, room.h - TABS) };
+            let one = one.fill().least(0.0, LEAST);
             return column(vec![tabs(&self.pages).wide(), one]).gap(if room.h < 420.0 { 4.0 } else { 10.0 }).fill();
         }
         let crowd = self.crowd.as_ref().map(|(id, name)| press(*id, row(vec![label(name)])).plate(Plate::Tab));
         let line = row([tabs(&self.subjects).wide()].into_iter().chain(crowd).collect()).gap(12.0).align(Align::Center, Align::Start);
         if beside {
-            let curves = column(vec![line, c.arrange(self.chart)]).gap(14.0);
+            let curves = column(vec![line, c.arrange(self.chart, room.h - TABS)]).gap(14.0);
             return row(vec![self.table().width(Len::Fill(1.0)).tall(), curves.width(Len::Fill(1.2)).tall()]).align(Align::Stretch, Align::Start).gap(28.0).fill();
         }
         // (of a large crowd some of it: the rest can be moved there)
         let most = (room.h - TABS - LOWEST).max(260.0).min(whole);
         let table = self.table().height(Len::Units(most));
-        column(vec![table, line, c.arrange(self.chart)]).gap(14.0).fill()
+        column(vec![table, line, c.arrange(self.chart, room.h - TABS - most)]).gap(14.0).fill()
     }
 
     fn table(&self) -> Node {
@@ -170,7 +174,7 @@ impl Board {
                 Entry::Player { id, number: n, color, name, tribe, fate, won, own, curve, values } => {
                     // (a ring without its colour: the curve is not shown)
                     let one = if *curve { disc(*color, usize::from(*n)) } else { hollow(usize::from(*n)) };
-                    cells.extend([one.width(Len::Units(36.0)).height(Len::Units(36.0)), named(name, *won)]);
+                    cells.extend([one, named(name, *won)]);
                     if self.tribes {
                         cells.push(note(tribe).lines(1));
                     }
@@ -188,8 +192,9 @@ impl Board {
 }
 
 impl Curves {
-    fn arrange(&self, id: Id) -> Node {
-        let chart = node::chart(self.chart.clone()).id(id).fill();
+    /// `high`: about so much room there is.
+    fn arrange(&self, id: Id, high: f32) -> Node {
+        let chart = node::chart(self.chart.clone()).id(id).fill().least(0.0, LEAST);
         let Some((time, all)) = &self.says else { return chart };
         let line = |(n, color, name, value): &(u8, Color, Rc<str>, String)| {
             let size = Len::Units(28.0);
@@ -197,7 +202,8 @@ impl Curves {
                 .gap(8.0)
                 .align(Align::Center, Align::Start)
         };
-        let beside: Vec<Node> = all.chunks(READ).map(|some| column(some.iter().map(line).collect()).gap(2.0)).collect();
+        let lines = (((high - 90.0) / READ.1) as usize).clamp(2, READ.0);
+        let beside: Vec<Node> = all.chunks(lines).map(|some| column(some.iter().map(line).collect()).gap(2.0)).collect();
         let says = column(vec![label(time), row(beside).gap(22.0).align(Align::Start, Align::Start)]).gap(6.0).plate(Plate::Bubble);
         // (beside the place somebody looks at, a little below the word of a mark)
         stack(vec![chart, says.anchor(0.0, 0.12)]).fill()
@@ -431,7 +437,7 @@ impl Menu {
             let mut all: Vec<(u32, &Line)> = lines().filter_map(|l| Some((value_at(l, s)?, l))).collect();
             all.sort_by_key(|(v, l)| (std::cmp::Reverse(*v), l.who.0));
             // (of a very large crowd those who lead then, and whoever is here)
-            let most = 3 * READ;
+            let most = 3 * READ.0;
             let kept = all.iter().enumerate().filter(|(n, (_, l))| *n < most || own(l.who.0)).map(|x| x.1);
             let line = |(v, l): &(u32, &Line)| (l.who.0, color(l.who.2), brief(&l.who.1), format!("{}{}", grouped(*v), c.unit));
             (clock(s.into()), kept.map(line).collect())

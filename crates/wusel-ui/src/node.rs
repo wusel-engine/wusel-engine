@@ -1038,7 +1038,7 @@ pub fn column(kids: Vec<Node>) -> Node {
 }
 
 /// All in the same place, by their `anchor`. A `Plate::Bubble` over a chart stands beside the moment
-/// somebody looks at, on the side with more room.
+/// somebody looks at, on the side with more room, and takes none of its own.
 pub fn stack(kids: Vec<Node>) -> Node {
     Node { kids, ..Node::new(Kind::Stack) }
 }
