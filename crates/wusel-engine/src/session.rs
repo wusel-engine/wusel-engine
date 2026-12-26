@@ -7,6 +7,7 @@ use wusel_match::ai::Crew;
 use wusel_match::cheats::{Said, Trick};
 use wusel_match::live::Live;
 use wusel_match::{GameId, Match, Order};
+use wusel_net::loading::Loading;
 use wusel_net::lockstep::{GuestSession, Host, Line};
 use wusel_net::show::Present;
 use wusel_net::transport::{DynLink, LinkEvent};
@@ -869,8 +870,45 @@ impl Session {
         }
     }
 
-    /// Pause or resume a network game for everybody.
+    /// This machine is about to open the match, and has time for nothing else until
+    /// [`Session::has_loaded`]: the others are told, and wait.
+    pub(crate) fn load(&mut self) -> Option<Loading> {
+        match self {
+            Session::Local { .. } => None,
+            Session::Host(h) => Some(h.load()),
+            Session::Guest(g) => Some(g.load()),
+            Session::Replay(v) => v.room.as_mut().map(|r| r.load()),
+        }
+    }
+
+    pub(crate) fn has_loaded(&mut self, loading: Option<Loading>) {
+        let Some(loading) = loading else { return };
+        match self {
+            Session::Local { .. } => {}
+            Session::Host(h) => h.loaded(loading),
+            Session::Guest(g) => g.loaded(loading),
+            Session::Replay(v) => {
+                if let Some(room) = &mut v.room {
+                    room.loaded(loading);
+                }
+            }
+        }
+    }
+
+    /// The host does not wait any longer for those who are still loading. False: there is nobody.
+    pub(crate) fn go_on_without(&mut self) -> bool {
+        match self {
+            Session::Host(h) => h.go_on_without(),
+            _ => false,
+        }
+    }
+
+    /// Pause or resume a network game for everybody. (While it waits for somebody who is still
+    /// loading, the host does not want to do that any longer.)
     pub fn toggle_pause(&mut self) {
+        if self.go_on_without() {
+            return;
+        }
         match self {
             Session::Local { .. } | Session::Replay(_) => {}
             Session::Host(h) => {
@@ -878,6 +916,33 @@ impl Session {
                 h.set_paused(h.paused == 0, p)
             }
             Session::Guest(g) => g.request_pause(g.paused == 0),
+        }
+    }
+
+    /// The match stands still for people who are still loading it.
+    fn loads(&self) -> Option<String> {
+        let names = |players: &mut dyn Iterator<Item = u8>| players.map(|p| self.person(p)).collect::<Vec<_>>().join(", ");
+        let seconds = |left: Duration| left.as_millis().div_ceil(1000) as u32;
+        match self {
+            Session::Host(h) => {
+                let (players, left) = h.loads()?;
+                let (players, seconds) = (names(&mut players.into_iter()), seconds(left));
+                Some(match crate::touch::is_phone() {
+                    true => tr!("net-loading-tap", players = players.as_str(), seconds = seconds),
+                    false => tr!("net-loading-key", players = players.as_str(), seconds = seconds),
+                })
+            }
+            Session::Guest(g) => {
+                let (players, left) = g.waits_for()?;
+                let Some(left) = left else { return Some(tr!("net-loading-host")) };
+                // (the host may not know yet that this machine is done; somebody else may share its
+                // settlement, though)
+                let members = || g.roster.iter().flat_map(|r| &r.members);
+                let other = |p: &u8| !g.players.contains(p) || members().any(|m| m.1 == *p && m.0 != g.member);
+                let players = names(&mut players.iter().copied().filter(other));
+                (!players.is_empty()).then(|| tr!("net-loading", players = players.as_str(), seconds = seconds(left)))
+            }
+            Session::Local { .. } | Session::Replay(_) => None,
         }
     }
 
@@ -894,8 +959,21 @@ impl Session {
         }
     }
 
+    /// What somebody is called who plays along, here or somewhere else.
+    fn person(&self, player: u8) -> String {
+        let known = self.player_names().remove(&player).filter(|n| !n.trim().is_empty());
+        match known {
+            Some(name) => name,
+            None if self.players_here().contains(&player) => crate::platform::own_name(),
+            None => tr!("net-player", player = u32::from(player)),
+        }
+    }
+
     /// Network trouble worth showing on screen.
     pub fn banner(&self) -> Option<String> {
+        if let Some(loads) = self.loads() {
+            return Some(loads);
+        }
         if let Some(begins) = self.begins() {
             return Some(begins);
         }

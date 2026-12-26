@@ -72,6 +72,10 @@ net-player = player { $player }
 net-waiting-for = Waiting for { $players } — continuing without them in { $seconds } s
 net-host-lost = Connection to the host lost — reconnecting…
 net-disconnected = Disconnected: { $reason }
+net-loading-host = Waiting for the host, who is still loading the match
+net-loading = Waiting for { $players }, still loading — continuing without them in { $seconds } s at the latest
+net-loading-key = Waiting for { $players }, still loading — P to go on without them, else in { $seconds } s
+net-loading-tap = Waiting for { $players }, still loading — tap here to go on without them, else in { $seconds } s
 
 ## Game data missing
 

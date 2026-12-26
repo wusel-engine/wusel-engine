@@ -17,6 +17,7 @@ use wusel_match::ai::Computer;
 use wusel_match::setup::{Machine, Problem, Setup, Tribe, Wish};
 use wusel_match::starts::No;
 use wusel_match::{GameId, Match};
+use wusel_net::loading::Loading;
 use wusel_net::lobby::{HOST, HostLobby};
 use wusel_net::lockstep::{GuestSession, Line};
 use wusel_net::msg::Stand;
@@ -150,6 +151,21 @@ impl Room {
         match self {
             Room::Host { lobby, .. } => &mut lobby.transport,
             Room::Guest(g) => &mut g.transport,
+        }
+    }
+
+    /// This machine has time for nothing else until [`Room::loaded`].
+    pub(crate) fn load(&mut self) -> Loading {
+        match self {
+            Room::Host { lobby, .. } => lobby.load(),
+            Room::Guest(g) => g.load(),
+        }
+    }
+
+    pub(crate) fn loaded(&mut self, loading: Loading) {
+        match self {
+            Room::Host { lobby, .. } => lobby.loaded(loading),
+            Room::Guest(g) => g.loaded(loading),
         }
     }
 
@@ -582,15 +598,17 @@ impl Rooms {
             anyhow::ensure!(lobby.fits(), "{}", tr!("lobby-wants-rules"));
         }
         let Some(Room::Host { .. }) = &self.room else { anyhow::bail!("not hosting") };
-        let Some(Room::Host { lobby, map, code }) = self.room.take() else { unreachable!() };
+        let Some(Room::Host { mut lobby, map, code }) = self.room.take() else { unreachable!() };
         let s = &lobby.setup;
         let teams: Vec<(u8, Option<Computer>)> = s.places.iter().map(|p| (p.team, p.computer.clone())).collect();
         let humans = s.players().iter().filter(|&&p| s.at(p).next().is_some()).count();
         let tribe = s.places.first().and_then(|p| p.tribe).map_or(0, |t| t.number);
         let map = map.context("no map")?;
         crate::platform::get().network_game(&map.path, &teams, s.goods, tribe, humans);
-        let game: Match = map.begin(s)?;
-        let texture_set = map.texture_set();
+        let loading = lobby.load();
+        let game: Result<Match> = map.begin(&lobby.setup);
+        lobby.loaded(loading);
+        let (game, texture_set) = (game?, map.texture_set());
         Ok((begin(*lobby, code, game, texture_set), texture_set as u32))
     }
 

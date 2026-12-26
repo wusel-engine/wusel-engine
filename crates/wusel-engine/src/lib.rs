@@ -1774,6 +1774,19 @@ fn on_buttons(r: &mut Running, t: &winit::event::Touch) -> Vec<winit::event::Tou
     rest
 }
 
+/// A tap on the line that says who is still loading: the host does not wait for them any longer, and
+/// nothing below the line is touched.
+fn on_loading_line(r: &mut Running, event: WindowEvent) -> WindowEvent {
+    let WindowEvent::Touch(t) = event else { return event };
+    let size = (r.config.width, r.config.height);
+    if !r.touch.taps_line(&t, size, panel_size::scale_of(size)) {
+        return event;
+    }
+    let session = r.table.as_mut().map(|t| &mut t.session).or(r.scene.as_mut().map(|s| &mut s.session));
+    let phase = if session.is_some_and(|s| s.go_on_without()) { winit::event::TouchPhase::Cancelled } else { t.phase };
+    WindowEvent::Touch(winit::event::Touch { phase, ..t })
+}
+
 /// Advance the game (and every view of a split screen).
 fn advance_scene(r: &mut Running, ms: f32) {
     check_views(r);
@@ -2067,6 +2080,7 @@ impl ApplicationHandler for App {
             r.window.request_redraw();
             return;
         }
+        let event = if self.in_view || self.of_finger { event } else { on_loading_line(r, event) };
         if r.table.is_some() {
             table_event(r, el, event);
             return;

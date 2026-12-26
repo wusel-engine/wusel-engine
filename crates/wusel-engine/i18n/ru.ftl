@@ -72,6 +72,10 @@ net-player = игрок { $player }
 net-waiting-for = Ждём: { $players } — продолжим без них через { $seconds } с
 net-host-lost = Связь с хозяином потеряна — переподключение…
 net-disconnected = Отключено: { $reason }
+net-loading-host = Ждём хозяина: он ещё загружает партию
+net-loading = Ждём: { $players } (ещё загружается) — продолжим без них не позже чем через { $seconds } с
+net-loading-key = Ждём: { $players } (ещё загружается) — P, чтобы продолжить без них, иначе через { $seconds } с
+net-loading-tap = Ждём: { $players } (ещё загружается) — нажмите здесь, чтобы продолжить без них, иначе через { $seconds } с
 
 ## Game data missing
 

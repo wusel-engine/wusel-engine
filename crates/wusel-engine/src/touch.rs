@@ -75,6 +75,8 @@ pub struct TouchInput {
     last: (f64, f64),
     /// Finger movement below this many pixels is still a tap.
     slop: f64,
+    /// The finger that is on the line at the top, and where it began.
+    line: Option<(u64, (f64, f64))>,
     /// Select mode (touch button): a one-finger drag draws a selection box
     /// instead of moving the map.
     pub select: bool,
@@ -92,6 +94,7 @@ impl Default for TouchInput {
             scroll_acc: 0.0,
             last: (0.0, 0.0),
             slop: 24.0,
+            line: None,
             select: false,
         }
     }
@@ -176,6 +179,25 @@ impl TouchInput {
     pub fn let_go(&mut self) {
         self.fingers.clear();
         self.mode = Mode::Idle;
+    }
+
+    /// Whether this finger, which is lifted now, has only tapped where a match says what it is waiting
+    /// for: in the middle, in all games at most a fifth of the way down.
+    pub fn taps_line(&mut self, t: &Touch, (w, h): (u32, u32), scale: f32) -> bool {
+        let (x, y) = (t.location.x, t.location.y);
+        match t.phase {
+            TouchPhase::Started => {
+                let on = (0.2..0.8).contains(&(x / f64::from(w))) && y < 0.2 * f64::from(h) + 45.0 * f64::from(scale);
+                self.line = on.then_some((t.id, (x, y)));
+                false
+            }
+            TouchPhase::Moved => false,
+            TouchPhase::Ended => self.line.take().is_some_and(|(id, at)| id == t.id && (x - at.0).abs() + (y - at.1).abs() <= self.slop),
+            TouchPhase::Cancelled => {
+                self.line = None;
+                false
+            }
+        }
     }
 
     /// The mouse events for one touch event. `menu`: the main menu is shown
@@ -354,6 +376,20 @@ mod tests {
         t.handle(touch(1, TouchPhase::Started, 100.0, 100.0), false);
         let up = t.handle(touch(1, TouchPhase::Ended, 102.0, 101.0), false);
         assert_eq!(names(&up), ["move", "LeftPressed", "LeftReleased"]);
+    }
+
+    /// Only a tap on the line itself counts, not a hand that drags the map there.
+    #[test]
+    fn the_line_at_the_top() {
+        let mut t = TouchInput::default();
+        let mut finger = |from: (f64, f64), to: (f64, f64)| {
+            let mut one = |phase, (x, y)| t.taps_line(&touch(1, phase, x, y), (1000, 500), 1.0);
+            assert!(!one(TouchPhase::Started, from) && !one(TouchPhase::Moved, to));
+            one(TouchPhase::Ended, to)
+        };
+        assert!(finger((500.0, 110.0), (503.0, 112.0)) && finger((400.0, 20.0), (400.0, 20.0)));
+        assert!(!finger((500.0, 110.0), (600.0, 112.0)), "drags the map");
+        assert!(!finger((500.0, 300.0), (500.0, 300.0)) && !finger((50.0, 110.0), (50.0, 110.0)), "somewhere else");
     }
 
     #[test]

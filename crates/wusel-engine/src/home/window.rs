@@ -215,6 +215,8 @@ pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
     if mission.is_none() && !trial {
         crate::my_start::give(&mut session);
     }
+    // (what comes now may take a minute on a slow phone, and the others are to know that)
+    let loading = session.load();
     crate::pictures::begin(super::look::host(), &session.running().games());
     (r.bar, r.behind, r.people) = (None, None, seats.clone());
     r.waiting.clear();
@@ -223,6 +225,7 @@ pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
     r.asides.clear();
     if table::wanted(&session, &seats) {
         let mut t = table::Play::new(&r.gpu, r.format, session, texture_set, &title, seats)?;
+        t.session.has_loaded(loading);
         t.mission = mission.as_ref().map(|m| (m.campaign.clone(), m.id.clone()));
         t.attach();
         r.views.clear();
@@ -231,6 +234,7 @@ pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
     } else {
         let split::Screen { mut scene, views, mut beside, bar } =
             split::Screen::open(&r.gpu, r.format, session, texture_set, map.as_deref(), zoom, &seats, upscale::factor(r.config.height) > 1.0)?.named(&title);
+        scene.session.has_loaded(loading);
         if let Some(b) = &mut beside {
             b.attach(&mut scene);
         }

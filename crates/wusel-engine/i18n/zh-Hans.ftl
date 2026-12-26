@@ -72,6 +72,10 @@ net-player = 玩家 { $player }
 net-waiting-for = 等待 { $players }，{ $seconds } 秒后不再等待并继续
 net-host-lost = 与主机的连接已断开，正在重新连接…
 net-disconnected = 已断开：{ $reason }
+net-loading-host = 正在等待主机，它仍在加载对局
+net-loading = 正在等待 { $players }，仍在加载，最迟 { $seconds } 秒后不再等待并继续
+net-loading-key = 正在等待 { $players }，仍在加载，按 P 不再等待，否则 { $seconds } 秒后继续
+net-loading-tap = 正在等待 { $players }，仍在加载，点按此处不再等待，否则 { $seconds } 秒后继续
 
 ## 缺少游戏数据
 

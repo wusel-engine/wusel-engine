@@ -28,6 +28,8 @@ pub struct NetUi {
     pub refused: Option<String>,
     /// When each chat line arrived.
     times: Vec<Instant>,
+    /// So many of them come from the lobby, where everybody has read them.
+    pub before: usize,
     /// Single player pause.
     pub local_paused: bool,
     last_autosave: Option<Instant>,
@@ -148,12 +150,15 @@ impl NetUi {
 
     /// The numbers of the chat lines that are to be seen: the last ones, for a while.
     pub fn shown(&mut self, session: &Session) -> Vec<usize> {
-        let n = session.chat().len();
+        self.shown_of(session.chat().len())
+    }
+
+    fn shown_of(&mut self, n: usize) -> Vec<usize> {
         while self.times.len() < n {
             self.times.push(Instant::now());
         }
         let open = self.input.is_some();
-        let lines: Vec<usize> = (0..n).filter(|&i| open || self.times[i].elapsed() < SHOW).collect();
+        let lines: Vec<usize> = (0..n).filter(|&i| open || i >= self.before && self.times[i].elapsed() < SHOW).collect();
         lines[lines.len().saturating_sub(LINES)..].to_vec()
     }
 
@@ -252,6 +257,16 @@ mod tests {
             write(&mut line, &letter.repeat(5));
             assert_eq!((line.chars().count(), line.len()), (MOST, MOST * wide));
         }
+    }
+
+    /// What was said in the lobby stands there only for whoever writes.
+    #[test]
+    fn lines_of_the_lobby() {
+        let mut net = NetUi { before: 2, ..NetUi::default() };
+        assert!(net.shown_of(2).is_empty());
+        assert_eq!(net.shown_of(3), [2]);
+        net.input = Some(String::new());
+        assert_eq!(net.shown_of(3), [0, 1, 2]);
     }
 
     #[test]

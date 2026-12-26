@@ -73,6 +73,10 @@ net-player = joueur { $player }
 net-waiting-for = En attente de { $players } — on continue sans eux dans { $seconds } s
 net-host-lost = Connexion à l'hôte perdue — reconnexion…
 net-disconnected = Déconnecté : { $reason }
+net-loading-host = En attente de l'hôte, qui charge encore la partie
+net-loading = En attente de { $players }, chargement en cours — on continue sans eux dans { $seconds } s au plus tard
+net-loading-key = En attente de { $players }, chargement en cours — P pour continuer sans eux, sinon dans { $seconds } s
+net-loading-tap = En attente de { $players }, chargement en cours — touchez ici pour continuer sans eux, sinon dans { $seconds } s
 
 ## Game data missing
 

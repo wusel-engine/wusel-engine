@@ -11,8 +11,9 @@
 //!    back to the replay with all who are there then ([`Host::back_to_replay`]). A guest who goes
 //!    on as the host can do it, too.
 
+use crate::loading::PATIENCE;
 use crate::lobby::{HOST, HostLobby};
-use crate::lockstep::{GuestSession, Host};
+use crate::lockstep::{Guest, GuestSession, Host};
 use crate::msg::Msg;
 use crate::release::Release;
 use crate::show;
@@ -24,8 +25,6 @@ use wusel_match::setup::{Device, Keeper, Setup, Wish};
 
 /// Everybody has a moment to look around before the match goes on.
 pub const COUNTDOWN: Duration = Duration::from_secs(3);
-/// It does so without those who still have not got it after this time.
-const PATIENCE: Duration = Duration::from_secs(15);
 
 /// What a match that has begun in a replay keeps of the room.
 pub struct Room {
@@ -127,18 +126,20 @@ impl<T: Transport> Host<T> {
     pub(crate) fn tend_start(&mut self) {
         let Some(start) = &mut self.starts else { return };
         let now = Instant::now();
+        let all = now >= start.deadline || self.guests.values().all(Guest::can_begin);
         match start.at {
             _ if self.waiting_for_seats => {}
+            // (somebody has got it, and is opening it only now)
+            _ if !all => start.at = None,
             Some(at) if now >= at => {
                 let me = self.player;
                 self.set_paused(false, me);
             }
             Some(_) => {}
-            None if now >= start.deadline || self.guests.values().all(|g| g.there) => {
+            None => {
                 start.at = Some(now + COUNTDOWN);
                 self.broadcast(&Msg::Begins { ms: COUNTDOWN.as_millis() as u16 });
             }
-            None => {}
         }
     }
 
@@ -171,6 +172,7 @@ impl<T: Transport> Host<T> {
         show.back_to(from, &here.values().copied().collect());
         let mut lobby = HostLobby::new(self.transport, setup);
         (lobby.release, lobby.show, lobby.last) = (self.release, Some(show), Some(Box::new(last)));
+        lobby.early = self.early;
         lobby.come_back(here, next_machine, releases);
         Some(lobby)
     }
@@ -187,6 +189,7 @@ impl<T: Transport> GuestSession<T> {
     pub fn back_to_replay(&mut self) {
         (self.over, self.game, self.roster, self.options) = (false, None, None, None);
         (self.paused, self.begins) = (0, None);
+        self.nobody_loads();
         self.forget_ticks();
         if let Some(show) = &mut self.show {
             show.reconnected();

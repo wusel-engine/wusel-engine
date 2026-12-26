@@ -1216,7 +1216,14 @@ impl Scene {
         let start = s.session.game().players.get(usize::from(player).saturating_sub(1)).map(|p| p.start);
         s.window_at(start.unwrap_or(cp));
         s.recall();
+        s.known_talk(s.session.chat().len());
         s
+    }
+
+    /// So many lines of the chat were said before this match began.
+    pub fn known_talk(&mut self, lines: usize) {
+        self.net.before = lines;
+        self.ui.known_talk(lines);
     }
 
     /// The match comes from a savegame, or was going on before this screen was there: the curves

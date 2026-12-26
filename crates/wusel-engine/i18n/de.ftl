@@ -72,6 +72,10 @@ net-player = Spieler { $player }
 net-waiting-for = Warte auf { $players } — weiter ohne sie in { $seconds } s
 net-host-lost = Verbindung zum Host verloren — verbinde neu…
 net-disconnected = Getrennt: { $reason }
+net-loading-host = Warte auf den Host, der die Partie noch lädt
+net-loading = Warte auf { $players }, noch beim Laden — spätestens in { $seconds } s geht es ohne sie weiter
+net-loading-key = Warte auf { $players }, noch beim Laden — P: weiter ohne sie, sonst in { $seconds } s
+net-loading-tap = Warte auf { $players }, noch beim Laden — hier tippen: weiter ohne sie, sonst in { $seconds } s
 
 ## Spieldaten fehlen
 
