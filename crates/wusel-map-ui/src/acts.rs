@@ -54,6 +54,9 @@ pub(crate) enum Do {
     AddPlayer,
     Thing(String),
     Animal(u8),
+    /// The area with a name; as many as there are: a new one.
+    Area(usize),
+    AreaName,
     /// From 0: nobody.
     Owner(u8),
     OwnerChoice,
@@ -345,7 +348,7 @@ impl Desk {
                 self.finish();
                 self.undo(true);
             }
-            Do::Set(_) | Do::Share | Do::OwnerChoice => {}
+            Do::Set(_) | Do::Share | Do::OwnerChoice | Do::AreaName => {}
             Do::Mixing => self.hand.mixing = !self.hand.mixing,
             Do::Ground(id) => {
                 self.erasing = false;
@@ -379,6 +382,10 @@ impl Desk {
                 self.after_choice();
             }
             Do::Animal(n) => self.hand.animal = n,
+            Do::Area(n) => {
+                self.erasing = false;
+                self.show_area(n);
+            }
             Do::Owner(n) => self.hand.owner = n,
             Do::More => {
                 if matches!(self.hand.kit, Kit::Ground | Kit::Nature | Kit::Things) {
@@ -775,6 +782,7 @@ impl Desk {
             Do::Set(key) => {
                 let doc = self.ed.doc();
                 self.hand.set(doc, key, v);
+                self.fit_area();
             }
             Do::Mixing => self.hand.mixing = v > 0.5,
             Do::SketchSet(key) => self.set_paper(key, n),
@@ -872,6 +880,7 @@ impl Desk {
         match d {
             Do::Title => self.ed.edit_info("settings", |i| i.title = text),
             Do::Author => self.ed.edit_info("settings", |i| i.author = text),
+            Do::AreaName => self.name_area(&text),
             Do::Description | Do::Tips => {
                 let language = pages::text_language(self.texts_in).to_string();
                 self.ed.edit_info("texts", |i| {

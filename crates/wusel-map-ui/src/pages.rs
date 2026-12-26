@@ -353,6 +353,7 @@ impl Desk {
             Kit::Select => ("do-choose", None),
             Kit::Height => (["heights-raise", "heights-level", "heights-flatten", "heights-smooth", "heights-rough", "heights-site"][self.hand.heights as usize], Some("do-lower")),
             Kit::Starts | Kit::Things => ("paste", Some("erase")),
+            Kit::Areas if self.names_areas() => ("paste", Some("erase")),
             _ => ("paint", Some("erase")),
         };
         let mut all = vec![(Action::Paint, does)];
@@ -409,6 +410,7 @@ impl Desk {
         if let Some(t) = self.thing_under(i).and_then(|n| doc.things().get(n)) {
             parts.push(self.thing_words(t));
         }
+        parts.extend(self.areas_at(i).into_iter().filter_map(|n| Some(doc.info().places.get(n)?.name.clone())));
         Some((format!("{x}, {y}"), parts.join(" · ")))
     }
 
@@ -479,6 +481,10 @@ impl Desk {
             let n = self.ed.doc().info().players.len();
             let names = (1..=n.max(1) as u8).map(|o| self.player_name(o).into()).collect();
             lines.push(self.entry("owner", Do::OwnerChoice, Value::Choice { names, at: usize::from(self.hand.master()) - 1 }));
+        }
+        if let Some(a) = self.ed.doc().info().places.get(self.hand.place).filter(|_| self.names_areas()) {
+            let name = a.name.clone();
+            lines.push(self.typed_line("area-name", Do::AreaName, name, crate::named::NAME));
         }
         // (what is copied matters once there is something to copy)
         let idle = kit == Kit::Select && self.selection.is_empty() && self.clip.is_none();
@@ -608,6 +614,17 @@ impl Desk {
                         let i = Item::new("", &self.words.name(a));
                         out.push((i, Do::Animal(n as u8 + 1), usize::from(self.hand.animal) == n + 1));
                     }
+                }
+                Areas::Named => {
+                    let names: Vec<String> = doc.info().places.iter().map(|p| p.name.clone()).collect();
+                    let chosen = self.hand.place;
+                    // (the chosen one is there, however many there are)
+                    let from = (chosen + 1).min(names.len()).saturating_sub(most);
+                    for (n, name) in names.iter().enumerate().skip(from).take(most) {
+                        out.push((Item::new("", name), Do::Area(n), chosen == n));
+                    }
+                    let i = self.sign("new-area", Sign::Plus, Do::Area(names.len()));
+                    out.push((i, Do::Area(names.len()), chosen >= names.len()));
                 }
                 _ => {}
             },

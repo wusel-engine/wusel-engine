@@ -776,3 +776,45 @@ fn a_script_is_written() {
     p.wait(0.5);
     assert!(p.desk.doc().info().script.is_none());
 }
+
+/// Areas for the script: put down, pulled, called something, made larger and taken away again.
+#[test]
+fn areas_with_a_name() {
+    for game in Game::ALL {
+        let mut p = walk(&format!("named-{}", game.prefix()), game, 64);
+        p.click(id("tool-areas"));
+        // (where there is nothing else the tool does only this)
+        if p.has("areas-named") {
+            p.click(id("areas-named"));
+        }
+        let all = |p: &Person| p.desk.doc().info().places.clone();
+        let (a, b) = (p.land(-0.1, 0.0), p.land(0.2, 0.1));
+        p.press(MouseButton::Left, a);
+        let first = all(&p);
+        assert_eq!((first.len(), &*first[0].name, first[0].radius), (1, "area 1", 8), "{game:?}");
+        // pulled at a point beside its middle, it does not jump
+        p.drag(MouseButton::Left, (a.0 + 20.0, a.1), (b.0 + 20.0, b.1));
+        let moved = all(&p);
+        let there = p.desk.point(b).unwrap();
+        let grid = p.desk.doc().grid();
+        let far = grid.distance(there, grid.index(moved[0].x, moved[0].y).unwrap());
+        assert!(moved.len() == 1 && far <= 1, "{game:?}: {far} from there, {moved:?}");
+        p.ctrl(Key::KeyZ);
+        assert_eq!(all(&p), first, "{game:?}");
+        // a second one inside the first
+        p.click(id("kind:1"));
+        p.press(MouseButton::Left, a);
+        assert_eq!(all(&p).iter().map(|x| &*x.name).collect::<Vec<_>>(), ["area 1", "area 2"], "{game:?}");
+        p.click(id("area-name"));
+        (0..8).for_each(|_| p.key(Key::Backspace));
+        p.write("the mill");
+        p.key(Key::Enter);
+        assert_eq!(all(&p)[1].name, "the mill", "{game:?}");
+        // the opposite of the tool takes the chosen one away
+        against(&mut p, a, a);
+        assert_eq!(all(&p), first, "{game:?}: {:?}", p.texts());
+        // whatever becomes of the map, the file has them
+        let file = wusel_map::file::write(p.desk.doc());
+        assert_eq!(wusel_map::file::read(&file).unwrap().info().places, first);
+    }
+}

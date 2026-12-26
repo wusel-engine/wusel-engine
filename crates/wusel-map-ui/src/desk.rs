@@ -189,6 +189,8 @@ pub(crate) enum Doing {
     /// The chosen thing goes along with the pointer, which was there at first.
     Carry((f32, f32)),
     Start(usize),
+    /// An area with a name goes along with the pointer, its middle so far from it.
+    Area { n: usize, by: wusel_map::grid::Hex },
     Mini,
     /// Drawing on the sheet.
     Pen,
@@ -202,6 +204,8 @@ pub struct Desk {
     skin: Rc<dyn Skin>,
     /// When the look wants to be drawn again by itself.
     lively: f64,
+    /// Names of areas were over the land in the last picture.
+    had_names: bool,
     pub input: Input,
     make_canvas: MakeCanvas,
     /// How many maps were open before this one.
@@ -414,6 +418,7 @@ impl Desk {
             words: Words::new(&language, names),
             ui,
             skin,
+            had_names: false,
             lively: f64::INFINITY,
             input,
             make_canvas: canvas,
@@ -833,7 +838,7 @@ impl Desk {
                 if let Doing::Mini = self.doing {
                     self.look_at_mini();
                 }
-                if !matches!(self.doing, Doing::Stroke { .. } | Doing::Box(..) | Doing::Carry(_) | Doing::Start(_) | Doing::Pen) {
+                if !matches!(self.doing, Doing::Stroke { .. } | Doing::Box(..) | Doing::Carry(_) | Doing::Start(_) | Doing::Area { .. } | Doing::Pen) {
                     self.ui.take(0, o);
                 }
             }
@@ -935,6 +940,7 @@ impl Desk {
                     _ if self.pasting => self.turn_clip(by),
                     _ => self.hand.resize(by),
                 }
+                self.fit_area();
                 self.fresh = true;
             }
             A::Stronger | A::Weaker if again => {
@@ -1143,6 +1149,7 @@ impl Desk {
             // what is chosen already can be pulled to another place
             Kit::Select if self.is_picked(at) => self.doing = Doing::Carry(self.pointer),
             Kit::Select => self.doing = Doing::Box(at, self.pointer),
+            Kit::Areas if self.names_areas() => self.press_area(at, other),
             _ => {
                 if kit == Kit::Height && self.hand.heights == Heights::Level && self.hand.from_start {
                     self.hand.level = self.ed.doc().get(Layer::Height, at).into();
@@ -1269,6 +1276,7 @@ impl Desk {
                 self.put_start(p, at);
                 self.hand.player = self.next_start(p);
             }
+            Doing::Area { n, by } => self.drop_area(n, by),
             _ => {}
         }
     }
@@ -1890,6 +1898,7 @@ impl Desk {
         }
         self.mark_picked(&mut p);
         let grid = *self.ed.grid();
+        self.mark_areas(&mut p);
         let faded = self.hand.kit != Kit::Starts;
         let dragged = if let Doing::Start(n) = self.doing { Some(n) } else { None };
         for (n, player) in self.ed.doc().info().players.iter().enumerate() {
@@ -1936,6 +1945,12 @@ impl Desk {
                 }
             }
             Kit::Select => p.dot(p.sight.screen(p.sight.copy(at)), thin * 2.0, [255, 255, 255, 255]),
+            Kit::Areas if self.names_areas() => {
+                let is_new = self.hand.place >= self.ed.doc().info().places.len();
+                if !self.erasing && !busy && (is_new || self.areas_at(at).is_empty()) {
+                    p.area(p.sight.copy(at), self.hand.ring, 150, false);
+                }
+            }
             _ => {
                 let color = if self.erasing { [255, 150, 130, 255] } else { [255, 255, 255, 255] };
                 p.brush(&self.hand, self.ed.images(), at, color);
@@ -1974,6 +1989,9 @@ impl Desk {
         dots.prepare(gpu, self.size, &marks);
 
         self.pictures();
+        let names = self.area_names();
+        // (they move with the land)
+        let has_names = !names.cmds.is_empty();
         let (d, q) = (&gpu.device, &gpu.queue);
         let first = self.renderer.is_none();
         let renderer = self.renderer.get_or_insert_with(|| Renderer::new(d, self.format));
@@ -1985,9 +2003,14 @@ impl Desk {
         new |= self.ui.paint(self.now).changed;
         new |= renderer.take_from(d, q, &mut self.ui);
         new |= self.now >= self.lively;
+        new |= std::mem::replace(&mut self.had_names, has_names) || has_names;
         if new || std::mem::take(&mut self.stale) {
             let mut list = self.ui.paint(self.now).list.clone();
             self.lively = self.now + self.skin.alive(&mut list, self.now, self.ui.calm);
+            if has_names {
+                let above = std::mem::replace(&mut list, names);
+                list.append(&above);
+            }
             renderer.prepare(d, q, self.size, &list, self.ui.fonts());
         }
         let marks = self.mini_marks();

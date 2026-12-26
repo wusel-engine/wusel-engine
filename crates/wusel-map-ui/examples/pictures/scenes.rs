@@ -10,11 +10,11 @@ use wusel_input::{
 use wusel_mapgen::Recipe;
 use wusel_ui::node::id;
 
-pub const SCENES: [&str; 42] = [
+pub const SCENES: [&str; 43] = [
     "ground", "height", "nature", "resources", "starts", "things", "areas", "select", "paste", "wheel", "pad", "layer", "more", "layers",
     "symmetry", "leave", "map", "players", "check", "fair", "whole", "file", "random", "tribe", "drawer", "mirrored",
     "sheet", "sketch", "sketch-starts", "sketch-tools", "sketch-wheel", "sketch-mirror", "four",
-    "script", "rules-none", "rules", "rule", "sentence", "script-words", "script-events", "script-text", "script-line",
+    "script", "rules-none", "rules", "rule", "sentence", "script-words", "script-events", "script-text", "script-line", "named",
 ];
 
 /// Only for pictures: somebody is just drawing, and what comes of it.
@@ -253,6 +253,19 @@ pub fn walk(p: &mut Person, scene: &str) {
         "drawer" => {
             if small {
                 p.click(id("tools"));
+            }
+        }
+        "named" => {
+            kit(p, "areas");
+            if p.has("areas-named") {
+                p.click(id("areas-named"));
+            }
+            for at in [(-0.1, 0.05), (0.25, -0.15), (0.3, 0.25)] {
+                let at = p.land(at.0, at.1);
+                p.press(MouseButton::Left, at);
+            }
+            if small {
+                p.click(id("settings"));
             }
         }
         "rules-none" => {
