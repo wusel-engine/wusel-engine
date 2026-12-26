@@ -28,6 +28,8 @@ pub(super) const LITTLE: u32 = 40;
 const MEAT_EACH: i32 = 20;
 /// So much of a food is more than those need who like it best.
 const SPARE_FOOD: u32 = 10;
+/// The share of the fish for the mines whose people like something else better, when there is plenty.
+const BESIDES: u8 = 20;
 const MOST_FISH: i32 = 160;
 /// Boards it shall be able to make at least when it is short of them, whatever its tribe builds
 /// with.
@@ -83,7 +85,8 @@ enum Stones {
 
 /// The shares of fish, meat and bread that the mines of a kind get. People in a mine work five
 /// times as long for the food they like best (iron and sulfur: meat, gold: fish, coal and stone:
-/// bread). They get that, and something else only while there is none of it:
+/// bread). They get that, and something else only while there is none of it, or a little of the fish
+/// that the gold mines leave over:
 ///
 /// - coal: fish, and meat only when there is neither bread nor fish, but plenty of meat;
 /// - iron, sulfur: fish, or bread if there is plenty;
@@ -98,8 +101,10 @@ fn meals(mine: u16, [fish, meat, bread]: [Food; 3], stones: Stones) -> [u8; 3] {
         (true, Stones::Missing) => 20,
         (true, _) => 50,
     };
+    // (what lies about feeds nobody)
+    let besides = |best: Food| instead(!there(best)).max(if plenty(fish) { BESIDES } else { 0 });
     match mine {
-        b::COALMINE => [instead(!there(bread)), instead(!there(bread) && !there(fish) && plenty(meat)), 100],
+        b::COALMINE => [besides(bread), instead(!there(bread) && !there(fish) && plenty(meat)), 100],
         b::GOLDMINE => [100, instead(!there(fish) && plenty(meat)), instead(!there(fish) && !plenty(meat) && plenty(bread))],
         b::STONEMINE => match stones {
             Stones::LieAbout => [0, 0, if plenty(bread) { 50 } else { 0 }],
@@ -107,7 +112,7 @@ fn meals(mine: u16, [fish, meat, bread]: [Food; 3], stones: Stones) -> [u8; 3] {
             Stones::Missing if there(bread) => [0, 0, 100],
             Stones::Missing => [100; 3],
         },
-        _ => [instead(!there(meat)), 100, instead(!there(meat) && plenty(bread))],
+        _ => [besides(meat), 100, instead(!there(meat) && plenty(bread))],
     }
 }
 
@@ -471,13 +476,14 @@ mod tests {
         let some = |stock| Food { stock, at_table: false };
         let plenty = some(2 * SPARE_FOOD);
         let table = |mine, there: [Food; 3]| [Stones::LieAbout, Stones::Mined, Stones::Missing].map(|s| meals(mine, there, s));
-        assert_eq!(table(b::COALMINE, [plenty; 3]), [[0, 0, 100]; 3]);
+        assert_eq!(table(b::COALMINE, [plenty; 3]), [[BESIDES, 0, 100]; 3], "fish that nobody else eats");
+        assert_eq!(table(b::COALMINE, [some(1), plenty, plenty]), [[0, 0, 100]; 3], "the gold mines need it");
         assert_eq!(table(b::COALMINE, [some(1), plenty, some(0)])[0], [50, 0, 100], "no meat while there is a fish");
         let eating = Food { stock: 0, at_table: true };
         assert_eq!(table(b::COALMINE, [eating, plenty, some(0)])[0], [50, 0, 100], "nor while they have one");
         assert_eq!(table(b::COALMINE, [some(0), plenty, some(0)])[0], [50, 50, 100]);
         assert_eq!(table(b::COALMINE, [some(0), some(3), some(0)])[0], [50, 0, 100], "the iron mines need it");
-        assert_eq!(table(b::IRONMINE, [plenty; 3]), [[0, 100, 0]; 3]);
+        assert_eq!(table(b::IRONMINE, [plenty; 3]), [[BESIDES, 100, 0]; 3]);
         assert_eq!(table(b::IRONMINE, [plenty, some(0), some(3)])[0], [50, 100, 0]);
         assert_eq!(table(b::GOLDMINE, [plenty; 3]), [[100, 0, 0]; 3]);
         assert_eq!(table(b::GOLDMINE, [some(0), plenty, plenty])[0], [100, 50, 0]);
