@@ -1,0 +1,584 @@
+# s4.begin
+Die ersten zehn Minuten
+Dein Volk bringt ein paar Waren und wenige Werkzeuge mit. Damit werden {start.diggers} Träger zu Planierern und {start.builders} zu Bauarbeitern. Jedes Haus kostet Bretter und Steine, deshalb kommen diese beiden zuerst.
+* Zwei oder drei Holzfäller, wo die Bäume dicht stehen, daneben ein Förster, und ein Sägewerk.
+* Zwei Steinmetze an den Felsen.
+* Ein kleiner Turm am Rand deines Landes, in Richtung Gebirge oder was dir sonst fehlt.
+* Ein Wohnhaus, sobald Bretter übrig sind: Ohne eines kommen keine neuen Siedler.
+= Und dann
+Schick Geologen zum nächsten Gebirge. Bau die Nahrung für die Minen vor den Minen selbst, dann Schmelzen und Schmieden und zuletzt die Kaserne. Ein kleiner Tempel mit allem, was er braucht, lohnt sich früh: Das Mana sammelt sich, während du anderes tust.
+= Wenn nichts vorangeht
+Zähl zuerst die freien Träger. Jeder neue Beruf nimmt einen von ihnen, und irgendwer muss die Waren noch tragen.
+
+# s4.tribes
+Unterschiede der Völker
+Alle Völker brauchen Bretter, Steine, Nahrung und Eisen auf dieselbe Weise. Verschieden sind der Boden, auf dem sie bauen, das Getränk für ihre Tempel und eine Art von Soldaten.
+Römer | Gras; Wein; Sanitäter, die heilen
+Wikinger | Gras und Sumpf; Met; Axtkrieger, die Türme aufbrechen
+Maya | Gras und Wüste; Tequila; Blasrohre, die lähmen
+Trojaner | Gras, Wüste und Sumpf; Sonnenblumenöl; Katapulte auf dem Rücken, die mehrere zugleich treffen
+* Wikinger können Kohle aus Holz machen: Ein Köhler hilft, wo die Berge keine haben.
+* Maya brauchen für ihre Häuser mehr Steine als Bretter, Wikinger mehr Bretter als Steine.
+* Wein wächst nur an sonnigen Hängen. Getreide, Agaven und Sonnenblumen mögen es eben.
+
+# s4.land
+Land und Grenzen
+Nur Türme und die Burg bringen Land. Es gehört dir, sobald der erste Soldat eingezogen ist, nicht schon, wenn das Haus fertig ist.
+Kleiner Turm | {smalltower.territory} Felder
+Großer Turm | {bigtower.territory} Felder
+Burg | {castle.territory} Felder
+= Wo zwei Grenzen aneinanderstoßen
+Ein neuer Turm bringt nur Land, das niemandem gehört. Was der Turm eines anderen hält, bleibt dessen Land. Fällt ein Turm, bekommt der Sieger alles Land, das kein anderer Turm des Verlierers erreicht, und die Häuser darauf brennen ab.
+= Ohne Turm
+Pioniere verschieben die Grenze Feld um Feld. Sie sind langsam, brauchen aber weder Bretter noch Soldaten. Sie nehmen auch Felder direkt an der Grenze eines Gegners, nur nicht nahe an dessen Türmen.
+
+# s4.build
+Von der Baustelle zum Haus
+Erst ebnen Planierer den Boden, dann bauen Bauarbeiter das Haus. Auf ebenem Boden gibt es kaum etwas zu graben, am Hang dauert das oft am längsten. Minen brauchen keine Planierer.
+* Bretter und Steine werden bestellt, sobald der erste Planierer da ist.
+* Bauarbeiter kommen, wenn der Boden eben ist und etwas zum Verbauen daliegt.
+* Ein Stück Material beschäftigt einen Bauarbeiter {construction.time}. An einem großen Haus haben mehr von ihnen Platz als an einem kleinen.
+= Welche Baustelle zuerst
+Eine Baustelle lässt sich als dringend markieren, bis zu zehn in einer Siedlung. Solange einer dringenden Bretter fehlen, bekommt keine andere welche, und bei Steinen ist es genauso. Markier also eine oder zwei, nicht alle.
+= Planierer und Bauarbeiter
+Häuser rufen ihre Arbeiter selbst, Planierer und Bauarbeiter aber nicht. Warten viele Baustellen, dann mach im Menü der Siedler mehr davon. Jeder nimmt eine Schaufel oder einen Hammer mit.
+= Abreißen
+Die Hälfte des Materials kommt zurück, ob das Haus fertig war oder nicht.
+
+# s4.carry
+Träger und Wege
+Straßen muss hier niemand planen. Träger gehen den kürzesten Weg, und wo viele gehen, wird aus Gras ein Pfad.
+Auf Gras, ein Feld | {carrier.step}
+Auf einem Pfad | {carrier.step.path}
+Auf Pflaster | {carrier.step.road}
+Nur Träger und Esel sind auf Wegen schneller. Alle anderen gehen überall gleich schnell.
+= Was zuerst getragen wird
+In einer Siedlung geht von jeder Ware immer ein Stück auf einmal los, und die Liste der Waren sagt, in welcher Reihenfolge sie einen Träger bekommen. Warten deine Schmelzen auf Kohle, während andere Schwerter umhertragen, dann schieb Kohle nach oben.
+= Wer wie viel bekommt
+Manche Waren haben mehrere Abnehmer. Kohle geht an Schmelzen und Schmieden, Getreide an Mühlen und Tierzucht. Die Anteile im Warenmenü entscheiden. Wer null hat, bekommt nie etwas, auch wenn alle anderen voll sind.
+= Lager
+Ein Haus hört auf zu arbeiten, wenn {pile.limit} Stück davorliegen. Ein Lagerplatz nimmt sie ab, aber nur die Waren, die du dort einschaltest. Am Anfang sind alle aus. Stell ihn dorthin, wo die Waren später gebraucht werden, nicht dorthin, wo sie entstehen.
+
+# s4.wood
+Holz und Steine
+Ein Holzfäller braucht ausgewachsene Bäume, und ein Förster pflanzt sie. Ein Baum wächst {growth.trees} und gibt einen Stamm.
+* Ein Sägewerk sägt schneller, als zwei Holzfäller fällen.
+* Ohne Förster ist das Holz eines Tages zu Ende.
+* Lass dem Förster etwas freien Platz. Bäume auf deinem besten Bauland stehen später im Weg.
+= Steine
+Felsen wachsen nicht nach. Sind sie verbraucht, reiß die Hütte ab und nutz den Platz. Später hilft eine Steinmine, wenn im Berg Steine liegen.
+
+# s4.food
+Brot, Fisch und Fleisch
+Nur Minen essen. Alle anderen kommen ohne aus.
+* Brot: Getreidefarm, Mühle, Wasserwerk und Bäckerei. Getreide reift {growth.crops} und will ebenes Gras.
+* Fisch: eine Hütte am Wasser, sonst nichts. Fische kommen nicht wieder, eine kleine Bucht ist also eines Tages leer.
+* Fleisch: ein Jäger für die ersten Stücke, dann eine Tierzucht mit Getreide und Wasser und ein Schlachthof.
+= Wie viele wovon
+Eine Mühle arbeitet schneller als eine Farm oder eine Bäckerei. Zwei Mühlen reichen für drei Farmen und drei Bäckereien. Eine Bäckerei ernährt mehrere Minen, solange diese ihr Lieblingsessen bekommen.
+
+# s4.mines
+Minen
+Eine Mine sucht nur auf den Feldern dicht um sich herum. Stell sie mitten zwischen die besten Zeichen, nicht an deren Rand.
+Versuche mit dem Lieblingsessen | {mines.favourite}
+Versuche mit anderem Essen | {mines.other}
+= Die Lieblingsessen
+* Kohle und Steine: Brot
+* Eisen und Schwefel: Fleisch
+* Gold: Fisch
+Am Anfang bekommt jede Mine nur ihr Lieblingsessen. Änderst du die Anteile im Warenmenü, ist die Nahrung schneller verbraucht.
+= Funde
+Nicht jeder Versuch findet etwas: Je weniger noch im Boden ist, desto seltener. Gegessen wird trotzdem. Schau nach, wie gut eine Mine arbeitet, und reiß sie ab, wenn sie ihr Essen nicht mehr wert ist.
+= Geologen
+Kleine Zeichen stehen für wenig, große für viel. Eine Gruppe von Geologen ist schneller fertig als einer allein.
+
+# s4.metal
+Eisen, Gold und Werkzeug
+Aus Eisenerz wird in der Schmelze Eisen, und die Schmiede machen daraus Werkzeug und Waffen. Jeder Schritt braucht ein Stück Kohle. Ein Schwert braucht also ein Eisenerz und zwei Kohle: Plan doppelt so viele Kohle- wie Eisenminen.
+= Werkzeug
+Wer einen neuen Beruf beginnt, nimmt ein Werkzeug mit: ein Holzfäller eine Axt, ein Bergmann eine Spitzhacke, ein Fischer eine Angel. Bleibt ein Haus leer, fehlt oft sein Werkzeug. Bestell beim Werkzeugschmied einzelne Stücke, statt ihn endlos arbeiten zu lassen; sein Eisen fehlt sonst anderswo.
+= Gold
+Goldbarren sind für bessere Soldaten, für Ziergebäude und für den großen Tempel.
+
+# s4.people
+Siedler und Berufe
+Neue Siedler kommen aus Wohnhäusern, alle {settlers.pause} einer, bis alle Plätze des Hauses vergeben sind. Im kleinen Wohnhaus kostet ein Siedler am meisten, im mittleren und im großen etwa gleich viel.
+Geht ein Wohnhaus verloren, gibt es mehr Träger als Betten. Einige streiken dann, bis es wieder genug Betten gibt.
+= Berufe
+Jeder freie Träger kann alles werden. Häuser rufen ihn selbst; Planierer, Bauarbeiter und Spezialisten bestellst du im Menü der Siedler. Dort kannst du auch jemanden wieder zum Träger machen. Dann legt er sein Werkzeug ab, und ein anderer kann es nehmen.
+= Die letzten Träger
+Du stellst ein, wie viele Träger übrig bleiben müssen. Sind es weniger, bekommt kein Haus seinen Arbeiter, und die Kaserne steht still, egal was dort liegt.
+
+# s4.soldiers
+Soldaten
+Die Kaserne macht aus einem freien Träger und einer Waffe einen Soldaten. Bessere Ränge brauchen auch Gold. Befördert wird später niemand mehr, außer durch einen Zauber der Maya.
+Zweiter Rang, Gold | {swordsman2.cost.gold}
+Dritter Rang, Gold | {swordsman3.cost.gold}
+Hauptmann, Gold | {squadleader.cost.gold}
+= Wer wofür gut ist
+* Schwertkämpfer stehen vorn. Sie brechen die Türen von Türmen auf.
+* Bogenschützen schießen über sie hinweg. Allein fallen sie schnell.
+* Sanitäter, Axtkrieger, Blasrohre und Katapulte: Jedes Volk hat eine dieser Arten.
+* Ein Hauptmann lässt seine Gruppe härter zuschlagen und hält sie zusammen. Er braucht auch eine Rüstung.
+Wunden heilen nicht von selbst. Eine Heilerhütte oder ein Sanitäter hilft.
+
+# s4.strength
+Kampfkraft
+Derselbe Soldat schlägt härter oder schwächer zu, je nachdem, was sein Volk gebaut hat. Das Menü der Soldaten zeigt dafür zwei Zahlen: eine für fremdes Land und eine für das eigene.
+* Auf fremdem Land beginnst du weit unter 100 Prozent, und je mehr Spieler dabei sind, desto tiefer.
+* Auf eigenem Land sind es nie weniger als 100 Prozent.
+* Jedes fertige Haus zählt so viel, wie es gekostet hat. Gold zählt doppelt.
+* Ziergebäude zählen das Dreifache ihrer Kosten, und jeder volle Satz aller zwölf bringt noch einmal ein gutes Stück.
+* Je höher sie ist, desto weniger bringt das nächste Haus. Bei 150 Prozent ist Schluss.
+Wer früh angreift, kämpft also mit halber Kraft gegen jemanden, der seine ganze hat. Wer erst eine Stunde baut, braucht viel weniger Soldaten.
+
+# s4.attack
+Einen Turm erobern
+Ein Turm fällt, wenn seine Tür aufgebrochen ist, alle darin besiegt sind und einer deiner Soldaten hineingeht. Dann gehören Turm und Land dir.
+* Nimm genug Schwertkämpfer mit: Nur sie arbeiten an der Tür.
+* Bogenschützen auf dem Turm schießen die ganze Zeit, bis zu {towers.range} Felder weit. Bring eigene mit.
+* Tür und Mauern erholen sich wieder. Ein Angriff mit allen ist besser als drei mit wenigen.
+= Danach
+Drinnen ist nur der eine, der hineinging. Schick mehr hinein, sonst ist der Turm so schnell verloren, wie er gewonnen war.
+= Verteidigung
+Ein neuer Turm ruft nur einen Soldaten. Sag selbst, wie viele du drinnen haben willst. Ein Aussichtsturm bringt kein Land, sieht aber {lookouttower.sight} Felder weit und läutet seine Glocke, wenn jemand kommt.
+
+# s4.special
+Spezialisten
+Spezialisten machst du im Menü der Siedler aus freien Trägern. Schick sie an einen Ort, dann suchen sie sich dort selbst Arbeit, bis keine mehr da ist.
+* Geologen suchen in den Bergen nach Bodenschätzen.
+* Pioniere verschieben die Grenze.
+* Gärtner machen das Land des Dunklen Volkes wieder grün.
+* Diebe nehmen anderen Waren weg und bringen sie heim.
+* Saboteure beschädigen Häuser. Einer allein braucht lange; nimm mehrere, und bleib von Türmen weg.
+= Verkleidet
+Diebe und Saboteure sehen aus wie Träger dessen, auf dessen Land sie gehen. Kommt ein Soldat nahe heran, durchschaut er sie. Ein Saboteur verrät sich auch, sobald er mit der Arbeit beginnt.
+
+# s4.magic
+Mana und Magie
+Ein kleiner Tempel macht aus dem Getränk deines Volkes Mana. Ein großer Tempel gibt {bigtemple.mana} Mana, wenn er fertig ist, und schickt {bigtemple.priests} Priester hinaus. Ohne Priester gibt es keine Magie. Vom Warten geht Mana nie verloren.
+= Zaubern
+Wähl erst den Zauber, dann den Ort. Ein Priester geht hin, bis er höchstens {spells.range} Felder entfernt ist. Bezahlt wird, wenn er anfängt. Ist das Mana dann weg, geschieht nichts.
+= Der Preis
+Mit jedem Mal wird ein Zauber um {spells.increase} teurer, bis zu einer Grenze, und er wird nie wieder billiger. Nimm also mehrere Zauber statt immer desselben.
+= Was sich lohnt
+Ein Warengeschenk oder eine Umwandlung hilft früh, wenn etwas fehlt. Zauber für den Boden machen aus Wüste, Sumpf, Schnee oder dunklem Land welches, das du nutzen kannst. Im Kampf ist ein Zauber im richtigen Moment viele Soldaten wert.
+
+# s4.trade
+Handel über Land
+Jedes Stück Land, das zusammenhängt, ist eine Siedlung mit eigenen Trägern, Waren und Einstellungen. Träger gehen nie von einer in die andere. Zwei Marktplätze bringen Waren hinüber.
+* Bau in jeder einen Marktplatz, und wähl im ersten den anderen als Ziel.
+* Wähl, was geschickt wird und wie viel davon, oder lass es ohne Ende laufen.
+* Ein Esel trägt {donkey.load} Stück, ein Karren {cart.load}. Esel kommen aus ihrer eigenen Zucht, Karren aus der Fahrzeughalle. Ohne beide bewegt sich nichts.
+= Gefahren
+Soldaten greifen beladene Esel an. Verletzt wird niemand, aber die Waren liegen dann da, und jeder kann sie nehmen.
+= In beide Richtungen
+Im Original blockieren sich zwei Marktplätze manchmal, die einander beliefern. Dann hilft ein zweites Paar, eines für jede Richtung.
+
+# s4.ships
+Schiffe und Häfen
+Eine Werft am Ufer baut aus Brettern und Eisen Fähren, Handelsschiffe und Kriegsschiffe.
+* Eine Fähre trägt bis zu {ferry.load} Leute. Kriegsmaschinen und Karren brauchen mehr Platz.
+* Ein Handelsschiff bringt {transportship.load} Stück von Hafen zu Hafen. Häfen arbeiten wie Marktplätze.
+* Ein Kriegsschiff schießt auf Schiffe und auf Türme in Ufernähe.
+= Eine neue Insel
+Bring Soldaten oder Pioniere hin, oder einen Gründungskarren. Dafür machst du in deiner Siedlung aus einem gewöhnlichen Karren einen. {cart.founding.pioneers} Pioniere und {cart.founding.carriers} Träger steigen ein, dazu Bretter, Steine und Hämmer. Wo er entlädt, beginnt eine eigene kleine Siedlung.
+Achte darauf, dass beide Häfen am selben Wasser liegen. Das Spiel lässt dich auch andere wählen, aber die Schiffe kommen nie an.
+
+# s4.machines
+Kriegsmaschinen
+Die Fahrzeughalle baut eine Art von Maschine, jedes Volk eine andere. Sie sind langsam und treffen hart, Soldaten wie Türme.
+Reichweite | {warmachine.range} Felder
+Schüsse aus einem Stück Munition | {ammunition.shots}
+* Römer, Maya und Trojaner brauchen Munition aus eigenen Munitionshütten. Fang damit an, bevor die erste Maschine fertig ist.
+* Die Maschine der Wikinger nimmt stattdessen Mana, {ammunition.mana} für jeden Schuss.
+* Allein ist eine Maschine verloren. Stell Schwertkämpfer davor.
+* Nahe an einer Fahrzeughalle wird sie von selbst repariert.
+Ein zerschossener Turm ist weg. Willst du ihn haben, dann lass ihn von Soldaten nehmen.
+
+# s4.ornaments
+Ziergebäude
+Säulen, Brunnen und Gärten stellen nichts her. Für die Kampfkraft aber zählen sie das Dreifache ihrer Kosten, und je eines aller zwölf Arten bringt noch einmal ein gutes Stück. Jedes von ihnen braucht Goldbarren.
+* Alle zwölf einmal sind besser als eines zwölfmal.
+* Kleine passen dorthin, wo sonst nichts steht.
+* Ein abgebranntes zählt nicht mehr, halte sie also von der Grenze weg.
+Goldbarren, die die Kaserne nicht braucht, sind hier am besten angelegt: Soldaten fallen, die Kraft der Ziergebäude bleibt.
+
+# s4.dark
+Das Dunkle Volk
+Das Dunkle Volk hat keine Waren und keine Träger. Es lebt von Mana, das seine Pilzfarmen auf dunklem Land erzeugen. Seine Gärtner machen grünes Land dunkel, und dort kannst du nicht bauen.
+* Seine Schamanen machen deine Siedler zu Sklaven, die auf den Pilzfarmen arbeiten. Soldaten haben davon nichts zu fürchten.
+* Seine Soldaten erobern keine Türme. Sie zerstören sie.
+* Sein Tempel erschlägt jeden, der ihm nahe kommt, solange Pilzfarmen stehen. Je weniger es sind, desto schwächer ist er.
+= Gegen das Dunkle Volk
+Zerstör erst die Pilzfarmen, dann den Tempel. Bring hinter deinen Soldaten Gärtner mit, damit das Land wieder grün wird: Eine Pilzfarm braucht dunkles Land um sich herum.
+
+# s3.begin
+Die ersten zehn Minuten
+Du beginnst mit einem Turm, ein paar Waren und Trägern. Bretter und Steine entscheiden, wie schnell du wächst.
+* Drei oder vier Holzfäller, zwei Förster, ein Sägewerk und zwei Steinmetze.
+* Wohnhäuser früh: Jedes neue Haus will einen Arbeiter, und jeder Arbeiter war vorher Träger.
+* Türme in Richtung Gebirge, Wasser und gutem Ackerland, bevor andere dort stehen.
+= Dann
+Farmen und Wasserwerke für die Nahrung, danach Minen, Schmelzen und Schmieden. Ein kleiner Tempel lohnt sich früh, denn das Mana sammelt sich, während du anderes tust.
+= Wenn nichts vorangeht
+Schau zuerst auf die freien Träger, dann auf das Werkzeug: Viele Arbeiter kommen nicht, weil ihres fehlt.
+
+# s3.land
+Land
+Türme bringen Land, sobald ein Soldat darin ist. Es reicht {tower.territory} Felder um einen kleinen Turm, {bigtower.territory} um einen großen und {castle.territory} um eine Burg.
+* Land, das der Turm eines anderen hält, wechselt durch einen neuen Turm nicht den Besitzer.
+* Ein gefallener Turm gibt sein Land an andere ab, die es erreichen, und die Häuser darauf sind verloren.
+* Pioniere verschieben die Grenze Feld um Feld ganz ohne Turm.
+= Welcher Turm
+Kleine Türme sind billig und schnell gebaut und bringen fast so viel Land wie große. Große Türme und Burgen fassen mehr Soldaten und halten länger: Sie gehören an die Grenze.
+
+# s3.carry
+Träger und Waren
+Straßen gibt es nicht. Träger gehen den kürzesten Weg übers Land; wo viele gehen, entsteht ein Pfad.
+* Die Reihenfolge der Waren im Menü sagt, was zuerst getragen wird.
+* Die Anteile sagen, wer wie viel Kohle, Getreide, Eisen und Bretter bekommt.
+* Ein Haus hört auf, wenn acht Stück davorliegen.
+= Lager
+Ein Lagerplatz nimmt die Waren, die du für ihn wählst. Stell ihn dorthin, wo sie später gebraucht werden: Dann liegt der lange Weg hinter ihnen, wenn es darauf ankommt.
+= Mehrere Siedlungen
+Land, das nicht zusammenhängt, teilt keine Waren. Esel und Schiffe bringen sie hinüber.
+
+# s3.people
+Siedler
+Neue Träger kommen aus Wohnhäusern, und zwar ein einziges Mal: aus einem kleinen {smalllivinghouse.residents}, aus einem mittleren {mediumlivinghouse.residents}, aus einem großen {biglivinghouse.residents}. Danach gibt das Haus keine mehr, stehen bleiben muss es trotzdem: Wer dort wohnt, braucht es.
+* Im Menü der Siedler sagst du, wie viele Träger, Planierer und Bauarbeiter sein sollen.
+* Wer seinen Arbeitsplatz verliert, wird wieder Träger und legt sein Werkzeug ab.
+* Auch Geologen, Pioniere und Diebe werden dort gemacht, aus freien Trägern.
+Ohne freie Träger bewegt sich keine Ware, bekommt kein Haus einen Arbeiter und wird aus keiner Waffe ein Soldat.
+
+# s3.food
+Nahrung und Minen
+Nur Bergleute essen, und jede Art von Mine hat ein Lieblingsessen. Es gibt {mines.favourite} Stück, alles andere {mines.other}.
+* Kohle: Brot
+* Eisen: Fleisch
+* Gold und Edelsteine: Fisch
+* Schwefel der Asiaten: Reis
+Stell die Anteile so ein, dass jede Mine bekommt, was sie mag. Alles andere verschwendet Nahrung.
+= Wo man gräbt
+Geologen stellen Zeichen auf den Berg; mehr auf dem Zeichen heißt mehr darunter. Eine Mine gräbt nur dicht um sich herum. Bringt sie immer weniger, dann bau ein Stück weiter eine neue.
+
+# s3.metal
+Eisen, Waffen und Werkzeug
+Eine Schmelze nimmt ein Erz und eine Kohle für ein Eisen. Die Schmiede nehmen ein Eisen und eine Kohle für eine Waffe oder ein Werkzeug. Das macht zwei Kohle für jedes Schwert.
+* Sag im Menü der Waffen, was entsteht: Schwerter, Speere und Bögen. Ist nichts gewählt, steht der Schmied still.
+* Bestell Werkzeug einzeln. Ein Schmied, der immerzu welches macht, frisst das Eisen deiner Soldaten.
+* Römer können Kohle aus Brettern brennen, für Karten mit wenig davon.
+= Gold
+Gold wird nicht ausgegeben. Jeder Barren, den du besitzt, macht deine Soldaten auf fremdem Land stärker. Ägypter nutzen Edelsteine genauso, und die zählen bei ihnen doppelt, Gold nur halb.
+
+# s3.soldiers
+Soldaten
+Die Kaserne braucht einen Träger und eine Waffe, sonst nichts.
+Schwertkämpfer | viele Hiebe, gut gegen Türme
+Speerkämpfer | bekommen von jedem Hieb nur die Hälfte ab
+Bogenschützen | schießen von weitem, schwach, wenn jemand neben ihnen steht
+* Ein gutes Heer hat alle drei: vorn Speer- und Schwertkämpfer, dahinter Bogenschützen.
+* Bogenschützen brauchen Abstand: Direkt vor sich können sie nicht schießen.
+* Soldaten der Amazonen halten weniger aus als andere.
+= Beförderung
+Eine ganze Art von Soldaten steigt um eine Stufe. Das kostet kein Mana, aber es muss seit dem Beginn genug davon entstanden sein. Es gilt für alle, die danach ausgebildet werden: Mach es also vor dem großen Heer, nicht danach.
+
+# s3.strength
+Kampfkraft
+Auf fremdem Land kämpfen deine Soldaten mit dem Prozentsatz, den das Menü der Soldaten zeigt, auf eigenem mindestens mit voller Kraft.
+* Bei zwei Spielern beginnt sie mit 50 Prozent, bei mehr Spielern tiefer.
+* Jeder Goldbarren hebt sie, die ersten am meisten. Nach etwa fünfzig Barren bringt jeder nur noch halb so viel, und so weiter.
+* Sie ist für alle Soldaten eines Volkes gleich, egal auf welcher Stufe.
+Gold gehört also denen, die angreifen. Wer nur verteidigt, kommt lange ohne aus.
+
+# s3.attack
+Einen Turm erobern
+Die Soldaten brechen erst die Tür auf und kämpfen dann nacheinander mit denen, die drinnen sind. Solange schießen die Bogenschützen oben auf dem Turm.
+* Nur Schwert- und Speerkämpfer arbeiten an der Tür. Bogenschützen halten die Mauern frei.
+* Ist der Letzte drinnen gefallen, geht einer von deinen hinein, und der Turm mit seinem Land gehört dir.
+* Schick sofort weitere hinein: Mit nur einem darin ist er leicht verloren.
+= Heilen
+Ein Lazarett heilt alle, die in seine Nähe gebracht werden. Verwundete Soldaten sind den Rückweg wert: Geheilte kosten nichts.
+
+# s3.magic
+Mana und Priester
+Jedes Volk bringt seinen Göttern etwas anderes: Römer Wein, Ägypter Bier, Asiaten Reisschnaps, Amazonen Met. Der kleine Tempel macht Mana daraus. Ein großer Tempel schickt Priester hinaus.
+* Ein Priester muss bis auf {mage.range} Felder an den Ort heran.
+* Beim ersten Mal ist ein Zauber billig, und jedes Mal kostet er {spells.increase} mehr, aufgerundet. Billiger wird er nie wieder.
+* Wechsle also zwischen den Zaubern.
+= Was hilft
+Geschenke und verschickte Waren helfen der Wirtschaft, Zauber für den Boden machen aus Wüste und Sumpf Ackerland. Im Kampf entscheiden Schutz und Angst oft mehr als fünfzig weitere Soldaten.
+
+# s3.trade
+Handel und Schiffe
+Ein Marktplatz schickt Esel mit Waren zu einem anderen Marktplatz oder an einen Ort, den du wählst. Jeder trägt {donkey.load} Stück. Ohne Esel aus der Eselzucht geht nichts hinaus.
+* Begleite sie: Bei Soldaten anderer lassen sie fallen, was sie tragen.
+= Zur See
+Die Werft baut Fähren für Leute und Frachtschiffe für Waren. Beladen werden sie an einer Anlegestelle.
+* Leute kannst du an jedem freien Ufer absetzen; von dort machen Pioniere oder Soldaten eigenes Land.
+* Schiffe können sich nicht wehren.
+
+# s3.machines
+Kriegsmaschinen
+In der Maschinenhalle baut jedes Volk seine eigene: Katapult, Balliste, Kanone oder Gong. Sie sind langsam und teuer und brauchen Munition oder, wie der Gong, Mana.
+* Sie treffen Türme weit außerhalb der Reichweite von Bogenschützen.
+* Aus der Nähe sind sie hilflos. Lass Soldaten bei ihnen stehen.
+* Ein zusammengeschossener Turm ist weg. Wer das Land mit seinem Turm haben will, lässt Soldaten den letzten Teil tun.
+
+# s2.begin
+Die ersten zehn Minuten
+Alles beginnt am Hauptquartier: Waren, Werkzeug und Leute. Wie lange sie reichen, hängt davon ab, was du zuerst baust.
+* Zwei Holzfäller, ein Förster, ein Sägewerk und ein Steinbruch. Bretter gehen zuerst aus.
+* Eine Baracke oder Wachstube in Richtung des Landes, das du haben willst: Berge, Wasser, Felsen.
+* Fischerhütte und Jägerhütte, sobald es einen Platz dafür gibt. Sie brauchen nur ihren Arbeiter.
+= Dann
+Such mit Geologen nach Erz, bau früh Bauernhöfe, denn Getreide braucht lange, und plan den Weg von den Bergwerken zu den Schmelzen, bevor beide stehen.
+= Wenn die Bretter ausgehen
+Halte andere Baustellen an und bring Sägewerk und Holzfäller in Gang. Ohne Bretter lässt sich später nichts mehr retten.
+
+# s2.roads
+Straßen und Fahnen
+Waren bewegen sich nur auf Straßen. Zwischen zwei Fahnen arbeitet ein Träger, der immer ein Stück trägt: hin mit dem einen, zurück mit einem anderen.
+* Setz eine Fahne, wo immer eine hinpasst. Viele kurze Stücke tragen viel mehr als ein langes.
+* Mehrere Wege zum Hauptquartier sind besser als einer, den alles nehmen muss.
+* Halte Straßen eben. Bergauf braucht ein Träger fast doppelt so lange, bergab ist er schneller.
+* An einer Fahne liegen höchstens acht Waren. Ist sie voll, wartet alles dahinter.
+= Esel
+Eine Straße, auf der viel zu tragen ist, wird zur Hauptstraße und bekommt einen Esel als zweiten Träger, wenn eine Eselzucht einen großgezogen hat. Über Wasser geht es ebenso, mit einem Träger und seinem Boot.
+
+# s2.build
+Wo man bauen kann
+Die Zeichen auf der Karte sagen, was an einer Stelle Platz hat: eine Fahne, eine Hütte, ein Haus, eine Burg oder ein Bergwerk. Bäume, Felsen, Hänge und Nachbarn machen sie kleiner, und sie ändern sich, sobald in der Nähe etwas geschieht.
+* Ist der Boden uneben, macht ihn für mittlere und große Häuser erst ein Planierer eben, und der braucht eine Schaufel.
+* Dann kommt ein Bauarbeiter mit einem Hammer. Jede Baustelle hat einen, und er arbeitet, solange Bretter und Steine da sind.
+* Ein Bauernhof braucht freien Boden um sich herum für seine Felder.
+* Häfen haben eigene Plätze an der Küste. Andere gibt es nicht.
+= Welche Baustelle zuerst
+Baustellen bekommen ihre Waren in der Reihenfolge, in der du sie angelegt hast, oder nach der Baureihenfolge, wenn du das in den Einstellungen wählst.
+
+# s2.order
+Wer was bekommt
+Wo mehrere dieselbe Ware wollen, entscheiden die Anteile: Kohle für Schmelze, Schmiede, Schlosserei und Münzprägerei; Getreide für Mühle, Schweinezucht, Brauerei und Esel; Nahrung für die vier Arten von Bergwerken. Je höher der Balken, desto öfter ist jemand dran.
+= Welche Waren zuerst
+An jeder Fahne nimmt der Träger das Stück, das in der Transportreihenfolge am höchsten steht. Geht das Bauen langsam, dann setz Bretter und Steine nach oben. Warten die Münzprägereien, dann Kohle und Gold.
+= Werkzeug
+Die Schlosserei macht Werkzeug nach eigenen Einstellungen. Stell alles auf null außer dem, was dir fehlt: Jedes kostet Eisen und ein Brett.
+
+# s2.food
+Nahrung
+* Fisch: eine Fischerhütte am Wasser. Ein kleiner See ist eines Tages leer.
+* Fleisch: Jäger, und Schweinezuchten mit Getreide und Wasser, deren Schweine zur Metzgerei gehen.
+* Brot: Bauernhof, Mühle, Brunnen und Bäckerei. Es dauert am längsten, bis es losgeht, hört dafür aber nie auf.
+Nur Bergleute essen, ein Stück für ein Stück Erz. Zwei Bauernhöfe reichen für eine Mühle mit ihrer Bäckerei; Schweine und Bier wollen mehr davon.
+= Wasser
+Ein Brunnen hat Wasser, wo der Boden grün ist. Nahe an Bergen ist er oft trocken, bau ihn also vor den Häusern, die von ihm abhängen.
+
+# s2.mines
+Bergwerke
+Ein Geologe geht zu einer Fahne am Berg, versucht es an {geologist.probes} Stellen ringsum und stellt Zeichen auf. Je mehr Punkte, desto mehr liegt dort. Ein leeres Zeichen heißt, dass da nichts ist.
+* Ein Bergwerk gräbt nur dicht um sich herum, etwa {coalmine.radius} Schritte weit. Ist dort alles leer, dann reiß es ab.
+* Kohle wird am meisten gebraucht: für Eisen, Waffen und Münzen jedes Mal ein Stück.
+* Jedes Bergwerk nimmt Fisch, Fleisch und Brot. Welches davon, ist gleich.
+= Keine Nahrung mehr
+Ein Bergwerk ohne Nahrung steht still, egal was im Berg liegt. Besser zwei, die satt werden, als fünf, die hungern.
+
+# s2.metal
+Eisen, Waffen und Münzen
+Eisenschmelze | aus einem Erz und einer Kohle ein Eisen
+Schmiede | aus einem Eisen und einer Kohle abwechselnd ein Schwert und ein Schild
+Münzprägerei | aus einem Gold und einer Kohle eine Münze
+Schlosserei | aus einem Eisen und einem Brett ein Werkzeug
+Ein Soldat braucht ein Schwert, ein Schild und Bier. Rechne also für jeden zwei Erz und vier Kohle.
+* Schmelzen und Münzprägereien gehören nahe an die Bergwerke: Kohle und Erz machen den meisten Verkehr.
+* Ein Haus, dessen Arbeiter kein Werkzeug hat, bleibt leer. Schau im Lager nach dem Werkzeug, wenn niemand kommt.
+
+# s2.soldiers
+Soldaten und Münzen
+Im Lager machen Schwert, Schild und Bier aus einem Gehilfen einen Gefreiten. Wie viele es werden, sagt ein Balken in den Einstellungen des Militärs.
+= Münzen
+Eine Münze in einem Militärgebäude hebt dort von jedem Rang einen Soldaten um einen Rang. Münzen bringen also am meisten, wo Soldaten vieler Ränge zusammenwohnen. In Festungen geht es schneller als in Baracken.
+Gefreiter, Ausdauer | {private.health}
+Unteroffizier, Ausdauer | {sergeant.health}
+General, Ausdauer | {general.health}
+* Schick keine Münzen in Häuser, die nur weit weg vom Gegner Land halten.
+* Starke Soldaten gehören an die Grenze. Die Einstellungen sagen, ob starke oder schwache zuerst hinausgehen.
+
+# s2.land
+Land
+Militärgebäude bringen Land, sobald der erste Soldat einzieht.
+Baracke | {barracks.territory}, {barracks.garrison} Soldaten
+Wachstube | {guardhouse.territory}, {guardhouse.garrison} Soldaten
+Wachturm | {watchtower.territory}, {watchtower.garrison} Soldaten
+Festung | {fortress.territory}, {fortress.garrison} Soldaten
+Was ein Gebäude hält, nimmt ihm ein späteres nicht weg. Wird es abgerissen oder verloren, geht sein Land an andere, die es auch erreichen, und Häuser auf verlorenem Land brennen ab.
+= Im Hinterland
+Häuser weit weg von jedem Gegner brauchen nur einen Soldaten, und die Einstellungen schicken die anderen heim. Halten neuere Häuser das Land ringsum, kannst du ein altes abreißen.
+
+# s2.attack
+Angreifen
+Wähl ein Militärgebäude eines Gegners. Die Soldaten kommen aus deinen Gebäuden in der Nähe; einer bleibt immer zu Hause. Wie viele gehen können, steht im Fenster, und auch, ob es die starken oder die schwachen tun.
+* Gekämpft wird einer gegen einen vor der Tür. Der Sieger kämpft mit seinen Wunden gegen den nächsten weiter.
+* Ein Soldat mit höherem Rang trifft öfter und hält mehr aus.
+* Nachbarn des angegriffenen Hauses schicken Hilfe.
+= Danach
+Ist der letzte Verteidiger tot, gehört das Haus dir, und das Land ringsum auch. Gegnerische Häuser darauf brennen ab. Schick sofort Soldaten nach: Drinnen sind nur wenige.
+= Katapulte
+Ein Katapult wirft Steine auf Häuser des Gegners, bis zu {catapult.range} Schritte weit, und trifft mit {catapult.chance}. Jeder Treffer kostet einen Soldaten. Erobern kann es ein Haus nicht, aber leeren.
+
+# s2.stores
+Lagerhäuser
+Alles, was gerade niemand braucht, geht ins nächste Lagerhaus, und was gebraucht wird, kommt von dort. Auf einer großen Karte spart ein zweites bei den Bergwerken oder an der Grenze weite Wege.
+* Jedes Lagerhaus hat eigene Einstellungen: Es kann eine Ware ablehnen, wegschicken oder sammeln.
+* Auch Soldaten und Gehilfen wohnen dort. Neue Gehilfen kommen, wo das Land groß ist, bis zu {helpers.limit}.
+* Brennt ein Lagerhaus ab, ist alles darin verloren.
+
+# s2.ships
+Schiffe und Häfen
+Eine Werft am Wasser baut zuerst Boote; in ihrem Fenster stellst du sie auf Schiffe um. Ein Schiff braucht {ship.steps} Bretter und fasst {ship.load} Stück.
+* Schiffe fahren von selbst zwischen den Häfen, und Straßen enden an der Fahne des Hafens.
+* Für neues Land beginnst du im Hafen eine Expedition. Bretter, Steine und ein Bauarbeiter werden gesammelt und verladen. Liegt das Schiff vor einem freien Hafenplatz, dann lass es dort bauen.
+* Eine Erkundung sucht nur nach Land und kommt wieder heim.
+= Krieg zur See
+Soldaten in einem Hafen können Häfen und Häuser in Küstennähe angreifen. Lass in deinem eigenen ein paar, denn andere tun dasselbe.
+
+# s1.begin
+Burg und erste Häuser
+Den Platz der Burg wählst du selbst, und es ist die wichtigste Entscheidung im Spiel: viel freier Boden, Bäume und Felsen in der Nähe, ein Berg nicht zu weit weg und Wasser für Fische.
+* Zwei Holzfäller, ein Förster, ein Steinmetz und ein Sägewerk.
+* Wachhütten für Ritter in Richtung Gebirge.
+* Ein Fischer, und früh ein Bauernhof, denn das erste Getreide braucht eine Viertelstunde.
+= Wenn Bretter oder Steine ausgehen
+Sieben Bretter und zwei Steine sind in der Burg zurückgelegt. Sind alle anderen weg, bekommen nur der erste Holzfäller, das erste Sägewerk und der erste Steinmetz etwas davon. Reiß diese drei nicht ab.
+
+# s1.roads
+Straßen und Fahnen
+Waren gehen von Fahne zu Fahne, und jedes Stück Straße hat einen eigenen Träger. Je mehr Fahnen, desto mehr Waren sind zugleich unterwegs.
+* Auf langen Straßen, auf denen viel los ist, kommen von selbst weitere Träger. Wird es ruhig, gehen sie heim.
+* An einer Fahne haben acht Waren Platz. Ist eine voll, such einen zweiten Weg.
+* Übers Wasser braucht eine Straße einen Seemann mit einem Boot; das macht der Bootsbauer.
+= Welchen Weg Waren nehmen
+Es zählt der Weg mit den wenigsten Straßenstücken, nicht der kürzeste. Ein Umweg mit wenigen Fahnen wird einer geraden Straße mit vielen vorgezogen.
+
+# s1.order
+Wer was bekommt
+Die Fenster der Einstellungen teilen Nahrung, Bretter, Stahl, Kohle und Getreide auf. Ein Balken auf null heißt: gar nichts.
+* Die Transportreihenfolge sagt, was ein Träger von einer vollen Fahne zuerst nimmt.
+* Werkzeuge entstehen nach Zufall, öfter die mit einem hohen Balken.
+* Je mehr ein Haus schon hat, desto weniger eilig ist es ihm, sodass alle etwas bekommen.
+
+# s1.food
+Nahrung
+Bergleute essen Fisch, Brot und Fleisch, und es ist gleich, was davon. Meist arbeitet ein Bergmann ohne Mahlzeit weiter, bis er Hunger hat, ein wenig Nahrung reicht also weit.
+* Fisch ist am einfachsten, aber Fischer brauchen Glück: Je weniger Fische, desto seltener beißt einer.
+* Getreide reift in etwa einer Viertelstunde. Plan Bauernhöfe lange vor den Bergwerken.
+* Eine Schweinezucht braucht ab und zu Getreide und wächst von selbst. Warte nicht auf die ersten Schweine: Sie lassen sich Zeit.
+
+# s1.mines
+Bergwerke und Stahl
+Geologen stellen Zeichen auf den Berg: große für viel, kleine für wenig. Schick mehrere von einer Fahne los.
+* Ein Bergwerk gräbt nach Zufall auf den Feldern dicht um sich herum. Je mehr Erz dort liegt, desto öfter findet es etwas.
+* Nach fünfzehn vergeblichen Versuchen sagt es dir Bescheid. Dann such einen anderen Platz.
+* Schmelzen nehmen ein Erz und eine Kohle. Kohle wird am meisten gebraucht, von Schmelzen und vom Waffenschmied.
+Aus Kohle und einem Stahl wird ein Schwert und danach ohne neues Material noch ein Schild.
+
+# s1.knights
+Ritter
+Ein Ritter braucht ein Schwert, ein Schild und einen freien Siedler, aber kein Bier. Das Fenster der Siedler sagt, wie viele der neuen Ritter werden.
+* Sie lernen von selbst, am besten in der Burg und in Lagern, langsam in Wachhütten.
+* Behalte gute also eine Weile in der Burg und schick sie später hinaus: Das Fenster der Ritter kann sie austauschen.
+* Wie viele in Wachhütte, Wachturm oder Festung stehen, richtet sich danach, wie nah der Gegner ist. Du stellst es für jede Entfernung ein.
+
+# s1.gold
+Gold und Moral
+Gold wird nie ausgegeben. Wie viel von allem Gold der Welt in deiner Hand ist, entscheidet, wie tapfer deine Ritter auf fremdem Land kämpfen.
+* Es zählt in der Burg, in Lagern und in Häusern mit Rittern.
+* Eine eroberte Burg bringt etwas dazu, eine verlorene nimmt etwas weg.
+* Daheim kämpfen deine Ritter auch ohne Gold gleich gut.
+Kämpfe entscheidet der Zufall, und die stärkere Seite hat die besseren Aussichten. Sicher ist kein Sieg.
+
+# s1.attack
+Angreifen
+Klick auf eine Wachhütte, einen Wachturm oder eine Festung eines Gegners nahe an deiner Grenze. Das Fenster sagt, wie viele Ritter kommen können und von wie weit her.
+* Häuser in der Nähe schicken alle bis auf ihre kleinste Besatzung. Die Burg schickt niemanden.
+* Die Ritter kämpfen vor der Tür einer gegen einen. Gewinnen deine, geht einer hinein, und das Land gehört dir.
+* Gegnerische Häuser auf diesem Land brennen ab, und du kannst von dort aus weitermachen.
+= Nicht vergessen
+Was du eroberst, kann weit weg von deinen eigenen Rittern liegen. Gib ihm sofort eine Straße, damit andere nachkommen können.
+
+# wl.begin
+Die ersten Minuten
+Dein Hauptquartier hat Waren, Arbeiter und Soldaten. Alles Weitere musst du selbst herstellen, deshalb entscheiden die ersten Häuser.
+* Zuerst kommen Holzfäller, Förster und ein Steinbruch, dann das, womit dein Volk baut: Bretter, Hartholz, Granit, Schilf oder Lehm.
+* Ein kleines Militärgebäude an der Grenze, in Richtung Berge und Wasser.
+* Fahnen auf jeder Straße, so viele wie hinpassen.
+= Vorausdenken
+Die Hilfe jedes Gebäudes sagt, was es braucht und wofür. Geh die Kette vom Ende her durch: Soldaten brauchen Training, Training braucht Waffen und Nahrung, Waffen brauchen Metall, und Metall braucht ein Bergwerk, das zu essen bekommt.
+
+# wl.tribes
+Fünf Völker
+Alle tragen, graben und kämpfen auf dieselbe Weise, aber jedes baut mit anderen Waren und bildet andere Soldaten aus.
+Barbaren | wenige Arten von Waren, leicht für den Anfang; starker Angriff
+Imperium | Marmor aus Bergwerk oder Steinbruch; viele Arten Nahrung
+Atlanter | brauchen wenige Bäume; Kristalle, Spinnentuch und Räucherfisch
+Friesen | Ziegel aus Lehm; abgetragene Rüstungen werden eingeschmolzen und neu verwendet
+Amazonen | Holz, Seile und Wasser; starke Soldaten spät im Spiel
+Lehm hinterlässt Löcher im Boden. Friesen machen Fischteiche daraus, oder sie wachsen mit der Zeit zu.
+
+# wl.roads
+Straßen und Fahnen
+Jedes Stück Straße zwischen zwei Fahnen hat einen Träger. Waren warten an den Fahnen, bis sie jemand weiterträgt.
+* Kurze Stücke sind schnell. Eine lange Straße ohne Fahnen ist immer ein Engpass.
+* Viel benutzte Straßen werden von selbst ausgebaut und bekommen einen zweiten Träger: Ochse, Pferd, Esel, Rentier oder Tapir, wenn du sie züchtest.
+* Waren nehmen den schnellsten Weg, und Steigungen zählen mit.
+* Fähren bringen Waren übers Wasser, wo die Karte einen Platz dafür hat.
+= Das zweite Lagerhaus
+Weit weg vom Hauptquartier macht ein Lagerhaus jeden Weg kürzer. Jedem kannst du sagen, welche Waren es sammeln und welche es wegschicken soll.
+
+# wl.workers
+Arbeiter und Erfahrung
+Viele Arbeiter lernen bei der Arbeit. Aus einem Bergmann wird nach einiger Zeit ein Hauer, aus einem Schmied ein Meister. Bessere Gebäude verlangen solche Leute.
+* Lass einfache Häuser also eine Weile laufen, bevor du sie ausbaust.
+* Ein erfahrener Arbeiter kann auch immer die einfache Arbeit tun.
+* Neue Arbeiter werden aus Trägern, wenn ihr Werkzeug im Lager liegt. Kommt keiner, dann stell das Werkzeug her.
+= Ausbauen
+Viele Gebäude lassen sich zu besseren ausbauen. Das alte steht solange still, bau also nicht alle einer Art auf einmal aus.
+
+# wl.stock
+Wie viel hergestellt wird
+Werkstätten arbeiten nicht ohne Ende. Für die meisten Waren gibt es eine Menge, die deine Wirtschaft im Lager haben will. Ist sie erreicht, ruhen die Werkstätten und sparen, was sie brauchen.
+* Die Mengen stehen in den Einstellungen der Wirtschaft, an jeder Fahne und jedem Lagerhaus.
+* Willst du Waffen, dann heb ihre Menge an. Verschwindet Nahrung in Dingen, die du nicht brauchst, dann senk deren Menge.
+* Im Fenster einer Werkstatt kannst du auch einstellen, wie viel ihr geliefert wird, oder sie anhalten.
+
+# wl.mines
+Bergwerke und Nahrung
+Geologen suchen nach Kohle, Eisen, Gold und Stein. Schick sie zu einer Fahne am Berg; je mehr es sind, desto eher weißt du Bescheid.
+* Ein einfaches Bergwerk kommt nur an einen Teil dessen, was dort liegt. Tiefere holen mehr heraus und brauchen besseres Essen und bessere Bergleute.
+* Danach findet ein Bergwerk nur noch ab und zu etwas, isst aber so viel wie vorher.
+* Wo es keine Kohle gibt, macht ein Kohlenmeiler sie aus Holz.
+Zuerst fehlt immer die Nahrung. Bau Bäckereien, Tavernen und Räuchereien vor dem zweiten Bergwerk, nicht danach.
+
+# wl.soldiers
+Soldaten und Training
+Neue Soldaten sind schwach. In Trainingslagern lernen sie Angriff, Verteidigung, Gesundheit und Ausweichen, Stufe um Stufe, und jede Stufe kostet Waffen, Rüstung und Nahrung.
+* Wenige gut ausgebildete Soldaten schlagen viele, die nichts gelernt haben.
+* Ein Trainingslager gibt jemanden auf, den es nicht versorgen kann, und nimmt einen anderen. Bring, was fehlt, dann kommt er wieder.
+* Verwundete heilen in Militärgebäuden, in großen schneller.
+= Wen man wohin schickt
+In jedem Militärgebäude wählst du, ob es starke oder schwache Soldaten bevorzugt. Starke gehören an die Grenze.
+
+# wl.land
+Land und Kämpfe
+Militärgebäude bringen Land und sehen weit. Manche kleinen sehen nur.
+* Ein Gebäude hält sein Land, solange jemand darin ist. Niemand kann Land nehmen, das ein anderes Militärgebäude hält, außer er erobert dieses.
+* Geht ein Gebäude verloren, brennt alles auf dem Land ab, das mit ihm verloren geht.
+= Angreifen
+Klick auf ein Gebäude des Gegners, das du sehen kannst. Wie viele Soldaten gehen dürfen, hängt davon ab, wer in der Nähe wohnt; einer bleibt immer da. Sie kämpfen einer gegen einen, und Verteidiger aus der Nachbarschaft kommen zu Hilfe. Ein erobertes Gebäude gehört dir, oder es wird abgerissen, wenn dein Volk nichts damit anfangen kann.
+
+# wl.ships
+Schiffe und Expeditionen
+Wo eine Karte Plätze für Häfen hat, baut eine Werft nahe am Wasser Schiffe. Sie fahren von selbst zwischen deinen Häfen.
+* Für neues Land beginnst du in einem Hafen eine Expedition. Bauarbeiter und Material gehen an Bord, und dann lenkst du das Schiff an der Küste entlang.
+* Sobald es einen Platz für einen Hafen sieht, kannst du dort bauen. Auch dieser Hafen hält Land um sich herum.
+* Ein paar Soldaten sollten bald folgen: Ein leerer Hafen ist leicht erobert.

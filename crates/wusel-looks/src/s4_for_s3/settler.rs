@@ -21,8 +21,8 @@ use wusel_view_s3::look::*;
 
 /// Walking cycles in the two steps that the view counts from 0 to 1.
 pub(super) const CYCLES: f32 = 2.0;
-/// Soldiers behind a window, smaller as the buildings are.
-pub(super) const GUARD: f32 = 0.5;
+/// Soldiers behind a window or on a roof, a little farther away than those before the house.
+pub(super) const GUARD: f32 = 0.58;
 /// Ships have a scale of their own.
 const FERRY: f32 = 0.52;
 const SHIP: f32 = 0.5;

@@ -9,11 +9,12 @@ use crate::{
     words::plain,
     world::*,
 };
-use wusel_catalog::{Campaign, Progress, campaigns::{Difficulty, Kind}};
+use std::rc::Rc;
+use wusel_catalog::{Campaign, Mission, Progress, campaigns::{Difficulty, Kind}};
 use wusel_input::action::Action;
 use wusel_ui::{
     draw::Pic,
-    node::{Id, Sign},
+    node::{self, Fit, Id, Node, Sign, picture},
     page::*,
     ui::{Event, Place, Ui, What},
 };
@@ -62,6 +63,15 @@ struct Pack<'a> {
     name: String,
     lessons: bool,
     all: Vec<&'a Campaign>,
+}
+
+/// A picture of which nothing is cut off, as large as its place.
+fn whole(pic: Pic) -> Node {
+    let mut n = picture(pic, 1.0, 1.0).fill();
+    if let node::Kind::Picture { fit, radius, .. } = &mut n.kind {
+        (*fit, *radius) = (Fit::Whole, 8.0);
+    }
+    n
 }
 
 impl Menu {
@@ -340,38 +350,120 @@ impl Menu {
         let about = c.story.as_ref().map_or(String::new(), |s| plain(&self.cat(s)));
         p.about = Some(About { text: about.into(), pic: self.painting(c) });
         if let Some(m) = seen {
-            let mut text = Vec::new();
-            // (what to do comes first: of all the words it is what is needed most)
-            for (head, t) in [("mission-task", &m.task), ("mission-story", &m.story), ("mission-tips", &m.tips)] {
-                let Some(t) = t else { continue };
-                if !text.is_empty() {
-                    text.push(format!("*{}*", self.t(head)));
-                }
-                text.push(plain(&self.cat(t)));
-            }
-            if text.is_empty() {
-                text.extend(c.story.as_ref().map(|s| plain(&self.cat(s))));
-            }
+            // (what to do, and no more: the page of the mission tells the rest)
+            let text = m.task.as_ref().or(m.story.as_ref()).or(c.story.as_ref()).map_or(String::new(), |t| plain(&self.cat(t)));
             let world = c.missions.iter().any(|m| m.place.is_some());
             let pic = if world { Picture::Campaign(c.id.clone()) } else { Picture::Mission(c.id.clone(), m.id.clone()) };
-            p = p.with("story", Body::Story { title: self.cat(&m.title).into(), text: text.join("\n\n").into(), pic: self.pic(pic) });
+            p = p.with("story", Body::Story { title: self.cat(&m.title).into(), text: text.into(), pic: self.pic(pic) });
         }
-        let play = Item { note: chosen.map_or(String::new(), |m| self.cat(&m.title)).into(), ..self.main("play", "play", Some(Sign::Flag)) };
-        let mut act = vec![play];
+        let on = Item { note: chosen.map_or(String::new(), |m| self.cat(&m.title)).into(), ..self.main("briefing", "briefing-open", Some(Sign::Flag)) };
+        p.with("act", Body::Items(Items::new("campaign-act", vec![on])))
+            .with("help", Body::Explain(2))
+            .first(self.id(&first))
+            .hint(Action::Confirm, &self.t("hint-choose"))
+            .hint(Action::Extra, &self.t("briefing-open"))
+    }
+
+    /// The mission that is chosen, and its number from 0.
+    fn mission_open(&self) -> Option<(&Campaign, usize, &Mission)> {
+        let c = self.campaign_open()?;
+        let id = self.at.campaign.list.chosen.strip_prefix("mission:").unwrap_or("");
+        let n = c.missions.iter().position(|m| m.id == id).unwrap_or(0);
+        Some((c, n, c.missions.get(n)?))
+    }
+
+    /// Before a mission: its land with everybody's places, what to do, what happened so far, and how
+    /// to play it.
+    pub(crate) fn briefing(&self) -> Page {
+        let Some((c, n, m)) = self.mission_open() else {
+            return Page::new("briefing", "briefing", &self.t("briefing")).with("story", self.empty("campaigns-none", "campaigns-none-text"));
+        };
+        let people = m.tribe.as_ref().map_or(String::new(), |t| self.t(&format!("people-{t}")));
+        let number = self.tw("briefing-number", &[("n", &(n + 1).to_string())]);
+        let mut text: Vec<String> = Vec::new();
+        text.extend(m.task.as_ref().map(|t| format!("*{}*", plain(&self.cat(t)))));
+        text.extend(m.story.as_ref().or(c.story.as_ref()).map(|t| plain(&self.cat(t))));
+        if let Some(t) = m.tips.as_ref().filter(|_| self.at.tips) {
+            text.push(format!("*{}*\n{}", self.t("mission-tips"), plain(&self.cat(t))));
+        }
+        let land = self.pic(Picture::Briefing(c.id.clone(), m.id.clone()));
+        let story = Body::Story { title: self.t("briefing").into(), text: text.join("\n\n").into(), pic: None };
+        let mut act = vec![self.main("play", "play", Some(Sign::Flag))];
         if self.world.can.people > 1 || self.world.can.lan {
             act.push(self.small("together", "campaign-together", Some(Sign::Person)));
         }
-        p = p.with("act", Body::Items(Items::new("campaign-act", act)));
+        let mut p = Page::new("briefing", "briefing", &self.cat(&m.title)).note(&Menu::line(&[&self.campaign_title(c), &number, &people]));
+        if let Some(land) = land {
+            p = p.with("main", Body::Own(Rc::new(move |_| whole(land))));
+        }
+        p = p.with("story", story).with("act", Body::Items(Items::new("briefing-act", act)));
         if c.difficulties.len() > 1 {
             let at = c.difficulties.iter().position(|d| Some(*d) == self.at.campaign.difficulty).unwrap_or(0);
             let names = c.difficulties.iter().map(|d| self.cat(&d.text())).collect();
             p = p.with("difficulty", Body::Pick(self.pick("difficulty", "difficulty", names, at)));
         }
-        p.with("preset", Body::Pick(self.campaign_preset()))
-            .with("help", Body::Explain(2))
-            .first(self.id(&first))
-            .hint(Action::Confirm, &self.t("hint-choose"))
-            .hint(Action::Extra, &self.t("play"))
+        let mut more = Vec::new();
+        if m.speech.is_some() && self.world.can.speak {
+            more.push(match self.world.speaking {
+                true => self.small("listen", "briefing-hush", Some(Sign::Pause)),
+                false => self.small("listen", "briefing-listen", Some(Sign::Play)),
+            });
+        }
+        if m.tips.is_some() {
+            let shown = if self.at.tips { "briefing-no-tips" } else { "mission-tips" };
+            more.push(self.small("tips", shown, Some(Sign::Ask)));
+        }
+        p = p.with("preset", Body::Pick(self.campaign_preset()));
+        if !more.is_empty() {
+            p = p.with("more", Body::Items(Items::new("briefing-more", more)));
+        }
+        p.first(self.id("play")).hint(Action::Extra, &self.t("play"))
+    }
+
+    /// Go to this mission, if it can be played.
+    fn open_briefing(&mut self, ui: &mut Ui, mission: &str) {
+        let Some(c) = self.campaign_open() else { return };
+        let Some(m) = c.mission(mission) else { return };
+        if !self.is_open(c, mission) {
+            return self.ask_open(ui, mission);
+        }
+        if m.path().is_none() {
+            let (title, text) = (self.cat(&m.title), format!("{}\n\n{}", self.t("mission-no-file"), self.t("files-how")));
+            let from = self.campaign_source(c);
+            return self.no_files(ui, &title, text, &from);
+        }
+        self.at.campaign.list.chosen = format!("mission:{mission}");
+        self.at.tips = false;
+        self.open(ui, "briefing");
+    }
+
+    /// Somebody reads the briefing that is open aloud, if there is anybody.
+    pub(crate) fn read_aloud(&mut self) {
+        let Some((c, _, m)) = self.mission_open() else { return };
+        if m.speech.is_some() && self.world.can.speak {
+            let (campaign, mission) = (c.id.clone(), m.id.clone());
+            self.out(Out::Speak(Some((campaign, mission))));
+        }
+    }
+
+    pub(crate) fn on_briefing(&mut self, ui: &mut Ui, e: &Event, name: &str) {
+        match (&e.what, name) {
+            (What::Choose(n), "preset") => {
+                self.world.campaign_preset = *n;
+                self.out(Out::CampaignPreset(*n));
+            }
+            (What::Choose(n), "difficulty") => {
+                self.at.campaign.difficulty = self.campaign_open().and_then(|c| c.difficulties.get(*n).copied());
+            }
+            (What::Press, "play" | "together") => self.play(ui, name == "together"),
+            (What::Press, "tips") => self.at.tips = !self.at.tips,
+            // (whoever does not want to hear one hears none of the others by itself)
+            (What::Press, "listen") => {
+                self.at.quiet = self.world.speaking;
+                if self.world.speaking { self.out(Out::Speak(None)) } else { self.read_aloud() }
+            }
+            _ => {}
+        }
     }
 
     pub(crate) fn on_campaigns(&mut self, ui: &mut Ui, e: &Event, name: &str) {
@@ -390,10 +482,11 @@ impl Menu {
                 self.world.campaign_preset = *n;
                 self.out(Out::CampaignPreset(*n));
             }
-            (What::Choose(n), "difficulty") => {
-                self.at.campaign.difficulty = self.campaign_open().and_then(|c| c.difficulties.get(*n).copied());
+            (What::Press, "briefing") => {
+                if let Some(id) = self.mission_open().map(|(_, _, m)| m.id.clone()) {
+                    self.open_briefing(ui, &id);
+                }
             }
-            (What::Press, "play" | "together") => self.play(ui, name == "together"),
             (What::Press, "keep-progress") => {
                 let (name, text) = (self.t("progress-file"), self.world.progress.to_text());
                 self.out(Out::SaveText { name, text });
@@ -410,17 +503,7 @@ impl Menu {
                 let from = self.campaign_source(c);
                 self.no_files(ui, &self.campaign_title(c), text, &from);
             }
-            (What::Press, _) if name.starts_with("mission:") => {
-                let mission = &name["mission:".len()..];
-                let Some(c) = self.campaign_open() else { return };
-                if !self.is_open(c, mission) {
-                    return self.ask_open(ui, mission);
-                }
-                let items = self.mission_items(c);
-                if self.choose_row("campaign", &items, name) {
-                    self.play(ui, false);
-                }
-            }
+            (What::Press, _) if name.starts_with("mission:") => self.open_briefing(ui, &name["mission:".len()..]),
             _ => {}
         }
     }
@@ -440,23 +523,13 @@ impl Menu {
     }
 
     fn play(&mut self, ui: &mut Ui, together: bool) {
-        let Some(c) = self.campaign_open() else { return };
-        let items = self.mission_items(c);
-        let Some(m) = self.chosen_row(&items, &self.at.campaign.list).and_then(|n| c.mission(n.strip_prefix("mission:")?)) else {
-            return;
-        };
-        let (campaign, mission, difficulty) = (c.id.clone(), m.id.clone(), self.at.campaign.difficulty);
-        if !self.is_open(c, &mission) {
-            return self.ask_open(ui, &mission);
-        }
-        if m.path().is_none() {
-            let (title, text) = (self.cat(&m.title), format!("{}\n\n{}", self.t("mission-no-file"), self.t("files-how")));
-            let from = self.campaign_source(c);
-            return self.no_files(ui, &title, text, &from);
+        let Some((c, _, m)) = self.mission_open() else { return };
+        let (campaign, mission, difficulty, name) = (c.id.clone(), m.id.clone(), self.at.campaign.difficulty, self.cat(&m.title));
+        if self.world.speaking {
+            self.out(Out::Speak(None));
         }
         // whoever waits in our room comes along
         if together || self.world.host() && self.others() {
-            let name = self.cat(&m.title);
             self.wait_for_map(&name);
             self.out(Out::OpenMission { campaign, mission, difficulty });
             return self.open(ui, "free");

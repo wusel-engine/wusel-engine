@@ -529,6 +529,10 @@ stat-buildings-mend = Zeit, um ein Gebäude zu reparieren, je Punkt
 stat-buildings-mend-help = Für einen Lebenspunkt von dem, was Kriegsmaschinen zerstört haben. 0: nie.
 stat-cost-gunpowder = Kostet Schießpulver
 stat-cost-gunpowder-help = So viel braucht eines davon: je mehr, desto länger dauert es, bis man viele hat.
+stat-cost-wood = Kostet Baumstämme
+stat-cost-wood-help = So viel braucht eines davon: je mehr, desto länger dauert es, bis man viele hat.
+stat-cost-sulfur = Kostet Schwefel
+stat-cost-sulfur-help = So viel braucht eines davon: je mehr, desto länger dauert es, bis man viele hat.
 
 # Buildings, goods and settlers of Settlers I and II, where the files of II are not there
 stat-building-woodcutter = Holzfällerhütte

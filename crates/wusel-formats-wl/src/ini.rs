@@ -96,9 +96,95 @@ impl Ini {
     pub fn section(&self, name: &str) -> Option<&Section> {
         self.sections.iter().find(|s| s.name == name)
     }
+
+    /// The section with this name, made at the end if there is none.
+    pub fn section_mut(&mut self, name: &str) -> &mut Section {
+        let at = match self.sections.iter().position(|s| s.name == name) {
+            Some(at) => at,
+            None => {
+                self.sections.push(Section {
+                    name: name.into(),
+                    ..Section::default()
+                });
+                self.sections.len() - 1
+            }
+        };
+        &mut self.sections[at]
+    }
+
+    /// The text of the file. What the format cannot hold becomes something
+    /// similar: line breaks are spaces, `#` and quotes other characters.
+    pub fn write(&self) -> String {
+        let mut out = String::new();
+        for (i, section) in self.sections.iter().enumerate() {
+            if i > 0 {
+                out.push('\n');
+            }
+            out += &format!("[{}]\n", section.name);
+            for (key, value, translate) in &section.values {
+                let value = writable(value);
+                match value.is_empty() {
+                    true => out += &format!("{key}=\n"),
+                    false => {
+                        let mark = if *translate { "_" } else { "" };
+                        out += &format!("{key}={mark}\"{value}\"\n");
+                    }
+                }
+            }
+        }
+        out
+    }
+}
+
+/// A value as it can stand between quotes in one line.
+pub fn writable(value: &str) -> String {
+    let mut open = false;
+    let mut out = String::with_capacity(value.len());
+    for c in value.trim().chars() {
+        out.push(match c {
+            '"' => {
+                open = !open;
+                if open { '\u{201C}' } else { '\u{201D}' }
+            }
+            // Everything behind it would be a comment.
+            '#' => '\u{FF03}',
+            c if c.is_control() => ' ',
+            c => c,
+        });
+    }
+    // At the ends they would be taken for the quotes around the text.
+    if out.starts_with('\'') {
+        out.replace_range(..1, "\u{2018}");
+    }
+    if out.ends_with('\'') {
+        out.truncate(out.len() - 1);
+        out.push('\u{2019}');
+    }
+    out
 }
 
 impl Section {
+    /// Sets a value and keeps its place and its mark for translation.
+    pub fn set(&mut self, key: &str, value: impl std::fmt::Display) {
+        self.put(key, value.to_string(), false);
+    }
+
+    /// The same for a text that is translated in the game.
+    pub fn set_translated(&mut self, key: &str, value: &str) {
+        self.put(key, value.into(), true);
+    }
+
+    fn put(&mut self, key: &str, value: String, translate: bool) {
+        match self.values.iter_mut().find(|v| v.0 == key) {
+            Some(v) => v.1 = value,
+            None => self.values.push((key.into(), value, translate)),
+        }
+    }
+
+    pub fn remove(&mut self, key: &str) {
+        self.values.retain(|v| v.0 != key);
+    }
+
     pub fn get(&self, key: &str) -> Option<&str> {
         let value = self.values.iter().find(|v| v.0 == key);
         value.map(|v| &*v.1)
@@ -118,5 +204,33 @@ impl Section {
             "0" | "false" | "no" | "off" => Some(false),
             _ => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn written_texts_come_back() {
+        let mut ini = Ini::default();
+        let global = ini.section_mut("global");
+        global.set("packet_version", 1);
+        global.set_translated("name", "Two \"lakes\" & 1 'island'");
+        global.set("author", "");
+        global.set("descr", "First line\nsecond #2");
+        ini.section_mut("teams00").set("team1", "0,1");
+        ini.section_mut("global").set("name", "\"Lakes\"");
+        let text = ini.write();
+        let read = Ini::parse(&text).unwrap();
+        let global = read.section("global").unwrap();
+        assert_eq!(global.int("packet_version"), Some(1));
+        assert_eq!(global.get("name"), Some("\u{201C}Lakes\u{201D}"));
+        assert!(global.values[1].2);
+        assert_eq!(global.get("author"), Some(""));
+        assert_eq!(global.get("descr"), Some("First line second \u{FF03}2"));
+        assert_eq!(read.section("teams00").unwrap().get("team1"), Some("0,1"));
+        assert_eq!(Ini::parse(&read.write()).unwrap(), read);
+        assert_eq!(writable("'tis the players'"), "\u{2018}tis the players\u{2019}");
     }
 }

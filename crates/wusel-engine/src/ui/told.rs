@@ -113,12 +113,12 @@ impl Ui {
         false
     }
 
-    /// Where the panel of the chosen building is; nothing there: it is not open.
-    pub fn of_house(&self) -> [f32; 4] {
-        let ours = |e: &&Extra| matches!(e.local, Some(Local::Chains(Some(_))));
-        let Some([bx, by, ..]) = self.extras.iter().find(ours).map(|e| e.rect) else { return [0.0; 4] };
+    /// The kind of the chosen building, and where its panel is. Nothing: that is not open.
+    pub fn house(&self) -> Option<(u16, [f32; 4])> {
+        let ours = |e: &Extra| if let Some(Local::Chains(Some(kind))) = e.local { Some((kind, e.rect)) } else { None };
+        let (kind, [bx, by, ..]) = self.extras.iter().find_map(ours)?;
         let all = self.open.iter().filter_map(|d| self.container(d.container)).map(|c| [c.x, c.y, c.width, c.height].map(f32::from));
-        all.filter(|[x, y, w, h]| bx >= *x && bx < x + w && by >= *y && by < y + h).last().unwrap_or_default()
+        Some((kind, all.filter(|[x, y, w, h]| bx >= *x && bx < x + w && by >= *y && by < y + h).last()?))
     }
 
     /// What our own buttons are called that are no more than a sign.

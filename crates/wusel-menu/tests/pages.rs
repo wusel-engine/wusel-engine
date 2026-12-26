@@ -320,6 +320,8 @@ fn the_table_says_all_slots_and_ids() {
         ("help", "category"),
         ("help", "device"),
         ("help", "main"),
+        // (over a match there are only the chapters about its games)
+        ("book", "game"),
         // (behind "More")
         ("setup", "rules"),
         // (at the first start)

@@ -94,6 +94,33 @@ struct NoiseLayer {
     x: Axis,
     y: Axis,
     height: i32,
+    lean: Lean,
+}
+
+/// A plane that repeats: after `w` across, and after `h` down and `left` to
+/// the left.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Period {
+    pub w: i64,
+    pub h: i64,
+    pub left: i64,
+}
+
+/// For a plane that repeats further to the left: the lines of the grid lean a
+/// little, so that whole fields fit there as well.
+#[derive(Clone, Copy, Default)]
+struct Lean {
+    /// How far it leans over `down`.
+    by: i64,
+    down: i64,
+    /// So many fields to the left the grid begins anew.
+    fields: i64,
+}
+
+impl Lean {
+    fn at(&self, y: i64) -> i64 {
+        if self.by == 0 { 0 } else { (y * self.by).div_euclid(self.down) }
+    }
 }
 
 struct Axis {
@@ -110,18 +137,27 @@ struct Axis {
 
 impl Noise {
     /// `width`: size of the largest shapes. `smallest`: no finer than this.
-    /// `period`: size of a plane that repeats.
-    pub fn new(seed: u64, width: i64, smallest: i64, period: Option<(i64, i64)>) -> Self {
+    /// `period`: for a plane that repeats.
+    pub fn new(seed: u64, width: i64, smallest: i64, period: Option<Period>) -> Self {
         let mut layers = Vec::new();
         let (mut width, mut height) = (width.max(256), 512);
         while layers.is_empty() || (width >= smallest && height >= 8) {
             let fit = |whole: i64| (whole, ((whole + width / 2) / width).max(1));
-            let (x, y) = period.map_or(((width, 0), (width, 0)), |(w, h)| (fit(w), fit(h)));
+            let (x, y) = period.map_or(((width, 0), (width, 0)), |p| (fit(p.w), fit(p.h)));
+            let lean = match period {
+                Some(p) if p.left != 0 => {
+                    let far = p.left * x.1;
+                    let fields = (far + p.w / 2).div_euclid(p.w);
+                    Lean { by: far - fields * p.w, down: p.h, fields }
+                }
+                _ => Lean::default(),
+            };
             layers.push(NoiseLayer {
                 seed: mix(seed ^ (layers.len() as u64) << 56),
                 x: Axis::new(x.0, x.1),
                 y: Axis::new(y.0, y.1),
                 height,
+                lean,
             });
             width /= 2;
             height /= 2;
@@ -134,7 +170,7 @@ impl Noise {
         let mut sum = 0;
         for l in &self.layers {
             let (cy, sy) = l.y.split(y);
-            let (cx, sx) = l.x.split(x);
+            let (cx, sx) = l.x.split_scaled(x * l.x.scale + l.lean.at(y));
             let corners = [l.value(cx, cy), l.value(cx + 1, cy), l.value(cx, cy + 1), l.value(cx + 1, cy + 1)];
             sum += (blend(corners, sx, sy) * l.height) >> 9;
         }
@@ -146,8 +182,10 @@ impl Noise {
     /// [`Noise::get`] for each of them, much faster.
     pub fn rows(&self, low: i64, high: i64) -> Rows<'_> {
         let layers = self.layers.iter().map(|l| {
-            let first = (low * l.x.scale).div_euclid(l.x.size);
-            let count = (high * l.x.scale).div_euclid(l.x.size) - first + 2;
+            // (it leans by half a field at most)
+            let more = if l.lean.by == 0 { 0 } else { l.x.size };
+            let first = (low * l.x.scale - more).div_euclid(l.x.size);
+            let count = (high * l.x.scale + more).div_euclid(l.x.size) - first + 2;
             Corners { layer: l, first, count, line: i64::MIN, above: Vec::new(), below: Vec::new() }
         });
         Rows { layers: layers.collect(), sums: Vec::new() }
@@ -189,7 +227,7 @@ impl Rows<'_> {
             // places within a field as parts of 2^32
             let part = (1i64 << 52) / l.x.size;
             let dt = ((step * part) >> 20) as u32;
-            let place = x * l.x.scale;
+            let place = x * l.x.scale + l.lean.at(y);
             let mut field = place.div_euclid(l.x.size);
             let mut inside = place - field * l.x.size;
             let mut at = 0;
@@ -234,7 +272,10 @@ impl Axis {
 
     /// The field a place lies in, and how far along in it, smoothed.
     fn split(&self, x: i64) -> (i64, i32) {
-        let x = x * self.scale;
+        self.split_scaled(x * self.scale)
+    }
+
+    fn split_scaled(&self, x: i64) -> (i64, i32) {
         let field = x.div_euclid(self.size);
         (field, smooth((((x - field * self.size) * self.part) >> 24) as i32))
     }
@@ -247,6 +288,10 @@ impl Axis {
 impl NoiseLayer {
     /// -1024 to 1023 at the corners of the fields.
     fn value(&self, x: i64, y: i64) -> i32 {
+        let x = match self.lean.fields {
+            0 => x,
+            fields => x + fields * y.div_euclid(self.y.count.max(1)),
+        };
         let place = (self.x.wrap(x) as u64) << 32 ^ (self.y.wrap(y) as u64 & 0xffff_ffff);
         (mix(self.seed ^ place.wrapping_mul(0x9e37_79b9_7f4a_7c15)) >> 53) as i32 - 1024
     }
@@ -305,12 +350,19 @@ mod tests {
     #[test]
     fn noise_is_even_and_repeats() {
         let (w, h) = (128 * 256, 128 * 222);
-        let n = Noise::new(3, 40 * 256, 512, Some((w, h)));
+        for left in [0, 128 * 128, 96 * 128] {
+            repeats(w, h, left);
+        }
+    }
+
+    fn repeats(w: i64, h: i64, left: i64) {
+        let n = Noise::new(3, 40 * 256, 512, Some(Period { w, h, left }));
         let (mut sum, mut most) = (0i64, 0);
         for k in 0..20_000 {
             let (x, y) = (k * 7919 % w, k * 104_729 % h);
             let v = n.get(x, y);
-            assert_eq!(v, n.get(x + w, y - h));
+            assert_eq!(v, n.get(x + w, y));
+            assert_eq!(v, n.get(x + left, y - h));
             assert!((v - n.get(x + 128, y)).abs() < 200, "smooth");
             sum += i64::from(v);
             most = most.max(v.abs());

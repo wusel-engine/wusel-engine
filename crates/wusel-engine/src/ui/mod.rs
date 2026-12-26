@@ -163,6 +163,10 @@ pub(super) enum Local {
     Take(u8),
     /// The player has had enough of the match.
     GiveUp,
+    /// The match goes on.
+    Stay,
+    Leave,
+    SaveAndLeave,
     /// How often the match is saved by itself: the next of the choices.
     Autosave,
     /// So many people more or fewer (`fifty.rs`).
@@ -239,6 +243,9 @@ pub enum UiEvent {
     /// A control reacted (play the click sound).
     Clicked,
     QuitToMenu,
+    SaveAndQuit,
+    /// The page with all savegames, over the match; `load`: to load one.
+    Saves { load: bool },
     /// Centre the view on a map cell (message icon).
     GoTo(wusel_game::grid::Pos),
     /// The same, and choose the building there.
@@ -439,6 +446,8 @@ pub struct Ui {
     finger_pictures: Vec<(crate::fingers::Symbol, u32, SpriteRef)>,
     /// Nobody plays here: a replay, or a match of others.
     pub watches: bool,
+    /// What whoever leaves now has not saved.
+    pub(crate) leaving: crate::home::saving::Question,
     /// Volumes before muting with the on/off toggles.
     audio_saved: (u8, u8),
     player: u8,
@@ -667,6 +676,7 @@ impl Ui {
             sel: Sel::default(),
             economy: false,
             watches: false,
+            leaving: Default::default(),
             view_center: None,
             minimap_mask: panels::first_marks(),
             zoom_wish: None,
@@ -1216,6 +1226,9 @@ impl Ui {
                 Some(Local::Settings) => return Some(UiEvent::Settings),
                 Some(Local::Report) => return Some(UiEvent::Report),
                 Some(Local::GiveUp) => return Some(UiEvent::GiveUp),
+                Some(Local::Stay) => self.show_main_tab(tables::MAIN_TABS[0]),
+                Some(Local::Leave) => return Some(UiEvent::QuitToMenu),
+                Some(Local::SaveAndLeave) => return Some(UiEvent::SaveAndQuit),
                 Some(Local::Autosave) => self.autosave_click(),
                 Some(Local::Many { page, by }) => {
                     self.hold(Some((page, by)));
@@ -1277,7 +1290,8 @@ impl Ui {
                 }
                 Some(UiEvent::Clicked)
             }
-            1 | 2 | 3 => self.action(c, &k).or(Some(UiEvent::Clicked)),
+            // (20: a field to write in)
+            1 | 2 | 3 | 20 => self.action(c, &k).or(Some(UiEvent::Clicked)),
             _ => None,
         }
     }

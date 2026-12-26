@@ -7,6 +7,7 @@ use wusel_game::entity::Id;
 use wusel_game::game::{Command, Game};
 use wusel_game::grid::{Pos, Spiral};
 use wusel_game::military::bt;
+use wusel_game::nature::Search;
 use wusel_game::script::{GameSetup, Slot};
 
 const ISSOS: &str = "Map/Multiplayer/Issos Brawl.map";
@@ -169,4 +170,43 @@ fn soldiers_walk_around_things_of_guests() {
     assert!(g.world.blocked(c));
     g.block_for_guests(&[(c, false)]);
     assert!(!g.world.blocked(c));
+}
+
+/// On the hills of another game there is room for houses and fields if their slopes may be as
+/// steep, and the diggers get done there.
+#[test]
+fn houses_and_fields_on_steeper_hills() {
+    let Some(mut g) = game() else { return };
+    let house = rules().names().g("BUILDING_SAWMILL") as u16;
+    let start = g.players[0].start;
+    let near: Vec<Pos> = circle(start, 40, 1).into_iter().map(|(c, _)| c).collect();
+    let eco = g.eco_of(g.free_cell_near(start).unwrap());
+    let room = |g: &Game| {
+        let houses = near.iter().filter(|&&c| g.check_build(1, house, c).is_some()).count();
+        (houses, near.iter().filter(|&&c| g.search_target_ok(Search::GrainSeedPos, c, eco)).count())
+    };
+    let usual = room(&g);
+    for i in 0..g.world.cells() {
+        g.world.height[i] = (u32::from(g.world.height[i]) * 80 / 33).min(255) as u8;
+    }
+    let strict = room(&g);
+    g.set_steeper(142);
+    let now = room(&g);
+    println!("houses and fields: {usual:?}, steeper {strict:?}, allowed {now:?}");
+    assert!(strict.0 < now.0 && strict.1 < now.1);
+    assert!(now.0 * 10 >= usual.0 * 9 && now.1 * 10 >= usual.1 * 9);
+
+    g.tweaks.small_repairs = true;
+    let (at, dig) = near
+        .iter()
+        .filter_map(|&c| Some((c, g.check_build(1, house, c)?.dig)))
+        .max_by_key(|(_, dig)| dig.iter().map(|&(c, t)| g.world.height[g.world.idx(c)].abs_diff(t)).max())
+        .unwrap();
+    g.step(&[(1, Command::Build { player: 1, btype: house, at })]);
+    let id = g.world.map_obj[g.world.idx(at)];
+    let stage = |g: &Game| g.entities.building(id).and_then(|b| b.site.as_ref()).map(|s| s.stage);
+    assert!(stage(&g).is_some());
+    run_until(&mut g, 40_000, |g| stage(g).is_none_or(|s| s >= 4)).expect("levelled");
+    let wrong = dig.iter().filter(|&&(c, t)| g.world.height[g.world.idx(c)] != t).count();
+    assert_eq!(wrong, 0);
 }

@@ -698,6 +698,15 @@ fn touch_plays_and_paints() {
     d.finger(1, Move, 160.0, 100.0);
     d.finger(1, Up, 160.0, 100.0);
     assert_eq!(acts(&d.frame()), [(0, A::Paint, Phase::Down), (0, A::Paint, Phase::Up)]);
+    // without a tool it moves the map, and after a rest it draws a box
+    d.input.player_mut(0).touch.mode = wusel_input::touch::Mode::MoveMap;
+    for (rest, action) in [(0.0, A::DragMap), (0.6, A::Paint)] {
+        d.finger(1, Down, 100.0, 100.0);
+        d.wait(rest);
+        d.finger(1, Move, 160.0, 100.0);
+        d.finger(1, Up, 160.0, 100.0);
+        assert_eq!(acts(&d.frame()), [(0, action, Phase::Down), (0, action, Phase::Up)]);
+    }
     for (fingers, action) in [(2, A::Undo), (3, A::Redo)] {
         for f in 0..fingers {
             d.finger(f, Down, 100.0 + 50.0 * f as f32, 100.0);

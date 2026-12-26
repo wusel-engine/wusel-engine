@@ -280,7 +280,8 @@ impl Touch {
                 }
                 match (c, self.mode, held) {
                     (Context::Editor, Mode::Erase, _) => self.begin(c, Action::Erase, out),
-                    (Context::Editor, Mode::Use, _) => self.begin(c, Action::Paint, out),
+                    // (a finger that rested first draws a box, like the held button of a mouse)
+                    (Context::Editor, Mode::Use, _) | (Context::Editor, _, true) => self.begin(c, Action::Paint, out),
                     (Context::Match, Mode::Use, _) | (Context::Match, _, true) => self.begin(c, Action::Select, out),
                     (Context::Match | Context::Editor, ..) => self.begin(c, Action::DragMap, out),
                     (Context::Radial, ..) => self.state = State::Drag(c, Action::Confirm),

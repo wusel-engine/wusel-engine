@@ -49,13 +49,20 @@ impl Ui {
         let tab = tabs.into_iter().nth(nth)?;
         let button = self.by_tip(0, name)?;
         self.action(0, &button);
-        self.action(bar, &tab);
-        Some(UiEvent::PlaceBuilding(None))
+        match self.action(bar, &tab) {
+            ev @ Some(UiEvent::Saves { .. }) => ev,
+            _ => Some(UiEvent::PlaceBuilding(None)),
+        }
     }
 
     /// The page that asks whether to leave the match.
     pub fn ask_to_quit(&mut self) -> Option<UiEvent> {
         self.open_tab(5, 3)
+    }
+
+    /// Whether it asks that now.
+    pub fn asks_to_leave(&self) -> bool {
+        self.asked.is_none() && self.is_open(34)
     }
 
     /// The same page asks whether to load this savegame: the question, what it is about, and the

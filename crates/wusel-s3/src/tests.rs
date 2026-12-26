@@ -217,6 +217,22 @@ fn nothing_can_be_built_where_something_is_in_the_way() {
     });
 }
 
+/// Houses stand right at a river or a beach, but not on it.
+#[test]
+fn a_house_beside_a_river() {
+    for beside in [Landscape::River1, Landscape::River4, Landscape::Sand] {
+        let mut s = meadow(|p| Tile { landscape: if p.x == 75 { beside } else { Landscape::Grass }, ..Tile::default() });
+        s.with(|w| settle(w, 0, at(50, 50)));
+        let kind = BuildingKind::Stonecutter;
+        let area = crate::data::building(People::Roman, kind).unwrap().area.clone();
+        for y in 45..55 {
+            let last = (60..75).rev().map(|x| at(x, y)).find(|&p| s.read().unwrap().can_build(0, kind, p)).expect("room at the river");
+            let right = area.iter().map(|&o| last.plus(o).x).max();
+            assert_eq!(right, Some(74), "{beside:?} at {last:?}");
+        }
+    }
+}
+
 /// A village with everything a house needs.
 fn building_site(kind: BuildingKind) -> (State, BuildingId) {
     let mut s = meadow(|p| Tile { height: 10 + (p.x as i32 / 7 % 3) as u8, ..Default::default() });
@@ -260,8 +276,11 @@ fn a_house_is_built_and_settlers_come_out() {
     let b = s.buildings.get(house).unwrap().clone();
     s.with(|w| {
         for p in b.data().area_at(b.pos) {
-            assert_eq!((w.g.height(p), w.g.landscape(p)), (b.height, Landscape::Flattened));
+            assert_eq!(w.g.height(p), b.height);
         }
+        // (nobody digs where the ground was even)
+        let dug = b.data().area_at(b.pos).filter(|&p| w.g.landscape(p) == Landscape::Flattened).count();
+        assert!((1..b.data().area.len()).contains(&dug), "{dug}");
         assert!(b.data().blocked_at(b.pos).all(|p| w.g.is_blocked(p)));
     });
     let before = s.movables.len();
@@ -599,12 +618,12 @@ fn paths_appear_where_many_walk() {
     let mut s = village();
     s.with(|w| {
         let p = at(60, 60);
-        for _ in 0..200 {
+        for _ in 0..10 {
             w.g.tread(p);
         }
         assert_eq!(w.g.landscape(p), Landscape::Flattened);
     });
-    run(&mut s, 900);
+    run(&mut s, 1800);
     assert_eq!(s.with(|w| w.g.landscape(at(60, 60))), Some(Landscape::Grass));
 }
 
@@ -671,6 +690,24 @@ fn the_searches_spread_evenly() {
         let there = places.iter().filter(|p| **p != Pos::default() && Dir::towards(Pos::default(), **p) == d).count();
         assert!(there > 200, "{d:?} {there}");
     }
+}
+
+/// Who arrives side by side steps apart until nobody stands right beside another, and stays there.
+#[test]
+fn the_idle_step_apart_and_stay() {
+    let mut s = village();
+    let all = s.with(|w| people(w, 0, MovableKind::Bearer, 30, at(60, 60))).unwrap();
+    let places = |s: &State| all.iter().map(|&id| s.movables.get(id).unwrap().pos).collect::<Vec<_>>();
+    let nearest = |places: &[Pos]| {
+        let to_others = |p: &Pos| places.iter().filter(|q| *q != p).map(|q| q.distance(*p)).min().unwrap();
+        places.iter().map(to_others).collect::<Vec<_>>()
+    };
+    run(&mut s, 60);
+    let first = places(&s);
+    assert!(nearest(&first).iter().all(|&d| d >= 2), "{:?}", nearest(&first));
+    assert!(first.iter().all(|p| p.distance(at(65, 61)) <= 12), "{first:?}");
+    run(&mut s, 60);
+    assert_eq!(places(&s), first);
 }
 
 #[test]

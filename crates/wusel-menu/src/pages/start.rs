@@ -105,6 +105,7 @@ impl Menu {
         }
         let text = match &w.update {
             Update::Ready(v) if w.is_new() => self.tw("news-update", &[("version", v)]),
+            Update::Closed(v) => self.tw("news-there", &[("version", v)]),
             _ if w.news.iter().any(|n| n.new) => self.tw("news-new", &[("version", &w.version)]),
             _ => return None,
         };
@@ -125,6 +126,9 @@ impl Menu {
         }
         if !w.have().is_empty() {
             all.push(way("chains", Sign::House));
+        }
+        if self.has_book() {
+            all.push(way("book", Sign::Ask));
         }
         if !w.honours.is_empty() {
             all.push(way("honours", Sign::Star));

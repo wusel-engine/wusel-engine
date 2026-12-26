@@ -174,6 +174,7 @@ fn mark_of(i: &Item) -> Option<Mark> {
         ("ranked", "crown"),
         ("chains", "chain"),
         ("to-chains", "chain"),
+        ("book", "library"),
         ("extra", "library"),
         ("credits", "thanks"),
         ("people", "people"),
@@ -650,7 +651,7 @@ impl Build<'_> {
             // where much of the wall stays free, a relief hangs
             let of = match &*self.page.kind {
                 "ranked" | "online" | "minds" | "mind" | "result" | "people" | "players" | "honours" => "ranked",
-                "campaigns" | "campaign" | "options" | "topic" | "preset" | "presets" | "saves" | "replays" | "news" | "report" => "campaigns",
+                "campaigns" | "campaign" | "briefing" | "options" | "topic" | "preset" | "presets" | "saves" | "replays" | "news" | "report" => "campaigns",
                 _ => "free",
             };
             all.extend(self.reads(&["hall"]));

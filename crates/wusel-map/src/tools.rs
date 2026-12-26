@@ -3,13 +3,16 @@
 //! What the brushes do.
 
 use crate::brush::{Brush, Spot, noise, spots_of};
-use crate::doc::{Game, Layer, Player, Resource, Thing};
+use crate::doc::{Game, Layer, Player, Resource, Thing, ThingKind};
 use crate::edit::Editor;
 use crate::grid::Hex;
+use crate::houses::{self, Houses};
+use crate::names::object_kind;
 use crate::rings::{self, Grow};
 use crate::sheet::Sheet;
 use crate::terrain::{Kind, Table, kinds, layer_of};
-use crate::{Error, Result, heights, s2, tidy};
+use crate::sites::Rules;
+use crate::{Error, Result, heights, s1, s2, tidy, wl};
 
 /// How a height tool or resource tool changes what is there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,7 +26,7 @@ pub enum Tool {
     /// Paints terrain, several mixed by their share if wanted. `grow` says
     /// where the rings of Settlers III and IV go.
     Ground { mix: Vec<(u16, u32)>, grow: Grow },
-    /// Settlers II: whether a harbour can be built here.
+    /// Settlers II and Widelands: whether a harbour can be built here.
     Harbour(bool),
     /// Raises by so much, lowers if negative.
     Raise(i32),
@@ -48,7 +51,7 @@ pub enum Tool {
     Owner(u8),
     /// Settlers IV: land of the Dark Tribe.
     Dark(bool),
-    /// Settlers II: an animal starts here, 0 = none.
+    /// Settlers II and Widelands: an animal starts here, 0 = none.
     Animal(u8),
 }
 
@@ -75,7 +78,17 @@ pub fn most(ground: Game, kind: Resource) -> i32 {
         (Game::S2, Resource::Fish) => 15,
         (Game::S2, _) => 7,
         (Game::S3 | Game::S4, _) => 15,
-        _ => 255,
+        (Game::S1, _) => s1::MOST,
+        (Game::Widelands, kind) => wl::most(kind),
+    }
+}
+
+/// How many kinds of animals [`Tool::Animal`] knows.
+pub fn animals(ground: Game) -> u8 {
+    match ground {
+        Game::S2 => 6,
+        Game::Widelands => wl::CRITTERS.len() as u8,
+        _ => 0,
     }
 }
 
@@ -134,12 +147,11 @@ impl Editor {
         match tool {
             Tool::Ground { mix, grow } => match self.doc().ground() {
                 Game::S3 | Game::S4 => self.paint_rings(mix, *grow, spots),
-                Game::S2 | Game::Widelands => {
+                Game::S1 | Game::S2 | Game::Widelands => {
                     let hit: Vec<usize> = hit().map(|s| s.at).collect();
                     let triangles = self.triangles_under(&hit);
                     self.paint_triangles(mix, &triangles, seed);
                 }
-                Game::S1 => return Err(Error::Invalid("the ground of Settlers I cannot be painted yet".into())),
             },
             Tool::Harbour(on) => hit().for_each(|s| self.set(Layer::Harbour, s.at, *on as u16)),
             Tool::Raise(_) | Tool::Level(_) | Tool::Flatten | Tool::Smooth | Tool::Rough(..) => {
@@ -150,10 +162,11 @@ impl Editor {
                 let sites: Vec<usize> = hit().map(|s| s.at).collect();
                 for i in sites {
                     let wanted = match self.doc().ground() {
-                        Game::S2 | Game::Widelands => {
+                        Game::S2 => {
                             self.set(Layer::Harbour, i, 0);
                             s2::level_site(self.doc(), self.grid(), i)
                         }
+                        Game::Widelands => wl::level_site(self.doc(), self.grid(), i),
                         _ => {
                             let cells = self.grid().around(i, *radius as i32);
                             let h = self.average(&cells);
@@ -176,7 +189,8 @@ impl Editor {
             }
             Tool::Dark(on) => hit().for_each(|s| self.set(Layer::Dark, s.at, *on as u16)),
             Tool::Animal(kind) => {
-                hit().for_each(|s| self.set(Layer::Animal, s.at, (*kind).min(6) as u16));
+                let kinds = animals(self.doc().ground());
+                hit().for_each(|s| self.set(Layer::Animal, s.at, (*kind).min(kinds).into()));
             }
         }
         Ok(())
@@ -222,8 +236,8 @@ impl Editor {
         out
     }
 
-    /// Settlers II and Widelands: paints one triangle (see
-    /// [`crate::grid::Grid::corners`]) and its mirror images.
+    /// Paints one triangle (see [`crate::grid::Grid::corners`]) and its mirror
+    /// images, where the ground consists of them.
     pub fn paint_triangle(&mut self, mix: &[(u16, u32)], owner: usize, second: bool, seed: u64) -> Result<()> {
         if owner >= self.grid().len() || !self.doc().ground().has_triangles() {
             return Err(Error::Invalid("there is no such triangle".into()));
@@ -248,7 +262,7 @@ impl Editor {
         }
     }
 
-    fn average(&self, cells: &[usize]) -> i32 {
+    pub(crate) fn average(&self, cells: &[usize]) -> i32 {
         let sum: i64 = cells.iter().map(|&i| self.doc().get(Layer::Height, i) as i64).sum();
         let n = cells.len().max(1) as i64;
         ((sum + n / 2) / n) as i32
@@ -338,6 +352,24 @@ impl Editor {
         Ok(())
     }
 
+    /// Whether something can lie in the ground at a place.
+    pub fn resource_fits(&self, at: usize, kind: Resource) -> bool {
+        match Rules::of(self.doc(), self.grid()) {
+            Some(r) => r.resource_fits(at, kind),
+            None => tidy::resource_fits(self.doc(), &kinds(self.doc()), at, kind),
+        }
+    }
+
+    /// Whether something of this name can grow or stand on the ground of a place.
+    pub fn object_fits(&self, at: usize, name: &str) -> bool {
+        let (doc, kind) = (self.doc(), object_kind(name));
+        if doc.ground().has_triangles() {
+            return doc.around_point(at).all(|k| k.is_none_or(|k| kind.fits(k)));
+        }
+        let k = kinds(doc).get(doc.get(Layer::Ground, at) as usize).copied().flatten();
+        k.is_none_or(|k| kind.fits(k))
+    }
+
     fn enrich(&mut self, kind: Option<Resource>, amount: Amount, spots: &[Spot]) {
         let Some(kind) = kind else {
             let clear: Vec<usize> = spots.iter().filter(|s| s.hit).map(|s| s.at).collect();
@@ -354,7 +386,7 @@ impl Editor {
         let ground = kinds(self.doc());
         let top = most(self.doc().ground(), kind);
         let new: Vec<(usize, u16)> = {
-            let rules = (self.doc().ground() == Game::S2).then(|| s2::Rules::new(self.doc(), self.grid()));
+            let rules = Rules::of(self.doc(), self.grid());
             let value = |s: &Spot| {
                 let fits = match &rules {
                     Some(r) => r.resource_fits(s.at, kind),
@@ -452,30 +484,37 @@ impl Editor {
             let name = e.name(name)?;
             for (i, n) in all {
                 let (x, y) = grid.xy(i);
-                let owner = match (thing.owner as usize).checked_sub(1) {
-                    // (there may be more images than numbers for players)
-                    Some(p) => Some(p / parts * parts + (p % parts + n) % parts + 1).filter(|n| *n <= crate::doc::MAX_PLAYERS).map_or(0, |n| n as u8),
-                    None => 0,
-                };
+                let owner = houses::image_owner(thing.owner, n, parts);
                 e.add_thing(Thing { name, x, y, owner, ..thing.clone() })?;
             }
             Ok(())
         })
     }
 
-    /// Removes all things at most `radius` steps away, and their images.
-    pub fn erase_things(&mut self, at: usize, radius: i32) {
+    /// Removes all things of a kind at most `radius` steps away, and their images. With `houses` a
+    /// building is hit wherever it stands, and takes the land with it that only it has held.
+    pub fn erase_things(&mut self, houses: Option<&dyn Houses>, at: usize, radius: i32, kind: ThingKind) {
         let near: Vec<usize> = self.grid().around(at, radius);
-        let near = spots_of(self.grid(), self.images(), &near, 0);
-        self.step("remove", |e| {
-            for n in (0..e.doc().things().len()).rev() {
-                let t = &e.doc().things()[n];
-                let i = e.grid().index(t.x, t.y).unwrap_or(usize::MAX);
-                if near.binary_search_by_key(&i, |s| s.at).is_ok() {
-                    e.remove_thing(n);
-                }
+        let near: Vec<usize> = spots_of(self.grid(), self.images(), &near, 0).into_iter().map(|s| s.at).collect();
+        self.step("remove", |e| e.remove_things_on(houses, &near, true, Some(kind)));
+    }
+
+    /// `cells` must be sorted. `whole`: a building is there with every point it takes up. `kind`:
+    /// only those.
+    pub(crate) fn remove_things_on(&mut self, houses: Option<&dyn Houses>, cells: &[usize], whole: bool, kind: Option<ThingKind>) {
+        let grid = *self.grid();
+        let hit = |i: usize| cells.binary_search(&i).is_ok();
+        for n in (0..self.doc().things().len()).rev() {
+            let t = &self.doc().things()[n];
+            let Some(at) = grid.index(t.x, t.y).filter(|_| kind.is_none_or(|k| k == t.kind)) else { continue };
+            let house = houses.filter(|_| t.kind == ThingKind::Building);
+            let there = hit(at) || whole && house.is_some_and(|h| houses::floor_of(self.doc(), h, t).into_iter().any(hit));
+            match house {
+                _ if !there => {}
+                Some(h) => self.pull_down(h, n),
+                None => self.remove_thing(n),
             }
-        });
+        }
     }
 }
 

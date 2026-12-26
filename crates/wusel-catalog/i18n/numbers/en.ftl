@@ -529,6 +529,10 @@ stat-buildings-mend = Time to mend a building, per point
 stat-buildings-mend-help = For one health point of what machines of war have broken. 0: never.
 stat-cost-gunpowder = Cost: gunpowder
 stat-cost-gunpowder-help = What one of them takes. The more, the longer it takes until you have many.
+stat-cost-wood = Cost: logs
+stat-cost-wood-help = What one of them takes. The more, the longer it takes until you have many.
+stat-cost-sulfur = Cost: sulphur
+stat-cost-sulfur-help = What one of them takes. The more, the longer it takes until you have many.
 
 # Buildings, goods and settlers of Settlers I and II, where the files of II are not there
 stat-building-woodcutter = Woodcutter's hut

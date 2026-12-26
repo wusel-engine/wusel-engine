@@ -251,21 +251,21 @@ pub struct Status {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
 pub enum Land {
-    /// In the players' colours.
+    /// Mountains, swamps and so on, with the borders.
     #[default]
-    Players,
-    /// Only land and sea.
-    Simple,
-    /// Mountains, swamps and so on.
     Landscape,
+    /// In the players' colours.
+    Players,
+    /// Only land and sea, with the borders.
+    Simple,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
 pub enum Dots {
-    None,
-    Soldiers,
     #[default]
+    Soldiers,
     All,
+    None,
 }
 
 /// What the buttons beside the small map choose.
@@ -349,7 +349,8 @@ pub enum Selection {
     House(Box<HouseInfo>),
     Settlers(Vec<Picked>),
     /// Catapults, ballistas, cannons or gongs.
-    Machines { count: u32, ammo: u32 },
+    /// The shots they have together; `None`: they need no ammunition.
+    Machines { count: u32, ammo: Option<u32> },
     Ship(Box<ShipInfo>),
 }
 
@@ -434,7 +435,8 @@ pub enum Inside {
     /// A marketplace or landing dock.
     Trade(Trade),
     Shipyard(Shipyard),
-    Machines { machine: bool, ammo: bool },
+    /// Whether a machine and ammunition are ordered; `None`: the machine needs none.
+    Machines { machine: bool, ammo: Option<bool> },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -444,6 +446,8 @@ pub struct Garrison {
     pub infantry: Vec<Place>,
     /// Inside or called, in the order of [`Arm::ALL`].
     pub count: [u8; 3],
+    /// Outside, free and near enough to be called.
+    pub near: [u16; 3],
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -775,7 +779,11 @@ pub enum Action {
     /// `None`: the engine finds a name.
     Save(Option<String>),
     Load(String),
+    /// The client's page with all savegames; `load`: to load one, not to save the match.
+    Saves { load: bool },
     Quit,
+    /// The same, but the client asks first.
+    AskToLeave,
     /// After the match: watch on.
     KeepWatching,
     TogglePause,

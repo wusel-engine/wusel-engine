@@ -11,7 +11,7 @@ use crate::layout;
 use crate::lent::lender;
 use crate::letters::News;
 use crate::names;
-use crate::options::{Options, Style};
+use crate::options::{Options, Sites, Style};
 use crate::orders;
 use crate::out::Out;
 use crate::overlay;
@@ -29,8 +29,10 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use wusel_drawings::pointers::Sign;
 use wusel_formats_s3::contents::{Building, People as Shown};
 use wusel_gpu::ahead::Patience;
+use wusel_gpu::fine::Maker;
 use wusel_gpu::{Gpu, Other, WorldView};
 use wusel_input::action::Context;
+use wusel_input::cover::Cover;
 use wusel_input::device::{KEYBOARD, MOUSE};
 use wusel_input::devices::Devices;
 use wusel_input::entry::Field;
@@ -40,7 +42,7 @@ use wusel_input::input::{self, Input};
 use wusel_input::lookup::Asked;
 use wusel_input::seat::{KeyboardMouse, SeatEvent};
 use wusel_looks::equals::Tribe;
-use wusel_looks::s4_for_s3::{S4Look, Source, Ways, table::tribe_for};
+use wusel_looks::s4_for_s3::{Plan, S4Look, Source, Ways, table::tribe_for};
 use wusel_players::ranges::Show as Rings;
 use wusel_s3::arena::MovableId;
 use wusel_s3::building::Phase;
@@ -101,11 +103,13 @@ pub fn own_costume(people: People) -> Costume {
     Costume { tribe: home(people).unwrap_or_else(like), home: home(people).is_some() }
 }
 
-/// Land pixels for a pixel of the picture, as the ground plan of the tribe's own building has it.
-pub fn plan(kind: Building, tribe: Tribe) -> Option<f32> {
+/// The ground plan of the tribe's own building.
+pub fn plan(kind: Building, tribe: Tribe) -> Option<Plan> {
     let people = People::ALL.iter().copied().find(|&p| home(p) == Some(tribe))?;
     let data = wusel_s3::data::building(people, names::own_building(kind, people)?)?;
-    Some(data.scale as f32 / 100.0)
+    let (x, y) = (data.flag.0 as f32, data.flag.1 as f32);
+    let flag = wusel_view_s3::look::Place { at: wusel_view_s3::grid::to_land(x, y, 0.0), row: y };
+    Some(Plan { scale: data.scale as f32 / 100.0, flag })
 }
 
 /// What somebody of the match wears of Settlers IV.
@@ -168,6 +172,8 @@ pub struct Table {
     area: Option<[u32; 4]>,
     /// [`Table::set_before`].
     before: Vec<&'static [Context]>,
+    /// [`Table::lay_over`], for each seat.
+    covers: Vec<Cover>,
     /// Of the running game frame.
     part: f32,
     /// Milliseconds of the game at the last picture.
@@ -226,6 +232,7 @@ impl Table {
             size: (640, 480),
             area: None,
             before: Vec::new(),
+            covers: Vec::new(),
             part: 0.0,
             seen: state.now,
             muted: false,
@@ -364,6 +371,17 @@ impl Table {
             self.renderer.lend(lender(self.shared.looks()));
         }
         self.rehearse();
+    }
+
+    /// Things that look like another game's may be shown with finer pictures than that has;
+    /// `None`: no more. Each view makes its own store for them when there is something to show.
+    pub fn set_finer(&mut self, maker: Option<Maker>) {
+        self.shared.set_finer(maker);
+    }
+
+    /// Finer pictures of what was seen last are on their way.
+    pub fn is_loading(&self) -> bool {
+        self.shared.viewers.iter().any(|v| v.view.is_loading())
     }
 
     /// The pictures of [`Self::set_options`] are not to be seen yet.
@@ -812,6 +830,15 @@ impl Table {
         out
     }
 
+    /// Something of the client lies over this part of the window (x, y, width and height) in a seat's
+    /// view: what they do there is for the client ([`Out::Covered`]). `None`: no longer.
+    pub fn lay_over(&mut self, seat: usize, at: Option<[f32; 4]>) {
+        if self.covers.len() <= seat {
+            self.covers.resize_with(seat + 1, Cover::default);
+        }
+        self.covers[seat].lay(at.map(|[x, y, w, h]| Rect::new(x, y, w, h)));
+    }
+
     /// Something of the client goes before what the devices of each seat do here, such as the bar
     /// of a replay: [`Out::Before`]. (Not while somebody writes.)
     pub fn set_before(&mut self, all: Vec<&'static [Context]>) {
@@ -852,6 +879,13 @@ impl Table {
             {
                 self.out.push(Out::Before { seat: i, act: *act });
                 continue;
+            }
+            if let Some(c) = self.covers.get_mut(i) {
+                let (done, goes_on) = c.takes(&out, |a| self.shared.keys.click(a).map(|c| c.0));
+                self.out.extend(done.map(|done| Out::Covered { seat: i, done }));
+                if !goes_on {
+                    continue;
+                }
             }
             self.input_of(state, i, out);
             self.settle(state, i);
@@ -932,6 +966,14 @@ impl Table {
                 self.act(state, i, action);
             }
         }
+    }
+
+    /// The building that a seat has chosen, by the name of its kind in the rules, and where the panel
+    /// tells of it in the window (x, y, width and height).
+    pub fn house(&self, state: &State, seat: usize) -> Option<(String, [f32; 4])> {
+        let place = self.places.get(seat)?;
+        let house = state.buildings.get(place.me.selection.building()?)?;
+        Some((house.kind.name().to_owned(), place.page_of_house()))
     }
 
     /// What the screen of a seat shows, in words.
@@ -1037,6 +1079,8 @@ impl Table {
             Action::Save(name) => self.out.push(Out::Save(name)),
             Action::Load(name) => self.out.push(Out::Load(name)),
             Action::Quit => self.out.push(Out::Leave),
+            Action::Saves { load } => self.out.push(Out::Saves { load }),
+            Action::AskToLeave => self.out.push(Out::AskToLeave),
             Action::SwitchLook => self.out.push(Out::SwitchLook),
             Action::AllSettings => self.out.push(Out::Settings),
             Action::Report => {
@@ -1046,10 +1090,8 @@ impl Table {
             Action::Chains(house) => {
                 let house = house.and_then(|id| state.buildings.get(orders::building_id(id)));
                 let area = [place.area.x, place.area.y, place.area.w, place.area.h];
-                // (the page of a building lies in the lower part of the panel)
-                let (wide, high) = (place.ui.panel_width() as f32, place.area.h as f32);
-                let beside = [place.area.x as f32, place.area.y as f32 + high * 0.25, wide, high * 0.75];
-                self.out.push(Out::Chains { player: me.unwrap_or(0), house: house.map(|b| b.kind.name().to_owned()), area, beside });
+                let beside = place.page_of_house();
+                self.out.push(Out::Chains { seat: i, player: me.unwrap_or(0), house: house.map(|b| b.kind.name().to_owned()), area, beside });
             }
             Action::Help => {
                 let asked = self.asked(state, i);
@@ -1375,7 +1417,7 @@ impl Table {
 
     fn marks(&mut self, state: &State, i: usize, visible: &Visible) -> Marks {
         let clock = self.shared.clock;
-        let (preview, houses) = (self.shared.options.placement_preview, self.shared.options.site_houses);
+        let (preview, houses) = (self.shared.options.placement_preview, self.shared.options.sites != Sites::Dots);
         let ranges = self.shared.options.ranges != Rings::None;
         self.places[i].planned = None;
         self.places[i].dots.clear();
@@ -1406,7 +1448,10 @@ impl Table {
                 let people = names::whose(kind, people);
                 let house = |(x, y), fits| Placement { x, y, kind: names::building(kind), people, player, fits };
                 if houses {
-                    marks.suggested = crate::marks::good(&marks.construction).map(|at| house(at, true)).collect();
+                    marks.suggested = sites.houses(&marks.construction).iter().map(|&at| house(at, true)).collect();
+                }
+                if self.shared.options.sites == Sites::Houses {
+                    marks.construction.clear();
                 }
                 if self.shared.options.site_colors.is_some() {
                     dots = std::mem::take(&mut marks.construction);

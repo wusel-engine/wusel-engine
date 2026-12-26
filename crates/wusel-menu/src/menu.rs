@@ -3,7 +3,7 @@
 //! Which pages are open, and what an event does to them.
 
 use crate::{
-    out::{Out, OwnStep},
+    out::{EditionStep, Out, OwnStep},
     pages::{Pages, free::Seated},
     words::{self, Say},
     world::*,
@@ -74,10 +74,10 @@ pub struct Menu {
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 47] = [
-    "start", "extras", "games", "campaigns", "campaign", "free", "starts", "repeat", "modes", "maps", "library", "generator", "map-key", "symmetry", "online", "ranked", "saves", "replays",
-    "options", "topic", "first-day", "preset", "presets", "numbers", "compare", "balance", "chains", "controls", "files", "people", "editor", "new-map", "honours",
-    "credits", "news", "welcome", "loading", "result", "minds", "mind", "help", "plans", "sources", "own-copies", "setup", "players", "report",
+pub const KINDS: [&str; 51] = [
+    "start", "extras", "games", "campaigns", "campaign", "briefing", "free", "starts", "repeat", "modes", "maps", "library", "generator", "map-key", "symmetry", "online", "ranked", "saves", "saving", "replays",
+    "options", "topic", "first-day", "preset", "presets", "numbers", "compare", "balance", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits",
+    "news", "welcome", "loading", "result", "minds", "mind", "help", "plans", "sources", "own-copies", "edition", "setup", "players", "report", "book",
 ];
 
 /// The page below what stands beside a window of a match ([`Menu::open_house`]): nothing is on it.
@@ -175,6 +175,8 @@ pub(crate) enum Then {
     Leave,
     /// Take the program off the computer: with everything of the player's, or without it.
     Remove,
+    /// About the build for matches over the internet: never again, or its page.
+    Offer,
     /// Leave the room, and then do these.
     Apart(Vec<Out>),
     /// Kind of thing and its id.
@@ -202,6 +204,8 @@ pub(crate) enum Then {
     Balance(&'static str),
     /// What the people do whose match has ended.
     Ended,
+    /// They were about to leave their match.
+    Away,
     /// They have read what is new.
     Read,
     /// The last answer: they do want to cheat in the match below.
@@ -344,7 +348,7 @@ impl Menu {
             self.returned();
             return self.refresh(ui);
         }
-        if let Some(under) = self.stack.last() {
+        if let Some(under) = self.stack.last().filter(|k| ui.is_open(**k)) {
             // what is seen while it goes is as new as what comes
             let page = self.build(under);
             ui.set(*under, page);
@@ -370,6 +374,11 @@ impl Menu {
         self.open(ui, "mind");
     }
 
+    /// The start page is below what opens next, but nobody will see it: it is not even made.
+    pub fn begin_unseen(&mut self) {
+        self.stack = vec!["start"];
+    }
+
     /// Back to the start page, from anywhere.
     pub fn home(&mut self, ui: &mut Ui) {
         self.open(ui, "start");
@@ -386,8 +395,11 @@ impl Menu {
             "generator" | "symmetry" => self.start_generator(),
             "map-key" => self.start_key(),
             "chains" => self.ask_economy(),
+            "book" => self.ask_houses(),
             "own-copies" => self.out(Out::Own(OwnStep::Look)),
+            "edition" => self.out(Out::Edition(EditionStep::Look)),
             "online" => self.out(Out::Look(true)),
+            "briefing" if !self.at.quiet => self.read_aloud(),
             "presets" => self.first_preset(),
             "first-day" => self.start_first_day(),
             "people" => {
@@ -401,6 +413,7 @@ impl Menu {
     fn gone(&mut self, kind: &str) {
         match kind {
             "online" => self.out(Out::Look(false)),
+            "briefing" if self.world.speaking => self.out(Out::Speak(None)),
             "people" => self.out(Out::Joining(false)),
             // back from the editor the next map is for a match again
             "editor" => (self.at.maps.for_editor, self.at.generator.for_editor) = (false, false),
@@ -525,6 +538,7 @@ impl Menu {
             "games" => self.games_page(),
             "campaigns" => self.campaigns(),
             "campaign" => self.campaign(),
+            "briefing" => self.briefing(),
             "free" => self.free(),
             "starts" => self.starts(),
             "repeat" => self.repeat(),
@@ -538,6 +552,7 @@ impl Menu {
             "online" => self.online(),
             "ranked" => self.ranked(),
             "saves" => self.saves(),
+            "saving" => self.saving(),
             "replays" => self.replays(),
             "options" => self.options(),
             "topic" => self.topic(),
@@ -550,6 +565,7 @@ impl Menu {
             "chains" => self.chains(),
             BESIDE => Page::new(BESIDE, BESIDE, ""),
             "help" => self.help_page(),
+            "book" => self.book_page(),
             "controls" => self.controls(),
             "files" => self.files(),
             "people" => self.people(),
@@ -560,6 +576,7 @@ impl Menu {
             "news" => self.news(),
             "welcome" => self.welcome(),
             "own-copies" => self.own_copies(),
+            "edition" => self.edition(),
             "setup" => self.setup(),
             "loading" => self.loading(),
             "result" => self.result(),
@@ -579,7 +596,7 @@ impl Menu {
         }
         let first = if p.first.is_none() { beginning(&p) } else { p.first };
         // (what has the same parts as the page of the first start looks like it, in every skin)
-        let looks = if ["setup", "own-copies"].contains(&kind) { "welcome" } else { kind };
+        let looks = if ["setup", "own-copies", "edition"].contains(&kind) { "welcome" } else { kind };
         let p = Page { id: id(kind), kind: looks.into(), first, folk: self.folk().into(), folks: self.folks(), ..p };
         if self.stack.len() > 1 && !["loading", "welcome", "setup"].contains(&kind) { p.back(&self.t("back")) } else { p }
     }
@@ -855,11 +872,15 @@ impl Menu {
         if e.what == What::Focus {
             // with a controller there is no mark beside the one they are at: that one is chosen, too, and the
             // buttons beside the list take what is shown (somebody with a mouse passes others on the way there)
-            let chosen = ui.steps(seat) && matches!(kind, "maps" | "campaign" | "saves" | "replays" | "library" | "editor" | "presets" | "plans") && self.pick_row(kind, name);
+            let chosen = ui.steps(seat) && matches!(kind, "maps" | "campaign" | "saves" | "saving" | "replays" | "library" | "editor" | "presets" | "plans") && self.pick_row(kind, name);
             let changed = match kind {
-                "chains" => self.look_at_chains(ui.points(seat), name),
-                "help" => self.look_at_help(ui.points(seat), name),
-                _ => self.look(kind, name),
+                "chains" => self.look_by_steps("chains", ui.points(seat), &["house:", "thing:"], name),
+                "help" => self.look_by_steps("help", ui.points(seat), &["look:"], name),
+                "book" => self.look_by_steps("book", ui.points(seat), &["book:"], name),
+                // (there a click leads on at once: what it is about is told before)
+                "campaigns" | "preset" => self.look(kind, name),
+                // whoever points passes others on the way: only a click shows another one
+                _ => self.look(kind, if ui.points(seat) { "" } else { name }),
             };
             if changed || chosen {
                 if kind == "maps" {
@@ -883,6 +904,7 @@ impl Menu {
             "start" | "extras" => self.on_start(ui, e, name),
             "games" => self.on_games(ui, e, name),
             "campaigns" | "campaign" => self.on_campaigns(ui, e, name),
+            "briefing" => self.on_briefing(ui, e, name),
             "free" => self.on_free(ui, e, name, seat),
             "starts" => self.on_starts(ui, e, name),
             "repeat" => self.on_repeat(ui, e, name),
@@ -895,6 +917,7 @@ impl Menu {
             "symmetry" => self.on_symmetry(ui, e, name),
             "online" | "ranked" => self.on_online(ui, e, name),
             "saves" | "replays" => self.on_saves(ui, e, name),
+            "saving" => self.on_saving(ui, e, name),
             "options" | "topic" => self.on_options(ui, e, name),
             "first-day" => self.on_first_day(ui, e, name),
             "preset" => self.on_preset(ui, e, name),
@@ -903,9 +926,11 @@ impl Menu {
             "balance" => self.on_balance(ui, e, name),
             "chains" => self.on_chains(ui, e, name),
             "help" => self.on_help(ui, e, name),
+            "book" => self.on_book(ui, e, name),
             "controls" => self.on_controls(ui, e, name),
             "files" => self.on_files(ui, e, name),
             "own-copies" => self.on_own_copies(ui, e, name),
+            "edition" => self.on_edition(ui, e, name),
             "setup" => self.on_setup(ui, e, name),
             "people" => self.on_people(ui, e, name, seat),
             "minds" => self.on_minds(ui, e, name),
@@ -923,6 +948,10 @@ impl Menu {
 
     /// Open the page of this name if it is one: many buttons are just that.
     pub(crate) fn follow(&mut self, ui: &mut Ui, e: &Event, name: &str) -> bool {
+        if e.what == What::Press && name == "offer" {
+            self.show_offer(ui);
+            return true;
+        }
         let there = e.what == What::Press && KINDS.contains(&name);
         if there && !(name == "news" && self.tell_news(ui)) {
             self.open(ui, name);

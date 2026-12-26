@@ -529,6 +529,10 @@ stat-buildings-mend = Temps pour réparer un bâtiment, par point
 stat-buildings-mend-help = Pour un point de vie de ce que les machines de guerre ont détruit. 0 : jamais.
 stat-cost-gunpowder = Coûte de la poudre
 stat-cost-gunpowder-help = Ce qu'il en faut pour un seul : plus il en faut, plus il est long d'en avoir beaucoup.
+stat-cost-wood = Coûte des troncs
+stat-cost-wood-help = Ce qu'il en faut pour un seul : plus il en faut, plus il est long d'en avoir beaucoup.
+stat-cost-sulfur = Coûte du soufre
+stat-cost-sulfur-help = Ce qu'il en faut pour un seul : plus il en faut, plus il est long d'en avoir beaucoup.
 
 # Buildings, goods and settlers of Settlers I and II, where the files of II are not there
 stat-building-woodcutter = Cabane du bûcheron

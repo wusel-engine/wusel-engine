@@ -362,7 +362,7 @@ fn build(cx: &Ctx, tab: u8) -> Sheet {
     // (there is room for six rows: three in the last one, if they are too many)
     let (pairs, last) = all.split_at(if all.len() > 12 { 10 } else { all.len() });
     for (r, row) in pairs.chunks(2).chain(last.chunks(3)).enumerate() {
-        let g = s.group(0, 48 * r as i32, 157, 48);
+        let g = s.group(0, 48 * r as i32 - 1, 157, 48);
         let wide = if row.len() > 2 { 52 } else { 79 };
         for (i, &house) in row.iter().enumerate() {
             let mode = Mode::Build(house);
@@ -370,14 +370,21 @@ fn build(cx: &Ctx, tab: u8) -> Sheet {
             let act = if chosen { Act::NoMode } else { Act::Mode(mode) };
             let whose = house.whose(people, guest).unwrap_or(people);
             let name = cx.house_name(house, whose, guest);
-            let mut b = button(rect(wide * i as i32, 0, wide - 1, 48), cx.house_pic(house, whose), name, act);
+            let pic = cx.house_pic(house, whose);
+            let own = matches!(pic, Pic::File(_));
+            let mut b = button(rect(wide * i as i32, 0, wide - 1, 48), pic, name, act);
+            if own {
+                b = b.off_middle(house.off_middle(whose));
+            }
             if cx.options.building_counts {
                 let (done, sites) = cx.game.count(house);
-                b = b.note(match (done, sites) {
-                    (0, 0) => String::new(),
-                    (n, 0) => n.to_string(),
-                    (n, more) => format!("{n}+{more}"),
-                });
+                b = match (done, sites) {
+                    // (a name takes that place)
+                    _ if !cx.options.menu_names && wide == 79 => b.counts(done, sites),
+                    (0, 0) => b,
+                    (n, 0) => b.note(n.to_string()),
+                    (n, more) => b.note(format!("{n}+{more}")),
+                };
             }
             if cx.options.menu_names {
                 b = b.name(name.replace('\n', " "));

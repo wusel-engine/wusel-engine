@@ -318,7 +318,7 @@ fn made(doc: &Document, kind: u16, number: u16, quick: bool) -> Option<Vec<u8>> 
 }
 
 /// `s3:swordsman_2`: which soldier, and the rank from 0.
-fn rank(name: &str) -> Option<(usize, usize)> {
+pub(super) fn rank(name: &str) -> Option<(usize, usize)> {
     let (soldier, rank) = name.strip_prefix("s3:")?.rsplit_once('_')?;
     let rank = rank.parse::<usize>().ok()?.checked_sub(1).filter(|r| *r < 3)?;
     Some((SOLDIERS.iter().position(|s| *s == soldier)?, rank))

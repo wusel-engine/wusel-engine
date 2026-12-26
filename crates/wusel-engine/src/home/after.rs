@@ -72,6 +72,11 @@ fn verdict_here(r: &Running) -> Option<bool> {
     }
 }
 
+/// It is over for everybody at this screen, however it went.
+pub(super) fn has_ended(r: &Running) -> bool {
+    verdict_here(r).is_some()
+}
+
 /// Before each frame of a match.
 pub(super) fn look(r: &mut Running) {
     let now = verdict_here(r);

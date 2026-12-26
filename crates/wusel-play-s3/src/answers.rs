@@ -78,9 +78,9 @@ impl Minis {
         let age = if live { (LIVE_AGE * times).min(MINI_AGE) } else { MINI_AGE };
         let options = minimap::Options {
             territory: match show.land {
-                ui::Land::Players => Territory::Areas,
-                ui::Land::Simple => Territory::Hidden,
                 ui::Land::Landscape => Territory::Borders,
+                ui::Land::Players => Territory::Areas,
+                ui::Land::Simple => Territory::Simple,
             },
             buildings: show.buildings,
             settlers: show.settlers != ui::Dots::None,
@@ -369,7 +369,10 @@ impl<'a> Answers<'a> {
                 });
                 ui::Inside::Shipyard(ui::Shipyard { has_dock: yard.dock.is_some(), making })
             }
-            Part::MachineHall(hall) => ui::Inside::Machines { machine: hall.machine, ammo: hall.ammunition },
+            Part::MachineHall(hall) => {
+                let loads = self.state.numbers().machine(b.people).needs_ammo();
+                ui::Inside::Machines { machine: hall.machine, ammo: loads.then_some(hall.ammunition) }
+            },
             _ => ui::Inside::Plain,
         }
     }
@@ -401,6 +404,7 @@ impl<'a> Answers<'a> {
             }
         }
         result.count = names::ARMS.map(|arm| orders::garrison_count(self.state, b.id, arm));
+        result.near = names::ARMS.map(|arm| self.reader().map_or(0, |r| r.soldiers_near(b.id, arm).min(999) as u16));
         result
     }
 
@@ -647,7 +651,9 @@ impl ui::Game for Answers<'_> {
     fn army(&self) -> ui::Army {
         let Some(player) = self.own_player() else { return ui::Army::default() };
         let mana = &player.mana;
-        let free = self.reader().and_then(|r| r.partition(r.partition_at(self.home))).map_or(0, |p| p.idle_bearers());
+        // without those who have to stay carriers
+        let spare = self.settings().map_or(0, |s| s.professions.spare_bearers()) as usize;
+        let free = self.reader().and_then(|r| r.partition(r.partition_at(self.home))).map_or(0, |p| p.idle_bearers()).min(spare);
         ui::Army {
             offensive: self.counts.map_or(0, |c| c.strength.min(255) as u8),
             levels: names::ARMS.map(|a| mana.level(a)),
@@ -678,7 +684,10 @@ impl ui::Game for Answers<'_> {
             [] => ui::Selection::Nothing,
             [ship, ..] if ship.kind.is_ship() => ui::Selection::Ship(Box::new(self.ship_info(ship))),
             _ if all.iter().all(|m| m.kind.is_machine()) => {
-                let ammo = all.iter().filter_map(|m| m.ammo()).map(u32::from).sum();
+                let numbers = self.state.numbers();
+                let loads = |m: &Movable| numbers.machine_kind(m.kind).is_some_and(|n| n.needs_ammo());
+                let ammo = all.iter().filter(|m| loads(m)).filter_map(|m| m.ammo()).map(u32::from);
+                let ammo = all.iter().any(|m| loads(m)).then(|| ammo.sum());
                 ui::Selection::Machines { count: all.len() as u32, ammo }
             }
             _ => {

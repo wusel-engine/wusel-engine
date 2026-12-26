@@ -37,6 +37,7 @@
 //! | [`entry`] | text from the keyboard on the screen of a phone |
 //! | [`feel`] | dead zones, pointer, round menus, repetition, rumble |
 //! | [`hints`], [`icon`], [`draw`] | which button pictures to show, and the pictures |
+//! | [`cover`] | what is done on something small that lies over a view while the match goes on |
 //! | [`ring`] | the ring of orders for fingers and controllers, and the ways of units on the ground |
 //! | [`input`] | all of it together, once per frame |
 //!
@@ -122,6 +123,7 @@ pub mod alike;
 pub mod bindings;
 pub mod chord;
 pub mod controls;
+pub mod cover;
 pub mod defaults;
 pub mod device;
 pub mod devices;

@@ -10,7 +10,7 @@ use crate::{
     geom::{Rect, rect},
     item::{Act, Item, Kind, button, text, title, words},
     kinds::{Arm, GOODS, House, machine},
-    layout::Sheet,
+    layout::{PAGE, Sheet},
     look::{Pic, Thing},
     paint::{RED, WHITE, YELLOW},
     words::{Word, good_name},
@@ -43,12 +43,13 @@ fn picture(cx: &Ctx, h: &HouseInfo) -> Kind {
 pub fn page(cx: &Ctx, h: &HouseInfo) -> Sheet {
     let mut s = Sheet::new("");
     let name = cx.house_name(h.house, h.people, h.guest);
-    let head = rect(27, 0, 104, 24);
+    // (above the buttons beside it; in a window the head is there)
+    let head = rect(27, if cx.small { 0 } else { -7 }, 104, 24);
     match &h.inside {
         Inside::Trade(t) => {
             buttons(cx, &mut s, h);
             if let Some(g) = s.groups.last_mut() {
-                g.add(title(head, cx.t(if t.by_sea { 264 } else { 263 })));
+                g.add(title(rect(27, 0, 104, 24), cx.t(if t.by_sea { 264 } else { 263 })));
             }
             trade(cx, &mut s, h, t);
         }
@@ -165,9 +166,8 @@ fn plain(cx: &Ctx, s: &mut Sheet, h: &HouseInfo, name: &str, inside: &Inside) {
                 let tip = h.guest.map_or(cx.t(tip), |g| g.machine(cx.look.language));
                 let first = (pics, *makes, tip, Product::Machine);
                 let pics = [false, true].map(|on| cx.ammunition_pic(ammunition, h.people, h.guest, on));
-                let second = (pics, *ammo, cx.t(165), Product::Ammunition);
-                let loads = h.guest.is_none_or(|g| g.has_ammunition());
-                products(cx, s, h, &[first, second][..1 + loads as usize], true);
+                let second = (pics, *ammo == Some(true), cx.t(165), Product::Ammunition);
+                products(cx, s, h, &[first, second][..1 + ammo.is_some() as usize], true);
             }
             _ => {}
         }
@@ -268,13 +268,14 @@ fn shipyard(cx: &Ctx, s: &mut Sheet, h: &HouseInfo, yard: &Shipyard) {
 fn soldiers(cx: &Ctx, s: &mut Sheet, h: &HouseInfo, garrison: &Garrison) {
     // In a window the picture is not as important.
     let g = s.group(0, 30, 157, if cx.small { 104 } else { 172 });
-    g.add(Item::new(rect(0, 4, 157, g.at.h - 4), picture(cx, h)));
+    g.add(Item::new(if cx.small { rect(0, 4, 157, 100) } else { rect(7, 29, 157, 168) }, picture(cx, h)));
     let mut row = |places: &[Place], x: i32, y: i32| {
         let width = |p: &Place| if matches!(p, Place::Taken(_)) { 32 } else { 24 };
         let all: i32 = places.iter().map(width).sum();
         let room = 155 - x;
         let mut used = 0;
-        for place in places {
+        // (the original says nothing about places that nobody was called to)
+        for place in places.iter().filter(|p| cx.options.reasons || !matches!(p, Place::Empty)) {
             let w = width(place);
             // Closer together if there are too many.
             let left = if all > room { used * (room - w) / (all - w).max(1) } else { used };
@@ -288,7 +289,7 @@ fn soldiers(cx: &Ctx, s: &mut Sheet, h: &HouseInfo, garrison: &Garrison) {
         }
     };
     row(&garrison.bowmen, 50, 0);
-    row(&garrison.infantry, 2, 50);
+    row(&garrison.infantry, 2, if cx.small { 50 } else { 57 });
     let g = s.group(6, 207, 145, 73);
     let at = |x, y| rect(x, y, 24, 24);
     for (y, pic, tip, full) in [(0, 39, 113, true), (49, 42, 114, false)] {
@@ -304,9 +305,10 @@ fn soldiers(cx: &Ctx, s: &mut Sheet, h: &HouseInfo, garrison: &Garrison) {
         let others = [garrison.count[2], 0, garrison.count[0]][i] as i32;
         let more = (now as i32 + 1).min((places - others).max(now as i32));
         let tip = 115 + 2 * i as u16;
-        g.add(cx.set(at(x, 0), [27, 21, 24][i], tip, setting, now, more).tip(cx.arm_tip(arm, tip)));
-        g.add(text(rect(x - 6, 27, 36, 18), now.to_string()).number(setting, now));
-        g.add(cx.set(at(x, 49), [36, 30, 33][i], tip + 1, setting, now, now as i32 - 1).tip(cx.arm_tip(arm, tip + 1)));
+        g.add(cx.set(at(x, 0), [27, 21, 24][i], tip, setting, now, more).tip(cx.arm_tip(arm, tip)).off_if(false));
+        // those who could come, not those inside: their pictures are above
+        g.add(text(rect(x - 6, 27, 36, 18), garrison.near[i].to_string()).number(setting, now));
+        g.add(cx.set(at(x, 49), [36, 30, 33][i], tip + 1, setting, now, now as i32 - 1).tip(cx.arm_tip(arm, tip + 1)).off_if(false));
     }
 }
 
@@ -413,14 +415,15 @@ pub fn crush(cx: &Ctx) -> Sheet {
     if !cx.small {
         s.group(0, 10, 157, 130).add(Item::new(rect(0, 0, 157, 130), picture(cx, &h)));
     }
-    question(cx, &mut s, cx.t(230), Act::All(vec![Act::Game(Action::Crush(h.id)), Act::Close]));
+    question(cx, &mut s, [146, 218], cx.t(230), Act::All(vec![Act::Game(Action::Crush(h.id)), Act::Close]));
     s
 }
 
-/// A question with YES and NO below it.
-pub fn question(cx: &Ctx, s: &mut Sheet, text: &str, yes: Act) {
-    s.group(4, 146, 149, 66).add(title(rect(0, 0, 149, 66), text).wrap());
-    let g = s.group(4, 218, 149, 32);
-    g.add(words(rect(0, 0, 72, 32), cx.t(231), yes).plain());
-    g.add(words(rect(77, 0, 72, 32), cx.t(232), Act::Close).plain());
+/// A question with YES and NO below it; `rows`: where both begin.
+pub fn question(cx: &Ctx, s: &mut Sheet, rows: [i32; 2], text: &str, yes: Act) {
+    s.group(0, rows[0], 157, 66).add(title(rect(0, 0, 157, 66), text).wrap());
+    let high = (PAGE.1 - rows[1]).min(32);
+    let g = s.group(2, rows[1], 152, high);
+    g.add(words(rect(0, 0, 72, high), cx.t(231), yes).plain());
+    g.add(words(rect(80, 0, 72, high), cx.t(232), Act::Close).plain());
 }

@@ -529,6 +529,10 @@ stat-buildings-mend = 建筑每点修复时间
 stat-buildings-mend-help = 修复战争机械造成的一点损伤所需时间。0：从不。
 stat-cost-gunpowder = 花费：火药
 stat-cost-gunpowder-help = 制造或建造一个所需的数量：越多，攒起来越慢。
+stat-cost-wood = 花费：原木
+stat-cost-wood-help = 制造或建造一个所需的数量：越多，攒起来越慢。
+stat-cost-sulfur = 花费：硫磺
+stat-cost-sulfur-help = 制造或建造一个所需的数量：越多，攒起来越慢。
 
 # Buildings, goods and settlers of Settlers I and II, where the files of II are not there
 stat-building-woodcutter = 伐木小屋

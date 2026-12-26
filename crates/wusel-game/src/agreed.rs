@@ -58,7 +58,8 @@ const LAST_MINUTE: u32 = 60_000 / MS_PER_TICK;
 impl Game {
     /// The first tick on which people can attack.
     pub fn peace_ends(&self) -> u32 {
-        (u32::from(self.tweaks.agreed.peace) * 60_000).div_ceil(MS_PER_TICK)
+        let ms = u64::from(self.tweaks.agreed.peace) * 60_000 * u64::from(100 + self.ahead);
+        ms.div_ceil(u64::from(MS_PER_TICK) * 100) as u32
     }
 
     /// How long the peace still lasts, in ticks.
@@ -115,7 +116,7 @@ impl Game {
         let what = match self.peace_ends() {
             0 => return,
             end if end == self.tick => Notice::PeaceOver,
-            end if end == self.tick + LAST_MINUTE => Notice::PeaceEnds,
+            end if end == self.tick + LAST_MINUTE * (100 + self.ahead) / 100 => Notice::PeaceEnds,
             _ => return,
         };
         for p in 1..=self.players.len() as u8 {

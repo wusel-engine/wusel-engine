@@ -1362,7 +1362,7 @@ impl Scene {
     pub fn ui_frame(&mut self) {
         let player = self.player;
         self.order_areas();
-        let seconds = crate::ui::script::game_seconds(self.session.game().tick);
+        let seconds = crate::ui::script::game_seconds(self.session.game().clock());
         self.ui.pulse = crate::pulse::Pulse::now(seconds, self.session.delay(), (self.game_speed(), self.pace.short())).lines();
         // the interface may narrow the selection (select wounded); the
         // scene drops dead units
@@ -1376,6 +1376,10 @@ impl Scene {
         self.ui.touch = self.touch_ui && crate::options::on("touch_buttons");
         self.lay_fingers();
         self.ui.watches = self.session.is_replay();
+        self.ui.leaving = match self.ui.asks_to_leave() && crate::home::saving::asks() {
+            true => crate::home::saving::question(&self.session, self.saved_at),
+            false => Default::default(),
+        };
         self.mil.critters.center = self.ui.view_center;
         let m = self.session.running();
         if m.race().is_some() || m.scripts().is_some() {
@@ -1461,8 +1465,8 @@ impl Scene {
 
     /// The game's time in ticks, with what has passed since the last one.
     fn tick_f(&self) -> f32 {
-        let since = self.session.running().mixed().map_or(0, |m| m.since_s4());
-        self.game().tick as f32 + (since as f32 + self.acc_ms) / MS_PER_TICK as f32
+        let since = self.session.running().mixed().map_or(self.acc_ms, |m| m.since_s4(self.acc_ms));
+        self.game().tick as f32 + since / MS_PER_TICK as f32
     }
 
     /// A system/debug command (local games only).
@@ -1520,7 +1524,7 @@ impl Scene {
         }
         let speed = if self.ahead.is_some() { 1.0 } else { self.game_speed() };
         let ms = if self.hold || paused { 0.0 } else { ms * speed };
-        if let Some((tick, film)) = self.session.take_turned()
+        if let Some((tick, film)) = self.session.take_turned(&mut self.saved_at)
             && self.replay_rec.as_mut().is_some_and(|r| !r.turn(tick, &film))
         {
             (self.replay_rec, self.rec_started) = (None, false);
@@ -2964,7 +2968,7 @@ impl Scene {
 
     /// HD graphics for the view just drawn are still being loaded.
     pub fn loading(&self) -> bool {
-        self.sprites.loading() || self.land_pipe.loading()
+        self.sprites.loading() || self.land_pipe.loading() || self.guests.as_ref().is_some_and(|g| g.is_loading())
     }
 
     /// Draw into `rect` (x, y, w, h) of the target: one view of a split

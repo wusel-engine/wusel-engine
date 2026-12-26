@@ -529,6 +529,10 @@ stat-buildings-mend = Время починки здания, за единиц�
 stat-buildings-mend-help = За единицу прочности, разрушенную военными машинами. 0: никогда.
 stat-cost-gunpowder = Цена: порох
 stat-cost-gunpowder-help = Столько нужно на одного: чем больше, тем дольше копить на многих.
+stat-cost-wood = Цена: брёвна
+stat-cost-wood-help = Столько нужно на одного: чем больше, тем дольше копить на многих.
+stat-cost-sulfur = Цена: сера
+stat-cost-sulfur-help = Столько нужно на одного: чем больше, тем дольше копить на многих.
 
 # Buildings, goods and settlers of Settlers I and II, where the files of II are not there
 stat-building-woodcutter = Хижина лесоруба

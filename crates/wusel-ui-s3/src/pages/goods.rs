@@ -28,6 +28,14 @@ pub fn stock(cx: &Ctx) -> Sheet {
         for (i, &good) in row.iter().enumerate() {
             let at = rect(24 * i as i32, 0, 24, 24);
             let there = cx.game.stock(good);
+            // What nobody of the people makes or needs is dark and has no number.
+            if !is_known(cx, good) {
+                g.add(button(at, cx.good_pic(good), cx.good_tip(good), Act::Nothing).dark_if(true));
+                continue;
+            }
+            // The number begins on the picture's edge, but below what can be pressed, with the
+            // same middle.
+            let (y, high) = if cx.game.target(None, good).is_some() { (24, 9) } else { (22, 13) };
             match cx.game.target(None, good) {
                 None => g.add(Item::new(at, Kind::Pic { pic: cx.good_pic(good) }).tip(cx.good_tip(good))),
                 Some(target) => {
@@ -37,11 +45,16 @@ pub fn stock(cx: &Ctx) -> Sheet {
                     g.add(b.plain().mark_if(good == chosen, cx.gui(CHOSEN)).dot(dot))
                 }
             };
-            g.add(text(rect(at.x, 24, 24, 12), there.to_string()));
+            g.add(text(rect(at.x, y, 24, high), there.to_string()));
         }
     }
     target_row(cx, &mut s, 258, None, chosen);
     s
+}
+
+/// Whether the people makes or needs a good, or there is some of it.
+fn is_known(cx: &Ctx, good: Good) -> bool {
+    is_made_by(good, cx.game.people(), cx.game.guest()) || cx.game.stock(good) > 0
 }
 
 fn target_tip(cx: &Ctx, good: Good, target: u16) -> String {
@@ -102,8 +115,8 @@ pub fn tools(cx: &Ctx) -> Sheet {
         let ordered = cx.now(Setting::Ordered(good), ordered as u16);
         let share = cx.now(Setting::Production(good), share as u16);
         g.add(Item::new(rect(0, 0, 24, 24), Kind::Pic { pic: cx.good_pic(good) }).tip(cx.good_tip(good)));
-        g.add(text(rect(25, 4, 24, 16), ordered.to_string()).number(Setting::Ordered(good), ordered));
-        cx.arrows(&mut g.items, (50, 0), cx.good_tip(good), Setting::Ordered(good), ordered, 1);
+        g.add(text(rect(23, 5, 24, 16), ordered.to_string()).number(Setting::Ordered(good), ordered));
+        cx.arrows(&mut g.items, (48, 0), cx.good_tip(good), Setting::Ordered(good), ordered, 1);
         let bar = Kind::Bar { value: share as u8, setting: Setting::Production(good) };
         let at = rect(if cx.small { 106 } else { 72 }, 4, 72, 16);
         g.add(Item::new(at, bar).tip(cx.good_tip(good)));
@@ -113,7 +126,7 @@ pub fn tools(cx: &Ctx) -> Sheet {
     }
     s.group(0, 191, 157, 20).add(title(rect(0, 0, 157, 20), cx.t(236)));
     for (i, good) in WEAPONS.into_iter().enumerate() {
-        row(&mut s, 211 + 24 * i as i32, good);
+        row(&mut s, 215 + 24 * i as i32, good);
     }
     s
 }
@@ -122,11 +135,11 @@ pub fn tools(cx: &Ctx) -> Sheet {
 pub fn shares(cx: &Ctx) -> Sheet {
     let mut s = Sheet::new(cx.t(249));
     let goods: Vec<Good> = SHARED.into_iter().filter(|g| !cx.game.shares(*g).is_empty()).collect();
-    let chosen = cx.state.good(Page::Shares).filter(|g| goods.contains(g)).or(goods.first().copied());
+    let chosen = cx.state.good(Page::Shares).filter(|g| goods.contains(g));
     let count = goods.len().max(1) as i32;
     let step = (254 / count).min(28);
     let place = |i: i32| if cx.small { rect(28 * (i % 6), 28 * (i / 6), 24, 24) } else { rect(0, step * i, 24, 24) };
-    let g = s.group(6, 33, if cx.small { 164 } else { 24 }, if cx.small { (count + 5) / 6 * 28 } else { 255 });
+    let g = s.group(6, 31, if cx.small { 164 } else { 24 }, if cx.small { (count + 5) / 6 * 28 } else { 255 });
     for (i, &good) in goods.iter().enumerate() {
         let tip = select_text(good).map_or("", |n| cx.t(n));
         let b = button(place(i as i32), cx.good_pic(good), tip, Act::Good(good));
@@ -138,7 +151,7 @@ pub fn shares(cx: &Ctx) -> Sheet {
     let sum = shares.iter().map(|s| s.1).sum::<u32>().max(1);
     let step = (254 / shares.len().max(1) as i32).min(44);
     for (i, &(house, share)) in shares.iter().enumerate() {
-        let g = s.group(38, 32 + step * i as i32, 121, 38);
+        let g = s.group(38, 31 + step * i as i32, 121, 38);
         g.column = i == 0;
         // (the rules have the share of all building sites there)
         let for_sites = house == House(Building::LookoutTower);
@@ -160,54 +173,64 @@ pub fn transport(cx: &Ctx) -> Sheet {
         Some((order, _)) => order.clone(),
         None => cx.game.transport(),
     };
-    let at = cx.state.good(Page::Transport).and_then(|g| goods.iter().position(|o| *o == g)).unwrap_or(0);
-    let rows = goods.len().div_ceil(COLUMNS).max(1) as i32;
+    // Those of other peoples keep their places among the others, but are not shown.
+    let shown: Vec<Good> = goods.iter().copied().filter(|g| is_known(cx, *g)).collect();
+    let at = cx.state.good(Page::Transport).and_then(|g| shown.iter().position(|o| *o == g));
+    let rows = shown.len().div_ceil(COLUMNS).max(1) as i32;
     let high = (222 / rows).min(44);
-    for (r, row) in goods.chunks(COLUMNS).enumerate() {
+    for (r, row) in shown.chunks(COLUMNS).enumerate() {
         let g = s.group(7, 23 + high * r as i32, 144, high);
         for (i, &good) in row.iter().enumerate() {
             let column = if r % 2 == 0 { i } else { COLUMNS - 1 - i } as i32;
             let y = i as i32 * (high - 24) / (COLUMNS as i32 - 1);
             let act = Act::Good(good);
             let b = button(rect(24 * column, y, 24, 24), cx.good_pic(good), cx.good_tip(good), act);
-            let chosen = r * COLUMNS + i == at;
+            let chosen = Some(r * COLUMNS + i) == at;
             g.add(b.mark_if(chosen, cx.gui(CHOSEN)).dot(cx.dot(cx.game.is_stored(good))));
         }
     }
     let g = s.group(3, 255, 152, 24);
-    let last = goods.len().saturating_sub(1);
-    if let Some(&good) = goods.get(at) {
-        for (x, pic, tip, on) in [(0, 213, 97, true), (24, 216, 98, false)] {
-            let act = Act::Game(Action::SetStored { store: None, good, on });
-            let same = cx.game.is_stored(good) == on;
-            g.add(button(rect(x, 0, 24, 24), cx.gui(pic), cx.t(tip), act).off_if(same));
-        }
+    // As in the original the buttons are bright whether they change anything or not.
+    let chosen = at.map(|at| (at, shown[at]));
+    for (x, pic, tip, on) in [(0, 213, 97, true), (24, 216, 98, false)] {
+        let act = chosen.map_or(Act::Nothing, |(_, good)| Act::Game(Action::SetStored { store: None, good, on }));
+        g.add(button(rect(x, 0, 24, 24), cx.gui(pic), cx.t(tip), act));
     }
-    let moves = [(219, 99, 0), (225, 100, at.saturating_sub(1)), (228, 101, (at + 1).min(last)), (222, 102, last)];
-    for (i, (pic, tip, to)) in moves.into_iter().enumerate() {
-        let mut order = goods.clone();
-        if at < order.len() {
-            let good = order.remove(at);
-            order.insert(to, good);
-        }
-        let act = Act::Order(order);
-        g.add(button(rect(56 + 24 * i as i32, 0, 24, 24), cx.gui(pic), cx.t(tip), act).off_if(to == at));
+    let last = shown.len().saturating_sub(1);
+    for (i, (pic, tip)) in [(219, 99), (225, 100), (228, 101), (222, 102)].into_iter().enumerate() {
+        let order = |(at, good): (usize, Good)| {
+            let to = [0, at.saturating_sub(1), (at + 1).min(last), last][i];
+            Act::Order(moved(&goods, good, shown[to], to > at))
+        };
+        let act = chosen.map_or(Act::Nothing, order);
+        g.add(button(rect(56 + 24 * i as i32, 0, 24, 24), cx.gui(pic), cx.t(tip), act));
     }
     s
+}
+
+/// The goods with one of them at the place of another, before or behind it.
+fn moved(goods: &[Good], good: Good, to: Good, behind: bool) -> Vec<Good> {
+    let mut order = goods.to_vec();
+    if good != to {
+        order.retain(|g| *g != good);
+        let at = order.iter().position(|g| *g == to).map_or(order.len(), |i| i + behind as usize);
+        order.insert(at, good);
+    }
+    order
 }
 
 /// How many of a good were made in the last hour.
 pub fn output(cx: &Ctx) -> Sheet {
     let mut s = Sheet::new(cx.t(337));
-    let chosen = cx.state.good(Page::Output).unwrap_or(GOODS[0]);
-    let values = cx.game.produced(chosen);
+    let chosen = cx.state.good(Page::Output);
     let numbers = if cx.options.statistics { cx.word(Word::MadeBefore) } else { "" };
-    s.group(12, 20, 133, 121).add(Item::new(rect(0, 0, 133, 121), Kind::Chart { values }).tip(numbers));
-    let g = s.group(7, 144, 144, 144);
+    let chart = chosen.map(|good| Item::new(rect(0, 0, 133, 121), Kind::Chart { values: cx.game.produced(good) }).tip(numbers));
+    s.group(13, 21, 133, 121).items.extend(chart);
+    let g = s.group(7, 143, 144, 144);
     for (i, good) in GOODS.into_iter().enumerate() {
         let at = rect(24 * (i as i32 % 6), 24 * (i as i32 / 6), 24, 24);
         let b = button(at, cx.good_pic(good), cx.good_tip(good), Act::Good(good));
-        g.add(b.mark_if(good == chosen, cx.gui(CHOSEN)).dark_if(!is_made_by(good, cx.game.people(), cx.game.guest())));
+        g.add(b.mark_if(Some(good) == chosen, cx.gui(CHOSEN)).dark_if(!is_made_by(good, cx.game.people(), cx.game.guest())));
     }
     s
 }

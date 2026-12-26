@@ -22,7 +22,7 @@ use wusel_drawings::pointers::Sign;
 use wusel_formats::gfx::player_color;
 use wusel_gpu::{Other, WorldView};
 use wusel_match::setup::Tribe;
-use wusel_match::{GameId, Match, Order, Why, files};
+use wusel_match::{GameId, Match, Order, Why, files, lends};
 use wusel_play_s3::options::{Drag, Language, PadStyle, Style};
 use wusel_play_s3::{self as s3, Guise, Who};
 use wusel_players::marks::Mark;
@@ -84,12 +84,13 @@ pub(crate) fn open(
     let who = (1..=m.players()).map(|p| who(m, p, names)).collect();
     let people = |s: &Seat| s3::Seat { player: s.player.map(|p| p - 1), name: s.name.clone() };
     let files = s3::Files { s3: folder, s4: files::folder(GameId::S4) };
-    let seats = seats.iter().map(people).collect();
-    let mut table = s3::Table::new(gpu, format, &files, state, who, seats, options(state.options.treaties))?;
+    let at_screen = seats.iter().map(people).collect();
+    let mut table = s3::Table::new(gpu, format, &files, state, who, at_screen, options(state.options.treaties))?;
     if let Some(mixed) = m.mixed() {
         table.set_among(state, among::land_for_s3(mixed, None));
     }
     table.input.set_phone(crate::touch::is_phone());
+    table.set_finer(super::finer(m, seats.len()));
     count(&mut table);
     Ok(table)
 }
@@ -227,13 +228,16 @@ impl Screen {
                 return None;
             }
             s3::Out::Settings => Out::Settings,
-            s3::Out::Chains { player, house, area, beside } => Out::Chains { player: player + 1, house, area, beside },
+            s3::Out::Chains { seat, player, house, area, beside } => Out::Chains { seat, player: player + 1, house, area, beside },
+            s3::Out::Covered { seat, done } => Out::Covered(seat, done),
             s3::Out::Help(asked) => Out::Help(asked),
             s3::Out::SwitchLook => Out::SwitchLook,
             s3::Out::Fullscreen => Out::Fullscreen,
             s3::Out::Screenshot => Out::Screenshot,
             s3::Out::Report { player, area } => Out::Report { player: player.map(|p| p + 1), area },
             s3::Out::Leave => Out::Leave,
+            s3::Out::Saves { load } => Out::Saves { load },
+            s3::Out::AskToLeave => Out::AskToLeave,
             s3::Out::Pointer { x, y } => Out::Pointer { x, y },
             s3::Out::Volumes { effects, music } => {
                 self.levels_in = 0.0;
@@ -362,6 +366,7 @@ impl Table for Screen {
         if let Some(folder) = files::folder(GameId::S3) {
             speaker.open(Game::S3, &folder);
             speaker.load(Game::S3);
+            lends::music(GameId::S3).iter().for_each(|from| speaker.music_from(Game::S3, from));
         }
         // Read when somebody looks like a tribe of Settlers IV and works.
         if let Some(folder) = files::folder(GameId::S4) {
@@ -484,11 +489,16 @@ impl Table for Screen {
         self.levels_in = 0.0;
         if let Some(state) = m.s3() {
             refresh(&mut self.table, state);
+            self.table.set_finer(super::finer(m, self.people.len()));
         }
     }
 
     fn finish(&mut self, _gpu: &Gpu, _: &Match) {
         self.table.finish_looks();
+    }
+
+    fn is_loading(&self) -> bool {
+        self.table.is_loading()
     }
 
     fn views(&self) -> Vec<WorldView> {
@@ -560,6 +570,14 @@ impl Table for Screen {
 
     fn pointers(&self, m: &Match) -> Vec<(Sign, (f32, f32))> {
         m.s3().map_or_else(Vec::new, |state| self.table.pointers(state))
+    }
+
+    fn house(&self, m: &Match, seat: usize) -> Option<(String, [f32; 4])> {
+        self.table.house(m.s3()?, seat)
+    }
+
+    fn lay_over(&mut self, seat: usize, at: Option<[f32; 4]>) {
+        self.table.lay_over(seat, at);
     }
 
     fn is_typing(&self) -> bool {
@@ -645,6 +663,8 @@ fn options(treaties: bool) -> s3::Options {
             chains: may_open_chains(),
             help: may_ask_for_help(),
             report: may_report(),
+            client_saves: crate::home::saving::has_page(),
+            client_asks: crate::home::saving::asks(),
             reasons: on("workshop_reasons"),
             statistics: on("match_statistics"),
             ranks: on("army_ranks"),
@@ -675,7 +695,11 @@ fn options(treaties: bool) -> s3::Options {
         more_keys: on("more_keys"),
         order_ring: on("order_ring"),
         order_routes: on("order_routes"),
-        site_houses: on("site_houses"),
+        sites: match value("site_houses") {
+            0 => s3::options::Sites::Dots,
+            1 => s3::options::Sites::Both,
+            _ => s3::options::Sites::Houses,
+        },
         placement_preview: on("placement_preview"),
         numbers: super::numbers(),
         house_signs: super::house_signs(),
