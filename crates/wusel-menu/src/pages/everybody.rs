@@ -62,6 +62,8 @@ impl Menu {
         let mut pick = self.pick("computers", "computers", names, usize::from(c.level).saturating_sub(1));
         if (1..).zip(levels).any(|(n, _)| cheats(n)) {
             pick.help = format!("{} ({})", pick.help, self.star_means()).into();
+            // (in words where a skin has room: not all of them show the note of the page on a phone)
+            pick.notes = (1..).zip(levels).map(|(n, _)| if cheats(n) { self.t("cheats").into() } else { "".into() }).collect();
         }
         (levels.len() > 1).then_some(pick)
     }
