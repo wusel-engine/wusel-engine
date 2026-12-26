@@ -61,6 +61,29 @@ impl Scene {
         true
     }
 
+    /// What somebody has in hand who tries things ([`crate::lab`]) goes to a point of the view.
+    /// False: they have nothing, or there is no land.
+    pub fn put_here(&mut self, x: f32, y: f32) -> bool {
+        if !self.session.is_armed() || self.cell_on_map(x, y).is_some() {
+            return false;
+        }
+        let Some(p) = self.shown_cell(x, y) else { return false };
+        let (Ok(x), Ok(y)) = (u16::try_from(p.x), u16::try_from(p.y)) else { return false };
+        if let Some(mut time) = self.session.timeline(&mut self.net.local_paused) {
+            time.put([x, y]);
+        }
+        true
+    }
+
+    /// They have nothing in hand any more. False: they had nothing.
+    pub fn put_away(&mut self) -> bool {
+        let armed = self.session.is_armed();
+        if let Some(mut time) = self.session.timeline(&mut self.net.local_paused).filter(|_| armed) {
+            time.put_away();
+        }
+        armed
+    }
+
     /// The buttons for fingers, as they are now.
     pub fn lay_fingers(&mut self) {
         let has = self.touch_ui && crate::options::on("touch_buttons");

@@ -145,6 +145,8 @@ pub struct Answers<'a> {
     /// Whose windows these are; for somebody who watches, the first player's.
     pub player: u8,
     pub watches: bool,
+    /// Things can be tried in this match.
+    pub tries: bool,
     pub who: &'a [Who],
     /// Everybody's number is to be seen beside their colour.
     pub numbers: bool,
@@ -477,6 +479,7 @@ impl Game for Answers<'_> {
             build_order: o.custom_build_order,
             trade: o.trade,
             economy: self.state.contest.is_some(),
+            tries: self.tries,
             fixed_defenders: o.defenders == DefenderSetting::Fixed,
             troops: match o.military_control {
                 MilitaryControl::None => ui::Troops::Nothing,
