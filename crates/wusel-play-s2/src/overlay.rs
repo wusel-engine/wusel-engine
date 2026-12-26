@@ -202,9 +202,8 @@ pub fn texts(place: &Place, a: Around, banner: Option<&str>, sign: Option<&(Stri
     }
     if let Some(typing) = &place.typing {
         let to = if typing.team { Word::TeamChat } else { Word::Chat };
-        let y = height - if place.ui.is_small() { 48 } else { 64 };
-        let w = (width - 40).min(560);
-        let area = rect((width - w) / 2, y, w, p.look.height(Font::Medium) + 8);
+        let area = line(place);
+        let y = area.y;
         p.shade(area, 190);
         let to = to.get(language);
         p.text(Font::Medium, to, area.x + 5, y + 4, Align::Left, ink(YELLOW));
@@ -216,6 +215,14 @@ pub fn texts(place: &Place, a: Around, banner: Option<&str>, sign: Option<&(Stri
         }
         p.text(Font::Medium, &text, x, y + 4, Align::Left, ink(WHITE));
     }
+}
+
+/// Where the line is that somebody writes.
+pub fn line(place: &Place) -> Rect {
+    let (width, height) = place.ui.size();
+    let y = height - if place.ui.is_small() { 48 } else { 64 };
+    let w = (width - 40).min(560);
+    rect((width - w) / 2, y, w, place.ui.look.height(Font::Medium) + 8)
 }
 
 /// The picture at the end of a chapter, as large as the view allows.

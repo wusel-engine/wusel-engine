@@ -13,11 +13,13 @@ use std::collections::{HashMap, VecDeque};
 use wusel_formats_s2::content::Building;
 use wusel_drawings::pointers::Sign;
 use wusel_input::action::{Action as Do, Context};
+use wusel_input::entry::{self, Entry, Field};
 use wusel_input::hints::Hints;
 use wusel_input::mapper::{Act as Input, Phase};
 use wusel_s2::State;
 use wusel_s2::arena::ObjId;
 use wusel_ui_s2::game::{Action, Game, Inside, Point, Road};
+use wusel_ui_s2::geom::Rect;
 use wusel_ui_s2::input::{Button, Event, Key, Way};
 use wusel_ui_s2::item::{Act, Item, Kind, row_height};
 use wusel_ui_s2::window::Window;
@@ -90,11 +92,17 @@ pub struct Place {
     pub no_numbers: bool,
     pub lines: Vec<Line>,
     pub typing: Option<Typing>,
+    /// How often they have begun to write, and what they had written when the keyboard of the phone
+    /// was put away.
+    turns: u32,
+    draft: String,
     pub worlds: HashMap<u32, World>,
     /// Ordered, but not built yet.
     pub sent: Option<(Road, f64)>,
     pub hints: Hints,
     pub touch: bool,
+    /// The system has a keyboard on the screen.
+    pub system_keyboard: bool,
     /// Has a keyboard but no mouse.
     pub alone: bool,
     /// Their controller is gone.
@@ -165,10 +173,13 @@ impl Place {
             productivity: false,
             lines: Vec::new(),
             typing: None,
+            turns: 0,
+            draft: String::new(),
             worlds: HashMap::new(),
             sent: None,
             hints: Hints::None,
             touch: false,
+            system_keyboard: entry::SYSTEM,
             alone: false,
             lost: false,
             waiting: index > 0,
@@ -273,8 +284,9 @@ impl Place {
     /// What this seat's keys mean at the moment.
     pub fn contexts(&self, shared: &Shared) -> Vec<Context> {
         let pad = matches!(self.hints, Hints::Pad(_));
-        // (fingers and a controller have letters on the screen)
-        let naming = matches!(self.ui.windows().last(), Some(Window::Save | Window::Letters)) && !pad && !self.touch;
+        // (fingers and a controller have letters on the screen, or the keyboard of the system)
+        let keys = !pad && !self.touch || self.ui.is_writing();
+        let naming = matches!(self.ui.windows().last(), Some(Window::Save | Window::Letters)) && keys;
         if self.typing.is_some() || naming {
             return vec![Context::Text, Context::Pointing, Context::Global];
         }
@@ -412,6 +424,39 @@ impl Place {
         }
     }
 
+    /// What the keyboard of the system says besides letters.
+    pub fn entered(&mut self, a: Around, what: Entry) {
+        match (what.act(), &mut self.typing) {
+            (Some(act), _) => self.act(a, act),
+            (None, Some(typing)) if what == Entry::Closed => {
+                self.draft = std::mem::take(&mut typing.text);
+                self.typing = None;
+            }
+            (None, None) if what == Entry::Closed => self.ui.stop_writing(),
+            // (everything is written at the end here)
+            _ => {}
+        }
+    }
+
+    /// The field that the keyboard of the system is for.
+    pub fn entry(&self, a: Around) -> Option<Field> {
+        let of = |kind: u64, turn: u32, text: &str, most: usize, at: Rect| {
+            let scale = self.ui.scale() as f32;
+            let at = [at.y, at.y + at.h].map(|y| self.area.y as f32 + y as f32 * scale);
+            let id = (self.number as u64) << 40 | kind << 32 | u64::from(turn);
+            Some(Field { id, text: text.into(), most, at: Some(at), ..Field::default() })
+        };
+        if let Some(t) = &self.typing {
+            return of(0, self.turns, &t.text, CHAT_LENGTH, crate::overlay::line(self));
+        }
+        if !self.ui.is_writing() {
+            return None;
+        }
+        let game = a.shared.answers(a.state, self.viewpoint(a.shared));
+        let w = self.ui.writing(&game)?;
+        of(1, w.turn, &w.text, w.most, w.at)
+    }
+
     /// Buttons walk through the windows.
     fn act_menu(&mut self, a: Around, input: Input) {
         let way = match input.action {
@@ -481,7 +526,8 @@ impl Place {
                 self.wheel(a, input, if more { 1.0 } else { -1.0 }, list);
             }
             Do::Chat | Do::TeamChat if down && a.shared.mode.chat => {
-                self.typing = Some(Typing { text: String::new(), team: input.action == Do::TeamChat });
+                self.turns += 1;
+                self.typing = Some(Typing { text: std::mem::take(&mut self.draft), team: input.action == Do::TeamChat });
             }
             Do::Statistics if down => self.open(a, Window::Statistics),
             Do::Numbers if down => self.no_numbers = !self.no_numbers,

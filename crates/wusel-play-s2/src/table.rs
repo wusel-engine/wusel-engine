@@ -33,7 +33,9 @@ use wusel_formats_s2::lbm::Lbm;
 use wusel_gpu::{Camera, Gpu};
 use wusel_input::device::{KEYBOARD, MOUSE};
 use wusel_input::devices::Devices;
+use wusel_input::entry::Field;
 use wusel_input::feel::{self, Rect};
+use wusel_input::hints::Hints;
 use wusel_input::input::{self, Input};
 use wusel_input::lookup::Asked;
 use wusel_input::mapper::Phase;
@@ -112,6 +114,7 @@ pub struct Table {
     area: Option<[u32; 4]>,
     /// [`Table::set_before`].
     before: Vec<&'static [wusel_input::action::Context]>,
+    entry: Option<Field>,
     /// Of the running game frame.
     part: f32,
     /// The game frame of the last picture.
@@ -275,6 +278,7 @@ impl Table {
             observed: Vec::new(),
             area: None,
             before: Vec::new(),
+            entry: None,
             part: 0.0,
             seen: state.now(),
             muted: false,
@@ -611,10 +615,14 @@ impl Table {
         self.input.devices.device_event(id, event);
     }
 
-    /// Text goes to a seat: the client's own keys have to wait, and a phone
-    /// shows its keyboard.
+    /// Text goes to a seat: the client's own keys have to wait.
     pub fn is_typing(&self) -> bool {
         self.places.iter().any(|p| p.contexts(&self.shared).contains(&input_context::TEXT))
+    }
+
+    /// Whether the system has a keyboard on the screen, for tests.
+    pub fn uses_system_keyboard(&mut self, on: bool) {
+        self.places.iter_mut().for_each(|p| p.system_keyboard = on);
     }
 
     // --- A match that nobody plays here ---
@@ -777,7 +785,13 @@ impl Table {
         if self.muted {
             out.retain(|o| !matches!(o, Out::Sound(_)));
         }
+        self.entry = self.places.iter().find_map(|p| p.entry(around!(self, state)));
         out
+    }
+
+    /// The field that the keyboard of the system is for, as of the last frame.
+    pub fn entry(&self) -> Option<Field> {
+        self.entry.clone()
     }
 
     /// Something of the client goes before what the devices of each seat do here, such as the bar
@@ -840,8 +854,9 @@ impl Table {
         let touch = self.input.is_touch(i);
         let a = around!(self, state);
         let place = &mut self.places[i];
-        place.touch = touch;
-        place.ui.touch = place.touch;
+        (place.touch, place.ui.touch) = (touch, touch);
+        // (whoever has a controller in the hand needs letters it can press)
+        place.ui.system_keyboard = place.system_keyboard && (touch || !matches!(place.hints, Hints::Pad(_)));
         match out {
             input::Out::Act(act) if self.closing.is_some() => {
                 if act.phase == Phase::Down {
@@ -857,6 +872,7 @@ impl Table {
                 }
             }
             input::Out::Text(text) => place.typed(a, &text),
+            input::Out::Entry(what) => place.entered(a, what),
             input::Out::Hints(hints) => place.hints = hints,
             input::Out::Heard(_) => {}
             input::Out::Seat(event) => {

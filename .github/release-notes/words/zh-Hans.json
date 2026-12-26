@@ -398,6 +398,7 @@
  "Settlers IV: the box that explains the buttons has only a thin line around it; the frame of the panel is still there as a choice (option \"Explanations in one box\")": "《工人物语4》：按钮说明的方框现在只有一条细线；仍可选择面板的边框（选项“说明合并为一个方框”）",
  "Settlers IV: large maps are drawn several times as fast when you zoom out far": "《工人物语4》：缩小到很远时，大地图的绘制速度提高了数倍",
  "The panel, the windows and the texts of a match can be 75 to 200 % as large as usual, in all games and as far as there is room (option \"Size of the interface\"); the land stays as it is": "对局中的面板、窗口和文字可以按通常大小的 75% 到 200% 显示，所有游戏均可用，但不会超出可用空间（选项“界面大小”）；地形保持不变",
+ "Android: a tap on a text field always opens your device's own keyboard, in the menu and in matches of all games, so swiping, corrections, suggestions and every language work. The page moves up so that the keyboard never covers what you are writing. With a controller you still get letters it can press.": "Android：点按文本框时，菜单和所有游戏的对局中都会打开设备自带的键盘，因此滑行输入、自动更正、候选词和各种语言都能使用。页面会向上移动，键盘不会再挡住正在输入的内容。使用手柄时，仍会显示可用手柄选择的字母。",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "引擎内部的小修复和改进，这次没有新内容可看。",
  "Small fixes and improvements.": "小修复和改进。",
  "0.4.357": [

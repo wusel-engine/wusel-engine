@@ -21,6 +21,7 @@ use wusel_formats_wl::po::Texts;
 use wusel_gpu::layout::Area;
 use wusel_drawings::pointers::Sign;
 use wusel_input::action::{Action as Do, Context};
+use wusel_input::entry::{Entry, Field};
 use wusel_input::hints::Hints;
 use wusel_input::mapper::{Act as Input, Phase};
 use wusel_s2::geometry::{Dir, Pt};
@@ -143,6 +144,13 @@ pub struct Typing {
     pub name: Option<(Id, Option<u32>)>,
 }
 
+impl Typing {
+    /// So many letters have room.
+    fn most(&self) -> usize {
+        if self.name.is_some() { NAME_LENGTH } else { CHAT_LENGTH }
+    }
+}
+
 /// What is remembered of windows that were open.
 struct Habit {
     topic: Topic,
@@ -176,6 +184,10 @@ pub struct Place {
     pub read: Read,
     pub lines: Vec<Said>,
     pub typing: Option<Typing>,
+    /// How often they have begun to write, and the line that was begun when the keyboard of the
+    /// phone was put away.
+    turns: u32,
+    draft: String,
     pub guide: Guide,
     /// The numbers beside the time are hidden.
     pub no_numbers: bool,
@@ -260,6 +272,8 @@ impl Place {
             read: Read::default(),
             lines: Vec::new(),
             typing: None,
+            turns: 0,
+            draft: String::new(),
             guide: Guide::default(),
             no_numbers: false,
             worlds: HashMap::new(),
@@ -537,6 +551,7 @@ impl Place {
             Act::CancelRoad => self.road = None,
             Act::Write(id) => {
                 let text = a.state.as_ship(id).map_or_else(|| a.state.warehouse_name(id).to_owned(), |s| s.name.clone());
+                self.turns += 1;
                 self.typing = Some(Typing { text, team: false, name: Some((id, from)) });
             }
             Act::Told { tale, leave } => {
@@ -997,10 +1012,31 @@ impl Place {
 
     pub fn typed(&mut self, text: &str) {
         if let Some(typing) = &mut self.typing {
-            let most = if typing.name.is_some() { NAME_LENGTH } else { CHAT_LENGTH };
-            let room = most.saturating_sub(typing.text.chars().count());
+            let room = typing.most().saturating_sub(typing.text.chars().count());
             typing.text.extend(text.chars().take(room));
         }
+    }
+
+    /// What the keyboard of the system says besides letters. (Everything is written at the end here.)
+    pub fn entered(&mut self, a: Around, what: Entry) {
+        if let Some(act) = what.act() {
+            return self.input(a, act);
+        }
+        if what == Entry::Closed {
+            // (a name that was changed holds, as if somebody had pressed something else)
+            self.write_down();
+            if let Some(t) = self.typing.take() {
+                self.draft = t.text;
+            }
+        }
+    }
+
+    /// The field that the keyboard of the system is for. It is shown at the top then, where nothing
+    /// covers it ([`crate::overlay`]).
+    pub fn entry(&self) -> Option<Field> {
+        let t = self.typing.as_ref()?;
+        let id = (self.number as u64) << 40 | u64::from(self.turns);
+        Some(Field { id, text: t.text.clone(), most: t.most(), ..Field::default() })
     }
 
     /// The pointer jumps from control to control.
@@ -1241,7 +1277,8 @@ impl Place {
                 self.wheel(a, input, if more { 1.0 } else { -1.0 }, list);
             }
             Do::Chat | Do::TeamChat if down && a.mode.chat => {
-                self.typing = Some(Typing { text: String::new(), team: input.action == Do::TeamChat, name: None });
+                self.turns += 1;
+                self.typing = Some(Typing { text: std::mem::take(&mut self.draft), team: input.action == Do::TeamChat, name: None });
             }
             action if down => self.key(a, action),
             _ => {}

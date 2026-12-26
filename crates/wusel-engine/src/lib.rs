@@ -80,6 +80,7 @@ pub mod setup;
 pub mod table;
 pub mod touch;
 pub mod ui;
+mod entering;
 pub mod updater;
 pub mod whatsnew;
 pub mod video;
@@ -1017,6 +1018,8 @@ pub struct Running {
     /// Shown instead of the menu when the game data is missing.
     pub notice: Option<notice::Notice>,
     pub touch: touch::TouchInput,
+    /// The keyboard of a phone.
+    entering: entering::Entering,
     /// Screen pixels per game pixel (> 1 on phones and tablets: the game is
     /// drawn smaller and stretched, see `upscale`).
     pub scale: f32,
@@ -1273,6 +1276,7 @@ impl App {
             pointer_hidden: false,
             hold: hold::Hold::default(),
             ime: false,
+            entering: Default::default(),
             video: None,
             #[cfg(not(target_os = "android"))]
             pad: pad::Pad::new(),
@@ -1895,6 +1899,18 @@ impl ApplicationHandler for App {
             sync_ime(r);
             update_cursor(r, el);
         }
+        if wusel_input::entry::SYSTEM
+            && let Some(r) = self.run.as_mut()
+        {
+            let id = r.window.id();
+            if let Some(written) = entering::follow(r) {
+                self.window_event(el, id, WindowEvent::Ime(winit::event::Ime::Commit(written)));
+            }
+            // (its keyboard does not wake the program)
+            if self.run.as_ref().is_some_and(|r| r.entering.is_busy()) {
+                sleep = sleep.min(std::time::Duration::from_millis(16));
+            }
+        }
         if self.run.as_ref().is_some_and(is_away) {
             sleep = std::time::Duration::from_secs(1);
         }
@@ -1977,6 +1993,7 @@ impl ApplicationHandler for App {
             r.window.request_redraw();
             return;
         }
+        let event = if self.from_pad || self.of_finger || self.in_view { event } else { entering::on_match(r, event) };
         if (r.table.is_some() || r.scene.is_some()) && !home::over::is_open(r)
             && let Some(press) = r.debug.event(&event)
         {
@@ -2181,6 +2198,7 @@ impl ApplicationHandler for App {
                 hands::key_down(r, el, &event);
             }
             WindowEvent::KeyboardInput { event, .. } => hands::key_up(r, el, &event),
+            WindowEvent::Ime(winit::event::Ime::Commit(text)) => entering::write(r, &text),
             WindowEvent::Focused(false) => hands::let_go(r),
             WindowEvent::MouseInput { state, button, .. } => {
                 // (a finger and a controller say themselves what they mean)
@@ -2271,8 +2289,19 @@ impl ApplicationHandler for App {
     }
 }
 
-/// The match in the window, as all who share it see it.
+/// The match in the window, as all who share it see it, above the keyboard of a phone.
 fn draw_match(r: &mut Running, view: &wgpu::TextureView) {
+    let size = (r.config.width, r.config.height);
+    match r.entering.picture(&r.gpu, r.format, size) {
+        Some(higher) => {
+            draw_whole_match(r, &higher);
+            r.entering.show(&r.gpu, view, size);
+        }
+        None => draw_whole_match(r, view),
+    }
+}
+
+fn draw_whole_match(r: &mut Running, view: &wgpu::TextureView) {
     let (w, h) = (r.config.width, r.config.height);
     if let Some(t) = r.table.as_mut() {
         return t.render(&r.gpu, view, (w, h));
@@ -2487,9 +2516,11 @@ fn table_event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
                 return;
             }
             home::window::follow(r);
-            let Some(t) = r.table.as_mut() else { return };
+            if r.table.is_none() {
+                return;
+            }
             let view = frame.texture.create_view(&Default::default());
-            t.render(&r.gpu, &view, size);
+            draw_match(r, &view);
             draw_debug(r, &view);
             show(r, frame);
             r.turn = ahead::Turn::of(began);
@@ -3399,6 +3430,7 @@ fn paint_pointer(r: &mut Running, frame: &wgpu::TextureView) {
         // those of the people at the screen of a game that leaves them to us
         let mut all = r.table.as_ref().map_or_else(Vec::new, |t| t.pointers());
         all.extend(r.beside.as_ref().map_or_else(Vec::new, |b| b.play.pointers()));
+        all.iter_mut().for_each(|p| p.1.1 -= r.entering.up());
         r.cursors.paint_all(&r.gpu, r.format, frame, (r.config.width, r.config.height), &all);
     }
     if let Some((x, y)) = r.hold.from() {
@@ -3414,7 +3446,7 @@ fn paint_pointer(r: &mut Running, frame: &wgpu::TextureView) {
     }
     let own = r.scene.is_some() && !r.is_split() && !home::over::is_open(r);
     // (a controller moves the one of the match, which the system need not follow)
-    let at = if own { (r.cursor.0 * f64::from(r.scale), r.cursor.1 * f64::from(r.scale)) } else { r.mouse };
+    let at = if own { (r.cursor.0 * f64::from(r.scale), r.cursor.1 * f64::from(r.scale) - f64::from(r.entering.up())) } else { r.mouse };
     let here = r.pointer_in || own && r.mode.mode() == input::InputMode::Controller;
     if r.pointer_hidden && here && r.video.is_none() && r.mode.mode() != input::InputMode::Touch {
         r.cursors.paint(&r.gpu, r.format, frame, (r.config.width, r.config.height), (at.0 as f32, at.1 as f32));
@@ -3512,16 +3544,18 @@ fn show_menu(r: &mut Running, el: &ActiveEventLoop, result: Option<launch::GameR
 /// if the game was left.
 /// The on-screen keyboard / IME while a text field has the focus.
 fn sync_ime(r: &mut Running) {
+    // (there it is another one: `entering`)
+    if wusel_input::entry::SYSTEM {
+        return;
+    }
     let wants = r.table.as_ref().is_some_and(|t| t.is_typing())
-        || home::over::pages(r).is_some_and(|h| h.is_typing())
+        || home::over::pages(r).is_some_and(|h| h.entry().is_some())
         || r.beside.as_ref().is_some_and(|b| b.play.is_typing())
-        || r.home.as_ref().is_some_and(|h| h.is_typing())
+        || r.home.as_ref().is_some_and(|h| h.entry().is_some())
         || r.scene.as_ref().is_some_and(|s| s.wants_text());
     if wants != r.ime {
         r.ime = wants;
         r.window.set_ime_allowed(wants);
-        #[cfg(target_os = "android")]
-        android::soft_keyboard(wants);
     }
 }
 

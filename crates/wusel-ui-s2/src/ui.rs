@@ -92,6 +92,11 @@ pub struct Ui {
     pub scrolls: bool,
     /// A finger is the pointer: it is over something only while it is down.
     pub touch: bool,
+    /// The system has a keyboard on the screen: fingers and a mouse write with that one.
+    pub system_keyboard: bool,
+    /// The window somebody writes in with it, and how often that has begun.
+    writes: Option<u32>,
+    turns: u32,
     /// Whether the places for buildings are shown. If this is set, the first game's panel has a
     /// button for them; there the original only knows a click with both mouse buttons.
     pub aid: Option<bool>,
@@ -137,6 +142,16 @@ pub struct Ui {
     jumped: Option<(u32, (i32, i32))>,
 }
 
+/// The field somebody writes in with the keyboard of the system.
+pub struct Writing {
+    /// Another one every time.
+    pub turn: u32,
+    pub text: String,
+    pub most: usize,
+    /// In the interface's pixels, with the button that takes the text.
+    pub at: Rect,
+}
+
 /// A window as it is on the screen.
 pub struct Shown {
     pub window: Window,
@@ -154,6 +169,9 @@ impl Ui {
             show_pointer: true,
             scrolls: false,
             touch: false,
+            system_keyboard: false,
+            writes: None,
+            turns: 0,
             aid: None,
             fingers: Vec::new(),
             question: None,
@@ -985,6 +1003,11 @@ impl Ui {
                         out.push(Action::Play(Click::Button));
                         self.run(game, window, item.act, out);
                     }
+                    Kind::Edit { .. } if self.system_keyboard => {
+                        out.push(Action::Play(Click::Button));
+                        self.turns += 1;
+                        self.writes = Some(window);
+                    }
                     Kind::Edit { text } if self.touch => {
                         out.push(Action::Play(Click::Button));
                         self.open_letters(game, text);
@@ -994,6 +1017,30 @@ impl Ui {
             }
         }
         true
+    }
+
+    /// The keyboard of the system is there for the topmost window.
+    pub fn is_writing(&self) -> bool {
+        self.writes.is_some() && self.windows.last().map(|w| w.id) == self.writes
+    }
+
+    /// Somebody put it away. The window stays, and what is in its field.
+    pub fn stop_writing(&mut self) {
+        self.writes = None;
+    }
+
+    pub fn writing(&self, game: &dyn Game) -> Option<Writing> {
+        let w = self.windows.last().filter(|_| self.is_writing())?;
+        let p = self.place(game, w);
+        let a = self.area(w, p.size);
+        let (field, text) = p.items.iter().find_map(|i| match &i.kind {
+            Kind::Edit { text } => Some((i.at, text.clone())),
+            _ => None,
+        })?;
+        let button = p.items.iter().find(|i| matches!(i.act, Act::All(_) | Act::Done)).map_or(field, |i| i.at);
+        let (top, bottom) = (field.y.min(button.y), (field.y + field.h).max(button.y + button.h));
+        let at = rect(a.x + field.x, a.y + top, field.w, bottom - top);
+        Some(Writing { turn: self.turns, text, most: NAME_LENGTH, at })
     }
 
     /// Letters on the screen for the field with this text.

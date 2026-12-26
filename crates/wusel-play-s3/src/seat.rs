@@ -16,6 +16,7 @@ use crate::shared::Shared;
 use crate::sounds::Listened;
 use wusel_drawings::pointers::Sign;
 use wusel_input::action::{Action as Do, Context};
+use wusel_input::entry::{self, Entry, Field};
 use wusel_input::hints::Hints;
 use wusel_input::mapper::{Act as Input, Phase};
 use wusel_s3::arena::{BuildingId, MovableId};
@@ -138,6 +139,8 @@ pub struct Place {
     pub outside: bool,
     pub hints: Hints,
     pub touch: bool,
+    /// The system has a keyboard on the screen.
+    pub system_keyboard: bool,
     /// Has a keyboard but no mouse.
     pub alone: bool,
     /// Their controller is gone.
@@ -244,6 +247,7 @@ impl Place {
             outside: false,
             hints: Hints::None,
             touch: false,
+            system_keyboard: entry::SYSTEM,
             alone: false,
             lost: false,
             waiting: index > 0,
@@ -474,6 +478,22 @@ impl Place {
         for c in text.chars() {
             self.feed(a, Event::Letter(c));
         }
+    }
+
+    /// What the keyboard of the system says besides letters. (Everything is written at the end here.)
+    pub fn entered(&mut self, a: Around, what: Entry) {
+        match what.act() {
+            Some(act) => self.act(a, act),
+            None if what == Entry::Closed => self.ui.stop_writing(),
+            None => {}
+        }
+    }
+
+    /// The field that the keyboard of the system is for.
+    pub fn entry(&self) -> Option<Field> {
+        let (turn, text, most, at) = self.ui.writing()?;
+        let at = [at.y, at.y + at.h].map(|y| self.area.y as f32 + (y * self.ui.scale() as i32) as f32);
+        Some(Field { id: (self.number as u64) << 40 | u64::from(turn), text: text.into(), most, at: Some(at), ..Field::default() })
     }
 
     /// Buttons walk through the pages.

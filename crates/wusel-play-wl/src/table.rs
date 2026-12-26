@@ -30,6 +30,7 @@ use wusel_gpu::{Camera, Gpu};
 use wusel_input::action::Context;
 use wusel_input::device::{KEYBOARD, MOUSE};
 use wusel_input::devices::Devices;
+use wusel_input::entry::Field;
 use wusel_input::feel::{self, Rect};
 use wusel_input::input::{self, Input};
 use wusel_input::key::Mods;
@@ -477,10 +478,14 @@ impl Table {
         self.input.devices.device_event(id, event);
     }
 
-    /// Text goes to a seat: the client's own keys have to wait, and a phone
-    /// shows its keyboard.
+    /// Text goes to a seat: the client's own keys have to wait.
     pub fn is_typing(&self) -> bool {
         self.places.iter().any(|p| p.contexts(&self.options).contains(&Context::Text))
+    }
+
+    /// The field that the keyboard of the system is for.
+    pub fn entry(&self) -> Option<Field> {
+        self.places.iter().find_map(|p| p.entry())
     }
 
     /// The table paints the pointers itself; the system's own is hidden.
@@ -712,6 +717,7 @@ impl Table {
                 }
             }
             input::Out::Text(text) => place.typed(&text),
+            input::Out::Entry(what) => place.entered(a, what),
             input::Out::Hints(hints) => place.hints = hints,
             input::Out::Heard(_) => {}
             input::Out::Seat(event) => {

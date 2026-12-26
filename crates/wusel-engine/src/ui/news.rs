@@ -779,6 +779,12 @@ impl Ui {
         }
     }
 
+    /// From where to where the line reaches down the screen that somebody writes; `None`: not here.
+    pub fn writing_at(&self) -> Option<[f32; 2]> {
+        let at = self.news.drawn.iter().find(|d| matches!(d.1, Press::Write))?.0;
+        self.news.typing.is_some().then_some([at[1], at[1] + at[3]])
+    }
+
     /// The line somebody writes, or where to click for it.
     fn draw_writing(&mut self, (device, queue): (&wgpu::Device, &wgpu::Queue), cache: &mut SpriteCache, batch: &mut Batch, white: &SpriteRef, [x, y, w, line]: [f32; 4]) {
         let mut at = [x, y, w, line];

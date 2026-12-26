@@ -565,15 +565,43 @@ pub fn install_update(name: &str) {
 
 static APP: std::sync::OnceLock<AndroidApp> = std::sync::OnceLock::new();
 
-/// Show or hide the on-screen keyboard (a text field has the focus). Not
-/// as an "implicit" request (what winit's `set_ime_allowed` asks for): IMEs
-/// often ignore those for a NativeActivity's view.
-pub fn soft_keyboard(show: bool) {
-    let Some(app) = APP.get() else { return };
-    if show {
-        app.show_soft_input(false);
-    } else {
-        app.hide_soft_input(false);
+/// The system's keyboard on the screen. A view of the app has it and the text of the field; the
+/// rules are in `wusel_input::entry`.
+pub mod keyboard {
+    use super::{answer, with_activity};
+    use jni::objects::JValue;
+    use wusel_input::entry::{Kind, Order, Said};
+
+    /// How things are, if anything has changed since the last time.
+    pub fn said() -> Option<Said> {
+        Said::read(&answer(jni::jni_str!("takeTyped"))?)
+    }
+
+    pub fn tell(order: &Order) {
+        let done = with_activity(|env, activity| {
+            match order {
+                Order::Show { turn, text, most, kind } => {
+                    let kind = match kind {
+                        Kind::Words => 0,
+                        Kind::Code => 1,
+                        Kind::Secret => 2,
+                    };
+                    let text = env.new_string(text)?;
+                    let how = [JValue::Object(&text), JValue::Int(*turn), JValue::Int(*most as i32), JValue::Int(kind)];
+                    env.call_method(activity, jni::jni_str!("showKeyboard"), jni::jni_sig!("(Ljava/lang/String;III)V"), &how)?;
+                }
+                Order::Correct { turn, text, seen } => {
+                    let text = env.new_string(text)?;
+                    let how = [JValue::Object(&text), JValue::Int(*turn), JValue::Int(*seen)];
+                    env.call_method(activity, jni::jni_str!("correctKeyboard"), jni::jni_sig!("(Ljava/lang/String;II)V"), &how)?;
+                }
+                Order::Hide => _ = env.call_method(activity, jni::jni_str!("hideKeyboard"), jni::jni_sig!("()V"), &[])?,
+            }
+            Ok(())
+        });
+        if done.is_none() {
+            log::warn!("the keyboard of the system did not hear {order:?}");
+        }
     }
 }
 
