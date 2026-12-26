@@ -104,6 +104,13 @@ fn planted(w: &World, whose: &Whose, i: usize) -> Option<wusel_looks::s3_for_s4:
     wusel_looks::s3_for_s4::plant(object, w.deco_stage[i], whose.get(w.owner[i])?)
 }
 
+/// The same for what grows and lies on a field. With the option `stones_in_fog` a stone that can be
+/// quarried is never darker than at the third step, wherever somebody has been.
+fn object_tint(v: u8, object: u16, stones: bool) -> Option<[u8; 4]> {
+    let stone = stones && v < 7 && wusel_game::nature::stone_size(object).is_some();
+    fog_tint(if stone { v.min(3) } else { v })
+}
+
 /// The landscape to draw; the fog value goes into gfx bits 3–5 of each
 /// cell.
 fn landscape_of(w: &World, fog: Option<&wusel_game::fog::Fog>) -> Landscape {
@@ -3243,6 +3250,8 @@ impl Scene {
                 })
             }));
             let mut objs = Vec::new();
+            let stones = crate::options::on("stones_in_fog");
+            let tint_at = |p: Pos, i: usize| object_tint(mil.fog_at(p), world.deco[i], stones);
             objects::deco_sprites(
                 &gpu.device,
                 &gpu.queue,
@@ -3255,7 +3264,7 @@ impl Scene {
                 cols,
                 tick,
                 &mut self.tree_falls,
-                |p, i| fog_tint(mil.fog_at(p)).is_none() || planted(world, &whose, i).is_some(),
+                |p, i| tint_at(p, i).is_none() || planted(world, &whose, i).is_some(),
                 &mut objs,
             );
             // the fields of who looks like a people of Settlers III
@@ -3279,7 +3288,7 @@ impl Scene {
                     at: p.at,
                     order: p.order,
                     fraction: 1.0,
-                    tint: fog_tint(mil.fog_at(cell))?,
+                    tint: tint_at(cell, world.idx(cell))?,
                 })
             }));
         }
@@ -3557,5 +3566,22 @@ mod walk_tests {
         let f: Vec<usize> = (0..14).map(|t| super::walk_frame(t, 13)).collect();
         assert_eq!(f, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2]);
         assert_eq!(super::walk_frame(5, 1), 0);
+    }
+}
+
+#[cfg(test)]
+mod fog_tests {
+    use super::*;
+
+    #[test]
+    fn stones_can_stay_in_sight() {
+        let names = wusel_formats::defines::MAP_OBJECT_TYPES;
+        let number = |name: &str| names.iter().find(|o| o.1.starts_with(name)).unwrap().0 as u16;
+        let (stone, tree) = (number("OBJECT_STONEMINE1_"), number("OBJECT_TREE"));
+        let all = |object, on| [0, 2, 4, 6, 7].map(|v| object_tint(v, object, on).map(|t| t[0]));
+        let usual = [0, 2, 4, 6, 7].map(|v| fog_tint(v).map(|t| t[0]));
+        assert_eq!([all(stone, false), all(tree, true), all(tree, false)], [usual; 3]);
+        let third = fog_tint(3).map(|t| t[0]);
+        assert_eq!(all(stone, true), [usual[0], usual[1], third, third, None], "nothing where nobody has been");
     }
 }

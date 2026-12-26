@@ -264,6 +264,7 @@ pub const OPTIONS: &[Opt] = &[
         [0, 3, 4],
     ),
     local("soft_fog", C::Display, &[S2], Kind::Switch, [0, 0, 1]),
+    local("stones_in_fog", C::Display, &[S4], Kind::Switch, [0, 0, 0]),
     local("free_zoom", C::Display, ALL, Kind::Switch, [0, 1, 1]),
     // (those of the other games know nothing else)
     local("zoom_to_pointer", C::Display, &[S4], Kind::Switch, [0, 1, 1]),

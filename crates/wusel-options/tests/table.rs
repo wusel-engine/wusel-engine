@@ -159,6 +159,7 @@ fn shared_or_personal() {
         "hd_memory",
         "graphics_packs",
         "soft_fog",
+        "stones_in_fog",
         "match_settings",
         "chains_button",
         "help_button",
