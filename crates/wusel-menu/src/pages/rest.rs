@@ -33,10 +33,6 @@ pub(super) const MANNERS: [(&str, &str); 3] = [("manner-old", "vanilla"), (OWN_M
 /// The one of these that needs a game whose menu one can have.
 pub(super) const OWN_MENU: &str = "manner-game";
 
-/// What stays for those who want the old games back: it belongs to the machine. (Without the
-/// buttons nobody can play on a phone.) The menu itself stays, too, where no game has its own.
-const KEPT: [&str; 4] = ["touch_buttons", "resizable_window", "fullscreen_key", "menu"];
-
 /// More curves than this at once are a tangle.
 const CURVES: usize = 12;
 
@@ -246,37 +242,20 @@ impl Menu {
         let Some(at) = self.manner().filter(|_| self.at.manner.is_some()) else { return };
         let Some(n) = self.world.presets.iter().position(|p| p.id == MANNERS[at].1) else { return };
         let base = self.world.presets[n].base;
-        let n = if at > 0 {
-            n
-        } else {
-            let kept = &KEPT[..KEPT.len() - usize::from(!self.world.originals.is_empty())];
-            let kept: Vec<(String, i32)> =
-                self.world.options.iter().filter(|o| kept.contains(&&*o.key)).map(|o| (o.key.clone(), self.option_value(o))).collect();
-            let n = self.copy_preset(n, &self.t(MANNERS[at].0));
-            for (key, v) in kept {
-                if let Some(o) = self.world.options.iter().find(|o| o.key == key) {
-                    self.world.presets[n].set(o, v);
-                }
-            }
-            // few entries are easier for a beginner. (The option is not among the others yet: it says
-            // nothing before there is a menu of one game. The preset keeps it all the same.)
-            let few = ("menus_tidy", 1);
-            match self.world.options.iter().find(|o| o.key == few.0) {
-                Some(o) => self.world.presets[n].set(o, few.1),
-                None => {
-                    let all = self.world.presets[n].unknown.entry("values").or_insert_with(|| serde_json::json!({}));
-                    if let Some(all) = all.as_object_mut() {
-                        all.insert(few.0.into(), true.into());
-                    }
-                }
-            }
-            // (nobody can use what is not saved yet)
-            self.save_preset(n);
-            n
-        };
+        // (of the menu Vanilla has its own opinion, but here no game has one)
+        let menu = self.world.options.iter().find(|o| o.key == "menu" && self.world.originals.is_empty()).map(|o| self.option_value(o));
         self.use_preset(n);
         self.world.campaign_preset = base;
         self.out(Out::CampaignPreset(base));
+        if at == 0 {
+            // few entries are easier for a beginner. (The option is not among the others yet: it says
+            // nothing before there is a menu of one game.)
+            let few = ("menus_tidy", 1);
+            for (key, value) in menu.map(|v| ("menu", v)).into_iter().chain([few]) {
+                self.world.options.iter_mut().filter(|o| o.key == key).for_each(|o| o.value = value);
+                self.out(Out::Set { key: key.into(), value });
+            }
+        }
     }
 
     pub(crate) fn loading(&self) -> Page {
