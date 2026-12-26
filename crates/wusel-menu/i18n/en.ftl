@@ -744,7 +744,9 @@ page-minds-own = Make your own
 page-cheats = cheats
 page-cheats-so = It cheats:
 page-cheats-not = It does not cheat.
-page-cheats-but = It does not cheat, but:
+page-bonus = bonus
+page-bonus-so = Bonus:
+page-bonus-help = A bonus is no cheating: this computer player has it from the start, and gets nothing more in the match.
 page-cheat-help = Lets this computer player do what people cannot.
 page-cheat-sight = knows the whole map
 page-cheat-mines = its mines never run dry
@@ -766,7 +768,8 @@ page-handicap-settlers = Settlers per house
 page-handicap-settlers-help = How many more, or fewer, settlers come out of a new house.
 page-all-handicap-pick-help = For all computer players at once. Hardcore: their soldiers are 10 % stronger and have 20 % more health, and 30 % more settlers live in a house.
 page-cheat-start = starts with more
-page-cheat-start-what = At the start it has { $goods } goods, { $people } people and { $soldiers } soldiers more than you.
+page-cheat-start-with = starts with { $goods } goods, { $people } people and { $soldiers } soldiers more
+page-cheat-start-with-people = starts with { $goods } goods and { $people } people more
 
 # People at one screen
 

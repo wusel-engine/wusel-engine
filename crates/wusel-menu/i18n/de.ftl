@@ -743,7 +743,9 @@ page-minds-own = Selbst einen bauen
 page-cheats = schummelt
 page-cheats-so = Er schummelt:
 page-cheats-not = Er schummelt nicht.
-page-cheats-but = Er schummelt nicht, aber:
+page-bonus = Bonus
+page-bonus-so = Bonus:
+page-bonus-help = Ein Bonus ist kein Schummeln: Dieser Computerspieler hat ihn von Anfang an und bekommt in der Partie nichts dazu.
 page-cheat-help = Erlaubt diesem Computerspieler, was Menschen nicht können.
 page-cheat-sight = kennt die ganze Karte
 page-cheat-mines = seine Minen werden nie leer
@@ -765,7 +767,8 @@ page-handicap-settlers = Siedler je Wohnhaus
 page-handicap-settlers-help = So viel mehr oder weniger Siedler kommen aus einem neuen Wohnhaus.
 page-all-handicap-pick-help = Für alle Computerspieler auf einmal. Hardcore: Ihre Soldaten sind 10 % stärker und haben 20 % mehr Gesundheit, und in einem Haus wohnen 30 % mehr Siedler.
 page-cheat-start = beginnt mit mehr
-page-cheat-start-what = Zu Beginn hat er { $goods } Waren, { $people } Siedler und { $soldiers } Soldaten mehr als du.
+page-cheat-start-with = beginnt mit { $goods } Waren, { $people } Siedlern und { $soldiers } Soldaten mehr
+page-cheat-start-with-people = beginnt mit { $goods } Waren und { $people } Siedlern mehr
 
 # People at one screen
 

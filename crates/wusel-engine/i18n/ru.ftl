@@ -969,6 +969,7 @@ ai-level-hard = сложный
 ai-level-very-hard = очень сложный
 ai-level-classic = как раньше
 ai-cheats = жульничает
+ai-bonus = бонус
 tribe-romans = Римляне
 tribe-vikings = Викинги
 tribe-mayans = Майя

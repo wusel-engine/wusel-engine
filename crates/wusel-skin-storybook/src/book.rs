@@ -571,11 +571,12 @@ impl<'a> Maker<'a> {
                 }
                 Body::Pick(k) => {
                     // which parts there are can be seen without a name
-                    let plain = Pick { name: if tiny && k.tabs { "".into() } else { k.name.clone() }, ..k.clone() };
-                    let k = &plain;
+                    let k = &Pick { name: if tiny && k.tabs { "".into() } else { k.name.clone() }, ..k.clone() };
                     let rank = if k.tabs { 0 } else { 3 };
                     let here = p.slot == "difficulty" && story_right && !one_leaf;
-                    let (above, h) = pick_h(k, s.inner(if one_leaf { s.w } else if here { wr } else { wl }), self.room);
+                    let room = s.inner(if one_leaf { s.w } else if here { wr } else { wl });
+                    let k = &pick_says(k.clone(), room);
+                    let (above, h) = pick_h(k, room, self.room);
                     let to = if here { &mut right } else { &mut left };
                     to.push(piece(if here || one_leaf { pick(k, above) } else { on_slip(pick(k, above)) }, h, 0.0, rank));
                 }
@@ -897,7 +898,7 @@ pub fn sheet(page: &Page, room: &Room) -> Node {
             Body::Own(f) => lists.push(f(&Room { w: part, h: share, ..*room }).height(Len::Units(share))),
             Body::Items(l) => rest.push(m.small(l, part - 20.0).0),
             Body::Party(x) => rest.push(crate::party::area(x, part - 20.0, 84.0)),
-            Body::Pick(k) => rest.push(pick(k, false)),
+            Body::Pick(k) => rest.push(pick(&Pick { notes: Vec::new(), ..k.clone() }, false)),
             Body::Search { .. } => rest.extend(search(&p.body)),
             Body::Options(o) => rest.push(column(o.iter().map(skin::entry).collect()).gap(6.0)),
             Body::Story { title, text, pic } => {

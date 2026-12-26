@@ -844,7 +844,7 @@ impl Menu {
     }
 
     /// "Anna (hard, cheats)": whoever cheats is marked, also where only the
-    /// host has that computer player.
+    /// host has that computer player; whoever does not, but has a bonus, is "Anna (hard, bonus)".
     pub(crate) fn computer_name(&self, c: &Computer) -> String {
         self.computer_with(c, Temper::Usual, "")
     }
@@ -853,9 +853,7 @@ impl Menu {
     /// "Anna (hard+, cheats)".
     pub(crate) fn computer_with(&self, c: &Computer, temper: Temper, mark: &str) -> String {
         let (name, mut more) = self.computer_words(c, temper, mark);
-        if cheats(c) {
-            more.push(self.t("cheats"));
-        }
+        more.extend(self.cheat_words(c.cheats.iter().copied()).into_iter().find(|w| !w.is_empty()));
         if more.is_empty() { name } else { format!("{name} ({})", more.join(", ")) }
     }
 
@@ -883,11 +881,6 @@ impl Menu {
         let level = if mark.is_empty() { level } else { Some(format!("{}{mark}", level.unwrap_or_default())) };
         let more = level.into_iter().chain((temper != Temper::Usual).then(|| self.t(&format!("temper-{}", temper.name()))));
         (name, more.collect())
-    }
-
-    /// One line per cheat, in plain words; empty if there are none.
-    pub(crate) fn cheat_lines(&self, cheats: &[ai::Cheat]) -> Vec<String> {
-        cheats.iter().map(|c| self.t(&format!("cheat-{}", c.name()))).collect()
     }
 
     pub(crate) fn level_name(&self, level: &str) -> String {
@@ -956,8 +949,8 @@ impl Menu {
             Cell::Name(who.into())
         } else {
             let mut cell = cell(format!("who:{n}"), who, "who-help");
-            if let (Cell::Press { help, .. }, Some(c)) = (&mut cell, p.computer.as_ref().filter(|c| names.is_empty() && cheats(c))) {
-                *help = format!("{} {}. {help}", self.t("cheats-so"), self.cheat_lines(&c.cheats).join(", ")).into();
+            if let (Cell::Press { help, .. }, Some(c)) = (&mut cell, p.computer.as_ref().filter(|c| names.is_empty() && !c.cheats.is_empty())) {
+                *help = format!("{}. {help}", self.cheat_line(c)).into();
             }
             cell
         };

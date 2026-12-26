@@ -464,8 +464,8 @@ impl Menu {
             let always = about.cheats_at(c.level);
             let choice = |x: &&Cheat| !always.contains(x);
             let switch = |x: &Cheat| {
-                let (id, name) = (self.id(&format!("cheat:{}", x.name())), self.t(&format!("cheat-{}", x.name())));
-                Entry::new(id, &name, &self.t("cheat-help"), Value::Switch(c.cheats.contains(x)))
+                let (name, help) = self.cheat_switch(*x);
+                Entry::new(self.id(&format!("cheat:{}", x.name())), &name, &help, Value::Switch(c.cheats.contains(x)))
             };
             let entries: Vec<Entry> = about.choices.iter().filter(choice).map(switch).collect();
             if !entries.is_empty() {
@@ -499,6 +499,12 @@ impl Menu {
         Temper::ALL.iter().map(|t| self.t(&format!("temper-{}", t.name()))).collect()
     }
 
+    /// Name and help of the switch that lets a computer player do this.
+    pub(crate) fn cheat_switch(&self, x: Cheat) -> (String, String) {
+        let name = self.t(&format!("cheat-{}", x.name()));
+        if x.is_bonus() { (format!("{} {name}", self.t("bonus-so")), self.t("bonus-help")) } else { (name, self.t("cheat-help")) }
+    }
+
     pub(crate) fn ai_text(&self, a: &ai::About) -> String {
         self.known(&format!("ai-{}-text", a.id), &[]).unwrap_or_else(|| a.text.clone())
     }
@@ -518,11 +524,7 @@ impl Menu {
         if known.as_ref().is_some_and(|a| !a.has_tempers()) {
             text.push(self.t("temper-own"));
         }
-        text.push(self.cheat_text(&c.cheats));
-        if let Some(h) = c.head() {
-            let more = [("goods", h.goods), ("people", h.people), ("soldiers", h.soldiers)].map(|(k, n)| (k, n.to_string()));
-            text.push(plain(&self.tw("cheat-start-what", &more.each_ref().map(|(k, n)| (*k, n.as_str())))));
-        }
+        text.push(self.cheat_text(&c.cheats, c.head()));
         text.push(self.handicap_text(handicap));
         text.retain(|t| !t.is_empty());
         Body::Story { title: self.computer_name(c).into(), text: text.join("\n\n").into(), pic: None }

@@ -371,11 +371,27 @@ pub fn pick(k: &Pick, above: bool) -> Node {
     let mut control = if k.tabs { tabs(k.id, &names, k.at) } else { options(&names, k.at).id(k.id) };
     control.key = k.key;
     let mut kids = Vec::new();
-    if !k.name.is_empty() {
-        kids.push(label(&k.name));
+    let name = || label(&k.name);
+    match k.notes.get(k.at).filter(|n| !n.is_empty()) {
+        _ if k.name.is_empty() => {}
+        // (behind the name; [`pick_says`] knows whether there is room)
+        Some(more) if above => kids.push(row(vec![name().wide(), note(more)]).gap(12.0).wide()),
+        Some(more) => kids.push(row(vec![name(), note(more)]).gap(12.0)),
+        None => kids.push(name()),
     }
     kids.push(control.wide());
     Node { holds: true, ..if above { column(kids) } else { turning(kids) } }.plate(Plate::Quiet).gap(8.0).help(&k.help)
+}
+
+/// What the longest note about one of a pick needs behind its name.
+fn pick_notes_w(k: &Pick) -> f32 {
+    k.notes.iter().filter(|n| !n.is_empty()).map(|n| wide(n, 25.0) * 1.02 + 12.0).fold(0.0, f32::max)
+}
+
+/// The same pick, without what there is to say about each if that has no room in this width.
+pub fn pick_says(k: Pick, w: f32) -> Pick {
+    let fits = wide(&k.name, 28.0) * 1.02 + pick_notes_w(&k) + 28.0 <= w;
+    if fits { k } else { Pick { notes: Vec::new(), ..k } }
 }
 
 /// What the control of a pick needs at least, and with its name beside it.
@@ -392,7 +408,7 @@ pub fn pick_w(k: &Pick, room: &Room) -> (f32, f32) {
 
 /// Whether the name of a pick goes above it in this width, and how high it is.
 pub fn pick_h(k: &Pick, w: f32, room: &Room) -> (bool, f32) {
-    let above = pick_w(k, room).1 > w;
+    let above = pick_w(k, room).1 + pick_notes_w(k) > w;
     (above, room.finger.max(64.0) + 12.0 + if above { 46.0 } else { 0.0 })
 }
 
