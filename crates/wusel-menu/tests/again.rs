@@ -559,57 +559,64 @@ fn every_place_has_a_computer_player() {
     assert_eq!(setup(&d).players().len(), 1);
 }
 
-/// On a random map each team has every tribe, whatever people choose, until somebody wants it
-/// otherwise.
+/// Chance decides about the tribes, for both sides alike, until somebody wants it otherwise.
 #[test]
-fn every_tribe_on_a_random_map() {
-    let with_options = |mut w: World| {
+fn tribes_are_mirrored() {
+    let with_option = |mut w: World| {
         let like = w.options.iter().find(|o| o.key == "start_secret").unwrap().clone();
-        let ways = ["free", "team", "all", "each"].map(|n| Named::is(n, n)).to_vec();
-        w.options.push(Opt { key: "same_tribes".into(), kind: OptKind::Choice(ways), presets: Some([0; 3]), ..like.clone() });
-        w.options.push(Opt { key: "random_tribes".into(), kind: OptKind::Switch, presets: Some([0, 0, 1]), rule: false, lobby: false, ..like });
+        let ways = ["free", "team", "all", "each", "mirrored"].map(|n| Named::is(n, n)).to_vec();
+        w.options.push(Opt { key: "same_tribes".into(), kind: OptKind::Choice(ways), presets: Some([0, 0, 4]), ..like });
         w
     };
     let how = |d: &Desk| setup(d).options.iter().find(|o| o.0 == "same_tribes").unwrap().1;
     let tribes = |d: &Desk| setup(d).places.iter().map(|p| p.tribe.map(|t| t.number)).collect::<Vec<_>>();
-    let sides = |d: &Desk| tribes(d).chunks(4).all(|t| [0, 1, 2, 4].iter().filter(|n| !t.contains(&Some(**n))).count() <= t.iter().filter(|t| t.is_none()).count());
-    let mut d = desk(World { preset: 2, ..with_options(fresh()) });
+    // (the first line of the list is chance)
+    let choose = |d: &mut Desk, place: u8, line: usize| {
+        d.say(&format!("tribe:{place}"), What::Press);
+        d.menu.event(&mut d.ui, &Event { seat: 0, page: "choose".into(), id: format!("choice:{line}").as_str().into(), index: 0, what: What::Press });
+        d.wait(0.2);
+    };
+    let mut d = desk(World { preset: 2, ..with_option(fresh()) });
     d.show("generator");
     d.say("map-key", What::Press);
     d.say("take", What::Press);
-    assert_eq!((setup(&d).places.len(), how(&d)), (8, 3));
-    assert_eq!(setup(&d).places.iter().map(|p| p.team).collect::<Vec<_>>(), [1, 1, 1, 1, 2, 2, 2, 2]);
-    assert!(sides(&d), "{:?}", tribes(&d));
+    assert_eq!((setup(&d).places.len(), how(&d)), (8, 4));
+    // one side begins at 1, 2, 5 and 6: opposite 1 is 3, opposite 2 is 4
+    assert_eq!(setup(&d).places.iter().map(|p| p.team).collect::<Vec<_>>(), [1, 1, 2, 2, 1, 1, 2, 2]);
     assert!(!setup(&d).called.changed, "it comes from the preset");
-    // (the first line of the list is chance)
-    for n in [1, 3, 2, 4] {
-        d.say("tribe:1", What::Press);
-        d.menu.event(&mut d.ui, &Event { seat: 0, page: "choose".into(), id: format!("choice:{n}").as_str().into(), index: 0, what: What::Press });
-        d.wait(0.2);
+    choose(&mut d, 1, 0);
+    assert_eq!(tribes(&d), [None; 8]);
+    for line in [1, 3, 2] {
+        choose(&mut d, 1, line);
         let t = tribes(&d);
-        assert!(sides(&d) && t[0].is_some() && t[..4] == t[4..], "{t:?}");
+        assert!(t[0].is_some() && t[2] == t[0] && t.iter().flatten().count() == 2, "{t:?}");
     }
-    let before = tribes(&d);
+    // what somebody chooses for a computer player counts opposite, too, but never for people
+    let own = tribes(&d)[0];
+    choose(&mut d, 4, 1);
+    choose(&mut d, 3, 1);
+    let t = tribes(&d);
+    assert!(t[0] == own && t[2].is_some() && t[2] != own && t[3] == t[1] && t[1].is_some(), "{t:?}");
+    d.say("opt:start_secret", What::Switch(true));
+    assert_eq!(tribes(&d), t, "it stays like that");
     let again = |d: &Desk| {
-        let mut d = desk(with_options(later(d)));
+        let mut d = desk(with_option(later(d)));
         d.show("free");
         d
     };
     let mut d = again(&d);
-    assert_eq!((how(&d), tribes(&d)), (3, before));
-    // everybody chooses: that stays
+    assert_eq!((how(&d), tribes(&d)), (4, t));
+    choose(&mut d, 1, 0);
+    assert_eq!((tribes(&d)[0], tribes(&d)[2]), (None, None));
+    // everybody chooses: nobody follows, and that stays
+    choose(&mut d, 1, 2);
     d.say("opt:same_tribes", What::Choose(0));
+    assert!(tribes(&d)[0].is_some() && tribes(&d)[2].is_none(), "{:?}", tribes(&d));
     let mut d = again(&d);
     assert_eq!(how(&d), 0);
     d.say("rules-preset", What::Press);
     d.say("preset:recommended", What::Press);
-    assert_eq!(how(&d), 3);
-    // on another map nothing of it is left
-    let path = d.menu.world.maps.iter().find(|m| m.game == GameId::S4 && m.players >= 3 && m.needs.is_none() && !m.coop).and_then(|m| m.path()).unwrap().to_path_buf();
-    d.show("maps");
-    d.say(&format!("map:{}", path.display()), What::Press);
-    d.say("take", What::Press);
-    assert_eq!((how(&d), tribes(&d)[1..].iter().flatten().count()), (0, 0), "{:?}", tribes(&d));
+    assert_eq!((how(&d), tribes(&d)[2]), (4, tribes(&d)[0]));
 }
 
 /// The random maps of the originals have no file and stand in no list.

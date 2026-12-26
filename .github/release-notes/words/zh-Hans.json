@@ -489,6 +489,6 @@
  "The town behind a game's own menu shows only the peoples of that game": "游戏自带菜单的背景中现在只会出现该游戏自己的部族。",
  "A new match has a computer player on every place, and one choice near the top says how strong they are. In a room for others the places stay open, and one press fills them.": "新对局的每个位置都有一名电脑玩家，页面上方的一个选项决定他们的实力。在供他人加入的房间里位置保持开放，按一下即可填满。",
  "The page of random maps for The Settlers III and IV begins with a large mirrored map: two teams of four, west against east, with 90 % land and many resources. The former settings are the template \"Balanced\".": "《工人物语 III》和《工人物语 IV》的随机地图页面以一张大型镜像地图开始：两队各四人，东西对抗，90% 陆地，资源丰富。以前的设置是模板“均衡”。",
- "Each team can have every tribe: you choose yours, and the computer players of your team take the others. Matches in teams on random maps propose it.": "每队都可以拥有全部部族：你选择自己的部族，队中的电脑玩家使用其余部族。在随机地图上的组队对局会建议这样做。",
+ "In a new match chance decides about the tribes, for both sides alike: whoever begins opposite you plays the tribe you choose. Each team can also have every tribe (options of a match, “Choice of tribes”).": "新对局中部族随机决定，双方相同：与你相对的玩家使用你选择的部族。每队也可以拥有全部部族（对局设置“部族选择”）。",
  "Settlers IV: normal and hard computer players begin with more goods and a few soldiers, as the game's own start script has it.": "《工人物语 IV》：普通和困难的电脑玩家以更多货物和几名士兵开局，与游戏自带的开局脚本一致。"
 }

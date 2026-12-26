@@ -126,6 +126,9 @@ pub struct Place {
     /// Of the computer player here.
     #[serde(default)]
     pub temper: Temper,
+    /// The computer player here has its tribe from the option [`crate::same_tribes`]; nobody chose it.
+    #[serde(default)]
+    pub given: bool,
 }
 
 /// A machine that takes part. The host is number 0.
@@ -679,6 +682,7 @@ impl Setup {
                 at: None,
                 guise: None,
                 temper: Temper::Usual,
+                given: false,
             });
             // (whoever was adopted elsewhere is at home here)
             let moves = |t: Tribe| !self.playable().contains(&t.game) || t.is_adopted() && t.home().game == self.rules();
@@ -782,7 +786,7 @@ impl Setup {
         self.places.truncate(count);
         while self.places.len() < count {
             let color = self.free_color(self.places.len());
-            self.places.push(Place { tribe: None, fixed: false, team: 0, color, computer: None, closed: false, at: None, guise: None, temper: Temper::Usual });
+            self.places.push(Place { tribe: None, fixed: false, team: 0, color, computer: None, closed: false, at: None, guise: None, temper: Temper::Usual, given: false });
         }
         for p in self.people.iter_mut().filter(|p| p.place.is_some_and(|at| usize::from(at) > count)) {
             (p.place, p.ready) = (None, false);
@@ -913,6 +917,7 @@ impl Setup {
                     Some(show) => show.from.is_some() && self.keeper(n) != Keeper::Lost,
                 };
                 let choosing = self.starts.now.is_some();
+                let from = self.person(machine, local).and_then(|p| p.place);
                 if !self.campaign
                     && place.is_none_or(open)
                     && let Some(p) = self.person_mut(machine, local)
@@ -922,6 +927,7 @@ impl Setup {
                 {
                     p.place = place;
                     p.ready = false;
+                    self.carry_tribe(from, place);
                 }
             }
             Wish::Ready { local, on } => {
@@ -935,7 +941,7 @@ impl Setup {
                     && !p.fixed
                     && tribe.is_none_or(|t| offered.contains(&t))
                 {
-                    (p.tribe, p.guise) = (tribe, None);
+                    (p.tribe, p.guise, p.given) = (tribe, None, false);
                 }
             }
             Wish::Guise { local, tribe, guise } => {
@@ -945,7 +951,7 @@ impl Setup {
                     false => tribe.is_none_or(|t| offered.contains(&t)),
                 };
                 if let Some(p) = self.own_place(machine, local).filter(|p| can(p)) {
-                    (p.tribe, p.guise) = (tribe, guise);
+                    (p.tribe, p.guise, p.given) = (tribe, guise, false);
                     self.check_guises();
                     // (one that does not go with the tribe changes nothing at all)
                     if self.own_place(machine, local).is_some_and(|p| p.guise != guise) {
@@ -1273,7 +1279,7 @@ impl Setup {
         let fits = tribe.is_none_or(|t| self.tribes(player).contains(&t));
         match self.place_mut(player) {
             Some(p) if fits && !p.fixed && p.computer.is_some() => {
-                (p.tribe, p.guise) = (tribe, None);
+                (p.tribe, p.guise, p.given) = (tribe, None, false);
                 true
             }
             _ => false,

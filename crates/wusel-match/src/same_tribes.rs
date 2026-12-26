@@ -3,7 +3,8 @@
 //! The option "Choice of tribes": the players of a team, or all of them, play the same one. It is
 //! the one that somebody of them has chosen last; what nobody has chosen is drawn for all of them.
 //! Or the other way round: each team has every tribe of the game, as far as its places go. People
-//! play what they have chosen, and the computer players of their team take the others.
+//! play what they have chosen, and the computer players of their team take the others. Or chance
+//! decides, and whoever begins opposite has the same tribe: computer players go by the people.
 
 use std::collections::BTreeMap;
 
@@ -11,13 +12,23 @@ use crate::setup::{DARK_TRIBE, Setup, Tribe};
 
 /// The value of the option with which each team has every tribe.
 pub const EACH: i32 = 3;
+/// The value with which chance decides, for all sides alike.
+pub const MIRRORED: i32 = 4;
 
 impl Setup {
+    /// The option; everybody chooses in a campaign, and the settlements of a replay from which
+    /// people play on are as they are.
+    fn how_tribes(&self) -> i32 {
+        if self.campaign || self.show.is_some() { 0 } else { wusel_options::value_in(&self.options, "same_tribes") }
+    }
+
     /// Those who play the same tribe as each other, by the option; nothing without it.
     fn alike(&self) -> Vec<Vec<u8>> {
-        let how = wusel_options::value_in(&self.options, "same_tribes");
-        // (the settlements of a replay from which people play on are as they are)
-        if !(1..EACH).contains(&how) || self.campaign || self.show.is_some() {
+        let how = self.how_tribes();
+        if how == MIRRORED {
+            return self.opposite();
+        }
+        if !(1..EACH).contains(&how) {
             return Vec::new();
         }
         let teams = self.teams();
@@ -28,6 +39,23 @@ impl Setup {
         groups.into_values().filter(|g| g.len() > 1).collect()
     }
 
+    /// Who begin opposite each other: the first of each team, the second of each and so on. With
+    /// everybody alone that is only so for two.
+    fn opposite(&self) -> Vec<Vec<u8>> {
+        let mut sides: BTreeMap<u8, Vec<u8>> = BTreeMap::new();
+        for (n, team) in (1..).zip(self.teams()) {
+            sides.entry(team).or_default().push(n);
+        }
+        let there = self.players();
+        let turn = |i: usize| sides.values().filter_map(|s| s.get(i).copied()).filter(|n| there.contains(n)).collect();
+        let turns: Vec<Vec<u8>> = (0..self.places.len()).map(turn).collect();
+        let alone = turns.iter().skip(1).all(Vec::is_empty);
+        if alone && there.len() != 2 {
+            return Vec::new();
+        }
+        turns.into_iter().filter(|t| t.len() > 1).collect()
+    }
+
     fn alike_with(&self, player: u8) -> Vec<u8> {
         self.alike().into_iter().find(|g| g.contains(&player)).unwrap_or_default()
     }
@@ -36,7 +64,9 @@ impl Setup {
     fn takes(&mut self, player: u8, tribe: Option<Tribe>) -> bool {
         let Some(p) = self.place(player).filter(|p| !p.fixed) else { return false };
         if p.computer.is_some() {
-            return self.give_tribe(player, tribe);
+            let took = self.give_tribe(player, tribe);
+            self.place_mut(player).into_iter().for_each(|p| p.given |= took && tribe.is_some());
+            return took;
         }
         if tribe.is_some_and(|t| !self.offered().contains(&t)) {
             return false;
@@ -50,6 +80,10 @@ impl Setup {
     /// Everybody who has to play the same tribe as others does. It is that of `chooser`, who has
     /// just taken one, or that of the first who has any.
     pub fn share_tribes(&mut self, chooser: Option<u8>) {
+        if self.how_tribes() == MIRRORED {
+            return self.mirror_tribes(chooser);
+        }
+        self.forget_given();
         self.spread_tribes(chooser);
         for group in self.alike() {
             let first = || group.iter().copied().find(|n| self.place(*n).is_some_and(|p| p.tribe.is_some()));
@@ -66,6 +100,52 @@ impl Setup {
             }
         }
         self.check_guises();
+    }
+
+    /// What computer players had from the option is left to chance again, where it gives nothing.
+    fn forget_given(&mut self) {
+        let keeps = (1..=EACH).contains(&self.how_tribes()) || self.campaign || self.show.is_some();
+        for p in self.places.iter_mut().filter(|p| p.given && !keeps) {
+            (p.tribe, p.guise, p.given) = (None, None, false);
+        }
+    }
+
+    /// Computer players get the tribe of whoever is opposite, first of all that of `chooser`, who
+    /// has just taken one, then of people. People have what they choose, or what chance brings.
+    fn mirror_tribes(&mut self, chooser: Option<u8>) {
+        self.forget_given();
+        for group in self.opposite() {
+            let has = |n: &u8| self.tribe_of(*n).is_some();
+            let first = || group.iter().copied().find(|n| has(n) && self.has_people(*n));
+            let chose = chooser.filter(|c| group.contains(c));
+            let Some(from) = chose.or_else(first).or_else(|| group.iter().copied().find(has)) else { continue };
+            let Some((tribe, guise)) = self.place(from).map(|p| (p.tribe, p.guise)) else { continue };
+            for &n in group.iter().filter(|n| **n != from) {
+                // (somebody chose this one for the computer player there)
+                let own = chose.is_none() && self.tribe_of(n).is_some();
+                if !own
+                    && !self.has_people(n)
+                    && self.takes(n, tribe)
+                    && let Some(p) = self.place_mut(n)
+                {
+                    p.guise = guise;
+                }
+            }
+        }
+        self.check_guises();
+    }
+
+    /// Somebody went from one place to another: the tribe they have chosen goes along, where it is
+    /// not that of the others there.
+    pub(crate) fn carry_tribe(&mut self, from: Option<u8>, to: Option<u8>) {
+        let (Some(from), Some(to)) = (from, to) else { return };
+        let own = |s: &Setup, n: u8, people: usize| s.at(n).count() == people && s.place(n).is_some_and(|p| !p.fixed);
+        let alone = own(self, from, 0) && own(self, to, 1) && self.show.is_none() && !(1..=EACH).contains(&self.how_tribes());
+        let Some(p) = self.place_mut(from).filter(|p| alone && p.tribe.is_some()) else { return };
+        let (tribe, guise) = (p.tribe.take(), p.guise.take());
+        if let Some(p) = self.place_mut(to) {
+            (p.tribe, p.guise, p.given) = (tribe, guise, false);
+        }
     }
 
     /// Before a tribe is drawn for `player`: somebody he has to be like has one already.
@@ -91,7 +171,7 @@ impl Setup {
     /// The places of each team that has several, open ones, too: whoever comes finds a tribe that
     /// is missing. Nothing without the option.
     fn varied(&self) -> Vec<Vec<u8>> {
-        if wusel_options::value_in(&self.options, "same_tribes") != EACH || self.campaign || self.show.is_some() {
+        if self.how_tribes() != EACH {
             return Vec::new();
         }
         let mut groups: BTreeMap<u8, Vec<u8>> = BTreeMap::new();
@@ -341,6 +421,56 @@ mod tests {
         s.places.iter_mut().for_each(|p| (p.team, p.tribe) = (0, None));
         s.share_tribes(None);
         assert_eq!(tribes(&s), [None; 8]);
+    }
+
+    #[test]
+    fn both_sides_are_alike() {
+        let mut s = sides();
+        s.set_options(vec![("same_tribes".into(), MIRRORED)]);
+        s.share_tribes(None);
+        assert_eq!(tribes(&s), [None; 8], "nobody has chosen, and what another choice gave is gone");
+        let mut all = std::collections::BTreeSet::new();
+        for seed in 0..40 {
+            let mut s = s.clone();
+            s.draw_tribes(&s.tribes(1), seed);
+            let t = tribes(&s);
+            assert!(t[..4] == t[4..] && t.iter().all(|t| t.is_some()), "{t:?}");
+            all.insert(t);
+        }
+        assert!(all.len() > 20, "each place has its own chance");
+        // opposite somebody who has chosen is the same tribe, and all others are left to chance
+        assert!(s.apply(0, Wish::Tribe { local: 0, tribe: Some(S4(2)) }));
+        assert_eq!(tribes(&s), [Some(2), None, None, None, Some(2), None, None, None]);
+        // it goes along to another place, and nothing is left of it at the last one
+        s.set_computer(3, None);
+        assert!(s.apply(0, Wish::Sit { local: 0, place: Some(3) }));
+        assert!(s.set_computer(1, Some(Computer::new(ai::S4_OWN, 2))));
+        s.share_tribes(None);
+        assert_eq!(tribes(&s), [None, None, Some(2), None, None, None, Some(2), None]);
+        // somebody who comes over there chooses for themselves
+        s.set_computer(7, None);
+        s.add_machine(1, "Guest");
+        assert!(s.apply(1, Wish::Join { local: 0, name: "B".into(), device: Device::Mouse }));
+        assert_eq!(s.person(1, 0).unwrap().place, Some(7));
+        assert!(s.apply(1, Wish::Tribe { local: 0, tribe: Some(S4(4)) }) && s.apply(0, Wish::Tribe { local: 0, tribe: Some(S4(1)) }));
+        assert_eq!(tribes(&s)[2], Some(1));
+        assert_eq!(tribes(&s)[6], Some(4));
+        // three teams, and one of them is smaller
+        s.places.iter_mut().enumerate().for_each(|(i, p)| (p.team, p.tribe) = (i as u8 / 3 + 1, None));
+        s.places.iter_mut().for_each(|p| p.given = false);
+        assert!(s.give_guise(1, Some(S4(0)), None));
+        assert_eq!(tribes(&s), [Some(0), None, None, Some(0), None, None, None, None], "somebody plays at 7 and has not chosen");
+        // everybody alone: chance has no other side, but for two it has
+        s.places.iter_mut().for_each(|p| (p.team, p.tribe) = (0, None));
+        assert!(s.give_guise(1, Some(S4(0)), None));
+        assert_eq!(tribes(&s).iter().flatten().count(), 1);
+        for n in [2, 4, 5, 6, 7, 8] {
+            s.set_closed(n, true);
+        }
+        s.share_tribes(Some(1));
+        assert_eq!((tribes(&s)[0], tribes(&s)[2]), (Some(0), None), "somebody plays at 3");
+        assert!(s.apply(0, Wish::Tribe { local: 0, tribe: Some(S4(4)) }));
+        assert_eq!((tribes(&s)[0], tribes(&s)[2]), (Some(4), Some(4)));
     }
 
     #[test]

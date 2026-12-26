@@ -138,8 +138,6 @@ fn shared_or_personal() {
         "menus_drawn",
         // only what is proposed to the host: the match has "peace_time"
         "random_peace",
-        // and "same_tribes"
-        "random_tribes",
         // the same with the goods at the start
         "usual_goods",
         "menu_match",

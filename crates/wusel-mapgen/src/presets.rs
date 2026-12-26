@@ -29,7 +29,7 @@ const fn preset(
 #[rustfmt::skip]
 pub const PRESETS: &[Preset] = &[
     preset("west_east", "West against east", "Two teams of four, mirrored: much land, much of everything", &[
-        ("players", "8", "8"), ("teams", "2", "2"), ("team_layout", "west_east", "west_east"), ("size", "1024", "256"), ("symmetry", "diagonal", "left_right"),
+        ("players", "8", "8"), ("teams", "2", "2"), ("team_layout", "west_east", "west_east"), ("size", "1024", "256"), ("symmetry", "both_diagonals", "left_right"),
         ("style", "pangaea", "pangaea"), ("water", "0", "20"), ("edge", "9", ""), ("coast", "15", "30"), ("lakes", "5", "10"), ("mountains", "45", "50"),
         ("richness", "75", "75"), ("ore_cover", "70", "90"), ("forest", "60", "60"), ("stone", "75", "75"), ("fish", "70", "70"), ("start_goods", "many", "many"),
     ]),

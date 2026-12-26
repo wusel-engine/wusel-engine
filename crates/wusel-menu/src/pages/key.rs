@@ -60,7 +60,7 @@ fn lists(key: &MapKey) -> &'static [&'static str] {
 }
 
 /// Two teams on a large mirrored map, west against east, with much of everything.
-const SIDES: Key = Key { seed: 0, size: 1024, land: 90, minerals: 15, mirror: Mirror::Short, players: 8 };
+const SIDES: Key = Key { seed: 0, size: 1024, land: 90, minerals: 15, mirror: Mirror::Both, players: 8 };
 
 /// What a page of the original begins with, but for the seed.
 fn usual(key: &MapKey) -> MapKey {
