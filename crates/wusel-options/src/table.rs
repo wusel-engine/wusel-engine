@@ -321,7 +321,15 @@ pub const OPTIONS: &[Opt] = &[
         [0, 1, 2],
     ),
     local("counters", C::Interface, &[S3, S4], Kind::Switch, [0, 0, 0]),
-    local("side_block", C::Interface, &[S4], Kind::Switch, [0, 0, 1]),
+    // (a switch in older files: on is the block of numbers and groups)
+    local(
+        "side_block",
+        C::Interface,
+        &[S4],
+        Kind::Choice(&[ORIGINAL, ("numbers", "opt-side-block-numbers"), ("nothing", "opt-side-block-nothing")]),
+        [0, 0, 2],
+    ),
+    local("second_view", C::Interface, &[S4], Kind::Choice(&[ORIGINAL, ("off", "sp-off")]), [0, 0, 1]),
     local("to_the_edges", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local(
         "message_list",

@@ -215,7 +215,7 @@ mod tests {
     fn only_who_plays_and_how_strong() {
         let Some(dir) = wusel_formats::install::find() else { return };
         let all = std::fs::read_dir(dir.join("Map/Multiplayer")).into_iter().flatten().flatten().map(|e| e.path());
-        let large = all.filter_map(|p| wusel_formats::map::MapFile::open(&p).ok()).find(|m| m.general().is_ok_and(|g| g.players >= 8));
+        let large = all.filter_map(|p| wusel_formats::map::MapFile::open(&p).ok()).find(|m| m.general().is_ok_and(|g| g.player_count >= 8));
         let Some(map) = large else { return };
         let rules = std::sync::Arc::new(wusel_game::rules::Rules::load(&dir, false).unwrap());
         let g = Game::from_map(&map, rules).unwrap();

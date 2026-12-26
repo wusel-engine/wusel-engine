@@ -966,15 +966,18 @@ impl Ui {
     }
 
     /// Below the side panel, high windows have an overview of the realm, and higher
-    /// ones a second view of the map.
+    /// ones a second view of the map, unless the options leave them out.
     pub fn fit_window(&mut self) {
         self.fit_map();
         for c in [tables::OVERVIEW, tables::WINDOW] {
             let Some(k) = self.container(c) else { continue };
             let (slot, bottom) = (k.slot, i64::from(k.y) + i64::from(k.height));
             // (one block has the place of both)
-            let taken = crate::glance::block() || c == tables::WINDOW && self.glance.takes_window();
-            if bottom <= i64::from(self.screen.1) && !taken {
+            let wanted = match c {
+                tables::WINDOW => crate::glance::second_view() && !self.glance.takes_window(),
+                _ => crate::glance::overview(),
+            };
+            if bottom <= i64::from(self.screen.1) && wanted {
                 self.open_container(c);
             } else if self.is_open(c) {
                 self.close_slot(slot);
