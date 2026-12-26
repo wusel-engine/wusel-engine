@@ -2602,6 +2602,14 @@ fn a_map_from_a_key() {
     assert_eq!(last(&d).to_string(), "LSGN5SF0");
     d.click("copy");
     assert_eq!(d.client.clipboard, "LSGN5SF0", "the original takes it, too");
+    // larger than the original offers: a text of ours instead of its key, until somebody has one of those
+    d.say("key-size", What::Choose(16));
+    assert_eq!((last(&d).size(), last(&d).to_string().as_str()), (2048, "LGGN5SF04"));
+    assert!(d.reads("larger than in the original") && !d.reads("or in The Settlers IV"));
+    d.click("copy");
+    assert_eq!(d.client.clipboard, "LGGN5SF04");
+    d.say("key-text", What::Text("LSGN5SF0".into()));
+    assert_eq!(last(&d).size(), 1024);
     // something else can be typed, but not be played on
     d.say("key-text", What::Text("LSGN".into()));
     assert!(d.reads("no key of a map"));

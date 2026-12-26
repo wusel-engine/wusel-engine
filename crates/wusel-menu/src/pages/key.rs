@@ -62,6 +62,19 @@ fn lists(key: &MapKey) -> &'static [&'static str] {
 /// Two teams on a large mirrored map, west against east, with much of everything.
 const SIDES: Key = Key { seed: 0, size: 1024, land: 90, minerals: 15, mirror: Mirror::Both, players: 8 };
 
+/// The sizes of maps of Settlers IV: those of the original, then the larger ones.
+fn sizes() -> Vec<u16> {
+    (256..=1024).step_by(64).chain(Key::LARGER).collect()
+}
+
+/// So many of them the original has.
+const USUAL_SIZES: usize = 13;
+
+/// Larger than the original offers: its page does not take this key.
+fn is_larger(key: &MapKey) -> bool {
+    matches!(key, MapKey::S4(k) if k.is_larger())
+}
+
 /// What a page of the original begins with, but for the seed.
 fn usual(key: &MapKey) -> MapKey {
     match key {
@@ -85,7 +98,7 @@ fn seats(k: &s3::Key) -> Vec<u8> {
 fn place(key: &MapKey, list: &str) -> (usize, usize) {
     match (key, list) {
         (MapKey::S3(k), "size") => (s3::Key::SIZES.iter().position(|s| *s == k.size).unwrap_or(0), s3::Key::SIZES.len()),
-        (MapKey::S4(k), "size") => (usize::from(k.size / 64 - 4), 13),
+        (MapKey::S4(k), "size") => (sizes().iter().position(|s| *s == k.size).unwrap_or(0), sizes().len()),
         (MapKey::S3(s3::Key { mirror, .. }) | MapKey::S4(Key { mirror, .. }), "mirror") => (*mirror as usize, 4),
         (MapKey::S4(k), "land") => (usize::from(k.land / 10 - 1), 9),
         // (the fourth only comes from keys that somebody made up)
@@ -106,7 +119,7 @@ fn choose(key: &MapKey, list: &str, n: usize) -> MapKey {
         }
         .into(),
         MapKey::S4(k) => match list {
-            "size" => Key { size: (n.min(12) as u16 + 4) * 64, ..k },
+            "size" => Key { size: sizes().get(n).copied().unwrap_or(k.size), ..k },
             "land" => Key { land: (n.min(8) as u8 + 1) * 10, ..k },
             "minerals" => Key { minerals: (n.min(3) as u8 + 1) * 5, ..k },
             "mirror" => Key { mirror, ..k },
@@ -145,7 +158,8 @@ impl Menu {
             return;
         }
         match self.at.keyed.key {
-            Some(key) => self.take_key(key),
+            // (the menu of the original has the original's sizes)
+            Some(key) => self.take_key(if self.world.only.is_some() && is_larger(&key) { usual(&key) } else { key }),
             None => {
                 let (games, here) = (self.key_games(), self.at.generator.recipe.game);
                 // (the page of Settlers IV has more to offer)
@@ -255,19 +269,33 @@ impl Menu {
         for list in lists(&key) {
             if *list == "players" {
                 entries.push(line("seed", text(&key.seed().to_string(), "key-seed-hint", 6)));
-                entries.push(line("text", text(&typed, "key-hint", TYPED)));
+                let mut e = line("text", text(&typed, "key-hint", TYPED));
+                if is_larger(&key) {
+                    (e.name, e.help) = (self.t("key-text-larger").into(), self.t("key-text-larger-help").into());
+                }
+                entries.push(e);
             }
-            let (at, all) = place(&key, list);
+            let (at, mut all) = place(&key, list);
+            if game == GameId::S4 && *list == "size" && self.world.only.is_some() && at < USUAL_SIZES {
+                all = USUAL_SIZES;
+            }
             let name = |n: usize| {
                 let there = choose(&key, list, n);
                 match *list {
-                    "size" => self.size(there.size().into(), there.size().into()),
+                    "size" => {
+                        let size = self.size(there.size().into(), there.size().into());
+                        if is_larger(&there) { format!("{size} +") } else { size }
+                    }
                     "land" => format!("{} %", 10 * (n + 1)),
                     "players" => there.players().to_string(),
                     _ => self.t(&format!("key-{list}-{n}")),
                 }
             };
-            entries.push(line(list, Value::Choice { names: (0..all).map(|n| name(n).into()).collect(), at }));
+            let mut e = line(list, Value::Choice { names: (0..all).map(|n| name(n).into()).collect(), at });
+            if game == GameId::S4 && *list == "size" && all > USUAL_SIZES {
+                e.help = format!("{} {}", e.help, self.t("key-size-larger")).into();
+            }
+            entries.push(e);
         }
         let all = teams(&key);
         if all.len() > 1 {
@@ -278,14 +306,19 @@ impl Menu {
         let mut lines: Vec<String> = k.wrong.iter().map(|_| self.t("key-wrong")).collect();
         lines.extend(self.state(&w.state, "generating"));
         lines.extend(w.facts.iter().map(|(a, b)| format!("{a}: {b}")));
-        lines.push(self.t(if game == GameId::S3 { "map-key-text-3" } else { "map-key-text" }));
+        lines.push(self.t(match game {
+            GameId::S3 => "map-key-text-3",
+            _ if is_larger(&key) => "map-key-text-larger",
+            _ => "map-key-text",
+        }));
         let pic = (w.picture > 0).then(|| self.pic(Picture::Generated(w.picture))).flatten();
         let mut take = self.main("take", "generator-take", Some(Sign::Check));
         if k.wrong.is_some() {
             (take.locked, take.help) = (true, self.t("key-wrong").into());
         }
         let act = vec![take, self.small("reseed", "reseed", Some(Sign::Dice))];
-        let copy = Item { help: self.key_text(game, "key-copy-help").into(), ..self.small("copy", "key-copy", None) };
+        let copied = if is_larger(&key) { self.t("key-copy-help-larger") } else { self.key_text(game, "key-copy-help") };
+        let copy = Item { help: copied.into(), ..self.small("copy", "key-copy", None) };
         let mut more = vec![copy, self.small("paste", "key-paste", None)];
         if key != usual(&key) {
             more.push(self.small("reset", "reset", None));
@@ -378,6 +411,7 @@ mod tests {
         for text in [small.title(), format!("look at {}!", small.title().to_lowercase())] {
             assert_eq!(key_in(&text), Some(small), "{text}");
         }
+        assert_eq!(key_in("mine is LGGN5SF04, a large one").map(|k| k.size()), Some(2048));
         for text in ["a random map from yesterday", "for three people", "the code is 384384", "my_map_of_2020"] {
             assert_eq!(key_in(text), None, "{text}");
         }
@@ -385,7 +419,7 @@ mod tests {
 
     #[test]
     fn lists_there_and_back() {
-        let keys: [MapKey; 3] = ["LSGN5SF0".parse().unwrap(), s3::Key::default().into(), s3::Key { size: 768, mirror: Mirror::Both, players: 20, seed: 5 }.into()];
+        let keys: [MapKey; 4] = ["LSGN5SF0".parse().unwrap(), "LGGN5SF04".parse().unwrap(), s3::Key::default().into(), s3::Key { size: 768, mirror: Mirror::Both, players: 20, seed: 5 }.into()];
         for key in keys {
             for list in lists(&key) {
                 for n in 0..place(&key, list).1 {
