@@ -242,6 +242,35 @@ fn nothing_stands_still() {
     changes_smoothly(&mut desk, "smooth", ways);
 }
 
+/// Between two whole zooms the pixels of a picture stay as crisp as on them: only where two of them
+/// meet, a pixel of the screen has something of both. On the land and on what stands there.
+#[test]
+fn crisp_at_every_zoom() {
+    for (game, desk) in [("second", desk(options())), ("first", first_desk())] {
+        let Some(mut desk) = desk else { continue };
+        let at = desk.table.views()[0].camera.center;
+        // how many pixels of the screen look like the one beside them, in percent
+        let mut alike = |zoom: f32, smooth: bool| {
+            let mut wanted = options();
+            wanted.smooth = smooth;
+            desk.table.set_options(&desk.gpu, wanted);
+            desk.table.finish_looks(&desk.gpu);
+            desk.table.show_land(at, zoom);
+            desk.frame();
+            let picture = desk.draw(&format!("crisp-{game}-{zoom}-{smooth}"));
+            // (the view of the first seat: the other half may be somebody else's)
+            let rows = picture.chunks(1600 * 4).skip(150).take(300);
+            let middle = rows.flat_map(|r| r[100 * 4..700 * 4].chunks(4).zip(r[101 * 4..701 * 4].chunks(4)));
+            let all: Vec<bool> = middle.map(|(a, b)| a == b).collect();
+            all.iter().filter(|a| **a).count() * 100 / all.len()
+        };
+        let (soft, crisp, whole) = (alike(2.5, true), alike(2.5, false), alike(3.0, false));
+        eprintln!("{game}: alike {soft} % smooth, {crisp} % at two and a half, {whole} % at three");
+        // (of five pixels for two of the picture one is shared, so that three pairs of five are not alike)
+        assert!(crisp >= 30 && crisp > soft + 15 && whole > crisp, "{game}: {soft} {crisp} {whole}");
+    }
+}
+
 /// The same on the land of Settlers I.
 #[test]
 fn nothing_stands_still_in_the_first_game() {

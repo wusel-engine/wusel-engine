@@ -1520,13 +1520,12 @@ impl Table {
         roads.extend(place.ui.road());
         let preview = self.preview(state, i);
         roads.extend(&preview);
-        let fine = self.shared.options.smooth;
+        let smooth = self.shared.options.smooth;
         let viewer = &mut self.shared.viewers[place.viewer];
         viewer.eyes.show(state, now, &window);
         viewer.eyes.scene.marks = marks;
         let hidden: Vec<_> = roads.iter().flat_map(|r| lay(&mut viewer.eyes.scene.land, r)).collect();
-        // Pixels of different sizes look worse than soft ones.
-        viewer.view.smooth = fine || camera.zoom.fract() != 0.0;
+        viewer.view.smooth = smooth;
         if !self.shared.blind {
             viewer.view.prepare(gpu, place.area.size(), &viewer.eyes.scene, &camera);
         }
@@ -1553,7 +1552,7 @@ impl Table {
         let [_, _, w, h] = at.area;
         let window = view::window(&viewer.eyes.scene.land, &camera, (w, h));
         viewer.eyes.show(state, now, &window);
-        viewer.view.smooth = self.shared.options.smooth || camera.zoom.fract() != 0.0;
+        viewer.view.smooth = self.shared.options.smooth;
         viewer.view.prepare(gpu, (w, h), &viewer.eyes.scene, &camera);
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         paint(&mut pass(&mut encoder, target, wgpu::LoadOp::Load), viewer, at.area, self.size, other);

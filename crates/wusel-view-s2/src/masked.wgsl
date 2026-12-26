@@ -318,9 +318,11 @@ fn paint(in: Out) -> @location(0) vec4<f32> {
         sum = vec4(a.rgb * a.a + b.rgb * b.a + c.rgb * c.a + d.rgb * d.a, a.a + b.a + c.a + d.a);
     } else {
         sum = pixel(in.tile, vec2<i32>(floor(at)));
-        if sum.a > 0.0 && frame.smooth_ == 1u && frame.zoom > 1.001 {
+        if sum.a > 0.0 && frame.zoom > 1.001 {
+            // Blend neighbours: all the way, or only where they meet, on one pixel of the target.
             let q = in.at - 0.5;
-            let f = fract(q);
+            let part = fract(q);
+            let f = select(clamp((part - 0.5) * frame.zoom + 0.5, vec2(0.0), vec2(1.0)), part, frame.smooth_ == 1u);
             let o = vec2<i32>(floor(q));
             let c = mix(
                 mix(pixel(in.tile, o), pixel(in.tile, o + vec2(1, 0)), f.x),

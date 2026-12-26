@@ -218,7 +218,8 @@ pub struct View {
     rehearsal: Option<Rehearsal>,
     format: wgpu::TextureFormat,
     sprites: Sprites,
-    /// Enlarged pictures: smooth, or with square pixels.
+    /// Enlarged pictures: smooth, or with square pixels that are all as large as each other, which
+    /// blend only where they meet within a pixel of the screen.
     pub smooth: bool,
     /// The land fades out where nobody has been. Otherwise it ends there with hard edges, as
     /// in the original game.

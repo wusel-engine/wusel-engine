@@ -37,6 +37,9 @@ pub struct View {
     pictures: Pictures,
     atlas: Atlas,
     pipeline: SpritePipeline,
+    /// The same where a pixel of a picture is not a whole number of the screen's.
+    between: SpritePipeline,
+    is_between: bool,
     batch: Batch,
     white: SpriteRef,
     window: Window,
@@ -63,11 +66,14 @@ impl View {
         let mut atlas = Atlas::new(&gpu.device);
         let white = atlas.add(&gpu.device, &gpu.queue, 2, 2, &[255; 16], [0.0; 2]);
         let pipeline = SpritePipeline::new(&gpu.device, format, &atlas);
+        let between = SpritePipeline::even(&gpu.device, format, &atlas);
         Ok(View {
             ground,
             pictures: Pictures::new(files.clone(), index),
             atlas,
             pipeline,
+            between,
+            is_between: false,
             batch: Batch::default(),
             white,
             window: Window { x: 0, y: 0, columns: 1, rows: 1 },
@@ -113,7 +119,10 @@ impl View {
             self.pictures.take(true);
             self.fill(gpu, size, scene, camera);
         }
-        self.pipeline.prepare(&gpu.device, &gpu.queue, &self.batch, camera.matrix(size.0, size.1));
+        // (there are pictures of once, twice and four times the size)
+        self.is_between = camera.zoom > 1.0 && camera.zoom.log2().fract() != 0.0;
+        let pipeline = if self.is_between { &mut self.between } else { &mut self.pipeline };
+        pipeline.prepare(&gpu.device, &gpu.queue, &self.batch, camera.matrix(size.0, size.1));
     }
 
     fn fill(&mut self, gpu: &Gpu, size: (u32, u32), scene: &Scene, camera: &Camera) {
@@ -156,7 +165,8 @@ impl View {
 
     pub fn paint(&self, pass: &mut wgpu::RenderPass) {
         self.ground.draw(pass, self.window);
-        self.pipeline.draw(pass, &self.atlas, &self.batch);
+        let pipeline = if self.is_between { &self.between } else { &self.pipeline };
+        pipeline.draw(pass, &self.atlas, &self.batch);
     }
 
     /// Only the land: another view draws what stands on it.
