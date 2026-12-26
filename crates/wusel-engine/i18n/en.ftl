@@ -1156,6 +1156,7 @@ ui-settings-playing = While playing
 ui-switch-explain = Explains what is under the pointer in a box of its own
 ui-switch-edge = The view moves when the pointer touches the edge of the picture
 ui-switch-messages = New messages open their window by themselves
+ui-side-block-no-room = The window is not high enough for it. A smaller interface makes room.
 ui-messages-sites = Building site stands still
 ui-messages-mines = Good place for a mine
 ui-messages-traces = Traces found

@@ -331,6 +331,8 @@ pub(crate) fn wheel(r: &mut Running, el: &ActiveEventLoop, delta: MouseScrollDel
         r.window.request_redraw();
         return;
     }
+    // (the panel and the windows keep it from the land)
+    let away = r.drag.is_none() && r.scene.as_ref().is_some_and(|sc| !sc.ui.wheel_is_for_land(at));
     let held = mods(r);
     for (d, up, down) in [(dy, Dir::Up, Dir::Down), (dx, Dir::Right, Dir::Left)] {
         if d == 0.0 {
@@ -338,6 +340,7 @@ pub(crate) fn wheel(r: &mut Running, el: &ActiveEventLoop, delta: MouseScrollDel
         }
         for a in keys(r).wheel(if d > 0.0 { up } else { down }, held) {
             match a {
+                Action::ZoomIn | Action::ZoomOut | Action::ScrollLeft | Action::ScrollRight | Action::ScrollUp | Action::ScrollDown if away => {}
                 Action::ZoomIn => zoom(r, d.abs(), true),
                 Action::ZoomOut => zoom(r, -d.abs(), true),
                 _ => {

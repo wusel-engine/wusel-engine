@@ -1155,6 +1155,7 @@ ui-settings-playing = 对局中
 ui-switch-explain = 在单独的框里说明指针所指的东西
 ui-switch-edge = 指针碰到画面边缘时视野随之移动
 ui-switch-messages = 新消息会自动打开消息窗口
+ui-side-block-no-room = 窗口高度不够，放不下它。缩小界面就有位置了。
 ui-messages-sites = 工地停工
 ui-messages-mines = 适合建矿的地点
 ui-messages-traces = 发现痕迹
