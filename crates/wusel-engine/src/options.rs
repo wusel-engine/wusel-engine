@@ -216,7 +216,8 @@ fn personal() -> impl Iterator<Item = &'static Opt> {
 /// A preset with the player's own choices over it.
 fn with_own(preset: &Preset) -> Preset {
     let kept = crate::settings::get().own;
-    let mut look = Preset { custom: true, ..preset.clone() };
+    let mut look = preset.clone();
+    look.custom = true;
     for o in personal() {
         if let Some(v) = kept.get(&place(o, preset.base)).and_then(|word| read(o, word)) {
             look.set(o, v);
