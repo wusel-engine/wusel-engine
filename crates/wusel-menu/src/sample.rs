@@ -216,7 +216,7 @@ fn map(n: usize) -> MapEntry {
 }
 
 fn option(key: &str, category: &str, kind: OptKind, presets: Option<[i32; 3]>, value: i32) -> Opt {
-    Opt { key: key.into(), category: category.into(), games: Vec::new(), kind, presets, value, rule: false, lobby: false, restart: false, off: None, lacks: None, peoples: Vec::new() }
+    Opt { key: key.into(), category: category.into(), games: Vec::new(), kind, presets, value, rule: false, lobby: false, restart: false, off: None, lacks: None, peoples: Vec::new(), row: Vec::new() }
 }
 
 fn options() -> Vec<Opt> {

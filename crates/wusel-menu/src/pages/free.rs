@@ -716,7 +716,8 @@ impl Menu {
     /// An option for this match only.
     pub(crate) fn option_of_match(&mut self, key: &str, what: &What) {
         let Some(o) = self.world.options.iter().find(|o| o.key == key) else { return };
-        let Some(v) = self.new_value(o, what) else { return };
+        let game = self.world.setup.as_ref().map_or("", |s| tag(s.rules()));
+        let Some(v) = self.new_value_in(o, what, game).map(|v| o.in_game(v, game)) else { return };
         if key == "peace_time" {
             self.at.free.peace = Peace::Chosen;
         }
@@ -984,7 +985,7 @@ impl Menu {
             let all = self.world.options.iter().filter(|o| o.lobby && !self.left_out(o) && self.fits_game(o, tag(s.rules())) && counts(o) && wanted(o));
             let one = |o: &Opt| {
                 let value = s.options.iter().find(|v| v.0 == o.key).map_or_else(|| self.option_value(o), |v| v.1);
-                let mut e = self.option_entry(o, value);
+                let mut e = self.option_entry_in(o, value, tag(s.rules()));
                 e.off = !host || o.off.is_some();
                 if let Some(why) = self.fixed_by(s, &o.key) {
                     (e.off, e.help) = (true, format!("{} {why}", e.help).into());

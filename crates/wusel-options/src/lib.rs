@@ -28,7 +28,8 @@
 //!
 //! People keep presets and their codes for years. The key of an option, the word
 //! of a choice and the meaning of both stay. If a key has to change, the former
-//! one goes into [`Opt::old`]; if a meaning changes, it is a new option.
+//! one goes into [`Opt::old`]; if a meaning changes, it is a new option. A switch that has become a value
+//! of a choice stands in `table::BECAME`, and [`renew_rules`] knows it.
 //!
 //! ```
 //! use wusel_options::{Game, Preset, find, text};
@@ -53,7 +54,8 @@ pub mod text;
 pub use preset::{BUILTIN, DEFAULT, Difference, Preset, ORIGINALS, RECOMMENDED, VANILLA, VANILLA_PLUS, clean_name, former, originals, working, working_id};
 pub use mark::{Mark, clean_group, in_order, short_list};
 pub use store::Store;
-pub use table::{EXPERIMENTAL, GENERAL, GROUPS, Group, MATCH, OPTIONS, TOGETHER, TOPICS};
+use table::ROWS;
+pub use table::{BECAME, EXPERIMENTAL, GENERAL, GROUPS, Group, MATCH, OPTIONS, TOGETHER, TOPICS};
 pub use text::Report;
 pub use wusel_stats::{Changes, Stat, Unit};
 
@@ -225,12 +227,38 @@ impl Opt {
         }
     }
 
+    /// The values of a choice as people see them, one after the other: those that one of these games has
+    /// (no games: all).
+    pub fn row(&self, games: &[Game]) -> Vec<i32> {
+        let Kind::Choice(words) = self.kind else { return Vec::new() };
+        match ROWS.iter().find(|r| r.0 == self.key) {
+            Some((_, row)) => row.iter().filter(|(_, of)| of.is_empty() || games.is_empty() || games.iter().any(|g| of.contains(g))).map(|v| v.0).collect(),
+            None => (0..words.len() as i32).collect(),
+        }
+    }
+
+    /// The games that have this value, if not all of the option's have it.
+    pub fn only(&self, v: i32) -> &'static [Game] {
+        let row = ROWS.iter().find(|r| r.0 == self.key).map_or(&[][..], |r| r.1);
+        row.iter().find(|r| r.0 == v).map_or(&[][..], |r| r.1)
+    }
+
+    /// What a value comes to in a match of these games: one that none of them has is as in the original.
+    pub fn in_games(&self, v: i32, games: &[Game]) -> i32 {
+        let of = self.only(v);
+        if of.is_empty() || games.is_empty() || games.iter().any(|g| of.contains(g)) { v } else { 0 }
+    }
+
     /// The value after `v`, or before it (`dir` < 0), round and round.
     pub fn step(&self, v: i32, dir: i32) -> i32 {
         let turn = |n: i32| (self.clean(v) + dir.signum()).rem_euclid(n);
         match self.kind {
             Kind::Switch => turn(2),
-            Kind::Choice(words) => turn(words.len() as i32),
+            Kind::Choice(_) => {
+                let row = self.row(&[]);
+                let at = row.iter().position(|x| *x == self.clean(v)).unwrap_or(0) as i32;
+                row[(at + dir.signum()).rem_euclid(row.len() as i32) as usize]
+            }
             Kind::Volume => turn(11),
             Kind::Language => (v + dir.signum()).max(0),
             Kind::Amount(a) => {
@@ -292,5 +320,21 @@ pub fn value_in(rules: &[(String, i32)], key: &str) -> i32 {
         debug_assert!(false, "unknown option {key}");
         return 0;
     };
-    rules.iter().find(|(k, _)| k == o.key || o.old.contains(&k.as_str())).map_or(0, |(_, v)| o.clean(*v))
+    let v = rules.iter().find(|(k, _)| k == o.key || o.old.contains(&k.as_str())).map_or(0, |(_, v)| o.clean(*v));
+    let was = |b: &&(&str, &str, i32)| v == 0 && b.1 == o.key && rules.iter().any(|(k, on)| k == b.0 && *on != 0);
+    BECAME.iter().find(was).map_or(v, |b| b.2)
+}
+
+/// The rules of a match (key, value) as another release may have written them, with the options of
+/// today: what was a switch of its own is a value of the choice it belongs to.
+pub fn renew_rules(rules: &mut Vec<(String, i32)>) {
+    for (switch, choice, value) in BECAME {
+        let Some(at) = rules.iter().position(|r| r.0 == *switch) else { continue };
+        let on = rules.remove(at).1 != 0;
+        match rules.iter_mut().find(|r| r.0 == *choice) {
+            Some(r) if on && r.1 == 0 => r.1 = *value,
+            Some(_) => {}
+            None => rules.push((choice.to_string(), if on { *value } else { 0 })),
+        }
+    }
 }

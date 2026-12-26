@@ -52,7 +52,7 @@ const CATEGORIES: [(&str, &str); 6] = [
     ("optcat-general", "language fullscreen fx-volume music-volume controller auto-updates show-changelog crash-reports"),
     ("optcat-display", "resizable-window fullscreen-key hd-graphics hd-ground"),
     ("optcat-interface", "touch-buttons replays repeat-build map-search big-selection game-speed"),
-    ("optcat-gameplay", "transport-plus settler-limit"),
+    ("optcat-gameplay", "transport-order settler-limit"),
     ("optcat-multiplayer", "split-screen shared-tribes coop-campaign"),
     ("optcat-advanced", "frame-log hd-memory threads debug-build-key"),
 ];

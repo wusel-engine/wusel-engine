@@ -437,8 +437,18 @@ pub const OPTIONS: &[Opt] = &[
     local("rumble", C::Interface, &[S1, S2, S3], Kind::Switch, [0, 1, 1]),
     local("stereo_effects", C::Interface, &[S1, S2], Kind::Switch, [0, 0, 1]),
     local("few_equal_sounds", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
-    rule("transport_plus", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
-    rule("transport_order", C::Gameplay, &[S3, S4], Kind::Choice(&[ORIGINAL, ("balanced", "opt-transport-order-balanced")]), [0, 0, 1]),
+    // (how people see these, and that III has no Transport+: `ROWS`)
+    rule(
+        "transport_order",
+        C::Gameplay,
+        &[S3, S4],
+        Kind::Choice(&[
+            ("original", "opt-transport-order-original"),
+            ("balanced", "opt-transport-order-balanced"),
+            ("plus", "opt-transport-order-plus"),
+        ]),
+        [0, 2, 1],
+    ),
     // (where the original's memory ended; nobody has met such an end in the others)
     rule(
         "settler_limit",
@@ -1023,6 +1033,15 @@ pub const TOPICS: &[(&str, &[&str])] = &[(
         "rumble",
     ],
 )];
+
+/// Choices that people see in another order than that of their values, which have to stay: each value
+/// with the games that have it, or none for all games of the option.
+pub(crate) const ROWS: &[(&str, &[(i32, &[Game])])] = &[("transport_order", &[(0, &[]), (2, &[S4]), (1, &[])])];
+
+/// Switches that have become a value of a choice: the key of the switch, the choice, and its value for
+/// a match where the switch was on and the choice as in the original. (With anything else chosen, the
+/// switch did nothing.)
+pub const BECAME: &[(&str, &str, i32)] = &[("transport_plus", "transport_order", 2)];
 
 /// Words of choices that had to change: key of the option, former word, word
 /// now.

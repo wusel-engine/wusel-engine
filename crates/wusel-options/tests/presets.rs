@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use wusel_options::text::{Error, from_text};
-use wusel_options::{Changes, Difference, Game, OPTIONS, Preset, Scope, Stat, Store, Unit, find};
+use wusel_options::{BUILTIN, Changes, Difference, Game, OPTIONS, Preset, Scope, Stat, Store, Unit, find};
 use wusel_share::{Kind, encode};
 
 fn value(p: &Preset, key: &str) -> i32 {
@@ -84,15 +84,63 @@ fn todays_files() {
     let (p, report) = f.0.read("my-abends").unwrap();
     assert_eq!((p.name.as_str(), p.base, p.custom), ("Abends", 2, true));
     let all: Value = serde_json::from_str(old).unwrap();
-    for (key, v) in all["values"].as_object().unwrap() {
+    for (key, v) in all["values"].as_object().unwrap().iter().filter(|(k, _)| *k != "transport_plus") {
         assert_eq!(value(&p, key), v.as_i64().unwrap() as i32, "{key}");
     }
     assert!(report.unknown.is_empty() && report.limited.is_empty());
+    // (made from Recommended before there was an order of the transports)
+    assert_eq!(value(&p, "transport_order"), 1);
     // what is new is as in the preset it was made from
     assert!(report.missing.contains(&"tool_ordering") && value(&p, "tool_ordering") == 1);
     f.0.save(&p).unwrap();
     assert_eq!(f.0.load("my-abends").unwrap(), p);
     assert_eq!(f.json("my-abends")["values"]["settler_limit"], "quadruple");
+}
+
+/// The transports were two options once, a switch and a choice: files, codes and lists of values with
+/// both of them, or with one.
+#[test]
+fn transports_of_older_presets() {
+    let f = Folder::new("transports");
+    let cases = [
+        (json!({ "transport_plus": false, "transport_order": "original" }), 0),
+        (json!({ "transport_plus": true, "transport_order": "original" }), 2),
+        (json!({ "transport_plus": false, "transport_order": "balanced" }), 1),
+        (json!({ "transport_plus": true, "transport_order": "balanced" }), 1),
+        // as numbers, as very old files have them
+        (json!({ "transport_plus": 1, "transport_order": 0 }), 2),
+        // and as they are written now
+        (json!({ "transport_order": "plus" }), 2),
+        (json!({ "transport_order": "original" }), 0),
+    ];
+    for (values, now) in cases {
+        for base in BUILTIN {
+            let data = json!({ "name": "Old", "base": base, "values": values });
+            std::fs::write(f.file("my-old"), data.to_string()).unwrap();
+            let (file, a) = f.0.read("my-old").unwrap();
+            let (code, b) = from_text(&encode(Kind::Preset, "0.5.0", &data)).unwrap();
+            assert_eq!([value(&file, "transport_order"), value(&code, "transport_order")], [now; 2], "{data}");
+            assert!(a.unknown.is_empty() && b.unknown.is_empty(), "{data}: {:?} {:?}", a.unknown, b.unknown);
+            f.0.save(&file).unwrap();
+            let written = &f.json("my-old")["values"];
+            assert_eq!((&written["transport_order"], &written["transport_plus"]), (&json!(["original", "balanced", "plus"][now as usize]), &Value::Null));
+        }
+        let mut list = values.as_object().unwrap().clone();
+        wusel_options::text::renew(&mut list);
+        assert_eq!(Value::from(list), json!({ "transport_order": ["original", "balanced", "plus"][now as usize] }), "{values}");
+    }
+    // only the switch: the order is as in the preset it was made from (codes: as in the original)
+    for (on, base, now) in [(true, 1, [2, 2]), (false, 1, [0, 0]), (true, 2, [1, 2]), (false, 2, [1, 0]), (true, 0, [2, 2])] {
+        let data = json!({ "name": "Older", "base": BUILTIN[base], "values": { "transport_plus": on } });
+        std::fs::write(f.file("my-older"), data.to_string()).unwrap();
+        let code = from_text(&encode(Kind::Preset, "0.3.0", &data)).unwrap().0;
+        assert_eq!([&f.0.load("my-older").unwrap(), &code].map(|p| value(p, "transport_order")), now, "{data}");
+    }
+    // a word of a later version stays in the file
+    let later = json!({ "name": "Later", "base": "vanilla", "values": { "transport_plus": true, "transport_order": "by-weight" } });
+    let (p, report) = from_text(&encode(Kind::Preset, "9.0.0", &later)).unwrap();
+    assert_eq!(report.unknown, ["transport_order = by-weight"]);
+    assert_eq!(f.json(&f.0.add(p).unwrap().id)["values"]["transport_order"], "by-weight");
 }
 
 #[test]

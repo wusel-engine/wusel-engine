@@ -1213,6 +1213,7 @@ fn every_option_can_be_reached() {
         restart: false,
         off: None,
         peoples: Vec::new(),
+        row: Vec::new(),
     };
     let named = |all: &[(&str, &[&str])]| all.iter().map(|(n, keys)| (n.to_string(), keys.iter().map(|k| k.to_string()).collect())).collect();
     let group = |g: &wusel_options::Group| OptTab {
@@ -1347,6 +1348,45 @@ fn options_of_one_game() {
     assert_eq!(tabs(&d), ["General", "Settlers IV", "Matches"]);
     d.say("search", What::Text("opt-three".into()));
     assert!(!has(&d, "three"));
+}
+
+/// A choice may show its values in another order than it counts them, and a game may lack one of them:
+/// there it is as in the original.
+#[test]
+fn a_choice_in_its_own_order() {
+    let world = |over| {
+        let mut w = sample::full();
+        (w.preset, w.presets, w.over) = (1, w.presets[..3].to_vec(), over);
+        let like = w.options.iter().find(|o| o.key == "carriers").cloned().unwrap();
+        let three = ["original", "balanced", "plus"].map(|v| Named::is(v, v)).to_vec();
+        let row = vec![(0, Vec::new()), (2, vec![GameId::S4]), (1, Vec::new())];
+        w.options.push(Opt { key: "haul".into(), games: vec![GameId::S3, GameId::S4], kind: OptKind::Choice(three), presets: Some([0, 2, 1]), value: 2, row, ..like });
+        w
+    };
+    let line = |d: &Desk| {
+        let page = d.menu.shown();
+        let Some(Body::Options(all)) = page.part("main") else { panic!("no options") };
+        let e = all.iter().find(|e| e.id == id("opt:haul")).unwrap();
+        let Value::Choice { names, at } = &e.value else { panic!("no choice") };
+        (names.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(" "), *at, e.changed)
+    };
+    let value = |d: &Desk| d.menu.world.presets[d.menu.world.preset].values.get("haul").copied();
+    for (over, names, at, choose) in [
+        (None, "original plus balanced", 1, [(2, 1), (0, 0)]),
+        (Some(GameId::S4), "original plus balanced", 1, [(2, 1), (0, 0)]),
+        (Some(GameId::S3), "original balanced", 0, [(1, 1), (0, 2)]),
+    ] {
+        let mut d = desk(world(over));
+        d.show("options");
+        d.say("search", What::Text("haul".into()));
+        assert_eq!(line(&d), (names.into(), at, false), "{over:?}");
+        for (n, v) in choose {
+            d.say("opt:haul", What::Choose(n));
+            // (back to the usual one of the preset: nothing is changed any more)
+            let usual = v == 2;
+            assert_eq!((value(&d).unwrap_or(2), line(&d)), (v, (names.into(), n, !usual)), "{over:?}: {n}");
+        }
+    }
 }
 
 /// Whose the main menu is: the settings call it as the first page does, in every language.
@@ -1573,6 +1613,7 @@ fn an_option_about_a_people() {
         presets: Some([0; 3]),
         restart: false,
         peoples: vec![None, tribe(GameId::S4, 3), tribe(GameId::S3, 2)],
+        row: Vec::new(),
         ..like
     };
     w.options.insert(0, look);

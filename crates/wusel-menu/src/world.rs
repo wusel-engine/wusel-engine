@@ -809,6 +809,26 @@ pub struct Opt {
     pub lacks: Option<String>,
     /// For a choice of peoples: whom each value names. They are chosen by their pictures.
     pub peoples: Vec<Option<Tribe>>,
+    /// For a choice whose values are seen in another order than they are counted, or not in all games:
+    /// each value with the games that have it (none: all).
+    pub row: Vec<(i32, Vec<GameId>)>,
+}
+
+impl Opt {
+    /// The values of a choice one after the other, in a match of this game (`""`: of any).
+    pub fn values(&self, game: &str) -> Vec<i32> {
+        let has = |of: &[GameId]| of.is_empty() || game.is_empty() || of.iter().any(|g| tag(*g) == game);
+        match &self.kind {
+            OptKind::Choice(all) if self.row.is_empty() => (0..all.len() as i32).collect(),
+            OptKind::Choice(_) => self.row.iter().filter(|r| has(&r.1)).map(|r| r.0).collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// What a value comes to there: one that this game does not have is as in the original.
+    pub fn in_game(&self, value: i32, game: &str) -> i32 {
+        if self.row.is_empty() || self.values(game).contains(&value) { value } else { 0 }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]

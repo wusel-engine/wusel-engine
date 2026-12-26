@@ -142,7 +142,7 @@ impl Memory {
 impl Plan {
     /// `None`: nothing in it can be played.
     pub fn read(v: &Value) -> Option<Plan> {
-        let p = Plan {
+        let mut p = Plan {
             id: String::new(),
             name: clean_name(&part::<String>(v, "name")),
             star: part(v, "star"),
@@ -159,6 +159,14 @@ impl Plan {
             goods_chosen: part(v, "goods_chosen"),
             door: part(v, "door"),
         };
+        // (options that were a switch of their own when this was kept: the setup knows what became of them)
+        for (switch, choice, _) in wusel_options::BECAME {
+            let was = p.own.remove(*switch).is_some() || p.own.contains_key(*choice);
+            let now = p.setup.iter().flat_map(|s| &s.options).find(|o| o.0 == *choice);
+            if let Some((key, v)) = now.filter(|_| was) {
+                p.own.insert(key.clone(), *v);
+            }
+        }
         (p.setup.as_ref().is_some_and(|s| !s.places.is_empty()) || p.recipe.is_some()).then_some(p)
     }
 

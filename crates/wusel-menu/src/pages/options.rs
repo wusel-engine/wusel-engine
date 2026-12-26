@@ -177,21 +177,27 @@ impl Menu {
         if self.is_menu(o) {
             all.extend(self.menu_ways().iter().zip(MANNERS.iter().rev()).map(|(name, m)| format!("{name}: {}", self.t(&format!("{}-note", m.0)))));
         }
-        let values = if let OptKind::Choice(c) = &o.kind { c.len() } else { 0 };
-        all.extend((0..values as i32).filter_map(|v| Some(format!("{}: {}", self.value_name(o, v), self.value_help(o, v, true)?))));
+        let game = self.game_for(o);
+        all.extend(o.values(game).into_iter().filter_map(|v| Some(format!("{}: {}", self.value_name(o, v), self.value_help(o, v, true)?))));
         if !o.games.is_empty() && o.games.len() < TAGS.len() {
             let games: Vec<String> = o.games.iter().map(|g| self.t(&format!("game-{}", tag(*g)))).collect();
             all.push(format!("{}: {}", self.t("options-game"), games.join(", ")));
         }
         if let Some(p) = o.presets {
             let names = ["preset-vanilla", "preset-vanilla-plus", "preset-recommended"];
-            let of: Vec<String> = names.iter().zip(p).map(|(n, v)| format!("{}: {}", self.t(n), self.value_name(o, v))).collect();
+            let of: Vec<String> = names.iter().zip(p).map(|(n, v)| format!("{}: {}", self.t(n), self.value_name(o, o.in_game(v, game)))).collect();
             all.push(of.join(" · "));
         }
         all.join("\n\n")
     }
 
     pub(crate) fn option_entry(&self, o: &Opt, value: i32) -> Entry {
+        self.option_entry_in(o, value, self.game_for(o))
+    }
+
+    /// The same for a match of this game.
+    pub(crate) fn option_entry_in(&self, o: &Opt, value: i32, game: &str) -> Entry {
+        let value = o.in_game(value, game);
         let control = match &o.kind {
             // (nothing to choose between yet)
             _ if o.lacks.is_some() => Value::Press(self.t("get-here").into()),
@@ -201,7 +207,10 @@ impl Menu {
                 Some(two) => Value::Few { names: two.iter().map(|w| w.as_str().into()).collect(), at: usize::from(value != 0) },
                 None => Value::Switch(value != 0),
             },
-            OptKind::Choice(all) => Value::Choice { names: all.iter().map(|c| self.text(&c.text).into()).collect(), at: value.max(0) as usize },
+            OptKind::Choice(_) => {
+                let all = o.values(game);
+                Value::Choice { at: all.iter().position(|v| *v == value).unwrap_or(0), names: all.into_iter().map(|v| self.value_name(o, v).into()).collect() }
+            }
             OptKind::Amount { from, to, step, unit } => {
                 Value::Slider { v: value as f32, from: *from as f32, to: *to as f32, step: (*step).max(1) as f32, unit: unit.as_str().into() }
             }
@@ -209,7 +218,7 @@ impl Menu {
         let base = self.world.presets.get(self.world.preset).map_or(2, |p| p.base);
         let fixed = o.presets.is_some() && self.world.preset_fixed.is_some();
         Entry {
-            changed: o.presets.is_some_and(|p| p[base.min(2)] != value),
+            changed: o.presets.is_some_and(|p| o.in_game(p[base.min(2)], game) != value),
             off: o.off.is_some() || fixed,
             mark: is_trial(o).then(|| (Sign::Trial, self.t("experimental").into())),
             ..Entry::new(self.id(&format!("opt:{}", o.key)), &self.option_name(o), &self.option_help(o, value), control)
@@ -237,8 +246,19 @@ impl Menu {
 
     /// The value an event asks for.
     pub(crate) fn new_value(&self, o: &Opt, what: &What) -> Option<i32> {
+        self.new_value_in(o, what, self.game_for(o))
+    }
+
+    /// The same on a page about a match of this game.
+    pub(crate) fn new_value_in(&self, o: &Opt, what: &What, game: &str) -> Option<i32> {
         let v = match what {
             What::Switch(on) => *on as i32,
+            What::Choose(n) if !o.row.is_empty() => {
+                let v = *o.values(game).get(*n)?;
+                // (as in the original here: other games keep what the preset has for them)
+                let base = self.world.presets.get(self.world.preset).map_or(2, |p| p.base.min(2));
+                o.presets.map(|p| p[base]).filter(|usual| o.in_game(*usual, game) == v).unwrap_or(v)
+            }
             What::Choose(n) => *n as i32,
             What::Slide(v) => v.round() as i32,
             _ => return None,
@@ -299,6 +319,18 @@ impl Menu {
     /// The one game these pages are about: that of the match below them, or of this menu. Empty: all.
     fn only_game(&self) -> &'static str {
         self.world.over.or(self.world.alone()).map_or("", tag)
+    }
+
+    /// The game for which this option is to be seen: that one, or the one of the open group. Empty: any,
+    /// also where it makes no difference.
+    fn game_for(&self, o: &Opt) -> &'static str {
+        let open = || self.open_tab().map_or("", |g| g.name.as_str());
+        match self.only_game() {
+            _ if o.row.is_empty() => "",
+            "" if self.finding() || self.at.options.changed => "",
+            "" => TAGS.into_iter().find(|t| *t == open()).unwrap_or(""),
+            game => game,
+        }
     }
 
     /// The options a line of a group sets, and whether they are several that one line sets alike.
@@ -668,8 +700,9 @@ impl Menu {
 
     /// The options that are not as in what this preset was made from, as far as they matter here.
     fn not_usual(&self, p: &Preset) -> Vec<&Opt> {
-        let differs = |o: &&Opt| o.presets.is_some_and(|all| all[p.base.min(2)] != p.value(o));
-        self.world.options.iter().filter(|o| self.fits_game(o, self.only_game())).filter(differs).collect()
+        let game = self.only_game();
+        let differs = |o: &&Opt| o.presets.is_some_and(|all| o.in_game(all[p.base.min(2)], game) != o.in_game(p.value(o), game));
+        self.world.options.iter().filter(|o| self.fits_game(o, game)).filter(differs).collect()
     }
 
     /// The same for the numbers of buildings and units: how many in which game.
