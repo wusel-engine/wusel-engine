@@ -32,8 +32,8 @@ impl Ui {
         if self.pulse_hidden {
             return Vec::new();
         }
-        // (a bar in this corner may have the time with it)
-        let twice = self.glance.has_clock() && !self.script.clock_off;
+        // (a bar in this corner may have the time with it, or the one in the middle)
+        let twice = self.bar_tells_time || self.glance.has_clock() && !self.script.clock_off;
         let time = self.pulse.time.clone().filter(|_| !twice);
         Pulse { time, ..self.pulse.clone() }.lines()
     }
@@ -73,5 +73,22 @@ mod tests {
         // (a phone held upright)
         assert_eq!(places(&[50.0, 44.0, 30.0], 210.0, 360.0), [304.0, 248.0]);
         assert_eq!(places(&[50.0], 210.0, 230.0).len(), 1);
+    }
+
+    /// Once is enough: where the bar at the upper edge has the time, the other numbers stay, and no
+    /// other clock comes in its place (with the installed game only).
+    #[test]
+    fn the_time_is_told_once() {
+        let Some(dir) = wusel_formats::install::find() else { return };
+        let rules = wusel_game::rules::Rules::load(&dir, false).unwrap();
+        let mut ui = Ui::new(&dir, 0, rules.names()).unwrap();
+        let some = |s: &str| Some(s.to_owned());
+        ui.pulse = Pulse { time: some("0:00:23"), rate: some("60 FPS"), delay: some("40 ms"), speed: None };
+        assert_eq!(ui.pulse_shown(), ["0:00:23", "60 FPS", "40 ms"]);
+        ui.bar_tells_time = true;
+        assert_eq!(ui.pulse_shown(), ["60 FPS", "40 ms"]);
+        assert!(ui.pulse_tells_time());
+        ui.pulse = Pulse { time: some("0:00:23"), ..Default::default() };
+        assert_eq!(ui.pulse_height(), 0.0);
     }
 }

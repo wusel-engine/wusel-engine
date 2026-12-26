@@ -431,6 +431,8 @@ pub struct Ui {
     /// The numbers in the upper right corner (`crate::pulse`), and whether the player hides them.
     pub pulse: crate::pulse::Pulse,
     pub pulse_hidden: bool,
+    /// The bar at the upper edge has the time on it (`crate::home::playback`).
+    pub bar_tells_time: bool,
     /// The sign at the small map was pressed.
     pub enlarge: bool,
     /// How large it is itself (option `panel_map`).
@@ -677,6 +679,7 @@ impl Ui {
             question: None,
             pulse: Default::default(),
             pulse_hidden: false,
+            bar_tells_time: false,
             enlarge: false,
             map_size: Default::default(),
             work_area: None,

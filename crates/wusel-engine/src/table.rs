@@ -1200,7 +1200,10 @@ impl Play {
         let part = (self.acc / m.tick_ms() as f32).clamp(0.0, 1.0);
         let mut left = Vec::new();
         let speed = self.mode.map_or((1.0, None), |m| (m.speed, m.reached));
-        self.table.pulse(Pulse::now(i64::try_from(m.seconds()).unwrap_or(i64::MAX), self.session.delay(), speed));
+        let mut pulse = Pulse::now(i64::try_from(m.seconds()).unwrap_or(i64::MAX), self.session.delay(), speed);
+        // (the bar of the time may have it already)
+        pulse.time = pulse.time.filter(|_| !self.playback.as_ref().is_some_and(Playback::tells_time));
+        self.table.pulse(pulse);
         let wishes = self.table.frame(m, dt, part, size);
         self.look_for_signals(dt);
         self.listen_to_scripts();
