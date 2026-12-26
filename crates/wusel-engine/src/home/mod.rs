@@ -700,7 +700,7 @@ impl Home {
     }
 
     /// Whether somebody reads a briefing aloud now, and whether anybody can.
-    fn listen(&mut self) {
+    fn hear_reader(&mut self) {
         let speaking = self.noise.as_ref().is_some_and(|n| n.is_speaking());
         let w = &mut self.menu.world;
         let now = (speaking, noise::speaks(self.look.which));
@@ -763,7 +763,7 @@ impl Home {
         if let Some(n) = &mut self.noise {
             n.keep_up();
         }
-        self.listen();
+        self.hear_reader();
         self.ui.hour = hour();
         self.fit();
         self.change_look(screen(size));

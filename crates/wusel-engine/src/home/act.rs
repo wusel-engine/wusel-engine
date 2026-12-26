@@ -43,7 +43,7 @@ impl Home {
                 if let Some(n) = &mut self.noise {
                     n.speak(of.as_deref());
                 }
-                self.listen();
+                self.hear_reader();
             }
             Out::OpenAnyway { campaign, missions } => super::keep_progress(|p| p.open_anyway(&campaign, missions)),
             Out::Land => self.survey(),
