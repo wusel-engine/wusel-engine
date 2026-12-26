@@ -37,6 +37,30 @@ pub struct Minis {
     list: RefCell<Vec<Mini>>,
     /// What allies show.
     pub marks: Vec<Mark>,
+    /// Those with lines on them, which stay as they are for a while: what they were drawn on, and
+    /// which marks they have.
+    drawn_on: RefCell<Vec<(Arc<Picture>, Vec<Mark>, Arc<Picture>)>>,
+}
+
+/// So many of them are kept.
+const DRAWN_ON: usize = 4;
+
+/// The same picture with these marks, made only once if none of them moves.
+fn with_marks(kept: &RefCell<Vec<(Arc<Picture>, Vec<Mark>, Arc<Picture>)>>, image: Arc<Picture>, marks: Vec<Mark>, draw: impl FnOnce(&mut Picture, &[Mark])) -> Arc<Picture> {
+    let mut kept = kept.borrow_mut();
+    if let Some(done) = kept.iter().find(|k| Arc::ptr_eq(&k.0, &image) && k.1 == marks) {
+        return done.2.clone();
+    }
+    let mut with = Picture::clone(&image);
+    draw(&mut with, &marks);
+    let with = Arc::new(with);
+    if !Mark::is_moving(&marks) {
+        kept.retain(|k| !Arc::ptr_eq(&k.0, &image));
+        let many = (kept.len() + 1).saturating_sub(DRAWN_ON);
+        kept.drain(..many);
+        kept.push((image, marks, with.clone()));
+    }
+    with
 }
 
 struct Mini {
@@ -129,15 +153,16 @@ impl Minis {
     /// The same with what allies show now, and with attacks.
     fn marked(&self, image: Arc<Picture>, land: &wusel_view_s3::scene::Land, attacks: &[Mark]) -> Arc<Picture> {
         if self.marks.is_empty() && attacks.is_empty() {
+            self.drawn_on.borrow_mut().clear();
             return image;
         }
-        let mut image = Picture::clone(&image);
-        let size = (image.width, image.height);
-        for m in attacks.iter().chain(&self.marks) {
-            let at = minimap::place(land, m.at.0.into(), m.at.1.into(), size.0, size.1);
-            m.draw(&mut image.rgba, size, at, false, (size.1 as f32 / 160.0).clamp(1.0, 3.0));
-        }
-        Arc::new(image)
+        with_marks(&self.drawn_on, image, [attacks, &self.marks[..]].concat(), |image, marks| {
+            let size = (image.width, image.height);
+            for m in marks {
+                let at = minimap::place(land, m.at.0.into(), m.at.1.into(), size.0, size.1);
+                m.draw(&mut image.rgba, size, at, false, (size.1 as f32 / 160.0).clamp(1.0, 3.0));
+            }
+        })
     }
 }
 

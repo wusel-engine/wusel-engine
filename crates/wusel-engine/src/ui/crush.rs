@@ -75,6 +75,8 @@ impl Ui {
     fn word_question(&mut self) {
         let Some(q) = self.question else { return };
         let words = self.text_by_name(if q.last { "GUI_WARN_TOWER_LAST_CRUSH" } else { "GUI_QRY_CRUSH_BLD" });
+        // (so many of them are chosen together)
+        let words = if self.houses > 1 { format!("{words} (×{})", self.houses) } else { words };
         let place = self.container(PAGE).and_then(|p| p.controls.iter().find(|k| k.kind == 21)).map(|k| k.id);
         if let Some(k) = place {
             self.set_text(PAGE, k, words);

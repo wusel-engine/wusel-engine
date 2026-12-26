@@ -36,6 +36,18 @@ pub enum Own {
     LastPlace,
     /// Back from there.
     NextPlace,
+    /// Several houses at once: one more like that under the pointer,
+    BuildLike,
+    /// the settings of a house
+    CopyHouse,
+    /// for another one.
+    PasteHouse,
+    /// The last orders for houses are taken back
+    TakeBack,
+    /// and given again.
+    GiveAgain,
+    /// A house is torn down and built once more.
+    BuildAgain,
     Clock,
     /// A minute of the match passes as fast as it can (alone).
     SkipMinute,
@@ -52,7 +64,7 @@ pub enum Own {
     Page(u8, u8),
 }
 
-const OWN: [(Own, &str, &str, Use); 40] = [
+const OWN: [(Own, &str, &str, Use); 46] = [
     (Own::Alike, "s4_alike", "Select all like this nearby", Use::Hold),
     (Own::AllAlike, "s4_all_alike", "The same, further away", Use::Hold),
     (Own::Straight, "s4_straight", "Go there without fighting", Use::Press),
@@ -73,6 +85,12 @@ const OWN: [(Own, &str, &str, Use); 40] = [
     (Own::AddGroup(0), "s4_add_group_0", "Add group 0", Use::Press),
     (Own::LastPlace, "s4_last_place", "Back to the last place", Use::Press),
     (Own::NextPlace, "s4_next_place", "Forward to the next place", Use::Press),
+    (Own::BuildLike, "s4_build_like", "Build what you point at", Use::Press),
+    (Own::CopyHouse, "s4_copy_house", "Copy building settings", Use::Press),
+    (Own::PasteHouse, "s4_paste_house", "Paste building settings", Use::Press),
+    (Own::TakeBack, "s4_take_back", "Take back the last order", Use::Press),
+    (Own::GiveAgain, "s4_give_again", "Give the order again", Use::Press),
+    (Own::BuildAgain, "s4_build_again", "Tear down and build again", Use::Press),
     (Own::Clock, "s4_clock", "Clock", Use::Press),
     (Own::SkipMinute, "s4_skip_minute", "One minute ahead", Use::Press),
     (Own::Players, "s4_players", "Players", Use::Press),
@@ -170,6 +188,12 @@ const TABLE: &[Line] = {
         (A(GoHome), "Home, KeyH", "", "", ""),
         (O(Own::LastPlace), "", "KeyB", "", "PadNorth+PadLeft"),
         (O(Own::NextPlace), "", "Shift+KeyB", "", "PadNorth+PadRight"),
+        (O(Own::BuildLike), "", "Shift+KeyU", "", ""),
+        (O(Own::CopyHouse), "", "Ctrl+KeyC", "", ""),
+        (O(Own::PasteHouse), "", "Ctrl+KeyV", "", ""),
+        (O(Own::TakeBack), "", "Ctrl+'z'", "", ""),
+        (O(Own::GiveAgain), "", "Ctrl+'y', Ctrl+Shift+'z'", "", ""),
+        (O(Own::BuildAgain), "", "Ctrl+Delete", "", ""),
         (A(NextOfKind), "", "KeyN", "", "PadWest"),
         (A(PreviousOfKind), "", "Shift+KeyN", "", ""),
         (A(StopWork), "", "KeyO", "", ""),
@@ -188,6 +212,7 @@ const TABLE: &[Line] = {
         (A(Ping), "", "KeyJ", "", "PadNorth+PadSouth"),
         (A(PingAttack), "", "Ctrl+KeyJ", "", "PadNorth+PadWest"),
         (A(PingDefend), "", "Shift+KeyJ", "", "PadNorth+PadEast"),
+        (A(Draw), "", "Alt+KeyJ", "", ""),
         (A(QuickSave), "F5, Ctrl+KeyS", "", "", ""),
         (A(QuickLoad), "Ctrl+KeyL", "", "", ""),
         (A(Numbers), "", "", "", ""),
@@ -233,6 +258,8 @@ pub struct Rules {
     pub chains: bool,
     pub settings: bool,
     pub debug: bool,
+    pub houses: bool,
+    pub back: bool,
 }
 
 impl Rules {
@@ -250,6 +277,8 @@ impl Rules {
             chains: options::may_open_chains(),
             settings: options::may_open_settings(),
             debug: options::on("debug_build_key"),
+            houses: options::on("many_houses"),
+            back: options::on("take_back"),
         }
     }
 
@@ -278,6 +307,8 @@ impl Rules {
             "match.chains" => !self.chains,
             "match.s4_settings" => !self.settings,
             "match.s4_debug_build" => !self.debug,
+            "match.s4_take_back" | "match.s4_give_again" | "match.s4_build_again" => !self.back,
+            "match.s4_build_like" | "match.s4_copy_house" | "match.s4_paste_house" => !self.houses,
             _ => false,
         }
     }
@@ -306,6 +337,8 @@ pub struct Start {
     pub select: bool,
     pub order: bool,
     pub drag: bool,
+    /// On the map, for allies.
+    pub draw: bool,
     /// Everything else, once: at once, or when it did not drag.
     pub other: Vec<Action>,
 }
@@ -477,6 +510,7 @@ impl Keys {
             match self.hand(action) {
                 Some((Hand::Select, _)) => start.select = true,
                 Some((Hand::Order, _)) => start.order = true,
+                None if action == Action::Draw => start.draw = true,
                 None => start.other.push(action),
             }
         }
@@ -528,8 +562,10 @@ mod tests {
             same: on(n, 7),
             strategy: on(n, 8),
             chains: on(n, 9),
+            houses: on(n, 10),
+            back: on(n, 10),
         };
-        (0..1024).map(rules).collect()
+        (0..2048).map(rules).collect()
     }
 
     fn keys(rules: Rules) -> Keys {

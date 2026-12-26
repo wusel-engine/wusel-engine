@@ -52,7 +52,7 @@ use race::Race;
 use script::state::{Note, Scripts};
 use serde::{Deserialize, Serialize};
 use setup::{S2_NATIONS, S3_PEOPLES, Tribe, WL_TRIBES};
-use signals::{Shown, Signal};
+use signals::{Drawn, Shown, Signal};
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 use wusel_game::ai::steer::dial;
@@ -64,6 +64,7 @@ use wusel_formats_wl::model::Data as WlData;
 use wusel_wl::diary::Diary;
 use wusel_wl::{Note as WlNote, Order as WlOrder, State as Wl};
 use wusel_s3::{command::Command as S3Command, notify::Notice as S3Note, state::State as S3};
+use wusel_threads::fnv::{START as FNV, fnv};
 /// As many players as a match can have, see there.
 pub use wusel_players::MOST as MOST_PLAYERS;
 pub use wusel_stats::Changes;
@@ -118,6 +119,10 @@ pub enum Order {
     Cheat(Trick),
     /// The answer to a question of a script, all by number: see [`script::state::Question`].
     Answer { script: u8, question: u32, choice: u8 },
+    /// A line on the land for the allies, as [`Order::Signal`] nothing for the rules. The places
+    /// count as there. `goes_on`: from the end of this player's last one. No points: the lines of
+    /// this player go away.
+    Draw { points: Vec<[u16; 2]>, goes_on: bool },
 }
 
 impl From<S4Command> for Order {
@@ -225,6 +230,7 @@ pub struct Match {
     refused: News<Refusal>,
     signals: News<Shown>,
     script_news: News<Note>,
+    lines: News<Drawn>,
 }
 
 /// An order that the rules of Settlers II or III did not allow.
@@ -409,6 +415,7 @@ impl From<Part> for Match {
             refused: News::new(),
             signals: News::new(),
             script_news: News::new(),
+            lines: News::new(),
         }
     }
 }
@@ -736,6 +743,7 @@ impl Match {
         let tick = self.tick();
         add_news(&mut self.refused, tick, refused);
         self.take_signals(orders);
+        self.take_lines(orders);
         self.take_cheats(orders);
         self.give_gifts(tick);
         self.take_answers(orders);
@@ -1284,17 +1292,6 @@ fn allowed(computers: &[Option<Computer>], c: &S4Command) -> Option<S4Command> {
         _ => {}
     }
     Some(c)
-}
-
-/// Where [`fnv`] begins.
-const FNV: u64 = 0xcbf2_9ce4_8422_2325;
-
-fn fnv(mut h: u64, bytes: &[u8]) -> u64 {
-    for &b in bytes {
-        h ^= b as u64;
-        h = h.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    h
 }
 
 #[cfg(test)]

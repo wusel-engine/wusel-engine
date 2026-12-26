@@ -24,11 +24,14 @@ use wusel_players::sites::{self, Palette};
 
 mod along;
 mod area;
+mod back;
 mod extra;
 pub mod hand;
 mod damage;
 mod house_signs;
 mod large_map;
+mod like;
+mod many;
 mod marks;
 mod near_work;
 mod preview;
@@ -128,6 +131,9 @@ pub(crate) fn vehicle_set(tribe: u8) -> u32 {
         t => 30 + u32::from(t),
     }
 }
+
+/// The picture of a cart until its donkey has come.
+const CART_BUILD: usize = 46;
 
 pub fn vehicle_job(vtype: u8) -> usize {
     [0usize, 1, 10, 19, 28, 37][(vtype as usize).min(5)]
@@ -404,17 +410,12 @@ fn building_overlays(
             }
         }
     }
-    // settler patch: the worker at a virtual position comes here; slot 20
-    // (shipyards) is deferred
-    worker_slots.push(WorkerSlot {
-        building: e.id,
-        index: out.len(),
-        order: if info.patch_settler_slot == 20 {
-            deferred(e.pos)
-        } else {
-            order
-        },
-    });
+    // settler patch: the worker at a virtual position comes here; the one of slot 20
+    // (shipyards) stands on the pier, see below
+    let on_pier = info.patch_settler_slot == 20;
+    if !on_pier {
+        worker_slots.push(WorkerSlot { building: e.id, index: out.len(), order });
+    }
     let mut push = |sprite: SpriteRef, off: (i32, i32)| pusher(out, sprite, off);
     // tower soldiers: settler patch = slot index, idle frame 0 facing the
     // slot direction; bowmen move while they shoot or throw stones; the door
@@ -513,6 +514,9 @@ fn building_overlays(
             fraction: 1.0,
             tint,
         });
+    }
+    if on_pier {
+        worker_slots.push(WorkerSlot { building: e.id, index: out.len(), order: deferred(e.pos) });
     }
 }
 
@@ -617,7 +621,11 @@ fn vehicle_draws(
         dir = d;
         frame = f;
     } else if !v.ready() {
-        fraction = vehicle_progress(g, e, v).max(0.05);
+        // (a cart has no donkey before it yet)
+        if v.vtype == vt::CART {
+            (job, dir) = (CART_BUILD, 2);
+        }
+        fraction = vehicle_progress(g, e, v);
     } else if v.vtype == vt::CART {
         job = if v.loaded() { 37 } else { 38 };
         if moving {
@@ -1363,6 +1371,7 @@ impl Scene {
     pub fn ui_frame(&mut self) {
         let player = self.player;
         self.order_areas();
+        self.count_houses();
         let seconds = crate::ui::script::game_seconds(self.session.game().clock());
         self.ui.pulse = crate::pulse::Pulse::now(seconds, self.session.delay(), (self.game_speed(), self.pace.short()));
         // the interface may narrow the selection (select wounded); the
@@ -1404,8 +1413,10 @@ impl Scene {
             self.audio.gui_sound(snd as usize);
         }
         for c in self.ui.take_commands() {
-            self.player_command(c);
+            self.house_command(c);
         }
+        self.follow_houses();
+        self.follow_orders();
         if let Some(s) = self.ui.take_audio() {
             self.audio.set_settings(s);
             // remembered for the next start (settings.cfg)
@@ -1481,6 +1492,14 @@ impl Scene {
 
     /// A command issued by the local player.
     pub fn player_command(&mut self, c: Command) {
+        if self.looked.is_none() {
+            self.note_order(&c);
+        }
+        self.send_order(c);
+    }
+
+    /// The same for what follows from an order: nobody takes it back on its own.
+    pub(super) fn send_order(&mut self, c: Command) {
         // (whoever looks at another player plays for nobody)
         if self.looked.is_none() {
             self.session.command(self.player, c);
@@ -3226,6 +3245,7 @@ impl Scene {
         self.border_stones(gpu, rows, &xmin, cols, &mut draws);
         self.effects(gpu, &mut draws);
         self.work_area_rings(gpu, &mut draws);
+        self.house_rings(gpu, &mut draws);
         crate::fps::lap(2);
         // one sweep over the cells: rows top to bottom, cells left to
         // right, per cell deco/pile/border stone under the entity;
@@ -3416,13 +3436,19 @@ impl Scene {
             }
         }
         let heard = self.net.shown(&self.session);
-        if let Some(area) = self.net.chat_area(heard.len(), w, self.reach[1]).filter(|_| !self.ui.has_chat()) {
+        // (or it stands among the messages)
+        let rows = if self.ui.has_chat() {
+            Vec::new()
+        } else {
+            let heard = heard.into_iter().map(|n| (n, self.ui.said_at(n))).collect::<Vec<_>>();
+            self.net.rows(&self.session, &heard, &mut self.ui.text, w)
+        };
+        if let Some(area) = crate::netui::NetUi::chat_area(rows.len(), w, self.reach[1]) {
             self.ui.draw_talk_ground((&gpu.device, &gpu.queue), &mut self.sprites, &mut self.sets, &mut self.ui_batch, area);
         }
-        let heard = heard.into_iter().map(|n| (n, self.ui.said_at(n))).collect::<Vec<_>>();
         self.net.draw(
             &self.session,
-            (!self.ui.has_chat()).then_some(&heard),
+            &rows,
             &mut self.ui.text,
             &gpu.device,
             &gpu.queue,

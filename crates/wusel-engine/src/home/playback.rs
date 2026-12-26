@@ -473,6 +473,12 @@ impl Playback {
         [most(Rect::right), most(Rect::bottom)]
     }
 
+    /// For fingers it is always there, open or as a handle, and has the time on it: no other clock has
+    /// to tell it. (With a mouse it comes and goes.)
+    pub fn tells_time(&self) -> bool {
+        self.ui.screen().touch && self.shown.is_some()
+    }
+
     /// What the buttons of a controller mean before anything else, for one of the people here.
     pub fn contexts(&self, v: &dyn Timeline, seat: usize) -> &'static [Context] {
         // (while everybody chooses, there is nothing else to do)
@@ -839,16 +845,9 @@ fn page_of(now: &Shown) -> Page {
     }
     page = page.with("state", Body::Story { title: now.passed.as_str().into(), text: now.rest.as_str().into(), pic: None });
     if !now.live {
-        let time = Entry {
-            id: TIME,
-            name: now.about.as_str().into(),
-            help: now.steers.as_ref().err().unwrap_or(&now.about).as_str().into(),
-            value: Value::Slider { v: now.at as f32, from: 0.0, to: now.length.max(1) as f32, step: 1.0, unit: "".into() },
-            changed: false,
-            off: now.asks || now.steers.is_err(),
-            leads: false,
-            mark: None,
-        };
+        let slider = Value::Slider { v: now.at as f32, from: 0.0, to: now.length.max(1) as f32, step: 1.0, unit: "".into() };
+        let help = now.steers.as_ref().err().unwrap_or(&now.about);
+        let time = Entry { off: now.asks || now.steers.is_err(), ..Entry::new(TIME, &now.about, help, slider) };
         page.marks.push((TIME, now.marks.as_slice().into()));
         page = page.with("time", Body::Options([time].into()));
     }
@@ -906,7 +905,7 @@ fn part_of(row: &lab::Row) -> (&'static str, Body) {
                 lab::Value::Choice(names, at) => Value::Choice { names: names.iter().map(|n| n.as_str().into()).collect(), at: *at },
                 lab::Value::Slider { v, from, to, unit } => Value::Slider { v: *v, from: *from, to: *to, step: 1.0, unit: unit.as_str().into() },
             };
-            let entry = Entry { id: *id, name: name.as_str().into(), help: "".into(), value, changed: false, off: false, leads: false, mark: None };
+            let entry = Entry::new(*id, name, "", value);
             ("set", Body::Options([entry].into()))
         }
         lab::Row::Chart(chart, who) => {

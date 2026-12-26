@@ -55,6 +55,7 @@ gen-team-layout-help = 同队玩家从哪里开始。
 gen-team-layout-together = 相邻
 gen-team-layout-opposite = 相距很远
 gen-team-layout-mixed = 随机
+gen-team-layout-west-east = 东西对抗
 gen-layout = 玩家起点
 gen-layout-help = 起点在地图上如何分布。
 gen-layout-spread = 分散在地图各处
@@ -237,6 +238,8 @@ gen-fairness-help = 两个起点之间最多留下多大差距，以百分比表
 
 # Presets
 
+gen-preset-west-east = 东西对抗
+gen-preset-west-east-help = 两队各四人，左右镜像：土地广阔，资源丰富。
 gen-preset-balanced = 均衡
 gen-preset-balanced-help = 供四人玩的一块大陆，应有尽有。
 gen-preset-duel = 对决

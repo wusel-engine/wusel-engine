@@ -9,7 +9,7 @@ use crate::s4::{self, S4Eyes, S4Hands};
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 use std::sync::Arc;
-use wusel_match::ai::{About, Ai, Brain, Cheat, Computer, Gift, Seat, tribes_of};
+use wusel_match::ai::{About, Ai, Brain, Cheat, Computer, Gift, Lasting, Seat, tribes_of};
 use wusel_match::setup::DARK_TRIBE;
 use wusel_match::{GameId, Match, Order};
 
@@ -212,6 +212,14 @@ impl Brain for Player {
             Body::None => Vec::new(),
         };
         bincode::serialize(&Memory { mind: self.mind.memory(), body }).unwrap_or_default()
+    }
+
+    fn lasting(&self) -> Option<Lasting> {
+        self.mind.lasting()
+    }
+
+    fn recall(&mut self, lasting: &Lasting) {
+        self.mind.recall(lasting);
     }
 
     fn plans(&self, m: &Match) -> Vec<String> {

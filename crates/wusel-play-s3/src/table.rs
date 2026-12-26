@@ -888,6 +888,7 @@ impl Table {
             let a = around!(self, state);
             let place = &mut self.places[i];
             place.glide(a, scroll, zoom, dt, only);
+            place.draw_on(a);
             place.settle_focus(a);
             place.end_frame(a);
             self.settle(state, i);

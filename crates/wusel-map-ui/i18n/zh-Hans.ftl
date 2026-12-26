@@ -396,7 +396,7 @@ map-lost-names = 玩家名称
 map-lost-teams = 队伍
 map-lost-texts = 部分文字
 map-lost-settings = 目标和初始货物
-map-lost-script = 脚本
+map-lost-script = 脚本。它只在你自己的文件中运行：请用那个文件来玩。
 map-lost-layer = 区域：{ $n }
 map-lost-heights = 极高的位置：{ $n }
 
@@ -603,6 +603,7 @@ map-leave-help = 返回主菜单。
 map-is-saved = 全部已保存
 map-is-not-saved = 有新的更改
 map-saved = 已保存：{ $file }
+map-saved-both = 已保存：{ $file }。脚本在它旁边：{ $script }。请把两个文件放在一起。原版游戏不会读取脚本。
 map-not-saved = 无法保存：{ $why }
 map-no-try = 这张地图还不能试玩：{ $why }
 map-no-try-nobody = 此地图还不能试玩：没有玩家从这里开始。请放置起点或哨所。

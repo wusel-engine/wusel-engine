@@ -352,6 +352,8 @@ impl Screen {
         let reach = self.bar.as_mut().and_then(|bar| {
             let mut time = self.scene.session.timeline(&mut self.scene.net.local_paused)?;
             bar.frame(&mut *time, dt, size);
+            drop(time);
+            self.scene.ui.bar_tells_time = bar.tells_time();
             Some(bar.reach())
         });
         if let Some(reach) = reach {

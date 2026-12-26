@@ -1008,7 +1008,9 @@ impl Ui {
             } else if (n == "GUI_CT_FULL_TT" || n == "GUI_CT_EMPTY_TT") && c != 16 {
                 self.set_disabled(c, k.id, true);
             } else if k.kind == 4 && k.font == 4 && k.width >= 150 && k.y < 20 {
-                self.set_text(c, k.id, name.clone());
+                // (so many of them are chosen together)
+                let title = if self.houses > 1 { format!("{name} ×{}", self.houses) } else { name.clone() };
+                self.set_text(c, k.id, title);
             } else if k.kind == 6 && k.width == 83 && k.height == 74 {
                 // GUI house picture: military buildings by the local
                 // player's tribe, others by the building's

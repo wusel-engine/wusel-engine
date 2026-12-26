@@ -396,7 +396,7 @@ map-lost-names = nombres de los jugadores
 map-lost-teams = equipos
 map-lost-texts = partes de los textos
 map-lost-settings = objetivos y mercancías iniciales
-map-lost-script = el guion
+map-lost-script = el guion. Funciona con tu propio archivo: juega con ese.
 map-lost-layer = zonas: { $n }
 map-lost-heights = lugares muy altos: { $n }
 
@@ -603,6 +603,7 @@ map-leave-help = Volver al menú principal.
 map-is-saved = Todo está guardado
 map-is-not-saved = Hay cambios nuevos
 map-saved = Guardado: { $file }
+map-saved-both = Guardado: { $file }. El guion está al lado: { $script }. Mantén los dos juntos. El juego original no lo lee.
 map-not-saved = No se pudo guardar: { $why }
 map-no-try = Este mapa aún no se puede probar: { $why }
 map-no-try-nobody = Este mapa aún no se puede probar: nadie empieza en él. Pon un inicio o una casa de guardia.

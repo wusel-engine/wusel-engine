@@ -16,9 +16,9 @@ const KEPT: usize = 300;
 /// What is drawn faster is not kept.
 const QUICK: Duration = Duration::from_millis(15);
 
-/// The picture of this file, from the disk if it was drawn before, else made now.
-pub fn or_make(map: &Path, make: impl FnOnce() -> Option<Image>) -> Option<Image> {
-    let kept = file(&cache("maps"), map);
+/// The picture of this file with at most so many pixels, from the disk if it was drawn before, else made now.
+pub fn or_make(map: &Path, size: (u32, u32), make: impl FnOnce() -> Option<Image>) -> Option<Image> {
+    let kept = file(&cache("maps"), map, size);
     if let Some(i) = kept.as_deref().and_then(read) {
         return Some(i);
     }
@@ -33,12 +33,12 @@ pub fn or_make(map: &Path, make: impl FnOnce() -> Option<Image>) -> Option<Image
 }
 
 /// Another one as soon as somebody changes the map.
-fn file(folder: &Path, map: &Path) -> Option<PathBuf> {
+fn file(folder: &Path, map: &Path, (w, h): (u32, u32)) -> Option<PathBuf> {
     let about = std::fs::metadata(map).ok().filter(|m| m.is_file())?;
     let since = about.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
     let mut sum = Sha256::new();
     sum.update(map.to_string_lossy().as_bytes());
-    sum.update(format!("|{FORM}|{}|{}", about.len(), since.as_nanos()));
+    sum.update(format!("|{FORM}|{w}x{h}|{}|{}", about.len(), since.as_nanos()));
     Some(folder.join(format!("{}.png", hex::encode(&sum.finalize()[..12]))))
 }
 
@@ -75,13 +75,15 @@ fn keep(file: &Path, i: &Image) -> anyhow::Result<()> {
 mod tests {
     use super::*;
 
+    const SMALL: (u32, u32) = (640, 480);
+
     #[test]
     fn a_map_seen_before_is_there_at_once() {
         let folder = std::env::temp_dir().join(format!("wusel-seen-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let map = folder.join("a.map");
         std::fs::write(&map, b"land").unwrap();
-        let kept = file(&folder.join("kept"), &map).unwrap();
+        let kept = file(&folder.join("kept"), &map, SMALL).unwrap();
         assert!(read(&kept).is_none());
         let image = Image { w: 3, h: 2, rgba: (0..24).collect() };
         keep(&kept, &image).unwrap();
@@ -89,10 +91,10 @@ mod tests {
         assert_eq!((back.w, back.h, back.rgba), (3, 2, image.rgba));
         // a changed map is drawn anew, and so is one whose picture is damaged
         std::fs::write(&map, b"other land").unwrap();
-        assert_ne!(file(&folder.join("kept"), &map).unwrap(), kept);
+        assert_ne!(file(&folder.join("kept"), &map, SMALL).unwrap(), kept);
         std::fs::write(&kept, b"no picture").unwrap();
         assert!(read(&kept).is_none());
-        assert!(file(&folder, &folder.join("RD_none")).is_none(), "maps that are only a name");
+        assert!(file(&folder, &folder.join("RD_none"), SMALL).is_none(), "maps that are only a name");
         std::fs::remove_dir_all(&folder).unwrap();
     }
 }
