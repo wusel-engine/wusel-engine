@@ -4,10 +4,12 @@ use super::Ui;
 use crate::objects::SpriteCache;
 use crate::pulse::Pulse;
 use crate::sprite::Batch;
-use crate::text::Align;
+use crate::text::{AROUND, Align, ROW};
 
 /// The white letters with a shadow, a little smaller than they are.
-const LETTERS: u8 = 7;
+const LETTERS: u8 = ROW;
+/// Dark on all sides, too: whatever lies below them, rock and snow as well, they can be read.
+const SIDES: [[f32; 2]; 8] = [[-1.0, -1.0], [0.0, -1.0], [1.0, -1.0], [-1.0, 0.0], [1.0, 0.0], [-1.0, 1.0], [0.0, 1.0], [1.0, 1.0]];
 const SIZE: f32 = 13.0 / 15.0;
 pub(super) const HIGH: f32 = 18.0;
 /// Between two numbers, and to the edge of the window.
@@ -54,7 +56,10 @@ impl Ui {
         let (right, y) = (self.corner_right(), self.glance.height());
         let left = super::edges::WIDTH.max(self.map_shape().w as f32);
         for ((text, x), w) in shown.iter().zip(places(&wide, left, right)).zip(&wide) {
-            self.text.draw_styled(device, queue, &mut cache.atlas, batch, text, LETTERS, [x, y, w.ceil(), HIGH], Align::Right, true, SIZE, false, false);
+            for ([dx, dy], template) in SIDES.map(|by| (by, AROUND)).into_iter().chain([([0.0, 0.0], LETTERS)]) {
+                let rect = [x + dx, y + dy, w.ceil(), HIGH];
+                self.text.draw_styled(device, queue, &mut cache.atlas, batch, text, template, rect, Align::Right, true, SIZE, false, false);
+            }
         }
     }
 }
