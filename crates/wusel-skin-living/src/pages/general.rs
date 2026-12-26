@@ -293,7 +293,10 @@ pub fn general(page: &Page, room: &Room) -> Node {
             free -= 360.0;
             help = None;
         }
-        acts.extend(pegs(&s.act, (free / (longest + 16.0)).max(1.0) as usize));
+        match &s.act[..] {
+            [(_, one)] if free < longest + 60.0 => acts.push(narrow_peg(one)),
+            all => acts.extend(pegs(all, (free / (longest + 16.0)).max(1.0) as usize)),
+        }
         if let Some(i) = main {
             let n = if long && beside {
                 flag(&Item { note: "".into(), ..i.clone() }, flagged)
