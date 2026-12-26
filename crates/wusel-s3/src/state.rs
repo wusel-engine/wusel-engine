@@ -262,6 +262,7 @@ impl State {
         self.land.as_ref()
     }
 
+    #[inline]
     pub(crate) fn land_of_state(&mut self) -> Option<&mut S3Ground> {
         self.land.as_mut()
     }
@@ -503,6 +504,7 @@ impl<'a> Reader<'a> {
         crate::geo::at(tile as i32 % width, tile as i32 / width)
     }
 
+    #[inline]
     pub fn building_at(self, p: Pos) -> Option<BuildingId> {
         self.s.sites.get(self.tile(p)?).filter(|&&n| n > 0).map(|n| BuildingId(n - 1))
     }

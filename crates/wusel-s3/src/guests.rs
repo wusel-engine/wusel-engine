@@ -69,6 +69,7 @@ impl State {
     }
 
     /// To change what grows and lies on the land; `None` if it is not here.
+    #[inline]
     pub fn land_mut(&mut self) -> Option<&mut S3Ground> {
         self.land_of_state()
     }
