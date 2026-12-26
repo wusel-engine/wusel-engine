@@ -8,7 +8,7 @@ use wusel_library::entry::Licence;
 use wusel_library::known::{Sort, Step, all};
 use wusel_library::{facts, names};
 
-const LANGUAGES: [&str; 6] = ["en", "de", "fr", "es", "ru", "zh-Hans"];
+const LANGUAGES: [&str; 7] = ["en", "de", "fr", "es", "ru", "zh-Hans", "pl"];
 /// Other people own these addresses today, or their owners asked for it.
 const NEVER: [&str; 2] = ["siedler-welt.de", "siedler-portal.de"];
 

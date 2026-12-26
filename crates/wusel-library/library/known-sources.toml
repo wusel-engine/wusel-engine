@@ -36,7 +36,7 @@
 #              hand-over   choose the file here, or drop it on the window
 #              one-press   load it here
 #              nothing     it is there already
-#   about      one or two plain sentences of our own, in all six languages
+#   about      one or two plain sentences of our own, in all seven languages
 #   note       something people should know, if there is anything
 #
 # How it is recognised (not needed if the player comes from its entry):
@@ -77,6 +77,7 @@ fr = "Nos propres dessins : des bâtiments, des gens et des marchandises qu'un d
 es = "Nuestros propios dibujos: edificios, gente y mercancías que a uno de los juegos le faltan, pintados a su estilo. Vienen con el programa."
 ru = "Наши собственные рисунки: здания, люди и товары, которых в одной из игр нет, в её манере. Они входят в программу."
 zh-Hans = "我们自己画的图：某个游戏没有的建筑、人物和货物，按它的风格绘制。随程序提供。"
+pl = "Nasze własne rysunki: budynki, ludzie i towary, których jedna z gier nie ma, namalowane w jej stylu. Są częścią programu."
 
 [[source]]
 id = "hd-patch"
@@ -96,6 +97,7 @@ fr = "Toutes les images de The Settlers IV en taille double ou plus, faites par 
 es = "Todas las imágenes de The Settlers IV al doble de tamaño o más, hechas por aficionados. El juego las lee donde están en tu propia copia."
 ru = "Все картинки The Settlers IV вдвое крупнее и больше, сделаны поклонниками. Игра читает их там, где они лежат в твоей собственной копии."
 zh-Hans = "爱好者制作的《工人物语4》全部图像，尺寸至少翻倍。游戏直接从你自己的安装文件夹里读取。"
+pl = "Wszystkie obrazy The Settlers IV w co najmniej dwa razy większym rozmiarze, zrobione przez fanów. Gra czyta je tam, gdzie leżą w twojej własnej kopii."
 [source.note]
 en = "Its installer needs Windows and the History Edition; Settlers United can load it, too. The pictures work with the GOG edition as well. Only “paks” or “paks-lite”, “cursor” and “settings” from “Plugins/HDPatch” are needed: hand over that folder or an archive with it."
 de = "Das Installationsprogramm braucht Windows und die History Edition; auch Settlers United kann es laden. Die Bilder gehen genauso mit der GOG-Ausgabe. Gebraucht werden nur „paks“ oder „paks-lite“, „cursor“ und „settings“ aus „Plugins/HDPatch“: Gib diesen Ordner oder ein Archiv davon her."
@@ -103,6 +105,7 @@ fr = "Son installateur a besoin de Windows et de la History Edition ; Settlers U
 es = "Su instalador necesita Windows y la History Edition; Settlers United también puede cargarlo. Las imágenes sirven igual con la edición de GOG. Solo hacen falta «paks» o «paks-lite», «cursor» y «settings» de «Plugins/HDPatch»: añade esa carpeta o un archivo comprimido con ella."
 ru = "Для установщика нужны Windows и History Edition; загрузить его может и Settlers United. Картинки подходят и к изданию GOG. Нужны только «paks» или «paks-lite», «cursor» и «settings» из «Plugins/HDPatch»: добавь эту папку или архив с ней."
 zh-Hans = "它的安装程序需要 Windows 和 History Edition，也可以用 Settlers United 下载。图像同样适用于 GOG 版。只需要“Plugins/HDPatch”里的“paks”或“paks-lite”、“cursor”以及“settings”：添加这个文件夹或包含它的压缩包即可。"
+pl = "Instalator potrzebuje Windows i History Edition; pobrać go może też Settlers United. Obrazy działają również z wydaniem GOG. Potrzebne są tylko „paks” lub „paks-lite”, „cursor” i „settings” z „Plugins/HDPatch”: dodaj ten folder albo archiwum z nim."
 
 [[source]]
 id = "winter-skin"
@@ -122,6 +125,7 @@ fr = "De la neige sur les terres de The Settlers III, sur toutes les cartes."
 es = "Nieve en las tierras de The Settlers III, en todos los mapas."
 ru = "Снег на землях The Settlers III, на любой карте."
 zh-Hans = "让《工人物语3》的土地在每张地图上都盖满白雪。"
+pl = "Śnieg na ziemi The Settlers III, na każdej mapie."
 [source.note]
 en = "Players report small faults at coasts and rivers. Your own game stays as it is: the pictures are only used in their place."
 de = "Spieler berichten von kleinen Fehlern an Küsten und Flüssen. Dein eigenes Spiel bleibt, wie es ist: Die Bilder werden nur an ihrer Stelle benutzt."
@@ -129,6 +133,7 @@ fr = "Des joueurs signalent de petits défauts sur les côtes et les rivières. 
 es = "Hay jugadores que ven pequeños fallos en costas y ríos. Tu juego queda como está: estas imágenes solo se usan en lugar de las suyas."
 ru = "Игроки замечали мелкие огрехи у берегов и рек. Твоя игра не меняется: эти картинки только показываются вместо её собственных."
 zh-Hans = "有玩家反映海岸和河流处有小瑕疵。你自己的游戏不会被改动，只是显示时换用这些图。"
+pl = "Gracze donoszą o drobnych usterkach przy wybrzeżach i rzekach. Twoja własna gra pozostaje bez zmian: obrazy są tylko używane zamiast jej własnych."
 
 [[source]]
 id = "rusty-polar"
@@ -147,6 +152,7 @@ fr = "Un nouveau sol pour les trois paysages de The Settlers II : zones humides,
 es = "Suelo nuevo para los tres paisajes de The Settlers II: humedales, un valle oxidado y una noche polar."
 ru = "Новая земля для всех трёх ландшафтов The Settlers II: болотистые луга, ржавая долина и полярная ночь."
 zh-Hans = "为《工人物语2》的三种地貌换上新地面：湿地、锈色山谷和极夜。"
+pl = "Nowe podłoże dla wszystkich trzech krain The Settlers II: mokradła, rdzawa dolina i noc polarna."
 
 [[source]]
 id = "s2-textures"
@@ -165,6 +171,7 @@ fr = "Un autre sol pour les terres vertes de The Settlers II. La page réunit to
 es = "Otro suelo para las tierras verdes de The Settlers II. La página reúne todos los juegos de texturas conocidos."
 ru = "Другая земля для зелёных краёв The Settlers II. На странице собраны все известные наборы картинок земли."
 zh-Hans = "为《工人物语2》的绿地换一种地面。该页面收集了所有已知的地面贴图。"
+pl = "Inne podłoże dla zielonej krainy The Settlers II. Strona zbiera wszystkie znane zestawy obrazów podłoża."
 
 # ---- maps ----------------------------------------------------------------
 
@@ -188,6 +195,7 @@ fr = "Des cartes pour The Settlers II du jeu libre Return to the Roots, dont bea
 es = "Mapas para The Settlers II del juego libre Return to the Roots, muchos con navegación."
 ru = "Карты для The Settlers II из свободной игры Return to the Roots, многие с мореплаванием."
 zh-Hans = "来自自由游戏 Return to the Roots 的《工人物语2》地图，其中许多可以航海。"
+pl = "Mapy do The Settlers II z wolnej gry Return to the Roots, wiele z nich z żeglugą."
 
 [[source]]
 id = "rttr-campaigns"
@@ -209,6 +217,7 @@ fr = "Plusieurs campagnes de fans pour The Settlers II dans un seul fichier, et 
 es = "Varias campañas de aficionados para The Settlers II en un solo archivo, y unos cientos de mapas sueltos."
 ru = "Несколько кампаний поклонников The Settlers II в одном файле и несколько сотен отдельных карт."
 zh-Hans = "一个文件里有多个《工人物语2》爱好者战役，另有数百张单独的地图。"
+pl = "Kilka kampanii fanów The Settlers II w jednym pliku i kilkaset pojedynczych map."
 [source.note]
 en = "The maps of the games' makers in it are left out."
 de = "Die Karten der Spielehersteller darin werden weggelassen."
@@ -216,6 +225,7 @@ fr = "Les cartes des éditeurs des jeux qui s'y trouvent sont laissées de côt�
 es = "Los mapas de los creadores de los juegos que contiene se dejan fuera."
 ru = "Карты создателей игр, которые там есть, пропускаются."
 zh-Hans = "其中属于游戏厂商的地图会被略过。"
+pl = "Mapy twórców gier, które w nim są, zostają pominięte."
 
 [[source]]
 id = "settlers2-net"
@@ -233,6 +243,7 @@ fr = "Les archives de la communauté de The Settlers II : cartes, outils et autr
 es = "El archivo de la comunidad de The Settlers II: mapas, herramientas y otros suelos."
 ru = "Архив сообщества The Settlers II: карты, инструменты и другая земля."
 zh-Hans = "《工人物语2》玩家社区的资料库：地图、制图工具和其他地面贴图。"
+pl = "Archiwum społeczności The Settlers II: mapy, narzędzia do map i inne podłoża."
 
 [[source]]
 id = "golden-archipelago"
@@ -251,6 +262,7 @@ fr = "Un paquet de cartes pour The Settlers II."
 es = "Un paquete de mapas para The Settlers II."
 ru = "Набор карт для The Settlers II."
 zh-Hans = "一个《工人物语2》地图包。"
+pl = "Zestaw map do The Settlers II."
 
 [[source]]
 id = "rttr-moddb"
@@ -268,6 +280,7 @@ fr = "D'anciens paquets de cartes pour The Settlers II, surtout avec navigation 
 es = "Paquetes de mapas más antiguos para The Settlers II, casi todos con navegación y para varios jugadores."
 ru = "Старые наборы карт для The Settlers II, в основном с мореплаванием и для нескольких игроков."
 zh-Hans = "较早的《工人物语2》地图包，大多可航海、适合多人。"
+pl = "Starsze zestawy map do The Settlers II, przeważnie z żeglugą i dla kilku graczy."
 
 [[source]]
 id = "jnsoftware"
@@ -287,6 +300,7 @@ fr = "Une page pour The Settlers II depuis 1999, en allemand : cartes, paquets e
 es = "Una página para The Settlers II desde 1999, en alemán: mapas, paquetes y las campañas clásicas de aficionados."
 ru = "Страница о The Settlers II с 1999 года, на немецком: карты, наборы и классические кампании поклонников."
 zh-Hans = "自1999年起的《工人物语2》网站（德语）：地图、地图包和经典的爱好者战役。"
+pl = "Strona o The Settlers II, istnieje od 1999 roku, po niemiecku: mapy, zestawy map i klasyczne kampanie fanów."
 
 [[source]]
 id = "siedler-maps-3"
@@ -304,6 +318,7 @@ fr = "La plus grande archive de cartes pour The Settlers III, environ 4 100, ave
 es = "El mayor archivo de mapas para The Settlers III, unos 4100, con descripciones y opiniones de jugadores."
 ru = "Самый большой архив карт для The Settlers III, около 4100, с описаниями и отзывами игроков."
 zh-Hans = "最大的《工人物语3》地图库，约4100张，附说明和玩家评价。"
+pl = "Największe archiwum map do The Settlers III, około 4100, z opisami i opiniami graczy."
 
 [[source]]
 id = "su-s3"
@@ -325,6 +340,7 @@ fr = "746 cartes pour The Settlers III en un seul fichier, réunies par le proje
 es = "746 mapas para The Settlers III en un solo archivo, reunidos por el proyecto Settlers United. Ocupa unos 2 GB."
 ru = "746 карт для The Settlers III в одном файле, собраны проектом Settlers United. Файл занимает около 2 ГБ."
 zh-Hans = "一个文件包含746张《工人物语3》地图，由 Settlers United 项目整理。文件约2 GB。"
+pl = "746 map do The Settlers III w jednym pliku, wybranych przez projekt Settlers United. Plik ma około 2 GB."
 
 [[source]]
 id = "siedler3-net"
@@ -342,6 +358,7 @@ fr = "Des cartes pour The Settlers III, un paquet par année, de la communauté 
 es = "Mapas para The Settlers III, un paquete por año, de la comunidad de siedler3.net."
 ru = "Карты для The Settlers III, набор за каждый год, от сообщества siedler3.net."
 zh-Hans = "《工人物语3》地图，每年一个包，来自 siedler3.net 社区。"
+pl = "Mapy do The Settlers III, po jednym zestawie na każdy rok, od społeczności siedler3.net."
 
 [[source]]
 id = "s3-moddb"
@@ -359,6 +376,7 @@ fr = "Deux collections pour The Settlers III, dont une de plus de 2 200 cartes. 
 es = "Dos colecciones para The Settlers III, una con más de 2200 mapas. Allí no se dice quién hizo cada mapa."
 ru = "Две коллекции для The Settlers III, в одной больше 2200 карт. Кто сделал отдельные карты, там не сказано."
 zh-Hans = "两套《工人物语3》地图集，其中一套超过2200张。页面没有写明各地图的作者。"
+pl = "Dwa zbiory do The Settlers III, w jednym ponad 2200 map. Kto zrobił poszczególne mapy, tam nie podano."
 
 [[source]]
 id = "siedler-maps-4"
@@ -376,6 +394,7 @@ fr = "La plus grande archive de cartes pour The Settlers IV, plus de 10 000, sur
 es = "El mayor archivo de mapas para The Settlers IV, más de 10 000, casi todos para un jugador. Aún llegan nuevos."
 ru = "Самый большой архив карт для The Settlers IV, больше 10 000, в основном для одного игрока. Новые появляются до сих пор."
 zh-Hans = "最大的《工人物语4》地图库，超过一万张，多数为单人地图，至今仍在更新。"
+pl = "Największe archiwum map do The Settlers IV, ponad 10 000, większość dla jednego gracza. Wciąż przybywają nowe."
 
 [[source]]
 id = "su-s4"
@@ -398,6 +417,7 @@ fr = "Plus de 1 500 cartes pour The Settlers IV en un seul fichier, réunies par
 es = "Más de 1500 mapas para The Settlers IV en un solo archivo, reunidos por el proyecto Settlers United, con tres campañas y series de torneo. Ocupa alrededor de 1 GB."
 ru = "Более 1500 карт для The Settlers IV в одном файле, собраны проектом Settlers United, с тремя кампаниями и турнирными наборами. Файл занимает около 1 ГБ."
 zh-Hans = "一个文件包含1500多张《工人物语4》地图，由 Settlers United 项目整理，含三个战役和比赛用图。文件约1 GB。"
+pl = "Ponad 1500 map do The Settlers IV w jednym pliku, wybranych przez projekt Settlers United, z trzema kampaniami i zestawami na turnieje. Plik ma około 1 GB."
 [source.files]
 at = "https://raw.githubusercontent.com/settlers-united/s4-maps/b3d4b35eed05b0f9b04226728b20c32c965eb808/"
 allowed_by = "the publisher of the collection"
@@ -421,6 +441,7 @@ fr = "607 défis pour The Settlers IV tirés des années d'un tournoi, en allema
 es = "607 retos para The Settlers IV de los años de un torneo, en alemán, con los mejores tiempos."
 ru = "607 заданий для The Settlers IV из многолетнего турнира, на немецком, с лучшими временами."
 zh-Hans = "多年比赛留下的607个《工人物语4》任务（德语），附最佳用时。"
+pl = "607 zadań do The Settlers IV z lat pewnego turnieju, po niemiecku, z najlepszymi czasami."
 
 [[source]]
 id = "frank-wiedecke"
@@ -440,6 +461,7 @@ fr = "Quelques cartes pour The Settlers IV d'un même auteur."
 es = "Algunos mapas para The Settlers IV de un solo autor."
 ru = "Несколько карт для The Settlers IV одного автора."
 zh-Hans = "同一位作者的几张《工人物语4》地图。"
+pl = "Kilka map do The Settlers IV od jednego autora."
 
 [[source]]
 id = "widelands-maps"
@@ -457,6 +479,7 @@ fr = "Des cartes pour Widelands faites par ses joueurs, sur le site du jeu."
 es = "Mapas para Widelands hechos por sus jugadores, en la página del juego."
 ru = "Карты для Widelands от его игроков, на странице игры."
 zh-Hans = "Widelands 玩家制作的地图，位于该游戏的网站上。"
+pl = "Mapy do Widelands od jej graczy, na stronie gry."
 
 # ---- campaigns -----------------------------------------------------------
 
@@ -483,6 +506,7 @@ fr = "Dix missions pour The Settlers II, dont certaines par bateau."
 es = "Diez misiones para The Settlers II, algunas en barco."
 ru = "Десять миссий для The Settlers II, некоторые на кораблях."
 zh-Hans = "《工人物语2》的十个任务，部分需要乘船。"
+pl = "Dziesięć misji do The Settlers II, niektóre ze statkami."
 
 [[source]]
 id = "2ndpaign"
@@ -507,6 +531,7 @@ fr = "Dix missions pour The Settlers II, en allemand et en anglais."
 es = "Diez misiones para The Settlers II, en alemán e inglés."
 ru = "Десять миссий для The Settlers II, на немецком и английском."
 zh-Hans = "《工人物语2》的十个任务，有德语和英语。"
+pl = "Dziesięć misji do The Settlers II, po niemiecku i angielsku."
 
 [[source]]
 id = "oktavianus-reise"
@@ -533,6 +558,7 @@ fr = "Dix missions pour The Settlers II de 2004, de difficulté comparable."
 es = "Diez misiones para The Settlers II de 2004, de dificultad parecida."
 ru = "Десять миссий для The Settlers II 2004 года, примерно одной сложности."
 zh-Hans = "2004年的《工人物语2》十个任务，难度大致相同。"
+pl = "Dziesięć misji do The Settlers II z 2004 roku, mniej więcej równie trudnych."
 
 [[source]]
 id = "roman-campaign-2"
@@ -555,6 +581,7 @@ fr = "Dix missions pour The Settlers II, faites pour Return to the Roots."
 es = "Diez misiones para The Settlers II, hechas para Return to the Roots."
 ru = "Десять миссий для The Settlers II, сделаны для Return to the Roots."
 zh-Hans = "为 Return to the Roots 制作的《工人物语2》十个任务。"
+pl = "Dziesięć misji do The Settlers II, zrobionych dla Return to the Roots."
 
 [[source]]
 id = "peter-wiem-1"
@@ -575,6 +602,7 @@ fr = "Dix cartes pour The Settlers II qui vont ensemble."
 es = "Diez mapas para The Settlers II que van juntos."
 ru = "Десять карт для The Settlers II, которые составляют одно целое."
 zh-Hans = "《工人物语2》的十张成套地图。"
+pl = "Dziesięć map do The Settlers II, które tworzą całość."
 
 [[source]]
 id = "peter-wiem-2"
@@ -595,6 +623,7 @@ fr = "Quinze cartes pour The Settlers II qui vont ensemble."
 es = "Quince mapas para The Settlers II que van juntos."
 ru = "Пятнадцать карт для The Settlers II, которые составляют одно целое."
 zh-Hans = "《工人物语2》的十五张成套地图。"
+pl = "Piętnaście map do The Settlers II, które tworzą całość."
 
 [[source]]
 id = "marcus-aurelius"
@@ -616,6 +645,7 @@ fr = "Dix missions pour The Settlers III, la première de trois campagnes liées
 es = "Diez misiones para The Settlers III, la primera de tres campañas que van juntas."
 ru = "Десять миссий для The Settlers III, первая из трёх связанных кампаний."
 zh-Hans = "《工人物语3》的十个任务，三部曲战役的第一部。"
+pl = "Dziesięć misji do The Settlers III, pierwsza z trzech połączonych kampanii."
 
 [[source]]
 id = "cassandra"
@@ -637,6 +667,7 @@ fr = "Treize missions pour The Settlers III ; la suite de Marcus Aurelius."
 es = "Trece misiones para The Settlers III; sigue a Marcus Aurelius."
 ru = "Тринадцать миссий для The Settlers III; продолжение «Marcus Aurelius»."
 zh-Hans = "《工人物语3》的十三个任务，承接 Marcus Aurelius。"
+pl = "Trzynaście misji do The Settlers III; następuje po Marcus Aurelius."
 
 [[source]]
 id = "vermaechtnis-der-amazonen"
@@ -658,6 +689,7 @@ fr = "Dix-sept missions pour The Settlers III ; la suite de Cassandra."
 es = "Diecisiete misiones para The Settlers III; sigue a Cassandra."
 ru = "Семнадцать миссий для The Settlers III; продолжение «Cassandra»."
 zh-Hans = "《工人物语3》的十七个任务，承接 Cassandra。"
+pl = "Siedemnaście misji do The Settlers III; następuje po Cassandrze."
 
 [[source]]
 id = "legende-von-ischar"
@@ -679,6 +711,7 @@ fr = "Huit missions pour The Settlers III."
 es = "Ocho misiones para The Settlers III."
 ru = "Восемь миссий для The Settlers III."
 zh-Hans = "《工人物语3》的八个任务。"
+pl = "Osiem misji do The Settlers III."
 
 [[source]]
 id = "pharaonenkampagne"
@@ -700,6 +733,7 @@ fr = "Huit missions pour The Settlers III, avec les Égyptiens."
 es = "Ocho misiones para The Settlers III, con los egipcios."
 ru = "Восемь миссий для The Settlers III, за египтян."
 zh-Hans = "《工人物语3》的八个任务，扮演埃及人。"
+pl = "Osiem misji do The Settlers III, z Egipcjanami."
 
 [[source]]
 id = "hedon-saga"
@@ -721,6 +755,7 @@ fr = "Cinq missions pour The Settlers III."
 es = "Cinco misiones para The Settlers III."
 ru = "Пять миссий для The Settlers III."
 zh-Hans = "《工人物语3》的五个任务。"
+pl = "Pięć misji do The Settlers III."
 
 [[source]]
 id = "held-aus-kapima"
@@ -742,6 +777,7 @@ fr = "Trois missions pour The Settlers III."
 es = "Tres misiones para The Settlers III."
 ru = "Три миссии для The Settlers III."
 zh-Hans = "《工人物语3》的三个任务。"
+pl = "Trzy misje do The Settlers III."
 
 [[source]]
 id = "atlantis-lebt"
@@ -768,6 +804,7 @@ fr = "Dix missions faites pour les dix ans de The Settlers IV. Elles sont aussi 
 es = "Diez misiones hechas para el décimo cumpleaños de The Settlers IV. También están en la colección de Settlers United."
 ru = "Десять миссий к десятилетию The Settlers IV. Есть и в коллекции Settlers United."
 zh-Hans = "为《工人物语4》十周年制作的十个任务。Settlers United 的合集里也有。"
+pl = "Dziesięć misji na dziesiąte urodziny The Settlers IV. Są też w zbiorze Settlers United."
 
 [[source]]
 id = "punische-kriege-1"
@@ -795,6 +832,7 @@ fr = "Rome contre Carthage, du débarquement à Messine à la conquête de la Si
 es = "Roma contra Cartago, del desembarco en Mesina a la conquista de Sicilia, en nueve misiones. También están en la colección de Settlers United."
 ru = "Рим против Карфагена, от высадки в Мессине до завоевания Сицилии, в девяти миссиях. Есть и в коллекции Settlers United."
 zh-Hans = "罗马对迦太基，从登陆墨西拿到征服西西里，共九个任务。Settlers United 的合集里也有。"
+pl = "Rzym przeciw Kartaginie, od lądowania w Mesynie do podboju Sycylii, w dziewięciu misjach. Są też w zbiorze Settlers United."
 
 [[source]]
 id = "punische-kriege-2-3"
@@ -817,6 +855,7 @@ fr = "Neuf missions pour The Settlers IV ; la suite de la première guerre."
 es = "Nueve misiones para The Settlers IV; la continuación de la primera guerra."
 ru = "Девять миссий для The Settlers IV; продолжение Первой войны."
 zh-Hans = "《工人物语4》的九个任务，第一次战争的续篇。"
+pl = "Dziewięć misji do The Settlers IV; dalszy ciąg pierwszej wojny."
 
 [[source]]
 id = "dark-mirror"
@@ -838,6 +877,7 @@ fr = "Sept missions pour The Settlers IV de l'autre côté : ici, tu mènes le P
 es = "Siete misiones para The Settlers IV en el otro bando: aquí guías al Pueblo Oscuro. También están en la colección de Settlers United."
 ru = "Семь миссий для The Settlers IV на другой стороне: здесь ты ведёшь Тёмный народ. Есть и в коллекции Settlers United."
 zh-Hans = "《工人物语4》的七个任务，站在另一边：由你带领黑暗部族。Settlers United 的合集里也有。"
+pl = "Siedem misji do The Settlers IV po drugiej stronie: tu prowadzisz Mroczne Plemię. Są też w zbiorze Settlers United."
 [source.note]
 en = "In the original it needs changed numbers for the houses of the Dark Tribe. They are not built in here yet."
 de = "Im Original braucht sie geänderte Werte für die Häuser des Dunklen Volks. Die sind hier noch nicht eingebaut."
@@ -845,6 +885,7 @@ fr = "Dans l'original, il lui faut des valeurs modifiées pour les maisons du Pe
 es = "En el original necesita valores cambiados para las casas del Pueblo Oscuro. Aquí aún no están incluidos."
 ru = "В оригинале для неё нужны изменённые числа домов Тёмного народа. Здесь их пока нет."
 zh-Hans = "在原版中需要修改黑暗部族房屋的数值，这里尚未内置。"
+pl = "W oryginale potrzebuje zmienionych liczb dla domów Mrocznego Plemienia. Tutaj nie są jeszcze wbudowane."
 
 [[source]]
 id = "kriegerherz"
@@ -866,6 +907,7 @@ fr = "Six missions pour The Settlers IV, en allemand et en anglais."
 es = "Seis misiones para The Settlers IV, en alemán e inglés."
 ru = "Шесть миссий для The Settlers IV, на немецком и английском."
 zh-Hans = "《工人物语4》的六个任务，有德语和英语。"
+pl = "Sześć misji do The Settlers IV, po niemiecku i angielsku."
 
 [[source]]
 id = "alexander-der-grosse"
@@ -886,6 +928,7 @@ fr = "Douze missions pour The Settlers IV par neuf créateurs de cartes."
 es = "Doce misiones para The Settlers IV de nueve creadores de mapas."
 ru = "Двенадцать миссий для The Settlers IV от девяти авторов карт."
 zh-Hans = "九位制图者为《工人物语4》制作的十二个任务。"
+pl = "Dwanaście misji do The Settlers IV od dziewięciu twórców map."
 
 [[source]]
 id = "waldroeschen"
@@ -907,6 +950,7 @@ fr = "Onze missions pour The Settlers IV d'après le roman."
 es = "Once misiones para The Settlers IV basadas en la novela."
 ru = "Одиннадцать миссий для The Settlers IV по роману."
 zh-Hans = "根据小说改编的《工人物语4》十一个任务。"
+pl = "Jedenaście misji do The Settlers IV według powieści."
 
 [[source]]
 id = "herr-der-ringe"
@@ -928,6 +972,7 @@ fr = "Huit missions pour The Settlers IV, faites par des amateurs des livres."
 es = "Ocho misiones para The Settlers IV, hechas por aficionados a los libros."
 ru = "Восемь миссий для The Settlers IV от поклонников книг."
 zh-Hans = "书迷为《工人物语4》制作的八个任务。"
+pl = "Osiem misji do The Settlers IV, zrobionych przez miłośników książek."
 [source.note]
 en = "Maps 2 to 7 are locked with code words that the map before tells. Unpack them yourself, then choose the folder."
 de = "Die Karten 2 bis 7 sind mit Codewörtern verschlossen, die die Karte davor verrät. Entpacke sie selbst und wähle dann den Ordner."
@@ -935,6 +980,7 @@ fr = "Les cartes 2 à 7 sont protégées par des mots de passe donnés par la ca
 es = "Los mapas 2 a 7 están cerrados con palabras clave que revela el mapa anterior. Descomprímelos tú y luego elige la carpeta."
 ru = "Карты со 2 по 7 закрыты словами, которые открывает предыдущая карта. Распакуй их сам и выбери папку."
 zh-Hans = "第2至7张地图用密码锁住，密码由前一张地图给出。请自行解压后选择文件夹。"
+pl = "Mapy od 2 do 7 są zamknięte hasłami, które zdradza poprzednia mapa. Rozpakuj je samodzielnie, a potem wybierz folder."
 
 [[source]]
 id = "geschichte-siziliens"
@@ -954,6 +1000,7 @@ fr = "L'histoire de la Sicile en une suite de missions pour The Settlers IV."
 es = "La historia de Sicilia en una serie de misiones para The Settlers IV."
 ru = "История Сицилии в ряде миссий для The Settlers IV."
 zh-Hans = "以《工人物语4》的一系列任务讲述西西里的历史。"
+pl = "Historia Sycylii jako szereg misji do The Settlers IV."
 [source.note]
 en = "Each map tells the code word that unpacks the next one. Unpack them yourself, then choose the folder."
 de = "Jede Karte verrät das Codewort, mit dem sich die nächste entpacken lässt. Entpacke sie selbst und wähle dann den Ordner."
@@ -961,6 +1008,7 @@ fr = "Chaque carte donne le mot de passe de la suivante. Décompresse-les toi-m�
 es = "Cada mapa revela la palabra clave del siguiente. Descomprímelos tú y luego elige la carpeta."
 ru = "Каждая карта открывает слово для распаковки следующей. Распакуй их сам и выбери папку."
 zh-Hans = "每张地图会给出解压下一张的密码。请自行解压后选择文件夹。"
+pl = "Każda mapa zdradza hasło, które rozpakowuje następną. Rozpakuj je samodzielnie, a potem wybierz folder."
 
 # ---- Widelands' add-ons --------------------------------------------------
 
@@ -985,3 +1033,4 @@ fr = "Des extensions pour Widelands faites par ses joueurs. Ce programme sait ut
 es = "Extensiones para Widelands hechas por sus jugadores. Este programa ya usa los paquetes de mapas; las tribus, los mundos y las reglas llegarán más adelante."
 ru = "Дополнения для Widelands от его игроков. Пока программа использует наборы карт; новые народы, миры и правила появятся позже."
 zh-Hans = "Widelands 玩家制作的附加内容。本程序目前可以使用其中的地图包，新部族、世界和规则以后再支持。"
+pl = "Dodatki do Widelands od jej graczy. Ten program umie na razie używać zestawów map; nowe plemiona, światy i zasady przyjdą później."
