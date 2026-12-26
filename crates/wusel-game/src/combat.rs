@@ -910,6 +910,7 @@ impl Game {
             p.soldiers_produced += 1;
         }
         self.tally_settler(owner, r.stype);
+        crate::script_api::settler_changed_type(self, r.stype);
         self.unit_made(id);
         let tribe = self.entities.get(id).map_or(0, |e| e.tribe);
         let hp = self.max_hp(tribe, r.stype);

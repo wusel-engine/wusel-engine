@@ -155,7 +155,7 @@ impl Menu {
         self.at.manner = whose.filter(|w| (*w == 0) != old);
         self.use_manner();
         if whose.is_some_and(|w| MANNERS[w].0 == OWN_MENU) {
-            // the menu of the game, with everything else as it is recommended
+            // the menu of the game, with everything else as in Modern
             self.set_option(ui, "menu", 0);
         }
         self.guests_changed();

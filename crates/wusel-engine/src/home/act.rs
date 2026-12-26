@@ -323,7 +323,9 @@ impl Home {
             Out::SaveMatch(name) => self.acts.push(Act::SaveMatch(name)),
             Out::Away(away) => self.acts.push(Act::Away(away)),
             Out::Trick { player, trick } => self.acts.push(Act::Trick { player, trick }),
-            Out::AskReport => self.acts.push(Act::Report),
+            Out::AskHelp => self.acts.push(Act::Help),
+            // (from the help about what was there before it, not about the help)
+            Out::AskReport => self.acts.push(Act::Report { before: self.menu.page() == "help" }),
             Out::SendReport(w) => self.send_report(*w),
             Out::DropReport(id) => self.drop_report(&id),
             Out::Quit => self.acts.push(Act::Quit),
@@ -530,15 +532,11 @@ impl Home {
         Ok((Session::local(game, me), map.texture_set().into()))
     }
 
-    /// What the campaign goes on with after the mission played last: the one that follows it, else
-    /// one that is open and not won yet.
+    /// What the campaign goes on with after the mission played last.
     pub(super) fn mission_after(&self) -> Option<Mission> {
         let m = self.mission.as_ref()?;
-        let (c, progress) = (self.menu.world.campaigns.iter().find(|c| c.id == m.campaign)?, &self.menu.world.progress);
-        let at = c.missions.iter().position(|x| x.id == m.id);
-        let follows = c.missions.iter().position(|x| x.after.iter().any(|n| Some(*n) == at));
-        let open = || progress.next_mission(c).filter(|&n| progress.win(&c.id, &c.missions[n].id).is_none());
-        let next = c.missions.get(follows.or_else(open)?).filter(|x| x.id != m.id)?;
+        let c = self.menu.world.campaigns.iter().find(|c| c.id == m.campaign)?;
+        let next = c.missions.get(self.menu.world.progress.mission_after(c, &m.id)?)?;
         Some(Mission { id: next.id.clone(), ..m.clone() })
     }
 

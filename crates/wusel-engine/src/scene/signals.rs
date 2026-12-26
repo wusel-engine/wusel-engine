@@ -35,7 +35,7 @@ impl Scene {
     }
 
     /// The part of the view where the land is not under the panel.
-    pub(super) fn open_land(&self, (w, h): (u32, u32)) -> [f32; 4] {
+    pub(crate) fn open_land(&self, (w, h): (u32, u32)) -> [f32; 4] {
         let left = (self.ui.map_shape().w as f32).min(w as f32 / 2.0);
         [left, 0.0, w as f32 - left, h as f32]
     }
@@ -144,6 +144,8 @@ impl Scene {
         let density = crate::home::folders::density() / self.stretched.max(0.1);
         self.ui.fingers = self.fingers.lay(there, self.open_land(self.ui.screen), density, crate::ui::fingers::LEAST).to_vec();
         self.ui.help_at = self.fingers.question();
+        let (w, h) = self.ui.screen;
+        self.ui.script.finger = wusel_players::fingers::side(density, (w as f32, h as f32), 0.0) as f32;
     }
 
     /// A finger on the view, in the game's pixels: whether it is on one of the buttons, and which

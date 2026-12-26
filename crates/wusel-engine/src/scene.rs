@@ -820,7 +820,7 @@ pub struct Scene {
     pub texture_set: u32,
     pub ui: crate::ui::Ui,
     ui_pipe: SpritePipeline,
-    ui_batch: Batch,
+    pub(crate) ui_batch: Batch,
     /// Cursor position (window pixels) for tooltips.
     pub cursor: (f32, f32),
     /// Placement markers for the selected building: cell → level (1..8).
@@ -1599,6 +1599,7 @@ impl Scene {
         self.ui.history_at(self.session.running(), g);
         self.sight = self.sight.take().map(|_| Default::default());
         self.converting.clear();
+        self.recall_lesson();
         self.forget();
         // (it may be long before the end)
         if self.flow.ended.is_some() {
@@ -2406,7 +2407,7 @@ impl Scene {
         out
     }
 
-    fn white(&mut self, gpu: &Gpu) -> SpriteRef {
+    pub(crate) fn white(&mut self, gpu: &Gpu) -> SpriteRef {
         if self.white.is_none() {
             let mut s =
                 self.sprites
@@ -3116,6 +3117,9 @@ impl Scene {
         self.audio.few_equal = crate::options::on("few_equal_sounds");
         self.audio.update(self.session.game(), &audio_view, tick_f, self.mil.fog.as_ref(), &self.mil.moving);
         for (at, what) in std::mem::take(&mut self.mil.notices) {
+            if matches!(what, wusel_game::notices::Notice::NoWood | wusel_game::notices::Notice::NoStone | wusel_game::notices::Notice::NoFish) && self.find_more_work(at) {
+                continue;
+            }
             if let Some((name, kind)) = crate::warnings::line(what) {
                 let g = self.session.game();
                 let here = |e: &&wusel_game::entity::Entity| e.alive && e.pos == at && e.owner == self.player && matches!(e.kind, wusel_game::entity::Kind::Building(_));
@@ -3398,26 +3402,7 @@ impl Scene {
             &mut self.sets,
             &mut self.ui_batch,
         );
-        // tutorial marker / world cursor: a pulsing frame on the cell
-        let pulse = (self.session.game().tick % 16) as f32 / 16.0;
-        let marks = self.marker_points(w, h);
-        for (p, cursor) in marks {
-            let white = self.white(gpu);
-            let r = 14.0 + 6.0 * pulse;
-            let c = if cursor {
-                [80, 220, 255, 230]
-            } else {
-                [255, 220, 60, 230]
-            };
-            for q in [
-                [p[0] - r, p[1] - r, 2.0 * r, 2.0],
-                [p[0] - r, p[1] + r - 2.0, 2.0 * r, 2.0],
-                [p[0] - r, p[1] - r, 2.0, 2.0 * r],
-                [p[0] + r - 2.0, p[1] - r, 2.0, 2.0 * r],
-            ] {
-                self.ui_batch.push_rect(&white, q, c);
-            }
-        }
+        self.draw_marked_place(gpu, w, h);
         if let Some(b) = self.mil.drag_box {
             let white = self.white(gpu);
             let (x0, x1) = (b[0].min(b[2]), b[0].max(b[2]));

@@ -12,6 +12,7 @@ use crate::{
 use std::rc::Rc;
 use wusel_catalog::{Campaign, Mission, Progress, campaigns::{Difficulty, Kind}};
 use wusel_input::action::Action;
+use wusel_options::{BUILTIN, RECOMMENDED, VANILLA, VANILLA_PLUS};
 use wusel_ui::{
     draw::Pic,
     node::{self, Fit, Id, Node, Sign, picture},
@@ -155,12 +156,26 @@ impl Menu {
         self.tw("campaign-no-files", &[("files", &names.join(", "))])
     }
 
-    /// The three levels, for all campaigns at once.
+    /// Classic and Modern, by their numbers; exactly the original only while it counts (there is a switch for
+    /// it among the options).
+    fn campaign_presets(&self) -> Vec<usize> {
+        let strict = (self.world.campaign_preset == VANILLA).then_some(VANILLA);
+        [VANILLA_PLUS, RECOMMENDED].into_iter().chain(strict).collect()
+    }
+
+    /// One of them, for all campaigns at once.
     fn campaign_preset(&self) -> Pick {
-        let names = ["preset-vanilla", "preset-vanilla-plus", "preset-recommended"];
-        let at = self.world.campaign_preset.min(2);
-        let help = format!("{} {}", self.t(&format!("{}-desc", names[at])), self.t("campaign-preset-help"));
-        Pick { help: help.into(), ..self.pick("preset", "rules-word", names.iter().map(|n| self.t(n)).collect(), at) }
+        let all = self.campaign_presets();
+        let now = self.world.campaign_preset.min(RECOMMENDED);
+        let name = |n: &usize| format!("preset-{}", BUILTIN[*n]);
+        let help = format!("{} {}", self.t(&format!("{}-desc", name(&now))), self.t("campaign-preset-help"));
+        let at = all.iter().position(|n| *n == now).unwrap_or(0);
+        Pick { help: help.into(), ..self.pick("preset", "rules-word", all.iter().map(|n| self.t(&name(n))).collect(), at) }
+    }
+
+    pub(super) fn choose_campaign_preset(&mut self, n: usize) {
+        self.world.campaign_preset = n;
+        self.out(Out::CampaignPreset(n));
     }
 
     fn campaign_items(&self) -> Items {
@@ -383,7 +398,9 @@ impl Menu {
         let words = |t: &wusel_catalog::Text| plain(self.cat(t).trim());
         let mut all: Vec<String> = Vec::new();
         all.extend(m.task.as_ref().map(|t| format!("*{}*", words(t))));
-        all.extend(m.story.as_ref().or(c.story.as_ref()).map(words));
+        // (what a campaign says of itself may be nothing but the task of its first mission)
+        let of_all = c.story.as_ref().filter(|s| !c.missions.iter().any(|m| m.task.as_ref().is_some_and(|t| words(t) == words(*s))));
+        all.extend(m.story.as_ref().or(of_all).map(words));
         all.extend(m.tips.as_ref().filter(|_| tips).map(|t| format!("*{}*\n{}", self.t("mission-tips"), words(t))));
         all.retain(|t| !t.is_empty() && t != "**");
         all.join("\n\n")
@@ -460,8 +477,9 @@ impl Menu {
     pub(crate) fn on_briefing(&mut self, ui: &mut Ui, e: &Event, name: &str) {
         match (&e.what, name) {
             (What::Choose(n), "preset") => {
-                self.world.campaign_preset = *n;
-                self.out(Out::CampaignPreset(*n));
+                if let Some(n) = self.campaign_presets().get(*n).copied() {
+                    self.choose_campaign_preset(n);
+                }
             }
             (What::Choose(n), "difficulty") => {
                 self.at.campaign.difficulty = self.campaign_open().and_then(|c| c.difficulties.get(*n).copied());
@@ -490,8 +508,9 @@ impl Menu {
                 self.at.shelf = name;
             }
             (What::Choose(n), "preset") => {
-                self.world.campaign_preset = *n;
-                self.out(Out::CampaignPreset(*n));
+                if let Some(n) = self.campaign_presets().get(*n).copied() {
+                    self.choose_campaign_preset(n);
+                }
             }
             (What::Press, "briefing") => {
                 if let Some(id) = self.mission_open().map(|(_, _, m)| m.id.clone()) {
