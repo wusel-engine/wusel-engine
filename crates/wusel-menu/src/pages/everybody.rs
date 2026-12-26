@@ -57,13 +57,18 @@ impl Menu {
         let ai = ai::find(&c)?;
         let levels = &ai.about().levels;
         let cheats = |level: u8| ai.about().cheats_at(level).iter().any(|x| x.is_cheating());
-        let name = |(n, l): (u8, &String)| format!("{}{}", self.level_name(l), if cheats(n) { super::free::CHEATS } else { "" });
+        // (in words here: the places below have only the star)
+        let marked = || format!("{}, {}", super::free::CHEATS, self.t("cheats"));
+        let name = |(n, l): (u8, &String)| self.level_name(l) + &if cheats(n) { marked() } else { String::new() };
         let names = (1..).zip(levels).map(name).collect();
-        let mut pick = self.pick("computers", "computers", names, usize::from(c.level).saturating_sub(1));
-        if (1..).zip(levels).any(|(n, _)| cheats(n)) {
-            pick.help = format!("{} ({})", pick.help, self.star_means()).into();
-        }
-        (levels.len() > 1).then_some(pick)
+        (levels.len() > 1).then(|| self.pick("computers", "computers", names, usize::from(c.level).saturating_sub(1)))
+    }
+
+    /// That choice is there and says already what the star means.
+    pub(crate) fn strength_says(&self) -> bool {
+        let of_all = || self.computer_of_all(self.world.setup.as_ref()?);
+        self.strength_pick().is_some()
+            && of_all().is_some_and(|c| ai::find(&c).is_some_and(|a| a.about().cheats_at(c.level).iter().any(|x| x.is_cheating())))
     }
 
     /// A match that is arranged once more has computer players already: the choice for all is what they are.
