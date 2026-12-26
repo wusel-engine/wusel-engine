@@ -178,9 +178,9 @@ pub const OPTIONS: &[Opt] = &[
         ]),
         [0, 4, 4],
     ),
-    // … and what the first page of ours is: a village whose houses lead on, or the entries of a game's
-    // own menu
-    personal("front_page", C::Interface, ALL, Kind::Choice(&[("village", "opt-front-page-village"), ("plain", "opt-front-page-plain")]), [0, 0, 0]),
+    // … and what the first page of ours is: the entries of a game's own menu, or a village whose houses
+    // lead on
+    personal("front_page", C::Interface, ALL, Kind::Choice(&[("village", "opt-front-page-village"), ("plain", "opt-front-page-plain")]), [1, 1, 1]),
     // the menu of one original game also has what the others have (of this machine, so that nobody
     // needs a preset of their own to have friends over)
     global("guests", Kind::Switch),
