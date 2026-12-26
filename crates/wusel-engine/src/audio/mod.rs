@@ -28,6 +28,7 @@ use wusel_game::game::Game;
 use wusel_game::grid::Pos;
 use wusel_game::world::World;
 use wusel_sound::device::Device;
+use wusel_threads::pieces::Pieces;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -264,7 +265,7 @@ pub struct Audio {
     guises: Vec<Option<People>>,
     theirs: Option<Theirs>,
     patch_frames: HashMap<(u8, i32), u32>,
-    trees: Vec<u8>,
+    trees: Pieces<u8>,
     deco_version: u64,
     ambient: [AmbientSlot; 6],
     war: u32,
@@ -375,7 +376,7 @@ impl Audio {
             guises: Vec::new(),
             theirs: None,
             patch_frames: HashMap::new(),
-            trees: Vec::new(),
+            trees: Pieces::default(),
             deco_version: u64::MAX,
             ambient: [AmbientSlot::default(); 6],
             war: 0,
@@ -836,25 +837,19 @@ impl Audio {
             return;
         }
         self.deco_version = w.deco_version;
-        if self.trees.len() != w.deco_stage.len() {
-            self.trees = w.deco_stage.to_vec();
+        let before = std::mem::replace(&mut self.trees, w.deco_stage.clone());
+        if before.len() != w.deco_stage.len() {
             return;
         }
         let (y0, y1, x_of) = visible_cells(view, w);
-        let mut falls = Vec::new();
-        for y in y0..y1 {
-            let (xa, xb) = x_of(y);
-            for x in xa..xb {
-                let p = Pos::new(x, y);
-                let i = w.idx(p);
-                if self.trees[i] == 3 && w.deco_stage[i] == 4 && w.deco[i] != 0 && fog.is_none_or(|f| f.visible(p)) {
-                    falls.push(p);
-                }
-            }
-        }
-        self.trees = w.deco_stage.to_vec();
+        let seen = |p: Pos| {
+            let (xa, xb) = x_of(p.y);
+            (y0..y1).contains(&p.y) && (xa..xb).contains(&p.x) && fog.is_none_or(|f| f.visible(p))
+        };
+        // (only what has changed is looked at, not all of the land)
+        let felled = before.differences(&w.deco_stage).filter(|&(i, before, now)| *before == 3 && *now == 4 && w.deco[i] != 0);
         let at = |p: Pos| point_pos(p.x as u32, p.y as u32, w.height[w.idx(p)]);
-        let falls = falls.into_iter().map(|p| Due { noise: Noise::Ours(SOUND_WORK_TREEFALL), at: at(p), work: true });
+        let falls = felled.map(|(i, ..)| w.pos(i)).filter(|&p| seen(p)).map(|p| Due { noise: Noise::Ours(SOUND_WORK_TREEFALL), at: at(p), work: true });
         self.play_all(view, falls.collect());
     }
 

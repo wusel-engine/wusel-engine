@@ -105,6 +105,8 @@ pub struct Place {
     pub number: usize,
     /// What the interface was last fitted to.
     sized: Option<(Area, Screen, u32)>,
+    /// Pixels of the screen for one of the land at its usual size.
+    pub near: u32,
     held: Option<Held>,
     /// The point whose window was open last, for new observation windows.
     chosen: Option<Point>,
@@ -172,6 +174,7 @@ impl Place {
             waiting: index > 0,
             number: index,
             sized: None,
+            near: 1,
             held: None,
             chosen: None,
             todo: Vec::new(),
@@ -200,7 +203,7 @@ impl Place {
     }
 
     pub fn viewpoint(&self, shared: &Shared) -> Viewpoint {
-        let ((x, y), view) = self.eye.frame(self.land(shared), self.ui.scale(), self.area.size());
+        let ((x, y), view) = self.eye.frame(self.land(shared), self.near, self.area.size());
         Viewpoint { player: self.seat.player, viewer: self.viewer, center: Point { x, y }, view, page: self.pages.front().copied() }
     }
 
@@ -212,7 +215,8 @@ impl Place {
 
     pub fn place(&mut self, shared: &Shared, area: Area, views: usize) {
         let screen = if self.is_couch(shared, views) { Screen::Couch } else { Screen::Desk };
-        let scale = shared.options.ui_scale.unwrap_or_else(|| self.ui.fitting_scale(area.w, area.h, screen)).max(1);
+        self.near = shared.options.ui_scale.unwrap_or_else(|| self.ui.fitting_scale(area.w, area.h, screen)).max(1);
+        let scale = wusel_ui_s2::Ui::sized(self.near, shared.options.panel_size, area.w, area.h);
         if self.sized.replace((area, screen, scale)) == Some((area, screen, scale)) {
             return;
         }
@@ -239,9 +243,14 @@ impl Place {
         }
     }
 
+    /// What this seat sees of the land, in pixels of the screen.
+    pub fn camera(&self) -> wusel_gpu::Camera {
+        self.eye.camera(self.near)
+    }
+
     /// The node below the pointer.
     pub fn node(&self, shared: &Shared) -> Point {
-        let camera = self.eye.camera(self.ui.scale());
+        let camera = self.camera();
         let (x, y) = view::pick_node(self.land(shared), &camera, self.area.size(), self.local());
         Point { x, y }
     }
@@ -316,8 +325,7 @@ impl Place {
                 *last = (x, y);
                 // The original moves the view twice as far as the mouse.
                 let by = if *land { by.map(|v| -v) } else { by.map(|v| v * 2.0) };
-                let scale = self.ui.scale();
-                self.eye.scroll(&a.shared.viewers[self.viewer].eyes.scene.land, scale, by);
+                self.eye.scroll(&a.shared.viewers[self.viewer].eyes.scene.land, self.near, by);
             }
             Some(Held::List { y: last }) => {
                 let row = (row_height(&self.ui.look) * self.ui.scale() as i32) as f32;
@@ -598,7 +606,7 @@ impl Place {
             }
             // A button that is not the wheel; held ones zoom in `glide`.
             Phase::Down if !a.shared.options.free_zoom && self.eye.is_large() != (way > 0.0) => {
-                self.eye.toggle_zoom(self.land(a.shared), self.ui.scale());
+                self.eye.toggle_zoom(self.land(a.shared), self.near);
             }
             _ => {}
         }
@@ -606,7 +614,7 @@ impl Place {
 
     fn zoom(&mut self, shared: &Shared, by: f32) {
         let (low, high) = shared.options.zoom;
-        let scale = self.ui.scale();
+        let scale = self.near;
         let low = wusel_gpu::farthest(low, scale as f32, self.area.size(), self.land(shared).size());
         let zoom = (self.eye.zoom * by).clamp(low, high);
         let [x, y] = self.local();
@@ -625,7 +633,7 @@ impl Place {
             x += edge(px, self.area.w) as f32;
             y += edge(py, self.area.h) as f32;
         }
-        let scale = self.ui.scale();
+        let scale = self.near;
         if (x, y) != (0.0, 0.0) {
             let way = options.scroll_speed * scale as f32 * dt;
             let land = self.land(a.shared);

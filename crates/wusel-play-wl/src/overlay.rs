@@ -68,7 +68,7 @@ pub fn buildings(place: &Place, a: Around, pen: &mut Pen) {
     if !(place.shown.names || place.shown.status) || place.eye.zoom < 0.5 {
         return;
     }
-    let camera = place.eye.camera(place.k);
+    let camera = place.camera();
     let window = view::window(&camera, place.area.size());
     for y in window.y..window.y + window.rows as i32 {
         for x in window.x..window.x + window.columns as i32 {
@@ -104,7 +104,7 @@ pub fn numbers(place: &Place, a: Around, sees: impl Fn(Pt) -> bool, pen: &mut Pe
     if place.eye.zoom < 0.3 || !a.options.numbers.now(a.who.iter().map(|w| w.color)) {
         return;
     }
-    let camera = place.eye.camera(place.k);
+    let camera = place.camera();
     let window = view::window(&camera, place.area.size());
     let px = 12.0 * place.k;
     let high = Art::line_height(px);

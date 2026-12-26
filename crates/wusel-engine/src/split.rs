@@ -409,7 +409,9 @@ pub fn pass(primary: &mut Scene, views: &mut [View], beside: Option<&mut Beside>
 /// Tells the views how large their pixels are in the window; `rects`: where they are there.
 pub fn stretch<'a>(scenes: impl Iterator<Item = &'a mut Scene>, rects: &[[u32; 4]]) {
     for (sc, rect) in scenes.zip(rects) {
-        sc.stretched = crate::upscale::factor(rect[3]);
+        let f = crate::upscale::factor(rect[3]);
+        sc.enlarge(crate::panel_size::times(crate::upscale::game_size((rect[2], rect[3]), f)));
+        sc.stretched = f * sc.enlarged;
     }
 }
 
@@ -454,7 +456,7 @@ pub fn render(
     beside: Option<&mut Beside>,
 ) {
     let Layout { views: rects, table } = layout(views.len() + 1, beside.as_deref(), w, h);
-    let zoom = views.iter().fold(primary.camera.zoom, |z, v| z.max(v.scene.camera.zoom));
+    let zoom = views.iter().fold(primary.zoom(), |z, v| z.max(v.scene.zoom()));
     primary.begin_frame(gpu, beside.as_ref().map_or(zoom, |b| zoom.max(b.play.nearest())));
     primary.render_in(gpu, target, rects[0], true);
     for (v, r) in views.iter_mut().zip(&rects[1..]) {

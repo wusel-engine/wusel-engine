@@ -1714,7 +1714,7 @@ fn the_menu_of_an_original_game() {
         _ => Vec::new(),
     };
     // as little as possible, and nothing is further away than two steps
-    let all = ["Tutorial", "Single player", "Multiplayer", "Continue", "Load", "Help", "Options", "Editor", "Quit"];
+    let all = ["Tutorial", "Single player", "Multiplayer", "Continue", "Load", "Help", "Options", "Editor", "Report", "Quit"];
     assert_eq!(names(&d, "main"), all);
     d.click("single");
     let alone = ["Campaigns", "Maps", "Random map", "Who plays here?", "Achievements", "Computer players", "Back"];

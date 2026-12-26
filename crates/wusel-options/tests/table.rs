@@ -216,6 +216,7 @@ fn shared_or_personal() {
         "ranges",
         // the original shows it to anybody who sets it
         "work_area",
+        "healer_area",
         // the message about it leads there
         "attack_marks",
         // allies could tell each other in the chat
@@ -234,6 +235,7 @@ fn shared_or_personal() {
         "near_work",
         "map_marks",
         "panel_map",
+        "panel_size",
         "large_map",
         // (who is in the fog stays there)
         "live_map",

@@ -147,7 +147,7 @@ pub struct Place {
     /// Which of the seats this is.
     pub number: usize,
     /// What the interface was last fitted to.
-    sized: Option<(Area, Screen, Option<u32>)>,
+    sized: Option<(Area, Screen, Option<u32>, u32)>,
     held: Option<Held>,
     /// Where the left button went down, in land pixels, and whether a frame is
     /// drawn from there. The view may move meanwhile.
@@ -285,9 +285,11 @@ impl Place {
         let couch = self.is_couch(shared, views);
         let screen = if couch { Screen::Couch } else { Screen::Desk };
         let scale = shared.options.ui_scale;
-        let is_new = self.sized.replace((area, screen, scale)) != Some((area, screen, scale));
+        let now = (area, screen, scale, shared.options.panel_size);
+        let is_new = self.sized.replace(now) != Some(now);
         if is_new {
             self.area = area;
+            self.ui.percent = shared.options.panel_size;
             self.ui.resize(area.w, area.h, screen, scale);
         }
         // The panel has sizes of its own that the player can change.
@@ -667,7 +669,7 @@ impl Place {
             y += edge(py, self.area.h) as f32;
         }
         if (x, y) != (0.0, 0.0) {
-            let way = (300.0 + 14.0 * self.me.own.scroll_speed as f32) * self.ui.scale() as f32 * dt;
+            let way = (300.0 + 14.0 * self.me.own.scroll_speed as f32) * self.ui.usual_scale() as f32 * dt;
             self.me.eye.scroll([x.clamp(-1.0, 1.0) * way, y.clamp(-1.0, 1.0) * way]);
             // The pointer is over another part of the land now.
             self.move_pointer(a);

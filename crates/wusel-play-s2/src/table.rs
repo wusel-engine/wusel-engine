@@ -327,7 +327,7 @@ impl Table {
             place.ui.border = new.border;
             if old.free_zoom && !new.free_zoom {
                 let land = &self.shared.viewers[place.viewer].eyes.scene.land;
-                place.eye.settle_zoom(land, place.ui.scale());
+                place.eye.settle_zoom(land, place.near);
             }
         }
         if let Some(look) = &self.own_look {
@@ -640,7 +640,7 @@ impl Table {
         let alone = self.shared.among.is_none();
         let Some(place) = self.places.get_mut(seat) else { return };
         place.eye.center = if alone { place.land(&self.shared).keep(camera.center) } else { camera.center };
-        place.eye.zoom = camera.zoom / place.ui.scale() as f32;
+        place.eye.zoom = camera.zoom / place.near as f32;
     }
 
     /// From now on the first seat's view is all there is, without an interface,
@@ -657,7 +657,7 @@ impl Table {
         let alone = self.shared.among.is_none();
         for (place, &(center, zoom)) in self.places.iter_mut().zip(eyes) {
             place.eye.center = if alone { place.land(&self.shared).keep(center) } else { center };
-            place.eye.zoom = zoom / place.ui.scale() as f32;
+            place.eye.zoom = zoom / place.near as f32;
         }
     }
 
@@ -676,7 +676,7 @@ impl Table {
     pub fn views(&self) -> Vec<WorldView> {
         let one = |p: &Place| WorldView {
             area: [p.area.x, p.area.y, p.area.w, p.area.h],
-            camera: p.eye.camera(p.ui.scale()),
+            camera: p.camera(),
             player: self.shared.viewers[p.viewer].player,
         };
         let window = |&(i, window, area): &Observed| {
@@ -949,7 +949,7 @@ impl Table {
             Action::ToggleAid => place.aid = Some(!place.shows_places(&self.shared)),
             Action::ToggleNames => place.names = !place.names,
             Action::ToggleProductivity => place.productivity = !place.productivity,
-            Action::ToggleZoom => place.eye.toggle_zoom(land, scale),
+            Action::ToggleZoom => place.eye.toggle_zoom(land, place.near),
             Action::SwitchLook => self.out.push(Out::SwitchLook),
             Action::Settings => self.out.push(Out::Settings),
             Action::Report => {
@@ -1107,7 +1107,7 @@ impl Table {
             let mut windows = Vec::new();
             for place in self.places.iter().filter(|p| p.viewer == n) {
                 let scale = place.ui.scale();
-                windows.push(view::window(land, &place.eye.camera(scale), place.area.size()));
+                windows.push(view::window(land, &place.camera(), place.area.size()));
                 // At most a quarter of the view.
                 let size = (place.area.w / 2, place.area.h / 2);
                 windows.extend(place.worlds.values().map(|w| view::window(land, &w.eye.camera(scale), size)));
@@ -1221,7 +1221,7 @@ impl Table {
         for place in &self.places {
             let eyes = &self.shared.viewers[place.viewer].eyes;
             let land = &eyes.scene.land;
-            let camera = place.eye.camera(place.ui.scale());
+            let camera = place.camera();
             let window = view::window(land, &camera, place.area.size());
             let whole = self.size.0 as f32;
             for p in eyes::nodes(land, &window) {
@@ -1301,7 +1301,7 @@ impl Table {
         let (mut water, mut all) = (0, 0);
         for place in &self.places {
             let land = place.land(&self.shared);
-            let camera = place.eye.camera(place.ui.scale());
+            let camera = place.camera();
             let window = view::window(land, &camera, place.area.size());
             for p in eyes::nodes(land, &window) {
                 all += 1;
@@ -1407,14 +1407,14 @@ impl Table {
             }
         }
         let parts = self.places.iter().map(|p| [p.area.x, p.area.y, p.area.w, p.area.h]);
-        let zoom = self.places.iter().map(|p| p.eye.zoom * p.ui.scale() as f32).fold(1.0, f32::max);
+        let zoom = self.places.iter().map(|p| p.eye.zoom * p.near as f32).fold(1.0, f32::max);
         self.sharpen.put(gpu, target, first, parts, zoom);
     }
 
     /// Prepares the world of a seat's view.
     fn world(&mut self, gpu: &Gpu, state: &State, now: Now, i: usize) {
         let place = &self.places[i];
-        let camera = place.eye.camera(place.ui.scale());
+        let camera = place.camera();
         let window = view::window(place.land(&self.shared), &camera, place.area.size());
         let marks = self.marks(state, i, &window);
         let place = &self.places[i];
@@ -1573,7 +1573,7 @@ impl Table {
         place.ui.scrolls = drags;
         let place = &self.places[i];
         let mut below = Painter::new(&a.shared.look);
-        let camera = place.eye.camera(place.ui.scale());
+        let camera = place.camera();
         let window = view::window(place.land(a.shared), &camera, place.area.size());
         overlay::numbers(place, a, &window, &mut below);
         overlay::buildings(place, a, &window, &mut below);
@@ -1650,14 +1650,13 @@ impl Table {
     /// Moves a view by pixels of the screen.
     pub fn scroll(&mut self, seat: usize, by: [f32; 2]) {
         let place = &mut self.places[seat];
-        let scale = place.ui.scale();
-        place.eye.scroll(&self.shared.viewers[place.viewer].eyes.scene.land, scale, by);
+        place.eye.scroll(&self.shared.viewers[place.viewer].eyes.scene.land, place.near, by);
     }
 
     /// Where a node is in the window.
     pub fn screen(&self, seat: usize, node: Pt) -> (f32, f32) {
         let place = &self.places[seat];
-        let camera = place.eye.camera(place.ui.scale());
+        let camera = place.camera();
         let [x, y] = screen(place.land(&self.shared), &camera, place.area.size(), node);
         (place.area.x as f32 + x, place.area.y as f32 + y)
     }
