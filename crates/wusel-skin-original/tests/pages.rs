@@ -16,7 +16,9 @@ use wusel_menu::{KINDS, sample, usual, world::World};
 use wusel_skin_original::GAMES;
 use wusel_ui::{
     draw::Pic,
+    geom::Rect,
     node::id,
+    page::Body,
     screen::Screen,
     skin::Skin,
     ui::What,
@@ -130,6 +132,26 @@ fn nothing_is_forgotten() {
         let usual = || desk::drawn().then(|| usual::arrange(&all, &d.ui.room(), d.skin.theme()));
         let Some(n) = d.skin.arrange(&all, &d.ui.room()).or_else(usual) else { return vec!["not arranged".into()] };
         usual::forgotten(&all, &n).into_iter().map(|s| format!("forgets {s}")).collect()
+    });
+}
+
+/// The card for the last match stands beside the entries, on every screen.
+#[test]
+fn the_last_match_covers_nothing() {
+    everywhere(&["full", "untidy"], &["de", "fr", "ru"], |d, kind| {
+        if !["start", "single"].contains(&kind) {
+            return Vec::new();
+        }
+        let page = d.menu.shown();
+        let items = page.parts.iter().filter_map(|p| if let Body::Items(l) = &p.body { Some(&l.items) } else { None });
+        let Some(pic) = items.flatten().find(|i| i.id == id("continue")).and_then(|i| i.pic) else { return Vec::new() };
+        if !d.ui.paint(d.now).list.pictures().any(|p| p == pic) {
+            // (there is no room for it: an entry like the others)
+            return Vec::new();
+        }
+        let Some(on) = d.ui.rect(id("continue")) else { return vec!["the last match cannot be gone on with".into()] };
+        let card = Rect::new(on.x, on.y - on.w * 0.5, on.w, on.h + on.w * 0.5);
+        d.ui.places().into_iter().filter(|(i, r)| *i != id("continue") && r.overlaps(&card, 0.5)).map(|(i, _)| format!("the last match lies over {i:?}")).collect()
     });
 }
 
