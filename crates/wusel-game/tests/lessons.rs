@@ -2,7 +2,8 @@
 
 //! The lessons of the original, played to their end by somebody who does what their texts ask
 //! (`lessons.txt`: what to do in which step of a lesson's script). With the installed game only.
-//! `WUSEL_LESSON=5` plays one of them and tells what happens, `WUSEL_LESSON_PLAN` names another plan.
+//! `WUSEL_LESSON=5` plays one of them and tells what happens, `WUSEL_LESSON_PLAN` names another plan,
+//! `WUSEL_LESSON_SKIP=9-11` goes from one step to another.
 
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
@@ -273,6 +274,9 @@ impl Pupil {
 fn play(lesson: u32, plan: &[Task]) -> Option<Result<Pupil, String>> {
     let mut p = Pupil::new(game(&format!("Map/Tutorial/Tutorial{lesson:02}.map"))?);
     let tell = std::env::var_os("WUSEL_LESSON").is_some();
+    // `WUSEL_LESSON_SKIP=9-11,20-21`: on from a step where it stands still, to see what comes after it
+    let skips = std::env::var("WUSEL_LESSON_SKIP").unwrap_or_default();
+    let skips: Vec<(i32, i32)> = skips.split(',').filter_map(|s| s.split_once('-')).map(|(a, b)| (a.parse().unwrap(), b.parse().unwrap())).collect();
     // (when each task was done, in the step it is now)
     let mut done: HashMap<usize, u32> = HashMap::new();
     let (mut step, mut since) = (i32::MIN, 0);
@@ -291,6 +295,11 @@ fn play(lesson: u32, plan: &[Task]) -> Option<Result<Pupil, String>> {
             }
             (step, since) = (now, p.g.tick);
             done.clear();
+        }
+        if let Some((_, to)) = skips.iter().find(|(from, _)| *from == now && p.g.tick - since > 200) {
+            let l = p.g.script.lua.as_mut().unwrap();
+            l.set_global("gTutorialStep", wusel_script::Value::Num(f64::from(*to)));
+            continue;
         }
         if p.g.tick - since > PATIENCE {
             return Some(Err(format!("lesson {lesson} stands still in step {step}: {:?}", p.g.script.asked)));
