@@ -882,7 +882,7 @@ impl<'a> Painter<'a> {
             Kind::Chart(c) => {
                 let c = c.clone();
                 let beside = t.items.get(it.parent).filter(|p| matches!(p.node.kind, Kind::Stack)).map(|p| p.kids.clone());
-                let over = beside.and_then(|all| all.iter().map(|k| &t.items[*k]).find(|x| x.node.plate == Some(Plate::Bubble)).map(|x| x.rect.shift(dx, dy)));
+                let over = beside.and_then(|all| all.iter().map(|k| &t.items[*k]).find(|x| x.node.plate == Some(Plate::Bubble) && !x.gone).map(|x| x.rect.shift(dx, dy)));
                 self.chart(&c, inner, over, ink);
             }
             Kind::Plot(p) => {

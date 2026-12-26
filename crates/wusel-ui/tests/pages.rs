@@ -1134,7 +1134,9 @@ fn shares_are_read_like_curves() {
 fn a_box_over_a_chart_has_room_there() {
     use wusel_ui::{node::{Chart, Curve, chart, label, stack}, page::{Body, Page}, theme::Plate};
     let curve = Curve { color: [200, 40, 40, 255], text: "1".into(), points: vec![(0.0, 0.2), (1.0, 0.8)], ..Curve::default() };
-    let field = Chart { curves: vec![curve], at: Some(0.5), reads: true, ..Chart::default() };
+    // (the names of the times and of the heights are left out below the box, not the other way round)
+    let along = (0..=10).map(|n| (n as f32 / 10.0, format!("{n} min").into())).collect();
+    let field = Chart { curves: vec![curve], up: vec![(0.0, "0".into()), (0.5, "50".into()), (1.0, "100".into())], along, at: Some(0.5), reads: true, ..Chart::default() };
     let shown = |high: f32| {
         let field = field.clone();
         let mut d = Desk::new("night", "en", HD);
