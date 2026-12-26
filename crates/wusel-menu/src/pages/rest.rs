@@ -11,7 +11,6 @@ use crate::{
     world::*,
 };
 use wusel_match::GameId;
-use std::rc::Rc;
 use wusel_ui::{
     node::Sign,
     page::*,

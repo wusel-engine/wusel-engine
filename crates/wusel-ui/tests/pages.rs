@@ -857,7 +857,7 @@ fn with_chart(screen: Screen, names: bool) -> Desk {
     };
     let chart = Chart { curves: (1..4).map(curve).collect(), up: vec![(0.0, "0".into()), (1.0, "1200".into())], reads: true, ..Chart::default() };
     let chart = std::rc::Rc::new(chart);
-    let main = move |_: &wusel_ui::screen::Room| column([press("above", label("Above")), Node::new(Kind::Chart(chart.clone())).id("land").fill()]).fill();
+    let main = move |_: &wusel_ui::screen::Room| column(vec![press("above", label("Above")), Node::new(Kind::Chart(chart.clone())).id("land").fill()]).fill();
     d.ui.open(Page::new("with a chart", "plot", "A chart").with("main", Body::Own(std::rc::Rc::new(main))));
     d.wait(1.0);
     d
