@@ -2573,7 +2573,7 @@ fn egyptians_with_the_economy_of_the_trojans() {
     d.click(&format!("tribe:{own}"));
     d.wait(0.4);
     // (folded to one line, as few want them)
-    assert!(d.at(&format!("choice:{}", first + egyptians)).is_none());
+    assert!(d.at(format!("choice:{}", first + egyptians).as_str()).is_none());
     d.ui.focus(0, "tribes-pictures", 0);
     d.wait(0.6);
     d.click("tribes-pictures");
@@ -3306,7 +3306,9 @@ fn tribes_by_their_rules() {
             d.push(1, B::Down);
             d.wait(0.2);
         }
-        (all.into_iter().collect::<Vec<_>>().join("|"), at)
+        // (always at a line one can press, never lost at a heading)
+        assert!(at.iter().all(|s| s.is_some()), "{at:?}");
+        all.into_iter().collect::<Vec<_>>().join("|")
     };
     for (game, home, guests) in [(GameId::S4, "At home: rules of IV", "Rules of III"), (GameId::S3, "At home: rules of III", "Rules of IV")] {
         // the usual list is short: those of the map, and those of the other one
@@ -3314,7 +3316,7 @@ fn tribes_by_their_rules() {
         let n = own(&d);
         d.click(&format!("tribe:{n}"));
         d.wait(0.4);
-        let (all, _) = walk(&mut d);
+        let all = walk(&mut d);
         for text in [home, "Bring their own rules", guests, "Show experimental things"] {
             assert!(all.contains(text), "{game:?}: {text}: {all}");
         }
@@ -3323,7 +3325,7 @@ fn tribes_by_their_rules() {
         let mut d = on_map(1, game);
         d.click(&format!("tribe:{n}"));
         d.wait(0.4);
-        let (all, _) = walk(&mut d);
+        let all = walk(&mut d);
         assert!(all.contains("Nubians") && all.contains("Rules of II|") && all.contains("Only other pictures") && !all.contains("look like"), "{game:?}: {all}");
         // whoever has one keeps it, whatever is offered, and everybody reads whose rules it brings
         let nubians = Tribe { game: GameId::S2, number: 3 };
@@ -3335,7 +3337,7 @@ fn tribes_by_their_rules() {
         assert!(d.reads("II Nubians") && d.reads("Rules of II"));
         d.click(&format!("tribe:{n}"));
         d.wait(0.4);
-        assert!(walk(&mut d).0.contains("Nubians"));
+        assert!(walk(&mut d).contains("Nubians"));
     }
 }
 
