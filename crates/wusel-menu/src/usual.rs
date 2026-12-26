@@ -965,7 +965,12 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room, theme: &Theme, apart: Opti
         if let (Some(_), Len::Units(h), false) = (corner, all.h, below || low || page.hints.is_empty()) {
             all.h = Len::Units((h - 54.0).max(0.0));
         }
-        if below { foot.push(all) } else { beside.push(all) }
+        match &a.body {
+            // (one line for all of them: the table is what matters)
+            Body::Items(l) if below && low && l.items.len() > 1 => foot.push(turning(l.items.iter().map(|i| button(i, true)).collect()).gap(10.0).wide()),
+            _ if below => foot.push(all),
+            _ => beside.push(all),
+        }
     }
     if beside.is_empty() {
         let middle = middle.fill();
