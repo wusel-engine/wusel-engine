@@ -165,9 +165,8 @@ fn plain(cx: &Ctx, s: &mut Sheet, h: &HouseInfo, name: &str, inside: &Inside) {
                 let tip = h.guest.map_or(cx.t(tip), |g| g.machine(cx.look.language));
                 let first = (pics, *makes, tip, Product::Machine);
                 let pics = [false, true].map(|on| cx.ammunition_pic(ammunition, h.people, h.guest, on));
-                let second = (pics, *ammo, cx.t(165), Product::Ammunition);
-                let loads = h.guest.is_none_or(|g| g.has_ammunition());
-                products(cx, s, h, &[first, second][..1 + loads as usize], true);
+                let second = (pics, *ammo == Some(true), cx.t(165), Product::Ammunition);
+                products(cx, s, h, &[first, second][..1 + ammo.is_some() as usize], true);
             }
             _ => {}
         }

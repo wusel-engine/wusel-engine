@@ -51,9 +51,9 @@ use crate::data::{self, BuildingData};
 use crate::economy::goods::NewRequest;
 use crate::economy::settings::SITES;
 use crate::geo::{Circle, Dir, Pos, rings};
-use crate::kinds::{BuildingKind, Landscape, People, Priority, STACK_SIZE};
+use crate::kinds::{BuildingKind, People, Priority, STACK_SIZE};
 use crate::notify::Notice;
-use crate::numbers::{BUILDER_STROKES, Numbers};
+use crate::numbers::Numbers;
 use crate::objects::Effect;
 use crate::read::Reader;
 use crate::state::World;
@@ -167,7 +167,7 @@ impl Building {
         if self.is_finished() {
             return 1000;
         }
-        let all = BUILDER_STROKES * numbers.build_amount(self.people, self.kind);
+        let all = numbers.builder_strokes() * numbers.build_amount(self.people, self.kind);
         (self.strokes * 1000).checked_div(all).map_or(0, |p| p.min(999))
     }
 
@@ -338,11 +338,10 @@ impl<'a> Reader<'a> {
         (sum / data.area.len().max(1) as u32) as u8
     }
 
-    /// Whether a digger has something to do here.
+    /// Whether a digger has something to do here. (On even ground he has not: in the original the
+    /// bricklayers come at once, and the grass stays.)
     pub(crate) fn needs_levelling(self, p: Pos, height: u8) -> bool {
-        let flat = [Landscape::Flattened, Landscape::FlattenedDesert];
         self.g.height(p) != height
-            || (!flat.contains(&self.g.landscape(p)) && flat.iter().any(|&l| self.g.can_change(p, l)))
     }
 }
 
@@ -487,7 +486,7 @@ impl World<'_> {
         let used = self.full_stack(id).is_some_and(|key| self.use_good(key));
         let Some(b) = self.s.buildings.get_mut(id) else { return false };
         if used {
-            b.strokes_left = BUILDER_STROKES;
+            b.strokes_left = self.s.numbers.builder_strokes();
             return true;
         }
         let requests = &self.s.economy.requests;

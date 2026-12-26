@@ -367,7 +367,10 @@ impl<'a> Answers<'a> {
                 });
                 ui::Inside::Shipyard(ui::Shipyard { has_dock: yard.dock.is_some(), making })
             }
-            Part::MachineHall(hall) => ui::Inside::Machines { machine: hall.machine, ammo: hall.ammunition },
+            Part::MachineHall(hall) => {
+                let loads = self.state.numbers().machine(b.people).needs_ammo();
+                ui::Inside::Machines { machine: hall.machine, ammo: loads.then_some(hall.ammunition) }
+            },
             _ => ui::Inside::Plain,
         }
     }
@@ -676,7 +679,10 @@ impl ui::Game for Answers<'_> {
             [] => ui::Selection::Nothing,
             [ship, ..] if ship.kind.is_ship() => ui::Selection::Ship(Box::new(self.ship_info(ship))),
             _ if all.iter().all(|m| m.kind.is_machine()) => {
-                let ammo = all.iter().filter_map(|m| m.ammo()).map(u32::from).sum();
+                let numbers = self.state.numbers();
+                let loads = |m: &Movable| numbers.machine_kind(m.kind).is_some_and(|n| n.needs_ammo());
+                let ammo = all.iter().filter(|m| loads(m)).filter_map(|m| m.ammo()).map(u32::from);
+                let ammo = all.iter().any(|m| loads(m)).then(|| ammo.sum());
                 ui::Selection::Machines { count: all.len() as u32, ammo }
             }
             _ => {

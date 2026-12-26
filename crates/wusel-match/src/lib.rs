@@ -348,6 +348,8 @@ struct Extras {
     /// Since format 6.
     tempers: Vec<Temper>,
     scripts: script::Saved,
+    /// Since format 8 ([`Game::set_steeper`]). Matches from before go on as they have begun.
+    steeper: u32,
 }
 
 /// What [`Match::extras`] writes.
@@ -484,6 +486,14 @@ impl Match {
     /// Several games on one map, and what connects them.
     pub fn mixed(&self) -> Option<&Mixed> {
         if let Part::Mixed(m) = &self.part { Some(m) } else { None }
+    }
+
+    /// For comparisons: beside another game so much more time than in the match passes for
+    /// Settlers IV, in percent, instead of the usual lead.
+    pub fn set_lead_of_s4(&mut self, percent: u32) {
+        if let Part::Mixed(m) = &mut self.part {
+            m.set_ahead(percent);
+        }
     }
 
     pub fn into_s4(self) -> Option<Game> {
@@ -1089,6 +1099,7 @@ impl Match {
             cheats: self.cheats.clone(),
             tempers: self.tempers.clone(),
             scripts: script::Saved(self.scripts.clone()),
+            steeper: self.s4().map_or(0, Game::steeper),
         };
         let mut out = save_layout::SAVE_FORMAT.to_le_bytes().to_vec();
         bincode::serialize_into(&mut out, &(extras, &*self.chronicle, &*self.diary)).expect("serialize extras");
@@ -1127,6 +1138,7 @@ impl Match {
         }
         let changes = self.changes.get(&GameId::S4).cloned().unwrap_or_default();
         if let Some(g) = self.s4_mut() {
+            g.set_steeper(extras.steeper);
             let rules = g.rules();
             if rules.changes != changes {
                 g.rebuild_derived(changed_rules(&rules, &changes));

@@ -1422,7 +1422,8 @@ impl Game {
         let w = &self.world;
         let height = |p: Pos| if w.inside(p) { i32::from(w.height[w.idx(p)]) } else { -100 };
         let h = height(c);
-        let (above, below) = if i32::from(target) < h { (h + 7, h + 5) } else { (h - 5, h - 7) };
+        let (less, more) = self.slopes();
+        let (above, below) = if i32::from(target) < h { (h + more, h + less) } else { (h - less, h - more) };
         [(-1, -1, above), (0, -1, above), (0, 1, below), (1, 1, below)].iter().all(|&(dx, dy, limit)| height(c.offset(dx, dy)) != limit)
     }
 

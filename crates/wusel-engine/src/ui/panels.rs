@@ -377,7 +377,7 @@ impl Ui {
         self.news_frame(g);
         self.extras.clear();
         self.help_button();
-        self.script.tick = g.tick;
+        self.script.tick = g.clock();
         self.script.peace = wusel_match::agreed::Peace::of_s4(g);
         self.audio_cur = *audio;
         self.repeat();
