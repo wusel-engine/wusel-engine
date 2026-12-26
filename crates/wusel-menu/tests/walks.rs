@@ -1351,7 +1351,7 @@ fn the_way_to_the_others() {
 /// In the menu of The Settlers IV two presets are in sight, and one way to all others.
 #[test]
 fn two_presets_and_more() {
-    let mut w = sample::full();
+    let mut w = sample::many();
     (w.preset, w.only) = (2, Some(GameId::S4));
     let mut d = desk(w);
     d.show("options");
