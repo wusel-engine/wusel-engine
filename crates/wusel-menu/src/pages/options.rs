@@ -530,28 +530,6 @@ impl Menu {
         Entry { off, ..Entry::new(self.id("keep-beside"), &self.t("beside"), &help, value) }
     }
 
-    /// Options under the names of the games that have them; those of all games stand first, without.
-    fn by_games<'a>(&self, shown: impl Iterator<Item = &'a Opt>, title: impl Fn(&Opt, &str) -> String) -> Vec<Entry> {
-        let mut heads: Vec<(String, Vec<Entry>)> = Vec::new();
-        for o in shown {
-            let title = title(o, &if o.games.len() < TAGS.len() { Menu::badges(&o.games) } else { String::new() });
-            let n = heads.iter().position(|h| h.0 == title).unwrap_or_else(|| {
-                heads.push((title, Vec::new()));
-                heads.len() - 1
-            });
-            heads[n].1.push(self.option_entry(o, self.option_value(o)));
-        }
-        heads.sort_by_key(|h| !h.0.is_empty());
-        let mut all = Vec::new();
-        for (title, of) in heads {
-            if !title.is_empty() {
-                all.push(self.head(&title, &title));
-            }
-            all.extend(of);
-        }
-        all
-    }
-
     /// Everything a search finds, whatever is open, and where it is.
     fn found_options(&self) -> Vec<Entry> {
         let text = &self.at.options.text;

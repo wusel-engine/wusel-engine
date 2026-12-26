@@ -741,6 +741,7 @@ mod tests {
             menu_size: 3,
             counters_place: [("s4".to_string(), "corner".to_string())].into(),
             show_free: true,
+            own: [("menu".to_string(), "oak".to_string()), ("vanilla_menu".to_string(), "original".to_string())].into(),
         };
         assert_eq!(Settings::parse(&s.to_text()), s);
         // the machine's file keeps the preset and the global switches
