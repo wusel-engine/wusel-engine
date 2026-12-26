@@ -503,6 +503,54 @@ fn camp(kind: MovableKind) -> (i32, i32) {
 /// How far from its place a group or the goods may spread.
 const CAMP_RADIUS: i32 = 30;
 
+/// Which places around a start are taken, for the question how close to them another one is. With a
+/// start of thousands it is asked millions of times.
+struct Taken {
+    center: Pos,
+    /// By place of a square: [`ON_IT`], [`BESIDE`], [`TWO_AWAY`].
+    marks: Vec<u8>,
+}
+
+/// Somebody is here, at most one step away, exactly two steps away.
+const ON_IT: u8 = 1;
+const BESIDE: u8 = 2;
+const TWO_AWAY: u8 = 4;
+
+impl Taken {
+    /// A group stands up to 20 steps from the start, and spreads from there.
+    const REACH: i32 = CAMP_RADIUS + 32;
+
+    fn new(center: Pos) -> Self {
+        let side = 2 * Self::REACH as usize + 1;
+        Taken { center, marks: vec![0; side * side] }
+    }
+
+    fn index(&self, p: Pos) -> Option<usize> {
+        let (x, y) = (p.x as i32 - self.center.x as i32 + Self::REACH, p.y as i32 - self.center.y as i32 + Self::REACH);
+        let side = 2 * Self::REACH + 1;
+        ((0..side).contains(&x) && (0..side).contains(&y)).then(|| (x + y * side) as usize)
+    }
+
+    fn add(&mut self, p: Pos) {
+        for (radius, mark) in [(0, ON_IT | BESIDE), (1, BESIDE), (2, TWO_AWAY)] {
+            for q in rings(p, radius, radius) {
+                if let Some(i) = self.index(q) {
+                    self.marks[i] |= mark;
+                }
+            }
+        }
+    }
+
+    fn has(&self, p: Pos, mark: u8) -> bool {
+        self.index(p).is_some_and(|i| self.marks[i] & mark != 0)
+    }
+
+    /// Everybody is at least so many steps away: 1 or 2.
+    fn leaves(&self, p: Pos, apart: i32) -> bool {
+        !self.has(p, if apart > 1 { BESIDE } else { ON_IT })
+    }
+}
+
 /// A tower at the player's start, the goods close around it and the people in
 /// groups.
 pub fn start_with_tower(w: &mut World<'_>, player: u8, goods: StartGoods) -> LeftOut {
@@ -527,41 +575,41 @@ pub fn start_with_tower(w: &mut World<'_>, player: u8, goods: StartGoods) -> Lef
     let is_near = |w: &World<'_>, p: Pos| is_free(w, p) && w.g.connected(home, p, false);
 
     let around = nearest_first(start, CAMP_RADIUS);
-    let mut stacks: Vec<Pos> = Vec::new();
+    let mut stacks = Taken::new(start);
     for (good, amount) in goods {
-        let place = |apart: i32| {
-            around.iter().copied().find(|&p| is_near(w, p) && stacks.iter().all(|s| s.distance(p) >= apart))
-        };
+        let place = |apart: i32| around.iter().copied().find(|&p| is_near(w, p) && stacks.leaves(p, apart));
         let place = place(2).or_else(|| place(1));
-        stacks.extend(place);
+        place.into_iter().for_each(|p| stacks.add(p));
         if !place.is_some_and(|p| place_goods(w, p, good, amount)) {
             left_out.push((good.name(), start));
         }
     }
-    let mut taken: Vec<Pos> = Vec::new();
+    let mut taken = Taken::new(start);
     let list = &people;
     let people = list.iter().flat_map(|&(kind, count)| std::iter::repeat_n(tribe.own(kind), count as usize));
     for kind in people {
         let place = start.plus(camp(kind));
         let fits = |w: &World<'_>, apart: i32, p: Pos| {
-            is_near(w, p) && taken.iter().all(|s| s.distance(p) >= apart) && !stacks.contains(&p)
+            is_near(w, p) && taken.leaves(p, apart) && !stacks.has(p, ON_IT)
         };
         // They stand as they came, not in rows and not close together: anywhere in a circle with nearly
         // five fields for each of the group (18 of them within 5 fields, 38 within 8 in the original).
         let group = list.iter().filter(|&&(k, _)| camp(tribe.own(k)) == camp(kind)).map(|&(_, count)| count as i32).sum::<i32>();
         let smallest = (2..CAMP_RADIUS).find(|r| 3 * r * (r + 1) + 1 >= group * 47 / 10).unwrap_or(CAMP_RADIUS);
-        let loose = (smallest..=CAMP_RADIUS).find_map(|radius| {
+        let nearest = rings(place, 0, CAMP_RADIUS).find(|&p| fits(w, 2, p));
+        let loose = nearest.map(|nearest| {
+            let radius = nearest.distance(place).max(smallest);
             let mut free: Vec<Pos> = rings(place, 0, radius).filter(|&p| fits(w, 2, p)).collect();
             // nobody stands alone: the nearest is two steps away
-            let beside = |p: &Pos| taken.iter().any(|s| s.distance(*p) == 2);
+            let beside = |p: &Pos| taken.has(*p, TWO_AWAY);
             if free.iter().any(beside) {
                 free.retain(beside);
             }
-            (!free.is_empty()).then(|| free[w.s.rng.range(0, free.len() as i32 - 1) as usize])
+            free[w.s.rng.range(0, free.len() as i32 - 1) as usize]
         });
         let place = |apart: i32| rings(start, 0, CAMP_RADIUS).find(|&p| fits(w, apart, p));
         let place = loose.or_else(|| place(2)).or_else(|| place(1));
-        taken.extend(place);
+        place.into_iter().for_each(|p| taken.add(p));
         if !place.is_some_and(|p| place_movable(w, player, kind, p)) {
             left_out.push((kind.name(), start));
         }
@@ -610,6 +658,24 @@ mod tests {
         let near = |p: &Pos| all.iter().filter(|q| *q != p).map(|q| q.distance(*p)).min();
         assert!(all.iter().all(|p| near(p) >= Some(2)), "{all:?}");
         assert!(all.iter().any(|p| p.x % 2 == 0) && all.iter().any(|p| p.x % 2 != 0), "{all:?}");
+    }
+
+    #[test]
+    fn taken_places_are_told_like_by_their_distance() {
+        let start = at(100, 90);
+        let mut taken = Taken::new(start);
+        let mut all: Vec<Pos> = Vec::new();
+        for step in 0..40 {
+            for p in rings(start, 0, CAMP_RADIUS + 16).step_by(7) {
+                let far = |apart: i32| all.iter().all(|s| s.distance(p) >= apart);
+                assert_eq!([1, 2].map(|apart| taken.leaves(p, apart)), [1, 2].map(far), "{p:?}");
+                assert_eq!(taken.has(p, ON_IT), all.contains(&p), "{p:?}");
+                assert_eq!(taken.has(p, TWO_AWAY), all.iter().any(|s| s.distance(p) == 2), "{p:?}");
+            }
+            let next = start.plus((step * 37 % 91 - 45, step * 53 % 91 - 45));
+            taken.add(next);
+            all.push(next);
+        }
     }
 
     /// Read from three pictures of the original on open ground, field by field.
