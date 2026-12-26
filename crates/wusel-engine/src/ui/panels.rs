@@ -526,6 +526,10 @@ impl Ui {
                             }
                             if crate::options::may_report() {
                                 self.way_to_all(34, free, tr!("ui-report"), Local::Report);
+                                free += 30.0;
+                            }
+                            if crate::options::may_compare() {
+                                self.way_to_all(34, free, tr!("ui-standing"), Local::Standing);
                             }
                         }
                     }
@@ -2248,6 +2252,11 @@ impl Ui {
         }
         self.set_text(c, ids.max, (self.sel.stat_max as i32).to_string());
         self.set_text(c, ids.zero, "0".into());
+        if crate::options::may_compare() && let Some(page) = self.container(c) {
+            // (the page is full: above it, beside the panel)
+            let rect = [f32::from(page.x) + f32::from(page.width) - WIDE - 6.0, f32::from(page.y) - 30.0, WIDE, 26.0];
+            self.extras.push(Extra::local(rect, tr!("ui-standing"), Local::Standing));
+        }
     }
 
     /// Reset a statistics page when it opens.
