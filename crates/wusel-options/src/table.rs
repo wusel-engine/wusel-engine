@@ -527,6 +527,13 @@ pub const OPTIONS: &[Opt] = &[
     rule("tool_line", C::Gameplay, &[S4], Kind::Switch, [0, 0, 1]),
     rule("pioneer_ways", C::Gameplay, &[S4], Kind::Switch, [0, 0, 1]),
     rule("pioneers_allies", C::Gameplay, &[S4], Kind::Switch, [0, 0, 0]),
+    rule(
+        "tools_left",
+        C::Gameplay,
+        &[S4],
+        Kind::Choice(&[ORIGINAL, ("house", "opt-tools-left-house"), ("death", "opt-tools-left-death")]),
+        [0, 0, 0],
+    ),
     rule("priests_place", C::Gameplay, &[S4], Kind::Switch, [0, 0, 1]),
     rule("healed_leave", C::Gameplay, &[S4], Kind::Switch, [0, 0, 1]),
     rule("houses_heal", C::Gameplay, &[S4], Kind::Switch, [0, 0, 0]),

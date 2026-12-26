@@ -97,6 +97,7 @@ fn shared_or_personal() {
         "tool_line",
         "pioneer_ways",
         "pioneers_allies",
+        "tools_left",
         "priests_place",
         "healed_leave",
         "houses_heal",

@@ -665,5 +665,6 @@
  "The Settlers IV: right-click the button for the working area to see where it is, and hold the key for signs or working areas to see them only that long.": "《工人物语4》：右键点击工作区域按钮可查看其所在位置；按住标志键或工作区域键时，仅在按住期间显示。",
  "The Settlers IV: the places for the building you choose are all there at once, also where you move the map while the game is paused.": "《工人物语4》：选中建筑后，所有可建位置会立即显示，暂停时移动地图也一样。",
  "The Settlers IV: buttons that can do nothing now are grey and say why: a tower that is full, or whose last soldier stays, and choosing the wounded when nobody is badly hurt (option \"Say why something does not work\").": "《工人物语4》：当前不起作用的按钮会变灰并说明原因：塔楼已满或最后一名士兵必须留下，以及没有人受重伤时的“选择伤员”（选项“说明为什么不行”）。",
- "The Settlers IV, for a key of your choice: all your building sites are chosen at once, to stop them, let them go on or give them priority together (option \"Several houses at once\").": "《工人物语4》，可自选按键：一次选中你的所有工地，一起停工、复工或设为优先（选项“同时选择多座房屋”）。"
+ "The Settlers IV, for a key of your choice: all your building sites are chosen at once, to stop them, let them go on or give them priority together (option \"Several houses at once\").": "《工人物语4》，可自选按键：一次选中你的所有工地，一起停工、复工或设为优先（选项“同时选择多座房屋”）。",
+ "The Settlers IV, new option (off): workers whose house falls put their tool down and become carriers, and if you like the tool of settlers who die is left as well.": "《工人物语4》新选项（默认关闭）：房屋倒塌后，工人放下工具变成搬运工；还可设为死去居民的工具也会留下。"
 }

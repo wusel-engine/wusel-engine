@@ -1177,7 +1177,7 @@ impl Game {
         if !e.alive {
             return;
         }
-        let (owner, pos) = (e.owner, e.pos);
+        let (owner, pos, tribe) = (e.owner, e.pos, e.tribe);
         match &e.kind {
             Kind::Building(b) => {
                 let btype = b.btype;
@@ -1232,7 +1232,11 @@ impl Game {
                     }
                 }
                 let unit = self.mil.units.get(&id).cloned();
+                let tool = if visible && matches!(w, wt::NONE | wt::MISC) && self.tweaks.tools_left > 1 { self.tool_of(tribe, stype) } else { 0 };
                 self.remove_from_map(id);
+                if tool != 0 {
+                    self.drop_goods(pos, tool, 1);
+                }
                 if let Some(u) = unit {
                     if let Some(r) = &u.recruit {
                         for &(p, n) in &r.goods {

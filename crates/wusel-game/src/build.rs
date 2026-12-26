@@ -1264,5 +1264,8 @@ impl Game {
             self.release_slot_if_empty(tool_pile);
         }
         self.release_settler(w);
+        if self.tweaks.tools_left > 0 {
+            self.to_carrier(w, self.entity_pos(w));
+        }
     }
 }

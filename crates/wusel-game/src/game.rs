@@ -537,6 +537,10 @@ pub struct Tweaks {
     pub pioneer_ways: bool,
     /// Pioneers take the land at an ally's border, too, not only at an enemy's.
     pub pioneers_allies: bool,
+    /// Whoever lived in a house that falls puts his tool down and becomes a carrier (1); whoever
+    /// dies leaves his behind as well (2). In the original they keep their trade, and a tool is
+    /// lost with its owner.
+    pub tools_left: u8,
     /// New priests go where the player has set the place for them, as new soldiers do.
     pub priests_place: bool,
     /// No option: players who have lost still give orders, as in matches from before format 9.

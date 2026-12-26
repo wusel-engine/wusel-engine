@@ -693,6 +693,39 @@ fn the_healer_cures_wounded_soldiers() {
     assert!(seen, "the healer worked");
 }
 
+/// Tools that lie about.
+fn lying_about(g: &Game, good: u8) -> u32 {
+    let piles = g.entities.iter().filter(|e| e.alive).filter_map(|e| g.entities.pile(e.id));
+    piles.filter(|p| p.good == good).map(|p| u32::from(p.amount)).sum()
+}
+
+/// The house of a woodcutter is torn down, and a geologist dies: who is what then, and whose tool
+/// is left.
+#[test]
+fn tools_are_left_behind() {
+    let after = |tools_left: u8| {
+        let mut g = game("Map/Campaign/roman01.map")?;
+        g.tweaks.tools_left = tools_left;
+        let hut = place(&mut g, 1, "WOODCUTTERHUT");
+        run_until(&mut g, 4_000, |g| g.entities.building(hut).unwrap().worker_inside).expect("somebody lives there");
+        let cutter = g.entities.building(hut).unwrap().worker;
+        let trade = g.entities.settler(cutter).unwrap().stype;
+        let start = g.players[0].start;
+        let geologist = spawn(&mut g, 1, 49, start);
+        let axes = lying_about(&g, gd("AXE"));
+        g.demolish(hut, true);
+        let house = (g.entities.settler(cutter).unwrap().stype != trade, lying_about(&g, gd("AXE")) - axes);
+        let tool = g.tool_of(g.tribe_of(1), 49);
+        let tools = lying_about(&g, tool);
+        g.kill_entity(geologist, 0);
+        Some((house, lying_about(&g, tool) - tools))
+    };
+    let all: Vec<_> = (0..3).filter_map(after).collect();
+    if !all.is_empty() {
+        assert_eq!(all, [((false, 0), 0), ((true, 1), 0), ((true, 1), 1)]);
+    }
+}
+
 #[test]
 fn a_woodcutter_without_trees_says_so() {
     let Some(mut g) = game(ROMAN) else { return };

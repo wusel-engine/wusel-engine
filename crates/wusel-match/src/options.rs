@@ -398,6 +398,7 @@ pub fn s4(values: &[(String, i32)]) -> Tweaks {
         tool_line: v("tool_line") != 0,
         pioneer_ways: v("pioneer_ways") != 0,
         pioneers_allies: v("pioneers_allies") != 0,
+        tools_left: v("tools_left") as u8,
         priests_place: v("priests_place") != 0,
         houses_heal: v("houses_heal") != 0,
         // (matches from before format 9 only)
@@ -462,6 +463,7 @@ pub fn of_s4(t: &Tweaks) -> Values {
         ("tool_line", t.tool_line.into()),
         ("pioneer_ways", t.pioneer_ways.into()),
         ("pioneers_allies", t.pioneers_allies.into()),
+        ("tools_left", t.tools_left.into()),
         ("priests_place", t.priests_place.into()),
         ("houses_heal", t.houses_heal.into()),
         ("peaceful", (t.agreed.peace == u16::MAX).into()),
