@@ -540,6 +540,27 @@ impl Menu {
         self.over(ui, None, Place::Beside(at), Over::House(of));
     }
 
+    /// The window of [`Self::open_house`] goes beside `at` and tells of this house from now on;
+    /// `None`: still of the same. False: nobody has it open, or there is nothing to say about the house.
+    pub fn follow_house(&mut self, ui: &mut Ui, house: Option<&str>, at: Rect) -> bool {
+        let Some(n) = self.sheets.iter().position(|s| matches!(s.over, Over::House(_))) else { return false };
+        if let Some(house) = house {
+            let of = format!("house:{house}");
+            if self.house_sheet(&of).is_none() {
+                return false;
+            }
+            self.sheets[n].over = Over::House(of);
+            self.refresh(ui);
+        }
+        ui.place_sheet(self.sheets[n].id, Place::Beside(at), house.is_some());
+        true
+    }
+
+    /// Where that window is.
+    pub fn house_window(&self, ui: &Ui) -> Option<Rect> {
+        ui.sheet_rect(self.sheets.iter().find(|s| matches!(s.over, Over::House(_)))?.id)
+    }
+
     /// Only what somebody in the middle of a match asks: who brings what, what is made of it, how
     /// long that takes and who gets it.
     pub(crate) fn house_sheet(&self, subject: &str) -> Option<Page> {

@@ -31,6 +31,7 @@ use wusel_formats_s3::contents::{Building, People as Shown};
 use wusel_gpu::ahead::Patience;
 use wusel_gpu::{Gpu, Other, WorldView};
 use wusel_input::action::Context;
+use wusel_input::cover::Cover;
 use wusel_input::device::{KEYBOARD, MOUSE};
 use wusel_input::devices::Devices;
 use wusel_input::feel::{self, Rect};
@@ -166,6 +167,8 @@ pub struct Table {
     area: Option<[u32; 4]>,
     /// [`Table::set_before`].
     before: Vec<&'static [Context]>,
+    /// [`Table::lay_over`], for each seat.
+    covers: Vec<Cover>,
     /// Of the running game frame.
     part: f32,
     /// Milliseconds of the game at the last picture.
@@ -224,6 +227,7 @@ impl Table {
             size: (640, 480),
             area: None,
             before: Vec::new(),
+            covers: Vec::new(),
             part: 0.0,
             seen: state.now,
             muted: false,
@@ -796,6 +800,15 @@ impl Table {
         out
     }
 
+    /// Something of the client lies over this part of the window (x, y, width and height) in a seat's
+    /// view: what they do there is for the client ([`Out::Covered`]). `None`: no longer.
+    pub fn lay_over(&mut self, seat: usize, at: Option<[f32; 4]>) {
+        if self.covers.len() <= seat {
+            self.covers.resize_with(seat + 1, Cover::default);
+        }
+        self.covers[seat].lay(at.map(|[x, y, w, h]| Rect::new(x, y, w, h)));
+    }
+
     /// Something of the client goes before what the devices of each seat do here, such as the bar
     /// of a replay: [`Out::Before`]. (Not while somebody writes.)
     pub fn set_before(&mut self, all: Vec<&'static [Context]>) {
@@ -833,6 +846,13 @@ impl Table {
             {
                 self.out.push(Out::Before { seat: i, act: *act });
                 continue;
+            }
+            if let Some(c) = self.covers.get_mut(i) {
+                let (done, goes_on) = c.takes(&out, |a| self.shared.keys.click(a).map(|c| c.0));
+                self.out.extend(done.map(|done| Out::Covered { seat: i, done }));
+                if !goes_on {
+                    continue;
+                }
             }
             self.input_of(state, i, out);
             self.settle(state, i);
@@ -908,6 +928,14 @@ impl Table {
                 self.act(state, i, action);
             }
         }
+    }
+
+    /// The building that a seat has chosen, by the name of its kind in the rules, and where the panel
+    /// tells of it in the window (x, y, width and height).
+    pub fn house(&self, state: &State, seat: usize) -> Option<(String, [f32; 4])> {
+        let place = self.places.get(seat)?;
+        let house = state.buildings.get(place.me.selection.building()?)?;
+        Some((house.kind.name().to_owned(), place.page_of_house()))
     }
 
     /// What the screen of a seat shows, in words.
@@ -1021,10 +1049,8 @@ impl Table {
             Action::Chains(house) => {
                 let house = house.and_then(|id| state.buildings.get(orders::building_id(id)));
                 let area = [place.area.x, place.area.y, place.area.w, place.area.h];
-                // (the page of a building lies in the lower part of the panel)
-                let (wide, high) = (place.ui.panel_width() as f32, place.area.h as f32);
-                let beside = [place.area.x as f32, place.area.y as f32 + high * 0.25, wide, high * 0.75];
-                self.out.push(Out::Chains { player: me.unwrap_or(0), house: house.map(|b| b.kind.name().to_owned()), area, beside });
+                let beside = place.page_of_house();
+                self.out.push(Out::Chains { seat: i, player: me.unwrap_or(0), house: house.map(|b| b.kind.name().to_owned()), area, beside });
             }
             Action::Help => {
                 let asked = self.asked(state, i);

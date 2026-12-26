@@ -3,7 +3,7 @@
 //! Pages over a match that runs, the settings, the chains of goods or all help: whoever changes a
 //! setting sees it at once behind them, and on closing them is back where they were. A match alone waits
 //! meanwhile, one with others in the network goes on. One that has ended asks here what comes
-//! next ([`after`]).
+//! next ([`after`]). (The small window beside a building's panel is no such page: [`super::aside`].)
 
 use super::look::Under;
 use super::lookup::{self, Question};
@@ -41,13 +41,17 @@ pub enum Goal {
 impl Goal {
     /// `game`: that of the match.
     pub(super) fn under(&self, game: Option<GameId>) -> Under {
-        let all = match self {
-            Goal::Settings | Goal::After | Goal::Cheats | Goal::Report { .. } => return Under { game, part: false },
-            Goal::Chains { all, .. } => &**all,
-            Goal::Help(h) => &h.all,
-        };
-        Under { game: all.tribes.first().map(|t| t.game).or(game), part: true }
+        match self {
+            Goal::Settings | Goal::After | Goal::Cheats | Goal::Report { .. } => Under { game, part: false },
+            Goal::Chains { all, .. } => under(all, game),
+            Goal::Help(h) => under(&h.all, game),
+        }
     }
+}
+
+/// Pages about these chains, over a match of this game.
+pub(super) fn under(all: &Chains, game: Option<GameId>) -> Under {
+    Under { game: all.tribes.first().map(|t| t.game).or(game), part: true }
 }
 
 /// Everything one can look up.
@@ -235,10 +239,11 @@ pub(crate) fn ask(r: &mut Running, mut goal: Goal) -> bool {
     // (while a view of a split screen has an event, the window counts as large as the view)
     let size = (r.config.width, r.config.height);
     let under = goal.under(game_of(r));
+    let (gpu, format) = (r.gpu.clone(), r.format);
     std::thread::spawn(move || {
         let ready = std::thread::scope(|s| {
             let lookup = question.map(|q| s.spawn(move || q.read()));
-            let mut ready = Home::prepare_settings(size, under);
+            let mut ready = Home::prepare_settings(size, under).with_paint(&gpu, format);
             ready.world.lookup = lookup.and_then(|l| l.join().ok()).map(Box::new);
             ready
         });
@@ -246,6 +251,18 @@ pub(crate) fn ask(r: &mut Running, mut goal: Goal) -> bool {
     });
     r.over = Some(Over { goal: Some(goal), drawn: false, coming: Some(from), home: None, part, mouse: None, held: None, asks: None });
     true
+}
+
+/// Somebody wants to see more than a small window has room for ([`super::aside`]): its pages have all
+/// events from now on, in this part of the window.
+pub(super) fn take_up(r: &mut Running, mut home: Box<Home>, part: [u32; 4]) {
+    if r.over.is_some() {
+        return;
+    }
+    home.input.devices.set_pads(crate::settings::get().controller);
+    let part = share(part, (r.config.width, r.config.height));
+    r.over = Some(Over { goal: None, drawn: true, coming: None, home: Some(home), part, mouse: None, held: None, asks: None });
+    let_go(r);
 }
 
 /// They are there, and all events are theirs.
@@ -268,8 +285,9 @@ pub(crate) fn look(r: &mut Running) {
         cheating::look(r);
         reporting::tell_match(r);
     }
-    if r.over.is_some() && r.table.is_none() && r.scene.is_none() {
+    if r.table.is_none() && r.scene.is_none() {
         r.over = None;
+        r.asides.clear();
         return;
     }
     draw_buttons(r);
@@ -355,7 +373,7 @@ fn theirs(r: &Running) -> [u32; 4] {
 }
 
 /// The same event for pages that begin there.
-fn moved(event: &WindowEvent, [x, y, ..]: [u32; 4]) -> WindowEvent {
+pub(super) fn moved(event: &WindowEvent, [x, y, ..]: [u32; 4]) -> WindowEvent {
     let mut event = event.clone();
     if let WindowEvent::CursorMoved { position: at, .. } | WindowEvent::Touch(Touch { location: at, .. }) = &mut event {
         (at.x, at.y) = (at.x - f64::from(x), at.y - f64::from(y));

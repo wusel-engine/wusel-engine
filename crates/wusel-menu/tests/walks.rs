@@ -3018,6 +3018,18 @@ fn beside_a_house_in_a_match() {
         assert!(d.at("search").is_none() && d.at("house:SAWMILL").is_none(), "nothing else");
         let (x, _) = d.at("go:thing:good:FLOUR").expect("what it makes");
         assert!(x > panel.x + panel.w, "beside the panel, not over it: {x}");
+        // the match goes on, and somebody chooses another building whose panel is elsewhere
+        let at = d.menu.house_window(&d.ui).expect("where it is");
+        let lower = wusel_ui::geom::Rect::new(panel.x, panel.y + 60.0, panel.w, panel.h - 60.0);
+        assert!(d.menu.follow_house(&mut d.ui, Some("BAKER"), lower));
+        d.wait(0.1);
+        assert!(d.reads("Baker") && d.at("go:thing:good:BREAD").is_some(), "{:?}", d.texts());
+        assert!(d.menu.house_window(&d.ui).expect("it stays").y >= at.y);
+        assert!(!d.menu.follow_house(&mut d.ui, Some("NO_SUCH_HOUSE"), panel) && d.ui.is_open("house"));
+        assert!(d.menu.follow_house(&mut d.ui, Some("MILL"), panel));
+        assert!(d.menu.follow_house(&mut d.ui, None, panel));
+        d.wait(0.1);
+        assert_eq!(d.menu.house_window(&d.ui), Some(at), "as before");
         // a good leads on in the same window
         d.click("go:thing:good:FLOUR");
         assert!(d.reads("Made by") && d.ui.is_open("house"));

@@ -537,6 +537,12 @@ impl Place {
         }
     }
 
+    /// Where something of the interface is, in pixels of the whole window.
+    pub fn on_screen(&self, at: wusel_ui_s2::geom::Rect) -> [f32; 4] {
+        let k = self.ui.scale() as f32;
+        [self.area.x as f32 + at.x as f32 * k, self.area.y as f32 + at.y as f32 * k, at.w as f32 * k, at.h as f32 * k]
+    }
+
     /// The building whose window is open.
     pub fn open_house(&self) -> Option<Point> {
         self.ui.windows().iter().rev().find_map(|w| if let Window::House(p) = w { Some(*p) } else { None })

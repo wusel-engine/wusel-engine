@@ -9,6 +9,7 @@ pub mod fine;
 pub mod gpu;
 pub mod letters;
 pub mod layout;
+pub mod kept;
 pub mod sharpen;
 pub mod pointer;
 pub mod rows;

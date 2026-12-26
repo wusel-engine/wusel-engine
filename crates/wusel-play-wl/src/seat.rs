@@ -603,9 +603,8 @@ impl Place {
                 let house = house.map(|b| a.state.data.buildings[b.index()].object.name.clone());
                 let area = [self.area.x, self.area.y, self.area.w, self.area.h];
                 let top = self.windows.iter().rfind(|w| !w.topic.is_menu()).map(|w| w.id);
-                let at = self.seen.iter().find(|s| Some(s.id) == top).map(|s| s.rect).unwrap_or_default();
-                let beside = [self.area.x as f32 + at[0] * self.k, self.area.y as f32 + at[1] * self.k, at[2] * self.k, at[3] * self.k];
-                self.out.push(Out::Chains { player, house, area, beside });
+                let beside = top.and_then(|id| self.on_screen(id)).unwrap_or_default();
+                self.out.push(Out::Chains { seat: self.number, player, house, area, beside });
             }
             Act::Help => {
                 let asked = crate::told::asked(self, a);
@@ -1235,6 +1234,12 @@ impl Place {
         let (kind, owner) = (state.as_building(open)?.kind, state.owner(open));
         let same = |id: &Id| state.as_building(*id).is_some_and(|b| b.kind == kind) && state.owner(*id) == owner;
         Some((open, state.things().map(|(id, _)| id).filter(same).collect()))
+    }
+
+    /// Where a window lies, in pixels of the whole one.
+    pub fn on_screen(&self, window: u32) -> Option<[f32; 4]> {
+        let [x, y, w, h] = self.seen.iter().find(|s| s.id == window)?.rect.map(|v| v * self.k);
+        Some([self.area.x as f32 + x, self.area.y as f32 + y, w, h])
     }
 
     /// The kind of the building whose window is open, by its name in the data.

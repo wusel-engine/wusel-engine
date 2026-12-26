@@ -7,6 +7,7 @@
 
 mod act;
 pub(crate) mod after;
+pub(crate) mod aside;
 pub mod bench;
 pub mod beside;
 pub(crate) mod chains;
@@ -266,6 +267,8 @@ pub struct Home {
     places: Option<places::Places>,
     /// Then the memory that pictures needed on their way to the card is given back.
     untidy: f64,
+    /// What the last picture of the pages covered.
+    painted: Option<Rect>,
 }
 
 /// The texts of the pages come from this client's catalogues, which have those
@@ -334,6 +337,15 @@ pub struct Prepared {
     look: (Which, f32),
     under: Under,
     pictures: drawn::Drawn,
+    /// Made there, too.
+    paint: Option<Renderer>,
+}
+
+impl Prepared {
+    /// With what draws the pages, for whoever has no time for that later.
+    fn with_paint(self, gpu: &Gpu, format: wgpu::TextureFormat) -> Self {
+        Self { paint: Some(Renderer::new(&gpu.device, format)), ..self }
+    }
 }
 
 /// The hour of the day the skins show.
@@ -351,30 +363,30 @@ fn hour() -> f32 {
 impl Home {
     /// In any thread.
     pub fn prepare(size: (u32, u32)) -> Prepared {
-        Self::prepare_with(size, Under::default(), Self::world)
+        Self::prepare_with(size, Under::default(), Self::world, drawn::begin)
     }
 
     /// For the settings over a match ([`Home::over_match`]): whoever waits for them does
     /// not wait for campaigns and savegames, too.
     /// In the menu of the original games they are those of this one.
     fn prepare_settings(size: (u32, u32), under: Under) -> Prepared {
-        Self::prepare_with(size, under, Self::settings)
+        Self::prepare_with(size, under, Self::settings, drawn::over_match)
     }
 
-    fn prepare_with(size: (u32, u32), under: Under, world: fn() -> World) -> Prepared {
+    fn prepare_with(size: (u32, u32), under: Under, world: fn() -> World, draw: fn(Which, Screen) -> drawn::Drawn) -> Prepared {
         #[cfg(target_os = "android")]
         crate::android::read_later();
         let unit = screen(size).unit();
         let begun = std::time::Instant::now();
         let look = (Which::now(under), unit);
         let (mut world, pictures) = std::thread::scope(|s| {
-            let pictures = s.spawn(|| (drawn::begin(look.0, screen(size)), begun.elapsed()));
+            let pictures = s.spawn(|| (draw(look.0, screen(size)), begun.elapsed()));
             (world(), pictures.join())
         });
         let (pictures, drawn) = pictures.unwrap_or_default();
         log::info!("the menu is prepared after {:?}, its pictures after {drawn:?}", begun.elapsed());
         world.only = look.0.only(under);
-        Prepared { world, look, under, pictures }
+        Prepared { world, look, under, pictures, paint: None }
     }
 
     /// What the pages with the options need. (The numbers of buildings and units belong to
@@ -470,7 +482,7 @@ impl Home {
             ui,
             look,
             input: Input::new(Devices::simulated(), bindings, folders::phone()),
-            paint: Renderer::new(&gpu.device, format),
+            paint: ready.paint.unwrap_or_else(|| Renderer::new(&gpu.device, format)),
             pictures: Default::default(),
             later: pictures.later,
             changing: None,
@@ -533,6 +545,7 @@ impl Home {
             near: None,
             places: places::Places::wanted(),
             untidy: f64::INFINITY,
+            painted: None,
         };
         for (pic, i) in home.menu.take_pictures() {
             home.ui.picture(pic, i.w as f32, i.h as f32);
@@ -1277,6 +1290,7 @@ impl Home {
             self.lively = self.clock;
         }
         list.append(&page);
+        self.painted = list.bounds();
         self.paint.time = if self.ui.calm { 0.0 } else { self.clock as f32 };
         self.paint.prepare(&gpu.device, &gpu.queue, size, &list, self.ui.fonts());
         let [r, g, b, a] = BEHIND;

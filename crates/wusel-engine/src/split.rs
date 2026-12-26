@@ -178,7 +178,7 @@ impl Beside {
     }
 
     /// Run `f` with the match's session lent to the table.
-    fn with<R>(&mut self, scene: &mut Scene, f: impl FnOnce(&mut Play, &mut Scene) -> R) -> R {
+    pub(crate) fn with<R>(&mut self, scene: &mut Scene, f: impl FnOnce(&mut Play, &mut Scene) -> R) -> R {
         std::mem::swap(&mut scene.session, &mut self.play.session);
         let r = f(&mut self.play, scene);
         std::mem::swap(&mut scene.session, &mut self.play.session);
