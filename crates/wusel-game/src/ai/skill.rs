@@ -57,6 +57,8 @@ skill! {
     boards: i32 = 155,
     /// So many more stones than the original's, when it is short of them.
     stones: i32 = 0,
+    /// With fewer boards or stones than this it looks for more of them.
+    enough: u32 = 12,
     /// How early it wants mines, weapons and gold: percent of the time that has gone by.
     pace: i32 = 100,
     /// The most gold it wants to be able to make in time, above what the original wants, as far as

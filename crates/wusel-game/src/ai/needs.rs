@@ -169,6 +169,7 @@ impl EcoAi {
     pub(super) fn grown(&self, g: &Game, pa: &PlayerAi, tribe: u8, good_: u8, t: u32, v: i32) -> i32 {
         let later = |from: u32, most: i32| ((t.saturating_sub(from) / GROWS).min(100) as i32 * 10).min(most);
         let short = |k: u8| pa.census.stock(k) < SCARCE;
+        let few = |k: u8| pa.census.stock(k) < pa.skill().enough;
         let war = Self::working(pa, b::BARRACKS) > 0 && !short(good::BOARD) && !short(good::STONE);
         // (never more than its army needs)
         let at_most = |btype: u16| {
@@ -176,8 +177,8 @@ impl EcoAi {
             town.iter().find(|k| k.0 == btype).map_or(0, |k| k.1 as i32) * prod(btype).map_or(0, |p| p.cap)
         };
         match good_ {
-            good::BOARD if short(good::BOARD) => v.max(pa.skill().boards) + later(20_000, 100),
-            good::STONE if short(good::STONE) => v + pa.skill().stones + later(6000, 60),
+            good::BOARD if few(good::BOARD) => v.max(pa.skill().boards) + later(20_000, 100),
+            good::STONE if few(good::STONE) => v + pa.skill().stones + later(6000, 60),
             good::SWORD if war => (v + later(10_000, WEAPONS)).min(at_most(b::WEAPONSMITH)),
             good::GOLDBAR if war => (v.max(pa.skill().first_gold) + later(16_000, pa.skill().gold)).min(at_most(b::SMELTGOLD)),
             good::GOLDBAR if Self::gold_first(g, pa) && Self::working(pa, b::SMELTIRON) > 0 => v.max(pa.skill().first_gold).min(at_most(b::SMELTGOLD)),
