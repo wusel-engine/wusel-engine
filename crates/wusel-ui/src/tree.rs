@@ -532,7 +532,7 @@ impl Lay<'_> {
             Kind::Places(_) => m.px(600.0),
             Kind::Scene(_) => m.area.w,
             Kind::Table(_) => {
-                let cols = self.columns(i);
+                let cols = self.columns(i, true);
                 cols.iter().map(|c| c.1).sum::<f32>() + self.table_rim(i)
             }
             _ => self.control(i).1,
@@ -597,7 +597,7 @@ impl Lay<'_> {
             Kind::Places(_) => m.px(240.0),
             Kind::Scene(_) => m.area.w,
             Kind::Table(_) => {
-                let cols = self.columns(i);
+                let cols = self.columns(i, true);
                 let Kind::Table(c) = &self.t.items[i].node.kind else { return 0.0 };
                 let kept = cols.iter().zip(c).filter(|(_, c)| c.drop == 0).map(|(w, _)| w.0).sum::<f32>();
                 kept + self.table_rim(i)
@@ -1165,8 +1165,8 @@ impl Lay<'_> {
         pad + self.m.gap * n.saturating_sub(1) as f32 + self.m.bar + self.m.px(8.0)
     }
 
-    /// Least and natural width of every column.
-    fn columns(&mut self, i: usize) -> Vec<(f32, f32)> {
+    /// Least and natural width of every column. `one_line`: none is narrower than its title.
+    fn columns(&mut self, i: usize, one_line: bool) -> Vec<(f32, f32)> {
         let Kind::Table(cols) = &self.t.items[i].node.kind else { return Vec::new() };
         let fixed: Vec<(Len, f32)> = cols.iter().map(|c| (c.w, c.least)).collect();
         let mut out = vec![(0.0f32, 0.0f32); fixed.len()];
@@ -1178,7 +1178,8 @@ impl Lay<'_> {
             }
         }
         // the titles are never cut
-        for (c, k) in self.kids(i).first().map(|r| self.kids(*r)).unwrap_or_default().iter().enumerate().take(fixed.len()) {
+        let first = if one_line { self.kids(i).first().copied() } else { None };
+        for (c, k) in first.map(|r| self.kids(r)).unwrap_or_default().iter().enumerate().take(fixed.len()) {
             titles[c] = self.natural(*k);
         }
         for ((o, title), (w, least)) in out.iter_mut().zip(titles).zip(fixed) {
@@ -1194,7 +1195,7 @@ impl Lay<'_> {
     fn place_table(&mut self, i: usize, inner: Rect) {
         let Kind::Table(cols) = &self.t.items[i].node.kind else { return };
         let cols = cols.clone();
-        let sizes = self.columns(i);
+        let mut sizes = self.columns(i, true);
         let kids = self.kids(i);
         let row_pad = kids.get(1).map_or(Sides::default(), |r| self.t.items[*r].pad);
         let gap = self.m.gap;
@@ -1203,8 +1204,17 @@ impl Lay<'_> {
         let mut shown = vec![true; cols.len()];
         let kept: Vec<f32> = cols.iter().zip(&sizes).filter(|(c, _)| c.drop == 0).map(|(_, s)| s.0).collect();
         let above = cols.first().is_some_and(|c| c.above) && cols.len() > 1 && kept.iter().sum::<f32>() + gap * kept.len().saturating_sub(1) as f32 > room;
+        // (where the columns begin, how much they have together, and what is between them)
+        let (mut from, mut wide, mut gap) = (inner.x + row_pad.left, room, gap);
         if above {
             shown[0] = false;
+            // a title may take two lines there; then the gaps become smaller, at last the edges of the row
+            sizes = self.columns(i, false);
+            let kept: Vec<f32> = cols.iter().zip(&sizes).skip(1).filter(|(c, _)| c.drop == 0).map(|(_, s)| s.0).collect();
+            let least = kept.iter().sum::<f32>();
+            gap = ((room - least) / kept.len().saturating_sub(1).max(1) as f32).floor().clamp(0.0, gap);
+            let edge = ((least - room) / 2.0).ceil().clamp(0.0, row_pad.left.min(row_pad.right).max(0.0));
+            (from, wide) = (from - edge, wide + 2.0 * edge);
         }
         let widths = loop {
             let of: Vec<(f32, f32, f32, f32)> = (0..cols.len())
@@ -1214,14 +1224,14 @@ impl Lay<'_> {
                     (sizes[c].0, sizes[c].1, grow, f32::INFINITY)
                 })
                 .collect();
-            let w = room - gap * of.len().saturating_sub(1) as f32;
+            let w = wide - gap * of.len().saturating_sub(1) as f32;
             let worst = (0..cols.len()).filter(|c| shown[*c] && cols[*c].drop > 0).max_by_key(|c| cols[*c].drop);
             match worst {
                 Some(c) if of.iter().map(|o| o.0).sum::<f32>() > w => shown[c] = false,
                 _ => break share(w, &of),
             }
         };
-        let mut x = inner.x + row_pad.left;
+        let mut x = from;
         let mut at = vec![(0.0, 0.0); cols.len()];
         let mut next = widths.into_iter();
         for c in 0..cols.len() {
