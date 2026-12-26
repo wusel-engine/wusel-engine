@@ -1289,7 +1289,8 @@ impl Ui {
                 }
                 Some(UiEvent::Clicked)
             }
-            1 | 2 | 3 => self.action(c, &k).or(Some(UiEvent::Clicked)),
+            // (20: a field to write in)
+            1 | 2 | 3 | 20 => self.action(c, &k).or(Some(UiEvent::Clicked)),
             _ => None,
         }
     }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! What the terrain numbers of Settlers II, III and IV mean.
+//! What the terrain numbers of the games mean.
 //!
 //! In Settlers III and IV only some terrains may touch, because only for
 //! those pairs there are transition pictures. The allowed pairs form a tree
@@ -261,7 +261,8 @@ impl Table {
 }
 
 /// The coarse kind of a terrain number; `None` if the game has no such
-/// terrain.
+/// terrain. For Widelands the numbers of a new map: see [`kinds`] and
+/// [`Document::terrain_kind`] for others.
 pub fn kind(ground: Game, landscape: u8, id: u16) -> Option<Kind> {
     use wusel_formats_s2::terrain::{Kind as S2Kind, Landscape, Property};
     match ground {
@@ -280,18 +281,30 @@ pub fn kind(ground: Game, landscape: u8, id: u16) -> Option<Kind> {
                 (_, Property::Unwalkable | Property::Unreachable) => Kind::Swamp,
             })
         }
-        Game::S1 | Game::Widelands => None,
+        Game::S1 => crate::s1::kind(id),
+        Game::Widelands => crate::wl::TERRAINS.get(usize::from(id)).map(|t| t.kind),
     }
 }
 
-/// [`kind`] for every number, for looking up many points.
+/// The kind of every number, for looking up many points.
 pub fn kinds(doc: &Document) -> Vec<Option<Kind>> {
-    (0..256).map(|id| kind(doc.ground(), doc.landscape(), id)).collect()
+    let count = doc.terrains().len().max(256) as u16;
+    (0..count).map(|id| doc.terrain_kind(id)).collect()
 }
 
 impl Document {
-    /// Whether a point is under water: in Settlers II all six triangles
-    /// around it.
+    /// What a terrain number of this map means.
+    pub fn terrain_kind(&self, id: u16) -> Option<Kind> {
+        match self.ground() {
+            Game::Widelands => {
+                let name = self.terrains().get(usize::from(id))?;
+                crate::wl::terrain(name, id.into()).map(|t| t.kind)
+            }
+            ground => kind(ground, self.landscape(), id),
+        }
+    }
+
+    /// Whether a point is under water: with triangles all six around it.
     pub fn is_water(&self, i: usize) -> bool {
         self.around_point(i).all(|k| k == Some(Kind::Water))
     }
@@ -299,7 +312,7 @@ impl Document {
     /// The kinds of ground a point touches: one with rings, six with
     /// triangles.
     pub fn around_point(&self, i: usize) -> impl Iterator<Item = Option<Kind>> + use<> {
-        let of = |v: u16| kind(self.ground(), self.landscape(), v);
+        let of = |v: u16| self.terrain_kind(v);
         let mut out = [None; 6];
         let mut n = 1;
         if self.ground().has_triangles() {

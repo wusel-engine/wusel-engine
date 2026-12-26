@@ -121,7 +121,7 @@ pub fn pattern(game: wusel_map::doc::Game, choice: &str, width: u32, height: u32
 
 /// Version of the generator as a whole. It goes up with every new version of
 /// a step.
-pub const GENERATOR: u32 = 1;
+pub const GENERATOR: u32 = 2;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -133,6 +133,8 @@ pub enum Error {
     NoRecipe,
     #[error("there are no random maps for the game \"{0}\" yet")]
     Game(String),
+    #[error("Settlers I makes this world itself")]
+    World,
     #[error("there is no setting \"{0}\" for this game")]
     Setting(String),
     #[error("\"{1}\" is not possible for \"{0}\"")]

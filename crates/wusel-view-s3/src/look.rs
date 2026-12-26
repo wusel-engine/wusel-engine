@@ -45,6 +45,7 @@
 
 pub use wusel_drawings::Kind as Own;
 pub use wusel_drawings::small::{LANDS as BLOW_LANDS, Spell as Miracle};
+pub use wusel_gpu::fine::InFiles;
 use std::sync::Arc;
 use wusel_formats_s3::contents::{Action, Building, Direction, Good, Landscape, People, Settler};
 use wusel_formats_s3::map::types::Resource;
@@ -588,6 +589,13 @@ pub trait Look: Send + Sync {
     /// The picture behind an id that this look has pushed. `None`: it does not
     /// exist (not everything has a shadow); nothing is drawn.
     fn image(&self, picture: PictureId) -> Option<Image>;
+
+    /// Which picture of the game's files is shown as it lies there, or its shadow, which is a
+    /// part of the same picture. There may be a finer one of it
+    /// ([`crate::view::View::set_finer`]).
+    fn in_files(&self, _picture: PictureId) -> Option<InFiles> {
+        None
+    }
 
     /// The enlargement of the land at which this look's pictures appear in
     /// their own size.

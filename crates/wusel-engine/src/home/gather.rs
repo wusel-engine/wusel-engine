@@ -68,17 +68,18 @@ pub fn can() -> Can {
     let phone = super::folders::phone();
     Can {
         quit: true,
-        editor: files::installed().iter().any(|g| *g != GameId::S1),
+        editor: !files::installed().is_empty(),
         library: true,
         community: true,
         minds: true,
-        generator: [GameId::S1, GameId::S2, GameId::S4].iter().any(|g| files::folder(*g).is_some()),
+        generator: GameId::ALL.iter().any(|g| files::folder(*g).is_some()),
         lan: caps.address,
         public: caps.visibility,
         friends: caps.friends,
         code: !caps.address,
         ranked: caps.ranked,
         watch: caps.spectate,
+        speak: true,
         folders: true,
         files: true,
         downloads: true,
@@ -585,6 +586,7 @@ pub fn rooms(b: &Browser, to: &mut Online) {
 pub fn update() -> Update {
     match updater::status() {
         updater::Status::Ready(v) => Update::Ready(v),
+        updater::Status::Closed(v) => Update::Closed(v),
         _ => Update::None,
     }
 }

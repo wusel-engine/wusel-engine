@@ -2,10 +2,12 @@
 
 //! What is chosen on each page, and the pieces several pages use.
 
+mod book;
 mod campaigns;
 pub(crate) mod chains;
 mod computers;
 mod copies;
+mod edition;
 mod editor;
 mod everybody;
 mod files;
@@ -20,6 +22,7 @@ pub(crate) mod maps;
 mod minds;
 mod modes;
 mod numbers;
+pub(crate) mod offer;
 mod online;
 mod options;
 mod people;
@@ -68,6 +71,10 @@ pub struct Pages {
     /// `None`: that of the campaign played last.
     pub shelf: Option<String>,
     pub campaign: campaigns::Open,
+    /// The tips of the mission that is open are shown.
+    pub tips: bool,
+    /// Nobody begins to read a briefing aloud by themselves.
+    pub quiet: bool,
     pub free: free::Free,
     pub starts: starts::Starts,
     pub maps: maps::Maps,
@@ -75,6 +82,7 @@ pub struct Pages {
     pub sources: sources::Sources,
     pub setup: setup::At,
     pub copies: copies::At,
+    pub edition: edition::At,
     pub generator: generator::Workshop,
     pub keyed: key::Keyed,
     pub online: online::Online,
@@ -90,6 +98,7 @@ pub struct Pages {
     pub numbers: numbers::Shown,
     pub chains: chains::Shown,
     pub help: help::Shown,
+    pub book: book::Shown,
     pub controls: options::Controls,
     /// What goes when everything is to be as on the first day.
     pub first_day: std::collections::BTreeSet<String>,
@@ -123,9 +132,9 @@ pub struct List {
     pub seen: String,
 }
 
-const ROWS: [&str; 27] = [
+const ROWS: [&str; 28] = [
     "campaign:", "mission:", "map:", "item:", "room:", "friend:", "request:", "save:", "replay:", "preset:", "credit:",
-    "honour:", "recent:", "subject:", "folder:", "mind:", "mode:", "news:", "source:", "copy:", "part:", "found:", "house:", "thing:", "look:", "plan:", "player:",
+    "honour:", "recent:", "subject:", "folder:", "mind:", "mode:", "news:", "source:", "copy:", "part:", "found:", "house:", "thing:", "look:", "plan:", "player:", "book:",
 ];
 
 pub const TAGS: [&str; 5] = ["s1", "s2", "s3", "s4", "wl"];
@@ -156,6 +165,7 @@ impl Pages {
             "numbers" => &mut self.numbers.list,
             "chains" => &mut self.chains.list,
             "help" => &mut self.help.list,
+            "book" => &mut self.book.list,
             "editor" => &mut self.editor.recent,
             "honours" => &mut self.honours,
             "credits" => &mut self.credits,
@@ -175,6 +185,20 @@ impl Menu {
         }
         l.seen = row.into();
         true
+    }
+
+    /// With a controller what somebody is at is what they mean. Whoever points is only on their way:
+    /// nothing changes before they choose something. `rows`: how the names of the rows begin.
+    pub(crate) fn look_by_steps(&mut self, kind: &str, points: bool, rows: &[&str], name: &str) -> bool {
+        if points {
+            return false;
+        }
+        let Some(l) = self.at.list(kind) else { return false };
+        if !rows.iter().any(|r| name.starts_with(r)) && !l.seen.is_empty() {
+            l.chosen = std::mem::take(&mut l.seen);
+            return false;
+        }
+        self.look(kind, name)
     }
 
     /// Choose a row by going there. True if another one was chosen before.

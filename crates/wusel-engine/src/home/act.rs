@@ -37,6 +37,14 @@ impl Home {
             }
             Out::Mission { campaign, mission, difficulty } => self.mission(Mission { campaign, id: mission, difficulty }, true),
             Out::OpenMission { campaign, mission, difficulty } => self.mission(Mission { campaign, id: mission, difficulty }, false),
+            Out::Speak(of) => {
+                let all = &self.menu.world.campaigns;
+                let of = of.and_then(|(c, m)| all.iter().find(|x| x.id == c)?.mission(&m)?.speech.clone());
+                if let Some(n) = &mut self.noise {
+                    n.speak(of.as_deref());
+                }
+                self.hear_reader();
+            }
             Out::OpenAnyway { campaign, missions } => super::keep_progress(|p| p.open_anyway(&campaign, missions)),
             Out::Land => self.survey(),
             Out::OpenMap { path, name, .. } => self.read_map(path, name, None, false),
@@ -267,12 +275,15 @@ impl Home {
             },
             Out::Installing(step) => self.setup_step(step),
             Out::Own(step) => self.own_step(step),
+            Out::Edition(step) => self.edition_step(step),
             Out::NewsSeen => {
                 settings::set_last_seen_version(online::VERSION);
                 self.menu.world.news.iter_mut().for_each(|n| n.new = false);
             }
             Out::Welcomed => {
+                crate::desktop::settle();
                 settings::set_first_launch_done();
+                updater::start();
                 self.menu.world.first = false;
                 settings::set_last_seen_version(online::VERSION);
             }
@@ -346,8 +357,8 @@ impl Home {
             if let Some(m) = &mission {
                 let level = match m.difficulty {
                     None | Some(Difficulty::Easy) => 0,
-                    // (only Widelands has three)
-                    Some(Difficulty::Hard) if m.campaign.starts_with("wl:") => 2,
+                    // (three levels)
+                    Some(Difficulty::Hard) if ["wl:", "s4:"].iter().any(|g| m.campaign.starts_with(g)) => 2,
                     Some(_) => 1,
                 };
                 files::keep(crate::table::kept());
@@ -673,6 +684,7 @@ impl Home {
         }
         match key {
             "language" => self.speak(),
+            "join_copies" => self.games_changed(),
             "fullscreen" => self.acts.push(Act::Display),
             "fx_volume" | "music_volume" | "work_volume" | "own_music" => {
                 if let Some(n) = &mut self.noise {

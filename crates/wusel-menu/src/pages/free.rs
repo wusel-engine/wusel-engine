@@ -774,7 +774,7 @@ impl Menu {
             None => Some(c.level.to_string()),
         };
         let level = level.into_iter().chain((temper != Temper::Usual).then(|| self.t(&format!("temper-{}", temper.name()))));
-        let more: Vec<String> = level.chain((!c.cheats.is_empty()).then(|| self.t("cheats"))).collect();
+        let more: Vec<String> = level.chain(c.cheats.iter().any(|x| x.is_cheating()).then(|| self.t("cheats"))).collect();
         if more.is_empty() { name } else { format!("{name} ({})", more.join(", ")) }
     }
 
@@ -1017,8 +1017,10 @@ impl Menu {
             out.push(entry("tribes-of", "tribes-of", Value::Choice { names, at: all.iter().position(|g| *g == s.rules()).unwrap_or(0) }));
         }
         if s.campaign {
-            let names = ["easy", "hard"].map(|l| self.level_name(l).into()).to_vec();
-            out.push(entry("level-of-mission", "difficulty", Value::Choice { names, at: s.difficulty.min(1) as usize }));
+            // (as many as its campaign's page has)
+            let levels = if matches!(s.rules(), GameId::S4 | GameId::Wl) { 3 } else { 2 };
+            let names: Vec<_> = ["easy", "normal", "hard"][..levels].iter().map(|l| self.level_name(l).into()).collect();
+            out.push(entry("level-of-mission", "difficulty", Value::Choice { at: usize::from(s.difficulty).min(names.len() - 1), names }));
         } else {
             if s.can_repeat() && (host || !s.repeat.is_once()) {
                 // (a page of its own, which guests may look at, too)
@@ -1189,6 +1191,9 @@ impl Menu {
         }
         if !w.together() && (w.can.lan || w.can.public || w.can.code) {
             more.push(self.small("online", "join-others", Some(Sign::Globe)));
+        }
+        if w.together() && w.host() {
+            more.extend(self.offer());
         }
         if self.at.free.recalled {
             more.push(self.small("clean", "plan-clean", Some(Sign::Plus)));

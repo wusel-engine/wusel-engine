@@ -44,8 +44,8 @@ fn look(name: &'static str, languages: std::ops::Range<usize>) {
             p.drawn = Some(drawn.clone());
             for scene in SCENES {
                 // each game has pages of its own; which one is tried where changes
-                let games = [Game::S4, Game::S4, Game::S2, Game::S3];
-                let game = games[(scene.len() + language.len() + size.len()) % 4];
+                let games = [Game::S4, Game::Widelands, Game::S2, Game::S3, Game::S1];
+                let game = games[(scene.len() + language.len() + size.len()) % 5];
                 p.desk.open(island(game, 64), None);
                 // the tool, the layers, the drawers and the controller of the page before
                 p.rest_pad();

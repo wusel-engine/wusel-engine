@@ -17,13 +17,13 @@ use crate::signals::{may_sound, of_action};
 use crate::savegame::{self, Head};
 use anyhow::{Context, Result};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use winit::event::{DeviceEvent, DeviceId, WindowEvent};
 use wusel_catalog::MissionTexts;
 use wusel_drawings::pointers::Sign;
 use wusel_formats::gfx::player_color;
 use wusel_match::cheats::Trick;
-use wusel_match::{GameId, Match, Order, Why, files};
+use wusel_match::{GameId, Match, Order, Why, files, lends};
 use wusel_play_s2::eyes::Among;
 use wusel_gpu::{Other, WorldView};
 use wusel_looks::guise::{self as looks, Guise};
@@ -100,6 +100,7 @@ pub(crate) fn open(
     let at_screen = seats.iter().map(people).collect();
     let mut table = play::Table::new(gpu, format, &files, state, Beside { terrain, who, among }, at_screen, options)?;
     table.input.set_phone(crate::touch::is_phone());
+    table.set_finer(super::finer(m, seats.len()));
     Ok(table)
 }
 
@@ -250,7 +251,8 @@ impl Screen {
                 Out::Load(self.files.get(list.iter().position(|s| s.name == name)?)?.clone())
             }
             s2::Out::Settings => Out::Settings,
-            s2::Out::Chains { player, house, area, beside } => Out::Chains { player: player + 1, house, area, beside },
+            s2::Out::Chains { seat, player, house, area, beside } => Out::Chains { seat, player: player + 1, house, area, beside },
+            s2::Out::Covered { seat, done } => Out::Covered(seat, done),
             s2::Out::Help(asked) => Out::Help(asked),
             s2::Out::SwitchLook => Out::SwitchLook,
             s2::Out::Fullscreen => Out::Fullscreen,
@@ -327,6 +329,14 @@ impl Table for Screen {
         self.table.set_fingers(seat, all);
     }
 
+    fn writes(&self, seat: usize) -> Option<bool> {
+        Some(self.table.writes(seat))
+    }
+
+    fn write(&mut self, seat: usize) {
+        self.table.write(seat);
+    }
+
     fn set_question(&mut self, seat: usize, at: Option<Area>) {
         self.table.set_question(seat, at);
     }
@@ -367,7 +377,18 @@ impl Table for Screen {
         if let Some(folder) = files::folder(self.game) {
             speaker.open(game, &folder);
             speaker.load(game);
-            let pieces = music::pieces(game, &folder, None, Default::default(), Default::default());
+            // (another copy may have the CD)
+            let read = |from: &Path| music::pieces(game, from, None, Default::default(), Default::default());
+            let mut pieces = Vec::new();
+            if let Some(from) = lends::music(self.game).filter(|f| *f != folder) {
+                pieces = read(&from);
+                if !pieces.is_empty() {
+                    speaker.music_from(game, &from);
+                }
+            }
+            if pieces.is_empty() {
+                pieces = read(&folder);
+            }
             self.table.client().tracks = pieces.iter().map(|p| p.name()).collect();
         }
         self.speaker = Some(speaker);
@@ -461,11 +482,16 @@ impl Table for Screen {
         self.levels_in = 0.0;
         if let Some(state) = m.s2() {
             refresh(&mut self.table, gpu, state);
+            self.table.set_finer(super::finer(m, self.people.len()));
         }
     }
 
     fn finish(&mut self, gpu: &Gpu, _: &Match) {
         self.table.finish_looks(gpu);
+    }
+
+    fn is_loading(&self) -> bool {
+        self.table.is_loading()
     }
 
     fn views(&self) -> Vec<WorldView> {
@@ -536,6 +562,14 @@ impl Table for Screen {
 
     fn pointers(&self, _m: &Match) -> Vec<(Sign, (f32, f32))> {
         self.table.pointers()
+    }
+
+    fn house(&self, m: &Match, seat: usize) -> Option<(String, [f32; 4])> {
+        self.table.house(m.s2()?, seat)
+    }
+
+    fn lay_over(&mut self, seat: usize, at: Option<[f32; 4]>) {
+        self.table.lay_over(seat, at);
     }
 
     fn is_typing(&self) -> bool {

@@ -2,11 +2,12 @@
 
 //! The maps for free play, and what a list shows about them.
 
-use crate::{Language, Text, files::Files, fold, texts::S4Texts};
+use crate::{Language, Text, files::Files, fold, format::is_own, texts::S4Texts};
 use serde::{Deserialize, Serialize};
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
-use wusel_match::GameId;
+use wusel_map::doc::{Document, TextKind};
+use wusel_match::{GameId, lends, setup::MapData};
 
 /// The kind of land that covers most of a map.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -140,14 +141,7 @@ pub fn random_maps(game: GameId) -> MapEntry {
 /// Folders with a game's maps for free play; the last one is for the
 /// player's own.
 pub(crate) fn folders(game: GameId, files: &mut Files) -> Vec<(PathBuf, bool)> {
-    let names: &[(&str, bool)] = match game {
-        GameId::S1 => &[],
-        GameId::S2 => &[("DATA/MAPS3", false), ("DATA/MAPS4", false), ("WORLDS", true)],
-        GameId::S3 => &[("Map/MULTI", false), ("Map/SINGLE", false), ("Map/User", true)],
-        GameId::Wl => &[("maps", false)],
-        GameId::S4 => &[("Map/Singleplayer", false), ("Map/Multiplayer", false), ("Map/User", true)],
-    };
-    names.iter().filter_map(|&(name, own)| Some((files.find(name)?, own))).collect()
+    lends::map_folders(game).iter().filter_map(|&(name, own)| Some((files.find(name)?, own))).collect()
 }
 
 /// What a map says about itself.
@@ -165,7 +159,14 @@ pub struct Description {
 pub fn describe(map: &MapEntry, folder: Option<&Path>, language: Language) -> Option<Description> {
     // (what is made from a key has nothing to say)
     let path = map.path().filter(|p| wusel_mapkeys::MapKey::from_path(p).is_none())?;
+    let german = language == Language::German;
+    let texts = || Some(S4Texts::open(&mut Files::new(folder?), language));
     let d = match map.source.as_str() {
+        "s4" if is_own(path) => match MapData::open(map.game, path).ok()? {
+            MapData::S4(file) => s4_description(&file, german, texts),
+            _ => return None,
+        },
+        _ if is_own(path) => drawn_description(&wusel_map::file::load(path).ok()?, language),
         "s3" => {
             let file = wusel_formats_s3::map::MapFile::open(path).ok()?;
             let text = |t: Option<String>| crate::texts::tidy(&t.unwrap_or_default());
@@ -177,12 +178,21 @@ pub fn describe(map: &MapEntry, folder: Option<&Path>, language: Language) -> Op
         }
         "s4" => {
             let file = wusel_formats::map::MapFile::open(path).ok()?;
-            let texts = || Some(S4Texts::open(&mut Files::new(folder?), language));
-            s4_description(&file, language == Language::German, texts)
+            s4_description(&file, german, texts)
         }
         _ => return None,
     };
     (d != Description::default()).then_some(d)
+}
+
+/// The texts of a map of the editor: in the player's language, else for everybody, else any.
+fn drawn_description(doc: &Document, language: Language) -> Description {
+    let of = |kind: TextKind| {
+        let all = || doc.info().texts.iter().filter(|t| t.kind == kind && !t.text.trim().is_empty());
+        let found = [language.tag(), "*", "en"].into_iter().find_map(|l| all().find(|t| t.language == l));
+        crate::texts::tidy(found.or_else(|| all().next()).map_or("", |t| &t.text))
+    };
+    Description { title: String::new(), text: of(TextKind::Description), tips: of(TextKind::Tips) }
 }
 
 /// What a map of Widelands says about itself: a folder, or one packed as a file.

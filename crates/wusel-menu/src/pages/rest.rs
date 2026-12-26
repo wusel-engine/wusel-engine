@@ -27,6 +27,9 @@ fn round_step(high: u32, parts: u32) -> u32 {
     [1, 2, 5].into_iter().map(|n| n * ten).find(|s| *s >= rough).unwrap_or(ten * 10)
 }
 
+/// The page of the program.
+const OURS: &str = "https://github.com/wusel-engine/wusel-engine";
+
 /// Whose interface somebody wants, and the built-in preset for it: as it was in the old game, the
 /// game's own menu with all that is better now, or one for all games.
 pub(super) const MANNERS: [(&str, &str); 3] = [("manner-old", "vanilla"), (OWN_MENU, "recommended"), ("manner-new", "recommended")];
@@ -79,7 +82,7 @@ impl Menu {
         let numbers = w.rules.iter().map(|(g, n)| self.tw("rules-of", &[("game", &game(*g)), ("number", n)]));
         let text = [self.tw("version", &[("version", &w.version)])].into_iter().chain(numbers).collect::<Vec<_>>().join("\n");
         let text = if w.rules.is_empty() { text } else { format!("{text}\n\n{}", self.t("rules-same")) };
-        Some(Credit { name: "Wusel Engine".into(), text, page: Some("https://github.com/wusel-engine/wusel-engine".into()) })
+        Some(Credit { name: "Wusel Engine".into(), text, page: Some(OURS.into()) })
     }
 
     /// The projects this engine stands on, what the client adds, and the
@@ -125,13 +128,15 @@ impl Menu {
         let ready = matches!(w.update, Update::Ready(_));
         let state = match &w.update {
             Update::Ready(v) => self.tw("news-update", &[("version", v)]),
+            Update::Closed(v) => self.tw("news-there", &[("version", v)]),
             Update::Loading(part) => self.tw("news-loading", &[("part", &format!("{:.0}", part * 100.0))]),
             Update::None => self.tw("news-now", &[("version", &w.version)]),
         };
-        let act = if ready {
-            vec![self.main("restart", "restart", Some(Sign::Check)), self.small("later", "later", None)]
-        } else {
-            vec![self.main("ok", "ok", Some(Sign::Check))]
+        let closed = matches!(w.update, Update::Closed(_));
+        let act = match () {
+            _ if ready => vec![self.main("restart", "restart", Some(Sign::Check)), self.small("later", "later", None)],
+            _ if closed => vec![self.main("page", "news-page", Some(Sign::Globe)), self.small("later", "later", None)],
+            _ => vec![self.main("ok", "ok", Some(Sign::Check))],
         };
         // all versions, and above them everything since the last time if that is more than one
         let new = w.news.iter().filter(|n| n.new).count();
@@ -165,12 +170,14 @@ impl Menu {
             (Some(_), None) => (self.tw("news-since", &[("n", &new_ones)]), self.brought(&w.news.iter().filter(|n| n.new).collect::<Vec<_>>())),
             (None, None) => (state, String::new()),
         };
+        // (why it does not come by itself)
+        let text = if closed { format!("{}\n\n{text}", self.t("news-closed")) } else { text };
         if items.items.len() > 1 {
             p = p.with("list", Body::Items(items));
         }
         p.with("story", Body::Story { title: title.into(), text: text.into(), pic: None })
             .with("act", Body::Items(Items::new("news-act", act)))
-            .first(if ready { "later" } else { "ok" })
+            .first(if ready || closed { "later" } else { "ok" })
     }
 
     /// What the program is and can do, for somebody who has only just come.
@@ -447,6 +454,7 @@ impl Menu {
             ("honours", _) => self.at.honours.chosen = name.into(),
             ("news", _) if name.starts_with("news:") => self.at.news.chosen = name.into(),
             ("news", "restart") => self.out(Out::RestartNow),
+            ("news", "page") => self.out(Out::Web(format!("{OURS}/releases/latest"))),
             ("news", "ok" | "later") => {
                 self.news_seen();
                 self.back(ui);

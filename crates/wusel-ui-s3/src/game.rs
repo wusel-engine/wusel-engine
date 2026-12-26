@@ -247,21 +247,21 @@ pub struct Status {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
 pub enum Land {
-    /// In the players' colours.
+    /// Mountains, swamps and so on, with the borders.
     #[default]
-    Players,
-    /// Only land and sea.
-    Simple,
-    /// Mountains, swamps and so on.
     Landscape,
+    /// In the players' colours.
+    Players,
+    /// Only land and sea, with the borders.
+    Simple,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
 pub enum Dots {
-    None,
-    Soldiers,
     #[default]
+    Soldiers,
     All,
+    None,
 }
 
 /// What the buttons beside the small map choose.
@@ -442,6 +442,8 @@ pub struct Garrison {
     pub infantry: Vec<Place>,
     /// Inside or called, in the order of [`Arm::ALL`].
     pub count: [u8; 3],
+    /// Outside, free and near enough to be called.
+    pub near: [u16; 3],
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -6,6 +6,7 @@
 //! that the next start only looks at names, sizes and dates.
 
 use crate::files::Files;
+use crate::format::is_own;
 use crate::maps::{display_name, folders, plain, random_maps, s4_key, s4_title};
 use crate::texts::{S2Texts, S4Texts};
 use crate::{FORMATS, Format, Head, Land, Language, MapEntry, Text, What, format_of};
@@ -17,7 +18,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, UNIX_EPOCH};
-use wusel_match::GameId;
+use wusel_match::{GameId, lends};
 
 /// What to read.
 #[derive(Debug, Clone)]
@@ -85,10 +86,19 @@ impl MapList {
         if let Err(e) = thread {
             log::error!("no thread for the map list: {e}");
         }
+        Self::of(events, stop, false)
+    }
+
+    /// For whoever shows no maps: complete at once, and nothing is read.
+    pub fn none() -> Self {
+        Self::of(channel().1, Arc::default(), true)
+    }
+
+    fn of(events: Receiver<Event>, stop: Arc<AtomicBool>, done: bool) -> Self {
         MapList {
             maps: Vec::new(),
             broken: Vec::new(),
-            done: false,
+            done,
             stats: Stats::default(),
             by_path: HashMap::new(),
             events,
@@ -238,13 +248,29 @@ struct File {
     own: bool,
 }
 
+impl File {
+    fn new(path: PathBuf, about: &std::fs::Metadata, own: bool) -> File {
+        let date = about.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok());
+        File { path, size: about.len(), date: date.map_or(0, |d| d.as_nanos() as u64), own }
+    }
+
+    fn of(path: PathBuf, own: bool) -> Option<File> {
+        let about = path.metadata().ok()?;
+        Some(File::new(path, &about, own))
+    }
+}
+
 fn run(request: &Request, send: &Sender<Event>, stop: &AtomicBool) {
     let begin = Instant::now();
     let stopped = || stop.load(Ordering::Relaxed);
-    let games = request.games.clone().unwrap_or_else(|| {
-        let all = GameId::ALL.into_iter();
-        all.filter_map(|g| Some((g, wusel_match::files::folder(g)?))).collect()
-    });
+    // (whoever names the folders wants these and no others)
+    let (games, lent) = match &request.games {
+        Some(games) => (games.clone(), Vec::new()),
+        None => {
+            let games = GameId::ALL.into_iter().filter_map(|g| Some((g, wusel_match::files::folder(g)?))).collect();
+            (games, GameId::ALL.into_iter().flat_map(lends::maps).collect())
+        }
+    };
     let mut places = Vec::new();
     let mut names = HashMap::new();
     for (game, folder) in &games {
@@ -269,6 +295,8 @@ fn run(request: &Request, send: &Sender<Event>, stop: &AtomicBool) {
     for (folder, own) in &places {
         collect(folder, *own, &endings, 0, &mut seen, &mut files);
     }
+    files.extend(lent.into_iter().filter_map(|m| File::of(m.path, m.own)));
+    without_copies(&mut files);
 
     // (reading the texts of the game takes a moment: once, if a map asks for one)
     let iv = OnceCell::new();
@@ -341,15 +369,34 @@ fn collect(folder: &Path, own: bool, endings: &[&str], depth: usize, seen: &mut 
         let named_so = ending.is_some_and(|e| endings.contains(&e.as_str()));
         let Ok(about) = path.metadata() else { continue };
         if named_so {
-            let date = about.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok());
-            let date = date.map_or(0, |d| d.as_nanos() as u64);
             if out.len() < MAX_FILES {
-                out.push(File { path, size: about.len(), date, own });
+                out.push(File::new(path, &about, own));
             }
         } else if about.is_dir() {
             collect(&path, own, endings, depth + 1, seen, out);
         }
     }
+}
+
+/// The map editor saves a map in its own file, and on request in one for the original game beside
+/// it: of the two only the one that was written last is in the list.
+fn without_copies(files: &mut Vec<File>) {
+    let own: HashMap<PathBuf, u64> = files.iter().filter(|f| is_own(&f.path)).map(|f| (f.path.with_extension(""), f.date)).collect();
+    let mut newer = HashSet::new();
+    files.retain(|f| {
+        let name = f.path.with_extension("");
+        match own.get(&name) {
+            Some(date) if !is_own(&f.path) => {
+                let is_newer = f.date > *date;
+                if is_newer {
+                    newer.insert(name);
+                }
+                is_newer
+            }
+            _ => true,
+        }
+    });
+    files.retain(|f| !is_own(&f.path) || !newer.contains(&f.path.with_extension("")));
 }
 
 fn read(f: &File, formats: &[Format]) -> Option<Known> {

@@ -34,7 +34,7 @@ fn picture(look: &Look, symbol: Symbol, wide: i32) -> Pic {
     match symbol {
         // (the hourglass of the game is cut off, beside a machine, and its magnifying glass is for
         // looking at a place)
-        Symbol::Minute | Symbol::Box | Symbol::Zoom => own,
+        Symbol::Minute | Symbol::Box | Symbol::Zoom | Symbol::Chat => own,
         Symbol::Hand => Pic::Part(Part::HandScroll),
         Symbol::Signals => Pic::io(io::TRUMPETER),
         Symbol::Look => Pic::io(io::OBSERVE),

@@ -17,6 +17,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use wusel_gpu::{
     Camera, Other,
     ahead::{Ahead, Patience, deadline},
+    fine::Maker,
     sprite::{Batch, SpritePipeline},
 };
 
@@ -145,6 +146,17 @@ impl View {
         Some(ground)
     }
 
+    /// From now on there may be finer pictures than those of the looks
+    /// ([`crate::look::Look::in_files`]); `None`: no more.
+    pub fn set_finer(&mut self, maker: Option<Maker>) {
+        self.sprites.set_finer(maker);
+    }
+
+    /// Finer pictures of what was seen last are on their way.
+    pub fn is_loading(&self) -> bool {
+        self.sprites.is_loading()
+    }
+
     /// Threads make ready what the next pictures would need with other looks ([`Lent`] of all
     /// `players`), until [`Self::change_looks`]. Until then everything is shown as before.
     pub fn rehearse(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, looks: Looks, players: Vec<Lent>) {
@@ -201,6 +213,9 @@ impl View {
             ground.prepare(device, queue, look, &self.land, &changes, area, matrix, zoom, None);
         }
         self.sprites.begin(area, zoom);
+        if self.sprites.begin_finer(device, queue) {
+            self.pipeline = SpritePipeline::new(device, self.format, self.sprites.atlas());
+        }
         if self.land.size().0 > 0 {
             Collector {
                 device,

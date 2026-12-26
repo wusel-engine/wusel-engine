@@ -127,6 +127,12 @@ impl Atlas {
         atlas
     }
 
+    /// Finer pictures from now on, or none any more. Whoever draws from the atlas needs a new
+    /// [`SpritePipeline`].
+    pub fn set_fine(&mut self, store: Option<FineStore>) {
+        self.fine = store;
+    }
+
     pub fn fine(&mut self) -> Option<&mut FineStore> {
         self.fine.as_mut()
     }

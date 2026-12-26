@@ -29,10 +29,12 @@ pub mod crash;
 pub mod critters;
 pub mod cursor;
 mod debug_view;
+mod desktop;
 pub mod dates;
 pub mod look;
 pub mod game_flow;
 pub mod hd;
+pub mod edition;
 mod ahead;
 pub mod goal;
 pub mod front;
@@ -864,7 +866,8 @@ pub fn launch_game(
         2
     };
     let mut setup = wusel_game::script::GameSetup::for_map_path(&map, &l.map, &rules.game_dir);
-    setup.difficulty = l.difficulty;
+    // (the scripts know two)
+    setup.difficulty = l.difficulty.min(1);
     match &l.slots {
         Some(slots) => setup.slots = slots.clone(),
         // campaign difficulty: hard computer players are type 3
@@ -900,6 +903,9 @@ pub fn launch_game(
         game.tweaks.agreed = Default::default();
     }
     let mut m: wusel_match::Match = game.into();
+    if l.slots.is_none() && l.difficulty > 1 {
+        m.mission_is_hard();
+    }
     if is_free {
         m.set_goal(&options::rules(&[wusel_match::GameId::S4]));
     }
@@ -981,10 +987,14 @@ pub struct Running {
     pub home: Option<home::Home>,
     /// The settings over the match at the table.
     pub(crate) over: Option<home::over::Over>,
+    /// The small windows over it, which do not stop it.
+    pub(crate) asides: home::aside::Asides,
     /// The match has ended for the people here.
     pub(crate) after: home::after::After,
     /// Whose event is being handled in a split screen: their part of the window.
     pub(crate) part: home::over::Share,
+    /// Which view that is.
+    pub(crate) view: usize,
     /// A match was left, and the menu is not there yet.
     pub(crate) leaving: Option<home::leave::Leaving>,
     /// For the menu that opens next.
@@ -1242,8 +1252,10 @@ impl App {
             table: None,
             home: None,
             over: None,
+            asides: Default::default(),
             after: Default::default(),
             part: home::over::WHOLE,
+            view: 0,
             leaving: None,
             prepared: None,
             finger: false,
@@ -1562,6 +1574,8 @@ impl App {
                 return;
             }
             match a {
+                pad::Action::Event(ev) if home::aside::event(r, &ev, Some(slot)) => {}
+                pad::Action::Hand(button, down, _) if home::aside::event(r, &pad::button_event(button, down), Some(slot)) => {}
                 pad::Action::Event(ev) => {
                     self.from_pad = true;
                     self.view_event(el, slot, ev, true);
@@ -1592,9 +1606,11 @@ impl App {
                         cam.center[1] += dy / k / cam.zoom;
                     }
                 }
-                pad::Action::Escape => {
-                    game_escape(r, el);
-                }
+                pad::Action::Escape => self.as_view(el, slot, |app, el| {
+                    if let Some(r) = app.run.as_mut() {
+                        game_escape(r, el);
+                    }
+                }),
                 pad::Action::ToggleFullscreen if options::on("fullscreen_key") => toggle_fullscreen(r),
                 pad::Action::ToggleFullscreen => {}
                 pad::Action::Button(..) | pad::Action::Nav(_) | pad::Action::NavX(_) => {}
@@ -1657,7 +1673,7 @@ impl App {
         r.config.width = rect[2];
         r.config.height = rect[3];
         r.scale = panel_size::scale_of((rect[2], rect[3]));
-        r.part = home::over::share(rect, (fw, fh));
+        (r.part, r.view) = (home::over::share(rect, (fw, fh)), i);
         self.in_view = true;
         what(self, el);
         self.in_view = false;
@@ -1665,7 +1681,7 @@ impl App {
         r.config.width = fw;
         r.config.height = fh;
         r.scale = panel_size::scale_of((fw, fh));
-        r.part = home::over::WHOLE;
+        (r.part, r.view) = (home::over::WHOLE, 0);
         if r.scene.as_ref().map(|s| s.uid) != active {
             // the game was left or another one started: no more views
             r.views.clear();
@@ -2030,6 +2046,11 @@ impl ApplicationHandler for App {
             }
             return;
         }
+        // (what happens on a small window over the match is for that alone)
+        if !self.in_view && !self.of_finger && home::aside::event(r, &event, None) {
+            r.window.request_redraw();
+            return;
+        }
         if r.table.is_some() {
             table_event(r, el, event);
             return;
@@ -2265,6 +2286,7 @@ impl ApplicationHandler for App {
                 if r.scene.is_none() {
                     return;
                 }
+                home::aside::frame(r, interval.as_secs_f32());
                 if now - r.last_title > std::time::Duration::from_secs(1) {
                     r.last_title = now;
                     let status = r.scene.as_mut().unwrap().session.status();
@@ -2299,15 +2321,20 @@ impl ApplicationHandler for App {
     }
 }
 
-/// The match in the window, as all who share it see it, above the keyboard of a phone.
+/// The match in the window, as all who share it see it, with the small windows that somebody has opened
+/// over it, above the keyboard of a phone.
 fn draw_match(r: &mut Running, view: &wgpu::TextureView) {
     let size = (r.config.width, r.config.height);
     match r.entering.picture(&r.gpu, r.format, size) {
         Some(higher) => {
             draw_whole_match(r, &higher);
+            home::aside::draw(r, &higher);
             r.entering.show(&r.gpu, view, size);
         }
-        None => draw_whole_match(r, view),
+        None => {
+            draw_whole_match(r, view);
+            home::aside::draw(r, view);
+        }
     }
 }
 
@@ -2530,6 +2557,7 @@ fn table_event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
                 return;
             }
             home::window::follow(r);
+            home::aside::frame(r, interval.as_secs_f32());
             if r.table.is_none() {
                 return;
             }
@@ -2554,6 +2582,7 @@ fn table_wish(r: &mut Running, wish: table::Out) {
     let result = match wish {
         table::Out::Save(name) => t
             .save(&name)
+            .inspect(|path| log::info!("saved {}", path.display()))
             .map(|path| tr!("game-saved", name = savegame::display_name(&path).as_str()))
             .map_err(|e| tr!("game-save-failed", error = format!("{e:#}").as_str())),
         table::Out::Load(path) => match online::rulebook(false).and_then(|b| savegame::load(&path, b)) {
@@ -2567,7 +2596,7 @@ fn table_wish(r: &mut Running, wish: table::Out) {
                 return show_match(r, session::Session::loaded(m, me), texture_set, &savegame::display_name(&path), seats, 1.0);
             }
             Ok(m) => match t.replace(m) {
-                true => return,
+                true => return r.asides.clear(),
                 false => Err(tr!("game-load-network")),
             },
             Err(e) => Err(tr!("game-load-failed", error = format!("{e:#}").as_str())),
@@ -2579,7 +2608,11 @@ fn table_wish(r: &mut Running, wish: table::Out) {
         table::Out::Screenshot => {
             let path = paths::screenshot();
             let size = (r.config.width, r.config.height);
-            shot::render_to_png(&r.gpu, r.format, size, &path, |view, w, h| t.render(&r.gpu, view, (w, h)))
+            let draw = |view: &wgpu::TextureView, w, h| {
+                t.render(&r.gpu, view, (w, h));
+                r.asides.draw(&r.gpu, r.format, view, (w, h));
+            };
+            shot::render_to_png(&r.gpu, r.format, size, &path, draw)
                 .map(|()| tr!("screenshot-saved", file = path.display().to_string().as_str()))
                 .map_err(|e| tr!("screenshot-failed", error = format!("{e:#}").as_str()))
         }
@@ -2603,7 +2636,11 @@ fn table_wish(r: &mut Running, wish: table::Out) {
             let part = home::over::share(area, (r.config.width, r.config.height));
             return home::reporting::from_match(r, player, part);
         }
-        table::Out::Chains { player, house, area, beside } => {
+        table::Out::Chains { seat, player, house: Some(house), beside, .. } if beside[2] > 0.0 => {
+            return r.asides.ask(home::aside::Who::Table(seat), player, house);
+        }
+        table::Out::Covered(seat, done) => return r.asides.done(home::aside::Who::Table(seat), done),
+        table::Out::Chains { player, house, area, beside, .. } => {
             let part = home::over::share(area, (r.config.width, r.config.height));
             let goal = home::over::chains(t.session.running(), player, house, part, beside);
             return home::over::open(r, goal);
@@ -2694,7 +2731,11 @@ fn beside_wish(r: &mut Running, wish: table::Out) {
             }
             tr!("settings-coming")
         }
-        table::Out::Chains { player, house, area, beside } => {
+        table::Out::Chains { seat, player, house: Some(house), beside, .. } if beside[2] > 0.0 => {
+            return r.asides.ask(home::aside::Who::Beside(seat), player, house);
+        }
+        table::Out::Covered(seat, done) => return r.asides.done(home::aside::Who::Beside(seat), done),
+        table::Out::Chains { player, house, area, beside, .. } => {
             let part = home::over::share(area, (r.config.width, r.config.height));
             let goal = home::over::chains(sc.session.running(), player, house, part, beside);
             if !home::over::ask(r, goal) {
@@ -2722,8 +2763,12 @@ fn screenshot(r: &mut Running) -> String {
     let Some(sc) = r.scene.as_mut() else { return String::new() };
     let size = (r.config.width, r.config.height);
     let path = paths::screenshot();
-    let (gpu, views, beside) = (&r.gpu, &mut r.views, &mut r.beside);
-    shot::render_to_png(gpu, r.format, size, &path, |view, w, h| split::render(gpu, view, w, h, sc, views, beside.as_mut())).map_or_else(
+    let (gpu, views, beside, asides) = (&r.gpu, &mut r.views, &mut r.beside, &mut r.asides);
+    let draw = |view: &wgpu::TextureView, w, h| {
+        split::render(gpu, view, w, h, sc, views, beside.as_mut());
+        asides.draw(gpu, r.format, view, (w, h));
+    };
+    shot::render_to_png(gpu, r.format, size, &path, draw).map_or_else(
         |e| tr!("screenshot-failed", error = format!("{e:#}").as_str()),
         |()| tr!("screenshot-saved", file = path.display().to_string().as_str()),
     )
@@ -2731,7 +2776,7 @@ fn screenshot(r: &mut Running) -> String {
 
 /// Draw a picture again until all HD graphics in it are there; after 20 seconds, or
 /// `WUSEL_DEBUG_PATIENCE` ones, it is taken as it is.
-fn until_loaded(mut draw: impl FnMut() -> bool) {
+pub fn until_loaded(mut draw: impl FnMut() -> bool) {
     let started = std::time::Instant::now();
     let patience = std::env::var("WUSEL_DEBUG_PATIENCE").ok().and_then(|s| s.parse().ok()).unwrap_or(20);
     while draw() && started.elapsed().as_secs() < patience {
@@ -2812,7 +2857,10 @@ fn run_all() -> Result<()> {
             }
             t.frame(0.0, args.size);
             return shot::render_to_png(&gpu, format, args.size, path, |view, w, h| {
-                t.render(&gpu, view, (w, h));
+                until_loaded(|| {
+                    t.render(&gpu, view, (w, h));
+                    t.is_loading()
+                });
                 cursor::Cursors::default().paint_all(&gpu, format, view, (w, h), &t.pointers());
                 let games = t.session.running().games();
                 let at = t.node_at(0, w as f32 / 2.0, h as f32 / 2.0);
@@ -3329,6 +3377,7 @@ fn run_all() -> Result<()> {
         // a downloaded update is installed now (this process then ends)
         updater::install_pending();
         updater::start();
+        desktop::refresh();
         releases::collect();
     }
     let el = EventLoop::new()?;
@@ -3373,6 +3422,9 @@ pub fn run_window(el: EventLoop<()>, args: Args) -> Result<()> {
 /// Escape in the game: leave the end screen, drop a pick or a selection,
 /// else ask whether to go back to the menu. False when the scene is gone.
 pub fn game_escape(r: &mut Running, el: &ActiveEventLoop) -> bool {
+    if home::aside::back(r) {
+        return true;
+    }
     let sc = r.scene.as_mut().unwrap();
     let ended = sc.flow.ended.is_some();
     if ended && (sc.session.is_replay() || !home::after::is_wanted()) {
@@ -3424,8 +3476,9 @@ fn update_cursor(r: &mut Running, el: &ActiveEventLoop) {
     let beside = r.beside.as_ref().is_some_and(|b| b.pointed && b.play.hides_pointer());
     let over = home::over::is_open(r).then(|| home::over::pages(r)).flatten();
     let table = || r.table.as_ref().is_some_and(|t| t.hides_pointer());
-    let covered = over.is_some();
-    let of_pages = cursor::on_pages(over.or(r.home.as_ref()).and_then(|h| h.pointer()));
+    let pages = over.or_else(|| home::aside::pointed(r));
+    let covered = pages.is_some();
+    let of_pages = cursor::on_pages(pages.or(r.home.as_ref()).and_then(|h| h.pointer()));
     let elsewhere = over.map_or_else(|| beside || table(), |h| h.hides_pointer()) || r.home.as_ref().is_some_and(|h| h.hides_pointer());
     let painted = !elsewhere && cursor::painted();
     let hidden = elsewhere || painted || r.hold.from().is_some();
@@ -3488,6 +3541,7 @@ fn paint_pointer(r: &mut Running, frame: &wgpu::TextureView) {
 pub fn drop_to_menu(r: &mut Running) -> Result<()> {
     (r.scene, r.table, r.beside, r.mission) = (None, None, None, None);
     r.over = None;
+    r.asides.clear();
     r.after = Default::default();
     home::cheating::forget(&mut r.debug);
     home::window::open(r)
@@ -3716,6 +3770,7 @@ fn load_into(r: &mut Running, path: &std::path::Path) {
         }
         Ok(saved) => {
             sc.session.replace(saved);
+            r.asides.clear();
             sc.saved_at = sc.session.running().seconds();
             log::info!("loaded {}", path.display());
             sc.flow = Default::default();
@@ -3843,9 +3898,13 @@ fn ui_event(r: &mut Running, ev: Option<ui::UiEvent>) -> bool {
         ui::UiEvent::Chains(house) => {
             let Some(sc) = r.scene.as_ref() else { return false };
             let house = house.and_then(ui::rule_name);
-            let beside = sc.ui.of_house().map(|v| v * r.scale);
-            let goal = home::over::chains(sc.session.running(), sc.player, house, r.part, beside);
-            home::over::open(r, goal);
+            // (at the panel of a building a small window beside it is enough)
+            if let Some(house) = house.clone().filter(|_| sc.ui.house().is_some()) {
+                r.asides.ask(home::aside::Who::View(r.view), sc.player, house);
+            } else {
+                let goal = home::over::chains(sc.session.running(), sc.player, house, r.part, [0.0; 4]);
+                home::over::open(r, goal);
+            }
         }
         ui::UiEvent::Help => {
             let Some(sc) = r.scene.as_ref() else { return false };

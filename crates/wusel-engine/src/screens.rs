@@ -185,6 +185,7 @@ pub fn follow(r: &mut Running) -> bool {
             (r.scene, r.bar) = (Some(scene), bar);
         }
     }
+    r.asides.clear();
     crate::home::over::change_hands(r);
     r.window.request_redraw();
     true

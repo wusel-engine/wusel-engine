@@ -540,6 +540,27 @@ impl Menu {
         self.over(ui, None, Place::Beside(at), Over::House(of));
     }
 
+    /// The window of [`Self::open_house`] goes beside `at` and tells of this house from now on;
+    /// `None`: still of the same. False: nobody has it open, or there is nothing to say about the house.
+    pub fn follow_house(&mut self, ui: &mut Ui, house: Option<&str>, at: Rect) -> bool {
+        let Some(n) = self.sheets.iter().position(|s| matches!(s.over, Over::House(_))) else { return false };
+        if let Some(house) = house {
+            let of = format!("house:{house}");
+            if self.house_sheet(&of).is_none() {
+                return false;
+            }
+            self.sheets[n].over = Over::House(of);
+            self.refresh(ui);
+        }
+        ui.place_sheet(self.sheets[n].id, Place::Beside(at), house.is_some());
+        true
+    }
+
+    /// Where that window is.
+    pub fn house_window(&self, ui: &Ui) -> Option<Rect> {
+        ui.sheet_rect(self.sheets.iter().find(|s| matches!(s.over, Over::House(_)))?.id)
+    }
+
     /// Only what somebody in the middle of a match asks: who brings what, what is made of it, how
     /// long that takes and who gets it.
     pub(crate) fn house_sheet(&self, subject: &str) -> Option<Page> {
@@ -562,6 +583,15 @@ impl Menu {
         let all = Items::new("house-act", vec![self.small("all-chains", "all-chains", None)]);
         let first = t.first().unwrap_or_else(|| id("all-chains"));
         Some(p.with("story", Body::Own(Rc::new(move |room: &Room| chain::tale(&t, room)))).with("act", Body::Items(all)).first(first))
+    }
+
+    /// Lines that lead to these houses of a tribe; those it does not have are left out.
+    pub(crate) fn lines_of_houses(&self, tribe: Tribe, houses: &[&str]) -> Vec<Line> {
+        let known = self.economy_of(tribe).and_then(|k| Some((k, k.economy.as_deref()?)));
+        let Some((known, economy)) = known else { return Vec::new() };
+        let shop = Shop { menu: self, tribe, known, economy, led: RefCell::default(), brief: true };
+        let of = |h: &&str| economy.houses.iter().find(|x| crate::book::is_house(h, &x.name));
+        houses.iter().filter_map(of).map(|h| shop.house_line(h)).collect()
     }
 
     /// The house of the player's own tribe that is called this: what it is here.
@@ -659,20 +689,6 @@ impl Menu {
 
     fn games_of(all: &[Tribe]) -> Vec<GameId> {
         GameId::ALL.into_iter().filter(|g| all.iter().any(|t| t.game == *g)).collect()
-    }
-
-    /// Somebody went to `name`: with a controller what they are at is what they mean. Whoever points
-    /// is only on their way: nothing changes before they choose something.
-    pub(crate) fn look_at_chains(&mut self, points: bool, name: &str) -> bool {
-        if points {
-            return false;
-        }
-        let l = &mut self.at.chains.list;
-        if !name.starts_with("house:") && !name.starts_with("thing:") && !l.seen.is_empty() {
-            l.chosen = std::mem::take(&mut l.seen);
-            return false;
-        }
-        self.look("chains", name)
     }
 
     fn show_tribe(&mut self, tribe: Option<Tribe>) {

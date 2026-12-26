@@ -186,7 +186,7 @@ pub fn logo(folder: &Path) -> Result<Image, String> {
 fn place(kind: &str) -> &'static str {
     match kind {
         "start" | "games" | "welcome" => "wl.shore",
-        "campaigns" | "campaign" | "loading" | "result" | "saves" | "replays" => "wl.towns",
+        "campaigns" | "campaign" | "briefing" | "loading" | "result" | "saves" | "replays" => "wl.towns",
         "online" | "ranked" | "free" | "starts" | "repeat" | "people" | "maps" | "library" | "plans" => "wl.rivers",
         _ => "wl.mountain",
     }

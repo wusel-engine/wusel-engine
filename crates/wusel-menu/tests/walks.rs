@@ -92,9 +92,16 @@ fn the_news_of_all_versions() {
     assert!(dots(&d).is_some());
     d.click("news:0.2.9");
     assert!(d.reads("Version 0.2.9") && d.reads("Small fixes and improvements."));
+    // one that cannot take the place of this one: where it is, and why it does not come by itself
+    d.menu.world.update = Update::Closed("0.3.1".into());
+    d.menu.refresh(&mut d.ui);
+    d.wait(0.3);
+    assert!(d.reads("Nothing can be written to where the program lies"));
+    d.click("page");
+    assert_eq!(d.asked(|o| matches!(o, Out::Web(to) if to.ends_with("/wusel-engine/releases/latest"))), 1);
     // at the end of the list stands what the program is
     d.click("news:about");
-    assert!(d.reads("New here?") && d.reads("The help shows every building and good"));
+    assert!(d.reads("General") && d.reads("The help shows every building and good"));
     d.menu.world.update = Update::None;
     d.menu.refresh(&mut d.ui);
     d.wait(0.3);
@@ -185,8 +192,53 @@ fn what_is_shown_is_taken() {
     let (x, y) = d.ui.places().iter().find(|p| Some(p.0) == ids).expect("the second map").1.center();
     d.cursor(x, y);
     d.wait(0.3);
-    assert_eq!(named(&d).1, first);
-    assert_ne!(named(&d).0, first, "it is only looked at");
+    assert_eq!(named(&d), (first.clone(), first), "only passed on the way");
+}
+
+/// Whoever points passes other rows on the way: a page shows what was clicked, however the mouse is
+/// moved. With a controller it shows what they are at.
+#[test]
+fn a_mouse_chooses_by_a_click() {
+    let mut d = desk(sample::full());
+    d.show("news");
+    d.wait(0.5);
+    let story = |d: &Desk| d.menu.shown().parts.iter().find_map(|p| if let Body::Story { title, .. } = &p.body { Some(title.to_string()) } else { None }).unwrap();
+    let row = |d: &Desk, text: &str| d.ui.texts().iter().find(|t| t.text.starts_with(text)).expect("in view").at.center();
+    let first = story(&d);
+    for version in ["0.2.41", "0.2.11", "0.2.9"] {
+        let (x, y) = row(&d, version);
+        d.cursor(x, y);
+        d.wait(0.3);
+        assert_eq!(story(&d), first, "{version} was only passed");
+    }
+    let at = row(&d, "0.2.11");
+    d.click_at(at, 0.0);
+    d.wait(0.3);
+    assert_eq!(story(&d), "Version 0.2.11");
+    let (x, y) = row(&d, "0.2.41");
+    d.cursor(x, y);
+    d.wait(0.3);
+    assert_eq!(story(&d), "Version 0.2.11");
+    // (the first push only shows where they are)
+    d.push(1, B::Down);
+    d.push(1, B::Down);
+    d.wait(0.3);
+    assert_ne!(story(&d), "Version 0.2.11");
+    // back to the mouse: what was chosen last is shown again
+    let (x, y) = row(&d, "0.2.41");
+    d.cursor(x, y);
+    d.wait(0.3);
+    assert_eq!(story(&d), "Version 0.2.11");
+    // a click on a campaign leads into it at once: there the page tells before what it is about
+    d.show("campaigns");
+    d.wait(0.5);
+    let first = story(&d);
+    let names: Vec<String> = d.menu.world.campaigns.iter().filter_map(|c| Some(d.row(&format!("campaign:{}", c.id))?.2)).collect();
+    let in_view = |d: &Desk, name: &str| d.ui.texts().iter().find(|t| *t.text == *name).map(|t| t.at.center());
+    let other = names.iter().filter(|n| **n != first).find_map(|n| in_view(&d, n)).expect("another campaign in view");
+    d.cursor(other.0, other.1);
+    d.wait(0.3);
+    assert_ne!(story(&d), first);
 }
 
 /// How a match is won stands on its page, unless it is won the usual way.
@@ -274,11 +326,11 @@ fn another_computer_player_and_its_tribes() {
     }
     assert!(!d.reads("Gudrun the Quick"));
     d.click("others");
-    // who cheats is marked in the list
-    assert!(d.reads("Gudrun the Quick") && d.reads("cheats"), "{:?}", d.ui.texts().iter().map(|t| t.text.to_string()).collect::<Vec<_>>());
+    assert!(d.reads("Gudrun the Quick"), "{:?}", d.texts());
     d.click("ai:gudrun");
-    assert!(who(&d, 2).contains("Gudrun the Quick") && who(&d, 2).contains("cheats"), "{}", who(&d, 2));
-    assert!(d.reads("knows the whole map"));
+    // (to know the map is said, but not called cheating)
+    assert!(who(&d, 2).contains("Gudrun the Quick") && !who(&d, 2).contains("cheats"), "{}", who(&d, 2));
+    assert!(d.reads("It does not cheat, but:") && d.reads("knows the whole map"));
     assert!(d.reads("only a behaviour of its own"));
     let s = d.menu.world.setup.clone().unwrap();
     assert_eq!(s.place(2).unwrap().computer.as_ref().unwrap().cheats, [Cheat::Sight]);
@@ -293,7 +345,7 @@ fn another_computer_player_and_its_tribes() {
     d.push(1, B::Right);
     d.wait(0.3);
     assert_eq!(d.menu.world.setup.as_ref().unwrap().place(2).unwrap().computer.as_ref().unwrap().cheats, [Cheat::Sight, Cheat::Goods]);
-    assert!(d.reads("gets goods for nothing"));
+    assert!(d.reads("It cheats:") && d.reads("gets goods for nothing") && who(&d, 2).contains("cheats"), "{}", who(&d, 2));
     // one that does not cheat, unless people let it
     d.click(&format!("ai:{}@2", usual.ai));
     assert!(d.reads("It does not cheat."));
@@ -304,7 +356,7 @@ fn another_computer_player_and_its_tribes() {
     assert!(who(&d, 2).contains("peaceful"), "{}", who(&d, 2));
     d.click("cheat:sight");
     assert_eq!(d.menu.world.setup.as_ref().unwrap().place(2).unwrap().computer.as_ref().unwrap().cheats, [Cheat::Sight]);
-    assert!(who(&d, 2).contains("cheats"));
+    assert!(!who(&d, 2).contains("cheats") && d.reads("It does not cheat, but:"));
     d.push(1, B::East);
     assert!(!d.ui.is_open("seat"));
     d.click("begin");
@@ -999,10 +1051,10 @@ fn a_few_options_and_all_of_them() {
     assert_eq!(entries(&d), few);
     assert_eq!(chosen_tab(&d), ("General".into(), 4));
     // the others come below that line, and go again
-    let more = ["head:Program", "opt:crashes", "install", "keep-beside", "first-day", "head:Picture", "opt:shadows", "head:Sound", "opt:voices"];
+    let more = ["head:Program", "opt:crashes", "install", "keep-beside", "edition", "first-day", "head:Picture", "opt:shadows", "head:Sound", "opt:voices"];
     let page = d.menu.shown();
     let Some(Body::Options(all)) = page.part("main") else { panic!("no options") };
-    assert_eq!(all.last().map(|e| &*e.name), Some("Expert options (6)"));
+    assert_eq!(all.last().map(|e| &*e.name), Some("Expert options (7)"));
     d.click("experts");
     assert_eq!(entries(&d), [&few[..], &more[..]].concat());
     d.click("experts");
@@ -1181,7 +1233,7 @@ fn every_option_can_be_reached() {
         let n = GROUPS.iter().position(|x| x.name == g.name).unwrap();
         d.say("category", What::Choose(n));
         let lines = entries(&d).iter().filter(|n| !n.starts_with("head:")).count();
-        assert!(lines <= 16, "{lines} lines at first in {}: {:?}", g.name, entries(&d));
+        assert!(lines <= 17, "{lines} lines at first in {}: {:?}", g.name, entries(&d));
         d.say("experts", What::Press);
         let here = keys(&d);
         assert!(here.iter().enumerate().all(|(n, k)| !here[..n].contains(k)), "{}: something stands there twice: {here:?}", g.name);
@@ -2778,6 +2830,70 @@ fn a_copy_of_the_games() {
 }
 
 #[test]
+fn an_edition_of_ones_own() {
+    use wusel_menu::EditionStep::*;
+    let mut d = Desk::new("night", "en", screens()[2].1, sample::full());
+    d.menu.open(&mut d.ui, "start");
+    d.show("own-copies");
+    d.say("own-all", What::Press);
+    d.say("own-ok", What::Press);
+    assert_eq!(d.menu.page(), "edition");
+    let last = |d: &mut Desk| std::mem::take(&mut d.client.done).into_iter().filter_map(|o| if let Out::Edition(s) = o { Some(s) } else { None }).next_back();
+    assert_eq!(last(&mut d), Some(Look));
+    let on = |d: &Desk| -> Vec<String> { d.menu.world.edition.as_ref().unwrap().rows.iter().filter(|r| r.on).map(|r| r.tag.clone()).collect() };
+    let story = |d: &Desk| {
+        let page = d.menu.shown();
+        let Some(Body::Story { text, .. }) = page.part("story") else { panic!("no text") };
+        text.to_string()
+    };
+    // nobody has said yet where it goes
+    d.menu.world.edition.as_mut().unwrap().folder.clear();
+    d.say("edition-ok", What::Press);
+    assert_eq!(last(&mut d), Some(Choose));
+    d.menu.world.edition.as_mut().unwrap().folder = "/media/anna/STICK".into();
+    assert!(story(&d).contains("28.0 GB free there") && story(&d).contains("do not pass it on"), "{}", story(&d));
+    // the graphics are nothing without their game
+    d.say("edition:hd", What::Switch(true));
+    d.say("edition:s4", What::Switch(false));
+    assert_eq!(on(&d), ["program", "s2", "s3", "fetched", "settings", "saves"]);
+    d.say("edition:hd", What::Switch(true));
+    assert!(on(&d).contains(&"s4".into()));
+    d.say("edition-ok", What::Press);
+    assert_eq!(last(&mut d), Some(Make { zip: false }));
+    // it runs, and only this button does something
+    d.menu.world.edition.as_mut().unwrap().part = Some(0.42);
+    assert!(story(&d).contains("42 %"));
+    d.say("edition-zip", What::Press);
+    d.say("edition-ok", What::Press);
+    assert_eq!(last(&mut d), Some(Stop));
+    let e = d.menu.world.edition.as_mut().unwrap();
+    (e.part, e.done) = (None, Some("/media/anna/STICK/Wusel Engine".into()));
+    assert!(story(&d).contains("Ready: /media/anna/STICK/Wusel Engine"));
+    d.say("edition-show", What::Press);
+    assert_eq!(d.asked(|o| *o == Out::ShowFolder("/media/anna/STICK/Wusel Engine".into())), 1);
+    // no room: not as a folder, but packed it may fit
+    d.menu.world.edition.as_mut().unwrap().free = Some(1 << 30);
+    d.say("edition-folder", What::Press);
+    d.say("edition-ok", What::Press);
+    assert!(last(&mut d).is_none() && story(&d).contains("does not fit"), "{}", story(&d));
+    d.say("edition-zip", What::Press);
+    d.say("edition-ok", What::Press);
+    assert_eq!(last(&mut d), Some(Make { zip: true }));
+    // on another computer: home with it
+    let e = d.menu.world.edition.as_mut().unwrap();
+    (e.back, e.folder) = (Some("/home/ben/Wusel Engine".into()), String::new());
+    d.menu.refresh(&mut d.ui);
+    d.say("edition-back", What::Press);
+    assert!(story(&d).contains("/home/ben/Wusel Engine") && !story(&d).contains("pass it on"), "{}", story(&d));
+    d.say("edition-ok", What::Press);
+    assert_eq!(last(&mut d), Some(Settle));
+    // nothing at all
+    d.menu.world.edition.as_mut().unwrap().rows.iter_mut().for_each(|r| r.on = false);
+    d.say("edition-ok", What::Press);
+    assert_eq!(last(&mut d), None);
+}
+
+#[test]
 fn everything_beside_the_program() {
     let mut d = Desk::new("night", "en", screens()[2].1, sample::full());
     d.menu.open(&mut d.ui, "start");
@@ -3063,7 +3179,9 @@ fn a_mission_out_of_its_turn() {
     assert_eq!(locked(&d), ["9", "11", "12"]);
     assert_eq!(d.asked(|o| *o == Out::OpenAnyway { campaign: "s4:dark".into(), missions: vec!["10".into()] }), 1);
     // it is chosen now, but does not begin by itself, and is not won
-    assert_eq!(played(&d, "10"), 0);
+    assert_eq!((played(&d, "10"), d.menu.page()), (0, "campaign"));
+    d.click("briefing");
+    assert_eq!((played(&d, "10"), d.menu.page()), (0, "briefing"));
     d.click("play");
     assert_eq!(played(&d, "10"), 1);
     assert!(d.menu.world.progress.win("s4:dark", "10").is_none());
@@ -3088,8 +3206,50 @@ fn a_mission_out_of_its_turn() {
     d.wait(0.3);
     assert!(locked(&d).is_empty());
     d.say("mission:12", What::Press);
-    d.say("mission:12", What::Press);
+    d.wait(0.3);
+    d.click("play");
     assert_eq!((played(&d, "12"), d.asked(|o| matches!(o, Out::OpenAnyway { .. }))), (1, 0));
+}
+
+/// Before a mission: what to do, read aloud until somebody stops it or goes on.
+#[test]
+fn a_briefing() {
+    let mut d = desk(sample::full());
+    let speaks = |d: &Desk| d.asked(|o| matches!(o, Out::Speak(Some(_))));
+    d.menu.open_campaign(&mut d.ui, "s4:dark");
+    d.wait(0.3);
+    // (the eighth has a voice and tips)
+    d.say("mission:8", What::Press);
+    d.wait(0.5);
+    assert_eq!((d.menu.page(), speaks(&d), d.menu.world.speaking), ("briefing", 1, true));
+    assert!(d.reads("Build a settlement and find out who made the paths."));
+    assert!(!d.reads("A lookout tower"), "tips only if somebody asks for them");
+    d.click("tips");
+    assert!(d.reads("A lookout tower"));
+    d.click("tips");
+    assert!(!d.reads("A lookout tower"));
+    // whoever leaves hears nothing more, and all of it again the next time
+    d.click("back");
+    d.wait(0.5);
+    assert_eq!((d.menu.page(), d.menu.world.speaking), ("campaign", false));
+    d.say("mission:8", What::Press);
+    d.wait(0.5);
+    assert_eq!((speaks(&d), d.menu.world.speaking), (2, true));
+    // … unless somebody stopped it
+    d.click("listen");
+    assert!(!d.menu.world.speaking);
+    d.click("back");
+    d.wait(0.5);
+    d.say("mission:8", What::Press);
+    d.wait(0.5);
+    assert_eq!((speaks(&d), d.menu.world.speaking), (2, false));
+    d.click("listen");
+    assert_eq!((speaks(&d), d.menu.world.speaking), (3, true));
+    // how to play it belongs here
+    assert!(["difficulty", "preset"].iter().all(|s| d.menu.shown().part(s).is_some()));
+    d.click("play");
+    assert_eq!(d.asked(|o| matches!(o, Out::Mission { mission, .. } if mission == "8")), 1);
+    assert!(!d.menu.world.speaking);
 }
 
 /// What has been won goes into a file, and comes from one.
@@ -3364,6 +3524,8 @@ fn beside_a_house_in_a_match() {
         let before = d.menu.page().to_string();
         let panel = wusel_ui::geom::Rect::new(0.0, 200.0, 210.0, 400.0);
         let open = |d: &mut Desk| {
+            // (in the match nobody makes a first page below it)
+            d.unmade();
             d.menu.open_house(&mut d.ui, "MILL", panel);
             d.wait(0.5);
             assert!(d.ui.is_open("house"));
@@ -3377,18 +3539,96 @@ fn beside_a_house_in_a_match() {
         assert!(d.at("search").is_none() && d.at("house:SAWMILL").is_none(), "nothing else");
         let (x, _) = d.at("go:thing:good:FLOUR").expect("what it makes");
         assert!(x > panel.x + panel.w, "beside the panel, not over it: {x}");
+        // the match goes on, and somebody chooses another building whose panel is elsewhere
+        let at = d.menu.house_window(&d.ui).expect("where it is");
+        let lower = wusel_ui::geom::Rect::new(panel.x, panel.y + 60.0, panel.w, panel.h - 60.0);
+        assert!(d.menu.follow_house(&mut d.ui, Some("BAKER"), lower));
+        d.wait(0.1);
+        assert!(d.reads("Baker") && d.at("go:thing:good:BREAD").is_some(), "{:?}", d.texts());
+        assert!(d.menu.house_window(&d.ui).expect("it stays").y >= at.y);
+        assert!(!d.menu.follow_house(&mut d.ui, Some("NO_SUCH_HOUSE"), panel) && d.ui.is_open("house"));
+        assert!(d.menu.follow_house(&mut d.ui, Some("MILL"), panel));
+        assert!(d.menu.follow_house(&mut d.ui, None, panel));
+        d.wait(0.1);
+        assert_eq!(d.menu.house_window(&d.ui), Some(at), "as before");
         // a good leads on in the same window
         d.click("go:thing:good:FLOUR");
         assert!(d.reads("Made by") && d.ui.is_open("house"));
         d.click_at((screen.w - 5.0, screen.h - 5.0), 0.0);
         d.wait(0.5);
         assert_eq!(d.menu.page(), before, "a click beside it closes it");
+        assert!(!d.ui.is_open("start"));
         open(&mut d);
         d.click("all-chains");
         d.wait(0.5);
         assert_eq!(d.menu.page(), "chains");
         assert!(!d.ui.is_open("house"));
         assert_eq!(d.ui.focused(0).unwrap().id, "house:MILL".into());
+    }
+}
+
+// ---- how the games work ----
+
+/// From the menu; one chapter leads to another, and the search finds what is in them.
+#[test]
+fn chapter_by_chapter() {
+    let mut d = desk(sample::full());
+    d.click("extras");
+    d.wait(0.5);
+    d.click("book");
+    d.wait(0.5);
+    assert_eq!(d.menu.page(), "book");
+    assert!(d.reads("The first ten minutes"), "{:?}", d.texts());
+    d.click("book:s4.mines");
+    assert!(d.reads("Coal and stone: bread"), "{:?}", d.texts());
+    d.click("go:book:s4.food");
+    assert!(d.reads("How many of each") && !d.reads("Coal and stone: bread"), "{:?}", d.texts());
+    assert!(stands_on(&mut d, "book:s4.food"));
+    d.say("search", What::Text("geologists".into()));
+    // (what is called that would come first)
+    assert!(d.row("book:s4.special").is_some() && d.row("book:s4.ships").is_none());
+    d.say("search", What::Text("nothing is called that".into()));
+    assert!(d.reads("Nothing found"));
+}
+
+/// The first person is at this, or at the row of this name.
+fn stands_on(d: &mut Desk, name: &str) -> bool {
+    let row = d.row(name).map(|(list, n, _)| (list, n));
+    d.ui.focused(0).is_some_and(|s| s.id == name.into() || row == Some((s.id, s.index)))
+}
+
+/// With a controller: through the list, across to what the chapter leads to, and there.
+#[test]
+fn chapters_with_a_controller() {
+    for screen in [HD, HD.nearby(), Screen::new(1280.0, 800.0)] {
+        let mut d = Desk::new("paper", "en", screen, sample::full());
+        d.plug_pad(1);
+        d.show("book");
+        for _ in 0..20 {
+            if stands_on(&mut d, "book:s4.mines") {
+                break;
+            }
+            d.push(1, B::Down);
+        }
+        d.wait(0.3);
+        assert!(d.reads("Coal and stone: bread"), "{screen:?}: {:?}", d.texts());
+        // (the chapter is longer than the page: its ways are far below)
+        d.push(1, B::Right);
+        for _ in 0..40 {
+            if stands_on(&mut d, "go:book:s4.food") {
+                break;
+            }
+            let before = d.ui.focused(0);
+            d.push(1, B::Down);
+            if d.ui.focused(0) == before {
+                d.push(1, B::Right);
+            }
+        }
+        assert!(stands_on(&mut d, "go:book:s4.food"), "{screen:?}");
+        d.push(1, B::South);
+        d.wait(0.3);
+        assert!(d.reads("How many of each"), "{:?}", d.texts());
+        assert!(stands_on(&mut d, "book:s4.food"));
     }
 }
 
@@ -3446,6 +3686,16 @@ fn one_search_for_all_help() {
     assert!(d.row("look:key:s4:control-0").is_some() && d.row("look:house:SAWMILL").is_none(), "{:?}", d.texts());
     d.say("search", What::Text("tears down".into()));
     assert!(d.row("look:seen:2").is_some(), "{:?}", d.texts());
+    d.say("search", What::Text("mushroom farm".into()));
+    d.click("look:book:s4.dark");
+    assert!(d.reads("Against it"), "{:?}", d.texts());
+    d.click("to-book");
+    d.wait(0.3);
+    assert_eq!(d.menu.page(), "book");
+    assert!(d.reads("Against it"), "{:?}", d.texts());
+    d.say("", What::Back);
+    d.wait(0.3);
+    assert_eq!(d.menu.page(), "help");
     d.say("search", What::Text("nothing is called that".into()));
     assert!(d.reads("Nothing found"));
 }
@@ -3663,6 +3913,48 @@ fn giving_up_asks_first() {
     d.say("search", What::Text("hints".into()));
     d.wait(0.3);
     assert_eq!(d.at("give-up:1"), None);
+}
+
+/// Where one opens or joins a match, a button tells of the build for matches over the internet:
+/// only in a client that has the option for it, and never again once it was refused.
+#[test]
+fn the_offer_to_play_over_the_internet() {
+    let like = |o: &Opt| Opt { key: "offer_warpzone".into(), category: "optcat-general".into(), kind: OptKind::Switch, presets: None, value: 1, off: None, ..o.clone() };
+    let mut d = desk(sample::full());
+    d.show("online");
+    assert_eq!(d.at("offer"), None, "nobody else has it");
+    let o = like(&d.menu.world.options[0]);
+    d.menu.world.options.push(o);
+    d.menu.refresh(&mut d.ui);
+    d.wait(0.3);
+    let web = |d: &Desk| d.asked(|o| matches!(o, Out::Web(page) if page == "https://warpzone.gg/games/wusel-engine"));
+    d.click("offer");
+    assert!(d.reads("rooms with a code") && d.reads("come along"));
+    // later: nothing happens, and it stays
+    d.click("answer:0");
+    assert_eq!((web(&d), d.at("offer").is_some()), (0, true));
+    d.click("offer");
+    d.click("answer:2");
+    assert_eq!((web(&d), d.at("offer").is_some()), (1, true));
+    // from a copy that has everything beside it nothing comes along
+    d.menu.world.keeping.is_beside = true;
+    d.click("offer");
+    assert!(d.reads("rooms with a code") && !d.reads("come along"));
+    d.click("answer:1");
+    assert_eq!(d.asked(|o| *o == Out::Set { key: "offer_warpzone".into(), value: 0 }), 1);
+    d.wait(0.3);
+    assert_eq!((web(&d), d.at("offer")), (1, None));
+    // the host of a room has it too, nobody who plays alone
+    let mut w = sample::room_world();
+    let o = like(&w.options[0]);
+    w.options.push(o);
+    let mut d = desk(w);
+    d.show("free");
+    assert!(d.at("offer").is_some());
+    d.menu.world.lobby.door = Door::Here;
+    d.menu.refresh(&mut d.ui);
+    d.wait(0.3);
+    assert_eq!(d.at("offer"), None);
 }
 
 /// The same where the match goes on from a replay: the way back to that.

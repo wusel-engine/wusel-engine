@@ -13,16 +13,17 @@ use wusel_mapgen::{Generator, Good, Recipe, presets, sum, words};
 
 const HELP: &str = "\
 wusel-mapgen new [options] [setting=value …]   make a map
-    --game s2|s3|s4      the game (s4)
+    --game s1|s2|s3|s4|wl  the game (s4)
     --preset <id>        begin with a preset
     --recipe <file>      begin with a recipe: a file, or a text with a code
     --seed <words>       the seed; without it a new one is made up
     --surprise           change everything that is not locked
     --lock <id,id…>      settings \"--surprise\" leaves alone
-    --out <file>         write the map: .map, .swd, .wmap, or .json for the recipe
+    --out <file>         write the map: .map, .swd, .wuselmap, .wmf, or .json
+                         for the recipe
     --picture <png>      write a picture (--side <pixels>, --slanted, --ores)
     --quick              only the picture, as fast as possible
-wusel-mapgen settings [s2|s3|s4]               all settings with their limits
+wusel-mapgen settings [s1|s2|s3|s4|wl]         all settings with their limits
 wusel-mapgen presets                           all presets
 wusel-mapgen code <file or text>               show what a code says
 wusel-mapgen measure <map> …                   count what is on maps
@@ -149,7 +150,7 @@ fn new(args: &[String]) -> Result<(), Failure> {
     if let Some(file) = options.get("--out").map(PathBuf::from) {
         let data = match file.extension().and_then(|e| e.to_str()) {
             Some("json") => recipe.to_text().into_bytes(),
-            Some("wmap") => formats::write(&map.doc, Format::Own)?,
+            Some("wmap" | "wuselmap") => formats::write(&map.doc, Format::Own)?,
             _ => formats::write(&map.doc, Format::for_game(map.doc.ground()).ok_or("no such format")?)?,
         };
         std::fs::write(&file, data)?;

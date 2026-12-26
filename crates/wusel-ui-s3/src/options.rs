@@ -14,7 +14,7 @@ pub struct Options {
     /// Bars follow the pointer while it is held, and the mouse wheel changes
     /// bars and numbers.
     pub quick_bars: bool,
-    /// How many buildings of a kind there are, in the building menus.
+    /// How many buildings of a kind there are, in the building menus, as in the original.
     pub building_counts: bool,
     /// The names of the buildings on their pictures there.
     pub menu_names: bool,
@@ -65,7 +65,7 @@ impl Options {
             goods_names: false,
             show_keys: false,
             quick_bars: false,
-            building_counts: false,
+            building_counts: true,
             menu_names: false,
             large_map: false,
             next_building: false,
@@ -95,7 +95,6 @@ impl Options {
             goods_names: true,
             show_keys: true,
             quick_bars: true,
-            building_counts: true,
             menu_names: true,
             large_map: true,
             next_building: true,

@@ -127,7 +127,7 @@ pub(super) fn is_scarce(pa: &PlayerAi) -> bool {
 
 /// Building sites at the same time.
 pub(super) fn most_sites(g: &Game, pa: &PlayerAi) -> usize {
-    let most = pa.dial(dial::SITES).unwrap_or(15) as usize;
+    let most = pa.dial(dial::SITES).unwrap_or(pa.skill_if_sturdy(g).sites) as usize;
     match pa.sturdy(g) {
         true if is_scarce(pa) => most.min(SCARCE_SITES),
         true if begins(pa) => most.min(FIRST_SITES),
@@ -443,7 +443,7 @@ impl EcoAi {
     }
 
     /// Boards (0), stones (1) or gold (2) that a site still needs and that nobody brings yet.
-    fn lacks(g: &Game, s: &Site, k: usize) -> u8 {
+    pub(super) fn lacks(g: &Game, s: &Site, k: usize) -> u8 {
         let (there, coming) = g.entities.pile(s.piles[k]).map_or((0, 0), |p| (p.amount, p.coming));
         s.cost[k].saturating_sub(s.consumed[k].saturating_add(there).saturating_add(coming))
     }

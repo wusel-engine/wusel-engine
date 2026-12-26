@@ -191,6 +191,34 @@ fn the_original_one_too() {
     assert_eq!(m.computer(2), Some(Computer::new(ai::S4_OWN, 1)));
 }
 
+/// With "starts with more" it has goods, people and soldiers from the first moment on, by its
+/// level, and only once; without it, at any level, what everybody has.
+#[test]
+fn a_better_start_is_a_cheat() {
+    let begin = |m: &Match, level: u8, more: bool| {
+        let (mut m, mut c) = (m.clone(), Computer::new(ai::S4_OWN, level));
+        assert!(c.head().is_none(), "nobody has it by itself");
+        assert!(!more || c.set_cheat(Cheat::Start, true) && c.is_possible());
+        m.set_computer(2, Some(c.clone()));
+        assert_eq!(m.computer(2), Some(c.clone()), "everybody sees it");
+        m.step(&[]);
+        let first = wealth(&m);
+        m.step(&[]);
+        assert_eq!(wealth(&m)[1..], first[1..], "once");
+        (first, c.head())
+    };
+    let Some((m, _)) = s4() else { return };
+    let mut before = [0; 3];
+    for level in 1..=3 {
+        let (usual, (rich, head)) = (begin(&m, level, false).0, begin(&m, level, true));
+        let head = head.unwrap();
+        assert_eq!([rich[1] - usual[1], rich[2] - usual[2]], [head.soldiers, head.people].map(u32::from), "level {level}");
+        let goods = rich[0] - usual[0];
+        assert!(goods > before[0] && goods <= head.goods.into(), "level {level}: {goods} goods");
+        before = [goods, 0, 0];
+    }
+}
+
 /// How a mind may steer the computer player of Settlers IV is decided by what its seat shows.
 #[test]
 fn steering_shows_its_cheats() {

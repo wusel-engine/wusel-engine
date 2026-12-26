@@ -374,6 +374,10 @@ impl Menu {
             text.push(self.t("temper-own"));
         }
         text.push(self.cheat_text(&c.cheats));
+        if let Some(h) = c.head() {
+            let more = [("goods", h.goods), ("people", h.people), ("soldiers", h.soldiers)].map(|(k, n)| (k, n.to_string()));
+            text.push(plain(&self.tw("cheat-start-what", &more.each_ref().map(|(k, n)| (*k, n.as_str())))));
+        }
         text.retain(|t| !t.is_empty());
         Body::Story { title: self.computer_name(c).into(), text: text.join("\n\n").into(), pic: None }
     }
@@ -505,6 +509,7 @@ impl Menu {
             Then::Client | Then::Nothing | Then::Ended | Then::Away | Then::Cheats | Then::Read => {}
             Then::Do(all) => all.into_iter().for_each(|o| self.out(o)),
             Then::Source(id) => self.show_source(ui, &id),
+            Then::Offer => self.offer_answered(ui, answer),
             Then::Experiments => self.show_experiments(ui),
             Then::OpenAnyway(campaign, mission) => self.open_anyway(ui, &campaign, &mission, answer == 1),
             Then::Remove => self.out(Out::Installing(SetupStep::Remove { all: answer == 1 })),
