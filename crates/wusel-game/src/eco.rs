@@ -23,6 +23,9 @@ pub fn urgency(amount: u8, coming: u8, dist: i32) -> u32 {
     (num / d) as u32
 }
 
+/// The same of a trade building that comes before the workshops, after the sites.
+pub(crate) const TRADE_SCORE: u32 = u32::MAX - 1;
+
 /// Initial supply distribution weights of a tribe from `Transport.cfg`:
 /// column tribe+1, except mine food, mill and vehicle hall which always
 /// use column 0.
@@ -463,7 +466,13 @@ impl Game {
             }
             let d = bp.dist(self.entities.get(src).unwrap().pos);
             let site = self.entities.building(b).is_some_and(|x| x.site.is_some());
-            let score = if site { self.site_score() } else { urgency(pp.amount, pp.coming, d) };
+            let score = if site {
+                self.site_score()
+            } else if self.trade_before(b, g) {
+                TRADE_SCORE
+            } else {
+                urgency(pp.amount, pp.coming, d)
+            };
             if score > 0 && best.is_none_or(|x| score > x.0) {
                 best = Some((score, b, pin, src));
             }

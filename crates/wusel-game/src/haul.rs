@@ -230,7 +230,13 @@ impl Game {
             let to = (at.x, at.y);
             let Some((source, _)) = near.nearest(to, |k, d| if those[k].fresh { d / 2 } else { d }) else { continue };
             let way = wusel_haul::steps(to, those[source].at);
-            let need = if x.site.is_some() { self.site_score() } else { crate::eco::urgency(p.amount, p.coming, way) };
+            let need = if x.site.is_some() {
+                self.site_score()
+            } else if trades && self.trade_before(b, g) {
+                crate::eco::TRADE_SCORE
+            } else {
+                crate::eco::urgency(p.amount, p.coming, way)
+            };
             if need > 0 {
                 jobs.push(Job { good: g, kind: if trades { NO_KIND } else { kind }, to, from: None, not_stored: false, weight: 1, need, waited: 0, site: None });
                 whose.push(b);
@@ -298,7 +304,12 @@ impl Game {
         let Some(site) = &x.site else {
             // (what lies there counts twice as much as what is on its way, as in the original)
             let trades = p.role == PileRole::Trade;
-            return Some(if trades { 4 } else { work_need(p.amount.into(), p.coming.into()) });
+            return Some(match trades {
+                // (an empty workshop asks with 16)
+                true if self.trade_before(b, g) => 64,
+                true => 4,
+                false => work_need(p.amount.into(), p.coming.into()),
+            });
         };
         let k = [good::BOARD, good::STONE, good::GOLDBAR].iter().position(|&x| x == g)?;
         let missing = self.missing(site);

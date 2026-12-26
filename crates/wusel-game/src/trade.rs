@@ -604,6 +604,11 @@ impl Game {
         }
     }
 
+    /// Whether trade building `b` gets `good` before the workshops (`Tweaks::trade_first`).
+    pub(crate) fn trade_before(&self, b: Id, good: u8) -> bool {
+        self.tweaks.trade_first && self.veh.trade.get(&b).is_some_and(|t| (1..ALWAYS).contains(&t.leave[usize::from(good)]))
+    }
+
     /// Slots with one good for export at most. With `Tweaks::market_room` the goods that are to
     /// leave, and are there to be brought, share all of them.
     fn trade_share(&self, b: Id) -> usize {

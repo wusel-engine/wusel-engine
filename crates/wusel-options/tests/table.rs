@@ -91,6 +91,7 @@ fn shared_or_personal() {
         "trade_both_ways",
         "market_room",
         "trade_call_back",
+        "trade_first",
         "small_repairs",
         "sites_first",
         "site_settings",

@@ -503,6 +503,9 @@ pub struct Tweaks {
     pub market_room: bool,
     /// Whoever carries goods from a market place or port to another one can be called back.
     pub trade_call_back: bool,
+    /// What a market place or port is to send in a certain number goes there before any workshop
+    /// gets of it (not what is sent without end).
+    pub trade_first: bool,
     /// Room between two signs of geologists: 0 a cell as in the original, 1 none, 2 three cells.
     /// With 1 and 2 the first one stands where he is sent to, not above it.
     pub sign_room: u8,

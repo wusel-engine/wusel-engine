@@ -1513,6 +1513,41 @@ fn traders_can_be_called_back() {
     assert!(back[2] >= original[2], "nothing is lost");
 }
 
+/// A market place shall send eight trunks, and a sawmill next to it wants them, too: how many the
+/// market gets in a minute, of eight that lie there.
+fn trunks_for_trade(trade_first: bool, count: u8) -> Option<u32> {
+    let mut g = game("Map/Campaign/roman01.map")?;
+    g.tweaks.trade_first = trade_first;
+    let start = g.players[0].start;
+    let a = place_near(&mut g, 1, bt("MARKETPLACE"), start, 40).expect("market A");
+    let ap = g.entities.get(a).unwrap().pos;
+    let b = place_near(&mut g, 1, bt("MARKETPLACE"), ap.offset(24, 16), 40).expect("market B");
+    place_near(&mut g, 1, bt("SAWMILL"), ap, 30).expect("sawmill");
+    run(&mut g, 1_500);
+    let log = gd("LOG");
+    cmd(&mut g, 1, Command::SetTradeTarget { id: a, target: b });
+    cmd(&mut g, 1, Command::SetTradeOrder { id: a, good: log, count });
+    run(&mut g, 60);
+    give(&mut g, 1, ap, log, 8);
+    let (mut came, mut before) = (0, 0);
+    for _ in 0..1_000 {
+        g.step(&[]);
+        let now = lying(&g, a, log);
+        came += now.saturating_sub(before);
+        before = now;
+    }
+    Some(came)
+}
+
+#[test]
+fn goods_for_trade_go_first() {
+    let all = [(false, 8), (true, 8), (false, 100), (true, 100)].map(|(first, count)| trunks_for_trade(first, count));
+    let [Some(usual), Some(first), Some(endless), Some(endless_first)] = all else { return };
+    eprintln!("trunks at the market: usual {usual}, first {first}; without end {endless}, {endless_first}");
+    assert!(first > usual, "{first} instead of {usual}");
+    assert_eq!(endless, endless_first, "what is sent without end waits");
+}
+
 /// In the original a market place full of what nobody needs takes in nothing else for ever, and one
 /// good gets three of the eight places of the one that sends it.
 #[test]
