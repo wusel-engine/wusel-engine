@@ -644,6 +644,8 @@ fn the_rules_of_a_match_are_only_its_rules() {
 
     // a rule that is changed in the settings is one for matches as well
     d.say("rules-preset", What::Press);
+    d.say("all-presets", What::Press);
+    d.say("search", What::Text("vanilla".into()));
     d.say("preset:vanilla", What::Press);
     // (one that is not among the few is there while it counts)
     d.say("rules-preset", What::Press);
@@ -1201,7 +1203,7 @@ fn a_preset_with_a_controller() {
     d.ui.focus(0, "preset-choice", 0);
     d.wait(0.3);
     // the triggers go from letter to letter, and held down the list goes faster and faster
-    for _ in 0..8 {
+    for _ in 0..9 {
         d.push(1, B::RightTrigger);
         d.wait(0.2);
     }
@@ -1296,6 +1298,8 @@ fn a_star_and_what_is_different() {
     // from another one
     other(&mut d, COMPARE);
     assert_eq!(d.menu.page(), "preset");
+    d.say("all-presets", What::Press);
+    d.say("search", What::Text("vanilla".into()));
     d.say("preset:vanilla", What::Press);
     assert_eq!(d.menu.page(), "presets");
     let text = story(&d);

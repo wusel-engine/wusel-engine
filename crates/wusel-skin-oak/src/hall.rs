@@ -346,7 +346,7 @@ impl<'a> Maker<'a> {
     }
 
     fn boards_w(k: &Pick) -> f32 {
-        k.names.iter().map(|n| (wide(n, 28.0) + 60.0).max(LEAST) + 8.0).sum::<f32>() + 148.0
+        k.names.iter().map(|n| (wide(n, 28.0) + 60.0).max(LEAST) + 18.0).sum::<f32>() + 148.0
     }
 
     /// What is on the beam. `false`: the parts of the page have no room there.

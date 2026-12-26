@@ -70,7 +70,7 @@ fn arranged() -> Desk {
     d.say(&row, What::Press);
     d.say("take", What::Press);
     assert_eq!(d.menu.page(), "free");
-    change(&mut d, &[("rules-preset", What::Press), ("preset:vanilla", What::Press), ("goods", What::Choose(2)), ("opt:settlers", What::Slide(9000.0))]);
+    change(&mut d, &[("rules-preset", What::Press), ("all-presets", What::Press), ("search", What::Text("vanilla".into())), ("preset:vanilla", What::Press), ("goods", What::Choose(2)), ("opt:settlers", What::Slide(9000.0))]);
     d.say("who:4", What::Press);
     let closed = Event { seat: 0, page: "seat".into(), id: "closed".into(), index: 0, what: What::Press };
     d.menu.event(&mut d.ui, &closed);
@@ -458,6 +458,9 @@ fn peace_on_a_random_map() {
     for (id, wanted) in [("vanilla", 0), ("recommended", peace_time(90))] {
         d.say("rules-preset", What::Press);
         assert_eq!(d.menu.page(), "preset");
+        // (Vanilla is there for whoever looks for it)
+        d.say("all-presets", What::Press);
+        d.say("search", What::Text(if id == "vanilla" { id } else { "" }.into()));
         d.say(&format!("preset:{id}"), What::Press);
         assert_eq!(d.menu.page(), "free");
         assert_eq!((&*setup(&d).called.id, peace(&d)), (id, wanted));
@@ -492,6 +495,7 @@ fn goods_at_the_start() {
         d.say("rules-preset", What::Press);
         // (Vanilla is not among the few that are there at once)
         d.say("all-presets", What::Press);
+        d.say("search", What::Text(if id == "vanilla" { id } else { "" }.into()));
         d.say(&format!("preset:{id}"), What::Press);
         assert_eq!((d.menu.page(), &*setup(d).called.id), ("free", id));
     };

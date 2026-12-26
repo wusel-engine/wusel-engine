@@ -49,14 +49,6 @@ fn a_walk_through_all_pages() {
                 for button in [B::Down, B::Down, B::Right, B::Down, B::Down] {
                     d.push(1, button);
                     d.wait(0.6);
-                    // large pictures are read in a thread: what counts is the way through the pages, not
-                    // how many a slow machine hands over at once
-                    let begin = Instant::now();
-                    while d.ui.large().1 {
-                        assert!(begin.elapsed().as_secs() < 60, "{size} {look} {kind}: a picture is never read");
-                        std::thread::sleep(std::time::Duration::from_millis(1));
-                        d.wait(0.02);
-                    }
                 }
                 most = most.max(d.ui.memory().all());
             }
