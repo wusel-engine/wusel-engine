@@ -40,9 +40,9 @@ pub struct At {
 }
 
 /// From this width on (in units, of the whole window) the maps stand beside their savegames.
-pub(crate) const BESIDE: f32 = 1240.0;
+pub(crate) const BESIDE: f32 = 1420.0;
 /// And that wide they are then.
-pub(crate) const MAPS: f32 = 300.0;
+pub(crate) const MAPS: f32 = 380.0;
 
 /// What a line says at its right end.
 struct Line {
