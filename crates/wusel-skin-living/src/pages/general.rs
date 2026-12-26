@@ -136,6 +136,11 @@ pub fn general(page: &Page, room: &Room) -> Node {
     let list = |p: &&Part| if let Body::Items(l) = &p.body { l.chosen.and_then(|c| l.items.get(c)).map_or(0.0, |i| about(&i.name, 28.0) + 80.0) } else { 0.0 };
     let mut free = across - name - away.as_ref().map_or(0.0, list) - if wide { 420.0 } else { 300.0 };
     for p in &s.head {
+        // (how strong all computer players are goes behind the button before anything else does)
+        if p.slot == "level" && free - length(&p.body) < 160.0 {
+            if wide && room.h > 1040.0 { below.push(small(p, room)) } else { hidden.push(p) }
+            continue;
+        }
         free -= length(&p.body);
         if free > 0.0 {
             right.push(small(p, room));
