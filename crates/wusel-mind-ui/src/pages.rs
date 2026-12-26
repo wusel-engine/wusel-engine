@@ -219,13 +219,12 @@ impl Editor {
     fn words_page(&self, chosen: usize) -> Page {
         let l = &self.with.language;
         let name = |r: &script::Row| if r.takes.is_some() { format!("{}()", r.path()) } else { r.path() };
-        let one = |(n, r): (usize, &script::Row)| Item { help: r.says(l).into(), ..Item::new(self.id(&format!("word:{n}")), &name(r)) };
-        let items: Vec<Item> = script::ROWS.iter().enumerate().map(one).collect();
-        let first = items.get(chosen).map_or(Id::NONE, |i| i.id);
-        let list = Items { chosen: Some(chosen), ..Items::new("mind words", items) };
-        let p = self.new_page(self.say(&w::WORDS), self.say(&w::WORDS_HELP)).with("list", Body::Items(list)).first(first);
+        let one = |(n, r): (usize, &script::Row)| Entry::new(self.id(&format!("word:{n}")), &name(r), "", Value::Press("".into()));
+        let lines: Vec<Entry> = script::ROWS.iter().enumerate().map(one).collect();
+        let first = lines.get(chosen).map_or(Id::NONE, |l| l.id);
+        let p = self.new_page(self.say(&w::WORDS), self.say(&w::WORDS_HELP)).with("main", Body::Options(lines.into())).first(first);
         let Some(r) = script::ROWS.get(chosen) else { return p };
-        let text = format!("{}\n\n{}", r.says(l), r.example.replace("  ", "\n"));
+        let text = format!("{}\n\n{}", r.says(l).replace('`', ""), r.example.replace("  ", "\n"));
         p.with("story", Body::Story { title: r.written().into(), text: plain(&text).into(), pic: None })
     }
 
