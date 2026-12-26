@@ -4,11 +4,13 @@
 //! What the matches hear of the mouse meanwhile are places as if it went on and on. The system's
 //! pointer is kept in the middle of the window for that (Windows, X11), or locked, and only its
 //! movement counts (Wayland, macOS). Where neither works, as on some remote desktops, it runs
-//! free: it stops at the edge, and is where the hand has moved it to afterwards. Windows keeps it
-//! within the window meanwhile: a quick hand would be on the next screen before it is put back, and
-//! there it would be seen again. What is seen in its place is painted (`paint_pointer`).
+//! free: it is where the hand has moved it to afterwards, and at the edge of the window the land
+//! goes on by itself for as long as the hand pushes there. Windows keeps it within the window
+//! meanwhile: a quick hand would be on the next screen before it is put back, and there it would
+//! be seen again. What is seen in its place is painted (`paint_pointer`).
 
 use crate::{Running, hands, home, upscale};
+use std::time::Instant;
 use winit::dpi::PhysicalPosition;
 use winit::window::{CursorGrabMode, Window};
 
@@ -22,6 +24,8 @@ pub trait System {
     fn confine(&self, on: bool);
     fn put(&self, at: At) -> bool;
     fn size(&self) -> At;
+    /// Where it is at this very moment, if the system says that: what is heard of it may be old.
+    fn at(&self) -> Option<At>;
 }
 
 impl System for Window {
@@ -48,6 +52,16 @@ impl System for Window {
         let s = self.inner_size();
         (s.width.into(), s.height.into())
     }
+
+    fn at(&self) -> Option<At> {
+        #[cfg(windows)]
+        {
+            let (p, (x, y)) = (self.inner_position().ok()?, clip::pointer()?);
+            Some((f64::from(x) - f64::from(p.x), f64::from(y) - f64::from(p.y)))
+        }
+        #[cfg(not(windows))]
+        None
+    }
 }
 
 /// Where the pointer may go, asked of Windows itself: a *hidden* one that is to stay in a window
@@ -58,6 +72,14 @@ mod clip {
     #[link(name = "user32")]
     unsafe extern "system" {
         fn ClipCursor(within: *const [i32; 4]) -> i32;
+        fn GetCursorPos(at: *mut [i32; 2]) -> i32;
+    }
+
+    /// Where the pointer is now, in pixels of the screens.
+    pub fn pointer() -> Option<(i32, i32)> {
+        let mut at = [0; 2];
+        // SAFETY: a POINT is these two numbers, and Windows only writes them during the call.
+        (unsafe { GetCursorPos(&mut at) } != 0).then_some((at[0], at[1]))
     }
 
     /// Left, top, right and below, in pixels of the screens; `None`: everywhere.
@@ -72,6 +94,16 @@ mod clip {
 
 /// After so many movements it is clear that the pointer did not go where it was put.
 const LATE: u32 = 60;
+
+/// So many places were heard without any movement of a mouse: what moves the pointer only says where
+/// it is to be (a remote desktop, a tablet, a virtual machine), and does not mind where it was put.
+const PLACES: u32 = 8;
+
+/// No hand moves a mouse so far at once: this is a place, too, though Windows calls it a movement.
+const PLACE: f64 = 3000.0;
+
+/// How fast the land goes on at the edge, in heights of the window a second.
+const PUSH: f64 = 1.2;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Way {
@@ -89,6 +121,9 @@ struct Held {
     seen: At,
     /// Where it was put, until it is seen there; movements heard since.
     put: Option<(At, u32)>,
+    /// Where it was before it was put away from there, and how often it was back there at once.
+    left: Option<At>,
+    back: u32,
 }
 
 #[derive(Default)]
@@ -96,6 +131,10 @@ pub struct Hold {
     held: Option<Held>,
     /// It does not stay where it is put.
     strays: bool,
+    /// Places heard since a mouse last said how far it moved.
+    places: u32,
+    /// The land was last pushed on then.
+    pushed: Option<Instant>,
 }
 
 /// Where a hand began to drag a map with the mouse, if it does.
@@ -135,6 +174,13 @@ pub(crate) fn look(r: &mut Running) -> Option<At> {
     }
 }
 
+/// Where the matches have to be told again that the pointer is, because the land goes on at the edge.
+pub(crate) fn push(r: &mut Running) -> Option<At> {
+    let now = Instant::now();
+    let since = r.hold.pushed.replace(now).map_or(0.0, |t| (now - t).as_secs_f64());
+    r.hold.push(&*r.window, since.min(0.1))
+}
+
 /// A match wants the pointer somewhere.
 pub(crate) fn put(r: &mut Running, at: At) {
     _ = look(r);
@@ -159,7 +205,7 @@ impl Hold {
         let locks = cfg!(target_os = "macos") && sys.lock(true);
         let way = if locks {
             Way::Locked
-        } else if self.strays {
+        } else if self.strays && (sys.at().is_none() || self.places >= PLACES) {
             Way::Free
         } else if sys.put(now) {
             Way::Put
@@ -171,16 +217,25 @@ impl Hold {
         if way != Way::Locked {
             sys.confine(true);
         }
-        self.held = Some(Held { way, from, told: now, seen: now, put: None });
-        self.keep_in(sys);
+        self.held = Some(Held { way, from, told: now, seen: now, put: None, left: None, back: 0 });
+        match sys.at() {
+            Some(at) => self.look(sys, at),
+            None => self.keep_in(sys),
+        }
     }
 
     /// The system says where the pointer is. What the matches are told.
     pub fn moved(&mut self, sys: &impl System, at: At) -> At {
+        self.places = self.places.saturating_add(1);
         let Some(h) = &mut self.held else { return at };
         if h.way == Way::Locked {
             return h.told;
         }
+        if let Some(now) = sys.at() {
+            self.look(sys, now);
+            return self.held.as_ref().map_or(at, |h| h.told);
+        }
+        let Some(h) = &mut self.held else { return at };
         let mut before = h.seen;
         if let Some((put, heard)) = &mut h.put {
             // (some movements may have been on their way before it was put there)
@@ -202,6 +257,59 @@ impl Hold {
         told
     }
 
+    /// The pointer is there at this moment. Nothing is on its way then, so every step from where it
+    /// was last seen (or put) is the hand's, however quick it is and however seldom one looks.
+    fn look(&mut self, sys: &impl System, now: At) {
+        let mouse = self.places < PLACES;
+        let Some(h) = &mut self.held else { return };
+        let mut before = h.seen;
+        match h.left {
+            // where it was before it was put into the middle: the hand says places, no movements
+            Some(left) if !mouse && apart(now, left) * 4.0 < apart(now, h.seen) => {
+                before = left;
+                h.back += 1;
+                if h.back >= 3 {
+                    log::info!("the pointer does not stay where it is put");
+                    (h.way, h.left, self.strays) = (Way::Free, None, true);
+                }
+            }
+            _ => {}
+        }
+        h.told = (h.told.0 + now.0 - before.0, h.told.1 + now.1 - before.1);
+        h.seen = now;
+        let (w, height) = sys.size();
+        let middle = ((w / 2.0).floor(), (height / 2.0).floor());
+        if h.way != Way::Put || apart(now, middle) <= w.min(height) / 4.0 {
+            return;
+        }
+        if sys.put(middle) {
+            h.left = Some(now);
+            h.seen = sys.at().unwrap_or(middle);
+        } else {
+            h.way = Way::Free;
+        }
+    }
+
+    /// A pointer that runs free is held up by the edge of the window: as long as a hand pushes there,
+    /// the land goes on in that direction. Where the pointer is, if that has to be told again.
+    pub fn push(&mut self, sys: &impl System, seconds: f64) -> Option<At> {
+        let h = self.held.as_mut().filter(|h| h.way == Way::Free)?;
+        let (w, height) = sys.size();
+        // (not where a hand only begins at the edge)
+        let side = |at: f64, from: f64, size: f64| match at {
+            _ if at <= 1.0 && from - at > 8.0 => -1.0,
+            _ if at >= size - 2.0 && at - from > 8.0 => 1.0,
+            _ => 0.0,
+        };
+        let (x, y) = (side(h.seen.0, h.from.0, w), side(h.seen.1, h.from.1, height));
+        if (x, y) == (0.0, 0.0) {
+            return None;
+        }
+        let step = height * PUSH * seconds;
+        h.told = (h.told.0 + x * step, h.told.1 + y * step);
+        Some(h.seen)
+    }
+
     /// Far from the middle of the window it is put back there.
     fn keep_in(&mut self, sys: &impl System) {
         let Some(h) = self.held.as_mut().filter(|h| h.way == Way::Put && h.put.is_none()) else { return };
@@ -218,6 +326,7 @@ impl Hold {
 
     /// The mouse itself has moved. What the matches are told, if its pointer is locked.
     pub fn motion(&mut self, by: At) -> Option<At> {
+        self.places = if by.0.abs() + by.1.abs() < PLACE { 0 } else { PLACES };
         let h = self.held.as_mut().filter(|h| h.way == Way::Locked)?;
         h.told = (h.told.0 + by.0, h.told.1 + by.1);
         Some(h.told)
@@ -257,6 +366,25 @@ mod tests {
         locked: Cell<bool>,
         confined: Cell<bool>,
         put: RefCell<Vec<At>>,
+        /// Where the pointer is, for a system that says so.
+        real: Cell<Option<At>>,
+    }
+
+    impl Fake {
+        /// A mouse moves, as Windows tells it: the pointer stops at the edge.
+        fn pull(&self, hold: &mut Hold, (x, y): At) -> At {
+            let at = self.real.get().unwrap();
+            self.real.set(Some(((at.0 + x).clamp(0.0, 999.0), (at.1 + y).clamp(0.0, 799.0))));
+            hold.motion((x, y));
+            hold.moved(self, at)
+        }
+
+        /// Somebody far away says where the pointer is to be, in parts of the whole screen.
+        fn say(&self, hold: &mut Hold, at: At) -> At {
+            self.real.set(Some(at));
+            hold.motion((at.0 / 1000.0 * 65535.0, at.1 / 800.0 * 65535.0));
+            hold.moved(self, at)
+        }
     }
 
     impl System for Fake {
@@ -272,11 +400,15 @@ mod tests {
         fn put(&self, at: At) -> bool {
             if self.puts || self.locked.get() {
                 self.put.borrow_mut().push(at);
+                self.real.set(self.real.get().map(|_| at));
             }
             self.puts || self.locked.get()
         }
         fn size(&self) -> At {
             (1000.0, 800.0)
+        }
+        fn at(&self) -> Option<At> {
+            self.real.get()
         }
     }
 
@@ -342,6 +474,56 @@ mod tests {
         let tries = sys.put.borrow().len();
         hold.begin(&sys, (900.0, 700.0), (900.0, 700.0));
         assert_eq!(sys.put.borrow().len(), tries, "not tried again");
+    }
+
+    /// Few pictures a second and a quick hand: every step is longer than the way from the middle to
+    /// where the pointer is put back from, and what is heard of it is old.
+    #[test]
+    fn a_quick_hand_is_never_held_up() {
+        let sys = Fake { puts: true, real: Cell::new(Some((700.0, 500.0))), ..Fake::default() };
+        let mut hold = Hold::default();
+        sys.pull(&mut hold, (5.0, 0.0));
+        hold.begin(&sys, (700.0, 500.0), (705.0, 500.0));
+        let mut told = (705.0, 500.0);
+        for n in 0..300 {
+            let by = if n < 200 { (-390.0, 120.0) } else { (3.0, -350.0) };
+            told = (told.0 + by.0, told.1 + by.1);
+            assert_eq!(sys.pull(&mut hold, by), told, "after {n} steps");
+            assert_eq!(hold.push(&sys, 0.1), None);
+        }
+        assert_eq!(hold.end(&sys), Some((700.0, 500.0)));
+        assert_eq!(sys.real.get(), Some((700.0, 500.0)));
+    }
+
+    /// A remote desktop: the pointer is where the hand's own screen has it, wherever it was put.
+    /// Nothing jumps, and at the edge the land goes on.
+    #[test]
+    fn places_from_far_away_push_the_land_on() {
+        let sys = Fake { puts: true, real: Cell::new(Some((900.0, 400.0))), ..Fake::default() };
+        let mut hold = Hold::default();
+        for n in 0..10 {
+            sys.say(&mut hold, (900.0 - f64::from(n), 400.0));
+        }
+        hold.begin(&sys, (891.0, 400.0), (891.0, 400.0));
+        for n in 1..=109 {
+            let at = (891.0 + f64::from(n), 400.0);
+            let at = (at.0.min(999.0), at.1);
+            assert_eq!(sys.say(&mut hold, at), at);
+        }
+        assert_eq!(hold.push(&sys, 0.5), Some((999.0, 400.0)));
+        assert_eq!(hold.moved(&sys, (999.0, 400.0)), (999.0 + 480.0, 400.0));
+        // back from the edge it follows the hand again
+        assert_eq!(sys.say(&mut hold, (989.0, 400.0)), (989.0 + 480.0, 400.0));
+        assert_eq!(hold.push(&sys, 0.5), None);
+        assert_eq!(hold.end(&sys), Some((989.0, 400.0)), "it is where the hand is");
+        // the next time it is not put anywhere at first, with a mouse of its own it is again
+        let tries = sys.put.borrow().len();
+        hold.begin(&sys, (989.0, 400.0), (989.0, 400.0));
+        assert_eq!(sys.put.borrow().len(), tries);
+        hold.end(&sys);
+        sys.pull(&mut hold, (-1.0, 0.0));
+        hold.begin(&sys, (988.0, 400.0), (988.0, 400.0));
+        assert!(sys.put.borrow().len() > tries);
     }
 
     #[test]
