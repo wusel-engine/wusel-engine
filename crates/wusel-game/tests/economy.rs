@@ -1792,6 +1792,37 @@ fn woodcutter_pauses_at_the_target() {
     pauses_at_target("Map/Campaign/roman01.map", "WOODCUTTERHUT", &[], "LOG");
 }
 
+/// Trunks and stones that are made in some minutes, alone and with a crowd about the hut and its
+/// pile who have nothing to do: they step out of the way of whoever brings and fetches.
+#[test]
+fn a_crowd_keeps_no_cutter_from_work() {
+    for (name, good) in [("STONECUTTERHUT", gd("STONE")), ("WOODCUTTERHUT", gd("LOG"))] {
+        let made = |crowd: usize| {
+            let mut g = game("Map/Campaign/roman01.map")?;
+            let near = |g: &Game, p: Pos| {
+                let cells = Spiral::get().up_to(12).iter().map(|e| p.offset(e.dx as i32, e.dy as i32)).filter(|&at| g.world.inside(at));
+                if name == "WOODCUTTERHUT" {
+                    cells.filter(|&at| g.search_target_ok(wusel_game::nature::Search::Tree, at, g.eco_of(p))).count() >= 10
+                } else {
+                    cells.map(|at| g.world.idx(at)).filter(|&i| g.world.resource[i] >> 4 == 6 && g.world.owner[i] == 1).count() >= 2
+                }
+            };
+            let hut = place_where(&mut g, 1, name, 60, near)?;
+            let at = g.entities.get(hut).unwrap().pos;
+            let before = produced(&g, 1, good);
+            for _ in 0..crowd {
+                let p = g.free_cell_near(at.offset(1, 3)).unwrap();
+                g.spawn_settler(1, 1, p);
+            }
+            run(&mut g, 9_000);
+            Some(produced(&g, 1, good) - before)
+        };
+        let (Some(alone), Some(crowd)) = (made(0), made(70)) else { return };
+        eprintln!("{name}: {alone} alone, {crowd} in a crowd");
+        assert!(alone >= 4 && crowd * 10 >= alone * 8, "{name}: {alone} alone, {crowd} in a crowd");
+    }
+}
+
 /// A smith goes on with what there is not enough of, and makes what is ordered in any case.
 #[test]
 fn smith_goes_on_with_the_other_weapons() {
