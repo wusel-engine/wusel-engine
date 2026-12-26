@@ -2928,7 +2928,7 @@ fn the_first_start_on_a_phone() {
     assert!(d.menu.shown().back.is_none());
 }
 
-/// Whoever wants the menu of the game gets it. Who says nothing has the same interface for all games.
+/// Who only taps a game has its own menu then. Whoever wants the same interface for all games gets it.
 /// The old one is only among the options. Whose menu it is makes no preset anybody's own.
 #[test]
 fn the_first_start_asks_whose_interface() {
@@ -2958,11 +2958,11 @@ fn the_first_start_asks_whose_interface() {
     // (with a controller one press is enough: the first that is here)
     assert!(games.items[3].first && games.chosen.is_none());
     let Some(Body::Items(ways)) = page.part("manner") else { panic!("no ways") };
-    assert_eq!(ways.items.iter().map(|i| i.id).collect::<Vec<_>>(), ["manner-new", "manner-game"].map(id));
+    assert_eq!(ways.items.iter().map(|i| i.id).collect::<Vec<_>>(), ["manner-game", "manner-new"].map(id));
     for (manner, own) in [("manner-game", true), ("manner-new", false)] {
         let mut d = started();
-        assert_eq!(chosen(&d), Some(id("manner-new")));
-        d.click("manner-game");
+        assert_eq!(chosen(&d), Some(id("manner-game")));
+        d.click("manner-new");
         d.click(manner);
         assert_eq!((d.menu.page(), chosen(&d)), ("games", Some(id(manner))));
         d.click("look:s3");

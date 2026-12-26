@@ -732,5 +732,6 @@
  "The first page of \"Wusel\" is a plain list of buttons before the village now, the same for all games; the village whose houses lead on is still there (Settings, General, \"Start page\")": "“Wusel”的首页现在默认是村庄前的一列简洁按钮，所有游戏都一样；每座房屋通向一处的村庄首页仍可选择（设置、常规、“首页”）",
  "A new version is found within minutes while the menu is open, and at once by opening the page behind the version number": "菜单打开时，几分钟内就会发现新版本；打开版本号后面的页面则会立即检查",
  "The page \"Which game?\" lies on a picture instead of dark ground. At the first start it no longer offers \"As in the original\": the old menu is in the settings, among all options": "“选择哪款游戏？”页面现在以图片为背景，不再是深色底。首次启动时不再询问“和原版一样”：旧菜单仍可在设置的全部选项中找到",
- "The window \"Help\" in the menu is in order: how it works, controls and production chains on the left, report, news and Discord on the right, each with a sign and a few words": "菜单中的“帮助”窗口重新整理：左侧是玩法说明、操作和生产链，右侧是反馈、新消息和 Discord，每项都有图标和简短说明"
+ "The window \"Help\" in the menu is in order: how it works, controls and production chains on the left, report, news and Discord on the right, each with a sign and a few words": "菜单中的“帮助”窗口重新整理：左侧是玩法说明、操作和生产链，右侧是反馈、新消息和 Discord，每项都有图标和简短说明",
+ "Whoever chooses a game at the first start comes to its own menu in its colours; the one interface for all games can be chosen beside it": "首次启动时选择一款游戏，会进入该游戏自己配色的菜单；旁边仍可选择所有游戏统一的界面"
 }

@@ -101,7 +101,7 @@ const SIGNS: [(&str, Sign); 5] = [
 const BESIDE: [GameId; 5] = [GameId::S1, GameId::S2, GameId::Wl, GameId::S3, GameId::S4];
 
 /// Whose interface somebody has after the first start who only taps a game: one of `MANNERS`.
-const AT_FIRST: &str = "manner-new";
+const AT_FIRST: &str = OWN_MENU;
 
 /// What is behind "Single player".
 fn alone(g: GameId, tidy: bool) -> Entries {
@@ -138,8 +138,10 @@ impl Menu {
                 help: self.t(&format!("{name}-desc")).into(),
                 ..Item::new(self.id(name), &self.t(&format!("{name}-short")))
             };
-            // (ours first. The old one is for few: it is among the options)
-            let all: Vec<usize> = (0..MANNERS.len()).rev().filter(|n| MANNERS[*n].0 != OLD_MENU).collect();
+            // (what somebody has who only taps a game stands first. The old one is for few: it is among
+            // the options)
+            let mut all: Vec<usize> = (0..MANNERS.len()).rev().filter(|n| MANNERS[*n].0 != OLD_MENU).collect();
+            all.sort_by_key(|n| MANNERS[*n].0 != AT_FIRST);
             let items = all.iter().map(|n| item(MANNERS[*n].0)).collect();
             p = p.with("manner", Body::Items(Items { chosen: all.iter().position(|n| *n == at), ..Items::new("manners", items) }));
         }
