@@ -205,6 +205,12 @@ impl Letters {
         })
     }
 
+    /// All of them in words, with the second of the game they came in.
+    pub fn log(&self) -> impl Iterator<Item = (u32, Words)> + '_ {
+        let language = self.language.unwrap_or(Language::English);
+        self.list.iter().map(move |l| (l.time / 1000, l.news.words(language)))
+    }
+
     /// Those that are at least as important as `least`.
     pub fn messages(&self, least: u8) -> Vec<Message> {
         let language = self.language.unwrap_or(Language::English);

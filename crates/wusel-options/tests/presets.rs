@@ -105,7 +105,7 @@ fn files_are_forgiven() {
     std::fs::write(f.file("not_an_id"), odd).unwrap();
     let (p, report) = f.0.read("odd").unwrap();
     assert_eq!(p.base, 0);
-    assert_eq!(["replays", "frame_log", "split_screen", "fullscreen_key"].map(|k| value(&p, k)), [1, 0, 1, 0]);
+    assert_eq!(["replays", "frame_log", "split_screen", "fullscreen_key"].map(|k| value(&p, k)), [1, 0, 1, 1]);
     assert!(!p.values.contains_key("nonsense") && !p.values.contains_key("language"));
     assert_eq!(report.unknown, ["language", "nonsense"]);
     assert_eq!(report.limited, [("frame_log".to_owned(), 0), ("replays".to_owned(), 1)]);

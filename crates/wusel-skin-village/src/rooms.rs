@@ -12,15 +12,15 @@ const ROOMS: [(&str, &[&str]); 15] = [
     ("harbour", &["campaigns", "campaign"]),
     ("hall", &["free", "map", "maps", "starts", "repeat", "tribe"]),
     ("armoury", &["ranked"]),
-    ("inn", &["people", "online", "seat"]),
-    ("store", &["saves", "result", "chains"]),
+    ("inn", &["people", "players", "online", "seat"]),
+    ("store", &["saves", "result", "chains", "help"]),
     ("tower", &["replays"]),
-    ("terrace", &["editor", "new-map", "generator", "symmetry"]),
-    ("stall", &["library"]),
+    ("terrace", &["editor", "new-map", "generator", "map-key", "symmetry"]),
+    ("stall", &["library", "sources"]),
     ("lab", &["minds", "mind"]),
-    ("toolmaker", &["options", "advanced", "preset", "presets", "numbers", "controls"]),
+    ("toolmaker", &["options", "advanced", "topic", "first-day", "preset", "presets", "numbers", "controls", "report"]),
     ("treasury", &["honours"]),
-    ("garden", &["credits"]),
+    ("garden", &["credits", "extras"]),
     ("beach", &["news"]),
     ("gate", &["files", "welcome"]),
     ("road", &["loading"]),
@@ -40,14 +40,18 @@ pub fn of(kind: &str) -> usize {
 /// and not on the beam above them.
 pub const LOW: f32 = 830.0;
 
-/// The room as a picture behind its pages: 2400 x 1080, of which narrower
-/// windows show the left part. In the evening it is dark, but for what its
-/// lamps light up.
-/// The room itself ends at 1960, and the land begins. Low windows do not see that: their boards go
-/// up to the edge, so the room does, too, and what is too much goes at the top (the beam).
+/// Where the picture of a room ends, of 1080 lines.
+pub const END: f32 = 1960.0;
+
+/// The room as a picture behind its pages: it ends in the middle of a wall, [`END`] of 1080 lines
+/// wide, and narrower windows show its left part. In wider ones the house has a second bay behind
+/// that wall, the same turned round. (The land beyond it in the file is not shown.) In the evening
+/// it is dark, but for what its lamps light up.
+/// Low windows have boards up to the edge: there the room goes up to it, too, and what is too much
+/// goes at the top (the beam).
 fn scene(name: &str) -> Scene {
     let same = format!("picture = village.{name}\ndusk = 4a5088\nlamps = village.{name}-lamps\nfade = 0.15 0.3");
-    let text = format!("[layout all]\n{same}\nsize = 2400 1080\nanchor = 0 0\nkeep = 0 0 1 1\nleast = 0 {LOW}\n[layout low]\n{same}\npart = 0 0 1960 1080\nanchor = 0 1\nkeep = 0 1079 1 1\nmost = 0 {LOW}");
+    let text = format!("[layout all]\n{same}\npart = 0 0 {END} 1080\nbeside = mirrored\nanchor = 0 0\nkeep = 0 0 1 1\nleast = 0 {LOW}\n[layout low]\n{same}\npart = 0 0 {END} 1080\nanchor = 0 1\nkeep = 0 1079 1 1\nmost = 0 {LOW}");
     // the text belongs to the program: a mistake shows in the tests
     Scene::read(name, &text).unwrap_or_else(|e| {
         eprintln!("room {name}: {e}");

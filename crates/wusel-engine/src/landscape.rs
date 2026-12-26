@@ -423,12 +423,16 @@ pub struct LandscapePipeline {
     globals: wgpu::Buffer,
     layout: wgpu::BindGroupLayout,
     /// The original ground.
-    plain: wgpu::BindGroup,
+    plain: (Pages, wgpu::BindGroup),
+    /// The set it is from, and the one the map says.
     texture_set: u32,
+    of_map: u32,
+    /// A set that cannot be read.
+    missing: Option<u32>,
     /// The HD ground asked for, and its textures once they are loaded.
     look: Option<ground::Look>,
     fine: Option<(Pages, wgpu::BindGroup)>,
-    /// Counts the changes of `fine`.
+    /// Counts the changes of `plain` and `fine`.
     version: u32,
     /// The HD ground that was shown before the one there is now: people go to
     /// and fro between two.
@@ -436,6 +440,17 @@ pub struct LandscapePipeline {
     coming: Option<Receiver<Option<Vec<Vec<u8>>>>>,
     /// Levels of the HD ground's pages that are never seen, see `seen_at`.
     leave_out: u32,
+}
+
+/// The sets of ground: of most maps, and of "The New World" (the second mission CD and the one
+/// after it).
+const FIRST_SET: u32 = 2;
+const NEW_WORLD: u32 = 41;
+
+/// The installation has both.
+pub fn sets_to_choose() -> bool {
+    static BOTH: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *BOTH.get_or_init(|| wusel_formats::install::find().is_some_and(|d| d.join(format!("Gfx/{NEW_WORLD}.gh6")).is_file()))
 }
 
 /// The pages of a ground on the card.
@@ -446,8 +461,8 @@ struct Pages {
 }
 
 impl Pages {
-    /// `pages`: each with its `levels`. Smaller levels go with smooth pixels;
-    /// the original has neither.
+    /// `pages`: each with its `levels`, as shown values (not sRGB: the shader works with those).
+    /// Smaller levels go with smooth pixels; the original has neither.
     fn new(device: &wgpu::Device, queue: &wgpu::Queue, size: u32, levels: u32, pages: &[Vec<u8>]) -> Self {
         let texture = device.create_texture_with_data(
             queue,
@@ -457,7 +472,7 @@ impl Pages {
                 mip_level_count: levels,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8UnormSrgb,
+                format: wgpu::TextureFormat::Rgba8Unorm,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
                 view_formats: &[],
             },
@@ -606,8 +621,23 @@ impl LandscapePipeline {
             multiview_mask: None,
             cache: None,
         });
-        let plain = Pages::new(device, queue, tex.size, 1, &tex.pages).bind(device, &layout, &globals);
-        Self { pipeline, globals, layout, plain, texture_set, look: None, fine: None, version: 0, before: None, coming: None, leave_out: 0 }
+        let pages = Pages::new(device, queue, tex.size, 1, &tex.pages);
+        let bind = pages.bind(device, &layout, &globals);
+        Self {
+            pipeline,
+            globals,
+            layout,
+            plain: (pages, bind),
+            texture_set,
+            of_map: texture_set,
+            missing: None,
+            look: None,
+            fine: None,
+            version: 0,
+            before: None,
+            coming: None,
+            leave_out: 0,
+        }
     }
 
     /// It is never seen closer than this. A page has 64 pixels for a step of the map: whoever
@@ -615,6 +645,32 @@ impl LandscapePipeline {
     /// Before the first `update`.
     pub fn seen_at(&mut self, zoom: f32) {
         self.leave_out = u32::from(zoom * TILE_W * 8.0 <= (ground::PAGE / 2) as f32);
+    }
+
+    /// The ground the player wants on every map (`ground_set`), else the map's own. Before
+    /// `update`, once per frame.
+    pub fn choose(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        let set = match crate::options::value("ground_set") {
+            1 => FIRST_SET,
+            2 => NEW_WORLD,
+            _ => self.of_map,
+        };
+        if set == self.texture_set || self.missing == Some(set) {
+            return;
+        }
+        let gfx = wusel_formats::install::find().map(|d| d.join("Gfx")).unwrap_or_default();
+        match landtex::LandTextures::open(&gfx, set, true) {
+            Ok(t) => {
+                let pages = Pages::new(device, queue, t.size, 1, &t.pages);
+                let bind = pages.bind(device, &self.layout, &self.globals);
+                (self.plain, self.texture_set) = ((pages, bind), set);
+                self.version += 1;
+            }
+            Err(e) => {
+                log::warn!("ground {set}: {e}");
+                self.missing = Some(set);
+            }
+        }
     }
 
     /// Once per frame: the HD ground, if the player wants it (`hd_ground`)
@@ -664,6 +720,9 @@ impl LandscapePipeline {
     /// same textures.
     pub fn follow(&mut self, device: &wgpu::Device, first: &LandscapePipeline) {
         if self.version != first.version {
+            let pages = first.plain.0.clone();
+            let bind = pages.bind(device, &self.layout, &self.globals);
+            (self.plain, self.texture_set) = ((pages, bind), first.texture_set);
             self.show(device, first.fine.as_ref().map(|f| f.0.clone()));
             self.version = first.version;
         }
@@ -684,7 +743,7 @@ impl LandscapePipeline {
     ) {
         queue.write_buffer(&self.globals, 0, bytemuck::cast_slice(&view));
         pass.set_pipeline(&self.pipeline);
-        pass.set_bind_group(0, self.fine.as_ref().map_or(&self.plain, |f| &f.1), &[]);
+        pass.set_bind_group(0, self.fine.as_ref().map_or(&self.plain.1, |f| &f.1), &[]);
         for c in &mesh.chunks {
             let Some((vbuf, count)) = c.mesh.as_ref().filter(|m| m.1 > 0 && overlaps(c.bounds, visible)) else { continue };
             pass.set_vertex_buffer(0, vbuf.slice(..));

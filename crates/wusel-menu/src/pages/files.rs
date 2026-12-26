@@ -26,7 +26,7 @@ impl Menu {
         self.world.library.iter().find(|o| o.kind == OfferKind::Data && o.tag == t).filter(|_| self.world.can.library)
     }
 
-    fn game_files(&self, t: &str) -> GameFiles {
+    pub(super) fn game_files(&self, t: &str) -> GameFiles {
         let found = self.world.games.iter().find(|g| g.tag == t).cloned();
         found.unwrap_or_else(|| GameFiles { tag: t.into(), ..GameFiles::default() })
     }
@@ -52,25 +52,27 @@ impl Menu {
     }
 
     fn file_items(&self) -> Items {
-        let make = |t: &str| {
-            let g = self.game_files(t);
-            let free = self.free_data(t).map(|o| &o.state);
-            let mut progress = None;
-            let (note, sign) = match (&g.problem, &g.folder, free) {
-                (Some(_), ..) => (self.t("files-problem"), Sign::Cross),
-                (None, Some(_), _) => (self.t("files-found"), Sign::Check),
-                (.., Some(OfferState::Loading(part))) => {
-                    progress = Some(*part);
-                    (self.tw("loading-part", &[("part", &format!("{:.0}", part * 100.0))]), Sign::Down)
-                }
-                (.., Some(_)) => (self.t("files-free"), Sign::Down),
-                _ => (self.t("files-lacking"), Sign::Lock),
-            };
-            let name = self.t(&format!("game-{t}"));
-            Item { badge: badge(t).into(), note: note.into(), progress, sign: Some(sign), ..Item::new(self.id(&format!("folder:{t}")), &name) }
-        };
         let chosen = TAGS.iter().position(|t| self.at.files.strip_prefix("folder:") == Some(t));
-        Items { chosen, ..Items::new("file-list", TAGS.iter().map(|t| make(t)).collect()) }
+        Items { chosen, ..Items::new("file-list", TAGS.iter().map(|t| self.game_row(t)).collect()) }
+    }
+
+    /// How it is with one game.
+    pub(super) fn game_row(&self, t: &str) -> Item {
+        let g = self.game_files(t);
+        let free = self.free_data(t).map(|o| &o.state);
+        let mut progress = None;
+        let (note, sign) = match (&g.problem, &g.folder, free) {
+            (Some(_), ..) => (self.t("files-problem"), Sign::Cross),
+            (None, Some(_), _) => (self.t("files-found"), Sign::Check),
+            (.., Some(OfferState::Loading(part))) => {
+                progress = Some(*part);
+                (self.tw("loading-part", &[("part", &format!("{:.0}", part * 100.0))]), Sign::Down)
+            }
+            (.., Some(_)) => (self.t("files-free"), Sign::Down),
+            _ => (self.t("files-lacking"), Sign::Lock),
+        };
+        let name = self.t(&format!("game-{t}"));
+        Item { badge: badge(t).into(), note: note.into(), progress, sign: Some(sign), ..Item::new(self.id(&format!("folder:{t}")), &name) }
     }
 
     /// What people do when their game is not here yet.
@@ -85,7 +87,7 @@ impl Menu {
     }
 
     /// Title and text about one game, or about all.
-    fn file_story(&self, shown: Option<&GameFiles>) -> (String, String) {
+    pub(super) fn file_story(&self, shown: Option<&GameFiles>) -> (String, String) {
         let Some(g) = shown else {
             let have: Vec<String> = self.world.have().into_iter().map(|g| self.t(&format!("game-{}", tag(g)))).collect();
             if have.is_empty() {
@@ -128,13 +130,14 @@ impl Menu {
     /// To load a free game: with how much it is.
     fn get(&self, o: &Offer) -> Item {
         let name = self.tw("files-get", &[("game", &self.t(&format!("game-{}", o.tag)))]);
-        let size = self.tw("files-size", &[("size", &Menu::megabytes(o.bytes))]);
+        let size = self.tw("files-size", &[("size", &self.megabytes(o.bytes))]);
         let note = if o.bytes > 0 { size.into() } else { "".into() };
         Item { sign: Some(Sign::Down), rank: Rank::Main, help: self.t("files-get-help").into(), note, ..Item::new(self.id("get"), &name) }
     }
 
-    /// What can be done. `on`: "go on" is the first of it.
-    fn file_acts(&self, shown: Option<&GameFiles>, on: bool) -> Vec<Item> {
+    /// What can be done. `on`: "go on" is the first of it. `short`: a shop is
+    /// only its name, the text beside it says what is sold there.
+    pub(super) fn file_acts(&self, shown: Option<&GameFiles>, on: bool, short: bool) -> Vec<Item> {
         let (w, can) = (&self.world, &self.world.can);
         let here = shown.is_some_and(|g| g.folder.is_some());
         let mut act = Vec::new();
@@ -170,7 +173,7 @@ impl Menu {
         act.extend(free.map(|o| self.get(o)));
         if let Some(g) = shown.filter(|_| !here) {
             for (n, (_, shop, _)) in SHOPS.iter().enumerate().filter(|(_, s)| s.0 == g.tag) {
-                let name = if g.tag == "wl" { shop.to_string() } else { self.tw("files-buy", &[("shop", shop)]) };
+                let name = if short || g.tag == "wl" { shop.to_string() } else { self.tw("files-buy", &[("shop", shop)]) };
                 let help = self.t("files-buy-help").into();
                 act.push(Item { sign: Some(Sign::Globe), rank: Rank::Small, help, ..Item::new(self.id(&format!("shop:{n}")), &name) });
             }
@@ -184,10 +187,14 @@ impl Menu {
         let shown = self.shown_game();
         // where people look when what they came for is done
         let on = root && !nothing && shown.as_ref().is_none_or(|g| g.folder.is_some() && g.problem.is_none());
-        let act = self.file_acts(shown.as_ref(), on);
+        let act = self.file_acts(shown.as_ref(), on, false);
         let first = act.first().map(|i| i.id).unwrap_or_default();
         let (title, text) = self.file_story(shown.as_ref());
         let mut more = vec![self.small("how", "files-way", None), self.small("rescan", "rescan", Some(Sign::Search))];
+        if root && !nothing {
+            // graphics, maps and campaigns for them, and all games in one folder
+            more.insert(0, self.small("sources", "files-others", None));
+        }
         if root && !on {
             more.push(self.small("go-on", if nothing { "later" } else { "files-go" }, Some(Sign::Right)));
         }
@@ -244,7 +251,8 @@ impl Menu {
                 let q = Question { text: steps.join("\n\n"), ..self.question("files-way-title", "", &["ok"]) };
                 self.over(ui, None, Place::Center, Over::Ask(q, Then::Nothing));
             }
-            "go-on" => self.open(ui, if self.world.first { "welcome" } else { "start" }),
+            "sources" => self.open(ui, "sources"),
+            "go-on" => self.open(ui, if self.world.first { self.world.questions() } else { "start" }),
             _ => {
                 if let Some(s) = name.strip_prefix("shop:").and_then(|n| SHOPS.get(n.parse::<usize>().ok()?)) {
                     self.out(Out::Web(s.2.into()));
@@ -258,10 +266,13 @@ impl Menu {
     pub fn type_folder(&mut self, ui: &mut Ui, tag: &str) {
         let g = self.game_files(tag);
         let now = g.folder.as_ref().map_or(String::new(), |f| f.display().to_string());
+        // (or the program itself is to go somewhere)
+        let setup = tag.starts_with("setup");
+        let title = if tag.is_empty() { "files".to_string() } else { format!("game-{tag}") };
         let q = Question {
-            title: self.t(&if tag.is_empty() { "files".to_string() } else { format!("game-{tag}") }),
+            title: self.t(if setup { "setup-folder" } else { &title }),
             input: Some((now, self.t("folder-hint"), 1000)),
-            ..self.question("", "folder-text", &["cancel", "ok"])
+            ..self.question("", if setup { "setup-folder-text" } else { "folder-text" }, &["cancel", "ok"])
         };
         self.over(ui, None, Place::Center, Over::Ask(q, Then::Folder(tag.into())));
     }

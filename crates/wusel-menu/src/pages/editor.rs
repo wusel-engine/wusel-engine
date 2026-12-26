@@ -5,7 +5,10 @@
 use super::List;
 use crate::{menu::Menu, out::Out, words::plain, world::*};
 use wusel_catalog::Land;
-use wusel_match::GameId;
+use wusel_match::{
+    GameId,
+    repeat::{gigabytes, longest_sides, memory_here, memory_of},
+};
 use wusel_ui::{
     node::Sign,
     page::*,
@@ -18,19 +21,22 @@ pub struct Editor {
     size: (u32, u32),
     players: u8,
     ground: usize,
+    /// Somebody has chosen something for a new map.
+    pub touched: bool,
 }
 
 impl Default for Editor {
     fn default() -> Editor {
-        Editor { recent: List::default(), game: 0, size: (128, 128), players: 2, ground: 0 }
+        Editor { recent: List::default(), game: 0, size: (128, 128), players: 2, ground: 0, touched: false }
     }
 }
 
 /// Smallest and largest side, and the steps between them.
 fn sides(g: GameId) -> (u32, u32, u32) {
+    let (_, longest) = longest_sides(g);
     match g {
-        GameId::S4 | GameId::S3 => (128, 1024, 64),
-        _ => (32, 512, 16),
+        GameId::S4 | GameId::S3 => (128, longest, 64),
+        _ => (32, longest, 16),
     }
 }
 
@@ -56,7 +62,22 @@ fn grounds(g: GameId) -> Vec<usize> {
 impl Menu {
     /// Games the editor can make maps for here.
     fn editor_games(&self) -> Vec<GameId> {
-        self.world.have().into_iter().filter(|g| *g != GameId::S1).collect()
+        self.own_first(self.world.have().into_iter().filter(|g| *g != GameId::S1))
+    }
+
+    /// What was chosen for a new map, to keep it.
+    pub(crate) fn new_map_now(&self) -> NewMap {
+        let (ed, games) = (&self.at.editor, self.editor_games());
+        let game = games.get(ed.game).or(games.first()).map_or("", |g| tag(*g));
+        NewMap { game: game.into(), width: ed.size.0, height: ed.size.1, players: ed.players, ground: GROUNDS[ed.ground].into() }
+    }
+
+    pub(crate) fn new_map_like(&mut self, n: &NewMap) {
+        let game = self.editor_games().iter().position(|g| tag(*g) == n.game);
+        let ed = &mut self.at.editor;
+        // (the page keeps the sizes within what the game can have)
+        (ed.game, ed.size, ed.players) = (game.unwrap_or(0), (n.width, n.height), n.players.clamp(1, 20));
+        (ed.ground, ed.touched) = (GROUNDS.iter().position(|g| *g == n.ground).unwrap_or(0), true);
     }
 
     fn recent_items(&self) -> Items {
@@ -67,7 +88,7 @@ impl Menu {
                 pic: self.pic(Picture::Map(r.path.clone())),
                 ..Item::new(self.id(&format!("recent:{}", r.path.display())), &self.recent_name(r))
             };
-            self.world.recent.iter().map(make).collect()
+            self.world.recent.iter().filter(|r| self.shows(r.game)).map(make).collect()
         })
     }
 
@@ -110,7 +131,12 @@ impl Menu {
         };
         let (from, to, step) = sides(game);
         let side = |v: u32| Value::Slider { v: v.clamp(from, to) as f32, from: from as f32, to: to as f32, step: step as f32, unit: " ".into() };
-        let entry = |name: &str, v: Value| Entry::new(self.id(name), &self.t(name), &self.known(&format!("{name}-help"), &[]).unwrap_or_default(), v);
+        let high = if is_square(game) { ed.size.0 } else { ed.size.1 };
+        let memory = self.memory_of_land(game, (ed.size.0.clamp(from, to), high.clamp(from, to)));
+        let entry = |name: &str, v: Value| {
+            let help = if matches!(name, "new-size" | "new-width" | "new-height") { memory.clone() } else { None };
+            Entry::new(self.id(name), &self.t(name), &help.or_else(|| self.known(&format!("{name}-help"), &[])).unwrap_or_default(), v)
+        };
         let names = games.iter().map(|g| self.t(&format!("game-{}", tag(*g))).into()).collect();
         let grounds = grounds(game);
         let ground_names = grounds.iter().map(|n| self.cat(&Land::ALL[*n].text()).into()).collect();
@@ -133,12 +159,26 @@ impl Menu {
             .with("help", Body::Explain(2))
     }
 
+    /// For land larger than the originals knew: what a match on it takes, and what is there.
+    pub(crate) fn memory_of_land(&self, game: GameId, size: (u32, u32)) -> Option<String> {
+        if size.0.max(size.1) <= longest_sides(game).0 {
+            return None;
+        }
+        let (need, have) = (memory_of(game, size), memory_here());
+        let mut text = self.tw("land-memory", &[("need", &gigabytes(need))]);
+        if have > 0 {
+            text = format!("{text} {}", self.tw("land-memory-here", &[("have", &gigabytes(have))]));
+        }
+        Some(text)
+    }
+
     pub(crate) fn on_editor(&mut self, ui: &mut Ui, e: &Event, name: &str) {
         let game = {
             let games = self.editor_games();
             games.get(self.at.editor.game).or(games.first()).copied()
         };
         let ed = &mut self.at.editor;
+        ed.touched |= name.starts_with("new-") && name != "new-map";
         match (&e.what, name) {
             (What::Choose(n), "new-game") => ed.game = *n,
             (What::Choose(n), "new-ground") => ed.ground = game.and_then(|g| grounds(g).get(*n).copied()).unwrap_or(0),

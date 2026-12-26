@@ -170,8 +170,14 @@ impl Game {
     }
 
     /// Free carrier nearest to the barracks, if the sector has more than
-    /// the minimum.
+    /// the minimum. (Nearest to its middle, which may be behind the house, or to the door where
+    /// he has to go, `Tweaks::small_repairs`.)
     fn recruit_carrier(&self, id: Id, owner: u8, at: Pos) -> Option<Id> {
+        let door = || {
+            let (tribe, btype) = (self.entities.get(id)?.tribe, self.entities.building(id)?.btype);
+            self.building_info(tribe, btype).map(|i| at.offset(i.door.0, i.door.1))
+        };
+        let at = if self.tweaks.small_repairs { door().unwrap_or(at) } else { at };
         let eco = self.entity_eco(id);
         if eco == 0 {
             return None;

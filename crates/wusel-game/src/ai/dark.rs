@@ -6,6 +6,7 @@
 //! gardeners, one for the army; how, depends on what there is still to build
 //! and on the enemies at the towers.
 
+use super::desk::Desk;
 use super::{PlayerAi, VARS, var};
 use crate::dark::{BOWMAN, DARK_GARDENER, ORDER_SLOTS, SHAMAN, SLAVE, SWORDSMAN, play, set};
 use crate::entity::{Id, Kind};
@@ -83,7 +84,7 @@ impl DarkAi {
         DarkAi { next: g.tick + 14 + u32::from(player), purse: p.mana, income: p.mana_total, ..Self::default() }
     }
 
-    pub(super) fn execute(&mut self, g: &mut Game, player: u8, pa: &PlayerAi) {
+    pub(super) fn execute(&mut self, g: &mut Desk, player: u8, pa: &PlayerAi) {
         if g.tick < self.next {
             return;
         }
@@ -344,7 +345,7 @@ impl DarkAi {
     // ---------------------------------------------------------- people
 
     /// What temple and fortresses shall make next, for `mana`.
-    fn recruit(&mut self, g: &mut Game, player: u8, pa: &PlayerAi, level: usize, mana: u32) {
+    fn recruit(&mut self, g: &mut Desk, player: u8, pa: &PlayerAi, level: usize, mana: u32) {
         let c = &pa.census;
         let towers = (c.built(set::TOWER) + c.built(set::FORTRESS) + c.built(set::TEMPLE)) as u32;
         let (swords, bows) = (c.settlers(SWORDSMAN), c.settlers(BOWMAN));
@@ -387,7 +388,7 @@ impl DarkAi {
 
     /// Shamans wait at the edge of enemy land, where they find people by
     /// themselves, and come home for new strength.
-    fn lead_shamans(g: &mut Game, player: u8) {
+    fn lead_shamans(g: &mut Desk, player: u8) {
         let own: Vec<(Id, Pos)> = g
             .entities
             .of(player)

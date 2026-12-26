@@ -22,8 +22,13 @@ use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{
+    Mutex,
+    atomic::{AtomicBool, Ordering},
+};
 use std::time::{Duration, Instant};
+use wusel_formats::home::{self, Lock};
+use wusel_setup::{Alone, Later};
 
 /// Where releases are published.
 pub const REPO: &str = "wusel-engine/wusel-engine";
@@ -42,8 +47,8 @@ pub enum Status {
     Idle,
     Checking,
     UpToDate,
-    /// A newer release is there, but nothing for this system yet (asked then).
-    NotYet(Instant),
+    /// A newer release is there, but nothing for this system yet.
+    NotYet,
     /// Downloaded and verified: installed at the next start.
     Ready(String),
     Failed(String),
@@ -62,15 +67,30 @@ fn set_status(s: Status) {
 /// How long until a release is asked again for its package for this system.
 const AGAIN: Duration = Duration::from_secs(30 * 60);
 
+/// How long until the newest release is looked up again: somebody may be here all evening.
+const HOUR: Duration = Duration::from_secs(60 * 60);
+
+/// When it was looked up last.
+static ASKED: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// The version that is ready was found by a later look than the first.
+static CAME_LATER: AtomicBool = AtomicBool::new(false);
+
+/// The version that is ready came while the program was running. (What was there at the start is
+/// installed the next time, and nobody needs to hear about it.)
+pub fn came_later() -> bool {
+    CAME_LATER.load(Ordering::Relaxed)
+}
+
 /// Whether updates run here at all.
 pub fn enabled() -> bool {
     on_our_own() && crate::settings::updates_on()
 }
 
 /// Whether this program gets its releases itself: no launcher does, and it is not one that
-/// another release has fetched (`releases.rs`).
+/// another release has fetched (`releases.rs`), nor the setup among the downloads.
 pub fn on_our_own() -> bool {
-    !BUILT_WITHOUT && !crate::platform::get().manages_updates() && crate::releases::beside().is_none()
+    !BUILT_WITHOUT && !crate::setup::wanted() && !crate::setup::is_setup_file() && !crate::platform::get().manages_updates() && crate::releases::beside().is_none()
 }
 
 /// A downloaded update waiting for the next start.
@@ -213,7 +233,8 @@ pub fn start() {
         return;
     }
     set_status(Status::Checking);
-    let _ = std::thread::Builder::new().name("update-check".into()).spawn(|| match check() {
+    *ASKED.lock().unwrap() = Some(Instant::now());
+    let _ = std::thread::Builder::new().name("update-check".into()).spawn(|| match alone(check) {
         Ok(s) => set_status(s),
         Err(e) => {
             log::info!("update check: {e:#}");
@@ -222,12 +243,43 @@ pub fn start() {
     });
 }
 
-/// In the menu, never in a match: asks again for what was not there yet.
+/// Two running programs with the same folder would load into the same files: the other one does it.
+fn alone(work: impl FnOnce() -> Result<Status>) -> Result<Status> {
+    let _lock = match home::lock(&dir().join("lock")) {
+        Lock::Taken => return Ok(Status::Idle),
+        ours => ours,
+    };
+    work()
+}
+
+/// In the menu, never in a match: asks again for what was not there yet. Until there is an answer
+/// everything stays as it is.
 pub fn look_again() {
-    if let Status::NotYet(asked) = status()
-        && asked.elapsed() >= AGAIN
-    {
-        start();
+    let asked = ASKED.lock().unwrap().map(|t| t.elapsed());
+    if !is_due(&status(), asked) || !enabled() || asset_suffix().is_none() {
+        return;
+    }
+    *ASKED.lock().unwrap() = Some(Instant::now());
+    let _ = std::thread::Builder::new().name("update-check".into()).spawn(|| match alone(check) {
+        // (another program that is running looks after it)
+        Ok(Status::Idle) => {}
+        Ok(s) => {
+            let before = status();
+            if matches!(s, Status::Ready(_)) && s != before {
+                CAME_LATER.store(true, Ordering::Relaxed);
+            }
+            set_status(s);
+        }
+        Err(e) => log::info!("update check: {e:#}"),
+    });
+}
+
+/// It is time for another look, `asked` after the last one.
+fn is_due(now: &Status, asked: Option<Duration>) -> bool {
+    match now {
+        Status::NotYet => asked.is_none_or(|t| t >= AGAIN),
+        Status::UpToDate | Status::Ready(_) | Status::Failed(_) => asked.is_some_and(|t| t >= HOUR),
+        Status::Idle | Status::Checking => false,
     }
 }
 
@@ -268,7 +320,7 @@ fn check() -> Result<Status> {
     let suffix = asset_suffix().context("no package for this platform")?;
     let Some((from, version, package)) = newest_with_package(&latest, &all, VERSION) else {
         log::info!("update: {tag} has nothing for this system yet");
-        return Ok(Status::NotYet(Instant::now()));
+        return Ok(Status::NotYet);
     };
     if let Err(e) = history_of(from) {
         log::info!("what is new in {version}: {e:#}");
@@ -315,6 +367,11 @@ pub fn install_pending() {
         // the system installer runs once the activity is up (`android_install`)
         return;
     }
+    // (another one that is loading or installing right now: then the next start does it)
+    let _lock = match home::lock(&dir().join("lock")) {
+        Lock::Taken => return,
+        ours => ours,
+    };
     match install(&file) {
         Ok(exe) => {
             log::info!("update: installed {}", p.version);
@@ -329,9 +386,18 @@ pub fn install_pending() {
     }
 }
 
+/// This version once more, from the beginning.
+pub(crate) fn start_again() {
+    match std::env::current_exe() {
+        Ok(exe) => restart(&exe),
+        Err(e) => log::warn!("starting again: {e}"),
+    }
+}
+
 /// Start `exe` with this run's arguments and end this process.
 fn restart(exe: &Path) {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    home::leave();
     match std::process::Command::new(exe).args(&args).spawn() {
         Ok(_) => std::process::exit(0),
         Err(e) => log::warn!("update: starting {}: {e}", exe.display()),
@@ -364,6 +430,10 @@ fn install_target() -> Result<(PathBuf, PathBuf)> {
 /// program to start.
 fn install(package: &Path) -> Result<PathBuf> {
     let (target, exe) = install_target()?;
+    // two of us may have folders of their own for their data, but lie in the same one
+    // (macOS: that is the .app, which is moved away)
+    let alone = if cfg!(target_os = "macos") { Alone::with(target.with_extension("update")) } else { Alone::in_folder(&target) };
+    let _alone = alone.context("another one installs it right now")?;
     let stage = dir().join("stage");
     let _ = std::fs::remove_dir_all(&stage);
     std::fs::create_dir_all(&stage)?;
@@ -391,7 +461,7 @@ fn install(package: &Path) -> Result<PathBuf> {
     }
     // every file: the old one aside (a running program can be renamed on
     // every system), the new one in its place
-    let mut moved = Vec::new();
+    let (mut moved, mut placed) = (Vec::new(), Vec::new());
     let result = (|| -> Result<()> {
         for f in walk(&root) {
             let rel = f.strip_prefix(&root)?;
@@ -399,13 +469,9 @@ fn install(package: &Path) -> Result<PathBuf> {
             if let Some(d) = dest.parent() {
                 std::fs::create_dir_all(d)?;
             }
-            if dest.exists() {
-                let old = old_name(&dest);
-                let _ = std::fs::remove_file(&old);
-                std::fs::rename(&dest, &old)?;
-                moved.push((dest.clone(), old));
-            }
+            moved.extend(wusel_setup::aside(&dest)?.map(|old| (dest.clone(), old)));
             std::fs::rename(&f, &dest).or_else(|_| std::fs::copy(&f, &dest).map(|_| ()))?;
+            placed.push(rel.to_path_buf());
         }
         Ok(())
     })();
@@ -419,15 +485,12 @@ fn install(package: &Path) -> Result<PathBuf> {
     }
     let _ = std::fs::remove_dir_all(&stage);
     // the old files go on the next start (a running program cannot be deleted everywhere)
-    let olds: Vec<PathBuf> = moved.into_iter().map(|(_, old)| old).collect();
-    let _ = std::fs::write(dir().join("old-files.json"), serde_json::to_vec(&olds).unwrap_or_default());
+    let mut later = Later::read(&crate::paths::user_dir());
+    later.0.extend(moved.into_iter().map(|(_, old)| old));
+    later.write();
+    // (for the day the program is removed)
+    wusel_setup::note_files(&target, &placed);
     Ok(exe)
-}
-
-fn old_name(p: &Path) -> PathBuf {
-    let mut s = p.as_os_str().to_owned();
-    s.push(".old");
-    PathBuf::from(s)
 }
 
 /// Leftovers of the last update (the old program files it moved aside).
@@ -438,13 +501,7 @@ fn cleanup_old() {
         }
         return;
     }
-    let list = dir().join("old-files.json");
-    let Ok(data) = std::fs::read(&list) else { return };
-    let olds: Vec<PathBuf> = serde_json::from_slice(&data).unwrap_or_default();
-    for f in olds.iter().filter(|f| f.extension().is_some_and(|e| e == "old")) {
-        let _ = std::fs::remove_file(f);
-    }
-    let _ = std::fs::remove_file(list);
+    Later::read(&crate::paths::user_dir()).delete();
 }
 
 pub(crate) fn walk(root: &Path) -> Vec<PathBuf> {
@@ -545,6 +602,30 @@ mod tests {
         assert!(newer("v1.0.0", "0.9.99"));
         assert!(!newer("0.3.9", "0.3.9"));
         assert!(!newer("0.3.8", "0.3.9"));
+    }
+
+    /// Every hour, sooner where only the package is missing; not while one is being looked for, and
+    /// not where nobody has looked yet (that is up to the start of the program).
+    #[test]
+    fn looks_again_after_a_while() {
+        let ready = Status::Ready("9.9.9".into());
+        for known in [Status::UpToDate, ready, Status::Failed(String::new())] {
+            assert!(!is_due(&known, None) && !is_due(&known, Some(HOUR / 2)) && is_due(&known, Some(HOUR)));
+        }
+        assert!(is_due(&Status::NotYet, None) && is_due(&Status::NotYet, Some(AGAIN)));
+        assert!(!is_due(&Status::Idle, Some(HOUR * 9)) && !is_due(&Status::Checking, Some(HOUR * 9)));
+    }
+
+    /// Also the updaters of old releases go by the end of the name: nothing else may have it.
+    #[test]
+    fn takes_the_package_of_the_players() {
+        let Some(suffix) = asset_suffix() else { return };
+        let engine = format!("wusel-engine-0.6.1{suffix}");
+        let names = ["SHA256SUMS", &format!("wusel-engine-wz-0.6.1{suffix}"), "wusel-tool-0.6.1-linux.tar.gz", "wusel-tool-0.6.1-windows.zip", "wusel-engine-0.6.1-setup.exe", &engine];
+        assert_eq!(names.iter().filter(|n| n.ends_with(suffix)).count(), 2);
+        let assets: Vec<_> = names.iter().map(|n| serde_json::json!({ "name": n, "browser_download_url": format!("https://example.org/{n}") })).collect();
+        let package = Package::of(&serde_json::json!({ "assets": assets })).unwrap();
+        assert_eq!((package.name, package.url), (engine.clone(), format!("https://example.org/{engine}")));
     }
 
     /// One system's package may come later than the others.

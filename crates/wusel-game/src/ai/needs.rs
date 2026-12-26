@@ -4,6 +4,7 @@
 //! original's stands still sooner or later on most maps.
 
 use super::PlayerAi;
+use super::desk::Desk;
 use super::eco::{EXPAND_CODES, EcoAi, b, prod, sq_amount};
 use super::steer::{SCARCE, begins, dial};
 use crate::entity::{Entity, Id, Kind};
@@ -220,11 +221,21 @@ impl EcoAi {
     /// would only cost stones, and fill its shelves with what the first one lacks. (Not so a sawmill:
     /// boards are what everything waits for, and its logs hardly ever lie about.)
     fn has_no_work(pa: &PlayerAi, btype: u16) -> bool {
+        pa.steer.is_some() && Self::digs_like_people(pa) && Self::lacks_work(pa, btype)
+    }
+
+    /// The same, whoever plays.
+    pub(super) fn lacks_work(pa: &PlayerAi, btype: u16) -> bool {
         let workshop = matches!(btype, b::MILL | b::BAKERY | b::SMELTIRON | b::SMELTGOLD | b::TOOLSMITH | b::WEAPONSMITH);
         let lacks = |k: &u8| !matches!(*k, 0 | good::WATER) && pa.census.stock(*k) < LIES_ABOUT;
         let (all, built) = (pa.census.count(btype), pa.census.built(btype));
         let enough = || all > built || prod(btype).is_some_and(|p| p.inputs.iter().any(lacks));
-        workshop && all > 0 && pa.steer.is_some() && Self::digs_like_people(pa) && enough()
+        workshop && all > 0 && enough()
+    }
+
+    /// There is hardly anything to eat for the people of one more mine of a kind.
+    pub(super) fn lacks_food(pa: &PlayerAi, btype: u16) -> bool {
+        mine_kind(btype).is_some() && pa.census.count(btype) > 0 && FOODS.iter().map(|f| pa.census.stock(*f)).sum::<u32>() < SPARE_FOOD
     }
 
     /// The people in its mines of a kind have nothing to eat: another one is of no use.
@@ -237,6 +248,34 @@ impl EcoAi {
             piles.iter().filter_map(|p| g.entities.pile(*p)).filter(|p| FOODS.contains(&p.good)).map(|p| u32::from(p.amount)).sum()
         };
         Self::mines(pa, btype).all(|id| food(id) < 2)
+    }
+
+    /// Finished houses nobody works in: there is no tool for them.
+    pub(super) fn empty_houses<'a>(g: &'a Game, pa: &'a PlayerAi) -> impl Iterator<Item = &'a super::Bld> {
+        pa.census.buildings.iter().filter(|x| x.built && g.entities.building(x.id).is_some_and(|h| h.worker == 0))
+    }
+
+    /// So many more buildings of a type would find somebody to work in them: those who have learnt
+    /// it and have no work, and the tools, without what is meant for the sites and empty houses
+    /// there are. Before there is a toolsmith the last pickaxes are for coal and iron, and the last
+    /// hammer is his: without them there will never be another tool.
+    pub(super) fn hands_left(g: &Game, player: u8, pa: &PlayerAi, btype: u16) -> i32 {
+        let tool_of = |t: u16| prod(t).map_or(0, |p| p.tool);
+        let tool = tool_of(btype);
+        if tool == 0 {
+            return i32::MAX;
+        }
+        let who = super::info(g, g.tribe_of(player), btype).map_or(0, |i| i.inhabitant);
+        let jobless = |e: &&Entity| e.alive && e.owner == player && matches!(&e.kind, Kind::Settler(s) if i32::from(s.stype) == who && s.home == 0 && s.is_idle());
+        let jobless = if who > 0 { g.entities.of(player).filter(jobless).count() } else { 0 };
+        let sites = pa.census.buildings.iter().filter(|x| !x.built).filter(|x| tool_of(x.btype) == tool).count();
+        let empty = Self::empty_houses(g, pa).filter(|x| tool_of(x.btype) == tool).count();
+        let first = [b::COALMINE, b::IRONMINE, b::TOOLSMITH];
+        let kept = match pa.census.built(b::TOOLSMITH) {
+            0 if !first.contains(&btype) => first.into_iter().filter(|&t| tool_of(t) == tool && pa.census.count(t) == 0).count(),
+            _ => 0,
+        };
+        pa.census.stock(tool) as i32 + jobless as i32 - (sites + empty + kept) as i32
     }
 
     /// Another one of a type would have something to do.
@@ -316,7 +355,7 @@ impl EcoAi {
     /// Who gets what to eat, by what there is ([`meals`]). This is settled before the first mine
     /// stands, or whoever carries takes the few provisions of the start wherever somebody asks for
     /// them.
-    pub(super) fn feed_mines(&self, g: &mut Game, player: u8, pa: &PlayerAi) {
+    pub(super) fn feed_mines(&self, g: &mut Desk, player: u8, pa: &PlayerAi) {
         let short = Self::digs_like_people(pa) && pa.census.stock(good::STONE) < SCARCE && Self::working(pa, b::STONEMINE) > 0;
         let stones = match (self.in_ground(g, player, ROCKS) >= LITTLE, short) {
             // (without stones there will be no farm and no mine more)

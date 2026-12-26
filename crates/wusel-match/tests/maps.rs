@@ -363,6 +363,29 @@ fn missions_begin() {
     }
 }
 
+/// A mission made by players: who plays stands in its map.
+#[test]
+fn a_mission_of_a_fan() {
+    let Some(folder) = files::folder(GameId::S2) else { return };
+    let path = wusel_formats_s2::resolve(&folder, "DATA/MAPS/MISS203.WLD");
+    let map = MapData::open(GameId::S2, &path).unwrap();
+    let mut s = Setup::for_map(&map, "mission", "host", vec![GameId::S2]).unwrap();
+    s.apply(0, Wish::Join { local: 0, name: "Anna".into(), device: Device::Mouse });
+    assert!(s.set_mission(&map, "s2:nobody", "1", 0).is_err());
+    s.set_mission(&map, "library:s2/own/mine", "4", 0).unwrap();
+    // (the map names its three characters; computer players for them come with the program)
+    let MapData::S2(file) = &map else { unreachable!() };
+    let nations: Vec<_> = (0..3).map(|i| wusel_s2::campaign::Character::numbered(file.header.faces[i]).unwrap().nation()).collect();
+    let tribes: Vec<_> = s.places.iter().map(|p| S2_NATIONS[usize::from(p.tribe.unwrap().number)]).collect();
+    assert_eq!(tribes, nations);
+    assert!(s.people.iter().all(|p| p.place == Some(1)) && s.places.iter().all(|p| p.fixed));
+    let mut m = s.begin(&map, Some(&path), &Rulebook::default(), 7).unwrap();
+    for _ in 0..50 {
+        m.step(&[]);
+    }
+    assert!(m.s2().unwrap().mission.is_none() && !m.defeated(1));
+}
+
 /// All missions and training worlds of the first game begin and run.
 #[test]
 fn missions_of_the_first_game() {

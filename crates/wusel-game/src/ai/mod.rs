@@ -1,11 +1,12 @@
 //! Computer players. Everything lives in `Game::ai` (serialized, part of
 //! the state hash); the AI runs inside the deterministic tick on every
-//! peer, draws only from the game RNG and acts through ordinary player
+//! peer, draws its random numbers from the state of the match and acts through ordinary player
 //! `Command`s (queued and applied at the start of the next tick, like
 //! network commands, so all validation applies).
 //!
 //! * `mod.rs`: player AIs, script variables, difficulty, tick entry, the AI
 //!   resource map, the per-player census.
+//! * `desk.rs`: how all of them think at the same time.
 //! * `eco.rs`: economic AI: schedule, managers, planner, sites.
 //! * `dark.rs`: the economy of the Dark Tribe.
 //! * `steer.rs`: orders to a computer player from outside.
@@ -14,7 +15,9 @@
 //! * `tribe.rs`: the Dark Tribe of campaign maps, in place of both.
 
 pub mod dark;
+mod desk;
 pub mod eco;
+mod growth;
 mod land;
 pub mod mil;
 mod needs;
@@ -23,11 +26,11 @@ mod skill;
 pub mod steer;
 pub mod tribe;
 
-use crate::entity::{Id, Kind, PileRole};
+use crate::entity::{Entity, Id, Kind, PileRole, Settler};
 use crate::game::{Command, Game};
 use crate::grid::Pos;
 use crate::ids::good;
-use crate::military::bt;
+use crate::military::{Unit, bt};
 use serde::{Deserialize, Serialize};
 
 /// Square size in cells (conventions).
@@ -361,12 +364,12 @@ impl Game {
             if self.dark_playable(player) {
                 dark::patience(&mut pa);
                 pa.dark = Some(dark::DarkAi::new(self, player));
-                pa.mil = Some(mil::MilAi::new(self, player));
+                pa.mil = Some(self.ai_at_desk(|g| mil::MilAi::new(g, player)));
             } else if self.tribe_of(player) == crate::military::DARK_TRIBE {
                 pa.tribe = Some(tribe::TribeAi::new(self, &pa));
             } else {
-                pa.eco = Some(eco::EcoAi::new(self, player, &pa));
-                pa.mil = Some(mil::MilAi::new(self, player));
+                pa.eco = Some(self.ai_at_desk(|g| eco::EcoAi::new(g, player, &pa)));
+                pa.mil = Some(self.ai_at_desk(|g| mil::MilAi::new(g, player)));
             }
             self.ai.players[i] = pa;
             for p in 1..=n as u8 {
@@ -445,7 +448,7 @@ impl Game {
         }
         let mut pa = std::mem::take(&mut self.ai.players[i]);
         if let Some(mut m) = pa.mil.take() {
-            m.attack_now(self, player, &pa, target, n);
+            self.ai_at_desk(|g| m.attack_now(g, player, &pa, target, n));
             pa.mil = Some(m);
         }
         if let Some(t) = &mut pa.tribe {
@@ -465,7 +468,7 @@ impl Game {
         let i = usize::from(player) - 1;
         if let Some(mut m) = self.ai.players.get_mut(i).and_then(|p| p.mil.take()) {
             if m.attack.state != 0 {
-                m.all_home(self, player);
+                self.ai_at_desk(|g| m.all_home(g, player));
             }
             self.ai.players[i].mil = Some(m);
         }
@@ -505,21 +508,22 @@ impl Game {
                 self.ai_evaluate(p);
             }
         }
+        let (mut thinkers, mut tribes) = (Vec::new(), Vec::new());
         for i in 0..self.ai.players.len() {
-            if self.ai.players[i].level == 0 {
-                continue;
-            }
             let player = i as u8 + 1;
-            if self.defeated(player)
-                || self
-                    .script
-                    .ai_off
-                    .get(player as usize)
-                    .copied()
-                    .unwrap_or(false)
-            {
+            let off = self.script.ai_off.get(usize::from(player)).copied().unwrap_or(false);
+            if self.ai.players[i].level == 0 || off || self.defeated(player) {
                 continue;
             }
+            let notes = &self.ai.players[i];
+            // (a game saved before the Dark Tribe had a leader of its own has none)
+            let led = notes.tribe.is_some() || notes.dark.is_none() && self.tribe_of(player) == crate::military::DARK_TRIBE;
+            if led { tribes.push(player) } else { thinkers.push((player, std::mem::take(&mut self.ai.players[i]))) }
+        }
+        self.ai_think(thinkers);
+        // the Dark Tribe of campaign maps, of which there is one, does things itself
+        for player in tribes {
+            let i = usize::from(player) - 1;
             if self.tick % 64 == i as u32 % 64 && self.ai.players[i].blind() {
                 self.ai_look_around(player);
             }
@@ -527,31 +531,12 @@ impl Game {
             if pa.census.dirty || (self.tick + 2 * i as u32) % 16 == 0 {
                 self.ai_census(player, &mut pa.census);
             }
-            if pa.tribe.is_none() && pa.dark.is_none() && self.tribe_of(player) == crate::military::DARK_TRIBE {
-                // (a game saved before the Dark Tribe had a leader of its own)
+            let mut t = pa.tribe.take().unwrap_or_else(|| {
                 pa.mil = None;
-                pa.tribe = Some(tribe::TribeAi::new(self, &pa));
-            }
-            if let Some(mut t) = pa.tribe.take() {
-                t.execute(self, player, &mut pa);
-                pa.tribe = Some(t);
-            }
-            if let Some(mut m) = pa.mil.take() {
-                m.execute(self, player, &mut pa);
-                pa.mil = Some(m);
-            }
-            if let Some(mut e) = pa.eco.take() {
-                if pa.flags & 1 == 0 {
-                    e.execute(self, player, &mut pa);
-                }
-                pa.eco = Some(e);
-            }
-            if let Some(mut d) = pa.dark.take() {
-                if pa.flags & 1 == 0 {
-                    d.execute(self, player, &pa);
-                }
-                pa.dark = Some(d);
-            }
+                tribe::TribeAi::new(self, &pa)
+            });
+            t.execute(self, player, &mut pa);
+            pa.tribe = Some(t);
             self.ai.players[i] = pa;
         }
     }
@@ -575,20 +560,24 @@ impl Game {
         None
     }
 
+    /// The units of a player in the order of their numbers. (With hundreds of players nobody may go
+    /// through everybody's for each of them.)
+    pub(crate) fn units_of(&self, player: u8) -> impl Iterator<Item = (&Entity, &Unit, &Settler)> {
+        self.entities.of(player).filter(|e| e.alive).filter_map(|e| {
+            let Kind::Settler(s) = &e.kind else { return None };
+            let u = self.mil.units.get(&e.id).filter(|u| u.uid == e.uid)?;
+            Some((e, u, s))
+        })
+    }
+
     /// Player evaluation.
     pub(crate) fn ai_evaluate(&mut self, p: u8) {
         use crate::military::{level, warrior_type, wt};
         let mut ev = Eval::default();
-        for (&id, u) in &self.mil.units {
-            let Some(e) = self.entities.get(id).filter(|e| e.alive && e.owner == p) else {
-                continue;
-            };
-            if u.uid != e.uid || u.recruit.is_some() {
+        for (_, u, s) in self.units_of(p) {
+            if u.recruit.is_some() {
                 continue;
             }
-            let Some(s) = self.entities.settler(id) else {
-                continue;
-            };
             let l = level(s.stype) as i32;
             ev.units += 1;
             match warrior_type(s.stype) {

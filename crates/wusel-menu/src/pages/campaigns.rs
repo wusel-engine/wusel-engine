@@ -9,9 +9,10 @@ use crate::{
     words::plain,
     world::*,
 };
-use wusel_catalog::{Campaign, campaigns::Difficulty};
+use wusel_catalog::{Campaign, Progress, campaigns::{Difficulty, Kind}};
 use wusel_input::action::Action;
 use wusel_ui::{
+    draw::Pic,
     node::{Id, Sign},
     page::*,
     ui::{Event, Place, Ui, What},
@@ -25,12 +26,112 @@ pub struct Open {
     pub difficulty: Option<Difficulty>,
 }
 
+/// Which emblem stands for a campaign: that of its people, or what it is about.
+pub(crate) fn emblem(c: &Campaign) -> &'static str {
+    const PEOPLES: [&str; 12] =
+        ["roman", "viking", "maya", "trojan", "dark", "egyptian", "asian", "amazon", "barbarians", "empire", "atlanteans", "frisians"];
+    if c.kind == Kind::Tutorial {
+        return "lessons";
+    }
+    // (the enemy gives this one its name, one plays several peoples)
+    if c.id == "s4:dark" {
+        return "dark";
+    }
+    if c.kind == Kind::Single && c.missions.len() == 1 {
+        return "star";
+    }
+    if let Some(p) = PEOPLES.into_iter().find(|p| c.tribe.as_deref() == Some(p)) {
+        return p;
+    }
+    match () {
+        _ if c.missions.iter().any(|m| m.place.is_some()) => "world",
+        _ if c.id.contains("conflict") => "swords",
+        _ if c.kind != Kind::Main => "house",
+        _ => "banner",
+    }
+}
+
+/// Of all of them: how many missions are won, and how many there are.
+fn count<'a>(progress: &Progress, all: impl IntoIterator<Item = &'a Campaign>) -> (usize, usize) {
+    let of = |c: &Campaign| (c.missions.iter().filter(|m| progress.win(&c.id, &m.id).is_some()).count(), c.missions.len());
+    all.into_iter().map(of).fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1))
+}
+
+/// The campaigns that belong together: those of the game itself, of one add-on, or its lessons.
+struct Pack<'a> {
+    name: String,
+    lessons: bool,
+    all: Vec<&'a Campaign>,
+}
+
 impl Menu {
+    /// What the campaigns of the game whose list is shown belong to, the lessons first. Nothing if all
+    /// of them stand in one list: those of several games, a game with nothing to it, and where every
+    /// add-on has an entry of its own on the first page.
+    fn packs_shown(&self) -> Vec<Pack<'_>> {
+        let game = self.game_of(&self.at.campaigns);
+        if game.is_empty() || self.at.pack.is_some() || !self.tidy() {
+            return Vec::new();
+        }
+        let mut packs: Vec<Pack> = Vec::new();
+        for c in self.world.campaigns.iter().filter(|c| c.source == game) {
+            let lessons = c.kind == Kind::Tutorial;
+            let name = match &c.pack {
+                _ if lessons => self.cat(&c.title),
+                Some(p) => self.cat(p),
+                None => self.t(&format!("game-{game}")),
+            };
+            match packs.iter_mut().find(|p| p.name == name) {
+                Some(p) => p.all.push(c),
+                None => packs.push(Pack { name, lessons, all: vec![c] }),
+            }
+        }
+        // (the game itself, then what was added to it, in the order of the catalogue)
+        packs.sort_by_key(|p| !p.lessons);
+        if packs.len() > 1 { packs } else { Vec::new() }
+    }
+
+    /// Which of them is open: the one chosen here, else the one played last, else the game itself.
+    fn pack_open(&self, packs: &[Pack]) -> usize {
+        let chosen = self.at.shelf.as_ref().and_then(|s| packs.iter().position(|p| p.name == *s));
+        let last = self.world.progress.last.as_ref();
+        let played = || packs.iter().position(|p| !p.lessons && p.all.iter().any(|c| Some(&c.id) == last));
+        chosen.or_else(played).or_else(|| packs.iter().position(|p| !p.lessons)).unwrap_or(0)
+    }
+
+    fn packs_pick(&self, packs: &[Pack], tabs: bool) -> Pick {
+        let note = |p: &Pack| -> std::rc::Rc<str> {
+            if !p.all.iter().any(|c| c.ready()) {
+                return self.t("files-missing").into();
+            }
+            let (done, all) = count(&self.world.progress, p.all.iter().copied());
+            let (n, done, all) = (p.all.len().to_string(), done.to_string(), all.to_string());
+            match p.all.len() {
+                1 => self.tw("missions-done", &[("done", &done), ("all", &all)]),
+                _ => self.tw("pack-done", &[("campaigns", &n), ("done", &done), ("all", &all)]),
+            }
+            .into()
+        };
+        let names = packs.iter().map(|p| p.name.clone()).collect();
+        let label = if tabs { "" } else { "add-on" };
+        Pick { tabs, notes: packs.iter().map(note).collect(), ..self.pick("packs", label, names, self.pack_open(packs)) }
+    }
+
+    /// The painting of the game itself, if it has one, else our emblem.
+    fn painting(&self, c: &Campaign) -> Option<Pic> {
+        self.pic(if c.source == "s4" && c.installed { Picture::Painting(c.id.clone(), emblem(c)) } else { Picture::Emblem(emblem(c)) })
+    }
+
     fn campaign_title(&self, c: &Campaign) -> String {
         let pack = c.pack.as_ref().map_or(String::new(), |p| self.cat(p));
         let title = self.cat(&c.title);
-        // some titles name their pack already
-        if title.contains(&pack) { title } else { format!("{pack}: {title}") }
+        // some titles name their pack already, or the page does
+        if title.contains(&pack) || self.at.pack.as_ref() == Some(&pack) { title } else { format!("{pack}: {title}") }
+    }
+
+    /// Its name in the list, where what it belongs to may stand beside it already.
+    fn campaign_listed(&self, c: &Campaign) -> String {
+        if self.packs_shown().is_empty() { self.campaign_title(c) } else { self.cat(&c.title) }
     }
 
     fn campaign_missing(&self, c: &Campaign) -> String {
@@ -55,19 +156,31 @@ impl Menu {
     fn campaign_items(&self) -> Items {
         let l = &self.at.campaigns;
         self.kept("campaign-list", l, || {
-            let shown = || self.world.campaigns.iter().filter(|c| l.game.is_empty() || c.source == l.game);
-            // those of games that are not here come last
-            shown().filter(|c| c.ready()).chain(shown().filter(|c| !c.ready())).map(|c| self.campaign_item(c)).collect()
+            let game = self.game_of(l);
+            // (in the menu of one game its lessons have their own button, or are the first of all)
+            let own = |c: &Campaign| self.world.only.is_some_and(|g| tag(g) == c.source);
+            let lesson = |c: &Campaign| own(c) && c.kind == Kind::Tutorial;
+            let apart = |c: &Campaign| lesson(c) && !self.tidy();
+            let shown = |c: &&Campaign| (game.is_empty() || c.source == game) && !apart(c);
+            let mut packs = self.packs_shown();
+            let mut all: Vec<&Campaign> = match (self.world.only, &self.at.pack) {
+                _ if !packs.is_empty() => packs.swap_remove(self.pack_open(&packs)).all,
+                (Some(g), Some(pack)) => self.in_pack(g, pack).collect(),
+                _ => self.world.campaigns.iter().filter(shown).collect(),
+            };
+            // guests come after the game's own, and last those of games that are not here
+            all.sort_by_key(|c| (!c.ready(), !own(c), !lesson(c)));
+            all.into_iter().map(|c| self.campaign_item(c)).collect()
         })
     }
 
     fn campaign_item(&self, c: &Campaign) -> Item {
-        let all = c.missions.len();
-        let done = c.missions.iter().filter(|m| self.world.progress.win(&c.id, &m.id).is_some()).count();
+        let (done, all) = count(&self.world.progress, [c]);
         let item = Item {
-            badge: badge(&c.source).into(),
-            pic: self.pic(Picture::Campaign(c.id.clone())),
-            ..Item::new(self.id(&format!("campaign:{}", c.id)), &self.campaign_title(c))
+            // (whose they are has to be said only where there are several games)
+            badge: if self.world.alone().is_some() { "" } else { badge(&c.source) }.into(),
+            pic: self.painting(c),
+            ..Item::new(self.id(&format!("campaign:{}", c.id)), &self.campaign_listed(c))
         };
         if !c.ready() {
             let note = self.t("files-missing");
@@ -77,6 +190,7 @@ impl Menu {
         Item {
             note: note.into(),
             progress: Some(done as f32 / all.max(1) as f32),
+            steps: Some((done as u16, all as u16)),
             sign: (done == all && all > 0).then_some(Sign::Check),
             ..item
         }
@@ -86,24 +200,39 @@ impl Menu {
         let l = &self.at.campaigns;
         let items = self.campaign_items();
         let (game, _) = self.game_tabs(&l.game, |t| self.world.campaigns.iter().any(|c| c.source == t));
-        let mut p = Page::new("campaigns", "campaigns", &self.t("campaigns"));
+        let pack = self.at.pack.as_ref().filter(|_| self.world.only.is_some());
+        let mut p = Page::new("campaigns", "campaigns", pack.filter(|p| !p.is_empty()).unwrap_or(&self.t("campaigns")));
         if self.world.campaigns.is_empty() {
             return p.with("story", self.empty("campaigns-none", "campaigns-none-text"));
         }
         let seen = self.seen_row(&items, l).and_then(|n| self.campaign_named(&n));
-        p = p.with("game", Body::Pick(game)).with("main", Body::Items(items));
+        if pack.is_none() {
+            let packs = self.packs_shown();
+            let tabs = self.world.alone().is_some();
+            // (the way from tab to tab is that between the games where there are some)
+            if !tabs || packs.is_empty() {
+                p = p.with("game", Body::Pick(game));
+            }
+            if !packs.is_empty() {
+                p = p.with("packs", Body::Pick(self.packs_pick(&packs, tabs)));
+            }
+        }
+        p = p.with("main", Body::Items(items));
         if let Some(c) = seen {
             let mut text = c.story.as_ref().map_or(String::new(), |s| plain(&self.cat(s)));
             if !c.ready() {
                 let missing = plain(&self.campaign_missing(c));
                 text = format!("*{missing}*\n\n{}\n\n{text}", plain(&self.t("files-how")));
             }
-            let pic = self.pic(Picture::Campaign(c.id.clone()));
-            p = p.with("story", Body::Story { title: self.campaign_title(c).into(), text: text.trim().into(), pic });
+            let pic = self.painting(c);
+            p = p.with("story", Body::Story { title: self.campaign_listed(c).into(), text: text.trim().into(), pic });
         }
-        // where somebody goes on: the campaign played last
+        // where somebody goes on: the one chosen before, else the campaign played last
         let last = self.world.progress.last.as_ref().map(|c| format!("campaign:{c}"));
+        let last = Some(l.chosen.clone()).filter(|c| self.campaign_named(c).is_some()).or(last);
+        let more = [("keep-progress", Sign::Save), ("take-progress", Sign::Down)].map(|(n, sign)| self.small(n, n, Some(sign)));
         p.with("preset", Body::Pick(Pick { key: Some(Action::Extra), ..self.campaign_preset() }))
+            .with("more", Body::Items(Items::new("campaigns-more", more.into())))
             .with("help", Body::Explain(2))
             .first(last.map_or(Id::NONE, |l| self.id(&l)))
             .hint(Action::Confirm, &self.t("hint-choose"))
@@ -130,8 +259,42 @@ impl Menu {
         self.open(ui, "campaign");
     }
 
+    /// Which missions can be played. With the debug view all of them: whoever looks for a mistake
+    /// need not win their way to it, and nothing of that is kept.
+    fn open_missions(&self, c: &Campaign) -> Vec<bool> {
+        let mut open = self.world.progress.open_missions(c);
+        if self.switched("debug_view") == Some(true) {
+            open.fill(true);
+        }
+        open
+    }
+
+    fn is_open(&self, c: &Campaign, mission: &str) -> bool {
+        c.missions.iter().zip(self.open_missions(c)).any(|(m, open)| open && m.id == mission)
+    }
+
+    /// A mission nobody has won their way to: to play it all the same has to be said.
+    fn ask_open(&mut self, ui: &mut Ui, mission: &str) {
+        let Some(c) = self.campaign_open() else { return };
+        let Some(m) = c.mission(mission) else { return };
+        let text = format!("{}\n\n{}", self.t("mission-closed"), self.t("open-anyway-text"));
+        let q = crate::menu::Question { title: self.cat(&m.title), text, ..self.question("", "", &["back", "open-all", "open-anyway"]) };
+        let then = Then::OpenAnyway(c.id.clone(), mission.into());
+        self.over(ui, None, Place::Center, Over::Ask(q, then));
+    }
+
+    pub(crate) fn open_anyway(&mut self, ui: &mut Ui, campaign: &str, mission: &str, all: bool) {
+        let Some(c) = self.world.campaigns.iter().find(|c| c.id == campaign) else { return };
+        let closed = c.missions.iter().zip(self.world.progress.open_missions(c)).filter(|(_, open)| !open);
+        let missions: Vec<String> = closed.map(|(m, _)| m.id.clone()).filter(|m| all || m == mission).collect();
+        self.world.progress.open_anyway(campaign, missions.iter().cloned());
+        self.at.campaign.list.chosen = format!("mission:{mission}");
+        self.out(Out::OpenAnyway { campaign: campaign.into(), missions });
+        self.refresh(ui);
+    }
+
     fn mission_items(&self, c: &Campaign) -> Items {
-        let open = self.world.progress.open_missions(c);
+        let open = self.open_missions(c);
         let make = |(n, m): (usize, &wusel_catalog::Mission)| {
             let win = self.world.progress.win(&c.id, &m.id);
             let mut note = m.tribe.as_ref().map_or(String::new(), |t| self.t(&format!("people-{t}")));
@@ -147,11 +310,13 @@ impl Menu {
                 note: note.into(),
                 pic: self.pic(Picture::Mission(c.id.clone(), m.id.clone())),
                 sign: win.is_some().then_some(Sign::Check),
+                steps: Some((u16::from(win.is_some()), 1)),
                 place: m.place.map(|(x, y)| (x as f32 / 640.0, y as f32 / 480.0)),
                 ..Item::new(self.id(&format!("mission:{}", m.id)), &self.cat(&m.title))
             };
             match (open[n], missing) {
-                (false, _) => Item { locked: true, help: self.t("mission-closed").into(), ..Menu::lock(item) },
+                // (a press asks whether to play it all the same)
+                (false, _) => Menu::lock(Item { help: self.t("mission-closed").into(), ..item }),
                 (_, true) => Menu::lock(Item { help: self.t("mission-no-file").into(), ..item }),
                 _ => item,
             }
@@ -169,14 +334,17 @@ impl Menu {
         let seen = self.seen_row(&items, l).and_then(|n| mission(&n));
         let chosen = self.chosen_row(&items, l).and_then(|n| mission(&n));
         let first = chosen.map_or(String::new(), |m| format!("mission:{}", m.id));
-        let done = c.missions.iter().filter(|m| self.world.progress.win(&c.id, &m.id).is_some()).count();
-        let note = self.tw("missions-done", &[("done", &done.to_string()), ("all", &c.missions.len().to_string())]);
+        let (done, all) = count(&self.world.progress, [c]);
+        let note = self.tw("missions-done", &[("done", &done.to_string()), ("all", &all.to_string())]);
         let mut p = Page::new("campaign", "campaign", &self.campaign_title(c)).note(&note).with("main", Body::Items(items));
+        let about = c.story.as_ref().map_or(String::new(), |s| plain(&self.cat(s)));
+        p.about = Some(About { text: about.into(), pic: self.painting(c) });
         if let Some(m) = seen {
             let mut text = Vec::new();
-            for (head, t) in [("", &m.story), ("mission-task", &m.task), ("mission-tips", &m.tips)] {
+            // (what to do comes first: of all the words it is what is needed most)
+            for (head, t) in [("mission-task", &m.task), ("mission-story", &m.story), ("mission-tips", &m.tips)] {
                 let Some(t) = t else { continue };
-                if !head.is_empty() {
+                if !text.is_empty() {
                     text.push(format!("*{}*", self.t(head)));
                 }
                 text.push(plain(&self.cat(t)));
@@ -212,6 +380,11 @@ impl Menu {
                 let here = |t: &&str| self.world.campaigns.iter().any(|c| c.source == *t);
                 let tags: Vec<&str> = std::iter::once("").chain(TAGS.into_iter().filter(here)).collect();
                 self.at.campaigns.game = tags.get(*n).copied().unwrap_or("").into();
+                self.at.shelf = None;
+            }
+            (What::Choose(n), "packs") => {
+                let name = self.packs_shown().get(*n).map(|p| p.name.clone());
+                self.at.shelf = name;
             }
             (What::Choose(n), "preset") => {
                 self.world.campaign_preset = *n;
@@ -221,6 +394,11 @@ impl Menu {
                 self.at.campaign.difficulty = self.campaign_open().and_then(|c| c.difficulties.get(*n).copied());
             }
             (What::Press, "play" | "together") => self.play(ui, name == "together"),
+            (What::Press, "keep-progress") => {
+                let (name, text) = (self.t("progress-file"), self.world.progress.to_text());
+                self.out(Out::SaveText { name, text });
+            }
+            (What::Press, "take-progress") => self.out(Out::ChooseFile(None)),
             (What::Press, _) if name.starts_with("campaign:") => {
                 let Some(c) = self.campaign_named(name) else { return };
                 if c.ready() {
@@ -229,13 +407,16 @@ impl Menu {
                     return self.open_campaign(ui, &id);
                 }
                 let text = format!("{}\n\n{}", self.campaign_missing(c), self.t("files-how"));
-                self.no_files(ui, &self.campaign_title(c), text);
+                let from = self.campaign_source(c);
+                self.no_files(ui, &self.campaign_title(c), text, &from);
             }
             (What::Press, _) if name.starts_with("mission:") => {
-                let Some(items) = self.campaign_open().map(|c| self.mission_items(c)) else { return };
-                if items.items.iter().any(|i| i.id == e.id && i.locked) {
-                    return;
+                let mission = &name["mission:".len()..];
+                let Some(c) = self.campaign_open() else { return };
+                if !self.is_open(c, mission) {
+                    return self.ask_open(ui, mission);
                 }
+                let items = self.mission_items(c);
                 if self.choose_row("campaign", &items, name) {
                     self.play(ui, false);
                 }
@@ -244,10 +425,18 @@ impl Menu {
         }
     }
 
-    /// Something needs files that are not there.
-    pub(crate) fn no_files(&mut self, ui: &mut Ui, title: &str, text: String) {
-        let q = crate::menu::Question { title: title.into(), text, ..self.question("", "", &["ok", "files"]) };
-        self.over(ui, None, Place::Center, Over::Ask(q, Then::Open("files")));
+    /// Where its files are to be had: the page of a campaign made by players,
+    /// else its game.
+    fn campaign_source(&self, c: &Campaign) -> String {
+        let from = c.id.strip_prefix("library:").filter(|id| self.world.sources.iter().any(|s| s.id == *id));
+        from.unwrap_or(&c.source).into()
+    }
+
+    /// Something needs files that are not there. `from`: the game (`s2`) or
+    /// source that has them.
+    pub(crate) fn no_files(&mut self, ui: &mut Ui, title: &str, text: String, from: &str) {
+        let q = crate::menu::Question { title: title.into(), text, ..self.question("", "", &["ok", "files-here"]) };
+        self.over(ui, None, Place::Center, Over::Ask(q, Then::Source(from.into())));
     }
 
     fn play(&mut self, ui: &mut Ui, together: bool) {
@@ -257,9 +446,13 @@ impl Menu {
             return;
         };
         let (campaign, mission, difficulty) = (c.id.clone(), m.id.clone(), self.at.campaign.difficulty);
+        if !self.is_open(c, &mission) {
+            return self.ask_open(ui, &mission);
+        }
         if m.path().is_none() {
             let (title, text) = (self.cat(&m.title), format!("{}\n\n{}", self.t("mission-no-file"), self.t("files-how")));
-            return self.no_files(ui, &title, text);
+            let from = self.campaign_source(c);
+            return self.no_files(ui, &title, text, &from);
         }
         // whoever waits in our room comes along
         if together || self.world.host() && self.others() {

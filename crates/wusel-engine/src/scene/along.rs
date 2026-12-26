@@ -24,6 +24,12 @@ impl Scene {
         }
     }
 
+    /// The replay is here again after it was at the screen of another game: the view is set up as if
+    /// somebody chose it just now.
+    pub(crate) fn look_anew(&mut self) {
+        self.shown_view = u8::MAX;
+    }
+
     /// Before a picture. `place`: which of the people at this screen has the view; `below`: so far
     /// down the bar of the replay reaches into it, in its pixels; `dt`: seconds since the last one.
     pub fn look_along(&mut self, place: usize, below: f32, dt: f32) {

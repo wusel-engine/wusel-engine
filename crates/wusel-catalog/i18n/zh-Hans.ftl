@@ -74,6 +74,7 @@ catalog-pack-new-world = 新世界
 catalog-pack-great = 伟大战役
 catalog-mission = 任务 { $number }
 catalog-chapter = 第 { $number } 章
+catalog-without-script = 这个任务带有作者编写的脚本，游戏目前还不能执行：击败所有对手即可获胜，战役中的所有任务都已开放。
 
 ## Difficulty
 

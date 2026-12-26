@@ -256,3 +256,21 @@ fn widelands_in_the_graphics_of_ii() {
     assert_eq!(of(0, vec![(1, Guise::Two(Nation::Romans))]), None, "somebody else was meant");
     assert_eq!(of(1, vec![(1, Guise::Two(Nation::Romans))]), None, "that is not a house of the Empire");
 }
+
+/// Its houses have the numbers of others' houses, but not their pictures.
+#[test]
+fn houses_of_the_dark_tribe() {
+    if files::folder(GameId::S4).is_none() {
+        eprintln!("skipped: no {}", GameId::S4.title());
+        return;
+    }
+    let mut portraits = Portraits::default();
+    let mut house = |tribe: Tribe, name: &str| portraits.get(tribe, &Thing::Building(name.into())).unwrap_or_else(|| panic!("no {name} of {tribe:?}"));
+    assert_eq!(house(DARK_TRIBE, "BUILDING_CASTLE"), house(DARK_TRIBE, "BUILDING_DARKTEMPLE"));
+    for number in [0, 2] {
+        let other = Tribe { game: GameId::S4, number };
+        for name in ["BUILDING_CASTLE", "BUILDING_RESIDENCEMEDIUM"] {
+            assert_ne!(house(DARK_TRIBE, name), house(other, name), "{name} of {number}");
+        }
+    }
+}

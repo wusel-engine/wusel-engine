@@ -89,6 +89,39 @@ fn looking_at_others_is_noted() {
     assert!(alone.cheats().used());
 }
 
+/// Whoever has the debug view is known for it in everything there is of the match; where nobody has
+/// agreed on it, there is nothing to know.
+#[test]
+fn the_debug_view_stays_with_a_name() {
+    let mut m = s2();
+    m.step(&[order(1, Trick::DebugView)]);
+    assert!(!m.cheats().has_debug_view(1) && !m.cheats().used());
+    m.agree_on_cheats(true);
+    m.step(&[order(2, Trick::DebugView)]);
+    assert_eq!([1, 2].map(|p| m.cheats().has_debug_view(p)), [false, true]);
+    assert!(m.cheats().used() && !m.cheats().on(2) && !m.cheats().sees_all(2));
+    let mut b = Match::from_bytes(&m.to_bytes(), &Rulebook::default()).unwrap();
+    assert_eq!(b.state_hash(), m.state_hash());
+    // also when somebody goes on with it alone, or without cheats
+    b.play_alone(true);
+    b.agree_on_cheats(false);
+    assert!(b.cheats().has_debug_view(2) && b.cheats().used());
+}
+
+#[test]
+fn somebody_wins_at_once() {
+    let mut m = s2();
+    m.play_alone(true);
+    m.step(&[order(1, Trick::Win)]);
+    assert!(!m.won(1), "they were not on");
+    m.step(&[order(1, Trick::Switch(true))]);
+    m.step(&[order(1, Trick::Win)]);
+    assert!(m.won(1) && !m.won(2));
+    m.step(&[order(2, Trick::Switch(true))]);
+    m.step(&[order(2, Trick::Win)]);
+    assert!(!m.won(2), "it is decided already");
+}
+
 #[test]
 fn savegames_keep_them() {
     let mut m = s2();
@@ -151,4 +184,19 @@ fn lines_and_victory() {
         m.step(&[]);
     }
     assert!(m.s4().unwrap().mil.winner.is_some(), "nobody has won");
+}
+
+/// Goods and people come at once, and only while the cheats are on.
+#[test]
+fn something_for_nothing() {
+    use wusel_match::ai::Cheat;
+    use wusel_match::chronicle::Number;
+    let mut m = s2();
+    m.play_alone(true);
+    let soldiers = |m: &Match, p: usize| m.samples()[p - 1][Number::Soldiers as usize];
+    let before = [1, 2].map(|p| soldiers(&m, p));
+    m.step(&[order(1, Trick::Gift(Cheat::Soldiers))]);
+    assert_eq!([1, 2].map(|p| soldiers(&m, p)), before, "they were not on");
+    m.step(&[order(1, Trick::Switch(true)), order(1, Trick::Gift(Cheat::Soldiers))]);
+    assert_eq!([1, 2].map(|p| soldiers(&m, p)), [before[0] + 20, before[1]]);
 }

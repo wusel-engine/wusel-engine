@@ -111,6 +111,34 @@ pub fn bar(it: &Item, at: f32, m: &Measures) -> Option<(Rect, Rect)> {
     Some((rail, Rect { y, h, ..rail }))
 }
 
+/// Whether a slider goes from something to a great many times that, as the sizes of maps do. Its
+/// usual values would all lie at its left end, so each doubling takes the same way on it.
+fn doubles(from: f32, to: f32) -> bool {
+    from >= 16.0 && to >= from * 32.0
+}
+
+/// Where on its track the handle of a slider stands, from 0 to 1.
+pub fn share_of(v: f32, from: f32, to: f32) -> f32 {
+    if to <= from {
+        0.0
+    } else if doubles(from, to) {
+        ((v.max(from) / from).ln() / (to / from).ln()).clamp(0.0, 1.0)
+    } else {
+        ((v - from) / (to - from)).clamp(0.0, 1.0)
+    }
+}
+
+/// The value at such a place.
+pub fn value_at(share: f32, from: f32, to: f32) -> f32 {
+    let share = share.clamp(0.0, 1.0);
+    if doubles(from, to) { from * (to / from).powf(share) } else { from + (to - from) * share }
+}
+
+/// From one value to the next. Where each doubling takes the same way the steps grow with it.
+pub fn stride(v: f32, from: f32, to: f32, step: f32) -> f32 {
+    if doubles(from, to) { step * (v / (from * 8.0)).max(1.0).log2().floor().exp2() } else { step }
+}
+
 /// What of an item is under a point.
 pub fn under(it: &Item, th: &Theme, m: &Measures, x: f32, y: f32) -> Part {
     match &it.node.kind {
@@ -140,4 +168,23 @@ pub fn under(it: &Item, th: &Theme, m: &Measures, x: f32, y: f32) -> Part {
 /// The sign for a person's device or place.
 pub fn sign_name(s: Sign) -> &'static str {
     crate::node::SIGNS.iter().find(|n| n.0 == s).map_or("", |n| n.1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{share_of, stride, value_at};
+
+    #[test]
+    fn places_on_a_slider() {
+        // percents, as ever
+        assert_eq!((share_of(25.0, 0.0, 100.0), value_at(0.25, 0.0, 100.0), stride(90.0, 0.0, 100.0, 5.0)), (0.25, 25.0, 5.0));
+        // sides of maps: each doubling is as wide as the others
+        let of = |v| share_of(v, 128.0, 4096.0);
+        assert_eq!((of(128.0), of(4096.0), of(64.0)), (0.0, 1.0, 0.0));
+        assert!((of(256.0) - 0.2).abs() < 1e-4 && (of(1024.0) - 0.6).abs() < 1e-4);
+        for v in [128.0, 512.0, 1024.0, 3072.0] {
+            assert!((value_at(of(v), 128.0, 4096.0) - v).abs() < 0.5, "{v}");
+        }
+        assert_eq!([512.0, 1024.0, 2048.0, 4096.0].map(|v| stride(v, 128.0, 4096.0, 16.0)), [16.0, 16.0, 32.0, 64.0]);
+    }
 }

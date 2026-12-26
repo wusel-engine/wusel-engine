@@ -5,6 +5,7 @@
 
 use crate::common;
 use common::*;
+use wusel_drawings::pointers::Sign;
 use wusel_input::controls::Controls;
 use wusel_input::device::{MouseButton, PadButton, TouchPhase};
 use wusel_input::key::Key;
@@ -149,6 +150,34 @@ fn by_mouse() {
         assert_eq!(desk.orders.len(), orders);
         assert!(desk.outs.iter().any(|o| matches!(o, wusel_play_s3::Out::Sound { .. })));
     }
+}
+
+/// What a pointer says that shows what a click does.
+#[test]
+fn what_the_pointer_says() {
+    let Some(mut desk) = desk(&[Some(0)], Options::recommended(), (1280, 900)) else { return };
+    let grass = desk.at_point(0, target(&desk));
+    let says = |desk: &mut Desk, at: (f32, f32)| {
+        desk.mouse(at);
+        desk.frame();
+        let all = desk.table.pointers(&desk.state);
+        assert_eq!((all.len(), all[0].1), (1, at));
+        all[0].0
+    };
+    assert_eq!(says(&mut desk, grass), Sign::Arrow);
+    let house = desk.at_control(0, |a| *a == Act::Mode(Aim::Build(LUMBERJACK)));
+    desk.click(house);
+    assert_eq!(says(&mut desk, grass), Sign::Build);
+    assert_eq!(says(&mut desk, house), Sign::Arrow, "over a page");
+    desk.click_with(MouseButton::Right, grass);
+    let (from, to) = corners(&desk);
+    desk.drag(from, to);
+    desk.wait(0.1);
+    assert_eq!(says(&mut desk, grass), Sign::Attack);
+    desk.button(MouseButton::Right, true);
+    (1..10).for_each(|i| desk.mouse((grass.0 + 10.0 * i as f32, grass.1)));
+    assert_eq!(desk.table.pointers(&desk.state)[0].0, Sign::Scroll);
+    desk.button(MouseButton::Right, false);
 }
 
 /// A key that somebody has given to a building, and the working areas of all of them.
@@ -401,6 +430,9 @@ fn a_specialist_works() {
     desk.table.ask(&state, 0, wusel_ui_s3::game::Action::SelectKind { kind, reach: all });
     desk.wait(0.1);
     assert_eq!(desk.table.place(0).me.selection.movables(), [who]);
+    desk.mouse(desk.at_point(0, target(&desk)));
+    desk.frame();
+    assert_eq!(desk.table.pointers(&desk.state)[0].0, Sign::Dig);
     let task = Act::Game(wusel_ui_s3::game::Action::Do(wusel_ui_s3::game::Task::TakeLand));
     desk.click(desk.at_control(0, |a| *a == task));
     assert!(desk.orders.contains(&(0, Command::Work { movables: vec![who], at: None })), "{:?}", desk.orders);

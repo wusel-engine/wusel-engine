@@ -26,6 +26,7 @@ use anyhow::Context as _;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use wusel_drawings::pointers::Sign;
 use wusel_formats_s3::contents::{Building, People as Shown};
 use wusel_gpu::ahead::Patience;
 use wusel_gpu::{Gpu, Other, WorldView};
@@ -34,6 +35,7 @@ use wusel_input::device::{KEYBOARD, MOUSE};
 use wusel_input::devices::Devices;
 use wusel_input::feel::{self, Rect};
 use wusel_input::input::{self, Input};
+use wusel_input::lookup::Asked;
 use wusel_input::seat::{KeyboardMouse, SeatEvent};
 use wusel_looks::equals::Tribe;
 use wusel_looks::s4_for_s3::{S4Look, Source, Ways, table::tribe_for};
@@ -48,11 +50,12 @@ use wusel_s3::state::State;
 use wusel_sound::ear;
 use wusel_sound::s3::Event as SoundEvent;
 use wusel_ui_s3::art::Art;
-use wusel_ui_s3::game::{Action, Click, Go as How, Hearers, Setting, Spot, Words};
+use wusel_ui_s3::game::{Action, Click, Game as _, Go as How, Hearers, Setting, Spot, Words};
 use wusel_ui_s3::gpu::Renderer;
 use wusel_ui_s3::look::{Fonts, Size};
 use wusel_ui_s3::pages::{Mode as Aim, Page};
 use wusel_ui_s3::paint::Painter;
+use wusel_ui_s3::told;
 use wusel_view_s3::grid::Visible;
 use wusel_view_s3::look::Look;
 use wusel_view_s3::s3look::S3Look;
@@ -506,7 +509,7 @@ impl Table {
         let one = |p: &Place| WorldView {
             area: [p.area.x, p.area.y, p.area.w, p.area.h],
             camera: p.me.eye.camera(),
-            player: p.me.seat.player,
+            player: self.shared.viewers[p.me.viewer].player,
         };
         self.places.iter().map(one).collect()
     }
@@ -620,6 +623,11 @@ impl Table {
     /// A small sign at the top that stays until it is taken away; `true`: a warning.
     pub fn sign(&mut self, text: Option<(String, bool)>) {
         self.sign = text;
+    }
+
+    /// The speed stands beside the clock or at the small map, not in the sign.
+    pub fn tells_speed(&self) -> bool {
+        crate::overlay::has_clock(&self.shared) || !self.shared.client.numbers.is_empty()
     }
 
     /// Without the world: the match goes on, and only the interface is drawn.
@@ -902,6 +910,25 @@ impl Table {
         }
     }
 
+    /// What the screen of a seat shows, in words.
+    fn asked(&self, state: &State, i: usize) -> Asked {
+        let place = &self.places[i];
+        let game = place.me.answers(&self.shared, state);
+        let area = [place.area.x, place.area.y, place.area.w, place.area.h];
+        let (open, seen) = told::told(&place.ui, &game);
+        let player = place.me.player(state);
+        let mut asked = Asked { player: player.map(|p| p + 1), area, open, ..Asked::default() };
+        for t in seen {
+            asked.see([t.at.x, t.at.y, t.at.w, t.at.h].map(|v| v as f32), place.ui.scale() as f32, &t.name, "");
+        }
+        let house = place.me.selection.building().and_then(|id| state.buildings.get(id));
+        asked.house = house.map(|b| b.kind.name().to_owned());
+        let goal = game.goal();
+        asked.goal = (!goal.is_empty()).then(|| (String::new(), goal.join("\n"))).into_iter().collect();
+        asked.log = self.shared.letters(player).log().map(|(time, words)| (Some(time), told::text(&place.ui, &words))).collect();
+        asked
+    }
+
     fn act(&mut self, state: &State, i: usize, action: Action) {
         if action.is_command() {
             return self.order(state, i, action);
@@ -987,10 +1014,21 @@ impl Table {
             Action::Quit => self.out.push(Out::Leave),
             Action::SwitchLook => self.out.push(Out::SwitchLook),
             Action::AllSettings => self.out.push(Out::Settings),
+            Action::Report => {
+                let area = [place.area.x, place.area.y, place.area.w, place.area.h];
+                self.out.push(Out::Report { player: me, area });
+            }
             Action::Chains(house) => {
                 let house = house.and_then(|id| state.buildings.get(orders::building_id(id)));
                 let area = [place.area.x, place.area.y, place.area.w, place.area.h];
-                self.out.push(Out::Chains { player: me.unwrap_or(0), house: house.map(|b| b.kind.name().to_owned()), area });
+                // (the page of a building lies in the lower part of the panel)
+                let (wide, high) = (place.ui.panel_width() as f32, place.area.h as f32);
+                let beside = [place.area.x as f32, place.area.y as f32 + high * 0.25, wide, high * 0.75];
+                self.out.push(Out::Chains { player: me.unwrap_or(0), house: house.map(|b| b.kind.name().to_owned()), area, beside });
+            }
+            Action::Help => {
+                let asked = self.asked(state, i);
+                self.out.push(Out::Help(asked.into()));
             }
             Action::KeepWatching => self.out.push(Out::KeepWatching),
             Action::TogglePause => self.out.push(Out::Pause(!self.shared.mode.paused)),
@@ -1277,7 +1315,8 @@ impl Table {
             waiting = later;
         }
         let parts = self.places.iter().map(|p| [p.area.x, p.area.y, p.area.w, p.area.h]);
-        self.sharpen.put(gpu, target, first, parts);
+        let zoom = self.places.iter().map(|p| p.me.eye.zoom).fold(1.0, f32::max);
+        self.sharpen.put(gpu, target, first, parts, zoom);
     }
 
     /// Makes sure that the view of a seat holds the seat's own picture.
@@ -1376,7 +1415,9 @@ impl Table {
 
     fn interface(&mut self, gpu: &Gpu, state: &State, i: usize) {
         let a = around!(self, state);
-        self.places[i].ui.show_pointer = !self.places[i].touch && !self.places[i].waiting;
+        let place = &mut self.places[i];
+        let hidden = a.shared.options.hide_dragging && place.drags_map().is_some();
+        place.ui.show_pointer = !place.touch && !place.waiting && !hidden;
         let known = std::mem::take(&mut self.places[i].signs);
         self.places[i].signs = signs::look(&self.places[i], a, known);
         let place = &self.places[i];
@@ -1396,11 +1437,25 @@ impl Table {
         draws.extend(above.out);
         let (origin, scale) = ((place.area.x, place.area.y), place.ui.scale());
         self.renderer.add(&gpu.device, &gpu.queue, &draws, origin, scale);
+        self.renderer.add(&gpu.device, &gpu.queue, &place.ui.paint_pointer(), origin, 1);
     }
 
     /// The table paints the pointers itself; the system's own is hidden.
     pub fn hides_pointer(&self) -> bool {
         true
+    }
+
+    /// Where the pointers of the people are in the window and what they say, for somebody who paints them
+    /// (`pointer_size` of the interface is 0 then).
+    pub fn pointers(&self, state: &State) -> Vec<(Sign, (f32, f32))> {
+        let a = around!(self, state);
+        self.places.iter().filter(|p| p.ui.has_pointer()).map(|p| (p.sign(a), p.drags_map().unwrap_or(p.pointer))).collect()
+    }
+
+    /// Where the hand with the window's mouse began to drag the map, if it does: the pointer
+    /// has to stay there.
+    pub fn holds_pointer(&self) -> Option<(f32, f32)> {
+        self.places.iter().enumerate().find_map(|(i, p)| p.drags_map().filter(|_| self.input.has_mouse(i)))
     }
 
     /// Sprites in the last pictures of all views, and pictures on the graphics
@@ -1429,6 +1484,12 @@ impl Table {
     pub fn ask(&mut self, state: &State, seat: usize, action: Action) {
         self.places[seat].todo.push(action);
         self.settle(state, seat);
+    }
+
+    /// The small map of a seat over the land, or its next size.
+    pub fn enlarge_map(&mut self, state: &State, seat: usize) {
+        let place = &mut self.places[seat];
+        place.ui.enlarge_map(&place.me.answers(&self.shared, state));
     }
 
     /// Begins to place a building. `false`: the seat's player cannot.

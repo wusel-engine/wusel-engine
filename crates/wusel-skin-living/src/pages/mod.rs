@@ -69,7 +69,9 @@ fn tidy(mut n: Node, held: bool) -> Node {
     (frame.w, frame.h, frame.holds) = (n.w, n.h, true);
     (frame.least_w, frame.least_h, frame.most_w, frame.most_h) = (n.least_w, n.least_h, n.most_w, n.most_h);
     (frame.own, frame.anchor, frame.spare, frame.off) = (n.own, n.anchor, n.spare, n.off);
-    (n.least_w, n.least_h, n.most_w, n.most_h) = (0.0, 0.0, 0.0, 0.0);
+    // (a field for several lines says so by its height)
+    let lines = if matches!(n.kind, Kind::Field { .. }) && n.least_h >= MANY_LINES { n.least_h } else { 0.0 };
+    (n.least_w, n.least_h, n.most_w, n.most_h) = (0.0, lines, 0.0, 0.0);
     (n.w, n.h, n.own, n.spare) = (if frame.w == Len::Fit { Len::Fit } else { Len::Fill(1.0) }, Len::Fit, None, false);
     frame.kids = vec![n];
     frame
@@ -315,7 +317,10 @@ fn asleep() -> Node {
 
 /// A line of the options, on the same trail.
 fn entry(e: &Entry) -> Node {
-    let mut n = wusel_ui::skin::entry(e);
+    on_trail(wusel_ui::skin::entry(e))
+}
+
+fn on_trail(mut n: Node) -> Node {
     if n.plate == Some(Plate::Row) {
         n.pad.right = -24.0;
     } else {
@@ -326,6 +331,11 @@ fn entry(e: &Entry) -> Node {
 
 fn options(slot: Id, all: &[Entry]) -> Node {
     scroll(slot, column(all.iter().map(entry).collect()).gap(4.0))
+}
+
+/// The same as wide as the page, with what each of them does where there is room.
+fn options_wide(slot: Id, all: &[Entry], room: &Room) -> Node {
+    scroll(slot, column(wusel_ui::skin::entries_in(all, room, room.w * 0.8, on_trail)).gap(4.0))
 }
 
 /// People as a table without lines: what stands in a row belongs together.
@@ -400,5 +410,19 @@ fn rest(hidden: &[&Part]) -> Option<Node> {
         [] => None,
         [one] => Some(behind_button(one.slot, hidden)),
         _ => Some(behind_button("*", hidden)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The frame around a field takes over its size, but the field still knows that it has several lines.
+    #[test]
+    fn a_field_for_several_lines_stays_one() {
+        let framed = |high| tidy(field("", "What happened?", 100).least(200.0, high), false);
+        let n = framed(MANY_LINES + 50.0);
+        assert_eq!((n.least_h, n.kids[0].least_h), (MANY_LINES + 50.0, MANY_LINES + 50.0));
+        assert_eq!(framed(40.0).kids[0].least_h, 0.0);
     }
 }

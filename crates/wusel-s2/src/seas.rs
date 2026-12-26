@@ -12,6 +12,7 @@ use crate::geometry::{Dir, Pt, Size};
 use crate::ground::Use;
 use crate::world::World;
 use serde::{Deserialize, Serialize};
+use wusel_threads::pieces::Pieces;
 use std::collections::VecDeque;
 
 /// Direction in which a ship leaves.
@@ -52,20 +53,22 @@ pub struct HarborPlace {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Seas {
     /// Sea per node, counted from 1, 0 for land.
-    sea: Vec<u16>,
+    sea: Pieces<u16>,
     /// Nodes per sea; the first entry stands for "no sea".
     sizes: Vec<u32>,
     pub harbors: Vec<HarborPlace>,
     /// Harbour place per node (index + 1).
-    pub(crate) harbor: Vec<u16>,
+    pub(crate) harbor: Pieces<u16>,
 }
 
 /// Smaller waters are ponds, no ship goes there.
 const SMALLEST_SEA: u32 = 20;
+/// Behind so many waters ponds get no number any more.
+const MANY_WATERS: usize = if cfg!(test) { 60 } else { 30_000 };
 
 impl Seas {
     pub(crate) fn empty(count: usize) -> Self {
-        Self { sea: vec![0; count], sizes: vec![0], harbors: Vec::new(), harbor: vec![0; count] }
+        Self { sea: Pieces::of(0, count), sizes: vec![0], harbors: Vec::new(), harbor: Pieces::of(0, count) }
     }
 
     /// The harbour place on a node (by index of the node).
@@ -154,8 +157,8 @@ impl World {
         self.seas = Seas::empty(size.count());
         let mut todo = VecDeque::new();
         for start in size.points() {
-            // Every sea has a number of its own; a map of a million nodes has fewer than
-            // 65535 waters of more than a few nodes, the rest stays land to the ships.
+            // Every sea has a number of its own. Where there are very many waters the ponds, which no
+            // ship uses, go without one, so that there are always enough for the seas.
             if self.seas.sea_at(size.index(start)) != 0 || !self.is_sea(start) || self.seas.sizes.len() > 65_000 {
                 continue;
             }
@@ -163,16 +166,24 @@ impl World {
             let mut count = 1;
             self.seas.sea[size.index(start)] = number;
             todo.push_back(start);
+            let mut pond = vec![start];
             while let Some(p) = todo.pop_front() {
                 for n in size.neighbours(p) {
                     if self.seas.sea_at(size.index(n)) == 0 && self.is_sea(n) {
                         self.seas.sea[size.index(n)] = number;
                         count += 1;
                         todo.push_back(n);
+                        if count <= SMALLEST_SEA {
+                            pond.push(n);
+                        }
                     }
                 }
             }
-            self.seas.sizes.push(count);
+            if count <= SMALLEST_SEA && self.seas.sizes.len() > MANY_WATERS {
+                pond.into_iter().for_each(|p| self.seas.sea[size.index(p)] = 0);
+            } else {
+                self.seas.sizes.push(count);
+            }
         }
 
         for &pos in places {
@@ -186,7 +197,7 @@ impl World {
                     seas[dir as usize] = sea;
                 }
             }
-            if seas != [0; 6] && self.seas.harbors.len() < 1000 {
+            if seas != [0; 6] && self.seas.harbors.len() < usize::from(u16::MAX) {
                 self.seas.harbors.push(HarborPlace { pos, seas, routes: Default::default() });
                 self.seas.harbor[size.index(pos)] = self.seas.harbors.len() as u16;
             }

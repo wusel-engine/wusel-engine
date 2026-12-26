@@ -278,12 +278,12 @@ impl Game {
             return false;
         }
         let i = w.idx(p);
-        // the worker's work position must be own connected land; the object
-        // itself may stand on blocked cells or outside the territory
+        // the worker's work position must be own connected land (rivers are land); the
+        // object itself may stand on blocked cells or outside the territory
         let (ox, oy) = s.work_offset();
         let wp = p.offset(ox, oy);
         let in_eco = w.inside(wp) && self.eco_of(wp) == eco;
-        if !in_eco && !matches!(s, Search::Water) {
+        if !in_eco {
             return false;
         }
         match s {
@@ -525,6 +525,18 @@ impl Game {
             self.world.deco_version += 1;
         }
         true
+    }
+
+    /// Somebody leaves his work at `p` for good. A tree that was struck already has no wood any
+    /// more: nobody comes back for it, and it shuts its field for ever. With
+    /// `Tweaks::small_repairs` it stands again as before.
+    pub(crate) fn leave_object(&mut self, p: Pos) {
+        let i = self.world.idx(p);
+        if self.tweaks.small_repairs && is_tree(self.world.deco[i]) && (4..9).contains(&self.world.deco_stage[i]) {
+            self.world.deco_stage[i] = 3;
+            self.world.resource[i] = RES_WOOD | 1;
+            self.world.deco_version += 1;
+        }
     }
 
     /// RESOURCE_GATHERING: take one unit from the object at `p`.

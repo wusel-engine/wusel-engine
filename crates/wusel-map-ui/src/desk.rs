@@ -19,7 +19,7 @@ use crate::{
     words::{Names, Words},
 };
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     path::PathBuf,
     rc::Rc,
     sync::Arc,
@@ -58,6 +58,23 @@ use wusel_ui::{
 /// Draws the land of a map; called again for another game or landscape.
 pub type MakeCanvas = Box<dyn FnMut(&Document) -> Box<dyn Canvas>>;
 
+/// How the mouse drags the map. A finger always pulls the land along.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Drag {
+    /// The land follows the mouse; otherwise the view does.
+    pub pulls: bool,
+    /// No pointer is seen meanwhile.
+    pub hides_pointer: bool,
+}
+
+#[derive(Clone, Copy)]
+struct Grab {
+    last: (f32, f32),
+    /// Where it began.
+    from: (f32, f32),
+    finger: bool,
+}
+
 /// What the program around the editor brings.
 pub struct With {
     /// Wrapped in `wusel_menu::usual::Usual`, as for the menu.
@@ -82,6 +99,8 @@ pub struct With {
     /// What people have changed about their keys.
     pub controls: Controls,
     pub profile: Profile,
+    /// As [`Desk::tools`] was the last time.
+    pub tools: BTreeMap<String, i32>,
     /// No movements, only changes.
     pub calm: bool,
 }
@@ -101,6 +120,7 @@ impl With {
             author: String::new(),
             controls: Controls::default(),
             profile: Profile::new(defaults::Game::S4),
+            tools: BTreeMap::new(),
             calm: false,
         }
     }
@@ -208,7 +228,8 @@ pub struct Desk {
     pub(crate) pointer: (f32, f32),
     /// The pointer has left the window.
     outside: bool,
-    grab: Option<(f32, f32)>,
+    grab: Option<Grab>,
+    drag: Drag,
     pub(crate) doing: Doing,
     /// Where the last stroke ended, for a line from there.
     pub(crate) last: Option<usize>,
@@ -327,7 +348,7 @@ const AUTOSAVE: f64 = 45.0;
 impl Desk {
     /// `file`: where the map comes from, if from the editor's own file.
     pub fn new(doc: Document, file: Option<PathBuf>, with: With) -> Desk {
-        let With { skin, fonts, screen, language, names, format, mut canvas, folder, autosaves, author, controls, profile, calm } = with;
+        let With { skin, fonts, screen, language, names, format, mut canvas, folder, autosaves, author, controls, profile, tools, calm } = with;
         let bindings = controls.bindings(profile, &Actions::new());
         let mut input = Input::new(Devices::simulated(), bindings, screen.touch);
         input.seats.single = true;
@@ -336,8 +357,10 @@ impl Desk {
         ui.language = language.clone();
         (ui.calm, ui.pointers, ui.pad_pointers) = (calm, true, true);
         let made = canvas(&doc);
+        let mut hand = Hand::new(&doc);
+        hand.take_up(&doc, &tools);
         let mut desk = Desk {
-            hand: Hand::new(&doc),
+            hand,
             ed: Editor::new(doc),
             words: Words::new(&language, names),
             ui,
@@ -377,6 +400,7 @@ impl Desk {
             pointer: (screen.w / 2.0, screen.h / 2.0),
             outside: false,
             grab: None,
+            drag: Drag::default(),
             doing: Doing::Nothing,
             last: None,
             hints: Hints::None,
@@ -512,6 +536,11 @@ impl Desk {
         self.input.devices = devices;
     }
 
+    /// The tool in the hand and how all of them are set, for the next map.
+    pub fn tools(&self) -> BTreeMap<String, i32> {
+        self.hand.kept()
+    }
+
     pub fn take_devices(&mut self) -> Devices {
         std::mem::take(&mut self.input.devices)
     }
@@ -572,6 +601,16 @@ impl Desk {
     /// How large the pointer is, times the usual.
     pub fn set_pointer_size(&mut self, size: f32) {
         self.ui.pointer_size = size;
+    }
+
+    pub fn set_drag(&mut self, drag: Drag) {
+        self.drag = drag;
+    }
+
+    /// Where the hand with the mouse began to drag the map, if it does: the pointer has to stay
+    /// there.
+    pub fn holds_pointer(&self) -> Option<(f32, f32)> {
+        self.grab.filter(|g| !g.finger).map(|g| g.from)
     }
 
     /// The editor draws the pointer itself, in the look of the menu.
@@ -688,15 +727,22 @@ impl Desk {
     fn take(&mut self, o: &input::Out) {
         match o {
             input::Out::Pointer { x, y, warp } => {
-                (self.pointer, self.outside) = ((*x, *y), false);
+                self.outside = false;
+                if let Some(g) = &mut self.grab {
+                    let way = if g.finger || self.drag.pulls { -1.0 } else { 1.0 };
+                    self.middle.0 += way * (x - g.last.0) / self.zoom;
+                    self.middle.1 += way * (y - g.last.1) / self.zoom;
+                    g.last = (*x, *y);
+                    let stands = !g.finger;
+                    self.stay();
+                    if stands {
+                        // the pointer stays where the hand began
+                        return;
+                    }
+                }
+                self.pointer = (*x, *y);
                 if *warp {
                     self.out.push(Out::Pointer { x: *x, y: *y });
-                }
-                if let Some(g) = self.grab {
-                    self.middle.0 -= (x - g.0) / self.zoom;
-                    self.middle.1 -= (y - g.1) / self.zoom;
-                    self.grab = Some((*x, *y));
-                    self.stay();
                 }
                 if let Doing::Mini = self.doing {
                     self.look_at_mini();
@@ -768,7 +814,11 @@ impl Desk {
                 self.release();
             }
             A::PaintLine if down => self.line(),
-            A::DragMap => self.grab = down.then_some(self.pointer),
+            A::DragMap => {
+                let finger = !self.input.player(0).touch.idle();
+                self.grab = down.then_some(Grab { last: self.pointer, from: self.pointer, finger });
+                self.ui.pointers = self.grab.is_none() || finger || !self.drag.hides_pointer;
+            }
             A::ZoomIn | A::ZoomOut if a.phase == Phase::Step => {
                 if self.on_panel() {
                     return self.click(if a.action == A::ZoomIn { A::ListUp } else { A::ListDown }, Phase::Step, a.amount);
@@ -1067,7 +1117,7 @@ impl Desk {
     /// Whatever is going on ends as it is.
     pub(crate) fn finish(&mut self) {
         self.release();
-        self.grab = None;
+        (self.grab, self.ui.pointers) = (None, true);
         while self.ed.is_open() {
             self.ed.commit();
         }

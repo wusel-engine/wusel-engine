@@ -151,6 +151,7 @@ impl Scene {
         if !self.hand.areas && planned.is_none() {
             return;
         }
+        let middle = planned.and_then(|p| self.planned_middle(p.btype, p.at));
         let g = self.session.game();
         let only = self.ui.building_shown().and_then(|id| Some(building::plain(g.entities.building(id)?.btype)));
         let mut rings: Vec<Ring> = Vec::new();
@@ -160,7 +161,7 @@ impl Scene {
         if let Some(p) = planned
             && let Some((centre, radius)) = super::preview::area(g, self.player, p)
         {
-            ring(centre, radius, p.btype);
+            ring(middle.unwrap_or(centre), radius, p.btype);
         }
         for e in g.entities.iter().filter(|e| self.hand.areas && e.alive && e.owner == self.player) {
             let Kind::Building(b) = &e.kind else { continue };
@@ -247,9 +248,11 @@ impl Scene {
         let world = &self.session.game().world;
         let batch: &mut Batch = &mut self.ui_batch;
         for (centre, places, [r, g, b]) in rings {
-            for at in places.iter().map(|&(dx, dy)| centre.offset(dx, dy)).filter(|p| world.inside(*p)) {
-                let at = landscape::point_pos(at.x as u32, at.y as u32, world.height[world.idx(at)]);
-                let [x, y] = to_screen(&self.camera, w, h, at);
+            let on_screen = |dx: i32, dy: i32| {
+                let at = Some(centre.offset(dx, dy)).filter(|p| world.inside(*p))?;
+                Some(to_screen(&self.camera, w, h, landscape::point_pos(at.x as u32, at.y as u32, world.height[world.idx(at)])))
+            };
+            for [x, y] in ranges::dots(places, on_screen, ranges::gap(size)) {
                 if x > -size && y > -size && x < w as f32 && y < h as f32 {
                     batch.push_rect(&white, [x - size / 2.0 - 1.0, y - size / 2.0 - 1.0, size + 2.0, size + 2.0], [0, 0, 0, 225]);
                     batch.push_rect(&white, [x - size / 2.0, y - size / 2.0, size, size], [*r, *g, *b, 255]);

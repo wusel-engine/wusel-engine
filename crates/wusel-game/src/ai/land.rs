@@ -2,6 +2,7 @@
 //! tears down those that stand far inside by now, sends pioneers where nobody's land begins, and
 //! makes carriers again of specialists who have nothing left to do.
 
+use super::desk::Desk;
 use super::eco::{EcoAi, b};
 use super::{PlayerAi, SQ, sq_center, sq_of};
 use crate::entity::{Entity, Id, Kind};
@@ -25,7 +26,7 @@ impl EcoAi {
     /// One tower at a time whose land others hold now: the soldier and half of the stones and
     /// boards are of more use elsewhere. (The land stays.) Where somebody could come from the sea
     /// it is kept.
-    pub(super) fn tear_down(&self, g: &mut Game, player: u8, pa: &PlayerAi) {
+    pub(super) fn tear_down(&self, g: &mut Desk, player: u8, pa: &PlayerAi) {
         let reach = g.numbers().territory_reach(b::SMALLTOWER) + BEYOND;
         let inside = |at: Pos| {
             let cells = Spiral::get().up_to(reach as usize).iter().step_by(STEP).map(|e| at.offset(e.dx.into(), e.dy.into()));
@@ -50,7 +51,7 @@ impl EcoAi {
 
     /// Sends its pioneers to nobody's land along the border, first to where there is something in
     /// the ground, and calls for more of them up to `most`; without such land they carry things.
-    pub(super) fn pioneers(&self, g: &mut Game, player: u8, pa: &PlayerAi, most: u32) {
+    pub(super) fn pioneers(&self, g: &mut Desk, player: u8, pa: &PlayerAi, most: u32) {
         let mut taken: Vec<(i32, i32)> = g.specialists.units.iter().filter(|(id, _)| g.entities.get(**id).is_some_and(|e| e.owner == player)).map(|(_, s)| sq_of(s.order)).collect();
         let apart = |a: (i32, i32), b: (i32, i32)| (a.0 - b.0).abs().max((a.1 - b.1).abs());
         let res = &g.ai.res;
@@ -95,7 +96,7 @@ impl EcoAi {
     }
 
     /// Geologists look at a mountain nearby; those who have done so carry things again.
-    pub(super) fn geologists(&self, g: &mut Game, player: u8) {
+    pub(super) fn geologists(&self, g: &mut Desk, player: u8) {
         let mountain = |c: Pos| g.world.inside(c) && g.world.ground[g.world.idx(c)] >> 4 == 2;
         let around = |at: Pos, r: usize| Spiral::get().up_to(r).iter().map(move |e| at.offset(e.dx.into(), e.dy.into()));
         let mut orders = Vec::new();

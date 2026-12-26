@@ -11,6 +11,7 @@ fontdue = "0.9.4"
 log.workspace = true
 wgpu = "30.0.1"
 winit = "0.30.13"
+wusel-drawings = { path = "../wusel-drawings" }
 wusel-formats-s2 = { path = "../wusel-formats-s2" }
 wusel-formats-wl = { path = "../wusel-formats-wl" }
 wusel-gpu = { path = "../wusel-gpu" }

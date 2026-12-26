@@ -559,6 +559,45 @@ fn the_small_map() {
 }
 
 #[test]
+fn the_large_map() {
+    let look = looks().remove(0);
+    let open = |options| open(&look, People::Roman, "resources", (1920, 1080, Seat::Desk), options);
+    let sign = |demo: &Demo, ui: &Ui| ui.shown(demo).items.into_iter().find(|i| matches!(i.act, Act::Enlarge)).map(|i| i.at);
+    let (demo, ui) = open(Options::vanilla());
+    assert!(sign(&demo, &ui).is_none());
+    let (mut demo, mut ui) = open(Options::plus());
+    let at = middle(&ui, sign(&demo, &ui).expect("a sign"));
+    let wide = panel(ui.panel).map.w;
+    assert!(!click(&mut demo, &mut ui, at, Button::Left).iter().any(|a| matches!(a, Action::GoTo(_))));
+    let map = ui.shown(&demo).large.expect("a large map");
+    let free = ui.free();
+    assert!(map.w > wide && free.holds(map.inset(-MAP_RIM)), "{map:?} in {free:?}");
+    assert_eq!((map.w / 3, map.w % 3), (map.h / 2, 0));
+    check("large map", &demo, &ui, false);
+    // It does what the small one does.
+    let to = middle(&ui, map);
+    let near = |p: &Point| p.x.abs_diff(192) < 4 && p.y.abs_diff(192) < 4;
+    let done = click(&mut demo, &mut ui, to, Button::Left);
+    assert!(matches!(&done[..], [Action::GoTo(Spot::Map(p))] if near(p)), "{done:?}");
+    let done = click(&mut demo, &mut ui, to, Button::Right);
+    assert!(matches!(&done[..], [Action::Go { at: Spot::Map(p), .. }] if near(p)), "{done:?}");
+    click(&mut demo, &mut ui, at, Button::Left);
+    assert!(ui.shown(&demo).large.is_none());
+    // Escape closes it, too, and nothing else at once.
+    click(&mut demo, &mut ui, at, Button::Left);
+    let page = ui.page();
+    send(&mut demo, &mut ui, Event::Key(Key::Back));
+    assert!(ui.shown(&demo).large.is_none() && ui.page() == page);
+    // Two fingers on it.
+    let map = middle(&ui, panel(ui.panel).map);
+    point(&mut demo, &mut ui, map);
+    assert!(ui.pinch_map(&demo, 2.0) && !ui.large && ui.pinch_map(&demo, 1.5) && ui.large);
+    assert!(ui.pinch_map(&demo, -3.0) && !ui.large);
+    point(&mut demo, &mut ui, (1800, 900));
+    assert!(!ui.pinch_map(&demo, 5.0));
+}
+
+#[test]
 fn modes() {
     let (mut demo, mut ui) = plain("resources");
     let house = crate::kinds::House::menu(0, People::Roman, None)[0];
@@ -597,7 +636,7 @@ fn modes() {
         let cheap = crate::kinds::Miracle { people, guest: None, number: 0 };
         press(&mut demo, &mut ui, &format!("Text {}", cheap.text()));
         assert_eq!(ui.mode(), Some(Mode::Miracle(cheap)));
-        assert_ne!(ui.cursor(), PictureRef::settler(4, 14, 0));
+        assert_eq!(ui.cursor(), Pic::File(PictureRef::settler(4, 16, 0)));
         let done = click(&mut demo, &mut ui, (500, 300), Button::Left);
         assert_eq!(done, [Action::Miracle { miracle: cheap, at: spot }]);
         // Those that cost too much cannot be chosen.
@@ -605,6 +644,31 @@ fn modes() {
         let items = ui.shown(&demo).items;
         assert!(items.iter().all(|i| i.tip != dear || !i.is_live()));
     }
+}
+
+/// The pointer stays as large as it is while the interface is enlarged, and its tip is where the
+/// mouse is.
+#[test]
+fn the_pointer() {
+    let look = Arc::new(Look::plain());
+    for pointer_size in [100, 150, 300] {
+        let options = Options { pointer_size, ..Options::vanilla() };
+        let (mut demo, mut ui) = open(&look, People::Roman, "resources", VIEWS[1], options);
+        let size = |of: i32| of * pointer_size / 100;
+        for scale in 1..=3 {
+            ui.resize(1920, 1080, Seat::Desk, Some(scale));
+            point(&mut demo, &mut ui, (701, 503));
+            let drawn = ui.paint_pointer();
+            let [Draw::Quad { pic: Pic::Arrow(_), to, .. }] = drawn[..] else { panic!("{drawn:?}") };
+            assert_eq!(to, rect(701, 503, size(12), size(19)), "enlarged {scale} times");
+        }
+        ui.show_pointer = false;
+        assert!(ui.paint_pointer().is_empty() && !ui.has_pointer());
+    }
+    // somebody else paints it
+    let (mut demo, mut ui) = open(&look, People::Roman, "resources", VIEWS[1], Options { pointer_size: 0, ..Options::vanilla() });
+    point(&mut demo, &mut ui, (701, 503));
+    assert!(ui.paint_pointer().is_empty() && ui.has_pointer());
 }
 
 #[test]
@@ -729,6 +793,8 @@ fn small_views() {
 #[test]
 fn few_texts_are_cut() {
     let mut cut = HashSet::new();
+    // (names on the buildings: some long ones in the smallest panel)
+    let (mut names, mut names_cut) = (HashSet::new(), HashSet::new());
     let mut count = 0;
     for look in looks().iter().skip(1) {
         for (scene, page, _) in scenes() {
@@ -740,6 +806,15 @@ fn few_texts_are_cut() {
                 let (demo, ui) = open(look, People::Roman, scene, view, Options::all());
                 let shown = ui.shown(&demo);
                 for i in &shown.items {
+                    if let Kind::Button(b) = &i.kind
+                        && !b.name.is_empty()
+                    {
+                        let what = format!("{} {:?}: {}", look.language as u8, shown.size, b.name);
+                        if item::name_lines(look, shown.size, &b.name, i.at.w).1.iter().any(|l| l.ends_with("...")) {
+                            names_cut.insert(what.clone());
+                        }
+                        names.insert(what);
+                    }
                     let (text, font, width) = match &i.kind {
                         Kind::Text { text, font, wrap: false, .. } => (text, *font, i.at.w),
                         Kind::Button(b) => (&b.label, Font::Title, item::label_width(i.at, b.plain)),
@@ -758,6 +833,8 @@ fn few_texts_are_cut() {
     cut.sort();
     assert!(cut.len() * 1000 <= count, "{} of {count}: {cut:#?}", cut.len());
     eprintln!("{} of {count} texts are cut: {cut:#?}", cut.len());
+    eprintln!("{} of {} names are cut: {names_cut:#?}", names_cut.len(), names.len());
+    assert!(names_cut.len() * 10 <= names.len());
 }
 
 /// Every message of the game fits on its page, in every language and size,

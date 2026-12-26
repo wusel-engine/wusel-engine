@@ -36,9 +36,9 @@ impl Scene {
         !self.session.is_replay() && self.session.running().cheats().on(self.own_player())
     }
 
-    /// For achievements: a match that is played, and without cheats.
+    /// For achievements: a match that is played from its beginning, and without cheats.
     pub fn counts(&self) -> bool {
-        !self.session.is_replay() && self.looked.is_none() && !self.session.running().cheats().used()
+        !self.session.is_replay() && !self.session.is_again() && self.looked.is_none() && !self.session.running().cheats().used()
     }
 
     /// The keys that the original has while its cheats are on. True: it was one.
@@ -57,18 +57,22 @@ impl Scene {
                 let sight = !self.session.running().cheats().sees_all(own);
                 self.session.command(own, Order::Cheat(Trick::Sight(sight)));
             }
-            (_, Some(player)) if ctrl && alone => {
-                let m = self.session.running();
-                if player != own && m.plays(player) && m.game_of(player) == GameId::S4 {
-                    self.flow.cheats.next = Some(player);
-                    self.session.command(player, Order::Cheat(Trick::Switch(true)));
-                }
-            }
-            (_, Some(n)) if plain && alone => self.speed = if n == 9 { 20 } else { n },
-            (KeyCode::NumpadDecimal | KeyCode::NumpadComma, _) if plain && alone => self.speed = 99,
+            (_, Some(player)) if ctrl && alone => self.play_as(player),
+            (_, Some(n)) if plain && alone => self.speed = if n == 9 { 20.0 } else { n.into() },
+            (KeyCode::NumpadDecimal | KeyCode::NumpadComma, _) if plain && alone => self.speed = 99.0,
             _ => return false,
         }
         true
+    }
+
+    /// Whoever plays alone goes on as this player, with the cheats on.
+    pub fn play_as(&mut self, player: u8) {
+        let m = self.session.running();
+        let alone = matches!(self.session, Session::Local { .. });
+        if alone && player != self.own_player() && m.plays(player) && m.game_of(player) == GameId::S4 {
+            self.flow.cheats.next = Some(player);
+            self.session.command(player, Order::Cheat(Trick::Switch(true)));
+        }
     }
 
     /// Shows what the last ticks have changed.

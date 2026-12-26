@@ -11,7 +11,8 @@ impl Setup {
     /// Those who play the same tribe as each other, by the option; nothing without it.
     fn alike(&self) -> Vec<Vec<u8>> {
         let how = wusel_options::value_in(&self.options, "same_tribes");
-        if how == 0 || self.campaign {
+        // (the settlements of a replay from which people play on are as they are)
+        if how == 0 || self.campaign || self.show.is_some() {
             return Vec::new();
         }
         let teams = self.teams();
@@ -142,5 +143,20 @@ mod tests {
         assert_eq!(tribes(&s), [Some(2), Some(4), Some(2), Some(4)]);
         s.apply(0, Wish::Team { local: 0, team: 2 });
         assert_eq!(tribes(&s)[0], tribes(&s)[1]);
+    }
+
+    #[test]
+    fn settlements_of_a_replay_keep_theirs() {
+        let mut s = setup(1);
+        for (n, tribe) in [(1, 2), (2, 4), (3, 1), (4, 3)] {
+            s.place_mut(n).unwrap().tribe = Some(S4(tribe));
+        }
+        s.show = Some(Default::default());
+        let before = tribes(&s);
+        s.share_tribes(None);
+        s.draw_tribes(&s.tribes(1), 7);
+        s.place_mut(2).unwrap().team = 1;
+        s.share_tribes(Some(2));
+        assert_eq!(tribes(&s), before);
     }
 }

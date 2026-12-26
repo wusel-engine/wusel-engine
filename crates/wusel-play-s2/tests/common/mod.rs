@@ -255,6 +255,16 @@ impl Desk {
         self.find_item(seat, |i| wanted(&i.act))
     }
 
+    /// Where the button is that does this, among those that are always there.
+    pub fn find_in_bar(&self, seat: usize, wanted: impl Fn(&Act) -> bool) -> Option<(f32, f32)> {
+        let place = self.table.place(seat);
+        let shared = self.table.shared();
+        let bar = place.ui.bar(&shared.answers(&self.state, place.viewpoint(shared)));
+        let (x, y) = bar.iter().find(|i| wanted(&i.act))?.at.center();
+        let (scale, area) = (place.ui.scale() as f32, place.area);
+        Some((area.x as f32 + (x as f32 + 0.5) * scale, area.y as f32 + (y as f32 + 0.5) * scale))
+    }
+
     /// The field for a name in the topmost window.
     pub fn at_field(&self, seat: usize) -> (f32, f32) {
         self.find_item(seat, |i| matches!(i.kind, Kind::Edit { .. })).expect("no field")

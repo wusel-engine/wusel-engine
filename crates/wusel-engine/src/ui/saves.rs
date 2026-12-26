@@ -4,7 +4,7 @@
 //! settings page (container 38).
 
 use super::{Ui, UiEvent};
-use crate::spmenu::SaveEntry;
+use crate::savegame::SaveEntry;
 use wusel_formats::guidat::Control;
 
 /// Visible rows (controls 915..924).
@@ -37,13 +37,13 @@ const AUTOSAVE: [u32; 6] = [0, 5, 10, 15, 30, 60];
 impl Ui {
     /// Re-read the save directory (after saving/deleting, on opening).
     pub fn refresh_saves(&mut self) {
-        self.saves.list = crate::spmenu::list_saves();
+        self.saves.list = crate::savegame::list_s4();
         // and those of matches with another game
         for (path, head, date) in crate::savegame::list_matches() {
             if head.has(wusel_match::GameId::S4) {
                 let modified = std::fs::metadata(&path).and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
                 let name = crate::savegame::display_name(&path);
-                self.saves.list.push(crate::spmenu::SaveEntry { cloud: None, name, date, path, modified });
+                self.saves.list.push(SaveEntry { name, date, path, modified });
             }
         }
         self.saves.list.sort_by_key(|s| std::cmp::Reverse(s.modified));
@@ -205,15 +205,7 @@ impl Ui {
 
     // ---- autosave line on the game settings page (38) ----
 
-    /// Rectangle of the autosave line (window pixels), when page 38 is open.
-    pub(super) fn autosave_rect(&self) -> Option<[f32; 4]> {
-        if !self.is_open(38) {
-            return None;
-        }
-        let c = self.container(38)?;
-        Some([c.x as f32 + 16.0, c.y as f32 + 250.0, 180.0, 22.0])
-    }
-
+    /// How often the match is saved by itself.
     pub(super) fn autosave_text(&self) -> String {
         match crate::settings::get().autosave_minutes {
             0 => tr!("ui-autosave-off"),

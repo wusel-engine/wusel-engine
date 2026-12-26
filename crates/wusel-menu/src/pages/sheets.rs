@@ -4,15 +4,15 @@
 
 use super::named;
 use crate::{
-    menu::{Menu, Question, Then},
-    out::Out,
+    menu::{EXPERIMENTS, FOREIGN, Menu, Question, Then},
+    out::{Out, SetupStep},
     words::plain,
     world::*,
 };
 use wusel_formats::gfx::PLAYER_COLORS;
 use wusel_match::{
     ai::{self, Cheat, Computer, Temper},
-    setup::{Setup, Tribe, Wish},
+    setup::{DARK_TRIBE, Setup, Tribe, Wish},
 };
 use wusel_ui::{
     node::{Sign, id},
@@ -37,17 +37,38 @@ struct Played {
 impl Menu {
     /// Tribes for a place: chance, those that play there, and those of another game that only lend
     /// their pictures. Of the one that is chosen now there is a line for every economy it can have.
+    /// Whoever has not asked for the peoples of the other games is offered those of the map's.
     fn tribe_choices(&self, s: &Setup, n: u8) -> Vec<Played> {
         let Some(p) = s.place(n) else { return Vec::new() };
         let chance = (!p.fixed).then_some(None).into_iter();
-        let tribes = s.all_tribes(n).into_iter().filter(|t| !p.fixed || Some(*t) == p.tribe).map(Some);
+        // (in the menu of one game its own people play)
+        let only = self.world.alone();
+        let alone = only.is_some() || !self.with_foreign();
+        let own = |t: &Tribe| match only {
+            _ if !alone || Some(*t) == p.tribe => true,
+            Some(_) => self.shows(t.game) && !t.is_adopted(),
+            None => t.game == s.rules(),
+        };
+        let tribes = s.all_tribes(n).into_iter().filter(|t| (!p.fixed || Some(*t) == p.tribe) && own(t)).map(Some);
         let mut all: Vec<Played> = chance.chain(tribes).map(|tribe| Played { tribe, guise: None }).collect();
-        for (guise, usual) in s.guises(n) {
+        for (guise, usual) in s.guises(n).into_iter().filter(|g| !alone || only.is_none() && p.guise == Some(g.0)) {
             let variants = if p.guise == Some(guise) { s.variants(n, guise) } else { vec![usual] };
             let variants = variants.into_iter().filter(|v| !p.fixed || Some(*v) == p.tribe);
             all.extend(variants.map(|v| Played { tribe: Some(v), guise: Some(guise) }));
         }
         all
+    }
+
+    /// Somebody has asked for the peoples of all games.
+    fn with_foreign(&self) -> bool {
+        self.switched("guests").unwrap_or(true)
+    }
+
+    /// The last line of a list of tribes, where there would be more with those of the other games.
+    fn foreign_line(&self, s: &Setup, n: u8) -> Option<Item> {
+        let more = || s.all_tribes(n).iter().any(|t| t.game != s.rules()) || !s.guises(n).is_empty();
+        let hidden = self.world.alone().is_none() && !self.with_foreign() && s.place(n).is_some_and(|p| !p.fixed) && more();
+        hidden.then(|| Item { rank: Rank::Small, sign: Some(Sign::Layers), ..Item::new(self.id(FOREIGN), &self.t("foreign-hidden")) })
     }
 
     /// There is something to choose in the list of tribes.
@@ -85,11 +106,18 @@ impl Menu {
                     };
                     let name = p.guise.map_or_else(|| self.tribe_name(*t), |g| self.disguised(g, p.tribe));
                     let item = Item { badge: badge(tag(t.home().game)).into(), pic: self.pic(Picture::Tribe(*t)), ..named(item, &name) };
+                    // (nobody shall take for finished what is still being tried out)
+                    let trial = p.guise.is_none() && (t.is_adopted() || *t == DARK_TRIBE);
+                    let item = match trial {
+                        true if item.note.is_empty() => Item { sign: Some(Sign::Trial), note: self.t("experimental").into(), ..item },
+                        true => Item { sign: Some(Sign::Trial), help: format!("{} ({})", item.help, self.t("experimental")).into(), ..item },
+                        false => item,
+                    };
                     if self.world.installed(tag(t.game)) { item } else { Menu::lock(Item { note: self.t("files-missing").into(), ..item }) }
                 }
             }
         };
-        let items = all.iter().enumerate().map(make).collect();
+        let items = all.iter().enumerate().map(make).chain(self.foreign_line(s, n)).collect();
         Items { chosen: all.iter().position(|p| Some(*p) == now), ..Items::new(name, items) }
     }
 
@@ -127,7 +155,15 @@ impl Menu {
         let (what, n) = parts(cell)?;
         s.place(n)?;
         let (title, items) = match what {
-            "tribe" => ("col-tribe", self.tribe_items(s, n, "choice")),
+            "tribe" => {
+                let mut items = self.tribe_items(s, n, "choice");
+                // (there would be more of them)
+                if self.hides_tribes(s) {
+                    let more = Item { rank: Rank::Small, sign: Some(Sign::Trial), ..Item::new(self.id(EXPERIMENTS), &self.t("experimental-hidden")) };
+                    items.items = items.items.iter().cloned().chain([more]).collect();
+                }
+                ("col-tribe", items)
+            }
             "color" => ("col-color", self.color_items(s, n, "choice")),
             "team" => {
                 let now = s.place(n)?.team;
@@ -222,7 +258,7 @@ impl Menu {
     /// The files of a tribe's game are missing.
     fn lacks(&mut self, ui: &mut Ui, t: Tribe) {
         let text = format!("{}\n\n{}", self.tw("campaign-no-game", &[("game", &self.t(&format!("game-{}", tag(t.game))))]), self.t("files-how"));
-        self.no_files(ui, &self.tribe_name(t), text);
+        self.no_files(ui, &self.tribe_name(t), text, tag(t.game));
     }
 
     fn set_tribe(&mut self, ui: &mut Ui, n: u8, choice: usize) {
@@ -426,6 +462,7 @@ impl Menu {
     fn leave_room(&mut self) {
         self.out(Out::Door(Door::Here));
         (self.world.lobby, self.world.machine, self.world.setup) = (Lobby::default(), 0, None);
+        self.forget_map();
     }
 
     /// Leave the room or close it, if people say so, and then do `all`.
@@ -447,14 +484,30 @@ impl Menu {
         if then == Then::Client {
             return self.out(Out::Answer { id: q.id, answer, text });
         }
+        if then == Then::Ended {
+            return match answer {
+                1 => self.open(ui, "result"),
+                2 if self.world.to_replay => self.out(Out::ToReplay),
+                n => self.out(Out::Ended { leave: n > 1 }),
+            };
+        }
+        if then == Then::Cheats {
+            return self.out(Out::Cheats(answer > 0));
+        }
+        if then == Then::Read {
+            return self.news_seen();
+        }
         if answer == 0 {
             return;
         }
         let typed = text.trim().to_string();
         match then {
-            Then::Client | Then::Nothing => {}
+            Then::Client | Then::Nothing | Then::Ended | Then::Cheats | Then::Read => {}
             Then::Do(all) => all.into_iter().for_each(|o| self.out(o)),
-            Then::Open(kind) => self.open(ui, kind),
+            Then::Source(id) => self.show_source(ui, &id),
+            Then::Experiments => self.show_experiments(ui),
+            Then::OpenAnyway(campaign, mission) => self.open_anyway(ui, &campaign, &mission, answer == 1),
+            Then::Remove => self.out(Out::Installing(SetupStep::Remove { all: answer == 1 })),
             Then::Leave => {
                 self.at.leaving = true;
                 if answer > 1 {
@@ -470,12 +523,16 @@ impl Menu {
             Then::Rename(..) if typed.is_empty() => {}
             Then::Rename("save", id) => self.out(Out::RenameSave { id, name: typed }),
             Then::Rename("replay", id) => self.out(Out::RenameReplay { id, name: typed }),
+            Then::Rename("plan", id) => self.rename_plan(&id, &typed),
             Then::Rename(_, id) => self.rename_preset(&id, &typed),
             Then::ShowPreset(id) => self.show_presets(ui, &id),
             Then::TakePresets(all, group) => self.take_presets(ui, all, &group),
             Then::Group(_) if typed.is_empty() => {}
             Then::Group(old) => self.group_named(&old, &typed),
             Then::TakeRecipe(r) => self.recipe(r),
+            Then::NamePlan => self.save_plan(ui, &typed),
+            Then::DropPlan(id) => self.drop_plan(&id),
+            Then::TakePlan(p) => self.add_plan(ui, *p),
             Then::TakeMind(m, row) => {
                 self.out(Out::TakeMind(m));
                 self.at.minds.chosen = row;

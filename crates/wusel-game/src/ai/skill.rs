@@ -33,6 +33,8 @@ skill! {
     foresters: 100,
     /// It tears down towers that stand far inside its land.
     tears_down: 0,
+    /// How big its economy becomes, in percent of a big one (`growth.rs`).
+    economy: 60,
     /// How early it wants mines, weapons and gold: percent of the time that has gone by.
     pace: 100,
     /// The most weapons and gold it wants to be able to make, above what the original wants.
@@ -62,9 +64,9 @@ skill! {
 /// (Over all tribes the hard one is ahead of the middle one in four matches of five, and that one of
 /// the easy one in more. What sets them apart most is how fast they find places.)
 const LEVELS: [Skill; 3] = [
-    Skill { think: 250, ..USUAL },
+    Skill { think: 250, economy: 30, ..USUAL },
     USUAL,
-    Skill { think: 30, pioneers: 4, short_towers: 2, tears_down: 1, ..USUAL },
+    Skill { think: 30, pioneers: 4, short_towers: 2, tears_down: 1, economy: 100, ..USUAL },
 ];
 
 impl PlayerAi {

@@ -179,7 +179,11 @@ fn adopt_legacy(id: &str) {
     let (Some(sid), Some(dir)) = (save_id(id), save_dir_of(id)) else { return };
     let old = wusel_engine::paths::user_dir();
     let mut copied = 0;
-    if old.join("saves").is_dir() {
+    if old == home() {
+        // everything in one portable folder: `saves` holds the accounts' folders, too
+        copied += copy_files(&old.join("saves"), &dir.join("saves"));
+        copied += copy_files(&old.join("saves/network"), &dir.join("saves/network"));
+    } else if old.join("saves").is_dir() {
         copied += copy_tree(&old.join("saves"), &dir.join("saves"));
     }
     for (from, to) in [("progress.cfg", "progress.cfg"), ("settings.cfg", "options.cfg")] {
@@ -193,6 +197,17 @@ fn adopt_legacy(id: &str) {
     }
     let _ = std::fs::write(&marker, &sid);
     log::info!("account {id}: adopted {copied} files of the shared saves into {}", dir.display());
+}
+
+/// Only the files that lie directly in the folder.
+fn copy_files(from: &std::path::Path, to: &std::path::Path) -> usize {
+    let files = std::fs::read_dir(from).into_iter().flatten().flatten().map(|e| e.path()).filter(|f| f.is_file());
+    let copy = |f: PathBuf| {
+        let t = to.join(f.file_name()?);
+        std::fs::create_dir_all(to).ok()?;
+        (!t.exists() && std::fs::copy(&f, &t).is_ok()).then_some(())
+    };
+    files.filter_map(copy).count()
 }
 
 fn copy_tree(from: &std::path::Path, to: &std::path::Path) -> usize {
@@ -222,6 +237,20 @@ pub fn display_name(id: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// One portable folder for Warpzone and for us.
+    #[test]
+    fn only_our_own_savegames_are_adopted() {
+        let tmp = std::env::temp_dir().join(format!("wusel-adopt-{}", std::process::id()));
+        let of_account = tmp.join("saves/0123/wusel-engine/saves");
+        std::fs::create_dir_all(&of_account).unwrap();
+        std::fs::write(tmp.join("saves/old.s4save"), b"x").unwrap();
+        assert_eq!(copy_files(&tmp.join("saves"), &of_account), 1);
+        assert_eq!(copy_files(&tmp.join("saves"), &of_account), 0, "once");
+        assert_eq!(copy_files(&tmp.join("saves/network"), &of_account), 0);
+        assert_eq!(std::fs::read_dir(&of_account).unwrap().count(), 1);
+        std::fs::remove_dir_all(&tmp).unwrap();
+    }
 
     /// Two accounts on one machine: the shared saves of an older version go
     /// to the first one, each keeps its own options, progress and saves,

@@ -177,15 +177,14 @@ impl Game {
         if let Some(left) = self.step_left(id) {
             return Walked::Stepped(left);
         }
-        let (pos, owner, carrier) = {
+        let (pos, carrier) = {
             let e = self.entities.get(id).unwrap();
             let Kind::Settler(s) = &e.kind else {
                 return Walked::Failed;
             };
-            (e.pos, e.owner, s.is_carrier())
+            (e.pos, s.is_carrier())
         };
         let kind = self.walker_kind(id);
-        let swap = self.makes_way(owner);
         let (walker, r) = {
             let ents = &self.entities;
             let world = &self.world;
@@ -212,7 +211,6 @@ impl Game {
                 kind,
                 occ: &occ,
                 next_of: &next_of,
-                swap,
             };
             let mut walker = ents.settler(id).unwrap().walker.clone();
             let r = walker.walk(pos, &ctx);
@@ -223,29 +221,17 @@ impl Game {
             WalkResult::Step(d) => {
                 let to = pos.step(d);
                 if !self.world.free(to) {
-                    // idle settlers are pushed aside by passers
+                    // He waits. Nobody is pushed: people who only stand about step apart by
+                    // themselves as soon as he is next to them (`idle_walk`).
                     let other = if self.world.inside(to) {
                         self.world.map_obj[self.world.idx(to)]
                     } else {
                         0
                     };
-                    let head_on = self
-                        .entities
-                        .settler(other)
-                        .is_some_and(|o| o.walker.next == Some(pos));
-                    if swap && head_on && !self.world.blocked(to) {
+                    if !self.world.blocked(to) && self.in_a_jam(id, other) {
                         return self.swap_step(id, other, pos, to, d);
                     }
-                    if !self.push_aside(other, pos) || !self.world.free(to) {
-                        if !self.world.blocked(to) && self.ai_in_a_jam(id, other) {
-                            return self.swap_step(id, other, pos, to, d);
-                        }
-                        if self.step_left(other).is_some() && self.may_be_pushed(other) {
-                            // (he goes as soon as he is there: that is no reason for a detour)
-                            self.entities.settler_mut(id).unwrap().walker.not_in_vain();
-                        }
-                        return Walked::Waiting;
-                    }
+                    return Walked::Waiting;
                 }
                 let (fi, ti) = (self.world.idx(pos), self.world.idx(to));
                 if self.world.map_obj[fi] == id {
@@ -284,8 +270,8 @@ impl Game {
         }
     }
 
-    /// Two walkers heading for each other's cell change places (only for those who make way:
-    /// in the original they step apart and look for a new way).
+    /// Two who have blocked each other for a while change places (only for those who make way:
+    /// in the original they step apart, look for a new way, and can stand there for ever).
     fn swap_step(&mut self, id: Id, other: Id, pos: Pos, to: Pos, d: u8) -> Walked {
         let tick = self.tick;
         let (fi, ti) = (self.world.idx(pos), self.world.idx(to));
@@ -311,6 +297,16 @@ impl Game {
     fn step_ticks(&self, id: Id) -> u8 {
         let stype = self.entities.settler(id).map_or(0, |s| s.stype);
         self.numbers().step_ticks(stype, false)
+    }
+
+    /// Whoever has nothing to do and has stepped aside looks about again after the length of his
+    /// animation: later than he has made the step.
+    fn pause_after_idle_step(&self, id: Id) -> u32 {
+        let Some(e) = self.entities.get(id) else { return 0 };
+        let Kind::Settler(s) = &e.kind else { return 0 };
+        let rules = self.rules();
+        let part = if s.strike { i32::from(s.anim) } else { rules.names().g("C_WALK") };
+        rules.frames(e.tribe, part, i32::from(s.dir)).saturating_sub(1)
     }
 
     /// One step of the idle walker: crowd avoidance, then leaving repelling
@@ -547,6 +543,11 @@ impl Game {
         };
         match s.activity.clone() {
             Activity::Idle => {
+                // (priests of a temple in saves up to format 10)
+                if crate::military::is_unit(s.stype) && !self.mil.units.contains_key(&id) {
+                    self.make_unit(id);
+                    return;
+                }
                 // gardeners, Dark Tribe workers and slaves work on their own (dark/)
                 if !s.wander
                     && s.home == 0
@@ -586,8 +587,10 @@ impl Game {
                     }
                     // idle settlers step apart and off repelling cells;
                     // re-checked every 1..4 ticks
+                    let on_his_way = self.step_left(id).is_some();
                     let d = match self.idle_walk(id, pos) {
-                        Some(t) => t,
+                        Some(t) if on_his_way => t,
+                        Some(t) => t.max(self.pause_after_idle_step(id)),
                         None => 1 + self.rng.modulo(4),
                     };
                     self.sched.register(id, d);
@@ -743,10 +746,39 @@ impl Game {
         }
     }
 
-    fn release_work_cell(&mut self, p: Pos) {
+    pub(crate) fn release_work_cell(&mut self, p: Pos) {
         if self.world.inside(p) {
             let i = self.world.idx(p);
             self.world.flags[i] &= !flag::WORK;
+            self.leave_object(p);
+        }
+    }
+
+    /// What a carrier was to fetch is there for others again, and nobody waits for it any more.
+    fn nobody_comes(&mut self, run: &JobRun, carrying: u8) {
+        if carrying == 0 {
+            if let Some(p) = self.entities.pile_mut(run.source) {
+                p.leaving = p.leaving.saturating_sub(1);
+            }
+            self.release_slot_if_empty(run.source);
+        }
+        if let Some(p) = self.entities.pile_mut(run.dest) {
+            p.coming = p.coming.saturating_sub(1);
+        }
+        self.release_slot_if_empty(run.dest);
+    }
+
+    /// Somebody who was on his way for a good or a tool is no more: others may have it.
+    pub(crate) fn never_arrives(&mut self, id: Id) {
+        let Some((activity, carrying)) = self.entities.settler(id).map(|s| (s.activity.clone(), s.carrying)) else { return };
+        match activity {
+            Activity::Job(run) if run.return_to.is_some() => self.nobody_comes(&run, carrying),
+            Activity::Convert { tool_pile, .. } => {
+                if let Some(p) = self.entities.pile_mut(tool_pile) {
+                    p.leaving = p.leaving.saturating_sub(1);
+                }
+            }
+            _ => {}
         }
     }
 
@@ -758,16 +790,8 @@ impl Game {
         // reserved, afterwards only the destination)
         let carrying = self.entities.settler(id).map_or(0, |s| s.carrying);
         if run.return_to.is_some() {
-            if carrying == 0 {
-                if let Some(p) = self.entities.pile_mut(run.source) {
-                    p.leaving = p.leaving.saturating_sub(1);
-                }
-                self.release_slot_if_empty(run.source);
-            }
-            if let Some(p) = self.entities.pile_mut(run.dest) {
-                p.coming = p.coming.saturating_sub(1);
-            }
-            self.release_slot_if_empty(run.dest);
+            self.no_way_for_goods(run, carrying);
+            self.nobody_comes(run, carrying);
         }
         let carrying = self.entities.settler(id).map_or(0, |s| s.carrying);
         if carrying != 0 {
@@ -809,7 +833,12 @@ impl Game {
     }
 
     /// Put goods on the ground near `at`.
-    pub fn drop_goods(&mut self, at: Pos, good: u8, mut n: u8) {
+    pub fn drop_goods(&mut self, at: Pos, good: u8, n: u8) {
+        self.drop_goods_beside(at, good, n, &[]);
+    }
+
+    /// The same, but on none of these cells.
+    pub(crate) fn drop_goods_beside(&mut self, at: Pos, good: u8, mut n: u8, not: &[Pos]) {
         let limit = self.numbers().pile as u8;
         let spiral = crate::grid::Spiral::get();
         for (i, e) in spiral.entries.iter().enumerate().take(10_000) {
@@ -821,7 +850,7 @@ impl Game {
                 continue;
             }
             let pid = self.world.pile[self.world.idx(c)];
-            if let Some(p) = self.entities.pile_mut(pid) {
+            if let Some(p) = self.entities.pile_mut(pid).filter(|_| !not.contains(&c)) {
                 if p.role == crate::entity::PileRole::Anywhere && p.good == good && p.has_space(limit) {
                     let k = n.min(limit - p.amount - p.coming);
                     p.amount += k;
@@ -831,7 +860,7 @@ impl Game {
             if n > 0 && i >= 50 {
                 let e2 = spiral.entries[i - 50];
                 let c2 = at.offset(e2.dx as i32, e2.dy as i32);
-                if self.world.inside(c2) {
+                if self.world.inside(c2) && !not.contains(&c2) {
                     let ci = self.world.idx(c2);
                     if self.world.pile[ci] == 0
                         && self.world.deco[ci] == 0
@@ -1418,6 +1447,10 @@ impl Game {
             .unwrap_or((0, 0, 4));
         let spot = at.offset(dx, dy);
         let tribe = self.entities.get(id).map_or(0, |e| e.tribe);
+        if until == 0 && self.tweaks.small_repairs && !self.builder_needed(site, id) {
+            self.leave_site(id, site);
+            return;
+        }
         if until == 0 {
             match self.go(id, spot, wflag::CLOSE_ENOUGH) {
                 Ok(Some(t)) => {

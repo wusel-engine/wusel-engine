@@ -5,7 +5,8 @@
 //!
 //! Without such an order nothing here has any effect.
 
-use super::eco::{EcoAi, Goal, b};
+use super::desk::Desk;
+use super::eco::{EcoAi, Goal, HOMES, b};
 use super::{PlayerAi, SQ, info, sq_of, var};
 use crate::entity::{Id, Kind, Site};
 use crate::game::{Command, Game};
@@ -40,12 +41,15 @@ pub mod dial {
     /// Special fighters it shall have, in percent of its swordsmen and bowmen.
     /// (Without steering only from level 2 on.)
     pub const SPECIAL: u8 = 8;
+    /// How far its economy grows when all it was asked for stands, in percent of what is usual for
+    /// its level.
+    pub const GROWTH: u8 = 9;
 
     pub const FAIR_MINES: i32 = 1;
     pub const FAIR_STRENGTH: i32 = 2;
     pub const FAIR_SIGHT: i32 = 4;
 
-    pub const ALL: [(u8, i32, i32, i32); 9] = [
+    pub const ALL: [(u8, i32, i32, i32); 10] = [
         (EXPAND, 5, 10_000, 100),
         (SITES, 1, 40, 15),
         (WAR_GOODS, 0, 400, 100),
@@ -55,6 +59,7 @@ pub mod dial {
         (HOME, 0, 90, 20),
         (TROOP, 0, 200, 0),
         (SPECIAL, 0, 100, 12),
+        (GROWTH, 0, 400, 100),
     ];
 }
 
@@ -233,9 +238,16 @@ impl Game {
         self.tweaks.make_way || self.ai.players.get(usize::from(owner).wrapping_sub(1)).is_some_and(|p| p.steer.is_some())
     }
 
+    /// What a carrier has in his hands when his player stops a building site he still brings there.
+    /// Computer players stop and go on with their sites all the time: one transport in ten ended
+    /// on the way, and boards lay all over their towns. The original's do that to this day.
+    pub(crate) fn brings_on(&self, owner: u8) -> bool {
+        self.ai.players.get(usize::from(owner).wrapping_sub(1)).is_some_and(|p| p.level > 0 && p.sturdy(self))
+    }
+
     /// Two people of a player have both stood in each other's crowd for a long time: people who
     /// walk in a ring wait for each other for ever unless two of them change places.
-    pub(crate) fn ai_in_a_jam(&self, id: Id, other: Id) -> bool {
+    pub(crate) fn in_a_jam(&self, id: Id, other: Id) -> bool {
         let owner = self.entities.get(id).map_or(0, |e| e.owner);
         let stands = |id: Id| self.entities.settler(id).is_some_and(|s| s.step_start + JAM < self.tick);
         // whoever works on his cell stays there
@@ -245,12 +257,16 @@ impl Game {
 
     /// Mark the squares that a player's people see now.
     pub(crate) fn ai_look_around(&mut self, player: u8) {
-        let (w, h) = (self.ai.res.w, self.ai.res.h);
         let i = usize::from(player) - 1;
         let mut seen = std::mem::take(&mut self.ai.players[i].seen);
+        self.ai_see(player, &mut seen);
+        self.ai.players[i].seen = seen;
+    }
+
+    pub(super) fn ai_see(&self, player: u8, seen: &mut Vec<bool>) {
+        let (w, h) = (self.ai.res.w, self.ai.res.h);
         seen.resize((w * h).max(0) as usize, false);
         self.ai_squares_in_sight(player, |x, y| seen[(y * w + x) as usize] = true);
-        self.ai.players[i].seen = seen;
     }
 
     /// Every square within sight of a player's people, some more than once:
@@ -331,7 +347,7 @@ impl PlayerAi {
 
 impl EcoAi {
     /// Ask the planner for the next building that is wanted, one at a time.
-    pub(super) fn want_buildings(&mut self, g: &mut Game, player: u8, pa: &PlayerAi) {
+    pub(super) fn want_buildings(&mut self, g: &mut Desk, player: u8, pa: &PlayerAi) {
         self.hurry(g, player, pa);
         self.give_back(g, player, pa);
         if let Some((btype, id)) = self.wanted {
@@ -353,15 +369,15 @@ impl EcoAi {
             self.wanted = Some((b::STONEMINE, self.request(Goal::Near { btype: b::STONEMINE, at })));
             return;
         }
-        let Some(steer) = &pa.steer else { return };
         if pa.census.sites() + self.unplaced() >= most_sites(g, pa) {
             return;
         }
         let tribe = g.tribe_of(player);
-        let next = steer.wants.iter().find(|&&(t, n)| {
+        let next = pa.steer.iter().flat_map(|s| &s.wants).find(|&&(t, n)| {
             self.count_all(pa, t) < usize::from(n) && Self::is_of_use(g, pa, t) && !self.no_place.iter().any(|x| x.0 == t) && info(g, tribe, t).is_some()
         });
-        let Some(&(btype, _)) = next else { return };
+        let next = next.map(|w| w.0);
+        let Some(btype) = next.or_else(|| self.next_to_grow(g, player, pa)) else { return };
         if btype == bt::SMALL_TOWER {
             // these are for the border: that is what expansion does
             if !self.tower_underway(pa) {
@@ -370,32 +386,13 @@ impl EcoAi {
             return;
         }
         // the first ones of a brewery stand together where the ground is good for its farm
-        let (drink, brewery) = super::eco::drink(tribe);
+        let (drink, _) = super::eco::drink(tribe);
         let brewing = super::eco::chain(drink, tribe);
         if btype != b::GRAINFARM && brewing.contains(&btype) && brewing.iter().filter(|t| **t != b::GRAINFARM).all(|t| self.count_all(pa, *t) == 0) {
             self.wanted = Some((btype, self.request(Goal::Chain { good: drink, target: None })));
             return;
         }
-        let of: &[u16] = match btype {
-            b::FORESTER | b::SAWMILL => &[b::WOODCUTTER],
-            b::MILL | b::RANCH => &[b::GRAINFARM],
-            b::BAKERY => &[b::MILL],
-            b::SLAUGHTER => &[b::RANCH],
-            b::WATERWORKS => &[b::BAKERY, b::RANCH, b::GRAINFARM],
-            b::SMELTIRON | b::SMELTGOLD => &[b::COALMINE],
-            b::WEAPONSMITH | b::TOOLSMITH => &[b::SMELTIRON],
-            b::BARRACKS => &[b::WEAPONSMITH],
-            b::SMALLTEMPLE => &[brewery],
-            b::BIGTEMPLE => &[b::SMALLTEMPLE, brewery],
-            building::VEHICLEHALL => &[b::WEAPONSMITH, b::SMELTIRON],
-            b::AMMOMAKER => &[building::VEHICLEHALL, b::COALMINE],
-            building::LABORATORY => &[b::SULFURMINE, b::COALMINE],
-            building::HEALERHUT => &[b::BARRACKS],
-            // where it brews (a brewery next to its farm)
-            t if t == brewery => &brewing[..1],
-            _ => &[btype],
-        };
-        let at = of.iter().find_map(|t| Self::mean_pos(pa, *t)).unwrap_or(pa.base);
+        let at = Self::beside(tribe, btype).into_iter().find_map(|t| Self::mean_pos(pa, t)).unwrap_or(pa.base);
         self.wanted = Some((btype, self.request(Goal::Near { btype, at })));
     }
 
@@ -405,7 +402,7 @@ impl EcoAi {
     /// As long as a site that comes first has not used up its material nobody else gets any: so
     /// it is never one that stands still, is still being levelled or has got all it needs, and
     /// there is none if there is enough for everybody.
-    fn hurry(&mut self, g: &mut Game, player: u8, pa: &PlayerAi) {
+    fn hurry(&mut self, g: &mut Desk, player: u8, pa: &PlayerAi) {
         self.look_at_hurried(g, player, pa);
         let sites = || pa.census.buildings.iter().filter(|x| !x.built);
         let stuck = |id: &Id| self.hurried.iter().any(|h| h.id == *id && h.since + STUCK < g.tick);
@@ -428,7 +425,7 @@ impl EcoAi {
             vec![id]
         } else if let Some(id) = furthest(b::STONEMINE).filter(|_| pa.census.stock(good::STONE) < SCARCE) {
             vec![id]
-        } else if let Some(id) = [b::RES_BIG, b::RES_MEDIUM].into_iter().find_map(furthest).filter(|_| Self::few_people(g, player, pa)) {
+        } else if let Some(id) = HOMES.into_iter().rev().find_map(furthest).filter(|_| Self::few_people(g, player, pa)) {
             vec![id]
         } else {
             let wants = pa.steer.iter().flat_map(|s| &s.wants);
@@ -439,7 +436,7 @@ impl EcoAi {
         let ids: Vec<Id> = sites().map(|x| x.id).filter(differs).collect();
         for id in ids {
             // (the order switches it over: never twice in a tick)
-            if !g.ai.queue.iter().any(|q| matches!(q.1, Command::SitePriority { id: other } if other == id)) {
+            if !g.ordered().any(|c| matches!(c, Command::SitePriority { id: other } if *other == id)) {
                 g.ai_cmd(player, Command::SitePriority { id });
             }
         }
@@ -451,10 +448,10 @@ impl EcoAi {
         s.cost[k].saturating_sub(s.consumed[k].saturating_add(there).saturating_add(coming))
     }
 
-    /// Somebody who has learnt what a building needs, and has no work.
-    pub(super) fn has_jobless(g: &Game, player: u8, btype: u16) -> bool {
-        let who = info(g, g.tribe_of(player), btype).map_or(0, |i| i.inhabitant);
-        who > 0 && g.entities.of(player).any(|e| e.alive && e.owner == player && matches!(&e.kind, Kind::Settler(s) if i32::from(s.stype) == who && s.is_idle()))
+    /// A site that lacks nothing of what the building against the emergency shall bring.
+    pub(super) fn is_no_burden(&self, g: &Game, id: Id) -> bool {
+        let scarce = usize::from(matches!(self.alert, b::STONECUTTER | b::STONEMINE));
+        g.entities.building(id).and_then(|x| x.site.as_ref()).is_some_and(|s| Self::lacks(g, s, scarce) == 0)
     }
 
     /// There are no stones (boards) left, and what would bring new ones is a site and lacks
@@ -479,7 +476,7 @@ impl EcoAi {
                 let site = pa.census.buildings.iter().any(|x| !x.built && matches!(x.btype, b::STONECUTTER | b::STONEMINE));
                 pa.census.stock(good::STONE) < SCARCE && !site
             }
-            b::RES_MEDIUM | b::RES_BIG => Self::few_people(g, player, pa),
+            _ if HOMES.contains(&btype) => Self::few_people(g, player, pa),
             _ => false,
         }
     }
@@ -494,7 +491,7 @@ impl EcoAi {
     /// The building against an emergency lacks something that lies in other buildings only: the
     /// one that has most of it is given up, a site if there is one, or else one of many that
     /// bring wood. (Half of what is built in comes back.)
-    fn give_back(&mut self, g: &mut Game, player: u8, pa: &PlayerAi) {
+    fn give_back(&mut self, g: &mut Desk, player: u8, pa: &PlayerAi) {
         let what = match () {
             _ if self.alert != 0 && self.alert_since + STUCK <= g.tick => self.alert,
             _ if self.starved != 0 && self.starved + 2 * STUCK <= g.tick => match Self::source_site(pa) {
