@@ -176,7 +176,7 @@ impl Menu {
     }
 
     /// The one number that stands for many others has a place of its own.
-    fn listed(n: &Numbers) -> impl Iterator<Item = &Stat> {
+    fn stats_listed(n: &Numbers) -> impl Iterator<Item = &Stat> {
         n.stats.iter().filter(|s| s.unit != Unit::Balance)
     }
 
@@ -217,7 +217,7 @@ impl Menu {
             // in the order of the game, each with its numbers
             let mut rows: Vec<(&Stat, BTreeSet<&str>, bool)> = Vec::new();
             let mut at = std::collections::HashMap::new();
-            for s in Menu::listed(n).filter(|s| tribe.is_none() || s.tribe.is_none() || s.tribe == tribe) {
+            for s in Menu::stats_listed(n).filter(|s| tribe.is_none() || s.tribe.is_none() || s.tribe == tribe) {
                 let i = *at.entry((kind(s.subject), s.of.as_str())).or_insert_with(|| {
                     rows.push((s, BTreeSet::new(), false));
                     rows.len() - 1
@@ -243,7 +243,7 @@ impl Menu {
     fn lines<'a>(&self, n: &'a Numbers, row: &str) -> Vec<Line<'a>> {
         let tribe = self.tribe_chosen(n);
         let mut out: Vec<Line> = Vec::new();
-        for s in Menu::listed(n).filter(|s| Menu::row_of(s) == row && (tribe.is_none() || s.tribe.is_none() || s.tribe == tribe)) {
+        for s in Menu::stats_listed(n).filter(|s| Menu::row_of(s) == row && (tribe.is_none() || s.tribe.is_none() || s.tribe == tribe)) {
             match out.iter_mut().find(|l| l.stats[0].name == s.name) {
                 Some(l) => l.stats.push(s),
                 None => out.push(Line { stats: vec![s], all: tribe.is_none() }),
