@@ -11,14 +11,12 @@ use std::rc::Rc;
 use wusel_match::ai::{Cheat, Gift};
 use wusel_mind::mind::{condition_text, deed_text, object_text, stage_text};
 use wusel_mind::preview::End;
-use wusel_mind::recipe::{IS, Is, MOST_PARTS, MOST_PAUSE, MOST_RULES, MOST_STAGE_MINUTES, MOST_STAGES, MOST_WANTS, Place, Problem, Rule, Stage, game_name};
+use wusel_mind::recipe::{
+    IS, Is, MOST_PARTS, MOST_PAUSE, MOST_RULES, MOST_STAGE_MINUTES, MOST_STAGES, MOST_WANTS, Place, Problem, Rule, Stage, game_name,
+};
 use wusel_mind::words::{ACTS, ASKS, Act, Ask, GOALS, Of, TRAITS, Text, Unit, things};
 use wusel_mind::{play, script, styles};
-use wusel_ui::{
-    node::*,
-    page::*,
-    screen::Room,
-};
+use wusel_ui::{node::*, page::*, screen::Room};
 
 impl Editor {
     /// The page as it is now. Its id is `mind`.
@@ -122,7 +120,12 @@ impl Editor {
             if out.is_empty() {
                 out.push(self.head("problems", &w::UNKNOWN));
             }
-            let line = Entry::new(self.id(&format!("problem:{n}")), &p.text(&self.with.language), self.say(&w::UNKNOWN_HELP), Value::Press("".into()));
+            let line = Entry::new(
+                self.id(&format!("problem:{n}")),
+                &p.text(&self.with.language),
+                self.say(&w::UNKNOWN_HELP),
+                Value::Press("".into()),
+            );
             out.push(line);
         }
         out
@@ -209,7 +212,11 @@ impl Editor {
         let first = lines.first().map_or(Id::NONE, |l| l.id);
         let story = match text.is_empty() {
             true => Body::Story { title: self.say(&w::NO_LINES).into(), text: self.say(&w::ABOUT_SCRIPTS).into(), pic: None },
-            false => Body::Story { title: format!("{}: {}", self.say(&w::LINES), text.lines().count()).into(), text: plain(&indented(text)).into(), pic: None },
+            false => Body::Story {
+                title: format!("{}: {}", self.say(&w::LINES), text.lines().count()).into(),
+                text: plain(&indented(text)).into(),
+                pic: None,
+            },
         };
         let p = self.new_page(self.say(&w::SCRIPT), &self.recipe.name).with("main", Body::Options(lines.into())).with("story", story);
         self.with_more(p.with("act", self.act(vec![self.begin_button()])), Vec::new()).first(first)
@@ -254,13 +261,19 @@ impl Editor {
         let games = trial::games_here(&self.recipe, self.with.book.as_ref());
         let game = t.game(&self.recipe, self.with.book.as_ref());
         let styles = game.map_or(Vec::new(), styles::of).into_iter().map(|s| wusel_mind::words::say(&s.name, language).to_owned());
-        let against = [&w::NOBODY, &w::GAMES_OWN, &w::ITSELF_BEFORE].map(|t| self.say(t).to_owned()).into_iter().chain(styles).collect::<Vec<_>>();
+        let against =
+            [&w::NOBODY, &w::GAMES_OWN, &w::ITSELF_BEFORE].map(|t| self.say(t).to_owned()).into_iter().chain(styles).collect::<Vec<_>>();
         // (a style of another game is not among them)
         let chosen = Some(t.against.at()).filter(|n| *n < against.len()).unwrap_or(1);
         let beside = Beside::ALL.iter().position(|b| *b == t.beside).unwrap_or(0);
         let mut out = vec![
             self.line("against", &w::OPPONENT, &w::OPPONENT_HELP, self.choice(against, chosen)),
-            self.line("level", &w::LEVEL, &w::LEVEL_HELP, self.choice(w::LEVELS.iter().map(|l| self.say(l).to_owned()), t.level.saturating_sub(1).into())),
+            self.line(
+                "level",
+                &w::LEVEL,
+                &w::LEVEL_HELP,
+                self.choice(w::LEVELS.iter().map(|l| self.say(l).to_owned()), t.level.saturating_sub(1).into()),
+            ),
             self.line("minutes", &w::LENGTH, &w::LENGTH_HELP, self.slider(t.minutes.into(), 5, 90, 5, Unit::Minutes)),
             self.line("map", &w::MAP, &w::MAP_HELP, self.slider(t.map.into(), 1, 20, 1, Unit::Count)),
             self.line("beside", &w::BESIDE, &w::BESIDE_HELP, self.choice(w::BESIDES.iter().map(|l| self.say(l).to_owned()), beside)),
@@ -281,7 +294,8 @@ impl Editor {
     /// The plan or the rules as cards.
     fn cards(&self, p: Page, rules: bool) -> Page {
         let count = if rules { self.recipe.rules.len() } else { self.recipe.plan.len() };
-        let (new, new_help, most) = if rules { (&w::NEW_RULE, &w::NEW_RULE_HELP, MOST_RULES) } else { (&w::NEW_STAGE, &w::NEW_STAGE_HELP, MOST_STAGES) };
+        let (new, new_help, most) =
+            if rules { (&w::NEW_RULE, &w::NEW_RULE_HELP, MOST_RULES) } else { (&w::NEW_STAGE, &w::NEW_STAGE_HELP, MOST_STAGES) };
         if count == 0 {
             let text = self.say(if rules { &w::NO_RULES } else { &w::NO_STAGES });
             let story = Body::Story { title: self.say(&w::TABS[self.tab]).into(), text: text.into(), pic: None };
@@ -368,7 +382,11 @@ impl Editor {
     }
 
     fn stage_note(&self, s: &Stage) -> String {
-        if s.minutes > 0 { format!("{} {}", self.say(&w::STAGE_MINUTES), wusel_mind::mind::number_text(s.minutes, Unit::Minutes, &self.with.language)) } else { String::new() }
+        if s.minutes > 0 {
+            format!("{} {}", self.say(&w::STAGE_MINUTES), wusel_mind::mind::number_text(s.minutes, Unit::Minutes, &self.with.language))
+        } else {
+            String::new()
+        }
     }
 
     fn stage_words(&self, s: &Stage) -> Vec<String> {
@@ -422,7 +440,12 @@ impl Editor {
         let Some(s) = self.recipe.plan.get(i) else { return self.tab_page() };
         let mut lines = vec![
             self.line("name", &w::NAME, &w::STAGE_NAME_HELP, self.typed(&s.name)),
-            self.line("minutes", &w::STAGE_MINUTES, &w::STAGE_MINUTES_HELP, self.slider(s.minutes, 0, MOST_STAGE_MINUTES, 1, Unit::Minutes)),
+            self.line(
+                "minutes",
+                &w::STAGE_MINUTES,
+                &w::STAGE_MINUTES_HELP,
+                self.slider(s.minutes, 0, MOST_STAGE_MINUTES, 1, Unit::Minutes),
+            ),
             self.head("wants", &w::WANTS),
         ];
         for (n, x) in s.want.iter().enumerate() {
@@ -506,7 +529,12 @@ impl Editor {
                     lines.push(self.line("is", &w::COMPARE, &a.help, self.choice(names, at)));
                 }
                 if a.unit != Unit::YesNo {
-                    lines.push(self.line("than", &w::NUMBER, &a.help, self.slider(c.than, a.from.min(c.than), a.to.max(c.than), a.step, a.unit)));
+                    lines.push(self.line(
+                        "than",
+                        &w::NUMBER,
+                        &a.help,
+                        self.slider(c.than, a.from.min(c.than), a.to.max(c.than), a.step, a.unit),
+                    ));
                 }
             }
         }
@@ -548,7 +576,9 @@ impl Editor {
                 if all.is_empty() {
                     all.extend(&styles::STYLES);
                 }
-                let name = |s: &styles::Style| if games.len() == 1 { self.say(&s.name).to_owned() } else { format!("{} – {}", self.say(&s.name), s.game.title()) };
+                let name = |s: &styles::Style| {
+                    if games.len() == 1 { self.say(&s.name).to_owned() } else { format!("{} – {}", self.say(&s.name), s.game.title()) }
+                };
                 (&w::STYLE, all.into_iter().map(|s| one(s.id, &name(s), self.say(&s.about))).collect(), String::new())
             }
             For::Want(i) => {
@@ -577,7 +607,10 @@ impl Editor {
             }
         };
         let chosen = all.iter().position(|a| a.0 == now);
-        let items: Vec<Item> = all.iter().map(|(name, text, help)| Item { help: help.as_str().into(), ..Item::new(self.id(&format!("one:{name}")), text) }).collect();
+        let items: Vec<Item> = all
+            .iter()
+            .map(|(name, text, help)| Item { help: help.as_str().into(), ..Item::new(self.id(&format!("one:{name}")), text) })
+            .collect();
         let first = items.get(chosen.unwrap_or(0)).map_or(Id::NONE, |i| i.id);
         let list = Items { chosen, ..Items::new("mind one", items) };
         self.new_page(self.say(title), &self.recipe.name).with("list", Body::Items(list)).first(first)
@@ -635,15 +668,25 @@ impl Editor {
             if reports.len() > 1 {
                 numbers.push(now(1, 0, c));
             }
-            Curve { name: self.say(&w::CURVES[c]).into(), top: trial::top(trial::most(&reports, t.alone, c)), numbers: numbers.into_iter().map(|n| n.unwrap_or(0)).collect() }
+            Curve {
+                name: self.say(&w::CURVES[c]).into(),
+                top: trial::top(trial::most(&reports, t.alone, c)),
+                numbers: numbers.into_iter().map(|n| n.unwrap_or(0)).collect(),
+            }
         };
         let stages = reports.first().map_or(Vec::new(), |r| r.stages());
         let recipe = &t.played;
         let mut rows = Vec::new();
         for i in 0..recipe.plan.len() {
             let from = stages.iter().find(|s| s.0 == i).map(|s| s.1);
-            let note = from.map_or_else(|| self.say(&w::NOT_REACHED).into(), |s| wusel_mind::mind::number_text((s / 60).into(), Unit::Minutes, l));
-            rows.push(Row { head: (i == 0).then(|| self.say(&w::TABS[PLAN]).into()), name: stage_text(recipe, i, l), pic: trial::stage_pic(i), note });
+            let note =
+                from.map_or_else(|| self.say(&w::NOT_REACHED).into(), |s| wusel_mind::mind::number_text((s / 60).into(), Unit::Minutes, l));
+            rows.push(Row {
+                head: (i == 0).then(|| self.say(&w::TABS[PLAN]).into()),
+                name: stage_text(recipe, i, l),
+                pic: trial::stage_pic(i),
+                note,
+            });
         }
         for (i, r) in recipe.rules.iter().enumerate() {
             let times = reports.first().map_or(0, |x| x.rule(i).len());
@@ -652,7 +695,12 @@ impl Editor {
                 (0, None) => self.say(&w::NEVER).into(),
                 (n, _) => format!("{n} ×"),
             };
-            rows.push(Row { head: (i == 0).then(|| self.say(&w::TABS[RULES]).into()), name: self.rule_name(r), pic: trial::rule_pic(i), note });
+            rows.push(Row {
+                head: (i == 0).then(|| self.say(&w::TABS[RULES]).into()),
+                name: self.rule_name(r),
+                pic: trial::rule_pic(i),
+                note,
+            });
         }
         // what the program has said until then: the last of it
         let said = reports.first().map_or(&[][..], |r| &r.said[..]);
@@ -765,7 +813,12 @@ fn result(s: &Shown, room: &Room) -> Node {
             numbers.push(row(vec![chip(*color), label(&v.to_string())]).gap(6.0));
         }
         // the top of the scale stands beside its line
-        let chart = row(vec![note(&c.top.to_string()).right().width(Len::Units(SCALE)), picture(trial::curve_pic(n), tall * trial::CURVE_RATIO, tall)]).gap(8.0).align(Align::Start, Align::Start);
+        let chart = row(vec![
+            note(&c.top.to_string()).right().width(Len::Units(SCALE)),
+            picture(trial::curve_pic(n), tall * trial::CURVE_RATIO, tall),
+        ])
+        .gap(8.0)
+        .align(Align::Start, Align::Start);
         column(vec![row(numbers).gap(14.0), chart]).gap(4.0)
     });
     all.push(grid(if narrow { 340.0 } else { 420.0 }, 2, curves.collect()).gap(20.0));
