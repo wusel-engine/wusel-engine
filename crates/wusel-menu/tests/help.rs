@@ -120,7 +120,8 @@ fn a_sheet_leaves_it_alone() {
             let strip = d.ui.texts().iter().find(|t| t.text == idle).map(|t| t.at).unwrap_or_else(|| panic!("{look} {size}: {:?}", d.ui.texts()));
             d.say("category", What::Press);
             d.wait(1.0);
-            assert!(d.ui.places().iter().all(|(_, r)| r.bottom() <= strip.y + 1.0), "{look} {size}: the sheet reaches into the strip");
+            // (a row at the end of its list may be cut off there: its middle counts, as above)
+            assert!(d.ui.places().iter().all(|(_, r)| r.center().1 < strip.y), "{look} {size}: the sheet reaches into the strip");
         }
     }
 }
