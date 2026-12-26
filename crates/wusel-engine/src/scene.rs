@@ -794,6 +794,23 @@ fn pass<'a>(enc: &'a mut wgpu::CommandEncoder, target: &'a wgpu::TextureView, lo
     })
 }
 
+/// So long a picture may wait for the places of a building that was just chosen.
+const PLACES_TIME: std::time::Duration = std::time::Duration::from_millis(3);
+
+/// How far the search for places for the selected building is.
+#[derive(Default)]
+struct MarkerScan {
+    btype: Option<u16>,
+    /// Ticks in blocks, and the cells in the picture, when it began.
+    epoch: u32,
+    seen: [i32; 4],
+    /// The next cell to look at, by its number in the picture.
+    next: usize,
+    done: bool,
+    /// Something in the picture has not been looked at yet.
+    hurry: bool,
+}
+
 pub struct Scene {
     pub land: LandscapeMesh,
     pub land_pipe: LandscapePipeline,
@@ -825,7 +842,7 @@ pub struct Scene {
     pub cursor: (f32, f32),
     /// Placement markers for the selected building: cell → level (1..8).
     markers: std::collections::HashMap<Pos, u8>,
-    marker_scan: (Option<u16>, u32, usize),
+    marker_scan: MarkerScan,
     /// Way of the goods of the market place or port in the panel: (building,
     /// destination, tick block), cells.
     trade_route: ((u32, u32, u32), Vec<Pos>),
@@ -1152,7 +1169,7 @@ impl Scene {
             ui_batch: Batch::default(),
             cursor: (0.0, 0.0),
             markers: std::collections::HashMap::new(),
-            marker_scan: (None, 0, 0),
+            marker_scan: MarkerScan::default(),
             trade_route: Default::default(),
             view: (1, 1),
             audio,
@@ -1612,7 +1629,7 @@ impl Scene {
     pub(crate) fn forget(&mut self) {
         self.world_version = u64::MAX;
         self.tree_falls = Default::default();
-        self.marker_scan = (None, 0, 0);
+        self.marker_scan = MarkerScan::default();
     }
 
     /// Nobody plays this match, it is only looked at: the whole map, without
@@ -1852,27 +1869,26 @@ impl Scene {
         }
     }
 
+    /// Look for places for the selected building in the picture: all of it as soon as it can be done
+    /// when the building was just chosen or the view has moved, then again now and then.
+    fn scan_markers(&mut self) {
+        let begun = std::time::Instant::now();
+        self.scan_some(1500);
+        while self.marker_scan.hurry && !self.marker_scan.done && begun.elapsed() < PLACES_TIME {
+            self.scan_some(500);
+        }
+    }
+
     /// Check up to `budget` cells of the visible area for the selected
-    /// building; restarts when the selection or the game tick block changes.
-    fn scan_markers(&mut self, budget: usize) {
+    /// building; restarts when the selection, the view or the game tick block changes.
+    fn scan_some(&mut self, budget: usize) {
         let Some(btype) = self.ui.selected_building else {
             self.markers.clear();
-            self.marker_scan = (None, 0, 0);
+            self.marker_scan = MarkerScan::default();
             return;
         };
         let g = self.session.game();
         let epoch = g.tick / 16;
-        if self.marker_scan.0 != Some(btype)
-            || self.marker_scan.1 != epoch && self.marker_scan.2 == usize::MAX
-        {
-            if self.marker_scan.0 != Some(btype) {
-                self.markers.clear();
-            }
-            self.marker_scan = (Some(btype), epoch, 0);
-        }
-        if self.marker_scan.2 == usize::MAX {
-            return;
-        }
         // visible cell range
         let (w, h) = self.view;
         let cam = &self.camera;
@@ -1880,17 +1896,29 @@ impl Scene {
         let half_h = h as f32 / 2.0 / cam.zoom;
         let y0 = ((cam.center[1] - half_h) / landscape::TILE_H).floor() as i32 - 2;
         let y1 = ((cam.center[1] + half_h) / landscape::TILE_H).ceil() as i32 + 12;
-        let rows = (y1 - y0).max(1) as usize;
-        let cols = ((2.0 * half_w) / landscape::TILE_W).ceil() as usize + 4;
+        let left = (cam.center[0] - half_w) / landscape::TILE_W;
+        let rows = (y1 - y0).max(1);
+        let cols = ((2.0 * half_w) / landscape::TILE_W).ceil() as i32 + 4;
+        let seen = [y0, rows, left.floor() as i32, cols];
+        let scan = &mut self.marker_scan;
+        // (a view that moves on and on is looked at to its end, then once more where it is by then)
+        if scan.btype != Some(btype) {
+            self.markers.clear();
+            *scan = MarkerScan { btype: Some(btype), epoch, seen, hurry: true, ..MarkerScan::default() };
+        } else if scan.done && (scan.seen != seen || scan.epoch != epoch) {
+            *scan = MarkerScan { btype: Some(btype), epoch, seen, hurry: scan.seen != seen, ..MarkerScan::default() };
+        }
+        if scan.done {
+            return;
+        }
+        let (rows, cols) = (rows as usize, cols as usize);
         let total = rows * cols;
         let player = self.player;
-        let mut k = self.marker_scan.2;
-        let end = (k + budget).min(total);
-        while k < end {
+        let end = (scan.next + budget).min(total);
+        for k in scan.next..end {
             let (r, c) = (k / cols, k % cols);
             let y = y0 + r as i32;
-            let x = ((cam.center[0] - half_w) / landscape::TILE_W + y as f32 * 0.5) as i32 - 2
-                + c as i32;
+            let x = (left + y as f32 * 0.5) as i32 - 2 + c as i32;
             let p = Pos::new(x, y);
             match g.check_build(player, btype, p) {
                 Some(chk) => {
@@ -1900,9 +1928,8 @@ impl Scene {
                     self.markers.remove(&p);
                 }
             }
-            k += 1;
         }
-        self.marker_scan.2 = if k >= total { usize::MAX } else { k };
+        (scan.next, scan.done) = (end.max(scan.next), end >= total);
     }
 
     /// Select a building for placement and compute all markers at once.
@@ -1910,8 +1937,8 @@ impl Scene {
         self.ui.selected_building = btype;
         self.view = view;
         for _ in 0..100 {
-            self.scan_markers(100_000);
-            if self.marker_scan.2 == usize::MAX {
+            self.scan_some(100_000);
+            if self.marker_scan.done {
                 break;
             }
         }
@@ -3111,7 +3138,7 @@ impl Scene {
         if !self.blind {
             self.refresh_world(gpu, &parts);
         }
-        self.scan_markers(1500);
+        self.scan_markers();
         self.update_trade_route();
         let tick_f = self.tick_f();
         let (camera, screen) = self.on_screen(w, h);
