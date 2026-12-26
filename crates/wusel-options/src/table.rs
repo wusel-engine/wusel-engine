@@ -135,6 +135,7 @@ pub const OPTIONS: &[Opt] = &[
     global("menu_size", Kind::Choice(&[("small", "opt-size-small"), ("normal", "opt-size-normal"), ("large", "opt-size-large"), ("largest", "opt-size-largest")])),
     global("fx_volume", Kind::Volume),
     global("music_volume", Kind::Volume),
+    global("work_volume", Kind::Volume),
     Opt { games: &[S4], ..global("own_music", Kind::Switch) },
     global("controller", Kind::Switch),
     global("auto_updates", Kind::Switch),
@@ -420,6 +421,7 @@ pub const OPTIONS: &[Opt] = &[
     local("button_hints", C::Interface, &[S1, S2, S3], Kind::Switch, [0, 1, 1]),
     local("rumble", C::Interface, &[S1, S2, S3], Kind::Switch, [0, 1, 1]),
     local("stereo_effects", C::Interface, &[S1, S2], Kind::Switch, [0, 0, 1]),
+    local("few_equal_sounds", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     rule("transport_plus", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     rule("transport_order", C::Gameplay, &[S3, S4], Kind::Choice(&[ORIGINAL, ("balanced", "opt-transport-order-balanced")]), [0, 0, 0]),
     // (where the original's memory ended; nobody has met such an end in the others)
@@ -443,6 +445,13 @@ pub const OPTIONS: &[Opt] = &[
     rule("archers_retreat", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     rule("leader_for_all", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     rule("signs_stay", C::Gameplay, &[S3, S4], Kind::Switch, [0, 0, 1]),
+    rule(
+        "sign_room",
+        C::Gameplay,
+        &[S4],
+        Kind::Choice(&[ORIGINAL, ("close", "opt-sign-room-close"), ("far", "opt-sign-room-far")]),
+        [0, 0, 0],
+    ),
     // (network games: whoever plays alone can always use them, as in the originals)
     rule("cheats", C::Gameplay, ALL, Kind::Switch, [0, 0, 0]),
     rule("blow_counts", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),

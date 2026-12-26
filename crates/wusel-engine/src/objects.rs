@@ -120,7 +120,7 @@ impl SpriteCache {
         if let Some(s) = self.map.get(&key) {
             return Some(*s);
         }
-        let img = match gfx.image_for(image, player as usize) {
+        let mut img = match gfx.image_for(image, player as usize) {
             Ok(i) => i,
             Err(e) => {
                 log::warn!("gfx {} image {image}: {e}", gfx.number);
@@ -134,17 +134,20 @@ impl SpriteCache {
         // that needs ~78 % black. GUI images draw them solid black.
         let gui = matches!(gfx.number, 0 | 9 | 18 | 19 | 28 | 29 | 39 | 40);
         let shadow = if gui { 255 } else { 200 };
-        let mut rgba = img.rgba.clone();
-        for p in rgba.chunks_mut(4) {
-            if p[3] == 128 && p[0] == 0 && p[1] == 0 && p[2] == 0 {
-                p[3] = shadow;
+        if gfx.is_smooth() {
+            img.mixed_as_light();
+        } else {
+            for p in img.rgba.chunks_mut(4) {
+                if p[3] == 128 && p[0] == 0 && p[1] == 0 && p[2] == 0 {
+                    p[3] = shadow;
+                }
             }
         }
         let offset = [-img.left as f32 * scale, -img.top as f32 * scale];
         let mut s = if is_player_colored(gfx.number) {
-            self.atlas.add_loose(device, queue, (img.width, img.height), &rgba, offset)
+            self.atlas.add_loose(device, queue, (img.width, img.height), &img.rgba, offset)
         } else {
-            self.atlas.add(device, queue, img.width, img.height, &rgba, offset)
+            self.atlas.add(device, queue, img.width, img.height, &img.rgba, offset)
         };
         s.size = [img.width as f32 * scale, img.height as f32 * scale];
         self.map.insert(key, s);
@@ -446,6 +449,8 @@ pub fn wave_sprites(
 pub struct Sets {
     dir: std::path::PathBuf,
     open: HashMap<u32, Option<GfxFile>>,
+    /// The effects of the game and of its add-ons with see-through pictures, where there are some.
+    smooth: [Option<Option<GfxFile>>; 2],
 }
 
 impl Sets {
@@ -453,7 +458,21 @@ impl Sets {
         Self {
             dir: dir.to_owned(),
             open: HashMap::new(),
+            smooth: [None, None],
         }
+    }
+
+    /// Smoke, fire and the like; `addon`: those the add-ons brought.
+    pub fn effects(&mut self, addon: bool) -> Option<&GfxFile> {
+        let (smooth, plain) = if addon { (36, 37) } else { (4, 6) };
+        let dir = &self.dir;
+        let there = self.smooth[usize::from(addon)].get_or_insert_with(|| {
+            GfxFile::open_smooth(dir, smooth).inspect_err(|e| log::info!("gfx set {plain} instead of {smooth}: {e}")).ok()
+        });
+        if there.is_none() {
+            return self.get(plain);
+        }
+        self.smooth[usize::from(addon)].as_ref()?.as_ref()
     }
 
     pub fn get(&mut self, n: u32) -> Option<&GfxFile> {

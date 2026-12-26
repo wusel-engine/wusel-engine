@@ -86,6 +86,7 @@ fn shared_or_personal() {
         "archers_retreat",
         "leader_for_all",
         "signs_stay",
+        "sign_room",
         "cheats",
         "blow_counts",
         "trade_both_ways",
@@ -255,6 +256,7 @@ fn shared_or_personal() {
         "button_hints",
         "rumble",
         "stereo_effects",
+        "few_equal_sounds",
     ];
     for o in OPTIONS.iter().filter(|o| o.in_presets()) {
         let want = if matches!(o.cat, Category::Economy | Category::Military) || rule.contains(&o.key) {

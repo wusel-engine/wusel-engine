@@ -4,7 +4,11 @@
 //! Zeugner).
 
 use crate::{Error, Result, read_file, reader::Reader};
+use std::borrow::Cow;
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 pub const HEADER: usize = 20;
 
@@ -142,6 +146,21 @@ impl Image {
     pub fn half_scale(&self) -> bool {
         self.flags & 0x10 != 0
     }
+
+    /// Pictures with see-through pixels were painted for screens that mix the colours' values as
+    /// they are shown. For one that mixes light their alpha has to be another: dark smoke would
+    /// hardly be seen, white smoke would be too dense. Exact over a ground of middling brightness.
+    pub fn mixed_as_light(&mut self) {
+        let light = |v: f32| v.powf(2.2);
+        const GROUND: f32 = 0.4;
+        for p in self.rgba.chunks_exact_mut(4).filter(|p| (1..255).contains(&p[3])) {
+            let (seen, a) = ((p[0] as f32 * 0.3 + p[1] as f32 * 0.6 + p[2] as f32 * 0.1) / 255.0, p[3] as f32 / 255.0);
+            if (seen - GROUND).abs() > 0.02 {
+                let mixed = light(GROUND + (seen - GROUND) * a);
+                p[3] = (255.0 * (mixed - light(GROUND)) / (light(seen) - light(GROUND))).round().clamp(1.0, 255.0) as u8;
+            }
+        }
+    }
 }
 
 /// What a set's palette index refers to.
@@ -153,9 +172,29 @@ enum PalIndex {
     PerJob(Index),
 }
 
+/// The pictures of a set that stay in their file until one of them is needed.
+struct OnDemand {
+    file: Mutex<File>,
+    /// Where the next picture or the file ends, in order.
+    ends: Vec<u32>,
+}
+
+impl OnDemand {
+    fn read(&self, at: u32) -> Option<Vec<u8>> {
+        let end = *self.ends.get(self.ends.partition_point(|&e| e <= at))?;
+        let mut picture = vec![0; (end - at) as usize];
+        let mut file = self.file.lock().ok()?;
+        file.seek(SeekFrom::Start(at.into())).ok()?;
+        file.read_exact(&mut picture).ok()?;
+        Some(picture)
+    }
+}
+
 pub struct GfxFile {
     pub number: u32,
-    pub data: Vec<u8>,
+    /// Empty where the pictures are read one by one.
+    data: Vec<u8>,
+    on_demand: Option<OnDemand>,
     pub gil: Index,
     pub dil: Option<Index>,
     pub jil: Option<Index>,
@@ -219,6 +258,7 @@ impl GfxFile {
         Ok(Self {
             number,
             data,
+            on_demand: None,
             gil,
             dil,
             jil,
@@ -226,6 +266,46 @@ impl GfxFile {
             pal,
             pal_index,
         })
+    }
+
+    /// A set of effects whose pictures are partly see-through: 4 and 36, which look like 6 and
+    /// 37 otherwise. Their files are large and few of the pictures are ever seen, so each is read
+    /// when it is needed.
+    pub fn open_smooth(gfx_dir: &Path, number: u32) -> Result<Self> {
+        let f = |ext: &str| crate::install::resolve(&gfx_dir.join(format!("{number}.{ext}")));
+        let index = |ext: &str| Index::parse(&read_file(&f(ext))?);
+        let pal = Palettes { data: read_file(&f("p24"))?, format: PixelFormat::Rgba4444 };
+        let (path, gil) = (f("gfx"), index("gil")?);
+        let io = |source| Error::Io { path: path.clone(), source };
+        let file = File::open(&path).map_err(io)?;
+        let mut ends = gil.offsets.clone();
+        ends.push(file.metadata().map_err(io)?.len().min(u32::MAX.into()) as u32);
+        ends.sort_unstable();
+        Ok(Self {
+            number,
+            data: Vec::new(),
+            on_demand: Some(OnDemand { file: Mutex::new(file), ends }),
+            gil,
+            dil: Some(index("dil")?),
+            jil: Some(index("jil")?),
+            sil: None,
+            pal,
+            pal_index: PalIndex::PerJob(index("pi2")?),
+        })
+    }
+
+    /// Whether its pictures are partly see-through ([`Self::open_smooth`]).
+    pub fn is_smooth(&self) -> bool {
+        matches!(self.pal.format, PixelFormat::Rgba4444)
+    }
+
+    /// The file from the header of image `i` on.
+    pub fn stored(&self, i: usize) -> Option<Cow<'_, [u8]>> {
+        let at = *self.gil.offsets.get(i)?;
+        match &self.on_demand {
+            Some(pictures) => pictures.read(at).map(Cow::Owned),
+            None => self.data.get(at as usize..).map(Cow::Borrowed),
+        }
     }
 
     pub fn len(&self) -> usize {
@@ -364,13 +444,8 @@ impl GfxFile {
     }
 
     pub fn decode(&self, i: usize, pal: &[[u8; 4]; 256]) -> Result<Image> {
-        let off = *self
-            .gil
-            .offsets
-            .get(i)
-            .ok_or_else(|| Error::Invalid(format!("image {i} out of range")))?
-            as usize;
-        let mut r = Reader::at(&self.data, off);
+        let stored = self.stored(i).ok_or_else(|| Error::Invalid(format!("image {i} out of range")))?;
+        let mut r = Reader::new(&stored);
         let (width, height, left, top, flags, id) = if byte_header(self.number) {
             let (w, h, l, t) = (r.u8()?, r.u8()?, r.u8()?, r.u8()?);
             (w as u32, h as u32, l as i32, t as i32, 0u8, r.u32()?)

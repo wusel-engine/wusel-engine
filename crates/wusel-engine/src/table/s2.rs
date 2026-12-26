@@ -185,6 +185,7 @@ impl Screen {
             master: now.master,
             effects: now.fx,
             music: now.music,
+            work: now.work,
             stereo: on("stereo_effects"),
             ..Default::default()
         };

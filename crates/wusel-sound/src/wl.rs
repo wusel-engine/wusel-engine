@@ -94,6 +94,12 @@ fn sides(pan: f32) -> (f32, f32) {
     (most, if right <= left { right / most / 2.0 } else { 1.0 - left / most / 2.0 })
 }
 
+/// People and houses at work, by the name of a sound of the land.
+fn is_work(name: &str) -> bool {
+    let others = ["sound/military/", "sound/animals/", "sound/create_construction_site"];
+    !others.iter().any(|o| name.starts_with(o))
+}
+
 /// How likely a sound of the land is heard, 0 to 1. `rest`: seconds since the last time.
 fn chance(priority: u16, rest: f64) -> f64 {
     if rest > REST { 1.0 } else { f64::from(priority) / f64::from(FULL) * rest / REST }
@@ -196,7 +202,11 @@ impl Speaker {
         }
         let group = if w.interface { INTERFACE } else { WORLD };
         let (gain, pan) = sides(w.pan);
-        let gain = gain * w.gain.clamp(0.0, 1.0);
+        let work = if !w.interface && is_work(w.name) { f32::from(self.settings.work.min(100)) / 100.0 } else { 1.0 };
+        let gain = gain * w.gain.clamp(0.0, 1.0) * work;
+        if gain <= 0.0 {
+            return;
+        }
         if set.samples.is_none() {
             set.waiting = Some((now, group, gain, pan));
         } else {
@@ -273,6 +283,12 @@ mod tests {
         assert_eq!(chance(5000, 10.0), 0.25);
         assert_eq!(chance(5000, 0.0), 0.0);
         assert_eq!(chance(100, 30.0), 1.0);
+    }
+
+    #[test]
+    fn work_and_others() {
+        assert!(["sound/smiths/smith", "sound/woodcutting/tree_falling", "sound/farm/sheep"].iter().all(|n| is_work(n)));
+        assert!(!["sound/military/site_occupied", "sound/animals/bird"].iter().any(|n| is_work(n)));
     }
 
     /// Only with the game's data: every sound and one piece of music can be read.

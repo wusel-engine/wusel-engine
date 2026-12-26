@@ -34,6 +34,7 @@ mod preview;
 mod signals;
 pub(crate) mod stuck;
 pub mod window;
+pub(crate) mod work;
 
 /// Where a building's composite takes its worker's settler patch.
 struct WorkerSlot {
@@ -156,14 +157,6 @@ fn vehicle_order(p: Pos, vtype: u8) -> (u32, u32) {
     }
 }
 
-/// The settler's animation shows something being picked up, and it is played
-/// for putting it down.
-fn puts_down(g: &Game, tribe: u8, s: &wusel_game::entity::Settler) -> bool {
-    let wusel_game::entity::Activity::Job(run) = &s.activity else { return false };
-    let rules = g.rules();
-    rules.data.job(tribe as usize, run.list).and_then(|nodes| nodes.get(run.node)).is_some_and(|n| !n.forward)
-}
-
 /// Sprites of one vehicle: body (moving, firing or under construction) and
 /// the bow wave of moving ships (job). Frame of an animated building patch
 /// at game tick `tick`: one step per game tick, Roman and Viking buildings
@@ -206,11 +199,6 @@ pub(crate) fn pastime(g: &Game, e: &wusel_game::entity::Entity, s: &wusel_game::
 fn trace_id() -> Option<u32> {
     static T: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
     *T.get_or_init(|| std::env::var("WUSEL_DEBUG_TRACE_ID").ok()?.parse().ok())
-}
-
-fn patch_frame(tick: u32, tribe: u8, frames: usize) -> usize {
-    let step = if tribe <= 1 { 3 } else { 1 };
-    (tick / step) as usize % frames.max(1)
 }
 
 /// House kinds whose role draws the piles marked `patch` with the building
@@ -313,6 +301,7 @@ fn building_overlays(
     tint: [u8; 4],
     selected: bool,
     people: Option<wusel_formats_s3::contents::People>,
+    moving: &crate::moving::Moving,
     out: &mut Vec<Draw>,
     worker_slots: &mut Vec<WorkerSlot>,
 ) {
@@ -333,47 +322,36 @@ fn building_overlays(
     let mut push = |sprite: SpriteRef, off: (i32, i32)| pusher(out, sprite, off);
     let military = matches!(info.house_kind, house::MILITARY | house::CASTLE);
     let tower = g.mil.towers.get(&e.id);
-    // building patches: PERMANENT ones cycle; TIMED ones rest on frame 0
-    // between runs; EVENT ones are off until triggered
+    // parts of the house that move
     let mut patch_sprites: Vec<(i32, SpriteRef)> = Vec::new();
-    let is_farm = b.btype == wusel_game::dark::bt::MUSHROOM_FARM;
     let set = look(e.tribe, b.btype).tribe;
     if let (None, Some(gfx)) = (people, sets.get(10 + u32::from(set))) {
-        for p in &info.patches {
-            if p.kind == 2 || p.job <= 0 {
-                continue;
+        let mut show = |slot: i32, picture: usize| {
+            if let Some(sp) = sprites.get(&gpu.device, &gpu.queue, gfx, picture, e.owner.saturating_sub(1)) {
+                patch_sprites.push((slot, sp));
             }
-            let Some((first, frames)) = gfx.layer_frames(p.job as usize) else {
-                continue;
-            };
-            // PERMANENT animates only with ticks ≠ 0; TIMED with ticks = 0
-            // loops without pauses, otherwise it rests on frame 0 (its run
-            // times depend on the original's rand(), not reproduced)
-            let animated = match p.kind {
-                0 => p.ticks != 0,
-                _ => p.ticks == 0,
-            };
-            let frame = if animated {
-                patch_frame(g.tick, set, frames)
-            } else if is_farm {
-                // open for spores, the spores flow in, the sphere grows
-                use wusel_game::dark::FarmPhase::{Flow, Open};
-                let Some(farm) = g.dark.farms.get(&e.id) else { continue };
+        };
+        let layer = |job: i32| gfx.layer_frames(usize::try_from(job).ok()?);
+        if b.btype == wusel_game::dark::bt::MUSHROOM_FARM {
+            // open for spores, the spores flow in, the sphere grows
+            use wusel_game::dark::FarmPhase::{Flow, Open};
+            for p in &info.patches {
+                let Some((farm, (first, frames))) = g.dark.farms.get(&e.id).zip(layer(p.job)) else { continue };
                 let runs = |phase| (farm.phase == phase).then(|| (g.tick - farm.since) as usize % frames);
                 let shown = match p.slot {
                     0 => runs(Open),
                     1 => runs(Flow),
                     _ => (usize::from(farm.sphere) % (frames + 1)).checked_sub(1),
                 };
-                let Some(frame) = shown else { continue };
-                frame
-            } else {
-                0
-            };
-            if let Some(sp) =
-                sprites.get(&gpu.device, &gpu.queue, gfx, first + frame, e.owner.saturating_sub(1))
-            {
-                patch_sprites.push((p.slot, sp));
+                if let Some(frame) = shown {
+                    show(p.slot, first + frame);
+                }
+            }
+        } else {
+            for p in moving.parts(e, b, &info, set, g.tick, &mut |job| layer(job).map_or(1, |l| l.1)) {
+                if let Some((first, _)) = layer(p.job) {
+                    show(p.slot, first + p.frame);
+                }
             }
         }
     }
@@ -481,6 +459,16 @@ fn building_overlays(
     };
     if inhabited && people.is_none() {
         draw_flag(sprites, sets, gpu, g, e, b, military, info.miniflag, &mut push);
+    }
+    // smoke over the chimney, steam over the oven
+    if let (None, Some(gfx)) = (people, sets.effects(false)) {
+        let way = |job| (0..gfx.directions()).find(|&d| gfx.first_frame(job, d).is_some()).unwrap_or(0);
+        if let Some((job, frame, off)) = moving.smoke(e, g.tick, |job| gfx.frame_count(job, way(job)))
+            && let Some(image) = gfx.frame(job, way(job), frame)
+            && let Some(sp) = sprites.get(&gpu.device, &gpu.queue, gfx, image, 0)
+        {
+            push(sp, off);
+        }
     }
     // selection marker (accessory 28) last in the composite
     if selected {
@@ -1324,7 +1312,8 @@ impl Scene {
         if let Some(zoom) = self.ui.share_zoom(self.camera.zoom) {
             self.camera.zoom = zoom;
         }
-        for snd in std::mem::take(&mut self.ui.script.sounds) {
+        // (many messages at once ring one bell)
+        for snd in std::collections::BTreeSet::from_iter(std::mem::take(&mut self.ui.script.sounds)) {
             self.audio.gui_sound(snd as usize);
         }
         for c in self.ui.take_commands() {
@@ -1882,7 +1871,12 @@ impl Scene {
                     let Some(job) = job else { continue };
                     let moving = (tick_f - s.step_start as f32) < s.step_ticks as f32;
                     let frames = gfx.frame_count(job, dir).max(1);
+                    let step = work::Step::of(g, e.tribe, s);
+                    let anim_start = step.map_or(anim_start, |step| step.since);
+                    // (nobody walks on the spot)
                     let anim_job = anim > 0
+                        && !work::walks(anim)
+                        && step.is_none_or(work::Step::works)
                         && (pastime.is_some()
                             || s.strike
                             || !matches!(
@@ -1897,22 +1891,14 @@ impl Scene {
                         let own = g.rules().frames(e.tribe, i32::from(s.anim), i32::from(s.dir)).max(1) as usize;
                         disguise::in_the_middle(age % own, own, frames)
                     } else if anim_job {
-                        age % frames
+                        step.map_or(age % frames, |step| step.picture(age, frames))
                     } else {
                         0
                     };
-                    let target = s.vpos.unwrap_or(e.pos);
-                    let a = hpos(s.from);
-                    let b = hpos(target);
-                    let t = if s.step_ticks == 0 {
-                        1.0
-                    } else {
-                        ((tick_f - s.step_start as f32) / s.step_ticks as f32).clamp(0.0, 1.0)
-                    };
-                    let at = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+                    let at = work::place(g, e, s, tick_f);
                     let order = (e.pos.y as u32 * 4 + 1, e.pos.x as u32);
                     if let Some(people) = whose.get(colour) {
-                        let m = guise::moment(tick_f, anim_start, frames, moving, anim_job, puts_down(g, e.tribe, s));
+                        let m = guise::moment(tick_f, anim_start, frames, moving, anim_job, step.is_some_and(work::Step::puts_down));
                         let pose = wusel_looks::s3_for_s4::pose(stype, anim, carrying, people, m);
                         let spot = Spot { at, order, tint, color: colour.saturating_sub(1) };
                         let mut draws = Vec::new();
@@ -2025,6 +2011,7 @@ impl Scene {
                                     tint,
                                     selected,
                                     Some(people),
+                                    &self.mil.moving,
                                     &mut out,
                                     &mut worker_slots,
                                 );
@@ -2058,6 +2045,7 @@ impl Scene {
                                 own_tint,
                                 selected_building == Some(e.id),
                                 None,
+                                &self.mil.moving,
                                 &mut out,
                                 &mut worker_slots,
                             );
@@ -2409,15 +2397,14 @@ impl Scene {
                 continue;
             }
             let order = (e.pos.y as u32 * 4 + 2, e.pos.x as u32);
-            let spot = Spot { at: hpos(s.vpos.unwrap_or(e.pos)), order, tint: [255; 4], color: 0 };
+            let spot = Spot { at: work::place(g, e, s, tick_f), order, tint: [255; 4], color: 0 };
             if let Some(mut b) = Brush::new(&mut self.sprites, gpu, out) {
                 b.caught(spot, (tick_f - since as f32).max(0.0) as u32);
             }
         }
-        // impact / destruction animations (effect set 6, job = effect id;
-        // add-on effects 100.. from set 37)
+        // impact / destruction animations (job = effect id; those of the add-ons from 100 on)
         for addon in [false, true] {
-            let Some(gfx) = self.sets.get(if addon { 37 } else { 6 }) else {
+            let Some(gfx) = self.sets.effects(addon) else {
                 continue;
             };
             for ef in &self.mil.effects {
@@ -2451,7 +2438,7 @@ impl Scene {
             }
         }
         // butterflies, birds, seagulls (effects, too); fish, dolphins, sharks (animals)
-        if let Some(gfx) = self.sets.get(6) {
+        if let Some(gfx) = self.sets.effects(false) {
             for f in &self.mil.critters.flyers {
                 if self.mil.fog_at(f.from) >= 3 && self.mil.fog_at(f.to) >= 3 {
                     continue;
@@ -2525,7 +2512,7 @@ impl Scene {
             if !w.inside(from) || !w.inside(to) || self.mil.fog_at(from) >= 3 {
                 continue;
             }
-            let Some(gfx) = self.sets.get(6) else { continue };
+            let Some(gfx) = self.sets.effects(false) else { continue };
             let age = (tick_f - start as f32).max(0.0);
             let (job, t) = match age < grow as f32 {
                 true => (crate::mil_view::fx::SPORES_GROW, 0.0),
@@ -2596,20 +2583,8 @@ impl Scene {
     fn selection_marks(&mut self, gpu: &Gpu) {
         let g = self.session.game();
         let tick_f = self.tick_f();
-        let w = &g.world;
-        let hpos = |p: Pos| landscape::point_pos(p.x as u32, p.y as u32, w.height[w.idx(p)]);
         // (anchor, selection frame, spell icon, health icon)
         let mut marks: Vec<([f32; 2], Option<usize>, Option<usize>, Option<usize>)> = Vec::new();
-        let settler_at = |s: &wusel_game::entity::Settler, pos: Pos| {
-            let target = s.vpos.unwrap_or(pos);
-            let t = if s.step_ticks == 0 {
-                1.0
-            } else {
-                ((tick_f - s.step_start as f32) / s.step_ticks as f32).clamp(0.0, 1.0)
-            };
-            let (a, b) = (hpos(s.from), hpos(target));
-            [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
-        };
         // spell icons on every visible unit, any owner, selected or not
         let tick = g.tick;
         for (&id, u) in &g.mil.units {
@@ -2630,7 +2605,7 @@ impl Scene {
                 continue;
             };
             if !self.mil.selected.contains(&id) {
-                marks.push((settler_at(s, e.pos), None, Some(icon), None));
+                marks.push((work::place(g, e, s, tick_f), None, Some(icon), None));
             }
         }
         for &id in &self.mil.selected {
@@ -2652,7 +2627,7 @@ impl Scene {
                 continue;
             }
             let Kind::Settler(s) = &e.kind else { continue };
-            let at = settler_at(s, e.pos);
+            let at = work::place(g, e, s, tick_f);
             // accessory icons at the settler's sprite anchor: the
             // selection frame by rank, then the health bar
             let frame = marks::settler(s.stype);
@@ -2973,7 +2948,8 @@ impl Scene {
         let audio_view = crate::audio::View::new(&self.camera, w, h);
         let whose = Whose::of(self.session.running(), &mut self.sprites);
         self.audio.set_guises(whose.all());
-        self.audio.update(self.session.game(), &audio_view, tick_f, self.mil.fog.as_ref());
+        self.audio.few_equal = crate::options::on("few_equal_sounds");
+        self.audio.update(self.session.game(), &audio_view, tick_f, self.mil.fog.as_ref(), &self.mil.moving);
         for (at, what) in std::mem::take(&mut self.mil.notices) {
             if let Some((name, kind)) = crate::warnings::line(what) {
                 let g = self.session.game();

@@ -3,7 +3,7 @@
 //! handed out as map storage piles, so each chain runs quickly.
 
 use wusel_formats::{install, map::MapFile};
-use wusel_game::entity::{Activity, Id, JobRun, Kind, PileRole};
+use wusel_game::entity::{Activity, Id, JobRun, Kind, PileRole, RoleState};
 use wusel_game::game::{Command, Game, PriorityMove};
 use wusel_game::grid::{Pos, Spiral};
 use std::sync::{Arc, OnceLock};
@@ -30,9 +30,27 @@ fn gd(name: &str) -> u8 {
     rules().names().g(&format!("GOOD_{name}")) as u8
 }
 
+/// Runs on, and whoever goes into his house meanwhile does so at its door.
 fn run(g: &mut Game, ticks: u32) {
     for _ in 0..ticks {
+        let outside: Vec<Id> = g
+            .entities
+            .iter()
+            .filter(|e| e.alive && matches!(&e.kind, Kind::Settler(s) if s.visible && s.home != 0))
+            .map(|e| e.id)
+            .collect();
         g.step(&[]);
+        for id in outside {
+            let Some(e) = g.entities.get(id).filter(|e| e.alive) else { continue };
+            let Kind::Settler(s) = &e.kind else { continue };
+            let Some(house) = g.entities.get(s.home).filter(|h| h.alive) else { continue };
+            let Kind::Building(b) = &house.kind else { continue };
+            if s.visible || b.worker != id || !matches!(s.activity, Activity::Idle) {
+                continue;
+            }
+            let door = g.building_info(house.tribe, b.btype).unwrap().door;
+            assert_eq!(e.pos, house.pos.offset(door.0, door.1), "the worker of house {} at {:?}", b.btype, house.pos);
+        }
     }
 }
 
@@ -279,7 +297,16 @@ fn grain_mill_bakery_chain() {
     give(&mut g, 1, gd("SCYTHE"), 1);
     give(&mut g, 1, gd("WATER"), 8);
     let (grain, flour, bread) = (gd("GRAIN"), gd("FLOUR"), gd("BREAD"));
-    let t = run_until(&mut g, 20_000, |g| produced(g, 1, bread) >= 2);
+    let mut stirs = [Vec::new(), Vec::new()];
+    let t = (0..20_000).find(|_| {
+        run(&mut g, 1);
+        for (house, what) in &g.stirs {
+            if let Some(i) = [mill, bakery].iter().position(|h| h == house) {
+                stirs[i].push(*what);
+            }
+        }
+        produced(&g, 1, bread) >= 2
+    });
     eprintln!(
         "bread after {t:?}: grain {} flour {} bread {}\n  farm {}\n  mill {}\n  bakery {}",
         produced(&g, 1, grain),
@@ -296,6 +323,11 @@ fn grain_mill_bakery_chain() {
         .count();
     eprintln!("growing wheat entities {crops}");
     assert!(t.is_some(), "bread produced from grain the farm grew");
+    // the wheel turns while the miller works, the baker heats his oven and opens it twice
+    let [wheel, oven] = stirs;
+    assert!(wheel.len() >= 4 && wheel.chunks(2).all(|c| [22, 32].starts_with(c)), "{wheel:?}");
+    let round = [23, 4, 43, 17, 23, 27, 5, 43];
+    assert!(oven.len() > round.len() && oven.chunks(round.len()).all(|c| round.starts_with(c)), "{oven:?}");
 }
 
 #[test]
@@ -590,12 +622,20 @@ fn animal_ranch_and_slaughterhouse() {
         return;
     };
     let ranch = place(&mut g, 1, "ANIMALRANCH");
+    assert_eq!(g.entities.building(ranch).unwrap().counter, 1, "one is there from the start");
     let sl = place(&mut g, 1, "SLAUGHTERHOUSE");
     give(&mut g, 1, gd("AXE"), 1);
     give(&mut g, 1, gd("GRAIN"), 24);
     give(&mut g, 1, gd("WATER"), 24);
     let (sheep, meat) = (gd("SHEEP"), gd("MEAT"));
-    let t = run_until(&mut g, 20_000, |g| produced(g, 1, meat) >= 1);
+    let mut herd = 1;
+    let t = run_until(&mut g, 20_000, |g| {
+        let b = g.entities.building(ranch).unwrap();
+        // a new one is there as soon as they begin to feed them, not when they are done
+        assert!(b.counter <= herd || b.role == RoleState::Working, "{} after {herd}", b.counter);
+        herd = b.counter;
+        produced(g, 1, meat) >= 1
+    });
     eprintln!(
         "meat after {t:?}: sheep {}\n  ranch {}\n  slaughter {}",
         produced(&g, 1, sheep),
@@ -927,6 +967,48 @@ fn place_mine(g: &mut Game, name: &str, kind: u8) -> Option<Id> {
         .map(|p| (deposit(g, p, kind), p))
         .max_by_key(|x| (x.0, std::cmp::Reverse((x.1.y, x.1.x))))?;
     g.place_finished_building(1, bt(name), at)
+}
+
+/// A click means the nearest house that fits, up to five steps from its own place.
+#[test]
+fn the_nearest_house_around_a_click() {
+    let Some(mut g) = game("Map/Campaign/viking01.map") else { return };
+    let mine = place_mine(&mut g, "COALMINE", 1).unwrap();
+    let at = g.entities.get(mine).unwrap().pos;
+    let only = |id: Id| id == mine;
+    for (roof, found) in [(at, true), (at.offset(-2, -5), true), (at.offset(0, 5), true), (at.offset(-3, -6), false)] {
+        assert_eq!(g.nearest_house(roof, 5, only).is_some(), found, "{roof:?}, mine {at:?}");
+    }
+    assert_eq!(g.nearest_house(at, 5, |_| true), Some(mine));
+    assert_eq!(g.nearest_house(at, 5, |_| false), None);
+}
+
+/// The Romans' ore carts are painted where they come out of the house; the other peoples' miners
+/// walk out of the door.
+#[test]
+fn ore_carts_come_out_of_the_mine() {
+    for (tribe, from_the_house) in [(0, true), (1, false)] {
+        let Some(mut g) = game("Map/Campaign/viking01.map") else { return };
+        g.players[0].tribe = tribe;
+        for id in g.entities.iter().map(|e| e.id).collect::<Vec<_>>() {
+            g.entities.get_mut(id).unwrap().tribe = tribe;
+        }
+        let mine = place_mine(&mut g, "COALMINE", 1).unwrap();
+        give(&mut g, 1, gd("PICKAXE"), 1);
+        give(&mut g, 1, gd("BREAD"), 8);
+        let working = |g: &Game| matches!(g.entities.building(mine).unwrap().role, RoleState::Working);
+        // (the houses of the map itself keep doors that are not this people's)
+        let works = (0..4000).any(|_| {
+            g.step(&[]);
+            working(&g)
+        });
+        assert!(works, "the miner works");
+        let house = g.entities.get(mine).unwrap().pos;
+        let miner = g.entities.building(mine).unwrap().worker;
+        let miner = g.entities.settler(miner).unwrap();
+        let begin = if from_the_house { miner.vpos.unwrap() } else { miner.from };
+        assert_eq!(begin == house, from_the_house, "people {tribe}: {begin:?}, house {house:?}");
+    }
 }
 
 #[test]
@@ -1299,7 +1381,211 @@ fn a_stopped_site_lets_its_people_go() {
     run_until(&mut g, 9000, |g| site(g).is_none()).expect("it is finished after all");
 }
 
-/// A house is stopped while a carrier is on his way to it: he brings what he has, and no pile
+/// A carrier on his way for one of some piles: who, what he carries, where he is, where he was
+/// when he was asked.
+type OnTheWay = (Id, u8, Pos, Pos);
+
+fn on_the_way(g: &Game, piles: &[Id]) -> Vec<OnTheWay> {
+    let mut found = Vec::new();
+    for e in g.entities.iter().filter(|e| e.alive) {
+        let Kind::Settler(s) = &e.kind else { continue };
+        let Activity::Job(run) = &s.activity else { continue };
+        let Some(from) = run.return_to else { continue };
+        if piles.contains(&run.dest) || s.carrying == 0 && piles.contains(&run.source) {
+            found.push((e.id, s.carrying, e.pos, from));
+        }
+    }
+    found
+}
+
+fn piles_of(g: &Game, house: Id) -> Vec<Id> {
+    let b = g.entities.building(house).unwrap();
+    let own = b.site.iter().flat_map(|s| s.piles).chain(b.piles.iter().copied());
+    own.filter(|&p| p != 0).collect()
+}
+
+/// A place for a house of player 1 that is at least 16 cells away from where his people begin.
+fn away(g: &Game, name: &str) -> Pos {
+    let start = g.players[0].start;
+    let sp = Spiral::get();
+    let mut cells = sp.entries[sp.first(16)..sp.last(45)].iter().map(|e| start.offset(e.dx as i32, e.dy as i32));
+    cells.find(|&p| g.check_build(1, bt(name), p).is_some()).unwrap_or_else(|| panic!("no place for {name}"))
+}
+
+/// When somebody like `who` is on his way for `house`, `order` is given: everybody on the way for
+/// it is free at once and stays where he is, what he carried lies beside him, and no pile waits
+/// for him.
+fn all_free_where_they_are(g: &mut Game, house: Id, who: impl Fn(&OnTheWay) -> bool, order: Command, what: &str) {
+    let there = (0..9000).any(|_| {
+        g.step(&[]);
+        on_the_way(g, &piles_of(g, house)).iter().any(&who)
+    });
+    assert!(there, "nobody is on the way: {what}");
+    let piles = piles_of(g, house);
+    let people = on_the_way(g, &piles);
+    cmd(g, order);
+    assert!(on_the_way(g, &piles).is_empty(), "{what}");
+    for &(id, good, at, _) in &people {
+        let s = g.entities.settler(id).unwrap();
+        assert!(s.is_idle() && s.carrying == 0, "{what}: {:?}", s.activity);
+        let beside = |e: &wusel_game::entity::Entity| e.alive && e.pos.dist(at) <= 6 && matches!(&e.kind, Kind::Pile(p) if p.good == good && p.amount > 0);
+        assert!(good == 0 || g.entities.iter().any(beside), "{what}: good {good} lies near {at:?}");
+    }
+    let mut locked = 0;
+    let mut asked = 0;
+    for e in g.entities.iter().filter(|e| e.alive) {
+        match &e.kind {
+            Kind::Pile(p) => locked += usize::from(p.leaving),
+            Kind::Settler(s) => match &s.activity {
+                Activity::Job(run) if run.return_to.is_some() => asked += usize::from(s.carrying == 0 && run.source != 0),
+                Activity::Convert { .. } => asked += 1,
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+    assert_eq!(locked, asked, "{what}: units kept for somebody");
+    (0..120).for_each(|_| g.step(&[]));
+    for (id, _, at, from) in people {
+        let e = g.entities.get(id).unwrap();
+        let free = g.entities.settler(id).is_some_and(|s| s.is_idle());
+        assert!(!free || e.pos.dist(at) <= 5, "{what}: was at {at:?}, came from {from:?}, is at {:?}", e.pos);
+    }
+}
+
+/// Who has something and has come a good way with it.
+fn far_with_a_good(c: &OnTheWay) -> bool {
+    c.1 != 0 && c.2.dist(c.3) > 8
+}
+
+/// A site is pulled down: carriers with boards and stones for it and those who were still to
+/// fetch some are free where they are.
+#[test]
+fn nobody_goes_on_to_a_site_that_is_gone() {
+    let whom: [(&str, fn(&OnTheWay) -> bool); 2] = [("with a good", far_with_a_good), ("still to fetch it", |c| c.1 == 0)];
+    for (what, who) in whom {
+        let Some(mut g) = game("Map/Multiplayer/Arena.map") else { return };
+        let at = away(&g, "SAWMILL");
+        cmd(&mut g, Command::Build { player: 1, btype: bt("SAWMILL"), at });
+        let site = g.world.map_obj[g.world.idx(at)];
+        all_free_where_they_are(&mut g, site, who, Command::Demolish { id: site }, what);
+    }
+}
+
+/// A finished house: those who bring logs, and those who were to fetch its boards.
+#[test]
+fn nobody_goes_on_to_a_house_that_is_gone() {
+    let Some(mut g) = game("Map/Campaign/roman01.map") else { return };
+    let mill = |g: &mut Game| {
+        let at = away(g, "SAWMILL");
+        give(g, 1, gd("SAW"), 1);
+        give(g, 1, gd("LOG"), 32);
+        g.place_finished_building(1, bt("SAWMILL"), at).unwrap()
+    };
+    let first = mill(&mut g);
+    all_free_where_they_are(&mut g, first, far_with_a_good, Command::SetWorking { id: first, on: false }, "a house is stopped");
+    cmd(&mut g, Command::SetWorking { id: first, on: true });
+    all_free_where_they_are(&mut g, first, far_with_a_good, Command::Demolish { id: first }, "a house is pulled down");
+
+    let second = mill(&mut g);
+    let store = place(&mut g, 1, "STORAGEAREA");
+    let accept = |on| Command::SetStorageAccept { id: store, good: gd("BOARD"), on };
+    cmd(&mut g, accept(true));
+    let boards = piles_of(&g, second).into_iter().find(|&p| g.entities.pile(p).unwrap().good == gd("BOARD")).unwrap();
+    g.entities.pile_mut(boards).unwrap().amount = 8;
+    all_free_where_they_are(&mut g, store, far_with_a_good, accept(false), "a storage takes no more boards");
+    cmd(&mut g, accept(true));
+    let fetches = |c: &OnTheWay| c.1 == 0;
+    all_free_where_they_are(&mut g, second, fetches, Command::Demolish { id: second }, "somebody fetches boards");
+}
+
+/// Those who look on hear of every house that falls, once: a big or a small one, pulled down or
+/// destroyed.
+#[test]
+fn a_falling_house_is_seen_once() {
+    let Some(mut g) = game("Map/Campaign/roman01.map") else { return };
+    for (name, big) in [("SAWMILL", true), ("WOODCUTTERHUT", false)] {
+        for destroyed in [false, true] {
+            let id = place(&mut g, 1, name);
+            let at = g.entities.get(id).unwrap().pos;
+            g.step(&[]);
+            assert!(g.falls.is_empty());
+            if destroyed {
+                g.burn_building(id);
+            } else {
+                cmd(&mut g, Command::Demolish { id });
+            }
+            assert_eq!(g.falls, [wusel_game::game::Fall { at, btype: bt(name), big, destroyed }]);
+            g.step(&[]);
+            assert!(g.falls.is_empty());
+        }
+    }
+}
+
+/// The carrier who was to fetch the tool for a house stays a carrier, and the tool is there for
+/// others.
+#[test]
+fn no_tool_for_a_house_that_is_gone() {
+    let Some(mut g) = game("Map/Campaign/roman01.map") else { return };
+    give(&mut g, 1, gd("SAW"), 1);
+    // (others may be on the way to a saw of their own: only those nobody goes for count)
+    let free_saws = |g: &Game| -> i32 {
+        let of = |e: &wusel_game::entity::Entity| match &e.kind {
+            Kind::Pile(p) if e.alive && p.good == gd("SAW") => Some(i32::from(p.amount) - i32::from(p.leaving)),
+            _ => None,
+        };
+        g.entities.iter().filter_map(of).sum()
+    };
+    let mill = place(&mut g, 1, "SAWMILL");
+    let goes = |g: &Game| {
+        let w = g.entities.building(mill).unwrap().worker;
+        g.entities.settler(w).is_some_and(|s| matches!(s.activity, Activity::Convert { .. })).then_some(w)
+    };
+    let who = (0..500).find_map(|_| {
+        g.step(&[]);
+        goes(&g)
+    });
+    let who = who.expect("somebody goes for the saw");
+    let at = g.entities.get(who).unwrap().pos;
+    let before = free_saws(&g);
+    cmd(&mut g, Command::Demolish { id: mill });
+    assert_eq!(free_saws(&g), before + 1);
+    (0..200).for_each(|_| g.step(&[]));
+    assert_eq!(free_saws(&g), before + 1);
+    let s = g.entities.settler(who).unwrap();
+    assert!(s.is_idle() && s.stype == wusel_game::ids::settler::CARRIER, "{:?}", s.activity);
+    assert!(g.entities.get(who).unwrap().pos.dist(at) <= 5);
+}
+
+/// Builders who have hammered at a site step aside when it is pulled down, as when it is
+/// finished; the others stay where they are.
+#[test]
+fn builders_step_aside_from_a_site_that_is_gone() {
+    let Some(mut g) = game("Map/Multiplayer/Arena.map") else { return };
+    let at = away(&g, "SAWMILL");
+    cmd(&mut g, Command::Build { player: 1, btype: bt("SAWMILL"), at });
+    let site = g.world.map_obj[g.world.idx(at)];
+    let builders = |g: &Game| -> Vec<(Id, bool, Pos)> {
+        let b = g.entities.building(site).unwrap();
+        let all = b.site.iter().flat_map(|s| s.builders.iter().map(|b| b.1));
+        all.map(|id| (id, matches!(g.entities.settler(id).unwrap().activity, Activity::Build { until, .. } if until != 0), g.entities.get(id).unwrap().pos)).collect()
+    };
+    let hammers = (0..12_000).any(|_| {
+        g.step(&[]);
+        builders(&g).iter().any(|b| b.1)
+    });
+    assert!(hammers, "nobody builds");
+    let people = builders(&g);
+    cmd(&mut g, Command::Demolish { id: site });
+    (0..80).for_each(|_| g.step(&[]));
+    for (id, worked, at) in people {
+        let way = g.entities.get(id).unwrap().pos.dist(at);
+        assert!(g.entities.settler(id).unwrap().is_idle());
+        assert!(if worked { (1..=5).contains(&way) } else { way <= 3 }, "worked: {worked}, went {way} cells");
+    }
+}
+
+/// A house is stopped while a carrier is on his way to it: he lets go of what he has, and no pile
 /// stays locked for him.
 #[test]
 fn stopping_a_house_locks_no_pile() {
@@ -1587,7 +1873,7 @@ fn workshops_say_why_they_stand_still() {
         cmd(&mut g, Command::SetWorkArea { id: cutter, at: p });
         run(&mut g, 1);
         let b = g.entities.building(cutter).unwrap();
-        b.role == wusel_game::entity::RoleState::WorkCheck && g.why_idle(cutter) == Some(Idle::NothingFound)
+        b.role == RoleState::WorkCheck && g.why_idle(cutter) == Some(Idle::NothingFound)
     });
     if bare.is_some() {
         run(&mut g, 1000);

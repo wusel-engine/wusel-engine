@@ -85,14 +85,7 @@ impl Scene {
         let tick_f = self.tick_f();
         let at = match &e.kind {
             Kind::Vehicle(v) => vehicle_at(g, e.pos, v, tick_f).0,
-            Kind::Settler(s) if s.visible => {
-                let (a, b) = (self.ground(s.from), self.ground(s.vpos.unwrap_or(e.pos)));
-                let t = match s.step_ticks {
-                    0 => 1.0,
-                    n => ((tick_f - s.step_start as f32) / n as f32).clamp(0.0, 1.0),
-                };
-                [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
-            }
+            Kind::Settler(s) if s.visible => super::work::place(g, e, s, tick_f),
             _ => return,
         };
         self.ui.window.at = at;
