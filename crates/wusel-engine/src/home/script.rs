@@ -547,8 +547,8 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                     h.open("start");
                     let (m, me) = (p.on.session().running(), p.on.session().player());
                     let names = table::names(p.on.session(), &[]);
-                    let won = Some(house.first() == Some(&"won"));
-                    h.menu.world.result = Some(Outcome { won, rewatch: true, ..super::window::standing(m, &names, &[me], false) });
+                    let now = decided_now(super::window::standing(m, &names, &[me], false), me, house.first() == Some(&"won"));
+                    h.menu.world.result = Some(Outcome { rewatch: true, ..now });
                     h.menu.world.ended = Some(Ended { mission: house.len() > 1, numbers: super::after::numbers(m, me) });
                     h.menu.world.to_replay = again::can_go_back(p.on.session(), p.behind.as_deref());
                     h.over_match(Goal::After, super::over::first_game(p.on.session()));
@@ -636,7 +636,8 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 let names = saved.people().into_iter().collect();
                 let here: Vec<u8> = saved.people().into_iter().map(|p| p.0).collect();
                 let known = super::window::standing(&saved.game, &names, &here, false);
-                h.result(Outcome { won: Some(true), title: saved.desk.map.clone(), ..known }, None);
+                let known = decided_now(known, here.first().copied().unwrap_or(1), true);
+                h.result(Outcome { title: saved.desk.map.clone(), ..known }, None);
             }
             _ => bail!("no such step: {step}"),
         }
@@ -644,6 +645,17 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
         frames(&mut h, size, &mut begun, |_| true)?;
     }
     Ok(())
+}
+
+/// As if the match had just ended like this for player `own` and whoever is on their side.
+fn decided_now(mut known: Outcome, own: u8, won: bool) -> Outcome {
+    let now = known.seconds as u32;
+    let team = known.players.iter().find(|c| c.number == own).map_or(0, |c| c.team);
+    for c in &mut known.players {
+        c.won = (c.number == own || team > 0 && c.team == team) == won;
+        c.out = if c.won { None } else { c.out.or(Some(now)) };
+    }
+    Outcome { won: Some(won), decided: Some(now), ..known }
 }
 
 /// `WUSEL_HASH_EVERY=<ticks>`: the state at those ticks, to compare the machines of a match.
