@@ -210,7 +210,7 @@ pub fn options() -> Vec<Opt> {
 /// whoever has them there finds these options among all the others.
 fn keys(all: &[&str]) -> Vec<String> {
     const DESKTOP: [&str; 5] = ["fullscreen", "wasd_scroll", "edge_scroll", "own_pointer", "pointer_size"];
-    let phone = crate::folders::phone();
+    let phone = super::folders::phone();
     all.iter().filter(|k| !phone || !DESKTOP.contains(k)).map(|k| k.to_string()).collect()
 }
 
