@@ -236,6 +236,8 @@ impl Default for News {
             back: 0,
             without: [false; KINDS],
             chat: Vec::new(),
+            cleared: 0,
+            copied: None,
             read: 0,
             staged: 0,
             talk: None,
