@@ -40,7 +40,7 @@ pub struct Offer {
 }
 
 impl Offer {
-    fn is_active(&self) -> bool {
+    pub(super) fn is_active(&self) -> bool {
         self.amount > self.promised
     }
 }

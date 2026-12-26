@@ -49,9 +49,10 @@ pub fn play(state: &mut State, player: u8, list: &[BuildingKind]) -> Vec<Option<
 const EVERYTHING: [BuildingKind; 54] = {
     use BuildingKind::*;
     [
-        Lumberjack, Sawmill, Stonecutter, Lumberjack, SmallResidence, Farm, MediumResidence, Forester,
+        // (water is in few places, which others would take)
+        Lumberjack, Sawmill, Stonecutter, Lumberjack, SmallResidence, Waterworks, Farm, MediumResidence, Forester,
         // tools
-        CoalMine, IronMine, IronMelt, Toolsmith, Fisher, Waterworks, Farm, Stonecutter, Lumberjack,
+        CoalMine, IronMine, IronMelt, Toolsmith, Fisher, Farm, Stonecutter, Lumberjack,
         // food
         Mill, Baker, MediumResidence, PigFarm, Slaughterhouse, CoalMine, Farm, Fisher, IronMine,
         // weapons and gold
