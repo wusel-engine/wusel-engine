@@ -111,6 +111,10 @@ pub struct Plan {
     pub drawn: bool,
     /// Somebody has chosen the goods at the start. `None`: from a version that did not know.
     pub goods_chosen: Option<bool>,
+    /// Free places have computer players by themselves; as `goods_chosen`.
+    pub filled: Option<bool>,
+    /// The places that somebody has arranged one by one ([`Free::by_hand`](crate::pages::free::Free)).
+    pub by_hand: BTreeSet<u8>,
     pub door: Door,
 }
 
@@ -157,6 +161,8 @@ impl Plan {
             own: part(v, "own"),
             drawn: part(v, "drawn"),
             goods_chosen: part(v, "goods_chosen"),
+            filled: part(v, "filled"),
+            by_hand: part(v, "by_hand"),
             door: part(v, "door"),
         };
         (p.setup.as_ref().is_some_and(|s| !s.places.is_empty()) || p.recipe.is_some()).then_some(p)
@@ -261,6 +267,8 @@ impl Menu {
             own: self.own_rules(s).into_iter().chain(self.chosen_peace(s)).collect(),
             drawn: self.areas_drawn(),
             goods_chosen: Some(at.goods.chosen),
+            filled: Some(at.filled),
+            by_hand: at.by_hand.clone(),
             door: self.world.lobby.door,
             ..Plan::default()
         })

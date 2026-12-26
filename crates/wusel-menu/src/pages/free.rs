@@ -9,7 +9,10 @@ use crate::{
     words::plain,
     world::*,
 };
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeSet,
+    path::{Path, PathBuf},
+};
 use wusel_catalog::What as Map;
 use wusel_input::{action::Action, device::{KEYBOARD, MOUSE, TOUCH}, seat::SeatEvent};
 use wusel_mapkeys::MapKey;
@@ -41,6 +44,10 @@ pub struct Free {
     pub wl: Option<WlGame>,
     /// The computer player that somebody chose for all places.
     pub all: Option<Computer>,
+    /// Free places have a computer player by themselves while nobody else can come.
+    pub filled: bool,
+    /// The places that somebody has arranged one by one: what is chosen for all leaves them alone.
+    pub by_hand: BTreeSet<u8>,
     pub peace: Peace,
     pub goods: Goods,
     /// What the match is on, and what the map that is being read is.
@@ -221,7 +228,8 @@ impl Menu {
         let Some(s) = self.world.setup.as_mut().filter(|_| self.world.machine == 0) else { return };
         let before = s.clone();
         f(s);
-        s.share_tribes(None);
+        self.fill_places();
+        self.world.setup.iter_mut().for_each(|s| s.share_tribes(None));
         self.mend_repeat(&before);
         self.mend_starts(&before);
         self.mend_peace();
@@ -501,8 +509,12 @@ impl Menu {
         let mut lost = Vec::new();
         let mut watched = Vec::new();
         let mut changes = None;
+        (self.at.free.filled, self.at.free.by_hand) = (true, BTreeSet::new());
         match (&r.plan, &old) {
             (Some(p), Some(old)) => {
+                if s.is_on_the_map_of(old) {
+                    (self.at.free.filled, self.at.free.by_hand) = (p.filled == Some(true), p.by_hand.clone());
+                }
                 // (what is another number than the map's was chosen by somebody)
                 let chosen = r.asked || p.goods_chosen.unwrap_or(old.goods != s.goods);
                 self.at.free.goods.chosen = chosen && s.is_on_the_map_of(old);
@@ -541,12 +553,12 @@ impl Menu {
         let fewer = old.as_ref().is_some_and(|s| s.people.len() > self.world.people.len());
         let waits = fewer || r.plan.as_ref().is_some_and(|p| p.door != Door::Here);
         let alone = !self.others() && !(same && (r.asked || !waits));
+        // (somebody to play against)
+        self.at.free.filled |= alone && self.world.setup.as_ref().is_some_and(|s| s.players().len() < 2);
+        self.strength_as_there();
         self.change(|s| {
             if let Some(changes) = changes {
                 s.changes = changes;
-            }
-            if alone && s.players().len() < 2 {
-                opponents(s);
             }
         });
         self.at.free.recalled = r.plan.is_some() && !r.asked;
@@ -571,8 +583,19 @@ impl Menu {
     }
 
     fn set_door(&mut self, door: Door) {
-        self.world.lobby = Lobby { door, ..Lobby::default() };
+        let before = std::mem::replace(&mut self.world.lobby, Lobby { door, ..Lobby::default() }).door;
         self.out(Out::Door(door));
+        self.door_moved(before);
+    }
+
+    /// The places are for people while a door is open, and for computer players while there is none.
+    pub(crate) fn door_moved(&mut self, before: Door) {
+        match (before, self.world.lobby.door) {
+            (Door::Here, Door::Here) => {}
+            (Door::Here, _) => self.empty_places(),
+            (_, Door::Here) => self.change(|_| {}),
+            _ => {}
+        }
     }
 
     /// A match without a map is the one of the last time, or on a map that fits.
@@ -580,8 +603,15 @@ impl Menu {
         if self.at.free.recall.as_ref().is_some_and(|r| !r.opened) {
             return self.go_on_recalling();
         }
+        if self.world.setup.is_some() {
+            // (the room is gone, and nobody can come any more)
+            if self.page() == "free" && !self.places_to_fill().is_empty() {
+                self.change(|_| {});
+            }
+            return;
+        }
         let f = &self.at.free;
-        if !["free", "people", "starts", "repeat"].contains(&self.page()) || self.world.setup.is_some() || f.waiting.is_some() || f.failed.is_some() || !self.world.host() {
+        if !["free", "people", "starts", "repeat"].contains(&self.page()) || f.waiting.is_some() || f.failed.is_some() || !self.world.host() {
             return;
         }
         if let Some(plan) = self.world.memory.now.clone().filter(|p| p.setup.is_some() && self.shows(p.game())) {
@@ -645,6 +675,11 @@ impl Menu {
                     return self.refresh(ui);
                 }
                 let fresh = self.world.setup.is_none();
+                // (whom somebody has chosen stays; on a new map no place is empty)
+                self.at.free.filled = true;
+                let stays = |n: &u8| self.world.setup.as_ref().and_then(|s| s.place(*n)).is_some_and(|p| p.computer.is_some());
+                let by_hand = self.at.free.by_hand.iter().copied().filter(stays).collect();
+                self.at.free.by_hand = by_hand;
                 let setup = match self.world.setup.take() {
                     Some(mut old) if !old.campaign && !new.campaign => {
                         let fixed = new.places.iter().map(|p| p.tribe.filter(|_| p.fixed)).collect();
@@ -656,8 +691,8 @@ impl Menu {
                         old.wl = old.wl.map(|_| new.wl.unwrap_or_default()).map(|map| wishes.map_or(map, |w| w.on(map)));
                         for (n, p) in new.places.iter().enumerate() {
                             old.places[n].team = p.team;
-                            if p.closed {
-                                old.set_closed(n as u8 + 1, true);
+                            if p.closed != old.places[n].closed {
+                                old.set_closed(n as u8 + 1, p.closed);
                             }
                         }
                         old.repeat_as_before(&new, &before);
@@ -680,13 +715,9 @@ impl Menu {
                     self.make_room(p.seat as u8);
                 }
                 let have = self.world.have();
-                let alone = !self.others();
                 self.change(|s| {
                     if let Some(m) = s.machines.first_mut() {
                         m.games = have;
-                    }
-                    if alone && !s.campaign && s.players().len() < 2 {
-                        opponents(s);
                     }
                 });
                 if fresh {
@@ -1121,6 +1152,9 @@ impl Menu {
         if let Some(s) = &w.setup {
             p = p.with("rules", Body::Options(self.free_rules(s).into())).opening("rules-preset");
         }
+        if let Some(pick) = self.strength_pick() {
+            p = p.with("level", Body::Pick(pick));
+        }
         let doors = self.door_names();
         if w.host() && doors.len() > 1 {
             let at = doors.iter().position(|d| d.0 == w.lobby.door).unwrap_or(0);
@@ -1158,6 +1192,9 @@ impl Menu {
         }
         let mut more = Vec::new();
         if self.all_open() {
+            if w.setup.as_ref().is_some_and(|s| !s.free_places().is_empty()) {
+                more.push(self.small("fill", "all-fill", Some(Sign::Plus)));
+            }
             more.push(self.small("everybody", "all-places", Some(Sign::Computer)));
         }
         if self.starts_open() {
@@ -1219,6 +1256,8 @@ impl Menu {
                     self.set_door(door);
                 }
             }
+            (What::Choose(n), "computers") if host => self.choose_strength(*n),
+            (What::Press, "fill") if host => self.fill_all(),
             (What::Text(t), "say") => self.at.free.say = t.clone(),
             (What::Done, "say") => {
                 let line = std::mem::take(&mut self.at.free.say);
@@ -1315,24 +1354,4 @@ pub(crate) enum Where {
     Made(Recipe),
     #[default]
     Nowhere,
-}
-
-/// Somebody to play against: up to three computers at their middle level, on
-/// the weaker side each time, first on the other one.
-fn opponents(s: &mut Setup) {
-    let mut free: Vec<u8> = (1..=s.places.len() as u8).filter(|n| !s.taken(*n) && s.place(*n).is_some_and(|p| !p.closed)).collect();
-    let team = |s: &Setup, n: u8| s.place(n).map_or(0, |p| p.team);
-    let own: Vec<u8> = s.players().iter().map(|n| team(s, *n)).collect();
-    while s.players().len() < 4 {
-        let there = s.players();
-        let side = |n: &u8| match team(s, *n) {
-            0 => (0, false),
-            t => (there.iter().filter(|p| team(s, **p) == t).count(), own.contains(&t)),
-        };
-        let Some(n) = free.iter().copied().min_by_key(side) else { break };
-        free.retain(|x| *x != n);
-        if let Some(c) = s.usual_computer(n) {
-            s.set_computer(n, Some(c));
-        }
-    }
 }

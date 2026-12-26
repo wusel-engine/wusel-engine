@@ -1135,9 +1135,18 @@ impl Setup {
     /// Host: this computer player on every free place, as many as there are; where it cannot play,
     /// one that can, about as strong. Says how many came.
     pub fn fill(&mut self, computer: &Computer) -> usize {
-        let free = |s: &Setup, n: u8| s.place(n).is_some_and(|p| !p.closed) && !s.taken(n);
-        let places: Vec<u8> = (1..=self.places.len() as u8).filter(|n| free(self, *n)).collect();
-        places.into_iter().filter(|n| self.set_like(*n, computer)).count()
+        let free = self.free_places();
+        self.fill_places(&free, computer)
+    }
+
+    /// Host: the same for these places.
+    pub fn fill_places(&mut self, places: &[u8], computer: &Computer) -> usize {
+        places.iter().filter(|n| self.set_like(**n, computer)).count()
+    }
+
+    /// Open places where nobody plays yet.
+    pub fn free_places(&self) -> Vec<u8> {
+        (1..=self.places.len() as u8).filter(|n| self.place(*n).is_some_and(|p| !p.closed) && !self.taken(*n)).collect()
     }
 
     /// Host: this one for all computer players that are there.
@@ -1149,7 +1158,12 @@ impl Setup {
 
     /// Host: every computer player stays who it is and becomes as strong as this one.
     pub fn set_strength(&mut self, like: &Computer) {
-        for n in self.computer_places() {
+        self.set_strength_at(&self.computer_places(), like);
+    }
+
+    /// Host: the same for the computer players of these places.
+    pub fn set_strength_at(&mut self, places: &[u8], like: &Computer) {
+        for &n in places {
             let Some(old) = self.place(n).and_then(|p| p.computer.clone()) else { continue };
             self.set_computer(n, Some(if old.ai == like.ai { like.clone() } else { Computer::like(&old.ai, like) }));
         }
@@ -1164,7 +1178,6 @@ impl Setup {
         self.places.iter().filter_map(|p| p.computer.as_ref()).map(of_three).max()
     }
 
-    /// Places with a computer player.
     /// Places with a computer player. (Those of scripts are no computer players.)
     pub fn computer_places(&self) -> Vec<u8> {
         let plays = |p: &Place| p.computer.as_ref().is_some_and(|c| c.ai != ai::SCRIPT);
