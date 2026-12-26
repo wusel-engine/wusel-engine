@@ -435,7 +435,7 @@ impl Ui {
             self.economy = true;
             self.pages.insert(8, 77);
             if self.context == super::Context::None && g.tick < 100 {
-                self.press_tooltip(0, "GUI_MAIN_LOSA_TT");
+                self.press_tooltip(0, if super::match_page::on() { "GUI_MAIN_OPT_TT" } else { "GUI_MAIN_LOSA_TT" });
                 self.open_bar(8, 77);
             }
         }
@@ -500,6 +500,7 @@ impl Ui {
             let on = minimap_bit(id).is_some_and(|b| self.minimap_mask & b != 0);
             self.set_pressed(0, id, on);
         }
+        self.name_match_buttons();
         for c in open {
             match c {
                 tables::OVERVIEW => self.fill_overview(g, &stats, player),
@@ -528,10 +529,11 @@ impl Ui {
                             self.text_by_name("GUI_ACAP_EXTRAS_QUIT")
                         }
                     };
+                    let ours = self.asked.is_none() && super::match_page::on();
                     let three = self.asked.is_none() && self.leaving.save;
                     for name in ["GUI_Q_YES_TT", "GUI_Q_NO_TT"] {
                         if let Some(k) = self.by_tip(34, name) {
-                            self.set_hidden(34, k.id, three);
+                            self.set_hidden(34, k.id, three || ours);
                         }
                     }
                     if let Some(k) = self
@@ -548,6 +550,10 @@ impl Ui {
                                     self.extras.push(Extra { wrap: true, ..Extra::label([x + 13.0, top + y, 184.0, h], text) });
                                 }
                             }
+                        }
+                        None if ours => {
+                            let gives_up = !self.watches && !crate::options::campaign() && !g.defeated(player) && g.mil.winner.is_none();
+                            self.fill_answers(gives_up);
                         }
                         None => {
                             // (below its question whether to leave; each button has one place: those that
@@ -575,6 +581,7 @@ impl Ui {
                     }
                 }
                 33 => self.fill_saves(),
+                super::match_page::PAGE => self.fill_menu(),
                 people::PAGE => self.fill_people(g),
                 35 => self.fill_briefing(),
                 77 => self.fill_economy(g),
@@ -2656,16 +2663,14 @@ impl Ui {
                 }
                 return Some(UiEvent::Clicked);
             }
+            if let Some(event) = self.match_button(&name) {
+                return Some(event);
+            }
             if let Some(&tab) = tables::MAIN_TABS.iter().find(|t| t.0 == name) {
                 self.script.news.push(News::Button(0));
                 self.context = super::Context::None;
                 self.work_area = None;
                 self.unchoose();
-                // (below the page with the savegames is the one that leaves the match)
-                if tab.2 == 33 && !self.economy && crate::home::saving::has_page() {
-                    self.show_main_tab((tab.0, tab.1, 34));
-                    return Some(UiEvent::Saves { load: false });
-                }
                 self.show_main_tab(tab);
                 return Some(UiEvent::PlaceBuilding(None));
             }
@@ -2688,9 +2693,7 @@ impl Ui {
         if let Some(&(_, page)) = tables::SUB_TABS.iter().find(|t| t.0 == name) {
             // an economic contest shows its goods there
             let page = if page == 35 && self.economy { 77 } else { page };
-            if page == 33 && crate::home::saving::has_page() {
-                return Some(UiEvent::Saves { load: false });
-            }
+            let page = if page == 33 && super::match_page::on() { super::match_page::PAGE } else { page };
             self.press_radio(c, k.id);
             self.script.news.push(News::Button(0));
             self.open_page(page);
@@ -2771,7 +2774,7 @@ impl Ui {
                 "GUI_Q_YES_TT" => Some(UiEvent::QuitToMenu),
                 "GUI_Q_NO_TT" => {
                     match crate::home::saving::has_page() {
-                        true => self.show_main_tab(tables::MAIN_TABS[0]),
+                        true => self.open_menu(),
                         false => self.open_page(33),
                     }
                     Some(UiEvent::Clicked)

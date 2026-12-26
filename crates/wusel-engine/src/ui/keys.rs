@@ -47,12 +47,20 @@ impl Ui {
         tabs.retain(|k| tables::SUB_TABS.iter().any(|t| t.0 == self.tname(k.tooltip)));
         tabs.sort_by_key(|k| k.x);
         let tab = tabs.into_iter().nth(nth)?;
-        let button = self.by_tip(0, name)?;
-        self.action(0, &button);
-        match self.action(bar, &tab) {
-            ev @ Some(UiEvent::Saves { .. }) => ev,
-            _ => Some(UiEvent::PlaceBuilding(None)),
+        match bar {
+            // (their buttons are for saving and for the menu)
+            7 if super::match_page::on() => self.show_main_tab(tables::MAIN_TABS[main]),
+            8 if super::match_page::on() => self.open_menu(),
+            _ => {
+                let button = self.by_tip(0, name)?;
+                self.action(0, &button);
+            }
         }
+        if bar == 8 && nth == 0 && super::match_page::on() {
+            return Some(UiEvent::Saves { load: false });
+        }
+        self.action(bar, &tab);
+        Some(UiEvent::PlaceBuilding(None))
     }
 
     /// The page that asks whether to leave the match.

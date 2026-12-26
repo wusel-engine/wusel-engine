@@ -3967,6 +3967,8 @@ fn ui_event(r: &mut Running, ev: Option<ui::UiEvent>) -> bool {
                 return true;
             }
         }
+        // (the match says how that went)
+        ui::UiEvent::SaveNow => drop(home::saving::save_now(r)),
         ui::UiEvent::Saves { load } => home::saving::open(r, load),
         ui::UiEvent::GoTo(p) => {
             if let Some(sc) = r.scene.as_mut() {

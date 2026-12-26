@@ -28,6 +28,21 @@ fn is_kept(s: &Session) -> bool {
     !s.is_replay() && !replay::is_trial() && (!s.is_multiplayer() || s.roster().is_some())
 }
 
+/// What can be done with a match from its panel.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Ways {
+    pub save: bool,
+    pub load: bool,
+    /// Others play it on other machines.
+    pub shared: bool,
+}
+
+pub(crate) fn ways(s: &Session) -> Ways {
+    let shared = s.is_multiplayer();
+    // (what somebody watches can become a savegame, too)
+    Ways { save: !shared || s.roster().is_some(), load: !shared && !s.is_replay(), shared }
+}
+
 /// Its name in savegames, and at which second it was last saved, or was loaded.
 fn told(r: &Running) -> Option<(&Session, String, u64)> {
     match (&r.table, &r.scene) {
@@ -81,13 +96,12 @@ pub(super) fn of(session: &Session, map: String, saved: u64) -> Saving {
     let m = session.running();
     let lost = lost(session.live(), saved).filter(|_| is_kept(session));
     let words = with_loss(in_words(lost, saved), saved);
-    // (what somebody watches can become a savegame, too)
-    let can_save = !session.is_multiplayer() || session.roster().is_some();
+    let ways = ways(session);
     Saving {
         games: m.games(),
-        network: session.is_multiplayer(),
-        can_load: !session.is_multiplayer() && !session.is_replay(),
-        name: if can_save { savegame::suggest(&map) } else { String::new() },
+        network: ways.shared,
+        can_load: ways.load,
+        name: if ways.save { savegame::suggest(&map) } else { String::new() },
         map,
         lost: words,
     }

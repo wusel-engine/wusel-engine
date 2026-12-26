@@ -181,6 +181,7 @@ fn everything(g: &mut Game) -> (Vec<u32>, Vec<Vec<u32>>) {
 /// Looks at every page once.
 fn walk(ui: &mut Ui, g: &Game, houses: &[u32], groups: &[Vec<u32>], mut look: impl FnMut(&mut Ui, String)) {
     let sound = crate::audio::Settings::default();
+    ui.ways = crate::home::saving::Ways { save: true, load: true, shared: true };
     let mut look = |ui: &mut Ui, name: String| {
         // (some of it stands there from the second time on)
         for _ in 0..2 {
@@ -324,6 +325,13 @@ fn own_place(ui: &Ui, e: &Extra) -> Option<(&'static str, usize)> {
         Local::Stay => "stay",
         Local::Leave => "leave",
         Local::SaveAndLeave => "save and leave",
+        Local::Menu => "back to the menu",
+        Local::SaveNow => "save",
+        Local::Saves { load: false } => "savegames",
+        Local::Saves { load: true } => "load",
+        Local::Options => "settings in the panel",
+        Local::HelpLine => "help in words",
+        Local::AskToLeave => "ask to leave",
         Local::Autosave => "autosave",
         Local::Fine => "HD",
         Local::Sharper => "sharpness",
@@ -368,7 +376,7 @@ fn every_button_has_one_place() {
         assert!(places.values().all(|pages| pages.len() == 1), "{places:?}");
         // where they are looked for: leaving, the game, its pictures
         let on = |what: &str| places.get(what).map(|p| p[0]);
-        for (what, page) in [("leave", 34), ("save and leave", 34), ("give up", 34), ("all settings", 38), ("report", 38), ("autosave", 38), ("HD", 36), ("sharpness", 36), ("other pictures", 36)] {
+        for (what, page) in [("leave", 34), ("save and leave", 34), ("give up", 34), ("ask to leave", 91), ("load", 91), ("all settings", 38), ("report", 38), ("autosave", 38), ("HD", 36), ("sharpness", 36), ("other pictures", 36)] {
             assert_eq!(on(what), Some(page), "{what}");
         }
     }
