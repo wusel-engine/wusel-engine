@@ -194,12 +194,13 @@ impl Desk {
 
         let mut p = Page::new("script", "script", &self.words.say("map-script")).back(&self.words.say("map-back")).first(TEXT);
         if !small {
-            let find = self.does("script find", Do::ScriptFind);
+            let find = self.does("search", Do::ScriptFind);
             p = p.with("search", Body::Search { id: find, text: search.into(), hint: self.words.say("map-script-find").into() });
         }
         p = p.with("main", Body::Own(Rc::new(main)));
         if !small {
-            p = p.with("story", Body::Own(Rc::new(move |_| side())));
+            // (many mistakes, or a long text about a word, are more than there is room for)
+            p = p.with("story", Body::Own(Rc::new(move |_| scroll("script side", side()).wide().tall())));
         }
         let mut acts = Vec::new();
         if self.uses_fingers() || self.uses_pad() {
@@ -379,7 +380,7 @@ impl Desk {
                 Some('z') => self.step_script(!shift),
                 Some('y') => self.step_script(false),
                 Some('s') => self.run(Do::Save),
-                Some('f') => self.ui.type_in(0, "script find"),
+                Some('f') => self.ui.type_in(0, "search"),
                 Some('g') => self.find_in_script(None, !shift),
                 // (that key has another place on every keyboard)
                 Some('/' | '7' | '-') => self.change_script(Text::remark),
