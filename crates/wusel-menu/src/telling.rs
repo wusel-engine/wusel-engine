@@ -43,6 +43,50 @@ fn about(line: &str) -> (Option<GameId>, String) {
     }
 }
 
+/// What a line about something put right says, in the languages of the notes: that it is "no longer" so
+/// or right "again". Two pieces: the second comes after the first.
+const PUT_RIGHT: [(&str, &str); 24] = [
+    ("no longer", ""),
+    (" again", ""),
+    ("any more", ""),
+    ("Small fixes", ""),
+    ("nicht mehr", ""),
+    (" wieder ", ""),
+    (" wieder.", ""),
+    ("kein", " mehr"),
+    ("behobene Fehler", ""),
+    ("Fehlerbehebungen", ""),
+    (" ne ", " plus"),
+    (" n'", " plus"),
+    (" n’", " plus"),
+    ("à nouveau", ""),
+    ("de nouveau", ""),
+    ("Petites corrections", ""),
+    (" ya no ", ""),
+    ("de nuevo", ""),
+    ("Pequeñas correcciones", ""),
+    ("больше не", ""),
+    ("снова", ""),
+    ("Небольшие исправления", ""),
+    ("不再", ""),
+    ("小修复", ""),
+];
+
+/// Whether a line is about something that was wrong before, as far as its words tell.
+fn put_right(line: &str) -> bool {
+    PUT_RIGHT.iter().any(|(first, then)| line.split_once(first).is_some_and(|(_, rest)| rest.contains(then)))
+}
+
+/// The most important first: what is about the games somebody plays (`mine`) or about the whole
+/// program, then the others; of each what is new before what was put right, and there a line about one
+/// of their games before one about everything. What is left equal stays in its order, the newest first.
+pub(crate) fn sort(lines: &mut [&String], mine: impl Fn(GameId) -> bool) {
+    lines.sort_by_cached_key(|l| {
+        let game = about(l.trim_start_matches("• ")).0;
+        (game.is_some_and(|g| !mine(g)), put_right(l), game.is_none())
+    });
+}
+
 /// The notes of some versions as one text for `Body::Story`: with a heading for each game, first the
 /// one whose menu this is, then what is about the whole program. `name`: the heading of a part.
 pub(crate) fn told(news: &[&News], only: Option<GameId>, name: impl Fn(Option<GameId>) -> String) -> String {
@@ -106,6 +150,34 @@ mod tests {
             "In a match I can: wait",
         ] {
             is(line, None, line);
+        }
+    }
+
+    #[test]
+    fn the_most_important_first() {
+        let lines = [
+            "• The Settlers II: boats",
+            "• The Settlers IV: carriers go round the land of others again.",
+            "• One menu",
+            "• The menu no longer trembles",
+            "• The Settlers IV: larger maps",
+            "• Widelands: trees no longer fall",
+            "• The Settlers IV: rings",
+        ]
+        .map(String::from);
+        let sorted = |mine: &[GameId]| {
+            let mut all: Vec<&String> = lines.iter().collect();
+            sort(&mut all, |g| mine.contains(&g));
+            all.into_iter().map(|l| lines.iter().position(|x| x == l).unwrap()).collect::<Vec<_>>()
+        };
+        assert_eq!(sorted(&[GameId::S4]), [4, 6, 2, 1, 3, 0, 5]);
+        assert_eq!(sorted(&[GameId::S2]), [0, 2, 3, 4, 6, 1, 5]);
+        // the same in the other languages
+        for l in ["Die Karte zittert nicht mehr", "Ziehen geht wieder unter Windows", "La carte ne tremble plus", "El mapa ya no tiembla", "Карта больше не дрожит", "地图不再抖动", "Kleine Fehlerbehebungen und Verbesserungen."] {
+            assert!(put_right(l), "{l}");
+        }
+        for l in ["Die Karte zeigt mehr", "La carte montre plus de détails", "Es gibt größere Karten", "地图更大"] {
+            assert!(!put_right(l), "{l}");
         }
     }
 

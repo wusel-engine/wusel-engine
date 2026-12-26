@@ -272,8 +272,10 @@ pub enum Out {
     KeepBeside,
     /// End here and begin again with the page `setup` (`World::keeping`).
     Install,
-    /// The player has seen what is new.
+    /// The player has read what is new.
     NewsSeen,
+    /// It has opened by itself: once is enough for this version, read or not.
+    NewsTold,
     Welcomed,
     Extra,
     StopLoading,

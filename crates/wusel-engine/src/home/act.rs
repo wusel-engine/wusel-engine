@@ -299,6 +299,7 @@ impl Home {
             Out::Edition(step) => self.edition_step(step),
             Out::Places(step) => self.places_step(step),
             Out::OldPlace(gone) => self.old_place(gone),
+            Out::NewsTold => crate::remembered::set(super::newest::NEWS_TOLD, online::VERSION.into()),
             Out::NewsSeen => {
                 updater::was_read();
                 settings::set_last_seen_version(online::VERSION);

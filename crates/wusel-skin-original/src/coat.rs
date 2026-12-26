@@ -155,6 +155,8 @@ pub fn theme(game: GameId) -> String {
     _ = writeln!(t, "chosen.fill = none\nchosen.ink = {:06x}\nchosen.note = {:06x}", c.ink, c.ink);
     _ = writeln!(t, "accent = {0:06x}\nring_color = {0:06x}", c.title);
     _ = writeln!(t, "bubble.fill = {:06x}f4\nbubble.line_color = {:06x}\nlook.switch.line_color = {1:06x}\nlook.switch.ink = {:06x}", c.field, c.metal[1], c.ink);
+    // (it lies on the picture of the start page)
+    _ = writeln!(t, "look.version.fill = {0:06x}e6\nlook.version.fill2 = {0:06x}e6\nlook.version.line = 1\nlook.version.line_color = {1:06x}", c.field, c.metal[1]);
     for name in ["small", "version", "name"] {
         _ = writeln!(t, "look.{name}.ink = {:06x}\nlook.{name}.note = {0:06x}", c.ink);
     }

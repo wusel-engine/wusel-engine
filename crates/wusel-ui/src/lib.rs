@@ -201,6 +201,7 @@ pub mod paint;
 pub mod parts;
 pub mod party;
 pub mod pixels;
+pub mod points;
 #[cfg(feature = "gpu")]
 pub mod render;
 pub mod scene;

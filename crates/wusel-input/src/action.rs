@@ -263,7 +263,7 @@ type Row = (Action, &'static str, &'static str, Use);
 const GLOBAL: &[Row] = &[
     (Action::Fullscreen, "fullscreen", "Fullscreen", Use::Press),
     (Action::Screenshot, "screenshot", "Screenshot", Use::Press),
-    (Action::Report, "report", "Report a problem or an idea", Use::Press),
+    (Action::Report, "report", "Report a bug", Use::Press),
 ];
 
 const MENU: &[Row] = &[

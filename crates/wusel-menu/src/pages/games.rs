@@ -417,9 +417,9 @@ impl Menu {
         if w.people.len() > 1 || w.together() {
             p = p.with("people", Body::Party(self.party()));
         }
-        // a version that came while somebody played is said aloud; which one this is stands apart
+        // a version that came while somebody played is said aloud, and what nobody has read; which one this is stands apart
         let this = || named(self.small("news", "news", None), &format!("{} {}", self.t("name"), w.version));
-        let news = self.start_news().map(|i| Item { rank: if w.is_new() { Rank::Main } else { Rank::Small }, ..i });
+        let news = self.start_news().map(|i| Item { rank: if w.is_new() || w.is_unread() { Rank::Main } else { Rank::Small }, ..i });
         if let Some(n) = news.or_else(|| (!w.version.is_empty()).then(this)) {
             p = p.with("news", self.small_items("start-news", vec![n]));
         }

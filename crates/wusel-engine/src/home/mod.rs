@@ -505,6 +505,7 @@ impl Home {
             topics: gather::together(wusel_options::TOPICS),
             update: gather::update(),
             update_came: crate::updater::is_told(),
+            news_opens: newest::news_open(),
             home: settings::get().original.and_then(|t| gather::game_of(&t)),
             keeping: beside::keeping(false),
             trying: crate::setup::is_trying(),

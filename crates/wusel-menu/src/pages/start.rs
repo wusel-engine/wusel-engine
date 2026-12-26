@@ -120,7 +120,7 @@ impl Menu {
             Update::Closed(v) => self.tw("news-there", &[("version", v)]),
             // (once for each version)
             Update::Full(v, _) if w.update_came => self.tw("news-there", &[("version", v)]),
-            _ if w.news.iter().any(|n| n.new) => self.tw("news-new", &[("version", &w.version)]),
+            _ if w.is_unread() => self.tw("news-unread", &[("version", &w.version)]),
             _ => return None,
         };
         Some(named(self.small("news", "news", Some(Sign::Star)), &text))

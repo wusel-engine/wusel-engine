@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! "Report a problem or an idea": somebody tells the makers of the program something, and what helps
+//! "Report a bug": somebody tells the makers of the program something, and what helps
 //! to understand it goes along if they like: a picture, the match, the last notes of the program, the
 //! machine, the settings. The page is `wusel_menu`'s; here is everything behind it.
 //!

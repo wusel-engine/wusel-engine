@@ -256,3 +256,5 @@ look.gilded.note = ffe9c8
 look.burnt.letters = burnt
 look.burnt.ink = 26120a
 look.burnt.note = 43280f
+# where there is much to read: plain letters on a calm ground
+look.news = panel

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! "Report a problem or an idea": a few words, and one tick for everything that goes along. What
+//! "Report a bug", where wishes are welcome, too: a few words, and one tick for everything that goes along. What
 //! that is stands behind a button, each part with a tick of its own and a look at it. The client
 //! collects the parts, sends them, and keeps what cannot be sent yet.
 

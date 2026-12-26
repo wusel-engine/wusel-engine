@@ -187,7 +187,7 @@ impl Skin for Village {
 
     fn arrange(&self, page: &Page, room: &Room) -> Option<Node> {
         if builds(page) {
-            return Some(setup::arrange(page, room));
+            return Some(setup::arrange(page, room, &self.theme));
         }
         // (every page but the first stands as in the menus of the games, in this look; and so does the
         // first one where somebody wants it plain: the village is only what one looks at then)
@@ -200,6 +200,10 @@ impl Skin for Village {
 
     fn below(&self, page: &Page, room: &Room) -> Option<Node> {
         if &*page.kind != "start" || !page.is_plain() { None } else { start::easel(self.start(), room) }
+    }
+
+    fn builds(&self, page: &Page) -> bool {
+        builds(page)
     }
 
     fn backdrop(&self, page: &Page) -> Backdrop {

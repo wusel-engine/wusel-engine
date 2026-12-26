@@ -48,7 +48,7 @@ words! {
     MapLand = "Kleine Karte: was das Land zeigt|Small map: what the land shows|Mappa piccola: che cosa mostra il terreno|Petite carte : ce que montre le terrain|Mała mapa: co pokazuje teren|Mapa pequeño: qué muestra el terreno|작은 지도: 땅에 표시할 것|小さな地図：土地の表示",
     MapSettlers = "Kleine Karte: alle Siedler, nur Soldaten oder niemand|Small map: all settlers, only soldiers, or nobody|Mappa piccola: tutti i coloni, solo i soldati o nessuno|Petite carte : tous les colons, seulement les soldats ou personne|Mała mapa: wszyscy osadnicy, tylko żołnierze albo nikt|Mapa pequeño: todos los colonos, solo soldados o nadie|작은 지도: 모든 주민, 병사만 또는 표시 안 함|小さな地図：全員、兵士のみ、表示なし",
     MapBuildings = "Kleine Karte: Gebäude zeigen|Small map: show buildings|Mappa piccola: mostra gli edifici|Petite carte : montrer les bâtiments|Mała mapa: pokaż budynki|Mapa pequeño: mostrar edificios|작은 지도: 건물 표시|小さな地図：建物を表示",
-    Report = "Problem melden|Report a problem|Segnala un problema|Signaler un problème|Zgłoś problem|Informar de un fallo|문제 신고|問題を報告",
+    Report = "Fehler melden|Report a bug|Segnala un errore|Signaler un bug|Zgłoś błąd|Informar de un error|버그 신고|バグを報告",
     SkipMinute = "Eine Minute weiter|One minute ahead|Avanti di un minuto|Avancer d'une minute|Minuta naprzód|Avanzar un minuto|1분 앞으로|1分進める",
     /// The panel for trying things in a match.
     Simulation = "Simulation|Simulation|Simulazione|Simulation|Symulacja|Simulación|시뮬레이션|シミュレーション",

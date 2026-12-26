@@ -67,6 +67,10 @@ impl Skin for Blind {
         self.0.arrange(page, room)
     }
 
+    fn builds(&self, page: &Page) -> bool {
+        self.0.builds(page)
+    }
+
     fn backdrop(&self, page: &Page) -> Backdrop {
         self.0.backdrop(page)
     }
@@ -97,6 +101,10 @@ impl Skin for Tried {
 
     fn arrange(&self, page: &Page, room: &Room) -> Option<Node> {
         self.0.arrange(page, room)
+    }
+
+    fn builds(&self, page: &Page) -> bool {
+        self.0.builds(page)
     }
 
     fn backdrop(&self, page: &Page) -> Backdrop {

@@ -6,7 +6,7 @@
 # Everywhere
 action-global-fullscreen = 全屏
 action-global-screenshot = 截图
-action-global-report = 报告问题或建议
+action-global-report = 报告错误
 
 # Pages and lists
 action-menu-up = 上
