@@ -891,6 +891,8 @@ impl<'a> Maker<'a> {
                     let (least, rank) = match () {
                         _ if seen => (whole, 0),
                         _ if right_here => (least, 0),
+                        // (before a mission it is what the page is about)
+                        _ if &*self.page.kind == "briefing" => (least, 1),
                         _ if ladder => (beside_h(title, text, w - 2.0 * INSET).max(title_h(title, w - 2.0 * INSET) + 4.0 * 37.0), PICTURED),
                         _ if pictured => (least, 3),
                         _ => (least, 5),

@@ -633,8 +633,15 @@ impl<'a> Maker<'a> {
                     // on the left the picture of the leaf stands below it
                     let grows = if pic.is_some() || need > 130.0 || right_here { 2.0 } else { 0.0 };
                     let least = words + if pic.is_some() && !right_here { 170.0 } else { 0.0 };
+                    let rank = match () {
+                        _ if right_here => 0,
+                        // (before a mission it is what the page is about)
+                        _ if &*self.page.kind == "briefing" => 1,
+                        _ if pictured => 3,
+                        _ => 5,
+                    };
                     let make = Box::new(move |h| story(p.slot, title, text, pic, (w, h)));
-                    let n = Piece { slot: p.slot, body: Some(&p.body), make, least, grows, rank: if right_here { 0 } else if pictured { 3 } else { 5 } };
+                    let n = Piece { slot: p.slot, body: Some(&p.body), make, least, grows, rank };
                     if right_here { right.push(n) } else { left.push(n) }
                 }
                 Body::Items(l) if self.act().is_some_and(|a| a.0 == p.slot) => {
