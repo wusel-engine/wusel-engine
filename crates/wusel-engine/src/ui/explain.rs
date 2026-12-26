@@ -117,7 +117,7 @@ impl Ui {
         let name = custom.unwrap_or_else(|| self.text_id(n));
         let text = self.about.clone().unwrap_or_else(|| self.text_id(more));
         let (name, mut text) = (name.trim(), text.trim());
-        if !self.ext_tips || text == name {
+        if !super::has_long_help() || text == name {
             text = "";
         }
         let mut lines: Vec<(String, u8)> = Vec::new();

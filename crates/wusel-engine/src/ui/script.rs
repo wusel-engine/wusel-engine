@@ -11,9 +11,15 @@ use crate::sprite::{Batch, SpriteRef};
 use wusel_game::grid::Pos;
 use std::time::Instant;
 
-/// Time-out of a normal message in decrements (one every 20
-/// frames,`DefaultMessageTimeOut / 2`).
+/// The log goes by steps, so many a second however many pictures there are.
+const STEPS: f64 = 30.0;
+/// Time-out of a normal message in decrements (one every 20 steps, `DefaultMessageTimeOut / 2`).
 const MSG_TTL: i32 = 60;
+/// The letter beside the panel, and its images when it is lit (free and pressed).
+pub(super) const LETTER: (usize, u16) = (59, 891);
+pub(super) const LIT: [u16; 2] = [330, 331];
+/// How long it takes to light up or to go dark once, in seconds.
+const SWELL: f64 = 0.7;
 /// History limit (`MsgHistory` default), and with an archive (`news.rs`).
 const MSG_HISTORY: usize = 100;
 const ARCHIVE: usize = 2000;
@@ -84,10 +90,18 @@ pub struct ScriptUi {
     pub(super) windows: std::collections::HashMap<usize, wusel_formats::guidat::Container>,
     /// The icon blinks (new messages).
     pub blink: bool,
-    /// Frame counter for blinking and time-outs.
-    frame: u32,
+    /// Since when it is lit, in seconds of the log.
+    lit: f64,
+    /// How old the log is, in seconds, and when that was counted.
+    age: f64,
+    counted: Option<Instant>,
     /// GUI sounds to play (bell 4 …), drained by the scene.
     pub sounds: Vec<u16>,
+}
+
+/// The messages are the original's in everything.
+fn original_messages() -> bool {
+    crate::options::value("message_list") == 0
 }
 
 /// Seconds of game time at tick `t` (`Game.Time`).
@@ -97,6 +111,30 @@ pub fn game_seconds(t: u32) -> i64 {
 
 pub fn hms(s: i64) -> String {
     format!("{}:{:02}:{:02}", s / 3600, (s / 60) % 60, s % 60)
+}
+
+/// How bright the letter is so long after a message came, if it does not blink as in the original: it
+/// lights up softly, goes dark once, lights up again and stays so. From 0 to 1.
+fn glow(since: f64) -> f64 {
+    let swells = (since / SWELL).clamp(0.0, 3.0);
+    (1.0 - (swells * std::f64::consts::PI).cos()) / 2.0
+}
+
+impl ScriptUi {
+    /// So much time is over. How many decrements of the time-outs that makes.
+    fn goes_on(&mut self, seconds: f64) -> i32 {
+        let decrements = |age: f64| (age * STEPS / 20.0) as i32;
+        let before = decrements(self.age);
+        // (after a pause of the whole program the messages are still there)
+        self.age += seconds.min(0.5);
+        decrements(self.age) - before
+    }
+
+    /// Something new for the letter. One that is lit goes dark and lights up again.
+    fn light(&mut self) {
+        self.lit = if self.blink { self.age - SWELL } else { self.age };
+        self.blink = true;
+    }
 }
 
 impl Ui {
@@ -269,8 +307,13 @@ impl Ui {
             }
             return;
         }
-        if n > 0 && !open {
-            self.script.blink = true;
+        if original_messages() {
+            self.script.blink |= n > 0 && !open;
+        } else if new && n > 0 && !open {
+            self.script.light();
+        } else if n == 0 {
+            // (nothing is left to read)
+            self.script.blink = false;
         }
         if new {
             self.script.sounds.push(4);
@@ -304,7 +347,7 @@ impl Ui {
         } else {
             64
         };
-        base + usize::from(!self.ext_tips)
+        base + usize::from(!super::has_long_help())
     }
 
     /// Put a bottom-anchored container (icon, window) at the screen bottom.
@@ -344,15 +387,16 @@ impl Ui {
         self.open_container(59);
     }
 
-    /// Per frame: time-outs (one decrement every 20 frames), the icon and
-    /// its blinking (images 328/329 ↔ 330/331 every 5 frames).
+    /// Per frame: time-outs (one decrement every 20 steps), the icon and
+    /// its blinking (images 328/329 ↔ 330/331 every 5 steps).
     pub(super) fn messages_frame(&mut self) {
-        self.script.frame = self.script.frame.wrapping_add(1);
-        if self.script.frame % 20 == 0 {
+        let last = self.script.counted.replace(Instant::now());
+        let gone = self.script.goes_on(last.map_or(0.0, |t| t.elapsed().as_secs_f64()));
+        if gone > 0 {
             let (before, apart) = (self.script.messages.len(), self.has_chat());
             for m in self.script.messages.iter_mut() {
                 if m.ttl > 0 {
-                    m.ttl -= 1;
+                    m.ttl = (m.ttl - gone).max(0);
                 }
                 if apart && m.ttl == 0 {
                     (m.ttl, m.done) = (-1, true);
@@ -365,10 +409,15 @@ impl Ui {
         }
         self.show_message_icon();
         self.fit_messages();
-        let on = self.script.blink && (self.script.frame / 5) % 2 == 1;
+        let on = self.script.blink && original_messages() && (self.script.age * STEPS / 5.0) as u32 % 2 == 1;
         if let Some(k) = self.ctl(59, 891) {
-            k.image = on.then_some((330, 331));
+            k.image = on.then_some((LIT[0], LIT[1]));
         }
+    }
+
+    /// How much of the lit letter lies over the dark one (0 to 255).
+    pub(super) fn letter_glow(&self) -> u8 {
+        if self.script.blink && !original_messages() { (glow(self.script.age - self.script.lit) * 255.0) as u8 } else { 0 }
     }
 
     /// Clicks in the icon and the message window.
@@ -471,10 +520,13 @@ impl Ui {
         let (w, h) = self
             .container(74)
             .map_or((70.0, 20.0), |c| (c.width as f32, c.height as f32));
-        // (beside the buttons for fingers)
-        let right = self.finger_row().map_or(self.screen.0 as f32, |r| r[0]);
-        // (and below the bar)
-        [right - w, self.glance.height(), w, h]
+        // (below the bar and the numbers)
+        [self.corner_right() - w, self.glance.height() + self.pulse_height(), w, h]
+    }
+
+    /// Where the upper right corner ends: beside the buttons for fingers.
+    pub(super) fn corner_right(&self) -> f32 {
+        self.finger_row().map_or(self.screen.0 as f32, |r| r[0])
     }
 
     /// Tutorial window and its "next" line. The tutorial window
@@ -626,7 +678,15 @@ impl Ui {
         let title = self.text_id(880);
         for k in &c.controls {
             match k.kind {
-                4 => self.set_text(35, k.id, title.clone()),
+                4 => {
+                    self.set_text(35, k.id, title.clone());
+                    // (in some languages the original's letters go beyond the page)
+                    let room = f32::from(c.width) - 30.0;
+                    let smaller = [k.font, 3, 7].into_iter().find(|f| self.text.line_width(&title, *f) <= room);
+                    if let Some(state) = self.ctl(35, k.id).filter(|_| crate::options::on("match_settings")) {
+                        state.font = smaller;
+                    }
+                }
                 21 => self.set_text(35, k.id, body.clone()),
                 _ => {}
             }
@@ -669,8 +729,8 @@ impl Ui {
         white: &SpriteRef,
     ) {
         // clock
-        // (the bar has one of its own; what a script counts down stays)
-        let clock = self.script.clock.filter(|&target| target != 0 || !self.glance.has_clock());
+        // (the bar has one of its own, and so have the numbers; what a script counts down stays)
+        let clock = self.script.clock.filter(|&target| target != 0 || !(self.glance.has_clock() || self.pulse_tells_time()));
         if let Some(target) = clock {
             let r = self.clock_rect();
             let now = game_seconds(self.script.tick);
@@ -708,7 +768,7 @@ impl Ui {
             self.text.draw(device, queue, &mut cache.atlas, batch, text, 6, r, crate::text::Align::Center, true, false);
         }
         // the goal of a match, in the same corner
-        let mut y = if clock.is_some() || self.script.speed.is_some() { self.clock_rect()[1] + self.clock_rect()[3] } else { self.glance.height() };
+        let mut y = if clock.is_some() || self.script.speed.is_some() { self.clock_rect()[1] + self.clock_rect()[3] } else { self.glance.height() + self.pulse_height() };
         for (n, line) in self.script.goal.clone().into_iter().enumerate() {
             let font = if n == 0 { 6 } else { 9 };
             let text = self.shortened(&line, font, (self.screen.0 as f32 - 220.0).max(120.0));
@@ -812,5 +872,35 @@ impl Ui {
             lines.push(cur);
         }
         lines
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Messages stay as long and the letter lights up as softly, however many pictures there are.
+    #[test]
+    fn the_log_goes_by_time() {
+        for rate in [14.0, 60.0, 143.0] {
+            let mut log = ScriptUi::default();
+            let gone: i32 = (0..(rate * 40.1) as u32).map(|_| log.goes_on(1.0 / rate)).sum();
+            assert_eq!(gone, MSG_TTL, "{rate}");
+            log.goes_on(3600.0);
+            assert!(log.age < 41.0);
+        }
+        // dark, lit, dark, lit for good, and never at once
+        let at = |swells: f64| (glow(swells * SWELL) * 100.0).round();
+        assert_eq!([0.0, 1.0, 2.0, 3.0, 4.0, 900.0].map(at), [0.0, 100.0, 0.0, 100.0, 100.0, 100.0]);
+        assert!((0..100).all(|n| (glow(f64::from(n) / 30.0) - glow(f64::from(n + 1) / 30.0)).abs() < 0.1));
+        // one that is lit does not jump
+        let mut log = ScriptUi::default();
+        log.light();
+        assert!(log.blink && glow(log.age - log.lit) < 0.01);
+        for _ in 0..20 {
+            log.goes_on(0.25);
+        }
+        log.light();
+        assert!(glow(log.age - log.lit) > 0.99);
     }
 }

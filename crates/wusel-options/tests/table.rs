@@ -269,6 +269,9 @@ fn shared_or_personal() {
         "map_middle",
         "side_columns",
         "message_kinds",
+        // (the levels were chosen before the match for everybody to see)
+        "players_page",
+        "second_view",
         "fine_bars",
         "pad_strategy",
         "button_hints",

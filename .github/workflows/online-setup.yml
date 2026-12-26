@@ -1,0 +1,90 @@
+name: Online setup
+
+# The small online setup for Windows (packaging/online-setup/README.md): built only when it changes,
+# tried on a real Windows, and kept under a tag of its own. Releases take the kept file.
+on:
+  push:
+    branches: [main, 'wip/**']
+    paths:
+      - packaging/online-setup/**
+      - packaging/windows/icon.ico
+      - packaging/windows/resources.rs
+      - .github/workflows/online-setup.yml
+      - .github/scripts/test-online-setup.ps1
+      - .github/scripts/made-up-release.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    defaults:
+      run: { shell: bash }
+    env:
+      CARGO_TERM_COLOR: never
+      # (no libraries of Visual C++ to install; the same tools give the same file; its libraries come
+      # only from Windows' own folder, whatever lies beside it among the downloads)
+      RUSTFLAGS: -C target-feature=+crt-static -C link-arg=/Brepro -C link-arg=/DEPENDENTLOADFLAG:0x800
+    steps:
+      - uses: actions/checkout@v7
+      # (this very version, so that the same file can be built again)
+      - uses: dtolnay/rust-toolchain@1.99.1
+      - name: Test
+        run: cd packaging/online-setup && cargo test --release --locked
+      - name: Build it twice
+        run: |
+          mkdir -p "$RUNNER_TEMP/elsewhere" out
+          cp -r packaging "$RUNNER_TEMP/elsewhere/"
+          build() (cd "$1/packaging/online-setup" && CARGO_TARGET_DIR="$1/made" cargo build --release --locked)
+          build "$PWD"
+          build "$RUNNER_TEMP/elsewhere"
+          f=made/release/wusel-online-setup.exe
+          sha256sum "$f" "$RUNNER_TEMP/elsewhere/$f"
+          cmp "$f" "$RUNNER_TEMP/elsewhere/$f"
+          cp "$f" out/Wusel-Engine-Online-Setup.exe
+          size=$(stat -c %s "$f")
+          [ "$size" -lt 1000000 ] || { echo "::error::it has grown to $size bytes"; exit 1; }
+          linker=$(ls -d "/c/Program Files/Microsoft Visual Studio/2022/"*/VC/Tools/MSVC/* | tail -1)
+          { rustc --version; echo "Visual C++ ${linker##*/}"; echo "$size bytes"; sha256sum < "$f"; } | tee out/how.txt
+          { echo '```'; cat out/how.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with: { name: online-setup, path: out }
+      - name: It loads, checks and starts
+        shell: pwsh
+        run: .github/scripts/test-online-setup.ps1 out/Wusel-Engine-Online-Setup.exe pictures
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: online-setup-pictures, path: pictures, retention-days: 7 }
+
+  keep:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { name: online-setup, path: out }
+      - run: |
+          { read -r tag; read -r sum; } < packaging/online-setup/kept.txt
+          say() { echo "$1" | tee -a "$GITHUB_STEP_SUMMARY"; }
+          built=$(sha256sum < out/Wusel-Engine-Online-Setup.exe); built=${built%% *}
+          if git fetch -q --depth 1 origin "refs/tags/$tag" 2> /dev/null; then
+            kept=$(git show FETCH_HEAD:Wusel-Engine-Online-Setup.exe | sha256sum); kept=${kept%% *}
+            [ "$kept" = "$built" ] || say "$tag stays as it is ($kept); what was built now is another file ($built). To bring that out, count up the tag in kept.txt."
+          else
+            # (a commit with nothing but the file, so that nobody takes it for a version of the game)
+            git config user.name github-actions
+            git config user.email github-actions@users.noreply.github.com
+            git checkout -q --orphan kept && git rm -rfq . && cp out/Wusel-Engine-Online-Setup.exe .
+            git add Wusel-Engine-Online-Setup.exe
+            git commit -q -m "The online setup for Windows, as it is in every release" -m "$(cat out/how.txt)" -m "Built from $GITHUB_SHA"
+            git tag "$tag" && git push -q origin "refs/tags/$tag"
+            kept=$built
+            say "kept as $tag"
+          fi
+          [ "$kept" = "$sum" ] || say "::warning title=Write this down::the second line of packaging/online-setup/kept.txt has to be $kept"

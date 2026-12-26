@@ -31,6 +31,7 @@ mod military;
 pub mod news;
 mod own_names;
 mod panels;
+pub mod people;
 pub(crate) mod peace;
 mod plate;
 mod pulse;
@@ -147,7 +148,7 @@ pub(super) enum Local {
     /// The next of the choices how sharp the land is drawn.
     Sharper,
     /// The chains of goods, from this kind of building.
-    Chains(Option<u16>),
+    Chains(u16),
     /// The panel for trying things in the match.
     TryThings,
     /// Everything one can look up, over the match (`told.rs`).
@@ -263,6 +264,8 @@ pub enum UiEvent {
     Write,
     /// Whom it is for: the next ones.
     Hearers,
+    /// They are for these from now on.
+    WriteTo(crate::session::Hearers),
     /// Tutorial window: "next" (script event COMMAND 1712).
     TutorialNext,
     /// Tutorial window's main text: "reset" (script event COMMAND 1711).
@@ -425,8 +428,8 @@ pub struct Ui {
     hover: Option<(usize, u16)>,
     held: Option<Held>,
     hold: Option<fifty::Hold>,
-    /// The numbers at the small map (`crate::pulse`), and whether the player hides them.
-    pub pulse: Vec<String>,
+    /// The numbers in the upper right corner (`crate::pulse`), and whether the player hides them.
+    pub pulse: crate::pulse::Pulse,
     pub pulse_hidden: bool,
     /// The sign at the small map was pressed.
     pub enlarge: bool,
@@ -436,7 +439,8 @@ pub struct Ui {
     question: Option<crush::Question>,
     /// Current tooltip: (text id, extended text id) or a replacement.
     tip: Option<(u16, u16, Option<String>)>,
-    pub ext_tips: bool,
+    /// How hard the mission is that is played.
+    mission_level: Option<u8>,
     /// The label with the name at the pointer, and the explanation in the
     /// corner with the time it was last asked for.
     pub label: crate::label::Label,
@@ -464,6 +468,10 @@ pub struct Ui {
     player: u8,
     /// How many there are in the match, once a page has listed them.
     players: usize,
+    /// The places (from 0) where somebody plays, and what the match knows of each place.
+    seated: Vec<usize>,
+    pub seats: Vec<people::Seat>,
+    signs: signs::Signs,
     /// Output size in pixels (for the tooltip box).
     pub screen: (u32, u32),
     /// Greyed building pictures (building set, image).
@@ -496,6 +504,8 @@ pub struct Ui {
     round: [Option<SpriteRef>; 2],
     /// A "?" as large as a finger, with its size.
     mark: [Option<(u32, SpriteRef)>; 2],
+    /// The one beside the small map.
+    steel: [Option<SpriteRef>; 2],
     /// Trade building waiting for a map click on its destination.
     pub trade_pick: Option<Id>,
     /// So many houses are chosen together, with the one whose window is open.
@@ -667,7 +677,7 @@ impl Ui {
             trp_slots: None,
             context: Context::None,
             question: None,
-            pulse: Vec::new(),
+            pulse: Default::default(),
             pulse_hidden: false,
             enlarge: false,
             map_size: Default::default(),
@@ -700,9 +710,9 @@ impl Ui {
             held: None,
             hold: None,
             tip: None,
-            ext_tips: crate::settings::get().ext_tips,
             map_title: String::new(),
             label: Default::default(),
+            mission_level: None,
             explained: None,
             commands: Vec::new(),
             audio: None,
@@ -715,6 +725,9 @@ impl Ui {
             audio_saved: (100, 100),
             player: 1,
             players: 0,
+            seated: Vec::new(),
+            seats: Vec::new(),
+            signs: Default::default(),
             screen: (1600, 900),
             grey_pics: HashMap::new(),
             small_pics: HashMap::new(),
@@ -731,6 +744,7 @@ impl Ui {
             extras: Vec::new(),
             round: [None; 2],
             mark: [None; 2],
+            steel: [None; 2],
             trade_pick: None,
             houses: 1,
             set_up: None,
@@ -975,15 +989,18 @@ impl Ui {
     }
 
     /// Below the side panel, high windows have an overview of the realm, and higher
-    /// ones a second view of the map.
+    /// ones a second view of the map, unless the options leave them out.
     pub fn fit_window(&mut self) {
         self.fit_map();
         for c in [tables::OVERVIEW, tables::WINDOW] {
             let Some(k) = self.container(c) else { continue };
             let (slot, bottom) = (k.slot, i64::from(k.y) + i64::from(k.height));
             // (one block has the place of both)
-            let taken = crate::glance::block() || c == tables::WINDOW && self.glance.takes_window();
-            if bottom <= i64::from(self.screen.1) && !taken {
+            let wanted = match c {
+                tables::WINDOW => crate::glance::second_view() && !self.glance.takes_window(),
+                _ => crate::glance::overview(),
+            };
+            if bottom <= i64::from(self.screen.1) && wanted {
                 self.open_container(c);
             } else if self.is_open(c) {
                 self.close_slot(slot);
@@ -1260,7 +1277,7 @@ impl Ui {
                     let next = crate::options::sharper(crate::options::value("sharpen"), crate::hd::on());
                     crate::options::choose([("sharpen", next)]);
                 }
-                Some(Local::Chains(house)) => return Some(UiEvent::Chains(house)),
+                Some(Local::Chains(house)) => return Some(UiEvent::Chains(Some(house))),
                 Some(Local::WorkArea(id)) => {
                     let on = self.work_area != Some(id);
                     self.leave_modes();
@@ -1537,7 +1554,10 @@ impl Ui {
                 }
             } else if c.background > 0 {
                 let gfx = sets.get(self.set).unwrap();
-                if let Some(s) = cache.get(device, queue, gfx, c.background as usize, 0) {
+                // (the page about graphics has a house of its own behind what we have in its place)
+                let plain = if ci == 36 && crate::options::may_change_pictures() { self.container(38) } else { None };
+                let ground = plain.map_or(c.background, |p| p.background);
+                if let Some(s) = cache.get(device, queue, gfx, ground as usize, 0) {
                     batch.push_scaled(&s, [cx, cy], times, [255; 4]);
                 }
                 if times > 1.0 {
@@ -1675,6 +1695,11 @@ impl Ui {
                         let gfx = sets.get(set).unwrap();
                         if let Some(s) = self.image(device, queue, cache, gfx, img, variant) {
                             batch.push_scaled(&s, at, times, [255; 4]);
+                        }
+                        let glow = if (ci, k.id) == script::LETTER { self.letter_glow() } else { 0 };
+                        let lit = script::LIT[usize::from(st.pressed)];
+                        if let Some(s) = (glow > 0).then(|| self.image(device, queue, cache, gfx, lit, variant)).flatten() {
+                            batch.push_scaled(&s, at, times, [255, 255, 255, glow]);
                         }
                     }
                 }
@@ -1825,7 +1850,7 @@ impl Ui {
         }
         let (tip, screen) = (self.tip.clone(), self.screen);
         if let Some((text, since)) = self.explained.clone()
-            && self.ext_tips
+            && has_long_help()
             && since.elapsed() < crate::label::STAYS
         {
             if !text.trim().is_empty() {
@@ -1852,6 +1877,11 @@ impl Ui {
             crate::label::draw(device, queue, &mut cache.atlas, &mut self.text, batch, white, &name, at, screen.0 as f32, 1.0);
         }
     }
+}
+
+/// Things are explained, not only named ("extended tooltips"; the menus go by it as well).
+fn has_long_help() -> bool {
+    crate::options::on("long_help")
 }
 
 /// Kinds of controls that say what they are when the pointer is over them.
@@ -2059,10 +2089,9 @@ mod tests {
     }
 
     /// The "?" covers nothing of the original in anything that stands at the panel (with the
-    /// installed game only), and not the numbers at the small map.
+    /// installed game only).
     #[test]
     fn the_way_to_the_help_has_room() {
-        const { assert!(told::PLACE[1] + told::PLACE[3] <= pulse::TOP) };
         let Some(dir) = wusel_formats::install::find() else { return };
         let rules = wusel_game::rules::Rules::load(&dir, false).unwrap();
         for tribe in [0, 1, 2, 4] {
