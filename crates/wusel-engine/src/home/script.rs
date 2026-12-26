@@ -734,14 +734,14 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 let p = played.as_mut().context("no match was played")?;
                 if h.is_done() || h.below.is_none() {
                     let (session, title, saved) = match &p.on {
-                        On::Table(t) => (&t.session, t.title.clone(), t.saved_at()),
-                        On::Scene(s) => (&s.scene.session, s.scene.flow.info.title.clone(), s.scene.saved_at),
+                        On::Table(t) => (&t.session, t.title.clone(), t.saved()),
+                        On::Scene(s) => (&s.scene.session, s.scene.flow.info.title.clone(), s.scene.saved()),
                     };
                     let ago = second.split(' ').find_map(|n| n.parse::<i64>().ok()).map(|n| tr!("save-last", minutes = n));
                     let mut now = super::saving::of(session, title, saved);
                     let game = super::over::first_game(session);
                     let goal = if what == "saves" {
-                        now.lost = ago.map_or(now.lost, |words| super::saving::with_loss(words, 1));
+                        now.lost = ago.map_or(now.lost, |words| super::saving::with_loss(words, false));
                         Goal::Saves { load: second.contains("load") }
                     } else {
                         let q = super::saving::question(session, saved);

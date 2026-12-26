@@ -3808,13 +3808,16 @@ fn game_housekeeping(r: &mut Running, el: &ActiveEventLoop) -> bool {
     if sc.autosave_due() {
         // written in the background (that takes a moment)
         let path = savegame::path_of(&savegame::slot("autosave"), sc.session.running());
-        let (kept, ts) = (sc.session.kept(), sc.texture_set);
+        let (kept, ts, by_itself) = (sc.session.kept(), sc.texture_set, sc.by_itself.clone());
         let local = sc.session.roster().is_none();
         let desk = split::desk(sc, &r.views, r.beside.as_mut());
         std::thread::spawn(move || {
             savegame::keep_older(&path);
             let done = kept.crew().and_then(|crew| savegame::save_with(&path, &kept.game, &crew, ts, &desk));
             savegame::autosaved(&path, &done);
+            if done.is_ok() {
+                by_itself.done(kept.game.seconds());
+            }
             if done.is_ok() && local {
                 platform::get().saved(&path);
             }
@@ -3927,7 +3930,7 @@ fn load_into(r: &mut Running, path: &std::path::Path) {
         Ok(saved) => {
             sc.session.replace(saved);
             r.asides.clear();
-            sc.saved_at = sc.session.running().seconds();
+            (sc.saved_at, sc.by_itself) = (sc.session.running().seconds(), Default::default());
             log::info!("loaded {}", path.display());
             sc.flow = Default::default();
             sc.ui.script = Default::default();

@@ -138,7 +138,7 @@ impl NetUi {
     }
 
     /// Save it (in the background) to `saves/network/autosave.s4mp`. `desk`: what lists show of it.
-    pub fn autosave(&mut self, session: &Session, texture_set: u32, desk: crate::savegame::Desk) {
+    pub fn autosave(&mut self, session: &Session, texture_set: u32, desk: crate::savegame::Desk, by_itself: crate::savegame::ByItself) {
         let Some(roster) = session.roster() else {
             return;
         };
@@ -147,7 +147,10 @@ impl NetUi {
             let path = crate::savegame::network_dir().join(crate::savegame::slot("autosave") + ".s4mp");
             crate::savegame::keep_older(&path);
             match kept.crew().and_then(|crew| crate::savegame::save_network_with(&path, &kept.game, &crew, texture_set, &desk, &roster)) {
-                Ok(()) => log::info!("autosaved {}", path.display()),
+                Ok(()) => {
+                    by_itself.done(kept.game.seconds());
+                    log::info!("autosaved {}", path.display());
+                }
                 Err(e) => log::warn!("autosave failed: {e:#}"),
             }
         }));

@@ -400,6 +400,11 @@ save-last = Last saved { $minutes ->
     [one] 1 minute ago.
    *[other] { $minutes } minutes ago.
 }
+save-itself = { $minutes ->
+    [0] Saved automatically just now.
+    [one] Saved automatically 1 minute ago.
+   *[other] Saved automatically { $minutes } minutes ago.
+}
 save-lost = What has happened since then will be lost.
 save-lost-all = This match will be lost.
 # a day of the calendar: $day and $month have two digits, $bare is the day without a zero, $name the month of save-months

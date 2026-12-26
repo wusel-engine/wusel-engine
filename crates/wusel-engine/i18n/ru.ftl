@@ -404,6 +404,13 @@ save-last = Последнее сохранение: { $minutes ->
     [many] { $minutes } минут назад.
    *[other] { $minutes } минуты назад.
 }
+save-itself = { $minutes ->
+    [0] Только что автосохранено.
+    [one] Автосохранение: { $minutes } минуту назад.
+    [few] Автосохранение: { $minutes } минуты назад.
+    [many] Автосохранение: { $minutes } минут назад.
+   *[other] Автосохранение: { $minutes } минуты назад.
+}
 save-lost = Всё, что было после, пропадёт.
 save-lost-all = Эта партия пропадёт.
 # a day of the calendar: $day and $month have two digits, $bare is the day without a zero, $name the month of save-months

@@ -400,6 +400,11 @@ save-last = Zuletzt gespeichert vor { $minutes ->
     [one] 1 Minute.
    *[other] { $minutes } Minuten.
 }
+save-itself = { $minutes ->
+    [0] Gerade eben automatisch gespeichert.
+    [one] Automatisch gespeichert vor 1 Minute.
+   *[other] Automatisch gespeichert vor { $minutes } Minuten.
+}
 save-lost = Was seitdem geschah, geht verloren.
 save-lost-all = Diese Partie geht verloren.
 # a day of the calendar: $day and $month have two digits, $bare is the day without a zero, $name the month of save-months

@@ -911,6 +911,7 @@ pub struct Scene {
     pub pace: Pace,
     /// When the match was last saved or loaded, in its own seconds.
     pub saved_at: u64,
+    pub by_itself: crate::savegame::ByItself,
     /// The moment the match runs to as fast as it can.
     pub ahead: Option<Ahead>,
     /// Which button hints to draw (set by the window code each frame).
@@ -1217,6 +1218,7 @@ impl Scene {
             speed: 1.0,
             pace: Pace::default(),
             saved_at,
+            by_itself: Default::default(),
             ahead: None,
             hints: crate::input::Hints::None,
             finger: cfg!(target_os = "android"),
@@ -1430,7 +1432,7 @@ impl Scene {
             self.ui.seats = crate::ui::people::seats(&self.session, player, &self.net.to);
         }
         self.ui.leaving = match self.ui.asks_to_leave() && crate::home::saving::asks() {
-            true => crate::home::saving::question(&self.session, self.saved_at),
+            true => crate::home::saving::question(&self.session, self.saved()),
             false => Default::default(),
         };
         self.mil.critters.center = self.ui.view_center;
@@ -1587,10 +1589,11 @@ impl Scene {
         }
         let speed = if self.ahead.is_some() { 1.0 } else { self.game_speed() };
         let ms = if self.hold || paused { 0.0 } else { ms * speed };
-        if let Some((tick, film)) = self.session.take_turned(&mut self.saved_at)
-            && self.replay_rec.as_mut().is_some_and(|r| !r.turn(tick, &film))
-        {
-            (self.replay_rec, self.rec_started) = (None, false);
+        if let Some((tick, film)) = self.session.take_turned(&mut self.saved_at) {
+            self.by_itself.back_to(self.session.running().seconds());
+            if self.replay_rec.as_mut().is_some_and(|r| !r.turn(tick, &film)) {
+                (self.replay_rec, self.rec_started) = (None, false);
+            }
         }
         self.ensure_recording();
         // (what was is in the recording already)
@@ -1624,8 +1627,13 @@ impl Scene {
         self.listen_to_scripts();
         if self.net.autosave_due(&self.session) {
             let desk = self.desk();
-            self.net.autosave(&self.session, self.texture_set, desk);
+            self.net.autosave(&self.session, self.texture_set, desk, self.by_itself.clone());
         }
+    }
+
+    /// Up to which second there is a savegame of it.
+    pub(crate) fn saved(&self) -> crate::home::saving::Saved {
+        crate::home::saving::Saved { by_hand: self.saved_at, by_itself: self.by_itself.at() }
     }
 
     /// The match is at another time now: what follows it tick by tick begins anew.

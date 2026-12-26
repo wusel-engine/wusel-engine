@@ -401,6 +401,11 @@ save-last = Dernière sauvegarde il y a { $minutes ->
     [one] 1 minute.
    *[other] { $minutes } minutes.
 }
+save-itself = { $minutes ->
+    [0] Sauvegarde automatique à l’instant.
+    [one] Sauvegarde automatique il y a 1 minute.
+   *[other] Sauvegarde automatique il y a { $minutes } minutes.
+}
 save-lost = Ce qui s’est passé depuis sera perdu.
 save-lost-all = Cette partie sera perdue.
 # a day of the calendar: $day and $month have two digits, $bare is the day without a zero, $name the month of save-months

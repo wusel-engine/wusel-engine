@@ -28,11 +28,26 @@ fn is_kept(s: &Session) -> bool {
     !s.is_replay() && !replay::is_trial() && (!s.is_multiplayer() || s.roster().is_some())
 }
 
-/// Its name in savegames, and at which second it was last saved, or was loaded.
-fn told(r: &Running) -> Option<(&Session, String, u64)> {
+/// Up to which second of a match there is a savegame of it.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Saved {
+    /// Somebody has saved it then, or it was loaded.
+    pub by_hand: u64,
+    /// It has saved itself then (0: never).
+    pub by_itself: u64,
+}
+
+impl Saved {
+    fn never(self) -> bool {
+        self.by_hand == 0 && self.by_itself == 0
+    }
+}
+
+/// Its name in savegames, and up to which second it is saved.
+fn told(r: &Running) -> Option<(&Session, String, Saved)> {
     match (&r.table, &r.scene) {
-        (Some(t), _) => Some((&t.session, t.title.clone(), t.saved_at())),
-        (None, Some(sc)) => Some((&sc.session, sc.flow.info.title.clone(), sc.saved_at)),
+        (Some(t), _) => Some((&t.session, t.title.clone(), t.saved())),
+        (None, Some(sc)) => Some((&sc.session, sc.flow.info.title.clone(), sc.saved())),
         _ => None,
     }
 }
@@ -53,11 +68,15 @@ fn lost(m: &Match, saved: u64) -> Option<u64> {
 }
 
 /// The same in words. (Whoever begins a match begins at its first second.)
-fn in_words(lost: Option<u64>, saved: u64) -> String {
-    match lost {
-        None => String::new(),
-        Some(_) if saved == 0 => tr!("save-never"),
-        Some(s) => tr!("save-last", minutes = (s / 60) as i64),
+fn in_words(lost: Option<u64>, saved: Saved) -> String {
+    let Some(s) = lost else { return String::new() };
+    if saved.by_itself > saved.by_hand {
+        let since = (saved.by_hand + s).saturating_sub(saved.by_itself);
+        return tr!("save-itself", minutes = (since / 60) as i64);
+    }
+    match saved.never() {
+        true => tr!("save-never"),
+        false => tr!("save-last", minutes = (s / 60) as i64),
     }
 }
 
@@ -67,8 +86,8 @@ pub(crate) fn open(r: &mut Running, load: bool) {
 }
 
 /// The same for whoever loads another match.
-pub(super) fn with_loss(words: String, saved: u64) -> String {
-    let lost = if saved == 0 { tr!("save-lost-all") } else { tr!("save-lost") };
+pub(super) fn with_loss(words: String, never: bool) -> String {
+    let lost = if never { tr!("save-lost-all") } else { tr!("save-lost") };
     if words.is_empty() { words } else { format!("{words} {lost}") }
 }
 
@@ -77,10 +96,10 @@ pub(super) fn of_match(r: &Running) -> Option<Saving> {
     told(r).map(|(session, map, saved)| of(session, map, saved))
 }
 
-pub(super) fn of(session: &Session, map: String, saved: u64) -> Saving {
+pub(super) fn of(session: &Session, map: String, saved: Saved) -> Saving {
     let m = session.running();
-    let lost = lost(session.live(), saved).filter(|_| is_kept(session));
-    let words = with_loss(in_words(lost, saved), saved);
+    let lost = lost(session.live(), saved.by_hand).filter(|_| is_kept(session));
+    let words = with_loss(in_words(lost, saved), saved.never());
     // (what somebody watches can become a savegame, too)
     let can_save = !session.is_multiplayer() || session.roster().is_some();
     Saving {
@@ -104,7 +123,7 @@ pub(super) fn save(r: &mut Running, name: &str) -> bool {
             }
         }
     }
-    told(r).is_some_and(|(s, _, saved)| s.running().seconds() == saved)
+    told(r).is_some_and(|(s, _, saved)| s.running().seconds() == saved.by_hand)
 }
 
 /// The same under the name the page suggests, before somebody leaves.
@@ -129,11 +148,11 @@ pub(crate) struct Question {
     pub save: bool,
 }
 
-pub(crate) fn question(session: &Session, saved: u64) -> Question {
+pub(crate) fn question(session: &Session, saved: Saved) -> Question {
     if !is_kept(session) {
         return Question::default();
     }
-    let lost = lost(session.live(), saved);
+    let lost = lost(session.live(), saved.by_hand);
     // (one in a network goes on without them: whoever wants to keep it saves it before)
     Question { note: in_words(lost, saved), save: lost.is_some() && !session.is_multiplayer() }
 }
@@ -203,7 +222,7 @@ pub(crate) fn keep(r: &mut Running) {
     look_at_now(r);
     let Some((session, _, saved)) = told(r) else { return };
     let m = session.running();
-    if !is_kept(session) || session.is_multiplayer() || lost(m, saved).is_none() {
+    if !is_kept(session) || session.is_multiplayer() || lost(m, saved.by_hand).is_none() {
         return;
     }
     let name = savegame::unsaved_slot(m);
@@ -230,9 +249,30 @@ mod tests {
 
     #[test]
     fn what_is_worth_a_word() {
-        assert_eq!(in_words(None, 0), "");
-        assert_eq!(in_words(Some(61), 0), tr!("save-never"));
-        assert_eq!(in_words(Some(7 * 60 + 59), 1), tr!("save-last", minutes = 7));
+        let saved = |by_hand, by_itself| Saved { by_hand, by_itself };
+        assert_eq!(in_words(None, saved(0, 0)), "");
+        assert_eq!(in_words(Some(61), saved(0, 0)), tr!("save-never"));
+        assert_eq!(in_words(Some(7 * 60 + 59), saved(1, 0)), tr!("save-last", minutes = 7));
         assert_ne!(tr!("save-last", minutes = 1), tr!("save-last", minutes = 7));
+        // it has saved itself since, or before that
+        assert_eq!(in_words(Some(1000), saved(0, 600)), tr!("save-itself", minutes = 6));
+        assert_eq!(in_words(Some(1000), saved(200, 1190)), tr!("save-itself", minutes = 0));
+        assert_eq!(in_words(Some(1000), saved(700, 600)), tr!("save-last", minutes = 16));
+        assert_ne!(tr!("save-itself", minutes = 0), tr!("save-itself", minutes = 1));
+        assert!(saved(0, 0).never() && !saved(0, 600).never() && !saved(1, 0).never());
+    }
+
+    #[test]
+    fn what_is_written_late_is_not_of_another_way() {
+        let mut now = savegame::ByItself::default();
+        let writing = now.clone();
+        now.done(600);
+        now.back_to(400);
+        assert_eq!(now.at(), 400);
+        writing.done(1200);
+        assert_eq!(now.at(), 400, "that was the match before it went back");
+        now.done(1000);
+        now.back_to(1100);
+        assert_eq!(now.at(), 1000);
     }
 }

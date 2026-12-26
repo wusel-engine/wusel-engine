@@ -443,6 +443,7 @@ pub struct Play {
     absent: crate::absent::Absent,
     /// When the match was last saved or loaded, in its own seconds.
     saved_at: u64,
+    by_itself: savegame::ByItself,
     resyncs: u32,
     /// The tick when the computer players were asked what they think.
     listened: Option<u32>,
@@ -553,6 +554,7 @@ impl Play {
             said: session.chat().len(),
             absent: Default::default(),
             saved_at: session.running().seconds(),
+            by_itself: Default::default(),
             listened: None,
             resyncs: session.resyncs(),
             banner: None, title, named: None, mission: None, replay, autosave,
@@ -681,9 +683,9 @@ impl Play {
         savegame::save_with(path, self.session.running(), &crew, self.texture_set, &desk)
     }
 
-    /// The second at which it was last saved, or was loaded.
-    pub(crate) fn saved_at(&self) -> u64 {
-        self.saved_at
+    /// Up to which second there is a savegame of it.
+    pub(crate) fn saved(&self) -> crate::home::saving::Saved {
+        crate::home::saving::Saved { by_hand: self.saved_at, by_itself: self.by_itself.at() }
     }
 
     /// Start the replay of this match, if it is to have one.
@@ -750,6 +752,7 @@ impl Play {
         let desk = self.desk();
         let ground = self.texture_set;
         let path = savegame::path_of(&savegame::slot("autosave"), &kept.game);
+        let by_itself = self.by_itself.clone();
         let write = move || {
             // (whoever looks at another app now and then does not lose the older ones by it)
             if !wait {
@@ -758,6 +761,7 @@ impl Play {
             let done = kept.crew().and_then(|crew| savegame::save_with(&path, &kept.game, &crew, ground, &desk));
             savegame::autosaved(&path, &done);
             if done.is_ok() {
+                by_itself.done(kept.game.seconds());
                 crate::platform::get().saved(&path);
             }
         };
@@ -1100,10 +1104,11 @@ impl Play {
     }
 
     fn pass(&mut self, ms: f32) {
-        if let Some((tick, film)) = self.session.take_turned(&mut self.saved_at)
-            && self.replay.as_mut().is_some_and(|r| !r.turn(tick, &film))
-        {
-            self.record();
+        if let Some((tick, film)) = self.session.take_turned(&mut self.saved_at) {
+            self.by_itself.back_to(self.session.running().seconds());
+            if self.replay.as_mut().is_some_and(|r| !r.turn(tick, &film)) {
+                self.record();
+            }
         }
         // (what was is in the recording already)
         let back = self.session.is_back();
@@ -1708,6 +1713,7 @@ impl Play {
         }
         self.acc = 0.0;
         self.saved_at = self.session.running().seconds();
+        self.by_itself = Default::default();
         self.ahead = None;
         self.autosave = None;
         self.looked = None;

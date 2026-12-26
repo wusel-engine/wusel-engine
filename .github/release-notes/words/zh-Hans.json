@@ -756,5 +756,6 @@
  "All games: if matches with others falter, the host can let orders wait longer, so late data no longer stops the match (option \"Delay in network matches\").": "所有游戏：如果与别人的对局卡顿，主持人可以让命令多等一会儿，这样迟到的数据就不会让对局停下来（选项“联机对局的延迟”）。",
  "The last automatic savegames stay in the list with date and time, not only the newest one: three in Classic, five in Modern (option \"Automatic savegames kept\").": "最近的几个自动存档会带着日期和时间留在列表中，而不只是最新的一个：“经典”保留三个，“现代”保留五个（选项“保留的自动存档”）。",
  "The Settlers IV: if you like, a box takes soldiers before ships and machines, or whatever stands in it most often (option \"What a box takes first\").": "《工人物语4》：可以让框选优先选中士兵，而不是船只和机械，或选中框内数量最多的单位（选项“框选时优先选择”）。",
- "The texts for sharing a preset or a whole match are short again and fit into one message on Discord; versions before this one cannot read the new ones": "用来分享预设或整局比赛的文本又变短了，一条 Discord 消息就能放下；更早的版本读不了新的文本"
+ "The texts for sharing a preset or a whole match are short again and fit into one message on Discord; versions before this one cannot read the new ones": "用来分享预设或整局比赛的文本又变短了，一条 Discord 消息就能放下；更早的版本读不了新的文本",
+ "All games: whoever leaves a match without having saved it reads when it was last saved automatically, not that it was never saved": "所有游戏：未手动存档就离开对局时，会显示上次自动存档的时间，而不再说从未保存"
 }

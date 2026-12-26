@@ -399,6 +399,10 @@ save-never = 尚未保存。
 save-last = 上次保存于 { $minutes ->
    *[other] { $minutes } 分钟前。
 }
+save-itself = { $minutes ->
+    [0] 刚刚自动存档。
+   *[other] { $minutes } 分钟前自动存档。
+}
 save-lost = 此后发生的一切都将丢失。
 save-lost-all = 这场对局将会丢失。
 # a day of the calendar: $day and $month have two digits, $bare is the day without a zero, $name the month of save-months

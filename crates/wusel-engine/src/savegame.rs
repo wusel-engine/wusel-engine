@@ -256,6 +256,26 @@ pub fn written() -> u32 {
 /// Why the last autosave failed, and when.
 static TROUBLE: std::sync::Mutex<Option<(std::time::Instant, String)>> = std::sync::Mutex::new(None);
 
+/// Up to which second a match has been saved by itself (0: never). The thread that writes the
+/// savegame says so when it is done.
+#[derive(Clone, Debug, Default)]
+pub struct ByItself(Arc<std::sync::atomic::AtomicU64>);
+
+impl ByItself {
+    pub fn done(&self, second: u64) {
+        self.0.fetch_max(second, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    pub fn at(&self) -> u64 {
+        self.0.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// The match goes another way from this second on. (What is still being written is of the old one.)
+    pub fn back_to(&mut self, second: u64) {
+        *self = Self(Arc::new(self.at().min(second).into()));
+    }
+}
+
 /// An autosave was written, or why not: whoever plays has to know that nothing is kept.
 pub fn autosaved(path: &Path, done: &Result<()>) {
     let mut trouble = TROUBLE.lock().unwrap_or_else(|e| e.into_inner());

@@ -209,6 +209,8 @@ fn walk(ui: &mut Ui, g: &Game, houses: &[u32], groups: &[Vec<u32>], mut look: im
         let note = if minutes > 0 { tr!("save-last", minutes = minutes) } else { tr!("save-never") };
         ui.leaving = crate::home::saving::Question { note, save };
         look(ui, format!("leaving, {minutes}, {save}"));
+        ui.leaving.note = tr!("save-itself", minutes = minutes);
+        look(ui, format!("leaving, saved by itself, {minutes}, {save}"));
     }
     ui.leaving = Default::default();
     ui.open_tab(4, 0);
