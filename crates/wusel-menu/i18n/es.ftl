@@ -329,8 +329,6 @@ page-manner-old-short = Como en el original
 page-manner-old-note = el menú de antes, ratón y teclado, sin añadidos
 page-manner-game-short = Al estilo del juego
 page-manner-game-note = su propio menú con sus colores, solo con lo suyo
-page-manner-game-desc = El menú lleva los colores del juego y muestra solo sus campañas, mapas y pueblos. Con correcciones y comodidades; las reglas no cambian.
-page-manner-new-desc = Mejor para pantallas táctiles y mandos, y para combinar juegos: pueblos, mapas y gráficos de todos. Con correcciones y comodidades; las reglas no cambian.
 page-manner-new-short = Una interfaz para todos
 page-manner-new-note = mejor para táctil, mando y mezclar juegos
 
@@ -340,7 +338,7 @@ page-games = ¿Qué juego?
 page-games-help = Otro de los juegos originales, con su propio menú.
 page-games-text = El menú, las campañas, los mapas y los pueblos serán los de ese juego.
 page-games-lacking = Faltan sus archivos. Elígelo para indicar dónde están.
-page-games-first = Elige un juego para empezar. Puedes cambiar cuando quieras.
+page-games-first = Elige un juego. Todo se puede cambiar más tarde en las opciones.
 page-games-get = no encontrado · dónde conseguirlo
 page-by-itself = Lo que el programa hace solo
 page-by-itself-help = Buscar versiones nuevas, mostrar novedades, enviar informes de fallos.

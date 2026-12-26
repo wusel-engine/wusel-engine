@@ -125,22 +125,6 @@ fn game(i: &Item, chosen: bool, high: f32, notes: u16) -> Node {
     held(i, press(i.id, column(kids).gap(8.0))).plate(Plate::Card).chosen(chosen).help(help)
 }
 
-/// Whose interface: side by side, the chosen one with a check.
-fn whose(l: &Items, beside: bool, low: bool) -> Node {
-    let of = |(n, i): (usize, &Item)| {
-        let on = l.chosen == Some(n);
-        let mut words = vec![label(&i.name).lines(1)];
-        if !low {
-            words.push(note(&i.note).lines(2));
-        }
-        let check = if on { sign(Sign::Check, 32.0).tone(Tone::Accent) } else { space().width(Len::Units(32.0)).height(Len::Units(32.0)) };
-        let help = if i.help.is_empty() { &i.note } else { &i.help };
-        held(i, press(i.id, row(vec![check.own(Align::Center), column(words).gap(0.0).wide()]))).plate(Plate::Button).chosen(on).help(help).wide()
-    };
-    let all = l.items.iter().enumerate().map(of).collect();
-    if beside { row(all).gap(GAP) } else { column(all).gap(10.0) }.id(l.id).most(1560.0, 0.0).wide().own(Align::Center)
-}
-
 pub fn arrange(page: &Page, room: &Room) -> Node {
     let low = room.h < 780.0;
     // held upright, or a window that is narrow
@@ -161,15 +145,10 @@ pub fn arrange(page: &Page, room: &Room) -> Node {
     let words = column(words).gap(0.0).wide();
     let top = row(vec![back.width(Len::Units(side)).own(Align::Center), words, space().width(Len::Units(side))]).gap(8.0);
 
-    // below the games: whose interface, whether the others may come in, and what is seldom needed
+    // below the games: whether the others may come in, and what is seldom needed
     let mut foot: Vec<Node> = Vec::new();
     let mut taken = 0.0;
     let line_high = side.max(theme().target) + gap;
-    if let Some(Body::Items(l)) = page.part("manner") {
-        let beside = !slim;
-        foot.push(whose(l, beside, low));
-        taken += if beside { 1.0 } else { l.items.len() as f32 } * (line_high + if low { 0.0 } else { 2.0 * line(Role::Note) });
-    }
     if let Some(Body::Options(o)) = page.part("guests") {
         taken += o.len() as f32 * line_high;
         foot.push(column(o.iter().map(skin::entry).collect()).gap(6.0).most(1240.0, 0.0).wide().own(Align::Center));

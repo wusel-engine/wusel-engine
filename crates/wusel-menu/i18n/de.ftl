@@ -328,8 +328,6 @@ page-manner-old-short = Wie im Original
 page-manner-old-note = das alte Menü, Maus und Tastatur, nichts dazu
 page-manner-game-short = Im Stil des Spiels
 page-manner-game-note = eigenes Menü in seinen Farben, nur mit seinen Inhalten
-page-manner-game-desc = Das Menü trägt die Farben des Spiels und zeigt nur dessen Kampagnen, Karten und Völker. Mit behobenen Fehlern und Erleichterungen; die Regeln bleiben.
-page-manner-new-desc = Besser für Touchscreen und Controller und um Spiele zu kombinieren: Völker, Karten und Grafik von allen. Mit behobenen Fehlern und Erleichterungen; die Regeln bleiben.
 page-manner-new-short = Einheitliche Oberfläche
 page-manner-new-note = besser für Touch, Controller und zum Mischen der Spiele
 
@@ -339,7 +337,7 @@ page-games = Welches Spiel?
 page-games-help = Ein anderes der Originalspiele mit seinem eigenen Menü.
 page-games-text = Menü, Kampagnen, Karten und Völker sind dann die dieses Spiels.
 page-games-lacking = Seine Dateien fehlen. Wähle es, um zu sagen, wo sie liegen.
-page-games-first = Wähle ein Spiel, dann geht es los. Wechseln geht jederzeit.
+page-games-first = Wähle ein Spiel. Alles lässt sich später in den Einstellungen ändern.
 page-games-get = fehlt · wo bekomme ich es?
 page-by-itself = Was das Programm von selbst tut
 page-by-itself-help = Nach neuen Versionen sehen, Neues zeigen, Berichte über Abstürze senden.

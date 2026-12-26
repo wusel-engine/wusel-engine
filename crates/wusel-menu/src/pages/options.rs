@@ -191,7 +191,7 @@ impl Menu {
             all.push(self.t("needs-restart"));
         }
         if self.is_menu(o) {
-            all.extend(self.menu_ways(o).iter().zip(MANNERS.iter().rev()).map(|(name, m)| format!("{name}: {}", self.t(&format!("{}-note", m.0)))));
+            all.extend(self.menu_ways(o).iter().zip(MANNERS.iter().rev()).map(|(name, m)| format!("{name}: {}", self.t(&format!("{m}-note")))));
         }
         let game = self.game_for(o);
         all.extend(o.values(game).into_iter().filter_map(|v| Some(format!("{}: {}", self.value_name(o, v), self.value_help(o, v, true)?))));
@@ -538,7 +538,7 @@ impl Menu {
     /// looks are.
     fn menu_ways(&self, o: &Opt) -> Vec<String> {
         let old = self.at.options.experts || !self.at.options.text.is_empty() || self.menu_way(o) == 2;
-        MANNERS.iter().rev().filter(|m| old || m.0 != OLD_MENU).map(|m| self.t(&format!("{}-short", m.0))).collect()
+        MANNERS.iter().rev().filter(|m| old || **m != OLD_MENU).map(|m| self.t(&format!("{m}-short"))).collect()
     }
 
     fn menu_way(&self, o: &Opt) -> usize {

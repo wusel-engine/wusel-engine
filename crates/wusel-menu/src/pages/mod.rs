@@ -130,8 +130,6 @@ pub struct Pages {
     /// The version that nobody has to be told about any more.
     pub put_off: Option<String>,
     pub statistics: statistics::Shown,
-    /// The answer to how somebody wants to play (first start), if it was changed.
-    pub manner: Option<usize>,
 }
 
 /// A list with a search: what is chosen, and what somebody looks at.

@@ -6,7 +6,6 @@
 
 use super::{
     named,
-    rest::{MANNERS, OLD_MENU, OWN_MENU},
     shelf::is_strict,
 };
 use crate::{menu::Menu, out::Out, words::plain, world::*};
@@ -100,9 +99,6 @@ const SIGNS: [(&str, Sign); 5] = [
 /// then the others.
 const BESIDE: [GameId; 5] = [GameId::S1, GameId::S2, GameId::Wl, GameId::S3, GameId::S4];
 
-/// Whose interface somebody has after the first start who only taps a game: one of `MANNERS`.
-const AT_FIRST: &str = OWN_MENU;
-
 /// What is behind "Single player".
 fn alone(g: GameId, tidy: bool) -> Entries {
     match g {
@@ -125,26 +121,8 @@ impl Menu {
         self.world.only.into_iter().chain(self.world.home).chain(BESIDE).find(here)
     }
 
-    /// Whose interface, one of `MANNERS`: `AT_FIRST`, until somebody answers. `None`: nobody is asked.
-    fn whose(&self) -> Option<usize> {
-        self.manner().map(|_| self.at.manner.or_else(|| MANNERS.iter().position(|m| m.0 == AT_FIRST)).unwrap_or(MANNERS.len() - 1))
-    }
-
-    /// Beside the games at the first start: whose interface, and what the program may do by itself.
+    /// Below the games at the first start: only what the program may do by itself, one step further.
     fn first_questions(&self, mut p: Page) -> Page {
-        if let Some(at) = self.whose() {
-            let item = |name: &str| Item {
-                note: self.t(&format!("{name}-note")).into(),
-                help: self.t(&format!("{name}-desc")).into(),
-                ..Item::new(self.id(name), &self.t(&format!("{name}-short")))
-            };
-            // (what somebody has who only taps a game stands first. The old one is for few: it is among
-            // the options)
-            let mut all: Vec<usize> = (0..MANNERS.len()).rev().filter(|n| MANNERS[*n].0 != OLD_MENU).collect();
-            all.sort_by_key(|n| MANNERS[*n].0 != AT_FIRST);
-            let items = all.iter().map(|n| item(MANNERS[*n].0)).collect();
-            p = p.with("manner", Body::Items(Items { chosen: all.iter().position(|n| *n == at), ..Items::new("manners", items) }));
-        }
         let of = |k: &String| self.world.options.iter().find(|o| o.key == *k);
         let rules: Vec<Entry> = self.world.welcome.iter().filter_map(of).map(|o| self.option_entry(o, self.option_value(o))).collect();
         if !rules.is_empty() {
@@ -155,24 +133,21 @@ impl Menu {
         p
     }
 
-    /// The first start is over with the choice of a game.
+    /// The first start is over with the choice of a game: its own menu follows. Whoever wants one for
+    /// all games finds it among the options.
     fn begin_with(&mut self, ui: &mut Ui, g: GameId) {
-        let whose = self.whose();
         self.world.home = Some(g);
         self.out(Out::Original(g));
-        let own = whose.map_or(self.world.only.is_some(), |w| w + 1 < MANNERS.len());
+        // (what somebody has made their own, or somebody else decides, stays)
+        let free = self.world.preset_fixed.is_none() && self.world.presets.get(self.world.preset).is_some_and(|p| p.built_in);
+        let own = free || self.world.only.is_some();
         self.world.only = own.then_some(g);
+        if free {
+            self.set_option(ui, "menu", 0);
+        }
         if !own {
             // (all games are there: the lists begin with this one)
             (self.at.campaigns.game, self.at.maps.list.game) = (tag(g).into(), tag(g).into());
-        }
-        // (who is content with what there is keeps it)
-        let old = self.world.presets.get(self.world.preset).is_some_and(|p| p.base == 0);
-        self.at.manner = whose.filter(|_| old);
-        self.use_manner();
-        if whose.is_some_and(|w| MANNERS[w].0 == OWN_MENU) {
-            // the menu of the game, with everything else as in Modern
-            self.set_option(ui, "menu", 0);
         }
         self.guests_changed();
         self.world.first = false;
@@ -248,10 +223,6 @@ impl Menu {
         }
         if name == "extra" && e.what == What::Press {
             return self.out(Out::Extra);
-        }
-        if let Some(n) = MANNERS.iter().position(|m| m.0 == name).filter(|_| self.asks() && e.what == What::Press) {
-            self.at.manner = Some(n);
-            return self.refresh(ui);
         }
         if self.follow(ui, e, name) {
             return;

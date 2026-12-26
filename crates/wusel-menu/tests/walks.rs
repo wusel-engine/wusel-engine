@@ -2928,10 +2928,10 @@ fn the_first_start_on_a_phone() {
     assert!(d.menu.shown().back.is_none());
 }
 
-/// Who only taps a game has its own menu then. Whoever wants the same interface for all games gets it.
-/// The old one is only among the options. Whose menu it is makes no preset anybody's own.
+/// Who taps a game has its own menu then, and nothing else is asked: one menu for all games is among
+/// the options. That makes no preset anybody's own.
 #[test]
-fn the_first_start_asks_whose_interface() {
+fn the_first_choice_leads_into_the_menu_of_the_game() {
     let started = || {
         let mut d = first_start("found");
         (d.menu.world.preset, d.menu.world.campaign_preset) = (2, 2);
@@ -2947,36 +2947,22 @@ fn the_first_start_asks_whose_interface() {
         assert_eq!(d.menu.page(), "games");
         d
     };
-    let chosen = |d: &Desk| match d.menu.shown().part("manner") {
-        Some(Body::Items(l)) => l.chosen.map(|n| l.items[n].id),
-        _ => None,
-    };
     let page = started().menu.shown().clone();
     let Some(Body::Items(games)) = page.part("main") else { panic!("no games") };
     assert_eq!(games.items.iter().map(|i| &*i.badge).collect::<Vec<_>>(), ["I", "II", "W", "III", "IV"]);
     assert!(page.part("act").is_none() && !games.items.iter().any(|i| i.id == id("quit")), "a tap on a game goes on");
     // (with a controller one press is enough: the first that is here)
     assert!(games.items[3].first && games.chosen.is_none());
-    let Some(Body::Items(ways)) = page.part("manner") else { panic!("no ways") };
-    assert_eq!(ways.items.iter().map(|i| i.id).collect::<Vec<_>>(), ["manner-game", "manner-new"].map(id));
-    for (manner, own) in [("manner-game", true), ("manner-new", false)] {
-        let mut d = started();
-        assert_eq!(chosen(&d), Some(id("manner-game")));
-        d.click("manner-new");
-        d.click(manner);
-        assert_eq!((d.menu.page(), chosen(&d)), ("games", Some(id(manner))));
-        d.click("look:s3");
-        assert_eq!((d.menu.page(), d.menu.world.only), ("start", own.then_some(GameId::S3)), "{manner}");
-        let w = &d.menu.world;
-        assert_eq!((w.presets[w.preset].built_in, w.preset, w.campaign_preset), (true, 2, 2), "{manner}");
-        // (the menu of the game is all that differs)
-        let set = |key: &str, v: i32| d.asked(|o| *o == Out::Set { key: key.into(), value: v });
-        assert_eq!((set("menus_tidy", 1), set("menu", 0)), (0, usize::from(own)), "{manner}");
-        assert_eq!(set("menu", 1) + set("touch_buttons", 0), 0, "{manner}");
-        // (whoever is content with what there is keeps it)
-        assert_eq!(d.asked(|o| matches!(o, Out::UsePreset(_))), 0, "{manner}");
-        assert_eq!(d.asked(|o| matches!(o, Out::SavePreset(_))), 0, "{manner}");
-    }
+    let mut d = started();
+    d.click("look:s3");
+    assert_eq!((d.menu.page(), d.menu.world.only), ("start", Some(GameId::S3)));
+    let w = &d.menu.world;
+    assert_eq!((w.presets[w.preset].built_in, w.preset, w.campaign_preset), (true, 2, 2));
+    assert_eq!(d.asked(|o| *o == Out::Set { key: "menu".into(), value: 0 }), 1);
+    assert_eq!(d.asked(|o| matches!(o, Out::Set { .. } | Out::UsePreset(_) | Out::SavePreset(_))), 1);
+    // and from there it is one press to the other games
+    d.click("games");
+    assert_eq!(d.menu.page(), "games");
     // what the program does by itself is one step further, and one that is missing leads to its files
     let mut d = started();
     d.click("behind:rules");

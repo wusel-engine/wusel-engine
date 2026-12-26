@@ -22,13 +22,11 @@ const OURS: &str = "https://github.com/wusel-engine/wusel-engine";
 /// Where players and makers talk with each other.
 pub const DISCORD: &str = "https://discord.gg/fzqeXfgyVQ";
 
-/// Whose interface somebody wants, and the built-in preset for it: as it was in the old game, the
-/// game's own menu with all that is better now, or one for all games.
-pub(super) const MANNERS: [(&str, &str); 3] = [(OLD_MENU, "vanilla"), (OWN_MENU, "recommended"), ("manner-new", "recommended")];
-/// The one of these that is only offered among the options, to whoever looks for it.
+/// Whose the main menu is, by the names of the texts: as it was in the old game, the game's own menu
+/// with all that is better now, or one for all games.
+pub(super) const MANNERS: [&str; 3] = [OLD_MENU, "manner-game", "manner-new"];
+/// The one of these that is only shown to whoever looks for it.
 pub(super) const OLD_MENU: &str = "manner-old";
-/// The one of these that needs a game whose menu one can have.
-pub(super) const OWN_MENU: &str = "manner-game";
 
 impl Menu {
     pub(crate) fn honours(&self) -> Page {
@@ -231,23 +229,6 @@ impl Menu {
             p = p.with("main", Body::Options(entries.into()));
         }
         p.with("act", Body::Items(Items::new("welcome-act", vec![self.main("ok", "welcome-ok", Some(Sign::Check))]))).with("help", Body::Explain(3)).first("ok")
-    }
-
-    /// Which of `MANNERS` is chosen; `None`: somebody else decides, or there is an own preset already.
-    pub(super) fn manner(&self) -> Option<usize> {
-        let now = self.world.presets.get(self.world.preset).filter(|p| p.built_in && self.world.preset_fixed.is_none())?;
-        let all = MANNERS.iter().all(|m| self.world.presets.iter().any(|p| p.id == m.1));
-        all.then(|| self.at.manner.unwrap_or(if now.base > 0 { 2 } else { 0 }))
-    }
-
-    /// The first start is over: play like that, campaigns too.
-    pub(super) fn use_manner(&mut self) {
-        let Some(at) = self.manner().filter(|_| self.at.manner.is_some()) else { return };
-        let Some(n) = self.world.presets.iter().position(|p| p.id == MANNERS[at].1) else { return };
-        let base = self.world.presets[n].base;
-        self.use_preset(n);
-        self.world.campaign_preset = base;
-        self.out(Out::CampaignPreset(base));
     }
 
     pub(crate) fn loading(&self) -> Page {

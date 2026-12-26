@@ -324,8 +324,6 @@ page-manner-old-short = 和原版一样
 page-manner-old-note = 当年的菜单，鼠标和键盘，不加任何东西
 page-manner-game-short = 游戏自己的风格
 page-manner-game-note = 采用该游戏配色的菜单，只含它的内容
-page-manner-game-desc = 菜单采用该游戏的配色，只显示它的战役、地图和部族。包含修正和便利功能；规则不变。
-page-manner-new-desc = 更适合触摸屏和手柄，也更适合混合各代游戏：所有游戏的种族、地图和画面。包含修正和便利功能；规则不变。
 page-manner-new-short = 统一界面
 page-manner-new-note = 更适合触摸、手柄和混合各代游戏
 
@@ -335,7 +333,7 @@ page-games = 选择哪个游戏？
 page-games-help = 换成另一个原版游戏和它自己的菜单。
 page-games-text = 之后的菜单、战役、地图和部族都来自这个游戏。
 page-games-lacking = 缺少它的文件。选择它来指定文件的位置。
-page-games-first = 选择一个游戏即可开始。随时可以更换。
+page-games-first = 选择一款游戏。以后都可以在选项中更改。
 page-games-get = 未找到 · 从哪里获得
 page-by-itself = 程序自动做的事
 page-by-itself-help = 查找新版本，显示更新内容，发送崩溃报告。

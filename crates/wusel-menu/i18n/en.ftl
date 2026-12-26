@@ -329,8 +329,6 @@ page-manner-old-short = As in the original
 page-manner-old-note = the old menu, mouse and keyboard, nothing added
 page-manner-game-short = In the style of the game
 page-manner-game-note = its own menu in its colours, with only what belongs to it
-page-manner-game-desc = The menu has the colours of the game and shows only its campaigns, maps and tribes. With mistakes corrected and some comforts; the rules stay.
-page-manner-new-desc = Better for touch screens and controllers, and for combining games: tribes, maps and graphics of all of them. With repairs and conveniences; the rules stay.
 page-manner-new-short = One interface for all games
 page-manner-new-note = better for touch, controllers and mixing games
 
@@ -340,7 +338,7 @@ page-games = Which game?
 page-games-help = Another of the original games, with its own menu.
 page-games-text = The menu, the campaigns, maps and tribes are then those of this game.
 page-games-lacking = Its files are missing. Choose it to say where they are.
-page-games-first = Tap a game to begin. You can change it at any time.
+page-games-first = Choose a game. Everything can be changed later in the options.
 page-games-get = not found · where to get it
 page-by-itself = What the program does by itself
 page-by-itself-help = Look for new versions, show what is new, send reports about crashes.
