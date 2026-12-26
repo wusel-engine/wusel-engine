@@ -3010,6 +3010,8 @@ fn beside_a_house_in_a_match() {
         let before = d.menu.page().to_string();
         let panel = wusel_ui::geom::Rect::new(0.0, 200.0, 210.0, 400.0);
         let open = |d: &mut Desk| {
+            // (in the match nobody makes a first page below it)
+            d.unmade();
             d.menu.open_house(&mut d.ui, "MILL", panel);
             d.wait(0.5);
             assert!(d.ui.is_open("house"));
@@ -3041,6 +3043,7 @@ fn beside_a_house_in_a_match() {
         d.click_at((screen.w - 5.0, screen.h - 5.0), 0.0);
         d.wait(0.5);
         assert_eq!(d.menu.page(), before, "a click beside it closes it");
+        assert!(!d.ui.is_open("start"));
         open(&mut d);
         d.click("all-chains");
         d.wait(0.5);

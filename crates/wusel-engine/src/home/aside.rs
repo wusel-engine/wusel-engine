@@ -157,7 +157,7 @@ impl Aside {
         let (to, from) = channel();
         std::thread::spawn(move || {
             let all = Box::new(all.named());
-            let pages = Home::prepare_settings((part[2], part[3]), over::under(&all, game)).with_paint(&gpu, format);
+            let pages = Home::prepare_settings((part[2], part[3]), over::under(&all, game)).with_paint(&gpu, format).small();
             to.send(Ready { pages, all, kept: first.then(|| Kept::new(&gpu, format)) })
         });
         Self {
