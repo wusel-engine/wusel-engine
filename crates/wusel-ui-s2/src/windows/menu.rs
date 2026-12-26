@@ -31,7 +31,8 @@ pub fn main(cx: &Ctx) -> Layout {
         (cx.opt.look_switch, io::MAP, Word::OtherPictures, game(Action::SwitchLook)),
         (cx.has_settings(), wheels, Word::Settings, game(Action::Settings)),
         (cx.opt.chains, GOODS, Word::Chains, game(Action::Chains(None))),
-        (cx.opt.standing, 166, Word::Standing, game(Action::Standing)),
+        // (people beside each other: the wreath is the original's own window)
+        (cx.opt.standing, 169, Word::Standing, game(Action::Standing)),
         // (without this window in the picture)
         (cx.opt.report, io::NOTE, Word::Report, Act::All(vec![Act::Close, game(Action::Report)])),
     ]
