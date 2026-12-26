@@ -189,7 +189,7 @@ fn a_phone_shows_every_way_into_a_match() {
     }
     let screen = desk::screens().into_iter().find(|s| s.0 == "phone").unwrap().1;
     let mut wrong = Vec::new();
-    for (game, last, others) in GAMES.into_iter().flat_map(|g| [(g, true, true), (g, true, false), (g, false, false)]) {
+    for (game, last, others) in GAMES.into_iter().flat_map(|g| [(g, true, true), (g, true, false), (g, false, true), (g, false, false)]) {
         let Some(folder) = desk::folder(game) else { continue };
         for language in LANGUAGES {
             let mut w = world("full", game);
@@ -206,7 +206,10 @@ fn a_phone_shows_every_way_into_a_match() {
             // (the way out comes after the small ones)
             let small = l.items.iter().position(|i| i.rank == Rank::Small).unwrap();
             let at = |i: &Item| d.ui.rect(i.id).unwrap();
-            let end = l.items[..small].iter().map(|i| at(i).y + at(i).h).fold(0.0, f32::max);
+            let right = l.items[small..].iter().map(|i| at(i).x + at(i).w).fold(0.0, f32::max);
+            // (the card of the last match stands beside all of them)
+            let above = l.items[..small].iter().filter(|i| at(i).x < right);
+            let end = above.map(|i| at(i).y + at(i).h).fold(0.0, f32::max);
             let next = l.items[small..].iter().map(|i| at(i).y).fold(f32::MAX, f32::min);
             if end > next {
                 wrong.push(format!("{game:?} {language}, last match {last}, others {others}: {end} > {next}"));
