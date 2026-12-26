@@ -1,0 +1,584 @@
+# s4.begin
+Pierwsze dziesięć minut
+Twoi ludzie przynoszą trochę towarów i kilka narzędzi. Kopaczami zostaje {start.diggers} z tragarzy, a budowniczymi {start.builders}. Każdy dom kosztuje deski i kamień, więc one są pierwsze.
+* Dwóch lub trzech drwali tam, gdzie drzewa stoją gęsto, obok nich leśnik, do tego tartak.
+* Dwóch kamieniarzy przy skałach.
+* Mała wieża na skraju twojej ziemi, w stronę gór albo tego, czego ci brakuje.
+* Posiadłość, gdy tylko zostaną wolne deski: bez niej nie przybędą nowi osadnicy.
+= A potem
+Wyślij geologów na najbliższą górę. Najpierw zbuduj żywność dla kopalń, dopiero potem same kopalnie, następnie huty i kuźnie, a na końcu koszary. Mała świątynia z tym, czego potrzebuje, wcześnie się opłaca: mana zbiera się, gdy ty robisz co innego.
+= Gdy nic się nie rusza
+Najpierw policz wolnych tragarzy. Każdy nowy zawód zabiera jednego z nich, a ktoś musi zostać do noszenia.
+
+# s4.tribes
+Czym różnią się plemiona
+Wszystkie plemiona tak samo potrzebują desek, kamienia, żywności i żelaza. Różni je ziemia, na której budują, napój dla świątyń i jeden rodzaj żołnierzy.
+Rzymianie | trawa; wino; medycy, którzy leczą
+Wikingowie | trawa i bagno; miód pitny; wojownicy z toporem, którzy niszczą wieże
+Majowie | trawa i pustynia; tequila; dmuchawki, które zamrażają
+Trojanie | trawa, pustynia i bagno; olej słonecznikowy; katapulty na plecach, które trafiają kilku naraz
+* Wikingowie umieją robić węgiel z drewna: wypalarnia węgla pomaga tam, gdzie nie ma go w górach.
+* Majowie potrzebują na domy więcej kamienia niż desek, Wikingowie więcej desek niż kamienia.
+* Wino rośnie tylko na słonecznych stokach. Zboże, agawy i słoneczniki wolą płaski teren.
+
+# s4.land
+Ziemia i granice
+Ziemię zdobywają tylko wieże i zamek. Jest twoja, gdy wprowadzi się pierwszy żołnierz, a nie wtedy, gdy dom jest gotowy.
+Mała wieża, w polach | {smalltower.territory}
+Duża wieża, w polach | {bigtower.territory}
+Zamek, w polach | {castle.territory}
+= Gdzie spotykają się dwie granice
+Nowa wieża zajmuje ziemię, która nie należy do nikogo. To, co trzyma cudza wieża, zostaje cudze. Gdy wieża przepada, zwycięzca dostaje całą ziemię, której nie obejmuje żadna inna wieża przegranego, a domy na niej płoną.
+= Bez wieży
+Pionierzy przesuwają granicę pole po polu. Są powolni, ale nie potrzebują desek ani żołnierzy. Zajmują też pola tuż przy granicy wroga, choć nie te blisko jego wież.
+
+# s4.build
+Od placu budowy do domu
+Najpierw kopacze wyrównują ziemię, potem budowniczowie stawiają dom. Na płaskim terenie prawie nie trzeba kopać, na zboczu często trwa to najdłużej. Kopalnie w ogóle nie potrzebują kopaczy.
+* Deski i kamień są zamawiane, gdy tylko zjawi się pierwszy kopacz.
+* Budowniczowie przychodzą, gdy ziemia jest równa i leży tam coś do pracy.
+* Jedna sztuka materiału zajmuje jednego budowniczego przez {construction.time}. Przy dużym domu zmieści się ich więcej niż przy małym.
+= Który plac jest pierwszy
+Plac budowy można oznaczyć jako pilny, w jednej osadzie najwyżej dziesięć. Dopóki pilnemu placowi brakuje desek, żaden inny ich nie dostanie, z kamieniem jest tak samo. Oznacz więc jeden lub dwa, a nie wszystkie.
+= Kopacze i budowniczowie
+Domy same wzywają swoich robotników, ale nie kopaczy i budowniczych. Gdy czeka wiele placów, powołaj ich więcej w menu osadników. Każdy bierze łopatę lub młotek.
+= Rozbiórka
+Wraca połowa materiału, bez względu na to, czy dom jest ukończony.
+
+# s4.carry
+Tragarze i ścieżki
+Nie ma dróg do planowania. Tragarze idą najkrótszą trasą, a tam, gdzie chodzi ich wielu, trawa zmienia się w ścieżkę.
+Jedno pole po trawie | {carrier.step}
+Po ścieżce | {carrier.step.path}
+Po bruku | {carrier.step.road}
+Tylko tragarze i osły są na ścieżkach szybsi. Wszyscy inni wszędzie idą tak samo szybko.
+= Co jest noszone najpierw
+W osadzie z każdego towaru naraz rusza jedna sztuka, a lista towarów mówi, w jakiej kolejności dostają tragarza. Jeśli twoje huty czekają na węgiel, a inni noszą miecze, przesuń węgiel w górę.
+= Kto ile dostaje
+Niektóre towary mają kilku odbiorców. Węgiel trafia do hut i kuźni, ziarno do młynów i hodowli. Decydują o tym udziały w menu towarów. Kto ma udział zero, nigdy nic nie dostanie, nawet gdy wszystko inne jest pełne.
+= Magazyn
+Dom przestaje pracować, gdy leży przed nim tyle sztuk: {pile.limit}. Magazyn je zabiera, ale tylko te towary, które w nim włączysz. Na początku wszystkie są wyłączone. Postaw go tam, gdzie towary będą potem potrzebne, a nie tam, gdzie powstają.
+
+# s4.wood
+Drewno i kamień
+Drwal potrzebuje dorosłych drzew, a sadzi je leśnik. Drzewo rośnie {growth.trees} i daje jedną kłodę.
+* Tartak piłuje szybciej, niż ścina dwóch drwali.
+* Bez leśnika drewno kiedyś się skończy.
+* Zostaw leśnikowi trochę miejsca. Drzewa na najlepszych miejscach pod budowę będą później przeszkadzać.
+= Kamień
+Skały nie odrastają. Gdy się skończą, rozbierz chatę i wykorzystaj miejsce. Później pomoże kopalnia kamienia, jeśli jest on w górze.
+
+# s4.food
+Chleb, ryby i mięso
+Jedzą tylko kopalnie. Wszyscy inni się bez tego obejdą.
+* Chleb: gospodarstwo, młyn, chata nosiwody i piekarnia. Zboże dojrzewa {growth.crops} i potrzebuje płaskiej trawy.
+* Ryby: jedna chata nad wodą i nic więcej. Ryby nie wracają, więc mała zatoka kiedyś opustoszeje.
+* Mięso: na pierwsze sztuki myśliwy, potem hodowla z ziarnem i wodą oraz rzeźnia.
+= Ile czego
+Młyn pracuje szybciej niż gospodarstwo czy piekarnia. Na trzy gospodarstwa i trzy piekarnie wystarczą dwa młyny. Jedna piekarnia żywi kilka kopalń, o ile dostają to, co lubią najbardziej.
+
+# s4.mines
+Kopalnie
+Kopalnia szuka rudy tylko na polach tuż wokół siebie. Postaw ją pośrodku najlepszych znaków, a nie na ich skraju.
+Próby za ulubione danie | {mines.favourite}
+Próby za inne jedzenie | {mines.other}
+= Ulubione dania
+* Węgiel i kamień: chleb
+* Żelazo i siarka: mięso
+* Złoto: ryby
+Na początku każda kopalnia dostaje tylko swoje ulubione danie. Gdy zmienisz udziały w menu towarów, żywność zużywa się szybciej.
+= Znaleziska
+Nie każda próba coś daje: im mniej zostało w ziemi, tym rzadziej. Kopalnia je mimo to. Sprawdzaj, jak dobrze pracuje, i rozbierz ją, gdy nie jest już warta swojego jedzenia.
+= Geolodzy
+Małe znaki oznaczają mało, duże dużo. Grupa geologów kończy szybciej niż jeden.
+
+# s4.metal
+Żelazo, złoto i narzędzia
+W hucie ruda żelaza staje się żelazem, a kuźnie robią z żelaza narzędzia i broń. Każdy krok zabiera jedną sztukę węgla. Miecz potrzebuje więc jednej sztuki rudy żelaza i dwóch węgla: zaplanuj dwa razy więcej kopalń węgla niż żelaza.
+= Narzędzia
+Kto zaczyna nowy zawód, bierze ze sobą narzędzie: drwal topór, górnik kilof, rybak wędkę. Jeśli dom stoi pusty, często brakuje właśnie narzędzia. Zamawiaj w kuźni pojedyncze narzędzia, zamiast pozwalać jej pracować bez końca; tego żelaza zabraknie gdzie indziej.
+= Złoto
+Sztabki złota są dla lepszych żołnierzy, na ozdoby i na dużą świątynię.
+
+# s4.people
+Osadnicy i zawody
+Nowi osadnicy wychodzą z posiadłości, jeden co {settlers.pause}, aż rozdane będą wszystkie miejsca w domu. Mała posiadłość kosztuje najwięcej na osadnika, średnia i duża mniej więcej tyle samo.
+Gdy posiadłość przepadnie, tragarzy jest więcej niż łóżek. Część z nich nie chce wtedy pracować, dopóki łóżek znów nie wystarczy.
+= Zawody
+Każdy wolny tragarz może zostać kimkolwiek. Domy wzywają go same; kopaczy, budowniczych i specjalistów zamawiasz w menu osadników. Możesz tam też zrobić z kogoś z powrotem tragarza. Odkłada wtedy narzędzie i można go znów użyć.
+= Ostatni tragarze
+Ty ustalasz, ilu tragarzy musi zostać. Gdy jest ich mniej, żaden dom nie dostanie robotnika, a koszary stoją, cokolwiek by tam leżało.
+
+# s4.soldiers
+Żołnierze
+Koszary robią z wolnego tragarza i broni żołnierza. Wyższe stopnie potrzebują też złota. Później nikt już nie awansuje, chyba że przez zaklęcie Majów.
+Drugi stopień, złoto | {swordsman2.cost.gold}
+Trzeci stopień, złoto | {swordsman3.cost.gold}
+Dowódca, złoto | {squadleader.cost.gold}
+= Kto się do czego nadaje
+* Rycerze stoją z przodu. To oni wyłamują drzwi wież.
+* Łucznicy strzelają nad nimi. Sami szybko padają.
+* Medycy, wojownicy z toporem, dmuchawki i katapulty: każde plemię ma jeden z tych rodzajów.
+* Dowódca sprawia, że jego grupa uderza mocniej i trzyma się razem. Potrzebuje też zbroi.
+Rany nie goją się same. Pomaga siedziba uzdrowiciela lub medyk.
+
+# s4.strength
+Siła bojowa
+Ten sam żołnierz uderza mocniej lub słabiej, zależnie od tego, ile zbudował jego lud. Menu żołnierzy pokazuje to dwiema liczbami: jedną dla obcej ziemi i jedną dla własnej.
+* Na obcej ziemi zaczynasz dużo poniżej 100 procent, i tym niżej, im więcej jest graczy.
+* Na własnej ziemi nigdy nie jest to mniej niż 100 procent.
+* Każdy ukończony dom dodaje tyle, ile kosztował. Złoto liczy się podwójnie.
+* Ozdoby liczą się za trzykrotność ceny, a każdy pełny zestaw wszystkich dwunastu daje jeszcze sporo na dodatek.
+* Im jest wyższa, tym mniej dodaje każdy dom. Przy 150 procentach koniec.
+Kto więc wcześnie atakuje, walczy z połową siły przeciw komuś, kto ma całą. Kto najpierw buduje przez godzinę, potrzebuje dużo mniej żołnierzy.
+
+# s4.attack
+Zdobywanie wieży
+Wieża pada, gdy jej drzwi są wyłamane, wszyscy w środku pokonani, a jeden z twoich żołnierzy wejdzie do środka. Wtedy wieża i ziemia są twoje.
+* Weź dość rycerzy: tylko oni wyłamują drzwi.
+* Łucznicy na wieży strzelają przez cały czas, na odległość do {towers.range} pól. Zabierz też własnych.
+* Drzwi i mury naprawiają się same. Jeden atak wszystkimi jest lepszy niż trzy małymi grupami.
+= Potem
+W środku jest tylko ten, kto wszedł. Poślij tam więcej, inaczej stracisz wieżę tak szybko, jak ją zdobyto.
+= Obrona
+Nowa wieża wzywa tylko jednego żołnierza. Ustaw, ilu chcesz mieć w środku. Wieża obserwacyjna nie zajmuje ziemi, ale widzi na odległość do {lookouttower.sight} pól i bije w dzwon, gdy ktoś nadchodzi.
+
+# s4.special
+Specjaliści
+Specjalistów powołujesz w menu osadników, z wolnych tragarzy. Wyślij ich w jakieś miejsce, a sami będą szukać wokół niego pracy, aż nic nie zostanie.
+* Geolodzy szukają rudy w górach.
+* Pionierzy przesuwają granicę.
+* Ogrodnicy znów zazieleniają ziemię Mrocznego Plemienia.
+* Złodzieje zabierają towary innym i przynoszą je do domu.
+* Sabotażyści uszkadzają domy. Jeden potrzebuje dużo czasu; weź kilku i trzymaj się z dala od wież.
+= W przebraniu
+Złodzieje i sabotażyści wyglądają jak tragarze tych, po których ziemi chodzą. Gdy żołnierz podejdzie blisko, przejrzy ich. Sabotażysta zdradza się też, gdy tylko zacznie pracę.
+
+# s4.magic
+Mana i magia
+Mała świątynia zamienia napój twojego plemienia w manę. Duża świątynia po ukończeniu daje manę ({bigtemple.mana}) i wysyła kapłanów ({bigtemple.priests}). Bez kapłanów nie ma magii. Mana nigdy nie przepada od czekania.
+= Rzucanie zaklęć
+Wybierz zaklęcie, potem miejsce. Kapłan podchodzi, aż znajdzie się w odległości do {spells.range} pól. Płaci, gdy zaczyna. Jeśli many już wtedy nie ma, nic się nie dzieje.
+= Cena
+Z każdym rzuceniem zaklęcie drożeje o {spells.increase}, aż do pewnej granicy, i nigdy już nie tanieje. Używaj więc kilku zaklęć zamiast wciąż tego samego.
+= Co się opłaca
+Dar towarów lub przemiana pomaga na początku, gdy czegoś brakuje. Zaklęcia na ziemię zmieniają pustynię, bagno, śnieg lub mroczną ziemię w taką, której można używać. W bitwie jedno zaklęcie w odpowiedniej chwili jest warte wielu żołnierzy.
+
+# s4.trade
+Handel lądem
+Każdy spójny kawałek ziemi to osada z własnymi tragarzami, towarami i ustawieniami. Tragarze nigdy nie przechodzą z jednej do drugiej. Towary przenoszą dwa targowiska.
+* Zbuduj w każdej targowisko i w pierwszym wybierz drugie jako cel.
+* Wybierz, co i ile ma być wysyłane, albo pozwól, by trwało to bez końca.
+* Ładunek osła to {donkey.load}, a wozu {cart.load}. Osły pochodzą z własnej hodowli, wozy z warsztatu. Bez jednych i drugich nic się nie rusza.
+= Niebezpieczeństwa
+Żołnierze atakują obładowane osły. Nikomu nic się nie dzieje, ale towary leżą na ziemi i każdy może je wziąć.
+= W obie strony
+W oryginale dwa targowiska, które wysyłają do siebie nawzajem, czasem się blokują. Pomaga druga para, po jednej na każdy kierunek.
+
+# s4.ships
+Statki i przystanie
+Stocznia na brzegu buduje z desek i żelaza promy, statki handlowe i okręty wojenne.
+* Prom zabiera do {ferry.load} osób. Machiny wojenne i wozy zajmują więcej miejsca.
+* Statek handlowy wozi od przystani do przystani tyle sztuk: {transportship.load}. Przystanie działają jak targowiska.
+* Okręt wojenny strzela do statków i do wież blisko brzegu.
+= Nowa wyspa
+Przywieź żołnierzy lub pionierów albo wóz pionierski. Zrób go ze zwykłego wozu w swojej osadzie. Wsiadają do niego pionierzy ({cart.founding.pioneers}) i tragarze ({cart.founding.carriers}) z deskami, kamieniem i młotkami. Tam, gdzie się rozładuje, zaczyna się mała własna osada.
+Upewnij się, że obie przystanie leżą nad tą samą wodą. Gra pozwala wybrać też inne, ale statki nigdy nie dopłyną.
+
+# s4.machines
+Machiny wojenne
+Warsztat buduje jeden rodzaj machiny, u każdego plemienia inny. Są powolne i uderzają mocno, tak w żołnierzy, jak i w wieże.
+Zasięg w polach | {warmachine.range}
+Strzały z jednej sztuki amunicji | {ammunition.shots}
+* Rzymianie, Majowie i Trojanie potrzebują amunicji z własnych wytwórni. Zacznij ją robić, zanim pierwsza machina będzie gotowa.
+* Machina Wikingów bierze zamiast tego manę, na każdy strzał {ammunition.mana}.
+* Sama machina jest stracona. Trzymaj przed nią rycerzy.
+* W pobliżu warsztatu jest naprawiana bez twojego udziału.
+Wieża rozbita strzałami znika. Jeśli chcesz ją mieć, niech zdobędą ją żołnierze.
+
+# s4.ornaments
+Ozdoby
+Kolumny, studnie i ogrody niczego nie wytwarzają. Ale do siły bojowej liczą się za trzykrotność ceny, a po jednej z każdego z dwunastu rodzajów daje sporo na dodatek. Każda potrzebuje sztabek złota.
+* Wszystkie dwanaście po jednej to więcej niż dwanaście takich samych.
+* Małe mieszczą się tam, gdzie nic innego nie wejdzie.
+* Spalona już się nie liczy, więc trzymaj je z dala od granicy.
+Sztabki złota, których nie potrzebują koszary, tu przydadzą się najlepiej: żołnierze padają, a siła z ozdób zostaje.
+
+# s4.dark
+Mroczne Plemię
+Mroczne Plemię nie ma towarów ani tragarzy. Żyje z many, którą na mrocznej ziemi wytwarzają farmy purchawek. Jego ogrodnicy zamieniają zieloną ziemię w mroczną, a na niej nie możesz budować.
+* Jego szamani robią z twoich osadników niewolników, którzy pracują na farmach purchawek. Żołnierze nie muszą się tego bać.
+* Jego żołnierze nie zdobywają wież. Niszczą je.
+* Jego świątynia razi każdego, kto się zbliży, dopóki stoją farmy purchawek. Im mniej farm, tym jest słabsza.
+= Jak z nim walczyć
+Najpierw zniszcz farmy purchawek, potem świątynię. Za żołnierzami prowadź ogrodników, by ziemia znów się zazieleniła: farma purchawek potrzebuje wokół siebie mrocznej ziemi.
+
+# s3.begin
+Pierwsze dziesięć minut
+Zaczynasz z wieżą, kilkoma towarami i tragarzami. O tym, jak szybko rośniesz, decydują deski i kamień.
+* Trzech lub czterech drwali, dwóch leśników, tartak i dwóch kamieniarzy.
+* Wcześnie domy mieszkalne: każdy nowy budynek chce robotnika, a każdy robotnik był wcześniej tragarzem.
+* Wieże w stronę gór, wody i dobrej ziemi pod uprawę, zanim staną tam inni.
+= Potem
+Gospodarstwa i wodociągi dla żywności, następnie kopalnie, huty i kuźnie. Wczesna mała świątynia się opłaca, bo mana zbiera się, gdy ty robisz co innego.
+= Gdy nic się nie rusza
+Najpierw spójrz na wolnych tragarzy, potem na narzędzia: wielu robotników nie przychodzi, bo brakuje ich narzędzia.
+
+# s3.land
+Ziemia
+Wieże zdobywają ziemię, gdy tylko w środku jest żołnierz. Sięga ona do {tower.territory} pól wokół małej wieży, do {bigtower.territory} wokół dużej i do {castle.territory} wokół zamku.
+* Ziemia, którą trzyma cudza wieża, nie zmienia właściciela przez nową wieżę.
+* Zdobyta wieża oddaje swoją ziemię innym, którzy do niej sięgają, a domy na niej przepadają.
+* Pionierzy przesuwają granicę pole po polu bez żadnej wieży.
+= Która wieża
+Małe wieże są tanie i szybkie, a do zdobywania ziemi prawie tak dobre jak duże. Duże wieże i zamki mieszczą więcej żołnierzy i dłużej się trzymają: ich miejsce jest na granicy.
+
+# s3.carry
+Tragarze i towary
+Nie ma dróg. Tragarze idą najkrótszą trasą przez teren; gdzie chodzi wielu, powstaje ścieżka.
+* Kolejność towarów w menu mówi, co jest noszone najpierw.
+* Udziały mówią, kto ile dostaje węgla, ziarna, żelaza i desek.
+* Dom staje, gdy leży przed nim osiem sztuk.
+= Magazyn
+Magazyn przyjmuje towary, które dla niego wybierzesz. Postaw go blisko miejsca, gdzie będą potem potrzebne: długą drogę mają wtedy za sobą, gdy przyjdzie co do czego.
+= Kilka osad
+Ziemie, które się nie łączą, nie dzielą się towarami. Przewożą je osły i statki.
+
+# s3.people
+Osadnicy
+Nowi tragarze wychodzą z domów mieszkalnych, wszyscy tylko raz: z małego {smalllivinghouse.residents}, ze średniego {mediumlivinghouse.residents}, z dużego {biglivinghouse.residents}. Potem dom nie daje już nikogo, ale musi zostać: jego mieszkańcy go potrzebują.
+* W menu osadników mówisz, ilu ma być tragarzy, kopaczy i budowniczych.
+* Kto straci miejsce pracy, znów zostaje tragarzem i odkłada narzędzie.
+* Geologów, pionierów i złodziei też powołuje się tam z wolnych tragarzy.
+Bez wolnych tragarzy żaden towar się nie rusza, żaden dom nie dostaje robotnika i żadna broń nie staje się żołnierzem.
+
+# s3.food
+Żywność i kopalnie
+Jedzą tylko górnicy, a każdy rodzaj kopalni ma ulubione danie. Daje ono tyle sztuk: {mines.favourite}, wszystko inne {mines.other}.
+* Węgiel: chleb
+* Żelazo: mięso
+* Złoto i kamienie szlachetne: ryby
+* Siarka Azjatów: ryż
+Ustaw udziały tak, by każda kopalnia dostawała to, co lubi. Wszystko inne marnuje żywność.
+= Gdzie kopać
+Geolodzy stawiają na górze znaki; im więcej na znaku, tym więcej pod ziemią. Kopalnia kopie tylko tuż wokół siebie. Gdy daje coraz mniej, zbuduj nową trochę dalej.
+
+# s3.metal
+Żelazo, broń i narzędzia
+Huta bierze jedną rudę i jeden węgiel na jedno żelazo. Kuźnie biorą jedno żelazo i jeden węgiel na broń lub narzędzie. To dwie sztuki węgla na każdy miecz.
+* W menu broni powiedz, co ma powstawać: miecze, włócznie i łuki. Gdy nic nie wybrano, kuźnia stoi.
+* Zamawiaj narzędzia pojedynczo. Kuźnia, która robi je bez przerwy, zjada żelazo twoich żołnierzy.
+* Rzymianie umieją wypalać węgiel z desek, na mapy, gdzie jest go mało.
+= Złoto
+Złota się nie wydaje. Każda posiadana sztabka wzmacnia twoich żołnierzy na obcej ziemi. Egipcjanie używają tak samo kamieni szlachetnych; u nich liczą się one podwójnie, a złoto tylko w połowie.
+
+# s3.soldiers
+Żołnierze
+Koszary potrzebują tragarza i broni, niczego więcej.
+Miecznicy | wytrzymują wiele ciosów, dobrzy przeciw wieżom
+Włócznicy | z każdego ciosu przyjmują tylko połowę
+Łucznicy | strzelają z daleka, słabi, gdy ktoś stoi tuż obok
+* Dobra armia ma wszystkich trzech: włóczników i mieczników z przodu, łuczników z tyłu.
+* Łucznicy potrzebują trochę odległości: tuż przed siebie nie mogą strzelać.
+* Żołnierze Amazonek wytrzymują mniej niż inni.
+= Awans
+Na wyższy poziom przechodzą całe rodzaje żołnierzy. Nie kosztuje to many, ale od początku musi jej powstać dość dużo. Dotyczy tych, którzy są powoływani później, więc zrób to przed wielką armią, a nie po niej.
+
+# s3.strength
+Siła bojowa
+Na obcej ziemi twoi żołnierze walczą z siłą w procentach, którą pokazuje menu żołnierzy, na własnej co najmniej z pełną.
+* Przy dwóch graczach zaczyna się od 50 procent, przy większej liczbie niżej.
+* Podnosi ją każda sztabka złota, najbardziej te pierwsze. Po około pięćdziesięciu sztabkach każda dodaje o połowę mniej, i tak dalej.
+* Jest taka sama dla wszystkich żołnierzy plemienia, bez względu na ich poziom.
+Złoto jest więc dla tych, którzy atakują. Kto tylko się broni, długo może się bez niego obejść.
+
+# s3.attack
+Zdobywanie wieży
+Żołnierze najpierw wyłamują drzwi, potem walczą po kolei z tymi, którzy są w środku. Tymczasem łucznicy strzelają z góry.
+* Drzwi wyłamują tylko miecznicy i włócznicy. Łucznicy oczyszczają mury.
+* Gdy padnie ostatni w środku, wchodzi jeden z twoich, a wieża ze swoją ziemią jest twoja.
+* Od razu poślij tam kilku następnych: z jednym w środku łatwo ją stracić.
+= Leczenie
+Szpital leczy tych, których przyprowadzisz w jego pobliże. Ranni żołnierze są warci drogi powrotnej: wyleczeni nic nie kosztują.
+
+# s3.magic
+Mana i kapłani
+Każde plemię przynosi swoim bogom co innego: Rzymianie wino, Egipcjanie piwo, Azjaci wino ryżowe, Amazonki miód pitny. Mała świątynia zamienia to w manę. Duża świątynia wysyła kapłanów.
+* Kapłan musi podejść do tego miejsca na odległość do {mage.range} pól.
+* Pierwszy raz zaklęcie jest tanie, a z każdym następnym drożeje o {spells.increase}, zaokrąglone w górę. Nigdy już nie tanieje.
+* Zmieniaj więc zaklęcia.
+= Co pomaga
+Dary i przysyłane towary pomagają gospodarce, zaklęcia terenu robią z pustyni i bagna ziemię uprawną. W bitwie ochrona i strach często znaczą więcej niż kolejnych pięćdziesięciu żołnierzy.
+
+# s3.trade
+Handel i statki
+Targowisko wysyła osły z towarami do innego targowiska lub w wybrane przez ciebie miejsce. Ładunek osła, w sztukach: {donkey.load}. Bez osłów z hodowli nic nie wyrusza.
+* Daj im eskortę: przy cudzych żołnierzach upuszczają to, co niosą.
+= Na morzu
+Stocznia buduje promy dla ludzi i statki handlowe dla towarów. Towary ładuje się w porcie.
+* Ludzi wysadzaj na dowolnym wolnym brzegu; stamtąd pionierzy lub żołnierze zdobędą własną ziemię.
+* Statki nie umieją się bronić.
+
+# s3.machines
+Machiny wojenne
+W warsztacie machin każde plemię buduje własną: katapultę, balistę, armatę lub gong. Są powolne i drogie, potrzebują amunicji albo, jak gong, many.
+* Trafiają wieże z miejsca daleko poza zasięgiem łuczników.
+* Z bliska są bezradne. Trzymaj przy nich żołnierzy.
+* Rozbita wieża znika. Kto chce ziemi razem z wieżą, niech zostawi koniec żołnierzom.
+
+# s2.begin
+Pierwsze dziesięć minut
+Wszystko zaczyna się w kwaterze głównej: towary, narzędzia i ludzie. Na jak długo wystarczą, zależy od tego, co zbudujesz najpierw.
+* Dwóch drwali, leśnik, tartak i kamieniołom. Deski kończą się pierwsze.
+* Wartownia lub koszary w stronę ziemi, której chcesz: gór, wody, skał.
+* Rybak i myśliwy, gdy tylko jest dla nich miejsce. Nie potrzebują nikogo i niczego poza sobą.
+= Potem
+Szukaj rudy z geologami, wcześnie buduj gospodarstwa, bo zboże rośnie długo, i zaplanuj drogę z kopalń do hut, zanim jedno i drugie stanie.
+= Gdy kończą się deski
+Zatrzymaj inne place budowy i uruchom tartak i drwali. Bez desek nie da się potem niczego naprawić.
+
+# s2.roads
+Drogi i flagi
+Towary poruszają się tylko po drogach. Między dwiema flagami pracuje jeden tragarz, który nosi po jednej sztuce: tam z jedną, z powrotem z drugą.
+* Stawiaj flagę wszędzie, gdzie się mieści. Wiele krótkich odcinków przenosi dużo więcej niż jeden długi.
+* Kilka dróg do kwatery głównej to więcej niż jedna, którą musi iść wszystko.
+* Prowadź drogi po płaskim. Pod górę tragarz potrzebuje prawie dwa razy więcej czasu, w dół jest szybszy.
+* Przy fladze leży najwyżej osiem towarów. Gdy jest pełna, wszystko za nią czeka.
+= Osły
+Droga, na której dużo się nosi, staje się drogą główną i dostaje osła jako drugiego tragarza, jeśli hodowla jakiegoś odchowała. Przez wodę tak samo pływają łodzie, z tragarzem i jego łodzią.
+
+# s2.build
+Gdzie można budować
+Znaki na mapie mówią, co zmieści się w danym miejscu: flaga, chata, dom, zamek albo kopalnia. Drzewa, skały, zbocza i sąsiedzi je zmniejszają, a zmieniają się, gdy tylko zmieni się coś w pobliżu.
+* Gdzie ziemia jest nierówna, przy średnich i dużych domach najpierw wyrównuje ją niwelator, który potrzebuje łopaty.
+* Potem przychodzi budowniczy z młotkiem. Każdy plac ma jednego i pracuje on, dopóki są deski i kamień.
+* Gospodarstwo potrzebuje wokół siebie wolnej ziemi na pola.
+* Porty mają na wybrzeżu własne miejsca. Innych nie ma.
+= Który plac najpierw
+Place budowy dostają towary w tej kolejności, w jakiej powstały, albo według kolejności budowy, jeśli wybierzesz to w ustawieniach.
+
+# s2.order
+Kto co dostaje
+Gdy kilku chce tych samych towarów, decydują udziały: węgiel dla huty, zbrojowni, ślusarni i mennicy; zboże dla młyna, hodowli świń, browaru i osłów; żywność dla czterech rodzajów kopalń. Im wyższy pasek, tym częściej jest ich kolej.
+= Które towary najpierw
+Przy każdej fladze tragarz bierze tę sztukę, która stoi najwyżej w kolejności transportu. Jeśli budowa idzie powoli, daj na górę deski i kamień. Jeśli czekają mennice, węgiel i złoto.
+= Narzędzia
+Ślusarnia robi narzędzia według własnych ustawień. Ustaw wszystkie na zero poza tymi, których ci brakuje: każde kosztuje żelazo i deskę.
+
+# s2.food
+Żywność
+* Ryby: rybak nad wodą. Małe jezioro kiedyś opustoszeje.
+* Mięso: myśliwi i hodowle świń ze zbożem i wodą, których świnie trafiają do rzeźni.
+* Chleb: gospodarstwo, młyn, studnia i piekarnia. Rozkręca się najdłużej, ale nigdy się nie kończy.
+Jedzą tylko górnicy, jedną sztukę na jedną sztukę rudy. Na młyn z piekarnią wystarczą dwa gospodarstwa; świnie i piwo chcą ich więcej.
+= Woda
+Studnia ma wodę tam, gdzie ziemia jest zielona. Blisko gór często jest sucha, więc zbuduj ją przed domami, które od niej zależą.
+
+# s2.mines
+Kopalnie
+Geolog idzie do flagi przy górze, bada wokół niej miejsca (najwyżej {geologist.probes}) i stawia znaki. Im więcej kropek, tym więcej tam leży. Pusty znak oznacza, że nie ma tam nic.
+* Kopalnia kopie tylko tuż wokół siebie, na odległość do {coalmine.radius} kroków. Gdy to się skończy, rozbierz ją.
+* Najwięcej potrzeba węgla: do żelaza, broni i monet, za każdym razem jedną sztukę.
+* Każda kopalnia przyjmuje ryby, mięso i chleb. Rodzaj nie robi różnicy.
+= Brak żywności
+Kopalnia bez żywności stoi, cokolwiek jest w górze. Lepsze dwie najedzone niż pięć głodnych.
+
+# s2.metal
+Żelazo, broń i monety
+Huta żelaza | z jednej rudy i jednego węgla robi jedno żelazo
+Zbrojownia | z jednego żelaza i jednego węgla robi na zmianę miecz i tarczę
+Mennica | z jednego złota i jednego węgla robi jedną monetę
+Ślusarnia | z jednego żelaza i jednej deski robi jedno narzędzie
+Żołnierz potrzebuje miecza, tarczy i piwa. Licz więc na każdego dwie sztuki rudy i cztery węgla.
+* Miejsce hut i mennic jest blisko kopalń: węgiel i ruda to największy ruch.
+* Dom, którego robotnik nie ma narzędzia, stoi pusty. Gdy nikt nie przychodzi, sprawdź narzędzia w magazynie.
+
+# s2.soldiers
+Żołnierze i monety
+W magazynie miecz, tarcza i piwo robią z pomocnika żołnierza najniższego stopnia. Z ilu z nich, mówi pasek w ustawieniach wojska.
+= Monety
+Moneta w budynku wojskowym podnosi tam po jednym żołnierzu każdego stopnia o jeden stopień. Najwięcej dają więc tam, gdzie razem mieszkają żołnierze wielu stopni. Forteca robi to szybciej niż koszary.
+Stopień 1, zdrowie | {private.health}
+Stopień 3, zdrowie | {sergeant.health}
+Stopień 5, zdrowie | {general.health}
+* Nie wysyłaj monet do domów, które tylko trzymają ziemię daleko od wroga.
+* Miejsce silnych żołnierzy jest na granicy. Ustawienia mówią, czy najpierw wychodzą silni, czy słabi.
+
+# s2.land
+Ziemia
+Budynki wojskowe zdobywają ziemię, gdy tylko wprowadzi się pierwszy żołnierz.
+Koszary | {barracks.territory}, żołnierze: {barracks.garrison}
+Wartownia | {guardhouse.territory}, żołnierze: {guardhouse.garrison}
+Wieża strażnicza | {watchtower.territory}, żołnierze: {watchtower.garrison}
+Forteca | {fortress.territory}, żołnierze: {fortress.garrison}
+Tego, co trzyma jeden budynek, późniejszy nie zabierze. Gdy budynek zostanie rozebrany lub utracony, jego ziemia przechodzi do tych, którzy też do niej sięgają, a domy na straconej ziemi płoną.
+= W głębi kraju
+Domy daleko od wszystkich wrogów potrzebują tylko jednego żołnierza, a ustawienia odsyłają pozostałych do domu. Gdy ziemię wokół trzymają już nowsze domy, stary można rozebrać.
+
+# s2.attack
+Atak
+Wybierz budynek wojskowy wroga. Żołnierze przychodzą z twoich budynków w pobliżu; jeden zawsze zostaje w domu. Ilu może iść, mówi okno, a także czy idą silni, czy słabi.
+* Walczą jeden na jednego przed drzwiami. Zwycięzca walczy z następnym, z ranami, które już ma.
+* Żołnierz wyższego stopnia częściej trafia i więcej wytrzymuje.
+* Sąsiedzi zaatakowanego domu przysyłają pomoc.
+= Potem
+Gdy padnie ostatni obrońca, dom jest twój, razem z ziemią wokół. Domy wroga na niej płoną. Od razu poślij tam żołnierzy: w środku jest ich niewielu.
+= Katapulty
+Katapulta rzuca kamieniami w domy wroga na odległość do {catapult.range} kroków; szansa trafienia to {catapult.chance}. Każde trafienie kosztuje jednego żołnierza. Zdobyć domu nie może, ale go opróżnia.
+
+# s2.stores
+Magazyny
+Wszystko, czego nikt teraz nie potrzebuje, trafia do najbliższego magazynu, a to, co potrzebne, stamtąd wychodzi. Na dużej mapie drugi magazyn przy kopalniach lub na granicy oszczędza długich dróg.
+* Każdy magazyn ma własne ustawienia: może odmawiać jakiegoś towaru, odsyłać go albo zbierać.
+* Mieszkają tam też żołnierze i pomocnicy. Nowi pomocnicy pojawiają się, gdy ziemia jest duża, aż do {helpers.limit}.
+* Gdy magazyn spłonie, przepada wszystko, co w nim jest.
+
+# s2.ships
+Statki i porty
+Stocznia nad wodą buduje najpierw łodzie; na statki przełącza się ją w jej oknie. Deski potrzebne na statek: {ship.steps}, ładowność w sztukach: {ship.load}.
+* Statki same pływają między portami, a drogi kończą się przy fladze portu.
+* Po nową ziemię wyślij z portu wyprawę. Zbierane i ładowane są deski, kamień i budowniczy. Gdy statek stanie przy wolnym miejscu na port, każ mu tam budować.
+* Zwiad tylko szuka ziemi i wraca do domu.
+= Wojna na morzu
+Żołnierze w porcie mogą atakować porty i domy blisko wybrzeża. Zostaw kilku we własnym, bo inni robią to samo.
+
+# s1.begin
+Zamek i pierwsze domy
+Miejsce na zamek wybierasz samodzielnie i to najważniejszy wybór w grze: dużo wolnej ziemi, drzewa i skały w pobliżu, niezbyt daleko góra, a dla ryb woda.
+* Dwóch drwali, leśnik, kamieniarz i tartak.
+* Chaty rycerzy w stronę gór.
+* Rybak, a wcześnie też gospodarstwo, bo pierwsze zboże potrzebuje kwadransa.
+= Gdy kończą się deski lub kamień
+W zamku odłożono siedem desek i dwa kamienie. Gdy wszystkie inne się skończą, dostają je tylko pierwszy drwal, tartak i kamieniarz. Nie rozbieraj tych trzech.
+
+# s1.roads
+Drogi i flagi
+Towary idą od flagi do flagi, a każdy odcinek drogi ma własnego tragarza. Im więcej flag, tym więcej towarów porusza się naraz.
+* Na długich drogach z dużym ruchem sami zjawiają się dodatkowi tragarze. Gdy jest spokojnie, wracają do domu.
+* Przy fladze mieści się osiem towarów. Gdy któraś jest pełna, poszukaj drugiej drogi.
+* Przez wodę droga potrzebuje żeglarza z łodzią; robi ją szkutnik.
+= Którędy idą towary
+Liczy się trasa z najmniejszą liczbą odcinków, a nie najkrótsza. Objazd z niewieloma flagami wygrywa z prostą drogą, na której jest ich wiele.
+
+# s1.order
+Kto co dostaje
+Okna ustawień rozdzielają żywność, deski, stal, węgiel i ziarno. Pasek na zerze oznacza: zupełnie nic.
+* Kolejność transportu mówi, co tragarz bierze najpierw z pełnej flagi.
+* Narzędzia powstają losowo, częściej te z wysokim paskiem.
+* Im więcej dom już ma, tym mniej jest pilny, więc każdy coś dostaje.
+
+# s1.food
+Żywność
+Górnicy jedzą ryby, chleb i mięso, i wszystko jedno co. Przez większość czasu górnik pracuje bez posiłku, aż zgłodnieje, więc niewiele żywności wystarcza na długo.
+* Najłatwiej o ryby, ale rybacy potrzebują szczęścia: im mniej ryb, tym rzadziej biorą.
+* Zboże dojrzewa przez około kwadrans. Zaplanuj gospodarstwa na długo przed kopalniami.
+* Hodowla świń potrzebuje czasem ziarna i rośnie sama. Nie czekaj na pierwsze świnie: nie spieszą się.
+
+# s1.mines
+Kopalnie i stal
+Geolodzy stawiają na górze znaki: duże oznaczają dużo, małe mało. Wyślij kilku od jednej flagi.
+* Kopalnia kopie losowo na polach tuż wokół siebie. Im więcej jest rudy, tym częściej coś znajduje.
+* Po piętnastu próbach na próżno daje znać. Wtedy poszukaj innego miejsca.
+* Huty biorą jedną rudę i jeden węgiel. Najwięcej potrzeba węgla, do hut i do płatnerza.
+Z węgla i jednej stali powstaje miecz, a po nim tarcza, już bez niczego nowego.
+
+# s1.knights
+Rycerze
+Rycerz potrzebuje miecza, tarczy i wolnego osadnika, a piwa nie. Okno osadników mówi, ilu z nowych zostaje rycerzami.
+* Uczą się sami, najlepiej w zamku i w magazynach, w chatach powoli.
+* Trzymaj więc dobrych przez jakiś czas w zamku, a wyślij ich później: okno rycerzy umie ich wymieniać.
+* Ilu stoi w chacie, wieży lub fortecy, zależy od tego, jak blisko jest wróg. Ustawiasz to dla każdej odległości.
+
+# s1.gold
+Złoto i morale
+Złota nigdy się nie wydaje. O tym, jak dzielnie walczą twoi rycerze na obcej ziemi, decyduje, ile z całego złota świata jest w twoich rękach.
+* Liczy się w zamku, w magazynach i w domach z rycerzami.
+* Zdobyty zamek dodaje morale, stracony odbiera.
+* U siebie twoi rycerze walczą równie dobrze bez złota.
+O walkach decyduje przypadek, a silniejsza strona ma większe szanse. Żadne zwycięstwo nie jest pewne.
+
+# s1.attack
+Atak
+Kliknij chatę, wieżę lub fortecę wroga blisko twojej granicy. Okno mówi, ilu rycerzy może przyjść i z jak daleka.
+* Domy w pobliżu wysyłają wszystkich poza najmniejszą załogą. Zamek nie wysyła nikogo.
+* Rycerze walczą przy drzwiach jeden na jednego. Jeśli twoi wygrają, jeden wchodzi do środka, a ziemia jest twoja.
+* Domy wroga na tej ziemi płoną, a ty możesz ruszyć stamtąd dalej.
+= Pamiętaj
+To, co zdobędziesz, może leżeć daleko od twoich rycerzy. Od razu poprowadź tam drogę, by mogli przyjść inni.
+
+# wl.begin
+Pierwsze minuty
+W twojej kwaterze głównej są towary, robotnicy i żołnierze. Niczego więcej nie ma za darmo, więc decydują pierwsze domy.
+* Najpierw drwale, leśnicy i kamieniołom, potem to, z czego buduje twój lud: deski, czarne drewno, granit, trzcina lub glina.
+* Mały budynek wojskowy na granicy, w stronę gór i wody.
+* Flagi na każdej drodze, tyle, ile się zmieści.
+= Patrz naprzód
+Pomoc każdego budynku mówi, czego i do czego potrzebuje. Idź po łańcuchu od końca: żołnierze potrzebują szkolenia, szkolenie broni i żywności, broń metalu, a metal najedzonej kopalni.
+
+# wl.tribes
+Pięć plemion
+Wszystkie noszą, kopią i walczą tak samo, ale każde buduje z innych towarów i szkoli innych żołnierzy.
+Barbarzyńcy | niewiele rodzajów towarów, łatwy początek; silny atak
+Imperium | marmur z kopalń lub kamieniołomu; wiele rodzajów żywności
+Atlanci | potrzebują niewielu drzew; kryształy, pajęcze płótno i wędzone ryby
+Fryzowie | cegły z gliny; zużyte zbroje są przetapiane i służą dalej
+Amazonki | drewno, liny i woda; silni żołnierze późno w grze
+Po glinie zostają w ziemi dziury. Fryzowie robią z nich stawy rybne albo z czasem je zasypują.
+
+# wl.roads
+Drogi i flagi
+Każdy odcinek drogi między dwiema flagami ma jednego tragarza. Towary czekają przy flagach, aż ktoś poniesie je dalej.
+* Krótkie odcinki są szybkie. Długa droga bez flag zawsze jest wąskim gardłem.
+* Uczęszczane drogi zmieniają się same i dostają drugiego tragarza: wołu, konia, osła, renifera lub tapira, jeśli je hodujesz.
+* Towary idą najszybszą trasą, a zbocza się liczą.
+* Promy wożą towary przez wodę tam, gdzie mapa ma na nie miejsce.
+= Drugi magazyn
+Daleko od kwatery głównej magazyn skraca każdą drogę. Każdemu możesz powiedzieć, które towary ma zbierać, a które odsyłać.
+
+# wl.workers
+Robotnicy i doświadczenie
+Wielu robotników uczy się przy pracy. Górnik po jakimś czasie zostaje sztygarem, kowal mistrzem. Lepsze budynki wymagają takich ludzi.
+* Pozwól więc prostym domom popracować jakiś czas, zanim je rozbudujesz.
+* Doświadczony robotnik zawsze umie też wykonać prostą pracę.
+* Nowi robotnicy powstają z tragarzy, jeśli w magazynie jest ich narzędzie. Gdy ktoś nie przychodzi, zrób narzędzie.
+= Rozbudowa
+Wiele budynków można zamienić w lepsze. Stary w tym czasie stoi, więc nie rozbudowuj naraz wszystkich jednego rodzaju.
+
+# wl.stock
+Ile się wytwarza
+Warsztaty nie pracują bez końca. Dla większości towarów jest ilość, którą twoja gospodarka stara się mieć w zapasie. Gdy zostanie osiągnięta, warsztaty odpoczywają i oszczędzają to, czego potrzebują.
+* Ilości stoją w ustawieniach gospodarki, przy każdej fladze i w każdym magazynie.
+* Jeśli chcesz broni, zwiększ jej ilość. Jeśli żywność znika w rzeczach, których nie potrzebujesz, zmniejsz ich ilość.
+* W oknie warsztatu możesz też ustawić, ile się mu dostarcza, albo go zatrzymać.
+
+# wl.mines
+Kopalnie i żywność
+Geolodzy szukają węgla, żelaza, złota i kamienia. Wyślij ich do flagi na górze; im ich więcej, tym szybciej wiesz.
+* Prosta kopalnia sięga tylko po część tego, co tam leży. Głębsze wydobywają więcej, ale potrzebują lepszej żywności i lepszych górników.
+* Potem kopalnia od czasu do czasu coś jeszcze znajduje, ale je tyle samo co przedtem.
+* Gdzie nie ma węgla, robi go z drewna mielerz.
+Najpierw zawodzi żywność. Zbuduj piekarnie, tawerny i wędzarnie przed drugą kopalnią, a nie po niej.
+
+# wl.soldiers
+Żołnierze i szkolenie
+Nowi żołnierze są słabi. W ośrodkach szkolenia uczą się ataku, obrony, zdrowia i uników, krok po kroku, a każdy krok kosztuje broń, zbroje i żywność.
+* Kilku wyszkolonych żołnierzy bije wielu takich, którzy niczego się nie nauczyli.
+* Ośrodek szkolenia rezygnuje z kogoś, komu nie może niczego dać, i bierze innego. Dostarcz to, czego brakuje, a wróci.
+* Ranni żołnierze zdrowieją w budynkach wojskowych, w dużych szybciej.
+= Kogo dokąd wysłać
+W każdym budynku wojskowym wybierasz, czy woli silnych, czy słabych żołnierzy. Miejsce silnych jest na granicy.
+
+# wl.land
+Ziemia i walki
+Budynki wojskowe zdobywają ziemię i widzą daleko. Niektóre małe tylko widzą.
+* Budynek trzyma swoją ziemię, dopóki ktoś w nim jest. Nikt nie zabierze ziemi, którą trzyma inny budynek wojskowy, chyba że go zdobędzie.
+* Gdy budynek przepadnie, płonie wszystko na ziemi, która przepada razem z nim.
+= Atak
+Kliknij widoczny budynek wroga. Ilu żołnierzy może iść, zależy od tego, kto mieszka w pobliżu; jeden zawsze zostaje. Walczą jeden na jednego, a obrońcy z okolicy przychodzą z pomocą. Zdobyty budynek jest twój albo zostaje rozebrany, jeśli twoje plemię nie ma z niego pożytku.
+
+# wl.ships
+Statki i wyprawy
+Gdzie mapa ma miejsca na porty, stocznia blisko wody buduje statki. Same pływają między twoimi portami.
+* Po nową ziemię wyślij z portu wyprawę. Na pokład wchodzą budowniczy i materiał, a potem to ty prowadzisz statek wzdłuż wybrzeża.
+* Gdy tylko zobaczy miejsce na port, możesz tam budować. Ten port też trzyma własną ziemię.
+* Zaraz potem powinien przybyć żołnierz lub dwóch: pusty port łatwo zdobyć.
