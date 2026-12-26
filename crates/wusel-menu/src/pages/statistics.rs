@@ -14,8 +14,9 @@ use std::rc::Rc;
 use wusel_input::action::Action;
 use wusel_ui::{
     draw::Color,
-    node::{self, Align, Chart, Column, Curve, Id, Kind, Len, Node, Sign, column, disc, hollow, label, note, number, press, row, sign, space, stack},
+    node::{self, Align, Chart, Column, Curve, Id, Kind, Len, Node, Sign, column, disc, hollow, label, note, number, press, row, sign, space, stack, turning},
     page::*,
+    parts::disc_size,
     screen::Room,
     theme::Plate,
     ui::{Event, Grip, Ui, What},
@@ -35,8 +36,8 @@ const ROW: f32 = 48.0;
 const LEAST: f32 = 140.0;
 /// … and what it takes with its edge and the gap below it: most looks draw it a little higher.
 const LINE: f32 = 70.0;
-/// So many lines the numbers of one moment take below each other at most, and the height of one.
-const READ: (usize, f32) = (8, 40.0);
+/// So many lines the numbers of one moment take below each other at most.
+const READ: usize = 8;
 
 /// What somebody looks at.
 #[derive(Clone, Default)]
@@ -139,21 +140,22 @@ impl Board {
         let beside = !below && room.w >= BESIDE.0 && room.h >= BESIDE.1;
         if !beside && !below && room.h < 260.0 + TABS + LOWEST {
             // (with very large letters there is hardly more than two lines)
-            let one = if self.table { self.table() } else { c.arrange(self.chart, room.h - TABS) };
+            let one = if self.table { self.table() } else { c.arrange(self.chart, (room.w, room.h - TABS)) };
             let one = one.fill().least(0.0, LEAST);
             return column(vec![tabs(&self.pages).wide(), one]).gap(if room.h < 420.0 { 4.0 } else { 10.0 }).fill();
         }
         let crowd = self.crowd.as_ref().map(|(id, name)| press(*id, row(vec![label(name)])).plate(Plate::Tab));
-        let line = row([tabs(&self.subjects).wide()].into_iter().chain(crowd).collect()).gap(12.0).align(Align::Center, Align::Start);
+        // (where the names of the numbers are long the button stands below them)
+        let line = turning([tabs(&self.subjects).wide()].into_iter().chain(crowd).collect()).late().gap(12.0).align(Align::Center, Align::Start);
         if beside {
-            let curves = column(vec![line, c.arrange(self.chart, room.h - TABS)]).gap(14.0);
+            let curves = column(vec![line, c.arrange(self.chart, (room.w * 0.42, room.h - TABS))]).gap(14.0);
             // (as many columns as have room there: the long names of a few do not push the curves aside)
             return row(vec![self.table().width(Len::Part(0.56)).tall(), curves.width(Len::Fill(1.0)).tall()]).align(Align::Stretch, Align::Start).gap(28.0).fill();
         }
         // (of a large crowd some of it: the rest can be moved there)
         let most = (room.h - TABS - LOWEST).max(260.0).min(whole);
         let table = self.table().height(Len::Units(most));
-        column(vec![table, line, c.arrange(self.chart, room.h - TABS - most)]).gap(14.0).fill()
+        column(vec![table, line, c.arrange(self.chart, (room.w, room.h - TABS - most))]).gap(14.0).fill()
     }
 
     fn table(&self) -> Node {
@@ -193,20 +195,36 @@ impl Board {
 }
 
 impl Curves {
-    /// `high`: about so much room there is.
-    fn arrange(&self, id: Id, high: f32) -> Node {
+    /// `wide`, `high`: about so much room there is.
+    fn arrange(&self, id: Id, (wide, high): (f32, f32)) -> Node {
         let chart = node::chart(self.chart.clone()).id(id).fill().least(0.0, LEAST);
         let Some((time, all)) = &self.says else { return chart };
-        let line = |(n, color, name, value): &(u8, Color, Rc<str>, String)| {
-            let size = Len::Units(28.0);
-            row(vec![disc(*color, usize::from(*n)).width(size).height(size), aligned(number(value), 1.0).width(Len::Units(92.0)), note(name).lines(1).most(220.0, 0.0)])
-                .gap(8.0)
-                .align(Align::Center, Align::Start)
+        const NAME: f32 = 220.0;
+        const NUMBER: f32 = 92.0;
+        let size = disc_size(if all.iter().any(|x| x.0 > 9) { 2 } else { 1 });
+        let below = |spare: f32| (((high - spare) / (size + 2.0)) as usize).clamp(1, READ);
+        let beside = |part: f32| ((wide * part / (size + NUMBER + 30.0)) as usize).max(1);
+        // within one half of the curves, so that the names at their ends and the times stay free;
+        // where that is too small over these as well
+        let within = below(150.0);
+        let lines = if all.len().div_ceil(within) <= beside(0.4) { within } else { below(60.0) };
+        let own = |n: u8| self.chart.curves.iter().any(|c| c.strong && *c.text == *n.to_string());
+        let mut shown: Vec<_> = all.iter().collect();
+        while shown.len() > lines * beside(0.9) {
+            let last = shown.iter().rposition(|x| !own(x.0)).unwrap_or(shown.len() - 1);
+            shown.remove(last);
+        }
+        // (without the name everybody is still known by colour and number)
+        let columns = shown.len().div_ceil(lines) as f32;
+        let longest = shown.iter().map(|x| x.2.chars().count()).max().unwrap_or(0) as f32 * 13.0;
+        let named = columns * (size + NUMBER + 38.0 + longest.min(NAME)) + 40.0 < (wide - 130.0) * 0.4;
+        let line = |(n, color, name, value): &&(u8, Color, Rc<str>, String)| {
+            let one = disc(*color, usize::from(*n)).width(Len::Units(size)).height(Len::Units(size));
+            let name = named.then(|| note(name).lines(1).most(NAME, 0.0));
+            row([one, aligned(number(value), 1.0).width(Len::Units(NUMBER))].into_iter().chain(name).collect()).gap(8.0).align(Align::Center, Align::Start)
         };
-        // (not over the times below the curves, nor over the words above them)
-        let lines = (((high - 140.0) / READ.1) as usize).clamp(2, READ.0);
-        let beside: Vec<Node> = all.chunks(lines).map(|some| column(some.iter().map(line).collect()).gap(2.0)).collect();
-        let says = column(vec![label(time), row(beside).gap(22.0).align(Align::Start, Align::Start)]).gap(6.0).plate(Plate::Bubble);
+        let columns: Vec<Node> = shown.chunks(lines).map(|some| column(some.iter().map(line).collect()).gap(2.0)).collect();
+        let says = column(vec![label(time), row(columns).gap(22.0).align(Align::Start, Align::Start)]).gap(6.0).plate(Plate::Bubble);
         // (beside the place somebody looks at, a little below the word of a mark)
         stack(vec![chart, says.anchor(0.0, 0.12)]).fill()
     }
@@ -445,7 +463,7 @@ impl Menu {
             let mut all: Vec<(u32, &Line)> = lines().filter_map(|l| Some((value_at(l, s)?, l))).collect();
             all.sort_by_key(|(v, l)| (std::cmp::Reverse(*v), l.who.0));
             // (of a very large crowd those who lead then, and whoever is here)
-            let most = 3 * READ.0;
+            let most = 3 * READ;
             let kept = all.iter().enumerate().filter(|(n, (_, l))| *n < most || own(l.who.0)).map(|x| x.1);
             let line = |(v, l): &(u32, &Line)| (l.who.0, color(l.who.2), brief(&l.who.1), format!("{}{}", grouped(*v), c.unit));
             (clock(s.into()), kept.map(line).collect())

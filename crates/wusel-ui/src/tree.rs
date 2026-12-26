@@ -964,8 +964,10 @@ impl Lay<'_> {
                         let (x, gap) = (field.x + x * field.w, self.m.px(18.0));
                         let left = if x > field.center().0 { x - gap - w } else { x + gap };
                         at.x = left.min(inner.right() - w).max(inner.x).floor();
-                        // (nor over the words of the marks)
-                        at.y = at.y.max(field.y + self.m.px(6.0)).min(inner.bottom() - h).max(inner.y).floor();
+                        // (nor over the words of the marks and the times, if it has room between them)
+                        let gap = self.m.px(6.0);
+                        let low = if h + 2.0 * gap <= field.h { field.bottom() - gap } else { inner.bottom() };
+                        at.y = at.y.max(field.y + gap).min(low - h).max(inner.y).floor();
                     }
                     self.place(k, at);
                 }

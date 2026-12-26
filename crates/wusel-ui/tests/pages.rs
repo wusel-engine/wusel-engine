@@ -906,6 +906,52 @@ fn numbers_stand_beside_the_moment() {
     }
 }
 
+/// The numbers of a moment lie over the curves: a name or a time that would look out from below them is left out, the
+/// others stay. And the numbers on the discs are as large as other small texts, also those of two digits.
+#[test]
+fn no_text_of_a_chart_looks_out_from_below_the_numbers() {
+    use wusel_ui::{node::{Chart, Curve, Kind, Node, stack}, page::{Body, Page}, screen::Room, theme::Plate};
+    let far = |t: usize| std::rc::Rc::<str>::from(format!("{} min", t * 10));
+    let of = |first: usize, screen: Screen, wide: usize| {
+        let curve = |n: usize| Curve {
+            color: [200, 40, 25 * (n - first) as u8, 255],
+            text: n.to_string().into(),
+            name: format!("Player {n}").into(),
+            points: TIMES.iter().map(|x| (*x, x * (n - first) as f32 / 8.0)).collect(),
+            strong: false,
+        };
+        let chart = std::rc::Rc::new(Chart {
+            curves: (first..first + 8).map(curve).collect(),
+            up: vec![(0.0, "0".into()), (0.5, "600".into()), (1.0, "1200".into())],
+            along: (0..=6).map(|t| (t as f32 / 6.0, far(t))).collect(),
+            marks: vec![(1.0, "Decided".into())],
+            at: Some(0.6),
+            ..Chart::default()
+        });
+        let mut d = Desk::new("night", "en", screen);
+        let main = move |_: &Room| {
+            let says = (0..wide).map(|_| label("12:00 Anna 1200")).collect();
+            stack(vec![Node::new(Kind::Chart(chart.clone())).fill(), column(says).plate(Plate::Bubble).anchor(0.0, 0.12)]).fill()
+        };
+        d.ui.open(Page::new("with a chart", "plot", "A chart").with("main", Body::Own(std::rc::Rc::new(main))));
+        d.wait(1.0);
+        d
+    };
+    for screen in [HD, Screen { w: 1280.0, h: 720.0, ..HD }, Screen::new(3840.0, 2160.0).tv()] {
+        for first in [1, 41] {
+            for lines in [1, 6, 14] {
+                let d = of(first, screen, lines);
+                assert_eq!(d.ui.problems(), Vec::<String>::new(), "{first} {lines}");
+                let reads = |t: &str| d.ui.texts().iter().any(|x| &*x.text == t);
+                // (the box stands to the left of that moment: nothing is at the other side of it)
+                assert!(reads("60 min") && reads("Decided") && reads(&format!("{first}")), "{first} {lines}");
+                let small: Vec<_> = d.ui.texts().iter().filter(|t| t.size + 0.5 < screen.least()).collect();
+                assert!(small.is_empty(), "{first}: {small:?}");
+            }
+        }
+    }
+}
+
 /// Left and right read it number by number; up, down and "back" need no way out of it first.
 #[test]
 fn a_controller_reads_a_chart() {

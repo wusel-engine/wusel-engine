@@ -99,13 +99,20 @@ pub struct Field {
     pub names: f32,
 }
 
+/// How large a disc is, in units, on which a number of so many digits is as large as other small texts.
+pub fn disc_size(digits: usize) -> f32 {
+    if digits > 1 { 40.0 } else { 36.0 }
+}
+
 /// From the end of a curve to its disc, as a part of that.
 pub const CHART_GAP: f32 = 0.4;
 
 pub fn chart(c: &Chart, at: Rect, m: &Measures, fonts: &mut Fonts) -> Field {
     let (s, number) = (&m.styles[Role::Note as usize], &m.styles[Role::Label as usize]);
     let (line, gap) = ((s.size * s.line).ceil(), m.px(10.0));
-    let disc = m.px(30.0).max((number.size * number.line).ceil());
+    // (so large that a number of one digit can be read on it, and one of two)
+    let digits = c.curves.iter().map(|c| c.text.len()).max().unwrap_or(0);
+    let disc = m.px(disc_size(digits)).max((number.size * number.line).ceil());
     let up = c.up.iter().map(|(_, t)| fonts.width(t, false, s)).fold(0.0, f32::max).ceil();
     // (the words of the marks stand above the field)
     let words = if c.marks.is_empty() { 0.0 } else { line };

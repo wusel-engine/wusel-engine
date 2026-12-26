@@ -855,7 +855,9 @@ impl<'a> Painter<'a> {
             }
             Kind::Chart(c) => {
                 let c = c.clone();
-                self.chart(&c, inner, ink);
+                let beside = t.items.get(it.parent).filter(|p| matches!(p.node.kind, Kind::Stack)).map(|p| p.kids.clone());
+                let over = beside.and_then(|all| all.iter().map(|k| &t.items[*k]).find(|x| x.node.plate == Some(Plate::Bubble)).map(|x| x.rect.shift(dx, dy)));
+                self.chart(&c, inner, over, ink);
             }
             Kind::Plot(p) => {
                 let (p, at) = (p.clone(), parts::plot(it).shift(dx, dy));
@@ -1032,7 +1034,9 @@ impl<'a> Painter<'a> {
         self.show(text, &l, at, 0.5, on, Role::Label, None);
     }
 
-    fn chart(&mut self, c: &Chart, at: Rect, ink: Ink) {
+    /// `over`: what lies over it. A text that would be half below that is left out.
+    fn chart(&mut self, c: &Chart, at: Rect, over: Option<Rect>, ink: Ink) {
+        let free_of = |r: &Rect| over.is_none_or(|o| !o.overlaps(r, 0.0));
         let m = self.m;
         let s = &m.styles[Role::Note as usize];
         let f = parts::chart(c, at, m, self.fonts);
@@ -1051,7 +1055,10 @@ impl<'a> Painter<'a> {
                 continue;
             }
             free = y - h / 2.0;
-            self.words(text, Role::Note, Rect::new(at.x, y - h / 2.0, f.up, h), 1.0, ink.note, 1);
+            let at = Rect::new(at.x, y - h / 2.0, f.up, h);
+            if free_of(&at) {
+                self.words(text, Role::Note, at, 1.0, ink.note, 1);
+            }
         }
         let mut free = f32::NEG_INFINITY;
         for (x, text) in &c.along {
@@ -1060,7 +1067,10 @@ impl<'a> Painter<'a> {
             let w = self.fonts.width(text, false, s).ceil() + 1.0;
             let from = (x - w / 2.0).min(at.right() - w);
             if from >= free {
-                self.words(text, Role::Note, Rect::new(from, area.bottom() + under, w, h), 0.0, ink.note, 1);
+                let at = Rect::new(from, area.bottom() + under, w, h);
+                if free_of(&at) {
+                    self.words(text, Role::Note, at, 0.0, ink.note, 1);
+                }
                 free = from + w + gap;
             }
         }
@@ -1074,7 +1084,10 @@ impl<'a> Painter<'a> {
             }
             let w = (self.fonts.width(text, false, s).ceil() + 1.0).min(area.w);
             let from = (x - w / 2.0).clamp(area.x, area.right() - w);
-            self.words(text, Role::Note, Rect::new(from, area.y - h, w, h), 0.0, ink.note, 1);
+            let at = Rect::new(from, area.y - h, w, h);
+            if free_of(&at) {
+                self.words(text, Role::Note, at, 0.0, ink.note, 1);
+            }
         }
         let look = c.at.map(|x| x.clamp(0.0, 1.0));
         if let Some(x) = look {
@@ -1091,8 +1104,10 @@ impl<'a> Painter<'a> {
             }
         }
         for c in &c.curves {
-            let Some(y) = look.and_then(|x| c.height_at(x)) else { continue };
-            let ((x, y), r) = (place((look.unwrap_or(0.0), y)), m.px(5.0).max(3.0));
+            // (one number alone is no line: it is a dot, too)
+            let alone = c.points.first().filter(|_| c.points.len() == 1).copied();
+            let Some(p) = look.and_then(|x| Some((x, c.height_at(x)?))).or(alone) else { continue };
+            let ((x, y), r) = (place(p), m.px(5.0).max(3.0));
             let dot = Rect::new(x - r, y - r, 2.0 * r, 2.0 * r);
             let on = ink_on(c.color);
             self.out.fill(dot.grow(rim), 2.0 * r, on);
@@ -1112,6 +1127,9 @@ impl<'a> Painter<'a> {
             let y = y.min(most);
             most = y - apart;
             let x = area.right() + d * parts::CHART_GAP + (i % f.columns) as f32 * f.step;
+            if !free_of(&Rect::new(x, y - d / 2.0, d + f.names, d)) {
+                continue;
+            }
             // (it leads to the end of its curve, also where others have pushed it away)
             if (y - end.1).abs() > d * 0.25 || x - end.0 > d {
                 self.out.line(*end, (x + d / 2.0, y), thin.max(m.px(1.5)), faded(c.color, 0.7));
