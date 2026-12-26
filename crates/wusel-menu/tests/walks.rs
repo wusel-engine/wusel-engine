@@ -849,7 +849,7 @@ fn a_preset_of_thousands() {
     d.say("preset", What::Press);
     d.click("all-presets");
     assert_eq!(d.menu.page(), "preset");
-    assert_eq!(rows(&d).len(), 2007);
+    assert_eq!(rows(&d).len(), 2006);
     // by the letters of the name, of the author, and of what it changes
     d.say("search", What::Text("zebra 101".into()));
     assert_eq!(rows(&d), ["Zebra 101"]);
@@ -871,14 +871,14 @@ fn a_preset_of_thousands() {
     assert!(few.names.iter().any(|n| **n == *starred) && *few.names[few.at] == *"Wide land 28");
     // among the options, too
     d.show("options");
-    assert_eq!(choices(&d), (["Vanilla", "Recommended", "Wide land 28"].map(String::from).to_vec(), 2));
+    assert_eq!(choices(&d), (["Vanilla", "Recommended", "UBO 4.0.6", "Wide land 28"].map(String::from).to_vec(), 3));
     d.show("numbers");
     d.say("preset", What::Press);
     d.click("all-presets");
     d.say("which", What::Choose(1));
     assert_eq!(rows(&d)[..3], ["Vanilla", "Vanilla+", "Recommended"]);
     // (and the balances of others)
-    assert_eq!(rows(&d).len(), 6);
+    assert_eq!(rows(&d).len(), 5);
     d.click("preset:recommended");
     assert_eq!((d.menu.page(), d.menu.world.preset), ("numbers", 2));
     // a group
@@ -900,7 +900,7 @@ fn a_preset_of_thousands() {
     assert!(l.items.len() > 600 && l.items.iter().all(|i| of(i).base == 0));
     assert!(l.items.windows(2).all(|i| of(&i[0]).mark.added >= of(&i[1]).mark.added), "the newest first");
     d.click("unfilter");
-    assert_eq!(rows(&d).len(), 2007);
+    assert_eq!(rows(&d).len(), 2006);
     // a group is found there as well, and what can be done with it
     over(&mut d, "filter:group", What::Press);
     d.click("choice:2");
@@ -1664,10 +1664,10 @@ fn a_balance_of_others() {
     let name = format!("UBO {}", ubo.version);
     d.show("numbers");
     d.say("preset", What::Press);
-    assert!(!rows(&d).contains(&name), "at first only what most people choose from");
-    d.click("all-presets");
-    d.say("which", What::Choose(1));
-    assert!(rows(&d).contains(&name), "{:?}", rows(&d));
+    // one press away, and so is the one to come; nothing else of others
+    let test = balances::of("ubo-test").unwrap().0;
+    assert_eq!(rows(&d)[..4], ["Vanilla".into(), "Recommended".into(), name.clone(), format!("UBO Preview {}", test.version)]);
+    assert!(rows(&d).iter().all(|n| !n.contains("Community")), "{:?}", rows(&d));
     d.click("preset:ubo");
     assert_eq!((id(&d).as_str(), numbers(&d).into_iter().collect::<Vec<_>>()), ("ubo", vec![(KEY.to_string(), ubo.number)]));
     assert_eq!(d.asked(|o| matches!(o, Out::UsePreset(p) if p == "ubo")), 1);
@@ -1693,7 +1693,15 @@ fn a_balance_of_others() {
     d.say("filter:balance", What::Choose(0));
     assert_eq!((numbers(&d).contains_key(KEY), line(&d)), (false, Some("Original".into())));
     d.say("filter:balance", What::Choose(3));
-    assert_eq!(numbers(&d)[KEY], balances::of("community").unwrap().0.number);
+    assert_eq!((numbers(&d).contains_key(KEY), line(&d)), (false, Some("Original".into())), "there are two");
+    d.say("filter:balance", What::Choose(2));
+    assert_eq!(numbers(&d)[KEY], test.number);
+    // among the options it is there from the start
+    d.menu.world.preset = 2;
+    d.show("options");
+    assert_eq!(choices(&d).0[..3], ["Vanilla".into(), "Recommended".into(), name.clone()]);
+    d.say("preset", What::Choose(2));
+    assert_eq!((id(&d).as_str(), choices(&d).1), ("ubo", 2));
     // every version is behind a tab of its own, and a search finds it from anywhere
     d.show("presets");
     let all = balances::versions().count();
