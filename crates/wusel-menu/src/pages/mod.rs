@@ -296,8 +296,8 @@ impl Menu {
 
     /// The game's sign in a list, or nothing in the menu of that game alone, where it would stand on
     /// every line.
-    pub(crate) fn badge_of(&self, tag: &str) -> &'static str {
-        let sign = badge(tag);
+    pub(crate) fn badge_of(&self, name: &str) -> &'static str {
+        let sign = badge(name);
         if self.world.alone().is_some_and(|g| badge(tag(g)) == sign) { "" } else { sign }
     }
 
