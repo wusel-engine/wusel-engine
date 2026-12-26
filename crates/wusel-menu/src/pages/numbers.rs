@@ -440,10 +440,14 @@ impl Menu {
 
     /// The lines without those that few people want to change, and how many these are: 0 if all of them
     /// are there. What is changed or open is never left out, nor what somebody looks for.
-    fn folded<'a>(&self, lines: &[Line<'a>], c: &Changes) -> (Vec<Line<'a>>, Vec<Line<'a>>) {
+    fn folded<'a>(&self, n: &Numbers, lines: &[Line<'a>], c: &Changes) -> (Vec<Line<'a>>, Vec<Line<'a>>) {
         let shown = &self.at.numbers;
+        let searched = lines.iter().any(|l| self.is_searched(n, l));
         let first = |l: &Line| match shown.show {
-            _ if !shown.list.text.trim().is_empty() || l.changed(c) || shown.open == l.stats[0].name => true,
+            _ if l.changed(c) || shown.open == l.stats[0].name => true,
+            _ if searched => self.is_searched(n, l),
+            // (the word is in the name of the building: all of its numbers may be meant)
+            _ if !shown.list.text.trim().is_empty() => true,
             1 => false,
             0 => l.wanted(),
             // (whoever chose a part wants all of it)
@@ -453,9 +457,15 @@ impl Menu {
         if seen.is_empty() || rest.len() < FOLD { (lines.to_vec(), Vec::new()) } else { (seen, rest) }
     }
 
+    /// Somebody searches for this very number, not only for what has it.
+    pub(super) fn is_searched(&self, n: &Numbers, l: &Line) -> bool {
+        let (text, s) = (&self.at.numbers.list.text, l.first());
+        !text.trim().is_empty() && Menu::fits(text, &[&self.field_name(n, s), n.help(s).unwrap_or_default()])
+    }
+
     /// The numbers of what is chosen: first what most people want, and behind a line the others.
     fn entries_of(&self, n: &Numbers, row: &str, c: &Changes) -> Vec<Entry> {
-        let (seen, rest) = self.folded(&self.lines(n, row), c);
+        let (seen, rest) = self.folded(n, &self.lines(n, row), c);
         let mut all: Vec<Entry> = seen.iter().flat_map(|l| self.number_entries(n, l, c)).collect();
         if !rest.is_empty() {
             let open = self.at.numbers.more;

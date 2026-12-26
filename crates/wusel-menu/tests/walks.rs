@@ -1408,7 +1408,7 @@ fn a_number_and_back() {
     assert!(there(&d, "stat:s0.scatter") && there(&d, "stat:s0.can_swim"));
     d.say("numbers-more", What::Press);
     d.say("search", What::Text("scatter".into()));
-    assert!(there(&d, "stat:s0.scatter") && !there(&d, "numbers-more"));
+    assert!(there(&d, "stat:s0.scatter") && there(&d, "numbers-more") && !there(&d, "stat:s0.strength"));
     d.say("search", What::Text(String::new()));
     // the list says where something was changed
     d.say("filter:show", What::Choose(1));

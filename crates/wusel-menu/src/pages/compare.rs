@@ -59,9 +59,10 @@ impl Menu {
         match self.chosen_row(&items, &self.at.numbers.list) {
             Some(row) => {
                 let mut lines = self.lines(n, &row);
-                // what they do not have in common stands first (as the game has it: nothing jumps while somebody changes it)
+                // what somebody searches for, then what they do not have in common (as the game has it: nothing jumps
+                // while somebody changes it)
                 let original = |l: &Line, t: &Tribe| l.of(t.number).map(|s| s.original);
-                lines.sort_by_key(|l| (tribes.iter().all(|t| original(l, t) == original(l, &tribes[0])), l.is_free()));
+                lines.sort_by_key(|l| (!self.is_searched(n, l), tribes.iter().all(|t| original(l, t) == original(l, &tribes[0])), l.is_free()));
                 if lines.iter().any(|l| tribes.iter().filter_map(|t| l.of(t.number)).any(|s| changes.value(s) != s.original)) {
                     p = p.note(&self.t("compare-changed"));
                 }
