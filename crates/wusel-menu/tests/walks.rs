@@ -3476,6 +3476,31 @@ fn a_map_from_a_key() {
     assert_eq!(d.menu.match_picture(setup), Some(Picture::Map(path)));
 }
 
+/// With a game chosen the random maps begin as in our menu for all of them; only where everything is as
+/// that game had it, they begin as there.
+#[test]
+fn a_chosen_game_does_not_change_what_random_maps_begin_with() {
+    use wusel_mapkeys::{Key, MapKey, Mirror};
+    let sides = Key { seed: 0, size: 1024, land: 90, minerals: 15, mirror: Mirror::Both, players: 8 };
+    for (world, begins, sizes) in [(sample::original(GameId::S4), sides, 17), (sample::untidy(GameId::S4), Key::default(), 13)] {
+        let mut d = desk(world);
+        d.show("maps");
+        let random = match d.menu.shown().part("tabs") {
+            Some(Body::Pick(p)) => p.names.iter().position(|n| &**n == "Random map").expect("a tab for them"),
+            _ => panic!("no tabs"),
+        };
+        d.say("folders", What::Choose(random));
+        assert_eq!(d.menu.page(), "map-key");
+        let key = d.client.done.iter().rev().find_map(|o| if let Out::MakeKey(k) = o { Some(*k) } else { None });
+        let Some(MapKey::S4(key)) = key else { panic!("there is a picture at once") };
+        assert_eq!(key, Key { seed: key.seed, ..begins });
+        let page = d.menu.shown();
+        let Some(Body::Options(all)) = page.part("main") else { panic!("no settings") };
+        let size = all.iter().find(|e| *d.menu.name_of(e.id) == *"key-size").expect("a size");
+        assert!(matches!(&size.value, Value::Choice { names, .. } if names.len() == sizes));
+    }
+}
+
 /// Settlers III has two settings of its own; seed and players are ours.
 #[test]
 fn a_map_like_those_of_settlers_iii() {

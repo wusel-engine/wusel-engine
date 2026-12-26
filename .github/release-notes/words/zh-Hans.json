@@ -736,5 +736,6 @@
  "Lobby: what others wrote last stays in sight on small screens too, and a long chat shows its end": "大厅：即使在小屏幕上也能看到其他人最后说的话；较长的聊天会显示最新内容",
  "The page \"Which game?\" lies on a picture instead of dark ground. At the first start it no longer offers \"As in the original\": the old menu is in the settings, among all options": "“选择哪款游戏？”页面现在以图片为背景，不再是深色底。首次启动时不再询问“和原版一样”：旧菜单仍可在设置的全部选项中找到",
  "The window \"Help\" in the menu is in order: how it works, controls and production chains on the left, report, news and Discord on the right, each with a sign and a few words": "菜单中的“帮助”窗口重新整理：左侧是玩法说明、操作和生产链，右侧是反馈、新消息和 Discord，每项都有图标和简短说明",
- "Whoever chooses a game at the first start comes to its own menu in its colours; the one interface for all games can be chosen beside it": "首次启动时选择一款游戏，会进入该游戏自己配色的菜单；旁边仍可选择所有游戏统一的界面"
+ "Whoever chooses a game at the first start comes to its own menu in its colours; the one interface for all games can be chosen beside it": "首次启动时选择一款游戏，会进入该游戏自己配色的菜单；旁边仍可选择所有游戏统一的界面",
+ "The Settlers IV: random maps begin with 1024 × 1024, mirrored for two teams of four, also where the game was chosen first; larger ones can be chosen there, too": "《工人物语4》：先选择游戏时，随机地图也以 1024 × 1024 开始，为两支四人队伍镜像；更大的尺寸也可以在那里选择"
 }
