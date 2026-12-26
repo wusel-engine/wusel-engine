@@ -612,8 +612,11 @@ pub fn entry(e: &Entry) -> Node {
         let c = control_of(e);
         // choices are equally wide, so that their arrows stand in line
         let c = if let Value::Choice { .. } | Value::Few { .. } = e.value { c.least(400.0, 0.0) } else { c };
-        kids.push(c);
-        kids.extend(undo_of(e));
+        // (the button that takes the change back stays beside it)
+        kids.push(match undo_of(e) {
+            Some(back) => row(vec![if let Value::Switch(_) = e.value { c } else { c.wide() }, back]).gap(20.0),
+            None => c,
+        });
         // under the name where there is no room beside it
         Node { holds: true, ..turning(kids) }
     };

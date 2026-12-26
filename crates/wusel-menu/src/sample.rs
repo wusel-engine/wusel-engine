@@ -265,7 +265,7 @@ fn groups() -> Vec<OptTab> {
         of("general", &[("", &["hints"]), ("picture", &["zoom"]), ("sound", &["music", "effects"]), ("controls", &["repeat"]), ("program", &["updates"])]),
         of("s2", &[("play", &["swamp"])]),
         of("s4", &[("picture", &["hd"]), ("play", &["carriers"])]),
-        OptTab { more: ["speed", "settlers", "start_time", "start_apart", "start_secret"].map(String::from).to_vec(), ..of("match", &rules) },
+        OptTab { more: ["speed", "settlers", "handicap", "start_time", "start_apart", "start_secret"].map(String::from).to_vec(), ..of("match", &rules) },
     ]
 }
 

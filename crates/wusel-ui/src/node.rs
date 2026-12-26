@@ -568,8 +568,9 @@ pub struct Node {
     /// A text of which only the beginning is told if not all of it fits: whole sentences, where
     /// there is room for one. All of it can be read elsewhere.
     pub begun: bool,
-    /// As wide as a finger at least, where there are fingers: also the place of a button that is not
-    /// there now.
+    /// As wide and high as a finger at least, where there are fingers: also the place of a button that
+    /// is not there now, so that nothing moves when it comes. A control in a row with it is as wide as
+    /// both.
     pub thumb: bool,
     /// A line that may be too long: it moves past when somebody is at it, and
     /// all of it can be read elsewhere.
@@ -919,7 +920,7 @@ impl Node {
         self
     }
 
-    /// As wide as a finger at least, where there are fingers, whatever its width says.
+    /// As large as a finger at least, whatever its width says, see [`Node::thumb`].
     #[inline]
     pub fn thumb(mut self) -> Node {
         self.thumb = true;

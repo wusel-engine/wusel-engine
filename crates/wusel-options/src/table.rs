@@ -985,6 +985,7 @@ pub const GROUPS: &[Group] = &[
             "start_secret",
             "repeat_map",
             "shared_tribes",
+            "handicap",
             "allied_ferries",
             "giving_up",
             "coop_campaign",
