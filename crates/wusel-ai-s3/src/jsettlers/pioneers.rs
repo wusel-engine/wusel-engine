@@ -9,7 +9,7 @@
 //! There are two groups. One goes where something is that is missing at home: trees, stones,
 //! ore, a river. The other one makes the land rounder.
 
-use super::iron::has_water;
+use super::iron::FISH;
 use super::plan::PerKind;
 use super::world::Thing;
 use super::{Mind, Scene};
@@ -162,10 +162,12 @@ impl Mind {
         let last = self.pioneers.target.unwrap_or(s.census.center);
         let cut_off = self.fixes.holds_mines && !s.home.cut_off.is_empty() && has_cut_off(s);
         let ore = if self.fixes.ore_first { missing_ore(s) } else { Vec::new() };
-        // the first mine is there, now its miners need bread
-        let needs_water = self.fixes.right_food && s.census.all[CoalMine] > 0 && !has_water(s);
-        let river = Need::Things { thing: Thing::River, least: 1, reach: s.v.size().0 };
-        let first = cut_off.then_some(Need::CutOff).into_iter().chain(ore).chain(needs_water.then_some(river));
+        // the first mine is there, now its miners need bread, or at least fish
+        let needs_water = self.fixes.right_food && s.census.all[CoalMine] > 0 && !self.finder(s).has_water();
+        let needs_fish = needs_water && self.fixes.finds_water && s.home.fish.len() < FISH;
+        let food = [(needs_water, Thing::River), (needs_fish, Thing::Fish)].into_iter().filter(|f| f.0);
+        let food = food.map(|(_, thing)| Need::Things { thing, least: 1, reach: s.v.size().0 });
+        let first = cut_off.then_some(Need::CutOff).into_iter().chain(ore).chain(food);
         let found = first.chain(missing_things(s)).find_map(|need| need.find(s, last));
         let mut chance = Chance(self.chance);
         // from somewhere else there may be something close by

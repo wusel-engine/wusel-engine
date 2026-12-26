@@ -177,14 +177,15 @@ fn run() -> Result<(), String> {
     let mut setup = Setup::for_map(&data, map, "arena", games)?;
     setup.goods = number("goods", setup.goods.into()) as u8;
     if number("vanilla", 0) == 0 {
-        // whoever is stuck does something about it, see `Tweaks::sturdy_computers`
+        // as people play it: whoever is stuck does something about it, see `Tweaks`
+        let usual = ["make_way", "sturdy_computers"];
         let mut options = setup.options.clone();
-        options.retain(|o| o.0 != "sturdy_computers");
-        options.push(("sturdy_computers".into(), 1));
+        options.retain(|o| !usual.contains(&o.0.as_str()));
+        options.extend(usual.map(|key| (key.to_owned(), 1)));
         setup.set_options(options);
     }
     // (`--stone_mine 1`: any other rule of the match by its name)
-    const OWN: [&str; 7] = ["minutes", "every", "seed", "check", "goods", "list", "vanilla"];
+    const OWN: [&str; 8] = ["minutes", "every", "seed", "check", "goods", "list", "vanilla", "pace"];
     let rules = options.iter().filter(|o| !OWN.contains(&o.0.as_str())).map(|(key, &value)| (key.clone(), value as i32));
     setup.set_options(setup.options.iter().cloned().chain(rules).collect());
     let mut seats = seats.into_iter();
@@ -202,6 +203,10 @@ fn run() -> Result<(), String> {
     let players = setup.players();
     let begun = Instant::now();
     let mut m = setup.begin(&data, Some(path), &book, number("seed", 1).into())?;
+    // (`--pace 110`: Settlers IV runs a tenth faster than the match)
+    if let Some(pace) = options.get("pace") {
+        m.set_lead_of_s4(pace.saturating_sub(100));
+    }
     println!("begun after {:?}", begun.elapsed());
     let list = number("list", 0) > 0;
     show(&m, &players, list);

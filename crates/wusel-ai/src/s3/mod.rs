@@ -162,6 +162,9 @@ impl<'a> View<'a> {
     /// how many the player saw at once not too long ago, and one for each known tower.
     pub fn soldiers_of(self, player: u8) -> u32 {
         if self.sees_all {
+            if let Some(soldiers) = self.state().guest_army(player) {
+                return soldiers;
+            }
             let is_soldier = |m: &&Movable| m.player == player && m.kind.is_soldier();
             return self.state().movables.iter().filter(is_soldier).count() as u32;
         }

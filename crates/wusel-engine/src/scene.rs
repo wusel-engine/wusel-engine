@@ -1358,7 +1358,7 @@ impl Scene {
     pub fn ui_frame(&mut self) {
         let player = self.player;
         self.order_areas();
-        let seconds = crate::ui::script::game_seconds(self.session.game().tick);
+        let seconds = crate::ui::script::game_seconds(self.session.game().clock());
         self.ui.pulse = crate::pulse::Pulse::now(seconds, self.session.delay(), (self.game_speed(), self.pace.short())).lines();
         // the interface may narrow the selection (select wounded); the
         // scene drops dead units
@@ -1457,8 +1457,8 @@ impl Scene {
 
     /// The game's time in ticks, with what has passed since the last one.
     fn tick_f(&self) -> f32 {
-        let since = self.session.running().mixed().map_or(0, |m| m.since_s4());
-        self.game().tick as f32 + (since as f32 + self.acc_ms) / MS_PER_TICK as f32
+        let since = self.session.running().mixed().map_or(self.acc_ms, |m| m.since_s4(self.acc_ms));
+        self.game().tick as f32 + since / MS_PER_TICK as f32
     }
 
     /// A system/debug command (local games only).

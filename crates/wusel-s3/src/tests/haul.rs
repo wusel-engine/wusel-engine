@@ -178,27 +178,31 @@ impl Town {
     }
 }
 
-/// What the sites have got of a good.
-fn brought(s: &mut State, good: Good) -> u32 {
+/// What the sites have got of a good, with what is in the houses that already stand there.
+fn brought(t: &mut Town, good: Good) -> u32 {
+    let Town { s, sites, .. } = t;
     s.with(|w| {
-        let sites = w.s.economy.requests.iter().filter(|(_, r)| r.missing.is_some() && r.good == good);
-        sites.map(|(_, r)| u32::from(r.used) + u32::from(w.stack_size(r.at, good))).sum()
+        let open = w.s.economy.requests.iter().filter(|(_, r)| r.missing.is_some() && r.good == good);
+        let lies: u32 = open.map(|(_, r)| u32::from(r.used) + u32::from(w.stack_size(r.at, good))).sum();
+        let stand = sites.iter().flatten().filter_map(|&id| w.s.buildings.get(id)).filter(|b| b.is_finished());
+        lies + stand.map(|b| w.s.numbers.cost(People::Roman, b.kind, good)).sum::<u32>()
     })
     .unwrap()
 }
 
 /// Planks and stones at the sites after some minutes, with this good moved to a place of the list.
 fn planks_and_stones(order: u8, moved: Option<(Good, usize)>) -> (u32, u32) {
-    let mut s = town(order, People::Roman, 1, 10).s;
+    let mut t = town(order, People::Roman, 1, 10);
+    let s = &mut t.s;
     if let Some((good, to)) = moved {
         let mut list = s.with(|w| w.partition(w.partition_at(at(30, 30))).unwrap().settings.priorities.clone()).unwrap();
         list.retain(|&g| g != good);
         list.insert(to.min(list.len()), good);
         s.apply(0, &Command::SetGoodPriorities { at: at(30, 30), order: list }).unwrap();
     }
-    run(&mut s, 240);
-    check(&mut s);
-    (brought(&mut s, Good::Plank), brought(&mut s, Good::Stone))
+    run(s, 240);
+    check(s);
+    (brought(&mut t, Good::Plank), brought(&mut t, Good::Stone))
 }
 
 #[test]

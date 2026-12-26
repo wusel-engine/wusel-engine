@@ -394,6 +394,8 @@ stat-doors-mend-help = Пока повреждённая дверь башни �
 stat-buildings-mend = Время починки здания, за единицу
 stat-buildings-mend-help = За единицу прочности, разрушенную военными машинами. 0: никогда.
 stat-cost-gunpowder = Стоит пороха
+stat-cost-wood = Стоит брёвен
+stat-cost-sulfur = Стоит серы
 
 # Buildings, goods and settlers of Settlers I and II, where the files of II are not there
 stat-building-woodcutter = Хижина лесоруба

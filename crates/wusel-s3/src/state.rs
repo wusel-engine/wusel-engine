@@ -135,6 +135,9 @@ pub struct State {
     /// Changes when towers begin or cease to hold land, for the match.
     #[serde(skip)]
     pub(crate) guard_changes: u32,
+    /// See [`State::set_guest_army`].
+    #[serde(skip)]
+    pub(crate) guest_armies: Vec<u32>,
     /// Who stands where, roughly.
     #[serde(skip)]
     pub(crate) crowd: Crowd,
@@ -207,6 +210,7 @@ impl State {
             history: History::default(),
             notices: Vec::new(),
             guard_changes: 0,
+            guest_armies: Vec::new(),
             crowd: Crowd::new(size),
             sites: Pieces::of(0, tiles),
         }
