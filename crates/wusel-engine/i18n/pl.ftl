@@ -78,6 +78,8 @@ net-loading-host = Oczekiwanie na gospodarza, który jeszcze wczytuje rozgrywkę
 net-loading = Jeszcze wczytują: { $players } — gra ruszy bez nich najpóźniej za { $seconds } s
 net-loading-key = Jeszcze wczytują: { $players } — P: graj bez nich, inaczej za { $seconds } s
 net-loading-tap = Jeszcze wczytują: { $players } — dotknij tutaj, by grać bez nich, inaczej za { $seconds } s
+net-begins-host = Rozgrywka zacznie się, gdy tylko { $name } ją wczyta.
+net-begins = Rozgrywka się zaczyna: jest już w drodze do ciebie.
 
 ## Game data missing
 
@@ -1686,8 +1688,8 @@ step-page-map = Otwórz jego stronę, poszukaj mapy, która ci się podoba, i po
 step-github-zip = Otwórz jego stronę, naciśnij „Code”, a potem „Download ZIP”.
 step-installer = Otwórz jego stronę i zainstaluj go w swojej grze tak, jak tam opisano. Potem znajdzie się sam.
 step-unpack = Jeśli to nie jest archiwum ZIP ani 7z, rozpakuj je.
-step-hand-over = Wróć i naciśnij „Moje pobrane pliki” albo upuść plik lub folder na to okno.
-step-hand-over-phone = Wróć i naciśnij „Moje pobrane pliki” albo otwórz plik tą aplikacją.
+step-hand-over = Wróć i naciśnij „Moje pobrane” albo upuść plik lub folder na to okno.
+step-hand-over-phone = Wróć i naciśnij „Moje pobrane” albo otwórz plik tą aplikacją.
 step-one-press = Naciśnij „Pobierz tutaj” i wybierz z listy.
 and-others = i inni
 found-game = Gra: { $game }

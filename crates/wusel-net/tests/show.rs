@@ -160,6 +160,7 @@ impl<T: Transport> Machine<T> {
                 g.poll();
                 if g.over {
                     g.back_to_replay();
+                    assert_eq!((g.member, g.match_comes()), (0, None));
                 }
                 if g.game.is_some() {
                     while g.try_tick() {

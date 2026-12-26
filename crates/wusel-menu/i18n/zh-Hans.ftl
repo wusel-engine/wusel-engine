@@ -649,6 +649,7 @@ page-people-here-help = 谁和你在这里一起玩，每人用自己的手柄�
 page-join-others = 联机游戏
 page-ask-leave = 离开这局？
 page-ask-leave-text = 其他人会看到你已离开。
+page-ask-leave-begun = 对局正在开始。如果你离开，电脑会代你继续，直到你回来。
 page-ask-leave-yes = 离开
 page-tribe-s1-0 = 定居者
 page-tribe-s2-0 = 罗马人

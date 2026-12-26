@@ -340,7 +340,7 @@ pub static ASKS: [AskWords; 22] = [
         step: 5,
         usual: 40,
         games: BOTH,
-        text: ["Soldiers of the strongest enemy", "Soldaten des stärksten Gegners", "Soldados del rival más fuerte", "Soldats du plus fort ennemi", "Солдаты главного врага", "最强敌人的士兵", "Żołnierze najsilniejszego wroga"],
+        text: ["Soldiers of the strongest enemy", "Soldaten des stärksten Gegners", "Soldados del rival más fuerte", "Soldats du plus fort ennemi", "Солдаты главного врага", "最强敌人的士兵", "Żołnierze głównego wroga"],
         help: [
             "As far as its people have seen them in the last minutes. With the cheat \"sees everything\" it knows all.",
             "Soweit ihre Leute sie in den letzten Minuten gesehen haben. Mit dem Vorteil „sieht alles“ kennt sie alle.",
@@ -508,7 +508,7 @@ pub static ASKS: [AskWords; 22] = [
         step: 10,
         usual: 100,
         games: BOTH,
-        text: ["Own land against the biggest enemy", "Land gegen den größten Gegner", "Tierra propia frente al mayor enemigo", "Terres face au plus grand ennemi", "Земля против главного врага", "与最大敌人的领土对比", "Własna ziemia wobec największego wroga"],
+        text: ["Own land against the biggest enemy", "Land gegen den größten Gegner", "Tierra propia frente al mayor enemigo", "Terres face au plus grand ennemi", "Земля против главного врага", "与最大敌人的领土对比", "Ziemia wobec głównego wroga"],
         help: [
             "Its land in percent of the biggest enemy's, as far as its people have seen that.",
             "Ihr Land in Prozent von dem des größten Gegners, soweit ihre Leute es gesehen haben.",

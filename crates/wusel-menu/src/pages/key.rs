@@ -159,7 +159,7 @@ impl Menu {
         }
         match self.at.keyed.key {
             // (the menu of the original has the original's sizes)
-            Some(key) => self.take_key(if self.world.only.is_some() && is_larger(&key) { usual(&key) } else { key }),
+            Some(key) => self.take_key(if self.is_as_it_was() && is_larger(&key) { usual(&key) } else { key }),
             None => {
                 let (games, here) = (self.key_games(), self.at.generator.recipe.game);
                 // (the page of Settlers IV has more to offer)
@@ -216,10 +216,16 @@ impl Menu {
         self.take_key(key);
     }
 
+    /// The menu of an original game where everything is as that game had it: with its values, sizes and
+    /// teams. (A game chosen in our menu alone makes it none: it only says what is shown.)
+    pub fn is_as_it_was(&self) -> bool {
+        self.world.only.is_some() && !self.tidy()
+    }
+
     /// What our own menu begins with; that of the original has the original's values.
     fn first_key(&self) -> Option<MapKey> {
         let modest = Key { size: 512, players: 4, ..SIDES };
-        self.world.only.is_none().then(|| if self.world.generator.modest { modest } else { SIDES }.into())
+        (!self.is_as_it_was()).then(|| if self.world.generator.modest { modest } else { SIDES }.into())
     }
 
     pub(crate) fn take_key(&mut self, key: MapKey) {
@@ -276,7 +282,7 @@ impl Menu {
                 entries.push(e);
             }
             let (at, mut all) = place(&key, list);
-            if game == GameId::S4 && *list == "size" && self.world.only.is_some() && at < USUAL_SIZES {
+            if game == GameId::S4 && *list == "size" && self.is_as_it_was() && at < USUAL_SIZES {
                 all = USUAL_SIZES;
             }
             let name = |n: usize| {

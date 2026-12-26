@@ -139,10 +139,8 @@ fn nothing_is_cut_with_a_hundred_players() {
 /// below the tabs and there is little room for the curves.
 #[test]
 fn the_numbers_of_a_moment_are_whole() {
-    everywhere(&["crowd"], &["de"], |d, kind| {
-        if kind != "result" {
-            return Vec::new();
-        }
+    let look = |d: &mut Desk| {
+        d.show("result");
         for (name, what) in [("table", What::Choose(1)), ("moment", What::Point { at: (0.1, 0.5), grip: Grip::Over })] {
             let page = d.ui.page();
             d.menu.event(&mut d.ui, &Event { seat: 0, page, id: id(name), index: 0, what });
@@ -152,8 +150,26 @@ fn the_numbers_of_a_moment_are_whole() {
         let Some(chart) = d.ui.rect(id("moment")) else { return vec!["no curves".into()] };
         let cut = d.ui.texts().iter().filter(|t| t.at.overlaps(&chart, 2.0) && !chart.holds(&t.at, 2.0));
         out.extend(cut.map(|t| format!("sticks out of the curves: {:?}", t.text)));
+        if !d.ui.texts().iter().any(|t| t.text.starts_with(|c: char| c.is_ascii_digit()) && t.text.contains(':') && t.at.overlaps(&chart, 2.0)) {
+            out.push("no time".into());
+        }
         out
+    };
+    let wrong: Vec<String> = std::thread::scope(|s| {
+        let one = |(size, screen): (&'static str, Screen)| {
+            s.spawn(move || {
+                let of = |language: &'static str| {
+                    let mut d = Desk::new(false, language, screen, sample::crowd_world());
+                    d.plug_pad(1);
+                    look(&mut d).into_iter().map(move |p| format!("{size} {language}: {p}")).collect::<Vec<_>>()
+                };
+                LANGUAGES.into_iter().flat_map(of).collect::<Vec<_>>()
+            })
+        };
+        let all: Vec<_> = screens().into_iter().map(one).collect();
+        all.into_iter().flat_map(|t| t.join().unwrap()).collect()
     });
+    assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.join("\n"));
 }
 
 /// The first question: all answers, what the chosen one means and the switches are seen at once.

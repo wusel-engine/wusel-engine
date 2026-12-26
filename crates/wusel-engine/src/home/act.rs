@@ -50,7 +50,7 @@ impl Home {
             Out::OpenMap { path, name, .. } => self.read_map(path, name, None, false),
             Out::OpenKey { key, teams } => {
                 // (the menu of the original deals them out as that one did, also on a mirrored map)
-                let teams = if self.menu.world.only.is_some() { key.teams(teams) } else { key.sides(teams) };
+                let teams = if self.menu.is_as_it_was() { key.teams(teams) } else { key.sides(teams) };
                 self.read_map_with(key.path(), key.title(), None, false, teams);
             }
             Out::Start(setup) => self.start(*setup),
@@ -316,7 +316,13 @@ impl Home {
                 self.close_room();
                 (self.opening, self.starting, self.drafting, self.preparing) = (None, None, None, None);
                 self.release = Default::default();
-                self.loaded();
+                if std::mem::take(&mut self.begun) {
+                    // (the page before it was that of the room)
+                    self.menu.world.loading = Loading::default();
+                    self.menu.home(&mut self.ui);
+                } else {
+                    self.loaded();
+                }
             }
             Out::Next => self.next_mission(),
             Out::Again => self.again(),

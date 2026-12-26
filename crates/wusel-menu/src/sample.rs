@@ -936,7 +936,7 @@ pub fn full() -> World {
         starts: vec![start(0, "Romans", &["s4-0"]), start(1, "Many swords", &["s4-1", "s4-4"])],
         start_now: Some(MyStart { id: String::new(), name: String::new(), ..start(2, "", &["s4-2"]) }),
         extra: Some(("My games".into(), "Back to the library of your games.".into())),
-        loading: Loading { title: "Green Valley".into(), tip: "Foresters work for free. Build two for each woodcutter.".into(), picture: Some(Picture::Map("/maps/s4/0.map".into())), part: Some(0.6), can_stop: true },
+        loading: Loading { title: "Green Valley".into(), tip: "Foresters work for free. Build two for each woodcutter.".into(), picture: Some(Picture::Map("/maps/s4/0.map".into())), part: Some(0.6), can_stop: true, begins: false },
         result: Some(Outcome {
             won: Some(true),
             title: "The Dark Tribe: Winter".into(),
@@ -1402,7 +1402,7 @@ impl Client {
                 let side = u32::from(key.size());
                 let game = crate::pages::key::game_of(key);
                 let mut s = setup(&MapEntry { game, name: Words::Game(key.title()), players: key.players(), width: side, height: side, coop: false, ..map(0) });
-                let teams = if menu.world.only.is_some() { key.teams(*teams) } else { key.sides(*teams) };
+                let teams = if menu.is_as_it_was() { key.teams(*teams) } else { key.sides(*teams) };
                 s.places.iter_mut().zip(teams).for_each(|(p, t)| p.team = t);
                 menu.map_opened(ui, Ok(s));
             }
