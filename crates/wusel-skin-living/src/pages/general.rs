@@ -55,7 +55,8 @@ fn sort(page: &Page) -> Sorted<'_> {
             (Body::Items(_), "more") => s.more.push(p),
             (Body::Items(l), "bar") if l.items.iter().any(|i| i.progress.is_some()) => bars.push(p),
             (Body::Items(l), "main") if l.items.len() > 1 && l.items.iter().all(|i| i.rank == Rank::Main) => s.ways.extend(l.items.iter()),
-            (Body::Items(l), _) if !l.items.is_empty() && l.items.iter().all(|i| i.rank != Rank::Normal) => {
+            // (what can be done is no list, whatever its buttons weigh)
+            (Body::Items(l), slot) if !l.items.is_empty() && (slot == "act" || l.items.iter().all(|i| i.rank != Rank::Normal)) => {
                 s.act.extend(l.items.iter().map(|i| (p.slot, i)));
             }
             _ => s.centre.push(p),
