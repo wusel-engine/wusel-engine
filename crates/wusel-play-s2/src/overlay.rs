@@ -19,6 +19,7 @@ use wusel_input::icon::{self, Theme};
 use wusel_input::input::Input;
 use wusel_input::key::Labels;
 use wusel_input::kind::PadKind;
+use wusel_players::fingers::Key;
 use wusel_s2::buildings::What;
 use wusel_s2::data::BuildingType;
 use wusel_s2::geometry::Pt;
@@ -177,12 +178,14 @@ pub fn texts(place: &Place, a: Around, banner: Option<&str>, sign: Option<&(Stri
     if a.shared.mode.paused && place.ui.options.busy_pause && banner.is_none() {
         y = strip(p, Word::Paused.get(language), y, width, Font::Large, WHITE) + 2;
     }
+    // (the button for fingers in this corner stays free)
+    let right = place.ui.fingers.iter().filter(|b| b.key == Key::Chat).map(|b| b.at[0]).min().unwrap_or(width);
     if a.shared.cheats_of(place.seat.player).on {
         // the exclamation mark of the original
-        p.pic(Pic::io(75), width - 56, 32);
+        p.pic(Pic::io(75), right - 56, 32);
     }
     if !place.no_numbers && !a.shared.client.numbers.is_empty() {
-        p.text(Font::Small, &a.shared.client.numbers.join("  "), width - 6, 4, Align::Right, ink(WHITE));
+        p.text(Font::Small, &a.shared.client.numbers.join("  "), right - 6, 4, Align::Right, ink(WHITE));
     }
     let high = p.look.height(Font::Medium) + 3;
     for line in &place.lines {

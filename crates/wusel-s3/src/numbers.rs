@@ -601,8 +601,8 @@ impl Numbers {
             shares: usual_shares(),
             weapon_shares: Good::ALL_WEAPONS.map(usual_weapon_share),
             weapon_stock: 0,
-            stored: Good::droppable().iter().map(|&g| u8::from(g == Good::Gold)).collect(),
-            kept_bearers: 10,
+            stored: Good::droppable().iter().map(|&g| u8::from(is_kept(g))).collect(),
+            kept_bearers: 20,
             temple_mana: 8,
             priests: 100,
             mage_range: 24,
@@ -839,6 +839,11 @@ fn usual_person(kind: MovableKind) -> Person {
         heal: if kind.is_medic() { [2, 3, 3][level] } else { 0 },
         armour: if kind.arm() == Some(Arm::Pikeman) && !kind.is_special_fighter() { 50 } else { 0 },
     }
+}
+
+/// What stores take at first: gold, tools and weapons.
+fn is_kept(good: Good) -> bool {
+    good == Good::Gold || Good::TOOLS.contains(&good) || Good::ALL_WEAPONS.contains(&good)
 }
 
 /// In a cost: nothing. Other goods with 0 pieces can be asked for.

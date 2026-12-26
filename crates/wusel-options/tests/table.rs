@@ -161,6 +161,7 @@ fn shared_or_personal() {
         "map_search",
         "destination_list",
         "save_name",
+        "save_page",
         "vehicle_details",
         "keys",
         "wasd_scroll",
@@ -168,6 +169,7 @@ fn shared_or_personal() {
         // only for whoever plays alone; it is told to nobody as a match won
         "turn_back",
         "after_match",
+        "leave_asks",
         "cheats_ask",
         "split_screen",
         "frame_log",
@@ -251,6 +253,7 @@ fn shared_or_personal() {
         "explain_refusals",
         "edge_scroll",
         "drag_land",
+        "editor_mouse",
         "drag_hides_pointer",
         "map_middle",
         "side_columns",

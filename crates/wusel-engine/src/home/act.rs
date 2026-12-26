@@ -271,12 +271,15 @@ impl Home {
             },
             Out::Installing(step) => self.setup_step(step),
             Out::Own(step) => self.own_step(step),
+            Out::Edition(step) => self.edition_step(step),
             Out::NewsSeen => {
                 settings::set_last_seen_version(online::VERSION);
                 self.menu.world.news.iter_mut().for_each(|n| n.new = false);
             }
             Out::Welcomed => {
+                crate::desktop::settle();
                 settings::set_first_launch_done();
+                updater::start();
                 self.menu.world.first = false;
                 settings::set_last_seen_version(online::VERSION);
             }
@@ -292,6 +295,8 @@ impl Home {
             Out::GiveUp(player) => self.acts.push(Act::GiveUp(player)),
             Out::Ended { leave } => self.acts.push(Act::Ended { leave }),
             Out::Cheats(yes) => self.acts.push(Act::Cheats(yes)),
+            Out::SaveMatch(name) => self.acts.push(Act::SaveMatch(name)),
+            Out::Away(away) => self.acts.push(Act::Away(away)),
             Out::Trick { player, trick } => self.acts.push(Act::Trick { player, trick }),
             Out::AskReport => self.acts.push(Act::Report),
             Out::SendReport(w) => self.send_report(*w),
@@ -348,8 +353,8 @@ impl Home {
             if let Some(m) = &mission {
                 let level = match m.difficulty {
                     None | Some(Difficulty::Easy) => 0,
-                    // (only Widelands has three)
-                    Some(Difficulty::Hard) if m.campaign.starts_with("wl:") => 2,
+                    // (three levels)
+                    Some(Difficulty::Hard) if ["wl:", "s4:"].iter().any(|g| m.campaign.starts_with(g)) => 2,
                     Some(_) => 1,
                 };
                 files::keep(crate::table::kept());
@@ -675,6 +680,7 @@ impl Home {
         }
         match key {
             "language" => self.speak(),
+            "join_copies" => self.games_changed(),
             "fullscreen" => self.acts.push(Act::Display),
             "fx_volume" | "music_volume" | "work_volume" | "own_music" => {
                 if let Some(n) = &mut self.noise {

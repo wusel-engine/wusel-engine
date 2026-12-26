@@ -193,9 +193,9 @@ impl Sight<'_> {
 pub fn bounds(grid: &Grid, m: &Measure) -> [f32; 4] {
     let (w, h) = (grid.w as f32, grid.h as f32);
     match grid.rows {
-        // a map with slanted rows is a leaning field
-        Rows::Slanted => [-h / 2.0 * m.across, 0.0, w * m.across, h * m.down],
-        Rows::Shifted => [0.0, 0.0, w * m.across, h * m.down],
+        // a map with slanted rows is a leaning field, unless it goes on at its sides
+        Rows::Slanted if !grid.wraps => [-h / 2.0 * m.across, 0.0, w * m.across, h * m.down],
+        _ => [0.0, 0.0, w * m.across, h * m.down],
     }
 }
 

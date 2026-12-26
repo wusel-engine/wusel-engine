@@ -152,6 +152,8 @@ pub struct World {
     pub installing: Option<Installing>,
     /// Copies of the games in a folder of ours; `None`: this is not the place for it.
     pub own_copies: Option<OwnCopies>,
+    /// Everything in one folder, to take along. `None`: not here, as on a phone.
+    pub edition: Option<Edition>,
     /// A button of the platform on the start page: name and help.
     pub extra: Option<(String, String)>,
 
@@ -163,6 +165,8 @@ pub struct World {
     pub ended: Option<Ended>,
     /// Only a question lies over the match, so nothing stands on the first page.
     pub bare: bool,
+    /// The match below, for the page with its savegames.
+    pub saving: Option<Saving>,
     /// Everybody in the match below, where people may cheat; empty: they may not.
     pub players: Vec<Somebody>,
     /// What goes with a report to the makers of the program ([`Out::AskReport`](crate::Out::AskReport)).
@@ -454,6 +458,45 @@ impl OwnCopy {
     }
 }
 
+/// The program, the games and all that is the player's, in one folder or file.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Edition {
+    /// Where it goes. Empty: nobody has said it yet.
+    pub folder: String,
+    /// How much still fits there; `None`: the system does not tell.
+    pub free: Option<u64>,
+    pub rows: Vec<EditionPart>,
+    /// We are still looking how large they are.
+    pub looking: bool,
+    /// It is being made: how much of it is done (0 to 1).
+    pub part: Option<f32>,
+    /// Why it did not work, ready to read.
+    pub failed: Option<String>,
+    /// It is complete, and here.
+    pub done: Option<PathBuf>,
+    /// This program runs from such a folder. On this computer it would all go here.
+    pub back: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EditionPart {
+    /// A game, `hd` as in [`OwnCopy`], or `program`, `fetched`, `settings`, `saves`.
+    pub tag: String,
+    pub bytes: u64,
+    pub on: bool,
+}
+
+impl Edition {
+    /// Of what is wanted.
+    pub fn bytes(&self) -> u64 {
+        self.rows.iter().filter(|r| r.on).map(|r| r.bytes).sum()
+    }
+
+    pub fn is_full(&self) -> bool {
+        self.free.is_some_and(|f| f < self.bytes())
+    }
+}
+
 /// One copy of a game: many people have several.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct GameCopy {
@@ -471,6 +514,16 @@ pub struct GameCopy {
     pub ours: Option<String>,
     /// What it lacks, if it cannot be played.
     pub lacks: Option<String>,
+    /// Not in use, but this is read from it, as the copy in use lacks it.
+    pub lends: Lends,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Lends {
+    pub music: bool,
+    pub films: bool,
+    pub texts: bool,
+    pub maps: usize,
 }
 
 /// The parts of the page `sources` beside the games.
@@ -619,6 +672,39 @@ pub struct Save {
     pub picture: Option<Picture>,
     /// Somebody cheated in the match.
     pub cheated: bool,
+    /// So many play in it; 0: nobody knows.
+    pub players: u8,
+    /// Of a match that was left without saving it: it stands before all others.
+    pub unsaved: bool,
+    /// Seconds since 1970, to compare them.
+    pub written: u64,
+}
+
+/// What somebody says who was about to leave the match below the pages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Away {
+    /// They play on.
+    Stay,
+    Leave,
+    /// Save it, and then leave.
+    Save,
+}
+
+/// The savegames of the match below the pages (page `saving`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Saving {
+    /// The games that are played in it; empty: savegames of all games are shown.
+    pub games: Vec<GameId>,
+    /// It is played in a network: its savegames are those of network games.
+    pub network: bool,
+    /// Another one can take its place.
+    pub can_load: bool,
+    /// As savegames name its map: those of the same one come first.
+    pub map: String,
+    /// The name of a new one, if nobody types another. Empty: it cannot be saved.
+    pub name: String,
+    /// What is lost when another one is loaded; empty: nothing worth a question.
+    pub lost: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1253,6 +1339,8 @@ pub enum Update {
     Loading(f32),
     /// This version starts next time.
     Ready(String),
+    /// There is this version, but nothing can be written to where the program lies.
+    Closed(String),
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

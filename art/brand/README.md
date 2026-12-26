@@ -12,7 +12,7 @@ the original games.
 | `icons.py` | the icon in all sizes and places |
 | `signs.py` | the README's download buttons |
 
-The banner and its relatives (the large ones are not in this branch but in `brand/` of the branch `media`):
+The banner and its relatives (the large ones are in `brand/` of the repository [`media`](https://github.com/wusel-engine/media)):
 
     blender -b --python brand.py -- site site.png 100 16 size=2560x1280
     blender -b --python brand.py -- place place.png 100 14 size=1920x960

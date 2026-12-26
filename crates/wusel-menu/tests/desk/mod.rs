@@ -150,6 +150,17 @@ impl Desk {
         d
     }
 
+    /// From the beginning, without the start page.
+    pub fn unmade(&mut self) {
+        let mut ui = Ui::new(self.skin.clone(), KEPT.with(|k| k.0.clone()), self.screen);
+        (ui.language, ui.done_word) = (self.ui.language.clone(), "OK".into());
+        for (pic, i) in &self.plain {
+            ui.picture(*pic, i.w as f32, i.h as f32);
+        }
+        self.ui = ui;
+        self.menu.begin_unseen();
+    }
+
     /// Straight to a page; the start page stays below it.
     pub fn show(&mut self, kind: &str) {
         assert!(KINDS.contains(&kind), "{kind}");

@@ -37,7 +37,7 @@ impl Menu {
             let by = if about.author.is_empty() || about.original { String::new() } else { self.tw("by", &[("name", &about.author)]) };
             // whoever cheats is marked in the list already
             let cheats = self.cheat_lines(&c.cheats);
-            let note = Menu::line(&[&by, &if cheats.is_empty() { String::new() } else { self.t("cheats") }]);
+            let note = Menu::line(&[&by, &if c.cheats.iter().any(|x| x.is_cheating()) { self.t("cheats") } else { String::new() }]);
             let help = Menu::line(&[&self.ai_text(about), &cheats.join(", ")]);
             Some(Item { sign: Some(sign), note: note.into(), help: help.into(), rank: Rank::Small, ..Item::new(self.id(&format!("{name}:{id}")), &title) })
         };

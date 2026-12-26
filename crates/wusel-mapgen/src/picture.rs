@@ -19,11 +19,20 @@ pub struct Preview {
 fn colour(plan: &Plan, class: Class) -> i32 {
     let green = match (plan.game(), plan.landscape) {
         (Game::S2, 1) => 0x5A5648,
-        (Game::S2, 2) => 0xB8C4D4,
-        (Game::S2, _) => 0x3F8A1E,
+        (Game::Widelands, 1) => 0x6C6350,
+        (Game::S2 | Game::Widelands, 2) => 0xB8C4D4,
+        (Game::Widelands, 3) => 0x74902A,
+        (Game::S1 | Game::S2 | Game::Widelands, _) => 0x3F8A1E,
         _ => 0x4A8A28,
     };
+    let widelands = plan.game() == Game::Widelands;
     match class {
+        // the mountains of its wasteland are black, and its winter has ice instead of deserts
+        Class::Mountain if widelands && plan.landscape == 1 => 0x3A3C30,
+        Class::Desert if widelands && plan.landscape == 2 => 0x8EC0E4,
+        // brown, both of them
+        Class::Mountain if plan.game() == Game::S1 => 0x8B5B3F,
+        Class::Desert if plan.game() == Game::S1 => 0xAB7F5B,
         Class::Sea => 0x10386C,
         Class::River => 0x3A84BC,
         Class::Beach => 0xD2BE78,
@@ -32,11 +41,16 @@ fn colour(plan: &Plan, class: Class) -> i32 {
         Class::Desert => 0xD8B868,
         Class::Mud => 0x5C4428,
         Class::Swamp => 0x344E32,
-        Class::Mountain if plan.landscape == 1 => 0x8A5A30,
+        Class::Mountain if matches!(plan.landscape, 1 | 3) => 0x8A5A30,
         Class::Mountain => 0x7C746A,
         Class::Snow => 0xF0F0F4,
         Class::Lava => 0xD04010,
     }
+}
+
+/// Where a point of a slanted map without an edge lies in a picture as wide as the map.
+fn leaning(x: usize, y: usize, width: usize) -> usize {
+    (x + y.div_ceil(2) * (width - 1)) % width
 }
 
 fn split(c: i32) -> [i32; 3] {
@@ -46,13 +60,19 @@ fn split(c: i32) -> [i32; 3] {
 pub(crate) fn draw(plan: &Plan, _set: &Values, side: usize, slanted: bool, ores: bool) -> Preview {
     let grid = plan.space.grid;
     let (w, h) = (grid.w as usize, grid.h as usize);
-    let slanted = slanted && !plan.has_triangles();
-    let full = if slanted { w + h / 2 } else { w };
+    let slanted = slanted && plan.game().is_slanted();
+    // (land without an edge fills the picture all the same)
+    let round = slanted && grid.wraps;
+    let full = if slanted && !round { w + h / 2 } else { w };
     let scale = |n: usize| (n * side.max(1) / full.max(h)).clamp(1, n);
     let (width, height) = if full.max(h) <= side { (full, h) } else { (scale(full), scale(h)) };
     let place = |i: usize| {
         let (x, y) = (i % w, i / w);
-        let x = if slanted { x + (h - 1 - y) / 2 } else { x };
+        let x = match slanted {
+            true if round => leaning(x, y, w),
+            true => x + (h - 1 - y) / 2,
+            false => x,
+        };
         (x * width / full, y * height / h)
     };
     let deep = plan.from_land(10);
@@ -135,29 +155,35 @@ const PLAYERS: [i32; 8] = [0xE03020, 0x2060F0, 0x20C040, 0xF0E020, 0xA030D0, 0xF
 impl Preview {
     /// The picture of a map that lies there several times. (Without the
     /// ways between the copies: they are made when everything else is done.)
-    pub(crate) fn several(&self, repeat: Repeat, slanted: bool) -> Preview {
+    /// `round`: the map has no edge.
+    pub(crate) fn several(&self, repeat: Repeat, slanted: bool, round: bool) -> Preview {
         let (w, h) = (self.picture.width, self.picture.height);
         let (across, down) = (usize::from(repeat.across), usize::from(repeat.down));
         let height = h * down;
-        let width = w * across + if slanted { height / 2 } else { 0 };
+        let all = w * across;
+        let width = all + if slanted && !round { height / 2 } else { 0 };
         let turned = |n: usize| repeat.mirrored && n % 2 != 0;
         let side = |at: usize, side: usize| {
             let (n, at) = (at / side, at % side);
             if turned(n) { side - 1 - at } else { at }
         };
-        let lean = |y: usize| if slanted { (height - 1 - y) / 2 } else { 0 };
+        let lean = |x: usize, y: usize| match slanted {
+            true if round => leaning(x, y, all),
+            true => x + (height - 1 - y) / 2,
+            false => x,
+        };
         let mut rgb = vec![0; width * height * 3];
         for (y, row) in rgb.chunks_exact_mut(width * 3).enumerate() {
             let from = &self.picture.rgb[side(y, h) * w * 3..][..w * 3];
             for x in 0..w * across {
-                row[(x + lean(y)) * 3..][..3].copy_from_slice(&from[side(x, w) * 3..][..3]);
+                row[lean(x, y) * 3..][..3].copy_from_slice(&from[side(x, w) * 3..][..3]);
             }
         }
         let place = |n: usize, at: usize, side: usize| n * side + if turned(n) { side - 1 - at } else { at };
         let of = |(x, y): (usize, usize)| {
             self.starts.iter().map(move |s| {
                 let (x, y) = (place(x, s.0, w), place(y, s.1, h));
-                (x + lean(y), y, s.2)
+                (lean(x, y), y, s.2)
             })
         };
         let starts = (0..down).flat_map(|y| (0..across).map(move |x| (x, y))).flat_map(of).collect();

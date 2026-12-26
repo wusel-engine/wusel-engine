@@ -54,7 +54,7 @@ impl Menu {
     }
 
     /// (Not in the line itself: a narrow list leaves out what stands beside a name if it is too long.)
-    fn account_since(&self, since: &str) -> String {
+    pub(super) fn account_since(&self, since: &str) -> String {
         if since.is_empty() { String::new() } else { self.tw("account-since", &[("month", since)]) }
     }
 
@@ -224,6 +224,7 @@ impl Menu {
         if can.ranked {
             more.push(self.small("ranked", "ranked", Some(Sign::Star)));
         }
+        more.extend(self.offer());
         if let (Some(c), true) = (&net.friend_code, friends) {
             more.push(named(self.small("copy-friend", "copy-friend", None), &self.tw("friend-code", &[("code", c)])));
         }

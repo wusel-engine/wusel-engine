@@ -52,14 +52,17 @@ pub fn next(from: Rect, dir: Dir, aim: Option<f32>, strict: bool, of: impl Itera
     best.map(|b| b.1)
 }
 
+/// How far a point is from the edge of this; 0: inside.
+pub fn away(r: Rect, (x, y): (f32, f32)) -> f32 {
+    let dx = (r.x - x).max(x - r.right()).max(0.0);
+    let dy = (r.y - y).max(y - r.bottom()).max(0.0);
+    dx.hypot(dy)
+}
+
 /// The nearest to a place, whatever the direction.
 pub fn nearest(to: Rect, of: impl Iterator<Item = (usize, Rect)>) -> Option<usize> {
     let (x, y) = to.center();
-    let far = |r: &Rect| {
-        let dx = (r.x - x).max(x - r.right()).max(0.0);
-        let dy = (r.y - y).max(y - r.bottom()).max(0.0);
-        dx.hypot(dy) + 0.01 * (r.center().0 - x).hypot(r.center().1 - y)
-    };
+    let far = |r: &Rect| away(*r, (x, y)) + 0.01 * (r.center().0 - x).hypot(r.center().1 - y);
     of.map(|(i, r)| (far(&r), i)).min_by(|a, b| a.0.total_cmp(&b.0)).map(|b| b.1)
 }
 

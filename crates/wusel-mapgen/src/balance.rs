@@ -555,7 +555,7 @@ fn take_objects(plan: &mut Plan, cells: &[u32], kind: ObjectKind, mut n: i64) {
 fn add_objects(plan: &mut Plan, cells: &[u32], kind: ObjectKind, mut n: i64, seed: u64) {
     let (gap, spot, mix) = match kind {
         ObjectKind::Tree => (plan.rules.tree_gap, Spot::Wood, trees(plan.game(), crate::game::Wood::Broad)),
-        _ => (plan.rules.stone_gap, Spot::Stones, stones_of(plan.game())),
+        _ => (plan.rules.stone_gap, Spot::Stones, stones_of(plan.game(), plan.landscape)),
     };
     let spots: Vec<usize> = plan.spots.iter().filter(|s| s.0 == spot).map(|s| s.1).collect();
     let sites = plan.sites.clone();

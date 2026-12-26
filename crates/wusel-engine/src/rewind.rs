@@ -153,10 +153,12 @@ impl Session {
     }
 
     /// The match has taken another way since this was asked last: up to which tick it is what it
-    /// was, and what it is now.
-    pub fn take_turned(&mut self) -> Option<(u32, std::sync::Arc<wusel_net::show::Film>)> {
-        let Session::Local { past: Some(turn), .. } = self else { return None };
+    /// was, and what it is now. `saved`: up to which second it is saved, and what came later than
+    /// that tick is not what is played now.
+    pub fn take_turned(&mut self, saved: &mut u64) -> Option<(u32, std::sync::Arc<wusel_net::show::Film>)> {
+        let Session::Local { game, past: Some(turn), .. } = self else { return None };
         let tick = turn.past.take_turned()?;
+        *saved = (*saved).min(u64::from(tick) * u64::from(game.tick_ms()) / 1000);
         turn.moments = Moments::default();
         Some((tick, turn.past.film().clone()))
     }
@@ -426,7 +428,10 @@ mod tests {
         session.advance(0.0, &mut acc);
         assert!(!session.is_back());
         assert_eq!(session.running().tick(), there);
-        let (tick, film) = session.take_turned().expect("another way");
+        // (it was saved after that, and what is played now was not)
+        let mut saved = session.running().seconds() + 5;
+        let (tick, film) = session.take_turned(&mut saved).expect("another way");
+        assert_eq!(saved, session.running().seconds());
         assert_eq!((tick, film.end), (there, there));
         assert!(rec.turn(tick, &film));
         for _ in 0..200 {

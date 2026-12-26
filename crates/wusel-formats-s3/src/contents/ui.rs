@@ -106,7 +106,7 @@ pub const COUNT_ARROWS: PictureRef = g(231);
 pub const CHAT: Button = button(318, 321);
 /// Filling of the bars that set a share.
 pub const BAR: PictureRef = g(336);
-/// Land on the minimap: not shown, whole areas, borders.
+/// Land on the minimap: only land and sea, whole areas, landscapes.
 pub const MINIMAP_LAND: [PictureRef; 3] = [g(342), g(345), g(348)];
 /// Settlers on the minimap: not shown, all, soldiers.
 pub const MINIMAP_SETTLERS: [PictureRef; 3] = [g(351), g(354), g(357)];

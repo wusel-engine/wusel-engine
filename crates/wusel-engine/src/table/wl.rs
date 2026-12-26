@@ -140,13 +140,16 @@ impl Screen {
                 if out == wl::Out::LoadNow { Out::Load(path) } else { Out::QuickLoad(path) }
             }
             wl::Out::Settings => Out::Settings,
-            wl::Out::Chains { player, house, area, beside } => Out::Chains { player, house, area, beside },
+            wl::Out::Chains { seat, player, house, area, beside } => Out::Chains { seat, player, house, area, beside },
+            wl::Out::Covered { seat, done } => Out::Covered(seat, done),
             wl::Out::Help(asked) => Out::Help(asked),
             wl::Out::SwitchLook => Out::SwitchLook,
             wl::Out::Fullscreen => Out::Fullscreen,
             wl::Out::Screenshot => Out::Screenshot,
             wl::Out::Report { player, area } => Out::Report { player, area },
             wl::Out::Leave => Out::Leave,
+            wl::Out::Saves { load } => Out::Saves { load },
+            wl::Out::AskToLeave => Out::AskToLeave,
             wl::Out::Keep { name, text } => {
                 if let Err(e) = keep(name, text) {
                     log::warn!("for later scenarios: {e:#}");
@@ -206,6 +209,14 @@ impl Table for Screen {
 
     fn set_fingers(&mut self, seat: usize, all: Vec<Button>) {
         self.table.set_fingers(seat, all);
+    }
+
+    fn writes(&self, seat: usize) -> Option<bool> {
+        Some(self.table.writes(seat))
+    }
+
+    fn write(&mut self, seat: usize) {
+        self.table.write(seat);
     }
 
     fn mark(&mut self, seat: usize, marks: Vec<Mark>) {
@@ -392,6 +403,14 @@ impl Table for Screen {
         self.table.pointers()
     }
 
+    fn house(&self, m: &Match, seat: usize) -> Option<(String, [f32; 4])> {
+        self.table.house(m.wl()?, seat)
+    }
+
+    fn lay_over(&mut self, seat: usize, at: Option<[f32; 4]>) {
+        self.table.lay_over(seat, at);
+    }
+
     fn is_typing(&self) -> bool {
         self.table.is_typing()
     }
@@ -478,6 +497,8 @@ fn options() -> wl::Options {
         chains: may_open_chains().then(|| tr!("ui-chains")),
         help: may_ask_for_help().then(|| [tr!("ui-help"), tr!("action-match-wl-help")]),
         report: may_report().then(|| tr!("page-report")),
+        client_saves: crate::home::saving::has_page(),
+        client_asks: crate::home::saving::asks(),
         keys: crate::options::keys(),
         styles: super::s2::styles(),
         guises: guises(),
