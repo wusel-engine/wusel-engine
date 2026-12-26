@@ -728,8 +728,8 @@ fn every_level_trains_its_own_soldiers() {
     assert!(original[0] > 0, "the original's: {original:?}");
 }
 
-/// Computer players of a savegame from before they had a plan of their town, soldiers of their own level
-/// and patience (format 14) go on with all that: an hour later both have more of everything.
+/// Computer players of a savegame from before they had soldiers of their own level and patience
+/// (format 14) go on with that: an hour later both have more of everything.
 #[test]
 fn computer_players_of_old_savegames_go_on() {
     use wusel_game::save_layout::{HISTORY, upgrade};

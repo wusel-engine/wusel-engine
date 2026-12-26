@@ -632,8 +632,6 @@ pub struct EcoAi {
     /// Since when what would bring new stones (boards) cannot be built because there are none
     /// left, 0: not so (`steer.rs`).
     pub(super) starved: u32,
-    /// Dry land for each player, in thousand cells; 0: not measured yet (`plan.rs`).
-    pub(super) room: u16,
 }
 
 /// Fields a tower has to bring to be worth its material, and every which one is counted.
@@ -646,8 +644,6 @@ const SQUARES_PER_TICK: u32 = 4;
 const MINE_REACH: i32 = 10;
 const MINE_NEAR: i32 = 40;
 
-/// Sites for which it wants builders and diggers, two and one and a half for each.
-const MOST_MANNED: usize = 25;
 /// By then a sturdy computer player digs for coal and iron, however few stones it gets.
 const LATE: u32 = 9000;
 
@@ -830,7 +826,6 @@ impl EcoAi {
             no_place: Vec::new(),
             hurried: Vec::new(),
             starved: 0,
-            room: 0,
         };
         ai.add(Entry::People {
             pending: None,
@@ -1173,7 +1168,7 @@ impl EcoAi {
             _ => {}
         }
         if pa.sturdy(g) {
-            v = self.grown(g, pa, tribe, good_, t, v);
+            v = Self::grown(g, pa, good_, t, v);
         }
         match pa.dial(dial::WAR_GOODS) {
             Some(p) if !matches!(good_, good::STONE | good::BOARD) => v * p / 100,
@@ -1609,17 +1604,14 @@ impl EcoAi {
         let d = census.settlers(crate::ids::settler::DIGGER) as i32;
         let bl = census.settlers(crate::ids::settler::BUILDER) as i32;
         // (a grown one with many sites wants more hands for them)
-        let sites = if pa.sturdy(g) && !Self::few_people(g, player, pa) { census.sites().min(MOST_MANNED) as i32 } else { 0 };
-        let skill = pa.skill_if_sturdy(g);
-        let (all_d, all_b) = ((sites * 3 / 2).max(skill.diggers), (sites * 2).max(skill.builders));
+        let more = if pa.together(g) > 1 && !Self::few_people(g, player, pa) { census.sites().saturating_sub(6).min(15) as i32 } else { 0 };
+        let (all_d, all_b) = (10 + more / 2, 15 + more);
         let (td, tb) = if toolsmith_working {
             let orders = g.players[player as usize - 1].tool_orders.clone();
             // (pioneers want shovels, too)
-            let pioneers = (skill.pioneers - census.settlers(crate::specialists::PIONEER) as i32).max(0);
-            // (the original's count those they have twice, and never get more than half of what they want)
-            let have = if pa.sturdy(g) { 1 } else { 2 };
-            let want_sh = ((all_d - have * d).max(0) + pioneers).clamp(0, 99) as u8;
-            let want_ha = (all_b - have * bl).clamp(0, 99) as u8;
+            let pioneers = (pa.skill_if_sturdy(g).pioneers - census.settlers(crate::specialists::PIONEER) as i32).max(0);
+            let want_sh = (all_d - 2 * d + pioneers).clamp(0, 99) as u8;
+            let want_ha = (all_b - 2 * bl).clamp(0, 99) as u8;
             if orders[good::SHOVEL as usize] < want_sh && (!mine_waits || d < FEW_HANDS) {
                 g.ai_cmd(
                     player,
@@ -1644,8 +1636,6 @@ impl EcoAi {
         } else {
             (7, 7)
         };
-        // (one that keeps going lets no tools lie about while it lacks people for them)
-        let (td, tb) = if pa.sturdy(g) { (all_d, all_b) } else { (td, tb) };
         // (also those somebody is on the way to: he is no builder yet, either)
         let lying = |g: &Game, good: u8| -> i32 {
             let pile = |e: &crate::entity::Entity| match &e.kind {
@@ -1755,9 +1745,7 @@ impl EcoAi {
                 self.tear_down(g, player, pa);
             }
             if skill.pioneers > 0 {
-                // (the first shovels are the diggers')
-                let most = if (pa.census.settlers(crate::ids::settler::DIGGER) as i32) < skill.diggers { 0 } else { skill.pioneers };
-                self.pioneers(g, player, pa, most as u32);
+                self.pioneers(g, player, pa, skill.pioneers as u32);
             }
             if skill.geologists > 0 {
                 self.geologists(g, player, pa, skill.geologists as u32);

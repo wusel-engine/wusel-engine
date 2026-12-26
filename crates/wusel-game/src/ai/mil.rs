@@ -1035,17 +1035,6 @@ impl MilAi {
         let _ = player;
     }
 
-    /// Bowmen for a hundred swordsmen: more than usual when its enemies have more, above all as long
-    /// as an agreed peace gives everybody time for it.
-    fn bows(g: &Game, player: u8, pa: &PlayerAi) -> i64 {
-        let usual = i64::from(pa.skill_if_sturdy(g).bows.max(1));
-        if !pa.has_ways_of_its_own(g) {
-            return usual;
-        }
-        let theirs = (1..).zip(&g.ai.eval).filter(|e| g.enemies(player, e.0)).fold((0, 0), |n, (_, e)| (n.0 + i64::from(e.swordsmen), n.1 + i64::from(e.bowmen)));
-        usual.max(bows_against(theirs, g.tick < g.peace_ends()))
-    }
-
     /// Weapon orders to the economy.
     fn weapon_orders(&mut self, g: &mut Desk, player: u8, pa: &PlayerAi) {
         let ev =
@@ -1056,7 +1045,7 @@ impl MilAi {
         let sw = ev.swordsmen as i64;
         let bw = ev.bowmen as i64;
         // (so many bowmen for a hundred swordsmen)
-        let d = sw - bw * 100 / Self::bows(g, player, pa);
+        let d = sw - bw * 100 / i64::from(pa.skill_if_sturdy(g).bows.max(1));
         let (mut swords, mut bows) = match d {
             0..=6 => (12, 12),
             7..=12 => (4, 12),
@@ -1091,7 +1080,7 @@ impl MilAi {
         let armor = ((no_leader - leaders_pool) / 2).clamp(0, 2).min(pa.skill_if_sturdy(g).leaders.into());
         // soldier limit
         let fighters = sw + bw + ev.specialists as i64 + ev.leaders as i64;
-        let abs = i64::from(pa.enough_soldiers(g, pa.eco.as_ref().map_or(0, |e| e.room)));
+        let abs = pa.var(var::SOLDIER_LIMIT_ABSOLUTE) as i64;
         let rel = pa.var(var::SOLDIER_LIMIT_RELATIVE) as i64;
         let moderate =
             d.abs() <= 30 || (d.abs() <= 45 && fighters > 120) || (d.abs() <= 60 && fighters > 240);
@@ -1237,9 +1226,7 @@ impl MilAi {
         };
         let weapons: u32 = [good::SWORD, good::BOW].map(|k| pa.census.stock(k) + in_barracks(k)).into_iter().sum();
         let smelts = pa.census.built(super::eco::b::SMELTGOLD) > 0;
-        let army = |p: u8| g.ai.eval.get(usize::from(p) - 1).map_or(0, |e| i64::from(e.fighters));
-        let theirs = (1..=g.players.len() as u8).filter(|p| g.enemies(player, *p)).map(army).max().unwrap_or(0);
-        let in_danger = self.goals.values().any(|x| x.enemy > x.own) || army(player) * 100 < theirs * i64::from(skill.watch);
+        let in_danger = self.goals.values().any(|x| x.enemy > x.own);
         let gold = pa.census.stock(good::GOLDBAR) + in_barracks(good::GOLDBAR);
         let draw = g.rng.modulo(100);
         let [first, second, _] = skill.mix;
@@ -1490,9 +1477,9 @@ impl MilAi {
                     .get(o.owner as usize - 1)
                     .map_or(0, |e| e.fighters)
             };
-            // (how well they fight counts as much as how many there are: its own abroad, the others at home)
-            let (mine, theirs) = if pa.sturdy(g) && !pa.blind() { (g.offence(player), g.defence(o.owner)) } else { (256, 256) };
-            if (100 * i64::from(ev.fighters) * i64::from(mine) / i64::from(threshold) / 256) as i32 <= (i64::from(ef) * i64::from(theirs) / 256) as i32 {
+            // (one of the three levels counts, too, how well they fight: its own abroad, the others at home)
+            let strength = if pa.has_ways_of_its_own(g) { (g.offence(player), g.defence(o.owner)) } else { (1, 1) };
+            if !dares((ev.fighters, ef), strength, threshold) {
                 excluded.push(o.owner);
                 continue;
             }
@@ -1948,10 +1935,11 @@ impl MilAi {
     }
 }
 
-/// Bowmen for a hundred swordsmen against an army of so many swordsmen and bowmen.
-fn bows_against((swords, bows): (i64, i64), peace: bool) -> i64 {
-    // (a handful of them says nothing)
-    if bows < 10 { 0 } else { (bows * 100 / swords.max(1)).min(if peace { 150 } else { 100 }) }
+/// Whether its fighters are more than so many percent of the enemy's, each of them counted by what he
+/// is worth in a fight.
+fn dares((mine, theirs): (i32, i32), (offence, defence): (i32, i32), percent: i32) -> bool {
+    let mine = 100 * i64::from(mine) * i64::from(offence) / i64::from(percent);
+    mine / i64::from(defence) > i64::from(theirs)
 }
 
 /// Own finished towers (id, uid).
@@ -2034,10 +2022,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn bows_against_bows() {
-        assert_eq!(bows_against((2, 9), false), 0, "a handful of them");
-        assert_eq!(bows_against((40, 20), false), 50, "as many as everybody has");
-        assert_eq!(bows_against((20, 60), false), 100);
-        assert_eq!(bows_against((0, 60), true), 150);
+    fn strength_counts_before_an_attack() {
+        // (as the original: more than 175 percent, rounded down)
+        for mine in 0..200 {
+            for theirs in 0..100 {
+                assert_eq!(dares((mine, theirs), (1, 1), 175), 100 * mine / 175 > theirs);
+                assert_eq!(dares((mine, theirs), (256, 256), 175), 100 * mine / 175 > theirs, "nobody has anything for it");
+            }
+        }
+        assert!(!dares((60, 40), (256, 256), 175));
+        assert!(dares((60, 40), (384, 256), 175), "half as strong again abroad");
+        assert!(!dares((80, 40), (256, 384), 175), "or they at home");
+        assert!(dares((80, 40), (384, 384), 175), "both");
     }
 }

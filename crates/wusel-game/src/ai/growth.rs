@@ -5,22 +5,57 @@
 
 use super::desk::Desk;
 use super::eco::{EcoAi, Entry, HOMES, MUCH_WOOD, b, prod};
-use super::plan::{Town, town};
-use super::steer::{SCARCE, begins};
+use super::steer::{SCARCE, begins, dial};
 use super::{PlayerAi, info};
 use crate::game::{Command, Game};
 use crate::ids::{building, good};
-use crate::military::bt;
 
-/// It grows by so many percent of what it wants ([`super::plan`]), one step after the other.
-const STEP: i64 = 10;
+/// A big economy, in the order in which a tenth of it is built after the other.
+const BIG: [(u16, usize); 20] = [
+    (b::WOODCUTTER, 14),
+    (b::FORESTER, 14),
+    (b::SAWMILL, 7),
+    (b::RES_BIG, 8),
+    (b::STONEMINE, 4),
+    (b::GRAINFARM, 12),
+    (b::WATERWORKS, 8),
+    (b::MILL, 5),
+    (b::BAKERY, 9),
+    (b::FISHER, 5),
+    (b::RANCH, 5),
+    (b::SLAUGHTER, 4),
+    (b::COALMINE, 15),
+    (b::IRONMINE, 5),
+    (b::SMELTIRON, 10),
+    (b::TOOLSMITH, 2),
+    (b::WEAPONSMITH, 10),
+    (b::BARRACKS, 3),
+    (b::GOLDMINE, 20),
+    (b::SMELTGOLD, 20),
+];
+/// It grows in so many steps.
+const STEPS: usize = 10;
 /// Boards and stones that have to be left for every building that is planned or begun, besides
 /// what is little ([`SCARCE`]).
 const FOR_EACH: u32 = 4;
 /// So many boards and as many stones without a purpose are a heap.
 const HEAP: i32 = 16;
 
+/// So many buildings of a kind make a step of an economy of `size` percent.
+fn share(all: usize, size: usize, step: usize) -> usize {
+    (all * size * step).div_ceil(100 * STEPS)
+}
+
 impl PlayerAi {
+    /// How big its economy shall become, in percent of [`BIG`]. 0: it has what was asked for, and
+    /// that is all.
+    pub(super) fn grows_to(&self, g: &Game) -> usize {
+        if !self.sturdy(g) {
+            return 0;
+        }
+        (self.skill().economy * self.dial(dial::GROWTH).unwrap_or(100) / 100).max(0) as usize
+    }
+
     /// So many buildings of a kind it begins at the same time once it has grown.
     pub(super) fn together(&self, g: &Game) -> usize {
         if self.sturdy(g) { self.skill().together.max(1) as usize } else { 1 }
@@ -28,22 +63,10 @@ impl PlayerAi {
 }
 
 impl EcoAi {
-    /// The town it wants to have, step by step.
-    fn steps(&self, g: &Game, pa: &PlayerAi, tribe: u8) -> impl Iterator<Item = Town> {
-        let place = self.place(g, pa);
-        (1..=pa.grows_to(g) / STEP).map(move |n| town(pa, tribe, place, n * STEP))
-    }
-
-    /// Its army is complete: the town is big enough.
-    fn is_content(&self, g: &Game, player: u8, pa: &PlayerAi) -> bool {
-        let army = g.ai.eval.get(usize::from(player) - 1).map_or(0, |e| e.swordsmen + e.bowmen + e.specialists + e.leaders);
-        let enough = pa.enough_soldiers(g, self.room);
-        enough > 0 && army >= enough
-    }
-
     /// The next building of an economy that goes on growing, if there is something left for it.
     pub(super) fn next_to_grow(&self, g: &mut Desk, player: u8, pa: &PlayerAi) -> Option<u16> {
-        if begins(pa) || self.alert != 0 {
+        let size = pa.grows_to(g);
+        if size == 0 || begins(pa) || self.alert != 0 {
             return None;
         }
         let (tribe, at_once) = (g.tribe_of(player), pa.together(g));
@@ -58,24 +81,15 @@ impl EcoAi {
                 return None;
             }
         }
-        if let Some(ornament) = self.next_ornament(g, player, pa) {
-            return Some(ornament);
-        }
-        if self.is_content(g, player, pa) {
-            return None;
-        }
-        let brewing = super::eco::chain(super::eco::drink(tribe).0, tribe);
         let fits = |t: u16| {
             let wood = matches!(t, b::WOODCUTTER | b::FORESTER) && at_once > 1 && pa.census.stock(good::LOG) >= MUCH_WOOD;
-            // (what it brews is for the temples, and those want gold first)
-            let early = t != b::GRAINFARM && brewing.contains(&t) && !Self::prerequisite(g, pa, b::SMALLTEMPLE);
-            !wood && !early && info(g, tribe, t).is_some() && !self.no_place.iter().any(|x| x.0 == t) && Self::prerequisite(g, pa, t) && Self::work_for(pa, t, at_once) > 0 && !Self::lacks_food(pa, t)
+            !wood && info(g, tribe, t).is_some() && !self.no_place.iter().any(|x| x.0 == t) && Self::prerequisite(g, pa, t) && Self::work_for(pa, t, at_once) > 0 && !Self::lacks_food(pa, t)
         };
-        let there: Vec<(u16, usize)> = town(pa, tribe, self.place(g, pa), 100).into_iter().filter(|k| fits(k.0)).map(|k| (k.0, self.count_all(pa, k.0))).collect();
+        let kinds: Vec<(u16, usize)> = BIG.into_iter().filter(|k| fits(k.0)).collect();
         let mut tools = Vec::new();
-        let next = self.steps(g, pa, tribe).flatten().find(|&(t, n)| {
+        let next = (1..=STEPS).flat_map(|step| kinds.iter().map(move |&(t, n)| (t, share(n, size, step)))).find(|&(t, n)| {
             // (one that costs more than there is does not hold the smaller ones up)
-            if there.iter().find(|k| k.0 == t).is_none_or(|k| k.1 >= n) || at_once > 1 && self.enough_for(g, player, pa, t) == 0 {
+            if self.count_all(pa, t) >= n || at_once > 1 && self.enough_for(g, player, pa, t) == 0 {
                 return false;
             }
             // (without its tool it would only stand in the way of the others)
@@ -98,28 +112,11 @@ impl EcoAi {
         next.map(|n| n.0)
     }
 
-    /// The next ornament: its share of the gold that was made is not used up. The more of them the
-    /// better its soldiers fight abroad, and every set of all kinds counts once more, so it is the
-    /// kind it has the fewest of.
-    fn next_ornament(&self, g: &Game, player: u8, pa: &PlayerAi) -> Option<u16> {
-        let share = pa.gold_for_ornaments(self.room);
-        if !pa.has_ways_of_its_own(g) || share == 0 || Self::working(pa, b::SMELTGOLD) == 0 {
-            return None;
-        }
-        let tribe = g.tribe_of(player);
-        let all = bt::EYECATCHER_FIRST..=bt::EYECATCHER_LAST;
-        let kinds: Vec<(usize, u16, i64)> = all.filter_map(|t| info(g, tribe, t).map(|i| (self.count_all(pa, t), t, i64::from(i.gold)))).collect();
-        let spent: i64 = kinds.iter().map(|(n, _, gold)| *n as i64 * gold).sum();
-        let made = i64::from(g.players.get(usize::from(player) - 1)?.produced[usize::from(good::GOLDBAR)]);
-        let next = kinds.into_iter().filter(|k| !self.no_place.iter().any(|x| x.0 == k.1)).min()?;
-        (spent + next.2 <= made * share / 100).then_some(next.1)
-    }
-
     /// Logs lie about in heaps while there is no place for something else: a forester in the middle
     /// of the town who is not needed goes, and the woodcutters make room.
     pub(super) fn clear_wood(&self, g: &mut Desk, player: u8, pa: &PlayerAi) {
         let c = &pa.census;
-        let needed = c.built(b::SAWMILL) + 1;
+        let needed = 2 * c.built(b::SAWMILL) + 1;
         if pa.together(g) < 2 || self.no_place.is_empty() || self.alert != 0 || c.stock(good::LOG) < MUCH_WOOD || c.stock(good::BOARD) < 2 * SCARCE || c.built(b::FORESTER) <= needed {
             return;
         }
@@ -176,9 +173,12 @@ impl EcoAi {
             (pa.skill().homes.max(0) as usize).saturating_sub(self.homes_underway(pa))
         } else {
             let told = pa.steer.iter().flat_map(|s| &s.wants).filter(|w| w.0 == btype).map(|w| usize::from(w.1)).max().unwrap_or(0);
-            // (what the next step but one wants)
-            let steps = self.steps(g, pa, g.tribe_of(player)).filter_map(|town| town.iter().find(|k| k.0 == btype).map(|k| k.1));
-            let grown = steps.skip_while(|n| *n <= there).take(2).last().unwrap_or(0);
+            let size = pa.grows_to(g);
+            let grown = BIG.iter().find(|k| k.0 == btype).map_or(0, |k| {
+                // (what the next step but one wants)
+                let step = (1..=STEPS).find(|s| share(k.1, size, *s) > there).unwrap_or(STEPS);
+                share(k.1, size, (step + 1).min(STEPS))
+            });
             told.max(grown).saturating_sub(there)
         };
         let limits = [
@@ -216,5 +216,23 @@ impl EcoAi {
             _ => return vec![btype],
         };
         of.to_vec()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every step wants a little more of something, never less of anything, and the last one all.
+    #[test]
+    fn it_grows_in_steps() {
+        for size in [1, 30, 60, 100, 160] {
+            let all = |step| -> Vec<usize> { BIG.iter().map(|k| share(k.1, size, step)).collect() };
+            assert!(all(1).iter().all(|n| *n > 0), "one of each at first");
+            for step in 2..=STEPS {
+                assert!(all(step).iter().zip(all(step - 1)).all(|(now, before)| *now >= before));
+            }
+            assert!(BIG.iter().zip(all(STEPS)).all(|(k, n)| n == (k.1 * size).div_ceil(100)));
+        }
     }
 }

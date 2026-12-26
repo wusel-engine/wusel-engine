@@ -6,7 +6,7 @@
 use super::PlayerAi;
 use super::desk::Desk;
 use super::eco::{EXPAND_CODES, EcoAi, b, prod, sq_amount};
-use super::steer::{SCARCE, begins};
+use super::steer::{SCARCE, begins, dial};
 use crate::entity::{Entity, Id, Kind};
 use crate::folk;
 use crate::game::{Command, Game};
@@ -24,15 +24,15 @@ pub(super) const MOUNTAIN_STONES: i32 = 80;
 pub(super) const ROCKS: i32 = 96;
 /// With less of something in its ground than this it goes for more.
 pub(super) const LITTLE: u32 = 40;
-/// Meat in the count of what the buildings can make that a mine wants for itself.
+/// Bread (meat) in the count of what the buildings can make that a mine wants for itself.
+const BREAD_EACH: i32 = 14;
 const MEAT_EACH: i32 = 20;
 /// So much of a food is more than those need who like it best.
 const SPARE_FOOD: u32 = 10;
-/// The share of the fish for the mines whose people like something else better, when there is plenty.
-const BESIDES: u8 = 20;
 const MOST_FISH: i32 = 160;
-/// So many more weapons it wants to be able to make in time than the original wants.
-const WEAPONS: i32 = 200;
+/// Boards it shall be able to make at least when it is short of them, whatever its tribe builds
+/// with.
+const BOARDS: i32 = 155;
 /// Ticks after which it wants to make ten more.
 const GROWS: u32 = 2000;
 /// With fewer carriers without work than this it wants another house for them.
@@ -41,10 +41,6 @@ const IDLE: usize = 8;
 /// Carriers that stay carriers, however many weapons there are: with fewer of them nobody
 /// brings the next house its material, and then nobody comes any more.
 const KEEPS: usize = 25;
-/// Nor does it make soldiers of these, in percent of those it needs; but of all that are more than
-/// this.
-const AT_WORK: usize = 60;
-const MOST_KEPT: usize = 250;
 /// With fewer than this the next house comes before (almost) everything else.
 const FEW: u32 = 25;
 /// Digs in a hundred that bring something at a usual place, as long as nobody has dug.
@@ -82,8 +78,7 @@ enum Stones {
 
 /// The shares of fish, meat and bread that the mines of a kind get. People in a mine work five
 /// times as long for the food they like best (iron and sulfur: meat, gold: fish, coal and stone:
-/// bread). They get that, and something else only while there is none of it, or a little of the fish
-/// that the gold mines leave over:
+/// bread). They get that, and something else only while there is none of it:
 ///
 /// - coal: fish, and meat only when there is neither bread nor fish, but plenty of meat;
 /// - iron, sulfur: fish, or bread if there is plenty;
@@ -98,10 +93,8 @@ fn meals(mine: u16, [fish, meat, bread]: [Food; 3], stones: Stones) -> [u8; 3] {
         (true, Stones::Missing) => 20,
         (true, _) => 50,
     };
-    // (what lies about feeds nobody)
-    let besides = |best: Food| instead(!there(best)).max(if plenty(fish) { BESIDES } else { 0 });
     match mine {
-        b::COALMINE => [besides(bread), instead(!there(bread) && !there(fish) && plenty(meat)), 100],
+        b::COALMINE => [instead(!there(bread)), instead(!there(bread) && !there(fish) && plenty(meat)), 100],
         b::GOLDMINE => [100, instead(!there(fish) && plenty(meat)), instead(!there(fish) && !plenty(meat) && plenty(bread))],
         b::STONEMINE => match stones {
             Stones::LieAbout => [0, 0, if plenty(bread) { 50 } else { 0 }],
@@ -109,16 +102,15 @@ fn meals(mine: u16, [fish, meat, bread]: [Food; 3], stones: Stones) -> [u8; 3] {
             Stones::Missing if there(bread) => [0, 0, 100],
             Stones::Missing => [100; 3],
         },
-        _ => [besides(meat), 100, instead(!there(meat) && plenty(bread))],
+        _ => [instead(!there(meat)), 100, instead(!there(meat) && plenty(bread))],
     }
 }
 
 impl Game {
-    /// A sturdy computer player makes no soldiers of its last carriers, nor of those without whom its
-    /// workshops wait for what they need.
+    /// A sturdy computer player makes no soldiers of its last carriers.
     pub(crate) fn ai_spares_a_soldier(&self, player: u8) -> bool {
-        let sturdy = self.ai.players.get(usize::from(player).wrapping_sub(1)).filter(|p| p.level > 0 && p.sturdy(self));
-        sturdy.is_none_or(|pa| self.carriers_left(player, None) > (EcoAi::carriers_needed(self, pa) * AT_WORK / 100).clamp(KEEPS, MOST_KEPT))
+        let sturdy = self.ai_level(player) > 0 && self.ai.players.get(usize::from(player).wrapping_sub(1)).is_some_and(|p| p.sturdy(self));
+        !sturdy || self.carriers_left(player, None) > KEEPS
     }
 }
 
@@ -166,22 +158,16 @@ impl EcoAi {
     /// What it shall be able to make of a good: `v` at first, and more and more as long as the
     /// match goes on, first what it is short of and with enough of that to build with for the
     /// war. The original's always stop at the same number.
-    pub(super) fn grown(&self, g: &Game, pa: &PlayerAi, tribe: u8, good_: u8, t: u32, v: i32) -> i32 {
+    pub(super) fn grown(g: &Game, pa: &PlayerAi, good_: u8, t: u32, v: i32) -> i32 {
         let later = |from: u32, most: i32| ((t.saturating_sub(from) / GROWS).min(100) as i32 * 10).min(most);
         let short = |k: u8| pa.census.stock(k) < SCARCE;
-        let few = |k: u8| pa.census.stock(k) < pa.skill().enough;
         let war = Self::working(pa, b::BARRACKS) > 0 && !short(good::BOARD) && !short(good::STONE);
-        // (never more than its army needs)
-        let at_most = |btype: u16| {
-            let town = super::plan::town(pa, tribe, self.place(g, pa), pa.grows_to(g).max(100));
-            town.iter().find(|k| k.0 == btype).map_or(0, |k| k.1 as i32) * prod(btype).map_or(0, |p| p.cap)
-        };
         match good_ {
-            good::BOARD if few(good::BOARD) => v.max(pa.skill().boards) + later(20_000, 100),
-            good::STONE if few(good::STONE) => v + pa.skill().stones + later(6000, 60),
-            good::SWORD if war => (v + later(10_000, WEAPONS)).min(at_most(b::WEAPONSMITH)),
-            good::GOLDBAR if war => (v.max(pa.skill().first_gold) + later(16_000, pa.skill().gold)).min(at_most(b::SMELTGOLD)),
-            good::GOLDBAR if Self::gold_first(g, pa) && Self::working(pa, b::SMELTIRON) > 0 => v.max(pa.skill().first_gold).min(at_most(b::SMELTGOLD)),
+            good::BOARD if short(good::BOARD) => v.max(BOARDS) + later(20_000, 100),
+            good::STONE if short(good::STONE) => v + later(6000, 60),
+            good::SWORD if war => v + later(10_000, pa.skill().weapons),
+            good::GOLDBAR if war => v.max(pa.skill().first_gold) + later(16_000, pa.skill().gold),
+            good::GOLDBAR if Self::gold_first(g, pa) && Self::working(pa, b::SMELTIRON) > 0 => v.max(pa.skill().first_gold),
             _ if t > 5000 => v.max(Self::food_for_mines(g, pa, good_)),
             _ => v,
         }
@@ -196,15 +182,10 @@ impl EcoAi {
     /// Carriers without work, and those who are about to leave a new house; counted up to `most`.
     /// (Whoever has no bed is on strike and does nothing until there is one.)
     fn idle(g: &Game, player: u8, pa: &PlayerAi, most: usize) -> usize {
-        let coming = Self::coming(g, pa);
+        let homes = pa.census.buildings.iter().filter(|x| matches!(x.btype, 40..=b::RES_BIG));
+        let coming: usize = homes.filter_map(|x| g.entities.building(x.id)).map(|h| usize::from(h.to_release)).sum();
         let idle = |e: &Entity| e.alive && e.owner == player && matches!(&e.kind, Kind::Settler(s) if s.stype == settler::CARRIER && s.is_idle() && !s.strike);
         coming + g.entities.iter().filter(|e| idle(e)).take(most.saturating_sub(coming)).count()
-    }
-
-    /// Those who are about to leave a new house.
-    fn coming(g: &Game, pa: &PlayerAi) -> usize {
-        let homes = pa.census.buildings.iter().filter(|x| matches!(x.btype, 40..=b::RES_BIG));
-        homes.filter_map(|x| g.entities.building(x.id)).map(|h| usize::from(h.to_release)).sum()
     }
 
     /// Goods lie about because nobody has time to carry them.
@@ -212,13 +193,12 @@ impl EcoAi {
         Self::idle(g, player, pa, IDLE) < IDLE
     }
 
-    /// It could do with another house: its workshops need more carriers, or soon nobody will be left
-    /// for the weapons there are. (What a house takes is worth more elsewhere as long as many
-    /// carriers have nothing to do.)
+    /// It could do with another house: soon nobody will be left for the weapons there are. (What a
+    /// house takes is worth more elsewhere as long as many carriers have nothing to do.)
     pub(super) fn wants_people(g: &Game, player: u8, pa: &PlayerAi) -> bool {
         let weapons = (pa.census.stock(good::SWORD) + pa.census.stock(good::BOW)).min(50) as usize;
         let enough = weapons + pa.skill_if_sturdy(g).spare as usize;
-        pa.census.settlers(settler::CARRIER) as usize + Self::coming(g, pa) < Self::carriers_needed(g, pa) || Self::idle(g, player, pa, enough) < enough
+        Self::idle(g, player, pa, enough) < enough
     }
 
     /// It has too few people to carry things, or to make soldiers of.
@@ -379,7 +359,7 @@ impl EcoAi {
         // (with the advantages of the original's they work without any food)
         let must_eat = pa.digs_like_people(g);
         match food {
-            good::BREAD => pa.skill().bread * (has(b::COALMINE) + has(b::STONEMINE)),
+            good::BREAD => BREAD_EACH * (has(b::COALMINE) + has(b::STONEMINE)),
             good::MEAT => MEAT_EACH * has(b::IRONMINE),
             // (there long before any bread)
             good::FISH if must_eat => {
@@ -426,10 +406,7 @@ impl EcoAi {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{
-        Bld,
-        steer::{Steer, dial},
-    };
+    use super::super::{Bld, steer::Steer};
     use super::*;
 
     /// A computer player as fair as people who has these buildings (or sites), and so many of
@@ -474,14 +451,13 @@ mod tests {
         let some = |stock| Food { stock, at_table: false };
         let plenty = some(2 * SPARE_FOOD);
         let table = |mine, there: [Food; 3]| [Stones::LieAbout, Stones::Mined, Stones::Missing].map(|s| meals(mine, there, s));
-        assert_eq!(table(b::COALMINE, [plenty; 3]), [[BESIDES, 0, 100]; 3], "fish that nobody else eats");
-        assert_eq!(table(b::COALMINE, [some(1), plenty, plenty]), [[0, 0, 100]; 3], "the gold mines need it");
+        assert_eq!(table(b::COALMINE, [plenty; 3]), [[0, 0, 100]; 3]);
         assert_eq!(table(b::COALMINE, [some(1), plenty, some(0)])[0], [50, 0, 100], "no meat while there is a fish");
         let eating = Food { stock: 0, at_table: true };
         assert_eq!(table(b::COALMINE, [eating, plenty, some(0)])[0], [50, 0, 100], "nor while they have one");
         assert_eq!(table(b::COALMINE, [some(0), plenty, some(0)])[0], [50, 50, 100]);
         assert_eq!(table(b::COALMINE, [some(0), some(3), some(0)])[0], [50, 0, 100], "the iron mines need it");
-        assert_eq!(table(b::IRONMINE, [plenty; 3]), [[BESIDES, 100, 0]; 3]);
+        assert_eq!(table(b::IRONMINE, [plenty; 3]), [[0, 100, 0]; 3]);
         assert_eq!(table(b::IRONMINE, [plenty, some(0), some(3)])[0], [50, 100, 0]);
         assert_eq!(table(b::GOLDMINE, [plenty; 3]), [[100, 0, 0]; 3]);
         assert_eq!(table(b::GOLDMINE, [some(0), plenty, plenty])[0], [100, 50, 0]);

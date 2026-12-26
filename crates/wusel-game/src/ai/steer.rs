@@ -194,7 +194,7 @@ impl PlayerAi {
 
     /// It is one of the three levels of a free match, not steered by somebody, and not in a mission,
     /// which is made for the original's.
-    pub(crate) fn has_ways_of_its_own(&self, g: &Game) -> bool {
+    pub(super) fn has_ways_of_its_own(&self, g: &Game) -> bool {
         self.steer.is_none() && self.sturdy(g) && !g.script.setup.campaign
     }
 
@@ -366,7 +366,6 @@ impl PlayerAi {
 impl EcoAi {
     /// Ask the planner for the next building that is wanted, one at a time.
     pub(super) fn want_buildings(&mut self, g: &mut Desk, player: u8, pa: &PlayerAi) {
-        self.measure_room(g);
         self.hurry(g, player, pa);
         self.give_back(g, player, pa);
         if let Some((btype, id)) = self.wanted {

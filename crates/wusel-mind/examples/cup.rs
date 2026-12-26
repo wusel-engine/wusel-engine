@@ -233,22 +233,6 @@ fn play(rules: &Arc<Rules>, t: &Terms, sides: [&Side; 2], number: u32) -> End {
                     let near: Vec<u32> = places.iter().filter(|c| g.eco_of(c.offset(flag.0, flag.1)) == g.eco_of(home)).map(|c| around(*c)).collect();
                     format!("{btype}:{}/{}/{}", places.len(), near.len(), near.iter().max().unwrap_or(&0))
                 }).collect();
-                // what those who bring wood and stones find: grown and young trees, rocks (s: does not work)
-                let nature: Vec<String> = c.buildings.iter().filter(|b| b.built && [1, 2, 4].contains(&b.btype)).filter_map(|b| {
-                    let x = g.entities.building(b.id)?;
-                    let radius = g.building_info(g.tribe_of(p), b.btype)?.working_area_radius.clamp(4, 30);
-                    let w = &g.world;
-                    let around = Spiral::get().up_to(radius as usize).iter().map(|e| b.pos.offset(x.work_center.0 + i32::from(e.dx), x.work_center.1 + i32::from(e.dy))).filter(|c| w.inside(*c)).map(|c| w.idx(c));
-                    let (mut grown, mut young, mut rocks) = (0, 0, 0);
-                    around.for_each(|i| match w.deco[i] {
-                        d if wusel_game::nature::is_tree(d) && w.deco_stage[i] < 3 => young += 1,
-                        d if wusel_game::nature::is_tree(d) => grown += 1,
-                        d if wusel_game::nature::stone_size(d).is_some() => rocks += 1,
-                        _ => {}
-                    });
-                    Some(match b.btype { 4 => format!("4:{rocks}"), t => format!("{t}:{grown}+{young}") } + if x.working { "" } else { "s" })
-                }).collect();
-                println!("  {now} min {} {} nature {}", sides[usize::from(p) - 1].0, NAMES[usize::from(g.tribe_of(p))], nature.join(" "));
                 let strike = g.entities.iter().filter(|e| e.alive && e.owner == p && matches!(&e.kind, Kind::Settler(s) if s.strike)).count();
                 // what became of the iron, besides swords and bows
                 let made = |goods: &[u8]| -> u32 { goods.iter().map(|k| u32::from(g.players[usize::from(p) - 1].produced[usize::from(*k)])).sum() };
