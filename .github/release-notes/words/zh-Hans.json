@@ -646,5 +646,6 @@
  "Computer players with a script remember what they noted in “memory” also when a newer version loads the match.": "带脚本的电脑玩家会保留写在“memory”里的内容，即使由更新的版本载入对局。",
  "Map editor: the script of a map for The Settlers III or IV is written beside the exported map, with its named areas, and belongs to it in a match.": "地图编辑器：《工人物语3》或《工人物语4》地图的脚本会连同命名区域一起写在导出的地图旁边，并在对局中生效。",
  "Menus in the look of the original games: on a Steam Deck, a handheld or a television the rules of a match with others no longer stick out of the screen.": "原版游戏外观的菜单：在 Steam Deck、掌机或电视上，多人对局的规则不再超出屏幕。",
- "The Settlers IV: trees and stones above ore can be cut, and the ore stays in the ground (Vanilla: nobody can touch them, as in the original).": "《工人物语4》：矿脉上方的树木和石头可以采伐，矿石会留在地下（Vanilla：与原版相同，谁也动不了它们）。"
+ "The Settlers IV: trees and stones above ore can be cut, and the ore stays in the ground (Vanilla: nobody can touch them, as in the original).": "《工人物语4》：矿脉上方的树木和石头可以采伐，矿石会留在地下（Vanilla：与原版相同，谁也动不了它们）。",
+ "The Settlers IV, UBO: donkeys, carts and trade ships put their goods down beside the market place or port and set out even when it is full, and arrivals no longer stand in the way. Working areas may lie anywhere. In UBO Preview allies may board each other's ferries.": "《工人物语4》UBO：驴子、货车和商船把货物放在市场或港口旁边，即使那里已满也会出发，到达者也不再挡路。工作区域可以设在任何地方。在 UBO Preview 中，盟友可以乘坐彼此的渡船。"
 }

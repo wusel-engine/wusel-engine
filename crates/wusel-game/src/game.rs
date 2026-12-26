@@ -894,9 +894,13 @@ impl Game {
     }
 
     /// Where the middle of a building's working area comes to lie for a click at `at`:
-    /// on the nearest land of an economy, which must be the building's own.
+    /// on the nearest land of an economy, which must be the building's own. (With `work.anywhere`
+    /// just there.)
     pub fn work_center(&self, id: Id, at: Pos) -> Option<Pos> {
         let home = self.entities.building(id).and(self.entities.get(id))?.pos;
+        if self.numbers().work_anywhere != 0 {
+            return self.world.inside(at).then_some(at);
+        }
         let near = crate::grid::Spiral::get().up_to(4).iter().map(|e| at.offset(e.dx as i32, e.dy as i32));
         let c = near.into_iter().find(|&c| self.eco_of(c) != 0)?;
         (home.dist(c) < WORK_AREA_REACH && self.eco_of(c) == self.entity_eco(id)).then_some(c)
@@ -1160,8 +1164,9 @@ impl Game {
             Command::SetTarget { player, good, amount } => self.set_stock_target(player, good, amount),
             Command::SetWorkArea { id, at } => {
                 let pos = self.entities.get(id).map(|e| e.pos);
+                let anywhere = self.numbers().work_anywhere != 0 && self.world.inside(at);
                 if let (Some(pos), Some(b)) = (pos, self.entities.building_mut(id)) {
-                    if pos.dist(at) < WORK_AREA_REACH {
+                    if anywhere || pos.dist(at) < WORK_AREA_REACH {
                         b.work_center = (at.x - pos.x, at.y - pos.y);
                         b.search = [(0, 0); 2];
                     }

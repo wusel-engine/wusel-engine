@@ -522,8 +522,10 @@ fn the_ground_stays_as_it_is() {
 
 #[test]
 fn allies_share_their_ferries() {
-    let aboard = |shared: bool, alliance: u8| -> Option<u8> {
+    let aboard = |shared: bool, number: i32, alliance: u8| -> Option<u8> {
         let mut g = game("Map/Campaign/roman01.map", Agreed { allied_ferries: shared, ..Agreed::default() })?;
+        let changes = wusel_stats::Changes([("ferry.allies".to_owned(), number)].into());
+        g.rules = g.rules.take().map(|r| std::sync::Arc::new(r.with_changes(&changes)));
         g.mil.players[1].alliance = alliance;
         g.ensure_water();
         let start = g.players[0].start;
@@ -543,10 +545,12 @@ fn allies_share_their_ferries() {
         }
         Some(load)
     };
-    let Some(shared) = aboard(true, 1) else { return };
+    let Some(shared) = aboard(true, 0, 1) else { return };
     assert_eq!(shared, 3);
-    assert_eq!(aboard(false, 1), Some(0), "as the original");
-    assert_eq!(aboard(true, 2), Some(0), "not those of an enemy");
+    assert_eq!(aboard(false, 0, 1), Some(0), "as the original");
+    assert_eq!(aboard(true, 0, 2), Some(0), "not those of an enemy");
+    // a balance may have it as well
+    assert_eq!((aboard(false, 1, 1), aboard(false, 1, 2)), (Some(3), Some(0)));
 }
 
 /// The leader's bonus: those who join him later have it only if it was agreed.
