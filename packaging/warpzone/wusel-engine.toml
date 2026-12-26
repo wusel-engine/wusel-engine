@@ -8,7 +8,7 @@ homepage = "https://github.com/wusel-engine/wusel-engine"
 accent = "#b45309"
 motif = "castle"
 # our own drawings (art/brand)
-art = "https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/brand/card.jpg"
+art = "https://raw.githubusercontent.com/wusel-engine/media/main/brand/card.jpg"
 tier = 3
 status = "preview"
 steamgriddb = 5248521
@@ -259,11 +259,11 @@ name = { en = "Standing army", de = "Stehendes Heer", fr = "Armée permanente", 
 description = { en = "Have 100 soldiers at once.", de = "Habe 100 Soldaten gleichzeitig.", fr = "Ayez 100 soldats à la fois.", es = "Ten 100 soldados a la vez.", zh-Hans = "同时拥有100名士兵。", ru = "Имейте 100 солдат одновременно." }
 
 [steam]
-capsule = "https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/brand/capsule.png"
-wide = "https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/brand/wide.png"
-hero = "https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/brand/hero.png"
-logo = "https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/brand/logo.png"
-icon = "https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/brand/icon.png"
+capsule = "https://raw.githubusercontent.com/wusel-engine/media/main/brand/capsule.png"
+wide = "https://raw.githubusercontent.com/wusel-engine/media/main/brand/wide.png"
+hero = "https://raw.githubusercontent.com/wusel-engine/media/main/brand/hero.png"
+logo = "https://raw.githubusercontent.com/wusel-engine/media/main/brand/logo.png"
+icon = "https://raw.githubusercontent.com/wusel-engine/media/main/brand/icon.png"
 
 [features]
 singleplayer = true

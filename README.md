@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://wusel.warpzone.gg"><img src="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/brand/banner.webp" width="100%" alt="Wusel Engine: settlers put up the golden letters of the name in their village"></a>
+  <a href="https://wusel.warpzone.gg"><img src="https://raw.githubusercontent.com/wusel-engine/media/main/brand/banner.webp" width="100%" alt="Wusel Engine: settlers put up the golden letters of the name in their village"></a>
 </p>
 
 <h3 align="center">The Settlers I to IV and Widelands in one open-source engine,<br>on today's computers, phones and handhelds.</h3>
@@ -24,12 +24,12 @@ Engine is written anew and loads the maps, graphics, sounds, videos and texts fr
 ## Download
 
 <p align="center">
-  <a href="https://github.com/wusel-engine/wusel-engine/releases/latest/download/Wusel-Engine-Setup.exe"><img src="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/brand/get-windows.webp" width="264" alt="Download for Windows: the setup, 64-bit"></a>
-  <a href="https://github.com/wusel-engine/wusel-engine/releases/latest/download/Wusel-Engine-Linux.tar.gz"><img src="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/brand/get-linux.webp" width="264" alt="Download for Linux and Steam Deck"></a>
-  <a href="https://github.com/wusel-engine/wusel-engine/releases/latest/download/Wusel-Engine-macOS.zip"><img src="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/brand/get-macos.webp" width="264" alt="Download for macOS, Apple Silicon and Intel"></a>
-  <a href="https://github.com/wusel-engine/wusel-engine/releases/latest/download/Wusel-Engine-Android.apk"><img src="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/brand/get-android.webp" width="264" alt="Download for Android phones and tablets"></a>
-  <a href="https://github.com/wusel-engine/wusel-engine/releases/latest/download/Wusel-Engine-PortMaster.zip"><img src="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/brand/get-portmaster.webp" width="264" alt="Download for handhelds with PortMaster, experimental"></a>
-  <a href="https://warpzone.gg"><img src="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/brand/get-warpzone.webp" width="264" alt="With the launcher of Warpzone, on all systems"></a>
+  <a href="https://github.com/wusel-engine/wusel-engine/releases/latest/download/Wusel-Engine-Setup.exe"><img src="https://raw.githubusercontent.com/wusel-engine/media/main/brand/get-windows.webp" width="264" alt="Download for Windows: the setup, 64-bit"></a>
+  <a href="https://github.com/wusel-engine/wusel-engine/releases/latest/download/Wusel-Engine-Linux.tar.gz"><img src="https://raw.githubusercontent.com/wusel-engine/media/main/brand/get-linux.webp" width="264" alt="Download for Linux and Steam Deck"></a>
+  <a href="https://github.com/wusel-engine/wusel-engine/releases/latest/download/Wusel-Engine-macOS.zip"><img src="https://raw.githubusercontent.com/wusel-engine/media/main/brand/get-macos.webp" width="264" alt="Download for macOS, Apple Silicon and Intel"></a>
+  <a href="https://github.com/wusel-engine/wusel-engine/releases/latest/download/Wusel-Engine-Android.apk"><img src="https://raw.githubusercontent.com/wusel-engine/media/main/brand/get-android.webp" width="264" alt="Download for Android phones and tablets"></a>
+  <a href="https://github.com/wusel-engine/wusel-engine/releases/latest/download/Wusel-Engine-PortMaster.zip"><img src="https://raw.githubusercontent.com/wusel-engine/media/main/brand/get-portmaster.webp" width="264" alt="Download for handhelds with PortMaster, experimental"></a>
+  <a href="https://warpzone.gg"><img src="https://raw.githubusercontent.com/wusel-engine/media/main/brand/get-warpzone.webp" width="264" alt="With the launcher of Warpzone, on all systems"></a>
 </p>
 
 Windows: start the file, press *Install*. It needs no administrator, finds your games by itself
@@ -117,41 +117,41 @@ handhelds, and environment variables that name a folder.
 <table>
 <tr>
 <td width="50%" align="center" valign="top">
-<a href="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/two-games.jpg"><img src="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/two-games.jpg" width="400" alt="One match: Romans of Settlers II on the left, Mayans of Settlers IV on the right"></a><br>
+<a href="https://raw.githubusercontent.com/wusel-engine/media/main/screenshots/two-games.jpg"><img src="https://raw.githubusercontent.com/wusel-engine/media/main/screenshots/two-games.jpg" width="400" alt="One match: Romans of Settlers II on the left, Mayans of Settlers IV on the right"></a><br>
 <b>One match, two games.</b> Romans of II against Mayans of IV, each with its own economy, rules and screen
 </td>
 <td width="50%" align="center" valign="top">
-<a href="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/two-styles.jpg"><img src="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/two-styles.jpg" width="400" alt="A town of Settlers II, half in its own graphics, half in those of Settlers IV"></a><br>
+<a href="https://raw.githubusercontent.com/wusel-engine/media/main/screenshots/two-styles.jpg"><img src="https://raw.githubusercontent.com/wusel-engine/media/main/screenshots/two-styles.jpg" width="400" alt="A town of Settlers II, half in its own graphics, half in those of Settlers IV"></a><br>
 <b>One town, two styles.</b> Settlers II in its own graphics and in those of IV
 </td>
 </tr>
 <tr>
 <td width="50%" align="center" valign="top">
-<a href="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/campaigns.jpg"><img src="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/campaigns.jpg" width="400" alt="The campaigns of all games in one book"></a><br>
+<a href="https://raw.githubusercontent.com/wusel-engine/media/main/screenshots/campaigns.jpg"><img src="https://raw.githubusercontent.com/wusel-engine/media/main/screenshots/campaigns.jpg" width="400" alt="The campaigns of all games in one book"></a><br>
 <b>All campaigns</b> of all your games in one place
 </td>
 <td width="50%" align="center" valign="top">
-<a href="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/split-screen.jpg"><img src="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/split-screen.jpg" width="400" alt="Four players of Settlers II on one screen"></a><br>
+<a href="https://raw.githubusercontent.com/wusel-engine/media/main/screenshots/split-screen.jpg"><img src="https://raw.githubusercontent.com/wusel-engine/media/main/screenshots/split-screen.jpg" width="400" alt="Four players of Settlers II on one screen"></a><br>
 <b>Four friends, one screen</b>, everybody with a controller or mouse of their own
 </td>
 </tr>
 <tr>
 <td width="50%" align="center" valign="top">
-<a href="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/settlers-3.jpg"><img src="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/settlers-3.jpg" width="400" alt="A Roman town in Settlers III"></a><br>
+<a href="https://raw.githubusercontent.com/wusel-engine/media/main/screenshots/settlers-3.jpg"><img src="https://raw.githubusercontent.com/wusel-engine/media/main/screenshots/settlers-3.jpg" width="400" alt="A Roman town in Settlers III"></a><br>
 <b>Settlers III</b> with its own interface, at any resolution
 </td>
 <td width="50%" align="center" valign="top">
-<a href="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/hd.jpg"><img src="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/hd.jpg" width="400" alt="Sawmills and a storage yard of Settlers IV with HD graphics, close up"></a><br>
+<a href="https://raw.githubusercontent.com/wusel-engine/media/main/screenshots/hd.jpg"><img src="https://raw.githubusercontent.com/wusel-engine/media/main/screenshots/hd.jpg" width="400" alt="Sawmills and a storage yard of Settlers IV with HD graphics, close up"></a><br>
 <b>Settlers IV</b> with the HD patch of WizzardMaker and Cydra
 </td>
 </tr>
 <tr>
 <td width="50%" align="center" valign="top">
-<a href="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/sketch.jpg"><img src="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/sketch.jpg" width="400" alt="A rough sketch of an island and the map made from it"></a><br>
+<a href="https://raw.githubusercontent.com/wusel-engine/media/main/screenshots/sketch.jpg"><img src="https://raw.githubusercontent.com/wusel-engine/media/main/screenshots/sketch.jpg" width="400" alt="A rough sketch of an island and the map made from it"></a><br>
 <b>Sketch a map.</b> The generator adds coasts, hills, woods and fair starts
 </td>
 <td width="50%" align="center" valign="top">
-<a href="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/map-editor.jpg"><img src="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/map-editor.jpg" width="400" alt="The map editor with an island of Settlers II"></a><br>
+<a href="https://raw.githubusercontent.com/wusel-engine/media/main/screenshots/map-editor.jpg"><img src="https://raw.githubusercontent.com/wusel-engine/media/main/screenshots/map-editor.jpg" width="400" alt="The map editor with an island of Settlers II"></a><br>
 <b>One map editor</b> for Settlers II, III and IV
 </td>
 </tr>
@@ -159,7 +159,7 @@ handhelds, and environment variables that name a folder.
 
 ## What you get
 
-### <img src="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/brand/emblem-free.webp" width="44" align="center" alt=""> The games you know
+### <img src="https://raw.githubusercontent.com/wusel-engine/media/main/brand/emblem-free.webp" width="44" align="center" alt=""> The games you know
 
 - Every tribe, campaign and mission of Settlers I to IV with **the interface you know**, the
   computer players, random maps and map scripts.
@@ -169,7 +169,7 @@ handhelds, and environment variables that name a folder.
 - **One menu for all games**, for mouse, touch and controller: a village in which every house is a
   part of the game. There are five more looks of ours, or take **the original menus** of your games.
 
-### <img src="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/brand/emblem-ranked.webp" width="44" align="center" alt=""> Mixed as you like
+### <img src="https://raw.githubusercontent.com/wusel-engine/media/main/brand/emblem-ranked.webp" width="44" align="center" alt=""> Mixed as you like
 
 - **Tribe against tribe across the games**: Settlers II, III and IV on one map, each with their own
   economy, rules and screen.
@@ -181,7 +181,7 @@ handhelds, and environment variables that name a folder.
 - **HD graphics** of Settlers IV, if you have the [HD patch](https://settlers4-hd.com/) (it also
   comes with [Settlers United](https://settlers-united.com/en/)) in your game's folder.
 
-### <img src="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/brand/emblem-people.webp" width="44" align="center" alt=""> Together
+### <img src="https://raw.githubusercontent.com/wusel-engine/media/main/brand/emblem-people.webp" width="44" align="center" alt=""> Together
 
 - **Without a server**: on your local network, or directly by address. If someone drops out, they
   rejoin into their own settlement; if the host leaves, another player takes over.
@@ -194,7 +194,7 @@ handhelds, and environment variables that name a folder.
 - **Rules you agree on**: peace until a minute, mines that never fail, the same tribe for a team,
   more ways to win, chosen start positions and much more.
 
-### <img src="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/brand/emblem-editor.webp" width="44" align="center" alt=""> Maps, and more of them
+### <img src="https://raw.githubusercontent.com/wusel-engine/media/main/brand/emblem-editor.webp" width="44" align="center" alt=""> Maps, and more of them
 
 - **A map editor** for Settlers II, III and IV: paint the land, place players and buildings, let it
   check whether the map is fair, and try it at once.
@@ -204,7 +204,7 @@ handhelds, and environment variables that name a folder.
   names and pages. 172 maps of Return to the Roots and 55 map packs for Widelands are loaded with
   one press, anything else you hand over as you downloaded it.
 
-### <img src="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/brand/emblem-minds.webp" width="44" align="center" alt=""> Opponents and rules
+### <img src="https://raw.githubusercontent.com/wusel-engine/media/main/brand/emblem-minds.webp" width="44" align="center" alt=""> Opponents and rules
 
 - **Many computer players** to choose from, and an editor to build your own. One that cheats always
   says so.
@@ -212,7 +212,7 @@ handhelds, and environment variables that name a folder.
   the Roots for II and the balancing of monoSettlers for III. Rules, maps and computer players can
   be shared as a short text.
 
-### <img src="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/brand/emblem-presets.webp" width="44" align="center" alt=""> Comfort
+### <img src="https://raw.githubusercontent.com/wusel-engine/media/main/brand/emblem-presets.webp" width="44" align="center" alt=""> Comfort
 
 - **A help in every match**, and **production chains** for every tribe: who makes what of what, with
   times, workers and costs, always as the rules of your match have them.
@@ -222,7 +222,7 @@ handhelds, and environment variables that name a folder.
   limit of settlers, selections of up to 2500 units, placing a building type several times in a row.
 - **Any speed** from 0.1x to 60x when you play alone.
 
-### <img src="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/brand/emblem-replays.webp" width="44" align="center" alt=""> Replays and saves
+### <img src="https://raw.githubusercontent.com/wusel-engine/media/main/brand/emblem-replays.webp" width="44" align="center" alt=""> Replays and saves
 
 - **Replays of every game** with a line of time you can pull, alone or together, as any of the
   players saw it. **Play on from any moment**, also with friends.
@@ -233,7 +233,7 @@ handhelds, and environment variables that name a folder.
 - **No fuss about versions**: whoever has the same rules can play together, even with different
   versions. If a match or a replay needs another one, one press fetches it.
 
-### <img src="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/brand/emblem-controls.webp" width="44" align="center" alt=""> At home everywhere
+### <img src="https://raw.githubusercontent.com/wusel-engine/media/main/brand/emblem-controls.webp" width="44" align="center" alt=""> At home everywhere
 
 - Mouse and keyboard, **touch**, and **game controllers**, also on the Steam Deck.
 - **The same keys in every game**, or those of each original, and all of them can be changed.
