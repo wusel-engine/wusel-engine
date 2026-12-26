@@ -1636,10 +1636,10 @@ impl Ui {
             None => delta,
         };
         if delta != 0 {
-            let delta = delta as i16;
+            let step = delta as i16;
             self.commands.push(match self.view_center {
-                Some(at) => Command::WantHere { player, stype, delta, at },
-                None => Command::WantSpecialists { player, stype, delta },
+                Some(at) => Command::WantHere { player, stype, delta: step, at },
+                None => Command::WantSpecialists { player, stype, delta: step },
             });
             self.snap.set(Pend::Want(stype), want + delta);
         }
