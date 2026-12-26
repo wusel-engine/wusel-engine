@@ -5,7 +5,8 @@
 //! `cargo run --release -p wusel-mapkeys --example keys -- OUT KEY…` writes
 //! `OUT/KEY.ppm` (the map as it leans in the game) and for Settlers IV
 //! `OUT/KEY-preview.ppm`. With `--check N` it makes the maps of N keys of
-//! Settlers IV of all kinds instead, with `--check-3 N` those of Settlers III.
+//! Settlers IV of all kinds instead, with `--check-larger N` those larger than the original's, with
+//! `--check-3 N` those of Settlers III.
 
 use std::path::Path;
 use wusel_mapkeys::s4::{self, Sizes};
@@ -18,9 +19,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         None => Sizes::all(1, 1),
     };
     if let [check, n] = args.as_slice()
-        && check == "--check"
+        && ["--check", "--check-larger"].contains(&check.as_str())
     {
-        return many(n.parse()?, &sizes);
+        return many(n.parse()?, &sizes, check != "--check");
     }
     if let [check, n] = args.as_slice()
         && check == "--check-3"
@@ -101,7 +102,7 @@ fn lean(path: &Path, side: usize, points: &[[u8; 3]], starts: &[(usize, usize)],
     std::fs::write(path, file)
 }
 
-fn many(n: u32, sizes: &Sizes) -> Result<(), Box<dyn std::error::Error>> {
+fn many(n: u32, sizes: &Sizes, larger: bool) -> Result<(), Box<dyn std::error::Error>> {
     let threads = std::thread::available_parallelism()?.get() as u32 / 2;
     std::thread::scope(|s| {
         for t in 0..threads.max(1) {
@@ -109,7 +110,7 @@ fn many(n: u32, sizes: &Sizes) -> Result<(), Box<dyn std::error::Error>> {
                 for i in (t..n).step_by(threads.max(1) as usize) {
                     let key = Key {
                         seed: i.wrapping_mul(2_654_435_761) % Key::SEEDS,
-                        size: 256 + 64 * (i % 13) as u16,
+                        size: if larger { Key::LARGER[i as usize % 4] } else { 256 + 64 * (i % 13) as u16 },
                         land: 10 + 10 * (i / 13 % 9) as u8,
                         minerals: 5 + 5 * (i % 3) as u8,
                         mirror: Mirror::ALL[(i / 7 % 4) as usize],

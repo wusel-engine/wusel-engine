@@ -831,6 +831,26 @@ impl Menu {
     /// The same with its temper, if that is another than usual, and with `mark` at the level:
     /// "Anna (hard+, cheats)".
     pub(crate) fn computer_with(&self, c: &Computer, temper: Temper, mark: &str) -> String {
+        let (name, mut more) = self.computer_words(c, temper, mark);
+        if cheats(c) {
+            more.push(self.t("cheats"));
+        }
+        if more.is_empty() { name } else { format!("{name} ({})", more.join(", ")) }
+    }
+
+    /// The same for a list of places: whoever cheats has a [`CHEATS`], which the note of the page explains.
+    fn computer_marked(&self, c: &Computer, temper: Temper, mark: &str) -> String {
+        let (name, more) = self.computer_words(c, temper, mark);
+        let mark = if cheats(c) { CHEATS } else { "" };
+        if more.is_empty() { format!("{name}{mark}") } else { format!("{name} ({}{mark})", more.join(", ")) }
+    }
+
+    /// "* cheats", on one line.
+    pub(super) fn star_means(&self) -> String {
+        format!("{CHEATS}\u{a0}{}", self.t("cheats"))
+    }
+
+    fn computer_words(&self, c: &Computer, temper: Temper, mark: &str) -> (String, Vec<String>) {
         let known = ai::find(c);
         let about = known.as_ref().map(|a| a.about());
         let name = about.map_or_else(|| c.name.clone(), |a| self.ai_title(a));
@@ -840,9 +860,8 @@ impl Menu {
             None => Some(c.level.to_string()),
         };
         let level = if mark.is_empty() { level } else { Some(format!("{}{mark}", level.unwrap_or_default())) };
-        let level = level.into_iter().chain((temper != Temper::Usual).then(|| self.t(&format!("temper-{}", temper.name()))));
-        let more: Vec<String> = level.chain(c.cheats.iter().any(|x| x.is_cheating()).then(|| self.t("cheats"))).collect();
-        if more.is_empty() { name } else { format!("{name} ({})", more.join(", ")) }
+        let more = level.into_iter().chain((temper != Temper::Usual).then(|| self.t(&format!("temper-{}", temper.name()))));
+        (name, more.collect())
     }
 
     /// One line per cheat, in plain words; empty if there are none.
@@ -896,7 +915,9 @@ impl Menu {
             let names = names.join(" + ");
             if mark.is_empty() { names } else { format!("{names} ({mark})") }
         } else if let Some(c) = &p.computer {
-            self.computer_with(c, s.temper(n), handicap.sign())
+            // (without a help there it has to be said in words)
+            let (temper, sign) = (s.temper(n), handicap.sign());
+            if s.campaign { self.computer_with(c, temper, sign) } else { self.computer_marked(c, temper, sign) }
         } else {
             self.t(if p.closed { "place-closed" } else { "place-open" })
         };
@@ -904,7 +925,11 @@ impl Menu {
         let who = if s.campaign || (!host && p.closed) {
             Cell::Name(who.into())
         } else {
-            cell(format!("who:{n}"), who, "who-help")
+            let mut cell = cell(format!("who:{n}"), who, "who-help");
+            if let (Cell::Press { help, .. }, Some(c)) = (&mut cell, p.computer.as_ref().filter(|c| names.is_empty() && cheats(c))) {
+                *help = format!("{} {}. {help}", self.t("cheats-so"), self.cheat_lines(&c.cheats).join(", ")).into();
+            }
+            cell
         };
         let mine = own.is_some() || (host && p.computer.is_some() && !s.campaign);
         let (mut tribe, mut team, mut state) = (Cell::Empty, Cell::Empty, Cell::Empty);
@@ -1370,7 +1395,9 @@ impl Menu {
         let peace = w.setup.as_ref().and_then(|s| self.peace_at_first(s)).unwrap_or_default();
         let rules = self.host_chooses().unwrap_or_else(|| Menu::line(&[&again, &goal, &peace]));
         let cheats = if w.together() && self.with_cheats() { self.t("with-cheats") } else { String::new() };
-        let note = state.unwrap_or_else(|| Menu::line(&[&rules, &cheats]));
+        let marked = w.setup.as_ref().is_some_and(|s| !s.campaign && s.computer_places().iter().any(|n| s.at(*n).next().is_none() && s.place(*n).and_then(|p| p.computer.as_ref()).is_some_and(self::cheats)));
+        let marked = if marked { self.star_means() } else { String::new() };
+        let note = state.unwrap_or_else(|| Menu::line(&[&rules, &cheats, &marked]));
         if !note.is_empty() {
             p = p.note(&note);
         }
@@ -1548,6 +1575,13 @@ impl Menu {
         self.out(Out::Copy(text));
         ui.notify(&self.t("copied"), 2.5);
     }
+}
+
+/// Behind a computer player that cheats, where there is no room for the word.
+pub(super) const CHEATS: &str = "*";
+
+fn cheats(c: &Computer) -> bool {
+    c.cheats.iter().any(|x| x.is_cheating())
 }
 
 /// Where the map of a [`Plan`] is.

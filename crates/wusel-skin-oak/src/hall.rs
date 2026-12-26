@@ -933,7 +933,13 @@ impl<'a> Maker<'a> {
                     act = Some(if single { (self.act_line(l), self.act_h(l)) } else { self.acts(l, w) });
                 }
                 Body::Items(l) if l.items.len() == 1 && !matches!(p.slot, "main" | "list") && l.items[0].pic.is_some() && l.items[0].progress.is_none() => {
-                    left.push(piece(self.portrait(&l.items[0], s.inner(if single { s.w } else { wl })), if s.h < 720.0 { 160.0 } else { 230.0 }, 3.0, 2));
+                    // (the carved frame needs some height to look like one)
+                    let least = match s.h {
+                        ..560.0 => 160.0,
+                        ..720.0 => 192.0,
+                        _ => 230.0,
+                    };
+                    left.push(piece(self.portrait(&l.items[0], s.inner(if single { s.w } else { wl })), least, 3.0, 2));
                 }
                 Body::Items(l) if !buttons(l) => {
                     let placed = if p.slot == "main" { self.on_picture() } else { None };

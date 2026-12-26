@@ -89,6 +89,23 @@ fn the_same_for_ever() {
     );
 }
 
+/// The sizes the original does not offer: also the same for ever, and with room for everybody.
+#[test]
+fn larger_ones_too() {
+    let keys = [(520_375, 1280, 90, 15, Mirror::Both, 8), (4_242, 1536, 60, 10, Mirror::None, 5), (77, 2048, 90, 15, Mirror::Both, 8)];
+    let all = keys.map(|(seed, size, land, minerals, mirror, players)| {
+        let key = Key { seed, size, land, minerals, mirror, players };
+        let map = s4::generate(&key, &Sizes::all(1, 1));
+        assert_eq!((map.size, map.starts.len()), (size.into(), players.into()));
+        for (n, at) in map.starts.iter().enumerate() {
+            assert!(map.ground_at(*at) >= 16, "{key}: {at:?} is in the water");
+            assert!(map.starts[..n].iter().all(|b| far(*at, *b) > 100), "{key}: {at:?} has a neighbour");
+        }
+        format!("{key} {:016x}", sum(&map))
+    });
+    assert_eq!(all, ["NGHN5SF01 b4fae2011dea4305", "C0AI44002 810615e6a7759008", "NGHD20004 66536fd94b9c5caa"]);
+}
+
 /// Both halves have the same ores and the starts opposite each other.
 #[test]
 fn mirrors() {

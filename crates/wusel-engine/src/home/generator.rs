@@ -530,6 +530,13 @@ impl Home {
         let g = &mut self.menu.world.generator;
         (g.fairness, g.notes) = (None, Vec::new());
         g.facts = vec![(tr!("gen-size-of"), format!("{0} × {0}", key.size())), (tr!("gen-players-on"), key.players().to_string())];
+        // (larger than those of the original: whoever chooses one should know what it takes)
+        if let MapKey::S4(k) = &key
+            && k.is_larger()
+        {
+            let need = wusel_map::memory::of_match(Game::S4, u64::from(k.size).pow(2), k.players.into());
+            g.facts.push((tr!("gen-note"), tr!("gen-note-large", need = &wusel_match::repeat::gigabytes(need))));
+        }
         self.ask_for(Wish::Key(key));
     }
 

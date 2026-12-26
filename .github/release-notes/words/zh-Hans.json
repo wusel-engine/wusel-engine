@@ -611,6 +611,8 @@
  "\"All values\": all tribes side by side in one table, to compare and to change them. What most people look for stands first, the rest behind \"More values\".": "“所有数值”：用一张表并列显示所有部族，方便对比和修改。最常用的数值排在前面，其余在“更多数值”里。",
  "Updates: before a new version is loaded, the game looks whether there is room for it. If not, it loads nothing, says once how much is missing, and gets it by itself as soon as there is room. A download that is cut off leaves nothing behind.": "更新：下载新版本之前，游戏会先检查空间是否足够。如果不够，就不下载，只提示一次还缺多少，等有了空间再自动下载。中断的下载不会留下任何文件。",
  "Windows: the program has more room for matches with tribes of The Settlers III and IV on one map. It could close without a word when such a match began.": "Windows：在同一张地图上混用《工人物语》III 和 IV 的民族时，程序现在有更多可用空间。以前开始这样的对局时，程序可能会无声无息地关闭。",
+ "The Settlers IV: the original's random maps can be larger than in the original, 1280 to 2048 fields a side, made by the same generator. They have a key of our own, because the original's keys have no room for these sizes.": "The Settlers IV：原作的随机地图现在可以比原作更大，边长 1280 至 2048 格，由同一个生成器制作。它们使用我们自己的密钥，因为原作的密钥容不下这些尺寸。",
+ "Where the computer players of a match are listed, whoever cheats has a small star behind the level instead of a long word: a line at the top says what it means, and the help how that one cheats.": "在对局的电脑玩家列表中，作弊者的等级后面有一个小星号，不再是长长的文字：顶部的一行说明其含义，帮助中说明它如何作弊。",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "引擎内部的小修复和改进，这次没有新内容可看。",
  "Small fixes and improvements.": "小修复和改进。",
  "0.4.357": [
