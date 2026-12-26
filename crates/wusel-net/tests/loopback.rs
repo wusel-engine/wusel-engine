@@ -1231,3 +1231,51 @@ fn nonsense_reports_change_nothing() {
     }
     assert_eq!(host.lagging(), [2]);
 }
+
+/// How long a guest stands still (milliseconds) while the way to the host takes 40 ms, and now and
+/// then nearly half a second for a moment.
+fn stands_still(least_delay: u32) -> Option<u32> {
+    let map = MapFile::open(&install::find()?.join("Map/Multiplayer/Marathon.map")).unwrap();
+    let hub = Hub::new(40);
+    let end = |id| Endpoint { id, hub: hub.clone() };
+    let mut host = Host::new(end(1), Game::from_map(&map, rules()).unwrap(), 1, vec![2]);
+    host.least_delay = least_delay;
+    hub.borrow_mut().join(1, 2);
+    let mut guest = GuestSession::new(end(2), 1, "test", rules());
+    let (mut of_host, mut of_guest, mut stood) = (0, 0, 0);
+    for ms in (0..30_000).step_by(10) {
+        {
+            let mut h = hub.borrow_mut();
+            // (what is sent later does not come before what was sent earlier)
+            h.latency_ms = if [10_000, 20_000].contains(&ms) { 400 } else { h.latency_ms.saturating_sub(10).max(40) };
+            h.advance(10);
+        }
+        host.poll();
+        guest.poll();
+        of_host += 10;
+        if of_host >= 71 && host.can_tick() {
+            of_host -= 71;
+            host.tick();
+        }
+        // it plays by its own clock, and waits if nothing is there
+        of_guest = (of_guest + 10).min(80);
+        if of_guest >= 71 {
+            if guest.try_tick() {
+                of_guest -= 71;
+            } else if ms > 5_000 {
+                stood += 10;
+            }
+        }
+    }
+    assert_eq!(host.desyncs, 0);
+    assert!(guest.game.as_ref().is_some_and(|g| g.tick() > 350), "it goes on");
+    eprintln!("orders wait {least_delay} ms at least: stood still for {stood} ms, delay {} ticks", host.delay);
+    Some(stood)
+}
+
+#[test]
+fn orders_that_wait_longer_bridge_a_line_that_falters() {
+    let (Some(short), Some(long)) = (stands_still(0), stands_still(600)) else { return };
+    assert!(short >= 100, "{short}");
+    assert_eq!(long, 0);
+}
