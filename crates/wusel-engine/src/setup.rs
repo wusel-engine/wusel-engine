@@ -302,8 +302,7 @@ fn variable(name: &str) -> Option<PathBuf> {
     std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from)
 }
 
-/// Puts the program there, or `newer` instead; the program and its version. The settings that were
-/// chosen here come along.
+/// Puts the program there, or `newer` instead; the program and its version.
 pub fn install(wish: &Wish, newer: Option<&Newer>, tell: &dyn Fn(f32)) -> Result<(PathBuf, String), Trouble> {
     let other = newer.and_then(|n| match let_it_install(n, wish, tell) {
         Ok(program) => Some((program, n.version.clone())),
@@ -316,7 +315,6 @@ pub fn install(wish: &Wish, newer: Option<&Newer>, tell: &dyn Fn(f32)) -> Result
         Some(done) => done,
         None => (wusel_setup::install(wish, VERSION, tell)?, VERSION.into()),
     };
-    hand_on(&data_of(wish));
     log::info!("installed {} in {}", done.1, wish.folder.display());
     Ok(done)
 }
@@ -369,12 +367,20 @@ pub fn data_of(wish: &Wish) -> PathBuf {
 }
 
 /// What was chosen here goes to where the program will look for it. It can be done again.
-pub fn hand_on(to: &Path) {
+/// `afresh`: of what was chosen before only the folders of the games come along.
+pub fn hand_on(to: &Path, afresh: bool) {
     let Some(before) = BEFORE.get() else { return };
     let now = crate::paths::text_of(&crate::paths::user_dir().join("settings.cfg"));
     if !now.is_empty() {
-        settings::hand_on(&to.join("settings.cfg"), before, &now);
+        settings::hand_on(&to.join("settings.cfg"), before, &if afresh { changed(before, &now) } else { now });
     }
+}
+
+/// Only what is not from before, and the games' folders.
+fn changed(before: &str, now: &str) -> String {
+    let old: Vec<&str> = before.lines().map(str::trim).collect();
+    let new = |l: &&str| l.starts_with('#') || l.starts_with("folder_") || !old.contains(&l.trim());
+    now.lines().filter(new).map(|l| format!("{l}\n")).collect()
 }
 
 /// Starts the installed program, or this one without its setup. This one is to end then. `tried`:
@@ -382,7 +388,7 @@ pub fn hand_on(to: &Path) {
 pub fn start(program: Option<&Path>, tried: bool) -> std::io::Result<()> {
     let own = home::program()?;
     if tried {
-        hand_on(&if program.is_some() { home::usual() } else { normal_home() });
+        hand_on(&if program.is_some() { home::usual() } else { normal_home() }, false);
     }
     let program = program.unwrap_or(&own);
     home::leave();
@@ -446,6 +452,14 @@ mod tests {
         for no in ["wusel-engine", "wusel-engine-0.5.1300", "setup", "my-setup"] {
             assert!(!is_setup(no), "{no}");
         }
+    }
+
+    /// Whoever begins afresh keeps nothing of the old settings but where the games are.
+    #[test]
+    fn afresh() {
+        let before = "language = ru\nvolume = 20\nfolder_s2 = /games/II\n";
+        let now = "# Wusel Engine\nlanguage = de\nvolume = 20\nfolder_s2 = /games/II\nfolder_s4 = /games/IV\n";
+        assert_eq!(changed(before, now), "# Wusel Engine\nlanguage = de\nfolder_s2 = /games/II\nfolder_s4 = /games/IV\n");
     }
 
     #[test]

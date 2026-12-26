@@ -922,10 +922,32 @@ impl Table {
         }
         let first = load;
         let land = self.sharpen.land(gpu, target, self.options.sharpen);
+        // On phones and tablets each pass over the whole screen takes milliseconds: the last one of
+        // the worlds goes on with the interface.
+        let goes_on = !self.bare && !self.sharpen.is_on();
+        let mut from = 0;
         for i in 0..self.places.len() {
             let Area { x, y, w, h } = self.places[i].area;
             let camera = self.places[i].camera();
-            self.world(gpu, &land, state, i, camera, [x, y, w, h], load);
+            let area = [x, y, w, h];
+            let ready = self.ready_world(gpu, state, i, camera, area);
+            if goes_on && i + 1 == self.places.len() {
+                self.interfaces(gpu, state);
+                from = self.cuts.first().map_or(self.batch.len(), |c| c.before);
+            }
+            let mut encoder = gpu.device.create_command_encoder(&Default::default());
+            {
+                let mut pass = pass(&mut encoder, &land, load);
+                if ready {
+                    self.paint_world(&mut pass, i, area);
+                }
+                if from > 0 {
+                    pass.set_viewport(0.0, 0.0, land.texture().width() as f32, land.texture().height() as f32, 0.0, 1.0);
+                    pass.set_scissor_rect(0, 0, land.texture().width(), land.texture().height());
+                    self.art.draw(&mut pass, &self.batch, 0..from);
+                }
+            }
+            gpu.queue.submit([encoder.finish()]);
             load = wgpu::LoadOp::Load;
         }
         let parts = self.places.iter().map(|p| [p.area.x, p.area.y, p.area.w, p.area.h]);
@@ -934,6 +956,30 @@ impl Table {
         if self.bare {
             return self.go_on_dressing(gpu, state);
         }
+        if !goes_on {
+            self.interfaces(gpu, state);
+        }
+        let cuts = std::mem::take(&mut self.cuts);
+        for cut in &cuts {
+            self.interface(gpu, target, from..cut.before);
+            from = cut.before;
+            let place = &self.places[cut.seat];
+            if let Some(world) = place.worlds.get(&cut.window) {
+                let camera = world.eye.camera(place.k);
+                if self.ready_world(gpu, state, cut.seat, camera, cut.rect) {
+                    let mut encoder = gpu.device.create_command_encoder(&Default::default());
+                    self.paint_world(&mut pass(&mut encoder, target, wgpu::LoadOp::Load), cut.seat, cut.rect);
+                    gpu.queue.submit([encoder.finish()]);
+                }
+            }
+        }
+        self.interface(gpu, target, from..self.batch.len());
+        self.cuts = cuts;
+        self.go_on_dressing(gpu, state);
+    }
+
+    /// Prepares the interfaces of all seats.
+    fn interfaces(&mut self, gpu: &Gpu, state: &State) {
         self.art.begin(gpu);
         self.batch.clear();
         self.cuts.clear();
@@ -949,20 +995,6 @@ impl Table {
             }
         }
         self.art.prepare(gpu, &self.batch, self.size);
-        let mut from = 0;
-        let cuts = std::mem::take(&mut self.cuts);
-        for cut in &cuts {
-            self.interface(gpu, target, from..cut.before);
-            from = cut.before;
-            let place = &self.places[cut.seat];
-            if let Some(world) = place.worlds.get(&cut.window) {
-                let camera = world.eye.camera(place.k);
-                self.world(gpu, target, state, cut.seat, camera, cut.rect, wgpu::LoadOp::Load);
-            }
-        }
-        self.interface(gpu, target, from..self.batch.len());
-        self.cuts = cuts;
-        self.go_on_dressing(gpu, state);
     }
 
     fn interface(&self, gpu: &Gpu, target: &wgpu::TextureView, which: std::ops::Range<usize>) {
@@ -974,13 +1006,11 @@ impl Table {
         gpu.queue.submit([encoder.finish()]);
     }
 
-    /// A view of the land for a seat, in a part of the target.
-    #[allow(clippy::too_many_arguments)]
-    fn world(&mut self, gpu: &Gpu, target: &wgpu::TextureView, state: &State, i: usize, camera: Camera, [x, y, w, h]: [u32; 4], load: wgpu::LoadOp<wgpu::Color>) {
-        // (a window can be partly outside while the screen changes its size)
-        let (right, bottom) = ((x + w).min(self.size.0), (y + h).min(self.size.1));
-        if x >= right || y >= bottom || w == 0 || h == 0 {
-            return;
+    /// Prepares a view of the land for a seat, in a part of the target. False: nothing of it can
+    /// be seen (a window can be partly outside while the screen changes its size).
+    fn ready_world(&mut self, gpu: &Gpu, state: &State, i: usize, camera: Camera, [x, y, w, h]: [u32; 4]) -> bool {
+        if x >= self.size.0 || y >= self.size.1 || w == 0 || h == 0 {
+            return false;
         }
         let place = &self.places[i];
         let plan = if self.bare { HashMap::new() } else { plan(state, place, &self.viewers[place.viewer].eyes, &self.options) };
@@ -1022,25 +1052,27 @@ impl Table {
         if let Some(dressed) = behind {
             dressed.prepare_behind(gpu, size, state, eyes, &camera, ahead);
         }
-        let mut encoder = gpu.device.create_command_encoder(&Default::default());
-        {
-            let mut pass = pass(&mut encoder, target, load);
-            pass.set_viewport(x as f32, y as f32, w as f32, h as f32, 0.0, 1.0);
-            pass.set_scissor_rect(x, y, right - x, bottom - y);
-            match shown {
-                None if blind => {}
-                None => self.view.paint(&mut pass),
-                Some(dressed) => {
-                    if !dressed.has_ground() {
-                        self.view.paint_ground(&mut pass);
-                    }
-                    dressed.paint(&mut pass);
-                }
-            }
-        }
-        gpu.queue.submit([encoder.finish()]);
         if self.listen {
             self.noises(i, &scene);
+        }
+        true
+    }
+
+    /// What was prepared last.
+    fn paint_world(&self, pass: &mut wgpu::RenderPass, i: usize, [x, y, w, h]: [u32; 4]) {
+        if self.blind {
+            return;
+        }
+        pass.set_viewport(x as f32, y as f32, w as f32, h as f32, 0.0, 1.0);
+        pass.set_scissor_rect(x, y, (x + w).min(self.size.0) - x, (y + h).min(self.size.1) - y);
+        match self.viewers[self.places[i].viewer].dressed.as_ref().filter(|_| !self.closet.is_plain()) {
+            None => self.view.paint(pass),
+            Some(dressed) => {
+                if !dressed.has_ground() {
+                    self.view.paint_ground(pass);
+                }
+                dressed.paint(pass);
+            }
         }
     }
 
