@@ -147,6 +147,13 @@ impl Ui {
         }
     }
 
+    /// The question, where the page itself says what has not been saved.
+    pub(super) fn ask_above(&mut self) {
+        if let Some((x, top)) = self.container(LEAVING).map(|k| (f32::from(k.x), f32::from(k.y))) {
+            self.extras.push(Extra { wrap: true, ..Extra::label([x + 13.0, top + 36.0, 184.0, 40.0], tr!("ui-leave-question")) });
+        }
+    }
+
     /// The answers to the question whether to leave, in words, below what the page says.
     pub(super) fn fill_answers(&mut self, gives_up: bool) {
         let (mut y, large, usual) = ANSWERS;

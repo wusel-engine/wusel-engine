@@ -516,6 +516,10 @@ impl Ui {
                 super::settings_pages::OWN => self.fill_own_page(),
                 7 => self.fill_settings_bar(),
                 34 => {
+                    let ours = self.asked.is_none() && super::match_page::on();
+                    if ours && self.leaving.save {
+                        self.ask_above();
+                    }
                     let t = match &self.asked {
                         Some(a) => a.words[0].clone(),
                         // (there the buttons say what the question is)
@@ -526,10 +530,10 @@ impl Ui {
                             if let Some((x, top)) = self.container(34).map(|k| (f32::from(k.x), f32::from(k.y))).filter(|_| !note.is_empty()) {
                                 self.extras.push(Extra { wrap: true, ..Extra::label([x + 13.0, top + 36.0, 184.0, 40.0], note) });
                             }
-                            self.text_by_name("GUI_ACAP_EXTRAS_QUIT")
+                            // (in the same words as the button that led here)
+                            if ours { tr!("ui-leave-question") } else { self.text_by_name("GUI_ACAP_EXTRAS_QUIT") }
                         }
                     };
-                    let ours = self.asked.is_none() && super::match_page::on();
                     let three = self.asked.is_none() && self.leaving.save;
                     for name in ["GUI_Q_YES_TT", "GUI_Q_NO_TT"] {
                         if let Some(k) = self.by_tip(34, name) {
