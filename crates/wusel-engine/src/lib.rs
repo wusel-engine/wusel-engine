@@ -857,7 +857,8 @@ pub fn launch_game(
         2
     };
     let mut setup = wusel_game::script::GameSetup::for_map_path(&map, &l.map, &rules.game_dir);
-    setup.difficulty = l.difficulty;
+    // (the scripts know two)
+    setup.difficulty = l.difficulty.min(1);
     match &l.slots {
         Some(slots) => setup.slots = slots.clone(),
         // campaign difficulty: hard computer players are type 3
@@ -893,6 +894,9 @@ pub fn launch_game(
         game.tweaks.agreed = Default::default();
     }
     let mut m: wusel_match::Match = game.into();
+    if l.slots.is_none() && l.difficulty > 1 {
+        m.mission_is_hard();
+    }
     if is_free {
         m.set_goal(&options::rules(&[wusel_match::GameId::S4]));
     }

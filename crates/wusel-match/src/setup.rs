@@ -1704,12 +1704,9 @@ impl Setup {
             let plays = |g| others.contains(&g);
             return Ok(Mixed::new(game, &starts, plays(GameId::S2).then(s2), plays(GameId::S3).then(s3))?.into());
         }
-        let hard: Vec<u8> = (1..).zip(&game.script.setup.slots).filter(|(_, s)| self.campaign && self.difficulty > 1 && s.kind == 3).map(|(n, _)| n).collect();
         let mut m = Match::from(game);
-        for n in hard {
-            let mut c = Computer::new(ai::S4_OWN, 3);
-            c.set_cheat(ai::Cheat::Start, true);
-            m.set_computer(n, Some(c));
+        if self.campaign && self.difficulty > 1 {
+            m.mission_is_hard();
         }
         Ok(m)
     }
