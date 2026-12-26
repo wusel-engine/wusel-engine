@@ -2,11 +2,17 @@
 
 //! Eyes and hands in Settlers IV. The computer player that is part of its rules does the work:
 //! it finds the sites, brings the goods and leads the squads. A mind tells it how
-//! ([`Command::SteerAi`]), sends it to war ([`Command::AiAttack`]) and gives some orders itself.
+//! ([`Command::SteerAi`]), sends it to war ([`Command::AiAttack`]) and gives some orders itself:
+//! to scouts, to priests between the fights (`priests.rs`) and to war machines (`machines.rs`).
 //!
 //! Which of that computer player's own advantages it keeps depends on the cheats that its seat
 //! shows (`wusel_match` sees to that). One is left: where its miners dig it chooses from what
 //! lies in its own ground, without sending a geologist first.
+
+mod machines;
+mod priests;
+#[cfg(test)]
+mod tests;
 
 use crate::mind::{Aims, Eyes, Hands, Object, Wish};
 use crate::words::{Act, Ask, GROUND, S4_DRINK, Thing, Trait, Whom, Why};
@@ -18,7 +24,11 @@ use wusel_game::ai::{PlayerAi, VARS, sq_center, sq_of, var};
 use wusel_game::entity::Id;
 use wusel_game::game::{Command, Game, PriorityMove};
 use wusel_game::ids::settler::CARRIER;
-use wusel_game::military::bt;
+use wusel_game::folk;
+use wusel_game::grid::Pos;
+use wusel_game::ids::{building, good};
+use wusel_game::military::{DARK_TRIBE, bt};
+use wusel_game::vehicle::shoots_with_mana;
 use wusel_match::Order;
 
 /// What is remembered of soldiers that somebody has seen.
@@ -28,6 +38,14 @@ const LATELY: u32 = 10 * 60;
 /// Counting everybody in sight takes a while.
 const LOOK_SECONDS: u32 = 6;
 const EXPAND_SECONDS: u32 = 8 * 60;
+const SMALL_TEMPLE: u16 = 43;
+const BIG_TEMPLE: u16 = 44;
+/// Coal and iron in the squares of the land; with less of one of them it looks for more.
+const COAL: usize = 1;
+const IRON: usize = 2;
+const LITTLE_ORE: u32 = 200;
+/// What lies in the squares, and who digs for it.
+const MINES: [(usize, u16); 4] = [(COAL, building::COALMINE), (IRON, building::IRONMINE), (3, building::GOLDMINE), (5, building::STONEMINE)];
 /// Before that everybody has something better to do.
 const SCOUT_FROM: u32 = 4 * 60;
 
@@ -75,27 +93,37 @@ pub struct Body {
     now: u32,
     looked: u32,
     attackers: i64,
+    /// Where one of those is, the nearest to home.
+    attacked_at: Option<Pos>,
+    /// When a priest was last asked for a spell, and what the war machines were told.
+    blessed: u32,
+    told_machines: Vec<machines::Told>,
     land: u32,
     land_of_others: BTreeMap<u8, u32>,
     sent: Option<Steer>,
     orders: Vec<Order>,
 }
 
-/// Buildings of Settlers IV behind a name; two for the drink of a tribe, farm and brewery.
-fn types(thing: &Thing, tribe: u8) -> Vec<u16> {
-    if thing.s4 == S4_DRINK
-        && let Some(f) = wusel_game::folk::get(tribe)
-    {
-        return f.brewing.clone();
-    }
-    match (thing.s4, tribe) {
+/// Buildings of Settlers IV behind a name, as far as the tribe has them: two for its drink, farm
+/// and brewery, and the mine for its powder with whoever makes it.
+fn types(g: &Game, thing: &Thing, tribe: u8) -> Vec<u16> {
+    let powder = || matches!(tribe, 2 | 4 | folk::ASIANS);
+    let all = match (thing.s4, folk::get(tribe)) {
         (0, _) => Vec::new(),
-        (S4_DRINK, 0) => vec![35],
-        (S4_DRINK, 1) => vec![38, 39],
-        (S4_DRINK, 2) => vec![36, 37],
-        (S4_DRINK, _) => vec![82, 81],
-        (t, _) => vec![t],
-    }
+        (S4_DRINK, Some(f)) => f.brewing.clone(),
+        (S4_DRINK, None) => match tribe {
+            0 => vec![35],
+            1 => vec![38, 39],
+            2 => vec![36, 37],
+            _ => vec![82, 81],
+        },
+        // (theirs make gold of the sulfur instead)
+        (building::AMMOMAKERHUT, _) if tribe == folk::AMAZONS => vec![building::SULFURMINE, building::LABORATORY],
+        (building::AMMOMAKERHUT, _) if shoots_with_mana(tribe) => Vec::new(),
+        (building::AMMOMAKERHUT, _) if powder() => vec![building::SULFURMINE, building::AMMOMAKERHUT],
+        (t, _) => folk::own_building(tribe, t).into_iter().collect(),
+    };
+    all.into_iter().filter(|&t| g.building_info(tribe, t).is_some()).collect()
 }
 
 fn is_military(btype: u16) -> bool {
@@ -120,6 +148,9 @@ impl Body {
             now: 0,
             looked: 0,
             attackers: 0,
+            attacked_at: None,
+            blessed: 0,
+            told_machines: Vec::new(),
             land: 0,
             land_of_others: BTreeMap::new(),
             sent: None,
@@ -177,6 +208,8 @@ impl Body {
             (!u.inside && u.recruit.is_none() && g.enemies(self.player, e.owner) && g.world.owner_at(e.pos) == self.player).then_some(())
         };
         self.attackers = g.mil.units.iter().filter_map(stands_here).count() as i64;
+        let near = |p: &Pos| (p.dist(own.base), p.y, p.x);
+        self.attacked_at = g.mil.units.iter().filter(|u| stands_here(*u).is_some()).filter_map(|u| Some(g.entities.get(*u.0)?.pos)).min_by_key(near);
         if self.attackers > 0 || own.is_attacking() {
             self.memory.last_fight = now;
         }
@@ -188,11 +221,26 @@ impl Body {
         }
     }
 
+    /// There is hardly any coal or iron in the land it has seen and that is not somebody else's;
+    /// or a mine has found no place in its own land, and it knows of none outside.
+    fn lacks_ore(&self, g: &Game, own: &PlayerAi) -> bool {
+        let squares = &g.ai.res;
+        let known = |k: usize, outside: bool| -> u32 {
+            let counts = |i: i32, s: &wusel_game::ai::SqStat| s.owners().all(|o| !outside && o == self.player) && own.has_seen(g, (i % squares.w, i / squares.w));
+            (0i32..).zip(&squares.sq).filter(|(i, s)| s.res[k] > 0 && counts(*i, s)).map(|(_, s)| u32::from(s.res[k])).sum()
+        };
+        let has_no_place = |mine: u16| own.without_place().any(|t| t == mine);
+        MINES.iter().any(|&(k, mine)| (k == COAL || k == IRON) && known(k, false) < LITTLE_ORE || has_no_place(mine) && known(k, true) < LITTLE_ORE)
+    }
+
     /// As long as it knows no enemy, one soldier walks through the unknown, first away from
-    /// home. (Whoever sees everything need not look.)
+    /// home; and before that all around home if there is no coal or iron in sight. (Whoever sees
+    /// everything need not look.)
     fn look_around(&mut self, g: &Game) {
-        let Some(own) = self.own(g).filter(|_| self.curious && !self.sees_all && self.now > SCOUT_FROM) else { return };
-        if !self.land_of_others.is_empty() || !self.memory.seen.is_empty() {
+        let Some(own) = self.own(g).filter(|_| !self.sees_all) else { return };
+        let for_ore = self.lacks_ore(g, own);
+        let for_enemies = self.curious && self.now > SCOUT_FROM && self.land_of_others.is_empty() && self.memory.seen.is_empty();
+        if !for_ore && !for_enemies {
             self.memory.scout = None;
             return;
         }
@@ -202,6 +250,11 @@ impl Body {
             Some((e.pos, u.dest))
         };
         let scout = self.memory.scout.filter(|s| place(s.id, s.uid).is_some());
+        // (from where one does not come back nobody else goes)
+        let fell = |s: &Scout| g.entities.get(s.id).is_none_or(|e| !e.alive || e.uid != s.uid);
+        if scout.is_none() && let Some(goal) = self.memory.scout.take().filter(fell).and_then(|s| s.goal) {
+            self.memory.in_vain.push(goal);
+        }
         let someone = || {
             let all = g.mil.units.iter().filter(|(id, u)| place(**id, u.uid).is_some());
             // the least valuable one
@@ -228,7 +281,8 @@ impl Body {
                 let p = sq_center(q.0, q.1);
                 g.world.inside(p) && !g.world.blocked(p) && g.eco_of(p) != 0
             };
-            scout.goal = unknown.filter(can_go).min_by_key(|&q| (2 * far(q, here) - far(q, home), q));
+            let first = |q: (i32, i32)| if for_ore { far(q, here) + 2 * far(q, home) } else { 2 * far(q, here) - far(q, home) };
+            scout.goal = unknown.filter(can_go).min_by_key(|&q| (first(q), q));
         }
         scout.was = (at.x, at.y);
         self.memory.scout = Some(scout);
@@ -329,7 +383,7 @@ impl Body {
             Ask::LandShare => percent(self.land.into(), (*self.land_of_others.values().max()?).into())?,
             Ask::Towers => self.memory.towers.len() as i64,
             Ask::Buildings => {
-                let types = types(of?, g.tribe_of(self.player));
+                let types = types(g, of?, g.tribe_of(self.player));
                 types.iter().map(|t| c.built(*t) as i64).min()?
             }
             Ask::Sites => c.sites() as i64,
@@ -388,7 +442,7 @@ impl Body {
 
     fn tear_down(&mut self, g: &Game, thing: &'static Thing, n: i64) -> Result<(), Why> {
         let own = self.own(g).ok_or(Why::Nothing)?;
-        let types = types(thing, g.tribe_of(self.player));
+        let types = types(g, thing, g.tribe_of(self.player));
         let mut there: Vec<(u32, Id)> = own.census.buildings.iter().filter(|b| b.built && types.contains(&b.btype)).map(|b| (b.uid, b.id)).collect();
         there.sort_unstable_by(|a, b| b.cmp(a));
         there.pop();
@@ -437,10 +491,24 @@ impl Body {
         }
     }
 
+    /// Whoever wants a big temple needs gold for it first, whether the plan says so or not: as
+    /// long as there is none a site would only be in the way.
+    fn want_gold(&self, g: &Game, wants: &mut Vec<(u16, u16)>) {
+        let Some(c) = self.own(g).map(|p| &p.census) else { return };
+        let Some(i) = wants.iter().position(|w| w.0 == BIG_TEMPLE) else { return };
+        let costs = g.building_info(g.tribe_of(self.player), BIG_TEMPLE).map_or(0, |x| x.gold.max(0) as u32);
+        if c.count(BIG_TEMPLE) > 0 || c.stock(good::GOLDBAR) >= costs {
+            return;
+        }
+        wants.splice(i..=i, [(building::GOLDMINE, 1), (building::SMELTGOLD, 1)]);
+    }
+
     /// Character, wishes and the like as numbers for the computer player of the rules.
     fn steer(&self, g: &Game, aims: &Aims) -> Steer {
         let level = usize::from(self.level.clamp(1, 3)) - 1;
-        let usual = |v: usize| VARS[v].3[level];
+        // (a map's script may have set them, and the Dark Tribe has its own)
+        let own = self.own(g).filter(|p| p.vars.len() == var::COUNT);
+        let usual = |v: usize| own.map_or(VARS[v].3[level], |p| p.vars[v][level]);
         let of = |t: Trait| aims.of(t);
         let (attack, patience, risk) = (of(Trait::Attack), of(Trait::Patience), of(Trait::Risk));
         let mode = match attack {
@@ -473,7 +541,7 @@ impl Body {
             let has = self.land.saturating_mul(100) / self.memory.land_at_start.max(1);
             wait = if has < u32::from(goal) { wait * 35 / 100 } else { wait * 4 };
         }
-        let dials = vec![
+        let mut dials = vec![
             (dial::EXPAND, wait),
             (dial::SITES, scale(economy, 8, 15, 30)),
             (dial::WAR_GOODS, scale(economy, 150, 100, 60)),
@@ -482,22 +550,29 @@ impl Body {
             (dial::HOME, scale(of(Trait::Defence), 5, 20, 65)),
             // (every tower takes one: whoever wants to march soon must not man too many)
             (dial::TROOP, if mode == 0 { 0 } else { scale(attack, 0, 0, 8) }),
+            (dial::GROWTH, scale(economy, 0, 100, 170)),
         ];
         let tribe = g.tribe_of(self.player);
+        if self.level > 1 {
+            // (Roman medics do not fight themselves)
+            let many = if matches!(tribe, 0 | folk::ROMANS_3) { 10 } else { 22 };
+            dials.push((dial::SPECIAL, many));
+        }
         let mut wants = Vec::new();
         if let Some((n, _)) = self.memory.expand.filter(|e| e.1 > self.now) {
             wants.push((bt::SMALL_TOWER, n));
         }
         for (thing, n) in &aims.wants {
-            wants.extend(types(thing, tribe).into_iter().map(|t| (t, *n)));
+            wants.extend(types(g, thing, tribe).into_iter().map(|t| (t, *n)));
         }
         if magic >= 60 {
-            for t in [43, 44] {
+            for t in [SMALL_TEMPLE, BIG_TEMPLE] {
                 if !wants.iter().any(|w| w.0 == t) {
                     wants.push((t, 1));
                 }
             }
         }
+        self.want_gold(g, &mut wants);
         Steer { vars: vars.into_iter().map(|(i, v)| (i as u8, v)).collect(), dials, wants }
     }
 }
@@ -529,6 +604,12 @@ impl Hands for S4Hands<'_> {
             body.order(Command::SteerAi { player, level, steer: steer.clone() });
             body.sent = Some(steer);
         }
+        if self.game.tribe_of(body.player) != DARK_TRIBE {
+            body.bless(self.game, aims.of(Trait::Magic));
+            if body.level > 1 {
+                body.machines(self.game, aims);
+            }
+        }
     }
 
     fn act(&mut self, wish: &Wish) -> Result<(), Why> {
@@ -537,7 +618,7 @@ impl Hands for S4Hands<'_> {
 
     fn has_no_place(&self, building: &'static Thing) -> bool {
         let body = self.body.borrow();
-        let types = types(building, self.game.tribe_of(body.player));
+        let types = types(self.game, building, self.game.tribe_of(body.player));
         body.own(self.game).is_some_and(|p| p.without_place().any(|t| types.contains(&t)))
     }
 }

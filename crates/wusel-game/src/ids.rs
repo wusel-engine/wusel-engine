@@ -54,7 +54,9 @@ pub mod building {
     pub const WOODCUTTERHUT: u16 = 1;
     pub const SAWMILL: u16 = 3;
     pub const STONECUTTERHUT: u16 = 4;
+    pub const WATERWORKHUT: u16 = 5;
     pub const FISHERHUT: u16 = 6;
+    pub const HUNTERHUT: u16 = 7;
     pub const MILL: u16 = 9;
     pub const BAKERY: u16 = 10;
     pub const ANIMALRANCH: u16 = 12;
@@ -115,6 +117,7 @@ pub mod house {
     pub const GATHER: i32 = 6;
     pub const MINE: i32 = 7;
     pub const FARM: i32 = 8;
+    pub const LOOKOUTTOWER: i32 = 9;
     pub const MILITARY: i32 = 10;
     pub const STORAGE: i32 = 12;
     pub const TRADE: i32 = 13;

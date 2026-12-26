@@ -119,6 +119,9 @@ pub struct TextLook {
     pub line: f32,
     /// Between letters, as a part of the size.
     pub gap: f32,
+    /// About how wide a letter is, as a part of the size: for whoever has to know before anything is
+    /// measured.
+    pub wide: f32,
     /// Letters with a rim.
     pub outline: f32,
     pub outline_color: Color,
@@ -240,6 +243,9 @@ pub struct Look {
     /// `both`: cut off if there is less room, repeated if there is more. Where
     /// it begins depends on the entry, so that neighbours do not look alike.
     pub repeat: String,
+    /// Patterns that do not go on in themselves: over so many pixels one part
+    /// passes over into the next. Not for what can be seen through.
+    pub joint: f32,
     /// There are so many of each picture, called `<name>.1`, `<name>.2` …;
     /// which one it is depends on the entry (in a list on its number).
     pub variants: f32,
@@ -493,6 +499,7 @@ impl Default for Look {
             edge_scale: 1.0,
             edges: None,
             repeat: String::new(),
+            joint: 0.0,
             variants: 0.0,
             over: [Layer::default(), Layer::default()],
             evening: None,
@@ -515,6 +522,7 @@ impl Default for TextLook {
             min: 23.0,
             line: 1.3,
             gap: 0.0,
+            wide: 0.58,
             outline: 0.0,
             outline_color: CLEAR,
             drop: 0.0,
@@ -703,6 +711,7 @@ impl Look {
         g("edge_scale", F::Num(&mut self.edge_scale));
         g("edges", F::Edges(&mut self.edges));
         g("repeat", F::Word(&mut self.repeat));
+        g("joint", F::Num(&mut self.joint));
         g("variants", F::Num(&mut self.variants));
         for (n, l) in self.over.iter_mut().enumerate() {
             let n = n + 1;
@@ -750,6 +759,7 @@ impl Theme {
             g("size", F::Num(&mut t.size));
             g("min", F::Num(&mut t.min));
             g("line", F::Num(&mut t.line));
+            g("wide", F::Num(&mut t.wide));
             g("gap", F::Num(&mut t.gap));
             g("outline", F::Num(&mut t.outline));
             g("outline_color", F::Color(&mut t.outline_color));

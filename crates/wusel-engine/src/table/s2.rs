@@ -6,8 +6,12 @@
 
 use super::{Land, Mode, Out, Seat, Table, Volumes, player_at};
 use crate::among;
+use crate::fingers::{Area, Button};
 use crate::gpu::Gpu;
-use crate::options::{self as choices, has_touch_buttons, may_open_chains, may_open_settings, may_switch_pictures, on, value};
+use crate::options::{
+    self as choices, has_touch_buttons, may_ask_for_help, may_open_chains, may_open_settings, may_report, may_switch_pictures, on, value,
+};
+use crate::pulse::Pulse;
 use crate::session::Hearers;
 use crate::signals::{may_sound, of_action};
 use crate::savegame::{self, Head};
@@ -16,6 +20,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use winit::event::{DeviceEvent, DeviceId, WindowEvent};
 use wusel_catalog::MissionTexts;
+use wusel_drawings::pointers::Sign;
 use wusel_formats::gfx::player_color;
 use wusel_match::cheats::Trick;
 use wusel_match::{GameId, Match, Order, Why, files};
@@ -75,6 +80,7 @@ pub(crate) fn open(
     seats: &[Seat],
     names: &BTreeMap<u8, String>,
 ) -> Result<play::Table> {
+    crate::home::sources::use_packs();
     let state = m.s2().context("no match of Settlers II")?;
     // (Settlers I needs nothing of the second game)
     let own = match (files::folder(GameId::S2), game(m)) {
@@ -243,10 +249,12 @@ impl Screen {
                 Out::Load(self.files.get(list.iter().position(|s| s.name == name)?)?.clone())
             }
             s2::Out::Settings => Out::Settings,
-            s2::Out::Chains { player, house, area } => Out::Chains { player: player + 1, house, area },
+            s2::Out::Chains { player, house, area, beside } => Out::Chains { player: player + 1, house, area, beside },
+            s2::Out::Help(asked) => Out::Help(asked),
             s2::Out::SwitchLook => Out::SwitchLook,
             s2::Out::Fullscreen => Out::Fullscreen,
             s2::Out::Screenshot => Out::Screenshot,
+            s2::Out::Report { player, area } => Out::Report { player: player.map(|p| p + 1), area },
             s2::Out::Leave => Out::Leave,
             s2::Out::Pointer { x, y } => Out::Pointer { x, y },
             s2::Out::SoundSettings(s) => {
@@ -302,6 +310,22 @@ impl Table for Screen {
 
     fn touched(&self, seat: usize) -> bool {
         self.table.touched(seat)
+    }
+
+    fn margin(&self, seat: usize) -> [u32; 2] {
+        self.table.margin(seat)
+    }
+
+    fn least_finger(&self, seat: usize) -> f32 {
+        self.table.least_finger(seat)
+    }
+
+    fn set_fingers(&mut self, seat: usize, all: Vec<Button>) {
+        self.table.set_fingers(seat, all);
+    }
+
+    fn set_question(&mut self, seat: usize, at: Option<Area>) {
+        self.table.set_question(seat, at);
     }
 
     fn mark(&mut self, seat: usize, marks: Vec<Mark>) {
@@ -459,7 +483,16 @@ impl Table for Screen {
         }
     }
 
-    fn mode(&mut self, Mode { paused, speed, network, chat, watches }: Mode) {
+    fn tells_speed(&self) -> bool {
+        self.table.tells_speed()
+    }
+
+    fn pulse(&mut self, pulse: Pulse) {
+        let client = self.table.client();
+        (client.numbers, client.live_map) = (pulse.lines(), on("live_map"));
+    }
+
+    fn mode(&mut self, Mode { paused, speed, network, chat, watches, .. }: Mode) {
         self.watched = watches;
         self.table.mode(s2::Mode { paused, speed, network, chat });
     }
@@ -493,6 +526,13 @@ impl Table for Screen {
 
     fn hides_pointer(&self) -> bool {
         self.table.hides_pointer()
+    }
+    fn holds_pointer(&self) -> Option<(f32, f32)> {
+        self.table.holds_pointer()
+    }
+
+    fn pointers(&self, _m: &Match) -> Vec<(Sign, (f32, f32))> {
+        self.table.pointers()
     }
 
     fn is_typing(&self) -> bool {
@@ -643,7 +683,9 @@ fn options(state: &wusel_s2::State) -> s2::Options {
             settings: may_open_settings(),
             touch_settings: has_touch_buttons(),
             chains: may_open_chains(),
-            pointer_size: crate::cursor::percent() as i32,
+            help: may_ask_for_help(),
+            report: may_report(),
+            pointer_size: crate::cursor::percent_of(GameId::S2) as i32,
             ..ui
         },
         language: language(),
@@ -653,11 +695,12 @@ fn options(state: &wusel_s2::State) -> s2::Options {
         first: guise("look_first"),
         national_catapults: on("national_catapults"),
         smooth: on("smooth_pixels"),
-        sharpen: crate::options::sharpen(),
+        sharpen: crate::options::sharpen(false),
         soft_fog: on("soft_fog"),
         zoom: if on("free_zoom") { (0.25, 4.0) } else { (1.0, 2.0) },
         free_zoom: on("free_zoom"),
         drag: if on("drag_land") { Drag::Land } else { Drag::View },
+        hide_dragging: crate::options::dragging() == crate::options::Dragging::Hidden,
         edge_scroll: on("edge_scroll"),
         scroll_speed: 300.0 + crate::settings::get().scroll_speed as f32 * 12.0,
         quick_orders: on("quick_orders"),

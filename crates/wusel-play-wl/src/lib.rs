@@ -43,6 +43,7 @@ pub mod camera;
 pub mod client;
 pub mod desk;
 mod dress;
+pub mod fingers;
 pub mod guide;
 pub mod keys;
 pub mod node;
@@ -52,6 +53,7 @@ pub mod overlay;
 pub mod pages;
 pub mod seat;
 pub mod table;
+pub mod told;
 pub mod window;
 
 pub use ask::{Mode, Who};

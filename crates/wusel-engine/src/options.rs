@@ -42,16 +42,6 @@ fn changed_title(base: usize) -> String {
     tr!("page-preset-own", name = tr!(&format!("preset-{}", BUILTIN[base])).as_str())
 }
 
-/// The few presets that arrows go through: the built-in ones, those with a star, and those used last.
-pub fn at_hand() -> Vec<Preset> {
-    let store = store();
-    let (all, mut marks, active) = (store.list(), store.marks(), active().id);
-    let marks: Vec<_> = all.iter().map(|p| marks.remove(&p.id).unwrap_or_default()).collect();
-    let marked: Vec<_> = all.iter().zip(&marks).map(|(p, m)| (p.name.as_str(), !p.custom, m)).collect();
-    let few = wusel_options::short_list(&marked, all.iter().position(|p| p.id == active).unwrap_or(RECOMMENDED));
-    few.into_iter().map(|n| all[n].clone()).collect()
-}
-
 pub fn description(p: &Preset) -> String {
     if !p.custom {
         return tr!(&format!("preset-{}-desc", p.id));
@@ -62,11 +52,19 @@ pub fn description(p: &Preset) -> String {
 
 /// The option is shown on this machine.
 pub fn offered(o: &Opt) -> bool {
+    #[cfg(test)]
+    if EVERY.get().is_some() {
+        return true;
+    }
     match o.key {
         // a platform that installs updates itself has no use for it
         "auto_updates" => !crate::platform::get().manages_updates(),
         "hd_graphics" | "hd_ground" | "hd_memory" => crate::hd::folder().is_some(),
+        "graphics_packs" => crate::home::sources::has_packs(),
+        "ground_set" => crate::landscape::sets_to_choose(),
         "look_tribes" => wusel_match::files::folder(GameId::S3).is_some(),
+        // what the own menu of a game is like
+        "menus_tidy" | "menus_drawn" => value("menu") == 0,
         // these looks have no evening
         "menu_hour" => !(0..=3).contains(&value("menu")),
         "fullscreen" | "resizable_window" | "fullscreen_key" | "controller" | "split_screen" => !cfg!(target_os = "android"),
@@ -74,9 +72,27 @@ pub fn offered(o: &Opt) -> bool {
     }
 }
 
+/// So many of its choices there are on this machine.
+pub fn choices(o: &Opt) -> usize {
+    match (o.kind, o.key) {
+        (Kind::Choice(_), "pointer") if crate::hd::folder().is_none() => 3,
+        (Kind::Choice(words), _) => words.len(),
+        _ => 0,
+    }
+}
+
+/// What a choice comes to on this machine: a preset may want one that is not here, which is as the
+/// first then, the original's.
+pub fn there(o: &Opt, v: i32) -> i32 {
+    match o.kind {
+        Kind::Choice(_) if v as usize >= choices(o) => 0,
+        _ => v,
+    }
+}
+
 /// The value as shown.
 pub fn label(o: &Opt, v: i32) -> String {
-    let v = o.clean(v);
+    let v = there(o, o.clean(v));
     match o.kind {
         Kind::Switch => tr!(if v != 0 { "sp-on" } else { "sp-off" }),
         Kind::Choice(words) => tr!(words[v as usize].1),
@@ -114,6 +130,15 @@ struct Active {
     campaign: Option<usize>,
     /// What the key for the pictures says, for each of [`Pictures`].
     shown: [Option<Shown>; 3],
+    /// What it said before a match began with other pictures, see [`lend`].
+    before: Option<[Option<Shown>; 3]>,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// (tests of whole pages) In this thread every option is there and has this value, or the
+    /// nearest it can have.
+    pub static EVERY: std::cell::Cell<Option<i32>> = const { std::cell::Cell::new(None) };
 }
 
 /// Raised when values may have changed, see [`version`].
@@ -125,8 +150,36 @@ pub fn version() -> u32 {
     VERSION.load(Ordering::Relaxed)
 }
 
+/// As many threads for matches as the option `threads` says, also when it has just changed: for
+/// everybody who lets one go on.
+pub(crate) fn use_cores() {
+    const THREADS: [usize; 6] = [0, 1, 2, 4, 8, 16];
+    static SEEN: AtomicU32 = AtomicU32::new(u32::MAX);
+    let now = version();
+    if SEEN.swap(now, Ordering::Relaxed) != now {
+        wusel_threads::pool::set(THREADS.get(value("threads") as usize).copied().unwrap_or(0));
+    }
+}
+
 pub(crate) fn changed() {
     VERSION.fetch_add(1, Ordering::Relaxed);
+}
+
+impl Active {
+    fn new(preset: Preset) -> Self {
+        Active { preset, session: None, campaign: None, shown: Default::default(), before: None }
+    }
+
+    /// See [`lend`].
+    fn lend(&mut self, pictures: Option<(Pictures, Shown)>) {
+        if let Some(before) = self.before.take() {
+            self.shown = before;
+        }
+        if let Some((kind, shown)) = pictures {
+            self.before = Some(self.shown);
+            self.shown[kind as usize] = Some(shown);
+        }
+    }
 }
 
 static ACTIVE: RwLock<Option<Active>> = RwLock::new(None);
@@ -138,7 +191,7 @@ fn with_active<T>(f: impl FnOnce(&Active) -> T) -> T {
     let id = crate::settings::get().preset;
     let preset = store().load(&id).unwrap_or_else(|| Preset::builtin(RECOMMENDED));
     let mut w = ACTIVE.write().unwrap_or_else(|e| e.into_inner());
-    let a = w.get_or_insert(Active { preset, session: None, campaign: None, shown: Default::default() });
+    let a = w.get_or_insert(Active::new(preset));
     f(a)
 }
 
@@ -196,6 +249,10 @@ pub fn value(key: &str) -> i32 {
         debug_assert!(false, "unknown option {key}");
         return 0;
     };
+    #[cfg(test)]
+    if let Some(v) = EVERY.get() {
+        return o.clean(v);
+    }
     if o.scope == Scope::Global {
         return global_value(o, &crate::settings::get());
     }
@@ -219,12 +276,45 @@ pub fn on(key: &str) -> bool {
     value(key) != 0
 }
 
-/// How much sharper the land is drawn, in percent.
-pub fn sharpen() -> i32 {
+/// The mouse pointer while the map is dragged (option `drag_hides_pointer`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dragging {
+    /// The pointer or the sign of the original stands where the hand began.
+    Original,
+    Hidden,
+    /// It stands there as it was.
+    Stays,
+}
+
+pub fn dragging() -> Dragging {
+    match value("drag_hides_pointer") {
+        0 => Dragging::Original,
+        1 => Dragging::Hidden,
+        _ => Dragging::Stays,
+    }
+}
+
+/// How much sharper the land is drawn, in percent. `hd`: it is drawn with the HD graphics, which
+/// the original with them sharpens as much as this. The steps are far enough apart to be seen.
+pub fn sharpen(hd: bool) -> i32 {
     match value("sharpen") {
-        0 => 0,
         1 => 40,
-        _ => 90,
+        2 => 150,
+        3 if hd => 80,
+        4 if hd => 150,
+        _ => 0,
+    }
+}
+
+/// The next value of "sharpen" for a button that goes through them: each one sharper than the one
+/// before, and none that changes nothing ("HD only" while the HD graphics are off is "off").
+pub fn sharper(now: i32, hd: bool) -> i32 {
+    match (now, hd) {
+        (0, _) => 1,
+        (1, true) => 3,
+        (1, false) | (3, true) => 2,
+        (3 | 4, false) => 1,
+        _ => 0,
     }
 }
 
@@ -233,6 +323,18 @@ static NO_WORLD: AtomicBool = AtomicBool::new(false);
 /// The program was started with `--no-world`.
 pub fn start_without_world() {
     NO_WORLD.store(true, Ordering::Relaxed);
+}
+
+static DEBUG: AtomicBool = AtomicBool::new(false);
+
+/// The program was started with `--debug`: the debug view is there, new matches allow cheats
+/// without asking, and everybody sees it at the player's name.
+pub fn start_with_debug() {
+    DEBUG.store(true, Ordering::Relaxed);
+}
+
+pub fn started_with_debug() -> bool {
+    DEBUG.load(Ordering::Relaxed)
 }
 
 /// In a match only the interface is drawn, not the land and what is on it.
@@ -247,18 +349,19 @@ pub fn set_active(p: Preset) {
     if p.id != active().id {
         for game in PINNED {
             if let Some(all) = p.pinned(game) {
-                crate::settings::update(|s| _ = s.counters.insert(game.into(), all.into()));
+                let block = (game == "s4").then_some(crate::glance::BLOCK);
+                crate::settings::update(|s| s.counters.extend([game].into_iter().chain(block).map(|kept| (kept.into(), all.into()))));
             }
         }
     }
     let mut w = ACTIVE.write().unwrap_or_else(|e| e.into_inner());
-    let new = Active { preset: p, session: None, campaign: None, shown: Default::default() };
+    let new = Active::new(p);
     *w = Some(match w.take() {
         Some(old) => {
             // whoever chooses pictures in the settings wants to see them
             let same = |kind: &Pictures| kind.values(&old.preset).eq(kind.values(&new.preset));
             let shown = PICTURES.map(|kind| old.shown[kind as usize].filter(|_| same(&kind)));
-            Active { session: old.session, campaign: old.campaign, shown, ..new }
+            Active { session: old.session, campaign: old.campaign, shown, before: old.before, ..new }
         }
         None => new,
     });
@@ -468,6 +571,16 @@ pub fn may_open_chains() -> bool {
     players_own("chains_button")
 }
 
+/// The "?" at the panel leads to everything one can look up.
+pub fn may_ask_for_help() -> bool {
+    players_own("help_button")
+}
+
+/// The games' own menus have a button to write to the makers of the program.
+pub fn may_report() -> bool {
+    players_own("report_button")
+}
+
 /// Which keys a match begins with: those of each original, or the same in every game.
 /// (They stay in a campaign, whose missions may have a preset of their own.)
 pub fn keys() -> wusel_input::alike::Layout {
@@ -480,6 +593,10 @@ pub fn has_touch_buttons() -> bool {
 }
 
 fn players_own(key: &str) -> bool {
+    #[cfg(test)]
+    if let Some(v) = EVERY.get() {
+        return v != 0;
+    }
     !forced_vanilla() && find(key).is_some_and(|o| with_active(|a| a.preset.value(o) != 0))
 }
 
@@ -496,6 +613,18 @@ pub fn switch_pictures(stage: Stage) -> Option<Shown> {
     }
     changed();
     Some(now)
+}
+
+/// These pictures for one match, as if somebody had pressed the key for them; `None` when it is
+/// over: what was shown before comes back.
+pub fn lend(pictures: Option<(Pictures, Shown)>) {
+    if with_active(|a| pictures.is_none() && a.before.is_none()) {
+        return;
+    }
+    if let Some(a) = ACTIVE.write().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        a.lend(pictures);
+    }
+    changed();
 }
 
 /// Change an option. A preset option changes the active preset; a
@@ -532,12 +661,15 @@ pub fn global_value(o: &Opt, s: &crate::settings::Settings) -> i32 {
     match o.key {
         "language" => crate::settings::LANGUAGES.iter().position(|l| l.0 == s.language).unwrap_or(0) as i32,
         "fullscreen" => s.fullscreen.or(crate::platform::get().defaults().fullscreen).unwrap_or(true) as i32,
+        "menu_size" => s.menu_size.into(),
         "fx_volume" => (a.fx as i32 + 5) / 10,
         "music_volume" => (a.music as i32 + 5) / 10,
+        "own_music" => a.user_mp3 as i32,
         "controller" => s.controller as i32,
         "auto_updates" => s.auto_updates as i32,
         "show_changelog" => s.show_changelog as i32,
         "crash_reports" => s.crash_reports as i32,
+        "guests" => s.guests as i32,
         _ => 0,
     }
 }
@@ -547,12 +679,15 @@ fn set_global(o: &Opt, v: i32, s: &mut crate::settings::Settings) {
     match o.key {
         "language" => s.language = language(v).0,
         "fullscreen" => s.fullscreen = Some(on),
+        "menu_size" => s.menu_size = o.clean(v) as u8,
         "fx_volume" => s.fx = Some((v * 10) as u8),
         "music_volume" => s.music = Some((v * 10) as u8),
+        "own_music" => s.user_mp3 = Some(on),
         "controller" => s.controller = on,
         "auto_updates" => s.auto_updates = on,
         "show_changelog" => s.show_changelog = on,
         "crash_reports" => s.crash_reports = on,
+        "guests" => s.guests = on,
         _ => {}
     }
 }
@@ -560,7 +695,11 @@ fn set_global(o: &Opt, v: i32, s: &mut crate::settings::Settings) {
 /// The options that every player of a match of these games shares, for
 /// `wusel_match::setup::Setup::options`.
 pub fn rules(games: &[GameId]) -> Vec<(String, i32)> {
-    effective().rules(&games.iter().map(|&g| Game::from(g)).collect::<Vec<_>>())
+    let mut all = effective().rules(&games.iter().map(|&g| Game::from(g)).collect::<Vec<_>>());
+    if started_with_debug() {
+        all.iter_mut().filter(|(key, _)| key == "cheats").for_each(|r| r.1 = 1);
+    }
+    all
 }
 
 /// The same for a new match of Settlers IV that is made without a setup.
@@ -585,7 +724,23 @@ pub fn session_rules(m: &Match) -> Vec<(String, i32)> {
             r.1 = v;
         }
     }
+    // (guests who come later have to know it before they read the match)
+    if m.s4().is_some_and(|g| !g.rules().multiplayer) {
+        all.push((wusel_net::lockstep::VALUES_ALONE.into(), 1));
+    }
     all
+}
+
+/// A match with this among its options goes on from a replay.
+const PLAYS_ON: &str = "plays-on";
+
+/// The same for one that goes on from a replay: everybody has to know that it counts for nothing.
+pub fn session_rules_again(m: &Match) -> Vec<(String, i32)> {
+    session_rules(m).into_iter().chain([(PLAYS_ON.into(), 1)]).collect()
+}
+
+pub fn is_again(options: Option<&[(String, i32)]>) -> bool {
+    options.is_some_and(|o| o.iter().any(|(key, on)| key == PLAYS_ON && *on != 0))
 }
 
 /// A network game starts with the host's rules (`None`: it ended); unknown
@@ -601,6 +756,17 @@ pub fn set_session_rules(rules: Option<&[(String, i32)]>) {
         a.session = session;
     }
     changed();
+}
+
+/// How fast a match with others runs, as its host wants it.
+pub fn match_speed() -> f32 {
+    with_active(|a| speed_of(&a.session))
+}
+
+/// (A host of an older release says nothing about it: as usual, whatever the preset here has.)
+fn speed_of(session: &Session) -> f32 {
+    let said = session.iter().flatten().find(|(k, _)| k == "match_speed").map_or(0, |(_, v)| *v);
+    if said == 0 { 1.0 } else { said as f32 / 100.0 }
 }
 
 /// A network game runs with the host's values of the `Scope::Rule`
@@ -647,6 +813,21 @@ fn summary_of(p: &Preset) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The button of the side panel goes through all that can be seen, once each.
+    #[test]
+    fn each_step_of_sharpness_is_another_one() {
+        let from = |start: i32, hd| std::iter::successors(Some(start), move |&v| Some(sharper(v, hd)));
+        assert_eq!(from(0, true).take(5).collect::<Vec<_>>(), [0, 1, 3, 2, 0]);
+        assert_eq!(from(0, false).take(4).collect::<Vec<_>>(), [0, 1, 2, 0]);
+        assert_eq!([sharper(3, false), sharper(4, false), sharper(4, true)], [1, 1, 0]);
+    }
+
+    #[test]
+    fn the_host_says_how_fast_a_match_runs() {
+        let said = |all: &[(&str, i32)]| Some(all.iter().map(|&(k, v)| (k.to_string(), v)).collect());
+        assert_eq!([None, said(&[]), said(&[("match_speed", 0)]), said(&[("cheats", 1), ("match_speed", 250)])].map(|s| speed_of(&s)), [1.0, 1.0, 1.0, 2.5]);
+    }
 
     /// The texts of the options and presets are tested in `wusel-options`;
     /// these are the client's own around them.
@@ -701,18 +882,36 @@ mod tests {
     }
 
     #[test]
+    fn a_match_can_begin_with_other_pictures() {
+        let ask = |a: &Active, key: &str| switched(a, find(key).unwrap()).unwrap_or_else(|| chosen(a, find(key).unwrap()));
+        let mut a = Active::new(Preset::builtin(0));
+        a.shown[Pictures::Tribes as usize] = Some(Shown::Others);
+        a.lend(Some((Pictures::Lands, Shown::Game(2))));
+        assert_eq!([ask(&a, "look_ground"), ask(&a, "look_romans"), ask(&a, "look_tribes")], [2, 0, 1]);
+        // the next match begins straight after this one, and with pictures of its own
+        a.lend(Some((Pictures::Lands, Shown::Game(1))));
+        assert_eq!(ask(&a, "look_ground"), 1);
+        a.lend(None);
+        assert_eq!([ask(&a, "look_ground"), ask(&a, "look_tribes")], [0, 1], "as it was");
+        // the player's choice stays when no pictures were lent
+        a.shown[Pictures::Lands as usize] = Some(Shown::Game(3));
+        a.lend(None);
+        assert_eq!(ask(&a, "look_ground"), 3);
+    }
+
+    #[test]
     fn one_key_for_other_pictures() {
         let ask = |a: &Active, key: &str| switched(a, find(key).unwrap()).unwrap_or_else(|| chosen(a, find(key).unwrap()));
         let press = |a: &mut Active, kind: Pictures| {
             let game = if kind == Pictures::Lands { Game::S3 } else { Game::S4 };
             a.shown[kind as usize] = Some(Stage { kind, game, there: &[1] }.next(a));
         };
-        let new = |preset: Preset| Active { preset, session: None, campaign: None, shown: Default::default() };
+        let new = Active::new;
         // nothing chosen: everything from the other game, and back
         let mut a = new(Preset::builtin(1));
         press(&mut a, Pictures::Lands);
         assert!(LANDS.iter().all(|key| ask(&a, key) == 1) && PEOPLES.iter().all(|key| ask(&a, key) == 0));
-        assert_eq!([ask(&a, "hd_graphics"), ask(&a, "look_tribes")], [0, 0], "only what was asked for");
+        assert_eq!([ask(&a, "hd_graphics"), ask(&a, "look_tribes")], [2, 0], "only what was asked for");
         press(&mut a, Pictures::Lands);
         assert!(Pictures::Lands.keys().all(|key| ask(&a, key) == 0));
         // the player's own mixture comes back
@@ -756,7 +955,7 @@ mod tests {
         let walk = |changes: &[(&str, i32)], steps: usize| -> Vec<[i32; 3]> {
             let mut preset = Preset::own("Mine", 2);
             changes.iter().for_each(|(key, v)| preset.set(find(key).unwrap(), *v));
-            let mut a = Active { preset, session: None, campaign: None, shown: Default::default() };
+            let mut a = Active::new(preset);
             let step = |_| {
                 a.shown[0] = Some(stage.next(&a));
                 ["look_buildings", "look_ground", "look_nubians"].map(|key| ask(&a, key))
@@ -782,7 +981,7 @@ mod tests {
         // (somebody of Settlers II plays no part here)
         preset.set(find("look_nubians").unwrap(), 7);
         let walk = |preset: &Preset| -> Vec<Shown> {
-            let mut a = Active { preset: preset.clone(), session: None, campaign: None, shown: Default::default() };
+            let mut a = Active::new(preset.clone());
             (0..5).map(|_| *a.shown[0].insert(stage.next(&a))).collect()
         };
         let [two, three, four] = [3, 2, 1].map(Shown::Game);

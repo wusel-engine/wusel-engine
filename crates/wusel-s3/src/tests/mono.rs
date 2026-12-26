@@ -29,6 +29,7 @@ const OFF: Options = Options {
     stone_mine: false,
     signs_stay: false,
     agreed: Agreed { peace: 0, axis: false, mines: 0, endless_fish: false, allied_ferries: false, statistics: 0, given_up: 0 },
+    transport_order: 0,
 };
 
 fn with(list: &[(&str, i32)]) -> Changes {

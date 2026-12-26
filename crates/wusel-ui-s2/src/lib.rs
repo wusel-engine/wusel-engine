@@ -94,6 +94,7 @@
 pub mod addons;
 pub mod art;
 pub mod demo;
+pub mod fingers;
 pub mod first;
 pub mod frame;
 pub mod game;
@@ -106,6 +107,7 @@ pub mod look;
 pub mod options;
 pub mod paint;
 mod spare;
+pub mod told;
 pub mod ui;
 pub mod window;
 pub mod windows;

@@ -5,8 +5,10 @@
 
 use super::Now;
 
-/// The speeds there are to choose from.
-pub const SPEEDS: [f32; 7] = [0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0];
+/// The speeds there are to choose from. The last one is as fast as the machine can.
+pub const SPEEDS: [f32; 10] = [0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 50.0, 100.0, 1000.0];
+/// So many of them are for everybody; the others for somebody who watches alone and looks for a fault.
+pub const USUAL: usize = 7;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Clock {
@@ -72,6 +74,11 @@ impl Clock {
     /// Ticks in so many milliseconds of the people who watch.
     pub fn ticks_in(&self, ms: f32) -> f32 {
         ms / self.tick_ms * SPEEDS[usize::from(self.speed).min(SPEEDS.len() - 1)]
+    }
+
+    /// So many ticks behind it a picture may be that still goes on tick by tick.
+    pub fn close(&self) -> u32 {
+        self.ticks_in(1000.0) as u32 + 4
     }
 
     pub fn runs(&self) -> bool {

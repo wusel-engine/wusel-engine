@@ -75,7 +75,12 @@ impl Match {
 
     /// With this order `player` gives up. `None`: they cannot, or no longer.
     pub fn giving_up(&self, player: u8) -> Option<Order> {
-        if !self.plays(player) || self.computer(player).is_some() || self.defeated(player) || self.won(player) {
+        self.computer(player).is_none().then(|| self.losing(player)).flatten()
+    }
+
+    /// The same also for a computer player: the cheat.
+    pub fn losing(&self, player: u8) -> Option<Order> {
+        if !self.plays(player) || self.defeated(player) || self.won(player) {
             return None;
         }
         if self.s4().is_some_and(|g| g.mil.winner.is_some()) || self.s3().is_some_and(|s| s.players.iter().any(|p| p.won)) {

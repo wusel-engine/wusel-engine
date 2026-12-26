@@ -44,7 +44,18 @@ impl Menu {
             false if r.running => self.t("room-running"),
             false => String::new(),
         };
-        Menu::line(&[&self.needs_note(r.needs.as_ref()), &r.map, &players, &place, &running])
+        let cheats = if r.cheats { self.t("with-cheats") } else { String::new() };
+        Menu::line(&[&self.needs_note(r.needs.as_ref()), &r.map, &players, &place, &running, &cheats])
+    }
+
+    /// "Kim (since December 2026)": with whom one plays.
+    pub(super) fn known_since(&self, name: &str, since: &str) -> String {
+        if since.is_empty() { name.into() } else { self.tw("name-since", &[("name", name), ("month", since)]) }
+    }
+
+    /// (Not in the line itself: a narrow list leaves out what stands beside a name if it is too long.)
+    fn account_since(&self, since: &str) -> String {
+        if since.is_empty() { String::new() } else { self.tw("account-since", &[("month", since)]) }
     }
 
     /// Why nobody here can join it.
@@ -58,11 +69,12 @@ impl Menu {
 
     fn room_items(&self) -> Items {
         let l = &self.at.online.rooms;
-        let shown = |r: &&Room| l.game.is_empty() || r.games.iter().any(|g| tag(*g) == l.game);
+        let game = self.game_of(l);
+        let shown = |r: &&Room| game.is_empty() || r.games.iter().any(|g| tag(*g) == game);
         self.kept("room-list", l, || {
             let make = |r: &Room| {
                 let item = Item {
-                    badge: r.games.first().map_or("", |g| badge(tag(*g))).into(),
+                    badge: r.games.first().map_or("", |g| self.badge_of(tag(*g))).into(),
                     note: self.room_note(r).into(),
                     ..Item::new(self.id(&format!("room:{}", r.id)), &r.name)
                 };
@@ -78,9 +90,10 @@ impl Menu {
     fn friend_items(&self) -> Items {
         self.kept("friend-list", &self.at.online.friends, || {
             let o = &self.world.online;
+            let since = |name: &String| o.since.get(name).map_or_else(String::new, |s| self.account_since(s));
             let mut all = Vec::new();
             for (id, name) in &o.incoming {
-                let item = Item { sign: Some(Sign::Star), note: self.t("friend-asks").into(), ..Item::new(self.id(&format!("request:{id}")), name) };
+                let item = Item { sign: Some(Sign::Star), note: self.t("friend-asks").into(), help: since(name).into(), ..Item::new(self.id(&format!("request:{id}")), name) };
                 all.push(item);
             }
             for f in &o.friends {
@@ -91,7 +104,7 @@ impl Menu {
                     Presence::Here => (self.t("friend-here"), Some(Sign::Person)),
                     Presence::In(r) => (self.tw("friend-in", &[("map", &r.map)]), Some(Sign::Flag)),
                 };
-                all.push(Item { sign, note: note.into(), ..Item::new(self.id(&format!("friend:{}", f.id)), &f.name) });
+                all.push(Item { sign, note: note.into(), help: self.account_since(&f.since).into(), ..Item::new(self.id(&format!("friend:{}", f.id)), &f.name) });
             }
             for (id, name) in &o.outgoing {
                 all.push(Item { note: self.t("friend-asked").into(), ..Item::new(self.id(&format!("request:{id}")), name) });
@@ -108,11 +121,18 @@ impl Menu {
             games.join(", "),
             self.tw("version", &[("version", &r.version)]),
         ];
+        if !r.people.is_empty() {
+            let all: Vec<String> = r.people.iter().map(|(name, since)| self.known_since(name, since)).collect();
+            lines.insert(2, all.join(", "));
+        }
         if r.replay {
             lines.push(self.t("room-replay-text"));
         }
         if r.modded {
             lines.push(self.t("room-modded"));
+        }
+        if r.cheats {
+            lines.push(self.t("with-cheats"));
         }
         let other = r.needs.as_ref().map(|n| self.needs_words(n, false));
         let problem = self.room_problem(r).or(other).map_or(String::new(), |p| format!("*{}*\n\n", plain(&p)));
@@ -122,7 +142,7 @@ impl Menu {
     pub(crate) fn online(&self) -> Page {
         let (o, can, net) = (&self.at.online, &self.world.can, &self.world.online);
         let friends = o.tab == 1 && can.friends;
-        let mut p = Page::new("online", "online", &self.t("online"));
+        let mut p = Page::new("online", "online", &self.t(if self.world.only.is_some() { "original-multi" } else { "online" }));
         if can.friends {
             let names = vec![self.t("tab-rooms"), self.t("friends")];
             p = p.with("tabs", Body::Pick(Pick { tabs: true, ..self.pick("tab", "", names, friends as usize) }));
@@ -210,10 +230,17 @@ impl Menu {
         p.with("more", self.small_items("online-more", more)).with("help", Body::Explain(2)).hint(Action::Confirm, &self.t("hint-choose"))
     }
 
+    /// Which ladder is shown.
+    fn ladder_at(&self) -> usize {
+        let all = &self.world.online.ladders;
+        let own = self.world.alone().and_then(|g| all.iter().position(|l| l.game == g));
+        own.unwrap_or(self.at.online.ladder).min(all.len().saturating_sub(1))
+    }
+
     pub(crate) fn ranked(&self) -> Page {
         let net = &self.world.online;
         let mut p = Page::new("ranked", "ranked", &self.t("ranked"));
-        let at = self.at.online.ladder.min(net.ladders.len().saturating_sub(1));
+        let at = self.ladder_at();
         if net.ladders.len() > 1 {
             let names = net.ladders.iter().map(|l| badge(tag(l.game)).into()).collect();
             p = p.with("game", Body::Pick(Pick { tabs: true, ..self.pick("ladder", "", names, at) }));
@@ -261,7 +288,7 @@ impl Menu {
             (What::Text(t), "code") => self.at.online.code = t.clone(),
             (What::Press, "seek") => {
                 let seeking = self.world.online.seeking.is_some();
-                let game = self.world.online.ladders.get(self.at.online.ladder).map(|l| l.game);
+                let game = self.world.online.ladders.get(self.ladder_at()).map(|l| l.game);
                 self.out(Out::Seek(game.filter(|_| !seeking)));
             }
             (What::Press, "add-friend") => {

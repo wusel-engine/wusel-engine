@@ -20,6 +20,7 @@ use wusel_s3::guests::Foreign;
 use wusel_s3::kinds::{Arm, BuildingKind, HEALTH_UNIT, MovableKind};
 use wusel_s3::land::Shared;
 use wusel_s3::state::State as S3;
+use wusel_threads::pieces::Pieces;
 
 /// The whole map is looked through once in so many ticks (0.8 seconds).
 const SCAN: i32 = 16;
@@ -145,16 +146,16 @@ pub struct SoldierPair {
 pub struct S3Link {
     pub pairs: Vec<TowerPair>,
     pub soldiers: Vec<SoldierPair>,
-    land: Vec<u8>,
+    land: Pieces<u8>,
     /// 0 nothing, [`TREE`], 2 and more: so many pieces of stone and one.
-    nature: Vec<u8>,
-    in_the_way: Vec<u8>,
+    nature: Pieces<u8>,
+    in_the_way: Pieces<u8>,
     /// Of Settlers IV.
-    terrain: Vec<u8>,
+    terrain: Pieces<u8>,
     /// Of Settlers IV and Settlers III.
-    heights: Vec<[u8; 2]>,
+    heights: Pieces<[u8; 2]>,
     /// What Settlers IV has below the cells, and how much Settlers III has.
-    resources: Vec<[u8; 2]>,
+    resources: Pieces<[u8; 2]>,
     /// The land has been compared up to this state of both games. Not saved: comparing twice
     /// changes nothing.
     #[serde(skip)]
@@ -173,9 +174,9 @@ impl S3Link {
         let mut link = Self {
             pairs: Vec::new(),
             soldiers: Vec::new(),
-            land: vec![0; cells],
-            nature: vec![0; cells],
-            in_the_way: vec![0; cells],
+            land: Pieces::of(0, cells),
+            nature: Pieces::of(0, cells),
+            in_the_way: Pieces::of(0, cells),
             terrain: s4.world.ground.clone(),
             heights: s4.world.height.iter().map(|&h| [h, height_to_s3(h)]).collect(),
             resources: (0..cells).map(below).collect(),
@@ -580,16 +581,16 @@ impl S3Link {
             }
             self.seen = Some(now);
             let (mut for_s3, mut for_s4) = (Vec::new(), Vec::new());
-            for (i, known) in self.land.iter_mut().enumerate() {
+            for i in 0..self.land.len() {
                 let (in_s3, in_s4) = (Self::land_of_s3(s3, i), Self::land_of_s4(s4, i));
                 if in_s3 == in_s4 {
-                    *known = in_s4;
-                } else if in_s4 != *known {
-                    *known = in_s4;
+                    self.land.set(i, in_s4);
+                } else if in_s4 != self.land[i] {
+                    self.land[i] = in_s4;
                     let owner = (in_s4 & !HELD).checked_sub(1);
                     for_s3.push((to_s3(s4.world.pos(i)), Foreign { owner, held: in_s4 & HELD != 0 }));
                 } else {
-                    *known = in_s3;
+                    self.land[i] = in_s3;
                     for_s4.push((s4.world.pos(i), in_s3 & !HELD, in_s3 & HELD != 0));
                 }
             }
@@ -629,7 +630,8 @@ impl S3Link {
     fn surface(&mut self, s3: &mut S3, s4: &mut Game, c: Pos, i: usize) {
         let Some(land) = s3.land_mut() else { return };
         let (p, terrain) = (to_s3(c), s4.world.ground[i]);
-        let before = std::mem::replace(&mut self.terrain[i], terrain);
+        let before = self.terrain[i];
+        self.terrain.set(i, terrain);
         if landscape(before) != landscape(terrain) {
             land.replace_landscape(p, landscape(terrain));
         }
@@ -711,7 +713,7 @@ impl S3Link {
                 _ => Shared::Stone(now - 1),
             });
         }
-        self.nature[i] = now;
+        self.nature.set(i, now);
     }
 
     /// Answers whether a building of Settlers III is in the way of Settlers IV, if that has
@@ -737,7 +739,7 @@ impl S3Link {
             s4.guest_clears(c);
         }
         let bit = |on: bool, bit: u8| if on { bit } else { 0 };
-        self.in_the_way[i] = bit(from_s4, FROM_S4) | bit(from_s3, FROM_S3) | bit(building.is_some(), BUILT_ON);
+        self.in_the_way.set(i, bit(from_s4, FROM_S4) | bit(from_s3, FROM_S3) | bit(building.is_some(), BUILT_ON));
         (from_s3 != (before & FROM_S3 != 0)).then_some(from_s3)
     }
 

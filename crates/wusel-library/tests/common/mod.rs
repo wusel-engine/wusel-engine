@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use wusel_library::facts::Facts;
-use wusel_library::{Config, Library, ListAddress, Trust};
+use wusel_library::{Config, Error, Got, Library, ListAddress, Order, Trust};
 
 // ---- the server ----
 
@@ -200,6 +200,28 @@ pub fn zip(files: &[(&str, &[u8])]) -> Vec<u8> {
     w.finish().unwrap().into_inner()
 }
 
+pub fn seven_zip(files: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut w = sevenz_rust2::ArchiveWriter::new(std::io::Cursor::new(Vec::new())).unwrap();
+    for (name, data) in files {
+        w.push_archive_entry(sevenz_rust2::ArchiveEntry::new_file(name), Some(*data)).unwrap();
+    }
+    w.finish().unwrap().into_inner()
+}
+
+/// Takes a file or folder over and waits for the answer.
+pub fn hand_over(library: &Library, order: Order) -> Result<Got, Error> {
+    let path = order.path.clone();
+    library.hand_over(order);
+    let mut answer = None;
+    until("what was handed over", || {
+        answer = library.take_added();
+        answer.is_some()
+    });
+    let answer = answer.unwrap();
+    assert_eq!(answer.path, path);
+    answer.result
+}
+
 /// A map for [`check`]: a line with its facts, then something to load.
 pub fn map(game: &str, title: &str, size: u32) -> Vec<u8> {
     format!("test map|{game}|{title}|{size}\n").into_bytes()
@@ -280,7 +302,7 @@ pub fn config(folder: &Folder, list: &Value) -> Config {
     let mut config = Config::new(&folder.0);
     config.built_in = (pack(list).into(), Vec::new().into());
     config.trust = Trust::Published;
-    config.check = Arc::new(check);
+    (config.check, config.glance) = (Arc::new(check), Arc::new(check));
     (config.widelands_given, config.widelands_programs) = (Vec::new(), Vec::new());
     config
 }

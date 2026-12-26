@@ -16,7 +16,7 @@ use wusel_game::military::{DARK_TRIBE, TowerOp, warrior_type, wt};
 /// The build page that shows the houses.
 const PAGE: usize = 9;
 /// Its picture of boards becomes the one of mana.
-const MANA_ICON: u16 = 503;
+pub(super) const MANA_ICON: u16 = 503;
 
 const SLOTS: [&str; 4] = ["ui-dark-swordsmen", "ui-dark-bowmen", "ui-dark-shamans", "ui-dark-gardeners"];
 
@@ -228,8 +228,8 @@ impl Ui {
                 self.set_hidden(c, l.id, !on);
             }
         }
-        // (below the row of signs a site has)
-        let top = if b.site.is_some() { 172.0 } else { 136.0 };
+        // (below the row of signs of a site, and the farm's working area)
+        let top = if b.site.is_some() || b.btype == set::FARM { 172.0 } else { 136.0 };
         let (x, mut y) = (f32::from(cont.x) + 14.0, f32::from(cont.y) + top);
         let mut line = |ui: &mut Ui, text: String| {
             ui.extras.push(Extra::label([x, y, 184.0, 18.0], text));

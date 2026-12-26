@@ -2,7 +2,7 @@
 //! direction at a time and handles blocking.
 
 use crate::grid::Pos;
-use crate::path::{Occupancy, WalkerKind, coarse_path, fine_path, long_path};
+use crate::path::{Occupancy, WalkerKind, coarse_path, fine_path};
 use crate::tiling::Tiling;
 use crate::world::World;
 use serde::{Deserialize, Serialize};
@@ -80,9 +80,6 @@ pub struct Ctx<'a> {
     pub occ: &'a dyn Occupancy,
     /// Next fine cell of the walker standing on a cell (head-on detection).
     pub next_of: &'a dyn Fn(Pos) -> Option<Pos>,
-    /// Two who walk towards each other may change places, and nobody gives up before he has looked
-    /// at the whole land for a way.
-    pub swap: bool,
 }
 
 impl Walker {
@@ -106,11 +103,6 @@ impl Walker {
     pub fn again(&mut self, pos: Pos) {
         let retry = if self.next == Some(pos) { 0 } else { self.retry };
         *self = Walker { retry, ..Walker::default() };
-    }
-
-    /// Whoever is in the way is about to go: this attempt does not count.
-    pub fn not_in_vain(&mut self) {
-        self.retry = self.retry.saturating_sub(1);
     }
 
     fn arrived_at(&self, pos: Pos) -> bool {
@@ -220,15 +212,7 @@ impl Walker {
                         }
                         None => {
                             self.fine_failures += 1;
-                            // whoever makes way does not give up while there is one, however long
-                            let long = (ctx.swap && self.fine_failures >= 2).then(|| long_path(w, ctx.tiling, ctx.kind, pos, self.aim)).flatten();
-                            if let Some(steps) = long {
-                                self.fine_failures = 0;
-                                self.coarse = [self.aim].into();
-                                self.fine = steps.into();
-                                self.next = None;
-                                self.state = State::Stepping;
-                            } else if self.fine_failures >= 2 {
+                            if self.fine_failures >= 2 {
                                 self.state = State::Failed;
                             } else {
                                 self.state = State::PlanCoarse;
@@ -293,10 +277,7 @@ impl Walker {
                             self.state = State::PlanFine;
                             continue;
                         }
-                        if (self.retry == 1 || !ctx.swap)
-                            && w.map_obj[w.idx(next)] != 0
-                            && (ctx.next_of)(next) == Some(pos)
-                        {
+                        if w.map_obj[w.idx(next)] != 0 && (ctx.next_of)(next) == Some(pos) {
                             // head-on: re-plan at once
                             met |= self.retry == 1;
                             self.next = None;
@@ -322,5 +303,41 @@ impl Walker {
         }
         self.state = State::GoalCheck;
         WalkResult::Wait
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::{Edge, tests::world};
+
+    /// Carriers go round what is not theirs, whatever number their player has. (Players had a bit
+    /// each in the tiles once, then a number; the search still asked for the bits: it led carriers
+    /// to the border, they gave up there and dropped what they carried.)
+    #[test]
+    fn workers_go_round_foreign_land() {
+        for (owner, other) in [(1, 0), (1, 2), (2, 1), (7, 12), (15, 16), (16, 0), (17, 16), (31, 32), (250, 1)] {
+            let mut w = world(160, 112, Edge::End);
+            for i in 0..w.cells() {
+                let p = w.pos(i);
+                w.ground[i] = crate::world::ground::GRASS;
+                w.owner[i] = if (60..100).contains(&p.x) && p.y < 84 { other } else { owner };
+            }
+            let tiling = Tiling::new(&w);
+            let (mut pos, goal) = (Pos::new(40, 20), Pos::new(120, 22));
+            let mut walker = Walker::default();
+            walker.go(goal, wflag::CLOSE_ENOUGH);
+            let ctx = Ctx { world: &w, tiling: &tiling, kind: WalkerKind::Worker { owner }, occ: &|_| None, next_of: &|_| None };
+            let steps = (0..600).find(|_| match walker.walk(pos, &ctx) {
+                WalkResult::Step(d) => {
+                    pos = pos.step(d);
+                    assert_eq!(w.owner_at(pos), owner, "player {owner} at {pos:?}");
+                    false
+                }
+                WalkResult::Arrived => true,
+                r => panic!("player {owner} beside {other} at {pos:?}: {r:?}"),
+            });
+            assert!(steps.is_some_and(|n| n > 100), "player {owner}: {steps:?}");
+        }
     }
 }

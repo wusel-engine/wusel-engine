@@ -387,7 +387,19 @@ impl Input {
         pass(seat, &mut acts, out);
     }
 
+    /// The system's pointer is this player's.
+    pub fn has_mouse(&self, seat: usize) -> bool {
+        let own = if self.is_mouse_shared() { self.shared == Some(seat) } else { self.seats.single || self.seats.devices(seat).contains(&MOUSE) };
+        own && !self.devices.several_mice()
+    }
+
+    /// One mouse serves whoever's view it is in.
+    fn is_mouse_shared(&self) -> bool {
+        self.seats.keyboard_mouse == KeyboardMouse::Shared && !self.seats.single
+    }
+
     fn frame(&mut self, seat: usize, now: f64, dt: f32, views: &[View], out: &mut Vec<(usize, Out)>) {
+        let warps = self.can_warp && !self.is_mouse_shared() && self.has_mouse(seat);
         let p = &mut self.players[seat];
         if let Some((l, _)) = &p.listener {
             if l.update(now) == Heard::Cancelled {
@@ -405,13 +417,10 @@ impl Input {
             let feel = PointerFeel { speed: self.feel.speed * speed, ..self.feel };
             if p.pointer.push(push, dt, &feel, &view.targets) {
                 let (x, y) = (p.pointer.x, p.pointer.y);
-                let own = self.seats.single || self.seats.devices(seat).contains(&MOUSE);
-                let shared = self.seats.keyboard_mouse == KeyboardMouse::Shared && !self.seats.single;
-                let warp = self.can_warp && own && !shared && !self.devices.several_mice();
-                if warp {
+                if warps {
                     self.devices.warped(x, y);
                 }
-                out.push((seat, Out::Pointer { x, y, warp }));
+                out.push((seat, Out::Pointer { x, y, warp: warps }));
             }
         }
         // the player may have chosen other pictures meanwhile

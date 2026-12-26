@@ -63,7 +63,7 @@ pub(crate) struct Rest {
     behind: u32,
     /// Orders for its next tick.
     orders: Vec<(u8, S4Command)>,
-    /// So much more time passes for it than for the match, in percent. Since format 6; matches
+    /// So much more time passes for it than for the match, in percent. Since format 8; matches
     /// from before go on as they have begun.
     ahead: u32,
 }
@@ -113,11 +113,15 @@ impl Mixed {
         }
         if let Some(part) = s3 {
             mixed.begin_s3(part);
-            mixed.rest.ahead = S4_AHEAD;
-            mixed.s4.set_ahead(S4_AHEAD);
+            mixed.set_ahead(S4_AHEAD);
         }
         mixed.link();
         Ok(mixed)
+    }
+
+    pub(crate) fn set_ahead(&mut self, percent: u32) {
+        self.rest.ahead = percent;
+        self.s4.set_ahead(percent);
     }
 
     fn begin_s2(&mut self, part: PartS2, chosen: &[Option<Pos>]) -> Result<(), String> {

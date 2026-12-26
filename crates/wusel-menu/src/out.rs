@@ -2,9 +2,10 @@
 
 //! What the client has to do.
 
-use crate::world::{Door, Mark, Mind, Preset, Recipe};
+use crate::world::{Door, Mark, Memory, Mind, Plan, Preset, Recipe};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
+use wusel_mapkeys::MapKey;
 use wusel_catalog::campaigns::Difficulty;
 use wusel_match::{
     GameId,
@@ -32,9 +33,15 @@ pub enum Out {
     Mission { campaign: String, mission: String, difficulty: Option<Difficulty> },
     /// Read this map and answer with `Menu::map_opened`.
     OpenMap { game: GameId, path: PathBuf, name: String },
+    /// The same with a random map of an original: there is no file. `teams`: into so many the
+    /// players are divided ([`MapKey::teams`]), 0 for none.
+    OpenKey { key: MapKey, teams: u8 },
     /// The same with a campaign's mission, to play it with others
     /// (`Setup::set_campaign`).
     OpenMission { campaign: String, mission: String, difficulty: Option<Difficulty> },
+    /// These missions can be played from now on, although nobody has won what leads to them.
+    /// `World::progress` says so already.
+    OpenAnyway { campaign: String, missions: Vec<String> },
     /// The same with the map of the generator.
     OpenGenerated(Recipe),
     /// Where people can begin on the map that is open: answer with `Menu::land`.
@@ -81,6 +88,8 @@ pub enum Out {
     WatchReplay(String),
     /// Open a room in which everybody watches it together: show the page `loading` until it begins.
     ShowReplay { id: String, door: Door },
+    /// The match goes on from a replay: back to that (`World::to_replay`).
+    ToReplay,
     KeepReplay { id: String, keep: bool },
     RenameReplay { id: String, name: String },
     DeleteReplay(String),
@@ -97,6 +106,9 @@ pub enum Out {
     /// Make a preview; the state goes to `World::generator`. Comes after every
     /// change: only the newest counts.
     Generate(Recipe),
+    /// The same for a map the original's generator makes of this key; it goes to
+    /// `World::generator`, too. Played on with `OpenKey`.
+    MakeKey(MapKey),
     /// Other settings by chance, except those kept (by id): answer with
     /// `Menu::recipe`.
     Surprise(Recipe, BTreeSet<String>),
@@ -146,6 +158,13 @@ pub enum Out {
     /// It counts from now on.
     UsePreset(String),
     CampaignPreset(usize),
+    /// The menu of this game is worn from now on, and the next time, too. `World::only` says so
+    /// already.
+    Original(GameId),
+    /// Show the film this game begins with ([`GameFiles::intro`](crate::world::GameFiles::intro)).
+    Intro(GameId),
+    /// Open the manual that came with this game ([`GameFiles::manual`](crate::world::GameFiles::manual)).
+    Manual(GameId),
     /// Wait for a key or button and bind it to this control; put its id into
     /// `World::listening` meanwhile.
     Listen { id: String, pad: bool },
@@ -156,14 +175,58 @@ pub enum Out {
     ResetKeys(Option<String>),
     /// Those of the other program's file (`World::other_keys`).
     TakeKeys,
+    /// Fill `World::first_day` anew.
+    CountParts,
+    /// Put these parts of it aside and start the program again.
+    FirstDay(Vec<String>),
+    /// Bring back what was put aside before ([`Aside`](crate::world::Aside), its id), and start again.
+    BringBack(String),
     /// Show the system's window for folders (`s2`, `wl` …; empty: whatever is
     /// in there). If there is none, `Menu::type_folder` asks for it.
     ChooseFolder(String),
     /// The player typed one; empty: look for it again.
     Folder { tag: String, folder: String },
+    /// This copy of the game (`World::copies`) from now on.
+    UseCopy { tag: String, folder: PathBuf },
+    /// Do not look for games in this folder any more.
+    ForgetCopy(PathBuf),
+    // ---- what the player has loaded ----
+    /// Show the system's window for files, then do what `HandOver` does. With
+    /// the source (`World::sources`) somebody was at.
+    ChooseFile(Option<String>),
+    /// The same for a folder with maps, graphics or a game.
+    ChooseShelf(Option<String>),
+    /// Find out what these files and folders are and take them in; tell how it
+    /// went with `Menu::handed`. `copy`: also a folder, else it is read where
+    /// it is.
+    HandOver { files: Vec<PathBuf>, source: Option<String>, copy: bool },
+    StopHanding,
+    /// Look once through the player's downloads: `World::downloads`.
+    LookInDownloads,
+    /// Show what is there of this source in the game, or nothing of it.
+    Switch { source: String, on: bool },
+    /// Something handed over (its id) is a campaign, or is not.
+    IsCampaign { id: String, yes: bool },
+    /// Delete our copy of something handed over; a folder of the player's is
+    /// only not read any more.
+    Forget(String),
     /// Ask the system to let us see the files (`World::no_access`).
     AskAccess,
     Rescan,
+    // ---- reports to the makers ----
+    /// Somebody wants to report something: collect what goes with it, first of all a picture of what
+    /// they see now, then fill `World::report` and open the page `report`.
+    AskReport,
+    SendReport(Box<Written>),
+    /// This one (`WaitingReport::id`) is not sent any more.
+    DropReport(String),
+    // ---- the next time ----
+    /// Keep this for the next time the program runs: `World::memory`.
+    Remember(Box<Memory>),
+    /// Keep a match under its id. `World` has it already.
+    SavePlan(Box<Plan>),
+    /// Id of one that can go.
+    DeletePlan(String),
     // ---- people ----
     /// Whoever presses a button takes a seat of their own while `true`
     /// (`Seats::open` and not `single`).
@@ -178,6 +241,10 @@ pub enum Out {
     /// The answer to a question of the client's (`Menu::ask`).
     Answer { id: String, answer: usize, text: String },
     RestartNow,
+    /// Copy everything of the player's beside the program and start again (`World::keeping`).
+    KeepBeside,
+    /// End here and begin again with the page `setup` (`World::keeping`).
+    Install,
     /// The player has seen what is new.
     NewsSeen,
     Welcomed,
@@ -190,5 +257,56 @@ pub enum Out {
     GiveUp(u8),
     /// The match under the pages has ended (`World::ended`): away from it, or stay there.
     Ended { leave: bool },
+    /// Something for this player of the match below, one of `Somebody::tricks`; `debug`: the
+    /// debug view, for whoever asks.
+    Trick { player: u8, trick: String },
+    /// Whether the first cheat of the match is to be done.
+    Cheats(bool),
     Quit,
+    /// The program as its own setup (`World::installing`).
+    Installing(SetupStep),
+    /// Copies of the games in our own folder (`World::own_copies`).
+    Own(OwnStep),
+}
+
+/// What the page `own-copies` asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OwnStep {
+    /// Which games there are and how large they are.
+    Look,
+    /// Copy those that are switched on.
+    Make,
+    /// Not now; it can go on later.
+    Stop,
+    /// Delete the copies and use the games where they were again.
+    Drop,
+}
+
+/// What the page `setup` asks for; the switches are in `World::installing`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SetupStep {
+    /// Another folder.
+    Choose { portable: bool },
+    /// Or bring the installed one up to date.
+    Install { portable: bool },
+    /// Nothing is installed.
+    Start,
+    /// `all`: with settings and savegames.
+    Remove { all: bool },
+    /// It is installed: start it.
+    Play,
+    /// Nothing more to do.
+    Close,
+}
+
+/// What somebody has written on the page `report`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Written {
+    /// An idea, not a problem.
+    pub idea: bool,
+    pub text: String,
+    /// Where an answer reaches them, if they have no account and want one.
+    pub answer: String,
+    /// The parts that go along (`ReportPart::name`), and no others.
+    pub parts: Vec<&'static str>,
 }

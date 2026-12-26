@@ -45,7 +45,8 @@ impl Maker<'_> {
         }
         // a slip with two lines of text
         let t = self.stand.t.max(72.0);
-        let tiles = more.len() <= 4 && room.h > 900.0 && (party.is_none() || going.is_empty());
+        // (beside those who play there is no room for tiles with long names)
+        let tiles = more.len() <= 4 && room.h > 900.0 && party.is_none();
         // more to show: a larger book
         let w = if tiles { BOOK.0.min(room.w - 40.0) } else { (room.w - 40.0).min(1800.0) };
         let inside = w * 0.875;
@@ -80,7 +81,7 @@ impl Maker<'_> {
         let mut more_door = false;
         if lines < all_lines && more.len() > cols * lines {
             let mut left_out = more.len() + 1 - cols * lines;
-            for seldom in ["credits", "extra", "honours", "minds", "replays", "library", "editor", "quit"] {
+            for seldom in ["credits", "extra", "honours", "minds", "replays", "library", "editor", "sources", "quit"] {
                 if left_out > 0 && let Some(n) = more.iter().position(|i| i.id == id(seldom)) {
                     more.remove(n);
                     left_out -= 1;
@@ -196,10 +197,14 @@ impl Maker<'_> {
         if lw < 600.0 || s.h < 400.0 || l.items.is_empty() {
             return None;
         }
-        // the lower end: what the campaign is about, and the rules
+        // the lower end: what the campaign is about on one leaf, the rules and the add-ons on the other
         let mut foot: Vec<Node> = Vec::new();
         let (mut told, mut behind) = (0.0f32, Vec::new());
         let wide_enough = leaves == 2 && s.h > 700.0;
+        // what is seldom needed has a small button beside the story, each leaf keeps one bubble
+        const DOOR: f32 = 116.0;
+        let seldom = page.parts.iter().filter(|p| matches!(p.body, Body::Items(_)) && p.slot != "main").count() as f32 * (DOOR + 12.0);
+        let (mut rules, mut rules_h) = (Vec::new(), 24.0);
         for p in &page.parts {
             match (&p.body, p.slot) {
                 (_, "main") => {}
@@ -207,18 +212,28 @@ impl Maker<'_> {
                 (Body::Story { title, text, .. }, "story") if wide_enough => {
                     // on a phone the map needs the height more
                     let high = if s.h < 760.0 { 77.0 } else { 114.0 };
-                    let words = column(vec![label(title).role(Role::Head), scroll(id("story").at(1), rich(text)).height(Len::Units(high))]).gap(2.0);
+                    let name = short(title, 40.0, lw - 100.0 - seldom, 1);
+                    let words = column(vec![label(&name).role(Role::Head), scroll(id("story").at(1), rich(text)).height(Len::Units(high))]).gap(2.0);
                     foot.push(words.plate(Plate::Bubble).pad(8.0, 2.0).wide().tall());
                     told = told.max(high + 66.0);
                 }
                 (Body::Pick(k), _) if wide_enough => {
                     let (above, h) = pick_h(k, lw - 130.0, self.room);
-                    foot.push(column(vec![pick(k, above)]).plate(Plate::Bubble).align(Align::Stretch, Align::Center).wide().tall());
-                    told = told.max((h + 24.0).max(143.0));
+                    rules.push(pick(k, above));
+                    rules_h += h;
                 }
                 (Body::Explain(_), _) => {}
                 (b, slot) => behind.push((slot, b)),
             }
+        }
+        if wide_enough && !foot.is_empty() {
+            let mut first = vec![foot.remove(0)];
+            first.extend(behind.drain(..).map(|(slot, b)| door(slot, b, DOOR).width(Len::Units(DOOR)).height(Len::Units(s.t))));
+            foot.insert(0, row(first).gap(12.0).align(Align::Start, Align::Center).wide().tall());
+        }
+        if !rules.is_empty() {
+            told = told.max(rules_h + 6.0 * (rules.len() - 1) as f32).max(143.0);
+            foot.push(column(rules).gap(6.0).plate(Plate::Bubble).align(Align::Stretch, Align::Center).wide().tall());
         }
         if !behind.is_empty() {
             // they share the width of the book

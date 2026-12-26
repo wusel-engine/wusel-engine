@@ -20,6 +20,8 @@ struct Globals {
 // nearer things hide, `form.y` is how near it is
 const LIGHT = 16u;
 const BEHIND = 32u;
+// a picture that begins to be seen at its left and upper edge: how far is in `more`
+const JOINT = 64u;
 
 struct Quad {
     @location(0) at: vec4f,
@@ -184,6 +186,9 @@ fn fs(v: Out) -> @location(0) vec4f {
             }
             c *= inside;
         }
+    }
+    if (v.kind & JOINT) != 0u {
+        c *= clamp(v.more.x, 0.0, 1.0) * clamp(v.more.y, 0.0, 1.0);
     }
     c *= clamp(0.5 - edge(v.p, v.clip, v.form.w), 0.0, 1.0);
     if g.srgb < 0.5 && c.a > 0.0 {

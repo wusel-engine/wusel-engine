@@ -5,7 +5,7 @@
 //! They come in parts, those of the first page first, and nobody waits for the others.
 //! On the disk they are as the interface wants them, packed: only what is seen is unpacked.
 
-use super::{Look, hour};
+use super::{hour, look::Which};
 use crate::{online, paths, settings};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -39,17 +39,17 @@ pub struct Drawn {
 }
 
 /// In any thread.
-pub fn begin(chosen: i32, screen: Screen) -> Drawn {
+pub fn begin(which: Which, screen: Screen) -> Drawn {
     let unit = screen.unit();
     let first = std::thread::spawn(move || {
         let page = Page::new("start", "start", "");
-        files::behind(&*Look::skin(chosen, screen.unit()), &page, &screen, hour())
+        files::behind(&*which.skin(screen.unit()), &page, &screen, hour())
     });
     // (whoever is here for the first time is welcomed on the pages of a book)
-    let at_once = if settings::first_launch_done() { 1 } else { 2 }.min(parts(chosen));
+    let at_once = if settings::first_launch_done() { 1 } else { 2 }.min(parts(which));
     let (mut now, mut new) = (Vec::new(), Vec::new());
     for n in 0..at_once {
-        let (some, kept) = part(chosen, unit, n, processors());
+        let (some, kept) = part(which, unit, n, processors());
         now.extend(some.iter().cloned());
         if !kept {
             new.push((n, some));
@@ -58,15 +58,15 @@ pub fn begin(chosen: i32, screen: Screen) -> Drawn {
     let (to, later) = channel();
     std::thread::spawn(move || {
         for (n, some) in new {
-            keep(&file(chosen, unit, n), &some);
+            keep(&file(which, unit, n), &some);
         }
-        for n in at_once..parts(chosen) {
+        for n in at_once..parts(which) {
             // (the first page is there now, and shall be quick)
-            let (some, kept) = part(chosen, unit, n, processors().div_ceil(2));
+            let (some, kept) = part(which, unit, n, processors().div_ceil(2));
             // (nobody may wait for them any more: they are kept all the same)
             let _ = to.send(some.clone());
             if !kept {
-                keep(&file(chosen, unit, n), &some);
+                keep(&file(which, unit, n), &some);
             }
         }
     });
@@ -74,20 +74,20 @@ pub fn begin(chosen: i32, screen: Screen) -> Drawn {
 }
 
 /// All of them at once, for whoever shows this look, too.
-pub fn all(chosen: i32, unit: f32) -> Ready {
+pub fn all(which: Which, unit: f32) -> Ready {
     let one = |n| {
-        let (some, kept) = part(chosen, unit, n, processors());
+        let (some, kept) = part(which, unit, n, processors());
         if !kept {
-            keep(&file(chosen, unit, n), &some);
+            keep(&file(which, unit, n), &some);
         }
         some
     };
-    (0..parts(chosen)).flat_map(one).collect()
+    (0..parts(which)).flat_map(one).collect()
 }
 
 /// How many parts the pictures of a look have.
-fn parts(chosen: i32) -> usize {
-    if chosen == 2 { 3 } else { 1 }
+fn parts(which: Which) -> usize {
+    if which == Which::Ours(2) { 3 } else { 1 }
 }
 
 /// Which part this picture of the storybook belongs to: that of the first page, of the pages of a
@@ -102,23 +102,29 @@ fn part_of(name: &str) -> usize {
 }
 
 /// From the disk (then `true`), or drawn.
-fn part(chosen: i32, unit: f32, n: usize, threads: usize) -> (Ready, bool) {
-    if let Some(kept) = read(&file(chosen, unit, n)) {
+fn part(which: Which, unit: f32, n: usize, threads: usize) -> (Ready, bool) {
+    if let Some(kept) = read(&file(which, unit, n)) {
         return (kept, true);
     }
-    let drawn = match chosen {
-        2 => Storybook::new(unit).some(|name| part_of(name) == n, threads),
-        _ => Look::skin(chosen, unit).pictures(),
+    let drawn = match which {
+        Which::Ours(2) => Storybook::new(unit).some(|name| part_of(name) == n, threads),
+        _ => which.skin(unit).pictures(),
     };
-    (packed::all(&drawn, threads.min(8)), false)
+    // (what could not be made is tried again the next time)
+    (packed::all(&drawn, threads.min(8)), drawn.is_empty())
 }
 
 fn folder() -> PathBuf {
+    cache("looks")
+}
+
+/// The folder for what is only kept because it takes time to make.
+pub(super) fn cache(what: &str) -> PathBuf {
     #[cfg(target_os = "android")]
     if let Some(dir) = crate::android::cache_dir() {
-        return dir.join("looks");
+        return dir.join(what);
     }
-    paths::user_dir().join("cache").join("looks")
+    paths::user_dir().join("cache").join(what)
 }
 
 /// This program: its version, and for whoever works on it when it was built.
@@ -131,10 +137,8 @@ fn program() -> &'static str {
     })
 }
 
-fn file(chosen: i32, unit: f32, part: usize) -> PathBuf {
-    // (one look has the style of a people)
-    let of = if chosen == 4 { super::folk() } else { "" };
-    folder().join(format!("{}{chosen}{of}-{:08x}-{part}.pictures", program(), unit.to_bits()))
+fn file(which: Which, unit: f32, part: usize) -> PathBuf {
+    folder().join(format!("{}{}-{:08x}-{part}.pictures", program(), which.name(), which.unit(unit).to_bits()))
 }
 
 fn read(file: &Path) -> Option<Ready> {

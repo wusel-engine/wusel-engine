@@ -8,12 +8,14 @@
 //! and the most important button stay; everything else is behind one button
 //! ([`behind`]`("*")`).
 
-use crate::menu::behind;
+mod journey;
+
+use crate::{choice, menu::behind};
 use std::{borrow::Cow, collections::HashSet, rc::Rc};
 use wusel_input::{action::Action, draw::Image};
 use wusel_ui::{
     draw::{List, Pic, State},
-    geom::Rect,
+    geom::{Rect, Sides},
     node::*,
     packed::Picture,
     page::*,
@@ -36,7 +38,19 @@ impl Skin for Usual {
         self.0.theme()
     }
 
+    fn theme_of(&self, kind: &str) -> Option<&Theme> {
+        if kind == choice::KIND { Some(choice::theme()) } else { self.0.theme_of(kind) }
+    }
+
     fn arrange(&self, page: &Page, room: &Room) -> Option<Node> {
+        // (beside a window of the match every look has only its sheet and its buttons)
+        match &*page.kind {
+            crate::menu::BESIDE => return Some(space()),
+            // (it belongs to none of them)
+            choice::KIND => return Some(choice::arrange(page, room)),
+            "house" => return Some(house(page, room)),
+            _ => {}
+        }
         // (with the largest letters a long help leaves so little that no look has room for its own frame)
         let bare = page.told.is_some() && room.h < 400.0;
         if !bare && let Some(n) = self.0.arrange(page, room) {
@@ -53,8 +67,11 @@ impl Skin for Usual {
     }
 
     fn backdrop(&self, page: &Page) -> Backdrop {
-        if ["land", "choosing"].contains(&&*page.kind) {
+        if ["land", "choosing", crate::menu::BESIDE].contains(&&*page.kind) {
             return Backdrop::Clear;
+        }
+        if &*page.kind == choice::KIND {
+            return Backdrop::Picture(choice::theme().backdrop.clone());
         }
         self.0.backdrop(page)
     }
@@ -88,7 +105,7 @@ impl Skin for Usual {
     }
 
     fn fonts(&self) -> Vec<(String, Cow<'static, [u8]>)> {
-        self.0.fonts()
+        self.0.fonts().into_iter().chain(choice::fonts()).collect()
     }
 
     fn pictures(&self) -> Vec<(String, Image)> {
@@ -149,7 +166,9 @@ pub fn forgotten(page: &Page, all: &Node) -> Vec<&'static str> {
             Body::People(p) => p.rows.iter().flat_map(|r| &r.cells).all(|c| if let Cell::Press { id, .. } = c { there(*id) } else { true }),
             Body::Story { title, text, .. } => {
                 let shown = |t: &Rc<str>| t.is_empty() || seen.texts.iter().any(|s| s.contains(&**t) || (s.len() > 20 && t.contains(&**s)));
-                shown(title) || shown(text)
+                // (what one of the campaigns is about stands on its own page, too)
+                let packs = || matches!(page.part("packs"), Some(Body::Pick(k)) if there(k.id));
+                shown(title) || shown(text) || &*page.kind == "campaigns" && packs()
             }
             // help also appears next to what it is about
             Body::Explain(_) | Body::Own(_) => true,
@@ -174,15 +193,19 @@ fn turning_line(i: &Item, chosen: bool, most: u16) -> Node {
     let mut kids = Vec::new();
     if !i.badge.is_empty() {
         // on the plate of what is chosen the accent cannot be read
-        kids.push(label(&i.badge).tone(if chosen { Tone::Ink } else { Tone::Accent }).width(Len::Units(44.0)));
+        kids.push(label(&i.badge).tone(if chosen { Tone::Ink } else { Tone::Accent }).least(44.0, 0.0));
     }
     if let Some(p) = i.pic {
         kids.push(picture(p, 78.0, 48.0).spare());
     }
     // beside a badge there is less room: a long name goes on below
     let turns = if !i.badge.is_empty() && i.name.chars().count() > 12 { most } else { 1 };
-    kids.push(label(&i.name).lines(turns).width(Len::Fill(1.6)));
+    let name = label(&i.name).lines(turns);
+    // (that something is still being tried out has to be read in a narrow list, too)
+    let below = most > 1 && i.sign == Some(Sign::Trial) && i.progress.is_none() && !i.note.is_empty();
+    kids.push(if below { column(vec![name, note(&i.note).lines(2)]).gap(0.0) } else { name }.width(Len::Fill(1.6)));
     match i.progress {
+        _ if below => {}
         Some(p) => kids.push(progress(p).width(Len::Units(150.0)).spare()),
         None if !i.note.is_empty() => kids.push(note(&i.note).right().width(Len::Fill(1.0)).spare()),
         None => {}
@@ -214,15 +237,26 @@ pub fn lines(l: &Items) -> Node {
     n
 }
 
+/// How long the longest line below a name is.
+fn longest_note(l: &Items) -> usize {
+    l.items.iter().map(|i| i.note.chars().count()).max().unwrap_or(0)
+}
+
 /// Things with pictures that are worth looking at.
 pub fn shelf(l: &Items, room: &Room) -> Node {
     let (items, chosen) = (l.items.clone(), l.chosen);
-    let long = items.iter().any(|i| i.name.chars().count() > 34);
+    let longest = items.iter().map(|i| i.name.chars().count()).max().unwrap_or(0);
+    // (lines of the names, how high they are, and the whole card)
+    let (most, names, high) = match longest {
+        0..=24 => (3, 72.0, 268.0),
+        25..=44 => (3, 104.0, 300.0),
+        _ => (4, 138.0, 334.0),
+    };
     let card = move |i: usize| {
         let mut n = skin::item_card(&items[i], chosen == Some(i));
         // names of campaigns can be long, and all pictures equally high
         if let Some(name) = n.kids.get_mut(1) {
-            *name = label(&items[i].name).lines(3).centered().height(Len::Units(if long { 104.0 } else { 72.0 }));
+            *name = label(&items[i].name).lines(most).centered().height(Len::Units(names));
         }
         // the card of the toolkit shows a lock only on what cannot be pressed
         if let (Some(s), false) = (items[i].sign, items[i].locked)
@@ -232,8 +266,13 @@ pub fn shelf(l: &Items, room: &Room) -> Node {
         }
         n
     };
-    let w = if room.w < 1000.0 { 220.0 } else { 260.0 };
-    let mut n = cards(l.id, l.items.len(), w, if long { 300.0 } else { 268.0 }, card);
+    let w = match () {
+        _ if room.w < 1000.0 => 220.0,
+        _ if longest > 44 => 330.0,
+        _ if longest_note(l) > 17 => 292.0,
+        _ => 260.0,
+    };
+    let mut n = cards(l.id, l.items.len(), w, high, card);
     if let Kind::Rows(r) = &mut n.kind {
         r.ids = l.items.iter().map(|i| i.id).collect();
         r.chosen = l.chosen;
@@ -267,6 +306,14 @@ pub(crate) fn button(i: &Item, low: bool) -> Node {
     held(i, n).help(help)
 }
 
+/// A name of two lines that gets the room both of them need: two such buttons have no room beside
+/// each other in a narrow column.
+fn with_room(mut n: Node) -> Node {
+    n.roomy |= matches!(&n.kind, Kind::Text(t) if t.lines > 1);
+    n.kids = n.kids.into_iter().map(with_room).collect();
+    n
+}
+
 /// The first button over the others.
 fn buttons(l: &Items, low: bool) -> Node {
     let (small, main): (Vec<&Item>, Vec<&Item>) = l.items.iter().partition(|i| i.rank == Rank::Small);
@@ -284,6 +331,29 @@ fn story(title: &Rc<str>, text: &Rc<str>, pic: Option<wusel_ui::draw::Pic>, high
         kids.push(rich(text));
     }
     column(kids)
+}
+
+/// The map that somebody is making while they turn its settings: nothing of it is missing, and what
+/// is said about it stands beside it where `w` has room for both.
+fn new_map(title: &Rc<str>, text: &Rc<str>, pic: wusel_ui::draw::Pic, w: f32, room: &Room) -> Node {
+    let whole = |w: f32, h: f32| {
+        let mut n = picture(pic, w, h);
+        if let Kind::Picture { fit, .. } = &mut n.kind {
+            *fit = Fit::Whole;
+        }
+        n
+    };
+    let mut said = vec![head(title).lines(2)];
+    if !text.is_empty() {
+        said.push(rich(text));
+    }
+    if w < 560.0 {
+        said.insert(0, whole(w.min(420.0), (room.h * 0.32).clamp(140.0, 240.0)).wide());
+        return column(said);
+    }
+    // (some maps are drawn slanted, and half as wide again)
+    let wide = (w * 0.55).min(420.0).min(room.h * 0.48);
+    row(vec![whole(wide, wide / 1.5), column(said).wide()]).gap(18.0).align(Align::Start, Align::Start)
 }
 
 /// A pick that also fits where there is little room: its name over it.
@@ -359,8 +429,54 @@ impl<'a> Parts<'a> {
     }
 }
 
+/// For a skin that shows the title, the way back and the first button of `act` on a frame of its
+/// own: everything else of a page, as large as `room`. `corner`: so much of the lower right corner
+/// is taken by that frame.
+pub fn inside(page: &Page, room: &Room, theme: &Theme, corner: Option<(f32, f32)>) -> Node {
+    arranged(&without_frame(page, corner), room, theme, None)
+}
+
+/// The same for a frame with room at its foot: the button for what has no room on the page
+/// ([`opens_all`]) comes back as the second, if there is one.
+pub fn inside_apart(page: &Page, room: &Room, theme: &Theme) -> (Node, Option<Node>) {
+    let mut more = None;
+    let all = arranged(&without_frame(page, None), room, theme, Some(&mut more));
+    (all, more)
+}
+
+fn without_frame(page: &Page, corner: Option<(f32, f32)>) -> Page {
+    let mut p = Page { title: "".into(), back: None, ..page.clone() };
+    if let Some(at) = p.parts.iter().position(|x| x.slot == "act")
+        && let Body::Items(l) = &p.parts[at].body
+    {
+        // the button itself shows its key
+        let key = l.items.first().and_then(|i| i.key);
+        p.hints.retain(|h| Some(h.0) != key);
+        let rest = Items { items: l.items.iter().skip(1).cloned().collect(), chosen: None, ..l.clone() };
+        match rest.items.is_empty() {
+            true => _ = p.parts.remove(at),
+            false => p.parts[at] = Part { slot: "acts", body: Body::Items(rest) },
+        }
+    }
+    if let Some((w, h)) = corner {
+        let free = move |_: &Room| space().width(Len::Units(w)).height(Len::Units(h)).own(Align::End);
+        p.parts.push(Part { slot: "act", body: Body::Own(Rc::new(free)) });
+    }
+    p
+}
+
+/// The skin itself says what page this is ([`inside`]).
+fn is_inside(page: &Page) -> bool {
+    page.title.is_empty() && page.back.is_none()
+}
+
 /// Every page and sheet of this crate.
 pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Node {
+    arranged(page, room, theme, None)
+}
+
+/// `apart`: where the button for what has no room goes, if it is not to stand on the page.
+fn arranged(page: &Page, room: &Room, theme: &Theme, apart: Option<&mut Option<Node>>) -> Node {
     match &*page.kind {
         "choose" | "seat" | "message" | "behind" => return sheet(page, room),
         "start" => return start(page, room, theme),
@@ -370,17 +486,51 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Node {
     let mut parts = Parts(page.parts.iter().collect());
     let wide = room.w >= 1250.0 && room.h >= 640.0;
     let quiet = !page.parts.iter().any(|p| ["list", "main", "people"].contains(&p.slot));
+    // (these two reckon with every unit: what the frame around a page takes is not theirs)
+    let look = theme.look(Plate::Panel);
+    let within = match theme.panels && !is_inside(page) {
+        true => {
+            let (x, y) = margin(page, room, theme);
+            let w = (room.w - 2.0 * x).min(theme.page_width * room.fine) - 2.0 * look.pad_x;
+            Room { w, h: room.h - 2.0 * (y + look.pad_y), ..*room }
+        }
+        false => *room,
+    };
+    let roomy = match &*page.kind {
+        "campaigns" if wide => journey::campaigns(page, &mut parts, &within, theme),
+        "campaign" if wide => journey::campaign(page, &mut parts, &within, theme),
+        _ => None,
+    };
     let body = match &*page.kind {
+        _ if roomy.is_some() => roomy.unwrap_or_default(),
         _ if quiet && &*page.kind != "free" => alone(page, &mut parts, room),
         // a table and all rules next to each other need more
         "free" if wide && room.w >= 1450.0 => lobby(page, &mut parts, room),
-        _ if wide && &*page.kind != "free" => broad(page, &mut parts, room),
-        _ => narrow(page, &mut parts, room),
+        _ if wide && &*page.kind != "free" => broad(page, &mut parts, room, apart),
+        _ => narrow(page, &mut parts, room, apart),
     };
     let all = column(body).gap(if room.h < 640.0 { 8.0 } else { 16.0 }).fill();
-    let all = if theme.panels { all.plate(Plate::Panel) } else { all };
-    let (x, y) = if room.h < 640.0 { (10.0, 6.0) } else { (24.0, 16.0) };
-    column(vec![all.most(theme.page_width, 0.0)]).align(Align::Center, Align::Start).fill().pad(x, y)
+    let mut all = if theme.panels { all.plate(Plate::Panel) } else { all };
+    if fills(page, room, theme) {
+        // (what is behind the page is not to be seen, and its edge is that of the screen)
+        all.pad = Sides::of(look.pad_x.min(14.0) - look.pad_x, look.pad_y.min(12.0) - look.pad_y);
+    }
+    let (x, y) = margin(page, room, theme);
+    column(vec![all.most(theme.page_width * room.fine, 0.0)]).align(Align::Center, Align::Start).fill().pad(x, y)
+}
+
+/// On a small screen a page with a frame of its own takes all of it: every line counts there.
+fn fills(page: &Page, room: &Room, theme: &Theme) -> bool {
+    theme.panels && !is_inside(page) && room.h < 820.0
+}
+
+/// Around a page.
+fn margin(page: &Page, room: &Room, theme: &Theme) -> (f32, f32) {
+    match () {
+        _ if is_inside(page) || fills(page, room, theme) => (0.0, 0.0),
+        _ if room.h < 640.0 => (10.0, 6.0),
+        _ => (24.0, 16.0),
+    }
 }
 
 /// The start page: a column of buttons over whatever is behind.
@@ -389,7 +539,7 @@ fn start(page: &Page, room: &Room, theme: &Theme) -> Node {
     let width = 860.0f32.min(room.w - 40.0);
     // (and the room a bar for scrolling may take)
     let side = 24.0 + if theme.panels { 2.0 * theme.look(Plate::Panel).pad_x } else { 0.0 };
-    let mut kids = vec![heading(page, Vec::new())];
+    let mut kids: Vec<Node> = heading(page, Vec::new()).into_iter().collect();
     let mut foot: Vec<Node> = Vec::new();
     for p in &page.parts {
         match &p.body {
@@ -440,7 +590,8 @@ fn aside(p: &Part, room: &Room, low: bool) -> Node {
         Body::Items(l) => buttons(l, low),
         Body::Pick(k) => pick(&Pick { tabs: false, ..k.clone() }),
         Body::Options(o) => column(o.iter().map(skin::entry).collect()).gap(6.0),
-        Body::Story { title, text, pic } => story(title, text, *pic, if low { 140.0 } else { 220.0 }),
+        // (the first line about it stays in sight below it)
+        Body::Story { title, text, pic } => story(title, text, *pic, if low { 140.0 } else { (room.h * 0.24).clamp(140.0, 220.0) }),
         Body::Search { id, text, hint } => field(text, hint, 60).id(*id).key(Action::Search),
         b => skin::part(b, room),
     }
@@ -462,8 +613,16 @@ fn card_button(i: &Item) -> Node {
     held(i, press(i.id, column(kids).gap(8.0)).plate(Plate::Card)).help(&i.help)
 }
 
-fn heading(page: &Page, right: Vec<Node>) -> Node {
-    skin::heading(page, right)
+/// Nothing if the skin shows the title itself and there is nothing beside it.
+fn heading(page: &Page, right: Vec<Node>) -> Option<Node> {
+    if !is_inside(page) {
+        return Some(skin::heading(page, right));
+    }
+    let mut kids: Vec<Node> = (!page.note.is_empty()).then(|| note(&page.note).lines(2).wide()).into_iter().collect();
+    if !right.is_empty() {
+        kids.push(turning(right).gap(20.0).align(Align::End, Align::Center));
+    }
+    (!kids.is_empty()).then(|| turning(kids).gap(24.0))
 }
 
 /// A page that only says something: in the middle, with its buttons below.
@@ -486,21 +645,31 @@ fn alone(page: &Page, parts: &mut Parts, room: &Room) -> Vec<Node> {
         }
     }
     let middle = column(kids).gap(16.0);
-    let mut out = vec![heading(page, Vec::new())];
+    let mut out: Vec<Node> = heading(page, Vec::new()).into_iter().collect();
     out.extend(tabs);
     let body = column(vec![scroll(page.id.at(2), middle)]).fill().most(1000.0, 0.0).own(Align::Center);
     out.push(body);
-    if let Some(Part { body: Body::Items(l), .. }) = act {
-        let all = l.items.iter().map(|i| button(i, low).least(280.0, 0.0)).collect();
-        out.push(turning(all).align(Align::Center, Align::Center));
-    }
+    let mut foot = Vec::new();
     if let (Some(h), false) = (help, low) {
-        out.push(skin::part(&h.body, room));
+        foot.push(skin::part(&h.body, room));
     }
+    match act {
+        Some(Part { body: Body::Items(l), .. }) => {
+            let all = l.items.iter().map(|i| button(i, low).least(280.0, 0.0)).collect();
+            out.push(turning(all).align(Align::Center, Align::Center));
+        }
+        // a corner that is taken: beside the help
+        Some(p) => {
+            let help = foot.pop().unwrap_or_else(space).wide();
+            foot.push(row(vec![help, skin::part(&p.body, room)]).gap(20.0));
+        }
+        None => {}
+    }
+    out.extend(foot);
     out
 }
 
-fn broad(page: &Page, parts: &mut Parts, room: &Room) -> Vec<Node> {
+fn broad(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<Node>>) -> Vec<Node> {
     let low = room.h < 820.0;
     let mut right = Vec::new();
     for slot in ["search", "code"] {
@@ -508,7 +677,7 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room) -> Vec<Node> {
             right.push(skin::part(&p.body, room));
         }
     }
-    let mut out = vec![heading(page, right)];
+    let mut out: Vec<Node> = heading(page, right).into_iter().collect();
     let tabs: Vec<Node> = parts.take_if(|p| matches!(&p.body, Body::Pick(k) if k.tabs)).iter().map(|p| skin::part(&p.body, room)).collect();
     if !tabs.is_empty() {
         out.push(turning(tabs).gap(24.0));
@@ -531,8 +700,16 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room) -> Vec<Node> {
 
     let mut act = parts.take("act");
     let mut more = parts.take("more");
-    let help = parts.take("help");
-    let tale = parts.take("story").map(|p| aside(p, room, low));
+    // (whoever has a controller reads in the story what the hint would say)
+    let help = parts.take("help").filter(|_| room.is_fine() || &*page.kind != "chains");
+    let making = page.parts.iter().any(|p| p.slot == "main" && matches!(p.body, Body::Options(_)));
+    let tale = parts.take("story").map(|p| match &p.body {
+        Body::Story { title, text, pic: Some(pic) } if making => {
+            let taken = act.map_or(0.0, |p| if let Body::Own(f) = &p.body && let Len::Units(w) = f(room).w { w } else { 0.0 });
+            new_map(title, text, *pic, ((room.w - 28.0) / 3.1).max(taken), room)
+        }
+        _ => aside(p, room, low),
+    });
     let mut side = Vec::new();
     let mut foot = Vec::new();
     let mut controls: Vec<&Part> = parts.take("filter").into_iter().chain(parts.0.drain(..)).collect();
@@ -546,25 +723,47 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room) -> Vec<Node> {
         let first = controls.last().filter(|p| p.slot == "act").or(act.as_ref());
         let first = first.and_then(|p| if let Body::Items(l) = &p.body { l.items.first() } else { None });
         let mut kids: Vec<Node> = first.map(|i| button(i, true).wide()).into_iter().collect();
-        kids.push(opens_all(&controls));
-        only = Some(row(kids));
-        act = None;
+        match apart.filter(|_| kids.is_empty()) {
+            Some(a) => *a = Some(opens_all(&controls)),
+            None => {
+                kids.push(opens_all(&controls));
+                only = Some(row(kids));
+            }
+        }
+        // (a corner that is taken stays so)
+        act = act.filter(|p| matches!(p.body, Body::Own(_)));
         controls.clear();
     }
+    // a table with few buttons and not much room: they stand above it
+    let few = wide_table && tale.is_none() && room.w < 1560.0;
+    let mut above: Vec<Node> = Vec::new();
     for p in controls {
+        if few {
+            match &p.body {
+                Body::Items(l) => above.extend(l.items.iter().map(|i| button(i, true))),
+                _ => above.push(aside(p, room, low)),
+            }
+            continue;
+        }
         // a long filter would push the story away
         side.push(match &p.body {
             Body::Options(o) if p.slot == "filter" && o.len() > 2 => opens("filter", &p.body),
             _ => aside(p, room, low),
         });
     }
+    if !above.is_empty() {
+        out.push(turning(above).gap(12.0));
+    }
     let more = more.map(|p| if let Body::Items(l) = &p.body { l.items.iter().map(|i| button(i, true)).collect() } else { vec![aside(p, room, low)] });
-    let has_side = !side.is_empty() || only.is_some() || tale.is_some() || (act.is_some() && !wide_table);
+    let button = act.is_some_and(|p| !matches!(p.body, Body::Own(_)));
+    let has_side = !side.is_empty() || only.is_some() || tale.is_some() || (button && !wide_table);
     if let (Some(all), true) = (&more, low || (has_side && !wide_table)) {
-        side.push(grid(190.0, 2, all.clone()).gap(10.0));
+        side.push(grid(190.0, 2, all.iter().cloned().map(with_room).collect()).gap(10.0));
     } else if let Some(all) = more {
         foot.push(turning(all).gap(10.0));
     }
+    // (the column beside is as wide as a corner that is taken)
+    let corner = act.and_then(|p| if let Body::Own(f) = &p.body { Some(f(room).w) } else { None });
     let explains = help.map(|h| if let Body::Explain(n) = h.body { n } else { 2 });
     let mut beside = Vec::new();
     // each moves for itself: controls below a long story could not be reached
@@ -576,25 +775,46 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room) -> Vec<Node> {
         beside.push(if both { side.height(Len::Fit).most(0.0, room.h * 0.34) } else { side });
     }
     if let (Some(n), false, true) = (explains, low, has_side) {
-        beside.push(explain(n.max(3)).wide());
+        // (beside a story and a corner that is taken every line counts)
+        beside.push(explain(if both && corner.is_some() { 2 } else { n.max(3) }).wide());
     } else if let (Some(n), false) = (explains, low) {
         foot.push(explain(n).wide());
     }
     beside.extend(only);
+    let beside_taken = beside.is_empty() && act.is_some_and(|p| matches!(p.body, Body::Own(_)));
     if let Some(a) = act {
-        let all = aside(a, room, low);
-        if wide_table && beside.is_empty() { foot.push(all) } else { beside.push(all) }
+        let mut all = aside(a, room, low);
+        let below = beside.is_empty() && (wide_table || matches!(a.body, Body::Own(_)));
+        // the line about the buttons lies beside the corner, not under it
+        if let (Some(_), Len::Units(h), false) = (corner, all.h, below || low || page.hints.is_empty()) {
+            all.h = Len::Units((h - 54.0).max(0.0));
+        }
+        if below { foot.push(all) } else { beside.push(all) }
     }
     if beside.is_empty() {
         out.push(column(vec![middle.fill()]).fill());
     } else {
-        out.push(row(vec![middle.width(Len::Fill(2.1)).tall(), column(beside).width(Len::Fill(1.0)).tall()]).gap(28.0).fill());
+        let (one, other) = match corner {
+            // (of a picture of everything as much as possible, and of a list no wider lines than needed)
+            _ if room.is_fine() && &*page.kind == "chains" => (Len::Fill(1.0), Len::Units(540.0)),
+            _ if room.is_fine() => (Len::Fill(1.0), Len::Fill(1.0)),
+            Some(Len::Units(w)) if w > (room.w - 28.0) / 3.1 => (Len::Fill(1.0), Len::Units(w)),
+            _ => (Len::Fill(2.1), Len::Fill(1.0)),
+        };
+        out.push(row(vec![middle.width(one).tall(), column(beside).width(other).tall()]).gap(28.0).fill());
     }
     if !low {
-        foot.extend(skin::hints(page));
+        let hints = skin::hints(page);
+        // (what lies in the corner stays there)
+        let at = foot.len() - usize::from(beside_taken);
+        foot.splice(at..at, hints);
+    }
+    if beside_taken && foot.len() == 1 {
+        foot.insert(0, space().wide());
     }
     if !foot.is_empty() {
-        out.push(turning(foot).gap(28.0));
+        let foot = if beside_taken { row(foot) } else { turning(foot) };
+        out.push(foot.gap(28.0));
     }
     out
 }
@@ -610,7 +830,7 @@ fn lobby(page: &Page, parts: &mut Parts, room: &Room) -> Vec<Node> {
     if let Some(Part { body: Body::Items(l), .. }) = parts.take("door") {
         top.extend(l.items.iter().map(|i| button(i, true)));
     }
-    out.push(heading(page, top));
+    out.extend(heading(page, top));
     if let Some(p) = parts.take("people") {
         left.push(centre(p, page, room));
     }
@@ -630,7 +850,7 @@ fn lobby(page: &Page, parts: &mut Parts, room: &Room) -> Vec<Node> {
         }
         (None, say) => left.extend(say.map(|s| skin::part(&s.body, room))),
     }
-    let act = parts.take("act");
+    let mut act = parts.take("act");
     let help = parts.take("help");
     let map = parts.take("map");
     if let (Some(p), true) = (&map, low) {
@@ -645,18 +865,30 @@ fn lobby(page: &Page, parts: &mut Parts, room: &Room) -> Vec<Node> {
     }
     under.extend(parts.0.drain(..).map(|p| aside(p, room, low)));
     right.push(scroll(page.id.at(2), column(under).gap(12.0)));
+    // (a corner that is taken is as low as the help)
+    let taken = act.take_if(|p| !low && matches!(p.body, Body::Own(_)));
     right.extend(act.map(|p| aside(p, room, low)));
     let left = column(left).width(Len::Fill(2.0)).tall();
     out.push(row(vec![left, column(right).width(Len::Fill(1.0)).tall()]).gap(28.0).fill());
     if !low {
         let mut foot: Vec<Node> = help.map(|h| skin::part(&h.body, room).wide()).into_iter().collect();
         foot.extend(skin::hints(page));
-        out.push(turning(foot).gap(28.0));
+        let foot = match taken {
+            Some(p) => {
+                if foot.is_empty() {
+                    foot.push(space().wide());
+                }
+                foot.push(aside(p, room, low));
+                row(foot)
+            }
+            None => turning(foot),
+        };
+        out.push(foot.gap(28.0));
     }
     out
 }
 
-fn narrow(page: &Page, parts: &mut Parts, room: &Room) -> Vec<Node> {
+fn narrow(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<Node>>) -> Vec<Node> {
     let low = room.h < 640.0;
     let help = parts.take("help");
     let middle = parts.take_if(|p| ["list", "main", "people"].contains(&p.slot));
@@ -677,26 +909,44 @@ fn narrow(page: &Page, parts: &mut Parts, room: &Room) -> Vec<Node> {
             rest.insert(0, p);
         }
     }
+    let taken = act.filter(|p| matches!(p.body, Body::Own(_)));
     let mut kids = Vec::new();
     if let Some(word) = &page.back {
         kids.push(icon_button(BACK, Sign::Left, word).key(Action::Back));
     }
-    let mut names = vec![title(&page.title)];
+    let mut names = Vec::new();
+    if !page.title.is_empty() {
+        names.push(title(&page.title));
+    }
     if !page.note.is_empty() && !low {
         names.push(note(&page.note));
     }
-    kids.push(column(names).gap(0.0).wide());
+    let named = !names.is_empty() || !kids.is_empty();
+    if named {
+        kids.push(column(names).gap(0.0).wide());
+    }
     let mut out = Vec::new();
     // next to the button if there is one, else in the corner
-    if first.is_empty() && !rest.is_empty() {
-        kids.push(opens_all(&rest));
+    if first.is_empty() && taken.is_none() && !rest.is_empty() {
+        match apart {
+            Some(a) => *a = Some(opens_all(&rest)),
+            None => kids.push(opens_all(&rest)),
+        }
     } else if !rest.is_empty() {
         first.push(opens_all(&rest));
     }
-    out.push(row(kids).gap(16.0));
+    if !kids.is_empty() {
+        out.push(row(kids).gap(16.0));
+    }
     out.extend(tabs.map(|t| skin::part(&t.body, room)));
     if let Some(Part { body: Body::Items(l), .. }) = map {
         first.splice(0..0, l.items.iter().map(|i| button(i, true).wide()));
+    }
+    if let Some(p) = taken {
+        if map.is_none() {
+            first.push(space().wide());
+        }
+        first.push(skin::part(&p.body, room));
     }
     // both have to be seen: half and half, or the list as a button
     let list = middle.len() > 1 && middle.iter().any(|p| p.slot == "list") && middle.iter().any(|p| p.slot == "main");
@@ -705,7 +955,7 @@ fn narrow(page: &Page, parts: &mut Parts, room: &Room) -> Vec<Node> {
             let chosen = if let Body::Items(l) = &p.body { l.chosen.and_then(|c| l.items.get(c)) } else { None };
             let name = chosen.map_or_else(|| contents(&p.body), |i| i.name.to_string());
             let n = press(behind("list"), row(vec![label(&name).wide(), sign(Sign::Down, 26.0)])).plate(Plate::Button).help(&name);
-            out.insert(out.len().min(1), n);
+            out.insert(out.len().min(usize::from(named)), n);
         } else {
             out.push(centre(p, page, room));
         }
@@ -720,6 +970,20 @@ fn narrow(page: &Page, parts: &mut Parts, room: &Room) -> Vec<Node> {
         out.push(skin::part(&h.body, room));
     }
     out
+}
+
+/// What a house needs and makes: small, beside its window in a match.
+fn house(page: &Page, room: &Room) -> Node {
+    let part = |slot: &str| page.part(slot).map(|b| skin::part(b, room));
+    let close = icon_button(BACK, Sign::Cross, page.back.as_deref().unwrap_or_default()).key(Action::Back);
+    let name = head(&page.title).lines(2).wide();
+    let mut kids = vec![row(part("head").into_iter().chain([name, close]).collect()).gap(14.0)];
+    // (what does not fit is moved, the way on is always there)
+    kids.extend(part("story").map(|n| n.height(Len::Fit).most(0.0, (room.h - 330.0).max(160.0))));
+    if let Some(Body::Items(l)) = page.part("act") {
+        kids.push(turning(l.items.iter().map(|i| button(i, true).wide()).collect()).gap(14.0));
+    }
+    column(kids).gap(12.0).width(Len::Units((room.w - 60.0).min(700.0)))
 }
 
 fn sheet(page: &Page, room: &Room) -> Node {

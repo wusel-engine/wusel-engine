@@ -357,6 +357,9 @@ pub struct Game {
     /// Opt-in time per phase of `step` (profiling; see `PROF_PHASES`).
     #[serde(skip)]
     pub prof: Option<Box<[std::time::Duration; PROF_PHASES.len()]>>,
+    /// Since when a building waits for a good and when it asked last, in ticks; only in the
+    /// balanced order of transports (haul.rs).
+    pub(crate) waits: BTreeMap<(Id, u8), (u32, u32)>,
     /// Vehicles, ships, workshops and trade (vehicle.rs).
     #[serde(default)]
     pub veh: crate::vehicle::VehicleState,
@@ -379,16 +382,16 @@ pub struct Game {
 /// network snapshots carry them. All zero is the original game.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Tweaks {
-    /// The transport pass starts every transport it can, not just one per
-    /// good and eco-sector (the original's goods jam, coal above all).
+    /// The transport pass goes round again as long as there are carriers, not just once: one piece
+    /// per good (the original's goods jam, coal above all), see `haul.rs`.
     pub transport_plus: bool,
-    /// Settler limit: 0 the original's, 1 twice, 2 four times as high, 3 none.
+    /// How many settlers a player can have, and what else ended in the original where its memory
+    /// did (`Game::widened`): 0 as there, 1 twice, 2 four times as many, 3 no limit.
     pub settler_limit: u8,
-    /// Orders reach up to 2500 selected units instead of 100.
+    /// Orders reach all selected units, not only 100.
     pub big_selection: bool,
     /// People who walk in a ring and wait for each other change places after a
-    /// while. (In the original they stand there for ever.) And whoever finds no way close by looks
-    /// for one over the whole land, before he drops what he carries.
+    /// while. (In the original they stand there for ever.)
     pub make_way: bool,
     /// Computer players that are stuck do something about it (`PlayerAi::sturdy`). (The
     /// original's then stand still for the rest of the match.)
@@ -413,17 +416,29 @@ pub struct Tweaks {
     /// Market places and ports call bearers for their own goods while others bring goods to
     /// them, and keep room for what comes. (The original's wait until nobody comes any more.)
     pub trade_both_ways: bool,
+    /// Small mistakes of the original put right: a site that was stopped after its last material
+    /// was used up is finished; builders on their way turn back when nothing is left to do; the
+    /// ground of a house is flat when the levelling is over; what remains of a house lies beside
+    /// its place; a stopped site that gets priority goes on; barracks take the carrier nearest
+    /// to their door; a shot at what is gone by then costs nothing; machines attack a house
+    /// wherever the order points at it; lookout towers report machines, too.
+    pub small_repairs: bool,
+    /// Building sites get their goods before finished buildings. (In the original they ask with
+    /// a high number, too, but that of nearly every other building is higher by an overflow.)
+    pub sites_first: bool,
+    /// Which goods are carried first when there are not enough carriers: 0 as in the original,
+    /// 1 balanced (`haul.rs`).
+    pub transport_order: u8,
     /// No option: players who have lost still give orders, as in matches from before format 9.
     pub beaten_command: bool,
     /// What the players have agreed on (`agreed.rs`).
     pub agreed: crate::agreed::Agreed,
 }
 
-/// Units one order reaches (original, `Tweaks::big_selection`).
+/// Units one order reaches in the original (`Tweaks::big_selection`: all of them).
 pub const MAX_GROUP: usize = 100;
 /// The middle of a working area is nearer to its building than this.
 pub const WORK_AREA_REACH: i32 = 60;
-pub const MAX_GROUP_BIG: usize = 2500;
 
 /// Phases timed by `Game::prof`.
 pub const PROF_PHASES: [&str; 11] = [
@@ -566,6 +581,7 @@ impl Game {
             spells: Default::default(),
             work_offset: (0, 0),
             notices: Vec::new(),
+            waits: Default::default(),
             prof: None,
             veh: Default::default(),
             dark: Default::default(),
@@ -719,7 +735,7 @@ impl Game {
     /// Recompute caches that are not part of the saved state.
     /// Units one order reaches.
     pub fn max_group(&self) -> usize {
-        if self.tweaks.big_selection { MAX_GROUP_BIG } else { MAX_GROUP }
+        if self.tweaks.big_selection { usize::MAX } else { MAX_GROUP }
     }
 
     pub fn rebuild_derived(&mut self, rules: Arc<Rules>) {
@@ -1041,13 +1057,10 @@ impl Game {
                 }
             }
             Command::SetMinCarriers { player, count } => {
-                let carriers = self.count_settlers(player, crate::ids::settler::CARRIER) as u16;
+                let carriers = self.count_settlers(player, crate::ids::settler::CARRIER);
+                let most = usize::from(self.most_kept_carriers()).min(carriers).max(5) as u16;
                 if let Some(p) = self.player_mut(player) {
-                    let mut n = count.clamp(5, 999);
-                    if n > carriers {
-                        n = carriers.max(5);
-                    }
-                    p.min_carriers = n;
+                    p.min_carriers = count.clamp(5, most);
                 }
             }
             Command::SetTarget { player, good, amount } => self.set_stock_target(player, good, amount),
@@ -1233,7 +1246,7 @@ impl Game {
         if !e.alive {
             return;
         }
-        if self.prof.is_some() {
+        if self.prof.is_some() && crate::path::STATS_ON.load(std::sync::atomic::Ordering::Relaxed) {
             let l = match &e.kind {
                 Kind::Settler(s) => {
                     let a = format!("{:?}", s.activity);

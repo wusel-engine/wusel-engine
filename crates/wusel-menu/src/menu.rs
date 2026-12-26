@@ -3,12 +3,12 @@
 //! Which pages are open, and what an event does to them.
 
 use crate::{
-    out::Out,
+    out::{Out, OwnStep},
     pages::{Pages, free::Seated},
     words::{self, Say},
     world::*,
 };
-use std::{cell::RefCell, collections::HashMap, rc::Rc};
+use std::{cell::RefCell, collections::{HashMap, HashSet}, rc::Rc};
 use wusel_catalog::Description;
 use wusel_formats::gfx::player_color;
 use wusel_match::setup::COLORS;
@@ -49,12 +49,14 @@ pub struct Menu {
     say: Say,
     /// The lowest first. A kind is there once.
     stack: Vec<&'static str>,
-    sheets: Vec<Sheet>,
+    pub(crate) sheets: Vec<Sheet>,
     pub(crate) out: Vec<Out>,
     pub(crate) at: Pages,
     /// What the ids stand for.
     names: RefCell<HashMap<Id, Rc<str>>>,
     pictures: RefCell<HashMap<Pic, Picture>>,
+    /// Of these nothing can be made.
+    lacking: HashSet<Pic>,
     /// Long lists, until something other than the focus changes.
     pub(crate) lists: RefCell<HashMap<&'static str, Items>>,
     /// Grows with every new language: what was written in another one is out of date.
@@ -64,14 +66,22 @@ pub struct Menu {
     colors: bool,
     /// Beginning of all chance here.
     chance: u64,
+    /// Something may be worth remembering, and somebody is still about to change it.
+    pub(crate) touched: bool,
+    pub(crate) holds: bool,
+    /// What the client keeps.
+    pub(crate) sent: Memory,
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 33] = [
-    "start", "campaigns", "campaign", "free", "starts", "repeat", "maps", "library", "generator", "symmetry", "online", "ranked", "saves", "replays",
-    "options", "advanced", "preset", "presets", "numbers", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits", "news",
-    "welcome", "loading", "result", "minds", "mind",
+pub const KINDS: [&str; 45] = [
+    "start", "extras", "games", "campaigns", "campaign", "free", "starts", "repeat", "maps", "library", "generator", "map-key", "symmetry", "online", "ranked", "saves", "replays",
+    "options", "advanced", "topic", "first-day", "preset", "presets", "numbers", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits",
+    "news", "welcome", "loading", "result", "minds", "mind", "help", "plans", "sources", "own-copies", "setup", "players", "report",
 ];
+
+/// The page below what stands beside a window of a match ([`Menu::open_house`]): nothing is on it.
+pub const BESIDE: &str = "beside";
 
 /// A page whose content comes from outside, such as the editor for computer
 /// players: it stands among the others (`Menu::insert`), with the same way
@@ -85,6 +95,12 @@ pub trait Insert {
     /// done, go back.
     fn event(&mut self, ui: &mut Ui, world: &mut World, e: &Event) -> bool;
 }
+
+/// The quiet line at the end of a list that would be longer: there is more that is still being
+/// tried out.
+pub(crate) const EXPERIMENTS: &str = "experiments";
+/// The one at the end of a list of tribes: those of the other games, too.
+pub(crate) const FOREIGN: &str = "foreign";
 
 /// The id of a button that opens a slot as a sheet over the page, for skins
 /// that have no room for it. `*`: everything but `list`, `main`, `people`,
@@ -129,9 +145,17 @@ pub(crate) enum Over {
     /// A short list next to a cell: its name (`tribe:3`), and who opened it.
     Choose(Rc<str>, usize),
     Seat(u8),
+    /// What can be done for this player of the match below.
+    Tricks(u8),
+    /// What can go along with a report, one part of it, and those that wait.
+    ReportParts,
+    ReportLook(&'static str),
+    ReportWaiting,
     /// All places at once.
     Everybody,
     Behind(String),
+    /// What a house needs and makes, or all about a good (`house:MILL`), beside its window in a match.
+    House(String),
     Ask(Question, Then),
 }
 
@@ -145,6 +169,8 @@ pub(crate) enum Then {
     Do(Vec<Out>),
     /// Back from the page `free`: the first answer keeps the place in the room.
     Leave,
+    /// Take the program off the computer: with everything of the player's, or without it.
+    Remove,
     /// Leave the room, and then do these.
     Apart(Vec<Out>),
     /// Kind of thing and its id.
@@ -156,6 +182,11 @@ pub(crate) enum Then {
     /// What is typed is the new name of this group, or of a new one.
     Group(String),
     TakeRecipe(Recipe),
+    /// What is typed is the name of what stands on the page.
+    NamePlan,
+    TakePlan(Box<Plan>),
+    /// Somebody is sure that it can go.
+    DropPlan(String),
     /// And the row it will have.
     TakeMind(Box<Mind>, String),
     /// Page and text of an options line: type it or take the usual value.
@@ -166,9 +197,17 @@ pub(crate) enum Then {
     ResetNumbers,
     /// What the people do whose match has ended.
     Ended,
+    /// They have read what is new.
+    Read,
+    /// The last answer: they do want to cheat in the match below.
+    Cheats,
     Account,
-    /// Go to this page.
-    Open(&'static str),
+    /// What the page `sources` says about this game (`s2`) or source.
+    Source(String),
+    /// Campaign and mission: open all of them (answer 1), or this one.
+    OpenAnyway(String, String),
+    /// Show what is still being tried out.
+    Experiments,
 }
 
 impl Menu {
@@ -176,7 +215,8 @@ impl Menu {
         // different every time, without asking for more than the standard library
         use std::hash::{BuildHasher, Hasher};
         let chance = std::collections::hash_map::RandomState::new().build_hasher().finish();
-        Menu {
+        let sent = world.memory.clone();
+        let mut menu = Menu {
             world,
             say,
             stack: Vec::new(),
@@ -185,13 +225,19 @@ impl Menu {
             at: Pages::default(),
             names: RefCell::default(),
             pictures: RefCell::default(),
+            lacking: HashSet::new(),
             lists: RefCell::default(),
             said: 1,
             shelf: RefCell::default(),
             insert: None,
             colors: false,
             chance,
-        }
+            touched: false,
+            holds: false,
+            sent,
+        };
+        menu.recall_pages();
+        menu
     }
 
     /// For tests: the same chance every time.
@@ -209,13 +255,15 @@ impl Menu {
 
     /// What there is to do since the last call.
     pub fn take(&mut self) -> Vec<Out> {
+        self.remember();
         std::mem::take(&mut self.out)
     }
 
     pub(crate) fn out(&mut self, o: Out) {
         // of the same kind only the newest counts
         match (&o, self.out.last()) {
-            (Out::Setup(_), Some(Out::Setup(_))) | (Out::Generate(_), Some(Out::Generate(_))) => _ = self.out.pop(),
+            (Out::Setup(_), Some(Out::Setup(_))) => _ = self.out.pop(),
+            (Out::Generate(_) | Out::MakeKey(_), Some(Out::Generate(_) | Out::MakeKey(_))) => _ = self.out.pop(),
             _ => {}
         }
         self.out.push(o);
@@ -225,6 +273,13 @@ impl Menu {
     /// ours.
     pub fn picture(&self, pic: Pic) -> Option<Picture> {
         self.pictures.borrow().get(&pic).cloned()
+    }
+
+    /// Nothing can be made of what this one shows: the page does without it.
+    pub fn no_picture(&mut self, ui: &mut Ui, pic: Pic) {
+        if self.lacking.insert(pic) {
+            self.refresh(ui);
+        }
     }
 
     /// Pictures of this crate for the renderer (and `Ui::picture`): the plain
@@ -249,6 +304,11 @@ impl Menu {
         self.stack.first() == Some(&kind)
     }
 
+    /// `page` is open and was opened from the page `from`.
+    pub(crate) fn comes_from(&self, page: &str, from: &str) -> bool {
+        self.stack.windows(2).any(|s| s[0] == from && s[1] == page)
+    }
+
     /// What an event has to name to reach what lies on top: a sheet, or else the page.
     pub fn top(&self) -> Id {
         self.sheets.last().map_or_else(|| id(self.page()), |s| s.id)
@@ -256,18 +316,22 @@ impl Menu {
 
     /// Go to a page. One that is open already is gone back to.
     pub fn open(&mut self, ui: &mut Ui, kind: &str) {
-        let Some(kind) = KINDS.into_iter().find(|k| *k == kind) else { return };
+        let Some(kind) = KINDS.into_iter().chain([BESIDE]).find(|k| *k == kind) else { return };
+        if kind == "start" {
+            self.at.single = false;
+        }
         for s in self.sheets.drain(..) {
             ui.close(s.id);
         }
         // what was waited for is there; the first questions are answered
-        if self.stack.len() > 1 && ["loading", "welcome"].contains(&self.page()) && self.page() != kind {
+        if self.stack.len() > 1 && ["loading", "welcome", "setup"].contains(&self.page()) && self.page() != kind {
             self.leave(ui);
         }
         if self.stack.contains(&kind) {
             while self.page() != kind {
                 self.leave(ui);
             }
+            self.returned();
             return self.refresh(ui);
         }
         if let Some(under) = self.stack.last() {
@@ -277,7 +341,7 @@ impl Menu {
         }
         self.stack.push(kind);
         // nobody goes back to those, also when nothing was before them, and nowhere from the start
-        let first = ["start", "welcome"].contains(&kind) || ["loading", "welcome"].contains(&self.stack[0]) && self.stack.len() == 2;
+        let first = ["start", "welcome"].contains(&kind) || ["loading", "welcome", "setup"].contains(&self.stack[0]) && self.stack.len() == 2;
         if first {
             let before: Vec<_> = self.stack.drain(..self.stack.len() - 1).collect();
             before.into_iter().for_each(|k| self.gone(k));
@@ -303,14 +367,18 @@ impl Menu {
 
     /// Before a page is made for the first time.
     fn arrive(&mut self, kind: &str) {
+        self.mend_lists();
         match kind {
             "free" | "starts" | "repeat" => self.first_map(),
             "maps" => self.describe(),
             "files" => self.first_game(),
             "generator" | "symmetry" => self.start_generator(),
+            "map-key" => self.start_key(),
             "chains" => self.ask_economy(),
+            "own-copies" => self.out(Out::Own(OwnStep::Look)),
             "online" => self.out(Out::Look(true)),
             "presets" => self.first_preset(),
+            "first-day" => self.start_first_day(),
             "people" => {
                 self.first_map();
                 self.out(Out::Joining(true));
@@ -327,8 +395,19 @@ impl Menu {
             "editor" => (self.at.maps.for_editor, self.at.generator.for_editor) = (false, false),
             "controls" => self.world.listening = None,
             "mind" => self.insert = None,
+            "report" => self.report_gone(),
             // whoever comes back begins with the few again, not with what was looked for
-            "options" | "advanced" => self.at.options.text.clear(),
+            "options" | "advanced" | "topic" => self.at.options.text.clear(),
+            _ => {}
+        }
+    }
+
+    /// The page people have gone back to. (Not in `gone`: whoever takes a map goes back over
+    /// several pages, and that map must not give way to another one.)
+    fn returned(&mut self) {
+        match self.page() {
+            "generator" | "symmetry" => self.start_generator(),
+            "map-key" => self.start_key(),
             _ => {}
         }
     }
@@ -352,6 +431,8 @@ impl Menu {
             // these are left with their buttons, or by the client
             "loading" if self.world.loading.can_stop => return self.out(Out::StopLoading),
             "loading" | "welcome" => return,
+            "start" if self.at.single => return self.open_single(ui, 0, false),
+            "setup" => return self.out(Out::Quit),
             _ => {}
         }
         if self.page() == "free" && !self.at.leaving && self.world.together() && self.others() {
@@ -362,13 +443,14 @@ impl Menu {
             // the host looks for something else: the room stays open, and the start page says so
         }
         if self.stack.len() < 2 {
-            if ["start", "files"].contains(&self.page()) && self.world.can.quit {
+            if ["start", "files", "games"].contains(&self.page()) && self.world.can.quit {
                 let q = self.question("ask-quit", "ask-quit-text", &["no", "quit"]);
                 self.over(ui, None, Place::Center, Over::Ask(q, Then::Do(vec![Out::Quit])));
             }
             return;
         }
         self.leave(ui);
+        self.returned();
         self.at.leaving = false;
         self.refresh(ui);
         self.ask_after_match(ui);
@@ -377,6 +459,7 @@ impl Menu {
     /// `world` has changed: show it. Focus, scrolling and what is typed stay.
     pub fn refresh(&mut self, ui: &mut Ui) {
         self.lists.borrow_mut().clear();
+        self.mend_lists();
         self.first_map();
         self.show(ui);
     }
@@ -389,6 +472,7 @@ impl Menu {
         }
         self.choose_bases();
         ui.set_colors(self.colors());
+        ui.set_comma(words::has_comma(self.world.language));
         ui.set(kind, self.build(kind));
         // a sheet about something that is gone
         let gone: Vec<Id> = self.sheets.iter().filter(|s| self.sheet(s).is_none()).map(|s| s.id).collect();
@@ -409,11 +493,13 @@ impl Menu {
 
     fn build(&self, kind: &str) -> Page {
         // (the match is to be seen there, below the question)
-        if kind == "start" && self.world.ended.is_some() {
+        if kind == "start" && (self.world.ended.is_some() || self.world.bare) {
             return Page { id: id(kind), kind: EMPTY.into(), ..Page::default() };
         }
-        let p = match kind {
+        let mut p = match kind {
             "start" => self.start(),
+            "extras" => self.extras(),
+            "games" => self.games_page(),
             "campaigns" => self.campaigns(),
             "campaign" => self.campaign(),
             "free" => self.free(),
@@ -421,7 +507,9 @@ impl Menu {
             "repeat" => self.repeat(),
             "maps" => self.maps(),
             "library" => self.library(),
+            "sources" => self.sources(),
             "generator" => self.generator(),
+            "map-key" => self.map_key(),
             "symmetry" => self.symmetry(),
             "online" => self.online(),
             "ranked" => self.ranked(),
@@ -429,10 +517,14 @@ impl Menu {
             "replays" => self.replays(),
             "options" => self.options(),
             "advanced" => self.advanced(),
+            "topic" => self.topic(),
+            "first-day" => self.first_day(),
             "preset" => self.preset_page(),
             "presets" => self.presets(),
             "numbers" => self.numbers(),
             "chains" => self.chains(),
+            BESIDE => Page::new(BESIDE, BESIDE, ""),
+            "help" => self.help_page(),
             "controls" => self.controls(),
             "files" => self.files(),
             "people" => self.people(),
@@ -442,18 +534,29 @@ impl Menu {
             "credits" => self.credits(),
             "news" => self.news(),
             "welcome" => self.welcome(),
+            "own-copies" => self.own_copies(),
+            "setup" => self.setup(),
             "loading" => self.loading(),
             "result" => self.result(),
             "minds" => self.minds(),
+            "plans" => self.plans(),
+            "players" => self.players(),
+            "report" => self.report(),
             _ => self.insert.as_ref().map_or_else(Page::default, |i| i.page(&self.world, &self.say)),
         };
         // a skin may put any slot behind a button: see `behind`
         for slot in p.parts.iter().map(|p| p.slot).chain(["*"]) {
             self.id(&format!("behind:{slot}"));
         }
+        // there is only one game: nobody chooses
+        if self.world.alone().is_some() {
+            p.parts.retain(|x| x.slot != "game");
+        }
         let first = if p.first.is_none() { beginning(&p) } else { p.first };
-        let p = Page { id: id(kind), kind: kind.into(), first, folk: self.folk().into(), folks: self.folks(), ..p };
-        if self.stack.len() > 1 && !["loading", "welcome"].contains(&kind) { p.back(&self.t("back")) } else { p }
+        // (what has the same parts as the page of the first start looks like it, in every skin)
+        let looks = if ["setup", "own-copies"].contains(&kind) { "welcome" } else { kind };
+        let p = Page { id: id(kind), kind: looks.into(), first, folk: self.folk().into(), folks: self.folks(), ..p };
+        if self.stack.len() > 1 && !["loading", "welcome", "setup"].contains(&kind) { p.back(&self.t("back")) } else { p }
     }
 
     /// The tribe of the first at this screen, chosen now or played last.
@@ -477,9 +580,11 @@ impl Menu {
     pub(crate) fn over(&mut self, ui: &mut Ui, seat: Option<usize>, at: Place, over: Over) {
         let name = match &over {
             Over::Choose(..) => id("choose").at(seat.unwrap_or(0)),
-            Over::Seat(_) => id("seat"),
+            Over::Seat(_) | Over::Tricks(_) => id("seat"),
             Over::Everybody => id("everybody"),
-            Over::Behind(_) => id("behind"),
+            Over::Behind(_) | Over::ReportParts | Over::ReportWaiting => id("behind"),
+            Over::House(_) => id("house"),
+            Over::ReportLook(_) => id("report-look"),
             Over::Ask(..) => id("message"),
         };
         let sheet = Sheet { id: name, seat, over };
@@ -498,8 +603,13 @@ impl Menu {
         let mut p = match &s.over {
             Over::Choose(cell, seat) => self.choose(cell, *seat)?,
             Over::Seat(place) => self.place_sheet(*place)?,
+            Over::Tricks(player) => self.trick_sheet(*player)?,
+            Over::ReportParts => self.report_parts_sheet(),
+            Over::ReportLook(name) => self.report_look_sheet(name)?,
+            Over::ReportWaiting => self.report_waiting_sheet()?,
             Over::Everybody => self.all_sheet()?,
             Over::Ask(q, _) => self.message(q),
+            Over::House(of) => self.house_sheet(of)?,
             Over::Behind(slot) if slot == "filters" => self.filter_sheet(),
             Over::Behind(slot) => {
                 let all = self.build(self.page());
@@ -513,7 +623,8 @@ impl Menu {
                 if parts.is_empty() {
                     return None;
                 }
-                Page { parts, opens: all.opens, ..Page::new("behind", "behind", &all.title) }
+                let title = if slot == "support" { self.t("support").into() } else { all.title };
+                Page { parts, opens: all.opens, ..Page::new("behind", "behind", &title) }
             }
         };
         p.id = s.id;
@@ -587,6 +698,18 @@ impl Menu {
                     self.refresh(ui);
                 }
             }
+            // (nothing is below it but the match)
+            Over::House(_) if closes => self.back(ui),
+            Over::House(of) => {
+                if let (What::Press, Some(to)) = (&e.what, name.strip_prefix("go:")) {
+                    *of = crate::pages::chains::plain(to).into();
+                    self.refresh(ui);
+                } else if e.what == What::Press && name == "all-chains" {
+                    let of = of.clone();
+                    self.back(ui);
+                    self.to_chains(ui, &of);
+                }
+            }
             _ if closes => self.close(ui, sheet),
             Over::Choose(cell, seat) => {
                 let (cell, seat) = (cell.clone(), *seat);
@@ -605,6 +728,18 @@ impl Menu {
                 if matches!(e.what, What::Press | What::Choose(_) | What::Switch(_)) && self.on_place(place, e, name) {
                     self.close(ui, sheet);
                 }
+                self.refresh(ui);
+            }
+            Over::Tricks(player) => {
+                let player = *player;
+                if e.what == What::Press {
+                    self.close(ui, sheet);
+                    self.on_trick(player, name);
+                    self.refresh(ui);
+                }
+            }
+            Over::ReportParts | Over::ReportLook(_) | Over::ReportWaiting => {
+                self.on_report_sheet(ui, e, name);
                 self.refresh(ui);
             }
             Over::Everybody => {
@@ -635,6 +770,7 @@ impl Menu {
 
     /// What somebody did. Give it everything `Ui::run` returns.
     pub fn event(&mut self, ui: &mut Ui, e: &Event) {
+        self.touch(&e.what);
         if let What::Seat(s) = e.what {
             self.seated(e.seat, Seated::from(s));
             return self.refresh(ui);
@@ -646,6 +782,15 @@ impl Menu {
             return;
         }
         let name = self.name_of(e.id);
+        // (the line stands in lists of several pages, and in those that lie over them)
+        if &*name == EXPERIMENTS && e.what == What::Press {
+            return self.ask_experiments(ui, e.page);
+        }
+        if &*name == FOREIGN && e.what == What::Press {
+            // (the list stays open, and is longer now)
+            self.set_option(ui, "guests", 1);
+            return self.refresh(ui);
+        }
         if let Some(n) = self.sheets.iter().position(|s| s.id == e.page) {
             return self.sheet_event(ui, n, e, &name);
         }
@@ -678,8 +823,12 @@ impl Menu {
         if e.what == What::Focus {
             // with a controller there is no mark beside the one they are at: that one is chosen, too, and the
             // buttons beside the list take what is shown (somebody with a mouse passes others on the way there)
-            let chosen = ui.steps(seat) && matches!(kind, "maps" | "campaign" | "saves" | "replays" | "library" | "editor" | "presets") && self.pick_row(kind, name);
-            let changed = if kind == "chains" { self.look_at_chains(ui.points(seat), name) } else { self.look(kind, name) };
+            let chosen = ui.steps(seat) && matches!(kind, "maps" | "campaign" | "saves" | "replays" | "library" | "editor" | "presets" | "plans") && self.pick_row(kind, name);
+            let changed = match kind {
+                "chains" => self.look_at_chains(ui.points(seat), name),
+                "help" => self.look_at_help(ui.points(seat), name),
+                _ => self.look(kind, name),
+            };
             if changed || chosen {
                 if kind == "maps" {
                     self.describe();
@@ -699,26 +848,36 @@ impl Menu {
             return;
         }
         match kind {
-            "start" => self.on_start(ui, e, name),
+            "start" | "extras" => self.on_start(ui, e, name),
+            "games" => self.on_games(ui, e, name),
             "campaigns" | "campaign" => self.on_campaigns(ui, e, name),
             "free" => self.on_free(ui, e, name, seat),
             "starts" => self.on_starts(ui, e, name),
             "repeat" => self.on_repeat(ui, e, name),
             "maps" => self.on_maps(ui, e, name),
             "library" => self.on_library(ui, e, name),
+            "sources" => self.on_sources(ui, e, name),
             "generator" => self.on_generator(ui, e, name),
+            "map-key" => self.on_map_key(ui, e, name),
             "symmetry" => self.on_symmetry(ui, e, name),
             "online" | "ranked" => self.on_online(ui, e, name),
             "saves" | "replays" => self.on_saves(ui, e, name),
-            "options" | "advanced" => self.on_options(ui, e, name),
+            "options" | "advanced" | "topic" => self.on_options(ui, e, name),
+            "first-day" => self.on_first_day(ui, e, name),
             "preset" => self.on_preset(ui, e, name),
             "presets" => self.on_presets(ui, e, name),
             "numbers" => self.on_numbers(ui, e, name),
             "chains" => self.on_chains(ui, e, name),
+            "help" => self.on_help(ui, e, name),
             "controls" => self.on_controls(ui, e, name),
             "files" => self.on_files(ui, e, name),
+            "own-copies" => self.on_own_copies(ui, e, name),
+            "setup" => self.on_setup(ui, e, name),
             "people" => self.on_people(ui, e, name, seat),
             "minds" => self.on_minds(ui, e, name),
+            "plans" => self.on_plans(ui, e, name),
+            "players" => self.on_players(ui, e, name),
+            "report" => self.on_report(ui, e, name),
             "editor" | "new-map" => self.on_editor(ui, e, name),
             _ => self.on_rest(ui, e, name),
         }
@@ -731,7 +890,7 @@ impl Menu {
     /// Open the page of this name if it is one: many buttons are just that.
     pub(crate) fn follow(&mut self, ui: &mut Ui, e: &Event, name: &str) -> bool {
         let there = e.what == What::Press && KINDS.contains(&name);
-        if there {
+        if there && !(name == "news" && self.tell_news(ui)) {
             self.open(ui, name);
         }
         there
@@ -761,6 +920,11 @@ impl Menu {
     pub(crate) fn known(&self, key: &str, with: &[(&str, &str)]) -> Option<String> {
         let key = format!("page-{key}");
         (self.say)(&key, with).or_else(|| words::find(words::ENGLISH, &key, with))
+    }
+
+    /// A number like `1.5` as people write it in their language.
+    pub(crate) fn decimal(&self, number: &str) -> String {
+        words::decimal(self.world.language, number)
     }
 
     /// A text of the client's.
@@ -804,7 +968,10 @@ impl Menu {
         if !p.is_made() || p.game().is_some_and(|g| !self.world.installed(g)) {
             return None;
         }
-        let pic = id(&format!("{p:?}"));
+        let pic = p.id();
+        if self.lacking.contains(&pic) {
+            return None;
+        }
         self.pictures.borrow_mut().entry(pic).or_insert(p);
         Some(pic)
     }
@@ -829,7 +996,7 @@ impl Menu {
         let help = self.known(&format!("{name}-pick-help"), &[]).unwrap_or_default();
         let names: Vec<Rc<str>> = names.into_iter().map(Rc::from).collect();
         let at = at.min(names.len().saturating_sub(1));
-        Pick { id: self.id(name), name: label.into(), names, at, help: help.into(), tabs: false, key: None }
+        Pick { id: self.id(name), name: label.into(), names, at, help: help.into(), tabs: false, key: None, notes: Vec::new() }
     }
 
     pub(crate) fn chance(&mut self) -> u64 {

@@ -141,13 +141,13 @@ pub type Error = String;
 /// ```
 #[macro_export]
 macro_rules! nameless {
-    ($name:ident { $($field:ident),+ $(,)? }) => {
+    ($name:ident $(: $bound:path)? { $($field:ident),+ $(,)? }) => {
         impl<T: ::serde::Serialize> ::serde::Serialize for $name<T> {
             fn serialize<S: ::serde::Serializer>(&self, s: S) -> ::core::result::Result<S::Ok, S::Error> {
                 ::serde::Serialize::serialize(&($(&self.$field,)+), s)
             }
         }
-        impl<'de, T: ::serde::Deserialize<'de>> ::serde::Deserialize<'de> for $name<T> {
+        impl<'de, T: ::serde::Deserialize<'de> $(+ $bound)?> ::serde::Deserialize<'de> for $name<T> {
             fn deserialize<D: ::serde::Deserializer<'de>>(d: D) -> ::core::result::Result<Self, D::Error> {
                 let ($($field,)+) = ::serde::Deserialize::deserialize(d)?;
                 Ok($name { $($field),+ })
