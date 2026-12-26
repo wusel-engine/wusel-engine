@@ -413,7 +413,9 @@ fn in_two_lines(mut n: Node) -> Node {
 /// How high the line of somebody in a match is there: a name and what is said below it.
 fn person_h(room: &Room, theme: &Theme) -> f32 {
     let line = |r: Role| (theme.texts[r as usize].size * theme.texts[r as usize].line).ceil();
-    (line(Role::Label) + line(Role::Note) + 10.0).max(theme.target).max(room.finger)
+    // (where there is little room what is said below it goes on in a second line)
+    let below = if is_held(room) || room.w < 1200.0 { 2.0 } else { 1.0 };
+    (line(Role::Label) + below * line(Role::Note) + 10.0).max(theme.target).max(room.finger)
 }
 
 /// The tables in there with "Computer" and small below it "normal, cheats", all lines equally high,
