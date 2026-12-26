@@ -217,7 +217,7 @@ impl Fog {
                     if wt == 0 || wt == crate::military::wt::DOOR || !g.on_map(e.id) {
                         continue;
                     }
-                    if s.stype == 48 { 25 } else { 15 }
+                    g.numbers().view.get(usize::from(s.stype)).copied().unwrap_or(15)
                 }
                 Kind::Building(b) if b.site.is_none() => match b.btype {
                     bt::LOOKOUT => g.numbers().lookout_sight,
@@ -234,14 +234,7 @@ impl Fog {
                     31 | 32 | 52..=63 | 76..=79 => 20,
                     _ => continue,
                 },
-                // ships 25, land vehicles 20
-                Kind::Vehicle(v) if v.ready() && v.aboard == 0 => {
-                    if crate::vehicle::is_ship(v.vtype) {
-                        25
-                    } else {
-                        20
-                    }
-                }
+                Kind::Vehicle(v) if v.ready() && v.aboard == 0 => g.numbers().vehicle_view.get(usize::from(v.vtype)).copied().unwrap_or(20),
                 _ => continue,
             };
             spots.push((e.pos, r));

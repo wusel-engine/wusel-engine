@@ -23,7 +23,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use wusel_match::{GameId, Match};
 use wusel_options::{Amount, Difference, Unit};
 pub use wusel_options::{
-    BUILTIN, CATEGORIES, Category, DEFAULT, Game, Kind, OPTIONS, Opt, Preset, RECOMMENDED, Scope, Store, VANILLA, clean_name, find,
+    BUILTIN, CATEGORIES, Category, DEFAULT, Game, Kind, OPTIONS, Opt, Preset, RECOMMENDED, Scope, Store, VANILLA, balances, clean_name, find,
 };
 
 /// The player's own presets.
@@ -35,21 +35,39 @@ pub fn store() -> Store {
 /// changed for now.
 pub fn title(p: &Preset) -> String {
     match wusel_options::working(&p.id) {
-        Some(base) => changed_title(base),
+        Some(built_in) => changed_title(built_in),
         None if p.custom => p.name.clone(),
-        None => tr!(&format!("preset-{}", p.id)),
+        None => built_in_title(&p.id),
     }
 }
 
-fn changed_title(base: usize) -> String {
-    tr!("page-preset-own", name = tr!(&format!("preset-{}", BUILTIN[base])).as_str())
+fn built_in_title(id: &str) -> String {
+    match balances::of(id) {
+        Some((b, stays)) => balance_title(b, stays),
+        None => tr!(&format!("preset-{id}")),
+    }
+}
+
+/// "UBO 4.0.6". `dated`: also since when there is this version.
+pub fn balance_title(b: &balances::Balance, dated: bool) -> String {
+    let name = tr!(&format!("page-preset-{}", b.family.tag()));
+    let day = crate::dates::day_of(&b.date);
+    let words = [name.as_str(), &b.version].into_iter().filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
+    if dated { format!("{words}, {day}") } else { words }
+}
+
+fn changed_title(built_in: &str) -> String {
+    tr!("page-preset-own", name = built_in_title(built_in).as_str())
 }
 
 pub fn description(p: &Preset) -> String {
+    if let (false, Some((b, _))) = (p.custom, balances::of(&p.id)) {
+        return format!("{} {}", tr!(&format!("page-preset-{}-desc", b.family.tag())), tr!("page-preset-since", date = crate::dates::day_of(&b.date).as_str()));
+    }
     if !p.custom {
         return tr!(&format!("preset-{}-desc", p.id));
     }
-    let made_from = tr!("preset-custom-desc", base = tr!(&format!("preset-{}", BUILTIN[p.base])).as_str());
+    let made_from = tr!("preset-custom-desc", base = built_in_title(&p.origin().id).as_str());
     if p.description.is_empty() { made_from } else { format!("{}\n\n{made_from}", p.description) }
 }
 
@@ -260,7 +278,7 @@ fn kept_for(old: &Active, new: &Preset) -> Vec<(String, String)> {
 pub fn tidy() {
     let p = active();
     if !forced_vanilla() && wusel_options::working(&p.id).is_some() && p.is_unchanged() {
-        set_active(Preset::builtin(p.base));
+        set_active(p.origin());
         _ = store().delete(&p.id);
     }
 }
@@ -729,13 +747,13 @@ pub fn set(key: &str, v: i32) -> std::io::Result<()> {
         return Ok(());
     }
     if !p.custom {
-        p = store().working_copy(&p, &changed_title(p.base))?;
+        p = store().working_copy(&p, &changed_title(&p.id))?;
     }
     p.set(o, v);
     if wusel_options::working(&p.id).is_some() && p.is_unchanged() {
         // all that was changed is as it was: nobody needs another preset for that
         _ = store().forget(&p.id);
-        set_active(Preset::builtin(p.base));
+        set_active(p.origin());
         return Ok(());
     }
     store().save(&p)?;
@@ -914,6 +932,8 @@ fn summary_of(p: &Preset) -> String {
     for d in p.differences(&base) {
         match d {
             Difference::Option { option, here, .. } => changes.push(format!("{}={here}", option.key)),
+            // (which balance says more than how many numbers)
+            Difference::Number { name: balances::KEY, here, .. } => changes.push(format!("balance={}", here.unwrap_or(0))),
             Difference::Number { .. } => numbers += 1,
         }
     }

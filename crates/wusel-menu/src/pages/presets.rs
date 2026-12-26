@@ -19,7 +19,7 @@ use std::{
     hash::{Hash, Hasher},
 };
 use wusel_input::action::Action;
-use wusel_options::{BUILTIN, clean_group, clean_name, former, working, working_id};
+use wusel_options::{BUILTIN, balances, clean_group, clean_name, former, working, working_id};
 use wusel_stats::Changes;
 use wusel_ui::{
     node::{Sign, id},
@@ -41,8 +41,8 @@ pub struct Shelf {
     /// The story says what is different from this one; empty: from what it was made from.
     pub compare: String,
     undo: Undo,
-    /// Who changes the built-in preset with this number was told where that is kept.
-    told: [bool; 3],
+    /// Who changes the built-in preset with this name was told where that is kept.
+    told: BTreeSet<String>,
 }
 
 /// What was deleted last.
@@ -170,23 +170,24 @@ impl Menu {
         if !now.built_in {
             return Some(self.world.preset);
         }
-        let (base, unknown) = (now.base.min(2), now.unknown.clone());
-        let id = working_id(base);
+        let (built_in, base, unknown) = (now.id.clone(), now.base, now.unknown.clone());
+        let (values, numbers) = (now.values.clone(), now.numbers.clone());
+        let id = working_id(&built_in);
         if let Some(old) = self.preset_at(&id) {
             // what was changed before can be brought back
-            let changed = !self.world.presets[old].values.is_empty() || !self.world.presets[old].numbers.is_empty();
+            let changed = !self.is_unchanged(&self.world.presets[old]);
             self.remove_presets(&[id.clone()], changed);
         }
-        let name = self.tw("preset-own", &[("name", &self.t(&format!("preset-{}", BUILTIN[base])))]);
+        let name = self.tw("preset-own", &[("name", &self.built_in_name(&built_in))]);
         let mark = Mark { added: super::shelf::now(), ..Mark::default() };
-        self.world.presets.push(Preset { id, name, base, unknown, mark, ..Preset::default() });
+        self.world.presets.push(Preset { id, name, base, values, numbers, unknown, mark, ..Preset::default() });
         let n = self.world.presets.len() - 1;
         // nobody can use what is not saved yet
         self.save_preset(n);
         self.switch_preset(n);
         self.settings_moved(false);
         // (once is enough; the answers of the first page are no changes anybody thinks of keeping)
-        if !self.world.first && !std::mem::replace(&mut self.at.presets.told[base], true) {
+        if !self.world.first && self.at.presets.told.insert(built_in) {
             ui.notify(&self.tw("preset-now-own", &[("name", &self.t("preset-mine"))]), 4.0);
         }
         Some(n)
@@ -208,16 +209,21 @@ impl Menu {
         }
     }
 
-    /// Everything in it is as in the built-in one again: nobody needs another preset for that.
-    pub(crate) fn tidy_preset(&mut self) {
+    /// A changed version of a built-in preset in which nothing is changed.
+    fn is_unchanged(&self, p: &Preset) -> bool {
         // (the built-in one, too, may mean something that is not on this machine)
         let odd = |p: &Preset| -> Vec<_> {
             let some = p.unknown.iter().filter(|(_, v)| v.as_object().is_none_or(|all| !all.is_empty()));
             some.map(|(key, v)| (key.clone(), v.clone())).collect()
         };
-        let as_built_in = |p: &Preset| odd(p).is_empty() || self.world.presets.get(p.base).is_some_and(|b| b.built_in && odd(b) == odd(p));
-        let same = |p: &Preset| p.values.is_empty() && p.numbers.is_empty() && as_built_in(p);
-        if self.changes_built_in() && same(&self.world.presets[self.world.preset]) {
+        let same = |q: &Preset| p.values == q.values && p.numbers == q.numbers && (odd(p).is_empty() || odd(p) == odd(q));
+        let of = working(&p.id).and_then(|id| self.preset_at(id)).map(|n| &self.world.presets[n]);
+        of.map_or_else(|| same(&Preset::default()), same)
+    }
+
+    /// Everything in it is as in the built-in one again: nobody needs another preset for that.
+    pub(crate) fn tidy_preset(&mut self) {
+        if self.changes_built_in() && self.is_unchanged(&self.world.presets[self.world.preset]) {
             let id = self.world.presets[self.world.preset].id.clone();
             self.remove_presets(&[id], false);
         }
@@ -281,7 +287,8 @@ impl Menu {
 
     /// Out of the list, but not out of the world. `keep`: it can be brought back.
     fn remove_presets(&mut self, ids: &[String], keep: bool) -> Vec<String> {
-        let used = self.world.presets.get(self.world.preset).map(|p| (p.id.clone(), p.base.min(2)));
+        let from = |p: &Preset| working(&p.id).unwrap_or(BUILTIN[p.base.min(2)]).to_string();
+        let used = self.world.presets.get(self.world.preset).map(|p| (p.id.clone(), from(p)));
         let ids: HashSet<&String> = ids.iter().collect();
         let all = std::mem::take(&mut self.world.presets);
         let (gone, stay): (Vec<Preset>, Vec<Preset>) = all.into_iter().partition(|p| !p.built_in && ids.contains(&p.id));
@@ -306,7 +313,7 @@ impl Menu {
         if let Some((_, base)) = used.filter(|_| self.world.preset == usize::MAX) {
             // what it was made from
             self.world.preset = 0;
-            self.switch_preset(self.preset_at(BUILTIN[base]).unwrap_or(0));
+            self.switch_preset(self.preset_at(&base).unwrap_or(0));
         }
         self.settings_moved(false);
         self.keep_marks();
@@ -597,9 +604,15 @@ impl Menu {
 
     // ---- what is different ----
 
+    /// What somebody's own preset was made from: one of the three, with the balance it has.
+    pub(crate) fn root_of(p: &Preset) -> Preset {
+        let numbers = balances::chosen(&p.numbers).and_then(|b| balances::preset(&b.id())).map(|b| b.all_numbers().clone());
+        Preset { base: p.base, numbers: numbers.unwrap_or_default(), ..Preset::default() }
+    }
+
     /// In words, line by line. `with`: from this one instead of what it was made from.
     pub(crate) fn preset_differences(&self, p: &Preset, with: Option<&Preset>) -> String {
-        let base = Preset { base: p.base, ..Preset::default() };
+        let base = if p.built_in { Preset { base: p.base, ..Preset::default() } } else { Self::root_of(p) };
         let other = with.unwrap_or(&base);
         let mut lines = Vec::new();
         for o in self.world.options.iter().filter(|o| o.presets.is_some()) {

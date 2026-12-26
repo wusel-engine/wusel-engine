@@ -348,7 +348,7 @@ pub struct Patch {
     pub sound_random: i32,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct BuildingInfo {
     pub id: i32,
     pub hotspot: (i32, i32),

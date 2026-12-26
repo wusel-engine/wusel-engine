@@ -22,9 +22,11 @@ const LINES: usize = 64;
 const LINE: Color = [255, 255, 255, 150];
 
 impl Menu {
-    /// The map of the match in the list here, if this machine has it.
+    /// The map of the match in the list here, if this machine has it. Another one
+    /// of the same name is another map.
     pub(crate) fn map_here(&self, s: &Setup) -> Option<&MapEntry> {
-        self.world.maps.iter().find(|m| m.path().is_some() && m.game == s.map.game && self.cat(&m.name) == s.map.name)
+        let (_, path) = self.world.same_map.as_ref().filter(|(sum, _)| *sum != 0 && *sum == s.map.checksum)?;
+        self.world.maps.iter().find(|m| m.path() == Some(path.as_path()))
     }
 
     /// What is seen of the map of the match.

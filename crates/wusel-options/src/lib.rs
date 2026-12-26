@@ -45,13 +45,14 @@
 //! assert!(theirs.has_rules_of(&Preset::builtin(1), &[Game::S4]));
 //! ```
 
+pub mod balances;
 pub mod mark;
 pub mod preset;
 pub mod store;
 pub mod table;
 pub mod text;
 
-pub use preset::{BUILTIN, DEFAULT, Difference, Preset, ORIGINALS, RECOMMENDED, VANILLA, VANILLA_PLUS, clean_name, former, originals, working, working_id};
+pub use preset::{BUILTIN, DEFAULT, Difference, Preset, ORIGINALS, RECOMMENDED, VANILLA, VANILLA_PLUS, base_of, clean_name, former, is_built_in, originals, working, working_id};
 pub use mark::{Mark, clean_group, in_order, short_list};
 pub use store::Store;
 use table::ROWS;

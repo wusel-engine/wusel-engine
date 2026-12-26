@@ -44,11 +44,11 @@ impl Store {
         self.dir.join("deleted")
     }
 
-    /// The built-in presets, then the player's by name.
+    /// The built-in presets (of the balances the newest), then the player's by name.
     pub fn list(&self) -> Vec<Preset> {
         let mut own: Vec<Preset> = self.own().presets.into_iter().map(|p| p.0).collect();
         own.sort_by_cached_key(|p| (crate::in_order(&p.name.to_lowercase()), p.id.clone()));
-        (0..=RECOMMENDED).map(Preset::builtin).chain(own).collect()
+        (0..=RECOMMENDED).map(Preset::builtin).chain(crate::balances::newest()).chain(own).collect()
     }
 
     /// The player's presets, by id. A file that cannot be read only hides itself.
@@ -109,7 +109,7 @@ impl Store {
     pub fn working_copy(&self, from: &Preset, name: &str) -> Result<Preset> {
         let mut p = copy_of(from, name);
         p.custom = true;
-        p.id = crate::working_id(from.base);
+        p.id = crate::working_id(&from.id);
         if self.path(&p.id).exists() {
             self.delete_as(&p.id, &self.former_id(&p.id))?;
         }
@@ -238,7 +238,7 @@ fn copy_of(from: &Preset, name: &str) -> Preset {
 
 /// Ids are file names: letters, digits and dashes.
 fn valid_id(id: &str) -> bool {
-    !id.is_empty() && id.len() <= 40 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+    !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
 
 fn now() -> u64 {

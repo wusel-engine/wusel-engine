@@ -669,8 +669,8 @@ impl<'a> Maker<'a> {
                     let placed = if p.slot == "main" { self.on_picture() } else { None };
                     let w = if list_left { s.inner(wl) } else { iw };
                     let shelved = has_pictures(l) && w > 520.0 && s.h > 420.0;
-                    // (in a large window what narrows the list down waits behind its button rather than leave little of it)
-                    let much = self.room.w >= skin::TELLS && has(&|p| p.slot == "filter");
+                    // (in a large window, or with many of them, the filters wait behind their button rather than leave little of the list)
+                    let much = skin::many_filters(self.page) || self.room.w >= skin::TELLS && has(&|p| p.slot == "filter");
                     let (cards, few) = if much { (460.0f32, 6.0) } else { (230.0, 2.5) };
                     let least = if shelved { cards.min(s.h * 0.42) } else { low(few) };
                     // (a card that is cut has no name: where there is no room for a whole one there are lines)

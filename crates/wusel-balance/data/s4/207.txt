@@ -1,0 +1,51 @@
+# Copyright (c) 2021 Settlers United
+# MIT
+# Numbers that this version of the balance changes, in the names of this engine.
+family ubo-test
+version 2.9.3
+date 2022-06-03
+after 206
+0/axe.start.high 9
+4/axe.start.high 10
+1/boards.start.high 58
+0/convertspell.mana 1
+2/convertspell.mana 16
+4/convertspell.mana 8
+2/defencespell.amount.max 30
+2/defencespell.amount.min 30
+1/foodspell.amount.max 24
+0/medic1.heal 12
+0/medic2.heal 18
+0/medic3.heal 24
+4/animalranch.cost.stone -
+4/animalranch.health -
+5/animalranch.health -
+4/bakery.cost.stone -
+4/bakery.health -
+5/bakery.health -
+1/bigtower.cost.stone -
+1/castle.cost.stone -
+2/foodspell.growth.time -
+2/foodspell.radius -
+1/forester.pause -
+7/forester.pause -
+4/mill.cost.stone -
+4/mill.health -
+5/mill.health -
+6/ricefarm.health -
+1/smalltower.cost.stone -
+4/stonemine.cost.boards -
+4/stonemine.health -
+5/stonemine.health -
+4/sulfurmine.cost.boards -
+4/sulfurmine.health -
+4/sunflowerfarm.cost.boards -
+4/sunflowerfarm.health -
+1/waterworks.pause -
+7/waterworks.pause -
+ground 0 BUILDING_SMALLTEMPLE block 4,4
+ground 1 BUILDING_SMALLTEMPLE block 2,4
+ground 1 BUILDING_SMALLTEMPLE free 2,4
+ground 1 BUILDING_STORAGEAREA -
+ground 2 BUILDING_GUARDTOWERBIG -
+ground 4 BUILDING_SUNFLOWEROILMAKERHUT -

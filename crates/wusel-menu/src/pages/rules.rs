@@ -16,7 +16,11 @@ use wusel_match::{
     AllChanges, GameId,
     setup::{RulesName, Setup},
 };
-use wusel_options::{BESIDE, BUILTIN, RECOMMENDED, VANILLA_PLUS, clean_name, working};
+use wusel_options::{
+    BESIDE, BUILTIN, RECOMMENDED, VANILLA_PLUS,
+    balances::{self, Balance},
+    clean_name, is_built_in, working,
+};
 use wusel_stats::Changes;
 use wusel_ui::{
     node::Sign,
@@ -297,8 +301,10 @@ impl Menu {
 
     /// Whether it says anything about rules that the built-in one does not, from which it was made.
     fn has_own_rules(&self, p: &Preset) -> bool {
-        let base = Preset { base: p.base, ..Preset::default() };
-        p.numbers.values().any(|c| !c.is_empty()) || self.world.options.iter().any(|o| o.rule && o.presets.is_some() && p.value(o) != base.value(o))
+        // (somebody's own with a balance is their choice, too)
+        let base = if Self::is_named(p) { Preset { base: p.base, ..Preset::default() } } else { Self::root_of(p) };
+        let of = |g: &str, p: &Preset| p.numbers.get(g).cloned().unwrap_or_default();
+        p.numbers.keys().any(|g| of(g, p) != of(g, &base)) || self.world.options.iter().any(|o| o.rule && o.presets.is_some() && p.value(o) != base.value(o))
     }
 
     /// For the others, who read it in their language.
@@ -310,11 +316,17 @@ impl Menu {
             return own(false);
         }
         let base = p.base.min(RECOMMENDED);
-        let like = |b: &usize| self.has_rules_of(s, &Preset { base: *b, ..Preset::default() });
-        match std::iter::once(base).chain((0..BUILTIN.len()).rev()).find(like) {
-            Some(b) => RulesName { id: BUILTIN[b].into(), ..RulesName::default() },
+        // (it is about The Settlers IV, and with everything else as recommended)
+        let balance = balances::chosen(&p.numbers).filter(|_| base == RECOMMENDED && playable(s).contains(&GameId::S4));
+        // (of a balance it says the version: the newest one may be another where they are)
+        let name = |id: &str| balances::of(id).map_or(String::new(), |(b, _)| self.balance_name(b, false));
+        let root = balance.map_or_else(|| BUILTIN[base].to_string(), Balance::id);
+        let others = BUILTIN.into_iter().rev().map(String::from);
+        let like = |id: &String| Self::built_in(id).is_some_and(|p| self.has_rules_of(s, &p));
+        match std::iter::once(root.clone()).chain(others).find(like) {
+            Some(id) => RulesName { name: name(&id), id, changed: false },
             None if named => own(true),
-            None => RulesName { id: BUILTIN[base].into(), changed: true, ..RulesName::default() },
+            None => RulesName { name: name(&root), id: root, changed: true },
         }
     }
 
@@ -323,24 +335,38 @@ impl Menu {
         self.world.setup.iter_mut().for_each(|s| s.called = called.clone());
     }
 
-    /// The built-in preset of this name.
-    fn base_of(c: &RulesName) -> Option<usize> {
-        BUILTIN.iter().position(|b| *b == c.id).or_else(|| working(&c.id))
+    /// The rules of a built-in preset, as this release knows it.
+    fn built_in(id: &str) -> Option<Preset> {
+        if let Some(base) = BUILTIN.iter().position(|b| *b == id) {
+            return Some(Preset { base, ..Preset::default() });
+        }
+        balances::preset(id).map(|p| Preset { base: RECOMMENDED, numbers: p.all_numbers().clone(), ..Preset::default() })
+    }
+
+    /// The name of the built-in preset they are like, or were made from.
+    fn base_of(c: &RulesName) -> Option<&str> {
+        Some(working(&c.id).unwrap_or(&c.id)).filter(|id| is_built_in(id))
+    }
+
+    /// Where it is in the list. A balance may be there twice: as the newest one, and as that version for ever.
+    fn rules_at(&self, id: &str) -> Option<usize> {
+        let Some((b, _)) = balances::of(id) else { return self.preset_at(id) };
+        let same = |p: &Preset| p.built_in && balances::of(&p.id).is_some_and(|(x, _)| x.number == b.number);
+        let used = self.rules_index();
+        if self.world.presets.get(used).is_some_and(same) { Some(used) } else { self.world.presets.iter().position(same) }
     }
 
     /// The preset that the rules of a match are compared with: Recommended if nobody here has the one that
     /// they were made from.
     pub(crate) fn compared_with(&self, c: &RulesName) -> Option<Preset> {
         let own = || self.rules_preset().filter(|p| self.world.host() && !c.name.is_empty() && p.name == c.name).cloned();
-        Self::base_of(c).map(|base| Preset { base, ..Preset::default() }).or_else(own)
+        Self::base_of(c).and_then(Self::built_in).or_else(own)
     }
 
     /// What these rules are like; `None`: a release that does not say it.
     fn like_what(&self, c: &RulesName) -> Option<String> {
-        match Self::base_of(c) {
-            Some(b) => Some(self.t(&format!("preset-{}", BUILTIN[b]))),
-            None => Some(self.own_name(&clean_name(&c.name))).filter(|n| !n.is_empty()),
-        }
+        let Some(id) = Self::base_of(c) else { return Some(self.own_name(&clean_name(&c.name))).filter(|n| !n.is_empty()) };
+        Some(balances::of(id).map_or_else(|| self.built_in_name(id), |(b, _)| self.balance_name(b, !balances::is_newest(b))))
     }
 
     pub(crate) fn rules_told(&self, s: &Setup) -> Option<Told> {
@@ -392,7 +418,7 @@ impl Menu {
         if c.changed {
             return Rules::Own;
         }
-        let at = if c.name.is_empty() { self.preset_at(&c.id) } else { Some(self.rules_index()) };
+        let at = Self::base_of(c).map_or(Some(self.rules_index()), |id| self.rules_at(id));
         at.map_or(Rules::Own, Rules::Like)
     }
 
@@ -401,13 +427,15 @@ impl Menu {
     fn rules_at_hand(&self, s: &Setup) -> (Vec<Rules>, usize) {
         let (all, now) = (&self.world.presets, self.rules_now(s));
         let mut few = self.presets_at_hand();
-        few.retain(|n| if all[*n].built_in { all[*n].id != BUILTIN[VANILLA_PLUS] } else { Self::is_named(&all[*n]) && self.has_own_rules(&all[*n]) });
+        // (a balance says nothing about the other games)
+        let balanced = playable(s).contains(&GameId::S4);
+        few.retain(|n| if all[*n].built_in { all[*n].id != BUILTIN[VANILLA_PLUS] && (balanced || balances::of(&all[*n].id).is_none()) } else { Self::is_named(&all[*n]) && self.has_own_rules(&all[*n]) });
         if let Rules::Like(n) = now
             && !few.contains(&n)
         {
             few.push(n);
         }
-        few.sort_by_key(|n| if all[*n].built_in { all[*n].base } else { BUILTIN.len() });
+        few.sort_by_key(|n| BUILTIN.iter().position(|b| all[*n].id == *b).unwrap_or(BUILTIN.len() + usize::from(!all[*n].built_in)));
         let changed = |p: &Preset| !p.built_in && !Self::is_named(p) && self.has_own_rules(p);
         let own = now == Rules::Own || self.at.free.rules.own.is_some() || all.get(self.world.preset).is_some_and(changed);
         let few: Vec<Rules> = few.into_iter().map(Rules::Like).chain(own.then_some(Rules::Own)).collect();
@@ -552,7 +580,7 @@ impl Menu {
                 match r {
                     Rules::Like(n) => {
                         let p = &self.world.presets[n];
-                        let says = if p.built_in { self.t(&format!("preset-{}-short", p.id)) } else { self.preset_text(p) };
+                        let says = if p.built_in { self.short_text(p) } else { self.preset_text(p) };
                         let sign = sign.or(p.mark.star.then_some(Sign::Star));
                         Item { sign, note: note(used, &says), ..Item::new(self.id(&format!("preset:{}", p.id)), &self.short_name(p)) }
                     }
@@ -587,7 +615,7 @@ impl Menu {
         let to = match name {
             // (there is nothing to choose for a guest)
             OWN => Some(Rules::Own),
-            "rules-back" => Self::base_of(&s.called).and_then(|b| self.preset_at(BUILTIN[b])).or(Some(self.rules_index())).map(Rules::Like),
+            "rules-back" => Self::base_of(&s.called).and_then(|id| self.rules_at(id)).or(Some(self.rules_index())).map(Rules::Like),
             _ => name.strip_prefix("preset:").and_then(|id| self.preset_at(id)).map(Rules::Like),
         };
         to.map(|to| self.choose_rules(to, true)).is_some()

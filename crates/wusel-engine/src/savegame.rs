@@ -8,6 +8,7 @@ use std::path::Path;
 use wusel_match::{GameId, Match, Rulebook};
 use wusel_match::ai::Crew;
 use wusel_match::setup::RulesName;
+use wusel_options::balances;
 use std::sync::Arc;
 
 /// Files written up to 0.2.22: no format version; their layout is found
@@ -180,8 +181,12 @@ fn rules_of(m: &Match) -> Option<RulesName> {
         return None;
     }
     let (base, others) = wusel_options::most_like(&all, games[0].into());
-    let changed = others > 0 || games.iter().any(|g| !m.changes(*g).is_empty());
-    Some(RulesName { id: wusel_options::BUILTIN[base].into(), name: String::new(), changed })
+    // (a balance that others made is a preset of its own)
+    let balance = games.iter().find_map(|g| balances::find(wusel_options::Game::from(*g).name(), *m.changes(*g).0.get(balances::KEY)?));
+    let balance = balance.filter(|_| base == wusel_options::RECOMMENDED);
+    let numbers = |g: &GameId| if balance.is_some() { balances::own_changes(m.changes(*g)) } else { m.changes(*g).0.len() };
+    let changed = others > 0 || games.iter().any(|g| numbers(g) > 0);
+    Some(RulesName { id: balance.map_or_else(|| wusel_options::BUILTIN[base].into(), |b| b.id()), name: String::new(), changed })
 }
 
 impl Head {

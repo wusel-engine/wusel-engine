@@ -104,6 +104,8 @@ impl View {
 
     /// Before the render pass. `time` moves water, in milliseconds.
     pub fn prepare(&mut self, gpu: &Gpu, size: (u32, u32), land: &Land, scene: &Scene, camera: &Camera, time: u32) {
+        // (the land too, else it glides below what stands on it)
+        let camera = &camera.on_pixels(size);
         self.window = window(camera, size);
         self.ground.prepare(gpu, land, self.window, (camera.center, camera.zoom, size), time);
         self.fill(gpu, size, scene, camera);
@@ -130,7 +132,7 @@ impl View {
             }
             let Some(p) = self.pictures.get(gpu, &mut self.atlas, s.animation, s.time, s.player, zoom) else { continue };
             // whole pixels of the screen, else everything trembles
-            let at = [0, 1].map(|a| ((s.place[a] - camera.center[a]) * zoom).round() / zoom + camera.center[a]);
+            let at = camera.whole(s.place);
             let (offset, extent) = (p.sprite.offset.map(|v| v * p.size), p.sprite.size.map(|v| v * p.size));
             let rect = [(at[0] + offset[0] - camera.center[0]) * zoom + half[0], (at[1] + offset[1] - camera.center[1]) * zoom + half[1], extent[0] * zoom, extent[1] * zoom];
             if rect[0] > size.0 as f32 || rect[1] > size.1 as f32 || rect[0] + rect[2] < 0.0 || rect[1] + rect[3] < 0.0 {

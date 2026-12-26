@@ -544,6 +544,7 @@ pub fn people(p: &People, w: f32) -> Node {
 /// is taken from what is behind it, as much as `w` has room for.
 pub fn door(slot: &str, b: &Body, w: f32) -> Node {
     let (s, name): (Sign, String) = match b {
+        Body::Options(o) if slot == "filter" => (Sign::Gear, filters(o)),
         Body::Options(o) => {
             let first = o.iter().find_map(|e| e.value.chosen().map(|n| n.to_string()));
             // a page of its own that begins here is not found behind another word

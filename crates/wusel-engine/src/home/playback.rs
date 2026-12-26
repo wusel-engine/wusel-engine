@@ -898,7 +898,7 @@ fn part_of(row: &lab::Row) -> (&'static str, Body) {
                 lab::Value::Choice(names, at) => Value::Choice { names: names.iter().map(|n| n.as_str().into()).collect(), at: *at },
                 lab::Value::Slider { v, from, to, unit } => Value::Slider { v: *v, from: *from, to: *to, step: 1.0, unit: unit.as_str().into() },
             };
-            let entry = Entry { id: *id, name: name.as_str().into(), help: "".into(), value, changed: false, off: false, leads: false, mark: None };
+            let entry = Entry::new(*id, name, "", value);
             ("set", Body::Options([entry].into()))
         }
         lab::Row::Chart(chart, who) => {

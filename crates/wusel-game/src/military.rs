@@ -912,7 +912,8 @@ impl Game {
 
     /// An enemy fighter (wt 2–5) of `owner` stands within `r` cells of `p`.
     pub fn enemy_fighter_within(&self, p: Pos, owner: u8, r: i32) -> bool {
-        if !self.enemy_near(p, owner) {
+        // (what is known of the neighbourhood reaches 16 to 32 cells)
+        if r <= 32 && !self.enemy_near(p, owner) {
             return false;
         }
         self.mil.units.iter().any(|(&id, u)| {
@@ -934,6 +935,20 @@ impl Game {
                 && matches!(&e.kind, Kind::Vehicle(v) if v.ready() && v.aboard == 0 && crate::vehicle::is_armed(v.vtype))
                 && self.enemies(owner, e.owner)
                 && e.pos.dist(p) <= r
+        })
+    }
+
+    /// Whether anything military of an enemy is near: soldiers, priests, machines, ships.
+    pub(crate) fn enemy_force_within(&self, p: Pos, owner: u8, r: i32) -> bool {
+        let force = |e: &Entity| match &e.kind {
+            Kind::Settler(s) => (2..=6).contains(&warrior_type(s.stype)),
+            Kind::Vehicle(v) => {
+                (crate::vehicle::is_armed(v.vtype) || v.vtype == crate::vehicle::vt::FERRY) && v.ready() && v.aboard == 0
+            }
+            _ => false,
+        };
+        self.entities.iter().any(|e| {
+            e.alive && e.pos.dist(p) <= r && force(e) && self.at_war(owner, e.owner) && self.on_map(e.id)
         })
     }
 
@@ -1007,22 +1022,30 @@ impl Game {
             return None;
         }
         let p = props(c);
-        if p.excluded & (1 << w) != 0 || f & p.requires != p.requires {
+        // ships and machines of war (8 to 11), if the match lets everybody who shoots go for them
+        let machine = (8..=11).contains(&w)
+            && self.numbers().shooters_machines != 0
+            && matches!(c, Class::B | Class::C | Class::M);
+        if p.excluded & (1 << w) != 0 && !machine || f & p.requires != p.requires {
             return None;
         }
-        Some(p.prio[w as usize])
+        Some(if machine && c != Class::M { 3 } else { p.prio[w as usize] })
     }
 
     // ---------------------------------------------------------- damage
 
     /// Damage of an attack by unit `id` before the target's Decrease.
-    pub fn attack_damage(&mut self, id: Id) -> i32 {
+    pub fn attack_damage(&mut self, id: Id, building: bool) -> i32 {
         let Some(e) = self.entities.get(id) else {
             return 0;
         };
         let (owner, tribe, pos) = (e.owner, e.tribe, e.pos);
         let stype = self.entities.settler(id).map_or(0, |s| s.stype);
         let mut d = self.base_damage(tribe, stype);
+        if building && class_of(stype) == Some(Class::A) {
+            let siege = self.numbers().siege[level(stype).clamp(1, 3) as usize - 1];
+            d = if siege < 0 { d } else { siege };
+        }
         let s = self.strength_at(owner, pos);
         d = (s * d + 127) >> 8;
         if d == 0 {
@@ -1051,6 +1074,13 @@ impl Game {
             d += b >> 8;
         }
         d
+    }
+
+    /// What a hit of `d` takes from a building.
+    pub fn building_damage(&self, tribe: u8, btype: u16, d: i32) -> i32 {
+        let armor = self.building_info(tribe, btype).map_or(5, |i| i.armor);
+        let left = if self.numbers().armor_share != 0 { d * (256 - armor) >> 8 } else { d - armor };
+        (left / 2).max(1)
     }
 
     /// `target` takes a hit of `d` from a unit of `attacker_owner`.
@@ -1099,17 +1129,14 @@ impl Game {
                     if tribe == DARK_TRIBE {
                         d -= 1;
                     }
-                    if s.stype == SQUAD_LEADER {
-                        d -= self
-                            .settler_values(tribe, SQUAD_LEADER)
-                            .map_or(2, |v| v.armor.max(0));
-                    }
+                    let usual = if s.stype == SQUAD_LEADER { 2 } else { 0 };
+                    d -= self.settler_values(tribe, s.stype).map_or(usual, |v| v.armor.max(0));
                     d.max(1)
                 } else {
                     d
                 }
             }
-            Kind::Building(_) => ((d - 5) / 2).max(1),
+            Kind::Building(b) => self.building_damage(tribe, b.btype, d),
             Kind::Vehicle(_) => self.vehicle_damage(target, d), // vehicle.rs
             _ => return,
         };
@@ -1132,8 +1159,12 @@ impl Game {
         }
         let e = self.entities.get_mut(target).unwrap();
         e.health -= eff;
-        if e.health <= 0 {
-            e.health = 0;
+        let dead = e.health <= 0;
+        if self.numbers().thief_drops != 0 {
+            self.thief_hurt(target);
+        }
+        if dead {
+            self.entities.get_mut(target).unwrap().health = 0;
             self.kill_entity(target, attacker_owner);
         }
     }

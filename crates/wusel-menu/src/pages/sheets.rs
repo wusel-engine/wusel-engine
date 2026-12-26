@@ -192,7 +192,7 @@ impl Menu {
         if cell == "show-door" {
             return Some((self.t("watch-together"), self.show_doors()));
         }
-        if !["filter:group", "category", "group"].contains(&cell) {
+        if !["filter:group", "filter:balance", "category", "group"].contains(&cell) {
             return None;
         }
         let page = if cell == "filter:group" && self.page() == "presets" { self.filter_sheet() } else { self.shown() };
@@ -215,7 +215,7 @@ impl Menu {
             "preset-other" => return self.other_chosen(ui, seat, choice),
             "show-door" => return self.show_door_chosen(ui, choice),
             // as if somebody had gone there with the arrows
-            "filter:group" | "category" | "group" | "opt:goal" | "wl-goal" => {
+            "filter:group" | "filter:balance" | "category" | "group" | "opt:goal" | "wl-goal" => {
                 let e = Event { seat, page: id(self.page()), id: id(cell), index: 0, what: What::Choose(choice) };
                 return self.event(ui, &e);
             }
