@@ -403,6 +403,7 @@
  "Android: a tap on a text field always opens your device's own keyboard, in the menu and in matches of all games, so swiping, corrections, suggestions and every language work. The page moves up so that the keyboard never covers what you are writing. With a controller you still get letters it can press.": "Android：点按文本框时，菜单和所有游戏的对局中都会打开设备自带的键盘，因此滑行输入、自动更正、候选词和各种语言都能使用。页面会向上移动，键盘不会再挡住正在输入的内容。使用手柄时，仍会显示可用手柄选择的字母。",
  "A match that you play alone can be turned back: by a second, a minute or to any moment. A new order goes on from there, and the way it went before can be chosen again.": "独自进行的对局可以倒退一秒、一分钟或回到任意时刻。新的命令会从那里继续，之前的走向也可以重新选择。",
  "What is new is divided by game, and whoever starts for the first time reads there what the program can do": "“新内容”按游戏分类；第一次启动的玩家可以在那里了解本程序的功能",
+ "Maps that you hand over keep their names, with capitals and spaces. A long name in a choice, such as a campaign add-on with large text, takes two lines instead of being cut.": "你交给游戏的地图会保留原来的名称，包括大写字母和空格。选项中的长名称（例如大字体下的战役资料片）会分两行显示，不再被截断。",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "引擎内部的小修复和改进，这次没有新内容可看。",
  "Small fixes and improvements.": "小修复和改进。",
  "0.4.357": [

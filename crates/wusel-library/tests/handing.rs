@@ -99,7 +99,7 @@ fn archives_in_archives() {
     assert_eq!((got.what, got.maps), (What::Maps, 2));
     let i = library.installed()[0].clone();
     let files: Vec<&str> = i.maps.iter().map(|m| m.file.as_str()).collect();
-    assert_eq!(files, ["maps/insel-der-winde/map.map", "maps/vier/vier.map"]);
+    assert_eq!(files, ["maps/insel-der-winde/Insel der Winde.map", "maps/vier/Vier.map"]);
     assert!(folder.files().iter().all(|f| !f.ends_with(".zip") && !f.ends_with(".7z") && !f.contains(".work")), "{:?}", folder.files());
 }
 

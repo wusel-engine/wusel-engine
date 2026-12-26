@@ -36,7 +36,7 @@ use wusel_ui::{
     draw::Pic,
     node::Id,
     packed::Picture,
-    page::Body,
+    page::{Body, Items},
     screen::Screen,
     skin::{Plain, Skin},
     text::Fonts,
@@ -292,6 +292,23 @@ impl Desk {
         let at = at.unwrap_or_else(|| panic!("{name} is not on {}", self.menu.page()));
         self.click_at(at, 0.0);
         self.wait(0.4);
+    }
+
+    /// Go to a row of a list and choose it, without doing what a press on a chosen one does.
+    pub fn choose(&mut self, name: &str) {
+        let id = Id::from(name);
+        let (list, n, _) = self.row(name).unwrap_or_else(|| panic!("{name} is not on {}", self.menu.page()));
+        self.ui.focus(0, list, n);
+        self.wait(0.6);
+        let chosen = |d: &Desk| {
+            let of = |l: &Items| l.chosen.is_some_and(|n| l.items[n].id == id);
+            d.menu.shown().parts.iter().any(|p| matches!(&p.body, Body::Items(l) if of(l)))
+        };
+        // (with a controller one is at what is chosen, others press)
+        if !chosen(self) {
+            self.say(name, What::Press);
+        }
+        assert!(chosen(self), "{name} is not chosen on {}", self.menu.page());
     }
 
     /// Something people do to a control: what the toolkit would report.

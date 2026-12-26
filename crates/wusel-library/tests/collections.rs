@@ -132,6 +132,8 @@ fn what_the_player_hands_over_is_there_at_once() {
     assert_eq!(got.ids, ["s4/su-s4/name-1"]);
     assert_eq!([0, 1, 2, 3].map(state), [State::OnlyOnPage, State::Installed, State::OnlyOnPage, State::OnlyOnPage]);
     assert_eq!(library.installed()[0].entry.collected_by.as_deref(), Some("somebody"));
+    // the list of maps calls it what its file is called: not "download(3)"
+    assert_eq!(library.installed()[0].maps[0].file, "Name 1.map");
 
     // all of them as GitHub packs them; they stay together, and one is a map nobody knows
     let new = map("s4", "New", 64);
@@ -144,6 +146,7 @@ fn what_the_player_hands_over_is_there_at_once() {
     assert_eq!((state(0), state(1)), (State::OnlyOnPage, State::Installed));
     for n in [2, 3] {
         let State::AlreadyThere(at) = state(n) else { panic!("{n}: {:?}", state(n)) };
+        assert!(at.ends_with(format!("s4-maps-main/maps/Name {n}.map")), "{}", at.display());
         assert_eq!(std::fs::read(at).unwrap(), maps[n]);
     }
     // the collection has another map under a name now

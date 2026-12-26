@@ -1757,7 +1757,7 @@ fn a_map_from_the_community() {
     let of = |d: &Desk, id: &str| d.menu.world.library.iter().position(|o| o.id == id).unwrap();
     assert_eq!(d.asked(|o| *o == Out::Offers(false)), 1);
     // what is chosen has the button of the page
-    d.click("item:sample/0");
+    d.choose("item:sample/0");
     d.click("download");
     assert_eq!(d.asked(|o| *o == Out::Download("sample/0".into())), 1);
     let n = of(&d, "sample/0");
@@ -1774,7 +1774,7 @@ fn a_map_from_the_community() {
     d.push(1, B::East);
     d.wait(0.3);
     // one that nobody has allowed us to load
-    d.click("item:sample/4");
+    d.choose("item:sample/4");
     let page = d.menu.shown();
     let Some(Body::Items(act)) = page.part("act") else { panic!() };
     assert!(act.items.iter().all(|i| i.id != "download".into()));
@@ -1786,10 +1786,10 @@ fn a_map_from_the_community() {
     let Some(Body::Items(act)) = page.part("act") else { panic!() };
     assert_eq!(act.items[0].id, "downloads".into());
     assert_eq!(d.menu.hand_for().as_deref(), Some("archive"));
-    d.click("file");
+    d.say("file", What::Press);
     assert_eq!(d.asked(|o| *o == Out::ChooseFile(Some("archive".into()))), 1);
     // all maps of the collection at once
-    d.click("collection");
+    d.say("collection", What::Press);
     assert_eq!(d.asked(|o| *o == Out::Web("https://archive.example/".into())), 1);
     d.click("downloads");
     assert_eq!((d.menu.page(), d.asked(|o| *o == Out::LookInDownloads)), ("sources", 1));
@@ -1849,8 +1849,17 @@ fn groups_of_maps() {
     let n = d.menu.world.library.iter().position(|o| o.id == "sample/0").unwrap();
     d.menu.world.library[n].state = OfferState::Here { map: Some("/maps/what I call it.map".into()), newer: false, own: true };
     d.menu.refresh(&mut d.ui);
-    d.click("item:sample/0");
+    d.choose("item:sample/0");
     assert!(story(&d).1.contains("what I call it.map"), "{:?}", story(&d));
+    // a list without anything special has no filter for it
+    let filters = |d: &Desk| match d.menu.shown().part("filter") {
+        Some(Body::Options(all)) => all.iter().map(|e| e.id).collect::<Vec<_>>(),
+        _ => Vec::new(),
+    };
+    assert_eq!(filters(&d).len(), 5);
+    d.menu.world.library.retain(|o| !o.scripted && !o.random && !o.single_player);
+    d.menu.refresh(&mut d.ui);
+    assert!(filters(&d).len() == 4 && !filters(&d).contains(&"filter:special".into()));
 }
 
 /// The list of the community comes from the web while somebody is at the page already.

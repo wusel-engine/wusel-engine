@@ -155,7 +155,9 @@ impl Menu {
         let l = &self.at.library;
         let items = self.library_items();
         let (game, _) = self.game_tabs(&l.list.game, |t| self.world.library.iter().any(|i| i.tag == t));
-        let filters = FILTERS.iter().enumerate().map(|(n, (name, count))| {
+        // (a filter that finds nothing anyway is in the way)
+        let special = l.filter[2] > 0 || self.world.library.iter().any(|i| i.scripted || i.random || i.single_player);
+        let filters = FILTERS.iter().enumerate().filter(|(_, f)| f.0 != "special" || special).map(|(n, (name, count))| {
             let names = (0..*count).map(|c| self.t(&format!("filter-{name}-{c}")).into()).collect();
             let value = Value::Choice { names, at: l.filter[n] };
             Entry { changed: l.filter[n] > 0, ..Entry::new(self.id(&format!("filter:{name}")), &self.t(&format!("filter-{name}")), "", value) }

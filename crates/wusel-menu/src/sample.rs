@@ -432,10 +432,11 @@ fn offers() -> Vec<Offer> {
             bytes: 200_000 + 70_000 * n as u64,
             drawn: n % 5 != 4,
             press: n % 6 != 4,
-            from: Some(origin(tag(GAMES[n % 3])).source),
+            // (what is only on its page is from one without a free licence)
+            from: Some(if n % 6 == 4 { "archive".into() } else { origin(tag(GAMES[n % 3])).source }),
             state,
             group: ["", "", "Duels", "Islands and ships", "For patient builders"][n / 10 % 5].into(),
-            collector: (n % 20 > 9).then(|| "C. Collector".into()),
+            collector: matches!(n / 10 % 5, 2 | 3).then(|| "C. Collector".into()),
             class: Some([SizeClass::Small, SizeClass::Medium, SizeClass::Large][n % 3]),
             scripted: n % 11 == 5,
             random: n % 7 == 3,
