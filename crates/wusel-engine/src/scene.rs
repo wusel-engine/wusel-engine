@@ -1312,7 +1312,8 @@ impl Scene {
         if let Some(zoom) = self.ui.share_zoom(self.camera.zoom) {
             self.camera.zoom = zoom;
         }
-        for snd in std::mem::take(&mut self.ui.script.sounds) {
+        // (many messages at once ring one bell)
+        for snd in std::collections::BTreeSet::from_iter(std::mem::take(&mut self.ui.script.sounds)) {
             self.audio.gui_sound(snd as usize);
         }
         for c in self.ui.take_commands() {

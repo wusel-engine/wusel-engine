@@ -1151,7 +1151,7 @@ mod tests {
         let theirs = Theirs::default();
         _ = theirs.set([(7, vec![sample.clone()]), (8, vec![sample])].into());
         a.theirs = Some(theirs);
-        let houses = |noise: u16, work: bool| (0..10).map(|i| Due { noise: Noise::Theirs(noise), at: [i as f32 * 10.0, 0.0], work }).collect::<Vec<_>>();
+        let houses = |noise: u16, work: bool| (0..10).map(|i| Due { noise: Noise::Theirs(noise), at: [i as f32, 0.0], work }).collect::<Vec<_>>();
         // one sound in the middle, in hundredths of what 127 is
         let one = 37.0 / 127.0 * 0.01;
         let mut loud = || (mixer.mix(100)[100] / one).round();
