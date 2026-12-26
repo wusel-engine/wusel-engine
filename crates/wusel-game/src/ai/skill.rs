@@ -56,6 +56,8 @@ skill! {
     trains: 0,
     /// Percent of the strength over its enemy that the scripts' variables ask for before it attacks.
     caution: 100,
+    /// The same after a peace people have agreed on, in percent of that.
+    pressed: 80,
     /// Of a hundred attacks so many go for a single tower, with one squad.
     raids: 20,
     /// Carriers without work that are enough: with fewer it builds another house.

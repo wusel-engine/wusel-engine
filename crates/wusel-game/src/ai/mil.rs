@@ -149,10 +149,9 @@ pub struct MilAi {
 }
 
 /// So long after an agreed peace it presses harder: each time it thinks of an attack it begins one
-/// with this chance (percent), and it asks for so much of the usual superiority.
+/// with this chance (percent), with all it has ([`super::skill`] says how much stronger it has to be).
 const FRESH_WAR: u32 = 20 * 840;
 const PRESSES: u32 = 50;
-const PRESSED: i32 = 60;
 
 /// Fighter weight of a unit type.
 pub fn weight(stype: u16) -> i32 {
@@ -1274,7 +1273,8 @@ impl MilAi {
                 if r1 < self.attack.chance {
                     let r2 = g.rng.next();
                     let raids = pa.skill_if_sturdy(g).raids - 20 + pa.var(var::ATTACK_CHANCE_PARTIAL);
-                    let partial = r2 < pct(raids.clamp(1, 100) as u32);
+                    // (what they have saved up in peace goes all at once)
+                    let partial = r2 < pct(raids.clamp(1, 100) as u32) && !presses;
                     if (partial || mode > 1) && self.find_target(g, player, pa, partial) {
                         let limit = if partial { 1 } else { 0 };
                         if self.send_squads(g, player, pa, limit, self.attack.target, false) {
@@ -1415,7 +1415,7 @@ impl MilAi {
         } else {
             pa.var(var::ATTACK_THRESHOLD_TOTAL)
         };
-        let caution = pa.skill_if_sturdy(g).caution * if Self::presses(g, pa) { PRESSED } else { 100 } / 100;
+        let caution = pa.skill_if_sturdy(g).caution * if Self::presses(g, pa) { pa.skill().pressed } else { 100 } / 100;
         let threshold = (threshold * caution / 100).max(1);
         let mut goals: Vec<(&Id, &OffGoal)> = self.off.iter().collect();
         goals.sort_by(|a, b| b.1.influence.cmp(&a.1.influence).then(a.0.cmp(b.0)));
