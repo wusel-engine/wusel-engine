@@ -15,9 +15,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use wusel_files::carry::{self, Plan, Watch};
 use wusel_formats::home;
-use wusel_match::{GameId, files, lends};
+use wusel_match::{GameId, files, lends, lends::Kind};
 use wusel_menu::OwnStep;
-use wusel_menu::world::{OwnCopies, OwnCopy, tag};
+use wusel_menu::world::{Lacks, OwnCopies, OwnCopy, tag};
 
 /// Before the folder of a copy, where the pages want an id to forget it by.
 pub(super) const ID: &str = "own-copy:";
@@ -58,15 +58,47 @@ pub(super) fn is_ours(folder: &Path) -> bool {
 }
 
 /// Ours, loaded by us, or beside our copies already.
-fn is_kept(folder: &Path) -> bool {
+pub(super) fn is_kept(folder: &Path) -> bool {
     is_ours(folder) || folder.starts_with(paths::user_dir()) || places().iter().any(|p| folder.starts_with(p))
 }
 
 fn game_plan(game: GameId) -> Option<Plan> {
     let from = files::folders(game).into_iter().find(|f| !is_kept(f))?;
-    // (whoever deletes the installations afterwards still has the music of the other one)
-    let lent = if files::folder(game).is_some_and(|f| f == from) { lends::files(game) } else { Vec::new() };
-    Some(edition::game_plan(game, &from, &lent))
+    // (whoever deletes the installations afterwards still has what only the other one had)
+    Some(edition::game_plan(game, &from, &lends::files_for(game, &from)))
+}
+
+/// What another edition has besides what is in our copy.
+fn missing(game: GameId) -> Option<(PathBuf, Vec<lends::Files>)> {
+    let copy = our_copy(game)?;
+    let all = lends::files_for(game, &copy);
+    (!all.is_empty()).then_some((copy, all))
+}
+
+fn missing_plan(all: &[lends::Files]) -> Plan {
+    all.iter().fold(Plan::default(), |p, l| p.and(Plan::new(&l.from, &l.names), &l.to))
+}
+
+fn lacks(game: GameId) -> Option<Lacks> {
+    let (_, all) = missing(game)?;
+    let of = |kind| all.iter().filter(|f| f.kind() == kind).map(|f| f.names.len()).sum::<usize>();
+    // (one of the files with texts is the program that knows their names)
+    let texts = all.iter().filter(|f| f.kind() == Kind::Texts && f.to.ends_with("Txt")).map(|f| f.names.len()).sum();
+    Some(Lacks { maps: of(Kind::Maps), films: of(Kind::Films), sounds: of(Kind::Sounds), pictures: of(Kind::Pictures), texts, bytes: missing_plan(&all).bytes() })
+}
+
+/// Our copies get what they lack.
+fn fill(tags: &[String], at: &AtomicUsize, watch: &Watch) -> Result<()> {
+    for (n, tag) in tags.iter().enumerate() {
+        at.store(n, Ordering::Relaxed);
+        let Some((copy, all)) = gather::game_of(tag).and_then(missing) else { continue };
+        let plan = missing_plan(&all);
+        log::info!("{} files, {} bytes, for {}", plan.files().count(), plan.bytes(), copy.display());
+        plan.bring(&copy, false, watch)?;
+        carry::grown(&copy, plan.bytes())?;
+    }
+    files::forget();
+    Ok(())
 }
 
 fn hd_plan() -> Option<Plan> {
@@ -92,7 +124,8 @@ fn rows() -> Vec<OwnCopy> {
     let of = |tag: &str, copy: Option<PathBuf>| {
         let row = OwnCopy { tag: tag.into(), on: true, ..OwnCopy::default() };
         if let Some(from) = copy.and_then(|c| carry::origin(&c)) {
-            return Some(OwnCopy { bytes: from.bytes, done: true, gone: !from.from.is_dir(), ..row });
+            let lacks = gather::game_of(tag).and_then(lacks);
+            return Some(OwnCopy { bytes: from.bytes, done: true, gone: !from.from.is_dir(), lacks, ..row });
         }
         let plan = plan(tag)?;
         Some(OwnCopy { bytes: plan.bytes(), begun: plan.begun(&home::copies(), title(tag)), ..row })
@@ -136,7 +169,7 @@ fn copy_all(tags: &[String], at: &AtomicUsize, watch: &Watch, tell: &Sender<News
     Ok(())
 }
 
-fn why(e: &std::io::Error) -> String {
+pub(super) fn why(e: &std::io::Error) -> String {
     match e.kind() {
         ErrorKind::StorageFull | ErrorKind::QuotaExceeded => tr!("setup-full"),
         ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem => tr!("own-closed", folder = home::copies().display().to_string().as_str()),
@@ -150,6 +183,7 @@ impl Home {
             (OwnStep::Stop, Some(w)) => w.watch.stop.store(true, Ordering::Relaxed),
             (OwnStep::Look, None) => self.look_at_games(),
             (OwnStep::Make, None) => self.copy_games(),
+            (OwnStep::More, None) => self.fill_copies(),
             (OwnStep::Drop, None) => {
                 let all: Vec<PathBuf> = GameId::ALL.into_iter().filter_map(our_copy).collect();
                 self.drop_copies(all, true);
@@ -183,6 +217,15 @@ impl Home {
         let Some(first) = tags.first().cloned() else { return };
         (c.failed, c.now) = (None, Some((first, 0.0)));
         self.copy_with(tags.clone(), bytes, move |tell, at, watch| copy_all(&tags, at, watch, tell));
+        self.menu.refresh(&mut self.ui);
+    }
+
+    fn fill_copies(&mut self) {
+        let Some(c) = &mut self.menu.world.own_copies else { return };
+        let (tags, bytes): (Vec<String>, Vec<u64>) = c.poorer().map(|(r, l)| (r.tag.clone(), l.bytes)).unzip();
+        let Some(first) = tags.first().cloned() else { return };
+        (c.failed, c.now) = (None, Some((first, 0.0)));
+        self.copy_with(tags.clone(), bytes.iter().sum(), move |_, at, watch| fill(&tags, at, watch));
         self.menu.refresh(&mut self.ui);
     }
 

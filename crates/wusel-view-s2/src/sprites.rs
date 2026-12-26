@@ -206,7 +206,8 @@ struct Behind {
 struct Finest {
     from: Box<dyn Finer>,
     store: FineStore,
-    pipeline: wgpu::RenderPipeline,
+    /// For pictures in their own size and enlarged ones; and if any is made smaller.
+    pipelines: [wgpu::RenderPipeline; 2],
     /// The largest one in the frame that is being put together: pixels of the target for one of
     /// the original's.
     scale: f32,
@@ -222,9 +223,12 @@ pub(crate) struct Sprites {
     bind: wgpu::BindGroup,
     sampler: wgpu::Sampler,
     frame: wgpu::Buffer,
-    pipeline: wgpu::RenderPipeline,
+    /// For pictures in their own size and enlarged ones; and if any is made smaller.
+    pipelines: [wgpu::RenderPipeline; 2],
     /// Who can make [`Self::finest`], as soon as there is something to show it could be for.
     maker: Option<Maker>,
+    /// Some picture of the list is made smaller.
+    smaller: bool,
     wanted: bool,
     finest: Option<Finest>,
     format: wgpu::TextureFormat,
@@ -289,12 +293,12 @@ fn new_bind(
 }
 
 /// `finer`: the layout of a store with finer pictures, if there is one.
-fn new_pipeline(
+fn new_pipelines(
     device: &wgpu::Device,
     format: wgpu::TextureFormat,
     layout: &wgpu::BindGroupLayout,
     finer: Option<&wgpu::BindGroupLayout>,
-) -> wgpu::RenderPipeline {
+) -> [wgpu::RenderPipeline; 2] {
     let shader = device.create_shader_module(wgpu::include_wgsl!("sprites.wgsl"));
     let groups: Vec<_> = std::iter::once(layout).chain(finer).map(Some).collect();
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -302,7 +306,9 @@ fn new_pipeline(
         bind_group_layouts: &groups,
         immediate_size: 0,
     });
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+    // (what is the same for all pixels of a picture is not asked for each of them)
+    let options = |smaller: bool| [("SMALLER", smaller as u8 as f64), ("SRGB", format.is_srgb() as u8 as f64), ("PAGE", PAGE as f64)];
+    [false, true].map(|smaller| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("sprites"),
         layout: Some(&layout),
         vertex: wgpu::VertexState {
@@ -322,7 +328,7 @@ fn new_pipeline(
         fragment: Some(wgpu::FragmentState {
             module: &shader,
             entry_point: Some(if finer.is_some() { "paint_finer" } else { "paint" }),
-            compilation_options: Default::default(),
+            compilation_options: wgpu::PipelineCompilationOptions { constants: &options(smaller), ..Default::default() },
             targets: &[Some(wgpu::ColorTargetState {
                 format,
                 blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
@@ -337,7 +343,7 @@ fn new_pipeline(
         multisample: Default::default(),
         multiview_mask: None,
         cache: None,
-    })
+    }))
 }
 
 impl Sprites {
@@ -376,7 +382,7 @@ impl Sprites {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let pipeline = new_pipeline(device, format, &layout, None);
+        let pipelines = new_pipelines(device, format, &layout, None);
         // Two layers: with one, OpenGL would make a plain texture of it.
         let texture = new_texture(device, 2);
         Self {
@@ -388,7 +394,8 @@ impl Sprites {
             layout,
             sampler,
             frame,
-            pipeline,
+            pipelines,
+            smaller: false,
             maker: None,
             wanted: false,
             finest: None,
@@ -414,8 +421,8 @@ impl Sprites {
             let made = self.maker.as_ref().and_then(|make| make(device));
             self.finest = made.map(|(from, budget)| {
                 let store = FineStore::new(device, budget);
-                let pipeline = new_pipeline(device, self.format, &self.layout, Some(store.layout()));
-                Finest { from, store, pipeline, scale: 0.0 }
+                let pipelines = new_pipelines(device, self.format, &self.layout, Some(store.layout()));
+                Finest { from, store, pipelines, scale: 0.0 }
             });
             if self.finest.is_none() {
                 self.maker = None;
@@ -601,6 +608,9 @@ impl Sprites {
         size: (u32, u32),
         smooth: bool,
     ) {
+        // (as `sprites.wgsl` sees it: more of the picture's pixels than of the target's)
+        let smaller = |i: &Instance| [0, 1].into_iter().any(|k| i.texels[k + 2] as f32 > i.size[k] * 1.001);
+        self.smaller = self.list.iter().any(|i| i.layer[1] & FINE == 0 && smaller(i));
         let frame = Frame {
             size: [size.0 as f32, size.1 as f32],
             smooth: smooth as u32,
@@ -618,7 +628,7 @@ impl Sprites {
         if pictures.is_empty() {
             return;
         }
-        pass.set_pipeline(self.finest.as_ref().map_or(&self.pipeline, |f| &f.pipeline));
+        pass.set_pipeline(&self.finest.as_ref().map_or(&self.pipelines, |f| &f.pipelines)[self.smaller as usize]);
         pass.set_bind_group(0, &self.bind, &[]);
         if let Some(f) = &self.finest {
             pass.set_bind_group(1, f.store.bind(), &[]);

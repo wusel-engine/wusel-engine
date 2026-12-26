@@ -119,9 +119,13 @@ impl Plan {
 
     /// The note for a copy of it: its name, and what it says.
     pub fn note(&self) -> (&'static str, String) {
+        (NOTE, self.words(self.bytes()))
+    }
+
+    fn words(&self, bytes: u64) -> String {
         let text = "Wusel Engine has made this copy for you alone. It can be deleted: the program does it, or you.\r\n\
             What is in it belongs to its makers: please do not pass it on.";
-        (NOTE, format!("{text}\r\n\r\nfrom = {}\r\nbytes = {}\r\n", self.from.display(), self.bytes()))
+        format!("{text}\r\n\r\nfrom = {}\r\nbytes = {bytes}\r\n", self.from.display())
     }
 
     /// Bytes of it that were copied before somebody stopped it.
@@ -245,6 +249,13 @@ pub fn origin(copy: &Path) -> Option<Origin> {
     let text = String::from_utf8_lossy(&std::fs::read(copy.join(NOTE)).ok()?).into_owned();
     let value = |key: &str| text.lines().find_map(|l| l.strip_prefix(key)?.trim_start().strip_prefix('=').map(|v| v.trim().to_owned()));
     Some(Origin { from: value("from")?.into(), bytes: value("bytes").and_then(|b| b.parse().ok()).unwrap_or(0) })
+}
+
+/// It has more now: so many bytes.
+pub fn grown(copy: &Path, bytes: u64) -> Result<()> {
+    let before = origin(copy).ok_or(ErrorKind::NotFound)?;
+    let plan = Plan { from: before.from, ..Plan::default() };
+    crate::replace(&copy.join(NOTE), plan.words(before.bytes + bytes).as_bytes())
 }
 
 /// All copies in this folder.

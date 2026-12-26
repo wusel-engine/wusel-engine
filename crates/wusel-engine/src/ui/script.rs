@@ -9,6 +9,7 @@ use super::{Ui, UiEvent};
 use crate::objects::{Sets, SpriteCache};
 use crate::sprite::{Batch, SpriteRef};
 use wusel_game::grid::Pos;
+use wusel_game::screen::News;
 use std::time::Instant;
 
 /// The log goes by steps, so many a second however many pictures there are.
@@ -18,6 +19,9 @@ const MSG_TTL: i32 = 60;
 /// The letter beside the panel, and its images when it is lit (free and pressed).
 pub(super) const LETTER: (usize, u16) = (59, 891);
 pub(super) const LIT: [u16; 2] = [330, 331];
+/// The arrow of the lessons, and how often a second it moves.
+const ARROW: usize = 57;
+const KNOCKS: f64 = 4.0;
 /// How long it takes to light up or to go dark once, in seconds.
 const SWELL: f64 = 0.7;
 /// History limit (`MsgHistory` default), and with an archive (`news.rs`).
@@ -73,9 +77,12 @@ pub struct ScriptUi {
     pub banner: Option<String>,
     /// Mission title and briefing text for the briefing page.
     pub briefing: Option<(String, String)>,
-    /// Tutorial marker and world cursor cells.
-    pub marker: Option<Pos>,
+    /// The arrow of a lesson: a place in the panel, as it is in the files.
+    pub marker: Option<[i32; 2]>,
+    /// The cell a lesson speaks of.
     pub world_cursor: Option<Pos>,
+    /// What was opened and pressed, for the lessons (`lesson.rs`).
+    pub news: Vec<News>,
     /// Tutorial control mask: only these control ids react (None = all).
     pub allowed: Option<Vec<i32>>,
     /// Tutorial game: the window has a "next" button and sends events.
@@ -695,6 +702,16 @@ impl Ui {
 
     // ---- drawing ----
 
+    /// The arrow of a lesson at the button that is wanted: it knocks at it.
+    fn draw_arrow(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, cache: &mut SpriteCache, sets: &mut Sets, batch: &mut Batch) {
+        let Some([x, y]) = self.script.marker else { return };
+        let image = self.container(ARROW).map_or(0, |c| c.background);
+        let Some(s) = sets.get(self.set).filter(|_| image > 0).and_then(|g| cache.get(device, queue, g, image as usize, 0)) else { return };
+        let away = if (self.script.age * KNOCKS) as u64 % 2 == 0 { 0.0 } else { 10.0 };
+        let y = self.below_the_map(y as f32);
+        batch.push(&s, [x as f32 + away, y + away], [255; 4]);
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn panel_bg(
         &mut self,
@@ -778,6 +795,7 @@ impl Ui {
             batch.push_rect(white, r, [0, 0, 0, 128]);
             self.text.draw(device, queue, &mut cache.atlas, batch, &text, font, r, crate::text::Align::Center, true, false);
         }
+        self.draw_arrow(device, queue, cache, sets, batch);
         self.draw_peace(device, queue, cache, batch, white);
         self.draw_ahead((device, queue), cache, sets, batch, white);
         // win/loss banner
@@ -808,7 +826,8 @@ impl Ui {
         // (13) under the mouse; wrapped, cut at the bottom
         if self.tutorial_shown() {
             let r = self.tutorial_rect();
-            batch.push_rect(white, r, [0, 0, 0, 128]);
+            // (every second point black in the original: as dark as that to the eye, and even)
+            batch.push_rect(white, r, [0, 0, 0, 180]);
             let (px, py) = self.pointer;
             let over = |y0: f32, h: f32| px >= r[0] + 1.0 && px < r[0] + r[2] && py >= y0 && py < y0 + h;
             for (i, t) in self.script.tutorial.clone().iter().enumerate() {
@@ -878,6 +897,7 @@ impl Ui {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use wusel_formats::guidat::{Container, Control};
 
     /// Messages stay as long and the letter lights up as softly, however many pictures there are.
     #[test]
@@ -902,5 +922,39 @@ mod tests {
         }
         log.light();
         assert!(glow(log.age - log.lit) > 0.99);
+    }
+
+    /// Wherever a lesson puts its arrow there is a button, also below a larger map (with the
+    /// installed game only).
+    #[test]
+    fn the_arrow_is_at_a_button() {
+        let Some(dir) = wusel_formats::install::find() else { return };
+        let rules = wusel_game::rules::Rules::load(&dir, false).unwrap();
+        let mut ui = Ui::new(&dir, 0, rules.names()).unwrap();
+        for high in [768, 1080] {
+            ui.screen = (1920, high);
+            ui.fit_window();
+            let mut arrows = 0;
+            for lesson in 1..=12 {
+                let names = [format!("Script/Tutorial{lesson:02}.txt"), format!("Script/tutorial{lesson:02}.txt")];
+                let text = names.iter().find_map(|n| std::fs::read(dir.join(n)).ok()).unwrap();
+                let text = String::from_utf8_lossy(&text).into_owned();
+                for line in text.lines().filter(|l| !l.trim_start().starts_with("--")) {
+                    let Some((_, at)) = line.split_once("SetMarker(") else { continue };
+                    let mut at = at.split([',', ')']).map_while(|n| n.trim().parse::<f32>().ok());
+                    let (Some(x), Some(y)) = (at.next(), at.next()) else { continue };
+                    // (it points up and to the left, and twice it is below the last row)
+                    let (x, y) = (x - 5.0, ui.below_the_map(y) - 14.0);
+                    let inside = |c: &Container, k: &Control| {
+                        let (l, t) = (f32::from(c.x) + f32::from(k.x), f32::from(c.y) + f32::from(k.y));
+                        x >= l && x < l + f32::from(k.width) && y + 9.0 >= t && y < t + f32::from(k.height)
+                    };
+                    let button = ui.dat.containers.iter().flatten().any(|c| c.controls.iter().any(|k| !matches!(k.kind, 4 | 6) && inside(c, k)));
+                    assert!(button, "lesson {lesson}, {high} high: no button at {x},{y}");
+                    arrows += 1;
+                }
+            }
+            assert!(arrows > 60, "{arrows}");
+        }
     }
 }

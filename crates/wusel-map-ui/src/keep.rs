@@ -3,6 +3,7 @@
 //! What takes longer than a picture: saving, checking the whole map, making random maps. All of
 //! it happens in one thread, on a copy of the map, while people go on painting.
 
+use crate::script::game_id;
 use std::{
     collections::VecDeque,
     path::{Path, PathBuf},
@@ -15,16 +16,17 @@ use std::{
 use wusel_input::draw::Image;
 use wusel_map::{
     check::{self, Problem},
-    doc::{Document, Game},
+    doc::{Document, Game, Script},
     fair::{self, Fairness},
     file,
-    formats::{self, Loss},
+    formats::{self, Loss, Lost},
     heights,
     houses::Houses,
     land,
     picture::{Layout, Picture, render},
 };
 use wusel_mapgen::{Generator, Recipe, sketch::Trouble};
+use wusel_match::modes::Mode;
 
 /// What is known about a map after looking at all of it.
 #[derive(Default)]
@@ -45,8 +47,9 @@ pub struct Study {
 pub enum Task {
     /// The map as the working file. `state`: which one it is. `auto`: nobody asked for it.
     Save { doc: Arc<Document>, path: PathBuf, state: u64, auto: bool },
-    /// The map in the format of its game.
-    Export { doc: Arc<Document>, path: PathBuf },
+    /// The map in the format of its game, and its script beside it if the match looks there.
+    /// `script`: there is one from the last time.
+    Export { doc: Arc<Document>, path: PathBuf, script: bool },
     Study { doc: Arc<Document>, state: u64, houses: Option<Arc<dyn Houses>> },
     /// The map as a file for a match.
     Try { doc: Arc<Document> },
@@ -57,7 +60,7 @@ pub enum Task {
 
 pub enum Done {
     Saved { path: PathBuf, state: u64, auto: bool },
-    Exported(PathBuf),
+    Exported { path: PathBuf, script: Option<PathBuf> },
     /// Writing did not work: what the system says.
     Failed { path: PathBuf, why: String, auto: bool },
     Study(Box<Study>),
@@ -165,8 +168,8 @@ fn work(asked: &Receiver<Task>, send: &Sender<Done>) {
                 Ok(()) => Done::Saved { path, state, auto },
                 Err(e) => Done::Failed { path, why: e.to_string(), auto },
             },
-            Task::Export { doc, path } => match export(&doc, &path) {
-                Ok(()) => Done::Exported(path),
+            Task::Export { doc, path, script } => match export(&doc, &path, script) {
+                Ok(script) => Done::Exported { path, script },
                 Err(e) => Done::Failed { path, why: e.to_string(), auto: false },
             },
             Task::Study { doc, state, houses } => Done::Study(Box::new(study_of(&doc, state, houses.as_deref()))),
@@ -182,13 +185,23 @@ fn work(asked: &Receiver<Task>, send: &Sender<Done>) {
     }
 }
 
-fn export(doc: &Document, path: &Path) -> wusel_map::Result<()> {
+fn export(doc: &Document, path: &Path, script: bool) -> wusel_map::Result<Option<PathBuf>> {
     let format = formats::Format::for_game(doc.ground()).ok_or_else(|| wusel_map::Error::Invalid("this game has no map files that can be written".into()))?;
     let bytes = formats::write(doc, format)?;
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder)?;
     }
-    file::save_bytes(&bytes, path)
+    file::save_bytes(&bytes, path)?;
+    let Some(beside) = wusel_match::script::place_beside(game_id(doc.ground()), path) else { return Ok(None) };
+    let Some(text) = Mode::text_beside(doc) else {
+        if script {
+            // (it would go on with the map)
+            std::fs::remove_file(beside).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) })?;
+        }
+        return Ok(None);
+    };
+    file::save_bytes(text.as_bytes(), &beside)?;
+    Ok(Some(beside))
 }
 
 pub fn study_of(doc: &Document, state: u64, houses: Option<&dyn Houses>) -> Study {
@@ -197,7 +210,12 @@ pub fn study_of(doc: &Document, state: u64, houses: Option<&dyn Houses>) -> Stud
     let players = doc.info().players.iter().zip(1..=u8::MAX);
     let starts: Vec<(u8, usize)> = players.filter_map(|(p, n)| p.start.and_then(|(x, y)| Some((n, grid.index(x, y)?)))).collect();
     let areas = land::Areas::new(doc, &starts, &lands);
-    let losses = formats::Format::for_game(doc.ground()).map_or(Vec::new(), |f| formats::losses(doc, f));
+    let mut losses = formats::Format::for_game(doc.ground()).map_or(Vec::new(), |f| formats::losses(doc, f));
+    let beside = wusel_match::script::place_beside(game_id(doc.ground()), Path::new(""));
+    if beside.is_some() && doc.info().script.as_ref().is_some_and(Script::is_own) {
+        // (they lie beside the map)
+        losses.retain(|l| !matches!(l.what, Lost::Script | Lost::Places));
+    }
     Study {
         state,
         problems: check::check_with(doc, houses),
@@ -258,7 +276,9 @@ const COPIES: usize = 3;
 pub fn free_path(folder: &Path, title: &str, extension: &str) -> PathBuf {
     let name = file_name(title);
     let path = |n: u32| folder.join(if n == 1 { format!("{name}.{extension}") } else { format!("{name} {n}.{extension}") });
-    (1..1000).map(path).find(|p| !p.exists()).unwrap_or_else(|| path(1000))
+    // (what lies beside a map of the game itself would belong to it)
+    let is_taken = |p: &Path| p.exists() || extension != file::EXTENSION && p.with_extension("lua").exists();
+    (1..1000).map(path).find(|p| !is_taken(p)).unwrap_or_else(|| path(1000))
 }
 
 pub fn autosave_path(folder: &Path, title: &str) -> PathBuf {
@@ -330,5 +350,44 @@ mod tests {
         forget_copies(&folder, "Test");
         assert!(rescued(&folder).is_empty());
         _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn a_script_goes_with_its_map() {
+        let folder = std::env::temp_dir().join(format!("wusel-map-ui-beside-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let of = |game, source: &str| {
+            let mut doc = Document::new(game, 0, 64, 64).unwrap();
+            let mut ed = wusel_map::edit::Editor::new(doc);
+            ed.edit_info("script", |i| {
+                i.script = (!source.is_empty()).then(|| Script { game, language: Script::OWN.into(), source: source.into() });
+                i.places = vec![wusel_map::doc::Place { name: "old mill".into(), x: 20, y: 30, radius: 5 }];
+            });
+            doc = ed.doc().clone();
+            doc
+        };
+        let lost = |doc: &Document| study_of(doc, 0, None).losses.iter().filter(|l| matches!(l.what, Lost::Script)).count();
+        std::fs::write(folder.join("Mill.lua"), "print('of somebody else')").unwrap();
+        for (game, extension) in [(Game::S4, "map"), (Game::S3, "map")] {
+            let path = free_path(&folder, "Mill", extension);
+            assert!(!path.ends_with("Mill.map"), "{path:?}");
+            let source = "-- my map\nmap{ about = 'The mill' }\nprint(area('old mill').radius)";
+            let doc = of(game, source);
+            assert_eq!(lost(&doc), 0);
+            let beside = export(&doc, &path, false).unwrap().unwrap();
+            assert_eq!(wusel_match::script::beside(game_id(game), &path).as_ref(), Some(&beside));
+            let mode = Mode::of_map(&beside).unwrap();
+            assert_eq!((mode.head.about[0].1.as_str(), mode.text.lines().count()), ("The mill", 3));
+            // without a script the old one goes, but only if it came from here
+            let doc = of(game, "");
+            assert!(export(&doc, &path, false).unwrap().is_none() && beside.exists());
+            assert!(export(&doc, &path, true).unwrap().is_none() && !beside.exists());
+            assert!(export(&doc, &path, true).unwrap().is_none());
+            std::fs::remove_file(path).unwrap();
+        }
+        let doc = of(Game::S2, "print(1)");
+        assert_eq!(lost(&doc), 1);
+        assert!(export(&doc, &folder.join("two.swd"), false).unwrap().is_none() && !folder.join("two.lua").exists());
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 }

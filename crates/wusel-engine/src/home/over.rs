@@ -365,6 +365,7 @@ pub(crate) fn look(r: &mut Running) {
         Ok(mut home) => {
             (home.menu.world.may_give_up, home.menu.world.players, home.menu.world.saving) = (givers, players, saving);
             let session = r.table.as_ref().map(|t| &t.session).or(r.scene.as_ref().map(|s| &s.session));
+            home.menu.world.start_now = session.and_then(crate::my_start::of_match);
             home.menu.world.to_replay = session.is_some_and(|s| crate::again::can_go_back(s, r.behind.as_deref()));
             if let Some((ended, outcome)) = told.flatten() {
                 (home.menu.world.ended, home.menu.world.result) = (Some(ended), Some(outcome));

@@ -132,6 +132,9 @@ pub(crate) fn vehicle_set(tribe: u8) -> u32 {
     }
 }
 
+/// The picture of a cart until its donkey has come.
+const CART_BUILD: usize = 46;
+
 pub fn vehicle_job(vtype: u8) -> usize {
     [0usize, 1, 10, 19, 28, 37][(vtype as usize).min(5)]
 }
@@ -407,17 +410,12 @@ fn building_overlays(
             }
         }
     }
-    // settler patch: the worker at a virtual position comes here; slot 20
-    // (shipyards) is deferred
-    worker_slots.push(WorkerSlot {
-        building: e.id,
-        index: out.len(),
-        order: if info.patch_settler_slot == 20 {
-            deferred(e.pos)
-        } else {
-            order
-        },
-    });
+    // settler patch: the worker at a virtual position comes here; the one of slot 20
+    // (shipyards) stands on the pier, see below
+    let on_pier = info.patch_settler_slot == 20;
+    if !on_pier {
+        worker_slots.push(WorkerSlot { building: e.id, index: out.len(), order });
+    }
     let mut push = |sprite: SpriteRef, off: (i32, i32)| pusher(out, sprite, off);
     // tower soldiers: settler patch = slot index, idle frame 0 facing the
     // slot direction; bowmen move while they shoot or throw stones; the door
@@ -516,6 +514,9 @@ fn building_overlays(
             fraction: 1.0,
             tint,
         });
+    }
+    if on_pier {
+        worker_slots.push(WorkerSlot { building: e.id, index: out.len(), order: deferred(e.pos) });
     }
 }
 
@@ -620,7 +621,11 @@ fn vehicle_draws(
         dir = d;
         frame = f;
     } else if !v.ready() {
-        fraction = vehicle_progress(g, e, v).max(0.05);
+        // (a cart has no donkey before it yet)
+        if v.vtype == vt::CART {
+            (job, dir) = (CART_BUILD, 2);
+        }
+        fraction = vehicle_progress(g, e, v);
     } else if v.vtype == vt::CART {
         job = if v.loaded() { 37 } else { 38 };
         if moving {
@@ -1594,6 +1599,7 @@ impl Scene {
         self.ui.history_at(self.session.running(), g);
         self.sight = self.sight.take().map(|_| Default::default());
         self.converting.clear();
+        self.recall_lesson();
         self.forget();
         // (it may be long before the end)
         if self.flow.ended.is_some() {
@@ -3115,6 +3121,9 @@ impl Scene {
         self.audio.few_equal = crate::options::on("few_equal_sounds");
         self.audio.update(self.session.game(), &audio_view, tick_f, self.mil.fog.as_ref(), &self.mil.moving);
         for (at, what) in std::mem::take(&mut self.mil.notices) {
+            if matches!(what, wusel_game::notices::Notice::NoWood | wusel_game::notices::Notice::NoStone | wusel_game::notices::Notice::NoFish | wusel_game::notices::Notice::NoAnimals) && self.find_more_work(at) {
+                continue;
+            }
             let g = self.session.game();
             let spot = || {
                 let here = |e: &&wusel_game::entity::Entity| e.alive && e.pos == at && e.owner == self.player && matches!(e.kind, wusel_game::entity::Kind::Building(_));
@@ -3406,24 +3415,17 @@ impl Scene {
             &mut self.sets,
             &mut self.ui_batch,
         );
-        // tutorial marker / world cursor: a pulsing frame on the cell
-        let pulse = (self.session.game().tick % 16) as f32 / 16.0;
-        let marks = self.marker_points(w, h);
-        for (p, cursor) in marks {
+        // the place a lesson speaks of: a pulsing frame around the cell
+        if let Some(p) = self.marked_place(w, h) {
             let white = self.white(gpu);
-            let r = 14.0 + 6.0 * pulse;
-            let c = if cursor {
-                [80, 220, 255, 230]
-            } else {
-                [255, 220, 60, 230]
-            };
+            let r = 14.0 + 6.0 * (self.session.game().tick % 16) as f32 / 16.0;
             for q in [
                 [p[0] - r, p[1] - r, 2.0 * r, 2.0],
                 [p[0] - r, p[1] + r - 2.0, 2.0 * r, 2.0],
                 [p[0] - r, p[1] - r, 2.0, 2.0 * r],
                 [p[0] + r - 2.0, p[1] - r, 2.0, 2.0 * r],
             ] {
-                self.ui_batch.push_rect(&white, q, c);
+                self.ui_batch.push_rect(&white, q, [80, 220, 255, 230]);
             }
         }
         if let Some(b) = self.mil.drag_box {

@@ -9,7 +9,7 @@
 use wusel_layout::{History, Layout};
 
 /// The number of the layouts in this file. Raise it when a stored type changes.
-pub const SAVE_FORMAT: u32 = 9;
+pub const SAVE_FORMAT: u32 = 10;
 
 macro_rules! layout {
     ($format:expr, $versions:expr, $file:expr) => {
@@ -22,7 +22,8 @@ pub static BESIDE: History = History {
     root: "Beside",
     current: SAVE_FORMAT,
     layouts: &[
-        layout!(9, "0.6.0 –", "beside/9.json"),
+        layout!(10, "0.6.0 –", "beside/10.json"),
+        layout!(9, "0.5 with network protocol 24", "beside/9.json"),
         layout!(8, "0.5 after 0.5.2783", "beside/8.json"),
         layout!(7, "0.5 after 0.5.2137", "beside/7.json"),
         layout!(6, "0.5 after 0.5.1719", "beside/6.json"),
@@ -40,7 +41,8 @@ pub static MIXED: History = History {
     root: "Rest",
     current: SAVE_FORMAT,
     layouts: &[
-        layout!(9, "0.6.0 –", "mixed/9.json"),
+        layout!(10, "0.6.0 –", "mixed/10.json"),
+        layout!(9, "0.5 with network protocol 24", "mixed/9.json"),
         layout!(8, "0.5 after 0.5.2783", "mixed/8.json"),
         layout!(7, "0.5 after 0.5.2137", "mixed/7.json"),
         layout!(6, "0.5 after 0.5.1719", "mixed/6.json"),
@@ -58,7 +60,8 @@ pub static S3_LINK: History = History {
     root: "S3Link",
     current: SAVE_FORMAT,
     layouts: &[
-        layout!(9, "0.6.0 –", "s3-link/9.json"),
+        layout!(10, "0.6.0 –", "s3-link/10.json"),
+        layout!(9, "0.5 with network protocol 24", "s3-link/9.json"),
         layout!(8, "0.5 after 0.5.2783", "s3-link/8.json"),
         layout!(7, "0.5 after 0.5.2137", "s3-link/7.json"),
         layout!(6, "0.5 after 0.5.1719", "s3-link/6.json"),
@@ -110,6 +113,8 @@ mod tests {
             wusel_game::magic::FutureKind,
             wusel_game::military::Mode,
             wusel_game::military::TowerOp,
+            wusel_game::screen::News,
+            wusel_game::screen::Question,
             wusel_game::script::ScriptOutput,
             wusel_game::specialists::Phase,
             wusel_game::trade::Courier,

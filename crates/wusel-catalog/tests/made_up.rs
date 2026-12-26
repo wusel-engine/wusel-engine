@@ -581,6 +581,21 @@ fn missions_open_in_a_row_or_by_choice() {
     assert!(of_map(&s4, Path::new("other.map")).is_none());
 }
 
+/// Missions in no order (the lessons): after one of them comes the next, not the first again.
+#[test]
+fn after_a_lesson_comes_the_next() {
+    let s4 = campaigns::of(GameId::S4, None, Language::English);
+    let mut c = s4.iter().find(|c| c.id == "s4:dark").unwrap().clone();
+    let mut p = Progress::default();
+    // (in a row it is always the one that follows, also when that one is won)
+    p.won(&c.id, "3", Win::default());
+    assert_eq!((p.mission_after(&c, "2"), p.mission_after(&c, "12")), (Some(2), Some(0)));
+    c.missions.iter_mut().for_each(|m| m.after.clear());
+    assert_eq!((p.mission_after(&c, "2"), p.mission_after(&c, "5")), (Some(3), Some(5)));
+    p.won(&c.id, "12", Win::default());
+    assert_eq!((p.mission_after(&c, "12"), p.mission_after(&c, "none")), (Some(0), None));
+}
+
 #[test]
 fn progress_is_kept_whatever_is_in_the_file() {
     let dir = folder("progress");

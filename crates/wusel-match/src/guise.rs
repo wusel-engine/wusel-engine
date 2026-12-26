@@ -85,7 +85,7 @@ impl Setup {
             return false;
         }
         if let Some(p) = self.place_mut(player) {
-            p.guise = guise;
+            (p.guise, p.given) = (guise, false);
         }
         self.check_guises();
         self.share_tribes(Some(player));

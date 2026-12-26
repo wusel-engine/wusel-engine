@@ -2,7 +2,8 @@
 //! fisherman gets his at the nearest fish, the hunter at the game, the woodcutter at the trees, the
 //! stonecutter at the stones, the waterworks at a river, and whoever has fields, vines or hives
 //! where there is room for them. In the original it lies around the flag, and there it stays if
-//! enough is there. It is an ordinary order after the one to build.
+//! enough is there. It is an ordinary order after the one to build. When there is nothing left, the
+//! area goes on to the next place, unless the player has moved it.
 
 use std::cmp::Reverse;
 
@@ -81,7 +82,38 @@ pub(super) fn middle(g: &Game, player: u8, btype: u16, at: Pos) -> Option<Pos> {
     (best != usual).then_some(best)
 }
 
+/// Where a building whose work is done finds more of it, its area being around `now`.
+fn next(g: &Game, player: u8, btype: u16, at: Pos, now: Pos) -> Option<Pos> {
+    let (x, y) = g.first_work_center(player, btype)?;
+    let radius = g.building_info(g.tribe_of(player), btype)?.working_area_radius;
+    let usual = at.offset(x, y);
+    let next = middle(g, player, btype, at).unwrap_or(usual);
+    let (work, _) = work(g, btype, at, g.eco_of(usual))?;
+    (next != now && work.iter().any(|p| p.dist(next) <= radius)).then_some(next)
+}
+
 impl Scene {
+    /// The building at `at` finds nothing to do any more: its area goes on, if it is still where it
+    /// was put for it. Says whether it does.
+    pub(super) fn find_more_work(&mut self, at: Pos) -> bool {
+        if !crate::options::on("near_work") || self.session.is_replay() {
+            return false;
+        }
+        let g = self.session.game();
+        let here = |e: &&wusel_game::entity::Entity| e.alive && e.owner == self.player && e.pos == at && matches!(e.kind, Kind::Building(_));
+        let Some((e, b)) = g.entities.iter().find(here).and_then(|e| Some((e, g.entities.building(e.id)?))) else { return false };
+        let now = at.offset(b.work_center.0, b.work_center.1);
+        let led = self.hand.led.get(&e.uid) == Some(&now);
+        if !led && g.first_work_center(self.player, b.btype) != Some(b.work_center) {
+            return false;
+        }
+        let Some(to) = next(g, self.player, b.btype, at, now) else { return false };
+        let (id, uid) = (e.id, e.uid);
+        self.hand.led.insert(uid, to);
+        self.player_command(Command::SetWorkArea { id, at: to });
+        true
+    }
+
     /// The middle of the working area that a building gets there.
     pub(super) fn planned_middle(&mut self, btype: u16, at: Pos) -> Option<Pos> {
         if !crate::options::on("near_work") {
@@ -118,7 +150,10 @@ impl Scene {
                 e.alive && e.owner == self.player && e.pos == w.at && matches!(&e.kind, Kind::Building(b) if b.btype == w.btype)
             };
             match g.entities.iter().find(here) {
-                Some(e) => orders.push(Command::SetWorkArea { id: e.id, at: w.middle }),
+                Some(e) => {
+                    self.hand.led.insert(e.uid, w.middle);
+                    orders.push(Command::SetWorkArea { id: e.id, at: w.middle });
+                }
                 None if g.tick < w.since + PATIENCE => later.push(w),
                 None => {}
             }
@@ -166,6 +201,9 @@ mod tests {
                 match middle(&g, 1, btype, at) {
                     Some(c) => {
                         assert!(has(c) > has(usual) && c.dist(at) < WORK_AREA_REACH && g.eco_of(c) == g.eco_of(usual), "{btype} at {at:?}");
+                        // (when that is done, there is more elsewhere or nothing at all)
+                        assert_eq!(next(&g, 1, btype, at, usual), Some(c));
+                        assert_ne!(next(&g, 1, btype, at, c), Some(c));
                         moved += 1;
                     }
                     None => {

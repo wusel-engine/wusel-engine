@@ -10,11 +10,14 @@ use wusel_formats::guidat::{Container, Control};
 use wusel_game::entity::{Activity, Id, Kind, PileRole};
 use wusel_game::game::{Command, Game, PriorityMove};
 use wusel_game::ids::{building, house, settler};
+use wusel_game::screen::News;
 use std::collections::HashMap;
 
 /// Our own buttons on the pages of the menu begin and end where the game's golden lines do.
 const LEFT: f32 = 16.0;
 const WIDE: f32 = 176.0;
+/// The button for a market place's destination: a lesson waits for it.
+const MARKET_TARGET: u16 = 1061;
 /// Whoever lives there has an area to work in.
 fn works_around(g: &Game, tribe: u8, btype: u16) -> bool {
     g.building_info(tribe, btype).is_some_and(|i| i.working_area_radius > 0)
@@ -396,13 +399,10 @@ impl Ui {
         let Some(ps) = g.players.get(pi) else { return };
         // snapshot for the click handlers
         self.snap.want.clear();
+        // (the pages of the settlers are about the part of the land in the middle of the view)
+        let here = self.view_center.map_or(0, |p| g.eco_of(p));
         for t in [settler::DIGGER, settler::BUILDER, 46, 47, 48, 49, 50] {
-            let w = match t {
-                settler::DIGGER => ps.want_diggers,
-                settler::BUILDER => ps.want_builders,
-                _ => ps.want_special.get(t as usize - 46).copied().unwrap_or(0),
-            };
-            self.snap.want.insert(t, w);
+            self.snap.want.insert(t, g.wanted(player, t, here));
         }
         self.snap.converting.clear();
         for e in g.entities.iter() {
@@ -1640,10 +1640,10 @@ impl Ui {
             None => delta,
         };
         if delta != 0 {
-            self.commands.push(Command::WantSpecialists {
-                player,
-                stype,
-                delta: delta as i16,
+            let step = delta as i16;
+            self.commands.push(match self.view_center {
+                Some(at) => Command::WantHere { player, stype, delta: step, at },
+                None => Command::WantSpecialists { player, stype, delta: step },
             });
             self.snap.set(Pend::Want(stype), want + delta);
         }
@@ -2223,6 +2223,9 @@ impl Ui {
                 }
                 let Some(at) = at else { continue };
                 let name = self.player_name(g, at as u8 + 1);
+                // (its number stands beside it)
+                let (font, room) = self.container(c).and_then(|k| k.controls.iter().find(|k| k.id == name0 + i)).map_or((7, 120.0), |k| (k.font, f32::from(k.width)));
+                let name = self.shortened(&name, font as u8, room);
                 self.set_text(c, name0 + i, name);
                 // toggle images by the player's colour
                 let imgs = [(153, 154), (151, 152), (149, 150), (147, 148), (145, 146), (143, 144), (141, 142), (136, 140)];
@@ -2621,6 +2624,9 @@ impl Ui {
             return Some(UiEvent::Clicked);
         }
         let name = self.tname(k.tooltip).to_string();
+        if k.id == MARKET_TARGET {
+            self.script.news.push(News::Button(k.id));
+        }
         if c == 0 {
             if k.id == super::map_sign::SIGN {
                 self.enlarge = true;
@@ -2635,9 +2641,10 @@ impl Ui {
                 return Some(UiEvent::Clicked);
             }
             if let Some(&tab) = tables::MAIN_TABS.iter().find(|t| t.0 == name) {
+                self.script.news.push(News::Button(0));
                 self.context = super::Context::None;
                 self.work_area = None;
-                self.selected_building = None;
+                self.unchoose();
                 // (below the page with the savegames is the one that leaves the match)
                 if tab.2 == 33 && !self.economy && crate::home::saving::has_page() {
                     self.show_main_tab((tab.0, tab.1, 34));
@@ -2669,9 +2676,10 @@ impl Ui {
                 return Some(UiEvent::Saves { load: false });
             }
             self.press_radio(c, k.id);
+            self.script.news.push(News::Button(0));
             self.open_page(page);
             if (9..=13).contains(&page) {
-                self.selected_building = None;
+                self.unchoose();
                 return Some(UiEvent::PlaceBuilding(None));
             }
             return Some(UiEvent::Clicked);

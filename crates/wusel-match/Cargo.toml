@@ -13,6 +13,7 @@ path = "tests/all.rs"
 [dependencies]
 bincode = "1"
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 log.workspace = true
 wusel-balance = { path = "../wusel-balance" }
 wusel-formats = { path = "../wusel-formats" }
@@ -43,5 +44,4 @@ wusel-mapgen = { path = "../wusel-mapgen" }
 wusel-mind = { path = "../wusel-mind" }
 wusel-net = { path = "../wusel-net" }
 wusel-share = { path = "../wusel-share" }
-serde_json = "1"
 serde-reflection = "0.6.0"

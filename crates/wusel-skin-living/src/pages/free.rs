@@ -29,6 +29,10 @@ pub fn free(page: &Page, room: &Room) -> Option<Node> {
         _ => 0.0,
     };
     let mut over = page.parts.iter().map(high).sum::<f32>() - (room.h - 150.0 - finger);
+    // (on a phone there is no foot for all that: then it is a table, too)
+    if low && over > 0.0 {
+        return None;
+    }
     // and how long the foot
     let mut line = room.w - if low { 200.0 } else { 610.0 };
     for p in &page.parts {

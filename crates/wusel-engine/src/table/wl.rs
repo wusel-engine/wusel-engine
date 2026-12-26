@@ -219,6 +219,10 @@ impl Table for Screen {
         self.table.least_finger(seat)
     }
 
+    fn set_finger(&mut self, seat: usize, side: f32) {
+        self.table.set_finger(seat, side);
+    }
+
     fn set_fingers(&mut self, seat: usize, all: Vec<Button>) {
         self.table.set_fingers(seat, all);
     }

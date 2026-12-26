@@ -1408,21 +1408,19 @@ impl Table {
         }
         self.take_looks(gpu, false);
         let now = Now::new(state, self.part);
-        self.worlds(gpu, target, state, now, others);
+        let begun = self.worlds(gpu, target, state, now, others);
         if self.shared.bare {
             return self.go_on_rehearsing(gpu);
         }
-        self.renderer.begin();
-        for i in 0..self.places.len() {
-            self.interface(gpu, state, i);
+        if !begun {
+            self.interfaces(gpu, state);
         }
-        self.renderer.prepare(&gpu.device, &gpu.queue, self.size.0, self.size.1);
         // (those closed since had no view)
         let mut before = std::mem::take(&mut self.observed);
         before.retain(|(i, window, _)| self.places.get(*i).is_some_and(|p| p.worlds.contains_key(window)));
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         for layer in 0..self.renderer.layers() {
-            {
+            if layer > 0 || !begun {
                 let mut pass = pass(&mut encoder, target, wgpu::LoadOp::Load);
                 self.renderer.draw(&mut pass, layer);
             }
@@ -1448,7 +1446,11 @@ impl Table {
     /// The worlds of all seats' views. A view on the graphics card can hold one
     /// picture until it is sent, so people who play the same player wait for
     /// the next round; all others share one.
-    fn worlds(&mut self, gpu: &Gpu, target: &wgpu::TextureView, state: &State, now: Now, others: &[&dyn view::Other]) {
+    ///
+    /// Returns whether the first layer of the interfaces is painted, too: on phones and tablets
+    /// each pass over the whole screen takes milliseconds, so the last one of the worlds goes on
+    /// with it.
+    fn worlds(&mut self, gpu: &Gpu, target: &wgpu::TextureView, state: &State, now: Now, others: &[&dyn view::Other]) -> bool {
         let mut waiting: Vec<usize> = (0..self.places.len()).collect();
         let mut load = match self.area {
             Some(_) => wgpu::LoadOp::Load,
@@ -1463,6 +1465,10 @@ impl Table {
             for &i in &round {
                 self.world(gpu, state, now, i);
             }
+            let goes_on = later.is_empty() && !self.shared.bare && !self.sharpen.is_on();
+            if goes_on {
+                self.interfaces(gpu, state);
+            }
             let mut encoder = gpu.device.create_command_encoder(&Default::default());
             {
                 let mut pass = pass(&mut encoder, &land, load);
@@ -1472,8 +1478,15 @@ impl Table {
                     let other = others.get(i).copied();
                     paint(&mut pass, &self.shared.viewers[place.viewer], [x, y, w, h], self.size, other);
                 }
+                if goes_on {
+                    whole(&mut pass, &land);
+                    self.renderer.draw(&mut pass, 0);
+                }
             }
             gpu.queue.submit([encoder.finish()]);
+            if goes_on {
+                return true;
+            }
             load = wgpu::LoadOp::Load;
             waiting = later;
             if waiting.is_empty() {
@@ -1483,6 +1496,16 @@ impl Table {
         let parts = self.places.iter().map(|p| [p.area.x, p.area.y, p.area.w, p.area.h]);
         let zoom = self.places.iter().map(|p| p.eye.zoom * p.near as f32).fold(1.0, f32::max);
         self.sharpen.put(gpu, target, first, parts, zoom);
+        false
+    }
+
+    /// Prepares the interfaces of all seats.
+    fn interfaces(&mut self, gpu: &Gpu, state: &State) {
+        self.renderer.begin();
+        for i in 0..self.places.len() {
+            self.interface(gpu, state, i);
+        }
+        self.renderer.prepare(&gpu.device, &gpu.queue, self.size.0, self.size.1);
     }
 
     /// Prepares the world of a seat's view.
@@ -1808,6 +1831,13 @@ fn pass<'a>(
         })],
         ..Default::default()
     })
+}
+
+/// After a part of the target: all of it again.
+fn whole(pass: &mut wgpu::RenderPass, target: &wgpu::TextureView) {
+    let (w, h) = (target.texture().width(), target.texture().height());
+    pass.set_viewport(0.0, 0.0, w as f32, h as f32, 0.0, 1.0);
+    pass.set_scissor_rect(0, 0, w, h);
 }
 
 /// Draws what a viewer's view has prepared into a part of the target.

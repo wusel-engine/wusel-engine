@@ -1,0 +1,143 @@
+# What the lessons ask for, by the steps of their scripts: a step, [every <ticks>], what, with what.
+
+lesson 1
+10 button 0
+10 page 9
+10 build WOODCUTTERHUT 124 95
+12 every 300 build WOODCUTTERHUT 124 95
+16 build SAWMILL 122 107
+18 every 300 build SAWMILL 122 107
+19 every 300 build STONECUTTERHUT 102 81
+
+lesson 2
+3 every 300 build FORESTERHUT 139 105
+9 every 300 build STONEMINE 91 89
+13 every 300 build RESIDENCESMALL 113 104
+19 every 200 send 31 73 133
+19 every 200 send 45 73 133
+21 every 200 send 31 73 133
+21 every 200 send 45 73 133
+
+lesson 3
+3 every 300 build HUNTERHUT 154 160
+4 every 300 build FISHERHUT 185 169
+8 every 300 build GRAINFARM 182 198
+9 every 300 build WATERWORKHUT 202 253
+11 every 300 build ANIMALRANCH 197 223
+12 every 300 build SLAUGHTERHOUSE 207 244
+16 every 300 build GRAINFARM 224 261
+17 every 300 build MILL 237 255
+18 every 300 build BAKERY 187 249
+
+lesson 4
+5 want GEOLOGIST 10
+7 every 400 send GEOLOGIST 161 204
+10 every 400 send GEOLOGIST 144 188
+12 every 300 build IRONMINE 160 203
+13 every 300 build COALMINE 150 192
+14 every 300 build GOLDMINE 169 217
+15 every 300 build STONEMINE 168 227
+19 every 300 build SMELTIRON 188 236
+20 every 300 build SMELTGOLD 185 249
+22 every 300 build TOOLSMITH 194 227
+23 every 300 build WEAPONSMITH 190 210
+25 page 47
+26 tool PICKAXE 3
+26 tool SAW 2
+28 page 46
+29 weapon SWORD 3
+29 weapon BOW 2
+
+lesson 5
+6 every 300 build GUARDTOWERSMALL 128 191
+11 every 300 demolish GUARDTOWERBIG
+14 want PIONEER 15
+18 every 400 send PIONEER 137 167
+30 every 400 send PIONEER 141 158
+19 every 600 send PIONEER 152 149
+20 every 300 build GUARDTOWERSMALL 152 151
+22 every 300 build LOOKOUTTOWER 185 168
+25 page 52
+26 every 100 build EYECATCHER01 126 205 25
+26 every 100 build EYECATCHER02 126 205 25
+26 every 100 build EYECATCHER03 126 205 25
+26 every 100 build EYECATCHER04 126 205 25
+26 every 100 build EYECATCHER05 126 205 25
+
+lesson 6
+4 every 300 build STORAGEAREA 127 256
+6 accept STORAGEAREA STONE
+6 accept STORAGEAREA BOARD
+6 accept STORAGEAREA LOG
+11 every 300 build VEHICLEHALL 157 299
+13 order VEHICLEHALL CART 1
+15 every 300 morph
+17 every 300 drive CART 153 173
+18 every 300 found
+19 every 600 send PIONEER 153 173
+20 every 300 dismiss PIONEER
+21 want DIGGER 2 153 173
+21 want BUILDER 2 153 173
+23 every 300 build MARKETPLACE 153 173 11
+26 button 1061
+28 every 300 target
+30 trade STONE 10
+31 every 600 trade STONE 20
+33 every 300 build GUARDTOWERSMALL 153 173 24
+35 every 600 man GUARDTOWERSMALL 0
+
+lesson 7
+4 every 300 build SMALLTEMPLE 265 384
+8 every 300 build VINYARD 256 348
+12 area VINYARD 260 341
+15 every 300 build BIGTEMPLE 280 382
+21 page 56
+25 every 300 cast 0 280 370
+
+lesson 8
+4 every 300 build GUARDTOWERBIG 170 95
+9 every 300 man GUARDTOWERBIG 0
+13 every 300 build BARRACKS 170 65
+17 page 48
+22 recruit 4 3
+24 every 300 man GUARDTOWERBIG 1
+29 recruit 1 4
+30 every 300 send 30 175 115
+38 want THIEF 1
+40 every 600 send THIEF 218 166
+42 recruit 2 10
+44 every 400 attack 31 CASTLE
+44 every 400 attack 30 CASTLE
+46 every 300 build HEALERHUT 212 186
+49 every 400 send 31 212 186
+
+lesson 9
+4 recruit 6 9
+8 order VEHICLEHALL WARMACHINE 1
+113 every 400 send GEOLOGIST 186 180
+13 every 300 build SULFURMINE 184 184
+20 every 400 ammo WARMACHINE
+22 every 400 siege WARMACHINE GUARDTOWERSMALL
+25 every 300 cast 5 262 259
+
+lesson 10
+5 every 300 build SHIPYARD 355 422
+7 order SHIPYARD WARSHIP 1
+9 every 400 siege WARSHIP GUARDTOWERBIG
+14 every 300 cast 7 331 303
+17 want THIEF 15
+24 every 600 steal THIEF IRONBAR
+99 page 46
+26 weapon BATTLEAXE 9
+28 recruit 6 10
+31 every 400 attack 38 GUARDTOWERSMALL
+
+lesson 11
+3 computer 2
+
+lesson 12
+5 want GARDENER 10
+6 every 400 send GARDENER 201 120
+7 every 600 send GARDENER 205 120
+8 every 600 send GARDENER 209 130
+9 every 300 build WOODCUTTERHUT 209 130

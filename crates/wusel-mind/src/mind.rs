@@ -15,7 +15,7 @@ use crate::recipe::{Is, Recipe};
 use crate::script::{Rival, Said, Script};
 use crate::words::{self, Act, Ask, LAND, Of, SOLDIERS, TRAITS, Thing, Trait, Unit, Whom, Why};
 use serde::{Deserialize, Serialize};
-use wusel_match::ai::Temper;
+use wusel_match::ai::{Lasting, Temper};
 
 /// Answers questions about a match for one player: only what that player could know.
 pub trait Eyes {
@@ -259,20 +259,25 @@ impl Mind {
     /// Go on where another one of the same recipe stopped.
     pub fn remember(&mut self, bytes: &[u8]) {
         let Ok(m) = bincode::deserialize::<Memory>(bytes) else { return };
-        // (what the program keeps stands behind it)
-        let own = bincode::serialized_size(&m).map_or(bytes.len(), |n| n as usize);
-        if let (Some(script), Some(rest)) = (&mut self.script, bytes.get(own..)) {
-            script.remember(rest);
-        }
         if m.rules.len() == self.program.rules.len() && m.stage < self.program.stages.len().max(1) {
             self.memory = m;
         }
     }
 
     pub fn memory(&self) -> Vec<u8> {
-        let mut all = bincode::serialize(&self.memory).unwrap_or_default();
-        all.extend(self.script.iter().flat_map(Script::memory));
-        all
+        bincode::serialize(&self.memory).unwrap_or_default()
+    }
+
+    /// What its program keeps, for a savegame of any version.
+    pub fn lasting(&self) -> Option<Lasting> {
+        self.script.as_ref().and_then(Script::lasting)
+    }
+
+    /// Before the first thought. A program that has been changed since then begins without.
+    pub fn recall(&mut self, lasting: &Lasting) {
+        if let Some(script) = &mut self.script {
+            script.recall(lasting, self.next);
+        }
     }
 
     /// What its program has printed, and its mistakes, since somebody asked last.

@@ -55,6 +55,7 @@ gen-team-layout-help = Where the players of a team begin.
 gen-team-layout-together = Side by side
 gen-team-layout-opposite = Far apart
 gen-team-layout-mixed = By chance
+gen-team-layout-west-east = West against east
 gen-layout = Players begin
 gen-layout-help = How the starts are spread over the map.
 gen-layout-spread = Spread over the map
@@ -237,6 +238,8 @@ gen-fairness-help = The largest difference between two starts that is left, in p
 
 # Presets
 
+gen-preset-west-east = West against east
+gen-preset-west-east-help = Two teams of four, mirrored: much land, much of everything.
 gen-preset-balanced = Balanced
 gen-preset-balanced-help = One continent for four, with all that is needed.
 gen-preset-duel = Duel

@@ -389,6 +389,11 @@ const SURE: f32 = 0.96;
 /// How high a setting is in this width: its control goes below its name if
 /// there is no room beside it.
 pub fn entry_h(e: &Entry, w: f32, room: &Room) -> f32 {
+    alone_h(e, w, room) + skin::note_h(e, w, lines_of)
+}
+
+/// The same without what stands below it.
+fn alone_h(e: &Entry, w: f32, room: &Room) -> f32 {
     let t = room.finger.max(64.0);
     let control = match &e.value {
         Value::Head => return 52.0,
@@ -418,8 +423,8 @@ pub fn entry_h(e: &Entry, w: f32, room: &Room) -> f32 {
         return if need + all <= (w - 36.0) * SURE { t } else { t.max(84.0) };
     }
     // (a long name takes two lines there, too)
-    let more = if wide(&e.name, 28.0) * 1.03 > (w - 36.0) * SURE { 36.0 } else { 0.0 };
-    t + 58.0 + more + if e.changed { 46.0 } else { 0.0 }
+    let more = if wide(&e.name, 28.0) * 1.03 + star > (w - 36.0) * SURE { 36.0 } else { 0.0 };
+    t + 58.0 + more
 }
 
 /// Something with dark letters, on a dark leaf.
@@ -536,8 +541,8 @@ pub fn people(p: &People, w: f32) -> Node {
 }
 
 /// The button that opens a part that has no room: `behind:<slot>`. Its name
-/// is taken from what is behind it, as much as `w` has room for.
-pub fn door(slot: &str, b: &Body, w: f32) -> Node {
+/// is taken from what is behind it, as much as `w` and `h` have room for.
+pub fn door(slot: &str, b: &Body, w: f32, h: f32) -> Node {
     let (s, name): (Sign, String) = match b {
         Body::Options(o) if slot == "filter" => (Sign::Gear, filters(o)),
         Body::Options(o) => {
@@ -562,7 +567,8 @@ pub fn door(slot: &str, b: &Body, w: f32) -> Node {
     let mut kids = vec![sign(s, 28.0)];
     // (in the smallest place the sign has to do)
     if !name.is_empty() && w > 160.0 {
-        kids.push(label(&short(&name, 28.0, w - 116.0, 1)).wide());
+        let lines = if h < 72.0 { 1 } else { 2 };
+        kids.push(label(&short(&name, 28.0, w - 116.0, lines)).lines(lines).wide());
     }
     kids.push(sign(Sign::Down, 22.0));
     press(id(&format!("behind:{slot}")), row(kids).gap(10.0)).plate(Plate::Button).wide()

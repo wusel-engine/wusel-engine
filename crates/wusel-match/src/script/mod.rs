@@ -82,8 +82,47 @@ pub fn not_among(games: &[GameId]) -> Option<GameId> {
 /// The script that belongs to a map: `<map>.lua` in the same folder. (Beside maps of the other
 /// games those of other programs lie there.)
 pub fn beside(game: GameId, map: &std::path::Path) -> Option<std::path::PathBuf> {
-    let file = map.with_extension("lua");
-    (matches!(game, GameId::S3 | GameId::S4) && file.is_file()).then_some(file)
+    place_beside(game, map).filter(|f| f.is_file())
+}
+
+/// Where [`beside`] looks, if it does for maps of this game.
+pub fn place_beside(game: GameId, map: &std::path::Path) -> Option<std::path::PathBuf> {
+    matches!(game, GameId::S3 | GameId::S4).then(|| map.with_extension("lua"))
+}
+
+/// The script with places that are drawn in its map, for a file that lies [`beside`] another one,
+/// which knows nothing of them. The script's own of the same name count. No line gets another
+/// number.
+pub fn with_areas<'a>(text: &str, areas: impl IntoIterator<Item = (&'a str, state::Area)>) -> String {
+    let all = wusel_lua::placed(text).unwrap_or_default();
+    let open = all.windows(2).position(|w| w[0].0.name() == Some("map") && ["{", "("].iter().any(|s| w[1].0.is(s))).map(|n| n + 1);
+    // (the braces of the head, with what is in them)
+    let mut depth = 0;
+    let head = open.map(|from| {
+        let end = all[from..].iter().position(|(w, _)| {
+            depth += i32::from(["{", "(", "["].iter().any(|s| w.is(s))) - i32::from(["}", ")", "]"].iter().any(|s| w.is(s)));
+            depth == 0
+        });
+        &all[from..end.map_or(all.len(), |n| from + n + 1)]
+    });
+    let has = |name: &str| {
+        let is_key = |w: &[(wusel_lua::Word, std::ops::Range<usize>)]| {
+            let same = matches!(&w[0].0, wusel_lua::Word::Name(n) | wusel_lua::Word::Text(n) if n == name);
+            same && (w[1].0.is("=") || w[1].0.is("]") && w[2].0.is("="))
+        };
+        head.is_some_and(|h| h.windows(3).any(is_key))
+    };
+    let one = |(name, a): (&str, state::Area)| format!("[{}] = {{ {}, {}, {} }}", blocks::quote(name), a.at[0], a.at[1], a.radius);
+    let areas: Vec<String> = areas.into_iter().filter(|a| !has(a.0)).map(one).collect();
+    if areas.is_empty() {
+        return text.into();
+    }
+    let areas = format!("map{{ areas = {{ {} }} }};", areas.join(", "));
+    // (whoever only wants to know what a map says about itself reads the first head)
+    match head.and_then(|h| h.last()) {
+        Some((_, last)) => format!("{} {areas}{}", &text[..last.end], &text[last.end..]),
+        None => format!("{areas} {text}"),
+    }
 }
 
 /// A script as text, unless it is too long.
@@ -333,5 +372,28 @@ impl<'de> Deserialize<'de> for Saved {
             s.all.iter_mut().for_each(One::wake_up);
             Arc::new(s)
         })))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn areas_of_a_map_go_into_the_script() {
+        let area = |n: u16| state::Area { at: [n, n + 1], radius: 5 };
+        let all = [("hill", area(1)), ("old \"mill\"", area(7))];
+        let text = |t: &str| with_areas(t, all);
+        assert_eq!(with_areas("print(1)", []), "print(1)");
+        assert_eq!(text("print(1)"), "map{ areas = { [\"hill\"] = { 1, 2, 5 }, [\"old \\\"mill\\\"\"] = { 7, 8, 5 } } }; print(1)");
+        // the head comes first, and its own areas count
+        let own = "-- mine\nmap{\n  about = 'x', areas = { hill = { 9, 9, 9 } } }\nprint(1)";
+        assert_eq!(text(own), own.replace("} }\n", "} } map{ areas = { [\"old \\\"mill\\\"\"] = { 7, 8, 5 } } };\n"));
+        assert!(text("map({ areas = { ['hill'] = { 9, 9, 9 } } })\nprint(1)").starts_with("map({ areas = { ['hill'] = { 9, 9, 9 } } }) map{ areas = { [\"old "));
+        for t in [own, "print(area('hill'), area('old \"mill\"'))"] {
+            assert_eq!(check::check(&text(t), &[]), [], "{}", text(t));
+        }
+        // whatever is no Lua is left to those who read it
+        assert!(text("x = 'open").ends_with("x = 'open"));
     }
 }
