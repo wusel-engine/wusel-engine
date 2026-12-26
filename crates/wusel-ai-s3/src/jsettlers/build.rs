@@ -254,9 +254,7 @@ impl Mind {
         let is_missing = |k: &BuildingKind| c.all[*k] == c.finished[*k] && working(c, *k) == 0;
         let is_first = first.contains(&kind) && is_missing(&kind);
         // nothing is kept for a forester or lumberjack there is no place for
-        let has_no_place = |k: &BuildingKind| {
-            matches!(k, Forester | Lumberjack) && self.pauses.iter().any(|p| p.0 == Wish::Build(*k))
-        };
+        let has_no_place = |k: &BuildingKind| matches!(k, Forester | Lumberjack) && self.has_no_place(*k);
         let is_kept = |k: &BuildingKind| !is_first && is_missing(k) && !has_no_place(k);
         let reserve = first.into_iter().filter(is_kept).map(cost);
         let reserve = reserve.fold([0, 0], |a, b| [a[0] + b[0], a[1] + b[1]]);
@@ -352,6 +350,16 @@ impl Mind {
                 || s.v.enemy_buildings().any(|b| b.kind == Weaponsmith && b.is_finished()))
     }
 
+    /// Looks for places on the own land.
+    pub(super) fn finder<'a>(&'a self, s: &'a Scene) -> Finder<'a> {
+        Finder { v: s.v, home: s.home, census: s.census, world: s.world, fixes: &self.fixes }
+    }
+
+    /// Nobody could build one a moment ago.
+    pub(super) fn has_no_place(&self, kind: BuildingKind) -> bool {
+        self.pauses.iter().any(|p| p.0 == Wish::Build(kind))
+    }
+
     /// Looks for a place for the next wish.
     pub(super) fn build(&mut self, s: &Scene) -> Option<Command> {
         let mut wish = self.wishes.pop_front()?;
@@ -367,14 +375,14 @@ impl Mind {
             self.wishes.clear();
             let is_kept_for = |k: &BuildingKind| {
                 let has_place = *k != Stonecutter || !s.home.lacks_stones();
-                s.census.all[*k] == 0 && has_place && !self.pauses.iter().any(|p| p.0 == Wish::Build(*k))
+                s.census.all[*k] == 0 && has_place && !self.has_no_place(*k)
             };
             // at the beginning the plan knows better what comes first
             let is_stuck = s.census.finished[Sawmill] > 0;
             let mut kept = FOR_MATERIAL.into_iter().filter(|_| is_stuck).filter(is_kept_for);
             wish = Wish::Build(kept.find(|&k| k != kind && self.can_afford(s, k))?);
         }
-        let finder = Finder { v: s.v, home: s.home, census: s.census, world: s.world, fixes: &self.fixes };
+        let finder = self.finder(s);
         let place = match wish {
             Wish::Build(kind) => finder.find(kind),
             Wish::Guard => finder.find_guard(&self.unguarded(s)),
@@ -391,10 +399,13 @@ impl Mind {
 /// Bricklayers take all hammers there are. Without one there is no toolsmith, and without that
 /// no hammer. So there are fewer of them until the first smiths work, and never so many that
 /// all iron becomes hammers and blades. `spares_iron`: there is little of it, so whoever has nothing
-/// to build is a carrier again.
+/// to build is a carrier again. Without a house, or with a finished building nobody is left to work
+/// in, there are few of either: a player whose people all build stands still for ever, because
+/// nobody brings the planks for the first house.
 pub fn limit_builders(s: &Scene, spares_iron: bool, commands: &mut Vec<Command>) {
     /// Too many of them, and nobody carries anything.
     const MOST: u32 = 14;
+    const FEW: u32 = 3;
     let c = s.census;
     let Some(partition) = s.v.reader().partition(c.base) else { return };
     let has_smiths = [Toolsmith, Weaponsmith].iter().all(|&kind| c.of(kind).any(Building::is_occupied));
@@ -409,6 +420,14 @@ pub fn limit_builders(s: &Scene, spares_iron: bool, commands: &mut Vec<Command>)
     } else {
         [bricklayers, most]
     };
+    // (some distance between the two numbers of carriers, or the limits would change to and fro)
+    let is_limited = !now.diggers.relative && now.diggers.target <= FEW as i32;
+    let lacks_carriers = c.idle_bearers() < if is_limited { 10 } else { 5 };
+    let r = s.v.reader();
+    let waits = |b: &&Building| matches!(r.why_idle(b.id), Some(Idle::NoWorker { tool: None, .. }));
+    let houses = c.finished[SmallResidence] + c.finished[MediumResidence] + c.finished[BigResidence];
+    let lacks_hands = lacks_carriers && (houses == 0 || c.buildings.iter().any(waits));
+    let [bricklayers, diggers] = if lacks_hands { [FEW, FEW] } else { [bricklayers, diggers] };
     for (kind, limit, target) in
         [(MovableKind::Bricklayer, now.bricklayers, bricklayers), (MovableKind::Digger, now.diggers, diggers)]
     {

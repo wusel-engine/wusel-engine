@@ -2,7 +2,7 @@
 
 //! Scripts that check themselves.
 
-use wusel_lua::{Args, Error, Host, Lua, Nobody, Object, Result, Resumed, Status, Value};
+use wusel_lua::{Args, Error, Host, Lua, Nobody, Object, Result, Resumed, Status, Value, Went};
 
 fn run(source: &str) -> Result<Vec<Value>> {
     let mut lua = Lua::new();
@@ -302,4 +302,196 @@ fn bad_ones() {
     }
     // a comparison without sense changes nothing but the order
     fine("local t = {} for i = 1, 100 do t[i] = i * 37 % 101 end table.sort(t, function() return true end) local n = 0 for _, v in ipairs(t) do n = n + v end assert(n == 5050)");
+}
+
+/// The same bits on every machine: whoever sees another number here has another processor or
+/// another library than the rest, and their matches would part.
+#[test]
+fn the_same_bits_everywhere() {
+    for (source, bits) in BITS {
+        let v = run(&format!("return {source}")).unwrap_or_else(|e| panic!("{source}: {e}"));
+        let [Value::Num(n)] = v[..] else { panic!("{source}: {v:?}") };
+        assert_eq!(n.to_bits(), *bits, "{source} = {n:e}, 0x{:016x}", n.to_bits());
+    }
+    // "no number" is one value, however it came about: some processors give it a sign, some none
+    assert_eq!(says("local n = 0/0 return n, -n, math.sqrt(-1), math.huge - math.huge, 0.0 * -math.huge, math.log(-1), 1 % 0.0, (-8) ^ 0.5, math.fmod(1, 0.0)"), ["nan"; 9].join(" "));
+}
+
+/// (Four of them end in another bit with the library of an ordinary Linux: `math.acos(-0.7)`,
+/// `math.exp(1)` and the last two logarithms.)
+const BITS: &[(&str, u64)] = &[
+    ("0/0", 0x7ff8_0000_0000_0000),
+    ("-(0/0)", 0x7ff8_0000_0000_0000),
+    ("math.abs(-(0/0))", 0x7ff8_0000_0000_0000),
+    ("math.sqrt(-1)", 0x7ff8_0000_0000_0000),
+    ("2 ^ 0.5", 0x3ff6_a09e_667f_3bcd),
+    ("10 ^ -3.7", 0x3f2a_26fd_4727_80c1),
+    ("1.0000001 ^ 1e7", 0x4005_bf0a_790c_e6f2),
+    ("0.1 ^ 0.1", 0x3fe9_6b23_0bcd_c434),
+    ("(-2.0) ^ 3", 0xc020_0000_0000_0000),
+    ("math.pow(3, 1/3)", 0x3ff7_1374_4912_3ef6),
+    ("math.sqrt(2)", 0x3ff6_a09e_667f_3bcd),
+    ("math.sqrt(1e-310)", 0x1fc1_2978_72d9_cbae),
+    ("math.sin(1)", 0x3fea_ed54_8f09_0cee),
+    ("math.sin(1e6)", 0xbfd6_664b_2568_d867),
+    ("math.sin(1e22)", 0xbfeb_453a_b76b_f397),
+    ("math.cos(0.5)", 0x3fec_1528_065b_7d50),
+    ("math.cos(355)", 0xbfef_ffff_ffc1_8e4c),
+    ("math.tan(1.5)", 0x402c_33ed_50b8_8777),
+    ("math.tan(-22)", 0xbf82_20d1_29b7_3ef8),
+    ("math.asin(0.3)", 0x3fd3_8015_9e14_f6ff),
+    ("math.acos(-0.7)", 0x4002_c501_446c_d5f2),
+    ("math.atan(5)", 0x3ff5_f973_1525_4857),
+    ("math.atan(-1, -3)", 0xc006_8f09_5fdf_593c),
+    ("math.exp(1)", 0x4005_bf0a_8b14_576a),
+    ("math.exp(-20.25)", 0x3e1b_93de_1e27_ca3b),
+    ("math.exp(700.5)", 0x7f18_625c_7d4f_56c2),
+    ("math.log(10)", 0x4002_6bb1_bbb5_5516),
+    ("math.log(1e-300)", 0xc085_9634_47f8_7fb5),
+    ("math.log(7, 2)", 0x4006_7576_7f54_042d),
+    ("math.log(1000, 10)", 0x4008_0000_0000_0000),
+    ("math.log(5, 3)", 0x3ff7_7088_130f_d4e5),
+    ("math.fmod(1e300, 7.7)", 0x4014_ac30_9722_0e6a),
+    ("-7.5 % 0.2", 0x3fb9_9999_9999_99b8),
+    ("5.3 % -1e-5", 0xbcc6_0540_0000_0000),
+    ("1e18 / 3", 0x4392_80f3_9a34_8555),
+    ("0.1 + 0.2", 0x3fd3_3333_3333_3334),
+    ("1 / 3 * 3 - 1e-17", 0x3ff0_0000_0000_0000),
+    ("7.9 // 0.3", 0x403a_0000_0000_0000),
+    ("1e308 * 10", 0x7ff0_0000_0000_0000),
+    ("-1 / math.huge", 0x8000_0000_0000_0000),
+    ("5e-324 / 2", 0x0000_0000_0000_0000),
+    ("math.rad(33)", 0x3fe2_6e40_d765_3223),
+    ("math.deg(1.1)", 0x404f_833e_e9d4_222b),
+    ("tonumber('1.7976931348623157e308')", 0x7fef_ffff_ffff_ffff),
+    ("tonumber('0.1e-1')", 0x3f84_7ae1_47ae_147b),
+    ("4.35 * 100", 0x407b_2fff_ffff_ffff),
+];
+
+/// A thread that runs in small pieces does the same as one in a single one.
+#[test]
+fn pieces() {
+    const SCRIPT: &[u8] = br##"
+        local log = {}
+        local function fib(n) if n < 2 then return n end return fib(n - 1) + fib(n - 2) end
+        for i = 1, 12 do
+            local t = {}
+            for k = 1, 9 do t[k] = (k * 7 + i) % 10 end
+            table.sort(t, function(a, b) return a < b end)
+            local ok, e = pcall(function() if i % 3 == 0 then error("three") end return fib(i) end)
+            log[#log + 1] = table.concat(t) .. tostring(ok) .. (ok and e or "!")
+            if i % 4 == 0 then log[#log + 1] = pause(i) end
+        end
+        return table.concat(log, " ")
+    "##;
+    struct Clock;
+    impl Host for Clock {
+        fn call(&mut self, lua: &mut Lua, _: u32, a: Args) -> Result<Vec<Value>> {
+            lua.wait(vec![a.get(0).clone(), "x".into()]);
+            Ok(vec![])
+        }
+    }
+    let play = |steps: u64, save: bool| {
+        let mut lua = Lua::new();
+        let pause = lua.add("pause", 1);
+        lua.set_global("pause", pause);
+        lua.set_most(1 << 20);
+        let f = lua.compile("map", SCRIPT).unwrap();
+        let t = lua.thread(f);
+        lua.keep(Value::Thread(t));
+        let (mut args, mut pauses, mut all) = (vec![], 0, 0);
+        loop {
+            let went = lua.go_on(&mut Clock, t, std::mem::take(&mut args), steps).unwrap();
+            all += lua.steps();
+            assert!(lua.steps() <= steps.saturating_add(3000), "{}", lua.steps());
+            assert!(lua.tidy());
+            if save {
+                let memory = lua.memory();
+                lua = bincode::deserialize(&bincode::serialize(&lua).unwrap()).unwrap();
+                lua.set_memory(memory);
+                lua.set_most(1 << 20);
+            }
+            match went {
+                Went::Paused => pauses += 1,
+                Went::Waits(v) => {
+                    assert_eq!(v[1], "x".into());
+                    args = vec![Value::Int(v[0].integer().unwrap() * 10)];
+                }
+                Went::Over(v) => return (wusel_lua::written(&v[0]), pauses, all),
+            }
+        }
+    };
+    let (whole, none, steps) = play(u64::MAX, false);
+    assert!(none == 0 && whole.contains("40") && whole.contains("false!") && whole.ends_with("120"), "{whole}");
+    for (piece, save) in [(1, true), (7, false), (100, true), (1000, false)] {
+        let (text, pauses, all) = play(piece, save);
+        assert_eq!(text, whole);
+        assert!(u64::from(pauses as u32) > steps / piece / 40, "{pauses} pauses of {piece} steps");
+        assert!(all <= steps * 2 + 100, "{all} instead of {steps}");
+    }
+}
+
+/// Waiting is for lines of their own only.
+#[test]
+fn no_waiting_inside() {
+    struct Clock;
+    impl Host for Clock {
+        fn call(&mut self, lua: &mut Lua, _: u32, _: Args) -> Result<Vec<Value>> {
+            lua.wait(vec![]);
+            Ok(vec![])
+        }
+    }
+    let run = |source: &str| {
+        let mut lua = Lua::new();
+        let pause = lua.add("pause", 1);
+        lua.set_global("pause", pause);
+        let f = lua.compile("map", source.as_bytes()).unwrap();
+        let t = lua.thread(f);
+        lua.go_on(&mut Clock, t, vec![], 100_000)
+    };
+    assert_eq!(run("pause()"), Ok(Went::Waits(vec![])));
+    assert_eq!(run("return pcall(pause)"), Ok(Went::Waits(vec![])));
+    for bad in ["table.sort({1, 2}, pause)", "coroutine.wrap(pause)()", "return setmetatable({}, {__index = pause}).x"] {
+        assert!(run(bad).unwrap_err().to_string().contains("cannot wait"), "{bad}");
+    }
+}
+
+/// Garbage does not count, what is kept does, and it is the same after loading.
+#[test]
+fn memory() {
+    let run = |source: &str, save: bool| {
+        let mut lua = Lua::new();
+        lua.set_most(4 << 20);
+        let f = lua.compile("map", source.as_bytes()).unwrap();
+        let t = lua.thread(f);
+        lua.keep(Value::Thread(t));
+        for n in 1..100_000 {
+            match lua.go_on(&mut Nobody, t, vec![], 20_000).map_err(|e| e.to_string())? {
+                Went::Over(_) => return Ok((n, lua.memory())),
+                _ if !lua.tidy() => return Err("too much".to_string()),
+                _ => {}
+            }
+            if save {
+                let memory = lua.memory();
+                lua = bincode::deserialize(&bincode::serialize(&lua).unwrap()).unwrap();
+                lua.set_memory(memory);
+                lua.set_most(4 << 20);
+            }
+        }
+        panic!("no end")
+    };
+    let waste = "local t = {} for i = 1, 200000 do t = {i, tostring(i)} local s = ('x'):rep(100) .. i end";
+    assert_eq!(run(waste, false).unwrap(), run(waste, true).unwrap());
+    for bad in [
+        "local t = {} for i = 1, 1e7 do t[i] = i end",
+        "local t = {} for i = 1, 1e7 do t[#t + 1] = {} end",
+        "local t = {} for i = 1, 1e7 do table.insert(t, i) end",
+        "local t = {} for i = 1, 1e7 do t[i] = function() return t, i end end",
+        "local t = {} for i = 1, 1e7 do t[i] = ('x'):rep(100000) end",
+        "local s = 'x' while true do s = s .. s end",
+        "return ('x'):rep(3000000)",
+        "table.sort({1, 2}, function() local t = {} for i = 1, 1e7 do t[i] = {} end end)",
+    ] {
+        assert!(run(bad, false).is_err(), "{bad}");
+    }
 }

@@ -75,19 +75,18 @@ fn settlers(cx: &Ctx, all: &[Picked]) -> Sheet {
     s
 }
 
-fn machines(cx: &Ctx, count: u32, ammo: u32) -> Sheet {
+fn machines(cx: &Ctx, count: u32, ammo: Option<u32>) -> Sheet {
     let mut s = Sheet::new(cx.t(242));
     let (people, guest) = (cx.game.people(), cx.game.guest());
     let ([machine, ammunition], _) = machine(people);
     let g = s.group(20, 40, 117, 60);
-    let loads = guest.is_none_or(|g| g.has_ammunition());
     let mut one = |x, pic, n: u32| {
         g.add(Item::new(rect(x, 0, 48, 32), Kind::Pic { pic }));
         g.add(text(rect(x, 34, 48, 16), n.to_string()));
     };
-    one(if loads { 0 } else { 34 }, cx.machine_pic(machine.normal, people, guest), count);
+    one(if ammo.is_some() { 0 } else { 34 }, cx.machine_pic(machine.normal, people, guest), count);
     let mut all = vec![(283, Action::Do(Task::HoldPosition), false)];
-    if loads {
+    if let Some(ammo) = ammo {
         one(65, cx.ammunition_pic(ammunition, people, guest, false), ammo);
         all.insert(0, (280, Action::Do(Task::CollectAmmunition), false));
     }

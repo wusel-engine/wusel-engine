@@ -111,6 +111,14 @@ impl<'a> Reader<'a> {
         self.s.movables.iter().filter(is_idle)
     }
 
+    /// Somebody who can be sent about stands around.
+    pub fn is_idle(self, unit: MovableId) -> bool {
+        self.s.movables.get(unit).is_some_and(|m| {
+            let fights = matches!(&m.job, Job::Unit(u) if u.soldier.enemy.is_some());
+            m.kind.is_controllable() && !units::has_order(m) && !fights && (!m.kind.is_soldier() || soldier::is_free(self.s, unit))
+        })
+    }
+
     /// Soldiers of other teams who are not in a tower.
     pub fn enemy_soldiers(self, player: u8) -> impl Iterator<Item = &'a Movable> + use<'a> {
         let is_enemy = move |m: &&Movable| m.kind.is_soldier() && !self.same_team(m.player, player);

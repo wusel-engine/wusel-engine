@@ -155,6 +155,8 @@ pub struct ClientInfo {
     /// The lines about the goal of the match, by player; first those for
     /// somebody who only watches.
     pub goal: Vec<Vec<String>>,
+    /// What each player is asked, in the same order.
+    pub asked: Vec<Option<ui::Asked>>,
     /// What a bar over the land counts for the people here; `None`: there is none.
     pub counters: Option<Vec<ui::Counted>>,
     /// Numbers at the small map.
@@ -169,7 +171,7 @@ pub struct ClientInfo {
 
 impl Default for ClientInfo {
     fn default() -> Self {
-        Self { saves: Vec::new(), effects: 80, music: 60, can_save: true, left: None, goal: Vec::new(), counters: None, counter_sets: Vec::new(), counter_keeper: None, numbers: Vec::new(), live_map: false }
+        Self { saves: Vec::new(), effects: 80, music: 60, can_save: true, left: None, goal: Vec::new(), asked: Vec::new(), counters: None, counter_sets: Vec::new(), counter_keeper: None, numbers: Vec::new(), live_map: false }
     }
 }
 
@@ -365,7 +367,10 @@ impl<'a> Answers<'a> {
                 });
                 ui::Inside::Shipyard(ui::Shipyard { has_dock: yard.dock.is_some(), making })
             }
-            Part::MachineHall(hall) => ui::Inside::Machines { machine: hall.machine, ammo: hall.ammunition },
+            Part::MachineHall(hall) => {
+                let loads = self.state.numbers().machine(b.people).needs_ammo();
+                ui::Inside::Machines { machine: hall.machine, ammo: loads.then_some(hall.ammunition) }
+            },
             _ => ui::Inside::Plain,
         }
     }
@@ -522,6 +527,10 @@ impl ui::Game for Answers<'_> {
         self.client.goal.get(at).cloned().unwrap_or_default()
     }
 
+    fn asked(&self) -> Option<ui::Asked> {
+        self.client.asked.get(usize::from(self.player?) + 1).cloned()?
+    }
+
     fn map_size(&self) -> (u16, u16) {
         let (w, h) = self.state.size();
         (w.max(0) as u16, h.max(0) as u16)
@@ -670,7 +679,10 @@ impl ui::Game for Answers<'_> {
             [] => ui::Selection::Nothing,
             [ship, ..] if ship.kind.is_ship() => ui::Selection::Ship(Box::new(self.ship_info(ship))),
             _ if all.iter().all(|m| m.kind.is_machine()) => {
-                let ammo = all.iter().filter_map(|m| m.ammo()).map(u32::from).sum();
+                let numbers = self.state.numbers();
+                let loads = |m: &Movable| numbers.machine_kind(m.kind).is_some_and(|n| n.needs_ammo());
+                let ammo = all.iter().filter(|m| loads(m)).filter_map(|m| m.ammo()).map(u32::from);
+                let ammo = all.iter().any(|m| loads(m)).then(|| ammo.sum());
                 ui::Selection::Machines { count: all.len() as u32, ammo }
             }
             _ => {

@@ -113,7 +113,7 @@ impl RoomEntry {
 /// The release of a match of these games, if this one cannot take part in it.
 pub fn other_release(version: &str, release: Option<&Release>, games: &[GameId]) -> Option<Other> {
     let release = release.cloned().unwrap_or_else(|| Release::named(version));
-    let why = Release::own().apart(&release, games)?;
+    let why = Release::own().apart(&release, games, false)?;
     Some(Other { release, why, games: games.to_vec() })
 }
 
@@ -419,6 +419,7 @@ impl HostMap {
             // (they also say which tribes there are to choose from)
             setup.set_options(crate::options::rules(self.game().rules()));
             setup.repeat_as_optioned();
+            setup.look_beside(self.game(), &self.path).map_err(anyhow::Error::msg)?;
         }
         Ok(setup)
     }

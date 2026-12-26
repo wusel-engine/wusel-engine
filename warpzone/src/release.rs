@@ -135,7 +135,7 @@ pub fn check(room: &RoomInfo) -> Result<(), Other> {
     }
     let (release, games) = (of_room(room), vec![crate::net::game_of(&room.metadata)]);
     let wanted = room.metadata.get(WANTS).is_none_or(|w| Release::own().rules.has(w));
-    let why = Release::own().apart(&release, &games).or((!wanted).then_some(Why::Rules));
+    let why = Release::own().apart(&release, &games, false).or((!wanted).then_some(Why::Rules));
     why.map_or(Ok(()), |why| Err(Other { release, why, games }))
 }
 

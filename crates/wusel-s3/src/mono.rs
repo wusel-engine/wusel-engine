@@ -128,17 +128,7 @@ const MILITARY: List = &[
     ("thief.health", 40), ("thief.sight", 26), ("thief.radius", 5), ("thief.step", 400), ("thief.step.loaded", 200),
     ("pioneer.health", 40), ("pioneer.radius", 10), ("pioneer.time", 2000), ("pioneer.step", 400),
     ("mage.health", 60), ("mage.time", 1500), ("mage.step", 400),
-    // machines; what our halls have no place for is replaced by what they have
-    ("catapult.cost.boards", 6), ("catapult.cost.stone", 6), ("catapult.cost.iron", 3), ("catapult.time", 45_000),
-    ("ballista.cost.boards", 5), ("ballista.cost.iron", 6), ("ballista.cost.stone", 6), ("ballista.time", 51_000),
-    ("cannon.cost.coal", 3), ("cannon.cost.iron", 8), ("cannon.cost.gunpowder", 6), ("cannon.time", 51_000),
-    ("gong.cost.boards", 8), ("gong.cost.iron", 4), ("gong.cost.gold", 6), ("gong.time", 54_000),
-    ("catapult.ammo.cost.stone", 6), ("catapult.ammo.time", 18_000), ("catapult.ammo.output", 6), ("catapult.load", 6),
-    ("ballista.ammo.cost.iron", 3), ("ballista.ammo.cost.boards", 6), ("ballista.ammo.time", 27_000),
-    ("ballista.ammo.output", 6), ("ballista.load", 6),
-    ("cannon.ammo.cost.iron", 3), ("cannon.ammo.cost.gunpowder", 6), ("cannon.ammo.time", 27_000),
-    ("cannon.ammo.output", 6), ("cannon.load", 6),
-    ("gong.ammo.cost.gold", 0), ("gong.load", 0),
+    // machines
     ("catapult.range", 42), ("ballista.range", 45), ("cannon.range", 48), ("gong.range", 36),
     ("catapult.hit.chance", 50), ("ballista.hit.chance", 75), ("cannon.hit.chance", 90), ("gong.hit.chance", 50),
     ("catapult.shot.step", 36), ("ballista.shot.step", 18), ("cannon.shot.step", 12), ("gong.shot.step", 0),
@@ -192,16 +182,14 @@ const ADOPTED_MILITARY: List = &[
     ("medicl1.attack.time", 1000), ("medicl2.attack.time", 1000), ("medicl3.attack.time", 1000),
     ("medicl1.heal", 3), ("medicl2.heal", 4), ("medicl3.heal", 5),
     ("medicl1.step", 381), ("medicl2.step", 381), ("medicl3.step", 381),
-    ("thorshammer.cost.boards", 8), ("thorshammer.cost.iron", 6), ("thorshammer.cost.gold", 2), ("thorshammer.time", 54_000),
-    ("powderthrower.cost.boards", 8), ("powderthrower.cost.iron", 6), ("powderthrower.time", 51_000),
-    ("arrowthrower.cost.boards", 8), ("arrowthrower.cost.iron", 6), ("arrowthrower.time", 51_000),
-    ("stonethrower.cost.boards", 7), ("stonethrower.cost.iron", 3), ("stonethrower.cost.stone", 4), ("stonethrower.time", 45_000),
-    ("powderthrower.ammo.cost.gunpowder", 6), ("powderthrower.ammo.time", 27_000), ("powderthrower.ammo.output", 6),
-    ("powderthrower.load", 6),
+    ("thorshammer.cost.iron", 6), ("thorshammer.time", 54_000),
+    ("powderthrower.cost.boards", 8), ("powderthrower.cost.iron", 6), ("powderthrower.cost.gunpowder", 0),
+    ("powderthrower.time", 51_000), ("powderthrower.ammo.time", 27_000),
+    ("arrowthrower.cost.boards", 8), ("arrowthrower.cost.iron", 6), ("arrowthrower.cost.wood", 0),
+    ("arrowthrower.cost.coal", 0), ("arrowthrower.cost.sulfur", 0), ("arrowthrower.time", 51_000),
     ("arrowthrower.ammo.cost.wood", 3), ("arrowthrower.ammo.cost.coal", 3), ("arrowthrower.ammo.cost.sulfur", 3),
-    ("arrowthrower.ammo.time", 27_000), ("arrowthrower.ammo.output", 6), ("arrowthrower.load", 6),
-    ("stonethrower.ammo.cost.stone", 6), ("stonethrower.ammo.time", 18_000), ("stonethrower.ammo.output", 6),
-    ("stonethrower.load", 6),
+    ("arrowthrower.ammo.time", 27_000),
+    ("stonethrower.cost.boards", 7), ("stonethrower.cost.stone", 4),
     ("thorshammer.range", 40), ("powderthrower.range", 44), ("arrowthrower.range", 45), ("stonethrower.range", 42),
     ("thorshammer.hit.chance", 60), ("powderthrower.hit.chance", 75), ("arrowthrower.hit.chance", 75),
     ("stonethrower.hit.chance", 50),
@@ -277,9 +265,9 @@ mod tests {
     /// for a few numbers they have in common by chance.
     #[test]
     fn the_lists_have_only_what_differs() {
-        const BY_CHANCE: [&str; 9] = [
+        const BY_CHANCE: [&str; 7] = [
             "farm.time", "winegrower.time.plant", "mines.other", "gold.stored", "swordsmanl3.damage", "bowmanl3.damage",
-            "tower.health", "cannon.cost.coal", "cannon.load",
+            "tower.health",
         ];
         let usual = stats();
         let differs = |name: &str, value: i32| usual.iter().any(|s| s.name == name && s.original != value);

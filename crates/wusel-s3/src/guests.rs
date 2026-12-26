@@ -202,6 +202,22 @@ impl State {
         });
     }
 
+    // --- armies ---
+
+    /// How many soldiers a guest has in all, which the match tells after every tick.
+    pub fn set_guest_army(&mut self, player: u8, soldiers: u32) {
+        let index = usize::from(player);
+        if self.is_guest(player) {
+            self.guest_armies.resize(self.guest_armies.len().max(index + 1), 0);
+            self.guest_armies[index] = soldiers;
+        }
+    }
+
+    /// Of a guest; `None` for those who play here.
+    pub fn guest_army(&self, player: u8) -> Option<u32> {
+        self.guest_armies.get(usize::from(player)).copied().filter(|_| self.is_guest(player))
+    }
+
     // --- soldiers outside ---
 
     /// The soldiers in the open whose player plays here.

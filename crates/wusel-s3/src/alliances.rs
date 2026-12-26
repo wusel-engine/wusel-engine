@@ -76,7 +76,7 @@ impl World<'_> {
     }
 
     /// Friends become enemies, or the other way round.
-    fn turn_over(&mut self, a: u8, b: u8) {
+    pub(crate) fn turn_over(&mut self, a: u8, b: u8) {
         for (one, other) in [(a, b), (b, a)] {
             let t = &mut self.s.players[one as usize].treaties;
             t.changed.toggle(other);

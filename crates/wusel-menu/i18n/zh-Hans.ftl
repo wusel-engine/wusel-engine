@@ -1385,6 +1385,26 @@ page-credit-portmaster = 把游戏带到掌机上。
 page-credit-font = 你正在阅读的字体之一。
 page-credit-tools = 使用 Rust、wgpu、winit、cpal、Symphonia、gilrs、Fluent 等众多工具构建。
 
+page-modes = 模式
+page-modes-help = 常规玩法之外的目标：山丘之王、敌潮等。可以同时选择多个。
+page-modes-none = 无
+page-modes-none-text = 此对局没有可用的模式。
+page-mode-take = 使用此模式
+page-mode-remove = 移除此模式
+page-mode-of-map = 地图脚本
+page-mode-of-map-help = 它属于地图，始终生效。
+page-mode-broken = 有错误
+page-mode-broken-text = 此模式无法使用，脚本有错误：
+page-mode-seat = 对局中的一个席位由此模式占用：{ $name }。
+page-mode-areas = 地图需要有以下名称的区域：{ $names }。
+page-mode-not-for = 不适用于：{ $games }。
+page-mode-fixes = 以下选项已固定：
+page-mode-fixed = 由以下脚本固定：{ $name }。
+page-mode-too-many = 无法再添加更多模式。
+page-modes-folder = 我的模式文件夹
+page-problem-mode-game = { $name } 不适用于 { $game }。
+page-problem-mode-seat = { $name } 需要一个空席位。
+page-problem-mode-missing = 此设备上没有 { $name }。请重新选择。
 # Games and add-ons
 page-sources = 游戏与附加内容
 page-sources-help = 你的游戏，以及玩家制作的地图、战役和图像：作者是谁、在哪里获取、这里已有什么。
