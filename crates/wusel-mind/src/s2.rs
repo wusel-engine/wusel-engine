@@ -7,6 +7,7 @@
 //! What a person could not know is asked through [`View`] only.
 
 use crate::mind::{Aims, Eyes, Hands, Object, Wish};
+use crate::script::Rival;
 use crate::words::{Act, Ask, GROUND, Thing, Trait, Two, Whom, Why};
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;

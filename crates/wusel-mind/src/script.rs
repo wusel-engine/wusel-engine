@@ -12,7 +12,7 @@
 
 use crate::mind::{Aims, Eyes, Hands, Mind, Object as About, Wish};
 use crate::recipe::Recipe;
-use crate::words::{self, Act, Ask, LAND, SOLDIERS, Text, Thing, Trait, Unit, Whom, Why, say};
+use crate::words::{self, Act, Ask, LAND, SOLDIERS, Text, Thing, Trait, Unit, Whom, say};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 use wusel_lua::{Args, Error, Host, Lua, Object, Ref, Result, Table, Value, Went, Word};

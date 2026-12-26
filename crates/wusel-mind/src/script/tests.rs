@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use super::*;
-use crate::words::LANGUAGES;
+use crate::words::{LANGUAGES, Why};
 use wusel_match::GameId;
 
 /// A match that is what a test says.

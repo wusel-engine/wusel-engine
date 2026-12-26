@@ -15,6 +15,7 @@ mod priests;
 mod tests;
 
 use crate::mind::{Aims, Eyes, Hands, Object, Wish};
+use crate::script::Rival;
 use crate::words::{Act, Ask, GROUND, S4_DRINK, Thing, Trait, Whom, Why};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
