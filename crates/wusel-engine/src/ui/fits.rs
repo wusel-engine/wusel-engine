@@ -2,6 +2,7 @@
 //! and with every people: nothing of ours lies on something else, and no word is cut (with the
 //! installed game only).
 
+use super::modern::TRIED;
 use super::panels::Bind;
 use super::plate::{self, Look};
 use super::sidebars::GROUPS;
@@ -86,10 +87,46 @@ impl Ui {
         shows.then_some(r)
     }
 
+    /// What is wrong with the pages of the panel with fewer pages: something lies on something else
+    /// (and did not in the game's files), is beside its page, or has no room for its words.
+    fn faults_of_places(&mut self) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut all: Vec<(usize, Control, Rect)> = Vec::new();
+        let laid: Vec<usize> = self.open.iter().map(|d| d.container).filter(|c| self.is_laid(*c)).collect();
+        for c in laid {
+            let page = self.page(c).cloned().unwrap();
+            for k in &page.controls {
+                let Some(r) = self.drawn(&page, k) else { continue };
+                if k.x + k.width > page.width || k.y + k.height > page.height {
+                    out.push(format!("control {} of page {c} is beside it", k.id));
+                }
+                let st = self.ctl_ref(c, k.id).cloned().unwrap_or_default();
+                if let Some(text) = st.text.filter(|_| k.kind == 4 && self.file_size(c, k)[0] != k.width && (3..=5).contains(&(k.text_format & 0x7f))) {
+                    let wide = self.text.line_width(&text, st.font.unwrap_or(k.font));
+                    if wide > f32::from(k.width) {
+                        out.push(format!("control {} of page {c}: no room for \"{text}\"", k.id));
+                    }
+                }
+                all.push((c, k.clone(), r));
+            }
+        }
+        let in_file = |ui: &Self, c: usize, id: u16| ui.container(c).and_then(|p| p.controls.iter().find(|k| k.id == id)).map(|k| [k.x, k.y, k.width, k.height].map(f32::from));
+        for (i, (c, k, r)) in all.iter().enumerate() {
+            for (d, l, s) in all[i + 1..].iter().filter(|(_, _, s)| meet(*r, *s)) {
+                let slider = |a: u8, b: u8| a == 16 && matches!(b, 7 | 8);
+                let before = c == d && in_file(self, *c, k.id).zip(in_file(self, *d, l.id)).is_some_and(|(a, b)| meet(a, b));
+                if !before && !slider(k.kind, l.kind) {
+                    out.push(format!("control {} of page {c} {r:?} lies on {} of page {d} {s:?}", k.id, l.id));
+                }
+            }
+        }
+        out
+    }
+
     /// What is wrong with the pages that are open.
     fn faults(&mut self) -> Vec<String> {
-        let mut out = Vec::new();
-        let pages: Vec<Container> = self.open.iter().filter_map(|d| self.container(d.container).cloned()).collect();
+        let mut out = self.faults_of_places();
+        let pages: Vec<Container> = self.open.iter().filter_map(|d| self.page(d.container).cloned()).collect();
         let ours: Vec<Extra> = self.extras.iter().filter(|e| !e.clear || !e.text.is_empty()).cloned().collect();
         let covered: Vec<(Rect, bool)> = ours.iter().map(|e| self.covered(e)).collect();
         for (i, (e, &(rect, whole))) in ours.iter().zip(&covered).enumerate() {
@@ -242,6 +279,17 @@ fn walk(ui: &mut Ui, g: &Game, houses: &[u32], groups: &[Vec<u32>], mut look: im
 
 #[test]
 fn nothing_of_ours_lies_on_something_else() {
+    look_at_all(false);
+}
+
+/// The same with fewer pages (option `modern_panel`).
+#[test]
+fn fewer_pages_have_room_for_everything() {
+    look_at_all(true);
+}
+
+fn look_at_all(modern: bool) {
+    TRIED.set(modern);
     let Some(dir) = wusel_formats::install::find() else { return };
     let Ok(map) = wusel_formats::map::MapFile::open(&dir.join("Map/Campaign/roman01.map")) else { return };
     let rules = std::sync::Arc::new(wusel_game::rules::Rules::load(&dir, false).unwrap());
@@ -302,6 +350,7 @@ fn nothing_of_ours_lies_on_something_else() {
     for (fault, (place, n)) in &faults {
         println!("{fault}\n    {n} times, first {place}");
     }
+    TRIED.set(false);
     assert!(faults.is_empty(), "{} faults", faults.len());
     assert!(lines > pages, "{lines} lines of ours on {pages} pages");
 }
@@ -324,15 +373,26 @@ fn own_place(ui: &Ui, e: &Extra) -> Option<(&'static str, usize)> {
         Local::TryThings => "simulation",
         Local::WorkArea(_) | Local::SetUp(_) | Local::ToolSooner(_) => return None,
         Local::ShamanCast(_) | Local::TradePick(_) | Local::Target { .. } | Local::Targets | Local::Ware(_) | Local::Free | Local::Take(_) | Local::Many { .. } | Local::Chains(_) => return None,
+        Local::Good(_) | Local::Page(_) | Local::Fold => return None,
     };
     let inside = |c: &&Container| within(e.rect, [c.x, c.y, c.width, c.height].map(f32::from));
-    let page = ui.open.iter().rev().filter_map(|d| ui.container(d.container)).find(inside);
+    let page = ui.open.iter().rev().filter_map(|d| ui.page(d.container)).find(inside);
     Some((what, page.map_or(usize::MAX, |c| c.index)))
 }
 
 /// Whoever looks for something finds it at one place, and only there: no button is on two pages.
 #[test]
 fn every_button_has_one_place() {
+    one_place(false);
+}
+
+#[test]
+fn every_button_has_one_place_on_fewer_pages() {
+    one_place(true);
+}
+
+fn one_place(modern: bool) {
+    TRIED.set(modern);
     let Some(dir) = wusel_formats::install::find() else { return };
     let Ok(map) = wusel_formats::map::MapFile::open(&dir.join("Map/Campaign/roman01.map")) else { return };
     let rules = std::sync::Arc::new(wusel_game::rules::Rules::load(&dir, false).unwrap());
@@ -359,11 +419,117 @@ fn every_button_has_one_place() {
         assert!(places.values().all(|pages| pages.len() == 1), "{places:?}");
         // where they are looked for: leaving, the game, its pictures
         let on = |what: &str| places.get(what).map(|p| p[0]);
-        for (what, page) in [("leave", 34), ("save and leave", 34), ("give up", 34), ("all settings", 38), ("report", 38), ("autosave", 38), ("HD", 36), ("sharpness", 36), ("other pictures", 36)] {
+        let (settings, saving) = if modern { (36, 34) } else { (38, 38) };
+        for (what, page) in [("leave", 34), ("save and leave", 34), ("give up", 34), ("all settings", settings), ("report", settings), ("autosave", saving), ("HD", 36), ("sharpness", 36), ("other pictures", 36)] {
             assert_eq!(on(what), Some(page), "{what}");
         }
     }
     crate::options::EVERY.set(None);
+    TRIED.set(false);
+}
+
+/// Whatever can be clicked on the pages of the original can be clicked on fewer of them, too, in
+/// one place each, by every people.
+#[test]
+fn fewer_pages_have_all_buttons() {
+    let Some(dir) = wusel_formats::install::find() else { return };
+    let Ok(map) = wusel_formats::map::MapFile::open(&dir.join("Map/Campaign/roman01.map")) else { return };
+    let rules = std::sync::Arc::new(wusel_game::rules::Rules::load(&dir, false).unwrap());
+    crate::options::EVERY.set(Some(1));
+    for tribe in [0, 1, 2, 4] {
+        let mut g = Game::from_map(&map, rules.clone()).unwrap();
+        g.players[0].tribe = tribe;
+        // page and button of the original -> the places where it is
+        let mut seen: [BTreeMap<(usize, u16), Vec<[u16; 4]>>; 2] = Default::default();
+        let mut pages = [0, 0];
+        for modern in [false, true] {
+            TRIED.set(modern);
+            let mut ui = Ui::new(&dir, tribe, g.rules().names()).unwrap();
+            let mut known: Vec<Vec<usize>> = Vec::new();
+            let here = &mut seen[usize::from(modern)];
+            walk(&mut ui, &g, &[], &[], |ui, name| {
+                let open: Vec<usize> = ui.open.iter().map(|d| d.container).filter(|c| ui.container(*c).is_some_and(|c| c.slot == 2)).collect();
+                if !known.contains(&open) {
+                    known.push(open.clone());
+                }
+                for c in open {
+                    let page = ui.page(c).unwrap();
+                    for k in page.controls.iter().filter(|k| matches!(k.kind, 0..=3 | 16..=20)) {
+                        if ui.ctl_ref(c, k.id).is_some_and(|s| s.hidden || s.disabled) || k.state & 0x08 != 0 {
+                            continue;
+                        }
+                        let (x, y) = (f32::from(page.x + k.x) + f32::from(k.width) / 2.0, f32::from(page.y + k.y) + f32::from(k.height) / 2.0);
+                        let covered = ui.extras.iter().any(|e| e.clickable() && e.contains(x, y));
+                        let hit = ui.control_at(x, y).filter(|_| !covered);
+                        // (a slider has its knob in the middle)
+                        assert!(hit.is_some_and(|(p, h)| p == c && (h.id == k.id || matches!(h.kind, 7 | 8 | 16))), "tribe {tribe}, {name}: {} of page {c} is under something", k.id);
+                        let place = [page.x + k.x, page.y + k.y, k.width, k.height];
+                        let all = here.entry((c, k.id)).or_default();
+                        if !all.contains(&place) {
+                            all.push(place);
+                        }
+                    }
+                }
+            });
+            pages[usize::from(modern)] = known.len();
+        }
+        let [before, now] = &seen;
+        // (the goods are buttons of ours there)
+        let missing: Vec<_> = before.keys().filter(|(c, id)| !now.contains_key(&(*c, *id)) && !(*c == 26 && (776..=782).contains(id))).collect();
+        assert!(missing.is_empty(), "tribe {tribe}: cannot be reached any more: {missing:?}");
+        let twice: Vec<_> = now.iter().filter(|(k, places)| places.len() > 1 && before.get(k).is_none_or(|b| b.len() == 1)).collect();
+        assert!(twice.is_empty(), "tribe {tribe}: at several places: {twice:?}");
+        println!("tribe {tribe}: {pages:?} pages, {} and {} buttons", before.len(), now.len());
+        assert!(pages[1] + 7 <= pages[0], "tribe {tribe}: {pages:?} pages");
+    }
+    TRIED.set(false);
+    crate::options::EVERY.set(None);
+}
+
+/// With fewer pages, what was a page of its own opens the one that has it now; the option can
+/// change in the match, and lessons keep what their texts name.
+#[test]
+fn the_panel_changes_during_a_match() {
+    let Some(dir) = wusel_formats::install::find() else { return };
+    let Ok(map) = wusel_formats::map::MapFile::open(&dir.join("Map/Campaign/roman01.map")) else { return };
+    let rules = std::sync::Arc::new(wusel_game::rules::Rules::load(&dir, false).unwrap());
+    let g = Game::from_map(&map, rules).unwrap();
+    let mut ui = Ui::new(&dir, 0, g.rules().names()).unwrap();
+    let sound = crate::audio::Settings::default();
+    ui.open_page(26);
+    for (modern, both) in [(false, false), (true, true), (true, true), (false, false)] {
+        TRIED.set(modern);
+        ui.bar = 5;
+        ui.pages.insert(5, 26);
+        ui.open_page(26);
+        ui.update(&g, 1, &sound);
+        assert!(ui.is_open(26) && ui.is_open(27) == both, "{modern}");
+    }
+    TRIED.set(true);
+    ui.update(&g, 1, &sound);
+    // its arrows go with the chosen trade
+    for (page, other, up) in [(30, 32, 1271), (32, 30, 758)] {
+        ui.open_page(page);
+        ui.update(&g, 1, &sound);
+        assert!(ui.awake(page) && !ui.awake(other));
+        let there = |ui: &Ui, c: usize, id: u16| ui.page(c).unwrap().controls.iter().any(|k| k.id == id);
+        assert!(there(&ui, page, up) && !(there(&ui, 30, 1271) && there(&ui, 32, 758)));
+    }
+    // a click on a specialist brings them to it
+    let k = ui.page(30).unwrap().controls.iter().find(|k| k.id == 1252).unwrap().clone();
+    let p = ui.page(30).unwrap();
+    let (x, y) = (f32::from(p.x + k.x) + 3.0, f32::from(p.y + k.y) + 3.0);
+    ui.click(x, y);
+    ui.mouse_up(x, y);
+    ui.update(&g, 1, &sound);
+    assert!(ui.awake(30) && ui.pressed(30, 1252) && !ui.pressed(32, 760) && !ui.pressed(32, 761) && !ui.pressed(32, 765));
+    // (a finger beside it means it as well)
+    ui.touch = true;
+    assert_eq!(ui.control_at(x - 6.0, y + 8.0).map(|(c, k)| (c, k.id)), Some((30, 1252)));
+    ui.script.tutorial_game = true;
+    ui.update(&g, 1, &sound);
+    assert!(!ui.is_modern() && ui.lead(30) == 30);
+    TRIED.set(false);
 }
 
 /// Coal and sulfur of the Trojans are named in another way than the other goods.

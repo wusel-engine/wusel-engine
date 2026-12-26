@@ -472,6 +472,8 @@ pub const OPTIONS: &[Opt] = &[
         Kind::Choice(&[ORIGINAL, ("click", "opt-side-columns-click"), ("open", "opt-side-columns-open")]),
         [0, 2, 2],
     ),
+    // (a choice for those who want it: no preset has it)
+    local("modern_panel", C::Interface, &[S4], Kind::Switch, [0, 0, 0]),
     local("message_kinds", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     // how strong each computer player is, and nothing to write with where nobody reads
     local("players_page", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),

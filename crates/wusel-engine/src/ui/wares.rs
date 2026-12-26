@@ -141,7 +141,8 @@ impl Ui {
     /// The page with all goods: a click on one leads to its page, and what is free stands below
     /// how much there is.
     pub(super) fn fill_wares(&mut self, g: &Game) {
-        if !Self::ware_pages(g) {
+        // (with fewer pages it has another arrangement: `modern.rs`)
+        if !Self::ware_pages(g) || self.is_modern() {
             return;
         }
         let Some(page) = self.container(PAGE).cloned() else { return };

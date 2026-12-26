@@ -181,7 +181,7 @@ impl Ui {
         }
         // what was opened last comes first: that is what somebody asks about
         for d in self.open.iter().rev() {
-            let Some(c) = self.container(d.container) else { continue };
+            let Some(c) = self.page(d.container) else { continue };
             for k in &c.controls {
                 let own = d.ctl.get(&k.id);
                 if own.is_some_and(|s| s.hidden) || k.state & 0x08 != 0 || !super::can_be_pointed_at(k.kind) {

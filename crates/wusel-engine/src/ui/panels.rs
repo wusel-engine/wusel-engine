@@ -383,6 +383,7 @@ impl Ui {
     /// Fill the open panels from the game state (call once per frame).
     pub fn update(&mut self, g: &Game, player: u8, audio: &crate::audio::Settings) {
         self.player = player;
+        self.settle_modern();
         self.seated = self.seated(g);
         self.mission_level = Some(&g.script.setup).filter(|s| s.campaign).map(|s| s.difficulty);
         self.messages_frame();
@@ -501,7 +502,7 @@ impl Ui {
                 26 => self.fill_distribution(g, &ps.supply),
                 47 => self.fill_tools(),
                 46 => self.fill_weapons(&ps.weapon_pct, ps.auto_weapons),
-                28 | 75 | 76 => self.fill_statistics(c, g, &stats),
+                28 | 75 | 76 if self.awake(c) => self.fill_statistics(c, g, &stats),
                 36..=39 => self.fill_options(c),
                 super::settings_pages::OWN => self.fill_own_page(),
                 7 => self.fill_settings_bar(),
@@ -534,6 +535,9 @@ impl Ui {
                             }
                         }
                         None => {
+                            if self.is_modern() {
+                                self.way_to_all(34, 44.0, self.autosave_text(), Local::Autosave);
+                            }
                             // (below its question whether to leave; each button has one place: those that
                             // have nothing to do with leaving are on the pages of the settings)
                             let mut free = 216.0;
@@ -578,7 +582,19 @@ impl Ui {
         }
         let spare = |(&sector, &n): (&u32, &u32)| if sector == 0 { 0 } else { n.saturating_sub(ps.min_carriers.into()) };
         self.snap.spare = stats.idle_here.iter().map(spare).sum();
+        self.arrange(g);
         self.add_fifty();
+    }
+
+    /// The ways to all settings and to the makers of the program, from `y` on.
+    pub(super) fn ways(&mut self, c: usize, y: f32) {
+        // (whoever plays with fingers has no key for it)
+        if self.touch || crate::options::may_open_settings() {
+            self.way_to_all(c, y, tr!("ui-all-settings"), Local::Settings);
+        }
+        if crate::options::may_report() {
+            self.way_to_all(c, y + 30.0, tr!("ui-report"), Local::Report);
+        }
     }
 
     /// A button for one of the pages that lie over the match.
@@ -2304,7 +2320,6 @@ impl Ui {
     }
 
     /// The first controls of the columns with players on a statistics page: names, switches, numbers.
-    #[cfg(test)]
     pub(super) fn stat_rows(c: usize) -> Option<[u16; 3]> {
         Self::stat_ids(c)?.1
     }
@@ -2450,13 +2465,10 @@ impl Ui {
             }
             38 => {
                 self.explain_game_page();
-                self.way_to_all(38, 250.0, self.autosave_text(), Local::Autosave);
-                // (whoever plays with fingers has no key for it)
-                if self.touch || crate::options::may_open_settings() {
-                    self.way_to_all(38, 280.0, tr!("ui-all-settings"), Local::Settings);
-                }
-                if crate::options::may_report() {
-                    self.way_to_all(38, 310.0, tr!("ui-report"), Local::Report);
+                // (with fewer pages these are elsewhere: `modern.rs`)
+                if !self.is_modern() {
+                    self.way_to_all(38, 250.0, self.autosave_text(), Local::Autosave);
+                    self.ways(38, 280.0);
                 }
                 if let Some(k) = self.by_tip(38, "GUI_ETT_TT") {
                     self.set_pressed(38, k.id, super::has_long_help());
@@ -2476,8 +2488,9 @@ impl Ui {
                 // (that setting is about missions: elsewhere it is the level of the computer players)
                 let of_computers = self.mission_level.is_none() && crate::options::on("players_page");
                 let common = self.common_level().filter(|_| of_computers);
+                let known = self.level_is_known();
                 for id in [1141, 1142] {
-                    self.set_hidden(38, id, of_computers && common.is_none());
+                    self.set_hidden(38, id, !known);
                 }
                 if let Some(level) = common {
                     self.set_text(38, 1142, level);
@@ -2621,6 +2634,7 @@ impl Ui {
         if self.leaf_action(k.id) {
             return Some(UiEvent::Clicked);
         }
+        self.wake(c, k);
         let name = self.tname(k.tooltip).to_string();
         if k.id == MARKET_TARGET {
             self.script.news.push(News::Button(k.id));

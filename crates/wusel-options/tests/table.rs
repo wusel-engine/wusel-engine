@@ -270,6 +270,7 @@ fn shared_or_personal() {
         "drag_hides_pointer",
         "map_middle",
         "side_columns",
+        "modern_panel",
         "message_kinds",
         // (the levels were chosen before the match for everybody to see)
         "players_page",

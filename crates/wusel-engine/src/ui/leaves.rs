@@ -12,6 +12,7 @@ pub(super) const ROWS: usize = 8;
 
 /// Controls that the game's files do not have.
 const WHICH: u16 = 60_001;
+pub(super) const FIRST: u16 = WHICH;
 const BACK: u16 = 60_002;
 const NEXT: u16 = 60_003;
 
@@ -89,6 +90,11 @@ impl Ui {
         self.players.div_ceil(ROWS).max(1)
     }
 
+    /// There are more players than a page has rows.
+    pub(super) fn many_players(&self) -> bool {
+        self.leaves() > 1
+    }
+
     /// A page that opens shows the player who looks at it.
     pub(super) fn first_leaf(&mut self) {
         let own = usize::from(self.player.saturating_sub(1));
@@ -97,7 +103,7 @@ impl Ui {
 
     /// Whether the page that is open lists players and has more than fit.
     fn leafed(&self) -> Option<&'static Line> {
-        LINES.iter().find(|l| self.is_open(l.page)).filter(|_| self.leaves() > 1)
+        LINES.iter().find(|l| self.is_open(l.page) && self.awake(l.page)).filter(|_| self.leaves() > 1)
     }
 
     /// Turns to the next eight players or those before; false if there are none.
@@ -128,7 +134,7 @@ impl Ui {
             return true;
         }
         for page in [28, 75, 76] {
-            let Some(c) = self.container(page).filter(|_| self.is_open(page)) else { continue };
+            let Some(c) = self.page(page).filter(|_| self.is_open(page)) else { continue };
             let chart = c.controls.iter().find(|k| k.kind == 9);
             if chart.is_some_and(|k| inside(c, [k.x, k.y, k.width, k.height], (x, y))) {
                 (0..steps).for_each(|_| self.zoom_statistics(up));
@@ -136,7 +142,7 @@ impl Ui {
             }
         }
         let Some(line) = self.leafed() else { return false };
-        let Some(c) = self.container(line.page) else { return false };
+        let Some(c) = self.page(line.page) else { return false };
         // from the first row down to the line
         let rows = c.controls.iter().filter(|k| k.kind == 3).map(|k| k.y).min().unwrap_or(line.y);
         if !inside(c, [0, rows, c.width, c.height.saturating_sub(rows)], (x, y)) {

@@ -56,7 +56,7 @@ impl Ui {
         let on = on();
         self.move_closer(on);
         for (c, x, _) in PAGES {
-            let Some(page) = self.container(c).filter(|_| on && self.is_open(c)) else { continue };
+            let Some(page) = self.container(c).filter(|_| on && self.is_open(c) && self.awake(c)) else { continue };
             let (x, y) = (page.x + x, page.y);
             // (they can be pressed when those for five can)
             let five = |k: &wusel_formats::guidat::Control| match Self::step_of(self.tname(k.tooltip)) {

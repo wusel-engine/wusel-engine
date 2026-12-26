@@ -117,6 +117,11 @@ impl Ui {
         all.all(|l| l == Some(first)).then(|| begin.to_uppercase().chain(letters).collect())
     }
 
+    /// Whether there is one level to name: that of the mission, or of all computer players.
+    pub(super) fn level_is_known(&self) -> bool {
+        self.mission_level.is_some() || !crate::options::on("players_page") || self.common_level().is_some()
+    }
+
     /// The places (from 0) where somebody plays.
     pub(super) fn seated(&self, g: &Game) -> Vec<usize> {
         let slots = &g.script.setup.slots;
@@ -145,8 +150,15 @@ impl Ui {
         }
         self.set_hidden(PAGE, LINE, quiet);
         let page = self.container(PAGE).map_or((0.0, 0.0), |c| (f32::from(c.x), f32::from(c.y)));
+        let (first, step) = if self.is_modern() {
+            self.plan_match(rows.len(), quiet);
+            (self.modern.plan.players, super::modern::STEP)
+        } else {
+            (Some(FIRST[usize::from(quiet)]), STEP)
+        };
+        let Some(first) = first else { return };
         for i in 0..ROWS {
-            let y = FIRST[usize::from(quiet)] + STEP * i;
+            let y = first + step * i;
             for (id, [x, down, w, h]) in COLUMNS {
                 self.place(PAGE, id + i, [x, y + down, w, h]);
                 self.set_hidden(PAGE, id + i, usize::from(i) >= rows.len());

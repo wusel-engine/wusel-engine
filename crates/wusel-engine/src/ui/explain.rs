@@ -87,14 +87,14 @@ impl Ui {
             return Some((e.rect, (!of_panel(e.rect)).then_some(e.rect)));
         }
         let (c, k) = self.control_at(x, y)?;
-        let c = self.container(c)?;
+        let c = self.page(c)?;
         let thing = [f32::from(c.x) + f32::from(k.x), f32::from(c.y) + f32::from(k.y), f32::from(k.width), f32::from(k.height)];
         let all = [c.x, c.y, c.width, c.height].map(f32::from);
         Some((thing, (!PANEL.contains(&c.slot)).then_some(all)))
     }
 
     fn panel_parts(&self) -> impl Iterator<Item = Rect> {
-        let open = self.open.iter().filter_map(|d| self.container(d.container)).filter(|c| PANEL.contains(&c.slot));
+        let open = self.open.iter().filter_map(|d| self.page(d.container)).filter(|c| PANEL.contains(&c.slot));
         let times = self.map_times();
         open.flat_map(move |c| {
             let all = [c.x, c.y, c.width, c.height].map(f32::from);

@@ -28,6 +28,7 @@ mod map_sign;
 mod map_size;
 mod menu_names;
 mod military;
+mod modern;
 pub mod news;
 mod own_names;
 mod panels;
@@ -162,6 +163,12 @@ pub(super) enum Local {
     Ware(u8),
     /// What is free stands beside every number, or no more.
     Free,
+    /// This good, among all of them (`modern.rs`).
+    Good(u8),
+    /// This page of the original, wherever it is now.
+    Page(usize),
+    /// The task instead of the players, or they instead of it.
+    Fold,
     /// Of the chosen specialists only those of this line (`units.rs`).
     Take(u8),
     /// The player has had enough of the match.
@@ -419,6 +426,8 @@ pub struct Ui {
     /// Open tab bar (3..8) and the page shown per tab bar.
     bar: usize,
     pages: HashMap<usize, usize>,
+    /// Fewer pages (option `modern_panel`).
+    modern: modern::Modern,
     /// Whether to load a savegame, while that is asked.
     asked: Option<Asked>,
     bars: bars::Bars,
@@ -700,6 +709,7 @@ impl Ui {
             good_tip,
             bar: 3,
             pages: HashMap::new(),
+            modern: Default::default(),
             asked: None,
             bars: Default::default(),
             sel: Sel::default(),
@@ -958,14 +968,23 @@ impl Ui {
         if self.is_open(i) {
             return;
         }
+        self.close_slot(slot);
+        for part in self.parts(i) {
+            self.open_part(part);
+        }
+        self.open.sort_by_key(|d| {
+            self.dat.containers[d.container]
+                .as_ref()
+                .map_or(0, |c| c.slot)
+        });
+        if self.is_modern() {
+            self.modern_opened(i);
+        }
+    }
+
+    fn open_part(&mut self, i: usize) {
         self.bars.forget(i);
         self.script.news.extend(wusel_game::screen::page(i).map(News::Page));
-        let dat = &self.dat;
-        self.open.retain(|d| {
-            dat.containers[d.container]
-                .as_ref()
-                .is_some_and(|c| c.slot != slot)
-        });
         self.open.push(Dialog {
             container: i,
             ctl: HashMap::new(),
@@ -986,11 +1005,6 @@ impl Ui {
             // selected but no type chosen (+/- do nothing until a click)
             self.sel.spec = 0;
         }
-        self.open.sort_by_key(|d| {
-            self.dat.containers[d.container]
-                .as_ref()
-                .map_or(0, |c| c.slot)
-        });
     }
 
     /// Below the side panel, high windows have an overview of the realm, and higher
@@ -1040,6 +1054,8 @@ impl Ui {
     fn open_page(&mut self, page: usize) {
         self.asked = None;
         self.close_slot(3);
+        self.turn_to(page);
+        let page = self.lead(page);
         self.open_container(page);
         if page == tables::TOWN {
             self.offer_column(tables::ORNAMENTS);
@@ -1132,8 +1148,14 @@ impl Ui {
 
     /// Top-most visible control under the pixel (container, control index).
     fn hit(&self, x: f32, y: f32) -> Option<(usize, usize)> {
+        // (pages that are open together lie over each other)
+        let mut ground = None;
         for d in self.open.iter().rev() {
-            let Some(c) = self.container(d.container) else {
+            let laid = self.is_laid(d.container);
+            if ground.is_some() && !laid {
+                break;
+            }
+            let Some(c) = self.page(d.container) else {
                 continue;
             };
             let (cx, cy) = (c.x as f32, c.y as f32);
@@ -1149,9 +1171,12 @@ impl Ui {
                     return Some((d.container, k));
                 }
             }
-            return Some((d.container, usize::MAX));
+            if !laid {
+                return Some((d.container, usize::MAX));
+            }
+            ground.get_or_insert((d.container, usize::MAX));
         }
-        None
+        ground
     }
 
     /// Whether the pixel belongs to the interface (not the game view).
@@ -1163,7 +1188,14 @@ impl Ui {
 
     fn control_at(&self, x: f32, y: f32) -> Option<(usize, Control)> {
         let (c, k) = self.hit(x, y)?;
-        Some((c, self.container(c)?.controls.get(k)?.clone()))
+        let there = self.page(c)?.controls.get(k);
+        // (a finger is not that exact)
+        if self.touch && self.is_laid(c) && there.is_none_or(|k| !can_be_pointed_at(k.kind)) {
+            if let Some(near) = self.button_near(x, y) {
+                return Some(near);
+            }
+        }
+        Some((c, there?.clone()))
     }
 
     pub fn mouse_move(&mut self, x: f32, y: f32) {
@@ -1211,7 +1243,7 @@ impl Ui {
 
     /// Slider value for a pointer x over the track `id`.
     fn slider_pos(&self, c: usize, id: u16, x: f32) -> i32 {
-        let Some(cont) = self.container(c) else {
+        let Some(cont) = self.page(c) else {
             return 0;
         };
         let Some(i) = cont.controls.iter().position(|k| k.id == id) else {
@@ -1266,6 +1298,9 @@ impl Ui {
                 Some(Local::Targets) => self.wares.target = !self.wares.target,
                 Some(Local::Ware(good)) => self.open_ware(good),
                 Some(Local::Free) => self.turn_free(),
+                Some(Local::Good(good)) => self.choose_good(good),
+                Some(Local::Page(page)) => self.open_page(page),
+                Some(Local::Fold) => self.fold_task(),
                 Some(Local::Take(line)) => self.take_line(line),
                 Some(Local::SwitchLook) => return Some(UiEvent::SwitchLook),
                 Some(Local::Settings) => return Some(UiEvent::Settings),
@@ -1546,7 +1581,7 @@ impl Ui {
         let mut texts: Vec<(String, u8, [f32; 4], u8, bool)> = Vec::new();
         let open: Vec<usize> = self.open.iter().map(|d| d.container).collect();
         for ci in open {
-            let Some(c) = self.container(ci).cloned() else {
+            let Some(c) = self.page(ci).cloned() else {
                 continue;
             };
             let state: HashMap<u16, Ctl> =
@@ -1588,12 +1623,16 @@ impl Ui {
                     continue;
                 }
                 let (kx, ky) = (cx + k.x as f32, cy + k.y as f32);
+                // (what it shows is told by its size in the file)
+                let [width, height] = self.file_size(ci, k);
+                let in_file = Control { width, height, ..k.clone() };
+                let times = if width == k.width || width == 0 { times } else { f32::from(k.width) / f32::from(width) };
                 let hover = self.hover == Some((ci, k.id));
                 if let Some(name) = with_names.then(|| self.menu_name(ci, k)).flatten() {
                     names.push((name, [kx, ky, k.width as f32, k.height as f32], st.disabled));
                 }
                 // whoever has a guise sees his own buildings, settlers and goods
-                let own = self.guise.zip(self.shown(ci, k, &st)).map_or_else(Vec::new, |(people, what)| {
+                let own = self.guise.zip(self.shown(ci, &in_file, &st)).map_or_else(Vec::new, |(people, what)| {
                     cache.icon((device, queue), what, people, self.player.saturating_sub(1), st.disabled)
                 });
                 if !own.is_empty() {
