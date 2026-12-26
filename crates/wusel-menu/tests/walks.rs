@@ -778,7 +778,7 @@ fn a_preset_as_text() {
     d.click("preset:own-1");
     d.click("share");
     let text = d.client.clipboard.clone();
-    assert!(text.starts_with("WuselPreset3-"), "{text}");
+    assert!(text.starts_with("WuselPreset4-"), "{text}");
 
     // somebody else, with an older version that does not know everything
     let mut w = sample::full();
@@ -1188,7 +1188,7 @@ fn many_presets_at_once() {
     assert_eq!(rows(&d).len(), found);
     d.click("group-share");
     let text = d.client.clipboard.clone();
-    assert_eq!(text.matches("WuselPreset3-").count(), found);
+    assert_eq!(text.matches("WuselPreset4-").count(), found);
     // whoever has them all is told so
     d.say("paste", What::Press);
     d.wait(0.3);
