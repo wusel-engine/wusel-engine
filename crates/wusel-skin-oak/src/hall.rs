@@ -374,7 +374,8 @@ impl<'a> Maker<'a> {
         let large = wide(&self.page.title, TITLE) * 1.05 + 20.0;
         let small = wide(&self.page.title, 40.0) * 1.05 + 20.0;
         let need = tabs.map_or(0.0, |(_, k)| Self::boards_w(k));
-        let shown = need > 0.0 && need < free - small.min(340.0);
+        // (letters that are a little smaller are no harm, a name that is cut is)
+        let shown = need > 0.0 && need < free - small.min(340.0).max(small * 0.88);
         if shown {
             free -= need;
         }
