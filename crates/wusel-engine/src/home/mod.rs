@@ -57,6 +57,7 @@ use crate::online::{self, Browser, HostMap};
 use crate::rooms::{News, Room, Rooms};
 use crate::session::Session;
 use wusel_match::repeat::Repeat;
+use crate::upscale::Upscale;
 use crate::{audio, options, remembered, settings, table};
 use noise::Noise;
 use anyhow::Result;
@@ -79,7 +80,7 @@ use wusel_menu::{BESIDE, Menu, words::Say};
 use wusel_net::msg::Stand;
 use wusel_ui::draw::{List, Pic};
 use wusel_ui::geom::Rect;
-use wusel_ui::node::LIVE;
+use wusel_ui::node::{LIVE, id};
 use wusel_ui::render::Renderer;
 use wusel_ui::screen::Screen;
 use wusel_ui::text::{Faces, Fonts};
@@ -304,6 +305,8 @@ pub struct Home {
     untidy: f64,
     /// What the last picture of the pages covered.
     painted: Option<Rect>,
+    /// The last picture of the match that was left stays behind the pages until there is another.
+    left: Option<Upscale>,
 }
 
 /// The texts of the pages come from this client's catalogues, which have those
@@ -649,6 +652,7 @@ impl Home {
             places: places::Places::wanted(),
             untidy: f64::INFINITY,
             painted: None,
+            left: None,
         };
         for (pic, i) in home.menu.take_pictures() {
             home.ui.picture(pic, i.w as f32, i.h as f32);
@@ -1428,6 +1432,11 @@ impl Home {
         self.render_in(gpu, target, [0, 0, size.0, size.1]);
     }
 
+    /// The pages open out of a match, of which this was the last picture.
+    pub(super) fn come_from(&mut self, picture: Upscale) {
+        self.left = Some(picture);
+    }
+
     /// The same in a part of the picture (x, y, width and height).
     pub fn render_in(&mut self, gpu: &Gpu, target: &TextureView, [x, y, w, h]: [u32; 4]) {
         let size = (w, h);
@@ -1451,6 +1460,12 @@ impl Home {
         };
         // (that of the player is drawn already)
         let behind = own || self.below.is_some();
+        let light = if own { self.shell.light() } else { 0.0 };
+        if self.left.is_some() && (light >= 1.0 || !self.ui.live() || self.below.is_some()) {
+            // (this look has a picture of its own, or the next match is there)
+            self.left = None;
+            self.paint.remove(LEFT);
+        }
         if !own && behind {
             let [r, g, b] = [25, 38, 48]; // `BEHIND` on the screen
             // (whoever reads does not need the match behind it)
@@ -1465,15 +1480,25 @@ impl Home {
         if own {
             // it comes out of the dark and goes back there
             let [r, g, b] = [25, 38, 48]; // `BEHIND` on the screen
-            let dark = ((1.0 - self.shell.light()) * 255.0) as u8;
+            let dark = if self.left.is_some() { 0 } else { ((1.0 - light) * 255.0) as u8 };
             list.fill(Rect::new(0.0, 0.0, size.0 as f32, size.1 as f32), 0.0, [r, g, b, dark]);
+        }
+        if let Some((view, (w, h))) = self.left.as_ref().and_then(Upscale::picture) {
+            // it goes as the next one comes
+            let all = Rect::new(0.0, 0.0, size.0 as f32, size.1 as f32);
+            let [r, g, b, a] = leave::DARKER;
+            if !self.paint.knows(LEFT) {
+                self.paint.set_view(&gpu.device, LEFT, view, w, h);
+            }
+            list.picture(LEFT, all, 0.0, [255, 255, 255, ((1.0 - light) * 255.0) as u8]);
+            list.fill(all, 0.0, [r, g, b, (f32::from(a) * (1.0 - light)) as u8]);
         }
         let mut page = self.ui.paint(self.clock).list.clone();
         if self.paint.take_from(&gpu.device, &gpu.queue, &mut self.ui) {
             self.untidy = self.clock + 2.0;
         }
         let calm = self.ui.calm;
-        self.look.skin.behind(if own { self.shell.light() } else { behind as u8 as f32 });
+        self.look.skin.behind(if own { light } else { behind as u8 as f32 });
         self.lively = self.clock + self.look.skin.alive(&mut page, self.clock, calm);
         if !calm && page.is_windy() {
             self.lively = self.clock;
@@ -1518,6 +1543,9 @@ fn shown_as(s: Stand) -> wusel_menu::world::Stand {
         Stand::Lost => To::Lost,
     }
 }
+
+/// The last picture of the match that was left.
+const LEFT: Pic = id("the match that was left");
 
 /// The part of a frame in which pictures go to the card.
 const UPLOAD: std::time::Duration = std::time::Duration::from_millis(4);
