@@ -155,7 +155,7 @@ impl Menu {
         self.world.library.iter().find(|i| i.id == id)
     }
 
-    pub(super) fn megabytes(&self, bytes: u64) -> String {
+    pub fn megabytes(&self, bytes: u64) -> String {
         match bytes {
             0..0x1_9000 => format!("{} KB", bytes.div_ceil(1 << 10)),
             0x1_9000..0x4000_0000 => self.decimal(&format!("{:.1} MB", bytes as f64 / (1 << 20) as f64)),

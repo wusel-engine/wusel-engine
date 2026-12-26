@@ -704,7 +704,7 @@ impl LandscapePipeline {
             }
             self.look = look;
             let known = self.before.as_ref().filter(|b| Some(b.0) == look).map(|b| b.1.clone());
-            let missing = look.filter(|_| known.is_none());
+            let missing = look.filter(|_| known.is_none() && !crate::hd::no_room());
             self.show(device, known);
             self.coming = missing.and_then(|look| {
                 let (send, coming) = std::sync::mpsc::channel();

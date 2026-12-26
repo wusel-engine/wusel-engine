@@ -392,6 +392,45 @@ fn dials() -> Vec<Dial> {
 }
 
 /// Two copies of one game, and one that lacks something.
+fn places() -> Places {
+    let home = "/home/anna/.local/share/wusel-engine";
+    let lies = |id: &str, folder: &str, bytes: u64| Lies { id: id.into(), name: folder.rsplit('/').next().unwrap_or_default().into(), folder: folder.into(), bytes, ..Lies::default() };
+    let spare = |kind: &str, folder: &str, bytes: u64| Lies { dear: ["aside", "data"].contains(&kind), ..lies(&format!("{kind}:{folder}"), folder, bytes) };
+    Places {
+        ours: vec![
+            lies("program", "/opt/Wusel Engine", 124 << 20),
+            lies("settings", home, 0),
+            lies("saves", &format!("{home}/saves"), 35 << 20),
+            lies("replays", &format!("{home}/replays"), 12 << 20),
+            lies("maps", &format!("{home}/maps"), 3 << 20),
+            lies("fetched", &format!("{home}/library"), 210 << 20),
+            lies("copies", "/home/anna/Wusel Engine/games", 60 << 20),
+            lies("launcher", "/home/anna/.local/share/warpzone/saves", 18 << 20),
+        ],
+        spare: vec![
+            spare("copy", "/home/anna/Wusel Engine/games/The Settlers II", 60 << 20),
+            spare("begun", "/home/anna/Wusel Engine/games/unfinished", 340 << 20),
+            spare("old", "/home/anna/Games/wusel-engine-0.5.2700-linux-x86_64", 118 << 20),
+            Lies { name: "0.5.2622".into(), ..spare("installed", "/home/anna/.local/opt/wusel-engine", 117 << 20) },
+            spare("release", &format!("{home}/releases/0.5.2100"), 96 << 20),
+            spare("aside", &format!("{home}-old-2026-12-20"), 34 << 20),
+            spare("caches", home, 480 << 20),
+        ],
+        downloads: Some(false),
+        ..Places::default()
+    }
+}
+
+/// The setup on a computer with games, and with settings from before.
+pub fn comes_along(s: &mut Installing) {
+    let old = |folder: &str, elsewhere| Some(Older { folder: folder.into(), bytes: 35 << 20, elsewhere });
+    let usual = r"C:\Users\Anna\AppData\Roaming\wusel-engine";
+    s.before = [old(usual, false), old(usual, true)];
+    s.room = [Some(48 << 30), Some(48 << 30)];
+    let game = |(tag, bytes): (&str, u64)| OwnCopy { tag: tag.into(), bytes, used: tag == "s1", ..OwnCopy::default() };
+    s.games.rows = [("s1", 21 << 20), ("s2", 60 << 20), ("s3", 790 << 20), ("s4", 1200 << 20), ("hd", 4700 << 20)].map(game).into();
+}
+
 fn own_copy(tag: &str, bytes: u64, begun: u64, done: bool) -> OwnCopy {
     OwnCopy { tag: tag.into(), bytes, begun, done, used: done, on: true, ..OwnCopy::default() }
 }
@@ -740,6 +779,7 @@ pub fn full() -> World {
             rows: vec![own_copy("s2", 60 << 20, 0, true), own_copy("s3", 790 << 20, 0, false), own_copy("s4", 1200 << 20, 340 << 20, false), own_copy("hd", 4700 << 20, 0, false)],
             ..OwnCopies::default()
         }),
+        places: Some(places()),
         edition: Some(Edition {
             folder: "/media/anna/STICK".into(),
             free: Some(28 << 30),

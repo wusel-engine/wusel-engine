@@ -90,13 +90,21 @@ fn place(@builtin(vertex_index) vertex: u32, in: In) -> Out {
     return o;
 }
 
+// What is the same for a whole picture. With all of it in one pipeline a tablet took several times
+// as long for every pixel.
+// Some pictures are made smaller.
+override SMALLER: bool = true;
+// As `frame.srgb`.
+override SRGB: bool = false;
+// Width and height of the atlas.
+override PAGE: f32 = 2048.0;
+
 fn look_up(at: vec2<f32>, in: Out) -> vec4<f32> {
     let p = clamp(at, vec2(-0.5), in.texels.zw + 0.5) + in.texels.xy;
-    let size = vec2<f32>(textureDimensions(atlas));
-    var c = textureSampleLevel(atlas, linear, p / size, in.layer.x, 0.0);
+    var c = textureSampleLevel(atlas, linear, p / PAGE, in.layer.x, 0.0);
     if (in.layer.y & 2u) != 0u {
         let q = p + vec2(in.texels.z + 2.0, 0.0);
-        let l = textureSampleLevel(atlas, linear, q / size, in.layer.x, 0.0);
+        let l = textureSampleLevel(atlas, linear, q / PAGE, in.layer.x, 0.0);
         if l.a > 0.0 {
             c = c * (1.0 - l.a) + vec4(player_color(l.rgb / l.a, in) * l.a, l.a);
         }
@@ -136,7 +144,7 @@ fn finer(in: Out, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
     let own = mix(c.rgb, player_color(vec3(c.g), in), m);
     let rgb = own * in.tint.rgb;
     let a = c.a * in.tint.a;
-    if frame.srgb == 0u {
+    if !SRGB {
         return vec4(rgb * a, a);
     }
     let dark = 1.0 - smoothstep(0.0, 0.1, max(own.r, max(own.g, own.b)));
@@ -147,37 +155,34 @@ fn finer(in: Out, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
 // `along`: texture pixels per pixel of the target.
 fn ordinary(in: Out, along: vec2<f32>) -> vec4<f32> {
     var c: vec4<f32>;
-    if max(along.x, along.y) > 1.001 {
+    if SMALLER && max(along.x, along.y) > 1.001 {
         // Made smaller: four samples per pixel.
         let d = along * 0.25;
         c = (look_up(in.texel - d, in)
             + look_up(in.texel + d, in)
             + look_up(in.texel + vec2(d.x, -d.y), in)
             + look_up(in.texel + vec2(-d.x, d.y), in)) * 0.25;
-    } else if frame.smooth_ == 1u {
-        c = look_up(in.texel, in);
     } else {
         // Square pixels that are blended only where they meet.
         let p = in.texel - 0.5;
         let w = clamp((fract(p) - 0.5) / max(along, vec2(0.001)) + 0.5, vec2(0.0), vec2(1.0));
-        c = look_up(floor(p) + w + 0.5, in);
+        c = look_up(select(floor(p) + w + 0.5, in.texel, frame.smooth_ == 1u), in);
     }
     c *= in.tint.a;
-    if c.a <= 0.002 {
-        discard;
-    }
+    // (nothing is written where there is nothing: `discard` would only take time)
+    c = select(vec4(0.0), c, c.a > 0.002);
     if (in.layer.y & 5u) == 5u {
         // (a shadow has a quarter of full alpha)
         let a = min(c.a * 4.0, 1.0);
-        return vec4(select(in.tint.rgb, to_linear(in.tint.rgb), frame.srgb == 1u) * a, a);
+        return vec4(select(in.tint.rgb, to_linear(in.tint.rgb), SRGB) * a, a);
     }
     if (in.layer.y & 1u) != 0u {
         // Darkens the stored value by this part.
-        let a = select(c.a, 1.0 - pow(1.0 - c.a, 2.2), frame.srgb == 1u);
+        let a = select(c.a, 1.0 - pow(1.0 - c.a, 2.2), SRGB);
         return vec4(0.0, 0.0, 0.0, a);
     }
-    var rgb = c.rgb / c.a * in.tint.rgb;
-    if frame.srgb == 1u {
+    var rgb = c.rgb / max(c.a, 0.0001) * in.tint.rgb;
+    if SRGB {
         rgb = to_linear(rgb);
     }
     return vec4(rgb * c.a, c.a);

@@ -242,8 +242,7 @@ fn make_room(dir: &Path, but: &str) {
         log::info!("release {version} makes room");
         let _ = std::fs::remove_dir_all(folder.join("program"));
         let _ = std::fs::remove_file(folder.join("release.json"));
-        let home = folder.join("home");
-        if updater::walk(&home.join("saves")).is_empty() && updater::walk(&home.join("replays")).is_empty() {
+        if !crate::whereabouts::something_made(&folder.join("home")) {
             let _ = std::fs::remove_dir_all(&folder);
         }
     }
