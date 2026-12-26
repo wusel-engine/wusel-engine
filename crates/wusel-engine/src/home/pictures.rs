@@ -46,7 +46,7 @@ enum What {
     /// One of our emblems.
     Emblem(&'static str),
     /// What a game has painted of this campaign, or this emblem of ours.
-    Painting(String, &'static str, bool),
+    Painting(String, &'static str),
     /// All of the land that is open and no more, to point at.
     Land(Box<HostMap>, Repeat),
     /// The same for a map that is not open here.
@@ -128,9 +128,10 @@ fn make(asked: &Receiver<(Pic, What)>, send: &Sender<(Pic, Image)>) {
                 found.map(|p| framed(&p, matches!(thing, Thing::Good(_))))
             }
             What::Emblem(name) => emblem(name),
-            What::Painting(campaign, name, fine) => {
-                if paintings.as_ref().is_none_or(|p| p.fine != fine) {
-                    paintings = wusel_match::files::folder(GameId::S4).map(|f| Paintings::new(&f, fine));
+            What::Painting(campaign, name) => {
+                // (the HD patch has its pages arranged in another way: parts of them show their edges)
+                if paintings.is_none() {
+                    paintings = wusel_match::files::folder(GameId::S4).map(|f| Paintings::new(&f, false));
                 }
                 let made = paintings.as_mut().and_then(|p| p.get(&campaign).inspect_err(|e| log::info!("no painting of {campaign}: {e}")).ok());
                 made.or_else(|| emblem(name))
@@ -218,7 +219,7 @@ impl Pictures {
             Picture::Map(path) => Some(What::Preview(path.clone(), MAP)),
             Picture::MapLarge(path) => Some(What::Preview(path.clone(), MAP_LARGE)),
             Picture::Emblem(name) => Some(What::Emblem(name)),
-            Picture::Painting(campaign, name) => Some(What::Painting(campaign.clone(), name, super::look::fine())),
+            Picture::Painting(campaign, name) => Some(What::Painting(campaign.clone(), name)),
             Picture::Campaign(c) => mission(c, None).map(|p| What::Preview(p.to_owned(), MAP)),
             Picture::Mission(c, m) => mission(c, Some(m)).map(|p| What::Preview(p.to_owned(), MAP)),
             Picture::Briefing(c, m) => mission(c, Some(m)).map(|p| What::Briefing(p.to_owned(), c.clone(), m.clone())),
