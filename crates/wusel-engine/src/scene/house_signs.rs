@@ -66,9 +66,10 @@ impl Scene {
             return;
         };
         let g = self.session.game();
+        let camera = self.over_land(w, h);
         let place = |p: Pos| {
             let at = landscape::point_pos(p.x as u32, p.y as u32, g.world.height[g.world.idx(p)]);
-            to_screen(&self.camera, w, h, [at[0], at[1] - ABOVE])
+            to_screen(&camera, w, h, [at[0], at[1] - ABOVE])
         };
         let in_view = |p: Pos| {
             let [x, y] = place(p);

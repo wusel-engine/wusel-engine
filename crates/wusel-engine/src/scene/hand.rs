@@ -216,9 +216,10 @@ impl Scene {
             }
         }
         let g = self.session.game();
+        let camera = self.over_land(w, h);
         let foot = |p: Pos| {
             let at = landscape::point_pos(p.x as u32, p.y as u32, g.world.height[g.world.idx(p)]);
-            to_screen(&self.camera, w, h, at)
+            to_screen(&camera, w, h, at)
         };
         let house = g
             .entities

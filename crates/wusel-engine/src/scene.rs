@@ -765,14 +765,11 @@ fn to_screen(cam: &Camera, w: u32, h: u32, p: [f32; 2]) -> [f32; 2] {
 /// striped log) seemed to wobble and stutter. An HD picture goes with the
 /// original's `offset` too: with its own, the two would be rounded apart, and
 /// houses would move by a pixel when the HD graphics are switched.
-pub(crate) fn snap_to_pixels(cam: &Camera, w: u32, h: u32, at: [f32; 2], offset: [f32; 2]) -> [f32; 2] {
-    let o = [at[0] + offset[0], at[1] + offset[1]];
-    let s = to_screen(cam, w, h, o);
-    let back = |v: f32, c: f32, half: f32| c + (v.round() - half) / cam.zoom;
-    [
-        back(s[0], cam.center[0], w as f32 / 2.0) - offset[0],
-        back(s[1], cam.center[1], h as f32 / 2.0) - offset[1],
-    ]
+///
+/// The view has to be on whole pixels too ([`Camera::on_pixels`]): the land below glides with it.
+pub(crate) fn snap_to_pixels(cam: &Camera, at: [f32; 2], offset: [f32; 2]) -> [f32; 2] {
+    let [x, y] = cam.whole([at[0] + offset[0], at[1] + offset[1]]);
+    [x - offset[0], y - offset[1]]
 }
 
 /// A pass that draws into the whole of `target`.
@@ -942,7 +939,7 @@ impl wusel_gpu::Other for World4<'_> {
     fn land(&self, pass: &mut wgpu::RenderPass) {
         let s = self.scene;
         let (w, h) = s.view;
-        s.land_pipe.draw(&self.gpu.queue, pass, &s.land, s.camera.matrix(w, h), s.land_rect(w, h));
+        s.land_pipe.draw(&self.gpu.queue, pass, &s.land, s.on_screen(w, h).0.matrix(w, h), s.land_rect(w, h));
         if let Some(guests) = &s.guests {
             guests.flat(pass);
         }
@@ -1293,12 +1290,15 @@ impl Scene {
     }
 
     /// The camera and the size of a view with so many pixels of the interface, in those of the
-    /// screen: the land is drawn for them.
+    /// screen: the land is drawn for them, all of it on whole ones.
     pub(crate) fn on_screen(&self, w: u32, h: u32) -> (Camera, (u32, u32)) {
-        if self.enlarged == 1.0 {
-            return (self.camera, (w, h));
-        }
-        (Camera { zoom: self.zoom(), ..self.camera }, self.screen)
+        let screen = if self.enlarged == 1.0 { (w, h) } else { self.screen };
+        (Camera { zoom: self.zoom(), ..self.camera }.on_pixels(screen), screen)
+    }
+
+    /// The same in pixels of the interface: for what it draws beside something on the land.
+    fn over_land(&self, w: u32, h: u32) -> Camera {
+        Camera { center: self.on_screen(w, h).0.center, ..self.camera }
     }
 
     /// Window size of the last frame.
@@ -2808,14 +2808,14 @@ impl Scene {
             } else {
                 15.0
             };
-            return Some(to_screen(&self.camera, w, h, [p[0], p[1] - lift]));
+            return Some(to_screen(&self.over_land(w, h), w, h, [p[0], p[1] - lift]));
         }
         let p = landscape::point_pos(
             e.pos.x as u32,
             e.pos.y as u32,
             world.height[world.idx(e.pos)],
         );
-        Some(to_screen(&self.camera, w, h, [p[0], p[1] - 15.0]))
+        Some(to_screen(&self.over_land(w, h), w, h, [p[0], p[1] - 15.0]))
     }
 
     /// Find-settler page search: type `t` (0 = none chosen), mode 0 next
@@ -3237,7 +3237,7 @@ impl Scene {
         self.batch.clear();
         self.rows.clear();
         for d in sweep.iter().filter_map(|s| draws.get(s.1 as usize)) {
-            let at = snap_to_pixels(&camera, screen.0, screen.1, d.at, d.sprite.offset);
+            let at = snap_to_pixels(&camera, d.at, d.sprite.offset);
             if d.fraction >= 1.0 {
                 self.batch.push(&d.sprite, at, d.tint);
             } else {
@@ -3273,9 +3273,10 @@ impl Scene {
         let own = g.mil.towers.keys().filter_map(|id| g.entities.get(*id)).filter(|e| e.alive).map(|e| (e.pos, e.owner));
         let guests = self.session.running().mixed().map(|m| m.towers()).unwrap_or_default();
         let seen = |p: Pos| g.world.inside(p) && self.mil.fog.as_ref().map_or(0, |f| f.value(p)) < 3;
+        let camera = self.over_land(w, h);
         let place = |(p, owner): (Pos, u8)| {
             let at = landscape::point_pos(p.x as u32, p.y as u32, g.world.height[g.world.idx(p)]);
-            (to_screen(&self.camera, w, h, [at[0], at[1] + 12.0]), owner)
+            (to_screen(&camera, w, h, [at[0], at[1] + 12.0]), owner)
         };
         let inside = |([x, y], _): &([f32; 2], u8)| (0.0..w as f32).contains(x) && (0.0..h as f32).contains(y);
         let all: Vec<_> = own.chain(guests).filter(|t| t.1 > 0 && seen(t.0)).map(place).filter(inside).collect();
@@ -3473,11 +3474,11 @@ mod walk_tests {
     /// A sprite's origin lands on a whole window pixel at any zoom.
     #[test]
     fn sprites_snap_to_window_pixels() {
-        let cam = crate::camera::Camera { center: [1000.3, 777.7], zoom: 1.15f32.powi(3) };
+        let cam = crate::camera::Camera { center: [1000.3, 777.7], zoom: 1.15f32.powi(3) }.on_pixels((1281, 720));
         for k in 0..40 {
             let at = [1003.0 + k as f32 * 0.37, 790.0 - k as f32 * 0.23];
             let off = [-17.0, -41.0];
-            let s = super::snap_to_pixels(&cam, 1281, 720, at, off);
+            let s = super::snap_to_pixels(&cam, at, off);
             let o = super::to_screen(&cam, 1281, 720, [s[0] + off[0], s[1] + off[1]]);
             assert!((o[0] - o[0].round()).abs() < 1e-2 && (o[1] - o[1].round()).abs() < 1e-2, "{o:?}");
             assert!((s[0] - at[0]).abs() * cam.zoom <= 0.51 && (s[1] - at[1]).abs() * cam.zoom <= 0.51);
