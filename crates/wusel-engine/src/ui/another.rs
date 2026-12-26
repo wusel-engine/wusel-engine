@@ -21,6 +21,7 @@ impl Ui {
         keep!(worn, text, screen, touch, pointer, view_center, zoom_wish, minimap_mask, above_window, window);
         keep!(ext_tips, label, audio, audio_cur, audio_saved, saves, map_title, commands, ai_names);
         keep!(script, glance, news, history, player, players, grey_pics, small_pics, white);
+        keep!(pulse, pulse_hidden, enlarge);
         // (whoever compares two players has the same page before them)
         let (bar, page) = (self.bar, self.pages.get(&self.bar).copied());
         let tab = tables::MAIN_TABS.iter().find(|t| t.1 == bar);
@@ -39,6 +40,7 @@ impl Ui {
         self.close_context();
         self.leave_modes();
         self.selected_building = None;
+        self.question = None;
         self.script.messages.clear();
         self.script.unread = None;
     }

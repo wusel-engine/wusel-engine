@@ -242,6 +242,15 @@ impl Upscale {
 
     /// Stretch the last drawn game picture over `frame`.
     pub fn present(&self, gpu: &Gpu, frame: &wgpu::TextureView) {
+        self.present_to(gpu, frame, None);
+    }
+
+    /// The same, so many pixels further up; `size`: of the frame. What is below it is black.
+    pub fn present_higher(&self, gpu: &Gpu, frame: &wgpu::TextureView, size: (u32, u32), up: f32) {
+        self.present_to(gpu, frame, Some([0.0, -up.round(), size.0 as f32, size.1 as f32]));
+    }
+
+    fn present_to(&self, gpu: &Gpu, frame: &wgpu::TextureView, area: Option<[f32; 4]>) {
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -257,6 +266,9 @@ impl Upscale {
                 })],
                 ..Default::default()
             });
+            if let Some([x, y, w, h]) = area {
+                pass.set_viewport(x, y, w, h, 0.0, 1.0);
+            }
             self.draw(&mut pass);
         }
         gpu.queue.submit([enc.finish()]);
@@ -301,6 +313,7 @@ mod tests {
             view_formats: &[],
         });
         up.present(&gpu, &screen.create_view(&Default::default()));
+        up.present_higher(&gpu, &screen.create_view(&Default::default()), (640, 360), 170.4);
         let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
     }
 

@@ -50,6 +50,17 @@ use crate::folk::Folk;
 impl Build<'_> {
     // ---- the start page ----
 
+    /// The button with somebody's own name, if that is too long for it: no more of it than fits.
+    fn own_name(&self, i: &Item, w: f32) -> Option<Node> {
+        let fits = |name: &str| self.skin.wide(name) * 27.5 <= w - 112.0;
+        if i.id != id("people") || fits(&i.name) {
+            return None;
+        }
+        let mut name: String = i.name.trim_end_matches('…').into();
+        while name.pop().is_some() && !fits(&format!("{name}…")) {}
+        Some(button(&Item { name: format!("{name}…").into(), ..i.clone() }))
+    }
+
     /// Everything stands where it was put: `None` if there is no room for
     /// that, then it is a list of buttons.
     pub(super) fn start(&self) -> Option<Node> {
@@ -92,10 +103,11 @@ impl Build<'_> {
             Some(_) => (all.0 * 0.27).clamp(330.0, if large { 560.0 } else { 480.0 }),
         };
         let left = all.0 - if bench_w > 0.0 { bench_w + 24.0 } else { 0.0 };
-        // no name on more than two lines, and no word cut
+        // no name on more than two lines, and no word cut (but somebody's own name: that is no
+        // reason to hide another button)
         let fits = |cols: usize| {
             let x = ((left + gap) / cols as f32 - gap).min(WIDEST) - 112.0;
-            small.iter().all(|i| self.lines_of(&i.name, 27.5, x) <= 2 && i.name.split(' ').all(|w| self.skin.wide(w) * 27.5 <= x))
+            small.iter().filter(|i| i.id != id("people")).all(|i| self.lines_of(&i.name, 27.5, x) <= 2 && i.name.split(' ').all(|w| self.skin.wide(w) * 27.5 <= x))
         };
         let cols = (1..=8usize).rev().find(|c| fits(*c)).unwrap_or(1).min(small.len().max(1));
         let rows = small.len().div_ceil(cols);
@@ -148,7 +160,7 @@ impl Build<'_> {
             x += w + gap;
         }
         if !small.is_empty() {
-            let mut below: Vec<Node> = small.iter().take(shown).map(|i| button(i).least(0.0, high)).collect();
+            let mut below: Vec<Node> = small.iter().take(shown).map(|i| self.own_name(i, col_w).unwrap_or_else(|| button(i)).least(0.0, high)).collect();
             if shown < small.len() {
                 let part = page.parts.iter().filter(|p| matches!(&p.body, Body::Items(l) if l.items.iter().any(|i| i.id == small[shown].id)));
                 below.extend(opens_all(&part.collect::<Vec<_>>()).map(|n| n.width(Len::Fill(1.0)).least(0.0, high)));

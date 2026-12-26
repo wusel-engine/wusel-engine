@@ -54,7 +54,9 @@ pub mod building {
     pub const WOODCUTTERHUT: u16 = 1;
     pub const SAWMILL: u16 = 3;
     pub const STONECUTTERHUT: u16 = 4;
+    pub const WATERWORKHUT: u16 = 5;
     pub const FISHERHUT: u16 = 6;
+    pub const HUNTERHUT: u16 = 7;
     pub const MILL: u16 = 9;
     pub const BAKERY: u16 = 10;
     pub const ANIMALRANCH: u16 = 12;
@@ -104,6 +106,9 @@ pub mod building {
         }
     }
 }
+
+/// Beside the `TRIGGER_*` of the workers' lists: a ranch has one animal more.
+pub const HERD: i32 = 0;
 
 pub mod house {
     pub const BUILDINGSITE: i32 = 0;

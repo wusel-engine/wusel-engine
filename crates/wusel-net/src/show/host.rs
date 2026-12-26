@@ -130,7 +130,7 @@ impl Host {
             }
             Ask::Speed(speed) if speed == self.clock.speed => return true,
             Ask::Speed(speed) => {
-                self.clock.set_speed(speed);
+                self.clock.set_speed(speed.min(super::USUAL as u8 - 1));
                 Did::Speed
             }
             Ask::Go(tick) => {

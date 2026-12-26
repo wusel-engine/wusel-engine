@@ -374,6 +374,8 @@ fn barracks_produce_soldiers() {
         }
     }
     let before = units_of(&g, player).len();
+    let door = g.building_info(g.players[0].tribe, bt::BARRACKS).unwrap().door;
+    let door = at.offset(door.0, door.1);
     // 2 L1 swordsmen, 1 L2 bowman (needs a gold bar), 1 squad leader
     for (slot, n) in [(0u8, 2i16), (4, 1), (9, 1)] {
         g.step(&[(
@@ -385,23 +387,36 @@ fn barracks_produce_soldiers() {
             },
         )]);
     }
+    // where they become soldiers: at the door, or close to it when somebody stands there
+    let (mut coming, mut armed) = (Vec::new(), Vec::new());
     let t = run_until(&mut g, 3000, |g| {
+        let now: Vec<Id> = units_of(g, player).into_iter().filter(|&u| g.unit(u).is_some_and(|x| x.recruit.is_some())).collect();
+        armed.extend(coming.iter().filter(|u| !now.contains(u)).filter_map(|&u| g.entities.get(u)).map(|e| e.pos.dist(door)));
+        coming = now;
         g.mil.players[0].soldiers_produced >= 4
             && units_of(g, player)
                 .iter()
                 .all(|&u| g.unit(u).is_some_and(|x| x.recruit.is_none()))
     });
-    let types: Vec<u16> = units_of(&g, player)
+    let all = units_of(&g, player);
+    let types: Vec<u16> = all
         .iter()
         .filter_map(|&u| g.entities.settler(u).map(|s| s.stype))
         .collect();
-    eprintln!("recruited after {t:?}: {types:?}");
+    eprintln!("recruited after {t:?}: {types:?}, {armed:?} cells from the door");
     assert!(t.is_some());
+    assert_eq!((armed.len(), armed.first()), (4, Some(&0)));
+    assert!(armed.iter().all(|d| *d <= 3) && armed.iter().filter(|d| **d == 0).count() >= 2, "{armed:?}");
     assert_eq!(units_of(&g, player).len(), before + 4);
     assert_eq!(types.iter().filter(|&&s| s == 29).count() >= 2, true);
     assert!(types.contains(&33));
     assert!(types.contains(&44));
     assert_eq!(g.mil.players[0].recruit, [0; 10]);
+    // they gather at the flag, not around the middle of the house
+    let flag = g.building_info(g.players[0].tribe, bt::BARRACKS).unwrap().flag;
+    let flag = at.offset(flag.0, flag.1);
+    let going: Vec<i32> = all.iter().filter_map(|&u| g.unit(u)?.dest).map(|d| d.dist(flag)).collect();
+    assert!(!going.is_empty() && going.iter().all(|d| *d <= 4), "{going:?} cells from the flag");
     // goods were consumed: 2 swords + 1 bow + 1 sword for the leader, 1 + 3 gold
     let left = |g: &Game, good: u8| -> u8 {
         g.entities
@@ -538,7 +553,14 @@ fn group_move_spreads_on_every_other_cell() {
         .iter()
         .filter(|p| slots.iter().any(|s| s.dist(**p) <= 1))
         .count();
-    assert!(arrived >= 6, "units at their slots: {at:?} vs {slots:?}");
+    // Whoever is there steps aside for those who come after him and does not go back. In the
+    // original (13 groups of 5 to 9 soldiers) one or two of them end further off, and nobody
+    // stands next to another.
+    assert!(arrived >= 5, "units at their slots: {at:?} vs {slots:?}");
+    for (i, a) in at.iter().enumerate() {
+        assert!(at[..i].iter().all(|b| a.dist(*b) >= 2), "somebody stands next to another: {at:?}");
+        assert!(slots.iter().any(|s| s.dist(*a) <= 4), "{a:?} is far from {slots:?}");
+    }
 }
 
 /// Where somebody is drawn at the end of a tick, in fields.

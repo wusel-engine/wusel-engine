@@ -55,6 +55,7 @@ pub mod overlay;
 pub mod pages;
 pub mod seat;
 pub mod table;
+pub mod told;
 pub mod window;
 
 pub use ask::{Mode, Who};

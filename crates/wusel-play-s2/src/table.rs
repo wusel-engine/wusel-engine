@@ -26,14 +26,18 @@ use anyhow::Context as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use wusel_drawings::pointers::Sign;
 use wusel_formats_s2::Image;
 use wusel_formats_s2::content::sound;
 use wusel_formats_s2::lbm::Lbm;
 use wusel_gpu::{Camera, Gpu};
 use wusel_input::device::{KEYBOARD, MOUSE};
 use wusel_input::devices::Devices;
+use wusel_input::entry::Field;
 use wusel_input::feel::{self, Rect};
+use wusel_input::hints::Hints;
 use wusel_input::input::{self, Input};
+use wusel_input::lookup::Asked;
 use wusel_input::mapper::Phase;
 use wusel_input::seat::{KeyboardMouse, SeatEvent};
 use wusel_looks::s1::S1Look;
@@ -54,6 +58,7 @@ use wusel_ui_s2::look::FirstTexts;
 use wusel_ui_s2::game::{self as ui, Action, Click, Game, Point, Road, Setting};
 use wusel_ui_s2::gpu::Renderer;
 use wusel_ui_s2::paint::Painter;
+use wusel_ui_s2::told;
 use wusel_view_s2::look::{Look, MarkInfo, Site};
 use wusel_view_s2::s2look::S2Look;
 use wusel_view_s2::scene::{Land, Mark, Player, RoadKind};
@@ -109,6 +114,7 @@ pub struct Table {
     area: Option<[u32; 4]>,
     /// [`Table::set_before`].
     before: Vec<&'static [wusel_input::action::Context]>,
+    entry: Option<Field>,
     /// Of the running game frame.
     part: f32,
     /// The game frame of the last picture.
@@ -272,6 +278,7 @@ impl Table {
             observed: Vec::new(),
             area: None,
             before: Vec::new(),
+            entry: None,
             part: 0.0,
             seen: state.now(),
             muted: false,
@@ -324,7 +331,7 @@ impl Table {
             place.ui.border = new.border;
             if old.free_zoom && !new.free_zoom {
                 let land = &self.shared.viewers[place.viewer].eyes.scene.land;
-                place.eye.settle_zoom(land, place.ui.scale());
+                place.eye.settle_zoom(land, place.near);
             }
         }
         if let Some(look) = &self.own_look {
@@ -520,6 +527,11 @@ impl Table {
         self.shared.mode = mode;
     }
 
+    /// The speed stands at the small map, not in the sign.
+    pub fn tells_speed(&self) -> bool {
+        !self.shared.client.numbers.is_empty()
+    }
+
     /// Saved games, volumes, pieces of music, the text of a map.
     pub fn client(&mut self) -> &mut ClientInfo {
         &mut self.shared.client
@@ -603,10 +615,14 @@ impl Table {
         self.input.devices.device_event(id, event);
     }
 
-    /// Text goes to a seat: the client's own keys have to wait, and a phone
-    /// shows its keyboard.
+    /// Text goes to a seat: the client's own keys have to wait.
     pub fn is_typing(&self) -> bool {
         self.places.iter().any(|p| p.contexts(&self.shared).contains(&input_context::TEXT))
+    }
+
+    /// Whether the system has a keyboard on the screen, for tests.
+    pub fn uses_system_keyboard(&mut self, on: bool) {
+        self.places.iter_mut().for_each(|p| p.system_keyboard = on);
     }
 
     // --- A match that nobody plays here ---
@@ -632,7 +648,7 @@ impl Table {
         let alone = self.shared.among.is_none();
         let Some(place) = self.places.get_mut(seat) else { return };
         place.eye.center = if alone { place.land(&self.shared).keep(camera.center) } else { camera.center };
-        place.eye.zoom = camera.zoom / place.ui.scale() as f32;
+        place.eye.zoom = camera.zoom / place.near as f32;
     }
 
     /// From now on the first seat's view is all there is, without an interface,
@@ -649,7 +665,7 @@ impl Table {
         let alone = self.shared.among.is_none();
         for (place, &(center, zoom)) in self.places.iter_mut().zip(eyes) {
             place.eye.center = if alone { place.land(&self.shared).keep(center) } else { center };
-            place.eye.zoom = zoom / place.ui.scale() as f32;
+            place.eye.zoom = zoom / place.near as f32;
         }
     }
 
@@ -668,7 +684,7 @@ impl Table {
     pub fn views(&self) -> Vec<WorldView> {
         let one = |p: &Place| WorldView {
             area: [p.area.x, p.area.y, p.area.w, p.area.h],
-            camera: p.eye.camera(p.ui.scale()),
+            camera: p.camera(),
             player: self.shared.viewers[p.viewer].player,
         };
         let window = |&(i, window, area): &Observed| {
@@ -769,7 +785,13 @@ impl Table {
         if self.muted {
             out.retain(|o| !matches!(o, Out::Sound(_)));
         }
+        self.entry = self.places.iter().find_map(|p| p.entry(around!(self, state)));
         out
+    }
+
+    /// The field that the keyboard of the system is for, as of the last frame.
+    pub fn entry(&self) -> Option<Field> {
+        self.entry.clone()
     }
 
     /// Something of the client goes before what the devices of each seat do here, such as the bar
@@ -832,8 +854,9 @@ impl Table {
         let touch = self.input.is_touch(i);
         let a = around!(self, state);
         let place = &mut self.places[i];
-        place.touch = touch;
-        place.ui.touch = place.touch;
+        (place.touch, place.ui.touch) = (touch, touch);
+        // (whoever has a controller in the hand needs letters it can press)
+        place.ui.system_keyboard = place.system_keyboard && (touch || !matches!(place.hints, Hints::Pad(_)));
         match out {
             input::Out::Act(act) if self.closing.is_some() => {
                 if act.phase == Phase::Down {
@@ -849,6 +872,7 @@ impl Table {
                 }
             }
             input::Out::Text(text) => place.typed(a, &text),
+            input::Out::Entry(what) => place.entered(a, what),
             input::Out::Hints(hints) => place.hints = hints,
             input::Out::Heard(_) => {}
             input::Out::Seat(event) => {
@@ -897,6 +921,30 @@ impl Table {
         self.places[i].update_worlds(&self.shared);
     }
 
+    /// What the screen of a seat shows, in words.
+    fn asked(&self, state: &State, i: usize) -> Asked {
+        let place = &self.places[i];
+        let game = self.shared.answers(state, place.viewpoint(&self.shared));
+        let area = [place.area.x, place.area.y, place.area.w, place.area.h];
+        let (open, seen) = told::told(&place.ui, &game);
+        let mut asked = Asked { player: place.seat.player.map(|p| p + 1), area, open, ..Asked::default() };
+        for t in seen {
+            asked.see([t.at.x, t.at.y, t.at.w, t.at.h].map(|v| v as f32), place.ui.scale() as f32, &t.name, &t.note);
+        }
+        asked.house = place.open_house().and_then(|at| game.house(at)).map(|h| format!("{:?}", h.kind));
+        asked.goal = game.mission().map(|m| (String::new(), m.whole())).into_iter().collect();
+        asked.log = told::letters(&place.ui, &game).into_iter().map(|(time, text)| (Some(time), text)).collect();
+        asked
+    }
+
+    /// Where the window in front of theirs lies, in pixels of the whole window.
+    fn front(&self, state: &State, i: usize) -> [f32; 4] {
+        let place = &self.places[i];
+        let at = told::front(&place.ui, &self.shared.answers(state, place.viewpoint(&self.shared)));
+        let k = place.ui.scale() as f32;
+        [place.area.x as f32 + at.x as f32 * k, place.area.y as f32 + at.y as f32 * k, at.w as f32 * k, at.h as f32 * k]
+    }
+
     fn act(&mut self, state: &State, i: usize, action: Action) {
         if action.is_command() {
             return self.order(state, i, action);
@@ -917,13 +965,22 @@ impl Table {
             Action::ToggleAid => place.aid = Some(!place.shows_places(&self.shared)),
             Action::ToggleNames => place.names = !place.names,
             Action::ToggleProductivity => place.productivity = !place.productivity,
-            Action::ToggleZoom => place.eye.toggle_zoom(land, scale),
+            Action::ToggleZoom => place.eye.toggle_zoom(land, place.near),
             Action::SwitchLook => self.out.push(Out::SwitchLook),
             Action::Settings => self.out.push(Out::Settings),
+            Action::Report => {
+                let area = [place.area.x, place.area.y, place.area.w, place.area.h];
+                self.out.push(Out::Report { player: place.seat.player, area });
+            }
             Action::Chains(house) => {
                 let (player, area) = (place.seat.player.unwrap_or(0), place.area);
                 let area = [area.x, area.y, area.w, area.h];
-                self.out.push(Out::Chains { player, house: house.map(|b| format!("{b:?}")), area });
+                let beside = self.front(state, i);
+                self.out.push(Out::Chains { player, house: house.map(|b| format!("{b:?}")), area, beside });
+            }
+            Action::Help => {
+                let asked = self.asked(state, i);
+                self.out.push(Out::Help(asked.into()));
             }
             Action::TogglePause => self.out.push(Out::Pause(!self.shared.mode.paused)),
             Action::ToggleSpeed => {
@@ -1069,7 +1126,7 @@ impl Table {
             let mut windows = Vec::new();
             for place in self.places.iter().filter(|p| p.viewer == n) {
                 let scale = place.ui.scale();
-                windows.push(view::window(land, &place.eye.camera(scale), place.area.size()));
+                windows.push(view::window(land, &place.camera(), place.area.size()));
                 // At most a quarter of the view.
                 let size = (place.area.w / 2, place.area.h / 2);
                 windows.extend(place.worlds.values().map(|w| view::window(land, &w.eye.camera(scale), size)));
@@ -1183,7 +1240,7 @@ impl Table {
         for place in &self.places {
             let eyes = &self.shared.viewers[place.viewer].eyes;
             let land = &eyes.scene.land;
-            let camera = place.eye.camera(place.ui.scale());
+            let camera = place.camera();
             let window = view::window(land, &camera, place.area.size());
             let whole = self.size.0 as f32;
             for p in eyes::nodes(land, &window) {
@@ -1263,7 +1320,7 @@ impl Table {
         let (mut water, mut all) = (0, 0);
         for place in &self.places {
             let land = place.land(&self.shared);
-            let camera = place.eye.camera(place.ui.scale());
+            let camera = place.camera();
             let window = view::window(land, &camera, place.area.size());
             for p in eyes::nodes(land, &window) {
                 all += 1;
@@ -1369,14 +1426,14 @@ impl Table {
             }
         }
         let parts = self.places.iter().map(|p| [p.area.x, p.area.y, p.area.w, p.area.h]);
-        let zoom = self.places.iter().map(|p| p.eye.zoom * p.ui.scale() as f32).fold(1.0, f32::max);
+        let zoom = self.places.iter().map(|p| p.eye.zoom * p.near as f32).fold(1.0, f32::max);
         self.sharpen.put(gpu, target, first, parts, zoom);
     }
 
     /// Prepares the world of a seat's view.
     fn world(&mut self, gpu: &Gpu, state: &State, now: Now, i: usize) {
         let place = &self.places[i];
-        let camera = place.eye.camera(place.ui.scale());
+        let camera = place.camera();
         let window = view::window(place.land(&self.shared), &camera, place.area.size());
         let marks = self.marks(state, i, &window);
         let place = &self.places[i];
@@ -1530,10 +1587,12 @@ impl Table {
     fn interface(&mut self, gpu: &Gpu, state: &State, i: usize) {
         let a = around!(self, state);
         let place = &mut self.places[i];
-        place.ui.show_pointer = !place.touch && !place.waiting;
+        let drags = place.drags_map().is_some();
+        place.ui.show_pointer = !place.touch && !place.waiting && !(drags && a.shared.options.hide_dragging);
+        place.ui.scrolls = drags;
         let place = &self.places[i];
         let mut below = Painter::new(&a.shared.look);
-        let camera = place.eye.camera(place.ui.scale());
+        let camera = place.camera();
         let window = view::window(place.land(a.shared), &camera, place.area.size());
         overlay::numbers(place, a, &window, &mut below);
         overlay::buildings(place, a, &window, &mut below);
@@ -1557,6 +1616,18 @@ impl Table {
     /// The table paints the pointers itself; the system's own is hidden.
     pub fn hides_pointer(&self) -> bool {
         true
+    }
+
+    /// Where the pointers of the people are in the window and what they say, for somebody who paints them
+    /// (`pointer_size` of the interface is 0 then).
+    pub fn pointers(&self) -> Vec<(Sign, (f32, f32))> {
+        self.places.iter().filter(|p| p.ui.has_pointer()).map(|p| (p.sign(), p.drags_map().unwrap_or(p.pointer))).collect()
+    }
+
+    /// Where the hand with the window's mouse began to drag the map, if it does: the pointer
+    /// has to stay there.
+    pub fn holds_pointer(&self) -> Option<(f32, f32)> {
+        self.places.iter().enumerate().find_map(|(i, p)| p.drags_map().filter(|_| self.input.has_mouse(i)))
     }
 
     /// Pictures and bytes on the graphics card, for all views.
@@ -1598,14 +1669,13 @@ impl Table {
     /// Moves a view by pixels of the screen.
     pub fn scroll(&mut self, seat: usize, by: [f32; 2]) {
         let place = &mut self.places[seat];
-        let scale = place.ui.scale();
-        place.eye.scroll(&self.shared.viewers[place.viewer].eyes.scene.land, scale, by);
+        place.eye.scroll(&self.shared.viewers[place.viewer].eyes.scene.land, place.near, by);
     }
 
     /// Where a node is in the window.
     pub fn screen(&self, seat: usize, node: Pt) -> (f32, f32) {
         let place = &self.places[seat];
-        let camera = place.eye.camera(place.ui.scale());
+        let camera = place.camera();
         let [x, y] = screen(place.land(&self.shared), &camera, place.area.size(), node);
         (place.area.x as f32 + x, place.area.y as f32 + y)
     }

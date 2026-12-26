@@ -17,6 +17,8 @@ pub struct There {
     pub view: Option<bool>,
     /// Somebody could see a signal.
     pub signals: bool,
+    /// The "?" of the interface is to be as large as a finger.
+    pub question: bool,
 }
 
 /// The buttons of a view, and the fingers on them.
@@ -32,6 +34,7 @@ pub struct Fingers {
     held: Option<(u64, [f32; 2], Vec<Touch>)>,
     /// As they were shown last.
     buttons: Vec<Button>,
+    question: Option<Area>,
 }
 
 /// What a finger did, in [`Fingers::finger`].
@@ -108,8 +111,18 @@ impl Fingers {
             };
             Button { key, symbol, at, held: self.pressed.is_some_and(|p| p.1 == key && p.2), lit, name: name(key, chooses) }
         };
+        self.question = there.question.then(|| {
+            // (below the signals, also while there are none)
+            let [x, y, w, h] = places(land.map(|v| v.round() as i32), side, row.len(), 1).1[0];
+            [x, y + h + (side / 10).max(2), w, h]
+        });
         self.buttons = row.iter().zip(at.0).chain(group.iter().zip(at.1)).map(one).collect();
         &self.buttons
+    }
+
+    /// Where the "?" goes, a button of the interface itself; none: where it is for a mouse.
+    pub fn question(&self) -> Option<Area> {
+        self.question
     }
 
     /// What the next tap on the land is to say.
@@ -248,7 +261,7 @@ mod tests {
     /// It is pressed when the finger goes up, if it is still there.
     #[test]
     fn whoever_slides_off_presses_nothing() {
-        let there = There { minute: true, view: Some(false), signals: false };
+        let there = There { minute: true, view: Some(false), ..There::default() };
         let mut f = Fingers::default();
         let all = lay(&mut f, there);
         assert_eq!(all.iter().map(|b| b.key).collect::<Vec<_>>(), [Key::Minute, Key::Zoom, Key::Drag]);
@@ -264,10 +277,21 @@ mod tests {
         assert_eq!(f.press(&touch(7, Started, away)), None);
     }
 
+    /// It is as large as the others, below them, and in none's way.
+    #[test]
+    fn a_question_mark_for_fingers() {
+        let mut f = Fingers { open: true, ..Fingers::default() };
+        assert!(lay(&mut f, There { signals: true, ..There::default() }).len() == 4 && f.question().is_none());
+        let all = lay(&mut f, There { minute: true, view: Some(false), signals: true, question: true });
+        let [x, y, w, h] = f.question().unwrap();
+        assert!(all.iter().all(|b| [b.at[2], b.at[3]] == [w, h] && b.at[1] + b.at[3] < y));
+        assert!((x + w) as f32 <= LAND[0] + LAND[2] && (y + h) as f32 <= LAND[1] + LAND[3]);
+    }
+
     /// Every button has a name of its own.
     #[test]
     fn names() {
-        let there = |select| There { minute: true, view: Some(select), signals: true };
+        let there = |select| There { minute: true, view: Some(select), signals: true, question: true };
         let mut f = Fingers { open: true, ..Fingers::default() };
         let mut all: Vec<String> = [false, true].into_iter().flat_map(|s| lay(&mut f, there(s))).map(|b| b.name).collect();
         assert!(all.iter().all(|n| !n.is_empty() && !n.contains("touch-") && !n.contains("action-")), "{all:?}");

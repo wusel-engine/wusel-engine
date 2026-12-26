@@ -1722,6 +1722,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
+name = "kit-cup"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4933,7 +4941,6 @@ version = "0.5.0"
 dependencies = [
  "log",
  "png",
- "roxmltree",
  "wgpu",
  "wusel-drawings",
  "wusel-formats",
@@ -5167,6 +5174,7 @@ dependencies = [
  "serde_json",
  "wgpu",
  "winit",
+ "wusel-drawings",
  "wusel-formats-s1",
  "wusel-formats-s2",
  "wusel-formats-s3",
@@ -5190,6 +5198,7 @@ dependencies = [
  "serde_json",
  "wgpu",
  "winit",
+ "wusel-drawings",
  "wusel-formats-s3",
  "wusel-gpu",
  "wusel-input",
@@ -5210,6 +5219,7 @@ dependencies = [
  "log",
  "wgpu",
  "winit",
+ "wusel-drawings",
  "wusel-formats-s2",
  "wusel-formats-wl",
  "wusel-gpu",

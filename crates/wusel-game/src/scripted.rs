@@ -188,8 +188,14 @@ impl Game {
 
     /// A building works or stands still, as its owner could order.
     pub(crate) fn set_working(&mut self, id: Id, on: bool) {
-        if let Some(b) = self.entities.building_mut(id) {
-            b.working = on;
+        let before = self.entities.building_mut(id).map(|b| std::mem::replace(&mut b.working, on));
+        if before == Some(!on) {
+            // nobody brings something to a house that stops; what lies there is there for the
+            // others until it goes on
+            let input = |p: &Id| self.entities.pile(*p).is_some_and(|p| matches!(p.role, PileRole::Deliver | PileRole::Trade));
+            let own = self.entities.building(id).map_or(&[][..], |b| &b.piles[..]);
+            let own: Vec<Id> = own.iter().copied().filter(input).collect();
+            self.carriers_let_go(&own, false);
         }
         if !on {
             // a stopped building's requests are removed

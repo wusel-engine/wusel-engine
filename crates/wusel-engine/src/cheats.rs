@@ -40,7 +40,8 @@ impl Scene {
     /// that could give anything to anybody.
     pub fn counts(&self) -> bool {
         let m = self.session.running();
-        !self.session.is_replay() && !self.session.is_again() && self.looked.is_none() && !m.cheats().used() && m.scripts().is_none()
+        let counts = !self.session.is_replay() && !self.session.is_back() && !self.session.is_again();
+        counts && self.looked.is_none() && !m.cheats().used() && m.scripts().is_none()
     }
 
     /// The keys that the original has while its cheats are on. True: it was one.

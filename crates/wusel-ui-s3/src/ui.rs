@@ -7,7 +7,7 @@ use crate::{
     game::{Action, Asked, Click, Dots, Game, Go, Good, Hearers, Inside, Land, MapShow, Pick, Point, Selection, Setting, Spot, Topic},
     geom::{Rect, rect},
     input::{Button, Event, Key, Mods, Way, tab_for_letter},
-    item::{self, Act, Item, Kind, Touch, button},
+    item::{self, Act, Item, Kind, Touch, button, words},
     layout::{self, Placed, SMALL},
     look::{Font, Look, Pic, Size, panel},
     options::Options,
@@ -37,6 +37,10 @@ const TEXT_LENGTH: usize = 80;
 /// The strip at the bottom of small views.
 const STRIP: i32 = 40;
 const STRIP_BUTTON: i32 = 42;
+/// Cloth around the large map.
+const MAP_RIM: i32 = 5;
+/// Fingers that go so many steps of the zoom apart on a map change its size.
+const PINCH: f32 = 3.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Seat {
@@ -63,7 +67,7 @@ enum Held {
     Item(Rect),
     /// One of the numbers of the bar over the land.
     Number(usize),
-    Map,
+    Map(Rect),
     /// Selecting: where it began.
     Select { from: (i32, i32), moved: bool },
     /// Ordering, or scrolling.
@@ -79,9 +83,16 @@ pub struct Ui {
     pub show_pointer: bool,
     /// A finger is used here.
     pub touch: bool,
+    /// The system has a keyboard on the screen, and whoever plays here can use it: no letters of ours.
+    pub system_keyboard: bool,
     /// Buttons for fingers over the land, with their places in the interface's own pixels.
     pub fingers: Vec<wusel_players::fingers::Button>,
+    /// Where the "?" is for them, over the land, too; none: at the panel, as large as its buttons.
+    pub question: Option<Rect>,
+    /// How large the panel is to be, in percent of what fits; to be told before [`Self::resize`].
+    pub percent: u32,
     scale: u32,
+    usual: u32,
     size: (i32, i32),
     small: bool,
     /// The panel's size, and how much higher than the original's it is.
@@ -92,6 +103,9 @@ pub struct Ui {
     view: (u32, u32, Seat, Option<u32>),
 
     show: MapShow,
+    /// The large map is open.
+    large: bool,
+    pinched: f32,
     page: Option<Page>,
     /// Pages to return to.
     before: Vec<Page>,
@@ -102,6 +116,9 @@ pub struct Ui {
     state: State,
     /// Something is being written in the line at the bottom.
     typing: bool,
+    /// How often that has begun, and whether what was written then waits for the next time.
+    turns: u32,
+    kept: bool,
     /// After the match: watching on.
     watching: bool,
     /// The list of what the bar can count is open.
@@ -134,6 +151,8 @@ pub struct Shown {
     pub page: Option<Page>,
     /// The page's window in a small view, or the table at the end.
     pub window: Option<Rect>,
+    /// The large map over the land.
+    pub large: Option<Rect>,
     /// Everything that can be seen or pressed, first what is below.
     pub items: Vec<Item>,
     /// So many of them, the first ones, are the strip of a small view.
@@ -152,15 +171,21 @@ impl Ui {
             options,
             show_pointer: true,
             touch: false,
+            system_keyboard: false,
             fingers: Vec::new(),
+            question: None,
             scale: 1,
+            usual: 1,
             size: (0, 0),
             small: false,
             panel: Size::Small,
             extra: 0,
             preferred: None,
+            percent: 100,
             view: (width, height, seat, None),
             show: MapShow::default(),
+            large: false,
+            pinched: 0.0,
             page: None,
             before: Vec::new(),
             last: [Page::Build(0), Page::Stock, Page::Population],
@@ -168,6 +193,8 @@ impl Ui {
             fold: 0,
             state: State::default(),
             typing: false,
+            turns: 0,
+            kept: false,
             watching: false,
             counting: false,
             pointer: None,
@@ -206,6 +233,15 @@ impl Ui {
         })
     }
 
+    /// The panel whose height is nearest to so many percent of the `best` one's.
+    fn smaller_panel(best: (Size, u32), percent: u32, preferred: Option<Size>) -> (Size, u32) {
+        let high = |(s, k): (Size, u32)| s.screen() as u32 * k;
+        let wanted = high(best) * percent / 100;
+        let sizes = Size::ALL.into_iter().filter(|s| preferred.is_none_or(|p| p == *s));
+        let all = sizes.flat_map(|s| (1..=best.1.max(high(best) / high((s, 1)))).map(move |k| (s, k)));
+        all.filter(|p| high(*p) <= high(best)).min_by_key(|p| (high(*p).abs_diff(wanted), p.1)).unwrap_or(best)
+    }
+
     /// Enlargement for a small view.
     pub fn best_scale(width: u32, height: u32) -> u32 {
         (width / SMALLEST.0).min(height / SMALLEST.1).max(1)
@@ -218,9 +254,15 @@ impl Ui {
         self.small = seat == Seat::Couch || width < LARGE.0 || height < LARGE.1;
         self.extra = 0;
         if self.small {
-            self.scale = scale.unwrap_or_else(|| Self::best_scale(width, height)).max(1);
+            self.usual = scale.unwrap_or_else(|| Self::best_scale(width, height)).max(1);
+            let smaller = || (self.usual * self.percent.min(100) + 49) / 100;
+            self.scale = scale.unwrap_or_else(smaller).max(1);
         } else {
             (self.panel, self.scale) = Self::best_panel(width, height, scale, self.preferred);
+            self.usual = self.scale;
+            if self.percent < 100 && scale.is_none() {
+                (self.panel, self.scale) = Self::smaller_panel((self.panel, self.scale), self.percent, self.preferred);
+            }
         }
         self.size = ((width / self.scale) as i32, (height / self.scale) as i32);
         if !self.small {
@@ -236,6 +278,11 @@ impl Ui {
 
     pub fn scale(&self) -> u32 {
         self.scale
+    }
+
+    /// The same without [`Self::percent`]: what has to do with the land goes by it.
+    pub fn usual_scale(&self) -> u32 {
+        self.usual
     }
 
     /// Size of the view in the interface's own pixels.
@@ -309,6 +356,16 @@ impl Ui {
         (new.or(old), new.is_some())
     }
 
+    /// Whether the "?" is one of the buttons at the panel or in the strip.
+    fn has_help(&self) -> bool {
+        self.options.help && self.question.is_none()
+    }
+
+    /// Whether the numbers of the match have their place at the small map. The "?" takes it.
+    fn numbers_at_map(&self) -> bool {
+        !self.small && !self.has_help()
+    }
+
     /// The panel's own buttons.
     fn panel_items(&self, game: &dyn Game) -> Vec<Item> {
         let s = self.panel;
@@ -322,8 +379,20 @@ impl Ui {
         let chat = cx.pic(pics::CHAT.normal);
         out.push(button(sized(p.chat, chat), chat, cx.t(144), Act::Show(Page::Players)));
         let places = [p.land, p.settlers, p.buildings];
-        for ((link, act), at) in system::map_buttons(self.show).into_iter().zip(places) {
-            out.push(button(rect(at.0, at.1, p.map_button.0, p.map_button.1), cx.pic(link), "", act));
+        for ((link, word, act), at) in system::map_buttons(self.show).into_iter().zip(places) {
+            // (the original does not name them)
+            let tip = if self.options.help { cx.word(word) } else { "" };
+            out.push(button(rect(at.0, at.1, p.map_button.0, p.map_button.1), cx.pic(link), tip, act));
+        }
+        if self.has_help() {
+            let at = rect(p.help.0, p.help.1, p.map_button.0, p.map_button.1);
+            out.push(words(at, "?", Act::Game(Action::Help)).tip(cx.word(crate::words::Word::Help)));
+        }
+        if self.room_for_map(game).is_some() {
+            use crate::words::Word;
+            let word = if self.large { Word::CloseMap } else { Word::EnlargeMap };
+            let at = rect(p.chat.0, p.settlers.1, p.map_button.0, p.map_button.1);
+            out.push(button(at, Pic::Magnifier(s), cx.word(word), Act::Enlarge));
         }
         let top = p.map_height;
         let tab = self.page.and_then(Page::tab);
@@ -354,6 +423,56 @@ impl Ui {
             out.push(button(at, cx.pic(if lit { b.normal } else { b.active }), cx.t(173 + i as u16), act));
         }
         out
+    }
+
+    /// Where the small map can be shown as large as there is room.
+    fn room_for_map(&self, game: &dyn Game) -> Option<Rect> {
+        if self.small || !self.options.large_map || self.page == Some(Page::End) {
+            return None;
+        }
+        let free = self.free();
+        let top = self.glance(game).map_or(0, |g| g.bar.bottom());
+        let room = rect(free.x, top, free.w, free.h - top).inset(MAP_RIM + 4);
+        // It is always half as wide again as it is high.
+        let map = panel(self.panel).map;
+        let most = (room.w / 3).min(room.h / 2);
+        let whole = rect(room.x + (room.w - 3 * most) / 2, room.y + (room.h - 2 * most) / 2, 3 * most, 2 * most);
+        // Only if one sees more than on the small one.
+        (2 * most > map.h * 5 / 4).then_some(whole)
+    }
+
+    /// The one that is open.
+    fn large_map(&self, game: &dyn Game) -> Option<Rect> {
+        self.large.then(|| self.room_for_map(game))?
+    }
+
+    pub fn is_map_large(&self) -> bool {
+        self.large && !self.small
+    }
+
+    /// Opens the large map, or closes it. A small view has a window for the map.
+    pub fn enlarge_map(&mut self, game: &dyn Game) {
+        if self.small {
+            self.show(Page::Map);
+        } else {
+            self.large = !self.large && self.room_for_map(game).is_some();
+        }
+    }
+
+    /// Two fingers on one of the maps open the large one or close it, and leave the land as it is.
+    /// False: they are not on one.
+    pub fn pinch_map(&mut self, game: &dyn Game, by: f32) -> bool {
+        let room = self.room_for_map(game).is_some();
+        let items = self.shown(game).items;
+        let on = self.item_at(game, &items, self.pointer).is_some_and(|i| matches!(items[i].kind, Kind::Map));
+        if !room || !on {
+            return false;
+        }
+        self.pinched += by;
+        if self.pinched.abs() >= PINCH {
+            self.large = std::mem::take(&mut self.pinched) > 0.0;
+        }
+        true
     }
 
     /// (The list of what can be counted needs all of a small view.)
@@ -389,9 +508,13 @@ impl Ui {
             let selected = cx.word(crate::words::Word::Selected).to_string();
             all.push((sized(bearer, Size::Small), selected, Act::Show(Page::Selected)));
         }
-        let area = self.strip_area(all.len() as i32);
+        let count = all.len() as i32;
+        let has_help = self.has_help();
+        let area = self.strip_area(count + i32::from(has_help));
         let place = |i: i32| rect(area.x + 3 + STRIP_BUTTON * i, area.y + 3, STRIP_BUTTON, STRIP - 3);
-        all.into_iter().enumerate().map(|(i, (pic, tip, act))| button(place(i as i32), pic, &tip, act)).collect()
+        let help = words(place(count), "?", Act::Game(Action::Help)).tip(cx.word(crate::words::Word::Help));
+        let all = all.into_iter().enumerate().map(|(i, (pic, tip, act))| button(place(i as i32), pic, &tip, act));
+        all.chain(has_help.then_some(help)).collect()
     }
 
     fn placed(&self, game: &dyn Game) -> Option<Placed> {
@@ -426,28 +549,50 @@ impl Ui {
     /// buttons.
     fn add_map_buttons(&self, cx: &Ctx, placed: &mut Placed) {
         let Some(map) = placed.items.iter().find(|i| matches!(i.kind, Kind::Map)).map(|i| i.at) else { return };
-        for (i, (link, act)) in system::map_buttons(self.show).into_iter().enumerate() {
+        for (i, (link, word, act)) in system::map_buttons(self.show).into_iter().enumerate() {
             let at = rect(map.x, map.y + 34 * i as i32, 32, 30);
-            placed.items.push(button(at, cx.pic(link), "", act));
+            let tip = if self.options.help { cx.word(word) } else { "" };
+            placed.items.push(button(at, cx.pic(link), tip, act));
         }
     }
 
-    pub fn shown(&self, game: &dyn Game) -> Shown {
-        let modal = self.page == Some(Page::End);
+    /// The panel or the strip and the large small map, without the page that is open.
+    fn edge_items(&self, game: &dyn Game) -> Vec<Item> {
         let mut items = match () {
-            _ if modal => Vec::new(),
+            _ if self.page == Some(Page::End) => Vec::new(),
             _ if self.strip_shown() => self.strip_items(game),
             _ if self.small => Vec::new(),
             _ => self.panel_items(game),
         };
+        items.extend(self.large_map(game).map(|at| Item::new(at, Kind::Map)));
+        items
+    }
+
+    /// The "?" for fingers.
+    fn question_item(&self, game: &dyn Game) -> Option<Item> {
+        let hidden = self.page == Some(Page::End) || self.small && !self.strip_shown();
+        let at = self.question.filter(|_| self.options.help && !hidden)?;
+        Some(words(at, "?", Act::Game(Action::Help)).tip(self.ctx(game).word(crate::words::Word::Help)))
+    }
+
+    /// How many of [`Self::shown`] belong to no page: they come first.
+    pub(crate) fn lasting(&self, game: &dyn Game) -> usize {
+        self.edge_items(game).len() + usize::from(self.question_item(game).is_some()) + self.glance(game).into_iter().map(|g| g.items.len()).sum::<usize>()
+    }
+
+    pub fn shown(&self, game: &dyn Game) -> Shown {
+        let modal = self.page == Some(Page::End);
+        let mut items = self.edge_items(game);
+        let large = self.large_map(game);
         let (placed, size) = self.placed_with_size(game).map_or((None, self.picture_size()), |(p, s)| (Some(p), s));
         let window = placed.as_ref().filter(|_| self.small || modal).map(|p| p.area);
         let (fold, folds) = placed.as_ref().map_or((0, 1), |p| (p.fold, p.folds));
         let strip = if self.strip_shown() { items.len() } else { 0 };
+        items.extend(self.question_item(game));
         items.extend(self.glance(game).into_iter().flat_map(|g| g.items));
         items.extend(self.reminder(game));
         items.extend(placed.into_iter().flat_map(|p| p.items));
-        Shown { page: self.page, window, items, strip, size, fold, folds }
+        Shown { page: self.page, window, large, items, strip, size, fold, folds }
     }
 
     /// What the player is asked and has not answered yet.
@@ -656,14 +801,15 @@ impl Ui {
     /// Whether the interface lies over the map there.
     fn covers(&self, game: &dyn Game, at: Option<(i32, i32)>) -> bool {
         let Some((x, y)) = at.map(|p| self.own(p)) else { return false };
-        if self.page == Some(Page::End) || self.glance(game).is_some_and(|g| g.covers(x, y)) || self.reminder(game).is_some_and(|i| i.at.contains(x, y)) {
+        let on_question = || [self.question_item(game), self.reminder(game)].iter().flatten().any(|i| i.at.contains(x, y));
+        if self.page == Some(Page::End) || self.glance(game).is_some_and(|g| g.covers(x, y)) || on_question() {
             return true;
         }
         if !self.small {
             let p = panel(self.panel);
             // The upper part ends in a slanted edge.
             let slant = p.wedge * (p.map_height - y).max(0) / p.map_height;
-            return x < p.width + slant;
+            return x < p.width + slant || self.large_map(game).is_some_and(|l| l.inset(-MAP_RIM).contains(x, y));
         }
         match self.placed(game) {
             Some(p) => p.area.contains(x, y),
@@ -715,7 +861,7 @@ impl Ui {
                     out.push(Action::Scroll { dx, dy });
                 }
             }
-            Some(Held::Map) => self.press_map(game, false, out),
+            Some(Held::Map(map)) => self.press_map(game, map, false, out),
             Some(Held::Item(at)) if self.options.quick_bars => {
                 // A bar follows the pointer.
                 let shown = self.shown(game);
@@ -732,11 +878,9 @@ impl Ui {
         true
     }
 
-    fn press_map(&mut self, game: &dyn Game, strict: bool, out: &mut Vec<Action>) {
-        let shown = self.shown(game);
-        let map = shown.items.iter().find(|i| matches!(i.kind, Kind::Map));
-        if let (Some(map), Some(at)) = (map, self.pointer)
-            && let Some(point) = Self::map_point(game, map.at, self.own(at), strict)
+    fn press_map(&mut self, game: &dyn Game, map: Rect, strict: bool, out: &mut Vec<Action>) {
+        if let Some(at) = self.pointer
+            && let Some(point) = Self::map_point(game, map, self.own(at), strict)
         {
             out.push(Action::GoTo(Spot::Map(point)));
         }
@@ -778,8 +922,8 @@ impl Ui {
         match &item.kind {
             Kind::Bar { setting, .. } => self.set(*setting, item::bar_value(item.at, x) as u16, out),
             Kind::Map => {
-                self.held = Some(Held::Map);
-                self.press_map(game, true, out);
+                self.held = Some(Held::Map(item.at));
+                self.press_map(game, item.at, true, out);
             }
             Kind::List { rows, first, .. } => {
                 let row = (y - item.at.y - 2) / item::row_height(&self.look, self.picture_size());
@@ -1046,6 +1190,7 @@ impl Ui {
                 }
             }
             Act::MapBuildings => self.show.buildings = !self.show.buildings,
+            Act::Enlarge => self.enlarge_map(game),
             Act::Counting => self.counting = !self.counting,
             Act::Targets => self.state.targets = !self.state.targets,
             Act::Ranks => (self.state.ranks, self.fold) = (!self.state.ranks, 0),
@@ -1064,12 +1209,26 @@ impl Ui {
         }
     }
 
+    /// The line at the bottom: which one since the beginning, what is in it, how long it may
+    /// be, and where it is in the interface's pixels.
+    pub fn writing(&self) -> Option<(u32, &str, usize, Rect)> {
+        self.typing.then(|| (self.turns, self.state.text.as_str(), TEXT_LENGTH, self.line()))
+    }
+
+    /// Somebody put the system's keyboard away. What they wrote waits.
+    pub fn stop_writing(&mut self) {
+        self.kept = std::mem::take(&mut self.typing);
+    }
+
     /// Begins to write to `to`. Whoever uses a controller, or a finger in a
     /// small view, gets letters to choose.
     fn write(&mut self, to: Hearers) {
         self.state.to = to;
-        self.state.text.clear();
-        if self.small || self.keys && self.in_panel {
+        self.turns += 1;
+        if !std::mem::take(&mut self.kept) {
+            self.state.text.clear();
+        }
+        if !self.system_keyboard && (self.small || self.keys && self.in_panel) {
             if self.page != Some(Page::Letters) {
                 self.show(Page::Letters);
             }
@@ -1184,6 +1343,7 @@ impl Ui {
             _ if self.counting => self.counting = false,
             _ if self.adjust => self.adjust = false,
             _ if self.state.mode.is_some() => self.state.mode = None,
+            _ if self.is_map_large() => self.large = false,
             _ if self.page == Some(Page::Selected) => {
                 out.push(Action::Deselect);
                 self.close_all();
@@ -1340,10 +1500,15 @@ impl Ui {
         }
     }
 
+    /// Somebody's pointer is to be seen, and what clicks is not chosen with keys.
+    pub fn has_pointer(&self) -> bool {
+        self.show_pointer && !self.keys && self.pointer.is_some()
+    }
+
     /// The pointer above everything else, in the pixels of the screen: it is not enlarged with the
     /// interface.
     pub fn paint_pointer(&self) -> Vec<Draw> {
-        let (true, false, Some(at)) = (self.show_pointer, self.keys, self.pointer) else { return Vec::new() };
+        let Some(at) = self.pointer.filter(|_| self.has_pointer() && self.options.pointer_size > 0) else { return Vec::new() };
         let mut p = Painter::new(&self.look, Size::Small);
         match self.cursor() {
             arrow @ Pic::Arrow(_) => p.pic(arrow, at.0, at.1, [255; 4]),
@@ -1361,6 +1526,10 @@ impl Ui {
         let shown = self.shown(game);
         let mut p = Painter::new(&self.look, shown.size);
         let view = rect(0, 0, self.size.0, self.size.1);
+        if let Some(at) = shown.large {
+            paint_window(&mut p, at.inset(-MAP_RIM));
+            self.paint_map(game, &mut p, at);
+        }
         self.paint_over_map(game, &mut p, shown.window);
         if self.page == Some(Page::End) {
             // The rest of the screen is dark.
@@ -1472,6 +1641,16 @@ impl Ui {
         let extra = self.extra as u16;
         p.pic(Pic::Panel { size: s, extra }, 0, places.map_height, shade);
         p.pic(Pic::PanelEdge { size: s, extra }, places.width, places.map_height, shade);
+        // The numbers of the match stand on the stone below the buttons, along the slanted edge
+        // of the map, which goes one to the left with each two down.
+        let line = self.look.height(Font::Small, p.size);
+        let mut y = places.buildings.1 + places.map_button.1 + 4;
+        for text in game.numbers().into_iter().filter(|_| self.numbers_at_map()) {
+            let edge = places.map.x + (places.map.bottom() - y - line) / 2 - 5;
+            let x = (edge - self.look.width(Font::Small, p.size, &text)).max(4);
+            p.text(Font::Small, &text, x, y, Align::Left, WHITE);
+            y += line;
+        }
     }
 
     fn paint_map(&self, game: &dyn Game, p: &mut Painter, at: Rect) {
@@ -1558,9 +1737,13 @@ impl Ui {
                 }
             }
         }
-        // (the bar has a clock of its own)
-        if status.left.is_some() || self.options.clock && glance.is_none() {
-            let text = glance::time(status.left.unwrap_or(status.time));
+        // The time that is left, and the numbers that have no place at the small map.
+        let mut corner: Vec<String> = status.left.map(glance::time).into_iter().collect();
+        if !self.numbers_at_map() {
+            corner.extend(game.numbers());
+        }
+        if !corner.is_empty() {
+            let text = corner.join("  ");
             let width = self.look.width(Font::Text, p.size, &text);
             let at = rect(free.right() - 8 - width, self.size.1 - line - 6, width, line);
             // Not half behind a window.
@@ -1570,11 +1753,14 @@ impl Ui {
         }
     }
 
-    fn paint_typing(&self, p: &mut Painter) {
+    fn line(&self) -> Rect {
         let free = self.free();
-        let line = self.look.height(Font::Text, p.size);
-        let at = rect(free.x + 6, self.size.1 - 2 * line - 14, free.w - 12, line + 6);
-        let edit = Item::new(at, Kind::Edit { text: self.state.text.clone() });
+        let line = self.look.height(Font::Text, self.picture_size());
+        rect(free.x + 6, self.size.1 - 2 * line - 14, free.w - 12, line + 6)
+    }
+
+    fn paint_typing(&self, p: &mut Painter) {
+        let edit = Item::new(self.line(), Kind::Edit { text: self.state.text.clone() });
         item::draw(p, &edit, Touch::default());
     }
 }

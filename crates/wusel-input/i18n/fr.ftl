@@ -6,6 +6,7 @@
 # Everywhere
 action-global-fullscreen = Plein écran
 action-global-screenshot = Capture d’écran
+action-global-report = Signaler problème ou idée
 
 # Pages and lists
 action-menu-up = Haut
@@ -104,6 +105,8 @@ action-match-messages = Messages
 action-match-last-message = Aller au dernier message
 action-match-go-home = Aller au premier bâtiment
 action-match-minimap-view = Minicarte : voir, changer
+action-match-large-map = Agrandir la petite carte
+action-match-numbers = Temps et images/s
 
 # Match: buildings
 action-match-next-of-kind = Bâtiment semblable suivant
@@ -157,6 +160,18 @@ action-replay-bar = Boutons, et qui regarde
 # Playing on from a replay
 action-takeover-start = Reprendre à partir d’ici
 action-takeover-cancel = Annuler
+
+# Back and forth in time
+action-past-ten-back = 10 secondes en arrière
+action-past-ten-forward = 10 secondes en avant
+action-past-minute-back = 1 minute en arrière
+action-past-minute-forward = 1 minute en avant
+action-past-second-back = 1 seconde en arrière
+action-past-second-forward = 1 seconde en avant
+action-past-step-back = 1 pas en arrière
+action-past-step-forward = 1 pas en avant
+action-past-present = Revenir au présent
+action-past-bar = Afficher la barre du temps
 
 # Map editor: pointer and view
 action-editor-pointer-up = Pointeur vers le haut

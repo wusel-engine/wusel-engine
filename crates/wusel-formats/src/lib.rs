@@ -6,6 +6,7 @@ pub mod cfg;
 pub mod checksum;
 pub mod compress;
 pub mod crypt;
+pub mod cur;
 pub mod defines;
 pub mod exe;
 pub mod gamedata;

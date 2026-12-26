@@ -6,13 +6,15 @@
 use super::{Land, Mode, Out, Seat, Table, player_at};
 use crate::fingers::Button;
 use crate::gpu::Gpu;
-use crate::options::{may_open_chains, may_switch_pictures, on, value};
+use crate::options::{may_ask_for_help, may_open_chains, may_report, may_switch_pictures, on, value};
+use crate::pulse::Pulse;
 use crate::savegame;
 use crate::session::Hearers;
 use crate::signals::{may_sound, of_action};
 use anyhow::{Context, Result, anyhow};
 use std::collections::BTreeMap;
 use winit::event::{DeviceEvent, DeviceId, WindowEvent};
+use wusel_drawings::pointers::Sign;
 use wusel_formats::gfx::player_color;
 use wusel_gpu::WorldView;
 use wusel_looks::guise::Guise;
@@ -103,7 +105,7 @@ impl Screen {
         self.levels_in = 1.0;
         let Some(speaker) = &mut self.speaker else { return };
         let now = crate::settings::get().audio(Default::default());
-        let levels = Levels { master: now.master, effects: now.fx, music: now.music, ..Default::default() };
+        let levels = Levels { master: now.master, effects: now.fx, music: now.music, work: now.work, ..Default::default() };
         if speaker.settings() != levels {
             speaker.set_settings(levels);
         }
@@ -132,19 +134,21 @@ impl Screen {
             wl::Out::Speed(speed) => Out::Speed(speed),
             wl::Out::SkipMinute => Out::Skip(60_000.0),
             wl::Out::Save => Out::Save(String::new()),
-            wl::Out::Load => {
+            wl::Out::Load | wl::Out::LoadNow => {
                 let newest = savegame::list_matches().into_iter().find(|(_, head, _)| head.has(GameId::Wl));
                 let Some((path, ..)) = newest else {
                     self.table.message(&tr!("no-saves"));
                     return None;
                 };
-                Out::Load(path)
+                if out == wl::Out::LoadNow { Out::Load(path) } else { Out::QuickLoad(path) }
             }
             wl::Out::Settings => Out::Settings,
-            wl::Out::Chains { player, house, area } => Out::Chains { player, house, area },
+            wl::Out::Chains { player, house, area, beside } => Out::Chains { player, house, area, beside },
+            wl::Out::Help(asked) => Out::Help(asked),
             wl::Out::SwitchLook => Out::SwitchLook,
             wl::Out::Fullscreen => Out::Fullscreen,
             wl::Out::Screenshot => Out::Screenshot,
+            wl::Out::Report { player, area } => Out::Report { player, area },
             wl::Out::Leave => Out::Leave,
             wl::Out::Keep { name, text } => {
                 if let Err(e) = keep(name, text) {
@@ -353,12 +357,22 @@ impl Table for Screen {
         }
     }
 
+    fn pulse(&mut self, pulse: Pulse) {
+        // (time and speed are there anyway, as in the original)
+        self.table.client().numbers = Pulse { time: None, speed: None, ..pulse }.lines();
+    }
+
     fn mode(&mut self, Mode { paused, speed, reached, ahead, network, chat, watches }: Mode) {
         self.table.mode(wl::Mode { paused, speed, reached, ahead, network, chat, watches });
     }
 
     fn message(&mut self, text: &str) {
         self.table.message(text);
+    }
+
+    fn ask_to_load(&mut self, words: [String; 3]) -> bool {
+        self.table.ask_to_load(words);
+        true
     }
 
     fn take_back(&mut self, text: &str) {
@@ -383,9 +397,20 @@ impl Table for Screen {
     fn hides_pointer(&self) -> bool {
         self.table.hides_pointer()
     }
+    fn holds_pointer(&self) -> Option<(f32, f32)> {
+        self.table.holds_pointer()
+    }
+
+    fn pointers(&self, _m: &Match) -> Vec<(Sign, (f32, f32))> {
+        self.table.pointers()
+    }
 
     fn is_typing(&self) -> bool {
         self.table.is_typing()
+    }
+
+    fn entry(&self) -> Option<wusel_input::entry::Field> {
+        self.table.entry()
     }
 
     /// Which messages the people at this screen have read, by player.
@@ -449,10 +474,12 @@ fn guises() -> Vec<(String, Guise)> {
 /// What the active preset says about the picture and the interface.
 fn options() -> wl::Options {
     wl::Options {
+        panel_size: crate::panel_size::percent() as f32 / 100.0,
         // (the original zooms freely, but not as far out)
         zoom: if on("free_zoom") { (0.125, 4.0) } else { (0.25, 4.0) },
         free_zoom: on("free_zoom"),
         drag: if on("drag_land") { Drag::Land } else { Drag::View },
+        hide_dragging: crate::options::dragging() == crate::options::Dragging::Hidden,
         edge_scroll: on("edge_scroll"),
         scroll_speed: 300.0 + crate::settings::get().scroll_speed as f32 * 12.0,
         quick_orders: on("quick_orders"),
@@ -467,13 +494,15 @@ fn options() -> wl::Options {
         rumble: on("rumble"),
         pad: if on("pad_strategy") { PadStyle::Strategy } else { PadStyle::Mouse },
         chains: may_open_chains().then(|| tr!("ui-chains")),
+        help: may_ask_for_help().then(|| [tr!("ui-help"), tr!("action-match-wl-help")]),
+        report: may_report().then(|| tr!("page-report")),
         keys: crate::options::keys(),
         styles: super::s2::styles(),
         guises: guises(),
         look_switch: if may_switch_pictures() { tr!("ui-other-pictures") } else { String::new() },
         smooth: on("smooth_pixels"),
         sharpen: crate::options::sharpen(false),
-        pointer_size: crate::cursor::percent() as f32 / 100.0,
+        pointer_size: crate::cursor::percent_of(GameId::Wl) as f32 / 100.0,
         ..wl::Options::vanilla()
     }
 }

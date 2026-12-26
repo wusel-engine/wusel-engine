@@ -20,7 +20,7 @@ use crate::ask::Ask;
 use crate::node::*;
 use wusel_wl::Order;
 
-pub use news::{Paper, key, paper};
+pub use news::{Paper, goals, key, paper};
 
 pub struct Page {
     pub title: String,
@@ -48,6 +48,7 @@ pub fn page(ask: &Ask) -> Option<Page> {
         Topic::Luggage(port) => sea::luggage(ask, *port),
         Topic::Sure(sure) => question(ask, sure),
         Topic::MainMenu => Some(menus::main(ask)),
+        Topic::HelpMenu => Some(menus::help(ask)),
         Topic::MapMenu => Some(menus::map(ask)),
         Topic::ShowMenu => Some(menus::show(ask)),
         Topic::SpeedMenu => Some(menus::speed(ask)),
@@ -136,6 +137,10 @@ fn question(ask: &Ask, sure: &Sure) -> Option<Page> {
         }
         Sure::Resign => ("Resign?", "Do you really want to give up and become a spectator?", Act::Order(Order::GiveUp)),
         Sure::Leave => ("Exit Game", "Are you sure you wish to exit this game?", Act::Leave),
+        Sure::Load([title, about, keys]) => {
+            named = format!("{about}\n\n{keys}");
+            (title.as_str(), named.as_str(), Act::LoadNow)
+        }
     };
     let mut lines = vec![wrapped(ask.t(body), 260.0).wide()];
     if let Some(tip) = extra {

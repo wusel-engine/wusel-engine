@@ -20,7 +20,9 @@ use std::collections::{HashMap, HashSet};
 use wusel_formats_wl::model::BuildingId;
 use wusel_formats_wl::po::Texts;
 use wusel_gpu::layout::Area;
+use wusel_drawings::pointers::Sign;
 use wusel_input::action::{Action as Do, Context};
+use wusel_input::entry::{Entry, Field};
 use wusel_input::hints::Hints;
 use wusel_input::mapper::{Act as Input, Phase};
 use wusel_s2::geometry::{Dir, Pt};
@@ -143,6 +145,13 @@ pub struct Typing {
     pub name: Option<(Id, Option<u32>)>,
 }
 
+impl Typing {
+    /// So many letters have room.
+    fn most(&self) -> usize {
+        if self.name.is_some() { NAME_LENGTH } else { CHAT_LENGTH }
+    }
+}
+
 /// What is remembered of windows that were open.
 struct Habit {
     topic: Topic,
@@ -158,6 +167,8 @@ pub struct Place {
     pub area: Area,
     /// Pixels of the screen for one of the interface.
     pub k: f32,
+    /// Pixels of the screen for one of the land at its usual size.
+    pub near: f32,
     /// Pixels of the window.
     pub pointer: (f32, f32),
     /// The mouse has left the window.
@@ -174,8 +185,14 @@ pub struct Place {
     pub read: Read,
     pub lines: Vec<Said>,
     pub typing: Option<Typing>,
+    /// How often they have begun to write, and the line that was begun when the keyboard of the
+    /// phone was put away.
+    turns: u32,
+    draft: String,
     pub guide: Guide,
     pub asking: Asking,
+    /// The numbers beside the time are hidden.
+    pub no_numbers: bool,
     pub worlds: HashMap<u32, World>,
     pub hints: Hints,
     pub touch: bool,
@@ -225,6 +242,16 @@ pub struct Around<'a> {
     pub clock: f64,
 }
 
+/// An interface of the size `usual` drawn `times` as large, in quarters. It gets as large as the
+/// original's smallest screen fits in, and `usual` always fits.
+fn sized(usual: f32, times: f32, (w, h): (u32, u32)) -> f32 {
+    if times == 1.0 {
+        return usual;
+    }
+    let room = (w as f32 / 800.0).min(h as f32 / 600.0).max(usual);
+    ((usual * times).min(room) * 4.0).round().max(2.0) / 4.0
+}
+
 impl Place {
     pub fn new(a: Around, seat: Seat, viewer: usize, number: usize) -> Self {
         let state = a.state;
@@ -235,6 +262,7 @@ impl Place {
             eye: Eye::new(a.land, start),
             area: Area { x: 0, y: 0, w: 640, h: 480 },
             k: 1.0,
+            near: 1.0,
             pointer: (-1.0, -1.0),
             outside: false,
             shown: Shown::default(),
@@ -246,8 +274,11 @@ impl Place {
             read: Read::default(),
             lines: Vec::new(),
             typing: None,
+            turns: 0,
+            draft: String::new(),
             guide: Guide::default(),
             asking: Asking::default(),
+            no_numbers: false,
             worlds: HashMap::new(),
             hints: Hints::None,
             touch: false,
@@ -276,7 +307,8 @@ impl Place {
         // (a view shared with others is looked at from afar)
         let rows = if views > 1 { 620.0 } else { 900.0 };
         let fits = (area.h as f32 / rows).min(area.w as f32 / (rows * 1.4));
-        self.k = options.ui_scale.unwrap_or_else(|| (fits * 4.0).round() / 4.0).clamp(0.5, 4.0);
+        self.near = options.ui_scale.unwrap_or_else(|| (fits * 4.0).round() / 4.0).clamp(0.5, 4.0);
+        self.k = sized(self.near, options.panel_size, area.size());
         if !area.contains(self.pointer.0, self.pointer.1) {
             self.pointer = (area.x as f32 + area.w as f32 / 2.0, area.y as f32 + area.h as f32 / 2.0);
         }
@@ -292,9 +324,14 @@ impl Place {
         [self.area.w as f32 / self.k, self.area.h as f32 / self.k]
     }
 
+    /// What this seat sees of the land, in pixels of the screen.
+    pub fn camera(&self) -> wusel_gpu::Camera {
+        self.eye.camera(self.near)
+    }
+
     /// The node below the pointer.
     pub fn node(&self, land: &Land) -> Pt {
-        node_at(land, &self.eye.camera(self.k), self.area.size(), self.local())
+        node_at(land, &self.camera(), self.area.size(), self.local())
     }
 
     pub fn unsay(&mut self, text: &str) {
@@ -517,6 +554,7 @@ impl Place {
             Act::CancelRoad => self.road = None,
             Act::Write(id) => {
                 let text = a.state.as_ship(id).map_or_else(|| a.state.warehouse_name(id).to_owned(), |s| s.name.clone());
+                self.turns += 1;
                 self.typing = Some(Typing { text, team: false, name: Some((id, from)) });
             }
             Act::Told { tale, leave } => {
@@ -567,9 +605,9 @@ impl Place {
             Act::ZoomBy(by) => {
                 let (low, high) = self.zooms(a);
                 let zoom = (self.eye.zoom * by).clamp(low, high);
-                self.eye.zoom_to(a.land, self.k, zoom, [0.0; 2]);
+                self.eye.zoom_to(a.land, self.near, zoom, [0.0; 2]);
             }
-            Act::ZoomReset => self.eye.zoom_to(a.land, self.k, 1.0, [0.0; 2]),
+            Act::ZoomReset => self.eye.zoom_to(a.land, self.near, 1.0, [0.0; 2]),
             Act::Toggle(s) => {
                 let on = self.shown.switch(s);
                 *on = !*on;
@@ -601,12 +639,24 @@ impl Place {
             Act::Slower => self.out.push(Out::Speed(speed(a.mode.speed, false))),
             Act::Save => self.out.push(Out::Save),
             Act::Load => self.out.push(Out::Load),
+            Act::LoadNow => self.out.push(Out::LoadNow),
             Act::Settings => self.out.push(Out::Settings),
             Act::Chains(house) => {
                 let player = self.seat.player.unwrap_or(0);
                 let house = house.map(|b| a.state.data.buildings[b.index()].object.name.clone());
                 let area = [self.area.x, self.area.y, self.area.w, self.area.h];
-                self.out.push(Out::Chains { player, house, area });
+                let top = self.windows.iter().rfind(|w| !w.topic.is_menu()).map(|w| w.id);
+                let at = self.seen.iter().find(|s| Some(s.id) == top).map(|s| s.rect).unwrap_or_default();
+                let beside = [self.area.x as f32 + at[0] * self.k, self.area.y as f32 + at[1] * self.k, at[2] * self.k, at[3] * self.k];
+                self.out.push(Out::Chains { player, house, area, beside });
+            }
+            Act::Help => {
+                let asked = crate::told::asked(self, a);
+                self.out.push(Out::Help(asked.into()));
+            }
+            Act::Report => {
+                let area = [self.area.x, self.area.y, self.area.w, self.area.h];
+                self.out.push(Out::Report { player: self.seat.player, area });
             }
             Act::SwitchLook => self.out.push(Out::SwitchLook),
             Act::Leave => self.out.push(Out::Leave),
@@ -754,7 +804,7 @@ impl Place {
     }
 
     /// Opens a window beside the pointer, or brings it to the front.
-    fn show(&mut self, a: Around, topic: Topic) {
+    pub fn show(&mut self, a: Around, topic: Topic) {
         self.windows.retain(|w| !w.topic.is_place());
         if let Some(n) = self.windows.iter().position(|w| w.topic == topic) {
             let mut w = self.windows.remove(n);
@@ -824,6 +874,16 @@ impl Place {
         matches!(&self.held, Some(Held::Button { window: w, rect, .. }) if *w == window && *rect == i.rect)
     }
 
+    /// What a click does here, for pointers that show it.
+    pub fn sign(&self) -> Sign {
+        match &self.held {
+            Some(Held::Land { .. } | Held::Map { .. } | Held::World { .. }) => Sign::Scroll,
+            Some(_) => Sign::Hand,
+            _ if self.road.is_some() => Sign::Road,
+            _ => Sign::Arrow,
+        }
+    }
+
     pub fn is_dragging(&self) -> bool {
         self.held.is_some()
     }
@@ -854,7 +914,7 @@ impl Place {
                 let by = [x - last.0, y - last.1];
                 *last = (x, y);
                 let by = if *follows { by.map(|v| -v) } else { by };
-                self.eye.scroll(a.land, self.k, by);
+                self.eye.scroll(a.land, self.near, by);
             }
             Some(Held::Window { id, grab }) => {
                 let (id, at) = (*id, [ui[0] - grab[0], ui[1] - grab[1]]);
@@ -932,6 +992,7 @@ impl Place {
             Context::Global if input.phase == Phase::Down => match input.action {
                 Do::Fullscreen => self.out.push(Out::Fullscreen),
                 Do::Screenshot => self.out.push(Out::Screenshot),
+                Do::Report => self.act(a, None, Act::Report),
                 _ => {}
             },
             _ => self.input_match(a, input),
@@ -960,10 +1021,31 @@ impl Place {
 
     pub fn typed(&mut self, text: &str) {
         if let Some(typing) = &mut self.typing {
-            let most = if typing.name.is_some() { NAME_LENGTH } else { CHAT_LENGTH };
-            let room = most.saturating_sub(typing.text.chars().count());
+            let room = typing.most().saturating_sub(typing.text.chars().count());
             typing.text.extend(text.chars().take(room));
         }
+    }
+
+    /// What the keyboard of the system says besides letters. (Everything is written at the end here.)
+    pub fn entered(&mut self, a: Around, what: Entry) {
+        if let Some(act) = what.act() {
+            return self.input(a, act);
+        }
+        if what == Entry::Closed {
+            // (a name that was changed holds, as if somebody had pressed something else)
+            self.write_down();
+            if let Some(t) = self.typing.take() {
+                self.draft = t.text;
+            }
+        }
+    }
+
+    /// The field that the keyboard of the system is for. It is shown at the top then, where nothing
+    /// covers it ([`crate::overlay`]).
+    pub fn entry(&self) -> Option<Field> {
+        let t = self.typing.as_ref()?;
+        let id = (self.number as u64) << 40 | u64::from(self.turns);
+        Some(Field { id, text: t.text.clone(), most: t.most(), ..Field::default() })
     }
 
     /// The pointer jumps from control to control.
@@ -1167,6 +1249,14 @@ impl Place {
         }
     }
 
+    /// Where the hand began to drag the land, if it does.
+    pub fn drags_map(&self) -> Option<(f32, f32)> {
+        match self.held {
+            Some(Held::Land { origin, .. }) if !self.touch => Some(origin),
+            _ => None,
+        }
+    }
+
     fn begin_drag(&mut self, a: Around) {
         let local = self.local();
         let hit = self.hit(local).map(|(s, at)| (s.id, s.scroll.most > 0.0 && s.scroll.area.is_some_and(|r| holds(r, at))));
@@ -1197,7 +1287,8 @@ impl Place {
                 self.wheel(a, input, if more { 1.0 } else { -1.0 }, list);
             }
             Do::Chat | Do::TeamChat if down && a.mode.chat => {
-                self.typing = Some(Typing { text: String::new(), team: input.action == Do::TeamChat, name: None });
+                self.turns += 1;
+                self.typing = Some(Typing { text: std::mem::take(&mut self.draft), team: input.action == Do::TeamChat, name: None });
             }
             action if down => self.key(a, action),
             _ => {}
@@ -1210,6 +1301,12 @@ impl Place {
         let (kind, owner) = (state.as_building(open)?.kind, state.owner(open));
         let same = |id: &Id| state.as_building(*id).is_some_and(|b| b.kind == kind) && state.owner(*id) == owner;
         Some((open, state.things().map(|(id, _)| id).filter(same).collect()))
+    }
+
+    /// The kind of the building whose window is open, by its name in the data.
+    pub fn open_kind(&self, state: &State) -> Option<String> {
+        let (id, _) = self.alike(state)?;
+        Some(state.data.buildings[state.as_building(id)?.meant().index()].object.name.clone())
     }
 
     /// From the open window of a building to that of another one of its kind.
@@ -1245,6 +1342,14 @@ impl Place {
             }
             return;
         }
+        // (the key that has asked is a yes, too)
+        let sure = |w: &Window| matches!(w.topic, Topic::Sure(crate::act::Sure::Load(_))) && !w.minimal;
+        if let Some(id) = self.windows.iter().find(|w| sure(w)).map(|w| w.id)
+            && matches!(action, Do::Chat | Do::TeamChat | Do::QuickLoad)
+        {
+            self.close(id);
+            return self.out.push(Out::LoadNow);
+        }
         let topic = match action {
             Do::Cancel => return self.back(a),
             Do::GameMenu => Topic::MainMenu,
@@ -1274,6 +1379,10 @@ impl Place {
             }
             Do::BuildingSites => return self.act(a, None, Act::Toggle(crate::act::Switch::Places)),
             Do::MinimapView => Topic::SmallMap,
+            Do::Numbers => {
+                self.no_numbers = !self.no_numbers;
+                return;
+            }
             Do::Messages if self.seat.player.is_some() => Topic::Messages,
             Do::GoodsMenu => Topic::Stock,
             Do::Statistics => Topic::Statistics,
@@ -1295,6 +1404,7 @@ impl Place {
                 Some(Own::SoldierNumbers) => Topic::SoldierStatistics,
                 Some(Own::Objectives) => Topic::Objectives,
                 Some(Own::Players) => Topic::Players,
+                Some(Own::Help) if a.options.help.is_some() => return self.act(a, None, Act::Help),
                 Some(Own::Help) => Topic::Encyclopedia,
                 Some(Own::SkipMinute) if !a.mode.network => return self.out.push(Out::SkipMinute),
                 Some(Own::SkipMinute) => return,
@@ -1335,7 +1445,7 @@ impl Place {
         if !a.options.free_zoom {
             return (low, high);
         }
-        (wusel_gpu::farthest(low, self.k, self.area.size(), a.land.extent()), high)
+        (wusel_gpu::farthest(low, self.near, self.area.size(), a.land.extent()), high)
     }
 
     fn zoom(&mut self, a: Around, by: f32) {
@@ -1345,7 +1455,7 @@ impl Place {
         let zoom = if (zoom - 1.0).abs() < 0.04 { 1.0 } else { zoom };
         let [x, y] = self.local();
         let at = [x - self.area.w as f32 / 2.0, y - self.area.h as f32 / 2.0];
-        self.eye.zoom_to(a.land, self.k, zoom, at);
+        self.eye.zoom_to(a.land, self.near, zoom, at);
     }
 
     /// With every picture: held keys, sticks and buttons.
@@ -1360,8 +1470,8 @@ impl Place {
             y += edge(py, self.area.h) as f32;
         }
         if (x, y) != (0.0, 0.0) {
-            let way = options.scroll_speed * self.k * dt;
-            self.eye.scroll(a.land, self.k, [x.clamp(-1.0, 1.0) * way, y.clamp(-1.0, 1.0) * way]);
+            let way = options.scroll_speed * self.near * dt;
+            self.eye.scroll(a.land, self.near, [x.clamp(-1.0, 1.0) * way, y.clamp(-1.0, 1.0) * way]);
         }
         if zoom != 0.0 {
             self.zoom(a, (zoom * dt * 1.5).exp());
@@ -1396,8 +1506,9 @@ impl Place {
 
     /// At the end of a frame the mouse goes back to where it began to move the view.
     pub fn end_frame(&mut self, can_warp: bool) {
-        if let Some(Held::Land { last, origin, follows: false }) = &mut self.held
+        if let Some(Held::Land { last, origin, .. }) = &mut self.held
             && can_warp
+            && !self.touch
             && *last != *origin
         {
             *last = *origin;
@@ -1459,6 +1570,21 @@ pub use wusel_input::speed::next as speed;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn another_size_of_the_interface() {
+        for (usual, times, view, is) in [
+            (1.25, 1.0, (1920, 1080), 1.25),
+            (1.25, 0.75, (1920, 1080), 1.0),
+            (1.25, 1.5, (1920, 1080), 1.75),
+            (1.25, 2.0, (1920, 1080), 1.75),
+            (1.0, 0.75, (1280, 720), 0.75),
+            (0.5, 0.75, (640, 400), 0.5),
+            (2.5, 2.0, (3840, 2160), 3.5),
+        ] {
+            assert_eq!(super::sized(usual, times, view), is, "{times} times {usual} in {view:?}");
+        }
+    }
 
     #[test]
     fn speeds() {

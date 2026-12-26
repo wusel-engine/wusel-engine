@@ -172,7 +172,7 @@ impl App {
             })
             .collect();
         let names = vec![w.get("all").into(), "I".into(), "II".into(), "III".into(), "IV".into()];
-        let game = Pick { id: GAME, name: "".into(), names, at: self.game, help: "".into(), tabs: true, key: None };
+        let game = Pick { id: GAME, name: "".into(), names, at: self.game, help: "".into(), tabs: true, key: None, notes: Vec::new() };
         let story = CAMPAIGNS.iter().find(|c| id(c.0) == self.story).map_or("s4-viking", |c| c.0);
         Page::new("campaigns", "campaigns", w.get("campaigns"))
             .back(w.get("menu-back"))
@@ -332,8 +332,9 @@ impl App {
             help: w.get(&format!("{}-desc", presets[self.preset])).into(),
             tabs: false,
             key: Some(Action::Extra),
+            notes: Vec::new(),
         };
-        let tabs = Pick { id: TABS, name: "".into(), names, at: self.tab, help: "".into(), tabs: true, key: None };
+        let tabs = Pick { id: TABS, name: "".into(), names, at: self.tab, help: "".into(), tabs: true, key: None, notes: Vec::new() };
         let first = entries.iter().find(|e| !matches!(e.value, Value::Head)).map_or(SEARCH, |e| e.id);
         let opens = if self.opens { vec![PRESET] } else { Vec::new() };
         Page { opens, ..Page::new("options", "options", w.get("options")) }
