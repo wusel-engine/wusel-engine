@@ -221,7 +221,8 @@ fn tips_of(text: &str) -> (Vec<&str>, Option<&str>) {
 fn tall_as(all: &[&str], wide: f32, times: f32, theme: &Theme) -> f32 {
     let look = &theme.texts[Role::Body as usize];
     let size = (look.size * times).round();
-    let lines: usize = all.iter().flat_map(|p| p.split('\n')).map(|l| lines_of(l, wide, size * look.wide).unwrap_or(2)).sum();
+    // (in long texts letters take a little less than a name may need)
+    let lines: usize = all.iter().flat_map(|p| p.split('\n')).map(|l| lines_of(l, wide, size * look.wide * 0.9).unwrap_or(2)).sum();
     lines as f32 * (size * look.line).ceil() + APART * all.len().saturating_sub(1) as f32
 }
 
