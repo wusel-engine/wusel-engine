@@ -829,7 +829,9 @@ impl Ui {
             // (every second point black in the original: as dark as that to the eye, and even)
             batch.push_rect(white, r, [0, 0, 0, 180]);
             let (px, py) = self.pointer;
-            let over = |y0: f32, h: f32| px >= r[0] + 1.0 && px < r[0] + r[2] && py >= y0 && py < y0 + h;
+            // (a finger that is gone points at nothing)
+            let mouse = !self.touch;
+            let over = |y0: f32, h: f32| mouse && px >= r[0] + 1.0 && px < r[0] + r[2] && py >= y0 && py < y0 + h;
             for (i, t) in self.script.tutorial.clone().iter().enumerate() {
                 let (y0, h, font) = if i == 0 { (r[1], 68.0, 11) } else { (r[1] + 68.0, 30.0, 14) };
                 let font = if over(y0, h) { 13 } else { font };

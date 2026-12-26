@@ -195,8 +195,10 @@ impl Pupil {
                 let c = if wusel_game::specialists::is_specialist(settler(0)) { Command::MoveSpecialists { player, ids, to } } else { Command::MoveUnits { player, ids, to, flags: 0 } };
                 self.order(c);
             }
+            // (only those who stand so near a place: elsewhere they would go another way home)
             "dismiss" => {
-                let ids = self.people(settler(0));
+                let near = |id: &Id| self.g.entities.get(*id).is_some_and(|e| word(1).is_empty() || e.pos.dist(Pos::new(num(1), num(2))) <= num(3));
+                let ids = self.people(settler(0)).into_iter().filter(near).collect();
                 self.order(Command::DismissSpecialists { player: ME, ids });
             }
             "demolish" => {
