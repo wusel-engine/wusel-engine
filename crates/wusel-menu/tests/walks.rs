@@ -3543,6 +3543,25 @@ fn a_mission_out_of_its_turn() {
     assert_eq!((played(&d, "12"), d.asked(|o| matches!(o, Out::OpenAnyway { .. }))), (1, 0));
 }
 
+/// A campaign that says nothing of itself but the task of its first mission (the lessons) does not say
+/// that before the others, nor twice before the first.
+#[test]
+fn a_briefing_is_about_its_own_mission() {
+    let mut world = sample::full();
+    let c = world.campaigns.iter_mut().find(|c| c.id == "s4:dark").unwrap();
+    for (n, m) in c.missions.iter_mut().enumerate() {
+        (m.story, m.task) = (None, Some(wusel_catalog::Text::Game(format!("Lesson number {n}."))));
+    }
+    c.story = c.missions[0].task.clone();
+    let mut d = desk(world);
+    d.menu.open_campaign(&mut d.ui, "s4:dark");
+    d.wait(0.3);
+    d.say("mission:2", What::Press);
+    d.wait(0.5);
+    assert_eq!(d.menu.page(), "briefing");
+    assert!(d.reads("Lesson number 1.") && !d.reads("Lesson number 0."));
+}
+
 /// Before a mission: what to do, read aloud until somebody stops it or goes on.
 #[test]
 fn a_briefing() {
