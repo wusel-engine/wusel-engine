@@ -316,7 +316,13 @@ impl Home {
                 self.close_room();
                 (self.opening, self.starting, self.drafting, self.preparing) = (None, None, None, None);
                 self.release = Default::default();
-                self.loaded();
+                if std::mem::take(&mut self.begun) {
+                    // (the page before it was that of the room)
+                    self.menu.world.loading = Loading::default();
+                    self.menu.home(&mut self.ui);
+                } else {
+                    self.loaded();
+                }
             }
             Out::Next => self.next_mission(),
             Out::Again => self.again(),

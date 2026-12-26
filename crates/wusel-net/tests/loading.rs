@@ -265,12 +265,19 @@ fn from_the_lobby_into_the_match() {
         guest.poll();
         sleep_ms(2);
     }
+    assert_eq!(guest.match_comes(), None);
     let loading = lobby.load();
+    let begin = Instant::now();
+    while guest.match_comes().is_none() {
+        assert!(begin.elapsed() < SOON, "the guest does not know that the match begins");
+        guest.poll();
+        sleep_ms(2);
+    }
     let begin = Instant::now();
     while begin.elapsed() < LONG {
         guest.poll();
         guest.stand(Stand::There);
-        assert!(!guest.host_lost);
+        assert_eq!((guest.host_lost, guest.match_comes()), (false, Some(0.0)));
         sleep_ms(2);
     }
     assert!(guest.stands.contains(&(HOST, Stand::Loading)), "{:?}", guest.stands);
@@ -288,9 +295,12 @@ fn from_the_lobby_into_the_match() {
     let begin = Instant::now();
     while guest.game.is_none() {
         assert!(begin.elapsed() < SOON, "they do not load at the same time");
+        assert!(guest.match_comes().is_some_and(|part| (0.0..1.0).contains(&part)));
         guest.poll();
         sleep_ms(2);
     }
+    assert!(guest.roster.is_some(), "they would only load it when the host is done");
+    assert_eq!(guest.match_comes(), None, "all of it is here");
     let theirs = guest.load();
     sleep_ms(LONG.as_millis() as u64 / 2);
     host.loaded(loading);

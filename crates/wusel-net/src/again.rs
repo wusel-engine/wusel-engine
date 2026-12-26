@@ -188,7 +188,7 @@ impl<T: Transport> GuestSession<T> {
     /// match is gone.
     pub fn back_to_replay(&mut self) {
         (self.over, self.game, self.roster, self.options) = (false, None, None, None);
-        (self.paused, self.begins) = (0, None);
+        (self.member, self.paused, self.begins) = (0, 0, None);
         self.nobody_loads();
         self.forget_ticks();
         if let Some(show) = &mut self.show {

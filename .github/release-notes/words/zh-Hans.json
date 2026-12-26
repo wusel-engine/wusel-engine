@@ -724,5 +724,8 @@
  "The statistics of a match also show everybody's share of the land, goods per minute and what people do. In The Settlers III, F8 opens them in a window of its own beside the match, and the charts of the economy show the value under the pointer.": "对局统计还会显示每位玩家的领土份额、每分钟产量以及人们从事的工作。在《The Settlers III》中，按 F8 会在对局旁打开单独的统计窗口，经济图表会显示指针所指处的数值。",
  "The handicap and the ways of selected units on the ground are off until you switch them on in the settings.": "让子和所选单位在地面上的路线默认关闭，可在设置中开启。",
  "Warpzone build on Linux and macOS: savegames taken over at the first start keep the date they were saved.": "Linux 和 macOS 上的 Warpzone 版：首次启动时接管的存档保留原来的保存日期。",
+ "Network games: whoever has joined sees at once that the match begins and whom everybody waits for, even if the host takes long to load.": "联网对局：加入者会立即看到对局正在开始以及大家在等谁，即使主机加载很久也一样。",
+ "Network games: what you write in the chat yourself no longer counts as unread.": "联网对局：你自己在聊天中写的内容不再算作未读。",
+ "Network games: guests load the match at the same time as the host, not only after it, so it begins much sooner with a slow host.": "联网对局：客人与主机同时加载对局，而不是等主机加载完才开始，因此主机较慢时对局会早得多开始。",
  "The texts for sharing a preset or a whole match are short again and fit into one message on Discord; versions before this one cannot read the new ones": "用来分享预设或整局比赛的文本又变短了，一条 Discord 消息就能放下；更早的版本读不了新的文本"
 }

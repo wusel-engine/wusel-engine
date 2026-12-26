@@ -279,9 +279,19 @@ impl Menu {
             .with("story", Body::Story { title: l.title.as_str().into(), text: plain(&l.tip).into(), pic })
             .with("bar", self.small_items("loading-bar", vec![bar]));
         if l.can_stop {
-            p = p.with("act", Body::Items(Items::new("loading-act", vec![self.main("stop", "stop-loading", Some(Sign::Cross))])));
+            let stop = if l.begins { "leave-match" } else { "stop-loading" };
+            p = p.with("act", Body::Items(Items::new("loading-act", vec![self.main("stop", stop, Some(Sign::Cross))])));
         }
         p
+    }
+
+    /// Nobody waits any longer, and nobody leaves a match with others by mistake.
+    pub(crate) fn stop_loading(&mut self, ui: &mut Ui) {
+        if !self.world.loading.begins {
+            return self.out(Out::StopLoading);
+        }
+        let q = self.question("ask-leave", "ask-leave-begun", &["no", "ask-leave-yes"]);
+        self.over(ui, None, Place::Center, Over::Ask(q, Then::Do(vec![Out::StopLoading])));
     }
 
     /// Over a match that has ended for the people here: nobody is sent away from it.
@@ -352,7 +362,7 @@ impl Menu {
                 self.out(Out::Welcomed);
                 self.open(ui, "start");
             }
-            ("loading", "stop") => self.out(Out::StopLoading),
+            ("loading", "stop") => self.stop_loading(ui),
             ("result", "next") => self.out(Out::Next),
             ("result", "again") => self.out(Out::Again),
             ("result", "watch") => {

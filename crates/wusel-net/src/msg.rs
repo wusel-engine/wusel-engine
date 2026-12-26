@@ -177,7 +177,8 @@ pub enum Msg {
     },
     /// Host → guests, when it changes: the match stands still for these machines, which are still
     /// loading it (the first player of each, 0: who watches). After so many milliseconds it goes on
-    /// without them (0: nobody can say, the host itself is loading, and says it again and again).
+    /// without them (0: nobody can say, the host itself is loading, and says it again and again; in a
+    /// room: the match has begun there).
     /// None: it does not. (since 25)
     Waits {
         players: Vec<u8>,
