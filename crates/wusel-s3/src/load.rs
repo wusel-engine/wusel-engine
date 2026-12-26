@@ -538,15 +538,19 @@ pub fn start_with_tower(w: &mut World<'_>, player: u8, goods: StartGoods) -> Lef
         }
     }
     let mut taken: Vec<Pos> = Vec::new();
-    let people = people.iter().flat_map(|&(kind, count)| std::iter::repeat_n(tribe.own(kind), count as usize));
+    let list = &people;
+    let people = list.iter().flat_map(|&(kind, count)| std::iter::repeat_n(tribe.own(kind), count as usize));
     for kind in people {
-        let camp = start.plus(camp(kind));
+        let place = start.plus(camp(kind));
         let fits = |w: &World<'_>, apart: i32, p: Pos| {
             is_near(w, p) && taken.iter().all(|s| s.distance(p) >= apart) && !stacks.contains(&p)
         };
-        // They stand as they came, not in rows: anywhere in the smallest circle that has room.
-        let loose = (2..=CAMP_RADIUS).find_map(|radius| {
-            let free: Vec<Pos> = rings(camp, 0, radius).filter(|&p| fits(w, 2, p)).collect();
+        // They stand as they came, not in rows and not close together: anywhere in a circle with nearly
+        // five fields for each of the group (18 of them within 5 fields, 38 within 8 in the original).
+        let group = list.iter().filter(|&&(k, _)| camp(tribe.own(k)) == camp(kind)).map(|&(_, count)| count as i32).sum::<i32>();
+        let smallest = (2..CAMP_RADIUS).find(|r| 3 * r * (r + 1) + 1 >= group * 47 / 10).unwrap_or(CAMP_RADIUS);
+        let loose = (smallest..=CAMP_RADIUS).find_map(|radius| {
+            let free: Vec<Pos> = rings(place, 0, radius).filter(|&p| fits(w, 2, p)).collect();
             (!free.is_empty()).then(|| free[w.s.rng.range(0, free.len() as i32 - 1) as usize])
         });
         let place = |apart: i32| rings(start, 0, CAMP_RADIUS).find(|&p| fits(w, apart, p));
@@ -600,5 +604,23 @@ mod tests {
         let near = |p: &Pos| all.iter().filter(|q| *q != p).map(|q| q.distance(*p)).min();
         assert!(all.iter().all(|p| near(p) >= Some(2)), "{all:?}");
         assert!(all.iter().any(|p| p.x % 2 == 0) && all.iter().any(|p| p.x % 2 != 0), "{all:?}");
+    }
+
+    /// With room around, the carriers and craftsmen stand as loosely as in the original: 38 people
+    /// with medium goods, about 18 of them within 5 fields and all within 8.
+    #[test]
+    fn people_stand_loosely() {
+        for seed in 1..6 {
+            let mut player = Player::new(People::Roman, 0);
+            player.start = at(80, 80);
+            let mut state = State::new(S3Ground::new(160, 160, 1, |_| Tile::default()), vec![player], Options::default(), seed);
+            state.with(|w| start_with_tower(w, 0, StartGoods::Medium)).unwrap();
+            let middle = at(80, 80).plus(camp(MovableKind::Bearer));
+            let behind = state.movables.iter().filter(|m| m.visible && m.kind.arm().is_none() && m.kind != MovableKind::Donkey);
+            let away: Vec<i32> = behind.map(|m| m.pos.distance(middle)).collect();
+            let within = |r: i32| away.iter().filter(|&&d| d <= r).count();
+            assert_eq!(away.len(), 38);
+            assert!((11..=23).contains(&within(5)) && within(9) == 38, "{away:?}");
+        }
     }
 }

@@ -287,7 +287,9 @@ impl<'a> Reader<'a> {
             let p = pos.plus(o);
             !self.g.inside(p) || data.ground.contains(&self.g.landscape(p))
         };
-        if !data.area.iter().all(fits) || !data.border.iter().all(around) || !self.has_gap(data, pos) {
+        // (what lies beside a house does not matter: in the running original they stand right at rivers
+        // and beaches)
+        if !data.area.iter().all(fits) || data.mine && !data.border.iter().all(around) || !self.has_gap(data, pos) {
             return None;
         }
         if data.mine {

@@ -217,6 +217,22 @@ fn nothing_can_be_built_where_something_is_in_the_way() {
     });
 }
 
+/// Houses stand right at a river or a beach, but not on it.
+#[test]
+fn a_house_beside_a_river() {
+    for beside in [Landscape::River1, Landscape::River4, Landscape::Sand] {
+        let mut s = meadow(|p| Tile { landscape: if p.x == 62 { beside } else { Landscape::Grass }, ..Tile::default() });
+        s.with(|w| settle(w, 0, at(50, 50)));
+        let kind = BuildingKind::Stonecutter;
+        let area = crate::data::building(People::Roman, kind).unwrap().area.clone();
+        for y in 45..55 {
+            let last = (50..62).rev().map(|x| at(x, y)).find(|&p| s.read().unwrap().can_build(0, kind, p)).expect("room at the river");
+            let right = area.iter().map(|&o| last.plus(o).x).max();
+            assert_eq!(right, Some(61), "{beside:?} at {last:?}");
+        }
+    }
+}
+
 /// A village with everything a house needs.
 fn building_site(kind: BuildingKind) -> (State, BuildingId) {
     let mut s = meadow(|p| Tile { height: 10 + (p.x as i32 / 7 % 3) as u8, ..Default::default() });
