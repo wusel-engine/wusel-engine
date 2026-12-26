@@ -3066,20 +3066,20 @@ fn chapters_with_a_controller() {
         d.wait(0.3);
         assert!(d.reads("Coal and stone: bread"), "{:?}", d.texts());
         // (the chapter is longer than the page: its ways are far below)
-        let at = |d: &Desk| d.ui.focused(0).map(|f| f.id);
+        let at = |d: &mut Desk| d.ui.focused(0).map(|f| f.id);
         d.push(1, B::Right);
         assert!(d.reads("Coal and stone: bread"), "it stays while somebody goes across");
         for _ in 0..40 {
-            if at(&d) == Some("go:book:s4.food".into()) {
+            if at(&mut d) == Some("go:book:s4.food".into()) {
                 break;
             }
             d.push(1, B::Down);
         }
-        assert_eq!(at(&d), Some("go:book:s4.food".into()), "{screen:?}");
+        assert_eq!(at(&mut d), Some("go:book:s4.food".into()), "{screen:?}");
         d.push(1, B::South);
         d.wait(0.3);
         assert!(d.reads("How many of each"), "{:?}", d.texts());
-        assert_eq!(at(&d), Some("book:s4.food".into()));
+        assert_eq!(at(&mut d), Some("book:s4.food".into()));
     }
 }
 
