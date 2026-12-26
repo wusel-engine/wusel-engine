@@ -65,9 +65,10 @@ const TERRAINS: usize = 64;
 
 pub(crate) struct GroundRenderer {
     ground: Ground,
-    land: wgpu::RenderPipeline,
-    edge: wgpu::RenderPipeline,
-    road: wgpu::RenderPipeline,
+    /// Land, seams and roads: enlarged or in the pictures' own size, and made smaller. None in
+    /// Settlers I.
+    pipelines: Option<[[wgpu::RenderPipeline; 3]; 2]>,
+    smaller: bool,
     layout: wgpu::BindGroupLayout,
     frame: wgpu::Buffer,
     tables: wgpu::Buffer,
@@ -372,7 +373,10 @@ impl GroundRenderer {
             attributes: &wgpu::vertex_attr_array![0 => Uint32],
         };
         let part = [Some(part)];
-        let pipeline = |name: &str, buffers: &[Option<wgpu::VertexBufferLayout>]| {
+        let repeats = ground.terrains.iter().any(|t| matches!(t.mapping, Mapping::Repeat { .. }));
+        let same = [("INDEXED", indexed as f64), ("REPEATS", repeats as u8 as f64), ("SRGB", format.is_srgb() as u8 as f64)];
+        let pipeline = |name: &str, buffers: &[Option<wgpu::VertexBufferLayout>], smaller: bool| {
+            let constants = [same[0], same[1], same[2], ("SMALLER", smaller as u8 as f64)];
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(name),
                 layout: Some(&pipelines),
@@ -385,7 +389,7 @@ impl GroundRenderer {
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
                     entry_point: Some("paint"),
-                    compilation_options: Default::default(),
+                    compilation_options: wgpu::PipelineCompilationOptions { constants: &constants, ..Default::default() },
                     targets: &[Some(wgpu::ColorTargetState {
                         format,
                         blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
@@ -407,13 +411,14 @@ impl GroundRenderer {
                 mapped_at_creation: false,
             })
         };
+        let all = |smaller| [pipeline("land", &[], smaller), pipeline("edge", &part, smaller), pipeline("road", &part, smaller)];
+        let pipelines = ground.masked.is_none().then(|| [false, true].map(all));
         let masked = ground.masked.as_ref();
         let masked = masked.map(|m| MaskedGround::new(device, queue, format, m)).transpose()?;
         Ok(Self {
             masked,
-            land: pipeline("land", &[]),
-            edge: pipeline("edge", &part),
-            road: pipeline("road", &part),
+            pipelines,
+            smaller: false,
             layout,
             frame: buffer("ground frame", size_of::<Frame>()),
             tables: buffer("ground tables", TERRAINS * size_of::<Terrain>() + 64),
@@ -620,6 +625,7 @@ impl GroundRenderer {
             pad: [0; 3],
         };
         queue.write_buffer(&self.frame, 0, bytemuck::bytes_of(&frame));
+        self.smaller = zoom < 0.999;
         let Some(nodes) = self.nodes.as_mut().filter(|n| n.listed != Some(*window)) else { return };
         let [seams, roads] = &mut self.lists;
         list(&nodes.more, land, window, [&mut seams.parts, &mut roads.parts]);
@@ -633,9 +639,16 @@ impl GroundRenderer {
         pass.set_bind_group(0, &nodes.bind, &[]);
         let only_roads = only_roads && self.masked.is_none();
         // All seams (waves) over all terrains, all roads over all seams.
-        let (land, steps) = match self.masked.as_ref().map(MaskedGround::pipelines) {
-            Some((land, [wave, road])) => (land, [(wave, 6), (road, 6)]),
-            None => (&self.land, [(&self.edge, 3), (&self.road, 6)]),
+        let (land, steps) = match (&self.masked, &self.pipelines) {
+            (Some(masked), _) => {
+                let (land, [wave, road]) = masked.pipelines();
+                (land, [(wave, 6), (road, 6)])
+            }
+            (_, Some(all)) => {
+                let [land, edge, road] = &all[self.smaller as usize];
+                (land, [(edge, 3), (road, 6)])
+            }
+            _ => return,
         };
         if !only_roads {
             pass.set_pipeline(land);
