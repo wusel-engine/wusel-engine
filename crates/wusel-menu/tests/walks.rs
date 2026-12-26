@@ -655,6 +655,39 @@ fn the_rules_of_a_match_are_only_its_rules() {
     assert_eq!(rules_said(&d), "Rules: Recommended", "a preset for everything is one for matches, too");
 }
 
+/// The balance that others made and the one to come are one press away in a match, too; older ones and those
+/// of others are where all versions are.
+#[test]
+fn a_match_with_the_balance_of_others() {
+    use wusel_options::balances::{self, KEY};
+    let mut d = first_match();
+    d.menu.world.presets.extend(sample::many().presets.into_iter().filter(|p| balances::of(&p.id).is_some()));
+    let name = |id: &str| format!("{} {}", if id == "ubo" { "UBO" } else { "UBO Preview" }, balances::of(id).unwrap().0.version);
+    let number = |d: &Desk| setup(d).changes.iter().find_map(|c| c.1.0.get(KEY).copied());
+    d.say("rules-preset", What::Press);
+    assert_eq!(rows(&d), ["Vanilla".into(), "Recommended".into(), name("ubo"), name("ubo-test")]);
+    for id in ["ubo", "ubo-test"] {
+        d.click(&format!("preset:{id}"));
+        assert_eq!((d.menu.page(), rules_said(&d), rules_noted(&d)), ("free", format!("Rules: {}", name(id)), String::new()));
+        assert_eq!(number(&d), Some(balances::of(id).unwrap().0.number));
+        assert_eq!(d.menu.world.preset, 2, "nothing of the player's own is touched");
+        d.say("rules-preset", What::Press);
+    }
+    // one of the many, and then it is at hand as well
+    let other = balances::versions().find(|p| p.id.starts_with("community")).unwrap();
+    let b = balances::of(&other.id).unwrap().0;
+    d.click("all-presets");
+    d.say("which", What::Choose(0));
+    d.say("search", What::Text(b.date.clone()));
+    d.click(&format!("preset:{}", other.id));
+    assert_eq!((d.menu.page(), number(&d)), ("free", Some(b.number)));
+    assert!(rules_said(&d).starts_with("Rules: Community patch"), "{}", rules_said(&d));
+    d.say("rules-preset", What::Press);
+    assert_eq!((rows(&d).len(), rows(&d).iter().filter(|n| n.starts_with("Community patch")).count()), (5, 1));
+    d.click("preset:recommended");
+    assert_eq!((rules_said(&d).as_str(), number(&d)), ("Rules: Recommended", None));
+}
+
 /// How a match is won: a list in which each goal says what it means, and that stays below the chosen one.
 #[test]
 fn a_goal_says_what_it_means() {
