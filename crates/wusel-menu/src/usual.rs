@@ -838,7 +838,7 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<
     let both = tale.is_some();
     // (between a story and several rows of buttons there is no room for it on a small screen: it
     // floats beside what somebody is at)
-    let tight = both && !side.is_empty() && room.h < 940.0 && act.is_some_and(|p| count(&p.body) > 1);
+    let tight = both && !side.is_empty() && (room.h < 940.0 || is_held(room)) && act.is_some_and(|p| count(&p.body) > 1);
     let explains = explains.filter(|_| !tight);
     // (and of those buttons only the one of the page stays where they take the most)
     let mut stays = None;
