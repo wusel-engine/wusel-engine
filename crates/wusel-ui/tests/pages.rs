@@ -6,11 +6,12 @@ use crate::{app, desk, words};
 use app::KINDS;
 use desk::{Desk, SKINS, screens, skin};
 use wusel_input::{
-    device::{PadAxis, PadButton as B, TouchPhase},
+    device::{EventKind, PadAxis, PadButton as B, TOUCH, TouchPhase},
     key::Key,
 };
 use wusel_ui::{
-    node::{Id, Len, column, id, label, press, rich, row, scroll, space},
+    node::{Id, Len, column, id, label, press, rich, row, scroll, space, title},
+    page::{Body, Page},
     screen::Screen,
     ui::{Event, Grip, Place, What},
 };
@@ -509,6 +510,47 @@ fn a_finger_scrolls_flicks_and_holds() {
     d.finger(TouchPhase::Up, x, y);
     d.wait(1.0);
     assert_eq!(d.ui.page(), id("campaigns"));
+}
+
+/// The help about something is there while a finger rests on it: beside or below it, and never
+/// over a heading. A tap leaves none behind.
+#[test]
+fn a_finger_sees_help_only_while_it_rests() {
+    let help = "An empty land of the size you want.";
+    // (as wide as the page, under its name and above another heading)
+    let nodes = move || {
+        let button = |name: &str| press(name, row(vec![label("New map")]).width(Len::Units(1800.0)));
+        vec![title("Map editor").id(id("title")), button("first").help(help), title("More").id(id("more")), button("second").help(help)]
+    };
+    let mut d = Desk::new("night", "en", Screen { touch: true, ..HD });
+    d.ui.open(Page::new("tips", "own", "").with("main", Body::Own(std::rc::Rc::new(move |_| column(nodes())))));
+    d.wait(1.0);
+    let tip = |d: &Desk| d.ui.floating().iter().find(|t| &*t.text == help).map(|t| t.at);
+    for name in ["first", "second"] {
+        let (x, y) = d.at(name);
+        // a tap, also one that is over before anybody looks
+        for frames in [0, 1, 5] {
+            d.input.devices.window(TOUCH, EventKind::Touch { finger: 1, phase: TouchPhase::Down, x, y });
+            (0..frames).for_each(|_| _ = d.frame());
+            d.finger(TouchPhase::Up, x, y);
+            for _ in 0..20 {
+                assert!(tip(&d).is_none(), "{name}, tapped for {frames} pictures");
+                d.wait(0.1);
+            }
+        }
+        d.finger(TouchPhase::Down, x, y);
+        d.wait(0.8);
+        let at = tip(&d).expect("the help is shown");
+        for other in ["title", "more", name] {
+            assert_eq!(at.cut(&d.ui.rect(id(other)).unwrap()).area(), 0.0, "{name}: over {other}");
+        }
+        assert!(at.bottom() > d.ui.rect(id(name)).unwrap().y, "above {name}, under the hand");
+        d.finger(TouchPhase::Move, x, y - 200.0);
+        d.wait(0.2);
+        assert!(tip(&d).is_none(), "it goes when the finger does something else");
+        d.finger(TouchPhase::Up, x, y - 200.0);
+        d.wait(0.2);
+    }
 }
 
 /// 3000 rows: letters, pages, the end, and the strip.
