@@ -316,23 +316,26 @@ fn shaman_enslaves_civilians() {
     );
 }
 
-/// A map for six with a dark temple in it: nobody knows where it lies.
+/// A mission with three dark temples: only their own side knows where they lie.
 #[test]
 fn nobody_sees_the_temple_of_others() {
-    let Some(mut g) = game("Map/Multiplayer/UnitedNations.map") else {
+    let Some(mut g) = game("Map/Campaign/MD_roman5.map") else {
         return;
     };
     let all: Vec<(u8, Pos)> = (1..=g.players.len() as u8)
         .flat_map(|p| g.dark_buildings_of(p, &[bt::DARK_TEMPLE, bt::FORTRESS]).into_iter().map(move |t| (p, t)))
         .map(|(p, t)| (p, pos(&g, t)))
         .collect();
-    assert!(!all.is_empty());
+    assert_eq!(all.len(), 3);
     let mut fogs: Vec<Fog> = (1..=g.players.len() as u8).map(|p| Fog::new(&g, p)).collect();
     for step in 0..2 {
         for f in &fogs {
             for &(owner, at) in &all {
-                let seen = if f.player == owner { 0 } else { 7 };
-                assert_eq!(f.value(at), seen, "player {} and the temple of {owner} at {at:?}, step {step}", f.player);
+                if f.player == owner {
+                    assert!(f.visible(at), "player {owner} and their own temple at {at:?}, step {step}");
+                } else if g.alliance(f.player) != g.alliance(owner) {
+                    assert_eq!(f.value(at), 7, "player {} and the temple of {owner} at {at:?}, step {step}", f.player);
+                }
             }
         }
         for _ in 0..400 {
