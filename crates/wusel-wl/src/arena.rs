@@ -19,11 +19,11 @@ impl Id {
     }
 
     /// As one number, for scripts.
-    pub(crate) fn packed(self) -> u64 {
+    pub fn packed(self) -> u64 {
         u64::from(self.slot) << 32 | u64::from(self.number)
     }
 
-    pub(crate) fn unpacked(n: u64) -> Id {
+    pub fn unpacked(n: u64) -> Id {
         Id { number: n as u32, slot: (n >> 32) as u32 }
     }
 }

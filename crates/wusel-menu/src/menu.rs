@@ -74,10 +74,10 @@ pub struct Menu {
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 49] = [
+pub const KINDS: [&str; 50] = [
     "start", "extras", "games", "campaigns", "campaign", "briefing", "free", "starts", "repeat", "modes", "maps", "library", "generator", "map-key", "symmetry", "online", "ranked", "saves", "saving", "replays",
     "options", "topic", "first-day", "preset", "presets", "numbers", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits",
-    "news", "welcome", "loading", "result", "minds", "mind", "help", "plans", "sources", "own-copies", "edition", "setup", "players", "report", "book",
+    "news", "welcome", "loading", "result", "minds", "mind", "duel", "help", "plans", "sources", "own-copies", "edition", "setup", "players", "report", "book",
 ];
 
 /// The page below what stands beside a window of a match ([`Menu::open_house`]): nothing is on it.
@@ -391,6 +391,7 @@ impl Menu {
             "chains" => self.ask_economy(),
             "book" => self.ask_houses(),
             "own-copies" => self.out(Out::Own(OwnStep::Look)),
+            "duel" => self.first_armies(),
             "edition" => self.out(Out::Edition(EditionStep::Look)),
             "online" => self.out(Out::Look(true)),
             "library" => self.out(Out::Offers(false)),
@@ -410,6 +411,10 @@ impl Menu {
             "online" => self.out(Out::Look(false)),
             "briefing" if self.world.speaking => self.out(Out::Speak(None)),
             "people" => self.out(Out::Joining(false)),
+            "duel" => {
+                self.world.duel = None;
+                self.out(Out::EndDuel);
+            }
             // back from the editor the next map is for a match again
             "editor" => (self.at.maps.for_editor, self.at.generator.for_editor) = (false, false),
             "controls" => self.world.listening = None,
@@ -563,6 +568,7 @@ impl Menu {
             "loading" => self.loading(),
             "result" => self.result(),
             "minds" => self.minds(),
+            "duel" => self.duel(),
             "plans" => self.plans(),
             "players" => self.players(),
             "report" => self.report(),
@@ -859,8 +865,9 @@ impl Menu {
                 "book" => self.look_by_steps("book", ui.points(seat), &["book:"], name),
                 // (there a click leads on at once: what it is about is told before)
                 "campaigns" | "preset" => self.look(kind, name),
-                // whoever points passes others on the way: only a click shows another one
-                _ => self.look(kind, if ui.points(seat) { "" } else { name }),
+                // whoever points passes others on the way: only a click shows another one (how they came here
+                // counts, not whose buttons are shown: those change only after the mouse has gone a little way)
+                _ => self.look(kind, if ui.steps(seat) { name } else { "" }),
             };
             if changed || chosen {
                 if kind == "maps" {
@@ -913,6 +920,7 @@ impl Menu {
             "setup" => self.on_setup(ui, e, name),
             "people" => self.on_people(ui, e, name, seat),
             "minds" => self.on_minds(ui, e, name),
+            "duel" => self.on_duel(ui, e, name),
             "plans" => self.on_plans(ui, e, name),
             "players" => self.on_players(ui, e, name),
             "report" => self.on_report(ui, e, name),

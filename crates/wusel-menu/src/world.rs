@@ -107,6 +107,8 @@ pub struct World {
     pub to_replay: bool,
     pub numbers: Vec<Numbers>,
     pub chains: Chains,
+    /// For the page `duel`; `None`: these armies have not met yet.
+    pub duel: Option<Fights>,
     /// For the page `help`, over a match only.
     pub lookup: Option<Box<Lookup>>,
     pub controls: Vec<Control>,
@@ -984,6 +986,15 @@ impl Numbers {
         self.on = on;
         true
     }
+}
+
+/// Two armies that fight many times.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Fights {
+    pub tally: wusel_match::duel::Tally,
+    pub all: u32,
+    /// Nothing more comes.
+    pub over: bool,
 }
 
 /// For the page `chains`.

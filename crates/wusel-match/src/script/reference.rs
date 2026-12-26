@@ -24,7 +24,7 @@ const KINDS: [(Of, &str, &str); 13] = [
     (Of::Clock, "Clock", "What `clock{…}` answers with."),
     (Of::Goal, "Goal", "What `goal{…}` answers with."),
     (Of::Score, "Score", "What `score{…}` answers with."),
-    (Of::Job, "Handler", "What `on`, `once`, `every`, `after` and `start` answer with."),
+    (Of::Job, "Handler", "What `on`, `once`, `every`, `after`, `start` and `rule` answer with."),
 ];
 
 fn rows(of: Of) -> impl Iterator<Item = &'static Row> {
@@ -65,7 +65,7 @@ pub fn answers(r: &Row) -> &'static str {
         (Of::Global, "place") => "Place",
         (Of::Global, "area") => "Area",
         (Of::Global, "named") => "Building|Unit",
-        (Of::Global, "on" | "once" | "every" | "after" | "start") => "Handler",
+        (Of::Global, "on" | "once" | "every" | "after" | "start" | "rule") => "Handler",
         (Of::Global, "wait_for") => "Event?",
         (Of::Global, "wait_until") => "any",
         (Of::Global, "wait_for_goals") => "boolean",
@@ -84,6 +84,8 @@ pub fn answers(r: &Row) -> &'static str {
         (Of::Player | Of::Area, "units") | (Of::Player, "create") => "Units",
         (Of::Team | Of::List, "players" | "people" | "computers") => "Players",
         (Of::Place, "edge") => "Place",
+        (Of::Place, "player") => "Player?",
+        (Of::Place, "ground") => "string?",
         (Of::Place, "distance") => "integer",
         (Of::Area, "center") => "Place",
         (Of::Area, "holder") => "Team?",
@@ -167,6 +169,25 @@ fn sentence(r: &Row) -> String {
     format!("- **`{}`**{answer}: {}  \n  `{}`\n", written(r), r.says, r.example)
 }
 
+/// What stands in the braces of `rule`.
+const RULES: &str = "
+## Rules
+
+`rule{ name = …, on = …, when = { … }, does = { … }, pause = …, times = … }` is \"when … then …\" without functions. Only `does` must be there.
+
+What can stand in `when`:
+
+- `{ \"soldiers\", player(1), \"<\", 10 }`: how many of something somebody has, compared with a number. An area may stand behind who it is: `{ \"soldiers\", player(1), area(\"hill\"), \">=\", 5 }`. The signs are `<` `>` `<=` `>=` `==` `~=`; without one it is enough that there is something.
+- `{ \"alive\", player(2) }`, `{ \"level\", captain, \">\", 1 }`, `{ \"allowed\", player(1), \"castle\" }`: everything else that somebody is or can be asked.
+- `{ \"time\", \">\", 20 }`: minutes of the match.
+- `{ \"chance\", 30 }`: 30 percent. The dice are thrown when all the rest is true; if they say no, the rule rests as well.
+- `{ \"any\", {…}, {…} }`: one of these; `{ \"not\", {…} }`: none of these; `{ \"all\", {…}, {…} }`: all of these.
+
+What can stand in `does`: `{ \"give\", player(1), \"board\", 5 }` is `player(1):give(\"board\", 5)`, and so on with everything that can be called. `{ \"wait\", 10 }` waits 10 seconds before the rest.
+
+A rule with `on = \"building_lost\"`, or `on = { \"building_lost\", what = \"towers\" }`, does not look once a second but when that happens. There a text can stand for who it is: `{ \"give\", \"player\", \"board\", 5 }` gives it to the `player` of the event. Everywhere a function can stand, too; it gets the event.
+";
+
 /// The page for the wiki.
 pub fn wiki() -> String {
     let mut p = String::from(
@@ -186,6 +207,7 @@ pub fn wiki() -> String {
         let has: Vec<_> = e.fields().iter().map(|f| format!("`{f}`")).collect();
         let _ = writeln!(p, "| `{}` | {} | {} |", e.name(), has.join(" "), e.says());
     }
+    p += RULES;
     let list = |of: &[&str]| of.iter().map(|w| format!("`{w}`")).collect::<Vec<_>>().join(", ");
     let _ = write!(
         p,
@@ -194,18 +216,32 @@ pub fn wiki() -> String {
         list(head::known(Kind::Map)),
         list(head::IN_SETTING),
     );
-    p += "\n## Goods, buildings, people\n\nEvery word is understood in both games if there is a tick for both. `iron-mine` and `Iron mine` are the same as `iron_mine`.\n";
+    p += "\n## Goods, buildings, people\n\nA tick says which games have it; a script can use every word in all of them. The first game has what The Settlers II has, but less of it. `iron-mine` and `Iron mine` are the same as `iron_mine`.\n";
+    const GAMES: [(GameId, &str, &str); 4] =
+        [(GameId::S2, "II", "The Settlers II"), (GameId::S3, "III", "The Settlers III"), (GameId::S4, "IV", "The Settlers IV"), (GameId::Wl, "Widelands", "Widelands")];
     let kinds: [(&str, fn(&words::What) -> bool); 4] =
         [("Goods", words::What::has_goods), ("Buildings", words::What::has_houses), ("People, ships, machines", words::What::has_units), ("Spells", words::What::has_spells)];
+    let row = |cells: Vec<String>| format!("| {} |\n", cells.join(" | "));
     for (title, fits) in kinds {
-        let _ = write!(p, "\n### {title}\n\n| Word | | Settlers III | Settlers IV |\n|---|---|---|---|\n");
-        for w in words::all().iter().filter(|w| fits(&w.what)) {
-            let tick = |game| if w.what.is_in(game) { "✓" } else { "" };
+        let _ = write!(p, "\n### {title}\n\n| Word | |");
+        GAMES.iter().for_each(|g| p += &format!(" {} |", g.1));
+        p += "\n|---|---|---|---|---|---|\n";
+        let (shared, own): (Vec<_>, Vec<_>) = words::all().iter().filter(|w| fits(&w.what)).partition(|w| !w.name.contains(':'));
+        for w in shared {
             let several = if w.is_group { ", several" } else { "" };
-            let _ = writeln!(p, "| `{}` | {}{several} | {} | {} |", w.name, words::say(&w.name, "en"), tick(GameId::S3), tick(GameId::S4));
+            let about = format!("{}{several}", words::say(&w.name, "en"));
+            let ticks = GAMES.iter().map(|g| if w.what.is_in(g.0) { "✓".to_string() } else { String::new() });
+            p += &row([format!("`{}`", w.name), about].into_iter().chain(ticks).collect());
+        }
+        // what a single game calls its things is known to whoever looks for it
+        for (game, _, name) in GAMES {
+            let names: Vec<&str> = own.iter().filter(|w| w.what.is_in(game)).map(|w| w.name.as_str()).collect();
+            if !names.is_empty() {
+                let _ = write!(p, "\nOnly in {name}: {}.\n", list(&names));
+            }
         }
     }
-    let _ = write!(p, "\n`land` counts points of land. `has` also knows {}.\n", list(&words::ABILITIES));
+    let _ = write!(p, "\n`land` counts points of land, `trees` and `rocks` what grows and lies there, whoever owns that. `has` also knows {}.\n", list(&words::ABILITIES));
     p
 }
 
@@ -348,5 +384,7 @@ mod tests {
         }
         assert!(page.contains("- **`clock{ text = …, seconds = … }`** → *Clock*"));
         assert!(page.contains("- **`player:count(what, area?)`** → *integer*"));
+        assert!(page.contains("| `headquarters` | headquarters, several | ✓ |  |  | ✓ |"));
+        assert!(words::all().iter().all(|w| page.contains(&format!("`{}`", w.name))));
     }
 }

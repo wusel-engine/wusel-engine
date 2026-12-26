@@ -193,7 +193,7 @@ impl State {
 
     pub fn hostile(&self, a: u8, b: u8) -> bool {
         let (Some(p), Some(q)) = (self.players.get(usize::from(a)), self.players.get(usize::from(b))) else { return false };
-        a != b && !self.peaceful && p.plays && q.plays && (p.team == 0 || p.team != q.team) && !p.peace.contains(&b)
+        a != b && !self.peaceful && !self.truce && p.plays && q.plays && (p.team == 0 || p.team != q.team) && !p.peace.contains(&b)
     }
 
     /// Nobody attacks anybody in this match, and nobody can change that.
@@ -298,13 +298,14 @@ impl State {
         self.note(Note::Message { player: owner, message });
     }
 
-    /// Not again so soon and so near.
-    pub(crate) fn tell_once(&mut self, owner: u8, news: News, at: Pt, timeout: u32, radius: u32) {
+    /// Not again so soon and so near. `true`: it was told.
+    pub(crate) fn tell_once(&mut self, owner: u8, news: News, at: Pt, timeout: u32, radius: u32) -> bool {
         let old = self.players[usize::from(owner)].messages.iter().rev().take_while(|m| self.time < m.time + timeout);
         let known = old.into_iter().any(|m| m.news.like(&news) && m.at.is_some_and(|p| self.ground.distance(p, at) <= radius));
         if !known {
             self.tell(owner, news, Some(at));
         }
+        !known
     }
 
     // ------------------------------------------------------------ sight
@@ -469,7 +470,7 @@ impl State {
         self.note(Note::Land { at, radius: radius + 2 });
     }
 
-    fn land_changed(&mut self, by: u8, at: Pt, radius: u32) {
+    pub(crate) fn land_changed(&mut self, by: u8, at: Pt, radius: u32) {
         let radius = radius + 2;
         self.ground.recalc(at, radius);
         self.note(Note::Land { at, radius });
@@ -504,6 +505,13 @@ impl State {
         if d.buildcost.is_none() || !me.buildings[kind.index()] || !tribe.buildings.iter().any(|b| b.0 == kind) {
             return false;
         }
+        let useful = (!d.needs_seafaring && !d.needs_waterways) || (d.needs_seafaring && self.seafaring) || (d.needs_waterways && self.longest_waterway >= 2);
+        useful && self.has_room(player, kind, p)
+    }
+
+    /// Whether the player's land is right for it, whoever may build what.
+    pub(crate) fn has_room(&self, player: u8, kind: BuildingId, p: Pt) -> bool {
+        let d = &self.data.buildings[kind.index()];
         let door = self.ground.next(p, Dir::SE);
         let inside = |p: Pt| self.ground.inside(p, player);
         if !inside(p) || !inside(door) {
@@ -524,8 +532,7 @@ impl State {
             Some(BuildingSize::Port) => c & caps::SIZE == caps::BIG && c & caps::PORT != 0,
             _ => c & caps::SIZE >= self.building_size(kind),
         };
-        let useful = (!d.needs_seafaring && !d.needs_waterways) || (d.needs_seafaring && self.seafaring) || (d.needs_waterways && self.longest_waterway >= 2);
-        fits && useful && (self.ground.caps_for(player, door) & caps::FLAG != 0 || self.ground.flag(door).is_some())
+        fits && (self.ground.caps_for(player, door) & caps::FLAG != 0 || self.ground.flag(door).is_some())
     }
 
     /// From the first one to this one, as they are enhanced.

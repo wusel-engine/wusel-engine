@@ -491,6 +491,10 @@
  "With a mouse, lists show what you click, not what the pointer happens to pass: news, maps, saves, presets and all others.": "使用鼠标时，列表只显示你点击的条目，而不再是指针经过的条目：新消息、地图、存档、预设以及其他所有列表。",
  "The program, your games, maps, settings and savegames together in one folder or ZIP file, for a stick or another computer: Options, General, Expert options, “My own edition”.": "把程序、你的游戏、地图、设置和存档一起放进一个文件夹或ZIP文件，方便放进U盘或带到另一台电脑：选项 → 常规 → 高级选项 →“我的专属版本”。",
  "Computer players that only know the map, or whose mines never run dry, are no longer called cheats: the choice says it in a plain line. The word stays for those that are given goods, people or soldiers, or whose soldiers fight better.": "只是知道地图、或者矿山永不枯竭的电脑玩家，不再被称为作弊：选择时会用一行普通文字说明。只有免费获得货物、居民或士兵，或者士兵更善战的电脑玩家，才仍标为作弊。",
+ "A match that you play alone can go on as a simulation: at any speed or until something happens, with houses, people, wares and land changed by hand, and with curves that compare several ways.": "独自进行的对局可以作为模拟继续：以任意速度运行，或直到发生某件事为止，手动改变建筑、人员、货物和土地，并用曲线比较多种走向。",
+ "Who wins? Under free play two armies fight as often as you want, and you see how often each of them wins.": "谁会获胜？在自由游戏中，两支军队可以按你想要的次数交战，并显示各自获胜的频率。",
+ "Modes and scripts for The Settlers I, II and Widelands, too. King of the hill, Capital and Helping hand are there for them.": "工人物语1、2和 Widelands 现在也有模式和脚本，可用山丘之王、都城和援助之手。",
+ "Scripts: rules without functions (\"when … then …\", `rule`), signs on the map, and workshops, trees, land and health for scripts to ask about.": "脚本：无需函数的规则（“当……就……”，`rule`）、地图上的标记，脚本还能查询作坊、树木、土地和生命值。",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "引擎内部的小修复和改进，这次没有新内容可看。",
  "Small fixes and improvements.": "小修复和改进。",
  "0.4.357": [

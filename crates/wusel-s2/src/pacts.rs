@@ -136,6 +136,20 @@ impl State {
         }
     }
 
+    /// Two players have a treaty for ever, or none at all, whatever they think of it.
+    pub(crate) fn set_pact(&mut self, kind: PactKind, a: u8, b: u8, on: bool) {
+        if a == b || on == (self.pact(kind, a, b) == PactState::Accepted) && self.pact_mut(kind, a, b).length.is_none() {
+            return;
+        }
+        self.end_pact(a, b, kind);
+        if on {
+            let pact = Pact { state: PactState::Accepted, start: self.events.now(), ..Pact::default() };
+            (*self.pact_mut(kind, a, b), *self.pact_mut(kind, b, a)) = (pact, pact);
+        }
+        self.pact_changed(a);
+        self.pact_changed(b);
+    }
+
     fn end_pact(&mut self, a: u8, b: u8, kind: PactKind) {
         *self.pact_mut(kind, a, b) = Pact::default();
         *self.pact_mut(kind, b, a) = Pact::default();

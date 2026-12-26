@@ -128,7 +128,7 @@ impl State {
     /// win together.
     pub(crate) fn contest_step(&mut self) {
         let now = self.now();
-        if self.contest.as_ref().is_none_or(|c| c.end != Some(now)) || self.decided {
+        if self.contest.as_ref().is_none_or(|c| c.end != Some(now)) || self.decided || self.script_decides {
             return;
         }
         let amounts = self.contest_amounts();

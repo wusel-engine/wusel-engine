@@ -148,6 +148,8 @@ pub(super) enum Local {
     Sharper,
     /// The chains of goods, from this kind of building.
     Chains(Option<u16>),
+    /// The panel for trying things in the match.
+    TryThings,
     /// Everything one can look up, over the match (`told.rs`).
     Help,
     /// So much of a good shall lie in stock (`targets.rs`).
@@ -281,6 +283,8 @@ pub enum UiEvent {
     GiveUp,
     /// The chains of goods, from this kind of building.
     Chains(Option<u16>),
+    /// The panel for trying things in the match.
+    TryThings,
     /// Everything one can look up ([`Ui::asked`]).
     Help,
 }
@@ -443,6 +447,8 @@ pub struct Ui {
     /// Where the "?" is for them.
     pub help_at: Option<crate::fingers::Area>,
     finger_pictures: Vec<(crate::fingers::Symbol, u32, SpriteRef)>,
+    /// Whoever plays here plays alone and may try things in the match.
+    pub tries: bool,
     /// Nobody plays here: a replay, or a match of others.
     pub watches: bool,
     /// What whoever leaves now has not saved.
@@ -695,6 +701,7 @@ impl Ui {
             fingers: Vec::new(),
             help_at: None,
             finger_pictures: Vec::new(),
+            tries: false,
             audio_saved: (100, 100),
             player: 1,
             players: 0,
@@ -1242,6 +1249,7 @@ impl Ui {
                     crate::options::choose([("sharpen", next)]);
                 }
                 Some(Local::Chains(house)) => return Some(UiEvent::Chains(house)),
+                Some(Local::TryThings) => return Some(UiEvent::TryThings),
                 Some(Local::Help) => return Some(UiEvent::Help),
                 None => {}
             }
@@ -2062,12 +2070,12 @@ mod tests {
         for tribe in [0, 1, 2, 4] {
             let ui = Ui::new(&dir, tribe, rules.names()).unwrap();
             let c = ui.container(34).unwrap();
-            // giving up, and a report below it
-            for top in [216, 246] {
+            // giving up, below it the simulation and a report
+            for top in [216, 246, 276] {
                 let under = c.controls.iter().find(|k| i32::from(k.y) + i32::from(k.height) > top && i32::from(k.y) < top + 26);
                 assert!(under.is_none(), "tribe {tribe}: {:?} lies under {top}", under.map(|k| (k.kind, k.y, k.height)));
             }
-            assert!(c.height == 0 || c.height >= 272, "tribe {tribe}: {}", c.height);
+            assert!(c.height == 0 || c.height >= 302, "tribe {tribe}: {}", c.height);
         }
     }
 
