@@ -11,6 +11,7 @@ use crate::{
     marks::Show,
     paper::{Pen, WIDEST},
     picked::obstacle_key,
+    script::View,
 };
 use std::rc::Rc;
 use wusel_input::action::Action;
@@ -47,6 +48,7 @@ pub(crate) enum Sheet {
     Random(usize),
     /// Maps from the same sketch, to choose one.
     Four,
+    Script(View),
     Ask(Ask),
 }
 
@@ -62,8 +64,9 @@ pub(crate) const PLAYERS: usize = 1;
 pub(crate) const CHECK: usize = 2;
 pub(crate) const FAIR: usize = 3;
 pub(crate) const WHOLE: usize = 4;
-pub(crate) const FILE: usize = 5;
-const TABS: [&str; 6] = ["map", "players", "check", "fair", "whole", "file"];
+pub(crate) const SCRIPT: usize = 5;
+pub(crate) const FILE: usize = 6;
+const TABS: [&str; 7] = ["map", "players", "check", "fair", "whole", "script", "file"];
 
 impl Sheet {
     pub fn id(&self) -> Id {
@@ -76,13 +79,14 @@ impl Sheet {
             Sheet::Tribe(_) => "tribe",
             Sheet::Random(_) => "random",
             Sheet::Four => "four",
+            Sheet::Script(v) => v.name(),
             Sheet::Ask(_) => "ask",
         })
     }
 
     /// It is a page of its own and not a sheet.
     pub fn is_page(&self) -> bool {
-        matches!(self, Sheet::Map(_) | Sheet::Random(_) | Sheet::Four | Sheet::More(true) | Sheet::There(_, true))
+        matches!(self, Sheet::Map(_) | Sheet::Random(_) | Sheet::Four | Sheet::Script(_) | Sheet::More(true) | Sheet::There(_, true))
     }
 
     /// It shows what only a look at the whole map tells.
@@ -216,7 +220,7 @@ impl Desk {
         self.entry(key, d, Value::Press("".into()))
     }
 
-    fn choice(&self, prefix: &str, names: &[&str], at: usize) -> Value {
+    pub(crate) fn choice(&self, prefix: &str, names: &[&str], at: usize) -> Value {
         Value::Choice { names: names.iter().map(|n| self.words.say(&format!("map-{prefix}-{n}")).into()).collect(), at }
     }
 
@@ -349,6 +353,7 @@ impl Desk {
             Kit::Select => ("do-choose", None),
             Kit::Height => (["heights-raise", "heights-level", "heights-flatten", "heights-smooth", "heights-rough", "heights-site"][self.hand.heights as usize], Some("do-lower")),
             Kit::Starts | Kit::Things => ("paste", Some("erase")),
+            Kit::Areas if self.names_areas() => ("paste", Some("erase")),
             _ => ("paint", Some("erase")),
         };
         let mut all = vec![(Action::Paint, does)];
@@ -367,7 +372,7 @@ impl Desk {
         all
     }
 
-    fn uses_fingers(&self) -> bool {
+    pub(crate) fn uses_fingers(&self) -> bool {
         self.ui.screen().touch
     }
 
@@ -405,6 +410,7 @@ impl Desk {
         if let Some(t) = self.thing_under(i).and_then(|n| doc.things().get(n)) {
             parts.push(self.thing_words(t));
         }
+        parts.extend(self.areas_at(i).into_iter().filter_map(|n| Some(doc.info().places.get(n)?.name.clone())));
         Some((format!("{x}, {y}"), parts.join(" · ")))
     }
 
@@ -475,6 +481,10 @@ impl Desk {
             let n = self.ed.doc().info().players.len();
             let names = (1..=n.max(1) as u8).map(|o| self.player_name(o).into()).collect();
             lines.push(self.entry("owner", Do::OwnerChoice, Value::Choice { names, at: usize::from(self.hand.master()) - 1 }));
+        }
+        if let Some(a) = self.ed.doc().info().places.get(self.hand.place).filter(|_| self.names_areas()) {
+            let name = a.name.clone();
+            lines.push(self.typed_line("area-name", Do::AreaName, name, crate::named::NAME));
         }
         // (what is copied matters once there is something to copy)
         let idle = kit == Kit::Select && self.selection.is_empty() && self.clip.is_none();
@@ -605,6 +615,17 @@ impl Desk {
                         out.push((i, Do::Animal(n as u8 + 1), usize::from(self.hand.animal) == n + 1));
                     }
                 }
+                Areas::Named => {
+                    let names: Vec<String> = doc.info().places.iter().map(|p| p.name.clone()).collect();
+                    let chosen = self.hand.place;
+                    // (the chosen one is there, however many there are)
+                    let from = (chosen + 1).min(names.len()).saturating_sub(most);
+                    for (n, name) in names.iter().enumerate().skip(from).take(most) {
+                        out.push((Item::new("", name), Do::Area(n), chosen == n));
+                    }
+                    let i = self.sign("new-area", Sign::Plus, Do::Area(names.len()));
+                    out.push((i, Do::Area(names.len()), chosen >= names.len()));
+                }
                 _ => {}
             },
             Kit::Height | Kit::Select => {}
@@ -698,6 +719,7 @@ impl Desk {
             Sheet::Tribe(p) => self.tribe_page(*p),
             Sheet::Random(g) => self.random_page(*g),
             Sheet::Four => self.four_page(),
+            Sheet::Script(v) => self.script_page(*v),
             Sheet::Ask(a) => self.ask_page(*a),
         };
         p.back(&done)
@@ -953,17 +975,25 @@ impl Desk {
             CHECK => self.check_tab(p),
             FAIR => self.fair_tab(p),
             WHOLE => self.whole_tab(p),
+            SCRIPT => self.script_tab(p),
             FILE => self.file_tab(p),
             _ => self.about_tab(p),
         };
         p.with("help", Body::Explain(2))
     }
 
-    fn typed_line(&mut self, key: &str, d: Do, text: String, most: usize) -> Entry {
+    pub(crate) fn typed_line(&mut self, key: &str, d: Do, text: String, most: usize) -> Entry {
         let hint = self.words.say("map-type-here");
         // a field has one line
         let text = text.replace("\r\n", "\n").replace('\n', NEW_LINE);
         self.entry(key, d, Value::Text { text: text.into(), hint: hint.into(), most })
+    }
+
+    /// The language of the texts below.
+    pub(crate) fn language_line(&mut self) -> Entry {
+        let names = LANGUAGES.iter().map(|l| if *l == "*" { self.words.say("map-every-language") } else { self.words.say(&format!("map-language-{l}")) });
+        let languages = Value::Choice { names: names.map(Rc::from).collect(), at: self.texts_in };
+        self.entry("text-language", Do::TextLanguage, languages)
     }
 
     fn about_tab(&mut self, p: Page) -> Page {
@@ -971,8 +1001,6 @@ impl Desk {
         let language = text_language(self.texts_in);
         let texts = [TextKind::Description, TextKind::Tips].map(|k| text_of(self.ed.doc(), k, language));
         let [description, tips] = texts;
-        let names = LANGUAGES.iter().map(|l| if *l == "*" { self.words.say("map-every-language") } else { self.words.say(&format!("map-language-{l}")) });
-        let languages = Value::Choice { names: names.map(Rc::from).collect(), at: self.texts_in };
         let mode = [Mode::Conflict, Mode::Mission, Mode::Cooperation].iter().position(|m| *m == info.mode).unwrap_or(0);
         let goods = [StartGoods::Default, StartGoods::Few, StartGoods::Medium, StartGoods::Many].iter().position(|m| *m == info.start_goods).unwrap_or(0);
         let mut lines = vec![
@@ -984,13 +1012,8 @@ impl Desk {
         lines.push(self.entry("mode", Do::Mode, v));
         let v = self.choice("goods", &["default", "few", "medium", "many"], goods);
         lines.push(self.entry("goods", Do::Goods, v));
-        if info.script.is_some() {
-            let mut e = self.line_to_press("script", Do::Close);
-            e.off = true;
-            lines.push(e);
-        }
         lines.push(self.head("texts"));
-        lines.push(self.entry("text-language", Do::TextLanguage, languages));
+        lines.push(self.language_line());
         lines.push(self.typed_line("description", Do::Description, description, 900));
         lines.push(self.typed_line("tips", Do::Tips, tips, 900));
         p.with("main", Body::Options(lines.into()))

@@ -132,7 +132,7 @@ impl In2 {
 
 pub struct Word {
     pub name: String,
-    /// For words of all games; those of a single one have their names in its files.
+    /// For words of all games and groups; those of a single game have their names in its files.
     pub text: Option<&'static Text>,
     /// Several different things.
     pub is_group: bool,
@@ -426,6 +426,27 @@ fn people_2() -> Vec<Job> {
     Job::ALL.into_iter().filter(|j| *j != Job::BoatCarrier).collect()
 }
 
+/// What several things together are called.
+const GROUPS: [(&str, Text); 17] = [
+    ("land", ["Land", "Land", "Terreno", "Territoire", "Земля", "土地"]),
+    ("trees", ["Trees", "Bäume", "Árboles", "Arbres", "Деревья", "树木"]),
+    ("rocks", ["Rocks", "Felsen", "Rocas", "Rochers", "Скалы", "岩石"]),
+    ("goods", ["Goods", "Waren", "Mercancías", "Marchandises", "Товары", "货物"]),
+    ("food", ["Food", "Nahrung", "Comida", "Nourriture", "Еда", "食物"]),
+    ("weapons", ["Weapons", "Waffen", "Armas", "Armes", "Оружие", "武器"]),
+    ("tools", ["Tools", "Werkzeuge", "Herramientas", "Outils", "Инструменты", "工具"]),
+    ("buildings", ["Buildings", "Gebäude", "Edificios", "Bâtiments", "Здания", "建筑"]),
+    ("towers", ["Towers", "Türme", "Torres", "Tours", "Башни", "塔楼"]),
+    ("headquarters", ["Headquarters", "Hauptquartier", "Cuartel general", "Quartier général", "Штаб", "总部"]),
+    ("mines", ["Mines", "Bergwerke", "Minas", "Mines", "Шахты", "矿山"]),
+    ("units", ["Units", "Einheiten", "Unidades", "Unités", "Юниты", "单位"]),
+    ("soldiers", ["Soldiers", "Soldaten", "Soldados", "Soldats", "Солдаты", "士兵"]),
+    ("workers", ["Workers", "Arbeiter", "Trabajadores", "Ouvriers", "Рабочие", "工人"]),
+    ("ships", ["Ships", "Schiffe", "Barcos", "Navires", "Корабли", "船只"]),
+    ("vehicles", ["Vehicles", "Fahrzeuge", "Vehículos", "Véhicules", "Машины", "车辆"]),
+    ("spells", ["Spells", "Zauber", "Hechizos", "Sorts", "Заклинания", "法术"]),
+];
+
 fn groups() -> Vec<Word> {
     let all4 = |last: u16| (1..=last).collect::<Vec<u16>>();
     let people = |f: fn(u16) -> bool| all4(66).into_iter().filter(|&t| is_somebody(t) && f(t)).collect::<Vec<u16>>();
@@ -475,7 +496,8 @@ fn groups() -> Vec<Word> {
         ("vehicles", units(vec![], &[4, 5], kinds(MovableKind::is_machine), vec![], false)),
         ("spells", spells),
     ];
-    list.into_iter().map(|(name, what)| Word { name: name.into(), text: None, is_group: true, what }).collect()
+    let text = |name: &str| GROUPS.iter().find(|g| g.0 == name).map(|g| &g.1);
+    list.into_iter().map(|(name, what)| Word { name: name.into(), text: text(name), is_group: true, what }).collect()
 }
 
 /// Everything there is a word for.
@@ -702,5 +724,7 @@ mod tests {
     fn words_are_said_in_the_readers_language() {
         assert_eq!(say("swordsman", "de"), "Schwertkämpfer");
         assert_eq!(say("s3:gemsmine", "fr"), "gemsmine");
+        assert_eq!(say("soldiers", "de"), "Soldaten");
+        assert!(all().iter().all(|w| !w.is_group || w.text.is_some()));
     }
 }

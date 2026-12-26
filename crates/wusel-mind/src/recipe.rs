@@ -24,6 +24,7 @@
 //! assert!(recipe.to_text().contains("humour"), "but it is not lost");
 //! ```
 
+use crate::script;
 use crate::words::{self, Act, Ask, GOALS, Kind, NEUTRAL, Of, Text, Trait, Unit, Whom, say};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -67,6 +68,9 @@ pub struct Recipe {
     pub rules: Vec<Rule>,
     /// By [`Cheat::name`]: `true`, or amount and seconds of a gift.
     pub cheats: BTreeMap<String, Value>,
+    /// A program that runs beside plan and rules ([`crate::script`]).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub script: String,
     /// What this version does not know.
     #[serde(flatten)]
     pub extra: Extra,
@@ -271,6 +275,8 @@ pub enum Place {
     Stage(usize),
     /// Position in [`Recipe::rules`].
     Rule(usize),
+    /// A line of [`Recipe::script`]; 0: nobody knows which.
+    Script(u32),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -281,6 +287,8 @@ pub enum What {
     NotInGames,
     /// The list was too long; the rest is gone.
     TooMany,
+    /// In a program; the name is all there is to say, in English.
+    Mistake,
 }
 
 /// Something in a recipe that does not work here. The rest does.
@@ -292,9 +300,12 @@ pub struct Problem {
     pub name: String,
 }
 
+const SCRIPT: Text = ["Script", "Skript", "Script", "Script", "Скрипт", "脚本"];
+
 impl Problem {
     pub fn text(&self, language: &str) -> String {
         let what: Text = match self.what {
+            What::Mistake => [""; 6],
             What::Unknown => ["this version does not know", "kennt diese Version nicht", "esta versión no conoce", "inconnu de cette version", "эта версия не знает", "此版本不识别"],
             What::NotInGames => [
                 "not in the chosen games",
@@ -310,7 +321,12 @@ impl Problem {
             Place::Whole => String::new(),
             Place::Stage(i) => format!("{} {}: ", say(&["Stage", "Phase", "Fase", "Phase", "Этап", "阶段"], language), i + 1),
             Place::Rule(i) => format!("{} {}: ", say(&["Rule", "Regel", "Regla", "Règle", "Правило", "规则"], language), i + 1),
+            Place::Script(0) => format!("{}: ", say(&SCRIPT, language)),
+            Place::Script(n) => format!("{}, {} {n}: ", say(&SCRIPT, language), say(&["line", "Zeile", "línea", "ligne", "строка", "行"], language)),
         };
+        if self.what == What::Mistake {
+            return format!("{place}{}", self.name);
+        }
         format!("{place}{} – {}", self.name, say(&what, language))
     }
 }
@@ -323,6 +339,12 @@ fn clean(text: &str, most: usize) -> String {
     let odd = |c: char| c.is_control() || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}');
     let text: String = text.chars().map(|c| if c.is_whitespace() { ' ' } else { c }).filter(|c| !odd(*c)).take(most).collect();
     text.trim().to_owned()
+}
+
+/// The same for a text of many lines, whole.
+fn clean_lines(text: &str) -> String {
+    let odd = |c: char| c.is_control() && !matches!(c, '\n' | '\t') || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}');
+    if text.contains(odd) { text.replace("\r\n", "\n").chars().filter(|c| !odd(*c)).collect() } else { text.to_owned() }
 }
 
 pub fn game_name(game: GameId) -> &'static str {
@@ -488,6 +510,13 @@ impl Recipe {
         t.character(Place::Whole, &mut self.character);
         t.extra(Place::Whole, &mut self.extra);
         self.tidy_cheats(&mut t);
+        self.script = clean_lines(&self.script);
+        if self.script.trim().is_empty() {
+            self.script.clear();
+        } else {
+            let found = script::mistakes(&self.script).into_iter().take(20);
+            t.problems.extend(found.map(|f| Problem { place: Place::Script(f.line), what: What::Mistake, name: clean(&f.text, 300) }));
+        }
 
         t.cut(Place::Whole, "plan", &mut self.plan, MOST_STAGES);
         self.number_stages();

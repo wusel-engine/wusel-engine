@@ -5,13 +5,12 @@ local wait, every, on, random, match = wait, every, on, random, match
 local pcall, error, type, tostring, pairs, ipairs, unpack = pcall, error, type, tostring, pairs, ipairs, table.unpack
 
 function wait_until(ready, seconds)
-  local n = 0
+  local late = seconds and match.time + seconds
   while true do
     local answer = ready()
     if answer then return answer end
-    if seconds and n >= seconds then return nil end
+    if late and match.time >= late then return nil end
     wait(1)
-    n = n + 1
   end
 end
 
