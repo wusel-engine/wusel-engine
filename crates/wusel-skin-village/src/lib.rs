@@ -26,12 +26,11 @@
 //! | [`party`] | the meeting place: everybody who plays together |
 //! | [`rooms`] | which page is in which house |
 //! | [`setup`] | the program puts itself on a computer |
-//! | [`compose`], [`pieces`] | how any page is put on the boards of its room |
+//! | [`pieces`] | pictures as those two need them |
 //! | [`measure`] | how much room words need |
 #![forbid(unsafe_code)]
 
 pub mod color;
-pub mod compose;
 pub mod measure;
 pub mod party;
 mod pictures;

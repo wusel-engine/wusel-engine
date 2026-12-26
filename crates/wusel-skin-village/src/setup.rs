@@ -136,7 +136,7 @@ fn way(i: &Item, chosen: bool, shows: Shows, w: f32) -> Node {
         (Shows::Beside, Some(p)) => row(vec![whole(p, 108.0, 72.0), words, space().width(Len::Units(12.0))]).gap(10.0).align(Align::Center, Align::Start),
         _ => column(vec![words]).align(Align::Stretch, Align::Center),
     };
-    held(i, press(i.id, inside.fill()).plate(Plate::Card).chosen(chosen).width(Len::Units(w)).tall())
+    held(i, press(i.id, inside.fill()).plate(Plate::Card).pad(-4.0, -3.0).chosen(chosen).width(Len::Units(w)).tall())
 }
 
 /// What stands for a game where its whole name has no room.

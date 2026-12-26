@@ -622,11 +622,17 @@ impl<'a> Painter<'a> {
             // (on a ground of its own kind it could not be read)
             Tone::Accent if contrast(self.th.accent, ink.ink) > 5.0 => ink.ink,
             Tone::Accent => self.th.accent,
-            Tone::Good => self.th.good,
-            Tone::Warn => self.th.warn,
+            Tone::Good => self.on_other(self.th.good, ink),
+            Tone::Warn => self.on_other(self.th.warn, ink),
             Tone::Seat(n) => self.th.seats[n % 12],
             Tone::Is(c) => c,
         }
+    }
+
+    /// Such a colour is made for the ground most things have: on one of the other kind it is lighter or
+    /// darker, as the text there.
+    fn on_other(&self, c: Color, ink: Ink) -> Color {
+        if contrast(c, ink.ink) > 5.0 { mixed(c, ink.ink, 0.6) } else { c }
     }
 
     fn sign(&mut self, s: Sign, at: Rect, color: Color) {
@@ -730,6 +736,9 @@ impl<'a> Painter<'a> {
             let chosen = it.node.chosen;
             let seed = row.map_or(if it.node.id.is_none() { i as u64 } else { it.node.id.0 }, |r| r.1 as u64);
             let look = self.th.box_of(&it.node).unwrap_or(self.th.look(p));
+            // (without a colour of its own its text has that of what it lies on)
+            let on = (look.ink[3] == 0).then(|| Look { ink: ink.ink, note: ink.note, ..look.clone() });
+            let look = on.as_ref().unwrap_or(look);
             let l = self.boxed(at, (p, look), Own { seed, paint: it.node.paint }, focus, chosen, held.is_some_and(|h| h.part <= 0.0));
             (ink.ink, ink.note, ink.made) = (l.ink, l.note, self.th.letters_named(&l.letters));
             radius = (l.radius * self.m.k).min(rect.h / 2.0);
@@ -1548,7 +1557,8 @@ impl<'a> Painter<'a> {
         // not enough room: every second, third … letter
         let every = of.len().div_ceil(room);
         let l = self.th.look(Plate::Panel);
-        let (ink, strong) = (l.note, self.th.accent);
+        // (as for a text with this colour: where it could not be read the others step back)
+        let (ink, strong) = if contrast(self.th.accent, l.ink) > 5.0 { (faded(l.note, 0.62), l.ink) } else { (l.note, self.th.accent) };
         for (n, group) in of.chunks(every).enumerate() {
             let end = of.get((n + 1) * every).map_or(usize::MAX, |x| x.1);
             let here = group[0].1 < last && end > first;

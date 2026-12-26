@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR CC-BY-SA-4.0
-"""From the renders to the files of the skin: pack.py RENDERS OUT signs|rooms|start|lamps|painting|flames|party|guests|walker|puff [names …]
+"""From the renders to the files of the skin: pack.py RENDERS OUT signs|rooms|start|lamps|painting|flames|party|walker|puff [names …]
 Boards get the shadow they throw on what is behind them; everything becomes WebP. Prints what it all weighs."""
 import json
 import os
@@ -9,14 +9,14 @@ import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageStat
 
 # boards that hang or stand before something; planks and the like lie flat on it
-LIFTED = {"big": 1.0, "big-red": 1.0, "big-gold": 1.0, "big-gold-red": 1.0, "small": .8, "small-red": .8, "small-dark": .8, "panel": 1.2, "sheet": .7, "slip": .7, "slip-gold": .7, "slip-red": .7,
-          "card": .8, "card-gold": .8, "card-red": .8, "bubble": .8, "frame": .8, "seal": .6, "knob": .6}
+LIFTED = {"big": 1.0, "big-gold": 1.0, "big-gold-red": 1.0, "small-red": .8, "small-dark": .8, "panel": 1.2, "sheet": .7, "slip": .7, "slip-gold": .7, "slip-red": .7,
+          "card": .8, "card-gold": .8, "card-red": .8, "frame": .8, "knob": .6}
 QUALITY = {"rooms": 80, "start": 84}
 # what stands on the village is a little brighter than it was rendered: it is to be read before the houses
-BRIGHT = {"big": 1.13, "big-red": 1.15, "big-gold": 1.13, "big-gold-red": 1.15, "small": 1.13, "small-red": 1.15}
+BRIGHT = {"big": 1.13, "big-gold": 1.13, "big-gold-red": 1.15, "small-red": 1.15}
 
 # what is chosen is honey-brown wood: quieter than the red of where somebody is
-CHOSEN = {"slip-gold": (.86, .83, 1.0), "card-gold": (.86, .82, 1.0), "plank-gold": (.89, .81, .80)}
+CHOSEN = {"slip-gold": (.86, .83, 1.0), "card-gold": (.86, .82, 1.0), "ledge-gold": (.86, .83, 1.0)}
 
 
 def light(im, k):
@@ -37,6 +37,15 @@ def shadow(im, k):
     under = Image.new("RGBA", im.size, (22, 12, 4, 0))
     under.putalpha(s)
     return Image.alpha_composite(under, im)
+
+
+def stained(im, k=(.42, .27, .16), rim=(44, 44, 46, 46)):
+    """The board of a page, dark inside its frame: what the light lines of a list lie on."""
+    box = (rim[0], rim[1], im.width - rim[2], im.height - rim[3])
+    r, g, b, a = im.crop(box).split()
+    im = im.copy()
+    im.paste(Image.merge("RGBA", (*(c.point(lambda v, q=q: round(v * q)) for c, q in zip((r, g, b), k)), a)), box[:2])
+    return im
 
 
 def quiet(im):
@@ -87,20 +96,6 @@ def party(src, out):
         c.save(os.path.join(out, n + ".webp"), quality=86, alpha_quality=90, method=6)
         total += os.path.getsize(os.path.join(out, n + ".webp"))
     print(f"{len(all_)} pictures, {total / 1024:.0f} kB, cell {C}x{D}")
-
-
-def guests(src, out):
-    """The two rows of guests.py (SRC-0.png, SRC-1.png): a picture for each colour, and the empty stool."""
-    total = 0
-    for row in (0, 1):
-        im = Image.open(f"{src}-{row}.png").convert("RGBA")
-        k = im.width / 2400
-        for i in range(11 if row == 0 else 10):
-            x = 200 + i * 180 - 75
-            to = os.path.join(out, "stool.webp" if i == 10 else f"back{row * 10 + i}.webp")
-            im.crop([round(q * k) for q in (x, 20, x + 150, 270)]).save(to, quality=86, alpha_quality=90, method=6)
-            total += os.path.getsize(to)
-    print(f"21 pictures, {total / 1024:.0f} kB")
 
 
 def walker(src, out, cell=160, first=3):
@@ -276,8 +271,6 @@ def main():
         return puff(out)
     if kind == "walker":
         return walker(src, out)
-    if kind == "guests":
-        return guests(src, out)
     if kind == "party":
         return party(src, out)
     if kind == "start":                                    # pack.py RENDER.png OUT start NAME PERCENT [QUALITY [WIDTH]], a * in NAME: every shape
@@ -304,7 +297,7 @@ def main():
                 x0, y0, x1, y1 = im.getbbox()
                 im = im.crop((x0 - 1, y0, x1 + 1, y1))
             if n == "panel":
-                im = quiet(im)
+                im = stained(quiet(im))
             im = light(im, BRIGHT.get(n, 1)) if n in BRIGHT else im
             if n in CHOSEN:
                 im = Image.merge("RGBA", (*(c.point(lambda v, k=k: round(v * k)) for c, k in zip(im.split(), CHOSEN[n])), im.getchannel("A")))

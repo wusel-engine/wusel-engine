@@ -14,11 +14,13 @@ def flat(name, w, h, build_, scale=1.0, margin=14):
     fresh()
     tribe(four.roman)
     kit.seed(4)
-    material("paint_", [(176, 158, 120), (222, 208, 174), (240, 230, 202)], (.45, .45, .035), 6, (.25, .7), .35, .85, crevice=.4)
+    # (a line of a list is drawn out to any width and height: its grain is longer)
+    grain = (.45, .45, .013 if name.startswith("ledge") else .035)
+    material("paint_", [(176, 158, 120), (222, 208, 174), (240, 230, 202)], grain, 6, (.25, .7), .35, .85, crevice=.4)
     material("night_", [(24, 34, 46), (38, 52, 68), (60, 78, 96)], (.45, .45, .035), 6, (.25, .7), .35, .7, crevice=.4)
-    material("red_", [(120, 18, 14), (176, 32, 24), (212, 62, 44)], (.45, .45, .035), 6, (.25, .7), .35, .7, crevice=.4)
+    material("red_", [(120, 18, 14), (176, 32, 24), (212, 62, 44)], grain, 6, (.25, .7), .35, .7, crevice=.4)
     material("dark_", [(44, 24, 12), (82, 48, 24), (124, 78, 42)], (.5, .5, .05), 6, (.25, .7), .6, .8, crevice=.6)
-    material("honey_", [(206, 146, 44), (242, 190, 82), (252, 216, 128)], (.45, .45, .035), 6, (.25, .7), .35, .85, crevice=.4)
+    material("honey_", [(206, 146, 44), (242, 190, 82), (252, 216, 128)], grain, 6, (.25, .7), .35, .85, crevice=.4)
     material("paper_", [(222, 200, 152), (240, 224, 184), (248, 238, 208)], (.03, .03, .03), 7, (.25, .75), .12, .9, crevice=.15)
     material("green_", [(58, 92, 30), (84, 124, 42), (112, 154, 62)], (.45, .45, .035), 6, (.25, .7), .3, .7, crevice=.4)
     material("bronze", [(112, 70, 24), (164, 108, 44), (206, 150, 76)], (.12, .12, .12), 3, (.1, .9), .08, .38, .55, crevice=.8)
@@ -129,21 +131,6 @@ def panel(w, h):
                 rock("iron", (x + s * e, -7, z + t * 3.4), (2.5, 1.7, 2.5), 1, 0, tint=(1.4, 1.4, 1.4), vary=0)
 
 
-def wall(w, h):
-    """What the lines of a list lie on: dark planks in a frame of timber, iron at the corners."""
-    core("dark", 4, 6, w - 4, 9, 4, h - 4)
-    boards_("dark_", w - 12, h - 8, max(1, round(h / 92)), 3, 4, [(.62, .58, .55), (.58, .54, .51), (.66, .62, .585)], 0, 6)
-    for z in (-4, h - 8):
-        box("dark_", (-6, -4, z), (0, 10, 0), (0, 0, 12), (w + 12, 0, 0), 2.4, .3, vary=.05)
-    for x in (-3, w - 9):
-        box("dark_", (x, -3, 2), (12, 0, 0), (0, 9, 0), (0, 0, h - 4), 2.2, .3, vary=.05)
-    for x, s in ((-3, 1), (w + 3, -1)):
-        for z, t in ((-3, 1), (h + 3, -1)):
-            box("iron", (x - s * 3, -6, z - t * 3), (s * 30, 0, 0), (0, 2.4, 0), (0, 0, t * 13), .9, .1, vary=.05)
-            for e in (5, 20):
-                rock("iron", (x + s * e, -7, z + t * 3.4), (2.5, 1.7, 2.5), 1, 0, tint=(1.4, 1.4, 1.4), vary=0)
-
-
 def plank(paint, tint=(1, 1, 1), wide=1):
     """A row: one plank without ends; its grain does not repeat for 1400 pixels."""
     def f(w, h):
@@ -161,10 +148,11 @@ def ledge(paint, frame="dark_"):
 
 
 def slip(paint):
-    """A plain button: a planed board with two nails."""
+    """A plain button: a planed board with a small nail in each corner, where nothing is stretched."""
     def f(w, h):
-        box(paint, (0, 0, 0), (0, 6, 0), (0, 0, h), (w, 0, 0), 2.6, .2, vary=0)
-        nails([(7, h / 2), (w - 7, h / 2)])
+        box(paint, (0, 0, 0), (0, 6, 0), (0, 0, h), (w, 0, 0), 2.6, 0, vary=0)
+        for x, z in ((6, 6), (6, h - 6), (w - 6, 6), (w - 6, h - 6)):
+            rock("iron", (x, -1, z), (1.5, 1.1, 1.5), 1, 0, vary=.1)
     return f
 
 
@@ -203,11 +191,6 @@ def groove(w, h):
     box("dark", (5, -.6, 5), (w - 10, 0, 0), (0, 2, 0), (0, 0, h - 10), 1.4, 0, vary=0)
 
 
-def bubble(w, h):
-    """Slate for small hints."""
-    box("night_", (0, 0, 0), (0, 5, 0), (0, 0, h), (w, 0, 0), 5, .2, vary=0, tint=(.7, .72, .78))
-
-
 def frame_(w, h):
     """Around a picture that the page lays under it: the middle is open."""
     for z in (0, h - 8):
@@ -217,19 +200,6 @@ def frame_(w, h):
     nails([(4, 4), (4, h - 4), (w - 4, 4), (w - 4, h - 4)])
 
 
-def seal(w, h):
-    """A round of dark wood with a rim, for a few letters or a sign."""
-    AT.append(Matrix.Translation((w / 2, 2, h / 2)) @ Matrix.Rotation(math.radians(90), 4, "X"))
-    lathe("bronze", [(w * .46, 0), (w * .5, 2.4), (w * .47, 4.4), (w * .42, 4.6)], 48, vary=0)
-    lathe("night_", [(w * .43, 1), (w * .43, 3), (.1, 3.2)], 48, vary=0)
-    AT.pop()
-
-
-def plain(w, h):
-    """What a card without a picture shows."""
-    box("night_", (-20, 0, -20), (0, 4, 0), (0, 0, h + 40), (w + 40, 0, 0), .5, 0, vary=0, tint=(1.2, 1.15, 1.05))
-
-
 def disc_(w, h):
     """A ground for the colour of a person: it is tinted by the page."""
     AT.append(Matrix.Translation((w / 2, 2, h / 2)) @ Matrix.Rotation(math.radians(90), 4, "X"))
@@ -237,11 +207,11 @@ def disc_(w, h):
     AT.pop()
 
 
-ALL = dict(big=(big("paint_"), 300, 92), big_red=(big("red_"), 300, 92), big_gold=(big("paint_", "gilt"), 300, 92), big_gold_red=(big("red_", "gilt"), 300, 92), small=(small("paint_"), 200, 46), small_red=(small("red_"), 200, 46),
+ALL = dict(big=(big("paint_"), 300, 92), big_gold=(big("paint_", "gilt"), 300, 92), big_gold_red=(big("red_", "gilt"), 300, 92), small_red=(small("red_"), 200, 46),
            small_dark=(small("night_"), 200, 46), post=(post, 9, 90), on=(switch(True), 96, 46), off=(switch(False), 96, 46), knob=(knob, 46, 46), rail=(rail, 260, 22), choice=(choice, 320, 50),
            panel=(panel, 700, 460), plank0=(plank("paint_"), 700, 48), plank1=(plank("paint_", (.965, .955, .94)), 700, 48), plank2=(plank("paint_", (1.03, 1.02, 1.0)), 700, 48), plank3=(plank("paint_", (.985, .965, .935)), 700, 48),
-           plank_gold=(plank("paint_", (1.12, .90, .46)), 700, 48), plank_red=(plank("red_"), 700, 48), ledge=(ledge("paint_"), 700, 48), ledge_gold=(ledge("honey_"), 700, 48), ledge_red=(ledge("red_"), 700, 48), wall=(wall, 700, 460), slip=(slip("paint_"), 220, 44), slip_gold=(slip("honey_"), 220, 44), slip_red=(slip("red_"), 220, 44),
-           card=(card("paint_", "dark_"), 200, 190), card_gold=(card("honey_", "gilt"), 200, 190), card_red=(card("red_", "dark_"), 200, 190), sheet=(sheet_, 420, 320), groove=(groove, 240, 44), bubble=(bubble, 200, 60), frame=(frame_, 240, 160), seal=(seal, 46, 46), plain=(plain, 120, 80))
+           ledge=(ledge("paint_"), 700, 48), ledge_gold=(ledge("honey_"), 700, 48), ledge_red=(ledge("red_"), 700, 48), slip=(slip("paint_"), 220, 44), slip_gold=(slip("honey_"), 220, 44), slip_red=(slip("red_"), 220, 44),
+           card=(card("paint_", "dark_"), 200, 190), card_gold=(card("honey_", "gilt"), 200, 190), card_red=(card("red_", "dark_"), 200, 190), sheet=(sheet_, 420, 320), groove=(groove, 240, 44), frame=(frame_, 240, 160))
 only = next((k[5:].split(",") for k in sys.argv if k.startswith("only=")), None)
 for n, (f, w, h) in ALL.items():
     n = n.replace("_", "-")

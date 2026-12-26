@@ -70,7 +70,7 @@ fn board(i: &Item, l: &Layout, finger: f32, large: bool) -> Node {
         Board::Gold => (Plate::Main, false, 124.0, 34.0, 32.0),
         Board::Large => (Plate::Main, true, if large { 74.0 } else { 66.0 }, 16.0, 14.0),
         Board::Small => (Plate::Tab, false, if large { 52.0 } else { 48.0 }, 4.0, 16.0),
-        Board::Dark => (Plate::Bubble, false, 44.0, 4.0, 13.0),
+        Board::Dark => (Plate::Bubble, false, 44.0, -4.0, 13.0),
     };
     let mut b = press(i.id, row(kids).gap(8.0).fill()).plate(plate).chosen(chosen).pad(x, -8.0);
     b.h = Len::Units((high + if two.is_some() { 34.0 } else { 0.0 }).max(finger));

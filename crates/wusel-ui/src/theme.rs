@@ -207,6 +207,7 @@ pub struct Look {
     pub fill: Color,
     /// At the lower edge.
     pub fill2: Color,
+    /// Clear: the text has the colours of what the box lies on.
     pub ink: Color,
     /// Less important text.
     pub note: Color,

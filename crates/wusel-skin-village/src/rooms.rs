@@ -3,9 +3,7 @@
 //! if both are in the same room.
 
 use std::rc::Rc;
-use std::sync::LazyLock;
-use wusel_ui::scene::{Cover, Scene};
-use wusel_ui::screen::Room;
+use wusel_ui::scene::Scene;
 
 /// Name of the picture, and the pages.
 const ROOMS: [(&str, &[&str]); 15] = [
@@ -38,10 +36,10 @@ pub fn of(kind: &str) -> usize {
 
 /// Windows with fewer units than this from top to bottom have the names and signs beside the boards
 /// and not on the beam above them.
-pub const LOW: f32 = 830.0;
+const LOW: f32 = 830.0;
 
 /// Where the picture of a room ends, of 1080 lines.
-pub const END: f32 = 1960.0;
+const END: f32 = 1960.0;
 
 /// The room as a picture behind its pages: it ends in the middle of a wall, [`END`] of 1080 lines
 /// wide, and narrower windows show its left part. In wider ones the house has a second bay behind
@@ -57,13 +55,6 @@ fn scene(name: &str) -> Scene {
         eprintln!("room {name}: {e}");
         Scene::default()
     })
-}
-
-/// Where the picture of a room lies in this window.
-pub fn cover(room: &Room) -> Cover {
-    static ANY: LazyLock<Scene> = LazyLock::new(|| scene("road"));
-    let n = ANY.choose(room).unwrap_or_else(|| ANY.nearest(room.screen));
-    ANY.layouts[n].cover(room.screen)
 }
 
 pub fn scenes() -> Vec<Rc<Scene>> {

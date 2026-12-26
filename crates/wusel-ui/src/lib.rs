@@ -135,6 +135,7 @@
 //! button.ink_evening = fff0d8
 //! button.letters = cut            # letters_focus, letters_chosen, letters_down
 //! focus.ink = none                # the box keeps its own ink with the focus
+//! quiet.ink = 00000000            # its text has the colours of what it lies on
 //!
 //! look.stone = button             # a look of your own: Node::look("stone")
 //! look.stone.picture = stone
