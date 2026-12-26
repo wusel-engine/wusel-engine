@@ -199,7 +199,7 @@ impl Professions {
     /// Whether a carrier may become a `kind`: as long as there are less than the limit, so that
     /// a quarter of 19 people is five, as in the original.
     pub fn allows(&self, kind: MovableKind) -> bool {
-        if self.bearers.missing(self.workers) > -100 {
+        if self.spare_bearers() == 0 {
             return false;
         }
         match kind {
@@ -207,6 +207,13 @@ impl Professions {
             MovableKind::Bricklayer => self.bricklayers.missing(self.workers) > 0,
             _ => true,
         }
+    }
+
+    /// Carriers who may become something else: of 32 among 38 workers 25, if a fifth has to stay.
+    pub fn spare_bearers(&self) -> u32 {
+        let l = &self.bearers;
+        let stay = if l.relative { l.target * self.workers / 100 } else { l.target };
+        (l.count + l.planned - stay).max(0) as u32
     }
 
     /// People of the profession beyond the limit.
@@ -452,6 +459,12 @@ mod tests {
         assert_eq!(p.too_many(MovableKind::Digger), 4);
         p.set_relative(MovableKind::Bearer, false);
         assert_eq!(p.bearers.target, 4);
+
+        // Of 38 people 32 are carriers: 25 may go in the original.
+        let mut p = Professions::new(&Numbers::default());
+        (0..32).for_each(|_| p.count(MovableKind::Bearer));
+        (0..6).for_each(|_| p.count(MovableKind::Farmer));
+        assert_eq!(p.spare_bearers(), 25);
 
         // Five of 19 dig in the original.
         let mut p = Professions::new(&Numbers::default());

@@ -222,12 +222,12 @@ impl Demo {
             "tower" => {
                 let places = [taken(S::SwordsmanL2, 1), vec![Place::Called, Place::Empty]].concat();
                 let bowmen = vec![Place::Taken(S::BowmanL1), Place::Empty];
-                self.house(k(Tower), Inside::Soldiers(Garrison { bowmen, infantry: places, count: [2, 1, 0] }), &[])
+                self.house(k(Tower), Inside::Soldiers(Garrison { bowmen, infantry: places, count: [2, 1, 0], near: [10, 2, 0] }), &[])
             }
             "castle" => {
                 let bowmen = [taken(S::BowmanL1, 3), vec![Place::Called, Place::Empty]].concat();
                 let infantry = [taken(S::SwordsmanL3, 3), taken(S::PikemanL1, 2), vec![Place::Empty; 3]].concat();
-                self.house(k(Castle), Inside::Soldiers(Garrison { bowmen, infantry, count: [3, 4, 2] }), &[])
+                self.house(k(Castle), Inside::Soldiers(Garrison { bowmen, infantry, count: [3, 4, 2], near: [0, 7, 12] }), &[])
             }
             "store" => self.house(k(Stock), Inside::Store { takes: self.stored.clone() }, &[]),
             "market" | "landing" => {

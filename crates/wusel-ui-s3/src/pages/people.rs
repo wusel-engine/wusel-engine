@@ -168,9 +168,9 @@ pub fn army(cx: &Ctx) -> Sheet {
     }
     let g = s.group(7, 239, 150, 48);
     g.add(Item::new(rect(0, 0, 32, 48), Kind::Pic { pic: cx.settler_pic(Settler::Bearer, cx.game.people()) }));
-    g.add(text(rect(29, 18, 26, 16), a.free.to_string()));
+    g.add(text(rect(23, 18, 26, 16), a.free.to_string()));
     let act = Act::Game(Action::RecruitAutomatically(!a.automatic));
-    g.add(words(rect(55, 13, 88, 24), cx.t(if a.automatic { 243 } else { 244 }), act).plain());
+    g.add(words(rect(50, 14, 88, 24), cx.t(if a.automatic { 243 } else { 244 }), act).plain());
     s
 }
 

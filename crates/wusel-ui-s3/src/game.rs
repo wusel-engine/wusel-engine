@@ -423,6 +423,8 @@ pub struct Garrison {
     pub infantry: Vec<Place>,
     /// Inside or called, in the order of [`Arm::ALL`].
     pub count: [u8; 3],
+    /// Outside, free and near enough to be called.
+    pub near: [u16; 3],
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

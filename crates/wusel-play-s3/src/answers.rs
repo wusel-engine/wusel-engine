@@ -397,6 +397,7 @@ impl<'a> Answers<'a> {
             }
         }
         result.count = names::ARMS.map(|arm| orders::garrison_count(self.state, b.id, arm));
+        result.near = names::ARMS.map(|arm| self.reader().map_or(0, |r| r.soldiers_near(b.id, arm).min(999) as u16));
         result
     }
 
@@ -639,7 +640,9 @@ impl ui::Game for Answers<'_> {
     fn army(&self) -> ui::Army {
         let Some(player) = self.own_player() else { return ui::Army::default() };
         let mana = &player.mana;
-        let free = self.reader().and_then(|r| r.partition(r.partition_at(self.home))).map_or(0, |p| p.idle_bearers());
+        // without those who have to stay carriers
+        let spare = self.settings().map_or(0, |s| s.professions.spare_bearers()) as usize;
+        let free = self.reader().and_then(|r| r.partition(r.partition_at(self.home))).map_or(0, |p| p.idle_bearers()).min(spare);
         ui::Army {
             offensive: self.counts.map_or(0, |c| c.strength.min(255) as u8),
             levels: names::ARMS.map(|a| mana.level(a)),
