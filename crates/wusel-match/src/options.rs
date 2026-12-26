@@ -563,7 +563,8 @@ mod tests {
         let vanilla = Preset::builtin(0).rules(&Game::ALL);
         assert_eq!(s2(&vanilla), S2Settings { locked_teams: true, ..Default::default() });
         assert_eq!(s3(&vanilla), Default::default());
-        assert_eq!(s4(&vanilla), Tweaks::default());
+        // (what those who play better than the original's may do: there are none)
+        assert_eq!(s4(&vanilla), Tweaks { keeps_towers: true, no_pioneers: true, never_provoked: true, ..Default::default() });
         let recommended = s2(&Preset::builtin(2).rules(&[Game::S2])).options;
         assert!(recommended.idle_metalworks && recommended.tool_ordering && recommended.sign_durability == 3);
     }
