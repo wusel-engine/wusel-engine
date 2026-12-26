@@ -315,6 +315,7 @@ opt-menu-size = Größe der Menüs
 opt-menu-size-desc = Wie groß Schrift und Knöpfe auf den Seiten sind. Je kleiner sie sind, desto mehr ist auf einmal zu sehen.
 opt-long-help = Erweiterte Hilfe
 opt-long-help-desc = Was der Zeiger berührt, wird in den Menüs und in Partien von Die Siedler IV nach einem Augenblick erklärt. Aus: Es steht nur der Name da. Ein Finger, der liegen bleibt, holt die Erklärung trotzdem.
+opt-long-help-more = In den Lektionen von Die Siedler IV zeigt außerdem ein Pfeil am Bildrand den Weg zu der Stelle, um die es geht, wenn sie nicht zu sehen ist.
 opt-size-small = Klein
 opt-size-normal = Normal
 opt-size-large = Groß

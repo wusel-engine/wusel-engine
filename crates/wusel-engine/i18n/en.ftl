@@ -315,6 +315,7 @@ opt-menu-size = Size of the menus
 opt-menu-size-desc = How large letters and buttons on the pages are. The smaller they are, the more there is to see at once.
 opt-long-help = Extended tooltips
 opt-long-help-desc = In the menus and in matches of The Settlers IV, what the pointer is on is explained after a moment. Off: only its name is there. A finger that stays on something still brings the explanation.
+opt-long-help-more = In the lessons of The Settlers IV an arrow at the edge of the picture also shows the way to the place that is spoken of, if it is not to be seen.
 opt-size-small = Small
 opt-size-normal = Normal
 opt-size-large = Large

@@ -315,6 +315,7 @@ opt-menu-size = 菜单大小
 opt-menu-size-desc = 页面上文字和按钮的大小。越小，一次能看到的内容就越多。
 opt-long-help = 详细说明
 opt-long-help-desc = 在菜单和《工人物语 IV》的对局中，指针停在某处片刻后会显示说明。关：只显示名称。手指长按时仍会显示说明。
+opt-long-help-more = 在《工人物语 IV》的教程中，如果所讲的地点不在画面内，画面边缘还会有箭头指示方向。
 opt-size-small = 小
 opt-size-normal = 正常
 opt-size-large = 大
