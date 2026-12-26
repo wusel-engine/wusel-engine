@@ -6,6 +6,7 @@
 
 use crate::{
     board::{self, Stage, Start, acts},
+    calm::{Calm, DUSK},
     stuff::{self, CALM, DOWN, Hue, LIT, Made, Mood, Rim, Stuff, plate},
 };
 use std::{borrow::Cow, fmt::Write, path::Path};
@@ -18,6 +19,9 @@ use wusel_ui::{
     screen::Room,
     theme::{MEASURES, Plate, Role, Theme},
 };
+
+/// So large is the ground of a page before it begins again, in pixels.
+const PAGE: (u32, u32) = (768, 576);
 
 /// Colours as they are written in a theme.
 struct Coat {
@@ -136,6 +140,9 @@ pub fn theme(game: GameId) -> String {
         }
         _ = writeln!(t, "{name}.{edges}\n{name}.edge_scale = {}\n{name}.repeat = both\n{name}.shadow = 0", stuff::SCALE);
     }
+    for name in ["panel", "sheet"] {
+        _ = writeln!(t, "{name}.wide = coat.page\n{name}.wide_dusk = {DUSK}");
+    }
     for name in ["panel", "bar", "sheet", "button", "main", "tab", "key", "card", "row", "field", "quiet", "strip", "bubble", "page"] {
         _ = writeln!(t, "{name}.ink = {:06x}\n{name}.note = {:06x}", c.ink, if ["button", "main", "tab", "key"].contains(&name) { c.ink } else { c.note });
     }
@@ -186,6 +193,10 @@ pub fn pictures(game: GameId, folder: &Path, language: &str) -> Vec<(String, Ima
     .into_iter()
     .map(|(name, of, rim, mood)| (format!("coat.{name}"), plate(of, &rim, mood)))
     .collect();
+    // (boards make a pattern: a large page is of one piece)
+    let whole = matches!(c.board.0, Made::Wood(_)).then(|| of(&(Made::Wood(0), c.board.1, c.board.2), seed));
+    let ground = whole.as_ref().unwrap_or(&board).calm(PAGE, Calm { endless: true, seen: 0.75, bright: 0.86 }, seed);
+    all.push(("coat.page".into(), stuff::page(&ground, &rim(6.0), CALM, DUSK)));
     all.extend(crate::logo(game, folder, language, false).map(|i| ("coat.logo".into(), i)));
     all
 }
@@ -378,7 +389,7 @@ mod tests {
                     }
                 }
                 let ground = light(sum.map(|v| v / n));
-                for ink in [c.ink, if name.contains("panel") { c.note } else { c.ink }] {
+                for ink in [c.ink, if name.contains("panel") || name.contains("page") { c.note } else { c.ink }] {
                     let contrast = (light(hue(ink)) + 0.05) / (ground + 0.05);
                     assert!(contrast >= 4.5, "{game:?} {name}: {contrast:.1}");
                 }

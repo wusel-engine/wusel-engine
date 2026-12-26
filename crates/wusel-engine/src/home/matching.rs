@@ -9,6 +9,7 @@ use std::rc::Rc;
 use wusel_input::draw::Image;
 use wusel_match::{GameId, files};
 use wusel_menu::usual::Usual;
+use wusel_skin_original::calm::{self, Calm, DUSK};
 use wusel_ui::skin::{Plain, Skin};
 
 type Rgb = [u8; 3];
@@ -18,6 +19,8 @@ type Rgb = [u8; 3];
 struct Ground {
     /// Can be repeated in both directions.
     tile: Image,
+    /// Another one for boxes as large as a page, where the tile would make a pattern.
+    page: Option<Image>,
     metal: Rgb,
     ink: Rgb,
     note: Rgb,
@@ -49,24 +52,27 @@ fn ground(game: GameId) -> Option<Ground> {
             let root = root.map(Path::to_path_buf).or_else(wusel_formats::install::find)?;
             // (the ground of the lowest panel, without its own rim)
             let p = wusel_formats::gfx::GfxFile::open(&root.join("Gfx"), 9).ok()?.image(587).ok()?;
-            let tile = mirrored(&Image { w: p.width, h: p.height, rgba: p.rgba }, [16, 14, 176, 136])?;
-            Ground { tile, metal: [232, 170, 62], ink: [255, 240, 196], note: [222, 214, 176] }
+            let p = Image { w: p.width, h: p.height, rgba: p.rgba };
+            let tile = mirrored(&p, MOSS)?;
+            Ground { tile, page: Some(calmed(&piece(&p, MOSS)?, false)), metal: [232, 170, 62], ink: [255, 240, 196], note: [222, 214, 176] }
         }
         GameId::S3 => {
             let art = wusel_ui_s3::art::Art::open(root?).ok()?;
             let p = art.image(wusel_ui_s3::look::Pic::Cloth)?;
             let tile = Image { w: p.width, h: p.height, rgba: p.rgba };
-            Ground { tile, metal: [214, 176, 84], ink: [255, 246, 214], note: [214, 220, 236] }
+            // (it is mirrored in both directions: one quarter of it is all there is)
+            let page = piece(&tile, [0, 0, tile.w / 2, tile.h / 2]).map(|p| calmed(&p, false));
+            Ground { tile, page, metal: [214, 176, 84], ink: [255, 246, 214], note: [214, 220, 236] }
         }
         GameId::S2 => {
             let p = wusel_play_s2::table::ground_of_second(root?)?;
             let tile = Image { w: p.width, h: p.height, rgba: p.rgba };
-            Ground { tile, metal: [176, 168, 146], ink: [255, 232, 60], note: [230, 222, 190] }
+            Ground { tile, page: None, metal: [176, 168, 146], ink: [255, 232, 60], note: [230, 222, 190] }
         }
         GameId::S1 => {
             let p = wusel_play_s2::table::ground_of_first(root?)?;
             let tile = Image { w: p.width, h: p.height, rgba: p.rgba };
-            Ground { tile, metal: [210, 176, 80], ink: [240, 240, 220], note: [206, 210, 196] }
+            Ground { tile, page: None, metal: [210, 176, 80], ink: [240, 240, 220], note: [206, 210, 196] }
         }
         GameId::Wl => {
             let all = files::widelands().ok()?;
@@ -75,9 +81,27 @@ fn ground(game: GameId) -> Option<Ground> {
                 (0..3).for_each(|i| c[i] = c[i].saturating_add(wusel_play_wl::node::BROWN[i]));
             }
             let tile = Image { w: p.width, h: p.height, rgba: p.rgba };
-            Ground { tile, metal: [196, 150, 70], ink: [255, 238, 190], note: [226, 206, 160] }
+            Ground { page: Some(calmed(&tile, true)), tile, metal: [196, 150, 70], ink: [255, 238, 190], note: [226, 206, 160] }
         }
     })
+}
+
+/// What the lowest panel of Settlers IV is made of, without its rim: left, top, width, height.
+const MOSS: [u32; 4] = [16, 14, 176, 136];
+
+/// The ground of a page. `endless`: the piece goes on in itself.
+fn calmed(p: &Image, endless: bool) -> Image {
+    calm::ground(p, (768, 576), Calm { endless, seen: 0.75, bright: 0.84 }, 11)
+}
+
+/// A piece (left, top, width, height) of a picture.
+fn piece(p: &Image, [left, top, w, h]: [u32; 4]) -> Option<Image> {
+    if w == 0 || h == 0 || left + w > p.w {
+        return None;
+    }
+    let row = |y: u32| p.rgba.get(((y * p.w + left) * 4) as usize..((y * p.w + left + w) * 4) as usize);
+    let rows: Option<Vec<&[u8]>> = (top..top + h).map(row).collect();
+    Some(Image { w, h, rgba: rows?.concat() })
 }
 
 /// A piece (left, top, width, height) of a picture and its mirror images: no seam is seen where
@@ -114,6 +138,8 @@ struct Cut {
     rim: bool,
     /// The edge stands out (more than 0) or lies deeper, by so much light.
     edge: i16,
+    /// The ground at the edge is darker by so much (0 to 1), as that of a page is there.
+    dusk: f32,
 }
 
 /// Pixels at each side that are not repeated: of a plate, and of what may be smaller than that.
@@ -121,9 +147,9 @@ const WIDE: u32 = 8;
 const NARROW: u32 = 3;
 
 /// The ground, as large as it is before it repeats, with an edge around it.
-fn boxed(g: &Ground, cut: Cut) -> Image {
+fn boxed(g: &Ground, tile: &Image, cut: Cut) -> Image {
     let side = if cut.rim { WIDE } else { NARROW };
-    let (w, h) = (g.tile.w + 2 * side, g.tile.h + 2 * side);
+    let (w, h) = (tile.w + 2 * side, tile.h + 2 * side);
     let mut rgba = Vec::with_capacity((w * h * 4) as usize);
     let dark = [14, 10, 7];
     let lines = [dark, mixed(g.metal, [0; 3], 0.45), lit(g.metal, 30), mixed(g.metal, [0; 3], 0.3), dark];
@@ -135,8 +161,9 @@ fn boxed(g: &Ground, cut: Cut) -> Image {
             let c = rings.get(deep).copied().unwrap_or_else(|| {
                 // (between the edges the whole ground, from its beginning)
                 let from = |at: u32, all: u32| (at + all - side % all) % all;
-                let at = ((from(y, g.tile.h) * g.tile.w + from(x, g.tile.w)) * 4) as usize;
-                let c = [g.tile.rgba[at], g.tile.rgba[at + 1], g.tile.rgba[at + 2]];
+                let at = ((from(y, tile.h) * tile.w + from(x, tile.w)) * 4) as usize;
+                let c = [tile.rgba[at], tile.rgba[at + 1], tile.rgba[at + 2]];
+                let c = if deep < side as usize { mixed(c, [0; 3], cut.dusk) } else { c };
                 // (the light comes from the upper left)
                 let bevel = match deep - rings.len() {
                     n @ 0..2 if x.min(y) <= right.min(low) => cut.edge / (n as i16 + 1),
@@ -155,8 +182,9 @@ fn boxed(g: &Ground, cut: Cut) -> Image {
 
 fn pictures(g: &Ground) -> Vec<(String, Image)> {
     let knob = Cut { light: 10, edge: 46, ..Cut::default() };
+    let ground = Cut { rim: true, light: -6, edge: -24, ..Cut::default() };
     let all = [
-        ("ground", Cut { rim: true, light: -6, edge: -24, ..Cut::default() }),
+        ("ground", ground),
         ("knob", knob),
         ("knob-focus", Cut { light: 40, ..knob }),
         ("knob-chosen", Cut { light: 26, metal: 0.4, edge: -40, ..knob }),
@@ -165,7 +193,8 @@ fn pictures(g: &Ground) -> Vec<(String, Image)> {
         ("level", Cut { light: 0, metal: 0.75, edge: 30, ..Cut::default() }),
         ("handle", Cut { light: 26, metal: 0.8, edge: 60, ..Cut::default() }),
     ];
-    all.into_iter().map(|(name, cut)| (format!("match.{name}"), boxed(g, cut))).collect()
+    let page = g.page.iter().map(|p| ("match.page".into(), boxed(g, p, Cut { dusk: DUSK, ..ground })));
+    all.into_iter().map(|(name, cut)| (format!("match.{name}"), boxed(g, &g.tile, cut))).chain(page).collect()
 }
 
 fn theme(g: &Ground) -> String {
@@ -194,6 +223,11 @@ fn theme(g: &Ground) -> String {
     plate("knob", "handle", "");
     plate("rail", "groove", "");
     plate("grip", "handle", "");
+    if g.page.is_some() {
+        for name in ["panel", "sheet"] {
+            all += &format!("{name}.wide = match.page\n{name}.wide_dusk = {DUSK}\n");
+        }
+    }
     all += "focus.fill = none\nfocus.ink = none\nfocus.note = none\nchosen.fill = none\nchosen.ink = ffffff\nchosen.note = ffffff\n";
     all += "down.fill = none\ndown.ink = none\ndown.note = none\n";
     all
@@ -205,7 +239,7 @@ mod tests {
 
     fn made_up() -> Ground {
         let tile = Image { w: 3, h: 2, rgba: vec![90; 24] };
-        Ground { tile, metal: [200, 150, 60], ink: [255; 3], note: [220; 3] }
+        Ground { page: Some(calmed(&tile, true)), tile, metal: [200, 150, 60], ink: [255; 3], note: [220; 3] }
     }
 
     #[test]
@@ -214,10 +248,17 @@ mod tests {
         let plain = Plain::read(&theme(&g), pictures(&g)).unwrap();
         let named = |name: &str| plain.pictures().into_iter().any(|p| p.0 == name);
         for look in &plain.theme().looks {
-            for p in [&look.picture, &look.picture_focus, &look.picture_chosen, &look.picture_down] {
+            for p in [&look.picture, &look.picture_focus, &look.picture_chosen, &look.picture_down, &look.wide] {
                 assert!(p.is_empty() || named(p), "{p}");
             }
         }
+    }
+
+    #[test]
+    fn a_piece_of_a_picture() {
+        let p = Image { w: 2, h: 2, rgba: (0..16).collect() };
+        assert_eq!(piece(&p, [1, 0, 1, 2]).unwrap().rgba, [4, 5, 6, 7, 12, 13, 14, 15]);
+        assert!(piece(&p, [1, 0, 2, 1]).is_none() && piece(&p, [0, 1, 2, 2]).is_none() && piece(&p, [0, 0, 0, 1]).is_none());
     }
 
     #[test]

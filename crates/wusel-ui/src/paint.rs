@@ -293,6 +293,8 @@ impl<'a> Painter<'a> {
             all = vec![(of(&l.picture_focus, &th.focus), 1.0)];
         }
         let dusk = l.evening.map_or(WHITE, |e| mixed(WHITE, e, self.dusk));
+        // (as large as a page: its own ground, if that is there)
+        let wide = !l.wide.is_empty() && at.w >= l.wide_from * self.m.k && at.h >= l.wide_from * self.m.k / 2.0;
         let bleed = if p == Plate::Page { 0.0 } else { l.shadow * self.m.k };
         // the shadow is part of the picture and lies outside
         let (at, edge, scale) = (at.grow(bleed), l.edges.unwrap_or(Sides::all(l.edge)), l.edge_scale * self.m.k);
@@ -310,7 +312,10 @@ impl<'a> Painter<'a> {
             if name.is_empty() {
                 continue;
             }
-            let Some((pic, seen, size)) = self.frame_picture(&name, l.variants, own.seed) else { continue };
+            let ground = if wide && name == l.picture { self.frame_picture(&l.wide, 0.0, 0) } else { None };
+            // (it begins at the corner, where it goes on from what belongs to the edge)
+            let tile = if ground.is_some() { Tile { from: (0.0, 0.0), joint: 0.0, dusk: l.wide_dusk, ..tile } } else { tile };
+            let Some((pic, seen, size)) = ground.or_else(|| self.frame_picture(&name, l.variants, own.seed)) else { continue };
             let tint = faded(times(tint, dusk), t * seen);
             self.out.cmds.push(Cmd::Nine { pic, at, edge, scale, tint, tile: Tile { size, ..tile } });
             done = true;
