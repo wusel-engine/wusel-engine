@@ -1792,11 +1792,12 @@ fn woodcutter_pauses_at_the_target() {
     pauses_at_target("Map/Campaign/roman01.map", "WOODCUTTERHUT", &[], "LOG");
 }
 
-/// Trunks and stones that are made in some minutes, alone and with a crowd about the hut and its
-/// pile who have nothing to do: they step out of the way of whoever brings and fetches.
+/// Trunks, stones and grain that are made in some minutes, alone and with a crowd about the house
+/// and its pile who have nothing to do: they step out of the way of whoever brings and fetches, and
+/// off the fields.
 #[test]
-fn a_crowd_keeps_no_cutter_from_work() {
-    for (name, good) in [("STONECUTTERHUT", gd("STONE")), ("WOODCUTTERHUT", gd("LOG"))] {
+fn a_crowd_keeps_nobody_from_work() {
+    for (name, good, ticks) in [("STONECUTTERHUT", gd("STONE"), 9_000), ("WOODCUTTERHUT", gd("LOG"), 9_000), ("GRAINFARM", gd("GRAIN"), 25_000)] {
         let made = |crowd: usize| {
             let mut g = game("Map/Campaign/roman01.map")?;
             let near = |g: &Game, p: Pos| {
@@ -1804,7 +1805,7 @@ fn a_crowd_keeps_no_cutter_from_work() {
                 if name == "WOODCUTTERHUT" {
                     cells.filter(|&at| g.search_target_ok(wusel_game::nature::Search::Tree, at, g.eco_of(p))).count() >= 10
                 } else {
-                    cells.map(|at| g.world.idx(at)).filter(|&i| g.world.resource[i] >> 4 == 6 && g.world.owner[i] == 1).count() >= 2
+                    name == "GRAINFARM" || cells.map(|at| g.world.idx(at)).filter(|&i| g.world.resource[i] >> 4 == 6 && g.world.owner[i] == 1).count() >= 2
                 }
             };
             let hut = place_where(&mut g, 1, name, 60, near)?;
@@ -1814,7 +1815,7 @@ fn a_crowd_keeps_no_cutter_from_work() {
                 let p = g.free_cell_near(at.offset(1, 3)).unwrap();
                 g.spawn_settler(1, 1, p);
             }
-            run(&mut g, 9_000);
+            run(&mut g, ticks);
             Some(produced(&g, 1, good) - before)
         };
         let (Some(alone), Some(crowd)) = (made(0), made(70)) else { return };
