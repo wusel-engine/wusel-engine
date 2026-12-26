@@ -28,6 +28,8 @@ HERE = Path(__file__).resolve().parent
 SOURCE = "su-s4"
 # maps whose author or text says something else; by their SHA-256
 LEFT_OUT = set()
+# those that come with the game in its folder for maps by players
+SHIPPED = {l for l in (HERE / "shipped.txt").read_text().splitlines() if not l.startswith("#")}
 # those of the games themselves
 OFFICIAL = {l.removeprefix("file ") for l in (HERE / "official.txt").read_text().splitlines() if l.startswith("file ")}
 HEAD = """\
@@ -66,7 +68,7 @@ def main():
         size = sizes.get(unquote(place))
         if place == url or not size:
             missing.append(line["map_url"])
-        elif sha256 not in LEFT_OUT | OFFICIAL:
+        elif sha256 not in LEFT_OUT | SHIPPED | OFFICIAL:
             lines.add(f"{hashlib.sha256(f'{place} {sha256}'.encode()).hexdigest()} {size}")
     (HERE / f"{SOURCE}.txt").write_text(HEAD.format(commit=commit) + "\n".join(sorted(lines)) + "\n")
     print(f"{len(lines)} maps, {len(missing)} not found")

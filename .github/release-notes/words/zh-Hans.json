@@ -553,7 +553,7 @@
  "Map editor: areas with a name, for the script of the map.": "地图编辑器：可为区域命名，供地图脚本使用。",
  "Map editor: all texts of a script on one page, to translate them.": "地图编辑器：脚本的全部文本集中在一页，方便翻译。",
  "Computer players can have a script: a program in Lua on a page of its own in their editor, or a file ending in .lua in the folder “minds”.": "电脑玩家可以带脚本：在其编辑器的专用页面中编写 Lua 程序，或在“minds”文件夹中放入以 .lua 结尾的文件。",
- "\"More maps\": about 1,490 maps for The Settlers IV from the collection of Settlers United can now be downloaded in the game, one by one or a whole group at once. They come straight from the collection on GitHub and then stand among your own maps.": "“更多地图”：现在可以在游戏中下载 Settlers United 合集里的约1490张《工人物语4》地图，可逐张下载，也可一次下载整个分组。地图直接来自 GitHub 上的合集，下载后就在你自己的地图里。",
+ "\"More maps\": about 1,330 maps for The Settlers IV from the collection of Settlers United can now be downloaded in the game, one by one or a whole group at once. They come straight from the collection on GitHub and then stand among your own maps.": "“更多地图”：现在可以在游戏中下载 Settlers United 合集里的约1330张《工人物语4》地图，可逐张下载，也可一次下载整个分组。地图直接来自 GitHub 上的合集，下载后就在你自己的地图里。",
  "The Settlers IV: two balances of Settlers United are presets now, UBO and UBO Preview, and all older versions are there as well. A match, a save and a replay keep the version they began with.": "工人物语4：Settlers United 的两种平衡现在是预设：UBO 和 UBO Preview，所有旧版本也都在。对局、存档和回放会保持开始时的版本。",
  "The land glides as one piece: houses, trees and settlers of Settlers IV and Widelands no longer tremble while the view moves slowly, behind the menu and in a match.": "地面整体平滑移动：视野缓慢移动时，《工人物语4》和 Widelands 的房屋、树木和居民不再抖动，菜单背景和对局中都是如此。",
  "Pressing Start again after a match could not begin no longer says that there is no map": "对局未能开始后再次按“开始”，不再提示没有地图",
