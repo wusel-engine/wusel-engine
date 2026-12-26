@@ -121,7 +121,9 @@ pub enum Out {
     /// The chains of goods, for this player (counted from 1) and from this kind of building.
     /// `area`: of the window (x, y, width and height), theirs who asked.
     /// `beside`: where the panel is that tells of this building, if it is open.
-    Chains { player: u8, house: Option<String>, area: [u32; 4], beside: [f32; 4] },
+    Chains { seat: usize, player: u8, house: Option<String>, area: [u32; 4], beside: [f32; 4] },
+    /// What somebody did on what lies over their view ([`Table::lay_over`]).
+    Covered(usize, wusel_input::cover::Done),
     /// Everything one can look up.
     Help(Box<wusel_input::lookup::Asked>),
     /// Other pictures instead of the original's, or those again
@@ -252,6 +254,12 @@ pub trait Table {
     fn node_at(&self, _m: &Match, _seat: usize, _x: f32, _y: f32) -> Option<(u16, u16)> {
         None
     }
+    /// The building whose window or panel a seat has open: its kind, by its name in the rules, and
+    /// where that is in the window (x, y, width and height).
+    fn house(&self, m: &Match, seat: usize) -> Option<(String, [f32; 4])>;
+    /// Something of the client lies there over the view of a seat, while the match goes on: what
+    /// they do on it is [`Out::Covered`]. (Fingers go by it: the client asks the window itself.)
+    fn lay_over(&mut self, seat: usize, at: Option<[f32; 4]>);
     /// Somebody plays there with their fingers.
     fn touched(&self, _seat: usize) -> bool {
         false
@@ -800,6 +808,17 @@ impl Play {
 
     pub fn device_event(&mut self, id: DeviceId, event: &DeviceEvent) {
         self.table.device_event(id, event);
+    }
+
+    /// The part of the window that is a seat's, and the building they have open: [`Table::house`].
+    pub fn open_house(&self, seat: usize) -> Option<([u32; 4], Option<(String, [f32; 4])>)> {
+        let view = self.table.views().into_iter().take(self.seats.len()).nth(seat)?;
+        Some((view.area, self.table.house(self.session.running(), seat)))
+    }
+
+    /// See [`Table::lay_over`].
+    pub fn lay_over(&mut self, seat: usize, at: Option<[f32; 4]>) {
+        self.table.lay_over(seat, at);
     }
 
     /// The bar of who watches: before the frame.

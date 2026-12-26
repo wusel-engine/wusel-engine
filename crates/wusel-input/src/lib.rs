@@ -36,6 +36,7 @@
 //! | [`mapper`], [`touch`] | from events and fingers to actions |
 //! | [`feel`] | dead zones, pointer, round menus, repetition, rumble |
 //! | [`hints`], [`icon`], [`draw`] | which button pictures to show, and the pictures |
+//! | [`cover`] | what is done on something small that lies over a view while the match goes on |
 //! | [`input`] | all of it together, once per frame |
 //!
 //! # How each system is read, and why
@@ -120,6 +121,7 @@ pub mod alike;
 pub mod bindings;
 pub mod chord;
 pub mod controls;
+pub mod cover;
 pub mod defaults;
 pub mod device;
 pub mod devices;

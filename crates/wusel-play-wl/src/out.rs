@@ -32,7 +32,7 @@ pub enum Out {
     /// `area`: of the window (x, y, width and height), theirs who asked.
     /// `beside`: where in the window (x, y, width and height) the panel is that tells of this
     /// building; nothing there: it is not open.
-    Chains { player: u8, house: Option<String>, area: [u32; 4], beside: [f32; 4] },
+    Chains { seat: usize, player: u8, house: Option<String>, area: [u32; 4], beside: [f32; 4] },
     /// Everything one can look up, with what is on the screen now.
     Help(Box<wusel_input::lookup::Asked>),
     /// Other pictures, or back to its own ones; the client changes the options.
@@ -50,6 +50,8 @@ pub enum Out {
     Pointer { x: f32, y: f32 },
     /// What somebody did in one of the contexts of [`crate::Table::set_before`].
     Before { seat: usize, act: wusel_input::mapper::Act },
+    /// What somebody did on what lies over their view ([`crate::Table::lay_over`]).
+    Covered { seat: usize, done: wusel_input::cover::Done },
     /// Somebody joined or left, or a controller is gone or back.
     Seat { seat: usize, event: SeatEvent },
 }

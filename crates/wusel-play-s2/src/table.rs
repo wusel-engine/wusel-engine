@@ -31,6 +31,7 @@ use wusel_formats_s2::Image;
 use wusel_formats_s2::content::sound;
 use wusel_formats_s2::lbm::Lbm;
 use wusel_gpu::{Camera, Gpu};
+use wusel_input::cover::Cover;
 use wusel_input::device::{KEYBOARD, MOUSE};
 use wusel_input::devices::Devices;
 use wusel_input::feel::{self, Rect};
@@ -112,6 +113,8 @@ pub struct Table {
     area: Option<[u32; 4]>,
     /// [`Table::set_before`].
     before: Vec<&'static [wusel_input::action::Context]>,
+    /// [`Table::lay_over`], for each seat.
+    covers: Vec<Cover>,
     /// Of the running game frame.
     part: f32,
     /// The game frame of the last picture.
@@ -275,6 +278,7 @@ impl Table {
             observed: Vec::new(),
             area: None,
             before: Vec::new(),
+            covers: Vec::new(),
             part: 0.0,
             seen: state.now(),
             muted: false,
@@ -780,6 +784,15 @@ impl Table {
         out
     }
 
+    /// Something of the client lies over this part of the window (x, y, width and height) in a seat's
+    /// view: what they do there is for the client ([`Out::Covered`]). `None`: no longer.
+    pub fn lay_over(&mut self, seat: usize, at: Option<[f32; 4]>) {
+        if self.covers.len() <= seat {
+            self.covers.resize_with(seat + 1, Cover::default);
+        }
+        self.covers[seat].lay(at.map(|[x, y, w, h]| Rect::new(x, y, w, h)));
+    }
+
     /// Something of the client goes before what the devices of each seat do here, such as the bar
     /// of a replay: [`Out::Before`]. (Not while somebody writes.)
     pub fn set_before(&mut self, all: Vec<&'static [wusel_input::action::Context]>) {
@@ -804,6 +817,11 @@ impl Table {
                 targets: Vec::new(),
             });
         }
+        let left = |a| match a {
+            wusel_input::action::Action::Select | wusel_input::action::Action::Click => Some(true),
+            wusel_input::action::Action::Order | wusel_input::action::Action::RightClick => Some(false),
+            _ => None,
+        };
         let clock = self.shared.clock;
         for (i, out) in self.input.update(clock, &views) {
             if i >= self.places.len() {
@@ -818,6 +836,13 @@ impl Table {
             {
                 self.out.push(Out::Before { seat: i, act: *act });
                 continue;
+            }
+            if let Some(c) = self.covers.get_mut(i) {
+                let (done, goes_on) = c.takes(&out, left);
+                self.out.extend(done.map(|done| Out::Covered { seat: i, done }));
+                if !goes_on {
+                    continue;
+                }
             }
             self.input_of(state, i, out);
             self.settle(state, i);
@@ -924,9 +949,18 @@ impl Table {
     /// Where the window in front of theirs lies, in pixels of the whole window.
     fn front(&self, state: &State, i: usize) -> [f32; 4] {
         let place = &self.places[i];
-        let at = told::front(&place.ui, &self.shared.answers(state, place.viewpoint(&self.shared)));
-        let k = place.ui.scale() as f32;
-        [place.area.x as f32 + at.x as f32 * k, place.area.y as f32 + at.y as f32 * k, at.w as f32 * k, at.h as f32 * k]
+        place.on_screen(told::front(&place.ui, &self.shared.answers(state, place.viewpoint(&self.shared))))
+    }
+
+    /// The building whose window a seat has open, by the name of its kind in the rules, and where
+    /// that window is in the whole one (x, y, width and height).
+    pub fn house(&self, state: &State, seat: usize) -> Option<(String, [f32; 4])> {
+        let place = self.places.get(seat)?;
+        let at = place.open_house()?;
+        let game = self.shared.answers(state, place.viewpoint(&self.shared));
+        let kind = game.house(at)?.kind;
+        let window = place.ui.shown(&game).into_iter().find(|w| w.window == wusel_ui_s2::window::Window::House(at))?.at;
+        Some((format!("{kind:?}"), place.on_screen(window)))
     }
 
     fn act(&mut self, state: &State, i: usize, action: Action) {
@@ -960,7 +994,7 @@ impl Table {
                 let (player, area) = (place.seat.player.unwrap_or(0), place.area);
                 let area = [area.x, area.y, area.w, area.h];
                 let beside = self.front(state, i);
-                self.out.push(Out::Chains { player, house: house.map(|b| format!("{b:?}")), area, beside });
+                self.out.push(Out::Chains { seat: i, player, house: house.map(|b| format!("{b:?}")), area, beside });
             }
             Action::Help => {
                 let asked = self.asked(state, i);

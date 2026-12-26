@@ -765,6 +765,25 @@ impl Ui {
         self.settle_all();
     }
 
+    /// A sheet goes there and does not appear anew. `top`: it shows something else now, from its
+    /// beginning.
+    pub fn place_sheet(&mut self, id: impl Into<Id>, at: Place, top: bool) {
+        let id = id.into();
+        if let Some(l) = self.layers.iter_mut().find(|l| l.id == id && l.sheet.is_some()) {
+            (l.sheet, l.arranged) = (Some(at), false);
+            if top {
+                l.memory.scrolls.clear();
+            }
+            self.fresh = true;
+        }
+    }
+
+    /// Where a sheet lies, in pixels of the window.
+    pub fn sheet_rect(&self, id: impl Into<Id>) -> Option<Rect> {
+        let id = id.into();
+        self.layers.iter().find(|l| l.id == id && l.sheet.is_some() && l.laid).map(|l| l.at)
+    }
+
     /// The same page with new content. Focus and scrolling stay.
     pub fn set(&mut self, id: impl Into<Id>, source: impl Into<Source>) {
         let id = id.into();

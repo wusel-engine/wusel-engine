@@ -380,6 +380,13 @@ impl Place {
         }
     }
 
+    /// Where the panel tells of a building, in pixels of the whole window: its page lies in the lower
+    /// part.
+    pub fn page_of_house(&self) -> [f32; 4] {
+        let (wide, high) = (self.ui.panel_width() as f32, self.area.h as f32);
+        [self.area.x as f32, self.area.y as f32 + high * 0.25, wide, high * 0.75]
+    }
+
     /// What this seat's keys mean at the moment.
     pub fn contexts(&self, shared: &Shared) -> Vec<Context> {
         let steps = self.steps(shared);
