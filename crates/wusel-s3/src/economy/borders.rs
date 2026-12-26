@@ -261,12 +261,17 @@ impl World<'_> {
     /// A pioneer claims one place; false when a tower holds it or it is
     /// already the player's.
     pub(crate) fn claim(&mut self, p: Pos, player: u8) -> bool {
-        let taken = self.take_tiles(player, &[p]);
+        !self.claim_all(&[p], player).is_empty()
+    }
+
+    /// The same for many places at once: those that changed hands.
+    pub(crate) fn claim_all(&mut self, tiles: &[Pos], player: u8) -> Vec<Pos> {
+        let taken = self.take_tiles(player, tiles);
         if !taken.is_empty() {
             self.swallow_pockets(player, &taken);
             self.destroy_foreign_buildings(player, &taken);
         }
-        !taken.is_empty()
+        taken
     }
 
     /// Buildings of others fall as soon as one of their tiles is `player`'s.

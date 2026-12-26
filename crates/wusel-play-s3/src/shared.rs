@@ -59,11 +59,13 @@ pub struct Mode {
     /// What to say beside the clock: times the normal speed, and what the machine reaches of that
     /// if it is less.
     pub told: Option<(f32, Option<f32>)>,
+    /// Whoever plays here plays alone and may try things in the match ([`crate::Out::TryThings`]).
+    pub tries: bool,
 }
 
 impl Default for Mode {
     fn default() -> Self {
-        Self { paused: false, speed: 1.0, network: false, chat: false, told: None }
+        Self { paused: false, speed: 1.0, network: false, chat: false, told: None, tries: false }
     }
 }
 

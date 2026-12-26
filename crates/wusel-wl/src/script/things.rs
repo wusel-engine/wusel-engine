@@ -414,7 +414,7 @@ impl State {
     // ------------------------------------------------------------ soldiers
 
     /// Those who belong there, in a warehouse those who are in it.
-    fn soldiers_at(&self, id: Id, present: bool) -> Vec<Id> {
+    pub(crate) fn soldiers_at(&self, id: Id, present: bool) -> Vec<Id> {
         match &self.building(id).part {
             Use::Warehouse(w) => w.soldiers.clone(),
             Use::Training(_, t) if !present => t.soldiers.clone(),

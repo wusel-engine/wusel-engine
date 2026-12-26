@@ -287,7 +287,8 @@ impl<'a> Reader<'a> {
         data.is_some_and(|data| self.effort_where(data, pos, is_free).is_some())
     }
 
-    fn effort_where(self, data: &data::BuildingData, pos: Pos, is_home: impl Fn(Pos) -> bool) -> Option<u8> {
+    /// What it takes to build there, on land that is right as `is_home` says.
+    pub(crate) fn effort_where(self, data: &data::BuildingData, pos: Pos, is_home: impl Fn(Pos) -> bool) -> Option<u8> {
         let fits = |&o: &(i32, i32)| {
             let p = pos.plus(o);
             self.g.inside(p)
