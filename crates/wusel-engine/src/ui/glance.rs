@@ -1151,6 +1151,45 @@ mod tests {
         crate::options::EVERY.set(None);
     }
 
+    /// What the original shows below the open page is there in every kind of match, whatever ready
+    /// preset somebody has: in a campaign, the tutorial, on a single map, and for guests, whose goods
+    /// have pictures of their own (with the installed game only).
+    #[test]
+    fn every_match_has_the_overview() {
+        for key in ["stock_view", "second_view"] {
+            assert_eq!(crate::options::find(key).unwrap().presets, [glance::PANEL; 3], "{key}");
+        }
+        let Some(dir) = wusel_formats::install::find() else { return };
+        let rules = std::sync::Arc::new(wusel_game::rules::Rules::load(&dir, false).unwrap());
+        let sound = crate::audio::Settings::default();
+        crate::options::EVERY.set(Some(0));
+        let mut seen = 0;
+        for name in ["Campaign/roman01", "Campaign/AO_maya1", "Tutorial/Tutorial01", "Singleplayer/Aeneas"] {
+            let Ok(map) = wusel_formats::map::MapFile::open(&dir.join(format!("Map/{name}.map"))) else { continue };
+            let g = Game::from_map(&map, rules.clone()).unwrap();
+            for guise in [None, Some(wusel_formats_s3::contents::People::Roman)] {
+                let mut ui = Ui::new(&dir, g.players[0].tribe, g.rules().names()).unwrap();
+                (ui.screen, ui.guise) = ((1280, 1024), guise);
+                for _ in 0..2 {
+                    ui.fit_window();
+                    ui.update(&g, 1, &sound);
+                }
+                assert!(ui.is_open(tables::OVERVIEW) && ui.window_rect().is_some(), "{name}, {guise:?}");
+                let page = ui.container(tables::OVERVIEW).unwrap();
+                for id in [622, 623, 625, 624, 630, 631, 632, 633, 637, 638, 639] {
+                    let text = ui.ctl_ref(tables::OVERVIEW, id).and_then(|k| k.text.clone()).unwrap_or_default();
+                    assert!(text.starts_with(|c: char| c.is_ascii_digit()), "{name}, {guise:?}, number {id}: {text}");
+                }
+                let blank = Ctl::default();
+                let goods = page.controls.iter().filter(|k| matches!(ui.shown(tables::OVERVIEW, k, &blank), Some(Shown::Good(_)))).count();
+                assert!(goods >= 3, "{goods} goods");
+                seen += 1;
+            }
+        }
+        crate::options::EVERY.set(None);
+        assert!(seen > 0, "no map to look at");
+    }
+
     /// What somebody chooses in the list comes to its own kind.
     #[test]
     fn kinds_of_numbers() {

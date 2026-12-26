@@ -192,7 +192,8 @@ fn decides(o: &options::Opt) -> bool {
 }
 
 pub fn options() -> Vec<Opt> {
-    let locked = options::host_rules();
+    // (a mission has the rules of its campaign, a network game those of its host)
+    let why = if options::host_rules() { Some(tr!("opt-host-rules")) } else { options::campaign().then(|| tr!("options-of-mission")) };
     let one = |o: &options::Opt| Opt {
         key: o.key.into(),
         category: o.cat.key().into(),
@@ -214,7 +215,7 @@ pub fn options() -> Vec<Opt> {
         rule: o.scope == Scope::Rule,
         lobby: o.scope == Scope::Rule,
         restart: false,
-        off: (locked && o.scope == Scope::Rule).then(|| tr!("opt-host-rules")),
+        off: why.clone().filter(|_| o.scope == Scope::Rule),
         lacks: lacks(o),
         peoples: peoples(o),
         row: row(o),

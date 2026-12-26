@@ -755,10 +755,9 @@ impl Home {
         }
     }
 
-    /// What the options have to know of the match: a mission has those of its campaign.
+    /// What the options have to know of the match.
     fn in_match(&mut self) {
         self.menu.world.keeping = beside::keeping(true);
-        self.menu.world.preset_fixed = options::campaign().then(|| tr!("options-of-mission"));
     }
 
     pub fn ask_give_up(&mut self, player: u8) {
