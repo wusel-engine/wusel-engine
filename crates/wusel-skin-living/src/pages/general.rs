@@ -120,7 +120,9 @@ pub fn general(page: &Page, room: &Room) -> Node {
     let short = |p: &&Part| matches!(&p.body, Body::Options(o) if o.len() <= 2);
     let listed = s.centre.iter().any(|p| p.slot == "list");
     let mut over: Vec<&Part> = Vec::new();
-    if beside && !low && listed && s.side.is_empty() && s.filter.iter().all(short) {
+    // (more than two of them only where the list below still has room)
+    let above: usize = s.filter.iter().map(|p| if let Body::Options(o) = &p.body { o.len() } else { 0 }).sum();
+    if beside && !low && listed && s.side.is_empty() && s.filter.iter().all(short) && (above <= 2 || room.h > 1040.0) {
         over.append(&mut s.filter);
     }
 
