@@ -57,6 +57,12 @@ pub fn files() -> [(String, Cow<'static, [u8]>); 3] {
     ]
 }
 
+/// The picture as from far away: a few pixels (width, height, RGBA) that become a blurred one in a
+/// window of this size, for as long as there is nothing else behind the pages of a menu.
+pub fn from_afar(size: (u32, u32)) -> Option<(u32, u32, Vec<u8>)> {
+    wusel_ui::files::cut(include_bytes!("../signs/land.tiny.webp"), size)
+}
+
 /// The picture belongs to the page ([`Page::about`]); one without it has the plain ground.
 pub fn on_land(mut page: Page) -> Page {
     page.about = Some(About { pic: Some(LAND.into()), ..About::default() });
@@ -209,6 +215,10 @@ mod tests {
             let most = (0..w).map(bright).max().unwrap();
             assert!(most < 130, "{name}: {most}");
         }
+        // (what stands behind the pages meanwhile has the shape of the window)
+        let shapes = [(1920, 1080), (2400, 1080), (1080, 2400)].map(|s| from_afar(s).unwrap());
+        assert!(shapes.iter().all(|(w, h, rgba)| rgba.len() as u32 == w * h * 4));
+        assert_eq!(shapes.map(|s| (s.0 > s.1, s.1)), [(true, 20), (true, 20), (false, 20)]);
         assert_eq!((ground(&Page::new("games", KIND, "")), ground(&on_land(Page::new("games", KIND, "")))), (DARK, LAND));
     }
 

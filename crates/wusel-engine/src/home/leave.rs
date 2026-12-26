@@ -4,9 +4,11 @@
 //! read and drawn in a thread, which takes seconds on a phone; whoever waits sees at
 //! once that it worked, and the window goes on to answer the system. It is never black: the last
 //! picture of the match stays behind the text and then behind the pages, darkened, until there is
-//! something else, and the program begins with a blurred picture of its menu.
+//! something else; the program begins with a blurred picture of its menu, and a menu with a match
+//! behind it has a blurred one of some land until that match is there.
 
 use super::{Home, Prepared, window};
+use crate::gpu::Gpu;
 use crate::menu::LaunchIntent;
 use crate::notice::Notice;
 use crate::screens::Waiting;
@@ -78,12 +80,24 @@ fn last_picture(r: &mut Running, old: &mut Old) -> Option<Upscale> {
 
 /// The first page of our menu from far away, for the start.
 fn first_picture(r: &Running) -> Option<Upscale> {
-    if crate::setup::wanted() || options::value("menu") != super::look::VILLAGE {
+    if crate::setup::wanted() {
         return None;
     }
-    let (w, h, rgba) = wusel_skin_village::from_afar((r.config.width, r.config.height), super::folders::phone())?;
+    let size = (r.config.width, r.config.height);
+    if options::value("menu") != super::look::VILLAGE || !crate::settings::first_launch_done() {
+        return still_picture(&r.gpu, r.format, size);
+    }
+    let (w, h, rgba) = wusel_skin_village::from_afar(size, super::folders::phone())?;
     let mut picture = Upscale::new(&r.gpu, r.format);
     picture.show(&r.gpu, (w, h), &rgba);
+    Some(picture)
+}
+
+/// What is behind the pages until there is a match: land, blurred. `None`: nobody wants one there.
+pub(super) fn still_picture(gpu: &Gpu, format: wgpu::TextureFormat, size: (u32, u32)) -> Option<Upscale> {
+    let (w, h, rgba) = options::on("menu_match").then(|| wusel_menu::choice::from_afar(size))??;
+    let mut picture = Upscale::new(gpu, format);
+    picture.show(gpu, (w, h), &rgba);
     Some(picture)
 }
 
@@ -207,7 +221,7 @@ fn finish(r: &mut Running, el: &ActiveEventLoop, pages: Option<Prepared>) {
         To::Back(result, outcome) => {
             crate::show_menu(r, el, result, outcome);
             if let (Some(h), Some((picture, _))) = (r.home.as_mut(), l.notice.as_mut().and_then(|n| n.behind.take())) {
-                h.come_from(picture);
+                h.come_from(picture, DARKER);
             }
             log::info!("back in the menu after {:?}, {ready:?} of it for what it shows", l.since.elapsed());
         }

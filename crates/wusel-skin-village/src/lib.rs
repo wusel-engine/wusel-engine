@@ -170,12 +170,7 @@ pub fn from_afar((w, h): (u32, u32), touch: bool) -> Option<(u32, u32, Vec<u8>)>
         false => "start-tall.tiny",
     };
     let file = pictures::LARGE.iter().find(|f| f.0 == name)?.1;
-    let (pw, ph, rgba) = wusel_ui::files::decode(file).ok()?;
-    // (cut as the page cuts it: on both sides, or above and below)
-    let (cw, ch) = (pw.min((ph as f32 * shape).round() as u32).max(1), ph.min((pw as f32 / shape).round() as u32).max(1));
-    let (x, y) = ((pw - cw) / 2, (ph - ch) / 2);
-    let row = |y: u32| &rgba[((y * pw + x) * 4) as usize..((y * pw + x + cw) * 4) as usize];
-    Some((cw, ch, (y..y + ch).flat_map(row).copied().collect()))
+    wusel_ui::files::cut(file, (w, h))
 }
 
 /// Names and sizes of the frames, without reading them: for tests at which

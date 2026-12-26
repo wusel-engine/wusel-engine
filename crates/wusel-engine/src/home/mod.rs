@@ -305,8 +305,9 @@ pub struct Home {
     untidy: f64,
     /// What the last picture of the pages covered.
     painted: Option<Rect>,
-    /// The last picture of the match that was left stays behind the pages until there is another.
-    left: Option<Upscale>,
+    /// The last picture of the match that was left stays behind the pages until there is another,
+    /// or a still one from the start on; and what lies over it.
+    left: Option<(Upscale, [u8; 4])>,
 }
 
 /// The texts of the pages come from this client's catalogues, which have those
@@ -1433,8 +1434,8 @@ impl Home {
     }
 
     /// The pages open out of a match, of which this was the last picture.
-    pub(super) fn come_from(&mut self, picture: Upscale) {
-        self.left = Some(picture);
+    pub(super) fn come_from(&mut self, picture: Upscale, over: [u8; 4]) {
+        self.left = Some((picture, over));
     }
 
     /// The same in a part of the picture (x, y, width and height).
@@ -1466,6 +1467,9 @@ impl Home {
             self.left = None;
             self.paint.remove(LEFT);
         }
+        if self.left.is_none() && light < 1.0 && self.ui.live() && self.below.is_none() {
+            self.left = leave::still_picture(gpu, self.format, size).map(|p| (p, [0; 4]));
+        }
         if !own && behind {
             let [r, g, b] = [25, 38, 48]; // `BEHIND` on the screen
             // (whoever reads does not need the match behind it)
@@ -1483,10 +1487,10 @@ impl Home {
             let dark = if self.left.is_some() { 0 } else { ((1.0 - light) * 255.0) as u8 };
             list.fill(Rect::new(0.0, 0.0, size.0 as f32, size.1 as f32), 0.0, [r, g, b, dark]);
         }
-        if let Some((view, (w, h))) = self.left.as_ref().and_then(Upscale::picture) {
+        if let Some(((view, (w, h)), over)) = self.left.as_ref().and_then(|(p, over)| Some((p.picture()?, *over))) {
             // it goes as the next one comes
             let all = Rect::new(0.0, 0.0, size.0 as f32, size.1 as f32);
-            let [r, g, b, a] = leave::DARKER;
+            let [r, g, b, a] = over;
             if !self.paint.knows(LEFT) {
                 self.paint.set_view(&gpu.device, LEFT, view, w, h);
             }
