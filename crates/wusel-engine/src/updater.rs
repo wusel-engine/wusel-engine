@@ -402,6 +402,10 @@ fn install_waiting() {
             log::info!("update: installed {}", p.version);
             let _ = std::fs::remove_file(pending_file());
             let _ = std::fs::remove_file(&file);
+            // (the old version's: the new one is unpacked beside it)
+            if let Some(folder) = home::unpacked() {
+                let _ = std::fs::remove_dir_all(folder);
+            }
             restart(&exe);
         }
         Err(e) => {

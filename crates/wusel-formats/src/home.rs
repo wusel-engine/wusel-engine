@@ -109,6 +109,18 @@ fn image_of(file: &Path, exe: &Path) -> Option<PathBuf> {
     (cfg!(target_os = "linux") && inside && file.is_absolute() && file.is_file()).then(|| file.canonicalize().unwrap_or(file.into()))
 }
 
+/// Where the AppImage this runs from has been unpacked, on a system that cannot look into such a
+/// file. Whatever does that should remove the folder in the end, but forgets it, and every version
+/// gets one of its own.
+pub fn unpacked() -> Option<PathBuf> {
+    image()?;
+    unpacked_of(&std::env::current_exe().ok()?).map(Path::to_path_buf)
+}
+
+fn unpacked_of(exe: &Path) -> Option<&Path> {
+    exe.ancestors().nth(3).filter(|f| f.file_name().is_some_and(|n| n.to_string_lossy().starts_with("appimage_extracted_")))
+}
+
 /// The file that somebody starts to play: the AppImage, or this program.
 pub fn program() -> std::io::Result<PathBuf> {
     image().map_or_else(std::env::current_exe, Ok)
@@ -326,6 +338,11 @@ mod tests {
         assert_eq!(image_of(&file, Path::new("/opt/wusel/usr/bin/wusel-engine")), None);
         assert_eq!(image_of(&top.join("other.AppImage"), &exe), None);
         assert_eq!(image_of(Path::new("other.AppImage"), &exe), None);
+        // never anything else than the folder made for it
+        assert_eq!(unpacked_of(Path::new("/tmp/appimage_extracted_2cef/usr/bin/wusel-engine")), Some(Path::new("/tmp/appimage_extracted_2cef")));
+        for other in ["/tmp/.mount_WuselAbc/usr/bin/wusel-engine", "/opt/wusel/usr/bin/wusel-engine", "/tmp/appimage_extracted_2cef/wusel-engine", "/usr/bin/wusel-engine"] {
+            assert_eq!(unpacked_of(Path::new(other)), None, "{other}");
+        }
         std::fs::remove_dir_all(top).unwrap();
     }
 
