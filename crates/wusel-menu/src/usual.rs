@@ -928,8 +928,8 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room, theme: &Theme, apart: Opti
         out.push(turning(above).gap(12.0));
     }
     let more = more.map(|p| if let Body::Items(l) = &p.body { l.items.iter().map(|i| button(i, true)).collect() } else { vec![aside(p, room, low)] });
-    let button = act.is_some_and(|p| !matches!(p.body, Body::Own(_)));
-    let has_side = !side.is_empty() || only.is_some() || tale.is_some() || (button && !wide_table);
+    let acts = act.is_some_and(|p| !matches!(p.body, Body::Own(_)));
+    let has_side = !side.is_empty() || only.is_some() || tale.is_some() || (acts && !wide_table);
     if let (Some(all), true) = (&more, low || (has_side && !wide_table)) {
         side.push(grid(190.0, 2, all.iter().cloned().map(with_room).collect()).gap(10.0));
     } else if let Some(all) = more {
