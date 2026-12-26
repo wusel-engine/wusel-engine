@@ -65,6 +65,15 @@ fn grouped(n: u32) -> String {
     s.chars().enumerate().flat_map(one).collect()
 }
 
+/// A name beside the curves, where room is scarce: how strong a computer player is stands in the
+/// table, in brackets.
+fn brief(name: &str) -> Rc<str> {
+    let brackets = name.find(['(', '（']).and_then(|from| Some((from, from + name[from..].find([')', '）'])?)));
+    let Some((from, to)) = brackets.filter(|b| !name[..b.0].trim().is_empty()) else { return name.into() };
+    let rest = name[to..].trim_start_matches([')', '）']);
+    format!("{}{rest}", name[..from].trim_end()).into()
+}
+
 /// The last number written down until then.
 fn value_at(l: &Line, second: u32) -> Option<u32> {
     let n = l.points.partition_point(|p| p.0 <= second);
@@ -403,7 +412,7 @@ impl Menu {
         let curve = |l: &Line| Curve {
             color: color(l.who.2),
             text: l.who.0.to_string().into(),
-            name: if shown.len() <= CURVES { l.who.1.as_str().into() } else { "".into() },
+            name: if shown.len() <= CURVES { brief(&l.who.1) } else { "".into() },
             points: l.points.iter().map(place).collect(),
             strong: own(l.who.0),
         };
@@ -421,7 +430,7 @@ impl Menu {
             // (of a very large crowd those who lead then, and whoever is here)
             let most = 3 * READ;
             let kept = all.iter().enumerate().filter(|(n, (_, l))| *n < most || own(l.who.0)).map(|x| x.1);
-            let line = |(v, l): &(u32, &Line)| (l.who.0, color(l.who.2), Rc::from(l.who.1.as_str()), format!("{}{}", grouped(*v), c.unit));
+            let line = |(v, l): &(u32, &Line)| (l.who.0, color(l.who.2), brief(&l.who.1), format!("{}{}", grouped(*v), c.unit));
             (clock(s.into()), kept.map(line).collect())
         });
         let chart = Chart {
@@ -485,6 +494,12 @@ mod tests {
     #[test]
     fn large_numbers_are_in_groups() {
         assert_eq!([0, 999, 9999, 12345, 1_234_567].map(grouped), ["0", "999", "9999", "12\u{a0}345", "1\u{a0}234\u{a0}567"]);
+    }
+
+    #[test]
+    fn names_beside_curves_are_brief() {
+        let all = ["Anna", "Computer (medium, cheats) 4", "Computer (easy)", "电脑（中等）3", "(Anna)", "Anna (", ""];
+        assert_eq!(all.map(|n| brief(n).to_string()), ["Anna", "Computer 4", "Computer", "电脑3", "(Anna)", "Anna (", ""]);
     }
 
     /// Nobody reads a number that was not there yet, or that of the next minute.
