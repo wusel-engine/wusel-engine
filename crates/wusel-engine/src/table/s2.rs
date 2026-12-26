@@ -100,12 +100,14 @@ pub(crate) fn open(
     let at_screen = seats.iter().map(people).collect();
     let mut table = play::Table::new(gpu, format, &files, state, Beside { terrain, who, among }, at_screen, options)?;
     table.input.set_phone(crate::touch::is_phone());
+    table.set_finer(crate::hd::for_looks());
     Ok(table)
 }
 
 /// The options may have changed.
 pub(crate) fn refresh(table: &mut play::Table, gpu: &Gpu, state: &wusel_s2::State) {
     table.set_options(gpu, options(state));
+    table.set_finer(crate::hd::for_looks());
 }
 
 impl Land for play::Table {

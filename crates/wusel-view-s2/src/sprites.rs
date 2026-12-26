@@ -10,6 +10,7 @@
 use crate::look::{Image, Look, PictureId};
 use bytemuck::{Pod, Zeroable};
 use std::collections::{HashMap, HashSet};
+use wusel_gpu::fine::{Fine, FineStore, Finer, InFiles, Maker};
 
 /// Width and height of an atlas page.
 const PAGE: u32 = 2048;
@@ -21,6 +22,8 @@ const SHADOW: u16 = 1;
 const PLAYER: u16 = 2;
 /// With [`SHADOW`]: covers the ground with the tint.
 const COLOURED: u16 = 4;
+/// Is one of the finer pictures: its place is given in parts of the page.
+const FINE: u16 = 8;
 
 /// A picture in the atlas, without its empty border.
 #[derive(Debug, Clone, Default)]
@@ -189,6 +192,26 @@ pub(crate) struct Draw {
     pub owner: u32,
 }
 
+/// A picture that can be hit: where its original is, without the hidden rows.
+struct Behind {
+    entry: u32,
+    owner: u32,
+    at: [f32; 2],
+    size: [f32; 2],
+    hidden: u16,
+    shadow: bool,
+}
+
+/// Finer pictures for some of a look's.
+struct Finest {
+    from: Box<dyn Finer>,
+    store: FineStore,
+    pipeline: wgpu::RenderPipeline,
+    /// The largest one in the frame that is being put together: pixels of the target for one of
+    /// the original's.
+    scale: f32,
+}
+
 pub(crate) struct Sprites {
     shelves: Shelves,
     /// By look and picture. `None`: there is no such picture.
@@ -200,10 +223,14 @@ pub(crate) struct Sprites {
     sampler: wgpu::Sampler,
     frame: wgpu::Buffer,
     pipeline: wgpu::RenderPipeline,
-    srgb: bool,
+    /// Who can make [`Self::finest`], as soon as there is something to show it could be for.
+    maker: Option<Maker>,
+    wanted: bool,
+    finest: Option<Finest>,
+    format: wgpu::TextureFormat,
     list: Vec<Instance>,
-    /// Entry and owner of each instance.
-    behind: Vec<(u32, u32)>,
+    /// For each instance.
+    behind: Vec<Behind>,
     buffer: wgpu::Buffer,
     /// Nothing is drawn, only what is missing for it is written down.
     noted: Option<HashSet<Key>>,
@@ -261,9 +288,60 @@ fn new_bind(
     })
 }
 
+/// `finer`: the layout of a store with finer pictures, if there is one.
+fn new_pipeline(
+    device: &wgpu::Device,
+    format: wgpu::TextureFormat,
+    layout: &wgpu::BindGroupLayout,
+    finer: Option<&wgpu::BindGroupLayout>,
+) -> wgpu::RenderPipeline {
+    let shader = device.create_shader_module(wgpu::include_wgsl!("sprites.wgsl"));
+    let groups: Vec<_> = std::iter::once(layout).chain(finer).map(Some).collect();
+    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("sprites"),
+        bind_group_layouts: &groups,
+        immediate_size: 0,
+    });
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("sprites"),
+        layout: Some(&layout),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("place"),
+            compilation_options: Default::default(),
+            buffers: &[Some(wgpu::VertexBufferLayout {
+                array_stride: size_of::<Instance>() as u64,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: &wgpu::vertex_attr_array![
+                    0 => Float32x2, 1 => Float32x2, 2 => Uint16x4, 3 => Uint16x2,
+                    4 => Unorm8x4, 5 => Unorm8x4, 6 => Unorm8x4, 7 => Unorm8x4,
+                    8 => Unorm8x4
+                ],
+            })],
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some(if finer.is_some() { "paint_finer" } else { "paint" }),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleStrip,
+            ..Default::default()
+        },
+        depth_stencil: None,
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
 impl Sprites {
     pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
-        let shader = device.create_shader_module(wgpu::include_wgsl!("sprites.wgsl"));
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
@@ -298,47 +376,7 @@ impl Sprites {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let pipelines = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("sprites"),
-            bind_group_layouts: &[Some(&layout)],
-            immediate_size: 0,
-        });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("sprites"),
-            layout: Some(&pipelines),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("place"),
-                compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: size_of::<Instance>() as u64,
-                    step_mode: wgpu::VertexStepMode::Instance,
-                    attributes: &wgpu::vertex_attr_array![
-                        0 => Float32x2, 1 => Float32x2, 2 => Uint16x4, 3 => Uint16x2,
-                        4 => Unorm8x4, 5 => Unorm8x4, 6 => Unorm8x4, 7 => Unorm8x4,
-                        8 => Unorm8x4
-                    ],
-                })],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("paint"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleStrip,
-                ..Default::default()
-            },
-            depth_stencil: None,
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        let pipeline = new_pipeline(device, format, &layout, None);
         // Two layers: with one, OpenGL would make a plain texture of it.
         let texture = new_texture(device, 2);
         Self {
@@ -351,12 +389,58 @@ impl Sprites {
             sampler,
             frame,
             pipeline,
-            srgb: format.is_srgb(),
+            maker: None,
+            wanted: false,
+            finest: None,
+            format,
             list: Vec::new(),
             behind: Vec::new(),
             buffer: new_buffer(device, 4096),
             noted: None,
         }
+    }
+
+    /// From now on there may be finer pictures than those of the looks; `None`: no more.
+    pub fn set_finer(&mut self, maker: Option<Maker>) {
+        if maker.is_none() {
+            (self.wanted, self.finest) = (false, None);
+        }
+        self.maker = maker;
+    }
+
+    /// Before the first picture of a frame.
+    pub fn begin_finer(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        if self.finest.is_none() && std::mem::take(&mut self.wanted) {
+            let made = self.maker.as_ref().and_then(|make| make(device));
+            self.finest = made.map(|(from, budget)| {
+                let store = FineStore::new(device, budget);
+                let pipeline = new_pipeline(device, self.format, &self.layout, Some(store.layout()));
+                Finest { from, store, pipeline, scale: 0.0 }
+            });
+            if self.finest.is_none() {
+                self.maker = None;
+            }
+        }
+        if let Some(f) = &mut self.finest {
+            f.from.update(&mut f.store, device, queue, std::mem::take(&mut f.scale));
+        }
+    }
+
+    /// The finer one of a picture, if it is there. `scale`: how large the original is drawn.
+    pub fn finer(&mut self, which: InFiles, scale: f32, color: [u8; 3]) -> Option<Fine> {
+        self.wanted = true;
+        let f = self.finest.as_mut()?;
+        f.scale = f.scale.max(scale);
+        f.from.get(&mut f.store, which, color)
+    }
+
+    pub fn has_finer(&self) -> bool {
+        self.maker.is_some()
+    }
+
+    /// Finer pictures are on their way.
+    pub fn is_loading(&self) -> bool {
+        self.finest.as_ref().map_or(self.wanted && self.maker.is_some(), |f| f.from.is_busy())
     }
 
     /// Nobody gets an entry from now on, until [`Self::missing`].
@@ -454,7 +538,8 @@ impl Sprites {
         self.texture = larger;
     }
 
-    pub fn push(&mut self, entry: u32, draw: &Draw) {
+    /// `finer`: the same picture with more detail, drawn instead.
+    pub fn push(&mut self, entry: u32, draw: &Draw, finer: Option<Fine>) {
         let Some(e) = self.entries.get(entry as usize) else { return };
         let mut texels = e.texels;
         // Rows from the lower edge up.
@@ -478,32 +563,34 @@ impl Sprites {
         if e.player {
             flags |= PLAYER;
         }
-        self.list.push(Instance {
-            at: [draw.at[0] + e.offset[0] * draw.scale, draw.at[1] + top * draw.scale],
-            size: [texels[2] as f32 * draw.scale, texels[3] as f32 * draw.scale],
-            texels,
-            layer: [e.layer, flags],
-            tint,
-            player: draw.player.map(|[r, g, b]| [r, g, b, 255]),
+        let at = [draw.at[0] + e.offset[0] * draw.scale, draw.at[1] + top * draw.scale];
+        let size = [texels[2] as f32 * draw.scale, texels[3] as f32 * draw.scale];
+        let own = Instance { at, size, texels, layer: [e.layer, flags], tint, player: draw.player.map(|[r, g, b]| [r, g, b, 255]) };
+        self.list.push(match finer {
+            None => own,
+            // (it may end above the line up to which nothing is seen)
+            Some(fine) => match fine_instance(&fine, draw, (hidden > 0).then_some(top)) {
+                Some(i) => i,
+                None => return,
+            },
         });
-        self.behind.push((entry, draw.owner));
+        self.behind.push(Behind { entry, owner: draw.owner, at, size, hidden, shadow: draw.shadow });
     }
 
     /// The owner of the uppermost picture with a pixel at this place of the
     /// target. Shadows do not count.
     pub fn hit(&self, at: [f32; 2]) -> Option<u32> {
-        let found = self.list.iter().zip(&self.behind).rev().find(|(i, (entry, _))| {
-            let (x, y) = (at[0] - i.at[0], at[1] - i.at[1]);
-            if i.layer[1] & SHADOW != 0 || x < 0.0 || y < 0.0 || x >= i.size[0] || y >= i.size[1] {
+        let found = self.behind.iter().rev().find(|b| {
+            let (x, y) = (at[0] - b.at[0], at[1] - b.at[1]);
+            if b.shadow || x < 0.0 || y < 0.0 || x >= b.size[0] || y >= b.size[1] {
                 return false;
             }
-            let e = &self.entries[*entry as usize];
-            let column = x / i.size[0] * i.texels[2] as f32;
-            let row = y / i.size[1] * i.texels[3] as f32;
-            let hidden = (i.texels[1] - e.texels[1]) as usize;
-            e.solid(column as usize, row as usize + hidden)
+            let e = &self.entries[b.entry as usize];
+            let column = x / b.size[0] * e.texels[2] as f32;
+            let row = y / b.size[1] * (e.texels[3] - b.hidden) as f32;
+            e.solid(column as usize, row as usize + b.hidden as usize)
         });
-        found.map(|(_, &(_, owner))| owner)
+        found.map(|b| b.owner)
     }
 
     /// Before the render pass: sends the list.
@@ -517,7 +604,7 @@ impl Sprites {
         let frame = Frame {
             size: [size.0 as f32, size.1 as f32],
             smooth: smooth as u32,
-            srgb: self.srgb as u32,
+            srgb: self.format.is_srgb() as u32,
         };
         queue.write_buffer(&self.frame, 0, bytemuck::bytes_of(&frame));
         let data: &[u8] = bytemuck::cast_slice(&self.list);
@@ -531,21 +618,71 @@ impl Sprites {
         if pictures.is_empty() {
             return;
         }
-        pass.set_pipeline(&self.pipeline);
+        pass.set_pipeline(self.finest.as_ref().map_or(&self.pipeline, |f| &f.pipeline));
         pass.set_bind_group(0, &self.bind, &[]);
+        if let Some(f) = &self.finest {
+            pass.set_bind_group(1, f.store.bind(), &[]);
+        }
         pass.set_vertex_buffer(0, self.buffer.slice(..));
         pass.draw(0..4, pictures);
     }
 
     /// Bytes on the graphics card, for statistics.
     pub fn memory(&self) -> u64 {
-        self.texture.depth_or_array_layers() as u64 * (PAGE * PAGE * 4) as u64
+        let finer = self.finest.as_ref().map_or(0, |f| f.store.bytes());
+        self.texture.depth_or_array_layers() as u64 * (PAGE * PAGE * 4) as u64 + finer
     }
+}
+
+/// A finer picture as it is drawn; `from`: only what lies below this line, in pixels of the
+/// original from its anchor.
+fn fine_instance(fine: &Fine, draw: &Draw, from: Option<f32>) -> Option<Instance> {
+    let [u0, v0, u1, v1] = fine.uv;
+    let [w, h] = fine.size;
+    let hidden = from.map_or(0.0, |line| (line - fine.offset[1]).max(0.0));
+    if hidden >= h {
+        return None;
+    }
+    let v0 = v0 + (v1 - v0) * hidden / h;
+    let k = draw.scale;
+    let coloured = if fine.team[3] > 0 { PLAYER } else { 0 };
+    Some(Instance {
+        at: [draw.at[0] + fine.offset[0] * k, draw.at[1] + (fine.offset[1] + hidden) * k],
+        size: [w * k, (h - hidden) * k],
+        texels: [u0, v0, u1, v1].map(|v| (v * f32::from(u16::MAX)).round() as u16),
+        layer: [fine.layer as u16, FINE | coloured],
+        tint: draw.tint,
+        player: [fine.team; 4],
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_finer_picture_grows_from_below_too() {
+        let draw = Draw {
+            at: [100.0, 200.0],
+            scale: 2.0,
+            shadow: false,
+            shadow_color: None,
+            visible: 1.0,
+            tint: [255; 4],
+            player: [[9; 3]; 4],
+            owner: 0,
+        };
+        let fine = Fine { layer: 3, uv: [0.0, 0.5, 0.25, 1.0], size: [20.0, 40.0], offset: [-10.0, -30.0], team: [1, 2, 3, 255] };
+        let whole = fine_instance(&fine, &draw, None).unwrap();
+        assert_eq!((whole.at, whole.size, whole.layer), ([80.0, 140.0], [40.0, 80.0], [3, FINE | PLAYER]));
+        assert_eq!((whole.texels, whole.player[0]), ([0, 32768, 16384, 65535], [1, 2, 3, 255]));
+        // the upper half is still missing
+        let half = fine_instance(&fine, &draw, Some(-10.0)).unwrap();
+        assert_eq!((half.at, half.size, half.texels[1]), ([80.0, 180.0], [40.0, 40.0], 49151));
+        // the line lies above the picture, and below it
+        assert_eq!(fine_instance(&fine, &draw, Some(-35.0)).unwrap().size, whole.size);
+        assert!(fine_instance(&fine, &draw, Some(10.0)).is_none());
+    }
 
     #[test]
     fn shelves_do_not_overlap() {

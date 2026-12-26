@@ -4,7 +4,7 @@
 
 use super::files::{Files, set};
 use crate::drawn::{self, Drawing};
-use crate::look::{Image, PictureId};
+use crate::look::{Image, InFiles, PictureId};
 use crate::picture;
 use wusel_drawings::{Pixels, people, small};
 use wusel_formats::gfx::is_player_colored;
@@ -96,6 +96,12 @@ impl Picture {
         let picture = Self { set: (id.0 >> 32) as u8, number: id.0 as u32, paint };
         (id.0 >> 49 == 0).then_some((picture, id.0 >> 48 & 1 == 1))
     }
+}
+
+/// Where a picture lies in the files, or that a shadow belongs to, if nothing is changed about it.
+pub fn in_files(id: PictureId) -> Option<InFiles> {
+    let (picture, _) = Picture::from_id(id)?;
+    (picture.set < SMALL && picture.paint == Paint::None).then(|| InFiles { set: picture.set.into(), number: picture.number })
 }
 
 /// Stands for a graphics set with our own drawings.

@@ -51,6 +51,7 @@ pub use wusel_drawings::Kind as Own;
 use wusel_drawings::folk;
 use wusel_drawings::wares::Ware;
 pub use wusel_formats_s2::bob::Direction;
+pub use wusel_gpu::fine::InFiles;
 
 /// A picture of a look; the number means whatever the look wants.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -782,6 +783,13 @@ pub trait Look: Send + Sync {
     /// tribes from the same files): each is on the graphics card only once. `None`: nobody
     /// else knows the ids of this look.
     fn files(&self) -> Option<usize> {
+        None
+    }
+
+    /// Which picture of the game's files is shown as it lies there, or its shadow, which is a
+    /// part of the same picture. There may be a finer one of it
+    /// ([`crate::view::View::set_finer`]).
+    fn in_files(&self, _picture: PictureId) -> Option<InFiles> {
         None
     }
 

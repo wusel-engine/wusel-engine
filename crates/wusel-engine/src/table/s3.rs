@@ -84,6 +84,7 @@ pub(crate) fn open(
         table.set_among(state, among::land_for_s3(mixed, None));
     }
     table.input.set_phone(crate::touch::is_phone());
+    table.set_finer(crate::hd::for_looks());
     count(&mut table);
     Ok(table)
 }
@@ -91,6 +92,7 @@ pub(crate) fn open(
 /// The options may have changed.
 pub(crate) fn refresh(table: &mut s3::Table, state: &wusel_s3::state::State) {
     table.set_options(state, options(state.options.treaties));
+    table.set_finer(crate::hd::for_looks());
     count(table);
 }
 
