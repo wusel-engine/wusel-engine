@@ -524,8 +524,16 @@ impl Ui {
                             }
                         }
                         None => {
-                            self.settings_button(34, 32.0);
-                            self.chains_button(34, 62.0);
+                            // (with its three answers there is no room left below)
+                            let compare = crate::options::may_compare();
+                            if three && compare {
+                                self.settings_button(34, 5.0);
+                                self.way_to_all(34, 34.0, tr!("ui-standing"), Local::Standing);
+                                self.chains_button(34, 63.0);
+                            } else {
+                                self.settings_button(34, 32.0);
+                                self.chains_button(34, 62.0);
+                            }
                             // (below its question whether to leave)
                             let mut free = 216.0;
                             if three {
@@ -547,7 +555,7 @@ impl Ui {
                                 self.way_to_all(34, free, tr!("ui-report"), Local::Report);
                                 free += 30.0;
                             }
-                            if crate::options::may_compare() {
+                            if compare && !three {
                                 self.way_to_all(34, free, tr!("ui-standing"), Local::Standing);
                             }
                         }

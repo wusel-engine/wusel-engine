@@ -35,7 +35,7 @@ pub fn stock(cx: &Ctx) -> Sheet {
             }
             // The number begins on the picture's edge, but below what can be pressed, with the
             // same middle.
-            let (y, high) = if cx.game.target(None, good).is_some() { (24, 9) } else { (22, 13) };
+            let (y, high) = if cx.options.standing || cx.game.target(None, good).is_some() { (24, 9) } else { (22, 13) };
             match cx.game.target(None, good) {
                 // (how much of it was made is one press away)
                 None if cx.options.standing => {
