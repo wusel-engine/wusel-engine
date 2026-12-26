@@ -29,6 +29,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use wusel_drawings::pointers::Sign;
 use wusel_formats_s3::contents::{Building, People as Shown};
 use wusel_gpu::ahead::Patience;
+use wusel_gpu::fine::Maker;
 use wusel_gpu::{Gpu, Other, WorldView};
 use wusel_input::action::Context;
 use wusel_input::cover::Cover;
@@ -370,6 +371,17 @@ impl Table {
             self.renderer.lend(lender(self.shared.looks()));
         }
         self.rehearse();
+    }
+
+    /// Things that look like another game's may be shown with finer pictures than that has;
+    /// `None`: no more. Each view makes its own store for them when there is something to show.
+    pub fn set_finer(&mut self, maker: Option<Maker>) {
+        self.shared.set_finer(maker);
+    }
+
+    /// Finer pictures of what was seen last are on their way.
+    pub fn is_loading(&self) -> bool {
+        self.shared.viewers.iter().any(|v| v.view.is_loading())
     }
 
     /// The pictures of [`Self::set_options`] are not to be seen yet.
