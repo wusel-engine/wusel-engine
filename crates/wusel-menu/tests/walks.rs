@@ -2527,6 +2527,26 @@ fn saving_a_match() {
     assert!(shown.item("overwrite".into()).is_some() && shown.item("load".into()).is_none());
 }
 
+/// Neither a long name nor a short list moves what stands at the right end of the lines, nor the titles over it.
+#[test]
+fn columns_of_savegames() {
+    for many in [true, false] {
+        let mut d = desk(sample::full());
+        let w = &mut d.menu.world;
+        if !many {
+            w.saves.truncate(5);
+        }
+        w.saves.iter_mut().step_by(2).for_each(|s| (s.auto, s.unsaved, s.name) = (false, false, "Before the whole settlement at the big river in the north was built anew ".repeat(3)));
+        let when: Vec<String> = w.saves.iter().map(|s| s.when.clone()).collect();
+        d.menu.open_saving(&mut d.ui, false);
+        d.wait(0.3);
+        let ends = |is: &dyn Fn(&str) -> bool| d.ui.texts().iter().filter(|t| is(&t.text)).map(|t| (t.at.right(), t.fits)).collect::<Vec<_>>();
+        let (title, lines) = (ends(&|t| t == "Saved"), ends(&|t| when.iter().any(|w| w == t)));
+        assert_eq!(title.len(), 1);
+        assert!(lines.len() > 2 && lines.iter().all(|(x, fits)| *fits && (x - title[0].0).abs() < 1.5), "{title:?} {lines:?}");
+    }
+}
+
 #[test]
 fn leaving_a_match() {
     for (save, answer, away) in [(true, "answer:0", Away::Stay), (true, "answer:1", Away::Leave), (true, "answer:2", Away::Save), (false, "answer:1", Away::Leave)] {
