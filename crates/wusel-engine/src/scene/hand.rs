@@ -221,7 +221,7 @@ impl Scene {
         let house = g
             .entities
             .iter()
-            .find(|e| e.alive && e.owner == self.player && matches!(e.kind, Kind::Building(_)) && inside(foot(self, e.pos), 0.0, 0.0))
+            .find(|e| e.alive && e.owner == self.player && matches!(e.kind, Kind::Building(_)) && inside(foot(&*self, e.pos), 0.0, 0.0))
             .map(|e| e.id);
         if let Some(id) = house {
             self.select(id);
