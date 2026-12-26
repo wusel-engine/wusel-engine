@@ -747,7 +747,7 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<
             new_map(title, text, *pic, ((room.w - 28.0) / 3.1).max(taken), room)
         }
         // (a map with nothing cut off)
-        _ if ["maps", "library"].contains(&&*page.kind) => {
+        _ if ["maps", "library", "campaign"].contains(&&*page.kind) => {
             let mut n = aside(p, room, low);
             if let Some(Kind::Picture { fit, .. }) = n.kids.first_mut().map(|k| &mut k.kind) {
                 *fit = Fit::Whole;
