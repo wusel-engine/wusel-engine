@@ -32,7 +32,7 @@ mod plans;
 mod players;
 mod presets;
 mod release;
-mod rest;
+pub(crate) mod rest;
 mod saves;
 pub(crate) mod saving;
 mod setup;

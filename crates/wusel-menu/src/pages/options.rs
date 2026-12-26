@@ -425,17 +425,26 @@ impl Menu {
     // ---- the preset, first of all ----
 
     /// The choices, by their numbers: Vanilla, Recommended, UBO where IV is there, and one more, which is whatever else
-    /// counts or the player's own. `None`: nobody has changed anything yet.
+    /// counts or the player's own. `None`: nobody has changed anything yet. In the menu of The Settlers IV
+    /// there are the first two and the way to all others, which has the name of the one that counts.
     fn preset_choices(&self) -> Vec<Option<usize>> {
         let all = &self.world.presets;
         let built_in = |n: usize| all.iter().position(|p| p.built_in && p.id == wusel_options::BUILTIN[n]);
         let (vanilla, usual) = (built_in(wusel_options::VANILLA), built_in(wusel_options::RECOMMENDED));
         let ubo = all.iter().position(|p| p.built_in && p.id == Family::Ubo.tag());
         let now = Some(self.world.preset).filter(|n| *n < all.len() && ![vanilla, usual, ubo].contains(&Some(*n)));
+        if self.has_way_to_presets() {
+            let other = Some(self.world.preset).filter(|n| *n < all.len() && ![vanilla, usual].contains(&Some(*n)));
+            return vec![vanilla, usual, other];
+        }
         // (somebody else's only if it was used)
         let own = |n: &usize| !all[*n].built_in && (!all[*n].mark.received || all[*n].mark.used > 0);
         let last = || (0..all.len()).filter(own).max_by_key(|n| (all[*n].mark.used, all[*n].mark.added));
         [vanilla, usual].into_iter().chain(ubo.map(Some)).chain([now.or_else(last)]).collect()
+    }
+
+    fn has_way_to_presets(&self) -> bool {
+        self.world.only == Some(GameId::S4)
     }
 
     /// The first line of every group.
@@ -443,7 +452,8 @@ impl Menu {
         let now = self.world.presets.get(self.world.preset)?;
         let fixed = self.world.preset_fixed.clone();
         let choices = self.preset_choices();
-        let name = |n: &Option<usize>| -> Rc<str> { n.map_or_else(|| self.t("preset-mine"), |n| self.short_name(&self.world.presets[n])).into() };
+        let none = if self.has_way_to_presets() { "presets-other" } else { "preset-mine" };
+        let name = |n: &Option<usize>| -> Rc<str> { n.map_or_else(|| self.t(none), |n| self.short_name(&self.world.presets[n])).into() };
         let (names, at) = match fixed {
             Some(_) => (vec![self.short_name(now).into()], 0),
             None => (choices.iter().map(name).collect(), choices.iter().position(|n| *n == Some(self.world.preset)).unwrap_or(0)),
@@ -453,6 +463,9 @@ impl Menu {
     }
 
     fn preset_chosen(&mut self, ui: &mut Ui, n: usize) {
+        if n == 2 && self.has_way_to_presets() {
+            return self.choose_preset(ui, false);
+        }
         match self.preset_choices().get(n) {
             Some(Some(n)) if *n != self.world.preset => self.use_preset(*n),
             // (it begins with the first change)

@@ -29,6 +29,8 @@ fn round_step(high: u32, parts: u32) -> u32 {
 
 /// The page of the program.
 const OURS: &str = "https://github.com/wusel-engine/wusel-engine";
+/// Where players and makers talk with each other.
+pub const DISCORD: &str = "https://discord.gg/fzqeXfgyVQ";
 
 /// Whose interface somebody wants, and the built-in preset for it: as it was in the old game, the
 /// game's own menu with all that is better now, or one for all games.
@@ -123,6 +125,12 @@ impl Menu {
         p
     }
 
+    /// The way to where players talk with each other. It stands behind everything else, and only where
+    /// there is room.
+    pub(crate) fn discord(&self) -> Item {
+        self.small("discord", "discord", Some(Sign::Talk))
+    }
+
     pub(crate) fn news(&self) -> Page {
         let w = &self.world;
         let ready = matches!(w.update, Update::Ready(_));
@@ -140,6 +148,8 @@ impl Menu {
             _ => vec![self.main("ok", "ok", Some(Sign::Check))],
         };
         let act_later = act.len() > 1;
+        // (beside a new version there is something else to decide)
+        let act = if act_later { act } else { act.into_iter().chain([self.discord()]).collect() };
         // all versions, and above them everything since the last time if that is more than one
         let new = w.news.iter().filter(|n| n.new).count();
         let new_ones = new.to_string();

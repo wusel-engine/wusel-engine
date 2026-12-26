@@ -145,6 +145,7 @@ impl Menu {
         if let Some((name, help)) = &w.extra {
             all.push(Item { help: help.as_str().into(), ..named(way("extra", Sign::Globe), name) });
         }
+        all.push(way("discord", Sign::Talk));
         all.push(way("report", Sign::Flag));
         all.push(way("credits", Sign::Person));
         all

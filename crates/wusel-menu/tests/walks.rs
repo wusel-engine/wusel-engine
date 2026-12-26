@@ -1317,12 +1317,55 @@ fn the_start_page_is_short() {
     assert!(few.iter().chain(&rest).all(|i| i.sign.is_some()));
     // each leads somewhere, and back again
     // (before a report is written the client takes a picture)
-    for name in names(&d, &rest).into_iter().filter(|n| !["extra", "report"].contains(&n.as_str())) {
+    for name in names(&d, &rest).into_iter().filter(|n| !["extra", "report", "discord"].contains(&n.as_str())) {
         d.click(&name);
         assert_eq!(d.menu.page(), name);
         d.click("back");
         assert_eq!(d.menu.page(), "extras", "back from {name}");
     }
+}
+
+/// One quiet way to where players talk: among what is seldom needed, below the news while there is no new
+/// version, and where nobody has a match open.
+#[test]
+fn the_way_to_the_others() {
+    let mut w = sample::full();
+    w.update = Update::None;
+    w.online.rooms.clear();
+    let mut d = desk(w);
+    let opened = |d: &Desk| d.asked(|o| matches!(o, Out::Web(page) if page.starts_with("https://discord.gg/")));
+    for (n, page) in ["extras", "news", "online"].into_iter().enumerate() {
+        d.show(page);
+        d.click("discord");
+        assert_eq!((opened(&d), d.menu.page()), (n + 1, page));
+    }
+    let on = |d: &Desk| d.menu.shown().parts.iter().any(|p| matches!(&p.body, Body::Items(l) if l.items.iter().any(|i| i.id == id("discord"))));
+    d.menu.world.update = Update::Ready("9.9.9".into());
+    d.show("news");
+    assert!(!on(&d), "a new version is what matters there");
+    d.menu.world = sample::full();
+    d.show("online");
+    assert!(!on(&d), "there are matches to join");
+}
+
+/// In the menu of The Settlers IV two presets are in sight, and one way to all others.
+#[test]
+fn two_presets_and_more() {
+    let mut w = sample::full();
+    (w.preset, w.only) = (2, Some(GameId::S4));
+    let mut d = desk(w);
+    d.show("options");
+    let (names, at) = choices(&d);
+    assert_eq!((names.len(), &*names[2], at), (3, "More…", 1));
+    d.say("preset", What::Choose(2));
+    assert_eq!((d.menu.page(), d.menu.world.preset), ("preset", 2));
+    d.click("preset:ubo");
+    // what counts is always there by its name, and leads on as well
+    assert_eq!(d.menu.page(), "options");
+    let (names, at) = choices(&d);
+    assert!(names.len() == 3 && names[2].starts_with("UBO") && at == 2, "{names:?}");
+    d.say("preset", What::Choose(2));
+    assert_eq!(d.menu.page(), "preset");
 }
 
 /// Over a match, and in the menu of one game, there is no tab for another one.

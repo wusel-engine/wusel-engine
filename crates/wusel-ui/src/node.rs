@@ -165,6 +165,8 @@ pub enum Sign {
     Heart,
     /// One thing for another.
     Swap,
+    /// Where people talk with each other: a speech bubble.
+    Talk,
     /// All of it is won: a wreath, open at the top.
     Laurel,
     /// Still being tried out: a flask.
@@ -189,7 +191,7 @@ impl Sign {
 }
 
 /// With their names in a skin (`sign.check`).
-pub const SIGNS: [(Sign, &str); 61] = [
+pub const SIGNS: [(Sign, &str); 62] = [
     (Sign::Ready, "ready"),
     (Sign::Unready, "unready"),
     (Sign::Trial, "trial"),
@@ -197,6 +199,7 @@ pub const SIGNS: [(Sign, &str); 61] = [
     (Sign::Ask, "ask"),
     (Sign::Heart, "heart"),
     (Sign::Swap, "swap"),
+    (Sign::Talk, "talk"),
     (Sign::Leads, "leads"),
     (Sign::Easy, "easy"),
     (Sign::Fair, "fair"),

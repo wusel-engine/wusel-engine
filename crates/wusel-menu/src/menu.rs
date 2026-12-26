@@ -4,7 +4,7 @@
 
 use crate::{
     out::{EditionStep, Out, OwnStep},
-    pages::{Pages, free::Seated},
+    pages::{Pages, free::Seated, rest::DISCORD},
     words::{self, Say},
     world::*,
 };
@@ -899,6 +899,9 @@ impl Menu {
                 self.over(ui, None, Place::Center, Over::Behind("story".into()));
             }
             return;
+        }
+        if e.what == What::Press && name == "discord" {
+            return self.out(Out::Web(DISCORD.into()));
         }
         match kind {
             "start" | "extras" => self.on_start(ui, e, name),

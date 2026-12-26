@@ -358,6 +358,7 @@ impl Menu {
         add(alone, "people", Some(Sign::Person));
         add(w.games.iter().any(|x| x.tag == tag(g) && x.intro), "intro", None);
         add(!in_main("manual") && w.games.iter().any(|x| x.tag == tag(g) && x.manual), "manual", None);
+        more.push(self.discord());
         more.push(self.small("report", "report", Some(Sign::Flag)));
         if !in_main("credits") {
             more.push(self.small("credits", "original-credits", None));
@@ -460,6 +461,7 @@ impl Menu {
             support.push(self.small("intro", "intro", None));
         }
         support.push(self.small("news", "news", None));
+        support.push(Item { sign: None, ..self.discord() });
         support.push(self.small("credits", "credits", None));
         let support = support.into_iter().map(|i| Item { rank: Rank::Small, ..i }).collect();
         p.with("support", self.small_items("start-support", support)).with("help", Body::Explain(2)).hint(Action::Confirm, &self.t("hint-choose"))
