@@ -104,6 +104,8 @@ pub struct Ui {
     /// The last page of each main tab, and the last main tab.
     last: [Page; 3],
     main: usize,
+    /// One of them has been open. At first the panel is empty, as in the original.
+    opened: bool,
     fold: usize,
     state: State,
     /// Something is being written in the line at the bottom.
@@ -173,6 +175,7 @@ impl Ui {
             before: Vec::new(),
             last: [Page::Build(0), Page::Stock, Page::Population],
             main: 0,
+            opened: false,
             fold: 0,
             state: State::default(),
             typing: false,
@@ -236,8 +239,13 @@ impl Ui {
         self.chosen = None;
         if self.small != was || self.page.is_none() {
             self.before.clear();
-            self.page = (!self.small).then_some(self.last[self.main]);
+            self.page = self.usual_page();
         }
+    }
+
+    /// What the panel shows if there is nothing else to show.
+    fn usual_page(&self) -> Option<Page> {
+        (self.opened && !self.small).then_some(self.last[self.main])
     }
 
     pub fn scale(&self) -> u32 {
@@ -564,6 +572,7 @@ impl Ui {
         if let Some((main, _)) = page.tab() {
             self.last[main] = page;
             self.main = main;
+            self.opened = true;
             self.before.clear();
         } else if let Some(now) = self.page
             && page != Page::Selected
@@ -577,7 +586,7 @@ impl Ui {
     }
 
     fn enter(&mut self, page: Option<Page>) {
-        self.page = page.or((!self.small).then_some(self.last[self.main]));
+        self.page = page.or(self.usual_page());
         self.fold = 0;
         self.state.first = 0;
         self.state.row = 0;
@@ -1098,16 +1107,16 @@ impl Ui {
             }
             Act::MapLand => {
                 self.show.land = match self.show.land {
+                    Land::Landscape => Land::Players,
                     Land::Players => Land::Simple,
                     Land::Simple => Land::Landscape,
-                    Land::Landscape => Land::Players,
                 }
             }
             Act::MapSettlers => {
                 self.show.settlers = match self.show.settlers {
-                    Dots::All => Dots::Soldiers,
-                    Dots::Soldiers => Dots::None,
-                    Dots::None => Dots::All,
+                    Dots::Soldiers => Dots::All,
+                    Dots::All => Dots::None,
+                    Dots::None => Dots::Soldiers,
                 }
             }
             Act::MapBuildings => self.show.buildings = !self.show.buildings,

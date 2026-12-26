@@ -60,6 +60,10 @@ fn open_with(mut demo: Demo, look: &Arc<Look>, scene: &str, (w, h, seat): (u32, 
         _ => {}
     }
     assert_eq!(ui.page(), Some(page), "{scene}");
+    // At first nothing is chosen on these.
+    for page in [Page::Shares, Page::Transport, Page::Output] {
+        ui.state.choose(page, Good::Plank);
+    }
     (demo, ui)
 }
 
@@ -420,11 +424,11 @@ fn buttons_of_the_interface() {
     assert_eq!(ui.page(), Some(Page::Selected));
     press(&mut demo, &mut ui, "Text 88");
     assert_eq!(press(&mut demo, &mut ui, "Text 231"), [Action::Crush(7)]);
-    assert_eq!(ui.page(), Some(Page::Build(0)));
+    assert_eq!(ui.page(), None, "as at the start");
     // A game that is loaded is seen, not the list it was in.
     let (mut demo, mut ui) = plain("saves");
     assert_eq!(press(&mut demo, &mut ui, "Menu 213"), [Action::Load("Savegame 1".into())]);
-    assert_eq!(ui.page(), Some(Page::Build(0)));
+    assert_eq!(ui.page(), None);
     // Goods are moved in the chain.
     let (mut demo, mut ui) = plain("transport");
     let first = demo.transport[..3].to_vec();
@@ -435,7 +439,7 @@ fn buttons_of_the_interface() {
     press(&mut demo, &mut ui, "Text 99");
     assert_eq!(demo.transport[..3], first);
     press(&mut demo, &mut ui, "Text 102");
-    assert_eq!(demo.transport.last(), Some(&first[0]));
+    assert!(demo.transport.iter().position(|g| *g == first[0]) > Some(20));
     // Messages: seen, read, and back.
     let (mut demo, mut ui) = plain("stock");
     let done = press(&mut demo, &mut ui, "Text 173");
@@ -545,17 +549,70 @@ fn the_small_map() {
     assert!(matches!(&done[..], [Action::Go { at: Spot::Map(p), how: Go::Normal }] if near(p)), "{done:?}");
     // Its buttons lie beside it.
     let show = ui.map_show();
-    assert_eq!(show, MapShow { land: Land::Players, settlers: Dots::All, buildings: true });
+    assert_eq!(show, MapShow { land: Land::Landscape, settlers: Dots::Soldiers, buildings: true });
     let places = panel(Size::Medium);
     for (x, y) in [places.land, places.settlers, places.buildings] {
         assert!(click(&mut demo, &mut ui, (x + 10, y + 10), Button::Left).is_empty());
     }
-    assert_eq!(ui.map_show(), MapShow { land: Land::Simple, settlers: Dots::Soldiers, buildings: false });
+    assert_eq!(ui.map_show(), MapShow { land: Land::Players, settlers: Dots::All, buildings: false });
     // Held, the view follows.
     point(&mut demo, &mut ui, at);
     send(&mut demo, &mut ui, Event::Pressed(Button::Left));
     let done = send(&mut demo, &mut ui, Event::Moved { x: at.0 as f32 + 9.0, y: at.1 as f32 });
     assert!(matches!(done[..], [Action::GoTo(_)]));
+}
+
+/// What the pages of the running original look like before somebody has touched them.
+#[test]
+fn at_the_start() {
+    let look = Arc::new(Look::plain());
+    let mut demo = Demo::new(People::Roman, 2);
+    let mut ui = Ui::new(look, Options::vanilla(), 1024, 768, Seat::Desk);
+    ui.tick(&demo, 1);
+    assert_eq!(ui.page(), None);
+    let of = |ui: &Ui, demo: &Demo, is: fn(&Kind) -> bool| ui.shown(demo).items.into_iter().filter(|i| is(&i.kind)).collect::<Vec<_>>();
+    let marked = |k: &Kind| matches!(k, Kind::Button(b) if b.mark.is_some());
+    for page in [Page::Shares, Page::Transport, Page::Output] {
+        ui.show(page);
+        assert!(of(&ui, &demo, marked).is_empty(), "{page:?}");
+        assert!(of(&ui, &demo, |k| matches!(k, Kind::Bar { .. } | Kind::Chart { .. })).is_empty(), "{page:?}");
+    }
+    // Romans have 26 goods; those of others are dark, with no number.
+    ui.show(Page::Transport);
+    assert_eq!(of(&ui, &demo, |k| matches!(k, Kind::Button(b) if b.dot.is_some())).len(), 26);
+    ui.show(Page::Stock);
+    let foreign = of(&ui, &demo, |k| matches!(k, Kind::Button(b) if b.dark)).len();
+    assert_eq!(foreign, 8);
+    // How many there are and are being built, beside the picture.
+    ui.show(Page::Build(0));
+    let counts = |k: &Kind| matches!(k, Kind::Button(b) if b.counts.is_some());
+    assert!(!of(&ui, &demo, counts).is_empty());
+    // Two lines are the whole menu.
+    ui.show(Page::System);
+    let words = of(&ui, &demo, |k| matches!(k, Kind::Button(b) if b.plain && !b.label.is_empty()));
+    let words: Vec<_> = words.iter().map(|i| &i.act).collect();
+    assert!(matches!(words[..], [Act::All(_), Act::Show(Page::Quit)]), "{words:?}");
+    // After the first page the panel is not empty any more.
+    press(&mut demo, &mut ui, "Text 260");
+    press(&mut demo, &mut ui, "Text 232");
+    ui.close();
+    assert_eq!(ui.page(), Some(Page::Build(0)));
+}
+
+/// Goods change places among those that are shown; the others keep theirs.
+#[test]
+fn goods_of_others_stay() {
+    let (mut demo, mut ui) = plain("transport");
+    let known = |g: &Good| crate::kinds::is_made_by(*g, People::Roman, None);
+    demo.transport.insert(3, Good::Rice);
+    demo.transport.push(Good::Gems);
+    let before = demo.transport.clone();
+    let foreign = |all: &[Good]| all.iter().copied().filter(|g| !known(g)).collect::<Vec<_>>();
+    press(&mut demo, &mut ui, "Text 102");
+    let last = demo.transport.iter().copied().filter(known).next_back();
+    assert_eq!((last, foreign(&demo.transport)), (Some(before[0]), foreign(&before)));
+    press(&mut demo, &mut ui, "Text 99");
+    assert_eq!(demo.transport, before);
 }
 
 #[test]

@@ -486,7 +486,7 @@ pub fn panel(size: Size) -> PanelPlaces {
             main_step: 70,
             tab: rect(10, 64, 45, 40),
             tab_step: 49,
-            page: rect(10, 116, 197, 360),
+            page: rect(9, 115, 197, 360),
             menu: rect(10, -53, 30, 45),
             message: rect(45, -53, 40, 40),
         },

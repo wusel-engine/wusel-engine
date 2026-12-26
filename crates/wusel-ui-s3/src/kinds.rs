@@ -124,7 +124,7 @@ const fn k(b: Building) -> House {
 }
 
 /// The four building menus: resources, food, military, others. The order is
-/// JSettlers'; for the first menu the manual and a screenshot confirm it.
+/// JSettlers', where it is not the one of the running game.
 const MENUS: [&[House]; 4] = [
     &[
         k(Building::Lumberjack),
@@ -164,8 +164,8 @@ const MENUS: [&[House]; 4] = [
         k(Building::Castle),
         k(Building::LookoutTower),
         k(Building::Weaponsmith),
-        k(Building::Barrack),
         House(Building::MachineHall),
+        k(Building::Barrack),
         k(Building::Dockyard),
         k(Building::Hospital),
     ],

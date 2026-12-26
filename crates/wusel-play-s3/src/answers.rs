@@ -78,9 +78,9 @@ impl Minis {
         let age = if live { (LIVE_AGE * times).min(MINI_AGE) } else { MINI_AGE };
         let options = minimap::Options {
             territory: match show.land {
-                ui::Land::Players => Territory::Areas,
-                ui::Land::Simple => Territory::Hidden,
                 ui::Land::Landscape => Territory::Borders,
+                ui::Land::Players => Territory::Areas,
+                ui::Land::Simple => Territory::Simple,
             },
             buildings: show.buildings,
             settlers: show.settlers != ui::Dots::None,

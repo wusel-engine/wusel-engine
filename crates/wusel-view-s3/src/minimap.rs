@@ -6,7 +6,7 @@
 //! the screen, black where nobody has been. Made without the graphics card.
 
 use crate::{
-    scene::{EXPLORED, Land, NOBODY, PlayerView, SceneData, UNEXPLORED, VISIBLE},
+    scene::{EXPLORED, Land, NOBODY, PlayerView, SceneData, UNEXPLORED, VISIBLE, is_water},
 };
 use wusel_formats_s3::contents::{Landscape, ui};
 use wusel_players::Numbers;
@@ -14,11 +14,11 @@ use wusel_players::Numbers;
 /// What the buttons beside the small map choose.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Territory {
-    /// Only the land.
-    Hidden,
-    /// The borders in the players' colours.
+    /// Only land and sea, with the borders.
+    Simple,
+    /// The landscapes and the borders in the players' colours.
     Borders,
-    /// All land in the colour of its owner.
+    /// All land in the colour of its owner, what nobody owns grey.
     Areas,
 }
 
@@ -29,7 +29,7 @@ pub struct Options {
     pub settlers: bool,
     /// Of the settlers only the soldiers.
     pub only_soldiers: bool,
-    /// The player who looks: the own border is white.
+    /// The player who looks: the own border and people are white.
     pub viewer: u8,
     /// Everybody's number in their country, if countries are shown.
     pub numbers: bool,
@@ -96,7 +96,7 @@ impl Painting {
         let reach = reach(land, width, height);
         // how far to look so that a border has no gaps: at least to the next pixel
         let look = reach.map(|r| r.ceil().max(1.0) as i32);
-        let counts = options.numbers && options.territory != Territory::Hidden;
+        let counts = options.numbers && options.territory != Territory::Simple;
         let each = (width * height / COUNTED).isqrt().max(1);
         let rows = (pixels / width as usize).clamp(1, (height - self.row).max(1) as usize) as u32;
         for py in self.row..(self.row + rows).min(height) {
@@ -129,10 +129,13 @@ impl Painting {
             return map;
         }
         let reach = reach(land, map.width, map.height);
+        let areas = options.territory == Territory::Areas;
         if options.buildings {
             for b in &scene.buildings {
                 if land.fog(b.x as i32, b.y as i32) > UNEXPLORED {
-                    dot(&mut map, land, (b.x, b.y), 3.0, reach, [0; 3]);
+                    // black, or where the land has the player's colour the same darker
+                    let color = if areas { player_color(&scene.players, b.player).map(|c| c / 2) } else { [0; 3] };
+                    dot(&mut map, land, (b.x, b.y), 3.0, reach, color);
                 }
             }
         }
@@ -141,12 +144,17 @@ impl Painting {
                 let soldier = s.kind.name().contains("MAN_L"); // SWORDSMAN_L1 and so on
                 let visible = land.fog(s.x as i32, s.y as i32) > EXPLORED;
                 if visible && (soldier || !options.only_soldiers) {
-                    let color = player_color(&scene.players, s.player);
+                    let at_home = land.owner(s.x as i32, s.y as i32) == s.player;
+                    let color = match () {
+                        _ if areas && at_home => [0; 3],
+                        _ if !areas && s.player == options.viewer => OWN,
+                        _ => player_color(&scene.players, s.player),
+                    };
                     dot(&mut map, land, (s.x, s.y), 0.5, reach, color);
                 }
             }
         }
-        if options.numbers && options.territory != Territory::Hidden {
+        if options.numbers && options.territory != Territory::Simple {
             self.numbers.write(&mut map.rgba, |n| player_color(&scene.players, n - 1));
         }
         map
@@ -262,6 +270,13 @@ pub fn landscape_color(landscape: Landscape) -> [u8; 3] {
     [(rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8]
 }
 
+/// The people of the player who looks.
+const OWN: [u8; 3] = [247, 251, 247];
+/// Their border.
+const OWN_BORDER: [u8; 3] = [156, 158, 156];
+/// What nobody owns where the land has the players' colours.
+const NO_MANS_LAND: [u8; 3] = [90, 93, 90];
+
 fn player_color(players: &[PlayerView], player: u8) -> [u8; 3] {
     players.get(player as usize).map_or_else(|| ui::player_color(player), |p| p.color)
 }
@@ -282,23 +297,27 @@ fn color(
     let light = land.light(x, y) as f32 / VISIBLE as f32;
     let shaded = |c: [f32; 3], light: f32| c.map(|c| (c * light).min(255.0) as u8);
     let owner = land.owner(x, y);
-    if options.territory == Territory::Borders && owner != NOBODY {
+    if options.territory == Territory::Areas {
+        // flat, without the shape of the land; the sea stays
+        let nobodys = if is_water(land.landscape[index]) { landscape_color(land.landscape[index]) } else { NO_MANS_LAND };
+        let color = if owner == NOBODY { nobodys } else { player_color(players, owner) };
+        return shaded(color.map(|c| c as f32), light);
+    }
+    if owner != NOBODY {
         let border = [(-dx, 0), (dx, 0), (0, -dy), (0, dy)].iter().any(|&(dx, dy)| {
             land.index(x + dx, y + dy).is_some() && land.owner(x + dx, y + dy) != owner
         });
         if border {
             let own = owner == options.viewer;
-            let color = if own { [255; 3] } else { player_color(players, owner) };
+            let color = if own { OWN_BORDER } else { player_color(players, owner) };
             return shaded(color.map(|c| c as f32), light);
         }
     }
-    let mut base = landscape_color(land.landscape[index]).map(|c| c as f32);
-    if options.territory == Territory::Areas && owner != NOBODY {
-        let grey = base.iter().sum::<f32>() / 3.0;
-        // brighter than the land, so that dark grass shows the colour too
-        let own = player_color(players, owner);
-        base = own.map(|c| c as f32 * (0.35 + grey / 255.0));
-    }
+    let landscape = match land.landscape[index] {
+        l if options.territory == Territory::Simple && !is_water(l) => Landscape::Grass,
+        l => l,
+    };
+    let base = landscape_color(landscape).map(|c| c as f32);
     // slopes towards the viewer are bright; measured over some rows, because a
     // pixel stands for more than one point
     let heights = land.heights();
@@ -350,6 +369,23 @@ mod tests {
         assert_eq!(pixel(&scene, all, 20.0, 20.0), ui::player_color(1));
         let soldiers = Options { only_soldiers: true, buildings: false, ..all };
         assert_eq!(pixel(&scene, soldiers, 20.0, 20.0), [0x15, 0x6E, 0x15]);
+        // Those of whoever looks are white, and on land in the players' colours dark.
+        scene.players = (0..2).map(|n| PlayerView { color: [200, n, 0], ..PlayerView::new(n, People::Roman) }).collect();
+        let mine = Options { viewer: 1, buildings: false, ..all };
+        assert_eq!(pixel(&scene, mine, 20.0, 20.0), OWN);
+        scene.land.owner = (0..100 * 100).map(|i| if i % 100 < 40 { 1 } else { NOBODY }).collect();
+        assert_eq!(pixel(&scene, mine, 39.0, 60.0), OWN_BORDER);
+        let areas = Options { territory: Territory::Areas, buildings: true, ..mine };
+        assert_eq!(pixel(&scene, areas, 20.0, 20.0), [0; 3]);
+        assert_eq!((pixel(&scene, areas, 30.0, 60.0), pixel(&scene, areas, 70.0, 60.0)), ([200, 1, 0], NO_MANS_LAND));
+        assert_eq!(pixel(&scene, areas, 50.0, 50.0), [100, 0, 0]);
+        // Landscapes or only land and sea.
+        scene.land.landscape[60 * 100 + 70] = Landscape::Desert;
+        scene.land.landscape[60 * 100 + 90] = Landscape::Water5;
+        let simple = Options { territory: Territory::Simple, ..mine };
+        assert_ne!(pixel(&scene, mine, 70.0, 60.0), pixel(&scene, mine, 80.0, 60.0));
+        assert_eq!(pixel(&scene, simple, 70.0, 60.0), pixel(&scene, simple, 80.0, 60.0));
+        assert_eq!(pixel(&scene, simple, 90.0, 60.0), landscape_color(Landscape::Water5));
         scene.land.fog = vec![0; 100 * 100];
         assert_eq!(pixel(&scene, all, 70.0, 50.0), [0; 3]);
     }

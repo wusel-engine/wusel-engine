@@ -10,7 +10,7 @@ use crate::{
     geom::{Rect, rect},
     item::{Act, Item, Kind, button, text, title, words},
     kinds::{Arm, GOODS, House, machine},
-    layout::Sheet,
+    layout::{PAGE, Sheet},
     look::{Pic, Thing},
     paint::{RED, WHITE, YELLOW},
     words::{Word, good_name},
@@ -413,14 +413,15 @@ pub fn crush(cx: &Ctx) -> Sheet {
     if !cx.small {
         s.group(0, 10, 157, 130).add(Item::new(rect(0, 0, 157, 130), picture(cx, &h)));
     }
-    question(cx, &mut s, cx.t(230), Act::All(vec![Act::Game(Action::Crush(h.id)), Act::Close]));
+    question(cx, &mut s, [146, 218], cx.t(230), Act::All(vec![Act::Game(Action::Crush(h.id)), Act::Close]));
     s
 }
 
-/// A question with YES and NO below it.
-pub fn question(cx: &Ctx, s: &mut Sheet, text: &str, yes: Act) {
-    s.group(4, 146, 149, 66).add(title(rect(0, 0, 149, 66), text).wrap());
-    let g = s.group(4, 218, 149, 32);
-    g.add(words(rect(0, 0, 72, 32), cx.t(231), yes).plain());
-    g.add(words(rect(77, 0, 72, 32), cx.t(232), Act::Close).plain());
+/// A question with YES and NO below it; `rows`: where both begin.
+pub fn question(cx: &Ctx, s: &mut Sheet, rows: [i32; 2], text: &str, yes: Act) {
+    s.group(0, rows[0], 157, 66).add(title(rect(0, 0, 157, 66), text).wrap());
+    let high = (PAGE.1 - rows[1]).min(32);
+    let g = s.group(2, rows[1], 152, high);
+    g.add(words(rect(0, 0, 72, high), cx.t(231), yes).plain());
+    g.add(words(rect(80, 0, 72, high), cx.t(232), Act::Close).plain());
 }

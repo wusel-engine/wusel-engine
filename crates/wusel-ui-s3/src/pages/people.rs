@@ -26,21 +26,21 @@ pub fn population(cx: &Ctx) -> Sheet {
     let pic = |x, pic, tip: &str| Item::new(rect(x, 0, 24, 24), Kind::Pic { pic }).tip(tip);
     let number = |x, y, n: u32| text(rect(x, y, 34, 13), n.to_string());
     let names = cx.options.goods_names;
-    g.add(pic(8, cx.gui(393), if names { cx.word(Word::Beds) } else { "" }));
-    g.add(number(3, 25, beds.beds));
+    g.add(pic(10, cx.gui(393), if names { cx.word(Word::Beds) } else { "" }));
+    g.add(number(5, 22, beds.beds));
     g.add(pic(42, cx.gui(126), if names { cx.word(Word::Civilians) } else { "" }));
-    g.add(number(37, 25, beds.civilians));
+    g.add(number(36, 22, beds.civilians));
     // The sum, with an arrow to both of its parts.
-    g.add(number(74, 4, beds.civilians + beds.soldiers));
-    g.add(Item::new(rect(79, 19, 24, 14), Kind::Pic { pic: cx.gui(3) }));
-    g.add(pic(119, cx.good_pic(Good::Sword), if names { cx.t(242) } else { "" }));
-    g.add(number(112, 25, beds.soldiers));
+    g.add(number(72, 2, beds.civilians + beds.soldiers));
+    g.add(Item::new(rect(78, 18, 24, 14), Kind::Pic { pic: cx.gui(3) }));
+    g.add(pic(114, cx.good_pic(Good::Sword), if names { cx.t(242) } else { "" }));
+    g.add(number(109, 22, beds.soldiers));
     use Settler::*;
     let rows = [[Bearer, Digger, Bricklayer, Smith], [SwordsmanL1, BowmanL1, PikemanL1, Mage], [Geologist, Thief, Pioneer, Donkey]];
     for (r, row) in rows.into_iter().enumerate() {
-        let g = s.group(4, 76 + 72 * r as i32, 150, 63);
+        let g = s.group(3, 75 + 72 * r as i32, 153, 64);
         for (i, kind) in row.into_iter().enumerate() {
-            let x = 39 * i as i32;
+            let x = 40 * i as i32;
             let count = match Arm::of(kind) {
                 Some((arm, _)) => (0..3).map(|l| cx.game.settlers(arm.soldier(l))).sum(),
                 // Everybody with another occupation.
@@ -53,7 +53,7 @@ pub fn population(cx: &Ctx) -> Sheet {
             let tip = if names && kind == Smith { cx.word(Word::OtherJobs) } else { "" };
             let pic = cx.settler_pic(kind, cx.game.people());
             g.add(Item::new(rect(x, 0, 32, 48), Kind::Pic { pic }).tip(tip));
-            g.add(text(rect(x - 2, 49, 36, 14), count.to_string()));
+            g.add(text(rect(x - 3, 50, 36, 14), count.to_string()));
         }
     }
     s
@@ -70,13 +70,13 @@ pub fn jobs(cx: &Ctx) -> Sheet {
         (Setting::Builders, p.builders, 241, 105),
     ];
     for (i, (setting, value, line, tip)) in rows.into_iter().enumerate() {
-        let g = s.group(6, 33 + 32 * i as i32, if cx.small { 178 } else { 150 }, 24);
+        let g = s.group(6, 31 + 32 * i as i32, if cx.small { 178 } else { 150 }, 24);
         let value = cx.now(setting, value as u16);
         cx.arrows(&mut g.items, (0, 0), cx.t(if women { tip + 280 } else { tip }), setting, value, 5);
-        let at = if cx.small { rect(54, 2, 124, 20) } else { rect(24, 2, 126, 20) };
+        let at = if cx.small { rect(54, 2, 124, 20) } else { rect(25, 0, 125, 20) };
         g.add(title(at, cx.filled(line, value as u32)).left().number(setting, value));
     }
-    s.group(0, 128, 157, 20).add(title(rect(0, 0, 157, 20), cx.t(248)));
+    s.group(0, 127, 157, 20).add(title(rect(0, 0, 157, 20), cx.t(248)));
     // Kind, texts for selecting, texts for more of them.
     let kinds = [
         (Settler::Geologist, Some(0), 121),
@@ -86,7 +86,7 @@ pub fn jobs(cx: &Ctx) -> Sheet {
     ];
     for (i, (kind, select, more)) in kinds.into_iter().enumerate() {
         let (column, row) = (i as i32 % 2, i as i32 / 2);
-        let g = s.group(2 + 80 * column, 160 + 56 * row, if cx.small { 170 } else { 66 }, 48);
+        let g = s.group(3 + 80 * column, 159 + 56 * row, if cx.small { 170 } else { 66 }, 48);
         let icon = if cx.small { rect(0, 0, 32, 48) } else { rect(16, 0, 32, 48) };
         g.add(Item::new(icon, Kind::Pic { pic: cx.settler_pic(kind, cx.game.people()) }));
         for (n, reach) in [Reach::All, Reach::Visible, Reach::One].into_iter().enumerate() {
@@ -105,7 +105,7 @@ pub fn jobs(cx: &Ctx) -> Sheet {
         let more = if women { more + 254 } else { more };
         for (n, (count, pic, tip)) in [(5, 219, more), (1, 225, more + 1)].into_iter().enumerate() {
             let n = n as i32;
-            let at = if cx.small { rect(118 + 26 * n, 12, 24, 24) } else { rect(49, 24 * n, 24, 24) };
+            let at = if cx.small { rect(118 + 26 * n, 12, 24, 24) } else { rect(48, 24 * n, 24, 24) };
             let act = Act::Game(Action::Convert { from, to, count });
             g.add(button(at, cx.gui(pic), cx.t(tip), act));
         }
@@ -130,7 +130,7 @@ pub fn army(cx: &Ctx) -> Sheet {
         let act = Act::Game(Action::CancelPromotion);
         g.add(button(rect(125, 28, 24, 24), cx.gui(366), cx.t(172), act));
     }
-    let g = s.group(7, 84, 144, 32);
+    let g = s.group(7, 83, 144, 32);
     for (i, arm) in Arm::ALL.into_iter().enumerate() {
         let level = a.levels[i] as usize;
         // in the original there is nothing left of an arm that cannot get better
@@ -147,11 +147,11 @@ pub fn army(cx: &Ctx) -> Sheet {
     }
     s.group(0, 127, 157, 20).column().add(title(rect(0, 0, 157, 20), cx.t(247)));
     for (i, arm) in Arm::ALL.into_iter().enumerate() {
-        let g = s.group(6, 160 + 32 * i as i32, if cx.small { 178 } else { 146 }, 24);
+        let g = s.group(7, 159 + 32 * i as i32, if cx.small { 178 } else { 146 }, 24);
         let setting = Setting::Recruit(arm);
         let now = cx.now(setting, a.ordered[i] as u16);
         g.add(Item::new(rect(0, 0, 24, 24), Kind::Pic { pic: cx.good_pic(arm.weapon()) }).tip(cx.good_tip(arm.weapon())));
-        g.add(text(rect(25, 4, 28, 16), a.weapons[i].to_string()));
+        g.add(text(rect(if cx.small { 25 } else { 21 }, 4, 28, 16), a.weapons[i].to_string()));
         let steps = [(5, 6, 219), (1, 12, 225), (-1, 15, 228), (-5, 9, 222)];
         for (n, (by, narrow, wide)) in steps.into_iter().enumerate() {
             let tip = if by > 0 { 106 } else { 109 } + i as u16;
@@ -160,16 +160,17 @@ pub fn army(cx: &Ctx) -> Sheet {
             } else {
                 (rect([55, 72, 112, 128][n], 0, 16, 24), narrow)
             };
-            g.add(cx.set(at, pic, tip, setting, now, now as i32 + by).tip(cx.arm_tip(arm, tip)));
+            // (bright also where there is nothing to take away)
+            g.add(cx.set(at, pic, tip, setting, now, now as i32 + by).tip(cx.arm_tip(arm, tip)).off_if(false));
         }
         let at = if cx.small { rect(105, 4, 22, 16) } else { rect(89, 4, 22, 16) };
         g.add(text(at, now.to_string()).number(setting, now));
     }
-    let g = s.group(6, 239, 153, 48);
+    let g = s.group(7, 239, 150, 48);
     g.add(Item::new(rect(0, 0, 32, 48), Kind::Pic { pic: cx.settler_pic(Settler::Bearer, cx.game.people()) }));
-    g.add(text(rect(33, 17, 24, 16), a.free.to_string()));
+    g.add(text(rect(29, 18, 26, 16), a.free.to_string()));
     let act = Act::Game(Action::RecruitAutomatically(!a.automatic));
-    g.add(words(rect(58, 13, 95, 24), cx.t(if a.automatic { 243 } else { 244 }), act).plain());
+    g.add(words(rect(55, 13, 88, 24), cx.t(if a.automatic { 243 } else { 244 }), act).plain());
     s
 }
 

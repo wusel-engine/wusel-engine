@@ -113,6 +113,9 @@ fn target(desk: &Desk) -> Pos {
 fn by_mouse() {
     for options in [Options::vanilla(), Options::vanilla_plus(), Options::recommended()] {
         let Some(mut desk) = desk(&[Some(0)], options.clone(), (1280, 900)) else { return };
+        // As in the original no page is open at first.
+        assert_eq!(desk.table.place(0).ui.page(), None);
+        desk.click(desk.at_control(0, |a| matches!(a, Act::Show(Page::Build(_)))));
         assert_eq!(desk.table.place(0).ui.page(), Some(Page::Build(0)));
         let at = site(&desk, 0);
         desk.click(desk.at_control(0, |a| *a == Act::Mode(Aim::Build(LUMBERJACK))));
