@@ -510,5 +510,6 @@
  "The first start asks whether there are to be automatic updates before it loads one, and a loaded version is no longer installed after they were switched off.": "第一次启动时会先询问是否自动更新，然后才下载；关闭自动更新后，已下载的版本也不会再安装。",
  "The debug view (measurements, what is known about a place, the other players' land) is on the first page of the settings now, under \"Program\".": "调试视图（测量数据、某个位置的已知信息、其他玩家的领地）现在位于设置的第一页，在“程序”下。",
  "With a mouse, lists show what you click, not what the pointer happens to pass: news, maps, saves, presets and all others.": "使用鼠标时，列表只显示你点击的条目，而不再是指针经过的条目：新消息、地图、存档、预设以及其他所有列表。",
- "The program, your games, maps, settings and savegames together in one folder or ZIP file, for a stick or another computer: Options, General, Expert options, “My own edition”.": "把程序、你的游戏、地图、设置和存档一起放进一个文件夹或ZIP文件，方便放进U盘或带到另一台电脑：选项 → 常规 → 高级选项 →“我的专属版本”。"
+ "The program, your games, maps, settings and savegames together in one folder or ZIP file, for a stick or another computer: Options, General, Expert options, “My own edition”.": "把程序、你的游戏、地图、设置和存档一起放进一个文件夹或ZIP文件，方便放进U盘或带到另一台电脑：选项 → 常规 → 高级选项 →“我的专属版本”。",
+ "Computer players that only know the map, or whose mines never run dry, are no longer called cheats: the choice says it in a plain line. The word stays for those that are given goods, people or soldiers, or whose soldiers fight better.": "只是知道地图、或者矿山永不枯竭的电脑玩家，不再被称为作弊：选择时会用一行普通文字说明。只有免费获得货物、居民或士兵，或者士兵更善战的电脑玩家，才仍标为作弊。"
 }

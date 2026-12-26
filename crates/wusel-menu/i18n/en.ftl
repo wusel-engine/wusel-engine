@@ -606,6 +606,7 @@ page-minds-own = Make your own
 page-cheats = cheats
 page-cheats-so = It cheats:
 page-cheats-not = It does not cheat.
+page-cheats-but = It does not cheat, but:
 page-cheat-help = Lets this computer player do what people cannot.
 page-cheat-sight = knows the whole map
 page-cheat-mines = its mines never run dry

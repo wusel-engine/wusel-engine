@@ -327,11 +327,11 @@ fn another_computer_player_and_its_tribes() {
     }
     assert!(!d.reads("Gudrun the Quick"));
     d.click("others");
-    // who cheats is marked in the list
-    assert!(d.reads("Gudrun the Quick") && d.reads("cheats"), "{:?}", d.ui.texts().iter().map(|t| t.text.to_string()).collect::<Vec<_>>());
+    assert!(d.reads("Gudrun the Quick"), "{:?}", d.texts());
     d.click("ai:gudrun");
-    assert!(who(&d, 2).contains("Gudrun the Quick") && who(&d, 2).contains("cheats"), "{}", who(&d, 2));
-    assert!(d.reads("knows the whole map"));
+    // (to know the map is said, but not called cheating)
+    assert!(who(&d, 2).contains("Gudrun the Quick") && !who(&d, 2).contains("cheats"), "{}", who(&d, 2));
+    assert!(d.reads("It does not cheat, but:") && d.reads("knows the whole map"));
     assert!(d.reads("only a behaviour of its own"));
     let s = d.menu.world.setup.clone().unwrap();
     assert_eq!(s.place(2).unwrap().computer.as_ref().unwrap().cheats, [Cheat::Sight]);
@@ -346,7 +346,7 @@ fn another_computer_player_and_its_tribes() {
     d.push(1, B::Right);
     d.wait(0.3);
     assert_eq!(d.menu.world.setup.as_ref().unwrap().place(2).unwrap().computer.as_ref().unwrap().cheats, [Cheat::Sight, Cheat::Goods]);
-    assert!(d.reads("gets goods for nothing"));
+    assert!(d.reads("It cheats:") && d.reads("gets goods for nothing") && who(&d, 2).contains("cheats"), "{}", who(&d, 2));
     // one that does not cheat, unless people let it
     d.click(&format!("ai:{}@2", usual.ai));
     assert!(d.reads("It does not cheat."));
@@ -357,7 +357,7 @@ fn another_computer_player_and_its_tribes() {
     assert!(who(&d, 2).contains("peaceful"), "{}", who(&d, 2));
     d.click("cheat:sight");
     assert_eq!(d.menu.world.setup.as_ref().unwrap().place(2).unwrap().computer.as_ref().unwrap().cheats, [Cheat::Sight]);
-    assert!(who(&d, 2).contains("cheats"));
+    assert!(!who(&d, 2).contains("cheats") && d.reads("It does not cheat, but:"));
     d.push(1, B::East);
     assert!(!d.ui.is_open("seat"));
     d.click("begin");

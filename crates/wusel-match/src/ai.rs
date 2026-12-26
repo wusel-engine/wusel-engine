@@ -102,6 +102,13 @@ impl Cheat {
     /// Those that the match itself carries out, for any computer player of any game: see [`Gift`].
     pub const GIFTS: [Cheat; 3] = [Cheat::Goods, Cheat::Soldiers, Cheat::Settlers];
 
+    /// Whether it is called cheating: what it is given, or its soldiers are. To know the map, and mines
+    /// that never run dry, belong to the computer players of the originals: that is said as well, but
+    /// not by this word.
+    pub fn is_cheating(self) -> bool {
+        !matches!(self, Cheat::Sight | Cheat::Mines)
+    }
+
     /// For texts and files, for ever.
     pub fn name(self) -> &'static str {
         match self {

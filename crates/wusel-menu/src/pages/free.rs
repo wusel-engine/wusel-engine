@@ -774,7 +774,7 @@ impl Menu {
             None => Some(c.level.to_string()),
         };
         let level = level.into_iter().chain((temper != Temper::Usual).then(|| self.t(&format!("temper-{}", temper.name()))));
-        let more: Vec<String> = level.chain((!c.cheats.is_empty()).then(|| self.t("cheats"))).collect();
+        let more: Vec<String> = level.chain(c.cheats.iter().any(|x| x.is_cheating()).then(|| self.t("cheats"))).collect();
         if more.is_empty() { name } else { format!("{name} ({})", more.join(", ")) }
     }
 

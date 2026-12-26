@@ -604,6 +604,7 @@ page-minds-own = 自己做一个
 page-cheats = 作弊
 page-cheats-so = 它会作弊：
 page-cheats-not = 它不作弊。
+page-cheats-but = 它不作弊，但是：
 page-cheat-help = 允许这个电脑玩家做到人类玩家做不到的事。
 page-cheat-sight = 知道整张地图
 page-cheat-mines = 它的矿山永不枯竭

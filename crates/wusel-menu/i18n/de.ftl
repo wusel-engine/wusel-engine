@@ -605,6 +605,7 @@ page-minds-own = Selbst einen bauen
 page-cheats = schummelt
 page-cheats-so = Er schummelt:
 page-cheats-not = Er schummelt nicht.
+page-cheats-but = Er schummelt nicht, aber:
 page-cheat-help = Erlaubt diesem Computerspieler, was Menschen nicht können.
 page-cheat-sight = kennt die ganze Karte
 page-cheat-mines = seine Minen werden nie leer

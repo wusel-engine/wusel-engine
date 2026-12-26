@@ -608,6 +608,7 @@ page-minds-own = Создать своего
 page-cheats = жульничает
 page-cheats-so = Он жульничает:
 page-cheats-not = Он не жульничает.
+page-cheats-but = Он не жульничает, но:
 page-cheat-help = Разрешает этому компьютерному игроку то, чего не могут люди.
 page-cheat-sight = знает всю карту
 page-cheat-mines = его шахты никогда не истощаются

@@ -606,6 +606,7 @@ page-minds-own = Crear uno propio
 page-cheats = hace trampas
 page-cheats-so = Hace trampas:
 page-cheats-not = No hace trampas.
+page-cheats-but = No hace trampas, pero:
 page-cheat-help = Permite a este jugador IA lo que las personas no pueden hacer.
 page-cheat-sight = conoce todo el mapa
 page-cheat-mines = sus minas nunca se agotan

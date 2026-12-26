@@ -606,6 +606,7 @@ page-minds-own = Créer le tien
 page-cheats = triche
 page-cheats-so = Il triche :
 page-cheats-not = Il ne triche pas.
+page-cheats-but = Il ne triche pas, mais :
 page-cheat-help = Permet à ce joueur ordinateur ce que les humains ne peuvent pas faire.
 page-cheat-sight = connaît toute la carte
 page-cheat-mines = ses mines ne s’épuisent jamais
