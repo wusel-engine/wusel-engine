@@ -210,8 +210,12 @@ fn game(i: &Item, w: f32, says: Says) -> Node {
 /// the one that everybody is looking for.
 fn foot(page: &Page, room: &Room, w: f32, high: f32) -> Node {
     let mut kids = Vec::new();
+    // (on a phone held upright there is room for their words, but not for their signs, too)
+    let all = || items(page, "act").iter().chain(items(page, "more"));
+    let need = |i: &Item| if i.rank == Rank::Main { wide(&i.name, 40.0) + 48.0 + 58.0 } else { wide(&i.name, 30.0) + 48.0 + 38.0 } + 18.0;
+    let signs = all().map(need).sum::<f32>() < w;
     let small = |i: &Item| {
-        let mut all: Vec<Node> = i.sign.map(|s| sign(s, 28.0)).into_iter().collect();
+        let mut all: Vec<Node> = i.sign.filter(|_| signs).map(|s| sign(s, 28.0)).into_iter().collect();
         all.push(label(&i.name));
         held(i, press(i.id, row(all).gap(10.0)).plate(Plate::Button).height(Len::Units(room.finger.max(72.0))))
     };
@@ -220,7 +224,7 @@ fn foot(page: &Page, room: &Room, w: f32, high: f32) -> Node {
     let told = matches!(page.part("help"), Some(Body::Explain(_))) && w > 1000.0;
     kids.push(if told { explain(3).wide() } else { space().wide() });
     for i in first {
-        let mut all: Vec<Node> = i.sign.map(|s| sign(s, 44.0)).into_iter().collect();
+        let mut all: Vec<Node> = i.sign.filter(|_| signs).map(|s| sign(s, 44.0)).into_iter().collect();
         all.push(label(&i.name).role(Role::Head));
         let inside = row(all).gap(14.0).align(Align::Center, Align::Center);
         kids.push(held(i, press(i.id, inside).plate(Plate::Main).least((w * 0.32).clamp(230.0, 400.0), high)));
