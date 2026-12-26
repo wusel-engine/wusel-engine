@@ -43,6 +43,7 @@ words! {
     OtherPictures = "Andere Grafik|Other graphics|Altra grafica|Autres graphismes|Inna grafika|Otros gráficos|다른 그래픽|別のグラフィック",
     AllSettings = "Alle Einstellungen|All settings|Tutte le impostazioni|Tous les réglages|Wszystkie ustawienia|Todos los ajustes|모든 설정|すべての設定",
     Chains = "Warenketten|Production chains|Catene di merci|Chaînes de production|Łańcuchy towarów|Cadenas de producción|생산 사슬|生産の流れ",
+    Standing = "Statistik der Partie|Match statistics|Statistiche della partita|Statistiques de la partie|Statystyka partii|Estadísticas de la partida|경기 통계|対戦の統計",
     Help = "Hilfe|Help|Aiuto|Aide|Pomoc|Ayuda|도움말|ヘルプ",
     MapLand = "Kleine Karte: was das Land zeigt|Small map: what the land shows|Mappa piccola: che cosa mostra il terreno|Petite carte : ce que montre le terrain|Mała mapa: co pokazuje teren|Mapa pequeño: qué muestra el terreno|작은 지도: 땅에 표시할 것|小さな地図：土地の表示",
     MapSettlers = "Kleine Karte: alle Siedler, nur Soldaten oder niemand|Small map: all settlers, only soldiers, or nobody|Mappa piccola: tutti i coloni, solo i soldati o nessuno|Petite carte : tous les colons, seulement les soldats ou personne|Mała mapa: wszyscy osadnicy, tylko żołnierze albo nikt|Mapa pequeño: todos los colonos, solo soldados o nadie|작은 지도: 모든 주민, 병사만 또는 표시 안 함|小さな地図：全員、兵士のみ、表示なし",

@@ -171,6 +171,8 @@ pub enum Sign {
     Laurel,
     /// Still being tried out: a flask.
     Trial,
+    /// How numbers went: two curves over their axes.
+    Curves,
     /// Somebody is ready, or not yet: a green field with a tick, a red one with a cross.
     Ready,
     Unready,
@@ -191,9 +193,10 @@ impl Sign {
 }
 
 /// With their names in a skin (`sign.check`).
-pub const SIGNS: [(Sign, &str); 62] = [
+pub const SIGNS: [(Sign, &str); 63] = [
     (Sign::Ready, "ready"),
     (Sign::Unready, "unready"),
+    (Sign::Curves, "curves"),
     (Sign::Trial, "trial"),
     (Sign::Laurel, "laurel"),
     (Sign::Ask, "ask"),
@@ -352,29 +355,15 @@ pub struct Chart {
     pub up: Vec<(f32, Rc<str>)>,
     /// And below them.
     pub along: Vec<(f32, Rc<str>)>,
+    /// Moments with a line of their own and a word above it.
+    pub marks: Vec<(f32, Rc<str>)>,
+    /// The moment somebody looks at: a line, and a dot on every curve.
+    pub at: Option<f32>,
+    /// People choose that moment (it needs an id): the event is `What::Point`, as of a `Plot`.
+    pub reads: bool,
     /// Shares of a whole: every curve is filled down to the one before it, the first one down to the
     /// bottom. All have their points at the same times, and their discs in the middle of what they fill.
     pub filled: bool,
-    /// A line at this time, with a dot on every curve.
-    pub mark: Option<f32>,
-    /// People can point at it like at a [`Plot`]: `at` is a part of what lies between the first and
-    /// the last time and between the bottom and the highest line. It needs an id.
-    pub pointed: bool,
-}
-
-impl Curve {
-    /// How high it is at a time.
-    pub fn height(&self, x: f32) -> f32 {
-        let after = self.points.iter().position(|p| p.0 >= x);
-        match (after, self.points.last()) {
-            (Some(0), _) => self.points[0].1,
-            (Some(n), _) => {
-                let (a, b) = (self.points[n - 1], self.points[n]);
-                a.1 + (b.1 - a.1) * (x - a.0) / (b.0 - a.0).max(f32::EPSILON)
-            }
-            (None, last) => last.map_or(0.0, |p| p.1),
-        }
-    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -382,7 +371,34 @@ pub struct Curve {
     pub color: Color,
     /// A few letters in the disc at its end.
     pub text: Rc<str>,
+    /// Beside that disc, where those of all curves have room.
+    pub name: Rc<str>,
     pub points: Vec<(f32, f32)>,
+    /// It stands out from the others.
+    pub strong: bool,
+}
+
+impl Curve {
+    /// How high it is there, if it goes that far.
+    pub fn height_at(&self, x: f32) -> Option<f32> {
+        let i = self.points.partition_point(|p| p.0 < x);
+        // (a last place that is a hair further to the left is the same one)
+        let b = self.points.get(i).or_else(|| self.points.last().filter(|p| x - p.0 < 1e-4))?;
+        if i == 0 {
+            return (b.0 - x < 1e-4).then_some(b.1);
+        }
+        let a = self.points[i - 1];
+        let part = if b.0 > a.0 { ((x - a.0) / (b.0 - a.0)).clamp(0.0, 1.0) } else { 1.0 };
+        Some(a.1 + (b.1 - a.1) * part)
+    }
+}
+
+impl Chart {
+    /// The next moment there is a number for, to the right or left.
+    pub fn next(&self, x: f32, right: bool) -> Option<f32> {
+        let all = self.curves.iter().flat_map(|c| &c.points).map(|p| p.0);
+        if right { all.filter(|p| *p > x + 1e-4).reduce(f32::min) } else { all.filter(|p| *p < x - 1e-4).reduce(f32::max) }
+    }
 }
 
 /// A picture people point at, such as a map: with fields and discs on it.
@@ -511,6 +527,7 @@ pub enum Kind {
     /// So many of so few that each has a mark of its own; where they have no room it is a
     /// `Progress`.
     Steps { done: u16, of: u16 },
+    /// `Chart::reads`: the event is `What::Point`.
     Chart(Rc<Chart>),
     /// The event is `What::Point`.
     Plot(Rc<Plot>),
@@ -1129,6 +1146,8 @@ pub fn column(kids: Vec<Node>) -> Node {
     Node { kids, ..Node::new(Kind::Column) }
 }
 
+/// All in the same place, by their `anchor`. A `Plate::Bubble` over a chart stands beside the moment
+/// somebody looks at, on the side with more room, and takes none of its own.
 pub fn stack(kids: Vec<Node>) -> Node {
     Node { kids, ..Node::new(Kind::Stack) }
 }

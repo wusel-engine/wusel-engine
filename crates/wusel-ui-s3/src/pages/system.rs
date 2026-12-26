@@ -156,6 +156,10 @@ pub fn system(cx: &Ctx) -> Sheet {
     if cx.options.chains && !(cx.small && cx.options.help) {
         all.push((cx.word(Word::Chains), Act::Game(Action::Chains(None)), false));
     }
+    // (its own window tells the same)
+    if cx.options.standing && !cx.options.statistics {
+        all.push((cx.word(Word::Standing), Act::Game(Action::Standing), false));
+    }
     if status.tries {
         all.push((cx.word(Word::Simulation), Act::All(vec![Act::Game(Action::TryThings), Act::Close]), false));
     }

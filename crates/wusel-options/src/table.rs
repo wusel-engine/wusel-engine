@@ -276,6 +276,7 @@ pub const OPTIONS: &[Opt] = &[
     local("zoom_to_pointer", C::Display, &[S4], Kind::Switch, [0, 1, 1]),
     local("match_settings", C::Interface, &[S1, S2, S3, S4], Kind::Switch, [0, 1, 1]),
     local("chains_button", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
+    local("match_statistics", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local("help_button", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     // (before there was a third way, 0 and 1 were off and on)
     local("explain_beside", C::Interface, &[S4], EXPLAIN, [0, 2, 2]),
@@ -301,7 +302,6 @@ pub const OPTIONS: &[Opt] = &[
     local("vehicle_details", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("keys", C::Interface, ALL, Kind::Choice(&[ORIGINAL, ("same", "opt-keys-same")]), [0, 1, 1]),
     local("wasd_scroll", C::Interface, ALL, Kind::Switch, [0, 0, 0]),
-    local("match_statistics", C::Interface, &[S3], Kind::Switch, [0, 0, 0]),
     local("window_comfort", C::Interface, &[S1, S2, S3], Kind::Switch, [0, 1, 1]),
     local("quick_orders", C::Interface, &[S1, S2], Kind::Switch, [0, 1, 1]),
     local("road_preview", C::Interface, &[S1, S2], Kind::Switch, [0, 0, 1]),

@@ -955,6 +955,8 @@ pub enum Control {
     Steer,
     /// The room's code, into the clipboard.
     Code,
+    /// Everybody compared, on a page over it ([`Viewer::compares`]).
+    Statistics,
     /// So much further, or back.
     By(Step, bool),
     /// To the end of what was played.
@@ -1055,6 +1057,8 @@ pub struct Viewer {
     pub(crate) header: Header,
     pub(crate) id: Option<String>,
     pub(crate) jumped: bool,
+    /// Somebody wants to see how everybody does.
+    pub compares: bool,
     /// So many milliseconds it has been on its way.
     waited: f32,
     /// The others are gone: why, and for how many more milliseconds that is said.
@@ -1122,6 +1126,7 @@ impl Viewer {
             header: header.clone(),
             id,
             jumped: false,
+            compares: false,
             waited: 0.0,
             left: None,
             keeps: false,
@@ -1385,6 +1390,12 @@ impl Viewer {
         self.ask(Ask::Go(to as u32));
     }
 
+    /// To this second of the match (not of the recording), and it runs from there.
+    pub fn show_second(&mut self, second: u32) {
+        self.go_to(u64::from(second).saturating_sub(self.begins_at()));
+        self.ask(Ask::Pause(false));
+    }
+
     /// Show `tick` at once, however long it takes: for pictures and tests, not while others watch.
     pub fn seek(&mut self, tick: u32) {
         let Way::Film { screen, clock } = &mut self.way else { return };
@@ -1511,7 +1522,7 @@ impl Viewer {
         let few = self.players() <= most_faces();
         let players = (1..=self.players()).filter(|p| self.views.contains(p) || few && self.game().plays(*p));
         let plays_on = may && self.room.as_ref().is_none_or(Room::plays_on);
-        let last = [plays_on.then_some(PlayOn), self.is_shared().then_some(People)];
+        let last = [crate::options::may_compare().then_some(Statistics), plays_on.then_some(PlayOn), self.is_shared().then_some(People)];
         let whose = std::iter::once(0).chain(players).map(Look);
         steer.iter().copied().chain(view).chain(whose).chain(last.into_iter().flatten()).collect()
     }
@@ -1564,6 +1575,7 @@ impl Viewer {
             Control::People => self.along.open ^= true,
             Control::With(who) => self.look_along(self.along.at, Some(who).filter(|w| self.with(self.along.at) != Some(*w))),
             Control::Own => self.look_along(self.along.at, None),
+            Control::Statistics => self.compares = true,
             Control::Steer => {
                 if let Some(Room::Host { lobby, .. }) = &mut self.room {
                     lobby.change(|s| s.show.iter_mut().for_each(|s| s.host_steers ^= true));
@@ -1621,6 +1633,7 @@ impl Viewer {
             Control::People => tr!("show-people", n = self.along.names().max(1) as u32),
             Control::With(who) => self.name_of(who).to_owned(),
             Control::Own => tr!("show-look-own"),
+            Control::Statistics => tr!("ui-standing"),
             Control::Steer if self.host_steers() => tr!("show-host-steers"),
             Control::Steer => tr!("show-all-steer"),
             Control::Code => tr!("show-code", code = self.room.as_ref().and_then(Room::code).unwrap_or("")),

@@ -781,6 +781,10 @@ impl Match {
             let all = self.samples();
             Arc::make_mut(&mut self.chronicle).add(minute, all);
         }
+        let ms = u64::from(self.tick_ms());
+        if (u64::from(tick) * ms) % 1000 < ms {
+            self.write_ends(false);
+        }
         if let Part::Wl(g) = &self.part
             && self.diary.wants(g.time)
         {
@@ -879,25 +883,6 @@ impl Match {
             Part::Mixed(m) => {
                 m.plays_s2(player) || m.plays_s3(player) || m.s4.script.setup.slots.get(at).is_some_and(|s| s.kind != 0)
             }
-        }
-    }
-
-    /// Whether two players (from 1) stand together now. Everybody does with themselves.
-    pub fn allied(&self, a: u8, b: u8) -> bool {
-        if a == 0 || b == 0 || a == b {
-            return a == b;
-        }
-        let of_s4 = |g: &Game| g.alliance(a) == g.alliance(b);
-        let of_s3 = |g: &S3| g.read().is_some_and(|r| r.same_team(a - 1, b - 1));
-        match &self.part {
-            Part::S4(g) => of_s4(g),
-            Part::S2(g) => usize::from(a.max(b)) <= g.players.len() && g.is_ally(a - 1, b - 1),
-            Part::S3(g) => of_s3(g),
-            Part::Wl(g) => {
-                let team = |p: u8| g.players.get(usize::from(p)).map(|p| p.team).filter(|t| *t != 0);
-                team(a).is_some() && team(a) == team(b)
-            }
-            Part::Mixed(m) => m.s3().filter(|_| m.plays_s3(a)).map_or_else(|| of_s4(&m.s4), of_s3),
         }
     }
 
@@ -1198,9 +1183,12 @@ impl Match {
     /// Give a match whose state was read by itself what [`Match::extras`] had.
     /// Its rules get the changed numbers.
     pub fn set_extras(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let (extras, chronicle, diary, _) = Extras::read(bytes)?;
+        let (extras, chronicle, diary, format) = Extras::read(bytes)?;
         self.add(extras);
         (self.chronicle, self.diary) = (Arc::new(chronicle), Arc::new(diary));
+        if format < chronicle::COMPLETE {
+            self.begin_late();
+        }
         Ok(())
     }
 
@@ -1275,6 +1263,9 @@ impl Match {
         };
         m.add(extras);
         (m.chronicle, m.diary) = (Arc::new(chronicle), Arc::new(diary));
+        if format < chronicle::COMPLETE {
+            m.begin_late();
+        }
         Ok(m)
     }
 }
@@ -1368,6 +1359,23 @@ mod tests {
             b.step(&[]);
         }
         assert_eq!((a.tick(), a.state_hash(), a.quick_hash()), (251, b.state_hash(), b.quick_hash()));
+        assert_eq!(a.part_hashes(), b.part_hashes());
+    }
+
+    /// What is written down for the statistics is never read by the rules: a machine that has
+    /// lost all of it plays the same match, with the same check sums.
+    #[test]
+    fn the_chronicle_changes_nothing() {
+        let Some((mut a, book)) = small_match() else { return };
+        let mut b = Match::from_bytes(&a.to_bytes(), &book).unwrap();
+        let minutes = 3 * 60_000 / a.tick_ms();
+        for _ in 0..=minutes {
+            a.step(&[]);
+            b.step(&[]);
+            b.chronicle = Arc::default();
+        }
+        assert!(a.chronicle().curve(1, chronicle::Number::Land).count() > 2, "nothing was written down");
+        assert_eq!((a.state_hash(), a.quick_hash()), (b.state_hash(), b.quick_hash()));
         assert_eq!(a.part_hashes(), b.part_hashes());
     }
 

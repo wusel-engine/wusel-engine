@@ -770,6 +770,7 @@ impl Place {
             }
             Do::Statistics if a.shared.options.ui.statistics => self.show(Page::Standing),
             Do::SwitchLook if a.shared.options.ui.look_switch => self.out.push(Out::SwitchLook),
+            Do::Standing if a.shared.options.ui.standing => self.out.push(Out::Standing),
             Do::Chains if a.shared.options.ui.chains => self.todo.push(Action::Chains(self.me.selection.building().map(|id| id.0 as u64))),
             Do::QuickSave if a.shared.client.can_save => self.out.push(Out::Save(None)),
             Do::Chat | Do::TeamChat if !a.shared.mode.chat => {}

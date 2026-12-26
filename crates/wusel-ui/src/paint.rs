@@ -102,8 +102,6 @@ pub struct Painter<'a> {
     pub typed: Vec<Typed>,
     /// Who points at which plot without a pointer, where, and whether they hold something.
     pub crosses: Vec<(usize, Id, (f32, f32), bool)>,
-    /// Where the charts lie that people point at, from the corner of their place.
-    pub faces: Vec<(Id, Rect)>,
     /// More than one person: everybody has their colour.
     pub several: bool,
     /// Whose button pictures are shown.
@@ -179,7 +177,6 @@ impl<'a> Painter<'a> {
             held: Vec::new(),
             typed: Vec::new(),
             crosses: Vec::new(),
-            faces: Vec::new(),
             several: false,
             hint_seat: 0,
             now,
@@ -884,9 +881,9 @@ impl<'a> Painter<'a> {
             }
             Kind::Chart(c) => {
                 let c = c.clone();
-                if let Some(area) = self.chart(&c, inner, ink).filter(|_| c.pointed) {
-                    self.faces.push((it.node.id, area.shift(-inner.x, -inner.y)));
-                }
+                let beside = t.items.get(it.parent).filter(|p| matches!(p.node.kind, Kind::Stack)).map(|p| p.kids.clone());
+                let over = beside.and_then(|all| all.iter().map(|k| &t.items[*k]).find(|x| x.node.plate == Some(Plate::Bubble)).map(|x| x.rect.shift(dx, dy)));
+                self.chart(&c, inner, over, ink);
             }
             Kind::Plot(p) => {
                 let (p, at) = (p.clone(), parts::plot(it).shift(dx, dy));
@@ -1073,24 +1070,17 @@ impl<'a> Painter<'a> {
         self.show(text, &l, at, 0.5, on, Role::Label, None);
     }
 
-    /// Says where the curves are, if there is room for them.
-    fn chart(&mut self, c: &Chart, at: Rect, ink: Ink) -> Option<Rect> {
+    /// `over`: what lies over it. A text that would be half below that is left out.
+    fn chart(&mut self, c: &Chart, at: Rect, over: Option<Rect>, ink: Ink) {
+        let free_of = |r: &Rect| over.is_none_or(|o| !o.overlaps(r, 0.0));
         let m = self.m;
         let s = &m.styles[Role::Note as usize];
-        let number = &m.styles[Role::Label as usize];
-        let (h, gap, d) = ((s.size * s.line).ceil(), m.px(10.0), m.px(30.0).max((number.size * number.line).ceil()));
-        let wide = c.up.iter().map(|(_, t)| self.fonts.width(t, false, s)).fold(0.0, f32::max).ceil();
-        let (left, top) = (at.x + wide + gap, at.y + (h / 2.0).max(d / 2.0));
-        // the names of the times stand below that of the lowest line
-        let under = (h / 2.0).ceil() + 1.0;
-        let high = at.bottom() - h - under - top;
-        // the discs at the ends stand below each other, in several columns if there are many
-        let step = d + m.px(3.0);
-        let columns = (c.curves.len() as f32 / (high / step).floor().max(1.0)).ceil().clamp(1.0, 4.0);
-        let area = Rect::new(left, top, at.right() - step * columns - d * 0.4 - left, high);
+        let f = parts::chart(c, at, m, self.fonts);
+        let (area, h, d, gap) = (f.area, f.line, f.disc, m.px(10.0));
         if area.w < d || area.h < d {
-            return None;
+            return;
         }
+        let under = (h / 2.0).ceil() + 1.0;
         let place = |(x, y): (f32, f32)| (area.x + x * area.w, area.bottom() - y * area.h);
         let thin = m.px(1.0).round().max(1.0);
         let mut free = f32::INFINITY;
@@ -1101,7 +1091,10 @@ impl<'a> Painter<'a> {
                 continue;
             }
             free = y - h / 2.0;
-            self.words(text, Role::Note, Rect::new(at.x, y - h / 2.0, wide, h), 1.0, ink.note, 1);
+            let at = Rect::new(at.x, y - h / 2.0, f.up, h);
+            if free_of(&at) {
+                self.words(text, Role::Note, at, 1.0, ink.note, 1);
+            }
         }
         let mut free = f32::NEG_INFINITY;
         for (x, text) in &c.along {
@@ -1110,11 +1103,28 @@ impl<'a> Painter<'a> {
             let w = self.fonts.width(text, false, s).ceil() + 1.0;
             let from = (x - w / 2.0).min(at.right() - w);
             if from >= free {
-                self.words(text, Role::Note, Rect::new(from, area.bottom() + under, w, h), 0.0, ink.note, 1);
+                let at = Rect::new(from, area.bottom() + under, w, h);
+                if free_of(&at) {
+                    self.words(text, Role::Note, at, 0.0, ink.note, 1);
+                }
                 free = from + w + gap;
             }
         }
-        let line = m.px(3.5).max(2.0);
+        for (x, text) in &c.marks {
+            let x = place((x.clamp(0.0, 1.0), 0.0)).0.round();
+            let (on, off) = (m.px(6.0).round().max(2.0), m.px(4.0).round().max(2.0));
+            let mut y = area.y;
+            while y < area.bottom() {
+                self.out.fill(Rect::new(x, y, m.px(1.5).round().max(1.0), on.min(area.bottom() - y)), 0.0, faded(ink.note, 0.8));
+                y += on + off;
+            }
+            let w = (self.fonts.width(text, false, s).ceil() + 1.0).min(area.w);
+            let from = (x - w / 2.0).clamp(area.x, area.right() - w);
+            let at = Rect::new(from, area.y - h, w, h);
+            if free_of(&at) {
+                self.words(text, Role::Note, at, 0.0, ink.note, 1);
+            }
+        }
         if c.filled {
             // (stripes from top to bottom: few of them, however many points there are)
             let wide = (area.w / 400.0).max(1.0).ceil();
@@ -1124,7 +1134,7 @@ impl<'a> Painter<'a> {
                 let x = (from + w / 2.0 - area.x) / area.w;
                 let mut low = area.bottom();
                 for s in &c.curves {
-                    let high = place((x, s.height(x))).1.round().min(low);
+                    let high = place((x, s.height_at(x).unwrap_or(0.0))).1.round().min(low);
                     if low > high {
                         self.out.fill(Rect::new(from, high, w, low - high), 0.0, s.color);
                     }
@@ -1133,48 +1143,65 @@ impl<'a> Painter<'a> {
                 from += w;
             }
         }
+        let look = c.at.map(|x| x.clamp(0.0, 1.0));
+        if let Some(x) = look {
+            self.out.fill(Rect::new(place((x, 0.0)).0.round(), area.y, thin, area.h), 0.0, ink.ink);
+        }
+        let rim = m.px(2.0).max(1.5);
         for c in c.curves.iter().filter(|_| !c.filled) {
             // a rim here as well
-            for (width, color) in [(line + m.px(2.0).max(1.5), mixed(ink_on(c.color), c.color, 0.3)), (line, c.color)] {
+            let line = m.px(if c.strong { 5.0 } else { 3.0 }).max(2.0);
+            for (width, color) in [(line + rim, mixed(ink_on(c.color), c.color, 0.3)), (line, c.color)] {
                 let first = c.points.first().map(|p| [*p, *p]);
                 let pairs = c.points.windows(2).map(|w| [w[0], w[1]]);
                 first.into_iter().chain(pairs).for_each(|[a, b]| self.out.line(place(a), place(b), width, color));
             }
         }
-        if let Some(x) = c.mark {
-            let x = x.clamp(0.0, 1.0);
-            let across = place((x, 0.0)).0.round();
-            let thick = m.px(2.0).max(1.0).round();
-            self.out.fill(Rect::new(across - thick, area.y, thick * 3.0, area.h), 0.0, [0, 0, 0, 120]);
-            self.out.fill(Rect::new(across, area.y, thick, area.h), 0.0, WHITE);
-            for s in c.curves.iter().filter(|s| !c.filled && s.points.first().is_some_and(|p| p.0 <= x)) {
-                let (y, d) = (place((x, s.height(x))).1, m.px(12.0).max(6.0));
-                let dot = Rect::new(across + thick / 2.0 - d / 2.0, y - d / 2.0, d, d);
-                self.out.fill(dot.grow(m.px(2.0).max(1.0)), d, WHITE);
-                self.out.fill(dot, d, s.color);
-            }
+        for c in c.curves.iter().filter(|_| !c.filled) {
+            // (one number alone is no line: it is a dot, too)
+            let alone = c.points.first().filter(|_| c.points.len() == 1).copied();
+            let Some(p) = look.and_then(|x| Some((x, c.height_at(x)?))).or(alone) else { continue };
+            let ((x, y), r) = (place(p), m.px(5.0).max(3.0));
+            let dot = Rect::new(x - r, y - r, 2.0 * r, 2.0 * r);
+            let on = ink_on(c.color);
+            self.out.fill(dot.grow(rim), 2.0 * r, on);
+            self.out.fill(dot, 2.0 * r, c.color);
         }
-        let end = |n: usize| {
-            let high = c.curves[n].points.last()?.1;
-            let low = if c.filled { n.checked_sub(1).and_then(|n| c.curves[n].points.last()).map_or(0.0, |p| p.1) } else { high };
-            Some((place((1.0, (high + low) / 2.0)).1, &c.curves[n]))
-        };
-        let mut ends: Vec<(f32, &Curve)> = (0..c.curves.len()).filter_map(end).collect();
+        // (of a share the middle of what it fills)
+        let low = |n: usize| if c.filled { n.checked_sub(1).and_then(|n| c.curves[n].points.last()).map_or(0.0, |p| p.1) } else { f32::NAN };
+        let mut ends: Vec<(f32, (f32, f32), &Curve)> = Vec::new();
+        for (n, s) in c.curves.iter().enumerate() {
+            let Some(&(x, high)) = s.points.last() else { continue };
+            let at = place((x, if c.filled { (high + low(n)) / 2.0 } else { high }));
+            ends.push((at.1, at, s));
+        }
         ends.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let apart = (step / columns).min(area.h / ends.len().saturating_sub(1).max(1) as f32);
+        let apart = (f.step / f.columns as f32).min(area.h / ends.len().saturating_sub(1).max(1) as f32);
         let mut least = f32::NEG_INFINITY;
         for e in &mut ends {
             e.0 = e.0.max(least);
             least = e.0 + apart;
         }
         let mut most = area.bottom();
-        for (i, (y, c)) in ends.iter().enumerate().rev() {
+        for (i, (y, end, c)) in ends.iter().enumerate().rev() {
             let y = y.min(most);
             most = y - apart;
-            let x = area.right() + d * 0.4 + (i % columns as usize) as f32 * step;
+            let x = area.right() + d * parts::CHART_GAP + (i % f.columns) as f32 * f.step;
+            if !free_of(&Rect::new(x, y - d / 2.0, d + f.names, d)) {
+                continue;
+            }
+            // (it leads to the end of its curve, also where others have pushed it away)
+            if (y - end.1).abs() > d * 0.25 || x - end.0 > d {
+                self.out.line(*end, (x + d / 2.0, y), thin.max(m.px(1.5)), faded(c.color, 0.7));
+            }
             self.disc(Rect::new(x, y - d / 2.0, d, d).snapped(), c.color, &c.text, ink.note);
+            if f.names > 0.0 {
+                let at = Rect::new(x + d + gap * 0.6, y - h / 2.0, f.names - gap * 0.6, h);
+                let style = m.styles[Role::Note as usize];
+                let name = if self.fonts.width(&c.name, false, &style) <= at.w { c.name.clone() } else { self.beginning(&c.name, &style, at.w) };
+                self.words(&name, Role::Note, at, 0.0, ink.ink, 1);
+            }
         }
-        Some(area)
     }
 
     /// A picture with fields, discs and the crosses of people without a pointer.

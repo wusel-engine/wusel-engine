@@ -308,25 +308,6 @@ fn a_tribe_of_another_game() {
     assert_eq!(started(&d).expect("a match has begun").place(own).unwrap().tribe, Some(vikings));
 }
 
-/// Somebody points at a time on the curves and reads the numbers of then.
-#[test]
-fn numbers_of_a_time() {
-    let mut d = desk(sample::full());
-    d.show("result");
-    let point = |x| What::Point { at: (x, 0.3), grip: Grip::Over };
-    let own = |d: &Desk| ["3400", "2880", "2400", "1600"].map(|n| d.reads(n));
-    d.say("table", What::Choose(3));
-    d.wait(0.5);
-    assert!(d.reads("Time: 1:28:00") && own(&d) == [false; 4]);
-    d.say("chart", point(0.5));
-    d.wait(0.5);
-    assert!(d.reads("Time: 44:00") && own(&d) == [true; 4]);
-    // the same time on the next one, as shares
-    d.say("table", What::Choose(5));
-    d.wait(0.5);
-    assert!(d.reads("Time: 44:00") && ["33 %", "28 %", "23 %", "16 %"].iter().all(|n| d.reads(n)));
-}
-
 /// The host gives a computer player and themself a handicap; the option decides whether anybody has one.
 #[test]
 fn a_handicap_for_somebody() {
@@ -5535,6 +5516,80 @@ fn nobody_is_sent_away_after_a_match() {
     assert!(d.reads("To the campaign"));
     d.click("away");
     assert_eq!(left(&d), [0, 1]);
+}
+
+/// After a match one page tells it all: who won, everybody's numbers, one of them in the course of
+/// the match, and what everybody had at the moment somebody points at. The replay goes from there.
+#[test]
+fn the_statistics_can_be_read_and_lead_into_the_replay() {
+    use wusel_ui::ui::Grip;
+    let mut world = sample::full();
+    if let Some(r) = &mut world.result {
+        (r.text, r.rewatch) = (String::new(), true);
+    }
+    let mut d = desk(world);
+    d.show("result");
+    assert!(["Victory for Player 1", "Vikings", "Out at 1:28:10", "Settlers", "Strength"].iter().all(|t| d.reads(t)), "{:?}", d.texts());
+    // (from a minute before it was decided, if nobody chose a moment)
+    assert!(d.reads("Replay from 1:27:10"));
+    let point = |d: &mut Desk, x: f32, grip: Grip| {
+        d.say("moment", What::Point { at: (x, 0.5), grip });
+        d.wait(0.3);
+    };
+    // half of 5321 seconds: the numbers of the nearest minute
+    point(&mut d, 0.5, Grip::Over);
+    assert!(d.reads("44:00") && !d.reads("Replay from 44:00"), "{:?}", d.texts());
+    point(&mut d, 0.5, Grip::Down);
+    point(&mut d, 0.5, Grip::Up);
+    assert!(d.reads("Replay from 44:00"));
+    d.click("rewatch");
+    assert_eq!(d.asked(|o| *o == Out::WatchFrom("replay-1".into(), 44 * 60)), 1);
+    // another number, and without one of them
+    assert_eq!(d.menu.curves_now(), ("Settlers", vec![1, 2, 3, 4]));
+    d.say("subject", What::Choose(2));
+    assert_eq!(d.menu.curves_now(), ("Land", vec![1, 2, 3, 4]));
+    d.click("score:2");
+    assert_eq!(d.menu.curves_now(), ("Land", vec![1, 3, 4]));
+    d.click("score:2");
+    assert_eq!(d.menu.curves_now().1.len(), 4);
+    // the same moment as shares of the whole, one press away and back
+    let percents = |d: &Desk| d.ui.texts().iter().filter(|t| t.text.ends_with('%')).count();
+    let before = percents(&d);
+    d.click("more");
+    d.wait(0.3);
+    assert_eq!(d.menu.curves_now().0, "Share of land");
+    assert!(d.reads("44:00") && percents(&d) >= before + 4, "{:?}", d.texts());
+    d.click("more");
+    assert_eq!(d.menu.curves_now().0, "Land");
+    // what people do; another number begins with its curves
+    d.say("subject", What::Choose(0));
+    d.click("more");
+    d.wait(0.3);
+    assert!(d.menu.curves_now().0 == "Occupations" && d.reads("Priests"), "{:?}", d.texts());
+    d.say("subject", What::Choose(1));
+    assert_eq!(d.menu.curves_now().0, "Soldiers");
+    // (where only one thing has room they follow the numbers)
+    let all = d.menu.world.result.as_ref().unwrap().courses.len();
+    d.say("table", What::Choose(all + 1));
+    assert_eq!(d.menu.curves_now().0, "Occupations");
+    d.say("table", What::Choose(0));
+    assert_eq!(d.menu.curves_now().0, "Settlers");
+}
+
+/// Of a hundred the leading ones are shown and whoever sits here, all of them on request.
+#[test]
+fn the_curves_of_a_crowd() {
+    let mut d = desk(sample::crowd_world());
+    d.show("result");
+    let shown = |d: &Desk| d.menu.curves_now().1;
+    let first = shown(&d);
+    assert!(first.len() == 8 && first.contains(&1), "{first:?}");
+    d.click("score:1");
+    assert!(shown(&d).len() == 7 && !shown(&d).contains(&1));
+    d.click("curves:all");
+    assert_eq!(shown(&d).len(), 100);
+    d.click("curves:best");
+    assert_eq!(shown(&d), first);
 }
 
 /// Whoever may cheat gets to everybody in the match, and from there to all that can be done for

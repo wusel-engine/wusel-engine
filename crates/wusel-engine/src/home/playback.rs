@@ -349,6 +349,7 @@ fn id_of(c: Control) -> Id {
         Control::Own => id("own"),
         Control::Steer => id("steer"),
         Control::Code => id("code"),
+        Control::Statistics => id("statistics"),
         Control::By(step, forth) => id(match (step, forth) {
             (Step::Tick, false) => "step-back",
             (Step::Tick, true) => "step-forward",
@@ -380,6 +381,7 @@ fn sign_of(c: Control, stands: bool) -> Option<Sign> {
         Control::View(_) => Sign::Eye,
         Control::Look(0) => Sign::Globe,
         Control::PlayOn => Sign::Flag,
+        Control::Statistics => Sign::Curves,
         Control::By(Step::Tick, false) => Sign::Left,
         Control::By(Step::Tick, true) => Sign::Right,
         Control::Ways => Sign::Layers,

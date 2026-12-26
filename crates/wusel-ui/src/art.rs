@@ -537,6 +537,12 @@ fn sign(s: Sign, px: u32) -> Image {
             c.fill(&Shape::Poly(full.iter().map(|p| (p.0 * k, p.1 * k)).collect()), ink);
             c.fill(&disc(8.2, 7.4, 0.9), ink);
         }
+        Sign::Curves => {
+            line(&mut c, &[(2.4, 2.0), (2.4, 13.6), (14.0, 13.6)], 1.6);
+            line(&mut c, &[(4.8, 10.8), (7.4, 7.0), (9.8, 8.6), (13.6, 3.0)], 1.8);
+            line(&mut c, &[(5.4, 4.8), (7.4, 4.0)], 1.4);
+            line(&mut c, &[(10.8, 11.0), (13.6, 10.0)], 1.4);
+        }
         Sign::Laurel => {
             // two twigs that part at the foot; their leaves point up and out
             for side in [-1.0f32, 1.0] {

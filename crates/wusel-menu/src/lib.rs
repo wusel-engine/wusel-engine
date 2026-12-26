@@ -117,7 +117,7 @@
 //! | `update` | `story`, `act` | a newer version comes before the start page ([`world::Update`]); it looks like the one of the first start, too. `act`: `update-bar` with `progress`, and `play` past it |
 //! | `welcome` | `main` (Items, one of them chosen), `rules` (Options), `story`, `act`, `help`; the options are in `main` if somebody has chosen already | the first start without any game (with one it is the page `games`): whose interface somebody wants, the originals' or ours, and what the program may do. `main`: `manner-old`, `manner-new`. `rules`: `opt:<key>`. `act`: `ok` |
 //! | `loading` | `story`, `bar`, `act` | `bar` (Items, one): `bar` with `progress`. `act`: `stop` |
-//! | `result` | `story`, `people`, `tabs`, `act` | `people` (id `scores`): a table of numbers, rows `score:<n>`, or one of them as curves (`chart`, people point at a time) or shares; `tabs` chooses. `story` only where there is something to tell. `act`: `next`, `again`, `watch`, `start` |
+//! | `result` | `story`, `people`, `act` | `people`: ready made, a table (id `scores`, rows `score:<n>` show or hide a curve) and below it one of the numbers as curves (id `moment`), chosen with the tabs `subject`; `more` shows what else is known about that number (shares, goods per minute, what people do); where there is no room for both, the tabs `table` choose one of them. `story` only where there is something to tell. `act`: `next`, `again`, `start`, `watch`, after a match and still over it `away`, `stay`, and `rewatch`; over a running one nothing but the way back |
 //!
 //! A page with nothing to show yet ("no savegames yet") has a `story` that says
 //! so, and sometimes nothing else.

@@ -464,7 +464,7 @@ impl<'a> Maker<'a> {
         // what is told is told on the right, unless something large is there
         let story_right = !(table || settings || own);
         // a page of its own kind gets both leaves
-        let alone = own && parts.iter().all(|p| matches!(p.body, Body::Own(_) | Body::Explain(_)));
+        let alone = self.page.is_broad() || own && parts.iter().all(|p| matches!(p.body, Body::Own(_) | Body::Explain(_)));
         // a table that needs more than a leaf as well
         let right_w = s.inner(s.w * 0.6);
         let broad = parts.iter().any(|p| matches!(&p.body, Body::People(x) if table_w(x, right_w) > right_w));

@@ -8,8 +8,8 @@ use super::{Land, Mode, Out, Seat, Table, Volumes, player_at};
 use crate::among;
 use crate::fingers::{Area, Button};
 use crate::gpu::Gpu;
-use crate::home::window::numbers;
-use crate::options::{has_touch_buttons, may_ask_for_help, may_open_chains, may_open_settings, may_report, may_switch_pictures, on, value};
+use crate::home::{after::known_of, window};
+use crate::options::{has_touch_buttons, may_ask_for_help, may_compare, may_open_chains, may_open_settings, may_report, may_switch_pictures, on, value};
 use crate::session::Hearers as To;
 use crate::signals::{may_sound, of_action};
 use crate::pulse::Pulse;
@@ -30,7 +30,7 @@ use wusel_players::marks::Mark;
 use wusel_sound::Game;
 use wusel_sound::music::People;
 use wusel_sound::speaker::{Settings as Levels, Speaker, World};
-use wusel_menu::world::{self as menu, Score};
+use wusel_menu::world as menu;
 use wusel_ui_s3::game::{Counted, CounterSet, Course, Hearers, Line, Save, Standing, Sums};
 
 /// This match, for the speaker.
@@ -231,6 +231,7 @@ impl Screen {
                 return None;
             }
             s3::Out::Settings => Out::Settings,
+            s3::Out::Standing => Out::Standing,
             s3::Out::Chains { seat, player, house, area, beside } => Out::Chains { seat, player: player + 1, house, area, beside },
             s3::Out::TryThings => Out::TryThings,
             s3::Out::Covered { seat, done } => Out::Covered(seat, done),
@@ -264,24 +265,56 @@ impl Screen {
         })
     }
 
-    /// How the match stands for those who sit here: their own numbers and those of their
-    /// allies, as far as these are not secret until the end, and everybody's for those who only
-    /// watch.
+    /// How the match stands for those who sit here: their own numbers and those the
+    /// rules of the match let them see, and everybody's for those who only watch.
     fn standing(&mut self, m: &Match) -> Standing {
         let own: Vec<u8> = self.people.iter().filter_map(|s| s.player).collect();
         let all = self.watches || self.open || own.is_empty();
         let names = (1..).zip(self.table.who().iter().map(|w| w.name.clone())).collect();
-        let (tables, courses) = numbers(m, &names, |p| all || own.iter().any(|o| *o == p || m.allied(*o, p) && m.shows_statistics(*o, p)));
-        let sums = |t: Score| Sums {
-            name: t.name,
-            columns: t.columns,
-            rows: t.rows.into_iter().map(|(p, name, _, values)| (color(m, p), name, values)).collect(),
+        let known = |p: u8| all || own.iter().any(|o| *o == p || m.shows_statistics(*o, p));
+        let o = known_of(window::standing(m, &names, &own, true), known);
+        let course = |c: &menu::Course| {
+            let line = |l: &menu::Line| Line { color: color(m, l.who.0), name: l.who.1.clone(), points: l.points.clone() };
+            // (its curves have no unit)
+            let name = if c.unit.is_empty() || c.shares { c.name.clone() } else { format!("{} ({})", c.name, c.unit) };
+            Course { name, shares: c.shares, lines: c.lines.iter().map(line).collect() }
         };
-        let course = |c: menu::Course| {
-            let line = |l: menu::Line| Line { color: color(m, l.who.0), name: l.who.1, points: l.points };
-            Course { name: c.name, shares: c.shares, lines: c.lines.into_iter().map(line).collect() }
+        // whoever has a number in one of the columns has a row
+        let table = |name: String, columns: Vec<String>, value: &dyn Fn(usize, u8) -> Option<String>| {
+            let row = |p: &menu::Contender| {
+                let values: Vec<Option<String>> = (0..columns.len()).map(|n| value(n, p.number)).collect();
+                let some = values.iter().any(Option::is_some);
+                some.then(|| (color(m, p.number), p.name.clone(), values.into_iter().map(Option::unwrap_or_default).collect()))
+            };
+            let rows = o.players.iter().filter_map(row).collect();
+            Sums { name, columns, rows }
         };
-        Standing { tables: tables.into_iter().map(sums).collect(), courses: courses.into_iter().map(course).collect() }
+        let now = |n: usize, p: u8| {
+            let c = &o.courses[n];
+            let last = c.lines.iter().find(|l| l.who.0 == p)?.points.last()?;
+            Some(format!("{}{}", last.1, c.unit))
+        };
+        let short = |c: &menu::Course| if c.short.is_empty() { c.name.clone() } else { c.short.clone() };
+        let mut tables = Vec::new();
+        if let (Some((counted, values)), Some(race)) = (&o.goal, m.race()) {
+            let of = |_: usize, p: u8| values.iter().find(|v| v.0 == p).map(|v| v.1.clone());
+            tables.push(table(crate::goal::title(race.goal), vec![counted.clone()], &of));
+        }
+        tables.push(table(tr!("flow-stat-all"), o.courses.iter().map(short).collect(), &now));
+        let mut courses = Vec::new();
+        for c in &o.courses {
+            courses.push(course(c));
+            match &c.more {
+                menu::More::Course(x) => courses.push(course(x)),
+                menu::More::Table(t) => {
+                    let of = |n: usize, p: u8| t.rows.iter().find(|r| r.0 == p).map(|r| r.3[n].to_string());
+                    tables.push(table(t.name.clone(), t.columns.clone(), &of));
+                }
+                menu::More::Nothing => {}
+            }
+        }
+        tables.retain(|t| !t.rows.is_empty());
+        Standing { tables, courses }
     }
 
     fn listen(&mut self) {
@@ -669,12 +702,13 @@ fn options(treaties: bool) -> s3::Options {
             all_settings: may_open_settings(),
             touch_settings: has_touch_buttons(),
             chains: may_open_chains(),
+            standing: may_compare(),
             help: may_ask_for_help(),
             report: may_report(),
             client_saves: crate::home::saving::has_page(),
             client_asks: crate::home::saving::asks(),
             reasons: on("workshop_reasons"),
-            statistics: on("match_statistics"),
+            statistics: may_compare(),
             ranks: on("army_ranks"),
             menu_names: on("menu_names"),
             large_map: on("large_map"),

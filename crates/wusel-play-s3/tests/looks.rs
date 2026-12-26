@@ -242,6 +242,25 @@ fn the_production_chains() {
     assert_eq!(asked(&mut desk), []);
 }
 
+/// The key for the page that compares everybody, and nothing without the option.
+#[test]
+fn the_statistics_of_the_match() {
+    let with = |standing| {
+        let mut options = options();
+        options.ui.standing = standing;
+        options
+    };
+    let Some(mut desk) = desk_of(&[Some(0)], &OWN, with(true), &[]) else { return };
+    let asked = |desk: &mut Desk| std::mem::take(&mut desk.outs).into_iter().filter(|o| matches!(o, Out::Standing)).count();
+    asked(&mut desk);
+    desk.key_with(Key::ShiftLeft, Key::F8);
+    assert_eq!(asked(&mut desk), 1);
+    let state = desk.state.clone();
+    desk.table.set_options(&state, with(false));
+    desk.key_with(Key::ShiftLeft, Key::F8);
+    assert_eq!(asked(&mut desk), 0);
+}
+
 /// Whoever plays alone finds the panel for trying things in the game menu, and nobody else does.
 #[test]
 fn a_way_to_the_simulation() {

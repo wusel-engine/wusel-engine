@@ -143,6 +143,8 @@ pub enum Out {
     /// `area`: of the window (x, y, width and height), theirs who asked.
     /// `beside`: where the panel is that tells of this building, if it is open.
     Chains { seat: usize, player: u8, house: Option<String>, area: [u32; 4], beside: [f32; 4] },
+    /// Everybody in the match compared, over it.
+    Standing,
     /// What somebody did on what lies over their view ([`Table::lay_over`]).
     Covered(usize, wusel_input::cover::Done),
     /// Everything one can look up.
@@ -708,6 +710,11 @@ impl Play {
         self.replay.as_ref().map(|r| r.path.clone())
     }
 
+    /// The match is over for the people here, and they want to see it again.
+    pub(crate) fn take_recorder(&mut self) -> Option<Recorder> {
+        self.replay.take()
+    }
+
     /// Every few minutes, as the player has set it, when playing alone.
     fn autosave(&mut self) {
         let minutes = crate::settings::get().autosave_minutes;
@@ -1128,6 +1135,11 @@ impl Play {
             self.table.message(&text);
         }
         let (mut left, mut more) = (Vec::new(), false);
+        if let Session::Replay(v) = &mut self.session
+            && std::mem::take(&mut v.compares)
+        {
+            left.push(Out::Standing);
+        }
         for out in self.show(dt, size) {
             match out {
                 Out::Pause(on) => self.pause(on),

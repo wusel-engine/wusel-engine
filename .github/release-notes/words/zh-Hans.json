@@ -218,7 +218,7 @@
  "Replays of The Settlers IV have the same bar as those of the other games, and jumping no longer stops the picture.": "工人物语4的录像使用与其他游戏相同的控制栏，跳转时画面不再停住。",
  "The list of replays says when a match goes on from a moment of another replay.": "录像列表会说明某场对局是从另一段录像的某一刻接着玩的。",
  "Replays of matches with several games' tribes that you play alone no longer drift away from what happened when bowmen fight; this holds for new recordings.": "单人游玩的多游戏部族混合对局，弓箭手交战时录像不再与实际情况不符；仅对新录制的录像有效。",
- "Play on together from any moment of a replay: everybody takes one of the settlements, computer players, friends who come later or nobody take the rest, and you can go back to the replay together.": "可以从录像的任意一刻一起接着玩：每个人接管一个聚落，其余的交给电脑玩家、稍后加入的朋友，或者无人接管，之后还能一起回到录像。",
+ "Play on together from any moment of a replay: everybody takes one of the settlements, computer players, friends who come later or nobody take the rest, and you can go back to the replay together.": "可以从回放的任意时刻一起继续玩：每人接管一个定居点，其余的交给电脑玩家、稍后加入的朋友或无人接管，之后还可以一起回到回放。",
  "The Settlers I to III and Widelands: \"Pause\" no longer stays on the screen after somebody else has gone on with the match.": "工人物语1至3和 Widelands：别人恢复对局后，“暂停”不再留在屏幕上。",
  "The bar of a replay is in the style of the game below it: a picture on every button, a line of time you can pull, with marks where people fought and lost houses, and a row of the players' colours. It folds away by itself.": "录像控制栏采用所播放游戏的风格：每个按钮都有图标，时间线可以拖动，并标出发生战斗和失去房屋的时刻，还有一排玩家颜色。它会自动收起。",
  "In a replay you see everything as the player you choose does: panels, buildings, goods, small map and messages, also where tribes of several games are in one match.": "在录像中，你看到的一切都与所选玩家相同：面板、建筑、货物、小地图和消息，多款游戏的部族同在一局时也是如此。",
@@ -267,7 +267,7 @@
  "\"What's new\" and the page on Warpzone speak your language, and dates are written as you know them.": "“新内容”和 Warpzone 上的页面使用你的语言，日期也按你熟悉的方式书写。",
  "Buttons for fingers in a match look like those of the game that is shown (The Settlers I to IV, Widelands), are as wide as a finger, and say what they do while you hold them.": "对局中的手指按钮与所显示游戏（工人物语1至4、Widelands）自己的按钮外观一致，宽度与手指相当，按住时会说明其作用。",
  "Random maps can have up to 2048 × 2048 fields. The page says how much memory a match on such a map takes.": "随机地图最大可达 2048 × 2048 格。页面会显示在这样的地图上对局需要多少内存。",
- "A new match on a random map proposes a peace time: 90 minutes against easy computer players, 60 against normal and 45 against hard ones. You can change it before the start or switch it off in the options.": "在随机地图上新开对局时会建议和平时间：简单电脑 90 分钟，普通 60 分钟，困难 45 分钟。可以在开始前更改，也可以在设置中关闭。",
+ "A new match on a random map proposes a peace time: 90 minutes against easy computer players, 60 against normal and 45 against hard ones. You can change it before the start or switch it off in the options.": "在随机地图上开始新对局时会建议一段和平时间：对简单电脑玩家 90 分钟，对普通 60 分钟，对困难 45 分钟。可以在开始前更改，或在选项中关闭。",
  "The window fits on small screens from the beginning": "窗口从一开始就能适应小屏幕。",
  "The downloads contain only what players need. The program \"wusel-tool\", which looks into maps and savegames, is a small download of its own now": "下载包只包含玩家需要的内容。用来查看地图和存档的程序“wusel-tool”现在可以单独下载，体积很小。",
  "Copy your games into one folder of Wusel Engine if you like to have everything together (\"Games and add-ons\", \"Copy the games\"); it needs only a part of their size, and you can go back at any time": "如果你喜欢把所有内容放在一起，可以把游戏复制到 Wusel Engine 的一个文件夹里（“游戏与附加内容”中的“复制游戏”）。只需占用原大小的一部分，而且随时可以恢复。",
@@ -697,5 +697,10 @@
  "In the look \"Wusel\" every page now has exactly the sizes and places of our menu for The Settlers IV; only wood, paper, colours and letters are its own. The room with the settler at work is seen around the board.": "在“Wusel”外观中，每个页面的尺寸和位置现在都与我们为《工人物语4》制作的菜单完全一致；只有木板、纸张、颜色和字体是它自己的。正在工作的小人所在的房间会显示在面板四周。",
  "The list of all campaigns shows each one as a painted card with its picture": "所有战役的列表中，每个战役都显示为带图片的彩绘卡片",
  "The menu has a quiet link to our Discord server, which is open to everybody: under \"More\", below the news, and on the online page while nobody has a match open": "菜单中有一个不显眼的链接，通往对所有人开放的 Discord 服务器：在“更多”中、新闻下方，以及联机页面上没有人开局时",
- "The settings show two presets and \"More\", which leads to all others and has the name of the one that counts": "设置中显示两个预设和“更多”；后者通往其他所有预设，并在使用其中一个时显示它的名称"
+ "The settings show two presets and \"More\", which leads to all others and has the name of the one that counts": "设置中显示两个预设和“更多”；后者通往其他所有预设，并在使用其中一个时显示它的名称",
+ "After a match one page tells it all: who won, a table of all players and teams with their tribe, settlers, soldiers, strength, land, goods and more, and one of these numbers as a large curve below. Point at the curve to read what everybody had at that moment, and watch the replay from there.": "对局结束后，一个页面说明一切：谁获胜了，所有玩家和队伍的表格（民族、居民、士兵、战力、领土、货物等），下方还有其中一项的大曲线图。指向曲线即可读出当时每个人的数字，并从那一刻开始观看录像。",
+ "The same page opens during a match, too: with Shift+F8, with a controller, or from the game's own menu. It can be switched off in the settings; what others have stays hidden where the rules of the match say so.": "对局进行中也能打开同一页面：按 Shift+F8、用手柄或从游戏自带菜单进入。可以在设置中关闭；如果对局规则如此规定，其他人的数字会保持隐藏。",
+ "The bar of a replay has a button for the statistics of the match.": "录像的控制条上有一个查看对局统计的按钮。",
+ "The statistics of a match also show everybody's share of the land, goods per minute and what people do. In The Settlers III, F8 opens them in a window of its own beside the match, and the charts of the economy show the value under the pointer.": "对局统计还会显示每位玩家的领土份额、每分钟产量以及人们从事的工作。在《The Settlers III》中，按 F8 会在对局旁打开单独的统计窗口，经济图表会显示指针所指处的数值。",
+ "The handicap and the ways of selected units on the ground are off until you switch them on in the settings.": "让子和所选单位在地面上的路线默认关闭，可在设置中开启。"
 }

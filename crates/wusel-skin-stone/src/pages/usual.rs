@@ -891,7 +891,11 @@ impl Build<'_> {
                 tray(vec![t])
             }
             Body::Own(f) => {
-                let inner = Room { w: self.inner() - 44.0, ..*self.room };
+                let mut inner = Room { w: self.inner() - 44.0, ..*self.room };
+                if self.page.is_broad() {
+                    // (what can be done stands on the plinth)
+                    inner.h = self.body_h(BLOCK.max(self.finger)) - 30.0;
+                }
                 tray(vec![f(&inner).fill()])
             }
             b => tray(vec![skin::part(b, self.room)]),

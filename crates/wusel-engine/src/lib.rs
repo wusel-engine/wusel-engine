@@ -2471,12 +2471,19 @@ fn watch_scene(r: &mut Running, dt: f32) {
         r.pad.before.clear();
         return;
     };
+    let compares = match r.scene.as_mut().map(|sc| &mut sc.session) {
+        Some(session::Session::Replay(v)) => std::mem::take(&mut v.compares),
+        _ => false,
+    };
     if let Some(sc) = r.scene.as_mut() {
         // (over a panel: whoever has something in hand cannot do anything there)
         if !puts.is_empty() && !sc.put_here(r.cursor.0 as f32, r.cursor.1 as f32) {
             sc.put_away();
         }
         split::look_along(sc, &mut r.views, &rects, reach, dt);
+    }
+    if compares {
+        home::over::open(r, home::over::Goal::Statistics);
     }
 }
 
@@ -2705,6 +2712,7 @@ fn table_wish(r: &mut Running, wish: table::Out) {
             None => return,
         },
         table::Out::Settings => return home::over::open(r, home::over::Goal::Settings),
+        table::Out::Standing => return home::over::open(r, home::over::Goal::Statistics),
         table::Out::TryThings => return t.session.try_things(false),
         table::Out::Report { player, area } => {
             let part = home::over::share(area, (r.config.width, r.config.height));
@@ -2802,6 +2810,12 @@ fn beside_wish(r: &mut Running, wish: table::Out) {
         }
         table::Out::Settings => {
             if !home::over::ask(r, home::over::Goal::Settings) {
+                return;
+            }
+            tr!("settings-coming")
+        }
+        table::Out::Standing => {
+            if !home::over::ask(r, home::over::Goal::Statistics) {
                 return;
             }
             tr!("settings-coming")
@@ -3989,6 +4003,7 @@ fn ui_event(r: &mut Running, ev: Option<ui::UiEvent>) -> bool {
             home::over::ask_give_up(r, player);
         }
         ui::UiEvent::Settings => home::over::open(r, home::over::Goal::Settings),
+        ui::UiEvent::Standing => home::over::open(r, home::over::Goal::Statistics),
         ui::UiEvent::TryThings => {
             if let Some(sc) = r.scene.as_mut() {
                 sc.session.try_things(false);

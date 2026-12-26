@@ -1083,6 +1083,7 @@ impl Table {
             Action::Saves { load } => self.out.push(Out::Saves { load }),
             Action::AskToLeave => self.out.push(Out::AskToLeave),
             Action::SwitchLook => self.out.push(Out::SwitchLook),
+            Action::Standing => self.out.push(Out::Standing),
             Action::AllSettings => self.out.push(Out::Settings),
             Action::TryThings => self.out.push(Out::TryThings),
             Action::Report => {

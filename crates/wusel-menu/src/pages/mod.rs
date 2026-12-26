@@ -49,6 +49,7 @@ pub(crate) mod report;
 mod rules;
 mod starts;
 mod balance;
+pub mod statistics;
 
 use crate::{
     menu::Menu,
@@ -128,12 +129,7 @@ pub struct Pages {
     pub news: List,
     /// The version that nobody has to be told about any more.
     pub put_off: Option<String>,
-    /// Table of the statistics after a match.
-    pub table: usize,
-    /// The players whose curves somebody picked out of a crowd.
-    pub curves: Option<Vec<u8>>,
-    /// The time somebody points at on them, in seconds.
-    pub moment: Option<u32>,
+    pub statistics: statistics::Shown,
     /// The answer to how somebody wants to play (first start), if it was changed.
     pub manner: Option<usize>,
 }

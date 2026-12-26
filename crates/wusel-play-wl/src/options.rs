@@ -72,6 +72,8 @@ pub struct Options {
     /// The words on buttons that lead to what is made of what ([`crate::Out::Chains`]). `None`:
     /// there are none.
     pub chains: Option<String>,
+    /// The same for the page that compares everybody in the match ([`crate::Out::Standing`]).
+    pub standing: Option<String>,
     /// The same for the panel in which somebody tries things ([`crate::Out::TryThings`]).
     pub try_things: Option<String>,
     /// The names of the page with everything one can look up ([`crate::Out::Help`]) and of the
@@ -125,6 +127,7 @@ impl Options {
             rumble: false,
             pad: PadStyle::Mouse,
             chains: None,
+            standing: None,
             try_things: None,
             help: None,
             report: None,

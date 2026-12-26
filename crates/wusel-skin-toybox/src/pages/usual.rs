@@ -709,7 +709,11 @@ impl Build<'_> {
                 tray(vec![t])
             }
             Body::Own(f) => {
-                let inner = Room { w: self.w - 2.0 * self.margin().0 - 44.0, ..*self.room };
+                let mut inner = Room { w: self.w - 2.0 * self.margin().0 - 44.0, ..*self.room };
+                if self.page.is_broad() {
+                    // (without the name of the page and the row with what can be done)
+                    inner.h -= 2.0 * self.margin().1 + if self.low() { 200.0 } else { 270.0 };
+                }
                 tray(vec![f(&inner).fill()])
             }
             b => tray(vec![skin::part(b, self.room)]),

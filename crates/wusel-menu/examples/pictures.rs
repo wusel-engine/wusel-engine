@@ -122,8 +122,9 @@ fn show(d: &mut Desk, scene: &str) {
         }
         "shares" => {
             d.show("result");
-            d.say("table", What::Choose(5));
-            d.say("chart", What::Point { at: (0.6, 0.5), grip: Grip::Over });
+            d.say("subject", What::Choose(2));
+            d.say("more", What::Press);
+            d.say("moment", What::Point { at: (0.6, 0.5), grip: Grip::Over });
         }
         "question" => {
             d.show("saves");

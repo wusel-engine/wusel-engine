@@ -448,6 +448,8 @@ fn body(page: &Page, p: &Part, (room, wide): (&Room, f32), alone: bool) -> Node 
         Body::Options(o) => options_wide(key, o, room),
         Body::People(t) => table(t),
         Body::Story { title, text, pic } => story(key, title, text, *pic, page, (alone, room.h)),
+        // (without the name of the page and the row with what can be done)
+        Body::Own(f) if page.is_broad() => f(&Room { w: wide, h: room.h - if room.h < 820.0 { 200.0 } else { 330.0 }, ..*room }),
         Body::Own(f) => f(room),
         b => wusel_ui::skin::part(b, room),
     }

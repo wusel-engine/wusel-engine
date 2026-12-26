@@ -19,7 +19,7 @@ use crate::{
     skin::{Backdrop, Go, Skin, standard},
     text::Fonts,
     theme::{Marker, Plate, Role, Theme, ink_on},
-    tree::{Lay, NONE, Tree},
+    tree::{Item, Lay, NONE, Tree},
 };
 use std::{collections::HashMap, rc::Rc};
 use wusel_input::{
@@ -83,7 +83,8 @@ pub enum What {
     Choose(usize),
     Switch(bool),
     Slide(f32),
-    /// Somebody points at the picture of a `Plot`, 0 to 1 to the right and down.
+    /// Somebody points at the picture of a `Plot` or the field of a `Chart`, 0 to 1 to the right
+    /// and down.
     Point { at: (f32, f32), grip: Grip },
     /// The wheel over a page of lines (`Plot::lines`), in steps down.
     Roll(f32),
@@ -212,8 +213,6 @@ struct Layer {
     texts: Vec<Painted>,
     /// Where it shows the match (`node::live`).
     live: Option<Rect>,
-    /// Where the charts lie that people point at, from the corner of their place.
-    faces: Vec<(Id, Rect)>,
     /// The page shows no help itself, or not this one.
     unexplained: bool,
     /// The strip with the help below it (`Page::told`): its lines, and its height in pixels.
@@ -232,11 +231,6 @@ enum Mode {
     /// A controller, or a keyboard.
     Pad,
     Keys,
-}
-
-/// Something people point at, not only a control.
-fn is_pointed(k: &Kind) -> bool {
-    matches!(k, Kind::Plot(_)) || matches!(k, Kind::Chart(c) if c.pointed)
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -811,7 +805,6 @@ impl Ui {
             list: List::default(),
             texts: Vec::new(),
             live: None,
-            faces: Vec::new(),
             unexplained: true,
             foot: (0, 0.0),
             touched: false,
@@ -1852,6 +1845,15 @@ impl Ui {
         let Some(l) = self.layer_of(seat) else { return };
         let Some(s) = self.layers[l].memory.here[seat] else { return };
         let Some(i) = self.layers[l].tree.find(s.id) else { return };
+        let sideways = matches!(dir, Dir::Left | Dir::Right);
+        if self.seats[seat].shown && self.chart(l, i).is_some() && !self.layers[l].tree.items[i].off {
+            // up and down leave a chart at once
+            match self.cross(seat).is_some() {
+                true if !sideways => self.leave_cross(seat),
+                false if sideways => self.read(l, seat, s),
+                _ => {}
+            }
+        }
         if self.cross(seat).is_some() {
             if !repeated || self.seats[seat].push == (0.0, 0.0) {
                 let by = match dir {
@@ -2072,23 +2074,24 @@ impl Ui {
 
     // ---- pictures to point at ----
 
-    /// Where the picture of a plot is, or what lies between the lines of a chart (which only its
-    /// painter knows, for the numbers beside it need room).
-    fn face(&self, l: usize, i: usize) -> Rect {
+    /// Where the picture of a plot is, or the field of a chart.
+    fn field(&mut self, l: usize, i: usize) -> Rect {
         let it = &self.layers[l].tree.items[i];
-        if matches!(it.node.kind, Kind::Plot(_)) {
-            return parts::plot(it);
+        match &it.node.kind {
+            Kind::Chart(c) => parts::chart(c, it.inner(), &self.m, &mut self.fonts).area,
+            _ => parts::plot(it),
         }
-        let inner = it.inner();
-        let face = self.layers[l].faces.iter().find(|f| f.0 == it.node.id);
-        face.map_or(inner, |f| f.1.shift(inner.x, inner.y))
+    }
+
+    fn chart(&self, l: usize, i: usize) -> Option<&Rc<Chart>> {
+        if let Kind::Chart(c) = &self.layers[l].tree.items[i].node.kind { Some(c).filter(|c| c.reads) } else { None }
     }
 
     /// The pointer of a person, on the picture of a plot.
     fn point(&mut self, l: usize, seat: usize, s: Spot, grip: Grip) {
         let Some(i) = self.layers[l].tree.find(s.id) else { return };
         let ((dx, dy), (x, y)) = (self.shift(l, i), self.seats[seat].pointer);
-        let r = self.face(l, i).shift(dx, dy);
+        let r = self.field(l, i).shift(dx, dy);
         let part = |v: f32, from: f32, size: f32| ((v - from) / size.max(1.0)).clamp(0.0, 1.0);
         let at = (part(x, r.x, r.w), part(y, r.y, r.h));
         self.event(l, seat, s, What::Point { at, grip });
@@ -2117,8 +2120,13 @@ impl Ui {
     /// `far`: as a part of the picture's height.
     fn move_cross(&mut self, seat: usize, by: (f32, f32), far: f32) {
         let Some((l, i, c)) = self.cross(seat) else { return };
-        let r = self.face(l, i);
-        let at = ((c.at.0 + by.0 * far * r.h / r.w.max(1.0)).clamp(0.0, 1.0), (c.at.1 + by.1 * far).clamp(0.0, 1.0));
+        let r = self.field(l, i);
+        let at = match self.chart(l, i) {
+            // from one number to the next, or all along it in about two seconds
+            Some(chart) if far == CROSS_STEP => (chart.next(c.at.0, by.0 > 0.0).unwrap_or(c.at.0), c.at.1),
+            Some(_) => ((c.at.0 + by.0 * far).clamp(0.0, 1.0), c.at.1),
+            None => ((c.at.0 + by.0 * far * r.h / r.w.max(1.0)).clamp(0.0, 1.0), (c.at.1 + by.1 * far).clamp(0.0, 1.0)),
+        };
         if at != c.at {
             self.seats[seat].cross = Some(Cross { at, ..c });
             self.cross_says(seat, if c.down { Grip::Move } else { Grip::Over });
@@ -2138,11 +2146,23 @@ impl Ui {
     /// Pictures that are drawn on, for fingers (`Touch::sheets`).
     pub fn sheets(&self) -> Vec<Rect> {
         let Some(l) = self.layers.len().checked_sub(1) else { return Vec::new() };
-        let plots = self.layers[l].tree.items.iter().enumerate().filter(|(_, i)| is_pointed(&i.node.kind) && !i.off && !i.gone);
-        plots.map(|(i, _)| {
+        let plot = |i: &Item| match &i.node.kind {
+            Kind::Plot(_) => Some(parts::plot(i)),
+            Kind::Chart(c) if c.reads => Some(i.inner()),
+            _ => None,
+        };
+        let plots = self.layers[l].tree.items.iter().enumerate().filter(|(_, i)| !i.off && !i.gone);
+        plots.filter_map(|(i, it)| Some((i, plot(it)?))).map(|(i, r)| {
             let (dx, dy) = self.shift(l, i);
-            self.lifted_up(self.face(l, i).shift(dx, dy).cut(&self.seen_in(l, i)))
+            self.lifted_up(r.shift(dx, dy).cut(&self.seen_in(l, i)))
         }).collect()
+    }
+
+    /// Somebody without a pointer reads a chart, from the moment that is shown.
+    fn read(&mut self, l: usize, seat: usize, s: Spot) {
+        let at = self.layers[l].tree.find(s.id).and_then(|i| self.chart(l, i)?.at).unwrap_or(1.0);
+        self.seats[seat].cross = Some(Cross { page: self.layers[l].id, id: s.id, at: (at, 0.5), down: false });
+        self.cross_says(seat, Grip::Over);
     }
 
     fn confirm(&mut self, seat: usize) {
@@ -2154,7 +2174,16 @@ impl Ui {
         let Some(s) = self.layers[l].memory.here[seat] else { return };
         let (hold, off) = self.feel(l, s);
         let hold = self.holds(seat, hold);
-        let plot = self.layers[l].tree.find(s.id).is_some_and(|i| is_pointed(&self.layers[l].tree.items[i].node.kind));
+        let i = self.layers[l].tree.find(s.id);
+        let chart = i.is_some_and(|i| self.chart(l, i).is_some());
+        let plot = i.is_some_and(|i| matches!(self.layers[l].tree.items[i].node.kind, Kind::Plot(_)));
+        if chart && !off {
+            // (left and right alone read a chart; whoever reads it chooses that moment)
+            if self.cross(seat).is_some_and(|(_, _, c)| c.id == s.id) {
+                return self.cross_says(seat, Grip::Down);
+            }
+            return self.read(l, seat, s);
+        }
         if plot && !off {
             if self.cross(seat).is_some() {
                 return self.cross_says(seat, Grip::Down);
@@ -3143,7 +3172,8 @@ impl Ui {
             (A::Confirm, Phase::Down) if typing && !on_board => self.typed_all(seat),
             (A::Confirm, Phase::Down) => self.confirm(seat),
             (A::Confirm, Phase::Up) if self.seats[seat].cross.is_some_and(|c| c.down) => self.cross_says(seat, Grip::Up),
-            (A::Back, Phase::Down) if !typing && self.cross(seat).is_some() => self.leave_cross(seat),
+            // (nothing is held on a chart: that goes back at once)
+            (A::Back, Phase::Down) if !typing && self.cross(seat).is_some_and(|(l, i, _)| self.chart(l, i).is_none()) => self.leave_cross(seat),
             (A::Confirm, Phase::Up) | (_, Phase::Up) => {
                 if let Some(p) = self.seats[seat].press.filter(|p| p.keys) {
                     self.end_press(seat);
@@ -3432,7 +3462,9 @@ impl Ui {
             if self.layer_of(n) != Some(l) {
                 continue;
             }
-            if let (Some(x), true) = (self.layers[l].memory.here[n], s.shown) {
+            // (who points at a chart sees where: the line at that moment is enough)
+            let reads = |x: Spot| !s.steps && self.layers[l].tree.find(x.id).is_some_and(|i| self.chart(l, i).is_some());
+            if let (Some(x), true) = (self.layers[l].memory.here[n].filter(|x| !reads(*x)), s.shown) {
                 let t = if quick > 0.0 { ((now - s.since) as f32 / quick).clamp(0.05, 1.0) } else { 1.0 };
                 here.push(Here { seat: n, id: x.id, index: x.index, since: s.since, t });
             }
@@ -3473,9 +3505,8 @@ impl Ui {
         p.dusk = scene::dusk(self.hour);
         p.out.clear();
         p.run(&mut tree);
-        let (list, again, texts, unexplained, faces) = (p.out, p.again, p.texts, p.unexplained, p.faces);
+        let (list, again, texts, unexplained) = (p.out, p.again, p.texts, p.unexplained);
         let layer = &mut self.layers[l];
-        layer.faces = faces;
         layer.unexplained = unexplained || !tree.items.iter().any(|i| matches!(i.node.kind, Kind::Explain { .. }));
         (layer.list, layer.again, layer.texts, layer.tree, layer.painted) = (list, again, texts, tree, true);
         self.work.painted += 1;

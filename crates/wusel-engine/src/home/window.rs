@@ -3,7 +3,7 @@
 //! The pages in the window: their events and frames, from there into a match
 //! and back.
 
-use super::{Act, Begin, Home, Mission, won};
+use super::{Act, Begin, Home, Mission, after, won};
 use crate::menu::MenuAction;
 use crate::session::Session;
 use crate::{Args, Running, computers, goal, launch, online, options, platform, replay, savegame, settings, split, table, upscale};
@@ -15,7 +15,7 @@ use winit::event::{ElementState, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::{KeyCode, PhysicalKey};
 use wusel_match::{GameId, Match, chronicle::{Number, Work}, files, race::Team};
-use wusel_menu::world::{Course, Line, Outcome, Score};
+use wusel_menu::world::{Contender, Course, Line, More, Outcome, Score};
 
 /// The folders of the games as the player has chosen them. Once, at start.
 pub fn use_folders() {
@@ -141,13 +141,14 @@ pub fn advance(r: &mut Running, args: &Args, el: &ActiveEventLoop) {
 
 pub(crate) fn act(r: &mut Running, args: &Args, el: &ActiveEventLoop, a: Act) {
     let since = std::time::Instant::now();
-    let opens = matches!(a, Act::Begin(_) | Act::Watch(_) | Act::Load(_))
+    let opens = matches!(a, Act::Begin(_) | Act::Watch(_) | Act::WatchFrom(..) | Act::Load(_))
         || matches!(a, Act::Platform(MenuAction::Watch(_) | MenuAction::Load(_) | MenuAction::Launch(_)));
     #[cfg(target_os = "android")]
     let _busy = opens.then(crate::android::Busy::new);
     let done = match a {
         Act::Begin(b) => begin(r, args.zoom, *b),
-        Act::Watch(path) | Act::Platform(MenuAction::Watch(path)) => watch(r, args, &path),
+        Act::Watch(path) | Act::Platform(MenuAction::Watch(path)) => watch(r, args, &path, None),
+        Act::WatchFrom(path, second) => watch(r, args, &path, Some(second)),
         Act::Load(path) | Act::Platform(MenuAction::Load(path)) => load(r, args, &path),
         Act::Platform(MenuAction::Launch(l)) => launch(r, args, &l),
         Act::Display => {
@@ -194,7 +195,7 @@ pub(crate) fn act(r: &mut Running, args: &Args, el: &ActiveEventLoop, a: Act) {
             Ok(())
         }
         // (asked only on the pages over a running match, which see to it: `over`)
-        Act::GiveUp(_) | Act::ToReplay | Act::Ended { .. } | Act::Cheats(_) | Act::Trick { .. } | Act::SaveMatch(_) | Act::Away(_) => Ok(()),
+        Act::GiveUp(_) | Act::ToReplay | Act::Rewatch(_) | Act::Ended { .. } | Act::Cheats(_) | Act::Trick { .. } | Act::SaveMatch(_) | Act::Away(_) => Ok(()),
     };
     if opens {
         log::info!("the match is open after {:?}", since.elapsed());
@@ -267,9 +268,34 @@ pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
     Ok(())
 }
 
-fn watch(r: &mut Running, args: &Args, path: &Path) -> Result<()> {
+fn watch(r: &mut Running, args: &Args, path: &Path, from: Option<u32>) -> Result<()> {
     let seats = r.home.as_ref().map(Home::watchers).unwrap_or_default();
-    begin(r, args.zoom, watched(path, seats)?)
+    begin(r, args.zoom, watched(path, seats)?)?;
+    if let (Some(second), Some(Session::Replay(v))) = (from, super::over::session(r)) {
+        v.show_second(second);
+    }
+    Ok(())
+}
+
+/// The people here see the match again that has ended for them, from this second on; in a replay
+/// they only go there.
+pub(super) fn rewatch(r: &mut Running, args: &Args, second: u32) -> Result<()> {
+    if let Some(Session::Replay(v)) = super::over::session(r) {
+        v.show_second(second);
+        return Ok(());
+    }
+    let recorder = r.table.as_mut().and_then(table::Play::take_recorder).or_else(|| r.scene.as_mut().and_then(|s| s.replay_rec.take()));
+    let mut recorder = recorder.context("this match has not been recorded")?;
+    recorder.finish();
+    if let Some(s) = super::over::session(r) {
+        s.leave_ranked();
+    }
+    let seats = r.people.iter().map(|s| table::Seat { player: None, ..s.clone() }).collect();
+    begin(r, args.zoom, watched(&recorder.path, seats)?)?;
+    if let Some(Session::Replay(v)) = super::over::session(r) {
+        v.show_second(second);
+    }
+    Ok(())
 }
 
 /// A replay that nobody else watches yet.
@@ -384,19 +410,99 @@ fn per_minute(made: &[(u32, u32)]) -> Vec<(u32, u32)> {
     made.iter().enumerate().map(one).collect()
 }
 
-/// How everybody has done: tables, and the same in the course of the match. `seen`: whose
-/// numbers the reader may know.
-pub(crate) fn numbers(m: &Match, names: &BTreeMap<u8, String>, seen: impl Fn(u8) -> bool) -> (Vec<Score>, Vec<Course>) {
-    let title = |n: Number| match n {
-        Number::Land => tr!("flow-stat-land"),
-        Number::Buildings => tr!("flow-stat-buildings"),
-        Number::Settlers => tr!("flow-stat-settlers"),
-        Number::Soldiers => tr!("flow-stat-soldiers"),
-        Number::Goods => tr!("flow-stat-goods"),
-        Number::Gold => tr!("flow-stat-gold"),
-        Number::Beaten => tr!("flow-stat-beaten"),
+/// The name of a number, what stands behind it, and how soon the table can do without it.
+fn told(m: &Match, n: Number) -> (String, &'static str, u8) {
+    let percent = m.games()[..] == [GameId::S3] || m.games()[..] == [GameId::S4];
+    match n {
+        Number::Settlers => (tr!("flow-stat-settlers"), "", 1),
+        Number::Soldiers => (tr!("flow-stat-soldiers"), "", 2),
+        Number::Strength => (tr!("flow-stat-strength"), if percent { "%" } else { "" }, 7),
+        Number::Land => (tr!("flow-stat-land"), "", 3),
+        Number::Buildings => (tr!("flow-stat-buildings"), "", 11),
+        Number::Goods => (tr!("flow-stat-goods"), "", 4),
+        Number::Gold => (tr!("flow-stat-gold"), "", 9),
+        Number::Weapons => (tr!("flow-stat-weapons"), "", 10),
+        Number::Beaten => (tr!("flow-stat-beaten"), "", 5),
+        Number::Lost => (tr!("flow-stat-lost"), "", 6),
+    }
+}
+
+/// In the order in which people ask for them.
+const ORDER: [Number; Number::ALL.len()] = [
+    Number::Settlers,
+    Number::Soldiers,
+    Number::Strength,
+    Number::Land,
+    Number::Buildings,
+    Number::Goods,
+    Number::Gold,
+    Number::Weapons,
+    Number::Beaten,
+    Number::Lost,
+];
+
+/// Those who play together one after another; the winners first, then who has lasted longest, then
+/// who has the most land. While it goes on: by number.
+fn contenders(m: &Match, names: &BTreeMap<u8, String>, here: &[u8], running: bool) -> Vec<Contender> {
+    let name = |p: u8| {
+        let own = || m.computer(p).map_or_else(|| tr!("net-player", player = u32::from(p)), |c| computers::name(&c));
+        names.get(&p).filter(|n| !n.trim().is_empty()).cloned().unwrap_or_else(own)
     };
-    let occupation = |w: Work| match w {
+    let ends = m.chronicle().ends();
+    let one = |p: u8| {
+        let won = ended(m, p) == Some(true);
+        let out = || m.defeated(p).then(|| ends.iter().find(|e| e.player == p && !e.won).map_or(0, |e| e.second));
+        let out = if won { None } else { out() };
+        Contender { number: p, name: name(p), color: m.color(p), tribe: Some(m.tribe(p)), team: 0, won, out, here: here.contains(&p) }
+    };
+    let mut all: Vec<Contender> = (1..=m.players()).filter(|p| m.plays(*p)).map(one).collect();
+    // (computer players of one kind are told apart by their number)
+    let same: Vec<String> = all.iter().map(|w| w.name.clone()).collect();
+    for w in all.iter_mut().filter(|w| same.iter().filter(|n| **n == w.name).count() > 1) {
+        w.name = format!("{} {}", w.name, w.number);
+    }
+    // (a pact that may end is no team)
+    let pacts = m.s2().is_some_and(|g| !g.settings.locked_teams);
+    let mut teams: Vec<Vec<Contender>> = Vec::new();
+    for c in all {
+        match teams.iter_mut().find(|t| !pacts && m.are_allies(t[0].number, c.number)) {
+            Some(t) => t.push(c),
+            None => teams.push(vec![c]),
+        }
+    }
+    for (n, t) in (1..).zip(teams.iter_mut().filter(|t| t.len() > 1)) {
+        t.iter_mut().for_each(|c| c.team = n);
+    }
+    if !running {
+        let now = m.samples();
+        let land = |c: &Contender| now.get(usize::from(c.number) - 1).map_or(0, |s| s[Number::Land as usize]);
+        // (0: nobody knows when, but it was before the others)
+        let lasted = |c: &Contender| (c.won, c.out.unwrap_or(u32::MAX), land(c));
+        for t in &mut teams {
+            t.sort_by_key(|c| std::cmp::Reverse(lasted(c)));
+        }
+        let best = |t: &Vec<Contender>| (t.iter().any(|c| c.won), t.iter().map(|c| c.out.unwrap_or(u32::MAX)).max(), t.iter().map(land).sum::<u32>());
+        teams.sort_by_key(|t| std::cmp::Reverse(best(t)));
+    }
+    teams.into_iter().flatten().collect()
+}
+
+/// How everybody does or has done: who they are, their numbers, and the same in the course of the
+/// match. `here`: the players of the people at this screen.
+pub(crate) fn standing(m: &Match, names: &BTreeMap<u8, String>, here: &[u8], running: bool) -> Outcome {
+    let players = contenders(m, names, here, running);
+    let (now, end) = (m.samples(), m.seconds() as u32);
+    let of = |p: u8, n: Number| now.get(usize::from(p) - 1).map_or(0, |s| s[n as usize]);
+    let course = |n: Number| {
+        let line = |c: &Contender| {
+            let before = m.chronicle().curve(c.number, n).map(|(minute, v)| (minute * 60, v)).filter(|p| p.0 < end);
+            Line { who: (c.number, c.name.clone(), c.color), points: before.chain([(end, of(c.number, n))]).collect() }
+        };
+        let (name, unit, spare) = told(m, n);
+        let short = if n == Number::Goods { tr!("flow-stat-goods-short") } else { String::new() };
+        Course { name, short, unit, sums: unit.is_empty(), spare, shares: false, more: More::Nothing, lines: players.iter().map(line).collect() }
+    };
+    let work = |w: Work| match w {
         Work::Carriers => tr!("flow-stat-carriers"),
         Work::Workers => tr!("flow-stat-workers"),
         Work::Specialists => tr!("flow-stat-specialists"),
@@ -405,73 +511,44 @@ pub(crate) fn numbers(m: &Match, names: &BTreeMap<u8, String>, seen: impl Fn(u8)
         Work::Archers => tr!("flow-stat-archers"),
         Work::OtherSoldiers => tr!("flow-stat-other-soldiers"),
     };
-    let name = |p: u8| {
-        let own = || m.computer(p).map_or_else(|| tr!("net-player", player = u32::from(p)), |c| computers::name(&c));
-        names.get(&p).filter(|n| !n.trim().is_empty()).cloned().unwrap_or_else(own)
-    };
-    let mut who: Vec<(u8, String, u8)> = (1..=m.players()).filter(|p| m.plays(*p)).map(|p| (p, name(p), m.color(p))).collect();
-    // (computer players of one kind are told apart by their number)
-    let all: Vec<String> = who.iter().map(|w| w.1.clone()).collect();
-    for w in who.iter_mut().filter(|w| all.iter().filter(|n| **n == w.1).count() > 1) {
-        w.1 = format!("{} {}", w.1, w.0);
-    }
-    let playing = who.len();
-    who.retain(|w| seen(w.0));
-    let (now, end) = (m.samples(), m.seconds() as u32);
-    let of = |p: u8, n: Number| now.get(usize::from(p) - 1).map_or(0, |s| s[n as usize]);
-    let row = |(p, name, color): &(u8, String, u8)| (*p, name.clone(), *color, Number::ALL.map(|n| of(*p, n).to_string()).to_vec());
-    let mut tables = vec![Score { name: tr!("flow-stat-all"), columns: Number::ALL.map(title).to_vec(), rows: who.iter().map(row).collect() }];
     // (players of the other games have none in a match of several)
     let people = m.people_by_work();
-    // (two of them: the last columns of a wide one are left out where there is little room)
-    for (name, works) in [(tr!("flow-stat-people"), 0..Work::Swordsmen as usize), (tr!("flow-stat-arms"), Work::Swordsmen as usize..Work::ALL.len())] {
-        let row = |(p, name, color): &(u8, String, u8)| {
-            let all = people.get(usize::from(*p) - 1).copied().flatten()?;
-            Some((*p, name.clone(), *color, all[works.clone()].iter().map(u32::to_string).collect()))
+    let table = |name: String, works: std::ops::Range<usize>| {
+        let row = |c: &Contender| {
+            let all = people.get(usize::from(c.number) - 1).copied().flatten()?;
+            Some((c.number, c.name.clone(), c.color, all[works.clone()].to_vec()))
         };
-        let rows: Vec<_> = who.iter().filter_map(row).collect();
-        if !rows.is_empty() {
-            tables.push(Score { name, columns: Work::ALL[works].iter().map(|w| occupation(*w)).collect(), rows });
-        }
-    }
-    let course = |n: Number| {
-        let line = |who: &(u8, String, u8)| {
-            let before = m.chronicle().curve(who.0, n).map(|(minute, v)| (minute * 60, v)).filter(|p| p.0 < end);
-            Line { who: who.clone(), points: before.chain([(end, of(who.0, n))]).collect() }
-        };
-        Course { name: title(n), shares: false, lines: who.iter().map(line).collect() }
+        let rows: Vec<_> = players.iter().filter_map(row).collect();
+        let columns = Work::ALL[works.clone()].iter().map(|w| work(*w)).collect();
+        if rows.is_empty() { More::Nothing } else { More::Table(Score { name, columns, rows }) }
     };
-    let mut courses = Vec::new();
-    for n in Number::ALL {
-        let c = course(n);
-        let more = match n {
-            // (a share tells how much the others have)
-            Number::Land if who.len() == playing && playing > 1 => Some(Course { name: tr!("flow-stat-share"), shares: true, ..c.clone() }),
-            Number::Goods => {
-                let lines = c.lines.iter().map(|l| Line { who: l.who.clone(), points: per_minute(&l.points) }).collect();
-                Some(Course { name: tr!("flow-stat-rate"), shares: false, lines })
-            }
-            _ => None,
-        };
-        courses.extend([Some(c), more].into_iter().flatten());
-    }
+    let more = |n: Number, c: &Course| match n {
+        Number::Settlers => table(tr!("flow-stat-people"), 0..Work::Swordsmen as usize),
+        Number::Soldiers => table(tr!("flow-stat-arms"), Work::Swordsmen as usize..Work::ALL.len()),
+        Number::Land if players.len() > 1 => {
+            More::Course(Box::new(Course { name: tr!("flow-stat-share"), unit: "%", shares: true, lines: c.lines.clone(), ..Course::default() }))
+        }
+        Number::Goods => {
+            let lines = c.lines.iter().map(|l| Line { who: l.who.clone(), points: per_minute(&l.points) }).collect();
+            More::Course(Box::new(Course { name: tr!("flow-stat-rate"), sums: true, lines, ..Course::default() }))
+        }
+        _ => More::Nothing,
+    };
     // (where nobody has any there is nothing to see)
-    courses.retain(|c| c.lines.iter().flat_map(|l| &l.points).any(|p| p.1 > 0));
-    (of_goal(m, &who, seen).into_iter().chain(tables).collect(), courses)
+    let some = |c: &Course| c.lines.iter().flat_map(|l| &l.points).any(|p| p.1 > 0);
+    let courses = ORDER.map(|n| (n, course(n))).into_iter().filter(|(_, c)| some(c)).map(|(n, c)| Course { more: more(n, &c), ..c }).collect();
+    let decided = players.iter().any(|p| p.won).then(|| m.chronicle().decided()).flatten();
+    Outcome { running, players, decided, goal: of_goal(m), courses, seconds: m.seconds(), cheated: m.cheats().used(), ..Outcome::default() }
 }
 
-/// How far everybody was with the goal of the match, the best first, if it had one of its own.
-/// (The number of a team tells something about everybody in it.)
-fn of_goal(m: &Match, who: &[(u8, String, u8)], seen: impl Fn(u8) -> bool) -> Option<Score> {
+/// How far everybody was with the goal of the match, if it had one of its own.
+fn of_goal(m: &Match) -> Option<(String, Vec<(u8, String)>)> {
     let race = m.race().filter(|r| !r.teams.is_empty())?;
     let of_team = |t: &Team| {
         let number = goal::number(race, t);
-        let row = move |(p, name, color): &(u8, String, u8)| (*p, name.clone(), *color, vec![number.clone()]);
-        let own = t.players.iter().filter_map(|p| who.iter().find(|w| w.0 == *p));
-        own.map(row).collect::<Vec<_>>()
+        t.players.iter().map(|p| (*p, number.clone())).collect::<Vec<_>>()
     };
-    let rows = race.teams.iter().filter(|t| t.players.iter().all(|p| seen(*p))).flat_map(of_team).collect();
-    Some(Score { name: goal::title(race.goal), columns: vec![goal::counted(race.goal)], rows })
+    Some((goal::counted(race.goal), race.teams.iter().flat_map(of_team).collect()))
 }
 
 /// While a match runs: a won mission is written down at once, whoever plays on or how it is left.
@@ -509,19 +586,19 @@ pub(super) fn outcome_for(r: &Running, seen: impl Fn(u8) -> bool) -> Option<Outc
     let m = t.session.live();
     let player = t.seats.first().and_then(|s| s.player)?;
     let won = ended(m, player).filter(|_| !t.session.is_replay())?;
-    Some(Outcome { again: !t.session.is_multiplayer(), ..after(m, &table::names(&t.session, &t.seats), t.title().into(), won, seen) })
+    let here: Vec<u8> = t.seats.iter().filter_map(|s| s.player).collect();
+    let known = after::known_of(standing(m, &table::names(&t.session, &t.seats), &here, false), seen);
+    let replay = after::recording(r);
+    // (whoever has lost need not wait for the others)
+    let own = m.chronicle().ends().iter().filter(|e| e.second > 0 && here.contains(&e.player)).map(|e| e.second).max();
+    let known = Outcome { decided: known.decided.or(own), ..known };
+    Some(Outcome { won: Some(won), title: t.title().into(), again: !t.session.is_multiplayer(), rewatch: replay.is_some(), replay, ..known })
 }
 
 /// Whether somebody who leaves the match may know another player's numbers. The others of a network
 /// match may play on, and some matches keep the numbers secret until the end.
 fn may_know(m: &Match, network: bool, player: u8, other: u8) -> bool {
     !network || m.shows_statistics(player, other)
-}
-
-/// How a match has ended. `seen`: whose numbers the reader may know.
-pub(super) fn after(m: &Match, names: &BTreeMap<u8, String>, title: String, won: bool, seen: impl Fn(u8) -> bool) -> Outcome {
-    let (tables, courses) = numbers(m, names, seen);
-    Outcome { won: Some(won), title, seconds: m.seconds(), tables, courses, cheated: m.cheats().used(), ..Outcome::default() }
 }
 
 /// The same from Settlers IV.
@@ -533,10 +610,16 @@ pub fn outcome_s4(r: &Running, res: &launch::GameResult) -> Outcome {
 pub(super) fn outcome_s4_for(r: &Running, res: &launch::GameResult, seen: impl Fn(u8) -> bool) -> Outcome {
     let network = r.scene.as_ref().is_some_and(|s| s.session.is_multiplayer());
     let seconds = r.scene.as_ref().map_or(0, |s| crate::ui::script::game_seconds(s.game().clock()));
-    let (tables, courses) = r.scene.as_ref().map_or_else(Default::default, |s| {
-        let m = s.session.running();
-        numbers(m, &table::names(&s.session, &table::people(&s.session)), seen)
+    let mut known = r.scene.as_ref().map_or_else(Default::default, |s| {
+        let people = table::people(&s.session);
+        let here: Vec<u8> = people.iter().filter_map(|p| p.player).collect();
+        after::known_of(standing(s.session.running(), &table::names(&s.session, &people), &here, false), seen)
     });
+    // (a map's own script decides without anybody being out)
+    for c in known.players.iter_mut().filter(|c| c.here) {
+        c.won = res.won;
+    }
+    let replay = after::recording(r);
     // a script names a text of the game
     let said = res.message.as_deref().and_then(|name| Some(r.scene.as_ref()?.ui.texts_ref()?.by_name(name)?.to_owned()));
     Outcome {
@@ -544,11 +627,12 @@ pub(super) fn outcome_s4_for(r: &Running, res: &launch::GameResult, seen: impl F
         title: res.title.clone(),
         text: said.unwrap_or_default(),
         seconds: seconds.max(0) as u64,
-        tables,
-        courses,
-        cheated: r.scene.as_ref().is_some_and(|s| s.session.running().cheats().used()),
         again: !network,
-        ..Outcome::default()
+        rewatch: replay.is_some(),
+        replay,
+        // (a script decides without the rules of the match, and whoever has lost need not wait for the others)
+        decided: known.decided.or(res.decided),
+        ..known
     }
 }
 

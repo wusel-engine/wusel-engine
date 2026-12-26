@@ -14,7 +14,12 @@ use wusel_menu::{
     KINDS, sample, usual,
     world::{Installing, Settled, World},
 };
-use wusel_ui::{node::id, screen::Screen, skin::Plain};
+use wusel_ui::{
+    node::id,
+    screen::Screen,
+    skin::Plain,
+    ui::{Event, Grip, What},
+};
 
 /// Built without optimization: it is slow then, and the tests make allowances for it.
 const SLOW: bool = cfg!(debug_assertions) && option_env!("WUSEL_OPTIMISED").is_none();
@@ -128,6 +133,27 @@ fn nothing_is_cut_in_a_room() {
 #[test]
 fn nothing_is_cut_with_a_hundred_players() {
     everywhere(&["crowd"], &LANGUAGES, all_of_it);
+}
+
+/// Whoever reads the curves of a crowd sees the numbers of all of them, also where the button for all players stands
+/// below the tabs and there is little room for the curves.
+#[test]
+fn the_numbers_of_a_moment_are_whole() {
+    everywhere(&["crowd"], &["de"], |d, kind| {
+        if kind != "result" {
+            return Vec::new();
+        }
+        for (name, what) in [("table", What::Choose(1)), ("moment", What::Point { at: (0.1, 0.5), grip: Grip::Over })] {
+            let page = d.ui.page();
+            d.menu.event(&mut d.ui, &Event { seat: 0, page, id: id(name), index: 0, what });
+            d.wait(0.5);
+        }
+        let mut out = d.ui.problems();
+        let Some(chart) = d.ui.rect(id("moment")) else { return vec!["no curves".into()] };
+        let cut = d.ui.texts().iter().filter(|t| t.at.overlaps(&chart, 2.0) && !chart.holds(&t.at, 2.0));
+        out.extend(cut.map(|t| format!("sticks out of the curves: {:?}", t.text)));
+        out
+    });
 }
 
 /// The first question: all answers, what the chosen one means and the switches are seen at once.

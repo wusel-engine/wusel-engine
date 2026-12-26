@@ -153,6 +153,8 @@ pub(super) enum Local {
     Chains(u16),
     /// The panel for trying things in the match.
     TryThings,
+    /// Everybody in the match compared, over it.
+    Standing,
     /// Everything one can look up, over the match (`told.rs`).
     Help,
     /// So much of a good shall lie in stock (`targets.rs`).
@@ -294,6 +296,8 @@ pub enum UiEvent {
     GiveUp,
     /// The chains of goods, from this kind of building.
     Chains(Option<u16>),
+    /// Everybody in the match compared, over it.
+    Standing,
     /// The panel for trying things in the match.
     TryThings,
     /// Everything one can look up ([`Ui::asked`]).
@@ -1300,6 +1304,7 @@ impl Ui {
                 }
                 Some(Local::ToolSooner(sooner)) => self.move_tool(sooner),
                 Some(Local::TryThings) => return Some(UiEvent::TryThings),
+                Some(Local::Standing) => return Some(UiEvent::Standing),
                 Some(Local::Help) => return Some(UiEvent::Help),
                 None => {}
             }

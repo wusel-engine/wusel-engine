@@ -27,6 +27,8 @@ pub struct End {
     pub won: bool,
     /// The script's win/lose text name.
     pub message: Option<String>,
+    /// Seconds of the match until then.
+    pub second: u32,
 }
 
 #[derive(Default)]
@@ -391,10 +393,8 @@ impl Scene {
             let new = crate::platform::get().won(&win);
             self.net.toasts.extend(new.into_iter().map(|n| (n, Instant::now())));
         }
-        self.flow.ended = Some(End {
-            won,
-            message,
-        });
+        let second = self.session.running().seconds() as u32;
+        self.flow.ended = Some(End { won, message, second });
     }
 
     /// Show the end banner (offscreen tests).
@@ -451,6 +451,7 @@ impl Scene {
             tutorial: self.flow.info.tutorial.is_some(),
             title,
             message,
+            decided: self.flow.ended.as_ref().map(|e| e.second),
         }
     }
 
