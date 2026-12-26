@@ -233,7 +233,7 @@ fn sheet(d: &mut Desk, which: &str) {
         "tribe" => ("free", "tribe:1"),
         "rename" => ("saves", "rename"),
         "behind" => ("free", "behind:rules"),
-        _ => ("options", "reset"),
+        _ => ("saves", "delete"),
     };
     d.show(page);
     d.ui.focus(0, what, 0);

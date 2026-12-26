@@ -443,6 +443,11 @@
  "Map editor: every tool was tried out in every game and repaired where it was needed. A tool that can change nothing says so, and everything can be taken back.": "地图编辑器：每个工具都在每款游戏中试用过，并在需要的地方作了修复。无法改变任何东西的工具会给出提示，所有操作都可以撤销。",
  "Map editor: whoever saves for the original game is told one by one what its format cannot hold.": "地图编辑器：为原版游戏保存时，会逐项说明其格式无法容纳哪些内容。",
  "Map editor: when you try a map, players who have nothing on it yet stay out. Before, such a match was won as soon as it began.": "地图编辑器：试玩地图时，在地图上还一无所有的玩家不会参加。以前这样的对局一开始就赢了。",
+ "The settings are one tidy page: the preset with three choices, a few general settings, then one group for every game; everything else is behind \"Expert options\", and the search finds all of it.": "设置集中在一个整洁的页面上：三选一的预设、少量通用设置，然后每个游戏一组；其余都在“高级选项”里，搜索可以找到全部设置。",
+ "Changing the menu, its size, full screen or HD graphics no longer turns your preset into \"My own\".": "更改菜单、菜单大小、全屏或高清画面，不再会让预设变成“我的预设”。",
+ "Settlers IV: the settings during a match fit into their frame in every language, with the frame rate and the names of buildings among them.": "工人物语4：对局中的设置在每种语言下都能完整放进边框，其中也包括帧率和建筑名称。",
+ "The setting for the main menu has the three names of the first page: one interface for all games (with its styles), in the style of the game, as in the original": "主菜单的设置沿用首页的三个名称：“统一界面”（含多种风格）、“游戏自己的风格”、“和原版一样”",
+ "Whoever plays as in the original finds and opens public matches as well; only friends, accounts and the ladder are missing there": "按原版方式游玩时，也能找到并创建公开对局；那里只是没有好友、账号和天梯",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "引擎内部的小修复和改进，这次没有新内容可看。",
  "Small fixes and improvements.": "小修复和改进。",
  "0.4.357": [

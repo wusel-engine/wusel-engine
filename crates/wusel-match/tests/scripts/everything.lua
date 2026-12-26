@@ -93,7 +93,9 @@ local never = on("unit_made", function() error("this was stopped") end)
 never:stop()
 
 -- buildings
-local tower = a:build("tower", home)
+-- (in Widelands a tower takes the land at its feet, and the headquarters must not stand there)
+local spot = a.game == "wl" and place(home.x + 7, home.y) or home
+local tower = a:build("tower", spot)
 yes(tower, "a tower")
 is(tower.kind, "tower", "its kind")
 is(tower.player, a, "its player")
@@ -128,10 +130,12 @@ if commands then
   yes(came, "they went away")
   is(came.unit:is("swordsman"), true, "who went")
   wait(1)
+  -- (an arrow from the tower may have been first)
+  local was = band[1].health
   band:hurt(30)
-  yes(math.abs(band[1].health - 70) <= 1, "hurt: " .. band[1].health)
+  yes(math.abs(was - 30 - band[1].health) <= 1, "hurt: " .. was .. " " .. band[1].health)
   band:heal(10)
-  yes(math.abs(band[1].health - 80) <= 1, "healed: " .. band[1].health)
+  yes(math.abs(was - 20 - band[1].health) <= 1, "healed: " .. was .. " " .. band[1].health)
   band:heal()
   is(band[1].health, 100, "healthy")
   band[5]:hurt(100)

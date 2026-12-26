@@ -498,7 +498,7 @@ rows! {
             let inside = house.map_or(0, |h| d.m.man(h, &what, level, count));
             Ok(vec![i64::from(inside).into()])
         });
-        "give_to" ("player") Nothing "The tower belongs to somebody else with everything around it." "player(1):buildings(\"towers\")[1]:give_to(player(2))" Do(|d, lua, me, a| {
+        "give_to" ("player") Nothing "The tower belongs to somebody else, and the land it holds. What others have on that land burns, as after a fight." "player(1):buildings(\"towers\")[1]:give_to(player(2))" Do(|d, lua, me, a| {
             let heir = d.one_player(lua, a.get(0))?;
             let Some(house) = handle(&me[0]).and_then(|h| d.shared.house_of(d.m, h)) else { return Ok(vec![]) };
             lua.charge(5_000);

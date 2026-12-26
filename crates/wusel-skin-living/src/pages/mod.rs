@@ -389,11 +389,7 @@ fn behind_button(slot: &str, parts: &[&Part]) -> Node {
 
 /// What is set in lines of options there is no room for, or else what can be set.
 fn rules_words(all: &[Entry]) -> String {
-    let set = |e: &Entry| match &e.value {
-        Value::Choice { names, at } if e.changed => names.get(*at).map(|n| format!("{}: {n}", e.name)),
-        _ if e.changed => Some(e.name.to_string()),
-        _ => None,
-    };
+    let set = |e: &Entry| e.changed.then(|| e.value.chosen().map_or_else(|| e.name.to_string(), |n| format!("{}: {n}", e.name)));
     let mut names: Vec<String> = leading(all).into_iter().chain(all.iter().filter(|e| !e.leads).filter_map(set)).collect();
     if names.is_empty() {
         names = all.iter().filter(|e| !matches!(e.value, Value::Head)).map(|e| e.name.to_string()).collect();
