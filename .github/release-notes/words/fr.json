@@ -553,6 +553,7 @@
  "Map editor: areas with a name, for the script of the map.": "Éditeur de cartes : des zones avec un nom, pour le script de la carte.",
  "Map editor: all texts of a script on one page, to translate them.": "Éditeur de cartes : tous les textes d’un script sur une page, pour les traduire.",
  "Computer players can have a script: a program in Lua on a page of its own in their editor, or a file ending in .lua in the folder “minds”.": "Les joueurs de l'ordinateur peuvent avoir un script : un programme en Lua sur sa propre page dans leur éditeur, ou un fichier finissant par .lua dans le dossier « minds ».",
+ "The land glides as one piece: houses, trees and settlers of Settlers IV and Widelands no longer tremble while the view moves slowly, behind the menu and in a match.": "Le paysage glisse d'un seul tenant : les bâtiments, les arbres et les colons de Settlers IV et de Widelands ne tremblent plus quand la vue se déplace lentement, derrière le menu comme en partie.",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "Petites corrections et améliorations à l'intérieur du moteur, rien de nouveau à voir cette fois.",
  "Small fixes and improvements.": "Petites corrections et améliorations.",
  "0.4.357": [

@@ -553,6 +553,7 @@
  "Map editor: areas with a name, for the script of the map.": "地图编辑器：可为区域命名，供地图脚本使用。",
  "Map editor: all texts of a script on one page, to translate them.": "地图编辑器：脚本的全部文本集中在一页，方便翻译。",
  "Computer players can have a script: a program in Lua on a page of its own in their editor, or a file ending in .lua in the folder “minds”.": "电脑玩家可以带脚本：在其编辑器的专用页面中编写 Lua 程序，或在“minds”文件夹中放入以 .lua 结尾的文件。",
+ "The land glides as one piece: houses, trees and settlers of Settlers IV and Widelands no longer tremble while the view moves slowly, behind the menu and in a match.": "地面整体平滑移动：视野缓慢移动时，《工人物语4》和 Widelands 的房屋、树木和居民不再抖动，菜单背景和对局中都是如此。",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "引擎内部的小修复和改进，这次没有新内容可看。",
  "Small fixes and improvements.": "小修复和改进。",
  "0.4.357": [
