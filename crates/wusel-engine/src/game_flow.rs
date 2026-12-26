@@ -211,6 +211,11 @@ impl Scene {
         self.camera.center = to;
     }
 
+    /// Whether somebody at this view is one of these players (nobody named: everybody).
+    fn is_meant(&self, to: &[u8]) -> bool {
+        to.is_empty() || self.viewer().is_none_or(|p| to.contains(&p))
+    }
+
     fn script_output(&mut self, out: ScriptOutput) {
         match out {
             ScriptOutput::Text { name, x, y } => {
@@ -222,6 +227,16 @@ impl Scene {
             ScriptOutput::Literal(t) => {
                 self.ui.push_literal(t);
             }
+            ScriptOutput::Message(told) if self.is_meant(&told.to) => {
+                let place = told.place.and_then(|(x, y)| self.cell_pos(x, y));
+                self.ui.push_told(told.text, place, told.seconds);
+            }
+            ScriptOutput::Point { x, y, to, .. } if self.is_meant(&to) => {
+                if let Some(at) = self.cell_pos(x, y) {
+                    self.point_out(at);
+                }
+            }
+            ScriptOutput::Message(_) | ScriptOutput::Point { .. } => {}
             ScriptOutput::TutorialText { name, line } => {
                 // each line stays until the next ShowText for it; opening
                 // the window sends the script a "reset"

@@ -893,8 +893,10 @@ pub fn launch_game(
     let rules = if is_mission { rules } else { wusel_match::changed_rules(&rules, &l.changes) };
     // (the menu of Settlers IV has modes of its own, only the usual one leaves the goal open)
     let is_free = !is_mission && !setup.tutorial && matches!(l.mode, None | Some(1));
+    let tweaks = options::tweaks();
+    setup.united = tweaks.united_scripts;
     let mut game = wusel_game::game::Game::from_map_with(&map, rules, setup)?;
-    game.tweaks = options::tweaks();
+    game.tweaks = tweaks;
     if is_mission {
         // (nobody has agreed on anything there)
         game.tweaks.agreed = Default::default();

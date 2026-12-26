@@ -499,5 +499,6 @@
  "Modes for The Settlers III and IV: small scripts that change how a match is played or won, chosen before the match, several at once. Five are there: King of the hill, Capital, Only bows, Waves (all people together against raiders) and Helping hand.": "工人物语3和4的模式：改变对局玩法或胜利条件的小脚本，开局前选择，可同时选多个。自带五个：山丘之王、都城、只用弓箭、敌潮（所有玩家共同对抗强盗）和援助之手。",
  "Scripts of your own in Lua for maps and modes of The Settlers III and IV: goals, clocks, messages, questions, new troops and what makes somebody win. A file with the map's name and \".lua\" beside the map starts with it; modes belong into the folder \"modes\". Everything is saved with the match and works with several players.": "可以用 Lua 为工人物语3和4的地图和模式编写自己的脚本：目标、时钟、消息、提问、新部队以及胜利条件。与地图同名、扩展名为“.lua”的文件放在地图旁边就会随地图启动；模式放入“modes”文件夹。一切都随对局保存，多人对局也可使用。",
  "Modes and scripts for The Settlers I, II and Widelands, too. King of the hill, Capital and Helping hand are there for them.": "工人物语1、2和 Widelands 现在也有模式和脚本，可用山丘之王、都城和援助之手。",
- "Scripts: rules without functions (\"when … then …\", `rule`), signs on the map, and workshops, trees, land and health for scripts to ask about.": "脚本：无需函数的规则（“当……就……”，`rule`）、地图上的标记，脚本还能查询作坊、树木、土地和生命值。"
+ "Scripts: rules without functions (\"when … then …\", `rule`), signs on the map, and workshops, trees, land and health for scripts to ask about.": "脚本：无需函数的规则（“当……就……”，`rule`）、地图上的标记，脚本还能查询作坊、树木、土地和生命值。",
+  "The Settlers IV: maps with scripts for Settlers United can be played: the words its plugin adds (`SU.…`) work here, too.": "《工人物语4》：现在可以游玩带有 Settlers United 脚本的地图：其插件添加的指令（`SU.…`）在这里同样有效。"
 }

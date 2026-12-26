@@ -9,6 +9,8 @@
 //! API entries are referenced by index from saved states (`Value::Host`):
 //! append new entries at the end only.
 
+pub(crate) mod su;
+
 use crate::entity::{Activity, Id, Kind, PileRole};
 use crate::game::Game;
 use crate::grid::{Pos, Spiral};
@@ -82,6 +84,9 @@ fn nop(_: &mut Game, _: &mut Lua, _: &A) -> Vec<Value> {
 }
 
 pub fn call(g: &mut Game, l: &mut Lua, id: u32, args: &[Value]) -> Result<Vec<Value>, String> {
+    if id >= su::FIRST {
+        return su::call(g, l, id, args);
+    }
     match API.get(id as usize) {
         Some(&(_, _, f)) => Ok(f(g, l, &A(args))),
         None => Err(format!("unknown engine function {id}")),

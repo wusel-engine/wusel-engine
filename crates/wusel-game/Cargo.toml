@@ -16,6 +16,7 @@ path = "tests/save_format.rs"
 [dependencies]
 anyhow.workspace = true
 bincode = "1"
+libm = "0.2.16"
 log.workspace = true
 wusel-formats = { path = "../wusel-formats" }
 wusel-haul = { path = "../wusel-haul" }

@@ -389,6 +389,7 @@ pub fn s4(values: &[(String, i32)]) -> Tweaks {
         beaten_command: false,
         // (a script's `match.usual_end`)
         script_decides: false,
+        united_scripts: v("united_scripts") != 0,
         agreed: Agreed {
             peace: peace_of(values),
             axis: v("peace_axis") != 0,
@@ -441,6 +442,7 @@ pub fn of_s4(t: &Tweaks) -> Values {
         ("sign_room", t.sign_room.into()),
         ("small_repairs", t.small_repairs.into()),
         ("sites_first", t.sites_first.into()),
+        ("united_scripts", t.united_scripts.into()),
         ("peaceful", (t.agreed.peace == u16::MAX).into()),
         ("peace_time", choice_of(&PEACE, t.agreed.peace)),
         ("peace_axis", t.agreed.axis.into()),

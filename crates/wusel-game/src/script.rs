@@ -96,6 +96,9 @@ pub struct GameSetup {
     /// The players' names on the map (mostly empty).
     #[serde(default)]
     pub names: Vec<String>,
+    /// `Tweaks::united_scripts`: the script is read before the match gets its options.
+    #[serde(default)]
+    pub united: bool,
 }
 
 /// Read `Script/<rel>` from the game directory, case-insensitively per
@@ -198,6 +201,7 @@ impl GameSetup {
             script_name: "map script".into(),
             script,
             names: map.players().map(|p| p.into_iter().map(|p| p.name).collect()).unwrap_or_default(),
+            united: false,
         }
     }
 
@@ -276,6 +280,28 @@ pub enum ScriptOutput {
     ResetFog,
     Exit,
     Error(String),
+    /// A line of a script's own with a picture beside it.
+    Message(Told),
+    /// A place that is shown on the land and on the small map for some seconds; `to`: players,
+    /// nobody named = everybody.
+    Point {
+        x: i32,
+        y: i32,
+        seconds: i32,
+        to: Vec<u8>,
+    },
+}
+
+/// See [`ScriptOutput::Message`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Told {
+    pub text: String,
+    /// The original's number of the picture.
+    pub icon: i32,
+    pub seconds: i32,
+    pub place: Option<(i32, i32)>,
+    /// Players; nobody named = everybody.
+    pub to: Vec<u8>,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -447,6 +473,11 @@ impl Game {
     /// New game, step 4 of (after the map's objects): execute the
     /// script text, then clear all event requests.
     pub(crate) fn script_load_map(&mut self) {
+        if self.script.setup.united && self.script.setup.script.as_deref().is_some_and(crate::script_api::su::is_wanted) {
+            if let Some(l) = self.script.lua.as_mut() {
+                crate::script_api::su::install(l);
+            }
+        }
         self.script_exec_text();
         for l in &mut self.script.events {
             l.clear();
