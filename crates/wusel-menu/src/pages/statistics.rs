@@ -197,9 +197,8 @@ impl Curves {
         };
         let beside: Vec<Node> = all.chunks(READ).map(|some| column(some.iter().map(line).collect()).gap(2.0)).collect();
         let says = column(vec![label(time), row(beside).gap(22.0).align(Align::Start, Align::Start)]).gap(6.0).plate(Plate::Bubble);
-        // (never over the place somebody points at)
-        let right = self.chart.at.is_some_and(|x| x < 0.5);
-        stack(vec![chart, says.anchor(if right { 0.86 } else { 0.1 }, 0.12)]).fill()
+        // (beside the place somebody looks at, a little below the word of a mark)
+        stack(vec![chart, says.anchor(0.0, 0.12)]).fill()
     }
 }
 

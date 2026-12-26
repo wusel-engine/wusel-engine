@@ -881,6 +881,31 @@ fn a_mouse_reads_a_chart() {
     }
 }
 
+/// What everybody had then stands beside that moment: over it nobody sees which one it is, and at the other end nobody
+/// looks for it.
+#[test]
+fn numbers_stand_beside_the_moment() {
+    use wusel_ui::{node::{Chart, Kind, Node, stack}, page::{Body, Page}, theme::Plate};
+    for screen in [HD, Screen { w: 1280.0, h: 720.0, ..HD }] {
+        for x in [0.0, 0.2, 0.49, 0.51, 0.8, 1.0] {
+            let mut d = Desk::new("night", "en", screen);
+            let main = move |_: &wusel_ui::screen::Room| {
+                let chart = std::rc::Rc::new(Chart { at: Some(x), up: vec![(0.0, "0".into())], ..Chart::default() });
+                let says = column(vec![label("12:00"), label("Anna 1200")]).plate(Plate::Bubble).anchor(0.0, 0.12).id("says");
+                stack(vec![Node::new(Kind::Chart(chart)).id("land").fill(), says]).fill()
+            };
+            d.ui.open(Page::new("with a chart", "plot", "A chart").with("main", Body::Own(std::rc::Rc::new(main))));
+            d.wait(1.0);
+            let (chart, says) = (d.ui.rect(id("land")).unwrap(), d.ui.rect(id("says")).unwrap());
+            // (the field begins a little to the right, after the numbers of the lines)
+            let moment = chart.x + chart.w * x;
+            let off = if x < 0.5 { says.x - moment } else { moment - says.right() };
+            assert!((-chart.w * 0.03..chart.w * 0.08).contains(&off), "{x}: {says:?} in {chart:?}");
+            assert!(chart.holds(&says, 1.0), "{x}: {says:?} in {chart:?}");
+        }
+    }
+}
+
 /// Left and right read it number by number; up, down and "back" need no way out of it first.
 #[test]
 fn a_controller_reads_a_chart() {

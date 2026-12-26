@@ -7,6 +7,7 @@
 use crate::{
     geom::{Rect, Sides},
     node::{Align, Id, Kind, Len, Node, Rows},
+    parts,
     scene::{Board, part_boards},
     screen::Measures,
     text::{Fonts, Laid, Quickly, Style},
@@ -932,6 +933,12 @@ impl Lay<'_> {
             }
             Kind::Column => self.place_column(i, inner),
             Kind::Stack => {
+                // (a bubble over a chart stands beside the moment somebody looks at)
+                let looked = kids.first().and_then(|k| match &self.t.items[*k].node.kind {
+                    Kind::Chart(c) => c.at.map(|x| (c.clone(), x)),
+                    _ => None,
+                });
+                let looked = looked.map(|(c, x)| (parts::chart(&c, inner, self.m, self.fonts).area, x));
                 for &k in kids.iter() {
                     let w = self.across(i, k, inner.w);
                     // `fill` means both ways; `Fit` is as large as needed
@@ -942,7 +949,13 @@ impl Lay<'_> {
                         _ => self.height(k, w).min(inner.h),
                     };
                     let (ax, ay) = self.t.items[k].node.anchor;
-                    self.place(k, inner.anchor(w, h, ax, ay));
+                    let mut at = inner.anchor(w, h, ax, ay);
+                    if let (Some((field, x)), Some(Plate::Bubble)) = (&looked, self.t.items[k].node.plate) {
+                        let (x, gap) = (field.x + x * field.w, self.m.px(18.0));
+                        let left = if x > field.center().0 { x - gap - w } else { x + gap };
+                        at.x = left.min(inner.right() - w).max(inner.x).floor();
+                    }
+                    self.place(k, at);
                 }
             }
             Kind::Grid { .. } => {
