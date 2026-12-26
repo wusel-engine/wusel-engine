@@ -357,7 +357,7 @@ fn ask_s3(s: &State, player: u8, people: People, number: u16, at: (i32, i32)) ->
         !r.g.inside(p) || b.ground.contains(&r.g.landscape(p))
     };
     if b.mine {
-        // (what lies beside a house does not matter, only beside a mine)
+        // (beside a house there may be a river or a beach, beside a mine only what it stands on, too)
         return if b.border.iter().all(around) { Ok(()) } else { Err(Obstacle::Mountain) };
     }
     // as much digging as the rules allow

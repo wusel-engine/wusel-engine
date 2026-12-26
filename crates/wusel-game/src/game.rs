@@ -1013,24 +1013,7 @@ impl Game {
                 self.found_settlement(owner, id)
             }
             Command::MorphFoundationCart { id } => self.morph_foundation_cart(id),
-            Command::SetWorking { id, on } => {
-                let before = self.entities.building_mut(id).map(|b| std::mem::replace(&mut b.working, on));
-                if before == Some(!on) {
-                    // nobody brings something to a house that stops; what lies there is there for
-                    // the others until it goes on
-                    let input = |p: &Id| self.entities.pile(*p).is_some_and(|p| matches!(p.role, PileRole::Deliver | PileRole::Trade));
-                    let own = self.entities.building(id).map_or(&[][..], |b| &b.piles[..]);
-                    let own: Vec<Id> = own.iter().copied().filter(input).collect();
-                    self.carriers_let_go(&own, false);
-                }
-                if !on {
-                    // a stopped building's requests are removed
-                    for r in &mut self.requests {
-                        r.retain(|&b| b != id);
-                    }
-                    self.stop_site(id);
-                }
-            }
+            Command::SetWorking { id, on } => self.set_working(id, on),
             Command::WantSpecialists {
                 player,
                 stype,

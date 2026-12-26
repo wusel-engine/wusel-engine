@@ -5,13 +5,17 @@
 //! ([`crate::home::playback`]) says about it and does with it, in all games.
 
 use crate::home::playback::Timeline;
+use crate::lab::{About, Lab, Sheet, Wish};
 use crate::moments::Moments;
 use crate::replay::{Control, Step, clock};
 use crate::session::Session;
 use wusel_input::action::{Action, Context};
-use wusel_match::{GameId, Match};
+use wusel_match::cheats::Trick;
 use wusel_match::live::Live;
+use wusel_match::{GameId, Match, Order};
 use wusel_net::show::{Past, Present, Way};
+use wusel_ui::node::Id;
+use wusel_ui::ui::What;
 
 /// Megabytes for what was: of a machine that does not tell how many it has, and at most.
 const LEAST: usize = 64;
@@ -28,6 +32,14 @@ pub struct Turn {
     pub ahead: u32,
     /// Where the player has fought and lost: somebody may want to go there.
     moments: Moments,
+    /// Whoever tries things in the match has a panel for it.
+    pub lab: Lab,
+    /// The match is to stand still now.
+    stop: bool,
+    /// Somebody has asked for the panel in this match, whatever the options say.
+    wanted: bool,
+    /// The speed that was chosen there and that the match does not have yet.
+    speed: Option<f32>,
 }
 
 impl Turn {
@@ -36,7 +48,14 @@ impl Turn {
         let room = (wusel_map::memory::here() as usize / 16).clamp(LEAST, MOST);
         let mut past = Past::new(game, room << 20);
         past.is_watched = crate::session::is_watched();
-        Turn { past, open: false, ways: false, ahead: 0, moments: Moments::default() }
+        let (moments, lab) = (Moments::default(), Lab::default());
+        Turn { past, open: false, ways: false, ahead: 0, moments, lab, stop: false, wanted: false, speed: None }
+    }
+
+    /// After a tick that was played. True: somebody has waited for this, the match stands still now.
+    pub fn look(&mut self, game: &Match) -> bool {
+        self.stop |= self.lab.look(game, &mut self.ahead);
+        self.stop
     }
 }
 
@@ -81,6 +100,44 @@ impl Hand<'_> {
         self.turn.ahead += beyond;
     }
 
+    fn about(&self) -> About<'_> {
+        About { game: self.live.game, past: &self.turn.past, me: self.me }
+    }
+
+    /// The panel and what it is about, at the same time.
+    fn lab<T>(&mut self, f: impl FnOnce(&mut Lab, &About) -> T) -> T {
+        let mut lab = std::mem::take(&mut self.turn.lab);
+        let answer = f(&mut lab, &self.about());
+        self.turn.lab = lab;
+        answer
+    }
+
+    /// What somebody wants with the panel.
+    fn grant(&mut self, wish: Wish) {
+        if wish.part {
+            let (past, live) = self.both();
+            past.part(live);
+        }
+        if let Some(n) = wish.way {
+            self.press(Control::Way(n));
+        }
+        if let Some(to) = wish.together {
+            let behind = self.turn.past.lines().into_iter().filter(|w| !w.now && w.end < to).min_by_key(|w| w.end);
+            if let Some(w) = behind {
+                self.turn.past.grow(w.number, to);
+            }
+        }
+        self.live.pending.extend(wish.orders);
+        if let Some(ticks) = wish.ahead {
+            // (a match that goes on by itself needs no push for an order)
+            self.turn.ahead = if ticks == 1 && !*self.paused { self.turn.ahead } else { ticks };
+        }
+        self.turn.speed = wish.speed.or(self.turn.speed);
+        if let Some(on) = wish.paused {
+            *self.paused = on;
+        }
+    }
+
     fn way(&self, number: usize) -> Option<Way> {
         self.turn.past.lines().into_iter().find(|w| w.number == number)
     }
@@ -92,11 +149,33 @@ impl Session {
     pub fn keep_past(&mut self) {
         let Session::Local { game, past, .. } = self else { return };
         let taught = game.s4().is_some_and(|g| g.script.setup.tutorial);
-        if crate::options::on("turn_back") && !taught {
+        let wanted = past.as_ref().is_some_and(|t| t.wanted);
+        if (crate::options::on("turn_back") || wanted) && !taught {
             past.get_or_insert_with(|| Box::new(Turn::new(game))).moments.tend(game);
         } else if past.as_ref().is_some_and(|t| !t.past.is_back()) {
             *past = None;
         }
+    }
+
+    /// The panel for whoever tries things, in a match that is played alone. `from_now`: it counts
+    /// for nothing from now on, whatever is done.
+    pub fn try_things(&mut self, from_now: bool) {
+        let Session::Local { game, past, pending, .. } = self else { return };
+        let turn = past.get_or_insert_with(|| Box::new(Turn::new(game)));
+        (turn.wanted, turn.open, turn.lab.open, turn.ways) = (true, true, true, false);
+        if from_now {
+            pending.push((0, Order::Cheat(Trick::Turned)));
+        }
+    }
+
+    /// Somebody could try things in this match: they play it alone, and nobody teaches them.
+    pub fn can_try_things(&self) -> bool {
+        matches!(self, Session::Local { game, .. } if !game.s4().is_some_and(|g| g.script.setup.tutorial))
+    }
+
+    /// The game's own menu has a way to that panel.
+    pub fn offers_things(&self) -> bool {
+        crate::options::on("turn_back") && self.can_try_things()
     }
 
     /// The bar for what is on the screen: of a replay, or of a match that can be turned back.
@@ -105,6 +184,7 @@ impl Session {
         match self {
             Session::Replay(v) => Some(Box::new(crate::home::playback::Watched(v))),
             Session::Local { game, pending, begun, me, past: Some(turn), .. } => {
+                *paused |= std::mem::take(&mut turn.stop);
                 Some(Box::new(Hand { turn, live: Present { game, pending, begun }, me: *me, paused }))
             }
             _ => None,
@@ -130,6 +210,25 @@ impl Session {
     /// The match is to go on by itself, even while it is paused: to get to another time.
     pub fn is_on_its_way(&self) -> bool {
         self.turn().is_some_and(|t| t.ahead > 0 || t.past.is_back())
+    }
+
+    /// Before every frame: `now` is how many times as fast as usual the match goes, unless somebody
+    /// has chosen another speed in the panel.
+    pub fn share_speed(&mut self, now: &mut f32) {
+        if let Session::Local { past: Some(turn), .. } = self {
+            *now = turn.speed.take().unwrap_or(*now);
+            turn.lab.speed = *now;
+        }
+    }
+
+    /// Somebody has opened the panel: they may choose the speed, whatever the options say.
+    pub fn is_tried(&self) -> bool {
+        self.turn().is_some_and(|t| t.wanted || t.lab.open)
+    }
+
+    /// Somebody has something in hand that a click on the land puts there.
+    pub fn is_armed(&self) -> bool {
+        self.turn().is_some_and(|t| t.open && t.lab.is_armed())
     }
 
     /// The bar of the time is open.
@@ -188,7 +287,7 @@ impl Timeline for Hand<'_> {
 
     /// (Whoever looks back has to see that they do.)
     fn stays(&self) -> bool {
-        *self.paused || self.turn.past.is_back()
+        *self.paused || self.turn.past.is_back() || self.turn.lab.open
     }
 
     fn stands(&self) -> bool {
@@ -243,7 +342,7 @@ impl Timeline for Hand<'_> {
             .chain([Pause])
             .chain([(Tick, true), (Second, true), (Ten, true), (Minute, true)].map(|(s, forth)| By(s, forth)))
             .chain(ways)
-            .chain([last])
+            .chain([Lab, last])
             .collect()
     }
 
@@ -259,7 +358,7 @@ impl Timeline for Hand<'_> {
     }
 
     fn is_chosen(&self, control: Control) -> bool {
-        matches!(control, Control::Way(n) if self.way(n).is_some_and(|w| w.now))
+        control == Control::Lab && self.turn.lab.open || matches!(control, Control::Way(n) if self.way(n).is_some_and(|w| w.now))
     }
 
     fn label(&self, control: Control) -> String {
@@ -270,6 +369,7 @@ impl Timeline for Hand<'_> {
             Control::Ways if self.turn.ways => tr!("show-people-done"),
             Control::Ways => tr!("past-ways", n = self.turn.past.lines().len() as u32),
             Control::Close => tr!("past-close"),
+            Control::Lab => tr!("lab-title"),
             Control::Way(n) => {
                 let Some(way) = self.way(n) else { return String::new() };
                 let (parted, end) = (clock(self.seconds(way.parted)), clock(self.seconds(way.end)));
@@ -282,12 +382,15 @@ impl Timeline for Hand<'_> {
     fn note(&self, control: Control) -> String {
         match control {
             Control::Ways => self.turn.past.lines().len().to_string(),
-            _ if self.is_chosen(control) => tr!("past-way-now"),
+            Control::Way(_) if self.is_chosen(control) => tr!("past-way-now"),
             _ => String::new(),
         }
     }
 
     fn news(&self) -> String {
+        if !self.turn.lab.news().is_empty() {
+            return self.turn.lab.news().to_owned();
+        }
         if self.turn.past.is_back() && self.turn.open { tr!("past-from-here") } else { String::new() }
     }
 
@@ -296,6 +399,7 @@ impl Timeline for Hand<'_> {
             Control::Pause => {
                 *self.paused ^= true;
                 self.turn.ahead = 0;
+                self.turn.lab.rest();
             }
             Control::By(step, forth) => self.by(step, forth),
             Control::Present => {
@@ -310,13 +414,17 @@ impl Timeline for Hand<'_> {
                     (*self.paused, self.turn.ahead) = (true, 0);
                 }
             }
-            Control::Close => (self.turn.open, self.turn.ways) = (false, false),
+            Control::Lab => {
+                self.turn.lab.open ^= true;
+                (self.turn.open, self.turn.ways) = (true, false);
+            }
+            Control::Close => (self.turn.open, self.turn.ways, self.turn.lab.open) = (false, false, false),
             _ => {}
         }
     }
 
     fn of_action(&self, _seat: usize, action: Action) -> Option<Control> {
-        Control::of_step(action)
+        if action == Action::TryThings { Some(Control::Lab) } else { Control::of_step(action) }
     }
 
     fn go_to(&mut self, second: u64) {
@@ -331,16 +439,44 @@ impl Timeline for Hand<'_> {
         self.turn.open = true;
     }
 
+    /// (What somebody has in hand first, then the list, then the panel.)
     fn step_back(&mut self) -> bool {
-        std::mem::take(&mut self.turn.ways)
+        self.turn.lab.put_away() || std::mem::take(&mut self.turn.ways) || std::mem::take(&mut self.turn.lab.open)
     }
 
     fn leave(&mut self) {
-        self.turn.open = self.turn.past.is_back();
+        self.turn.open = self.turn.past.is_back() || self.turn.lab.open;
     }
 
     fn holds(&self) -> bool {
-        self.turn.ways
+        self.turn.ways || self.turn.lab.is_armed()
+    }
+
+    fn sheet(&self) -> Option<Sheet> {
+        self.turn.lab.sheet(&self.about()).filter(|_| self.turn.open)
+    }
+
+    fn on_sheet(&mut self, id: Id, what: &What) {
+        let wish = self.lab(|lab, about| lab.press(about, id, what));
+        self.grant(wish);
+    }
+
+    fn tend(&mut self) {
+        self.turn.past.tend();
+        self.lab(|lab, about| lab.tend(about));
+    }
+
+    fn is_armed(&self) -> bool {
+        self.turn.open && self.turn.lab.is_armed()
+    }
+
+    fn put(&mut self, at: [u16; 2]) {
+        let wish = self.lab(|lab, about| lab.put(about, at));
+        self.grant(wish);
+    }
+
+    fn put_away(&mut self) {
+        self.turn.lab.put_away();
     }
 }
 
@@ -351,7 +487,6 @@ mod tests {
     use std::sync::Arc;
     use std::time::{Duration, Instant};
     use wusel_game::game::{Command, Game};
-    use wusel_match::Order;
 
     /// The smallest match there is, or nothing without the game.
     fn small() -> Option<Match> {

@@ -80,12 +80,13 @@ pub(crate) fn open(
     let who = (1..=m.players()).map(|p| who(m, p, names)).collect();
     let people = |s: &Seat| s3::Seat { player: s.player.map(|p| p - 1), name: s.name.clone() };
     let files = s3::Files { s3: folder, s4: files::folder(GameId::S4) };
-    let seats = seats.iter().map(people).collect();
-    let mut table = s3::Table::new(gpu, format, &files, state, who, seats, options(state.options.treaties))?;
+    let at_screen = seats.iter().map(people).collect();
+    let mut table = s3::Table::new(gpu, format, &files, state, who, at_screen, options(state.options.treaties))?;
     if let Some(mixed) = m.mixed() {
         table.set_among(state, among::land_for_s3(mixed, None));
     }
     table.input.set_phone(crate::touch::is_phone());
+    table.set_finer(super::finer(m, seats.len()));
     count(&mut table);
     Ok(table)
 }
@@ -223,6 +224,7 @@ impl Screen {
             }
             s3::Out::Settings => Out::Settings,
             s3::Out::Chains { seat, player, house, area, beside } => Out::Chains { seat, player: player + 1, house, area, beside },
+            s3::Out::TryThings => Out::TryThings,
             s3::Out::Covered { seat, done } => Out::Covered(seat, done),
             s3::Out::Help(asked) => Out::Help(asked),
             s3::Out::SwitchLook => Out::SwitchLook,
@@ -283,6 +285,10 @@ impl Table for Screen {
 
     fn covered(&self, seat: usize) -> u32 {
         self.table.covered(seat)
+    }
+
+    fn pointer(&self, seat: usize) -> Option<(f32, f32)> {
+        self.table.pointer(seat)
     }
 
     fn touched(&self, seat: usize) -> bool {
@@ -453,11 +459,16 @@ impl Table for Screen {
         self.levels_in = 0.0;
         if let Some(state) = m.s3() {
             refresh(&mut self.table, state);
+            self.table.set_finer(super::finer(m, self.people.len()));
         }
     }
 
     fn finish(&mut self, _gpu: &Gpu, _: &Match) {
         self.table.finish_looks();
+    }
+
+    fn is_loading(&self) -> bool {
+        self.table.is_loading()
     }
 
     fn views(&self) -> Vec<WorldView> {
@@ -482,9 +493,9 @@ impl Table for Screen {
         (client.numbers, client.live_map) = (pulse.lines(), on("live_map"));
     }
 
-    fn mode(&mut self, Mode { paused, speed, reached, ahead, network, chat, watches }: Mode) {
+    fn mode(&mut self, Mode { paused, speed, reached, ahead, network, chat, watches, tries }: Mode) {
         let told = (speed != 1.0 && ahead.is_none() && !watches).then_some((speed, reached));
-        self.table.mode(s3::Mode { paused, speed, network, chat, told });
+        self.table.mode(s3::Mode { paused, speed, network, chat, told, tries });
         (self.paused, self.watches) = (paused, watches);
         self.tell_world();
     }

@@ -14,19 +14,23 @@
 //! scenarios) are something else: they belong to the rules of that game.
 
 pub mod api;
+pub mod blocks;
 pub mod check;
 mod desk;
 pub mod events;
 pub mod head;
 pub mod hints;
+mod in_s2;
+mod in_wl;
 pub mod lines;
+pub mod names_wl;
 mod objects;
 pub mod reference;
 pub mod state;
 pub mod texts;
 pub mod words;
 
-use crate::{GameId, Match, Order, Part, add_news, later};
+use crate::{GameId, Match, Order, Part, WlNote, add_news, later};
 use desk::PRELUDE;
 use objects::class;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -34,6 +38,7 @@ use state::{Area, Kind, Metas, Note, One, Own, Purpose, Scripts, Setting, Shared
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use wusel_lua::{Lua, Object, Table, Value};
+use wusel_s2::notes::Note as Note2;
 use wusel_s3::notify::Notice;
 
 /// A script as it lies in a map or a file.
@@ -64,16 +69,18 @@ pub struct Start {
 /// Bytes of a script with all its languages.
 pub const LONGEST: usize = 1 << 20;
 
-/// The games in which scripts run.
-pub fn knows(game: GameId) -> bool {
-    matches!(game, GameId::S4 | GameId::S3)
+/// The first of the games of a match in which scripts do not run: they know every game, but on
+/// one map The Settlers II goes only with the first game.
+pub fn not_among(games: &[GameId]) -> Option<GameId> {
+    let is_old = |g: &GameId| matches!(g, GameId::S1 | GameId::S2);
+    games.iter().find(|g| is_old(g)).filter(|_| !games.iter().all(is_old)).copied()
 }
 
 /// The script that belongs to a map: `<map>.lua` in the same folder. (Beside maps of the other
 /// games those of other programs lie there.)
 pub fn beside(game: GameId, map: &std::path::Path) -> Option<std::path::PathBuf> {
     let file = map.with_extension("lua");
-    (knows(game) && file.is_file()).then_some(file)
+    (matches!(game, GameId::S3 | GameId::S4) && file.is_file()).then_some(file)
 }
 
 /// A script as text, unless it is too long.
@@ -107,8 +114,9 @@ impl Match {
         if start.scripts.len() > MOST {
             return Err(format!("a match cannot have more than {MOST} scripts"));
         }
-        if let Some(g) = self.games().into_iter().find(|g| !knows(*g)) {
-            return Err(format!("scripts do not know {} yet", g.title()));
+        let games = self.games();
+        if let Some(g) = not_among(&games) {
+            return Err(format!("scripts do not know {} beside other games yet", g.title()));
         }
         let mut teams: Vec<Vec<u8>> = Vec::new();
         for p in (1..=self.players()).filter(|&p| self.plays(p)) {
@@ -168,17 +176,27 @@ impl Match {
         add_news(&mut self.script_news, tick, notes);
     }
 
-    /// What scripts have made the rules of Settlers III say. The screens hear it, too.
-    fn script_notices(&mut self) -> Vec<Notice> {
-        let notices = match &mut self.part {
+    /// What scripts have made the rules say (Settlers IV keeps it itself). The screens hear it, too.
+    fn script_notices(&mut self) -> Said {
+        let s2 = if let Part::S2(g) = &mut self.part { g.take_notes() } else { Vec::new() };
+        let wl = if let Part::Wl(g) = &mut self.part { g.take_notes() } else { Vec::new() };
+        let s3 = match &mut self.part {
             Part::S3(g) => g.take_notices(),
             Part::Mixed(m) => m.s3.as_mut().map(|(g, _)| g.take_notices()).unwrap_or_default(),
             _ => Vec::new(),
         };
         let tick = self.tick();
-        add_news(&mut self.s3_news, tick, notices.clone());
-        notices
+        add_news(&mut self.s3_news, tick, s3.clone());
+        add_news(&mut self.s2_news, tick, s2.clone());
+        add_news(&mut self.wl_news, tick, wl.clone());
+        Said { s3, s2, wl }
     }
+}
+
+struct Said {
+    s3: Vec<Notice>,
+    s2: Vec<Note2>,
+    wl: Vec<WlNote>,
 }
 
 impl One {

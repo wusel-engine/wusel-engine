@@ -66,6 +66,9 @@ impl State {
             contest: None,
             numbers: Numbers::new(pace, Changes::default()),
             first_numbers: Numbers::first(first_pace, Changes::default()),
+            lookouts: Vec::new(),
+            script_decides: false,
+            parts: Default::default(),
             notes: Vec::new(),
             finder: Default::default(),
         };

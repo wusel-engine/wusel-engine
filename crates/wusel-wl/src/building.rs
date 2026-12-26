@@ -116,6 +116,8 @@ pub struct Building {
     pub part: Use,
     /// A script does not want it to be taken down.
     pub blocked: bool,
+    /// What it was at first ([`State::first_name`]).
+    pub(crate) first: Option<Id>,
 }
 
 impl Building {
@@ -276,6 +278,7 @@ impl State {
             defeated_by: None,
             spare_by: Vec::new(),
             blocked: false,
+            first: None,
             queues: Vec::new(),
             priorities: Vec::new(),
             part,

@@ -964,6 +964,8 @@ pub enum Control {
     Ways,
     /// This one of them.
     Way(usize),
+    /// The panel for whoever tries things in a match of their own ([`crate::lab`]).
+    Lab,
     /// Away with the bar of a match that is played.
     Close,
 }
@@ -1579,7 +1581,7 @@ impl Viewer {
                     self.ask(Ask::Go(end));
                 }
             }
-            Control::Ways | Control::Way(_) | Control::Close => {}
+            Control::Ways | Control::Way(_) | Control::Close | Control::Lab => {}
         }
     }
 

@@ -1051,7 +1051,7 @@ fn a_few_options_and_all_of_them() {
     assert_eq!(entries(&d), few);
     assert_eq!(chosen_tab(&d), ("General".into(), 4));
     // the others come below that line, and go again
-    let more = ["head:Program", "opt:crashes", "install", "keep-beside", "first-day", "head:Picture", "opt:shadows", "head:Sound", "opt:voices"];
+    let more = ["head:Program", "opt:crashes", "install", "keep-beside", "edition", "first-day", "head:Picture", "opt:shadows", "head:Sound", "opt:voices"];
     let page = d.menu.shown();
     let Some(Body::Options(all)) = page.part("main") else { panic!("no options") };
     assert_eq!(all.last().map(|e| &*e.name), Some("Expert options (7)"));
@@ -2134,6 +2134,20 @@ fn an_original_menu_as_it_was() {
     assert!(old[..2] == ["Roman campaign", "World campaign"] && !old.contains(&"Campaigns".into()), "{old:?}");
 }
 
+/// No two entries of the front page of a game have the same sign.
+#[test]
+fn every_entry_of_a_games_front_page_has_its_own_sign() {
+    for game in GameId::ALL {
+        let page = desk(sample::original(game)).menu.shown();
+        let all = page.parts.iter().filter_map(|p| if let Body::Items(i) = &p.body { Some(i.items.iter()) } else { None });
+        let mut signs: Vec<_> = all.flatten().filter_map(|i| Some((format!("{:?}", i.sign?), i.name.to_string()))).collect();
+        assert!(signs.len() > 6, "{game:?}: {signs:?}");
+        signs.sort();
+        let twice = signs.windows(2).find(|w| w[0].0 == w[1].0);
+        assert!(twice.is_none(), "{game:?}: {twice:?}");
+    }
+}
+
 /// The menu of one game can have the others as guests, and send them home again.
 #[test]
 fn guests_from_the_other_games() {
@@ -2527,6 +2541,26 @@ fn saving_a_match() {
     typed(&mut d, "search", "saving", "");
     let shown = d.menu.shown();
     assert!(shown.item("overwrite".into()).is_some() && shown.item("load".into()).is_none());
+}
+
+/// Neither a long name nor a short list moves what stands at the right end of the lines, nor the titles over it.
+#[test]
+fn columns_of_savegames() {
+    for many in [true, false] {
+        let mut d = desk(sample::full());
+        let w = &mut d.menu.world;
+        if !many {
+            w.saves.truncate(5);
+        }
+        w.saves.iter_mut().step_by(2).for_each(|s| (s.auto, s.unsaved, s.name) = (false, false, "Before the whole settlement at the big river in the north was built anew ".repeat(3)));
+        let when: Vec<String> = w.saves.iter().map(|s| s.when.clone()).collect();
+        d.menu.open_saving(&mut d.ui, false);
+        d.wait(0.3);
+        let ends = |is: &dyn Fn(&str) -> bool| d.ui.texts().iter().filter(|t| is(&t.text)).map(|t| (t.at.right(), t.fits)).collect::<Vec<_>>();
+        let (title, lines) = (ends(&|t| t == "Saved"), ends(&|t| when.iter().any(|w| w == t)));
+        assert_eq!(title.len(), 1);
+        assert!(lines.len() > 2 && lines.iter().all(|(x, fits)| *fits && (x - title[0].0).abs() < 1.5), "{title:?} {lines:?}");
+    }
 }
 
 #[test]
@@ -3110,7 +3144,9 @@ fn a_mission_out_of_its_turn() {
     assert_eq!(locked(&d), ["9", "11", "12"]);
     assert_eq!(d.asked(|o| *o == Out::OpenAnyway { campaign: "s4:dark".into(), missions: vec!["10".into()] }), 1);
     // it is chosen now, but does not begin by itself, and is not won
-    assert_eq!(played(&d, "10"), 0);
+    assert_eq!((played(&d, "10"), d.menu.page()), (0, "campaign"));
+    d.click("briefing");
+    assert_eq!((played(&d, "10"), d.menu.page()), (0, "briefing"));
     d.click("play");
     assert_eq!(played(&d, "10"), 1);
     assert!(d.menu.world.progress.win("s4:dark", "10").is_none());
@@ -3135,8 +3171,50 @@ fn a_mission_out_of_its_turn() {
     d.wait(0.3);
     assert!(locked(&d).is_empty());
     d.say("mission:12", What::Press);
-    d.say("mission:12", What::Press);
+    d.wait(0.3);
+    d.click("play");
     assert_eq!((played(&d, "12"), d.asked(|o| matches!(o, Out::OpenAnyway { .. }))), (1, 0));
+}
+
+/// Before a mission: what to do, read aloud until somebody stops it or goes on.
+#[test]
+fn a_briefing() {
+    let mut d = desk(sample::full());
+    let speaks = |d: &Desk| d.asked(|o| matches!(o, Out::Speak(Some(_))));
+    d.menu.open_campaign(&mut d.ui, "s4:dark");
+    d.wait(0.3);
+    // (the eighth has a voice and tips)
+    d.say("mission:8", What::Press);
+    d.wait(0.5);
+    assert_eq!((d.menu.page(), speaks(&d), d.menu.world.speaking), ("briefing", 1, true));
+    assert!(d.reads("Build a settlement and find out who made the paths."));
+    assert!(!d.reads("A lookout tower"), "tips only if somebody asks for them");
+    d.click("tips");
+    assert!(d.reads("A lookout tower"));
+    d.click("tips");
+    assert!(!d.reads("A lookout tower"));
+    // whoever leaves hears nothing more, and all of it again the next time
+    d.click("back");
+    d.wait(0.5);
+    assert_eq!((d.menu.page(), d.menu.world.speaking), ("campaign", false));
+    d.say("mission:8", What::Press);
+    d.wait(0.5);
+    assert_eq!((speaks(&d), d.menu.world.speaking), (2, true));
+    // … unless somebody stopped it
+    d.click("listen");
+    assert!(!d.menu.world.speaking);
+    d.click("back");
+    d.wait(0.5);
+    d.say("mission:8", What::Press);
+    d.wait(0.5);
+    assert_eq!((speaks(&d), d.menu.world.speaking), (2, false));
+    d.click("listen");
+    assert_eq!((speaks(&d), d.menu.world.speaking), (3, true));
+    // how to play it belongs here
+    assert!(["difficulty", "preset"].iter().all(|s| d.menu.shown().part(s).is_some()));
+    d.click("play");
+    assert_eq!(d.asked(|o| matches!(o, Out::Mission { mission, .. } if mission == "8")), 1);
+    assert!(!d.menu.world.speaking);
 }
 
 /// What has been won goes into a file, and comes from one.
@@ -3778,6 +3856,65 @@ fn another_release_in_a_room() {
     d.menu.refresh(&mut d.ui);
     d.wait(0.3);
     assert_eq!(d.at("other-release"), None);
+}
+
+/// Two armies: people are chosen, copied to the other side, and the fights begin, are told about
+/// and are forgotten as soon as an army is another one.
+#[test]
+fn who_wins() {
+    let mut d = desk(sample::full());
+    d.click("free");
+    d.say("duel", What::Press);
+    d.wait(0.5);
+    assert_eq!(d.menu.page(), "duel");
+    let fights = |d: &Desk| {
+        let all = d.client.done.iter().filter_map(|o| if let Out::Duel { armies, runs, .. } = o { Some((armies.clone(), *runs)) } else { None });
+        all.collect::<Vec<_>>()
+    };
+    // somebody stands there already
+    d.click("fight");
+    d.wait(0.3);
+    let first = fights(&d);
+    assert_eq!(first.len(), 1);
+    let (armies, runs) = &first[0];
+    assert_eq!(*runs, 50);
+    assert!(armies.iter().all(|a| a.men.len() == 1 && a.men[0].1 == 10 && a.strength == 100), "{armies:?}");
+    // (12 of 50, and the rest had no winner)
+    assert!(d.reads("50 % : 24 %"), "{:?}", d.texts());
+    // more of them, and the other army the same
+    let kind = armies[0].men[0].0;
+    d.say(&format!("men:{kind}"), What::Slide(25.0));
+    d.wait(0.3);
+    assert!(!d.reads("50 % : 24 %"));
+    d.say("same", What::Press);
+    d.say("runs", What::Choose(0));
+    d.say("fight", What::Press);
+    d.wait(0.3);
+    let (armies, runs) = fights(&d).pop().unwrap();
+    assert_eq!((armies[0].clone(), runs), (armies[1].clone(), 10));
+    assert_eq!(armies[0].men, [(kind, 25)]);
+    // nobody cannot fight
+    d.say("nobody", What::Press);
+    d.say("fight", What::Press);
+    d.wait(0.3);
+    assert_eq!(fights(&d).len(), 2);
+    // whoever goes away wants to know no more
+    let before = d.asked(|o| *o == Out::EndDuel);
+    d.push(1, B::East);
+    d.wait(0.5);
+    assert_eq!(d.menu.page(), "free");
+    assert_eq!(d.asked(|o| *o == Out::EndDuel), before + 1);
+}
+
+/// The same match, with the panel for trying things.
+#[test]
+fn a_match_as_a_simulation() {
+    let mut d = desk(sample::full());
+    d.click("free");
+    d.say("simulate", What::Press);
+    d.wait(0.3);
+    assert_eq!(d.asked(|o| matches!(o, Out::Simulate(_))), 1);
+    assert_eq!(d.asked(|o| matches!(o, Out::Start(_))), 0);
 }
 
 /// Whoever gives up is asked first; only over a match, and not among what a search finds.

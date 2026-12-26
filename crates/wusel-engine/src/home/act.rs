@@ -37,11 +37,23 @@ impl Home {
             }
             Out::Mission { campaign, mission, difficulty } => self.mission(Mission { campaign, id: mission, difficulty }, true),
             Out::OpenMission { campaign, mission, difficulty } => self.mission(Mission { campaign, id: mission, difficulty }, false),
+            Out::Speak(of) => {
+                let all = &self.menu.world.campaigns;
+                let of = of.and_then(|(c, m)| all.iter().find(|x| x.id == c)?.mission(&m)?.speech.clone());
+                if let Some(n) = &mut self.noise {
+                    n.speak(of.as_deref());
+                }
+                self.hear_reader();
+            }
             Out::OpenAnyway { campaign, missions } => super::keep_progress(|p| p.open_anyway(&campaign, missions)),
             Out::Land => self.survey(),
             Out::OpenMap { path, name, .. } => self.read_map(path, name, None, false),
             Out::OpenKey { key, teams } => self.read_map_with(key.path(), key.title(), None, false, key.teams(teams)),
             Out::Start(setup) => self.start(*setup),
+            Out::Simulate(setup) => {
+                self.start(*setup);
+                self.simulating = true;
+            }
             Out::Setup(setup) => {
                 if let Some(Room::Host { lobby, .. }) = &mut self.rooms.room {
                     lobby.change(|s| *s = *setup);
@@ -129,6 +141,8 @@ impl Home {
             // ---- maps ----
             Out::Describe(path) => self.describe(path),
             Out::Economy(tribe) => self.cook(tribe),
+            Out::Duel { armies, place, runs } => self.fight(*armies, place, runs),
+            Out::EndDuel => self.stop_fighting(),
             Out::Generate(r) => self.generate(&r),
             Out::MakeKey(key) => self.make_key(key),
             Out::Surprise(r, kept) => self.surprise(&r, &kept),
@@ -454,7 +468,7 @@ impl Home {
             _ => None,
         };
         self.loading(title, picture, false);
-        self.starting = Some((SHOWN, Box::new(setup)));
+        (self.starting, self.simulating) = (Some((SHOWN, Box::new(setup))), false);
     }
 
     /// Every frame.

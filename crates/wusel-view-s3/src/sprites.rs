@@ -10,6 +10,7 @@ use crate::{
     pixels::{half, spread_colors, to_linear},
 };
 use std::collections::{HashMap, HashSet};
+use wusel_gpu::fine::{Fine, FineStore, Finer, InFiles, Maker};
 use wusel_gpu::sprite::{Atlas, Batch, SpriteRef};
 
 /// Shadows are drawn as if they stood so many rows farther away: they darken
@@ -122,6 +123,14 @@ struct Hit<T> {
 /// things apart for picking.
 pub struct Sprites<T> {
     atlas: Atlas,
+    /// Who can make [`Self::finest`], as soon as there is something to show it could be for.
+    maker: Option<Maker>,
+    wanted: bool,
+    /// Finer pictures for some of a look's; their store is the atlas's.
+    finest: Option<Box<dyn Finer>>,
+    /// The largest one in the frame that is being put together: pixels of the target for one of
+    /// the original's.
+    finest_scale: f32,
     pictures: HashMap<Key, Option<Picture>>,
     items: Vec<Item>,
     hits: Vec<Hit<T>>,
@@ -141,6 +150,10 @@ impl<T: Copy> Sprites<T> {
     pub fn new(device: &wgpu::Device) -> Self {
         Self {
             atlas: Atlas::new(device),
+            maker: None,
+            wanted: false,
+            finest: None,
+            finest_scale: 0.0,
             pictures: HashMap::new(),
             items: Vec::new(),
             hits: Vec::new(),
@@ -151,6 +164,47 @@ impl<T: Copy> Sprites<T> {
             flat: 0,
             noted: None,
         }
+    }
+
+    /// From now on there may be finer pictures than those of the looks; `None`: no more.
+    pub fn set_finer(&mut self, maker: Option<Maker>) {
+        if maker.is_none() {
+            (self.wanted, self.finest) = (false, None);
+        }
+        self.maker = maker;
+    }
+
+    /// Before the first picture of a frame. True: the atlas needs a new pipeline.
+    pub fn begin_finer(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) -> bool {
+        let had = self.atlas.fine().is_some();
+        if self.finest.is_none() {
+            let made = std::mem::take(&mut self.wanted).then(|| self.maker.as_ref()?(device));
+            if let Some(None) = made {
+                self.maker = None;
+            }
+            let (from, store) = made.flatten().map(|(from, budget)| (from, FineStore::new(device, budget))).unzip();
+            self.finest = from;
+            if had || store.is_some() {
+                self.atlas.set_fine(store);
+            }
+        }
+        if let (Some(f), Some(store)) = (&mut self.finest, self.atlas.fine()) {
+            f.update(store, device, queue, std::mem::take(&mut self.finest_scale));
+        }
+        had != self.atlas.fine().is_some()
+    }
+
+    /// Finer pictures are on their way.
+    pub fn is_loading(&self) -> bool {
+        self.finest.as_ref().map_or(self.wanted && self.maker.is_some(), |f| f.is_busy())
+    }
+
+    /// The finer one of a picture, if it is there. `scale`: land pixels for one of the original's.
+    fn finer(&mut self, which: InFiles, scale: f32, color: [u8; 3]) -> Option<Fine> {
+        self.wanted = true;
+        let (Some(f), Some(store)) = (&mut self.finest, self.atlas.fine()) else { return None };
+        self.finest_scale = self.finest_scale.max(scale * self.zoom);
+        f.get(store, which, color)
     }
 
     /// What is added from now on is not drawn, until [`Self::missing`].
@@ -217,6 +271,18 @@ impl<T: Copy> Sprites<T> {
                 let wanted = (key, part.shadow);
                 self.put(device, queue, wanted, ready(looks.get(look), wanted));
             }
+            let fine = match self.maker.is_some().then(|| looks.get(look).in_files(part.picture)).flatten() {
+                None => None,
+                Some(which) => {
+                    let casts = |p: &&Part| !p.shadow && looks.get(look).in_files(p.picture) == Some(which);
+                    let of = if part.shadow { parts.list.iter().find(casts) } else { Some(part) };
+                    of.and_then(|p| self.finer(which, p.scale, p.player_color.unwrap_or(spot.player)))
+                }
+            };
+            // (a finer picture has its shadow with it)
+            if part.shadow && fine.is_some() {
+                continue;
+            }
             let Some(Some(picture)) = self.pictures.get(&key) else { continue };
             let scale = part.scale * (1 << key.2) as f32;
             let at = self.on_pixel([spot.at[0] + part.at[0], spot.at[1] + part.at[1]]);
@@ -231,8 +297,10 @@ impl<T: Copy> Sprites<T> {
             };
             let alpha = (part.alpha * 255.0).round() as u8;
             let [r, g, b] = part.tint.map(|c| light(c, 255));
-            let own = (picture.sprite, [r, g, b, alpha]);
-            let player = picture.player.filter(|_| !part.shadow).map(|sprite| {
+            let fine = fine.map(|f| halved(f, key.2));
+            let own = (SpriteRef { fine, ..picture.sprite }, [r, g, b, alpha]);
+            // (and the player's colour)
+            let player = picture.player.filter(|_| !part.shadow && fine.is_none()).map(|sprite| {
                 let color = part.player_color.unwrap_or(spot.player);
                 let [r, g, b] = [0, 1, 2].map(|i| light(part.tint[i], color[i]));
                 (sprite, [r, g, b, alpha])
@@ -402,6 +470,21 @@ fn row_of(order: u64) -> Option<i32> {
     (order >> 60 == Layer::Standing as u64).then(|| (sixteenths + 15) / 16 - FIRST_ROW)
 }
 
+/// A finer picture beside an original that was halved so often.
+fn halved(f: Fine, times: u8) -> Fine {
+    let k = 1.0 / f32::from(1u8 << times);
+    Fine { size: f.size.map(|v| v * k), offset: f.offset.map(|v| v * k), ..f }
+}
+
+/// What of a finer picture lies between left, top, right and bottom, in pixels from its anchor.
+fn part_of(f: &Fine, [x0, y0, x1, y1]: [f32; 4]) -> Option<Fine> {
+    let (x0, y0) = (x0.max(f.offset[0]), y0.max(f.offset[1]));
+    let (x1, y1) = (x1.min(f.offset[0] + f.size[0]), y1.min(f.offset[1] + f.size[1]));
+    let u = |x: f32| f.uv[0] + (f.uv[2] - f.uv[0]) * (x - f.offset[0]) / f.size[0];
+    let v = |y: f32| f.uv[1] + (f.uv[3] - f.uv[1]) * (y - f.offset[1]) / f.size[1];
+    (x1 > x0 && y1 > y0).then(|| Fine { uv: [u(x0), v(y0), u(x1), v(y1)], size: [x1 - x0, y1 - y0], offset: [x0, y0], ..*f })
+}
+
 /// Cuts a growing picture: whole up to a line, then teeth.
 fn growing(sprite: &SpriteRef, visible: f32) -> [Option<SpriteRef>; STRIPS + 1] {
     let line = 1.0 - visible.clamp(0.0, 1.0);
@@ -412,13 +495,21 @@ fn growing(sprite: &SpriteRef, visible: f32) -> [Option<SpriteRef>; STRIPS + 1] 
         let (x0, x1, y0, y1) = (px(x0, 0), px(x1, 0), px(y0, 1), px(y1, 1));
         let u = |x: f32| sprite.uv[0] + (sprite.uv[2] - sprite.uv[0]) * x / sprite.size[0];
         let v = |y: f32| sprite.uv[1] + (sprite.uv[3] - sprite.uv[1]) * y / sprite.size[1];
-        (x1 > x0 && y1 > y0).then(|| SpriteRef {
-            page: sprite.page,
-            uv: [u(x0), v(y0), u(x1), v(y1)],
-            size: [x1 - x0, y1 - y0],
-            offset: [sprite.offset[0] + x0, sprite.offset[1] + y0],
-            fine: None,
-        })
+        let part = || {
+            // (a finer picture has its shadow with it, which may reach farther)
+            let edge = |v: f32, i: usize, out: f32| if v == 0.0 || v == sprite.size[i] { out } else { sprite.offset[i] + v };
+            let (left, right) = (edge(x0, 0, f32::MIN), edge(x1, 0, f32::MAX));
+            let (top, bottom) = (edge(y0, 1, f32::MIN), edge(y1, 1, f32::MAX));
+            let fine = sprite.fine.map(|f| part_of(&f, [left, top, right, bottom]));
+            (fine != Some(None)).then(|| SpriteRef {
+                page: sprite.page,
+                uv: [u(x0), v(y0), u(x1), v(y1)],
+                size: [x1 - x0, y1 - y0],
+                offset: [sprite.offset[0] + x0, sprite.offset[1] + y0],
+                fine: fine.flatten(),
+            })
+        };
+        (x1 > x0 && y1 > y0).then(part).flatten()
     };
     std::array::from_fn(|i| {
         if i == STRIPS {
@@ -447,6 +538,20 @@ mod tests {
         let whole = growing(&sprite(), 0.5)[STRIPS].unwrap();
         assert_eq!((whole.size, whole.offset), ([100.0, 25.0], [-50.0, -15.0]));
         assert_eq!(whole.uv, [0.0, 0.5, 0.5, 1.0]);
+    }
+
+    /// The finer one is smaller here, but reaches farther to the right with its shadow.
+    #[test]
+    fn finer_walls_grow_as_well() {
+        let f = Fine { layer: 2, uv: [0.0, 0.0, 1.0, 1.0], size: [100.0, 40.0], offset: [-40.0, -30.0], team: [0; 4] };
+        let s = SpriteRef { fine: Some(f), ..sprite() };
+        let below = growing(&s, 0.5)[STRIPS].unwrap().fine.unwrap();
+        assert_eq!((below.offset, below.size, below.uv), ([-40.0, -15.0], [100.0, 25.0], [0.0, 0.375, 1.0, 1.0]));
+        assert!(growing(&s, 1.0).iter().flatten().all(|s| s.fine.is_some()));
+        // left of what there is of it
+        let left = growing(&s, 0.9)[0];
+        assert!(left.is_none_or(|s| s.fine.is_some()));
+        assert_eq!((halved(f, 2).size, halved(f, 2).offset, halved(f, 2).uv), ([25.0, 10.0], [-10.0, -7.5], f.uv));
     }
 
     #[test]
