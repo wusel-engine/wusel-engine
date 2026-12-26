@@ -56,13 +56,22 @@ impl Fit {
         if game == GameId::S3 { THIRD } else { SECOND }
     }
 
+    /// With the first one on a whole pixel of the screen: both games round the view to them, and
+    /// the one's have to be those of the other. `zoom` is that of Settlers IV.
+    fn on_pixels(self, zoom: f32) -> Self {
+        Self { first: (self.first * zoom).round() / zoom, ..self }
+    }
+
     /// The camera of Settlers IV in the other game, and back.
     fn there(self, c: &Camera) -> Camera {
-        Camera { center: c.center.map(|v| (v - self.first) / self.pixel), zoom: c.zoom * self.pixel }
+        let this = self.on_pixels(c.zoom);
+        Camera { center: c.center.map(|v| (v - this.first) / self.pixel), zoom: c.zoom * self.pixel }
     }
 
     fn back(self, c: &Camera) -> Camera {
-        Camera { center: c.center.map(|v| v * self.pixel + self.first), zoom: c.zoom / self.pixel }
+        let zoom = c.zoom / self.pixel;
+        let this = self.on_pixels(zoom);
+        Camera { center: c.center.map(|v| v * self.pixel + this.first), zoom }
     }
 }
 
@@ -416,7 +425,8 @@ impl Backdrop {
                 lender.lend_sprites(&mut view.scene);
             }
             std::mem::swap(session, &mut view.scene.session);
-            view.scene.part_of(fit.back(&at.camera), acc_ms);
+            // (as the other game rounds it: the pictures of both keep their distance)
+            view.scene.part_of(fit.back(&at.camera.on_pixels((at.area[2], at.area[3]))), acc_ms);
             if lender.is_none() {
                 view.scene.begin_frame(gpu, nearest);
             }
@@ -567,6 +577,23 @@ fn between(mixed: &Mixed, known: &[u8], c: Pos) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What one game rounds to whole pixels stays there in the other, wherever the view glides.
+    #[test]
+    fn games_glide_together() {
+        let size = (1920, 1080);
+        let origin = |c: &Camera| [c.center[0] * c.zoom - 960.0, c.center[1] * c.zoom - 540.0];
+        let whole = |c: &Camera| origin(c).iter().all(|v| (v - v.round()).abs() < 0.05);
+        for fit in [SECOND, THIRD] {
+            // (at 1.125 the first node would lie between two pixels)
+            for zoom in [1.0, 1.125, 1.2, 1.5, 1.6, 0.83] {
+                for n in 0..50 {
+                    let c = Camera { center: [5000.0 + n as f32 * 0.21, 3000.0 - n as f32 * 0.13], zoom }.on_pixels(size);
+                    assert!(whole(&fit.there(&c)) && whole(&fit.back(&c)), "{fit:?} {zoom} {n}");
+                }
+            }
+        }
+    }
 
     /// Both cameras show the same place at the same size.
     #[test]

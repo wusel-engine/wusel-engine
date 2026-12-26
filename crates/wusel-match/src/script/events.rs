@@ -74,6 +74,11 @@ impl EventKind {
         Self::ALL.iter().copied().find(|k| k.name() == words::plain(name))
     }
 
+    /// [`EventKind::says`] for a reader of this language.
+    pub fn says_in(self, language: &str) -> &'static str {
+        super::help::of_event(self, language)
+    }
+
     /// Somebody has to look all the time.
     pub fn is_about_areas(self) -> bool {
         matches!(self, EventKind::AreaEntered | EventKind::AreaLeft | EventKind::AreaTaken)

@@ -749,7 +749,12 @@ impl Table {
             place.touch = self.input.is_touch(i);
             place.ui.touch = place.touch;
             let area = layout::Area { x: area.x + x, y: area.y + y, ..area };
+            let before = place.near;
             place.place(&self.shared, area, people);
+            if self.shared.bare {
+                // (`show_lands` said it for the screen, whatever the interface's size)
+                place.eye.zoom *= before as f32 / place.near as f32;
+            }
         }
     }
 
@@ -912,7 +917,7 @@ impl Table {
             input::Out::Text(text) => place.typed(a, &text),
             input::Out::Entry(what) => place.entered(a, what),
             input::Out::Hints(hints) => place.hints = hints,
-            input::Out::Heard(_) => {}
+            input::Out::Heard(_) | input::Out::Key { .. } => {}
             input::Out::Seat(event) => {
                 match event {
                     SeatEvent::Joined(_) | SeatEvent::Returned(_) => {

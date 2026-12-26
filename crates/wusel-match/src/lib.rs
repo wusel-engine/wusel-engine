@@ -185,6 +185,9 @@ impl Rulebook {
     /// The rules of Settlers IV for a match with these changes.
     fn s4_with(&self, changes: Option<&Changes>) -> Result<Arc<Rules>, String> {
         let rules = self.s4.as_ref().ok_or("the files of Settlers IV are missing")?;
+        if let Some(n) = changes.and_then(|c| wusel_balance::unknown("s4", c)) {
+            return Err(format!("balance {n} came with a later version"));
+        }
         Ok(changed_rules(rules, changes.unwrap_or(&Changes::default())))
     }
 }

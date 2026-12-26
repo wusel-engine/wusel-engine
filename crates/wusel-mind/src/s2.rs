@@ -7,6 +7,7 @@
 //! What a person could not know is asked through [`View`] only.
 
 use crate::mind::{Aims, Eyes, Hands, Object, Wish};
+use crate::script::Rival;
 use crate::words::{Act, Ask, GROUND, Thing, Trait, Two, Whom, Why};
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
@@ -175,6 +176,10 @@ impl Body {
             let near = |t: &Target| v.military().chain(v.warehouses()).map(|id| v.distance(state.pos(id), t.at)).min();
             let owner = match whom {
                 Whom::Easiest => None,
+                Whom::Player(p) => match targets().find(|t| t.owner + 1 == p) {
+                    None => return Err(Why::NoEnemy),
+                    there => there,
+                },
                 Whom::Weakest => targets().min_by_key(|t| army_of(t)),
                 Whom::Strongest => targets().max_by_key(|t| army_of(t)),
                 Whom::Nearest => targets().min_by_key(|t| (near(t), t.owner)),
@@ -353,6 +358,16 @@ pub struct S2Eyes<'a> {
 impl Eyes for S2Eyes<'_> {
     fn answer(&mut self, ask: Ask, of: Option<&'static Thing>) -> Option<i64> {
         self.body.borrow_mut().value(self.m, ask, of)
+    }
+
+    fn rivals(&mut self) -> Vec<Rival> {
+        let all = |_: &mut Worker, v: View| {
+            let own = v.land();
+            let there = (0..v.state().players.len() as u8).filter(|&p| v.is_enemy(p) && !v.state().players[usize::from(p)].defeated);
+            let land = |p: u8| (own > 0).then(|| (v.land_of(p).saturating_mul(100) / own).min(10_000));
+            there.map(|p| Rival { player: p + 1, soldiers: army(v, p), land: land(p) }).collect()
+        };
+        self.body.borrow_mut().worker.with_view(self.m, all).unwrap_or_default()
     }
 }
 

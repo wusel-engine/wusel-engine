@@ -38,3 +38,6 @@ wusel-match = { path = "../wusel-match" }
 lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "encoder"] }
 sha1 = "0.10"
 sevenz-rust2 = { version = "0.30", default-features = false, features = ["compress"] }
+# (what two people see of a map in a lobby)
+wusel-game = { path = "../wusel-game" }
+wusel-net = { path = "../wusel-net" }

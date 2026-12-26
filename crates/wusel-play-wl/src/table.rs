@@ -576,7 +576,12 @@ impl Table {
         let areas = views(self.places.len(), (w, h));
         for (i, (place, area)) in self.places.iter_mut().zip(areas).enumerate() {
             place.touch = self.input.is_touch(i);
+            let before = place.near;
             place.place(&self.options, Area { x: area.x + x, y: area.y + y, ..area }, people);
+            if self.bare {
+                // (`show_lands` said it for the screen, whatever the interface's size)
+                place.eye.zoom *= before / place.near;
+            }
         }
     }
 
@@ -774,7 +779,7 @@ impl Table {
             input::Out::Text(text) => place.typed(&text),
             input::Out::Entry(what) => place.entered(a, what),
             input::Out::Hints(hints) => place.hints = hints,
-            input::Out::Heard(_) => {}
+            input::Out::Heard(_) | input::Out::Key { .. } => {}
             input::Out::Seat(event) => {
                 match event {
                     SeatEvent::Joined(_) | SeatEvent::Returned(_) => {

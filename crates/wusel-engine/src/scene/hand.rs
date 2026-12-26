@@ -208,7 +208,7 @@ impl Scene {
         let foot = |sc: &Self, p: Pos| {
             let g = sc.session.game();
             let at = landscape::point_pos(p.x as u32, p.y as u32, g.world.height[g.world.idx(p)]);
-            to_screen(&sc.camera, w, h, at)
+            to_screen(&sc.over_land(w, h), w, h, at)
         };
         if more && self.add_houses(|sc, p| inside(foot(sc, p), 0.0, 0.0)) {
             return true;

@@ -152,6 +152,43 @@ fn a_replay_with_changes() {
     assert_eq!((boards(&on, 1), on.changes(GameId::S4)), (7, &changes()));
 }
 
+/// The balance a match began with goes along by its number: in the lobby, in a save, in a replay.
+/// Whatever version is the newest by then, it is played on with the same one.
+#[test]
+fn a_match_keeps_its_balance() {
+    let Some(book) = book() else { return };
+    let (map, s) = setup();
+    let begin = |number: i32| {
+        let mut s = s.clone();
+        s.set_changes(GameId::S4, Changes([(wusel_balance::KEY.to_owned(), number)].into()));
+        let s: Setup = bincode::deserialize(&bincode::serialize(&s).unwrap()).unwrap();
+        s.begin(&map, None, &book, 1)
+    };
+    let all = wusel_balance::all("s4");
+    let of = |f: wusel_balance::Family| all.iter().filter(move |b| b.family == f).map(|b| b.number);
+    let (oldest, newest) = (of(wusel_balance::Family::Ubo).next().unwrap(), of(wusel_balance::Family::Ubo).last().unwrap());
+    let mut hashes = Vec::new();
+    for number in [oldest, newest] {
+        let mut a = begin(number).unwrap();
+        let first = a.to_bytes();
+        let mut ticks = run(&mut a, 300);
+        let mut saved = Match::from_bytes(&a.to_bytes(), &book).unwrap();
+        ticks.extend(run(&mut a, 300));
+        run(&mut saved, 300);
+        let mut again = Match::from_bytes(&first, &book).unwrap();
+        ticks.iter().for_each(|t| again.step(t));
+        for m in [&a, &saved, &again] {
+            assert_eq!(m.changes(GameId::S4).0.get(wusel_balance::KEY), Some(&number));
+            assert_eq!(m.s4().unwrap().rules().numbers.balance, number);
+            assert_eq!((m.tick(), m.state_hash()), (a.tick(), a.state_hash()));
+        }
+        hashes.push(a.state_hash());
+    }
+    assert_ne!(hashes[0], hashes[1], "two versions are two different matches");
+    // one that comes with a later version of the engine is not played with other rules in silence
+    assert!(begin(9999).err().is_some_and(|e| e.contains("9999")), "nobody says that it is unknown");
+}
+
 /// A campaign mission is played with the original numbers.
 #[test]
 fn campaigns_stay_as_they_are() {

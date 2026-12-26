@@ -17,6 +17,10 @@
 #              the work of others cannot give it a licence
 #   permission "licence", "yes" (they said so), "open" (nobody asked, or no
 #              answer). Only the first two may have `one_press`
+#   index      address of a list of its maps that its makers keep, with the
+#              name, the page and the SHA-256 of each (`src/collections.rs`).
+#              It is read when the player opens the page of maps, to look for
+#              one and to see which are there. No map is loaded from it
 #   steps      what to do, in this order; words of the program:
 #              page        open the page and load the file
 #              page-map    look for a map there and load it
@@ -301,6 +305,7 @@ kind = "maps"
 games = ["s3"]
 name = "Settlers United"
 page = "https://github.com/settlers-united/s3-maps"
+index = "https://raw.githubusercontent.com/settlers-united/s3-maps/main/index.json"
 people = ["Settlers United"]
 licence = "not-stated"
 permission = "open"
@@ -372,6 +377,7 @@ kind = "maps"
 games = ["s4"]
 name = "Settlers United"
 page = "https://github.com/settlers-united/s4-maps"
+index = "https://raw.githubusercontent.com/settlers-united/s4-maps/main/Maps/%23Global.json"
 people = ["Settlers United"]
 licence = "not-stated"
 permission = "open"

@@ -293,7 +293,7 @@ impl Scene {
         for id in std::iter::once(self.hand.many.first).chain(more) {
             let (Some(e), Some(b)) = (g.entities.get(id), g.entities.building(id)) else { continue };
             let Some(info) = g.building_info(e.tribe, b.btype) else { continue };
-            let (middle, far) = ring(info, e.pos);
+            let (middle, far) = ring(&info, e.pos);
             let round = Spiral::get().up_to(far as usize).iter().filter(|s| i32::from(s.ring) == far);
             for p in round.map(|s| middle.offset(s.dx.into(), s.dy.into())).filter(|p| g.world.inside(*p)) {
                 if let Some(sprite) = self.sprites.get(&gpu.device, &gpu.queue, gfx, PEARL, 0) {
@@ -398,7 +398,7 @@ pub(super) mod tests {
         for id in ids {
             let (e, b) = (g.entities.get(id).unwrap(), g.entities.building(id).unwrap());
             let info = g.building_info(e.tribe, b.btype).unwrap();
-            let (middle, far) = ring(info, e.pos);
+            let (middle, far) = ring(&info, e.pos);
             let ground: Vec<Pos> = info.footprint.cells(info.hotspot).map(|(x, y)| e.pos.offset(x, y)).collect();
             assert!(!ground.is_empty() && ground.iter().all(|p| middle.dist(*p) < far), "{}", b.btype);
             assert!(ground.iter().any(|p| middle.dist(*p) == far - 1) && (2..12).contains(&far), "{}: {far}", b.btype);
