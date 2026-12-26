@@ -341,7 +341,7 @@ fn alone_h(e: &Entry, w: f32, room: &Room) -> f32 {
         t.max(88.0)
     } else {
         // (a long name takes two lines there, too)
-        t + 58.0 + star + if wide(&e.name, 28.0) * 1.05 > w - 36.0 { 36.0 } else { 0.0 }
+        t + 58.0 + if wide(&e.name, 28.0) * 1.05 + star > w - 36.0 { 36.0 } else { 0.0 }
     }
 }
 
