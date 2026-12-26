@@ -52,7 +52,10 @@ impl Game {
         let above_door = top.iter().position(|&t| t).unwrap_or(0);
         // health = Hitpoints/2 of buildingInfo.xml; the loader doubles it
         let max_hp = (info.hitpoints / 4).max(1);
-        self.entities.get_mut(id).unwrap().health = max_hp;
+        // (what a site has suffered stays, if it can be attacked)
+        let grown = self.numbers().sites_attacked != 0;
+        let e = self.entities.get_mut(id).unwrap();
+        e.health = if grown { e.health.clamp(1, max_hp) } else { max_hp };
         let tick = self.tick;
         self.mil.towers.insert(
             id,
@@ -1214,7 +1217,13 @@ impl Game {
             .map(|e| (e.id, e.uid, e.owner, e.pos))
             .collect();
         for (id, uid, owner, at) in towers {
-            let near = self.enemy_fighter_within(at, owner, 32) || self.tweaks.small_repairs && self.enemy_machine_within(at, owner, 32);
+            let n = self.numbers();
+            let near = if n.alarm_all != 0 {
+                self.enemy_force_within(at, owner, n.alarm_radius)
+            } else {
+                self.enemy_fighter_within(at, owner, n.alarm_radius)
+                    || self.tweaks.small_repairs && self.enemy_machine_within(at, owner, n.alarm_radius)
+            };
             let on = self
                 .mil
                 .lookouts

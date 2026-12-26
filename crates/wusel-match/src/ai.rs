@@ -488,6 +488,12 @@ pub trait Brain: Send {
     fn plans(&self, _m: &Match) -> Vec<String> {
         Vec::new()
     }
+
+    /// Mistakes in what somebody has written for it, since the last call: for the people at the
+    /// machine where it thinks. Only a few, however often something goes wrong.
+    fn faults(&mut self) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// All tribes of these games that people can play, for [`About::tribes`]: also those of other

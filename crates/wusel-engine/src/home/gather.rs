@@ -273,6 +273,8 @@ fn preset(p: &options::Preset, mark: Mark, offered: &[(&'static options::Opt, bo
         author: p.author.clone(),
         description: p.description.clone(),
         built_in: !p.custom,
+        since: options::balances::of(&p.id).map_or(String::new(), |(b, _)| dates::day_of(&b.date)),
+        stays: options::balances::of(&p.id).is_some_and(|(_, stays)| stays),
         base: p.base,
         values,
         numbers: p.all_numbers().iter().map(|(name, c)| (tag(name), c.clone())).collect(),
@@ -300,8 +302,10 @@ pub fn presets(w: &mut World) {
         }
         preset(p, mark, &offered)
     };
-    let built_in = (0..=options::RECOMMENDED).map(|n| (options::Preset::builtin(n), 0));
-    w.presets = built_in.chain(own.presets).map(|(p, time)| show(&p, time)).collect();
+    let built_in = (0..=options::RECOMMENDED).map(options::Preset::builtin);
+    let has_s4 = !files::folders(GameId::S4).is_empty();
+    let balances = options::balances::newest().chain(options::balances::versions()).filter(|_| has_s4);
+    w.presets = built_in.chain(balances).map(|p| (p, 0)).chain(own.presets).map(|(p, time)| show(&p, time)).collect();
     deleted.sort_by(|a, b| b.1.cmp(&a.1));
     w.deleted = deleted.iter().map(|(p, time)| show(p, *time)).collect();
     let active = options::effective().id;

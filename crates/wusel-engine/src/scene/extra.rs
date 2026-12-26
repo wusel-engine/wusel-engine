@@ -245,12 +245,13 @@ impl Scene {
 
     fn draw_rings(&mut self, gpu: &Gpu, (w, h): (u32, u32), rings: &[Ring], size: f32) {
         let white = self.white(gpu);
+        let camera = self.over_land(w, h);
         let world = &self.session.game().world;
         let batch: &mut Batch = &mut self.ui_batch;
         for (centre, places, [r, g, b]) in rings {
             let on_screen = |dx: i32, dy: i32| {
                 let at = Some(centre.offset(dx, dy)).filter(|p| world.inside(*p))?;
-                Some(to_screen(&self.camera, w, h, landscape::point_pos(at.x as u32, at.y as u32, world.height[world.idx(at)])))
+                Some(to_screen(&camera, w, h, landscape::point_pos(at.x as u32, at.y as u32, world.height[world.idx(at)])))
             };
             for [x, y] in ranges::dots(places, on_screen, ranges::gap(size)) {
                 if x > -size && y > -size && x < w as f32 && y < h as f32 {

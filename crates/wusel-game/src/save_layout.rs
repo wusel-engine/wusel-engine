@@ -19,7 +19,8 @@ pub static HISTORY: History = History {
     root: "Game",
     current: crate::SAVE_FORMAT,
     layouts: &[
-        layout!(14, "0.6.0 –", "14.json"),
+        layout!(15, "0.6 with network protocol 25 –", "15.json"),
+        layout!(14, "0.6.0", "14.json"),
         layout!(13, "0.5 with network protocol 23", "13.json"),
         layout!(12, "0.5 with network protocol 22", "12.json"),
         layout!(11, "0.5.2137", "11.json"),
@@ -114,6 +115,9 @@ pub fn upgrade(g: &mut crate::game::Game, from: u32) {
         for i in (0..g.world.cells()).filter(|i| !levelled.contains(i)) {
             g.world.flags[i] &= !crate::world::flag::DIG;
         }
+    }
+    if from < 15 {
+        g.peaceful_ones_are_patient();
     }
     if from < 7 && !g.ai.res.sq.is_empty() {
         // whose land the squares are was a table with a place for each of twenty players

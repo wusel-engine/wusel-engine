@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use wusel_input::draw::Image;
-use wusel_library::{Config, Entry, Error, Filter, Foreign, Index, Installed, Kind, Library, Preview, SortBy, State, Versions, find};
+use wusel_library::{Config, Entry, Error, Filter, Foreign, Index, Installed, Kind, Library, Preview, SortBy, State, Versions, collections, find, known};
+use wusel_match::GameId;
 use wusel_menu::world::{Net, Offer, OfferKind, OfferState};
 use wusel_ui::draw::Pic;
 
@@ -28,35 +29,41 @@ pub struct Shelf {
     stale: bool,
     /// What was on the disk when the menu opened has been seen here, too.
     known: bool,
+    /// Somebody has opened the page: only then are the maps on the disk compared with it.
+    visited: bool,
 }
 
 impl Shelf {
     pub fn open() -> Self {
         let mut config = Config::new(&crate::platform::get().save_dir());
         config.folders = gather::library_folders();
+        config.collections = collections::known();
+        let library = Library::start(config);
+        library.collect_for(collected());
         Self {
-            library: Library::start(config),
+            library,
             index: Arc::default(),
             installed: Arc::default(),
             drawing: Vec::new(),
             looked: Instant::now(),
             stale: false,
             known: false,
+            visited: false,
         }
     }
 
     fn state(&self, e: &Entry) -> OfferState {
         let part = |done: u64, total: u64| OfferState::Loading(done as f32 / total.max(1) as f32);
-        let here = |newer, own| OfferState::Here { map: if e.kind == Kind::Map { self.map(&e.id) } else { None }, newer, own };
+        let here = |newer| OfferState::Here { map: if e.kind == Kind::Map { self.map(&e.id) } else { None }, newer, own: false };
         match self.library.state(&e.id) {
             State::Unknown | State::Available => OfferState::Away,
             State::OnlyOnPage | State::Offline => OfferState::Linked,
             State::Waiting => OfferState::Loading(0.0),
             State::Loading { done, total } | State::Paused { done, total } => part(done, total),
             State::Unpacking { .. } | State::Checking => OfferState::Loading(1.0),
-            State::Installed => here(false, false),
-            State::AlreadyThere(_) => here(false, true),
-            State::Update => here(true, false),
+            State::Installed => here(false),
+            State::AlreadyThere(path) => OfferState::Here { map: Some(path).filter(|_| e.kind == Kind::Map), newer: false, own: true },
+            State::Update => here(true),
             State::Failed(e) => OfferState::Failed(why(&e)),
         }
     }
@@ -80,12 +87,21 @@ impl Shelf {
             },
             title: e.title.show(language).into(),
             authors: e.authors.clone(),
+            group: e.group.clone(),
+            collector: e.collected_by.clone(),
             tag: e.game.clone(),
             missions: e.missions.len() as u32,
             players: e.players,
             size: (e.width, e.height),
+            class: e.size_class(),
+            single_player: e.single_player,
+            scripted: e.scripted,
+            random: e.tags.iter().any(|t| t == collections::RANDOM),
+            date: e.date.clone(),
             text: e.about.show(language).into(),
             site: source.map_or_else(String::new, |s| s.name.clone()),
+            from: known::all().iter().find(|k| e.id.split('/').nth(1).is_some_and(|part| k.owns(part))).map(|k| k.id.clone()),
+            press: e.get.is_some(),
             page: if e.page.is_empty() { source.map_or_else(String::new, |s| s.page.clone()) } else { e.page.clone() },
             licence,
             source: e.source_code.clone(),
@@ -98,18 +114,37 @@ impl Shelf {
     fn offers(&self) -> Vec<Offer> {
         let here = |e: &Entry| self.library.is_installed(&e.id);
         let order = find(&self.index.entries, &Filter::default(), SortBy::Title, false, gather::language(), here);
-        let mut all: Vec<Offer> = order.into_iter().map(|i| self.offer(&self.index.entries[i])).collect();
+        // nobody plays maps of a game they do not have; a free game can be loaded
+        let playable = |e: &&Entry| e.kind == Kind::Data || here(e) || e.game_id().is_some_and(|g| wusel_match::files::folder(g).is_some());
+        let mut all: Vec<Offer> = order.into_iter().map(|i| &self.index.entries[i]).filter(playable).map(|e| self.offer(e)).collect();
         // first what can be played today
         all.sort_by_key(|o| o.state == OfferState::Linked);
         all
     }
 }
 
+/// The games whose maps by others are looked for in the collections: nobody plays those of a game
+/// they do not have, and in the original there are none.
+fn collected() -> Vec<GameId> {
+    let on = crate::options::on("community_maps");
+    [GameId::S3, GameId::S4].into_iter().filter(|g| on && wusel_match::files::folder(*g).is_some()).collect()
+}
+
+/// Whether the page of maps has a list of those of this source.
+pub(super) fn is_listed(k: &known::Known) -> bool {
+    k.index.is_some() && collected().iter().any(|g| k.games.iter().any(|x| *x == wusel_menu::world::tag(*g)))
+}
+
+/// A site as people call it.
+fn site(host: &str) -> &str {
+    if host.ends_with("githubusercontent.com") { "GitHub" } else { host }
+}
+
 /// Why something was not downloaded or taken in, in the player's words.
 pub(super) fn why(e: &Error) -> String {
     match e {
-        Error::NoConnection { host, .. } => tr!("lib-no-connection", site = host.as_str()),
-        Error::Later { host, .. } => tr!("lib-later", site = host.as_str()),
+        Error::NoConnection { host, .. } => tr!("lib-no-connection", site = site(host)),
+        Error::Later { host, .. } => tr!("lib-later", site = site(host)),
         Error::Gone | Error::Refused(_) | Error::Address(_) | Error::OnlyOnPage => tr!("lib-gone"),
         Error::Changed => tr!("lib-changed"),
         Error::TooLarge | Error::DiskFull => tr!("lib-disk-full"),
@@ -140,6 +175,23 @@ fn text_with_codes(path: &Path) -> Option<String> {
 }
 
 impl Home {
+    /// The page is open, or somebody wants to know what is new.
+    pub(super) fn look_for_offers(&mut self, at_once: bool) {
+        self.shelf.library.collect_for(collected());
+        self.shelf.library.refresh(at_once);
+        self.shelf.visited = true;
+        self.shelf.stale = true;
+        self.compare_maps();
+    }
+
+    /// Which of the maps offered are on this computer already, whatever their files are called.
+    pub(super) fn compare_maps(&mut self) {
+        if self.shelf.visited && self.maps.done {
+            let of = |m: &wusel_catalog::MapEntry| m.path().filter(|_| matches!(m.game, GameId::S3 | GameId::S4)).map(PathBuf::from);
+            self.shelf.library.compare(self.maps.maps.iter().filter_map(of).collect());
+        }
+    }
+
     pub(super) fn download(&mut self, id: &str) {
         self.shelf.library.download(id);
         self.shelf.stale = true;
@@ -204,11 +256,12 @@ impl Home {
         let shelf = &mut self.shelf;
         let status = shelf.library.status();
         let w = &mut self.menu.world;
-        w.library_state = match (status.ready, status.problem) {
-            (false, None) => Net::Busy,
-            (false, Some(e)) => Net::Failed(why(&e)),
+        let empty = shelf.index.entries.iter().all(|e| e.kind == Kind::Data);
+        w.library_state = match status.problem {
+            _ if !status.ready || status.refreshing && empty => Net::Busy,
             // (the list we have stays in use)
-            (true, _) => Net::Ready,
+            Some(e) => Net::Failed(why(&e)),
+            None => Net::Ready,
         };
         let (index, installed) = (shelf.library.index(), shelf.library.installed());
         let other_list = !Arc::ptr_eq(&index, &shelf.index);
@@ -233,14 +286,15 @@ impl Home {
         let w = &mut self.menu.world;
         let shelf = &mut self.shelf;
         if other_list || other_files {
-            w.library = shelf.offers();
+            self.menu.set_library(&mut self.ui, shelf.offers());
+            let w = &mut self.menu.world;
             // campaigns of the community stand behind those of the games
             w.campaigns = gather::campaigns(gather::language());
             w.campaigns.extend(shelf.library.campaigns(gather::language(), &wusel_match::files::installed()));
         } else {
             for o in &mut w.library {
                 if let Some(e) = shelf.library.entry(&o.id) {
-                    o.state = shelf.state(&e);
+                    (o.state, o.drawn) = (shelf.state(&e), shelf.library.has_preview(&o.id));
                 }
             }
         }

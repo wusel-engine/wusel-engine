@@ -892,6 +892,8 @@ pub enum Whom {
     Weakest,
     Strongest,
     Nearest,
+    /// This one, from 1. Only programs know numbers.
+    Player(u8),
 }
 
 pub static WHOM: [(Whom, &str, Text); 4] = [

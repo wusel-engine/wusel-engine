@@ -696,6 +696,8 @@ fn every_level_trains_its_own_soldiers() {
         let start = g.players[0].start;
         let at = Spiral::get().up_to(40).iter().map(|e| start.offset(e.dx.into(), e.dy.into())).find(|&c| g.check_build(1, 19, c).is_some()).expect("a place for a smelter");
         g.place_finished_building(1, 19, at).unwrap();
+        // (the map's script gives everybody two in the first moment)
+        g.step(&[]);
         g.set_ai(1, level);
         let soldiers = |g: &Game| {
             let of = |stype: u16| g.entities.iter().filter(|e| e.alive && e.owner == 1 && matches!(&e.kind, Kind::Settler(s) if s.stype == stype)).count();
@@ -724,6 +726,31 @@ fn every_level_trains_its_own_soldiers() {
     assert!(normal[0] == 0 && normal[1] > normal[2], "normal: {normal:?}");
     assert!(hard[0] + hard[1] == 0 && hard[2] >= 3, "hard: {hard:?}");
     assert!(original[0] > 0, "the original's: {original:?}");
+}
+
+/// Computer players of a savegame from before they had a plan of their town, soldiers of their own level
+/// and patience (format 14) go on with all that: an hour later both have more of everything.
+#[test]
+fn computer_players_of_old_savegames_go_on() {
+    use wusel_game::save_layout::{HISTORY, upgrade};
+    let Some(mut g) = game("Map/Multiplayer/Eris.map") else { return };
+    (g.tweaks.make_way, g.tweaks.sturdy_computers, g.tweaks.agreed.peace) = (true, true, 200);
+    g.set_ai(1, 3);
+    g.set_ai(2, 2);
+    (0..35 * 840).for_each(|_| g.step(&[]));
+    // as that version wrote it
+    let old = HISTORY.layouts.iter().find(|l| l.format == 14).unwrap().registry();
+    let old = HISTORY.convert(&bincode::serialize(&g).unwrap(), &HISTORY.current().registry(), &old).unwrap();
+    let mut h: Game = bincode::deserialize(&HISTORY.migrate(&old, 14).unwrap().1).unwrap();
+    upgrade(&mut h, 14);
+    h.rebuild_derived(rules());
+    let has = |g: &Game| [1u8, 2].map(|p| [land(g, p), finished(g, p), g.mil.players[usize::from(p) - 1].soldiers_produced as usize]);
+    let before = has(&h);
+    assert_eq!(before, has(&g));
+    (0..60 * 840).for_each(|_| h.step(&[]));
+    let after = has(&h);
+    eprintln!("land, buildings, soldiers: {before:?}, an hour later {after:?}");
+    assert!(before.iter().flatten().zip(after.iter().flatten()).all(|(b, a)| a > b));
 }
 
 /// Fields of a player that do not touch most of the land.

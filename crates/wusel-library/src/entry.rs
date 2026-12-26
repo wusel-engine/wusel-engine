@@ -119,6 +119,10 @@ pub struct Entry {
     /// How we know: `file`, `page`, `source`, `hand`, `unknown`.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub authors_from: String,
+    /// The part of its collection it is in, as that calls it.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub group: String,
+    /// Who put that together.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub collected_by: Option<String>,
     #[serde(skip_serializing_if = "Words::is_empty")]

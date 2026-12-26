@@ -11,6 +11,10 @@ use std::fmt::Write;
 use std::ops::Range;
 use wusel_lua::{Word, placed};
 
+mod worded;
+
+pub use worded::{Worded, in_languages};
+
 /// Something in a block: what it is, and where it stands in the script.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Term {
@@ -21,6 +25,8 @@ pub struct Term {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Is {
     Text(String),
+    /// `text{ en = "Hello", de = "Hallo" }`, by language.
+    Worded(Vec<(String, String)>),
     Number(f64),
     /// `{ "soldiers", me, "<", 10 }`.
     Sentence(Sentence),
@@ -53,6 +59,13 @@ pub struct On {
     pub at: Range<usize>,
     pub event: Term,
     pub which: Vec<(String, Term)>,
+}
+
+impl On {
+    /// The name of the event, if it is written there.
+    pub fn event_name(&self) -> &str {
+        if let Is::Text(name) = &self.event.is { name } else { "" }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -170,7 +183,10 @@ impl<'a> Blocks<'a> {
             [(Word::Text(t), _)] => Is::Text(t.clone()),
             [(Word::Number(n), _)] => Is::Number(*n),
             [(Word::Sign("-"), _), (Word::Number(n), _)] => Is::Number(-n),
-            _ => self.sentence(&v).filter(|s| !s.name.is_empty()).map_or(Is::Code, Is::Sentence),
+            _ => match self.worded_term(&v) {
+                Some(all) => Is::Worded(all),
+                None => self.sentence(&v).filter(|s| !s.name.is_empty()).map_or(Is::Code, Is::Sentence),
+            },
         };
         Term { at: self.place(&v), is }
     }

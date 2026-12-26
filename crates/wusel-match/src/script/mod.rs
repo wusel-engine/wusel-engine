@@ -19,6 +19,7 @@ pub mod check;
 mod desk;
 pub mod events;
 pub mod head;
+pub mod help;
 pub mod hints;
 mod in_s2;
 mod in_wl;
@@ -31,13 +32,15 @@ pub mod texts;
 pub mod words;
 
 use crate::{GameId, Match, Order, Part, WlNote, add_news, later};
-use desk::PRELUDE;
+/// What is written in Lua itself: its name, and its text.
+pub use desk::PRELUDE;
 use objects::class;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use state::{Area, Kind, Metas, Note, One, Own, Purpose, Scripts, Setting, Shared, Wait};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use wusel_lua::{Lua, Object, Table, Value};
+pub use wusel_lua::{Paint, paints};
 use wusel_s2::notes::Note as Note2;
 use wusel_s3::notify::Notice;
 

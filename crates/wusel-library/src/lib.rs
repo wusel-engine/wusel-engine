@@ -84,6 +84,9 @@
 //! - An entry without a clear licence or a yes has no address: the interface
 //!   opens its page in the browser, and [`Library::add_file`] takes the file
 //!   the player loaded there and recognises it.
+//! - Collections with an index of their own: it is read from where they keep
+//!   it, only to look for a map and to see by its hash whether it is here
+//!   ([`collections`]). Its entries have no address of a file, either.
 //! - The list is signed. A file must have the size and the hash that were
 //!   checked for the list, and come from the names its source has.
 //! - Archives: [`unpack`]. Nothing in them is ever started.
@@ -96,11 +99,12 @@
 //! | `library/<id>/<version>/` | a map or campaign and `entry.json`; in the middle of the id is its source, or `own` for what the player handed over |
 //! | `data/<id>/<version>/` | the data of a free game, `entry.json`, `SOURCE.txt` |
 //! | `library/sources.json` | folders that are only watched, and what is switched off |
-//! | `library/.list/` | the list, its signature, sketches, pictures |
+//! | `library/.list/` | the list, its signature, sketches, pictures, the indexes of collections |
 //! | `library/.work/`, `data/.work/` | unfinished work and parts of downloads |
 
 pub mod address;
 pub mod campaign;
+pub mod collections;
 pub mod download;
 pub mod entry;
 mod error;
@@ -118,6 +122,7 @@ pub mod recognise;
 pub mod sign;
 pub mod sketch;
 pub mod store;
+mod there;
 pub mod unpack;
 pub mod update;
 pub mod widelands;
@@ -130,4 +135,5 @@ pub use library::{Added, Config, Holding, Library, ListStatus, State, Versions};
 pub use list::{Filter, SortBy, find};
 pub use preview::Preview;
 pub use store::{Folders, Installed, InstalledMap};
+pub use there::fingerprint;
 pub use update::ListAddress;

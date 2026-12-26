@@ -146,6 +146,8 @@ pub struct Mission {
 enum Read {
     Described(PathBuf, Option<Description>),
     Economies(Vec<wusel_menu::world::Known>),
+    /// The file here that is the map of the room, by its checksum.
+    Same(u64, Option<PathBuf>),
 }
 
 /// A map, and the match it suggests. A mission of a campaign starts at once if
@@ -212,6 +214,8 @@ pub struct Home {
     keys: controls::Keys,
     opening: Option<Receiver<Result<Opened, String>>>,
     reading: Vec<Receiver<Read>>,
+    /// The checksum of the room's map that was looked for here last; 0: none.
+    sought: u64,
     kitchen: chains::Kitchen,
     /// Two armies that somebody wants to know about.
     arena: arena::Arena,
@@ -576,6 +580,7 @@ impl Home {
             keys,
             opening: None,
             reading: Vec::new(),
+            sought: 0,
             kitchen: Default::default(),
             starting: None,
             simulating: false,
@@ -1094,6 +1099,11 @@ impl Home {
                 w.origins = sources::origins(&self.shelf.library, &w.maps);
                 changed = true;
             }
+            self.compare_maps();
+            if self.maps.done && self.sought != 0 && self.menu.world.same_map.is_none() {
+                // it was looked for before all maps were read
+                self.menu.world.setup.as_ref().map(|s| s.map.clone()).into_iter().for_each(|m| self.seek_map(m));
+            }
         }
         if let Some(m) = self.opening.as_ref().and_then(|r| r.try_recv().ok()) {
             self.opening = None;
@@ -1110,6 +1120,10 @@ impl Home {
         for r in read {
             match r {
                 Read::Described(path, d) => self.menu.described(&mut self.ui, &path, d),
+                Read::Same(sum, path) => {
+                    self.menu.world.same_map = path.map(|p| (sum, p));
+                    changed = true;
+                }
                 Read::Economies(all) => {
                     all.into_iter().for_each(|k| self.menu.world.chains.learn(k));
                     changed = true;
@@ -1198,6 +1212,7 @@ impl Home {
         }
         let w = &mut self.menu.world;
         (w.setup, w.machine) = (Some(setup.clone()), room.machine());
+        let other = (w.machine > 0 && self.sought != setup.map.checksum).then(|| setup.map.clone());
         (w.lobby.chat, w.lobby.may_chat) = (room.said(), room.may_chat());
         w.lobby.needs = room.host_release().map(|v| crate::releases::needs(v, false));
         let since = setup.machines.iter().map(|m| (m.number, crate::dates::month(room.since(m))));
@@ -1206,7 +1221,29 @@ impl Home {
             true => w.lobby.address = code,
             false => w.lobby.code = code,
         }
+        if let Some(map) = other {
+            self.seek_map(map);
+        }
         true
+    }
+
+    /// Whether the host's map is here, too: for a picture of it.
+    fn seek_map(&mut self, map: wusel_match::setup::Map) {
+        self.sought = map.checksum;
+        self.menu.world.same_map = None;
+        if map.checksum == 0 {
+            return;
+        }
+        // most likely it has the same name, but that alone says nothing
+        let mut maps: Vec<_> = self.maps.maps.iter().filter(|m| m.game == map.game && m.path().is_some()).collect();
+        maps.sort_by_key(|m| m.name.show(gather::language()) != map.name);
+        let maps: Vec<PathBuf> = maps.into_iter().filter_map(|m| m.path().map(PathBuf::from)).collect();
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.reading.push(rx);
+        let work = move || _ = tx.send(Read::Same(map.checksum, gather::library_folders().find_map(&maps, map.checksum)));
+        if let Err(e) = std::thread::Builder::new().name("same map".into()).spawn(work) {
+            log::warn!("no thread for the map of the room: {e}");
+        }
     }
 
     /// The set-up of the room is there: go to its page.

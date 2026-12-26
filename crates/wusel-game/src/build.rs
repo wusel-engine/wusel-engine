@@ -30,14 +30,14 @@ fn is_mine(info: &BuildingInfo) -> bool {
 }
 
 /// Map object type of a construction-site stake (`OBJECT_PEG01`).
-const STAKE: u16 = 123;
+pub(crate) const STAKE: u16 = 123;
 
 /// Does the tribe put houses on that ground? (Grass and beach: everybody.)
 pub(crate) fn builds_on(tribe: u8, ground: u8) -> bool {
     crate::folk::builds_on(tribe, ground >> 4)
 }
 
-fn cells(info: &BuildingInfo, m: &wusel_formats::gamedata::Mask, at: Pos) -> Vec<Pos> {
+pub(crate) fn cells(info: &BuildingInfo, m: &wusel_formats::gamedata::Mask, at: Pos) -> Vec<Pos> {
     m.cells(info.hotspot)
         .map(|(dx, dy)| at.offset(dx, dy))
         .collect()
@@ -345,7 +345,9 @@ impl Game {
             catches: Vec::new(),
         };
         let id = self.entities.create(player, tribe, at, Kind::Building(b))?;
-        self.entities.get_mut(id)?.health = info.hitpoints;
+        // (a site that can be attacked has yet to grow)
+        let site = self.numbers().sites_attacked != 0 && self.entities.building(id)?.site.is_some();
+        self.entities.get_mut(id)?.health = if site { 1 } else { info.hitpoints };
         Some(id)
     }
 
@@ -871,8 +873,26 @@ impl Game {
             }
         }
         let s = self.site_mut(id);
-        s.work_done = (s.work_done + ticks).min(s.work_total);
+        let before = s.work_done;
+        s.work_done = (before + ticks).min(s.work_total);
+        let (now, all) = (s.work_done, s.work_total.max(1));
+        if self.numbers().sites_attacked != 0 {
+            // half of its health grows with the work, the rest comes when it is ready
+            let full = self.site_full_health(id);
+            let part = |done: u32| full / 2 * done as i32 / all as i32;
+            if let Some(e) = self.entities.get_mut(id) {
+                e.health = (e.health + part(now) - part(before)).clamp(1, full.max(1));
+            }
+        }
         true
+    }
+
+    fn site_full_health(&self, id: Id) -> i32 {
+        let b = self.entities.get(id).zip(self.entities.building(id));
+        b.and_then(|(e, b)| self.building_info(e.tribe, b.btype)).map_or(1, |i| {
+            let tower = crate::military::bt::is_tower(i.id as u16);
+            (if tower { i.hitpoints / 4 } else { i.hitpoints }).max(1)
+        })
     }
 
     /// Stakes (`OBJECT_PEG01`) at the footprint's farthest cell in each of
@@ -942,6 +962,12 @@ impl Game {
         }
         for d in &site.diggers {
             self.release_settler(*d);
+        }
+        if self.numbers().sites_attacked != 0 {
+            let full = self.site_full_health(id);
+            if let Some(e) = self.entities.get_mut(id) {
+                e.health = (e.health + full / 2).min(full);
+            }
         }
         self.finish_building(id);
     }
@@ -1087,6 +1113,12 @@ impl Game {
         self.happens_to(id, |player, building, at| Happened::Gone { player, building, btype: b.btype, at, by });
         if b.site.is_some() {
             self.delete_stakes(id);
+        } else if info.house_kind == house::BIGTEMPLE && self.numbers().temple_loss > 0 {
+            let gave = self.rules().config.int("MAGIC", "ManaPerBigTemple", 8);
+            let gone = gave * self.numbers().temple_loss / 100;
+            if let Some(p) = self.player_mut(owner) {
+                p.mana = p.mana.saturating_sub(gone.max(0) as _);
+            }
         }
         self.falls.push(crate::game::Fall { at, btype: b.btype, big: info.big, destroyed: !by_player });
         // whoever brings something here or was to fetch something is free where he is

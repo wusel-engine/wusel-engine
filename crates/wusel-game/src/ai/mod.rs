@@ -402,6 +402,13 @@ impl Game {
         }
     }
 
+    /// In older savegames nobody had noted how much a computer player puts up with: the peaceful ones
+    /// are those who attack nobody by themselves.
+    pub(crate) fn peaceful_ones_are_patient(&mut self) {
+        let peaceful = |p: &&mut PlayerAi| p.vars.get(var::ATTACK_MODE) == Some(&[0; 3]);
+        self.ai.players.iter_mut().filter(peaceful).for_each(|p| p.patience = grudge::LATE);
+    }
+
     /// The computer player never sends its army out, or sends it early and against almost anybody.
     /// Once, when the match begins; it is kept in the variables that the maps' scripts know.
     pub fn set_ai_temper(&mut self, player: u8, aggressive: bool) {
