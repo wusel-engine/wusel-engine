@@ -1659,6 +1659,11 @@ impl Ui {
                         if let Some(s) = self.image(device, queue, cache, gfx, img, variant) {
                             batch.push_scaled(&s, at, times, [255; 4]);
                         }
+                        let glow = if (ci, k.id) == script::LETTER { self.letter_glow() } else { 0 };
+                        let lit = script::LIT[usize::from(st.pressed)];
+                        if let Some(s) = (glow > 0).then(|| self.image(device, queue, cache, gfx, lit, variant)).flatten() {
+                            batch.push_scaled(&s, at, times, [255, 255, 255, glow]);
+                        }
                     }
                 }
                 if let Some(t) = st.text.as_ref().filter(|t| !t.is_empty()) {
