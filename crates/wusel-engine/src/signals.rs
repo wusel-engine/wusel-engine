@@ -21,7 +21,7 @@ use wusel_players::marks::Mark;
 use wusel_sound::signal::Kind;
 
 /// Seconds a signal is seen.
-const STAY: f32 = 6.0;
+pub const STAY: f32 = 6.0;
 /// It fades away in the last ones.
 const FADE: f32 = 0.6;
 /// So many signals a player can give in so many seconds. (The match counts, too, for those of
@@ -129,12 +129,16 @@ pub struct Seen {
     pub shown: Shown,
     pub color: [u8; 3],
     pub age: f32,
+    /// Seconds it is seen.
+    stay: f32,
     /// A script of the match shows it, no ally: to be seen without signals, too.
     of_script: bool,
 }
 
 /// Of the signs that a script sets, which are nobody's.
 const OF_SCRIPT: [u8; 3] = [255, 236, 140];
+/// So many of them at once: a script may set one in every tick.
+const MOST_OF_SCRIPT: usize = 50;
 
 /// One that has just come.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -172,7 +176,7 @@ impl Signals {
     pub fn look(&mut self, m: &Match, dt: f32, names: impl Fn() -> BTreeMap<u8, String>) -> Vec<New> {
         self.clock += f64::from(dt);
         self.seen.iter_mut().for_each(|s| s.age += dt);
-        self.seen.retain(|s| s.age < STAY);
+        self.seen.retain(|s| s.age < s.stay);
         let tick = m.tick();
         let after = self.after.replace(tick);
         if !options::on("signals") {
@@ -191,7 +195,7 @@ impl Signals {
         let (names, mut new) = (names(), Vec::new());
         for shown in come.into_iter().filter(|s| !names.get(&s.player).is_some_and(|n| is_muted(n))) {
             let color = crate::table::color(m, shown.player);
-            self.seen.push(Seen { shown, color, age: 0.0, of_script: false });
+            self.seen.push(Seen { shown, color, age: 0.0, stay: STAY, of_script: false });
             let given = self.given.iter().position(|g| (g.0, g.2, g.3) == (shown.player, shown.signal, shown.at));
             new.push(New { shown, own: given.map(|i| self.given.remove(i)).is_some() });
         }
@@ -201,13 +205,20 @@ impl Signals {
     /// One of somebody who watches a replay together with others: for everybody who does, whatever
     /// they see. (It has no player.)
     pub fn show(&mut self, signal: Signal, at: [u16; 2], color: [u8; 3]) {
-        self.seen.push(Seen { shown: Shown { player: 0, signal, at, tick: 0 }, color, age: 0.0, of_script: false });
+        self.seen.push(Seen { shown: Shown { player: 0, signal, at, tick: 0 }, color, age: 0.0, stay: STAY, of_script: false });
     }
 
-    /// One that a script sets for a player; `None`: for whoever watches.
-    pub fn point(&mut self, player: Option<u8>, at: [u16; 2]) {
+    /// One that a script sets for a player for so many seconds, in place of the one that is there;
+    /// `None`: for whoever watches.
+    pub fn point(&mut self, player: Option<u8>, at: [u16; 2], stay: f32) {
         let shown = Shown { player: player.unwrap_or(0), signal: Signal::Look, at, tick: 0 };
-        self.seen.push(Seen { shown, color: OF_SCRIPT, age: 0.0, of_script: true });
+        self.seen.retain(|s| !s.of_script || s.shown != shown);
+        if self.seen.iter().filter(|s| s.of_script).count() >= MOST_OF_SCRIPT
+            && let Some(oldest) = self.seen.iter().position(|s| s.of_script)
+        {
+            self.seen.remove(oldest);
+        }
+        self.seen.push(Seen { shown, color: OF_SCRIPT, age: 0.0, stay, of_script: true });
     }
 
     /// Those that a player is to see; `None`: everybody's. (Whoever watches sees them all.)
@@ -257,7 +268,7 @@ const TIP: f32 = 0.95;
 /// messages at the upper edge; `edge_used`: where others are at the edge.
 fn stamps(s: &Seen, at: [f32; 2], open: [f32; 4], k: f32, lines: f32, edge_used: &mut Vec<[f32; 2]>) -> Vec<Stamp> {
     let size = 30.0 * k;
-    let fade = ((STAY - s.age) / FADE).clamp(0.0, 1.0);
+    let fade = ((s.stay - s.age) / FADE).clamp(0.0, 1.0);
     let tint = |[r, g, b]: [u8; 3], a: f32| [r, g, b, (255.0 * a * fade) as u8];
     let square = |c: [f32; 2], size: f32| [c[0] - size / 2.0, c[1] - size / 2.0, size, size];
     let edge = size * 1.1;
@@ -457,7 +468,24 @@ mod tests {
     use super::*;
 
     fn seen(age: f32) -> Seen {
-        Seen { shown: Shown { player: 1, signal: Signal::Attack, at: [3, 4], tick: 9 }, color: [200, 0, 0], age, of_script: false }
+        Seen { shown: Shown { player: 1, signal: Signal::Attack, at: [3, 4], tick: 9 }, color: [200, 0, 0], age, stay: STAY, of_script: false }
+    }
+
+    /// Those of scripts stay as long as they say, one at a place, and not too many.
+    #[test]
+    fn signs_of_scripts() {
+        let mut all = Signals::default();
+        for _ in 0..3 {
+            all.point(Some(1), [3, 4], 20.0);
+        }
+        assert_eq!(all.seen.len(), 1);
+        let fade = |s: &Seen| stamps(s, [400.0, 300.0], [0.0, 0.0, 800.0, 600.0], 1.0, 0.0, &mut Vec::new()).iter().map(|s| s.2[3]).max();
+        all.grow(STAY + 1.0);
+        assert_eq!(fade(&all.seen[0]), Some(255));
+        all.grow(20.0);
+        assert_eq!(fade(&all.seen[0]), Some(0));
+        (0..500).for_each(|n| all.point(Some(1), [n, 4], 20.0));
+        assert_eq!((all.seen.len(), all.seen.last().unwrap().shown.at), (MOST_OF_SCRIPT, [499, 4]));
     }
 
     /// In view it is where the place is, else at the edge in its direction.

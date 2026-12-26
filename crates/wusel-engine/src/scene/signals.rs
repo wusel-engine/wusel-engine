@@ -203,15 +203,15 @@ impl Scene {
             match told {
                 crate::told::Told::Line { text, at, is_error } => self.ui.push_message(text, at.map(place), is_error),
                 crate::told::Told::Look(at) => self.center_on(place(at)),
-                crate::told::Told::Point(at) => self.point_out(place(at)),
+                crate::told::Told::Point(at) => self.point_out(place(at), signals::STAY),
             }
         }
     }
 
-    /// A script shows a place to whoever looks here.
-    pub(crate) fn point_out(&mut self, at: Pos) {
+    /// A script shows a place to whoever looks here, for so many seconds.
+    pub(crate) fn point_out(&mut self, at: Pos, stay: f32) {
         let viewer = self.viewer();
-        self.signs.all.point(viewer, [at.x as u16, at.y as u16]);
+        self.signs.all.point(viewer, [at.x as u16, at.y as u16], stay);
         if self.audio.is_heard() && signals::may_sound() {
             self.audio.signal(signals::sound_of(Signal::Look));
         }

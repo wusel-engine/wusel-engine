@@ -1481,7 +1481,7 @@ impl Play {
                     said.push(text);
                 }
                 crate::told::Told::Point(at) => {
-                    self.signals.point(viewers[seat], at);
+                    self.signals.point(viewers[seat], at, signals::STAY);
                     if signals::may_sound() {
                         self.table.signal_sound(signals::sound_of(Signal::Look));
                     }

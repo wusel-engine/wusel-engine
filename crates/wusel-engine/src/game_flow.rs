@@ -231,9 +231,9 @@ impl Scene {
                 let place = told.place.and_then(|(x, y)| self.cell_pos(x, y));
                 self.ui.push_told(told.text, place, told.seconds);
             }
-            ScriptOutput::Point { x, y, to, .. } if self.is_meant(&to) => {
+            ScriptOutput::Point { x, y, seconds, to } if self.is_meant(&to) => {
                 if let Some(at) = self.cell_pos(x, y) {
-                    self.point_out(at);
+                    self.point_out(at, seconds.clamp(1, 600) as f32);
                 }
             }
             ScriptOutput::Message(_) | ScriptOutput::Point { .. } => {}
