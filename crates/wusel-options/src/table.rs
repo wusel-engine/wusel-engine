@@ -138,7 +138,7 @@ pub const OPTIONS: &[Opt] = &[
     Opt { games: &[S4], ..global("own_music", Kind::Switch) },
     global("controller", Kind::Switch),
     global("auto_updates", Kind::Switch),
-    global("start_menu", Kind::Switch),
+    global("desktop_entry", Kind::Switch),
     global("show_changelog", Kind::Switch),
     global("crash_reports", Kind::Switch),
     global("offer_warpzone", Kind::Switch),
