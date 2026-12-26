@@ -57,6 +57,8 @@ const LIGHT: [u8; 4] = [255, 206, 70, 120];
 /// So large are the sign of a list, an arrow and the sign before a line, and so much room has that.
 const SIGN: f32 = 32.0;
 const ARROW: f32 = 24.0;
+/// What a sign has around it on both sides together, with its frame.
+const AROUND: f32 = 14.0;
 const MARK: f32 = 22.0;
 const BESIDE: f32 = 24.0;
 /// So long what somebody says stands there if the box is closed.
@@ -276,7 +278,7 @@ struct Head {
 /// `counts`: how wide the numbers beside the signs are. `wide`: the whole width; otherwise the box is
 /// only as wide as the signs and the button, and that is given back with it.
 fn head([x, y, w, _]: [f32; 4], counts: [f32; 3], size: Size, wide: bool) -> (Head, f32) {
-    let button = SIGN + 14.0;
+    let button = SIGN + AROUND;
     let high = FRAME + HEAD + if size == Size::Folded { FRAME } else { GAP / 2.0 };
     let mut left = x + FRAME;
     let tabs = counts.map(|count| {
@@ -602,7 +604,8 @@ impl Ui {
         let says = if folded { self.headline(true) } else { Vec::new() };
         let new = [0, self.news.chat.len().saturating_sub(self.news.read), self.waiting()];
         let numbers = new.map(|n| if n > 0 { n.to_string() } else { String::new() });
-        let counts = [0, 1, 2].map(|n| if new[n] > 0 { self.text.line_width(&numbers[n], NAME).ceil() + 4.0 } else { 0.0 });
+        // (with room for the thicker frame of the open list)
+        let counts = [0, 1, 2].map(|n| if new[n] > 0 { self.text.line_width(&numbers[n], NAME).ceil() + 8.0 } else { 0.0 });
         let high = high(size, self.touch, height);
         let area = [width - wide, height - high, wide, high];
         let (head, wide) = head(area, counts, size, !folded || !says.is_empty());
@@ -651,9 +654,7 @@ impl Ui {
             let lit = over(at) || calls && tab == Tab::Notes;
             self.draw_place(gpu, cache, sets, batch, white, at, open, lit);
             let colour = if open || lit { signs::BRIGHT } else { signs::GOLD };
-            let beside = if count.is_empty() { 0.0 } else { self.text.line_width(count, NAME).ceil() + 4.0 };
-            let left = at[0] + ((at[2] - SIGN - beside) / 2.0).round();
-            let top = at[1] + FRAME;
+            let (left, top, beside) = (at[0] + AROUND / 2.0, at[1] + FRAME, at[2] - SIGN - AROUND);
             self.news.signs.draw(gpu, cache, batch, sign, colour, [left, top, SIGN, HEAD]);
             self.text.draw(gpu.0, gpu.1, &mut cache.atlas, batch, count, NAME, [left + SIGN + 2.0, top, beside, HEAD], Align::Left, true, false);
             self.news.drawn.push((at, Press::Tab(tab), Some(name)));
