@@ -2,14 +2,6 @@
 # art/menu/village: two pixels of them are a unit, 14 units around a board
 # belong to its shadow.
 name = village
-panels = true
-page_width = 1840
-# the room with whoever is at work there stays in sight at the left of a page
-page_free = 0.28
-page_most = 1480
-target = 62
-gap = 14
-bar = 12
 ring = 0
 ring_gap = 3
 ring_color = ffd76a
@@ -30,37 +22,20 @@ quick = 0.09
 
 # names: Alegreya; texts: Alegreya Sans
 text.title.fonts = alegreya, bold, chinese!
-text.title.size = 60
-text.title.min = 36
-text.title.line = 1.1
 text.head.fonts = alegreya, bold, chinese!
-text.head.size = 40
-text.head.min = 26
-text.head.line = 1.12
 text.label.fonts = alegreya, bold, chinese!
-text.label.size = 30
-text.label.min = 23
-text.label.line = 1.12
 text.body.fonts = alegreya-sans, regular, chinese
 text.body.strong = alegreya-sans-bold, bold, chinese!
-text.body.size = 30
-text.body.line = 1.24
 text.note.fonts = alegreya-sans, regular, chinese
 text.note.strong = alegreya-sans-bold, bold, chinese!
-text.note.size = 27
-text.note.min = 23
-text.note.line = 1.2
 text.table.fonts = alegreya-sans, regular, chinese
 text.table.strong = alegreya-sans-bold, bold, chinese!
-text.table.size = 30
 
 # the board a page stands on: dark, so that each of the light lines on it is seen
 panel.picture = village.panel
 panel.edge = 70
 panel.edge_scale = 0.6714
 panel.shadow = 14
-panel.pad_x = 26
-panel.pad_y = 24
 panel.ink = fff3d6
 panel.note = e2d3ae
 # paper for what is told
@@ -68,8 +43,6 @@ bar.picture = village.sheet
 bar.edge = 60
 bar.edge_scale = 0.5
 bar.shadow = 14
-bar.pad_x = 34
-bar.pad_y = 30
 bar.ink = 33200f
 bar.note = 5a412a
 # a question
@@ -77,8 +50,6 @@ sheet.picture = village.panel
 sheet.edge = 70
 sheet.edge_scale = 0.6714
 sheet.shadow = 14
-sheet.pad_x = 34
-sheet.pad_y = 30
 sheet.ink = fff3d6
 sheet.note = e2d3ae
 
@@ -93,7 +64,6 @@ button.joint = 90
 button.shadow = 14
 button.ink = 33200f
 button.note = 5a412a
-button.pad_x = 24
 main.picture = village.big-gold
 main.picture_focus = village.big-gold-red
 main.picture_down = village.big-gold-red
@@ -103,7 +73,6 @@ main.edge_scale = 0.5
 main.shadow = 14
 main.ink = 33200f
 main.note = 5a412a
-main.pad_x = 26
 card.picture = village.card
 card.picture_focus = village.card-red
 card.picture_chosen = village.card-gold
@@ -113,8 +82,6 @@ card.edge_scale = 0.5
 card.shadow = 14
 card.ink = 33200f
 card.note = 5a412a
-card.pad_x = 13
-card.pad_y = 12
 # a plank for each line
 row.picture = village.ledge
 row.picture_focus = village.ledge-red
@@ -125,8 +92,6 @@ row.edge_scale = 0.5
 row.shadow = 4
 row.ink = 33200f
 row.note = 5a412a
-row.pad_x = 18
-row.pad_y = 6
 # only seen while somebody is there
 quiet.picture_focus = village.slip-red
 quiet.picture_down = village.slip-red
@@ -135,12 +100,8 @@ quiet.edge_scale = 0.5
 quiet.shadow = 14
 quiet.fill = 00000000
 quiet.ink = 00000000
-quiet.pad_x = 14
-quiet.pad_y = 6
 strip.fill = 00000000
 strip.line = 0
-strip.pad_x = 0
-strip.pad_y = 2
 strip.ink = fff3d6
 strip.note = e2d3ae
 tab.picture = village.slip
@@ -154,7 +115,6 @@ tab.joint = 90
 tab.shadow = 14
 tab.ink = 33200f
 tab.note = 5a412a
-tab.pad_x = 20
 key.picture = village.slip
 key.picture_focus = village.slip-red
 key.picture_chosen = village.slip-gold
@@ -174,7 +134,6 @@ field.edge_scale = 0.5
 field.shadow = 14
 field.ink = fff3d6
 field.note = d9c49a
-field.pad_x = 18
 # the name of a page, and what is said in passing
 bubble.picture = village.small-dark
 bubble.picture_focus = village.small-red
@@ -182,7 +141,6 @@ bubble.picture_down = village.small-red
 bubble.edge = 50
 bubble.edge_scale = 0.5
 bubble.shadow = 14
-bubble.pad_x = 20
 bubble.ink = fff3d6
 bubble.note = e2d3ae
 # (dark, for a name below somebody)

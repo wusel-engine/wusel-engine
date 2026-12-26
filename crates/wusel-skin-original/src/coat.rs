@@ -16,7 +16,7 @@ use wusel_ui::{
     page::*,
     party,
     screen::Room,
-    theme::{Plate, Role, Theme},
+    theme::{MEASURES, Plate, Role, Theme},
 };
 
 /// Colours as they are written in a theme.
@@ -113,29 +113,28 @@ fn hue(c: u32) -> Hue {
     [16, 8, 0].map(|s| (c >> s & 255) as f32)
 }
 
-/// Its theme: what all share, and its own colours.
+/// Its theme: the sizes, what all share, and its own colours.
 pub fn theme(game: GameId) -> String {
     let c = coat(game);
-    let mut t = String::from(include_str!("coat.theme"));
+    let mut t = [MEASURES, include_str!("coat.theme")].concat();
     let edges = format!("edges = {}", stuff::EDGE);
-    // plate, its pictures (as it is, with the focus, chosen, pressed), and the air inside it
-    for (name, of, pad) in [
-        ("panel", ["panel", "", "", ""], (26, 22)),
-        ("bar", ["panel", "", "", ""], (30, 22)),
-        ("sheet", ["panel", "", "", ""], (40, 34)),
-        ("button", ["button", "button-lit", "main", "button-down"], (22, 5)),
-        ("main", ["main", "main-lit", "main-down", "main-down"], (24, 5)),
-        ("tab", ["button", "button-lit", "main", "button-down"], (20, 5)),
-        ("key", ["button", "button-lit", "main", "button-down"], (10, 3)),
-        ("card", ["field", "field-lit", "main", "field"], (12, 12)),
-        ("row", ["field", "field-lit", "main", "field"], (18, 6)),
-        ("field", ["field", "field-lit", "field-lit", "field"], (18, 5)),
+    // plate, and its pictures (as it is, with the focus, chosen, pressed)
+    for (name, of) in [
+        ("panel", ["panel", "", "", ""]),
+        ("bar", ["panel", "", "", ""]),
+        ("sheet", ["panel", "", "", ""]),
+        ("button", ["button", "button-lit", "main", "button-down"]),
+        ("main", ["main", "main-lit", "main-down", "main-down"]),
+        ("tab", ["button", "button-lit", "main", "button-down"]),
+        ("key", ["button", "button-lit", "main", "button-down"]),
+        ("card", ["field", "field-lit", "main", "field"]),
+        ("row", ["field", "field-lit", "main", "field"]),
+        ("field", ["field", "field-lit", "field-lit", "field"]),
     ] {
         for (state, picture) in ["", "_focus", "_chosen", "_down"].iter().zip(of).filter(|p| !p.1.is_empty()) {
             _ = writeln!(t, "{name}.picture{state} = coat.{picture}");
         }
         _ = writeln!(t, "{name}.{edges}\n{name}.edge_scale = {}\n{name}.repeat = both\n{name}.shadow = 0", stuff::SCALE);
-        _ = writeln!(t, "{name}.pad_x = {}\n{name}.pad_y = {}", pad.0, pad.1);
     }
     for name in ["panel", "bar", "sheet", "button", "main", "tab", "key", "card", "row", "field", "quiet", "strip", "bubble", "page"] {
         _ = writeln!(t, "{name}.ink = {:06x}\n{name}.note = {:06x}", c.ink, if ["button", "main", "tab", "key"].contains(&name) { c.ink } else { c.note });

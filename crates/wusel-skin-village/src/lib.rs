@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! A skin for every page outside a match: a settlement. The start page is the
-//! village itself, every way to go is a house in it, and each page is a room
-//! of one of these houses with boards for what the page is about.
+//! village itself, every way to go is a house in it, and each page is a board
+//! in a room of one of these houses. All but the start page and the setup have
+//! the arrangement and the sizes of our menus for the games
+//! ([`MEASURES`]): here are only wood, paper, colours and letters.
 //!
 //! ```no_run
 //! use std::rc::Rc;
@@ -48,7 +50,7 @@ use wusel_ui::{
     scene::{Layout, Scene},
     screen::Room,
     skin::{Backdrop, Go, Skin},
-    theme::Theme,
+    theme::{MEASURES, Theme},
 };
 
 /// The pages on which the settlers build the program.
@@ -79,9 +81,11 @@ impl Village {
     /// With another text than `village.theme`, to try one.
     pub fn with_theme(text: &str) -> Village {
         let mut theme = Theme::default();
-        // the file belongs to the program: a mistake shows in the tests
-        if let Err(e) = theme.read(text) {
-            eprintln!("village.theme, {e}");
+        // the files belong to the program: a mistake shows in the tests
+        for text in [MEASURES, text] {
+            if let Err(e) = theme.read(text) {
+                eprintln!("village.theme, {e}");
+            }
         }
         Village { theme, rooms: rooms::scenes(), village: village().map(Rc::new), touched: Cell::new(false) }
     }
@@ -237,6 +241,10 @@ mod tests {
     #[test]
     fn the_data_has_no_mistakes() {
         assert_eq!(Theme::default().read(include_str!("village.theme")), Ok(()));
+        // (a size of its own would move something away from where our menus for the games have it)
+        let named = |text: &'static str| text.lines().filter(|l| !l.starts_with('#')).filter_map(|l| Some(l.split_once(" = ")?.0)).collect::<Vec<_>>();
+        let sizes = named(MEASURES);
+        assert_eq!(named(include_str!("village.theme")).into_iter().filter(|k| sizes.contains(k)).collect::<Vec<_>>(), Vec::<&str>::new());
         assert!(Scene::read("village", include_str!("village.scene")).is_ok());
         let all = village();
         for s in &all {
