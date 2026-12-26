@@ -42,7 +42,7 @@ fn people(slot: &'static str, count: u8) -> Body {
 
 fn state(page: Page, off: bool) -> Page {
     let slider = Value::Slider { v: 4000.0, from: 0.0, to: 9000.0, step: 1.0, unit: "".into() };
-    let time = Entry { id: TIME, name: "A map with quite a long name".into(), help: "Only Someone with a long name may do this".into(), value: slider, changed: false, off, leads: false, mark: None };
+    let time = Entry { off, ..Entry::new(TIME, "A map with quite a long name", "Only Someone with a long name may do this", slider) };
     let mut page = page.with("state", Body::Story { title: "1:06:40".into(), text: "2:30:00 · paused".into(), pic: None }).with("time", Body::Options([time].into()));
     page.marks.push((TIME, (0..40).map(|n| (n as f32 * 230.0, [220, 40, 40, 255])).collect()));
     page

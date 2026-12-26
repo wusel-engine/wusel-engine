@@ -774,16 +774,9 @@ fn page_of(now: &Shown) -> Page {
     }
     page = page.with("state", Body::Story { title: now.passed.as_str().into(), text: now.rest.as_str().into(), pic: None });
     if !now.live {
-        let time = Entry {
-            id: TIME,
-            name: now.about.as_str().into(),
-            help: now.steers.as_ref().err().unwrap_or(&now.about).as_str().into(),
-            value: Value::Slider { v: now.at as f32, from: 0.0, to: now.length.max(1) as f32, step: 1.0, unit: "".into() },
-            changed: false,
-            off: now.asks || now.steers.is_err(),
-            leads: false,
-            mark: None,
-        };
+        let slider = Value::Slider { v: now.at as f32, from: 0.0, to: now.length.max(1) as f32, step: 1.0, unit: "".into() };
+        let help = now.steers.as_ref().err().unwrap_or(&now.about);
+        let time = Entry { off: now.asks || now.steers.is_err(), ..Entry::new(TIME, &now.about, help, slider) };
         page.marks.push((TIME, now.marks.as_slice().into()));
         page = page.with("time", Body::Options([time].into()));
     }
