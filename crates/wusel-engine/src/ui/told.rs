@@ -149,7 +149,9 @@ impl Ui {
             return true;
         }
         let round = *self.round[on].get_or_insert_with(|| cache.atlas.add(device, queue, SIDE, SIDE, &round(SIDE, on == 1), [0.0; 2]));
-        batch.push_rect(&round, e.rect, [255; 4]);
+        // (a finger may be a little beside it)
+        let [x, y, w, h] = e.rect;
+        batch.push_rect(&round, [x + 2.0, y + 2.0, w - 4.0, h - 4.0], [255; 4]);
         false
     }
 

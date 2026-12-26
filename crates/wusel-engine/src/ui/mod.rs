@@ -2095,15 +2095,18 @@ mod tests {
             let ui = Ui::new(&dir, tribe, rules.names()).unwrap();
             for n in 14..=24 {
                 let c = ui.container(n).unwrap();
-                let next = c.controls.iter().find(|k| ui.tname(k.tooltip) == "GUI_CT_NEXT_TT").unwrap();
-                let [x, y, w, h] = panels::chains_place(c, next).map(|v| v as i32);
-                for k in &c.controls {
+                let [x, y, w, h] = panels::chains_place(c).map(|v| v as i32);
+                // (the name of the building makes room for it: `name_house`)
+                let name = c.controls.iter().find(|k| k.kind == 4 && k.font == 4 && k.width >= 150 && k.y < 20).unwrap();
+                for k in c.controls.iter().filter(|k| k.id != name.id) {
                     let (kx, ky) = (i32::from(c.x) + i32::from(k.x), i32::from(c.y) + i32::from(k.y));
                     let apart = kx >= x + w || kx + i32::from(k.width) <= x || ky >= y + h || ky + i32::from(k.height) <= y;
                     assert!(apart, "tribe {tribe}, panel {n}: {} at {kx},{ky} lies under {x},{y}", ui.tname(k.tooltip));
                 }
-                // (inside of the panel's frame)
-                assert!(x > i32::from(c.x) + 60 && y < i32::from(c.y) + 140, "tribe {tribe}, panel {n}: {x},{y}");
+                // (in the line of the name)
+                let line = i32::from(c.y) + i32::from(name.y);
+                assert!(y <= line && y + h >= line + i32::from(name.height), "tribe {tribe}, panel {n}: {x},{y}");
+                assert!(x + w <= i32::from(c.x) + i32::from(c.width), "tribe {tribe}, panel {n}: {x},{y}");
             }
         }
     }

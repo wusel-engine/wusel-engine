@@ -640,6 +640,7 @@
  "The Settlers IV: maps with scripts for Settlers United can be played: the words its plugin adds (`SU.…`) work here, too.": "《工人物语4》：现在可以游玩带有 Settlers United 脚本的地图：其插件添加的指令（`SU.…`）在这里同样有效。",
  "\"More maps\": about 1,330 maps for The Settlers IV from the collection of Settlers United can now be downloaded in the game, one by one or a whole group at once. They come straight from the collection on GitHub and then stand among your own maps.": "“更多地图”：现在可以在游戏中下载 Settlers United 合集里的约1330张《工人物语4》地图，可逐张下载，也可一次下载整个分组。地图直接来自 GitHub 上的合集，下载后就在你自己的地图里。",
  "Settlers IV: the building sites of smiths, vehicle halls, shipyards, barracks and storage areas show their settings right away, in the column beside the window, as the finished house does. The button on the site now says what it sets (\"Set production\", \"Choose goods\", …), and sites with nothing to set but their working area have none any more (option \"Set up while it is built\").": "The Settlers IV：铁匠铺、车辆工坊、造船厂、兵营和仓库的工地会像建成后的房屋一样，立即在窗口旁边的栏中显示设置。工地上的按钮现在会说明它设置什么（“设置生产”、“选择货物”……），只有工作区域可设置的工地不再有这个按钮（选项“建造时即可设置”）。",
+ "Settlers IV: the \"?\" of a building's window stands at the end of the line with its name, the same for every building, away from the game's buttons.": "The Settlers IV：建筑窗口中的“?”现在位于名称所在行的末尾，所有建筑都一样，不再靠近游戏原有的按钮。",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "引擎内部的小修复和改进，这次没有新内容可看。",
  "Small fixes and improvements.": "小修复和改进。",
  "0.4.357": [
