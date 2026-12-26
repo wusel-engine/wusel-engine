@@ -57,6 +57,8 @@ pub struct GameResult {
     pub title: String,
     /// The name of the text the map's script has for it.
     pub message: Option<String>,
+    /// Seconds of the match until it was won or lost.
+    pub decided: Option<u32>,
 }
 
 /// Title and task of a map: `title@task@text`, or `$NAME$` for one of the game's texts.

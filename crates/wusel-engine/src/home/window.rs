@@ -534,6 +534,9 @@ pub fn outcome(r: &Running) -> Option<Outcome> {
     let here: Vec<u8> = t.seats.iter().filter_map(|s| s.player).collect();
     let known = standing(m, &table::names(&t.session, &t.seats), &here, false);
     let replay = after::recording(r);
+    // (whoever has lost need not wait for the others)
+    let own = m.chronicle().ends().iter().filter(|e| e.second > 0 && here.contains(&e.player)).map(|e| e.second).max();
+    let known = Outcome { decided: known.decided.or(own), ..known };
     Some(Outcome { won: Some(won), title: t.title().into(), again: !t.session.is_multiplayer(), rewatch: replay.is_some(), replay, ..known })
 }
 
@@ -561,6 +564,8 @@ pub fn outcome_s4(r: &Running, res: &launch::GameResult) -> Outcome {
         again: !network,
         rewatch: replay.is_some(),
         replay,
+        // (a script decides without the rules of the match, and whoever has lost need not wait for the others)
+        decided: known.decided.or(res.decided),
         ..known
     }
 }
