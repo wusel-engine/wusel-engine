@@ -135,6 +135,8 @@ pub struct World {
     pub recent: Vec<Recent>,
     pub honours: Vec<Honour>,
     pub credits: Vec<Credit>,
+    /// The program runs without being installed, for a try.
+    pub trying: bool,
     pub update: Update,
     /// It came while the program was running, not when it was started.
     pub update_came: bool,
@@ -263,12 +265,25 @@ pub struct Installing {
     pub removing: bool,
     /// It was started from a folder where nothing stays for long.
     pub passing: bool,
+    /// There is a newer version than the one in this file, and how many bytes it has.
+    pub newest: Option<(String, u64)>,
+    /// Somebody wants the one in this file all the same.
+    pub keeps_own: bool,
+    /// The version that is there now, if it could not be the newest.
+    pub got: Option<String>,
     /// It is being done: how much of it (0 to 1).
     pub part: Option<f32>,
     /// It is done; the player has not said yet how to go on.
     pub done: Option<Settled>,
     /// Why it did not work, ready to read.
     pub failed: Option<String>,
+}
+
+impl Installing {
+    /// The newer version that goes there instead of the one in this file.
+    pub fn takes(&self) -> Option<&str> {
+        self.newest.as_ref().filter(|_| !self.keeps_own).map(|n| &*n.0)
+    }
 }
 
 /// How the program has left this computer behind.

@@ -127,6 +127,11 @@ pub fn wait() {
     }
 }
 
+/// Whether the build has an updater at all.
+pub fn is_built_in() -> bool {
+    !BUILT_WITHOUT
+}
+
 /// Whether this program gets its releases itself: no launcher does, and it is not one that
 /// another release has fetched (`releases.rs`), nor the setup among the downloads.
 pub fn on_our_own() -> bool {
@@ -244,6 +249,8 @@ fn download(url: &str, to: &Path, watch: &mut dyn FnMut(f32) -> bool) -> Result<
 /// The package of a release for this system.
 pub(crate) struct Package {
     pub name: String,
+    /// In bytes, as far as somebody says so.
+    pub size: u64,
     url: String,
     sums: String,
 }
@@ -262,7 +269,8 @@ impl Package {
         let ours = |n: &str| n.ends_with(suffix) && n.starts_with("wusel-engine-") && !n.starts_with("wusel-engine-wz-") && !n.contains(['/', '\\']);
         let (name, url) = url_of(&ours).context("the release has no package for this platform")?;
         let (_, sums) = url_of(&|n: &str| n == "SHA256SUMS").context("the release has no SHA256SUMS")?;
-        Ok(Package { name, url, sums })
+        let size = assets.iter().find(|a| a["name"].as_str() == Some(&*name)).and_then(|a| a["size"].as_u64()).unwrap_or(0);
+        Ok(Package { name, size, url, sums })
     }
 
     /// Into the folder `to`, checked against the release's `SHA256SUMS`.

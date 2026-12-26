@@ -22,7 +22,7 @@ const POINTS: usize = 2;
 const LONG: usize = 170;
 
 /// Whether the version `a` came after `b`.
-fn after(a: &str, b: &str) -> bool {
+pub(super) fn after(a: &str, b: &str) -> bool {
     let numbers = |v: &str| v.split(['.', '-', '+']).map_while(|n| n.parse::<u64>().ok()).collect::<Vec<_>>();
     numbers(a) > numbers(b)
 }

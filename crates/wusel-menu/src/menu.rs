@@ -210,6 +210,8 @@ pub(crate) enum Then {
     Read,
     /// The version that is there, now.
     Update,
+    /// Only tried so far: away, or onto this computer.
+    Tried,
     /// The last answer: they do want to cheat in the match below.
     Cheats,
     Account,
@@ -463,6 +465,10 @@ impl Menu {
         }
         if self.stack.len() < 2 {
             if ["start", "files", "games"].contains(&self.page()) && self.world.can.quit {
+                if self.world.trying {
+                    let q = self.question("ask-quit", "ask-quit-trying", &["no", "quit", "setup-install"]);
+                    return self.over(ui, None, Place::Center, Over::Ask(q, Then::Tried));
+                }
                 let q = self.question("ask-quit", "ask-quit-text", &["no", "quit"]);
                 self.over(ui, None, Place::Center, Over::Ask(q, Then::Do(vec![Out::Quit])));
             }

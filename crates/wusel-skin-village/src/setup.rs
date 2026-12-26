@@ -38,10 +38,9 @@ const LETTERS: f32 = 0.34;
 const ENDS: [f32; 11] = [0.176, 0.2437, 0.304, 0.3667, 0.4688, 0.540, 0.618, 0.6854, 0.728, 0.8125, 1.0];
 
 /// What is on each card.
-const WAYS: [(&str, &str); 5] = [
+const WAYS: [(&str, &str); 4] = [
     ("setup-install", "village.setup-install"),
     ("setup-portable", "village.setup-portable"),
-    ("setup-start", "village.setup-start"),
     ("setup-update", "village.setup-update"),
     ("setup-remove", "village.setup-remove"),
 ];

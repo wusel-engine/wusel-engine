@@ -310,8 +310,10 @@ pub enum SetupStep {
     Choose { portable: bool },
     /// Or bring the installed one up to date.
     Install { portable: bool },
-    /// Nothing is installed.
+    /// Nothing is installed: only for a try.
     Start,
+    /// The installed one, as it is.
+    Open,
     /// `all`: with settings and savegames.
     Remove { all: bool },
     /// It is installed: start it.
