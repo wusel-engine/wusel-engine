@@ -81,7 +81,7 @@ impl Menu {
     /// add-on has an entry of its own on the first page.
     fn packs_shown(&self) -> Vec<Pack<'_>> {
         let game = self.game_of(&self.at.campaigns);
-        if game.is_empty() || self.at.pack.is_some() || !self.tidy() {
+        if game.is_empty() || self.at.pack.is_some() || self.at.lessons || !self.tidy() {
             return Vec::new();
         }
         let mut packs: Vec<Pack> = Vec::new();
@@ -181,6 +181,9 @@ impl Menu {
     fn campaign_items(&self) -> Items {
         let l = &self.at.campaigns;
         self.kept("campaign-list", l, || {
+            if self.at.lessons {
+                return self.all_lessons().into_iter().map(|c| self.campaign_item(c)).collect();
+            }
             let game = self.game_of(l);
             // (in the menu of one game its lessons have their own button, or are the first of all)
             let own = |c: &Campaign| self.world.only.is_some_and(|g| tag(g) == c.source);
@@ -226,12 +229,13 @@ impl Menu {
         let items = self.campaign_items();
         let (game, _) = self.game_tabs(&l.game, |t| self.world.campaigns.iter().any(|c| c.source == t));
         let pack = self.at.pack.as_ref().filter(|_| self.world.only.is_some());
-        let mut p = Page::new("campaigns", "campaigns", pack.filter(|p| !p.is_empty()).unwrap_or(&self.t("campaigns")));
+        let title = self.t(if self.at.lessons { "original-tutorial" } else { "campaigns" });
+        let mut p = Page::new("campaigns", "campaigns", pack.filter(|p| !p.is_empty()).unwrap_or(&title));
         if self.world.campaigns.is_empty() {
             return p.with("story", self.empty("campaigns-none", "campaigns-none-text"));
         }
         let seen = self.seen_row(&items, l).and_then(|n| self.campaign_named(&n));
-        if pack.is_none() {
+        if pack.is_none() && !self.at.lessons {
             let packs = self.packs_shown();
             let tabs = self.world.alone().is_some();
             // (the way from tab to tab is that between the games where there are some)
@@ -255,6 +259,8 @@ impl Menu {
         // where somebody goes on: the one chosen before, else the campaign played last
         let last = self.world.progress.last.as_ref().map(|c| format!("campaign:{c}"));
         let last = Some(l.chosen.clone()).filter(|c| self.campaign_named(c).is_some()).or(last);
+        // (among the lessons only one of them)
+        let last = last.filter(|c| !self.at.lessons || self.all_lessons().iter().any(|l| c.strip_prefix("campaign:") == Some(&*l.id)));
         let more = [("keep-progress", Sign::Save), ("take-progress", Sign::Down)].map(|(n, sign)| self.small(n, n, Some(sign)));
         p.with("preset", Body::Pick(Pick { key: Some(Action::Extra), ..self.campaign_preset() }))
             .with("more", Body::Items(Items::new("campaigns-more", more.into())))
@@ -365,8 +371,7 @@ impl Menu {
         let about = c.story.as_ref().map_or(String::new(), |s| plain(&self.cat(s)));
         p.about = Some(About { text: about.into(), pic: self.painting(c) });
         if let Some(m) = seen {
-            // (what to do, and no more: the page of the mission tells the rest)
-            let text = m.task.as_ref().or(m.story.as_ref()).or(c.story.as_ref()).map_or(String::new(), |t| plain(&self.cat(t)));
+            let text = self.told_of(c, m, true);
             let world = c.missions.iter().any(|m| m.place.is_some());
             let pic = if world { Picture::Campaign(c.id.clone()) } else { Picture::Mission(c.id.clone(), m.id.clone()) };
             p = p.with("story", Body::Story { title: self.cat(&m.title).into(), text: text.into(), pic: self.pic(pic) });
@@ -387,6 +392,20 @@ impl Menu {
         Some((c, n, c.missions.get(n)?))
     }
 
+    /// What a mission says: what to do, what happened so far, and tips. Paragraphs have an empty line
+    /// between them.
+    fn told_of(&self, c: &Campaign, m: &Mission, tips: bool) -> String {
+        let words = |t: &wusel_catalog::Text| plain(self.cat(t).trim());
+        let mut all: Vec<String> = Vec::new();
+        all.extend(m.task.as_ref().map(|t| format!("*{}*", words(t))));
+        // (what a campaign says of itself may be nothing but the task of its first mission)
+        let of_all = c.story.as_ref().filter(|s| !c.missions.iter().any(|m| m.task.as_ref().is_some_and(|t| words(t) == words(*s))));
+        all.extend(m.story.as_ref().or(of_all).map(words));
+        all.extend(m.tips.as_ref().filter(|_| tips).map(|t| format!("*{}*\n{}", self.t("mission-tips"), words(t))));
+        all.retain(|t| !t.is_empty() && t != "**");
+        all.join("\n\n")
+    }
+
     /// Before a mission: its land with everybody's places, what to do, what happened so far, and how
     /// to play it.
     pub(crate) fn briefing(&self) -> Page {
@@ -395,16 +414,8 @@ impl Menu {
         };
         let people = m.tribe.as_ref().map_or(String::new(), |t| self.t(&format!("people-{t}")));
         let number = self.tw("briefing-number", &[("n", &(n + 1).to_string())]);
-        let mut text: Vec<String> = Vec::new();
-        text.extend(m.task.as_ref().map(|t| format!("*{}*", plain(&self.cat(t)))));
-        // (what a campaign says of itself may be nothing but the task of its first mission)
-        let of_all = c.story.as_ref().map(|t| self.cat(t)).filter(|s| !c.missions.iter().any(|m| m.task.as_ref().is_some_and(|t| self.cat(t) == *s)));
-        text.extend(m.story.as_ref().map(|t| self.cat(t)).or(of_all).map(|t| plain(&t)));
-        if let Some(t) = m.tips.as_ref().filter(|_| self.at.tips) {
-            text.push(format!("*{}*\n{}", self.t("mission-tips"), plain(&self.cat(t))));
-        }
         let land = self.pic(Picture::Briefing(c.id.clone(), m.id.clone()));
-        let story = Body::Story { title: self.t("briefing").into(), text: text.join("\n\n").into(), pic: None };
+        let story = Body::Story { title: self.t("briefing").into(), text: self.told_of(c, m, self.at.tips).into(), pic: None };
         let mut act = vec![self.main("play", "play", Some(Sign::Flag))];
         if self.world.can.people > 1 || self.world.can.lan {
             act.push(self.small("together", "campaign-together", Some(Sign::Person)));

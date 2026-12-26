@@ -70,6 +70,12 @@ pub fn cos(angle: i32) -> i32 {
     sin(angle + 256)
 }
 
+/// The angle of a way, see [`sin`]: where it crosses from one side to the other.
+pub fn angle(x: i64, y: i64) -> i32 {
+    let side = |a: i32| y * i64::from(cos(a)) - x * i64::from(sin(a));
+    (0..1024).find(|&a| side(a) >= 0 && side(a + 1) < 0).unwrap_or(0)
+}
+
 pub fn root(n: i64) -> i32 {
     // the short numbers are much faster
     u32::try_from(n.max(0)).map_or_else(|_| n.isqrt() as i32, |n| n.isqrt() as i32)

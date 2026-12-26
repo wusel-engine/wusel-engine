@@ -36,6 +36,13 @@ pub(super) enum Bind {
     Beds,
 }
 
+/// How many carriers may still learn a trade: in each economy sector those above the least
+/// number, whether they stand about, carry something or are on their way to a tool. Those
+/// outside all sectors don't count.
+fn spare(carriers: &HashMap<u32, u32>, least: u16) -> u32 {
+    carriers.iter().filter(|(sector, _)| **sector != 0).map(|(_, n)| n.saturating_sub(least.into())).sum()
+}
+
 /// Per-frame numbers about all players.
 #[derive(Default)]
 pub(super) struct Stats {
@@ -46,8 +53,8 @@ pub(super) struct Stats {
     pub(super) local: HashMap<u16, u32>,
     /// Per player index: idle carriers, striking carriers.
     idle: Vec<u32>,
-    /// The local player's idle carriers in each of their economy sectors.
-    idle_here: HashMap<u32, u32>,
+    /// The local player's carriers in each of their economy sectors.
+    carriers_here: HashMap<u32, u32>,
     strike: Vec<u32>,
     /// The local player's settlers without work, see [`super::glance::idle`].
     pub(super) waiting: [u32; 4],
@@ -347,13 +354,13 @@ impl Ui {
                         s.waiting[who] += 1;
                     }
                     if st.stype == settler::CARRIER {
+                        if e.owner == self.player {
+                            *s.carriers_here.entry(eco_at(e.pos)).or_default() += 1;
+                        }
                         if st.strike {
                             s.strike[pi] += 1;
                         } else if matches!(st.activity, Activity::Idle) && st.carrying == 0 {
                             s.idle[pi] += 1;
-                            if e.owner == self.player {
-                                *s.idle_here.entry(eco_at(e.pos)).or_default() += 1;
-                            }
                         }
                     }
                 }
@@ -513,7 +520,14 @@ impl Ui {
                         Some(a) => a.words[0].clone(),
                         // (there the buttons say what the question is)
                         None if self.leaving.save => self.leaving.note.clone(),
-                        None => format!("{} {}", self.text_by_name("GUI_ACAP_EXTRAS_QUIT"), self.leaving.note).trim_end().into(),
+                        None => {
+                            // (the question fills its place: what is lost stands above it)
+                            let note = self.leaving.note.clone();
+                            if let Some((x, top)) = self.container(34).map(|k| (f32::from(k.x), f32::from(k.y))).filter(|_| !note.is_empty()) {
+                                self.extras.push(Extra { wrap: true, ..Extra::label([x + 13.0, top + 36.0, 184.0, 40.0], note) });
+                            }
+                            self.text_by_name("GUI_ACAP_EXTRAS_QUIT")
+                        }
                     };
                     let three = self.asked.is_none() && self.leaving.save;
                     for name in ["GUI_Q_YES_TT", "GUI_Q_NO_TT"] {
@@ -582,8 +596,7 @@ impl Ui {
                 _ => {}
             }
         }
-        let spare = |(&sector, &n): (&u32, &u32)| if sector == 0 { 0 } else { n.saturating_sub(ps.min_carriers.into()) };
-        self.snap.spare = stats.idle_here.iter().map(spare).sum();
+        self.snap.spare = spare(&stats.carriers_here, ps.min_carriers);
         self.arrange(g);
         self.add_fifty();
     }
@@ -640,8 +653,6 @@ impl Ui {
         let pi = usize::from(player).saturating_sub(1);
         let Some(ps) = g.players.get(pi) else { return };
         let goods = |of: &[u8]| of.iter().map(|&x| s.goods[pi][usize::from(x)]).sum::<u32>();
-        // those that may still learn a trade
-        let spare = |(&sector, &n): (&u32, &u32)| if sector == 0 { 0 } else { n.saturating_sub(ps.min_carriers.into()) };
         let soldiers: Vec<u16> = (29..=44).chain(61..=63).collect();
         let percent = |strength: i32| format!("{}%", strength * 100 / 256);
         let lines = [
@@ -650,7 +661,7 @@ impl Ui {
             (625, goods(&[good::GOLDBAR]).to_string()),
             (624, goods(&[good::SWORD, good::BOW, good::BATTLEAXE, good::BLOWGUN, good::BACKPACKCATAPULT]).to_string()),
             (630, goods(&[good::BREAD, good::MEAT, good::FISH]).to_string()),
-            (631, s.idle_here.iter().map(spare).sum::<u32>().to_string()),
+            (631, spare(&s.carriers_here, ps.min_carriers).to_string()),
             (632, ps.beds.to_string()),
             (633, self.count(s, player, &soldiers).to_string()),
             (637, percent(g.offence(player))),
@@ -717,7 +728,7 @@ impl Ui {
                 if b.site.is_none() {
                     if let Some(i) = g.building_info(e.tribe, b.btype) {
                         if i.house_kind == wusel_game::ids::house::RESIDENCE {
-                            extra += i.dummy.max(0) as u32;
+                            extra += u32::from(g.residents(player, &i));
                         }
                     }
                 }
@@ -2304,6 +2315,11 @@ impl Ui {
         }
         self.set_text(c, ids.max, (self.sel.stat_max as i32).to_string());
         self.set_text(c, ids.zero, "0".into());
+        if crate::options::may_compare() && let Some(page) = self.container(c) {
+            // (the page is full: above it, beside the panel)
+            let rect = [f32::from(page.x) + f32::from(page.width) - WIDE - 6.0, f32::from(page.y) - 30.0, WIDE, 26.0];
+            self.extras.push(Extra::local(rect, tr!("ui-standing"), Local::Standing));
+        }
     }
 
     /// Reset a statistics page when it opens.
@@ -2804,7 +2820,19 @@ impl Ui {
 
 #[cfg(test)]
 mod tests {
-    use super::spread;
+    use super::{spare, spread};
+
+    /// Carriers, and what the original showed for them in the first minutes of a match; while
+    /// it showed them, some carried building material and up to ten went for their tools.
+    #[test]
+    fn carriers_that_may_learn_a_trade() {
+        for (carriers, shown) in [(100, 95), (99, 94), (90, 85), (88, 83), (87, 82), (86, 81)] {
+            assert_eq!(spare(&[(1, carriers)].into(), 5), shown);
+        }
+        // each sector keeps its own, and nobody is taken from outside
+        assert_eq!(spare(&[(1, 20), (2, 3), (0, 9)].into(), 5), 15);
+        assert_eq!(spare(&[(1, 20)].into(), 25), 0);
+    }
 
     #[test]
     fn spread_keeps_sum() {

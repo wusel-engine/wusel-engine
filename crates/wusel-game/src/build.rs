@@ -7,7 +7,7 @@ use crate::happened::Happened;
 use crate::grid::{DIRS, Pos};
 use crate::ids::{building, good, house, settler};
 use crate::notices::Notice;
-use crate::world::{Edge, cost, flag};
+use crate::world::{Edge, cost, flag, ground};
 use wusel_formats::gamedata::BuildingInfo;
 
 /// Levelling slots per player.
@@ -347,19 +347,38 @@ impl Game {
         Some(id)
     }
 
+    /// Nothing grows or stands on a cell any more.
+    fn clear_cell(&mut self, i: usize) {
+        if self.world.deco[i] != 0 {
+            self.world.deco[i] = 0;
+            self.world.deco_version += 1;
+            self.world.note_ground(i); // an object on water blocks ships
+        }
+    }
+
     /// Footprint flags for a site or building.
     pub(crate) fn mark_footprint(&mut self, info: &BuildingInfo, at: Pos, id: Id) {
         for c in cells(info, &info.footprint, at) {
             let i = self.world.idx(c);
             self.world.flags[i] |= flag::BUILDING;
-            if self.world.deco[i] != 0 {
-                self.world.deco[i] = 0;
-                self.world.deco_version += 1;
-                self.world.note_ground(i); // an object on water blocks ships
-            }
+            self.clear_cell(i);
         }
         let hot = self.world.idx(at);
         self.world.map_obj[hot] = id;
+    }
+
+    /// Nobody is to stay on these cells of a site any more. Whether that was known before.
+    fn keep_clear(&mut self, block: &[Pos]) -> bool {
+        let mut known = true;
+        for &c in block {
+            let i = self.world.idx(c);
+            if self.world.flags[i] & flag::REPELLING == 0 && !ground::is_water(self.world.ground[i]) {
+                self.world.flags[i] |= flag::REPELLING;
+                self.world.set_move_class(c, cost::REPELLED);
+                known = false;
+            }
+        }
+        known
     }
 
     /// Block and repel masks (finished buildings, stage 4 of sites).
@@ -537,14 +556,23 @@ impl Game {
             }
             4 => {
                 self.order_material(id);
-                // block the building's cells once nobody stands there
+                // whoever stands about there leaves, and those on their way go round it
                 let mut block = cells(&info, &info.block, at);
+                let known = self.keep_clear(&block);
+                // block the building's cells once nobody stands there
                 if info.house_kind == house::MILITARY {
                     block.push(at.offset(info.door.0, info.door.1));
                 }
+                // (a geologist who was at work here puts up his sign all the same, and then
+                // nobody builds until it is gone, half an hour later)
+                if self.tweaks.small_repairs {
+                    for &c in &block {
+                        self.clear_cell(self.world.idx(c));
+                    }
+                }
                 for &c in &block {
                     let o = self.world.map_obj[self.world.idx(c)];
-                    if o != 0 && o != id {
+                    if o != 0 && o != id && (known || self.world.move_class(c) != cost::REPELLED) {
                         self.push_aside(o, at);
                     }
                 }
@@ -993,6 +1021,7 @@ impl Game {
             .of(owner)
             .filter(|e| e.owner == owner && matches!(&e.kind, Kind::Settler(s) if s.strike))
             .count() as u16;
+        let residents = self.residents(owner, &info);
         let rules = self.rules();
         let b = self.entities.building_mut(id).unwrap();
         b.piles = piles;
@@ -1009,7 +1038,7 @@ impl Game {
         match info.house_kind {
             house::RESIDENCE => {
                 // strikers count as already released
-                let cap = info.dummy.max(0) as u16;
+                let cap = residents;
                 b.to_release = cap.saturating_sub(strikers);
                 beds = cap as u32;
             }
@@ -1128,8 +1157,9 @@ impl Game {
             ]
         };
         if b.site.is_none() && info.house_kind == house::RESIDENCE {
+            let residents = self.residents(owner, &info);
             if let Some(p) = self.player_mut(owner) {
-                p.beds = p.beds.saturating_sub(info.dummy.max(0) as u32);
+                p.beds = p.beds.saturating_sub(residents.into());
             }
         }
         if let Some(site) = &b.site {

@@ -359,7 +359,7 @@ fn sign(s: Sign, px: u32) -> Image {
             c.fill(&disc(8.0, 5.0, 3.2), ink);
             c.fill(&square(2.5, 9.2, 11.0, 5.3, 2.6), ink);
         }
-        Sign::Computer => {
+        Sign::Computer | Sign::Classic => {
             c.outline(&square(1.5, 2.5, 13.0, 8.6, 1.2), 1.5 * k, ink);
             line(&mut c, &[(8.0, 11.0), (8.0, 13.6)], 1.8);
             line(&mut c, &[(5.0, 13.8), (11.0, 13.8)], 1.6);
@@ -537,6 +537,12 @@ fn sign(s: Sign, px: u32) -> Image {
             c.fill(&Shape::Poly(full.iter().map(|p| (p.0 * k, p.1 * k)).collect()), ink);
             c.fill(&disc(8.2, 7.4, 0.9), ink);
         }
+        Sign::Curves => {
+            line(&mut c, &[(2.4, 2.0), (2.4, 13.6), (14.0, 13.6)], 1.6);
+            line(&mut c, &[(4.8, 10.8), (7.4, 7.0), (9.8, 8.6), (13.6, 3.0)], 1.8);
+            line(&mut c, &[(5.4, 4.8), (7.4, 4.0)], 1.4);
+            line(&mut c, &[(10.8, 11.0), (13.6, 10.0)], 1.4);
+        }
         Sign::Laurel => {
             // two twigs that part at the foot; their leaves point up and out
             for side in [-1.0f32, 1.0] {
@@ -560,6 +566,12 @@ fn sign(s: Sign, px: u32) -> Image {
             line(&mut c, &[(10.4, 2.4), (13.6, 5.4), (10.4, 8.4)], 1.8);
             line(&mut c, &[(13.6, 10.8), (2.6, 10.8)], 1.8);
             line(&mut c, &[(5.6, 7.8), (2.4, 10.8), (5.6, 13.8)], 1.8);
+        }
+        Sign::Talk => {
+            // a bubble with its tip, and two lines in it
+            line(&mut c, &[(3.4, 2.6), (12.6, 2.6), (13.8, 3.8), (13.8, 9.2), (12.6, 10.4), (8.2, 10.4), (4.8, 13.8), (4.8, 10.4), (3.4, 10.4), (2.2, 9.2), (2.2, 3.8), (3.4, 2.6)], 1.6);
+            line(&mut c, &[(5.2, 5.3), (10.8, 5.3)], 1.4);
+            line(&mut c, &[(5.2, 7.8), (8.8, 7.8)], 1.4);
         }
         Sign::Wait => {
             line(&mut c, &[(3.4, 2.4), (12.6, 2.4)], 1.8);

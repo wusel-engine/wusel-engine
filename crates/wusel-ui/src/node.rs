@@ -160,15 +160,21 @@ pub enum Sign {
     Easy,
     Fair,
     Hard,
+    /// A computer player of old: grey.
+    Classic,
     /// Help.
     Ask,
     Heart,
     /// One thing for another.
     Swap,
+    /// Where people talk with each other: a speech bubble.
+    Talk,
     /// All of it is won: a wreath, open at the top.
     Laurel,
     /// Still being tried out: a flask.
     Trial,
+    /// How numbers went: two curves over their axes.
+    Curves,
     /// Somebody is ready, or not yet: a green field with a tick, a red one with a cross.
     Ready,
     Unready,
@@ -181,6 +187,7 @@ impl Sign {
             Sign::Easy => Some([246, 206, 52]),
             Sign::Fair => Some([240, 138, 32]),
             Sign::Hard => Some([214, 44, 36]),
+            Sign::Classic => Some([158, 154, 148]),
             Sign::Ready => Some([104, 204, 72]),
             Sign::Unready => Some([232, 78, 60]),
             _ => None,
@@ -189,18 +196,21 @@ impl Sign {
 }
 
 /// With their names in a skin (`sign.check`).
-pub const SIGNS: [(Sign, &str); 61] = [
+pub const SIGNS: [(Sign, &str); 64] = [
     (Sign::Ready, "ready"),
     (Sign::Unready, "unready"),
+    (Sign::Curves, "curves"),
     (Sign::Trial, "trial"),
     (Sign::Laurel, "laurel"),
     (Sign::Ask, "ask"),
     (Sign::Heart, "heart"),
     (Sign::Swap, "swap"),
+    (Sign::Talk, "talk"),
     (Sign::Leads, "leads"),
     (Sign::Easy, "easy"),
     (Sign::Fair, "fair"),
     (Sign::Hard, "hard"),
+    (Sign::Classic, "classic"),
     (Sign::Wait, "wait"),
     (Sign::Moon, "moon"),
     (Sign::Left, "left"),
@@ -265,6 +275,8 @@ pub struct Text {
     /// At most so many lines, 0: as many as needed. What still does not fit
     /// at the smallest size moves past.
     pub lines: u16,
+    /// So many times as large as others of its role: for what somebody reads at leisure.
+    pub times: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -305,6 +317,9 @@ pub struct Column {
     /// Columns with the highest number are left out first when there is not
     /// enough room; 0: always there.
     pub drop: u8,
+    /// Only for the first one: where there is no room beside those that are always there, it stands
+    /// on a line of its own above them.
+    pub above: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -347,6 +362,15 @@ pub struct Chart {
     pub up: Vec<(f32, Rc<str>)>,
     /// And below them.
     pub along: Vec<(f32, Rc<str>)>,
+    /// Moments with a line of their own and a word above it.
+    pub marks: Vec<(f32, Rc<str>)>,
+    /// The moment somebody looks at: a line, and a dot on every curve.
+    pub at: Option<f32>,
+    /// People choose that moment (it needs an id): the event is `What::Point`, as of a `Plot`.
+    pub reads: bool,
+    /// Shares of a whole: every curve is filled down to the one before it, the first one down to the
+    /// bottom. All have their points at the same times, and their discs in the middle of what they fill.
+    pub filled: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -354,7 +378,34 @@ pub struct Curve {
     pub color: Color,
     /// A few letters in the disc at its end.
     pub text: Rc<str>,
+    /// Beside that disc, where those of all curves have room.
+    pub name: Rc<str>,
     pub points: Vec<(f32, f32)>,
+    /// It stands out from the others.
+    pub strong: bool,
+}
+
+impl Curve {
+    /// How high it is there, if it goes that far.
+    pub fn height_at(&self, x: f32) -> Option<f32> {
+        let i = self.points.partition_point(|p| p.0 < x);
+        // (a last place that is a hair further to the left is the same one)
+        let b = self.points.get(i).or_else(|| self.points.last().filter(|p| x - p.0 < 1e-4))?;
+        if i == 0 {
+            return (b.0 - x < 1e-4).then_some(b.1);
+        }
+        let a = self.points[i - 1];
+        let part = if b.0 > a.0 { ((x - a.0) / (b.0 - a.0)).clamp(0.0, 1.0) } else { 1.0 };
+        Some(a.1 + (b.1 - a.1) * part)
+    }
+}
+
+impl Chart {
+    /// The next moment there is a number for, to the right or left.
+    pub fn next(&self, x: f32, right: bool) -> Option<f32> {
+        let all = self.curves.iter().flat_map(|c| &c.points).map(|p| p.0);
+        if right { all.filter(|p| *p > x + 1e-4).reduce(f32::min) } else { all.filter(|p| *p < x - 1e-4).reduce(f32::max) }
+    }
 }
 
 /// A picture people point at, such as a map: with fields and discs on it.
@@ -483,6 +534,7 @@ pub enum Kind {
     /// So many of so few that each has a mark of its own; where they have no room it is a
     /// `Progress`.
     Steps { done: u16, of: u16 },
+    /// `Chart::reads`: the event is `What::Point`.
     Chart(Rc<Chart>),
     /// The event is `What::Point`.
     Plot(Rc<Plot>),
@@ -618,9 +670,15 @@ pub struct Node {
     /// A text that is left out, and its place left empty, unless all of it can
     /// be read.
     pub whole: bool,
+    /// Of a slider: how finely its number can be typed, where that is finer than its steps (else 0).
+    pub fine: f32,
     /// A text of which only the beginning is told if not all of it fits: whole sentences, where
     /// there is room for one. All of it can be read elsewhere.
     pub begun: bool,
+    /// As wide and high as a finger at least, where there are fingers: also the place of a button that
+    /// is not there now, so that nothing moves when it comes. A control in a row with it is as wide as
+    /// both.
+    pub thumb: bool,
     /// A line that may be too long: it moves past when somebody is at it, and
     /// all of it can be read elsewhere.
     pub brief: bool,
@@ -726,7 +784,9 @@ impl Node {
             spare: false,
             late: false,
             whole: false,
+            fine: 0.0,
             begun: false,
+            thumb: false,
             brief: false,
             tight: false,
             trail: false,
@@ -967,6 +1027,13 @@ impl Node {
         self
     }
 
+    /// As large as a finger at least, whatever its width says, see [`Node::thumb`].
+    #[inline]
+    pub fn thumb(mut self) -> Node {
+        self.thumb = true;
+        self
+    }
+
     #[inline]
     pub fn first(mut self) -> Node {
         self.first = true;
@@ -1031,6 +1098,14 @@ impl Node {
     }
 
     #[inline]
+    pub fn times(mut self, n: f32) -> Node {
+        if let Kind::Text(t) = &mut self.kind {
+            t.times = n;
+        }
+        self
+    }
+
+    #[inline]
     pub fn tone(mut self, t: Tone) -> Node {
         match &mut self.kind {
             Kind::Text(x) => x.tone = t,
@@ -1078,6 +1153,8 @@ pub fn column(kids: Vec<Node>) -> Node {
     Node { kids, ..Node::new(Kind::Column) }
 }
 
+/// All in the same place, by their `anchor`. A `Plate::Bubble` over a chart stands beside the moment
+/// somebody looks at, on the side with more room, and takes none of its own.
 pub fn stack(kids: Vec<Node>) -> Node {
     Node { kids, ..Node::new(Kind::Stack) }
 }
@@ -1106,7 +1183,7 @@ pub fn space() -> Node {
 }
 
 fn words(s: &str, role: Role) -> Text {
-    Text { text: s.into(), rich: false, role, tone: Tone::Ink, align: 0.0, lines: 1 }
+    Text { text: s.into(), rich: false, role, tone: Tone::Ink, align: 0.0, lines: 1, times: 1.0 }
 }
 
 /// Text of any length.
@@ -1294,8 +1371,10 @@ pub fn carousel(id: impl Into<Id>, stops: Vec<Stop>, at: usize) -> Node {
 }
 
 pub fn table(id: impl Into<Id>, columns: Vec<Column>, body: Vec<Node>) -> Node {
+    // (where the first column stands above the others, these can be narrower than their titles)
+    let lines = if columns.first().is_some_and(|c| c.above) { 2 } else { 1 };
     let titles = columns.iter().map(|c| {
-        let mut n = note(&c.title);
+        let mut n = note(&c.title).lines(lines);
         if let Kind::Text(t) = &mut n.kind {
             t.align = c.align;
         }

@@ -75,6 +75,9 @@ impl<T: Transport + ?Sized> Transport for Box<T> {
 /// What a multiplayer service adds to the datagrams: the code players join
 /// with, admission to a continued game, reconnecting after a dropped link
 /// and opening the continuation when the host is gone for good.
+///
+/// It only has to work while somebody calls [`Transport::poll`], every frame. While this machine has
+/// no time for frames because it opens a match, another thread does so ([`crate::loading`]).
 pub trait Link: Transport + std::any::Any + Send {
     /// Service events since the last call.
     fn take_events(&mut self) -> Vec<LinkEvent> {

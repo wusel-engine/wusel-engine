@@ -27,7 +27,7 @@ lit = village.desk-lit-easel 594 216 506 404 light
 area = 624,286 1000,286 1000,528 624,528
 shows = 643 302 338 201
 stand = 1084,790,159
-ways = left:campaigns right:free up:honours down:options
+ways = left:campaigns right:free up:honours down:tutorial
 
 [place files]
 at = 828 540
@@ -35,7 +35,14 @@ pin = 0.5 0
 lit = village.desk-lit-easel 594 216 506 404 light
 area = 624,286 1000,286 1000,528 624,528
 stand = 1084,790,159
-ways = left:campaigns right:free up:honours down:options
+ways = left:campaigns right:free up:honours down:tutorial
+
+# before the easel: whoever is new begins there
+[place tutorial]
+at = 828 700
+pin = 0.5 0
+line = 790 700 866 700
+ways = up:continue down:options
 
 [place campaigns]
 at = 256 676
@@ -80,7 +87,7 @@ lit = village.desk-lit-toolmaker 586 724 282 280 light
 line = 660 964 706 964
 area = 640,900 700,790 840,800 830,950 640,960
 stand = 800,1040,209
-ways = left:saves right:online up:continue
+ways = left:saves right:online up:tutorial
 
 [place online]
 at = 906 964
@@ -375,6 +382,11 @@ grows = 2.6
 [layout small]
 least = 1560 860
 
+[place tutorial]
+at = 828 732
+pin = 0.5 0
+line = 790 732 866 732
+
 [box people]
 at = 1060 776 844 304
 
@@ -428,6 +440,11 @@ line = 150 966 190 966
 
 [layout touch]
 least = 1560 860
+
+[place tutorial]
+at = 828 732
+pin = 0.5 0
+line = 790 732 866 732
 
 [box people]
 at = 1060 776 844 304
@@ -513,7 +530,7 @@ lit = village.phone-lit-easel 624 64 610 518 light
 area = 660,150 1150,150 1150,470 660,470
 shows = 681 170 448 267
 stand = 690,772,143
-ways = left:campaigns right:free down:saves
+ways = left:campaigns right:free down:tutorial
 
 [place files]
 at = 905 478
@@ -521,7 +538,12 @@ pin = 0.5 0
 lit = village.phone-lit-easel 624 64 610 518 light
 area = 660,150 1150,150 1150,470 660,470
 stand = 690,772,143
-ways = left:campaigns right:free down:saves
+ways = left:campaigns right:free down:tutorial
+
+[place tutorial]
+at = 905 698
+pin = 0.5 0
+ways = up:continue down:online
 
 [place campaigns]
 at = 268 706
@@ -553,7 +575,7 @@ pin = 0.5 0
 lit = village.phone-lit-inn 618 640 446 434 light
 area = 690,860 780,690 1010,820 950,960 680,960
 stand = 990,1050,182
-ways = left:news right:saves
+ways = left:news right:saves up:tutorial
 
 [place saves]
 at = 1240 960
@@ -561,7 +583,7 @@ pin = 0.5 0
 lit = village.phone-lit-store 1008 634 480 446 light
 area = 1060,850 1230,670 1450,830 1330,960 1110,960
 stand = 1420,1054,182
-ways = left:online right:options up:continue
+ways = left:online right:options
 
 [place options]
 at = 1650 960

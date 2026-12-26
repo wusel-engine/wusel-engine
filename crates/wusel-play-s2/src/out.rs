@@ -42,6 +42,8 @@ pub enum Out {
     /// `beside`: where in the window (x, y, width and height) the panel is that tells of this
     /// building; nothing there: it is not open.
     Chains { seat: usize, player: u8, house: Option<String>, area: [u32; 4], beside: [f32; 4] },
+    /// Compare everybody in the match, over it.
+    Standing,
     /// Open the panel for trying things in the match.
     TryThings,
     /// Everything one can look up, with what is on the screen now. Players count from 1 there.

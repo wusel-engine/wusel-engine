@@ -159,7 +159,11 @@ pub struct Desk {
 
 impl Desk {
     pub fn new(game: GameId, folder: &Path, language: &str, screen: Screen, world: World) -> Desk {
-        let (skin, whole) = worn(game, folder, language);
+        Desk::wearing(worn(game, folder, language), language, screen, world)
+    }
+
+    /// In another look: itself, and with every page that it leaves to the usual arrangement.
+    pub fn wearing((skin, whole): (Rc<dyn Skin>, Rc<dyn Skin>), language: &str, screen: Screen, world: World) -> Desk {
         let bindings = Bindings::new(Profile::new(Game::S4), &Actions::new());
         let mut ui = Ui::new(whole, FONTS.with(|f| f.clone()), screen);
         ui.language = language.into();

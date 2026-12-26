@@ -3,12 +3,12 @@
 //! and in a room with guests, on every screen: nothing is cut or forgotten,
 //! everything can be reached.
 
-use crate::{desk, real};
+use crate::{desk, real, worked::worked};
 use desk::screens;
 use real::Desk;
 use std::{
     rc::Rc,
-    time::{Duration, Instant},
+    time::Duration,
 };
 use wusel_input::device::PadButton as B;
 use wusel_menu::{KINDS, sample, usual, world::World};
@@ -182,6 +182,22 @@ fn the_first_question_is_seen_whole() {
     });
 }
 
+/// Whose values they are is asked above them, not behind a button at the end.
+#[test]
+fn the_tribe_stands_above_its_values() {
+    for language in LANGUAGES {
+        let mut d = Desk::new(None, language, Screen::new(1920.0, 1080.0), sample::full());
+        d.show("numbers");
+        let first = id("subject:building:BUILDING_0");
+        let list = d.ui.places().into_iter().find(|p| p.0 == first).expect("the list").1.y;
+        // (long words leave no room for the preset, which has a button then)
+        for name in ["tribe", "filter:show"].into_iter().chain((language == "en").then_some("preset")) {
+            let r = d.ui.rect(id(name)).unwrap_or_else(|| panic!("{language}: {name} is not on the page"));
+            assert!(r.bottom() <= list + 2.0, "{language}: {name} at {r:?}, the list begins at {list}");
+        }
+    }
+}
+
 /// The first push of a stick shows the gate, also where the games were only
 /// found while the page was there; the next goes to its neighbour.
 #[test]
@@ -257,10 +273,10 @@ fn a_page_takes_less_than_a_millisecond() {
             for ((d, page), best) in both.iter_mut().zip(&pages).zip(&mut best) {
                 d.ui.set(kind, page.clone());
                 d.now += 1.0;
-                let t = Instant::now();
+                let t = worked();
                 d.ui.tick(d.now);
                 d.ui.paint(d.now);
-                *best = t.elapsed().min(*best);
+                *best = (worked() - t).min(*best);
             }
         }
         let [own, plain] = best;

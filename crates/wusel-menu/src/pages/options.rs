@@ -13,7 +13,7 @@ use super::{TAGS, rest::MANNERS, shelf::is_strict};
 use std::{collections::BTreeSet, rc::Rc};
 use wusel_input::action::Action;
 use wusel_match::{GameId, setup::{Setup, Tribe}};
-use wusel_options::balances::{Family, own_changes};
+use wusel_options::balances::own_changes;
 use wusel_ui::{
     node::{Id, Sign},
     page::*,
@@ -471,18 +471,14 @@ impl Menu {
 
     // ---- the preset, first of all ----
 
-    /// The choices, by their numbers: Classic, Modern, UBO where IV is there, and one more, which is whatever else
-    /// counts or the player's own. `None`: nobody has changed anything yet.
-    fn preset_choices(&self) -> Vec<Option<usize>> {
+    /// The choices, by their numbers: Classic, Modern, and the way to all others, which has the name of
+    /// the one that counts if that is neither of the two. `None`: one of them counts.
+    fn preset_choices(&self) -> [Option<usize>; 3] {
         let all = &self.world.presets;
         let built_in = |n: usize| all.iter().position(|p| p.built_in && p.id == wusel_options::BUILTIN[n]);
         let (classic, usual) = (built_in(wusel_options::VANILLA_PLUS), built_in(wusel_options::RECOMMENDED));
-        let ubo = all.iter().position(|p| p.built_in && p.id == Family::Ubo.tag());
-        let now = Some(self.world.preset).filter(|n| *n < all.len() && ![classic, usual, ubo].contains(&Some(*n)));
-        // (somebody else's only if it was used)
-        let own = |n: &usize| !all[*n].built_in && (!all[*n].mark.received || all[*n].mark.used > 0);
-        let last = || (0..all.len()).filter(own).max_by_key(|n| (all[*n].mark.used, all[*n].mark.added));
-        [classic, usual].into_iter().chain(ubo.map(Some)).chain([now.or_else(last)]).collect()
+        let other = Some(self.world.preset).filter(|n| *n < all.len() && ![classic, usual].contains(&Some(*n)));
+        [classic, usual, other]
     }
 
     /// The first line of every group.
@@ -490,7 +486,7 @@ impl Menu {
         let now = self.world.presets.get(self.world.preset)?;
         let fixed = self.world.preset_fixed.clone();
         let choices = self.preset_choices();
-        let name = |n: &Option<usize>| -> Rc<str> { n.map_or_else(|| self.t("preset-mine"), |n| self.short_name(&self.world.presets[n])).into() };
+        let name = |n: &Option<usize>| -> Rc<str> { n.map_or_else(|| self.t("presets-other"), |n| self.short_name(&self.world.presets[n])).into() };
         let (names, at) = match fixed {
             Some(_) => (vec![self.short_name(now).into()], 0),
             None => (choices.iter().map(name).collect(), choices.iter().position(|n| *n == Some(self.world.preset)).unwrap_or(0)),
@@ -501,9 +497,8 @@ impl Menu {
 
     fn preset_chosen(&mut self, ui: &mut Ui, n: usize) {
         match self.preset_choices().get(n) {
+            Some(_) if n == 2 => self.choose_preset(ui, false),
             Some(Some(n)) if *n != self.world.preset => self.use_preset(*n),
-            // (it begins with the first change)
-            Some(None) => ui.notify(&self.t("preset-mine-empty"), 4.0),
             _ => {}
         }
     }

@@ -17,6 +17,7 @@ use crate::grid::Pos;
 use crate::ids::{building, good, settler};
 use crate::vehicle::{Order, VehEvent, is_wheeler, vt};
 use crate::walk::wflag;
+use crate::world::flag;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -172,7 +173,44 @@ pub fn is_port(btype: u16) -> bool {
     building::canonical(btype) == building::PORTA
 }
 
+/// Where donkeys and carts arrive with `trade.outside`, away from the flag of the house, where
+/// others are loaded: by people (Romans, Vikings, Mayas, Trojans) for the market place and the
+/// eight ports.
+const ARRIVAL: [[(i32, i32); 9]; 4] = [
+    [(-3, 0), (3, 3), (2, 4), (0, 3), (3, 3), (2, 4), (0, 3), (-2, 0), (2, 0)],
+    [(-6, -5), (1, -2), (-1, -3), (2, -2), (-2, 1), (0, 2), (0, 3), (-2, 0), (3, 0)],
+    [(-4, -3), (3, 2), (3, 3), (-2, 2), (0, 3), (-5, -3), (-1, 2), (-1, 1), (-2, 0)],
+    [(-5, -5), (1, -5), (-2, -4), (0, -4), (-5, -4), (-3, -3), (-3, -3), (-3, 0), (3, 3)],
+];
+
 impl Game {
+    /// Where those who bring something over land to trade building `b` go.
+    fn arrival_of(&self, b: Id) -> Option<Pos> {
+        let flag = self.flag_of(b)?;
+        if self.numbers().trade_outside == 0 {
+            return Some(flag);
+        }
+        let people = match crate::folk::kin(self.entities.get(b)?.tribe) {
+            0 => 0,
+            1 => 1,
+            2 => 2,
+            4 => 3,
+            _ => return Some(flag),
+        };
+        let house = match self.entities.building(b)?.btype {
+            t @ 52..=57 => usize::from(t) - 51,
+            t @ 78..=79 => usize::from(t) - 71,
+            _ => 0,
+        };
+        let (x, y) = ARRIVAL[people][house];
+        let at = flag.offset(x, y);
+        // (mostly on the building's own ground, as the flag is)
+        let free = self.world.inside(at)
+            && self.world.flags[self.world.idx(at)] & flag::BLOCKED == 0
+            && self.land_sector(at) == self.land_sector(flag);
+        Some(if free { at } else { flag })
+    }
+
     fn flag_of(&self, b: Id) -> Option<Pos> {
         let e = self.entities.get(b)?;
         let info = self.building_info(e.tribe, self.entities.building(b)?.btype)?;
@@ -431,6 +469,11 @@ impl Game {
             .sum()
     }
 
+    /// The same for those who bring it: with `trade.outside` there is always room.
+    fn trade_room(&self, b: Id, g: u8) -> u32 {
+        if self.numbers().trade_outside != 0 { u32::MAX } else { self.trade_space(b, g) }
+    }
+
     /// Savegames of old versions know only one number per good.
     fn trade_upgrade(&mut self, b: Id) {
         if self.veh.trade.get(&b).is_none_or(|t| t.leave.len() == good::COUNT) {
@@ -602,7 +645,7 @@ impl Game {
     /// original two that send to each other can fill up, and then nothing moves any more.
     fn trade_spare(&self, b: Id) -> usize {
         let sends = |(&from, t): (&Id, &TradeBuilding)| self.trade_target(from) == b && t.leave.iter().any(|&n| n > 0);
-        if !self.tweaks.trade_both_ways || !self.veh.trade.iter().any(sends) {
+        if !self.tweaks.trade_both_ways || self.numbers().trade_outside != 0 || !self.veh.trade.iter().any(sends) {
             return usize::MAX;
         }
         let all = self.trade_slots(b).len();
@@ -656,7 +699,7 @@ impl Game {
             return;
         }
         let total: u32 = (self.veh.trade[&b].leave.iter().enumerate())
-            .filter(|&(g, &n)| n > 0 && self.trade_space(target, g as u8) > 0)
+            .filter(|&(g, &n)| n > 0 && self.trade_room(target, g as u8) > 0)
             .map(|(_, &n)| n as u32)
             .sum();
         if total == 0 {
@@ -782,6 +825,7 @@ impl Game {
         let goal = match t.by {
             _ if place == 0 => None,
             Bearer::Ship => self.dock_of(place),
+            _ if t.leg == leg::TO_TARGET => self.arrival_of(place).map(|f| self.vehicle_goal_near(vt::CART, f)),
             _ => self.flag_of(place).map(|f| self.vehicle_goal_near(vt::CART, f)),
         };
         let Some(v) = self.entities.vehicle_mut(t.id) else {
@@ -920,7 +964,7 @@ impl Game {
         for &p in &slots {
             let s = self.entities.pile(p).unwrap();
             let (g, here) = (s.good, s.amount.saturating_sub(s.leaving));
-            if self.trade_space(target, g) == 0 {
+            if self.trade_room(target, g) == 0 {
                 continue;
             }
             let k = (here.min(left(self, g)) as u32).min(room(&load, g, cap, pile)) as u8;
@@ -943,7 +987,7 @@ impl Game {
         // does more come for him?
         let more = slots.iter().any(|&p| {
             let s = self.entities.pile(p).unwrap();
-            if left(self, s.good) == 0 || room(&load, s.good, cap, pile) == 0 || self.trade_space(target, s.good) == 0 {
+            if left(self, s.good) == 0 || room(&load, s.good, cap, pile) == 0 || self.trade_room(target, s.good) == 0 {
                 return false;
             }
             let wanted = self.trade_wanted(p) as u32;
@@ -957,10 +1001,13 @@ impl Game {
     }
 
     /// Unload the bearers who stand at `b`: each good into one slot at a time;
-    /// what finds no room is put on the ground.
+    /// what finds no room is put on the ground. With `trade.outside` all of it is, at once.
     fn trade_unload(&mut self, b: Id) {
         for t in self.trips().into_iter().filter(|t| t.to == b && t.leg == leg::UNLOADING) {
             let mut load = self.trade_goods_of(t.id);
+            if self.numbers().trade_outside != 0 {
+                self.trade_put_outside(b, &t, std::mem::take(&mut load));
+            }
             for (g, n) in &mut load {
                 *n -= self.trade_put(b, *g, *n);
                 if *n > 0 && self.trade_space(b, *g) == 0 {
@@ -973,6 +1020,19 @@ impl Game {
             if done {
                 self.veh.events.push(VehEvent::TradeArrived { building: b, owner: t.owner });
                 self.trade_go_home(&t);
+            }
+        }
+    }
+
+    /// What bearer `t` has brought is put down where he stands, that of a ship at the flag.
+    fn trade_put_outside(&mut self, b: Id, t: &Trip, load: Vec<(u8, u8)>) {
+        let own = self.entities.get(t.id).map(|e| e.pos).filter(|_| t.by != Bearer::Ship);
+        let Some(at) = own.or_else(|| self.flag_of(b)) else { return };
+        let btype = self.entities.building(b).map_or(0, |x| x.btype);
+        for (g, n) in load {
+            self.drop_goods(at, g, n);
+            for _ in 0..n {
+                crate::script_api::good_arrived(self, btype, g);
             }
         }
     }
@@ -1475,7 +1535,7 @@ impl Game {
                 }
                 let goal = match phase {
                     leg::TO_SOURCE => self.flag_of(from),
-                    leg::TO_TARGET => self.flag_of(to),
+                    leg::TO_TARGET => self.arrival_of(to),
                     leg::HOME => Some(home),
                     _ => {
                         // he stands while the building loads or unloads him

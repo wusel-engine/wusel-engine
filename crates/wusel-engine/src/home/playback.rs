@@ -349,6 +349,7 @@ fn id_of(c: Control) -> Id {
         Control::Own => id("own"),
         Control::Steer => id("steer"),
         Control::Code => id("code"),
+        Control::Statistics => id("statistics"),
         Control::By(step, forth) => id(match (step, forth) {
             (Step::Tick, false) => "step-back",
             (Step::Tick, true) => "step-forward",
@@ -380,6 +381,7 @@ fn sign_of(c: Control, stands: bool) -> Option<Sign> {
         Control::View(_) => Sign::Eye,
         Control::Look(0) => Sign::Globe,
         Control::PlayOn => Sign::Flag,
+        Control::Statistics => Sign::Curves,
         Control::By(Step::Tick, false) => Sign::Left,
         Control::By(Step::Tick, true) => Sign::Right,
         Control::Ways => Sign::Layers,
@@ -467,9 +469,10 @@ impl Playback {
         (0.0..EDGE * unit).contains(&y) && (x - wide / 2.0).abs() < (wide * 0.3).min(620.0 * unit)
     }
 
-    /// So far down it reaches, in pixels of the window.
-    pub fn bottom(&self) -> f32 {
-        self.panels.iter().map(Rect::bottom).fold(0.0, f32::max)
+    /// So far to the right and down it reaches, in pixels of the window.
+    pub fn reach(&self) -> [f32; 2] {
+        let most = |of: fn(&Rect) -> f32| self.panels.iter().map(of).fold(0.0, f32::max);
+        [most(Rect::right), most(Rect::bottom)]
     }
 
     /// For fingers it is always there, open or as a handle, and has the time on it: no other clock has

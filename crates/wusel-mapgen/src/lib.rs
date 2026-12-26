@@ -61,7 +61,7 @@
 //! |---|---|---|
 //! | s25client (GPL-2.0-or-later) | trees by climate and water, animals, heights by the distance to the foot, harbours at coasts, meadows by humidity | whole numbers, exact shares, all games |
 //! | rttr-map-generator (GPL-2.0-or-later) | spreading starts, ranked noise, borders from the two nearest starts, rivers as cheapest ways, triangles by the strongest corner, counting and repairing homes | whole numbers, whole groups of images, coasts move to make homes equal |
-//! | monogameSettlers (MIT) | mix of round and square land, mountain, wood and stones for every start, bridges, a prize in the middle | the same formulas with other weights, twelve styles |
+//! | monogameSettlers (MIT) | mix of round and square land, mountain, wood and stones for every start, bridges, a prize in the middle, King of the Hill | the same formulas with other weights, twelve styles |
 //!
 //! Widelands, Settlers2MapGenerator, settlers2.net and JSettlers were looked at too;
 //! what they do is covered by the above or by `wusel-map` (rings of terrain).
@@ -84,6 +84,7 @@ pub const TEXTS: [(&str, &str); 6] = [
 pub mod balance;
 mod game;
 mod guide;
+mod hill;
 mod land;
 pub mod measure;
 mod mountains;

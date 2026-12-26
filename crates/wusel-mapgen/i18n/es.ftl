@@ -131,12 +131,13 @@ gen-passes-help = Cuántos caminos llevan de un vecino a otro.
 gen-pass-width = Ancho de los pasos
 gen-pass-width-help = Lo anchos que son los caminos entre vecinos.
 gen-middle = Centro del mapa
-gen-middle-help = Qué hay en el centro del mapa.
+gen-middle-help = Qué hay en el centro del mapa. La colina guarda oro, armas y montañas llenas; la rodea un pantano con un paso para cada jugador.
 gen-middle-nothing = Nada especial
 gen-middle-mountain = Una montaña con todo mineral
 gen-middle-gold = Una montaña llena de oro
 gen-middle-lake = Un lago
 gen-middle-treasure = Un tesoro
+gen-middle-hill = Una colina por la que luchar
 
 # Mountains
 
@@ -256,6 +257,8 @@ gen-preset-sea-trade = Comercio marítimo
 gen-preset-sea-trade-help = Una isla para cada uno, más islas por ocupar y puertos por todas partes.
 gen-preset-gold-rush = Fiebre del oro
 gen-preset-gold-rush-help = Una montaña llena de oro en el centro y casi nada en otros sitios.
+gen-preset-king-of-the-hill = El rey de la colina
+gen-preset-king-of-the-hill-help = Oro, armas y montañas llenas en una colina en el centro, con un paso para cada jugador.
 gen-preset-twelve = Doce jugadores
 gen-preset-twelve-help = Un continente enorme para una noche larga.
 gen-preset-valleys = Valles de montaña

@@ -180,6 +180,8 @@ pub struct ClientInfo {
     /// The lines about the goal of the match, by player; first those for
     /// somebody who only watches.
     pub goal: Vec<Vec<String>>,
+    /// How the match stands, for those who play here, while [`crate::Table::reads_standing`].
+    pub standing: Option<Arc<ui::Standing>>,
     /// What each player is asked, in the same order.
     pub asked: Vec<Option<ui::Asked>>,
     /// What a bar over the land counts for the people here; `None`: there is none.
@@ -196,7 +198,7 @@ pub struct ClientInfo {
 
 impl Default for ClientInfo {
     fn default() -> Self {
-        Self { saves: Vec::new(), effects: 80, music: 60, can_save: true, left: None, goal: Vec::new(), asked: Vec::new(), counters: None, counter_sets: Vec::new(), counter_keeper: None, numbers: Vec::new(), live_map: false }
+        Self { saves: Vec::new(), effects: 80, music: 60, can_save: true, left: None, goal: Vec::new(), standing: None, asked: Vec::new(), counters: None, counter_sets: Vec::new(), counter_keeper: None, numbers: Vec::new(), live_map: false }
     }
 }
 
@@ -774,5 +776,9 @@ impl ui::Game for Answers<'_> {
             Some(ui::Score { name: who.name.clone(), color: who.color, values })
         });
         Some(ui::End { outcome, rows: rows.collect() })
+    }
+
+    fn standing(&self) -> Option<Arc<ui::Standing>> {
+        self.client.standing.clone()
     }
 }

@@ -3,15 +3,16 @@
 //! clicks on the map mean.
 
 use crate::{
+    curves,
     fingers,
     game::{Action, Asked, Click, Dots, Game, Go, Good, Hearers, Inside, Land, MapShow, Pick, Point, Selection, Setting, Spot, Topic},
     geom::{Rect, rect},
     input::{Button, Event, Key, Mods, Way, tab_for_letter},
     item::{self, Act, Item, Kind, Touch, button, words},
     layout::{self, Placed, SMALL},
-    look::{Font, Look, Pic, Size, panel},
+    look::{Font, Look, Pic, Size, fill, panel},
     options::Options,
-    pages::{self, Ctx, MAIN_TIPS, Mode, Page, Pending, State, end, system, tab_button, tab_tip},
+    pages::{self, Ctx, MAIN_TIPS, Mode, Page, Pending, State, end, standing, system, tab_button, tab_tip},
     paint::{Align, Draw, GOLD, Painter, WHITE},
 };
 use std::sync::Arc;
@@ -151,7 +152,7 @@ pub struct Ui {
 /// What is on the screen at the moment, in the interface's own pixels.
 pub struct Shown {
     pub page: Option<Page>,
-    /// The page's window in a small view, or the table at the end.
+    /// The page's window in a small view, the one beside the panel, or the table at the end.
     pub window: Option<Rect>,
     /// The large map over the land.
     pub large: Option<Rect>,
@@ -334,7 +335,8 @@ impl Ui {
         self.typing || self.page == Some(Page::Letters)
     }
 
-    fn picture_size(&self) -> Size {
+    /// Of the pictures and the letters of its controls.
+    pub fn picture_size(&self) -> Size {
         if self.small { SMALL } else { self.panel }
     }
 
@@ -541,7 +543,11 @@ impl Ui {
         if window {
             (cx.small, cx.size) = (true, SMALL);
         }
-        let sheet = pages::sheet(&cx, page);
+        if page == Page::Standing && self.small {
+            let area = standing::window(self.size, None);
+            return Some((Placed { area, items: standing::placed(&cx, self.size, None), fold: 0, folds: 1 }, SMALL));
+        }
+        let sheet = pages::sheet(&cx, page, self.size);
         if window {
             let mut placed = layout::in_window(&self.look, sheet, self.size, self.fold);
             if page == Page::Map {
@@ -550,7 +556,16 @@ impl Ui {
             return Some((placed, SMALL));
         }
         let p = panel(self.panel);
-        Some((layout::in_panel(sheet, self.panel, p.page.moved(0, p.map_height)), self.panel))
+        let mut placed = layout::in_panel(sheet, self.panel, p.page.moved(0, p.map_height));
+        if page == Page::Standing {
+            placed.items.extend(standing::placed(&cx, self.size, Some(self.panel)));
+        }
+        Some((placed, self.panel))
+    }
+
+    /// The window beside the panel in a large view, if there is one.
+    fn beside(&self) -> Option<Rect> {
+        (!self.small && self.page == Some(Page::Standing)).then(|| standing::window(self.size, Some(self.panel)))
     }
 
     /// Beside the slanted edges of the small map there is room for its
@@ -593,7 +608,7 @@ impl Ui {
         let mut items = self.edge_items(game);
         let large = self.large_map(game);
         let (placed, size) = self.placed_with_size(game).map_or((None, self.picture_size()), |(p, s)| (Some(p), s));
-        let window = placed.as_ref().filter(|_| self.small || modal).map(|p| p.area);
+        let window = placed.as_ref().filter(|_| self.small || modal).map(|p| p.area).or(self.beside());
         let (fold, folds) = placed.as_ref().map_or((0, 1), |p| (p.fold, p.folds));
         let strip = if self.strip_shown() { items.len() } else { 0 };
         items.extend(self.question_item(game));
@@ -649,6 +664,7 @@ impl Ui {
         self.fold = 0;
         self.state.first = 0;
         self.state.row = 0;
+        self.state.moment = None;
         self.chosen = None;
         self.adjust = false;
         if self.small && page.is_some() {
@@ -818,7 +834,8 @@ impl Ui {
             let p = panel(self.panel);
             // The upper part ends in a slanted edge.
             let slant = p.wedge * (p.map_height - y).max(0) / p.map_height;
-            return x < p.width + slant || self.large_map(game).is_some_and(|l| l.inset(-MAP_RIM).contains(x, y));
+            let beside = [self.beside(), self.large_map(game).map(|l| l.inset(-MAP_RIM))];
+            return x < p.width + slant || beside.into_iter().flatten().any(|w| w.contains(x, y));
         }
         match self.placed(game) {
             Some(p) => p.area.contains(x, y),
@@ -855,6 +872,9 @@ impl Ui {
             self.keys = false;
         }
         self.pointer = Some(to);
+        if self.page == Some(Page::Standing) {
+            self.point_at_curves(game);
+        }
         match self.held {
             Some(Held::Select { from, moved }) => {
                 let far = (to.0 - from.0).abs().max((to.1 - from.1).abs());
@@ -885,6 +905,19 @@ impl Ui {
             None => return self.covers(game, self.pointer),
         }
         true
+    }
+
+    /// The mark in the curves goes with the pointer, and stays where it left them.
+    fn point_at_curves(&mut self, game: &dyn Game) {
+        let shown = self.shown(game);
+        let Some((x, y)) = self.pointer.map(|p| self.own(p)) else { return };
+        let found = shown.items.iter().find_map(|i| match &i.kind {
+            Kind::Curves { of, course, .. } if i.at.contains(x, y) => Some((i.at, of.courses.get(*course)?)),
+            _ => None,
+        });
+        if let Some((at, course)) = found {
+            self.state.moment = Some(curves::moment(&self.look, shown.size, at, course, x));
+        }
     }
 
     fn press_map(&mut self, game: &dyn Game, map: Rect, strict: bool, out: &mut Vec<Action>) {
@@ -1158,7 +1191,10 @@ impl Ui {
             Act::Good(good) => self.choose(good),
             Act::First(n) => {
                 self.state.first = n;
-                self.chosen = None;
+                // (its buttons stay where they are)
+                if self.page != Some(Page::Standing) {
+                    self.chosen = None;
+                }
             }
             Act::Order(order) => {
                 self.state.order = Some((order.clone(), self.now + PENDING_MS));
@@ -1366,6 +1402,16 @@ impl Ui {
 
     /// The next or previous page: first the parts of this one, then the tabs.
     fn turn(&mut self, game: &dyn Game, next: bool, out: &mut Vec<Action>) -> bool {
+        if self.page == Some(Page::Standing) {
+            let large = (!self.small).then_some(self.panel);
+            let count = game.standing().map_or(0, |s| standing::count(&self.look, self.size, large, &s));
+            let now = self.state.first.min(count.saturating_sub(1));
+            let to = if next { (now + 1).min(count.saturating_sub(1)) } else { now.saturating_sub(1) };
+            if to != now {
+                self.press(game, Act::First(to), out);
+            }
+            return true;
+        }
         if self.page == Some(Page::End) || self.page == Some(Page::Letters) || self.small {
             let folds = self.placed(game).map_or(1, |p| p.folds);
             let to = if next { self.fold + 1 } else { self.fold.wrapping_sub(1) };
@@ -1457,6 +1503,11 @@ impl Ui {
                         Way::Right => (w, 0),
                     };
                     out.push(Action::Scroll { dx, dy });
+                }
+                Kind::Curves { of, course, moment } => {
+                    let long = of.courses.get(*course).map_or(60, curves::length);
+                    let by = by * (long / 40).max(10) as i32;
+                    self.state.moment = Some(moment.unwrap_or(long).min(long).saturating_add_signed(by).min(long));
                 }
                 _ => self.adjust = false,
             }
@@ -1593,7 +1644,15 @@ impl Ui {
                 _ => None,
             };
             if let Some((i, at)) = hint {
-                self.paint_hint(&mut p, &shown.items[i].tip, at);
+                let item = &shown.items[i];
+                let value = match (&item.kind, self.pointer) {
+                    (Kind::Chart { values }, Some(p)) => item::chart_value(item.at, values, self.own(p).0),
+                    _ => None,
+                };
+                match value {
+                    Some((n, ago)) => self.paint_hint(&mut p, &fill(&item.tip, &[n.to_string(), ago.to_string()]), at),
+                    None => self.paint_hint(&mut p, &item.tip, at),
+                }
             }
         }
         p.out

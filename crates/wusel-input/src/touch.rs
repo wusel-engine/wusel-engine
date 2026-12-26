@@ -4,7 +4,8 @@
 //! - hold still, then lift: the other click (order, pick from the map)
 //! - drag: move the map, scroll a list, or paint and draw a box while a tool
 //!   is in hand (`Mode`)
-//! - hold still, then drag: selection box, dragging in menus
+//! - hold still, then drag: selection box, dragging in menus; or, while somebody is selected,
+//!   another order (`Touch::ring`, `crate::ring`)
 //! - two fingers: pinch to zoom and move the map at the same time
 //! - tap with two fingers: cancel, in the editor undo; three: redo
 
@@ -44,6 +45,8 @@ enum State {
     Waiting,
     /// One finger in a menu, scrolling its list.
     List,
+    /// One finger that was held moves over the ring of orders.
+    Ring,
     /// One finger drives an action from its press to its release.
     Drag(Context, Action),
     /// Two or more fingers; `true`: they have moved.
@@ -69,6 +72,9 @@ pub struct Touch {
     /// Up to this many pixels a finger at rest may move.
     slop: f32,
     pub mode: Mode,
+    /// A held finger that moves chooses an order from a ring instead of drawing a box. The order
+    /// (`Action::Order`) comes when it lifts, wherever that is.
+    pub ring: bool,
     /// Panels over the map: a finger that comes down in one of them (left, top, right, bottom)
     /// uses the menu there.
     pub panels: Vec<[f32; 4]>,
@@ -96,6 +102,7 @@ impl Default for Touch {
             contexts: Vec::new(),
             slop: 24.0,
             mode: Mode::MoveMap,
+            ring: false,
             panels: Vec::new(),
             sheets: Vec::new(),
             in_panel: false,
@@ -128,6 +135,16 @@ impl Touch {
     /// will do.
     pub fn is_held(&self) -> bool {
         self.state == State::Waiting && self.rested >= HOLD
+    }
+
+    /// Where the ring of orders is open: the place the finger came down at.
+    pub fn ringing(&self) -> Option<(f32, f32)> {
+        let is = self.state == State::Ring || (self.is_held() && self.may_ring());
+        is.then_some(self.start)
+    }
+
+    fn may_ring(&self) -> bool {
+        self.ring && self.mode == Mode::MoveMap && self.place() == Some(Context::Match)
     }
 
     /// Time goes by, with every picture. One that took long counts as a short one: the finger
@@ -257,6 +274,10 @@ impl Touch {
                 }
                 let held = self.rested >= HOLD;
                 let Some(c) = self.place() else { return };
+                if held && self.may_ring() {
+                    self.state = State::Ring;
+                    return self.moved(x, y, out);
+                }
                 match (c, self.mode, held) {
                     (Context::Editor, Mode::Erase, _) => self.begin(c, Action::Erase, out),
                     // (a finger that rested first draws a box, like the held button of a mouse)
@@ -269,7 +290,7 @@ impl Touch {
                 }
                 self.moved(x, y, out);
             }
-            State::Drag(..) => out.push(Gesture::Point(x, y)),
+            State::Drag(..) | State::Ring => out.push(Gesture::Point(x, y)),
             State::List => {
                 // a finger moving up scrolls the list down
                 let steps = (y - self.middle.1) / (self.slop * 1.5);
@@ -323,6 +344,7 @@ impl Touch {
                 out.push(Gesture::Point(self.start.0, self.start.1));
                 self.tap(self.rested >= HOLD, out);
             }
+            State::Ring if !cancelled => self.tap(true, out),
             State::Drag(Context::Radial, a) if !cancelled => {
                 out.push(act(Context::Radial, a, Phase::Down, 1.0));
                 out.push(act(Context::Radial, a, Phase::Up, 0.0));

@@ -128,6 +128,9 @@ pub struct Desk {
     pub screen: Screen,
     /// Nothing is done about what is pressed.
     pub quiet: bool,
+    /// The large pictures of a look, which a thread of its own reads, are waited for after every
+    /// step, while the clock stands still: as on a machine that reads them at once.
+    pub patient: bool,
     /// Pictures the pages made themselves.
     pub plain: Vec<(Pic, Image)>,
     /// Pictures somebody asked for.
@@ -141,7 +144,7 @@ impl Desk {
         ui.language = language.into();
         ui.done_word = "OK".into();
         let menu = Menu::new(world, sample::say(language)).seeded(7);
-        let mut d = Desk { menu, client: Client::default(), ui, skin: skin(skin_name), input: Input::new(Devices::simulated(), bindings, screen.touch), now: 10.0, screen, quiet: false, plain: Vec::new(), shown: Vec::new() };
+        let mut d = Desk { menu, client: Client::default(), ui, skin: skin(skin_name), input: Input::new(Devices::simulated(), bindings, screen.touch), now: 10.0, screen, quiet: false, patient: false, plain: Vec::new(), shown: Vec::new() };
         for (pic, i) in d.menu.take_pictures() {
             d.ui.picture(pic, i.w as f32, i.h as f32);
             d.plain.push((pic, i));
@@ -198,6 +201,14 @@ impl Desk {
             }
         }
         self.ui.paint(self.now);
+        if self.patient {
+            let begin = std::time::Instant::now();
+            while self.ui.large().1 {
+                assert!(begin.elapsed().as_secs() < 60, "a picture does not come");
+                std::thread::sleep(std::time::Duration::from_millis(1));
+                self.ui.paint(self.now);
+            }
+        }
         events
     }
 
@@ -327,8 +338,12 @@ impl Desk {
 
     /// Something people do to a control: what the toolkit would report.
     pub fn say(&mut self, name: &str, what: What) {
-        let page = self.ui.focused(0).map_or(self.ui.page(), |_| self.ui.page());
-        self.menu.event(&mut self.ui, &Event { seat: 0, page, id: name.into(), index: 0, what });
+        self.say_on(self.ui.page(), name, what);
+    }
+
+    /// The same on a sheet over the page.
+    pub fn say_on(&mut self, page: impl Into<Id>, name: &str, what: What) {
+        self.menu.event(&mut self.ui, &Event { seat: 0, page: page.into(), id: name.into(), index: 0, what });
         self.client.serve(&mut self.menu, &mut self.ui);
         self.wait(0.2);
     }

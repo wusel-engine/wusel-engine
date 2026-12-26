@@ -5,15 +5,15 @@
 
 use super::List;
 use crate::{
-    menu::{Menu, Over, Question, Then},
+    menu::{Menu, Over, Then},
     world::*,
 };
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use wusel_input::action::Action;
 use wusel_options::balances::{self, KEY, own_changes};
 use wusel_stats::{Changes, Stat, Subject, Unit};
 use wusel_ui::{
-    node::Sign,
+    node::{Column, Len, Sign, id},
     page::*,
     ui::{Event, Place, Ui, What},
 };
@@ -23,7 +23,65 @@ pub struct Shown {
     pub list: List,
     /// 0: all tribes, else the number in `Numbers::tribes` plus 1.
     pub tribe: usize,
-    pub only_changed: bool,
+    /// 0: everything, 1: only what is changed, then one of the [`PARTS`].
+    pub show: usize,
+    /// The name of the number that is shown for each tribe.
+    pub open: String,
+    /// Not only what most people want to change ([`WANTED`]).
+    pub more: bool,
+    /// Side by side: the tribes of which game, 0: of this one.
+    pub peoples: usize,
+    pub several: Several,
+}
+
+/// Many numbers at once.
+pub struct Several {
+    /// One of [`Menu::fields_shown`].
+    pub field: usize,
+    pub percent: i32,
+}
+
+impl Default for Several {
+    fn default() -> Self {
+        Self { field: 0, percent: 100 }
+    }
+}
+
+/// What people look for, each with the text `numbers-part-…`.
+pub(super) const PARTS: [&str; 6] = ["costs", "soldiers", "food", "work", "people", "magic"];
+
+/// What most people want to change first. A name with a dot at its end stands for all that begin so.
+/// Everything else is one step further, see [`Menu::folded`].
+const WANTED: [&str; 41] = [
+    "cost.", "ammo.cost.", "mana", "time", "work.time", "attack.time", "pause", "output", "load", "store", "ammo", "health", "door", "strength", "damage", "armor", "armour",
+    "bonus", "heal", "range", "range.max", "chance", "duration", "amount.max", "step", "way", "residents", "garrison", "garrison.swordsmen", "garrison.bowmen", "territory", "start.", "food",
+    // of the whole game
+    "construction.time", "workers.step", "settlers.limit", "helpers.limit", "growth.trees", "growth.crops", "mines.favourite", "attack.distance",
+];
+/// Fewer than these are not worth a step of their own.
+const FOLD: usize = 3;
+
+/// So many things there are to choose from for [`Shown::show`].
+pub(crate) const SHOWN: usize = 2 + PARTS.len();
+
+/// Which of the [`PARTS`] a number belongs to.
+pub(super) fn part_of(s: &Stat) -> &'static str {
+    let first = s.field.split('.').next().unwrap_or_default();
+    let has = |words: &[&str]| words.contains(&first);
+    if s.subject == Subject::Spell || s.field.contains("mana") || has(&["spells", "priests", "teleport", "enslave", "rot"]) {
+        return "magic";
+    }
+    if has(&["cost", "construction", "founding", "sites", "work_per_unit"]) {
+        return if s.subject == Subject::Unit { "soldiers" } else { "costs" };
+    }
+    if has(&["mines", "food", "input", "meals", "rest", "resources", "growth", "crops", "fish", "share", "stored", "more", "animals", "idle"]) {
+        return "food";
+    }
+    if has(&["residents", "settlers", "helpers", "start", "bearers", "seats"]) {
+        return "people";
+    }
+    let work = ["step", "steps", "time", "pause", "output", "store", "stacks", "pile", "load", "mountains", "trails", "workers", "probes", "exploration", "way", "radius", "miss", "buildings"];
+    if has(&work) { "work" } else { "soldiers" }
 }
 
 /// `BUILDING_WOODCUTTERHUT` → `Woodcutterhut`: better than nothing.
@@ -36,7 +94,7 @@ pub(super) fn readable(of: &str) -> String {
     out
 }
 
-fn kind(s: Subject) -> &'static str {
+pub(super) fn kind(s: Subject) -> &'static str {
     match s {
         Subject::Building => "building",
         Subject::Unit => "unit",
@@ -44,6 +102,11 @@ fn kind(s: Subject) -> &'static str {
         Subject::Spell => "spell",
         Subject::General => "general",
     }
+}
+
+/// How finely a number can be typed: a thousandth of a second, or one of whatever it counts.
+fn fine(unit: Unit) -> f32 {
+    if unit == Unit::Milliseconds { 0.001 } else { 1.0 }
 }
 
 /// 1, 2, 5, 10, 20 … so that the way from one end to the other has at most
@@ -63,13 +126,39 @@ fn shown(unit: Unit) -> (f32, &'static str) {
     }
 }
 
+/// Whose numbers these are.
+pub(super) fn game_of_numbers(n: &Numbers) -> Option<wusel_match::GameId> {
+    wusel_match::GameId::ALL.into_iter().find(|g| tag(*g) == n.tag)
+}
+
 /// One line: the same number of one tribe, or of all of them.
-struct Line<'a> {
+#[derive(Clone)]
+pub(super) struct Line<'a> {
     stats: Vec<&'a Stat>,
     all: bool,
 }
 
-impl Line<'_> {
+impl<'a> Line<'a> {
+    pub(super) fn first(&self) -> &'a Stat {
+        self.stats[0]
+    }
+
+    /// What a tribe has: a number of its own, or the one of all.
+    pub(super) fn of(&self, tribe: u8) -> Option<&'a Stat> {
+        self.stats.iter().find(|s| s.tribe == Some(tribe)).or_else(|| self.stats.iter().find(|s| s.tribe.is_none())).copied()
+    }
+
+    /// No tribe pays with this.
+    pub(super) fn is_free(&self) -> bool {
+        self.stats[0].field.contains("cost.") && self.stats.iter().all(|s| s.original == 0)
+    }
+
+    /// Most people want to change it.
+    fn wanted(&self) -> bool {
+        let field = self.stats[0].field.as_str();
+        !self.is_free() && WANTED.iter().any(|w| if w.ends_with('.') { field.starts_with(w) } else { field == *w })
+    }
+
     fn value(&self, c: &Changes) -> i32 {
         c.value(self.stats[0])
     }
@@ -126,13 +215,13 @@ impl Menu {
         texts[usize::from(is_based)]
     }
 
-    fn numbers_of(&self) -> Option<&Numbers> {
+    pub(super) fn numbers_of(&self) -> Option<&Numbers> {
         let l = &self.at.numbers.list;
         let of = |tag: &str| self.world.numbers.iter().find(|n| n.tag == tag);
         of(self.game_of(l)).or_else(|| of(tag(self.world.only?))).or(self.world.numbers.first())
     }
 
-    fn changes(&self, game: &str) -> Changes {
+    pub(super) fn changes(&self, game: &str) -> Changes {
         let p = self.world.presets.get(self.world.preset);
         p.and_then(|p| p.numbers.get(game)).cloned().unwrap_or_default()
     }
@@ -147,7 +236,9 @@ impl Menu {
     }
 
     pub(crate) fn subject_name(&self, n: &Numbers, s: &Stat) -> String {
-        let title = n.titles.get(&format!("{}:{}", kind(s.subject), s.of)).or_else(|| n.titles.get(&s.of));
+        // (a spell is called something else in each tribe)
+        let own = self.tribe_chosen(n).and_then(|t| n.titles.get(&format!("{}@{t}", s.of)));
+        let title = own.or_else(|| n.titles.get(&format!("{}:{}", kind(s.subject), s.of))).or_else(|| n.titles.get(&s.of));
         let Some(title) = title else { return readable(&s.of) };
         // (soldiers of all levels are called the same)
         match s.of.rsplit_once("_0").filter(|(_, level)| s.subject == Subject::Unit && level.len() == 1) {
@@ -157,15 +248,38 @@ impl Menu {
         }
     }
 
+    /// What each tribe calls it, where that differs: "Romans: Shortcut, …".
+    fn names_by_tribe(&self, n: &Numbers, s: &Stat) -> String {
+        let one = |t: &u8| Some(format!("{}: {}", self.name_in(n, *t), n.titles.get(&format!("{}@{t}", s.of))?));
+        n.tribes.iter().filter_map(one).collect::<Vec<_>>().join(", ")
+    }
+
+    /// What it means, and what it is counted in.
+    pub(super) fn meaning(&self, n: &Numbers, s: &Stat) -> String {
+        let unit = match s.unit {
+            Unit::Pieces => "number-in-pieces",
+            Unit::Milliseconds => "number-in-seconds",
+            Unit::Percent => "number-in-percent",
+            Unit::Points => "number-in-points",
+            Unit::Fields => "number-in-fields",
+            Unit::Switch | Unit::Balance => return n.help(s).unwrap_or_default().to_string(),
+        };
+        match n.help(s) {
+            Some(help) => format!("{help} {}", self.t(unit)),
+            None => self.t(unit),
+        }
+    }
+
     /// The tribe that is chosen.
     fn tribe_chosen(&self, n: &Numbers) -> Option<u8> {
-        self.at.numbers.tribe.checked_sub(1).and_then(|t| n.tribes.get(t)).copied()
+        // (side by side there are all of them)
+        let at = if self.page() == "compare" { 0 } else { self.at.numbers.tribe };
+        at.checked_sub(1).and_then(|t| n.tribes.get(t)).copied()
     }
 
     pub(crate) fn name_in(&self, n: &Numbers, tribe: u8) -> String {
-        use wusel_match::{GameId, setup::Tribe};
-        let Some(game) = GameId::ALL.into_iter().find(|g| crate::world::tag(*g) == n.tag) else { return String::new() };
-        let tribe = Tribe { game, number: tribe };
+        let Some(game) = game_of_numbers(n) else { return String::new() };
+        let tribe = wusel_match::setup::Tribe { game, number: tribe };
         let name = self.tribe_name(tribe);
         // (there are Romans in two games)
         if tribe.is_adopted() { format!("{name} ({})", crate::world::badge(crate::world::tag(tribe.home().game))) } else { name }
@@ -173,6 +287,11 @@ impl Menu {
 
     fn row_of(s: &Stat) -> String {
         format!("subject:{}:{}", kind(s.subject), s.of)
+    }
+
+    /// Whether the part that is shown has this number.
+    fn is_shown(&self, s: &Stat) -> bool {
+        self.at.numbers.show.checked_sub(2).and_then(|p| PARTS.get(p)).is_none_or(|p| part_of(s) == *p)
     }
 
     /// The one number that stands for many others has a place of its own.
@@ -200,6 +319,19 @@ impl Menu {
         }
     }
 
+    /// Whose numbers these are at first.
+    fn first_balance(&self, n: &Numbers) -> String {
+        format!("{}: {}", self.t("numbers-balance"), self.balance_of(n, n.balance))
+    }
+
+    pub(crate) fn balance_items(&self) -> Option<Items> {
+        let n = self.numbers_of()?;
+        let all = self.balances_at_hand(n);
+        let chosen = all.iter().position(|b| *b == n.balance);
+        let item = |(at, b): (usize, &i32)| Item { rank: Rank::Small, ..Item::new(self.id(&format!("choice:{at}")), &self.balance_of(n, *b)) };
+        Some(Items { chosen, ..Items::new("choice", all.iter().enumerate().map(item).collect()) })
+    }
+
     fn choose_balance(&mut self, ui: &mut Ui, at: usize) {
         self.set_numbers(ui, |m, n, c| {
             match m.balances_at_hand(n).get(at) {
@@ -210,14 +342,17 @@ impl Menu {
         self.choose_bases();
     }
 
-    fn subject_items(&self, n: &Numbers) -> Items {
+    pub(super) fn subject_items(&self, n: &Numbers) -> Items {
         let shown = &self.at.numbers;
         self.kept("subject-list", &shown.list, || {
             let (tribe, changes) = (self.tribe_chosen(n), self.changes(&n.tag));
             // in the order of the game, each with its numbers
             let mut rows: Vec<(&Stat, BTreeSet<&str>, bool)> = Vec::new();
             let mut at = std::collections::HashMap::new();
-            for s in Menu::stats_listed(n).filter(|s| tribe.is_none() || s.tribe.is_none() || s.tribe == tribe) {
+            // (the same words for hundreds of numbers)
+            let mut words: BTreeMap<&str, [String; 2]> = BTreeMap::new();
+            let searched = !shown.list.text.trim().is_empty();
+            for s in Menu::stats_listed(n).filter(|s| (tribe.is_none() || s.tribe.is_none() || s.tribe == tribe) && self.is_shown(s)) {
                 let i = *at.entry((kind(s.subject), s.of.as_str())).or_insert_with(|| {
                     rows.push((s, BTreeSet::new(), false));
                     rows.len() - 1
@@ -226,13 +361,21 @@ impl Menu {
                     rows[i].1.insert(&s.name);
                 }
                 // the word may be one of its numbers
-                rows[i].2 |= !shown.list.text.is_empty() && Menu::fits(&shown.list.text, &[&self.subject_name(n, s), &self.field_name(n, s)]);
+                if searched && !rows[i].2 {
+                    let [field, means] = words.entry(&s.field).or_insert_with(|| [self.field_name(n, s), n.help(s).unwrap_or_default().to_string()]);
+                    rows[i].2 = Menu::fits(&shown.list.text, &[&self.subject_name(n, s), field, means, &self.names_by_tribe(n, s)]);
+                }
             }
-            let fits = |r: &&(&Stat, BTreeSet<&str>, bool)| (shown.list.text.trim().is_empty() || r.2) && (!shown.only_changed || !r.1.is_empty());
+            // who looks for fights means soldiers first, not how much a hut bears
+            if shown.show.checked_sub(2).is_some_and(|p| PARTS.get(p) == Some(&"soldiers")) {
+                rows.sort_by_key(|r| r.0.subject != Subject::Unit);
+            }
+            let fits = |r: &&(&Stat, BTreeSet<&str>, bool)| (!searched || r.2) && (shown.show != 1 || !r.1.is_empty());
             let make = |(s, changed, _): &(&Stat, BTreeSet<&str>, bool)| Item {
                 note: if changed.is_empty() { self.t(kind(s.subject)) } else { self.tw("changed-count", &[("n", &changed.len().to_string())]) }.into(),
                 sign: (!changed.is_empty()).then_some(Sign::Star),
                 pic: self.pic(Picture::Subject(n.tag.clone(), tribe, s.subject, s.of.clone())),
+                help: if tribe.is_none() { self.names_by_tribe(n, s) } else { String::new() }.into(),
                 ..Item::new(self.id(&Menu::row_of(s)), &self.subject_name(n, s))
             };
             rows.iter().filter(fits).map(make).collect()
@@ -240,10 +383,10 @@ impl Menu {
     }
 
     /// The numbers of a subject, one line per name.
-    fn lines<'a>(&self, n: &'a Numbers, row: &str) -> Vec<Line<'a>> {
+    pub(super) fn lines<'a>(&self, n: &'a Numbers, row: &str) -> Vec<Line<'a>> {
         let tribe = self.tribe_chosen(n);
         let mut out: Vec<Line> = Vec::new();
-        for s in Menu::stats_listed(n).filter(|s| Menu::row_of(s) == row && (tribe.is_none() || s.tribe.is_none() || s.tribe == tribe)) {
+        for s in Menu::stats_listed(n).filter(|s| Menu::row_of(s) == row && (tribe.is_none() || s.tribe.is_none() || s.tribe == tribe) && self.is_shown(s)) {
             match out.iter_mut().find(|l| l.stats[0].name == s.name) {
                 Some(l) => l.stats.push(s),
                 None => out.push(Line { stats: vec![s], all: tribe.is_none() }),
@@ -261,49 +404,238 @@ impl Menu {
         if s.unit == Unit::Switch { self.t(if v != 0 { "on" } else { "off" }) } else { self.decimal(&format!("{}{}", v as f32 / per, unit.trim_end())) }
     }
 
-    fn number_entry(&self, n: &Numbers, l: &Line, c: &Changes) -> Entry {
+    /// The line with this id: `name`, or `2/name` for one tribe of a line for all. (Where all of them have
+    /// the same number it is theirs, whoever asks.)
+    fn line_at<'a>(&self, n: &'a Numbers, row: &str, id: &str) -> Option<Line<'a>> {
+        let (tribe, name) = match id.split_once('/') {
+            Some((t, name)) => (Some(t.parse::<u8>().ok()?), name),
+            None => (None, id),
+        };
+        let mut line = self.lines(n, row).into_iter().find(|l| l.stats[0].name == name)?;
+        if tribe.is_some() && line.stats.iter().any(|s| s.tribe.is_some()) {
+            line.stats.retain(|s| s.tribe == tribe);
+            line.all = false;
+        }
+        (!line.stats.is_empty()).then_some(line)
+    }
+
+    /// "2", or "1 – 3" where the tribes do not have the same.
+    fn line_text(&self, l: &Line, of: impl Fn(&Stat) -> i32) -> String {
+        let all: Vec<i32> = l.stats.iter().map(|s| of(s)).collect();
+        let (least, most) = (all.iter().min().copied().unwrap_or(0), all.iter().max().copied().unwrap_or(0));
+        match l.stats[0].unit {
+            _ if least == most => self.number_text(l.stats[0], least),
+            Unit::Switch => format!("{} / {}", self.t("on"), self.t("off")),
+            _ => format!("{} – {}", self.number_text(l.stats[0], least), self.number_text(l.stats[0], most)),
+        }
+    }
+
+    fn original_text(&self, l: &Line) -> String {
+        self.tw(self.usual_text(["number-help", "number-help-based"]), &[("value", &self.line_text(l, |s| s.original))])
+    }
+
+    fn tribe_of(&self, n: &Numbers, s: &Stat) -> String {
+        s.tribe.map_or_else(|| self.t("all-tribes"), |t| self.name_in(n, t))
+    }
+
+    fn number_entry(&self, n: &Numbers, l: &Line, c: &Changes, (id, name): (&str, &str)) -> Entry {
         let (s, v) = (l.stats[0], l.value(c));
         let (per, unit) = shown(s.unit);
         let (from, to) = (l.stats.iter().map(|s| s.min).min().unwrap_or(0), l.stats.iter().map(|s| s.max).max().unwrap_or(0));
         let value = match s.unit {
             Unit::Switch => Value::Switch(v != 0),
             _ => {
-                let step = step(from, to).max(if s.unit == Unit::Milliseconds { 100 } else { 1 });
+                let step = step(from, to);
                 Value::Slider { v: v as f32 / per, from: from as f32 / per, to: to as f32 / per, step: step as f32 / per, unit: unit.into() }
             }
         };
-        let of_tribe = |t: Option<u8>| t.map_or_else(|| self.t("all-tribes"), |t| self.name_in(n, t));
-        let same = l.stats.iter().all(|x| x.original == s.original);
-        let original = if same {
-            self.number_text(s, s.original)
-        } else {
-            l.stats.iter().map(|s| format!("{} {}", of_tribe(s.tribe), self.number_text(s, s.original))).collect::<Vec<_>>().join(", ")
-        };
-        let mut help = self.tw(self.usual_text(["number-help", "number-help-based"]), &[("value", &original)]);
-        if let Some(meaning) = n.helps.get(&s.field) {
-            help = format!("{meaning} {help}");
-        }
-        if l.mixed(c) {
-            let all: Vec<String> = l.stats.iter().map(|s| format!("{} {}", of_tribe(s.tribe), self.number_text(s, c.value(s)))).collect();
-            help = format!("{} {help}", self.tw("number-mixed", &[("values", &all.join(", "))]));
-        }
+        let original = self.original_text(l);
+        let mut help = format!("{} {original}", self.meaning(n, s));
         if self.at.numbers.tribe > 0 && s.tribe.is_none() {
             help = format!("{help} {}", self.t("number-all-tribes"));
-        }
-        let mut name = self.field_name(n, s);
-        if l.mixed(c) {
-            name = format!("{name} (≠)");
         }
         Entry {
             changed: l.changed(c),
             off: self.world.preset_fixed.is_some(),
-            ..Entry::new(self.id(&format!("stat:{}", s.name)), &name, &help, value)
+            fine: fine(s.unit),
+            undo: Some((self.id(&format!("back:{id}")), original.into())),
+            ..Entry::new(self.id(&format!("stat:{id}")), name, help.trim(), value)
         }
+    }
+
+    /// One number. Where the tribes do not have the same it opens: a line for all of them, and one each.
+    fn number_entries(&self, n: &Numbers, l: &Line, c: &Changes) -> Vec<Entry> {
+        let s = l.stats[0];
+        let (id, name) = (s.name.as_str(), self.field_name(n, s));
+        let open = l.all && l.stats.len() > 1 && self.at.numbers.open == s.name;
+        if !open && !(l.all && l.mixed(c)) {
+            return vec![self.number_entry(n, l, c, (id, &name))];
+        }
+        let help = format!("{} {}", self.meaning(n, s), self.t(if open { "number-close" } else { "number-open" }));
+        let says = if open { self.t("close") } else { self.line_text(l, |s| c.value(s)) };
+        let head = Entry { changed: l.changed(c) && !open, ..Entry::new(self.id(&format!("open:{id}")), &name, help.trim(), Value::Press(says.into())) };
+        let mut all = vec![head];
+        if open {
+            let mut whole = self.number_entry(n, l, c, (id, &self.t("all-tribes")));
+            whole.help = self.t("number-for-all").into();
+            all.push(whole);
+            for s in &l.stats {
+                let one = Line { stats: vec![*s], all: false };
+                let tribe = s.tribe.map_or_else(String::new, |t| format!("{t}/"));
+                all.push(self.number_entry(n, &one, c, (&format!("{tribe}{id}"), &self.tribe_of(n, s))));
+            }
+        }
+        all
+    }
+
+    /// The lines without those that few people want to change, and how many these are: 0 if all of them
+    /// are there. What is changed or open is never left out, nor what somebody looks for.
+    fn folded<'a>(&self, n: &Numbers, lines: &[Line<'a>], c: &Changes) -> (Vec<Line<'a>>, Vec<Line<'a>>) {
+        let shown = &self.at.numbers;
+        let searched = lines.iter().any(|l| self.is_searched(n, l));
+        let first = |l: &Line| match shown.show {
+            _ if l.changed(c) || shown.open == l.stats[0].name => true,
+            _ if searched => self.is_searched(n, l),
+            // (the word is in the name of the building: all of its numbers may be meant)
+            _ if !shown.list.text.trim().is_empty() => true,
+            1 => false,
+            0 => l.wanted(),
+            // (whoever chose a part wants all of it)
+            _ => !l.is_free(),
+        };
+        let (seen, rest): (Vec<Line>, Vec<Line>) = lines.iter().cloned().partition(first);
+        if seen.is_empty() || rest.len() < FOLD { (lines.to_vec(), Vec::new()) } else { (seen, rest) }
+    }
+
+    /// Somebody searches for this very number, not only for what has it.
+    pub(super) fn is_searched(&self, n: &Numbers, l: &Line) -> bool {
+        let (text, s) = (&self.at.numbers.list.text, l.first());
+        !text.trim().is_empty() && Menu::fits(text, &[&self.field_name(n, s), n.help(s).unwrap_or_default()])
+    }
+
+    /// The numbers of what is chosen: first what most people want, and behind a line the others.
+    fn entries_of(&self, n: &Numbers, row: &str, c: &Changes) -> Vec<Entry> {
+        let (seen, rest) = self.folded(n, &self.lines(n, row), c);
+        let mut all: Vec<Entry> = seen.iter().flat_map(|l| self.number_entries(n, l, c)).collect();
+        if !rest.is_empty() {
+            let open = self.at.numbers.more;
+            let (key, says) = if open { ("numbers-fewer", self.t("close")) } else { ("numbers-more", rest.len().to_string()) };
+            all.push(Entry::new(self.id("numbers-more"), &self.t(key), &self.t("numbers-more-help"), Value::Press(says.into())));
+            if open {
+                all.extend(rest.iter().flat_map(|l| self.number_entries(n, l, c)));
+            }
+        }
+        all
+    }
+
+    /// All about one number: what it means, what may be typed, and a table of what the tribes have.
+    pub(crate) fn value_sheet(&self, id: &str) -> Option<Page> {
+        let n = self.numbers_of()?;
+        let l = self.line_at(n, &self.numbers_row(), id)?;
+        let (s, c) = (l.stats[0], self.changes(&n.tag));
+        let title = format!("{} · {}", self.subject_name(n, s), self.field_name(n, s));
+        let mut text = vec![self.meaning(n, s)];
+        if s.unit != Unit::Switch {
+            text.push(self.tw("number-range", &[("from", &self.number_text(s, s.min)), ("to", &self.number_text(s, s.max))]));
+        }
+        let by_tribe = l.stats.len() > 1;
+        if !by_tribe {
+            text.push(self.original_text(&l));
+        }
+        text.retain(|t| !t.is_empty());
+        let mut p = Page::new("behind", "behind", &title);
+        // (where they stand side by side there is no line of its own to change it with)
+        let here = self.page() == "compare" && !(l.all && l.mixed(&c));
+        if here {
+            let name = if l.all { self.t("all-tribes") } else { self.tribe_of(n, s) };
+            let all = vec![Entry { help: "".into(), ..self.number_entry(n, &l, &c, (id, &name)) }];
+            p = p.with("main", Body::Options(all.into()));
+        }
+        p = p.with("story", Body::Story { title: "".into(), text: text.join("\n").into(), pic: None });
+        if by_tribe {
+            let column = |key: &str, w, align| Column { title: self.t(key).into(), w, least: 150.0, align, drop: 0, above: false };
+            let columns = vec![column("col-tribe", Len::Fill(2.0), 0.0), column("number-now", Len::Fill(1.0), 1.0), column(self.usual_text(["original", "number-usual"]), Len::Fill(1.0), 1.0)];
+            let row = |s: &&Stat| Person {
+                id: self.id(&format!("tribe-of:{}", s.tribe.map_or(0, i32::from))),
+                seat: None,
+                who: Who::Here,
+                cells: vec![Cell::Name(self.tribe_of(n, s).into()), Cell::Number(self.number_text(s, c.value(s)).into()), Cell::Number(self.number_text(s, s.original).into())],
+            };
+            p = p.with("list", Body::People(People { id: self.id("number-tribes"), columns, rows: l.stats.iter().map(row).collect() }));
+        }
+        let mut act = Vec::new();
+        if self.world.preset_fixed.is_none() {
+            if by_tribe {
+                act.push(self.small(&format!("each:{}", s.name), "number-each", None));
+            }
+            // (a line has its own button for that)
+            if l.changed(&c) && !here {
+                act.push(self.small(&format!("back:{id}"), "number-back", Some(Sign::Undo)));
+            }
+        }
+        Some(if act.is_empty() { p } else { p.with("act", Body::Items(Items::new("value-act", act))) })
+    }
+
+    // ---- several at once ----
+
+    /// The numbers of everything the list shows now.
+    fn lines_shown<'a>(&self, n: &'a Numbers) -> Vec<Line<'a>> {
+        self.subject_items(n).items.iter().flat_map(|i| self.lines(n, &self.name_of(i.id))).filter(|l| l.stats[0].unit != Unit::Switch).collect()
+    }
+
+    /// What they are called, the most frequent first; empty: all costs.
+    fn fields_shown(&self, lines: &[Line]) -> Vec<String> {
+        let mut count: BTreeMap<&str, usize> = BTreeMap::new();
+        lines.iter().for_each(|l| *count.entry(&l.stats[0].field).or_default() += 1);
+        let costs = count.keys().filter(|f| f.starts_with("cost.")).count();
+        let mut all: Vec<(&str, usize)> = count.into_iter().collect();
+        all.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+        (costs > 1).then(String::new).into_iter().chain(all.into_iter().map(|f| f.0.to_string())).collect()
+    }
+
+    /// The numbers as they would be then.
+    fn several_changed(&self, n: &Numbers) -> (Changes, Vec<String>) {
+        let (lines, at) = (self.lines_shown(n), &self.at.numbers.several);
+        let fields = self.fields_shown(&lines);
+        let mut c = self.changes(&n.tag);
+        let Some(field) = fields.get(at.field.min(fields.len().saturating_sub(1))) else { return (c, fields) };
+        let of = |l: &&Line| if field.is_empty() { l.stats[0].field.starts_with("cost.") } else { l.stats[0].field == *field };
+        for l in lines.iter().filter(of) {
+            let new = |s: &Stat, c: &Changes| ((i64::from(c.value(s)) * i64::from(at.percent) + 50).div_euclid(100) as i32).clamp(s.min, s.max);
+            let all: Vec<i32> = l.stats.iter().map(|s| new(s, &c)).collect();
+            if all.iter().all(|v| *v == all[0]) {
+                l.set(&mut c, Some(all[0]));
+            } else {
+                l.stats.iter().zip(all).for_each(|(s, v)| c.set(s, v));
+            }
+        }
+        (c, fields)
+    }
+
+    pub(crate) fn several_sheet(&self) -> Option<Page> {
+        let n = self.numbers_of()?;
+        let at = &self.at.numbers.several;
+        let (new, fields) = self.several_changed(n);
+        if fields.is_empty() {
+            return None;
+        }
+        let name = |f: &String| if f.is_empty() { self.t("several-costs") } else { n.stats.iter().find(|s| s.field == *f).map_or_else(String::new, |s| self.field_name(n, s)) };
+        let names = fields.iter().map(|f| name(f).into()).collect();
+        let what = Entry::new(self.id("several:field"), &self.t("several-what"), &self.t("several-what-help"), Value::Choice { names, at: at.field.min(fields.len() - 1) });
+        let value = Value::Slider { v: at.percent as f32, from: 0.0, to: 400.0, step: 10.0, unit: " %".into() };
+        let much = Entry { fine: 1.0, ..Entry::new(self.id("several:percent"), &self.t("several-much"), &self.t("several-much-help"), value) };
+        let differences = self.number_differences(&n.tag, &new, &self.changes(&n.tag), 60);
+        let text = if differences.is_empty() { self.t("several-nothing") } else { differences.join("\n") };
+        let mut go = self.main("several-do", "several-do", Some(Sign::Check));
+        go.locked = differences.is_empty();
+        let title = self.tw("several-title", &[("n", &self.subject_items(n).items.len().to_string())]);
+        let p = Page::new("behind", "behind", &title).with("main", Body::Options(vec![what, much].into()));
+        Some(p.with("story", Body::Story { title: self.t("several-list").into(), text: text.into(), pic: None }).with("act", Body::Items(Items::new("several-act", vec![go]))))
     }
 
     /// Go to the numbers of a game, only those that are changed.
     pub(crate) fn show_changed_numbers(&mut self, ui: &mut Ui, tag: &str) {
-        self.at.numbers = Shown { list: List { game: tag.into(), ..List::default() }, only_changed: true, ..Shown::default() };
+        self.at.numbers = Shown { list: List { game: tag.into(), ..List::default() }, show: 1, ..Shown::default() };
         self.open(ui, "numbers");
     }
 
@@ -355,6 +687,13 @@ impl Menu {
         lines
     }
 
+    /// Everything, what is changed, or one of the [`PARTS`].
+    pub(super) fn numbers_filter(&self) -> Entry {
+        let parts = PARTS.iter().map(|k| self.t(&format!("numbers-part-{k}")));
+        let names = [self.t("numbers-part-all"), self.t("filter-changed")].into_iter().chain(parts).map(Into::into).collect();
+        Entry::new(self.id("filter:show"), &self.t("numbers-show"), "", Value::Choice { names, at: self.at.numbers.show })
+    }
+
     pub(crate) fn numbers(&self) -> Page {
         let shown = &self.at.numbers;
         let mut p = Page::new("numbers", "numbers", &self.t("numbers"));
@@ -364,13 +703,12 @@ impl Menu {
         let chosen = self.chosen_row(&items, &shown.list);
         match &chosen {
             Some(row) => {
-                let lines = self.lines(n, row);
-                let entries: Vec<Entry> = lines.iter().map(|l| self.number_entry(n, l, &changes)).collect();
+                let entries = self.entries_of(n, row, &changes);
                 let first = items.chosen.map(|n| items.items[n].id).unwrap_or_default();
                 p = p.with("main", Body::Options(entries.into())).with("list", Body::Items(items)).first(first);
             }
             None => {
-                let (title, text) = if shown.only_changed { ("numbers-unchanged", "numbers-unchanged-text") } else { ("no-hits", "no-hits-text") };
+                let (title, text) = if shown.show == 1 && shown.list.text.trim().is_empty() { ("numbers-unchanged", "numbers-unchanged-text") } else { ("no-hits", "no-hits-text") };
                 p = p.with("story", self.empty(title, text));
             }
         }
@@ -379,34 +717,79 @@ impl Menu {
             let at = self.world.numbers.iter().position(|x| x.tag == n.tag).unwrap_or(0);
             p = p.with("game", Body::Pick(Pick { tabs: true, ..self.pick("game", "", names, at) }));
         }
-        let mut filter = Vec::new();
-        if n.stats.iter().any(|s| s.unit == Unit::Balance) {
-            let all = self.balances_at_hand(n);
-            let at = all.iter().position(|b| *b == n.balance).unwrap_or(0);
-            let names = all.into_iter().map(|b| self.balance_of(n, b).into()).collect();
-            let line = Entry::new(self.id("filter:balance"), &self.t("numbers-balance"), &self.t("numbers-balance-help"), Value::Choice { names, at });
-            filter.push(Entry { off: self.world.preset_fixed.is_some(), ..line });
+        // (what somebody changed on top of it has a name of its own)
+        if n.balance != 0 {
+            p = p.note(&self.first_balance(n));
         }
+        let mut filter = Vec::new();
         if n.tribes.len() > 1 {
             // a line that opens, not all names next to each other
             let names = std::iter::once(self.t("all-tribes")).chain(n.tribes.iter().map(|t| self.name_in(n, *t))).map(Into::into).collect();
-            let value = Value::Choice { names, at: shown.tribe };
-            let entry = Entry::new(self.id("tribe"), &self.t("col-tribe"), &self.t("numbers-tribe-help"), value);
-            p = p.with("tribe", Body::Options(vec![entry].into()));
+            filter.push(Entry::new(self.id("tribe"), &self.t("col-tribe"), &self.t("numbers-tribe-help"), Value::Choice { names, at: shown.tribe }));
         }
+        filter.push(self.numbers_filter());
         p = p.with("search", self.search("search", &shown.list.text, "search"));
-        filter.push(Entry::new(self.id("filter:changed"), &self.t("filter-changed"), "", Value::Switch(shown.only_changed)));
-        p = p.with("filter", Body::Options(filter.into())).opening("filter:balance");
-        if self.world.preset_fixed.is_none() && own_changes(&changes) > 0 {
-            let mut act = Vec::new();
-            if chosen.is_some_and(|row| self.lines(n, &row).iter().any(|l| l.changed(&changes))) {
-                act.push(self.small("reset-subject", "reset-subject", None));
+        p = p.with("filter", Body::Options(filter.into())).opening("tribe").opening("filter:show");
+        let mut act = Vec::new();
+        if chosen.is_some() && self.can_compare(n) {
+            act.push(self.small("compare", "compare", None));
+        }
+        if self.world.preset_fixed.is_none() {
+            // (whoever came from there goes back)
+            if self.before() != "balance" {
+                act.push(self.small("balance", "balance", None));
             }
-            act.push(self.small("reset-all", "reset-all", None));
+            if !self.number_acts().is_empty() {
+                act.push(self.small("other", "presets-other", None));
+            }
+        }
+        if !act.is_empty() {
             p = p.with("act", Body::Items(Items::new("numbers-act", act)));
         }
         p = self.with_preset(p);
-        p.with("help", Body::Explain(3)).hint(Action::Details, &self.t("hint-type")).hint(Action::Search, &self.t("search"))
+        p.with("help", Body::Explain(3)).hint(Action::Confirm, &self.t("hint-type")).hint(Action::Details, &self.t("details")).hint(Action::Search, &self.t("search"))
+    }
+
+    /// What few people need, in a list of its own: the page keeps its room for the numbers.
+    fn number_acts(&self) -> Vec<&'static str> {
+        let Some(n) = self.numbers_of() else { return Vec::new() };
+        let changes = self.changes(&n.tag);
+        let row = self.numbers_row();
+        let mut all = Vec::new();
+        if !row.is_empty() {
+            all.push("several");
+        }
+        if self.lines(n, &row).iter().any(|l| l.changed(&changes)) {
+            all.push("reset-subject");
+        }
+        if own_changes(&changes) > 0 {
+            all.push("reset-all");
+        }
+        if n.stats.iter().any(|s| s.unit == Unit::Balance) {
+            all.push("first-balance");
+        }
+        all
+    }
+
+    pub(crate) fn number_act_items(&self) -> Items {
+        let make = |(n, key): (usize, &&'static str)| {
+            let mut item = Item { id: self.id(&format!("choice:{n}")), ..self.small(key, if *key == "first-balance" { "numbers-balance" } else { key }, None) };
+            // (whose numbers these are at first)
+            if let Some(of) = self.numbers_of().filter(|_| *key == "first-balance") {
+                item.name = self.first_balance(of).into();
+                item.help = self.t("numbers-balance-help").into();
+            }
+            item
+        };
+        Items::new("choice", self.number_acts().iter().enumerate().map(make).collect())
+    }
+
+    /// As if there had been a button for it on the page.
+    pub(crate) fn number_act_chosen(&mut self, ui: &mut Ui, seat: usize, n: usize) {
+        if let Some(what) = self.number_acts().get(n).copied() {
+            let e = Event { seat, page: id("numbers"), id: id("other"), index: 0, what: What::Press };
+            self.on_numbers(ui, &e, what);
+        }
     }
 
     /// Change numbers in the preset.
@@ -427,11 +810,11 @@ impl Menu {
         self.tidy_preset();
     }
 
-    /// `None`: the original.
-    fn set_number(&mut self, ui: &mut Ui, name: &str, value: Option<i32>) {
+    /// `None`: the original. `id`: see [`Menu::line_at`].
+    fn set_number(&mut self, ui: &mut Ui, id: &str, value: Option<i32>) {
         let row = self.numbers_row();
         self.set_numbers(ui, |m, n, c| {
-            for l in m.lines(n, &row).iter().filter(|l| l.stats[0].name == name) {
+            if let Some(l) = m.line_at(n, &row, id) {
                 l.set(c, value);
             }
         });
@@ -450,26 +833,6 @@ impl Menu {
         });
     }
 
-    pub(crate) fn typed_number(&mut self, ui: &mut Ui, name: &str, typed: Option<&str>) {
-        let Some(typed) = typed else { return self.set_number(ui, name, None) };
-        let Some(unit) = self.numbers_of().and_then(|n| n.stats.iter().find(|s| s.name == name)).map(|s| s.unit) else { return };
-        let number = typed.trim().trim_end_matches(['s', '%', ' ', '\u{a0}']).replace(',', ".").parse::<f32>().ok().filter(|v| v.is_finite());
-        let Some(v) = number else {
-            let text = self.t("number-wrong");
-            return self.error(ui, &text);
-        };
-        let row = self.numbers_row();
-        let limits = self.numbers_of().map(|n| {
-            let l = self.lines(n, &row);
-            let of = |s: &&Stat| s.name == name;
-            let all: Vec<&Stat> = l.iter().flat_map(|l| l.stats.iter().copied()).filter(|s| of(s)).collect();
-            (all.iter().map(|s| s.min).min().unwrap_or(0), all.iter().map(|s| s.max).max().unwrap_or(0))
-        });
-        let (min, max) = limits.unwrap_or((0, 0));
-        let v = ((v * shown(unit).0).round() as i32).clamp(min, max.max(min));
-        self.set_number(ui, name, Some(v));
-    }
-
     pub(crate) fn on_numbers(&mut self, ui: &mut Ui, e: &Event, name: &str) {
         match (&e.what, name) {
             (What::Choose(n), "game") => {
@@ -478,12 +841,28 @@ impl Menu {
                 }
             }
             (What::Choose(n), "tribe") => self.at.numbers.tribe = *n,
+            (What::Choose(n), "filter:show") => self.at.numbers.show = *n,
+            (What::Choose(n), "compare:peoples") => self.at.numbers.peoples = *n,
+            (What::Press, "compare") => self.open(ui, "compare"),
+            (What::Press, "numbers-more") => self.at.numbers.more = !self.at.numbers.more,
+            (What::Press, "tribe" | "filter:show" | "compare:peoples") => self.over(ui, Some(e.seat), Place::At(e.id), Over::Choose(name.into(), e.seat)),
             (What::Choose(n), "filter:balance") => self.choose_balance(ui, *n),
-            (What::Press, "filter:balance") => self.over(ui, Some(e.seat), Place::At(e.id), Over::Choose(name.into(), e.seat)),
+            (What::Press, "first-balance") => self.over(ui, Some(e.seat), Place::At(e.id), Over::Choose("filter:balance".into(), e.seat)),
             (What::Choose(n), "preset") => self.step_preset(*n),
             (What::Press, "preset") => self.choose_preset(ui, false),
             (What::Text(t), "search") => self.at.numbers.list.text = t.clone(),
-            (What::Switch(on), "filter:changed") => self.at.numbers.only_changed = *on,
+            (What::Press, "several") => {
+                self.at.numbers.several = Several::default();
+                self.over(ui, None, Place::Center, Over::Behind("several".into()));
+            }
+            (What::Choose(n), "several:field") => self.at.numbers.several.field = *n,
+            (What::Slide(v), "several:percent") => self.at.numbers.several.percent = (v.round() as i32).clamp(0, 400),
+            (What::Press, "several-do") => {
+                self.set_numbers(ui, |m, n, c| *c = m.several_changed(n).0);
+                self.at.numbers.several = Several::default();
+            }
+            (What::Press, "balance") => self.open_balance(ui),
+            (What::Press, "other") => self.over(ui, Some(e.seat), Place::At(e.id), Over::Choose("numbers-other".into(), e.seat)),
             (What::Press, "reset-subject") => {
                 let row = self.numbers_row();
                 self.reset_numbers(ui, Some(&row));
@@ -495,28 +874,29 @@ impl Menu {
             (What::Press, _) if name.starts_with("subject:") => self.at.numbers.list.chosen = name.into(),
             (What::Switch(on), _) if name.starts_with("stat:") => self.set_number(ui, &name[5..], Some(*on as i32)),
             (What::Slide(v), _) if name.starts_with("stat:") => {
-                let of = self.numbers_of().and_then(|n| n.stats.iter().find(|s| s.name == name[5..]));
+                let plain = name[5..].split_once('/').map_or(&name[5..], |n| n.1);
+                let of = self.numbers_of().and_then(|n| n.stats.iter().find(|s| s.name == plain));
                 if let Some(per) = of.map(|s| shown(s.unit).0) {
                     self.set_number(ui, &name[5..], Some((v * per).round() as i32));
                 }
             }
-            (What::More, _) if name.starts_with("stat:") => self.type_number(ui, &name[5..]),
+            (What::Press, _) if name.starts_with("back:") => self.set_number(ui, &name[5..], None),
+            (What::Press, _) if name.starts_with("open:") => {
+                let l = &mut self.at.numbers;
+                l.open = if l.open == name[5..] { String::new() } else { name[5..].into() };
+            }
+            (What::Press, _) if name.starts_with("each:") => {
+                (self.at.numbers.open, self.at.numbers.tribe) = (name[5..].into(), 0);
+                if self.page() == "compare" {
+                    self.open(ui, "numbers");
+                }
+            }
+            (What::Press | What::More, _) if name.starts_with("about:") => self.over(ui, None, Place::Center, Over::Behind(format!("value:{}", &name[6..]))),
+            (What::More, _) if name.starts_with("stat:") || name.starts_with("open:") => {
+                self.over(ui, None, Place::Center, Over::Behind(format!("value:{}", &name[5..])));
+            }
             _ => {}
         }
-    }
-
-    /// Exactly this number.
-    fn type_number(&mut self, ui: &mut Ui, name: &str) {
-        let Some(n) = self.numbers_of() else { return };
-        let row = self.numbers_row();
-        let lines = self.lines(n, &row);
-        let Some(l) = lines.iter().find(|l| l.stats[0].name == name).filter(|_| self.world.preset_fixed.is_none()) else { return };
-        let (s, v) = (l.stats[0], l.value(&self.changes(&n.tag)));
-        let now = self.decimal(&(v as f32 / shown(s.unit).0).to_string());
-        let title = format!("{}: {}", self.subject_name(n, s), self.field_name(n, s));
-        let text = self.tw(self.usual_text(["number-range", "number-range-based"]), &[("from", &self.number_text(s, s.min)), ("to", &self.number_text(s, s.max)), ("value", &self.number_text(s, s.original))]);
-        let q = Question { title, text, input: Some((now, String::new(), 12)), code: true, ..self.question("", "", &["cancel", "original", "ok"]) };
-        self.over(ui, None, Place::Center, Over::Ask(q, Then::Number(name.into())));
     }
 }
 

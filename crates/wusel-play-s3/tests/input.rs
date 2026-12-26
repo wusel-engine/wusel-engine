@@ -454,6 +454,124 @@ fn a_minute_ahead() {
     }
 }
 
+/// The units that went somewhere with the last order of this kind.
+fn sent(desk: &Desk, wanted: impl Fn(&Command) -> Option<Pos>) -> Option<Pos> {
+    desk.orders.iter().rev().find_map(|(_, c)| wanted(c))
+}
+
+/// A held finger opens the ring; sliding to one of its sides gives that order for the place where
+/// the finger came down.
+#[test]
+fn the_ring_by_touch() {
+    use wusel_input::ring::Order;
+    let Some(mut desk) = desk(&[Some(0)], Options::recommended(), (2400, 1080)) else { return };
+    desk.table.input.set_phone(true);
+    desk.wait(0.1);
+    let (from, to) = corners(&desk);
+    desk.finger(1, TouchPhase::Down, from);
+    desk.wait(0.7);
+    assert!(desk.table.place(0).ring.is_none(), "nobody is selected");
+    (1..=4).for_each(|i| desk.finger(1, TouchPhase::Move, (from.0 + (to.0 - from.0) * i as f32 / 4.0, from.1 + (to.1 - from.1) * i as f32 / 4.0)));
+    desk.finger(1, TouchPhase::Up, to);
+    let count = soldiers(&desk).len();
+    assert_eq!(desk.table.place(0).me.selection.movables().len(), count);
+    let goal = target(&desk);
+    let slide = |desk: &mut Desk, order: Order, name: &str| {
+        let at = desk.at_point(0, goal);
+        desk.finger(1, TouchPhase::Down, at);
+        desk.wait(0.7);
+        let open = desk.table.place(0).ring.as_ref().expect("no ring");
+        let (middle, reach) = (open.ring.middle, open.ring.reach);
+        let (_, button, _) = open.ring.buttons().find(|b| b.0 == order).unwrap_or_else(|| panic!("no {order:?}"));
+        let by = (button.0 - middle.0, button.1 - middle.1);
+        for i in 1..=5 {
+            desk.finger(1, TouchPhase::Move, (at.0 + by.0 * i as f32 / 5.0, at.1 + by.1 * i as f32 / 5.0));
+        }
+        let chosen = desk.table.place(0).ring.as_ref().unwrap().ring.chosen();
+        assert_eq!(chosen, Some(order), "{reach}");
+        desk.draw(&format!("ring-{name}"));
+        desk.finger(1, TouchPhase::Up, (at.0 + by.0, at.1 + by.1));
+        assert!(desk.table.place(0).ring.is_none());
+    };
+    slide(&mut desk, Order::March, "march");
+    check_army(&mut desk, goal, Some(Mode::Walk));
+    slide(&mut desk, Order::Patrol, "patrol");
+    check_army_order(&desk, goal, Mode::Patrol);
+    desk.wait(0.3);
+    desk.draw("routes-patrol");
+    // the plain order, and then one more place
+    desk.finger(1, TouchPhase::Down, desk.at_point(0, goal));
+    desk.wait(0.7);
+    desk.finger(1, TouchPhase::Up, desk.at_point(0, goal));
+    slide(&mut desk, Order::Then, "then");
+    let then = sent(&desk, |c| if let Command::MoveFurther { movables, to } = c { (movables.len() == count).then_some(*to) } else { None });
+    assert!(then.is_some_and(|p| p.distance(goal) <= 2), "{then:?}");
+    desk.wait(0.3);
+    desk.draw("routes-two");
+    slide(&mut desk, Order::Halt, "halt");
+    assert!(matches!(desk.orders.last(), Some((0, Command::Halt { movables })) if movables.len() == count));
+    // a second finger: nothing at all
+    let before = desk.orders.len();
+    let at = desk.at_point(0, goal);
+    desk.finger(1, TouchPhase::Down, at);
+    desk.wait(0.7);
+    desk.finger(2, TouchPhase::Down, (at.0 + 200.0, at.1));
+    assert!(desk.table.place(0).ring.is_none());
+    desk.finger(1, TouchPhase::Up, at);
+    desk.finger(2, TouchPhase::Up, (at.0 + 200.0, at.1));
+    assert_eq!(desk.orders.len(), before);
+    assert_eq!(desk.refused, 0);
+}
+
+fn check_army_order(desk: &Desk, goal: Pos, wanted: Mode) {
+    let there = sent(desk, |c| match c {
+        Command::MoveAs { to, mode, .. } if *mode == wanted => Some(*to),
+        _ => None,
+    });
+    assert!(there.is_some_and(|p| p.distance(goal) <= 2), "{there:?} {goal:?}");
+}
+
+/// The same with the button for orders held and the stick; pressed shortly it is the plain order.
+#[test]
+fn the_ring_by_controller() {
+    use wusel_input::ring::Order;
+    let Some(mut desk) = desk(&[Some(0)], Options::recommended(), (1280, 720)) else { return };
+    use PadButton::*;
+    desk.plug(1);
+    desk.press(1, East);
+    desk.press(1, LeftBumper);
+    desk.wait(0.5);
+    let goal = target(&desk);
+    desk.steer(0, 1, 6.0, |d| d.at_point(0, goal));
+    desk.press(1, West);
+    check_army(&mut desk, goal, None);
+    let at = desk.table.place(0).pointer;
+    let open = |desk: &mut Desk, way: (f32, f32)| {
+        desk.hold(1, West, true);
+        assert!(!desk.table.place(0).ring.as_ref().unwrap().is_shown(desk.table.shared().clock));
+        desk.wait(0.4);
+        (0..3).for_each(|_| desk.stick(1, way));
+    };
+    // left and a little up: there and back again
+    open(&mut desk, (-0.95, -0.3));
+    assert_eq!(desk.table.place(0).ring.as_ref().unwrap().ring.chosen(), Some(Order::Patrol));
+    assert_eq!(desk.table.place(0).pointer, at, "the pointer stays");
+    desk.draw("ring-pad");
+    desk.hold(1, West, false);
+    desk.stick(1, (0.0, 0.0));
+    check_army_order(&desk, goal, Mode::Patrol);
+    // the other thumb takes it back
+    let before = desk.orders.len();
+    open(&mut desk, (0.0, -1.0));
+    desk.press(1, East);
+    assert!(desk.table.place(0).ring.is_none());
+    desk.hold(1, West, false);
+    desk.stick(1, (0.0, 0.0));
+    assert_eq!(desk.orders.len(), before);
+    assert_eq!(desk.table.place(0).me.selection.movables().len(), soldiers(&desk).len(), "they stay selected");
+    assert_eq!(desk.refused, 0);
+}
+
 /// Chat with a finger: the keyboard that a phone has itself, none of our letters.
 #[test]
 fn a_word_with_the_keyboard_of_the_system() {

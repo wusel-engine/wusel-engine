@@ -155,7 +155,7 @@ impl Mark {
 
 /// What the application says, unless there is a better one here.
 fn mark_of(i: &Item) -> Option<Mark> {
-    const OWN: [(&str, &str); 36] = [
+    const OWN: [(&str, &str); 37] = [
         ("editor", "editor"),
         ("quit", "quit"),
         ("leave", "quit"),
@@ -189,6 +189,7 @@ fn mark_of(i: &Item) -> Option<Mark> {
         ("files", "folder"),
         ("presets", "shield"),
         ("numbers", "anvil"),
+        ("balance", "anvil"),
         ("controls", "keys"),
         ("rename", "feather"),
         ("ship", "ship"),
@@ -662,11 +663,7 @@ impl Build<'_> {
 
     /// So that the toolkit reads these pictures.
     fn reads(&self, files: &[&str]) -> Vec<Node> {
-        let one = |f: &&str| {
-            let name = if matches!(*f, "medals" | "faces" | "land" | "street") { format!("stone.{f}") } else { format!("{}.{f}", self.skin.folk.name) };
-            picture(&*name, 2.0, 2.0)
-        };
-        files.iter().map(one).collect()
+        files.iter().map(|f| picture(&*crate::sheet::file_name(self.skin.folk, f), 2.0, 2.0)).collect()
     }
 
     /// The plinth: whoever carries something, the help on its plate, buttons.

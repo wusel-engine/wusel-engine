@@ -80,33 +80,55 @@ impl Ui {
     }
 
     fn spell_name(&self, k: u8) -> Option<String> {
-        let f = folk::get(self.tribe)?;
-        Some(match folk::effect(f.tribe, k) {
-            Effect::Of(_, spell::CONVERT_GOODS) => {
-                let (from, to) = f.converts();
-                tr!("own-spell-convert", from = &self.good_name(from), to = &self.good_name(to))
-            }
-            Effect::Of(_, spell::TERRAIN) => match f.terrain() {
-                (16, 64) => tr!("own-spell-desert"),
-                (128, _) => tr!("own-spell-thaw"),
-                _ => tr!("own-spell-meadow"),
-            },
-            // that of one of the game's tribes has a name in its texts
-            Effect::Of(tribe, k) => {
-                let whose = match tribe {
-                    0 => "GUI_CT_SPELLS_ROM",
-                    1 => "GUI_CT_SPELLS_VIK",
-                    2 => "GUI_CT_SPELLS_MAY",
-                    _ => "AO_GUI_CT_SPELLS_TRO",
-                };
-                self.text_by_name(&format!("{whose}{:02}_TT", k + 1))
-            }
-            Effect::Pioneers => tr!("own-spell-pioneers"),
-            Effect::BurnWood => tr!("own-spell-burn-wood"),
-            Effect::Forest => tr!("own-spell-forest"),
-            Effect::NoArrows => tr!("own-spell-no-arrows"),
-            Effect::CallHelp => tr!("own-spell-call-help"),
-        })
-        .filter(|s| !s.is_empty())
+        folk::get(self.tribe)?;
+        spell_of(self.tribe, k, |name| self.text_by_name(name), |good| self.good_name(good))
     }
+}
+
+/// What a tribe calls its spell `k`. `text`: a text of the game by its name.
+fn spell_of(tribe: u8, k: u8, text: impl Fn(&str) -> String, good_name: impl Fn(u8) -> String) -> Option<String> {
+    let own = folk::get(tribe);
+    let name = match (folk::effect(tribe, k), own) {
+        (Effect::Of(_, spell::CONVERT_GOODS), Some(f)) => {
+            let (from, to) = f.converts();
+            tr!("own-spell-convert", from = &good_name(from), to = &good_name(to))
+        }
+        (Effect::Of(_, spell::TERRAIN), Some(f)) => match f.terrain() {
+            (16, 64) => tr!("own-spell-desert"),
+            (128, _) => tr!("own-spell-thaw"),
+            _ => tr!("own-spell-meadow"),
+        },
+        // that of one of the game's tribes has a name in its texts
+        (Effect::Of(tribe, k), _) => {
+            let whose = match tribe {
+                0 => "GUI_CT_SPELLS_ROM",
+                1 => "GUI_CT_SPELLS_VIK",
+                2 => "GUI_CT_SPELLS_MAY",
+                _ => "AO_GUI_CT_SPELLS_TRO",
+            };
+            text(&format!("{whose}{:02}_TT", k + 1))
+        }
+        (Effect::Pioneers, _) => tr!("own-spell-pioneers"),
+        (Effect::BurnWood, _) => tr!("own-spell-burn-wood"),
+        (Effect::Forest, _) => tr!("own-spell-forest"),
+        (Effect::NoArrows, _) => tr!("own-spell-no-arrows"),
+        (Effect::CallHelp, _) => tr!("own-spell-call-help"),
+    };
+    // (the texts of some buttons say more in further lines)
+    let name = name.lines().next().unwrap_or_default().trim().to_string();
+    (!name.is_empty()).then_some(name)
+}
+
+/// The spells of all tribes that have priests: `SPELL_1@0` is the second one of the Romans.
+/// `goods`: names by the symbolic names.
+pub fn spell_titles(texts: &wusel_formats::text::Texts, goods: &std::collections::HashMap<String, String>) -> Vec<(String, String)> {
+    let text = |name: &str| texts.by_name(name).unwrap_or_default().to_string();
+    let good_name = |n: u8| {
+        let known = || goods.get(wusel_formats::defines::name(wusel_formats::defines::GOODS, n.into())?).cloned();
+        // (one with two names has both)
+        good(n).or_else(known).map(|t| t.split(" / ").next().unwrap_or_default().to_string()).unwrap_or_else(|| format!("#{n}"))
+    };
+    let tribes = [0, 1, 2, 4].into_iter().chain(folk::all().iter().map(|f| f.tribe));
+    let all = tribes.flat_map(|t| (0..8).map(move |k| (t, k)));
+    all.filter_map(|(t, k)| Some((format!("SPELL_{k}@{t}"), spell_of(t, k, text, good_name)?))).collect()
 }

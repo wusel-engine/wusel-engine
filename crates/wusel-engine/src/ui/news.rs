@@ -217,6 +217,8 @@ pub struct News {
     read: usize,
     /// The first lines nobody has said: for pictures.
     staged: usize,
+    /// So many of the others were said in the lobby, where everybody has read them.
+    before: usize,
     /// When the last line came.
     talk: Option<Instant>,
     typing: Option<String>,
@@ -242,6 +244,7 @@ impl Default for News {
             copied: None,
             read: 0,
             staged: 0,
+            before: 0,
             talk: None,
             typing: None,
             may_chat: false,
@@ -250,6 +253,17 @@ impl Default for News {
             drawn: Vec::new(),
             area: None,
             signs: Signs::default(),
+        }
+    }
+}
+
+impl News {
+    fn say(&mut self, line: Said) {
+        self.chat.push(line);
+        if self.chat.len() <= self.staged + self.before {
+            self.read = self.chat.len();
+        } else {
+            self.talk = Some(Instant::now());
         }
     }
 }
@@ -446,6 +460,11 @@ impl Ui {
         self.news.chat.len() - self.news.staged
     }
 
+    /// So many lines were said before the match began: they are there, but not new.
+    pub fn known_talk(&mut self, lines: usize) {
+        self.news.before = lines;
+    }
+
     /// What people have said (there are `all` lines, `new` are those not known yet: who, which
     /// player that is, what) and who writes now. `chat`: that is possible, and whom it is for if
     /// there is a choice.
@@ -454,10 +473,7 @@ impl Ui {
         let news = &mut self.news;
         news.chat.truncate(news.staged + all);
         news.cleared = news.cleared.min(news.chat.len());
-        for (who, by, text) in new {
-            news.chat.push(Said { tick, who, by, text });
-            news.talk = Some(Instant::now());
-        }
+        new.into_iter().for_each(|(who, by, text)| news.say(Said { tick, who, by, text }));
         if typing.is_some() && news.typing.is_none() {
             news.back = 0;
             if news.tab == Tab::Notes {
@@ -969,6 +985,18 @@ mod tests {
         assert_eq!(window(9, 2, 5), 2..7);
         assert_eq!(window(9, 90, 5), 0..5);
         assert_eq!(window(0, 3, 5), 0..0);
+    }
+
+    /// What was said in the lobby is there to be read, but it is not new when the match begins.
+    #[test]
+    fn talk_of_the_lobby_is_known() {
+        let mut news = News { before: 2, ..News::default() };
+        let line = |text: &str| Said { tick: 0, who: "Anna".into(), by: Some(2), text: text.into() };
+        news.say(line("hello"));
+        news.say(line("ready?"));
+        assert_eq!((news.chat.len(), news.read, news.talk), (2, 2, None));
+        news.say(line("good luck"));
+        assert_eq!((news.chat.len(), news.read, news.talk.is_some()), (3, 2, true));
     }
 
     #[test]

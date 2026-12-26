@@ -16,7 +16,7 @@ use wusel_ui::{
     page::*,
     party,
     screen::Room,
-    theme::{Plate, Role, Theme},
+    theme::{MEASURES, Plate, Role, Theme},
 };
 
 /// Colours as they are written in a theme.
@@ -113,29 +113,28 @@ fn hue(c: u32) -> Hue {
     [16, 8, 0].map(|s| (c >> s & 255) as f32)
 }
 
-/// Its theme: what all share, and its own colours.
+/// Its theme: the sizes, what all share, and its own colours.
 pub fn theme(game: GameId) -> String {
     let c = coat(game);
-    let mut t = String::from(include_str!("coat.theme"));
+    let mut t = [MEASURES, include_str!("coat.theme")].concat();
     let edges = format!("edges = {}", stuff::EDGE);
-    // plate, its pictures (as it is, with the focus, chosen, pressed), and the air inside it
-    for (name, of, pad) in [
-        ("panel", ["panel", "", "", ""], (26, 22)),
-        ("bar", ["panel", "", "", ""], (30, 22)),
-        ("sheet", ["panel", "", "", ""], (40, 34)),
-        ("button", ["button", "button-lit", "main", "button-down"], (22, 5)),
-        ("main", ["main", "main-lit", "main-down", "main-down"], (24, 5)),
-        ("tab", ["button", "button-lit", "main", "button-down"], (20, 5)),
-        ("key", ["button", "button-lit", "main", "button-down"], (10, 3)),
-        ("card", ["field", "field-lit", "main", "field"], (12, 12)),
-        ("row", ["field", "field-lit", "main", "field"], (18, 6)),
-        ("field", ["field", "field-lit", "field-lit", "field"], (18, 5)),
+    // plate, and its pictures (as it is, with the focus, chosen, pressed)
+    for (name, of) in [
+        ("panel", ["panel", "", "", ""]),
+        ("bar", ["panel", "", "", ""]),
+        ("sheet", ["panel", "", "", ""]),
+        ("button", ["button", "button-lit", "main", "button-down"]),
+        ("main", ["main", "main-lit", "main-down", "main-down"]),
+        ("tab", ["button", "button-lit", "main", "button-down"]),
+        ("key", ["button", "button-lit", "main", "button-down"]),
+        ("card", ["field", "field-lit", "main", "field"]),
+        ("row", ["field", "field-lit", "main", "field"]),
+        ("field", ["field", "field-lit", "field-lit", "field"]),
     ] {
         for (state, picture) in ["", "_focus", "_chosen", "_down"].iter().zip(of).filter(|p| !p.1.is_empty()) {
             _ = writeln!(t, "{name}.picture{state} = coat.{picture}");
         }
         _ = writeln!(t, "{name}.{edges}\n{name}.edge_scale = {}\n{name}.repeat = both\n{name}.shadow = 0", stuff::SCALE);
-        _ = writeln!(t, "{name}.pad_x = {}\n{name}.pad_y = {}", pad.0, pad.1);
     }
     for name in ["panel", "bar", "sheet", "button", "main", "tab", "key", "card", "row", "field", "quiet", "strip", "bubble", "page"] {
         _ = writeln!(t, "{name}.ink = {:06x}\n{name}.note = {:06x}", c.ink, if ["button", "main", "tab", "key"].contains(&name) { c.ink } else { c.note });
@@ -209,6 +208,8 @@ fn start(page: &Page, room: &Room, theme: &Theme, named: bool) -> Node {
     }
     let mut stage = Stage::new(room);
     let (low, slim) = (room.h < 760.0, room.w < 1000.0);
+    // (a phone lying on its side, whose buttons are high for a finger)
+    let flat = low || room.touch && room.h < 900.0;
     let edge = if low || slim { 16.0 } else { 44.0 };
     let gap = if low { 8.0 } else { 12.0 };
 
@@ -233,10 +234,12 @@ fn start(page: &Page, room: &Room, theme: &Theme, named: bool) -> Node {
     let few_high = 50f32.max(room.finger);
     let side = 500f32.min(room.w - 2.0 * edge);
     let right = room.w - edge - side;
-    // (all of them in one line where the page is low)
+    // (all of them in one line where the page is low, below everything else if need be: the others
+    // need the height)
     let quiet = |broad: f32, most: f32| {
-        let wide = if low { most } else { broad.max(2.0 * widest + 8.0).min(most) };
-        let columns = [few.len(), 2].into_iter().find(|n| *n > 0 && (widest + 8.0) * *n as f32 - 8.0 <= wide).unwrap_or(1);
+        let wide = if flat { most } else { broad.max(2.0 * widest + 8.0).min(most) };
+        let half = if flat { few.len().div_ceil(2) } else { 2 };
+        let columns = [few.len(), half, 2].into_iter().find(|n| *n > 0 && (widest + 8.0) * *n as f32 - 8.0 <= wide).unwrap_or(1);
         let lines = few.len().div_ceil(columns) as f32;
         (columns, if few.is_empty() { 0.0 } else { lines * (few_high + 8.0) + 2.0 * gap })
     };
@@ -256,14 +259,18 @@ fn start(page: &Page, room: &Room, theme: &Theme, named: bool) -> Node {
         }
         None => (None, broad),
     };
+    // (who is here takes the room of the last match, if there is none)
+    let party = flat && !slim && last.is_none() && s.party.is_some() && half >= s.broad(300.0, 1.0, theme);
+    let broad = if party { half } else { broad };
     let lines = (s.all.len() + s.last.len()) as f32;
     let most = match last {
         _ if slim => broad,
         Some(_) => beside,
+        None if party => beside,
         None => room.w - 2.0 * edge,
     };
     let most = most.min(2.0 * broad + gap);
-    let (columns, below) = quiet(broad, if last.is_some() { beside } else { most });
+    let (columns, below) = quiet(broad, if last.is_some() { beside } else if flat && !slim { room.w - 2.0 * edge } else { most });
     let to = to - below;
 
     let title = if named {
@@ -298,6 +305,8 @@ fn start(page: &Page, room: &Room, theme: &Theme, named: bool) -> Node {
     }
 
     let free = !slim && right >= x + wide + 24.0;
+    // (who is here stands above such a line)
+    let above = if flat && !slim && last.is_none() { below } else { 0.0 };
     if let Some(i) = last {
         let look = theme.look(Plate::Panel);
         let inner = side - 2.0 * look.pad_x;
@@ -317,7 +326,7 @@ fn start(page: &Page, room: &Room, theme: &Theme, named: bool) -> Node {
         let (w, x) = if slim { (broad, x) } else { (side, right) };
         let n = column(vec![party::arrange(p, w, 84.0, &Default::default())]).align(Align::Stretch, Align::End);
         if free || slim {
-            stage.put(n, x, room.h - party_high - edge * 0.6, w, party_high);
+            stage.put(n, x, room.h - party_high - edge * 0.6 - above, w, party_high);
         } else {
             // (beside the name of the game)
             stage.put(n, room.w - edge - w.min(room.w - broad - 3.0 * edge), 76.0, w.min(room.w - broad - 3.0 * edge), party_high);

@@ -36,6 +36,7 @@ pub mod game_flow;
 pub mod hd;
 pub mod edition;
 pub mod whereabouts;
+mod absent;
 mod ahead;
 pub mod goal;
 pub mod front;
@@ -903,8 +904,10 @@ pub fn launch_game(
     let rules = if is_mission { rules } else { wusel_match::changed_rules(&rules, &l.changes) };
     // (the menu of Settlers IV has modes of its own, only the usual one leaves the goal open)
     let is_free = !is_mission && !setup.tutorial && matches!(l.mode, None | Some(1));
+    let tweaks = options::tweaks();
+    setup.united = tweaks.united_scripts;
     let mut game = wusel_game::game::Game::from_map_with(&map, rules, setup)?;
-    game.tweaks = options::tweaks();
+    game.tweaks = tweaks;
     if is_mission {
         // (nobody has agreed on anything there)
         game.tweaks.agreed = Default::default();
@@ -1477,6 +1480,7 @@ impl App {
         }
         let k = if r.scene.is_some() { r.scale as f64 } else { 1.0 };
         r.pad.set_pos(r.cursor.0 * k, r.cursor.1 * k);
+        r.pad.ringing = vec![r.scene.as_ref().is_some_and(|s| s.rings_with_pad())];
         if r.scene.is_some() {
             hands::keys(r);
         }
@@ -1520,6 +1524,11 @@ impl App {
                     self.window_event(el, id, ev);
                     self.from_pad = false;
                 }
+                pad::Action::Stick(x, y) => {
+                    if let Some(sc) = r.scene.as_mut() {
+                        sc.point_ring(x, y);
+                    }
+                }
                 pad::Action::Hand(button, down, mods) => {
                     self.pad_mods = mods;
                     self.from_pad = true;
@@ -1561,6 +1570,8 @@ impl App {
         let Some(r) = self.run.as_mut() else { return };
         let sizes: Vec<(u32, u32)> = r.layout().views.iter().map(|q| (q[2], q[3])).collect();
         let others = r.beside.as_ref().map_or(0, |b| b.play.seats.len());
+        let scenes = r.scene.iter().chain(r.views.iter().map(|v| &v.scene));
+        r.pad.ringing = scenes.map(|s| s.rings_with_pad()).collect();
         hands::keys(r);
         let known = std::mem::take(&mut r.known);
         let actions = known.keys().map_or_else(Vec::new, |keys| r.pad.poll_split(&sizes, others, keys));
@@ -1587,6 +1598,15 @@ impl App {
                     self.from_pad = true;
                     self.view_event(el, slot, ev, true);
                     self.from_pad = false;
+                }
+                pad::Action::Stick(x, y) => {
+                    let scene = match slot {
+                        0 => r.scene.as_mut(),
+                        _ => r.views.get_mut(slot - 1).map(|v| &mut v.scene),
+                    };
+                    if let Some(sc) = scene {
+                        sc.point_ring(x, y);
+                    }
                 }
                 pad::Action::Hand(button, down, mods) => {
                     self.pad_mods = mods;
@@ -1736,7 +1756,7 @@ fn on_buttons(r: &mut Running, t: &winit::event::Touch) -> Vec<winit::event::Tou
     let starts = t.phase == winit::event::TouchPhase::Started;
     let (x, y) = (t.location.x, t.location.y);
     let (mut on, mut drawn) = (None, None);
-    for (sc, rect) in r.scene.iter_mut().chain(r.views.iter_mut().map(|v| &mut v.scene)).zip(rects) {
+    for (n, (sc, rect)) in r.scene.iter_mut().chain(r.views.iter_mut().map(|v| &mut v.scene)).zip(rects).enumerate() {
         let [left, top, w, h] = rect.map(f64::from);
         let here = x >= left && x < left + w && y >= top && y < top + h;
         if starts && here {
@@ -1748,6 +1768,10 @@ fn on_buttons(r: &mut Running, t: &winit::event::Touch) -> Vec<winit::event::Tou
             let mut own = *t;
             own.location = ((x - left) / k, (y - top) / k).into();
             on = sc.press_button(&own);
+            if starts {
+                // (the ring of orders is that of the first view, as everything a finger does without a view of its own)
+                r.touch.ring = n == 0 && on.is_none() && sc.may_ring(own.location.x as f32, own.location.y as f32);
+            }
             if on.is_none() && drawn.is_none() {
                 let back = |t: winit::event::Touch| {
                     let location = (t.location.x * k + left, t.location.y * k + top).into();
@@ -1772,6 +1796,19 @@ fn on_buttons(r: &mut Running, t: &winit::event::Touch) -> Vec<winit::event::Tou
         _ => {}
     }
     rest
+}
+
+/// A tap on the line that says who is still loading: the host does not wait for them any longer, and
+/// nothing below the line is touched.
+fn on_loading_line(r: &mut Running, event: WindowEvent) -> WindowEvent {
+    let WindowEvent::Touch(t) = event else { return event };
+    let size = (r.config.width, r.config.height);
+    if !r.touch.taps_line(&t, size, panel_size::scale_of(size)) {
+        return event;
+    }
+    let session = r.table.as_mut().map(|t| &mut t.session).or(r.scene.as_mut().map(|s| &mut s.session));
+    let phase = if session.is_some_and(|s| s.go_on_without()) { winit::event::TouchPhase::Cancelled } else { t.phase };
+    WindowEvent::Touch(winit::event::Touch { phase, ..t })
 }
 
 /// Advance the game (and every view of a split screen).
@@ -2067,6 +2104,7 @@ impl ApplicationHandler for App {
             r.window.request_redraw();
             return;
         }
+        let event = if self.in_view || self.of_finger { event } else { on_loading_line(r, event) };
         if r.table.is_some() {
             table_event(r, el, event);
             return;
@@ -2251,6 +2289,12 @@ impl ApplicationHandler for App {
             WindowEvent::MouseInput { state, button, .. } => {
                 // (a finger and a controller say themselves what they mean)
                 let fixed = (self.from_pad || self.of_finger).then_some(self.pad_mods);
+                let down = state == ElementState::Pressed;
+                // (a chord of the controller says already which order it is)
+                let opens = self.from_pad && self.pad_mods == Mods::default();
+                if fixed.is_some() && button == MouseButton::Right && hands::ring(r, down, opens) {
+                    return r.window.request_redraw();
+                }
                 hands::mouse(r, el, state, button, fixed);
             }
             WindowEvent::ModifiersChanged(m) => {
@@ -2318,6 +2362,7 @@ impl ApplicationHandler for App {
                 if !r.is_split() {
                     r.enlarge();
                 }
+                turn_rings(r);
                 let rects = r.layout().views;
                 let scenes = r.scene.iter_mut().chain(r.views.iter_mut().map(|v| &mut v.scene));
                 split::stretch(scenes, &rects);
@@ -2335,6 +2380,21 @@ impl ApplicationHandler for App {
             }
             _ => {}
         }
+    }
+}
+
+/// The ring of orders of everybody here, before a picture.
+fn turn_rings(r: &mut Running) {
+    let [left, top, w, h] = r.layout().views[0];
+    let (k, whole, size) = (f64::from(panel_size::scale_of((w, h))), f64::from(r.scale), r.view_size());
+    let here = |x: f64, y: f64| (((x - f64::from(left)) / k) as f32, ((y - f64::from(top)) / k) as f32);
+    let finger = r.touch.ringing().map(|(x, y)| here(x, y));
+    let now = here(r.cursor.0 * whole, r.cursor.1 * whole);
+    if let Some(sc) = r.scene.as_mut() {
+        sc.turn_ring(finger, now, size);
+    }
+    for v in &mut r.views {
+        v.scene.turn_ring(None, (0.0, 0.0), size);
     }
 }
 
@@ -2403,7 +2463,7 @@ fn watch_scene(r: &mut Running, dt: f32) {
     let (size, rects) = ((r.config.width, r.config.height), r.layout().views);
     let scale = if r.is_split() { 1.0 } else { upscale::factor(r.config.height).max(1.0) };
     let mut puts = Vec::new();
-    let below = r.scene.as_mut().and_then(|sc| {
+    let reach = r.scene.as_mut().and_then(|sc| {
         sc.session.keep_past();
         sc.ui.bar_tells_time = false;
         let mut time = sc.session.timeline(&mut sc.net.local_paused)?;
@@ -2416,20 +2476,30 @@ fn watch_scene(r: &mut Running, dt: f32) {
         }
         drop(time);
         sc.ui.bar_tells_time = bar.tells_time();
-        Some(bar.bottom() / scale)
+        Some(bar.reach().map(|v| v / scale))
     });
-    let Some(below) = below else {
+    let Some(reach) = reach else {
         r.bar = None;
+        if let Some(sc) = r.scene.as_mut() {
+            sc.without_bar();
+        }
         #[cfg(not(target_os = "android"))]
         r.pad.before.clear();
         return;
+    };
+    let compares = match r.scene.as_mut().map(|sc| &mut sc.session) {
+        Some(session::Session::Replay(v)) => std::mem::take(&mut v.compares),
+        _ => false,
     };
     if let Some(sc) = r.scene.as_mut() {
         // (over a panel: whoever has something in hand cannot do anything there)
         if !puts.is_empty() && !sc.put_here(r.cursor.0 as f32, r.cursor.1 as f32) {
             sc.put_away();
         }
-        split::look_along(sc, &mut r.views, &rects, below, dt);
+        split::look_along(sc, &mut r.views, &rects, reach, dt);
+    }
+    if compares {
+        home::over::open(r, home::over::Goal::Statistics);
     }
 }
 
@@ -2658,6 +2728,7 @@ fn table_wish(r: &mut Running, wish: table::Out) {
             None => return,
         },
         table::Out::Settings => return home::over::open(r, home::over::Goal::Settings),
+        table::Out::Standing => return home::over::open(r, home::over::Goal::Statistics),
         table::Out::TryThings => return t.session.try_things(false),
         table::Out::Report { player, area } => {
             let part = home::over::share(area, (r.config.width, r.config.height));
@@ -2755,6 +2826,12 @@ fn beside_wish(r: &mut Running, wish: table::Out) {
         }
         table::Out::Settings => {
             if !home::over::ask(r, home::over::Goal::Settings) {
+                return;
+            }
+            tr!("settings-coming")
+        }
+        table::Out::Standing => {
+            if !home::over::ask(r, home::over::Goal::Statistics) {
                 return;
             }
             tr!("settings-coming")
@@ -3149,6 +3226,28 @@ fn run_all() -> Result<()> {
                         scene.ui_frame();
                         continue;
                     }
+                    let place = |s: &str| {
+                        let (x, y) = s.split_once(',').unwrap_or(("0", "0"));
+                        (x.trim().parse().unwrap_or(0.0f32), y.trim().parse().unwrap_or(0.0f32))
+                    };
+                    if let Some(at) = item.strip_prefix('r') {
+                        // "r[s|c|a]X,Y": an order there, with Shift, Ctrl or Alt
+                        let has = |c| at.starts_with(c);
+                        let keys = keys::Keys::new(keys::Rules::now(true), &home::controls::read());
+                        let held = keys.would_mean(keys::Hand::Order, keys::held(has('s'), has('c'), has('a')));
+                        let (x, y) = place(at.trim_start_matches(['s', 'c', 'a']));
+                        scene.right_click(x, y, args.size, held);
+                        scene.run_ticks(1);
+                        scene.ui_frame();
+                        continue;
+                    }
+                    if let Some((from, to)) = item.strip_prefix('o').and_then(|o| o.split_once('>')) {
+                        // "oX,Y>X,Y": a finger held there and moved to the other place
+                        for _ in 0..2 {
+                            scene.turn_ring(Some(place(from)), place(to), args.size);
+                        }
+                        continue;
+                    }
                     if let Some((x, y)) = item.strip_prefix('h').and_then(|at| at.split_once(',')) {
                         // "hX,Y": the pointer rests there
                         let (x, y) = (x.parse().unwrap_or(0.0), y.parse().unwrap_or(0.0));
@@ -3172,11 +3271,7 @@ fn run_all() -> Result<()> {
                         }
                         continue;
                     }
-                    let (x, y) = item.split_once(',').unwrap_or(("0", "0"));
-                    let (x, y) = (
-                        x.trim().parse().unwrap_or(0.0),
-                        y.trim().parse().unwrap_or(0.0),
-                    );
+                    let (x, y) = place(item);
                     let ev = scene.ui.click(x, y);
                     debug_ui_event(&mut scene, ev);
                     let ev = scene.ui.mouse_up(x, y);
@@ -3924,6 +4019,7 @@ fn ui_event(r: &mut Running, ev: Option<ui::UiEvent>) -> bool {
             home::over::ask_give_up(r, player);
         }
         ui::UiEvent::Settings => home::over::open(r, home::over::Goal::Settings),
+        ui::UiEvent::Standing => home::over::open(r, home::over::Goal::Statistics),
         ui::UiEvent::TryThings => {
             if let Some(sc) = r.scene.as_mut() {
                 sc.session.try_things(false);

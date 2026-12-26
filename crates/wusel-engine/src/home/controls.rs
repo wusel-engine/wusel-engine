@@ -301,11 +301,12 @@ fn written(c: &Chord, labels: &Labels, pad: PadKind) -> String {
 
 /// Texts of options with the names of keys in them.
 pub(super) fn speaks_of_keys(key: &str) -> bool {
-    const OPTIONS: [&str; 7] = [
+    const OPTIONS: [&str; 8] = [
         "opt-fullscreen-key-",
         "opt-look-switch-",
         "opt-match-settings-",
         "opt-chains-button-",
+        "opt-match-statistics-",
         "opt-help-button-",
         "opt-report-button-",
         "opt-building-places-",
@@ -347,6 +348,7 @@ fn labels_of(games: &[Set]) -> Vec<(&'static str, String)> {
         ("full", "global.fullscreen", "F11"),
         ("settings", "match.settings", "Shift+F12"),
         ("chains", "match.chains", "Shift+F1"),
+        ("standing", "match.standing", "Shift+F8"),
         ("help", "match.help", "F1"),
         ("report", "global.report", "Ctrl+F11"),
         ("places", "match.building_sites", "Space"),
@@ -778,7 +780,7 @@ mod tests {
     #[test]
     fn texts_say_a_key_once() {
         let of = |layout| labels_of(&Set::of_games(&Controls::default(), layout, &GAMES)).into_iter().map(|l| l.1).collect::<Vec<_>>();
-        assert_eq!(of(SAME), ["F11", "Shift + F12", "Shift + F1", "F1", "Ctrl + F11", "Space"]);
+        assert_eq!(of(SAME), ["F11", "Shift + F12", "Shift + F1", "Shift + F8", "F1", "Ctrl + F11", "Space"]);
         // (that of Widelands has another key for it)
         assert!(of(Layout::default())[0].starts_with("F11 ("), "{:?}", of(Layout::default()));
     }

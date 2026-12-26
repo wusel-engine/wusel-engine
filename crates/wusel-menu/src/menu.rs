@@ -4,7 +4,7 @@
 
 use crate::{
     out::{EditionStep, Out, OwnStep, PlacesStep},
-    pages::{Pages, free::{MORE_RULES, Seated}},
+    pages::{Pages, free::{MORE_RULES, Seated}, rest::DISCORD},
     words::{self, Say},
     world::*,
 };
@@ -74,9 +74,9 @@ pub struct Menu {
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 54] = [
+pub const KINDS: [&str; 56] = [
     "start", "extras", "games", "campaigns", "campaign", "briefing", "free", "starts", "repeat", "modes", "maps", "library", "generator", "map-key", "symmetry", "online", "ranked", "saves", "saving", "replays",
-    "options", "topic", "first-day", "places", "cleanup", "preset", "presets", "numbers", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits",
+    "options", "topic", "first-day", "places", "cleanup", "preset", "presets", "numbers", "compare", "balance", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits",
     "news", "welcome", "loading", "result", "minds", "mind", "duel", "help", "plans", "my-starts", "sources", "own-copies", "edition", "setup", "players", "report", "book", "update",
 ];
 
@@ -203,12 +203,13 @@ pub(crate) enum Then {
     DropStart(String),
     /// And the row it will have.
     TakeMind(Box<Mind>, String),
-    /// Page and text of an options line: type it or take the usual value.
-    Number(String),
+    /// The usual value of an options line.
     Option(String),
     Control(String),
     Folder(String),
     ResetNumbers,
+    /// What is typed is this of the balance somebody makes: its name, or a line about it.
+    Balance(&'static str),
     /// What the people do whose match has ended.
     Ended,
     /// They were about to leave their match.
@@ -317,6 +318,11 @@ impl Menu {
     /// The page people see.
     pub fn page(&self) -> &'static str {
         self.stack.last().copied().unwrap_or("")
+    }
+
+    /// The page people came from.
+    pub(crate) fn before(&self) -> &'static str {
+        self.stack.iter().rev().nth(1).copied().unwrap_or("")
     }
 
     /// Nothing was before this page, so there is no way back.
@@ -449,6 +455,19 @@ impl Menu {
         }
     }
 
+    /// The same, but the way back leads here, also from a page that is open somewhere below this one.
+    pub(crate) fn open_from_here(&mut self, ui: &mut Ui, kind: &str) {
+        let here = self.page();
+        // (nothing could be seen instead of the lowest one)
+        if let Some(n) = self.stack.iter().position(|k| *k == kind).filter(|n| *n > 0 && here != kind) {
+            while self.stack.len() > n {
+                self.leave(ui);
+            }
+            self.open(ui, here);
+        }
+        self.open(ui, kind);
+    }
+
     fn leave(&mut self, ui: &mut Ui) {
         if self.stack.len() < 2 {
             return;
@@ -570,6 +589,8 @@ impl Menu {
             "preset" => self.preset_page(),
             "presets" => self.presets(),
             "numbers" => self.numbers(),
+            "compare" => self.compare(),
+            "balance" => self.balance(),
             "chains" => self.chains(),
             BESIDE => Page::new(BESIDE, BESIDE, ""),
             "help" => self.help_page(),
@@ -672,6 +693,8 @@ impl Menu {
             Over::Ask(q, _) => self.message(q),
             Over::House(of) => self.house_sheet(of)?,
             Over::Behind(slot) if slot == "filters" => self.filter_sheet(),
+            Over::Behind(slot) if slot == "several" => self.several_sheet()?,
+            Over::Behind(slot) if slot.starts_with("value:") => self.value_sheet(&slot[6..])?,
             Over::Behind(slot) => {
                 let all = self.build(self.page());
                 let centre = ["list", "main", "people", "tabs", "help"];
@@ -811,7 +834,7 @@ impl Menu {
                     self.close(ui, sheet);
                     return self.open(ui, "minds");
                 }
-                if matches!(e.what, What::Press | What::Choose(_) | What::Switch(_)) && self.on_place(place, e, name) {
+                if matches!(e.what, What::Press | What::Choose(_) | What::Switch(_) | What::Slide(_)) && self.on_place(place, e, name) {
                     self.close(ui, sheet);
                 }
                 self.refresh(ui);
@@ -941,6 +964,9 @@ impl Menu {
             }
             return;
         }
+        if e.what == What::Press && name == "discord" {
+            return self.out(Out::Web(DISCORD.into()));
+        }
         match kind {
             "start" | "extras" => self.on_start(ui, e, name),
             "games" => self.on_games(ui, e, name),
@@ -963,7 +989,8 @@ impl Menu {
             "first-day" => self.on_first_day(ui, e, name),
             "preset" => self.on_preset(ui, e, name),
             "presets" => self.on_presets(ui, e, name),
-            "numbers" => self.on_numbers(ui, e, name),
+            "numbers" | "compare" => self.on_numbers(ui, e, name),
+            "balance" => self.on_balance(ui, e, name),
             "chains" => self.on_chains(ui, e, name),
             "help" => self.on_help(ui, e, name),
             "book" => self.on_book(ui, e, name),

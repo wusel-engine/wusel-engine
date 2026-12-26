@@ -12,6 +12,7 @@ mod crowd;
 mod duel;
 mod gifts;
 mod goals;
+mod handicap;
 mod houses;
 mod maps;
 mod numbers;

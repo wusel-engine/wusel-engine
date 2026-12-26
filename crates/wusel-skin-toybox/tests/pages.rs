@@ -1,10 +1,10 @@
 //! The toolkit's example pages in this skin, in every language and size,
 //! checked by what the toolkit itself knows about them.
 
-use crate::{app, desk, words};
+use crate::{app, desk, words, worked::worked};
 use app::KINDS;
 use desk::Desk;
-use std::{collections::HashSet, rc::Rc, time::Instant};
+use std::{collections::HashSet, rc::Rc, time::Duration};
 use wusel_input::{device::PadButton as B, key::Key};
 use wusel_skin_toybox::Toybox;
 use wusel_ui::{
@@ -242,6 +242,8 @@ fn it_can_be_used() {
 /// touches costs nothing.
 #[test]
 fn it_is_quick() {
+    // tests are not built for speed
+    let limit = if SLOW { 6.0 } else { 1.0 };
     let mut worst = 0.0f64;
     for kind in KINDS {
         let mut d = desk("en", hd());
@@ -253,17 +255,25 @@ fn it_is_quick() {
             // as after a change of the window
             d.ui.set_screen(Screen::new(1918.0, 1080.0));
             d.ui.paint(d.now);
-            let start = Instant::now();
+            let start = worked();
             d.ui.set_screen(hd());
             d.ui.paint(d.now);
-            start.elapsed().as_secs_f64() * 1000.0
+            (worked() - start).as_secs_f64() * 1000.0
         };
-        let best = (0..20).map(|_| time(&mut d)).fold(f64::MAX, f64::min);
+        let mut best = f64::MAX;
+        for n in 0..300 {
+            // (others at work slow this one down, too: twenty tries may all meet a busy moment)
+            if n >= 20 {
+                if best < limit {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            best = best.min(time(&mut d));
+        }
         println!("{kind}: {best:.2} ms");
         worst = worst.max(best);
     }
-    // other programs may be busy, and tests are not built for speed
-    let limit = if SLOW { 6.0 } else { 1.0 };
     assert!(worst < limit, "{worst} ms");
 }
 

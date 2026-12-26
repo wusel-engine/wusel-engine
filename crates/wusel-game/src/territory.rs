@@ -3,13 +3,14 @@
 //! civilians fleeing from foreign land. Land of guests ([`crate::guests`]) is given
 //! and taken by the other game.
 
+use crate::ai::grudge;
 use crate::entity::{Activity, Id, Kind};
 use crate::game::Game;
 use crate::grid::{DIRS, Pos, Spiral};
 use crate::military::warrior_type;
 use crate::walk::wflag;
 use crate::world::{flag, ground};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 impl Game {
     /// Finds the owners around a building position again. `exempt`: a building that is out
@@ -79,6 +80,8 @@ impl Game {
         let guests = self.has_guests();
         let mut changed = Vec::new();
         let mut burn = Vec::new();
+        // fields, by who had them and who has them now
+        let mut lost: BTreeMap<(u8, u8), u32> = BTreeMap::new();
         // (every claim's rings; the original's castle has 40)
         let rings = self.numbers().territory.iter().fold(40, |a, &r| a.max(r));
         for e in &sp.entries[..=sp.last(rings as usize)] {
@@ -104,7 +107,13 @@ impl Game {
                 }
                 self.world.owner[i] = b;
                 changed.push(c);
+                if old != 0 {
+                    *lost.entry((old, b)).or_insert(0) += grudge::FIELD;
+                }
             }
+        }
+        for ((had, has), fields) in lost {
+            self.wrongs(had, has, fields);
         }
         self.mil.land_version = self.mil.land_version.wrapping_add(1);
         self.apply_owner_changes_ex(&changed, &burn, exempt);

@@ -13,7 +13,7 @@ use crate::table::Seat;
 use crate::{Args, Running, options, session::Session, shot, signals};
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use winit::event::{ElementState, Touch, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::{KeyCode, PhysicalKey};
@@ -32,6 +32,8 @@ pub enum Goal {
     Help(Box<Help>),
     /// It has ended for the people here: what now?
     After,
+    /// How everybody does.
+    Statistics,
     /// Do they really want to cheat in it?
     Cheats,
     /// Its savegames. `load`: whoever asked wants another match.
@@ -47,7 +49,9 @@ impl Goal {
     /// `game`: that of the match.
     pub(super) fn under(&self, game: Option<GameId>) -> Under {
         match self {
-            Goal::Settings | Goal::After | Goal::Cheats | Goal::Report { .. } => Under { game, ..Under::default() },
+            Goal::Settings | Goal::Cheats | Goal::Report { .. } => Under { game, ..Under::default() },
+            // (how it went belongs to the match, not to the menu)
+            Goal::After | Goal::Statistics => Under { game, part: true, ..Under::default() },
             Goal::Saves { .. } | Goal::Leave { .. } => Under { game, dressed: true, ..Under::default() },
             Goal::Chains { all, .. } => under(all, game),
             Goal::Help(h) => under(&h.all, game),
@@ -118,9 +122,14 @@ pub struct Over {
     asks: Option<u8>,
     /// They ask whoever closes the window.
     closing: bool,
+    /// They show how everybody does: when that was counted.
+    counted: Option<Instant>,
     /// Somebody wants to report something as soon as they are there.
     reports: bool,
 }
+
+/// So long the numbers of a match that goes on behind them stay as they are.
+const COUNTED: Duration = Duration::from_secs(5);
 
 impl Over {
     pub(super) fn is_closing(&self) -> bool {
@@ -257,7 +266,7 @@ pub(crate) fn ask(r: &mut Running, mut goal: Goal) -> bool {
     signals::set_people(r.table.as_ref().map(|t| t.mates()).or(r.scene.as_ref().map(|s| s.mates())).unwrap_or_default());
     let (to, from) = channel();
     let part = match &goal {
-        Goal::Settings | Goal::After | Goal::Cheats | Goal::Saves { .. } | Goal::Leave { .. } => WHOLE,
+        Goal::Settings | Goal::After | Goal::Statistics | Goal::Cheats | Goal::Saves { .. } | Goal::Leave { .. } => WHOLE,
         Goal::Chains { part, .. } | Goal::Report { part, .. } => *part,
         Goal::Help(h) => h.part,
     };
@@ -278,7 +287,7 @@ pub(crate) fn ask(r: &mut Running, mut goal: Goal) -> bool {
         });
         to.send(ready)
     });
-    r.over = Some(Over { goal: Some(goal), drawn: false, coming: Some(from), home: None, part, mouse: None, held: None, asks: None, closing, reports: false });
+    r.over = Some(Over { goal: Some(goal), drawn: false, coming: Some(from), home: None, part, mouse: None, held: None, asks: None, closing, reports: false, counted: None });
     true
 }
 
@@ -290,7 +299,7 @@ pub(super) fn take_up(r: &mut Running, mut home: Box<Home>, part: [u32; 4]) {
     }
     home.input.devices.set_pads(crate::settings::get().controller);
     let part = share(part, (r.config.width, r.config.height));
-    r.over = Some(Over { goal: None, drawn: true, coming: None, home: Some(home), part, mouse: None, held: None, asks: None, closing: false, reports: false });
+    r.over = Some(Over { goal: None, drawn: true, coming: None, home: Some(home), part, mouse: None, held: None, asks: None, closing: false, reports: false, counted: None });
     let_go(r);
 }
 
@@ -359,6 +368,8 @@ pub(crate) fn look(r: &mut Running) {
     let givers = may_give_up(r);
     let players = players(r);
     let told = matches!(goal, Goal::After).then(|| after::told(r));
+    let stands = matches!(goal, Goal::Statistics).then(|| after::standing(r)).flatten();
+    let counted = stands.is_some().then(Instant::now);
     let saving = if matches!(goal, Goal::Saves { .. }) { saving::of_match(r) } else { None };
     if let Some(None) = told {
         r.over = None; // (somebody has loaded another match meanwhile)
@@ -373,8 +384,12 @@ pub(crate) fn look(r: &mut Running) {
             if let Some((ended, outcome)) = told.flatten() {
                 (home.menu.world.ended, home.menu.world.result) = (Some(ended), Some(outcome));
             }
+            if stands.is_some() {
+                home.menu.world.result = stands;
+            }
             home.over_match(goal, game_of(r));
             if let Some(o) = r.over.as_mut() {
+                o.counted = counted;
                 if let Some(player) = o.asks {
                     home.ask_give_up(player);
                 }
@@ -573,7 +588,14 @@ pub(crate) fn step(r: &mut Running, args: &Args, el: &ActiveEventLoop) -> Vec<Wi
     }
     drop_input(r);
     window::follow(r);
+    let shared = session(r).is_some_and(|s| s.is_shared());
+    let stands = if shared && r.over.as_ref().is_some_and(|o| o.counted.is_some_and(|c| c.elapsed() > COUNTED)) { after::standing(r) } else { None };
     let Some(mut home) = r.over.as_mut().and_then(|o| o.home.take()) else { return Vec::new() };
+    if let Some(now) = stands {
+        home.menu.world.result = Some(now);
+        home.menu.refresh(&mut home.ui);
+        r.over.iter_mut().for_each(|o| o.counted = Some(Instant::now()));
+    }
     let acts = home.frame(dt.min(1.0), (w, h));
     // whoever came for the question has his answer
     let answered = r.over.as_ref().is_some_and(|o| o.asks.is_some()) && home.menu.asking().is_none();
@@ -598,6 +620,13 @@ pub(crate) fn step(r: &mut Running, args: &Args, el: &ActiveEventLoop) -> Vec<Wi
                 r.home = menu;
                 crate::again::back(r, el);
                 return Vec::new();
+            }
+            Act::Rewatch(second) => {
+                r.home = menu;
+                if let Err(e) = window::rewatch(r, args, second) {
+                    log::warn!("{e:#}");
+                }
+                return close(r);
             }
             Act::Display | Act::Fullscreen | Act::Choose(_) | Act::Screenshot | Act::Pointer(..) | Act::Quit => window::act(r, args, el, a),
             Act::GiveUp(player) => give_up(r, player),

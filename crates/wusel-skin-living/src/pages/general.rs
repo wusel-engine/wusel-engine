@@ -55,7 +55,8 @@ fn sort(page: &Page) -> Sorted<'_> {
             (Body::Items(_), "more") => s.more.push(p),
             (Body::Items(l), "bar") if l.items.iter().any(|i| i.progress.is_some()) => bars.push(p),
             (Body::Items(l), "main") if l.items.len() > 1 && l.items.iter().all(|i| i.rank == Rank::Main) => s.ways.extend(l.items.iter()),
-            (Body::Items(l), _) if !l.items.is_empty() && l.items.iter().all(|i| i.rank != Rank::Normal) => {
+            // (what can be done is no list, whatever its buttons weigh)
+            (Body::Items(l), slot) if !l.items.is_empty() && (slot == "act" || l.items.iter().all(|i| i.rank != Rank::Normal)) => {
                 s.act.extend(l.items.iter().map(|i| (p.slot, i)));
             }
             _ => s.centre.push(p),
@@ -170,6 +171,12 @@ pub fn general(page: &Page, room: &Room) -> Node {
             b => tabs.push(wusel_ui::skin::part(b, room)),
         }
     }
+    let mut lines: Vec<Node> = over.iter().flat_map(|p| if let Body::Options(o) = &p.body { &o[..] } else { &[] }).map(entry).collect();
+    // in a low window the first of two lines over a list stands beside the tabs: the list needs the room
+    let first = over.iter().find_map(|p| if let Body::Options(o) = &p.body { o.first() } else { None });
+    if room.h < 1040.0 && lines.len() == 2 && tabs.len() == 1 && first.is_some_and(|e| about(&e.name, 28.0) + 480.0 < free) {
+        tabs.push(lines.remove(0));
+    }
     let (rows, tabbed) = (tabs.len(), !tabs.is_empty());
     let kept = s.act.len();
     let mut top = Vec::new();
@@ -230,9 +237,8 @@ pub fn general(page: &Page, room: &Room) -> Node {
             begin(&mut n);
             begun = true;
         }
-        if p.slot == "list" && !over.is_empty() {
-            let lines = |p: &Part| if let Body::Options(o) = &p.body { o.iter().map(entry).collect() } else { Vec::new() };
-            let mut kids: Vec<Node> = over.drain(..).flat_map(lines).collect();
+        if p.slot == "list" && !lines.is_empty() {
+            let mut kids = std::mem::take(&mut lines);
             kids.push(n.fill());
             n = column(kids).gap(8.0);
         }
@@ -287,7 +293,10 @@ pub fn general(page: &Page, room: &Room) -> Node {
             free -= 360.0;
             help = None;
         }
-        acts.extend(pegs(&s.act, (free / (longest + 16.0)).max(1.0) as usize));
+        match &s.act[..] {
+            [(_, one)] if free < longest + 60.0 => acts.push(narrow_peg(one)),
+            all => acts.extend(pegs(all, (free / (longest + 16.0)).max(1.0) as usize)),
+        }
         if let Some(i) = main {
             let n = if long && beside {
                 flag(&Item { note: "".into(), ..i.clone() }, flagged)
@@ -443,6 +452,8 @@ fn body(page: &Page, p: &Part, (room, wide): (&Room, f32), alone: bool) -> Node 
         Body::Options(o) => options_wide(key, o, room),
         Body::People(t) => table(t),
         Body::Story { title, text, pic } => story(key, title, text, *pic, page, (alone, room.h)),
+        // (without the name of the page and the row with what can be done)
+        Body::Own(f) if page.is_broad() => f(&Room { w: wide, h: room.h - if room.h < 820.0 { 200.0 } else { 330.0 }, ..*room }),
         Body::Own(f) => f(room),
         b => wusel_ui::skin::part(b, room),
     }

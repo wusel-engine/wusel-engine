@@ -38,9 +38,10 @@ impl Build<'_> {
         let names_h = lines as f32 * LINE_H + 30.0;
         let high = (body_h - rules_h - asked_h - 60.0).min(names_h + 340.0);
         let d = (high - names_h - 24.0).min(one - 50.0);
-        let mut gap = 6.0;
+        let (mut gap, mut reads) = (6.0, Vec::new());
         let mut answers = vec![head(title).lines(3)];
         if word < one - 30.0 && lines <= 3 && d >= 70.0 {
+            reads = HEADS.iter().take(n).flat_map(|h| self.reads(&[&format!("face.{h}")])).collect();
             let plates = l.items.iter().enumerate().map(|(k, i)| {
                 let face = sized(&format!("face.{}", HEADS[k % HEADS.len()]), d, d).anchor(0.5, 0.5);
                 let mut over = vec![face];
@@ -73,7 +74,7 @@ impl Build<'_> {
         let right = column(vec![tray(vec![words]).wide().tall(), self.buttons(act, 200.0)]).gap(8.0).width(Len::Units(side_w)).tall();
         let body = row(vec![left, right]).align(Align::Stretch, Align::Start).gap(20.0).fill();
         let mut all = self.whole(Vec::new(), vec![body], Vec::new(), 0.0);
-        all.kids.splice(0..0, self.reads(&["faces"]));
+        all.kids.splice(0..0, reads);
         Some(all)
     }
 }

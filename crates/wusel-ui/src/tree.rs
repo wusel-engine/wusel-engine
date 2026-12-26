@@ -7,6 +7,7 @@
 use crate::{
     geom::{Rect, Sides},
     node::{Align, Id, Kind, Len, Node, Rows},
+    parts,
     scene::{Board, part_boards},
     screen::Measures,
     text::{Fonts, Laid, Quickly, Style},
@@ -69,6 +70,7 @@ pub struct Tree {
 pub fn is_control(k: &Kind) -> bool {
     match k {
         Kind::Switch(_) | Kind::Slider { .. } | Kind::Field { .. } | Kind::Choice { .. } | Kind::Keys { .. } | Kind::Plot(_) => true,
+        Kind::Chart(c) => c.reads,
         Kind::Rows(r) => r.count > 0,
         Kind::Carousel { stops, .. } => !stops.is_empty(),
         _ => false,
@@ -391,13 +393,17 @@ impl Lay<'_> {
     fn limit_w(&self, i: usize, w: f32) -> f32 {
         let n = &self.t.items[i].node;
         let w = if n.most_w > 0.0 { w.min(self.m.px(n.most_w)) } else { w };
-        w.max(self.m.px(n.least_w))
+        let w = w.max(self.m.px(n.least_w));
+        if n.thumb { w.max(self.m.finger) } else { w }
     }
 
     fn limit_h(&self, i: usize, h: f32) -> f32 {
         let it = &self.t.items[i];
         let h = if it.node.most_h > 0.0 { h.min(self.m.px(it.node.most_h)) } else { h };
         let h = h.max(self.m.px(it.node.least_h));
+        if it.node.thumb && !matches!(it.node.h, Len::Units(_)) {
+            return h.max(self.m.finger);
+        }
         // a control that belongs to a row is pressed with it
         let pressed = (it.node.press || it.node.holds || is_control(&it.node.kind)) && it.target == i;
         if pressed && !matches!(it.node.h, Len::Units(_)) { h.max(self.m.target) } else { h }
@@ -405,6 +411,11 @@ impl Lay<'_> {
 
     fn style(&self, r: Role) -> crate::text::Style {
         self.m.styles[r as usize]
+    }
+
+    fn style_of(&self, t: &crate::node::Text) -> crate::text::Style {
+        let s = self.style(t.role);
+        if t.times == 1.0 { s } else { crate::text::Style { size: (s.size * t.times).round().max(s.min), ..s } }
     }
 
     /// Of an open choice: the widths of its options.
@@ -447,7 +458,7 @@ impl Lay<'_> {
         match &self.t.items[i].node.kind {
             Kind::Switch(_) => (m.px(self.th.switch.w).max(m.finger), m.px(self.th.switch.w).max(m.finger)),
             Kind::Slider { unit, .. } => {
-                let number = if unit.is_empty() { 0.0 } else { m.px(110.0) };
+                let number = if unit.is_empty() { 0.0 } else { m.px(crate::parts::NUMBER) };
                 (m.px(170.0) + number, m.px(300.0) + number)
             }
             Kind::Field { .. } => (m.px(200.0), m.px(440.0)),
@@ -473,7 +484,11 @@ impl Lay<'_> {
                 Len::Units(u) => self.m.px(u),
                 _ => self.natural_in(i) + self.t.items[i].pad.wide(),
             };
-            self.t.items[i].natural = self.limit_w(i, w);
+            let mut w = self.limit_w(i, w);
+            if self.t.items[i].can_focus() {
+                w = w.max(self.m.finger);
+            }
+            self.t.items[i].natural = w;
         }
         self.t.items[i].natural
     }
@@ -491,7 +506,7 @@ impl Lay<'_> {
             }
             Kind::Text(x) => {
                 let x = x.clone();
-                let w = self.fonts.widths(&x.text, x.rich, &self.style(x.role)).0 + 1.0;
+                let w = self.fonts.widths(&x.text, x.rich, &self.style_of(&x)).0 + 1.0;
                 if x.lines == 1 { w } else { w.min(m.px(PARAGRAPH)) }
             }
             Kind::Hint { text, .. } => {
@@ -517,7 +532,7 @@ impl Lay<'_> {
             Kind::Places(_) => m.px(600.0),
             Kind::Scene(_) => m.area.w,
             Kind::Table(_) => {
-                let cols = self.columns(i);
+                let cols = self.columns(i, true);
                 cols.iter().map(|c| c.1).sum::<f32>() + self.table_rim(i)
             }
             _ => self.control(i).1,
@@ -557,7 +572,7 @@ impl Lay<'_> {
             Kind::Text(_) if self.t.items[i].node.whole || self.t.items[i].node.begun => 0.0,
             Kind::Text(x) => {
                 let x = x.clone();
-                let s = self.style(x.role);
+                let s = self.style_of(&x);
                 let (whole, word) = self.fonts.widths(&x.text, x.rich, &s);
                 let w = match x.lines {
                     1 => whole,
@@ -582,13 +597,19 @@ impl Lay<'_> {
             Kind::Places(_) => m.px(240.0),
             Kind::Scene(_) => m.area.w,
             Kind::Table(_) => {
-                let cols = self.columns(i);
+                let cols = self.columns(i, true);
                 let Kind::Table(c) = &self.t.items[i].node.kind else { return 0.0 };
                 let kept = cols.iter().zip(c).filter(|(_, c)| c.drop == 0).map(|(w, _)| w.0).sum::<f32>();
                 kept + self.table_rim(i)
             }
             _ => self.control(i).0,
         }
+    }
+
+    /// A control, or one with the button beside it that takes a change back ([`Node::thumb`]).
+    fn sets(&self, i: usize) -> bool {
+        let it = &self.t.items[i];
+        is_control(&it.node.kind) || matches!(it.node.kind, Kind::Row { turns: false }) && it.kids.iter().any(|k| self.t.items[*k].node.thumb)
     }
 
     /// Whether a turning row stands upright at this width.
@@ -600,7 +621,7 @@ impl Lay<'_> {
         let kids: Vec<usize> = self.kids(i).iter().copied().filter(|k| !self.t.items[*k].node.spare).collect();
         let gaps = self.gap(i) * kids.len().saturating_sub(1) as f32;
         let late = self.t.items[i].node.late;
-        let of = |s: &mut Self, k: usize| if late || is_control(&s.t.items[k].node.kind) { s.least(k) } else { s.natural(k).max(s.least(k)) };
+        let of = |s: &mut Self, k: usize| if late || s.sets(k) { s.least(k) } else { s.natural(k).max(s.least(k)) };
         kids.iter().map(|k| of(self, *k)).sum::<f32>() + gaps > w + 0.5
     }
 
@@ -646,7 +667,7 @@ impl Lay<'_> {
             // that turns late everything may get narrower, and so may what has a part of the row or is
             // only begun)
             let n = &self.t.items[*k].node;
-            let keeps = part.is_none() && !n.begun && !is_control(&n.kind);
+            let keeps = part.is_none() && !n.begun && !self.sets(*k);
             if keeps && matches!(self.t.items[i].node.kind, Kind::Row { turns: true }) && !self.t.items[i].node.late {
                 least = least.max(natural);
             }
@@ -677,7 +698,7 @@ impl Lay<'_> {
             Len::Units(u) => self.m.px(u).min(w),
             Len::Fit if align == Align::Stretch => cap,
             // under its name a control takes the whole row
-            Len::Fit if matches!(self.t.items[i].node.kind, Kind::Row { .. }) && matches!(n.kind, Kind::Slider { .. } | Kind::Choice { .. }) => cap,
+            Len::Fit if matches!(self.t.items[i].node.kind, Kind::Row { .. }) && (matches!(n.kind, Kind::Slider { .. } | Kind::Choice { .. }) || matches!(n.kind, Kind::Row { .. }) && self.sets(k)) => cap,
             Len::Fit => self.natural(k).min(w),
         }
     }
@@ -729,7 +750,12 @@ impl Lay<'_> {
         let m = self.m;
         let kids = self.kids(i);
         let turned = self.turned(i, w);
-        match &self.t.items[i].node.kind {
+        let node = &self.t.items[i].node;
+        // (somebody says how low it may get where others need the room)
+        if matches!(node.kind, Kind::Table(_) | Kind::Chart(_)) && matches!(node.h, Len::Fill(_)) && node.least_h > 0.0 {
+            return m.px(node.least_h);
+        }
+        match &node.kind {
             Kind::Row { .. } if turned => self.upright(i, w),
             Kind::Row { .. } => {
                 let ws = self.row_widths(i, w);
@@ -737,8 +763,13 @@ impl Lay<'_> {
             }
             Kind::Column => self.upright(i, w),
             Kind::Stack => {
+                // (a bubble over a chart comes and goes: nothing moves for it)
+                let chart = kids.first().is_some_and(|k| matches!(self.t.items[*k].node.kind, Kind::Chart(_)));
                 let mut h = 0.0f32;
                 for &k in kids.iter() {
+                    if chart && self.t.items[k].node.plate == Some(Plate::Bubble) {
+                        continue;
+                    }
                     let kw = self.across(i, k, w);
                     h = h.max(self.height(k, kw));
                 }
@@ -762,7 +793,7 @@ impl Lay<'_> {
             Kind::Scroll { .. } => kids.first().map_or(0.0, |k| self.height(*k, w)),
             Kind::Text(x) => {
                 let x = x.clone();
-                let s = self.style(x.role);
+                let s = self.style_of(&x);
                 match x.lines {
                     1 => (s.size * s.line).ceil(),
                     n if self.t.items[i].node.begun => self.fonts.begin(&x.text, &s, w, n).h,
@@ -931,6 +962,12 @@ impl Lay<'_> {
             }
             Kind::Column => self.place_column(i, inner),
             Kind::Stack => {
+                // (a bubble over a chart stands beside the moment somebody looks at)
+                let looked = kids.first().and_then(|k| match &self.t.items[*k].node.kind {
+                    Kind::Chart(c) => c.at.map(|x| (c.clone(), x)),
+                    _ => None,
+                });
+                let looked = looked.map(|(c, x)| (parts::chart(&c, inner, self.m, self.fonts).area, x));
                 for &k in kids.iter() {
                     let w = self.across(i, k, inner.w);
                     // `fill` means both ways; `Fit` is as large as needed
@@ -941,7 +978,17 @@ impl Lay<'_> {
                         _ => self.height(k, w).min(inner.h),
                     };
                     let (ax, ay) = self.t.items[k].node.anchor;
-                    self.place(k, inner.anchor(w, h, ax, ay));
+                    let mut at = inner.anchor(w, h, ax, ay);
+                    if let (Some((field, x)), Some(Plate::Bubble)) = (&looked, self.t.items[k].node.plate) {
+                        let (x, gap) = (field.x + x * field.w, self.m.px(18.0));
+                        let left = if x > field.center().0 { x - gap - w } else { x + gap };
+                        at.x = left.min(inner.right() - w).max(inner.x).floor();
+                        // (nor over the words of the marks and the times, if it has room between them)
+                        let gap = self.m.px(6.0);
+                        let low = if h + 2.0 * gap <= field.h { field.bottom() - gap } else { inner.bottom() };
+                        at.y = at.y.max(field.y + gap).min(low - h).max(inner.y).floor();
+                    }
+                    self.place(k, at);
                 }
             }
             Kind::Grid { .. } => {
@@ -1012,7 +1059,7 @@ impl Lay<'_> {
             Kind::Scene(_) => self.place_scene(i, inner),
             Kind::Text(x) if self.t.items[i].node.begun => {
                 let x = x.clone();
-                let s = self.style(x.role);
+                let s = self.style_of(&x);
                 let mut laid = self.fonts.begin(&x.text, &s, inner.w, x.lines);
                 while laid.h > inner.h + 1.0 && laid.lines.len() > 1 {
                     laid = self.fonts.begin(&x.text, &s, inner.w, laid.lines.len() as u16 - 1);
@@ -1021,7 +1068,7 @@ impl Lay<'_> {
             }
             Kind::Text(x) => {
                 let x = x.clone();
-                let s = self.style(x.role);
+                let s = self.style_of(&x);
                 let mut laid = self.fonts.lay(&x.text, x.rich, &s, inner.w, x.lines);
                 if x.lines == 1 && laid.size * TIGHT > inner.h && laid.size > s.min {
                     // a line lower than the letters are high: smaller letters
@@ -1118,8 +1165,8 @@ impl Lay<'_> {
         pad + self.m.gap * n.saturating_sub(1) as f32 + self.m.bar + self.m.px(8.0)
     }
 
-    /// Least and natural width of every column.
-    fn columns(&mut self, i: usize) -> Vec<(f32, f32)> {
+    /// Least and natural width of every column. `one_line`: none is narrower than its title.
+    fn columns(&mut self, i: usize, one_line: bool) -> Vec<(f32, f32)> {
         let Kind::Table(cols) = &self.t.items[i].node.kind else { return Vec::new() };
         let fixed: Vec<(Len, f32)> = cols.iter().map(|c| (c.w, c.least)).collect();
         let mut out = vec![(0.0f32, 0.0f32); fixed.len()];
@@ -1131,7 +1178,8 @@ impl Lay<'_> {
             }
         }
         // the titles are never cut
-        for (c, k) in self.kids(i).first().map(|r| self.kids(*r)).unwrap_or_default().iter().enumerate().take(fixed.len()) {
+        let first = if one_line { self.kids(i).first().copied() } else { None };
+        for (c, k) in first.map(|r| self.kids(r)).unwrap_or_default().iter().enumerate().take(fixed.len()) {
             titles[c] = self.natural(*k);
         }
         for ((o, title), (w, least)) in out.iter_mut().zip(titles).zip(fixed) {
@@ -1147,13 +1195,27 @@ impl Lay<'_> {
     fn place_table(&mut self, i: usize, inner: Rect) {
         let Kind::Table(cols) = &self.t.items[i].node.kind else { return };
         let cols = cols.clone();
-        let sizes = self.columns(i);
+        let mut sizes = self.columns(i, true);
         let kids = self.kids(i);
         let row_pad = kids.get(1).map_or(Sides::default(), |r| self.t.items[*r].pad);
         let gap = self.m.gap;
         let bar = self.m.bar + self.m.px(8.0);
         let room = inner.w - row_pad.wide() - bar;
         let mut shown = vec![true; cols.len()];
+        let kept: Vec<f32> = cols.iter().zip(&sizes).filter(|(c, _)| c.drop == 0).map(|(_, s)| s.0).collect();
+        let above = cols.first().is_some_and(|c| c.above) && cols.len() > 1 && kept.iter().sum::<f32>() + gap * kept.len().saturating_sub(1) as f32 > room;
+        // (where the columns begin, how much they have together, and what is between them)
+        let (mut from, mut wide, mut gap) = (inner.x + row_pad.left, room, gap);
+        if above {
+            shown[0] = false;
+            // a title may take two lines there; then the gaps become smaller, at last the edges of the row
+            sizes = self.columns(i, false);
+            let kept: Vec<f32> = cols.iter().zip(&sizes).skip(1).filter(|(c, _)| c.drop == 0).map(|(_, s)| s.0).collect();
+            let least = kept.iter().sum::<f32>();
+            gap = ((room - least) / kept.len().saturating_sub(1).max(1) as f32).floor().clamp(0.0, gap);
+            let edge = ((least - room) / 2.0).ceil().clamp(0.0, row_pad.left.min(row_pad.right).max(0.0));
+            (from, wide) = (from - edge, wide + 2.0 * edge);
+        }
         let widths = loop {
             let of: Vec<(f32, f32, f32, f32)> = (0..cols.len())
                 .filter(|c| shown[*c])
@@ -1162,14 +1224,14 @@ impl Lay<'_> {
                     (sizes[c].0, sizes[c].1, grow, f32::INFINITY)
                 })
                 .collect();
-            let w = room - gap * of.len().saturating_sub(1) as f32;
+            let w = wide - gap * of.len().saturating_sub(1) as f32;
             let worst = (0..cols.len()).filter(|c| shown[*c] && cols[*c].drop > 0).max_by_key(|c| cols[*c].drop);
             match worst {
                 Some(c) if of.iter().map(|o| o.0).sum::<f32>() > w => shown[c] = false,
                 _ => break share(w, &of),
             }
         };
-        let mut x = inner.x + row_pad.left;
+        let mut x = from;
         let mut at = vec![(0.0, 0.0); cols.len()];
         let mut next = widths.into_iter();
         for c in 0..cols.len() {
@@ -1192,6 +1254,14 @@ impl Lay<'_> {
             }
             let cells = self.kids(*r);
             let pad = self.t.items[*r].pad;
+            // what stands on a line of its own (its title says nothing there)
+            let head = match cells.first() {
+                Some(k) if above && n > 0 => {
+                    let least = if self.t.items[*k].can_focus() { self.m.target } else { 0.0 };
+                    self.height(*k, room).max(least)
+                }
+                _ => 0.0,
+            };
             let mut h = 0.0f32;
             for (c, k) in cells.iter().enumerate().take(cols.len()) {
                 if shown[c] {
@@ -1200,17 +1270,21 @@ impl Lay<'_> {
             }
             h += pad.high();
             let least = if n == 0 { 0.0 } else { self.m.px(self.t.items[*r].node.least_h).max(self.m.target) };
-            h = h.max(least);
+            h = h.max(least) + head;
             self.t.items[*r].rect = Rect::new(inner.x, y, inner.w - bar, h);
             for (c, k) in cells.iter().enumerate() {
+                let alone = c == 0 && head > 0.0;
                 let here = c < cols.len() && shown[c];
                 for j in self.t.inside(*k) {
-                    self.t.items[j].gone = !here;
+                    self.t.items[j].gone = !here && !alone;
                 }
-                if here {
-                    let ch = self.height(*k, at[c].1).min(h - pad.high());
-                    let ch = if self.t.items[*k].can_focus() { h - pad.high() } else { ch };
-                    let cy = y + pad.top + ((h - pad.high() - ch) / 2.0).floor();
+                if alone {
+                    self.place(*k, Rect::new(inner.x + row_pad.left, y + pad.top, room, head));
+                } else if here {
+                    let high = h - pad.high() - head;
+                    let ch = self.height(*k, at[c].1).min(high);
+                    let ch = if self.t.items[*k].can_focus() { high } else { ch };
+                    let cy = y + pad.top + head + ((high - ch) / 2.0).floor();
                     self.place(*k, Rect::new(at[c].0, cy, at[c].1, ch));
                 }
             }

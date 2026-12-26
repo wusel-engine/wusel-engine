@@ -35,6 +35,7 @@ pub struct Demo {
     pub saves: Vec<Save>,
     pub settings: Settings,
     pub end: Option<End>,
+    pub standing: Arc<Standing>,
     /// What the bar over the land counts, if there is one.
     pub counted: Option<Vec<Counted>>,
     pub asked: Option<Asked>,
@@ -73,6 +74,7 @@ pub fn scenes() -> Vec<(&'static str, Page, &'static str)> {
         ("settings", Page::Settings, "nothing"),
         ("letters", Page::Letters, "nothing"),
         ("map", Page::Map, "nothing"),
+        ("statistics", Page::Standing, "nothing"),
         ("end", Page::End, "nothing"),
     ];
     all.extend(SELECTIONS[1..].iter().map(|s| (*s, Page::Selected, *s)));
@@ -171,6 +173,7 @@ impl Demo {
                 .collect(),
             settings: Settings { effects: 70, music: 40, messages: 3, scroll_speed: 50, edge_scroll: true, hears: Hearers::Marked },
             end: None,
+            standing: Arc::new(standing(&(0..count.max(1)).map(|n| player(n)).collect::<Vec<_>>())),
             counted: None,
             asked: None,
             map: RefCell::new(None),
@@ -429,6 +432,45 @@ impl Demo {
     }
 }
 
+/// Numbers of a match of an hour and a quarter.
+fn standing(players: &[Player]) -> Standing {
+    let course = |name: &str, shares: bool, most: u32| {
+        let line = |p: &Player| {
+            let of = |m: u32| (most * m * (12 - p.number as u32 % 12) + (m * m * 7 + p.number as u32 * 31) % 90 * most / 4) / 900;
+            Line { color: p.color, name: p.name.clone(), points: (0..=75).map(|m| (60 * m, of(m))).collect() }
+        };
+        Course { name: name.into(), shares, lines: players.iter().map(line).collect() }
+    };
+    let courses = vec![
+        course("Land", false, 9000),
+        course("Share of land", true, 9000),
+        course("Buildings", false, 90),
+        course("Settlers", false, 400),
+        course("Soldiers", false, 160),
+        course("Goods made", false, 3000),
+        course("Goods per minute", false, 60),
+        course("Gold", false, 40),
+        course("Defeated", false, 70),
+    ];
+    let row = |columns: usize| {
+        move |p: &Player| {
+            let of = |c: usize| (12 - p.number as u32 % 12) * [810, 9, 41, 12, 230, 4, 6][c % 7] / 5;
+            (p.color, p.name.clone(), (0..columns).map(|c| of(c).to_string()).collect())
+        }
+    };
+    let table = |name: &str, columns: &[&str]| Sums {
+        name: name.into(),
+        columns: columns.iter().map(|c| c.to_string()).collect(),
+        rows: players.iter().map(row(columns.len())).collect(),
+    };
+    let tables = vec![
+        table("Numbers", &["Land", "Buildings", "Settlers", "Soldiers", "Goods made", "Gold", "Defeated"]),
+        table("Occupations", &["Carriers", "Workers", "Specialists", "Priests"]),
+        table("Kinds of soldiers", &["Swordsmen", "Archers", "Other soldiers"]),
+    ];
+    Standing { tables, courses }
+}
+
 fn message(id: u32, topic: Topic, text: Words, read: bool) -> Message {
     Message { id, topic, text, at: Some(Point { x: 100 + 10 * id as u16, y: 90 }), read }
 }
@@ -586,5 +628,9 @@ impl Game for Demo {
 
     fn end(&self) -> Option<End> {
         self.end.clone()
+    }
+
+    fn standing(&self) -> Option<Arc<Standing>> {
+        Some(self.standing.clone())
     }
 }

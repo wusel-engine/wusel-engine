@@ -215,6 +215,27 @@ pub(crate) fn mouse(r: &mut Running, el: &ActiveEventLoop, state: ElementState, 
     begin(r, el, input, start, fixed.is_some());
 }
 
+/// The button for orders of a finger or a controller goes down or up. True: the ring of orders
+/// opened (`opens`: it may) or gave its order, and the button does nothing else.
+pub(crate) fn ring(r: &mut Running, down: bool, opens: bool) -> bool {
+    let (size, (x, y)) = (r.view_size(), (r.cursor.0 as f32, r.cursor.1 as f32));
+    let Some(sc) = r.scene.as_mut() else { return false };
+    if down {
+        let rings = opens && sc.may_ring(x, y);
+        if rings {
+            sc.hold_ring(x, y, size);
+        }
+        return rings;
+    }
+    if !sc.close_ring(size) {
+        return false;
+    }
+    // (a finger's button began as every other one does)
+    r.begun.retain(|b| b.input != Input::Mouse(mouse_button(MouseButton::Right)));
+    (r.right, r.drag) = (None, None);
+    true
+}
+
 fn begin(r: &mut Running, el: &ActiveEventLoop, input: Input, start: Start, fixed: bool) {
     let from = r.cursor;
     let at_once = if start.drag { Vec::new() } else { start.other.clone() };
@@ -331,6 +352,8 @@ pub(crate) fn wheel(r: &mut Running, el: &ActiveEventLoop, delta: MouseScrollDel
         r.window.request_redraw();
         return;
     }
+    // (the panel and the windows keep it from the land)
+    let away = r.drag.is_none() && r.scene.as_ref().is_some_and(|sc| !sc.ui.wheel_is_for_land(at));
     let held = mods(r);
     for (d, up, down) in [(dy, Dir::Up, Dir::Down), (dx, Dir::Right, Dir::Left)] {
         if d == 0.0 {
@@ -338,6 +361,7 @@ pub(crate) fn wheel(r: &mut Running, el: &ActiveEventLoop, delta: MouseScrollDel
         }
         for a in keys(r).wheel(if d > 0.0 { up } else { down }, held) {
             match a {
+                Action::ZoomIn | Action::ZoomOut | Action::ScrollLeft | Action::ScrollRight | Action::ScrollUp | Action::ScrollDown if away => {}
                 Action::ZoomIn => zoom(r, d.abs(), true),
                 Action::ZoomOut => zoom(r, -d.abs(), true),
                 _ => {

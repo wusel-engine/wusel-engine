@@ -78,9 +78,10 @@ used here under version 3 or later of the GNU General Public License (`LICENSE`)
 
 ## monogameSettlers — MIT License
 
-Parts of `crates/wusel-mapgen` (`land.rs`, `mountains.rs`), the balancing in
-`crates/wusel-s3/src/mono.rs` and the computer players in `crates/wusel-ai-s3/src/mono/`
-(with their texts in `crates/wusel-menu/i18n`) are ported from monogameSettlers (monoSettlers),
+Parts of `crates/wusel-mapgen` (`land.rs`, `mountains.rs`, `hill.rs`), the balancing in
+`crates/wusel-s3/src/mono.rs`, the numbers of "Hardcore" in `crates/wusel-players/src/handicap.rs`
+and the computer players in `crates/wusel-ai-s3/src/mono/` (with their texts in
+`crates/wusel-menu/i18n`) are ported from monogameSettlers (monoSettlers),
 https://github.com/meue/monogameSettlers (commit 95df2da3d0d2), under the terms of the MIT
 License printed above. Some rules of `crates/wusel-s3` (prices of spells, promotions, offerings)
 were compared with the original game because its notes had other values.
@@ -206,6 +207,9 @@ altered version of a part of it in another language and not the original softwar
 
 The numbers in `crates/wusel-balance/data` (the Ultimate Balance Option, its test versions and the
 community patch, as differences to the game's own numbers) are taken from the balances of Settlers
-United, https://settlers-united.com, under the terms of the MIT License printed above.
+United, https://settlers-united.com, under the terms of the MIT License printed above. The names,
+arguments and answers of the plugin's script library are in `crates/wusel-game/src/script_api/su.rs`
+and the files beside it (`su/`), so that maps with scripts for it can be played, under the same
+terms.
 
     Copyright (c) 2021 Settlers United

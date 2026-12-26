@@ -191,6 +191,33 @@ pub(crate) fn is_person(m: &Movable) -> bool {
     matches!(m.job, Job::Unit(_)) && !m.kind.is_machine()
 }
 
+/// Where a unit goes on the player's order, for whoever draws it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Way {
+    /// One place after the other.
+    pub places: Vec<Pos>,
+    /// It looks at no enemy on the way to the first one.
+    pub blind: bool,
+    /// It goes back and forth between two places, which are then the only ones.
+    pub patrols: bool,
+}
+
+/// Nothing: it has no such order.
+pub(super) fn way(m: &Movable) -> Option<Way> {
+    let Job::Unit(u) = &m.job else { return None };
+    let new = |mode| u.order.is_some() && u.mode == mode;
+    if u.order.is_none() && let Some((a, b)) = u.soldier.rounds() {
+        return Some(Way { places: vec![a, b], blind: false, patrols: true });
+    }
+    if new(Mode::Patrol) && m.kind.is_soldier() {
+        return u.order.map(|to| Way { places: vec![m.pos, to], blind: false, patrols: true });
+    }
+    let blind = new(Mode::Walk) || new(Mode::Stand) || u.order.is_none() && u.soldier.forced.is_some();
+    let first = u.order.or(u.soldier.forced).or(u.goes_to)?;
+    let places = std::iter::once(first).chain(u.waypoints.iter().copied().flatten()).collect();
+    Some(Way { places, blind: blind && m.kind.is_soldier(), patrols: false })
+}
+
 /// Whether a unit still has something to do that the player ordered.
 pub(crate) fn has_order(m: &Movable) -> bool {
     let Job::Unit(u) = &m.job else { return false };

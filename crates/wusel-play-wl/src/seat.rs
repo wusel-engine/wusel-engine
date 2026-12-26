@@ -654,6 +654,7 @@ impl Place {
             Act::Saves { load } => self.out.push(Out::Saves { load }),
             Act::AskToLeave => self.out.push(Out::AskToLeave),
             Act::Settings => self.out.push(Out::Settings),
+            Act::Standing => self.out.push(Out::Standing),
             Act::TryThings => self.out.push(Out::TryThings),
             Act::Chains(house) => {
                 let player = self.seat.player.unwrap_or(0);
@@ -1434,6 +1435,7 @@ impl Place {
                 let open = self.alike(a.state).and_then(|(id, _)| a.state.as_building(id));
                 return self.act(a, None, Act::Chains(open.map(|b| b.meant())));
             }
+            Do::Standing if a.options.standing.is_some() => return self.out.push(Out::Standing),
             Do::QuickLoad if !a.mode.network => return self.out.push(Out::Load),
             other => match a.keys.own(other) {
                 Some(Own::LastPlace) => return self.eye.back(),

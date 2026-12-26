@@ -42,6 +42,11 @@ pub fn stone_size(obj: u16) -> Option<u8> {
     known(obj).1
 }
 
+/// Is this resource byte something in the rock (coal, iron, gold, sulfur, stone), even if used up?
+fn is_ore(r: u8) -> bool {
+    (1..=5).contains(&(r >> 4))
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Search {
     Tree,
@@ -109,7 +114,8 @@ impl Search {
 }
 
 impl Game {
-    /// Map load: grown trees and stone heaps become resources.
+    /// Map load: grown trees and stone heaps become resources. What the map has in the ground
+    /// there stays, as in the original.
     pub fn init_nature(&mut self) {
         for i in 0..self.world.cells() {
             let o = self.world.deco[i];
@@ -117,11 +123,44 @@ impl Game {
                 continue;
             }
             if is_tree(o) {
-                self.world.resource[i] = RES_WOOD | 1;
                 self.world.deco_stage[i] = 3;
+            }
+            if is_ore(self.world.resource[i]) {
+                continue;
+            }
+            if is_tree(o) {
+                self.world.resource[i] = RES_WOOD | 1;
             } else if let Some(n) = stone_size(o) {
                 self.world.resource[i] = RES_STONE | (n + 1).min(15);
             }
+        }
+    }
+
+    /// What stands at cell `i` to be felled or broken, as a resource byte: [`RES_WOOD`],
+    /// [`RES_STONE`] or 0. In the original a tree or a heap of stones above ore is worth nothing
+    /// to anybody; with `Tweaks::small_repairs` it is like any other, and the ore stays.
+    pub fn stands_at(&self, i: usize) -> u8 {
+        let r = self.world.resource[i];
+        let o = self.world.deco[i];
+        match r & 0xF0 {
+            RES_WOOD | RES_STONE => r,
+            _ if o == 0 || !self.tweaks.small_repairs || !is_ore(r) => 0,
+            _ if is_tree(o) => if self.world.deco_stage[i] == 3 { RES_WOOD | 1 } else { 0 },
+            _ => stone_size(o).map_or(0, |n| RES_STONE | (n + 1).min(15)),
+        }
+    }
+
+    /// A grown tree at cell `i` has wood. (The original forgets the ore below it.)
+    fn has_wood(&mut self, i: usize) {
+        if !(self.tweaks.small_repairs && is_ore(self.world.resource[i])) {
+            self.world.resource[i] = RES_WOOD | 1;
+        }
+    }
+
+    /// The tree or the stones at cell `i` are used up; ore below them stays.
+    pub(crate) fn used_up(&mut self, i: usize) {
+        if !is_ore(self.world.resource[i]) {
+            self.world.resource[i] = 0;
         }
     }
 
@@ -177,7 +216,7 @@ impl Game {
         self.world.deco[i] = obj;
         self.world.deco_stage[i] = 3;
         if is_tree(obj) {
-            self.world.resource[i] = RES_WOOD | 1;
+            self.has_wood(i);
         }
         self.world.deco_version += 1;
         self.mark_object(p, obj);
@@ -317,10 +356,10 @@ impl Game {
         }
         match s {
             Search::Tree => {
-                w.resource[i] >> 4 == RES_WOOD >> 4 && w.flags[i] & (flag::WORK | flag::DARK) == 0
+                self.stands_at(i) & 0xF0 == RES_WOOD && w.flags[i] & (flag::WORK | flag::DARK) == 0
             }
             Search::Stone => {
-                w.resource[i] >> 4 == RES_STONE >> 4 && w.flags[i] & (flag::WORK | flag::DARK) == 0
+                self.stands_at(i) & 0xF0 == RES_STONE && w.flags[i] & (flag::WORK | flag::DARK) == 0
             }
             Search::Water => w.ground[i] >> 4 == 6,
             Search::TreeSeedPos | Search::TreeSeedPosDesert => {
@@ -550,7 +589,7 @@ impl Game {
         }
         let st = self.world.deco_stage[i];
         if st == 3 {
-            self.world.resource[i] = 0;
+            self.used_up(i);
         }
         if (3..8).contains(&st) {
             self.world.deco_stage[i] = st + 1;
@@ -566,7 +605,7 @@ impl Game {
         let i = self.world.idx(p);
         if self.tweaks.small_repairs && is_tree(self.world.deco[i]) && (4..9).contains(&self.world.deco_stage[i]) {
             self.world.deco_stage[i] = 3;
-            self.world.resource[i] = RES_WOOD | 1;
+            self.has_wood(i);
             self.world.deco_version += 1;
         }
     }
@@ -598,17 +637,19 @@ impl Game {
             return false;
         }
         if let Some(n) = stone_size(obj) {
-            let r = self.world.resource[i];
-            if r >> 4 != RES_STONE >> 4 || r & 15 == 0 {
+            let r = self.stands_at(i);
+            if r & 0xF0 != RES_STONE || r & 15 == 0 {
                 return false;
             }
             let left = (r & 15) - 1;
             if left == 0 || n == 0 {
                 self.world.deco[i] = 0;
-                self.world.resource[i] = 0;
+                self.used_up(i);
                 self.unmark_object(p, obj);
             } else {
-                self.world.resource[i] = RES_STONE | left;
+                if !is_ore(self.world.resource[i]) {
+                    self.world.resource[i] = RES_STONE | left;
+                }
                 let name = format!("OBJECT_STONEMINE1_{:02}", n - 1);
                 let v = self.rules().names().g(&name);
                 if v > 0 {
@@ -701,7 +742,7 @@ impl Game {
                     d.stage += 1;
                     d.timer = 0;
                     if d.stage == 3 {
-                        self.world.resource[i] = RES_WOOD | 1;
+                        self.has_wood(i);
                         remove = true; // grown: becomes a static object
                     }
                 }

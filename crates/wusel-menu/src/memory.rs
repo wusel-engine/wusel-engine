@@ -10,7 +10,7 @@
 use crate::{
     menu::Menu,
     out::Out,
-    pages::{report::Along, shelf::Which},
+    pages::{numbers, report::Along, shelf::Which},
     shared,
     world::*,
 };
@@ -315,7 +315,7 @@ impl Menu {
             m.new_map = Some(self.new_map_now());
         }
         m.computer.clone_from(&at.free.all);
-        (m.table, m.quiet, m.all_rules) = (at.table, at.quiet, at.free.all_rules);
+        (m.table, m.quiet, m.all_rules) = (at.statistics.subject, at.quiet, at.free.all_rules);
         m.report.clone_from(&at.report.along);
         for kind in LISTS {
             self.keep_list(&mut m, kind, self.list_left(kind));
@@ -352,7 +352,7 @@ impl Menu {
             "library" => (&at.library.list.game, chosen(&library::FILTERS, &at.library.filter)),
             "saves" => (&at.saves.game, BTreeMap::new()),
             "replays" => (&at.replays.game, BTreeMap::new()),
-            "numbers" => (&at.numbers.list.game, chosen(&[("changed", 2)], &[at.numbers.only_changed.into()])),
+            "numbers" => (&at.numbers.list.game, chosen(&[("show", 0)], &[at.numbers.show])),
             "chains" => (&at.chains.list.game, BTreeMap::new()),
             "book" => (&at.book.list.game, BTreeMap::new()),
             _ => (&at.online.rooms.game, chosen(&[("tab", 2)], &[at.online.tab])),
@@ -394,7 +394,7 @@ impl Menu {
     /// Before anybody has touched anything.
     pub(crate) fn recall_pages(&mut self) {
         let m = self.world.memory.clone();
-        (self.at.free.all, self.at.table, self.at.quiet, self.at.free.all_rules) = (m.computer, m.table, m.quiet, m.all_rules);
+        (self.at.free.all, self.at.statistics.subject, self.at.quiet, self.at.free.all_rules) = (m.computer, m.table, m.quiet, m.all_rules);
         self.at.report.along = m.report;
         self.at.generator.group = m.random.group;
         self.at.generator.locks = m.random.locks;
@@ -418,7 +418,8 @@ impl Menu {
                     self.at.online.rooms.game.clone_from(&left.game);
                 }
                 "numbers" => {
-                    self.at.numbers.only_changed = filter("changed") > 0;
+                    // (at first there was only one thing to choose, with a name of its own)
+                    self.at.numbers.show = filter("show").max(filter("changed").min(1)).min(numbers::SHOWN - 1);
                     self.at.numbers.list.game.clone_from(&left.game);
                 }
                 kind if LISTS.contains(&kind) => {

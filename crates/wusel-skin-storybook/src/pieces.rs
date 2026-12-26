@@ -420,6 +420,11 @@ fn alone_h(e: &Entry, w: f32, room: &Room) -> f32 {
             Value::Text { .. } => 440.0,
             _ => control,
         };
+        // (a name of one word has no second line)
+        let least = (word(&e.name, 28.0) - 0.4 * 28.0) * 1.03 + 20.0 + star;
+        if matches!(e.value, Value::Choice { .. }) && least + all > (w - 36.0) * SURE {
+            return t + 58.0 + if e.changed { 46.0 } else { 0.0 };
+        }
         return if need + all <= (w - 36.0) * SURE { t } else { t.max(84.0) };
     }
     // (a long name takes two lines there, too)
@@ -523,14 +528,15 @@ pub fn people(p: &People, w: f32) -> Node {
     // a very long name must not push the other columns out
     let rows = p.rows.iter().map(|r| {
         let mut r = r.clone();
+        let lines = if r.who == Who::Nobody { 2 } else { 1 };
         for c in &mut r.cells {
             match c {
-                Cell::Name(s) => *s = short(s, 28.0, most, 1).into(),
+                Cell::Name(s) => *s = short(s, 28.0, most, lines).into(),
                 Cell::Press { name, help, .. } if wide(name, 28.0) > most => {
                     if help.is_empty() {
                         *help = name.clone();
                     }
-                    *name = short(name, 28.0, most, 1).into();
+                    *name = short(name, 28.0, most, lines).into();
                 }
                 _ => {}
             }

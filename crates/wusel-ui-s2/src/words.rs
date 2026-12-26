@@ -80,6 +80,7 @@ pub enum Word {
     Chains,
     /// The same in at most eleven letters: the first game's are wide.
     ChainsShort,
+    Standing,
     /// The panel for trying things in a match.
     Simulation,
     Help,
@@ -170,6 +171,7 @@ impl Word {
             Settings => ["Settings", "Einstellungen", "Paramètres"],
             Chains => ["Production chains", "Warenketten", "Chaînes de production"],
             ChainsShort => ["Production", "Warenketten", "Production"],
+            Standing => ["Statistics of the match", "Statistik der Partie", "Statistiques de la partie"],
             Simulation => ["Go on as a simulation", "Als Simulation weiter", "Continuer en simulation"],
             Help => ["Help", "Hilfe", "Aide"],
             PlaceButton => ["Build", "Bauen", "Bâtir"],

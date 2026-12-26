@@ -84,6 +84,32 @@ fn soldiers_and_enemies_are_found() {
     assert_eq!(look(&s, |r| (r.enemy_soldiers(1).count(), r.enemy_towers(0, start).len())), (0, 0));
 }
 
+/// For whoever draws the ways of the units that are selected.
+#[test]
+fn units_say_where_they_go() {
+    let mut s = village();
+    let start = at(50, 50);
+    let ids = s.with(|w| people(w, 0, MovableKind::soldier(Arm::Swordsman, 0), 3, start.plus((0, 9)))).unwrap();
+    run(&mut s, 5);
+    let (far, near) = (start.plus((0, 25)), start.plus((6, 14)));
+    assert!(ids.iter().all(|&id| s.movables.get(id).unwrap().way().is_none()));
+    s.apply(0, &Command::MoveAs { movables: vec![ids[1]], to: far, mode: Mode::Walk }).unwrap();
+    s.apply(0, &Command::MoveAs { movables: vec![ids[0]], to: far, mode: Mode::Patrol }).unwrap();
+    s.apply(0, &Command::Move { movables: vec![ids[2]], to: far }).unwrap();
+    s.apply(0, &Command::MoveFurther { movables: vec![ids[2]], to: near }).unwrap();
+    for _ in 0..2 {
+        let way = |id| s.movables.get(id).unwrap().way().expect("it goes somewhere");
+        assert!(way(ids[1]).blind && !way(ids[1]).patrols && way(ids[1]).places == [far]);
+        assert!(way(ids[0]).patrols && way(ids[0]).places[1].distance(far) <= 2);
+        let places = way(ids[2]).places;
+        assert!(places.len() == 2 && places[0].distance(far) <= 2 && places[1].distance(near) <= 2, "{places:?}");
+        run(&mut s, 2);
+    }
+    s.apply(0, &Command::Halt { movables: ids.clone() }).unwrap();
+    run(&mut s, 5);
+    assert!(ids.iter().all(|&id| s.movables.get(id).unwrap().way().is_none()));
+}
+
 #[test]
 fn an_empty_mine_says_so_once() {
     let mut s = meadow(|_| Tile { landscape: Landscape::Mountain, resource: Resource::Coal, amount: 1, height: 0 });

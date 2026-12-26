@@ -149,7 +149,7 @@ fn radius(s: &Scene, kind: BuildingKind) -> i32 {
 
 /// Settlers who come out of a house.
 fn room(s: &Scene, b: &Building) -> u8 {
-    s.v.numbers().house_of(b.people, b.kind).residents
+    s.v.state().residents(b.player, b.people, b.kind)
 }
 
 fn waits_for_worker(b: &Building) -> bool {

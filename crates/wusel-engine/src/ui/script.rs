@@ -81,7 +81,7 @@ pub struct ScriptUi {
     pub marker: Option<[i32; 2]>,
     /// The cell a lesson speaks of.
     pub world_cursor: Option<Pos>,
-    /// How wide a finger is on this screen, in pixels of the interface.
+    /// How wide a finger is on this screen, in pixels of the interface; 0 for a mouse.
     pub finger: f32,
     /// What was opened and pressed, for the lessons (`lesson.rs`).
     pub news: Vec<News>,
@@ -265,6 +265,15 @@ impl Ui {
     /// A permanent message (script texts, chat): never expires.
     pub fn push_permanent(&mut self, text: String, pos: Option<Pos>) {
         self.push_msg(text, pos, 165, true, false);
+    }
+
+    /// A script's own words that go again after so many seconds (0 and less: never).
+    pub fn push_told(&mut self, text: String, pos: Option<Pos>, seconds: i32) {
+        self.push_msg(text.clone(), pos, 165, seconds <= 0, false);
+        if let Some(m) = self.script.messages.last_mut().filter(|m| seconds > 0 && m.text == text) {
+            // (one step every 20 frames)
+            m.ttl = seconds.saturating_mul(3).min(u16::MAX.into());
+        }
     }
 
     /// A script's own words (`dbg.stm`): permanent, with the player's colour
@@ -579,8 +588,8 @@ impl Ui {
     }
 
     /// So many times as large as in the original the letters of a lesson are.
-    fn lesson_letters(&self) -> f32 {
-        if self.touch { letters_for(self.script.finger, self.screen.0) } else { 1.0 }
+    pub(crate) fn lesson_letters(&self) -> f32 {
+        letters_for(self.script.finger, self.screen.0)
     }
 
     /// As much of the land as one sees during a lesson, beside `p`: without its text, and without

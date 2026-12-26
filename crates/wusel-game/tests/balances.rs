@@ -138,13 +138,13 @@ fn ubo_has_its_own_rules() {
     let Some(rules) = rules() else { return };
     let (n, old) = (&with(&rules, ubo()).numbers, &rules.numbers);
     let of = |n: &wusel_game::numbers::Numbers| {
-        [n.sites_attacked, n.machines_all, n.shooters_machines, n.thief_drops, n.alarm_all, n.spells_allies, n.spells_priests, n.gifts_rock, n.land_cleared, n.convert_normal, n.ore_empty]
+        [n.sites_attacked, n.machines_all, n.shooters_machines, n.thief_drops, n.alarm_all, n.spells_allies, n.spells_priests, n.gifts_rock, n.land_cleared, n.convert_normal, n.ore_empty, n.trade_outside, n.work_anywhere]
     };
-    assert_eq!(of(n), [1; 11]);
-    assert_eq!(of(old), [0; 11]);
+    assert_eq!(of(n), [1; 13]);
+    assert_eq!(of(old), [0; 13]);
     assert_eq!((n.temple_loss, n.saboteur_reach, n.alarm_radius, n.young_donkeys), (50, 1, 45, 2));
     // what only the test version has is not in it
-    assert_eq!((n.armor_share, n.lightning_soldiers, n.butterflies_special, n.peace_weapons, n.invisible_first), (0, 0, 0, 0, 0));
+    assert_eq!((n.armor_share, n.lightning_soldiers, n.butterflies_special, n.peace_weapons, n.invisible_first, n.ferry_allies), (0, 0, 0, 0, 0, 0));
     assert_eq!((n.medics_strength, n.machines_strength), (1, 1));
     // the Romans' ore comes back wherever it can
     let most = |r: &Rules| match r.config.get("MAGIC", "SpellLimitsMaxRoman") {
@@ -476,4 +476,22 @@ fn the_land_spell_clears_the_land() {
     let (_, grass, tree, sign, _, flowers) = cast(1, 1, 0x90);
     assert_eq!((grass, tree, sign), (Spiral::get().up_to(6).len(), 0, SIGN));
     assert!(flowers > 0);
+}
+
+/// A working area far away or on foreign land.
+#[test]
+fn working_areas_may_lie_anywhere() {
+    let Some(rules) = rules() else { return };
+    let set = |anywhere: i32| {
+        let mut g = island(changed(&rules, &[("work.anywhere", anywhere)]), &[0, 0], 7);
+        let id = house(&mut g, 1, 1).expect("a hut");
+        let (at, far) = (g.entities.get(id).unwrap().pos, g.players[1].start);
+        assert!(at.dist(far) >= 60, "{} away", at.dist(far));
+        let before = g.entities.building(id).unwrap().work_center;
+        let asked = g.work_center(id, far);
+        g.step(&[(1, Command::SetWorkArea { id, at: far })]);
+        let now = g.entities.building(id).unwrap().work_center;
+        (asked == Some(far), now != before && now == (far.x - at.x, far.y - at.y))
+    };
+    assert_eq!((set(0), set(1)), ((false, false), (true, true)));
 }

@@ -970,6 +970,8 @@ pub enum Action {
     TryThings,
     /// Write to its makers.
     Report,
+    /// Everybody in the match compared, on a page over it.
+    Standing,
     /// What is made of what, from this kind of building.
     Chains(Option<Building>),
     /// Everything one can look up.

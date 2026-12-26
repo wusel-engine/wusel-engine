@@ -857,6 +857,24 @@ impl Ui {
         Some((area, all.into_iter().zip(groups.iter().map(|b| b.n)).collect()))
     }
 
+    /// The option `side_block` puts something below the panel, but the window ends before it.
+    pub(super) fn no_room_below(&self) -> bool {
+        // (with fewer pages every box says so itself)
+        if self.is_modern() {
+            return false;
+        }
+        // (the original's overview begins where the panel ends)
+        let Some(k) = self.container(tables::OVERVIEW) else { return false };
+        let left = self.screen.1 as i32 - i32::from(k.y);
+        if glance::block() {
+            // (one number is the least)
+            let inner = [0, 0, super::edges::WIDTH as i32 - FRAME - RIGHT, left - 2 * FRAME];
+            block(inner, [1, 0, 0], 0, 0).is_none()
+        } else {
+            glance::overview() && left < i32::from(k.height)
+        }
+    }
+
     /// The lower part of the panel: the numbers, and below them the groups there are. False: there is
     /// no room for it.
     fn draw_block(&mut self, gpu: (&wgpu::Device, &wgpu::Queue), cache: &mut SpriteCache, sets: &mut Sets, batch: &mut Batch, white: &SpriteRef) -> bool {

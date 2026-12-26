@@ -4867,6 +4867,7 @@ version = "0.5.0"
 dependencies = [
  "anyhow",
  "bincode",
+ "libm",
  "log",
  "serde",
  "serde-reflection",
@@ -5410,6 +5411,7 @@ dependencies = [
  "wusel-input",
  "wusel-match",
  "wusel-menu",
+ "wusel-skin-village",
  "wusel-ui",
  "zune-jpeg",
 ]

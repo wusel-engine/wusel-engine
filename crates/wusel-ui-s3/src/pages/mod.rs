@@ -7,6 +7,7 @@ pub mod end;
 mod goods;
 mod house;
 mod people;
+pub mod standing;
 pub(crate) mod system;
 mod units;
 
@@ -52,6 +53,8 @@ pub enum Page {
     Letters,
     /// The small map, in small views.
     Map,
+    /// How the match stands.
+    Standing,
     /// The table after the match.
     End,
 }
@@ -113,6 +116,8 @@ pub struct State {
     pub to: Hearers,
     pub mode: Option<Mode>,
     pub pending: Vec<Pending>,
+    /// The second of the match that the player points at in the curves.
+    pub moment: Option<u32>,
     /// New order of the goods, until this time.
     pub order: Option<(Vec<Good>, u64)>,
 }
@@ -295,7 +300,8 @@ impl Ctx<'_> {
     }
 }
 
-pub fn sheet(cx: &Ctx, page: Page) -> Sheet {
+/// `view`: size of the whole view.
+pub fn sheet(cx: &Ctx, page: Page, view: (i32, i32)) -> Sheet {
     let mut s = match page {
         Page::Build(tab) => build(cx, tab),
         Page::Stock => goods::stock(cx),
@@ -317,6 +323,7 @@ pub fn sheet(cx: &Ctx, page: Page) -> Sheet {
         Page::Settings => system::settings(cx),
         Page::Letters => system::letters(cx),
         Page::Map => system::map(cx),
+        Page::Standing => standing::sheet(cx, view, cx.size),
         Page::End => end::sheet(cx),
     };
     if cx.small {

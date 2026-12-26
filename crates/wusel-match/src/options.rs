@@ -380,6 +380,9 @@ pub fn s4(values: &[(String, i32)]) -> Tweaks {
         big_selection: v("big_selection") != 0,
         make_way: v("make_way") != 0,
         sturdy_computers: v("sturdy_computers") != 0,
+        keeps_towers: v("computer_towers") == 0,
+        no_pioneers: v("computer_pioneers") == 0,
+        never_provoked: v("computer_provoked") == 0,
         archers_retreat: v("archers_retreat") != 0,
         signs_stay: v("signs_stay") != 0,
         stock_targets: v("stock_targets") != 0,
@@ -402,6 +405,7 @@ pub fn s4(values: &[(String, i32)]) -> Tweaks {
         beaten_command: false,
         // (a script's `match.usual_end`)
         script_decides: false,
+        united_scripts: v("united_scripts") != 0,
         agreed: Agreed {
             peace: peace_of(values),
             axis: v("peace_axis") != 0,
@@ -444,6 +448,9 @@ pub fn of_s4(t: &Tweaks) -> Values {
         ("big_selection", t.big_selection.into()),
         ("make_way", t.make_way.into()),
         ("sturdy_computers", t.sturdy_computers.into()),
+        ("computer_towers", (!t.keeps_towers).into()),
+        ("computer_pioneers", (!t.no_pioneers).into()),
+        ("computer_provoked", (!t.never_provoked).into()),
         ("archers_retreat", t.archers_retreat.into()),
         ("signs_stay", t.signs_stay.into()),
         ("stock_targets", t.stock_targets.into()),
@@ -460,6 +467,7 @@ pub fn of_s4(t: &Tweaks) -> Values {
         ("pioneers_allies", t.pioneers_allies.into()),
         ("priests_place", t.priests_place.into()),
         ("houses_heal", t.houses_heal.into()),
+        ("united_scripts", t.united_scripts.into()),
         ("peaceful", (t.agreed.peace == u16::MAX).into()),
         ("peace_time", choice_of(&PEACE, t.agreed.peace)),
         ("peace_axis", t.agreed.axis.into()),
@@ -500,7 +508,7 @@ mod tests {
     #[test]
     fn there_and_back() {
         // of the lobby or the client, not of the rules
-        let elsewhere = ["shared_tribes", "match_speed", "coop_campaign", "debug_build_key", "more_tribes", "dark_tribe", "repeat_map", "same_tribes", "goal", "goal_time", "cheats"];
+        let elsewhere = ["shared_tribes", "match_speed", "coop_campaign", "debug_build_key", "more_tribes", "dark_tribe", "repeat_map", "same_tribes", "goal", "goal_time", "cheats", "handicap"];
         let elsewhere = |key: &str| elsewhere.contains(&key) || key.starts_with("start_");
         // (the first game has the rules of the second one, and a few options for itself)
         let own = |key: &str| ["first_pace", "settler_limit"].contains(&key);
@@ -596,7 +604,8 @@ mod tests {
         let vanilla = Preset::builtin(0).rules(&Game::ALL);
         assert_eq!(s2(&vanilla), S2Settings { locked_teams: true, ..Default::default() });
         assert_eq!(s3(&vanilla), Default::default());
-        assert_eq!(s4(&vanilla), Tweaks::default());
+        // (what those who play better than the original's may do: there are none)
+        assert_eq!(s4(&vanilla), Tweaks { keeps_towers: true, no_pioneers: true, never_provoked: true, ..Default::default() });
         let recommended = s2(&Preset::builtin(2).rules(&[Game::S2])).options;
         assert!(recommended.idle_metalworks && recommended.tool_ordering && recommended.sign_durability == 3);
     }

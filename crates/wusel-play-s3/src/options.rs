@@ -93,6 +93,11 @@ pub struct Options {
     pub rumble: bool,
     /// How a controller works.
     pub pad: PadStyle,
+    /// A held finger, or a held button of a controller, opens a ring with the other orders for
+    /// the selected units ([`wusel_input::ring`]).
+    pub order_ring: bool,
+    /// Where the selected units go, drawn on the ground.
+    pub order_routes: bool,
     /// Which keys everybody begins with.
     pub keys: Layout,
     /// The whole view for the map and pages in a large window, for people far
@@ -129,6 +134,8 @@ impl Options {
             explain_refusals: false,
             rumble: false,
             pad: PadStyle::Mouse,
+            order_ring: false,
+            order_routes: false,
             keys: Layout::default(),
             couch: None,
         }
@@ -148,6 +155,7 @@ impl Options {
             attack_marks: true,
             rumble: true,
             pad: PadStyle::Strategy,
+            order_ring: true,
             keys: Layout { same: true, wasd: false },
             ..Self::vanilla()
         }

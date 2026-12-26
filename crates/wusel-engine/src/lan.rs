@@ -20,6 +20,8 @@ use wusel_net::udp::{Advert, ConnectError, DEFAULT_PORT, UdpGuest, UdpHost, UdpT
 
 /// How long joining waits for the host's answer.
 const CONNECT: Duration = Duration::from_secs(10);
+/// … and then for the match, from when the host has it itself.
+const STATE: Duration = Duration::from_secs(60);
 
 pub struct Lan;
 
@@ -143,10 +145,13 @@ impl Online for Lan {
         let t = connect(&Target::Code(code.to_string()))?;
         let host = t.host_peer().context("not connected")?;
         let mut g = GuestSession::new(Box::new(t) as DynLink, host, VERSION, book);
-        let deadline = Instant::now() + Duration::from_secs(60);
+        let mut deadline = Instant::now() + STATE;
         while g.game.is_none() {
             anyhow::ensure!(Instant::now() < deadline, "timed out waiting for the game state");
             g.poll();
+            if g.host_loads() {
+                deadline = Instant::now() + STATE;
+            }
             online::fit_rules(&mut g);
             if let Some(other) = &g.other {
                 return Err(anyhow::Error::new(other.clone()));

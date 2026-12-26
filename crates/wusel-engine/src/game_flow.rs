@@ -27,6 +27,8 @@ pub struct End {
     pub won: bool,
     /// The script's win/lose text name.
     pub message: Option<String>,
+    /// Seconds of the match until then.
+    pub second: u32,
 }
 
 #[derive(Default)]
@@ -160,6 +162,9 @@ impl Scene {
             self.script_output(out);
         }
         self.answer_script();
+        for text in self.net.absent.news(&self.session) {
+            self.ui.push_message(text, None, false);
+        }
         self.check_end();
         self.follow_cheats();
         if self.counts() && !self.hold && !self.frozen {
@@ -228,6 +233,11 @@ impl Scene {
         self.camera.center = to;
     }
 
+    /// Whether somebody at this view is one of these players (nobody named: everybody).
+    fn is_meant(&self, to: &[u8]) -> bool {
+        to.is_empty() || self.viewer().is_none_or(|p| to.contains(&p))
+    }
+
     fn script_output(&mut self, out: ScriptOutput) {
         match out {
             ScriptOutput::Text { name, x, y } => {
@@ -239,6 +249,16 @@ impl Scene {
             ScriptOutput::Literal(t) => {
                 self.ui.push_literal(t);
             }
+            ScriptOutput::Message(told) if self.is_meant(&told.to) => {
+                let place = told.place.and_then(|(x, y)| self.cell_pos(x, y));
+                self.ui.push_told(told.text, place, told.seconds);
+            }
+            ScriptOutput::Point { x, y, seconds, to } if self.is_meant(&to) => {
+                if let Some(at) = self.cell_pos(x, y) {
+                    self.point_out(at, seconds.clamp(1, 600) as f32);
+                }
+            }
+            ScriptOutput::Message(_) | ScriptOutput::Point { .. } => {}
             ScriptOutput::TutorialText { name, line } => {
                 // each line stays until the next ShowText for it; opening
                 // the window sends the script a "reset"
@@ -388,10 +408,8 @@ impl Scene {
             let new = crate::platform::get().won(&win);
             self.net.toasts.extend(new.into_iter().map(|n| (n, Instant::now())));
         }
-        self.flow.ended = Some(End {
-            won,
-            message,
-        });
+        let second = self.session.running().seconds() as u32;
+        self.flow.ended = Some(End { won, message, second });
     }
 
     /// Show the end banner (offscreen tests).
@@ -448,6 +466,7 @@ impl Scene {
             tutorial: self.flow.info.tutorial.is_some(),
             title,
             message,
+            decided: self.flow.ended.as_ref().map(|e| e.second),
         }
     }
 

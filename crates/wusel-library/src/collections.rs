@@ -3,11 +3,15 @@
 //! Collections of maps that others keep, with an index of their own: a file
 //! with name, place and SHA-256 of every map. It is read from where they keep
 //! it, when the player opens the page, so that one can look for a map and see
-//! which are here already. The maps themselves the player gets on their pages:
-//! nobody has said that a program may load them, so an entry has no address of
-//! a file and no picture made by others. Nothing of it comes with the game.
+//! which are here already. Nothing of it comes with the game.
+//!
+//! The maps themselves the player gets on their pages, unless whoever published
+//! them on their authors' behalf said that a program may load them ([`Files`]).
+//! Then those that were checked are loaded from the collection itself, from the
+//! very state that was checked. A map that has come since, or has changed, has
+//! no address before somebody checked it: `library/collection.py`.
 
-use crate::entry::{Entry, Kind, Permission, Source, Words};
+use crate::entry::{Allowed, Entry, Get, Kind, Permission, Source, Words};
 use crate::error::{Error, Result};
 use crate::facts::hex;
 use crate::http::{Client, Request};
@@ -19,7 +23,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 /// One of them: its index is one list with an object for every map.
 #[derive(Debug, Clone, PartialEq)]
@@ -32,7 +36,39 @@ pub struct Collection {
     pub source: Source,
     /// Address of the index.
     pub index: String,
+    pub files: Option<Files>,
 }
+
+/// The maps of a collection that may be loaded.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Files {
+    /// The folder of the state that was checked; ends with `/`.
+    pub at: String,
+    pub allowed: Allowed,
+    /// [`Files::key`] of each, and its size.
+    pub checked: Arc<HashMap<String, u64>>,
+}
+
+impl Files {
+    /// Of the file with this hash at this place (as in an address).
+    pub fn key(path: &str, sha256: &str) -> String {
+        hex(&Sha256::digest(format!("{path} {}", sha256.to_ascii_lowercase())))
+    }
+
+    /// Lines with key and size.
+    fn list(text: &str) -> HashMap<String, u64> {
+        let of = |l: &str| l.split_once(' ').and_then(|(key, bytes)| Some((key.to_string(), bytes.parse().ok()?)));
+        text.lines().filter(|l| !l.starts_with('#')).filter_map(of).collect()
+    }
+
+    fn get(&self, path: &str, sha256: &str) -> Option<Get> {
+        let bytes = *self.checked.get(&Self::key(path, sha256))?;
+        Some(Get { url: format!("{}{path}", self.at), bytes, sha256: sha256.to_ascii_lowercase(), ..Get::default() })
+    }
+}
+
+/// What was checked, by the id of its source.
+const CHECKED: [(&str, &str); 1] = [("su-s4", include_str!("../library/su-s4.txt"))];
 
 /// The index alone, unpacked.
 const MAX_INDEX: u64 = 16 << 20;
@@ -47,7 +83,12 @@ pub fn known() -> Vec<Collection> {
         let index = k.index.clone()?;
         let host = index.strip_prefix("https://")?.split('/').next()?.to_string();
         let source = Source { name: k.name.clone(), page: k.page.clone(), hosts: vec![host], ..Source::default() };
-        Some(Collection { key: k.id.clone(), game: k.games.first()?.clone(), source, index })
+        let files = k.files.as_ref().and_then(|f| {
+            let list = CHECKED.iter().find(|c| c.0 == k.id)?.1;
+            let allowed = Allowed { by: f.allowed_by.clone(), on: f.allowed_on.clone() };
+            Some(Files { at: f.at.clone(), allowed, checked: Arc::new(Files::list(list)) })
+        });
+        Some(Collection { key: k.id.clone(), game: k.games.first()?.clone(), source, index, files })
     };
     known::all().iter().filter_map(of).collect()
 }
@@ -67,7 +108,7 @@ struct Line {
     created: String,
     map_size: u32,
     max_players: u32,
-    /// Only for the way to its page.
+    /// For the way to its page, and its place in the collection.
     #[serde(rename = "map_url")]
     map: String,
     #[serde(rename = "map_sha256")]
@@ -109,6 +150,8 @@ fn entry(c: &Collection, l: &Line) -> std::result::Result<Entry, String> {
     let upper = l.group.to_uppercase();
     let has = |word: &str| upper.contains(word);
     let random = has("RANDOM") && has("MIRRORED");
+    let place = place_of(&c.source.page, &escaped(&l.map));
+    let get = c.files.as_ref().zip(place.as_ref()).and_then(|(f, p)| f.get(&p.path, &l.sha256));
     Ok(Entry {
         id: format!("{}/{}/{name}", c.game, c.key),
         game: c.game.clone(),
@@ -119,7 +162,8 @@ fn entry(c: &Collection, l: &Line) -> std::result::Result<Entry, String> {
         collected_by: by,
         group,
         licence: "not-stated".into(),
-        permission: Permission::Open,
+        permission: if get.is_some() { Permission::Yes } else { Permission::Open },
+        allowed_by: c.files.as_ref().filter(|_| get.is_some()).map(|f| f.allowed.clone()),
         players: l.max_players.min(255) as u8,
         single_player: l.folder.eq_ignore_ascii_case("singleplayer"),
         width: l.map_size,
@@ -128,7 +172,8 @@ fn entry(c: &Collection, l: &Line) -> std::result::Result<Entry, String> {
         scripted: has("SCRIPTED"),
         tags: random.then(|| RANDOM.to_string()).into_iter().collect(),
         source: c.key.clone(),
-        page: page_of(&c.source.page, &escaped(&l.map)).unwrap_or_else(|| c.source.page.clone()),
+        page: place.and_then(|p| p.page()).unwrap_or_else(|| c.source.page.clone()),
+        get,
         known: vec![l.sha256.to_ascii_lowercase()],
         ..Entry::default()
     })
@@ -161,16 +206,30 @@ fn escaped(url: &str) -> String {
     out
 }
 
-/// Where a person sees the map: its page in the collection's own project on
-/// GitHub. `None`: it is somewhere else.
-fn page_of(project: &str, url: &str) -> Option<String> {
+/// A file in the collection's own project on GitHub.
+struct Its {
+    /// `https://github.com/<who>/<what>`
+    project: String,
+    branch: String,
+    path: String,
+}
+
+impl Its {
+    /// Where a person sees the map.
+    fn page(&self) -> Option<String> {
+        Some(format!("{}/blob/{}/{}", self.project, self.branch, self.path)).filter(|p| address::is_page(p))
+    }
+}
+
+/// `None`: it is somewhere else.
+fn place_of(project: &str, url: &str) -> Option<Its> {
     let of = |text: &str, before: &str| text.strip_prefix(before).and_then(|t| t.split_once('/')).map(|(a, b)| (a.to_string(), b.to_string()));
     let (who, what) = of(project, "https://github.com/")?;
     let (from, rest) = of(url, "https://raw.githubusercontent.com/")?;
     let (from_what, rest) = of(&rest, "")?;
     let (branch, path) = of(&rest, "")?;
     let same = who.eq_ignore_ascii_case(&from) && what.trim_end_matches('/').eq_ignore_ascii_case(&from_what);
-    Some(format!("https://github.com/{from}/{from_what}/blob/{branch}/{path}")).filter(|p| same && address::is_page(p))
+    same.then(|| Its { project: format!("https://github.com/{from}/{from_what}"), branch, path })
 }
 
 /// `NAME OF THE GROUP (Scripted) (by somebody)`: the name, and who put it together.
@@ -304,7 +363,7 @@ mod tests {
     fn collection() -> Collection {
         let hosts = vec!["raw.githubusercontent.com".to_string()];
         let source = Source { name: "maps".into(), page: "https://github.com/somebody/maps".into(), hosts, ..Source::default() };
-        Collection { key: "test".into(), game: "s4".into(), source, index: format!("{HOST}/index.json") }
+        Collection { key: "test".into(), game: "s4".into(), source, index: format!("{HOST}/index.json"), files: None }
     }
 
     fn sha(n: u8) -> String {
@@ -335,6 +394,49 @@ mod tests {
         assert!(all[2].single_player && all[2].tags == [RANDOM] && !all[2].scripted);
         // only the pages: nobody has said that a program may load the files
         assert!(all.iter().all(|e| e.get.is_none() && e.preview.is_none() && !e.permission.to_download()));
+    }
+
+    /// Without a yes there is never an address, and with one only for what was checked.
+    #[test]
+    fn an_address_needs_a_yes_and_a_check() {
+        let line = |name: &str, n: u8| json!({"name": name, "map_url": format!("{HOST}/Maps/{name}.map"), "map_sha256": sha(n).to_uppercase()});
+        let text = json!([line("Two Rivers", 1), line("changed", 2), line("moved", 3), line("new", 4)]).to_string();
+        let mut c = collection();
+        assert!(read(&c, text.as_bytes()).unwrap().0.iter().all(|e| e.get.is_none() && e.allowed_by.is_none()));
+        let list = [("Maps/Two%20Rivers.map", 1, 700), ("Maps/changed.map", 9, 700), ("Maps/old/moved.map", 3, 700)];
+        let checked = list.map(|(path, n, bytes)| (Files::key(path, &sha(n)), bytes)).into();
+        let allowed = Allowed { by: "its publisher".into(), on: "2026-12-26".into() };
+        let at = "https://raw.githubusercontent.com/somebody/maps/0123abc/".to_string();
+        c.files = Some(Files { at, allowed: allowed.clone(), checked: Arc::new(checked) });
+        let all = read(&c, text.as_bytes()).unwrap().0;
+        let get = all[0].get.as_ref().unwrap();
+        assert_eq!(get.url, "https://raw.githubusercontent.com/somebody/maps/0123abc/Maps/Two%20Rivers.map");
+        assert_eq!((get.bytes, get.sha256.as_str(), all[0].permission), (700, sha(1).as_str(), Permission::Yes));
+        assert_eq!(all[0].allowed_by.as_ref(), Some(&allowed));
+        assert!(all[1..].iter().all(|e| e.get.is_none() && e.allowed_by.is_none() && !e.permission.to_download()));
+        // a yes says who and when
+        for (by, on) in [("", "2026-12-26"), ("its publisher", "")] {
+            c.files.as_mut().unwrap().allowed = Allowed { by: by.into(), on: on.into() };
+            assert!(read(&c, text.as_bytes()).unwrap().0.iter().all(|e| e.get.is_none()), "{by}, {on}");
+        }
+    }
+
+    #[test]
+    fn what_was_checked() {
+        for k in known() {
+            let Some(files) = k.files else {
+                assert_ne!(k.key, "su-s4", "its publisher said yes");
+                continue;
+            };
+            // the maps for III: nobody was asked
+            assert_eq!(k.key, "su-s4");
+            // one fixed state of the project itself
+            let commit = files.at.strip_prefix("https://raw.githubusercontent.com/settlers-united/s4-maps/").and_then(|c| c.strip_suffix('/')).unwrap();
+            assert!(commit.len() == 40 && commit.bytes().all(|b| b.is_ascii_hexdigit()), "{commit}");
+            assert!(files.checked.len() > 1000 && files.checked.iter().all(|(key, bytes)| is_sha256(key) && (1..=index::MAX_MAP).contains(bytes)));
+        }
+        let lines = CHECKED.map(|(_, text)| text.lines().filter(|l| !l.starts_with('#')).count());
+        assert_eq!(lines, CHECKED.map(|(_, text)| Files::list(text).len()), "a broken line, or one twice");
     }
 
     #[test]

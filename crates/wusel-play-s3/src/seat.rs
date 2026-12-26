@@ -16,9 +16,11 @@ use crate::shared::Shared;
 use crate::sounds::Listened;
 use wusel_drawings::pointers::Sign;
 use wusel_input::action::{Action as Do, Context};
+use wusel_input::feel::Rect;
 use wusel_input::entry::{self, Entry, Field};
 use wusel_input::hints::Hints;
 use wusel_input::mapper::{Act as Input, Phase};
+use wusel_input::ring::{self, Order, Ring};
 use wusel_s3::arena::{BuildingId, MovableId};
 use wusel_s3::geo::{Pos, rings};
 use wusel_s3::kinds::MovableKind;
@@ -51,6 +53,13 @@ enum Held {
     Page(Button),
     /// A list, by a finger.
     List { y: f32 },
+}
+
+/// The ring of orders around a place on the map.
+pub struct Open {
+    pub ring: Ring,
+    /// Of a controller: since when its button is held. It is only shown after a moment.
+    since: Option<f64>,
 }
 
 /// Seconds a line of text stays.
@@ -152,6 +161,7 @@ pub struct Place {
     /// What the interface was last fitted to.
     sized: Option<(Area, Screen, Option<u32>, u32)>,
     held: Option<Held>,
+    pub ring: Option<Open>,
     /// Where the left button went down, in land pixels, and whether a frame is
     /// drawn from there. The view may move meanwhile.
     corner: ([f32; 2], bool),
@@ -208,6 +218,12 @@ fn start_of(state: &State, player: u8) -> Option<Pos> {
     own.min_by_key(|b| (!b.kind.is_military(), b.id)).map(|b| b.pos)
 }
 
+impl Open {
+    pub fn is_shown(&self, clock: f64) -> bool {
+        self.since.is_none_or(|t| clock - t >= ring::HOLD)
+    }
+}
+
 impl Place {
     /// The players marked as those who are to read a line.
     pub fn marked(&self) -> &wusel_s3::Players {
@@ -256,6 +272,7 @@ impl Place {
             number: index,
             sized: None,
             held: None,
+            ring: None,
             corner: ([0.0; 2], false),
             group: 0,
             start,
@@ -404,6 +421,9 @@ impl Place {
         }
         if steps && self.ui.wants_keys() {
             vec![Context::Menu, Context::Match, Context::Global]
+        } else if self.ring.as_ref().is_some_and(|r| r.since.is_some() && r.is_shown(shared.clock)) {
+            // its stick points into the ring now
+            vec![Context::Radial, Context::Match, Context::Global]
         } else {
             vec![Context::Match, Context::Global]
         }
@@ -423,6 +443,9 @@ impl Place {
     }
 
     pub fn pointer_moved(&mut self, a: Around, x: f32, y: f32) {
+        if let Some(open) = self.ring.as_mut().filter(|r| r.since.is_none()) {
+            return open.ring.finger(x, y, a.shared.clock);
+        }
         self.pointer = (x, y);
         match &mut self.held {
             Some(Held::Map { last, land, .. }) => {
@@ -462,6 +485,7 @@ impl Place {
     pub fn act(&mut self, a: Around, input: Input) {
         match input.context {
             Context::Text => self.act_text(a, input),
+            Context::Radial => self.act_ring(a, input),
             Context::Menu => self.act_menu(a, input),
             Context::Global if input.phase == Phase::Down => match input.action {
                 Do::Fullscreen => self.out.push(Out::Fullscreen),
@@ -566,7 +590,123 @@ impl Place {
         self.focus |= self.ui.page() != before;
     }
 
+    // --- The ring of orders ---
+
+    /// The orders that the selected units can get besides the plain one.
+    fn orders(&self, a: Around) -> Vec<Order> {
+        use Order::*;
+        let selection = &self.me.selection;
+        let first = selection.movables().first().and_then(|&id| a.state.movables.get(id));
+        let Some(class) = first.and_then(|m| Class::of(m.kind)) else { return Vec::new() };
+        let mut all = match class {
+            Class::Soldiers => vec![Then, March, Halt, Patrol],
+            Class::Specialists => vec![Then, Halt, Work],
+            Class::Priests | Class::Machines | Class::Ships => vec![Then, Halt],
+        };
+        // (with all of them wounded it would change nothing)
+        let wounded = |id: &&wusel_s3::arena::MovableId| a.state.movables.get(**id).is_some_and(|m| m.is_wounded(a.state));
+        let hurt = selection.movables().iter().filter(wounded).count();
+        if hurt > 0 && hurt < selection.movables().len() {
+            all.push(Wounded);
+        }
+        all
+    }
+
+    /// Whether an order at a place of the window can be one of the ring.
+    fn has_ring(&self, a: Around) -> bool {
+        let playing = self.me.player(a.state).is_some() && !self.waiting && !a.shared.bare;
+        let ordering = self.ui.mode().is_none() && !self.me.selection.movables().is_empty();
+        a.shared.options.order_ring && playing && ordering
+    }
+
+    /// Before the input of a frame: whether a held finger may open the ring.
+    pub fn may_ring(&self, a: Around) -> bool {
+        // (its pointer is where the finger came down)
+        self.touch && self.has_ring(a) && (self.ring.is_some() || self.takes_orders(a, self.local()))
+    }
+
+    /// The map or the small one is there, no other part of the panel: that is dragged with a held
+    /// finger.
+    fn takes_orders(&self, a: Around, at: [f32; 2]) -> bool {
+        match self.item_at(a, at) {
+            (true, item) => item.is_some_and(|i| matches!(i.kind, Kind::Map)),
+            (false, _) => true,
+        }
+    }
+
+    fn open_ring(&mut self, a: Around, at: (f32, f32), since: Option<f64>) {
+        let local = [at.0 - self.area.x as f32, at.1 - self.area.y as f32];
+        if !self.takes_orders(a, local) {
+            return;
+        }
+        let (left, view) = (self.ui.panel_width() as f32, self.area);
+        let free = Rect::new(view.x as f32 + left, view.y as f32, view.w as f32 - left, view.h as f32);
+        self.held = None;
+        self.ring = Some(Open { ring: Ring::new(at, self.orders(a), free), since });
+    }
+
+    /// Once per frame, after the input. `finger`: where one is held; `stick`: where a
+    /// controller points.
+    pub fn turn_ring(&mut self, a: Around, finger: Option<(f32, f32)>, stick: (f32, f32)) {
+        let clock = a.shared.clock;
+        match (&mut self.ring, finger) {
+            (None, Some(at)) => {
+                if self.may_ring(a) {
+                    self.open_ring(a, at, None);
+                }
+            }
+            // a second finger came, or somebody took the units away
+            (Some(open), None) if open.since.is_none() => self.ring = None,
+            (Some(open), _) if open.is_shown(clock) && open.since.is_some() => open.ring.stick(stick.0, stick.1, clock),
+            _ => {}
+        }
+        if self.ring.is_some() && !self.has_ring(a) {
+            self.ring = None;
+        }
+    }
+
+    fn act_ring(&mut self, a: Around, input: Input) {
+        match (input.action, input.phase) {
+            (Do::Confirm, Phase::Down) => self.close_ring(a),
+            (Do::Cancel, Phase::Down) => self.ring = None,
+            _ => {}
+        }
+    }
+
+    /// Lets go: gives the order that is chosen.
+    fn close_ring(&mut self, a: Around) {
+        let Some(open) = self.ring.take() else { return };
+        let none = Mods::default();
+        let mods = match open.ring.chosen().filter(|_| open.is_shown(a.shared.clock)) {
+            None => none,
+            Some(Order::Then) => Mods { shift: true, ..none },
+            Some(Order::March | Order::Walk) => Mods { ctrl: true, ..none },
+            Some(Order::Patrol | Order::Work) => Mods { alt: true, ..none },
+            Some(Order::Halt) => return self.todo.push(Action::Do(Task::HoldPosition)),
+            Some(Order::Wounded) => return self.todo.push(Action::SelectWounded),
+        };
+        let now = std::mem::replace(&mut self.pointer, open.ring.at);
+        self.click(a, false, mods, Phase::Down);
+        if open.since.is_some() {
+            self.pointer = now;
+            self.move_pointer(a);
+        }
+    }
+
     fn act_world(&mut self, a: Around, input: Input) {
+        if input.action == Do::Order {
+            match input.phase {
+                Phase::Down if self.ring.is_some() => return self.close_ring(a),
+                Phase::Down if matches!(self.hints, Hints::Pad(_)) && self.has_ring(a) => {
+                    self.open_ring(a, self.pointer, Some(a.shared.clock));
+                    if self.ring.is_some() {
+                        return;
+                    }
+                }
+                Phase::Up if self.ring.as_ref().is_some_and(|r| r.since.is_some()) => return self.close_ring(a),
+                _ => {}
+            }
+        }
         if let Some((left, mods)) = a.shared.keys.click(input.action) {
             return self.click(a, left, mods, input.phase);
         }
@@ -628,7 +768,9 @@ impl Place {
             Do::Faster | Do::Slower if !a.shared.mode.network => {
                 self.out.push(Out::Speed(speed(a.shared.mode.speed, input.action == Do::Faster)));
             }
+            Do::Statistics if a.shared.options.ui.statistics => self.show(Page::Standing),
             Do::SwitchLook if a.shared.options.ui.look_switch => self.out.push(Out::SwitchLook),
+            Do::Standing if a.shared.options.ui.standing => self.out.push(Out::Standing),
             Do::Chains if a.shared.options.ui.chains => self.todo.push(Action::Chains(self.me.selection.building().map(|id| id.0 as u64))),
             Do::QuickSave if a.shared.client.can_save => self.out.push(Out::Save(None)),
             Do::Chat | Do::TeamChat if !a.shared.mode.chat => {}

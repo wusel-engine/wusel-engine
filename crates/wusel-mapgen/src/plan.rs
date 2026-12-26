@@ -6,6 +6,7 @@
 use crate::Note;
 use crate::game::{Rules, rules};
 use crate::guide::Guide;
+use crate::hill::Hill;
 use crate::space::{FAR, Same, Space};
 use wusel_map::doc::{Game, Resource};
 use wusel_map::names::{ObjectKind, object_kind};
@@ -112,6 +113,8 @@ pub struct Plan {
     pub spots: Vec<(Spot, usize)>,
     /// What lies in the middle: centres and radius in steps.
     pub middle: Option<(Vec<usize>, i32)>,
+    /// The same if it is a hill to fight for.
+    pub hill: Option<Hill>,
     /// From the source to the mouth.
     pub rivers: Vec<Vec<u32>>,
     pub notes: Vec<Note>,
@@ -151,6 +154,7 @@ impl Plan {
             style: String::new(),
             spots: Vec::new(),
             middle: None,
+            hill: None,
             rivers: Vec::new(),
             notes: Vec::new(),
             guide: None,
@@ -290,7 +294,8 @@ impl Plan {
             }
             let clash = |j: usize| old[j] != Class::Grass && old[j] != Class::Beach && old[j].region() != c.region();
             let mut bad = self.space.neighbours(i).any(clash);
-            if !bad && wide && self.is_blocked(c) {
+            // (the swamp round a hill has to be whole: there the others make room)
+            if !bad && wide && self.is_blocked(c) && !self.is_on_hill(i) {
                 bad = self.space.around(i, 3).into_iter().any(|j| clash(j) && self.is_blocked(old[j]));
             }
             if bad {
