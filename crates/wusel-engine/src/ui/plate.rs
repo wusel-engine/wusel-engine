@@ -26,6 +26,8 @@ pub(crate) enum Look {
     Thrice(u16, u16, f32),
     /// How strong a computer player is, from 1 to 3.
     Level(u8),
+    /// The golden line between the parts of a page.
+    Line,
 }
 
 /// The page in whose ground it lies, and where (x, y, width, height).
@@ -36,8 +38,8 @@ const SUNK: Cut = (33, [19.0, 260.0, 150.0, 24.0]);
 const SWITCH: (u16, u16, f32) = (216, 217, 20.0);
 const CHOICE: (u16, u16, f32) = (324, 323, 17.0);
 
-/// The golden line between the parts of a page.
-pub(super) const LINE: Look = Look::Picture(852, 852);
+/// The rows of `Look::Line`, from the top.
+const GOLD: [[u8; 4]; 4] = [[140, 138, 115, 255], [239, 186, 115, 255], [0, 0, 0, 255], [0, 0, 0, 200]];
 
 /// So much smaller words may become to fit.
 pub(super) const SMALLEST: f32 = 0.8;
@@ -114,13 +116,19 @@ impl Ui {
                 self.signs.draw((device, queue), cache, batch, Sign::Level(step), super::people::colour(step), e.rect);
                 continue;
             }
+            if e.look == Look::Line {
+                for (i, colour) in GOLD.into_iter().enumerate() {
+                    batch.push_rect(white, [x, y + i as f32, w, 1.0], colour);
+                }
+                continue;
+            }
             let question = matches!(e.local, Some(Local::Help | Local::Chains(_)));
             if question && self.draw_question(device, queue, cache, batch, &e) {
                 continue;
             }
             // (its own picture and where it stands)
             let mark = match e.look {
-                Look::Plate | Look::Level(_) => None,
+                Look::Plate | Look::Level(_) | Look::Line => None,
                 Look::Switch | Look::Choice => {
                     let (off, on, wide) = if e.look == Look::Switch { SWITCH } else { CHOICE };
                     Some((if e.on { on } else { off }, [x, y + ((h - wide) / 2.0).round()]))

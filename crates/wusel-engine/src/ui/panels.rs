@@ -3,7 +3,7 @@
 //! images and by geometry (label below an icon), so the same code serves
 //! all four tribe layouts.
 
-use super::plate::{self, Look};
+use super::plate::Look;
 use super::{people, tables, wares};
 use super::{Extra, Local, Ui, UiEvent, guise::Shown, label_beside, label_right, labels_below};
 use wusel_formats::guidat::{Container, Control};
@@ -2314,7 +2314,7 @@ impl Ui {
                     // (below the way to other pictures)
                     let mut top = y + 32.0;
                     if crate::options::may_switch_pictures() {
-                        self.extras.push(Extra { look: plate::LINE, clear: false, ..Extra::label([x, top + 32.0, WIDE, 5.0], "") });
+                        self.extras.push(Extra { look: Look::Line, ..Extra::label([x, top + 32.0, WIDE, 4.0], "") });
                         top += 44.0;
                     }
                     for (key, act) in [("hd_graphics", Local::Fine), ("sharpen", Local::Sharper)] {
