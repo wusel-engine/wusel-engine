@@ -22,12 +22,15 @@ pub enum Context {
     Replay,
     /// Choosing a player to take over from a recorded match.
     Takeover,
+    /// The time bar: of a match that is played alone, and of a recorded one. Goes before `Match`,
+    /// and after `Replay`.
+    Past,
     Editor,
     /// A round menu is open; goes before all others.
     Radial,
 }
 
-pub const CONTEXTS: [Context; 9] = [
+pub const CONTEXTS: [Context; 10] = [
     Context::Global,
     Context::Menu,
     Context::Pointing,
@@ -35,6 +38,7 @@ pub const CONTEXTS: [Context; 9] = [
     Context::Match,
     Context::Replay,
     Context::Takeover,
+    Context::Past,
     Context::Editor,
     Context::Radial,
 ];
@@ -49,6 +53,7 @@ impl Context {
             Context::Match => "match",
             Context::Replay => "replay",
             Context::Takeover => "takeover",
+            Context::Past => "past",
             Context::Editor => "editor",
             Context::Radial => "radial",
         }
@@ -78,6 +83,8 @@ pub enum Use {
 pub enum Action {
     Fullscreen,
     Screenshot,
+    /// Write to the makers of the program.
+    Report,
     // walking through screens, lists and round menus
     Up,
     Down,
@@ -140,6 +147,10 @@ pub enum Action {
     LastMessage,
     GoHome,
     MinimapView,
+    /// The small map larger, step by step, and closed again.
+    LargeMap,
+    /// The time, the frame rate and so on at the small map, or not.
+    Numbers,
     NextOfKind,
     PreviousOfKind,
     StopWork,
@@ -166,8 +177,19 @@ pub enum Action {
     JumpBack,
     JumpForward,
     OtherView,
-    /// To the bar of a replay, and away from it again.
+    /// To the bar of a replay or of the time, and away from it again.
     ReplayBar,
+    // back and forth in time
+    StepBack,
+    StepForward,
+    SecondBack,
+    SecondForward,
+    TenBack,
+    TenForward,
+    MinuteBack,
+    MinuteForward,
+    /// The end of what was played.
+    Present,
     // map editor
     Paint,
     Erase,
@@ -223,8 +245,11 @@ impl ActionInfo {
 
 type Row = (Action, &'static str, &'static str, Use);
 
-const GLOBAL: &[Row] =
-    &[(Action::Fullscreen, "fullscreen", "Fullscreen", Use::Press), (Action::Screenshot, "screenshot", "Screenshot", Use::Press)];
+const GLOBAL: &[Row] = &[
+    (Action::Fullscreen, "fullscreen", "Fullscreen", Use::Press),
+    (Action::Screenshot, "screenshot", "Screenshot", Use::Press),
+    (Action::Report, "report", "Report a problem or an idea", Use::Press),
+];
 
 const MENU: &[Row] = &[
     (Action::Up, "up", "Up", Use::Repeat),
@@ -309,6 +334,8 @@ const PANELS: &[Row] = &[
     (Action::LastMessage, "last_message", "Go to the last message", Use::Press),
     (Action::GoHome, "go_home", "Go to the first building", Use::Press),
     (Action::MinimapView, "minimap_view", "Change the small map", Use::Press),
+    (Action::LargeMap, "large_map", "Enlarge the small map", Use::Press),
+    (Action::Numbers, "numbers", "Time and frame rate", Use::Press),
 ];
 
 const BUILDINGS: &[Row] = &[
@@ -352,6 +379,19 @@ const REPLAY: &[Row] = &[
 const TAKEOVER: &[Row] = &[
     (Action::Confirm, "start", "Play on from here", Use::Press),
     (Action::Cancel, "cancel", "Cancel", Use::Press),
+];
+
+const PAST: &[Row] = &[
+    (Action::TenBack, "ten_back", "10 seconds back", Use::Repeat),
+    (Action::TenForward, "ten_forward", "10 seconds forward", Use::Repeat),
+    (Action::MinuteBack, "minute_back", "1 minute back", Use::Repeat),
+    (Action::MinuteForward, "minute_forward", "1 minute forward", Use::Repeat),
+    (Action::SecondBack, "second_back", "1 second back", Use::Repeat),
+    (Action::SecondForward, "second_forward", "1 second forward", Use::Repeat),
+    (Action::StepBack, "step_back", "1 step back", Use::Repeat),
+    (Action::StepForward, "step_forward", "1 step forward", Use::Repeat),
+    (Action::Present, "present", "To the present", Use::Press),
+    (Action::ReplayBar, "bar", "Show the time bar", Use::Press),
 ];
 
 const EDITOR: &[Row] = &[
@@ -435,6 +475,7 @@ impl Actions {
         a.rows(Context::Match, "game", GAME);
         a.rows(Context::Replay, "replays", REPLAY);
         a.rows(Context::Takeover, "replays", TAKEOVER);
+        a.rows(Context::Past, "replays", PAST);
         a.rows(Context::Editor, "pointer", POINTER);
         a.rows(Context::Editor, "view", VIEW);
         a.rows(Context::Editor, "editor", EDITOR);

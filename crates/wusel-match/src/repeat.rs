@@ -101,6 +101,17 @@ pub fn memory_here() -> u32 {
 
 pub use memory::gigabytes;
 
+/// The longest side of a map the originals and their editors knew, and the longest one offered here
+/// for a new map ([`memory::longest_side`]).
+pub fn longest_sides(game: GameId) -> (u32, u32) {
+    (memory::usual_side(ground(game)).into(), memory::longest_side(ground(game)).into())
+}
+
+/// What a match on a new map of this size takes of memory, in MB.
+pub fn memory_of(game: GameId, (width, height): (u32, u32)) -> u32 {
+    memory::of_match(ground(game), u64::from(width) * u64::from(height), 0)
+}
+
 fn ground(game: GameId) -> Game {
     match game {
         GameId::S1 => Game::S1,

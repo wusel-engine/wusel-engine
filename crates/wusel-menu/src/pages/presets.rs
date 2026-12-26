@@ -159,7 +159,7 @@ impl Menu {
         if !now.built_in {
             return Some(self.world.preset);
         }
-        let base = now.base.min(2);
+        let (base, unknown) = (now.base.min(2), now.unknown.clone());
         let id = working_id(base);
         if let Some(old) = self.preset_at(&id) {
             // what was changed before can be brought back
@@ -168,13 +168,13 @@ impl Menu {
         }
         let name = self.tw("preset-own", &[("name", &self.t(&format!("preset-{}", BUILTIN[base])))]);
         let mark = Mark { added: super::shelf::now(), ..Mark::default() };
-        self.world.presets.push(Preset { id, name, base, mark, ..Preset::default() });
+        self.world.presets.push(Preset { id, name, base, unknown, mark, ..Preset::default() });
         let n = self.world.presets.len() - 1;
         // nobody can use what is not saved yet
         self.save_preset(n);
         self.use_preset(n);
-        // (once is enough)
-        if !std::mem::replace(&mut self.at.presets.told[base], true) {
+        // (once is enough; the answers of the first page are no changes anybody thinks of keeping)
+        if !self.world.first && !std::mem::replace(&mut self.at.presets.told[base], true) {
             ui.notify(&self.tw("preset-now-own", &[("name", &self.t("preset-mine"))]), 4.0);
         }
         Some(n)
@@ -198,7 +198,13 @@ impl Menu {
 
     /// Everything in it is as in the built-in one again: nobody needs another preset for that.
     pub(crate) fn tidy_preset(&mut self) {
-        let same = |p: &Preset| p.values.is_empty() && p.numbers.is_empty() && p.unknown.is_empty();
+        // (the built-in one, too, may mean something that is not on this machine)
+        let odd = |p: &Preset| -> Vec<_> {
+            let some = p.unknown.iter().filter(|(_, v)| v.as_object().is_none_or(|all| !all.is_empty()));
+            some.map(|(key, v)| (key.clone(), v.clone())).collect()
+        };
+        let as_built_in = |p: &Preset| odd(p).is_empty() || self.world.presets.get(p.base).is_some_and(|b| b.built_in && odd(b) == odd(p));
+        let same = |p: &Preset| p.values.is_empty() && p.numbers.is_empty() && as_built_in(p);
         if self.changes_built_in() && same(&self.world.presets[self.world.preset]) {
             let id = self.world.presets[self.world.preset].id.clone();
             self.remove_presets(&[id], false);

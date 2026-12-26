@@ -11,6 +11,12 @@ pub fn on() -> bool {
     crate::options::on("counters")
 }
 
+/// In Settlers IV one block of numbers and groups takes the lower part of the side panel, where the
+/// original has its overview and the second view of the map (option `side_block`).
+pub fn block() -> bool {
+    crate::options::on("side_block")
+}
+
 /// Where they stand.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Place {
@@ -39,6 +45,12 @@ pub fn put(game: &str, place: Place) {
 /// The ready sets, the first one for somebody who has never chosen.
 pub const SETS: [&str; 4] = ["little", "economy", "war", "everything"];
 
+/// One more for the block of Settlers IV, which begins with it.
+pub const OVERVIEW: &str = "overview";
+
+/// The block's own numbers in the settings, beside those of `s4`.
+pub const BLOCK: &str = "s4_block";
+
 /// What is in a ready set. `game`: its tag, `s3` or `s4`.
 pub fn set(game: &str, name: &str) -> Vec<String> {
     let ready: &[&str] = match (game, name) {
@@ -48,6 +60,8 @@ pub fn set(game: &str, name: &str) -> Vec<String> {
         ("s3", "everything") => {
             return wusel_ui_s3::game::Counted::all().map(|c| c.id()).collect();
         }
+        // (what the original counts below its panel)
+        ("s4", OVERVIEW) => &["board", "stone", "goldbar", "weapons", "food", "carriers", "beds", "soldiers", "offence", "defence", "mana"],
         (_, "little") => &["carriers", "diggers", "builders", "board", "stone", "coal", "ironbar"],
         (_, "economy") => &["carriers", "diggers", "builders", "workers", "beds", "tools", "log", "board", "stone", "coal", "ironbar", "goldbar", "food"],
         (_, "war") => &["soldiers", "offence", "defence", "mana", "weapons", "sword", "bow", "armor", "coal", "ironbar", "goldbar", "carriers"],
@@ -81,6 +95,7 @@ pub fn set_name(name: &str) -> String {
         "little" => tr!("counters-set-little"),
         "economy" => tr!("counters-set-economy"),
         "war" => tr!("counters-set-war"),
+        OVERVIEW => tr!("counters-set-overview"),
         _ => tr!("counters-set-everything"),
     }
 }
@@ -91,10 +106,12 @@ fn listed(all: &str) -> Vec<String> {
 
 /// The names of what is counted are those of the game's interface.
 pub fn chosen(game: &str) -> Vec<String> {
-    match settings::get().counters.get(game) {
-        Some(all) => listed(all),
-        None => set(game, SETS[0]),
-    }
+    chosen_or(game, set(game, SETS[0]))
+}
+
+/// The same; `ready`: for somebody who has never chosen.
+pub fn chosen_or(kept: &str, ready: Vec<String>) -> Vec<String> {
+    settings::get().counters.get(kept).map_or(ready, |all| listed(all))
 }
 
 pub fn choose(game: &str, all: &[String]) {
@@ -111,6 +128,8 @@ mod tests {
     #[test]
     fn everybody_can_count_what_is_ready() {
         use wusel_ui_s3::game::Counted;
+        assert_eq!(set("s4", OVERVIEW).len(), 11);
+        assert!(set("s4", OVERVIEW).iter().all(|id| crate::ui::glance::What::from_id(id).is_some()));
         for name in SETS {
             for id in set("s3", name) {
                 assert!(Counted::from_id(&id).is_some(), "{name}: {id}");

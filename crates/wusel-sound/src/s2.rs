@@ -90,6 +90,11 @@ const SHIPWRIGHT: [u16; 42] = [
 ];
 
 impl Doing {
+    /// Everything but fights.
+    pub fn is_work(self) -> bool {
+        !matches!(self, Self::Attack | Self::Parry { .. } | Self::Hit { .. } | Self::Die)
+    }
+
     /// Into how many steps the animation is divided; 0 for what goes on and on.
     pub fn steps(self) -> u32 {
         match self {

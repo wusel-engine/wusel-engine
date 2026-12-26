@@ -1100,17 +1100,34 @@ impl Game {
         }
     }
 
+    /// Whether this finished tower has enemies about: it cannot be pulled down then.
+    pub fn besieged(&self, id: Id) -> bool {
+        self.finished_tower(id).is_some_and(|(at, owner)| self.enemy_fighter_within(at, owner, 10))
+    }
+
+    /// Whether this is the last tower its owner has soldiers in.
+    pub fn last_tower(&self, id: Id) -> bool {
+        self.mil.towers.get(&id).is_some_and(|t| t.occupied)
+            && self.finished_tower(id).is_some_and(|(_, owner)| self.occupied_towers(owner) == 1)
+    }
+
+    fn finished_tower(&self, id: Id) -> Option<(Pos, u8)> {
+        let e = self.entities.get(id).filter(|e| e.alive)?;
+        self.entities.building(id).filter(|b| bt::is_tower(b.btype) && b.site.is_none())?;
+        Some((e.pos, e.owner))
+    }
+
     /// Player demolishes a building (game command;for military ones).
     pub fn demolish_cmd(&mut self, id: Id) {
         let Some(e) = self.entities.get(id).filter(|e| e.alive) else {
             return;
         };
-        let (owner, at) = (e.owner, e.pos);
+        let owner = e.owner;
         let Some(b) = self.entities.building(id) else {
             return;
         };
         if bt::is_tower(b.btype) && b.site.is_none() {
-            if self.enemy_fighter_within(at, owner, 10) {
+            if self.besieged(id) {
                 return;
             }
             let btype = b.btype;
@@ -1201,6 +1218,7 @@ impl Game {
                 .is_some_and(|l| l.0 == uid && l.1);
             if near && !on {
                 self.notice(owner, at, Notice::Alarm);
+                self.stirs.push((id, wusel_formats::gamedata::trigger::LOOKOUT));
             }
             self.mil.lookouts.insert(id, (uid, near));
         }

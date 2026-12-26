@@ -10,7 +10,7 @@ use crate::edit::Editor;
 use crate::grid::{Grid, Hex, Symmetry, Transform, hex};
 use crate::sites::Rules;
 use crate::terrain::{DEEP, Kind, Table, kinds, layer_of};
-use crate::{Error, Result, heights, light, rings, s2, tidy};
+use crate::{Error, Result, heights, light, memory, rings, s2, tidy};
 
 /// Layers whose values belong to the place, not to its surroundings.
 const MOVED: [Layer; 13] = [
@@ -42,9 +42,10 @@ pub fn shift(doc: &Document, by: Hex) -> Document {
 
 /// Gives the map another size. `by`: where its old first point comes to lie.
 /// `fill`: terrain of new land (Settlers II and Widelands; the others get deep
-/// water). What does not fit is cut off.
+/// water). What does not fit is cut off. An error if this machine has too little memory for it.
 pub fn resize(doc: &Document, w: u16, h: u16, by: Hex, fill: u16) -> Result<Document> {
     check_size(doc.ground(), w, h)?;
+    memory::check_new(doc.ground(), (w, h))?;
     if doc.grid().rows == crate::grid::Rows::Shifted && by.b % 2 != 0 {
         return Err(Error::Invalid("this map can only be moved by an even number of rows".into()));
     }

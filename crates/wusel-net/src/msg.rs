@@ -23,7 +23,7 @@ use wusel_match::setup::{Setup, Wish};
 use wusel_match::starts::No;
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL: u32 = 21;
+pub const PROTOCOL: u32 = 22;
 /// The oldest protocol whose messages can still be understood, and that understands ours.
 pub const OLDEST: u32 = 19;
 
@@ -368,12 +368,14 @@ pub fn compress(data: &[u8]) -> Vec<u8> {
     miniz_oxide::deflate::compress_to_vec(data, 6)
 }
 
-/// More bytes than any game state has.
+/// More bytes than most game states have. Where the machine has more memory to give, that is the
+/// limit: the largest maps with hundreds of players need it.
 const MAX_RAW: usize = 1 << 30;
 
 /// `None`: damaged, or far larger than anything we pack.
 pub fn decompress(data: &[u8]) -> Option<Vec<u8>> {
-    miniz_oxide::inflate::decompress_to_vec_with_limit(data, MAX_RAW).ok()
+    let here = usize::try_from(u64::from(wusel_match::repeat::memory_here()) << 20).unwrap_or(usize::MAX);
+    miniz_oxide::inflate::decompress_to_vec_with_limit(data, MAX_RAW.max(here / 2)).ok()
 }
 
 #[cfg(test)]

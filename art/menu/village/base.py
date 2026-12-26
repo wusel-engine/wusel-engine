@@ -303,8 +303,8 @@ def fractal(X, Y, scale, seed=0, octaves=4):
 
 class Land:
     """roads: [(points in pixels, width in units)], yards: [(x, y, rx, ry)] worn earth, shore: function(X, Y) -> units into the
-    sea (negative on land), hills: [(x, y, rx, ry, high)]."""
-    def __init__(self, view, roads=(), yards=(), shore=None, hills=(), step=2.6, margin=70, colors=None, snow=0):
+    sea (negative on land), hills: [(x, y, rx, ry, high)], mounds: the same, but green and flat on top."""
+    def __init__(self, view, roads=(), yards=(), shore=None, hills=(), step=2.6, margin=70, colors=None, snow=0, mounds=()):
         self.view = view
         s = view.scale
         l, t, r_, u = (q / s for q in view.more)
@@ -328,6 +328,8 @@ class Land:
             k = np.clip(1 - d, 0, 1)
             H += high * k ** 1.15 * (.62 + .76 * fractal(X, Y, 34, 9, 5))
         rockiness = smooth(9, 26, H)
+        for hx, hy, rx, ry, high in mounds:
+            H += high * smooth(1, .42, np.hypot((X - hx / s) / (rx / s), (Y - hy / s) / (ry / s)))
         H -= road * .9
         H = np.where(sea > -30, H * smooth(30, 8, -(-sea)) if False else H * (1 - smooth(-34, -8, sea)) - 1.0 - smooth(-14, 40, sea) * 26, H)
         self.X, self.Y, self.H, self.road, self.sea, self.sand, self.rock = X, Y, H, road, sea, sand, rockiness

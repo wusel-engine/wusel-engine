@@ -22,7 +22,7 @@ use wusel_map::terrain::Table;
 use wusel_map::tools::Tool;
 use wusel_map::houses::{self, Houses};
 use wusel_map::{file, formats, names, wl};
-use wusel_map_ui::{Desk, Out, Trial, With, canvas, keep};
+use wusel_map_ui::{Desk, Drag, Out, Trial, With, canvas, keep};
 use wusel_mapgen::{Recipe, recipe::words as seed_words};
 use wusel_match::houses::Rulers;
 use wusel_match::setup::{Device, Wish};
@@ -42,6 +42,8 @@ pub struct Bench {
     trial: Option<(u8, Trial)>,
     /// It is there only for the sketch of the generator's page.
     only_sketch: bool,
+    /// This page lies over it for a moment: whoever leaves it is back at once.
+    called: Option<&'static str>,
 }
 
 /// A map to work on, and its file if it is one of the editor's own.
@@ -208,6 +210,7 @@ fn new_doc(game: Game, (width, height): (u16, u16), players: u8, ground: &str) -
         (Game::Widelands, "desert") => wl::DESERT,
         _ => 0,
     };
+    wusel_map::memory::check_new(game, (width, height))?;
     let mut e = Editor::new(Document::new(game, landscape, width, height)?);
     e.edit_info("players", |i| i.players = vec![Player::default(); players.max(1).into()]);
     let grid = *e.grid();
@@ -294,6 +297,11 @@ impl Home {
         self.bench.as_ref().is_some_and(|b| !b.aside)
     }
 
+    /// Where the hand with the mouse began to drag the map of the editor.
+    pub fn holds_pointer(&self) -> Option<(f32, f32)> {
+        self.bench.as_ref().filter(|_| self.at_bench()).and_then(|b| b.desk.holds_pointer())
+    }
+
     pub fn hides_pointer(&self) -> bool {
         let choosing = self.choosing.as_ref().is_some_and(|c| c.hides_pointer());
         choosing || self.at_bench() && self.bench.as_ref().is_some_and(|b| b.desk.hides_pointer())
@@ -331,6 +339,8 @@ impl Home {
             // (people may have been to the settings)
             b.desk.set_controls(controls::read(), !options::on("editor_mouse"));
             b.desk.set_pointer_size(crate::cursor::percent() as f32 / 100.0);
+            let (pulls, hides_pointer) = (options::on("drag_land"), options::dragging() == options::Dragging::Hidden);
+            b.desk.set_drag(Drag { pulls, hides_pointer });
             b.desk.wear(self.look.skin.clone());
         }
     }
@@ -395,7 +405,7 @@ impl Home {
                 Err(e) => return self.error(&e.to_string()),
             };
             let desk = self.new_desk(Draft { doc, file: None, is_loose: false, sketch: None });
-            self.bench = Some(Box::new(Bench { desk, aside: true, trial: None, only_sketch: true }));
+            self.bench = Some(Box::new(Bench { desk, aside: true, trial: None, only_sketch: true, called: None }));
         }
         if let Some(b) = &mut self.bench {
             b.desk.begin_sketch(recipe, true);
@@ -416,7 +426,7 @@ impl Home {
             Some(b) => b.desk.open(d.doc, d.file),
             None => {
                 let desk = self.new_desk(d);
-                self.bench = Some(Box::new(Bench { desk, aside: true, trial: None, only_sketch: false }));
+                self.bench = Some(Box::new(Bench { desk, aside: true, trial: None, only_sketch: false, called: None }));
             }
         }
         if let (Some(b), Some(r)) = (&mut self.bench, sketch) {
@@ -486,8 +496,24 @@ impl Home {
 
     // ---- every frame ----
 
+    /// A page is opened over it, and nothing but that.
+    pub(super) fn call_from_bench(&mut self, page: &'static str) {
+        if self.at_bench() {
+            self.leave_bench();
+            if let Some(b) = &mut self.bench {
+                b.called = Some(page);
+            }
+        }
+    }
+
     /// Back from the pages without another map.
     pub(super) fn look_bench(&mut self) {
+        let page = self.menu.page();
+        if let Some(b) = self.bench.as_mut().filter(|b| b.called.is_some_and(|c| c != page)) {
+            b.called = None;
+            self.open("editor");
+            return self.enter_bench();
+        }
         if self.bench.as_ref().is_some_and(|b| b.aside) && self.menu.page() == "start" {
             self.open("editor");
             self.enter_bench();
@@ -499,7 +525,6 @@ impl Home {
         let Some(b) = &mut self.bench else { return };
         b.desk.set_screen(screen);
         let mut all = b.desk.frame(dt, size);
-        self.typing = b.desk.wants_keyboard();
         if let Some((frames, _)) = &mut b.trial {
             if *frames > 0 {
                 *frames -= 1;

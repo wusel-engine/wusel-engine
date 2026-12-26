@@ -164,12 +164,14 @@ pub fn matters(id: &str, is_world: bool) -> bool {
 }
 
 /// Points along a side of the largest maps.
-pub const LARGEST: i32 = 2048;
+pub fn largest(game: Game) -> i32 {
+    wusel_map::memory::longest_side(game).into()
+}
 
 /// Up to here a map does not grow by itself, and nobody has to think about memory: as large as those
 /// of the original games, or a little larger.
 pub fn usual_largest(game: Game) -> i32 {
-    if game.has_rings() { 1024 } else { 512 }
+    wusel_map::memory::usual_side(game).into()
 }
 
 pub const SYMMETRIES: [(&str, &str); 15] = [
@@ -229,11 +231,10 @@ pub fn about(game: Game) -> Vec<Setting> {
 
     use Group::*;
     let sizes = match game {
-        Game::S1 => (32, 512, 8),
-        Game::S2 => (32, LARGEST, 8),
+        Game::S1 | Game::S2 => (32, largest(game), 8),
         // (what its own editor offers)
-        Game::Widelands => (64, 512, 16),
-        _ => (128, LARGEST, 16),
+        Game::Widelands => (64, largest(game), 16),
+        _ => (128, largest(game), 16),
     };
     add("size", Map, Kind::Amount { min: sizes.0, max: sizes.1, step: sizes.2, usual: if small { (96, 192) } else { (384, 768) } },
         if small { 128 } else { 512 }.into(), "Points from left to right (and from top to bottom)");

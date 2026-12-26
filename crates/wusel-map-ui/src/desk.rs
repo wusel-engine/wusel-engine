@@ -60,6 +60,23 @@ use wusel_ui::{
 /// Draws the land of a map; called again for another game or landscape.
 pub type MakeCanvas = Box<dyn FnMut(&Document) -> Box<dyn Canvas>>;
 
+/// How the mouse drags the map. A finger always pulls the land along.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Drag {
+    /// The land follows the mouse; otherwise the view does.
+    pub pulls: bool,
+    /// No pointer is seen meanwhile.
+    pub hides_pointer: bool,
+}
+
+#[derive(Clone, Copy)]
+struct Grab {
+    last: (f32, f32),
+    /// Where it began.
+    from: (f32, f32),
+    finger: bool,
+}
+
 /// What the program around the editor brings.
 pub struct With {
     /// Wrapped in `wusel_menu::usual::Usual`, as for the menu.
@@ -221,7 +238,8 @@ pub struct Desk {
     pub(crate) pointer: (f32, f32),
     /// The pointer has left the window.
     outside: bool,
-    grab: Option<(f32, f32)>,
+    grab: Option<Grab>,
+    drag: Drag,
     pub(crate) doing: Doing,
     /// Where the last stroke ended, for a line from there.
     pub(crate) last: Option<usize>,
@@ -420,6 +438,7 @@ impl Desk {
             pointer: (screen.w / 2.0, screen.h / 2.0),
             outside: false,
             grab: None,
+            drag: Drag::default(),
             doing: Doing::Nothing,
             last: None,
             hints: Hints::None,
@@ -625,14 +644,29 @@ impl Desk {
         self.ui.typing(0).is_some()
     }
 
-    /// And there are no keys on the screen for it: a phone shows its keyboard.
-    pub fn wants_keyboard(&self) -> bool {
-        self.ui.wants_keyboard()
+    /// The field that the system's keyboard is for.
+    pub fn wanted_entry(&self) -> Option<wusel_input::entry::Field> {
+        self.ui.wanted_entry()
+    }
+
+    /// So many pixels at the lower edge of the window are under that keyboard.
+    pub fn covered(&mut self, pixels: f32) {
+        self.ui.covered(pixels);
     }
 
     /// How large the pointer is, times the usual.
     pub fn set_pointer_size(&mut self, size: f32) {
         self.ui.pointer_size = size;
+    }
+
+    pub fn set_drag(&mut self, drag: Drag) {
+        self.drag = drag;
+    }
+
+    /// Where the hand with the mouse began to drag the map, if it does: the pointer has to stay
+    /// there.
+    pub fn holds_pointer(&self) -> Option<(f32, f32)> {
+        self.grab.filter(|g| !g.finger).map(|g| g.from)
     }
 
     /// The editor draws the pointer itself, in the look of the menu.
@@ -759,15 +793,22 @@ impl Desk {
     fn take(&mut self, o: &input::Out) {
         match o {
             input::Out::Pointer { x, y, warp } => {
-                (self.pointer, self.outside) = ((*x, *y), false);
+                self.outside = false;
+                if let Some(g) = &mut self.grab {
+                    let way = if g.finger || self.drag.pulls { -1.0 } else { 1.0 };
+                    self.middle.0 += way * (x - g.last.0) / self.zoom;
+                    self.middle.1 += way * (y - g.last.1) / self.zoom;
+                    g.last = (*x, *y);
+                    let stands = !g.finger;
+                    self.stay();
+                    if stands {
+                        // the pointer stays where the hand began
+                        return;
+                    }
+                }
+                self.pointer = (*x, *y);
                 if *warp {
                     self.out.push(Out::Pointer { x: *x, y: *y });
-                }
-                if let Some(g) = self.grab {
-                    self.middle.0 -= (x - g.0) / self.zoom;
-                    self.middle.1 -= (y - g.1) / self.zoom;
-                    self.grab = Some((*x, *y));
-                    self.stay();
                 }
                 if let Doing::Mini = self.doing {
                     self.look_at_mini();
@@ -851,7 +892,12 @@ impl Desk {
                 self.put_away();
                 self.fresh = true;
             }
-            A::DragMap => self.grab = (down && !self.on_panel()).then_some(self.pointer),
+            A::DragMap => {
+                let finger = !self.input.player(0).touch.idle();
+                let starts = down && !self.on_panel();
+                self.grab = starts.then_some(Grab { last: self.pointer, from: self.pointer, finger });
+                self.ui.pointers = self.grab.is_none() || finger || !self.drag.hides_pointer;
+            }
             A::ZoomIn | A::ZoomOut if a.phase == Phase::Step => {
                 if self.on_panel() {
                     return self.click(if a.action == A::ZoomIn { A::ListUp } else { A::ListDown }, Phase::Step, a.amount);
@@ -1223,7 +1269,7 @@ impl Desk {
     /// Whatever is going on ends as it is.
     pub(crate) fn finish(&mut self) {
         self.release();
-        self.grab = None;
+        (self.grab, self.ui.pointers) = (None, true);
         while self.ed.is_open() {
             self.ed.commit();
         }
@@ -1745,7 +1791,6 @@ impl Desk {
             let page = self.sheet_page(&s);
             self.ui.set(s.id(), page);
         }
-        self.ui.system_keyboard = false;
     }
 
     /// The sheet and everything on it.

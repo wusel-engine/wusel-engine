@@ -22,6 +22,7 @@
 //!     anchor = 0.5 1               # what may be cut off goes at the top
 //!     least = 1200 800             # units of the window this needs
 //!     # most = 0 830               # it is only for windows smaller than this (0: any)
+//!     # beside = mirrored          # what is right of it in a wider window: itself, turned round
 //!     fade = 0.15 0.3              # seconds until a thing is lit, and until it is not
 //!
 //!     [place play]                 # an entry of the page, by the name of its id
@@ -95,6 +96,9 @@ pub struct Layout {
     pub least: (f32, f32),
     /// It is only for windows with fewer units than these; 0: for all.
     pub most: (f32, f32),
+    /// In a window wider than the picture the same goes on beside it, turned round: a house gets a
+    /// second bay instead of an end. (What moves and the places are in the first one only.)
+    pub mirrored: bool,
     pub fade: (f32, f32),
     pub places: Vec<Place>,
     pub boxes: Vec<(String, Rect)>,
@@ -254,7 +258,8 @@ pub fn dusk(hour: f32) -> f32 {
 impl Layout {
     /// Laid over the whole screen.
     pub fn cover(&self, screen: Rect) -> Cover {
-        let (w, h) = (self.size.0.max(1.0), self.size.1.max(1.0));
+        let bays = if self.mirrored { 2.0 } else { 1.0 };
+        let (w, h) = (self.size.0.max(1.0) * bays, self.size.1.max(1.0));
         let k = (screen.w / w).max(screen.h / h);
         // as `anchor` says, moved if a part of `keep` were cut off
         let along = |from: f32, all: f32, room: f32, a: f32, (a0, a1): (f32, f32)| {
@@ -277,6 +282,23 @@ impl Layout {
         }
     }
 
+    /// The pieces that fill the screen, and which part of its pictures, 0 to 1, each is; a width
+    /// below 0: turned round. `file`: as for [`Layout::part_of`].
+    pub fn pieces(&self, screen: Rect, file: Option<(f32, f32)>) -> Vec<(Rect, Rect)> {
+        let c = self.cover(screen);
+        let of = |r: Rect| self.part_of(Rect::new((r.x - c.x) / c.k, (r.y - c.y) / c.k, r.w / c.k, r.h / c.k), file);
+        // (on a whole pixel, so that nobody sees where they meet)
+        let end = (c.x + self.size.0 * c.k).round();
+        if !self.mirrored || end >= screen.right() {
+            return vec![(screen, of(screen))];
+        }
+        let first = Rect::new(screen.x, screen.y, end - screen.x, screen.h);
+        let second = Rect::new(end, screen.y, screen.right() - end, screen.h);
+        let mut part = of(second);
+        part.w = -part.w;
+        vec![(first, of(first)), (second, part)]
+    }
+
     /// Which part of its pictures, 0 to 1, a rectangle of the layout is. `file`: how large
     /// `picture` is in its file.
     pub fn part_of(&self, r: Rect, file: Option<(f32, f32)>) -> Rect {
@@ -292,7 +314,7 @@ impl Layout {
         let large = room.w + 1.0 >= self.least.0 && room.h + 1.0 >= self.least.1;
         let small = |all: f32, most: f32| most <= 0.0 || all < most;
         let small = small(room.w, self.most.0) && small(room.h, self.most.1);
-        (kept && large && small).then(|| s.area() / (self.size.0 * self.size.1 * c.k * c.k).max(1.0))
+        (kept && large && small).then(|| (s.area() / (self.size.0 * self.size.1 * c.k * c.k).max(1.0)).min(1.0))
     }
 
     pub fn place(&self, name: Id) -> Option<&Place> {
@@ -598,6 +620,7 @@ impl Scene {
             ("layout", "anchor") => l.anchor = pair(value).ok_or_else(bad)?,
             ("layout", "least") => l.least = pair(value).ok_or_else(bad)?,
             ("layout", "most") => l.most = pair(value).ok_or_else(bad)?,
+            ("layout", "beside") if value == "mirrored" => l.mirrored = true,
             ("layout", "fade") => l.fade = pair(value).ok_or_else(bad)?,
             ("box", "at") => {
                 let r = rect(value).ok_or_else(bad)?;
@@ -790,7 +813,7 @@ mod tests {
     use super::*;
 
     fn room(w: f32, h: f32) -> Room {
-        Room { w, h, touch: false, finger: 0.0, screen: Rect::new(0.0, 0.0, w, h) }
+        Room { w, h, touch: false, finger: 0.0, fine: 1.0, screen: Rect::new(0.0, 0.0, w, h) }
     }
 
     /// The one in the middle has to give way to the right and pushes the left one on.
@@ -854,6 +877,24 @@ mod tests {
         // up to its edge, and what is too much goes at the top
         let c = s.layouts[1].cover(room(1800.0, 810.0).screen);
         assert!((c.point((1960.0, 1080.0)).0 - 1800.0).abs() < 0.1 && (c.point((0.0, 1080.0)).1 - 810.0).abs() < 0.1, "{c:?}");
+    }
+
+    #[test]
+    fn a_house_goes_on_beside_itself() {
+        let s = Scene::read("x", "[layout a]\npicture = p\npart = 0 0 1960 1080\nkeep = 0 0 1 1\nanchor = 0 0\nbeside = mirrored").unwrap();
+        assert_eq!(s.check(), [""; 0]);
+        let (l, file) = (&s.layouts[0], Some((2400.0, 1080.0)));
+        // as large as before, and no second one as long as the first is enough
+        let narrow = Rect::new(0.0, 0.0, 1920.0, 1080.0);
+        assert_eq!(l.pieces(narrow, file), [(narrow, Rect::new(0.0, 0.0, 0.8, 1.0))]);
+        let two = l.pieces(Rect::new(0.0, 0.0, 2560.0, 1080.0), file);
+        assert_eq!(two[0].0, Rect::new(0.0, 0.0, 1960.0, 1080.0));
+        assert_eq!(two[1].0, Rect::new(1960.0, 0.0, 600.0, 1080.0));
+        // it begins with what the first one ends with, and goes back from there
+        assert_eq!((two[1].1.x, two[1].1.w), (two[0].1.right(), -0.25));
+        // twice as wide as high and more: both, and larger only where even that ends
+        assert_eq!((l.cover(Rect::new(0.0, 0.0, 3840.0, 1080.0)).k, l.cover(Rect::new(0.0, 0.0, 7840.0, 1080.0)).k), (1.0, 2.0));
+        assert_eq!(s.choose(&room(3840.0, 1080.0)), Some(0));
     }
 
     #[test]

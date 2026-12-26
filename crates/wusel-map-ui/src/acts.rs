@@ -213,7 +213,7 @@ impl Desk {
                 }
                 self.search = t.clone();
             }
-            What::Done => {
+            What::Done | What::Left => {
                 let text = std::mem::take(&mut self.search);
                 self.typed(d, text);
             }

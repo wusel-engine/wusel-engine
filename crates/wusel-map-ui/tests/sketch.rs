@@ -68,10 +68,17 @@ fn from_the_file_page_to_a_map_and_back() {
         assert_eq!((cells(&p, Paint::Mountain), cells(&p, Paint::Land)), (0, land));
         p.click(id("redo"));
         assert_eq!(cells(&p, Paint::Mountain), high);
-        // the other button leaves it to chance again
+        // the other button moves the sheet and changes nothing
         p.drag(MouseButton::Right, a, b);
+        assert_eq!(cells(&p, Paint::Mountain), high);
+        p.drag(MouseButton::Right, b, a);
+        // with Ctrl it is left to chance again
+        p.hold(Key::ControlLeft, true);
+        p.drag(MouseButton::Left, a, b);
+        p.hold(Key::ControlLeft, false);
         assert!(cells(&p, Paint::Mountain) < high);
         p.ctrl(Key::KeyZ);
+        assert_eq!(cells(&p, Paint::Mountain), high);
 
         // four maps, and one of them
         let before = p.desk.doc().clone();
@@ -178,8 +185,10 @@ fn starting_places() {
         p.drag(MouseButton::Left, all[1], to);
         let new = p.desk.recipe().unwrap().sketch.clone().unwrap();
         assert!(new.start(0) == old.start(0) && new.start(1) != old.start(1) && new.start(2) == old.start(2), "{game:?}");
-        // taken away with the other button, and with the sign beside the flags
-        p.press(MouseButton::Right, to);
+        // taken away with Ctrl, and with the sign beside the flags
+        p.hold(Key::ControlLeft, true);
+        p.press(MouseButton::Left, to);
+        p.hold(Key::ControlLeft, false);
         assert!(starts(&p) == 2 && p.reads("Press where player 2 begins"), "{:?}", p.texts());
         p.click(id("kind:0"));
         p.click(id("sketch-take"));
