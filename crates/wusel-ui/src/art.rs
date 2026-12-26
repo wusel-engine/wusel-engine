@@ -4,6 +4,7 @@
 use crate::{
     draw::Pic,
     files::{Change, Files},
+    geom::Rect,
     node::{Sign, id},
     packed::Packed,
 };
@@ -93,6 +94,62 @@ impl HintSet {
     }
 }
 
+/// Where the land lies in the picture of a map whose rows are each pushed on a little further
+/// than the last, so that the corners stay empty.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Slant {
+    /// In pixels: its left end in the uppermost row, that row, its width in every row, its height.
+    pub at: Rect,
+    /// How much further to the right it begins in the last row; less than 0: to the left.
+    pub lean: f32,
+}
+
+impl Slant {
+    /// `None`: it has no empty corners, or it is something else than a land.
+    pub fn of(i: &Image) -> Option<Slant> {
+        let (w, h) = (i.w as usize, i.h as usize);
+        if w < 16 || h < 16 || i.rgba.len() < w * h * 4 {
+            return None;
+        }
+        let solid = |x: usize, y: usize| i.rgba[(y * w + x) * 4 + 3] >= 128;
+        if [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)].iter().all(|c| solid(c.0, c.1)) {
+            return None;
+        }
+        let ends = |y: usize| Some(((0..w).find(|x| solid(*x, y))? as f32, (0..w).rfind(|x| solid(*x, y))? as f32 + 1.0));
+        let top = (0..h).find(|y| ends(*y).is_some())?;
+        let end = (0..h).rfind(|y| ends(*y).is_some())? + 1;
+        let high = end - top;
+        if high < 16 {
+            return None;
+        }
+        // (the first and the last rows may be cut to steps)
+        let (a, b) = (top + 2, end - 3);
+        let ((from, right), (to, _)) = (ends(a)?, ends(b)?);
+        let (step, wide, near) = ((to - from) / (b - a) as f32, right - from, 2.0f32.max(w as f32 * 0.015));
+        let straight = |n: &usize| {
+            let y = a + (b - a) * n / 32;
+            ends(y).is_some_and(|(l, r)| {
+                let filled = (1..8).all(|k| solid((l + (r - l) * k as f32 / 8.0) as usize, y));
+                filled && (l - from - step * (y - a) as f32).abs() <= near && (r - l - wide).abs() <= near
+            })
+        };
+        // (the mark of a start may stick out)
+        let is_land = (0..=32).filter(straight).count() >= 29;
+        let at = Rect::new(from - 2.0 * step, top as f32, wide, high as f32);
+        is_land.then_some(Slant { at, lean: step * high as f32 })
+    }
+
+    /// The largest piece of the land with this shape (width by height), in pixels.
+    pub fn filling(&self, aspect: f32) -> Rect {
+        // (a little of the edge may be half clear)
+        let (wide, high) = (self.at.w - 4.0, self.at.h - 4.0);
+        let part = (wide / (aspect * high + self.lean.abs())).min(1.0);
+        let (w, h) = (aspect * high * part, high * part);
+        let middle = (self.at.x + (self.lean + self.at.w) / 2.0, self.at.y + self.at.h / 2.0);
+        Rect::new(middle.0 - w / 2.0, middle.1 - h / 2.0, w, h)
+    }
+}
+
 /// See `Art::look`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Seen {
@@ -111,6 +168,8 @@ impl Seen {
 pub struct Art {
     /// Size of a picture and when it came.
     pub known: HashMap<Pic, (f32, f32, f64)>,
+    /// Of those with land between empty corners (`Ui::land`).
+    pub slants: HashMap<Pic, Slant>,
     /// Made here, not yet given to the renderer.
     pub fresh: Vec<(Pic, Image)>,
     /// How far the match in a frame (`node::LIVE`) can be seen.
@@ -212,6 +271,7 @@ impl Art {
             all -= bytes;
             self.lent.remove(&pic);
             self.known.remove(&pic);
+            self.slants.remove(&pic);
             self.asked.remove(&pic);
             self.files.change(Change::Remove(pic));
         }

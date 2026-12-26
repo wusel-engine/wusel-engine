@@ -168,10 +168,14 @@ impl Game {
             }
             house::PRODUCTION => {
                 let sum: u32 = outs.iter().map(|p| (p.amount + p.coming) as u32).sum();
-                if sum >= limit || !ins_ok {
+                // A lesson asks for a weapon after its smith had all the time to fill the house with
+                // others, and nothing in it takes those away: what was ordered finds room there.
+                let ordered_only = sum >= limit && b.btype == building::WEAPONSMITH && self.script.setup.tutorial;
+                if sum >= limit && !ordered_only || !ins_ok {
                     return Next::Wait(31);
                 }
-                let goods: Vec<u8> = outs.iter().map(|p| p.good).collect();
+                let room = |p: &&&crate::entity::Pile| !ordered_only || p.has_space(limit as u8);
+                let goods: Vec<u8> = outs.iter().filter(room).map(|p| p.good).collect();
                 let enough: Vec<u8> = goods.iter().copied().filter(|&g| self.has_enough(id, g)).collect();
                 let line = self.tweaks.tool_line;
                 let product = if b.btype == building::TOOLSMITH {
@@ -180,6 +184,9 @@ impl Game {
                     // (alone it is the first in any case)
                     let goods = next.map_or(goods, |g| vec![g]);
                     select_order(&goods, b.last_product, &mut p.tool_orders, &enough)
+                } else if ordered_only {
+                    let p = self.player_mut(owner).unwrap();
+                    select_order(&goods, b.last_product, &mut p.weapon_orders, &enough)
                 } else {
                     self.select_weapon(owner, tribe, &goods, b.last_product, &enough)
                 };

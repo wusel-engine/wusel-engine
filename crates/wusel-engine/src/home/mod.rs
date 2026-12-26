@@ -98,8 +98,11 @@ pub enum Act {
     Platform(crate::menu::MenuAction),
     Fullscreen,
     Screenshot,
-    /// Somebody wants to tell the makers something: take the picture now.
-    Report,
+    /// Somebody wants the help: keep a picture of what is there, then open it.
+    Help,
+    /// Somebody wants to tell the makers something: take the picture now, or (`before`) the one that was
+    /// kept when the help was opened.
+    Report { before: bool },
     /// Out of the match, back to the replay from which it goes on.
     ToReplay,
     /// Show the system's window for folders or files.
@@ -205,6 +208,8 @@ pub struct Home {
     /// Texts of files somebody has dropped on the window.
     dropped: String,
     shell: shell::Shell,
+    /// Where the first page leaves the most room for it, in a window of this size.
+    roomy: Option<((u32, u32), (f32, f32))>,
     /// The match in a frame on the page.
     framed: Option<Framed>,
     minds: minds::Open,
@@ -421,7 +426,12 @@ impl Home {
     /// not wait for campaigns and savegames, too.
     /// In the menu of the original games they are those of this one.
     fn prepare_settings(size: (u32, u32), under: Under) -> Prepared {
-        Self::prepare_with(size, under, Self::settings, drawn::over_match)
+        let world = || {
+            // (what is set in the match is told in the words of the game: they are read here, where nobody waits)
+            crate::my_start::titles();
+            Self::settings()
+        };
+        Self::prepare_with(size, under, world, drawn::over_match)
     }
 
     /// The same for the savegames of a match.
@@ -486,6 +496,7 @@ impl Home {
             report: reporting::world(),
             // (also over a match: what is remembered there is remembered with all the rest)
             memory: Memory::read(&remembered::get(MENU)),
+            starts: crate::my_start::all(),
             ..World::default()
         };
         gather::presets(&mut world);
@@ -578,6 +589,7 @@ impl Home {
             shelf: library::Shelf::open(),
             dropped: String::new(),
             shell: shell::Shell::new(gpu.clone(), format),
+            roomy: None,
             framed: None,
             minds: None,
             bench: None,
@@ -695,6 +707,7 @@ impl Home {
             }
             over::Goal::Help(help) => {
                 self.in_match();
+                self.keep_picture(help.window);
                 self.menu.world.chains = help.all;
                 let all = (0..).zip(help.pictures).filter_map(|(n, i)| Some((n, i?)));
                 for (n, i) in all {
@@ -931,7 +944,14 @@ impl Home {
         self.fit();
         match self.shows_match() {
             Some(view) => {
-                self.shell.window = self.look.skin.window();
+                // (looked at until the match is there: what comes and goes on the page later moves nothing)
+                let known = self.shell.is_there() && self.roomy.is_some_and(|r| r.0 == view.size);
+                if !known && !view.framed && self.menu.page() == "start" && self.menu.top() == wusel_ui::node::id("start") {
+                    let (all, taken) = (self.ui.screen(), self.ui.places());
+                    let at = shell::roomiest(taken.into_iter().map(|p| p.1), (all.w, all.h));
+                    self.roomy = at.map(|at| (view.size, at)).or(self.roomy);
+                }
+                self.shell.window = self.look.skin.window().or(self.roomy.map(|r| r.1));
                 let ready = self.maps.done && (!view.framed || self.clock > SETTLED && !self.is_drawing());
                 self.shell.go_on(dt, &self.menu.world.maps, ready, view, self.menu.world.alone());
             }
@@ -1089,6 +1109,7 @@ impl Home {
                 continue;
             }
             self.ui.lend(pic, i.w as f32, i.h as f32);
+            self.ui.land(pic, &i);
             self.fresh.push_back((pic, i));
         }
         while let Some(later) = &self.later {

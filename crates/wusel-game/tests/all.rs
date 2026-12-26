@@ -17,6 +17,7 @@ mod economy;
 mod folk;
 mod guests;
 mod known;
+mod lessons;
 mod military;
 mod numbers;
 mod pathing;

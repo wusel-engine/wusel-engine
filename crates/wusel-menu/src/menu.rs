@@ -4,7 +4,7 @@
 
 use crate::{
     out::{EditionStep, Out, OwnStep, PlacesStep},
-    pages::{Pages, free::Seated},
+    pages::{Pages, free::{MORE_RULES, Seated}},
     words::{self, Say},
     world::*,
 };
@@ -74,10 +74,10 @@ pub struct Menu {
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 53] = [
+pub const KINDS: [&str; 54] = [
     "start", "extras", "games", "campaigns", "campaign", "briefing", "free", "starts", "repeat", "modes", "maps", "library", "generator", "map-key", "symmetry", "online", "ranked", "saves", "saving", "replays",
     "options", "topic", "first-day", "places", "cleanup", "preset", "presets", "numbers", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits",
-    "news", "welcome", "loading", "result", "minds", "mind", "duel", "help", "plans", "sources", "own-copies", "edition", "setup", "players", "report", "book", "update",
+    "news", "welcome", "loading", "result", "minds", "mind", "duel", "help", "plans", "my-starts", "sources", "own-copies", "edition", "setup", "players", "report", "book", "update",
 ];
 
 /// Nobody comes back to these.
@@ -196,6 +196,11 @@ pub(crate) enum Then {
     TakePlan(Box<Plan>),
     /// Somebody is sure that it can go.
     DropPlan(String),
+    /// What is typed is the name of what is set in the match below.
+    NameStart,
+    /// It gets what is set in the match below.
+    StartAgain(String),
+    DropStart(String),
     /// And the row it will have.
     TakeMind(Box<Mind>, String),
     /// Page and text of an options line: type it or take the usual value.
@@ -427,6 +432,7 @@ impl Menu {
             "editor" => (self.at.maps.for_editor, self.at.generator.for_editor) = (false, false),
             "controls" => self.world.listening = None,
             "mind" => self.insert = None,
+            "saves" => self.at.save_folder = None,
             "report" => self.report_gone(),
             "options" | "topic" => self.left_options(),
             _ => {}
@@ -463,6 +469,8 @@ impl Menu {
             "loading" if self.world.loading.can_stop => return self.out(Out::StopLoading),
             "loading" | "welcome" => return,
             "start" if self.at.single => return self.open_single(ui, 0, false),
+            // (out of the savegames of one map to those of all)
+            "saves" if self.leave_save_folder() => return self.refresh(ui),
             // (out of the group first)
             "library" if !self.at.library.group.is_empty() => return self.open_group(ui, ""),
             "setup" => return self.out(Out::Quit),
@@ -586,6 +594,7 @@ impl Menu {
             "minds" => self.minds(),
             "duel" => self.duel(),
             "plans" => self.plans(),
+            "my-starts" => self.my_starts(),
             "players" => self.players(),
             "report" => self.report(),
             _ => self.insert.as_ref().map_or_else(Page::default, |i| i.page(&self.world, &self.say)),
@@ -603,6 +612,8 @@ impl Menu {
         let looks = match kind {
             "setup" | "own-copies" | "edition" | "update" => "welcome",
             "places" | "cleanup" => "first-day",
+            // (a few lines to turn on and off)
+            "my-starts" => "topic",
             _ => kind,
         };
         let p = Page { id: id(kind), kind: looks.into(), first, folk: self.folk().into(), folks: self.folks(), ..p };
@@ -673,7 +684,11 @@ impl Menu {
                 if parts.is_empty() {
                     return None;
                 }
-                let title = if slot == "support" { self.t("support").into() } else { all.title };
+                let title = match slot.as_str() {
+                    "support" => self.t("support").into(),
+                    "rules" if self.page() == "free" => self.t("rules-word").into(),
+                    _ => all.title,
+                };
                 Page { parts, opens: all.opens, codes: all.codes, ..Page::new("behind", "behind", &title) }
             }
         };
@@ -693,6 +708,22 @@ impl Menu {
             Over::Ask(q, _) => Some(q.id.as_str()),
             _ => None,
         })
+    }
+
+    /// This page is open, or people come back to it from the one that is.
+    pub fn is_on_way(&self, kind: &str) -> bool {
+        self.stack.contains(&kind)
+    }
+
+    /// The key for the help, wherever they are: not while they have to answer something.
+    fn ask_help(&mut self) {
+        let page = self.page();
+        let stays = ["", "help", "mind", BESIDE].contains(&page) || PASSING.contains(&page);
+        // (from a report that was begun in the help "back" leads there)
+        let stays = stays || page == "report" && self.is_on_way("help");
+        if !stays && !self.world.bare && self.asking().is_none() {
+            self.out(Out::AskHelp);
+        }
     }
 
     /// The question is out of date.
@@ -807,7 +838,7 @@ impl Menu {
                 if e.what == What::Focus {
                     return;
                 }
-                let stays = matches!(&*slot, "search" | "people" | "list") || name.starts_with("go:") || slot == "filters" && (name.starts_with("filter:") || name == "unfilter");
+                let stays = matches!(&*slot, "search" | "people" | "list") || name.starts_with("go:") || slot == "filters" && (name.starts_with("filter:") || name == "unfilter") || name == MORE_RULES;
                 if self.page() == "mind" {
                     // (the page has buttons that change something in it, too)
                     self.on_insert(ui, e);
@@ -835,6 +866,9 @@ impl Menu {
                 ui.notify(&self.tw("hold-to", &[("name", &i.name)]), 3.0);
             }
             return;
+        }
+        if e.what == What::Act(Action::Help) {
+            return self.ask_help();
         }
         let name = self.name_of(e.id);
         // (the line stands in lists of several pages, and in those that lie over them)
@@ -944,6 +978,7 @@ impl Menu {
             "minds" => self.on_minds(ui, e, name),
             "duel" => self.on_duel(ui, e, name),
             "plans" => self.on_plans(ui, e, name),
+            "my-starts" => self.on_my_starts(ui, e, name),
             "players" => self.on_players(ui, e, name),
             "report" => self.on_report(ui, e, name),
             "editor" | "new-map" => self.on_editor(ui, e, name),
@@ -997,6 +1032,11 @@ impl Menu {
     /// A number like `1.5` as people write it in their language.
     pub(crate) fn decimal(&self, number: &str) -> String {
         words::decimal(self.world.language, number)
+    }
+
+    /// A text of the client's with something in it; `None` if there is no such text.
+    pub(crate) fn theirs_with(&self, key: &str, with: &[(&str, &str)]) -> Option<String> {
+        (self.say)(key, with)
     }
 
     /// A text of the client's.

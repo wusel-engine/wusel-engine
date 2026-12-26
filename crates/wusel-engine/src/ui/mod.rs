@@ -60,6 +60,7 @@ use wusel_formats::guidat::{Container, Control, GuiDat};
 use wusel_game::entity::Id;
 use wusel_game::folk;
 use wusel_game::game::Command;
+use wusel_game::screen::News;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -431,6 +432,8 @@ pub struct Ui {
     /// The numbers in the upper right corner (`crate::pulse`), and whether the player hides them.
     pub pulse: crate::pulse::Pulse,
     pub pulse_hidden: bool,
+    /// The bar at the upper edge has the time on it (`crate::home::playback`).
+    pub bar_tells_time: bool,
     /// The sign at the small map was pressed.
     pub enlarge: bool,
     /// How large it is itself (option `panel_map`).
@@ -508,6 +511,8 @@ pub struct Ui {
     steel: [Option<SpriteRef>; 2],
     /// Trade building waiting for a map click on its destination.
     pub trade_pick: Option<Id>,
+    /// So many houses are chosen together, with the one whose window is open.
+    pub houses: usize,
     /// The building site whose finished house's window is open.
     set_up: Option<Id>,
     /// The building clicked last cannot be that destination, and why.
@@ -677,6 +682,7 @@ impl Ui {
             question: None,
             pulse: Default::default(),
             pulse_hidden: false,
+            bar_tells_time: false,
             enlarge: false,
             map_size: Default::default(),
             work_area: None,
@@ -744,6 +750,7 @@ impl Ui {
             mark: [None; 2],
             steel: [None; 2],
             trade_pick: None,
+            houses: 1,
             set_up: None,
             trade_refused: None,
             shaman_cast: None,
@@ -952,6 +959,7 @@ impl Ui {
             return;
         }
         self.bars.forget(i);
+        self.script.news.extend(wusel_game::screen::page(i).map(News::Page));
         let dat = &self.dat;
         self.open.retain(|d| {
             dat.containers[d.container]
@@ -1088,11 +1096,16 @@ impl Ui {
     }
 
     pub fn cancel_selection(&mut self) {
-        self.selected_building = None;
         self.work_area = None;
         if self.is_open(tables::ORNAMENTS) && !self.keeps_ornaments() {
             self.close_slot(3);
         }
+        self.unchoose();
+    }
+
+    /// No house is chosen, and none looks chosen: a page that stays open keeps its buttons.
+    fn unchoose(&mut self) {
+        self.selected_building = None;
         for c in (9..=13).chain([tables::ORNAMENTS]) {
             self.release_buttons(c);
         }

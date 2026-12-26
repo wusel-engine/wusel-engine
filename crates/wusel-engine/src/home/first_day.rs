@@ -18,7 +18,7 @@ fn first_day(w: &World) -> FirstDay {
     let replays = if crate::platform::get().replays().is_some() { 0 } else { w.replays.len() };
     let presets = options::store().own().presets.iter().filter(|p| wusel_options::working(&p.0.id).is_none()).count();
     let count = |part: &str| match part {
-        "presets" => presets + w.plans.len(),
+        "presets" => presets + w.plans.len() + w.starts.len(),
         "minds" => w.minds.len(),
         "library" => gather::library_folders().scan().iter().filter(|i| matches!(i.entry.kind, Kind::Map | Kind::Campaign)).count(),
         "saves" => w.saves.len(),

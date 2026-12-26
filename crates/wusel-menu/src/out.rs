@@ -2,7 +2,7 @@
 
 //! What the client has to do.
 
-use crate::world::{Away, Door, Mark, Memory, Mind, Plan, Preset, Recipe};
+use crate::world::{Away, Door, Mark, Memory, Mind, MyStart, Plan, Preset, Recipe};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use wusel_mapkeys::MapKey;
@@ -230,6 +230,9 @@ pub enum Out {
     /// Ask the system to let us see the files (`World::no_access`).
     AskAccess,
     Rescan,
+    /// Somebody wants the help: keep a picture of what they see now (it goes with a report they may
+    /// write from there), then call [`Menu::open_help`](crate::Menu::open_help).
+    AskHelp,
     // ---- reports to the makers ----
     /// Somebody wants to report something: collect what goes with it, first of all a picture of what
     /// they see now, then fill `World::report` and open the page `report`.
@@ -244,6 +247,9 @@ pub enum Out {
     SavePlan(Box<Plan>),
     /// Id of one that can go.
     DeletePlan(String),
+    /// Keep what is set at the beginning of a match under its id. `World` has it already.
+    SaveStart(Box<MyStart>),
+    DeleteStart(String),
     // ---- people ----
     /// Whoever presses a button takes a seat of their own while `true`
     /// (`Seats::open` and not `single`).

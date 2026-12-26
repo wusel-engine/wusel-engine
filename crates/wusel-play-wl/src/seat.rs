@@ -225,6 +225,8 @@ pub struct Place {
     chosen: Option<Pt>,
     /// The place somebody has shown last, until they went there.
     pub signal: Option<Pt>,
+    /// They draw on the land for the others.
+    draws: bool,
     /// The building that was placed last.
     placed: Option<BuildingId>,
 }
@@ -301,6 +303,7 @@ impl Place {
             first: None,
             chosen: None,
             signal: None,
+            draws: false,
             placed: None,
         }
     }
@@ -1309,8 +1312,22 @@ impl Place {
                 self.wheel(a, input, if more { 1.0 } else { -1.0 }, list);
             }
             Do::Chat | Do::TeamChat if down && a.mode.chat => self.write(input.action == Do::TeamChat),
+            Do::Draw if down => self.draws = true,
+            Do::Draw if up => {
+                self.draw_on(a);
+                self.draws = false;
+                self.out.push(Out::Drawn { seat: self.number });
+            }
             action if down => self.key(a, action),
             _ => {}
+        }
+    }
+
+    /// For every picture: what somebody draws goes on to where the pointer is.
+    pub fn draw_on(&mut self, a: Around) {
+        if self.draws && self.hit(self.local()).is_none() {
+            let at = self.node(a.land);
+            self.out.push(Out::Signal { seat: self.number, what: Do::Draw, at: (at.x, at.y) });
         }
     }
 

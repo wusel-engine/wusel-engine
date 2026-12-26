@@ -71,6 +71,8 @@ pub struct Help {
     pub seen: Vec<[f32; 4]>,
     /// And how it looked.
     pub pictures: Vec<Option<Image>>,
+    /// The whole window then, for a report that somebody writes from here.
+    pub window: Option<Image>,
 }
 
 /// A part of the window: x, y, width and height, each as a share of the window's.
@@ -242,6 +244,7 @@ pub(crate) fn help(session: &Session, asked: Asked, part: Share) -> Goal {
         part,
         seen: asked.seen.iter().map(|s| [s.at[0] - left, s.at[1] - top, s.at[2], s.at[3]]).collect(),
         pictures: Vec::new(),
+        window: None,
         question: Some(Question::of(session, asked)),
     }))
 }
@@ -365,6 +368,7 @@ pub(crate) fn look(r: &mut Running) {
         Ok(mut home) => {
             (home.menu.world.may_give_up, home.menu.world.players, home.menu.world.saving) = (givers, players, saving);
             let session = r.table.as_ref().map(|t| &t.session).or(r.scene.as_ref().map(|s| &s.session));
+            home.menu.world.start_now = session.and_then(crate::my_start::of_match);
             home.menu.world.to_replay = session.is_some_and(|s| crate::again::can_go_back(s, r.behind.as_deref()));
             if let Some((ended, outcome)) = told.flatten() {
                 (home.menu.world.ended, home.menu.world.result) = (Some(ended), Some(outcome));
@@ -392,7 +396,7 @@ pub(crate) fn look(r: &mut Running) {
 fn draw_buttons(r: &mut Running) {
     let Some(o) = r.over.as_mut().filter(|o| !o.drawn) else { return };
     o.drawn = true;
-    if !matches!(&o.goal, Some(Goal::Help(h)) if !h.seen.is_empty()) {
+    if !matches!(&o.goal, Some(Goal::Help(_))) {
         return;
     }
     let size = (r.config.width, r.config.height);
@@ -404,16 +408,17 @@ fn draw_buttons(r: &mut Running) {
         Err(e) => return log::warn!("no pictures of the buttons: {e:#}"),
     };
     if let Some(Over { goal: Some(Goal::Help(h)), .. }) = r.over.as_mut() {
-        h.look_at(&rgba, size);
+        h.look_at(rgba, size);
     }
 }
 
 impl Help {
     /// `rgba`: the picture of the whole window.
-    pub fn look_at(&mut self, rgba: &[u8], (w, h): (u32, u32)) {
+    pub fn look_at(&mut self, rgba: Vec<u8>, (w, h): (u32, u32)) {
         let (left, top) = (self.part[0] * w as f32, self.part[1] * h as f32);
         let places: Vec<[f32; 4]> = self.seen.iter().map(|s| [s[0] + left, s[1] + top, s[2], s[3]]).collect();
-        self.pictures = lookup::cut(rgba, (w, h), &places);
+        self.pictures = lookup::cut(&rgba, (w, h), &places);
+        self.window = Some(Image { w, h, rgba });
     }
 }
 
@@ -596,7 +601,8 @@ pub(crate) fn step(r: &mut Running, args: &Args, el: &ActiveEventLoop) -> Vec<Wi
             }
             Act::Display | Act::Fullscreen | Act::Choose(_) | Act::Screenshot | Act::Pointer(..) | Act::Quit => window::act(r, args, el, a),
             Act::GiveUp(player) => give_up(r, player),
-            Act::Report => reporting::from_pages(r, true),
+            Act::Help => reporting::help(r, true),
+            Act::Report { before } => reporting::from_pages(r, true, before),
             // (into another match only from the menu)
             _ => {}
         }

@@ -263,6 +263,7 @@ impl S3Ground {
         land
     }
 
+    #[inline]
     fn index(&self, p: Pos) -> Option<usize> {
         let (x, y) = p.xy();
         ((0..self.width).contains(&x) && (0..self.height).contains(&y)).then(|| (x + y * self.width) as usize)
@@ -564,6 +565,7 @@ impl S3Ground {
     // --- in a match with another game ---
 
     /// What stands here and can stand in another game, too.
+    #[inline]
     pub fn shared(&self, p: Pos) -> Shared {
         let of = |n: &Nature| match (n.kind, n.stage) {
             (NatureKind::Tree, Stage::Growing | Stage::Ripe) => Some(Shared::Tree { grown: n.stage == Stage::Ripe }),
@@ -774,10 +776,12 @@ impl Ground for S3Ground {
         (self.width, self.height)
     }
 
+    #[inline]
     fn wrap(&self, p: Pos) -> Option<Pos> {
         self.index(p).map(|_| p)
     }
 
+    #[inline]
     fn height(&self, p: Pos) -> u8 {
         self.index(p).map_or(0, |i| self.heights[i])
     }
@@ -828,6 +832,7 @@ impl Ground for S3Ground {
         }
     }
 
+    #[inline]
     fn is_blocked(&self, p: Pos) -> bool {
         self.flag(p, BLOCKED)
     }
@@ -877,6 +882,7 @@ impl Ground for S3Ground {
         region.signum() == if by_sea { -1 } else { 1 } && region == self.region(b)
     }
 
+    #[inline]
     fn resource(&self, p: Pos) -> (Resource, u8) {
         let Some(i) = self.index(p) else { return (Resource::Nothing, 0) };
         (Resource::from_index(self.resources[i] as usize).unwrap_or(Resource::Nothing), self.amounts[i])

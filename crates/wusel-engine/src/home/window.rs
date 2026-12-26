@@ -168,8 +168,12 @@ pub(crate) fn act(r: &mut Running, args: &Args, el: &ActiveEventLoop, a: Act) {
             screenshot(r);
             Ok(())
         }
-        Act::Report => {
-            super::reporting::from_pages(r, false);
+        Act::Help => {
+            super::reporting::help(r, false);
+            Ok(())
+        }
+        Act::Report { before } => {
+            super::reporting::from_pages(r, false, before);
             Ok(())
         }
         Act::Pointer(x, y) => {
@@ -206,8 +210,11 @@ pub(crate) fn act(r: &mut Running, args: &Args, el: &ActiveEventLoop, a: Act) {
 
 /// Into a match, from the pages or from another one.
 pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
-    let Begin { session, texture_set, title, map, seats, mission, trial } = b;
+    let Begin { mut session, texture_set, title, map, seats, mission, trial } = b;
     replay::set_trial(trial);
+    if mission.is_none() && !trial {
+        crate::my_start::give(&mut session);
+    }
     crate::pictures::begin(super::look::host(), &session.running().games());
     (r.bar, r.behind, r.people) = (None, None, seats.clone());
     r.waiting.clear();

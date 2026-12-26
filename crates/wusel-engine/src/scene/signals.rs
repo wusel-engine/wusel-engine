@@ -11,13 +11,17 @@ use winit::event::{Touch, TouchPhase};
 use wusel_players::marks::ATTACK;
 
 use super::{Gpu, Scene, landscape, to_screen};
-use crate::fingers::{Key, There};
+use crate::fingers::{Key, Stroke, There};
+use crate::pencil::Lines;
 use crate::session::Session;
 use crate::signals::{self, Pictures, Signals};
 
 #[derive(Default)]
 pub struct Signs {
     all: Signals,
+    lines: Lines,
+    /// The key for drawing is held.
+    draws: bool,
     pictures: Option<Pictures>,
     /// The last frame.
     last: Option<Instant>,
@@ -61,6 +65,55 @@ impl Scene {
         true
     }
 
+    /// The key for drawing on the map goes down, or up.
+    pub fn draw_key(&mut self, on: bool) {
+        if on {
+            self.signs.draws = true;
+            self.draw_to(self.cursor);
+        } else if std::mem::take(&mut self.signs.draws) {
+            self.lift_pencil(true);
+        }
+    }
+
+    /// The same with one press for each.
+    pub(super) fn turn_draw_key(&mut self) {
+        self.draw_key(!self.signs.draws);
+    }
+
+    fn draw_to(&mut self, (x, y): (f32, f32)) {
+        // (every other place is enough for a line)
+        const STEP: u16 = 2;
+        if self.looked.is_some() || matches!(self.session, Session::Replay(_)) {
+            return;
+        }
+        let at = self.shown_cell(x, y).and_then(|p| Some([u16::try_from(p.x).ok()?, u16::try_from(p.y).ok()?]));
+        let Some(at) = at else { return };
+        let color = crate::table::color(self.session.running(), self.player);
+        for order in self.signs.lines.draw(self.player, color, at, STEP) {
+            self.session.command(self.player, order);
+        }
+    }
+
+    fn lift_pencil(&mut self, may_clear: bool) {
+        for order in self.signs.lines.lift(self.player, may_clear) {
+            self.session.command(self.player, order);
+        }
+    }
+
+    /// Once per frame: what the key and the fingers draw.
+    fn draw_on(&mut self) {
+        for stroke in self.fingers.strokes() {
+            match stroke {
+                Stroke::To([x, y]) => self.draw_to((x, y)),
+                Stroke::Up => self.lift_pencil(true),
+                Stroke::Away => self.lift_pencil(false),
+            }
+        }
+        if self.signs.draws {
+            self.draw_to(self.cursor);
+        }
+    }
+
     /// What somebody has in hand who tries things ([`crate::lab`]) goes to a point of the view.
     /// False: they have nothing, or there is no land.
     pub fn put_here(&mut self, x: f32, y: f32) -> bool {
@@ -87,14 +140,14 @@ impl Scene {
     /// The buttons for fingers, as they are now.
     pub fn lay_fingers(&mut self) {
         let has = self.touch_ui && crate::options::on("touch_buttons");
-        let there = There { minute: has && self.may_skip(), view: has.then_some(self.select_mode), signals: self.has_signal_button(), question: self.touch_ui, chat: None };
+        let there = There { minute: has && self.may_skip(), view: has.then_some(self.select_mode), signals: self.has_signal_button("signals"), pencil: self.has_signal_button("map_drawing"), question: self.touch_ui, chat: None };
         let density = crate::home::folders::density() / self.stretched.max(0.1);
         self.ui.fingers = self.fingers.lay(there, self.open_land(self.ui.screen), density, crate::ui::fingers::LEAST).to_vec();
         self.ui.help_at = self.fingers.question();
     }
 
     /// A finger on the view, in the game's pixels: whether it is on one of the buttons, and which
-    /// one it has pressed.
+    /// one it has pressed. (While one finger draws, [`Self::press_pencil`] comes next.)
     pub fn press_button(&mut self, t: &Touch) -> Option<Option<Key>> {
         let (x, y) = (t.location.x as f32, t.location.y as f32);
         // (windows are above them)
@@ -108,6 +161,17 @@ impl Scene {
             _ => {}
         }
         pressed
+    }
+
+    /// While one finger draws: `None` if this one does not, or what is to be done with it instead
+    /// ([`crate::fingers::Fingers::draw`]).
+    pub fn press_pencil(&mut self, t: &Touch) -> Option<Vec<Touch>> {
+        let (x, y) = (t.location.x as f32, t.location.y as f32);
+        // (the small map moves the view as ever)
+        if t.phase == TouchPhase::Started && (self.ui.covers(x, y) || self.cell_on_map(x, y).is_some()) {
+            return None;
+        }
+        self.fingers.draw(t)
     }
 
     /// The land was tapped or clicked after a signal was chosen with the button.
@@ -127,13 +191,13 @@ impl Scene {
         signals::mates(self.session.running(), self.session.player_names(), &here)
     }
 
-    /// Fingers were used here, and there is somebody who could see a signal.
-    fn has_signal_button(&self) -> bool {
-        if !self.touch_ui || !crate::options::on("signals") {
+    /// Fingers were used here, and there is somebody who could see a signal, or a line.
+    fn has_signal_button(&self, option: &str) -> bool {
+        if !self.touch_ui || !crate::options::on(option) {
             return false;
         }
         if let Session::Replay(v) = &self.session {
-            return !v.company().is_empty();
+            return option == "signals" && !v.company().is_empty();
         }
         let m = self.session.running();
         let mut others = self.session.player_names().into_keys().chain(self.company.iter().map(|c| c.0));
@@ -142,6 +206,7 @@ impl Scene {
 
     /// Once per frame: what has come.
     pub(super) fn look_for_signals(&mut self) {
+        self.draw_on();
         let dt = self.signs.last.replace(Instant::now()).map_or(0.0, |t| t.elapsed().as_secs_f32());
         if let Session::Replay(v) = &mut self.session {
             // (each view of this screen gets them all)
@@ -163,6 +228,7 @@ impl Scene {
             names.extend(self.company.iter().cloned());
             names
         };
+        self.signs.lines.look(m, dt.min(1.0), names);
         let new = self.signs.all.look(m, dt.min(1.0), names);
         if new.is_empty() {
             return;
@@ -219,22 +285,26 @@ impl Scene {
 
     /// On the land, under the interface.
     pub(super) fn draw_signals(&mut self, gpu: &Gpu, (w, h): (u32, u32)) {
-        if self.signs.all.is_empty() {
+        if self.signs.all.is_empty() && self.signs.lines.is_empty() {
             return;
         }
-        let (viewer, mut open) = (self.viewer(), self.open_land((w, h)));
+        let (viewer, land) = (self.viewer(), self.open_land((w, h)));
+        let mut open = land;
         // (the arrows at the edge stay above the messages)
         open[3] = self.ui.messages_top().map_or(open[3], |y| y.clamp(open[3] / 2.0, open[3]));
         let camera = self.over_land(w, h);
         let pictures = self.signs.pictures.get_or_insert_with(|| Pictures::new(gpu, &mut self.sprites.atlas));
         let m = self.session.running();
         let world = &self.session.game().world;
-        let spot = |s: &signals::Seen| {
-            let p = Pos::new(s.shown.at[0].into(), s.shown.at[1].into());
+        let spot = |at: [u16; 2]| {
+            let p = Pos::new(at[0].into(), at[1].into());
             let at = landscape::point_pos(p.x as u32, p.y as u32, *world.height.get(world.idx(p))?);
             Some(to_screen(&camera, w, h, at))
         };
-        let all = self.signs.all.of(m, viewer).map(|s| (s, spot(s)));
+        let zoom = self.camera.zoom;
+        let lines: Vec<_> = self.signs.lines.of(m, viewer).flat_map(|l| l.ink(zoom, spot)).collect();
+        pictures.draw_lines(&mut self.ui_batch, &lines, land, signals::scale(h as f32));
+        let all = self.signs.all.of(m, viewer).map(|s| (s, spot(s.shown.at)));
         pictures.draw(&mut self.ui_batch, all, open, signals::scale(h as f32), 0.0);
     }
 
@@ -244,10 +314,19 @@ impl Scene {
         let m = self.session.running();
         let shows = crate::options::on("attack_marks") && self.viewer() == Some(self.player);
         let attacks: Vec<(Pos, f32)> = if shows { self.mil.attacks(g.tick).collect() } else { Vec::new() };
-        if !attacks.is_empty() {
+        if !attacks.is_empty() || !self.signs.lines.is_empty() {
             self.signs.pictures.get_or_insert_with(|| Pictures::new(gpu, &mut self.sprites.atlas));
         }
         let Some(pictures) = &self.signs.pictures else { return };
+        // (closer than the points of the map's picture they need not be)
+        let step = u16::try_from(g.world.w / 200).unwrap_or(1).max(1);
+        for line in self.signs.lines.of(m, self.viewer()) {
+            for at in line.places(step) {
+                for spot in self.spots_on_maps(Pos::new(at[0].into(), at[1].into())) {
+                    pictures.draw_dot(&mut self.ui_batch, line.color, spot);
+                }
+            }
+        }
         for (at, age) in attacks {
             for spot in self.spots_on_maps(at) {
                 pictures.draw_mark(&mut self.ui_batch, ATTACK, age, spot);

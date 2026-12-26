@@ -332,6 +332,10 @@ pub struct ScriptState {
     pub land_explored_check: bool,
     /// Events raised while the interpreter was busy (sent afterwards).
     pub pending: Vec<(u8, Vec<i32>)>,
+    /// What the script wants to know of the screens (`screen.rs`).
+    pub asked: Vec<crate::screen::Asked>,
+    /// What a lesson has on the screen (`screen.rs`).
+    pub lesson: crate::screen::Lesson,
     /// Messages for the client; drained by it.
     #[serde(skip)]
     pub outbox: Vec<ScriptOutput>,
@@ -847,20 +851,47 @@ impl Game {
     }
 
     /// `AddBuilding(Ex)`: first suitable site in spiral entries
-    /// 0..Last(ring)−1; finished building; military buildings claim land.
-    pub fn script_add_building(&mut self, x: i32, y: i32, p: u8, btype: u16, ring: usize) -> Id {
+    /// 0..Last(ring)−1; finished building; military buildings claim land. `by_rules`: only where
+    /// the player could build it, too.
+    pub fn script_add_building(&mut self, x: i32, y: i32, p: u8, btype: u16, ring: usize, by_rules: bool) -> Id {
         let tribe = self.tribe_of(p);
         let military = self.is_military_type(tribe, btype);
         let sp = Spiral::get();
         let end = sp.last(ring);
         for e in &sp.entries[..end] {
             let at = Pos::new(x + e.dx as i32, y + e.dy as i32);
-            let id = self.script_building_at(p, btype, at, military);
+            let fits = if by_rules { self.can_place_script(p, btype, at, military) } else { self.script_takes(p, btype, at, military) };
+            let id = if fits { self.script_puts(p, btype, at) } else { 0 };
             if id != 0 {
                 return id;
             }
         }
         0
+    }
+
+    /// Whether a map's script gets its house at this very place. The original's scripts ask the
+    /// rules for building, but only hear "no" where everything is right and the ground is too
+    /// steep: on wrong ground, on foreign land and where something stands, the house comes to stand
+    /// all the same.
+    fn script_takes(&mut self, p: u8, btype: u16, at: Pos, military: bool) -> bool {
+        if !self.world.inside(at) || self.entities.building(self.world.map_obj[self.world.idx(at)]).is_some() {
+            return false;
+        }
+        let tribe = self.tribe_of(p);
+        // (the water says which way "a port" and "a shipyard" face)
+        if self.dark_playable(p) || matches!(btype, 31 | 32) {
+            return self.can_place_script(p, btype, at, military);
+        }
+        let Some(info) = self.building_info(tribe, btype) else { return false };
+        if tribe == crate::military::DARK_TRIBE {
+            return self.script_takes_dark(p, &info, at);
+        }
+        // (a first tower stands on nobody's land)
+        let owner = if military { 0 } else { p };
+        self.world.near_edge(at, 16)
+            || crate::build::is_mine(&info)
+            || !self.may_stand(p, owner, &info, at)
+            || self.levelling(p, owner, &info, at).is_some()
     }
 
     /// `AddSettlers`: `n` people around the place, as many as there is room for. The last of them.
@@ -934,8 +965,16 @@ impl Game {
 
     /// The building if it can stand at this very place, else 0.
     pub(crate) fn script_building_at(&mut self, p: u8, btype: u16, at: Pos, military: bool) -> Id {
-        if !self.can_place_script(p, btype, at, military) {
-            return 0;
+        if self.can_place_script(p, btype, at, military) { self.script_puts(p, btype, at) } else { 0 }
+    }
+
+    fn script_puts(&mut self, p: u8, btype: u16, at: Pos) -> Id {
+        let info = self.building_info(self.tribe_of(p), btype);
+        // (trees and stones in its place are gone, and with them what they take around them)
+        for c in info.iter().flat_map(|i| i.footprint.cells(i.hotspot)).map(|(dx, dy)| at.offset(dx, dy)) {
+            if self.world.inside(c) && self.object_reach(self.world.deco[self.world.idx(c)]) > 0 {
+                self.remove_object(c);
+            }
         }
         let Some(id) = self.place_finished_building(p, btype, at) else {
             return 0;
