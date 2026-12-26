@@ -537,6 +537,8 @@ pub struct Tweaks {
     /// A script decides who wins and who is out, not the usual rule
     /// (`wusel_match::script`).
     pub script_decides: bool,
+    /// Map scripts have the words of the Settlers United plugin, too (`script_api::su`).
+    pub united_scripts: bool,
     /// What the players have agreed on (`agreed.rs`).
     pub agreed: crate::agreed::Agreed,
 }
@@ -611,7 +613,7 @@ impl Game {
         ai_slots: bool,
         starts: &[Option<Pos>],
     ) -> wusel_formats::Result<Self> {
-        let tribes = setup.tribes.clone();
+        let (tribes, united) = (setup.tribes.clone(), setup.united);
         // who has chosen the Dark Tribe (a map that prescribes it means that of the campaigns)
         let played: Vec<crate::dark::DarkPlayer> = map
             .players()?
@@ -699,7 +701,7 @@ impl Game {
             veh: Default::default(),
             dark: Default::default(),
             explore: None,
-            tweaks: Tweaks::default(),
+            tweaks: Tweaks { united_scripts: united, ..Tweaks::default() },
             forbidden: Vec::new(),
             revealed: Vec::new(),
         };

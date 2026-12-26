@@ -1886,9 +1886,15 @@ impl Setup {
             setup.start_resources = self.goods.clamp(1, 3);
             setup.slots = self.s4_slots();
         }
+        let tweaks = options::s4(&self.options);
+        setup.united = tweaks.united_scripts;
+        if setup.united && setup.script_name.ends_with(".map") && !self.map.name.is_empty() {
+            // (such a script can ask for it, and the file may be called something else elsewhere)
+            setup.script_name = format!("{}.map", self.map.name);
+        }
         let starts: Vec<_> = self.begins(&[]).into_iter().map(|at| at.map(|(x, y)| S4Pos::new(x.into(), y.into()))).collect();
         let mut game = Game::from_map_at(map, rules, setup, &starts).map_err(|e| e.to_string())?;
-        game.tweaks = options::s4(&self.options);
+        game.tweaks = tweaks;
         if self.campaign {
             game.tweaks.agreed = Default::default();
             // (a mission is made for the towers it begins with, and its script says who attacks)

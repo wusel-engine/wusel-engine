@@ -267,6 +267,15 @@ impl Ui {
         self.push_msg(text, pos, 165, true, false);
     }
 
+    /// A script's own words that go again after so many seconds (0 and less: never).
+    pub fn push_told(&mut self, text: String, pos: Option<Pos>, seconds: i32) {
+        self.push_msg(text.clone(), pos, 165, seconds <= 0, false);
+        if let Some(m) = self.script.messages.last_mut().filter(|m| seconds > 0 && m.text == text) {
+            // (one step every 20 frames)
+            m.ttl = seconds.saturating_mul(3).min(u16::MAX.into());
+        }
+    }
+
     /// A script's own words (`dbg.stm`): permanent, with the player's colour
     /// as its picture like a line of chat.
     pub fn push_literal(&mut self, text: String) {

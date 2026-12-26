@@ -4867,6 +4867,7 @@ version = "0.5.0"
 dependencies = [
  "anyhow",
  "bincode",
+ "libm",
  "log",
  "serde",
  "serde-reflection",

@@ -543,6 +543,8 @@ pub const OPTIONS: &[Opt] = &[
     rule("priests_place", C::Gameplay, &[S4], Kind::Switch, [0, 0, 1]),
     rule("healed_leave", C::Gameplay, &[S4], Kind::Switch, [0, 0, 1]),
     rule("houses_heal", C::Gameplay, &[S4], Kind::Switch, [0, 0, 0]),
+    // (only maps that need it notice)
+    rule("united_scripts", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     local("game_speed", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),
     local("turn_back", C::Gameplay, ALL, Kind::Switch, [0, 0, 1]),
     local("after_match", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),

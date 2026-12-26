@@ -30,7 +30,7 @@ pub struct Signs {
 impl Scene {
     /// Whose eyes the map is seen with: their signals, and whom they are deceived by. `None`:
     /// the whole map is shown, with everybody as they are.
-    pub(super) fn viewer(&self) -> Option<u8> {
+    pub(crate) fn viewer(&self) -> Option<u8> {
         (!self.outside).then_some(self.player)
     }
 
@@ -283,13 +283,17 @@ impl Scene {
             match told {
                 crate::told::Told::Line { text, at, is_error } => self.ui.push_message(text, at.map(place), is_error),
                 crate::told::Told::Look(at) => self.center_on(place(at)),
-                crate::told::Told::Point(at) => {
-                    self.signs.all.point(viewer[0], at);
-                    if self.audio.is_heard() && signals::may_sound() {
-                        self.audio.signal(signals::sound_of(Signal::Look));
-                    }
-                }
+                crate::told::Told::Point(at) => self.point_out(place(at), signals::STAY),
             }
+        }
+    }
+
+    /// A script shows a place to whoever looks here, for so many seconds.
+    pub(crate) fn point_out(&mut self, at: Pos, stay: f32) {
+        let viewer = self.viewer();
+        self.signs.all.point(viewer, [at.x as u16, at.y as u16], stay);
+        if self.audio.is_heard() && signals::may_sound() {
+            self.audio.signal(signals::sound_of(Signal::Look));
         }
     }
 

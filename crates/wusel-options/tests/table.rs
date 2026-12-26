@@ -101,6 +101,7 @@ fn shared_or_personal() {
         "priests_place",
         "healed_leave",
         "houses_heal",
+        "united_scripts",
         "first_fog",
         "more_tribes",
         "handicap",
