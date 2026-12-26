@@ -77,6 +77,7 @@ newest state. `python3 -I library/test_build.py` tests its rules.
 | `ids.json` | written by the program; keep it in the repository |
 | `facts.json.gz` | what the program has read so far, not in the repository: it holds pictures of all maps. Without it everything is read again |
 | `official.txt` | made once from installed games: `build.py --tool … --official <their map folders>` |
+| `shipped.txt` | hashes of the maps by players that come with The Settlers IV; `collection.py` gives them no address |
 
 - `permission` is `licence` (the licence allows it), `yes` (we asked; say in `yes_from` who, when and where), `open`
   (nobody asked yet, or no answer)
