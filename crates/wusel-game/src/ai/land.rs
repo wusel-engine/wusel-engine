@@ -3,12 +3,14 @@
 //! makes carriers again of specialists who have nothing left to do.
 
 use super::desk::Desk;
-use super::eco::{EcoAi, b};
+use super::eco::{EcoAi, b, sq_amount};
+use super::needs::{COAL, GOLD, IRON, LITTLE, MOUNTAIN_STONES, ROCKS};
 use super::{PlayerAi, SQ, sq_center, sq_of};
 use crate::entity::{Entity, Id, Kind};
 use crate::game::{Command, Game};
 use crate::grid::{Pos, Spiral};
-use crate::specialists::{GEOLOGIST, PIONEER};
+use crate::ids::{good, settler::CARRIER};
+use crate::specialists::{GEOLOGIST, PIONEER, SABOTEUR, is_sign};
 use crate::world::ground;
 
 /// A tower stands inside if everything so far beyond its own claim is ours, too.
@@ -17,10 +19,22 @@ const BEYOND: i32 = 12;
 const STEP: usize = 5;
 /// The tower next to the first building of all stays.
 const HOME: i32 = 16;
-/// Nobody's fields a square has to have before a pioneer goes there.
+/// Nobody's fields a square has to have before pioneers go there.
 const WORTH: i32 = 24;
-/// Pioneers keep so many squares away from foreign land, and from each other.
+/// Pioneers keep so many squares away from foreign land, and a group from the next one.
 const APART: i32 = 2;
+/// So many pioneers go to the same place together.
+const GROUP: usize = 5;
+/// One pioneer for so many carriers: whoever digs carries nothing.
+const FOR_EACH: u32 = 6;
+/// So many fields of the way are worth one of the land.
+const WAY: i32 = 3;
+/// A group that lacks somebody comes before a new aim.
+const JOINS: i32 = 300;
+/// A tool for a specialist is only made with more iron than this.
+const SPARE_IRON: u32 = 8;
+/// Geologists are out for a while and at home three times as long.
+const OUT: u32 = 3 * 840;
 
 impl EcoAi {
     /// One tower at a time whose land others hold now: the soldier and half of the stones and
@@ -49,37 +63,79 @@ impl EcoAi {
         g.entities.of(player).filter(idle).map(|e| (e.id, e.pos)).collect()
     }
 
-    /// Sends its pioneers to nobody's land along the border, first to where there is something in
-    /// the ground, and calls for more of them up to `most`; without such land they carry things.
-    pub(super) fn pioneers(&self, g: &mut Desk, player: u8, pa: &PlayerAi, most: u32) {
-        let mut taken: Vec<(i32, i32)> = g.specialists.units.iter().filter(|(id, _)| g.entities.get(**id).is_some_and(|e| e.owner == player)).map(|(_, s)| sq_of(s.order)).collect();
-        let apart = |a: (i32, i32), b: (i32, i32)| (a.0 - b.0).abs().max((a.1 - b.1).abs());
+    /// Of what lies in the ground this counts so much: most of all the stones if it has few of
+    /// them, then coal, iron and gold that it lacks.
+    fn lacks_in_ground(&self, g: &Game, player: u8) -> [(i32, i32); 5] {
+        let codes = [(MOUNTAIN_STONES, 6), (ROCKS, 6), (COAL, 4), (IRON, 4), (GOLD, 4)];
+        let there = codes.map(|c| self.in_ground(g, player, c.0));
+        let stones = there[0] + there[1] >= 2 * LITTLE;
+        std::array::from_fn(|k| {
+            let (code, weight) = codes[k];
+            let enough = if k < 2 { stones } else { there[k] >= LITTLE };
+            (code, if enough { 1 } else { weight })
+        })
+    }
+
+    /// Where pioneers could go: squares along the border with nobody's fields, and what the land
+    /// there and behind it is worth.
+    fn free_land(&self, g: &Game, player: u8) -> Vec<(i32, (i32, i32))> {
         let res = &g.ai.res;
-        let places: Vec<(i32, (i32, i32))> = self
-            .border
-            .iter()
-            .flat_map(|&(x, y)| [(x, y), (x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)])
-            .filter_map(|q| {
-                let s = res.get(q.0, q.1)?;
-                let foreign = (-APART..=APART).flat_map(|dx| (-APART..=APART).map(move |dy| (q.0 + dx, q.1 + dy))).filter_map(|n| res.get(n.0, n.1)).any(|s| s.owners().any(|o| o != player));
-                let water = i32::from(s.ground[0]) + i32::from(s.ground[6]);
-                let free = i32::from(s.owned_by(0u8)) - water;
-                // coal, iron, gold and stones
-                let ore: i32 = [1, 2, 3, 5, 6].iter().map(|&k| i32::from(s.res[k])).sum();
-                (!foreign && free >= WORTH).then_some((free + ore.min(400), q))
-            })
-            .collect();
+        let weights = self.lacks_in_ground(g, player);
+        let around = |q: (i32, i32), r: i32| (-r..=r).flat_map(move |dx| (-r..=r).map(move |dy| (dx, dy))).map(move |(dx, dy)| ((q.0 + dx, q.1 + dy), dx.abs().max(dy.abs())));
+        let ore = |q: (i32, i32)| -> i32 { weights.iter().map(|w| w.1 * sq_amount(g, q.0, q.1, w.0) as i32).sum() };
+        let mut squares: Vec<(i32, i32)> = self.border.iter().flat_map(|&(x, y)| [(x, y), (x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]).collect();
+        squares.sort_unstable();
+        squares.dedup();
+        let worth = |q: (i32, i32)| {
+            let s = res.get(q.0, q.1)?;
+            let foreign = around(q, APART).filter_map(|(n, _)| res.get(n.0, n.1)).any(|s| s.owners().any(|o| o != player));
+            let water = i32::from(s.ground[0]) + i32::from(s.ground[6]);
+            let free = i32::from(s.owned_by(0u8)) - water;
+            // (what lies behind it counts, too: they work their way there)
+            let ahead = |(n, far): ((i32, i32), i32)| res.get(n.0, n.1).filter(|s| s.owned_by(0u8) > 0).map_or(0, |_| ore(n) / (1 + far));
+            (!foreign && free >= WORTH).then(|| (free + around(q, APART).map(ahead).sum::<i32>().min(1000), q))
+        };
+        squares.into_iter().filter_map(worth).collect()
+    }
+
+    /// Sends its pioneers to nobody's land along the border, in groups, first to where there is
+    /// something in the ground that it lacks, and calls for more of them up to `most`; without
+    /// such land they carry things.
+    pub(super) fn pioneers(&self, g: &mut Desk, player: u8, pa: &PlayerAi, most: u32) {
+        let idle = Self::idle_specialists(g, player, PIONEER);
+        let there = pa.census.settlers(PIONEER);
+        let most = most.min((pa.census.settlers(CARRIER) + there) / FOR_EACH);
+        if idle.is_empty() && there >= most {
+            return;
+        }
+        let digs = |id: Id| g.entities.get(id).is_some_and(|e| e.owner == player) && g.entities.settler(id).is_some_and(|s| s.stype == PIONEER);
+        let mut taken: Vec<(i32, i32)> = g.specialists.units.iter().filter(|(id, _)| digs(**id)).map(|(_, s)| sq_of(s.order)).collect();
+        let apart = |a: (i32, i32), b: (i32, i32)| (a.0 - b.0).abs().max((a.1 - b.1).abs());
+        let places = self.free_land(g, player);
         let mut orders = Vec::new();
-        for (id, at) in Self::idle_specialists(g, player, PIONEER) {
+        for (id, at) in idle {
             let sector = g.tiling().sector(&g.world, at);
-            let cell = |q: (i32, i32)| {
+            // (not all of them on the same field)
+            let cell = |q: (i32, i32), n: usize| {
                 let cells = (0..SQ * SQ).map(|k| Pos::new(q.0 * SQ + k % SQ, q.1 * SQ + k / SQ)).filter(|&c| g.world.inside(c));
-                let ours = |c: &Pos| g.world.owner_at(*c) == 0 && !g.world.blocked(*c) && g.tiling().sector(&g.world, *c) == sector;
-                cells.filter(ours).min_by_key(|c| (c.dist(at), c.y, c.x))
+                let free = |c: &Pos| g.world.owner_at(*c) == 0 && !g.world.blocked(*c) && g.tiling().sector(&g.world, *c) == sector;
+                let mut free: Vec<Pos> = cells.filter(free).collect();
+                free.sort_unstable_by_key(|c| (c.dist(at), c.y, c.x));
+                free.get(3 * n).or(free.first()).copied()
             };
-            let mut best: Vec<_> = places.iter().filter(|p| taken.iter().all(|t| apart(*t, p.1) > APART)).map(|p| (p.0 - 3 * sq_center(p.1.0, p.1.1).dist(at), p.1)).collect();
+            let mates = |q: (i32, i32)| taken.iter().filter(|t| apart(**t, q) <= 1).count();
+            let near = |q: (i32, i32)| taken.iter().any(|t| apart(*t, q) <= APART);
+            let mut best: Vec<(i32, (i32, i32), usize)> = places
+                .iter()
+                .filter_map(|&(worth, q)| {
+                    let n = mates(q);
+                    let way = WAY * sq_center(q.0, q.1).dist(at);
+                    let goes = if n > 0 { n < GROUP } else { !near(q) };
+                    goes.then_some((worth - way + if n > 0 { JOINS } else { 0 }, q, n))
+                })
+                .collect();
             best.sort_unstable_by(|a, b| b.cmp(a));
-            match best.iter().take(4).find_map(|p| cell(p.1).map(|c| (p.1, c))) {
+            match best.iter().take(4).find_map(|p| cell(p.1, p.2).map(|c| (p.1, c))) {
                 Some((q, to)) => {
                     taken.push(q);
                     orders.push(Command::MoveSpecialists { player, ids: vec![id], to });
@@ -87,26 +143,53 @@ impl EcoAi {
                 None => orders.push(Command::DismissSpecialists { player, ids: vec![id] }),
             }
         }
-        let there = pa.census.settlers(PIONEER);
-        let called = g.players[usize::from(player) - 1].want_special[usize::from(PIONEER - crate::specialists::SABOTEUR)];
-        if there < most && called <= 0 && places.len() > there as usize && pa.census.stock(crate::ids::good::SHOVEL) > 0 {
-            orders.push(Command::WantSpecialists { player, stype: PIONEER, delta: 1 });
+        if there < most && !places.is_empty() {
+            Self::call(g, player, pa, PIONEER, good::SHOVEL, 1, &mut orders);
         }
         orders.into_iter().for_each(|o| g.ai_cmd(player, o));
     }
 
-    /// Geologists look at a mountain nearby; those who have done so carry things again.
-    pub(super) fn geologists(&self, g: &mut Desk, player: u8) {
-        let mountain = |c: Pos| g.world.inside(c) && g.world.ground[g.world.idx(c)] >> 4 == 2;
-        let around = |at: Pos, r: usize| Spiral::get().up_to(r).iter().map(move |e| at.offset(e.dx.into(), e.dy.into()));
+    /// One more specialist, if more than `keeps` of his tools are there; else one of them is made.
+    fn call(g: &Game, player: u8, pa: &PlayerAi, stype: u16, tool: u8, keeps: u32, orders: &mut Vec<Command>) {
+        let p = &g.players[usize::from(player) - 1];
+        let called = p.want_special[usize::from(stype - SABOTEUR)];
+        if called > 0 {
+            return;
+        }
+        if pa.census.stock(tool) > keeps {
+            orders.push(Command::WantSpecialists { player, stype, delta: 1 });
+        } else if pa.census.built(b::TOOLSMITH) > 0 && p.tool_orders[usize::from(tool)] == 0 && pa.census.stock(good::IRONBAR) > SPARE_IRON {
+            orders.push(Command::SetToolOrder { player, good: tool, count: 1 });
+        }
+    }
+
+    /// Geologists look at the mountains in its land now and then, up to `most` of them; those who
+    /// have done so carry things again.
+    pub(super) fn geologists(&self, g: &mut Desk, player: u8, pa: &PlayerAi, most: u32) {
+        let out = (g.tick / OUT) % 4 == 1;
+        let w = &g.world;
+        let mountain = |c: Pos| w.inside(c) && w.ground[w.idx(c)] >> 4 == 2;
+        let signed = |c: Pos| Spiral::get().up_to(4).iter().map(|e| c.offset(e.dx.into(), e.dy.into())).any(|n| w.inside(n) && is_sign(w.deco[w.idx(n)]));
+        let known = |c: Pos| mountain(c) && !w.blocked(c) && w.owner_at(c) == player && !signed(c);
+        let squares = || self.own_squares(g, player).into_iter().map(|q| sq_center(q.0, q.1)).filter(|c| known(*c));
         let mut orders = Vec::new();
+        let mut taken: Vec<Pos> = Vec::new();
         for (id, at) in Self::idle_specialists(g, player, GEOLOGIST) {
-            let sector = g.tiling().sector(&g.world, at);
-            let unknown = |c: &Pos| mountain(*c) && !g.world.blocked(*c) && g.world.owner_at(*c) == player && g.tiling().sector(&g.world, *c) == sector;
-            orders.push(match around(at, 40).find(unknown).filter(|_| !mountain(at)) {
-                Some(to) => Command::MoveSpecialists { player, ids: vec![id], to },
+            let sector = g.tiling().sector(w, at);
+            let fits = |c: &Pos| g.tiling().sector(w, *c) == sector && taken.iter().all(|t| t.dist(*c) > SQ);
+            let to = if out { squares().filter(fits).min_by_key(|c| (c.dist(at), c.y, c.x)) } else { None };
+            orders.push(match to {
+                Some(to) => {
+                    taken.push(to);
+                    Command::MoveSpecialists { player, ids: vec![id], to }
+                }
                 None => Command::DismissSpecialists { player, ids: vec![id] },
             });
+        }
+        let there = pa.census.settlers(GEOLOGIST);
+        // (not before there is a smith: the first hammers are his and the builders')
+        if out && there < most && pa.census.built(b::TOOLSMITH) > 0 && orders.is_empty() && squares().nth(there as usize).is_some() {
+            Self::call(g, player, pa, GEOLOGIST, good::HAMMER, 1, &mut orders);
         }
         orders.into_iter().for_each(|o| g.ai_cmd(player, o));
     }

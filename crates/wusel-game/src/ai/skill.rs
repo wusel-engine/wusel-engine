@@ -25,7 +25,7 @@ macro_rules! skill {
 skill! {
     /// Time to look for the place of a building, in a hundred of the original's.
     think: 100,
-    /// Pioneers that take land without towers; geologists are only called back with them.
+    /// Pioneers that take land without towers, in groups.
     pioneers: 0,
     /// Towers begun at the same time while boards or stones are short.
     short_towers: 1,
@@ -46,15 +46,19 @@ skill! {
     fish: 42,
     /// Bowmen for a hundred swordsmen.
     bows: 50,
-    /// Soldiers of the second and the third level it orders at once; 0, 0: in turn, as the original.
-    second: 0,
-    third: 0,
+    /// The level its soldiers shall have if there is gold: with a gold smelter at work it trains
+    /// lower ones only while weapons pile up or it is weak. 0: as the original.
+    trains: 0,
     /// Percent of the strength over its enemy that the scripts' variables ask for before it attacks.
     caution: 100,
     /// Of a hundred attacks so many go for a single tower, with one squad.
     raids: 20,
     /// Carriers without work that are enough: with fewer it builds another house.
     spare: 30,
+    /// Houses at the same time when nobody at all is left to carry anything.
+    homes: 1,
+    /// Geologists that look at the mountains now and then.
+    geologists: 0,
     /// Leaders it orders at once.
     leaders: 12,
     /// In an attack its swordsmen go for the bowmen nearby first.

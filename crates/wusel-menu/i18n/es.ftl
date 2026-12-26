@@ -537,8 +537,8 @@ page-all-count = { $places } plazas: { $people } personas, { $computers } jugado
 page-all-who-help = Todos los jugadores IA pasan a ser este, donde pueda jugar.
 page-all-level = Fuerza de todos
 page-all-level-pick-help = Todos los jugadores IA tendrán esta fuerza, también los que se añadan.
-page-all-temper = Carácter de todos
-page-all-temper-pick-help = Todos los jugadores IA tendrán este carácter, también los que se añadan.
+page-all-temper = Comportamiento de todos
+page-all-temper-pick-help = Todos los jugadores IA se comportan así, también los que se añadan.
 page-all-teams-n = { $n } equipos
 page-all-teams-own = Elegidos uno a uno
 page-all-teams-copies = Uno por copia del mapa
@@ -549,12 +549,12 @@ page-all-empty = Quitar los jugadores IA
 page-all-empty-help = Todas las plazas con jugadores IA quedan libres.
 page-curves-help = Muestra u oculta la curva de este jugador.
 page-level = Nivel
-page-temper = Carácter
-page-temper-pick-help = Nunca ataca primero, juega como siempre o ataca pronto y a menudo.
+page-temper = Comportamiento
+page-temper-pick-help = Pacífico nunca ataca primero. Agresivo ataca pronto y a menudo.
 page-temper-peaceful = pacífico
-page-temper-usual = como siempre
+page-temper-usual = normal
 page-temper-aggressive = agresivo
-page-temper-own = Solo tiene su propio carácter.
+page-temper-own = Solo tiene su propio comportamiento.
 page-others = Más jugadores IA
 page-others-help = Otros que pueden jugar aquí: con estilo propio, de otros proyectos y los que has creado.
 page-minds-own = Crear uno propio
@@ -567,6 +567,9 @@ page-cheat-mines = sus minas nunca se agotan
 page-cheat-strength = sus soldados luchan mejor
 page-cheat-goods = recibe mercancías gratis
 page-cheat-soldiers = recibe soldados gratis
+page-cheat-settlers = recibe colonos gratis
+page-cheat-start = empieza con más
+page-cheat-start-what = Al empezar tiene { $goods } mercancías, { $people } colonos y { $soldiers } soldados más que tú.
 
 # People at one screen
 

@@ -537,8 +537,8 @@ page-all-count = { $places } places: { $people } people, { $computers } computer
 page-all-who-help = Every computer player becomes this one, wherever it can play.
 page-all-level = Strength of all
 page-all-level-pick-help = Every computer player gets this strength; whoever is added too.
-page-all-temper = Temper of all
-page-all-temper-pick-help = Every computer player gets this temper; whoever is added too.
+page-all-temper = Behaviour of all
+page-all-temper-pick-help = Every computer player behaves like this; whoever is added too.
 page-all-teams-n = { $n } teams
 page-all-teams-own = As chosen for each
 page-all-teams-copies = One for each copy of the map
@@ -549,12 +549,12 @@ page-all-empty = Remove the computer players
 page-all-empty-help = All places with computer players become free.
 page-curves-help = Shows or hides the curve of this player.
 page-level = Level
-page-temper = Temper
-page-temper-pick-help = It never attacks first, plays as it usually does, or attacks early and often.
+page-temper = Behaviour
+page-temper-pick-help = Peaceful never attacks first. Aggressive attacks early and often.
 page-temper-peaceful = peaceful
-page-temper-usual = as usual
+page-temper-usual = normal
 page-temper-aggressive = aggressive
-page-temper-own = It has only a temper of its own.
+page-temper-own = It has only its own behaviour.
 page-others = More computer players
 page-others-help = Others who can play here: styles of their own, from other projects and those you made.
 page-minds-own = Make your own
@@ -567,6 +567,9 @@ page-cheat-mines = its mines never run dry
 page-cheat-strength = its soldiers fight better
 page-cheat-goods = gets goods for nothing
 page-cheat-soldiers = gets soldiers for nothing
+page-cheat-settlers = gets settlers for nothing
+page-cheat-start = starts with more
+page-cheat-start-what = At the start it has { $goods } goods, { $people } people and { $soldiers } soldiers more than you.
 
 # People at one screen
 

@@ -25,6 +25,32 @@ const GOODS: [u8; 12] = [
     good::BOARD,
     good::MEAT,
 ];
+/// What somebody who begins with more gets, in turn: things to build with, and tools, for which
+/// there is no smith for a long time.
+const AT_START: [u8; 20] = [
+    good::BOARD,
+    good::STONE,
+    good::HAMMER,
+    good::BOARD,
+    good::STONE,
+    good::SHOVEL,
+    good::BOARD,
+    good::STONE,
+    good::BOARD,
+    good::FISH,
+    good::STONE,
+    good::PICKAXE,
+    good::BOARD,
+    good::STONE,
+    good::BREAD,
+    good::BOARD,
+    good::IRONBAR,
+    good::STONE,
+    good::COAL,
+    good::AXE,
+];
+/// And of five people so many carry; one digs, one builds.
+const CARRIERS: u16 = 3;
 /// Swordsman and bowman of the first level.
 const SOLDIERS: [u16; 3] = [29, 29, 32];
 /// As far as things are put, in rings of cells.
@@ -63,6 +89,30 @@ impl Game {
         for n in 0..usize::from(amount) {
             self.put_gift(player, at, GOODS[(turn + n) % GOODS.len()]);
         }
+    }
+
+    /// Somebody begins with so much more than the others.
+    pub fn gift_start(&mut self, player: u8, goods: u16, people: u16, soldiers: u16) {
+        let Some(at) = self.gift_place(player) else { return };
+        if self.tribe_of(player) == DARK_TRIBE {
+            self.gift_goods(player, goods);
+        } else {
+            for n in 0..usize::from(goods) {
+                self.put_gift(player, at, AT_START[n % AT_START.len()]);
+            }
+            for n in 0..people {
+                let who = match n % 5 {
+                    n if n < CARRIERS => settler::CARRIER,
+                    n if n == CARRIERS => settler::DIGGER,
+                    _ => settler::BUILDER,
+                };
+                self.gift_person(player, who);
+            }
+            if let Some(p) = self.player_mut(player) {
+                p.beds += u32::from(people);
+            }
+        }
+        self.gift_soldiers(player, soldiers);
     }
 
     fn put_gift(&mut self, player: u8, at: Pos, good: u8) {

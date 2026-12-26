@@ -535,8 +535,8 @@ page-all-count = { $places } 个位置：{ $people } 名真人，{ $computers } 
 page-all-who-help = 所有电脑玩家都换成这一个（只要它能玩）。
 page-all-level = 全体实力
 page-all-level-pick-help = 所有电脑玩家都是这个实力，之后加入的也一样。
-page-all-temper = 全体性格
-page-all-temper-pick-help = 所有电脑玩家都是这种性格，之后加入的也一样。
+page-all-temper = 全体行为
+page-all-temper-pick-help = 所有电脑玩家都这样行事，之后加入的也一样。
 page-all-teams-n = { $n } 支队伍
 page-all-teams-own = 逐个选择
 page-all-teams-copies = 每份地图副本一队
@@ -547,12 +547,12 @@ page-all-empty = 移除电脑玩家
 page-all-empty-help = 所有电脑玩家的位置都会空出来。
 page-curves-help = 显示或隐藏该玩家的曲线。
 page-level = 级别
-page-temper = 性格
-page-temper-pick-help = 从不先进攻、照常发挥，或尽早频繁进攻。
+page-temper = 行为
+page-temper-pick-help = 和平：从不先进攻。好斗：尽早并频繁进攻。
 page-temper-peaceful = 和平
-page-temper-usual = 照常
+page-temper-usual = 普通
 page-temper-aggressive = 好斗
-page-temper-own = 它只有自己的性格。
+page-temper-own = 它只有自己的行为方式。
 page-others = 更多电脑玩家
 page-others-help = 这里还能选的其他电脑玩家：有自己风格的、来自其他项目的，以及你自己做的。
 page-minds-own = 自己做一个
@@ -565,6 +565,9 @@ page-cheat-mines = 它的矿山永不枯竭
 page-cheat-strength = 它的士兵更善战
 page-cheat-goods = 免费获得货物
 page-cheat-soldiers = 免费获得士兵
+page-cheat-settlers = 免费获得定居者
+page-cheat-start = 开局资源更多
+page-cheat-start-what = 开局时它比你多 { $goods } 件货物、{ $people } 名居民和 { $soldiers } 名士兵。
 
 # People at one screen
 

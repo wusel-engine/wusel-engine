@@ -274,7 +274,7 @@ fn another_computer_player_and_its_tribes() {
     d.click("ai:gudrun");
     assert!(who(&d, 2).contains("Gudrun the Quick") && who(&d, 2).contains("cheats"), "{}", who(&d, 2));
     assert!(d.reads("knows the whole map"));
-    assert!(d.reads("only a temper of its own"));
+    assert!(d.reads("only its own behaviour"));
     let s = d.menu.world.setup.clone().unwrap();
     assert_eq!(s.place(2).unwrap().computer.as_ref().unwrap().cheats, [Cheat::Sight]);
     // the tribes it can play, all of this game
@@ -292,7 +292,7 @@ fn another_computer_player_and_its_tribes() {
     // one that does not cheat, unless people let it
     d.click(&format!("ai:{}@2", usual.ai));
     assert!(d.reads("It does not cheat."));
-    assert!(!d.reads("only a temper of its own"));
+    assert!(!d.reads("only its own behaviour"));
     d.menu.event(&mut d.ui, &wusel_ui::ui::Event { seat: 0, page: wusel_ui::node::id("seat"), id: "temper".into(), index: 0, what: What::Choose(0) });
     d.wait(0.1);
     assert_eq!(d.menu.world.setup.as_ref().unwrap().temper(2), Temper::Peaceful);

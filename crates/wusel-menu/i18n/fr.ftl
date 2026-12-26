@@ -537,8 +537,8 @@ page-all-count = { $places } places : { $people } personnes, { $computers } joue
 page-all-who-help = Tous les joueurs ordinateur deviennent celui-ci, là où il peut jouer.
 page-all-level = Force de tous
 page-all-level-pick-help = Tous les joueurs ordinateur ont cette force, ceux qui s’ajoutent aussi.
-page-all-temper = Tempérament de tous
-page-all-temper-pick-help = Tous les joueurs ordinateur ont ce tempérament, ceux qui s’ajoutent aussi.
+page-all-temper = Comportement de tous
+page-all-temper-pick-help = Tous les joueurs ordinateur se comportent ainsi, ceux qui s’ajoutent aussi.
 page-all-teams-n = { $n } équipes
 page-all-teams-own = Choisies une à une
 page-all-teams-copies = Une par copie de la carte
@@ -549,12 +549,12 @@ page-all-empty = Retirer les joueurs ordinateur
 page-all-empty-help = Toutes les places des joueurs ordinateur deviennent libres.
 page-curves-help = Affiche ou masque la courbe de ce joueur.
 page-level = Niveau
-page-temper = Tempérament
-page-temper-pick-help = N’attaque jamais en premier, joue comme d’habitude ou attaque tôt et souvent.
+page-temper = Comportement
+page-temper-pick-help = Pacifique n’attaque jamais en premier. Agressif attaque tôt et souvent.
 page-temper-peaceful = pacifique
-page-temper-usual = comme d’habitude
+page-temper-usual = normal
 page-temper-aggressive = agressif
-page-temper-own = Il n’a que son propre tempérament.
+page-temper-own = Il n’a que son propre comportement.
 page-others = Plus de joueurs ordinateur
 page-others-help = D’autres qui peuvent jouer ici : avec leur propre style, d’autres projets et ceux que tu as créés.
 page-minds-own = Créer le tien
@@ -567,6 +567,9 @@ page-cheat-mines = ses mines ne s’épuisent jamais
 page-cheat-strength = ses soldats se battent mieux
 page-cheat-goods = reçoit des marchandises gratuites
 page-cheat-soldiers = reçoit des soldats gratuits
+page-cheat-settlers = reçoit des colons gratuits
+page-cheat-start = commence avec plus
+page-cheat-start-what = Au début, il a { $goods } marchandises, { $people } colons et { $soldiers } soldats de plus que vous.
 
 # People at one screen
 

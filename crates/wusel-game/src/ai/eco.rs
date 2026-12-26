@@ -512,6 +512,7 @@ pub struct SiteEv {
     pub pos: Pos,
     /// 1 planned, 2 waiting for the site, 4 placed, 5 placed and paused.
     pub state: u8,
+    /// Turns waited, or (planned) that it will still wait until its place is free.
     pub wait: u8,
     pub id: Id,
     pub uid: u32,
@@ -893,7 +894,7 @@ impl EcoAi {
         ai
     }
 
-    fn add(&mut self, e: Entry) -> u32 {
+    pub(super) fn add(&mut self, e: Entry) -> u32 {
         let k = self.next_key;
         self.next_key += 1;
         self.entries.push((k, e));
@@ -913,7 +914,7 @@ impl EcoAi {
     }
 
     /// Unbound planned sites (state 1/2) of a type.
-    fn planned(&self, btype: u16) -> usize {
+    pub(super) fn planned(&self, btype: u16) -> usize {
         self.entries
             .iter()
             .filter(|(_, e)| matches!(e, Entry::Site(s) if s.btype == btype && s.state <= 2))
@@ -1734,7 +1735,9 @@ impl EcoAi {
             }
             if skill.pioneers > 0 {
                 self.pioneers(g, player, pa, skill.pioneers as u32);
-                self.geologists(g, player);
+            }
+            if skill.geologists > 0 {
+                self.geologists(g, player, pa, skill.geologists as u32);
             }
         }
     }
@@ -1858,26 +1861,21 @@ impl EcoAi {
             || c.buildings
                 .iter()
                 .any(|x| !x.built && (40..=42).contains(&x.btype));
-        let more = if pa.sturdy(g) { Self::wants_people(g, player, pa) } else { carriers < need_c + missing.min(10) };
+        if pa.sturdy(g) {
+            return self.homes(g, player, pa, pending);
+        }
+        let more = carriers < need_c + missing.min(10);
         if more && !planning {
             let at = Self::mean_pos(pa, b::SAWMILL)
                 .or_else(|| Self::mean_pos(pa, b::SMALLTOWER))
                 .unwrap_or(pa.base);
             let big = (c.count(b::SAWMILL) >= 2 && c.count(b::STONECUTTER) >= 2)
                 || c.count(b::RES_MEDIUM) > 2;
-            let mut btype = if big { b::RES_BIG } else { b::RES_MEDIUM };
-            if pa.sturdy(g) {
-                // (where there is no room for a big one a small one may still stand)
-                let fits = |t: &u16| *t <= btype && !self.no_place.iter().any(|n| n.0 == *t);
-                btype = HOMES.into_iter().rev().find(fits).unwrap_or(btype);
-            }
+            let btype = if big { b::RES_BIG } else { b::RES_MEDIUM };
             *pending = Some(self.request(Goal::Near { btype, at }));
             return;
         }
-        // demolish surplus residences (whoever goes on growing will need them)
-        if pa.grows_to(g) > 0 {
-            return;
-        }
+        // demolish surplus residences
         let tribe = g.tribe_of(player);
         let capa = |t: u16| super::info(g, tribe, t).map_or(0, |i| i.dummy.max(0));
         let space: i32 = c
@@ -2170,7 +2168,9 @@ impl EcoAi {
         match s.state {
             1 => {
                 if g.check_build(player, s.btype, s.pos).is_none() {
-                    return (false, true);
+                    // (an old house may still be there: `homes.rs`)
+                    s.wait = s.wait.saturating_sub(1);
+                    return (s.wait > 0, s.wait == 0);
                 }
                 if !self.permission(g, player, pa, s, key) {
                     return (true, false);

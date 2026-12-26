@@ -148,6 +148,12 @@ pub struct MilAi {
     pub attacks: u32,
 }
 
+/// So long after an agreed peace it presses harder: each time it thinks of an attack it begins one
+/// with this chance (percent), and it asks for so much of the usual superiority.
+const FRESH_WAR: u32 = 20 * 840;
+const PRESSES: u32 = 50;
+const PRESSED: i32 = 60;
+
 /// Fighter weight of a unit type.
 pub fn weight(stype: u16) -> i32 {
     let l = level(stype) as i32;
@@ -1153,9 +1159,8 @@ impl MilAi {
                     want[2] = 8;
                     want[4] = 2;
                 }
-                if (skill.second, skill.third) != (0, 0) {
-                    let (second, third) = (skill.second as u8, skill.third as u8);
-                    want[1..=5].copy_from_slice(&[second, third, 12, second, third]);
+                if skill.trains > 0 {
+                    want[..6].copy_from_slice(&self.by_level(pa, skill.trains));
                 }
                 parity = !parity;
                 match tribe {
@@ -1194,6 +1199,22 @@ impl MilAi {
         (0, 0)
     }
 
+    /// Swordsmen and bowmen of the levels 1 to 3 for a barracks that shall train those of `best`.
+    /// It takes the best ones it can pay, and whoever is ordered besides takes away the weapon of
+    /// somebody for whom the gold is on its way.
+    fn by_level(&self, pa: &PlayerAi, best: i32) -> [u8; 6] {
+        const WEAK: i32 = 20;
+        const PILES_UP: u32 = 12;
+        let weapons = pa.census.stock(good::SWORD) + pa.census.stock(good::BOW);
+        let waits = pa.census.built(super::eco::b::SMELTGOLD) > 0 && self.fighters >= WEAK && weapons < PILES_UP;
+        let low = if waits { 0 } else { 12 };
+        match best {
+            1 => [12, 0, 0, 12, 0, 0],
+            2 => [low, 12, 0, low, 12, 0],
+            _ => [low, low, 12, low, low, 12],
+        }
+    }
+
     /// Moving-home agent: squads back home become defence squads.
     fn moving_home(&mut self, g: &mut Desk, player: u8, pa: &mut PlayerAi) -> (u32, u32) {
         let eco = g.eco_of(pa.base);
@@ -1226,6 +1247,13 @@ impl MilAi {
 
     // ------------------------------------------------------------------- attack
 
+    /// The peace people have agreed on is over since a short time: everybody has had time for an
+    /// army, and a sturdy computer player sends one attack after the other now.
+    fn presses(g: &Game, pa: &PlayerAi) -> bool {
+        let end = g.peace_ends();
+        end > 0 && pa.sturdy(g) && (end.saturating_sub(crate::agreed::SET_OUT)..end + FRESH_WAR).contains(&g.tick)
+    }
+
     /// Attack agent.
     fn attack_agent(&mut self, g: &mut Desk, player: u8, pa: &mut PlayerAi) -> (u32, u32) {
         let now = g.tick;
@@ -1235,7 +1263,8 @@ impl MilAi {
                 if mode <= 0 {
                     return (0, 0);
                 }
-                if now <= self.attack.next_check || now <= pa.var(var::ATTACK_DELAY) as u32 * 840 {
+                let presses = Self::presses(g, pa);
+                if now <= self.attack.next_check || now <= pa.var(var::ATTACK_DELAY) as u32 * 840 && !presses {
                     return (0, 0);
                 }
                 // in peace they gather their army and set out when it is nearly over (with an axis
@@ -1243,6 +1272,9 @@ impl MilAi {
                 let early = if g.tweaks.agreed.axis { 0 } else { crate::agreed::SET_OUT };
                 if g.peace_left() > early {
                     return (0, 0);
+                }
+                if presses {
+                    self.attack.chance = self.attack.chance.max(pct(PRESSES));
                 }
                 let r1 = g.rng.next();
                 if r1 < self.attack.chance {
@@ -1389,7 +1421,8 @@ impl MilAi {
         } else {
             pa.var(var::ATTACK_THRESHOLD_TOTAL)
         };
-        let threshold = (threshold * pa.skill_if_sturdy(g).caution / 100).max(1);
+        let caution = pa.skill_if_sturdy(g).caution * if Self::presses(g, pa) { PRESSED } else { 100 } / 100;
+        let threshold = (threshold * caution / 100).max(1);
         let mut goals: Vec<(&Id, &OffGoal)> = self.off.iter().collect();
         goals.sort_by(|a, b| b.1.influence.cmp(&a.1.influence).then(a.0.cmp(b.0)));
         let mut excluded: Vec<u8> = Vec::new();

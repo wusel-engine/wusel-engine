@@ -16,11 +16,11 @@ use crate::production::mine_kind;
 
 const FOODS: [u8; 3] = [good::FISH, good::MEAT, good::BREAD];
 /// Raw materials, as in `EXPAND_CODES`.
-const COAL: i32 = 16;
-const IRON: i32 = 32;
-const GOLD: i32 = 48;
+pub(super) const COAL: i32 = 16;
+pub(super) const IRON: i32 = 32;
+pub(super) const GOLD: i32 = 48;
 const SULFUR: i32 = 64;
-const MOUNTAIN_STONES: i32 = 80;
+pub(super) const MOUNTAIN_STONES: i32 = 80;
 pub(super) const ROCKS: i32 = 96;
 /// With less of something in its ground than this it goes for more.
 pub(super) const LITTLE: u32 = 40;
