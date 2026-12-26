@@ -498,14 +498,13 @@ fn sign(s: Sign, px: u32) -> Image {
         }
         Sign::Easy | Sign::Fair | Sign::Hard => {
             // three steps with a dark edge, that they are seen on every ground; of the empty ones
-            // only the foot is there
+            // only the foot is there, grey inside for dark grounds
             let full = 1 + s as usize - Sign::Easy as usize;
             for i in 0..3 {
-                let (x, h) = (0.8 + 5.0 * i as f32, if i < full { 6.0 + 4.0 * i as f32 } else { 2.4 });
+                let (x, h) = (0.8 + 5.0 * i as f32, if i < full { 6.0 + 4.0 * i as f32 } else { 3.2 });
                 c.fill(&square(x, 15.2 - h, 4.4, h, 1.2), [28, 20, 16]);
-                if i < full {
-                    c.fill(&square(x + 0.9, 16.1 - h, 2.6, h - 1.8, 0.6), ink);
-                }
+                let inner = if i < full { ink } else { [158, 150, 140] };
+                c.fill(&square(x + 0.9, 16.1 - h, 2.6, h - 1.8, 0.6), inner);
             }
         }
         Sign::Moon => {
