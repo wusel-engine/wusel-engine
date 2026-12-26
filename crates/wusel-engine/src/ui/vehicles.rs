@@ -340,11 +340,21 @@ impl Ui {
         let text = match why.and_then(no_way) {
             Some(why) => why,
             None if picking => tr!("ui-trade-click-dest"),
-            None => return,
+            None => return self.offer_call_back(g, id, &cont),
         };
         let (x, y) = (cont.x as f32 + 16.0, cont.y as f32 + 330.0);
         // (two lines: in some languages the panel is not wide enough for one)
         self.extras.push(Extra { wrap: true, ..Extra::label([x, y, 176.0, 30.0], text) });
+    }
+
+    /// Whoever is under way for this market place or port can be called back.
+    fn offer_call_back(&mut self, g: &Game, id: Id, cont: &wusel_formats::guidat::Container) {
+        let n = g.trade_under_way(id);
+        if n > 0 {
+            let place = [f32::from(cont.x) + 16.0, f32::from(cont.y) + 330.0, 176.0, 26.0];
+            let tip = Some(tr!("ui-call-back-tip"));
+            self.extras.push(Extra { tip, ..Extra::button(place, tr!("ui-call-back", count = n), vec![Command::CallBack { id }]) });
+        }
     }
 
     pub(super) fn trade_action(&mut self, id: Id, k: &Control) -> Option<UiEvent> {

@@ -1448,6 +1448,46 @@ fn a_full_market(market_room: bool) -> Option<(usize, u32, u32, bool)> {
     Some((most, lying(&g, b, board), beside, kept))
 }
 
+/// Boards are on their way to another market place when they are called back: how many lie there,
+/// how many at home and how many are left in all, a long time later.
+fn called_back(option: bool) -> Option<[u32; 3]> {
+    let mut g = game("Map/Campaign/roman01.map")?;
+    g.tweaks.trade_call_back = option;
+    let start = g.players[0].start;
+    let a = place_near(&mut g, 1, bt("MARKETPLACE"), start, 40).expect("market A");
+    let ap = g.entities.get(a).unwrap().pos;
+    let b = place_near(&mut g, 1, bt("MARKETPLACE"), ap.offset(24, 16), 40).expect("market B");
+    let board = gd("BOARD");
+    give(&mut g, 1, ap, board, 8);
+    cmd(&mut g, 1, Command::SetTradeTarget { id: a, target: b });
+    cmd(&mut g, 1, Command::SetTradeOrder { id: a, good: board, count: 8 });
+    for _ in 0..4 {
+        let p = g.free_cell_near(ap.offset(-3, 3)).unwrap();
+        g.spawn_settler(1, 60, p);
+    }
+    // (somebody has loaded and is on the way)
+    let loaded = |g: &Game| g.veh.couriers.values().any(|c| matches!(c, wusel_game::trade::Courier::Trade { load, phase: wusel_game::trade::leg::TO_TARGET, .. } if !load.is_empty()));
+    run_until(&mut g, 20_000, |g| loaded(g)).expect("a donkey sets out");
+    let all = all_of(&g, board);
+    cmd(&mut g, 1, Command::SetTradeOrder { id: a, good: board, count: 0 });
+    assert_eq!(g.trade_under_way(a) > 0, option);
+    cmd(&mut g, 1, Command::CallBack { id: a });
+    assert_eq!(g.trade_under_way(a), 0);
+    run(&mut g, 6_000);
+    let left = all_of(&g, board);
+    assert!(left <= all);
+    Some([lying(&g, b, board), lying(&g, a, board), left])
+}
+
+#[test]
+fn traders_can_be_called_back() {
+    let (Some(original), Some(back)) = (called_back(false), called_back(true)) else { return };
+    eprintln!("boards there, at home, in all: original {original:?}, called back {back:?}");
+    assert!(original[0] > 0, "they go on");
+    assert_eq!(back[0], 0, "nothing arrives");
+    assert!(back[2] >= original[2], "nothing is lost");
+}
+
 /// In the original a market place full of what nobody needs takes in nothing else for ever, and one
 /// good gets three of the eight places of the one that sends it.
 #[test]

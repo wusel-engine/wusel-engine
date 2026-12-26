@@ -156,6 +156,8 @@ pub enum Command {
     /// Pioneers take the land all the way from where they stand to a cell; those who are on such a
     /// way go on to it afterwards (`Tweaks::pioneer_ways`).
     PioneerWay { player: u8, ids: Vec<Id>, to: Pos },
+    /// All who are under way for a trade building turn round (`Tweaks::trade_call_back`).
+    CallBack { id: Id },
 }
 
 /// Transport priority edits.
@@ -243,7 +245,8 @@ impl Command {
             | Command::DestroyVehicle { id }
             | Command::UnloadFerry { id }
             | Command::SetTradeTarget { id, .. }
-            | Command::SetTradeOrder { id, .. } => g.entities.get(id).map(|e| e.owner),
+            | Command::SetTradeOrder { id, .. }
+            | Command::CallBack { id } => g.entities.get(id).map(|e| e.owner),
             Command::DarkFly { kopter: id, .. }
             | Command::DarkUnload { kopter: id }
             | Command::DarkShamanCast { shaman: id, .. } => g.entities.get(id).map(|e| e.owner),
@@ -475,6 +478,8 @@ pub struct Tweaks {
     /// What is to leave a market place or port shares all its places, not three for each good, and
     /// goods that nobody fetches there are put beside it when others find no place.
     pub market_room: bool,
+    /// Whoever carries goods from a market place or port to another one can be called back.
+    pub trade_call_back: bool,
     /// Room between two signs of geologists: 0 a cell as in the original, 1 none, 2 three cells.
     /// With 1 and 2 the first one stands where he is sent to, not above it.
     pub sign_room: u8,
@@ -1221,7 +1226,8 @@ impl Game {
             | Command::BoardFerry { .. }
             | Command::UnloadFerry { .. }
             | Command::SetTradeTarget { .. }
-            | Command::SetTradeOrder { .. } => self.apply_vehicle(cmd),
+            | Command::SetTradeOrder { .. }
+            | Command::CallBack { .. } => self.apply_vehicle(cmd),
             Command::DarkTempleOrder { .. }
             | Command::DarkWork { .. }
             | Command::DarkBoard { .. }

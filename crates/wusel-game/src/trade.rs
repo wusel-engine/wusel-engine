@@ -958,6 +958,37 @@ impl Game {
         }
     }
 
+    /// Whether the player can call `t` back to `b`: on the way there to load something, or with
+    /// goods to another place.
+    fn can_turn(&self, t: &Trip, b: Id) -> bool {
+        t.from == b && matches!(t.leg, leg::TO_SOURCE | leg::TO_TARGET)
+    }
+
+    /// So many are under way for trade building `b` and could be called back
+    /// (`Tweaks::trade_call_back`).
+    pub fn trade_under_way(&self, b: Id) -> usize {
+        if !self.tweaks.trade_call_back || b == 0 {
+            return 0;
+        }
+        self.trips().iter().filter(|t| self.can_turn(t, b)).count()
+    }
+
+    /// Those who carry something from `b` bring it back, those who were to fetch it go home.
+    pub(crate) fn trade_call_back(&mut self, b: Id) {
+        if !self.tweaks.trade_call_back || b == 0 {
+            return;
+        }
+        for t in self.trips() {
+            if self.can_turn(&t, b) {
+                if t.leg == leg::TO_SOURCE {
+                    self.trade_go_home(&t);
+                } else {
+                    self.trade_turn_back(&t);
+                }
+            }
+        }
+    }
+
     /// Trade building `b` is stopped (or `gone`): bearers on their way there
     /// turn round.
     fn trade_closed(&mut self, b: Id, gone: bool) {
