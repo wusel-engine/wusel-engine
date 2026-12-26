@@ -499,7 +499,7 @@ impl Menu {
 
     /// The first page of all games is a list of entries like that of one game.
     pub(crate) fn wants_plain(&self) -> bool {
-        self.switched("front_page") == Some(true)
+        self.switched("front_page") == Some(false)
     }
 
     /// What is behind "Single player", and the way back. `few`: with what else is about playing alone.
