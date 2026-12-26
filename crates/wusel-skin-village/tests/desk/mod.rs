@@ -213,7 +213,7 @@ impl Desk {
             // (what a plain start page has behind "Single player")
             self.menu.open(&mut self.ui, "start");
             self.wait(0.6);
-            self.say("single", What::Press);
+            self.click("single");
             self.wait(0.6);
             return;
         }

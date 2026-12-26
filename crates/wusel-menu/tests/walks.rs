@@ -5620,7 +5620,6 @@ fn nobody_is_sent_away_after_a_match() {
 /// the match, and what everybody had at the moment somebody points at. The replay goes from there.
 #[test]
 fn the_statistics_can_be_read_and_lead_into_the_replay() {
-    use wusel_ui::ui::Grip;
     let mut world = sample::full();
     if let Some(r) = &mut world.result {
         (r.text, r.rewatch) = (String::new(), true);
