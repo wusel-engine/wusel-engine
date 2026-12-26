@@ -322,6 +322,7 @@ fn own_place(ui: &Ui, e: &Extra) -> Option<(&'static str, usize)> {
         Local::Sharper => "sharpness",
         Local::Help => "help",
         Local::TryThings => "simulation",
+        Local::WorkArea(_) | Local::SetUp(_) | Local::ToolSooner(_) => return None,
         Local::ShamanCast(_) | Local::TradePick(_) | Local::Target { .. } | Local::Targets | Local::Ware(_) | Local::Free | Local::Take(_) | Local::Many { .. } | Local::Chains(_) => return None,
     };
     let inside = |c: &&Container| within(e.rect, [c.x, c.y, c.width, c.height].map(f32::from));

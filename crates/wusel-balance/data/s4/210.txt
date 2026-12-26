@@ -1,0 +1,10 @@
+# Copyright (c) 2021 Settlers United
+# MIT
+# Numbers that this version of the balance changes, in the names of this engine.
+family ubo-test
+version 3.2.2
+date 2022-07-03
+after 209
+4/foodspell.amount.max 9
+4/foodspell.amount.min 9
+4/foodspell.radius 10

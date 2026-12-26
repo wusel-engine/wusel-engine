@@ -201,3 +201,11 @@ altered version of a part of it in another language and not the original softwar
     2. Altered source versions must be plainly marked as such, and must not be
        misrepresented as being the original software.
     3. This notice may not be removed or altered from any source distribution.
+
+## Settlers United plugin and balances for The Settlers IV — MIT License
+
+The numbers in `crates/wusel-balance/data` (the Ultimate Balance Option, its test versions and the
+community patch, as differences to the game's own numbers) are taken from the balances of Settlers
+United, https://settlers-united.com, under the terms of the MIT License printed above.
+
+    Copyright (c) 2021 Settlers United

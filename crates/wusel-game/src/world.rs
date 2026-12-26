@@ -341,6 +341,15 @@ impl World {
         }
     }
 
+    /// A path becomes grass again.
+    pub(crate) fn clear_road(&mut self, i: usize) {
+        if matches!(self.ground[i], ground::DUSTY_PATH | ground::PAVED_PATH) {
+            let class = if self.walk[i] & 7 == cost::REPELLED { cost::REPELLED } else { cost::NORMAL };
+            (self.ground[i], self.walk[i]) = (ground::GRASS, class);
+            self.ground_changed(i);
+        }
+    }
+
     fn set_road(&mut self, i: usize, class: u8, g: u8) {
         if self.walk[i] & 7 == cost::REPELLED {
             return;

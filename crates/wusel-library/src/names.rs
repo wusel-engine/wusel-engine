@@ -39,6 +39,28 @@ pub fn safe_file(name: &str) -> String {
     }
 }
 
+/// A name as people read it, with its capitals and spaces, as far as every system can keep it: for maps
+/// that are called what their file is called. Empty if nothing is left of it.
+pub fn readable(name: &str) -> String {
+    let mut out = String::new();
+    for c in name.chars() {
+        let kept = c == ' ' || c.is_ascii_graphic() && !r#"<>:"/\|?*"#.contains(c);
+        let plain = if kept { c.to_string() } else { wusel_catalog::fold(&c.to_string()) };
+        let mut plain: String = plain.chars().filter(|p| kept || p.is_ascii_alphanumeric()).collect();
+        if !kept && c.is_uppercase() && let Some(first) = plain.get_mut(..1) {
+            first.make_ascii_uppercase();
+        }
+        out += if plain.is_empty() && !out.ends_with('-') { "-" } else { plain.as_str() };
+    }
+    out.truncate(80);
+    let out = out.trim_matches([' ', '.', '-']).to_string();
+    match out.chars().any(|c| c.is_ascii_alphanumeric()) {
+        true if is_reserved(&out) => format!("{out}_"),
+        true => out,
+        false => String::new(),
+    }
+}
+
 /// A part of an id: like [`safe`], without dots, and not changed by it.
 pub fn is_id_part(part: &str) -> bool {
     !part.is_empty() && !part.contains('.') && safe(part) == part
@@ -82,6 +104,25 @@ mod tests {
         assert_eq!(safe_file("Größe 1.2.map"), "grosse-1-2.map");
         assert_eq!(safe_file(".map"), "file.map");
         assert_eq!(safe_file(&format!("{}.map", "y".repeat(300))).len(), 64);
+    }
+
+    #[test]
+    fn names_for_people() {
+        for (name, right) in [
+            ("B02-Rushbogi-4er", "B02-Rushbogi-4er"),
+            ("K01-AL02 - Der Überfall", "K01-AL02 - Der Uberfall"),
+            ("Größe 1.2", "Grosse 1.2"),
+            ("raw (1)", "raw (1)"),
+            ("What: a/b?", "What- a-b"),
+            ("../..", ""),
+            ("Карта", ""),
+            ("Nul", "Nul_"),
+            (" .x. ", "x"),
+        ] {
+            assert_eq!(readable(name), right, "{name}");
+            assert!(right.is_empty() || is_portable(&format!("{right}.map")), "{name}");
+        }
+        assert_eq!(readable(&"x".repeat(500)).len(), 80);
     }
 
     #[test]

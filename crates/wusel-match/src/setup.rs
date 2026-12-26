@@ -96,8 +96,9 @@ impl GameId {
 }
 
 /// The map to play. Only the host needs its file: everybody else gets the
-/// whole match when it starts. The checksum tells whether a file of that name
-/// is the same map (for a picture of it).
+/// whole match when it starts. The checksum says which map it is, never the
+/// name: two maps may be called the same, and one map differently. 0: an older
+/// release did not say.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Map {
     pub game: GameId,

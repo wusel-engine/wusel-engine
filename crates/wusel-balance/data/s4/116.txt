@@ -1,0 +1,15 @@
+# Copyright (c) 2021 Settlers United
+# MIT
+# Numbers that this version of the balance changes, in the names of this engine.
+family ubo
+version 3.6.2
+date 2023-05-07
+after 115
+1/coalmine.work 1065
+7/coalmine.work 1065
+1/goldmine.work 1065
+7/goldmine.work 1065
+1/ironmine.work 1633
+7/ironmine.work 1633
+1/stonemine.work 1775
+7/stonemine.work 1775

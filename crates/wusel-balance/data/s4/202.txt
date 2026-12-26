@@ -1,0 +1,78 @@
+# Copyright (c) 2021 Settlers United
+# MIT
+# Numbers that this version of the balance changes, in the names of this engine.
+family ubo-test
+version 3.1.0
+date 2022-02-06
+after 201
+4/animalranch.cost.stone 4
+4/animalranch.health 48
+5/animalranch.health 48
+2/axe.start.high 7
+4/axe.start.high 9
+1/forester.cost.boards 3
+1/forester.health 12
+7/forester.health 12
+4/mill.cost.stone 1
+4/mill.health 24
+5/mill.health 24
+6/ricefarm.health 32
+1/stonecutter.pause 1988
+7/stonecutter.pause 1988
+4/sunflowerfarm.cost.boards 6
+4/sunflowerfarm.health 32
+1/woodcutter.cost.boards 2
+1/woodcutter.health 8
+7/woodcutter.health 8
+0/axe.start.high -
+2/defencespell.amount.max -
+2/defencespell.amount.min -
+4/oilmaker.cost.boards -
+4/oilmaker.health -
+ground 0 BUILDING_GRAINFARM block 3,3
+ground 0 BUILDING_HEALERHUT block 1,2
+ground 0 BUILDING_SMALLTEMPLE building -6,-2 -5,-1 5,-1 6,0 8,6 8,7 9,7 6,8 7,8 8,8 9,8 7,9 8,9 9,9 8,10 9,10
+ground 0 BUILDING_SMALLTEMPLE dig -5,-2 -4,-1 5,0
+ground 0 BUILDING_SMALLTEMPLE block -6,-5 -6,-4 5,0 4,4
+ground 0 BUILDING_SMALLTEMPLE free -6,-5 -6,-4 5,0
+ground 0 BUILDING_VINYARD block 1,3
+ground 0 BUILDING_WOODCUTTERHUT block 2,2
+ground 1 BUILDING_FISHERHUT block -1,3
+ground 1 BUILDING_GRAINFARM block 1,1
+ground 1 BUILDING_GRAINFARM free 1,1
+ground 1 BUILDING_GUARDTOWERSMALL builders -1,2,5 4,2,4 1,4,5 3,3,4
+ground 1 BUILDING_HEALERHUT block 2,3
+ground 1 BUILDING_SAWMILL block -3,1
+ground 1 BUILDING_SAWMILL free -3,1 -2,2
+ground 1 BUILDING_SLAUGHTERHOUSE block 1,1
+ground 1 BUILDING_SLAUGHTERHOUSE free 1,1
+ground 1 BUILDING_SMALLTEMPLE building -5,-4 -5,-3 -5,-2 -5,-1 -5,0 -5,1 6,1 -5,2 7,2 7,3 -4,4 -3,5 -2,6 -1,7 0,8
+ground 1 BUILDING_SMALLTEMPLE dig -4,-4 -4,-3 -4,-2 -4,-1 -4,0 -4,1 5,1 -4,2 6,2 -3,4
+ground 1 BUILDING_SMALLTEMPLE block -4,-4 -4,-3 -4,-2 -4,-1 -4,0 -4,1 5,1 -4,2 6,2 2,4
+ground 1 BUILDING_SMALLTEMPLE free 2,4
+ground 1 BUILDING_SMELTGOLD block 0,1
+ground 1 BUILDING_SMELTIRON block 1,1
+ground 1 BUILDING_STONEMINE block 1,2
+ground 1 BUILDING_STORAGEAREA dig 4,3 -1,4 5,4 5,5 6,6 1,7 6,7 2,8 6,8 3,9 4,9 5,9
+ground 1 BUILDING_WATERWORKHUT block 1,2
+ground 1 BUILDING_WATERWORKHUT free 1,2
+ground 1 BUILDING_WEAPONSMITH block 2,1
+ground 2 BUILDING_DONKEYRANCH block -1,2
+ground 2 BUILDING_GUARDTOWERBIG building -6,-11 -5,-11 -6,-10 -5,-10 -4,-10 -6,-9 -5,-9 -4,-9 -3,-9 -6,-8 -5,-8 -4,-8 -3,-8 -5,-7 -2,-7 -5,-6 3,-1 4,0
+ground 2 BUILDING_GUARDTOWERBIG dig -5,-10 -5,-9 -4,-9 -5,-8 -4,-8 -4,-7 -3,-7 -4,-6 3,0
+ground 2 BUILDING_GUARDTOWERBIG block -5,-10 -5,-9 -4,-9 -5,-8 -4,-8 -4,-7 -3,-7 -4,-6 3,0
+ground 2 BUILDING_GUARDTOWERBIG free -5,-10 -5,-9 -4,-9 -5,-8 -4,-8 -4,-7 -3,-7 -4,-6 3,0
+ground 2 BUILDING_PORTC block 1,2
+ground 2 BUILDING_PORTG block 1,3
+ground 2 BUILDING_SLAUGHTERHOUSE block -1,1
+ground 2 BUILDING_SLAUGHTERHOUSE free 0,2
+ground 2 BUILDING_SMALLTEMPLE block -3,1
+ground 2 BUILDING_SMALLTEMPLE free -3,1
+ground 4 BUILDING_EYECATCHER02 builders 4,5,4 1,4,5
+ground 4 BUILDING_GOLDMINE builders 2,3,4 -1,1,5
+ground 4 BUILDING_GRAINFARM block 0,5
+ground 4 BUILDING_HEALERHUT block -1,-3
+ground 4 BUILDING_RESIDENCESMALL builders -2,2,5 3,4,4 3,2,4
+ground 4 BUILDING_SMALLTEMPLE block 0,2
+ground 4 BUILDING_SULFURMINE block 1,3
+ground 4 BUILDING_SUNFLOWERFARMERHUT block -2,3

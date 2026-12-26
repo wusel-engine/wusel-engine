@@ -1344,9 +1344,26 @@ impl<'a> Painter<'a> {
                 }
             }
             self.made = self.made_of(Role::Label, self.th.letters_named(&l.letters));
-            self.words(&n, Role::Label, r, 0.5, l.ink, 1);
+            self.name(&n, r, l.ink);
             self.made = None;
         }
+    }
+
+    /// The name of what is chosen, on one line; one that is too long for that on two, if they have room
+    /// above each other.
+    fn name(&mut self, s: &Rc<str>, at: Rect, color: Color) {
+        let style = self.m.styles[Role::Label as usize];
+        let one = self.fonts.lay(s, false, &style, at.w, 1);
+        if !one.fits {
+            let size = style.size.min((at.h / (2.0 * style.line).max(1.0)).floor()).max(style.min);
+            // (a little closer together than usual, if they have to)
+            let line = style.line.min((((at.h / 2.0).floor() - 0.01) / size).max(1.0));
+            let two = self.fonts.lay(s, false, &Style { size, line, ..style }, at.w, 2);
+            if two.fits && two.h <= at.h + 0.5 {
+                return self.show(s, &two, at.anchor(at.w, two.h, 0.5, 0.5).snapped(), 0.5, color, Role::Label, None);
+            }
+        }
+        self.show(s, &one, at, 0.5, color, Role::Label, None);
     }
 
     fn field(&mut self, t: &Tree, i: usize, inner: Rect, focus: f32) {

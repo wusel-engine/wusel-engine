@@ -1,0 +1,47 @@
+# Copyright (c) 2021 Settlers United
+# MIT
+# Numbers that this version of the balance changes, in the names of this engine.
+family ubo
+version 3.7.1
+date 2023-09-06
+after 116
+2/agavefarm.cost.stone 4
+2/agavefarm.health 28
+1/attackspell.amount.max 40
+2/attackspell.amount.max 9
+1/attackspell.amount.min 40
+2/attackspell.amount.min 9
+1/attackspell.duration 44730
+1/attackspell.radius 20
+2/defencespell.amount.max 9
+2/defencespell.amount.min 9
+2/defencespell.radius 15
+2/specialspell.amount.max 7
+2/specialspell.amount.min 7
+2/weaponsmith.cost.boards 4
+2/weaponsmith.health 48
+6/weaponsmith.health 48
+2/defencespell.mana -
+ground 0 BUILDING_FISHERHUT builders 2,-1,4 2,1,4 -2,2,5
+ground 0 BUILDING_IRONMINE builders -1,1,5 2,1,4
+ground 0 BUILDING_STORAGEAREA builders -1,5,5 6,5,4
+ground 1 BUILDING_COALMINE builders 3,1,4 1,2,5
+ground 1 BUILDING_EYECATCHER05 dig 1,0 0,1 1,1 2,1 0,2 1,2 2,2 3,2 1,3 2,3 3,3
+ground 1 BUILDING_EYECATCHER10 dig -2,-1 -1,-1 -2,0 -1,0 0,1 1,1 2,1 0,2 1,2 2,2 3,2 1,3 2,3 3,3
+ground 1 BUILDING_EYECATCHER11 dig -2,-3 -1,-3 -2,-2 0,-2 -2,-1 1,-1 -2,0 -1,0 1,0 0,1 1,1 1,2 2,2 -1,3
+ground 1 BUILDING_FORESTERHUT builders -2,2,5 4,2,4
+ground 1 BUILDING_GOLDMINE builders -1,2,5 3,2,4
+ground 1 BUILDING_GUARDTOWERSMALL building -3,-4 -2,-4 -1,-4 0,-4 -3,-3 1,-3 -3,-2 2,-2 -3,-1 3,-1 -3,0 -1,3 4,4 4,5
+ground 1 BUILDING_GUARDTOWERSMALL dig -2,-3 -1,-3 0,-3 -2,-2 1,-2 -2,-1 2,-1 -2,0 0,2 3,3 2,4
+ground 1 BUILDING_GUARDTOWERSMALL block -2,-3 -1,-3 0,-3 -2,-2 1,-2 -2,-1 2,-1 -2,0 0,2 1,3 3,3 2,4
+ground 1 BUILDING_GUARDTOWERSMALL free -1,-2 0,-2 -1,-1 0,-1 1,-1 -1,0 0,0 1,0 2,0 -1,1 0,1 1,1 2,1 3,1 1,2 2,2 3,2 1,3 2,3 3,3 2,4
+ground 1 BUILDING_GUARDTOWERSMALL door 1,3
+ground 1 BUILDING_GUARDTOWERSMALL builders 0,3,5 4,2,4 4,4,4
+ground 1 BUILDING_STONECUTTERHUT block 4,4 4,5
+ground 1 BUILDING_STONECUTTERHUT builders -2,1,5 6,3,4 1,4,5
+ground 1 BUILDING_STONEMINE block 1,2
+ground 1 BUILDING_STONEMINE builders 3,1,4 0,2,5
+ground 2 BUILDING_IRONMINE builders -1,1,5 3,1,4
+ground 2 BUILDING_STONEMINE builders -1,2,5 2,2,4
+ground 2 BUILDING_SULFURMINE builders -2,1,5 2,1,4
+ground 4 BUILDING_SMELTGOLD builders 4,1,4 -3,2,5 4,3,4
