@@ -38,6 +38,8 @@ pub enum Out {
     /// `beside`: where in the window (x, y, width and height) the panel is that tells of this
     /// building; nothing there: it is not open.
     Chains { player: u8, house: Option<String>, area: [u32; 4], beside: [f32; 4] },
+    /// Compare everybody in the match, over it.
+    Standing,
     /// Everything one can look up, with what is on the screen now. Players count from 1 there.
     Help(Box<wusel_input::lookup::Asked>),
     /// Other pictures instead of the original's, or those again: with

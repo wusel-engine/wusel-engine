@@ -146,6 +146,8 @@ pub(super) enum Local {
     Sharper,
     /// The chains of goods, from this kind of building.
     Chains(Option<u16>),
+    /// Everybody in the match compared, over it.
+    Standing,
     /// Everything one can look up, over the match (`told.rs`).
     Help,
     /// So much of a good shall lie in stock (`targets.rs`).
@@ -270,6 +272,8 @@ pub enum UiEvent {
     GiveUp,
     /// The chains of goods, from this kind of building.
     Chains(Option<u16>),
+    /// Everybody in the match compared, over it.
+    Standing,
     /// Everything one can look up ([`Ui::asked`]).
     Help,
 }
@@ -1224,6 +1228,7 @@ impl Ui {
                     crate::options::choose([("sharpen", next)]);
                 }
                 Some(Local::Chains(house)) => return Some(UiEvent::Chains(house)),
+                Some(Local::Standing) => return Some(UiEvent::Standing),
                 Some(Local::Help) => return Some(UiEvent::Help),
                 None => {}
             }

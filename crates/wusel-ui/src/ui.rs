@@ -2012,7 +2012,10 @@ impl Ui {
         let chart = i.is_some_and(|i| self.chart(l, i).is_some());
         let plot = i.is_some_and(|i| matches!(self.layers[l].tree.items[i].node.kind, Kind::Plot(_)));
         if chart && !off {
-            // (left and right alone read a chart)
+            // (left and right alone read a chart; whoever reads it chooses that moment)
+            if self.cross(seat).is_some_and(|(_, _, c)| c.id == s.id) {
+                return self.cross_says(seat, Grip::Down);
+            }
             return self.read(l, seat, s);
         }
         if plot && !off {

@@ -6,7 +6,7 @@
 use super::{Land, Mode, Out, Seat, Table, player_at};
 use crate::fingers::Button;
 use crate::gpu::Gpu;
-use crate::options::{may_ask_for_help, may_open_chains, may_report, may_switch_pictures, on, value};
+use crate::options::{may_ask_for_help, may_compare, may_open_chains, may_report, may_switch_pictures, on, value};
 use crate::pulse::Pulse;
 use crate::savegame;
 use crate::session::Hearers;
@@ -140,6 +140,7 @@ impl Screen {
                 if out == wl::Out::LoadNow { Out::Load(path) } else { Out::QuickLoad(path) }
             }
             wl::Out::Settings => Out::Settings,
+            wl::Out::Standing => Out::Standing,
             wl::Out::Chains { player, house, area, beside } => Out::Chains { player, house, area, beside },
             wl::Out::Help(asked) => Out::Help(asked),
             wl::Out::SwitchLook => Out::SwitchLook,
@@ -471,6 +472,7 @@ fn options() -> wl::Options {
         rumble: on("rumble"),
         pad: if on("pad_strategy") { PadStyle::Strategy } else { PadStyle::Mouse },
         chains: may_open_chains().then(|| tr!("ui-chains")),
+        standing: may_compare().then(|| tr!("ui-standing")),
         help: may_ask_for_help().then(|| [tr!("ui-help"), tr!("action-match-wl-help")]),
         report: may_report().then(|| tr!("page-report")),
         keys: crate::options::keys(),

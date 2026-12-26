@@ -2531,6 +2531,7 @@ fn table_wish(r: &mut Running, wish: table::Out) {
             None => return,
         },
         table::Out::Settings => return home::over::open(r, home::over::Goal::Settings),
+        table::Out::Standing => return home::over::open(r, home::over::Goal::Statistics),
         table::Out::Report { player, area } => {
             let part = home::over::share(area, (r.config.width, r.config.height));
             return home::reporting::from_match(r, player, part);
@@ -2615,6 +2616,12 @@ fn beside_wish(r: &mut Running, wish: table::Out) {
         }
         table::Out::Settings => {
             if !home::over::ask(r, home::over::Goal::Settings) {
+                return;
+            }
+            tr!("settings-coming")
+        }
+        table::Out::Standing => {
+            if !home::over::ask(r, home::over::Goal::Statistics) {
                 return;
             }
             tr!("settings-coming")
@@ -3732,6 +3739,7 @@ fn ui_event(r: &mut Running, ev: Option<ui::UiEvent>) -> bool {
             home::over::ask_give_up(r, player);
         }
         ui::UiEvent::Settings => home::over::open(r, home::over::Goal::Settings),
+        ui::UiEvent::Standing => home::over::open(r, home::over::Goal::Statistics),
         ui::UiEvent::Report => {
             let player = r.scene.as_ref().map(|sc| sc.player);
             home::reporting::from_match(r, player, r.part);

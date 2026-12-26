@@ -60,6 +60,7 @@ action-match-zoom-out = Zoom out
 action-match-zoom-reset = Normal zoom
 action-match-switch-look = Other graphics, and back
 action-match-chains = Production chains
+action-match-standing = Statistics of the match
 
 # Match: orders
 action-match-select = Select, drag for a box

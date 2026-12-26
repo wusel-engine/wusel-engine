@@ -137,6 +137,7 @@ pub const TABLE: &[Function] = &[
     f("match.messages", "'n'", "PadLeft", ""),
     f("match.players", "F6", "", "").named(&["match.s4_players", "match.wl_players"]),
     f("match.statistics", "F8", "PadLeftTrigger+PadView", ""),
+    f("match.standing", "Shift+F8", "PadRightTrigger+PadRightStick", ""),
     // buildings
     f("match.building_sites", "Space", "PadRight", "PadNorth").alone("KeyQ"),
     f("match.build_menu", "", "PadNorth", "PadNorth"),

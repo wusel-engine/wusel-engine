@@ -152,6 +152,7 @@ fn shared_or_personal() {
         "soft_fog",
         "match_settings",
         "chains_button",
+        "match_statistics",
         "help_button",
         "explain_beside",
         "report_button",

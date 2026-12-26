@@ -248,6 +248,7 @@ pub const OPTIONS: &[Opt] = &[
     local("zoom_to_pointer", C::Display, &[S4], Kind::Switch, [0, 1, 1]),
     local("match_settings", C::Interface, &[S1, S2, S3, S4], Kind::Switch, [0, 1, 1]),
     local("chains_button", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
+    local("match_statistics", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local("help_button", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local("explain_beside", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("report_button", C::Interface, ALL, Kind::Switch, [0, 1, 1]),

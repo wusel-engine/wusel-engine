@@ -44,6 +44,8 @@ pub struct Options {
     pub touch_settings: bool,
     /// Buttons for what is made of what, in the game menu and on the pages of buildings.
     pub chains: bool,
+    /// A button in the game menu for the page that compares everybody in the match.
+    pub standing: bool,
     /// A button at the small map for the page with everything one can look up; those beside it
     /// have names then, too.
     pub help: bool,
@@ -75,6 +77,7 @@ impl Options {
             all_settings: false,
             touch_settings: false,
             chains: false,
+            standing: false,
             help: false,
             report: false,
             pointer_size: 100,
@@ -104,6 +107,6 @@ impl Options {
 
     /// Everything, also what needs support by the rules.
     pub const fn all() -> Self {
-        Self { diplomacy: true, look_switch: true, all_settings: true, touch_settings: true, chains: true, help: true, report: true, ..Self::plus() }
+        Self { diplomacy: true, look_switch: true, all_settings: true, touch_settings: true, chains: true, standing: true, help: true, report: true, ..Self::plus() }
     }
 }

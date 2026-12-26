@@ -571,6 +571,11 @@ pub fn may_open_chains() -> bool {
     players_own("chains_button")
 }
 
+/// A page over the match compares everybody in it.
+pub fn may_compare() -> bool {
+    players_own("match_statistics")
+}
+
 /// The "?" at the panel leads to everything one can look up.
 pub fn may_ask_for_help() -> bool {
     players_own("help_button")

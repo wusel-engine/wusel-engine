@@ -951,6 +951,7 @@ impl Table {
             Action::ToggleProductivity => place.productivity = !place.productivity,
             Action::ToggleZoom => place.eye.toggle_zoom(land, scale),
             Action::SwitchLook => self.out.push(Out::SwitchLook),
+            Action::Standing => self.out.push(Out::Standing),
             Action::Settings => self.out.push(Out::Settings),
             Action::Report => {
                 let area = [place.area.x, place.area.y, place.area.w, place.area.h];

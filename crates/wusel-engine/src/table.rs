@@ -122,6 +122,8 @@ pub enum Out {
     /// `area`: of the window (x, y, width and height), theirs who asked.
     /// `beside`: where the panel is that tells of this building, if it is open.
     Chains { player: u8, house: Option<String>, area: [u32; 4], beside: [f32; 4] },
+    /// Everybody in the match compared, over it.
+    Standing,
     /// Everything one can look up.
     Help(Box<wusel_input::lookup::Asked>),
     /// Other pictures instead of the original's, or those again

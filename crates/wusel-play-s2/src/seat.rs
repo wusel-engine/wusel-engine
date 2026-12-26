@@ -503,6 +503,11 @@ impl Place {
                     self.todo.push(Action::Chains(house));
                 }
             }
+            Do::Standing if down => {
+                if a.shared.options.ui.standing {
+                    self.out.push(Out::Standing);
+                }
+            }
             Do::SwitchLook if down => {
                 if a.shared.options.ui.look_switch {
                     self.out.push(Out::SwitchLook);

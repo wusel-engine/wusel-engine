@@ -68,6 +68,8 @@ pub struct Options {
     pub touch_settings: bool,
     /// Buttons for what is made of what, in the windows of buildings, too.
     pub chains: bool,
+    /// A button for the page that compares everybody in the match.
+    pub standing: bool,
     /// A button beside the bar for the page with everything one can look up.
     pub help: bool,
     /// A button to write to the makers of the program.
@@ -109,6 +111,7 @@ impl Options {
             settings: false,
             touch_settings: false,
             chains: false,
+            standing: false,
             help: false,
             report: false,
             pointer_size: 100,
@@ -155,6 +158,7 @@ impl Options {
             settings: true,
             touch_settings: true,
             chains: true,
+            standing: true,
             help: true,
             report: true,
             ..Self::plus()

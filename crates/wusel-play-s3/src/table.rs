@@ -1013,6 +1013,7 @@ impl Table {
             Action::Load(name) => self.out.push(Out::Load(name)),
             Action::Quit => self.out.push(Out::Leave),
             Action::SwitchLook => self.out.push(Out::SwitchLook),
+            Action::Standing => self.out.push(Out::Standing),
             Action::AllSettings => self.out.push(Out::Settings),
             Action::Report => {
                 let area = [place.area.x, place.area.y, place.area.w, place.area.h];

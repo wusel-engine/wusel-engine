@@ -8,7 +8,7 @@ use super::{Land, Mode, Out, Seat, Table, Volumes, player_at};
 use crate::among;
 use crate::fingers::{Area, Button};
 use crate::gpu::Gpu;
-use crate::options::{has_touch_buttons, may_ask_for_help, may_open_chains, may_open_settings, may_report, may_switch_pictures, on, value};
+use crate::options::{has_touch_buttons, may_ask_for_help, may_compare, may_open_chains, may_open_settings, may_report, may_switch_pictures, on, value};
 use crate::session::Hearers as To;
 use crate::signals::{may_sound, of_action};
 use crate::pulse::Pulse;
@@ -218,6 +218,7 @@ impl Screen {
                 return None;
             }
             s3::Out::Settings => Out::Settings,
+            s3::Out::Standing => Out::Standing,
             s3::Out::Chains { player, house, area, beside } => Out::Chains { player: player + 1, house, area, beside },
             s3::Out::Help(asked) => Out::Help(asked),
             s3::Out::SwitchLook => Out::SwitchLook,
@@ -597,6 +598,7 @@ fn options(treaties: bool) -> s3::Options {
             all_settings: may_open_settings(),
             touch_settings: has_touch_buttons(),
             chains: may_open_chains(),
+            standing: may_compare(),
             help: may_ask_for_help(),
             report: may_report(),
             reasons: on("workshop_reasons"),

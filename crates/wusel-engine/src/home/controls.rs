@@ -298,7 +298,7 @@ fn written(c: &Chord, labels: &Labels, pad: PadKind) -> String {
 
 /// Texts of options with the names of keys in them.
 pub(super) fn speaks_of_keys(key: &str) -> bool {
-    const OPTIONS: [&str; 6] = ["opt-fullscreen-key-", "opt-look-switch-", "opt-match-settings-", "opt-chains-button-", "opt-help-button-", "opt-building-places-"];
+    const OPTIONS: [&str; 7] = ["opt-fullscreen-key-", "opt-look-switch-", "opt-match-settings-", "opt-chains-button-", "opt-match-statistics-", "opt-help-button-", "opt-building-places-"];
     OPTIONS.iter().any(|k| key.starts_with(k))
 }
 
@@ -336,6 +336,7 @@ fn labels_of(games: &[Set]) -> Vec<(&'static str, String)> {
         ("full", "global.fullscreen", "F11"),
         ("settings", "match.settings", "Shift+F12"),
         ("chains", "match.chains", "Shift+F1"),
+        ("standing", "match.standing", "Shift+F8"),
         ("help", "match.help", "F1"),
         ("report", "global.report", "Ctrl+F11"),
         ("places", "match.building_sites", "Space"),

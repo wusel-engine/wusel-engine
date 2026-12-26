@@ -892,6 +892,9 @@ fn a_controller_reads_a_chart() {
     assert_eq!(places(d.push(1, B::Left)).last(), Some(&75));
     assert_eq!(places(d.push(1, B::Left)), [50]);
     assert_eq!(places(d.push(1, B::Right)), [75]);
+    // (and that moment can be chosen)
+    let chosen = pointed(&d.push(1, B::South));
+    assert_eq!(chosen, [(75, 50, Grip::Down), (75, 50, Grip::Up)]);
     assert_eq!(places(d.push(1, B::Up)), [0; 0]);
     let pressed = d.push(1, B::South);
     assert!(pressed.iter().any(|e| e.id == id("above") && e.what == What::Press), "{pressed:?}");

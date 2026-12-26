@@ -80,6 +80,7 @@ pub enum Word {
     Chains,
     /// The same in at most eleven letters: the first game's are wide.
     ChainsShort,
+    Standing,
     Help,
     // The first game's buttons, which have no names there.
     PlaceButton,
@@ -168,6 +169,7 @@ impl Word {
             Settings => ["Settings", "Einstellungen", "Paramètres"],
             Chains => ["Production chains", "Warenketten", "Chaînes de production"],
             ChainsShort => ["Production", "Warenketten", "Production"],
+            Standing => ["Statistics of the match", "Statistik der Partie", "Statistiques de la partie"],
             Help => ["Help", "Hilfe", "Aide"],
             PlaceButton => ["Build", "Bauen", "Bâtir"],
             PlaceNote => [
