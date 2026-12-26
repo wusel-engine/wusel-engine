@@ -375,15 +375,17 @@ fn plain(id: &str) -> String {
     c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
 }
 
-/// A match on the largest usual map with eight players takes more than this device has to give.
+/// A match on the largest usual map with eight players takes more than this device has to give: a
+/// tablet with six cores and 4 GB plays it at full speed, with an hour behind it as well.
 pub(super) fn is_modest() -> bool {
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
     let memory = wusel_map::memory::here();
-    cfg!(target_os = "android") && (cores < 8 || (1..MUCH).contains(&memory))
+    (1..MUCH).contains(&memory) || (cfg!(target_os = "android") && cores < 6)
 }
 
-/// MB that a match may take on a device where the large map is the first choice.
-const MUCH: u32 = 2600;
+/// MB that a match may take on a device where the large map is the first choice: half of what one
+/// with 3 GB has.
+const MUCH: u32 = 1540;
 
 fn values(r: &Recipe) -> BTreeMap<String, Setting> {
     settings::about(r.game()).iter().filter_map(|s| Some((s.id.to_string(), setting(r.get(s.id)?)))).collect()
