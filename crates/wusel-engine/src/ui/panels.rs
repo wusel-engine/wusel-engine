@@ -15,8 +15,8 @@ use wusel_game::screen::News;
 use std::collections::HashMap;
 
 /// Our own buttons on the pages of the menu begin and end where the game's golden lines do.
-pub(super) const LEFT: f32 = 16.0;
-pub(super) const WIDE: f32 = 176.0;
+const LEFT: f32 = 16.0;
+const WIDE: f32 = 176.0;
 /// The button for a market place's destination: a lesson waits for it.
 const MARKET_TARGET: u16 = 1061;
 /// Whoever lives there has an area to work in.
@@ -871,12 +871,7 @@ impl Ui {
             return;
         };
         let way = self.way_for_site(g, id);
-        // the window of the finished house while it is still built
-        let early = self.set_up == Some(id) && way == Some(Way::House);
-        if !early {
-            self.set_up = None;
-        }
-        let site = b.site.as_ref().filter(|_| !early);
+        let site = b.site.as_ref();
         let c = match self.context_container(g, e.tribe, b.btype, site.is_some()) {
             c if c != 14 && self.dark && crate::ui::dark::makes(g, id) => 15,
             c => c,
@@ -923,7 +918,8 @@ impl Ui {
         if !self.is_open(c) {
             self.close_slot(6);
             // (whoever sets a house up goes on with it when it is finished)
-            if !sidebar.is_some_and(|column| self.is_open(column)) {
+            let stays = |column| self.is_open(column) || column == super::sites::TRADE && self.is_open(super::sites::PARTNERS);
+            if !sidebar.is_some_and(stays) {
                 self.close_slot(3);
             }
             self.open_container(c);
@@ -961,16 +957,17 @@ impl Ui {
                 self.set_pressed(c, k.id, b.priority);
             } else if n == "GUI_CT_NEXT_TT" {
                 // always enabled in the original
-                if early {
-                    // (the way back to the site, whose own window has the one to the chains)
-                    self.extras.push(Extra { tip: Some(tr!("ui-set-up-back")), ..Extra::local(chains_place(&cont), "<", Local::SetUp(None)) });
-                } else if crate::options::may_open_chains() {
+                if crate::options::may_open_chains() {
                     let ask = Extra::local(chains_place(&cont), "?", Local::Chains(building::canonical(b.btype)));
                     self.extras.push(Extra { tip: Some(tr!("ui-chains-house")), ..ask });
                 }
             } else if n == "GUI_CT_WRKAR_TT" || n == "GUI_CTB_WORKAREA_TT" {
-                self.set_hidden(c, k.id, !wa);
+                let priests = way == Some(Way::Priests);
+                self.set_hidden(c, k.id, !wa && !priests);
                 self.set_pressed(c, k.id, self.work_area == Some(id));
+                if let Some(s) = self.ctl(c, k.id).filter(|_| c == super::sites::PAGE) {
+                    s.tip = priests.then(|| tr!("ui-priests-place"));
+                }
             } else if n.contains("SDBAR")
                 || n.contains("SBAR")
                 || n == "GUI_CTB_SIDEBAR_TT"
@@ -996,8 +993,7 @@ impl Ui {
             } else if k.kind == 4 && k.font == 4 && k.width >= 150 && k.y < 20 {
                 // (so many of them are chosen together)
                 let title = if self.houses > 1 { format!("{name} ×{}", self.houses) } else { name.clone() };
-                let shares = early || crate::options::may_open_chains();
-                self.name_house(&cont, k, title, shares);
+                self.name_house(&cont, k, title, crate::options::may_open_chains());
             } else if k.kind == 6 && k.width == 83 && k.height == 74 {
                 // GUI house picture: military buildings by the local
                 // player's tribe, others by the building's
@@ -1072,8 +1068,8 @@ impl Ui {
                 }
             }
         }
-        if let Some(way) = way.filter(|_| site.is_some()) {
-            self.add_way(&cont, id, way);
+        if site.is_some() {
+            self.show_site_buttons(way, self.context_container(g, tribe, btype, false));
         }
         if site.is_none() && sends_priests(g, tribe, btype) {
             let (x, y) = (f32::from(cont.x) + 12.0, f32::from(cont.y) + 180.0);
@@ -1217,7 +1213,7 @@ impl Ui {
                 .map(|w| w.current);
             self.update_workshop(g, id);
         }
-        if c == 17 {
+        if c == 17 || way == Some(Way::Column(super::sites::TRADE)) {
             self.update_trade(g, id);
         }
         if c == 15 && wusel_game::dark::is_dark_temple(tribe, btype) {
@@ -1258,7 +1254,7 @@ impl Ui {
                 return Some(ev);
             }
         }
-        if c == 17 {
+        if ctx.sidebar == Some(super::sites::TRADE) {
             if let Some(ev) = self.trade_action(ctx.id, k) {
                 return Some(ev);
             }

@@ -313,12 +313,13 @@ fn nothing_of_ours_lies_on_something_else() {
     assert!(lines > pages, "{lines} lines of ours on {pages} pages");
 }
 
-/// What a house can be set to stands beside the page of its building site, and the button there says
-/// what it is, in words that fit. A site with nothing but a working area has the game's own button
-/// for that and none of ours. Without the option the page is the game's.
+/// The page of a building site has the game's own buttons for what its house can be set to, those of
+/// the finished house and no other, with room for each, and they open the same columns beside it. A
+/// site with nothing but a working area has only the button for that. Without the option the page is
+/// the game's.
 #[test]
 fn a_site_shows_what_can_be_set() {
-    use super::sites::{GOODS, SOLDIERS, TOOLS, VEHICLES, WEAPONS, Way};
+    use super::sites::{BUTTONS, GOODS, PARTNERS, SOLDIERS, TOOLS, TRADE, VEHICLES, WEAPONS, Way};
     // (the last two of the first list need a shore: not every map has one near the start)
     const SET: [(&str, Way); 9] = [
         ("WEAPONSMITH", Way::Column(WEAPONS)),
@@ -326,10 +327,10 @@ fn a_site_shows_what_can_be_set() {
         ("BARRACKS", Way::Column(SOLDIERS)),
         ("STORAGEAREA", Way::Column(GOODS)),
         ("VEHICLEHALL", Way::Column(VEHICLES)),
-        ("MARKETPLACE", Way::House),
+        ("MARKETPLACE", Way::Column(TRADE)),
         ("BIGTEMPLE", Way::Priests),
         ("SHIPYARD", Way::Column(VEHICLES)),
-        ("PORT", Way::House),
+        ("PORT", Way::Column(TRADE)),
     ];
     const AREA: [&str; 8] = ["WOODCUTTERHUT", "FORESTERHUT", "STONECUTTERHUT", "HUNTERHUT", "FISHERHUT", "GRAINFARM", "HEALERHUT", "BARRACKS"];
     const NEITHER: [&str; 4] = ["SAWMILL", "SMALLTEMPLE", "RESIDENCESMALL", "GUARDTOWERSMALL"];
@@ -370,9 +371,22 @@ fn a_site_shows_what_can_be_set() {
                     ui.leave_modes();
                 }
                 let way = way.filter(|_| on);
-                let button = |ui: &Ui| -> Vec<Extra> { ui.extras.iter().filter(|e| matches!(e.local, Some(Local::SetUp(_) | Local::Column(_) | Local::WorkArea(_)))).cloned().collect() };
-                assert_eq!(button(&ui).len(), usize::from(way.is_some()), "{name}, tribe {tribe}, {on}");
-                let beside = |ui: &Ui| ui.open.iter().map(|d| d.container).find(|c| [WEAPONS, TOOLS, SOLDIERS, GOODS, VEHICLES].contains(c));
+                // none of our own; of the game's those that the finished house has, too
+                assert!(!ui.extras.iter().any(|e| matches!(e.local, Some(Local::WorkArea(_)))), "{name}, tribe {tribe}, {on}");
+                let finished = ui.context_container(&g, tribe, btype, false);
+                let seen_on = |ui: &Ui, page: usize| -> Vec<Control> { ui.container(page).unwrap().controls.iter().filter(|k| super::can_be_pointed_at(k.kind) && !ui.ctl_ref(page, k.id).is_some_and(|s| s.hidden)).cloned().collect() };
+                let all = seen_on(&ui, 14);
+                let own: Vec<Control> = all.iter().filter(|k| BUTTONS.iter().any(|b| b.1 == k.id)).cloned().collect();
+                let want: Vec<u16> = BUTTONS.iter().filter(|b| b.0 == finished && matches!(way, Some(Way::Column(_)))).map(|b| b.1).collect();
+                assert_eq!(own.iter().map(|k| k.id).collect::<Vec<_>>(), want, "{name}, tribe {tribe}, {on}");
+                assert_eq!(want.is_empty(), !matches!(way, Some(Way::Column(_))), "{name}, tribe {tribe}, {on}");
+                let place = |k: &Control| [k.x, k.y, k.width, k.height].map(f32::from);
+                for k in &own {
+                    for other in all.iter().filter(|o| o.id != k.id) {
+                        assert!(!meet(place(k), place(other)), "{name}, tribe {tribe}: {} lies on {}", k.id, other.id);
+                    }
+                }
+                let beside = |ui: &Ui| ui.open.iter().map(|d| d.container).find(|c| [WEAPONS, TOOLS, SOLDIERS, GOODS, VEHICLES, TRADE, PARTNERS].contains(c));
                 let column = way.and_then(|w| if let Way::Column(c) = w { Some(c) } else { None });
                 assert_eq!(beside(&ui), column, "{name}, tribe {tribe}, {on}");
                 let Some(way) = way else { continue };
@@ -382,12 +396,16 @@ fn a_site_shows_what_can_be_set() {
                     assert_eq!(ui.faults(), Vec::<String>::new(), "{lang}, tribe {tribe}, {name}");
                 }
                 crate::tr::SPOKEN.set(None);
-                let press = |ui: &mut Ui, g: &Game| {
-                    let [x, y, w, h] = button(ui)[0].rect;
-                    ui.click(x + w / 2.0, y + h / 2.0);
-                    ui.mouse_up(x + w / 2.0, y + h / 2.0);
+                let press_on = |ui: &mut Ui, g: &Game, page: usize, id: u16| {
+                    let c = ui.container(page).unwrap();
+                    let k = c.controls.iter().find(|k| k.id == id).unwrap();
+                    let (x, y) = (f32::from(c.x + k.x + k.width / 2), f32::from(c.y + k.y + k.height / 2));
+                    ui.click(x, y);
+                    ui.mouse_up(x, y);
                     look(ui, g);
                 };
+                let book = own.iter().find(|k| k.kind == 3 && ui.tname(k.tooltip) != "GUI_TRADESIDEBAR_TT").map(|k| k.id);
+                let press = |ui: &mut Ui, g: &Game| press_on(ui, g, 14, book.unwrap());
                 match way {
                     Way::Column(c) => {
                         // it shuts and opens, and what is set there is ordered
@@ -411,15 +429,28 @@ fn a_site_shows_what_can_be_set() {
                         done.entities.building_mut(id).unwrap().site = None;
                         look(&mut ui, &done);
                         assert!(beside(&ui) == Some(c) && !ui.is_open(14), "{name}");
-                    }
-                    Way::House => {
-                        press(&mut ui, &g);
-                        assert!(ui.is_open(17) && !ui.is_open(14), "{name}");
-                        press(&mut ui, &g);
-                        assert!(ui.is_open(14) && !ui.is_open(17), "{name}");
+                        if c == TRADE {
+                            // where the goods go: from the list, or with a click on the map
+                            crate::options::EVERY.set(Some(2));
+                            ui.show_building(id);
+                            look(&mut ui, &g);
+                            press_on(&mut ui, &g, 14, 1060);
+                            assert_eq!(beside(&ui), Some(PARTNERS), "{name}");
+                            press_on(&mut ui, &g, 14, 1061);
+                            assert!(ui.trade_pick == Some(id) && ui.is_open(14), "{name}");
+                            for (lang, _) in crate::tr::CATALOGS {
+                                crate::tr::SPOKEN.set(Some(lang));
+                                look(&mut ui, &g);
+                                assert_eq!(ui.faults(), Vec::<String>::new(), "{lang}, tribe {tribe}, {name}: the destination");
+                            }
+                            crate::tr::SPOKEN.set(None);
+                            ui.leave_modes();
+                        }
                     }
                     Way::Priests => {
-                        press(&mut ui, &g);
+                        // (with the button for a working area, which this house does not have otherwise)
+                        assert!(ui.ctl_ref(14, area.id).unwrap().tip.is_some(), "{name}");
+                        press_on(&mut ui, &g, 14, area.id);
                         assert!(ui.work_area == Some(id) && ui.is_open(14), "{name}");
                         ui.leave_modes();
                     }
@@ -491,6 +522,7 @@ fn goods_that_are_short_are_red() {
             assert_eq!(read(&ui, 14, [425, 426, 427])[2], plain(cost[2]), "tribe {tribe}, {on}: what has come");
 
             // the costs of the house below the pointer, on each page
+            let mut land = g.clone();
             for &(page, list, labels) in super::tables::BUILD_COUNTERS {
                 ui.close_context();
                 ui.open_container(page);
@@ -501,7 +533,6 @@ fn goods_that_are_short_are_red() {
                     let Some(i) = g.building_info(tribe, house) else { continue };
                     let cost = [i.boards, i.stone, i.gold].map(|c| c.max(0) as u8);
                     for less in [0, 1] {
-                        let mut land = g.clone();
                         have(&mut land, cost.map(|c| c.saturating_sub(less)));
                         ui.hover = Some((page, button));
                         ui.update(&land, 1, &sound);
@@ -543,7 +574,7 @@ fn own_place(ui: &Ui, e: &Extra) -> Option<(&'static str, usize)> {
         Local::TryThings => "simulation",
         // (above each of the pages with statistics)
         Local::Standing => return None,
-        Local::WorkArea(_) | Local::SetUp(_) | Local::Column(_) | Local::ToolSooner(_) => return None,
+        Local::WorkArea(_) | Local::ToolSooner(_) => return None,
         Local::ShamanCast(_) | Local::TradePick(_) | Local::Target { .. } | Local::Targets | Local::Ware(_) | Local::Free | Local::Take(_) | Local::Many { .. } | Local::Chains(_) => return None,
     };
     let inside = |c: &&Container| within(e.rect, [c.x, c.y, c.width, c.height].map(f32::from));

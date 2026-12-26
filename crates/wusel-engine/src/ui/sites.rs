@@ -1,18 +1,19 @@
-//! What a house will do can be set while it is still built (option `site_settings`): the column
-//! with it stands beside the building site's own page, just as beside that of the finished house,
-//! and a button below the delivered goods opens and shuts it. Markets and ports are set on their
-//! own page, so there the button leads to it. The working area has the game's own button on every
-//! site; houses with nothing else to set get none of ours.
+//! What a house will do can be set while it is still built (option `site_settings`): its building
+//! site has the same buttons of the game as the page of the finished house, at the same place, and
+//! they open the same columns beside it. The working area has a button on every site anyway; where
+//! the priests of a big temple go is chosen with that one, too.
 
-use super::panels::{LEFT, WIDE, sends_priests};
-use super::{Extra, Local, Ui, dark};
-use wusel_formats::guidat::Container;
+use super::panels::sends_priests;
+use super::{Ui, dark};
+use wusel_formats::guidat::{Control, GuiDat};
 use wusel_game::entity::Id;
 use wusel_game::game::Game;
 use wusel_game::ids::building;
 
-/// Where the button is on the page of a site: between what is there and what is missing.
-const TOP: f32 = 240.0;
+/// The page of a building site.
+pub(super) const PAGE: usize = 14;
+/// Where there is room for a line of ours on it: between what is there and what is missing.
+pub(super) const TOP: u16 = 240;
 
 pub(super) const WEAPONS: usize = 46;
 pub(super) const TOOLS: usize = 47;
@@ -20,16 +21,39 @@ pub(super) const SOLDIERS: usize = 48;
 pub(super) const GOODS: usize = 50;
 pub(super) const VEHICLES: usize = 51;
 pub(super) const TRADE: usize = 53;
+/// The other column of markets and ports, with their destinations.
+pub(super) const PARTNERS: usize = 54;
 
 /// How a house is set while it is built.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Way {
-    /// With this column beside the site's page.
+    /// With this column beside its page.
     Column(usize),
-    /// On the page of the finished house.
-    House,
     /// Where a temple's new priests go is chosen on the map.
     Priests,
+}
+
+/// The buttons that the sites get: the page of the finished house, the number there, and where they
+/// are on the site's page. (That for the destination of a market makes room for "this one first".)
+pub(super) const BUTTONS: [(usize, u16, [u16; 2]); 7] = [
+    (19, 1138, [160, 126]),
+    (22, 344, [160, 126]),
+    (23, 1623, [160, 126]),
+    (24, 1381, [160, 126]),
+    (17, 1061, [62, 132]),
+    (17, 1057, [124, 126]),
+    (17, 1060, [159, 126]),
+];
+
+pub(super) fn add(dat: &mut GuiDat) {
+    let button = |&(page, id, [x, y]): &(usize, u16, [u16; 2])| -> Option<Control> {
+        let k = dat.containers.get(page)?.as_ref()?.controls.iter().find(|k| k.id == id)?;
+        Some(Control { x, y, ..k.clone() })
+    };
+    let all: Vec<Control> = BUTTONS.iter().filter_map(button).collect();
+    if let Some(site) = dat.containers.get_mut(PAGE).and_then(Option::as_mut) {
+        site.controls.extend(all);
+    }
 }
 
 /// The column that belongs to the page of a finished house.
@@ -46,17 +70,6 @@ pub(super) fn column_of(page: usize, btype: u16) -> Option<usize> {
     }
 }
 
-/// What the button says: what there is to set.
-fn words(way: Way) -> String {
-    match way {
-        Way::Column(SOLDIERS) => tr!("ui-site-soldiers"),
-        Way::Column(GOODS) => tr!("ui-site-goods"),
-        Way::Column(_) => tr!("ui-site-production"),
-        Way::House => tr!("ui-site-trade"),
-        Way::Priests => tr!("ui-priests-place"),
-    }
-}
-
 impl Ui {
     /// How the player can set this house while it is built. `None`: there is nothing to set but
     /// the working area, or the option is off.
@@ -65,22 +78,15 @@ impl Ui {
         if !g.tweaks.site_settings || b.site.is_none() || self.dark && dark::makes(g, id) {
             return None;
         }
-        match column_of(self.context_container(g, e.tribe, b.btype, false), b.btype) {
-            Some(TRADE) => Some(Way::House),
-            Some(column) => Some(Way::Column(column)),
-            None => sends_priests(g, e.tribe, b.btype).then_some(Way::Priests),
-        }
+        let column = column_of(self.context_container(g, e.tribe, b.btype, false), b.btype);
+        column.map(Way::Column).or_else(|| sends_priests(g, e.tribe, b.btype).then_some(Way::Priests))
     }
 
-    /// The button for it on the site's page.
-    pub(super) fn add_way(&mut self, page: &Container, id: Id, way: Way) {
-        let (what, on) = match way {
-            Way::Column(c) => (Local::Column(c), self.is_open(c)),
-            Way::House => (Local::SetUp(Some(id)), false),
-            Way::Priests => (Local::WorkArea(id), self.work_area == Some(id)),
-        };
-        let place = [f32::from(page.x) + LEFT, f32::from(page.y) + TOP, WIDE, 26.0];
-        self.extras.push(Extra { on, ..Extra::local(place, words(way), what) });
+    /// The site of a house that has the page `finished` later shows the buttons of that page.
+    pub(super) fn show_site_buttons(&mut self, way: Option<Way>, finished: usize) {
+        for (page, id, _) in BUTTONS {
+            self.set_hidden(PAGE, id, page != finished || !matches!(way, Some(Way::Column(_))));
+        }
     }
 
     /// The chosen building, finished or not, is set with this column.
