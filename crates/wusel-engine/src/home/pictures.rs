@@ -57,6 +57,8 @@ enum What {
     Thing(GameId, Option<u8>, Thing),
     /// Its name as it writes it itself, in this language.
     Game(GameId, &'static str, bool),
+    /// Our own sign for it, and whether it is installed.
+    Sign(String, bool),
     /// In the pictures of others, if they have some for it.
     Dressed(Tribe, Thing, Worn),
 }
@@ -135,6 +137,7 @@ fn make(asked: &Receiver<(Pic, What)>, send: &Sender<(Pic, Image)>) {
                 let made = paintings.as_mut().and_then(|p| p.get(&campaign).inspect_err(|e| log::info!("no painting of {campaign}: {e}")).ok());
                 made.or_else(|| emblem(name))
             }
+            What::Sign(game, here) => wusel_menu::choice::drawn_sign(&game, here).map(|(w, h, rgba)| Image { w, h, rgba }),
             What::Game(game, language, fine) => {
                 // (all of them are to be seen at once, and nobody waits for the slowest)
                 let send = send.clone();
@@ -227,6 +230,7 @@ impl Pictures {
             Picture::Dressed(game, number, kind, name, _) => {
                 of(game, kind, name).map(|(game, thing)| What::Dressed(Tribe { game, number: *number }, thing, super::chains::worn(game)))
             }
+            Picture::Sign(game, here) => Some(What::Sign(game.clone(), *here)),
             Picture::Game(game) => GameId::ALL.into_iter().find(|g| tag(*g) == game).map(|g| What::Game(g, wusel_skin_original::language_of(&crate::tr::language()), super::look::fine())),
             _ => None,
         };

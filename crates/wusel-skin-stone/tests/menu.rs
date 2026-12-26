@@ -167,17 +167,16 @@ fn everybody_has_a_place() {
 fn the_first_question_is_seen_whole() {
     on_pages(&["full"], &LANGUAGES, &["welcome"], |d, _| {
         let page = d.menu.shown();
-        let mut all: Vec<Id> = ["manner-old", "manner-new", "ok"].map(id).to_vec();
+        let mut all: Vec<Id> = vec![id("ok")];
         for p in &page.parts {
             if let Body::Options(o) = &p.body {
                 all.extend(o.iter().map(|e| e.id));
             }
         }
-        assert!(all.len() > 3, "there are switches");
+        assert!(all.len() > 1, "there are switches");
         // (one of the switches is locked here, so not by what can be pressed)
-        let (high, window) = (d.ui.screen().h, d.ui.rect(id("answers")).expect("answers"));
-        let end = window.bottom().min(high) + 2.0;
-        let whole = |i: &Id| d.ui.rect(*i).is_some_and(|r| r.y + 2.0 >= window.y && r.bottom() <= if *i == id("ok") { high } else { end });
+        let high = d.ui.screen().h;
+        let whole = |i: &Id| d.ui.rect(*i).is_some_and(|r| r.y >= 0.0 && r.bottom() <= high);
         all.into_iter().filter(|i| !whole(i)).map(|i| format!("{i:?} is not in sight")).collect()
     });
 }

@@ -9,7 +9,7 @@ use crate::{
     out::Out,
     world::*,
 };
-use super::{TAGS, rest::MANNERS, shelf::is_strict};
+use super::{TAGS, rest::{MANNERS, OLD_MENU}, shelf::is_strict};
 use std::{collections::BTreeSet, rc::Rc};
 use wusel_input::action::Action;
 use wusel_match::{GameId, setup::{Setup, Tribe}};
@@ -191,7 +191,7 @@ impl Menu {
             all.push(self.t("needs-restart"));
         }
         if self.is_menu(o) {
-            all.extend(self.menu_ways().iter().zip(MANNERS.iter().rev()).map(|(name, m)| format!("{name}: {}", self.t(&format!("{}-note", m.0)))));
+            all.extend(self.menu_ways(o).iter().zip(MANNERS.iter().rev()).map(|(name, m)| format!("{name}: {}", self.t(&format!("{}-note", m.0)))));
         }
         let game = self.game_for(o);
         all.extend(o.values(game).into_iter().filter_map(|v| Some(format!("{}: {}", self.value_name(o, v), self.value_help(o, v, true)?))));
@@ -534,9 +534,11 @@ impl Menu {
     }
 
     /// Whose menu it is, in the same words and the same order as at the first start: ours for all
-    /// games, the game's own drawn by us, or the old one.
-    fn menu_ways(&self) -> Vec<String> {
-        MANNERS.iter().rev().map(|m| self.t(&format!("{}-short", m.0))).collect()
+    /// games, the game's own drawn by us, or the old one. That is for whoever looks for it, as the
+    /// looks are.
+    fn menu_ways(&self, o: &Opt) -> Vec<String> {
+        let old = self.at.options.experts || !self.at.options.text.is_empty() || self.menu_way(o) == 2;
+        MANNERS.iter().rev().filter(|m| old || m.0 != OLD_MENU).map(|m| self.t(&format!("{}-short", m.0))).collect()
     }
 
     fn menu_way(&self, o: &Opt) -> usize {
@@ -557,7 +559,7 @@ impl Menu {
     /// Its lines: whose it is, and for ours what it looks like.
     fn menu_lines(&self, o: &Opt) -> Vec<Entry> {
         let (value, at) = (self.option_value(o), self.menu_way(o));
-        let names = self.menu_ways().iter().map(|n| n.as_str().into()).collect();
+        let names = self.menu_ways(o).iter().map(|n| n.as_str().into()).collect();
         let whose = Entry { value: Value::Choice { names, at }, ..self.option_entry(o, value) };
         let looks: Vec<Rc<str>> = if let OptKind::Choice(all) = &o.kind { all.iter().skip(1).map(|c| self.text(&c.text).into()).collect() } else { Vec::new() };
         let look = (value > 0 && looks.len() > 1 && self.shows_looks(value)).then(|| {

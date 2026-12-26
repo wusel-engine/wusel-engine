@@ -42,7 +42,6 @@ pub fn arrange(skin: &Stone, page: &Page, room: &Room) -> Option<Node> {
         "campaigns" => b.campaigns(),
         "campaign" => b.campaign(),
         "people" | "free" => b.places(),
-        "welcome" => b.welcome(),
         "files" => return b.files().map(finished),
         "choose" | "seat" | "message" | "behind" => Some(b.sheet()),
         _ => None,
@@ -86,7 +85,6 @@ mod party;
 mod places;
 mod start;
 mod usual;
-mod welcome;
 
 // ---- small things ----
 

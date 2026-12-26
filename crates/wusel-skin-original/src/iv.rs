@@ -265,7 +265,8 @@ pub fn pictures(folder: &Path, german: bool, fine: bool) -> Result<Vec<(String, 
 pub fn logo(folder: &Path, german: bool, fine: bool) -> Result<Image, String> {
     let from = Source::open(folder, fine)?;
     let name = art::trimmed(&from.name(german)?);
-    Ok(if from.k() > 1 { name } else { art::twice(&name) })
+    // (its letters are so small that steps would be seen even twice as large)
+    Ok(if from.k() > 1 { name } else { art::soft(&art::twice(&art::twice(&name)), 2.2, 1.1, 2.4) })
 }
 
 /// Where the game has painted what its campaigns are about: the campaign, the set, the page in it

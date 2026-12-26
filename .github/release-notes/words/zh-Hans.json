@@ -725,11 +725,16 @@
  "The handicap and the ways of selected units on the ground are off until you switch them on in the settings.": "让子和所选单位在地面上的路线默认关闭，可在设置中开启。",
  "Warpzone build on Linux and macOS: savegames taken over at the first start keep the date they were saved.": "Linux 和 macOS 上的 Warpzone 版：首次启动时接管的存档保留原来的保存日期。",
  "The texts for sharing a preset or a whole match are short again and fit into one message on Discord; versions before this one cannot read the new ones": "用来分享预设或整局比赛的文本又变短了，一条 Discord 消息就能放下；更早的版本读不了新的文本",
+ "On the page where one chooses the game, every game has a picture now: those that are not installed show a sign of their own instead of only their name.": "在选择游戏的页面上，每个游戏现在都有图片：未安装的游戏会显示专门的招牌，而不只是名称。",
  "Settings: the other styles of the menu (living map, picture book, toy box, oak, stone) are among the expert options now. Whoever uses one of them sees them as before.": "设置：菜单的其他风格（活地图、图画书、玩具箱、橡木、石刻）现在位于专家选项中。正在使用其中一种的人仍像以前一样看到它们。",
  "The menu \"Wusel\" can have a plain first page: the same buttons at the same places as in the menu of The Settlers IV, with the village behind them (Settings, General, \"Start page\")": "“Wusel”菜单可以使用简洁的首页：按钮及其位置与《The Settlers IV》的菜单相同，背后是村庄（设置、常规、“首页”）",
+ "New setting \"The games' own logos\": on the page where one chooses the game, the names of the games from their own files stand there instead of our signs; those of III and IV are cleaner now.": "新选项“游戏自己的标志”：在选择游戏的页面上显示各游戏文件中自带的标志，而不是我们的招牌；III 和 IV 的标志现在更清晰。",
  "The first page of \"Wusel\" is a plain list of buttons before the village now, the same for all games; the village whose houses lead on is still there (Settings, General, \"Start page\")": "“Wusel”的首页现在默认是村庄前的一列简洁按钮，所有游戏都一样；每座房屋通向一处的村庄首页仍可选择（设置、常规、“首页”）",
  "A new version is found within minutes while the menu is open, and at once by opening the page behind the version number": "菜单打开时，几分钟内就会发现新版本；打开版本号后面的页面则会立即检查",
  "Between a match and the menu the screen is no longer black: the last picture of the match stays, darkened, until the menu is there; at the start of the program the village is seen blurred until then": "从对局返回菜单时屏幕不再变黑：对局的最后一幅画面会变暗保留，直到菜单出现；启动时则先显示模糊的村庄",
  "The lessons of The Settlers IV on phones and tablets: the texts say what a finger does instead of speaking of mouse buttons and the space bar; a tap anywhere on the text goes on where the line below it says so": "《The Settlers IV》的课程在手机和平板上：文字会说明手指该怎么做，不再提鼠标按键和空格键；下方一行提示继续时，点按文字任意处即可继续",
- "Lobby: what others wrote last stays in sight on small screens too, and a long chat shows its end": "大厅：即使在小屏幕上也能看到其他人最后说的话；较长的聊天会显示最新内容"
+ "Lobby: what others wrote last stays in sight on small screens too, and a long chat shows its end": "大厅：即使在小屏幕上也能看到其他人最后说的话；较长的聊天会显示最新内容",
+ "The page \"Which game?\" lies on a picture instead of dark ground. At the first start it no longer offers \"As in the original\": the old menu is in the settings, among all options": "“选择哪款游戏？”页面现在以图片为背景，不再是深色底。首次启动时不再询问“和原版一样”：旧菜单仍可在设置的全部选项中找到",
+ "The window \"Help\" in the menu is in order: how it works, controls and production chains on the left, report, news and Discord on the right, each with a sign and a few words": "菜单中的“帮助”窗口重新整理：左侧是玩法说明、操作和生产链，右侧是反馈、新消息和 Discord，每项都有图标和简短说明",
+ "Whoever chooses a game at the first start comes to its own menu in its colours; the one interface for all games can be chosen beside it": "首次启动时选择一款游戏，会进入该游戏自己配色的菜单；旁边仍可选择所有游戏统一的界面"
 }
