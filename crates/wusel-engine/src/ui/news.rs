@@ -582,10 +582,17 @@ impl Ui {
             Some(Press::AllAway) => self.script.messages.iter_mut().for_each(|m| m.done = true),
             Some(Press::Write) => return Some(UiEvent::Write),
             Some(Press::Hearers) => return Some(UiEvent::Hearers),
-            Some(Press::Clear) => (self.news.cleared, self.news.back) = (self.news.chat.len(), 0),
+            Some(Press::Clear) => _ = self.clear_chat(),
             Some(Press::Said(_)) | None => {}
         }
         Some(UiEvent::Clicked)
+    }
+
+    /// What was said goes from the page. False if there is nothing.
+    pub fn clear_chat(&mut self) -> bool {
+        let there = self.news.chat.len() > self.news.cleared;
+        (self.news.cleared, self.news.back) = (self.news.chat.len(), 0);
+        there
     }
 
     /// The right button on what somebody has said copies it. False: nothing of that kind is there.

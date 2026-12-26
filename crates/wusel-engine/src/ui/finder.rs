@@ -291,6 +291,32 @@ mod tests {
     }
 
     #[test]
+    fn some_of_the_chosen_ones_stay() {
+        use crate::keys::Which;
+        let Some((mut ui, mut g, soldiers)) = some() else { return };
+        let at = g.players[0].start.offset(3, 3);
+        let best: Vec<Id> = (0..2).filter_map(|_| g.spawn_settler(1, 31, at)).collect();
+        let leader = g.spawn_settler(1, 44, at).unwrap();
+        for id in best.iter().chain([&leader]) {
+            g.make_unit(*id);
+        }
+        let everybody: Vec<Id> = soldiers.iter().chain(&best).chain([&leader]).copied().collect();
+        let mut kept = |g: &Game, which| {
+            ui.units = everybody.clone();
+            (ui.keep_only(g, which), ui.units.clone())
+        };
+        assert_eq!(kept(&g, Which::Best), (true, best.clone()));
+        assert_eq!(kept(&g, Which::Lowest), (true, soldiers.clone()));
+        // nobody is on patrol, and everybody is without an order: nothing to choose
+        assert_eq!([Which::Patrolling, Which::Idle].map(|w| kept(&g, w).0), [false; 2]);
+        let far = g.players[0].start.offset(-12, -6);
+        let (flags, ids) = (wusel_game::orders::mv::PATROL, soldiers.clone());
+        g.step(&[(1, wusel_game::game::Command::MoveUnits { player: 1, ids, to: far, flags })]);
+        assert_eq!(kept(&g, Which::Patrolling), (true, soldiers.clone()));
+        assert!(kept(&g, Which::Idle).1.iter().all(|id| !soldiers.contains(id)));
+    }
+
+    #[test]
     fn the_wheel_takes_some_out_and_in_again() {
         let Some((mut ui, mut g, soldiers)) = some() else { return };
         crate::options::EVERY.set(Some(3));

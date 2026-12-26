@@ -2,7 +2,7 @@
 //! kind at once, the last building again, the places one has come from, all working areas.
 //! And what spells, towers and soldiers reach.
 
-use wusel_game::entity::{Id, Kind};
+use wusel_game::entity::{Entity, Id, Kind};
 use wusel_game::game::{Command, Game};
 use wusel_game::grid::{Pos, Spiral, hex_dist};
 use wusel_game::ids::building;
@@ -56,7 +56,7 @@ impl Places {
 /// Own buildings of a kind, the oldest first.
 fn alike(g: &Game, player: u8, btype: u16) -> Vec<(u32, Id, Pos)> {
     let kind = building::plain(btype);
-    let fits = |e: &&wusel_game::entity::Entity| {
+    let fits = |e: &&Entity| {
         e.alive && e.owner == player && matches!(&e.kind, Kind::Building(b) if building::plain(b.btype) == kind)
     };
     let mut all: Vec<_> = g.entities.iter().filter(fits).map(|e| (e.uid, e.id, e.pos)).collect();
@@ -72,7 +72,12 @@ impl Scene {
         let open = self.ui.building_shown();
         let here = open.and_then(|id| Some((g.entities.get(id)?.uid, g.entities.building(id)?.btype)));
         let Some((uid, btype)) = here.or(self.hand.house) else { return false };
-        let all = alike(g, self.player, btype);
+        self.go_on_from(uid, btype, alike(g, self.player, btype), back)
+    }
+
+    /// The next one of these buildings after the one with this number, with its panel; its kind is
+    /// `btype` from now on.
+    fn go_on_from(&mut self, uid: u32, btype: u16, all: Vec<(u32, Id, Pos)>, back: bool) -> bool {
         let next = if back {
             all.iter().rev().find(|e| e.0 < uid).or(all.last())
         } else {
@@ -83,6 +88,34 @@ impl Scene {
         self.center_on(at);
         self.select(id);
         true
+    }
+
+    /// The next building site of any kind. False if there is none.
+    pub(super) fn next_site(&mut self, back: bool) -> bool {
+        let g = self.session.game();
+        let is_site = |e: &&Entity| e.alive && e.owner == self.player && matches!(&e.kind, Kind::Building(b) if b.site.is_some());
+        let mut all: Vec<_> = g.entities.iter().filter(is_site).map(|e| (e.uid, e.id, e.pos)).collect();
+        all.sort_unstable();
+        let open = self.ui.building_shown().and_then(|id| g.entities.get(id)).map(|e| e.uid);
+        let from = open.or(self.hand.house.map(|h| h.0)).unwrap_or(0);
+        let kind = |id| g.entities.building(id).map_or(0, |b| b.btype);
+        // (what follows it: its kind is that of the site one gets to)
+        let after = all.iter().find(|e| e.0 > from).or(all.first());
+        let before = all.iter().rev().find(|e| e.0 < from).or(all.last());
+        let btype = if back { before } else { after }.map_or(0, |e| kind(e.1));
+        self.go_on_from(from, btype, all, back)
+    }
+
+    /// The next building like the one whose panel is open that is in the same state: a site or not,
+    /// at work or not, with priority or not. False if there is no panel.
+    pub(super) fn next_same(&mut self, back: bool) -> bool {
+        let g = self.session.game();
+        let state = |id: Id| g.entities.building(id).map(|b| (b.site.is_some(), b.working, b.priority));
+        let Some(here) = self.ui.building_shown() else { return false };
+        let Some((uid, btype)) = g.entities.get(here).zip(g.entities.building(here)).map(|(e, b)| (e.uid, b.btype)) else { return false };
+        let mut all = alike(g, self.player, btype);
+        all.retain(|e| state(e.1) == state(here));
+        self.go_on_from(uid, btype, all, back)
     }
 
     /// All buildings like the one whose panel is open stop work, or go on.

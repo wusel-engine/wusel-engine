@@ -159,6 +159,17 @@ fn function(name: &str) -> Vec<String> {
     let one = match name {
         "onSelectNextEntityKey" => "next_of_kind",
         "onSelectPreviousEntityKey" => "previous_of_kind",
+        "onSelectNextConstructionSiteKey" => "s4_next_site",
+        "onSelectPreviousConstructionSiteKey" => "s4_previous_site",
+        "onSelectNextEntityIfBuildingWithSameBuildingStateKey"
+        | "onSelectNextEntityIfBuildingWithSameBuildingStateAndPriorityStateKey" => "s4_next_same",
+        "onSelectPreviousEntityIfBuildingWithSameBuildingStateKey" => "s4_previous_same",
+        "onBuildingPriorityToggleKey" => "s4_priority",
+        "onGarrisonBuildingKey" => "s4_fill_tower",
+        "onUngarrisonBuildingKey" => "s4_empty_tower",
+        "onShipUnloadKey" => "s4_unload",
+        "onChatClearKey" => "s4_clear_chat",
+        "onGameSkipMinuteKey" => "s4_skip_minute",
         "onCenterScreenAtLastSelectionKey" | "onCenterScreenAtLastSelectionKeyAndSelectIt" => "s4_last_place",
         "onDestroyEntityKey" => "demolish",
         "onBuildingChangeWorkingAreaKey" => "work_area",
@@ -232,7 +243,7 @@ mod tests {
             key("G", &[does("", "onGamePauseKey"), does("VK_LCONTROL", "onGameQuickSaveKey")]),
             key("VK_PAUSE", &[does("", "onGamePauseKey")]),
             key("4", &[does("", "onSelectGroupKey4"), does("VK_MENU", "onAssignSelectionToGroupKey4")]),
-            key("VK_F6", &[does("VK_SHIFT", "onStartBuildingPlacementOfSHIPYARD"), does("", "onShipUnloadKey")]),
+            key("VK_F6", &[does("VK_SHIFT", "onStartBuildingPlacementOfSHIPYARD"), does("", "onSubmenuToggleVisibilityKey")]),
             key("VK_XBUTTON2", &[does("", "onSelectNextEntityKey"), does("VK_CONTROL", "onCheatToggleShowMapKey")]),
             key("VK_OEM_COMMA", &[does("", "onStartBuildingPlacementOfVINYARD_BEEKEEPERHUT_AGAVEFARMERHUT_SUNFLOWERFARMERHUT")]),
             key("VK_NOBODY", &[does("", "onZoomInKey")]),
@@ -251,7 +262,7 @@ mod tests {
             ("match.s4_place_agavefarmerhut", "','".into()),
             ("match.s4_place_sunflowerfarmerhut", "','".into()),
         ]);
-        // the ship, and the key that no keyboard has
+        // the submenu, and the key that no keyboard has
         assert_eq!(found.left, 2);
         // everything this names is there
         let keys = crate::keys::Keys::new(Default::default(), &Default::default());

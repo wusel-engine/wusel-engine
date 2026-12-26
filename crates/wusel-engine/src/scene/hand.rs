@@ -633,6 +633,7 @@ impl Scene {
             other => match keys.own(other) {
                 Some(Own::Wounded) => self.ui.keep_wounded(true),
                 Some(Own::Healthy) => self.ui.keep_wounded(false),
+                Some(Own::Only(which)) => return done(self.ui.keep_only(self.session.game(), which)),
                 Some(Own::GroupZero) => self.group_key(0, Group::Select),
                 Some(Own::MakeGroupZero) => self.group_key(0, Group::Make),
                 Some(Own::AddGroup(n)) => self.group_key(n, Group::Add),
@@ -643,6 +644,13 @@ impl Scene {
                 Some(Own::TakeBack) => return done(self.turn_orders(false)),
                 Some(Own::GiveAgain) => return done(self.turn_orders(true)),
                 Some(Own::BuildAgain) => return done(self.build_again()),
+                Some(Own::Site { back }) => return done(self.next_site(back)),
+                Some(Own::Same { back }) => return done(self.next_same(back)),
+                Some(Own::Priority) => return event(self.ui.press_on_panel(&["GUI_CT_HIGHPRIORITY_TT"])),
+                Some(Own::FillTower) => return event(self.ui.press_on_panel(&["GUI_CT_FULL_TT"])),
+                Some(Own::EmptyTower) => return event(self.ui.press_on_panel(&["GUI_CT_EMPTY_TT"])),
+                Some(Own::Unload) => return event(self.ui.press_on_vehicles("GUI_CT_UNLOAD_TT")),
+                Some(Own::ClearChat) => return done(self.ui.clear_chat()),
                 Some(Own::NextPlace) => return done(self.last_place(false)),
                 Some(Own::Clock) => {
                     // (a countdown stays)

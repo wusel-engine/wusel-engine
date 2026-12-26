@@ -8,6 +8,7 @@ use wusel_game::game::Game;
 use wusel_game::grid::Pos;
 
 use super::{Ui, UiEvent, tables};
+use crate::keys::Which;
 
 /// Where a click with the right button leads.
 pub enum Jump {
@@ -103,7 +104,16 @@ impl Ui {
     /// As a click on a button of the building's panel, by the button's name.
     pub fn press_on_panel(&mut self, names: &[&str]) -> Option<UiEvent> {
         self.building_shown()?;
-        let c = self.snap.ctx.container;
+        self.press_in(self.snap.ctx.container, names)
+    }
+
+    /// The same on the page of the vehicles that are chosen.
+    pub fn press_on_vehicles(&mut self, name: &str) -> Option<UiEvent> {
+        let c = [40, 41, 42].into_iter().find(|c| self.is_open(*c))?;
+        self.press_in(c, &[name])
+    }
+
+    fn press_in(&mut self, c: usize, names: &[&str]) -> Option<UiEvent> {
         let button = names.iter().find_map(|n| self.by_tip(c, n))?;
         if !self.is_open(c) || self.ctl_ref(c, button.id).is_some_and(|s| s.disabled || s.hidden) {
             return None;
@@ -149,6 +159,36 @@ impl Ui {
         if !left.is_empty() {
             self.units = left;
         }
+    }
+
+    /// Of the selected units only these stay selected. False if that is none of them, or all.
+    pub fn keep_only(&mut self, g: &Game, which: Which) -> bool {
+        use wusel_game::military::{is_unit, level};
+        // (whoever has no level is none of these soldiers: leaders, priests, specialists)
+        let level = |id: Id| {
+            let s = g.entities.settler(id).filter(|s| is_unit(s.stype) && !matches!(s.stype, 44 | 45))?;
+            Some(level(s.stype))
+        };
+        let there = self.units.iter().filter_map(|id| level(*id));
+        let wanted = if which == Which::Best { there.max() } else { there.min() };
+        let stays = |id: &Id| match which {
+            Which::Best | Which::Lowest => level(*id).is_some_and(|l| Some(l) == wanted),
+            Which::Patrolling => g.unit(*id).is_some_and(|u| u.patrol.is_some()),
+            Which::Idle => match g.entities.get(*id).map(|e| &e.kind) {
+                Some(Kind::Settler(s)) => match g.unit(*id) {
+                    Some(u) => u.dest.is_none() && u.patrol.is_none() && u.target == 0 && u.spell.is_none(),
+                    None => s.is_idle(),
+                },
+                Some(Kind::Vehicle(v)) => v.order == wusel_game::vehicle::Order::None,
+                _ => false,
+            },
+        };
+        let left: Vec<Id> = self.units.iter().copied().filter(stays).collect();
+        if left.is_empty() || left.len() == self.units.len() {
+            return false;
+        }
+        self.units = left;
+        true
     }
 
     /// What a click with the right button on the interface leads to: the crosshair to

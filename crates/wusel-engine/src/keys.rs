@@ -13,6 +13,18 @@ use wusel_input::controls::Controls;
 use wusel_input::defaults::{Game, PadStyle, Profile};
 use wusel_input::key;
 
+/// Some of the selected units.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Which {
+    /// Soldiers of the highest level among them,
+    Best,
+    /// and of the lowest one.
+    Lowest,
+    Patrolling,
+    /// Without any order.
+    Idle,
+}
+
 /// Actions only this game has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Own {
@@ -28,6 +40,8 @@ pub enum Own {
     Wounded,
     /// or only the others.
     Healthy,
+    /// Only these of them stay.
+    Only(Which),
     /// The number 0 has a group, too.
     GroupZero,
     MakeGroupZero,
@@ -48,6 +62,19 @@ pub enum Own {
     GiveAgain,
     /// A house is torn down and built once more.
     BuildAgain,
+    /// The next building site, or the one before.
+    Site { back: bool },
+    /// The next building of the kind that does as this one does: is built, works or stands still,
+    /// has priority or not.
+    Same { back: bool },
+    /// Buttons of a page: priority of a site, soldiers into a tower and out of it, passengers and
+    /// goods off a ship.
+    Priority,
+    FillTower,
+    EmptyTower,
+    Unload,
+    /// What was said goes from the page of messages.
+    ClearChat,
     Clock,
     /// A minute of the match passes as fast as it can (alone).
     SkipMinute,
@@ -64,13 +91,17 @@ pub enum Own {
     Page(u8, u8),
 }
 
-const OWN: [(Own, &str, &str, Use); 46] = [
+const OWN: [(Own, &str, &str, Use); 59] = [
     (Own::Alike, "s4_alike", "Select all like this nearby", Use::Hold),
     (Own::AllAlike, "s4_all_alike", "The same, further away", Use::Hold),
     (Own::Straight, "s4_straight", "Go there without fighting", Use::Press),
     (Own::Patrol, "s4_patrol", "Patrol", Use::Press),
     (Own::Wounded, "s4_wounded", "Only the wounded ones", Use::Press),
     (Own::Healthy, "s4_healthy", "Only the healthy ones", Use::Press),
+    (Own::Only(Which::Best), "s4_best", "Only the highest level", Use::Press),
+    (Own::Only(Which::Lowest), "s4_lowest", "Only the lowest level", Use::Press),
+    (Own::Only(Which::Patrolling), "s4_patrolling", "Only those on patrol", Use::Press),
+    (Own::Only(Which::Idle), "s4_idle", "Only those without orders", Use::Press),
     (Own::GroupZero, "s4_group_0", "Select group 0", Use::Press),
     (Own::MakeGroupZero, "s4_make_group_0", "Make group 0", Use::Press),
     (Own::AddGroup(1), "s4_add_group_1", "Add group 1", Use::Press),
@@ -91,6 +122,15 @@ const OWN: [(Own, &str, &str, Use); 46] = [
     (Own::TakeBack, "s4_take_back", "Take back the last order", Use::Press),
     (Own::GiveAgain, "s4_give_again", "Give the order again", Use::Press),
     (Own::BuildAgain, "s4_build_again", "Tear down and build again", Use::Press),
+    (Own::Site { back: false }, "s4_next_site", "Next building site", Use::Press),
+    (Own::Site { back: true }, "s4_previous_site", "Previous building site", Use::Press),
+    (Own::Same { back: false }, "s4_next_same", "Next one in the same state", Use::Press),
+    (Own::Same { back: true }, "s4_previous_same", "Previous in the same state", Use::Press),
+    (Own::Priority, "s4_priority", "Priority for a site", Use::Press),
+    (Own::FillTower, "s4_fill_tower", "Fill the tower", Use::Press),
+    (Own::EmptyTower, "s4_empty_tower", "Empty the tower", Use::Press),
+    (Own::Unload, "s4_unload", "Unload the ship", Use::Press),
+    (Own::ClearChat, "s4_clear_chat", "Clear the chat", Use::Press),
     (Own::Clock, "s4_clock", "Clock", Use::Press),
     (Own::SkipMinute, "s4_skip_minute", "One minute ahead", Use::Press),
     (Own::Players, "s4_players", "Players", Use::Press),
@@ -170,6 +210,10 @@ const TABLE: &[Line] = {
         (A(Halt), "KeyG", "", "", ""),
         (O(Own::Wounded), "Backspace", "", "", ""),
         (O(Own::Healthy), "Shift+Backspace", "", "", ""),
+        (O(Own::Only(Which::Best)), "", "", "", ""),
+        (O(Own::Only(Which::Lowest)), "", "", "", ""),
+        (O(Own::Only(Which::Patrolling)), "", "", "", ""),
+        (O(Own::Only(Which::Idle)), "", "", "", ""),
         (A(SelectSoldiers), "", "Ctrl+KeyA", "", "PadLeftStick"),
         (O(Own::GroupZero), "Digit0", "", "", ""),
         (O(Own::MakeGroupZero), "Ctrl+Digit0", "", "", ""),
@@ -194,6 +238,15 @@ const TABLE: &[Line] = {
         (O(Own::TakeBack), "", "Ctrl+'z'", "", ""),
         (O(Own::GiveAgain), "", "Ctrl+'y', Ctrl+Shift+'z'", "", ""),
         (O(Own::BuildAgain), "", "Ctrl+Delete", "", ""),
+        (O(Own::Site { back: false }), "", "", "", ""),
+        (O(Own::Site { back: true }), "", "", "", ""),
+        (O(Own::Same { back: false }), "", "", "", ""),
+        (O(Own::Same { back: true }), "", "", "", ""),
+        (O(Own::Priority), "", "", "", ""),
+        (O(Own::FillTower), "", "", "", ""),
+        (O(Own::EmptyTower), "", "", "", ""),
+        (O(Own::Unload), "", "", "", ""),
+        (O(Own::ClearChat), "", "", "", ""),
         (A(NextOfKind), "", "KeyN", "", "PadWest"),
         (A(PreviousOfKind), "", "Shift+KeyN", "", ""),
         (A(StopWork), "", "KeyO", "", ""),
