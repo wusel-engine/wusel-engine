@@ -98,7 +98,7 @@ pub fn share(area: [u32; 4], (w, h): (u32, u32)) -> Share {
 /// What is beside IV's panel, for a window of this size with one view: there the panel stays seen.
 /// On a phone pages need all of it.
 pub(super) fn beside_panel(ui: &crate::ui::Ui, size: (u32, u32)) -> Share {
-    if ui.touch {
+    if ui.touch || crate::touch::is_phone() {
         return WHOLE;
     }
     let end = ((ui.panel_end() * crate::panel_size::scale_of(size)).ceil() as u32).min(size.0);
