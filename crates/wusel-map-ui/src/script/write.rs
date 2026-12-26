@@ -209,7 +209,12 @@ impl Desk {
         redo.locked = !can_redo;
         acts.push(self.small_item("script-try", Sign::Play, Do::Try));
         acts.push(self.small_item("script-rules", Sign::Layers, Do::Script(View::Rules)));
-        acts.extend([undo, redo]);
+        if small {
+            // (the text needs the room: only what can be done now)
+            acts.extend([undo, redo].into_iter().filter(|i| !i.locked).take(1));
+        } else {
+            acts.extend([undo, redo]);
+        }
         p.with("act", Body::Items(Items::new("script acts", acts)))
     }
 
