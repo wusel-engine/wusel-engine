@@ -13,6 +13,9 @@ use wusel_formats::defines;
 use wusel_formats_s2::content::{MapPicture, map};
 use wusel_formats_s2::map::Resource;
 
+/// The steps of a vine, from planted to ripe.
+const VINES: [&str; 4] = ["GROW_01", "GROW_02", "GROW_03", "GROWNUP"];
+
 impl S4Look {
     pub(super) fn draw_nature(&self, what: &NatureInfo, at: Moment, out: &mut Parts) -> Option<()> {
         match what {
@@ -59,11 +62,19 @@ impl S4Look {
                 put(out, &bones, Picture::new(set::OBJECTS, f.first), [0.0; 2]);
                 Some(())
             }
-            // The addons' vines and piles are drawn as in Settlers II.
-            NatureInfo::Vine { .. }
-            | NatureInfo::VineWithering { .. }
-            | NatureInfo::CutVine { .. }
-            | NatureInfo::Pile(_)
+            NatureInfo::Vine { size, growing, .. } => {
+                self.vines(VINES[(*size).min(3) as usize], 1.0, out)?;
+                if let Some(p) = growing.filter(|_| *size < 3) {
+                    self.vines(VINES[*size as usize + 1], p.fraction(), out)?;
+                }
+                Some(())
+            }
+            NatureInfo::VineWithering { size, progress, .. } => {
+                self.vines(VINES[(*size).min(3) as usize], 1.0 - progress.fraction(), out)
+            }
+            NatureInfo::CutVine { .. } => self.vines("CUT", 1.0, out),
+            // An addon's piles are drawn as in Settlers II.
+            NatureInfo::Pile(_)
             | NatureInfo::Ashes
             | NatureInfo::Drawn(..) => None,
         }
@@ -124,6 +135,20 @@ impl S4Look {
                 let frame = ((x + 1) * 5 + (y + 1) * 3) as u32 % f.count;
                 put(out, &place, Picture::new(set::OBJECTS, f.first + frame), at);
             }
+        }
+        for p in &mut out.list[from..] {
+            p.alpha(alpha);
+        }
+        Some(())
+    }
+
+    /// Vines of an addon: two rows of posts, one behind the other.
+    fn vines(&self, part: &str, alpha: f32, out: &mut Parts) -> Option<()> {
+        let f = self.object(&format!("OBJECT_GRAPE_{part}"))?;
+        let from = out.list.len();
+        let place = Place { scale: SCALE * 0.8, origin: [0.0, -2.0] };
+        for (x, y) in [(-1.6, -1.0), (0.0, -1.0), (1.6, -1.0), (-0.8, 1.0), (0.8, 1.0), (2.4, 1.0)] {
+            put(out, &place, Picture::new(set::OBJECTS, f.first), cell(x, y));
         }
         for p in &mut out.list[from..] {
             p.alpha(alpha);
