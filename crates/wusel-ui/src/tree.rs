@@ -392,7 +392,8 @@ impl Lay<'_> {
     fn limit_w(&self, i: usize, w: f32) -> f32 {
         let n = &self.t.items[i].node;
         let w = if n.most_w > 0.0 { w.min(self.m.px(n.most_w)) } else { w };
-        w.max(self.m.px(n.least_w))
+        let w = w.max(self.m.px(n.least_w));
+        if n.thumb { w.max(self.m.finger) } else { w }
     }
 
     fn limit_h(&self, i: usize, h: f32) -> f32 {

@@ -580,10 +580,10 @@ pub fn undo_of(e: &Entry) -> Option<Node> {
     const ROOM: Len = Len::Units(56.0);
     let (id, help) = e.undo.as_ref()?;
     if !e.changed || e.off {
-        return Some(space().width(ROOM).height(Len::Fit));
+        return Some(space().width(ROOM).height(Len::Fit).thumb());
     }
     let inside = row(vec![sign(Sign::Undo, 28.0).tone(Tone::Accent)]).align(Align::Center, Align::Center);
-    Some(press(*id, inside).plate(Plate::Quiet).pad(-6.0, -6.0).width(ROOM).help(help))
+    Some(press(*id, inside).plate(Plate::Quiet).pad(-6.0, -6.0).width(ROOM).thumb().help(help))
 }
 
 /// A quiet word beside a name, with its sign: the same in every look.
@@ -701,7 +701,13 @@ pub fn people_with(p: &People, first: &dyn Fn(&Person) -> Option<Node>) -> Node 
                 return n;
             }
             // (another machine can have more to say than its name, such as since when it is known)
-            let mut n = cell(c, if matches!(r.who, Who::House(_) | Who::Nobody) { 2 } else { 1 });
+            // (the name of a thing stands nowhere else: three, where many columns leave little of it)
+            let lines = match r.who {
+                Who::House(_) => 2,
+                Who::Nobody => 3,
+                _ => 1,
+            };
+            let mut n = cell(c, lines);
             if let Kind::Text(t) = &mut n.kind {
                 t.align = column.align;
             }

@@ -568,6 +568,9 @@ pub struct Node {
     /// A text of which only the beginning is told if not all of it fits: whole sentences, where
     /// there is room for one. All of it can be read elsewhere.
     pub begun: bool,
+    /// As wide as a finger at least, where there are fingers: also the place of a button that is not
+    /// there now.
+    pub thumb: bool,
     /// A line that may be too long: it moves past when somebody is at it, and
     /// all of it can be read elsewhere.
     pub brief: bool,
@@ -675,6 +678,7 @@ impl Node {
             whole: false,
             fine: 0.0,
             begun: false,
+            thumb: false,
             brief: false,
             tight: false,
             trail: false,
@@ -912,6 +916,13 @@ impl Node {
     #[inline]
     pub fn begun(mut self) -> Node {
         self.begun = true;
+        self
+    }
+
+    /// As wide as a finger at least, where there are fingers, whatever its width says.
+    #[inline]
+    pub fn thumb(mut self) -> Node {
+        self.thumb = true;
         self
     }
 

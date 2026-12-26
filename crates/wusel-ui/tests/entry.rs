@@ -10,6 +10,7 @@ use wusel_input::{
 };
 use wusel_ui::{
     node::{Id, Len, Node, button, column, field, head, id, label, row, space},
+    page,
     screen::Screen,
     theme::Plate,
     ui::{Event, Place, What},
@@ -107,6 +108,30 @@ fn a_number_has_our_digits() {
     d.wait(0.4);
     assert!(board(&d) && d.ui.wanted_entry().is_none());
     assert_eq!(d.ui.typing(0).as_deref(), Some("70"));
+}
+
+/// The button that takes a change back is wide enough for a finger, and its place is there before:
+/// nothing moves away under it.
+#[test]
+fn a_change_is_taken_back_with_a_finger() {
+    for skin in SKINS {
+        let mut d = desk(skin, phone());
+        d.show("options");
+        let mut slider = |changed: bool| {
+            let mut e = page::Entry::new("speed", "Speed", "", page::Value::Slider { v: 4.0, from: 0.0, to: 9.0, step: 1.0, unit: "%".into() });
+            (e.changed, e.undo) = (changed, Some((id("back"), "It was 3".into())));
+            d.ui.set("options", column(vec![wusel_ui::skin::entry(&e)]).wide());
+            d.wait(0.5);
+            assert_eq!(d.ui.problems(), Vec::<String>::new(), "{skin}");
+            let words: Vec<_> = d.ui.texts().iter().map(|t| (t.text.clone(), t.at)).collect();
+            (words, d.ui.rect(id("back")))
+        };
+        let (before, none) = slider(false);
+        let (after, back) = slider(true);
+        assert!(before.len() == 2 && none.is_none(), "{skin}: {before:?}");
+        assert_eq!(before, after, "{skin}");
+        assert!(back.unwrap().w >= 9.0 * 15.7, "{skin}: {back:?}");
+    }
 }
 
 #[test]

@@ -512,7 +512,7 @@ const CONTROL: f32 = 400.0;
 pub fn settings(all: &[Entry], w: f32, roomy: bool, finger: f32) -> (Vec<(Node, f32)>, u16) {
     let least = if all.iter().all(|e| matches!(e.value, Value::Switch(_))) { 110.0 } else { CONTROL };
     let control = all.iter().map(|e| control_w(e, finger)).fold(least, f32::max).min(w * 0.5);
-    let back = if all.iter().any(|e| e.undo.is_some()) { 76.0 } else { 0.0 };
+    let back = if all.iter().any(|e| e.undo.is_some()) { finger.max(56.0) + 20.0 } else { 0.0 };
     let words = w - 52.0 - control - 24.0 - 46.0 - back;
     let roomy = roomy && words > 420.0;
     let lines = |text: &str| Hand::Told.lines_of(text, 26.0, words);
