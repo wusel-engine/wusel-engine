@@ -5,7 +5,7 @@
 
 use crate::desk;
 use desk::Desk;
-use wusel_match::{GameId, setup::Setup};
+use wusel_match::{GameId, setup::{Setup, Tribe}};
 use wusel_menu::{Out, sample, world::*};
 use wusel_ui::{
     page::{Body, Value},
@@ -557,6 +557,28 @@ fn every_place_has_a_computer_player() {
     let mut d = restart(&d);
     d.show("free");
     assert_eq!(setup(&d).players().len(), 1);
+}
+
+/// Once everybody began as Romans in Settlers IV, and nobody had chosen them.
+#[test]
+fn romans_that_nobody_has_chosen() {
+    let of_s4 = |number| Some(Tribe { game: GameId::S4, number });
+    let back = |filled: Option<bool>, second: u8| {
+        let mut w = later(&arranged());
+        let now = w.memory.now.as_mut().expect("the match that is being arranged");
+        now.filled = filled;
+        let places = &mut now.setup.as_mut().unwrap().places;
+        places.iter_mut().for_each(|p| p.tribe = of_s4(0));
+        places[1].tribe = of_s4(second);
+        let mut d = desk(w);
+        d.show("free");
+        setup(&d).places.iter().map(|p| p.tribe).collect::<Vec<_>>()
+    };
+    let old = back(None, 0);
+    assert!(old.iter().all(Option::is_none), "{old:?}");
+    // whoever chose somebody chose them, too, and newer versions know what was chosen
+    assert_eq!(back(None, 1)[..2], [of_s4(0), of_s4(1)]);
+    assert_eq!(back(Some(true), 0)[..2], [of_s4(0); 2]);
 }
 
 /// Chance decides about the tribes, for both sides alike, until somebody wants it otherwise.
