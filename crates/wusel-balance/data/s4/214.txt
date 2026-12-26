@@ -1,0 +1,23 @@
+# Copyright (c) 2021 Settlers United
+# MIT
+# Numbers that this version of the balance changes, in the names of this engine.
+family ubo-test
+version 3.5.0
+date 2023-02-18
+after 213
+0/stonecutter.radius 30
+1/stonecutter.radius 30
+2/stonecutter.radius 30
+4/stonecutter.radius 30
+5/stonecutter.radius 30
+6/stonecutter.radius 30
+7/stonecutter.radius 30
+8/stonecutter.radius 30
+0/woodcutter.radius 30
+1/woodcutter.radius 30
+2/woodcutter.radius 30
+4/woodcutter.radius 30
+5/woodcutter.radius 30
+6/woodcutter.radius 30
+7/woodcutter.radius 30
+8/woodcutter.radius 30

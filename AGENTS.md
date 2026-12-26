@@ -30,6 +30,7 @@ Every crate describes itself at the top of its `src/lib.rs`: read that before yo
 | `wusel-players` | Any number of players: a set of them, a colour and a number for each |
 | `wusel-haul` | The balanced order of transports in Settlers III and IV: which waiting goods the carriers take first, and who takes them |
 | `wusel-stats` | The numbers of buildings and units that people can change |
+| `wusel-balance` | Balances that others made for a game (UBO and the community patch of Settlers IV), as differences to its own numbers in the names of `wusel-stats`: one file for each version in `data/`, each only what is new against the one before. A match names its version in a single one of its changed numbers |
 | `kit-cup` | Tournaments for any game: who plays whom in every format, picks and bans, tables, places, and where everything is in the picture of a bracket. No engine, no clock, no network; under MIT or Apache-2.0, so nothing ported goes in |
 | `wusel-chains` | What a tribe makes of what, computed from the rules in force |
 | `wusel-rules` | The number of each game's rules ("Who can play with whom") |
@@ -166,7 +167,10 @@ The key and the words of its choices are for ever: people keep and share
 presets. A key that has to change moves into `Opt::old`, a former word into
 `OLD_WORDS`, new choices come last. If the meaning changes, it is a new option.
 A number of a building or unit (costs, health, times) is not an option:
-those are `wusel-stats`, and a preset holds the changed ones too.
+those are `wusel-stats`, and a preset holds the changed ones too. A balance that
+others made is a built-in preset of its own (`wusel_options::balances`): the
+newest version is what `ubo` means, every version has a name that stays with it
+(`ubo-4-0-6-2026-08-22`).
 
 ## Keys and buttons
 
@@ -514,7 +518,9 @@ as it can:
   into `licence`, else `not-stated`; "found on a site with the words public domain" is no
   licence of the author.
 - Without a free licence or a yes of its author there is only the address of the
-  page, never of a file. `one_press` is for free licences alone.
+  page, never of a file. `one_press` is for free licences alone. That holds for a
+  collection with a list of its own, too (`index`, `src/collections.rs`): it is there to
+  look for a map and to see by its hash which are here.
 - No pages with the original games, their maps or cracks; no pages behind a login;
   nobody who does not want it. Whoever asks to be removed is removed, without a reason.
 - `names`, `holds`, `parts` help to recognise the archive. They are a hint which source it is;
@@ -569,6 +575,15 @@ distribution:
   packages of a release goes into the list in `wusel_setup`, or it stays behind
   when somebody removes the program. `.github/scripts/test-setup.ps1` tries all
   of it on Windows before each release;
+- `packaging/online-setup/` is a small program of its own, the online setup for Windows. The same
+  file is in every release, so read its README before you change anything there. What it needs of a
+  release are two names: `SHA256SUMS` and `Wusel-Engine-Setup.exe`, never rename them;
+- the updater (`updater.rs`) looks for a newer version while the program starts, for three seconds
+  at most. If there is one, the menu begins with the page `update`, which loads it and starts it, and
+  can always be left. Nothing of that in a match, or if the program was started with a file or an
+  invitation. The option `auto_updates` has the other ways, `test_versions` says which versions count
+  (below, "Test versions"). To try it with releases of your own:
+  `WUSEL_RELEASES=http://127.0.0.1:<port>`, `.github/scripts/made-up-release.py`;
 - a package that updates the engine itself builds it with
   `WUSEL_UPDATES=off` (or its platform answers `manages_updates`);
 - where one opens or joins a match, the program on its own tells of the Warpzone
@@ -684,6 +699,27 @@ while building it again costs as much as all its other questions together.
   `cargo test -p wusel-game --test all numbers::`. Only `save_format` stands alone.
 - **No tests in programs.** `src/main.rs` and `src/bin/*.rs` are marked `test = false`: put what is
   worth a test into the library. `.github/scripts/test-files.sh` finds tests that would never run.
+
+## Test versions
+
+Beside the releases for everybody there are versions that are made to be tried, for players who have
+chosen them (option `test_versions`: "Test versions, too"). `test-version.yml` makes one from the
+branch `test`, by hand and never with every push: for Windows, Linux and Android, as a *pre-release*
+on GitHub, so `releases/latest`, the website, the setup and Warpzone keep to the finished ones.
+
+- **Numbers**: `version.sh test <n>` puts one more number behind the newest finished version,
+  0.5.2814-17, which comes before 0.5.2815 everywhere (`updater::newer`). So `main` has to be merged
+  first. Nobody goes back: whoever wants finished ones again keeps the test version until the next
+  finished one. On Android a test version has the code of the finished one before it.
+- **It is a released version** for all that is stored or sent: its layouts, messages and samples of
+  savegames are kept like those of a release (`rules.sh kept` compares with it, too), and the next
+  finished version must load its savegames. So a repair of the last finished version cannot go out
+  without what the test version has brought into `layouts/`.
+- **What has to be right before**: it compiles for the three systems, old savegames load, the
+  network's loopback tests, the menu's walks, one match of each game by computer players, and the
+  setup on a clean Windows (in the workflow). Everything else is for the finished version.
+- **Its notes** are the `Changelog:` lines since the version before it, of either kind. The next
+  finished one says all of them again.
 
 ## Commits and releases
 

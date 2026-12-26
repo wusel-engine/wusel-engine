@@ -215,6 +215,14 @@ impl Rules {
             changes: Default::default(),
             original: None,
         };
+        // (the game reads these from its files, too, and takes what is written in its program)
+        for b in rules.data.buildings.iter_mut().flat_map(|t| t.values_mut()) {
+            b.armor = 5;
+        }
+        let leader = i32::from(crate::military::SQUAD_LEADER);
+        for s in rules.data.settlers.iter_mut().flat_map(|t| t.values_mut()).filter(|s| s.id != leader) {
+            s.armor = 0;
+        }
         // (tables of ours, not part of the hash of the game's files)
         crate::folk::extend(&mut rules);
         Ok(rules)

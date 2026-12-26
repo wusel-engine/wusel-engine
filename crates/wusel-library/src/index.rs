@@ -83,7 +83,7 @@ pub fn read(packed: &[u8], trust: Trust) -> Result<(Index, Vec<String>)> {
 }
 
 /// Puts texts right and refuses what must not be used.
-fn check(mut e: Entry, sources: &BTreeMap<String, Source>, all_addresses: bool) -> std::result::Result<Entry, String> {
+pub(crate) fn check(mut e: Entry, sources: &BTreeMap<String, Source>, all_addresses: bool) -> std::result::Result<Entry, String> {
     let parts: Vec<&str> = e.id.split('/').collect();
     if parts.len() != 3 || !parts.iter().all(|p| names::is_id_part(p)) || parts[0] != e.game || parts[1] == OWN {
         return Err("impossible id".into());
@@ -176,6 +176,7 @@ fn tidy(e: &mut Entry) {
     e.authors.iter_mut().for_each(|a| *a = clean(a, 80));
     e.authors.retain(|a| !a.is_empty());
     e.collected_by = e.collected_by.take().map(|c| clean(&c, 120)).filter(|c| !c.is_empty());
+    e.group = clean(&e.group, 120);
     e.licence = clean(&e.licence, 400);
     for m in &mut e.missions {
         words(&mut m.title, 120);

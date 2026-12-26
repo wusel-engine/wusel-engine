@@ -5,7 +5,8 @@
 #                          rules may change, but nobody shall do it without knowing
 #   rules.sh kept [ref]    fails if a form is not there any more that players of `ref` (default: the
 #                          newest release) have their savegames in, or their messages: those files
-#                          are never changed, a new form gets a new number (AGENTS.md)
+#                          are never changed, a new form gets a new number (AGENTS.md).
+#                          Test versions count, too. FINAL=1: this becomes a version itself
 #   rules.sh stamps        what a service is told that this release can play, one per line
 #   rules.sh data          one line for programs, at the end of a release's notes. (Not shown to
 #                          players: it is a comment, and the game leaves comments out.)
@@ -15,7 +16,7 @@ number() { sed -n "s/^pub const $1: u32 = \([0-9]*\);.*/\1/p" "${2:-crates/wusel
 rules() { cargo run --quiet --release --locked -p wusel-rules -- "$@"; }
 case ${1:-check} in
 check)
-  ref=${2:-$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)}
+  ref=${2:-$(git describe --tags --abbrev=0 --match 'v*' --exclude 'v*-*' 2>/dev/null || true)}
   [ -n "$ref" ] || { echo "no release to compare with"; exit 0; }
   old=$(mktemp -d)
   trap 'rm -rf "$old"' EXIT
@@ -34,11 +35,13 @@ kept)
   [ -n "$ref" ] || { echo "no release to compare with"; exit 0; }
   bad=0 and=" and the messages"
   wrong() { echo "::error file=$1::$2"; bad=1; }
+  # Is this newer than `ref`? Then nothing of it may be missing. A working branch may be older.
+  newer() { [ -n "${FINAL:-}" ] || git merge-base --is-ancestor "$ref" HEAD; }
   seen=0
   while read -r file; do
     seen=$((seen + 1))
     if [ ! -f "$file" ]; then
-      if git merge-base --is-ancestor "$ref" HEAD; then
+      if newer; then
         wrong "$file" "$file is in $ref and must stay: savegames are written in it"
       else
         echo "::warning::$file of $ref is not here yet: merge the release"
@@ -54,7 +57,7 @@ kept)
     spoken=$(git show "$ref:crates/wusel-net/src/msg.rs" | number PROTOCOL /dev/stdin)
     if [ -z "$gone" ]; then
       :
-    elif ! git merge-base --is-ancestor "$ref" HEAD; then
+    elif ! newer; then
       echo "::warning::messages of $ref are not in $forms yet: merge the release ($gone)"
     elif [ "$(number OLDEST)" -gt "$spoken" ]; then
       echo "::warning::$ref cannot play with this any more: OLDEST is above its protocol $spoken ($gone)"

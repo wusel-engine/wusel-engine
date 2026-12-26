@@ -237,6 +237,17 @@ impl Session {
         }
     }
 
+    /// Mistakes in the programs of the computer players that think at this machine, since the last
+    /// call, with the player.
+    pub fn take_faults(&mut self) -> Vec<(u8, String)> {
+        match self {
+            _ if self.is_back() => Vec::new(),
+            Session::Local { game, .. } => game.take_faults(),
+            Session::Host(h) => h.game.take_faults(),
+            Session::Guest(_) | Session::Replay(_) => Vec::new(),
+        }
+    }
+
     pub fn link_mut(&mut self) -> Option<&mut DynLink> {
         match self {
             Session::Local { .. } => None,
@@ -769,9 +780,7 @@ impl Session {
         if !self.is_multiplayer() || !self.chat_allowed() {
             return all;
         }
-        let here = self.players_here();
-        let mut others: Vec<u8> = self.player_names().into_keys().filter(|p| !here.contains(p)).collect();
-        others.sort_unstable();
+        let others = self.others();
         if others.iter().any(|&p| self.running().are_allies(me, p)) {
             all.push(Hearers::Allies);
         }
@@ -780,6 +789,14 @@ impl Session {
             all.extend(others.into_iter().map(Hearers::One));
         }
         all
+    }
+
+    /// The players of the people at other machines.
+    pub fn others(&self) -> Vec<u8> {
+        let here = self.players_here();
+        let mut others: Vec<u8> = self.player_names().into_keys().filter(|p| !here.contains(p)).collect();
+        others.sort_unstable();
+        others
     }
 
     /// The players of the people at this machine.

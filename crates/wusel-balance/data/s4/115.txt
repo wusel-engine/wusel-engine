@@ -1,0 +1,37 @@
+# Copyright (c) 2021 Settlers United
+# MIT
+# Numbers that this version of the balance changes, in the names of this engine.
+family ubo
+version 3.5.2
+date 2023-03-19
+after 114
+4/animalranch.cost.boards 6
+4/animalranch.cost.stone 2
+4/animalranch.health 32
+5/animalranch.health 32
+1/attackspell.mana 13
+4/bakery.cost.boards 5
+4/bakery.cost.stone 2
+4/bakery.health 28
+5/bakery.health 28
+4/donkeyranch.cost.boards 6
+4/donkeyranch.cost.stone 2
+4/donkeyranch.health 32
+5/donkeyranch.health 32
+4/foodspell.mana 23
+4/grainfarm.cost.boards 6
+4/grainfarm.cost.stone 2
+4/grainfarm.health 32
+5/grainfarm.health 32
+4/mill.cost.boards 4
+4/mill.health 20
+5/mill.health 20
+4/slaughterhouse.cost.boards 5
+4/slaughterhouse.health 28
+5/slaughterhouse.health 28
+1/specialspell.mana 15
+4/stonemine.work 1917
+5/stonemine.work 1917
+4/waterworks.cost.stone 2
+4/waterworks.health 20
+5/waterworks.health 20

@@ -12,6 +12,7 @@ use crate::command::Command;
 use crate::geo::{Dir, Pos, rings};
 use crate::ground::Standing;
 use crate::kinds::{BuildingKind, Good, MovableKind, People};
+use crate::path::Walker;
 use crate::read::Reader;
 use crate::search::Goal;
 use crate::state::State;
@@ -97,6 +98,7 @@ impl Settlement {
             self.send_pioneers(state);
         }
         self.trade(state);
+        self.move_work(state);
         let sites = state.buildings.iter().filter(|b| b.player == self.player && !b.is_finished()).count();
         if sites >= Self::MOST_SITES || self.list.is_empty() {
             return;
@@ -127,6 +129,22 @@ impl Settlement {
         }
     }
 
+    /// Woodcutters and stonecutters who find nothing any more go to the nearest trees and stones, as a
+    /// player would send them. Stones do not grow: once those around the first stonecutter are gone, all
+    /// sites wait for stones, the next stonecutter's, too, and with three of them nothing is begun any more.
+    fn move_work(&self, state: &mut State) {
+        let gathers = |b: &&Building| matches!(b.kind, BuildingKind::Lumberjack | BuildingKind::Stonecutter);
+        let own = state.buildings.iter().filter(|b| b.player == self.player && b.is_finished() && b.cannot_work);
+        let idle: Vec<BuildingId> = own.filter(gathers).map(|b| b.id).collect();
+        for building in idle {
+            let center = state.with(|w| more_work(w.read(), building)).flatten();
+            if let Some(center) = center {
+                // tried again in the next turn if it fails
+                let _ = state.apply(self.player, &Command::SetWorkCenter { building, center });
+            }
+        }
+    }
+
     /// As soon as there are enough people, some of them take land all around.
     fn send_pioneers(&mut self, state: &mut State) {
         let Some(start) = state.players.get(self.player as usize).map(|p| p.start) else { return };
@@ -150,6 +168,15 @@ impl Settlement {
     }
 }
 
+/// The nearest place around a building where its worker finds something to do.
+fn more_work(w: Reader<'_>, building: BuildingId) -> Option<Pos> {
+    let b = w.s.buildings.get(building)?;
+    let goal = Goal::of(b.kind)?;
+    let door = b.door();
+    let who = Walker { pos: door, player: b.player, own_ground: true, ship: false, large: false };
+    rings(b.pos, 0, FAR_AWAY).find(|&p| w.fits(goal, p, who) && w.g.connected(door, p, false))
+}
+
 /// A place close to the start, with little to dig, and with trees or stones
 /// around if they are needed.
 pub fn best_site(w: Reader<'_>, player: u8, kind: BuildingKind) -> Option<Pos> {
@@ -163,6 +190,11 @@ pub fn best_site(w: Reader<'_>, player: u8, kind: BuildingKind) -> Option<Pos> {
     for p in rings(start, 4, FAR_AWAY).step_by(every) {
         if best.is_some() && !data.mine && start.distance(p) > FARTHEST {
             break;
+        }
+        // Houses may stand right at a river, but there is not much of it: it is left to the waterworks,
+        // without whose water there is no bread and no pig.
+        if data.border.iter().any(|&o| w.g.landscape(p.plus(o)).is_river()) {
+            continue;
         }
         let Some(site) = w.site(player, kind, p) else { continue };
         let is_useless = (data.mine && site.resources == 0) || (needs_places && site.work_places == 0);

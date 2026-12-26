@@ -113,6 +113,8 @@ pub enum Out {
     /// call `Menu::refresh`.
     Economy(Tribe),
     ShowFolder(PathBuf),
+    /// Look for newer lists of maps by players; at most once a day unless `true`.
+    Offers(bool),
     Download(String),
     StopDownload(String),
     Remove(String),
@@ -280,6 +282,10 @@ pub enum Out {
     /// Whether the first cheat of the match is to be done.
     Cheats(bool),
     Quit,
+    /// Past the page `update`: with the version that is here.
+    PlayOld,
+    /// Load the version of `World::update`.
+    LoadUpdate,
     /// The program as its own setup (`World::installing`).
     Installing(SetupStep),
     /// Copies of the games in our own folder (`World::own_copies`).
@@ -321,8 +327,10 @@ pub enum SetupStep {
     Choose { portable: bool },
     /// Or bring the installed one up to date.
     Install { portable: bool },
-    /// Nothing is installed.
+    /// Nothing is installed: only for a try.
     Start,
+    /// The installed one, as it is.
+    Open,
     /// `all`: with settings and savegames.
     Remove { all: bool },
     /// It is installed: start it.

@@ -58,6 +58,13 @@ impl Ear {
     }
 }
 
+/// Mistakes in the programs of the computer players that think here, as lines with their names.
+pub fn faults(session: &mut crate::session::Session) -> Vec<String> {
+    let new = session.take_faults();
+    let m = session.running();
+    new.into_iter().map(|(player, text)| format!("{}: {text}", crate::goal::name(m, &BTreeMap::new(), player))).collect()
+}
+
 /// A question of a script that waits for an answer.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Asked {

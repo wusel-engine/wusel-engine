@@ -1,0 +1,10 @@
+# Copyright (c) 2021 Settlers United
+# MIT
+# Numbers that this version of the balance changes, in the names of this engine.
+family ubo
+version 2.9.3
+date 2022-02-25
+after 105
+0/defencespell.amount.max 15
+0/defencespell.amount.min 15
+0/defencespell.duration 29820

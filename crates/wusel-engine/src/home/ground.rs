@@ -134,14 +134,13 @@ impl S4 {
         let doc = now.doc;
         let (w, h) = doc.size();
         let (w, h) = (i32::from(w), i32::from(h));
-        let (sw, sh) = now.eye.size;
         let tick = (now.time * 1000.0 / PACE) as usize;
         let waves = now.eye.zoom >= WAVES_FROM;
         let (heights, objects, grounds) = (doc.layer(Layer::Height), doc.layer(Layer::Object), doc.layer(Layer::Ground));
         let S4 { sprites, sets, batch, jobs, placed, highest, .. } = self;
         let mut put = |gfx: &GfxFile, image: usize, player: u8, at: [f32; 2]| {
             if let Some(s) = sprites.get(&gpu.device, &gpu.queue, gfx, image, player) {
-                batch.push(&s, scene::snap_to_pixels(camera, sw, sh, at, s.offset), [255; 4]);
+                batch.push(&s, scene::snap_to_pixels(camera, at, s.offset), [255; 4]);
             }
         };
         // what stands farther down can reach into the picture
@@ -245,7 +244,7 @@ impl Canvas for S4 {
 
     fn draw(&mut self, gpu: &Gpu, target: &wgpu::TextureView, now: &Moment) {
         let (w, h) = now.eye.size;
-        let camera = Camera { center: [now.eye.middle.0, now.eye.middle.1], zoom: now.eye.zoom };
+        let camera = Camera { center: [now.eye.middle.0, now.eye.middle.1], zoom: now.eye.zoom }.on_pixels((w, h));
         let half = [w as f32 / 2.0 / camera.zoom, h as f32 / 2.0 / camera.zoom];
         let [x, y] = camera.center;
         let seen = [x - half[0], y - half[1], x + half[0], y + half[1]];

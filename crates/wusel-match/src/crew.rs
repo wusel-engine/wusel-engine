@@ -17,6 +17,8 @@ use wusel_threads::pool;
 pub struct Crew {
     seats: BTreeMap<u8, (Computer, Box<dyn Brain>)>,
     kept: Kept,
+    /// By player, until somebody asks.
+    faults: Vec<(u8, String)>,
 }
 
 /// What a savegame has of a crew.
@@ -50,7 +52,8 @@ impl Crew {
         self.sit_down(m);
         let mut all: Vec<_> = self.seats.iter_mut().map(|(&player, (_, brain))| (player, brain, Vec::new())).collect();
         pool::each(&mut all, |_, (_, brain, orders)| *orders = brain.think(m));
-        for (player, _, own) in all {
+        for (player, brain, own) in all {
+            self.faults.extend(brain.faults().into_iter().map(|text| (player, text)));
             orders.extend(own.into_iter().map(|o| (issuer(player, &o), o)));
         }
         self.kept.orders.clone_from(&orders);
@@ -101,6 +104,11 @@ impl Crew {
         self.seats.get(&player).map(|(_, brain)| brain.plans(m))
     }
 
+    /// What was wrong with some of them since the last call ([`Brain::faults`]), with the player.
+    pub fn take_faults(&mut self) -> Vec<(u8, String)> {
+        std::mem::take(&mut self.faults)
+    }
+
     /// What the brains want to keep, for a savegame.
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut kept = self.kept.clone();
@@ -113,7 +121,7 @@ impl Crew {
     pub fn from_bytes(mut b: &[u8]) -> Crew {
         let version = bincode::deserialize_from::<_, String>(&mut b).unwrap_or_default();
         let kept = if version == env!("CARGO_PKG_VERSION") { bincode::deserialize(b).unwrap_or_default() } else { Kept::default() };
-        Crew { seats: BTreeMap::new(), kept }
+        Crew { kept, ..Crew::default() }
     }
 }
 

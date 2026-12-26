@@ -63,6 +63,8 @@ fn we_link_and_load_nothing_without_a_licence() {
         assert!(!allowed || matches!(k.licence(), Licence::Named(_)) || k.permission == wusel_library::Permission::Yes, "{id}: a licence that allows it has a name");
         assert!(k.one_press.is_none() || allowed, "{id}: only what is allowed is loaded with one press");
         assert_eq!(k.steps.contains(&Step::OnePress), k.one_press.is_some(), "{id}: `one_press` and its step belong together");
+        // (a list to look for maps in; loading them is something else)
+        assert!(k.index.as_ref().is_none_or(|i| i.ends_with(".json") && k.kind == Sort::Maps && k.games.len() == 1), "{id}: a list of maps for one game");
         assert_eq!(k.steps.contains(&Step::Nothing), k.built_in, "{id}: `built_in` and its step belong together");
         assert!(k.one_press.is_some() || k.built_in || k.steps.last() == Some(&Step::HandOver), "{id}: the last step is to hand it over");
     }
