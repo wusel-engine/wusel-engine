@@ -438,7 +438,7 @@ mod tests {
         for _ in 0..20 {
             p.count(MovableKind::Bearer);
         }
-        // a quarter of 20 may dig, two must stay carriers
+        // a quarter of 20 may dig, four must stay carriers
         for _ in 0..5 {
             assert!(p.allows(MovableKind::Digger));
             p.planned(MovableKind::Digger);
@@ -451,7 +451,7 @@ mod tests {
         p.set(MovableKind::Digger, 0, false);
         assert_eq!(p.too_many(MovableKind::Digger), 4);
         p.set_relative(MovableKind::Bearer, false);
-        assert_eq!(p.bearers.target, 2);
+        assert_eq!(p.bearers.target, 4);
 
         // Five of 19 dig in the original.
         let mut p = Professions::new(&Numbers::default());
