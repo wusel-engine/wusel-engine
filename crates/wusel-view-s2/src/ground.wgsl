@@ -4,8 +4,8 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later AND GPL-2.0-or-later
 //
-// The land. No vertex buffers: one instance is one node of the visible part of
-// the map, and its triangles are made from the texture `nodes`.
+// The land. One instance is one node of the visible part of the map, and its triangles are made
+// from the texture `nodes`; of the seams and roads each is one, from a list of those there are.
 
 struct Frame {
     // Land pixels in the middle of the picture, and from there to clip space.
@@ -23,7 +23,7 @@ struct Frame {
     smooth_: u32,
     // 1: the target converts to sRGB by itself.
     srgb: u32,
-    // 0: `colors` is the picture; 1: `indexes`, with light from `shades`;
+    // 0: `colors` is the picture; 1: `indexes`, `lit` has a row for each brightness;
     // 2: `indexes`, with light by multiplying.
     indexed: u32,
     road_scale: f32,
@@ -75,13 +75,12 @@ struct Tables {
 // Two texels per node: height, light, fog, roads; the two terrains and how far the node is
 // lifted, in 16ths of a land pixel.
 @group(0) @binding(2) var nodes: texture_2d<u32>;
-// The texture picture: palette numbers, or colours with a layer per step.
+// The texture picture: palette numbers, each with those to the right, below, and right below, so
+// that four need one look; or colours with a layer per step.
 @group(0) @binding(3) var indexes: texture_2d<u32>;
 @group(0) @binding(4) var colors: texture_2d_array<f32>;
-// Row: brightness.
-@group(0) @binding(5) var shades: texture_2d<u32>;
-// Row: step.
-@group(0) @binding(6) var palettes: texture_2d<f32>;
+// The colour of each number (0: none). Row: brightness, layer: step.
+@group(0) @binding(5) var lit_colors: texture_2d_array<f32>;
 
 struct Out {
     @builtin(position) position: vec4<f32>,
@@ -92,12 +91,22 @@ struct Out {
     @location(2) @interpolate(flat) area: vec4<f32>,
     // 1: the area is repeated.
     @location(3) @interpolate(flat) repeat: u32,
+    // Its first and its last pixel.
+    @location(4) @interpolate(flat) bounds: vec4<f32>,
 }
 
+fn bounds_of(area: vec4<f32>) -> vec4<f32> {
+    return vec4(floor(area.xy), ceil(area.xy + area.zw) - 1.0);
+}
+
+// The node on the map for one beyond its edges. (Whole numbers are slow to divide on the graphics
+// cards of phones; the half keeps the quotient away from the next one.)
 fn wrap(node: vec2<i32>) -> vec2<i32> {
-    let y = ((node.y % frame.map.y) + frame.map.y) % frame.map.y;
-    let x = node.x + (node.y - y) / frame.map.y * frame.shift;
-    return vec2(((x % frame.map.x) + frame.map.x) % frame.map.x, y);
+    let map = vec2<f32>(frame.map);
+    let down = i32(floor((f32(node.y) + 0.5) / map.y));
+    let x = node.x + down * frame.shift;
+    let across = i32(floor((f32(x) + 0.5) / map.x));
+    return vec2(x - across * frame.map.x, node.y - down * frame.map.y);
 }
 
 fn info(node: vec2<i32>) -> vec4<u32> {
@@ -110,9 +119,9 @@ fn terrains(node: vec2<i32>) -> vec2<u32> {
     return textureLoad(nodes, vec2(n.x * 2 + 1, n.y), 0).xy & vec2(63u);
 }
 
-fn node_of(instance: u32) -> vec2<i32> {
-    let i = i32(instance);
-    return frame.first + vec2(i % frame.columns, i / frame.columns);
+fn node_of(number: u32) -> vec2<i32> {
+    let row = i32((f32(number) + 0.5) / f32(frame.columns));
+    return frame.first + vec2(i32(number) - row * frame.columns, row);
 }
 
 fn odd(node: vec2<i32>) -> i32 {
@@ -132,9 +141,9 @@ struct Corner {
 }
 
 fn corner(n: vec2<i32>) -> Corner {
-    let i = info(n);
     var c: Corner;
     let w = wrap(n);
+    let i = textureLoad(nodes, vec2(w.x * 2, w.y), 0);
     let lift = textureLoad(nodes, vec2(w.x * 2 + 1, w.y), 0).zw;
     c.at = flat_place(n) - vec2(0.0, f32(lift.x + lift.y * 256u) / 16.0);
     c.light = vec2(f32(i.y), f32(i.z) * 0.5);
@@ -185,6 +194,7 @@ fn land(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u
     o.position = clip(c.at);
     o.light = seen(vec2(select(c.light.x, LEVEL_LIGHT, t.kind.z == 1u), c.light.y), corners);
     o.area = t.area;
+    o.bounds = bounds_of(t.area);
     if t.repeat.x > 0.0 {
         o.repeat = 1u;
         o.texel = flat_place(n) * t.repeat.xy;
@@ -205,9 +215,11 @@ fn lies_over(t: Terrain, other: u32) -> bool {
 }
 
 // Three seams per node: to the south-east, and the two in the row below.
+// `part`: three times the node's number, and which of its seams.
 @vertex
-fn edge(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u32) -> Out {
-    let node = node_of(instance);
+fn edge(@builtin(vertex_index) vertex: u32, @location(0) part: u32) -> Out {
+    let node = node_of(part / 3u);
+    let seam = part % 3u;
     let se = south_east(node);
     let own = terrains(node);
     // The seam's ends, and the third corner of the triangle on either side.
@@ -215,7 +227,7 @@ fn edge(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u
     var b = se;
     var third = array(south_west(node), east(node));
     var kinds = own;
-    switch vertex / 3u {
+    switch seam {
         case 0u: {}
         case 1u: {
             a = se;
@@ -240,14 +252,15 @@ fn edge(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u
     }
     let strip = t[over].edge;
     // The strips run around the triangle they cover, always the same way.
-    let back = (vertex < 3u) == (over == 0u);
+    let back = (seam == 0u) == (over == 0u);
     let ca = corner(a);
     let cb = corner(b);
     var o: Out;
     o.area = strip;
+    o.bounds = bounds_of(strip);
     o.repeat = 0u;
     var at: vec2<f32>;
-    switch vertex % 3u {
+    switch vertex {
         case 0u: {
             at = ca.at;
             o.light = ca.light;
@@ -276,7 +289,7 @@ fn edge(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u
         // Right at the seam, and a hair over the terrain it belongs to: whatever is beneath both
         // would show through the smallest gap. Away from the tip, so that two strips in one
         // triangle still meet in the same line.
-        if vertex % 3u < 2u {
+        if vertex < 2u {
             at += (at - (ca.at + cb.at + corner(third[1u - over]).at) / 3.0) * 0.02;
         }
         o.position = clip(at);
@@ -289,9 +302,9 @@ fn edge(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u
 
 // Three roads per node: to the east, south-east and south-west.
 @vertex
-fn road(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u32) -> Out {
-    let node = node_of(instance);
-    let dir = vertex / 6u;
+fn road(@builtin(vertex_index) vertex: u32, @location(0) part: u32) -> Out {
+    let node = node_of(part / 3u);
+    let dir = part % 3u;
     let kinds = info(node).w;
     let kind = array(kinds % 5u, kinds / 5u % 5u, kinds / 25u)[dir];
     let column = node.x + (node.y + 1) / 2;
@@ -302,7 +315,7 @@ fn road(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u
     let strip = tables.roads[kind - 1u];
     // On the way from the node: left start, right start, right end, left end.
     // The numbers were measured in a picture of the original.
-    let which = array(0u, 1u, 2u, 2u, 3u, 0u)[vertex % 6u];
+    let which = array(0u, 1u, 2u, 2u, 3u, 0u)[vertex];
     var side = array(vec2(0.0, -2.66), vec2(0.0, 3.47), vec2(0.0, 3.47), vec2(0.0, -2.66));
     var to = east(node);
     if dir == 1u {
@@ -321,37 +334,65 @@ fn road(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u
         return nothing();
     }
     o.area = strip;
+    o.bounds = bounds_of(strip);
     o.repeat = 0u;
     o.texel = strip.xy + strip.zw * vec2(f32(at_end), f32(which == 0u || which == 3u));
     return o;
 }
 
-fn lit(texel: vec2<i32>, light: u32, factor: f32) -> vec4<f32> {
-    if frame.indexed == 0u {
-        let c = textureLoad(colors, texel, frame.step, 0);
+// What stays the same for a whole picture or longer. Each combination has a pipeline of its own:
+// with all of it in one, a tablet took three times as long for every pixel.
+// As `frame.indexed`.
+override INDEXED: u32 = 0u;
+// Some textures are repeated.
+override REPEATS: bool = true;
+// Several pixels of a texture in one of the target.
+override SMALLER: bool = false;
+// As `frame.srgb`.
+override SRGB: bool = false;
+
+// The colour of a palette number.
+fn shown(index: u32, light: i32, factor: f32) -> vec4<f32> {
+    if INDEXED == 2u {
+        let c = textureLoad(lit_colors, vec2(i32(index), 0), frame.step, 0);
         return vec4(min(c.rgb * factor, vec3(1.0)) * c.a, c.a);
     }
-    let i = textureLoad(indexes, texel, 0).x;
-    if i == 0u {
-        return vec4(0.0);
-    }
-    if frame.indexed == 2u {
-        let c = textureLoad(palettes, vec2(i32(i), frame.step), 0).rgb;
-        return vec4(min(c * factor, vec3(1.0)), 1.0);
-    }
-    let shaded = textureLoad(shades, vec2(i32(i), i32(light)), 0).x;
-    return vec4(textureLoad(palettes, vec2(i32(shaded), frame.step), 0).rgb, 1.0);
+    return textureLoad(lit_colors, vec2(i32(index), light), frame.step, 0);
 }
 
 // One pixel of the picture, never from a neighbouring texture.
-fn pick(at: vec2<f32>, in: Out, light: u32, factor: f32) -> vec4<f32> {
+fn pick(at: vec2<f32>, in: Out, light: i32, factor: f32) -> vec4<f32> {
     var p = floor(at);
-    let first = floor(in.area.xy);
-    let last = ceil(in.area.xy + in.area.zw) - 1.0;
-    if in.repeat == 1u {
-        p = first + (p - floor(p / in.area.zw) * in.area.zw);
+    if REPEATS && in.repeat == 1u {
+        p = in.bounds.xy + (p - floor(p / in.area.zw) * in.area.zw);
     }
-    return lit(vec2<i32>(clamp(p, first, last)), light, factor);
+    let texel = vec2<i32>(clamp(p, in.bounds.xy, in.bounds.zw));
+    if INDEXED == 0u {
+        let c = textureLoad(colors, texel, frame.step, 0);
+        return vec4(min(c.rgb * factor, vec3(1.0)) * c.a, c.a);
+    }
+    return shown(textureLoad(indexes, texel, 0).x, light, factor);
+}
+
+// Four neighbours from `at` on, blended by `w`, as four times `pick`.
+fn blend(at: vec2<f32>, w: vec2<f32>, in: Out, light: i32, factor: f32) -> vec4<f32> {
+    if INDEXED == 0u || REPEATS {
+        return mix(
+            mix(pick(at, in, light, factor), pick(at + vec2(1.0, 0.0), in, light, factor), w.x),
+            mix(pick(at + vec2(0.0, 1.0), in, light, factor), pick(at + 1.0, in, light, factor), w.x),
+            w.y,
+        );
+    }
+    let p = floor(at);
+    let here = clamp(p, in.bounds.xy, in.bounds.zw);
+    let n = textureLoad(indexes, vec2<i32>(here), 0);
+    // (at the edge of the area the last one goes on)
+    let v = select(vec2(0.0), w, clamp(p + 1.0, in.bounds.xy, in.bounds.zw) > here);
+    return mix(
+        mix(shown(n.x, light, factor), shown(n.y, light, factor), v.x),
+        mix(shown(n.z, light, factor), shown(n.w, light, factor), v.x),
+        v.y,
+    );
 }
 
 fn to_linear(c: vec3<f32>) -> vec3<f32> {
@@ -360,44 +401,38 @@ fn to_linear(c: vec3<f32>) -> vec3<f32> {
 
 @fragment
 fn paint(in: Out) -> @location(0) vec4<f32> {
-    let light = u32(clamp(in.light.x + 0.5, 0.0, 255.0));
+    let light = i32(clamp(in.light.x + 0.5, 0.0, 255.0));
     // Without a light table: the same factors on average.
     let s = in.light.x / 128.0;
     let factor = 0.5 + s * (1.1 - 0.2 * s);
-    let along = fwidth(in.texel);
-    if in.light.y < 0.0 {
-        return vec4(select(UNKNOWN, to_linear(UNKNOWN), frame.srgb == 1u), 1.0);
+    let dx = dpdx(in.texel);
+    let dy = dpdy(in.texel);
+    if in.light.y <= 0.0 {
+        // Dark whatever the picture shows, or where nobody has been.
+        return vec4(select(vec3(0.0), select(UNKNOWN, to_linear(UNKNOWN), SRGB), in.light.y < 0.0), 1.0);
     }
     var c: vec4<f32>;
-    if frame.zoom < 0.999 {
+    if SMALLER {
         // Several texture pixels in one pixel: take four of them.
-        let dx = dpdx(in.texel) * 0.25;
-        let dy = dpdy(in.texel) * 0.25;
-        c = (pick(in.texel - dx - dy, in, light, factor)
-            + pick(in.texel + dx - dy, in, light, factor)
-            + pick(in.texel - dx + dy, in, light, factor)
-            + pick(in.texel + dx + dy, in, light, factor)) * 0.25;
-    } else if frame.zoom > 1.001 {
-        // Blend neighbours: all the way, or only where they meet.
-        let p = in.texel - 0.5;
-        var w = fract(p);
-        if frame.smooth_ == 0u {
-            w = clamp((w - 0.5) / max(along, vec2(0.001)) + 0.5, vec2(0.0), vec2(1.0));
-        }
-        let q = floor(p) + 0.5;
-        c = mix(
-            mix(pick(q, in, light, factor), pick(q + vec2(1.0, 0.0), in, light, factor), w.x),
-            mix(pick(q + vec2(0.0, 1.0), in, light, factor), pick(q + 1.0, in, light, factor), w.x),
-            w.y,
-        );
+        let x = dx * 0.25;
+        let y = dy * 0.25;
+        c = (pick(in.texel - x - y, in, light, factor)
+            + pick(in.texel + x - y, in, light, factor)
+            + pick(in.texel - x + y, in, light, factor)
+            + pick(in.texel + x + y, in, light, factor)) * 0.25;
     } else {
-        c = pick(in.texel, in, light, factor);
+        // Blend neighbours: all the way, or only where they meet; in the picture's own size not
+        // at all.
+        let p = in.texel - 0.5;
+        let f = fract(p);
+        var w = clamp((f - 0.5) / max(abs(dx) + abs(dy), vec2(0.001)) + 0.5, vec2(0.0), vec2(1.0));
+        w = select(w, f, frame.smooth_ == 1u);
+        w = select(step(vec2(0.5), f), w, frame.zoom > 1.001);
+        c = blend(floor(p) + 0.5, w, in, light, factor);
     }
-    if c.a <= 0.0 {
-        discard;
-    }
-    var rgb = c.rgb / c.a * in.light.y;
-    if frame.srgb == 1u {
+    // (nothing is written where there is nothing: `discard` would only take time)
+    var rgb = c.rgb / max(c.a, 0.0001) * in.light.y;
+    if SRGB {
         rgb = to_linear(rgb);
     }
     return vec4(rgb * c.a, c.a);
