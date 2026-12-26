@@ -971,6 +971,8 @@ pub struct Running {
     pub surface: Option<wgpu::Surface<'static>>,
     /// The last picture taken from it was not shown (yet), see [`next_frame`].
     unshown: bool,
+    /// When the last one was shown.
+    shown: std::time::Instant,
     pub config: wgpu::SurfaceConfiguration,
     pub gpu: Gpu,
     pub format: wgpu::TextureFormat,
@@ -1251,6 +1253,7 @@ impl App {
             growing: (maximized && !self.args.fullscreen).into(),
             surface: Some(surface),
             unshown: false,
+            shown: std::time::Instant::now(),
             config,
             gpu,
             format,
@@ -2506,6 +2509,8 @@ fn not_started(r: &mut Running, why: &str) {
 fn next_frame(r: &mut Running) -> Option<wgpu::SurfaceTexture> {
     use wgpu::CurrentSurfaceTexture as Got;
     let surface = r.surface.as_ref()?;
+    // (not more pictures than the player wants)
+    std::thread::sleep(fps::rest(r.shown.elapsed(), fps::limit()));
     let renew = || surface.configure(&r.gpu.device, &r.config);
     if std::mem::take(&mut r.unshown) {
         renew();
@@ -2535,7 +2540,7 @@ fn next_frame(r: &mut Running) -> Option<wgpu::SurfaceTexture> {
 fn show(r: &mut Running, frame: wgpu::SurfaceTexture) {
     paint_pointer(r, &frame.texture.create_view(&Default::default()));
     r.gpu.queue.present(frame);
-    r.unshown = false;
+    (r.unshown, r.shown) = (false, std::time::Instant::now());
 }
 
 /// An event of the window while a match of another game runs.

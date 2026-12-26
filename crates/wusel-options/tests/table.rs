@@ -154,6 +154,7 @@ fn shared_or_personal() {
         "menu_hour",
         "resizable_window",
         "fullscreen_key",
+        "frame_limit",
         "hd_graphics",
         "hd_ground",
         "ground_set",

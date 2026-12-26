@@ -35,6 +35,21 @@ pub fn lap(phase: usize) {
     });
 }
 
+/// The most pictures a second that the player wants (option `frame_limit`); 0: as many as the screen
+/// shows.
+pub fn limit() -> u32 {
+    [0, 30, 60, 120].get(crate::options::value("frame_limit") as usize).copied().unwrap_or(0)
+}
+
+/// So long the next picture has to wait, `since` the last one was shown. (A little less than its
+/// share of the second: then the screen's own beat says when, and none of its turns is missed.)
+pub fn rest(since: Duration, limit: u32) -> Duration {
+    match limit {
+        0 => Duration::ZERO,
+        n => (Duration::from_millis(980) / n).saturating_sub(since),
+    }
+}
+
 /// Pictures and microseconds since the last count, and what that was.
 #[derive(Clone, Copy)]
 struct Count {
@@ -185,6 +200,20 @@ mod tests {
         assert_eq!((c.rate, c.frames), (60, 0));
         (0..30).for_each(|_| c.add(33_334));
         assert_eq!(c.rate, 30);
+    }
+
+    #[test]
+    fn a_picture_waits_for_its_turn() {
+        let ms = Duration::from_millis;
+        assert_eq!(rest(ms(1), 0), Duration::ZERO);
+        // at 30 a second every second turn of a screen with 60, at 60 each of them
+        assert!(rest(ms(16), 30) > ms(16) && rest(ms(33), 30) == Duration::ZERO);
+        assert!(rest(ms(10), 60) > ms(6) && rest(Duration::from_micros(16_600), 60) == Duration::ZERO);
+        for (option, most) in [(0, 0), (1, 30), (2, 60), (3, 120)] {
+            crate::options::EVERY.set(Some(option));
+            assert_eq!(limit(), most);
+        }
+        crate::options::EVERY.set(None);
     }
 
     #[test]

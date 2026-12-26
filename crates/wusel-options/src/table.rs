@@ -201,6 +201,18 @@ pub const OPTIONS: &[Opt] = &[
     personal("resizable_window", C::Display, ALL, Kind::Switch, [0, 1, 1]),
     personal("fullscreen_key", C::Display, ALL, Kind::Switch, [1, 1, 1]),
     personal(
+        "frame_limit",
+        C::Display,
+        ALL,
+        Kind::Choice(&[
+            ("screen", "opt-frame-limit-screen"),
+            ("30", "opt-frame-limit-30"),
+            ("60", "opt-frame-limit-60"),
+            ("120", "opt-frame-limit-120"),
+        ]),
+        [0, 0, 0],
+    ),
+    personal(
         "hd_graphics",
         C::Display,
         ALL,
