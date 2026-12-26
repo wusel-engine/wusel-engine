@@ -512,7 +512,14 @@ impl Ui {
                         Some(a) => a.words[0].clone(),
                         // (there the buttons say what the question is)
                         None if self.leaving.save => self.leaving.note.clone(),
-                        None => format!("{} {}", self.text_by_name("GUI_ACAP_EXTRAS_QUIT"), self.leaving.note).trim_end().into(),
+                        None => {
+                            // (the question fills its place: what is lost stands above it)
+                            let note = self.leaving.note.clone();
+                            if let Some((x, top)) = self.container(34).map(|k| (f32::from(k.x), f32::from(k.y))).filter(|_| !note.is_empty()) {
+                                self.extras.push(Extra { wrap: true, ..Extra::label([x + 13.0, top + 36.0, 184.0, 40.0], note) });
+                            }
+                            self.text_by_name("GUI_ACAP_EXTRAS_QUIT")
+                        }
                     };
                     let three = self.asked.is_none() && self.leaving.save;
                     for name in ["GUI_Q_YES_TT", "GUI_Q_NO_TT"] {

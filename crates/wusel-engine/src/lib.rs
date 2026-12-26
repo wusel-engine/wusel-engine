@@ -36,6 +36,7 @@ pub mod game_flow;
 pub mod hd;
 pub mod edition;
 pub mod whereabouts;
+mod absent;
 mod ahead;
 pub mod goal;
 pub mod front;

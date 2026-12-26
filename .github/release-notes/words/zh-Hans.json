@@ -613,6 +613,9 @@
  "Windows: the program has more room for matches with tribes of The Settlers III and IV on one map. It could close without a word when such a match began.": "Windows：在同一张地图上混用《工人物语》III 和 IV 的民族时，程序现在有更多可用空间。以前开始这样的对局时，程序可能会无声无息地关闭。",
  "The Settlers IV: the original's random maps can be larger than in the original, 1280 to 2048 fields a side, made by the same generator. They have a key of our own, because the original's keys have no room for these sizes.": "The Settlers IV：原作的随机地图现在可以比原作更大，边长 1280 至 2048 格，由同一个生成器制作。它们使用我们自己的密钥，因为原作的密钥容不下这些尺寸。",
  "Where the computer players of a match are listed, whoever cheats has a small star behind the level instead of a long word: a line at the top says what it means, and the help how that one cheats.": "在对局的电脑玩家列表中，作弊者的等级后面有一个小星号，不再是长长的文字：顶部的一行说明其含义，帮助中说明它如何作弊。",
+ "In a network game everybody is told when somebody leaves and the computer plays on in their place, and when they come back. Who has paused the match and who is being waited for is told by name.": "联机对局中，有人离开并由电脑接替，或有人回来时，所有人都会收到提示。谁暂停了游戏、正在等待谁，都会显示名字。",
+ "The Settlers IV: in a network game the question whether to leave no longer runs over its buttons.": "《工人物语4》：联机对局中，是否退出的提问文字不再盖住按钮。",
+ "The Settlers IV, on phones: the arrow to a place a lesson has marked is larger, and the text of the lessons is also large without the buttons for fingers.": "《工人物语4》手机版：指向课程标记地点的箭头更大了；即使关闭触屏按钮，课程文字也会以大字显示。",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "引擎内部的小修复和改进，这次没有新内容可看。",
  "Small fixes and improvements.": "小修复和改进。",
  "0.4.357": [

@@ -160,6 +160,9 @@ impl Scene {
             self.script_output(out);
         }
         self.answer_script();
+        for text in self.net.absent.news(&self.session) {
+            self.ui.push_message(text, None, false);
+        }
         self.check_end();
         self.follow_cheats();
         if self.counts() && !self.hold && !self.frozen {
