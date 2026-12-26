@@ -27,7 +27,7 @@ mod tests;
 pub use grid::{CELLS, Grid};
 pub use link::{Link, Pair};
 pub use people::{Somebody, What};
-pub(crate) use s3_ground::map_of_s3;
+pub(crate) use s3_ground::{STEEPER, map_of_s3};
 pub use s3_link::{S3Link, TowerPair};
 
 use crate::save_layout;

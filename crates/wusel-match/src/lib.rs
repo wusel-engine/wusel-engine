@@ -338,6 +338,8 @@ struct Extras {
     cheats: Cheats,
     /// Since format 6.
     tempers: Vec<Temper>,
+    /// Since format 8 ([`Game::set_steeper`]). Matches from before go on as they have begun.
+    steeper: u32,
 }
 
 /// What [`Match::extras`] writes.
@@ -1071,6 +1073,7 @@ impl Match {
             race: self.race.clone(),
             cheats: self.cheats.clone(),
             tempers: self.tempers.clone(),
+            steeper: self.s4().map_or(0, Game::steeper),
         };
         let mut out = save_layout::SAVE_FORMAT.to_le_bytes().to_vec();
         bincode::serialize_into(&mut out, &(extras, &*self.chronicle, &*self.diary)).expect("serialize extras");
@@ -1109,6 +1112,7 @@ impl Match {
         }
         let changes = self.changes.get(&GameId::S4).cloned().unwrap_or_default();
         if let Some(g) = self.s4_mut() {
+            g.set_steeper(extras.steeper);
             let rules = g.rules();
             if rules.changes != changes {
                 g.rebuild_derived(changed_rules(&rules, &changes));

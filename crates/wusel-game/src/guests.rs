@@ -361,6 +361,24 @@ impl Game {
         (u64::from(self.tick) * 100 / u64::from(100 + self.ahead)) as u32
     }
 
+    /// The hills of a map of another game may be steeper than those here ever are. Houses may
+    /// stand and fields may lie on slopes that are `percent` steeper there. Whoever runs the
+    /// match says so at its beginning and after loading.
+    pub fn set_steeper(&mut self, percent: u32) {
+        self.steeper = percent;
+    }
+
+    pub fn steeper(&self) -> u32 {
+        self.steeper
+    }
+
+    /// How far the ground may fall and rise from a cell to the row above it where somebody
+    /// levels it: 5 and 7 steps on the maps of this game.
+    pub(crate) fn slopes(&self) -> (i32, i32) {
+        let steep = |steps: u32| (steps * (100 + self.steeper)).div_ceil(100) as i32;
+        (steep(5), steep(7))
+    }
+
     // Soldiers in the open
 
     /// The soldiers outside whose player plays here.

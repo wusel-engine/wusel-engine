@@ -202,6 +202,7 @@ impl Game {
             (0..N).contains(&i).then_some(())?;
             (0..N).contains(&j).then_some((j * N + i) as usize)
         };
+        let (less, more) = self.slopes();
         let mut h = [0i32; (N * N) as usize];
         let mut orig = [0i32; (N * N) as usize];
         let mut st = [0u8; (N * N) as usize];
@@ -259,10 +260,10 @@ impl Game {
                     let hk = h[k];
                     // (neighbour offset, low bound, high bound)
                     let checks = [
-                        ((-1, -1), hk - 5, hk + 7),
-                        ((0, -1), hk - 5, hk + 7),
-                        ((1, 1), hk - 7, hk + 5),
-                        ((0, 1), hk - 7, hk + 5),
+                        ((-1, -1), hk - less, hk + more),
+                        ((0, -1), hk - less, hk + more),
+                        ((1, 1), hk - more, hk + less),
+                        ((0, 1), hk - more, hk + less),
                     ];
                     for ((dx, dy), lo, hi) in checks {
                         let nk = ((j + dy) * N + (i + dx)) as usize;

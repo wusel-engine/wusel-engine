@@ -615,8 +615,13 @@ fn on_a_map_of_settlers_3() {
     run(&mut m, 300);
     let again = Match::from_bytes(&m.to_bytes(), &book).unwrap();
     assert_eq!(again.state_hash(), m.state_hash());
+    let steeper = |m: &Match| m.s4().unwrap().steeper();
+    assert_eq!((steeper(&m), steeper(&again)), (STEEPER, STEEPER));
 
-    let (mut m, _) = begin_on(GameId::S3, MAP, &[MAYANS, MAYANS]).unwrap();
+    let (mut m, book) = begin_on(GameId::S3, MAP, &[MAYANS, MAYANS]).unwrap();
     assert_eq!(m.games(), [GameId::S4]);
     m.step(&[]);
+    assert_eq!((steeper(&m), steeper(&Match::from_bytes(&m.to_bytes(), &book).unwrap())), (STEEPER, STEEPER));
+    let Some((m, _)) = begin(&[EGYPTIANS, MAYANS]) else { return };
+    assert_eq!(steeper(&m), 0, "its own hills are as they are");
 }
