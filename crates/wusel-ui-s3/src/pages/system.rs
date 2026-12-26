@@ -126,11 +126,16 @@ pub fn system(cx: &Ctx) -> Sheet {
     if cx.options.all_settings || cx.touch && cx.options.touch_settings {
         all.push((cx.word(Word::AllSettings), Act::Game(Action::AllSettings), false));
     }
-    if cx.options.chains {
+    // (on a small screen everything is on one page only without it, and the help leads there)
+    if cx.options.chains && !(cx.small && cx.options.help) {
         all.push((cx.word(Word::Chains), Act::Game(Action::Chains(None)), false));
     }
     if status.tries {
         all.push((cx.word(Word::Simulation), Act::All(vec![Act::Game(Action::TryThings), Act::Close]), false));
+    }
+    if cx.options.report {
+        // (without this page in the picture)
+        all.push((cx.word(Word::Report), Act::All(vec![Act::Close, Act::Game(Action::Report)]), false));
     }
     // (there is a key for it, too)
     if cx.touch && cx.options.touch_settings && status.alone {
@@ -247,8 +252,8 @@ pub fn map(cx: &Ctx) -> Sheet {
     s
 }
 
-/// The buttons beside the small map: picture, hint, act.
-pub fn map_buttons(show: MapShow) -> [(wusel_formats_s3::contents::PictureRef, Act); 3] {
+/// The buttons beside the small map: picture, what it is for, act.
+pub fn map_buttons(show: MapShow) -> [(wusel_formats_s3::contents::PictureRef, Word, Act); 3] {
     use crate::game::{Dots, Land};
     let land = ui::MINIMAP_LAND[match show.land {
         Land::Players => 2,
@@ -262,5 +267,9 @@ pub fn map_buttons(show: MapShow) -> [(wusel_formats_s3::contents::PictureRef, A
     }];
     let b = ui::MINIMAP_BUILDINGS;
     let buildings = if show.buildings { b.active } else { b.normal };
-    [(land, Act::MapLand), (settlers, Act::MapSettlers), (buildings, Act::MapBuildings)]
+    [
+        (land, Word::MapLand, Act::MapLand),
+        (settlers, Word::MapSettlers, Act::MapSettlers),
+        (buildings, Word::MapBuildings, Act::MapBuildings),
+    ]
 }

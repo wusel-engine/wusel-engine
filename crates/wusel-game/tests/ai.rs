@@ -620,6 +620,29 @@ fn sturdy_computers_go_on() {
     assert!(sturdy * 10 > original * 13, "land: original {original}, sturdy {sturdy}");
 }
 
+/// What a town of a computer player builds beyond all it was asked for costs it nothing of that.
+#[test]
+fn growing_takes_nothing_from_a_town() {
+    use wusel_game::ai::steer::{Steer, dial};
+    let Some(g) = game(RUSH) else { return };
+    let after = |growth: i32| {
+        let mut g = g.clone();
+        // (nobody else plays, and it is not to look for somebody to fight)
+        g.step(&[(0, Command::SteerAi { player: 1, level: 3, steer: Steer { vars: vec![(0, 0)], dials: vec![(dial::GROWTH, growth)], wants: Vec::new() } })]);
+        (0..90 * 60_000 / 71).for_each(|_| g.step(&[]));
+        eprintln!("growth {growth}: {}", summary(&g, 1));
+        let houses = g.entities.iter().filter(|e| e.alive && e.owner == 1);
+        houses.filter(|e| matches!(&e.kind, Kind::Building(b) if b.site.is_none() && !matches!(b.btype, 46 | 47))).count()
+    };
+    let after = &after;
+    let (still, grown) = std::thread::scope(|s| {
+        let grown = s.spawn(move || after(100));
+        (after(0), grown.join().unwrap())
+    });
+    // (what comes on top begins when all that was asked for stands: after an hour and a half that is little)
+    assert!(still > 60 && grown * 20 >= still * 19, "houses: {still} without, {grown} with growth");
+}
+
 fn off_is_empty(g: &Game) -> bool {
     g.ai.players[0].mil.as_ref().is_none_or(|m| m.off.is_empty())
 }

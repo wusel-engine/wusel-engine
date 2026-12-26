@@ -947,8 +947,12 @@ pub enum Action {
     Settings,
     /// The panel of the program for trying things in this match.
     TryThings,
+    /// Write to its makers.
+    Report,
     /// What is made of what, from this kind of building.
     Chains(Option<Building>),
+    /// Everything one can look up.
+    Help,
     TogglePause,
     ToggleSpeed,
     ToggleEffects,

@@ -16,7 +16,9 @@ use wusel_menu::{KINDS, sample, usual, world::World};
 use wusel_skin_original::GAMES;
 use wusel_ui::{
     draw::Pic,
+    geom::Rect,
     node::id,
+    page::Body,
     screen::Screen,
     skin::Skin,
     ui::What,
@@ -37,7 +39,7 @@ fn world(name: &str, game: GameId) -> World {
 fn kinds(world: &str) -> Vec<&'static str> {
     let of = |k: &&str| match world {
         "room" => ["free", "people"].contains(k),
-        "first" => ["files", "welcome"].contains(k),
+        "first" => ["files", "welcome", "games"].contains(k),
         "many" => ["options", "advanced", "preset", "presets"].contains(k),
         "untidy" => ["start", "campaigns", "maps"].contains(k),
         _ => *k != "mind",
@@ -102,7 +104,7 @@ fn nothing_is_cut_on_the_first_day() {
     everywhere(&["first"], &LANGUAGES, |d, kind| {
         let mut out = whole(d);
         // (whatever somebody answers, it is explained)
-        for name in if kind == "welcome" { &["manner-old", "manner-new"][..] } else { &[] } {
+        for name in if ["welcome", "games"].contains(&kind) { &["manner-old", "manner-new", "manner-game"][..] } else { &[] } {
             d.say(name, What::Press);
             out.extend(whole(d));
         }
@@ -126,8 +128,30 @@ fn nothing_is_forgotten() {
             return Vec::new();
         }
         let all = d.menu.shown();
-        let Some(n) = d.skin.arrange(&all, &d.ui.room()) else { return vec!["not arranged".into()] };
+        // (our own menus arrange most pages as all our looks do)
+        let usual = || desk::drawn().then(|| usual::arrange(&all, &d.ui.room(), d.skin.theme()));
+        let Some(n) = d.skin.arrange(&all, &d.ui.room()).or_else(usual) else { return vec!["not arranged".into()] };
         usual::forgotten(&all, &n).into_iter().map(|s| format!("forgets {s}")).collect()
+    });
+}
+
+/// The card for the last match stands beside the entries, on every screen.
+#[test]
+fn the_last_match_covers_nothing() {
+    everywhere(&["full", "untidy"], &["de", "fr", "ru"], |d, kind| {
+        if !["start", "single"].contains(&kind) {
+            return Vec::new();
+        }
+        let page = d.menu.shown();
+        let items = page.parts.iter().filter_map(|p| if let Body::Items(l) = &p.body { Some(l.items.iter()) } else { None });
+        let Some(pic) = items.flatten().find(|i| i.id == id("continue")).and_then(|i| i.pic) else { return Vec::new() };
+        if !d.ui.paint(d.now).list.pictures().any(|p| p == pic) {
+            // (there is no room for it: an entry like the others)
+            return Vec::new();
+        }
+        let Some(on) = d.ui.rect(id("continue")) else { return vec!["the last match cannot be gone on with".into()] };
+        let card = Rect::new(on.x, on.y - on.w * 0.5, on.w, on.h + on.w * 0.5);
+        d.ui.places().into_iter().filter(|(i, r)| *i != id("continue") && r.overlaps(&card, 0.5)).map(|(i, _)| format!("the last match lies over {i:?}")).collect()
     });
 }
 
@@ -139,7 +163,7 @@ fn every_picture_is_made() {
         for language in ["en", "de"] {
             let look = desk::look(game, &folder, language);
             let made: HashSet<Pic> = look.pictures().iter().map(|(name, _)| id(name)).collect();
-            assert!(made.len() > 20, "{game:?}: {}", made.len());
+            assert!(made.len() > if desk::drawn() { 8 } else { 20 }, "{game:?}: {}", made.len());
             let missing = every_size(|size, screen| {
                 let (mut out, mut drawn) = (Vec::new(), HashSet::new());
                 let mut d = Desk::new(game, &folder, language, screen, world("full", game));

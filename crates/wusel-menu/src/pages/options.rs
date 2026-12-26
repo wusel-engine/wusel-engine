@@ -4,14 +4,14 @@
 //! all of them, one part after the other (`advanced`).
 
 use crate::{
-    menu::{Menu, Over, Question, Then},
+    menu::{EXPERIMENTS, Menu, Over, Question, Then},
     out::Out,
     world::*,
 };
 use super::TAGS;
 use std::rc::Rc;
 use wusel_input::action::Action;
-use wusel_match::{GameId, setup::Tribe};
+use wusel_match::{GameId, setup::{Setup, Tribe}};
 use wusel_ui::{
     node::{Id, Sign},
     page::*,
@@ -53,11 +53,65 @@ fn key(o: &Opt) -> String {
     format!("opt-{}", o.key.replace('_', "-"))
 }
 
+/// It works, but is still being tried out.
+fn is_trial(o: &Opt) -> bool {
+    wusel_options::EXPERIMENTAL.contains(&&*o.key)
+}
+
 impl Menu {
     // ---- one option ----
 
     pub(crate) fn fits_game(&self, o: &Opt, game: &str) -> bool {
         game.is_empty() || o.games.is_empty() || o.games.iter().any(|g| tag(*g) == game)
+    }
+
+    /// Whether somebody wants to see what is still being tried out.
+    pub(crate) fn experiments(&self) -> bool {
+        self.switched("experimental").unwrap_or(true)
+    }
+
+    /// Something that is still being tried out, and nobody has asked for that.
+    pub(crate) fn left_out(&self, o: &Opt) -> bool {
+        is_trial(o) && !self.experiments()
+    }
+
+    /// People to play that nobody is offered now.
+    pub(crate) fn hides_tribes(&self, s: &Setup) -> bool {
+        let of = |o: &Opt| self.left_out(o) && self.fits_game(o, tag(s.rules()));
+        self.world.host() && !s.campaign && self.world.options.iter().any(of)
+    }
+
+    /// Whether to show it: said in a few words, with what that means.
+    pub(crate) fn ask_experiments(&mut self, ui: &mut Ui, page: Id) {
+        if let Some(sheet) = self.sheets.iter().find(|s| s.id == page).map(|s| s.id) {
+            self.close(ui, sheet);
+        }
+        let Some(o) = self.world.options.iter().find(|o| o.key == "experimental") else { return };
+        let (title, text) = (self.option_name(o), self.option_help(o, 0));
+        let q = Question { title, text, ..self.question("", "", &["back", "experimental-on"]) };
+        self.over(ui, None, Place::Center, Over::Ask(q, Then::Experiments));
+    }
+
+    /// Somebody wants to see it. Who asked for that beside a match has it there at once, whatever
+    /// their preset says.
+    pub(crate) fn show_experiments(&mut self, ui: &mut Ui) {
+        self.set_option(ui, "experimental", 1);
+        if self.plan_now().is_none() {
+            return;
+        }
+        let game = self.world.setup.as_ref().map_or("", |s| tag(s.rules()));
+        let keys: Vec<String> = self.world.options.iter().filter(|o| is_trial(o) && self.fits_game(o, game)).map(|o| o.key.clone()).collect();
+        keys.iter().for_each(|k| self.option_of_match(k, &What::Switch(true)));
+    }
+
+    /// The same switch among the options: a match that is being arranged goes by it, too.
+    fn experiments_changed(&mut self) {
+        if self.plan_now().is_none() {
+            return;
+        }
+        let Some(p) = self.world.presets.get(self.world.preset) else { return };
+        let new: Vec<(String, bool)> = self.world.options.iter().filter(|o| is_trial(o)).map(|o| (o.key.clone(), self.usual_rule(p, o) != 0)).collect();
+        new.iter().for_each(|(k, on)| self.option_of_match(k, &What::Switch(*on)));
     }
 
     /// What counts now.
@@ -140,6 +194,7 @@ impl Menu {
         Entry {
             changed: o.presets.is_some_and(|p| p[base.min(2)] != value),
             off: o.off.is_some() || fixed,
+            mark: is_trial(o).then(|| (Sign::Trial, self.t("experimental").into())),
             ..Entry::new(self.id(&format!("opt:{}", o.key)), &self.option_name(o), &self.option_help(o, value), control)
         }
     }
@@ -182,8 +237,13 @@ impl Menu {
         }
         if o.presets.is_none() {
             self.world.options[n].value = value;
-            if key == "guests" {
+            // (a match that is being set up goes on with more peoples to choose from; with fewer it may
+            // have some that are gone)
+            if key == "guests" && (value == 0 || self.world.setup.is_none()) {
                 self.guests_changed();
+            }
+            if key == "experimental" {
+                self.experiments_changed();
             }
             return self.out(Out::Set { key: key.into(), value });
         }
@@ -369,7 +429,7 @@ impl Menu {
             Menu::fits(text, &[&self.option_name(x), &self.theirs(&format!("{}-desc", key(x))), &words, &self.theirs(&x.category)])
         };
         let game = self.option_game();
-        let (here, there): (Vec<&Opt>, Vec<&Opt>) = self.world.options.iter().filter(|x| self.fits_game(x, self.only_game())).filter(hit).partition(|x| self.fits_game(x, game));
+        let (here, there): (Vec<&Opt>, Vec<&Opt>) = self.world.options.iter().filter(|x| self.fits_game(x, self.only_game()) && !self.left_out(x)).filter(hit).partition(|x| self.fits_game(x, game));
         let mut all = self.under_heads(here.into_iter(), |_, _| {});
         let found: Vec<Entry> = self.where_it_lives().into_iter().filter(|e| Menu::fits(text, &[&e.name, &e.help, &self.theirs(GENERAL)])).collect();
         if !found.is_empty() {
@@ -423,7 +483,7 @@ impl Menu {
             None if self.world.alone().is_some() => self.fits_game(o, self.only_game()),
             None => o.games.is_empty() || have.is_empty() || o.games.iter().any(|g| have.contains(g)),
         };
-        keys.iter().filter_map(move |k| self.world.options.iter().find(|o| o.key == *k)).filter(here)
+        keys.iter().filter_map(move |k| self.world.options.iter().find(|o| o.key == *k)).filter(here).filter(move |o| !self.left_out(o))
     }
 
     /// The options of a page about one thing.
@@ -484,7 +544,8 @@ impl Menu {
         let to = |key: &str| Entry::new(self.id(key), &self.t(key), &self.t(&format!("ask-{key}")), Value::Press(self.t("back").into()));
         let cheats = (!self.world.players.is_empty())
             .then(|| Entry::new(self.id("players"), &self.t("players"), &self.t("players-help"), Value::Press(self.t("players-open").into())));
-        self.world.to_replay.then(|| to("to-replay")).into_iter().chain(all.iter().map(row)).chain(cheats).collect()
+        let report = self.world.over.map(|_| Entry::new(self.id("report"), &self.t("report"), &self.t("report-help"), Value::Press(self.t("report-open").into())));
+        self.world.to_replay.then(|| to("to-replay")).into_iter().chain(all.iter().map(row)).chain(cheats).chain(report).collect()
     }
 
     /// Help has a strip of its own at the lower edge: what stands there at first, and what has more to tell.
@@ -510,8 +571,18 @@ impl Menu {
             .first(first)
     }
 
+    /// Reports that are not sent yet: somebody may think better of it.
+    fn kept_reports(&self) -> Option<Entry> {
+        let n = self.world.report.waiting.len();
+        let title = Menu::line(&[&self.t("report-waiting"), &n.to_string()]);
+        (n > 0).then(|| Entry::new(self.id("report-waiting"), &title, &self.t("report-waiting-help"), Value::Press(self.t("players-open").into())))
+    }
+
     pub(crate) fn options(&self) -> Page {
-        let entries = if self.finding() { self.found_options() } else { self.ways_out().into_iter().chain(self.short_options()).collect() };
+        let entries = match self.finding() {
+            true => self.found_options(),
+            false => self.ways_out().into_iter().chain(self.short_options()).chain(self.kept_reports()).collect(),
+        };
         let p = self.options_page("options", "options-few", entries, NO_HITS);
         let p = p.note(&self.world.over.map_or(String::new(), |g| self.game_name(tag(g))));
         p.with("more", self.small_items("options-more", vec![self.small("advanced", "options-everything", Some(Sign::Gear))]))
@@ -546,7 +617,8 @@ impl Menu {
             FOUND => self.found_options(),
             CHANGED => self.changed_options(),
             _ => {
-                let of = self.world.options.iter().filter(|o| o.category == category && self.fits_game(o, game));
+                let (hidden, of): (Vec<&Opt>, Vec<&Opt>) =
+                    self.world.options.iter().filter(|o| o.category == category && self.fits_game(o, game)).partition(|o| self.left_out(o));
                 let mut all = Vec::new();
                 let games = self.option_games();
                 if games.len() > 2 {
@@ -554,7 +626,11 @@ impl Menu {
                     let names = games.iter().map(|g| self.game_name(g).into()).collect();
                     all.push(Entry::new(self.id("game"), &self.t("options-game"), &self.t("options-game-help"), Value::Choice { names, at }));
                 }
-                all.extend(self.by_games(of, |_, games| if game.is_empty() { games.into() } else { String::new() }));
+                all.extend(self.by_games(of.into_iter(), |_, games| if game.is_empty() { games.into() } else { String::new() }));
+                if !hidden.is_empty() {
+                    let show = Value::Press(self.t("option-show").into());
+                    all.push(Entry { mark: Some((Sign::Trial, "".into())), ..Entry::new(self.id(EXPERIMENTS), &self.t("experimental-hidden"), "", show) });
+                }
                 if category == GENERAL {
                     all.extend(self.where_it_lives());
                 }
@@ -620,6 +696,8 @@ impl Menu {
             (What::Press, _) if name.starts_with("topic:") => self.open_topic(ui, &name[6..]),
             (What::Text(t), "search") => self.at.options.text = t.clone(),
             (What::Press, "install") => self.out(Out::Install),
+            (What::Press, "report") => self.out(Out::AskReport),
+            (What::Press, "report-waiting") => self.over(ui, None, Place::Center, Over::ReportWaiting),
             (What::Press, "keep-beside") => {
                 let k = &self.world.keeping;
                 let text = self.tw("ask-beside-text", &[("folder", &k.beside), ("old", &k.here)]);
@@ -680,7 +758,7 @@ impl Menu {
 
     // ---- keys ----
 
-    fn control_groups(&self) -> Vec<&str> {
+    pub(crate) fn control_groups(&self) -> Vec<&str> {
         let mut all: Vec<&str> = Vec::new();
         for c in &self.world.controls {
             if !all.contains(&c.group.as_str()) {

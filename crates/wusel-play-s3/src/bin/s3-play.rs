@@ -31,7 +31,9 @@
 //! - `--open PAGE`: food, military, stock, tools, shares, transport,
 //!   population, jobs, army, output, players, system, map, quit, saves,
 //!   settings, message; or `build:lumberjack` for placing something,
-//!   `soldiers` for selecting all, `house:tower` for a building's page
+//!   `soldiers` for selecting all, `house:tower` for a building's page,
+//!   `large-map` (twice for the largest)
+//! - `--live`: the small map is always up to date
 //! - `--device mouse|pad|touch`: what the people play with
 //! - `--bench N`: measures N pictures
 //! - `--window`: a real window
@@ -86,6 +88,7 @@ struct Args {
     open: Vec<String>,
     device: String,
     bench: u32,
+    live: bool,
     window: bool,
 }
 
@@ -150,6 +153,7 @@ fn args() -> Result<Args> {
         open: Vec::new(),
         device: "mouse".into(),
         bench: 0,
+        live: false,
         window: false,
     };
     let mut language = Language::English;
@@ -168,6 +172,7 @@ fn args() -> Result<Args> {
             "--people" => a.people = value()?.split(',').map(people).collect::<Result<_>>()?,
             "--watch" => a.watch = true,
             "--no-fog" => a.fog = false,
+            "--live" => a.live = true,
             "--shot" => a.shot = Some(value()?.into()),
             "--size" => a.size = pair(&value()?, 'x')?,
             "--zoom" => a.zoom = Some(value()?.parse()?),
@@ -426,6 +431,7 @@ impl Play {
 
     /// What the command line wants to see.
     fn arrange(&mut self, a: &Args) -> Result<()> {
+        self.table.client().live_map = a.live;
         let battle = self.battle().filter(|_| a.battle);
         for i in 0..self.table.seats().count() {
             let place = self.table.place_mut(i);
@@ -461,6 +467,10 @@ fn open(table: &mut Table, state: &State, seat: usize, name: &str) -> Result<()>
             place.me.selection.choose_building(b.id);
             place.me.eye.jump((b.pos.x as u16, b.pos.y as u16));
         }
+        return Ok(());
+    }
+    if name == "large-map" {
+        table.enlarge_map(state, seat);
         return Ok(());
     }
     if name == "soldiers" {

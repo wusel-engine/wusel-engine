@@ -3,7 +3,7 @@
 //! What is chosen on each page, and the pieces several pages use.
 
 mod campaigns;
-mod chains;
+pub(crate) mod chains;
 mod computers;
 mod copies;
 mod duel;
@@ -14,6 +14,7 @@ mod first_day;
 mod games;
 pub(crate) mod free;
 mod generator;
+mod help;
 pub(crate) mod key;
 pub(crate) mod library;
 pub(crate) mod maps;
@@ -34,6 +35,7 @@ pub(crate) mod shelf;
 mod sources;
 mod start;
 mod repeat;
+pub(crate) mod report;
 mod starts;
 
 use crate::{
@@ -59,6 +61,9 @@ pub struct Pages {
     pub campaigns: List,
     /// Only the campaigns of this add-on are shown; `""`: only those of the game itself.
     pub pack: Option<String>,
+    /// Of the campaigns of a game with add-ons only those of one are shown at a time: its name.
+    /// `None`: that of the campaign played last.
+    pub shelf: Option<String>,
     pub campaign: campaigns::Open,
     pub free: free::Free,
     pub starts: starts::Starts,
@@ -78,6 +83,7 @@ pub struct Pages {
     pub plans: plans::Plans,
     pub numbers: numbers::Shown,
     pub chains: chains::Shown,
+    pub help: help::Shown,
     pub controls: options::Controls,
     /// What goes when everything is to be as on the first day.
     pub first_day: std::collections::BTreeSet<String>,
@@ -86,6 +92,7 @@ pub struct Pages {
     pub files: String,
     pub minds: List,
     pub players: List,
+    pub report: report::Writing,
     pub editor: editor::Editor,
     pub honours: List,
     pub credits: List,
@@ -110,9 +117,9 @@ pub struct List {
     pub seen: String,
 }
 
-const ROWS: [&str; 25] = [
+const ROWS: [&str; 26] = [
     "campaign:", "mission:", "map:", "item:", "room:", "friend:", "request:", "save:", "replay:", "preset:", "credit:",
-    "honour:", "recent:", "subject:", "folder:", "mind:", "news:", "source:", "copy:", "part:", "found:", "house:", "thing:", "plan:", "player:",
+    "honour:", "recent:", "subject:", "folder:", "mind:", "news:", "source:", "copy:", "part:", "found:", "house:", "thing:", "look:", "plan:", "player:",
 ];
 
 pub const TAGS: [&str; 5] = ["s1", "s2", "s3", "s4", "wl"];
@@ -140,6 +147,7 @@ impl Pages {
             "players" => &mut self.players,
             "numbers" => &mut self.numbers.list,
             "chains" => &mut self.chains.list,
+            "help" => &mut self.help.list,
             "editor" => &mut self.editor.recent,
             "honours" => &mut self.honours,
             "credits" => &mut self.credits,
@@ -286,6 +294,21 @@ impl Menu {
 
     pub(crate) fn badges(games: &[GameId]) -> String {
         games.iter().map(|g| badge(crate::world::tag(*g))).collect::<Vec<_>>().join(" ")
+    }
+
+    /// The game's sign in a list, or nothing in the menu of that game alone, where it would stand on
+    /// every line.
+    pub(crate) fn badge_of(&self, name: &str) -> &'static str {
+        let sign = badge(name);
+        if self.world.alone().is_some_and(|g| badge(tag(g)) == sign) { "" } else { sign }
+    }
+
+    /// The same for something with parts of several games.
+    pub(crate) fn badges_of(&self, games: &[GameId]) -> String {
+        match games {
+            [one] => self.badge_of(tag(*one)).into(),
+            _ => Menu::badges(games),
+        }
     }
 
     pub(crate) fn size(&self, w: u32, h: u32) -> String {

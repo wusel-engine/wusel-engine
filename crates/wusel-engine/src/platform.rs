@@ -119,6 +119,18 @@ pub trait Platform: Send + Sync {
     fn report_crash(&self, _report: &CrashReport) -> bool {
         false
     }
+    /// Whether reports of problems and ideas (`report`) can be sent from here. Without it the page
+    /// writes a file that people can pass on.
+    fn sends_reports(&self) -> bool {
+        !crate::report::URL.is_empty()
+    }
+    /// Send a report that somebody has written, and wait for the answer (it is called on a thread
+    /// of its own, again later after `Refused::Later`). `None`: not handled, it goes where this
+    /// build sends them. `report::post::post` speaks with a Warpzone server, with an account or
+    /// without.
+    fn send_report(&self, _letter: &crate::report::Letter) -> Option<Result<crate::report::Receipt, crate::report::Refused>> {
+        None
+    }
     /// Where the player's savegames, progress and options live.
     fn save_dir(&self) -> PathBuf {
         crate::paths::user_dir()

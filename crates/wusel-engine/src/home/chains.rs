@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::sync::mpsc::channel;
 use wusel_catalog::numbers;
 use wusel_chains::{Economy, Item};
-use wusel_match::setup::Tribe;
+use wusel_match::setup::{DARK_TRIBE, Tribe};
 use wusel_match::stats::Subject;
 use wusel_match::{AllChanges, Changes, GameId, Match, Rulebook, files};
 use wusel_menu::world::{Chains, Known};
@@ -127,6 +127,17 @@ pub fn of_tribe(m: &Match, tribe: Tribe) -> Option<Known> {
 /// With the names of everything in them; all of one game.
 fn known(all: Vec<(Tribe, Option<Economy>)>) -> Vec<Known> {
     let Some(game) = all.first().map(|a| a.0.game) else { return Vec::new() };
+    if game == GameId::S4 {
+        // its tribes have words of their own for the same building
+        let Some(folder) = files::folder(game) else { return Vec::new() };
+        let titles = crate::ui::tables::all_titles(&folder);
+        let of = |(tribe, e): (Tribe, Option<Economy>)| {
+            let mut names = e.as_ref().map(|e| of_s4(&titles, tribe, e)).unwrap_or_default();
+            e.iter().for_each(|e| add_own(&mut names, e));
+            Known { tribe, economy: e.map(Into::into), names: names.into() }
+        };
+        return all.into_iter().map(of).collect();
+    }
     let names = Arc::new(names(game, all.iter().filter_map(|a| a.1.as_ref())));
     all.into_iter().map(|(tribe, e)| Known { tribe, economy: e.map(Into::into), names: names.clone() }).collect()
 }
@@ -151,7 +162,6 @@ pub(crate) fn things(e: &Economy) -> impl Iterator<Item = (Subject, &str)> {
 /// What the game calls everything; also `about:building:…`, a few sentences about it.
 fn names<'a>(game: GameId, all: impl Iterator<Item = &'a Economy>) -> HashMap<String, String> {
     let mut names = match game {
-        GameId::S4 => files::folder(game).map(|f| of_s4(&f)).unwrap_or_default(),
         GameId::Wl => files::widelands().map(|w| of_widelands(&w.data)).unwrap_or_default(),
         _ => {
             // (the first Settlers has the same things as the second)
@@ -159,26 +169,35 @@ fn names<'a>(game: GameId, all: impl Iterator<Item = &'a Economy>) -> HashMap<St
             return numbers::names(game, all.flat_map(things), &folders, gather::language());
         }
     };
-    for (subject, of) in all.flat_map(things) {
+    all.for_each(|e| add_own(&mut names, e));
+    names
+}
+
+/// Our own names for what the game has none for.
+fn add_own(names: &mut HashMap<String, String>, e: &Economy) {
+    for (subject, of) in things(e) {
         if let Entry::Vacant(e) = names.entry(numbers::key_of(subject, of))
             && let Some(name) = numbers::own_name(subject, of, gather::language())
         {
             e.insert(name);
         }
     }
-    names
 }
 
-fn of_s4(folder: &std::path::Path) -> HashMap<String, String> {
-    let mut titles = crate::ui::tables::titles(folder);
+/// What this tribe calls everything. The Dark Tribe's houses have the numbers of others' houses.
+fn of_s4(titles: &HashMap<String, Vec<(String, String)>>, tribe: Tribe, e: &Economy) -> HashMap<String, String> {
+    let goods = e.goods();
+    let has = |good: &str| goods.contains(&good);
+    let mut titles: HashMap<String, String> = titles.iter().filter_map(|(key, words)| Some((key.clone(), crate::ui::tables::title_of(words, tribe.number, &has)?))).collect();
     titles.extend(crate::ui::own_titles());
+    let dark = (tribe == DARK_TRIBE).then(crate::ui::dark_titles);
     let kind = |name: &str| match name.split('_').next() {
         Some("GOOD") => "good",
         Some("BUILDING") => "building",
         _ => "unit",
     };
     let titles = titles.into_iter().map(|(name, title)| (format!("{}:{name}", kind(&name)), title));
-    titles.chain(crate::ui::dark_titles()).collect()
+    titles.chain(dark.into_iter().flatten()).collect()
 }
 
 fn of_widelands(data: &wusel_formats_wl::model::Data) -> HashMap<String, String> {

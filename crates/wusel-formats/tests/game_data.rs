@@ -5,8 +5,10 @@ use std::path::PathBuf;
 
 fn data() -> Option<PathBuf> {
     let d = install::find();
-    if d.is_none() {
-        eprintln!("game data not found (set WUSEL_DATA); skipping");
+    match &d {
+        // (the Gold Edition has most of its files in archives)
+        Some(d) => install::prepare_archives(d),
+        None => eprintln!("game data not found (set WUSEL_DATA); skipping"),
     }
     d
 }
@@ -88,6 +90,25 @@ fn game_data_loads() {
     assert_eq!((tree.blocking, tree.building), (1, 1));
 }
 
+/// Whoever has the Gold Edition plays by the same numbers as somebody with the History Edition.
+#[test]
+fn both_editions_have_the_same_numbers() {
+    use wusel_formats::gamedata::GameData;
+    let Some(d) = data() else { return };
+    let gd = |others: bool| GameData::load(&d.join("GameData"), others).unwrap();
+    let (alone, together) = (gd(false), gd(true));
+    let n = &alone.names;
+    for tribe in [0, 1, 2, 4] {
+        assert_eq!(alone.buildings[tribe][&n.g("BUILDING_FISHERHUT")].working_area_radius, 20, "tribe {tribe}");
+    }
+    assert_eq!(alone.buildings[4][&n.g("BUILDING_HEALERHUT")].explorer_radius, 5);
+    let bowmen = |gd: &GameData| [1, 2, 3].map(|l| &gd.settlers[4][&n.g(&format!("SETTLER_BOWMAN_0{l}"))]).map(|s| (s.health, s.damage));
+    let (alone, together) = (bowmen(&alone), bowmen(&together));
+    assert_eq!((alone.map(|s| s.0), alone[2].1), ([60, 105, 135], 7));
+    assert_eq!((together.map(|s| s.0), together[2].1), ([75, 120, 160], 8));
+    assert_eq!((alone[0].1, alone[1].1), (together[0].1, together[1].1));
+}
+
 #[test]
 fn config_parses() {
     use wusel_formats::{cfg::Config, gamedata::Names};
@@ -95,7 +116,7 @@ fn config_parses() {
     let names = Names::default();
     let mut c = Config::default();
     for f in ["Balancing", "Magic", "Animals", "Transport"] {
-        let t = std::fs::read(d.join(format!("Config/{f}.cfg"))).unwrap();
+        let t = std::fs::read(install::resolve(&d.join(format!("Config/{f}.cfg")))).unwrap();
         c.load_str(&String::from_utf8_lossy(&t), &names, None);
     }
     assert!(!c.sections.is_empty());
@@ -128,7 +149,7 @@ fn job_sounds_parse() {
     use wusel_formats::{gamedata::Names, sound::parse_job_sounds};
     let Some(d) = data() else { return };
     let names = Names::default();
-    let t = std::fs::read(d.join("GameData/jobSoundList.xml")).unwrap();
+    let t = std::fs::read(install::resolve(&d.join("GameData/jobSoundList.xml"))).unwrap();
     let list = parse_job_sounds(&String::from_utf8_lossy(&t), &names).unwrap();
     let dig = list
         .iter()
@@ -140,14 +161,17 @@ fn job_sounds_parse() {
     assert!(list.len() >= 20, "{}", list.len());
 }
 
-/// The in-game cursors are cursor resources of the user's exe.
+/// The in-game cursors are cursor resources of the user's exe, or of a library beside it in the
+/// Gold Edition.
 #[test]
 fn exe_cursors_decode() {
     let Some(d) = data() else { return };
-    let Some(exe) = install::exe_path(&d).and_then(|p| std::fs::read(p).ok()) else {
-        return;
-    };
-    let pe = wusel_formats::exe::Pe::parse(&exe).unwrap();
+    let Some(exe) = install::exe_path(&d) else { return };
+    let read = |p: PathBuf| std::fs::read(p).ok();
+    let beside = exe.with_file_name("GfxEngine.dll");
+    let files: Vec<Vec<u8>> = [exe, beside].into_iter().filter_map(read).collect();
+    let all: Vec<_> = files.iter().filter_map(|f| wusel_formats::exe::Pe::parse(f).ok()).collect();
+    let pe = all.iter().find(|pe| pe.cursor(101).is_some()).expect("the pointers");
     for (id, hot) in [(101, (9, 5)), (102, (8, 8)), (128, (1, 1)), (143, (28, 26))] {
         let c = pe.cursor(id).unwrap_or_else(|| panic!("cursor {id}"));
         assert_eq!((c.width, c.height), (32, 32));

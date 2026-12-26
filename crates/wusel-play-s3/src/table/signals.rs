@@ -5,11 +5,11 @@
 
 use super::Table;
 use crate::seat::Around;
-use wusel_players::fingers::Button;
+use wusel_players::fingers::{Area, Button};
 use wusel_players::marks::Mark;
 use wusel_s3::geo::Pos;
 use wusel_s3::state::State;
-use wusel_ui_s3::fingers;
+use wusel_ui_s3::{fingers, geom::rect};
 use wusel_ui_s3::game::Words;
 
 impl Table {
@@ -73,6 +73,13 @@ impl Table {
         let Some(place) = self.places.get_mut(seat) else { return };
         let (at, k) = ([place.area.x, place.area.y], place.ui.scale());
         place.ui.fingers = all.into_iter().map(|b| b.within(at, k)).collect();
+    }
+
+    /// The same for the "?", which is a button of the interface.
+    pub fn set_question(&mut self, seat: usize, at: Option<Area>) {
+        let Some(place) = self.places.get_mut(seat) else { return };
+        let (left, top, k) = (place.area.x as i32, place.area.y as i32, place.ui.scale().max(1) as i32);
+        place.ui.question = at.map(|[x, y, w, h]| rect((x - left) / k, (y - top) / k, w / k, h / k));
     }
 
     /// Something of the interface is at a point of a seat's view, in pixels of the window.

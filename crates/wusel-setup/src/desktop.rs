@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 /// Also what the window says it is, so that both have the same picture.
 pub const NAME: &str = "io.github.wusel_engine";
-const ICON: &[u8] = include_bytes!("../../../packaging/icon.png");
+const ICON: &[u8] = include_bytes!("../../../packaging/icon-256.png");
 
 fn home() -> PathBuf {
     std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default()
@@ -37,7 +37,7 @@ pub(crate) fn entries(of: &Installed) -> Vec<PathBuf> {
     if !of.in_menu {
         return Vec::new();
     }
-    let icon = data().join("icons/hicolor/192x192/apps").join(format!("{NAME}.png"));
+    let icon = data().join("icons/hicolor/256x256/apps").join(format!("{NAME}.png"));
     let all = [(icon, ICON.to_vec()), (entry(), text(&of.program()).into_bytes())];
     all.into_iter().filter(|(to, what)| wusel_files::replace(to, what).inspect_err(|e| log::warn!("{}: {e}", to.display())).is_ok()).map(|e| e.0).collect()
 }

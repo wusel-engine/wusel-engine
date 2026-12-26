@@ -29,6 +29,7 @@ Every crate describes itself at the top of its `src/lib.rs`: read that before yo
 | `wusel-players` | Any number of players: a set of them, a colour and a number for each |
 | `wusel-haul` | The balanced order of transports in Settlers III and IV: which waiting goods the carriers take first, and who takes them |
 | `wusel-stats` | The numbers of buildings and units that people can change |
+| `kit-cup` | Tournaments for any game: who plays whom in every format, picks and bans, tables, places, and where everything is in the picture of a bracket. No engine, no clock, no network; under MIT or Apache-2.0, so nothing ported goes in |
 | `wusel-chains` | What a tribe makes of what, computed from the rules in force |
 | `wusel-rules` | The number of each game's rules ("Who can play with whom") |
 | **Computer players** | |
@@ -45,7 +46,7 @@ Every crate describes itself at the top of its `src/lib.rs`: read that before yo
 | `wusel-ui-s2`, `wusel-ui-s3` | The original interfaces of Settlers II and III |
 | `wusel-play-s2`, `-s3`, `-wl` | Rules, view, interface and input of one game put together, for one to twelve people at one screen |
 | `wusel-looks` | The graphics of one game for the rules of another |
-| `wusel-drawings` | Our own pictures of what a game does not have, made by the programs in `art/` |
+| `wusel-drawings` | Our own pictures of what a game does not have, and the mouse pointers of all games (`pointers`), made by the programs in `art/` |
 | `wusel-sound` | Sound and music of all games |
 | **Menus and settings** | |
 | `wusel-menu` | All pages outside a match, without a window, a file or a network: the client puts what there is into a `World` and carries out the `Out`s it gets back |
@@ -177,6 +178,15 @@ button for all of them. `crates/wusel-input/src/alike.rs` has the table; the opt
   (`home/controls.rs`, `labels`).
 - What somebody has set themselves always wins, and a key for a single game wins
   over the one for all games.
+
+### Help in a match
+
+The "?" of each game's panel and F1 ask for one page (`help` in `wusel-menu`,
+`pages/help.rs`). What is on the screen is told by each interface itself: a new
+button needs a name (its tip) and is on the page then (`told.rs` of
+`wusel-ui-s2`, `-s3`, `wusel-play-wl` and of the client's `ui`, which fill in
+`wusel_input::lookup::Asked`). Goal, rules, numbers and tables of the match come
+from `home/lookup.rs`: computed from the rules in force, never typed in.
 
 The tests of these crates find two things on one key and actions that lost theirs.
 
@@ -540,7 +550,15 @@ distribution:
   nothing. Whatever is kept about somebody goes by `Transport::peer_identity` (the
   number of the account), never by the name: people can change that;
 - crash reports go to the address in `WUSEL_CRASH_URL` at build time
-  (empty: none).
+  (empty: none);
+- what people write themselves on the page "Report a problem or an idea" (`report/`: the words,
+  a picture, the match, the log, details of the device, each only if they want it) goes to
+  `Platform::send_report`, or to the feedback API of a Warpzone server at `WUSEL_REPORT_URL`
+  (`https://…/api/v1`, at build time). A build with neither writes a file and says where it is.
+  `sends_reports` tells the page which of the two it is. Reports wait in `reports/` beside the
+  savegames while there is no connection. Nothing in them may name anybody or say where they
+  live: a new part goes through `report::private` and into the test `what_is_left_out_is_nowhere`.
+  `wusel-engine --replay <folder with the files of a report>` shows its match as it was then.
 
 `warpzone/` is the one such platform in this repository (crate `wusel-warpzone`, program
 `wusel-engine-wz`, `warpzone/android/` its APK). It fills `Platform` with the rooms of

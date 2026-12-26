@@ -5,8 +5,10 @@
 
 use super::Now;
 
-/// The speeds there are to choose from.
-pub const SPEEDS: [f32; 7] = [0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0];
+/// The speeds there are to choose from. The last one is as fast as the machine can.
+pub const SPEEDS: [f32; 10] = [0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 50.0, 100.0, 1000.0];
+/// So many of them are for everybody; the others for somebody who watches alone and looks for a fault.
+pub const USUAL: usize = 7;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Clock {

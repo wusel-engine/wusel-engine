@@ -40,15 +40,20 @@ pub struct Picture {
 impl Picture {
     /// The same in another size, in percent. Whole times are exact.
     pub fn sized(&self, percent: u32) -> Self {
-        let percent = percent.max(1);
-        if percent == 100 {
+        self.of_size(percent, 100)
+    }
+
+    /// The same, `to` pixels for every `from`.
+    pub fn of_size(&self, to: u32, from: u32) -> Self {
+        let (whole, percent) = (from.max(1), to.max(1));
+        if percent == whole {
             return self.clone();
         }
-        let of = |v: u32| (v * percent / 100).max(1);
+        let of = |v: u32| (v * percent / whole).max(1);
         let size = (of(self.size.0), of(self.size.1));
         // which pixels one lies on, and how much of each it covers
         let below = |v: u32, end: u32| {
-            let (from, to) = (v * 100, (v + 1) * 100);
+            let (from, to) = (v * whole, (v + 1) * whole);
             (from / percent..to.div_ceil(percent).min(end)).map(move |p| (p, to.min((p + 1) * percent) - from.max(p * percent)))
         };
         let mut rgba = Vec::with_capacity((size.0 * size.1 * 4) as usize);
@@ -70,7 +75,7 @@ impl Picture {
                 rgba.push(seen.checked_div(all).unwrap_or(0) as u8);
             }
         }
-        Self { size, hot: (self.hot.0 * percent / 100, self.hot.1 * percent / 100), rgba }
+        Self { size, hot: (self.hot.0 * percent / whole, self.hot.1 * percent / whole), rgba }
     }
 
     /// An arrow, for those who have none.

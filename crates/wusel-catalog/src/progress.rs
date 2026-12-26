@@ -11,6 +11,7 @@
 //!       "last": "2",
 //!       "difficulty": "normal",
 //!       "played": 1766400000,
+//!       "opened": ["5"],
 //!       "won": { "1": { "difficulty": "normal", "at": 1766400000, "seconds": 2710 } }
 //!     }
 //!   }
@@ -24,7 +25,7 @@ use crate::campaigns::{Campaign, Difficulty, s4};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 pub const FILE: &str = "campaigns.json";
@@ -83,6 +84,8 @@ pub struct CampaignProgress {
     pub difficulty: Option<Difficulty>,
     /// When it was played last, in seconds since 1970.
     pub played: Option<u64>,
+    /// Missions the player wanted open before those that lead to them were won, by id.
+    pub opened: BTreeSet<String>,
     /// Entries of `won` nobody could read.
     unread: Map<String, Value>,
     other: Map<String, Value>,
@@ -135,6 +138,7 @@ impl CampaignProgress {
             last: take(&mut o, "last"),
             difficulty: take(&mut o, "difficulty"),
             played: take(&mut o, "played"),
+            opened: take(&mut o, "opened").unwrap_or_default(),
             ..Self::default()
         };
         for (id, v) in take::<Map<String, Value>>(&mut o, "won").unwrap_or_default() {
@@ -156,6 +160,7 @@ impl CampaignProgress {
         put(&mut o, "last", &self.last);
         put(&mut o, "difficulty", &self.difficulty);
         put(&mut o, "played", &self.played);
+        put(&mut o, "opened", &(!self.opened.is_empty()).then_some(&self.opened));
         put(&mut o, "won", &(!won.is_empty()).then_some(won));
         Value::Object(o)
     }
@@ -269,6 +274,7 @@ impl Progress {
                 mine.difficulty = c.difficulty.or(mine.difficulty);
                 mine.played = c.played.max(mine.played);
             }
+            mine.opened.extend(c.opened);
             for (mission, win) in c.won {
                 match mine.won.get_mut(&mission) {
                     Some(w) => w.join(win),
@@ -307,13 +313,18 @@ impl Progress {
         }
     }
 
+    /// The player wants to play these although they are not open yet. That wins nothing.
+    pub fn open_anyway(&mut self, campaign: &str, missions: impl IntoIterator<Item = String>) {
+        self.campaigns.entry(campaign.into()).or_default().opened.extend(missions);
+    }
+
     pub fn win(&self, campaign: &str, mission: &str) -> Option<&Win> {
         self.campaigns.get(campaign)?.won.get(mission)
     }
 
     /// Which missions can be played, in the order of the campaign: those open
     /// from the start, the won ones, the next after them, and everything that
-    /// must have been open before.
+    /// must have been open before, and those the player opened.
     pub fn open_missions(&self, campaign: &Campaign) -> Vec<bool> {
         let missions = &campaign.missions;
         let won: Vec<bool> = missions.iter().map(|m| self.win(&campaign.id, &m.id).is_some()).collect();
@@ -331,6 +342,9 @@ impl Progress {
                     ways.push(before);
                 }
             }
+        }
+        if let Some(p) = self.campaigns.get(&campaign.id) {
+            open.iter_mut().zip(missions).for_each(|(o, m)| *o |= p.opened.contains(&m.id));
         }
         open
     }

@@ -88,6 +88,8 @@ pub enum Use {
 pub enum Action {
     Fullscreen,
     Screenshot,
+    /// Write to the makers of the program.
+    Report,
     // walking through screens, lists and round menus
     Up,
     Down,
@@ -150,6 +152,10 @@ pub enum Action {
     LastMessage,
     GoHome,
     MinimapView,
+    /// The small map larger, step by step, and closed again.
+    LargeMap,
+    /// The time, the frame rate and so on at the small map, or not.
+    Numbers,
     NextOfKind,
     PreviousOfKind,
     StopWork,
@@ -247,8 +253,11 @@ impl ActionInfo {
 
 type Row = (Action, &'static str, &'static str, Use);
 
-const GLOBAL: &[Row] =
-    &[(Action::Fullscreen, "fullscreen", "Fullscreen", Use::Press), (Action::Screenshot, "screenshot", "Screenshot", Use::Press)];
+const GLOBAL: &[Row] = &[
+    (Action::Fullscreen, "fullscreen", "Fullscreen", Use::Press),
+    (Action::Screenshot, "screenshot", "Screenshot", Use::Press),
+    (Action::Report, "report", "Report a problem or an idea", Use::Press),
+];
 
 const MENU: &[Row] = &[
     (Action::Up, "up", "Up", Use::Repeat),
@@ -333,6 +342,8 @@ const PANELS: &[Row] = &[
     (Action::LastMessage, "last_message", "Go to the last message", Use::Press),
     (Action::GoHome, "go_home", "Go to the first building", Use::Press),
     (Action::MinimapView, "minimap_view", "Change the small map", Use::Press),
+    (Action::LargeMap, "large_map", "Enlarge the small map", Use::Press),
+    (Action::Numbers, "numbers", "Time and frame rate", Use::Press),
 ];
 
 const BUILDINGS: &[Row] = &[

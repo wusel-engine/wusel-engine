@@ -10,7 +10,7 @@ use crate::{
     scroll::Scroll,
     text::{Fonts, Laid, Style},
     theme::{Look, Plate, Role, Theme, Tint, Token, contrast, ink_on},
-    tree::{Lay, NONE, Tree},
+    tree::{Lay, NONE, STEP, Tree},
 };
 use std::{collections::HashMap, rc::Rc};
 use wusel_input::action::Action;
@@ -867,16 +867,21 @@ impl<'a> Painter<'a> {
                 let at = inner.anchor(inner.w, h, 0.5, 0.5).snapped();
                 self.groove(at, at.x + at.w * p);
             }
+            Kind::Steps { done, of } => {
+                let (done, of) = (*done, *of);
+                self.steps(inner, done, of, ink);
+            }
             Kind::Switch(on) => {
                 let on = *on;
                 let at = parts::switch(it, self.th, m).shift(dx, dy);
                 self.switch(at, on, it.node.id);
             }
             Kind::Slider { v, from, to, step, unit } => {
-                let part = if to > from { ((v - from) / (to - from)).clamp(0.0, 1.0) } else { 0.0 };
+                let part = parts::share_of(*v, *from, *to);
                 let track = parts::track(it, m).shift(dx, dy);
                 let digits = if step.fract() == 0.0 { 0 } else { 1 };
-                let text: Rc<str> = format!("{v:.digits$}{unit}").into();
+                let text = format!("{v:.digits$}{unit}");
+                let text: Rc<str> = if self.fonts.comma { text.replace('.', ",") } else { text }.into();
                 let numbered = !unit.is_empty();
                 let x = track.x + track.w * part;
                 let (w, h) = (m.px(self.th.knob_w), m.px(self.th.knob_h));
@@ -993,7 +998,12 @@ impl<'a> Painter<'a> {
             }
             Kind::Rows(_) => self.rows(t, i, dx, dy, ink, offset.1),
             Kind::Carousel { .. } => self.carousel(t, i, inner, ink),
-            Kind::Row { .. } | Kind::Column | Kind::Stack | Kind::Grid { .. } | Kind::Scene(_) => self.kids(t, i, dx, dy, ink),
+            Kind::Row { .. } | Kind::Column | Kind::Stack | Kind::Grid { .. } | Kind::Flow { .. } | Kind::Scene(_) => {
+                if it.node.trail {
+                    self.trail(t, i, dx, dy, ink);
+                }
+                self.kids(t, i, dx, dy, ink);
+            }
             Kind::Space => {}
         }
     }
@@ -1189,6 +1199,61 @@ impl<'a> Painter<'a> {
         }
     }
 
+    /// Marks beside each other, filled as far as it is done.
+    fn steps(&mut self, at: Rect, done: u16, of: u16, ink: Ink) {
+        let d = at.h.min(self.m.px(14.0)).round();
+        let step = self.m.px(STEP).min(at.w / f32::from(of.max(1)));
+        if step < d + 2.0 {
+            let at = at.anchor(at.w, d, 0.5, 0.5).snapped();
+            return self.groove(at, at.x + at.w * f32::from(done) / f32::from(of.max(1)));
+        }
+        let full = self.th.look(Plate::Level).fill;
+        let y = (at.y + (at.h - d) / 2.0).round();
+        for n in 0..of {
+            let one = Rect::new((at.x + step * f32::from(n)).round(), y, d, d);
+            if n < done {
+                // (a dark rim, so that it can be told from any ground)
+                self.out.fill(one.grow(1.0), d, faded([0, 0, 0, 255], 0.6));
+                self.out.fill(one, d, full);
+            } else {
+                self.out.ring(one, d, self.m.px(2.0).max(1.0), faded(ink.note, 0.75));
+            }
+        }
+    }
+
+    /// Dots from the disc in one child to that in the next one, if that is beside it.
+    fn trail(&mut self, t: &Tree, i: usize, dx: f32, dy: f32, ink: Ink) {
+        fn disc(t: &Tree, i: usize) -> Option<Rect> {
+            let it = &t.items[i];
+            if matches!(it.node.kind, Kind::Disc { .. }) { Some(it.rect) } else { it.kids.iter().find_map(|k| disc(t, *k)) }
+        }
+        let all: Vec<Rect> = t.items[i].kids.iter().filter_map(|k| disc(t, *k)).map(|r| r.shift(dx, dy)).collect();
+        let (dot, step) = (self.m.px(7.0).round().max(2.0), self.m.px(17.0));
+        for pair in all.windows(2) {
+            let middle = |r: &Rect| (r.x + r.w / 2.0, r.y + r.h / 2.0);
+            let ((ax, ay), (bx, by)) = (middle(&pair[0]), middle(&pair[1]));
+            let long = (bx - ax).hypot(by - ay);
+            // (the first of the next line is no neighbour)
+            if bx <= ax || long <= 1.0 {
+                continue;
+            }
+            // none of them under a disc or what is around it
+            let (from, to) = (pair[0].w * 0.62, long - pair[1].w * 0.62);
+            let count = ((to - from) / step).floor();
+            if count < 1.0 {
+                continue;
+            }
+            let first = (from + to - (count - 1.0) * step) / 2.0;
+            for n in 0..count as usize {
+                let part = (first + n as f32 * step) / long;
+                let (x, y) = (ax + (bx - ax) * part, ay + (by - ay) * part);
+                let at = Rect::new(x - dot / 2.0, y - dot / 2.0, dot, dot).snapped();
+                self.out.fill(at.grow(1.0), dot, faded([0, 0, 0, 255], 0.45));
+                self.out.fill(at, dot, faded(ink.note, 0.9));
+            }
+        }
+    }
+
     fn switch(&mut self, at: Rect, on: bool, id: Id) {
         let own = &self.th.switch;
         if !own.picture.is_empty()
@@ -1298,6 +1363,25 @@ impl<'a> Painter<'a> {
             at = at.inset(Sides { left: d + m.px(10.0), ..Sides::default() });
         }
         let shown = |s: &str| if *secret { "•".repeat(s.chars().count()) } else { s.to_string() };
+        if it.node.least_h >= crate::node::MANY_LINES && !*secret {
+            at = at.inset(Sides::of(0.0, m.px(10.0)));
+            let style = m.styles[Role::Body as usize];
+            let most = ((at.h / (style.size * style.line).max(1.0)) as usize).max(1);
+            if typed.is_none() && text.is_empty() {
+                let laid = self.fonts.lay(hint, false, &style, at.w, most.min(20) as u16);
+                // (where the first letter will be)
+                at.h = laid.h.min(at.h);
+                return self.show(hint, &laid, at, 0.0, l.note, Role::Body, None);
+            }
+            if typed.as_ref().is_some_and(|x| !x.board) {
+                let r = parts::board(it, m).shift(inner.x - it.inner().x, inner.y - it.inner().y);
+                let d = m.px(36.0);
+                self.sign(Sign::Keyboard, r.anchor(d, d, 0.5, 0.5), l.note);
+                at.w = (r.x - at.x).max(0.0);
+            }
+            let (text, caret) = typed.map_or((text.clone(), None), |x| (Rc::from(&*x.text), Some(x.caret)));
+            return self.many_lines(&text, caret, at, most, l.ink);
+        }
         let Some(x) = typed else {
             let empty = text.is_empty();
             let (s, c): (Rc<str>, Color) = if empty { (hint.clone(), l.note) } else { (shown(text).into(), l.ink) };
@@ -1334,6 +1418,35 @@ impl<'a> Painter<'a> {
             }
             n -= 1;
         }
+    }
+
+    /// Text in as many lines as it needs, of which `most` are seen: with a caret those around it,
+    /// else the first ones.
+    fn many_lines(&mut self, text: &str, caret: Option<usize>, at: Rect, most: usize, ink: Color) {
+        let m = self.m;
+        let s = m.styles[Role::Body as usize];
+        let s = crate::text::Style { min: s.size, ..s };
+        let lines = self.fonts.wrap(text, &s, at.w - m.px(6.0));
+        let step = s.size * s.line;
+        let here = caret.map(|c| lines.iter().rposition(|l| l.0 <= c).unwrap_or(0));
+        let from = here.map_or(0, |h| (h + 1).saturating_sub(most));
+        self.out.clip(at);
+        for (n, (first, line)) in lines.iter().enumerate().skip(from).take(most) {
+            let row = Rect { y: at.y + (n - from) as f32 * step, h: step, ..at };
+            // (the rest is there as soon as somebody writes on)
+            let cut = caret.is_none() && n + 1 == from + most && lines.len() > n + 1;
+            let line: Rc<str> = if cut { format!("{}…", line.trim_end()).into() } else { line.as_str().into() };
+            let laid = self.fonts.lay(&line, false, &s, f32::INFINITY, 1);
+            self.lay_down(&laid, Rect { w: laid.w, ..row }, 0.0, 0.5, ink, Role::Body);
+            if let Some(c) = caret.filter(|_| here == Some(n) && (self.calm || self.now.rem_euclid(1.0) < 0.6)) {
+                let head: String = line.chars().take(c - first).collect();
+                let x = self.fonts.width(&head, false, &s);
+                let h = (s.size * 1.15).round();
+                self.out.fill(Rect::new(at.x + x, row.y + (step - h) / 2.0, m.px(3.0).max(2.0), h).snapped(), 0.0, ink);
+            }
+        }
+        self.out.pop();
+        self.again |= caret.is_some() && !self.calm;
     }
 
     /// Text with a caret, moved so that the caret is seen.

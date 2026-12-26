@@ -177,14 +177,9 @@ pub fn pointer(folder: &Path) -> Result<(Image, (i32, i32)), String> {
     Ok((png(&folder.join("images/ui_basic/cursor.png"))?, (3, 3)))
 }
 
-/// A shore with its name above it.
-pub fn poster(folder: &Path) -> Result<Image, String> {
-    let shore = land(&lands(folder), 0)?;
-    // (its left part: water, a beach, houses)
-    let part = art::crop(&shore, Cut(shore.w as i32 / 20, 0, shore.h * 3 / 4, shore.h));
-    let mut out = art::shaded(art::sized(&part, 540, 720), 260, 0.6);
-    art::title(&mut out, &name(folder)?, 100, 0.92);
-    Ok(out)
+/// Its name.
+pub fn logo(folder: &Path) -> Result<Image, String> {
+    name(folder).map(|i| art::trimmed(&i))
 }
 
 /// What is behind a page.
@@ -213,7 +208,7 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Option<Node> {
         let out = THICK - 8.0;
         (s.x - out, s.y - 2.0, s.w + 2.0 * out, s.h + out + 2.0)
     } else {
-        let w = (s.w * 0.94).min(theme.page_width);
+        let w = (s.w * 0.94).min(theme.page_width * room.fine);
         // (all of its frame stands above the help)
         let high = board::above_the_help(page, room).screen.h;
         (s.x + (s.w - w) / 2.0, s.y + high * 0.03, w, high * 0.94)
@@ -250,20 +245,31 @@ fn start(mut b: Stage, page: &Page, room: &Room, theme: &Theme) -> Node {
     let after = news.map_or(0.0, |n| n.1 + 2.0 * gap);
     // as many below each other as make two columns, or more if that is too much for the screen
     // (a few stand in one)
-    let rows = if s.all.len() <= 4 { s.all.len() } else { s.all.len().div_ceil(2) } as f32;
     let most = room.h - after - if low { 2.0 * gap } else { 0.36 * room.h };
-    let small = if s.small.is_empty() { 0.0 } else { high.ceil() + 2.0 * gap.ceil() };
-    let tall = (rows * (high.ceil() + gap.ceil() + 1.0) + small).min(most);
+    let small = if s.small.is_empty() { 0.0 } else { s.small_high(high, theme) + 2.0 * gap.ceil() };
+    let all = s.all.len();
+    let tall = |rows: usize| rows as f32 * (high.ceil() + gap.ceil() + 1.0) + small;
+    let one = all <= 4 || s.is_tidy() && tall(all) <= most;
+    let tall = tall(if one { all } else { all.div_ceil(2) }).min(most);
     let dress = |i: &Item, n: Node| n.plate(if i.rank == Rank::Main { Plate::Main } else { Plate::Button });
-    let (list, wide, needed) = s.entries(page.id.at(1), (broad, high), (gap, 0.0), (room.w - 4.0 * gap, tall), dress);
+    let (list, wide, needed) = s.entries(page.id.at(1), (broad, high), (gap, 0.0), (room.w - 4.0 * gap, tall), theme, dress);
     let (x, y) = ((room.w - wide) / 2.0, room.h - after - needed - if low { gap } else { 4.0 * gap });
     b.ornament(space().look("shade"), x - gap, y - gap, wide + 2.0 * gap, needed + 2.0 * gap);
     b.put(list, x, y, wide, needed);
     // (3349 by 708 pixels)
     let free = y - gap;
+    let mut name = None;
     if free > 90.0 {
-        let k = (free * 0.62).min(room.w * 0.5 * 708.0 / 3349.0);
-        b.piece("wl.name", (room.w - k * 3349.0 / 708.0) / 2.0, (free - k) * 0.45, k * 3349.0 / 708.0, k);
+        // (below it stands the plate that leads to another game)
+        let less = s.switch.map_or(0.0, |_| board::SWITCH_BELOW);
+        let k = ((free - less) * 0.62).min(room.w * 0.5 * 708.0 / 3349.0);
+        let all = ((room.w - k * 3349.0 / 708.0) / 2.0, (free - less - k) * 0.45, k * 3349.0 / 708.0, k);
+        b.piece("wl.name", all.0, all.1, all.2, all.3);
+        name = Some(all);
+    }
+    let cornered = s.switch.is_some() && name.is_none();
+    if let Some(i) = s.switch {
+        b.switch(i, name, room, theme);
     }
     if let Some((i, h)) = news {
         let n = board::acts(i, press(i.id, label(&i.name).lines(1).centered().wide()).look("version"));
@@ -273,7 +279,8 @@ fn start(mut b: Stage, page: &Page, room: &Room, theme: &Theme) -> Node {
     if let Some(p) = s.party {
         let w = (room.w * 0.36).clamp(280.0, 560.0);
         let n = party::arrange(p, w, 84.0, &Default::default());
-        b.put(column(vec![n]).plate(Plate::Bar), room.w - w - 24.0, 20.0, w, 190.0);
+        let top = if cornered { 28.0 + room.finger.max(50.0) } else { 20.0 };
+        b.put(column(vec![n]).plate(Plate::Bar), room.w - w - 24.0, top, w, 190.0);
     }
     b.done()
 }

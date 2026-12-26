@@ -176,6 +176,14 @@ impl Session {
         }
     }
 
+    /// What the savegame had for the curves of the statistics, once.
+    pub fn take_curves(&mut self) -> Vec<u8> {
+        match self {
+            Session::Local { desk, .. } => std::mem::take(&mut desk.curves),
+            _ => Vec::new(),
+        }
+    }
+
     /// What the computer players running here remember, for a savegame.
     pub fn crew_memory(&self) -> Vec<u8> {
         match self {
@@ -184,6 +192,16 @@ impl Session {
             }
             Session::Host(h) => h.game.crew_memory(),
             Session::Guest(_) | Session::Replay(_) => Crew::default().to_bytes(),
+        }
+    }
+
+    /// The match as it is now, for another thread.
+    pub fn shared(&self) -> Arc<Match> {
+        match self {
+            Session::Local { game, .. } => game.shared(),
+            Session::Replay(v) => v.game().shared(),
+            Session::Host(h) => h.game.shared(),
+            Session::Guest(g) => g.game.as_ref().expect("guest has a game").shared(),
         }
     }
 
@@ -563,6 +581,15 @@ impl Session {
         match Host::from_guest(*g) {
             Some(h) => *self = Session::Host(Box::new(h)),
             None => log::warn!("no roster: continuing alone"),
+        }
+    }
+
+    /// In a network match how long the way to the others and back takes, in milliseconds.
+    pub fn delay(&self) -> Option<u32> {
+        match self {
+            Session::Host(h) => h.round_trip(),
+            Session::Guest(g) => g.round_trip(),
+            Session::Local { .. } | Session::Replay(_) => None,
         }
     }
 

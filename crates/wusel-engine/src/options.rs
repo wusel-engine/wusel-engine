@@ -52,6 +52,10 @@ pub fn description(p: &Preset) -> String {
 
 /// The option is shown on this machine.
 pub fn offered(o: &Opt) -> bool {
+    #[cfg(test)]
+    if EVERY.get().is_some() {
+        return true;
+    }
     match o.key {
         // a platform that installs updates itself has no use for it
         "auto_updates" => !crate::platform::get().manages_updates(),
@@ -59,8 +63,8 @@ pub fn offered(o: &Opt) -> bool {
         "graphics_packs" => crate::home::sources::has_packs(),
         "ground_set" => crate::landscape::sets_to_choose(),
         "look_tribes" => wusel_match::files::folder(GameId::S3).is_some(),
-        // only the menu of one game leaves the others out
-        "guests" | "menus_tidy" => value("menu") == 0,
+        // what the own menu of a game is like
+        "menus_tidy" | "menus_drawn" => value("menu") == 0,
         // these looks have no evening
         "menu_hour" => !(0..=3).contains(&value("menu")),
         "fullscreen" | "resizable_window" | "fullscreen_key" | "controller" | "split_screen" => !cfg!(target_os = "android"),
@@ -68,9 +72,27 @@ pub fn offered(o: &Opt) -> bool {
     }
 }
 
+/// So many of its choices there are on this machine.
+pub fn choices(o: &Opt) -> usize {
+    match (o.kind, o.key) {
+        (Kind::Choice(_), "pointer") if crate::hd::folder().is_none() => 3,
+        (Kind::Choice(words), _) => words.len(),
+        _ => 0,
+    }
+}
+
+/// What a choice comes to on this machine: a preset may want one that is not here, which is as the
+/// first then, the original's.
+pub fn there(o: &Opt, v: i32) -> i32 {
+    match o.kind {
+        Kind::Choice(_) if v as usize >= choices(o) => 0,
+        _ => v,
+    }
+}
+
 /// The value as shown.
 pub fn label(o: &Opt, v: i32) -> String {
-    let v = o.clean(v);
+    let v = there(o, o.clean(v));
     match o.kind {
         Kind::Switch => tr!(if v != 0 { "sp-on" } else { "sp-off" }),
         Kind::Choice(words) => tr!(words[v as usize].1),
@@ -110,6 +132,13 @@ struct Active {
     shown: [Option<Shown>; 3],
     /// What it said before a match began with other pictures, see [`lend`].
     before: Option<[Option<Shown>; 3]>,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// (tests of whole pages) In this thread every option is there and has this value, or the
+    /// nearest it can have.
+    pub static EVERY: std::cell::Cell<Option<i32>> = const { std::cell::Cell::new(None) };
 }
 
 /// Raised when values may have changed, see [`version`].
@@ -220,6 +249,10 @@ pub fn value(key: &str) -> i32 {
         debug_assert!(false, "unknown option {key}");
         return 0;
     };
+    #[cfg(test)]
+    if let Some(v) = EVERY.get() {
+        return o.clean(v);
+    }
     if o.scope == Scope::Global {
         return global_value(o, &crate::settings::get());
     }
@@ -243,6 +276,24 @@ pub fn on(key: &str) -> bool {
     value(key) != 0
 }
 
+/// The mouse pointer while the map is dragged (option `drag_hides_pointer`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dragging {
+    /// The pointer or the sign of the original stands where the hand began.
+    Original,
+    Hidden,
+    /// It stands there as it was.
+    Stays,
+}
+
+pub fn dragging() -> Dragging {
+    match value("drag_hides_pointer") {
+        0 => Dragging::Original,
+        1 => Dragging::Hidden,
+        _ => Dragging::Stays,
+    }
+}
+
 /// How much sharper the land is drawn, in percent. `hd`: it is drawn with the HD graphics, which
 /// the original with them sharpens as much as this. The steps are far enough apart to be seen.
 pub fn sharpen(hd: bool) -> i32 {
@@ -250,6 +301,7 @@ pub fn sharpen(hd: bool) -> i32 {
         1 => 40,
         2 => 150,
         3 if hd => 80,
+        4 if hd => 150,
         _ => 0,
     }
 }
@@ -261,7 +313,7 @@ pub fn sharper(now: i32, hd: bool) -> i32 {
         (0, _) => 1,
         (1, true) => 3,
         (1, false) | (3, true) => 2,
-        (3, false) => 1,
+        (3 | 4, false) => 1,
         _ => 0,
     }
 }
@@ -297,7 +349,8 @@ pub fn set_active(p: Preset) {
     if p.id != active().id {
         for game in PINNED {
             if let Some(all) = p.pinned(game) {
-                crate::settings::update(|s| _ = s.counters.insert(game.into(), all.into()));
+                let block = (game == "s4").then_some(crate::glance::BLOCK);
+                crate::settings::update(|s| s.counters.extend([game].into_iter().chain(block).map(|kept| (kept.into(), all.into()))));
             }
         }
     }
@@ -518,6 +571,16 @@ pub fn may_open_chains() -> bool {
     players_own("chains_button")
 }
 
+/// The "?" at the panel leads to everything one can look up.
+pub fn may_ask_for_help() -> bool {
+    players_own("help_button")
+}
+
+/// The games' own menus have a button to write to the makers of the program.
+pub fn may_report() -> bool {
+    players_own("report_button")
+}
+
 /// Which keys a match begins with: those of each original, or the same in every game.
 /// (They stay in a campaign, whose missions may have a preset of their own.)
 pub fn keys() -> wusel_input::alike::Layout {
@@ -530,6 +593,10 @@ pub fn has_touch_buttons() -> bool {
 }
 
 fn players_own(key: &str) -> bool {
+    #[cfg(test)]
+    if let Some(v) = EVERY.get() {
+        return v != 0;
+    }
     !forced_vanilla() && find(key).is_some_and(|o| with_active(|a| a.preset.value(o) != 0))
 }
 
@@ -597,6 +664,7 @@ pub fn global_value(o: &Opt, s: &crate::settings::Settings) -> i32 {
         "menu_size" => s.menu_size.into(),
         "fx_volume" => (a.fx as i32 + 5) / 10,
         "music_volume" => (a.music as i32 + 5) / 10,
+        "own_music" => a.user_mp3 as i32,
         "controller" => s.controller as i32,
         "auto_updates" => s.auto_updates as i32,
         "show_changelog" => s.show_changelog as i32,
@@ -614,6 +682,7 @@ fn set_global(o: &Opt, v: i32, s: &mut crate::settings::Settings) {
         "menu_size" => s.menu_size = o.clean(v) as u8,
         "fx_volume" => s.fx = Some((v * 10) as u8),
         "music_volume" => s.music = Some((v * 10) as u8),
+        "own_music" => s.user_mp3 = Some(on),
         "controller" => s.controller = on,
         "auto_updates" => s.auto_updates = on,
         "show_changelog" => s.show_changelog = on,
@@ -751,7 +820,7 @@ mod tests {
         let from = |start: i32, hd| std::iter::successors(Some(start), move |&v| Some(sharper(v, hd)));
         assert_eq!(from(0, true).take(5).collect::<Vec<_>>(), [0, 1, 3, 2, 0]);
         assert_eq!(from(0, false).take(4).collect::<Vec<_>>(), [0, 1, 2, 0]);
-        assert_eq!(sharper(3, false), 1);
+        assert_eq!([sharper(3, false), sharper(4, false), sharper(4, true)], [1, 1, 0]);
     }
 
     #[test]
@@ -842,7 +911,7 @@ mod tests {
         let mut a = new(Preset::builtin(1));
         press(&mut a, Pictures::Lands);
         assert!(LANDS.iter().all(|key| ask(&a, key) == 1) && PEOPLES.iter().all(|key| ask(&a, key) == 0));
-        assert_eq!([ask(&a, "hd_graphics"), ask(&a, "look_tribes")], [0, 0], "only what was asked for");
+        assert_eq!([ask(&a, "hd_graphics"), ask(&a, "look_tribes")], [2, 0], "only what was asked for");
         press(&mut a, Pictures::Lands);
         assert!(Pictures::Lands.keys().all(|key| ask(&a, key) == 0));
         // the player's own mixture comes back

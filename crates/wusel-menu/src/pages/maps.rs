@@ -196,7 +196,7 @@ impl Menu {
         let players = self.tw("map-players", &[("n", &m.players.to_string())]);
         let size = if m.width > 0 { self.size(m.width, m.height) } else { String::new() };
         let item = Item {
-            badge: badge(&m.source).into(),
+            badge: self.badge_of(&m.source).into(),
             note: Menu::line(&[&players, &size]).into(),
             pic: m.path().and_then(|p| self.pic(Picture::Map(p.into()))),
             sign: matches!(m.what, Map::Random(_)).then_some(Sign::Dice),
