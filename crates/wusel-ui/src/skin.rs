@@ -746,7 +746,7 @@ pub fn people_with(p: &People, first: &dyn Fn(&Person) -> Option<Node>) -> Node 
     let rows = p.rows.iter().map(|r| {
         let mut mine = r.seat;
         let mut own = first(r);
-        let cells = r.cells.iter().zip(&p.columns).map(|(c, column)| {
+        let cells = r.cells.iter().zip(&p.columns).enumerate().map(|(at, (c, column))| {
             if let Some(n) = own.take() {
                 return n;
             }
@@ -760,7 +760,7 @@ pub fn people_with(p: &People, first: &dyn Fn(&Person) -> Option<Node>) -> Node 
                 _ if long => 2,
                 _ => 1,
             };
-            let mut n = cell(c, lines);
+            let mut n = cell(c, lines, r.under(at));
             if let Kind::Text(t) = &mut n.kind {
                 t.align = column.align;
             }
@@ -776,16 +776,24 @@ pub fn people_with(p: &People, first: &dyn Fn(&Person) -> Option<Node>) -> Node 
 }
 
 /// `lines`: so many a name that can be pressed may take where there is little room.
-fn cell(c: &Cell, lines: u16) -> Node {
+fn cell(c: &Cell, lines: u16, under: Option<&Under>) -> Node {
     match c {
         Cell::Empty => space().height(Len::Fit),
-        Cell::Name(s) => label(s),
-        Cell::Note(s) => note(s).lines(2).roomy(),
+        Cell::Name(s) => with_under(label(s), under),
+        Cell::Note(s) => with_under(note(s).lines(2).roomy(), under),
         Cell::Number(s) => number(s),
         Cell::Sign(s) => sign(*s, 34.0),
         Cell::Place { number, color } => disc(*color, *number),
-        Cell::Press { id, name, help } => press(*id, row(vec![label(name).lines(lines).roomy().wide()])).plate(Plate::Quiet).help(help),
+        Cell::Press { id, name, help } => press(*id, row(vec![with_under(label(name).lines(lines).roomy(), under).wide()])).plate(Plate::Quiet).help(help),
     }
+}
+
+/// A name with the small words that belong below it, if there are any.
+pub fn with_under(name: Node, under: Option<&Under>) -> Node {
+    let Some(u) = under else { return name };
+    let mut said: Vec<Node> = u.sign.map(|s| sign(s, 22.0)).into_iter().collect();
+    said.push(note(&u.text).lines(2).wide());
+    column(vec![name, row(said).gap(6.0)]).gap(0.0)
 }
 
 #[cfg(test)]

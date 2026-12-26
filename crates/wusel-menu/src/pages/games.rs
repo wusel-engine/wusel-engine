@@ -179,6 +179,7 @@ impl Menu {
             };
             match there {
                 // (which edition it is makes no difference; the page of the sources says it)
+                true if is_on_trial(*g) => Item { note: self.t("experimental").into(), sign: Some(Sign::Trial), ..item },
                 true => item,
                 false => Menu::lock(Item { note: self.t("games-get").into(), help: self.t("games-lacking").into(), ..item }),
             }

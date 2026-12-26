@@ -104,6 +104,8 @@ pub trait Insert {
 pub(crate) const EXPERIMENTS: &str = "experiments";
 /// The one at the end of a list of tribes: those of the other games, too.
 pub(crate) const FOREIGN: &str = "foreign";
+/// The one that unfolds the tribes that only have other pictures.
+pub(crate) const PICTURES: &str = "tribes-pictures";
 /// The question that tells what is new: its text has headings.
 pub(crate) const TOLD: &str = "told";
 
@@ -669,6 +671,12 @@ impl Menu {
             Over::ReportLook(_) => id("report-look"),
             Over::Ask(..) => id("message"),
         };
+        // (a list of tribes opens as short as it can be)
+        match &over {
+            Over::Seat(n) => _ = self.at.free.pictures.remove(n),
+            Over::Choose(cell, _) => _ = cell.strip_prefix("tribe:").and_then(|n| n.parse().ok()).and_then(|n: u8| self.at.free.pictures.remove(&n)),
+            _ => {}
+        }
         let sheet = Sheet { id: name, seat, over };
         let Some(page) = self.sheet(&sheet) else { return };
         self.sheets.retain(|s| s.id != name);
@@ -825,6 +833,9 @@ impl Menu {
                 if let (What::Press, Some(n)) = (&e.what, name.strip_prefix("choice:").and_then(|n| n.parse().ok())) {
                     self.close(ui, sheet);
                     self.chosen(ui, &cell, seat, n);
+                    self.refresh(ui);
+                } else if let (What::Press, PICTURES, Some(place)) = (&e.what, name, cell.strip_prefix("tribe:").and_then(|n| n.parse().ok())) {
+                    self.fold_pictures(place);
                     self.refresh(ui);
                 }
             }

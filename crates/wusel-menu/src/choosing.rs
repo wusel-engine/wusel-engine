@@ -121,7 +121,7 @@ impl Choosing {
         let row = |c: &Chooser| {
             let far = if c.ready { Cell::Sign(Sign::Ready) } else if c.placed { Cell::Sign(Sign::Flag) } else { Cell::Empty };
             let cells = vec![Cell::Place { number: c.player.into(), color: c.color }, Cell::Name(plain(&short(&c.name)).into()), far];
-            page::Person { id: id("chooser").at(c.player.into()), seat: None, who: Default::default(), cells }
+            page::Person { id: id("chooser").at(c.player.into()), seat: None, who: Default::default(), cells, under: None }
         };
         p = p.with("crowd", Body::People(People { id: id("crowd"), columns: Vec::new(), rows: self.people.iter().map(row).collect() }));
 

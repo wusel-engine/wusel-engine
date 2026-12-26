@@ -125,6 +125,9 @@ pub struct Items {
     pub chosen: Option<usize>,
     /// They are sorted by name.
     pub sorted: bool,
+    /// Headings between them: the number of the item each stands before, in their order. Nothing to
+    /// press and nowhere to stop. For short lists; a look draws them as it likes, see [`Items::parted`].
+    pub heads: Rc<[(usize, Rc<str>)]>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -232,6 +235,16 @@ pub struct Person {
     pub seat: Option<usize>,
     pub who: Who,
     pub cells: Vec<Cell>,
+    pub under: Option<Under>,
+}
+
+/// A few small words that belong to what stands in one cell of a row, below it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Under {
+    pub cell: usize,
+    pub text: Rc<str>,
+    /// Before them, such as [`Sign::Trial`].
+    pub sign: Option<Sign>,
 }
 
 /// What a row of people is about.
@@ -355,7 +368,40 @@ impl Item {
 
 impl Items {
     pub fn new(id: impl Into<Id>, items: Vec<Item>) -> Items {
-        Items { id: id.into(), items: items.into(), chosen: None, sorted: false }
+        Items { id: id.into(), items: items.into(), chosen: None, sorted: false, heads: Rc::new([]) }
+    }
+
+    /// The list in parts, each with the heading above it (empty: none).
+    pub fn parted(&self) -> Vec<(Rc<str>, Items)> {
+        let heads = self.heads.iter().filter(|h| h.0 < self.items.len());
+        let mut starts: Vec<(usize, Rc<str>)> = heads.cloned().collect();
+        if starts.first().is_none_or(|h| h.0 > 0) {
+            starts.insert(0, (0, "".into()));
+        }
+        let ends = starts.iter().skip(1).map(|h| h.0).chain([self.items.len()]).collect::<Vec<_>>();
+        let part = |(n, ((from, head), to)): (usize, ((usize, Rc<str>), usize))| {
+            let chosen = self.chosen.filter(|c| (from..to).contains(c)).map(|c| c - from);
+            let id = if n == 0 { self.id } else { self.id.at(n) };
+            (head, Items { chosen, sorted: self.sorted, ..Items::new(id, self.items[from..to].to_vec()) })
+        };
+        starts.into_iter().zip(ends).enumerate().map(part).collect()
+    }
+}
+
+impl People {
+    /// About how much higher the rows are for what stands below names.
+    pub fn under_h(&self) -> f32 {
+        self.rows.iter().filter(|r| r.under.is_some()).count() as f32 * UNDER
+    }
+}
+
+/// How high the small words below a name are, on one line.
+pub const UNDER: f32 = 34.0;
+
+impl Person {
+    /// The small words below what stands in this cell.
+    pub fn under(&self, cell: usize) -> Option<&Under> {
+        self.under.as_ref().filter(|u| u.cell == cell)
     }
 }
 

@@ -12,7 +12,8 @@ pub fn free(page: &Page, room: &Room) -> Option<Node> {
     let beside = (room.w * 0.27).clamp(480.0, 520.0 + (room.w - 1920.0).max(0.0) * 0.35).max(room.finger * 2.0 + 352.0);
     let finger = room.finger.max(64.0) + 10.0;
     let area = (room.w - beside - 144.0, room.h - finger - 250.0);
-    let high = 2.0 * finger + 24.0;
+    let under = if people.rows.iter().any(|p| p.under.is_some()) { UNDER } else { 0.0 };
+    let high = 2.0 * finger + 24.0 + under;
     let widths: Vec<f32> = people.rows.iter().map(|p| width(p, room)).collect();
     let stands = stands(&widths, high, area)?;
     let (mut side, mut acts, mut foot, mut hidden, mut map) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), None);
@@ -122,7 +123,11 @@ fn width(p: &Person, room: &Room) -> f32 {
     };
     let mut all = p.cells.iter().map(name).filter(|w| *w > 0.0);
     let cloth = all.next().unwrap_or(0.0).min(longest(room)) + 130.0;
-    let strips: f32 = all.map(|w| (w * 0.9 + 28.0).max(room.finger)).sum();
+    let mut strips: f32 = all.map(|w| (w * 0.9 + 28.0).max(room.finger)).sum();
+    // (the small words may be wider than the name above them)
+    if let Some((u, Cell::Press { name, .. } | Cell::Note(name))) = p.under.as_ref().and_then(|u| Some((u, p.cells.get(u.cell)?))) {
+        strips += (about(&u.text, 25.0).min(UNDER_MOST) + 28.0 - about(name, 28.0) * 0.9).max(0.0);
+    }
     cloth.max(strips) + 40.0
 }
 
@@ -205,6 +210,14 @@ fn stands(widths: &[f32], high: f32, area: (f32, f32)) -> Option<Vec<(f32, f32)>
 /// touches it.
 const MAST: f32 = 21.0;
 
+/// How wide the small words below a tribe may be before they go on below.
+const UNDER_MOST: f32 = 300.0;
+
+/// About how wide the name on a strip is.
+fn about_of(c: &Cell) -> f32 {
+    if let Cell::Press { name, .. } | Cell::Name(name) | Cell::Note(name) = c { about(name, 26.0) } else { 0.0 }
+}
+
 /// The longest name on a cloth.
 fn longest(room: &Room) -> f32 {
     if room.w >= wusel_ui::skin::TELLS { 660.0 } else { 560.0 }
@@ -216,17 +229,22 @@ fn banner(p: &Person, room: &Room) -> Node {
     let mut color: Color = [205, 196, 176, 255];
     let (mut number, mut who, mut marks, mut strips) = (None, None, Vec::new(), Vec::new());
     let mut mine = p.seat;
-    for c in &p.cells {
+    for (at, c) in p.cells.iter().enumerate() {
+        // (as wide as its words, which end somewhere)
+        let under = |n: Node| match p.under(at) {
+            Some(u) => wusel_ui::skin::with_under(n, Some(u)).width(Len::Units((about(&u.text, 25.0) + 34.0).min(UNDER_MOST).max(about_of(c)))),
+            None => n,
+        };
         match c {
             Cell::Empty => {}
             Cell::Place { number: n, color: c } => (number, color) = (Some(*n), *c),
             Cell::Sign(s) => marks.push(*s),
             _ if who.is_none() => who = Some(c),
             Cell::Press { id, name, help } => {
-                let n = press(*id, row(vec![label(name).role(Role::Note)])).plate(Plate::Key).help(help).begins(mine.take());
+                let n = press(*id, row(vec![under(label(name).role(Role::Note))])).plate(Plate::Key).help(help).begins(mine.take());
                 strips.push(n.also(|n| n.pad = Sides::of(2.0, 0.0)).least(room.finger, 0.0));
             }
-            Cell::Name(s) | Cell::Note(s) | Cell::Number(s) => strips.push(row(vec![note(s)]).plate(Plate::Bubble).pad(-10.0, -8.0)),
+            Cell::Name(s) | Cell::Note(s) | Cell::Number(s) => strips.push(row(vec![under(note(s))]).plate(Plate::Bubble).pad(-10.0, -8.0)),
         }
     }
     let ink = Tone::Is(ink_on(color));

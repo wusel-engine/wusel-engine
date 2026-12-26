@@ -410,6 +410,19 @@ impl<'a> Maker<'a> {
 
     fn small(&self, l: &Items, w: f32) -> (Node, f32) {
         let t = self.stand.t;
+        if !l.heads.is_empty() {
+            let (mut all, mut high) = (Vec::new(), 0.0);
+            for (head, part) in l.parted() {
+                if !head.is_empty() {
+                    all.push(note(&head).lines(1).height(Len::Units(40.0)));
+                    high += 52.0;
+                }
+                let (n, h) = self.small(&part, w);
+                all.push(n);
+                high += h + 12.0;
+            }
+            return (column(all).gap(12.0), high - 12.0);
+        }
         // plain colours to choose from
         if l.items.iter().all(|i| i.pic.is_some() && i.name.chars().count() < 3) {
             let one = |(n, i): (usize, &Item)| {
@@ -573,7 +586,7 @@ impl<'a> Maker<'a> {
                     to.push(piece(explain(*n), *n as f32 * 37.0, 0.0, 8));
                 }
                 Body::People(x) => {
-                    let all = x.rows.len() as f32 * (s.t + 6.0) + 46.0;
+                    let all = x.rows.len() as f32 * (s.t + 6.0) + 46.0 + x.under_h();
                     let least = match () {
                         _ if s.h > 720.0 => all.min(s.h * 0.62).max(low(4.0)),
                         _ if stacked => (4.0 * s.t).min(s.h * 0.55),
@@ -871,11 +884,12 @@ pub fn sheet(page: &Page, room: &Room) -> Node {
     let (mut lists, mut rest) = (Vec::new(), Vec::new());
     for p in page.parts.iter().filter(|p| !asks(p)) {
         match &p.body {
+            Body::Items(l) if long(p) && !l.heads.is_empty() => lists.push(parted(l, part, room.finger).most(0.0, share)),
             Body::Items(l) if long(p) => {
                 let line = if l.items.iter().take(40).any(|i| i.note.chars().count() > 16) { 82.0f32 } else { 62.0 }.max(t) + 6.0;
                 lists.push(lines(l, part, room.finger).height(Len::Units((l.items.len() as f32 * line).min(share).max(line))));
             }
-            Body::People(x) => lists.push(people(x, part).height(Len::Units(share.min(x.rows.len() as f32 * (t + 6.0) + 60.0)))),
+            Body::People(x) => lists.push(people(x, part).height(Len::Units(share.min(x.rows.len() as f32 * (t + 6.0) + 60.0 + x.under_h())))),
             Body::Own(f) => lists.push(f(&Room { w: part, h: share, ..*room }).height(Len::Units(share))),
             Body::Items(l) => rest.push(m.small(l, part - 20.0).0),
             Body::Party(x) => rest.push(crate::party::area(x, part - 20.0, 84.0)),

@@ -341,6 +341,19 @@ pub fn card_size(l: &Items, w: f32, finger: f32) -> (f32, f32) {
     (one, (one - 1.0) * 0.92)
 }
 
+/// A short list with headings, `w` wide: all of it moves together.
+pub fn parted(l: &Items, w: f32, finger: f32) -> Node {
+    let w = w - 28.0;
+    let mut all = Vec::new();
+    for (head, part) in l.parted() {
+        if !head.is_empty() {
+            all.push(label(&head).lines(2).pad(6.0, 6.0));
+        }
+        all.extend(part.items.iter().enumerate().map(|(n, i)| line(i, part.chosen == Some(n), w, finger >= 100.0).least(0.0, 62.0f32.max(finger))));
+    }
+    scroll(l.id, column(all).gap(6.0)).height(Len::Fit)
+}
+
 /// A list `w` wide.
 pub fn lines(l: &Items, w: f32, finger: f32) -> Node {
     let (items, chosen) = (l.items.clone(), l.chosen);
