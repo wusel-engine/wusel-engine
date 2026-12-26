@@ -3098,6 +3098,9 @@ impl Scene {
         self.audio.few_equal = crate::options::on("few_equal_sounds");
         self.audio.update(self.session.game(), &audio_view, tick_f, self.mil.fog.as_ref(), &self.mil.moving);
         for (at, what) in std::mem::take(&mut self.mil.notices) {
+            if matches!(what, wusel_game::notices::Notice::NoWood | wusel_game::notices::Notice::NoStone | wusel_game::notices::Notice::NoFish) && self.find_more_work(at) {
+                continue;
+            }
             if let Some((name, kind)) = crate::warnings::line(what) {
                 let g = self.session.game();
                 let here = |e: &&wusel_game::entity::Entity| e.alive && e.pos == at && e.owner == self.player && matches!(e.kind, wusel_game::entity::Kind::Building(_));
