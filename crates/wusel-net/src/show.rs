@@ -155,5 +155,5 @@ const LOOK_MS: f32 = 250.0;
 
 /// FNV-1a. It finds damage, no malice: whoever gives somebody a replay could give any.
 pub fn checksum(data: &[u8]) -> u64 {
-    data.iter().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3))
+    wusel_threads::fnv::fnv(wusel_threads::fnv::START, data)
 }

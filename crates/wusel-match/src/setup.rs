@@ -204,6 +204,7 @@ pub struct Setup {
     pub difficulty: u8,
     /// The options everybody shares (key, value), from the host's preset: the
     /// match begins with them ([`crate::options`]).
+    #[serde(deserialize_with = "options_of_today")]
     pub options: Vec<(String, i32)>,
     /// The changed numbers of buildings and units, from the host's preset. A
     /// campaign mission is played with the original ones.
@@ -224,6 +225,13 @@ pub struct Setup {
     pub show: Option<Show>,
     /// What the host calls the rules, for the others to read.
     pub called: RulesName,
+}
+
+/// Kept matches and other releases may have written options that are something else now.
+fn options_of_today<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Vec<(String, i32)>, D::Error> {
+    let mut all: Vec<(String, i32)> = Vec::deserialize(from)?;
+    wusel_options::renew_rules(&mut all);
+    Ok(all)
 }
 
 /// The preset a host plays with. It says nothing about the rules: they are in [`Setup::options`].

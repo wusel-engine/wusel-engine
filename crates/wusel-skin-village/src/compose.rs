@@ -729,6 +729,12 @@ impl<'a> Maker<'a> {
                     }
                     let n = column(o.iter().map(skin::entry).collect()).gap(gap);
                     let to = if to_right { &mut right } else { &mut left };
+                    if let Some(first) = unfolded(o) {
+                        // (it stays where it was unfolded: there it can be moved)
+                        let least = o[..first].iter().map(|e| entry_h(e, w, self.room) + gap).sum::<f32>();
+                        to.push(piece(scroll(id(p.slot).at(1), n), least, 3.0, 6).most(h * 1.1));
+                        continue;
+                    }
                     to.push(piece(n, h, 0.0, 6));
                 }
                 Body::Story { title, text, pic } => {

@@ -19,6 +19,7 @@ use anyhow::{Context, Result};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use winit::event::{DeviceEvent, DeviceId, WindowEvent};
+use wusel_input::action::Action;
 use wusel_catalog::MissionTexts;
 use wusel_drawings::pointers::Sign;
 use wusel_formats::gfx::player_color;
@@ -226,7 +227,9 @@ impl Screen {
     fn translate(&mut self, out: s2::Out) -> Option<Out> {
         Some(match out {
             s2::Out::Order { player, command } => Out::Order(player + 1, Order::S2(command)),
+            s2::Out::Signal { seat, what: Action::Draw, at } => Out::Draw(seat, Some(at.into())),
             s2::Out::Signal { seat, what, at } => Out::Point(seat, of_action(what)?, at.into()),
+            s2::Out::Drawn { seat } => Out::Draw(seat, None),
             s2::Out::Before { seat, act } => Out::Bar(seat, act),
             s2::Out::Cheat { player, cheat } => Out::Order(player + 1, Order::Cheat(match cheat {
                 Cheat::Switch(on) => Trick::Switch(on),

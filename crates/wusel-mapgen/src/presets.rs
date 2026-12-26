@@ -87,6 +87,7 @@ pub const PRESETS: &[Preset] = &[
 fn game_value(game: Game, &(id, big, small): &(&str, &'static str, &'static str)) -> &'static str {
     match (game, small) {
         (Game::S1, "greenland" | "wasteland" | "winter" | "palms") => "",
+        (Game::S1, "left_right") => "both_diagonals",
         (Game::S1, _) if matches!(id, "swamp" | "harbours") => "",
         // (its grid is slanted, too)
         (Game::S1, "left_right") => big,

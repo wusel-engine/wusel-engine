@@ -141,6 +141,9 @@ impl Menu {
 
     /// A short list next to a cell.
     pub(crate) fn choose(&self, cell: &str, _seat: usize) -> Option<Page> {
+        if let Some(page) = self.goal_sheet(cell) {
+            return Some(page);
+        }
         if let Some(key) = cell.strip_prefix("opt:") {
             let o = self.world.options.iter().find(|o| o.key == key)?;
             let items = self.people_items(o);
@@ -212,7 +215,7 @@ impl Menu {
             "preset-other" => return self.other_chosen(ui, seat, choice),
             "show-door" => return self.show_door_chosen(ui, choice),
             // as if somebody had gone there with the arrows
-            "filter:group" | "filter:balance" | "category" | "group" => {
+            "filter:group" | "filter:balance" | "category" | "group" | "opt:goal" | "wl-goal" => {
                 let e = Event { seat, page: id(self.page()), id: id(cell), index: 0, what: What::Choose(choice) };
                 return self.event(ui, &e);
             }
@@ -538,6 +541,7 @@ impl Menu {
             Then::Rename("save", id) => self.out(Out::RenameSave { id, name: typed }),
             Then::Rename("replay", id) => self.out(Out::RenameReplay { id, name: typed }),
             Then::Rename("plan", id) => self.rename_plan(&id, &typed),
+            Then::Rename("start", id) => self.rename_start(&id, &typed),
             Then::Rename(_, id) => self.rename_preset(&id, &typed),
             Then::ShowPreset(id) => self.show_presets(ui, &id),
             Then::TakePresets(all, group) => self.take_presets(ui, all, &group),
@@ -546,6 +550,9 @@ impl Menu {
             Then::TakeRecipe(r) => self.recipe(r),
             Then::NamePlan => self.save_plan(ui, &typed),
             Then::DropPlan(id) => self.drop_plan(&id),
+            Then::NameStart => self.keep_start(ui, &typed),
+            Then::StartAgain(id) => self.start_again(&id),
+            Then::DropStart(id) => self.drop_start(&id),
             Then::TakePlan(p) => self.add_plan(ui, *p),
             Then::TakeMind(m, row) => {
                 self.out(Out::TakeMind(m));

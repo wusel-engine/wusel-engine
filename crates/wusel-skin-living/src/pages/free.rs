@@ -18,14 +18,10 @@ pub fn free(page: &Page, room: &Room) -> Option<Node> {
     let (mut side, mut acts, mut foot, mut hidden, mut map) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), None);
     let mut beneath = false;
     let talk = !low && page.part("chat").is_some();
-    // in both hands the side has no room for how strong the computer players are: at the foot it has
-    let held = low || room.finger > 0.0 && room.h < 1040.0;
-    let mut level = None;
     // about how high the side will be; what has no room there goes to the foot
     let high = |p: &Part| match (&p.body, p.slot) {
         (Body::Items(l), "door") => l.items.iter().map(|i| finger + if i.note.is_empty() { 0.0 } else { 10.0 }).sum(),
         (Body::Items(l), "act") => l.items.iter().map(|i| finger + if i.note.is_empty() { 60.0 } else { 196.0 }).sum(),
-        (Body::Pick(_), "level") if held => 0.0,
         (Body::Pick(_), _) => finger + 34.0,
         (Body::Search { .. }, "say") if talk => finger,
         (Body::Story { .. }, "chat") if talk => 180.0,
@@ -33,6 +29,10 @@ pub fn free(page: &Page, room: &Room) -> Option<Node> {
         _ => 0.0,
     };
     let mut over = page.parts.iter().map(high).sum::<f32>() - (room.h - 150.0 - finger);
+    // (on a phone there is no foot for all that: then it is a table, too)
+    if low && over > 0.0 {
+        return None;
+    }
     // and how long the foot
     let mut line = room.w - if low { 200.0 } else { 610.0 };
     for p in &page.parts {
@@ -46,11 +46,7 @@ pub fn free(page: &Page, room: &Room) -> Option<Node> {
                 line -= if beneath { name + 120.0 } else { 0.0 };
             }
             (Body::Items(l), "act") => acts.extend(l.items.iter()),
-            (Body::Items(l), "more") if !low && general::length(&p.body) < line => {
-                line -= general::length(&p.body);
-                foot.extend(l.items.iter().map(word));
-            }
-            (Body::Pick(_), "level") if held => level = Some(p),
+            (Body::Items(l), "more") if !low && general::length(&p.body) < line => foot.extend(l.items.iter().map(word)),
             (Body::Items(_), "door") if talk && over > 0.0 => {
                 over -= high(p);
                 hidden.push(p);
@@ -79,12 +75,6 @@ pub fn free(page: &Page, room: &Room) -> Option<Node> {
             (Body::Search { id, text, hint }, "say") if !low => side.push(field(text, hint, 120).id(*id).wide()),
             // the help of a banner stands next to it
             (Body::Explain(_), _) => {}
-            _ => hidden.push(p),
-        }
-    }
-    if let Some(p) = level {
-        match &p.body {
-            Body::Pick(k) if general::length(&p.body) + 60.0 < line => foot.insert(0, wusel_ui::skin::pick(k)),
             _ => hidden.push(p),
         }
     }

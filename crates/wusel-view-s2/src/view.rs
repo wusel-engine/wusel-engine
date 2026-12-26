@@ -461,7 +461,7 @@ impl View {
         let window = self.window;
         let (device, queue) = (&gpu.device, &gpu.queue);
         self.ground.update(device, queue, land, self.rows.as_deref());
-        self.ground.prepare(queue, land, &window, place, (self.smooth, self.soft_fog), scene.time);
+        self.ground.prepare((device, queue), land, &window, place, (self.smooth, self.soft_fog), scene.time);
 
         self.sprites.clear();
         self.sprites.begin_finer(device, queue);

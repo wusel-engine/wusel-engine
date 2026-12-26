@@ -6,7 +6,10 @@
 use crate::common;
 use common::*;
 use wusel_drawings::pointers::Sign;
+use wusel_input::action::Action as Do;
 use wusel_input::device::{MouseButton, PadButton, TouchPhase};
+use wusel_input::key::Key;
+use wusel_play_s2::Out;
 use wusel_play_s2::names;
 use wusel_play_s2::options::Options;
 use wusel_s2::commands::Command;
@@ -397,9 +400,8 @@ fn a_name_and_a_word_with_the_keyboard_of_the_system() {
     use wusel_input::{
         device::{EventKind, KEYBOARD},
         entry::{Entry, pieces},
-        key::Key,
     };
-    use wusel_play_s2::{Mode, Out};
+    use wusel_play_s2::Mode;
     let Some((mut desk, ..)) = desk(&[Some(0)], Options::recommended(), (2400, 1080)) else { return };
     let write = |desk: &mut Desk, what: &str| {
         pieces(what).into_iter().for_each(|e| desk.table.input.devices.window(KEYBOARD, e));
@@ -465,4 +467,28 @@ fn a_name_and_a_word_with_the_keyboard_of_the_system() {
     desk.table.write(0);
     desk.frame();
     assert_eq!(desk.table.entry().map(|f| f.text).as_deref(), Some("Hello"), "and not lost");
+}
+
+/// While the key is held there is a place for the others in every picture, and then the line ends.
+#[test]
+fn draws_for_allies() {
+    let Some((mut desk, at, _)) = desk(&[Some(0)], Options::recommended(), (1280, 720)) else { return };
+    let (from, to) = (desk.at_node(0, at), desk.at_node(0, desk.state.world.next(at, Dir::W)));
+    desk.mouse(from);
+    desk.outs.clear();
+    desk.hold_key(Key::AltLeft, true);
+    desk.hold_key(Key::KeyJ, true);
+    desk.mouse(to);
+    desk.frame();
+    desk.hold_key(Key::KeyJ, false);
+    desk.hold_key(Key::AltLeft, false);
+    desk.frame();
+    let drawn: Vec<_> = desk.outs.iter().filter(|o| matches!(o, Out::Signal { .. } | Out::Drawn { .. })).collect();
+    let place = |o: &Out| if let Out::Signal { what: Do::Draw, at, .. } = o { Some(*at) } else { None };
+    let west = desk.state.world.next(at, Dir::W);
+    assert_eq!(drawn.last(), Some(&&Out::Drawn { seat: 0 }), "{drawn:?}");
+    assert_eq!(drawn.iter().filter(|o| ***o == Out::Drawn { seat: 0 }).count(), 1);
+    assert_eq!(drawn.first().and_then(|o| place(o)), Some((at.x, at.y)), "{drawn:?}");
+    assert_eq!(drawn.iter().rev().nth(1).and_then(|o| place(o)), Some((west.x, west.y)), "{drawn:?}");
+    assert!(desk.orders.is_empty(), "nothing for the rules");
 }
