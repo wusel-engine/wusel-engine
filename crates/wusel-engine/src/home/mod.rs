@@ -75,7 +75,7 @@ use wusel_ui::geom::Rect;
 use wusel_ui::node::LIVE;
 use wusel_ui::render::Renderer;
 use wusel_ui::screen::Screen;
-use wusel_ui::text::Fonts;
+use wusel_ui::text::{Faces, Fonts};
 use wusel_ui::ui::Ui;
 
 /// What the pages want from the client around them.
@@ -342,13 +342,17 @@ pub struct Prepared {
     pictures: drawn::Drawn,
     /// Made there, too.
     paint: Option<Renderer>,
+    /// The letters of the skin.
+    letters: Option<Faces>,
     /// Only for a small window: no first page, and no maps.
     small: bool,
 }
 
 impl Prepared {
+    /// For a window that opens while a match goes on: nothing of this is left for its frames.
     fn small(self) -> Self {
-        Self { small: true, ..self }
+        let (which, unit) = self.look;
+        Self { small: true, letters: Some(Faces::read(which.skin(unit).fonts())), ..self }
     }
 
     /// With what draws the pages, for whoever has no time for that later.
@@ -395,7 +399,7 @@ impl Home {
         let (pictures, drawn) = pictures.unwrap_or_default();
         log::info!("the menu is prepared after {:?}, its pictures after {drawn:?}", begun.elapsed());
         world.only = look.0.only(under);
-        Prepared { world, look, under, pictures, paint: None, small: false }
+        Prepared { world, look, under, pictures, paint: None, letters: None, small: false }
     }
 
     /// What the pages with the options need. (The numbers of buildings and units belong to
@@ -475,12 +479,16 @@ impl Home {
         let keys = controls::Keys::new();
         let bindings = controls::of_pages(&keys.changes);
         let look = Look::new(screen(size).unit(), ready.under);
+        let mut fonts = fonts();
         let pictures = match ready.look == (look.which, look.unit) {
-            true => ready.pictures,
+            true => {
+                ready.letters.into_iter().for_each(|l| fonts.take(l));
+                ready.pictures
+            }
             // (the window has another size now)
             false => drawn::begin(look.which, screen(size)),
         };
-        let mut ui = Ui::with_pictures(look.skin.clone(), pictures.now, fonts(), screen(size));
+        let mut ui = Ui::with_pictures(look.skin.clone(), pictures.now, fonts, screen(size));
         for (name, large) in pictures.first {
             ui.give(&name, large);
         }
