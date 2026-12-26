@@ -505,7 +505,7 @@ impl<'a> Maker<'a> {
         // what a list needs at least, where there is not much
         let low = |lines: f32| (lines * s.t).min(s.h * 0.42);
         // a list and a table under each other, on a phone
-        let stacked = one_leaf && table && s.h <= 720.0 && has(&|p| p.slot == "list" && matches!(p.body, Body::Items(_)));
+        let stacked = one_leaf && table && self.room.h < 830.0 && has(&|p| p.slot == "list" && matches!(p.body, Body::Items(_)));
         // something is only told: then the other leaf has the picture
         let quiet = s.spread && !one_leaf && told && parts.iter().all(|p| match &p.body {
             Body::Story { .. } => p.slot == "story",
