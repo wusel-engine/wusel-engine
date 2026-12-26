@@ -463,8 +463,8 @@ pub(crate) fn usual_start(goods: StartGoods) -> (&'static [(Good, u8)], &'static
         StartGoods::Medium => (
             &[
                 (Plank, 8), (Plank, 8), (Plank, 8), (Plank, 1), (Stone, 8), (Stone, 8), (Stone, 8), (Stone, 1),
-                (Blade, 8), (Blade, 2), (Hammer, 8), (Hammer, 7), (Axe, 6), (Pick, 4), (FishingRod, 1), (Saw, 2),
-                (Scythe, 1), (Fish, 3), (Bread, 7), (Coal, 8), (Coal, 7), (Meat, 5), (IronOre, 5),
+                (Blade, 8), (Blade, 2), (Hammer, 8), (Hammer, 7), (Axe, 6), (Pick, 4), (Saw, 2), (FishingRod, 1),
+                (Scythe, 1), (Fish, 3), (Bread, 7), (Meat, 5), (Coal, 8), (Coal, 7), (IronOre, 5),
             ],
             &[
                 (Miner, 4), (Smith, 2), (Bowman1, 2), (Pikeman1, 2), (Swordsman1, 10), (Bearer, 32), (Donkey, 4),
@@ -474,8 +474,8 @@ pub(crate) fn usual_start(goods: StartGoods) -> (&'static [(Good, u8)], &'static
             &[
                 (Plank, 8), (Plank, 8), (Plank, 8), (Plank, 6), (Stone, 8), (Stone, 8), (Stone, 8), (Stone, 7),
                 (Blade, 8), (Blade, 7), (Hammer, 8), (Hammer, 8), (Hammer, 8), (Hammer, 1), (Axe, 8), (Pick, 5),
-                (FishingRod, 2), (Saw, 3), (Scythe, 3), (Fish, 7), (Bread, 8), (Bread, 7), (Coal, 8), (Coal, 8),
-                (Coal, 8), (Coal, 2), (Meat, 8), (IronOre, 8), (IronOre, 4),
+                (Saw, 3), (FishingRod, 2), (Scythe, 3), (Coal, 8), (Coal, 8), (Coal, 8), (Coal, 2), (IronOre, 8),
+                (IronOre, 4), (Fish, 7), (Bread, 8), (Meat, 8), (Bread, 7),
             ],
             &[
                 (Miner, 6), (Smith, 3), (Bowman1, 4), (Pikeman1, 4), (Swordsman1, 12), (Bearer, 50), (Donkey, 6),
@@ -607,7 +607,7 @@ mod tests {
         assert!(all.iter().any(|p| p.x % 2 == 0) && all.iter().any(|p| p.x % 2 != 0), "{all:?}");
     }
 
-    /// Read from two pictures of the original on open ground, field by field.
+    /// Read from three pictures of the original on open ground, field by field.
     #[test]
     fn goods_lie_where_the_original_has_them() {
         use Good::*;
@@ -621,7 +621,14 @@ mod tests {
             (Pick, 4, (-4, -5)), (FishingRod, 1, (4, -1)), (Saw, 2, (-5, -4)), (Scythe, 1, (5, 5)), (Fish, 3, (0, 5)),
             (Bread, 7, (-5, 0)), (Coal, 7, (3, -3)), (Meat, 5, (6, 3)), (IronOre, 5, (2, 6)),
         ];
-        for (goods, places) in [(StartGoods::Low, &low[..]), (StartGoods::Medium, &medium[..])] {
+        let high = [
+            (Plank, 8, (-1, 2)), (Plank, 8, (-3, -1)), (Plank, 8, (-3, -3)), (Stone, 8, (2, -2)), (Stone, 8, (4, 1)),
+            (Stone, 8, (4, 3)), (Stone, 7, (1, 4)), (Blade, 7, (0, -4)), (Hammer, 8, (3, 5)), (Hammer, 8, (-2, 3)),
+            (Hammer, 8, (-5, -2)), (Axe, 8, (-5, -4)), (Pick, 5, (4, -1)), (Saw, 3, (5, 5)), (FishingRod, 2, (0, 5)),
+            (Scythe, 3, (-5, 0)), (Coal, 8, (6, 3)), (Coal, 8, (3, -3)), (Coal, 2, (2, 6)), (IronOre, 8, (-4, 2)),
+            (IronOre, 4, (6, 1)), (Fish, 7, (1, -5)), (Bread, 8, (-1, -6)), (Meat, 8, (-6, -6)), (Bread, 7, (4, 7)),
+        ];
+        for (goods, places) in [(StartGoods::Low, &low[..]), (StartGoods::Medium, &medium[..]), (StartGoods::High, &high[..])] {
             let mut player = Player::new(People::Roman, 0);
             player.start = at(80, 80);
             let mut state = State::new(S3Ground::new(160, 160, 1, |_| Tile::default()), vec![player], Options::default(), 7);
