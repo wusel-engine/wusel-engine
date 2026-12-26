@@ -151,6 +151,19 @@ fn loaded_from_the_collection_itself() {
     assert_eq!((installed.len(), i.maps[0].file.as_str(), i.entry.collected_by.as_deref()), (1, "B01-Two Rivers.map", Some("somebody")));
     assert_eq!(std::fs::read(i.path(&i.maps[0])).unwrap(), maps[0]);
     assert_eq!(i.entry.allowed_by.as_ref().map(|a| a.on.as_str()), Some("2026-12-26"));
+    // the broken one has left nothing behind, and the good one is where the list of all maps looks
+    let files = || folder.files().into_iter().filter(|f| !f.contains("/.list/")).collect::<Vec<_>>();
+    let there = files();
+    assert_eq!(there.iter().filter(|f| f.contains("b01-two-rivers")).count(), 2, "the map and its entry: {there:?}");
+    assert!(there.iter().all(|f| !f.contains("changed") && !f.contains("/.work/")), "{there:?}");
+    assert!(library.map_folders().iter().any(|f| i.path(&i.maps[0]).starts_with(f)));
+    // the whole group once more: only what is missing is asked for
+    server.put("/0123abc/Maps/Changed.map", Page::of(maps[1].clone()));
+    assert!(!library.download("s4/su-s4/b01-two-rivers") && library.download("s4/su-s4/changed"));
+    until("the other one", || !library.is_loading());
+    assert_eq!((state("changed"), library.installed().len()), (State::Installed, 2));
+    assert_eq!(server.asked().iter().map(|a| a.path.as_str()).collect::<Vec<_>>(), ["/0123abc/Maps/Changed.map"]);
+    assert!(!library.download("s4/su-s4/b01-two-rivers") && !library.download("s4/su-s4/changed") && server.asked().is_empty());
 }
 
 /// Somebody has loaded a map on its page, and later the whole collection.
