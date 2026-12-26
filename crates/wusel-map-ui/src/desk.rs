@@ -1724,7 +1724,7 @@ impl Desk {
                 }
                 Done::Saved { path, .. } => log::debug!("a copy of the map: {}", path.display()),
                 Done::Exported { path, script } => {
-                    let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                    let name = |p: &std::path::Path| p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
                     if let Some(script) = &script {
                         let text = self.words.fill("map-saved-both", &[("file", &name(&path)), ("script", &name(script))]);
                         self.ui.notify(&text, 9.0);

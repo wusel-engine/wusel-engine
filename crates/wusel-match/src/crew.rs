@@ -147,10 +147,12 @@ impl Crew {
     /// The crew of a savegame. A damaged one begins without memories, and so does that of another
     /// version: what a computer player notes down may have changed. It looks at the map and goes on.
     /// Only what is made to last ([`Brain::lasting`]) is there again.
-    pub fn from_bytes(mut b: &[u8]) -> Crew {
+    pub fn from_bytes(b: &[u8]) -> Crew {
         let lasting = durable(b).filter(|d| d.version == DURABLE).unwrap_or_default().players;
-        let version = bincode::deserialize_from::<_, String>(&mut b).unwrap_or_default();
-        let kept = if version == env!("CARGO_PKG_VERSION") { bincode::deserialize(b).unwrap_or_default() } else { Kept::default() };
+        // (from the slice at once: a damaged length is seen before there is room for it)
+        let version = bincode::deserialize::<String>(b).unwrap_or_default();
+        let rest = b.get(size_of::<u64>() + version.len()..).filter(|_| version == env!("CARGO_PKG_VERSION"));
+        let kept = rest.and_then(|b| bincode::deserialize(b).ok()).unwrap_or_default();
         Crew { kept, lasting, ..Crew::default() }
     }
 }
