@@ -1564,7 +1564,10 @@ impl Scene {
         // (heard also while the window is not drawn)
         self.look_for_signals();
         self.listen_to_scripts();
-        self.net.autosave(&self.session, self.texture_set);
+        if self.net.autosave_due(&self.session) {
+            let desk = self.desk();
+            self.net.autosave(&self.session, self.texture_set, desk);
+        }
     }
 
     /// The match is at another time now: what follows it tick by tick begins anew.
