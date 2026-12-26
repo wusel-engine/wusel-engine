@@ -185,6 +185,10 @@ impl Skin for Village {
         start::arrange(self.start(), page, room)
     }
 
+    fn below(&self, page: &Page, room: &Room) -> Option<Node> {
+        if &*page.kind != "start" || !page.is_plain() { None } else { start::easel(self.start(), room) }
+    }
+
     fn backdrop(&self, page: &Page) -> Backdrop {
         match &*page.kind {
             _ if builds(page) => Backdrop::Picture(setup::GROUND.into()),

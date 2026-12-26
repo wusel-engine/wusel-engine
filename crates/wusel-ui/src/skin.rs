@@ -90,6 +90,12 @@ pub trait Skin {
         None
     }
 
+    /// Something in the picture behind a page of the usual arrangement, below everything that is on
+    /// the page.
+    fn below(&self, _page: &Page, _room: &Room) -> Option<Node> {
+        None
+    }
+
     fn backdrop(&self, _page: &Page) -> Backdrop {
         let b = &self.theme().backdrop;
         if b.is_empty() { Backdrop::Live } else { Backdrop::Picture(b.clone()) }

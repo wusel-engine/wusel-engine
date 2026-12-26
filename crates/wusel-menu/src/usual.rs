@@ -68,7 +68,13 @@ impl Skin for Usual {
         }
         Some(match &*page.kind {
             "files" => crate::first::arrange(page, room, &*self.0),
-            _ => arrange(page, room, self.theme()),
+            _ => {
+                let n = arrange(page, room, self.theme());
+                match self.0.below(page, room) {
+                    Some(below) => stack(vec![below, n]).fill(),
+                    None => n,
+                }
+            }
         })
     }
 
