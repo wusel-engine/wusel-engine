@@ -1489,7 +1489,7 @@ fn donkeys_put_goods_down_beside_a_full_market_place() {
     let Some(original) = trade(false) else { return };
     assert_eq!(original.0, None, "nobody sets out");
     let (stood, ground, inside) = trade(true).unwrap();
-    assert!(stood.is_some_and(|d| d <= 1), "{stood:?} from his place");
+    assert!(stood.is_some_and(|d| d <= 1), "{stood:?} from his place, {ground} on the ground, {inside} inside");
     assert_eq!((ground, inside), (10, 0));
 }
 
@@ -1503,18 +1503,23 @@ fn ships_put_goods_down_beside_a_full_port() {
     let dock = g.dock_of(a).unwrap();
     g.add_vehicle(1, vt::TRANSPORT, dock, 0).expect("a ship");
     fill(&mut g, b);
+    cmd(&mut g, 1, Command::SetTradeTarget { id: a, target: b });
+    cmd(&mut g, 1, Command::SetTradeOrder { id: a, good: bars, count: 8 });
     let slot = g.entities.building(a).unwrap().piles.iter().copied().find(|&p| g.entities.pile(p).is_some_and(|s| s.good == 0));
     let s = g.entities.pile_mut(slot.expect("a free slot")).unwrap();
     (s.good, s.amount) = (bars, 8);
-    cmd(&mut g, 1, Command::SetTradeTarget { id: a, target: b });
-    cmd(&mut g, 1, Command::SetTradeOrder { id: a, good: bars, count: 8 });
     let at = g.entities.get(b).unwrap().pos;
     // (goods only lie on somebody's land)
     for c in Spiral::get().up_to(14).iter().map(|e| at.offset(e.dx as i32, e.dy as i32)) {
         let i = g.world.idx(c);
         g.world.owner[i] = 1;
     }
+    g.rebuild_tiling();
+    assert!(Spiral::get().up_to(14).iter().any(|e| g.eco_of(at.offset(e.dx as i32, e.dy as i32)) != 0), "own land");
     let all = |g: &Game| on_the_ground(g, at, 20, bars);
-    run_until(&mut g, 12_000, |g| all(g) == 8).unwrap_or_else(|| panic!("{} beside the port", all(&g)));
+    run_until(&mut g, 12_000, |g| all(g) == 8).unwrap_or_else(|| {
+        let ships: Vec<_> = g.vehicles_of(1).into_iter().map(|v| (g.entities.get(v).unwrap().pos, vehicle(&g, v).order.clone(), vehicle(&g, v).goods.clone())).collect();
+        panic!("{} beside the port at {at:?}, {} in the other, {} in all, {:?}, {ships:?}", all(&g), lying(&g, a, bars), all_of(&g, bars), g.trade_state(a))
+    });
     assert_eq!(lying(&g, b, bars), 0);
 }

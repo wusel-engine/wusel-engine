@@ -204,8 +204,9 @@ impl Game {
         };
         let (x, y) = ARRIVAL[people][house];
         let at = flag.offset(x, y);
+        // (mostly on the building's own ground, as the flag is)
         let free = self.world.inside(at)
-            && self.world.flags[self.world.idx(at)] & (flag::BLOCKED | flag::BUILDING) == 0
+            && self.world.flags[self.world.idx(at)] & flag::BLOCKED == 0
             && self.land_sector(at) == self.land_sector(flag);
         Some(if free { at } else { flag })
     }
