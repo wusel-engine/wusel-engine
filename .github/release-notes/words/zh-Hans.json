@@ -634,6 +634,9 @@
  "Settlers IV: before an attack computer players also count how well soldiers fight: their own abroad, yours at home. With many ornaments you are attacked later, without any sooner (Vanilla, \"Computer (classic)\" and campaigns: as in the original).": "工人物语4：电脑玩家进攻前也会计算战斗力：自己在外的，以及你在本土的。装饰物多，会更晚遭到进攻；没有装饰物，则会更早（Vanilla、“电脑（经典）”和战役：与原版相同）。",
  "Settlers IV: hard computer players begin with 24 goods, 5 people and 5 soldiers more than normal ones (Vanilla, \"Computer (classic)\" and campaigns: as in the original).": "工人物语4：困难级别的电脑玩家开局时比普通级别多24件货物、5个居民和5名士兵（Vanilla、“电脑（经典）”和战役：与原版相同）。",
  "On phones the first page of a game's menu shows all ways into a match at once: the small buttons below them stand in one line": "在手机上，游戏菜单的首页一次显示所有进入对局的方式：下方的小按钮排成一行",
+ "The Settlers IV: trees and stones above ore can be cut, and the ore stays in the ground (Vanilla: nobody can touch them, as in the original).": "《工人物语4》：矿脉上方的树木和石头可以采伐，矿石会留在地下（Vanilla：与原版相同，谁也动不了它们）。",
+ "The Settlers IV, UBO: donkeys, carts and trade ships put their goods down beside the market place or port and set out even when it is full, and arrivals no longer stand in the way. Working areas may lie anywhere. In UBO Preview allies may board each other's ferries.": "《工人物语4》UBO：驴子、货车和商船把货物放在市场或港口旁边，即使那里已满也会出发，到达者也不再挡路。工作区域可以设在任何地方。在 UBO Preview 中，盟友可以乘坐彼此的渡船。",
+ "The Settlers IV: some maps have more ore than before: what lies under trees and stones is no longer lost when a match begins. Matches already saved keep their land as it is.": "《工人物语4》：部分地图的矿石比以前更多：树木和石头下面的矿石在对局开始时不再丢失。已保存的对局保持原有的土地不变。",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "引擎内部的小修复和改进，这次没有新内容可看。",
  "Small fixes and improvements.": "小修复和改进。",
  "0.4.357": [

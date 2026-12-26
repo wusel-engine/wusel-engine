@@ -2297,7 +2297,7 @@ impl EcoAi {
         };
         let cells = (0..SQ * SQ).map(|k| Pos::new(sx * SQ + k % SQ, sy * SQ + k / SQ)).filter(|&p| g.world.inside(p));
         cells
-            .map(|p| (p, g.world.resource[g.world.idx(p)]))
+            .map(|p| (p, g.stands_at(g.world.idx(p))))
             .filter(|&(p, r)| r >> 4 == kind && r & 15 > 0 && g.eco_of(p.offset(beside, beside)) == eco)
             .map(|(_, r)| u32::from(r & 15))
             .sum()
@@ -2927,7 +2927,7 @@ impl EcoAi {
             if w.owner[i] != player || w.flags[i] & crate::world::flag::PLACEMENT != 0 {
                 continue;
             }
-            let r = w.resource[i];
+            let r = g.stands_at(i);
             if (r >> 4 == 6 || r >> 4 == 7) && r & 15 > 0 {
                 continue;
             }

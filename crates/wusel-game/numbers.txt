@@ -390,6 +390,7 @@ eyecatcher9.cost.boards 0 1 2 4 5 6 7 8
 eyecatcher9.cost.gold 0 1 2 4 5 6 7 8
 eyecatcher9.cost.stone 0 1 2 4 5 6 7 8
 eyecatcher9.health 0 1 2 4 5 6 7 8
+ferry.allies -
 ferry.armor 0 1 2 4 5 6 7 8
 ferry.cost.boards 0 1 2 4 5 6 7 8
 ferry.cost.iron 0 1 2 4 5 6 7 8
@@ -997,6 +998,7 @@ towers.damage.stones -
 towers.door -
 towers.range -
 towers.repair -
+trade.outside -
 transportship.armor 0 1 2 4 5 6 7 8
 transportship.cost.boards 0 1 2 4 5 6 7 8
 transportship.cost.iron 0 1 2 4 5 6 7 8
@@ -1063,4 +1065,5 @@ woodcutter.health 0 1 2 4 5 6 7 8
 woodcutter.output -
 woodcutter.pause 0 1 2 4 5 6 7 8
 woodcutter.radius 0 1 2 4 5 6 7 8
+work.anywhere -
 workers.step -
