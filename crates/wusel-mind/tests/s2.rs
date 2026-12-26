@@ -121,6 +121,37 @@ fn a_saved_mind_goes_on() {
     assert!(a.buildings > 6, "{a:?}");
 }
 
+/// A program builds and gives orders like plan and rules, and goes on after loading.
+#[test]
+fn a_program_plays() {
+    const SCRIPT: &str = r#"
+        me:want("well", 3)
+        me:want("land", 100)
+        memory.begun = (memory.begun or 0) + 1
+        if memory.begun == 1 then after(2 * minute, function() me:first("stone") end) end
+        every(minute, function()
+          print(me.soldiers, me.land, me:count("well"), #enemies, me:count("board"), memory.begun)
+        end)
+    "#;
+    let beaver = Recipe { id: "mind-beaver".into(), name: "Beaver".into(), games: vec!["s2".into()], script: SCRIPT.into(), ..Recipe::default() };
+    let mut m = a_match([mind(&beaver.to_text()), usual(GameId::S2, 2)]);
+    let (mut crew, mut orders) = (Crew::default(), Vec::new());
+    let given = run(&mut m, &mut crew, &mut orders, 6 * MINUTE);
+    let first = |all: &[Order]| all.iter().filter(|o| matches!(o, Order::S2(Command::Transport { .. }))).count();
+    assert_eq!(first(&given), 1, "stones come first, once");
+    let said = |crew: &Crew, m: &Match| crew.plans(1, m).unwrap().into_iter().filter(|l| l.starts_with("script, ")).collect::<Vec<_>>();
+    let last = said(&crew, &m).pop().unwrap();
+    let numbers: Vec<i64> = last.split_once(": ").unwrap().1.split('\t').map(|n| n.parse().unwrap()).collect();
+    assert!(numbers[0] > 0 && numbers[1] > 0 && numbers[3..] == [1, numbers[4], 1], "{last}");
+    let mut again = Match::from_bytes(&m.to_bytes(), &Rulebook::default()).unwrap();
+    let mut its_crew = Crew::from_bytes(&crew.to_bytes());
+    let given = run(&mut again, &mut its_crew, &mut orders, 6 * MINUTE);
+    assert_eq!(first(&given), 0);
+    let last = said(&its_crew, &again).pop().unwrap();
+    assert!(last.ends_with("\t2"), "it knows that it began before: {last}");
+    assert!(count(&again, BuildingType::Well) >= 2, "{:?}", its_crew.plans(1, &again));
+}
+
 /// Every style builds and none of them breaks down.
 #[test]
 fn every_style_builds() {

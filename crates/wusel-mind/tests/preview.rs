@@ -91,6 +91,40 @@ fn it_says_what_is_wrong() {
     assert!(matches!(one(Settings { map, ..Settings::default() }, book), Some(End::Failed(_))));
 }
 
+/// A program beside a plan that is empty: what it says can be read, and what it wants is built.
+#[test]
+fn a_program_plays() {
+    const SCRIPT: &str = r#"
+        me:want("woodcutter", 5)
+        me:want("sawmill", 2)
+        print(me:build("stonecutter", 1))
+        rule{ when = { { "time", ">", 2 } }, does = { { "mood", me, "expansion", 30, 5 }, { "expand", me, 1 } }, times = 1 }
+        every(minute, function()
+          print(me.soldiers, me.land, me:count("woodcutter"), me:count("sawmill"), enemies[1].alive, enemies[1].soldiers)
+        end)
+        after(5 * minute, function() print(me:attack(enemies[1])) end)
+    "#;
+    let play = |game: GameId, book: Rulebook| {
+        let recipe = Recipe { id: "mind-beaver".into(), name: "Beaver".into(), games: vec!["s2".into(), "s4".into()], script: SCRIPT.into(), ..Recipe::default() };
+        let opponent = Opponent::Computer(wusel_mind::play::usual(game, 1));
+        let r = Preview::start(recipe, Settings { game, minutes: 12, level: 3, opponent, ..Settings::default() }, book).wait();
+        assert_eq!(r.end, Some(End::Played), "{:?}", r.refused);
+        let said: Vec<&str> = r.said.iter().map(|s| s.text.as_str()).collect();
+        assert!(r.said.iter().all(|s| !s.is_error) && said.len() >= 12, "{said:#?}");
+        assert_eq!(said[0], "true");
+        let last: Vec<&str> = said.last().unwrap().split('\t').collect();
+        assert!(last[0] != "0" && last[1] != "0" && last[4] == "true", "{last:?}");
+        assert!(last[2].parse::<u32>().unwrap() >= 3 && last[3].parse::<u32>().unwrap() >= 1, "{last:?}");
+        eprintln!("{game:?}: {said:#?} in {:.2} s", r.took.as_secs_f32());
+    };
+    if files::folder(GameId::S2).is_some() {
+        play(GameId::S2, Rulebook::default());
+    }
+    if let Some(book) = book() {
+        play(GameId::S4, book);
+    }
+}
+
 /// Settlers II, with its files.
 #[test]
 fn settlers_ii_too() {
