@@ -737,7 +737,9 @@ page-minds-own = Créer le tien
 page-cheats = triche
 page-cheats-so = Il triche :
 page-cheats-not = Il ne triche pas.
-page-cheats-but = Il ne triche pas, mais :
+page-bonus = bonus
+page-bonus-so = Bonus :
+page-bonus-help = Un bonus n’est pas de la triche : ce joueur ordinateur l’a dès le début et ne reçoit rien de plus pendant la partie.
 page-cheat-help = Permet à ce joueur ordinateur ce que les humains ne peuvent pas faire.
 page-cheat-sight = connaît toute la carte
 page-cheat-mines = ses mines ne s’épuisent jamais
@@ -759,7 +761,8 @@ page-handicap-settlers = Colons par maison
 page-handicap-settlers-help = Combien de colons en plus ou en moins sortent d’une nouvelle maison.
 page-all-handicap-pick-help = Pour tous les joueurs ordinateur à la fois. Hardcore : leurs soldats ont 10 % de force et 20 % de santé en plus, et 30 % de colons en plus vivent dans une maison.
 page-cheat-start = commence avec plus
-page-cheat-start-what = Au début, il a { $goods } marchandises, { $people } colons et { $soldiers } soldats de plus que vous.
+page-cheat-start-with = commence avec { $goods } marchandises, { $people } colons et { $soldiers } soldats de plus
+page-cheat-start-with-people = commence avec { $goods } marchandises et { $people } colons de plus
 
 # People at one screen
 

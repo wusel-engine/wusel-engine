@@ -323,7 +323,7 @@ pub fn cheat(c: Cheat) -> (Text, Text) {
             ],
         ),
         Cheat::Strength => (
-            ["Soldiers fight better", "Soldaten kämpfen besser", "Soldados más fuertes", "Soldats plus forts", "Солдаты сильнее", "士兵战斗力更强"],
+            ["Bonus: soldiers fight better", "Bonus: Soldaten kämpfen besser", "Ventaja: soldados más fuertes", "Bonus : soldats plus forts", "Бонус: солдаты сильнее", "加成：士兵战斗力更强"],
             [
                 "They are stronger than a person's would be on the same land.",
                 "Sie sind stärker, als es die eines Menschen auf demselben Land wären.",
@@ -367,7 +367,7 @@ pub fn cheat(c: Cheat) -> (Text, Text) {
             ],
         ),
         Cheat::Start => (
-            ["Starts with more", "Beginnt mit mehr", "Empieza con más", "Commence avec plus", "Начинает с бо́льшим", "开局资源更多"],
+            ["Bonus: starts with more", "Bonus: beginnt mit mehr", "Ventaja: empieza con más", "Bonus : commence avec plus", "Бонус: начинает с бо́льшим", "加成：开局资源更多"],
             [
                 "It has more goods, builders and, from the middle level on, soldiers at the start.",
                 "Er hat zu Beginn mehr Waren, Bauarbeiter und ab der mittleren Stufe Soldaten.",
@@ -380,12 +380,12 @@ pub fn cheat(c: Cheat) -> (Text, Text) {
     }
 }
 pub const CHEATS_SEEN: Text = [
-    "Everybody in the match sees which cheats it has.",
-    "Alle in der Partie sehen, womit er schummelt.",
-    "Todos en la partida ven qué trampas tiene.",
-    "Tout le monde dans la partie voit comment il triche.",
-    "Все в партии видят, как он хитрит.",
-    "比赛中的所有人都能看到它的作弊方式。",
+    "Everybody in the match sees how it cheats and which bonus it has.",
+    "Alle in der Partie sehen, womit er schummelt und welchen Bonus er hat.",
+    "Todos en la partida ven qué trampas y qué ventajas tiene.",
+    "Tout le monde dans la partie voit comment il triche et quel bonus il a.",
+    "Все в партии видят, как он хитрит и какой у него бонус.",
+    "比赛中的所有人都能看到它的作弊方式和加成。",
 ];
 pub const AMOUNT: Text = ["How much at a time", "Wie viel auf einmal", "Cuánto cada vez", "Combien à la fois", "Сколько за раз", "每次数量"];
 pub const EVERY: Text = ["Time between", "Zeit dazwischen", "Tiempo entre medias", "Temps entre deux", "Промежуток", "间隔时间"];

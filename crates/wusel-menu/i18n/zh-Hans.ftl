@@ -730,7 +730,9 @@ page-minds-own = 自己做一个
 page-cheats = 作弊
 page-cheats-so = 它会作弊：
 page-cheats-not = 它不作弊。
-page-cheats-but = 它不作弊，但是：
+page-bonus = 加成
+page-bonus-so = 加成：
+page-bonus-help = 加成不算作弊：这个电脑玩家从一开始就拥有它，对局中不会再得到别的东西。
 page-cheat-help = 允许这个电脑玩家做到人类玩家做不到的事。
 page-cheat-sight = 知道整张地图
 page-cheat-mines = 它的矿山永不枯竭
@@ -752,7 +754,8 @@ page-handicap-settlers-help = 新建的住宅会多出或少出多少居民。
 page-all-handicap-pick-help = 一次设定所有电脑玩家。硬核：士兵战力高 10%，生命多 20%，每座住宅多住 30% 的居民。
 page-cheat-settlers = 免费获得定居者
 page-cheat-start = 开局资源更多
-page-cheat-start-what = 开局时它比你多 { $goods } 件货物、{ $people } 名居民和 { $soldiers } 名士兵。
+page-cheat-start-with = 开局多 { $goods } 件货物、{ $people } 名居民和 { $soldiers } 名士兵
+page-cheat-start-with-people = 开局多 { $goods } 件货物和 { $people } 名居民
 
 # People at one screen
 

@@ -964,6 +964,7 @@ ai-level-hard = 困难
 ai-level-very-hard = 非常困难
 ai-level-classic = 和从前一样
 ai-cheats = 作弊
+ai-bonus = 加成
 tribe-romans = 罗马人
 tribe-vikings = 维京人
 tribe-mayans = 玛雅人

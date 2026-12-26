@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use wusel_input::{device::PadButton as B, key::Key};
 use wusel_match::{
     GameId,
-    ai::{Cheat, Temper},
+    ai::{Cheat, Computer, Temper},
     script::state::Setting as OfMode,
     setup::{Tribe, Wish},
 };
@@ -395,9 +395,9 @@ fn another_computer_player_and_its_tribes() {
     d.click("others");
     assert!(d.reads("Gudrun the Quick"), "{:?}", d.texts());
     d.click("ai:gudrun");
-    // (to know the map is said, but not called cheating)
+    // (to know the map is said, but it is normal for a computer player)
     assert!(who(&d, 2).contains("Gudrun the Quick") && !who(&d, 2).contains('*'), "{}", who(&d, 2));
-    assert!(d.reads("It does not cheat, but:") && d.reads("knows the whole map"));
+    assert!(d.reads("It does not cheat.") && d.reads("knows the whole map") && !d.reads("Bonus:"));
     assert!(d.reads("only a behaviour of its own"));
     let s = d.menu.world.setup.clone().unwrap();
     assert_eq!(s.place(2).unwrap().computer.as_ref().unwrap().cheats, [Cheat::Sight]);
@@ -423,7 +423,7 @@ fn another_computer_player_and_its_tribes() {
     assert!(who(&d, 2).contains("peaceful"), "{}", who(&d, 2));
     d.click("cheat:sight");
     assert_eq!(d.menu.world.setup.as_ref().unwrap().place(2).unwrap().computer.as_ref().unwrap().cheats, [Cheat::Sight]);
-    assert!(!who(&d, 2).contains('*') && d.reads("It does not cheat, but:"));
+    assert!(!who(&d, 2).contains('*') && d.reads("It does not cheat.") && d.reads("knows the whole map"));
     d.push(1, B::East);
     assert!(!d.ui.is_open("seat"));
     d.click("begin");
@@ -437,13 +437,51 @@ fn guests_see_who_cheats() {
     w.machine = 1;
     let s = w.setup.as_mut().unwrap();
     let c = s.place_mut(4).unwrap().computer.as_mut().unwrap();
-    (c.ai, c.name, c.cheats) = ("not-here".into(), "Stranger".into(), vec![Cheat::Mines, Cheat::Strength]);
+    (c.ai, c.name, c.cheats) = ("not-here".into(), "Stranger".into(), vec![Cheat::Mines, Cheat::Strength, Cheat::Goods]);
     let mut d = desk(w);
     d.show("free");
     assert!(who(&d, 4).contains("Stranger") && who(&d, 4).contains('*'), "{}", who(&d, 4));
     assert!(d.menu.shown().note.contains("*\u{a0}cheats"), "the page says what the star means");
     d.click("who:4");
-    assert!(d.reads("its mines never run dry") && d.reads("its soldiers fight better"));
+    assert!(d.reads("It cheats:") && d.reads("gets goods for nothing") && d.reads("its mines never run dry"));
+    assert!(d.reads("Bonus:") && d.reads("its soldiers fight better"));
+}
+
+/// The choice of the strength for all has the star at the levels that cheat, with the word for it,
+/// and the page says what it means.
+#[test]
+fn the_choice_says_which_levels_cheat() {
+    let mut w = sample::room_world();
+    let s = w.setup.as_mut().unwrap();
+    s.places.iter_mut().filter(|p| p.computer.is_some()).for_each(|p| p.computer = Some(Computer::new("gudrun", 3)));
+    let mut d = desk(w);
+    d.show("free");
+    let page = d.menu.shown();
+    let Some(Body::Pick(p)) = page.part("level") else { panic!("no choice") };
+    let marked: Vec<bool> = p.names.iter().map(|n| n.contains('*')).collect();
+    assert_eq!(marked, [false, false, true], "{:?}", p.names);
+    assert!(p.notes[0].is_empty() && p.notes[2].contains("cheats") && p.help.contains("cheats"), "{:?} {}", p.notes, p.help);
+    assert!(page.note.contains("*\u{a0}cheats"), "{}", page.note);
+}
+
+/// Better soldiers and more at the start are a bonus. It is said, but nobody calls it cheating.
+#[test]
+fn a_bonus_is_no_cheating() {
+    let mut w = sample::room_world();
+    w.machine = 1;
+    let s = w.setup.as_mut().unwrap();
+    s.places.iter_mut().for_each(|p| p.computer.iter_mut().for_each(|c| c.cheats.clear()));
+    let c = s.place_mut(4).unwrap().computer.as_mut().unwrap();
+    (c.ai, c.name, c.cheats) = ("not-here".into(), "Stranger".into(), vec![Cheat::Strength, Cheat::Start]);
+    let mut d = desk(w);
+    d.show("free");
+    assert!(who(&d, 4).contains("Stranger") && !who(&d, 4).contains('*'), "{}", who(&d, 4));
+    assert!(!d.menu.shown().note.contains('*'), "{}", d.menu.shown().note);
+    d.click("who:4");
+    assert!(d.reads("Stranger (") && d.reads("bonus)"), "{:?}", d.texts());
+    assert!(d.reads("It does not cheat.") && !d.reads("It cheats:"));
+    // (how much more goes by its level)
+    assert!(d.reads("Bonus:") && d.reads("its soldiers fight better") && d.reads("goods, ") && d.reads("soldiers more"), "{:?}", d.texts());
 }
 
 #[test]

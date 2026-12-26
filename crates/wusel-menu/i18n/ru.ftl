@@ -743,7 +743,9 @@ page-minds-own = Создать своего
 page-cheats = жульничает
 page-cheats-so = Он жульничает:
 page-cheats-not = Он не жульничает.
-page-cheats-but = Он не жульничает, но:
+page-bonus = бонус
+page-bonus-so = Бонус:
+page-bonus-help = Бонус — это не жульничество: он есть у этого компьютерного игрока с самого начала, и в партии он больше ничего не получает.
 page-cheat-help = Разрешает этому компьютерному игроку то, чего не могут люди.
 page-cheat-sight = знает всю карту
 page-cheat-mines = его шахты никогда не истощаются
@@ -765,7 +767,8 @@ page-handicap-settlers = Поселенцев в доме
 page-handicap-settlers-help = Насколько больше или меньше поселенцев выходит из нового дома.
 page-all-handicap-pick-help = Для всех компьютерных игроков сразу. Хардкор: их солдаты на 10 % сильнее, здоровья у них на 20 % больше, а в доме живёт на 30 % больше поселенцев.
 page-cheat-start = начинает с большим запасом
-page-cheat-start-what = В начале у него больше, чем у вас: товаров на { $goods }, поселенцев на { $people }, солдат на { $soldiers }.
+page-cheat-start-with = начинает с большим запасом: товаров на { $goods }, поселенцев на { $people }, солдат на { $soldiers } больше
+page-cheat-start-with-people = начинает с большим запасом: товаров на { $goods }, поселенцев на { $people } больше
 
 # People at one screen
 

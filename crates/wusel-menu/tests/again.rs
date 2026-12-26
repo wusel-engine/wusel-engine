@@ -575,12 +575,11 @@ fn every_place_has_a_computer_player() {
     take(&mut d, small);
     let full = |level: u8, places: u8| std::iter::once(0).chain((1..places).map(|_| level)).collect::<Vec<u8>>();
     assert_eq!((levels(&d), at(&d)), (full(2, small), Some(1)));
-    // the choice says in words who cheats, and the page does
+    // the one of Settlers IV is given nothing in a match: nobody calls it cheating
     let page = d.menu.shown();
     let Some(Body::Pick(p)) = page.part("level") else { panic!("no choice") };
-    assert!(!p.names[0].contains('*') && p.names[1].contains('*'), "{:?}", p.names);
-    assert!(p.notes[0].is_empty() && p.notes[1].contains("cheats") && p.help.contains("cheats"), "{:?} {}", p.notes, p.help);
-    assert!(page.note.contains('*'), "{}", page.note);
+    assert!(!p.names.iter().any(|n| n.contains('*')) && p.notes.iter().all(|n| n.is_empty()), "{:?} {:?}", p.names, p.notes);
+    assert!(!p.help.contains("cheats") && !page.note.contains('*'), "{} {}", p.help, page.note);
     d.say("computers", What::Choose(2));
     assert_eq!((levels(&d), at(&d)), (full(3, small), Some(2)));
     // one is chosen by hand, one place stays free and one is closed

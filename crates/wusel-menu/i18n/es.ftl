@@ -737,7 +737,9 @@ page-minds-own = Crear uno propio
 page-cheats = hace trampas
 page-cheats-so = Hace trampas:
 page-cheats-not = No hace trampas.
-page-cheats-but = No hace trampas, pero:
+page-bonus = ventaja
+page-bonus-so = Ventaja:
+page-bonus-help = Una ventaja no es hacer trampas: este jugador del ordenador la tiene desde el principio y no recibe nada más en la partida.
 page-cheat-help = Permite a este jugador del ordenador lo que las personas no pueden hacer.
 page-cheat-sight = conoce todo el mapa
 page-cheat-mines = sus minas nunca se agotan
@@ -759,7 +761,8 @@ page-handicap-settlers = Colonos por casa
 page-handicap-settlers-help = Cuántos colonos más o menos salen de una casa nueva.
 page-all-handicap-pick-help = Para todos los jugadores IA a la vez. Hardcore: sus soldados tienen un 10 % más de fuerza y un 20 % más de salud, y en cada casa vive un 30 % más de colonos.
 page-cheat-start = empieza con más
-page-cheat-start-what = Al empezar tiene { $goods } mercancías, { $people } colonos y { $soldiers } soldados más que tú.
+page-cheat-start-with = empieza con { $goods } mercancías, { $people } colonos y { $soldiers } soldados más
+page-cheat-start-with-people = empieza con { $goods } mercancías y { $people } colonos más
 
 # People at one screen
 

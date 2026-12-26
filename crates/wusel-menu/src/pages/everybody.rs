@@ -217,7 +217,8 @@ impl Menu {
             page = page.with("temper", Body::Pick(self.pick("all-temper", "all-temper", names, at.unwrap_or(Temper::ALL.len()))));
         }
         if let Some(on) = now.as_ref().and_then(|c| Menu::start_of_all(s, c)) {
-            let more = Entry::new(self.id("all-start"), &self.t("cheat-start"), &self.t("cheat-help"), Value::Switch(on));
+            let (name, help) = self.cheat_switch(Cheat::Start);
+            let more = Entry::new(self.id("all-start"), &name, &help, Value::Switch(on));
             page = page.with("cheats", Body::Options(vec![more].into()));
         }
         let (teams, at) = Menu::teams_of_all(s);
