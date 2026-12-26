@@ -1527,8 +1527,11 @@ fn options(s: &mut Sheet) -> usize {
     }
     s.press(6, 82, sign::LOAD, Act::Open(Window::Load));
     if s.cx.game.rules().tries {
-        s.press(10, 82, sign::UNKNOWN, Act::All(vec![Act::Close, game(Action::TryThings)]));
-        s.tip(s.cx.own(Word::Simulation));
+        // (a hammer: things are changed by hand there, and the question mark is the help's)
+        if let Some(hammer) = good(Good::Hammer) {
+            s.button(10, 82, hammer, Act::All(vec![Act::Close, game(Action::TryThings)]));
+            s.tip(s.cx.own(Word::Simulation));
+        }
     }
     let keys = !s.cx.texts().keys.is_empty();
     let ours = s.cx.has_settings();

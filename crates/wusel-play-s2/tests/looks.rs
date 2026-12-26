@@ -433,12 +433,23 @@ fn a_minute_ahead() {
 /// Whoever plays alone finds the panel for trying things in the main window, and nobody else does.
 #[test]
 fn a_way_to_the_simulation() {
-    let Some(mut desk) = desk_of(&[Some(0)], options()) else { return };
+    let Some(desk) = desk_of(&[Some(0)], options()) else { return };
+    leads_to_the_simulation(desk, Window::MainMenu);
+}
+
+/// In The Settlers I it is in the window with the options.
+#[test]
+fn a_way_to_the_simulation_in_the_first_game() {
+    let Some(((folder, state), gpu)) = new_land().zip(gpu()) else { return };
+    leads_to_the_simulation(Desk::first(gpu, folder, state, &[Some(0)], options(), (1280, 960)), Window::GameMenu);
+}
+
+fn leads_to_the_simulation(mut desk: Desk, window: Window) {
     let button = |act: &Act| matches!(act, Act::All(all) if all.contains(&Act::Game(Action::TryThings)));
     let state = desk.state.clone();
     for tries in [false, true] {
         desk.table.mode(Mode { tries, ..Mode::default() });
-        desk.table.open(&state, 0, Window::MainMenu);
+        desk.table.open(&state, 0, window);
         desk.wait(0.5);
         assert_eq!(desk.find_control(0, button).is_some(), tries);
     }
