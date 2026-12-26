@@ -205,6 +205,8 @@ pub struct Home {
     /// Texts of files somebody has dropped on the window.
     dropped: String,
     shell: shell::Shell,
+    /// Where the first page leaves the most room for it, in a window of this size.
+    roomy: Option<((u32, u32), (f32, f32))>,
     /// The match in a frame on the page.
     framed: Option<Framed>,
     minds: minds::Open,
@@ -578,6 +580,7 @@ impl Home {
             shelf: library::Shelf::open(),
             dropped: String::new(),
             shell: shell::Shell::new(gpu.clone(), format),
+            roomy: None,
             framed: None,
             minds: None,
             bench: None,
@@ -931,7 +934,14 @@ impl Home {
         self.fit();
         match self.shows_match() {
             Some(view) => {
-                self.shell.window = self.look.skin.window();
+                // (looked at until the match is there: what comes and goes on the page later moves nothing)
+                let known = self.shell.is_there() && self.roomy.is_some_and(|r| r.0 == view.size);
+                if !known && !view.framed && self.menu.page() == "start" && self.menu.top() == wusel_ui::node::id("start") {
+                    let (all, taken) = (self.ui.screen(), self.ui.places());
+                    let at = shell::roomiest(taken.into_iter().map(|p| p.1), (all.w, all.h));
+                    self.roomy = at.map(|at| (view.size, at)).or(self.roomy);
+                }
+                self.shell.window = self.look.skin.window().or(self.roomy.map(|r| r.1));
                 let ready = self.maps.done && (!view.framed || self.clock > SETTLED && !self.is_drawing());
                 self.shell.go_on(dt, &self.menu.world.maps, ready, view, self.menu.world.alone());
             }

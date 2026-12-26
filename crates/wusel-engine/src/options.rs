@@ -258,7 +258,8 @@ fn written(o: &Opt, v: i32) -> String {
 
 fn read(o: &Opt, word: &str) -> Option<i32> {
     match o.kind {
-        Kind::Choice(words) => words.iter().position(|w| w.0 == word).map(|n| n as i32),
+        // (a number is from when it was a switch)
+        Kind::Choice(words) => words.iter().position(|w| w.0 == word).map(|n| n as i32).or_else(|| word.parse().ok().map(|v| o.clean(v))),
         _ => word.parse().ok().map(|v| o.clean(v)),
     }
 }
