@@ -241,7 +241,7 @@ pub fn wiki() -> String {
             }
         }
     }
-    let _ = write!(p, "\n`land` counts points of land. `has` also knows {}.\n", list(&words::ABILITIES));
+    let _ = write!(p, "\n`land` counts points of land, `trees` and `rocks` what grows and lies there, whoever owns that. `has` also knows {}.\n", list(&words::ABILITIES));
     p
 }
 
