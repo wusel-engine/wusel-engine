@@ -265,6 +265,8 @@ pub struct Text {
     /// At most so many lines, 0: as many as needed. What still does not fit
     /// at the smallest size moves past.
     pub lines: u16,
+    /// So many times as large as others of its role: for what somebody reads at leisure.
+    pub times: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -960,6 +962,14 @@ impl Node {
     }
 
     #[inline]
+    pub fn times(mut self, n: f32) -> Node {
+        if let Kind::Text(t) = &mut self.kind {
+            t.times = n;
+        }
+        self
+    }
+
+    #[inline]
     pub fn tone(mut self, t: Tone) -> Node {
         match &mut self.kind {
             Kind::Text(x) => x.tone = t,
@@ -1035,7 +1045,7 @@ pub fn space() -> Node {
 }
 
 fn words(s: &str, role: Role) -> Text {
-    Text { text: s.into(), rich: false, role, tone: Tone::Ink, align: 0.0, lines: 1 }
+    Text { text: s.into(), rich: false, role, tone: Tone::Ink, align: 0.0, lines: 1, times: 1.0 }
 }
 
 /// Text of any length.

@@ -407,6 +407,11 @@ impl Lay<'_> {
         self.m.styles[r as usize]
     }
 
+    fn style_of(&self, t: &crate::node::Text) -> crate::text::Style {
+        let s = self.style(t.role);
+        if t.times == 1.0 { s } else { crate::text::Style { size: (s.size * t.times).round().max(s.min), ..s } }
+    }
+
     /// Of an open choice: the widths of its options.
     pub fn options(&mut self, i: usize) -> Vec<f32> {
         let Kind::Choice { names, .. } = &self.t.items[i].node.kind else { return Vec::new() };
@@ -491,7 +496,7 @@ impl Lay<'_> {
             }
             Kind::Text(x) => {
                 let x = x.clone();
-                let w = self.fonts.widths(&x.text, x.rich, &self.style(x.role)).0 + 1.0;
+                let w = self.fonts.widths(&x.text, x.rich, &self.style_of(&x)).0 + 1.0;
                 if x.lines == 1 { w } else { w.min(m.px(PARAGRAPH)) }
             }
             Kind::Hint { text, .. } => {
@@ -557,7 +562,7 @@ impl Lay<'_> {
             Kind::Text(_) if self.t.items[i].node.whole || self.t.items[i].node.begun => 0.0,
             Kind::Text(x) => {
                 let x = x.clone();
-                let s = self.style(x.role);
+                let s = self.style_of(&x);
                 let (whole, word) = self.fonts.widths(&x.text, x.rich, &s);
                 let w = match x.lines {
                     1 => whole,
@@ -762,7 +767,7 @@ impl Lay<'_> {
             Kind::Scroll { .. } => kids.first().map_or(0.0, |k| self.height(*k, w)),
             Kind::Text(x) => {
                 let x = x.clone();
-                let s = self.style(x.role);
+                let s = self.style_of(&x);
                 match x.lines {
                     1 => (s.size * s.line).ceil(),
                     n if self.t.items[i].node.begun => self.fonts.begin(&x.text, &s, w, n).h,
@@ -1012,7 +1017,7 @@ impl Lay<'_> {
             Kind::Scene(_) => self.place_scene(i, inner),
             Kind::Text(x) if self.t.items[i].node.begun => {
                 let x = x.clone();
-                let s = self.style(x.role);
+                let s = self.style_of(&x);
                 let mut laid = self.fonts.begin(&x.text, &s, inner.w, x.lines);
                 while laid.h > inner.h + 1.0 && laid.lines.len() > 1 {
                     laid = self.fonts.begin(&x.text, &s, inner.w, laid.lines.len() as u16 - 1);
@@ -1021,7 +1026,7 @@ impl Lay<'_> {
             }
             Kind::Text(x) => {
                 let x = x.clone();
-                let s = self.style(x.role);
+                let s = self.style_of(&x);
                 let mut laid = self.fonts.lay(&x.text, x.rich, &s, inner.w, x.lines);
                 if x.lines == 1 && laid.size * TIGHT > inner.h && laid.size > s.min {
                     // a line lower than the letters are high: smaller letters
