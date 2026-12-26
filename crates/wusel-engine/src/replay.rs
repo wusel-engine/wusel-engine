@@ -1810,11 +1810,11 @@ mod tests {
             assert_eq!(again.header.seats, [(1, Some("Player 1".to_owned()), false), (2, Some("Player 2".to_owned()), true)]);
             let mut v = Viewer::of(again).unwrap();
             v.set_speed(8.0);
-            let (mut acc, mut hash) = (0.0, 0);
+            let mut acc = 0.0;
             while !v.ended() {
-                v.advance(1000.0, &mut acc, |g, _| hash = g.state_hash());
+                v.advance(1000.0, &mut acc, |_, _| {});
             }
-            assert_eq!(hash, game.state_hash());
+            assert_eq!((v.tick(), v.game().state_hash()), (game.tick(), game.state_hash()));
         }
         let _ = std::fs::remove_dir_all(&tmp);
     }
@@ -1850,14 +1850,26 @@ mod tests {
         let mf = wusel_match::setup::random::settlers_iv(map).unwrap();
         let mut game = Match::from(Game::from_map(&mf, rules).unwrap());
         let mut rec = Recorder::start_with(&store, &game, false, 2, "test map", &[(1, Some("Tester".into()), false)], false).unwrap();
-        let mut hashes = Vec::new();
         // past a keyframe, so seeking crosses one
         let n = KEYFRAME_TICKS as u32 + 300;
+        // to these ticks, and from the last one on by so many seconds
+        let (ticks, jumps) = ([n - 150, 20, 700], [-10, -45, 100, -1000, 95]);
+        let (mut at, second) = (i64::from(ticks[2]), i64::from(game.tick_ms()));
+        let goals = jumps.map(|by| {
+            at = (at + by * 1000 / second).clamp(0, n.into());
+            at as u32
+        });
+        // (a difference stays, and to calculate a hash takes longer than the tick itself: only of
+        // what is looked at again)
+        let looked_at = |t: u32| t % 7 == 0 || t == n || ticks.contains(&t) || goals.contains(&t);
+        let mut hashes = std::collections::BTreeMap::from([(0, game.state_hash())]);
         for t in 0..n {
             let cmds = if t % 50 == 7 { vec![(1u8, Command::Wander { player: 1, on: t % 100 == 7 }.into())] } else { Vec::new() };
             game.step(&cmds);
             rec.tick(&cmds, &game);
-            hashes.push(game.state_hash());
+            if looked_at(game.tick()) {
+                hashes.insert(game.tick(), game.state_hash());
+            }
         }
         let path = rec.path.clone();
         drop(rec);
@@ -1871,9 +1883,8 @@ mod tests {
         while !v.ended() {
             v.advance(1000.0, &mut acc, |g, _| {
                 seen += 1;
-                // (a difference stays; to calculate this takes longer than the tick itself)
                 if g.tick() % 7 == 0 || g.tick() == n {
-                    assert_eq!(g.state_hash(), hashes[g.tick() as usize - 1], "playback differs at {}", g.tick());
+                    assert_eq!(g.state_hash(), hashes[&g.tick()], "playback differs at {}", g.tick());
                 }
             });
         }
@@ -1887,12 +1898,12 @@ mod tests {
         }
         assert!(ran.abs_diff(1000 / session.running().tick_ms()) <= 1, "{ran} ticks in a second");
         // jumps land on the same states as the first run, at once or in the background
-        for back in [n - 150, 20, 700] {
+        for back in ticks {
             v.seek(back);
-            assert_eq!((v.tick(), v.game().state_hash()), (back, hashes[back as usize - 1]));
+            assert_eq!((v.tick(), v.game().state_hash()), (back, hashes[&back]));
         }
         v.set_paused(true);
-        for by in [-10, -45, 100, -1000, 95] {
+        for (by, to) in jumps.into_iter().zip(goals) {
             v.jump(by);
             let goal = v.time().0;
             let begun = std::time::Instant::now();
@@ -1902,9 +1913,8 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(5));
                 v.advance(5.0, &mut acc, |_, _| {});
             }
-            let t = v.tick() as usize;
-            assert_eq!(v.time().0, goal);
-            assert!(t == 0 || v.game().state_hash() == hashes[t - 1], "after a jump to {t}");
+            assert_eq!((v.time().0, v.tick()), (goal, to), "a jump by {by} s");
+            assert_eq!(v.game().state_hash(), hashes[&to], "after a jump to {to}");
         }
         let (pos, len) = v.time();
         assert!(pos < len);

@@ -395,7 +395,10 @@ mod tests {
         let mut session = Session::local(game, 1);
         let Session::Local { game, past, .. } = &mut session else { unreachable!() };
         *past = Some(Box::new(Turn::new(game)));
-        let mut hashes = vec![0];
+        // (only of the ticks that somebody comes back to: a hash takes longer than a tick)
+        let there = 600 - Step::Ten.ticks(game.tick_ms()) + 1;
+        let mut hashes = std::collections::BTreeMap::new();
+        let mut played = 0;
         let wander = |on| Order::from(Command::Wander { player: 1, on });
         for t in 0..600 {
             if t % 100 == 50 {
@@ -403,10 +406,13 @@ mod tests {
             }
             session.advance_with(tick_ms, &mut acc, |m, orders| {
                 rec.tick(orders, m);
-                hashes.push(m.state_hash());
+                played += 1;
+                if [there, 600].contains(&m.tick()) {
+                    hashes.insert(m.tick(), m.state_hash());
+                }
             });
         }
-        assert_eq!((session.running().tick(), hashes.len()), (600, 601));
+        assert_eq!((session.running().tick(), played), (600, 600));
 
         // ten seconds back, and a single step on: that stands still
         press(&mut session, &mut paused, Control::By(Step::Ten, false));
@@ -414,9 +420,8 @@ mod tests {
         press(&mut session, &mut paused, Control::By(Step::Tick, true));
         assert!(paused);
         arrive(&mut session, &mut acc);
-        let there = 600 - Step::Ten.ticks(session.running().tick_ms()) + 1;
         assert_eq!((session.running().tick(), session.live().tick()), (there, 600));
-        assert_eq!(session.running().state_hash(), hashes[there as usize]);
+        assert_eq!(session.running().state_hash(), hashes[&there]);
         assert!(session.take_jumped() && !session.take_jumped());
         // to look at a player, or to show a place, is not to play
         session.command(1, Order::Cheat(wusel_match::cheats::Trick::Look));
@@ -458,7 +463,7 @@ mod tests {
         assert!(line.is_chosen(Control::Way(1)) && !line.note(Control::Way(1)).is_empty());
         drop(line);
         press(&mut session, &mut paused, Control::Way(0));
-        assert_eq!((session.running().tick(), session.running().state_hash()), (600, hashes[600]));
+        assert_eq!((session.running().tick(), session.running().state_hash()), (600, hashes[&600]));
         assert!(paused && session.take_jumped());
 
         // a second further than anybody has played, while it stands still
