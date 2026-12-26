@@ -162,6 +162,10 @@ fn back(d: &mut Desk, kind: &str) -> Option<String> {
     if kind == "loading" && d.asked(|o| *o == wusel_menu::Out::StopLoading) > 0 {
         return None;
     }
+    // (the program goes on without the newer version, and says where)
+    if kind == "update" && d.asked(|o| *o == wusel_menu::Out::PlayOld) > 0 {
+        return None;
+    }
     Some(format!("back ends at {}", d.menu.page()))
 }
 

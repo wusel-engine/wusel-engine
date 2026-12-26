@@ -59,6 +59,11 @@ impl Table {
         self.places.iter().map(one).collect()
     }
 
+    /// Where somebody points, in pixels of the window.
+    pub fn pointer(&self, seat: usize) -> Option<(f32, f32)> {
+        self.places.get(seat).map(|p| p.pointer)
+    }
+
     /// Somebody plays here with their fingers.
     pub fn touched(&self, seat: usize) -> bool {
         self.places.get(seat).is_some_and(|p| p.touch && !p.waiting)

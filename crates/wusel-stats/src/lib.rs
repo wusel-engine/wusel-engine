@@ -35,6 +35,9 @@ pub enum Unit {
     Fields,
     /// 0 or 1.
     Switch,
+    /// The number of a balance that others made (`wusel-balance`), 0 for none: all other numbers
+    /// begin with what it says.
+    Balance,
 }
 
 /// One number.

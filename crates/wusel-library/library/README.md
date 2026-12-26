@@ -36,13 +36,16 @@ A campaign has `kind = "campaign"` and its `missions` (`id`, `title`, and `file`
 whose it is and where it is found, and the player loads it there and hands it over. All of that stands in
 `known-sources.toml`, one entry each; its first lines explain every field. Write an entry, run `cargo test -p
 wusel-library`, done: no code is needed. Whatever nobody has stated a licence for belongs there and not into
-`entries.toml`.
+`entries.toml`. If its makers keep a list of their maps with the SHA-256 of each, `index` names it: the program reads
+it from there, so that the player can look for a map and see which are there already. The maps themselves are still
+loaded on their pages.
 
 **Something is wrong.** Name, title, licence, players: write it into `corrections.toml`. It wins over everything a
 program found.
 
 **You want it gone.** Say so, without a reason. Its id goes into `removed.toml`, and it leaves the list with the next
-build. Files that players already have stay with them.
+build. Files that players already have stay with them. A map in the list of a collection is left out by a line
+`file <SHA-256>` in `official.txt`.
 
 **You changed the map.** Nothing to do for repositories we read by ourselves. Else tell us the new size and SHA-256:
 until then the game does not install the new file, as it is not the one that was checked.

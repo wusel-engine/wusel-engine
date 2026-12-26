@@ -10,7 +10,7 @@ use crate::{
     world::*,
 };
 use wusel_options::{BUILTIN, clean_name, preset::clean_description, working};
-use wusel_stats::{Stat, Subject};
+use wusel_stats::{Stat, Subject, Unit};
 use wusel_ui::{
     draw::Pic,
     node::Sign,
@@ -106,7 +106,7 @@ impl Menu {
         let Some(c) = self.made().and_then(|p| p.numbers.get(&n.tag)) else { return 0 };
         let of = |full: &String| {
             let name = full.split_once('/').map_or(full.as_str(), |f| f.1);
-            n.stats.iter().find(|s| s.name == name || s.old.contains(&name)).is_some_and(|s| part_of(s) == part)
+            n.stats.iter().find(|s| s.name == name || s.old.contains(&name)).is_some_and(|s| s.unit != Unit::Balance && part_of(s) == part)
         };
         c.0.keys().filter(|k| of(k)).count()
     }

@@ -20,7 +20,7 @@ use std::{
 use wusel_catalog::fold;
 use wusel_input::action::Action;
 use wusel_match::setup::RulesName;
-use wusel_options::{BUILTIN, clean_name, former, in_order, originals, short_list, working, working_id};
+use wusel_options::{BUILTIN, balances::{self, Balance}, clean_name, former, in_order, originals, short_list, working, working_id};
 use wusel_ui::{
     node::{Id, Sign},
     page::*,
@@ -91,11 +91,13 @@ pub enum Which {
     Used,
     Own,
     Received,
+    /// Every version of the balances that others made.
+    Versions,
     Deleted,
 }
 
 impl Which {
-    const ALL: [Which; 7] = [Which::All, Which::BuiltIn, Which::Starred, Which::Used, Which::Own, Which::Received, Which::Deleted];
+    const ALL: [Which; 8] = [Which::All, Which::BuiltIn, Which::Starred, Which::Used, Which::Own, Which::Received, Which::Versions, Which::Deleted];
 
     /// The one with this number.
     pub(crate) fn of(n: usize) -> Which {
@@ -110,14 +112,17 @@ impl Which {
             Which::Used => "presets-used",
             Which::Own => "presets-own",
             Which::Received => "presets-received",
+            Which::Versions => "presets-versions",
             Which::Deleted => "presets-deleted",
         }
     }
 
     fn has(self, p: &Preset) -> bool {
         match self {
-            Which::All | Which::Deleted => true,
-            Which::BuiltIn => p.built_in,
+            Which::Deleted => true,
+            Which::All => !p.stays || p.mark.star,
+            Which::BuiltIn => p.built_in && !p.stays,
+            Which::Versions => p.stays,
             Which::Starred => p.mark.star,
             Which::Used => p.mark.used > 0,
             Which::Own => !p.built_in && !p.mark.received,
@@ -165,8 +170,8 @@ impl Menu {
     /// What people call it.
     pub(crate) fn preset_name(&self, p: &Preset) -> String {
         match working(&p.id).or_else(|| former(&p.id)) {
-            _ if p.built_in => self.t(&format!("preset-{}", p.id)),
-            Some(base) => self.tw("preset-own", &[("name", &self.t(&format!("preset-{}", BUILTIN[base])))]),
+            _ if p.built_in => self.built_in_name(&p.id),
+            Some(built_in) => self.tw("preset-own", &[("name", &self.built_in_name(built_in))]),
             None => self.own_name(&p.name),
         }
     }
@@ -183,28 +188,62 @@ impl Menu {
         originals(name).map_or_else(|| name.into(), |rest| self.t("manner-old") + rest)
     }
 
-    /// What the preset of this machine is called, for the others.
+    pub(crate) fn built_in_name(&self, id: &str) -> String {
+        match balances::of(id) {
+            Some((b, stays)) => self.balance_name(b, stays),
+            None => self.t(&format!("preset-{id}")),
+        }
+    }
+
+    /// "UBO 4.0.6". `dated`: and from when it is, because there may be two with this name.
+    pub(crate) fn balance_name(&self, b: &Balance, dated: bool) -> String {
+        let name = self.t(&format!("preset-{}", b.family.tag()));
+        let words = if b.version.is_empty() { name } else { format!("{name} {}", b.version) };
+        let since = || self.preset_at(&b.id()).map_or(&b.date, |n| &self.world.presets[n].since);
+        if dated { format!("{words}, {}", since()) } else { words }
+    }
+
+    /// What a preset is made from: a balance that others made, or one of the three.
+    pub(crate) fn base_name(&self, p: &Preset) -> String {
+        match balances::chosen(&p.numbers) {
+            Some(b) => self.balance_name(b, false),
+            None => self.t(&format!("preset-{}", BUILTIN[p.base.min(2)])),
+        }
+    }
+
+    /// What the preset of this machine is called, for the others. Of a balance it says the version:
+    /// the newest one may be another where they are.
     pub(crate) fn rules_called(&self, changed: bool) -> RulesName {
         let Some(p) = self.world.presets.get(self.world.preset) else { return RulesName::default() };
-        let of = working(&p.id).or_else(|| former(&p.id)).map(working_id);
-        match of.or_else(|| p.built_in.then(|| p.id.clone())) {
-            Some(id) => RulesName { id, name: String::new(), changed },
-            None => RulesName { id: String::new(), name: p.name.clone(), changed },
-        }
+        let of = working(&p.id).or_else(|| former(&p.id));
+        let Some(id) = of.or_else(|| p.built_in.then_some(p.id.as_str())) else {
+            return RulesName { id: String::new(), name: p.name.clone(), changed };
+        };
+        let (id, name) = match balances::of(id) {
+            Some((b, _)) => (b.id(), self.balance_name(b, false)),
+            None => (id.into(), String::new()),
+        };
+        RulesName { id: if of.is_some() { working_id(&id) } else { id }, name, changed }
     }
 
     /// The same, read by anybody; `None` if the host's release does not say it.
     pub(crate) fn rules_name(&self, c: &RulesName) -> Option<String> {
-        let built_in = |n: usize| self.t(&format!("preset-{}", BUILTIN[n]));
-        let changed = |name: String| self.tw("preset-own", &[("name", &name)]);
-        if let Some(base) = working(&c.id) {
-            return Some(changed(built_in(base)));
-        }
-        let name = match BUILTIN.iter().position(|b| *b == c.id) {
-            Some(n) => built_in(n),
+        let of = working(&c.id);
+        let id = of.unwrap_or(&c.id);
+        let name = match balances::of(id) {
+            Some((b, _)) => self.balance_name(b, !balances::is_newest(b)),
+            None if BUILTIN.contains(&id) => self.built_in_name(id),
             None => Some(self.own_name(&clean_name(&c.name))).filter(|n| !n.is_empty())?,
         };
-        Some(if c.changed { changed(name) } else { name })
+        Some(if c.changed || of.is_some() { self.tw("preset-own", &[("name", &name)]) } else { name })
+    }
+
+    /// A few words about a built-in one.
+    fn short_text(&self, p: &Preset) -> String {
+        match balances::of(&p.id) {
+            Some((_, true)) => self.t("preset-stays"),
+            _ => self.t(&format!("preset-{}-short", p.id)),
+        }
     }
 
     /// One line about it.
@@ -231,12 +270,17 @@ impl Menu {
             games |= of;
         }
         games |= games_of(super::TAGS.into_iter().filter(|t| p.numbers.contains_key(*t)));
-        let line = if p.built_in {
+        let line = if let (true, Some((b, stays))) = (p.built_in, balances::of(&p.id)) {
+            let what = self.t(&format!("preset-{}-desc", b.family.tag()));
+            let since = self.tw("preset-since", &[("date", &p.since)]);
+            [what, since].into_iter().chain(stays.then(|| self.t("preset-stays"))).collect::<Vec<_>>().join(" ").into()
+        } else if p.built_in {
             self.t(&format!("preset-{}-desc", p.id)).into()
         } else {
-            let numbers: Vec<(&str, usize)> = p.numbers.iter().map(|(game, c)| (game.as_str(), c.0.len())).collect();
-            let key = format!("{} {options} {numbers:?}", p.base);
-            known.lines.entry(key).or_insert_with(|| self.preset_line(p.base, options, &numbers).into()).clone()
+            let numbers = p.numbers.iter().map(|(game, c)| (game.as_str(), balances::own_changes(c)));
+            let numbers: Vec<(&str, usize)> = numbers.filter(|n| n.1 > 0).collect();
+            let key = format!("{} {} {options} {numbers:?}", p.base, balances::chosen(&p.numbers).map_or(0, |b| b.number));
+            known.lines.entry(key).or_insert_with(|| self.preset_line(self.base_name(p), options, &numbers).into()).clone()
         };
         let by = if p.author.is_empty() { String::new() } else { self.tw("preset-by", &[("name", &p.author)]) };
         let name = self.preset_name(p);
@@ -252,8 +296,7 @@ impl Menu {
         f
     }
 
-    fn preset_line(&self, base: usize, options: usize, numbers: &[(&str, usize)]) -> String {
-        let base = self.t(&format!("preset-{}", BUILTIN[base.min(2)]));
+    fn preset_line(&self, base: String, options: usize, numbers: &[(&str, usize)]) -> String {
         if options == 0 && numbers.is_empty() {
             return self.tw("preset-like", &[("base", &base)]);
         }
@@ -275,7 +318,8 @@ impl Menu {
         let from = if shown.which == Which::Deleted { &self.world.deleted } else { &self.world.presets };
         let mut all: Vec<(&Preset, Arc<Facts>)> = from
             .iter()
-            .filter(|p| shown.which.has(p) && (shown.group.is_empty() || p.mark.groups.contains(&shown.group)))
+            // (a search goes through all of them)
+            .filter(|p| (shown.which.has(p) || shown.which == Which::All && !words.is_empty()) && (shown.group.is_empty() || p.mark.groups.contains(&shown.group)))
             .filter(|p| shown.base == 0 || p.base + 1 == shown.base)
             .map(|p| (p, self.facts(p)))
             .filter(|(_, f)| game.is_none_or(|g| f.games & g != 0) && words.iter().all(|w| f.who.contains(w) || f.what.contains(w)))
@@ -319,7 +363,7 @@ impl Menu {
                 let in_use = if used { self.t("preset-in-use") } else { String::new() };
                 let why = self.why_found(p, &f, &words).unwrap_or_default();
                 // (a line has no room for all there is to say about them)
-                let short = p.built_in.then(|| self.t(&format!("preset-{}-short", p.id)));
+                let short = p.built_in.then(|| self.short_text(p));
                 let line = short.as_deref().unwrap_or(&f.line);
                 let note: Rc<str> = if in_use.is_empty() && why.is_empty() { line.into() } else { Menu::line(&[&in_use, &why, line]).into() };
                 Item { sign, note, name: Rc::from(&*f.name), pic: self.preset_picture(p), ..Item::new(self.id(&format!("preset:{}", p.id)), "") }
@@ -374,11 +418,12 @@ impl Menu {
     /// step further, on the page that chooses one.
     pub(crate) fn presets_at_hand(&self) -> Vec<usize> {
         let (all, now) = (&self.world.presets, self.world.preset);
-        let marks: Vec<(&str, bool, &Mark)> = all.iter().map(|p| (p.name.as_str(), p.built_in, &p.mark)).collect();
+        let marks: Vec<(&str, bool, &Mark)> = all.iter().map(|p| (p.name.as_str(), BUILTIN.contains(&p.id.as_str()), &p.mark)).collect();
         let mut few = short_list(&marks, now);
         let own = few.iter().copied().filter(|n| !all[*n].built_in && !all[*n].mark.star);
         let own = own.max_by_key(|n| (*n == now, all[*n].mark.used));
-        few.retain(|n| *n == now || Some(*n) == own || all[*n].mark.star || (all[*n].built_in && all[*n].id != BUILTIN[1]));
+        let first = |p: &Preset| BUILTIN.contains(&p.id.as_str()) && p.id != BUILTIN[1];
+        few.retain(|n| *n == now || Some(*n) == own || all[*n].mark.star || first(&all[*n]));
         few
     }
 
@@ -460,7 +505,7 @@ impl Menu {
                 let p = &self.world.presets[n];
                 let used = n == self.world.preset;
                 let sign = if used { Some(Sign::Check) } else { p.mark.star.then_some(Sign::Star) };
-                let line = if p.built_in { self.t(&format!("preset-{}-short", p.id)) } else { self.preset_text(p) };
+                let line = if p.built_in { self.short_text(p) } else { self.preset_text(p) };
                 let in_use = if used { self.t("preset-in-use") } else { String::new() };
                 let note = Menu::line(&[&in_use, &line]);
                 Item { sign, note: note.into(), ..Item::new(self.id(&format!("preset:{}", p.id)), &self.short_name(p)) }

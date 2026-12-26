@@ -97,8 +97,9 @@ impl GameId {
 }
 
 /// The map to play. Only the host needs its file: everybody else gets the
-/// whole match when it starts. The checksum tells whether a file of that name
-/// is the same map (for a picture of it).
+/// whole match when it starts. The checksum says which map it is, never the
+/// name: two maps may be called the same, and one map differently. 0: an older
+/// release did not say.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Map {
     pub game: GameId,
@@ -367,6 +368,13 @@ pub enum FirstWorld {
     Drawn(Document),
 }
 
+/// Where a point of a map drawn for Settlers I is in a match: its rows lean, those of a match go to
+/// and fro.
+pub(crate) fn first_node((w, h): (u16, u16), (x, y): (u16, u16)) -> (u16, u16) {
+    let (w, h) = (u32::from(w.max(1)), u32::from(h));
+    (((u32::from(x) + w * h - u32::from(y.div_ceil(2))) % w) as u16, y)
+}
+
 impl FirstWorld {
     pub fn open(path: &Path) -> Result<FirstWorld, String> {
         if let Some(world) = World::from_path(path) {
@@ -409,9 +417,7 @@ impl FirstWorld {
     /// Where the map has the castles; whoever has none there looks for a place.
     pub fn castles(&self) -> Vec<Option<Node>> {
         let FirstWorld::Drawn(doc) = self else { return Vec::new() };
-        let (w, h) = doc.size();
-        // (the rows of a map lean, those of a match go to and fro)
-        let node = |(x, y): (u16, u16)| (((u32::from(x) + u32::from(w) * u32::from(h) - u32::from(y.div_ceil(2))) % u32::from(w)) as u16, y);
+        let node = |at| first_node(doc.size(), at);
         doc.info().players.iter().take(self.parties().into()).map(|p| p.start.map(node)).collect()
     }
 }
@@ -1956,7 +1962,7 @@ fn share_a_screen(a: GameId, b: GameId) -> bool {
 }
 
 /// How the buildings of a tribe look in Settlers III: its own people, or the one most like it.
-fn people_of(tribe: Tribe) -> S3People {
+pub(crate) fn people_of(tribe: Tribe) -> S3People {
     use S3People::*;
     // (who lives by the rules of Settlers III has a number there, wherever they are at home)
     let tribe = if tribe.game == GameId::S3 { tribe } else { tribe.home() };

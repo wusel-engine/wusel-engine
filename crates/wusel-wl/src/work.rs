@@ -12,6 +12,7 @@ use crate::bob::{Force, ScoutGoal, Signal, Task};
 use crate::ground::{Dir, Kind, Pt, Steps, caps};
 use crate::immovable::growth;
 use crate::player::News;
+use crate::scripted::Deed;
 use crate::state::{Note, State, What};
 use wusel_formats_wl::growth::PRECISION;
 use wusel_formats_wl::model::{BuildingKind, ImmovableId, ResourceId, TerrainKind};
@@ -471,6 +472,7 @@ impl State {
 
     pub(crate) fn change_terrain(&mut self, p: Pt, triangle: usize, terrain: u16) {
         self.ground[p].terrains[triangle] = terrain;
+        self.forget_parts();
         for c in [p, self.ground.next(p, if triangle == 0 { Dir::E } else { Dir::SW }), self.ground.next(p, Dir::SE)] {
             let Some(r) = self.ground[c].resource else { continue };
             let valid = self.ground.terrains_around(c).iter().filter(|t| self.data.terrains[t.index()].valid_resources.contains(&r)).count();
@@ -505,7 +507,9 @@ impl State {
         self.create_immovable(at, sign, owner);
         if let Some(r) = found {
             let d = &data.resources[r.index()];
-            self.tell_once(owner, News::Resource(r, sign), at, d.timeout_ms, d.timeout_radius);
+            if self.tell_once(owner, News::Resource(r, sign), at, d.timeout_ms, d.timeout_radius) {
+                self.note_deed(Deed::Found { player: owner, at, what: r });
+            }
         }
     }
 

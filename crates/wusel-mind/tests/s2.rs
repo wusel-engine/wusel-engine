@@ -3,6 +3,7 @@
 //! Minds in Settlers II, on a made-up map: meadows, a wood, stones and a mountain at each
 //! headquarters. No game files needed.
 
+use std::time::{Duration, Instant};
 use wusel_match::ai::{Cheat, Computer, Crew};
 use wusel_match::{GameId, Match, Order, Rulebook};
 use wusel_mind::play::{install, make, usual};
@@ -119,6 +120,97 @@ fn a_saved_mind_goes_on() {
     let (a, b) = (numbers(&m, 1), numbers(&again, 1));
     assert!(a.buildings.abs_diff(b.buildings) <= 3 && a.land.abs_diff(b.land) * 4 < a.land, "{a:?} {b:?}");
     assert!(a.buildings > 6, "{a:?}");
+}
+
+/// A program builds and gives orders like plan and rules, and goes on after loading.
+#[test]
+fn a_program_plays() {
+    const SCRIPT: &str = r#"
+        me:want("well", 3)
+        me:want("land", 100)
+        memory.begun = (memory.begun or 0) + 1
+        if memory.begun == 1 then after(2 * minute, function() me:first("stone") end) end
+        every(minute, function()
+          print(me.soldiers, me.land, me:count("well"), #enemies, me:count("board"), memory.begun)
+        end)
+    "#;
+    let beaver = Recipe { id: "mind-beaver".into(), name: "Beaver".into(), games: vec!["s2".into()], script: SCRIPT.into(), ..Recipe::default() };
+    let mut m = a_match([mind(&beaver.to_text()), usual(GameId::S2, 2)]);
+    let (mut crew, mut orders) = (Crew::default(), Vec::new());
+    let given = run(&mut m, &mut crew, &mut orders, 6 * MINUTE);
+    let first = |all: &[Order]| all.iter().filter(|o| matches!(o, Order::S2(Command::Transport { .. }))).count();
+    assert_eq!(first(&given), 1, "stones come first, once");
+    let said = |crew: &Crew, m: &Match| crew.plans(1, m).unwrap().into_iter().filter(|l| l.starts_with("script, ")).collect::<Vec<_>>();
+    let last = said(&crew, &m).pop().unwrap();
+    let numbers: Vec<i64> = last.split_once(": ").unwrap().1.split('\t').map(|n| n.parse().unwrap()).collect();
+    assert!(numbers[0] > 0 && numbers[1] > 0 && numbers[3..] == [1, numbers[4], 1], "{last}");
+    let mut again = Match::from_bytes(&m.to_bytes(), &Rulebook::default()).unwrap();
+    let mut its_crew = Crew::from_bytes(&crew.to_bytes());
+    let given = run(&mut again, &mut its_crew, &mut orders, 6 * MINUTE);
+    assert_eq!(first(&given), 0);
+    let last = said(&its_crew, &again).pop().unwrap();
+    assert!(last.ends_with("\t2"), "it knows that it began before: {last}");
+    assert!(count(&again, BuildingType::Well) >= 2, "{:?}", its_crew.plans(1, &again));
+}
+
+/// Whatever somebody writes for a computer player costs that program alone, never the match: it
+/// plays on by plan and rules, the other one does not notice, and nobody waits for it.
+#[test]
+fn a_bad_program_costs_nobody_the_match() {
+    const GOOD: &str = "every(10, function() print('still here') end)\n";
+    let bad = [
+        ("ends", "while true do end", "without waiting"),
+        ("starts", "every(1, function() while true do end end)", "without waiting"),
+        ("throws", "every(1, function() error('no') end)", "line 2: no"),
+        ("new ones", "every(1, function() error(tostring(random())) end)", "line 2: 0."),
+        ("again", "function again() after(1, again)  error('no') end  again()", "line 2: no"),
+        ("many", "every(1, function() for i = 1, 1000 do after(1, function() error('no') end) end end)", "lines wait"),
+        ("texts", "while true do local s = ('a'):rep(1000000):upper() end", ""),
+        ("search", "local s = ('a'):rep(100000)  while true do s:find('.-.-.-b') end", ""),
+        ("memory", "local t = {}  while true do t[#t + 1] = { #t } end", ""),
+        ("deep", "local function f() return 1 + f() end  f()", ""),
+        ("keeps", "memory.all = {}  every(1, function() for i = 1, 1000 do memory.all[#memory.all + 1] = i end end)", "memory"),
+        ("text", "this is no program", "line 2: "),
+    ];
+    const TICKS: u32 = 8 * MINUTE;
+    let play = |script: String| {
+        let r = Recipe { id: "mind-bad".into(), name: "Bad".into(), games: vec!["s2".into()], script, ..Recipe::default() };
+        // (not by `mind`: some are known to be wrong before)
+        install();
+        let mut m = a_match([Computer::of(&*make(&r.to_text()).unwrap(), 3), usual(GameId::S2, 2)]);
+        let (mut crew, mut orders, mut faults, mut took) = (Crew::default(), Vec::new(), Vec::new(), Vec::new());
+        for _ in 0..TICKS {
+            m.step(&orders);
+            let begun = Instant::now();
+            orders = crew.think(&m);
+            took.push(begun.elapsed());
+            faults.extend(crew.take_faults());
+        }
+        let here = crew.plans(1, &m).unwrap().iter().filter(|l| l.ends_with(": still here")).count();
+        // (the ten longest thoughts may be the fault of a machine under load)
+        took.sort();
+        (numbers(&m, 1), numbers(&m, 2), faults, took[took.len() - 11], here)
+    };
+    let all: Vec<_> = std::thread::scope(|s| {
+        let play = &play;
+        let runs = bad.map(|(_, script, _)| s.spawn(move || play(format!("{GOOD}{script}"))));
+        runs.into_iter().map(|r| r.join().unwrap()).collect()
+    });
+    let usual = play(GOOD.into());
+    assert!(usual.2.is_empty() && usual.0.buildings > 6 && usual.4 > 0, "{usual:?}");
+    for ((name, _, why), (own, other, faults, long, here)) in bad.iter().zip(all) {
+        println!("{name}: {long:?}, {faults:?}");
+        assert!(
+            own.buildings * 2 > usual.0.buildings && other.buildings * 2 > usual.1.buildings,
+            "{name}: {own:?} {other:?}, usually {usual:?}"
+        );
+        assert!((1..=3).contains(&faults.len()), "{name}: the people hear of it, and not for ever: {faults:?}");
+        assert!(faults.iter().any(|(player, text)| *player == 1 && text.contains(why)), "{name}: {faults:?}");
+        if !["text", "memory"].contains(name) && faults.iter().all(|f| !f.1.contains("lines wait")) {
+            assert!(here > 0, "{name}: what works goes on");
+        }
+        assert!(long < Duration::from_millis(500), "{name}: {long:?}");
+    }
 }
 
 /// Every style builds and none of them breaks down.

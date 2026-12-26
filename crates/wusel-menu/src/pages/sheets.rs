@@ -190,6 +190,9 @@ impl Menu {
         if cell == "numbers-other" {
             return Some((self.t("presets-other"), self.number_act_items()));
         }
+        if cell == "filter:balance" {
+            return Some((self.t("numbers-balance"), self.balance_items()?));
+        }
         if cell == "show-door" {
             return Some((self.t("watch-together"), self.show_doors()));
         }
@@ -220,7 +223,7 @@ impl Menu {
             "numbers-other" => return self.number_act_chosen(ui, seat, choice),
             "show-door" => return self.show_door_chosen(ui, choice),
             // as if somebody had gone there with the arrows
-            "filter:group" | "filter:show" | "category" | "group" | "tribe" | "compare:peoples" => {
+            "filter:group" | "filter:balance" | "filter:show" | "category" | "group" | "tribe" | "compare:peoples" => {
                 let e = Event { seat, page: id(self.page()), id: id(cell), index: 0, what: What::Choose(choice) };
                 return self.event(ui, &e);
             }
@@ -531,6 +534,8 @@ impl Menu {
             Then::Client | Then::Nothing | Then::Ended | Then::Away | Then::Cheats | Then::Read => {}
             Then::Do(all) => all.into_iter().for_each(|o| self.out(o)),
             Then::Source(id) => self.show_source(ui, &id),
+            Then::Update => self.take_update(ui),
+            Then::Tried => self.out(if answer == 1 { Out::Quit } else { Out::Install }),
             Then::Offer => self.offer_answered(ui, answer),
             Then::Experiments => self.show_experiments(ui),
             Then::OpenAnyway(campaign, mission) => self.open_anyway(ui, &campaign, &mission, answer == 1),

@@ -9,7 +9,7 @@ use std::time::Instant;
 use wusel_input::device::{MouseButton, PadButton};
 use wusel_input::key::Key;
 use wusel_play_s3::options::{Options, Style};
-use wusel_play_s3::{Files, Guise, Out, trial};
+use wusel_play_s3::{Files, Guise, Mode, Out, trial};
 use wusel_s3::kinds::{BuildingKind, People};
 use wusel_s3::state::{Options as Rules, State};
 use wusel_ui_s3::game::{Action, Standing, Sums};
@@ -240,6 +240,24 @@ fn the_production_chains() {
     desk.table.set_options(&state, with(false));
     desk.key_with(Key::ShiftLeft, Key::F1);
     assert_eq!(asked(&mut desk), []);
+}
+
+/// Whoever plays alone finds the panel for trying things in the game menu, and nobody else does.
+#[test]
+fn a_way_to_the_simulation() {
+    let Some(mut desk) = desk_of(&[Some(0)], &OWN, options(), &[]) else { return };
+    let button = |act: &Act| matches!(act, Act::All(all) if all.contains(&Act::Game(Action::TryThings)));
+    desk.table.place_mut(0).show(Page::System);
+    for tries in [false, true] {
+        desk.table.mode(Mode { tries, ..Mode::default() });
+        desk.wait(0.5);
+        assert_eq!(desk.find_control(0, button).is_some(), tries);
+    }
+    desk.outs.clear();
+    desk.click(desk.at_control(0, button));
+    desk.wait(0.5);
+    assert!(desk.outs.iter().any(|o| matches!(o, Out::TryThings)), "{:?}", desk.outs);
+    assert!(desk.find_control(0, button).is_none());
 }
 
 /// Something of the client lies beside the page of a building: what happens on it is for the client, all

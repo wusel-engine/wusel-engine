@@ -171,6 +171,33 @@ impl Game {
         })
     }
 
+    /// A grown object of any kind at `p`, whatever was there.
+    pub(crate) fn place_object(&mut self, p: Pos, obj: u16) {
+        let i = self.world.idx(p);
+        self.world.deco[i] = obj;
+        self.world.deco_stage[i] = 3;
+        if is_tree(obj) {
+            self.world.resource[i] = RES_WOOD | 1;
+        }
+        self.world.deco_version += 1;
+        self.mark_object(p, obj);
+    }
+
+    /// Whatever grows or stands at `p` is gone, with what could be won from it.
+    pub(crate) fn remove_object(&mut self, p: Pos) {
+        let i = self.world.idx(p);
+        let obj = self.world.deco[i];
+        if obj == 0 {
+            return;
+        }
+        self.world.deco[i] = 0;
+        if matches!(self.world.resource[i] >> 4, 6 | 7) {
+            self.world.resource[i] = 0;
+        }
+        self.world.deco_version += 1;
+        self.unmark_object(p, obj);
+    }
+
     /// Mark the ground an object takes at `p`: a tree its own cell and the ring around it
     /// (where nobody can build), a heap of stones two rings, the first of them blocked.
     pub(crate) fn mark_object(&mut self, p: Pos, obj: u16) {

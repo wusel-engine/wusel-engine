@@ -14,6 +14,8 @@ use wusel_match::script::state::{GoalState, Note};
 pub enum Told {
     Line { text: String, at: Option<[u16; 2]>, is_error: bool },
     Look([u16; 2]),
+    /// A sign there.
+    Point([u16; 2]),
 }
 
 /// Remembers what was told already.
@@ -41,6 +43,7 @@ impl Ear {
                         Told::Line { text: text.read(&language, &|p| crate::goal::name(m, &names, p)), at: *at, is_error: false }
                     }
                     Note::Look { player, at } if *viewer == Some(*player) => Told::Look(*at),
+                    Note::Point { player, at } if is_for(*player) => Told::Point(*at),
                     // (everybody at the screen sees it, once)
                     Note::Error { script, text } if n == 0 => Told::Line { text: format!("{script}: {text}"), at: None, is_error: true },
                     _ => continue,
@@ -53,6 +56,13 @@ impl Ear {
         }
         all
     }
+}
+
+/// Mistakes in the programs of the computer players that think here, as lines with their names.
+pub fn faults(session: &mut crate::session::Session) -> Vec<String> {
+    let new = session.take_faults();
+    let m = session.running();
+    new.into_iter().map(|(player, text)| format!("{}: {text}", crate::goal::name(m, &BTreeMap::new(), player))).collect()
 }
 
 /// A question of a script that waits for an answer.

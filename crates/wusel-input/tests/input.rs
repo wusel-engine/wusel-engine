@@ -12,7 +12,7 @@ use wusel_input::{
     feel::Rect,
     hints::Hints,
     input::{Input, Out, View},
-    key::{Key, Labels},
+    key::{Key, Labels, Mods},
     kind::PadKind,
     mapper::Phase,
     seat::{KeyboardMouse, SeatEvent},
@@ -133,6 +133,47 @@ fn hint_changes(out: &[(usize, Out)]) -> Vec<Hints> {
 
 fn s4() -> Profile {
     Profile::new(Game::S4)
+}
+
+// --- a long text ---
+
+#[test]
+fn whoever_writes_a_text_gets_the_keys_themselves() {
+    let mut d = Desk::new(s4());
+    d.show(1, &[C::Text, C::Global]);
+    d.input.writes = true;
+    let keys = |out: Vec<(usize, Out)>| -> Vec<(Key, Option<char>, Mods)> {
+        out.into_iter().filter_map(|(_, o)| if let Out::Key { key, ch, mods } = o { Some((key, ch, mods)) } else { None }).collect()
+    };
+    d.key(Key::ControlLeft, true);
+    d.key(Key::ShiftLeft, true);
+    d.key(Key::KeyZ, true);
+    let out = d.frame();
+    assert!(acts(&out).is_empty(), "{out:?}");
+    assert_eq!(keys(out), [(Key::KeyZ, Some('z'), Mods::CTRL.with(Mods::SHIFT))]);
+    for k in [Key::KeyZ, Key::ShiftLeft, Key::ControlLeft] {
+        d.key(k, false);
+    }
+    assert!(keys(d.frame()).is_empty());
+    // Enter and Escape mean nothing else meanwhile, letters come as before
+    d.key(Key::Enter, true);
+    d.key(Key::Escape, true);
+    d.input.devices.window(KEYBOARD, EventKind::Text("ä".into()));
+    let out = d.frame();
+    assert!(acts(&out).is_empty() && out.contains(&(0, Out::Text("ä".into()))), "{out:?}");
+    assert_eq!(keys(out).iter().map(|k| k.0).collect::<Vec<_>>(), [Key::Enter, Key::Escape]);
+    d.key(Key::Enter, false);
+    d.key(Key::Escape, false);
+    d.frame();
+    // the row of the F keys goes on doing what it does
+    d.key(Key::F11, true);
+    let out = d.frame();
+    assert_eq!((begun(&out), keys(out).len()), (vec![A::Fullscreen], 0));
+    d.key(Key::F11, false);
+    d.frame();
+    d.input.writes = false;
+    d.key(Key::KeyZ, true);
+    assert!(keys(d.frame()).is_empty());
 }
 
 // --- many devices, seats ---

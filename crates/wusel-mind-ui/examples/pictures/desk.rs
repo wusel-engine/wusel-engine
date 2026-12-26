@@ -68,6 +68,22 @@ pub fn screens() -> Vec<(&'static str, Screen)> {
     ]
 }
 
+/// With a mistake in the last line.
+const SCRIPT: &str = "-- strikes back, but only at whoever was seen
+on(\"tower_lost\", function()
+  memory.lost = (memory.lost or 0) + 1
+  for _, e in ipairs(enemies) do
+    if e.soldiers and e.soldiers < me.soldiers then
+      me:attack(e, 60)
+      return
+    end
+  end
+end)
+
+rule{ when = { { \"time\", \">\", 20 } }, does = { { \"expand\", me, 2 } }, pause = 10 }
+me:want(\"sawmil\", 3)
+";
+
 /// A mind with a bit of everything.
 pub fn sample() -> Recipe {
     let style = styles::all().into_iter().max_by_key(|s| s.rules.len()).unwrap();
@@ -76,6 +92,7 @@ pub fn sample() -> Recipe {
     r.set_cheat(wusel_match::ai::Cheat::Sight, true, None);
     r.character.insert("humour".into(), 90);
     r.plan[0].character.insert("attack".into(), 10);
+    r.script = SCRIPT.into();
     r
 }
 

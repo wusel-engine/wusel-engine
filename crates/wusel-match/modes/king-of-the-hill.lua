@@ -13,7 +13,7 @@ mode{
     ["zh-Hans"] = "只要你的队伍占有山丘的大部分，你的时钟就会走动。最先归零者获胜。",
   },
   author = "Wusel Engine",
-  games = { "s3", "s4" },
+  games = { "s1", "s2", "s3", "s4", "wl" },
   areas = { hill = 8 },   -- on maps without one: a circle in the middle, about as far for everybody
   settings = {
     minutes = {

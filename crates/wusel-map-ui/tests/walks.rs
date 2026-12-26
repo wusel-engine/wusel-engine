@@ -710,3 +710,136 @@ fn ways_out() {
     p.until(|p| p.out.iter().any(|o| matches!(o, Out::Leave)));
     assert!(p.out.iter().any(|o| matches!(o, Out::Saved(_))) && p.desk.is_saved());
 }
+
+fn source(p: &Person) -> String {
+    p.desk.doc().info().script.as_ref().map(|s| s.source.clone()).unwrap_or_default()
+}
+
+/// A rule without a word of code, and what becomes of it in the text.
+#[test]
+fn a_rule_for_the_map() {
+    let mut p = walk("rules", Game::S4, 64);
+    tab(&mut p, "Script");
+    p.choose(id("script-rules"), 0);
+    p.click(id("script-new-rule"));
+    assert!(p.has("sentence:0:0") && p.has("sentence:1:0"), "{:?}", p.texts());
+    // another sentence
+    p.choose(id("script-more-does"), 0);
+    p.click(id("script-take"));
+    assert!(p.has("sentence:1:1"), "{:?}", p.texts());
+    p.key(Key::Escape);
+    p.wait(0.3);
+    assert!(p.has("rule:0"), "{:?}", p.texts());
+    p.key(Key::Escape);
+    p.wait(0.3);
+    let text = source(&p);
+    assert!(text.starts_with("rule{") && text.matches("\"say\", players, \"Hello!\"").count() == 2, "{text}");
+    assert!(wusel_match::script::check::check(&text, &[]).is_empty(), "{text}");
+    // one step takes all of it away, and nothing is left in the map
+    p.key(Key::Escape);
+    p.wait(0.3);
+    p.ctrl(Key::KeyZ);
+    assert_eq!(source(&p), "");
+}
+
+/// Writing with the keyboard: letters, words from the list, a mistake, steps back, and another map.
+#[test]
+fn a_script_is_written() {
+    let mut p = walk("script", Game::S4, 64);
+    tab(&mut p, "Script");
+    p.choose(id("script-text"), 0);
+    p.write("-- one");
+    p.key(Key::Enter);
+    // the keys of the tools are letters here
+    p.key(Key::Digit2);
+    p.write("play");
+    p.wait(0.2);
+    p.key(Key::Enter);
+    p.write(":say(\"hi\"");
+    p.wait(1.0);
+    assert!(p.reads("Line 2"), "no mistake is told: {:?}", p.texts());
+    p.write(")");
+    p.wait(1.0);
+    assert!(!p.reads("Line 2"), "{:?}", p.texts());
+    assert!(!p.desk.is_saved());
+    // what is written is there before the page is closed
+    p.ctrl(Key::KeyS);
+    p.until(|p| p.out.iter().any(|o| matches!(o, Out::Saved(_))));
+    let text = source(&p);
+    assert!(text.starts_with("-- one\nplay") && text.ends_with(":say(\"hi\")"), "{text}");
+    assert!(p.desk.is_saved());
+    p.ctrl(Key::KeyA);
+    p.ctrl(Key::KeyC);
+    assert!(p.out.iter().any(|o| matches!(o, Out::Copy(t) if *t == text)));
+    p.key(Key::Delete);
+    p.ctrl(Key::KeyZ);
+    // another map does not get the script of this one
+    p.write("x");
+    p.desk.open(island(Game::S3, 64), None);
+    p.wait(0.5);
+    assert!(p.desk.doc().info().script.is_none());
+}
+
+/// What the script says gets another language, and nothing else in it changes.
+#[test]
+fn a_script_is_translated() {
+    let mut p = walk("translated", Game::S4, 64);
+    p.desk.set_script("-- mine\nplayers:say(text{ en = \"Hello\" })\nplayers:say(\"Go\")\n");
+    tab(&mut p, "Script");
+    p.choose(id("script-texts"), 0);
+    assert!(p.has("text:0") && p.has("text:1") && !p.has("text:2"), "{:?}", p.texts());
+    // every language, English, German
+    p.choose(id("text-language"), 0);
+    p.choose(id("text-language"), 0);
+    for (line, text) in [("text:0", "Hallo"), ("text:1", "Los")] {
+        p.click(id(line));
+        p.write(text);
+        p.key(Key::Enter);
+    }
+    (0..3).for_each(|_| p.key(Key::Escape));
+    p.wait(0.3);
+    let own = "-- mine\nplayers:say(text{ en = \"Hello\", de = \"Hallo\" })\nplayers:say(text{ en = \"Go\", de = \"Los\" })\n";
+    assert_eq!(source(&p), own);
+}
+
+/// Areas for the script: put down, pulled, called something, made larger and taken away again.
+#[test]
+fn areas_with_a_name() {
+    for game in Game::ALL {
+        let mut p = walk(&format!("named-{}", game.prefix()), game, 64);
+        p.click(id("tool-areas"));
+        // (where there is nothing else the tool does only this)
+        if p.has("areas-named") {
+            p.click(id("areas-named"));
+        }
+        let all = |p: &Person| p.desk.doc().info().places.clone();
+        let (a, b) = (p.land(-0.1, 0.0), p.land(0.2, 0.1));
+        p.press(MouseButton::Left, a);
+        let first = all(&p);
+        assert_eq!((first.len(), &*first[0].name, first[0].radius), (1, "area 1", 8), "{game:?}");
+        // pulled at a point beside its middle, it does not jump
+        p.drag(MouseButton::Left, (a.0 + 20.0, a.1), (b.0 + 20.0, b.1));
+        let moved = all(&p);
+        let there = p.desk.point(b).unwrap();
+        let grid = p.desk.doc().grid();
+        let far = grid.distance(there, grid.index(moved[0].x, moved[0].y).unwrap());
+        assert!(moved.len() == 1 && far <= 1, "{game:?}: {far} from there, {moved:?}");
+        p.ctrl(Key::KeyZ);
+        assert_eq!(all(&p), first, "{game:?}");
+        // a second one inside the first
+        p.click(id("kind:1"));
+        p.press(MouseButton::Left, a);
+        assert_eq!(all(&p).iter().map(|x| &*x.name).collect::<Vec<_>>(), ["area 1", "area 2"], "{game:?}");
+        p.click(id("area-name"));
+        (0..8).for_each(|_| p.key(Key::Backspace));
+        p.write("the mill");
+        p.key(Key::Enter);
+        assert_eq!(all(&p)[1].name, "the mill", "{game:?}");
+        // the opposite of the tool takes the chosen one away
+        against(&mut p, a, a);
+        assert_eq!(all(&p), first, "{game:?}: {:?}", p.texts());
+        // whatever becomes of the map, the file has them
+        let file = wusel_map::file::write(p.desk.doc());
+        assert_eq!(wusel_map::file::read(&file).unwrap().info().places, first);
+    }
+}

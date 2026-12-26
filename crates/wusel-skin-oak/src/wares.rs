@@ -729,6 +729,7 @@ pub fn people(p: &People, w: f32) -> Node {
 /// is taken from what is behind it, as much as it has room for.
 pub fn door(slot: &str, b: &Body, (w, h): (f32, f32)) -> Node {
     let (s, name): (Sign, String) = match b {
+        Body::Options(o) if slot == "filter" => (Sign::Gear, filters(o)),
         Body::Options(o) => {
             let first = o.iter().find_map(|e| e.value.chosen().map(|n| n.to_string()));
             (Sign::Gear, leading(o).or(first).or_else(|| o.first().map(|e| e.name.to_string())).unwrap_or_default())

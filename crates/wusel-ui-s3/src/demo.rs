@@ -133,7 +133,7 @@ impl Demo {
             people,
             guest,
             players: (0..count.max(1)).map(player).collect(),
-            status: Status { paused: false, alone: count < 2, can_save: true, time: 4212, left: None },
+            status: Status { paused: false, alone: count < 2, tries: count < 2, can_save: true, time: 4212, left: None },
             orders: [(2, 40), (0, 60), (1, 25), (3, 50), (0, 50), (0, 10), (12, 0), (4, 100), (0, 50), (7, 30)],
             targets: vec![(Good::Plank, 20), (Good::Bread, 60), (Good::Coal, 12)],
             has_targets: false,

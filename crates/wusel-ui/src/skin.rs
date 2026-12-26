@@ -639,6 +639,12 @@ pub fn tells(all: &[Entry], room: &Room, w: f32) -> bool {
     room.w >= TELLS && w >= WIDE && helps.len() * 2 > said
 }
 
+/// Whether a page has so many ways to narrow its list down that they would leave little of the list:
+/// then they wait behind their button.
+pub fn many_filters(page: &Page) -> bool {
+    matches!(page.part("filter"), Some(Body::Options(o)) if o.len() > 4)
+}
+
 /// The lines of a list, with what each of them does between its name and what is set, where the
 /// list, `w` units wide, has room for it.
 pub fn entries(all: &[Entry], room: &Room, w: f32) -> Vec<Node> {

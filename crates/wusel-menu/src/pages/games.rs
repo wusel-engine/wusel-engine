@@ -398,7 +398,8 @@ impl Menu {
         let (w, can) = (&self.world, &self.world.can);
         let mut main: Vec<Item> = TIDY.iter().flat_map(|e| self.start_entry(g, *e)).collect();
         let signs = [
-            ("tutorial", Sign::Flag),
+            // (a house: one learns to build. The flag is that of the report below)
+            ("tutorial", Sign::House),
             ("single", Sign::Person),
             ("online", Sign::Globe),
             ("continue", Sign::Play),

@@ -334,6 +334,7 @@ pub fn unfold(work: &Work, file: &Path, name: &str, get: Option<&Get>, limits: u
         unpack::FileKind::Foreign(what) => Err(Error::ForeignArchive(what)),
         unpack::FileKind::Setup => Err(Error::ForeignArchive(crate::error::Foreign::Program)),
         _ => {
+            let was = name.to_string();
             let name = crate::names::safe_file(name);
             if !has_ending(&name, &ENDINGS) {
                 return Err(Error::NoMap);
@@ -346,7 +347,7 @@ pub fn unfold(work: &Work, file: &Path, name: &str, get: Option<&Get>, limits: u
             // a finished download can move; the player's own file stays
             fs::copy(file, &to)?;
             let sha256 = crate::facts::sha256_of(&to)?;
-            Ok(Content { files: vec![Unpacked { was: name.clone(), name, bytes, sha256 }] })
+            Ok(Content { files: vec![Unpacked { was, name, bytes, sha256 }] })
         }
     }
 }

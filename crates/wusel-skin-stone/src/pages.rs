@@ -650,7 +650,7 @@ impl Build<'_> {
         if !self.low() && !self.small() {
             // where much of the wall stays free, a relief hangs
             let of = match &*self.page.kind {
-                "ranked" | "online" | "minds" | "mind" | "result" | "people" | "players" | "honours" => "ranked",
+                "ranked" | "duel" | "online" | "minds" | "mind" | "result" | "people" | "players" | "honours" => "ranked",
                 "campaigns" | "campaign" | "briefing" | "options" | "topic" | "preset" | "presets" | "saves" | "replays" | "news" | "report" => "campaigns",
                 _ => "free",
             };

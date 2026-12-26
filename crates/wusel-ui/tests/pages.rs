@@ -96,6 +96,25 @@ fn messages_do_not_pile_up() {
     assert_eq!(shown(&d), 4);
 }
 
+/// What a page has no line for is told beside it after a while, if whoever plays wants that.
+#[test]
+fn long_help_can_be_switched_off() {
+    for on in [true, false] {
+        let mut d = Desk::new(SKINS[0], "en", HD);
+        d.plug_pad(1, 0x045e, 0x0b13);
+        d.show(KINDS[0]);
+        d.ui.long_help = on;
+        d.ui.open_sheet("asked", column(vec![press(id("thing"), label("Thing")).help("Told at length")]), None, Place::Center);
+        d.wait(0.5);
+        d.push(1, B::Down);
+        d.ui.focus(0, id("thing"), 0);
+        d.wait(0.2);
+        d.now += 1.0;
+        d.wait(0.05);
+        assert_eq!(d.ui.explained("Told at length"), on);
+    }
+}
+
 /// A page may be as high as the window. Shown as a sheet, it goes without the paper above and
 /// below it instead of moving as a whole.
 #[test]
@@ -946,4 +965,34 @@ fn a_time_on_a_chart() {
         d.ui.focus(0, "land", 0);
         assert_eq!(pointed(&d.push(1, B::South)), [(50, 50, Grip::Over)]);
     }
+}
+
+/// The name of what is chosen takes two lines if it is too long for one and they have room.
+#[test]
+fn a_long_name_takes_two_lines() {
+    use wusel_ui::{node::choice, page::{Body, Page}, screen::Room};
+    let long = "The Long Way from the Old Harbour";
+    let mut d = Desk::new("night", "en", HD);
+    let pick = move |_: &Room| {
+        let one = choice(&["Short", long], 1).id("pick").width(Len::Units(400.0)).height(Len::Units(84.0));
+        column(vec![one, space()]).fill()
+    };
+    d.ui.open(Page::new("long names", "plot", "Names").with("main", Body::Own(std::rc::Rc::new(pick))));
+    d.wait(1.0);
+    let t = d.ui.texts().iter().find(|t| &*t.text == long).expect("the name is not there");
+    assert!(t.fits && t.at.h > 1.5 * t.size, "{:?}, size {}: {:?}", t.at, t.size, d.ui.problems());
+}
+
+/// The button before the filters names those that are set, or else what there is.
+#[test]
+fn the_button_of_the_filters() {
+    use wusel_ui::page::{Entry, Value, filters};
+    let of = |name: &str, names: [&str; 2], at: usize| {
+        let names = names.iter().map(|n| std::rc::Rc::from(*n)).collect();
+        Entry { changed: at > 0, ..Entry::new(id(name), name, "", Value::Choice { names, at }) }
+    };
+    let (players, size) = (["Any number", "4 players"], ["Any size", "Small"]);
+    assert_eq!(filters(&[of("Players", players, 0), of("Size", size, 0)]), "Players, Size");
+    assert_eq!(filters(&[of("Players", players, 1), of("Size", size, 0)]), "4 players");
+    assert_eq!(filters(&[of("Players", players, 1), of("Size", size, 1)]), "4 players, Small");
 }

@@ -389,7 +389,76 @@ pub struct Plot {
     pub ratio: f32,
     pub fields: Vec<Field>,
     pub discs: Vec<Mark>,
+    /// Instead of all this lines that somebody writes. They take the whole room, and `What::Point`
+    /// says where in it; `Ui::lines_spot` makes a line of that.
+    pub lines: Option<Rc<Lines>>,
 }
+
+/// What a piece of a script is, for its colour.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Shade {
+    #[default]
+    Plain,
+    Keyword,
+    /// A word that means something here.
+    Known,
+    Text,
+    Number,
+    Sign,
+    Remark,
+}
+
+/// The part of a long text that is seen: letters in cells of one width (`text::cells`), with the
+/// font called [`MONO`] and that of the page for all it does not have.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Lines {
+    pub rows: Vec<Written>,
+    /// Row and cell of the caret, if somebody writes.
+    pub caret: Option<(usize, usize)>,
+    /// The first line that is seen, and how many there are.
+    pub first: usize,
+    pub all: usize,
+    pub popup: Option<Popup>,
+}
+
+/// A short list over the lines, such as words that may be written at the caret.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Popup {
+    /// Its left upper corner.
+    pub row: usize,
+    pub cell: usize,
+    pub wide: usize,
+    /// Each with a note at the right side.
+    pub all: Vec<(Rc<str>, Rc<str>, Shade)>,
+    pub chosen: Option<usize>,
+}
+
+impl Popup {
+    /// Which of them is at a row and cell.
+    pub fn at(&self, (row, cell): (usize, usize)) -> Option<usize> {
+        let n = row.checked_sub(self.row)?;
+        (n < self.all.len() && (self.cell..self.cell + self.wide).contains(&cell)).then_some(n)
+    }
+}
+
+/// One of them. Cells are counted from the left edge of what is seen.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Written {
+    /// Beside it; 0: none.
+    pub number: usize,
+    /// Where each begins.
+    pub pieces: Vec<(usize, Rc<str>, Shade)>,
+    pub marked: Option<(usize, usize)>,
+    /// What somebody looks for.
+    pub found: Vec<(usize, usize)>,
+    /// Mistakes, and what is only good to know (`false`).
+    pub wrong: Vec<(usize, usize, bool)>,
+    /// The caret is in it.
+    pub is_here: bool,
+}
+
+/// The font for texts in cells.
+pub const MONO: &str = "Mono";
 
 /// Four corners, one after the other.
 #[derive(Clone, Debug, Default, PartialEq)]
