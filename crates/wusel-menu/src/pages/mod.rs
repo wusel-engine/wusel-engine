@@ -12,6 +12,7 @@ mod editor;
 mod everybody;
 mod files;
 mod first_day;
+mod places;
 mod games;
 pub(crate) mod free;
 mod generator;

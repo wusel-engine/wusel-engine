@@ -438,7 +438,10 @@ impl Menu {
         if tab == Tab::Games {
             more.push(self.small("rescan", "rescan", Some(Sign::Search)));
             more.push(self.small("how", "files-way", None));
-            if self.world.own_copies.is_some() && !self.world.have().is_empty() {
+            // (one button for all of that: the way to the copies is there, too)
+            if self.world.places.is_some() {
+                more.push(self.small("places", "places", None));
+            } else if self.can_copy() {
                 more.push(self.small("own-copies", "own-copies-do", None));
             }
         }
@@ -540,7 +543,7 @@ impl Menu {
                 let game = source.and_then(|r| if let Row::Source(s) | Row::Part(s, _) = r { s.games.first().cloned() } else { None });
                 return self.open_options_of(ui, &game.unwrap_or_default());
             }
-            "library" | "own-copies" => return self.open(ui, &name),
+            "library" | "own-copies" | "places" => return self.open(ui, &name),
             _ => {}
         }
         let items = self.source_items();

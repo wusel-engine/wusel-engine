@@ -7,6 +7,7 @@
 
 mod act;
 pub(crate) mod after;
+mod along;
 pub(crate) mod aside;
 pub mod bench;
 pub mod beside;
@@ -45,6 +46,7 @@ pub mod minds;
 mod shell;
 pub mod sources;
 pub mod window;
+mod tidying;
 mod wrapping;
 
 use crate::gpu::Gpu;
@@ -245,15 +247,19 @@ pub struct Home {
     taken: sources::Taken,
     /// Everything is being copied beside the program.
     moving: Option<beside::Moving>,
+    /// Where it was before, once somebody has been asked about it.
+    old_place: Option<beside::Old>,
     /// The program is being installed or removed.
     working: Option<installing::Work>,
     /// The program that was installed, and where it keeps its things.
     installed: Option<PathBuf>,
-    installed_home: Option<PathBuf>,
+    hands: Option<along::Hands>,
+    along: Option<std::sync::mpsc::Receiver<along::Found>>,
     /// Copies of the games are being made or deleted.
     owning: Option<own::Work>,
     /// Everything is being put into one folder or file, or back.
     wrapping: Option<wrapping::Work>,
+    tidying: Option<tidying::Work>,
     /// The window is there, with sound and devices.
     awake: bool,
     /// When (`clock`) the skin moves something the next time.
@@ -443,6 +449,7 @@ impl Home {
             installing: crate::setup::wanted().then(crate::setup::state),
             own_copies: own::offered(),
             edition: wrapping::offered(),
+            places: tidying::offered(),
             report: reporting::world(),
             // (also over a match: what is remembered there is remembered with all the rest)
             memory: Memory::read(&remembered::get(MENU)),
@@ -573,9 +580,12 @@ impl Home {
             moving: None,
             working: None,
             installed: None,
-            installed_home: None,
+            hands: None,
+            along: None,
             owning: None,
+            old_place: None,
             wrapping: None,
+            tidying: None,
             awake: false,
             lively: 0.0,
             touched: 0.0,
@@ -600,6 +610,7 @@ impl Home {
             home.fit();
             home.release_came_back();
         }
+        home.look_along();
         if window {
             home.wake();
         }
@@ -1082,6 +1093,7 @@ impl Home {
         changed |= self.look_setup();
         changed |= self.look_own();
         changed |= self.look_edition();
+        changed |= self.look_places();
         changed |= self.look_report();
         changed |= self.look_keys();
         let stand = match () {

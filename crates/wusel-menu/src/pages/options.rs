@@ -380,12 +380,12 @@ impl Menu {
         !self.at.options.text.trim().is_empty()
     }
 
-    fn head(&self, name: &str, title: &str) -> Entry {
+    pub(super) fn head(&self, name: &str, title: &str) -> Entry {
         Entry::new(self.id(&format!("head:{name}")), title, "", Value::Head)
     }
 
     /// A line that opens something.
-    fn opener(&self, name: &str, title: &str, help: &str) -> Entry {
+    pub(super) fn opener(&self, name: &str, title: &str, help: &str) -> Entry {
         Entry::new(self.id(name), title, help, Value::Press(self.t("option-show").into()))
     }
 
@@ -581,7 +581,7 @@ impl Menu {
 
     /// No options that a preset has a value for, but where people look for them: among the general
     /// ones, at the end.
-    fn where_it_lives(&self) -> Vec<Entry> {
+    pub(super) fn where_it_lives(&self) -> Vec<Entry> {
         let install = || Entry::new(self.id("install"), &self.t("install"), &self.t("setup-install-desc"), Value::Press(self.t("install-do").into()));
         let k = &self.world.keeping;
         // (on a phone there is nothing beside the program)
@@ -628,7 +628,7 @@ impl Menu {
         // (those that are called like this come before those that only speak of it)
         hits.sort_by_key(|x| !Menu::fits(text, &[&self.option_name(x)]));
         let mut all = self.at_places(hits.into_iter(), |o| self.place_of(o), |o| self.lines_of(o));
-        let mut more: Vec<Entry> = [self.keys_entry()].into_iter().chain(self.where_it_lives()).chain(self.first_day_entry()).collect();
+        let mut more: Vec<Entry> = [self.keys_entry()].into_iter().chain(self.places_entry()).chain(self.where_it_lives()).chain(self.first_day_entry()).collect();
         more.retain(|e| Menu::fits(text, &[&e.name, &e.help]));
         self.in_general(&mut all, more);
         self.flat(all)
@@ -741,7 +741,7 @@ impl Menu {
         let mut places = self.at_places(self.world.options.iter().filter(of), |o| self.category_of(o), |o| self.lines_in(g, o));
         if g.name == GENERAL {
             let program = self.theirs(wusel_options::Category::General.key());
-            let more: Vec<Entry> = self.where_it_lives().into_iter().chain(self.first_day_entry()).collect();
+            let more: Vec<Entry> = self.places_entry().into_iter().chain(self.where_it_lives()).chain(self.first_day_entry()).collect();
             match places.iter_mut().find(|p| p.1 == program) {
                 Some(p) => p.2.extend(more),
                 None => places.insert(0, (0, program, more)),
@@ -893,7 +893,7 @@ impl Menu {
             (What::Press, _) if name.starts_with("topic:") => self.open_topic(ui, &name[6..]),
             (What::Text(t), "search") => self.at.options.text = t.clone(),
             (What::Press, "install") => self.out(Out::Install),
-            (What::Press, "edition") => self.open(ui, "edition"),
+            (What::Press, "edition" | "places") => self.open(ui, if name == "places" { "places" } else { "edition" }),
             (What::Press, "report") => self.out(Out::AskReport),
             (What::Press, "report-waiting") => self.over(ui, None, Place::Center, Over::ReportWaiting),
             (What::Press, "keep-beside") => {
