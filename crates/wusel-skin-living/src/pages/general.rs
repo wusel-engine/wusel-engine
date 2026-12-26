@@ -134,6 +134,11 @@ pub fn general(page: &Page, room: &Room) -> Node {
     let list = |p: &&Part| if let Body::Items(l) = &p.body { l.chosen.and_then(|c| l.items.get(c)).map_or(0.0, |i| about(&i.name, 28.0) + 80.0) } else { 0.0 };
     let mut free = across - name - away.as_ref().map_or(0.0, list) - if wide { 420.0 } else { 300.0 };
     for p in &s.head {
+        // (how strong all computer players are can be set at each of them, too: the table needs that line more)
+        if p.slot == "level" && table && room.h < 1040.0 {
+            hidden.push(p);
+            continue;
+        }
         free -= length(&p.body);
         if free > 0.0 {
             right.push(small(p, room));
@@ -189,6 +194,10 @@ pub fn general(page: &Page, room: &Room) -> Node {
         inside.push(row(vec![names.wide(), row(right).gap(14.0)]).gap(20.0));
     }
     let lines_above = below.len() + if free < 0.0 && rows > 1 { rows } else { tabbed as usize };
+    if below.len() > 1 {
+        // (beside each other where there is room)
+        below = vec![turning(below).gap(30.0)];
+    }
     inside.append(&mut below);
     if tabbed {
         inside.push(turning(tabs).gap(30.0));
