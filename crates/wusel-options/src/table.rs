@@ -180,7 +180,7 @@ pub const OPTIONS: &[Opt] = &[
     ),
     // … and what the first page of ours is: the entries of a game's own menu, or a village whose houses
     // lead on
-    personal("front_page", C::Interface, ALL, Kind::Choice(&[("village", "opt-front-page-village"), ("plain", "opt-front-page-plain")]), [1, 1, 1]),
+    personal("front_page", C::Interface, ALL, Kind::Choice(&[("plain", "opt-front-page-plain"), ("village", "opt-front-page-village")]), [0, 0, 0]),
     // where one chooses the game: its own name as it writes it, instead of a sign of ours
     personal("game_logos", C::Interface, ALL, Kind::Switch, [0, 0, 0]),
     // the menu of one original game also has what the others have (of this machine, so that nobody

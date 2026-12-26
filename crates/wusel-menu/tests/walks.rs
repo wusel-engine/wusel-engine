@@ -1944,7 +1944,7 @@ fn a_plain_first_page() {
     let mut d = desk(sample::plain_new());
     d.show("start");
     assert_eq!(ids(&d)[0], "tutorial");
-    d.menu.world.options.iter_mut().filter(|o| o.key == "front_page").for_each(|o| o.value = 0);
+    d.menu.world.options.iter_mut().filter(|o| o.key == "front_page").for_each(|o| o.value = 1);
     d.menu.refresh(&mut d.ui);
     assert!(ids(&d).contains(&"campaigns".to_string()) && !d.menu.shown().is_plain());
 }
