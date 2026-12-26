@@ -81,7 +81,7 @@ pub use format::{FORMATS, Format, Head, format_of};
 pub use ground::{Cell, Ground, Grid, Start, Surface};
 pub use layout::Layout;
 pub use language::Language;
-pub use maps::{Description, Land, MapEntry, RandomMaps, What, describe, random_maps};
+pub use maps::{Description, Land, MapEntry, RandomMaps, What, describe, plain, random_maps};
 pub use messages::Text;
 pub use picture::{Picture, preview, whole};
 pub use progress::{CampaignProgress, Damage, Progress, Win};

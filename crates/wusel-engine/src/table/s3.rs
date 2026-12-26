@@ -230,6 +230,8 @@ impl Screen {
             s3::Out::Screenshot => Out::Screenshot,
             s3::Out::Report { player, area } => Out::Report { player: player.map(|p| p + 1), area },
             s3::Out::Leave => Out::Leave,
+            s3::Out::Saves { load } => Out::Saves { load },
+            s3::Out::AskToLeave => Out::AskToLeave,
             s3::Out::Pointer { x, y } => Out::Pointer { x, y },
             s3::Out::Volumes { effects, music } => {
                 self.levels_in = 0.0;
@@ -620,6 +622,8 @@ fn options(treaties: bool) -> s3::Options {
             chains: may_open_chains(),
             help: may_ask_for_help(),
             report: may_report(),
+            client_saves: crate::home::saving::has_page(),
+            client_asks: crate::home::saving::asks(),
             reasons: on("workshop_reasons"),
             ranks: on("army_ranks"),
             menu_names: on("menu_names"),
@@ -647,7 +651,11 @@ fn options(treaties: bool) -> s3::Options {
         edge_scroll: true,
         scroll_speed: crate::settings::get().scroll_speed.clamp(0, 100) as u8,
         more_keys: on("more_keys"),
-        site_houses: on("site_houses"),
+        sites: match value("site_houses") {
+            0 => s3::options::Sites::Dots,
+            1 => s3::options::Sites::Both,
+            _ => s3::options::Sites::Houses,
+        },
         placement_preview: on("placement_preview"),
         numbers: super::numbers(),
         house_signs: super::house_signs(),

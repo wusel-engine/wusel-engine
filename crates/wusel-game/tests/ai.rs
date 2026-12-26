@@ -643,6 +643,91 @@ fn growing_takes_nothing_from_a_town() {
     assert!(still > 60 && grown * 20 >= still * 19, "houses: {still} without, {grown} with growth");
 }
 
+/// The pioneers of a hard one go to nobody's land together, never more of them than it has
+/// carriers for.
+#[test]
+fn pioneers_go_out_in_groups() {
+    use wusel_game::specialists::PIONEER;
+    let Some(mut g) = game(RUSH) else { return };
+    (g.tweaks.make_way, g.tweaks.sturdy_computers) = (true, true);
+    g.step(&[(0, Command::SetAi { player: 1, level: 3 })]);
+    let mut together = 0;
+    for _ in 0..50 * 6 {
+        (0..10_000 / 71).for_each(|_| g.step(&[]));
+        let at: Vec<Pos> = g.entities.iter().filter(|e| e.alive && e.owner == 1 && matches!(&e.kind, Kind::Settler(s) if s.stype == PIONEER)).map(|e| e.pos).collect();
+        assert!(at.len() <= 21, "{} pioneers", at.len());
+        together = together.max(at.iter().map(|a| at.iter().filter(|b| a.dist(**b) < 24).count()).max().unwrap_or(0));
+        if together >= 4 {
+            return;
+        }
+    }
+    panic!("at most {together} pioneers together");
+}
+
+/// Houses bring their people once. A sturdy computer player that is short of people pulls an empty
+/// one down and builds the next one on the same ground; the original's lets them stand.
+#[test]
+fn empty_houses_are_renewed() {
+    const HOUSE: u16 = 41;
+    let renewed = |sturdy: bool| {
+        let mut g = game(RUSH)?;
+        (g.tweaks.make_way, g.tweaks.sturdy_computers) = (sturdy, sturdy);
+        g.step(&[(0, Command::SetAi { player: 1, level: 3 })]);
+        let base = g.entities.iter().find(|e| e.alive && e.owner == 1 && matches!(&e.kind, Kind::Building(_))).unwrap().pos;
+        let mut old = Vec::new();
+        for _ in 0..3 {
+            let free = Spiral::get().entries.iter().map(|e| base.offset(e.dx.into(), e.dy.into())).find(|c| g.world.inside(*c) && g.check_build(1, HOUSE, *c).is_some()).expect("room for a house");
+            let id = g.place_finished_building(1, HOUSE, free).unwrap();
+            g.entities.building_mut(id).unwrap().to_release = 0;
+            old.push((id, free));
+        }
+        let is_new = |g: &Game| {
+            let house = |e: &&wusel_game::entity::Entity| e.alive && e.owner == 1 && matches!(&e.kind, Kind::Building(b) if matches!(b.btype, 40..=42)) && !old.iter().any(|o| o.0 == e.id);
+            g.entities.iter().filter(house).any(|e| old.iter().any(|o| o.1 == e.pos))
+        };
+        Some((0..20 * 60_000 / 71).any(|_| {
+            g.step(&[]);
+            is_new(&g)
+        }))
+    };
+    let Some(sturdy) = renewed(true) else { return };
+    assert_eq!((sturdy, renewed(false)), (true, Some(false)));
+}
+
+/// A hard one tears down small towers whose land others hold as well, away from everybody else, and
+/// loses no land by it.
+#[test]
+fn towers_nobody_needs_are_torn_down() {
+    use wusel_game::entity::Id;
+    const TOWER: u16 = 46;
+    let Some(mut g) = game(RUSH) else { return };
+    (g.tweaks.make_way, g.tweaks.sturdy_computers) = (true, true);
+    g.step(&[(0, Command::SetAi { player: 1, level: 3 })]);
+    let towers = |g: &Game| -> Vec<(Id, Pos)> {
+        let tower = |id: &Id| g.entities.building(*id).is_some_and(|b| b.btype == TOWER && b.site.is_none());
+        g.entities.iter().filter(|e| e.alive && e.owner == 1 && tower(&e.id)).map(|e| (e.id, e.pos)).collect()
+    };
+    let (mut before, mut had, mut gone) = (towers(&g), land(&g, 1), 0);
+    for minute in 0..60 {
+        (0..60_000 / 71).for_each(|_| g.step(&[]));
+        let (now, has) = (towers(&g), land(&g, 1));
+        let lost: Vec<Pos> = before.iter().filter(|t| !now.contains(t)).map(|t| t.1).collect();
+        assert!(lost.is_empty() || has >= had, "minute {minute}: {had} fields before, {has} without the towers at {lost:?}");
+        for at in lost {
+            let foreign = |c: Pos| g.world.inside(c) && !matches!(g.world.owner_at(c), 0 | 1);
+            assert!(!Spiral::get().up_to(37).iter().any(|e| foreign(at.offset(e.dx.into(), e.dy.into()))), "minute {minute}: a tower at the border, {at:?}");
+            gone += 1;
+        }
+        (before, had) = (now, has);
+    }
+    // (how far it is from each to the next one and to the border)
+    let border = |at: Pos| Spiral::get().entries.iter().map(|e| at.offset(e.dx.into(), e.dy.into())).find(|c| g.world.inside(*c) && !g.world.blocked(*c) && g.world.owner_at(*c) != 1).map_or(0, |c| c.dist(at));
+    let next = |t: &(Id, Pos)| before.iter().filter(|o| o.0 != t.0).map(|o| o.1.dist(t.1)).min().unwrap_or(0);
+    let left: Vec<(i32, i32)> = before.iter().map(|t| (next(t), border(t.1))).collect();
+    eprintln!("{gone} torn down, {} left: {left:?}", before.len());
+    assert!(gone > 0 && before.len() >= 3);
+}
+
 fn off_is_empty(g: &Game) -> bool {
     g.ai.players[0].mil.as_ref().is_none_or(|m| m.off.is_empty())
 }

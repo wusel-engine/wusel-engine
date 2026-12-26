@@ -362,6 +362,14 @@ impl Menu {
         self.over(ui, None, Place::Center, Over::Ask(q, Then::Ended));
     }
 
+    /// Over a match that somebody is about to leave. `note`: since when nothing of it is kept.
+    /// `save`: it can still be saved; else they only say whether they mean it.
+    pub fn ask_leaving(&mut self, ui: &mut Ui, note: &str, save: bool) {
+        let ways: &[&str] = if save { &["play-on", "leave-match", "save-and-leave"] } else { &["play-on", "leave-match"] };
+        let q = Question { text: note.into(), ..self.question("ask-leave-match", "", ways) };
+        self.over(ui, None, Place::Center, Over::Ask(q, Then::Away));
+    }
+
     /// The curves that are shown: everybody's, or of a crowd the leading ones and those that
     /// somebody picked.
     fn curves_shown(&self, c: &Course) -> Vec<u8> {

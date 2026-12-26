@@ -37,6 +37,14 @@ impl Home {
             }
             Out::Mission { campaign, mission, difficulty } => self.mission(Mission { campaign, id: mission, difficulty }, true),
             Out::OpenMission { campaign, mission, difficulty } => self.mission(Mission { campaign, id: mission, difficulty }, false),
+            Out::Speak(of) => {
+                let all = &self.menu.world.campaigns;
+                let of = of.and_then(|(c, m)| all.iter().find(|x| x.id == c)?.mission(&m)?.speech.clone());
+                if let Some(n) = &mut self.noise {
+                    n.speak(of.as_deref());
+                }
+                self.hear_reader();
+            }
             Out::OpenAnyway { campaign, missions } => super::keep_progress(|p| p.open_anyway(&campaign, missions)),
             Out::Land => self.survey(),
             Out::OpenMap { path, name, .. } => self.read_map(path, name, None, false),
@@ -291,6 +299,8 @@ impl Home {
             Out::GiveUp(player) => self.acts.push(Act::GiveUp(player)),
             Out::Ended { leave } => self.acts.push(Act::Ended { leave }),
             Out::Cheats(yes) => self.acts.push(Act::Cheats(yes)),
+            Out::SaveMatch(name) => self.acts.push(Act::SaveMatch(name)),
+            Out::Away(away) => self.acts.push(Act::Away(away)),
             Out::Trick { player, trick } => self.acts.push(Act::Trick { player, trick }),
             Out::AskReport => self.acts.push(Act::Report),
             Out::SendReport(w) => self.send_report(*w),
@@ -347,8 +357,8 @@ impl Home {
             if let Some(m) = &mission {
                 let level = match m.difficulty {
                     None | Some(Difficulty::Easy) => 0,
-                    // (only Widelands has three)
-                    Some(Difficulty::Hard) if m.campaign.starts_with("wl:") => 2,
+                    // (three levels)
+                    Some(Difficulty::Hard) if ["wl:", "s4:"].iter().any(|g| m.campaign.starts_with(g)) => 2,
                     Some(_) => 1,
                 };
                 files::keep(crate::table::kept());

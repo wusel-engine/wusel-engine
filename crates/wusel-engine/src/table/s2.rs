@@ -258,6 +258,8 @@ impl Screen {
             s2::Out::Screenshot => Out::Screenshot,
             s2::Out::Report { player, area } => Out::Report { player: player.map(|p| p + 1), area },
             s2::Out::Leave => Out::Leave,
+            s2::Out::Saves { load } => Out::Saves { load },
+            s2::Out::AskToLeave => Out::AskToLeave,
             s2::Out::Pointer { x, y } => Out::Pointer { x, y },
             s2::Out::SoundSettings(s) => {
                 self.levels_in = 0.0;
@@ -324,6 +326,14 @@ impl Table for Screen {
 
     fn set_fingers(&mut self, seat: usize, all: Vec<Button>) {
         self.table.set_fingers(seat, all);
+    }
+
+    fn writes(&self, seat: usize) -> Option<bool> {
+        Some(self.table.writes(seat))
+    }
+
+    fn write(&mut self, seat: usize) {
+        self.table.write(seat);
     }
 
     fn set_question(&mut self, seat: usize, at: Option<Area>) {
@@ -710,6 +720,8 @@ fn options(state: &wusel_s2::State) -> s2::Options {
             chains: may_open_chains(),
             help: may_ask_for_help(),
             report: may_report(),
+            client_saves: crate::home::saving::has_page(),
+            client_asks: crate::home::saving::asks(),
             pointer_size: crate::cursor::percent_of(GameId::S2) as i32,
             ..ui
         },

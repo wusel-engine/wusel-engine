@@ -18,6 +18,7 @@
 //! minutes what each has (1: every ten).
 //! `WUSEL_STURDY=0`: they stand still where the original's do.
 //! `WUSEL_TEMPER=aggressive,usual`: how quick the two are to go to war.
+//! `WUSEL_PEACE=40`: nobody attacks before that minute.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -108,7 +109,9 @@ fn play(rules: &Arc<Rules>, t: &Terms, sides: [&Side; 2], number: u32) -> End {
     setup.tribes = sides.iter().map(|s| s.1).collect();
     setup.tribes.resize(setup.slots.len(), 0);
     let mut g = Game::from_map_with(&map, rules.clone(), setup).expect("a match");
-    (g.tweaks.sturdy_computers, g.tweaks.make_way) = (std::env::var("WUSEL_STURDY").map_or(true, |s| s != "0"), true);
+    g.tweaks = wusel_match::options::s4(&wusel_options::Preset::builtin(2).rules(&[wusel_options::Game::S4]));
+    g.tweaks.sturdy_computers &= std::env::var("WUSEL_STURDY").map_or(true, |s| s != "0");
+    g.tweaks.agreed.peace = std::env::var("WUSEL_PEACE").map_or(0, |s| s.parse().expect("minutes"));
     assert_eq!([1, 2].map(|p| g.tribe_of(p)), sides.map(|s| s.1), "map {number} has tribes of its own");
     let levels = sides.map(|s| level_of(&s.0, t.level).1);
     let who = sides.map(|s| made(level_of(&s.0, t.level).0, number));
@@ -207,7 +210,16 @@ fn play(rules: &Arc<Rules>, t: &Terms, sides: [&Side; 2], number: u32) -> End {
                         Entry::Site(s) if s.state <= 2 => Some(s.btype.to_string()),
                         _ => None,
                     }).collect();
-                    let no: Vec<String> = eco.no_place.iter().map(|n| n.0.to_string()).collect();
+                    // (and how many there are in truth, near by or not)
+                    let mut none: Vec<u16> = eco.no_place.iter().map(|n| n.0).collect();
+                    none.sort_unstable();
+                    none.dedup();
+                    let there = |t: u16| {
+                        let w = &g.world;
+                        let own = (0..w.owner.len()).filter(|&i| w.owner[i] == p).map(|i| w.pos(i));
+                        own.filter(|&c| g.eco_of(c) == g.eco_of(home) && g.check_build(p, t, c).is_some()).count()
+                    };
+                    let no: Vec<String> = none.into_iter().map(|t| format!("{t}={}", there(t))).collect();
                     format!("planned [{}] no place [{}] alarm {} wanted {:?}", planned.join(" "), no.join(" "), eco.alert, eco.wanted.map(|w| w.0))
                 });
                 // for each kind of mine: places in its own land, those people get to, and the most of
@@ -227,6 +239,8 @@ fn play(rules: &Arc<Rules>, t: &Terms, sides: [&Side; 2], number: u32) -> End {
                 let tools = made(&[good::AXE, good::HAMMER, good::PICKAXE, good::ROD, good::SAW, good::SCYTHE, good::SHOVEL]);
                 let special = made(&[good::BATTLEAXE, good::BLOWGUN, good::BACKPACKCATAPULT, good::SLING, good::FIRELANCE, good::NET]);
                 let attacks = g.ai.players[usize::from(p) - 1].mil.as_ref().map_or(0, |m| m.attacks);
+                let of = |types: std::ops::RangeInclusive<u16>| g.entities.iter().filter(|e| e.alive && e.owner == p && matches!(&e.kind, Kind::Settler(s) if types.contains(&s.stype))).count();
+                println!("  {now} min {} {} medics {} leaders {}", sides[usize::from(p) - 1].0, NAMES[usize::from(g.tribe_of(p))], of(35..=37), of(wusel_game::military::SQUAD_LEADER..=wusel_game::military::SQUAD_LEADER));
                 println!("  {now} min {} {} iron: tools {tools} special {special} attacks {attacks} armour {} land {}", sides[usize::from(p) - 1].0, NAMES[usize::from(g.tribe_of(p))], made(&[good::ARMOR]), g.world.owner.iter().filter(|o| **o == p).count() / 40);
                 let folk = format!("could [{}] {} on strike {strike} still [{}] lost {lost} {} mines {} priests {priests} mana {}", could.join(" "), people.join(" "), still.join(" "), plans.unwrap_or_default(), mines.join(" "), g.players[usize::from(p) - 1].mana);
                 println!("  {now} min {} {}: {:?} {} | {} | {} sites {} | {} | ores {}", sides[usize::from(p) - 1].0, NAMES[usize::from(g.tribe_of(p))], done(g, p, &seen), houses.join(" "), stock.join(" "), sites.len(), sites.join(" "), folk, ores.join(" "));

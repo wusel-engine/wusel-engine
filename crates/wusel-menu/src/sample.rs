@@ -169,7 +169,9 @@ fn campaign(id: &str, game: GameId, title: &str, pack: Option<&str>, missions: u
         title: words(["The landing", "Old stones", "Beyond the river", "The mountain pass", "Winter", "Homecoming"][n % 6]),
         story: Some(words("The ships lie on the beach and the first trees have been cut. Nobody has lived here for a long time, and yet there are paths in the forest.")),
         task: Some(words("Build a settlement and find out who made the paths.")),
-        tips: (n % 2 == 0).then(|| words("A lookout tower on the hill shows more than you think.")),
+        // (the eighth, which is the next one in the world with lots of everything, has both)
+        tips: (n % 2 == 1).then(|| words("A lookout tower on the hill shows more than you think.")),
+        speech: (n % 3 == 1).then(|| format!("/speech/{id}/{n}.mp3").into()),
         tribe: Some("roman".into()),
         map: MissionMap { name: format!("m{n}.map"), path: (n != 4 || missions < 8).then(|| format!("/maps/{id}/{n}.map").into()) },
         after: n.checked_sub(1).into_iter().collect(),
@@ -203,6 +205,7 @@ fn map(n: usize) -> MapEntry {
         source: if n % 41 == 40 { "wl".into() } else { tag(game).into() },
         what: Map::File(format!("/maps/{}/{n}.map", tag(game)).into()),
         name: words(&name),
+        titles: Vec::new(),
         author: (n % 3 == 0).then(|| "A. Player".into()),
         width: side,
         height: if n % 5 == 0 { side / 2 } else { side },
@@ -569,6 +572,9 @@ pub fn full() -> World {
         broken: (n == 4).then(|| "The files of Settlers III are missing.".into()),
         picture: (n % 4 > 0).then(|| Picture::Save(format!("save-{n}"))),
         cheated: n % 8 == 2,
+        players: (n % 5) as u8,
+        unsaved: n == 6,
+        written: 1_760_000_000 - 7200 * n as u64,
     };
     let replay = |n: usize| Replay {
         id: format!("replay-{n}"),
@@ -662,6 +668,7 @@ pub fn full() -> World {
         people: vec![Local { seat: 0, name: "Anna".into(), device: Device::Controller }],
         last: Some(Last { title: "The Dark Tribe".into(), note: "Mission 8, 0:42:10".into(), save: Some("save-1".into()) }),
         saves: (0..120).map(save).collect(),
+        saving: Some(saving()),
         replays: (0..45).map(replay).collect(),
         options: options(),
         groups: groups(),
@@ -919,8 +926,15 @@ pub fn empty() -> World {
         welcome: vec!["updates".into(), "crashes".into()],
         library_state: Net::Failed("There is no connection.".into()),
         sources: sources(false),
+        saving: Some(saving()),
         ..World::default()
     }
+}
+
+/// What the page with the savegames of a match knows of it.
+pub fn saving() -> Saving {
+    let name = "Green Valley - 24 Dec 20.15".into();
+    Saving { map: "Green Valley".into(), can_load: true, name, lost: "This match was last saved 7 minutes ago.".into(), ..Saving::default() }
 }
 
 /// What people can find on the page about the games (kind `files`) as the first page of all, for
@@ -1161,6 +1175,10 @@ impl Client {
             Out::OpenGenerated(_) => {
                 let m = map(0);
                 menu.map_opened(ui, Ok(setup(&MapEntry { players: 4, ..m })));
+            }
+            Out::Speak(of) => {
+                menu.world.speaking = of.is_some();
+                menu.refresh(ui);
             }
             Out::OpenMission { .. } => {
                 let mut s = setup(&map(1));

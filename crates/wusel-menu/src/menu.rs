@@ -74,8 +74,8 @@ pub struct Menu {
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 47] = [
-    "start", "extras", "games", "campaigns", "campaign", "free", "starts", "repeat", "modes", "maps", "library", "generator", "map-key", "symmetry", "online", "ranked", "saves", "replays",
+pub const KINDS: [&str; 49] = [
+    "start", "extras", "games", "campaigns", "campaign", "briefing", "free", "starts", "repeat", "modes", "maps", "library", "generator", "map-key", "symmetry", "online", "ranked", "saves", "saving", "replays",
     "options", "topic", "first-day", "preset", "presets", "numbers", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits",
     "news", "welcome", "loading", "result", "minds", "mind", "help", "plans", "sources", "own-copies", "edition", "setup", "players", "report", "book",
 ];
@@ -203,6 +203,8 @@ pub(crate) enum Then {
     ResetNumbers,
     /// What the people do whose match has ended.
     Ended,
+    /// They were about to leave their match.
+    Away,
     /// They have read what is new.
     Read,
     /// The last answer: they do want to cheat in the match below.
@@ -391,6 +393,7 @@ impl Menu {
             "own-copies" => self.out(Out::Own(OwnStep::Look)),
             "edition" => self.out(Out::Edition(EditionStep::Look)),
             "online" => self.out(Out::Look(true)),
+            "briefing" if !self.at.quiet => self.read_aloud(),
             "presets" => self.first_preset(),
             "first-day" => self.start_first_day(),
             "people" => {
@@ -404,6 +407,7 @@ impl Menu {
     fn gone(&mut self, kind: &str) {
         match kind {
             "online" => self.out(Out::Look(false)),
+            "briefing" if self.world.speaking => self.out(Out::Speak(None)),
             "people" => self.out(Out::Joining(false)),
             // back from the editor the next map is for a match again
             "editor" => (self.at.maps.for_editor, self.at.generator.for_editor) = (false, false),
@@ -515,6 +519,7 @@ impl Menu {
             "games" => self.games_page(),
             "campaigns" => self.campaigns(),
             "campaign" => self.campaign(),
+            "briefing" => self.briefing(),
             "free" => self.free(),
             "starts" => self.starts(),
             "repeat" => self.repeat(),
@@ -528,6 +533,7 @@ impl Menu {
             "online" => self.online(),
             "ranked" => self.ranked(),
             "saves" => self.saves(),
+            "saving" => self.saving(),
             "replays" => self.replays(),
             "options" => self.options(),
             "topic" => self.topic(),
@@ -843,7 +849,7 @@ impl Menu {
         if e.what == What::Focus {
             // with a controller there is no mark beside the one they are at: that one is chosen, too, and the
             // buttons beside the list take what is shown (somebody with a mouse passes others on the way there)
-            let chosen = ui.steps(seat) && matches!(kind, "maps" | "campaign" | "saves" | "replays" | "library" | "editor" | "presets" | "plans") && self.pick_row(kind, name);
+            let chosen = ui.steps(seat) && matches!(kind, "maps" | "campaign" | "saves" | "saving" | "replays" | "library" | "editor" | "presets" | "plans") && self.pick_row(kind, name);
             let changed = match kind {
                 "chains" => self.look_by_steps("chains", ui.points(seat), &["house:", "thing:"], name),
                 "help" => self.look_by_steps("help", ui.points(seat), &["look:"], name),
@@ -875,6 +881,7 @@ impl Menu {
             "start" | "extras" => self.on_start(ui, e, name),
             "games" => self.on_games(ui, e, name),
             "campaigns" | "campaign" => self.on_campaigns(ui, e, name),
+            "briefing" => self.on_briefing(ui, e, name),
             "free" => self.on_free(ui, e, name, seat),
             "starts" => self.on_starts(ui, e, name),
             "repeat" => self.on_repeat(ui, e, name),
@@ -887,6 +894,7 @@ impl Menu {
             "symmetry" => self.on_symmetry(ui, e, name),
             "online" | "ranked" => self.on_online(ui, e, name),
             "saves" | "replays" => self.on_saves(ui, e, name),
+            "saving" => self.on_saving(ui, e, name),
             "options" | "topic" => self.on_options(ui, e, name),
             "first-day" => self.on_first_day(ui, e, name),
             "preset" => self.on_preset(ui, e, name),

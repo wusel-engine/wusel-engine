@@ -93,6 +93,8 @@ pub struct Mission {
     /// What to do.
     pub task: Option<Text>,
     pub tips: Option<Text>,
+    /// Somebody reads the story aloud: the file with that, in the player's language.
+    pub speech: Option<PathBuf>,
     pub tribe: Option<String>,
     pub map: MissionMap,
     /// Missions (numbers in [`Campaign::missions`]) of which one must be won
@@ -173,6 +175,7 @@ fn mission(number: usize, title: Text, map: MissionMap) -> Mission {
         story: None,
         task: None,
         tips: None,
+        speech: None,
         tribe: None,
         map,
         after: if number > 1 { vec![number - 2] } else { Vec::new() },

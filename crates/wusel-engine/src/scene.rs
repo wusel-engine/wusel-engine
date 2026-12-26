@@ -1372,6 +1372,10 @@ impl Scene {
         self.ui.touch = self.touch_ui && crate::options::on("touch_buttons");
         self.lay_fingers();
         self.ui.watches = self.session.is_replay();
+        self.ui.leaving = match self.ui.asks_to_leave() && crate::home::saving::asks() {
+            true => crate::home::saving::question(&self.session, self.saved_at),
+            false => Default::default(),
+        };
         self.mil.critters.center = self.ui.view_center;
         let m = self.session.running();
         if m.race().is_some() || m.scripts().is_some() {
@@ -1516,7 +1520,7 @@ impl Scene {
         }
         let speed = if self.ahead.is_some() { 1.0 } else { self.game_speed() };
         let ms = if self.hold || paused { 0.0 } else { ms * speed };
-        if let Some((tick, film)) = self.session.take_turned()
+        if let Some((tick, film)) = self.session.take_turned(&mut self.saved_at)
             && self.replay_rec.as_mut().is_some_and(|r| !r.turn(tick, &film))
         {
             (self.replay_rec, self.rec_started) = (None, false);

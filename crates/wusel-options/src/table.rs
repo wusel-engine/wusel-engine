@@ -263,7 +263,7 @@ pub const OPTIONS: &[Opt] = &[
     // (before there was a third way, 0 and 1 were off and on)
     local("explain_beside", C::Interface, &[S4], EXPLAIN, [0, 2, 2]),
     local("report_button", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
-    personal("touch_buttons", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
+    personal("touch_buttons", C::Interface, &[S1, S2, S4, Widelands], Kind::Switch, [0, 1, 1]),
     local("replays", C::Interface, ALL, Kind::Switch, [0, 0, 1]),
     local(
         "repeat_build",
@@ -275,6 +275,7 @@ pub const OPTIONS: &[Opt] = &[
     local("map_search", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local("destination_list", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("save_name", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
+    local("save_page", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local("vehicle_details", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("keys", C::Interface, ALL, Kind::Choice(&[ORIGINAL, ("same", "opt-keys-same")]), [0, 1, 1]),
     local("wasd_scroll", C::Interface, ALL, Kind::Switch, [0, 0, 0]),
@@ -395,7 +396,14 @@ pub const OPTIONS: &[Opt] = &[
     ),
     local("soldier_health", C::Interface, &[S2], Kind::Switch, [0, 0, 1]),
     local("computer_thoughts", C::Interface, &[S2], Kind::Switch, [0, 0, 0]),
-    local("site_houses", C::Interface, &[S3], Kind::Switch, [1, 1, 1]),
+    // (the original shows both; until 26 December 2026 a switch: off = only the dots)
+    local(
+        "site_houses",
+        C::Interface,
+        &[S3],
+        Kind::Choice(&[("dots", "opt-site-houses-dots"), ("both", "opt-site-houses-both"), ("houses", "opt-site-houses-only")]),
+        [1, 1, 1],
+    ),
     local("placement_preview", C::Interface, &[S3, S4], Kind::Switch, [0, 0, 1]),
     local("near_work", C::Interface, &[S4], Kind::Switch, [0, 0, 1]),
     local("map_marks", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
@@ -422,6 +430,7 @@ pub const OPTIONS: &[Opt] = &[
     local("drag_land", C::Interface, ALL, Kind::Switch, [0, 0, 0]),
     // (before there was a third way, 0 and 1 were off and on)
     local("drag_hides_pointer", C::Interface, ALL, DRAG_POINTER, [0, 2, 2]),
+    local("editor_mouse", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local(
         "side_columns",
         C::Interface,
@@ -477,6 +486,7 @@ pub const OPTIONS: &[Opt] = &[
     local("game_speed", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),
     local("turn_back", C::Gameplay, ALL, Kind::Switch, [0, 0, 1]),
     local("after_match", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),
+    local("leave_asks", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),
     local("cheats_ask", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),
     rule("first_fog", C::Gameplay, &[S1], Kind::Switch, [0, 0, 0]),
     rule("first_pace", C::Gameplay, &[S1], Kind::Choice(&[ORIGINAL, ("quick", "opt-first-pace-quick")]), [0, 0, 0]),

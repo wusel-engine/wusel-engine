@@ -337,7 +337,7 @@ impl Keys {
             actions.add(Context::Match, "s4-place", &format!("s4_place_{name}"), &format!("Build: {name}"), Use::Press)
         });
         let pad = if rules.strategy { PadStyle::Strategy } else { PadStyle::Mouse };
-        let profile = Profile { game: Game::S4, extras: rules.more, pad, keyboard_alone: false };
+        let profile = Profile { game: Game::S4, extras: rules.more, pad, keyboard_alone: false, paints: false };
         let keys = Self { bindings: Bindings::new(profile, &actions), actions, rules, own, houses };
         let layout = Layout { same: rules.same, wasd: rules.wasd };
         let bindings = alike::bindings(|more| keys.originals(more), rules.more, &keys.actions, layout, changes, &|i| {

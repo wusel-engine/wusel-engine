@@ -148,6 +148,26 @@ impl Grid {
         out
     }
 
+    /// The point in the middle of the map as it is shown. (Slanted rows without
+    /// an edge fill a rectangle all the same: each begins half a point further
+    /// back than the one above it.)
+    pub fn middle(&self) -> Hex {
+        match self.rows {
+            Rows::Slanted if self.wraps => hex(self.w / 2 + self.h / 4, self.h / 2),
+            _ => self.hex(self.h as usize / 2 * self.w as usize + self.w as usize / 2),
+        }
+    }
+
+    /// Column and row of a point in the rectangle the map is shown in; on a
+    /// slanted map with an edge its own.
+    pub fn column(&self, i: usize) -> (i32, i32) {
+        let (x, y) = (i as i32 % self.w, i as i32 / self.w);
+        match self.rows {
+            Rows::Slanted if self.wraps => ((x - ((y + 1) >> 1)).rem_euclid(self.w), y),
+            _ => (x, y),
+        }
+    }
+
     /// The two steps that lead back to the same point on a wrapping map.
     fn periods(&self) -> [Hex; 2] {
         let down = match self.rows {
@@ -390,7 +410,11 @@ impl Images {
             Diagonal => (vec![diagonal], vec![]),
             AntiDiagonal => (vec![anti], vec![]),
             BothDiagonals => (vec![diagonal, anti], vec![hex(last / 2, last / 2)]),
-            HalfTurn if grid.wraps => (vec![], vec![hex(0, 0), hex(w / 2, 0), hex(below.a / 2, h / 2), hex(below.a / 2 + w / 2, h / 2)]),
+            HalfTurn if grid.wraps => {
+                let first = if grid.rows == Rows::Slanted { grid.middle() } else { hex(0, 0) };
+                let all = [hex(0, 0), hex(w / 2, 0), hex(below.a / 2, h / 2), hex(below.a / 2 + w / 2, h / 2)];
+                (vec![], all.map(|p| first + p).to_vec())
+            }
             HalfTurn => (rows(2).collect(), vec![hex((w - 1) / 2, (h - 1) / 2)]),
             LeftRight | RepeatAcross => (columns(2).collect(), vec![]),
             UpDown | RepeatDown => (rows(2).collect(), vec![]),
@@ -455,7 +479,7 @@ impl Grid {
     /// for a list in the editor. Hexagons lie in the middle, as large as fits.
     pub fn symmetries(&self) -> Vec<(Symmetry, Result<Images, WhyNot>)> {
         use Symmetry::*;
-        let centre = self.hex(self.len() / 2 + self.w as usize / 2);
+        let centre = self.middle();
         let mut radius = self.w.min(self.h) / 2 - 1;
         while radius > 1 && self.symmetry(SixthTurns { centre, radius }).is_err() {
             radius -= 1;
@@ -541,7 +565,7 @@ impl Grid {
             AntiDiagonal => square(&[anti])?,
             BothDiagonals => square(&[diagonal, anti])?,
             HalfTurn if self.wraps && !slanted => upright(&[half_turn])?,
-            HalfTurn if self.wraps => vec![half_turn],
+            HalfTurn if self.wraps => vec![half_turn.about(self.middle())],
             HalfTurn => vec![half_turn.moved(hex(w - 1, h - 1))],
             LeftRight => upright(&[left_right])?,
             UpDown => upright(&[up_down])?,

@@ -7,8 +7,9 @@ use crate::online::{self, Browser, HostVis};
 use crate::options::{self, Kind, Scope};
 use crate::signals;
 use crate::platform::RemoteSave;
+use crate::savegame::Head;
 use crate::{dates, releases, replay, savegame, settings, updater, whatsnew};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use wusel_catalog::{Campaign, Language, MapEntry};
 use wusel_library::widelands;
@@ -67,17 +68,18 @@ pub fn can() -> Can {
     let phone = super::folders::phone();
     Can {
         quit: true,
-        editor: files::installed().iter().any(|g| *g != GameId::S1),
+        editor: !files::installed().is_empty(),
         library: true,
         community: true,
         minds: true,
-        generator: [GameId::S1, GameId::S2, GameId::S4].iter().any(|g| files::folder(*g).is_some()),
+        generator: GameId::ALL.iter().any(|g| files::folder(*g).is_some()),
         lan: caps.address,
         public: caps.visibility,
         friends: caps.friends,
         code: !caps.address,
         ranked: caps.ranked,
         watch: caps.spectate,
+        speak: true,
         folders: true,
         files: true,
         downloads: true,
@@ -378,49 +380,53 @@ pub(super) fn with_words(game: GameId, stats: Vec<wusel_match::stats::Stat>, fol
 
 // ---- savegames and replays ----
 
-/// `elsewhere`: those of the player's that are not on this machine.
+/// `elsewhere`: those of the player's that are not on this machine. What somebody has not saved
+/// before leaving comes first, and then the newest.
 pub fn saves(elsewhere: &[RemoteSave]) -> Vec<Save> {
-    let id = |p: &Path| p.to_string_lossy().into_owned();
     let when = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
-    let auto = |name: &str| name.starts_with("autosave");
-    let mut all: Vec<(std::time::SystemTime, Save)> = Vec::new();
+    let seconds = |t: std::time::SystemTime| t.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let one = |path: &Path, name: String, date: String, at, head: Head| Save {
+        id: path.to_string_lossy().into_owned(),
+        auto: name.starts_with("autosave"),
+        name,
+        games: head.games(),
+        map: head.map,
+        when: date,
+        seconds: head.seconds.into(),
+        picture: head.mission.map(|(campaign, mission)| Picture::Mission(campaign, mission)),
+        cheated: head.cheated,
+        players: head.players,
+        unsaved: savegame::is_unsaved(path),
+        written: seconds(at),
+        ..Save::default()
+    };
+    let mut all: Vec<Save> = Vec::new();
     for s in savegame::list_s4() {
-        let (auto, head) = (auto(&s.name), savegame::head_of_s4(&s.path).unwrap_or_default());
-        let picture = head.mission.map(|(campaign, mission)| Picture::Mission(campaign, mission));
-        let (games, seconds, cheated) = (vec![GameId::S4], head.seconds.into(), head.cheated);
-        let save = Save { id: id(&s.path), name: s.name, games, map: head.map, when: s.date, seconds, auto, picture, cheated, ..Save::default() };
-        all.push((s.modified, save));
+        // (those of earlier versions say nothing about themselves, but whose they are is known)
+        let head = savegame::head_at(&s.path).unwrap_or(Head { game: Some(GameId::S4), ..Head::default() });
+        all.push(one(&s.path, s.name, s.date, s.modified, head));
     }
     for (path, head, date) in savegame::list_matches() {
-        let name = savegame::display_name(&path);
-        let auto = auto(&name);
-        let games = head.games();
-        let picture = head.mission.map(|(campaign, mission)| Picture::Mission(campaign, mission));
-        let (seconds, cheated) = (head.seconds.into(), head.cheated);
-        let save = Save { id: id(&path), name, games, map: head.map, when: date, seconds, auto, picture, cheated, ..Save::default() };
-        all.push((when(&path), save));
+        all.push(one(&path, savegame::display_name(&path), date, when(&path), head));
     }
-    for f in std::fs::read_dir(savegame::network_dir()).into_iter().flatten().flatten() {
-        let path = f.path();
+    for path in std::fs::read_dir(savegame::network_dir()).into_iter().flatten().flatten().map(|f| f.path()) {
         if path.extension().is_some_and(|e| e == "s4mp") {
             let at = when(&path);
-            let secs = at.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-            let name = savegame::display_name(&path);
-            all.push((at, Save { id: id(&path), auto: auto(&name), name, when: dates::moment(secs as i64), network: true, ..Save::default() }));
+            let head = savegame::head_at(&path).unwrap_or_default();
+            all.push(Save { network: true, ..one(&path, savegame::display_name(&path), dates::moment(seconds(at) as i64), at, head) });
         }
     }
     for s in elsewhere {
-        let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(s.updated_at.max(0) as u64);
         let when = dates::moment(s.updated_at);
-        all.push((at, Save { id: s.name.clone(), name: s.title.clone(), when, elsewhere: true, ..Save::default() }));
+        all.push(Save { id: s.name.clone(), name: s.title.clone(), when, elsewhere: true, written: s.updated_at.max(0) as u64, ..Save::default() });
     }
-    all.sort_by_key(|s| std::cmp::Reverse(s.0));
-    all.into_iter().map(|s| s.1).collect()
+    all.sort_by_key(|s| std::cmp::Reverse((s.unsaved, s.written)));
+    all
 }
 
 /// What "Continue" goes on with: the newest savegame that is here.
 pub fn last(saves: &[Save]) -> Option<Last> {
-    let s = saves.iter().find(|s| !s.elsewhere)?;
+    let s = saves.iter().filter(|s| !s.elsewhere).rev().max_by_key(|s| s.written)?;
     let title = if s.map.is_empty() { s.name.clone() } else { s.map.clone() };
     Some(Last { title, note: s.when.clone(), save: Some(s.id.clone()) })
 }
@@ -450,8 +456,31 @@ pub fn replays() -> Vec<Replay> {
 }
 
 /// Savegames and replays get the picture of the map they are from, if it is here. Replays and
-/// most savegames know no more of it than its name.
+/// most savegames know no more of it than its name, some another one than the lists have (the title
+/// in its file, say): they get that of the lists.
 pub fn previews(w: &mut World) {
+    let shown: HashSet<(GameId, String)> = w.maps.iter().map(|m| (m.game, m.name.show(w.language))).collect();
+    let mut other: HashMap<(GameId, &str), String> = HashMap::new();
+    for m in &w.maps {
+        for t in &m.titles {
+            other.entry((m.game, t)).or_insert_with(|| m.name.show(w.language));
+        }
+    }
+    let in_lists = |map: &mut String, games: &[GameId]| {
+        let title = wusel_catalog::plain(map);
+        let of = |g: &GameId| if shown.contains(&(*g, map.clone())) { None } else { other.get(&(*g, title.as_str())) };
+        if let Some(name) = games.iter().find_map(of).cloned() {
+            *map = name;
+        }
+    };
+    w.saves.iter_mut().for_each(|s| in_lists(&mut s.map, &s.games));
+    for r in &mut w.replays {
+        let nameless = r.name == r.map;
+        in_lists(&mut r.map, &r.games);
+        if nameless {
+            r.name.clone_from(&r.map);
+        }
+    }
     let mut all: HashMap<String, Vec<(GameId, Picture)>> = HashMap::new();
     let mut add = |name: &wusel_catalog::Text, game, picture| all.entry(name.show(w.language)).or_default().push((game, picture));
     for m in &w.maps {
@@ -633,6 +662,7 @@ mod tests {
                 map(GameId::S3, "Two Islands", "/s3/islands.map"),
                 map(GameId::S4, "Two Islands", "/s4/islands.map"),
                 map(GameId::S4, "Green Valley", "/s4/valley.map"),
+                MapEntry { titles: vec!["Carthage".into()], ..map(GameId::S4, "Karthago", "/s4/karthago.map") },
             ],
             saves: vec![
                 save("Two Islands", &[GameId::S4], None),
@@ -640,6 +670,7 @@ mod tests {
                 save("Green Valley", &[GameId::S4], Some(gone)),
                 save("Somewhere", &[GameId::S4], None),
                 save("", &[GameId::S4], None),
+                save("Carthage", &[GameId::S4], None),
             ],
             replays: vec![replay("Green Valley"), replay("Two Islands")],
             ..World::default()
@@ -648,7 +679,8 @@ mod tests {
             previews(&mut w);
             let of = |path: &str| Some(Picture::Map(path.into()));
             let saves: Vec<_> = w.saves.iter().map(|s| s.picture.clone()).collect();
-            assert_eq!(saves, [of("/s4/islands.map"), None, of("/s4/valley.map"), None, None]);
+            assert_eq!(saves, [of("/s4/islands.map"), None, of("/s4/valley.map"), None, None, of("/s4/karthago.map")]);
+            assert_eq!(w.saves[5].map, "Karthago", "as all lists show it");
             let replays: Vec<_> = w.replays.iter().map(|r| r.picture.clone()).collect();
             assert_eq!(replays, [of("/s4/valley.map"), None], "two games have such a map");
         }

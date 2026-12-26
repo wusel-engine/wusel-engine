@@ -188,9 +188,10 @@ action-editor-zoom-out = 缩小
 action-editor-zoom-reset = 标准缩放
 
 # Map editor
-action-editor-paint = 绘制
+action-editor-paint = 选择或使用工具
 action-editor-erase = 擦除或降低
 action-editor-paint-line = 从上一点画线
+action-editor-drop-tool = 放下工具
 action-editor-pick = 从地图拾取
 action-editor-brush-bigger = 加大画笔
 action-editor-brush-smaller = 减小画笔

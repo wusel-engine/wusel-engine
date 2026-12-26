@@ -18,13 +18,14 @@ pub struct Style {
 }
 
 /// By game, the most even one first.
-pub static STYLES: [Style; 12] = [
+pub static STYLES: [Style; 13] = [
     style("style-allrounder", GameId::S4, ALL_ROUNDER, include_str!("styles/allrounder.json")),
     style("style-rusher", GameId::S4, RUSHER, include_str!("styles/rusher.json")),
     style("style-builder", GameId::S4, BUILDER, include_str!("styles/builder.json")),
     style("style-turtle", GameId::S4, TURTLE, include_str!("styles/turtle.json")),
     style("style-settler", GameId::S4, SETTLER, include_str!("styles/settler.json")),
     style("style-raider", GameId::S4, RAIDER, include_str!("styles/raider.json")),
+    style("style-insatiable", GameId::S4, INSATIABLE, include_str!("styles/insatiable.json")),
     style("style-s2-allrounder", GameId::S2, ALL_ROUNDER, include_str!("styles/s2-allrounder.json")),
     style("style-s2-rusher", GameId::S2, RUSHER, include_str!("styles/s2-rusher.json")),
     style("style-s2-builder", GameId::S2, BUILDER, include_str!("styles/s2-builder.json")),
@@ -91,6 +92,17 @@ const SETTLER: (Text, Text) = (
         "Prend des terres aussi vite que possible et se bat pour elles plus tard.",
         "Занимает землю как можно быстрее, а сражается за неё потом.",
         "尽快占领土地，之后再为之而战。",
+    ],
+);
+const INSATIABLE: (Text, Text) = (
+    ["Insatiable", "Nimmersatt", "Insaciable", "Insatiable", "Ненасытный", "贪得无厌型"],
+    [
+        "Never has enough: more mines, more gold, more houses, for as long as it lives.",
+        "Hat nie genug: immer mehr Minen, mehr Gold, mehr Häuser, solange sie lebt.",
+        "Nunca tiene bastante: más minas, más oro, más casas, mientras viva.",
+        "N'en a jamais assez : plus de mines, plus d'or, plus de maisons, tant qu'elle vit.",
+        "Ей всегда мало: больше шахт, больше золота, больше домов, пока жива.",
+        "永不满足：只要活着，就要更多矿、更多金、更多房屋。",
     ],
 );
 const RAIDER: (Text, Text) = (
