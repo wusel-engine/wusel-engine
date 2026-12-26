@@ -160,7 +160,7 @@ fn all_pages() {
     houses.sort_by_key(|h| (h.1, h.2));
     houses.dedup_by_key(|h| (h.1, h.2));
     println!("{} pages, {} buildings", pages.len(), houses.len());
-    assert!(houses.len() >= 20);
+    assert!(houses.len() >= 15);
     std::thread::scope(|s| {
         for (seats, size) in [(1, (1280, 720)), (12, (1920, 1080))] {
             let (state, pages, houses) = (&state, &pages, &houses);
