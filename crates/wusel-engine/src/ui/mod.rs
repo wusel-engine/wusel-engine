@@ -42,6 +42,7 @@ pub mod script;
 mod settings_pages;
 mod sidebars;
 mod signs;
+mod short;
 mod sites;
 pub(crate) mod tables;
 mod targets;

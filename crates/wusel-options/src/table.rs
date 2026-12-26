@@ -461,6 +461,8 @@ pub const OPTIONS: &[Opt] = &[
     local("order_ring", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("order_routes", C::Interface, &[S3, S4], Kind::Switch, [0, 0, 0]),
     local("workshop_reasons", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
+    // (on a building site the original has them red, too)
+    local("missing_goods", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("army_ranks", C::Interface, &[S3], Kind::Switch, [0, 1, 1]),
     local("explain_refusals", C::Interface, &[S1, S2, S3, S4], Kind::Switch, [0, 1, 1]),
     local("edge_scroll", C::Interface, &[S1, S2], Kind::Switch, [0, 0, 1]),

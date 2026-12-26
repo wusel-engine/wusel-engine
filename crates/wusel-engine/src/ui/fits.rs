@@ -432,6 +432,99 @@ fn a_site_shows_what_can_be_set() {
     assert!(kinds.iter().filter(|k| !["SHIPYARD", "PORT"].contains(k)).all(|k| seen.get(k) == Some(&4)), "{seen:?}");
 }
 
+/// What a site waits for and its land does not have is red, as in the original, and what has come
+/// is not named any more; the costs on the pages for building are red with the option only, and so
+/// is the mark beside the numbers. All of it has room.
+#[test]
+fn goods_that_are_short_are_red() {
+    use super::short::{MATERIAL, waits_for};
+    let Some(dir) = wusel_formats::install::find() else { return };
+    let Ok(map) = wusel_formats::map::MapFile::open(&dir.join("Map/Multiplayer/Arena.map")) else { return };
+    let rules = std::sync::Arc::new(wusel_game::rules::Rules::load(&dir, false).unwrap());
+    let sound = crate::audio::Settings::default();
+    for tribe in [0, 1, 2, 4] {
+        let mut g = Game::from_map(&map, rules.clone()).unwrap();
+        g.players[0].tribe = tribe;
+        let start = g.players[0].start;
+        // (it costs something of everything)
+        let btype = rules.names().g("BUILDING_BIGTEMPLE") as u16;
+        let near = wusel_game::grid::Spiral::get().up_to(45).iter().map(|s| start.offset(s.dx.into(), s.dy.into()));
+        let place = near.into_iter().find(|&p| g.world.inside(p) && g.check_build(1, btype, p).is_some());
+        let id = g.place_site(1, btype, place.expect("room for a temple")).unwrap();
+        let cost = g.entities.building(id).unwrap().site.as_ref().unwrap().cost;
+        assert!(cost.iter().all(|&c| c > 0), "{cost:?}");
+        let have = |g: &mut Game, n: [u8; 3]| {
+            let of = |e: &wusel_game::entity::Entity| matches!(&e.kind, Kind::Pile(p) if MATERIAL.contains(&p.good));
+            let all: Vec<u32> = g.entities.iter().filter(|e| e.owner == 1 && of(e)).map(|e| e.id).collect();
+            for pile in all {
+                g.entities.pile_mut(pile).unwrap().amount = 0;
+            }
+            for (good, n) in MATERIAL.into_iter().zip(n) {
+                g.drop_goods(start, good, n);
+            }
+        };
+        let mut ui = Ui::new(&dir, tribe, rules.names()).unwrap();
+        // text and letters of the labels; `None`: hidden
+        let read = |ui: &Ui, page: usize, ids: [u16; 3]| ids.map(|id| ui.ctl_ref(page, id).filter(|s| !s.hidden).map(|s| (s.text.clone().unwrap_or_default(), s.font)));
+        for on in [0, 1] {
+            crate::options::EVERY.set(Some(on));
+            let mark = if on == 0 { "" } else { "!" };
+            let plain = |n: u8| Some((n.to_string(), None));
+            let red = |n: u8, font: u8| Some((format!("{n}{mark}"), Some(font)));
+
+            // the site: enough boards, one stone too few, no gold
+            let mut land = g.clone();
+            have(&mut land, [cost[0], cost[1] - 1, 0]);
+            ui.show_building(id);
+            (0..2).for_each(|_| ui.update(&land, 1, &sound));
+            assert!(ui.is_open(14), "tribe {tribe}");
+            let row = [416, 415, 414];
+            assert_eq!(read(&ui, 14, row), [plain(cost[0]), red(cost[1], 18), red(cost[2], 18)], "tribe {tribe}, {on}");
+            // the gold lies there already, a stone is on its way: nothing is short
+            let piles = land.entities.building(id).unwrap().site.as_ref().unwrap().piles;
+            land.entities.pile_mut(piles[2]).unwrap().amount = cost[2];
+            land.entities.pile_mut(piles[1]).unwrap().coming = 1;
+            let site = land.entities.building(id).unwrap().site.clone().unwrap();
+            assert_eq!(waits_for(&land, id, &site), [(cost[0].into(), false), (cost[1].into(), false), (0, false)], "tribe {tribe}");
+            ui.update(&land, 1, &sound);
+            assert_eq!(read(&ui, 14, row), [plain(cost[0]), plain(cost[1]), None], "tribe {tribe}, {on}");
+            assert_eq!(read(&ui, 14, [425, 426, 427])[2], plain(cost[2]), "tribe {tribe}, {on}: what has come");
+
+            // the costs of the house below the pointer, on each page
+            for &(page, list, labels) in super::tables::BUILD_COUNTERS {
+                ui.close_context();
+                ui.open_container(page);
+                let houses: Vec<(u16, u16)> = ui.container(page).unwrap().controls.iter().filter_map(|k| Some((k.id, *ui.build_buttons.get(&k.id)?))).collect();
+                assert!(!houses.is_empty() && !list.is_empty());
+                for (button, house) in houses {
+                    let house = match house { 31 => 58, 32 => 52, b => b };
+                    let Some(i) = g.building_info(tribe, house) else { continue };
+                    let cost = [i.boards, i.stone, i.gold].map(|c| c.max(0) as u8);
+                    for less in [0, 1] {
+                        let mut land = g.clone();
+                        have(&mut land, cost.map(|c| c.saturating_sub(less)));
+                        ui.hover = Some((page, button));
+                        ui.update(&land, 1, &sound);
+                        let want = cost.map(|c| if on == 1 && less == 1 && c > 0 { red(c, 13) } else { plain(c) });
+                        assert_eq!(read(&ui, page, labels), want, "tribe {tribe}, {on}, page {page}, house {house}, {less} too few");
+                        // (centred: as much over the one edge as over the other, up to the pictures)
+                        for (id, label) in labels.into_iter().zip(&want) {
+                            let (text, font) = label.clone().unwrap();
+                            let wide = ui.text.line_width(&text, font.unwrap_or(9));
+                            assert!(wide <= 24.0, "page {page}, {id}: \"{text}\" is {wide} wide");
+                        }
+                    }
+                }
+                // nothing chosen: nothing is short
+                ui.hover = None;
+                ui.update(&g, 1, &sound);
+                assert_eq!(read(&ui, page, labels), [plain(0), plain(0), plain(0)]);
+            }
+        }
+    }
+    crate::options::EVERY.set(None);
+}
+
 /// Which page a button of ours is on that leads somewhere or changes a setting. (`None`: it is about
 /// what the page shows, a good, a unit, a spell.)
 fn own_place(ui: &Ui, e: &Extra) -> Option<(&'static str, usize)> {

@@ -792,9 +792,9 @@ impl Ui {
                 self.set_hidden(*c, plus_id, n == 0);
             }
             let here = hovered.is_some_and(|h| h.0 == *c);
-            for (id, v) in cost_ids.iter().zip(cost) {
-                self.set_text(*c, *id, if here { v } else { 0 }.to_string());
-            }
+            // (what is chosen while the view is outside the own land will be built somewhere on it)
+            let part = (local && sector != 0).then_some(sector);
+            self.show_costs(g, player, *c, *cost_ids, if here { cost } else { [0; 3] }, part);
         }
     }
 
@@ -1127,23 +1127,18 @@ impl Ui {
         inputs.sort_by_key(|k| (k.y, k.x));
         outputs.sort_by_key(|k| (k.y, k.x));
         // goods shown in the slots
-        let mut ins: Vec<(u8, String)> = Vec::new();
-        let mut outs: Vec<(u8, String)> = Vec::new();
+        let mut ins: Vec<(u8, String, Option<u8>)> = Vec::new();
+        let mut outs: Vec<(u8, String, Option<u8>)> = Vec::new();
         if let Some(site) = site {
-            // top row: delivered (arrow into the house); bottom row: missing ("!")
-            let goods = [
-                wusel_game::ids::good::BOARD,
-                wusel_game::ids::good::STONE,
-                wusel_game::ids::good::GOLDBAR,
-            ];
-            for m in 0..3 {
-                if site.cost[m] == 0 {
-                    continue;
-                }
+            // top row: delivered (arrow into the house); bottom row: missing ("!"), as long as
+            // something is, and red if there is not enough of it
+            for (m, (missing, short)) in super::short::waits_for(g, id, site).into_iter().enumerate() {
+                // (each good has its own place in both rows, also if there is nothing of another one)
+                let good = if site.cost[m] > 0 { super::short::MATERIAL[m] } else { 0 };
                 let here = g.entities.pile(site.piles[m]).map_or(0, |p| p.amount);
-                let missing = site.cost[m].saturating_sub(site.consumed[m] + here);
-                ins.push((goods[m], here.to_string()));
-                outs.push((goods[m], missing.to_string()));
+                ins.push((good, here.to_string(), None));
+                let (number, font) = super::short::on_site(missing, short);
+                outs.push((if missing > 0 { good } else { 0 }, number, font));
             }
             // the bottom row is in reading order right to left in the file
             outputs.sort_by_key(|k| k.x);
@@ -1155,7 +1150,7 @@ impl Ui {
                 if p.good == 0 || (p.role == PileRole::Trade && p.amount == 0 && p.coming == 0) {
                     continue;
                 }
-                let entry = (p.good, p.amount.to_string());
+                let entry = (p.good, p.amount.to_string(), None);
                 match p.role {
                     PileRole::Deliver => ins.push(entry),
                     PileRole::Production | PileRole::Trade => outs.push(entry),
@@ -1177,8 +1172,8 @@ impl Ui {
         for (slots, goods) in [(inputs, ins), (outputs, outs)] {
             for (i, k) in slots.iter().enumerate() {
                 let labels = labels_below(&cont, k);
-                match goods.get(i) {
-                    Some((good, txt)) => {
+                match goods.get(i).filter(|g| g.0 != 0) {
+                    Some((good, txt, font)) => {
                         let img = self
                             .good_icon
                             .get(good)
@@ -1196,6 +1191,9 @@ impl Ui {
                         }
                         if let Some(l) = labels.first() {
                             self.set_text(c, l.id, txt.clone());
+                            if let Some(s) = self.ctl(c, l.id) {
+                                s.font = *font;
+                            }
                         }
                     }
                     None => {
