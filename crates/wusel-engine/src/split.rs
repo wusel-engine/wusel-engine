@@ -116,6 +116,7 @@ pub fn make_views(
             Ok(mut scene) => {
                 scene.player = p;
                 scene.ui.share_history(&primary.ui);
+                scene.known_talk(primary.net.before);
                 // one sound for the whole screen: the first view's
                 scene.audio.mute(true);
                 if let Some(start) = primary.game().players.get(p as usize - 1).map(|pl| pl.start) {

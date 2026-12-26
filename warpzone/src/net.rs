@@ -331,11 +331,16 @@ pub fn join(code: &str, book: Rulebook) -> Result<(Session, u32)> {
         std::thread::sleep(Duration::from_millis(10));
     };
     let mut g = GuestSession::new(Box::new(t) as DynLink, host, VERSION, book);
+    let mut deadline = deadline;
     while g.game.is_none() {
         if Instant::now() > deadline {
             bail!("timed out waiting for the game state");
         }
         g.poll();
+        // (a host that is still opening the match says so)
+        if g.host_loads() {
+            deadline = Instant::now() + Duration::from_secs(60);
+        }
         wusel_engine::online::fit_rules(&mut g);
         if let Some(other) = &g.other {
             return Err(anyhow::Error::new(other.clone()));
@@ -685,7 +690,10 @@ pub fn ranked(
         }
         wz_of(&mut lobby.transport).client.set_metadata(about(&map.title, map.game()));
         wz_of(&mut lobby.transport).client.set_closed(true);
-        let mut game = map.begin(&lobby.setup)?;
+        let loading = lobby.load();
+        let game = map.begin(&lobby.setup);
+        lobby.loaded(loading);
+        let mut game = game?;
         game.agree_on_cheats(false);
         let texture_set = map.texture_set();
         let mut host = lobby.start(game, texture_set);
@@ -721,10 +729,14 @@ pub fn ranked(
             std::thread::sleep(Duration::from_millis(10));
         };
         let mut g = GuestSession::new(Box::new(t) as DynLink, host, VERSION, book);
+        let mut deadline = deadline;
         while g.game.is_none() {
             anyhow::ensure!(Instant::now() < deadline, "timed out waiting for the game");
             anyhow::ensure!(g.kicked.is_none(), "the host closed the match");
             g.poll();
+            if g.host_loads() {
+                deadline = Instant::now() + Duration::from_secs(90);
+            }
             wusel_engine::online::fit_rules(&mut g);
             std::thread::sleep(Duration::from_millis(10));
         }

@@ -148,6 +148,8 @@ pub struct HostLobby<T: Transport> {
     pub show: Option<Box<show::Host>>,
     /// Who had what when they last played on from it.
     pub(crate) last: Option<Box<Setup>>,
+    /// What came in while this machine was loading ([`crate::loading`]).
+    pub(crate) early: Vec<NetEvent>,
 }
 
 impl<T: Transport> HostLobby<T> {
@@ -178,6 +180,7 @@ impl<T: Transport> HostLobby<T> {
             watch: Watch::default(),
             show: None,
             last: None,
+            early: Vec::new(),
         }
     }
 
@@ -414,7 +417,9 @@ impl<T: Transport> HostLobby<T> {
             // (the guests count for themselves)
             self.setup.starts.now = Some(c.countdown.left());
         }
-        for ev in self.transport.poll() {
+        let mut events = std::mem::take(&mut self.early);
+        events.extend(self.transport.poll());
+        for ev in events {
             match ev {
                 NetEvent::PeerJoined(peer) => {
                     self.send(peer, &Msg::Release(self.release.clone()));
@@ -491,11 +496,19 @@ impl<T: Transport> HostLobby<T> {
                 }
             }
         }
+        self.tell_stands();
+        self.tell_if_due();
+        self.tell_show();
+    }
+
+    pub(crate) fn tell_stands(&mut self) {
         if let Some(m) = self.watch.news(Instant::now()) {
             self.broadcast(&m);
         }
-        self.tell_if_due();
-        self.tell_show();
+    }
+
+    pub(crate) fn peers(&self) -> Vec<PeerId> {
+        self.guests.keys().copied().collect()
     }
 
     /// Whether the match, as it is arranged, is played by the rules that are wanted. (Guests with
@@ -561,6 +574,7 @@ impl<T: Transport> HostLobby<T> {
         host.release = self.release;
         host.texture_set = texture_set;
         host.archon = self.setup.shared;
+        host.early = self.early;
         for (peer, machine) in self.guests {
             let players = self.setup.players_of(machine);
             if players.iter().any(|&p| p > 0) {

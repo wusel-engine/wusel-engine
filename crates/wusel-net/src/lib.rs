@@ -11,6 +11,7 @@
 //!   from it. Late joiners and reconnects use the same path.
 
 pub mod again;
+pub mod loading;
 pub mod lobby;
 pub mod lockstep;
 pub mod msg;

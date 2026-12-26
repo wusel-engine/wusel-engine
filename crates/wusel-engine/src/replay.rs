@@ -1090,7 +1090,11 @@ impl Viewer {
     /// Watch with the others in the room, whose replay is here.
     pub fn together(mut room: Room) -> Result<Viewer> {
         let (film, shelf) = room.film().context("the room has no replay")?;
-        let mut v = Self::of(Recording::received(film, shelf)?)?;
+        // (a long one takes a while)
+        let loading = room.load();
+        let v = Recording::received(film, shelf).and_then(Self::of);
+        room.loaded(loading);
+        let mut v = v?;
         // (what goes on from here has the rules of then)
         if let Room::Guest(g) = &mut room {
             g.set_rules(rulebook(&v.header)?);
