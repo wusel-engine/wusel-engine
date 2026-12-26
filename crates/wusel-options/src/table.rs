@@ -421,7 +421,7 @@ pub const OPTIONS: &[Opt] = &[
     local("rumble", C::Interface, &[S1, S2, S3], Kind::Switch, [0, 1, 1]),
     local("stereo_effects", C::Interface, &[S1, S2], Kind::Switch, [0, 0, 1]),
     rule("transport_plus", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
-    rule("transport_order", C::Gameplay, &[S3, S4], Kind::Choice(&[ORIGINAL, ("balanced", "opt-transport-order-balanced")]), [0, 0, 0]),
+    rule("transport_order", C::Gameplay, &[S3, S4], Kind::Choice(&[ORIGINAL, ("balanced", "opt-transport-order-balanced")]), [0, 0, 1]),
     // (where the original's memory ended; nobody has met such an end in the others)
     rule(
         "settler_limit",
@@ -861,44 +861,142 @@ pub const OPTIONS: &[Opt] = &[
     rule("debug_build_key", C::Advanced, &[S4], Kind::Switch, [0, 0, 0]),
 ];
 
-/// What a new player looks for in the first ten minutes: language, picture, sound and controls. The
-/// settings begin with these, everything else is behind "Everything" and found by the search. Whatever
-/// is new has to be worth the place of another: less than ten for anybody.
-///
-/// The names of the parts belong to texts, `page-options-<part>`; the first needs none. `topic:<name>`
-/// is a line that opens those of [`TOPICS`].
-pub const SHORT: &[(&str, &[&str])] = &[
-    ("", &["language"]),
-    ("picture", &["fullscreen", "menu_size", "menu", "hd_graphics", "topic:places"]),
-    ("sound", &["music_volume", "fx_volume"]),
-    ("controls", &["wasd_scroll"]),
-];
+/// A group of the settings, which has a tab there: what all games share, one for each game, and what
+/// new matches begin with.
+pub struct Group {
+    /// [`GENERAL`], [`MATCH`], or the name of a game ([`Game::name`]).
+    pub name: &'static str,
+    /// What it shows at first, under its headings: what a new player looks for in the first ten minutes.
+    /// Whatever is new has to be worth the place of another. The names of the headings belong to texts,
+    /// `page-options-<heading>`; an empty one has none. A key may be one of [`TOGETHER`].
+    pub first: &'static [(&'static str, &'static [&'static str])],
+    /// Of [`MATCH`]: what else is a rule people agree on, for whoever wants to see everything.
+    pub more: &'static [&'static str],
+}
 
-/// Options that belong together and have a page of their own behind one line, called
-/// `page-topic-<name>`. `places` is among [`SHORT`], `steering` beside the keys.
-pub const TOPICS: &[(&str, &[&str])] = &[
-    ("places", &["building_places", "place_colours", "placement_preview", "site_houses", "work_area", "building_ranges", "ranges", "repeat_build"]),
-    (
-        "steering",
+impl Group {
+    /// The keys it shows at first, those of [`TOGETHER`] one by one.
+    pub fn keys(&self) -> impl Iterator<Item = &'static str> {
+        let several = |key: &'static str| TOGETHER.iter().find(|t| t.0 == key).map_or(vec![key], |t| t.1.to_vec());
+        self.first.iter().flat_map(|part| part.1).flat_map(move |key| several(key))
+    }
+}
+
+pub const GENERAL: &str = "general";
+pub const MATCH: &str = "match";
+
+const fn of(name: &'static str, first: &'static [(&'static str, &'static [&'static str])]) -> Group {
+    Group { name, first, more: &[] }
+}
+
+/// The settings, one group after the other. What a group does not show at first is behind one line at
+/// its end, and the search finds it: options of all games in the general group, those of one or some
+/// games in the group of each of them.
+pub const GROUPS: &[Group] = &[
+    of(
+        GENERAL,
         &[
-            "wasd_scroll",
-            "edge_scroll",
-            "drag_land",
-            "free_zoom",
-            "zoom_to_pointer",
-            "keys",
-            "more_keys",
-            "quick_orders",
-            "own_pointer",
-            "pointer_size",
-            "touch_buttons",
-            "controller",
-            "pad_strategy",
-            "button_hints",
-            "rumble",
+            ("", &["language"]),
+            ("picture", &["fullscreen", "menu_size", "menu"]),
+            ("sound", &["music_volume", "fx_volume"]),
+            ("controls", &["keys", "pointer_size", "wasd_scroll"]),
+            ("program", &["auto_updates"]),
         ],
     ),
+    of(
+        "s1",
+        &[
+            ("picture", &["look", "smooth_pixels"]),
+            ("handling", &["building_places", "quick_orders", "road_preview", "window_comfort"]),
+            ("play", &["first_pace", "first_fog", "settler_limit"]),
+        ],
+    ),
+    of(
+        "s2",
+        &[
+            ("picture", &["look", "graphics_packs", "soft_fog"]),
+            ("handling", &["building_places", "road_preview", "building_ranges", "soldier_health"]),
+            ("play", &["pace", "tool_ordering", "build_order"]),
+        ],
+    ),
+    of(
+        "s3",
+        &[
+            ("picture", &["look", "graphics_packs"]),
+            ("handling", &["large_map", "house_signs", "placement_preview", "army_ranks"]),
+            ("play", &["transport_order", "mono", "quick_steps", "fast_trails"]),
+        ],
+    ),
+    of(
+        "s4",
+        &[
+            ("picture", &["hd_graphics", "hd_ground"]),
+            ("handling", &["side_columns", "large_map", "house_signs", "work_area", "ask_crush"]),
+            ("play", &["settler_limit", "transport_order"]),
+        ],
+    ),
+    of("widelands", &[("picture", &["look", "smooth_pixels"]), ("handling", &["building_places"]), ("play", &["mountain_stone"])]),
+    Group {
+        name: MATCH,
+        first: &[
+            ("start", &["start_kind", "start_choose", "usual_goods"]),
+            ("goal", &["goal", "goal_time"]),
+            ("peace", &["peace_time", "match_speed"]),
+            ("players", &["guests", "experimental", "dark_tribe", "more_tribes", "same_tribes", "cheats"]),
+        ],
+        more: &[
+            "random_peace",
+            "peace_axis",
+            "peaceful",
+            "treaties",
+            "no_defeat",
+            "open_map",
+            "economy_match",
+            "start_time",
+            "start_apart",
+            "start_secret",
+            "repeat_map",
+            "shared_tribes",
+            "allied_ferries",
+            "giving_up",
+            "coop_campaign",
+            "split_screen",
+            "statistics_of_others",
+            "cheats_ask",
+            "more_harbors",
+        ],
+    },
 ];
+
+/// Options that most people want alike: one line sets all of them, `opt-<name>` and `opt-<name>-desc`.
+/// One by one they are among all the others of their group.
+pub const TOGETHER: &[(&str, &[&str])] = &[
+    ("look", &["look_buildings", "look_settlers", "look_goods", "look_nature", "look_ground"]),
+    ("mono", &["mono_economy", "mono_military"]),
+];
+
+/// Options that belong together and have a page of their own behind one button, called
+/// `page-topic-<name>`. `steering` is beside the keys.
+pub const TOPICS: &[(&str, &[&str])] = &[(
+    "steering",
+    &[
+        "wasd_scroll",
+        "edge_scroll",
+        "drag_land",
+        "free_zoom",
+        "zoom_to_pointer",
+        "keys",
+        "more_keys",
+        "quick_orders",
+        "own_pointer",
+        "pointer_size",
+        "touch_buttons",
+        "controller",
+        "pad_strategy",
+        "button_hints",
+        "rumble",
+    ],
+)];
 
 /// Words of choices that had to change: key of the option, former word, word
 /// now.

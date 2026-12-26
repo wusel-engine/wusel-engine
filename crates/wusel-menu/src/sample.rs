@@ -249,15 +249,26 @@ fn options() -> Vec<Opt> {
     ]
 }
 
-fn short() -> Vec<(String, Vec<String>)> {
-    let all: [(&str, &[&str]); 4] = [("", &["hints"]), ("picture", &["hd", "zoom", "topic:places"]), ("sound", &["music", "effects"]), ("controls", &["repeat"])];
-    all.into_iter().map(|(part, keys)| (part.into(), keys.iter().map(|k| k.to_string()).collect())).collect()
+/// Lists of keys by their names.
+fn named(all: &[(&str, &[&str])]) -> Vec<(String, Vec<String>)> {
+    all.iter().map(|(name, keys)| (name.to_string(), keys.iter().map(|k| k.to_string()).collect())).collect()
+}
+
+/// The tabs of the options.
+fn groups() -> Vec<Group> {
+    let of = |name: &str, first: &[(&str, &[&str])]| Group { name: name.into(), first: named(first), more: Vec::new() };
+    let rules: [(&str, &[&str]); 2] = [("start", &["start_kind", "start_choose"]), ("players", &["guests"])];
+    vec![
+        of("general", &[("", &["hints"]), ("picture", &["zoom"]), ("sound", &["music", "effects"]), ("controls", &["repeat"]), ("program", &["updates"])]),
+        of("s2", &[("play", &["swamp"])]),
+        of("s4", &[("picture", &["hd"]), ("play", &["carriers"])]),
+        Group { more: ["speed", "settlers", "start_time", "start_apart", "start_secret"].map(String::from).to_vec(), ..of("match", &rules) },
+    ]
 }
 
 /// The pages about one thing.
 fn topics() -> Vec<(String, Vec<String>)> {
-    let all: [(&str, &[&str]); 2] = [("places", &["hints", "repeat", "swamp"]), ("steering", &["zoom", "repeat", "speed"])];
-    all.into_iter().map(|(name, keys)| (name.into(), keys.iter().map(|k| k.to_string()).collect())).collect()
+    named(&[("steering", &["zoom", "repeat", "swamp"])])
 }
 
 fn news() -> Vec<News> {
@@ -653,7 +664,7 @@ pub fn full() -> World {
         saves: (0..120).map(save).collect(),
         replays: (0..45).map(replay).collect(),
         options: options(),
-        short: short(),
+        groups: groups(),
         topics: topics(),
         presets,
         preset: 3,
@@ -890,7 +901,7 @@ pub fn empty() -> World {
         campaigns: Vec::new(),
         maps_done: true,
         options: options().into_iter().filter(|o| o.presets.is_none()).collect(),
-        short: short(),
+        groups: groups(),
         topics: topics(),
         presets: built_in(),
         originals: vec![GameId::S4],

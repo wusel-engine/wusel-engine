@@ -201,6 +201,29 @@ pub fn options() -> Vec<Opt> {
     all
 }
 
+/// The keys of a list. A phone has no window, no letters to hold and no edge to push the mouse against:
+/// whoever has them there finds these options among all the others.
+fn keys(all: &[&str]) -> Vec<String> {
+    const DESKTOP: [&str; 5] = ["fullscreen", "wasd_scroll", "edge_scroll", "own_pointer", "pointer_size"];
+    let phone = crate::folders::phone();
+    all.iter().filter(|k| !phone || !DESKTOP.contains(k)).map(|k| k.to_string()).collect()
+}
+
+/// Options that belong together, by what they are called.
+pub fn together(all: &[(&str, &[&str])]) -> Vec<(String, Vec<String>)> {
+    all.iter().map(|(name, of)| (name.to_string(), keys(of))).collect()
+}
+
+/// The tabs of the settings.
+pub fn groups() -> Vec<Group> {
+    let one = |g: &wusel_options::Group| Group {
+        name: Game::from_name(g.name).map_or(g.name, tag_of).into(),
+        first: together(g.first),
+        more: keys(g.more),
+    };
+    wusel_options::GROUPS.iter().map(one).collect()
+}
+
 /// A preset as the pages show it: only what is not as in its base, so that thousands need little.
 /// `offered`: the options there are here; what others say goes along unseen.
 fn preset(p: &options::Preset, mark: Mark, offered: &[(&'static options::Opt, bool)]) -> Preset {

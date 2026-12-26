@@ -2,6 +2,7 @@
 //! What the carpenter puts on a board: buttons, planks of a list, cards,
 //! framed pictures. All sizes are units.
 
+use std::rc::Rc;
 use wusel_ui::{
     draw::Pic,
     node::*,
@@ -472,6 +473,7 @@ pub fn entry_h(e: &Entry, w: f32, room: &Room) -> f32 {
         Value::Press(value) => return t + second((w - 80.0 - wide(value, 28.0) * 1.03).max(60.0)),
         Value::Switch(_) => 84.0f32.max(room.finger),
         Value::Choice { .. } => control_w(e, room.finger),
+        Value::Few { names, .. } => few_w(names, room.finger),
         // (with less than they like the name would take two lines)
         Value::Slider { unit, .. } => if unit.is_empty() { 300.0 } else { 410.0 },
         Value::Keys { .. } => 380.0,
@@ -491,6 +493,11 @@ fn control_w(e: &Entry, finger: f32) -> f32 {
 }
 
 const CONTROL: f32 = 400.0;
+
+/// The same for a few names that lie side by side.
+fn few_w(names: &[Rc<str>], finger: f32) -> f32 {
+    names.iter().map(|n| (wide(n, 28.0) * 1.05 + 44.0).max(finger)).sum::<f32>().max(CONTROL)
+}
 
 /// The settings as planks, each with what it does below its name where there
 /// is room (`w`: of the board), and how high each of them is, if that is known.
@@ -530,6 +537,7 @@ pub fn settings(all: &[Entry], w: f32, roomy: bool, finger: f32) -> (Vec<(Node, 
             press(e.id, row(kids))
         } else {
             // all controls stand in line
+            let control = if let Value::Few { names, .. } = &e.value { few_w(names, finger).clamp(control, control.max(w * 0.6)) } else { control };
             kids.push(row(vec![skin::control(&e.value).id(e.id).wide()]).align(Align::Center, Align::End).width(Len::Units(control)));
             Node { holds: true, ..row(kids) }
         };
@@ -700,10 +708,7 @@ pub fn people(p: &People, w: f32) -> Node {
 pub fn door(slot: &str, b: &Body, (w, h): (f32, f32)) -> Node {
     let (s, name): (Sign, String) = match b {
         Body::Options(o) => {
-            let first = o.iter().find_map(|e| match &e.value {
-                Value::Choice { names, at } => names.get(*at).map(|n| n.to_string()),
-                _ => None,
-            });
+            let first = o.iter().find_map(|e| e.value.chosen().map(|n| n.to_string()));
             (Sign::Gear, leading(o).or(first).or_else(|| o.first().map(|e| e.name.to_string())).unwrap_or_default())
         }
         Body::Story { title, .. } => (Sign::Flag, title.to_string()),

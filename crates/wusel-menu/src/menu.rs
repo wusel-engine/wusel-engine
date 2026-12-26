@@ -74,9 +74,9 @@ pub struct Menu {
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 45] = [
+pub const KINDS: [&str; 44] = [
     "start", "extras", "games", "campaigns", "campaign", "free", "starts", "repeat", "maps", "library", "generator", "map-key", "symmetry", "online", "ranked", "saves", "replays",
-    "options", "advanced", "topic", "first-day", "preset", "presets", "numbers", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits",
+    "options", "topic", "first-day", "preset", "presets", "numbers", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits",
     "news", "welcome", "loading", "result", "minds", "mind", "help", "plans", "sources", "own-copies", "setup", "players", "report",
 ];
 
@@ -396,8 +396,7 @@ impl Menu {
             "controls" => self.world.listening = None,
             "mind" => self.insert = None,
             "report" => self.report_gone(),
-            // whoever comes back begins with the few again, not with what was looked for
-            "options" | "advanced" | "topic" => self.at.options.text.clear(),
+            "options" | "topic" => self.left_options(),
             _ => {}
         }
     }
@@ -516,7 +515,6 @@ impl Menu {
             "saves" => self.saves(),
             "replays" => self.replays(),
             "options" => self.options(),
-            "advanced" => self.advanced(),
             "topic" => self.topic(),
             "first-day" => self.first_day(),
             "preset" => self.preset_page(),
@@ -862,7 +860,7 @@ impl Menu {
             "symmetry" => self.on_symmetry(ui, e, name),
             "online" | "ranked" => self.on_online(ui, e, name),
             "saves" | "replays" => self.on_saves(ui, e, name),
-            "options" | "advanced" | "topic" => self.on_options(ui, e, name),
+            "options" | "topic" => self.on_options(ui, e, name),
             "first-day" => self.on_first_day(ui, e, name),
             "preset" => self.on_preset(ui, e, name),
             "presets" => self.on_presets(ui, e, name),
