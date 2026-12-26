@@ -80,6 +80,8 @@ impl Columns {
 
 /// A name gets so much at least where there is room for more than that and when it was.
 const NAME: f32 = 480.0;
+/// Where a look has less room than it says, the other columns give way before a name gets less.
+const LEAST: f32 = 200.0;
 const ROW: f32 = 84.0;
 /// Without a picture.
 const LOW: f32 = 62.0;
@@ -95,12 +97,13 @@ fn line(i: &Item, l: &Line, chosen: bool, c: Columns) -> Node {
     // (a long one takes nothing from the columns: all of it is in the help)
     let name = label(&i.name).lines(1).brief();
     let name = if i.note.is_empty() { name } else { column(vec![name, note(&i.note).lines(1).brief()]).gap(0.0) };
-    kids.push(name.wide());
-    for (text, w) in [(&l.time, c.time), (&l.players, c.players), (&l.when, c.when)] {
+    kids.push(name.wide().least(LEAST, 0.0));
+    for (text, w) in [(&l.time, c.time), (&l.players, c.players)] {
         if w > 0.0 {
-            kids.push(label(text).lines(1).right().width(Len::Units(w)));
+            kids.push(label(text).lines(1).right().width(Len::Units(w)).spare());
         }
     }
+    kids.push(label(&l.when).lines(1).right().width(Len::Units(c.when)));
     let line = row(kids).gap(GAP).align(Align::Center, Align::Start);
     held(i, press(i.id, line).plate(Plate::Row).chosen(chosen)).help(&i.help)
 }
@@ -108,14 +111,14 @@ fn line(i: &Item, l: &Line, chosen: bool, c: Columns) -> Node {
 /// One of the maps: how many savegames there are of it at its right end.
 fn map_line(i: &Item, chosen: bool) -> Node {
     let pic = i.pic.map_or_else(space, |p| picture(p, 72.0, 45.0)).width(Len::Units(72.0)).height(Len::Units(45.0));
-    let line = row(vec![pic, label(&i.name).lines(2).wide(), note(&i.note).lines(1)]).gap(10.0).align(Align::Center, Align::Start);
+    let line = row(vec![pic, label(&i.name).lines(2).brief().wide(), note(&i.note).lines(1)]).gap(10.0).align(Align::Center, Align::Start);
     press(i.id, line).plate(Plate::Row).chosen(chosen).help(&i.help)
 }
 
 /// All maps, below each other.
 fn maps(items: &Items) -> Node {
     let (all, chosen) = (items.items.clone(), items.chosen);
-    let mut list = rows(items.id, all.len(), 70.0, move |i| map_line(&all[i], chosen == Some(i))).gap(6.0);
+    let mut list = rows(items.id, all.len(), ROW, move |i| map_line(&all[i], chosen == Some(i))).gap(6.0);
     if let Kind::Rows(r) = &mut list.kind {
         r.ids = items.items.iter().map(|i| i.id).collect();
         r.chosen = items.chosen;
@@ -139,12 +142,15 @@ fn table(items: &Items, lines: &Rc<[Line]>, names: &[Rc<str>; 3], one: bool, roo
     if room.h < 420.0 {
         return list;
     }
-    let mut top = vec![space().wide()];
-    for (name, w) in names.iter().zip([c.time, c.players, c.when]) {
+    // (what gives way in the lines does so here, too)
+    let before = if c.pic > 0.0 { c.pic + GAP } else { 0.0 };
+    let mut top = vec![space().height(Len::Fit).wide().least(LEAST + before, 0.0)];
+    for (name, w) in names.iter().zip([c.time, c.players]) {
         if w > 0.0 {
-            top.push(note(name).lines(1).right().width(Len::Units(w)));
+            top.push(note(name).lines(1).right().width(Len::Units(w)).spare());
         }
     }
+    top.push(note(&names[2]).lines(1).right().width(Len::Units(c.when)));
     // (over the texts of the lines, which have a rim, and a bar beside them)
     column(vec![row(top).gap(GAP).pad(40.0, 0.0), list]).gap(4.0).fill()
 }

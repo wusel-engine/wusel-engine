@@ -112,7 +112,8 @@ impl Menu {
                 let games: std::collections::BTreeSet<GameId> = f.saves.iter().flat_map(|s| s.games.iter().copied()).collect();
                 let games: Vec<GameId> = games.into_iter().collect();
                 Item {
-                    badge: self.badges_of(&games).into(),
+                    // (the signs of several have no room on a card)
+                    badge: if games.len() == 1 { self.badges_of(&games) } else { String::new() }.into(),
                     note: Menu::line(&[&self.save_count(f.saves.len()), f.newest().map_or("", |s| &s.when)]).into(),
                     pic: f.picture().and_then(|p| self.pic(p)),
                     sign: Some(Sign::Right),
