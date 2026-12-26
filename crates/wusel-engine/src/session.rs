@@ -769,9 +769,7 @@ impl Session {
         if !self.is_multiplayer() || !self.chat_allowed() {
             return all;
         }
-        let here = self.players_here();
-        let mut others: Vec<u8> = self.player_names().into_keys().filter(|p| !here.contains(p)).collect();
-        others.sort_unstable();
+        let others = self.others();
         if others.iter().any(|&p| self.running().are_allies(me, p)) {
             all.push(Hearers::Allies);
         }
@@ -780,6 +778,14 @@ impl Session {
             all.extend(others.into_iter().map(Hearers::One));
         }
         all
+    }
+
+    /// The players of the people at other machines.
+    pub fn others(&self) -> Vec<u8> {
+        let here = self.players_here();
+        let mut others: Vec<u8> = self.player_names().into_keys().filter(|p| !here.contains(p)).collect();
+        others.sort_unstable();
+        others
     }
 
     /// The players of the people at this machine.

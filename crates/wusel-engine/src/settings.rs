@@ -15,6 +15,26 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use wusel_formats::home;
 
+/// When a newer version takes the place of this one. The numbers are those in the file, where older
+/// versions know only "off" and "on".
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Updates {
+    Off = 0,
+    /// The newest is loaded before the menu opens, and starts at once.
+    #[default]
+    Before = 1,
+    /// It is loaded beside the menu, and the next start takes it.
+    Beside = 2,
+    /// Nothing is loaded before somebody says so.
+    Ask = 3,
+}
+
+impl Updates {
+    pub fn of(n: i64) -> Updates {
+        [Updates::Off, Updates::Before, Updates::Beside, Updates::Ask].into_iter().find(|u| *u as i64 == n).unwrap_or_default()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     /// Text language number.
@@ -59,8 +79,9 @@ pub struct Settings {
     pub preset: String,
     /// Game controllers act as a mouse (pad.rs).
     pub controller: bool,
-    /// Install updates by itself.
-    pub auto_updates: bool,
+    pub auto_updates: Updates,
+    /// Test versions, too, not only finished ones.
+    pub test_versions: bool,
     /// Show what changed after an update.
     pub show_changelog: bool,
     /// The version whose changes the player has seen.
@@ -76,6 +97,9 @@ pub struct Settings {
     pub last_tribe: Option<String>,
     /// What the small map of Settlers IV shows, as the player left it (the bits of its buttons).
     pub map_marks: Option<u8>,
+    /// How much is to be seen of the bar with messages and chat of Settlers IV, as the player left
+    /// it: a place in `BAR`.
+    pub message_bar: u8,
     /// The original game (`s4`) whose menu was chosen last, for those who want the original ones.
     pub original: Option<String>,
     /// Its menu also has the campaigns, maps and tribes of the other games.
@@ -93,6 +117,9 @@ pub struct Settings {
     /// What the player has chosen for this screen, whatever the preset: see `options::place`.
     pub own: BTreeMap<String, String>,
 }
+
+/// Folded up, open, large.
+const BAR: [&str; 3] = ["folded", "open", "large"];
 
 /// The words for it.
 const SIZES: [&str; 4] = ["small", "normal", "large", "largest"];
@@ -121,7 +148,8 @@ impl Default for Settings {
             join_copies: true,
             preset: crate::options::DEFAULT.into(),
             controller: true,
-            auto_updates: true,
+            auto_updates: Updates::default(),
+            test_versions: false,
             show_changelog: true,
             last_seen_version: None,
             first_launch_done: false,
@@ -129,6 +157,7 @@ impl Default for Settings {
             last_map: None,
             last_tribe: None,
             map_marks: None,
+            message_bar: 0,
             original: None,
             guests: false,
             folders: BTreeMap::new(),
@@ -305,7 +334,8 @@ impl Settings {
                     }
                 }
                 "controller" => s.controller = flag.unwrap_or(s.controller),
-                "auto_updates" => s.auto_updates = flag.unwrap_or(s.auto_updates),
+                "auto_updates" => s.auto_updates = num.map_or(s.auto_updates, Updates::of),
+                "test_versions" => s.test_versions = num.is_some_and(|n| n != 0),
                 "show_changelog" => s.show_changelog = flag.unwrap_or(s.show_changelog),
                 "last_seen_version" => s.last_seen_version = clean_version(v),
                 "first_launch_done" => s.first_launch_done = flag.unwrap_or(s.first_launch_done),
@@ -314,6 +344,7 @@ impl Settings {
                 "menu_size" => s.menu_size = SIZES.iter().position(|w| *w == v).map_or(s.menu_size, |n| n as u8),
                 "last_tribe" => s.last_tribe = (!v.is_empty()).then(|| v.into()),
                 "map_marks" => s.map_marks = v.parse().ok().filter(|m| *m < 16),
+                "message_bar" => s.message_bar = BAR.iter().position(|w| *w == v).unwrap_or(0) as u8,
                 "original" => s.original = (!v.is_empty()).then(|| v.into()),
                 "guests" => s.guests = flag.unwrap_or(s.guests),
                 _ => {
@@ -381,6 +412,7 @@ impl Settings {
         kv("preset", self.preset.clone());
         kv("controller", (self.controller as u8).to_string());
         kv("auto_updates", (self.auto_updates as u8).to_string());
+        kv("test_versions", (self.test_versions as u8).to_string());
         kv("show_changelog", (self.show_changelog as u8).to_string());
         kv("guests", (self.guests as u8).to_string());
         if let Some(v) = &self.last_seen_version {
@@ -399,6 +431,9 @@ impl Settings {
         }
         if let Some(v) = self.map_marks {
             kv("map_marks", v.to_string());
+        }
+        if let Some(v) = BAR.get(usize::from(self.message_bar)).filter(|_| self.message_bar > 0) {
+            kv("message_bar", (*v).to_string());
         }
         if let Some(v) = &self.original {
             kv("original", v.clone());
@@ -514,9 +549,14 @@ pub fn report_summary() -> String {
     crate::options::summary()
 }
 
-/// The engine may install updates by itself (not where the platform does).
-pub fn updates_on() -> bool {
-    !crate::platform::get().manages_updates() && get().auto_updates
+/// When the engine installs updates by itself (never where the platform does).
+pub fn updates() -> Updates {
+    if crate::platform::get().manages_updates() { Updates::Off } else { get().auto_updates }
+}
+
+/// Whether test versions are wanted, too.
+pub fn test_versions() -> bool {
+    get().test_versions && !crate::platform::get().manages_updates()
 }
 
 /// Show what changed after an update.
@@ -748,7 +788,8 @@ mod tests {
             join_copies: false,
             preset: "my-game".into(),
             controller: false,
-            auto_updates: false,
+            auto_updates: Updates::Ask,
+            test_versions: true,
             show_changelog: false,
             last_seen_version: Some("0.2.44".into()),
             first_launch_done: true,
@@ -756,6 +797,7 @@ mod tests {
             last_map: Some("/maps/two words = one.swd".into()),
             last_tribe: Some("s4-1".into()),
             map_marks: Some(2),
+            message_bar: 2,
             original: Some("s3".into()),
             guests: true,
             folders: [("s2".to_string(), PathBuf::from("/games/The Settlers II"))].into(),
@@ -768,12 +810,15 @@ mod tests {
         assert_eq!(Settings::parse(&s.to_text()), s);
         // the machine's file keeps the preset and the global switches
         let machine = Settings::parse(&s.text("", |k| !is_account_key(k)));
-        assert_eq!((machine.preset.as_str(), machine.auto_updates, machine.first_launch_done), ("my-game", false, true));
+        assert_eq!((machine.preset.as_str(), machine.auto_updates, machine.test_versions, machine.first_launch_done), ("my-game", Updates::Ask, true, true));
         assert_eq!(machine.last_seen_version.as_deref(), Some("0.2.44"));
         let d = Settings::parse("preset = ../x y\nlast_seen_version = \nfirst_launch_done = 1\n");
         assert_eq!(d.preset, "xy");
         assert_eq!(d.last_seen_version, None);
-        assert!(d.first_launch_done && d.auto_updates && d.show_changelog && d.controller);
+        assert!(d.first_launch_done && d.show_changelog && d.controller);
+        // (what "on" and "off" were in older versions stays that)
+        let updates = |v: &str| Settings::parse(&format!("auto_updates = {v}\n")).auto_updates;
+        assert_eq!(["0", "1", "2", "3", "7", "x"].map(updates), [Updates::Off, Updates::Before, Updates::Beside, Updates::Ask, Updates::Before, Updates::Before]);
         let d = Settings::parse("garbage\nlanguage = 99\nautosave_minutes=x\n");
         assert_eq!(d.language, 18);
         assert_eq!(d.autosave_minutes, 10);

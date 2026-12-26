@@ -339,6 +339,13 @@ impl Computer {
             && self.gifts.iter().map(|g| g.cheat).eq(self.cheats.iter().copied().filter(|&c| Gift::usual(c).is_some()))
     }
 
+    /// How strong it is among its own, in three steps: 1, 2 or 3. `None`: it has one level only, or
+    /// nobody here knows it.
+    pub fn step(&self) -> Option<u8> {
+        let levels = find(self).map_or(1, |a| a.about().levels.len());
+        (levels > 1).then(|| (usize::from(self.level).clamp(1, levels) * 3).div_ceil(levels) as u8)
+    }
+
     /// What it has more than others at the beginning, if it cheats like that.
     pub fn head(&self) -> Option<Head> {
         let levels = find(self).map_or(3, |a| a.about().levels.len()).max(1);

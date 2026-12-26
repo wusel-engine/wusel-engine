@@ -436,3 +436,256 @@ fn people_who_meet_in_a_lane_get_past_each_other() {
         assert!(vanilla.is_some() && way.is_some());
     }
 }
+
+/// Two wounded soldiers come to a healer whose working area was moved: whether each of them is
+/// well some time later, and how far from that place.
+fn from_the_place(tweaks: Tweaks) -> Option<Vec<(bool, usize)>> {
+    let mut g = game("Map/Campaign/roman01.map", tweaks)?;
+    let start = g.players[0].start;
+    for e in Spiral::get().up_to(6).iter().filter(|e| e.dy > 2).take(4) {
+        let p = start.offset(e.dx as i32, e.dy as i32);
+        if g.world.free(p) {
+            g.spawn_settler(1, 1, p);
+        }
+    }
+    let hut = place(&mut g, "HEALERHUT");
+    (0..2000).find(|_| {
+        g.step(&[]);
+        g.entities.building(hut).unwrap().worker_inside
+    })?;
+    let at = g.entities.get(hut).unwrap().pos;
+    let area = g.free_cell_near(at.offset(12, 12)).unwrap();
+    g.step(&[(1, Command::SetWorkArea { id: hut, at: area })]);
+    let wounded: Vec<Id> = [2, -2].map(|d| {
+        let cell = g.free_cell_near(area.offset(d, 0)).unwrap();
+        let id = g.spawn_settler(1, 29, cell).unwrap();
+        g.make_unit(id);
+        id
+    }).to_vec();
+    let all = g.entities.get(wounded[0]).unwrap().health;
+    for &id in &wounded {
+        g.entities.get_mut(id).unwrap().health = all / 4;
+    }
+    // (a healer looks at a few cells at a time: a whole round takes some thousand ticks)
+    let well = |g: &Game, id: Id| g.entities.get(id).unwrap().health == all;
+    let healed = (0..10_000).find(|_| {
+        g.step(&[]);
+        wounded.iter().all(|&id| well(&g, id))
+    });
+    for _ in 0..600 {
+        g.step(&[]);
+    }
+    eprintln!("both are well after {healed:?} ticks");
+    Some(wounded.iter().map(|&id| (well(&g, id), g.entities.get(id).unwrap().pos.dist(area) as usize)).collect())
+}
+
+/// In the original the healed one stays where he was healed, and the next one may wait beside him for
+/// ever.
+#[test]
+fn the_healed_go_where_they_are_sent() {
+    let Some(original) = from_the_place(Tweaks::default()) else { return };
+    let leave = from_the_place(Tweaks { healed_leave: true, ..Tweaks::default() }).unwrap();
+    eprintln!("well, and how far from the place: original {original:?}, with the option {leave:?}");
+    assert!(original.iter().any(|p| p.0) && original.iter().all(|&(well, d)| !well || d > 5));
+    assert!(leave.iter().all(|&(well, d)| well && d <= 3));
+}
+
+#[test]
+fn houses_get_better_by_themselves() {
+    let after = |houses_heal| {
+        let mut g = game("Map/Campaign/roman01.map", Tweaks { houses_heal, ..Tweaks::default() })?;
+        let (hurt, whole) = (place(&mut g, "SAWMILL"), place(&mut g, "SAWMILL"));
+        let (now, all) = g.house_health(hurt).unwrap();
+        assert_eq!(now, all, "a new house has no damage");
+        g.entities.get_mut(hurt).unwrap().health -= 20;
+        let mut seen = Vec::new();
+        for _ in 0..3 {
+            for _ in 0..450 {
+                g.step(&[]);
+            }
+            seen.push(all - g.house_health(hurt).unwrap().0);
+        }
+        assert_eq!(g.house_health(whole), Some((all, all)), "never more than all");
+        Some(seen)
+    };
+    let Some(original) = after(false) else { return };
+    assert_eq!(original, [20, 20, 20]);
+    assert_eq!(after(true).unwrap(), [10, 0, 0]);
+}
+
+/// A site of player 1 is built to its end, with builders and material at hand.
+fn build(g: &mut Game, id: Id) {
+    let start = g.players[0].start;
+    for _ in 0..4 {
+        let p = g.free_cell_near(start).unwrap();
+        g.spawn_settler(1, 3, p);
+    }
+    for _ in 0..12_000 {
+        g.step(&[]);
+        let Some(s) = g.entities.building(id).unwrap().site.clone() else { return };
+        for k in (0..3).filter(|&k| s.piles[k] != 0) {
+            g.entities.pile_mut(s.piles[k]).unwrap().amount = (s.cost[k] - s.consumed[k]).min(8);
+        }
+    }
+    panic!("not finished");
+}
+
+/// What is set while a house is a building site holds when it is finished.
+#[test]
+fn houses_are_set_up_while_they_are_built() {
+    let set_up = |site_settings| {
+        let mut g = game("Map/Multiplayer/Arena.map", Tweaks { site_settings, ..Tweaks::default() })?;
+        let target = place(&mut g, "MARKETPLACE");
+        let mut site = |name: &str| {
+            let (t, start) = (bt(name), g.players[0].start);
+            let fits = |p: &Pos| g.world.inside(*p) && g.check_build(1, t, *p).is_some_and(|c| c.cost == 1);
+            let at = Spiral::get().up_to(50).iter().map(|e| start.offset(e.dx as i32, e.dy as i32)).find(fits).unwrap_or_else(|| panic!("no place for {name}"));
+            (g.place_site(1, t, at).unwrap(), at)
+        };
+        let ((hall, _), (market, _), (store, _), (hut, at)) = (site("VEHICLEHALL"), site("MARKETPLACE"), site("STORAGEAREA"), site("WOODCUTTERHUT"));
+        let (cart, board) = (wusel_game::vehicle::vt::CART, gd("BOARD"));
+        let orders = [
+            Command::WorkshopOrder { id: hall, vtype: cart, delta: 2 },
+            Command::SetTradeTarget { id: market, target },
+            // (without end: a number gets smaller as soon as the market sends something)
+            Command::SetTradeOrder { id: market, good: board, count: 100 },
+            Command::SetStorageAccept { id: store, good: board, on: true },
+            Command::SetWorkArea { id: hut, at: at.offset(4, 4) },
+        ];
+        g.step(&orders.map(|o| (1, o)));
+        // (and a while in which nobody has forgotten it)
+        for _ in 0..200 {
+            g.step(&[]);
+        }
+        for id in [hall, market, store, hut] {
+            build(&mut g, id);
+        }
+        g.step(&[]);
+        let trade = g.trade_state(market).map_or((0, 0), |t| (t.target, t.leave[usize::from(board)]));
+        let made = g.workshop(hall).map_or(0, |w| w.orders[usize::from(cart)]);
+        let stored = g.entities.building(store).unwrap().accept & 1 << board != 0;
+        let area = g.entities.building(hut).unwrap().work_center;
+        assert!(trade.0 == 0 || trade.0 == target);
+        Some((trade.0 == target, trade.1, made, stored, area))
+    };
+    let Some(original) = set_up(false) else { return };
+    assert_eq!(original, (false, 0, 0, true, (4, 4)), "these two were always kept");
+    assert_eq!(set_up(true).unwrap(), (true, 100, 2, true, (4, 4)));
+}
+
+/// Which tools a smith makes one after the other: a saw and two hammers are ordered, axes without
+/// end, and then the hammers are moved to the front.
+fn tools_made(tool_line: bool) -> Option<Vec<u8>> {
+    let mut g = game("Map/Campaign/roman01.map", Tweaks { tool_line, ..Tweaks::default() })?;
+    let smith = place(&mut g, "TOOLSMITH");
+    let [saw, hammer, axe] = ["SAW", "HAMMER", "AXE"].map(gd);
+    let order = |good, count| (1, Command::SetToolOrder { player: 1, good, count });
+    g.step(&[order(axe, 100), order(saw, 2), order(hammer, 2)]);
+    if tool_line {
+        assert_eq!(g.players[0].tool_line(), [saw, hammer]);
+    }
+    g.step(&[(1, Command::MoveToolOrder { player: 1, good: hammer, to: PriorityMove::Top })]);
+    let mut made = Vec::new();
+    let mut before = [0; 3];
+    for t in 0..20_000 {
+        if t % 400 == 0 {
+            for good in ["IRONBAR", "COAL"] {
+                give(&mut g, gd(good), 2);
+            }
+        }
+        g.step(&[]);
+        let now = [saw, hammer, axe].map(|good| g.players[0].produced.get(usize::from(good)).copied().unwrap_or(0));
+        for (k, good) in [saw, hammer, axe].into_iter().enumerate() {
+            made.extend((before[k]..now[k]).map(|_| good));
+        }
+        before = now;
+        if made.len() >= 6 {
+            break;
+        }
+    }
+    assert!(made.len() >= 6, "{made:?}, {:?}", g.why_idle(smith));
+    Some(made.into_iter().map(|g| if g == saw { b's' } else if g == hammer { b'h' } else { b'a' }).collect())
+}
+
+#[test]
+fn tools_are_made_in_the_order_the_player_wants() {
+    let Some(original) = tools_made(false) else { return };
+    let line = tools_made(true).unwrap();
+    let text = |made: &[u8]| String::from_utf8(made.to_vec()).unwrap();
+    eprintln!("original {}, in line {}", text(&original), text(&line));
+    assert_eq!(text(&line), "hhssaa");
+    assert!(!text(&original).starts_with("hh"), "one of each in turns");
+}
+
+/// Three pioneers on a way across nobody's land, whose second half has been ordered while they
+/// worked on the first: which cells of the two lines are player 1's in the end.
+#[test]
+fn pioneers_take_a_way() {
+    let Some(mut g) = game("Map/Multiplayer/Arena.map", Tweaks { pioneer_ways: true, ..Tweaks::default() }) else { return };
+    let start = g.players[0].start;
+    let sector = |g: &Game, p: Pos| g.tiling.as_ref().unwrap().sector(&g.world, p);
+    let home = sector(&g, g.free_cell_near(start).unwrap());
+    let line = |a: Pos, b: Pos| {
+        let n = a.dist(b);
+        (0..=n).map(|k| Pos::new(a.x + (b.x - a.x) * k / n, a.y + (b.y - a.y) * k / n)).collect::<Vec<_>>()
+    };
+    // open land from the border on, straight on and then round a corner
+    let open = |g: &Game, p: Pos| {
+        let near = Spiral::get().up_to(1).iter().map(|e| p.offset(e.dx as i32, e.dy as i32));
+        near.into_iter().all(|c| g.world.inside(c) && g.world.free(c) && sector(g, c) == home && [0, 1].contains(&g.world.owner_at(c)))
+    };
+    let cells = Spiral::get().up_to(60).iter().map(|e| start.offset(e.dx as i32, e.dy as i32));
+    let way = cells.into_iter().filter(|&a| open(&g, a) && g.world.owner_at(a) == 1).find_map(|a| {
+        let dirs = [(14, 0), (0, 14), (-14, 0), (0, -14)];
+        dirs.iter().enumerate().find_map(|(i, d)| {
+            let (b, turn) = (a.offset(d.0, d.1), dirs[(i + 1) % 4]);
+            let c = b.offset(turn.0 / 2, turn.1 / 2);
+            let free = |p: &Pos| open(&g, *p);
+            let new = g.world.inside(c) && g.world.owner_at(b) == 0 && g.world.owner_at(c) == 0;
+            (new && line(a, b).iter().all(free) && line(b, c).iter().all(free)).then_some([a, b, c])
+        })
+    });
+    let [a, b, c] = way.expect("open land at the border");
+    let ids: Vec<Id> = (0..3).map(|_| g.free_cell_near(a).and_then(|p| g.spawn_settler(1, 47, p)).unwrap()).collect();
+    let owned = |g: &Game| line(a, b).into_iter().chain(line(b, c)).filter(|&p| g.world.owner_at(p) == 1).count();
+    let aside = |g: &Game| {
+        let near = Spiral::get().up_to(7).iter().map(|e| b.offset(e.dx as i32, e.dy as i32));
+        near.filter(|p| line(a, b).iter().chain(&line(b, c)).all(|q| q.dist(*p) > 4) && g.world.owner_at(*p) == 1).count()
+    };
+    let (before, aside_before) = (owned(&g), aside(&g));
+    g.step(&[(1, Command::PioneerWay { player: 1, ids: ids.clone(), to: b })]);
+    for _ in 0..100 {
+        g.step(&[]);
+    }
+    g.step(&[(1, Command::PioneerWay { player: 1, ids: ids.clone(), to: c })]);
+    let done = (0..20_000).find(|_| {
+        g.step(&[]);
+        ids.iter().all(|&id| g.specialists.units.get(&id).is_none())
+    });
+    let all = line(a, b).len() + line(b, c).len();
+    eprintln!("{before} → {} of {all} cells, done after {done:?}", owned(&g));
+    assert!(done.is_some(), "they come to an end");
+    assert_eq!(owned(&g), all);
+    assert_eq!(aside(&g), aside_before, "nothing but the way");
+}
+
+/// New priests go to the place the player has set for them.
+#[test]
+fn priests_go_to_their_place() {
+    let gone = |priests_place| {
+        let mut g = game("Map/Multiplayer/Arena.map", Tweaks { priests_place, ..Tweaks::default() })?;
+        let temple = place(&mut g, "BIGTEMPLE");
+        let at = g.entities.get(temple).unwrap().pos;
+        let to = Spiral::get().up_to(25).iter().rev().map(|e| at.offset(e.dx as i32, e.dy as i32)).find_map(|p| g.work_center(temple, p)).unwrap();
+        g.step(&[(1, Command::SetWorkArea { id: temple, at: to })]);
+        let priests = |g: &Game| -> Vec<Pos> { g.entities.iter().filter(|e| e.alive && g.entities.settler(e.id).is_some_and(|s| s.stype == 45)).map(|e| e.pos).collect() };
+        for _ in 0..1500 {
+            g.step(&[]);
+        }
+        let all = priests(&g);
+        assert!(!all.is_empty(), "somebody came out");
+        Some(all.iter().filter(|p| p.dist(to) <= 6).count() * 2 >= all.len())
+    };
+    let Some(original) = gone(false) else { return };
+    assert_eq!((original, gone(true)), (false, Some(true)));
+}

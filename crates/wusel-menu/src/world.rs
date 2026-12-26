@@ -139,6 +139,8 @@ pub struct World {
     pub recent: Vec<Recent>,
     pub honours: Vec<Honour>,
     pub credits: Vec<Credit>,
+    /// The program runs without being installed, for a try.
+    pub trying: bool,
     pub update: Update,
     /// It came while the program was running, not when it was started.
     pub update_came: bool,
@@ -269,12 +271,25 @@ pub struct Installing {
     pub removing: bool,
     /// It was started from a folder where nothing stays for long.
     pub passing: bool,
+    /// There is a newer version than the one in this file, and how many bytes it has.
+    pub newest: Option<(String, u64)>,
+    /// Somebody wants the one in this file all the same.
+    pub keeps_own: bool,
+    /// The version that is there now, if it could not be the newest.
+    pub got: Option<String>,
     /// It is being done: how much of it (0 to 1).
     pub part: Option<f32>,
     /// It is done; the player has not said yet how to go on.
     pub done: Option<Settled>,
     /// Why it did not work, ready to read.
     pub failed: Option<String>,
+}
+
+impl Installing {
+    /// The newer version that goes there instead of the one in this file.
+    pub fn takes(&self) -> Option<&str> {
+        self.newest.as_ref().filter(|_| !self.keeps_own).map(|n| &*n.0)
+    }
 }
 
 /// How the program has left this computer behind.
@@ -763,6 +778,8 @@ pub enum Way {
     Fetch,
     /// It is here already.
     Here,
+    /// It is the newer version that this program is about to get anyway: to stay, not beside it.
+    Update,
     /// There is no way from here: what to do instead, ready to read.
     Instead(String),
 }
@@ -1348,11 +1365,24 @@ pub struct Credit {
 pub enum Update {
     #[default]
     None,
-    Loading(f32),
+    /// There is this version, and somebody has to say that it is to be loaded.
+    There(String),
+    /// How much of it is here (0 to 1).
+    Loading(String, f32),
     /// This version starts next time.
     Ready(String),
     /// There is this version, but nothing can be written to where the program lies.
     Closed(String),
+}
+
+impl Update {
+    /// The version that can take the place of this one.
+    pub fn version(&self) -> Option<&str> {
+        match self {
+            Update::There(v) | Update::Loading(v, _) | Update::Ready(v) => Some(v),
+            Update::None | Update::Closed(_) => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1533,7 +1563,7 @@ impl World {
 
     /// Somebody can have a new version now that was not there when they came.
     pub fn is_new(&self) -> bool {
-        self.update_came && matches!(self.update, Update::Ready(_))
+        self.update_came && matches!(self.update, Update::Ready(_) | Update::There(_))
     }
 
     pub fn installed(&self, tag: &str) -> bool {

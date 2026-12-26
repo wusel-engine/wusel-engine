@@ -7,7 +7,7 @@ use super::{Act, Home};
 use crate::online::Target;
 use crate::releases::{self, Errand, Fetching};
 use crate::{outside, platform};
-use wusel_menu::Question;
+use wusel_menu::{Question, world::Way};
 use wusel_net::release::Other;
 
 /// The question that says what to do in a release which cannot be invited.
@@ -55,9 +55,13 @@ impl Home {
             Ok(false) => {}
             Err(e) => return self.release_failed(&version, &e),
         }
-        self.release.next = Some((version.clone(), errand));
-        if releases::way(&version, false) == wusel_menu::world::Way::Here {
-            return self.release_here();
+        match releases::way(&version, false) {
+            Way::Update => return self.update_for(&errand),
+            Way::Here => {
+                self.release.next = Some((version, errand));
+                return self.release_here();
+            }
+            _ => self.release.next = Some((version.clone(), errand)),
         }
         match Fetching::start(&version) {
             Ok(f) => {

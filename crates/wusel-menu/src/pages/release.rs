@@ -3,6 +3,7 @@
 //! Matches and replays of another release, whose rules or messages are not ours: which one they
 //! need, and the way there.
 
+use super::newest::after;
 use crate::{
     menu::{Menu, Over, Question, Then},
     out::{Errand, Out},
@@ -19,7 +20,12 @@ impl Menu {
     /// Which release it needs, in words; and what to do, if there is no way from here.
     pub(crate) fn needs_words(&self, n: &Needs, replay: bool) -> String {
         let names = [("theirs", n.version.as_str()), ("ours", self.world.version.as_str())];
-        let which = self.tw(if replay { "release-replay" } else { "release-match" }, &names);
+        let key = match () {
+            _ if replay => "release-replay",
+            _ if after(&n.version, &self.world.version) => "release-newer",
+            _ => "release-older",
+        };
+        let which = self.tw(key, &names);
         match &n.way {
             Way::Instead(what) if !what.is_empty() => format!("{which} {what}"),
             _ => which,
@@ -30,6 +36,7 @@ impl Menu {
     pub(crate) fn release_button(&self, name: &str, n: &Needs, what: &str) -> Item {
         let (key, sign) = match n.way {
             Way::Fetch => ("fetch", Sign::Down),
+            Way::Update => ("update", Sign::Down),
             Way::Here | Way::Instead(_) => ("here", Sign::Flag),
         };
         let item = super::named(self.main(name, "release", Some(sign)), &self.tw(&format!("release-{key}-{what}"), &[("version", &n.version)]));
@@ -63,7 +70,8 @@ impl Menu {
             return self.to_release(ui, n, errand);
         }
         let go = self.release_button("release", n, if matches!(errand, Errand::Replay(_)) { "watch" } else { "join" }).name.to_string();
-        let text = format!("{}\n\n{}", self.needs_words(n, false), self.t("release-help"));
+        let help = if n.way == Way::Update { "release-update-help" } else { "release-help" };
+        let text = format!("{}\n\n{}", self.needs_words(n, false), self.t(help));
         let q = Question { text, answers: vec![self.t("cancel"), go], ..self.question("release-other", "", &[]) };
         self.over(ui, None, Place::Center, Over::Ask(q, Then::Do(vec![Out::OtherRelease { version: n.version.clone(), errand }])));
     }
@@ -77,7 +85,7 @@ impl Menu {
     pub(crate) fn needy(&self, item: Item, n: Option<&Needs>, replay: bool) -> Item {
         let Some(n) = n else { return item };
         let sign = match n.way {
-            Way::Fetch => Some(Sign::Down),
+            Way::Fetch | Way::Update => Some(Sign::Down),
             Way::Here => item.sign,
             Way::Instead(_) => Some(Sign::Lock),
         };
