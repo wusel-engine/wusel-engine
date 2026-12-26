@@ -354,10 +354,18 @@ mod tests {
             ui.fill_message_page();
             check(&ui, MESSAGES, tribe);
             ui.open_container(OWN);
-            ui.fill_own_page();
-            check(&ui, OWN, tribe);
-            // (all of them have room in the languages that we have looked at)
-            assert_eq!(ui.container(OWN).unwrap().controls.len(), 1 + 2 * WHILE_PLAYING.len());
+            for (lang, _) in crate::tr::CATALOGS {
+                crate::tr::SPOKEN.set(Some(lang));
+                for every in 0..=3 {
+                    crate::options::EVERY.set(Some(every));
+                    ui.fill_own_page();
+                    check(&ui, OWN, tribe);
+                    let rows = ui.container(OWN).unwrap().controls.len() / 2;
+                    assert_eq!(rows, WHILE_PLAYING.len(), "tribe {tribe}, {lang}, values {every}: no room for the last ones");
+                }
+            }
+            crate::options::EVERY.set(None);
+            crate::tr::SPOKEN.set(None);
         }
     }
 
