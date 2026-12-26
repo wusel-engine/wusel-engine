@@ -337,6 +337,7 @@ impl Menu {
             Some(name) => vec![Item { note: name.into(), ..self.main("open-group", "open-group", Some(Sign::Layers)) }],
             None => Vec::new(),
         };
+        let before = act.len();
         if maps.iter().any(|i| matches!(i.state, OfferState::Loading(_))) {
             act.push(self.small("stop-all", "stop-loading", Some(Sign::Cross)));
         } else {
@@ -348,8 +349,12 @@ impl Menu {
         }
         if let Some(i) = maps.iter().find(|i| i.state == OfferState::Linked) {
             let (name, key, sign) = self.hand_way();
+            let loads = act.len() > before;
             act.push(self.small(name, key, Some(sign)));
-            act.extend(self.collection_acts(i));
+            // (a phone has no room for all of them; those stand at each map, too)
+            if !loads {
+                act.extend(self.collection_acts(i));
+            }
         }
         p.with("list", Body::Items(items))
             .first(first)
