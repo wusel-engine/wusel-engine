@@ -442,7 +442,7 @@ impl<'a> Maker<'a> {
         if !i.badge.is_empty() {
             below.insert(0, shield(&i.badge, false, 42.0));
         }
-        let pic = i.pic.map_or_else(|| full("book.deep"), |p| mounted(p, false).fill());
+        let pic = i.pic.map_or_else(|| full("book.deep"), |p| mounted(p, true).fill());
         let mut n = press(i.id, column(vec![pic, row(below)]).gap(8.0)).plate(Plate::Card).pad(4.0, 2.0).wide();
         (n.key, n.first, n.off) = (i.key, i.first, i.locked);
         n.help(&i.help)

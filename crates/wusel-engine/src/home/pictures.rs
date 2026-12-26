@@ -21,6 +21,9 @@ use wusel_ui::draw::Pic;
 /// Pixels of a map's preview, at most.
 const MAP: (u32, u32) = (640, 480);
 
+/// The same where it stands alone.
+const MAP_LARGE: (u32, u32) = (1536, 1152);
+
 /// Pixels of a land to point at.
 const LAND: u32 = 1024;
 
@@ -36,8 +39,8 @@ const THING: (u32, u32) = (240, 160);
 const KEEP: Duration = Duration::from_secs(2);
 
 enum What {
-    /// Of a map.
-    Preview(PathBuf),
+    /// Of a map, at most so many pixels.
+    Preview(PathBuf, (u32, u32)),
     /// One of our emblems.
     Emblem(&'static str),
     /// What a game has painted of this campaign, or this emblem of ours.
@@ -101,7 +104,7 @@ fn make(asked: &Receiver<(Pic, What)>, send: &Sender<(Pic, Image)>) {
         waiting.extend(asked.try_iter());
         let Some((pic, what)) = waiting.pop() else { continue };
         let image = match what {
-            What::Preview(path) => super::seen::or_make(&path, || preview(&path)),
+            What::Preview(path, size) => super::seen::or_make(&path, size, || preview(&path, size)),
             What::Land(map, repeat) => land(&map, &repeat),
             What::Repeated(path, repeat) => {
                 if open.as_ref().is_none_or(|m| m.path != path) {
@@ -148,11 +151,11 @@ fn framed(p: &Portrait, large: bool) -> Image {
     Image { w: p.width, h: p.height, rgba: p.rgba }
 }
 
-fn preview(path: &Path) -> Option<Image> {
+fn preview(path: &Path, (w, h): (u32, u32)) -> Option<Image> {
     if path.extension().is_some_and(|e| e == wusel_map::file::EXTENSION) {
         return super::bench::picture(path);
     }
-    match wusel_catalog::preview(path, MAP.0, MAP.1) {
+    match wusel_catalog::preview(path, w, h) {
         Ok(p) => Some(Image { w: p.width, h: p.height, rgba: p.rgba }),
         Err(e) => {
             log::info!("no picture of {}: {e}", path.display());
@@ -203,11 +206,12 @@ impl Pictures {
             Some((game, thing))
         };
         let what = match what {
-            Picture::Map(path) => Some(What::Preview(path.clone())),
+            Picture::Map(path) => Some(What::Preview(path.clone(), MAP)),
+            Picture::MapLarge(path) => Some(What::Preview(path.clone(), MAP_LARGE)),
             Picture::Emblem(name) => Some(What::Emblem(name)),
             Picture::Painting(campaign, name) => Some(What::Painting(campaign.clone(), name, super::look::fine())),
-            Picture::Campaign(c) => mission(c, None).map(|p| What::Preview(p.to_owned())),
-            Picture::Mission(c, m) => mission(c, Some(m)).map(|p| What::Preview(p.to_owned())),
+            Picture::Campaign(c) => mission(c, None).map(|p| What::Preview(p.to_owned(), MAP)),
+            Picture::Mission(c, m) => mission(c, Some(m)).map(|p| What::Preview(p.to_owned(), MAP)),
             Picture::Tribe(tribe) => Some(What::Tribe(*tribe)),
             Picture::Subject(game, tribe, kind, name) => of(game, kind, name).map(|(game, thing)| What::Thing(game, *tribe, thing)),
             Picture::Dressed(game, number, kind, name, _) => {

@@ -679,6 +679,7 @@ impl Home {
     pub(super) fn generated_picture(&mut self, pic: Pic, number: u64) {
         let Some(i) = self.workshop.picture(number) else { return };
         self.ui.picture(pic, i.w as f32, i.h as f32);
+        self.ui.land(pic, &i);
         self.fresh.push_back((pic, i));
         self.workshop.shown.push_back(pic);
         if self.workshop.shown.len() > PICTURES

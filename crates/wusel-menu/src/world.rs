@@ -1323,6 +1323,8 @@ pub enum Picture {
     /// Campaign, mission.
     Mission(String, String),
     Map(PathBuf),
+    /// The same with more pixels, for the one card that shows the map of the match.
+    MapLarge(PathBuf),
     /// The map of the match several times side by side, whole and without borders
     /// (`wusel_catalog::Ground::whole`).
     Repeated {
@@ -1372,7 +1374,7 @@ impl Picture {
     pub fn is_made(&self) -> bool {
         use Picture::*;
         match self {
-            Campaign(_) | Emblem(_) | Painting(..) | Mission(..) | Map(_) | Repeated { .. } | Land(_) | Offer(_) | Generated(_) | Symmetry(..) => true,
+            Campaign(_) | Emblem(_) | Painting(..) | Mission(..) | Map(_) | MapLarge(_) | Repeated { .. } | Land(_) | Offer(_) | Generated(_) | Symmetry(..) => true,
             Save(_) | Replay(_) | Tribe(_) | Seen(_) | Game(_) | Picture::Report => true,
             Subject(_, _, kind, _) | Dressed(_, _, kind, ..) => matches!(kind, self::Subject::Building | self::Subject::Unit | self::Subject::Good),
             Honour(_) => false,

@@ -989,7 +989,8 @@ impl Menu {
             return Item { note: f.failed.clone().unwrap_or_default().into(), ..super::named(item, &self.t("map-none")) };
         };
         // guests see a picture if they have the same map
-        let pic = self.match_picture(s).and_then(|p| self.pic(p));
+        let large = |p| if let Picture::Map(path) = p { Picture::MapLarge(path) } else { p };
+        let pic = self.match_picture(s).and_then(|p| self.pic(large(p)));
         let size = match s.repeat.sides() {
             Some((w, h)) if w > 0 => self.size(w.into(), h.into()),
             _ => self.map_here(s).map_or(String::new(), |m| self.size(m.width, m.height)),

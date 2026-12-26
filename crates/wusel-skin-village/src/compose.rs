@@ -547,7 +547,7 @@ impl<'a> Maker<'a> {
             below.insert(0, badge(&i.badge, 42.0));
         }
         // (the card is its frame)
-        let pic = i.pic.map_or_else(|| full("village.plain"), |p| column(vec![on_planks(p)]).pad(8.0, 8.0).fill());
+        let pic = i.pic.map_or_else(|| full("village.plain"), |p| column(vec![full(p)]).pad(8.0, 8.0).fill());
         let mut n = press(i.id, column(vec![pic, row(below)]).gap(8.0)).plate(Plate::Card).pad(4.0, 2.0).wide();
         (n.key, n.first, n.off) = (i.key, i.first, i.locked);
         n.help(&i.help)

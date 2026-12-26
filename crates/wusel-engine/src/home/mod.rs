@@ -965,6 +965,7 @@ impl Home {
                 continue;
             }
             self.ui.lend(pic, i.w as f32, i.h as f32);
+            self.ui.land(pic, &i);
             self.fresh.push_back((pic, i));
         }
         while let Some(later) = &self.later {
