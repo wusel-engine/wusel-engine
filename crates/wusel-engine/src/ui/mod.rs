@@ -2028,18 +2028,14 @@ mod tests {
             for n in 14..=24 {
                 let c = ui.container(n).unwrap();
                 let next = c.controls.iter().find(|k| ui.tname(k.tooltip) == "GUI_CT_NEXT_TT").unwrap();
-                let places = panels::small_places(c, next).map(|place| place.map(|v| v as i32));
-                for [x, y, w, h] in places {
-                    for k in &c.controls {
-                        let (kx, ky) = (i32::from(c.x) + i32::from(k.x), i32::from(c.y) + i32::from(k.y));
-                        let apart = kx >= x + w || kx + i32::from(k.width) <= x || ky >= y + h || ky + i32::from(k.height) <= y;
-                        assert!(apart, "tribe {tribe}, panel {n}: {} at {kx},{ky} lies under {x},{y}", ui.tname(k.tooltip));
-                    }
-                    // (inside of the panel's frame)
-                    assert!(x > i32::from(c.x) + 40 && y < i32::from(c.y) + 140, "tribe {tribe}, panel {n}: {x},{y}");
+                let [x, y, w, h] = panels::chains_place(c, next).map(|v| v as i32);
+                for k in &c.controls {
+                    let (kx, ky) = (i32::from(c.x) + i32::from(k.x), i32::from(c.y) + i32::from(k.y));
+                    let apart = kx >= x + w || kx + i32::from(k.width) <= x || ky >= y + h || ky + i32::from(k.height) <= y;
+                    assert!(apart, "tribe {tribe}, panel {n}: {} at {kx},{ky} lies under {x},{y}", ui.tname(k.tooltip));
                 }
-                let [[x, y, ..], [bx, by, bw, bh]] = places;
-                assert!(x >= bx + bw || y >= by + bh || bx >= x + bw || by >= y + bh, "tribe {tribe}, panel {n}: one over the other");
+                // (inside of the panel's frame)
+                assert!(x > i32::from(c.x) + 60 && y < i32::from(c.y) + 140, "tribe {tribe}, panel {n}: {x},{y}");
             }
         }
     }

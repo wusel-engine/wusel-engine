@@ -199,11 +199,6 @@ impl Snap {
 /// The way to the chains in a building's panel, near the arrow to the next one: above it where
 /// the switch to stop the work is missing, else below it, left of what the original has there.
 pub(super) fn chains_place(c: &Container, next: &Control) -> [f32; 4] {
-    small_places(c, next)[0]
-}
-
-/// The same, and the next free place beside it.
-pub(super) fn small_places(c: &Container, next: &Control) -> [[f32; 4]; 2] {
     const SIZE: (i32, i32) = (28, 28);
     let free = |x: i32, y: i32| {
         c.controls.iter().all(|k| {
@@ -213,11 +208,8 @@ pub(super) fn small_places(c: &Container, next: &Control) -> [[f32; 4]; 2] {
     };
     let (right, top) = (i32::from(next.x) + i32::from(next.width) - 1 - SIZE.0, i32::from(next.y));
     let (above, below) = (top - SIZE.1 - 1, top + i32::from(next.height) + 3);
-    let left_of = |x: i32| (0..=x).rev().find(|x| free(*x, below));
-    let first = if free(right, above) { (right, above) } else { (left_of(right).unwrap_or(right), below) };
-    let from = if first.1 == below { first.0 - SIZE.0 - 2 } else { right };
-    let second = (left_of(from).unwrap_or(from), below);
-    [first, second].map(|(x, y)| [c.x as f32 + x as f32, c.y as f32 + y as f32, SIZE.0 as f32, SIZE.1 as f32])
+    let (x, y) = if free(right, above) { (right, above) } else { ((0..=right).rev().find(|x| free(*x, below)).unwrap_or(right), below) };
+    [c.x as f32 + x as f32, c.y as f32 + y as f32, SIZE.0 as f32, SIZE.1 as f32]
 }
 
 fn icon32(k: &Control) -> bool {
@@ -988,12 +980,12 @@ impl Ui {
                 self.set_pressed(c, k.id, b.priority);
             } else if n == "GUI_CT_NEXT_TT" {
                 // always enabled in the original
-                if crate::options::may_open_chains() {
+                if early {
+                    // (the way back to the site, whose own window has the one to the chains)
+                    self.extras.push(Extra { tip: Some(tr!("ui-set-up-back")), ..Extra::local(chains_place(&cont, k), "<", Local::SetUp(None)) });
+                } else if crate::options::may_open_chains() {
                     let ask = Extra::local(chains_place(&cont, k), "?", Local::Chains(Some(building::canonical(b.btype))));
                     self.extras.push(Extra { tip: Some(tr!("ui-chains-house")), ..ask });
-                }
-                if early {
-                    self.extras.push(Extra { tip: Some(tr!("ui-set-up-back")), ..Extra::local(small_places(&cont, k)[1], "<", Local::SetUp(None)) });
                 }
             } else if n == "GUI_CT_WRKAR_TT" || n == "GUI_CTB_WORKAREA_TT" {
                 self.set_hidden(c, k.id, !wa);
