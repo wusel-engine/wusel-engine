@@ -818,14 +818,27 @@ fn squad_leader_regroups_his_group() {
             flags: 4,
         },
     )]);
-    run(&mut g, 600);
+    // (whoever stands there steps out of the way of others, so where he is much later says nothing)
+    let mut there = None;
+    for tick in 0..600 {
+        g.step(&[]);
+        let lp = g.entities.get(leader).unwrap().pos;
+        if tick % 45 == 0 {
+            let u = g.unit(leader).unwrap();
+            eprintln!("{tick}: leader at {lp:?} on his way to {:?}, {:?}", u.dest, u.mode);
+        }
+        if there.is_none() && lp.dist(to) <= 2 {
+            eprintln!("{tick}: he is there");
+            there = Some(tick);
+        }
+    }
     let lp = g.entities.get(leader).unwrap().pos;
     let near = ids[1..]
         .iter()
         .filter(|&&m| g.entities.get(m).unwrap().pos.dist(lp) <= r + 3)
         .count();
     eprintln!("leader at {lp:?} (to {to:?}), {near} of 6 near");
-    assert!(lp.dist(to) <= 4, "leader arrived");
+    assert!(there.is_some(), "leader arrived");
     assert!(near >= 4, "{near} members followed");
 }
 
