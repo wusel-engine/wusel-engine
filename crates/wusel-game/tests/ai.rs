@@ -643,36 +643,55 @@ fn growing_takes_nothing_from_a_town() {
     assert!(still > 60 && grown * 20 >= still * 19, "houses: {still} without, {grown} with growth");
 }
 
-/// A hard one pulls an empty house down and builds the next one on the same ground, and its
-/// pioneers go to nobody's land together, never more of them than it has carriers for.
+/// The pioneers of a hard one go to nobody's land together, never more of them than it has
+/// carriers for.
 #[test]
-fn a_hard_one_renews_houses_and_sends_groups() {
+fn pioneers_go_out_in_groups() {
     use wusel_game::specialists::PIONEER;
     let Some(mut g) = game(RUSH) else { return };
     (g.tweaks.make_way, g.tweaks.sturdy_computers) = (true, true);
     g.step(&[(0, Command::SetAi { player: 1, level: 3 })]);
-    let homes = |g: &Game| -> BTreeMap<wusel_game::entity::Id, (Pos, bool)> {
-        let of = |e: &wusel_game::entity::Entity| match &e.kind {
-            Kind::Building(b) if e.alive && e.owner == 1 && matches!(b.btype, 40..=42) => Some((e.id, (e.pos, b.site.is_none() && b.to_release == 0))),
-            _ => None,
-        };
-        g.entities.iter().filter_map(of).collect()
-    };
-    let (mut empty, mut renewed, mut together) = (std::collections::BTreeSet::new(), 0, 0);
-    let mut before = homes(&g);
-    for _ in 0..80 * 6 {
+    let mut together = 0;
+    for _ in 0..50 * 6 {
         (0..10_000 / 71).for_each(|_| g.step(&[]));
-        let now = homes(&g);
-        empty.extend(before.iter().filter(|(id, h)| h.1 && !now.contains_key(*id)).map(|(_, h)| h.0));
-        renewed += now.iter().filter(|(id, h)| !before.contains_key(*id) && empty.contains(&h.0)).count();
-        before = now;
-        let of = |t: u16| g.entities.iter().filter(move |e| e.alive && e.owner == 1 && matches!(&e.kind, Kind::Settler(s) if s.stype == t));
-        let pioneers: Vec<Pos> = of(PIONEER).map(|e| e.pos).collect();
-        assert!(pioneers.len() <= 21, "{} pioneers", pioneers.len());
-        together = together.max(pioneers.iter().map(|a| pioneers.iter().filter(|b| a.dist(**b) < 24).count()).max().unwrap_or(0));
+        let at: Vec<Pos> = g.entities.iter().filter(|e| e.alive && e.owner == 1 && matches!(&e.kind, Kind::Settler(s) if s.stype == PIONEER)).map(|e| e.pos).collect();
+        assert!(at.len() <= 21, "{} pioneers", at.len());
+        together = together.max(at.iter().map(|a| at.iter().filter(|b| a.dist(**b) < 24).count()).max().unwrap_or(0));
+        if together >= 4 {
+            return;
+        }
     }
-    eprintln!("{}: {renewed} houses renewed, {together} pioneers together", summary(&g, 1));
-    assert!(renewed > 0 && together >= 3, "{renewed} houses renewed, {together} pioneers together");
+    panic!("at most {together} pioneers together");
+}
+
+/// Houses bring their people once. A sturdy computer player that is short of people pulls an empty
+/// one down and builds the next one on the same ground; the original's lets them stand.
+#[test]
+fn empty_houses_are_renewed() {
+    const HOUSE: u16 = 41;
+    let renewed = |sturdy: bool| {
+        let mut g = game(RUSH)?;
+        (g.tweaks.make_way, g.tweaks.sturdy_computers) = (sturdy, sturdy);
+        g.step(&[(0, Command::SetAi { player: 1, level: 3 })]);
+        let base = g.entities.iter().find(|e| e.alive && e.owner == 1 && matches!(&e.kind, Kind::Building(_))).unwrap().pos;
+        let mut old = Vec::new();
+        for _ in 0..3 {
+            let free = Spiral::get().entries.iter().map(|e| base.offset(e.dx.into(), e.dy.into())).find(|c| g.world.inside(*c) && g.check_build(1, HOUSE, *c).is_some()).expect("room for a house");
+            let id = g.place_finished_building(1, HOUSE, free).unwrap();
+            g.entities.building_mut(id).unwrap().to_release = 0;
+            old.push((id, free));
+        }
+        let is_new = |g: &Game| {
+            let house = |e: &&wusel_game::entity::Entity| e.alive && e.owner == 1 && matches!(&e.kind, Kind::Building(b) if matches!(b.btype, 40..=42)) && !old.iter().any(|o| o.0 == e.id);
+            g.entities.iter().filter(house).any(|e| old.iter().any(|o| o.1 == e.pos))
+        };
+        Some((0..20 * 60_000 / 71).any(|_| {
+            g.step(&[]);
+            is_new(&g)
+        }))
+    };
+    let Some(sturdy) = renewed(true) else { return };
+    assert_eq!((sturdy, renewed(false)), (true, Some(false)));
 }
 
 fn off_is_empty(g: &Game) -> bool {
