@@ -313,11 +313,16 @@ fn geologist_marks_resources() {
     // as in the original, close together, far apart: cells from one sign to the next
     for (room, apart) in [(0, 2), (1, 1), (2, 4)] {
         g.tweaks.sign_room = room;
-        geologist_at_work(g.clone(), apart);
+        geologist_at_work(g.clone(), None, apart);
+    }
+    // one who is told otherwise; in the original's rules nobody can be told
+    for (all, told, apart) in [(1, 2, 4), (2, 1, 1), (0, 1, 2)] {
+        g.tweaks.sign_room = all;
+        geologist_at_work(g.clone(), Some(told), apart);
     }
 }
 
-fn geologist_at_work(mut g: Game, apart: i32) {
+fn geologist_at_work(mut g: Game, told: Option<u8>, apart: i32) {
     let start = g.players[0].start;
     let sector = g.tiling().sector(&g.world, start);
     // a reachable mountain cell with room for a sign
@@ -337,14 +342,12 @@ fn geologist_at_work(mut g: Game, apart: i32) {
     };
     let geo = spawn(&mut g, 1, wusel_game::specialists::GEOLOGIST, start);
     let before = signs(&g);
-    g.step(&[(
-        1,
-        Command::MoveSpecialists {
-            player: 1,
-            ids: vec![geo],
-            to: m,
-        },
-    )]);
+    let (player, ids, to) = (1, vec![geo], m);
+    let order = match told {
+        Some(room) => Command::Probe { player, ids, to, room },
+        None => Command::MoveSpecialists { player, ids, to },
+    };
+    g.step(&[(1, order)]);
     assert!(g.specialist(geo).is_some());
     // he goes on until there is no room for another sign, which takes hours on a large mountain
     let count = |g: &Game| signs(g) - before;
@@ -443,9 +446,6 @@ fn border_cell(g: &Game, player: u8) -> Option<Pos> {
     })
 }
 
-#[test]
-fn pioneer_claims_neutral_land() {
-    let Some(mut g) = game(ROMAN) else { return };
 /// How long a carrier takes for a field depends on the ground he leaves, not on the one he enters.
 #[test]
 fn carriers_are_fast_where_they_leave_a_path() {
@@ -487,6 +487,9 @@ fn carriers_are_fast_where_they_leave_a_path() {
     assert!(seen[0] >= 4 && seen[1] >= 2, "{seen:?} steps on grass and on the road");
 }
 
+#[test]
+fn pioneer_claims_neutral_land() {
+    let Some(mut g) = game(ROMAN) else { return };
     let Some(b) = border_cell(&g, 1) else {
         return;
     };

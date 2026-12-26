@@ -1341,6 +1341,7 @@ opt-signs-stay = Signs of geologists stay
 opt-signs-stay-desc = The signs that geologists put up on the mountains stay until somebody builds there. In the original they vanish one after another.
 opt-sign-room = Signs of geologists
 opt-sign-room-desc = How much room geologists leave between two signs. Close together shows every field of a mountain, far apart gives a quick look at it. The first sign then stands exactly where you click.
+opt-sign-room-more = One geologist can be told otherwise: hold Shift while you send him for signs close together, Ctrl for signs far apart.
 opt-sign-room-close = Close together
 opt-sign-room-far = Far apart
 opt-building-ranges = Range of buildings

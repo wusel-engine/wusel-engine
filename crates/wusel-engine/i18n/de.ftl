@@ -1341,6 +1341,7 @@ opt-signs-stay = Schilder der Geologen bleiben
 opt-signs-stay-desc = Die Schilder, die Geologen auf den Bergen aufstellen, bleiben stehen, bis dort jemand baut. Im Original verschwinden sie nach und nach.
 opt-sign-room = Abstand der Geologen-Schilder
 opt-sign-room-desc = Wie viel Platz Geologen zwischen zwei Schildern lassen. Dicht zeigt jedes Feld eines Bergs, weit gibt schnell einen Überblick. Das erste Schild steht dann genau dort, wohin man klickt.
+opt-sign-room-more = Einem einzelnen Geologen kann man es anders sagen: beim Losschicken Umschalt halten für dichte Schilder, Strg für weite.
 opt-sign-room-close = Dicht
 opt-sign-room-far = Weit
 opt-building-ranges = Reichweite von Gebäuden

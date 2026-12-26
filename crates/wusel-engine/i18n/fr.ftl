@@ -1342,6 +1342,7 @@ opt-signs-stay = Les panneaux des géologues restent
 opt-signs-stay-desc = Les panneaux que les géologues plantent dans les montagnes restent jusqu'à ce que quelqu'un y construise. Dans l'original, ils disparaissent peu à peu.
 opt-sign-room = Écart entre les panneaux des géologues
 opt-sign-room-desc = La place que les géologues laissent entre deux panneaux. Rapprochés, ils montrent chaque case d'une montagne ; espacés, ils en donnent un aperçu rapide. Le premier se dresse alors exactement là où l'on clique.
+opt-sign-room-more = On peut le dire autrement à un géologue : maintenez Maj en l'envoyant pour des panneaux rapprochés, Ctrl pour des panneaux espacés.
 opt-sign-room-close = Rapprochés
 opt-sign-room-far = Espacés
 opt-building-ranges = Portée des bâtiments

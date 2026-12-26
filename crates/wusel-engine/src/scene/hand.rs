@@ -540,6 +540,16 @@ impl Scene {
                 if !pioneers.is_empty() {
                     all.push(Command::PioneerWay { player, ids: pioneers, to });
                 }
+                // with Shift geologists put their signs close together, with Ctrl far apart
+                let room = if held.shift { 1 } else { 2 };
+                let probes = |id: &Id| {
+                    let told = (held.shift || held.ctrl) && g.tweaks.sign_room != 0;
+                    told && g.entities.settler(*id).is_some_and(|s| s.stype == wusel_game::specialists::GEOLOGIST)
+                };
+                let (geologists, ids): (Vec<Id>, Vec<Id>) = ids.into_iter().partition(probes);
+                if !geologists.is_empty() {
+                    all.push(Command::Probe { player, ids: geologists, to, room });
+                }
                 if !ids.is_empty() {
                     all.push(Command::MoveSpecialists { player, ids, to });
                 }

@@ -1340,6 +1340,7 @@ opt-signs-stay = 地质学家的标牌保留
 opt-signs-stay-desc = 地质学家在山上立的标牌会一直保留，直到有人在那里建造。原版中它们会逐渐消失。
 opt-sign-room = 地质学家标牌的间距
 opt-sign-room-desc = 地质学家在两块标牌之间留出多少空间。密集显示山上的每一格，稀疏则能快速了解全貌。此时第一块标牌正好立在点击处。
+opt-sign-room-more = 也可以单独指定某位地质学家：派出时按住 Shift 则标牌密集，按住 Ctrl 则标牌稀疏。
 opt-sign-room-close = 密集
 opt-sign-room-far = 稀疏
 opt-building-ranges = 建筑的作用范围

@@ -111,6 +111,8 @@ pub struct Spec {
     /// Pioneer: the corners of the way he takes the land of, from the one he has passed on; none:
     /// he takes what is around `order`.
     pub way: Vec<Pos>,
+    /// Geologist: room between his signs if he was told so (as `Tweaks::sign_room`), or 0.
+    pub room: u8,
     /// Geologist: the resource he reported last (for the messages only).
     #[serde(skip)]
     pub told: u8,
@@ -208,6 +210,7 @@ impl Game {
                     done: 0,
                     from: 0,
                     way: Vec::new(),
+                    room: 0,
                     told: 0,
                 },
             );
@@ -244,6 +247,26 @@ impl Game {
                 (s.way, s.phase) = (vec![from, s.order], Phase::Decide);
             }
         }
+    }
+
+    /// `Command::Probe`.
+    pub(crate) fn order_probe(&mut self, player: u8, ids: &[Id], to: Pos, room: u8) {
+        self.order_specialists(player, ids, to);
+        if self.tweaks.sign_room == 0 || room > 2 {
+            return;
+        }
+        for &id in ids.iter().take(self.max_group()) {
+            let his = self.entities.settler(id).is_some_and(|s| s.stype == GEOLOGIST)
+                && self.entities.get(id).is_some_and(|e| e.alive && e.owner == player);
+            if let Some(s) = self.specialists.units.get_mut(&id).filter(|_| his) {
+                s.room = room;
+            }
+        }
+    }
+
+    /// The room between the signs of a geologist (as `Tweaks::sign_room`).
+    fn room_of_signs(&self, id: Id) -> u8 {
+        self.specialists.units.get(&id).map(|s| s.room).filter(|&r| r != 0).unwrap_or(self.tweaks.sign_room)
     }
 
     /// The next cell of a pioneer who takes the land of a way: the first one along it that is not
@@ -677,11 +700,12 @@ impl Game {
     }
 
     /// Rock with nothing on it, around it or above it, where nobody stands. The rule for signs
-    /// close together or far apart (`Tweaks::sign_room`) asks for less room around, or for more.
+    /// close together or far apart (`Game::room_of_signs`) asks for less room around, or for more.
     fn geologist_cell_ok(&self, id: Id, c: Pos) -> bool {
         const TAKEN: u8 = flag::BLOCKED | flag::BUILDING | flag::DIG | flag::WORK;
         let w = &self.world;
-        let (close, far) = (self.tweaks.sign_room == 1, self.tweaks.sign_room == 2);
+        let room = self.room_of_signs(id);
+        let (close, far) = (room == 1, room == 2);
         let sign = c.offset(0, -1);
         let free = [c, sign].into_iter().all(|p| {
             if !w.inside(p) {
@@ -721,7 +745,7 @@ impl Game {
         let kind = self.world.resource[self.world.idx(s)] >> 4;
         let first = SIGN_NONE + 1 + (sign - SIGN_NONE - 1) / 3 * 3;
         // (signs far apart have as many others around them in seven cells)
-        let near = if self.tweaks.sign_room == 2 { 7 } else { 3 };
+        let near = if self.room_of_signs(id) == 2 { 7 } else { 3 };
         let like = Spiral::get()
             .up_to(near)
             .iter()
@@ -1100,6 +1124,7 @@ impl Game {
                 from: 0,
                 told: 0,
                 way: Vec::new(),
+                room: 0,
             },
         );
         self.entities.settler_mut(id).unwrap().activity = Activity::Specialist;

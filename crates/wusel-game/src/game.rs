@@ -158,6 +158,9 @@ pub enum Command {
     PioneerWay { player: u8, ids: Vec<Id>, to: Pos },
     /// All who are under way for a trade building turn round (`Tweaks::trade_call_back`).
     CallBack { id: Id },
+    /// Geologists look at a mountain with their signs close together or far apart, whatever the
+    /// match has set for all: `room` as in `Tweaks::sign_room`, which must not be 0 for it.
+    Probe { player: u8, ids: Vec<Id>, to: Pos, room: u8 },
 }
 
 /// Transport priority edits.
@@ -220,6 +223,7 @@ impl Command {
             | Command::SetToolOrder { player, .. }
             | Command::MoveToolOrder { player, .. }
             | Command::PioneerWay { player, .. }
+            | Command::Probe { player, .. }
             | Command::SetWeaponOrder { player, .. }
             | Command::SetWeaponPercent { player, .. }
             | Command::SetAutoWeapons { player, .. }
@@ -276,6 +280,7 @@ impl Command {
             | Command::MoveUnits { to, .. }
             | Command::MoveSpecialists { to, .. }
             | Command::PioneerWay { to, .. }
+            | Command::Probe { to, .. }
             | Command::MoveVehicles { to, .. }
             | Command::DarkFly { to, .. } => Some(to),
             Command::Build { at, .. }
@@ -1214,6 +1219,7 @@ impl Game {
                 to,
             } => self.order_specialists(player, ids, to),
             Command::PioneerWay { player, ref ids, to } => self.order_way(player, ids, to),
+            Command::Probe { player, ref ids, to, room } => self.order_probe(player, ids, to, room),
             Command::DismissSpecialists { player, ref ids } => {
                 self.dismiss_specialists(player, ids)
             }

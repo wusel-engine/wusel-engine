@@ -1342,6 +1342,7 @@ opt-signs-stay = Los carteles de los geólogos se quedan
 opt-signs-stay-desc = Los carteles que los geólogos ponen en las montañas se quedan hasta que alguien construye allí. En el original desaparecen poco a poco.
 opt-sign-room = Separación de los carteles de geólogos
 opt-sign-room-desc = Cuánto espacio dejan los geólogos entre dos carteles. Juntos muestran cada campo de una montaña, separados dan una vista rápida. El primer cartel queda entonces justo donde se hace clic.
+opt-sign-room-more = A un geólogo se le puede decir otra cosa: mantén Mayús al enviarlo para carteles juntos, Ctrl para carteles separados.
 opt-sign-room-close = Juntos
 opt-sign-room-far = Separados
 opt-building-ranges = Alcance de los edificios
