@@ -272,8 +272,11 @@ impl Draft {
         let key = format!("map-script-told-{}{}", self.form.name(), if self.area.is_some() && self.form.has_area() { "-in" } else { "" });
         let sign = words.say(&format!("map-script-sign-{}", self.sign));
         let what = words::say(&self.what, words.language());
+        let who = who_is(&self.who, words, player);
+        // (inside a sentence "everybody" has a small letter, names keep theirs)
+        let who = if self.who.starts_with(['p', '"']) && !self.who.starts_with("player(") { begun(&who, false) } else { who };
         let gaps = [
-            ("who", who_is(&self.who, words, player)),
+            ("who", who),
             ("what", what),
             ("sign", sign),
             ("n", self.number.to_string()),
@@ -317,10 +320,11 @@ impl Writing {
     }
 }
 
-/// A line of its own begins with a capital letter.
-fn begun_large(text: &str) -> String {
+/// With a capital letter at the beginning, as a line of its own has it, or a small one.
+fn begun(text: &str, is_large: bool) -> String {
     let mut all = text.chars();
-    all.next().map_or(String::new(), |c| c.to_uppercase().chain(all).collect())
+    let Some(c) = all.next() else { return String::new() };
+    if is_large { c.to_uppercase().chain(all).collect() } else { c.to_lowercase().chain(all).collect() }
 }
 
 impl Desk {
@@ -414,7 +418,7 @@ impl Desk {
             }
             let list = if side == Side::When { &b.when } else { &b.does };
             for (i, s) in list.iter().flat_map(|l| &l.all).enumerate() {
-                let told = begun_large(&Draft::read(&source, s, side).told(&self.words, |n| self.player_name(n)));
+                let told = begun(&Draft::read(&source, s, side).told(&self.words, |n| self.player_name(n)), true);
                 let id =
                     self.does(&format!("sentence:{}:{i}", usize::from(side == Side::Does)), Do::Sentence { rule: n, side, n: Some(i) });
                 lines.push(Entry::new(id, &told, &self.words.say("map-script-sentence-help"), Value::Press("".into())));
@@ -502,7 +506,7 @@ impl Desk {
             Form::Code => lines.push(self.typed_line("script-code", Do::Draft("text"), d.text.clone(), 900)),
             _ => {}
         }
-        let told = d.told(&self.words, |n| self.player_name(n));
+        let told = begun(&d.told(&self.words, |n| self.player_name(n)), true);
         let mut acts = vec![Item { rank: Rank::Main, ..self.item("script-take", Some(Sign::Check), Do::TakeSentence { rule, side, n }) }];
         if let Some(n) = n {
             acts.push(self.small_item("script-no-sentence", Sign::Cross, Do::NoSentence { rule, side, n }));
@@ -749,6 +753,8 @@ mod tests {
         let d = Draft { area: Some("hill".into()), ..Draft::default() };
         let said = told(d.clone());
         assert!(["Player 1", "10", "hill"].iter().all(|w| said.contains(w)) && !said.contains(['{', '$']), "{said}");
+        let said = told(Draft { form: Form::Say, who: "players".into(), text: "Hello".into(), ..Draft::default() });
+        assert!(said.contains("everybody") && said.contains("Hello"), "{said}");
         for form in WHEN.into_iter().chain(DOES).filter(|f| *f != Form::Code) {
             for who in ["player(2)", "players", "players.people", "players.computers", "\"player\"", "\"by\"", "me"] {
                 let said = told(Draft { form, who: who.into(), text: "hello".into(), ..d.clone() });

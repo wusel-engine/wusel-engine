@@ -177,7 +177,7 @@ impl Desk {
             for (id, t, is_error) in &told {
                 side.push(press(*id, text(t).tone(if *is_error { Tone::Warn } else { Tone::Ink })).wide());
             }
-            column(side).gap(14.0).wide()
+            column(side).gap(14.0).pad(10.0, 6.0).wide()
         };
         let beside = side.clone();
         let main = move |room: &wusel_ui::screen::Room| -> Node {
