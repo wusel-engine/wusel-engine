@@ -12,6 +12,7 @@
 
 use super::Fixes;
 use super::home::{Census, Home};
+use super::iron;
 use super::world::{Thing, World};
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
@@ -27,6 +28,8 @@ use wusel_s3::kinds::{BuildingKind, MovableKind, People, Resource};
 const VINES_PER_TEMPLE: u32 = 15;
 /// Tiles with fish a fisher can live from.
 const ENOUGH_FISH: u32 = 40;
+/// Tiles for corn that are worth another farm.
+const ENOUGH_FIELDS: u32 = 30;
 /// Trees a lumberjack has enough to do with.
 const ENOUGH_TREES: u32 = 30;
 
@@ -214,9 +217,11 @@ impl Finder<'_> {
             _ => self.home.room.get(p).is_some_and(|room| room > 0),
         };
         let rows = Raster::counted_rows(self.home.room.area, |p| is_free(p) && land.can_plant(p, crop));
+        let is_first = crop != Crop::Corn || self.census.all[BuildingKind::Farm] < iron::FIRST_FARMS;
+        let least = if is_first || !self.fixes.grows_corn { 1 } else { ENOUGH_FIELDS };
         let rate = |p: Pos| {
             let count = rows.count_in_circle(p.plus(data.work_center), radius);
-            (count > 0).then_some(-(count as i32))
+            (count >= least).then_some(-(count as i32))
         };
         let step = if radius > 6 { 2 } else { 1 };
         self.best(data, Rule { step, ..Rule::new(rate) })

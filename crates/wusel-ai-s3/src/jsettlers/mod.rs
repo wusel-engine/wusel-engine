@@ -187,13 +187,16 @@ pub struct Fixes {
     /// Without room for a waterworks beside the rivers in its land it goes on to where there is more
     /// water, or fish. Otherwise it waits for bread and meat for ever, with a mill and a baker.
     pub finds_water: bool,
+    /// Builds more farms than planned while miners are hungry and there is no corn. The plan counts
+    /// on fishers, who empty the water, and on more corn from every farm than it brings.
+    pub grows_corn: bool,
     /// The more soldiers it has, the less it waits for being superior. In the original two who are
     /// as strong as each other stand there for hours with hundreds of soldiers.
     pub breaks_peace: bool,
 }
 
 /// Every switch by its name, for programs that compare them.
-pub const SWITCHES: [(&str, fn(&mut Fixes) -> &mut bool); 17] = [
+pub const SWITCHES: [(&str, fn(&mut Fixes) -> &mut bool); 18] = [
     ("mixed_army", |f| &mut f.mixed_army),
     ("dry_marches", |f| &mut f.dry_marches),
     ("keep_work_areas", |f| &mut f.keep_work_areas),
@@ -210,6 +213,7 @@ pub const SWITCHES: [(&str, fn(&mut Fixes) -> &mut bool); 17] = [
     ("gets_stones", |f| &mut f.gets_stones),
     ("gets_carriers", |f| &mut f.gets_carriers),
     ("finds_water", |f| &mut f.finds_water),
+    ("grows_corn", |f| &mut f.grows_corn),
     ("breaks_peace", |f| &mut f.breaks_peace),
 ];
 
@@ -242,6 +246,7 @@ impl Fixes {
             gets_stones: on,
             gets_carriers: on,
             finds_water: on,
+            grows_corn: on,
             breaks_peace: on,
         }
     }
@@ -500,7 +505,7 @@ impl Mind {
                 self.share_food(s, commands);
                 if self.fixes.quick_start {
                     let first_farms = if self.fixes.saves_iron { iron::FIRST_FARMS } else { 0 };
-                    shortage::order_tools(s, first_farms, self.counts[Farm], commands);
+                    shortage::order_tools(s, first_farms, self.most_farms(), commands);
                 }
                 Phase::Pioneers
             }
