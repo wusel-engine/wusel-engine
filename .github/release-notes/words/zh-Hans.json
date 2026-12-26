@@ -469,5 +469,7 @@
  "Settlers IV: the Gold Edition and the History Edition now play by the same numbers, also in network matches: a fisher's working area is 20 instead of 8, a Trojan healer sees less far, and Trojan bowmen have more health in matches with others.": "《工人物语4》：黄金版和历史版现在使用相同的数值，联机时也一样：渔夫的工作范围由 8 改为 20，特洛伊医馆的视野变小，特洛伊弓箭手在与他人对战时生命值更高。",
  "Settlers IV: the rings of a fisher's working area go on over the water.": "《工人物语4》：渔夫工作范围的圆环现在也会显示在水面上。",
  "Dragging the land with the right mouse button on Windows is no longer held up when the hand is quick or the picture slow. On remote desktops and in virtual machines, the land goes on by itself at the edge of the window.": "在 Windows 上用鼠标右键拖动地图时，即使手很快或画面较慢也不会再卡住。在远程桌面和虚拟机中，地图会在窗口边缘自动继续移动。",
- "What is new is divided by game, and whoever starts for the first time reads there what the program can do": "“新内容”按游戏分类；第一次启动的玩家可以在那里了解本程序的功能"
+ "What is new is divided by game, and whoever starts for the first time reads there what the program can do": "“新内容”按游戏分类；第一次启动的玩家可以在那里了解本程序的功能",
+ "After a match one page tells it all: who won, a table of all players and teams with their tribe, settlers, soldiers, strength, land, goods and more, and one of these numbers as a large curve below. Point at the curve to read what everybody had at that moment, and watch the replay from there.": "对局结束后，一个页面说明一切：谁获胜了，所有玩家和队伍的表格（民族、居民、士兵、战力、领土、货物等），下方还有其中一项的大曲线图。指向曲线即可读出当时每个人的数字，并从那一刻开始观看录像。",
+ "The same page opens during a match, too: with Shift+F8, with a controller, or from the game's own menu. It can be switched off in the settings; what others have stays hidden where the rules of the match say so.": "对局进行中也能打开同一页面：按 Shift+F8、用手柄或从游戏自带菜单进入。可以在设置中关闭；如果对局规则如此规定，其他人的数字会保持隐藏。"
 }
