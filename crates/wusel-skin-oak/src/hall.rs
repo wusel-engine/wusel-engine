@@ -932,7 +932,8 @@ impl<'a> Maker<'a> {
                     let most = if shelved || l.sorted || placed.is_some() { f32::MAX } else { lines_h(l, w, finger) };
                     let n = move |h: f32| if shelved { shelf(l, (w, h), told, finger, sign) } else { lines(l, (w, h), finger) };
                     // a list and what belongs to the chosen one: the list can be opened
-                    let rank = if tiny && p.slot == "list" && has(&|p| p.slot == "main") { 1 } else { 0 };
+                    // (so can one above a table, of which two lines would be left)
+                    let rank = if tiny && p.slot == "list" && (single && table || has(&|p| p.slot == "main")) { 1 } else { 0 };
                     let make = Box::new(move |h: f32| if boards < w * h * 0.42 { placed.unwrap_or_else(|| n(h)) } else { n(h) });
                     let n = Piece { slot: p.slot, body: Some(&p.body), make, least, grows: 4.0, rank, most };
                     if list_left || single { left.push(n) } else { right.push(n) }

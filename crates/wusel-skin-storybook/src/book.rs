@@ -664,7 +664,8 @@ impl<'a> Maker<'a> {
                     let finger = self.room.finger;
                     let make = Box::new(move |room| if shelved && room >= card_size(l, w, finger).1 { shelf(l, w, told, finger) } else { lines(l, w, finger) });
                     // a list and what belongs to the chosen one: the list can be opened
-                    let rank = if tiny && p.slot == "list" && has(&|p| p.slot == "main") { 1 } else { 0 };
+                    // (so can one above a table, of which two lines would be left)
+                    let rank = if tiny && p.slot == "list" && (one_leaf && table || has(&|p| p.slot == "main")) { 1 } else { 0 };
                     let mut n = Piece { slot: p.slot, body: Some(&p.body), make, least, grows: 4.0, rank };
                     if let Some((placed, need)) = placed {
                         // (names that lie on each other can be neither read nor touched)
