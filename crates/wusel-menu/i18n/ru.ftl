@@ -1247,7 +1247,6 @@ page-presets = Профили
 page-presets-help = Твои наборы настроек: копируй, делись, удаляй.
 page-preset-own = { $name }, изменён
 page-preset-mine = Мой профиль
-page-preset-mine-empty = Ты ещё ничего не менял. «Мой профиль» начнётся с первого изменения.
 page-preset-now-own = Твои изменения хранятся в «{ $name }». Дай ему имя, если хочешь его сохранить.
 page-preset-unnamed = Мой профиль
 page-preset-changes = { $base }, { $n } изменений

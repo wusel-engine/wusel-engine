@@ -1238,7 +1238,6 @@ page-presets = Presets
 page-presets-help = Your sets of options: copy, share, delete.
 page-preset-own = { $name }, changed
 page-preset-mine = My own
-page-preset-mine-empty = You have not changed anything yet. “My own” begins with the first change.
 page-preset-now-own = Your changes are kept in “{ $name }”. Give it a name if you want to keep it.
 page-preset-unnamed = My preset
 page-preset-changes = { $base } with { $n } changes

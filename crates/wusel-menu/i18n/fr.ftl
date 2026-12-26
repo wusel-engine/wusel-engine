@@ -1238,7 +1238,6 @@ page-presets = Profils
 page-presets-help = Tes jeux d’options : copier, partager, supprimer.
 page-preset-own = { $name }, modifié
 page-preset-mine = Mon profil
-page-preset-mine-empty = Tu n’as encore rien modifié. « Mon profil » commence avec le premier changement.
 page-preset-now-own = Tes changements sont gardés dans « { $name } ». Donne-lui un nom si tu veux le garder.
 page-preset-unnamed = Mon profil
 page-preset-changes = { $base } avec { $n } changements

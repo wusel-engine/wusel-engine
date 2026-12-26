@@ -955,8 +955,8 @@ fn choices(d: &Desk) -> (Vec<String>, usize) {
     (names.iter().map(|n| n.to_string()).collect(), *at)
 }
 
-/// The first line of the options has three choices, on every tab. The third is whatever else counts, or
-/// what somebody changed themselves.
+/// The first line of the options has three choices, on every tab. The third has the name
+/// of whatever else counts, and leads to all of them.
 #[test]
 fn three_choices_first_of_all() {
     let mut w = sample::full();
@@ -964,11 +964,7 @@ fn three_choices_first_of_all() {
     let mut d = desk(w);
     d.show("options");
     let three = |own: &str| ["Vanilla", "Recommended", own].map(String::from).to_vec();
-    assert_eq!(choices(&d), (three("My own"), 1));
-    // there is nothing of that kind yet: it says how it begins
-    d.say("preset", What::Choose(2));
-    d.wait(0.3);
-    assert!(d.menu.world.preset == 2 && d.ui.floating().iter().any(|t| t.text.contains("begins with the first change")), "{:?}", d.ui.floating());
+    assert_eq!(choices(&d), (three("More…"), 1));
     d.say("preset", What::Choose(0));
     assert_eq!((d.menu.world.preset, choices(&d).1), (0, 0));
     d.say("preset", What::Choose(1));
@@ -977,8 +973,11 @@ fn three_choices_first_of_all() {
     assert_eq!(choices(&d), (three("My own"), 2));
     // another one counts, and what was changed waits
     d.say("preset", What::Choose(0));
-    assert_eq!((choices(&d), d.menu.world.presets.len()), ((three("My own"), 0), 4));
+    assert_eq!((choices(&d), d.menu.world.presets.len()), ((three("More…"), 0), 4));
     d.say("preset", What::Choose(2));
+    assert_eq!((d.menu.page(), rows(&d)), ("preset", ["Vanilla", "Recommended", "My own"].map(String::from).to_vec()));
+    let own = format!("preset:{}", d.menu.world.presets[3].id);
+    d.click(&own);
     assert_eq!((d.menu.world.preset, d.menu.world.presets[3].values["hd"]), (3, 0));
     // one that has no place of its own here has the third while it counts
     d.menu.world.preset = 1;
@@ -1088,7 +1087,7 @@ fn a_preset_of_thousands() {
     assert!(few.names.iter().any(|n| **n == *starred) && *few.names[few.at] == *"Wide land 28");
     // among the options, too
     d.show("options");
-    assert_eq!(choices(&d), (["Vanilla", "Recommended", "UBO 4.0.6", "Wide land 28"].map(String::from).to_vec(), 3));
+    assert_eq!(choices(&d), (["Vanilla", "Recommended", "Wide land 28"].map(String::from).to_vec(), 2));
     d.show("numbers");
     d.say("preset", What::Press);
     d.click("all-presets");
@@ -1566,7 +1565,8 @@ fn the_way_to_the_others() {
     assert!(!on(&d), "there are matches to join");
 }
 
-/// In the menu of The Settlers IV two presets are in sight, and one way to all others.
+/// Among the options two presets are in sight, and one way to all others: in the menu of one game as in
+/// that for all.
 #[test]
 fn two_presets_and_more() {
     let mut w = sample::many();
@@ -1997,12 +1997,12 @@ fn a_balance_of_others() {
     assert_eq!((numbers(&d).contains_key(KEY), line(&d)), (false, Some("Original".into())), "there are two");
     d.say("filter:balance", What::Choose(2));
     assert_eq!(numbers(&d)[KEY], test.number);
-    // among the options it is there from the start
+    // among the options it is behind the third choice, which has its name while it counts
     d.menu.world.preset = 2;
     d.show("options");
-    assert_eq!(choices(&d).0[..3], ["Vanilla".into(), "Recommended".into(), name.clone()]);
     d.say("preset", What::Choose(2));
-    assert_eq!((id(&d).as_str(), choices(&d).1), ("ubo", 2));
+    d.click("preset:ubo");
+    assert_eq!((d.menu.page(), id(&d).as_str(), choices(&d)), ("options", "ubo", (vec!["Vanilla".into(), "Recommended".into(), name.clone()], 2)));
     // every version is behind a tab of its own, and a search finds it from anywhere
     d.show("presets");
     let all = balances::versions().count();

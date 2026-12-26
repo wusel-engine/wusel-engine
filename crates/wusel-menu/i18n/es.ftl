@@ -1238,7 +1238,6 @@ page-presets = Perfiles
 page-presets-help = Tus conjuntos de opciones: copiar, compartir, borrar.
 page-preset-own = { $name }, modificado
 page-preset-mine = Mi perfil
-page-preset-mine-empty = Aún no has cambiado nada. «Mi perfil» empieza con el primer cambio.
 page-preset-now-own = Tus cambios se guardan en «{ $name }». Ponle un nombre si quieres conservarlo.
 page-preset-unnamed = Mi perfil
 page-preset-changes = { $base } con { $n } cambios

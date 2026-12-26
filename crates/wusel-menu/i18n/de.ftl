@@ -1237,7 +1237,6 @@ page-presets = Profile
 page-presets-help = Deine Sätze von Einstellungen: kopieren, teilen, löschen.
 page-preset-own = { $name }, geändert
 page-preset-mine = Mein eigenes
-page-preset-mine-empty = Noch hast du nichts geändert. Mit der ersten Änderung beginnt „Mein eigenes“.
 page-preset-now-own = Deine Änderungen stehen in „{ $name }“. Gib ihm einen Namen, wenn du es behalten willst.
 page-preset-unnamed = Mein Profil
 page-preset-changes = { $base } mit { $n } Änderungen

@@ -1228,7 +1228,6 @@ page-presets = 预设
 page-presets-help = 你的选项组合：复制、分享、删除。
 page-preset-own = { $name }，已修改
 page-preset-mine = 我的预设
-page-preset-mine-empty = 你还没有改动任何内容。第一次改动后就会有“我的预设”。
 page-preset-now-own = 你的修改保存在“{ $name }”中。想保留它，就给它起个名字。
 page-preset-unnamed = 我的预设
 page-preset-changes = { $base }，{ $n } 处改动
