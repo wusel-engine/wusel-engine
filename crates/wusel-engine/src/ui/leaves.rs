@@ -121,10 +121,11 @@ impl Ui {
     }
 
     /// The wheel over a page: over the chart of the statistics it makes the curves higher or
-    /// lower as their two buttons do, over the players it turns to the others, `steps` times.
+    /// lower as their two buttons do, over the players it turns to the others, over pictures of
+    /// chosen units it takes some out and in again, `steps` times.
     /// False if it does nothing there (then it is for the map).
     pub fn wheel(&mut self, (x, y): (f32, f32), up: bool, steps: u32) -> bool {
-        if self.news_wheel((x, y), up, steps) {
+        if self.news_wheel((x, y), up, steps) || self.wheel_units((x, y), up, steps) {
             return true;
         }
         for page in [28, 75, 76] {

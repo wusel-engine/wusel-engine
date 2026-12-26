@@ -41,7 +41,7 @@ const ROW: u16 = 37;
 
 /// Somebody in a group.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-pub(super) enum Member {
+pub(crate) enum Member {
     Settler(u16),
     Vehicle(u8),
 }

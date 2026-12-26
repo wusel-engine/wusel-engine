@@ -1,6 +1,7 @@
 //! Military panels: selected units (45), military buildings (16) and the
 //! barracks' recruitment bar (48).
 
+use super::finder::is_of;
 use super::sidebars::{Columns, GROUPS, SPELLS, columns};
 use super::{Context, Ui, UiEvent, guise::Shown, label_right, labels_below};
 use wusel_formats::guidat::Control;
@@ -132,6 +133,7 @@ impl Ui {
                     self.set_hidden(45, b, count == 0);
                     self.set_value(45, b, if max > 0 { (hp * 100 / max) as i32 } else { 0 });
                 }
+                self.units_with_picture(g, 45, [k.x, k.y, k.width, k.height], |e| is_of(e, &[stype]));
             } else if n == "GUI_CT_OFFENSIVE_TT" || n == "GUI_CT_DEFENSIVE_TT" {
                 let v = mp.map_or(0, |m| {
                     if n.contains("OFF") {

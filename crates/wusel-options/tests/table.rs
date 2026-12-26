@@ -233,6 +233,7 @@ fn shared_or_personal() {
         "healer_area",
         "many_houses",
         "take_back",
+        "unit_finder",
         // the message about it leads there
         "attack_marks",
         // allies could tell each other in the chat

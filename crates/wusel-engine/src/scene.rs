@@ -2835,24 +2835,19 @@ impl Scene {
     /// unit (newest → oldest, wrapping), 1 the visible ones on screen, 2
     /// those in the land sector at the screen centre.
     pub fn find_settlers(&mut self, t: u16, mode: u8) {
+        use crate::ui::finder;
         use wusel_game::military::{warrior_type, wt};
         let (w, h) = self.ui.screen;
         let player = self.player;
         let g = self.session.game();
-        // the local player's settlers of a type with a warrior type, newest first
-        let list = |t: u16| -> Vec<Id> {
-            let mut v: Vec<(u32, Id)> = g
-                .entities
-                .iter()
-                .filter(|e| e.alive && e.owner == player)
-                .filter(|e| {
-                    matches!(&e.kind, Kind::Settler(s) if s.stype == t && warrior_type(t) != wt::NONE)
-                })
-                .map(|e| (e.uid, e.id))
-                .collect();
-            v.sort_by(|a, b| b.cmp(a));
-            v.into_iter().map(|x| x.1).collect()
-        };
+        if finder::only_shown(t) {
+            if let Some(at) = self.ui.next_shown(g, t) {
+                self.center_on(at);
+            }
+            return;
+        }
+        // the local player's settlers of a type with a warrior type, or vehicles, newest first
+        let list = |t: u16| finder::all(g, player, t);
         let levels = |t: u16| -> Vec<u16> {
             match t {
                 29 | 32 | 35 | 38 | 41 | 61 | 71 | 74 | 77 | 80 => vec![t, t + 1, t + 2],
@@ -2870,7 +2865,7 @@ impl Scene {
                     [one] => g
                         .entities
                         .get(*one)
-                        .filter(|e| matches!(&e.kind, Kind::Settler(s) if s.stype == t))
+                        .filter(|e| finder::is(e, t))
                         .map(|e| e.id),
                     _ => None,
                 };
@@ -2897,8 +2892,11 @@ impl Scene {
                     }
                 };
                 for e in g.entities.iter() {
-                    let Kind::Settler(s) = &e.kind else { continue };
-                    if !e.alive || e.owner != player || !s.visible || !matches_class(s.stype) {
+                    let meant = match &e.kind {
+                        Kind::Settler(s) => s.visible && matches_class(s.stype),
+                        _ => finder::is(e, t),
+                    };
+                    if !e.alive || e.owner != player || !meant {
                         continue;
                     }
                     if let Some(sp) = self.unit_screen(e.id, w, h) {
@@ -2910,6 +2908,12 @@ impl Scene {
                         break;
                     }
                 }
+            }
+            // (the sea has no sectors)
+            _ if finder::is_ship(t) => {
+                centre = true;
+                found = list(t);
+                found.truncate(limit);
             }
             _ => {
                 centre = true;

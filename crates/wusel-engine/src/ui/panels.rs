@@ -385,6 +385,7 @@ impl Ui {
         self.messages_frame();
         self.news_frame(g);
         self.extras.clear();
+        self.no_pictures();
         self.help_button();
         self.script.tick = g.clock();
         self.script.peace = wusel_match::agreed::Peace::of_s4(g);
@@ -434,6 +435,7 @@ impl Ui {
         self.record_history(g);
         // context panel
         self.update_context(g);
+        self.fill_find(g);
         let open: Vec<usize> = self.open.iter().map(|d| d.container).collect();
         let full = open.iter().any(|c| matches!(c, 28 | 75 | 76));
         let stats = self.stats(g, full);

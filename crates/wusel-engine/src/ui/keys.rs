@@ -154,13 +154,17 @@ impl Ui {
     /// What a click with the right button on the interface leads to: the crosshair to
     /// what the second view of the map shows, a building's button to the next one of the
     /// kind (`open`: with its panel), one of the numbers the player has chosen to the next one it
-    /// counts. Any other number is chosen, or no more. What somebody has said is copied.
+    /// counts, a picture of units to the next of them.
+    /// Any other number is chosen, or no more. What somebody has said is copied.
     pub fn right_click(&mut self, g: &Game, x: f32, y: f32, open: bool) -> Option<Jump> {
         if self.glance.covers(x, y) {
             return self.glance.find(g, self.player, x, y).map(Jump::To);
         }
         if self.copy_said(x, y) {
             return None;
+        }
+        if let Some(at) = self.show_next(g, x, y) {
+            return Some(Jump::To(at));
         }
         let (c, k) = self.control_at(x, y)?;
         if c == tables::WINDOW {

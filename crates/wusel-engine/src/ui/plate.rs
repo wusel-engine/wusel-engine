@@ -4,6 +4,7 @@
 //! off has the box of the game's options, one of several the round mark, more and less its arrows.
 
 use super::glance::{CHOSEN, UNDER, outline};
+use super::sidebars::Member;
 use super::signs::Sign;
 use super::{Extra, Held, Local, Ui};
 use crate::objects::{Sets, SpriteCache};
@@ -28,6 +29,8 @@ pub(crate) enum Look {
     Level(u8),
     /// The golden line between the parts of a page.
     Line,
+    /// The picture of somebody, as large as there is room.
+    Who(Member),
 }
 
 /// The page in whose ground it lies, and where (x, y, width, height).
@@ -116,6 +119,11 @@ impl Ui {
                 self.signs.draw((device, queue), cache, batch, Sign::Level(step), super::people::colour(step), e.rect);
                 continue;
             }
+            if let Look::Who(who) = e.look {
+                let picture = self.member_picture((device, queue), cache, sets, who);
+                crate::guise::into_frame(batch, &picture, e.rect);
+                continue;
+            }
             if e.look == Look::Line {
                 for (i, colour) in GOLD.into_iter().enumerate() {
                     batch.push_rect(white, [x, y + i as f32, w, 1.0], colour);
@@ -128,7 +136,7 @@ impl Ui {
             }
             // (its own picture and where it stands)
             let mark = match e.look {
-                Look::Plate | Look::Level(_) | Look::Line => None,
+                Look::Plate | Look::Level(_) | Look::Line | Look::Who(_) => None,
                 Look::Switch | Look::Choice => {
                     let (off, on, wide) = if e.look == Look::Switch { SWITCH } else { CHOICE };
                     Some((if e.on { on } else { off }, [x, y + ((h - wide) / 2.0).round()]))

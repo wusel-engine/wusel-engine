@@ -16,6 +16,7 @@ mod edges;
 mod explain;
 pub mod fingers;
 mod fifty;
+pub(crate) mod finder;
 #[cfg(test)]
 mod fits;
 pub mod glance;
@@ -163,6 +164,8 @@ pub(super) enum Local {
     Free,
     /// Of the chosen specialists only those of this line (`units.rs`).
     Take(u8),
+    /// The page "find a settler" looks for this (`finder.rs`).
+    Find(u16),
     /// The player has had enough of the match.
     GiveUp,
     /// Choose the working area of this building on the map.
@@ -527,6 +530,7 @@ pub struct Ui {
     /// The small second view of the map, and how much of the interface lies below it.
     pub window: crate::scene::window::Window,
     visited: keys::Visited,
+    pub(crate) finder: finder::Finder,
     pub(crate) above_window: usize,
     /// A ferry shows the general page of vehicles (40) and not its own (42).
     general_page: bool,
@@ -756,6 +760,7 @@ impl Ui {
             group_places: Vec::new(),
             window: Default::default(),
             visited: Default::default(),
+            finder: Default::default(),
             above_window: 0,
             general_page: false,
             veh_type: 0,
@@ -1257,6 +1262,7 @@ impl Ui {
                 Some(Local::Ware(good)) => self.open_ware(good),
                 Some(Local::Free) => self.turn_free(),
                 Some(Local::Take(line)) => self.take_line(line),
+                Some(Local::Find(what)) => self.look_for(what),
                 Some(Local::SwitchLook) => return Some(UiEvent::SwitchLook),
                 Some(Local::Settings) => return Some(UiEvent::Settings),
                 Some(Local::Report) => return Some(UiEvent::Report),

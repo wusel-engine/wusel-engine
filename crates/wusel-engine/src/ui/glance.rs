@@ -723,7 +723,7 @@ impl Ui {
     }
 
     /// The picture of somebody in a group.
-    fn member_picture(&mut self, gpu: (&wgpu::Device, &wgpu::Queue), cache: &mut SpriteCache, sets: &mut Sets, who: Member) -> Vec<(SpriteRef, [f32; 2])> {
+    pub(super) fn member_picture(&mut self, gpu: (&wgpu::Device, &wgpu::Queue), cache: &mut SpriteCache, sets: &mut Sets, who: Member) -> Vec<(SpriteRef, [f32; 2])> {
         let (device, queue) = gpu;
         let player = self.player.saturating_sub(1);
         let own = self.guise.map(|people| match who {
@@ -736,7 +736,14 @@ impl Ui {
         let sprite = match who {
             Member::Settler(stype) => {
                 let image = self.member_image(stype).or_else(|| self.figure_image(stype));
-                image.zip(sets.get(self.set)).and_then(|(i, gfx)| cache.get(device, queue, gfx, i as usize, 0))
+                match image {
+                    Some(i) => sets.get(self.set).and_then(|gfx| cache.get(device, queue, gfx, i as usize, 0)),
+                    // (the interface has none of a donkey: as it stands on the map)
+                    None => sets.get(20 + u32::from(wusel_game::folk::person(self.tribe, stype))).and_then(|gfx| {
+                        let job = crate::objects::group_job(gfx, wusel_game::folk::moves_like(stype) as usize, 1)?;
+                        cache.get(device, queue, gfx, gfx.frame(job, 1, 0)?, player)
+                    }),
+                }
             }
             Member::Vehicle(vtype) => sets.get(crate::scene::vehicle_set(self.tribe)).and_then(|gfx| {
                 let job = crate::scene::vehicle_job(vtype);

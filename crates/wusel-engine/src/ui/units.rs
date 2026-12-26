@@ -5,6 +5,7 @@
 //! in code but the DAT has no control for (ammunition, states) are
 //! owner-drawn lines (`Extra`).
 
+use super::finder::is_of;
 use super::plate::Look;
 use super::sidebars::GROUPS;
 use super::{Extra, Local, Ui, UiEvent, labels_below};
@@ -243,6 +244,7 @@ impl Ui {
                     self.set_hidden(c, b, count == 0);
                     self.set_value(c, b, if max > 0 { (hp * 100 / max) as i32 } else { 0 });
                 }
+                self.units_with_picture(g, c, [k.x, k.y, k.width, k.height], |e| is_of(e, types));
             } else if n == "GUI_CT_SBGROUP_TT" {
                 self.set_pressed(c, k.id, self.is_open(GROUPS));
             } else if n == "GUI_CT_SELBAD_TT" {
@@ -377,6 +379,8 @@ impl Ui {
             if let Some(l) = counts.get(i) {
                 self.set_text(c, l.id, these.ids.len().to_string());
             }
+            let place = [cont.x + k.x, cont.y + k.y, k.width, k.height].map(f32::from);
+            self.picture_of(g, place, these.ids.clone());
             if details && !these.ids.is_empty() {
                 let (x, y) = (f32::from(cont.x), f32::from(cont.y) + f32::from(k.y));
                 self.extras.push(these.health([x, y], HEALTH));
