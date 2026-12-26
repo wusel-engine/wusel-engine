@@ -18,7 +18,7 @@ use wusel_ui::{
     draw::Pic,
     geom::Rect,
     node::id,
-    page::Body,
+    page::{Body, Item, Rank},
     screen::Screen,
     ui::What,
 };
@@ -178,6 +178,42 @@ fn covered(d: &mut Desk) -> Vec<String> {
     let Some(on) = d.ui.rect(id("continue")) else { return vec!["the last match cannot be gone on with".into()] };
     let card = Rect::new(on.x, on.y - on.w * 0.5, on.w, on.h + on.w * 0.5);
     d.ui.places().into_iter().filter(|(i, r)| *i != id("continue") && r.overlaps(&card, 0.5)).map(|(i, _)| format!("the last match lies over {i:?}")).collect()
+}
+
+/// On a phone all ways into a match are in view at once, with and without a last match.
+#[test]
+fn a_phone_shows_every_way_into_a_match() {
+    if !desk::drawn() {
+        // (the originals' own pages have other places for them)
+        return;
+    }
+    let screen = desk::screens().into_iter().find(|s| s.0 == "phone").unwrap().1;
+    let mut wrong = Vec::new();
+    for (game, last, others) in GAMES.into_iter().flat_map(|g| [(g, true, true), (g, true, false), (g, false, false)]) {
+        let Some(folder) = desk::folder(game) else { continue };
+        for language in LANGUAGES {
+            let mut w = world("full", game);
+            if !last {
+                w.last = None;
+            }
+            if !others {
+                w.people.truncate(1);
+            }
+            let mut d = Desk::new(game, &folder, language, screen, w);
+            d.show("start");
+            let page = d.menu.shown();
+            let Some(Body::Items(l)) = page.part("main") else { panic!("no entries") };
+            // (the way out comes after the small ones)
+            let small = l.items.iter().position(|i| i.rank == Rank::Small).unwrap();
+            let at = |i: &Item| d.ui.rect(i.id).unwrap();
+            let end = l.items[..small].iter().map(|i| at(i).y + at(i).h).fold(0.0, f32::max);
+            let next = l.items[small..].iter().map(|i| at(i).y).fold(f32::MAX, f32::min);
+            if end > next {
+                wrong.push(format!("{game:?} {language}, last match {last}, others {others}: {end} > {next}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 /// Whatever the page shows of the game has been cut out of its files.
