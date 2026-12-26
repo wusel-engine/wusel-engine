@@ -195,7 +195,7 @@ function all()
   count = 0
   x, y = SU.Game.GetStartingPosition(1)
   foreach(SU, part)
-  if count < 170 then dbg.stm(count) end
+  if count < 160 then dbg.stm(count) end
 end
 "#;
 
