@@ -121,7 +121,8 @@ pub trait Platform: Send + Sync {
     fn start_release(&self, _version: &str, _errand: &crate::releases::Errand) -> anyhow::Result<bool> {
         Ok(false)
     }
-    /// Send a crash report; `false` = not handled (the engine's own then).
+    /// Send a crash report; `false` = not handled (the engine's own then). Not asked where the
+    /// player has switched crash reports off.
     fn report_crash(&self, _report: &CrashReport) -> bool {
         false
     }

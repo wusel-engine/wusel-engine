@@ -92,6 +92,7 @@ pub mod told;
 pub mod touch;
 pub mod ui;
 mod entering;
+mod fallen;
 pub mod updater;
 pub mod whatsnew;
 pub mod video;
@@ -1095,7 +1096,8 @@ struct App {
     of_finger: bool,
     args: Args,
     session: Option<(session::Session, u32)>,
-    run: Option<Running>,
+    /// (it is large, and the stack is not: whatever happens in the window lies above this)
+    run: Option<Box<Running>>,
     error: Option<anyhow::Error>,
 }
 
@@ -1137,6 +1139,31 @@ fn fitting((w, h): (u32, u32), screen: winit::dpi::PhysicalSize<u32>) -> (u32, u
 
 impl App {
     fn start(&mut self, el: &ActiveEventLoop) -> Result<()> {
+        let (other, pages) = self.open_window(el)?;
+        let r = self.run.as_deref_mut().unwrap();
+        if let Some((session, texture_set)) = other {
+            let (seats, title) = (table::people(&session), title_of(&self.args));
+            let begin = home::Begin { session, texture_set, title, map: None, seats, mission: None, trial: false };
+            home::window::begin(r, self.args.zoom, begin)?;
+        }
+        if pages && !platform::get().start_hidden() {
+            home::leave::start(r, self.args.intent.clone());
+            return Ok(());
+        }
+        if pages {
+            return first_pages(r, self.args.intent.as_ref());
+        }
+        opened(r);
+        Ok(())
+    }
+
+    /// The window and what draws into it. The answer: a match that begins as from the menu, and
+    /// whether the pages come first. (By itself, because it takes a lot of the stack, and a match
+    /// would have that below it.)
+    #[inline(never)]
+    fn open_window(&mut self, el: &ActiveEventLoop) -> Result<(Option<(session::Session, u32)>, bool)> {
+        // (the window and everything below take their time: the others of a network match wait for us)
+        let mut loading = self.session.as_mut().and_then(|(session, _)| session.load());
         // (a setup is a window of its own among the others)
         let small = setup::wanted() && !self.args.sized;
         let maximized = !self.args.sized && !small && !cfg!(target_os = "android");
@@ -1211,7 +1238,9 @@ impl App {
         let (mut other, mut pages) = (None, false);
         let scene = match self.session.take() {
             // (as from the menu, when everything else is there)
-            Some((session, texture_set)) if session.running().only_s4().is_none() => {
+            Some((mut session, texture_set)) if session.running().only_s4().is_none() => {
+                // (`begin` does the same again)
+                session.has_loaded(loading.take());
                 other = Some((session, texture_set));
                 None
             }
@@ -1239,6 +1268,7 @@ impl App {
                 if !platform::get().start_hidden() {
                     scene.audio.start();
                 }
+                scene.session.has_loaded(loading.take());
                 Some(scene)
             }
             None => {
@@ -1249,7 +1279,7 @@ impl App {
         let mut touch = touch::TouchInput::default();
         touch.set_screen(config.height);
         let scale = panel_size::scale_of((config.width, config.height));
-        self.run = Some(Running {
+        self.run = Some(Box::new(Running {
             window,
             maximize: (maximized && self.args.fullscreen).into(),
             growing: (maximized && !self.args.fullscreen).into(),
@@ -1316,22 +1346,8 @@ impl App {
             exiting: None,
             ext: None,
             failed: None,
-        });
-        let r = self.run.as_mut().unwrap();
-        if let Some((session, texture_set)) = other {
-            let (seats, title) = (table::people(&session), title_of(&self.args));
-            let begin = home::Begin { session, texture_set, title, map: None, seats, mission: None, trial: false };
-            home::window::begin(r, self.args.zoom, begin)?;
-        }
-        if pages && !platform::get().start_hidden() {
-            home::leave::start(r, self.args.intent.clone());
-            return Ok(());
-        }
-        if pages {
-            return first_pages(r, self.args.intent.as_ref());
-        }
-        opened(r);
-        Ok(())
+        }));
+        Ok((other, pages))
     }
 }
 
@@ -1467,7 +1483,7 @@ impl App {
     /// Controllers: their mouse events go through `window_event`, the rest
     /// (scrolling, Escape, fullscreen) is done here.
     fn poll_pad(&mut self, el: &ActiveEventLoop) {
-        let Some(r) = self.run.as_mut() else { return };
+        let Some(r) = self.run.as_deref_mut() else { return };
         if r.table.is_some() || r.home.is_some() {
             return; // they read the devices themselves
         }
@@ -1497,7 +1513,7 @@ impl App {
         // their mouse clicks
         let overlay = platform::get().overlay_open(r);
         for a in actions {
-            let Some(r) = self.run.as_mut() else { return };
+            let Some(r) = self.run.as_deref_mut() else { return };
             let nav = match &a {
                 pad::Action::Button(b, down) => Some(input::PadNav::Button(*b, *down)),
                 pad::Action::Nav(d) => Some(input::PadNav::Nav(*d)),
@@ -1556,7 +1572,7 @@ impl App {
                 pad::Action::ToggleFullscreen if options::on("fullscreen_key") => toggle_fullscreen(r),
                 pad::Action::ToggleFullscreen => {}
             }
-            if let Some(r) = self.run.as_mut() {
+            if let Some(r) = self.run.as_deref_mut() {
                 r.window.request_redraw();
             }
         }
@@ -1567,7 +1583,7 @@ impl App {
 impl App {
     /// Split screen: controller n drives view n.
     fn poll_pads_split(&mut self, el: &ActiveEventLoop) {
-        let Some(r) = self.run.as_mut() else { return };
+        let Some(r) = self.run.as_deref_mut() else { return };
         let sizes: Vec<(u32, u32)> = r.layout().views.iter().map(|q| (q[2], q[3])).collect();
         let others = r.beside.as_ref().map_or(0, |b| b.play.seats.len());
         let scenes = r.scene.iter().chain(r.views.iter().map(|v| &v.scene));
@@ -1587,7 +1603,7 @@ impl App {
         }
         r.mode.pad_input(r.pad.family());
         for (slot, a) in actions {
-            let Some(r) = self.run.as_mut() else { return };
+            let Some(r) = self.run.as_deref_mut() else { return };
             if r.scene.is_none() {
                 return;
             }
@@ -1617,7 +1633,7 @@ impl App {
                 }
                 pad::Action::Before(act) => bar_act(r, slot, &act),
                 pad::Action::Do(action) => self.as_view(el, slot, |app, el| {
-                    if let Some(r) = app.run.as_mut() {
+                    if let Some(r) = app.run.as_deref_mut() {
                         hands::act(r, el, action);
                     }
                 }),
@@ -1634,7 +1650,7 @@ impl App {
                     }
                 }
                 pad::Action::Escape => self.as_view(el, slot, |app, el| {
-                    if let Some(r) = app.run.as_mut() {
+                    if let Some(r) = app.run.as_deref_mut() {
                         game_escape(r, el);
                     }
                 }),
@@ -1642,7 +1658,7 @@ impl App {
                 pad::Action::ToggleFullscreen => {}
                 pad::Action::Button(..) | pad::Action::Nav(_) | pad::Action::NavX(_) => {}
             }
-            if let Some(r) = self.run.as_mut() {
+            if let Some(r) = self.run.as_deref_mut() {
                 r.window.request_redraw();
             }
         }
@@ -1654,7 +1670,7 @@ impl App {
     /// view's scene and pointer state take the window's place while it
     /// runs (`local`: the event is in view pixels already).
     fn view_event(&mut self, el: &ActiveEventLoop, i: usize, event: WindowEvent, local: bool) {
-        let Some(r) = self.run.as_mut() else { return };
+        let Some(r) = self.run.as_deref_mut() else { return };
         let id = r.window.id();
         let Some(rect) = r.layout().views.get(i).copied() else { return };
         let event = match event {
@@ -1669,14 +1685,14 @@ impl App {
 
     /// The mouse is there now, says somebody else than the system.
     fn pointer_at(&mut self, el: &ActiveEventLoop, (x, y): hold::At) {
-        let Some(r) = self.run.as_ref() else { return };
+        let Some(r) = self.run.as_deref() else { return };
         let position = winit::dpi::PhysicalPosition::new(x, y);
         self.window_event(el, r.window.id(), WindowEvent::CursorMoved { device_id: winit::event::DeviceId::dummy(), position });
     }
 
     /// Do something while view `i` has the window's place.
     fn as_view(&mut self, el: &ActiveEventLoop, i: usize, what: impl FnOnce(&mut App, &ActiveEventLoop)) {
-        let Some(r) = self.run.as_mut() else { return };
+        let Some(r) = self.run.as_deref_mut() else { return };
         let (fw, fh) = (r.config.width, r.config.height);
         let Some(rect) = r.layout().views.get(i).copied() else { return };
         let swap = |r: &mut Running, v: usize| {
@@ -1704,7 +1720,7 @@ impl App {
         self.in_view = true;
         what(self, el);
         self.in_view = false;
-        let Some(r) = self.run.as_mut() else { return };
+        let Some(r) = self.run.as_deref_mut() else { return };
         r.config.width = fw;
         r.config.height = fh;
         r.scale = panel_size::scale_of((fw, fh));
@@ -1820,7 +1836,7 @@ fn advance_scene(r: &mut Running, ms: f32) {
 
 impl ApplicationHandler for App {
     fn resumed(&mut self, el: &ActiveEventLoop) {
-        match self.run.as_mut() {
+        match self.run.as_deref_mut() {
             None => {
                 if let Err(e) = self.start(el) {
                     self.error = Some(e);
@@ -1879,7 +1895,7 @@ impl ApplicationHandler for App {
     /// The app went to the background (Android): no window. A local game
     /// is saved and paused, sound is muted; `resumed` undoes it.
     fn suspended(&mut self, _el: &ActiveEventLoop) {
-        let Some(r) = self.run.as_mut() else { return };
+        let Some(r) = self.run.as_deref_mut() else { return };
         r.surface = None;
         if let Some(h) = r.home.as_mut() {
             h.mute(true);
@@ -1918,7 +1934,7 @@ impl ApplicationHandler for App {
     /// Keep the simulation and the network going when no frames are drawn
     /// (minimized or hidden window): other players would wait for us.
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
-        let Some(r) = self.run.as_mut() else { return };
+        let Some(r) = self.run.as_deref_mut() else { return };
         r.touch.pass();
         let now = std::time::Instant::now();
         let mut sleep = std::time::Duration::from_millis(50);
@@ -1935,7 +1951,7 @@ impl ApplicationHandler for App {
             }
             _ => {}
         }
-        let Some(r) = self.run.as_mut() else { return };
+        let Some(r) = self.run.as_deref_mut() else { return };
         check_views(r);
         if r.video.is_some() {
             r.window.request_redraw();
@@ -1964,40 +1980,40 @@ impl ApplicationHandler for App {
             }
         }
         #[cfg(not(target_os = "android"))]
-        if !self.run.as_ref().is_some_and(|r| platform::get().hidden(r)) {
+        if !self.run.as_deref().is_some_and(|r| platform::get().hidden(r)) {
             self.poll_pad(el);
         }
-        if let Some(back) = self.run.as_mut().and_then(hold::look) {
+        if let Some(back) = self.run.as_deref_mut().and_then(hold::look) {
             self.pointer_at(el, back);
         }
-        if let Some(there) = self.run.as_mut().and_then(hold::push) {
+        if let Some(there) = self.run.as_deref_mut().and_then(hold::push) {
             self.pointer_at(el, there);
         }
         // a tap on a text field: the keyboard comes up right away
-        if let Some(r) = self.run.as_mut() {
+        if let Some(r) = self.run.as_deref_mut() {
             sync_ime(r);
             update_cursor(r, el);
         }
         if wusel_input::entry::SYSTEM
-            && let Some(r) = self.run.as_mut()
+            && let Some(r) = self.run.as_deref_mut()
         {
             let id = r.window.id();
             if let Some(written) = entering::follow(r) {
                 self.window_event(el, id, WindowEvent::Ime(winit::event::Ime::Commit(written)));
             }
             // (its keyboard does not wake the program)
-            if self.run.as_ref().is_some_and(|r| r.entering.is_busy()) {
+            if self.run.as_deref().is_some_and(|r| r.entering.is_busy()) {
                 sleep = sleep.min(std::time::Duration::from_millis(16));
             }
         }
-        if self.run.as_ref().is_some_and(is_away) {
+        if self.run.as_deref().is_some_and(is_away) {
             sleep = std::time::Duration::from_secs(1);
         }
         el.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(now + sleep));
     }
 
     fn device_event(&mut self, el: &ActiveEventLoop, id: winit::event::DeviceId, event: winit::event::DeviceEvent) {
-        let Some(r) = self.run.as_mut() else { return };
+        let Some(r) = self.run.as_deref_mut() else { return };
         if let winit::event::DeviceEvent::MouseMotion { delta } = event {
             // (points of a Mac, pixels elsewhere)
             let k = if cfg!(target_os = "macos") { r.window.scale_factor() } else { 1.0 };
@@ -2019,7 +2035,7 @@ impl ApplicationHandler for App {
     }
 
     fn window_event(&mut self, el: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
-        let Some(r) = self.run.as_mut() else { return };
+        let Some(r) = self.run.as_deref_mut() else { return };
         if matches!(event, WindowEvent::Resized(_)) {
             has_grown(r);
         }
@@ -2922,6 +2938,27 @@ fn run_all() -> Result<()> {
     home::beside::move_along();
     home::window::use_folders();
     home::minds::install();
+    let pages = std::env::var_os("WUSEL_PAGES").is_some_and(|s| !s.is_empty());
+    if pages || args.shot.is_some() || args.headless.is_some() {
+        return without_window(args);
+    }
+    // a downloaded update is installed now (this process then ends)
+    updater::install_pending(args.explicit);
+    updater::start();
+    desktop::refresh();
+    releases::collect();
+    let el = EventLoop::new()?;
+    run_window(el, args)?;
+    // another release, if somebody has chosen a match or a replay that needs it
+    releases::run_next();
+    fresh::run_again();
+    Ok(())
+}
+
+/// Pictures, tests and matches that nobody looks at. (By itself, because it takes a lot of the stack,
+/// and a window would have that below it as long as it is open.)
+#[inline(never)]
+fn without_window(args: Args) -> Result<()> {
     if let Some(script) = std::env::var("WUSEL_PAGES").ok().filter(|s| !s.is_empty()) {
         return home::script::run(&script, args.size);
     }
@@ -3496,18 +3533,6 @@ fn run_all() -> Result<()> {
         }
         return Ok(());
     }
-    if args.shot.is_none() && args.headless.is_none() {
-        // a downloaded update is installed now (this process then ends)
-        updater::install_pending(args.explicit);
-        updater::start();
-        desktop::refresh();
-        releases::collect();
-    }
-    let el = EventLoop::new()?;
-    run_window(el, args)?;
-    // another release, if somebody has chosen a match or a replay that needs it
-    releases::run_next();
-    fresh::run_again();
     Ok(())
 }
 

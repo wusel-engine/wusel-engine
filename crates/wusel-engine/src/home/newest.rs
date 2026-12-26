@@ -32,7 +32,7 @@ impl Default for Waiting {
 impl Home {
     /// Every frame. True if the page has to be drawn again.
     pub(super) fn look_update(&mut self) -> bool {
-        updater::look_again();
+        updater::look_again(self.menu.page() == "news");
         let update = super::gather::update();
         let w = &mut self.menu.world;
         let changed = update != w.update;

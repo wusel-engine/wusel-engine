@@ -162,7 +162,18 @@ impl Guest {
     }
 
     fn has_loaded(&mut self) {
-        (self.loading, self.skipped) = (None, false);
+        if self.loading.take().is_some() {
+            // (it has not stalled: its time for the first tick begins only now)
+            self.last_advance = Instant::now();
+        }
+        self.skipped = false;
+    }
+
+    /// It has read the state that was sent to it.
+    fn has_fetched(&mut self) {
+        if !std::mem::replace(&mut self.there, true) {
+            self.last_advance = Instant::now();
+        }
     }
 
     /// The match cannot go on with this guest because it is still loading: for so long. (The state
@@ -994,7 +1005,7 @@ impl<T: Transport> Host<T> {
                         Msg::Progress { tick } | Msg::Hash { tick, .. } if tick >= self.next_bundle => {}
                         Msg::Progress { tick } => {
                             if let Some(g) = self.guests.get_mut(&peer) {
-                                g.there = true;
+                                g.has_fetched();
                                 g.advanced(tick);
                             }
                         }

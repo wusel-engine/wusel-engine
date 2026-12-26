@@ -392,7 +392,8 @@ fn balances() -> impl Iterator<Item = Preset> {
 }
 
 fn numbers(game: GameId, subjects: usize) -> Numbers {
-    let tribes = game.tribes().to_vec();
+    // (the Dark Tribe of IV has numbers too)
+    let tribes = if game == GameId::S4 { vec![0, 1, 2, 3, 4] } else { game.tribes().to_vec() };
     const NAMES: [&str; 10] = ["Woodcutter", "Forester", "Sawmill", "Stonecutter", "Fisher", "Hunter", "Watchtower", "Castle", "Smithy", "Mill"];
     let mut stats = Vec::new();
     let mut titles = HashMap::new();
@@ -967,7 +968,7 @@ pub fn learning() -> World {
 pub fn plain() -> World {
     let mut w = learning();
     let kind = OptKind::Choice(["village", "plain"].map(|c| Named::is(c, c)).to_vec());
-    w.options.push(option("front_page", "optcat-picture", kind, Some([0, 0, 0]), 1));
+    w.options.push(option("front_page", "optcat-picture", kind, Some([1, 1, 1]), 1));
     w
 }
 
