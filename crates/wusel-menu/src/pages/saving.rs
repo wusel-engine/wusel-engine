@@ -267,7 +267,7 @@ impl Menu {
 
     pub(crate) fn saving(&self) -> Page {
         let Some(v) = &self.world.saving else { return Page::new("saving", "saving", &self.t("saving")) };
-        let mut p = Page::new("saving", "saving", &self.t("saving"));
+        let mut p = Page::new("saving", "saving", &self.t("saving")).note(&self.map_of_match());
         let l = &self.at.saving.list;
         let mut first = Id::NONE;
         // what they came for is the button that stands out

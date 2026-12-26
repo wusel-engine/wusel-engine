@@ -1127,7 +1127,7 @@ fn saving(page: &Page, room: &Room) -> Node {
         kids.push(row(save.into_iter().chain(beside).chain([close]).collect()).gap(14.0));
         kids.extend(below);
     } else {
-        kids.push(row([head(&page.title).wide()].into_iter().chain(search).chain([close]).collect()).gap(14.0));
+        kids.push(skin::heading(page, search.into_iter().collect()));
         if !save.is_empty() {
             kids.push(row(save).gap(14.0));
         }

@@ -20,7 +20,10 @@ const TITLE: u16 = 60_070;
 
 const MENU: &str = "GUI_MAIN_OPT_TT";
 const SAVE: &str = "GUI_MAIN_LOSA_TT";
-const FIRST_TAB: &str = "GUI_SUB_SAVE_TT";
+/// The game's tab for savegames: the list has them.
+const SAVES_TAB: &str = "GUI_SUB_SAVE_TT";
+/// That for leaving is the one of the list.
+pub(super) const TAB: &str = "GUI_SUB_QUIT_TT";
 
 /// Whoever holds the button for saving so long wants to see the savegames.
 const LONG: Duration = Duration::from_millis(500);
@@ -89,13 +92,16 @@ impl Ui {
         let names = [
             (0, MENU, tr!("ui-menu"), tr!("ui-menu-about")),
             (0, SAVE, tr!("ui-save-now"), tr!("ui-save-now-about")),
-            (BAR, FIRST_TAB, tr!("ui-menu"), tr!("ui-menu-about")),
+            (BAR, TAB, tr!("ui-menu"), tr!("ui-menu-about")),
         ];
         for (c, tip, name, about) in names {
             let Some(k) = self.by_tip(c, tip) else { continue };
             if let Some(s) = self.ctl(c, k.id) {
                 (s.tip, s.about) = (ours.then_some(name), ours.then_some(about));
             }
+        }
+        if let Some(k) = self.by_tip(BAR, SAVES_TAB) {
+            self.set_hidden(BAR, k.id, ours);
         }
         // (whoever has just turned the option off)
         if !ours && self.is_open(PAGE) {
@@ -109,12 +115,22 @@ impl Ui {
         }
     }
 
+    /// The key for the help, as this player has set it.
+    fn help_key(&mut self) -> Option<String> {
+        let version = crate::options::version();
+        if self.help_key.as_ref().is_none_or(|k| k.0 != version) {
+            let keys = crate::keys::Keys::new(crate::keys::Rules::now(true), &crate::home::controls::read());
+            self.help_key = Some((version, keys.called(crate::keys::Own::Manual)));
+        }
+        self.help_key.as_ref()?.1.clone()
+    }
+
     /// The list.
     pub(super) fn fill_menu(&mut self) {
         self.set_text(PAGE, TITLE, tr!("ui-menu"));
-        let help = match self.touch {
-            true => tr!("ui-menu-help"),
-            false => tr!("ui-menu-help-key", key = "F1"),
+        let help = match self.help_key().filter(|_| !self.touch) {
+            None => tr!("ui-menu-help"),
+            Some(key) => tr!("ui-menu-help-key", key = key),
         };
         let lines = [
             (self.ways.save, tr!("ui-save-now"), Local::SaveNow),
@@ -185,6 +201,15 @@ mod tests {
             // the key for the savegames, while it asks
             assert!(ui.ask_to_quit().is_some() && ui.is_open(LEAVING) && ui.asks_to_leave(), "tribe {tribe}");
             assert!(matches!(ui.open_tab(5, 0), Some(UiEvent::Saves { load: false })) && !ui.is_open(LEAVING), "tribe {tribe}");
+            // the tab for leaving has the list, that for savegames is gone
+            press(&mut ui, MENU);
+            let tab = ui.by_tip(BAR, TAB).unwrap();
+            ui.ask_to_quit();
+            ui.action(BAR, &tab);
+            assert!(ui.is_open(PAGE), "tribe {tribe}");
+            ui.name_match_buttons();
+            let old = ui.by_tip(BAR, SAVES_TAB).unwrap();
+            assert!(ui.ctl_ref(BAR, old.id).is_some_and(|k| k.hidden), "tribe {tribe}");
             // the settings are still in the panel
             ui.open_tab(4, 1);
             assert!(ui.is_open(37), "tribe {tribe}");

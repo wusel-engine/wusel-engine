@@ -483,6 +483,8 @@ pub struct Ui {
     pub(crate) leaving: crate::home::saving::Question,
     /// What can be done with this match.
     pub(crate) ways: crate::home::saving::Ways,
+    /// The key for the help, and at which state of the options that was looked up.
+    help_key: Option<(u32, Option<String>)>,
     /// The button for saving is held since then.
     saving_since: Option<Instant>,
     /// Volumes before muting with the on/off toggles.
@@ -727,6 +729,7 @@ impl Ui {
             watches: false,
             leaving: Default::default(),
             ways: Default::default(),
+            help_key: None,
             saving_since: None,
             view_center: None,
             minimap_mask: panels::first_marks(),
@@ -1073,7 +1076,7 @@ impl Ui {
         } else if page == settings_pages::OWN {
             self.press_settings_tab();
         } else if page == match_page::PAGE {
-            self.press_tooltip(self.bar, "GUI_SUB_SAVE_TT");
+            self.press_tooltip(self.bar, match_page::TAB);
         }
     }
 

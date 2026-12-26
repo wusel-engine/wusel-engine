@@ -2693,7 +2693,7 @@ impl Ui {
         if let Some(&(_, page)) = tables::SUB_TABS.iter().find(|t| t.0 == name) {
             // an economic contest shows its goods there
             let page = if page == 35 && self.economy { 77 } else { page };
-            let page = if page == 33 && super::match_page::on() { super::match_page::PAGE } else { page };
+            let page = if matches!(page, 33 | 34) && super::match_page::on() { super::match_page::PAGE } else { page };
             self.press_radio(c, k.id);
             self.script.news.push(News::Button(0));
             self.open_page(page);

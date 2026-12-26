@@ -104,6 +104,11 @@ impl Ui {
         })
     }
 
+    /// Where the panel ends: the map is right of it.
+    pub(crate) fn panel_end(&self) -> f32 {
+        self.panel_parts().map(|p| p[0] + p[2]).fold(0.0, f32::max)
+    }
+
     fn of_panel(&self, x: f32, y: f32) -> bool {
         self.panel_parts().any(|part| inside(part, (x, y)))
     }

@@ -52,6 +52,8 @@ impl Goal {
             Goal::Settings | Goal::Cheats | Goal::Report { .. } => Under { game, ..Under::default() },
             // (how it went belongs to the match, not to the menu)
             Goal::After | Goal::Statistics => Under { game, part: true, ..Under::default() },
+            // (IV has them like its statistics, beside its panel)
+            Goal::Saves { .. } if game == Some(GameId::S4) => Under { game, part: true, ..Under::default() },
             Goal::Saves { .. } | Goal::Leave { .. } => Under { game, dressed: true, ..Under::default() },
             Goal::Chains { all, .. } => under(all, game),
             Goal::Help(h) => under(&h.all, game),
@@ -91,6 +93,16 @@ const LEAST: (u32, u32) = (640, 360);
 pub fn share(area: [u32; 4], (w, h): (u32, u32)) -> Share {
     let of = |n: u32, all: u32| n as f32 / all.max(1) as f32;
     [of(area[0], w), of(area[1], h), of(area[2], w), of(area[3], h)]
+}
+
+/// What is beside IV's panel, for a window of this size with one view: there the panel stays seen.
+/// On a phone pages need all of it.
+pub(super) fn beside_panel(ui: &crate::ui::Ui, size: (u32, u32)) -> Share {
+    if ui.touch {
+        return WHOLE;
+    }
+    let end = ((ui.panel_end() * crate::panel_size::scale_of(size)).ceil() as u32).min(size.0);
+    share([end, 0, size.0 - end, size.1], size)
 }
 
 /// The same in pixels. Where a page would not fit, it takes the whole window.
@@ -266,7 +278,11 @@ pub(crate) fn ask(r: &mut Running, mut goal: Goal) -> bool {
     signals::set_people(r.table.as_ref().map(|t| t.mates()).or(r.scene.as_ref().map(|s| s.mates())).unwrap_or_default());
     let (to, from) = channel();
     let part = match &goal {
-        Goal::Settings | Goal::After | Goal::Statistics | Goal::Cheats | Goal::Saves { .. } | Goal::Leave { .. } => WHOLE,
+        Goal::Settings | Goal::After | Goal::Statistics | Goal::Cheats | Goal::Leave { .. } => WHOLE,
+        Goal::Saves { .. } => match &r.scene {
+            Some(sc) if r.views.is_empty() && r.beside.is_none() => beside_panel(&sc.ui, (r.config.width, r.config.height)),
+            _ => WHOLE,
+        },
         Goal::Chains { part, .. } | Goal::Report { part, .. } => *part,
         Goal::Help(h) => h.part,
     };

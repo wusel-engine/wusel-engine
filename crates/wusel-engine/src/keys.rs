@@ -427,6 +427,12 @@ impl Keys {
         self.own[OWN.iter().position(|o| o.0 == own).unwrap_or(0)]
     }
 
+    /// The first key of it, as people call it; `None`: it has none.
+    pub fn called(&self, own: Own) -> Option<String> {
+        let mut chords = self.bindings.chords(Context::Match, self.action(own)).iter();
+        chords.find(|c| Slot::of(c) == Slot::KeysAndMouse).map(|c| c.label(&key::Labels::default(), Default::default()))
+    }
+
     pub fn own(&self, action: Action) -> Option<Own> {
         self.own.iter().position(|&a| a == action).map(|i| OWN[i].0)
     }

@@ -732,6 +732,12 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
             }
             "saves" | "leave" => {
                 let p = played.as_mut().context("no match was played")?;
+                let part = match &p.on {
+                    On::Scene(s) if what == "saves" && s.views.is_empty() && s.beside.is_none() => super::over::beside_panel(&s.scene.ui, size),
+                    _ => super::over::WHOLE,
+                };
+                let part = super::over::area(part, size);
+                let theirs = (part[2], part[3]);
                 if h.is_done() || h.below.is_none() {
                     let (session, title, saved) = match &p.on {
                         On::Table(t) => (&t.session, t.title.clone(), t.saved_at()),
@@ -749,13 +755,13 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                     };
                     let under = goal.under(game);
                     let ready = if what == "saves" { Home::prepare_saves(size, under) } else { Home::prepare_settings(size, under) };
-                    h = Home::with(&gpu, format, size, false, ready)?;
+                    h = Home::with(&gpu, format, theirs, false, ready)?;
                     h.open("start");
                     h.menu.world.saving = Some(now);
                     h.over_match(goal, game);
                 }
-                frames(&mut h, size, &mut begun, |_| true)?;
-                frames(&mut h, size, &mut begun, |h| !h.is_drawing())?;
+                frames(&mut h, theirs, &mut begun, |_| true)?;
+                frames(&mut h, theirs, &mut begun, |h| !h.is_drawing())?;
                 h.take_fresh(&gpu, PATIENCE);
                 if let On::Table(t) = &mut p.on {
                     t.finish(&gpu);
@@ -765,7 +771,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                         On::Table(t) => t.render(&gpu, view, (w, x)),
                         On::Scene(s) => s.render(&gpu, view, w, x),
                     }
-                    h.render_in(&gpu, view, [0, 0, w, x]);
+                    h.render_in(&gpu, view, part);
                 })?;
             }
             "report" => {

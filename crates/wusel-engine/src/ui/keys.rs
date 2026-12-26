@@ -56,8 +56,16 @@ impl Ui {
                 self.action(0, &button);
             }
         }
-        if bar == 8 && nth == 0 && super::match_page::on() {
-            return Some(UiEvent::Saves { load: false });
+        if bar == 8 && super::match_page::on() {
+            // (the list has a line for each of them)
+            match nth {
+                0 => return Some(UiEvent::Saves { load: false }),
+                3 => {
+                    self.open_page(34);
+                    return Some(UiEvent::PlaceBuilding(None));
+                }
+                _ => {}
+            }
         }
         self.action(bar, &tab);
         Some(UiEvent::PlaceBuilding(None))
