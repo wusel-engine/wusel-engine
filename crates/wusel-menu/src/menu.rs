@@ -107,6 +107,9 @@ pub(crate) const FOREIGN: &str = "foreign";
 /// The question that tells what is new: its text has headings.
 pub(crate) const TOLD: &str = "told";
 
+/// A choice between more than these opens a list of them when its name is pressed.
+const FEW: usize = 4;
+
 /// The id of a button that opens a slot as a sheet over the page, for skins
 /// that have no room for it. `*`: everything but `list`, `main`, `people`,
 /// `tabs` and the first button.
@@ -637,8 +640,33 @@ impl Menu {
             "my-starts" => "topic",
             _ => kind,
         };
+        let p = self.with_lists(p);
         let p = Page { id: id(kind), kind: looks.into(), first, folk: self.folk().into(), folks: self.folks(), ..p };
         if self.stack.len() > 1 && !PASSING.contains(&kind) { p.back(&self.t("back")) } else { p }
+    }
+
+    /// Whoever has many to choose between presses the name and sees all of them; the arrows stay. (What
+    /// opens something of its own already, or is not ours, stays as it is.)
+    fn with_lists(&self, mut p: Page) -> Page {
+        let long = |of: Id, n: usize| n > FEW && !self.name_of(of).is_empty();
+        let mut found = Vec::new();
+        for x in &p.parts {
+            match &x.body {
+                Body::Pick(k) if !k.tabs && long(k.id, k.names.len()) => found.push(k.id),
+                Body::Options(all) => found.extend(all.iter().filter(|e| matches!(&e.value, Value::Choice { names, .. } if long(e.id, names.len()))).map(|e| e.id)),
+                _ => {}
+            }
+        }
+        found.retain(|i| !p.opens.contains(i));
+        p.opens.extend(&found);
+        p.lists.extend(found);
+        p
+    }
+
+    /// The pages somebody can press something on, the uppermost first, without the lists of names over them.
+    pub(crate) fn below_lists(&self) -> impl Iterator<Item = Page> {
+        let over = self.sheets.iter().rev().filter(|s| !matches!(s.over, Over::Choose(..))).filter_map(|s| self.sheet(s));
+        over.chain(std::iter::once_with(move || self.shown()))
     }
 
     /// The tribe of the first at this screen, chosen now or played last.
@@ -712,9 +740,10 @@ impl Menu {
                     "rules" if self.page() == "free" => self.t("rules-word").into(),
                     _ => all.title,
                 };
-                Page { parts, opens: all.opens, codes: all.codes, ..Page::new("behind", "behind", &title) }
+                Page { parts, opens: all.opens, lists: all.lists, codes: all.codes, ..Page::new("behind", "behind", &title) }
             }
         };
+        p = self.with_lists(p);
         p.id = s.id;
         Some(p.back(&self.t("close")))
     }
@@ -902,6 +931,9 @@ impl Menu {
             // (the list stays open, and is longer now)
             self.set_option(ui, "guests", 1);
             return self.refresh(ui);
+        }
+        if e.what == What::Press && self.below_lists().any(|p| p.id == e.page && p.lists.contains(&e.id)) {
+            return self.over(ui, Some(e.seat), Place::At(e.id), Over::Choose(name.clone(), e.seat));
         }
         if let Some(n) = self.sheets.iter().position(|s| s.id == e.page) {
             return self.sheet_event(ui, n, e, &name);

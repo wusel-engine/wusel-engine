@@ -39,6 +39,9 @@ pub struct Page {
     /// between them is a `What::Press`, and the page opens a list of all. Tabs do so only where there
     /// is no room for them side by side. No skin has to care.
     pub opens: Vec<Id>,
+    /// Those of them that open a list of their names and nothing else: there are more than one goes
+    /// through with arrows.
+    pub lists: Vec<Id>,
     /// The same for rows of [`People`]: the tribe each of them plays with, by the id of the row.
     pub folks: Vec<(Id, Rc<str>)>,
     /// Places worth a look on the sliders with these names, in their own numbers. No skin has to care.

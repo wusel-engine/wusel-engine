@@ -145,8 +145,8 @@ impl Menu {
         if let Some(page) = self.goal_sheet(cell) {
             return Some(page);
         }
-        if let Some(key) = cell.strip_prefix("opt:") {
-            let o = self.world.options.iter().find(|o| o.key == key)?;
+        let of_people = |o: &&Opt| cell.strip_prefix("opt:") == Some(&o.key) && !o.peoples.is_empty();
+        if let Some(o) = self.world.options.iter().find(of_people) {
             let items = self.people_items(o);
             let first = items.chosen.and_then(|c| items.items.get(c)).map(|i| i.id).unwrap_or_default();
             return Some(Page::new("choose", "choose", &self.option_name(o)).with("main", Body::Items(items)).first(first));
@@ -199,10 +199,13 @@ impl Menu {
         if cell == "show-door" {
             return Some((self.t("watch-together"), self.show_doors()));
         }
-        if !cell.starts_with("balance:") && !["filter:group", "filter:show", "category", "group", "tribe", "compare:peoples"].contains(&cell) {
-            return None;
-        }
-        let page = if cell == "filter:group" && self.page() == "presets" { self.filter_sheet() } else { self.shown() };
+        let own = cell.starts_with("balance:") || ["filter:group", "filter:show", "category", "group", "tribe", "compare:peoples"].contains(&cell);
+        let page = match self.list_on(cell) {
+            Some(p) => p,
+            None if !own => return None,
+            None if cell == "filter:group" && self.page() == "presets" => self.filter_sheet(),
+            None => self.shown(),
+        };
         let (title, names, at) = page.parts.iter().find_map(|p| match &p.body {
             Body::Pick(k) if k.id == id(cell) => Some((k.name.clone(), k.names.clone(), k.at)),
             Body::Options(all) => all.iter().find(|e| e.id == id(cell)).and_then(|e| match &e.value {
@@ -219,7 +222,16 @@ impl Menu {
         Some((title.to_string(), Items { chosen: Some(at), ..Items::new("choice", items) }))
     }
 
+    /// The page on which the name of this choice opens a list of all ([`Page::lists`]).
+    fn list_on(&self, cell: &str) -> Option<Page> {
+        self.below_lists().find(|p| p.lists.contains(&id(cell)))
+    }
+
     pub(crate) fn chosen(&mut self, ui: &mut Ui, cell: &str, seat: usize, choice: usize) {
+        if let Some(p) = self.list_on(cell) {
+            // as if somebody had gone there with the arrows
+            return self.event(ui, &Event { seat, page: p.id, id: id(cell), index: 0, what: What::Choose(choice) });
+        }
         match cell {
             "preset-group" => return self.group_chosen(ui, choice),
             "preset-other" => return self.other_chosen(ui, seat, choice),

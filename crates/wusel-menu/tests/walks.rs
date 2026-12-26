@@ -2433,7 +2433,7 @@ fn only_buttons_and_keys_have_a_frame() {
         }
         d.show("options");
         d.wait(0.5);
-        d.key(Key::Down);
+        d.key(Key::ArrowDown);
         d.wait(0.3);
         assert_eq!(d.ui.ringed().len(), 1, "{skin}: keys show where one is");
         d.cursor(700.0, 500.0);
@@ -2491,6 +2491,46 @@ fn nothing_beside_a_list_moves() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Whoever has many to choose between presses the name and sees all of them, on a page and in a
+/// sheet over it; with few of them there are only the arrows.
+#[test]
+fn a_long_choice_opens_a_list() {
+    let mut d = desk(sample::many());
+    // over the page: the filters of the maps
+    d.show("maps");
+    d.wait(0.3);
+    d.click("behind:filter");
+    d.wait(0.3);
+    let at = |d: &Desk| {
+        let page = d.menu.shown();
+        let Some(Body::Options(all)) = page.part("filter") else { panic!("no filters") };
+        let Some(Value::Choice { at, .. }) = all.iter().find(|e| e.id == id("filter:players")).map(|e| e.value.clone()) else { panic!("no choice") };
+        at
+    };
+    assert_eq!(at(&d), 0);
+    d.click("filter:players");
+    let list = id("choose").at(0);
+    assert!(d.ui.is_open(list) && d.ui.is_open("behind"), "the list lies over the filters");
+    d.say_on(list, "choice:4", What::Press);
+    assert!(!d.ui.is_open(list) && d.ui.is_open("behind") && at(&d) == 4);
+    // on the page itself, wherever there is one
+    let mut seen = 0;
+    for kind in ["free", "generator", "duel", "options", "presets", "editor", "numbers"] {
+        d.show(kind);
+        d.wait(0.3);
+        let page = d.menu.shown();
+        let few = page.parts.iter().flat_map(|p| if let Body::Options(all) = &p.body { all.to_vec() } else { Vec::new() });
+        for e in few {
+            if let Value::Choice { names, .. } = &e.value {
+                assert!(names.len() <= 4 || page.opens.contains(&e.id), "{kind}: {}", e.name);
+                assert!(names.len() > 4 || !page.lists.contains(&e.id), "{kind}: {}", e.name);
+                seen += usize::from(page.lists.contains(&e.id));
+            }
+        }
+    }
+    assert!(seen > 0);
 }
 
 /// The columns of the maps say what they are, and sort the list.
