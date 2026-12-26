@@ -40,7 +40,7 @@
 //! | `settings <file>` | the settings over it: the steps for pages work on them, and another `settings` shows what came of that |
 //! | `report [file]` | the page `report` with a picture of what is there now, over the match of `play` or in the menu; its parts are there then. `settings <file>` shows what the steps for pages did to it |
 //! | `after <file> <won or lost> [mission]` | the same with the question that comes when the match has ended |
-//! | `hit <key> <x> <y>`, `tap <x> <y>`, `hold <x> <y>` | on what `play` has shown: a key (`Shift+KeyN`, `MouseLeft`) with the pointer at a point (parts of the window, of the first view in Settlers IV), a finger, one that stays |
+//! | `hit <key> <x> <y>`, `tap <x> <y>`, `hold <x> <y>` | on what `play` has shown: a key (`Shift+KeyN`, `MouseLeft`) with the pointer at a point (parts of the window, of the first view in Settlers IV), a finger, one that stays; there `ControlLeft`, `ShiftLeft` and `AltLeft` are held until the next step |
 //! | `signal <player> <look, attack or help> <x> <y>` | somebody shows the allies a place, so many nodes from the middle of the first view |
 //! | `bar <id> [<n>]`, `bar go <seconds>` | when `play` has shown a replay: a button of its bar (the settlement `n`; it waits until there is one), or a jump |
 //! | `until plays`, `until watches` | the replay has become a match that goes on, or that a replay again |

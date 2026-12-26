@@ -2,6 +2,7 @@
 //! what the player has chosen for it (`keys`), and that is done here.
 
 use crate::keys::{Hand, Keys, Rules, Start, held};
+use crate::scene::Scene;
 use crate::scene::hand::{Mods, Pressed};
 use crate::ui::zoom::Reach;
 use wusel_game::screen::News;
@@ -125,12 +126,17 @@ pub(crate) fn explain_held(r: &mut Running) {
     if sc.ui.beside_held.as_ref().is_some_and(|b| b.mods == mods) {
         return;
     }
-    let (units, house) = (!sc.ui.units.is_empty(), sc.ui.building_shown().is_some());
     let known = keys(r).clone();
-    let (title, rows) = home::controls::beside_held(&known, mods, units, house, &r.known.labels);
     if let Some(sc) = r.scene.as_mut() {
-        sc.ui.beside_held = Some(crate::ui::held::BesideHeld { mods, title, rows });
+        show_held(sc, &known, mods, &r.known.labels);
     }
+}
+
+/// What goes with these keys now stands in a corner of the match.
+pub(crate) fn show_held(sc: &mut Scene, keys: &Keys, mods: key::Mods, labels: &key::Labels) {
+    let (units, house) = (!sc.ui.units.is_empty(), sc.ui.building_shown().is_some());
+    let (title, rows) = home::controls::beside_held(keys, mods, units, house, labels);
+    sc.ui.beside_held = Some(crate::ui::held::BesideHeld { mods, title, rows });
 }
 
 /// What is bound in this match.

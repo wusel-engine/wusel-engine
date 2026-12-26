@@ -53,6 +53,14 @@ pub fn at_scene(sc: &mut Scene, name: &str, at: (f32, f32), size: (u32, u32)) ->
     sc.cursor = at;
     sc.ui.mouse_move(at.0, at.1);
     let held = scene::hand::Mods::new(c.mods.has(Mods::SHIFT), c.mods.has(Mods::CTRL), c.mods.has(Mods::ALT));
+    sc.ui.beside_held = None;
+    if let Input::Key(k) = input && Mods::of(k) != Mods::NONE {
+        if crate::options::on("held_help") {
+            let keys = Keys::new(Rules::now(crate::options::on("game_speed")), &super::controls::read());
+            crate::hands::show_held(sc, &keys, c.mods.with(Mods::of(k)), &Default::default());
+        }
+        return Ok(());
+    }
     if let Input::Mouse(button) = input {
         if button == MouseButton::Right { sc.right_click(at.0, at.1, size, held) } else { click(sc, at, size, held) }
         return Ok(());
