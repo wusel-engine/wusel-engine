@@ -35,6 +35,7 @@ fn people(slot: &'static str, count: u8) -> Body {
             Cell::Name(format!("Player {n}: Return to the Roots (normal, cheats)").as_str().into()),
             Cell::Note("Africans of The Settlers II · 1234 settlers, 567 soldiers".into()),
         ],
+        under: None,
     };
     let first = u8::from(slot == "seats");
     Body::People(People { id: id(slot), columns: Vec::new(), rows: (first..=count).map(person).collect() })
