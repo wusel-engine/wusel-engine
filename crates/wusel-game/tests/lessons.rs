@@ -80,6 +80,27 @@ impl Pupil {
         self.g.script.lua.as_ref().and_then(|l| l.get_global(name).to_num()).map_or(-1, |n| n as i32)
     }
 
+    /// Everything there is on their land, by the game's numbers, for each part of it.
+    fn has(&self) -> String {
+        let mut parts: std::collections::BTreeMap<u32, [std::collections::BTreeMap<i32, u32>; 5]> = Default::default();
+        for e in self.g.entities.iter().filter(|e| e.alive && self.g.world.owner_at(e.pos) == ME) {
+            let (list, what, n) = match &e.kind {
+                Kind::Pile(p) if p.amount > 0 => (0, i32::from(p.good), u32::from(p.amount)),
+                Kind::Building(b) => (if b.site.is_some() { 2 } else { 1 }, i32::from(b.btype), 1),
+                Kind::Settler(s) if e.owner == ME => (3, i32::from(s.stype), 1),
+                Kind::Vehicle(v) if e.owner == ME => (4, i32::from(v.vtype), 1),
+                _ => continue,
+            };
+            *parts.entry(self.g.eco_of(e.pos)).or_default()[list].entry(what).or_default() += n;
+        }
+        let line = |(eco, lists): (&u32, &[std::collections::BTreeMap<i32, u32>; 5])| {
+            let list = |l: &std::collections::BTreeMap<i32, u32>| l.iter().map(|(k, n)| format!("{k}:{n}")).collect::<Vec<_>>().join(" ");
+            let all = ["goods", "houses", "sites", "people", "vehicles"].iter().zip(lists).map(|(name, l)| format!("{name} {}", list(l)));
+            format!("part {eco}: {}", all.collect::<Vec<_>>().join("; "))
+        };
+        parts.iter().map(line).collect::<Vec<_>>().join("\n")
+    }
+
     fn tick(&mut self) {
         let orders = std::mem::take(&mut self.orders);
         self.g.step(&orders);
@@ -268,7 +289,8 @@ impl Pupil {
                     self.order(Command::CastSpell { priest, spell: num(0) as u8, at: Pos::new(num(1), num(2)) });
                 }
             }
-            "computer" => self.g.set_ai(ME, num(0) as u8),
+            // (only who has made the match may do that)
+            "computer" => self.orders.push((0, Command::SetAi { player: ME, level: num(0) as u8 })),
             other => panic!("{other}?"),
         }
     }
@@ -306,7 +328,7 @@ fn play(lesson: u32, plan: &[Task]) -> Option<Result<Pupil, String>> {
             continue;
         }
         if p.g.tick - since > PATIENCE {
-            return Some(Err(format!("lesson {lesson} stands still in step {step}: {:?}", p.g.script.asked)));
+            return Some(Err(format!("lesson {lesson} stands still in step {step}: {:?}\n{}", p.g.script.asked, p.has())));
         }
         p.answer();
         let mut nothing = true;
