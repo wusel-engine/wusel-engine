@@ -156,6 +156,7 @@ fn shared_or_personal() {
         "resizable_window",
         "fullscreen_key",
         "frame_limit",
+        "net_delay",
         "hd_graphics",
         "hd_ground",
         "ground_set",

@@ -891,6 +891,11 @@ pub fn set_session_rules(rules: Option<&[(String, i32)]>) {
     changed();
 }
 
+/// How long orders in a match with others wait at least, in milliseconds, if this is the host.
+pub fn least_delay() -> u32 {
+    [0, 300, 600, 1000].get(value("net_delay") as usize).copied().unwrap_or(0)
+}
+
 /// How fast a match with others runs, as its host wants it.
 pub fn match_speed() -> f32 {
     with_active(|a| speed_of(&a.session))

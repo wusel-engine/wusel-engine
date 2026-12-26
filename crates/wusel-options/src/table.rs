@@ -913,6 +913,14 @@ pub const OPTIONS: &[Opt] = &[
     local("split_screen", C::Multiplayer, ALL, Kind::Switch, [0, 0, 0]),
     rule("match_speed", C::Multiplayer, ALL, amount(Unit::Percent, 100, (50, 400), 50), [0, 0, 0]),
     rule("host_speed", C::Multiplayer, &[S4], Kind::Switch, [0, 0, 1]),
+    // (counts for the host, whose program says when orders are carried out)
+    personal(
+        "net_delay",
+        C::Multiplayer,
+        ALL,
+        Kind::Choice(&[("auto", "opt-net-delay-auto"), ("300", "opt-net-delay-300"), ("600", "opt-net-delay-600"), ("1000", "opt-net-delay-1000")]),
+        [0, 0, 0],
+    ),
     rule("shared_tribes", C::Multiplayer, ALL, Kind::Switch, [0, 0, 1]),
     rule(
         "same_tribes",
@@ -1076,6 +1084,7 @@ pub const GROUPS: &[Group] = &[
             "start_secret",
             "repeat_map",
             "host_speed",
+            "net_delay",
             "shared_tribes",
             "allied_ferries",
             "giving_up",

@@ -686,5 +686,6 @@
  "The Settlers IV: a button in the window of a market place or port sends off at once the donkey, cart or ship that still waits there for more goods (option \"Call back traders\").": "《工人物语4》：市场或港口窗口中的按钮可让仍在那里等待装货的驴子、货车或船只立即出发（选项“召回商队”）。",
  "The Settlers IV: market places and ports fill up places they have begun again, so two that send to each other no longer come to a standstill (options \"Market places send and receive at once\" and \"Markets use all their places\").": "《工人物语4》：市场和港口会重新补满已开始使用的位置，因此互相发货的两个市场不再陷入停滞（选项“市场可同时发货和收货”和“市场使用全部位置”）。",
  "The Settlers IV: hold Ctrl, Shift or Alt for a moment, and a corner shows what clicks and other keys do with it (option \"Help while a key is held\").": "《工人物语4》：按住 Ctrl、Shift 或 Alt 片刻，角落里会显示此时点击和其他按键的作用（选项“按住按键时的帮助”）。",
- "The Settlers IV: Ctrl+C and Ctrl+V give soldiers the orders of another one, with all stops (option \"Copy the orders of soldiers\", off).": "《工人物语4》：Ctrl+C 和 Ctrl+V 可以把一名士兵的命令复制给其他士兵，包括所有途经点（选项“复制士兵的命令”，默认关闭）。"
+ "The Settlers IV: Ctrl+C and Ctrl+V give soldiers the orders of another one, with all stops (option \"Copy the orders of soldiers\", off).": "《工人物语4》：Ctrl+C 和 Ctrl+V 可以把一名士兵的命令复制给其他士兵，包括所有途经点（选项“复制士兵的命令”，默认关闭）。",
+ "All games: if matches with others falter, the host can let orders wait longer, so late data no longer stops the match (option \"Delay in network matches\").": "所有游戏：如果与别人的对局卡顿，主持人可以让命令多等一会儿，这样迟到的数据就不会让对局停下来（选项“联机对局的延迟”）。"
 }

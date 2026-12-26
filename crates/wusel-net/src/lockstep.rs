@@ -41,6 +41,13 @@ pub const VALUES_ALONE: &str = "values-alone";
 
 type Bundle = Vec<(u8, Order)>;
 
+/// So many ticks of `ms` ahead an order has to be sent: it must reach the guest (half of `round`)
+/// before its tick comes up, plus margin, and never less than `least` milliseconds.
+fn delay_for(round: u32, least: u32, ms: u32) -> u32 {
+    let need = (round / 2 + ms).div_ceil(ms) + 1;
+    need.max(least.div_ceil(ms)).clamp(MIN_DELAY, MAX_DELAY)
+}
+
 /// A Settlers IV state as savegames store it.
 pub fn game_bytes(g: &Game) -> Vec<u8> {
     compress(&bincode::serialize(g).expect("serialize game"))
@@ -189,6 +196,9 @@ pub struct Host<T: Transport> {
     /// Next tick a bundle will be created for.
     next_bundle: u32,
     pub delay: u32,
+    /// Orders wait at least so long (milliseconds) until they count for everybody: more than the
+    /// connections need now, for those that falter.
+    pub least_delay: u32,
     /// How fast the match runs, of its usual speed: a tick is that much shorter.
     pub percent: u32,
     hashes: BTreeMap<u32, Hashes>,
@@ -306,6 +316,7 @@ impl<T: Transport> Host<T> {
             bundles: BTreeMap::new(),
             next_bundle: next,
             delay: MIN_DELAY,
+            least_delay: 0,
             percent: 100,
             hashes: BTreeMap::new(),
             hashing: None,
@@ -966,9 +977,7 @@ impl<T: Transport> Host<T> {
     fn update_delay(&mut self) {
         let worst = self.round_trip().unwrap_or(0);
         let ms = (self.game.tick_ms() * 100 / self.percent.max(1)).max(1);
-        // a bundle must reach the guest (half RTT) before its tick comes up, plus margin
-        let need =
-            ((worst / 2 + ms).div_ceil(ms) + 1).clamp(MIN_DELAY, MAX_DELAY);
+        let need = delay_for(worst, self.least_delay, ms);
         // up at once (or guests stall); down one tick every 2 s, so jitter
         // does not make it swing
         if need > self.delay {
@@ -1527,4 +1536,19 @@ type Hashes = (u64, Vec<(&'static str, u64)>);
 fn hashes(game: &Live) -> Later<Hashes> {
     let state = game.shared();
     pool::later(move || (state.state_hash(), state.part_hashes()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn orders_wait_as_long_as_the_way_takes_or_longer() {
+        assert_eq!(delay_for(0, 0, 71), MIN_DELAY);
+        assert_eq!(delay_for(200, 0, 71), 4);
+        assert_eq!(delay_for(200, 300, 71), 5, "the player wants a bit more");
+        assert_eq!(delay_for(900, 300, 71), 9, "the way takes longer than that");
+        assert_eq!(delay_for(0, 1000, 35), MAX_DELAY, "a match twice as fast");
+        assert_eq!(delay_for(5000, 0, 71), MAX_DELAY);
+    }
 }
