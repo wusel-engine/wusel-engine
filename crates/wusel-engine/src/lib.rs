@@ -3842,6 +3842,11 @@ fn ui_event(r: &mut Running, ev: Option<ui::UiEvent>) -> bool {
                 sc.net.next_hearers(&sc.session);
             }
         }
+        ui::UiEvent::WriteTo(to) => {
+            if let Some(sc) = r.scene.as_mut() {
+                sc.net.to = to;
+            }
+        }
         ui::UiEvent::TutorialNext => {
             if let Some(sc) = r.scene.as_mut() {
                 // COMMAND with DLG_TUTORIAL_CMD_NEXT
@@ -4078,6 +4083,7 @@ fn debug_ui_event(scene: &mut Scene, ev: Option<ui::UiEvent>) {
         Some(ui::UiEvent::Unit(id, p)) => scene.show_unit(id, p),
         Some(ui::UiEvent::Write) => scene.net.open_chat(&scene.session),
         Some(ui::UiEvent::Hearers) => scene.net.next_hearers(&scene.session),
+        Some(ui::UiEvent::WriteTo(to)) => scene.net.to = to,
         Some(ui::UiEvent::FindSettler(t, m)) => scene.find_settlers(t, m),
         Some(ui::UiEvent::SaveAs(name)) => {
             let path = savegame::path_of(&name, scene.session.running());

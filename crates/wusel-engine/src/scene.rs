@@ -1372,6 +1372,9 @@ impl Scene {
         self.ui.touch = self.touch_ui && crate::options::on("touch_buttons");
         self.lay_fingers();
         self.ui.watches = self.session.is_replay();
+        if self.ui.lists_people() {
+            self.ui.seats = crate::ui::people::seats(&self.session, player, &self.net.to);
+        }
         self.ui.leaving = match self.ui.asks_to_leave() && crate::home::saving::asks() {
             true => crate::home::saving::question(&self.session, self.saved_at),
             false => Default::default(),

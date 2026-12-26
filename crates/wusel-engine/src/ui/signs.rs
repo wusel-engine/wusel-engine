@@ -19,6 +19,8 @@ pub(super) enum Sign {
     Note,
     /// Something can be added.
     More,
+    /// How strong a computer player is: so many of three steps, as in the menus.
+    Level(u8),
 }
 
 /// A colour in the light, as it is, and in the shadow.
@@ -28,6 +30,12 @@ pub(super) const GOLD: [u8; 3] = [226, 170, 52];
 pub(super) const ORANGE: [u8; 3] = [240, 138, 30];
 pub(super) const RED: [u8; 3] = [226, 60, 28];
 pub(super) const PALE: [u8; 3] = [206, 204, 180];
+/// The levels of computer players.
+pub(super) const EASY: [u8; 3] = [246, 206, 52];
+pub(super) const FAIR: [u8; 3] = [240, 138, 32];
+pub(super) const HARD: [u8; 3] = [214, 44, 36];
+/// The steps that are not reached.
+const EMPTY: [u8; 3] = [150, 146, 136];
 const EDGE: [f32; 3] = [24.0, 16.0, 8.0];
 /// They go from -1 to 1, with a little room around them for the edge.
 const HALF: f32 = 1.1;
@@ -60,6 +68,11 @@ fn shape(sign: Sign, at: [f32; 2]) -> f32 {
         Sign::Talk => plate(at, [0.0, -0.2], [0.86, 0.58], 0.34).min(stroke(at, [-0.28, 0.25], [-0.52, 0.8], [0.2, 0.03])),
         Sign::Note => stroke(at, [0.0, -0.72], [0.0, 0.2], [0.27, 0.13]).min(x.hypot(y - 0.68) - 0.22),
         Sign::More => plate(at, [0.0, 0.0], [0.8, 0.22], 0.08).min(plate(at, [0.0, 0.0], [0.22, 0.8], 0.08)),
+        // (of those that are not reached only the foot is there)
+        Sign::Level(full) => (0..3).fold(f32::MAX, |d, i| {
+            let high = if i < full { 0.35 + 0.27 * f32::from(i) } else { 0.18 };
+            d.min(plate(at, [0.64 * (f32::from(i) - 1.0), 0.9 - high], [0.24, high], 0.08))
+        }),
     }
 }
 
@@ -69,15 +82,21 @@ fn dots(sign: Sign, [x, y]: [f32; 2]) -> f32 {
     if sign == Sign::Talk { dot(-0.42).min(dot(0.0)).min(dot(0.42)) } else { f32::MAX }
 }
 
+/// A step that is not reached.
+fn is_empty(sign: Sign, [x, _]: [f32; 2]) -> bool {
+    matches!(sign, Sign::Level(full) if x > 0.64 * (f32::from(full) - 1.5))
+}
+
 /// One of them, `side` pixels wide and high.
 fn picture(sign: Sign, side: u32, colour: [u8; 3]) -> Vec<u8> {
-    let [light, middle, dark] = tone(colour);
+    let tones = [tone(colour), tone(EMPTY)];
     let pixel = 2.0 * HALF / side as f32;
     let within = |d: f32| (0.5 - d / pixel).clamp(0.0, 1.0);
     let mut out = Vec::with_capacity((side * side * 4) as usize);
     for n in 0..side * side {
         let at = [n % side, n / side].map(|v| (v as f32 + 0.5) * pixel - HALF);
         let [x, y] = at;
+        let [light, middle, dark] = tones[usize::from(is_empty(sign, at))];
         let d = shape(sign, at);
         let slope = [shape(sign, [x + pixel, y]) - shape(sign, [x - pixel, y]), shape(sign, [x, y + pixel]) - shape(sign, [x, y - pixel])];
         let long = slope[0].hypot(slope[1]).max(1e-6);
@@ -113,7 +132,7 @@ mod tests {
     /// Nothing is cut off at the edge, and at 16 pixels no two look alike.
     #[test]
     fn small_and_still_different() {
-        const ALL: [Sign; 4] = [Sign::All, Sign::Talk, Sign::Note, Sign::More];
+        const ALL: [Sign; 7] = [Sign::All, Sign::Talk, Sign::Note, Sign::More, Sign::Level(1), Sign::Level(2), Sign::Level(3)];
         for side in [16_u32, 18, 24, 40] {
             let seen = |sign: Sign| picture(sign, side, GOLD).chunks(4).map(|p| p[3] > 127).collect::<Vec<_>>();
             for sign in ALL {
@@ -128,6 +147,9 @@ mod tests {
                 let other = a.iter().zip(&b).filter(|(a, b)| a != b).count();
                 assert!(other > (side * side / 6) as usize, "{side}: {other}");
             }
+            // (whoever sees no colours counts them)
+            let steps = [1, 2, 3].map(|n| seen(Sign::Level(n)).into_iter().filter(|s| *s).count());
+            assert!(steps[0] + steps[0] / 4 < steps[1] && steps[1] + steps[1] / 4 < steps[2], "{side}: {steps:?}");
         }
     }
 }

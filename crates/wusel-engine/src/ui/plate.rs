@@ -4,6 +4,7 @@
 //! off has the box of the game's options, one of several the round mark, more and less its arrows.
 
 use super::glance::{CHOSEN, UNDER, outline};
+use super::signs::Sign;
 use super::{Extra, Held, Local, Ui};
 use crate::objects::{Sets, SpriteCache};
 use crate::sprite::{Batch, SpriteRef};
@@ -23,6 +24,8 @@ pub(crate) enum Look {
     Picture(u16, u16),
     /// One of them three times below each other, the first moved so far down.
     Thrice(u16, u16, f32),
+    /// How strong a computer player is, from 1 to 3.
+    Level(u8),
 }
 
 /// The page in whose ground it lies, and where (x, y, width, height).
@@ -107,13 +110,17 @@ impl Ui {
                     continue;
                 }
             }
+            if let Look::Level(step) = e.look {
+                self.signs.draw((device, queue), cache, batch, Sign::Level(step), super::people::colour(step), e.rect);
+                continue;
+            }
             let question = matches!(e.local, Some(Local::Help | Local::Chains(_)));
             if question && self.draw_question(device, queue, cache, batch, &e) {
                 continue;
             }
             // (its own picture and where it stands)
             let mark = match e.look {
-                Look::Plate => None,
+                Look::Plate | Look::Level(_) => None,
                 Look::Switch | Look::Choice => {
                     let (off, on, wide) = if e.look == Look::Switch { SWITCH } else { CHOICE };
                     Some((if e.on { on } else { off }, [x, y + ((h - wide) / 2.0).round()]))

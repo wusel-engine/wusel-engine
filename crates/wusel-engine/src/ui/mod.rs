@@ -31,6 +31,7 @@ mod military;
 pub mod news;
 mod own_names;
 mod panels;
+pub mod people;
 pub(crate) mod peace;
 mod plate;
 mod pulse;
@@ -255,6 +256,8 @@ pub enum UiEvent {
     Write,
     /// Whom it is for: the next ones.
     Hearers,
+    /// They are for these from now on.
+    WriteTo(crate::session::Hearers),
     /// Tutorial window: "next" (script event COMMAND 1712).
     TutorialNext,
     /// Tutorial window's main text: "reset" (script event COMMAND 1711).
@@ -452,6 +455,10 @@ pub struct Ui {
     player: u8,
     /// How many there are in the match, once a page has listed them.
     players: usize,
+    /// The places (from 0) where somebody plays, and what the match knows of each place.
+    seated: Vec<usize>,
+    pub seats: Vec<people::Seat>,
+    signs: signs::Signs,
     /// Output size in pixels (for the tooltip box).
     pub screen: (u32, u32),
     /// Greyed building pictures (building set, image).
@@ -698,6 +705,9 @@ impl Ui {
             audio_saved: (100, 100),
             player: 1,
             players: 0,
+            seated: Vec::new(),
+            seats: Vec::new(),
+            signs: Default::default(),
             screen: (1600, 900),
             grey_pics: HashMap::new(),
             small_pics: HashMap::new(),
