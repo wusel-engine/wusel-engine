@@ -997,11 +997,12 @@ impl Game {
         let radius = info.working_area_radius.clamp(1, 30) as usize;
         let sp = Spiral::get();
         let n = sp.up_to(radius).len();
-        // (around the hut first, then where the area was moved to)
-        let round = if leave && b.work_center != (0, 0) { 2 * n } else { n };
+        // (around the hut first, then where the area was moved to; twice the land in the same time)
+        let moved = self.first_work_center(owner, b.btype).is_some_and(|first| first != b.work_center);
+        let (round, looks) = if leave && moved { (2 * n, 60) } else { (n, 30) };
         let mut cursor = b.search[0].0 as usize % round;
         let mut called = false;
-        for _ in 0..30 {
+        for _ in 0..looks {
             let s = sp.entries[cursor % n];
             let center = if cursor + n < round { at } else { center };
             cursor = (cursor + 1) % round;
