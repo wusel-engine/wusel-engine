@@ -6,6 +6,7 @@
 use wusel_formats::{install, map::MapFile};
 use wusel_game::dark::{self, bt};
 use wusel_game::entity::{Id, Kind};
+use wusel_game::fog::Fog;
 use wusel_game::game::{Command, Game};
 use wusel_game::grid::{Pos, Spiral};
 use std::sync::{Arc, OnceLock};
@@ -315,6 +316,32 @@ fn shaman_enslaves_civilians() {
     );
 }
 
+/// A map for six with a dark temple in it: nobody knows where it lies.
+#[test]
+fn nobody_sees_the_temple_of_others() {
+    let Some(mut g) = game("Map/Multiplayer/UnitedNations.map") else {
+        return;
+    };
+    let all: Vec<(u8, Pos)> = (1..=g.players.len() as u8)
+        .flat_map(|p| g.dark_buildings_of(p, &[bt::DARK_TEMPLE, bt::FORTRESS]).into_iter().map(move |t| (p, t)))
+        .map(|(p, t)| (p, pos(&g, t)))
+        .collect();
+    assert!(!all.is_empty());
+    let mut fogs: Vec<Fog> = (1..=g.players.len() as u8).map(|p| Fog::new(&g, p)).collect();
+    for step in 0..2 {
+        for f in &fogs {
+            for &(owner, at) in &all {
+                let seen = if f.player == owner { 0 } else { 7 };
+                assert_eq!(f.value(at), seen, "player {} and the temple of {owner} at {at:?}, step {step}", f.player);
+            }
+        }
+        for _ in 0..400 {
+            g.step(&[]);
+            fogs.iter_mut().for_each(|f| f.update(&g));
+        }
+    }
+}
+
 #[test]
 fn temple_strikes_enemies_on_green_land() {
     let Some(mut g) = game("Map/Campaign/dark03.map") else {
@@ -338,6 +365,8 @@ fn temple_strikes_enemies_on_green_land() {
         ids.push(id);
     }
     assert_eq!(ids.len(), 3);
+    let shown = |g: &Game| g.revealed.iter().filter(|r| r.at == tp && r.until > g.tick).map(|r| r.player).collect::<Vec<_>>();
+    assert!(shown(&g).is_empty());
     let uids: Vec<u32> = ids
         .iter()
         .map(|&i| g.entities.get(i).unwrap().uid)
@@ -360,6 +389,23 @@ fn temple_strikes_enemies_on_green_land() {
         .filter(|(i, u)| !g.entities.get(**i).is_some_and(|e| e.alive && e.uid == *u))
         .count();
     assert!(dead >= 2, "only {dead} of 3 swordsmen died");
+
+    // whoever is struck sees the temple, also when nobody is left there, and only for a moment
+    for &i in &ids {
+        if g.entities.get(i).is_some_and(|e| e.alive && e.owner == 1) {
+            g.kill(i);
+        }
+    }
+    let ends = g.revealed.iter().filter(|r| r.at == tp).map(|r| r.until).max().unwrap();
+    assert_eq!(g.revealed.iter().filter(|r| r.at == tp).map(|r| r.player).collect::<Vec<_>>(), [1]);
+    assert!(ends <= g.tick + 62, "{ends} at {}", g.tick);
+    let struck_at = g.tick;
+    g.revealed.iter_mut().filter(|r| r.at == tp).for_each(|r| r.until = struck_at + 5);
+    assert!(Fog::new(&g, 1).visible(tp));
+    run(&mut g, 5);
+    assert!(shown(&g).is_empty());
+    assert_eq!(Fog::new(&g, 1).value(tp), 7);
+    assert!(Fog::new(&g, 2).visible(tp), "its own player");
 }
 #[test]
 fn manakopter_transports_and_bowmen_shoot_it() {

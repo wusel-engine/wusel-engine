@@ -71,6 +71,9 @@ pub fn walks_freely(stype: u16) -> bool {
     stype == GARDENER || autonomous(stype)
 }
 
+/// So far around a dark temple or fortress its own player sees, and whoever it strikes.
+pub(crate) const TEMPLE_SEEN: i32 = 25;
+
 /// Dark temple or fortress of the Dark Tribe.
 pub fn is_dark_temple(tribe: u8, btype: u16) -> bool {
     tribe == DARK_TRIBE && matches!(btype, bt::DARK_TEMPLE | bt::FORTRESS)
