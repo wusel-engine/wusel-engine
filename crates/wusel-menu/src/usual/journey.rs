@@ -81,9 +81,13 @@ pub(super) fn campaigns(page: &Page, parts: &mut Parts, room: &Room, theme: &The
     let look = &theme.texts[Role::Label as usize];
     // (as large as they are meant to be, also in a game with wide letters)
     let letter = look.size * look.wide * 1.3;
+    // (how far one is stands there as a number, too: a narrow card has no room for both)
+    let notes = &theme.texts[Role::Note as usize];
+    let told = |i: &Item| i.note.chars().map(breadth).sum::<f32>() * notes.size * notes.wide;
+    let drawn = all.items.iter().map(told).fold(0.0, f32::max) + 120.0 <= each;
     let mut cards = cards(all.id, items.len(), each, high, {
         let items = items.clone();
-        move |n| card(&items[n], called(&items[n].name, each - 24.0, letter), chosen == Some(n), low)
+        move |n| card(&items[n], called(&items[n].name, each - 24.0, letter), chosen == Some(n), low, drawn)
     });
     cards.gap = Some(16.0);
     if let Kind::Rows(r) = &mut cards.kind {
@@ -128,8 +132,9 @@ fn called(name: &str, wide: f32, letter: f32) -> &str {
     }
 }
 
-/// One campaign: what it looks like, its name, and how far one is.
-fn card(i: &Item, name: &str, chosen: bool, low: bool) -> Node {
+/// One campaign: what it looks like, its name, and how far one is. `drawn`: that not only as a
+/// number.
+fn card(i: &Item, name: &str, chosen: bool, low: bool, drawn: bool) -> Node {
     let mut over = match i.pic {
         Some(p) => vec![picture(p, 1.0, 1.0).fill()],
         None => vec![space().fill()],
@@ -145,7 +150,7 @@ fn card(i: &Item, name: &str, chosen: bool, low: bool) -> Node {
         None => {}
     }
     let mut under = vec![note(&i.note).lines(1).wide()];
-    under.extend(i.steps.filter(|s| s.1 > 1).map(|s| steps(s.0.into(), s.1.into()).own(Align::Center)));
+    under.extend(i.steps.filter(|s| drawn && s.1 > 1).map(|s| steps(s.0.into(), s.1.into()).own(Align::Center)));
     let kids = vec![stack(over).fill(), label(name).lines(3), row(under).gap(12.0)];
     held(i, press(i.id, column(kids).gap(4.0))).plate(Plate::Card).chosen(chosen).fill().help(if i.help.is_empty() { &i.note } else { &i.help })
 }
