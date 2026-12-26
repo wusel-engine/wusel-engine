@@ -318,7 +318,8 @@ pub(super) fn campaign(page: &Page, parts: &mut Parts, room: &Room, theme: &Them
             panel.push(picture(p, h * if room.w < 1500.0 { 0.9 } else { 1.34 }, h));
         }
         let mut words = vec![head(title).lines(1)];
-        let line = seen.map(|i| if i.note.is_empty() { i.badge.to_string() } else { format!("{} · {}", i.badge, i.note) });
+        // (a number alone says nothing that its place on the way does not say)
+        let line = seen.filter(|i| !i.note.is_empty()).map(|i| format!("{} · {}", i.badge, i.note));
         words.extend(line.map(|t| note(&t).lines(1)));
         words.push(scroll(page.id.at(5), rich(text)));
         panel.push(column(words).gap(2.0).fill());
