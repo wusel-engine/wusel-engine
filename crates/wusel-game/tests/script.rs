@@ -265,6 +265,104 @@ fn start_resources_on_empty_multiplayer_map() {
     assert!(g.script.errors.is_empty(), "{:?}", g.script.errors);
 }
 
+/// The original's scripts get their house also on wrong ground, on foreign land and where something
+/// stands: only where everything is right and it is too steep, the next place is tried.
+#[test]
+fn scripts_put_houses_where_they_say() {
+    const FORESTER: u16 = 2;
+    let Some(mut g) = game("Map/Multiplayer/4 Isles.map") else {
+        return;
+    };
+    let start = g.players[0].start;
+    let near = |r: usize| wusel_game::grid::Spiral::get().up_to(r).iter().map(move |e| start.offset(e.dx.into(), e.dy.into()));
+    let level = |g: &Game, c| g.check_build(1, FORESTER, c).is_some_and(|b| b.dig.is_empty());
+    let at = near(25).find(|&c| level(&g, c)).unwrap();
+    let foot: Vec<_> = {
+        let info = g.building_info(g.tribe_of(1), FORESTER).unwrap();
+        info.footprint.cells(info.hotspot).map(|(dx, dy)| g.world.idx(at.offset(dx, dy))).collect()
+    };
+    let put = |g: &Game, by_rules: bool| {
+        let mut g = g.clone();
+        let id = g.script_add_building(at.x, at.y, 1, FORESTER, 4, by_rules);
+        g.entities.get(id).map(|e| e.pos)
+    };
+    assert_eq!((put(&g, true), put(&g, false)), (Some(at), Some(at)));
+    let with = |change: &dyn Fn(&mut Game, usize)| {
+        let mut g = g.clone();
+        foot.iter().for_each(|&i| change(&mut g, i));
+        g
+    };
+    let desert = with(&|g, i| g.world.ground[i] = 64);
+    let foreign = with(&|g, i| g.world.owner[i] = 2);
+    let taken = with(&|g, i| g.world.flags[i] |= wusel_game::world::flag::DECO);
+    for g in [desert, foreign, taken] {
+        assert_eq!(put(&g, false), Some(at));
+        assert_ne!(put(&g, true), Some(at));
+    }
+    // up and down, and all around belongs to somebody else and lies high: it cannot be levelled
+    let mut steep = g.clone();
+    foot.iter().enumerate().for_each(|(k, &i)| steep.world.height[i] = if k % 2 == 0 { 0 } else { 200 });
+    for c in near(60).filter(|&c| g.world.inside(c)).map(|c| g.world.idx(c)).filter(|i| !foot.contains(i)) {
+        steep.world.owner[c] = 2;
+        steep.world.height[c] = 200;
+    }
+    assert_ne!(put(&steep, false), Some(at));
+}
+
+/// With `WUSEL_DEEP=1`: which houses of the shipped missions stand elsewhere than the rules would have it.
+#[test]
+fn houses_of_the_missions() {
+    let Some(d) = install::find().filter(|_| std::env::var_os("WUSEL_DEEP").is_some()) else { return };
+    let mut list = Vec::new();
+    maps(&d.join("Map"), &mut list);
+    for p in list {
+        let Ok(m) = MapFile::open(&p) else { continue };
+        let setup = GameSetup::for_map_path(&m, &p, &rules().game_dir);
+        let script = String::from_utf8_lossy(setup.script.as_deref().unwrap_or_default()).into_owned();
+        let mut g = None;
+        for call in script.split("Buildings.AddBuilding").skip(1) {
+            let ring = if call.starts_with("Ex") { 24 } else { 4 };
+            let Some(args) = call.split_once('(').and_then(|c| c.1.split_once(')')).map(|a| a.0) else { continue };
+            let a: Vec<&str> = args.split(',').map(str::trim).collect();
+            let [x, y, player, kind] = a[..] else { continue };
+            let (Ok(x), Ok(y), Some(name)) = (x.parse::<i32>(), y.parse::<i32>(), kind.strip_prefix("Buildings.")) else { continue };
+            let player: u8 = player.parse().unwrap_or(1);
+            let btype = rules().names().g(&format!("BUILDING_{name}")) as u16;
+            let g = g.get_or_insert_with(|| Game::from_map_path(&m, &p, rules()).unwrap());
+            let put = |by_rules| {
+                let mut g = g.clone();
+                let id = g.script_add_building(x, y, player, btype, ring, by_rules);
+                g.entities.get(id).map(|e| (e.pos.x - x, e.pos.y - y))
+            };
+            println!("{}: {name} of {player} at {x}, {y}: {:?}, by the rules {:?}", p.file_name().unwrap().to_string_lossy(), put(false), put(true));
+        }
+    }
+}
+
+/// The first tower stands at the player's start, whatever the ground there is like, unless it is too steep.
+#[test]
+fn first_towers_stand_at_the_start() {
+    let Some(d) = install::find() else { return };
+    let mut list = Vec::new();
+    maps(&d.join("Map/Multiplayer"), &mut list);
+    let every = if std::env::var_os("WUSEL_DEEP").is_some() { 1 } else { 9 };
+    let (mut all, mut off) = (0, Vec::new());
+    for p in list.iter().step_by(every) {
+        let Ok(m) = MapFile::open(p) else { continue };
+        let g = Game::from_map_path(&m, p, rules()).unwrap();
+        for (i, player) in g.players.iter().enumerate() {
+            let own = |e: &&wusel_game::entity::Entity| e.owner == i as u8 + 1 && matches!(&e.kind, Kind::Building(b) if b.btype == 46);
+            let Some(tower) = g.entities.iter().filter(own).min_by_key(|e| e.pos.dist(player.start)) else { continue };
+            all += 1;
+            if tower.pos != player.start {
+                off.push(format!("{} {}: {:?}, not {:?}", p.display(), i + 1, tower.pos, player.start));
+            }
+        }
+    }
+    eprintln!("{all} towers, {} not at the start:\n{}", off.len(), off.join("\n"));
+    assert!(all > 5 && off.len() * 5 < all, "{} of {all}", off.len());
+}
+
 #[test]
 fn start_resources_levels_differ() {
     let Some((m, _)) = open("Map/Multiplayer/4 Isles.map") else {
