@@ -252,6 +252,10 @@ impl Look for S4Look {
         Some(image)
     }
 
+    fn in_files(&self, picture: PictureId) -> Option<InFiles> {
+        pictures::in_files(crate::look::PictureId(picture.0))
+    }
+
     fn native_zoom(&self) -> f32 {
         1.0 / SCALE
     }

@@ -13,15 +13,21 @@ struct Frame {
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(0) @binding(1) var atlas: texture_2d_array<f32>;
 @group(0) @binding(2) var linear: sampler;
+// Finer pictures, only for `paint_finer`: their colours, and how much of each pixel has the
+// player's.
+@group(1) @binding(0) var colours: texture_2d_array<f32>;
+@group(1) @binding(1) var masks: texture_2d_array<f32>;
+@group(1) @binding(2) var soft: sampler;
 
 struct In {
     // Top left corner and size in pixels of the target.
     @location(0) at: vec2<f32>,
     @location(1) size: vec2<f32>,
-    // Place in the atlas: x, y, width, height.
+    // Place in the atlas: x, y, width, height. Of a finer picture: its corners in
+    // 65535ths of the page.
     @location(2) texels: vec4<u32>,
     // Layer of the atlas; 1: shadow, 2: with player colours (right of the
-    // picture), 4 with 1: a shadow in the tint's colour.
+    // picture), 4 with 1: a shadow in the tint's colour, 8: a finer picture.
     @location(3) layer: vec2<u32>,
     @location(4) tint: vec4<f32>,
     // The player's colour for the brightnesses in `STEPS`.
@@ -66,10 +72,14 @@ fn place(@builtin(vertex_index) vertex: u32, in: In) -> Out {
     let size = vec2<f32>(in.texels.zw);
     // One texture pixel more on each side for soft edges.
     let texel = corner * (size + 2.0) - 1.0;
-    let at = in.at + texel * in.size / size;
+    var at = in.at + texel * in.size / size;
     var o: Out;
-    o.position = vec4(at.x / frame.size.x * 2.0 - 1.0, 1.0 - at.y / frame.size.y * 2.0, 0.0, 1.0);
     o.texel = texel;
+    if (in.layer.y & 8u) != 0u {
+        at = in.at + corner * in.size;
+        o.texel = mix(vec2<f32>(in.texels.xy), vec2<f32>(in.texels.zw), corner) / 65535.0;
+    }
+    o.position = vec4(at.x / frame.size.x * 2.0 - 1.0, 1.0 - at.y / frame.size.y * 2.0, 0.0, 1.0);
     o.texels = vec4<f32>(in.texels);
     o.layer = in.layer;
     o.tint = in.tint;
@@ -100,7 +110,42 @@ fn to_linear(c: vec3<f32>) -> vec3<f32> {
 
 @fragment
 fn paint(in: Out) -> @location(0) vec4<f32> {
-    let along = fwidth(in.texel);
+    return ordinary(in, fwidth(in.texel));
+}
+
+@fragment
+fn paint_finer(in: Out) -> @location(0) vec4<f32> {
+    let dx = dpdx(in.texel);
+    let dy = dpdy(in.texel);
+    if (in.layer.y & 8u) == 0u {
+        return ordinary(in, abs(dx) + abs(dy));
+    }
+    return finer(in, dx, dy);
+}
+
+// As in `fine.wgsl` of the crate `wusel-gpu`, which says why.
+fn finer(in: Out, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
+    let near = 0.5;
+    let c = textureSampleGrad(colours, soft, in.texel, in.layer.x, dx * near, dy * near);
+    if c.a < 5.0 / 255.0 {
+        discard;
+    }
+    let mask = textureSampleGrad(masks, soft, in.texel, in.layer.x, dx * near, dy * near).r;
+    let m = select(0.0, mask, (in.layer.y & 2u) != 0u);
+    // (this game has a colour of the player for each brightness)
+    let own = mix(c.rgb, player_color(vec3(c.g), in), m);
+    let rgb = own * in.tint.rgb;
+    let a = c.a * in.tint.a;
+    if frame.srgb == 0u {
+        return vec4(rgb * a, a);
+    }
+    let dark = 1.0 - smoothstep(0.0, 0.1, max(own.r, max(own.g, own.b)));
+    let covers = mix(a, 1.0 - pow(1.0 - a, 2.2), dark);
+    return vec4(to_linear(rgb) * covers, covers);
+}
+
+// `along`: texture pixels per pixel of the target.
+fn ordinary(in: Out, along: vec2<f32>) -> vec4<f32> {
     var c: vec4<f32>;
     if max(along.x, along.y) > 1.001 {
         // Made smaller: four samples per pixel.

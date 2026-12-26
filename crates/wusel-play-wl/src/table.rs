@@ -24,6 +24,7 @@ use std::sync::Arc;
 use wusel_formats_wl::Files;
 use wusel_formats_wl::po::Texts;
 use wusel_formats_wl::sheet::Picture;
+use wusel_gpu::fine::Maker;
 use wusel_gpu::layout::{Area, views};
 use wusel_gpu::sprite::Batch;
 use wusel_gpu::{Camera, Gpu};
@@ -361,6 +362,18 @@ impl Table {
     /// The pictures of [`Self::set_options`] are not to be seen yet.
     pub fn is_changing_looks(&self) -> bool {
         self.closet.is_changing()
+    }
+
+    /// Things that look like another game's may be shown with finer pictures than that has;
+    /// `None`: no more. Each view makes its own store for them when there is something to show.
+    pub fn set_finer(&mut self, maker: Option<Maker>) {
+        let mut all: Vec<&mut Dressed> = self.viewers.iter_mut().filter_map(|v| v.dressed.as_mut()).collect();
+        self.closet.set_finer(maker, &mut all);
+    }
+
+    /// Finer pictures of what was seen last are on their way.
+    pub fn is_loading(&self) -> bool {
+        self.viewers.iter().filter_map(|v| v.dressed.as_ref()).any(Dressed::is_loading)
     }
 
     /// Waits until the pictures of [`Self::set_options`] are there: for pictures and tests.
