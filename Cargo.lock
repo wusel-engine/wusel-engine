@@ -5193,6 +5193,7 @@ name = "wusel-options"
 version = "0.5.0"
 dependencies = [
  "serde_json",
+ "wusel-balance",
  "wusel-files",
  "wusel-share",
  "wusel-stats",

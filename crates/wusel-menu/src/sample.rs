@@ -291,11 +291,25 @@ fn built_in() -> Vec<Preset> {
     ids.iter().enumerate().map(|(n, id)| Preset { id: (*id).into(), built_in: true, base: n, ..Preset::default() }).collect()
 }
 
+/// Those with a balance that others made: the newest ones, and all versions.
+fn balances() -> impl Iterator<Item = Preset> {
+    use wusel_options::balances::{newest, of, versions};
+    newest().chain(versions()).filter_map(|p| {
+        let (b, stays) = of(&p.id)?;
+        let numbers = p.all_numbers().clone();
+        Some(Preset { id: p.id, built_in: true, since: b.date.clone(), stays, base: 2, numbers, ..Preset::default() })
+    })
+}
+
 fn numbers(game: GameId, subjects: usize) -> Numbers {
     let tribes = game.tribes().to_vec();
     const NAMES: [&str; 10] = ["Woodcutter", "Forester", "Sawmill", "Stonecutter", "Fisher", "Hunter", "Watchtower", "Castle", "Smithy", "Mill"];
     let mut stats = Vec::new();
     let mut titles = HashMap::new();
+    if game == GameId::S4 {
+        let (name, unit) = (wusel_options::balances::KEY.to_string(), Unit::Balance);
+        stats.push(Stat { name: name.clone(), old: &[], subject: Subject::General, of: String::new(), field: name, tribe: None, unit, original: 0, min: 0, max: 9999 });
+    }
     for n in 0..subjects {
         let (of, subject) = if n % 3 == 2 { (format!("SETTLER_{n}"), Subject::Unit) } else { (format!("BUILDING_{n}"), Subject::Building) };
         titles.insert(of.clone(), format!("{}{}", NAMES[n % 10], if n < 10 { String::new() } else { format!(" {}", n / 10 + 1) }));
@@ -902,10 +916,11 @@ pub fn many() -> World {
         p
     };
     let all: Vec<Preset> = (0..2000).map(preset).collect();
-    let working = Preset { id: wusel_options::working_id(1), name: "Vanilla+".into(), base: 1, values: BTreeMap::from([("zoom".into(), 6), ("repeat".into(), 0)]), ..Preset::default() };
+    let working = Preset { id: wusel_options::working_id(wusel_options::BUILTIN[1]), name: "Vanilla+".into(), base: 1, values: BTreeMap::from([("zoom".into(), 6), ("repeat".into(), 0)]), ..Preset::default() };
     w.presets.truncate(3);
     w.presets.push(working);
     w.presets.extend(all);
+    w.presets.extend(balances());
     w
 }
 
