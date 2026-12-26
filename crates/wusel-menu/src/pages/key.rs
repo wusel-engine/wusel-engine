@@ -305,12 +305,12 @@ impl Menu {
         }
         let mut lines: Vec<String> = k.wrong.iter().map(|_| self.t("key-wrong")).collect();
         lines.extend(self.state(&w.state, "generating"));
+        // (why there is another key than usual has to be seen without scrolling)
+        lines.extend(is_larger(&key).then(|| self.t("map-key-text-larger")));
         lines.extend(w.facts.iter().map(|(a, b)| format!("{a}: {b}")));
-        lines.push(self.t(match game {
-            GameId::S3 => "map-key-text-3",
-            _ if is_larger(&key) => "map-key-text-larger",
-            _ => "map-key-text",
-        }));
+        if !is_larger(&key) {
+            lines.push(self.t(if game == GameId::S3 { "map-key-text-3" } else { "map-key-text" }));
+        }
         let pic = (w.picture > 0).then(|| self.pic(Picture::Generated(w.picture))).flatten();
         let mut take = self.main("take", "generator-take", Some(Sign::Check));
         if k.wrong.is_some() {
