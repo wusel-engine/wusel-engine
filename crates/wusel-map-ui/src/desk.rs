@@ -228,6 +228,8 @@ pub struct Desk {
     pub(crate) file: Option<PathBuf>,
     /// The file for the game itself, once there is one.
     pub(crate) exported: Option<PathBuf>,
+    /// The last time a script has gone with it.
+    exported_script: bool,
     pub(crate) folder: PathBuf,
     autosaves: Option<PathBuf>,
     pub(crate) author: String,
@@ -436,6 +438,7 @@ impl Desk {
             highest: 0,
             file,
             exported: None,
+            exported_script: false,
             folder,
             autosaves,
             author,
@@ -539,7 +542,7 @@ impl Desk {
         self.recipe = None;
         self.hand.fit(&doc);
         self.ed = Editor::new(doc);
-        (self.file, self.exported) = (file, None);
+        (self.file, self.exported, self.exported_script) = (file, None, false);
         self.begin();
     }
 
@@ -1560,7 +1563,7 @@ impl Desk {
 
     pub(crate) fn export(&mut self, path: PathBuf) {
         self.keep_script();
-        self.keeper.ask(Task::Export { doc: Arc::new(self.ed.doc().clone()), path });
+        self.keeper.ask(Task::Export { doc: Arc::new(self.ed.doc().clone()), path, script: self.exported_script });
     }
 
     pub(crate) fn try_it(&mut self) {
@@ -1720,10 +1723,16 @@ impl Desk {
                     }
                 }
                 Done::Saved { path, .. } => log::debug!("a copy of the map: {}", path.display()),
-                Done::Exported(path) => {
-                    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                    let text = self.words.fill("map-saved", &[("file", &name)]);
-                    self.message(&text);
+                Done::Exported { path, script } => {
+                    let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                    if let Some(script) = &script {
+                        let text = self.words.fill("map-saved-both", &[("file", &name(&path)), ("script", &name(script))]);
+                        self.ui.notify(&text, 9.0);
+                    } else {
+                        let text = self.words.fill("map-saved", &[("file", &name(&path))]);
+                        self.message(&text);
+                    }
+                    self.exported_script = script.is_some();
                     self.exported = Some(path.clone());
                     self.out.push(Out::Exported(path));
                 }
