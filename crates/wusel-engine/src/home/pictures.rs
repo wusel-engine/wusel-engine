@@ -15,6 +15,7 @@ use wusel_match::setup::Tribe;
 use wusel_match::stats::Subject;
 use wusel_menu::world::{Picture, tag};
 use wusel_portraits::{Portrait, Portraits, Thing, Worn};
+use wusel_skin_original::Paintings;
 use wusel_ui::draw::Pic;
 
 /// Pixels of a map's preview, at most.
@@ -37,6 +38,10 @@ const KEEP: Duration = Duration::from_secs(2);
 enum What {
     /// Of a map.
     Preview(PathBuf),
+    /// One of our emblems.
+    Emblem(&'static str),
+    /// What a game has painted of this campaign, or this emblem of ours.
+    Painting(String, &'static str, bool),
     /// All of the land that is open and no more, to point at.
     Land(Box<HostMap>, Repeat),
     /// The same for a map that is not open here.
@@ -45,7 +50,7 @@ enum What {
     Tribe(Tribe),
     /// Something of a game: of the tribe with this number, or of whoever has it.
     Thing(GameId, Option<u8>, Thing),
-    /// Its main menu, in this language.
+    /// Its name as it writes it itself, in this language.
     Game(GameId, &'static str, bool),
     /// In the pictures of others, if they have some for it.
     Dressed(Tribe, Thing, Worn),
@@ -73,9 +78,12 @@ fn make(asked: &Receiver<(Pic, What)>, send: &Sender<(Pic, Image)>) {
     let mut waiting: Vec<(Pic, What)> = Vec::new();
     // the map that was repeated last: often it is wanted again
     let mut open: Option<HostMap> = None;
+    // (the pages of the menu are large, and a list shows several of them)
+    let mut paintings: Option<Paintings> = None;
+    let emblem = |name| wusel_drawings::emblems::emblem(name, MAP.0, MAP.1).map(|e| Image { w: e.width, h: e.height, rgba: e.rgba });
     loop {
         if waiting.is_empty() {
-            let next = match portraits.is_open() {
+            let next = match portraits.is_open() || paintings.is_some() {
                 true => asked.recv_timeout(KEEP),
                 false => asked.recv().map_err(|_| RecvTimeoutError::Disconnected),
             };
@@ -83,6 +91,7 @@ fn make(asked: &Receiver<(Pic, What)>, send: &Sender<(Pic, Image)>) {
                 Ok(next) => waiting.push(next),
                 Err(RecvTimeoutError::Timeout) => {
                     portraits.close();
+                    paintings = None;
                     continue;
                 }
                 Err(RecvTimeoutError::Disconnected) => return,
@@ -106,12 +115,21 @@ fn make(asked: &Receiver<(Pic, What)>, send: &Sender<(Pic, Image)>) {
                 let found = portraits.dressed(tribe, &thing, &worn).or_else(|| portraits.find(tribe.game, Some(tribe.number), &thing));
                 found.map(|p| framed(&p, matches!(thing, Thing::Good(_))))
             }
+            What::Emblem(name) => emblem(name),
+            What::Painting(campaign, name, fine) => {
+                if paintings.as_ref().is_none_or(|p| p.fine != fine) {
+                    paintings = wusel_match::files::folder(GameId::S4).map(|f| Paintings::new(&f, fine));
+                }
+                let made = paintings.as_mut().and_then(|p| p.get(&campaign).inspect_err(|e| log::info!("no painting of {campaign}: {e}")).ok());
+                made.or_else(|| emblem(name))
+            }
             What::Game(game, language, fine) => {
                 // (all of them are to be seen at once, and nobody waits for the slowest)
                 let send = send.clone();
                 std::thread::spawn(move || {
-                    let made = wusel_match::files::folder(game).and_then(|f| wusel_skin_original::poster(game, &f, language, fine));
-                    made.map(|i| send.send((pic, i)))
+                    let made = wusel_match::files::folder(game).and_then(|f| wusel_skin_original::logo(game, &f, language, fine));
+                    // (one without a size says that there is none)
+                    send.send((pic, made.unwrap_or(Image { w: 0, h: 0, rgba: Vec::new() })))
                 });
                 None
             }
@@ -164,7 +182,8 @@ fn land(map: &HostMap, repeat: &Repeat) -> Option<Image> {
 }
 
 impl Pictures {
-    /// Ask for a picture. What cannot be drawn stays the skin's empty frame.
+    /// Ask for a picture. What cannot be drawn stays the skin's empty frame; that there is no name of
+    /// a game is said with a picture without a size.
     pub fn want(&self, pic: Pic, what: &Picture, campaigns: &[Campaign]) {
         let mission = |campaign: &str, mission: Option<&str>| {
             let c = campaigns.iter().find(|c| c.id == campaign)?;
@@ -185,6 +204,8 @@ impl Pictures {
         };
         let what = match what {
             Picture::Map(path) => Some(What::Preview(path.clone())),
+            Picture::Emblem(name) => Some(What::Emblem(name)),
+            Picture::Painting(campaign, name) => Some(What::Painting(campaign.clone(), name, super::look::fine())),
             Picture::Campaign(c) => mission(c, None).map(|p| What::Preview(p.to_owned())),
             Picture::Mission(c, m) => mission(c, Some(m)).map(|p| What::Preview(p.to_owned())),
             Picture::Tribe(tribe) => Some(What::Tribe(*tribe)),

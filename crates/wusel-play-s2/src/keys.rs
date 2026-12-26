@@ -117,8 +117,9 @@ const TABLE: &[Line] = {
         (O(Own::Quit), "Alt+'q'", "", None, "", ""),
         (O(Own::Bar), "", "", None, "PadMenu", ""),
         (O(Own::Settings), "", "Shift+F12", None, "", ""),
-        // (in the original its key opens a file)
-        (O(Own::SkipMinute), "", "", None, "", ""),
+        // (F9 opens a file in the original, and F12 its menu: with the keys of the original this has
+        // another one, with those of all games it is on both)
+        (O(Own::SkipMinute), "", "Ctrl+F12", None, "", ""),
     ]
 };
 
@@ -290,14 +291,31 @@ mod tests {
         }
     }
 
-    /// With the keys that every game has F9 is a minute ahead, or nothing; never the file.
+    /// With the keys that every game has F9 and F12 are a minute ahead, or nothing; never the file
+    /// or the menu. With those of the original they are what they were.
     #[test]
-    fn f9_skips_a_minute() {
+    fn f9_and_f12_skip_a_minute() {
         use wusel_input::chord::Input;
-        for keys in all().filter(|k| k.layout.same) {
-            for (extras, does) in [(true, vec![keys.action(Own::SkipMinute)]), (false, vec![])] {
-                let f9 = keys.bindings(PadStyle::Strategy, extras, false).find(Context::Match, &[Input::Key(key::Key::F9)], key::Mods::NONE, &[]);
-                assert_eq!(f9.iter().map(|f| f.0).collect::<Vec<_>>(), does, "{:?} {extras}", keys.layout);
+        for keys in all() {
+            let does = |extras: bool, key: key::Key, mods: key::Mods| {
+                let found = keys.bindings(PadStyle::Strategy, extras, false).find(Context::Match, &[Input::Key(key)], mods, &[]);
+                found.iter().map(|f| f.0).collect::<Vec<_>>()
+            };
+            let minute = keys.action(Own::SkipMinute);
+            for (key, original) in [(key::Key::F9, keys.action(Own::ReadMe)), (key::Key::F12, Action::GameMenu)] {
+                for extras in [true, false] {
+                    let wanted = match (keys.layout.same, extras) {
+                        (false, _) => vec![original],
+                        (true, true) => vec![minute],
+                        (true, false) => vec![],
+                    };
+                    assert_eq!(does(extras, key, key::Mods::NONE), wanted, "{key:?} {:?} {extras}", keys.layout);
+                }
+            }
+            if !keys.layout.same {
+                assert_eq!(does(true, key::Key::F12, key::Mods::CTRL), [minute], "{:?}", keys.layout);
+                // (without it, it is F12 as ever)
+                assert_eq!(does(false, key::Key::F12, key::Mods::CTRL), [Action::GameMenu], "{:?}", keys.layout);
             }
         }
     }

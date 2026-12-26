@@ -4,7 +4,7 @@
 //! thread, shown on the page and handed to [`crate::report`]. How it went is said on the page, or
 //! wherever people are by then.
 
-use super::{Home, over};
+use super::{Act, Home, over};
 use crate::report::{self, Parts, Playing, Raw, Words, crashed, queue};
 use crate::scene::Scene;
 use crate::session::Session;
@@ -15,6 +15,8 @@ use wusel_input::draw::Image;
 use wusel_menu::Written;
 use wusel_menu::world::{Report, ReportPart, Reporting as State, WaitingReport};
 use wusel_ui::draw::Pic;
+use winit::event::{ElementState, KeyEvent};
+use winit::keyboard::{KeyCode, PhysicalKey};
 
 /// The report that is being written.
 #[derive(Default)]
@@ -150,7 +152,20 @@ pub(crate) fn from_match(r: &mut Running, by: Option<u8>, part: over::Share) {
     }
 }
 
+/// With Ctrl that is the key for it on all pages, as it is in the matches: alone it is the full screen.
+pub(super) fn is_key(e: &KeyEvent) -> bool {
+    e.physical_key == PhysicalKey::Code(KeyCode::F11) && e.state == ElementState::Pressed && !e.repeat
+}
+
 impl Home {
+    /// Somebody has pressed the key for it.
+    pub(super) fn ask_report(&mut self) {
+        // (what they write there stays)
+        if self.menu.page() != "report" {
+            self.acts.push(Act::Report);
+        }
+    }
+
     /// The page, while the parts are on their way.
     pub(crate) fn open_report(&mut self, coming: Receiver<Parts>) {
         crashed::told();

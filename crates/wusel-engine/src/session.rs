@@ -173,6 +173,14 @@ impl Session {
         }
     }
 
+    /// What the savegame had for the curves of the statistics, once.
+    pub fn take_curves(&mut self) -> Vec<u8> {
+        match self {
+            Session::Local { desk, .. } => std::mem::take(&mut desk.curves),
+            _ => Vec::new(),
+        }
+    }
+
     /// What the computer players running here remember, for a savegame.
     pub fn crew_memory(&self) -> Vec<u8> {
         match self {

@@ -110,7 +110,7 @@ pub fn main(app: AndroidApp) {
             .with_tag("wusel-engine")
             .with_filter(
                 android_logger::FilterBuilder::new()
-                    .parse("info,wgpu_core=warn,wgpu_hal=warn,naga=warn,symphonia_bundle_mp3=warn")
+                    .parse("info,wgpu_core=warn,wgpu_hal=warn,naga=warn,symphonia_bundle_mp3=error")
                     .build(),
             ),
     );

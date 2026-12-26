@@ -1947,6 +1947,10 @@ impl ApplicationHandler for App {
                     r.mode.mouse_button()
                 }
                 WindowEvent::Touch(_) => r.mode.touch(),
+                // (also while pages of the menu are open, which have keys with Ctrl, too)
+                WindowEvent::ModifiersChanged(m) => {
+                    (r.shift, r.ctrl, r.alt) = (m.state().shift_key(), m.state().control_key(), m.state().alt_key());
+                }
                 WindowEvent::CursorLeft { .. } => r.pointer_in = false,
                 WindowEvent::Focused(f) => r.focused = *f,
                 WindowEvent::Occluded(o) => r.unseen = *o,
@@ -2670,7 +2674,7 @@ fn run_all() -> Result<()> {
     paths::use_argument();
     let mut notes = env_logger::Builder::from_env(
         env_logger::Env::default()
-            .default_filter_or("info,wgpu_core=warn,wgpu_hal=warn,symphonia_bundle_mp3=warn"),
+            .default_filter_or("info,wgpu_core=warn,wgpu_hal=warn,symphonia_bundle_mp3=error"),
     );
     console::begin(&mut notes);
     let notes = notes.build();
@@ -3345,20 +3349,20 @@ fn update_cursor(r: &mut Running, el: &ActiveEventLoop) {
     }
     let raw = keys::held(r.shift, r.ctrl, r.alt);
     let held = if r.scene.is_some() { hands::keys(r).would_mean(keys::Hand::Order, raw) } else { Mods::default() };
+    let scrolling = r.drag.is_some() && (r.right.is_none() || hands::has_moved(&r.begun));
     let id = r.scene.as_ref().filter(|_| !covered).map(|sc| {
-        let scrolling = r.drag.is_some() && (r.right.is_none() || hands::has_moved(&r.begun));
         cursor::choose(
             sc,
             cursor::Input {
                 shift: held.shift,
                 ctrl: held.ctrl,
                 alt: held.alt,
-                scrolling,
+                scrolling: scrolling && options::dragging() != options::Dragging::Stays,
             },
         )
     });
     if let Some(sc) = r.scene.as_mut() {
-        sc.scrolling = id == Some(cursor::res::SCROLL);
+        sc.scrolling = scrolling && !matches!(id, None | Some(cursor::res::PAUSED));
     }
     r.cursors.show(el, &r.window, cursor::Look::new(id.map_or(of_pages, cursor::in_scene), painted));
 }
@@ -3375,8 +3379,11 @@ fn paint_pointer(r: &mut Running, frame: &wgpu::TextureView) {
     if let Some((x, y)) = r.hold.from() {
         // (the tables of the other games paint what is theirs)
         let ours = r.scene.is_some() && !home::over::is_open(r) && r.beside.as_ref().is_none_or(|b| b.play.holds_pointer().is_none());
-        if ours && !options::on("drag_hides_pointer") {
-            r.cursors.paint_mark(&r.gpu, r.format, frame, (r.config.width, r.config.height), (x as f32, y as f32));
+        let (screen, at) = ((r.config.width, r.config.height), (x as f32, y as f32));
+        match options::dragging() {
+            options::Dragging::Original if ours => r.cursors.paint_mark(&r.gpu, r.format, frame, screen, at),
+            options::Dragging::Stays if ours => r.cursors.paint_held(&r.gpu, r.format, frame, screen, at),
+            _ => {}
         }
         return;
     }
@@ -3620,6 +3627,8 @@ fn load_into(r: &mut Running, path: &std::path::Path) {
             log::info!("loaded {}", path.display());
             sc.flow = Default::default();
             sc.ui.script = Default::default();
+            sc.recall();
+            r.views.iter_mut().for_each(|v| v.scene.ui.share_history(&sc.ui));
             sc.init_flow(None);
         }
         Err(e) => {

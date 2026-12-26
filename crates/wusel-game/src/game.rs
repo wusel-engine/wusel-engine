@@ -994,7 +994,7 @@ impl Game {
                     let input = |p: &Id| self.entities.pile(*p).is_some_and(|p| matches!(p.role, PileRole::Deliver | PileRole::Trade));
                     let own = self.entities.building(id).map_or(&[][..], |b| &b.piles[..]);
                     let own: Vec<Id> = own.iter().copied().filter(input).collect();
-                    self.carriers_let_go(&own);
+                    self.carriers_let_go(&own, false);
                 }
                 if !on {
                     // a stopped building's requests are removed
@@ -1026,7 +1026,7 @@ impl Game {
                         let slot = |p: &Id| self.entities.pile(*p).is_some_and(|p| p.good == good);
                         let slots = self.entities.building(id).map_or(&[][..], |b| &b.piles[..]);
                         let slots: Vec<Id> = slots.iter().copied().filter(slot).collect();
-                        self.carriers_let_go(&slots);
+                        self.carriers_let_go(&slots, false);
                     }
                 }
             }

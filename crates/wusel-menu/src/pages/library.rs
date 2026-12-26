@@ -62,7 +62,7 @@ impl Menu {
 
     fn library_row(&self, i: &Offer) -> Item {
         let row = Item {
-            badge: badge(&i.tag).into(),
+            badge: self.badge_of(&i.tag).into(),
             pic: if i.drawn { self.pic(Picture::Offer(i.id.clone())) } else { None },
             ..Item::new(self.id(&format!("item:{}", i.id)), &i.title)
         };

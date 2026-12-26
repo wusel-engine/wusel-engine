@@ -357,7 +357,7 @@ impl Home {
     /// For the settings over a match ([`Home::over_match`]): whoever waits for them does
     /// not wait for campaigns and savegames, too.
     /// In the menu of the original games they are those of this one.
-    pub(super) fn prepare_settings(size: (u32, u32), under: Under) -> Prepared {
+    fn prepare_settings(size: (u32, u32), under: Under) -> Prepared {
         Self::prepare_with(size, under, Self::settings)
     }
 
@@ -393,6 +393,8 @@ impl Home {
             short: few(wusel_options::SHORT, folders::phone()),
             topics: few(wusel_options::TOPICS, folders::phone()),
             update: gather::update(),
+            update_came: crate::updater::came_later(),
+            home: settings::get().original.and_then(|t| gather::game_of(&t)),
             keeping: beside::keeping(false),
             installing: crate::setup::wanted().then(crate::setup::state),
             own_copies: own::offered(),
@@ -553,7 +555,7 @@ impl Home {
             // nothing else makes sense without them, and whoever comes for the first
             // time hears why one of them cannot be played
             _ if w.have().is_empty() || w.first && w.games.iter().any(|g| g.problem.is_some()) => "files",
-            _ if w.first => "welcome",
+            _ if w.first => w.questions(),
             _ => "start",
         }
     }
@@ -704,7 +706,7 @@ impl Home {
     /// The game whose pointer the pages have.
     pub fn pointer(&self) -> Option<GameId> {
         match self.look.which {
-            Which::Original(g, ..) => Some(g),
+            Which::Original(g, ..) | Which::Drawn(g, _) => Some(g),
             Which::Ours(_) | Which::Stone(_) => None,
         }
     }
@@ -941,6 +943,10 @@ impl Home {
     fn look(&mut self) {
         let mut changed = false;
         for (pic, i) in self.pictures.take() {
+            if i.w == 0 {
+                self.menu.no_picture(&mut self.ui, pic);
+                continue;
+            }
             self.ui.lend(pic, i.w as f32, i.h as f32);
             self.fresh.push_back((pic, i));
         }
@@ -1043,6 +1049,7 @@ impl Home {
         if update != self.menu.world.update {
             self.menu.world.news = gather::news(&update);
             self.menu.world.update = update;
+            self.menu.world.update_came = crate::updater::came_later();
             changed = true;
         }
         if changed {
@@ -1342,8 +1349,15 @@ pub fn progress() -> Progress {
 /// The player won a mission. `seconds`: only if the time counts, that is without cheats.
 pub fn won(mission: &Mission, seconds: Option<u32>) {
     let now = std::time::UNIX_EPOCH.elapsed().map_or(0, |t| t.as_secs());
+    keep_progress(|all| {
+        all.won(&mission.campaign, &mission.id, wusel_catalog::Win::new(mission.difficulty, Some(now), seconds));
+    });
+}
+
+/// Change what is stored of the campaigns.
+fn keep_progress(change: impl FnOnce(&mut Progress)) {
     let mut all = progress();
-    all.won(&mission.campaign, &mission.id, wusel_catalog::Win::new(mission.difficulty, Some(now), seconds));
+    change(&mut all);
     if let Err(e) = all.save(&crate::platform::get().save_dir()) {
         log::warn!("campaign progress: {e}");
     }

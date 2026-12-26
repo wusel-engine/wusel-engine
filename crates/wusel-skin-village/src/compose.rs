@@ -597,6 +597,9 @@ impl<'a> Maker<'a> {
         } else if table {
             // (a long name of a computer player on one line)
             if s.rack { 0.315 } else { 0.36 }
+        } else if &*self.page.kind == "news" {
+            // (a number and a day need little room, what is told about them needs much)
+            (500.0 / s.w).clamp(0.3, 0.5)
         } else {
             0.5
         };

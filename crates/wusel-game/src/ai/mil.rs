@@ -133,7 +133,8 @@ pub struct MilAi {
     pub attack: Attack,
     /// Tower occupation assignments: (tower, unit, unit uid).
     pub occupation: Vec<(Id, Id, u32)>,
-    /// Roman medics are recruited while the squad agent asks for specialists.
+    /// Roman medics are recruited only as long as there are fewer specialists than
+    /// [`MilAi::weapon_orders`] wants; it decides that anew every time.
     pub want_specialists: bool,
     pub priests: Vec<Priest>,
     /// Own fighter count and value told to the attack agent.
@@ -276,7 +277,7 @@ impl MilAi {
                     g.entities.get(u).is_some_and(|e| e.alive && e.uid == uid)
                         && g.unit(u)
                             .is_some_and(|x| x.building == 0 || x.building == t)
-                        && g.mil.towers.get(&t).is_some_and(|tw| !tw.occupied)
+                        && (g.mil.towers.get(&t).is_some_and(|tw| !tw.occupied) || Self::is_site(g, player, t))
                 });
                 (0, 0)
             }
@@ -529,11 +530,35 @@ impl MilAi {
             // tower occupation
             self.occupy(g, player, pa, id);
         }
+        if pa.sturdy(g) {
+            self.wait_at_sites(g, player, pa);
+        }
         if alarm {
             let due = g.tick + 15;
             self.wake(ag::SQUADS, due);
         }
         (0, 0)
+    }
+
+    fn is_site(g: &Game, player: u8, tower: Id) -> bool {
+        g.entities.get(tower).is_some_and(|e| e.alive && e.owner == player) && g.entities.building(tower).is_some_and(|b| bt::is_tower(b.btype) && b.site.is_some())
+    }
+
+    /// Somebody is there already when a tower is finished: until then its land is nobody's.
+    fn wait_at_sites(&mut self, g: &mut Desk, player: u8, pa: &PlayerAi) {
+        const SOON: u8 = 50;
+        let next = pa.census.buildings.iter().find(|x| {
+            !x.built && x.progress >= SOON && bt::is_tower(x.btype) && Self::is_site(g, player, x.id) && self.occupation.iter().all(|o| o.0 != x.id)
+        });
+        let Some((tower, btype, at)) = next.map(|x| (x.id, x.btype, x.pos)) else { return };
+        let Some(info) = super::info(g, g.tribe_of(player), btype) else { return };
+        let to = at.offset(info.flag.0, info.flag.1);
+        // (only of those who have nothing else to do, and of them the one who is of the least use)
+        let free = self.pool(g, player, pa);
+        let who = free.iter().filter(|u| warrior_type(u.1) == wt::SWORD).min_by_key(|u| (u.1, u.2.dist(to), u.0));
+        let Some(who) = who.map(|u| u.0) else { return };
+        self.occupation.push((tower, who, g.entities.get(who).map_or(0, |e| e.uid)));
+        g.ai_cmd(player, Command::MoveUnits { player, ids: vec![who], to, flags: 0 });
     }
 
     fn occupy(&mut self, g: &mut Desk, player: u8, pa: &PlayerAi, tower: Id) {
@@ -543,14 +568,19 @@ impl MilAi {
         if t.occupied || t.slots.iter().any(|&s| s != 0) {
             return;
         }
-        if g.mil.units.values().any(|u| u.building == tower)
-            || self.occupation.iter().any(|o| o.0 == tower)
-        {
+        if g.mil.units.values().any(|u| u.building == tower) {
             return;
         }
         let Some(tpos) = g.entities.get(tower).map(|e| e.pos) else {
             return;
         };
+        if let Some(&(_, who, _)) = self.occupation.iter().find(|o| o.0 == tower) {
+            // (he has waited outside until it was finished)
+            if pa.sturdy(g) && g.unit(who).is_some_and(|u| u.free() && u.dest.is_none()) {
+                g.ai_cmd(player, Command::MoveUnits { player, ids: vec![who], to: tpos, flags: 0 });
+            }
+            return;
+        }
         let pool = self.pool(g, player, pa);
         let mut cand = pool
             .iter()
@@ -902,10 +932,7 @@ impl MilAi {
             taken += 1;
         }
         while sp < ((sw + bw) / 6).min(4) {
-            let Some((id, _)) = take(pool, &|t| warrior_type(t) == wt::SPECIAL) else {
-                self.want_specialists = true;
-                break;
-            };
+            let Some((id, _)) = take(pool, &|t| warrior_type(t) == wt::SPECIAL) else { break };
             sp += 1;
             new.push(id);
         }
@@ -1022,6 +1049,7 @@ impl MilAi {
         };
         let tribe = g.tribe_of(player);
         let mut special = 0;
+        self.want_specialists = false;
         let enough = match pa.dial(super::steer::dial::SPECIAL) {
             Some(percent) => (sw + bw) * i64::from(percent) / 100,
             None if pa.level != 1 => (sw + bw) / 8,
@@ -1055,6 +1083,7 @@ impl MilAi {
                 .map(|e| (e.weapons + e.units) as i64)
                 .sum();
             if rel <= 0 || fighters * 100 > rel * enemies {
+                self.want_specialists = false;
                 return self.set_weapon_orders(g, player, pa, 0, 0, 0, armor);
             }
         }

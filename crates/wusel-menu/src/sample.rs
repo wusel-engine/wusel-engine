@@ -717,6 +717,7 @@ pub fn full() -> World {
         honours: (0..24).map(honour).collect(),
         credits: vec![Credit { name: "Everybody who tested".into(), text: "And told us what was wrong.".into(), page: None }],
         update: Update::Ready("0.3.1".into()),
+        update_came: true,
         news: news(),
         welcome: vec!["updates".into(), "crashes".into()],
         memory: Memory { last: plans(GameId::S4).into_iter().next().map(|p| Plan { id: String::new(), name: String::new(), star: false, ..p }), ..Memory::default() },
@@ -935,6 +936,7 @@ pub fn first(name: &str) -> World {
             "found" => vec![game("s3", "S3", None), game("s4", "S4", None)],
             _ => Vec::new(),
         },
+        originals: GameId::ALL.to_vec(),
         library: library.collect(),
         library_state: Net::Ready,
         ..empty()

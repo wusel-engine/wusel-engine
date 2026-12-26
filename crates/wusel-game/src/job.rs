@@ -755,6 +755,34 @@ impl Game {
         }
     }
 
+    /// What a carrier was to fetch is there for others again, and nobody waits for it any more.
+    fn nobody_comes(&mut self, run: &JobRun, carrying: u8) {
+        if carrying == 0 {
+            if let Some(p) = self.entities.pile_mut(run.source) {
+                p.leaving = p.leaving.saturating_sub(1);
+            }
+            self.release_slot_if_empty(run.source);
+        }
+        if let Some(p) = self.entities.pile_mut(run.dest) {
+            p.coming = p.coming.saturating_sub(1);
+        }
+        self.release_slot_if_empty(run.dest);
+    }
+
+    /// Somebody who was on his way for a good or a tool is no more: others may have it.
+    pub(crate) fn never_arrives(&mut self, id: Id) {
+        let Some((activity, carrying)) = self.entities.settler(id).map(|s| (s.activity.clone(), s.carrying)) else { return };
+        match activity {
+            Activity::Job(run) if run.return_to.is_some() => self.nobody_comes(&run, carrying),
+            Activity::Convert { tool_pile, .. } => {
+                if let Some(p) = self.entities.pile_mut(tool_pile) {
+                    p.leaving = p.leaving.saturating_sub(1);
+                }
+            }
+            _ => {}
+        }
+    }
+
     pub(crate) fn job_failed(&mut self, id: Id, run: &JobRun) {
         if run.return_to.is_some() {
             let carrying = self.entities.settler(id).map_or(0, |s| s.carrying);
@@ -764,13 +792,14 @@ impl Game {
     }
 
     /// Whoever carries something to these piles or is on his way to fetch something there puts
-    /// down what he has and is free where he is.
-    pub(crate) fn carriers_let_go(&mut self, piles: &[Id]) {
+    /// down what he has and is free where he is; with `brings_on` a good in his hands still gets there.
+    pub(crate) fn carriers_let_go(&mut self, piles: &[Id], brings_on: bool) {
         let there = |e: &Entity| match &e.kind {
             Kind::Settler(s) => match &s.activity {
                 Activity::Job(run) if run.return_to.is_some() => {
                     let fetches = s.carrying == 0 && run.source != 0 && piles.contains(&run.source);
-                    (fetches || run.dest != 0 && piles.contains(&run.dest)).then(|| (e.id, run.clone()))
+                    let brings = run.dest != 0 && piles.contains(&run.dest) && !(brings_on && s.carrying != 0);
+                    (fetches || brings).then(|| (e.id, run.clone()))
                 }
                 _ => None,
             },
@@ -790,16 +819,7 @@ impl Game {
         // reserved, afterwards only the destination)
         let carrying = self.entities.settler(id).map_or(0, |s| s.carrying);
         if run.return_to.is_some() {
-            if carrying == 0 {
-                if let Some(p) = self.entities.pile_mut(run.source) {
-                    p.leaving = p.leaving.saturating_sub(1);
-                }
-                self.release_slot_if_empty(run.source);
-            }
-            if let Some(p) = self.entities.pile_mut(run.dest) {
-                p.coming = p.coming.saturating_sub(1);
-            }
-            self.release_slot_if_empty(run.dest);
+            self.nobody_comes(run, carrying);
         }
         let carrying = self.entities.settler(id).map_or(0, |s| s.carrying);
         if carrying != 0 {

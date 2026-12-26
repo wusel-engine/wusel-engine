@@ -321,6 +321,12 @@ fn the_table_says_all_slots_and_ids() {
         ("help", "main"),
         // (behind "More")
         ("setup", "rules"),
+        // (at the first start)
+        ("games", "manner"),
+        ("games", "rules"),
+        ("saves", "more"),
+        // (with a second person)
+        ("start", "people"),
     ];
     for kind in KINDS.into_iter().filter(|k| *k != "mind") {
         let slots = row(kind).split('|').nth(2).unwrap();

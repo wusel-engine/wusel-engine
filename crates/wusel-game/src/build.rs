@@ -1017,6 +1017,8 @@ impl Game {
 
     /// A site that is stopped lets everybody go who works for it or brings it something;
     /// what has been levelled, built and brought stays.
+    /// Goods that are on their way are dropped there and then; not so for our own computer players
+    /// ([`Game::brings_on`]).
     pub(crate) fn stop_site(&mut self, id: Id) {
         let Some(site) = self.entities.building_mut(id).and_then(|b| {
             b.priority &= b.site.is_none();
@@ -1041,7 +1043,8 @@ impl Game {
                 self.builder_rest(b);
             }
         }
-        self.carriers_let_go(&piles);
+        let brings_on = self.brings_on(self.entities.get(id).map_or(0, |e| e.owner));
+        self.carriers_let_go(&piles, brings_on);
     }
 
     pub fn demolish(&mut self, id: Id, by_player: bool) {
@@ -1062,7 +1065,7 @@ impl Game {
         self.falls.push(crate::game::Fall { at, btype: b.btype, big: info.big, destroyed: !by_player });
         // whoever brings something here or was to fetch something is free where he is
         let own: Vec<Id> = b.site.iter().flat_map(|s| s.piles).chain(b.piles.iter().copied()).filter(|&p| p != 0).collect();
-        self.carriers_let_go(&own);
+        self.carriers_let_go(&own, false);
         // (builders who have worked step aside, once the place is clear)
         let hammered = |b: &Id| matches!(self.entities.settler(*b).map(|s| &s.activity), Some(Activity::Build { until, .. }) if *until != 0);
         let tired: Vec<Id> = b.site.iter().flat_map(|s| s.builders.iter().map(|b| b.1)).filter(hammered).collect();

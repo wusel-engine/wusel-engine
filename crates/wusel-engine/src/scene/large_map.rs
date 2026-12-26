@@ -1,5 +1,5 @@
-//! The option `large_map`: a sign at the small map shows it larger, over the match, and does all
-//! that the small one does. Each press makes it larger, the last one closes it.
+//! The option `large_map`: a sign at the small map shows it as large as the view has room for, over
+//! the match, and does all that the small one does. The next press closes it.
 
 use std::collections::HashMap;
 
@@ -8,7 +8,7 @@ use wusel_match::GameId;
 
 use super::Scene;
 use crate::gpu::Gpu;
-use crate::minimap::{self, Minimap, SMALL, Shape, Shown};
+use crate::minimap::{self, Minimap, Shape, Shown};
 use crate::sprite::{SpriteRef, linear};
 
 /// Times as large as the small map: how many pixels of its own the picture has for each of the
@@ -28,8 +28,8 @@ struct Large {
 
 #[derive(Default)]
 pub(super) struct LargeMap {
-    /// 0: closed.
-    step: usize,
+    /// It is to be there.
+    wanted: bool,
     open: Option<Large>,
     pictures: HashMap<(u32, u32), SpriteRef>,
     pinched: f32,
@@ -40,66 +40,55 @@ fn sides((times, zoom): (i32, i32)) -> [f32; 2] {
     [(shape.w as i32 * zoom) as f32, (shape.h as i32 * zoom) as f32]
 }
 
-/// What a view has room for: one size beside the small map, and the largest.
-fn steps((w, h): (u32, u32)) -> Vec<(i32, i32)> {
+/// The largest that a view has room for.
+fn largest((w, h): (u32, u32)) -> Option<(i32, i32)> {
     let room = [w as f32 - LEFT - EDGE, h as f32 - 2.0 * EDGE];
-    let fits = |s: &(i32, i32)| sides(*s).into_iter().zip(room).all(|(side, room)| side <= room);
-    let mut all = SIZES.into_iter().filter(fits);
-    let Some(first) = all.next() else { return Vec::new() };
-    [first].into_iter().chain(all.last()).collect()
+    SIZES.into_iter().rev().find(|s| sides(*s).into_iter().zip(room).all(|(side, room)| side <= room))
 }
 
 /// Where the upper left corner of this one is.
 fn place(size: (i32, i32), (w, h): (u32, u32)) -> [f32; 2] {
     let [wide, high] = sides(size);
-    match size {
-        (2, 1) => [LEFT, EDGE],
-        _ => [LEFT + ((w as f32 - LEFT - wide) / 2.0).floor(), ((h as f32 - high) / 2.0).floor()],
-    }
+    [LEFT + ((w as f32 - LEFT - wide) / 2.0).floor(), ((h as f32 - high) / 2.0).floor()]
 }
 
 impl Scene {
     /// Before each picture: whether there is a sign, and what has become of the view.
     pub(super) fn follow_large_map(&mut self) {
-        let steps = steps(self.ui.screen);
-        self.ui.map_sign(crate::options::on("large_map") && !steps.is_empty());
+        let largest = largest(self.ui.screen);
+        self.ui.map_sign(crate::options::on("large_map") && largest.is_some());
         if std::mem::take(&mut self.ui.enlarge) {
             self.enlarge_map();
         }
-        let size = self.large.step.checked_sub(1).and_then(|i| steps.get(i).or(steps.last()));
-        match size {
-            None => (self.large.step, self.large.open) = (0, None),
-            Some(&size) if self.large.open.as_ref().is_none_or(|l| l.size != size) => {
+        match largest.filter(|_| self.large.wanted) {
+            None => (self.large.wanted, self.large.open) = (false, None),
+            Some(size) if self.large.open.as_ref().is_none_or(|l| l.size != size) => {
                 self.large.open = Some(Large { map: Minimap::new(Shape::large(size.0)), size });
             }
             Some(_) => {}
         }
     }
 
-    /// The next size, or none after the largest.
+    /// Opens it, or closes it.
     pub(super) fn enlarge_map(&mut self) {
-        self.large.step = (self.large.step + 1) % (steps(self.ui.screen).len() + 1);
+        self.large.wanted = !self.large.wanted;
     }
 
     /// False: there is none.
     pub fn close_large_map(&mut self) -> bool {
         self.large.open = None;
-        std::mem::take(&mut self.large.step) > 0
+        std::mem::take(&mut self.large.wanted)
     }
 
-    /// Two fingers on one of the maps change its size, not that of the land. False: they are not
-    /// on one.
+    /// Two fingers on one of the maps open the large one or close it, and leave the land as it is.
+    /// False: they are not on one.
     pub fn pinch_map(&mut self, (x, y): (f32, f32), by: f32) -> bool {
         if !self.touch_ui || !crate::options::on("large_map") || self.cell_on_map(x, y).is_none() {
             return false;
         }
         self.large.pinched += by;
         if self.large.pinched.abs() >= PINCH {
-            let last = steps(self.ui.screen).len();
-            self.large.step = match std::mem::take(&mut self.large.pinched) > 0.0 {
-                true => (self.large.step + 1).min(last),
-                false => self.large.step.saturating_sub(1),
-            };
+            self.large.wanted = std::mem::take(&mut self.large.pinched) > 0.0;
         }
         true
     }
@@ -122,8 +111,9 @@ impl Scene {
     /// The same of the small one, too.
     pub(super) fn cell_on_map(&self, x: f32, y: f32) -> Option<Pos> {
         let small = || {
-            let there = x < minimap::W as f32 && y < minimap::H as f32;
-            there.then(|| SMALL.cell_at(self.land_size(), x, y)).flatten()
+            let map = self.ui.map_shape();
+            let there = x < map.w as f32 && y < map.h as f32;
+            there.then(|| map.cell_at(self.land_size(), x, y)).flatten()
         };
         self.cell_on_large_map(x, y).or_else(small)
     }
@@ -134,7 +124,7 @@ impl Scene {
             let ([left, top], [x, y]) = (place(l.size, self.ui.screen), l.map.shape.spot(self.land_size(), p));
             [left + x * l.size.1 as f32, top + y * l.size.1 as f32]
         });
-        [SMALL.spot(self.land_size(), p)].into_iter().chain(large)
+        [self.ui.map_shape().spot(self.land_size(), p)].into_iter().chain(large)
     }
 
     pub(super) fn draw_large_map(&mut self, gpu: &Gpu, (w, h): (u32, u32)) {
@@ -189,14 +179,13 @@ mod tests {
 
     #[test]
     fn it_fits_into_every_view() {
-        for (view, count) in [((640, 480), 0), ((800, 600), 1), ((1280, 720), 2), ((1920, 1080), 2), ((3840, 2160), 2)] {
-            let steps = steps(view);
-            assert_eq!(steps.len(), count, "{view:?}: {steps:?}");
-            for size in steps {
-                let ([x, y], [w, h]) = (place(size, view), sides(size));
-                assert!(x >= LEFT && y >= EDGE, "{view:?}, {size:?}: {x}, {y}");
-                assert!(x + w <= view.0 as f32 && y + h <= view.1 as f32, "{view:?}, {size:?}: {x}, {y}");
-            }
+        for (view, wanted) in [((640, 480), None), ((800, 600), Some((2, 1))), ((1280, 720), Some((2, 2))), ((1920, 1080), Some((3, 2))), ((3840, 2160), Some((4, 2)))] {
+            let size = largest(view);
+            assert_eq!(size, wanted, "{view:?}");
+            let Some(size) = size else { continue };
+            let ([x, y], [w, h]) = (place(size, view), sides(size));
+            assert!(x >= LEFT && y >= EDGE, "{view:?}, {size:?}: {x}, {y}");
+            assert!(x + w <= view.0 as f32 && y + h <= view.1 as f32, "{view:?}, {size:?}: {x}, {y}");
         }
     }
 }

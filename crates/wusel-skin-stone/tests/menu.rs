@@ -135,6 +135,10 @@ fn everybody_has_a_place() {
                         d.wait(0.4);
                         let at = format!("{size} {language}, {here} here, {houses} machines{}", if long { ", long names" } else { "" });
                         out.extend(whole(&mut d).into_iter().map(|p| format!("{at}: {p}")));
+                        // (somebody alone has no cloth at all)
+                        if here == 1 && houses == 0 {
+                            continue;
+                        }
                         // the stones stay where they are, and the place of the cloths, too
                         // (a list has the names behind a button)
                         let place = |n: &str| d.ui.rect(id(n)).unwrap_or_default();

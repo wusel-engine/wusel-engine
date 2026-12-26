@@ -323,6 +323,8 @@ pub struct Lay<'a> {
 
 /// A paragraph is not wider than this if nobody asks for it.
 const PARAGRAPH: f32 = 720.0;
+/// From one mark of `Kind::Steps` to the next.
+pub const STEP: f32 = 19.0;
 /// So many things in a window are worth not to be measured twice.
 const MUCH: usize = 200;
 /// How high a line has to be at least, by the size of its letters.
@@ -504,6 +506,7 @@ impl Lay<'_> {
             Kind::Picture { .. } | Kind::Sign(..) | Kind::Disc { .. } => m.px(64.0),
             Kind::Space => 0.0,
             Kind::Progress(_) => m.px(200.0),
+            Kind::Steps { of, .. } => m.px(STEP * f32::from(*of).min(20.0)),
             Kind::Chart(_) | Kind::Plot(_) => m.px(600.0),
             Kind::Explain { .. } => m.px(PARAGRAPH),
             Kind::Rows(r) => {
@@ -571,7 +574,7 @@ impl Lay<'_> {
             // (its number is about three quarters as high)
             Kind::Disc { .. } => m.px(35.0),
             Kind::Space => 0.0,
-            Kind::Progress(_) => m.px(60.0),
+            Kind::Progress(_) | Kind::Steps { .. } => m.px(60.0),
             Kind::Chart(_) | Kind::Plot(_) => m.px(240.0),
             Kind::Explain { .. } => m.px(160.0),
             Kind::Rows(r) => m.px(if r.card_w > 0.0 { r.card_w } else { 240.0 }),
@@ -777,7 +780,7 @@ impl Lay<'_> {
             }
             Kind::Picture { .. } | Kind::Sign(..) | Kind::Disc { .. } => m.px(64.0),
             Kind::Space => 0.0,
-            Kind::Progress(_) => m.px(14.0),
+            Kind::Progress(_) | Kind::Steps { .. } => m.px(14.0),
             Kind::Chart(_) => m.px(180.0),
             Kind::Plot(p) => (w / if p.ratio > 0.0 { p.ratio } else { 4.0 / 3.0 }).min(m.px(150.0)),
             Kind::Explain { lines } => {

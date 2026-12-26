@@ -41,6 +41,7 @@ pub struct Free {
     /// The computer player that somebody chose for all places.
     pub all: Option<Computer>,
     pub peace: Peace,
+    pub goods: Goods,
     /// What the match is on, and what the map that is being read is.
     pub on: Ground,
     pub coming: Ground,
@@ -50,6 +51,15 @@ pub struct Free {
     pub recalled: bool,
     /// The computer players that are not the game's usual one are in the list, too.
     pub others: bool,
+}
+
+/// The goods at the start.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Goods {
+    /// What the map says; 0: nothing is known of it.
+    of_map: u8,
+    /// Somebody has chosen them here.
+    pub chosen: bool,
 }
 
 /// Where a map is from.
@@ -214,6 +224,7 @@ impl Menu {
         self.mend_repeat(&before);
         self.mend_starts(&before);
         self.mend_peace();
+        self.mend_goods();
         self.name_rules();
         if let Some(s) = self.world.setup.as_ref().filter(|s| **s != before) {
             let s = Box::new(s.clone());
@@ -268,6 +279,24 @@ impl Menu {
         let counts = known("peace_time").is_some_and(|o| self.fits_game(o, tag(s.rules())));
         let level = s.strongest().filter(|_| random && wanted && counts && !s.campaign)?;
         Some(wusel_match::options::peace_time(PEACE[usize::from(level.min(2))]))
+    }
+
+    /// Until somebody chooses the goods at the start, they are what the preset says.
+    fn mend_goods(&mut self) {
+        let Goods { of_map: 1.., chosen: false } = self.at.free.goods else { return };
+        let ours = |s: &&Setup| !s.campaign && s.show.is_none() && s.map == self.at.free.on.map;
+        let Some(goods) = self.world.setup.as_ref().filter(ours).map(|s| self.usual_goods(s)) else { return };
+        self.world.setup.iter_mut().for_each(|s| s.goods = goods);
+    }
+
+    /// What this preset says about the goods at the start. Without it, and in a game that has no
+    /// such option, the map decides, and so it does where whoever made it chose them, too.
+    fn usual_goods(&self, s: &Setup) -> u8 {
+        let made = self.at.free.on.recipe.as_ref().and_then(|r| r.values.get("start_goods"));
+        let made = made.is_some_and(|v| *v != Setting::Name("default".into()));
+        let option = self.world.options.iter().find(|o| o.key == "usual_goods" && !made && self.fits_game(o, tag(s.rules())));
+        let wanted = option.zip(self.world.presets.get(self.world.preset)).map_or(0, |(o, p)| p.value(o));
+        if (1..=3).contains(&wanted) { wanted as u8 } else { self.at.free.goods.of_map }
     }
 
     pub(crate) fn others(&self) -> bool {
@@ -424,6 +453,8 @@ impl Menu {
         let of = |o: &Opt| {
             let own = p.own.get(&o.key).copied();
             let v = match () {
+                // (one that was kept with a name is as it was)
+                _ if !asked && self.left_out(o) => 0,
                 _ if same => own.unwrap_or_else(|| self.usual_rule(now, o)),
                 // (what it does not mention came later: as if it did not exist)
                 _ if asked => old.iter().find(|v| v.0 == o.key).map_or(o.presets.map_or(0, |p| p[0]), |v| v.1),
@@ -471,6 +502,9 @@ impl Menu {
         let mut changes = None;
         match (&r.plan, &old) {
             (Some(p), Some(old)) => {
+                // (what is another number than the map's was chosen by somebody)
+                let chosen = r.asked || p.goods_chosen.unwrap_or(old.goods != s.goods);
+                self.at.free.goods.chosen = chosen && s.is_on_the_map_of(old);
                 lost = s.arrange_like(old, self.rules_like(p, r.asked));
                 s.seat_as_before(people, old);
                 watched = old.people.iter().filter(|p| p.place.is_none()).map(|p| p.local).collect();
@@ -604,6 +638,7 @@ impl Menu {
                 self.forget_land();
                 let on = std::mem::take(&mut self.at.free.coming);
                 self.at.free.on = Ground { path: on.path.or_else(|| self.world.last_map.clone()), map: new.map.clone(), ..on };
+                self.at.free.goods = Goods { of_map: new.goods.clamp(1, 3), chosen: false };
                 if let Some(r) = recall.filter(|_| !new.campaign) {
                     self.recalled(ui, new, r);
                     return self.refresh(ui);
@@ -930,7 +965,7 @@ impl Menu {
         // (one of Widelands' only counts on maps of Settlers II)
         let counts = |o: &Opt| o.key != "mountain_stone" || s.map.game != s.rules();
         let options = |wanted: &dyn Fn(&Opt) -> bool| -> Vec<Entry> {
-            let all = self.world.options.iter().filter(|o| o.lobby && self.fits_game(o, tag(s.rules())) && counts(o) && wanted(o));
+            let all = self.world.options.iter().filter(|o| o.lobby && !self.left_out(o) && self.fits_game(o, tag(s.rules())) && counts(o) && wanted(o));
             let one = |o: &Opt| {
                 let value = s.options.iter().find(|v| v.0 == o.key).map_or_else(|| self.option_value(o), |v| v.1);
                 Entry { off: !host || o.off.is_some(), ..self.option_entry(o, value) }
@@ -1178,7 +1213,10 @@ impl Menu {
             (What::Choose(n), "rules-preset") => self.step_preset(*n),
             (What::Press, "rules-preset") => self.choose_preset(ui, false),
             (What::Choose(n), "tribes-of") => self.play_with(ui, *n),
-            (What::Choose(n), "goods") => self.change(|s| s.goods = *n as u8 + 1),
+            (What::Choose(n), "goods") => {
+                self.at.free.goods.chosen = true;
+                self.change(|s| s.goods = *n as u8 + 1);
+            }
             (What::Choose(n), "wl-goal") => self.change_wl(|w| w.goal = w.goals().get(*n).copied().unwrap_or(w.goal)),
             (What::Choose(n), "wl-start") => self.change_wl(|w| w.start = w.starts().get(*n).copied().unwrap_or(w.start)),
             (What::Slide(v), "wl-minutes") => self.change_wl(|w| w.minutes = v.round().clamp(0.0, 6000.0) as u16),

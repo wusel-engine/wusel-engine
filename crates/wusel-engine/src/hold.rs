@@ -4,7 +4,9 @@
 //! What the matches hear of the mouse meanwhile are places as if it went on and on. The system's
 //! pointer is kept in the middle of the window for that (Windows, X11), or locked, and only its
 //! movement counts (Wayland, macOS). Where neither works, as on some remote desktops, it runs
-//! free: it stops at the edge, and is where the hand has moved it to afterwards.
+//! free: it stops at the edge, and is where the hand has moved it to afterwards. Windows keeps it
+//! within the window meanwhile: a quick hand would be on the next screen before it is put back, and
+//! there it would be seen again. What is seen in its place is painted (`paint_pointer`).
 
 use crate::{Running, hands, home, upscale};
 use winit::dpi::PhysicalPosition;
@@ -16,6 +18,8 @@ pub type At = (f64, f64);
 /// The system's pointer.
 pub trait System {
     fn lock(&self, on: bool) -> bool;
+    /// Keep it within the window, where the system has to be asked for that.
+    fn confine(&self, on: bool);
     fn put(&self, at: At) -> bool;
     fn size(&self) -> At;
 }
@@ -25,6 +29,17 @@ impl System for Window {
         self.set_cursor_grab(if on { CursorGrabMode::Locked } else { CursorGrabMode::None }).is_ok()
     }
 
+    fn confine(&self, on: bool) {
+        // (elsewhere the window has the hidden pointer as long as a button is down)
+        #[cfg(windows)]
+        {
+            let window = self.inner_position().ok().filter(|_| on).map(|p| (p, self.inner_size()));
+            clip::to(window.map(|(p, s)| [p.x, p.y, p.x.saturating_add_unsigned(s.width), p.y.saturating_add_unsigned(s.height)]));
+        }
+        #[cfg(not(windows))]
+        let _ = on;
+    }
+
     fn put(&self, at: At) -> bool {
         self.set_cursor_position(PhysicalPosition::new(at.0, at.1)).is_ok()
     }
@@ -32,6 +47,26 @@ impl System for Window {
     fn size(&self) -> At {
         let s = self.inner_size();
         (s.width.into(), s.height.into())
+    }
+}
+
+/// Where the pointer may go, asked of Windows itself: a *hidden* one that is to stay in a window
+/// (`CursorGrabMode::Confined`) is kept by winit on the one pixel in the middle of it, and then no
+/// hand moves anything.
+#[cfg(windows)]
+mod clip {
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn ClipCursor(within: *const [i32; 4]) -> i32;
+    }
+
+    /// Left, top, right and below, in pixels of the screens; `None`: everywhere.
+    pub fn to(within: Option<[i32; 4]>) {
+        let within = within.filter(|[left, top, right, below]| left < right && top < below);
+        // SAFETY: a RECT is these four numbers, and Windows only reads them during the call.
+        if unsafe { ClipCursor(within.as_ref().map_or(std::ptr::null(), std::ptr::from_ref)) } == 0 {
+            log::info!("the pointer cannot be kept in the window: {}", std::io::Error::last_os_error());
+        }
     }
 }
 
@@ -133,6 +168,9 @@ impl Hold {
         } else {
             Way::Free
         };
+        if way != Way::Locked {
+            sys.confine(true);
+        }
         self.held = Some(Held { way, from, told: now, seen: now, put: None });
         self.keep_in(sys);
     }
@@ -194,6 +232,9 @@ impl Hold {
     /// Lets go. Where the pointer is now.
     pub fn end(&mut self, sys: &impl System) -> Option<At> {
         let h = self.held.take()?;
+        if h.way != Way::Locked {
+            sys.confine(false);
+        }
         let back = h.way != Way::Free && sys.put(h.from);
         if h.way == Way::Locked {
             sys.lock(false);
@@ -214,6 +255,7 @@ mod tests {
         puts: bool,
         locks: bool,
         locked: Cell<bool>,
+        confined: Cell<bool>,
         put: RefCell<Vec<At>>,
     }
 
@@ -223,6 +265,9 @@ mod tests {
                 self.locked.set(on);
             }
             self.locks
+        }
+        fn confine(&self, on: bool) {
+            self.confined.set(on);
         }
         fn put(&self, at: At) -> bool {
             if self.puts || self.locked.get() {
@@ -241,6 +286,7 @@ mod tests {
         let mut hold = Hold::default();
         hold.begin(&sys, (900.0, 100.0), (905.0, 100.0));
         assert_eq!(sys.put.borrow().last(), Some(&(500.0, 400.0)), "into the middle, away from the edge");
+        assert!(sys.confined.get(), "it cannot get to another screen");
         // one was on its way already, then it is seen in the middle
         assert_eq!(hold.moved(&sys, (910.0, 100.0)), (910.0, 100.0));
         assert_eq!(hold.moved(&sys, (520.0, 400.0)), (930.0, 100.0));
@@ -254,6 +300,7 @@ mod tests {
         }
         assert_eq!(hold.end(&sys), Some((900.0, 100.0)));
         assert_eq!(sys.put.borrow().last(), Some(&(900.0, 100.0)));
+        assert!(!sys.confined.get());
         assert_eq!(hold.moved(&sys, (7.0, 8.0)), (7.0, 8.0), "nothing is held any more");
     }
 
@@ -274,7 +321,7 @@ mod tests {
         let mut hold = Hold::default();
         assert_eq!(hold.motion((1.0, 1.0)), None);
         hold.begin(&sys, (10.0, 20.0), (10.0, 20.0));
-        assert!(sys.locked.get());
+        assert!(sys.locked.get() && !sys.confined.get());
         assert_eq!(hold.motion((-50.0, 5.0)), Some((-40.0, 25.0)));
         assert_eq!(hold.moved(&sys, (10.0, 20.0)), (-40.0, 25.0));
         assert_eq!(hold.end(&sys), Some((10.0, 20.0)));
@@ -303,6 +350,8 @@ mod tests {
         let mut hold = Hold::default();
         hold.begin(&sys, (900.0, 700.0), (900.0, 700.0));
         assert_eq!(hold.moved(&sys, (950.0, 790.0)), (950.0, 790.0));
+        assert!(sys.confined.get(), "free, but not out of the window");
         assert_eq!(hold.end(&sys), Some((950.0, 790.0)));
+        assert!(!sys.confined.get());
     }
 }

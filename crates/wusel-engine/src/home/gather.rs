@@ -207,12 +207,16 @@ fn preset(p: &options::Preset, mark: Mark, offered: &[(&'static options::Opt, bo
     let (mut values, mut unknown) = (BTreeMap::new(), p.unknown());
     for (o, here) in offered {
         let v = p.value(o);
-        if v == o.presets[p.base.min(options::RECOMMENDED)] {
-            continue;
-        }
-        if *here {
+        let usual = v == o.presets[p.base.min(options::RECOMMENDED)];
+        if *here && !usual {
             values.insert(o.key.to_string(), shown(o, v));
-        } else if let Some(all) = unknown.entry("values").or_insert_with(|| serde_json::json!({})).as_object_mut() {
+        }
+        // (a choice that is not here, too, even the usual one: shown is what it comes to, kept is
+        // what was meant)
+        let gone = options::there(o, v) != v;
+        if (gone || !here && !usual)
+            && let Some(all) = unknown.entry("values").or_insert_with(|| serde_json::json!({})).as_object_mut()
+        {
             all.insert(o.key.into(), p.written(o));
         }
     }

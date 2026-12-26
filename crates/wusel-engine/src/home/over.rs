@@ -450,6 +450,11 @@ pub(crate) fn event(r: &mut Running, args: &Args, el: &ActiveEventLoop, event: W
             }
             crate::resized(r, s);
         }
+        WindowEvent::KeyboardInput { event, .. } if r.ctrl && reporting::is_key(&event) => {
+            if let Some(home) = pages_mut(r) {
+                home.ask_report();
+            }
+        }
         WindowEvent::KeyboardInput { event, .. }
             if event.physical_key == PhysicalKey::Code(KeyCode::F11)
                 && event.state == ElementState::Pressed

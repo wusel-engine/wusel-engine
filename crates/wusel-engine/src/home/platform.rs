@@ -47,7 +47,9 @@ impl Home {
     /// it does not take the place of a message somebody still reads.
     pub(super) fn ask_again(&mut self) {
         let Some(q) = &self.question else { return };
-        if self.menu.asking().is_some() || ["loading", "welcome"].contains(&self.menu.page()) {
+        let w = &self.menu.world;
+        let first = w.first && self.menu.page() == w.questions();
+        if self.menu.asking().is_some() || first || self.menu.page() == "loading" {
             return;
         }
         let answers = in_order(q).map(|c| c.label.clone()).collect();

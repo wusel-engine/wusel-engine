@@ -307,7 +307,7 @@ pub(crate) fn wheel(r: &mut Running, el: &ActiveEventLoop, delta: MouseScrollDel
         MouseScrollDelta::PixelDelta(p) => (-p.x as f32 / 50.0, p.y as f32 / 50.0),
     };
     if fixed {
-        return zoom(r, dy);
+        return zoom(r, dy, false);
     }
     // some pages of the interface have a use for the wheel
     let (sum, at) = (turned(r, dy), (r.cursor.0 as f32, r.cursor.1 as f32));
@@ -324,8 +324,8 @@ pub(crate) fn wheel(r: &mut Running, el: &ActiveEventLoop, delta: MouseScrollDel
         }
         for a in keys(r).wheel(if d > 0.0 { up } else { down }, held) {
             match a {
-                Action::ZoomIn => zoom(r, d.abs()),
-                Action::ZoomOut => zoom(r, -d.abs()),
+                Action::ZoomIn => zoom(r, d.abs(), true),
+                Action::ZoomOut => zoom(r, -d.abs(), true),
                 _ => {
                     // whole steps only
                     let sum = turned(r, d);
@@ -344,25 +344,33 @@ fn turned(r: &Running, d: f32) -> f32 {
     if r.turned * d < 0.0 { d } else { r.turned + d }
 }
 
-/// So many steps of the wheel nearer.
-pub(crate) fn zoom(r: &mut Running, steps: f32) {
+/// So many steps of the wheel nearer. `mouse`: it was that of a mouse, which may keep what is below
+/// its pointer.
+pub(crate) fn zoom(r: &mut Running, steps: f32, mouse: bool) {
     // zooming while dragging the map (a two-finger pinch on a touch screen): the point
     // under the cursor stays put, so the fingers keep holding the same spots of the map
     let (w, h) = r.view_size();
     let off = (r.cursor.0 as f32 - w as f32 / 2.0, r.cursor.1 as f32 - h as f32 / 2.0);
-    let anchored = r.drag.is_some();
+    let fingers = r.drag.is_some();
     let Some(sc) = r.scene.as_mut() else { return };
-    if anchored && sc.pinch_map((r.cursor.0 as f32, r.cursor.1 as f32), steps) {
+    if fingers && sc.pinch_map((r.cursor.0 as f32, r.cursor.1 as f32), steps) {
         return;
     }
+    let pointed = mouse && options::on("zoom_to_pointer") && !sc.ui.covers(r.cursor.0 as f32, r.cursor.1 as f32);
     let cam = &mut sc.camera;
     let z0 = cam.zoom;
-    cam.zoom = Reach::now().stepped(z0, steps, anchored);
-    if anchored {
-        cam.center[0] += off.0 * (1.0 / z0 - 1.0 / cam.zoom);
-        cam.center[1] += off.1 * (1.0 / z0 - 1.0 / cam.zoom);
+    cam.zoom = Reach::now().stepped(z0, steps, fingers);
+    if fingers || pointed {
+        let by = kept(off, z0, cam.zoom);
+        cam.center = [cam.center[0] + by.0, cam.center[1] + by.1];
     }
     r.window.request_redraw();
+}
+
+/// How far the middle of the view goes over the map if a point so far from it stays where it is.
+fn kept(off: (f32, f32), before: f32, now: f32) -> (f32, f32) {
+    let by = 1.0 / before - 1.0 / now;
+    (off.0 * by, off.1 * by)
 }
 
 /// Do something that is done once.
@@ -421,4 +429,19 @@ pub(crate) fn act(r: &mut Running, el: &ActiveEventLoop, action: Action) {
         }
     }
     r.window.request_redraw();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_below_the_pointer_stays_there() {
+        // on the screen a place of the map is (place - middle) * zoom from the middle
+        let (middle, off, place) = ((500.0, 300.0), (200.0f32, -80.0f32), (600.0, 260.0));
+        let by = kept(off, 2.0, 4.0);
+        let seen = ((place.0 - middle.0 - by.0) * 4.0, (place.1 - middle.1 - by.1) * 4.0);
+        assert_eq!(seen, off);
+        assert_eq!(kept(off, 3.0, 3.0), (0.0, 0.0), "at the end of the zoom nothing moves");
+    }
 }

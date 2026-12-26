@@ -1,5 +1,5 @@
 # Wusel Engine on warpzone.gg — the descriptor the release workflow delivers with
-# `wz publish --descriptor` (hosted releases, published next to every GitHub release).
+# `wz publish --descriptor` (the server lists the releases, the files lie on GitHub).
 id = "wusel-engine"
 name = "Wusel Engine"
 # (one game: the one whose files the launcher looks for)
