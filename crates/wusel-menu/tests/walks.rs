@@ -1397,6 +1397,15 @@ fn a_number_and_back() {
     d.say("stat:s0.health", What::Slide(250.0));
     let changed = |d: &Desk| d.menu.world.presets[d.menu.world.preset].numbers.get("s4").map_or(0, |c| c.0.len());
     assert_eq!((d.menu.world.preset, changed(&d)), (4, 1));
+    // what few people look for is one step further, and there at once for whoever does
+    let there = |d: &Desk, name: &str| matches!(d.menu.shown().part("main"), Some(Body::Options(o)) if o.iter().any(|e| e.id == name.into()));
+    assert!(there(&d, "stat:s0.health") && !there(&d, "stat:s0.scatter"));
+    d.say("numbers-more", What::Press);
+    assert!(there(&d, "stat:s0.scatter") && there(&d, "stat:s0.can_swim"));
+    d.say("numbers-more", What::Press);
+    d.say("search", What::Text("scatter".into()));
+    assert!(there(&d, "stat:s0.scatter") && !there(&d, "numbers-more"));
+    d.say("search", What::Text(String::new()));
     // the list says where something was changed
     d.say("filter:show", What::Choose(1));
     let page = d.menu.shown();
@@ -1453,6 +1462,56 @@ fn a_number_and_back() {
     assert_eq!(changed(&d), 0);
 }
 
+/// All tribes of a game in one table: what they do not have in common stands first, and a value
+/// opens where it can be changed.
+#[test]
+fn tribes_side_by_side() {
+    let mut d = desk(sample::full());
+    d.menu.world.preset = 2;
+    d.show("numbers");
+    d.say("tribe", What::Choose(1));
+    d.say("subject:building:BUILDING_3", What::Press);
+    d.click("compare");
+    assert_eq!(d.menu.page(), "compare");
+    let table = |d: &Desk| {
+        let page = d.menu.shown();
+        let Some(Body::People(p)) = page.part("people") else { panic!("no table") };
+        let text = |c: &Cell| match c {
+            Cell::Press { name, .. } | Cell::Number(name) | Cell::Note(name) => name.to_string(),
+            _ => String::new(),
+        };
+        p.rows.iter().map(|r| (d.menu.name_of(r.id).to_string(), r.cells.iter().skip(1).map(text).collect::<Vec<_>>())).collect::<Vec<_>>()
+    };
+    let rows = table(&d);
+    assert!(rows.iter().all(|r| r.1.len() == GameId::S4.tribes().len()));
+    assert_eq!((rows[0].0.as_str(), &rows[0].1[..2]), ("line:s3.cost.boards", &["5".to_string(), "6".to_string()][..]));
+    assert_eq!(rows.last().unwrap().1[..2], ["20%", "20%"], "one for all of them");
+    // one tribe
+    d.say("about:1/s3.cost.boards", What::Press);
+    assert!(d.ui.is_open("behind") && d.reads("In the original: 6") && d.reads("From 0 to 50"));
+    over(&mut d, "stat:1/s3.cost.boards", What::Slide(9.0));
+    let own = |d: &Desk| d.menu.world.presets[d.menu.world.preset].numbers.get("s4").map(|c| c.0.clone().into_iter().collect::<Vec<_>>()).unwrap_or_default();
+    assert_eq!((own(&d), table(&d)[0].1[1].as_str()), (vec![("1/s3.cost.boards".to_string(), 9)], "9 (6)"));
+    over(&mut d, "", What::Back);
+    // one number all of them have
+    d.say("about:s3.health", What::Press);
+    over(&mut d, "stat:s3.health", What::Slide(120.0));
+    assert!(own(&d).contains(&("s3.health".to_string(), 120)));
+    over(&mut d, "", What::Back);
+    // another building without going back; then the lines of each tribe, for whoever wants them
+    d.say("subject:building:BUILDING_0", What::Press);
+    assert_eq!(table(&d)[0].1[..2], ["2", "3"]);
+    d.say("about:s0.cost.boards", What::Press);
+    over(&mut d, "each:s0.cost.boards", What::Press);
+    assert_eq!(d.menu.page(), "numbers");
+    assert!(matches!(d.menu.shown().part("main"), Some(Body::Options(o)) if o.iter().any(|e| e.id == "stat:1/s0.cost.boards".into())));
+    // in Settlers II all tribes have the same
+    d.say("game", What::Choose(1));
+    let page = d.menu.shown();
+    let offered = matches!(page.part("act"), Some(Body::Items(l)) if l.items.iter().any(|i| i.id == wusel_ui::node::id("compare")));
+    assert_eq!(offered, d.menu.world.numbers[1].stats.iter().any(|s| s.tribe.is_some()));
+}
+
 /// Many numbers in one go, but nobody has to guess what that does.
 #[test]
 fn several_numbers_at_once() {
@@ -1489,6 +1548,12 @@ fn a_balance_of_ones_own() {
     };
     type_in(&mut d, "balance:name", "Slow winter");
     type_in(&mut d, "balance:about", "Everything takes longer.");
+    // the name comes first, and whoever sits here has made it, until they say something else
+    let page = d.menu.shown();
+    let Some(Body::Options(o)) = page.part("main") else { panic!("no lines") };
+    assert_eq!(d.menu.name_of(o[0].id).to_string(), "balance:name");
+    assert!(d.reads("Anna"));
+    type_in(&mut d, "balance:author", "Anna and Ben");
     d.say("balance:picture", What::Choose(1));
     // recommended first, then the original
     d.say("balance:base", What::Choose(1));
@@ -1496,6 +1561,7 @@ fn a_balance_of_ones_own() {
     let now = |d: &Desk| d.menu.world.presets[d.menu.world.preset].clone();
     let made = now(&d);
     assert_eq!((made.name.as_str(), made.description.as_str(), made.base, made.built_in), ("Slow winter", "Everything takes longer.", 0, false));
+    assert_eq!(made.author, "Anna and Ben");
     assert!(made.unknown["picture"].as_str().unwrap().starts_with("s"));
     assert_eq!(d.menu.world.presets.len(), before + 1);
     // a group of numbers opens the page with all of them, showing only these; back is here
@@ -1528,6 +1594,16 @@ fn a_balance_of_ones_own() {
     d.say("balance:step", What::Choose(3));
     d.click("balance:share");
     assert_eq!(d.asked(|o| matches!(o, Out::Copy(_))), 1);
+    // what somebody only changed has no name yet: it gets one first
+    d.menu.world.preset = 2;
+    d.menu.home(&mut d.ui);
+    d.show("numbers");
+    d.say("subject:building:BUILDING_0", What::Press);
+    d.say("stat:s0.health", What::Slide(250.0));
+    d.click("balance");
+    assert!(d.menu.shown().part("main").is_some());
+    type_in(&mut d, "balance:name", "Strong houses");
+    assert_eq!((now(&d).name.as_str(), now(&d).numbers.len()), ("Strong houses", 1));
 }
 
 /// An option can give a game other usual numbers: the page shows them as such, and what is

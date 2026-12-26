@@ -53,7 +53,7 @@ impl<'a> Rest<'a> {
 /// One choice, or a few settings that are nothing but choices: they can stand in a row.
 fn choices(p: &Part) -> Option<Vec<Pick>> {
     let one = |e: &Entry| match &e.value {
-        Value::Choice { names, at } if !e.off => Some(Pick { id: e.id, name: e.name.clone(), names: names.clone(), at: *at, help: e.help.clone(), tabs: false, key: None }),
+        Value::Choice { names, at } if !e.off => Some(Pick { id: e.id, name: e.name.clone(), names: names.clone(), at: *at, help: e.help.clone(), tabs: false, key: None, notes: Vec::new() }),
         _ => None,
     };
     match &p.body {

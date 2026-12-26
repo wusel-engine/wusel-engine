@@ -301,8 +301,11 @@ fn numbers(game: GameId, subjects: usize) -> Numbers {
         add("health", Unit::Points, 100, 1, 10_000, false);
         add("strength", Unit::Percent, 100, 0, 500, false);
         add("can_swim", Unit::Switch, 0, 0, 1, false);
+        // (what few people look for)
+        add("sight", Unit::Fields, 12, 1, 60, true);
+        add("scatter", Unit::Percent, 20, 0, 100, false);
     }
-    let fields = [("health", "Health"), ("strength", "Strength"), ("can_swim", "Can swim")];
+    let fields = [("health", "Health"), ("strength", "Strength"), ("can_swim", "Can swim"), ("sight", "Sight"), ("scatter", "Scatter")];
     let fields = fields.into_iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
     let helps = [("strength".to_string(), "How much of the usual damage a blow does.".to_string())].into();
     Numbers { tag: tag(game).into(), stats, tribes, titles, fields, helps, ..Numbers::default() }

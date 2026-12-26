@@ -26,6 +26,10 @@ pub struct Shown {
     pub show: usize,
     /// The name of the number that is shown for each tribe.
     pub open: String,
+    /// Not only what most people want to change ([`WANTED`]).
+    pub more: bool,
+    /// Side by side: the tribes of which game, 0: of this one.
+    pub peoples: usize,
     pub several: Several,
 }
 
@@ -44,6 +48,17 @@ impl Default for Several {
 
 /// What people look for, each with the text `numbers-part-…`.
 pub(super) const PARTS: [&str; 6] = ["costs", "soldiers", "food", "work", "people", "magic"];
+
+/// What most people want to change first. A name with a dot at its end stands for all that begin so.
+/// Everything else is one step further, see [`Menu::folded`].
+const WANTED: [&str; 41] = [
+    "cost.", "ammo.cost.", "mana", "time", "work.time", "attack.time", "pause", "output", "load", "store", "ammo", "health", "door", "strength", "damage", "armor", "armour",
+    "bonus", "heal", "range", "range.max", "chance", "duration", "amount.max", "step", "way", "residents", "garrison", "garrison.swordsmen", "garrison.bowmen", "territory", "start.", "food",
+    // of the whole game
+    "construction.time", "workers.step", "settlers.limit", "helpers.limit", "growth.trees", "growth.crops", "mines.favourite", "attack.distance",
+];
+/// Fewer than these are not worth a step of their own.
+const FOLD: usize = 3;
 
 /// So many things there are to choose from for [`Shown::show`].
 pub(crate) const SHOWN: usize = 2 + PARTS.len();
@@ -110,14 +125,39 @@ fn shown(unit: Unit) -> (f32, &'static str) {
     }
 }
 
+/// Whose numbers these are.
+pub(super) fn game_of_numbers(n: &Numbers) -> Option<wusel_match::GameId> {
+    wusel_match::GameId::ALL.into_iter().find(|g| tag(*g) == n.tag)
+}
+
 /// One line: the same number of one tribe, or of all of them.
 #[derive(Clone)]
-struct Line<'a> {
+pub(super) struct Line<'a> {
     stats: Vec<&'a Stat>,
     all: bool,
 }
 
-impl Line<'_> {
+impl<'a> Line<'a> {
+    pub(super) fn first(&self) -> &'a Stat {
+        self.stats[0]
+    }
+
+    /// What a tribe has: a number of its own, or the one of all.
+    pub(super) fn of(&self, tribe: u8) -> Option<&'a Stat> {
+        self.stats.iter().find(|s| s.tribe == Some(tribe)).or_else(|| self.stats.iter().find(|s| s.tribe.is_none())).copied()
+    }
+
+    /// No tribe pays with this.
+    fn is_free(&self) -> bool {
+        self.stats[0].field.contains("cost.") && self.stats.iter().all(|s| s.original == 0)
+    }
+
+    /// Most people want to change it.
+    fn wanted(&self) -> bool {
+        let field = self.stats[0].field.as_str();
+        !self.is_free() && WANTED.iter().any(|w| if w.ends_with('.') { field.starts_with(w) } else { field == *w })
+    }
+
     fn value(&self, c: &Changes) -> i32 {
         c.value(self.stats[0])
     }
@@ -173,13 +213,13 @@ impl Menu {
         texts[usize::from(is_based)]
     }
 
-    fn numbers_of(&self) -> Option<&Numbers> {
+    pub(super) fn numbers_of(&self) -> Option<&Numbers> {
         let l = &self.at.numbers.list;
         let of = |tag: &str| self.world.numbers.iter().find(|n| n.tag == tag);
         of(self.game_of(l)).or_else(|| of(tag(self.world.only?))).or(self.world.numbers.first())
     }
 
-    fn changes(&self, game: &str) -> Changes {
+    pub(super) fn changes(&self, game: &str) -> Changes {
         let p = self.world.presets.get(self.world.preset);
         p.and_then(|p| p.numbers.get(game)).cloned().unwrap_or_default()
     }
@@ -213,7 +253,7 @@ impl Menu {
     }
 
     /// What it means, and what it is counted in.
-    fn meaning(&self, n: &Numbers, s: &Stat) -> String {
+    pub(super) fn meaning(&self, n: &Numbers, s: &Stat) -> String {
         let unit = match s.unit {
             Unit::Pieces => "number-in-pieces",
             Unit::Milliseconds => "number-in-seconds",
@@ -230,13 +270,14 @@ impl Menu {
 
     /// The tribe that is chosen.
     fn tribe_chosen(&self, n: &Numbers) -> Option<u8> {
-        self.at.numbers.tribe.checked_sub(1).and_then(|t| n.tribes.get(t)).copied()
+        // (side by side there are all of them)
+        let at = if self.page() == "compare" { 0 } else { self.at.numbers.tribe };
+        at.checked_sub(1).and_then(|t| n.tribes.get(t)).copied()
     }
 
     pub(crate) fn name_in(&self, n: &Numbers, tribe: u8) -> String {
-        use wusel_match::{GameId, setup::Tribe};
-        let Some(game) = GameId::ALL.into_iter().find(|g| crate::world::tag(*g) == n.tag) else { return String::new() };
-        let tribe = Tribe { game, number: tribe };
+        let Some(game) = game_of_numbers(n) else { return String::new() };
+        let tribe = wusel_match::setup::Tribe { game, number: tribe };
         let name = self.tribe_name(tribe);
         // (there are Romans in two games)
         if tribe.is_adopted() { format!("{name} ({})", crate::world::badge(crate::world::tag(tribe.home().game))) } else { name }
@@ -251,7 +292,7 @@ impl Menu {
         self.at.numbers.show.checked_sub(2).and_then(|p| PARTS.get(p)).is_none_or(|p| part_of(s) == *p)
     }
 
-    fn subject_items(&self, n: &Numbers) -> Items {
+    pub(super) fn subject_items(&self, n: &Numbers) -> Items {
         let shown = &self.at.numbers;
         self.kept("subject-list", &shown.list, || {
             let (tribe, changes) = (self.tribe_chosen(n), self.changes(&n.tag));
@@ -292,7 +333,7 @@ impl Menu {
     }
 
     /// The numbers of a subject, one line per name.
-    fn lines<'a>(&self, n: &'a Numbers, row: &str) -> Vec<Line<'a>> {
+    pub(super) fn lines<'a>(&self, n: &'a Numbers, row: &str) -> Vec<Line<'a>> {
         let tribe = self.tribe_chosen(n);
         let mut out: Vec<Line> = Vec::new();
         for s in n.stats.iter().filter(|s| Menu::row_of(s) == row && (tribe.is_none() || s.tribe.is_none() || s.tribe == tribe) && self.is_shown(s)) {
@@ -396,6 +437,36 @@ impl Menu {
         all
     }
 
+    /// The lines without those that few people want to change, and how many these are: 0 if all of them
+    /// are there. What is changed or open is never left out, nor what somebody looks for.
+    fn folded<'a>(&self, lines: &[Line<'a>], c: &Changes) -> (Vec<Line<'a>>, Vec<Line<'a>>) {
+        let shown = &self.at.numbers;
+        let first = |l: &Line| match shown.show {
+            _ if !shown.list.text.trim().is_empty() || l.changed(c) || shown.open == l.stats[0].name => true,
+            1 => false,
+            0 => l.wanted(),
+            // (whoever chose a part wants all of it)
+            _ => !l.is_free(),
+        };
+        let (seen, rest): (Vec<Line>, Vec<Line>) = lines.iter().cloned().partition(first);
+        if seen.is_empty() || rest.len() < FOLD { (lines.to_vec(), Vec::new()) } else { (seen, rest) }
+    }
+
+    /// The numbers of what is chosen: first what most people want, and behind a line the others.
+    fn entries_of(&self, n: &Numbers, row: &str, c: &Changes) -> Vec<Entry> {
+        let (seen, rest) = self.folded(&self.lines(n, row), c);
+        let mut all: Vec<Entry> = seen.iter().flat_map(|l| self.number_entries(n, l, c)).collect();
+        if !rest.is_empty() {
+            let open = self.at.numbers.more;
+            let (key, says) = if open { ("numbers-fewer", self.t("close")) } else { ("numbers-more", rest.len().to_string()) };
+            all.push(Entry::new(self.id("numbers-more"), &self.t(key), &self.t("numbers-more-help"), Value::Press(says.into())));
+            if open {
+                all.extend(rest.iter().flat_map(|l| self.number_entries(n, l, c)));
+            }
+        }
+        all
+    }
+
     /// All about one number: what it means, what may be typed, and a table of what the tribes have.
     pub(crate) fn value_sheet(&self, id: &str) -> Option<Page> {
         let n = self.numbers_of()?;
@@ -411,7 +482,15 @@ impl Menu {
             text.push(self.original_text(&l));
         }
         text.retain(|t| !t.is_empty());
-        let mut p = Page::new("behind", "behind", &title).with("story", Body::Story { title: "".into(), text: text.join("\n").into(), pic: None });
+        let mut p = Page::new("behind", "behind", &title);
+        // (where they stand side by side there is no line of its own to change it with)
+        let here = self.page() == "compare" && !(l.all && l.mixed(&c));
+        if here {
+            let name = if l.all { self.t("all-tribes") } else { self.tribe_of(n, s) };
+            let all = vec![Entry { help: "".into(), ..self.number_entry(n, &l, &c, (id, &name)) }];
+            p = p.with("main", Body::Options(all.into()));
+        }
+        p = p.with("story", Body::Story { title: "".into(), text: text.join("\n").into(), pic: None });
         if by_tribe {
             let column = |key: &str, w, align| Column { title: self.t(key).into(), w, least: 150.0, align, drop: 0 };
             let columns = vec![column("col-tribe", Len::Fill(2.0), 0.0), column("number-now", Len::Fill(1.0), 1.0), column(self.usual_text(["original", "number-usual"]), Len::Fill(1.0), 1.0)];
@@ -428,7 +507,8 @@ impl Menu {
             if by_tribe {
                 act.push(self.small(&format!("each:{}", s.name), "number-each", None));
             }
-            if l.changed(&c) {
+            // (a line has its own button for that)
+            if l.changed(&c) && !here {
                 act.push(self.small(&format!("back:{id}"), "number-back", Some(Sign::Undo)));
             }
         }
@@ -536,6 +616,13 @@ impl Menu {
         lines
     }
 
+    /// Everything, what is changed, or one of the [`PARTS`].
+    pub(super) fn numbers_filter(&self) -> Entry {
+        let parts = PARTS.iter().map(|k| self.t(&format!("numbers-part-{k}")));
+        let names = [self.t("numbers-part-all"), self.t("filter-changed")].into_iter().chain(parts).map(Into::into).collect();
+        Entry::new(self.id("filter:show"), &self.t("numbers-show"), "", Value::Choice { names, at: self.at.numbers.show })
+    }
+
     pub(crate) fn numbers(&self) -> Page {
         let shown = &self.at.numbers;
         let mut p = Page::new("numbers", "numbers", &self.t("numbers"));
@@ -545,8 +632,7 @@ impl Menu {
         let chosen = self.chosen_row(&items, &shown.list);
         match &chosen {
             Some(row) => {
-                let lines = self.lines(n, row);
-                let entries: Vec<Entry> = lines.iter().flat_map(|l| self.number_entries(n, l, &changes)).collect();
+                let entries = self.entries_of(n, row, &changes);
                 let first = items.chosen.map(|n| items.items[n].id).unwrap_or_default();
                 p = p.with("main", Body::Options(entries.into())).with("list", Body::Items(items)).first(first);
             }
@@ -566,13 +652,14 @@ impl Menu {
             let names = std::iter::once(self.t("all-tribes")).chain(n.tribes.iter().map(|t| self.name_in(n, *t))).map(Into::into).collect();
             filter.push(Entry::new(self.id("tribe"), &self.t("col-tribe"), &self.t("numbers-tribe-help"), Value::Choice { names, at: shown.tribe }));
         }
-        let parts = PARTS.iter().map(|k| self.t(&format!("numbers-part-{k}")));
-        let names = [self.t("numbers-part-all"), self.t("filter-changed")].into_iter().chain(parts).map(Into::into).collect();
-        filter.push(Entry::new(self.id("filter:show"), &self.t("numbers-show"), "", Value::Choice { names, at: shown.show }));
+        filter.push(self.numbers_filter());
         p = p.with("search", self.search("search", &shown.list.text, "search"));
         p = p.with("filter", Body::Options(filter.into())).opening("tribe").opening("filter:show");
+        let mut act = Vec::new();
+        if chosen.is_some() && self.can_compare(n) {
+            act.push(self.small("compare", "compare", None));
+        }
         if self.world.preset_fixed.is_none() {
-            let mut act = Vec::new();
             // (whoever came from there goes back)
             if self.before() != "balance" {
                 act.push(self.small("balance", "balance", None));
@@ -586,9 +673,9 @@ impl Menu {
             if !changes.is_empty() {
                 act.push(self.small("reset-all", "reset-all", None));
             }
-            if !act.is_empty() {
-                p = p.with("act", Body::Items(Items::new("numbers-act", act)));
-            }
+        }
+        if !act.is_empty() {
+            p = p.with("act", Body::Items(Items::new("numbers-act", act)));
         }
         p = self.with_preset(p);
         p.with("help", Body::Explain(3)).hint(Action::Confirm, &self.t("hint-type")).hint(Action::Details, &self.t("details")).hint(Action::Search, &self.t("search"))
@@ -646,7 +733,10 @@ impl Menu {
             }
             (What::Choose(n), "tribe") => self.at.numbers.tribe = *n,
             (What::Choose(n), "filter:show") => self.at.numbers.show = *n,
-            (What::Press, "tribe" | "filter:show") => self.over(ui, Some(e.seat), Place::At(e.id), Over::Choose(name.into(), e.seat)),
+            (What::Choose(n), "compare:peoples") => self.at.numbers.peoples = *n,
+            (What::Press, "compare") => self.open(ui, "compare"),
+            (What::Press, "numbers-more") => self.at.numbers.more = !self.at.numbers.more,
+            (What::Press, "tribe" | "filter:show" | "compare:peoples") => self.over(ui, Some(e.seat), Place::At(e.id), Over::Choose(name.into(), e.seat)),
             (What::Choose(n), "preset") => self.step_preset(*n),
             (What::Press, "preset") => self.choose_preset(ui, false),
             (What::Text(t), "search") => self.at.numbers.list.text = t.clone(),
@@ -683,7 +773,13 @@ impl Menu {
                 let l = &mut self.at.numbers;
                 l.open = if l.open == name[5..] { String::new() } else { name[5..].into() };
             }
-            (What::Press, _) if name.starts_with("each:") => (self.at.numbers.open, self.at.numbers.tribe) = (name[5..].into(), 0),
+            (What::Press, _) if name.starts_with("each:") => {
+                (self.at.numbers.open, self.at.numbers.tribe) = (name[5..].into(), 0);
+                if self.page() == "compare" {
+                    self.open(ui, "numbers");
+                }
+            }
+            (What::Press | What::More, _) if name.starts_with("about:") => self.over(ui, None, Place::Center, Over::Behind(format!("value:{}", &name[6..]))),
             (What::More, _) if name.starts_with("stat:") || name.starts_with("open:") => {
                 self.over(ui, None, Place::Center, Over::Behind(format!("value:{}", &name[5..])));
             }

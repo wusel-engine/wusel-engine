@@ -4,6 +4,7 @@
 
 mod campaigns;
 pub(crate) mod chains;
+mod compare;
 mod computers;
 mod copies;
 mod editor;
@@ -148,7 +149,7 @@ impl Pages {
             "minds" => &mut self.minds,
             "plans" => &mut self.plans.list,
             "players" => &mut self.players,
-            "numbers" => &mut self.numbers.list,
+            "numbers" | "compare" => &mut self.numbers.list,
             "chains" => &mut self.chains.list,
             "help" => &mut self.help.list,
             "editor" => &mut self.editor.recent,

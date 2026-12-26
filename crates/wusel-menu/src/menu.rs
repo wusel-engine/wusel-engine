@@ -74,10 +74,10 @@ pub struct Menu {
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 46] = [
+pub const KINDS: [&str; 47] = [
     "start", "extras", "games", "campaigns", "campaign", "free", "starts", "repeat", "maps", "library", "generator", "map-key", "symmetry", "online", "ranked", "saves", "replays",
-    "options", "advanced", "topic", "first-day", "preset", "presets", "numbers", "balance", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits",
-    "news", "welcome", "loading", "result", "minds", "mind", "help", "plans", "sources", "own-copies", "setup", "players", "report",
+    "options", "advanced", "topic", "first-day", "preset", "presets", "numbers", "compare", "balance", "chains", "controls", "files", "people", "editor", "new-map", "honours",
+    "credits", "news", "welcome", "loading", "result", "minds", "mind", "help", "plans", "sources", "own-copies", "setup", "players", "report",
 ];
 
 /// The page below what stands beside a window of a match ([`Menu::open_house`]): nothing is on it.
@@ -541,6 +541,7 @@ impl Menu {
             "preset" => self.preset_page(),
             "presets" => self.presets(),
             "numbers" => self.numbers(),
+            "compare" => self.compare(),
             "balance" => self.balance(),
             "chains" => self.chains(),
             BESIDE => Page::new(BESIDE, BESIDE, ""),
@@ -888,7 +889,7 @@ impl Menu {
             "first-day" => self.on_first_day(ui, e, name),
             "preset" => self.on_preset(ui, e, name),
             "presets" => self.on_presets(ui, e, name),
-            "numbers" => self.on_numbers(ui, e, name),
+            "numbers" | "compare" => self.on_numbers(ui, e, name),
             "balance" => self.on_balance(ui, e, name),
             "chains" => self.on_chains(ui, e, name),
             "help" => self.on_help(ui, e, name),

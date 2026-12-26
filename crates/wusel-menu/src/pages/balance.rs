@@ -9,7 +9,7 @@ use crate::{
     menu::{Menu, Over, Question, Then},
     world::*,
 };
-use wusel_options::{BUILTIN, clean_name, preset::clean_description};
+use wusel_options::{BUILTIN, clean_name, preset::clean_description, working};
 use wusel_stats::{Stat, Subject};
 use wusel_ui::{
     draw::Pic,
@@ -28,11 +28,13 @@ pub struct Guide {
     step: usize,
     /// Somebody wants a new one, although one of their own is in use.
     fresh: bool,
-    /// What the new one is going to be: the number in [`Menu::bases`], its name, a line about it, and
-    /// its picture. As long as it is not made nothing has changed for anybody.
+    /// What the new one is going to be: the number in [`Menu::bases`], its name, a line about it, who
+    /// makes it (`None`: whoever sits here), and its picture. As long as it is not made nothing has
+    /// changed for anybody.
     base: usize,
     name: String,
     about: String,
+    author: Option<String>,
     picture: String,
     /// The game whose numbers are shown; empty: the first.
     game: String,
@@ -57,7 +59,8 @@ impl Menu {
             return;
         }
         self.at.balance = Guide::default();
-        self.at.balance.step = usize::from(self.made().is_some());
+        // (what has no name yet gets one first)
+        self.at.balance.step = usize::from(self.made().is_some_and(|p| working(&p.id).is_none()));
         self.open(ui, "balance");
     }
 
@@ -121,7 +124,7 @@ impl Menu {
         let mut act = Vec::new();
         match step {
             0 => {
-                p = p.with("main", Body::Options(self.balance_lines().into())).opening("balance:base").opening("balance:picture");
+                p = p.with("main", Body::Options(self.balance_lines().into())).opening("balance:base").opening("balance:picture").first("balance:name");
                 act.push(self.main("balance:next", if self.made().is_some() { "balance-go-on" } else { "balance-make" }, Some(Sign::Check)));
                 if self.made().is_some() {
                     act.push(self.small("balance:new", "balance-new", Some(Sign::Plus)));
@@ -157,7 +160,13 @@ impl Menu {
         p.with("help", Body::Explain(2)).hint(wusel_input::action::Action::Confirm, &self.t("hint-choose"))
     }
 
-    /// What it is made from, its name, a line about it, its picture.
+    /// Who makes the new one: the first of the people here, until somebody says otherwise.
+    fn maker(&self) -> String {
+        let here = || self.world.people.first().map_or(String::new(), |p| clean_name(&p.name));
+        self.at.balance.author.clone().unwrap_or_else(here)
+    }
+
+    /// Its name, a line about it and who made it, then what it is made from and its picture.
     fn balance_lines(&self) -> Vec<Entry> {
         let g = &self.at.balance;
         let made = self.made();
@@ -169,15 +178,17 @@ impl Menu {
                 self.balance_line("base", Value::Choice { names, at: g.base })
             }
         };
-        let (name, about, picture) = match made {
-            Some(p) => (self.preset_name(p), p.description.clone(), p.unknown.get(PICTURE).and_then(|v| v.as_str()).unwrap_or_default().to_string()),
-            None => (if g.name.is_empty() { self.t("balance-name-usual") } else { g.name.clone() }, g.about.clone(), g.picture.clone()),
+        let (name, about, author, picture) = match made {
+            Some(p) => (self.preset_name(p), p.description.clone(), p.author.clone(), p.unknown.get(PICTURE).and_then(|v| v.as_str()).unwrap_or_default().to_string()),
+            None => (if g.name.is_empty() { self.t("balance-name-usual") } else { g.name.clone() }, g.about.clone(), self.maker(), g.picture.clone()),
         };
         let about = if about.is_empty() { self.t("balance-about-none") } else { about.lines().next().unwrap_or_default().to_string() };
+        let author = if author.is_empty() { self.t("balance-author-none") } else { author };
         let faces = self.faces();
         let at = faces.iter().position(|f| f.id == picture).map_or(0, |n| n + 1);
         let names = std::iter::once(self.t("balance-picture-none")).chain(faces.into_iter().map(|f| f.name)).map(Into::into).collect();
-        vec![base, self.balance_line("name", Value::Press(name.into())), self.balance_line("about", Value::Press(about.into())), self.balance_line("picture", Value::Choice { names, at })]
+        let typed = |what: &str, text: String| self.balance_line(what, Value::Press(text.into()));
+        vec![typed("name", name), typed("about", about), typed("author", author), base, self.balance_line("picture", Value::Choice { names, at })]
     }
 
     fn balance_line(&self, what: &str, value: Value) -> Entry {
@@ -219,12 +230,13 @@ impl Menu {
         if self.made().is_some() {
             return;
         }
+        let author = self.maker();
         let g = std::mem::take(&mut self.at.balance);
         let Some(base) = self.bases().get(g.base).copied() else { return };
         let name = if g.name.is_empty() { self.t("balance-name-usual") } else { g.name };
         let n = self.copy_preset(base, &name);
         let p = &mut self.world.presets[n];
-        p.description = g.about;
+        (p.description, p.author) = (g.about, author);
         set_picture(p, &g.picture);
         self.save_preset(n);
         self.keep_marks();
@@ -245,6 +257,7 @@ impl Menu {
         let made = self.made();
         let (now, most) = match what {
             "name" => (made.map_or_else(|| self.at.balance.name.clone(), |p| self.preset_name(p)), 32),
+            "author" => (made.map_or_else(|| self.maker(), |p| p.author.clone()), 32),
             _ => (made.map_or_else(|| self.at.balance.about.clone(), |p| p.description.clone()), ABOUT),
         };
         let input = Some((now, self.t(&format!("balance-{what}")), most));
@@ -258,6 +271,11 @@ impl Menu {
         match (what, made) {
             ("name", Some(id)) => self.rename_preset(&id, typed),
             ("name", None) => self.at.balance.name = clean_name(typed),
+            ("author", Some(_)) => {
+                let who = clean_name(typed);
+                self.set_balance(|p| p.author = who);
+            }
+            ("author", None) => self.at.balance.author = Some(clean_name(typed)),
             (_, Some(_)) => {
                 let text = clean_description(typed);
                 self.set_balance(|p| p.description = text);
@@ -279,6 +297,7 @@ impl Menu {
             (What::Press, "balance:base" | "balance:picture" | "balance:game") => self.over(ui, Some(e.seat), Place::At(e.id), Over::Choose(name.into(), e.seat)),
             (What::Press, "balance:name") => self.ask_balance(ui, "name"),
             (What::Press, "balance:about") => self.ask_balance(ui, "about"),
+            (What::Press, "balance:author") => self.ask_balance(ui, "author"),
             (What::Press, "balance:new") => self.at.balance = Guide { fresh: true, game: self.at.balance.game.clone(), ..Guide::default() },
             (What::Press, "balance:play") => self.open(ui, "free"),
             (What::Press, "balance:share" | "balance:file") => {
