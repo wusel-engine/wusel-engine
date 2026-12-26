@@ -12,7 +12,7 @@ pub use wusel_balance::{Balance, Family, KEY, find, unknown};
 
 /// The balance behind a preset's id, and whether it stays with this version.
 pub fn of(id: &str) -> Option<(&'static Balance, bool)> {
-    let newest = Family::ALL.into_iter().find(|f| f.tag() == id).and_then(|f| wusel_balance::newest(Game::S4.name(), f));
+    let newest = Family::PLAYED.into_iter().find(|f| f.tag() == id).and_then(|f| wusel_balance::newest(Game::S4.name(), f));
     newest.map(|b| (b, false)).or_else(|| wusel_balance::all(Game::S4.name()).iter().find(|b| b.id() == id).map(|b| (b, true)))
 }
 
@@ -25,13 +25,13 @@ fn with(id: String, b: &Balance) -> Preset {
     Preset { id, custom: false, numbers, ..Preset::own("", RECOMMENDED) }
 }
 
-/// One of each kind.
+/// One of each kind that is played.
 pub fn newest() -> impl Iterator<Item = Preset> {
-    Family::ALL.into_iter().filter_map(|f| preset(f.tag()))
+    Family::PLAYED.into_iter().filter_map(|f| preset(f.tag()))
 }
 
 pub fn is_newest(b: &Balance) -> bool {
-    wusel_balance::newest(Game::S4.name(), b.family).is_some_and(|n| n.number == b.number)
+    Family::PLAYED.contains(&b.family) && wusel_balance::newest(Game::S4.name(), b.family).is_some_and(|n| n.number == b.number)
 }
 
 /// Every version there ever was, the newest of each kind first.
@@ -57,7 +57,8 @@ mod tests {
 
     #[test]
     fn balances_are_presets_like_the_others() {
-        assert_eq!(newest().map(|p| p.id).collect::<Vec<_>>(), ["ubo", "ubo-test", "community"]);
+        assert_eq!(newest().map(|p| p.id).collect::<Vec<_>>(), ["ubo", "ubo-test"]);
+        assert!(of("community").is_none() && versions().any(|p| of(&p.id).unwrap().0.family == Family::Community));
         let recommended = Preset::builtin(RECOMMENDED);
         for p in newest().chain(versions()) {
             let (b, stays) = of(&p.id).unwrap();
