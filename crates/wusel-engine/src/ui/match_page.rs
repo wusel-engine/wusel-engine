@@ -8,6 +8,7 @@
 use super::{Extra, Local, Ui, UiEvent, tables};
 use crate::painter::own_control;
 use std::time::{Duration, Instant};
+use wusel_game::screen::News;
 use wusel_formats::guidat::{Container, GuiDat};
 
 /// The page with the list: a number that the game's files do not have.
@@ -59,7 +60,7 @@ impl Ui {
         match name {
             _ if !on() => None,
             MENU => {
-                self.script.news.push(super::script::News::Button(0));
+                self.script.news.push(News::Button(0));
                 self.context = super::Context::None;
                 self.work_area = None;
                 self.unchoose();
@@ -130,7 +131,7 @@ impl Ui {
         self.set_text(PAGE, TITLE, tr!("ui-menu"));
         let help = match self.help_key().filter(|_| !self.touch) {
             None => tr!("ui-menu-help"),
-            Some(key) => tr!("ui-menu-help-key", key = key),
+            Some(key) => tr!("ui-menu-help-key", key = key.as_str()),
         };
         let lines = [
             (self.ways.save, tr!("ui-save-now"), Local::SaveNow),
