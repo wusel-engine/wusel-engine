@@ -235,18 +235,22 @@ fn geologists_and_scouts() {
 }
 
 /// What the players know is in matches saved with any older layout; one of the last layout goes on
-/// as if it had been saved today. (The first one did not even know where everybody began.)
+/// as if it had been saved today. (The first one did not even know where everybody began, and those
+/// before scripts not what a house was before.)
 #[test]
 fn matches_of_older_layouts_load() {
     use crate::save_layout::{HISTORY, SAVE_FORMAT};
     let Some((mut s, _)) = neighbours(["barbarians", "empire"], ["barbarians_citadel", "empire_sentry"]) else { return };
     minutes(&mut s, 2);
-    // it was a list of all nodes
+    // it was a list of all nodes before the third
     let mut then = s.clone();
     let nodes = s.ground.size.count();
     then.players.iter_mut().skip(1).for_each(|p| p.as_lists(nodes));
-    let (body, whole) = (bincode::serialize(&then).unwrap(), then.save());
-    let head = &whole[4..whole.len() - body.len()];
+    let saved = |s: &State| {
+        let (body, whole) = (bincode::serialize(s).unwrap(), s.save());
+        (whole[4..whole.len() - body.len()].to_vec(), body)
+    };
+    let (lists, pieces) = (saved(&then), saved(&s));
     let current = HISTORY.current().registry();
     let known = |s: &State| -> Vec<_> {
         let of = |p: Pt| [1, 2].map(|n| (s.sees(n, p), s.last_seen(n, p), s.influence_of(n, p)));
@@ -255,13 +259,16 @@ fn matches_of_older_layouts_load() {
     let before = known(&s);
     assert!([0, 1].iter().all(|&n| before.iter().any(|k| k[n].0 && k[n].2 > 0) && before.iter().any(|k| !k[n].0)));
     minutes(&mut s, 2);
+    s.forget_names();
     for old in HISTORY.layouts.iter().filter(|l| l.format < SAVE_FORMAT) {
+        let (head, body) = if old.format < 3 { &lists } else { &pieces };
         let mut data = old.format.to_le_bytes().to_vec();
         data.extend(head);
-        data.extend(HISTORY.convert(&body, &current, &old.registry()).unwrap());
+        data.extend(HISTORY.convert(body, &current, &old.registry()).unwrap());
         let mut loaded = State::load(&data, s.data.clone()).unwrap();
         assert!(known(&loaded) == before, "layout {}", old.format);
         minutes(&mut loaded, 2);
+        loaded.forget_names();
         assert!(old.format < 2 || loaded.hash() == s.hash(), "layout {}", old.format);
     }
 }

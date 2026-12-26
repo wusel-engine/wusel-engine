@@ -19,6 +19,7 @@
 //! | [`desk`], [`overlay`] | where windows are and how they look; names over buildings |
 //! | [`act`], [`out`] | what controls do; what the client has to do |
 //! | [`client`] | how things went over the time |
+//! | [`asked`] | what the script of a match asks, and the answers |
 //! | [`keys`], [`options`], [`camera`], [`window`] | as they say |
 //!
 //! Windows are made anew for every picture. Pictures and all words come from
@@ -39,6 +40,7 @@
 pub mod act;
 pub mod art;
 pub mod ask;
+pub mod asked;
 pub mod camera;
 pub mod client;
 pub mod desk;
@@ -57,6 +59,7 @@ pub mod told;
 pub mod window;
 
 pub use ask::{Mode, Who};
+pub use asked::Asked;
 pub use client::{Client, Count};
 pub use options::Options;
 pub use out::{Heard, Out};

@@ -153,6 +153,9 @@ pub fn system(cx: &Ctx) -> Sheet {
     if cx.options.chains && !(cx.small && cx.options.help) {
         all.push((cx.word(Word::Chains), Act::Game(Action::Chains(None)), false));
     }
+    if status.tries {
+        all.push((cx.word(Word::Simulation), Act::All(vec![Act::Game(Action::TryThings), Act::Close]), false));
+    }
     if cx.options.report {
         // (without this page in the picture)
         all.push((cx.word(Word::Report), Act::All(vec![Act::Close, Act::Game(Action::Report)]), false));

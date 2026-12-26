@@ -204,7 +204,7 @@ impl State {
     }
 
     /// Something that could see this node may be gone; `except` counts as gone already.
-    fn recalc_visibility(&mut self, p: Pt, player: u8, except: Option<ObjId>) {
+    pub(crate) fn recalc_visibility(&mut self, p: Pt, player: u8, except: Option<ObjId>) {
         if !self.sees(p, player) {
             // Only what is seen now can be lost from sight, and new sight is always set
             // directly; but look again, sight may have been missed.
@@ -251,6 +251,9 @@ impl State {
             {
                 return true;
             }
+        }
+        if self.lookouts.iter().any(|l| l.player == player && size.distance(p, l.at) <= u32::from(l.radius)) {
+            return true;
         }
         let own = &self.players[usize::from(player)];
         for &id in &own.usual[BuildingType::LookoutTower] {

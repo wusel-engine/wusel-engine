@@ -3,7 +3,7 @@
 mode{
   name     = "Payday",
   about    = "Gold for everybody, again and again.",
-  games    = { "s3", "s4" },
+  games    = { "s1", "s2", "s3", "s4", "wl" },
   settings = {
     minutes = { default = 10, from = 1, to = 60, text = "Minutes between two paydays" },
   },

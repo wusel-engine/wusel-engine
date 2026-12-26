@@ -126,6 +126,7 @@ impl State {
         let id = self.new_bob(owner, Job::Ship(Box::new(ship)), at);
         self.found_fleet(owner, Member::Ship(id));
         self.ship_tells(id, Sea::NewShip);
+        self.note_deed(crate::scripted::Deed::ShipBuilt { player: owner, ship: id });
         id
     }
 

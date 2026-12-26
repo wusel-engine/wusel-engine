@@ -276,6 +276,7 @@ impl State {
                 let kind = v.text().and_then(|t| self.data.terrain(&t.to_string()));
                 let Some(kind) = kind else { return wrong(format!("there is no terrain '{}'", wusel_lua::written(v))) };
                 self.ground[p].terrains[usize::from(name == "terd")] = kind.0;
+                self.forget_parts();
                 self.ground.recalc(p, 2);
                 self.note(crate::state::Note::Land { at: p, radius: 2 });
             }

@@ -11,7 +11,7 @@ use wusel_gpu::shot::render_to_png;
 use wusel_looks::wardrobe::Folders;
 use wusel_play_wl::act::{Act, Subject, Switch, Topic};
 use wusel_play_wl::options::{Guise, Style};
-use wusel_play_wl::{Beside, MapLook, Options, Out, Seat, Table, Who};
+use wusel_play_wl::{Asked, Beside, MapLook, Options, Out, Seat, Table, Who};
 use wusel_s2::geometry::{Dir, Pt};
 use wusel_wl::State;
 use wusel_wl::bob::{Bob, Job, Task};
@@ -40,6 +40,7 @@ const HELP: &str = "wl-table <data folder> <saved state> <folder for pictures> <
     wares           names the wares that are at flags and in somebody's hands outside
     attack          all soldiers near an enemy's house go there: the house with the most of them
     script FILE     runs a Lua file as a map's script does, to set up what is to be looked at
+    ask             the match asks something, and there are goals to look at
     save FILE       keeps the state as it is now
     around N        tells what stands so many steps around there
     look WHAT       other pictures: own, or buildings settlers goods nature ground all, each with
@@ -187,6 +188,20 @@ fn main() -> Result<()> {
         };
         let kind = |v: &str| state.data.buildings.iter().position(|b| b.object.name == v).with_context(|| format!("no building {v}"));
         match name {
+            "ask" => {
+                let question = Asked {
+                    id: 1,
+                    who: "Livia".into(),
+                    text: "The bridge is open. Shall the merchants of the north come into your land, or do the guards send them away?".into(),
+                    answers: ["Let them in", "Send them away", "Ask them for a toll of ten coins first"].map(String::from).into(),
+                    left: Some(83),
+                };
+                let lines = ["Store 20 planks: 7 of 20", "Take the castle at the bridge", "The robbers come: 3:20"];
+                let all = 0..=state.players.len();
+                table.client().asked = all.clone().map(|_| Some(question.clone())).collect();
+                table.client().goal = all.map(|_| lines.map(String::from).into()).collect();
+                frame(&mut table, &mut state);
+            }
             "open" => {
                 let topic = match value {
                     "main" => Topic::MainMenu,

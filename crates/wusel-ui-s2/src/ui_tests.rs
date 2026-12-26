@@ -187,7 +187,7 @@ fn keys_open_every_window() {
     let mut ui = ui(Options::all(), (480, 270, Seat::Couch));
     let mut opened: Vec<Window> = Vec::new();
     let mut queue = Vec::new();
-    for b in 0..4 {
+    for b in 0..5 {
         ui.event(&game, Event::Key(Key::Bar));
         for _ in 0..4 {
             ui.event(&game, Event::Focus(Way::Left));
@@ -199,7 +199,7 @@ fn keys_open_every_window() {
         queue.extend(ui.windows());
         ui.close_all();
     }
-    assert_eq!(queue, [Window::Map, Window::MainMenu, Window::Post]);
+    assert_eq!(queue, [Window::Map, Window::MainMenu, Window::Post, Window::Asked]);
     // The cursor on the map.
     for (_, w) in Demo::windows() {
         if let Window::Node(p) | Window::House(p) | Window::Trade(p) = w {
@@ -556,6 +556,54 @@ fn time_passes() {
     assert_eq!(ui.windows(), [Window::House(place::BAKERY)]);
 }
 
+/// What the match asks opens by itself, and can be put off.
+#[test]
+fn questions_of_the_match() {
+    let answer = |a: &Act| matches!(a, Act::Game(Action::Answer { choice: 1, .. }));
+    let mut first = first_ui();
+    let mut large = ui(Options::vanilla(), (800, 600, Seat::Desk));
+    let mut small = ui(Options::plus(), (480, 270, Seat::Couch));
+    for ui in [&mut first, &mut large, &mut small] {
+        let mut game = Demo::new();
+        game.messages.clear();
+        ui.open(&game, Window::Stock);
+        ui.tick(&game, 900);
+        game.ask(1);
+        assert_eq!(ui.tick(&game, 1000), [Action::Play(Click::Pigeon)]);
+        assert_eq!(ui.windows(), [Window::Stock, Window::Asked]);
+        // (somebody was about to click something else)
+        assert_eq!(click(ui, &game, |i| answer(&i.act)), []);
+        assert_eq!(ui.windows().len(), 2);
+        // later: it waits above the bar
+        ui.shut(Window::Asked);
+        assert!(ui.reminder(&game).is_some());
+        ui.tick(&game, 1100);
+        assert_eq!(ui.windows(), [Window::Stock]);
+        ui.close_all();
+        let n = ui.bar_items(&game).iter().position(|i| i.act == Act::Open(Window::Asked)).expect("a way back to the question");
+        ui.press_bar(&game, n, &mut Vec::new());
+        assert!(ui.reminder(&game).is_none());
+        ui.tick(&game, 2000);
+        assert_eq!(click(ui, &game, |i| answer(&i.act)), [Action::Answer { question: 1, choice: 1 }]);
+        // answered: it does not come back while the order is on its way
+        ui.tick(&game, 2100);
+        assert!(ui.windows().is_empty() && ui.reminder(&game).is_none());
+        // somebody else was faster, or there is no time left
+        game.ask(2);
+        ui.tick(&game, 3000);
+        assert_eq!(ui.windows(), [Window::Asked]);
+        game.asked = None;
+        ui.tick(&game, 3100);
+        assert!(ui.windows().is_empty());
+    }
+    // nobody is disturbed while building a road
+    let mut game = Demo::new();
+    large.start_road(place::FLAG, false);
+    game.ask(3);
+    large.tick(&game, 4000);
+    assert!(!large.windows().contains(&Window::Asked) && large.reminder(&game).is_some());
+}
+
 #[test]
 fn paints_without_files() {
     for game in games() {
@@ -568,7 +616,7 @@ fn paints_without_files() {
             ui.keys = true;
             let draws = ui.paint(&game);
             // (without addons these are empty)
-            let empty = !game.rules.trade && matches!(window, Window::Trade(_) | Window::Economy | Window::Thoughts);
+            let empty = !game.rules.trade && matches!(window, Window::Trade(_) | Window::Economy | Window::Thoughts | Window::Asked);
             assert!(draws.len() > 20 || empty, "{name}");
             for d in draws {
                 let (Draw::Quad { to, .. } | Draw::Picture { to, .. } | Draw::World { to, .. }) = d;
@@ -737,7 +785,7 @@ fn first_game() {
             for &window in &windows {
                 all_states(&mut ui, game, window, |ui, shown| {
                     let whole = rect(0, 0, shown.placed.size.0, shown.placed.size.1);
-                    if window != Window::Letters {
+                    if !matches!(window, Window::Letters | Window::Asked) {
                         assert_eq!(shown.placed.size, crate::first::WINDOW);
                     }
                     for i in &shown.placed.items {
