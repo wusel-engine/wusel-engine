@@ -541,7 +541,7 @@ stand = 690,772,143
 ways = left:campaigns right:free down:tutorial
 
 [place tutorial]
-at = 905 716
+at = 905 698
 pin = 0.5 0
 ways = up:continue down:online
 

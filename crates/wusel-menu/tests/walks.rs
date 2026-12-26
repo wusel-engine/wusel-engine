@@ -2640,7 +2640,8 @@ fn the_lessons_of_all_games() {
     d.click(lessons[1]);
     assert_eq!(d.menu.page(), "campaign");
     // "Campaigns" has all of them, as before
-    d.show("start");
+    d.menu.open(&mut d.ui, "start");
+    d.wait(0.5);
     d.click("campaigns");
     assert!(list(&d).len() > 3 && d.menu.shown().part("game").is_some());
 

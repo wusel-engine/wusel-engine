@@ -835,6 +835,13 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<
     // floats beside what somebody is at)
     let tight = both && !side.is_empty() && room.h < 940.0 && act.is_some_and(|p| count(&p.body) > 1);
     let explains = explains.filter(|_| !tight);
+    // (and of those buttons only the one of the page stays where they take the most)
+    let mut stays = None;
+    if let Some(Part { body: Body::Items(l), .. }) = act.filter(|_| tight && (room.finger > 0.0 || act.is_some_and(|p| count(&p.body) > 2))) {
+        let main = l.items.iter().position(|i| i.rank == Rank::Main).unwrap_or(0);
+        side.extend(l.items.iter().enumerate().filter(|(n, _)| *n != main).map(|(_, i)| button(i, true)));
+        stays = Some(button(&l.items[main], low));
+    }
     beside.extend(tale.map(|t| scroll(page.id.at(5), t)));
     if !side.is_empty() {
         let side = scroll(page.id.at(2), column(side).gap(if is_held(room) { 8.0 } else { 14.0 }));
@@ -849,7 +856,7 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<
     beside.extend(only);
     let beside_taken = beside.is_empty() && act.is_some_and(|p| matches!(p.body, Body::Own(_)));
     if let Some(a) = act {
-        let mut all = aside(a, room, low);
+        let mut all = stays.unwrap_or_else(|| aside(a, room, low));
         let below = beside.is_empty() && (wide_table || matches!(a.body, Body::Own(_)));
         // the line about the buttons lies beside the corner, not under it
         if let (Some(_), Len::Units(h), false) = (corner, all.h, below || low || page.hints.is_empty()) {
@@ -1017,7 +1024,7 @@ fn narrow(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option
     }
     out.extend(tabs.map(|t| skin::part(&t.body, room)));
     if let Some(Part { body: Body::Items(l), .. }) = map {
-        first.splice(0..0, l.items.iter().map(|i| button(i, true).wide()));
+        first.splice(0..0, l.items.iter().map(|i| with_room(button(i, true).wide())));
     }
     if let Some(p) = taken {
         if map.is_none() {
