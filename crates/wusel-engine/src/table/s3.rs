@@ -625,7 +625,11 @@ fn options(treaties: bool) -> s3::Options {
         edge_scroll: true,
         scroll_speed: crate::settings::get().scroll_speed.clamp(0, 100) as u8,
         more_keys: on("more_keys"),
-        site_houses: on("site_houses"),
+        sites: match value("site_houses") {
+            0 => s3::options::Sites::Dots,
+            1 => s3::options::Sites::Both,
+            _ => s3::options::Sites::Houses,
+        },
         placement_preview: on("placement_preview"),
         numbers: super::numbers(),
         house_signs: super::house_signs(),

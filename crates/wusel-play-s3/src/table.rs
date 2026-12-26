@@ -11,7 +11,7 @@ use crate::layout;
 use crate::lent::lender;
 use crate::letters::News;
 use crate::names;
-use crate::options::{Options, Style};
+use crate::options::{Options, Sites, Style};
 use crate::orders;
 use crate::out::Out;
 use crate::overlay;
@@ -1352,7 +1352,7 @@ impl Table {
 
     fn marks(&mut self, state: &State, i: usize, visible: &Visible) -> Marks {
         let clock = self.shared.clock;
-        let (preview, houses) = (self.shared.options.placement_preview, self.shared.options.site_houses);
+        let (preview, houses) = (self.shared.options.placement_preview, self.shared.options.sites != Sites::Dots);
         let ranges = self.shared.options.ranges != Rings::None;
         self.places[i].planned = None;
         self.places[i].dots.clear();
@@ -1384,6 +1384,9 @@ impl Table {
                 let house = |(x, y), fits| Placement { x, y, kind: names::building(kind), people, player, fits };
                 if houses {
                     marks.suggested = crate::marks::good(&marks.construction).map(|at| house(at, true)).collect();
+                }
+                if self.shared.options.sites == Sites::Houses {
+                    marks.construction.clear();
                 }
                 if self.shared.options.site_colors.is_some() {
                     dots = std::mem::take(&mut marks.construction);
