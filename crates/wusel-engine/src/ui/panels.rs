@@ -10,6 +10,7 @@ use wusel_formats::guidat::{Container, Control};
 use wusel_game::entity::{Activity, Id, Kind, PileRole};
 use wusel_game::game::{Command, Game, PriorityMove};
 use wusel_game::ids::{building, house, settler};
+use wusel_game::screen::News;
 use std::collections::HashMap;
 
 /// Our own buttons on the pages of the menu begin and end where the game's golden lines do.
@@ -2617,6 +2618,9 @@ impl Ui {
             return Some(UiEvent::Clicked);
         }
         let name = self.tname(k.tooltip).to_string();
+        if k.id == MARKET_TARGET {
+            self.script.news.push(News::Button(k.id));
+        }
         if c == 0 {
             if k.id == super::map_sign::SIGN {
                 self.enlarge = true;
@@ -2631,6 +2635,7 @@ impl Ui {
                 return Some(UiEvent::Clicked);
             }
             if let Some(&tab) = tables::MAIN_TABS.iter().find(|t| t.0 == name) {
+                self.script.news.push(News::Button(0));
                 self.context = super::Context::None;
                 self.work_area = None;
                 self.selected_building = None;
@@ -2665,6 +2670,7 @@ impl Ui {
                 return Some(UiEvent::Saves { load: false });
             }
             self.press_radio(c, k.id);
+            self.script.news.push(News::Button(0));
             self.open_page(page);
             if (9..=13).contains(&page) {
                 self.selected_building = None;

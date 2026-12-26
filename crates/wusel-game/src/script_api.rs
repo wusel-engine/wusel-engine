@@ -3,8 +3,8 @@
 //!
 //! Conventions: arguments by position, missing → 0, numbers truncated toward
 //! zero, invalid input → do nothing / return 0, results are numbers
-//! (predicates 0/1). Functions whose subsystem does not exist yet (vehicles,
-//! magic, AI, fog, tutorial GUI) are stubs with neutral results.
+//! (predicates 0/1). Functions whose subsystem does not exist yet are stubs
+//! with neutral results. What only a screen can tell is asked there (`screen.rs`).
 //!
 //! API entries are referenced by index from saved states (`Value::Host`):
 //! append new entries at the end only.
@@ -13,6 +13,7 @@ use crate::entity::{Activity, Id, Kind, PileRole};
 use crate::game::Game;
 use crate::grid::Pos;
 use crate::ids::building;
+use crate::screen::Question;
 use crate::script::{ScriptOutput, event};
 use crate::world::{flag, ground};
 use wusel_formats::defines;
@@ -1633,6 +1634,32 @@ fn land_owned(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
     vec![Value::Num(owned as f64 * 100.0 / land as f64)]
 }
 
+// ---------------------------------------------------------------- The screen (screen.rs)
+
+fn ask(g: &mut Game, what: Option<Question>) -> Vec<Value> {
+    n(what.is_some_and(|q| g.ask_screen(q)) as i32)
+}
+
+fn building_chosen(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
+    ask(g, u16::try_from(a.i(0)).ok().map(Question::Building))
+}
+
+fn settlers_chosen(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
+    let least = a.i(1).clamp(0, i32::from(u16::MAX)) as u16;
+    ask(g, u16::try_from(a.i(0)).ok().map(|kind| Question::Settlers { kind, least }))
+}
+
+fn vehicles_chosen(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
+    let least = a.i(1).clamp(0, i32::from(u16::MAX)) as u16;
+    ask(g, vehicle_type(a.i(0)).map(|kind| Question::Vehicles { kind, least }))
+}
+
+fn place_seen(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
+    let at = Pos { x: a.i(0), y: a.i(1) };
+    let there = g.world.inside(at);
+    ask(g, there.then_some(Question::Seen(at)))
+}
+
 // ---------------------------------------------------------------- Tutorial
 
 fn tut_show_text(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
@@ -1895,7 +1922,7 @@ pub static API: &[(&str, &str, ApiFn)] = &[
     ("Buildings", "GetFirstBuilding", get_first_building),
     ("Buildings", "CrushBuilding", crush_building),
     ("Buildings", "Delete", delete_building),
-    ("Buildings", "IsSelected", zero),
+    ("Buildings", "IsSelected", building_chosen),
     ("Buildings", "CheckBuildingInhabitants", check_inhabitants),
     ("Buildings", "GetInhabitantAmount", inhabitant_amount),
     ("Buildings", "GetTarget", building_target),
@@ -1908,7 +1935,7 @@ pub static API: &[(&str, &str, ApiFn)] = &[
     ("Settlers", "Kill", settlers_kill),
     ("Settlers", "KillSelectableSettlers", kill_selectable),
     ("Settlers", "SetHealthInArea", set_health_in_area),
-    ("Settlers", "IsSelected", zero),
+    ("Settlers", "IsSelected", settlers_chosen),
     ("Settlers", "ProductionAmount", zero),
     // Goods
     ("Goods", "AddPileEx", add_pile_ex),
@@ -1923,7 +1950,7 @@ pub static API: &[(&str, &str, ApiFn)] = &[
     ("Vehicles", "AmountInSector", vehicles_in_sector),
     ("Vehicles", "GetFerryCargoInArea", ferry_cargo),
     ("Vehicles", "KillVehicles", kill_vehicles),
-    ("Vehicles", "IsSelected", zero),
+    ("Vehicles", "IsSelected", vehicles_chosen),
     ("Vehicles", "GetHealth", vehicle_health),
     // Magic
     ("Magic", "CastSpell", cast_spell),
@@ -1939,7 +1966,7 @@ pub static API: &[(&str, &str, ApiFn)] = &[
     ("Map", "Width", map_size),
     ("Map", "Height", map_size),
     ("Map", "SetScreenPos", set_screen_pos),
-    ("Map", "PointIsOnScreen", zero),
+    ("Map", "PointIsOnScreen", place_seen),
     // Effects, Sounds
     ("Effects", "AddEffect", add_effect),
     ("Sounds", "PlaySound", play_sound),

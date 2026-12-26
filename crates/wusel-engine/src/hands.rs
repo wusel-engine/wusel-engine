@@ -4,6 +4,7 @@
 use crate::keys::{Hand, Keys, Rules, Start, held};
 use crate::scene::hand::{Mods, Pressed};
 use crate::ui::zoom::Reach;
+use wusel_game::screen::News;
 use crate::{DEBUG_BUILDINGS, Running, debug_building, game_escape, home, install, options, outside, quick_load, quick_save, savegame, screenshot, session, toggle_fullscreen, ui_event};
 use winit::event::{ElementState, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
@@ -125,7 +126,7 @@ pub(crate) fn key_down(r: &mut Running, el: &ActiveEventLoop, e: &KeyEvent) {
     let (space, held) = (e.physical_key == PhysicalKey::Code(KeyCode::Space), mods(r));
     if space && !e.repeat && let Some(sc) = r.scene.as_mut() {
         // (the tutorials' texts name this key)
-        sc.tutorial_event(7, &[]);
+        sc.tell_script(News::Space);
     }
     if e.repeat && r.begun.iter().any(|b| inputs.contains(&b.input)) {
         return;
@@ -152,7 +153,7 @@ pub(crate) fn key_down(r: &mut Running, el: &ActiveEventLoop, e: &KeyEvent) {
     }
     for a in once {
         if a == Action::LastMessage && !space && let Some(sc) = r.scene.as_mut() {
-            sc.tutorial_event(7, &[]);
+            sc.tell_script(News::Space);
         }
         // (the key goes on to the menu when there is nothing to step back from)
         act(r, el, if a == Action::Cancel { Action::GameMenu } else { a });

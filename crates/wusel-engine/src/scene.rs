@@ -3377,24 +3377,17 @@ impl Scene {
             &mut self.sets,
             &mut self.ui_batch,
         );
-        // tutorial marker / world cursor: a pulsing frame on the cell
-        let pulse = (self.session.game().tick % 16) as f32 / 16.0;
-        let marks = self.marker_points(w, h);
-        for (p, cursor) in marks {
+        // the place a lesson speaks of: a pulsing frame around the cell
+        if let Some(p) = self.marked_place(w, h) {
             let white = self.white(gpu);
-            let r = 14.0 + 6.0 * pulse;
-            let c = if cursor {
-                [80, 220, 255, 230]
-            } else {
-                [255, 220, 60, 230]
-            };
+            let r = 14.0 + 6.0 * (self.session.game().tick % 16) as f32 / 16.0;
             for q in [
                 [p[0] - r, p[1] - r, 2.0 * r, 2.0],
                 [p[0] - r, p[1] + r - 2.0, 2.0 * r, 2.0],
                 [p[0] - r, p[1] - r, 2.0, 2.0 * r],
                 [p[0] + r - 2.0, p[1] - r, 2.0, 2.0 * r],
             ] {
-                self.ui_batch.push_rect(&white, q, c);
+                self.ui_batch.push_rect(&white, q, [80, 220, 255, 230]);
             }
         }
         if let Some(b) = self.mil.drag_box {

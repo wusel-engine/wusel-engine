@@ -156,6 +156,8 @@ pub enum Command {
     /// Pioneers take the land all the way from where they stand to a cell; those who are on such a
     /// way go on to it afterwards (`Tweaks::pioneer_ways`).
     PioneerWay { player: u8, ids: Vec<Id>, to: Pos },
+    /// What this player's screen tells the script of the map (`screen.rs`).
+    Screen { player: u8, news: crate::screen::News },
 }
 
 /// Transport priority edits.
@@ -236,6 +238,7 @@ impl Command {
             | Command::DarkTempleOrder { player, .. }
             | Command::DarkWork { player, .. }
             | Command::DarkBoard { player, .. }
+            | Command::Screen { player, .. }
             | Command::GiveUp { player } => Some(player),
             Command::WorkshopOrder { id, .. }
             | Command::SetVehicleAutoAmmo { id, .. }
@@ -1205,6 +1208,7 @@ impl Game {
                 to,
             } => self.order_specialists(player, ids, to),
             Command::PioneerWay { player, ref ids, to } => self.order_way(player, ids, to),
+            Command::Screen { player, news } => self.hear_screen(player, news),
             Command::DismissSpecialists { player, ref ids } => {
                 self.dismiss_specialists(player, ids)
             }
@@ -1226,6 +1230,7 @@ impl Game {
             | Command::DarkUnload { .. }
             | Command::DarkShamanCast { .. } => self.apply_dark(cmd),
         }
+        self.tell_lesson(issuer, cmd);
     }
 
     /// Run one tick with the commands scheduled for it, as (issuer, command).

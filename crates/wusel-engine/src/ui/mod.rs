@@ -60,6 +60,7 @@ use wusel_formats::guidat::{Container, Control, GuiDat};
 use wusel_game::entity::Id;
 use wusel_game::folk;
 use wusel_game::game::Command;
+use wusel_game::screen::News;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -952,6 +953,7 @@ impl Ui {
             return;
         }
         self.bars.forget(i);
+        self.script.news.extend(wusel_game::screen::page(i).map(News::Page));
         let dat = &self.dat;
         self.open.retain(|d| {
             dat.containers[d.container]

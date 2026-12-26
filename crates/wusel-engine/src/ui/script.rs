@@ -9,6 +9,7 @@ use super::{Ui, UiEvent};
 use crate::objects::{Sets, SpriteCache};
 use crate::sprite::{Batch, SpriteRef};
 use wusel_game::grid::Pos;
+use wusel_game::screen::News;
 use std::time::Instant;
 
 /// The log goes by steps, so many a second however many pictures there are.
@@ -18,6 +19,9 @@ const MSG_TTL: i32 = 60;
 /// The letter beside the panel, and its images when it is lit (free and pressed).
 pub(super) const LETTER: (usize, u16) = (59, 891);
 pub(super) const LIT: [u16; 2] = [330, 331];
+/// The arrow of the lessons, and how often a second it moves.
+const ARROW: usize = 57;
+const KNOCKS: f64 = 4.0;
 /// How long it takes to light up or to go dark once, in seconds.
 const SWELL: f64 = 0.7;
 /// History limit (`MsgHistory` default), and with an archive (`news.rs`).
@@ -73,9 +77,12 @@ pub struct ScriptUi {
     pub banner: Option<String>,
     /// Mission title and briefing text for the briefing page.
     pub briefing: Option<(String, String)>,
-    /// Tutorial marker and world cursor cells.
-    pub marker: Option<Pos>,
+    /// The arrow of a lesson: a place in the panel, as it is in the files.
+    pub marker: Option<[i32; 2]>,
+    /// The cell a lesson speaks of.
     pub world_cursor: Option<Pos>,
+    /// What was opened and pressed, for the lessons (`lesson.rs`).
+    pub news: Vec<News>,
     /// Tutorial control mask: only these control ids react (None = all).
     pub allowed: Option<Vec<i32>>,
     /// Tutorial game: the window has a "next" button and sends events.
@@ -695,6 +702,16 @@ impl Ui {
 
     // ---- drawing ----
 
+    /// The arrow of a lesson at the button that is wanted: it knocks at it.
+    fn draw_arrow(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, cache: &mut SpriteCache, sets: &mut Sets, batch: &mut Batch) {
+        let Some([x, y]) = self.script.marker else { return };
+        let image = self.container(ARROW).map_or(0, |c| c.background);
+        let Some(s) = sets.get(self.set).filter(|_| image > 0).and_then(|g| cache.get(device, queue, g, image as usize, 0)) else { return };
+        let away = if (self.script.age * KNOCKS) as u64 % 2 == 0 { 0.0 } else { 10.0 };
+        let y = self.below_the_map(y as f32);
+        batch.push(&s, [x as f32 + away, y + away], [255; 4]);
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn panel_bg(
         &mut self,
@@ -778,6 +795,7 @@ impl Ui {
             batch.push_rect(white, r, [0, 0, 0, 128]);
             self.text.draw(device, queue, &mut cache.atlas, batch, &text, font, r, crate::text::Align::Center, true, false);
         }
+        self.draw_arrow(device, queue, cache, sets, batch);
         self.draw_peace(device, queue, cache, batch, white);
         self.draw_ahead((device, queue), cache, sets, batch, white);
         // win/loss banner

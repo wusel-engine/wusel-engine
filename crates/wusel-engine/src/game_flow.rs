@@ -3,10 +3,12 @@
 //! player, `Tutorial.Exit`), autosaves and the tutorial helper's events.
 
 use crate::landscape;
+use crate::lesson::AGAIN;
 use crate::scene::Scene;
 use crate::launch::GameResult;
 use wusel_game::entity::Kind;
 use wusel_game::grid::Pos;
+use wusel_game::screen::News;
 use wusel_game::script::ScriptOutput;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -42,12 +44,15 @@ pub struct Flow {
     /// Tick of the next autosave.
     next_autosave: Option<u32>,
     pub(crate) cheats: crate::cheats::Seen,
+    /// What the script knows of this screen (`lesson.rs`).
+    pub(crate) said: Vec<crate::lesson::Said>,
 }
 
 impl Flow {
     /// The match is at another time now.
     pub fn jump(&mut self) {
         (self.ended, self.out) = (None, false);
+        self.said.clear();
     }
 }
 
@@ -143,6 +148,7 @@ impl Scene {
         for out in self.session.take_script_output() {
             self.script_output(out);
         }
+        self.answer_script();
         self.check_end();
         self.follow_cheats();
         if self.counts() && !self.hold && !self.frozen {
@@ -229,7 +235,7 @@ impl Scene {
                 let opening = self.ui.script.tutorial.iter().all(|t| t.is_empty());
                 self.ui.script.tutorial[(line != 0) as usize] = t;
                 if opening {
-                    self.tutorial_event(16, &[1711]);
+                    self.tell_script(News::Button(AGAIN));
                 }
             }
             ScriptOutput::Clock(s) => self.ui.script.clock = Some(s),
@@ -275,7 +281,7 @@ impl Scene {
                 }
             }
             ScriptOutput::Marker(m) => {
-                self.ui.script.marker = m.and_then(|(x, y)| self.cell_pos(x, y));
+                self.ui.script.marker = m.map(|(x, y)| [x, y]);
             }
             ScriptOutput::WorldCursor(m) => {
                 self.ui.script.world_cursor = m.and_then(|(x, y)| self.cell_pos(x, y));
@@ -455,35 +461,12 @@ impl Scene {
         false
     }
 
-    /// Tutorial helper event (events 7–21) in a local tutorial game.
-    pub fn tutorial_event(&mut self, ev: u8, args: &[i32]) {
-        if self.flow.info.tutorial.is_none() {
-            return;
-        }
-        if let Some(g) = self.session.game_mut() {
-            g.script_event(ev, args);
-        }
-    }
-
-    /// Markers of tutorials (`SetMarker`, `SetWorldCursor`): screen points.
-    pub fn marker_points(&self, w: u32, h: u32) -> Vec<([f32; 2], bool)> {
-        let mut v = Vec::new();
-        for (p, cursor) in [
-            (self.ui.script.marker, false),
-            (self.ui.script.world_cursor, true),
-        ] {
-            let Some(p) = p else { continue };
-            let wd = &self.game().world;
-            let at = landscape::point_pos(p.x as u32, p.y as u32, wd.height[wd.idx(p)]);
-            let cam = &self.camera;
-            v.push((
-                [
-                    (at[0] - cam.center[0]) * cam.zoom + w as f32 / 2.0,
-                    (at[1] - cam.center[1]) * cam.zoom + h as f32 / 2.0,
-                ],
-                cursor,
-            ));
-        }
-        v
+    /// The cell a lesson speaks of, as a point of the view.
+    pub fn marked_place(&self, w: u32, h: u32) -> Option<[f32; 2]> {
+        let p = self.ui.script.world_cursor?;
+        let wd = &self.game().world;
+        let at = landscape::point_pos(p.x as u32, p.y as u32, wd.height[wd.idx(p)]);
+        let cam = &self.camera;
+        Some([(at[0] - cam.center[0]) * cam.zoom + w as f32 / 2.0, (at[1] - cam.center[1]) * cam.zoom + h as f32 / 2.0])
     }
 }
