@@ -33,7 +33,9 @@ use wusel_gpu::{Gpu, Other, WorldView};
 use wusel_input::action::Context;
 use wusel_input::device::{KEYBOARD, MOUSE};
 use wusel_input::devices::Devices;
+use wusel_input::entry::Field;
 use wusel_input::feel::{self, Rect};
+use wusel_input::hints::Hints;
 use wusel_input::input::{self, Input};
 use wusel_input::lookup::Asked;
 use wusel_input::seat::{KeyboardMouse, SeatEvent};
@@ -706,11 +708,20 @@ impl Table {
         self.input.devices.device_event(id, event);
     }
 
-    /// Text goes to a seat that has no letters on the screen: a phone shows its
-    /// keyboard.
+    /// Text goes to a seat that has no letters on the screen.
     pub fn is_typing(&self) -> bool {
         let own = |p: &Place| p.ui.page() == Some(Page::Letters);
         self.places.iter().any(|p| p.contexts(&self.shared).contains(&Context::Text) && !own(p))
+    }
+
+    /// The field that the keyboard of the system is for.
+    pub fn entry(&self) -> Option<Field> {
+        self.places.iter().find_map(|p| p.entry())
+    }
+
+    /// Whether the system has a keyboard on the screen, for tests.
+    pub fn uses_system_keyboard(&mut self, on: bool) {
+        self.places.iter_mut().for_each(|p| p.system_keyboard = on);
     }
 
     // --- A match that nobody plays here ---
@@ -852,10 +863,12 @@ impl Table {
     }
 
     fn input_of(&mut self, state: &State, i: usize, out: input::Out) {
-        self.places[i].touch = self.input.is_touch(i);
-        self.places[i].ui.touch = self.places[i].touch;
+        let touch = self.input.is_touch(i);
         let a = around!(self, state);
         let place = &mut self.places[i];
+        (place.touch, place.ui.touch) = (touch, touch);
+        // (whoever has a controller in the hand needs letters it can press)
+        place.ui.system_keyboard = place.system_keyboard && (touch || !matches!(place.hints, Hints::Pad(_)));
         match out {
             input::Out::Act(act) => place.act(a, act),
             input::Out::Pointer { x, y, warp } => {
@@ -865,6 +878,7 @@ impl Table {
                 }
             }
             input::Out::Text(text) => place.typed(a, &text),
+            input::Out::Entry(what) => place.entered(a, what),
             input::Out::Hints(hints) => place.hints = hints,
             input::Out::Heard(_) => {}
             input::Out::Seat(event) => {

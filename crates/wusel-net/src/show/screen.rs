@@ -42,9 +42,14 @@ pub struct Moved {
 impl Screen {
     /// The beginning of the replay. `ahead`: see [`Reel::new`].
     pub fn new(film: Arc<Film>, shelf: Shelf, book: Rulebook, ahead: bool) -> Result<Screen, String> {
-        let game = Live::from(film.begin(&book)?);
+        let game = film.begin(&book)?.into();
+        Ok(Self::at_match(game, film, shelf, book, ahead))
+    }
+
+    /// `game` is at some tick of the replay.
+    pub fn at_match(game: Live, film: Arc<Film>, shelf: Shelf, book: Rulebook, ahead: bool) -> Screen {
         let reel = Reel::new(film.clone(), shelf.clone(), book, game.tick_ms(), ahead);
-        Ok(Screen { game, film, shelf, reel, ms_per_tick: 1.0, jump: 0, differs: 0, is_watched: false })
+        Screen { game, film, shelf, reel, ms_per_tick: 1.0, jump: 0, differs: 0, is_watched: false }
     }
 
     pub fn film(&self) -> &Arc<Film> {

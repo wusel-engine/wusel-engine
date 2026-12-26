@@ -528,7 +528,7 @@ fn change(r: &mut Running, el: &ActiveEventLoop) {
     if let Some(sc) = r.scene.as_mut() {
         sc.audio.stop_music();
     }
-    let zoom = r.scene.as_ref().map_or(1.0, |s| s.camera.zoom);
+    let zoom = r.scene.as_ref().map_or(1.0, |s| s.zoom());
     match next {
         Ok(Next::Go(go)) => {
             let (behind, seats) = (r.behind.take(), go.seats(&r.people));

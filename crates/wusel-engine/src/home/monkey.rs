@@ -236,7 +236,7 @@ fn run(t: &mut dyn Toy, size: (u32, u32), seed: u64, steps: usize, file: &str) -
 /// How large the first view is for the game, which can be drawn larger on the screen.
 pub fn view_of(s: &Screen, size: (u32, u32)) -> (u32, u32) {
     let [_, _, w, h] = split::layout(s.views.len() + 1, s.beside.as_ref(), size.0, size.1).views[0];
-    upscale::game_size((w, h), upscale::factor(h))
+    upscale::game_size((w, h), crate::panel_size::scale_of((w, h)))
 }
 
 /// The first view of Settlers IV, and what is beside it.

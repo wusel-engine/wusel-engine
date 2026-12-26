@@ -57,13 +57,20 @@ impl Crew {
         orders
     }
 
+    /// Just loaded: what they wanted of the next tick, for whoever gives these orders at once.
+    /// (Else they come a tick later, with the next ones.)
+    pub fn take_orders(&mut self) -> Vec<(u8, Order)> {
+        std::mem::take(&mut self.kept.orders)
+    }
+
     /// There is nobody to think, and nothing left to say.
     pub fn is_idle(&self, m: &Match) -> bool {
         self.seats.is_empty() && self.kept.orders.is_empty() && (1..=m.players()).all(|p| m.guest_computer(p).is_none())
     }
 
-    /// Everybody who should be here is, and nobody else.
-    fn sit_down(&mut self, m: &Match) {
+    /// Everybody who should be here is, and nobody else. (To be called only if they are to look at
+    /// the match before they think for the first time.)
+    pub fn sit_down(&mut self, m: &Match) {
         let mut new = Vec::new();
         for player in 1..=m.players() {
             let Some(computer) = m.guest_computer(player).filter(|_| !m.defeated(player)) else {

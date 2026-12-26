@@ -460,7 +460,7 @@ impl Menu {
         let now = self.decimal(&(v as f32 / shown(s.unit).0).to_string());
         let title = format!("{}: {}", self.subject_name(n, s), self.field_name(n, s));
         let text = self.tw(self.usual_text(["number-range", "number-range-based"]), &[("from", &self.number_text(s, s.min)), ("to", &self.number_text(s, s.max)), ("value", &self.number_text(s, s.original))]);
-        let q = Question { title, text, input: Some((now, String::new(), 12)), ..self.question("", "", &["cancel", "original", "ok"]) };
+        let q = Question { title, text, input: Some((now, String::new(), 12)), code: true, ..self.question("", "", &["cancel", "original", "ok"]) };
         self.over(ui, None, Place::Center, Over::Ask(q, Then::Number(name.into())));
     }
 }

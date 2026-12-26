@@ -50,6 +50,8 @@ pub struct Options {
     pub styles: [Style; Group::ALL.len()],
     /// Pixels of the screen for one of the interface; nothing: what fits.
     pub ui_scale: Option<u32>,
+    /// In percent of that, the nearest there is room for.
+    pub panel_size: u32,
 
     /// The smallest and largest size of the land. The original knows only one.
     pub zoom: (f32, f32),
@@ -107,6 +109,7 @@ impl Options {
             language: Language::English,
             styles: [Style::SettlersThree; Group::ALL.len()],
             ui_scale: None,
+            panel_size: 100,
             zoom: (1.0, 1.0),
             free_zoom: false,
             sharpen: 0,

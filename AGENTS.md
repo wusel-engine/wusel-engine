@@ -179,6 +179,17 @@ button for all of them. `crates/wusel-input/src/alike.rs` has the table; the opt
 - What somebody has set themselves always wins, and a key for a single game wins
   over the one for all games.
 
+### Text
+
+Whoever holds a controller gets our own letters on the screen, on a computer fingers do as well. On
+Android everybody else gets the keyboard of the system, with its languages, corrections and swiping.
+Such a keyboard changes a text instead of pressing keys: `wusel_input::entry` makes letters of that (its
+rules have tests), `crates/wusel-engine/src/entering.rs` asks for it once per picture, and the system's
+side is `Keyboard.java`, the same file in both apps. A page of the menu needs nothing for it: `wusel-ui`
+lifts it so far that the field, its label and the button that goes on stay above the keyboard. A field
+that is no word (a code, an address) is named with `Page::code`, then nothing is corrected. A field inside
+a match says with `Table::entry` where it is, and the whole picture goes up.
+
 ### Help in a match
 
 The "?" of each game's panel and F1 ask for one page (`help` in `wusel-menu`,

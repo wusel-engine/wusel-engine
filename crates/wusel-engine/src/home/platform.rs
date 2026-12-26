@@ -53,7 +53,7 @@ impl Home {
             return;
         }
         let answers = in_order(q).map(|c| c.label.clone()).collect();
-        let q = wusel_menu::Question { id: q.id.into(), title: q.title.clone(), text: q.text.clone(), answers, input: None };
+        let q = wusel_menu::Question { id: q.id.into(), title: q.title.clone(), text: q.text.clone(), answers, ..Default::default() };
         self.menu.ask(&mut self.ui, q);
     }
 

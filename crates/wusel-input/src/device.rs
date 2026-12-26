@@ -1,6 +1,6 @@
 //! What a device is and what it reports.
 
-use crate::{key::Key, kind::PadKind};
+use crate::{entry::Entry, key::Key, kind::PadKind};
 
 /// A device for the length of the program: it keeps its number when it is
 /// unplugged and comes back.
@@ -134,6 +134,8 @@ pub enum EventKind {
     Key { key: Key, ch: Option<char>, down: bool, repeat: bool },
     /// Typed text, for text fields.
     Text(String),
+    /// What the keyboard on the screen of a phone says besides.
+    Entry(Entry),
     Button { button: MouseButton, down: bool },
     /// A mouse moved by its own counts (several mice).
     Motion { dx: f32, dy: f32 },

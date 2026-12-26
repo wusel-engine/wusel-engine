@@ -950,7 +950,9 @@ impl Build<'_> {
         }
         // options are measured only once they stand somewhere: a width of its own
         let options = p.parts.iter().any(|x| matches!(x.body, Body::Options(_)));
-        let (least, wide): (f32, f32) = if short { (420.0, 620.0) } else { (if options { 860.0 } else { 560.0 }, 1000.0) };
+        // (a short list is as wide as its longest name with the sign behind it)
+        let names = p.parts.iter().filter_map(|x| if let Body::Items(l) = &x.body { l.items.iter().map(|i| self.text_w(&i.name)).reduce(f32::max) } else { None }).fold(0.0, f32::max);
+        let (least, wide): (f32, f32) = if short { ((names + 190.0).clamp(420.0, 620.0), 620.0) } else { (if options { 860.0 } else { 560.0 }, 1000.0) };
         let look = self.skin.theme.look(Plate::Sheet);
         let mut taken = 2.0 * look.pad_y + look.depth + 24.0;
         let inner = least.min(self.w - 80.0) - 2.0 * look.pad_x;
@@ -1005,7 +1007,7 @@ impl Build<'_> {
     /// One of a short list.
     fn choice(&self, i: &Item, chosen: bool, marks: bool) -> Node {
         // a long name beside the token of a game, such as a tribe with the economy of another
-        let turns = !i.badge.is_empty() && i.name.chars().count() > 12;
+        let turns = i.name.chars().count() > if i.badge.is_empty() { 22 } else { 12 };
         let mut n = line(i, chosen, marks, false, turns);
         n.least_h = 70.0;
         n
