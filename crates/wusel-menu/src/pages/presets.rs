@@ -173,8 +173,8 @@ impl Menu {
         // nobody can use what is not saved yet
         self.save_preset(n);
         self.use_preset(n);
-        // (once is enough)
-        if !std::mem::replace(&mut self.at.presets.told[base], true) {
+        // (once is enough; the answers of the first page are no changes anybody thinks of keeping)
+        if !self.world.first && !std::mem::replace(&mut self.at.presets.told[base], true) {
             ui.notify(&self.tw("preset-now-own", &[("name", &self.t("preset-mine"))]), 4.0);
         }
         Some(n)

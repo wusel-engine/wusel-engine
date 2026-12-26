@@ -1873,6 +1873,9 @@ impl ApplicationHandler for App {
         if let Some(back) = self.run.as_mut().and_then(hold::look) {
             self.pointer_at(el, back);
         }
+        if let Some(there) = self.run.as_mut().and_then(hold::push) {
+            self.pointer_at(el, there);
+        }
         // a tap on a text field: the keyboard comes up right away
         if let Some(r) = self.run.as_mut() {
             sync_ime(r);
