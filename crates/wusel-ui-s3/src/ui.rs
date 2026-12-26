@@ -5,7 +5,7 @@
 use crate::{
     curves,
     fingers,
-    game::{Action, Click, Dots, Game, Go, Good, Hearers, Inside, Land, MapShow, Pick, Point, Selection, Setting, Spot, Topic},
+    game::{Action, Asked, Click, Dots, Game, Go, Good, Hearers, Inside, Land, MapShow, Pick, Point, Selection, Setting, Spot, Topic},
     geom::{Rect, rect},
     input::{Button, Event, Key, Mods, Way, tab_for_letter},
     item::{self, Act, Item, Kind, Touch, button, words},
@@ -19,6 +19,7 @@ use std::sync::Arc;
 use wusel_formats_s3::contents::{PictureRef, ui as pics};
 
 mod glance;
+pub(crate) use glance::time;
 
 /// Views smaller than this get the layout for small views.
 pub const LARGE: (u32, u32) = (640, 480);
@@ -27,6 +28,8 @@ pub const SMALLEST: (u32, u32) = (480, 270);
 /// How long a value the player set is shown before the game has it.
 const PENDING_MS: u64 = 3000;
 const DOUBLE_CLICK_MS: u64 = 400;
+/// A question is not answered sooner: the click was meant for something else.
+const ANSWER_MS: u64 = 500;
 /// Buttons of unread messages change this often.
 const BLINK_MS: u64 = 500;
 /// A press that moves further is not a click any more, in screen pixels.
@@ -130,6 +133,9 @@ pub struct Ui {
     last_group: Option<(u8, u64)>,
     selection: Option<u32>,
     newest: Option<u32>,
+    /// The question that is open, and since when; and the one that was answered last.
+    asked: Option<(u64, u64)>,
+    answered: Option<u64>,
     now: u64,
 
     /// Keys or a controller were used last, and are in the interface.
@@ -199,6 +205,8 @@ impl Ui {
             last_group: None,
             selection: None,
             newest: None,
+            asked: None,
+            answered: None,
             now: 0,
             keys: false,
             in_panel: false,
@@ -597,8 +605,26 @@ impl Ui {
         let strip = if self.strip_shown() { items.len() } else { 0 };
         items.extend(self.question_item(game));
         items.extend(self.glance(game).into_iter().flat_map(|g| g.items));
+        items.extend(self.reminder(game));
         items.extend(placed.into_iter().flat_map(|p| p.items));
         Shown { page: self.page, window, large, items, strip, size, fold, folds }
+    }
+
+    /// What the player is asked and has not answered yet.
+    fn question(&self, game: &dyn Game) -> Option<Asked> {
+        game.asked().filter(|a| self.answered != Some(a.id))
+    }
+
+    /// Leads to the question while its page is closed.
+    fn reminder(&self, game: &dyn Game) -> Option<Item> {
+        let hidden = matches!(self.page, Some(Page::Asked | Page::End)) || self.small && self.page.is_some();
+        let a = self.question(game).filter(|_| !hidden)?;
+        let (free, size) = (self.free(), self.picture_size());
+        let text = a.text.lines().next().unwrap_or_default();
+        let text = self.look.shorten(Font::Text, size, text, (free.w - 40).min(360));
+        let width = self.look.width(Font::Text, size, &text) + 24;
+        let at = rect(free.center().0 - width / 2, free.bottom() - 38, width, 28);
+        Some(crate::item::words(at, &text, Act::Show(Page::Asked)).tip(a.text))
     }
 
     // --- Opening and closing ---
@@ -707,9 +733,21 @@ impl Ui {
             self.before.clear();
             self.enter(None);
         }
+        let asked = self.question(game).map(|a| a.id);
+        let is_new = asked.is_some() && asked != self.asked.map(|a| a.0);
+        if asked != self.asked.map(|a| a.0) {
+            self.asked = asked.map(|id| (id, now));
+            if asked.is_none() && self.page == Some(Page::Asked) {
+                self.close();
+            }
+            // (somebody who writes or is about to place something finds it over the map)
+            if is_new && self.page != Some(Page::Asked) && !self.is_typing() && self.state.mode.is_none() && self.held.is_none() {
+                self.show(Page::Asked);
+            }
+        }
         let newest = game.messages().last().map(|m| m.id);
         // Not for those that were there at the beginning.
-        let came = newest > self.newest && self.newest.is_some();
+        let came = is_new || newest > self.newest && self.newest.is_some();
         self.newest = newest.max(self.newest).or(Some(0));
         if came { vec![Action::Play(Click::Message)] } else { Vec::new() }
     }
@@ -779,7 +817,7 @@ impl Ui {
     /// Whether the interface lies over the map there.
     fn covers(&self, game: &dyn Game, at: Option<(i32, i32)>) -> bool {
         let Some((x, y)) = at.map(|p| self.own(p)) else { return false };
-        let on_question = || self.question_item(game).is_some_and(|i| i.at.contains(x, y));
+        let on_question = || [self.question_item(game), self.reminder(game)].iter().flatten().any(|i| i.at.contains(x, y));
         if self.page == Some(Page::End) || self.glance(game).is_some_and(|g| g.covers(x, y)) || on_question() {
             return true;
         }
@@ -1112,6 +1150,14 @@ impl Ui {
             Act::Game(a @ Action::Load(_)) => {
                 out.push(a);
                 self.close_all();
+            }
+            Act::Game(Action::Answer { question, choice }) => {
+                // (nobody means what lies there since a moment ago)
+                if self.now >= self.asked.map_or(0, |a| a.1) + ANSWER_MS {
+                    out.push(Action::Answer { question, choice });
+                    self.answered = Some(question);
+                    self.close();
+                }
             }
             Act::Game(a) => out.push(a),
             Act::All(all) => all.into_iter().for_each(|a| self.run(game, a, out)),

@@ -17,6 +17,7 @@ mod numbers;
 mod plans;
 mod random;
 mod repeat;
+mod scripts;
 mod starts;
 mod threads;
 mod wl_on_s2;

@@ -2,6 +2,7 @@
 //! What the carpenter puts on a board: buttons, planks of a list, cards,
 //! framed pictures. All sizes are units.
 
+use std::rc::Rc;
 use wusel_ui::{
     draw::Pic,
     node::*,
@@ -486,6 +487,7 @@ pub fn entry_h(e: &Entry, w: f32, room: &Room) -> f32 {
         Value::Press(value) => return t + second((w - 80.0 - wide(value, 28.0) * 1.03).max(60.0)),
         Value::Switch(_) => 84.0f32.max(room.finger),
         Value::Choice { .. } => control_w(e, room.finger),
+        Value::Few { names, .. } => few_w(names, room.finger),
         // (with less than they like the name would take two lines)
         Value::Slider { unit, .. } => if unit.is_empty() { 300.0 } else { 410.0 },
         Value::Keys { .. } => 380.0,
@@ -506,6 +508,11 @@ fn control_w(e: &Entry, finger: f32) -> f32 {
 
 const CONTROL: f32 = 400.0;
 
+/// The same for a few names that lie side by side.
+fn few_w(names: &[Rc<str>], finger: f32) -> f32 {
+    names.iter().map(|n| (wide(n, 28.0) * 1.05 + 44.0).max(finger)).sum::<f32>().max(CONTROL)
+}
+
 /// The settings as planks, each with what it does below its name where there
 /// is room (`w`: of the board), and how high each of them is, if that is known.
 /// Also how many lines are left to tell, at most.
@@ -513,12 +520,14 @@ pub fn settings(all: &[Entry], w: f32, roomy: bool, finger: f32) -> (Vec<(Node, 
     let least = if all.iter().all(|e| matches!(e.value, Value::Switch(_))) { 110.0 } else { CONTROL };
     let control = all.iter().map(|e| control_w(e, finger)).fold(least, f32::max).min(w * 0.5);
     let back = if all.iter().any(|e| e.undo.is_some()) { finger.max(56.0) + 20.0 } else { 0.0 };
-    let words = w - 52.0 - control - 24.0 - 46.0 - back;
-    let roomy = roomy && words > 420.0;
-    let lines = |text: &str| Hand::Told.lines_of(text, 26.0, words);
-    let fits = |e: &Entry| e.help.is_empty() || lines(&e.help) <= 2;
+    // all controls stand in line; only a few names side by side may need more than the others
+    let wide_of = |e: &Entry| if let Value::Few { names, .. } = &e.value { few_w(names, finger).clamp(control, control.max(w * 0.6)) } else { control };
+    let roomy = roomy && w - 52.0 - control - 24.0 - 46.0 - back > 420.0;
     let mut left = 0;
     let mut plank = |e: &Entry| {
+        let control = wide_of(e);
+        let words = w - 52.0 - control - 24.0 - 46.0 - back;
+        let lines = |text: &str| Hand::Told.lines_of(text, 26.0, words);
         if !roomy || matches!(e.value, Value::Head) {
             left = left.max(if e.help.is_empty() { 0 } else { Hand::Told.lines_of(&e.help, 28.0, w * 0.7) });
             return (skin::entry(e), f32::MAX);
@@ -527,7 +536,7 @@ pub fn settings(all: &[Entry], w: f32, roomy: bool, finger: f32) -> (Vec<(Node, 
         // what does not fit: nothing stands on the board twice
         let (help, rest) = match e.help.rsplit_once(" (").filter(|b| b.1.ends_with(')')) {
             Some((says, more)) if lines(says) <= 2 => (says.to_string(), more.strip_suffix(')').unwrap_or(more)),
-            _ if fits(e) => (e.help.to_string(), ""),
+            _ if e.help.is_empty() || lines(&e.help) <= 2 => (e.help.to_string(), ""),
             _ => (text::begun(&e.help, |t| lines(t) <= 2).map_or_else(|| Hand::Told.short(&e.help, 26.0, words, 2), str::to_string), &*e.help),
         };
         left = left.max(if rest.is_empty() { 0 } else { Hand::Told.lines_of(rest, 28.0, w * 0.7) });
@@ -544,7 +553,6 @@ pub fn settings(all: &[Entry], w: f32, roomy: bool, finger: f32) -> (Vec<(Node, 
             kids.push(skin::control(&e.value));
             press(e.id, row(kids))
         } else {
-            // all controls stand in line
             kids.push(row(vec![skin::control_of(e).wide()]).align(Align::Center, Align::End).width(Len::Units(control)));
             kids.extend(skin::undo_of(e));
             Node { holds: true, ..row(kids) }
@@ -722,10 +730,7 @@ pub fn people(p: &People, w: f32) -> Node {
 pub fn door(slot: &str, b: &Body, (w, h): (f32, f32)) -> Node {
     let (s, name): (Sign, String) = match b {
         Body::Options(o) => {
-            let first = o.iter().find_map(|e| match &e.value {
-                Value::Choice { names, at } => names.get(*at).map(|n| n.to_string()),
-                _ => None,
-            });
+            let first = o.iter().find_map(|e| e.value.chosen().map(|n| n.to_string()));
             (Sign::Gear, leading(o).or(first).or_else(|| o.first().map(|e| e.name.to_string())).unwrap_or_default())
         }
         Body::Story { title, .. } => (Sign::Flag, title.to_string()),

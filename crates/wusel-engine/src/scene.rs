@@ -837,6 +837,7 @@ pub struct Scene {
     /// The ring of orders of a finger or a controller.
     ring: Option<ring::Open>,
     signs: signals::Signs,
+    ear: crate::told::Ear,
     house_signs: house_signs::Signs,
     stuck: stuck::Sites,
     /// Dots for places to build, with the colours they were made for.
@@ -1156,6 +1157,7 @@ impl Scene {
             hand: Default::default(),
             ring: None,
             signs: Default::default(),
+            ear: Default::default(),
             house_signs: Default::default(),
             stuck: Default::default(),
             site_dots: None,
@@ -1376,9 +1378,11 @@ impl Scene {
         self.ui.watches = self.session.is_replay();
         self.mil.critters.center = self.ui.view_center;
         let m = self.session.running();
-        if m.race().is_some() {
+        if m.race().is_some() || m.scripts().is_some() {
             let names = crate::table::names(&self.session, &crate::table::people(&self.session));
-            self.ui.script.goal = crate::goal::lines(m, (player > 0).then_some(player), &names);
+            let me = (player > 0).then_some(player);
+            self.ui.script.goal = crate::goal::lines(m, me, &names);
+            self.ui.ask(crate::told::asked(m, me.filter(|_| self.looked.is_none() && !self.session.is_replay()), &names));
         }
         self.ui
             .update(self.session.game(), player, &self.audio.settings);
@@ -1550,6 +1554,7 @@ impl Scene {
         self.after_advance();
         // (heard also while the window is not drawn)
         self.look_for_signals();
+        self.listen_to_scripts();
         self.net.autosave(&self.session, self.texture_set);
     }
 

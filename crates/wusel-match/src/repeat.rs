@@ -439,6 +439,9 @@ impl Setup {
         self.places.iter_mut().for_each(|p| p.at = None);
         (self.starts.now, self.starts.areas) = (None, Vec::new());
         self.seat_again();
+        if self.script.is_some() {
+            self.scripts_changed();
+        }
         true
     }
 

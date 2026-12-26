@@ -259,6 +259,11 @@ pub fn refused(why: CommandError, language: Language) -> &'static str {
             "Es herrscht Frieden.|There is peace.|C'è pace.|C'est la paix.|Panuje pokój.|\
              Hay paz.|평화 기간입니다.|今は平和です。"
         }
+        E::Forbidden => {
+            "In dieser Partie ist das verboten.|This is forbidden in this match.|In questa partita è vietato.|\
+             C'est interdit dans cette partie.|W tej rozgrywce to zabronione.|En esta partida está prohibido.|\
+             이 게임에서는 금지되어 있습니다.|このゲームでは禁止されています。"
+        }
     };
     pick(all, language)
 }
@@ -271,7 +276,7 @@ mod tests {
     fn every_language_has_every_word() {
         use CommandError as E;
         let errors = [E::NoPlayer, E::NoLand, E::CannotBuild, E::NoBuilding, E::NoMovable];
-        let more = [E::BadPlace, E::NotYourLand, E::BadValue, E::NoMana, E::NoRoom, E::Peace];
+        let more = [E::BadPlace, E::NotYourLand, E::BadValue, E::NoMana, E::NoRoom, E::Peace, E::Forbidden];
         for language in Language::ALL {
             for word in Word::ALL {
                 let text = word.get(language);

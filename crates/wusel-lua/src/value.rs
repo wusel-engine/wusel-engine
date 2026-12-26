@@ -104,8 +104,19 @@ impl From<i64> for Value {
 
 impl From<f64> for Value {
     fn from(n: f64) -> Value {
-        Value::Num(n)
+        num(n)
     }
+}
+
+/// As a value. The sign of "no number" differs between processors, and a state with it would
+/// differ, too: here there is only one of them.
+pub(crate) fn num(n: f64) -> Value {
+    // (The compiler takes every such sign for as good as the other, and where it sees the
+    // calculation it leaves a mere comparison out, even one of the bits. So it must not see it.)
+    let bits = std::hint::black_box(n.to_bits());
+    const NONE: u64 = 0x7ff8_0000_0000_0000;
+    const INFINITE: u64 = 0x7ff0_0000_0000_0000;
+    Value::Num(f64::from_bits(if bits & (u64::MAX >> 1) > INFINITE { NONE } else { bits }))
 }
 
 /// A whole number that a float stands for, if it is one.
@@ -371,6 +382,11 @@ impl Table {
     /// The length as `#` gives it; `is_empty` looks at everything.
     pub fn len(&self) -> usize {
         self.list.len()
+    }
+
+    /// Places for pairs, also of those that are gone.
+    pub(crate) fn size(&self) -> u64 {
+        (self.list.len() + self.entries.len()) as u64
     }
 
     pub fn is_empty(&self) -> bool {

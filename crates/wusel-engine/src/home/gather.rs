@@ -86,6 +86,20 @@ pub fn can() -> Can {
     }
 }
 
+/// Where people put modes for matches.
+pub fn modes_folder() -> PathBuf {
+    crate::paths::user_dir().join("modes")
+}
+
+/// Ours, and those in that folder. It is made here, so that people find it.
+pub fn modes() -> Vec<wusel_match::modes::Found> {
+    let folder = modes_folder();
+    if let Err(e) = std::fs::create_dir_all(&folder) {
+        log::warn!("{}: {e}", folder.display());
+    }
+    wusel_match::modes::all(Some(&folder))
+}
+
 /// What this machine can bear, as far as the system tells.
 pub fn power() -> Power {
     Power { memory: wusel_match::repeat::memory_here(), speed: wusel_match::load::speed() }
@@ -161,6 +175,11 @@ fn lacks(o: &options::Opt) -> Option<String> {
     Some(source.into())
 }
 
+/// Presets are about this option, as the pages show them.
+fn decides(o: &options::Opt) -> bool {
+    o.in_presets() && !o.personal
+}
+
 pub fn options() -> Vec<Opt> {
     let locked = options::host_rules();
     let one = |o: &options::Opt| Opt {
@@ -179,7 +198,7 @@ pub fn options() -> Vec<Opt> {
                 unit: if a.unit == Unit::Percent { "%".into() } else { " ".into() },
             },
         },
-        presets: o.in_presets().then(|| o.presets.map(|v| shown(o, v))),
+        presets: decides(o).then(|| o.presets.map(|v| shown(o, v))),
         value: shown(o, options::value(o.key)),
         rule: o.scope == Scope::Rule,
         lobby: o.scope == Scope::Rule,
@@ -201,8 +220,32 @@ pub fn options() -> Vec<Opt> {
     all
 }
 
+/// The keys of a list. A phone has no window, no letters to hold and no edge to push the mouse against:
+/// whoever has them there finds these options among all the others.
+fn keys(all: &[&str]) -> Vec<String> {
+    const DESKTOP: [&str; 5] = ["fullscreen", "wasd_scroll", "edge_scroll", "own_pointer", "pointer_size"];
+    let phone = super::folders::phone();
+    all.iter().filter(|k| !phone || !DESKTOP.contains(k)).map(|k| k.to_string()).collect()
+}
+
+/// Options that belong together, by what they are called.
+pub fn together(all: &[(&str, &[&str])]) -> Vec<(String, Vec<String>)> {
+    all.iter().map(|(name, of)| (name.to_string(), keys(of))).collect()
+}
+
+/// The tabs of the settings.
+pub fn groups() -> Vec<OptTab> {
+    let one = |g: &wusel_options::Group| OptTab {
+        name: Game::from_name(g.name).map_or(g.name, tag_of).into(),
+        first: together(g.first),
+        more: keys(g.more),
+    };
+    wusel_options::GROUPS.iter().map(one).collect()
+}
+
 /// A preset as the pages show it: only what is not as in its base, so that thousands need little.
-/// `offered`: the options there are here; what others say goes along unseen.
+/// `offered`: the options there are here; what others say goes along unseen, as what older versions
+/// have written about the player's screen.
 fn preset(p: &options::Preset, mark: Mark, offered: &[(&'static options::Opt, bool)]) -> Preset {
     let (mut values, mut unknown) = (BTreeMap::new(), p.unknown());
     for (o, here) in offered {
@@ -240,12 +283,13 @@ fn preset(p: &options::Preset, mark: Mark, offered: &[(&'static options::Opt, bo
 /// The three built in, the player's own, which one counts, and what was deleted lately.
 pub fn presets(w: &mut World) {
     let begun = std::time::Instant::now();
+    options::tidy();
     let store = options::store();
     let (own, mut deleted, mut marks) = (store.own(), store.deleted(), store.marks());
     if !own.broken.is_empty() {
         log::warn!("no presets: {}", own.broken.join(", "));
     }
-    let offered: Vec<_> = options::OPTIONS.iter().filter(|o| o.in_presets()).map(|o| (o, options::offered(o))).collect();
+    let offered: Vec<_> = options::OPTIONS.iter().filter(|o| o.in_presets()).map(|o| (o, decides(o) && options::offered(o))).collect();
     let mut show = |p: &options::Preset, time: u64| {
         let mut mark = marks.remove(&p.id).unwrap_or_default();
         // (before there were marks the file is all that has a time)
@@ -605,7 +649,7 @@ mod tests {
     fn the_menu_reads_codes_like_everybody_else() {
         let codes = include_str!("../../../wusel-options/tests/codes.txt");
         let table = options();
-        let offered: Vec<_> = options::OPTIONS.iter().filter(|o| o.in_presets()).map(|o| (o, options::offered(o))).collect();
+        let offered: Vec<_> = options::OPTIONS.iter().filter(|o| o.in_presets()).map(|o| (o, decides(o) && options::offered(o))).collect();
         let mut n = 0;
         for code in codes.lines().filter(|l| l.starts_with("WuselPreset")) {
             let (right, _) = wusel_options::text::from_text(code).unwrap();

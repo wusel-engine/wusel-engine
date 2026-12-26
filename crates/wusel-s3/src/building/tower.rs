@@ -595,7 +595,7 @@ fn conquer(w: &mut World<'_>, id: BuildingId, hit: Hit) {
 /// The owner has given up: an ally has the tower with everybody inside, and the land around it.
 pub(crate) fn pass_on(w: &mut World<'_>, id: BuildingId, heir: u8) {
     let Some((b, t)) = tower(w.s, id).filter(|(b, _)| b.is_finished()) else { return };
-    let (at, holds_land, inside) = (b.pos, t.holds_land, t.soldiers().collect::<Vec<_>>());
+    let (at, holds_land, player, inside) = (b.pos, t.holds_land, b.player, t.soldiers().collect::<Vec<_>>());
     for soldier in inside {
         if let Some(m) = w.s.movables.get_mut(soldier) {
             m.player = heir;
@@ -608,6 +608,7 @@ pub(crate) fn pass_on(w: &mut World<'_>, id: BuildingId, heir: u8) {
         // nobody is on the way any more
         t.places.iter_mut().filter(|p| !p.is_taken()).for_each(|p| *p = Place::Empty);
     }
+    w.notify(Notice::TowerGiven { building: id, player, to: heir, at });
     if holds_land {
         w.hand_over_tower(at, heir);
     }

@@ -908,6 +908,7 @@ impl Game {
             p.soldiers_produced += 1;
         }
         self.tally_settler(owner, r.stype);
+        self.unit_made(id);
         let tribe = self.entities.get(id).map_or(0, |e| e.tribe);
         let hp = self.full_hp(owner, tribe, r.stype);
         self.entities.get_mut(id).unwrap().health = hp;

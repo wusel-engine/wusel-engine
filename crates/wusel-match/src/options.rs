@@ -387,6 +387,8 @@ pub fn s4(values: &[(String, i32)]) -> Tweaks {
         sites_first: v("sites_first") != 0,
         // (matches from before format 9 only)
         beaten_command: false,
+        // (a script's `match.usual_end`)
+        script_decides: false,
         agreed: Agreed {
             peace: peace_of(values),
             axis: v("peace_axis") != 0,

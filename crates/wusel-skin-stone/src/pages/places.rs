@@ -77,7 +77,8 @@ impl Build<'_> {
                 }
                 // something to say, not to look for: without the glass
                 Body::Search { .. } if !low => talk.extend(search(&p.body).map(|n| Node { key: None, ..n })),
-                Body::Options(o) if spare > 330.0 => {
+                // (rows as high as a finger need more: else two of them would be seen, and a button says it better)
+                Body::Options(o) if spare > f32::max(330.0, 4.5 * self.finger) => {
                     spare -= 300.0;
                     rules = Some(left.len());
                     left.push(self.whole_entries(p.slot, o).tall());

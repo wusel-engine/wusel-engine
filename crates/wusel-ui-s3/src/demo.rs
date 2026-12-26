@@ -38,6 +38,7 @@ pub struct Demo {
     pub standing: Arc<Standing>,
     /// What the bar over the land counts, if there is one.
     pub counted: Option<Vec<Counted>>,
+    pub asked: Option<Asked>,
     /// The small map is drawn once.
     map: RefCell<Option<(MapShow, Arc<Picture>)>>,
 }
@@ -65,6 +66,7 @@ pub fn scenes() -> Vec<(&'static str, Page, &'static str)> {
         ("output", Page::Output, "nothing"),
         ("crush", Page::Crush, "castle"),
         ("message", Page::Message, "nothing"),
+        ("asked", Page::Asked, "question"),
         ("players", Page::Players, "nothing"),
         ("system", Page::System, "nothing"),
         ("quit", Page::Quit, "nothing"),
@@ -168,6 +170,7 @@ impl Demo {
             end: None,
             standing: Arc::new(standing(&(0..count.max(1)).map(|n| player(n)).collect::<Vec<_>>())),
             counted: None,
+            asked: None,
             map: RefCell::new(None),
         }
     }
@@ -267,6 +270,16 @@ impl Demo {
                 let people = if trade { vec![] } else { vec![(S::SwordsmanL1, 20), (S::Pioneer, 10), (S::BowmanL2, 6)] };
                 let goods = if trade { vec![(Good::Plank, 8), (Good::Stone, 8), (Good::Hammer, 1), (Good::Blade, 2), (Good::Saw, 1)] } else { vec![] };
                 Selection::Ship(Box::new(ShipInfo { id: 9, trade, people, goods, can_unload: true }))
+            }
+            "question" => {
+                self.asked = Some(Asked {
+                    id: 1,
+                    who: "Livia".into(),
+                    text: "The bridge is open. Shall the merchants of the north come into your land, or do the guards send them away?".into(),
+                    answers: ["Let them in", "Send them away", "Ask them for a toll of ten coins first"].map(String::from).into(),
+                    left: Some(83),
+                });
+                Selection::Nothing
             }
             _ => Selection::Nothing,
         };
@@ -476,6 +489,10 @@ impl Game for Demo {
 
     fn status(&self) -> Status {
         self.status
+    }
+
+    fn asked(&self) -> Option<Asked> {
+        self.asked.clone()
     }
 
     fn counters(&self) -> Option<Vec<Counter>> {
