@@ -18,6 +18,7 @@
 //! minutes what each has (1: every ten).
 //! `WUSEL_STURDY=0`: they stand still where the original's do.
 //! `WUSEL_TEMPER=aggressive,usual`: how quick the two are to go to war.
+//! `WUSEL_PEACE=40`: nobody attacks before that minute.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -108,7 +109,9 @@ fn play(rules: &Arc<Rules>, t: &Terms, sides: [&Side; 2], number: u32) -> End {
     setup.tribes = sides.iter().map(|s| s.1).collect();
     setup.tribes.resize(setup.slots.len(), 0);
     let mut g = Game::from_map_with(&map, rules.clone(), setup).expect("a match");
-    (g.tweaks.sturdy_computers, g.tweaks.make_way) = (std::env::var("WUSEL_STURDY").map_or(true, |s| s != "0"), true);
+    g.tweaks = wusel_match::options::s4(&wusel_options::Preset::builtin(2).rules(&[wusel_options::Game::S4]));
+    g.tweaks.sturdy_computers &= std::env::var("WUSEL_STURDY").map_or(true, |s| s != "0");
+    g.tweaks.agreed.peace = std::env::var("WUSEL_PEACE").map_or(0, |s| s.parse().expect("minutes"));
     assert_eq!([1, 2].map(|p| g.tribe_of(p)), sides.map(|s| s.1), "map {number} has tribes of its own");
     let levels = sides.map(|s| level_of(&s.0, t.level).1);
     let who = sides.map(|s| made(level_of(&s.0, t.level).0, number));
