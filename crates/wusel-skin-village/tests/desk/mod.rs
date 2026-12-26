@@ -155,9 +155,12 @@ impl Desk {
     /// Straight to a page; the start page stays below it.
     pub fn show(&mut self, kind: &str) {
         assert!(KINDS.contains(&kind), "{kind}");
-        if kind == "campaign" {
+        if ["campaign", "briefing"].contains(&kind) {
             let id = self.menu.world.campaigns.first().map_or(String::new(), |_| "s4:dark".into());
             self.menu.open_campaign(&mut self.ui, &id);
+            if kind == "briefing" {
+                self.menu.open(&mut self.ui, kind);
+            }
         } else if kind != "start" {
             self.menu.open(&mut self.ui, kind);
         }

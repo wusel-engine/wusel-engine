@@ -14,7 +14,7 @@
 use crate::arena::BuildingId;
 use crate::building::{Building, Part, stock, tower};
 use crate::data;
-use crate::geo::{Pos, at, rings};
+use crate::geo::{Pos, at, nearest_first, rings};
 use crate::goals::{Goals, MINUTE};
 use crate::ground::{Ground, Standing};
 use crate::kinds::{Arm, BuildingKind, Good, Landscape, MovableKind, People, Resource};
@@ -447,8 +447,8 @@ fn place_movable(w: &mut World<'_>, player: u8, kind: MovableKind, p: Pos) -> bo
     is_free
 }
 
-/// Goods and people of a player who begins with nothing but a tower, as usual. A
-/// game has its own list: [`crate::numbers::Numbers::start`].
+/// Goods and people of a player who begins with nothing but a tower, as usual; the goods in the order they
+/// are laid around it. A game has its own list: [`crate::numbers::Numbers::start`].
 pub(crate) fn usual_start(goods: StartGoods) -> (&'static [(Good, u8)], &'static [(MovableKind, u8)]) {
     use Good::*;
     use MovableKind::{Bearer, Bowman1, Donkey, Miner, Pikeman1, Smith, Swordsman1};
@@ -463,8 +463,8 @@ pub(crate) fn usual_start(goods: StartGoods) -> (&'static [(Good, u8)], &'static
         StartGoods::Medium => (
             &[
                 (Plank, 8), (Plank, 8), (Plank, 8), (Plank, 1), (Stone, 8), (Stone, 8), (Stone, 8), (Stone, 1),
-                (Coal, 8), (Coal, 7), (IronOre, 5), (Fish, 3), (Bread, 7), (Meat, 5), (Blade, 8), (Blade, 2),
-                (Hammer, 8), (Hammer, 7), (Axe, 6), (Pick, 4), (Saw, 2), (Scythe, 1), (FishingRod, 1),
+                (Blade, 8), (Blade, 2), (Hammer, 8), (Hammer, 7), (Axe, 6), (Pick, 4), (Saw, 2), (FishingRod, 1),
+                (Scythe, 1), (Fish, 3), (Bread, 7), (Meat, 5), (Coal, 8), (Coal, 7), (IronOre, 5),
             ],
             &[
                 (Miner, 4), (Smith, 2), (Bowman1, 2), (Pikeman1, 2), (Swordsman1, 10), (Bearer, 32), (Donkey, 4),
@@ -473,9 +473,9 @@ pub(crate) fn usual_start(goods: StartGoods) -> (&'static [(Good, u8)], &'static
         StartGoods::High => (
             &[
                 (Plank, 8), (Plank, 8), (Plank, 8), (Plank, 6), (Stone, 8), (Stone, 8), (Stone, 8), (Stone, 7),
-                (Coal, 8), (Coal, 8), (Coal, 8), (Coal, 2), (IronOre, 8), (IronOre, 4), (Fish, 7), (Bread, 8),
-                (Bread, 7), (Meat, 8), (Blade, 8), (Blade, 7), (Hammer, 8), (Hammer, 8), (Hammer, 8),
-                (Hammer, 1), (Axe, 8), (Pick, 5), (Saw, 3), (Scythe, 3), (FishingRod, 2),
+                (Blade, 8), (Blade, 7), (Hammer, 8), (Hammer, 8), (Hammer, 8), (Hammer, 1), (Axe, 8), (Pick, 5),
+                (Saw, 3), (FishingRod, 2), (Scythe, 3), (Coal, 8), (Coal, 8), (Coal, 8), (Coal, 2), (IronOre, 8),
+                (IronOre, 4), (Fish, 7), (Bread, 8), (Meat, 8), (Bread, 7),
             ],
             &[
                 (Miner, 6), (Smith, 3), (Bowman1, 4), (Pikeman1, 4), (Swordsman1, 12), (Bearer, 50), (Donkey, 6),
@@ -496,7 +496,7 @@ fn camp(kind: MovableKind) -> (i32, i32) {
         Some(Arm::Bowman) => (15, 12),
         Some(Arm::Pikeman) => (-3, 12),
         Some(Arm::Swordsman) => (8, 16),
-        None => (-8, -16),
+        None => (-7, -15),
     }
 }
 
@@ -526,10 +526,11 @@ pub fn start_with_tower(w: &mut World<'_>, player: u8, goods: StartGoods) -> Lef
     let home = rings(start, 1, START_RADIUS).find(|&p| is_free(w, p)).unwrap_or(start);
     let is_near = |w: &World<'_>, p: Pos| is_free(w, p) && w.g.connected(home, p, false);
 
+    let around = nearest_first(start, CAMP_RADIUS);
     let mut stacks: Vec<Pos> = Vec::new();
     for (good, amount) in goods {
         let place = |apart: i32| {
-            rings(start, 1, CAMP_RADIUS).find(|&p| is_near(w, p) && stacks.iter().all(|s| s.distance(p) >= apart))
+            around.iter().copied().find(|&p| is_near(w, p) && stacks.iter().all(|s| s.distance(p) >= apart))
         };
         let place = place(2).or_else(|| place(1));
         stacks.extend(place);
@@ -538,14 +539,28 @@ pub fn start_with_tower(w: &mut World<'_>, player: u8, goods: StartGoods) -> Lef
         }
     }
     let mut taken: Vec<Pos> = Vec::new();
-    let people = people.iter().flat_map(|&(kind, count)| std::iter::repeat_n(tribe.own(kind), count as usize));
+    let list = &people;
+    let people = list.iter().flat_map(|&(kind, count)| std::iter::repeat_n(tribe.own(kind), count as usize));
     for kind in people {
-        let camp = start.plus(camp(kind));
-        let place = |apart: i32, from: Pos| {
-            let is_apart = |p: Pos| taken.iter().all(|s| s.distance(p) >= apart) && !stacks.contains(&p);
-            rings(from, 0, CAMP_RADIUS).find(|&p| is_near(w, p) && is_apart(p))
+        let place = start.plus(camp(kind));
+        let fits = |w: &World<'_>, apart: i32, p: Pos| {
+            is_near(w, p) && taken.iter().all(|s| s.distance(p) >= apart) && !stacks.contains(&p)
         };
-        let place = place(2, camp).or_else(|| place(2, start)).or_else(|| place(1, start));
+        // They stand as they came, not in rows and not close together: anywhere in a circle with nearly
+        // five fields for each of the group (18 of them within 5 fields, 38 within 8 in the original).
+        let group = list.iter().filter(|&&(k, _)| camp(tribe.own(k)) == camp(kind)).map(|&(_, count)| count as i32).sum::<i32>();
+        let smallest = (2..CAMP_RADIUS).find(|r| 3 * r * (r + 1) + 1 >= group * 47 / 10).unwrap_or(CAMP_RADIUS);
+        let loose = (smallest..=CAMP_RADIUS).find_map(|radius| {
+            let mut free: Vec<Pos> = rings(place, 0, radius).filter(|&p| fits(w, 2, p)).collect();
+            // nobody stands alone: the nearest is two steps away
+            let beside = |p: &Pos| taken.iter().any(|s| s.distance(*p) == 2);
+            if free.iter().any(beside) {
+                free.retain(beside);
+            }
+            (!free.is_empty()).then(|| free[w.s.rng.range(0, free.len() as i32 - 1) as usize])
+        });
+        let place = |apart: i32| rings(start, 0, CAMP_RADIUS).find(|&p| fits(w, apart, p));
+        let place = loose.or_else(|| place(2)).or_else(|| place(1));
         taken.extend(place);
         if !place.is_some_and(|p| place_movable(w, player, kind, p)) {
             left_out.push((kind.name(), start));
@@ -589,6 +604,65 @@ mod tests {
                 None if m.kind == MovableKind::Donkey => assert!(at(84, 68).distance(m.pos) < 8),
                 None => assert!(m.pos.y < 62, "{:?} at {:?}", m.kind, m.pos),
             }
+        }
+        // two steps from each other, but not in rows
+        let all: Vec<Pos> = state.movables.iter().filter(|m| m.visible).map(|m| m.pos).collect();
+        let near = |p: &Pos| all.iter().filter(|q| *q != p).map(|q| q.distance(*p)).min();
+        assert!(all.iter().all(|p| near(p) >= Some(2)), "{all:?}");
+        assert!(all.iter().any(|p| p.x % 2 == 0) && all.iter().any(|p| p.x % 2 != 0), "{all:?}");
+    }
+
+    /// Read from three pictures of the original on open ground, field by field.
+    #[test]
+    fn goods_lie_where_the_original_has_them() {
+        use Good::*;
+        let low = [
+            (Plank, 8, (-1, 2)), (Plank, 4, (-3, -1)), (Stone, 8, (-3, -3)), (Blade, 5, (2, -2)), (Hammer, 6, (4, 1)),
+            (Axe, 3, (4, 3)), (Pick, 2, (1, 4)), (Saw, 1, (-3, 1)),
+        ];
+        let medium = [
+            (Plank, 8, (-1, 2)), (Plank, 8, (-3, -1)), (Plank, 8, (-3, -3)), (Stone, 8, (2, -2)), (Stone, 8, (4, 1)),
+            (Stone, 8, (4, 3)), (Blade, 8, (-3, 1)), (Hammer, 8, (3, 5)), (Hammer, 7, (-2, 3)), (Axe, 6, (-5, -2)),
+            (Pick, 4, (-4, -5)), (FishingRod, 1, (4, -1)), (Saw, 2, (-5, -4)), (Scythe, 1, (5, 5)), (Fish, 3, (0, 5)),
+            (Bread, 7, (-5, 0)), (Coal, 7, (3, -3)), (Meat, 5, (6, 3)), (IronOre, 5, (2, 6)),
+        ];
+        let high = [
+            (Plank, 8, (-1, 2)), (Plank, 8, (-3, -1)), (Plank, 8, (-3, -3)), (Stone, 8, (2, -2)), (Stone, 8, (4, 1)),
+            (Stone, 8, (4, 3)), (Stone, 7, (1, 4)), (Blade, 7, (0, -4)), (Hammer, 8, (3, 5)), (Hammer, 8, (-2, 3)),
+            (Hammer, 8, (-5, -2)), (Axe, 8, (-5, -4)), (Pick, 5, (4, -1)), (Saw, 3, (5, 5)), (FishingRod, 2, (0, 5)),
+            (Scythe, 3, (-5, 0)), (Coal, 8, (6, 3)), (Coal, 8, (3, -3)), (Coal, 2, (2, 6)), (IronOre, 8, (-4, 2)),
+            (IronOre, 4, (6, 1)), (Fish, 7, (1, -5)), (Bread, 8, (-1, -6)), (Meat, 8, (-6, -6)), (Bread, 7, (4, 7)),
+        ];
+        for (goods, places) in [(StartGoods::Low, &low[..]), (StartGoods::Medium, &medium[..]), (StartGoods::High, &high[..])] {
+            let mut player = Player::new(People::Roman, 0);
+            player.start = at(80, 80);
+            let mut state = State::new(S3Ground::new(160, 160, 1, |_| Tile::default()), vec![player], Options::default(), 7);
+            state.with(|w| start_with_tower(w, 0, goods)).unwrap();
+            for &(good, amount, place) in places {
+                let there = state.with(|w| w.stack_size(at(80, 80).plus(place), good)).unwrap();
+                assert_eq!(there as u8, amount, "{} at {place:?}, {goods:?}", good.name());
+            }
+        }
+    }
+
+    /// With room around, the carriers and craftsmen stand as loosely as in the original: 38 people
+    /// with medium goods, about 18 of them within 5 fields and all within 8.
+    #[test]
+    fn people_stand_loosely() {
+        for seed in 1..6 {
+            let mut player = Player::new(People::Roman, 0);
+            player.start = at(80, 80);
+            let mut state = State::new(S3Ground::new(160, 160, 1, |_| Tile::default()), vec![player], Options::default(), seed);
+            state.with(|w| start_with_tower(w, 0, StartGoods::Medium)).unwrap();
+            let middle = at(80, 80).plus(camp(MovableKind::Bearer));
+            let behind = state.movables.iter().filter(|m| m.visible && m.kind.arm().is_none() && m.kind != MovableKind::Donkey);
+            let away: Vec<i32> = behind.map(|m| m.pos.distance(middle)).collect();
+            let within = |r: i32| away.iter().filter(|&&d| d <= r).count();
+            assert_eq!(away.len(), 38);
+            let all: Vec<Pos> = state.movables.iter().filter(|m| m.visible).map(|m| m.pos).collect();
+            let nearest = |p: &Pos| all.iter().filter(|q| *q != p).map(|q| q.distance(*p)).min();
+            assert!(all.iter().all(|p| nearest(p) == Some(2)), "{all:?}");
+            assert!((11..=23).contains(&within(5)) && within(9) == 38, "{away:?}");
         }
     }
 }

@@ -132,10 +132,15 @@ pub fn lighter(c: Color, least: f32) -> Color {
 pub fn system(cx: &Ctx) -> Sheet {
     let mut s = Sheet::new("");
     let status = cx.game.status();
-    let saved = Act::All(vec![Act::Game(Action::Save(None)), Act::Close]);
+    let theirs = |load| Act::Game(Action::Saves { load });
+    let saved = match cx.options.client_saves {
+        true => theirs(false),
+        false => Act::All(vec![Act::Game(Action::Save(None)), Act::Close]),
+    };
     let mut all = vec![(cx.t(259), saved, !status.can_save)];
     if cx.options.full_menu {
-        all.push((cx.look.texts.menu(213), Act::Show(Page::Saves), false));
+        let load = if cx.options.client_saves { theirs(true) } else { Act::Show(Page::Saves) };
+        all.push((cx.look.texts.menu(213), load, false));
         all.push((cx.word(Word::Settings), Act::Show(Page::Settings), false));
     }
     if cx.options.look_switch {
@@ -159,7 +164,15 @@ pub fn system(cx: &Ctx) -> Sheet {
     if cx.small {
         all.push((cx.t(144), Act::Show(Page::Players), false));
     }
-    all.push((cx.t(260), Act::Show(Page::Quit), false));
+    let leave = if cx.options.client_asks { Act::Game(Action::AskToLeave) } else { Act::Show(Page::Quit) };
+    all.push((cx.t(260), leave, false));
+    if all.len() == 2 && !cx.small {
+        // The original's page: two lines, the first where other pages have their title.
+        for ((label, act, off), y) in all.into_iter().zip([0, 260]) {
+            s.group(0, y, 157, 18).add(words(rect(0, 0, 157, 18), label, act).plain().off_if(off));
+        }
+        return s;
+    }
     // (closer together if they would not fit)
     let step = ((PAGE.1 - 4 - 32 - 30) / (all.len() as i32 - 1)).min(40);
     // (on a small screen the groups find their places themselves)
@@ -173,7 +186,7 @@ pub fn system(cx: &Ctx) -> Sheet {
 
 pub fn quit(cx: &Ctx) -> Sheet {
     let mut s = Sheet::new("");
-    question(cx, &mut s, cx.t(262), Act::Game(Action::Quit));
+    question(cx, &mut s, [99, 260], cx.t(262), Act::Game(Action::Quit));
     s
 }
 
@@ -271,9 +284,9 @@ pub fn map(cx: &Ctx) -> Sheet {
 pub fn map_buttons(show: MapShow) -> [(wusel_formats_s3::contents::PictureRef, Word, Act); 3] {
     use crate::game::{Dots, Land};
     let land = ui::MINIMAP_LAND[match show.land {
-        Land::Players => 2,
+        Land::Landscape => 2,
+        Land::Players => 1,
         Land::Simple => 0,
-        Land::Landscape => 1,
     }];
     let settlers = ui::MINIMAP_SETTLERS[match show.settlers {
         Dots::None => 0,

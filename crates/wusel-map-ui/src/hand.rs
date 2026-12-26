@@ -10,10 +10,11 @@ use wusel_map::{
     rings::Grow,
     select::What,
     tools::{Amount, Tool, height_limits, most},
+    wl,
 };
 use wusel_ui::node::Sign;
 
-/// The tools of the bar. The numbers 1 to 8 choose them.
+/// The tools of the bar. Each has the same number in every game, see [`Kit::number`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kit {
     Ground,
@@ -27,7 +28,13 @@ pub enum Kit {
 }
 
 impl Kit {
-    pub const ALL: [Kit; 8] = [Kit::Ground, Kit::Height, Kit::Nature, Kit::Resources, Kit::Starts, Kit::Things, Kit::Areas, Kit::Select];
+    /// As they stand in the bar: what changes nothing comes first.
+    pub const ALL: [Kit; 8] = [Kit::Select, Kit::Ground, Kit::Height, Kit::Nature, Kit::Resources, Kit::Starts, Kit::Things, Kit::Areas];
+
+    /// The key that chooses it, 1 to 8.
+    pub fn number(self) -> u8 {
+        self as u8 + 1
+    }
 
     /// For texts: `map-tool-<key>`.
     pub fn key(self) -> &'static str {
@@ -40,12 +47,17 @@ impl Kit {
 
     /// The tools a map of this game has a use for.
     pub fn of(game: Game) -> Vec<Kit> {
-        Kit::ALL.into_iter().filter(|k| *k != Kit::Things || matches!(game, Game::S3 | Game::S4)).collect()
+        let has = |k: &Kit| match k {
+            Kit::Things => matches!(game, Game::S3 | Game::S4),
+            Kit::Areas => !areas(game).is_empty(),
+            _ => true,
+        };
+        Kit::ALL.into_iter().filter(has).collect()
     }
 
     /// It works with a brush that has a size.
     pub fn has_brush(self) -> bool {
-        !matches!(self, Kit::Starts | Kit::Select)
+        !matches!(self, Kit::Starts | Kit::Things | Kit::Select)
     }
 }
 
@@ -75,7 +87,9 @@ pub fn areas(game: Game) -> &'static [Areas] {
     match game {
         Game::S2 | Game::Widelands => &[Areas::Animals, Areas::Harbour],
         Game::S4 => &[Areas::Owner, Areas::Dark],
-        _ => &[Areas::Owner],
+        Game::S3 => &[Areas::Owner],
+        // nobody owns land before the castles stand, and there are no animals
+        Game::S1 => &[],
     }
 }
 
@@ -97,6 +111,8 @@ pub enum Value {
 
 pub struct Hand {
     pub kit: Kit,
+    /// What it is when no tool is chosen: selecting, or painting as in the editors of the originals.
+    pub rest: Kit,
     /// By tool: each remembers its own.
     pub brushes: [Brush; 8],
     /// Terrains with their shares, the first is the one chosen last.
@@ -116,6 +132,8 @@ pub struct Hand {
     pub spacing: u8,
     pub fitting: bool,
     pub replace: bool,
+    /// Trees of Widelands: 0 of every age, then from the oldest to the youngest.
+    pub age: u8,
     pub resource: Resource,
     pub amount: i32,
     pub add: bool,
@@ -125,6 +143,8 @@ pub struct Hand {
     /// By kind: `s4:bakery`.
     pub things: [String; 4],
     pub count: u8,
+    /// Soldiers for the next guard house, by name; `None`: one simple one.
+    pub men: Option<Vec<(String, u8)>>,
     pub areas: Areas,
     /// Whose land and whose things, from 1; 0 nobody.
     pub owner: u8,
@@ -139,12 +159,16 @@ pub struct Hand {
 
 const SHAPES: [(Shape, &str); 3] = [(Shape::Circle, "circle"), (Shape::Hexagon, "hexagon"), (Shape::Square, "square")];
 const EDGES: [(Edge, &str); 3] = [(Edge::Sharp, "sharp"), (Edge::Ragged, "ragged"), (Edge::Fuzzy, "fuzzy")];
+/// Backwards as in [`wl::AGES`], behind all of them.
+const AGES: [&str; 5] = ["mixed", "old", "mature", "pole", "sapling"];
 const GROWS: [(Grow, &str); 3] = [(Grow::Auto, "auto"), (Grow::Inside, "inside"), (Grow::Outside, "outside")];
 
 fn at<T: PartialEq + Copy>(list: &[(T, &'static str)], v: T) -> Value {
     Value::Choice(list.iter().map(|x| x.1).collect(), list.iter().position(|x| x.0 == v).unwrap_or(0))
 }
 
+/// No pile is higher than this.
+pub const PILE: i32 = 8;
 /// The slider goes to here; larger brushes with the keys.
 const USUAL_RADIUS: i32 = 40;
 
@@ -152,7 +176,8 @@ impl Hand {
     pub fn new(doc: &Document) -> Hand {
         let brush = |r: u16, edge: Edge, density: u8| Brush { radius: r, edge, density, ..Brush::default() };
         let mut hand = Hand {
-            kit: Kit::Ground,
+            kit: Kit::Select,
+            rest: Kit::Select,
             brushes: [
                 brush(3, Edge::Ragged, 100),
                 brush(4, Edge::Sharp, 100),
@@ -175,6 +200,7 @@ impl Hand {
             spacing: 2,
             fitting: true,
             replace: false,
+            age: 0,
             resource: Resource::Coal,
             amount: 8,
             add: false,
@@ -182,6 +208,7 @@ impl Hand {
             kind: 0,
             things: Default::default(),
             count: 1,
+            men: None,
             areas: Areas::Owner,
             owner: 1,
             animal: 1,
@@ -202,9 +229,11 @@ impl Hand {
         if self.ground.is_empty() {
             self.ground.extend(grounds.iter().find(|g| game != Game::S2 || g.name.starts_with("meadow")).or(grounds.first()).map(|g| (g.id, 1)));
         }
-        self.nature.retain(|n| n.0.mix.iter().all(|m| Game::of(&m.0) == Some(game)));
+        // (each world of Widelands has mixes of its own)
+        let stocks = look::stocks(game, doc.landscape());
+        self.nature.retain(|n| stocks.contains(&n.0));
         if self.nature.is_empty() {
-            self.nature.extend(look::stocks(game).into_iter().next().map(|s| (Rc::new(s), 1)));
+            self.nature.extend(stocks.into_iter().next().map(|s| (Rc::new(s), 1)));
         }
         if !look::resources(game).contains(&self.resource) {
             self.resource = Resource::Coal;
@@ -216,10 +245,10 @@ impl Hand {
             }
         }
         if !areas(game).contains(&self.areas) {
-            self.areas = areas(game)[0];
+            self.areas = areas(game).first().copied().unwrap_or(Areas::Owner);
         }
         if !Kit::of(game).contains(&self.kit) {
-            self.kit = Kit::Ground;
+            self.kit = self.rest;
         }
         self.kind = self.kind.min(look::kinds(game).end.saturating_sub(1));
         self.level = self.level.clamp(0, height_limits(game).top);
@@ -289,7 +318,13 @@ impl Hand {
             Kit::Nature if self.nature.is_empty() => return None,
             Kit::Nature => {
                 let all = self.nature.iter().flat_map(|(s, share)| s.mix.iter().map(move |m| (m.0.clone(), m.1 * share)));
-                Tool::Objects { mix: all.collect(), spacing: self.spacing, fitting: self.fitting, replace: self.replace }
+                let mut mix: Vec<(String, u32)> = all.collect();
+                if let (Game::Widelands, Some(age)) = (doc.ground(), self.age.checked_sub(1)) {
+                    let grown = wl::AGES[wl::AGES.len() - 1 - usize::from(age).min(wl::AGES.len() - 1)];
+                    mix.retain(|m| wl::tree(m.0.trim_start_matches("wl:")).is_none() || m.0.ends_with(grown));
+                    mix.iter_mut().for_each(|m| m.1 = m.1.max(1));
+                }
+                Tool::Objects { mix, spacing: self.spacing, fitting: self.fitting, replace: self.replace }
             }
             Kit::Resources if other => Tool::Resource(None, Amount::Set(0)),
             Kit::Resources => Tool::Resource(Some(self.resource), if self.add { Amount::Add(self.amount) } else { Amount::Set(self.amount) }),
@@ -306,6 +341,11 @@ impl Hand {
     /// What the other button paints: grass, or water where grass is in the hand.
     fn opposite(&self, doc: &Document) -> u16 {
         let all = look::grounds(doc);
+        if doc.ground() == Game::Widelands {
+            // the map's own meadow and water come first
+            let of = |n: usize| all.get(n).map_or(0, |g| g.id);
+            return if self.ground.first().is_some_and(|g| g.0 == of(0)) { of(1) } else { of(0) };
+        }
         let find = |names: &[&str]| all.iter().find(|g| names.iter().any(|n| g.name.starts_with(n))).map(|g| g.id);
         let green = find(&["grass", "meadow 1", "pasture 1", "tundra 1", "taiga"]).unwrap_or(0);
         if self.ground.first().is_some_and(|g| g.0 == green) { find(&["water"]).unwrap_or(green) } else { green }
@@ -318,6 +358,11 @@ impl Hand {
             Kit::Resources => self.add,
             _ => false,
         }
+    }
+
+    /// Whose the next building or settler is: somebody always has them.
+    pub fn master(&self) -> u8 {
+        self.owner.max(1)
     }
 
     pub fn thing_kind(&self) -> ThingKind {
@@ -369,6 +414,9 @@ impl Hand {
                 add("spacing", Value::Slider(self.spacing.into(), 1, 8, 1, " "));
                 add("fitting", Value::Switch(self.fitting));
                 add("replace", Value::Switch(self.replace));
+                if game == Game::Widelands {
+                    add("age", Value::Choice(AGES.to_vec(), self.age.into()));
+                }
             }
             Kit::Resources => {
                 add("size", radius(b));
@@ -380,9 +428,8 @@ impl Hand {
             Kit::Starts => {}
             Kit::Things => {
                 if self.thing_kind() == ThingKind::Goods {
-                    add("count", Value::Slider(self.count.into(), 1, 16, 1, " "));
+                    add("count", Value::Slider(self.count.into(), 1, PILE, 1, " "));
                 }
-                add("size", radius(b));
             }
             Kit::Areas => {
                 add("size", radius(b));
@@ -419,9 +466,10 @@ impl Hand {
             "spacing" => self.spacing = n.clamp(0, 20) as u8,
             "fitting" => self.fitting = on,
             "replace" => self.replace = on,
+            "age" => self.age = index.min(AGES.len() - 1) as u8,
             "amount" => self.amount = n.clamp(1, most(doc.ground(), self.resource)),
             "add" => self.add = on,
-            "count" => self.count = n.clamp(1, 255) as u8,
+            "count" => self.count = n.clamp(1, PILE) as u8,
             "what-ground" => self.what.ground = on,
             "what-heights" => self.what.heights = on,
             "what-objects" => self.what.objects = on,
@@ -437,7 +485,8 @@ impl Hand {
     pub fn kept(&self) -> BTreeMap<String, i32> {
         let mut out = BTreeMap::new();
         let mut add = |key: &str, n: usize| _ = out.insert(key.to_owned(), n as i32);
-        for (kit, b) in Kit::ALL.iter().zip(&self.brushes).filter(|k| k.0.has_brush()) {
+        for kit in Kit::ALL.into_iter().filter(|k| k.has_brush()) {
+            let b = &self.brushes[kit as usize];
             let of = |key: &str| format!("{}.{key}", kit.key());
             add(&of("size"), b.radius.into());
             add(&of("shape"), SHAPES.iter().position(|s| s.0 == b.shape).unwrap_or(0));
@@ -484,7 +533,9 @@ impl Hand {
             }
         }
         let at = |key: &str| kept.get(key).and_then(|n| usize::try_from(*n).ok());
-        self.kit = at("tool").and_then(|n| Kit::ALL.get(n)).copied().unwrap_or(Kit::Ground);
+        // (whoever chooses with an empty hand begins with one)
+        let tool = at("tool").and_then(|n| Kit::ALL.into_iter().find(|k| *k as usize == n));
+        self.kit = if self.rest == Kit::Select { Kit::Select } else { tool.unwrap_or(self.rest) };
         self.heights = at("heights").and_then(|n| HEIGHTS.get(n)).copied().unwrap_or(self.heights);
         self.fit(doc);
     }
@@ -568,18 +619,22 @@ mod tests {
         h.set(&s4, "density", 65.0);
         h.set(&s4, "spacing", 5.0);
         h.kit = Kit::Things;
-        h.set(&s4, "count", 12.0);
+        h.set(&s4, "count", 5.0);
         (h.heights, h.what.things) = (Heights::Rough, false);
         let kept = h.kept();
         assert_ne!(kept, fresh);
-        let mut other = Hand::new(&s4);
+        let mut empty = Hand::new(&s4);
+        empty.take_up(&s4, &kept);
+        assert_eq!((empty.kit, empty.count, empty.brushes[Kit::Nature as usize].radius), (Kit::Select, 5, 9));
+        // whoever paints with the left button always has a tool
+        let mut other = Hand { rest: Kit::Ground, ..Hand::new(&s4) };
         other.take_up(&s4, &kept);
         assert_eq!(other.kept(), kept);
         assert_eq!((other.kit, other.brushes[Kit::Nature as usize].radius, other.brushes[Kit::Ground as usize].radius), (Kit::Things, 9, 3));
 
         // there are no things on maps of this game, and nobody has to understand everything
         let s2 = Document::new(Game::S2, 0, 64, 64).unwrap();
-        let mut other = Hand::new(&s2);
+        let mut other = Hand { rest: Kit::Ground, ..Hand::new(&s2) };
         let strange = [("tool", 99), ("sky.size", 7), ("colour", 3), ("ground.size", -4), ("ground.edge", 77), ("heights", -1)];
         other.take_up(&s2, &kept.into_iter().chain(strange.map(|(k, n)| (k.to_string(), n))).collect());
         assert_eq!((other.kit, other.heights, other.brushes[0].radius), (Kit::Ground, Heights::Raise, 0));

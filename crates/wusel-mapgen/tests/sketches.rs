@@ -4,7 +4,7 @@
 //! and still what somebody has drawn.
 
 use crate::sheets;
-use sheets::{Pen, SHEETS};
+use sheets::{FLAGS, Pen, SHEETS};
 use wusel_map::{
     check::{Fault, Severity, check},
     doc::{Game, Layer},
@@ -12,9 +12,9 @@ use wusel_map::{
     heights, rings,
 };
 use wusel_mapgen::{
-    Map, Recipe, Sketch, generate,
-    settings::GAMES,
-    sketch::{Close, Paint, Wrong},
+    Good, Map, Recipe, Sketch, generate,
+    settings::{GAMES, Kind, about},
+    sketch::{Close, Paint, Wrong, symmetry},
     sum,
 };
 
@@ -22,7 +22,7 @@ fn recipe(game: Game, name: &str, seed: &str, close: Close) -> Recipe {
     let (_, players, draw) = SHEETS.iter().find(|s| s.0 == name).unwrap();
     let mut r = Recipe::new(game, seed);
     r.set("players", *players).unwrap();
-    r.set("size", if game == Game::S2 { 96 } else { 256 }).unwrap();
+    r.set("size", if game.has_triangles() { 96 } else { 256 }).unwrap();
     let mut sketch = Sketch::for_recipe(&r);
     sketch.close = close;
     draw(&mut Pen { sketch: &mut sketch, game });
@@ -58,8 +58,10 @@ fn all_sheets(game: Game) {
                         let map = make(&r, &what);
                         assert!(map.troubles.iter().all(|t| !t.what.is_fatal()), "{what}: {:?}", map.troubles);
                         assert_eq!(map.report.goods.len(), *players as usize, "{what}");
-                        // small islands have no room for a mountain as large as it was drawn
-                        for (paint, least) in [(Paint::Land, 75), (Paint::Water, 75), (Paint::Mountain, 45), (Paint::River, 80)] {
+                        // small islands have no room for a mountain as large as it was drawn, even
+                        // less where headquarters need more of it
+                        let rock = if game == Game::Widelands { 40 } else { 45 };
+                        for (paint, least) in [(Paint::Land, 75), (Paint::Water, 75), (Paint::Mountain, rock), (Paint::River, 80)] {
                             let share = kept(&map, paint).unwrap_or(100);
                             assert!(share >= least, "{what}: {share} % of {}", paint.key());
                         }
@@ -77,8 +79,18 @@ fn all_sheets(game: Game) {
 }
 
 #[test]
+fn sketches_for_settlers_1() {
+    all_sheets(Game::S1);
+}
+
+#[test]
 fn sketches_for_settlers_2() {
     all_sheets(Game::S2);
+}
+
+#[test]
+fn sketches_for_widelands() {
+    all_sheets(Game::Widelands);
 }
 
 #[test]
@@ -183,7 +195,7 @@ fn a_mirrored_sheet_gives_equal_sides() {
     for game in GAMES {
         let mut r = Recipe::new(game, "mirror");
         r.set("players", 2).unwrap();
-        r.set("size", if game == Game::S2 { 96 } else { 256 }).unwrap();
+        r.set("size", if game.has_triangles() { 96 } else { 256 }).unwrap();
         r.set("symmetry", "half_turn").unwrap();
         let mut sketch = Sketch::for_recipe(&r);
         // on one side only: the generator completes the other
@@ -215,13 +227,124 @@ fn starts_are_where_they_were_drawn() {
     }
 }
 
+/// Whoever sets flags gets the places they are set at, with room to build around them: on a sheet
+/// with hardly anything else, on one that is mirrored in every way its game has, and on land that
+/// lies there several times.
+#[test]
+fn every_flag_is_a_place() {
+    std::thread::scope(|s| {
+        for game in GAMES {
+            s.spawn(move || {
+                let mut r = Recipe::new(game, "flags");
+                r.set("size", if game.has_triangles() { 128 } else { 320 }).unwrap();
+                let grid = Sketch::for_recipe(&r).grid(game);
+                let words = about(game).into_iter().find(|s| s.id == "symmetry").map(|s| s.kind);
+                let Some(Kind::Choice { options, .. }) = words else { panic!("no symmetries") };
+                // (six and eight parts have no room for flags that are not in the middle of them)
+                let few = |w: &&str| !["auto", "copies"].contains(w) && symmetry(&grid, w).is_some_and(|i| i.parts() <= 4);
+                for word in options.into_iter().map(|o| o.0).filter(few) {
+                    flags(&r, word, 1);
+                }
+                flags(&r, "none", 2);
+                flags(&r, "half_turn", 2);
+            });
+        }
+    });
+}
+
+fn flags(r: &Recipe, word: &str, across: i32) {
+    let game = r.game();
+    let what = format!("{game:?} {word} {across}");
+    let mut r = r.clone();
+    r.set("symmetry", word).unwrap();
+    r.set("tiles_across", across).unwrap();
+    let mut sketch = Sketch::for_recipe(&r);
+    let grid = sketch.grid(game);
+    let images = symmetry(&grid, word).unwrap();
+    // as many of them as have room beside each other with all their images
+    let mut cells: Vec<usize> = Vec::new();
+    for (x, y) in FLAGS {
+        Pen { sketch: &mut sketch, game }.start(0, x, y);
+        let all: Vec<usize> = images.of(&grid, sketch.start(0).unwrap()).into_iter().map(|j| j.0).collect();
+        let far = |a: usize, b: usize| a == b || grid.distance(a, b) >= grid.w / 3;
+        if all.len() == images.parts() && all.iter().all(|a| all.iter().chain(&cells).all(|b| far(*a, *b))) {
+            cells.extend(all);
+        }
+    }
+    let players = cells.len();
+    assert!(players >= 2, "{what}: {players}");
+    cells.iter().enumerate().for_each(|(n, c)| sketch.set_start(n, Some(*c)));
+    r.set("players", players as i32).unwrap();
+    r.sketch = Some(sketch.clone());
+    let map = make(&r, &what);
+    assert!(map.troubles.is_empty(), "{what}: {:?}", map.troubles);
+    let all: Vec<_> = map.doc.info().players.iter().map(|p| p.start.expect("everybody has a place")).collect();
+    assert_eq!(all.len(), players * across as usize, "{what}");
+
+    // the land alone; its copies are like it
+    r.set("tiles_across", 1).unwrap();
+    let one = if across > 1 { make(&r, &what) } else { map };
+    let to = one.doc.grid();
+    let step = i32::from(one.doc.size().0) / i32::from(sketch.size().0);
+    let mut far = Vec::new();
+    for (player, cell) in sketch.starts() {
+        let (x, y) = grid.xy(cell);
+        let drawn = to.index((i32::from(x) * step + step / 2) as u16, (i32::from(y) * step + step / 2) as u16).unwrap();
+        let (x, y) = one.doc.info().players[player].start.unwrap();
+        far.push(to.distance(drawn, to.index(x, y).unwrap()));
+        let first = one.doc.info().players[0].start.unwrap();
+        let way = |a: (u16, u16), b: (u16, u16)| (i32::from(b.0) - i32::from(a.0), i32::from(b.1) - i32::from(a.1));
+        for copy in all.chunks(players) {
+            assert_eq!(way(copy[0], copy[player]), way(first, (x, y)), "{what}: player {player}");
+        }
+    }
+    // whoever is the image of somebody on the sheet is it on the land, to the step
+    let on_land = symmetry(&to, word).unwrap();
+    let places: Vec<usize> = one.doc.info().players.iter().map(|p| p.start.and_then(|(x, y)| to.index(x, y)).unwrap()).collect();
+    for group in places.chunks(images.parts()) {
+        let all: Vec<usize> = on_land.of(&to, group[0]).into_iter().map(|j| j.0).collect();
+        assert!(group.iter().all(|i| all.contains(i)), "{what}: {group:?} are no images of each other: {all:?}");
+    }
+    let good = |g: Good| one.report.goods.iter().map(|p| p[g as usize]).collect::<Vec<i64>>();
+    let (land, large) = (good(Good::Land), good(Good::BigSites));
+    println!("{what}: a cell is {step} steps; {far:?} steps away; land {land:?}, places for large houses {large:?}");
+    assert!(far.iter().all(|f| *f <= step * 3), "{what}: {far:?} away, a cell is {step}");
+    let least = if game.has_triangles() { 150 } else { 400 };
+    assert!(land.iter().all(|l| *l >= least) && large.iter().all(|b| *b >= 5), "{what}: land {land:?}, large houses {large:?}");
+}
+
+/// Flags where nobody can begin: what is wrong is said, with the player it is about.
+#[test]
+fn a_flag_where_nobody_can_begin() {
+    for game in GAMES {
+        let mut r = Recipe::new(game, "bad flags");
+        r.set("players", 3).unwrap();
+        r.set("size", if game.has_triangles() { 128 } else { 320 }).unwrap();
+        let mut sketch = Sketch::for_recipe(&r);
+        let mut pen = Pen { sketch: &mut sketch, game };
+        pen.line(Paint::Water, 36, &[(74, 26), (80, 30)]);
+        pen.line(Paint::Land, 40, &[(30, 40), (36, 70)]);
+        // in the middle of the lake, and two side by side
+        pen.start(0, 77, 28);
+        pen.start(1, 30, 60);
+        pen.start(2, 33, 60);
+        r.sketch = Some(sketch);
+        // (the check of the map would complain about these two as well)
+        let map = generate(&r).unwrap();
+        let all: Vec<Wrong> = map.troubles.iter().map(|t| t.what).collect();
+        assert!(all.contains(&Wrong::InWater(0)), "{game:?}: {all:?}");
+        assert!(all.iter().any(|w| matches!(w, Wrong::TooClose(1, 2) | Wrong::TooClose(2, 1))), "{game:?}: {all:?}");
+        assert!(map.troubles.iter().all(|t| !t.cells.is_empty()), "{game:?}: where it is, too");
+    }
+}
+
 /// What cannot work is said; there is a map all the same, or a plain error.
 #[test]
 fn what_cannot_work() {
     for game in GAMES {
         let mut r = Recipe::new(game, "trouble");
         r.set("players", 4).unwrap();
-        r.set("size", if game == Game::S2 { 96 } else { 256 }).unwrap();
+        r.set("size", if game.has_triangles() { 96 } else { 256 }).unwrap();
         let wrong = |r: &Recipe, draw: &dyn Fn(&mut Pen)| {
             let mut sketch = Sketch::for_recipe(r);
             draw(&mut Pen { sketch: &mut sketch, game });
@@ -261,7 +384,7 @@ fn scribbles_by_chance() {
                     let game = GAMES[n as usize % GAMES.len()];
                     let mut r = Recipe::new(game, &format!("chance {n}"));
                     r.surprise(u64::from(n));
-                    r.set("size", if game == Game::S2 { 64 } else { 192 }).unwrap();
+                    r.set("size", if game.has_triangles() { 64 } else { 192 }).unwrap();
                     if n % 3 == 0 {
                         r.set("symmetry", "none").unwrap();
                     }

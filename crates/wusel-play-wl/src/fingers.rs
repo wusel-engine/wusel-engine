@@ -17,10 +17,12 @@ pub fn picture(symbol: Symbol) -> &'static str {
         Symbol::Zoom => "images/wui/menus/zoom_reset.png",
         Symbol::Hand => "images/ui_basic/cursor.png",
         Symbol::Box => "images/ui_basic/fsel.png",
-        Symbol::Signals => "images/wui/menus/chat.png",
+        // (an arrow to a place on a map)
+        Symbol::Signals => "images/wui/menus/quicknav_set.png",
         Symbol::Look => "images/wui/fieldaction/menu_tab_watch.png",
         Symbol::Attack => "images/wui/messages/messages_warfare.png",
         Symbol::Help => "images/wui/buildings/prefer_heroes.png",
+        Symbol::Chat => "images/wui/menus/chat.png",
     }
 }
 

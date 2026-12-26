@@ -17,18 +17,25 @@ bytemuck = { version = "1", features = ["derive"] }
 wgpu = "30.0.1"
 winit = { version = "0.30.13", default-features = false }
 wusel-formats = { path = "../wusel-formats" }
+wusel-formats-s1 = { path = "../wusel-formats-s1" }
 wusel-formats-s2 = { path = "../wusel-formats-s2" }
 wusel-formats-s3 = { path = "../wusel-formats-s3" }
+wusel-formats-wl = { path = "../wusel-formats-wl" }
 wusel-gpu = { path = "../wusel-gpu" }
 wusel-input = { path = "../wusel-input" }
+wusel-looks = { path = "../wusel-looks" }
 wusel-map = { path = "../wusel-map" }
 wusel-mapgen = { path = "../wusel-mapgen" }
+wusel-s2 = { path = "../wusel-s2" }
 wusel-ui = { path = "../wusel-ui" }
 wusel-view-s2 = { path = "../wusel-view-s2" }
 wusel-view-s3 = { path = "../wusel-view-s3" }
+wusel-view-wl = { path = "../wusel-view-wl" }
 
 [dev-dependencies]
 png.workspace = true
+wusel-match = { path = "../wusel-match" }
+wusel-game = { path = "../wusel-game" }
 wusel-menu = { path = "../wusel-menu" }
 wusel-skin-living = { path = "../wusel-skin-living" }
 wusel-skin-oak = { path = "../wusel-skin-oak" }

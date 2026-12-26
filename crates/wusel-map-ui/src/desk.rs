@@ -16,6 +16,7 @@ use crate::{
     marks::{Pencil, Show},
     pages::Sheet,
     paper::{Paper, Pen},
+    picked::{Picked, Site},
     words::{Names, Words},
 };
 use std::{
@@ -39,9 +40,10 @@ use wusel_input::{
 };
 use wusel_map::{
     brush::{self, Brush},
-    doc::{Document, Game, Layer},
+    doc::{Document, Game, Layer, ThingKind},
     edit::{Changed, Editor},
     grid::Symmetry,
+    houses::Houses,
     select::{self, Clip, Paste},
     tools::Tool,
 };
@@ -99,6 +101,8 @@ pub struct With {
     /// What people have changed about their keys.
     pub controls: Controls,
     pub profile: Profile,
+    /// What a match says about buildings; without it they can be put anywhere.
+    pub houses: Option<Arc<dyn Houses>>,
     /// As [`Desk::tools`] was the last time.
     pub tools: BTreeMap<String, i32>,
     /// No movements, only changes.
@@ -120,6 +124,7 @@ impl With {
             author: String::new(),
             controls: Controls::default(),
             profile: Profile::new(defaults::Game::S4),
+            houses: None,
             tools: BTreeMap::new(),
             calm: false,
         }
@@ -135,6 +140,9 @@ pub struct Trial {
     pub title: String,
     /// Which player's start is nearest to what is seen, from 0: the best place for whoever tries.
     pub player: usize,
+    /// Players who have nothing on the map yet, from 0. They stay out, or the match would be won
+    /// before it begins.
+    pub idle: Vec<usize>,
 }
 
 /// What the program has to do.
@@ -168,8 +176,10 @@ pub(crate) enum Doing {
     Panel,
     /// Painting.
     Stroke { tool: Tool, brush: Brush, last: usize, seed: u64, next: f64 },
-    /// A box from this point.
-    Box(usize),
+    /// A box from this point, or a choice if the pointer (there at first) stays where it is.
+    Box(usize, (f32, f32)),
+    /// The chosen thing goes along with the pointer, which was there at first.
+    Carry((f32, f32)),
     Start(usize),
     Mini,
     /// Drawing on the sheet.
@@ -242,6 +252,18 @@ pub struct Desk {
     pub(crate) selection: Vec<usize>,
     pub(crate) clip: Option<Clip>,
     pub(crate) pasting: bool,
+    pub(crate) houses: Option<Arc<dyn Houses>>,
+    /// What is chosen on the land.
+    pub(crate) picked: Option<Picked>,
+    /// And since when.
+    pub(crate) picked_at: f64,
+    /// The next press puts it down somewhere else.
+    pub(crate) carry: bool,
+    /// The slider that was pulled last, the state of the map it made, and when.
+    pub(crate) tuned: Option<(String, u64, f64)>,
+    pub(crate) site: Option<Site>,
+    /// Somebody with a mouse is there: the page says what its buttons do.
+    at_desk: bool,
     pub(crate) alarms: Vec<usize>,
     alarm_until: f64,
 
@@ -335,11 +357,25 @@ impl Default for Tiles {
 #[derive(Clone, Debug)]
 pub(crate) enum Small {
     Patch([u8; 3]),
+    /// Ground with a name the canvas may have a picture for.
+    Ground(String, [u8; 3]),
     Coin([u8; 3]),
+    /// The flag of a player (from 0), and whether it stands somewhere.
+    Flag(usize, bool),
     /// Natural things: name of the picture, and what kind it is.
     Growth(String, wusel_map::names::ObjectKind),
     Thing(String),
     Pattern(wusel_map::doc::Game, Symmetry),
+}
+
+/// A world that Settlers I makes from a number cannot follow a sketch: then it is one of ours.
+fn drawn(recipe: &mut wusel_mapgen::Recipe) {
+    if recipe.is_world() {
+        let usual = wusel_mapgen::Recipe::new(recipe.game(), "").get("style").cloned();
+        if let Some(Err(e)) = usual.map(|style| recipe.set("style", style)) {
+            log::warn!("sketch: {e}");
+        }
+    }
 }
 
 /// Seconds between copies that nobody asked for.
@@ -348,7 +384,7 @@ const AUTOSAVE: f64 = 45.0;
 impl Desk {
     /// `file`: where the map comes from, if from the editor's own file.
     pub fn new(doc: Document, file: Option<PathBuf>, with: With) -> Desk {
-        let With { skin, fonts, screen, language, names, format, mut canvas, folder, autosaves, author, controls, profile, tools, calm } = with;
+        let With { skin, fonts, screen, language, names, format, mut canvas, folder, autosaves, author, controls, profile, houses, tools, calm } = with;
         let bindings = controls.bindings(profile, &Actions::new());
         let mut input = Input::new(Devices::simulated(), bindings, screen.touch);
         input.seats.single = true;
@@ -356,8 +392,10 @@ impl Desk {
         let mut ui = Ui::new(skin.clone(), fonts, screen);
         ui.language = language.clone();
         (ui.calm, ui.pointers, ui.pad_pointers) = (calm, true, true);
+        ui.mouse_hints = !profile.paints;
         let made = canvas(&doc);
-        let mut hand = Hand::new(&doc);
+        let rest = if profile.paints { Kit::Ground } else { Kit::Select };
+        let mut hand = Hand { rest, ..Hand::new(&doc) };
         hand.take_up(&doc, &tools);
         let mut desk = Desk {
             hand,
@@ -411,6 +449,13 @@ impl Desk {
             selection: Vec::new(),
             clip: None,
             pasting: false,
+            houses,
+            picked: None,
+            picked_at: 0.0,
+            carry: false,
+            tuned: None,
+            site: None,
+            at_desk: false,
             alarms: Vec::new(),
             alarm_until: 0.0,
             fresh: true,
@@ -452,6 +497,8 @@ impl Desk {
         self.new_size = self.ed.doc().size();
         (self.selection, self.last, self.under, self.pasting) = (Vec::new(), None, None, false);
         (self.drawer, self.wheel, self.erasing) = (None, None, false);
+        (self.picked, self.carry, self.tuned, self.site) = (None, false, None, None);
+        self.hand.kit = self.hand.rest;
         self.alarms.clear();
         self.symmetry = Symmetry::None;
         self.doing = Doing::Nothing;
@@ -527,7 +574,11 @@ impl Desk {
         self.ed.is_saved()
     }
 
-    pub fn set_controls(&mut self, controls: Controls) {
+    /// `paints`: the left button works at once, see [`Profile::paints`].
+    pub fn set_controls(&mut self, controls: Controls, paints: bool) {
+        self.profile.paints = paints;
+        self.ui.mouse_hints = !paints;
+        self.hand.rest = if paints { Kit::Ground } else { Kit::Select };
         self.input.player_mut(0).bindings = controls.bindings(self.profile, &Actions::new());
         self.controls = controls;
     }
@@ -711,11 +762,21 @@ impl Desk {
             contexts: self.contexts(),
             targets: self.panels.iter().filter(|p| p.w * p.h < self.size.0 as f32 * self.size.1 as f32 * 0.5).map(|p| (*p).into()).collect(),
         };
+        let looks = !self.profile.paints && self.hand.kit == Kit::Select && !self.pasting && !self.carry && !self.on_paper();
         let touch = &mut self.input.player_mut(0).touch;
-        touch.mode = if self.erasing { touch::Mode::Erase } else { touch::Mode::Use };
+        touch.mode = if self.erasing {
+            touch::Mode::Erase
+        } else if looks {
+            // one finger moves the map while there is nothing in the hand
+            touch::Mode::MoveMap
+        } else {
+            touch::Mode::Use
+        };
         touch.panels = self.panels.iter().map(|p| [p.x, p.y, p.right(), p.bottom()]).collect();
         let out = self.input.update(self.now, &[view]);
         self.ui.sense(&self.input);
+        let at_desk = !self.screen.touch && self.input.mouse_hint(0, Context::Editor, Action::Paint).is_some();
+        self.fresh |= std::mem::replace(&mut self.at_desk, at_desk) != at_desk;
         for (_, o) in out.into_iter().filter(|o| o.0 == 0) {
             self.take(&o);
         }
@@ -752,7 +813,7 @@ impl Desk {
                 if let Doing::Mini = self.doing {
                     self.look_at_mini();
                 }
-                if !matches!(self.doing, Doing::Stroke { .. } | Doing::Box(_) | Doing::Start(_) | Doing::Pen) {
+                if !matches!(self.doing, Doing::Stroke { .. } | Doing::Box(..) | Doing::Carry(_) | Doing::Start(_) | Doing::Pen) {
                     self.ui.take(0, o);
                 }
             }
@@ -772,11 +833,16 @@ impl Desk {
         }
     }
 
+    /// Somebody with a mouse, who wants to know what its buttons do.
+    pub(crate) fn uses_mouse(&self) -> bool {
+        self.at_desk && !self.uses_pad() && !self.profile.paints
+    }
+
     pub(crate) fn uses_pad(&self) -> bool {
         matches!(self.hints, Hints::Pad(_))
     }
 
-    fn rumble(&mut self, r: wusel_input::devices::Rumble) {
+    pub(crate) fn rumble(&mut self, r: wusel_input::devices::Rumble) {
         self.input.rumble(0, r);
     }
 
@@ -819,9 +885,17 @@ impl Desk {
                 self.release();
             }
             A::PaintLine if down => self.line(),
+            A::DropTool if down => {
+                if self.on_panel() {
+                    return self.click(A::RightClick, Phase::Down, 1.0);
+                }
+                self.put_away();
+                self.fresh = true;
+            }
             A::DragMap => {
                 let finger = !self.input.player(0).touch.idle();
-                self.grab = down.then_some(Grab { last: self.pointer, from: self.pointer, finger });
+                let starts = down && !self.on_panel();
+                self.grab = starts.then_some(Grab { last: self.pointer, from: self.pointer, finger });
                 self.ui.pointers = self.grab.is_none() || finger || !self.drag.hides_pointer;
             }
             A::ZoomIn | A::ZoomOut if a.phase == Phase::Step => {
@@ -872,9 +946,9 @@ impl Desk {
                 self.choose_kit(all[(n + by) % all.len()]);
             }
             A::Tool(n) if down => {
-                let all = Kit::of(self.ed.doc().ground());
-                if let Some(k) = all.get(usize::from(n).wrapping_sub(1)) {
-                    self.choose_kit(*k);
+                // the same number in every game, whatever it has
+                if let Some(k) = Kit::of(self.ed.doc().ground()).into_iter().find(|k| k.number() == n) {
+                    self.choose_kit(k);
                 }
             }
             A::Undo if again => self.run(Do::Undo),
@@ -896,21 +970,36 @@ impl Desk {
         }
     }
 
-    /// Esc: end the smallest thing that is going on.
+    /// Esc: end the smallest thing that is going on, or show the menu.
     fn cancel(&mut self) {
+        if !self.put_away() {
+            self.run(Do::Menu);
+        }
+        self.fresh = true;
+    }
+
+    /// Ends the smallest thing that is going on: what the button does now, then the tool, then
+    /// what is chosen. `false`: there was nothing.
+    fn put_away(&mut self) -> bool {
         if !matches!(self.doing, Doing::Nothing | Doing::Panel) {
             self.ed.abort();
             if let Some(p) = &mut self.paper {
                 p.cancel();
             }
             self.doing = Doing::Nothing;
-        } else if self.drawer.take().is_some() || std::mem::take(&mut self.pasting) {
-        } else if !self.selection.is_empty() && !self.on_paper() {
-            self.selection.clear();
-        } else {
-            self.run(Do::Menu);
+            return true;
         }
-        self.fresh = true;
+        if self.drawer.take().is_some() || std::mem::take(&mut self.pasting) || std::mem::take(&mut self.carry) {
+            return true;
+        }
+        if self.on_paper() {
+            return false;
+        }
+        if self.hand.rest == Kit::Select && self.hand.kit != Kit::Select {
+            self.choose_kit(Kit::Select);
+            return true;
+        }
+        self.picked.take().is_some() || !std::mem::take(&mut self.selection).is_empty()
     }
 
     // ---- the view ----
@@ -953,7 +1042,11 @@ impl Desk {
     fn stay(&mut self) {
         let [l, t, r, b] = self.bounds();
         if self.ed.grid().wraps && !self.on_paper() {
-            self.middle = (self.middle.0.rem_euclid(r - l), self.middle.1.rem_euclid(b - t));
+            let m = self.canvas.measure();
+            // below the last row a slanted map goes on farther to the side
+            let times = self.middle.1.div_euclid(b - t);
+            let aside = if self.ed.doc().ground().is_slanted() { times * (b - t) / m.down / 2.0 * m.across } else { 0.0 };
+            self.middle = ((self.middle.0 + aside).rem_euclid(r - l), self.middle.1.rem_euclid(b - t));
         } else {
             self.middle = (self.middle.0.clamp(l, r), self.middle.1.clamp(t, b));
         }
@@ -971,7 +1064,7 @@ impl Desk {
 
     // ---- painting ----
 
-    fn seed(&self) -> u64 {
+    pub(crate) fn seed(&self) -> u64 {
         (self.now * 1000.0) as u64 ^ self.ed.state().wrapping_mul(0x9E37_79B9)
     }
 
@@ -989,6 +1082,9 @@ impl Desk {
         if self.pasting {
             return if other { self.cancel() } else { self.put_down(at) };
         }
+        if self.carry && !other {
+            return self.move_to(at);
+        }
         let kit = self.hand.kit;
         match kit {
             Kit::Starts => {
@@ -1005,16 +1101,26 @@ impl Desk {
                 self.doing = Doing::Start(self.hand.player);
                 self.fresh = true;
             }
-            Kit::Things if other => self.ed.erase_things(at, i32::from(self.hand.brush().radius)),
+            Kit::Things if other => {
+                // (what else stands there is not meant)
+                let (rules, kind, before) = (self.rules(), self.hand.thing_kind(), self.ed.state());
+                let doc = self.ed.doc();
+                let there = self.thing_of(at, Some(kind)).map(|n| &doc.things()[n]);
+                let at = there.and_then(|t| doc.grid().index(t.x, t.y)).unwrap_or(at);
+                self.ed.erase_things(rules.as_deref(), at, 0, kind);
+                if self.ed.state() == before {
+                    self.refused("map-none-here");
+                }
+            }
             Kit::Things => self.place_thing(at),
             Kit::Select if other => {
+                (self.picked, self.carry) = (None, false);
                 self.selection.clear();
                 self.fresh = true;
             }
-            Kit::Select => {
-                self.selection = vec![at];
-                self.doing = Doing::Box(at);
-            }
+            // what is chosen already can be pulled to another place
+            Kit::Select if self.is_picked(at) => self.doing = Doing::Carry(self.pointer),
+            Kit::Select => self.doing = Doing::Box(at, self.pointer),
             _ => {
                 if kit == Kit::Height && self.hand.heights == Heights::Level && self.hand.from_start {
                     self.hand.level = self.ed.doc().get(Layer::Height, at).into();
@@ -1047,6 +1153,16 @@ impl Desk {
         }
     }
 
+    /// Why a tool has changed nothing, if it is the ground's fault.
+    fn explain(&mut self, tool: &Tool, at: usize) {
+        let why = match tool {
+            Tool::Resource(Some(kind), _) if !self.ed.resource_fits(at, *kind) => "map-no-place-resource",
+            Tool::Objects { mix, fitting: true, .. } if mix.iter().all(|m| !self.ed.object_fits(at, &m.0)) => "map-no-place-plant",
+            _ => return,
+        };
+        self.refused(why);
+    }
+
     /// While the button is held.
     fn go_on(&mut self) {
         if let Doing::Pen = self.doing {
@@ -1077,19 +1193,30 @@ impl Desk {
                 let done = self.ed.stroke(&tool, &brush, from, at, seed);
                 self.worked(done);
             }
-            Doing::Box(from) => {
-                let from = *from;
-                let to = self.sight().nearest(self.pointer);
-                self.selection = select::rectangle(self.ed.grid(), from, to);
+            Doing::Box(from, first) => {
+                let (from, first) = (*from, *first);
+                if self.is_pulled(first) {
+                    let to = self.sight().nearest(self.pointer);
+                    self.selection = select::rectangle(self.ed.grid(), from, to);
+                }
             }
             _ => {}
         }
     }
 
+    /// The pointer has gone farther than a hand that only presses.
+    fn is_pulled(&self, first: (f32, f32)) -> bool {
+        (self.pointer.0 - first.0).hypot(self.pointer.1 - first.1) > self.ui.measures().k * 8.0
+    }
+
     /// The button goes up.
     fn release(&mut self) {
         match std::mem::replace(&mut self.doing, Doing::Nothing) {
-            Doing::Stroke { .. } => _ = self.ed.commit(),
+            Doing::Stroke { tool, last, .. } => {
+                if !self.ed.commit() {
+                    self.explain(&tool, last);
+                }
+            }
             Doing::Pen => {
                 let at = self.spot();
                 if let Some(p) = &mut self.paper {
@@ -1097,26 +1224,46 @@ impl Desk {
                 }
                 self.drew();
             }
-            Doing::Box(from) => {
+            Doing::Box(from, first) if self.is_pulled(first) => {
                 let to = self.sight().nearest(self.pointer);
                 self.selection = select::rectangle(self.ed.grid(), from, to);
+                self.picked = None;
                 self.fresh = true;
+            }
+            Doing::Box(at, _) => self.choose_at(at),
+            Doing::Carry(first) if self.is_pulled(first) => {
+                if let Some(at) = self.sight().point(self.pointer) {
+                    self.move_to(at);
+                }
+            }
+            // pressed again without pulling it: what else is there
+            Doing::Carry(_) => {
+                if let Some(at) = self.sight().point(self.pointer) {
+                    self.choose_at(at);
+                }
             }
             Doing::Start(p) => {
                 let Some(at) = self.sight().point(self.pointer) else { return };
-                let done = self.ed.place_start(p, at);
-                self.worked(done);
-                self.rumble(feel::DONE);
-                if self.ed.doc().ground().has_rings() && wusel_map::check::start_fits(self.ed.doc(), at) == Some(false) {
-                    self.tell("map-start-bad");
-                }
-                // the next one that has no place yet
-                let players = &self.ed.doc().info().players;
-                self.hand.player = players.iter().position(|p| p.start.is_none()).unwrap_or(p);
-                self.fresh = true;
+                self.put_start(p, at);
+                self.hand.player = self.next_start(p);
             }
             _ => {}
         }
+    }
+
+    /// The player whose start is next after that of `p`: the first without a place.
+    pub(crate) fn next_start(&self, p: usize) -> usize {
+        self.ed.doc().info().players.iter().position(|p| p.start.is_none()).unwrap_or(p)
+    }
+
+    pub(crate) fn put_start(&mut self, p: usize, at: usize) {
+        let done = self.ed.place_start(p, at);
+        self.worked(done);
+        self.rumble(feel::DONE);
+        if self.ed.doc().ground().has_rings() && wusel_map::check::start_fits(self.ed.doc(), at) == Some(false) {
+            self.tell("map-start-bad");
+        }
+        self.fresh = true;
     }
 
     /// Whatever is going on ends as it is.
@@ -1136,7 +1283,7 @@ impl Desk {
             }
             return;
         }
-        let (Some(at), false) = (self.under(), self.pasting) else { return };
+        let (Some(at), false) = (self.under(), self.pasting || self.carry) else { return };
         self.finish();
         let from = self.last.unwrap_or(at);
         if let Some(tool) = self.hand.tool(self.ed.doc(), false) {
@@ -1243,9 +1390,16 @@ impl Desk {
     pub(crate) fn choose_kit(&mut self, k: Kit) {
         self.finish();
         self.hand.kit = k;
-        self.pasting = false;
+        (self.pasting, self.carry, self.picked) = (false, false, None);
+        if k == Kit::Select {
+            self.erasing = false;
+        }
         self.fresh = true;
         self.rumble(feel::TICK);
+        // fingers have no line that says what they do now
+        if self.screen.touch && !self.uses_pad() && !self.profile.paints {
+            self.tell(if k == Kit::Select { "map-finger-looks" } else { "map-finger-works" });
+        }
     }
 
     // ---- what follows ----
@@ -1257,8 +1411,11 @@ impl Desk {
                 self.highest = self.ed.doc().layer(Layer::Height).iter().copied().max().unwrap_or(0);
             }
             if c.info || c.things || c.whole {
+                self.refind();
                 self.fresh = true;
             }
+            // the panel shows what is there
+            self.fresh |= self.picked.is_some();
             if c.whole {
                 self.symmetry = self.ed.images().symmetry;
                 self.stay();
@@ -1277,11 +1434,12 @@ impl Desk {
             self.under = under;
             self.fresh |= !self.small();
         }
+        self.look_for_site();
         let state = self.ed.state();
         let wanted = self.shows.iter().any(|s| s.is_studied()) || self.sheets.iter().any(|s| s.is_studied());
         if wanted && quiet && self.study.state != state && self.asked != state {
             self.asked = state;
-            self.keeper.ask(Task::Study { doc: Arc::new(self.ed.doc().clone()), state });
+            self.keeper.ask(Task::Study { doc: Arc::new(self.ed.doc().clone()), state, houses: self.rules() });
         }
     }
 
@@ -1301,7 +1459,7 @@ impl Desk {
     fn draw_mini(&mut self) {
         use wusel_map::picture::{Layout, render};
         let p = render(self.ed.doc(), 260, Layout::Slanted);
-        let slanted = !self.ed.doc().ground().has_triangles();
+        let slanted = self.ed.doc().ground().has_rings();
         // beside a leaning map there is nothing
         let clear = |c: &[u8]| if slanted && c == [0; 3] { 0 } else { 255 };
         let rgba = p.rgb.chunks_exact(3).flat_map(|c| [c[0], c[1], c[2], clear(c)]).collect();
@@ -1371,6 +1529,10 @@ impl Desk {
 
     pub(crate) fn try_it(&mut self) {
         self.finish();
+        if self.idle().len() == self.ed.doc().info().players.len() {
+            let text = self.words.say("map-no-try-nobody");
+            return self.message(&text);
+        }
         self.keeper.ask(Task::Try { doc: Arc::new(self.ed.doc().clone()) });
     }
 
@@ -1402,8 +1564,9 @@ impl Desk {
 
     /// Begins with a sheet for this recipe. `gives_recipe`: it is not the map that is wanted, but
     /// [`Out::Recipe`].
-    pub fn begin_sketch(&mut self, recipe: wusel_mapgen::Recipe, gives_recipe: bool) {
+    pub fn begin_sketch(&mut self, mut recipe: wusel_mapgen::Recipe, gives_recipe: bool) {
         self.close_sheet();
+        drawn(&mut recipe);
         self.recipe = Some(Box::new(recipe));
         self.gives_recipe = gives_recipe;
         self.paper = None;
@@ -1423,6 +1586,9 @@ impl Desk {
     /// The sheet as it was left, or a new one.
     pub(crate) fn open_sheet(&mut self) {
         self.finish();
+        if let Some(r) = &mut self.recipe {
+            drawn(r);
+        }
         self.close_all();
         if !self.on_paper() {
             self.map_view = (self.middle, self.zoom);
@@ -1542,7 +1708,10 @@ impl Desk {
                 }
                 Done::Try(file) => {
                     self.close_all();
-                    let trial = Trial { file, game: self.ed.doc().ground(), title: self.title(), player: self.nearest_start() };
+                    let idle = self.idle();
+                    let who = (0..self.ed.doc().info().players.len()).find(|n| !idle.contains(n)).unwrap_or(0);
+                    let player = self.nearest_start().filter(|n| !idle.contains(n)).unwrap_or(who);
+                    let trial = Trial { file, game: self.ed.doc().ground(), title: self.title(), player, idle };
                     self.out.push(Out::Try(trial));
                 }
                 Done::NoTry(why) => {
@@ -1595,9 +1764,17 @@ impl Desk {
         }
     }
 
-    fn nearest_start(&self) -> usize {
+    fn nearest_start(&self) -> Option<usize> {
         let at = self.sight().nearest((self.size.0 as f32 / 2.0, self.size.1 as f32 / 2.0));
-        self.start_near(at, i32::MAX).unwrap_or(0)
+        self.start_near(at, i32::MAX)
+    }
+
+    /// Players without a start and without anybody or anything of their own.
+    fn idle(&self) -> Vec<usize> {
+        let doc = self.ed.doc();
+        let has = |n: usize| doc.things().iter().any(|t| usize::from(t.owner) == n + 1 && matches!(t.kind, ThingKind::Building | ThingKind::Settler));
+        let players = doc.info().players.iter().enumerate();
+        players.filter(|(n, p)| p.start.is_none() && !has(*n)).map(|(n, _)| n).collect()
     }
 
     // ---- drawing ----
@@ -1619,7 +1796,7 @@ impl Desk {
     /// The sheet and everything on it.
     fn paper_marks(&self, paper: &Paper) -> Vec<Dot> {
         let thin = (self.ui.measures().k * 1.4).max(1.0);
-        let mut p = Pencil { sight: self.sight(), thin, out: Vec::new() };
+        let mut p = Pencil { sight: self.sight(), thin, cloth: Vec::new(), out: Vec::new() };
         let eye = p.sight.eye;
         // cells the sea at the edge takes in any case
         let edge = self.recipe.as_ref().and_then(|r| match (r.get("edge"), r.get("size")) {
@@ -1643,12 +1820,19 @@ impl Desk {
         }
         let spot = paper.at(&eye, self.pointer);
         let color = if self.erasing { [200, 60, 40, 255] } else { [40, 34, 26, 255] };
+        if paper.pen == Pen::Start {
+            // the flag that would be taken, or where the next ones would stand
+            if let Some(i) = paper.flag_at(spot).and_then(|n| paper.sketch.start(n)) {
+                let (at, r) = (paper.screen(&eye, i), thin * 16.0);
+                p.out.push(Dot::new(Form::Ring, at, (r + thin, r + thin), [255, 255, 255, 255]));
+                p.out.push(Dot::new(Form::Ring, at, (r, r), color));
+            } else if !busy && !self.erasing {
+                paper.would_begin(spot).into_iter().for_each(|(n, i)| p.start(paper.screen(&eye, i), n, true));
+            }
+            return p.out;
+        }
         for (n, i) in paper.images_of(spot).into_iter().enumerate() {
             let at = if n == 0 { self.pointer } else { paper.screen(&eye, i) };
-            if paper.pen == Pen::Start {
-                p.start(at, (paper.player + n).min(paper.players - 1), true);
-                continue;
-            }
             let r = if paper.pen == Pen::Fill { thin * 5.0 } else { paper.reach(&eye) };
             let faded = [color[0], color[1], color[2], if n == 0 { 255 } else { 120 }];
             p.out.push(Dot::new(Form::Ring, at, (r + thin, r + thin), [255, 255, 255, faded[3]]));
@@ -1659,7 +1843,7 @@ impl Desk {
 
     fn marks(&self) -> Pencil<'_> {
         let thin = (self.ui.measures().k * 1.4).max(1.0);
-        let mut p = Pencil { sight: self.sight(), thin, out: Vec::new() };
+        let mut p = Pencil { sight: self.sight(), thin, cloth: Vec::new(), out: Vec::new() };
         for s in &self.shows {
             p.layer(*s, &self.study);
         }
@@ -1667,6 +1851,7 @@ impl Desk {
         if !self.selection.is_empty() && self.hand.kit == Kit::Select {
             p.cells(&self.selection, [255, 255, 255, 80]);
         }
+        self.mark_picked(&mut p);
         let grid = *self.ed.grid();
         let faded = self.hand.kit != Kit::Starts;
         let dragged = if let Doing::Start(n) = self.doing { Some(n) } else { None };
@@ -1688,6 +1873,19 @@ impl Desk {
         if self.pasting {
             if let Some(c) = &self.clip {
                 p.cells(&self.ed.paste_cells(c, at, &self.how()), [255, 255, 255, 110]);
+            }
+            return p;
+        }
+        let pulled = if let Doing::Carry(first) = self.doing { self.is_pulled(first) } else { false };
+        if let Some(s) = self.site.as_ref().filter(|_| self.hand.kit == Kit::Things || self.carry || pulled) {
+            p.site(s);
+            return p;
+        }
+        if self.carry || pulled {
+            let to = p.sight.screen(p.sight.copy(at));
+            match self.picked {
+                Some(Picked::Start(n)) => p.start(to, n, true),
+                _ => p.dot(to, thin * 4.0, [255, 255, 255, 255]),
             }
             return p;
         }
@@ -1717,7 +1915,7 @@ impl Desk {
             self.canvas.show(self.ed.doc(), &changed);
         }
         let eye = self.sight().eye;
-        let marks = match self.open_paper() {
+        let (cloth, marks) = match self.open_paper() {
             Some(p) => {
                 let mut encoder = gpu.device.create_command_encoder(&Default::default());
                 // the table the sheet lies on
@@ -1725,14 +1923,17 @@ impl Desk {
                 let [r, g, b] = table;
                 drop(pass_on(&mut encoder, target, Some(wgpu::Color { r, g, b, a: 1.0 })));
                 gpu.queue.submit([encoder.finish()]);
-                self.paper_marks(p)
+                (Vec::new(), self.paper_marks(p))
             }
             None => {
                 self.canvas.draw(gpu, target, &Moment { doc: self.ed.doc(), eye, time: self.now });
-                self.marks().out
+                let p = self.marks();
+                (p.cloth, p.out)
             }
         };
+        let every = self.ui.measures().k * 16.0;
         let dots = self.dots.get_or_insert_with(|| Dots::new(gpu, self.format));
+        dots.cover(gpu, &cloth, every, eye.to_screen((0.0, 0.0)));
         dots.prepare(gpu, self.size, &marks);
 
         self.pictures();
@@ -1817,7 +2018,9 @@ impl Desk {
             use crate::look;
             let image = match s {
                 Small::Patch(c) => look::patch(c),
+                Small::Ground(name, c) => self.canvas.picture(&name).map_or_else(|| look::patch(c), |i| look::cloth(&i)),
                 Small::Coin(c) => look::coin(c),
+                Small::Flag(player, stands) => look::flag(player, stands),
                 Small::Growth(name, kind) => self.canvas.picture(&name).map_or_else(|| look::growth(&name, kind), look::framed),
                 Small::Pattern(game, s) => match wusel_map::pattern::draw(game, s, look::PATTERN.0, look::PATTERN.1) {
                     Some(p) => Image { w: p.width, h: p.height, rgba: p.rgba },

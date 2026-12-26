@@ -183,11 +183,12 @@ impl Drop for Fetching {
 }
 
 fn fetch(dir: &Path, version: &str, watch: &mut dyn FnMut(f32) -> bool) -> Result<()> {
+    let suffix = updater::asset_suffix().unwrap_or_default();
     let release = updater::release(Some(version)).map_err(|e| match e.downcast_ref::<ureq::Error>() {
         Some(ureq::Error::StatusCode(404)) => anyhow::anyhow!("{}", tr!("release-not-there", version = version)),
         _ => e,
     })?;
-    let package = updater::Package::of(&release).map_err(|_| anyhow::anyhow!("{}", tr!("release-not-there", version = version)))?;
+    let package = updater::Package::of(&release, suffix).map_err(|_| anyhow::anyhow!("{}", tr!("release-not-there", version = version)))?;
     let folder = dir.join(version);
     std::fs::create_dir_all(&folder)?;
     let file = package.fetch(&folder, watch)?;
@@ -384,8 +385,8 @@ pub fn run_next() {
         Err(e) => log::warn!("starting {}: {e}", next.program.display()),
     }
     bring_back(&next.folder, &next.version);
-    let own = std::env::current_exe().map(|exe| {
-        let mut c = std::process::Command::new(exe);
+    let own = wusel_formats::home::program().map(|exe| {
+        let mut c = wusel_formats::home::command(&exe);
         c.args(own_arguments(std::env::args().skip(1))).env(BACK, "1");
         match worked {
             true => c.env_remove(FAILED),

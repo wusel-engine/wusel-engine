@@ -194,6 +194,16 @@ fn walk(ui: &mut Ui, g: &Game, houses: &[u32], groups: &[Vec<u32>], mut look: im
         look(ui, format!("good {good}, {open}"));
     }
     ui.wares.target = false;
+    ui.ask_to_quit();
+    ui.open_page(33);
+    look(ui, "savegames".into());
+    ui.ask_to_quit();
+    for (minutes, save) in [(0, true), (88, true), (0, false), (88, false)] {
+        let note = if minutes > 0 { tr!("save-last", minutes = minutes) } else { tr!("save-never") };
+        ui.leaving = crate::home::saving::Question { note, save };
+        look(ui, format!("leaving, {minutes}, {save}"));
+    }
+    ui.leaving = Default::default();
     ui.open_tab(4, 0);
     ui.open_page(super::settings_pages::OWN);
     look(ui, "our settings".into());

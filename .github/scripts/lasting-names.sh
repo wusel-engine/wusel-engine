@@ -4,7 +4,8 @@
 # not there yet are left out.
 #   lasting-names.sh <version> <folder with the packages>
 # None of the names may end like those an installed version looks for (`asset_suffix` in
-# crates/wusel-engine/src/updater.rs), which count capitals. That of the setup says what it is
+# crates/wusel-engine/src/updater.rs), which count capitals. (That of the AppImage does: whoever
+# looks for one asks for small letters at the beginning, too.) That of the setup says what it is
 # (`is_setup_file` in crates/wusel-engine/src/setup.rs).
 set -euo pipefail
 version=$1
@@ -15,6 +16,7 @@ done <<'NAMES'
 setup.exe Setup.exe
 windows-x86_64.zip Windows.zip
 linux-x86_64.tar.gz Linux.tar.gz
+x86_64.AppImage x86_64.AppImage
 macos-universal.zip macOS.zip
 android.apk Android.apk
 portmaster.zip PortMaster.zip

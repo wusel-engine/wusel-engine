@@ -46,7 +46,7 @@ for i in 1 2 3 4 5; do
   sleep $((i * 60))
 done
 # the launcher's tile: our own picture (else it takes one of somebody else's from SteamGridDB)
-if curl -fsSL -o "$work/tile.png" https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/brand/capsule.png; then
+if curl -fsSL -o "$work/tile.png" https://raw.githubusercontent.com/wusel-engine/media/main/brand/capsule.png; then
   "$wz" tile wusel-engine "$work/tile.png" || echo "::warning::the launcher's tile stays as it was"
 fi
 known=$(curl -fsS "$release" | jq -r '.rules // [] | if type == "string" then . else .[] end')

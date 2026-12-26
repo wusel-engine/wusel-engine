@@ -111,12 +111,28 @@ fn all((game, values, changes): &MadeFrom) -> Vec<Known> {
 
 /// The tribes of a match under its rules, that of this player first.
 pub fn of_match(m: &Match, player: u8) -> Chains {
+    nameless(m, player).named()
+}
+
+/// The same before anything in them has its name.
+pub(super) struct Nameless {
+    /// Game by game.
+    all: Vec<Vec<(Tribe, Option<Economy>)>>,
+    tribes: Vec<Tribe>,
+}
+
+/// What of it needs the match itself.
+pub(super) fn nameless(m: &Match, player: u8) -> Nameless {
     let tribes = wusel_chains::tribes_in(m, player);
-    let known = m.games().into_iter().flat_map(|g| {
-        let of_game = tribes.iter().filter(|t| t.game == g);
-        known(of_game.map(|t| (*t, wusel_chains::in_match(m, *t))).collect())
-    });
-    Chains { known: known.collect(), tribes: tribes.clone(), dressed: dressed() }
+    let of = |g: GameId| -> Vec<_> { tribes.iter().filter(|t| t.game == g).map(|t| (*t, wusel_chains::in_match(m, *t))).collect() };
+    Nameless { all: m.games().into_iter().map(of).collect(), tribes }
+}
+
+impl Nameless {
+    /// In any thread: the names are in the files of the games, and reading those takes some frames.
+    pub fn named(self) -> Chains {
+        Chains { known: self.all.into_iter().flat_map(known).collect(), tribes: self.tribes, dressed: dressed() }
+    }
 }
 
 /// With the names of everything in them; all of one game.
@@ -212,6 +228,8 @@ fn of_widelands(data: &wusel_formats_wl::model::Data) -> HashMap<String, String>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use wusel_menu::book::{self, Part};
+    use wusel_menu::world::{Numbers, tag};
     use wusel_portraits::{Portraits, Thing};
 
     /// In every game that is here. What has no name shows the word of the rules, what has no
@@ -220,8 +238,11 @@ mod tests {
     fn everything_has_a_name_and_a_picture() {
         let mut portraits = Portraits::default();
         let mut missing = std::collections::BTreeSet::new();
+        let numbers = gather::numbers(wusel_catalog::Language::English);
         for game in GameId::ALL.into_iter().filter(|g| files::folder(*g).is_some()) {
-            for k in all(&(game, Vec::new(), Changes::default())) {
+            let known = all(&(game, Vec::new(), Changes::default()));
+            missing.extend(not_in_the_rules(game, &numbers, &known, &mut portraits));
+            for k in known {
                 let e = k.economy.expect("its files are here");
                 for (subject, of) in things(&e) {
                     if !k.names.contains_key(&numbers::key_of(subject, of)) {
@@ -239,5 +260,35 @@ mod tests {
             }
         }
         assert!(missing.is_empty(), "{} missing:\n{}", missing.len(), missing.into_iter().collect::<Vec<_>>().join("\n"));
+    }
+
+    /// What the chapters of this game name and its rules do not have: a line with such a number
+    /// would be left out, a building or a picture as well.
+    fn not_in_the_rules(game: GameId, numbers: &[Numbers], known: &[Known], portraits: &mut Portraits) -> Vec<String> {
+        let mut out = Vec::new();
+        let is_number = |name: &str| numbers.iter().filter(|n| n.tag == tag(game)).any(|n| n.stats.iter().any(|s| s.name == name));
+        for w in book::words("en").iter().filter(|w| w.id.split_once('.').map(|i| i.0) == Some(tag(game))) {
+            let texts = w.parts.iter().flat_map(|p| match *p {
+                Part::Text(t) | Part::Head(t) | Part::Point(t) => [t, ""],
+                Part::Pair(a, b) => [a, b],
+            });
+            let unknown = texts.flat_map(book::numbers).filter(|n| !is_number(n));
+            out.extend(unknown.map(|n| format!("{}: no number {n}", w.id)));
+        }
+        let houses = || known.iter().filter_map(|k| k.economy.as_ref()).flat_map(|e| &e.houses);
+        for c in book::CHAPTERS.iter().filter(|c| c.tag() == tag(game)) {
+            let unknown = c.houses.iter().filter(|h| !houses().any(|x| book::is_house(h, &x.name)));
+            out.extend(unknown.map(|h| format!("{}: no building {h}", c.id)));
+            let thing = match c.pic.0 {
+                Subject::Building => Thing::Building(c.pic.1.into()),
+                Subject::Unit => Thing::Unit(c.pic.1.into()),
+                _ => Thing::Good(c.pic.1.into()),
+            };
+            let tribe = known.first().map(|k| k.tribe.number);
+            if portraits.find(game, tribe, &thing).is_none() {
+                out.push(format!("{}: no picture of {}", c.id, c.pic.1));
+            }
+        }
+        out
     }
 }

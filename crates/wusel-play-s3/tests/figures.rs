@@ -367,3 +367,33 @@ fn ids_come_back() {
         }
     }
 }
+
+/// People and houses of a tribe of Settlers IV have one size, so that nobody is as high as a door
+/// beside a small house and half as high beside the next. Only what has no room is smaller.
+#[test]
+fn guests_have_one_size() {
+    use wusel_formats_s3::contents::{Building, People};
+    use wusel_looks::s4_for_s3::SCALE;
+    let (Some(three), Some(four)) = (folder(), folder4()) else { return };
+    let source = Source::open(&four, Arc::new(S3Look::open(&three).unwrap()), ways).unwrap();
+    let size = |look: &S4Look, kind, people| {
+        let mut parts = Parts::default();
+        look.building(&BuildingInfo::new(kind, people), Moment::default(), &mut parts).then_some(())?;
+        parts.list.iter().find(|p| !p.shadow).map(|p| p.scale / SCALE)
+    };
+    for tribe in [Tribe::Roman, Tribe::Viking, Tribe::Mayan, Tribe::Trojan] {
+        let look = S4Look::new(source.clone(), tribe);
+        for &people in People::ALL {
+            let all: Vec<f32> = Building::ALL.iter().filter_map(|&b| size(&look, b, people)).collect();
+            let smaller = all.iter().filter(|&&s| s < 0.99).count();
+            assert!(all.len() > 40 && all.iter().all(|s| (0.79..1.4).contains(s)), "{tribe:?} for {people:?}: {all:?}");
+            assert!(smaller * 3 < all.len(), "{tribe:?} for {people:?}: {smaller} of {}", all.len());
+            assert!(all.iter().filter(|&&s| s > 1.01).count() <= 1, "{tribe:?} for {people:?}: only the yard of our storehouse");
+        }
+        // with its own ground plans
+        let look = look.at_home(wusel_play_s3::table::plan);
+        let all: Vec<f32> = Building::ALL.iter().filter_map(|&b| size(&look, b, People::Roman)).collect();
+        let others = all.iter().filter(|&s| (s - 1.0).abs() > 0.01).count();
+        assert!(all.iter().all(|s| (0.79..1.4).contains(s)) && others * 3 < all.len(), "{tribe:?} at home: {all:?}");
+    }
+}

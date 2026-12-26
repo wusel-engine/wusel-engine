@@ -388,6 +388,23 @@ fn color(rgba: &[u8], mask: &[u8], color: [u8; 3]) -> Vec<u8> {
     out
 }
 
+/// The first frame of an animation, for lists.
+pub struct Still {
+    pub width: u32,
+    pub height: u32,
+    /// Where its upper left corner lies, from the point on the ground.
+    pub offset: [f32; 2],
+    pub rgba: Vec<u8>,
+}
+
+/// Read at once. `player` as in [`Pictures::get`].
+pub fn still(files: &Files, index: &Index, animation: u32, player: u8) -> Option<Still> {
+    index.animations.get(animation as usize)?;
+    let f = read(files, index, animation, Scale::One)?.frames.into_iter().next()?;
+    let rgba = if player > 0 && !f.mask.is_empty() { color(&f.rgba, &f.mask, index.color(player)) } else { f.rgba };
+    Some(Still { width: f.width, height: f.height, offset: f.offset, rgba })
+}
+
 fn read(files: &Files, index: &Index, animation: u32, wanted: Scale) -> Option<Loaded> {
     let scale = Scale::best(&scales(files, &index.animations[animation as usize]), wanted.factor())?;
     let s = sheet(files, index, animation, scale)?;
