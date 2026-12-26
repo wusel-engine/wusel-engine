@@ -27,8 +27,8 @@ EVERYTHING IN ONE FOLDER (for a stick)
 
 Make a folder named "portable" beside the program. Your settings,
 savegames, replays and downloads are then kept in it. To take along what
-you have already: Options, Advanced, General, "Keep everything beside the
-program".
+you have already: Options, General, Expert options, "Keep everything
+beside the program".
 
 Games in a folder "games" beside the program are found by themselves:
 

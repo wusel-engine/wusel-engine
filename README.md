@@ -70,7 +70,7 @@ takes pictures and sounds out of your copy of the game. Nobody needs it to play.
 
 Settings, savegames and downloads are kept in the usual place of your system. To have them beside
 the program instead, choose it in the setup, make a folder named `portable` there (macOS: beside
-the app), or let the options do it: *Advanced*, *General*, *Keep everything beside the program*.
+the app), or let the options do it: *General*, *Expert options*, *Keep everything beside the program*.
 Games in a folder `games` beside the program are found by themselves. `--home <folder>` names
 another place for one start.
 
