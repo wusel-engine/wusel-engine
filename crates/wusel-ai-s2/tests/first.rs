@@ -72,5 +72,5 @@ fn the_first_mission_can_be_won() {
     let g = t.m.s2().unwrap();
     let built = |n: u8| BuildingType::ALL.into_iter().map(|b| (b, g.count_buildings(n, b))).filter(|b| b.1 != (0, 0)).collect::<Vec<_>>();
     eprintln!("{end:?} minutes; {:?}\n{:?}\nrefused {:?}", built(0), built(1), t.refused);
-    assert!(end.is_some() && g.winners.contains(0) && !g.winners.contains(1), "nobody has won: {end:?}");
+    assert!(end.is_some() && g.winners.contains(0usize) && !g.winners.contains(1usize), "nobody has won: {end:?}");
 }
