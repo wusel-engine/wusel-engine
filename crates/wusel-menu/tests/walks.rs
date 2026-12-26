@@ -1954,7 +1954,7 @@ fn a_balance_of_others() {
     d.say("stat:s0.health", What::Slide(250.0));
     assert_eq!((id(&d).as_str(), numbers(&d).len(), numbers(&d)[KEY], numbers(&d)["s0.health"]), ("changed-ubo", 2, ubo.number, 250));
     says(&mut d, &name);
-    assert!(d.reads(&name), "whose it is");
+    assert!(d.reads(&format!("Balance: {name}")), "the page itself says whose it is");
     other(&mut d, RESET_ALL);
     d.click("answer:1");
     assert_eq!(numbers(&d).into_iter().collect::<Vec<_>>(), [(KEY.to_string(), ubo.number)], "the balance stays");

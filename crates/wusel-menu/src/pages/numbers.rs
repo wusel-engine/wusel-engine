@@ -319,6 +319,11 @@ impl Menu {
         }
     }
 
+    /// Whose numbers these are at first.
+    fn first_balance(&self, n: &Numbers) -> String {
+        format!("{}: {}", self.t("numbers-balance"), self.balance_of(n, n.balance))
+    }
+
     pub(crate) fn balance_items(&self) -> Option<Items> {
         let n = self.numbers_of()?;
         let all = self.balances_at_hand(n);
@@ -712,6 +717,10 @@ impl Menu {
             let at = self.world.numbers.iter().position(|x| x.tag == n.tag).unwrap_or(0);
             p = p.with("game", Body::Pick(Pick { tabs: true, ..self.pick("game", "", names, at) }));
         }
+        // (what somebody changed on top of it has a name of its own)
+        if n.balance != 0 {
+            p = p.note(&self.first_balance(n));
+        }
         let mut filter = Vec::new();
         if n.tribes.len() > 1 {
             // a line that opens, not all names next to each other
@@ -767,7 +776,7 @@ impl Menu {
             let mut item = Item { id: self.id(&format!("choice:{n}")), ..self.small(key, if *key == "first-balance" { "numbers-balance" } else { key }, None) };
             // (whose numbers these are at first)
             if let Some(of) = self.numbers_of().filter(|_| *key == "first-balance") {
-                item.name = format!("{}: {}", self.t("numbers-balance"), self.balance_of(of, of.balance)).into();
+                item.name = self.first_balance(of).into();
                 item.help = self.t("numbers-balance-help").into();
             }
             item
