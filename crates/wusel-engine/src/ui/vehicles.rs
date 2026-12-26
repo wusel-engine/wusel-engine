@@ -22,6 +22,10 @@ fn no_way(why: NoTrade) -> Option<String> {
     }
 }
 
+/// How far down the page of a market place or port there is room for lines and buttons of ours: its
+/// slots for goods that are brought stay empty. Below them its piles take up to two rows.
+const FREE: f32 = 178.0;
+
 /// Goods of the trade bar's four categories (Basics, Food, Tools,
 /// Weapons); a tribe sees those with an icon in its GUI, at most 9.
 const TRADE_GOODS: [&[u8]; 4] = [
@@ -342,23 +346,23 @@ impl Ui {
             None if picking => tr!("ui-trade-click-dest"),
             None => return self.offer_orders(g, id, &cont),
         };
-        let (x, y) = (cont.x as f32 + 16.0, cont.y as f32 + 330.0);
+        let (x, y) = (cont.x as f32 + 16.0, cont.y as f32 + FREE);
         // (two lines: in some languages the panel is not wide enough for one)
         self.extras.push(Extra { wrap: true, ..Extra::label([x, y, 176.0, 30.0], text) });
     }
 
     /// Whoever is under way for this market place or port can be called back, and whoever waits
-    /// there for more goods sent off.
+    /// there for more goods sent off. (Above the goods, which may take both rows.)
     fn offer_orders(&mut self, g: &Game, id: Id, cont: &wusel_formats::guidat::Container) {
         let place = |y: f32| [f32::from(cont.x) + 16.0, f32::from(cont.y) + y, 176.0, 24.0];
         let n = g.trade_under_way(id);
         if n > 0 {
             let tip = Some(tr!("ui-call-back-tip"));
-            self.extras.push(Extra { tip, ..Extra::button(place(326.0), tr!("ui-call-back", count = n), vec![Command::CallBack { id }]) });
+            self.extras.push(Extra { tip, ..Extra::button(place(FREE), tr!("ui-call-back", count = n), vec![Command::CallBack { id }]) });
         }
         if let Some((has, room)) = g.trade_loaded_so_far(id) {
             let tip = Some(tr!("ui-send-off-tip", count = has, max = room));
-            self.extras.push(Extra { tip, ..Extra::button(place(352.0), tr!("ui-send-off", count = has), vec![Command::SendOff { id }]) });
+            self.extras.push(Extra { tip, ..Extra::button(place(FREE + 27.0), tr!("ui-send-off", count = has), vec![Command::SendOff { id }]) });
         }
     }
 
