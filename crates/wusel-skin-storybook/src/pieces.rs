@@ -424,7 +424,7 @@ fn alone_h(e: &Entry, w: f32, room: &Room) -> f32 {
     }
     // (a long name takes two lines there, too)
     let more = if wide(&e.name, 28.0) * 1.03 > (w - 36.0) * SURE { 36.0 } else { 0.0 };
-    t + 58.0 + more + if e.changed { 46.0 } else { 0.0 }
+    t + 58.0 + more
 }
 
 /// Something with dark letters, on a dark leaf.

@@ -531,7 +531,7 @@ impl Menu {
     }
 
     pub(crate) fn rules_page(&self, l: &List) -> Page {
-        let page = Page::new("preset", "preset", &self.t("rules-choose"));
+        let page = Page::new("preset", "preset", &self.t("rules-word"));
         // (the room may be gone)
         let Some(s) = &self.world.setup else { return page.with("story", self.empty("no-hits", "no-hits-text")) };
         let told = self.rules_told(s);
@@ -557,8 +557,8 @@ impl Menu {
                         Item { sign, note: note(used, &says), ..Item::new(self.id(&format!("preset:{}", p.id)), &self.short_name(p)) }
                     }
                     Rules::Own => {
-                        let says = told.as_ref().filter(|_| used).map_or(String::new(), line);
-                        Item { sign, note: note(used, &says), ..Item::new(self.id(OWN), &self.t("rules-own")) }
+                        // (what it is based on stands beside the list)
+                        Item { sign, note: note(used, ""), ..Item::new(self.id(OWN), &self.t("rules-own")) }
                     }
                 }
             };

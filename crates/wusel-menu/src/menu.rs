@@ -641,7 +641,11 @@ impl Menu {
                 if parts.is_empty() {
                     return None;
                 }
-                let title = if slot == "support" { self.t("support").into() } else { all.title };
+                let title = match slot.as_str() {
+                    "support" => self.t("support").into(),
+                    "rules" if self.page() == "free" => self.t("rules-word").into(),
+                    _ => all.title,
+                };
                 Page { parts, opens: all.opens, codes: all.codes, ..Page::new("behind", "behind", &title) }
             }
         };

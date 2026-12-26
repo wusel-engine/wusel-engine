@@ -579,7 +579,17 @@ pub fn mark(s: Sign, word: &str) -> Node {
 
 /// A line of the options, with what stands below it. Under each other they all end at the same edge.
 pub fn entry(e: &Entry) -> Node {
-    noted(entry_alone(e), e)
+    noted(together(entry_alone(e)), e)
+}
+
+/// The signs of a line stay beside its name where what is set goes below it.
+fn together(mut n: Node) -> Node {
+    if matches!(n.kind, Kind::Row { turns: true }) && n.kids.len() > 2 {
+        let set = n.kids.pop();
+        n.kids = vec![row(std::mem::take(&mut n.kids)).gap(20.0).wide()];
+        n.kids.extend(set);
+    }
+    n
 }
 
 /// How high what stands below a line is at most, and how wide its letters are: for looks that count before
@@ -668,6 +678,8 @@ pub fn entries_in(all: &[Entry], room: &Room, w: f32, dress: impl Fn(Node) -> No
             // (whoever is at it reads all of it below the list)
             let does = note(&e.help).lines(4).begun().wide().least(least, 0.0).spare();
             n.kids.splice(0..0, [name, does]);
+        } else {
+            n = together(n);
         }
         noted(dress(n), e)
     };

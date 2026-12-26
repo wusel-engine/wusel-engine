@@ -274,7 +274,7 @@ impl App {
             let choices: Vec<Rc<str>> = match n {
                 "language" => ["Deutsch", "English", "Español", "Français", "Русский", "简体中文"].map(Rc::from).to_vec(),
                 "game-speed" => ["1×", "2×", "4×", "8×"].map(Rc::from).to_vec(),
-                _ => w.keys(&format!("{key}-")).iter().filter(|k| !["-desc", "-more", "-help"].iter().any(|end| k.ends_with(end))).map(|k| w.get(k).into()).collect(),
+                _ => w.keys(&format!("{key}-")).iter().filter(|k| !["-desc", "-more", "-help", "-words"].iter().any(|end| k.ends_with(end))).map(|k| w.get(k).into()).collect(),
             };
             let at = v.unwrap_or(0.0) as usize;
             let value = match n {

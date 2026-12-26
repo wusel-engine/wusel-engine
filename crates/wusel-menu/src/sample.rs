@@ -177,9 +177,11 @@ pub fn say(language: &str) -> Say {
     let client: HashMap<&str, &str> = TEXTS.iter().map(|t| (t.0, if de { t.2 } else { t.1 })).collect();
     let names = |l: &str| wusel_catalog::messages::CATALOGS.iter().find(|c| c.0 == l).map(|c| words::index(c.1));
     let (own, names) = (words::index(own), names(language).or_else(|| names("en")).unwrap_or_default());
+    let language = language.to_string();
     Rc::new(move |key, with| {
-        let text = client.get(key).or_else(|| own.get(key)).or_else(|| names.get(key))?;
-        Some(words::fill(text, with))
+        let text = |key: &str| client.get(key).or_else(|| own.get(key)).or_else(|| names.get(key));
+        let form = words::numbered(&language, key, with);
+        Some(words::fill(form.and_then(|k| text(&k)).or_else(|| text(key))?, with))
     })
 }
 

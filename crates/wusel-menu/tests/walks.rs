@@ -627,13 +627,13 @@ fn a_goal_says_what_it_means() {
     assert_eq!(goal(&d), ("Defeat all opponents".into(), "The last team left wins.".into()));
     d.say("opt:goal", What::Press);
     d.wait(0.3);
-    assert!(d.ui.is_open("choose"));
+    assert!(d.ui.is_open(id("choose").at(0)));
     for text in ["More land than all others", "Whoever has the most after 2 hours wins"] {
         assert!(d.reads(text), "{text} in {:?}", d.texts());
     }
     d.click("choice:3");
     d.wait(0.3);
-    assert!(!d.ui.is_open("choose"));
+    assert!(!d.ui.is_open(id("choose").at(0)));
     let says = |time: &str| format!("Every good in stock counts, and more the more work is in it. Whoever has the most points after {time} wins.");
     assert_eq!(goal(&d), ("Most goods in stock".into(), says("2 hours")));
     d.say("opt:goal_time", What::Choose(2));
@@ -647,7 +647,7 @@ fn a_goal_says_what_it_means() {
     assert_eq!(goal(&g).0, "Mehr Land als alle anderen");
     g.say("opt:goal", What::Press);
     g.wait(0.3);
-    assert!(!g.ui.is_open("choose") && goal(&g).0 == "Mehr Land als alle anderen");
+    assert!(!g.ui.is_open(id("choose").at(0)) && goal(&g).0 == "Mehr Land als alle anderen");
 }
 
 /// Few rules at first, and one line that says what is behind it.
@@ -668,7 +668,11 @@ fn most_rules_are_behind_one_line() {
     assert_eq!((lines(&d), note(&d)), (first.map(String::from).to_vec(), String::new()));
     d.say("goods", What::Choose(2));
     d.say("opt:goal", What::Choose(3));
+    // (one of them is on another page)
+    d.say("opt:start_kind", What::Choose(1));
+    d.show("starts");
     d.say("opt:start_choose", What::Switch(false));
+    d.show("free");
     // nothing that is set stays unseen, and what is only as usual is not there
     let said = note(&d);
     assert!(said.starts_with("Goal of the match: Most goods in stock, 2 hours · "), "{said}");
@@ -3109,7 +3113,7 @@ fn every_text_is_there() {
         let say: words::Say = Rc::new(move |key, with| {
             let found = say(key, with);
             // these may be missing
-            let may = key.ends_with("-help") || key.starts_with("page-ai-") || key.starts_with("opt-") && (key.ends_with("-on") || key.ends_with("-off"));
+            let may = key.ends_with("-help") || key.starts_with("opt-") && key.ends_with("-more") || key.starts_with("page-ai-") || key.starts_with("opt-") && (key.ends_with("-on") || key.ends_with("-off"));
             if found.is_none() && !may {
                 m.borrow_mut().insert(key.to_string());
             }

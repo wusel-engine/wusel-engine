@@ -409,7 +409,7 @@ impl Menu {
         }
         let items = self.preset_items("preset-choice", &c.list, &c.shown, None);
         let title = match () {
-            _ if c.rules => "rules-choose",
+            _ if c.rules => "rules-word",
             _ if c.compares => "preset-compare",
             _ => "preset-choose",
         };
