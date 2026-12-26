@@ -529,6 +529,7 @@ impl Menu {
             Then::Rename("save", id) => self.out(Out::RenameSave { id, name: typed }),
             Then::Rename("replay", id) => self.out(Out::RenameReplay { id, name: typed }),
             Then::Rename("plan", id) => self.rename_plan(&id, &typed),
+            Then::Rename("start", id) => self.rename_start(&id, &typed),
             Then::Rename(_, id) => self.rename_preset(&id, &typed),
             Then::ShowPreset(id) => self.show_presets(ui, &id),
             Then::TakePresets(all, group) => self.take_presets(ui, all, &group),
@@ -537,6 +538,9 @@ impl Menu {
             Then::TakeRecipe(r) => self.recipe(r),
             Then::NamePlan => self.save_plan(ui, &typed),
             Then::DropPlan(id) => self.drop_plan(&id),
+            Then::NameStart => self.keep_start(ui, &typed),
+            Then::StartAgain(id) => self.start_again(&id),
+            Then::DropStart(id) => self.drop_start(&id),
             Then::TakePlan(p) => self.add_plan(ui, *p),
             Then::TakeMind(m, row) => {
                 self.out(Out::TakeMind(m));

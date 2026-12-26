@@ -864,6 +864,28 @@ page-plan-star-help = Las que tienen estrella van primero.
 page-plan-no-map = Su mapa no está aquí. Tendrás otro, y lo que encaje se queda.
 page-plan-map-gone = «{ $name }» ya no está: este es otro mapa.
 page-plan-tribe-gone = Ya no están: { $names }. En su lugar decide el azar.
+page-my-starts = Mi comienzo
+page-my-starts-help = Lo que siempre ajustas en la economía: queda ajustado solo cuando empieza una partida de The Settlers IV.
+page-my-starts-none = Todavía no hay un comienzo propio
+page-my-starts-none-text = En una partida de The Settlers IV, ajusta a tu gusto el orden de los transportes, el reparto de mercancías, las armas, los oficios y las herramientas. Después abre allí esta página en los ajustes y guárdalos.
+page-my-starts-none-now = Guarda lo que has ajustado en esta partida: desde entonces, cada partida con este pueblo empieza así.
+page-my-start-keep = Guardar lo ajustado ahora
+page-my-start-keep-help = Orden de los transportes, reparto, armas, oficios y herramientas de esta partida.
+page-my-start-keep-text = Desde ahora las partidas con este pueblo empiezan así. Aquí puedes cambiarlo siempre.
+page-my-start-again = Tomar de esta partida
+page-my-start-again-help = Este comienzo recibe lo que está ajustado ahora en la partida.
+page-ask-start-again = «{ $name }» recibe lo que está ajustado ahora en esta partida. Lo que tenía hasta ahora se pierde.
+page-my-start-for = Cuando empieza una partida con
+page-my-start-for-help = Todo lo de abajo queda ajustado al instante en cada partida nueva con este pueblo. Las campañas siguen como son.
+page-my-start-for-other = Hasta ahora empieza con «{ $name }».
+page-my-start-sets = Lo que se ajusta
+page-my-start-transport = Orden de los transportes
+page-my-start-shares = Reparto de mercancías
+page-my-start-weapons = Armas
+page-my-start-trades = Oficios
+page-my-start-tools = Herramientas
+page-my-start-only-orders = solo lo encargado
+page-my-start-full = Ya hay diez: borra uno para guardar otro.
 
 # Online
 

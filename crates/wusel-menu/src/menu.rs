@@ -74,10 +74,10 @@ pub struct Menu {
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 49] = [
+pub const KINDS: [&str; 50] = [
     "start", "extras", "games", "campaigns", "campaign", "briefing", "free", "starts", "repeat", "modes", "maps", "library", "generator", "map-key", "symmetry", "online", "ranked", "saves", "saving", "replays",
     "options", "topic", "first-day", "preset", "presets", "numbers", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits",
-    "news", "welcome", "loading", "result", "minds", "mind", "help", "plans", "sources", "own-copies", "edition", "setup", "players", "report", "book",
+    "news", "welcome", "loading", "result", "minds", "mind", "help", "plans", "my-starts", "sources", "own-copies", "edition", "setup", "players", "report", "book",
 ];
 
 /// The page below what stands beside a window of a match ([`Menu::open_house`]): nothing is on it.
@@ -193,6 +193,11 @@ pub(crate) enum Then {
     TakePlan(Box<Plan>),
     /// Somebody is sure that it can go.
     DropPlan(String),
+    /// What is typed is the name of what is set in the match below.
+    NameStart,
+    /// It gets what is set in the match below.
+    StartAgain(String),
+    DropStart(String),
     /// And the row it will have.
     TakeMind(Box<Mind>, String),
     /// Page and text of an options line: type it or take the usual value.
@@ -561,6 +566,7 @@ impl Menu {
             "result" => self.result(),
             "minds" => self.minds(),
             "plans" => self.plans(),
+            "my-starts" => self.my_starts(),
             "players" => self.players(),
             "report" => self.report(),
             _ => self.insert.as_ref().map_or_else(Page::default, |i| i.page(&self.world, &self.say)),
@@ -575,7 +581,12 @@ impl Menu {
         }
         let first = if p.first.is_none() { beginning(&p) } else { p.first };
         // (what has the same parts as the page of the first start looks like it, in every skin)
-        let looks = if ["setup", "own-copies", "edition"].contains(&kind) { "welcome" } else { kind };
+        let looks = match kind {
+            "setup" | "own-copies" | "edition" => "welcome",
+            // (a few lines to turn on and off)
+            "my-starts" => "topic",
+            _ => kind,
+        };
         let p = Page { id: id(kind), kind: looks.into(), first, folk: self.folk().into(), folks: self.folks(), ..p };
         if self.stack.len() > 1 && !["loading", "welcome", "setup"].contains(&kind) { p.back(&self.t("back")) } else { p }
     }
@@ -911,6 +922,7 @@ impl Menu {
             "people" => self.on_people(ui, e, name, seat),
             "minds" => self.on_minds(ui, e, name),
             "plans" => self.on_plans(ui, e, name),
+            "my-starts" => self.on_my_starts(ui, e, name),
             "players" => self.on_players(ui, e, name),
             "report" => self.on_report(ui, e, name),
             "editor" | "new-map" => self.on_editor(ui, e, name),

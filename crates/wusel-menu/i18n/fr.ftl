@@ -864,6 +864,28 @@ page-plan-star-help = Ceux qui ont une étoile sont en tête.
 page-plan-no-map = Sa carte n’est pas ici. Tu en auras une autre, et ce qui convient reste.
 page-plan-map-gone = « { $name } » n’est plus là : c’est une autre carte.
 page-plan-tribe-gone = Plus là : { $names }. Le hasard décide à la place.
+page-my-starts = Mon départ
+page-my-starts-help = Ce que tu règles toujours dans l’économie : c’est réglé tout seul quand une partie de The Settlers IV commence.
+page-my-starts-none = Pas encore de départ à toi
+page-my-starts-none-text = Dans une partie de The Settlers IV, règle à ton goût l’ordre des transports, la répartition des marchandises, les armes, les métiers et les outils. Ouvre ensuite cette page dans les réglages de la partie et garde-les.
+page-my-starts-none-now = Garde ce que tu as réglé dans cette partie : dès lors, chaque partie avec ce peuple commence ainsi.
+page-my-start-keep = Garder les réglages actuels
+page-my-start-keep-help = Ordre des transports, répartition, armes, métiers et outils de cette partie.
+page-my-start-keep-text = Les parties avec ce peuple commencent désormais ainsi. Tu peux toujours le changer ici.
+page-my-start-again = Reprendre de cette partie
+page-my-start-again-help = Ce départ reçoit ce qui est réglé maintenant dans la partie.
+page-ask-start-again = « { $name } » reçoit ce qui est réglé maintenant dans cette partie. Ce qu’il contenait est perdu.
+page-my-start-for = Quand une partie commence avec
+page-my-start-for-help = Tout ce qui suit est réglé d’emblée dans chaque nouvelle partie avec ce peuple. Les campagnes restent comme elles sont.
+page-my-start-for-other = Commence jusqu’ici avec « { $name } ».
+page-my-start-sets = Ce qui est réglé
+page-my-start-transport = Ordre des transports
+page-my-start-shares = Répartition des marchandises
+page-my-start-weapons = Armes
+page-my-start-trades = Métiers
+page-my-start-tools = Outils
+page-my-start-only-orders = seulement ce qui est commandé
+page-my-start-full = Il y en a déjà dix : supprimes-en un pour en garder un autre.
 
 # Online
 

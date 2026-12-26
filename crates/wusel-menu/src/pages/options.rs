@@ -631,6 +631,9 @@ impl Menu {
         let mut more: Vec<Entry> = [self.keys_entry()].into_iter().chain(self.where_it_lives()).chain(self.first_day_entry()).collect();
         more.retain(|e| Menu::fits(text, &[&e.name, &e.help]));
         self.in_general(&mut all, more);
+        if let Some(e) = self.starts_entry().filter(|e| Menu::fits(text, &[&e.name, &e.help])) {
+            all.push((usize::MAX, self.t("game-s4"), vec![e]));
+        }
         self.flat(all)
     }
 
@@ -723,6 +726,9 @@ impl Menu {
             }
             all.append(&mut of);
         }
+        if g.name == tag(GameId::S4) {
+            all.extend(self.starts_entry());
+        }
         let more = self.expert_entries(g, &shown);
         let count = more.iter().filter(|e| !matches!(e.value, Value::Head)).count();
         if count > 0 {
@@ -780,7 +786,8 @@ impl Menu {
     }
 
     /// Over a running match, before all options: the ways out of it, back to the replay from which it
-    /// goes on, and giving up for each player at this screen, and the page of cheats.
+    /// goes on, and giving up for each player at this screen, and the page of cheats. And what is set
+    /// in the match can be kept for the next ones.
     /// (On small screens the buttons beside the list lie behind one with another name.)
     fn ways_out(&self) -> Vec<Entry> {
         let all = &self.world.may_give_up;
@@ -791,8 +798,9 @@ impl Menu {
         let to = |key: &str| Entry::new(self.id(key), &self.t(key), &self.t(&format!("ask-{key}")), Value::Press(self.t("back").into()));
         let cheats = (!self.world.players.is_empty())
             .then(|| Entry::new(self.id("players"), &self.t("players"), &self.t("players-help"), Value::Press(self.t("players-open").into())));
+        let starts = self.starts_entry().filter(|_| self.world.over.is_some() && self.world.start_now.is_some());
         let report = self.world.over.map(|_| Entry::new(self.id("report"), &self.t("report"), &self.t("report-help"), Value::Press(self.t("report-open").into())));
-        self.world.to_replay.then(|| to("to-replay")).into_iter().chain(all.iter().map(row)).chain(cheats).chain(report).collect()
+        self.world.to_replay.then(|| to("to-replay")).into_iter().chain(all.iter().map(row)).chain(cheats).chain(starts).chain(report).collect()
     }
 
     /// Help has a strip of its own at the lower edge: what stands there at first, and what has more to tell.

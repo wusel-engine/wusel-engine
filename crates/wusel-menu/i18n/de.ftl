@@ -863,6 +863,28 @@ page-plan-star-help = Die mit Stern stehen oben.
 page-plan-no-map = Die Karte dazu ist nicht hier. Du bekommst eine andere, und was passt, bleibt.
 page-plan-map-gone = „{ $name }“ ist nicht mehr da: Das ist eine andere Karte.
 page-plan-tribe-gone = Nicht mehr da: { $names }. Stattdessen entscheidet der Zufall.
+page-my-starts = Mein Start
+page-my-starts-help = Was du in der Wirtschaft immer einstellst: Es ist von selbst eingestellt, wenn eine Partie Die Siedler IV beginnt.
+page-my-starts-none = Noch kein eigener Start
+page-my-starts-none-text = Stell in einer Partie Die Siedler IV die Reihenfolge der Transporte, die Verteilung der Waren, Waffen, Berufe und Werkzeuge so ein, wie du sie magst. Öffne dann dort in den Einstellungen diese Seite und behalte sie.
+page-my-starts-none-now = Behalte, was du in dieser Partie eingestellt hast: Ab dann beginnt jede Partie mit diesem Volk so.
+page-my-start-keep = Jetzige Einstellungen behalten
+page-my-start-keep-help = Reihenfolge der Transporte, Verteilung, Waffen, Berufe und Werkzeuge dieser Partie.
+page-my-start-keep-text = Partien mit diesem Volk beginnen ab jetzt so. Hier kannst du das jederzeit ändern.
+page-my-start-again = Aus dieser Partie übernehmen
+page-my-start-again-help = Dieser Start bekommt, was jetzt in der Partie eingestellt ist.
+page-ask-start-again = „{ $name }“ bekommt, was jetzt in dieser Partie eingestellt ist. Was bisher darin war, ist weg.
+page-my-start-for = Wenn eine Partie beginnt als
+page-my-start-for-help = Alles darunter ist in jeder neuen Partie mit diesem Volk sofort eingestellt. Kampagnen bleiben, wie sie sind.
+page-my-start-for-other = Beginnt bisher mit „{ $name }“.
+page-my-start-sets = Was eingestellt wird
+page-my-start-transport = Reihenfolge der Transporte
+page-my-start-shares = Verteilung der Waren
+page-my-start-weapons = Waffen
+page-my-start-trades = Berufe
+page-my-start-tools = Werkzeuge
+page-my-start-only-orders = nur was bestellt ist
+page-my-start-full = Zehn gibt es schon: Lösch einen, um einen neuen zu behalten.
 
 # Online
 

@@ -392,7 +392,12 @@ impl Home {
     /// not wait for campaigns and savegames, too.
     /// In the menu of the original games they are those of this one.
     fn prepare_settings(size: (u32, u32), under: Under) -> Prepared {
-        Self::prepare_with(size, under, Self::settings, drawn::over_match)
+        let world = || {
+            // (what is set in the match is told in the words of the game: they are read here, where nobody waits)
+            crate::my_start::titles();
+            Self::settings()
+        };
+        Self::prepare_with(size, under, world, drawn::over_match)
     }
 
     /// The same for the savegames of a match.
@@ -455,6 +460,7 @@ impl Home {
             report: reporting::world(),
             // (also over a match: what is remembered there is remembered with all the rest)
             memory: Memory::read(&remembered::get(MENU)),
+            starts: crate::my_start::all(),
             ..World::default()
         };
         gather::presets(&mut world);

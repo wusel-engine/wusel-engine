@@ -2,7 +2,7 @@
 
 //! What the client has to do.
 
-use crate::world::{Away, Door, Mark, Memory, Mind, Plan, Preset, Recipe};
+use crate::world::{Away, Door, Mark, Memory, Mind, MyStart, Plan, Preset, Recipe};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use wusel_mapkeys::MapKey;
@@ -234,6 +234,9 @@ pub enum Out {
     SavePlan(Box<Plan>),
     /// Id of one that can go.
     DeletePlan(String),
+    /// Keep what is set at the beginning of a match under its id. `World` has it already.
+    SaveStart(Box<MyStart>),
+    DeleteStart(String),
     // ---- people ----
     /// Whoever presses a button takes a seat of their own while `true`
     /// (`Seats::open` and not `single`).

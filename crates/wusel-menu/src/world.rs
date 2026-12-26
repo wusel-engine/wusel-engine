@@ -20,6 +20,7 @@ use wusel_match::{
     starts::Spots,
 };
 pub use crate::memory::{Left, Memory, NewMap, Plan, Random};
+pub use crate::pages::my_starts::{MOST as MOST_STARTS, MyStart};
 pub use crate::pages::shelf::Kept;
 pub use wusel_options::Mark;
 use wusel_stats::{Changes, Stat, Subject};
@@ -63,6 +64,10 @@ pub struct World {
     pub memory: Memory,
     /// Matches that somebody has given a name.
     pub plans: Vec<Plan>,
+    /// What somebody sets in every match of Settlers IV, at most [`MOST_STARTS`].
+    pub starts: Vec<MyStart>,
+    /// What is set in the match below, for its people; `None`: there is no such match.
+    pub start_now: Option<MyStart>,
 
     /// The match that is being arranged, alone or with others. The menu
     /// changes it for the host; for a guest the client puts in what the host

@@ -86,8 +86,8 @@ impl Homes {
                 all.extend(all_in(OWN, "presets").into_iter().filter(|f| changed(&f.1)));
                 all
             }
-            // (and the templates of whole matches)
-            "presets" => all_in(OWN, "presets").into_iter().filter(|f| !changed(&f.1)).chain(all_in(OWN, "matches")).collect(),
+            // (and the templates of whole matches, and what somebody sets at their beginning)
+            "presets" => all_in(OWN, "presets").into_iter().filter(|f| !changed(&f.1)).chain(all_in(OWN, "matches")).chain(all_in(OWN, "starts")).collect(),
             "minds" => all_in(OWN, "minds"),
             "library" => all_in(PLAYER, "library"),
             "saves" => all_in(PLAYER, "saves"),
@@ -298,7 +298,7 @@ mod tests {
     /// Everything a player can have, in two folders.
     fn furnished(d: &Path) -> Homes {
         let homes = Homes { own: d.join("own"), player: d.join("accounts/7") };
-        let own = ["settings.cfg", "controls.txt", "player-id", "presets/changed-vanilla.json", "presets/castle.json", "presets/marks.list", "presets/deleted/old.json", "minds/fox.json", "remembered.json", "matches/match-1.json", "maps/my.wmap", "replays/a.wrep", "cache/x"];
+        let own = ["settings.cfg", "controls.txt", "player-id", "presets/changed-vanilla.json", "presets/castle.json", "presets/marks.list", "presets/deleted/old.json", "minds/fox.json", "remembered.json", "matches/match-1.json", "starts/start-1.json", "maps/my.wmap", "replays/a.wrep", "cache/x"];
         let player = ["options.cfg", "progress.json", "saves/one.wsave", "saves/network/two.wsave", "library/map/7/entry.json"];
         for (home, all) in [(&homes.own, &own[..]), (&homes.player, &player[..])] {
             for f in all {

@@ -859,6 +859,28 @@ page-plan-star-help = 有星标的排在前面。
 page-plan-no-map = 这里没有它的地图。会换成另一张，合适的设置都保留。
 page-plan-map-gone = “{ $name }”已经不在这里了：这是另一张地图。
 page-plan-tribe-gone = 已经不在这里了：{ $names }。改由随机决定。
+page-my-starts = 我的开局
+page-my-starts-help = 你每次都会调整的经济设置：工人物语4的对局一开始就自动设好。
+page-my-starts-none = 还没有自己的开局
+page-my-starts-none-text = 在工人物语4的对局里，把运输顺序、货物分配、武器、职业和工具调成你喜欢的样子。然后在那里的设置中打开这一页，把它们保存下来。
+page-my-starts-none-now = 保存你在这一局里的设置：以后用这个民族开始的每一局都是这样。
+page-my-start-keep = 保存现在的设置
+page-my-start-keep-help = 这一局的运输顺序、分配、武器、职业和工具。
+page-my-start-keep-text = 以后用这个民族的对局都这样开始。在这里随时可以更改。
+page-my-start-again = 从这一局获取
+page-my-start-again-help = 这个开局会换成对局里现在的设置。
+page-ask-start-again = “{ $name }”会换成这一局现在的设置。它原来的内容会消失。
+page-my-start-for = 以这个民族开始时
+page-my-start-for-help = 下面的一切在用这个民族开始的每个新对局里立即设好。战役保持原样。
+page-my-start-for-other = 目前以“{ $name }”开始。
+page-my-start-sets = 设置的内容
+page-my-start-transport = 运输顺序
+page-my-start-shares = 货物分配
+page-my-start-weapons = 武器
+page-my-start-trades = 职业
+page-my-start-tools = 工具
+page-my-start-only-orders = 只做预订的
+page-my-start-full = 已经有十个了：删掉一个才能保存新的。
 
 # Online
 

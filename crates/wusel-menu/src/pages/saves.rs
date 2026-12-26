@@ -277,7 +277,11 @@ impl Menu {
 
     /// Ask for another name.
     pub(crate) fn rename(&mut self, ui: &mut Ui, kind: &'static str, id: &str, now: &str) {
-        let most = if kind == "preset" { 32 } else { 60 };
+        let most = match kind {
+            "preset" => 32,
+            "start" => super::my_starts::NAME,
+            _ => 60,
+        };
         let q = Question { input: Some((now.into(), self.t("new-name"), most)), ..self.question("rename", "", &["cancel", "rename"]) };
         self.over(ui, None, Place::Center, Over::Ask(q, Then::Rename(kind, id.into())));
     }
