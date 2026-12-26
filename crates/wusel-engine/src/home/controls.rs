@@ -5,6 +5,7 @@
 //! and for each game's matches.
 
 use super::{Home, hotkeys};
+use crate::keys::Own;
 use crate::{options, tr};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -16,7 +17,7 @@ use wusel_input::chord::Chord;
 use wusel_input::controls::{Controls, Whose};
 use wusel_input::defaults::{Game, PadStyle, Profile};
 use wusel_input::icon;
-use wusel_input::key::Labels;
+use wusel_input::key::{Labels, Mods};
 use wusel_input::kind::PadKind;
 use wusel_input::seat::MAX_SEATS;
 use wusel_match::{GameId, files};
@@ -284,19 +285,57 @@ fn name(info: &ActionInfo, titles: &Titles) -> String {
     if tr::has(&key) { tr::text(&key) } else { info.label.clone() }
 }
 
+/// The name of a key that types nothing in the player's language.
+fn said(name: &str) -> Option<String> {
+    let mut key = String::from("key");
+    for ch in name.chars() {
+        if ch.is_ascii_uppercase() {
+            key.push('-');
+        }
+        key.push(ch.to_ascii_lowercase());
+    }
+    tr::has(&key).then(|| tr::text(&key))
+}
+
 /// A key as it is called in the player's language.
 fn written(c: &Chord, labels: &Labels, pad: PadKind) -> String {
-    let say = |name: &str| {
-        let mut key = String::from("key");
-        for ch in name.chars() {
-            if ch.is_ascii_uppercase() {
-                key.push('-');
-            }
-            key.push(ch.to_ascii_lowercase());
-        }
-        tr::has(&key).then(|| tr::text(&key))
+    c.words(labels, pad, &said)
+}
+
+/// What a match of Settlers IV shows while `mods` are held: their names, and what goes with them,
+/// each with what it does. The numbers of the groups are one line.
+pub(crate) fn beside_held(keys: &crate::keys::Keys, mods: Mods, units: bool, house: bool, labels: &Labels) -> (String, Vec<[String; 2]>) {
+    let found = keys.while_held(mods, units, house);
+    // (the names of the buildings are in the game's files)
+    let titles = match found.iter().any(|f| keys.house(f.0).is_some()) {
+        true => files::folder(GameId::S4).map(|f| crate::ui::tables::titles(&f)).unwrap_or_default(),
+        false => Titles::new(),
     };
-    c.words(labels, pad, &say)
+    let mut rows: Vec<[String; 2]> = Vec::new();
+    // each kind of group, where its line is, and its first number
+    let mut groups: Vec<(bool, usize, String)> = Vec::new();
+    for (action, chord) in found {
+        let key = written(&Chord { mods: Mods::NONE, ..chord }, labels, PadKind::default());
+        let adds = match (action, keys.own(action)) {
+            (Action::MakeGroup(_), _) | (_, Some(Own::MakeGroupZero)) => Some(false),
+            (_, Some(Own::AddGroup(_))) => Some(true),
+            _ => None,
+        };
+        let Some(adds) = adds else {
+            let name = keys.actions.get(Context::Match, action).map(|i| name(i, &titles));
+            rows.extend(name.map(|n| [key, n]));
+            continue;
+        };
+        match groups.iter().find(|g| g.0 == adds) {
+            Some((_, line, first)) => rows[*line][0] = format!("{first} … {key}"),
+            None => {
+                groups.push((adds, rows.len(), key.clone()));
+                rows.push([key, if adds { tr!("held-add-group") } else { tr!("held-make-group") }]);
+            }
+        }
+    }
+    let held: Vec<String> = Mods::ALL.iter().filter(|m| mods.has(m.0)).map(|m| said(m.1).unwrap_or(m.1.into())).collect();
+    (format!("{} + …", held.join(" + ")), rows)
 }
 
 /// Texts of options with the names of keys in them.
@@ -586,6 +625,19 @@ mod tests {
 
     fn chord(s: &str) -> Chord {
         Chord::parse(s).unwrap()
+    }
+
+    #[test]
+    fn the_numbers_of_groups_are_one_line() {
+        let rules = crate::keys::Rules { more: true, ..Default::default() };
+        let k = crate::keys::Keys::new(rules, &Controls::default());
+        let of = |mods, units| beside_held(&k, mods, units, false, &Labels::default());
+        let (title, rows) = of(Mods::CTRL, true);
+        assert!(title.ends_with(" + …") && !title.starts_with(' '), "{title}");
+        assert_eq!(rows.iter().filter(|r| r[0] == "1 … 0").count(), 1, "{rows:?}");
+        assert!(rows.len() < 14 && rows.iter().flatten().all(|w| !w.is_empty()), "{rows:?}");
+        assert_eq!(of(Mods::SHIFT, true).1.iter().filter(|r| r[0] == "1 … 0").count(), 1);
+        assert!(of(Mods::CTRL, false).1.iter().all(|r| r[0] != "1 … 0"), "nobody is chosen for a group");
     }
 
     /// Whatever names a key in its text is told which one it is.

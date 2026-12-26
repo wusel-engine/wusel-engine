@@ -2260,6 +2260,7 @@ impl ApplicationHandler for App {
                 r.shift = m.state().shift_key();
                 r.ctrl = m.state().control_key();
                 r.alt = m.state().alt_key();
+                hands::mods_changed(r);
             }
             WindowEvent::CursorMoved { position, .. } => {
                 if hands::drag(r, (position.x, position.y)) {
@@ -2324,6 +2325,7 @@ impl ApplicationHandler for App {
                 let rects = r.layout().views;
                 let scenes = r.scene.iter_mut().chain(r.views.iter_mut().map(|v| &mut v.scene));
                 split::stretch(scenes, &rects);
+                hands::explain_held(r);
                 platform::get().before_draw(r, el);
                 if r.scene.is_none() {
                     return;

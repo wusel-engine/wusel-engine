@@ -269,6 +269,7 @@ fn shared_or_personal() {
         "fifty_at_once",
         "ask_crush",
         "more_keys",
+        "held_help",
         "workshop_reasons",
         // everybody could count and multiply
         "army_ranks",

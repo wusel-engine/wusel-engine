@@ -594,6 +594,43 @@ impl Keys {
         chord.map_or_else(Mods::default, |c| self.meant(hand, c.input, mods))
     }
 
+    /// What keys and the mouse do while exactly these are held, for whoever holds them and looks for
+    /// the rest. `units`: some are chosen; `house`: the page of a building is open.
+    pub fn while_held(&self, mods: key::Mods, units: bool, house: bool) -> Vec<(Action, Chord)> {
+        let fits = |a: Action| match a {
+            Action::OrderAppend | Action::MakeGroup(_) => units,
+            Action::StopWork | Action::StopWorkOfKind | Action::Demolish | Action::WorkArea => house,
+            other => match self.own(other) {
+                Some(Own::Patrol | Own::Straight | Own::Wounded | Own::Healthy | Own::Only(_)) => units,
+                Some(Own::MakeGroupZero | Own::AddGroup(_)) => units,
+                Some(Own::Priority | Own::FillTower | Own::EmptyTower) => house,
+                _ => true,
+            },
+        };
+        let mut found: Vec<(Action, Chord)> = Vec::new();
+        let mut take = |mods| {
+            for (action, _, chord) in self.bindings.in_context(Context::Match) {
+                let new = chord.mods == mods && !chord.input.is_pad() && !found.iter().any(|f| f.0 == action);
+                if new && self.has(action) && fits(action) {
+                    found.push((action, chord));
+                }
+            }
+        };
+        take(mods);
+        // (as in `find`)
+        if mods.has(key::Mods::CTRL) && mods.count() > 1 {
+            take(key::Mods::ALT);
+        }
+        // the mouse first; the numbers of groups are many
+        found.sort_by_key(|(action, chord)| match action {
+            _ if chord.input.is_mouse() => 0,
+            Action::MakeGroup(_) => 2,
+            other if matches!(self.own(*other), Some(Own::MakeGroupZero | Own::AddGroup(_))) => 2,
+            _ => 1,
+        });
+        found
+    }
+
     /// How the wheel is turned: its action, and whether it takes parts of a step.
     pub fn wheel(&self, dir: wusel_input::chord::Dir, mods: key::Mods) -> Vec<Action> {
         self.find(Context::Match, &[Input::Wheel(dir)], mods).into_iter().map(|h| h.0).collect()
@@ -631,6 +668,21 @@ mod tests {
 
     fn keys(rules: Rules) -> Keys {
         Keys::new(rules, &Controls::default())
+    }
+
+    #[test]
+    fn what_is_held_says_what_else_there_is() {
+        let keys = keys(Rules { more: true, houses: true, back: true, ..Rules::default() });
+        let has = |mods, units, house, a| keys.while_held(mods, units, house).iter().any(|f| f.0 == a);
+        let (patrol, straight) = (keys.action(Own::Patrol), keys.action(Own::Straight));
+        assert!(has(CTRL, false, false, Action::SelectMore) && has(CTRL, true, false, patrol));
+        assert!(!has(CTRL, false, false, patrol), "nobody is chosen who could go there");
+        assert!(!has(CTRL, true, false, straight) && has(ALT, true, false, straight));
+        assert!(has(CTRL.with(SHIFT), true, false, straight), "both together are Alt");
+        assert!(has(CTRL.with(SHIFT), true, false, keys.action(Own::GiveAgain)));
+        assert!(has(SHIFT, false, true, Action::StopWorkOfKind) && !has(SHIFT, false, false, Action::StopWorkOfKind));
+        assert_eq!(keys.while_held(CTRL, true, true)[0].0, Action::SelectMore, "the mouse comes first");
+        assert!(keys.while_held(key::Mods::SUPER, true, true).is_empty());
     }
 
     #[test]

@@ -31,6 +31,11 @@ const PANEL: [u16; 7] = [0, 2, 3, 4, 5, 6, 8];
 /// panel.
 const SHOULDER: f32 = 134.0;
 
+/// What is left free in a box, as the player wants it.
+pub(super) fn note_edge() -> [f32; 3] {
+    if crate::options::value("explain_beside") == FRAME { FRAMED } else { LINED }
+}
+
 fn inside([x, y, w, h]: Rect, (px, py): (f32, f32)) -> bool {
     px >= x && py >= y && px < x + w && py < y + h
 }
@@ -108,10 +113,19 @@ impl Ui {
         self.panel_parts().any(|part| inside(part, (x, y)))
     }
 
+    /// The ground of such a box.
+    pub(super) fn draw_note(&self, gpu: (&wgpu::Device, &wgpu::Queue), cache: &mut SpriteCache, sets: &mut Sets, batch: &mut Batch, white: &SpriteRef, all: Rect) {
+        if note_edge() == FRAMED {
+            self.draw_box(gpu, cache, sets, batch, all);
+        } else {
+            self.draw_ground(gpu, cache, sets, batch, all);
+            outline(batch, white, all, UNDER);
+        }
+    }
+
     /// The box about what the pointer is on.
     pub(super) fn draw_explanation(&mut self, (device, queue): (&wgpu::Device, &wgpu::Queue), cache: &mut SpriteCache, sets: &mut Sets, batch: &mut Batch, white: &SpriteRef) {
-        let framed = crate::options::value("explain_beside") == FRAME;
-        let pad = if framed { FRAMED } else { LINED };
+        let pad = note_edge();
         let Some((n, more, custom)) = self.tip.clone().filter(|_| self.label.spot().is_some()) else { return };
         let Some((thing, area)) = self.pointed() else { return };
         let name = custom.unwrap_or_else(|| self.text_id(n));
@@ -147,12 +161,7 @@ impl Ui {
         };
         let [x, y] = place(thing, y, area, size, [screen[0], bottom]);
         let all = [x, y, size[0], size[1]];
-        if framed {
-            self.draw_box((device, queue), cache, sets, batch, all);
-        } else {
-            self.draw_ground((device, queue), cache, sets, batch, all);
-            outline(batch, white, all, UNDER);
-        }
+        self.draw_note((device, queue), cache, sets, batch, white, all);
         let mut at = y + pad[1];
         for (i, (line, font)) in lines.iter().enumerate() {
             if i > 0 && lines[i - 1].1 != *font {
