@@ -38,10 +38,7 @@ pub struct Rules {
 }
 
 pub(crate) fn fnv(h: &mut u64, bytes: &[u8]) {
-    for &b in bytes {
-        *h ^= b as u64;
-        *h = h.wrapping_mul(0x0000_0100_0000_01b3);
-    }
+    *h = wusel_threads::fnv::fnv(*h, bytes);
 }
 
 /// Default transport priority, by good name.
