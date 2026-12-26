@@ -16,7 +16,7 @@ use crate::arena::ObjId;
 use crate::data::BuildingType;
 use crate::event::Timer;
 use crate::geometry::{Dir, Pt};
-use crate::notes::Message;
+use crate::notes::{Message, Note};
 use crate::settings::Pace;
 use serde::{Deserialize, Serialize};
 
@@ -330,6 +330,7 @@ impl State {
         } else {
             let (owner, typ, at) = (self.node(goal).player, self.building(goal).typ, self.pos(goal));
             self.message(owner, Message::Destroyed(typ), Some(at));
+            self.note(Note::CastleFalls { player: owner, by: player, at });
             if typ == BuildingType::Headquarters {
                 self.castle_falls(player, owner);
             }

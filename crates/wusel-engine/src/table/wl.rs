@@ -38,6 +38,8 @@ pub struct Screen {
     speaker: Option<Speaker>,
     /// Seconds until the volumes of the settings are looked at again.
     levels_in: f32,
+    /// The same for the lines about the goal and for questions.
+    goal_in: f32,
     /// The script has asked to leave.
     left: bool,
 }
@@ -97,7 +99,7 @@ impl Screen {
         names: &BTreeMap<u8, String>,
     ) -> Result<Self> {
         let table = open(gpu, format, m, seats, names)?;
-        Ok(Self { table, people: seats.to_vec(), seen: m.tick(), open: false, speaker: None, levels_in: 0.0, left: false })
+        Ok(Self { table, people: seats.to_vec(), seen: m.tick(), open: false, speaker: None, levels_in: 0.0, goal_in: 0.0, left: false })
     }
 
     /// The volumes of the settings, for the speaker.
@@ -116,6 +118,7 @@ impl Screen {
         Some(match out {
             wl::Out::Order { player, order } => Out::Order(player, Order::Wl(order)),
             wl::Out::Signal { seat, what: Action::Draw, at } => Out::Draw(seat, Some(at.into())),
+            wl::Out::Answer { player, question, choice } => Out::Order(player, crate::told::answer(question, choice)),
             wl::Out::Signal { seat, what, at } => Out::Point(seat, of_action(what)?, at.into()),
             wl::Out::Drawn { seat } => Out::Draw(seat, None),
             wl::Out::Before { seat, act } => Out::Bar(seat, act),
@@ -314,6 +317,16 @@ impl Table for Screen {
             self.table.refused(r.player, &tr!("order-refused"));
         }
         self.table.client().diary = m.diary().clone();
+        self.goal_in -= dt;
+        if (m.race().is_some() || m.scripts().is_some()) && self.goal_in <= 0.0 {
+            self.goal_in = 0.5;
+            let names = (1..).zip(self.table.who().iter().map(|w| w.name.clone())).collect();
+            let all = std::iter::once(None).chain((1..=m.players()).map(Some));
+            let client = self.table.client();
+            client.goal = all.clone().map(|p| crate::goal::lines(m, p, &names)).collect();
+            // (only who plays can answer, not who looks at somebody else)
+            client.asked = if self.open { Vec::new() } else { all.map(|p| crate::told::asked(m, p, &names)).map(|a| a.map(question)).collect() };
+        }
         self.levels_in -= dt;
         if self.levels_in <= 0.0 {
             self.levels();
@@ -442,6 +455,11 @@ impl Table for Screen {
             self.table.remember(*player, text);
         }
     }
+}
+
+/// As the interface of Widelands has it.
+fn question(a: crate::told::Asked) -> wl::Asked {
+    wl::Asked { id: a.id, who: a.who, text: a.text, answers: a.answers, left: a.left }
 }
 
 fn who(m: &Match, player: u8, names: &BTreeMap<u8, String>) -> Who {

@@ -1449,6 +1449,12 @@ impl Play {
                     self.table.message(&text);
                     said.push(text);
                 }
+                crate::told::Told::Point(at) => {
+                    self.signals.point(viewers[seat], at);
+                    if signals::may_sound() {
+                        self.table.signal_sound(signals::sound_of(Signal::Look));
+                    }
+                }
                 crate::told::Told::Look(at) if seat == 0 => {
                     let [x, y] = place(at);
                     self.table.show_place(x, y);

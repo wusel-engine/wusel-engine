@@ -16,6 +16,9 @@ pub enum Out {
     /// The key for drawing is up again. While it is held there is a signal for every picture, with
     /// [`wusel_input::action::Action::Draw`].
     Drawn { seat: usize },
+    /// One of the answers to what the player is asked: see [`crate::ClientInfo::asked`].
+    /// `player` counts from 0.
+    Answer { player: u8, question: u64, choice: u8 },
     /// Only where the match allows them. `player` counts from 0.
     Cheat { player: u8, cheat: crate::cheats::Cheat },
     /// Chat. The seat's name is that of its [`crate::Seat`].

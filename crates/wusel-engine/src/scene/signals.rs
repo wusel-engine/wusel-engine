@@ -243,6 +243,12 @@ impl Scene {
             match told {
                 crate::told::Told::Line { text, at, is_error } => self.ui.push_message(text, at.map(place), is_error),
                 crate::told::Told::Look(at) => self.center_on(place(at)),
+                crate::told::Told::Point(at) => {
+                    self.signs.all.point(viewer[0], at);
+                    if self.audio.is_heard() && signals::may_sound() {
+                        self.audio.signal(signals::sound_of(Signal::Look));
+                    }
+                }
             }
         }
     }

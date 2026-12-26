@@ -10,6 +10,7 @@ use crate::arena::Id;
 use crate::bob::{Force, Signal, Task};
 use crate::building::Use;
 use crate::ground::{Dir, Kind, Pt, Steps, caps};
+use crate::scripted::Deed;
 use crate::state::{Note, State, What};
 use serde::{Deserialize, Serialize};
 use wusel_formats_wl::model::{self, ByLevel, Levels, WorkerId};
@@ -795,6 +796,8 @@ impl State {
                 self.players[usize::from(winner)].counts.killed += 1;
             }
             self.start_dying(id);
+            let (at, kind) = (self.bob(id).at, self.worker(id).kind);
+            self.note_deed(Deed::Died { player: owner, at, kind, by: other.map_or(0, |o| self.owner(o)) });
             if let Some(o) = other {
                 self.signal(o, Signal::Wakeup);
             }

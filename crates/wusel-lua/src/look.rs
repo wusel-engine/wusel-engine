@@ -30,6 +30,15 @@ impl Word {
 
 /// All words with their lines, without remarks. The error has the line, too.
 pub fn words(source: &[u8]) -> Result<Vec<(Word, u32)>, (String, u32)> {
+    read(source, |l| l.line)
+}
+
+/// The same with where they stand in bytes.
+pub fn placed(source: &str) -> Result<Vec<(Word, Range<usize>)>, (String, u32)> {
+    read(source.as_bytes(), |l| l.place())
+}
+
+fn read<T>(source: &[u8], mark: impl Fn(&Lexer) -> T) -> Result<Vec<(Word, T)>, (String, u32)> {
     let mut lexer = Lexer::new(source);
     let mut all = Vec::new();
     loop {
@@ -40,7 +49,7 @@ pub fn words(source: &[u8]) -> Result<Vec<(Word, u32)>, (String, u32)> {
             Tok::Sign(s) => Word::Sign(s),
             Tok::End => return Ok(all),
         };
-        all.push((word, lexer.line));
+        all.push((word, mark(&lexer)));
     }
 }
 
@@ -201,6 +210,9 @@ mod tests {
         assert_eq!((all[0].0.name(), &all[4].0, &all[6].0), (Some("a"), &Word::Text("c".into()), &Word::Number(2.0)));
         assert!(all[3].0.is("("));
         assert_eq!(words(b"a\n'b").unwrap_err().1, 2);
+        let text = "\u{feff}a -- ü\n .. 'c' [[\nd]]";
+        let places: Vec<&str> = placed(text).unwrap().into_iter().map(|w| &text[w.1]).collect();
+        assert_eq!(places, ["a", "..", "'c'", "[[\nd]]"]);
     }
 
     #[test]

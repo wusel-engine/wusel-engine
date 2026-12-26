@@ -23,6 +23,7 @@ mod peace;
 mod quality;
 mod queries;
 mod roads;
+mod scripted;
 mod sea;
 mod sea_war;
 mod settlers;

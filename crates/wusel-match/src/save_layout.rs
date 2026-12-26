@@ -23,7 +23,7 @@ pub static BESIDE: History = History {
     current: SAVE_FORMAT,
     layouts: &[
         layout!(9, "0.6.0 –", "beside/9.json"),
-        layout!(8, "0.5 with network protocol 23", "beside/8.json"),
+        layout!(8, "0.5 after 0.5.2783", "beside/8.json"),
         layout!(7, "0.5 after 0.5.2137", "beside/7.json"),
         layout!(6, "0.5 after 0.5.1719", "beside/6.json"),
         layout!(5, "0.5 after 0.5.1477", "beside/5.json"),
@@ -41,7 +41,7 @@ pub static MIXED: History = History {
     current: SAVE_FORMAT,
     layouts: &[
         layout!(9, "0.6.0 –", "mixed/9.json"),
-        layout!(8, "0.5 with network protocol 23", "mixed/8.json"),
+        layout!(8, "0.5 after 0.5.2783", "mixed/8.json"),
         layout!(7, "0.5 after 0.5.2137", "mixed/7.json"),
         layout!(6, "0.5 after 0.5.1719", "mixed/6.json"),
         layout!(5, "0.5 after 0.5.1477", "mixed/5.json"),
@@ -59,7 +59,7 @@ pub static S3_LINK: History = History {
     current: SAVE_FORMAT,
     layouts: &[
         layout!(9, "0.6.0 –", "s3-link/9.json"),
-        layout!(8, "0.5 with network protocol 23", "s3-link/8.json"),
+        layout!(8, "0.5 after 0.5.2783", "s3-link/8.json"),
         layout!(7, "0.5 after 0.5.2137", "s3-link/7.json"),
         layout!(6, "0.5 after 0.5.1719", "s3-link/6.json"),
         layout!(5, "0.5 after 0.5.1477", "s3-link/5.json"),
