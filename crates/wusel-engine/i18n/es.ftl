@@ -430,7 +430,6 @@ opt-big-selection = Selecciones grandes
 opt-big-selection-desc = Las órdenes llegan a todas las unidades seleccionadas en lugar de solo a 100.
 opt-make-way = Dejar paso
 opt-make-way-desc = Los colonos y soldados que se bloquean entre sí cambian de sitio al cabo de un rato. En el original pueden quedarse parados para siempre.
-opt-make-way-more = Las máquinas de guerra y los carros también pasan entre una multitud parada: los de detrás retroceden primero.
 opt-sturdy-computers = Mejores jugadores del ordenador
 opt-sturdy-computers-desc = Los jugadores del ordenador de Settlers IV planifican, abastecen bien sus minas y nunca se quedan parados para siempre. Los tres niveles se distinguen más.
 opt-sturdy-computers-more = Desactivado: juegan como en el original, donde muchos se atascan tarde o temprano para el resto de la partida.

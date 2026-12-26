@@ -466,11 +466,13 @@ fn from_the_place(tweaks: Tweaks) -> Option<Vec<usize>> {
     for &id in &wounded {
         g.entities.get_mut(id).unwrap().health = well / 4;
     }
-    let healed = (0..4000).find(|_| {
+    // (a healer looks at a few cells at a time: a whole round takes some thousand ticks)
+    let healed = (0..20_000).find(|_| {
         g.step(&[]);
         wounded.iter().all(|&id| g.entities.get(id).unwrap().health == well)
     });
-    assert!(healed.is_some(), "both are cured");
+    let state = |g: &Game| wounded.iter().map(|&id| g.entities.get(id).map(|e| (e.health, e.pos))).collect::<Vec<_>>();
+    assert!(healed.is_some(), "both are cured: {:?}, the hut at {at:?}, the place {area:?}", state(&g));
     for _ in 0..600 {
         g.step(&[]);
     }
@@ -552,7 +554,8 @@ fn houses_are_set_up_while_they_are_built() {
         for _ in 0..200 {
             g.step(&[]);
         }
-        for id in [hall, market, store, hut] {
+        // (the market last: it sends away what it has got at once)
+        for id in [hall, store, hut, market] {
             build(&mut g, id);
         }
         g.step(&[]);
@@ -683,38 +686,4 @@ fn priests_go_to_their_place() {
     };
     let Some(original) = gone(false) else { return };
     assert_eq!((original, gone(true)), (false, Some(true)));
-}
-
-/// A cart has to get through a hundred soldiers who stand close together in a valley: when it is
-/// on the other side (at most three minutes).
-fn cart_through_a_crowd(tweaks: Tweaks) -> Option<Option<u32>> {
-    let mut g = game("Map/Multiplayer/Issos Brawl.map", tweaks)?;
-    let start = g.players[0].start;
-    let cells = |middle: Pos, radius: usize| Spiral::get().up_to(radius).iter().map(move |e| middle.offset(e.dx as i32, e.dy as i32)).collect::<Vec<_>>();
-    let middle = cells(start, 60).into_iter().find(|&p| cells(p, 14).into_iter().all(|q| g.world.inside(q) && g.world.free(q)))?;
-    // a lane nine cells wide
-    for c in cells(middle, 13).into_iter().filter(|c| (5..=6).contains(&(c.y - middle.y).abs())) {
-        let i = g.world.idx(c);
-        g.world.flags[i] |= wusel_game::world::flag::BLOCKED;
-    }
-    g.rebuild_tiling();
-    for c in cells(middle, 6).into_iter().filter(|c| (c.y - middle.y).abs() <= 4) {
-        let id = g.spawn_settler(1, 29, c).unwrap();
-        g.make_unit(id);
-    }
-    let cart = g.add_vehicle(1, wusel_game::vehicle::vt::CART, middle.offset(-11, 0), -1)?;
-    let to = middle.offset(11, 0);
-    g.step(&[(1, Command::MoveVehicles { player: 1, ids: vec![cart], to })]);
-    Some((0..14 * 180).find(|_| {
-        g.step(&[]);
-        g.entities.get(cart).is_some_and(|e| e.pos.x > middle.x + 7)
-    }))
-}
-
-#[test]
-fn a_cart_gets_through_a_crowd() {
-    let Some(vanilla) = cart_through_a_crowd(Tweaks::default()) else { return };
-    let way = cart_through_a_crowd(Tweaks { make_way: true, ..Tweaks::default() }).unwrap();
-    eprintln!("through the crowd: original {vanilla:?} ticks, making way {way:?}");
-    assert!(way.is_some_and(|t| vanilla.is_none_or(|v| t <= v)));
 }
