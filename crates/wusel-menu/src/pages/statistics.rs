@@ -26,11 +26,13 @@ const CURVES: usize = 8;
 /// Height, in units, of the tabs above the curves with their gaps …
 const TABS: f32 = 84.0;
 /// … and of curves that can be read.
-const LOWEST: f32 = 240.0;
+const LOWEST: f32 = 290.0;
 /// Where the table and the curves have room beside each other: so wide and so high.
 const BESIDE: (f32, f32) = (1150.0, 390.0);
-/// Height of a line of the table, in units.
+/// Least height of a line of the table, in units …
 const ROW: f32 = 48.0;
+/// … and what it takes with its edge and the gap below it: most looks draw it a little higher.
+const LINE: f32 = 70.0;
 /// So many lines the numbers of one moment take below each other.
 const READ: usize = 8;
 
@@ -65,8 +67,8 @@ fn grouped(n: u32) -> String {
     s.chars().enumerate().flat_map(one).collect()
 }
 
-/// A name beside the curves, where room is scarce: how strong a computer player is stands in the
-/// table, in brackets.
+/// A name where room is scarce, beside the curves and in the line below the title: how strong a
+/// computer player is stands in the table, in brackets.
 fn brief(name: &str) -> Rc<str> {
     let brackets = name.find(['(', '（']).and_then(|from| Some((from, from + name[from..].find([')', '）'])?)));
     let Some((from, to)) = brackets.filter(|b| !name[..b.0].trim().is_empty()) else { return name.into() };
@@ -130,12 +132,12 @@ impl Board {
     fn arrange(&self, room: &Room) -> Node {
         let Some(c) = &self.curves else { return self.table() };
         let tabs = |k: &Pick| node::tabs(k.id, &k.names.iter().map(|n| &**n).collect::<Vec<_>>(), k.at);
-        let whole = 44.0 + self.entries.len() as f32 * (room.finger.max(ROW) + 6.0);
+        let whole = 46.0 + self.entries.len() as f32 * LINE.max(room.finger + 10.0);
         let below = whole + TABS + LOWEST <= room.h;
         let beside = !below && room.w >= BESIDE.0 && room.h >= BESIDE.1;
         if !beside && !below && room.h < 260.0 + TABS + LOWEST {
             let one = if self.table { self.table() } else { c.arrange(self.chart) };
-            return column(vec![tabs(&self.pages).wide(), one]).gap(10.0).fill();
+            return column(vec![tabs(&self.pages).wide(), one]).gap(if room.h < 420.0 { 4.0 } else { 10.0 }).fill();
         }
         let crowd = self.crowd.as_ref().map(|(id, name)| press(*id, row(vec![label(name)])).plate(Plate::Tab));
         let line = row([tabs(&self.subjects).wide()].into_iter().chain(crowd).collect()).gap(12.0).align(Align::Center, Align::Start);
@@ -216,8 +218,8 @@ impl Menu {
         let team = won.first().map(|p| p.team).filter(|t| *t > 0 && won.iter().all(|p| p.team == *t));
         let names = match team {
             Some(t) if won.len() > 3 => self.tw("team", &[("n", &t.to_string())]),
-            _ if won.len() > 3 => format!("{} …", won[..3].iter().map(|p| &*p.name).collect::<Vec<_>>().join(", ")),
-            _ => won.iter().map(|p| &*p.name).collect::<Vec<_>>().join(", "),
+            _ if won.len() > 3 => format!("{} …", won[..3].iter().map(|p| brief(&p.name)).collect::<Vec<_>>().join(", ")),
+            _ => won.iter().map(|p| brief(&p.name)).collect::<Vec<_>>().join(", "),
         };
         (!won.is_empty()).then(|| self.tw("winners", &[("names", &names)]))
     }

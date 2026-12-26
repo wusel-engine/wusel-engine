@@ -656,6 +656,7 @@ fn decided_now(mut known: Outcome, own: u8, won: bool) -> Outcome {
         c.won = (c.number == own || team > 0 && c.team == team) == won;
         c.out = if c.won { None } else { c.out.or(Some(now)) };
     }
+    known.players.sort_by_key(|c| !c.won);
     Outcome { won: Some(won), decided: Some(now), ..known }
 }
 
