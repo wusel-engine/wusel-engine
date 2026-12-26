@@ -435,6 +435,16 @@ mod tests {
     }
 
     #[test]
+    fn several_workshops_at_once_with_work_for_them() {
+        let more = |buildings: &[(u16, bool)], each: u32| EcoAi::work_for(&town(buildings, each), b::SMELTIRON, 4);
+        assert_eq!(more(&[], 0), 4, "nobody knows yet");
+        let (one, two) = ([(b::SMELTIRON, true)], [(b::SMELTIRON, true), (b::SMELTIRON, false)]);
+        assert_eq!([0, 11, 12, 100].map(|n| more(&one, n)), [0, 1, 2, 4]);
+        assert_eq!([6, 12, 100].map(|n| more(&two, n)), [0, 1, 3], "one is being built");
+        assert_eq!([9, 10, 35].map(|n| EcoAi::food_for(&town(&[(b::COALMINE, true)], n), b::COALMINE, 4)), [2, 3, 4], "three kinds of food");
+    }
+
+    #[test]
     fn everybody_gets_what_they_like() {
         let some = |stock| Food { stock, at_table: false };
         let plenty = some(2 * SPARE_FOOD);
