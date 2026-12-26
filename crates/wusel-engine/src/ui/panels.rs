@@ -993,7 +993,7 @@ impl Ui {
                     self.extras.push(Extra { tip: Some(tr!("ui-chains-house")), ..ask });
                 }
                 if early {
-                    self.extras.push(Extra { tip: tr!("ui-set-up-back"), ..Extra::local(small_places(&cont, k)[1], "<", Local::SetUp(None)) });
+                    self.extras.push(Extra { tip: Some(tr!("ui-set-up-back")), ..Extra::local(small_places(&cont, k)[1], "<", Local::SetUp(None)) });
                 }
             } else if n == "GUI_CT_WRKAR_TT" || n == "GUI_CTB_WORKAREA_TT" {
                 self.set_hidden(c, k.id, !wa);
@@ -1044,7 +1044,7 @@ impl Ui {
                     let (x, y) = (f32::from(cont.x) + f32::from(k.x), f32::from(cont.y) + f32::from(k.y));
                     // (within the picture: beside it there are numbers and buttons)
                     let place = [x + 1.0, y + 4.0, 6.0, f32::from(k.height) - 8.0];
-                    self.extras.push(Extra { bar: Some(percent), tip: tr!("ui-health", percent = percent), ..Extra::label(place, "") });
+                    self.extras.push(Extra { bar: Some(percent), tip: Some(tr!("ui-health", percent = percent)), ..Extra::label(place, "") });
                 }
                 if let Some(s) = self.ctl(c, k.id) {
                     s.shown = Some(Shown::House(b.btype));
