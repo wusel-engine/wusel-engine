@@ -1252,9 +1252,18 @@ pub struct Outcome {
     pub title: String,
     pub text: String,
     pub seconds: u64,
-    pub tables: Vec<Score>,
-    /// Shown as curves.
+    /// It still goes on, or it is a replay: this is how it stands.
+    pub running: bool,
+    /// Those who play together one after another; the winners first, then who lasted longest.
+    pub players: Vec<Contender>,
+    /// The second it was decided, if anybody knows.
+    pub decided: Option<u32>,
+    /// What the goal of the match counts, by player, if it had one of its own.
+    pub goal: Option<(String, Vec<(u8, String)>)>,
+    /// Their numbers now, and in the course of the match. Who has none there keeps them secret.
     pub courses: Vec<Course>,
+    /// The people here can go to any moment of it.
+    pub rewatch: bool,
     /// The campaign goes on.
     pub next: bool,
     pub again: bool,
@@ -1264,19 +1273,35 @@ pub struct Outcome {
     pub cheated: bool,
 }
 
-/// A table of numbers: buildings, settlers, soldiers …
+/// Somebody who plays or played in a match.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Score {
+pub struct Contender {
+    pub number: u8,
     pub name: String,
-    pub columns: Vec<String>,
-    /// Player number, name, colour (`gfx::player_color`), values.
-    pub rows: Vec<(u8, String, u8, Vec<String>)>,
+    /// `gfx::player_color`
+    pub color: u8,
+    pub tribe: Option<Tribe>,
+    /// 0: alone.
+    pub team: u8,
+    pub won: bool,
+    /// The second they were out of it; 0: nobody knows when.
+    pub out: Option<u32>,
+    /// One of the people at this screen.
+    pub here: bool,
 }
 
 /// A number of everybody in the course of the match.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Course {
     pub name: String,
+    /// Over its column in the table; empty: the name.
+    pub short: String,
+    /// Behind every number: `%`.
+    pub unit: &'static str,
+    /// Those of a team can be added.
+    pub sums: bool,
+    /// Where the table has no room for all numbers, those with the highest go first; 0: never.
+    pub spare: u8,
     pub lines: Vec<Line>,
 }
 

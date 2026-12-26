@@ -8,7 +8,7 @@
 use super::over::{self, Goal};
 use super::window;
 use crate::scene::Scene;
-use crate::{Running, options, table};
+use crate::{Running, options, session::Session, table};
 use std::time::{Duration, Instant};
 use wusel_match::Match;
 use wusel_match::chronicle::Number;
@@ -162,15 +162,52 @@ pub(super) fn told(r: &Running) -> Option<(Ended, Outcome)> {
     let m = r.table.as_ref().map(|t| &t.session).or(r.scene.as_ref().map(|s| &s.session))?.running();
     let here = here(r);
     let numbers = here.first().map_or_else(String::new, |p| numbers(m, *p));
-    let outcome = Outcome { won: Some(won), ..outcome };
+    let outcome = Outcome { won: Some(won), rewatch: can_rewatch(r), ..outcome };
     // (who sees the whole land may see how everybody does)
     let known = |p: u8| may_open(r, won) || here.iter().any(|own| *own == p || m.shows_statistics(*own, p));
     Some((Ended { mission: is_mission(r), numbers }, known_of(outcome, known)))
 }
 
-/// Only what these players' numbers are.
+/// How it stands while the match goes on, or at this moment of a replay.
+pub(super) fn standing(r: &Running) -> Option<Outcome> {
+    let session = r.table.as_ref().map(|t| &t.session).or(r.scene.as_ref().map(|s| &s.session))?;
+    let (seats, title) = match (&r.table, &r.scene) {
+        (Some(t), _) => (t.seats.clone(), t.title().to_string()),
+        (None, Some(sc)) => (table::people(session), sc.result().title),
+        _ => return None,
+    };
+    let m = session.running();
+    let names = table::names(session, &seats);
+    if let Session::Replay(v) = session {
+        // (whoever watches sees everything, and is nobody in it)
+        return Some(Outcome { title, rewatch: !v.is_live() && v.may_steer(), ..window::standing(m, &names, &[], true) });
+    }
+    let here = here(r);
+    let all = Outcome { title, ..window::standing(m, &names, &here, true) };
+    Some(known_of(all, |p| here.iter().any(|own| *own == p || m.shows_statistics(*own, p))))
+}
+
+/// The match is recorded, and nobody who still plays in it could be told what the recording shows.
+fn can_rewatch(r: &Running) -> bool {
+    let (session, recorded) = match (&r.table, &r.scene) {
+        (Some(t), _) => (&t.session, t.recording().is_some()),
+        (None, Some(sc)) => (&sc.session, sc.replay_rec.is_some()),
+        _ => return false,
+    };
+    let m = session.running();
+    let is_over = |p: u8| !m.plays(p) || m.computer(p).is_some() || window::ended(m, p).is_some();
+    recorded && (!session.is_multiplayer() || (1..=m.players()).all(is_over))
+}
+
+/// Its recording, for the page in the menu.
+pub(super) fn recording(r: &Running) -> Option<String> {
+    let path = r.table.as_ref().map_or_else(|| Some(r.scene.as_ref()?.replay_rec.as_ref()?.path.clone()), table::Play::recording);
+    path.filter(|_| can_rewatch(r)).map(|p| p.to_string_lossy().into_owned())
+}
+
+/// Only what these players' numbers are; who else is in it is no secret.
 fn known_of(mut o: Outcome, known: impl Fn(u8) -> bool) -> Outcome {
-    o.tables.iter_mut().for_each(|t| t.rows.retain(|row| known(row.0)));
+    o.goal.iter_mut().for_each(|g| g.1.retain(|v| known(v.0)));
     o.courses.iter_mut().for_each(|c| c.lines.retain(|l| known(l.who.0)));
     o.courses.retain(|c| !c.lines.is_empty());
     o
@@ -211,7 +248,7 @@ pub(super) fn leave(r: &mut Running) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wusel_menu::world::{Course, Line, Score};
+    use wusel_menu::world::{Contender, Course, Line};
     use wusel_s2::settings::{Control, PlayerSetup, Settings};
     use wusel_s2::{State, data::Nation, geometry::{Pt, Size}, ground::{Land, S2Ground, Surface}};
 
@@ -251,16 +288,35 @@ mod tests {
     #[test]
     fn the_numbers_of_others_stay_theirs() {
         let who = |p: u8| (p, format!("player {p}"), p);
-        let row = |p: u8| (p, format!("player {p}"), p, vec!["1".to_string()]);
         let line = |p: u8| Line { who: who(p), points: vec![(0, 1)] };
         let all = Outcome {
-            tables: vec![Score { rows: vec![row(1), row(2), row(3)], ..Score::default() }],
-            courses: vec![Course { name: "land".into(), lines: vec![line(1), line(2)] }, Course { name: "gold".into(), lines: vec![line(2)] }],
+            players: [1, 2, 3].map(|number| Contender { number, ..Contender::default() }).into(),
+            goal: Some(("points".into(), vec![(1, "7".into()), (2, "9".into())])),
+            courses: vec![Course { name: "land".into(), lines: vec![line(1), line(2)], ..Course::default() }, Course { name: "gold".into(), lines: vec![line(2)], ..Course::default() }],
             ..Outcome::default()
         };
         let own = known_of(all.clone(), |p| p == 1);
-        assert_eq!(own.tables[0].rows, [row(1)]);
-        assert_eq!(own.courses, [Course { name: "land".into(), lines: vec![line(1)] }]);
+        assert_eq!(own.players.len(), 3, "who else is in the match can be seen on the map");
+        assert_eq!(own.goal, Some(("points".into(), vec![(1, "7".into())])));
+        assert_eq!(own.courses, [Course { name: "land".into(), lines: vec![line(1)], ..Course::default() }]);
         assert_eq!(known_of(all.clone(), |_| true), all);
+    }
+
+    /// The page after a match tells who played with whom and who lasted longest; the teams and their
+    /// order must not depend on the numbers of the players.
+    #[test]
+    fn the_winners_come_first_and_teams_stay_together() {
+        let names = std::collections::BTreeMap::new();
+        let of = |teams: bool, beaten: &[usize], running: bool| {
+            let o = window::standing(&match_of(teams, beaten), &names, &[1], running);
+            o.players.iter().map(|p| (p.number, p.team, p.won, p.out)).collect::<Vec<_>>()
+        };
+        assert_eq!(of(true, &[1, 2], false), [(3, 0, true, None), (1, 1, false, Some(0)), (2, 1, false, Some(0))]);
+        assert_eq!(of(true, &[3], false).iter().map(|p| (p.0, p.1, p.2)).collect::<Vec<_>>(), [(1, 1, true), (2, 1, true), (3, 0, false)]);
+        assert_eq!(of(false, &[1], true).iter().map(|p| (p.0, p.1, p.2)).collect::<Vec<_>>(), [(1, 0, false), (2, 0, false), (3, 0, false)]);
+        let o = window::standing(&match_of(false, &[]), &names, &[2], true);
+        assert!(o.running && o.decided.is_none() && o.players[1].here && !o.players[0].here);
+        assert!(o.courses.iter().all(|c| c.lines.len() == 3 && c.lines.iter().all(|l| !l.points.is_empty())));
+        assert!(!o.courses.iter().any(|c| c.name.is_empty()) && o.courses.len() >= 2, "{:?}", o.courses);
     }
 }

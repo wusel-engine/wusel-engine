@@ -115,7 +115,10 @@ flow-stat-land = 领土
 flow-stat-goods = 生产的货物
 flow-stat-gold = 黄金
 flow-stat-beaten = 击败
-flow-stat-all = 数据
+flow-stat-strength = 战斗力
+flow-stat-weapons = 武器
+flow-stat-lost = 阵亡
+flow-stat-goods-short = 货物
 
 ## 游戏内面板（ui/）
 

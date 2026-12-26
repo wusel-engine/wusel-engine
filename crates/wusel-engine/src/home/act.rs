@@ -120,7 +120,9 @@ impl Home {
                 let r = self.rooms.host_show(Path::new(&id), gather::vis(door), self.joining());
                 self.connecting(r);
             }
+            Out::WatchFrom(id, second) => self.acts.push(Act::WatchFrom(id.into(), second)),
             Out::ToReplay => self.acts.push(Act::ToReplay),
+            Out::Rewatch(second) => self.acts.push(Act::Rewatch(second)),
             Out::KeepReplay { id, keep } => {
                 let r = replay::keep(Path::new(&id), keep);
                 self.files_changed(r);

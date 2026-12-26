@@ -338,6 +338,12 @@ pub struct Chart {
     pub up: Vec<(f32, Rc<str>)>,
     /// And below them.
     pub along: Vec<(f32, Rc<str>)>,
+    /// Moments with a line of their own and a word above it.
+    pub marks: Vec<(f32, Rc<str>)>,
+    /// The moment somebody looks at: a line, and a dot on every curve.
+    pub at: Option<f32>,
+    /// People choose that moment (it needs an id): the event is `What::Point`, as of a `Plot`.
+    pub reads: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -345,7 +351,34 @@ pub struct Curve {
     pub color: Color,
     /// A few letters in the disc at its end.
     pub text: Rc<str>,
+    /// Beside that disc, where those of all curves have room.
+    pub name: Rc<str>,
     pub points: Vec<(f32, f32)>,
+    /// It stands out from the others.
+    pub strong: bool,
+}
+
+impl Curve {
+    /// How high it is there, if it goes that far.
+    pub fn height_at(&self, x: f32) -> Option<f32> {
+        let i = self.points.partition_point(|p| p.0 < x);
+        // (a last place that is a hair further to the left is the same one)
+        let b = self.points.get(i).or_else(|| self.points.last().filter(|p| x - p.0 < 1e-4))?;
+        if i == 0 {
+            return (b.0 - x < 1e-4).then_some(b.1);
+        }
+        let a = self.points[i - 1];
+        let part = if b.0 > a.0 { ((x - a.0) / (b.0 - a.0)).clamp(0.0, 1.0) } else { 1.0 };
+        Some(a.1 + (b.1 - a.1) * part)
+    }
+}
+
+impl Chart {
+    /// The next moment there is a number for, to the right or left.
+    pub fn next(&self, x: f32, right: bool) -> Option<f32> {
+        let all = self.curves.iter().flat_map(|c| &c.points).map(|p| p.0);
+        if right { all.filter(|p| *p > x + 1e-4).reduce(f32::min) } else { all.filter(|p| *p < x - 1e-4).reduce(f32::max) }
+    }
 }
 
 /// A picture people point at, such as a map: with fields and discs on it.
@@ -405,6 +438,7 @@ pub enum Kind {
     /// So many of so few that each has a mark of its own; where they have no room it is a
     /// `Progress`.
     Steps { done: u16, of: u16 },
+    /// `Chart::reads`: the event is `What::Point`.
     Chart(Rc<Chart>),
     /// The event is `What::Point`.
     Plot(Rc<Plot>),

@@ -1247,6 +1247,12 @@ impl Viewer {
         self.ask(Ask::Go(to as u32));
     }
 
+    /// To this second of the match (not of the recording), and it runs from there.
+    pub fn show_second(&mut self, second: u32) {
+        self.go_to(u64::from(second).saturating_sub(self.begins_at()));
+        self.ask(Ask::Pause(false));
+    }
+
     /// Show `tick` at once, however long it takes: for pictures and tests, not while others watch.
     pub fn seek(&mut self, tick: u32) {
         let Way::Film { screen, clock } = &mut self.way else { return };

@@ -612,16 +612,24 @@ pub fn full() -> World {
         done: n % 3 == 0,
         progress: (n % 3 == 1).then_some(0.35),
     };
-    let table = |name: &str, columns: &[&str]| Score {
-        name: name.into(),
-        columns: columns.iter().map(|c| c.to_string()).collect(),
-        rows: (1..=4u8).map(|p| (p, format!("Player {p}"), p - 1, (0..columns.len()).map(|c| (p as usize * 137 * (c + 1) % 999).to_string()).collect())).collect(),
-    };
     let course = |name: &str, much: u32| {
         // some grow faster than others, and the second one loses at the end
         let at = |p: u8, minute: u32| much * (10 + minute * (6 - u32::from(p)) / 3 + minute * u32::from(p) % 7) / if p == 2 && minute > 70 { minute - 69 } else { 1 };
         let line = |p: u8| Line { who: (p, format!("Player {p}"), p - 1), points: (0..=88).map(|m| (m * 60, at(p, m))).collect() };
-        Course { name: name.into(), lines: (1..=4).map(line).collect() }
+        Course { name: name.into(), sums: true, lines: (1..=4).map(line).collect(), ..Course::default() }
+    };
+    let courses = [("Settlers", 3, 1), ("Soldiers", 1, 2), ("Land", 40, 3), ("Houses", 1, 6), ("Goods", 17, 4), ("Gold", 1, 7), ("Beaten", 1, 5)];
+    let courses = courses.into_iter().map(|(name, much, spare)| Course { spare, ..course(name, much) });
+    let strength = Course { unit: "%", sums: false, spare: 8, ..course("Strength", 1) };
+    let contender = |p: u8| Contender {
+        number: p,
+        name: format!("Player {p}"),
+        color: p - 1,
+        tribe: Some(Tribe { game: GameId::S4, number: p - 1 }),
+        won: p == 1,
+        out: [None, Some(5290), None, Some(4000)][usize::from(p) - 1],
+        here: p == 1,
+        ..Contender::default()
     };
     let mind = |n: usize| Mind {
         id: format!("mind-{n}"),
@@ -729,12 +737,13 @@ pub fn full() -> World {
             title: "The Dark Tribe: Winter".into(),
             text: "The garden is safe, and the paths in the forest have a name now.".into(),
             seconds: 5321,
-            tables: vec![table("Buildings", &["Houses", "Farms", "Mines", "Towers", "Lost"]), table("Soldiers", &["Swords", "Bows", "Fallen"]), table("Goods", &["Boards", "Stone", "Bread", "Iron"])],
-            courses: vec![course("Land", 40), course("Soldiers", 1)],
+            players: [1, 3, 2, 4].map(contender).into(),
+            decided: Some(5290),
+            courses: courses.chain([strength]).collect(),
             next: true,
             again: true,
             replay: Some("replay-1".into()),
-            cheated: false,
+            ..Outcome::default()
         }),
         report: crate::pages::report::sample(),
         ..World::default()
@@ -1075,10 +1084,9 @@ pub fn crowd_world() -> World {
     if let Some(r) = &mut w.result {
         r.text.clear();
         let name = |n: u8| if n == 1 { "Anna".to_string() } else { format!("Bertha {n}") };
-        for t in &mut r.tables {
-            let values = t.rows[0].3.clone();
-            t.rows = (1..=100).map(|n| (n, name(n), n - 1, values.clone())).collect();
-        }
+        r.players = (1..=100)
+            .map(|n| Contender { number: n, name: name(n), color: n - 1, team: (n - 1) / 13 + 1, won: n <= 13, out: (n > 40).then_some(6000 - u32::from(n)), here: n == 1, ..Contender::default() })
+            .collect();
         for c in &mut r.courses {
             let old = std::mem::take(&mut c.lines);
             let line = |n: u8| {

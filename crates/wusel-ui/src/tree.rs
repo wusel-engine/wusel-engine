@@ -69,6 +69,7 @@ pub struct Tree {
 pub fn is_control(k: &Kind) -> bool {
     match k {
         Kind::Switch(_) | Kind::Slider { .. } | Kind::Field { .. } | Kind::Choice { .. } | Kind::Keys { .. } | Kind::Plot(_) => true,
+        Kind::Chart(c) => c.reads,
         Kind::Rows(r) => r.count > 0,
         Kind::Carousel { stops, .. } => !stops.is_empty(),
         _ => false,

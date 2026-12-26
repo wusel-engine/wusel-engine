@@ -839,3 +839,65 @@ fn a_controller_points_at_a_picture() {
     d.wait(1.0);
     assert_eq!(d.ui.page(), id("start"));
 }
+
+// ---- a chart to read ----
+
+const TIMES: [f32; 5] = [0.0, 0.25, 0.5, 0.75, 1.0];
+
+fn with_chart(screen: Screen, names: bool) -> Desk {
+    use wusel_ui::{node::{Chart, Curve, Kind, Node}, page::{Body, Page}};
+    let mut d = Desk::new("night", "en", screen);
+    d.plug_pad(1, 0x045e, 0x0b13);
+    let curve = |n: usize| Curve {
+        color: [200, 40 * n as u8, 40, 255],
+        text: n.to_string().into(),
+        name: if names { format!("Player {n}").into() } else { "".into() },
+        points: TIMES.iter().map(|x| (*x, x * n as f32 / 3.0)).collect(),
+        strong: n == 1,
+    };
+    let chart = Chart { curves: (1..4).map(curve).collect(), up: vec![(0.0, "0".into()), (1.0, "1200".into())], reads: true, ..Chart::default() };
+    let chart = std::rc::Rc::new(chart);
+    let main = move |_: &wusel_ui::screen::Room| column([press("above", label("Above")), Node::new(Kind::Chart(chart.clone())).id("land").fill()]).fill();
+    d.ui.open(Page::new("with a chart", "plot", "A chart").with("main", Body::Own(std::rc::Rc::new(main))));
+    d.wait(1.0);
+    d
+}
+
+/// The numbers at the left and the names at the right are not a part of the time.
+#[test]
+fn a_mouse_reads_a_chart() {
+    for names in [false, true] {
+        let mut d = with_chart(HD, names);
+        let r = d.ui.sheets()[0];
+        let mut places = Vec::new();
+        for n in 0..=100 {
+            let x = r.x + r.w * n as f32 / 100.0;
+            places.extend(pointed(&d.cursor(x.min(r.right() - 1.0), r.y + r.h / 2.0)));
+        }
+        let first = places.iter().filter(|p| p.0 == 0).count();
+        let last = places.iter().filter(|p| p.0 == 100).count();
+        assert!((2..20).contains(&first) && (2..35).contains(&last), "{names}: {first} {last}");
+        assert!(places.windows(2).all(|w| w[0].0 <= w[1].0) && places.iter().all(|p| p.2 == Grip::Over), "{places:?}");
+    }
+}
+
+/// Left and right read it number by number; up, down and "back" need no way out of it first.
+#[test]
+fn a_controller_reads_a_chart() {
+    let mut d = with_chart(HD, true);
+    d.push(1, B::Down);
+    d.ui.focus(0, "land", 0);
+    let places = |e: Vec<Event>| pointed(&e).iter().map(|p| p.0).collect::<Vec<_>>();
+    // (from the end, where a match is now)
+    assert_eq!(places(d.push(1, B::Left)).last(), Some(&75));
+    assert_eq!(places(d.push(1, B::Left)), [50]);
+    assert_eq!(places(d.push(1, B::Right)), [75]);
+    assert_eq!(places(d.push(1, B::Up)), [0; 0]);
+    let pressed = d.push(1, B::South);
+    assert!(pressed.iter().any(|e| e.id == id("above") && e.what == What::Press), "{pressed:?}");
+    d.ui.focus(0, "land", 0);
+    d.push(1, B::Left);
+    d.push(1, B::East);
+    d.wait(1.0);
+    assert_eq!(d.ui.page(), id("start"));
+}

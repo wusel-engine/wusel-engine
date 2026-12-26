@@ -284,7 +284,7 @@ impl Menu {
             m.new_map = Some(self.new_map_now());
         }
         m.computer.clone_from(&at.free.all);
-        m.table = at.table;
+        m.table = at.statistics.subject;
         m.report.clone_from(&at.report.along);
         for kind in LISTS {
             self.keep_list(&mut m, kind, self.list_left(kind));
@@ -362,7 +362,7 @@ impl Menu {
     /// Before anybody has touched anything.
     pub(crate) fn recall_pages(&mut self) {
         let m = self.world.memory.clone();
-        (self.at.free.all, self.at.table) = (m.computer, m.table);
+        (self.at.free.all, self.at.statistics.subject) = (m.computer, m.table);
         self.at.report.along = m.report;
         self.at.generator.group = m.random.group;
         self.at.generator.locks = m.random.locks;

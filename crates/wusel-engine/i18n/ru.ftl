@@ -115,7 +115,10 @@ flow-stat-land = Земли
 flow-stat-goods = Изготовлено товаров
 flow-stat-gold = Золото
 flow-stat-beaten = Побеждено
-flow-stat-all = Числа
+flow-stat-strength = Сила
+flow-stat-weapons = Оружие
+flow-stat-lost = Потеряно
+flow-stat-goods-short = Товары
 
 ## In-game panels (ui/)
 

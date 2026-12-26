@@ -115,7 +115,10 @@ flow-stat-land = Land
 flow-stat-goods = Hergestellte Waren
 flow-stat-gold = Gold
 flow-stat-beaten = Besiegt
-flow-stat-all = Zahlen
+flow-stat-strength = Kampfkraft
+flow-stat-weapons = Waffen
+flow-stat-lost = Gefallen
+flow-stat-goods-short = Waren
 
 ## Spieloberfläche (ui/)
 

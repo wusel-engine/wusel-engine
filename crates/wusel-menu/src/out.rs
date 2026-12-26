@@ -86,6 +86,10 @@ pub enum Out {
     RenameSave { id: String, name: String },
     DeleteSave(String),
     WatchReplay(String),
+    /// The same from this second on.
+    WatchFrom(String, u32),
+    /// The match behind the pages as a replay, from this second on (`Outcome::rewatch`).
+    Rewatch(u32),
     /// Open a room in which everybody watches it together: show the page `loading` until it begins.
     ShowReplay { id: String, door: Door },
     /// The match goes on from a replay: back to that (`World::to_replay`).

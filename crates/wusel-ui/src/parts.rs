@@ -3,9 +3,10 @@
 
 use crate::{
     geom::Rect,
-    node::{Kind, Sign},
+    node::{Chart, Kind, Sign},
     screen::Measures,
-    theme::{Plate, Theme},
+    text::Fonts,
+    theme::{Plate, Role, Theme},
     tree::{Item, hint_room},
 };
 
@@ -22,7 +23,7 @@ pub enum Part {
     Track,
     /// The sign in a text field that opens the keyboard.
     Board,
-    /// The picture of a plot.
+    /// The picture of a plot, or the field of a chart.
     Plot,
 }
 
@@ -80,6 +81,46 @@ pub fn plot(it: &Item) -> Rect {
     };
     let w = r.w.min(r.h * ratio);
     r.anchor(w, w / ratio, 0.5, 0.5).snapped()
+}
+
+/// The parts of a chart.
+pub struct Field {
+    /// Where the curves are.
+    pub area: Rect,
+    /// Room for the numbers at the left.
+    pub up: f32,
+    /// How high a line of text is, and a disc.
+    pub line: f32,
+    pub disc: f32,
+    /// From one disc to the next, and in how many columns they stand.
+    pub step: f32,
+    pub columns: usize,
+    /// How wide the names beside the discs are; 0: they have no room.
+    pub names: f32,
+}
+
+/// From the end of a curve to its disc, as a part of that.
+pub const CHART_GAP: f32 = 0.4;
+
+pub fn chart(c: &Chart, at: Rect, m: &Measures, fonts: &mut Fonts) -> Field {
+    let (s, number) = (&m.styles[Role::Note as usize], &m.styles[Role::Label as usize]);
+    let (line, gap) = ((s.size * s.line).ceil(), m.px(10.0));
+    let disc = m.px(30.0).max((number.size * number.line).ceil());
+    let up = c.up.iter().map(|(_, t)| fonts.width(t, false, s)).fold(0.0, f32::max).ceil();
+    // (the words of the marks stand above the field)
+    let words = if c.marks.is_empty() { 0.0 } else { line };
+    let top = at.y + words.max(line / 2.0).max(disc / 2.0);
+    // the names of the times stand below that of the lowest line
+    let high = at.bottom() - line - (line / 2.0).ceil() - 1.0 - top;
+    // the discs at the ends stand below each other, in several columns if there are many
+    let step = disc + m.px(3.0);
+    let columns = (c.curves.len() as f32 / (high / step).floor().max(1.0)).ceil().clamp(1.0, 4.0);
+    let left = at.x + up + gap;
+    let broad = at.right() - step * columns - disc * CHART_GAP - left;
+    let names = c.curves.iter().map(|c| fonts.width(&c.name, false, s)).fold(0.0, f32::max).ceil();
+    // (long ones get smaller; the curves keep most of the room)
+    let names = if columns > 1.0 || names == 0.0 || broad < m.px(560.0) { 0.0 } else { names.min(broad * 0.22) + gap };
+    Field { area: Rect::new(left, top, broad - names, high), up, line, disc, step, columns: columns as usize, names }
 }
 
 /// The keyboard sign at the end of a text field.
@@ -160,6 +201,7 @@ pub fn under(it: &Item, th: &Theme, m: &Measures, x: f32, y: f32) -> Part {
             if x >= t.x && x < t.right() { Part::Track } else { Part::Whole }
         }
         Kind::Plot(_) => Part::Plot,
+        Kind::Chart(c) if c.reads => Part::Plot,
         Kind::Field { .. } if board(it, m).contains(x, y) => Part::Board,
         _ => Part::Whole,
     }

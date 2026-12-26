@@ -628,6 +628,11 @@ impl Play {
         self.replay.as_ref().map(|r| r.path.clone())
     }
 
+    /// The match is over for the people here, and they want to see it again.
+    pub(crate) fn take_recorder(&mut self) -> Option<Recorder> {
+        self.replay.take()
+    }
+
     /// Every few minutes, as the player has set it, when playing alone.
     fn autosave(&mut self) {
         let minutes = crate::settings::get().autosave_minutes;

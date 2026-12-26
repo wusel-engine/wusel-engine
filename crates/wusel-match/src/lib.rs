@@ -714,6 +714,10 @@ impl Match {
             let all = self.samples();
             Arc::make_mut(&mut self.chronicle).add(minute, all);
         }
+        let ms = u64::from(self.tick_ms());
+        if (u64::from(tick) * ms) % 1000 < ms {
+            self.write_ends(false);
+        }
         if let Part::Wl(g) = &self.part
             && self.diary.wants(g.time)
         {
@@ -1074,9 +1078,12 @@ impl Match {
     /// Give a match whose state was read by itself what [`Match::extras`] had.
     /// Its rules get the changed numbers.
     pub fn set_extras(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let (extras, chronicle, diary, _) = Extras::read(bytes)?;
+        let (extras, chronicle, diary, format) = Extras::read(bytes)?;
         self.add(extras);
         (self.chronicle, self.diary) = (Arc::new(chronicle), Arc::new(diary));
+        if format < 8 {
+            self.begin_late();
+        }
         Ok(())
     }
 
@@ -1145,6 +1152,9 @@ impl Match {
         };
         m.add(extras);
         (m.chronicle, m.diary) = (Arc::new(chronicle), Arc::new(diary));
+        if format < 8 {
+            m.begin_late();
+        }
         Ok(m)
     }
 }

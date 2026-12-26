@@ -82,6 +82,8 @@ pub enum Act {
     /// The match begins: the pages go.
     Begin(Box<Begin>),
     Watch(PathBuf),
+    /// The same from this second on.
+    WatchFrom(PathBuf, u32),
     /// A savegame that somebody plays alone.
     Load(PathBuf),
     /// The settings changed the window.
@@ -94,6 +96,8 @@ pub enum Act {
     Report,
     /// Out of the match, back to the replay from which it goes on.
     ToReplay,
+    /// The match below, which has ended, as a replay from this second on.
+    Rewatch(u32),
     /// Show the system's window for folders or files.
     Choose(folders::Wanted),
     /// Put the system's pointer there.
@@ -605,6 +609,10 @@ impl Home {
                 self.menu.refresh(&mut self.ui);
                 self.menu.ask_after_match(&mut self.ui);
             }
+            over::Goal::Statistics => {
+                self.menu.refresh(&mut self.ui);
+                self.open("result");
+            }
             over::Goal::Cheats => {
                 self.menu.world.bare = true;
                 self.menu.refresh(&mut self.ui);
@@ -653,8 +661,7 @@ impl Home {
         self.menu.world.progress = progress();
         self.mission = mission;
         let next = outcome.won == Some(true) && self.mission_after().is_some();
-        self.menu.world.result = Some(Outcome { next, ..outcome });
-        self.open("result");
+        self.menu.show_result(&mut self.ui, Outcome { next, ..outcome });
     }
 
     /// Something did not work.

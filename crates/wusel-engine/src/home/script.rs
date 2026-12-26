@@ -36,6 +36,7 @@
 //! | `settings <file>` | the settings over it: the steps for pages work on them, and another `settings` shows what came of that |
 //! | `report [file]` | the page `report` with a picture of what is there now, over the match of `play` or in the menu; its parts are there then. `settings <file>` shows what the steps for pages did to it |
 //! | `after <file> <won or lost> [mission]` | the same with the question that comes when the match has ended |
+//! | `statistics <file>` | the same with how it stands, as while it goes on |
 //! | `hit <key> <x> <y>`, `tap <x> <y>`, `hold <x> <y>` | on what `play` has shown: a key (`Shift+KeyN`, `MouseLeft`) with the pointer at a point (parts of the window, of the first view in Settlers IV), a finger, one that stays |
 //! | `signal <player> <look, attack or help> <x> <y>` | somebody shows the allies a place, so many nodes from the middle of the first view |
 //! | `bar <id> [<n>]`, `bar go <seconds>` | when `play` has shown a replay: a button of its bar (the settlement `n`; it waits until there is one), or a jump |
@@ -58,7 +59,7 @@ use anyhow::{Context, Result, bail, ensure};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use wusel_match::GameId;
-use wusel_menu::world::{Ended, Net};
+use wusel_menu::world::{Ended, Net, Outcome};
 use wusel_input::device::{DeviceId, EventKind, MOUSE, PadButton, TOUCH, TouchPhase};
 use wusel_input::devices::{Found, Handle, Raw, Source, Unit};
 use wusel_input::seat::SeatEvent;
@@ -366,7 +367,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 let b = match begun.pop() {
                     Some(Act::Begin(b)) => *b,
                     Some(Act::Load(path)) => super::window::saved(savegame::load(&path, online::rulebook(false)?)?, &path),
-                    Some(Act::Watch(path)) => super::window::watched(&path, h.watchers())?,
+                    Some(Act::Watch(path) | Act::WatchFrom(path, _)) => super::window::watched(&path, h.watchers())?,
                     _ => bail!("something else than a match"),
                 };
                 crate::replay::set_trial(b.trial);
@@ -511,7 +512,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 };
                 println!("{text:?} after {:.0?}", started.elapsed());
             }
-            "settings" | "chains" | "help" | "after" => {
+            "settings" | "chains" | "help" | "after" | "statistics" => {
                 let p = played.as_mut().context("no match was played")?;
                 let mut words = rest.split(' ');
                 let file = words.next().unwrap_or_default();
@@ -546,10 +547,17 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                     h.open("start");
                     let (m, me) = (p.on.session().running(), p.on.session().player());
                     let names = table::names(p.on.session(), &[]);
-                    h.menu.world.result = Some(super::window::after(m, &names, String::new(), house.first() == Some(&"won")));
+                    let won = Some(house.first() == Some(&"won"));
+                    h.menu.world.result = Some(Outcome { won, rewatch: true, ..super::window::standing(m, &names, &[me], false) });
                     h.menu.world.ended = Some(Ended { mission: house.len() > 1, numbers: super::after::numbers(m, me) });
                     h.menu.world.to_replay = again::can_go_back(p.on.session(), p.behind.as_deref());
                     h.over_match(Goal::After, super::over::first_game(p.on.session()));
+                } else if what == "statistics" && asked {
+                    let (session, seats) = (p.on.session(), table::people(p.on.session()));
+                    let here: Vec<u8> = seats.iter().filter_map(|s| s.player).filter(|_| !session.is_replay()).collect();
+                    let now = super::window::standing(session.running(), &table::names(session, &seats), &here, true);
+                    h.menu.world.result = Some(Outcome { rewatch: session.is_replay(), ..now });
+                    h.over_match(Goal::Statistics, super::over::first_game(session));
                 } else if asked {
                     h.menu.world.may_give_up = super::over::givers(p.on.session(), &[]);
                     h.menu.world.players = super::cheating::players(p.on.session(), &table::people(p.on.session()), true);
@@ -626,7 +634,9 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
             "result" => {
                 let saved = savegame::load(kept.as_deref().filter(|_| rest == "saved").unwrap_or(Path::new(rest)), online::rulebook(false)?)?;
                 let names = saved.people().into_iter().collect();
-                h.result(super::window::after(&saved.game, &names, saved.desk.map.clone(), true), None);
+                let here: Vec<u8> = saved.people().into_iter().map(|p| p.0).collect();
+                let known = super::window::standing(&saved.game, &names, &here, false);
+                h.result(Outcome { won: Some(true), title: saved.desk.map.clone(), ..known }, None);
             }
             _ => bail!("no such step: {step}"),
         }

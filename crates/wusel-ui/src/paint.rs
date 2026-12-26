@@ -1035,20 +1035,12 @@ impl<'a> Painter<'a> {
     fn chart(&mut self, c: &Chart, at: Rect, ink: Ink) {
         let m = self.m;
         let s = &m.styles[Role::Note as usize];
-        let number = &m.styles[Role::Label as usize];
-        let (h, gap, d) = ((s.size * s.line).ceil(), m.px(10.0), m.px(30.0).max((number.size * number.line).ceil()));
-        let wide = c.up.iter().map(|(_, t)| self.fonts.width(t, false, s)).fold(0.0, f32::max).ceil();
-        let (left, top) = (at.x + wide + gap, at.y + (h / 2.0).max(d / 2.0));
-        // the names of the times stand below that of the lowest line
-        let under = (h / 2.0).ceil() + 1.0;
-        let high = at.bottom() - h - under - top;
-        // the discs at the ends stand below each other, in several columns if there are many
-        let step = d + m.px(3.0);
-        let columns = (c.curves.len() as f32 / (high / step).floor().max(1.0)).ceil().clamp(1.0, 4.0);
-        let area = Rect::new(left, top, at.right() - step * columns - d * 0.4 - left, high);
+        let f = parts::chart(c, at, m, self.fonts);
+        let (area, h, d, gap) = (f.area, f.line, f.disc, m.px(10.0));
         if area.w < d || area.h < d {
             return;
         }
+        let under = (h / 2.0).ceil() + 1.0;
         let place = |(x, y): (f32, f32)| (area.x + x * area.w, area.bottom() - y * area.h);
         let thin = m.px(1.0).round().max(1.0);
         let mut free = f32::INFINITY;
@@ -1059,7 +1051,7 @@ impl<'a> Painter<'a> {
                 continue;
             }
             free = y - h / 2.0;
-            self.words(text, Role::Note, Rect::new(at.x, y - h / 2.0, wide, h), 1.0, ink.note, 1);
+            self.words(text, Role::Note, Rect::new(at.x, y - h / 2.0, f.up, h), 1.0, ink.note, 1);
         }
         let mut free = f32::NEG_INFINITY;
         for (x, text) in &c.along {
@@ -1072,29 +1064,63 @@ impl<'a> Painter<'a> {
                 free = from + w + gap;
             }
         }
-        let line = m.px(3.5).max(2.0);
+        for (x, text) in &c.marks {
+            let x = place((x.clamp(0.0, 1.0), 0.0)).0.round();
+            let (on, off) = (m.px(6.0).round().max(2.0), m.px(4.0).round().max(2.0));
+            let mut y = area.y;
+            while y < area.bottom() {
+                self.out.fill(Rect::new(x, y, m.px(1.5).round().max(1.0), on.min(area.bottom() - y)), 0.0, faded(ink.note, 0.8));
+                y += on + off;
+            }
+            let w = (self.fonts.width(text, false, s).ceil() + 1.0).min(area.w);
+            let from = (x - w / 2.0).clamp(area.x, area.right() - w);
+            self.words(text, Role::Note, Rect::new(from, area.y - h, w, h), 0.0, ink.note, 1);
+        }
+        let look = c.at.map(|x| x.clamp(0.0, 1.0));
+        if let Some(x) = look {
+            self.out.fill(Rect::new(place((x, 0.0)).0.round(), area.y, thin, area.h), 0.0, ink.ink);
+        }
+        let rim = m.px(2.0).max(1.5);
         for c in &c.curves {
             // a rim here as well
-            for (width, color) in [(line + m.px(2.0).max(1.5), mixed(ink_on(c.color), c.color, 0.3)), (line, c.color)] {
+            let line = m.px(if c.strong { 5.0 } else { 3.0 }).max(2.0);
+            for (width, color) in [(line + rim, mixed(ink_on(c.color), c.color, 0.3)), (line, c.color)] {
                 let first = c.points.first().map(|p| [*p, *p]);
                 let pairs = c.points.windows(2).map(|w| [w[0], w[1]]);
                 first.into_iter().chain(pairs).for_each(|[a, b]| self.out.line(place(a), place(b), width, color));
             }
         }
-        let mut ends: Vec<(f32, &Curve)> = c.curves.iter().filter_map(|c| Some((place(*c.points.last()?).1, c))).collect();
+        for c in &c.curves {
+            let Some(y) = look.and_then(|x| c.height_at(x)) else { continue };
+            let ((x, y), r) = (place((look.unwrap_or(0.0), y)), m.px(5.0).max(3.0));
+            let dot = Rect::new(x - r, y - r, 2.0 * r, 2.0 * r);
+            let on = ink_on(c.color);
+            self.out.fill(dot.grow(rim), 2.0 * r, on);
+            self.out.fill(dot, 2.0 * r, c.color);
+        }
+        let mut ends: Vec<(f32, (f32, f32), &Curve)> =
+            c.curves.iter().filter_map(|c| c.points.last().map(|p| (place(*p).1, place(*p), c))).collect();
         ends.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let apart = (step / columns).min(area.h / ends.len().saturating_sub(1).max(1) as f32);
+        let apart = (f.step / f.columns as f32).min(area.h / ends.len().saturating_sub(1).max(1) as f32);
         let mut least = f32::NEG_INFINITY;
         for e in &mut ends {
             e.0 = e.0.max(least);
             least = e.0 + apart;
         }
         let mut most = area.bottom();
-        for (i, (y, c)) in ends.iter().enumerate().rev() {
+        for (i, (y, end, c)) in ends.iter().enumerate().rev() {
             let y = y.min(most);
             most = y - apart;
-            let x = area.right() + d * 0.4 + (i % columns as usize) as f32 * step;
+            let x = area.right() + d * parts::CHART_GAP + (i % f.columns) as f32 * f.step;
+            // (it leads to the end of its curve, also where others have pushed it away)
+            if (y - end.1).abs() > d * 0.25 || x - end.0 > d {
+                self.out.line(*end, (x + d / 2.0, y), thin.max(m.px(1.5)), faded(c.color, 0.7));
+            }
             self.disc(Rect::new(x, y - d / 2.0, d, d).snapped(), c.color, &c.text, ink.note);
+            if f.names > 0.0 {
+                let at = Rect::new(x + d + gap * 0.6, y - h / 2.0, f.names - gap * 0.6, h);
+                self.words(&c.name, Role::Note, at, 0.0, ink.ink, 1);
+            }
         }
     }
 

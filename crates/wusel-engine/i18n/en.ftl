@@ -115,7 +115,10 @@ flow-stat-land = Land
 flow-stat-goods = Goods made
 flow-stat-gold = Gold
 flow-stat-beaten = Defeated
-flow-stat-all = Numbers
+flow-stat-strength = Strength
+flow-stat-weapons = Weapons
+flow-stat-lost = Lost
+flow-stat-goods-short = Goods
 
 ## In-game panels (ui/)
 

@@ -3342,6 +3342,58 @@ fn nobody_is_sent_away_after_a_match() {
     assert_eq!(left(&d), [0, 1]);
 }
 
+/// After a match one page tells it all: who won, everybody's numbers, one of them in the course of
+/// the match, and what everybody had at the moment somebody points at. The replay goes from there.
+#[test]
+fn the_statistics_can_be_read_and_lead_into_the_replay() {
+    use wusel_ui::ui::Grip;
+    let mut world = sample::full();
+    if let Some(r) = &mut world.result {
+        (r.text, r.rewatch) = (String::new(), true);
+    }
+    let mut d = desk(world);
+    d.show("result");
+    assert!(["Victory for Player 1", "Vikings", "Out at 1:28:10", "Settlers", "Strength"].iter().all(|t| d.reads(t)), "{:?}", d.texts());
+    // (from a minute before it was decided, if nobody chose a moment)
+    assert!(d.reads("Replay from 1:27:10"));
+    let point = |d: &mut Desk, x: f32, grip: Grip| {
+        d.say("moment", What::Point { at: (x, 0.5), grip });
+        d.wait(0.3);
+    };
+    // half of 5321 seconds: the numbers of the nearest minute
+    point(&mut d, 0.5, Grip::Over);
+    assert!(d.reads("44:00") && !d.reads("Replay from 44:00"), "{:?}", d.texts());
+    point(&mut d, 0.5, Grip::Down);
+    point(&mut d, 0.5, Grip::Up);
+    assert!(d.reads("Replay from 44:00"));
+    d.click("rewatch");
+    assert_eq!(d.asked(|o| *o == Out::WatchFrom("replay-1".into(), 44 * 60)), 1);
+    // another number, and without one of them
+    assert_eq!(d.menu.curves_now(), ("Settlers", vec![1, 2, 3, 4]));
+    d.say("subject", What::Choose(2));
+    assert_eq!(d.menu.curves_now(), ("Land", vec![1, 2, 3, 4]));
+    d.click("score:2");
+    assert_eq!(d.menu.curves_now(), ("Land", vec![1, 3, 4]));
+    d.click("score:2");
+    assert_eq!(d.menu.curves_now().1.len(), 4);
+}
+
+/// Of a hundred the leading ones are shown and whoever sits here, all of them on request.
+#[test]
+fn the_curves_of_a_crowd() {
+    let mut d = desk(sample::crowd_world());
+    d.show("result");
+    let shown = |d: &Desk| d.menu.curves_now().1;
+    let first = shown(&d);
+    assert!(first.len() == 8 && first.contains(&1), "{first:?}");
+    d.click("score:1");
+    assert!(shown(&d).len() == 7 && !shown(&d).contains(&1));
+    d.click("curves:all");
+    assert_eq!(shown(&d).len(), 100);
+    d.click("curves:best");
+    assert_eq!(shown(&d), first);
+}
+
 /// Whoever may cheat gets to everybody in the match, and from there to all that can be done for
 /// one of them.
 #[test]

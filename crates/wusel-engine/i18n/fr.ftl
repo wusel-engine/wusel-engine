@@ -116,7 +116,10 @@ flow-stat-land = Territoire
 flow-stat-goods = Marchandises produites
 flow-stat-gold = Or
 flow-stat-beaten = Vaincus
-flow-stat-all = Chiffres
+flow-stat-strength = Force
+flow-stat-weapons = Armes
+flow-stat-lost = Perdus
+flow-stat-goods-short = Produits
 
 ## In-game panels (ui/)
 

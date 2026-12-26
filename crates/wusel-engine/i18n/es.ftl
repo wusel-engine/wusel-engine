@@ -116,7 +116,10 @@ flow-stat-land = Territorio
 flow-stat-goods = Mercancías producidas
 flow-stat-gold = Oro
 flow-stat-beaten = Derrotados
-flow-stat-all = Cifras
+flow-stat-strength = Fuerza
+flow-stat-weapons = Armas
+flow-stat-lost = Caídos
+flow-stat-goods-short = Bienes
 
 ## Paneles del juego (ui/)
 

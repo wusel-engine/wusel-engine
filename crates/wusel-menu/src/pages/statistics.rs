@@ -1,0 +1,482 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! How everybody does or did in a match: a table of all players, their teams with sums, and below
+//! one number in the course of the match, chosen with a tab. Whoever points at the curves reads
+//! what everybody had then.
+
+use crate::{
+    menu::{Menu, color},
+    out::Out,
+    words::plain,
+    world::*,
+};
+use std::rc::Rc;
+use wusel_input::action::Action;
+use wusel_ui::{
+    draw::Color,
+    node::{self, Align, Chart, Column, Curve, Id, Kind, Len, Node, Sign, column, disc, hollow, label, note, number, press, row, sign, space, stack},
+    page::*,
+    screen::Room,
+    theme::Plate,
+    ui::{Event, Grip, Ui, What},
+};
+
+/// More curves than this at once are a tangle: of a crowd the leading ones are shown.
+const CURVES: usize = 8;
+/// So high, in units, a screen has to be for the table and the curves together.
+const BOTH: f32 = 700.0;
+/// So many lines the numbers of one moment take below each other.
+const READ: usize = 8;
+
+/// What somebody looks at.
+#[derive(Clone, Default)]
+pub struct Shown {
+    /// The number whose curves are shown, from 1; 0: the table, where there is no room for both.
+    pub subject: usize,
+    /// The players whose curves are shown, if somebody chose them.
+    pub curves: Option<Vec<u8>>,
+    /// The moment somebody points at, in seconds of the match …
+    pub look: Option<u32>,
+    /// … and the one they have pressed: from there the replay goes.
+    pub pinned: Option<u32>,
+}
+
+/// The step for a scale up to `high` with about `parts` parts: 1, 2 or 5 with zeros.
+fn round_step(high: u32, parts: u32) -> u32 {
+    let rough = high.div_ceil(parts).max(1);
+    let ten = 10u32.pow(rough.ilog10());
+    [1, 2, 5].into_iter().map(|n| n * ten).find(|s| *s >= rough).unwrap_or(ten * 10)
+}
+
+/// Large ones in groups of three digits.
+fn grouped(n: u32) -> String {
+    let s = n.to_string();
+    if s.len() < 5 {
+        return s;
+    }
+    let digits = s.len();
+    let one = |(i, c): (usize, char)| if i > 0 && (digits - i).is_multiple_of(3) { vec!['\u{a0}', c] } else { vec![c] };
+    s.chars().enumerate().flat_map(one).collect()
+}
+
+/// The last number written down until then.
+fn value_at(l: &Line, second: u32) -> Option<u32> {
+    let n = l.points.partition_point(|p| p.0 <= second);
+    Some(l.points[n.checked_sub(1)?].1)
+}
+
+/// The moment with numbers that is nearest to this one.
+fn nearest(c: &Course, second: u32) -> Option<u32> {
+    c.lines.iter().flat_map(|l| &l.points).map(|p| p.0).min_by_key(|s| s.abs_diff(second))
+}
+
+/// A line of the table.
+enum Entry {
+    Team { name: Rc<str>, won: bool, values: Vec<Rc<str>> },
+    Player { id: Id, number: u8, color: Color, name: Rc<str>, tribe: Rc<str>, fate: Rc<str>, won: bool, own: bool, curve: bool, values: Vec<Rc<str>> },
+}
+
+/// All that is drawn, for a room that is known only then.
+struct Board {
+    scores: Id,
+    chart: Id,
+    columns: Vec<Column>,
+    /// Which of them there are besides disc, name and numbers.
+    tribes: bool,
+    fates: bool,
+    entries: Vec<Entry>,
+    /// Table and curves together: the names of the numbers.
+    subjects: Pick,
+    /// Without room for both: with the table as the first of them.
+    pages: Pick,
+    /// Shows all curves of a crowd, or the leading ones again.
+    crowd: Option<(Id, String)>,
+    help: String,
+    /// `None`: nobody has a number.
+    curves: Option<Curves>,
+    /// Without room for both: this is the table.
+    table: bool,
+}
+
+struct Curves {
+    chart: Chart,
+    /// The time, and what everybody had then.
+    says: Option<(String, Vec<(u8, Color, Rc<str>, String)>)>,
+}
+
+fn aligned(mut n: Node, x: f32) -> Node {
+    if let Kind::Text(t) = &mut n.kind {
+        t.align = x;
+    }
+    n
+}
+
+impl Board {
+    fn arrange(&self, room: &Room) -> Node {
+        let Some(c) = &self.curves else { return self.table() };
+        let tabs = |k: &Pick| node::tabs(k.id, &k.names.iter().map(|n| &**n).collect::<Vec<_>>(), k.at);
+        if room.h < BOTH {
+            let one = if self.table { self.table() } else { c.arrange(self.chart) };
+            return column(vec![tabs(&self.pages).wide(), one]).gap(10.0).fill();
+        }
+        let table = self.table().height(Len::Fit).most(0.0, (room.h * 0.36).max(260.0));
+        let tabs = tabs(&self.subjects);
+        let crowd = self.crowd.as_ref().map(|(id, name)| press(*id, row(vec![label(name)])).plate(Plate::Tab));
+        let line = row([tabs.wide()].into_iter().chain(crowd).collect()).gap(12.0).align(Align::Start, Align::Center);
+        column(vec![table, line, c.arrange(self.chart)]).gap(14.0).fill()
+    }
+
+    fn table(&self) -> Node {
+        let least = 48.0;
+        let mut all = Vec::new();
+        for e in &self.entries {
+            let mut cells = Vec::new();
+            let named = |name: &str, won: bool| {
+                let wreath = won.then(|| sign(Sign::Laurel, 30.0));
+                row([label(name).lines(1)].into_iter().chain(wreath).collect()).gap(8.0).align(Align::Start, Align::Center)
+            };
+            match e {
+                Entry::Team { name, won, values } => {
+                    cells.extend([space().height(Len::Fit), named(name, *won)]);
+                    cells.extend((0..usize::from(self.tribes) + usize::from(self.fates)).map(|_| space().height(Len::Fit)));
+                    cells.extend(values.iter().map(|v| aligned(label(v), 1.0)));
+                    all.push(row(cells).plate(Plate::Quiet).pad(0.0, -6.0).least(0.0, least));
+                }
+                Entry::Player { id, number: n, color, name, tribe, fate, won, own, curve, values } => {
+                    // (a ring without its colour: the curve is not shown)
+                    let one = if *curve { disc(*color, usize::from(*n)) } else { hollow(usize::from(*n)) };
+                    cells.extend([one.width(Len::Units(36.0)).height(Len::Units(36.0)), named(name, *won)]);
+                    if self.tribes {
+                        cells.push(note(tribe).lines(1));
+                    }
+                    if self.fates {
+                        cells.push(note(fate).lines(1));
+                    }
+                    cells.extend(values.iter().map(|v| aligned(number(v), 1.0)));
+                    let line = row(cells).plate(Plate::Row).pad(0.0, -6.0).least(0.0, least).chosen(*own);
+                    all.push(if self.curves.is_some() { press(*id, line).help(&self.help) } else { line });
+                }
+            }
+        }
+        node::table(self.scores, self.columns.clone(), all)
+    }
+}
+
+impl Curves {
+    fn arrange(&self, id: Id) -> Node {
+        let chart = node::chart(self.chart.clone()).id(id).fill();
+        let Some((time, all)) = &self.says else { return chart };
+        let line = |(n, color, name, value): &(u8, Color, Rc<str>, String)| {
+            let size = Len::Units(28.0);
+            row(vec![disc(*color, usize::from(*n)).width(size).height(size), aligned(number(value), 1.0).width(Len::Units(92.0)), note(name).lines(1).most(220.0, 0.0)])
+                .gap(8.0)
+                .align(Align::Start, Align::Center)
+        };
+        let beside: Vec<Node> = all.chunks(READ).map(|some| column(some.iter().map(line).collect()).gap(2.0)).collect();
+        let says = column(vec![label(time), row(beside).gap(22.0).align(Align::Start, Align::Start)]).gap(6.0).plate(Plate::Bubble);
+        // (never over the place somebody points at)
+        let right = self.chart.at.is_some_and(|x| x < 0.5);
+        stack(vec![chart, says.anchor(if right { 0.86 } else { 0.1 }, 0.12)]).fill()
+    }
+}
+
+impl Menu {
+    /// How long the match was, and whether somebody cheated in it.
+    pub(crate) fn played(&self, r: &Outcome) -> String {
+        let cheated = if r.cheated { self.t("cheated") } else { String::new() };
+        let all = [self.tw("played", &[("time", &clock(r.seconds))]), cheated];
+        all.into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" · ")
+    }
+
+    /// Who has won, by the name of the team if there are many of them.
+    fn winners(&self, r: &Outcome) -> Option<String> {
+        let won: Vec<&Contender> = r.players.iter().filter(|p| p.won).collect();
+        let team = won.first().map(|p| p.team).filter(|t| *t > 0 && won.iter().all(|p| p.team == *t));
+        let names = match team {
+            Some(t) if won.len() > 3 => self.tw("team", &[("n", &t.to_string())]),
+            _ if won.len() > 3 => format!("{} …", won[..3].iter().map(|p| &*p.name).collect::<Vec<_>>().join(", ")),
+            _ => won.iter().map(|p| &*p.name).collect::<Vec<_>>().join(", "),
+        };
+        (!won.is_empty()).then(|| self.tw("winners", &[("names", &names)]))
+    }
+
+    /// Another match: what somebody looked at before is not in it.
+    pub fn show_result(&mut self, ui: &mut Ui, r: Outcome) {
+        self.at.statistics = Shown { subject: self.at.statistics.subject, ..Shown::default() };
+        self.world.result = Some(r);
+        self.open(ui, "result");
+    }
+
+    pub(crate) fn result(&self) -> Page {
+        let Some(r) = &self.world.result else {
+            let act = vec![self.main("start", "to-start", None)];
+            return Page::new("result", "result", &self.t("result")).with("act", Body::Items(Items::new("result-act", act)));
+        };
+        let title = self.t(match r.won {
+            Some(true) => "victory",
+            Some(false) => "defeat",
+            None if r.running => "statistics",
+            None => "result",
+        });
+        let mut p = Page::new("result", "result", &title);
+        let time = self.played(r);
+        let told = [Some(r.title.clone()), Some(time.clone()), self.winners(r)].into_iter().flatten().filter(|t| !t.is_empty());
+        if r.text.is_empty() && !r.players.is_empty() {
+            // room for the numbers
+            p = p.note(&told.collect::<Vec<_>>().join(" · "));
+        } else {
+            p = p.with("story", Body::Story { title: r.title.as_str().into(), text: plain(format!("{time}\n\n{}", r.text).trim()).into(), pic: None });
+        }
+        if !r.players.is_empty() {
+            let board = Rc::new(self.board(r));
+            p = p.with("people", Body::Own(Rc::new(move |room| board.arrange(room))));
+        }
+        let mut act = Vec::new();
+        let mut add = |on: bool, name: &str, key: &str, sign: Option<Sign>| {
+            if on {
+                act.push(if act.is_empty() { self.main(name, key, sign) } else { self.small(name, key, sign) });
+            }
+        };
+        if r.running {
+            add(true, "close", "back", None);
+        } else if let Some(e) = &self.world.ended {
+            // (over the match itself; the next mission is behind it)
+            add(true, "away", if e.mission { "to-campaign" } else { "to-start" }, None);
+            add(true, "stay", if r.won == Some(true) { "play-on" } else { "look-on" }, None);
+        } else {
+            add(r.next, "next", "next-mission", Some(Sign::Right));
+            add(r.again, "again", "again", None);
+            add(true, "start", "to-start", None);
+            add(r.replay.is_some(), "watch", "watch-replay", None);
+        }
+        if r.rewatch {
+            let from = self.tw("replay-from", &[("time", &clock(self.moment(r).into()))]);
+            act.push(Item { name: from.into(), ..self.small("rewatch", "watch-replay", Some(Sign::Play)) });
+        }
+        let first = act.first().map_or(Id::NONE, |i| i.id);
+        p.with("act", Body::Items(Items::new("result-act", act))).first(first).hint(Action::Confirm, &self.t("hint-choose"))
+    }
+
+    /// From when somebody wants to see the match again: a moment they chose, or a minute before it
+    /// was decided.
+    fn moment(&self, r: &Outcome) -> u32 {
+        let usual = || r.decided.map_or(0, |d| d.saturating_sub(60));
+        self.at.statistics.pinned.unwrap_or_else(usual).min(r.seconds as u32)
+    }
+
+    /// The players whose curves are shown: all, or of a crowd the leading ones and those here.
+    fn curves_shown(&self, r: &Outcome, c: &Course) -> Vec<u8> {
+        if let Some(chosen) = &self.at.statistics.curves {
+            return chosen.clone();
+        }
+        let own = |n: u8| r.players.iter().any(|p| p.number == n && p.here);
+        let mut all: Vec<(bool, u32, u8)> = c.lines.iter().map(|l| (own(l.who.0), l.points.last().map_or(0, |p| p.1), l.who.0)).collect();
+        if all.len() > CURVES {
+            all.sort_by_key(|(own, high, n)| (!own, std::cmp::Reverse(*high), *n));
+            all.truncate(CURVES);
+        }
+        all.into_iter().map(|a| a.2).collect()
+    }
+
+    /// The number that is shown in the course of the match, and of whom.
+    pub fn curves_now(&self) -> (&str, Vec<u8>) {
+        let now = self.world.result.as_ref().and_then(|r| Some((r, self.course(r)?)));
+        now.map_or_else(Default::default, |(r, c)| (c.name.as_str(), self.curves_shown(r, c)))
+    }
+
+    fn course<'a>(&self, r: &'a Outcome) -> Option<&'a Course> {
+        r.courses.get(self.at.statistics.subject.saturating_sub(1)).or(r.courses.first())
+    }
+
+    fn board(&self, r: &Outcome) -> Board {
+        let at = &self.at.statistics;
+        let course = self.course(r);
+        let shown = course.map_or_else(Vec::new, |c| self.curves_shown(r, c));
+        let now = |c: &Course, n: u8| c.lines.iter().find(|l| l.who.0 == n).and_then(|l| l.points.last()).map(|p| p.1);
+        let written = |c: &Course, v: Option<u32>| -> Rc<str> { v.map_or_else(|| "–".into(), |v| format!("{}{}", grouped(v), c.unit).into()) };
+        // of each team that has more than one: its name before its players, and their sums
+        let several = |t: u8| t > 0 && r.players.iter().filter(|p| p.team == t).count() > 1;
+        let mut entries = Vec::new();
+        let mut last = 0;
+        for p in &r.players {
+            if several(p.team) && p.team != last {
+                let theirs = || r.players.iter().filter(|x| x.team == p.team);
+                let sum = |c: &Course| match c.sums {
+                    true => written(c, theirs().filter_map(|x| now(c, x.number)).reduce(u32::saturating_add)),
+                    false => "".into(),
+                };
+                let goal = r.goal.iter().map(|_| "".into());
+                entries.push(Entry::Team {
+                    name: self.tw("team", &[("n", &p.team.to_string())]).into(),
+                    won: theirs().any(|x| x.won),
+                    values: goal.chain(r.courses.iter().map(sum)).collect(),
+                });
+            }
+            last = p.team;
+            let fate = match p.out {
+                _ if p.won => self.t("fate-won"),
+                Some(0) => self.t("fate-out"),
+                Some(s) => self.tw("fate-out-at", &[("time", &clock(s.into()))]),
+                None => String::new(),
+            };
+            let goal = r.goal.iter().map(|g| g.1.iter().find(|v| v.0 == p.number).map_or_else(|| "–".into(), |v| v.1.as_str().into()));
+            entries.push(Entry::Player {
+                id: self.id(&format!("score:{}", p.number)),
+                number: p.number,
+                color: color(p.color),
+                name: p.name.as_str().into(),
+                tribe: p.tribe.map_or_else(String::new, |t| self.tribe_name(t)).into(),
+                fate: fate.into(),
+                won: p.won && !several(p.team),
+                own: p.here && r.players.len() > 1,
+                curve: shown.contains(&p.number),
+                values: goal.chain(r.courses.iter().map(|c| written(c, now(c, p.number)))).collect(),
+            });
+        }
+        let tribes = r.players.iter().any(|p| p.tribe.is_some());
+        let fates = r.players.iter().any(|p| p.won || p.out.is_some());
+        let one = |t: &str, w: Len, least: f32, align: f32, drop: u8| Column { title: t.into(), w, least, align, drop };
+        let mut columns = vec![one("", Len::Units(44.0), 44.0, 0.5, 0), one(&self.t("col-who"), Len::Fill(2.0), 180.0, 0.0, 0)];
+        if tribes {
+            columns.push(one(&self.t("col-tribe"), Len::Fill(1.0), 110.0, 0.0, 100));
+        }
+        if fates {
+            columns.push(one(&self.t("col-end"), Len::Fill(1.2), 130.0, 0.0, 90));
+        }
+        columns.extend(r.goal.iter().map(|g| one(&g.0, Len::Fill(1.0), 90.0, 1.0, 0)));
+        columns.extend(r.courses.iter().map(|c| one(if c.short.is_empty() { &c.name } else { &c.short }, Len::Fill(1.0), 78.0, 1.0, c.spare)));
+        let crowd = course.filter(|c| c.lines.len() > CURVES).map(|c| {
+            let all = shown.len() >= c.lines.len();
+            let name = if all { self.t("curves-best") } else { self.t("curves-all") };
+            (self.id(if all { "curves:best" } else { "curves:all" }), name)
+        });
+        let names = || r.courses.iter().map(|c| c.name.clone());
+        Board {
+            scores: self.id("scores"),
+            chart: self.id("moment"),
+            columns,
+            tribes,
+            fates,
+            entries,
+            subjects: self.pick("subject", "", names().collect(), at.subject.saturating_sub(1)),
+            pages: self.pick("table", "", [self.t("numbers-of-all")].into_iter().chain(names()).collect(), at.subject),
+            crowd,
+            help: self.t("curves-help"),
+            curves: course.map(|c| self.curves(r, c, &shown)),
+            table: at.subject == 0,
+        }
+    }
+
+    fn curves(&self, r: &Outcome, c: &Course, shown: &[u8]) -> Curves {
+        let own = |n: u8| r.players.iter().any(|p| p.number == n && p.here);
+        let lines = || c.lines.iter().filter(|l| shown.contains(&l.who.0));
+        let points = || lines().flat_map(|l| &l.points);
+        let long = (r.seconds as u32).max(points().map(|p| p.0).max().unwrap_or(0)).max(60);
+        let high = points().map(|p| p.1).max().unwrap_or(0).max(4);
+        // even numbers with room above the highest curve
+        let step = round_step(high, 4);
+        let top = high.div_ceil(step).saturating_mul(step);
+        const TIMES: [u32; 10] = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
+        let time = TIMES.into_iter().find(|t| long / 60 / t <= 8).unwrap_or(long / 480);
+        let when = |minutes: u32| match time < 30 {
+            true => self.tw("axis-minutes", &[("n", &minutes.to_string())]),
+            false => self.tw("axis-hours", &[("n", &format!("{}:{:02}", minutes / 60, minutes % 60))]),
+        };
+        let across = |second: u32| second as f32 / long as f32;
+        let place = |p: &(u32, u32)| (across(p.0), p.1 as f32 / top as f32);
+        let curve = |l: &Line| Curve {
+            color: color(l.who.2),
+            text: l.who.0.to_string().into(),
+            name: if shown.len() <= CURVES { l.who.1.as_str().into() } else { "".into() },
+            points: l.points.iter().map(place).collect(),
+            strong: own(l.who.0),
+        };
+        // (their own lie over the others)
+        let (mine, others): (Vec<&Line>, Vec<&Line>) = lines().partition(|l| own(l.who.0));
+        let at = &self.at.statistics;
+        let look = at.look.or(at.pinned).and_then(|s| nearest(c, s));
+        let mut marks: Vec<(u32, String)> = at.pinned.map(|s| (s, clock(s.into()))).into_iter().collect();
+        if let Some(d) = r.decided.filter(|d| at.pinned.is_none_or(|p| p.abs_diff(*d) > long / 6)) {
+            marks.push((d, self.tw("decided", &[("time", &clock(d.into()))])));
+        }
+        let says = look.map(|s| {
+            let mut all: Vec<(u32, &Line)> = lines().filter_map(|l| Some((value_at(l, s)?, l))).collect();
+            all.sort_by_key(|(v, l)| (std::cmp::Reverse(*v), l.who.0));
+            // (of a very large crowd those who lead then, and whoever is here)
+            let most = 3 * READ;
+            let kept = all.iter().enumerate().filter(|(n, (_, l))| *n < most || own(l.who.0)).map(|x| x.1);
+            let line = |(v, l): &(u32, &Line)| (l.who.0, color(l.who.2), Rc::from(l.who.1.as_str()), format!("{}{}", grouped(*v), c.unit));
+            (clock(s.into()), kept.map(line).collect())
+        });
+        let chart = Chart {
+            curves: others.into_iter().rev().chain(mine).map(curve).collect(),
+            up: (0..=top / step).map(|n| ((n * step) as f32 / top as f32, format!("{}{}", grouped(n * step), c.unit).into())).collect(),
+            along: (0..=long / 60 / time).map(|n| (across(n * time * 60), when(n * time).into())).collect(),
+            marks: marks.into_iter().map(|(s, t)| (across(s), t.into())).collect(),
+            at: look.map(across),
+            reads: true,
+        };
+        Curves { chart, says }
+    }
+
+    /// Whether the event was for this page.
+    pub(crate) fn on_statistics(&mut self, e: &Event, name: &str) -> bool {
+        let Some(r) = &self.world.result else { return false };
+        match (&e.what, name) {
+            (What::Choose(n), "table") => self.at.statistics.subject = *n,
+            (What::Choose(n), "subject") => self.at.statistics.subject = n + 1,
+            (What::Point { at, grip }, "moment") => {
+                let long = self.course(r).map_or(0, |c| c.lines.iter().flat_map(|l| &l.points).map(|p| p.0).max().unwrap_or(0)).max(r.seconds as u32).max(60);
+                let second = self.course(r).and_then(|c| nearest(c, (at.0 * long as f32).round() as u32));
+                self.at.statistics.look = second;
+                if matches!(grip, Grip::Down | Grip::Move | Grip::Up) {
+                    self.at.statistics.pinned = second;
+                }
+            }
+            (What::Press, "curves:all") => self.at.statistics.curves = Some(r.players.iter().map(|p| p.number).collect()),
+            (What::Press, "curves:best") => self.at.statistics.curves = None,
+            (What::Press, "rewatch") => {
+                let from = self.moment(r);
+                match (&r.replay, &self.world.ended) {
+                    (Some(id), None) => self.out(Out::WatchFrom(id.clone(), from)),
+                    _ => self.out(Out::Rewatch(from)),
+                }
+            }
+            (What::Press, "stay") => self.out(Out::Ended { leave: false }),
+            (What::Press, n) => {
+                let Some(n) = n.strip_prefix("score:").and_then(|n| n.parse::<u8>().ok()) else { return false };
+                let Some(mut shown) = self.course(r).map(|c| self.curves_shown(r, c)) else { return true };
+                if shown.contains(&n) { shown.retain(|x| *x != n) } else { shown.push(n) }
+                self.at.statistics.curves = Some(shown);
+            }
+            _ => return false,
+        }
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scales_are_even() {
+        for (high, step) in [(1, 1), (4, 1), (7, 2), (17, 5), (24, 10), (31, 10), (160, 50), (4999, 2000), (90_000, 50_000)] {
+            assert_eq!(round_step(high, 4), step, "{high}");
+        }
+    }
+
+    #[test]
+    fn large_numbers_are_in_groups() {
+        assert_eq!([0, 999, 9999, 12345, 1_234_567].map(grouped), ["0", "999", "9999", "12\u{a0}345", "1\u{a0}234\u{a0}567"]);
+    }
+
+    /// Nobody reads a number that was not there yet, or that of the next minute.
+    #[test]
+    fn a_moment_is_one_with_numbers() {
+        let l = Line { who: (1, "Anna".into(), 0), points: vec![(60, 5), (120, 9), (150, 11)] };
+        assert_eq!([0, 60, 119, 120, 500].map(|s| value_at(&l, s)), [None, Some(5), Some(5), Some(9), Some(11)]);
+        let c = Course { lines: vec![l], ..Course::default() };
+        assert_eq!([0, 85, 95, 140, 900].map(|s| nearest(&c, s)), [Some(60), Some(60), Some(120), Some(150), Some(150)]);
+    }
+}
