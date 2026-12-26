@@ -167,9 +167,16 @@ impl EcoAi {
             good::STONE if short(good::STONE) => v + later(6000, 60),
             good::SWORD if war => v + later(10_000, pa.skill().weapons),
             good::GOLDBAR if war => v.max(pa.skill().first_gold) + later(16_000, pa.skill().gold),
+            good::GOLDBAR if Self::gold_first(g, pa) && Self::working(pa, b::SMELTIRON) > 0 => v.max(pa.skill().first_gold),
             _ if t > 5000 => v.max(Self::food_for_mines(g, pa, good_)),
             _ => v,
         }
+    }
+
+    /// It wants gold as soon as it makes iron, before there is a barracks: whoever trains nobody but the
+    /// best has no use for a weapon without gold.
+    pub(super) fn gold_first(g: &Game, pa: &PlayerAi) -> bool {
+        pa.has_ways_of_its_own(g) && pa.skill().first_gold > 0
     }
 
     /// Carriers without work, and those who are about to leave a new house; counted up to `most`.
