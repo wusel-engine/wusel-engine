@@ -1239,7 +1239,11 @@ impl Ui {
         if let Some(group) = self.glance.group_at(x, y) {
             return Some(UiEvent::SelectGroup(group));
         }
+        let view = crate::glance::view();
         if self.glance.click(x, y) {
+            if crate::glance::view() != view {
+                self.tell_room_below();
+            }
             return Some(UiEvent::Clicked);
         }
         if let Some(event) = self.news_click(x, y) {

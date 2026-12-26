@@ -224,7 +224,7 @@ fn shared_or_personal() {
         // F7 shows it to anybody
         "clock",
         "counters",
-        "side_block",
+        "stock_view",
         "to_the_edges",
         "message_list",
         "chat_see_through",

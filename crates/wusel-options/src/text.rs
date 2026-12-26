@@ -125,6 +125,7 @@ pub fn renew(values: &mut Map<String, Value>) {
 /// What was a switch of its own is a value of the choice it belongs to ([`BECAME`]). `base`: the preset
 /// this was made from, if what is missing is as in that one.
 fn join(values: &mut Map<String, Value>, base: Option<usize>) {
+    stock_view(values);
     for (switch, choice, value) in BECAME {
         let Some(on) = values.remove(*switch) else { continue };
         let on = on.as_bool().unwrap_or_else(|| on.as_i64().is_some_and(|n| n != 0));
@@ -141,6 +142,36 @@ fn join(values: &mut Map<String, Value>, base: Option<usize>) {
             // (a word of a later version stays)
             None => {}
         }
+    }
+}
+
+/// Where Settlers IV shows the stocks were two options once: `side_block`, what stands in the side panel,
+/// and `counters`, the bar beside it, which is that of Settlers III now. Whoever had the bar has it in the
+/// place of the overview, which said the same once more.
+fn stock_view(values: &mut Map<String, Value>) {
+    const NOW: &str = "stock_view";
+    let block = values.remove("side_block");
+    if values.contains_key(NOW) {
+        return;
+    }
+    let is_on = |v: &Value| v.as_bool().unwrap_or_else(|| v.as_i64().is_some_and(|n| n != 0));
+    let bar = values.get("counters").is_some_and(is_on);
+    // (a switch in very old files: on is the block of numbers and groups)
+    let word = |v: Value| match v.as_str() {
+        Some("numbers") => Some("numbers"),
+        Some("nothing") => Some("nothing"),
+        Some(ORIGINAL) => Some("panel"),
+        Some(_) => None,
+        None if v.as_i64() == Some(2) => Some("nothing"),
+        None => Some(if is_on(&v) { "numbers" } else { "panel" }),
+    };
+    let view = match block.and_then(word) {
+        Some("numbers") => Some("numbers"),
+        _ if bar => Some("corner"),
+        view => view,
+    };
+    if let Some(view) = view {
+        values.insert(NOW.into(), view.into());
     }
 }
 

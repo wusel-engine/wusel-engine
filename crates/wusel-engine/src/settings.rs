@@ -106,12 +106,10 @@ pub struct Settings {
     pub guests: bool,
     /// Folders of games the player has chosen, by tag (`s2`).
     pub folders: BTreeMap<String, PathBuf>,
-    /// The numbers a player has an eye on in a match, by the tag of the game (glance.rs), and where
-    /// they stand.
+    /// The numbers a player has an eye on in a match, by the tag of the game (glance.rs).
     pub counters: BTreeMap<String, String>,
     /// How large everything on the pages is: a value of the option `menu_size`.
     pub menu_size: u8,
-    pub counters_place: BTreeMap<String, String>,
     /// What is planned for nothing stands beside the numbers of goods.
     pub show_free: bool,
     /// What the player has chosen for this screen, whatever the preset: see `options::place`.
@@ -163,7 +161,6 @@ impl Default for Settings {
             folders: BTreeMap::new(),
             counters: BTreeMap::new(),
             menu_size: 1,
-            counters_place: BTreeMap::new(),
             show_free: false,
             own: BTreeMap::new(),
         }
@@ -355,9 +352,6 @@ impl Settings {
                     if let Some(game) = k.strip_prefix("counters_") {
                         s.counters.insert(game.into(), v.into());
                     }
-                    if let Some(game) = k.strip_prefix("place_of_counters_") {
-                        s.counters_place.insert(game.into(), v.into());
-                    }
                     if let Some(option) = k.strip_prefix("own_").filter(|_| !v.is_empty()) {
                         s.own.insert(option.into(), v.into());
                     }
@@ -446,9 +440,6 @@ impl Settings {
         }
         for (game, all) in &self.counters {
             kv(&format!("counters_{game}"), all.clone());
-        }
-        for (game, place) in &self.counters_place {
-            kv(&format!("place_of_counters_{game}"), place.clone());
         }
         for (option, word) in &self.own {
             kv(&format!("own_{option}"), word.clone());
@@ -822,7 +813,6 @@ crash_reports = 0
             folders: [("s2".to_string(), PathBuf::from("/games/The Settlers II"))].into(),
             counters: [("s3".to_string(), "carriers,coal".to_string()), ("s4".to_string(), String::new())].into(),
             menu_size: 3,
-            counters_place: [("s4".to_string(), "corner".to_string())].into(),
             show_free: true,
             own: [("menu".to_string(), "oak".to_string()), ("vanilla_menu".to_string(), "original".to_string())].into(),
         };
