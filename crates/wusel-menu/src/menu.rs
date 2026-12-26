@@ -438,6 +438,7 @@ impl Menu {
             "editor" => (self.at.maps.for_editor, self.at.generator.for_editor) = (false, false),
             "controls" => self.world.listening = None,
             "mind" => self.insert = None,
+            "saves" => self.at.save_folder = None,
             "report" => self.report_gone(),
             "options" | "topic" => self.left_options(),
             _ => {}
@@ -487,6 +488,8 @@ impl Menu {
             "loading" if self.world.loading.can_stop => return self.out(Out::StopLoading),
             "loading" | "welcome" => return,
             "start" if self.at.single => return self.open_single(ui, 0, false),
+            // (out of the savegames of one map to those of all)
+            "saves" if self.leave_save_folder() => return self.refresh(ui),
             // (out of the group first)
             "library" if !self.at.library.group.is_empty() => return self.open_group(ui, ""),
             "setup" => return self.out(Out::Quit),

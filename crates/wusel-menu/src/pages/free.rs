@@ -674,7 +674,8 @@ impl Menu {
         }
     }
 
-    /// A small map with places for everybody at this screen.
+    /// A small map with places for everybody at this screen: one of the game itself, if it has
+    /// any. (Among those people make are some where nothing can be built.)
     fn map_for_all(&self) -> Option<PathBuf> {
         let people = self.world.people.len() as u8;
         let places = people.max(2)..=people.max(4);
@@ -682,7 +683,7 @@ impl Menu {
             m.game == g && !m.single_player && places.contains(&m.players) && m.needs.is_none() && matches!(m.what, Map::File(_))
         };
         let maps = &self.world.maps;
-        let of = |g: &GameId| maps.iter().filter(|m| fits(*g, m)).min_by_key(|m| (m.extent(), &m.source));
+        let of = |g: &GameId| maps.iter().filter(|m| fits(*g, m)).min_by_key(|m| (m.own, m.extent(), &m.source));
         self.own_first([GameId::S4, GameId::S3, GameId::S2, GameId::Wl, GameId::S1]).iter().find_map(of)?.path().map(PathBuf::from)
     }
 

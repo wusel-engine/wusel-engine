@@ -80,6 +80,8 @@ pub struct Hand {
     /// Working areas for buildings that were just ordered, and the last one that was looked for.
     pub(super) wishes: Vec<super::near_work::Wish>,
     pub(super) found: Option<super::near_work::Found>,
+    /// Where the areas of buildings were put that way, by their unique numbers.
+    pub(super) led: std::collections::HashMap<u32, Pos>,
     /// Houses that are chosen together.
     pub(super) many: super::many::Many,
     /// How to take back what was ordered.

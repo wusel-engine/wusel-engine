@@ -3,8 +3,8 @@
 //!
 //! Conventions: arguments by position, missing → 0, numbers truncated toward
 //! zero, invalid input → do nothing / return 0, results are numbers
-//! (predicates 0/1). Functions whose subsystem does not exist yet (vehicles,
-//! magic, AI, fog, tutorial GUI) are stubs with neutral results.
+//! (predicates 0/1). Functions whose subsystem does not exist yet are stubs
+//! with neutral results. What only a screen can tell is asked there (`screen.rs`).
 //!
 //! API entries are referenced by index from saved states (`Value::Host`):
 //! append new entries at the end only.
@@ -13,6 +13,7 @@ use crate::entity::{Activity, Id, Kind, PileRole};
 use crate::game::Game;
 use crate::grid::Pos;
 use crate::ids::building;
+use crate::screen::Question;
 use crate::script::{ScriptOutput, event};
 use crate::world::{flag, ground};
 use wusel_formats::defines;
@@ -1050,8 +1051,9 @@ fn inhabitant_amount(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
             continue;
         };
         if g.is_military_type(e.tribe, bd.btype) {
-            // Soldier counters: one soldier per occupied building for now.
-            sum += g.building_inhabited(id) as i32;
+            // everybody inside
+            let inside = g.mil.towers.get(&id).filter(|t| t.uid == e.uid).map(|_| g.tower_counts(id).0);
+            sum += inside.map_or(i32::from(g.building_inhabited(id)), |[swords, bows]| i32::from(swords) + i32::from(bows));
         } else if bd.worker == 0 {
             // As implemented in the original: counts buildings *without*
             // an inhabitant (quirk 5).
@@ -1608,13 +1610,37 @@ fn land_owned(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
     vec![Value::Num(owned as f64 * 100.0 / land as f64)]
 }
 
+// ---------------------------------------------------------------- The screen (screen.rs)
+
+fn ask(g: &mut Game, what: Option<Question>) -> Vec<Value> {
+    n(what.is_some_and(|q| g.ask_screen(q)) as i32)
+}
+
+fn building_chosen(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
+    ask(g, u16::try_from(a.i(0)).ok().map(Question::Building))
+}
+
+fn settlers_chosen(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
+    let least = a.i(1).clamp(0, i32::from(u16::MAX)) as u16;
+    ask(g, u16::try_from(a.i(0)).ok().map(|kind| Question::Settlers { kind, least }))
+}
+
+fn vehicles_chosen(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
+    let least = a.i(1).clamp(0, i32::from(u16::MAX)) as u16;
+    ask(g, vehicle_type(a.i(0)).map(|kind| Question::Vehicles { kind, least }))
+}
+
+fn place_seen(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
+    let at = Pos { x: a.i(0), y: a.i(1) };
+    let there = g.world.inside(at);
+    ask(g, there.then_some(Question::Seen(at)))
+}
+
 // ---------------------------------------------------------------- Tutorial
 
 fn tut_show_text(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
     if let Some(name) = a.s(0) {
-        g.script
-            .outbox
-            .push(ScriptOutput::TutorialText { name, line: a.i(1) });
+        g.script.show(ScriptOutput::TutorialText { name, line: a.i(1) });
     }
     none()
 }
@@ -1631,26 +1657,22 @@ fn tut_exit(g: &mut Game, _: &mut Lua, _: &A) -> Vec<Value> {
 }
 
 fn tut_set_marker(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
-    g.script
-        .outbox
-        .push(ScriptOutput::Marker(Some((a.i(0), a.i(1)))));
+    g.script.show(ScriptOutput::Marker(Some((a.i(0), a.i(1)))));
     none()
 }
 
 fn tut_clear_marker(g: &mut Game, _: &mut Lua, _: &A) -> Vec<Value> {
-    g.script.outbox.push(ScriptOutput::Marker(None));
+    g.script.show(ScriptOutput::Marker(None));
     none()
 }
 
 fn tut_set_cursor(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
-    g.script
-        .outbox
-        .push(ScriptOutput::WorldCursor(Some((a.i(0), a.i(1)))));
+    g.script.show(ScriptOutput::WorldCursor(Some((a.i(0), a.i(1)))));
     none()
 }
 
 fn tut_delete_cursor(g: &mut Game, _: &mut Lua, _: &A) -> Vec<Value> {
-    g.script.outbox.push(ScriptOutput::WorldCursor(None));
+    g.script.show(ScriptOutput::WorldCursor(None));
     none()
 }
 
@@ -1675,22 +1697,18 @@ fn controls(a: &A) -> Vec<i32> {
 }
 
 fn tut_disable_except(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
-    g.script
-        .outbox
-        .push(ScriptOutput::EnableOnly(Some(controls(a))));
+    g.script.show(ScriptOutput::EnableOnly(Some(controls(a))));
     none()
 }
 
 /// `EnableControls`, and `DisableControls` which behaves the same.
 fn tut_enable_controls(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
-    g.script
-        .outbox
-        .push(ScriptOutput::EnableControls(controls(a)));
+    g.script.show(ScriptOutput::EnableControls(controls(a)));
     none()
 }
 
 fn tut_enable_all(g: &mut Game, _: &mut Lua, _: &A) -> Vec<Value> {
-    g.script.outbox.push(ScriptOutput::EnableOnly(None));
+    g.script.show(ScriptOutput::EnableOnly(None));
     none()
 }
 
@@ -1703,7 +1721,7 @@ fn tut_select_next(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
 }
 
 fn tut_rwm(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
-    g.script.outbox.push(ScriptOutput::RevealMap(a.i(0) == 1));
+    g.script.show(ScriptOutput::RevealMap(a.i(0) == 1));
     none()
 }
 
@@ -1870,7 +1888,7 @@ pub static API: &[(&str, &str, ApiFn)] = &[
     ("Buildings", "GetFirstBuilding", get_first_building),
     ("Buildings", "CrushBuilding", crush_building),
     ("Buildings", "Delete", delete_building),
-    ("Buildings", "IsSelected", zero),
+    ("Buildings", "IsSelected", building_chosen),
     ("Buildings", "CheckBuildingInhabitants", check_inhabitants),
     ("Buildings", "GetInhabitantAmount", inhabitant_amount),
     ("Buildings", "GetTarget", building_target),
@@ -1883,7 +1901,7 @@ pub static API: &[(&str, &str, ApiFn)] = &[
     ("Settlers", "Kill", settlers_kill),
     ("Settlers", "KillSelectableSettlers", kill_selectable),
     ("Settlers", "SetHealthInArea", set_health_in_area),
-    ("Settlers", "IsSelected", zero),
+    ("Settlers", "IsSelected", settlers_chosen),
     ("Settlers", "ProductionAmount", zero),
     // Goods
     ("Goods", "AddPileEx", add_pile_ex),
@@ -1898,7 +1916,7 @@ pub static API: &[(&str, &str, ApiFn)] = &[
     ("Vehicles", "AmountInSector", vehicles_in_sector),
     ("Vehicles", "GetFerryCargoInArea", ferry_cargo),
     ("Vehicles", "KillVehicles", kill_vehicles),
-    ("Vehicles", "IsSelected", zero),
+    ("Vehicles", "IsSelected", vehicles_chosen),
     ("Vehicles", "GetHealth", vehicle_health),
     // Magic
     ("Magic", "CastSpell", cast_spell),
@@ -1914,7 +1932,7 @@ pub static API: &[(&str, &str, ApiFn)] = &[
     ("Map", "Width", map_size),
     ("Map", "Height", map_size),
     ("Map", "SetScreenPos", set_screen_pos),
-    ("Map", "PointIsOnScreen", zero),
+    ("Map", "PointIsOnScreen", place_seen),
     // Effects, Sounds
     ("Effects", "AddEffect", add_effect),
     ("Sounds", "PlaySound", play_sound),

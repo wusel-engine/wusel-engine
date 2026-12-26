@@ -556,6 +556,11 @@ distribution:
 - a platform talks to the menu through `Running::front()` (`front.rs`):
   rooms, questions, savegames that are elsewhere. Accounts are
   `Platform::accounts` and `use_account`;
+- a platform with a `save_dir` of its own names the others' folders in
+  `Platform::neighbours`, and tells them its own with `neighbours::tell` at its
+  start and whenever somebody else signs in: every build then lists the
+  savegames of both. They are only read there (and deleted after a question that
+  says whose they are); a match that goes on is saved in one's own `save_dir`;
 - where the player's things are kept is decided in one place,
   `wusel_formats::home`: `WUSEL_HOME` (or `--home <folder>`), else a folder
   `portable` beside the program, else the system's usual place. A platform that
