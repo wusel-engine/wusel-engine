@@ -14,7 +14,7 @@ pub struct Options {
     /// Bars follow the pointer while it is held, and the mouse wheel changes
     /// bars and numbers.
     pub quick_bars: bool,
-    /// How many buildings of a kind there are, in the building menus.
+    /// How many buildings of a kind there are, in the building menus, as in the original.
     pub building_counts: bool,
     /// The names of the buildings on their pictures there.
     pub menu_names: bool,
@@ -52,6 +52,10 @@ pub struct Options {
     pub help: bool,
     /// A button in the game menu to write to the makers of the program.
     pub report: bool,
+    /// The client has a page of its own for savegames ([`Action::Saves`]).
+    pub client_saves: bool,
+    /// It asks whoever wants to leave ([`Action::AskToLeave`]).
+    pub client_asks: bool,
     /// How large the pointer is, in percent of its own size, whatever the interface's is. 0: somebody else paints it.
     pub pointer_size: i32,
 }
@@ -64,7 +68,7 @@ impl Options {
             goods_names: false,
             show_keys: false,
             quick_bars: false,
-            building_counts: false,
+            building_counts: true,
             menu_names: false,
             large_map: false,
             next_building: false,
@@ -81,6 +85,8 @@ impl Options {
             standing: false,
             help: false,
             report: false,
+            client_saves: false,
+            client_asks: false,
             pointer_size: 100,
         }
     }
@@ -93,7 +99,6 @@ impl Options {
             goods_names: true,
             show_keys: true,
             quick_bars: true,
-            building_counts: true,
             menu_names: true,
             large_map: true,
             next_building: true,

@@ -171,6 +171,9 @@ pub enum Sign {
     Trial,
     /// How numbers went: two curves over their axes.
     Curves,
+    /// Somebody is ready, or not yet: a green field with a tick, a red one with a cross.
+    Ready,
+    Unready,
 }
 
 impl Sign {
@@ -180,13 +183,17 @@ impl Sign {
             Sign::Easy => Some([246, 206, 52]),
             Sign::Fair => Some([240, 138, 32]),
             Sign::Hard => Some([214, 44, 36]),
+            Sign::Ready => Some([104, 204, 72]),
+            Sign::Unready => Some([232, 78, 60]),
             _ => None,
         }
     }
 }
 
 /// With their names in a skin (`sign.check`).
-pub const SIGNS: [(Sign, &str); 60] = [
+pub const SIGNS: [(Sign, &str); 62] = [
+    (Sign::Ready, "ready"),
+    (Sign::Unready, "unready"),
     (Sign::Curves, "curves"),
     (Sign::Trial, "trial"),
     (Sign::Laurel, "laurel"),
@@ -287,6 +294,8 @@ pub struct Rows {
     pub chosen: Option<usize>,
     /// The name of each row, if it has one: it stands in the events.
     pub ids: Rc<[Id]>,
+    /// The room of its bar stays free also where all of it can be seen: titles above it stay over their columns.
+    pub steady: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1223,7 +1232,7 @@ pub fn setting(id: impl Into<Id>, name: &str, control: Node) -> Node {
 }
 
 pub fn rows(id: impl Into<Id>, count: usize, row_h: f32, row: impl Fn(usize) -> Node + 'static) -> Node {
-    let rows = Rows { count, row: Rc::new(row), row_h, card_w: 0.0, letters: Rc::from([]), chosen: None, ids: Rc::from([]) };
+    let rows = Rows { count, row: Rc::new(row), row_h, card_w: 0.0, letters: Rc::from([]), chosen: None, ids: Rc::from([]), steady: false };
     Node::new(Kind::Rows(rows)).id(id).fill()
 }
 

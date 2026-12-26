@@ -560,6 +560,7 @@ pub fn control(v: &Value) -> Node {
     match v {
         Value::Switch(on) => switch(*on),
         Value::Choice { names, at } => Node::new(Kind::Choice { names: names.clone(), at: *at, open: false, tabs: false }),
+        Value::Few { names, at } => Node::new(Kind::Choice { names: names.clone(), at: *at, open: true, tabs: false }),
         Value::Slider { v, from, to, step, unit } => slider_in(unit, *v, *from, *to, *step),
         Value::Keys { chords, pad, waiting } => {
             Node::new(Kind::Keys { chords: chords.clone(), pad: *pad, waiting: waiting.clone() })
@@ -594,7 +595,7 @@ pub fn entry(e: &Entry) -> Node {
     } else {
         let c = control(&e.value).id(e.id);
         // choices are equally wide, so that their arrows stand in line
-        let c = if let Value::Choice { .. } = e.value { c.least(400.0, 0.0) } else { c };
+        let c = if let Value::Choice { .. } | Value::Few { .. } = e.value { c.least(400.0, 0.0) } else { c };
         kids.push(c);
         // under the name where there is no room beside it
         Node { holds: true, ..turning(kids) }
@@ -708,7 +709,7 @@ fn cell(c: &Cell, lines: u16) -> Node {
         Cell::Number(s) => number(s),
         Cell::Sign(s) => sign(*s, 34.0),
         Cell::Place { number, color } => disc(*color, *number),
-        Cell::Press { id, name, help } => press(*id, row(vec![label(name).lines(lines).wide()])).plate(Plate::Quiet).help(help),
+        Cell::Press { id, name, help } => press(*id, row(vec![label(name).lines(lines).roomy().wide()])).plate(Plate::Quiet).help(help),
     }
 }
 

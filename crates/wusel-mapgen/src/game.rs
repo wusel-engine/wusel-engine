@@ -6,6 +6,7 @@
 
 use crate::plan::Class;
 use wusel_map::doc::{Game, Resource};
+use wusel_map::wl;
 
 pub struct Rules {
     /// Largest difference between neighbours, a little under what the game
@@ -76,8 +77,20 @@ const S3: Rules = Rules {
     hill: 36, stones: 45, stone_gap: 3, stone_group: (7, 16), trees: 160, small_things: 110, home_stones: 12, ..S4
 };
 
+const WIDELANDS: Rules = Rules {
+    top: 55, mountain: 15, clear: 6, starts: 27, home_mountain: 7, tree_gap: 1, trees: 1300, stones: 260,
+    stone_gap: 2, stone_group: (3, 7), small_things: 420, home_stones: 9, reach: 40, most: 20, usual: 13, ..S2
+};
+/// Its land rises from the water itself, and not very far.
+const S1: Rules = Rules {
+    slope: 3, top: 30, sea: 0, shore: 0, hill: 6, bumpy: 12, mountain: 14, clear: 5, home_mountain: 6, trees: 1500,
+    stones: 260, stone_group: (2, 6), small_things: 160, home_stones: 9, most: 31, usual: 11, ..S2
+};
+
 pub fn rules(game: Game) -> &'static Rules {
     match game {
+        Game::S1 => &S1,
+        Game::Widelands => &WIDELANDS,
         Game::S3 => &S3,
         Game::S4 => &S4,
         _ => &S2,
@@ -95,8 +108,16 @@ pub enum Wood {
 /// Names with shares; `#` stands for one of the numbers of the range.
 pub type Mix = &'static [(&'static str, (u16, u16), u32)];
 
+/// (Which trees of Widelands really stand there depends on the soil: see
+/// [`crate::write`].)
 pub fn trees(game: Game, wood: Wood) -> Mix {
     match (game, wood) {
+        (Game::S1, Wood::Broad) => &[("s1:tree_#", (1, 8), 1)],
+        (Game::S1, Wood::Firs) => &[("s1:pine_#", (1, 8), 1)],
+        (Game::S1, Wood::Palms) => &[("s1:palm_#", (1, 4), 1)],
+        (Game::Widelands, Wood::Broad) => &[("wl:oak_summer_old", (0, 0), 1)],
+        (Game::Widelands, Wood::Firs) => &[("wl:spruce_summer_old", (0, 0), 1)],
+        (Game::Widelands, Wood::Palms) => &[("wl:palm_date_desert_old", (0, 0), 1)],
         (Game::S4, Wood::Broad) => {
             &[("s4:tree01#", (10, 11), 3), ("s4:tree02#", (10, 11), 3), ("s4:tree03#", (10, 11), 3), ("s4:tree04#", (10, 11), 3), ("s4:tree05#", (10, 11), 2)]
         }
@@ -112,8 +133,15 @@ pub fn trees(game: Game, wood: Wood) -> Mix {
 }
 
 /// Stones to cut, from many cuts to few.
-pub fn stones(game: Game) -> Mix {
+pub fn stones(game: Game, landscape: u8) -> Mix {
     match game {
+        Game::S1 => &[("s1:stone_#", (1, 4), 3), ("s1:stone_#", (5, 7), 1)],
+        Game::Widelands => match landscape {
+            wl::WASTELAND => &[("wl:blackland_rocks#", (4, 6), 3), ("wl:blackland_rocks#", (1, 3), 1)],
+            wl::WINTER => &[("wl:winterland_rocks#", (4, 6), 3), ("wl:winterland_rocks#", (1, 3), 1)],
+            wl::DESERT => &[("wl:desert_rocks#", (4, 6), 3), ("wl:desert_rocks#", (1, 3), 1)],
+            _ => &[("wl:greenland_rocks#", (4, 6), 3), ("wl:greenland_rocks#", (1, 3), 1)],
+        },
         Game::S4 => &[("s4:stonemine1_0#", (0, 9), 10), ("s4:stonemine1_1#", (0, 2), 3)],
         Game::S3 => &[("s3:cuttable_stone_#", (1, 1), 4), ("s3:cuttable_stone_#", (2, 11), 6)],
         _ => &[("s2:granite_1.#", (3, 6), 1), ("s2:granite_2.#", (3, 6), 2)],
@@ -121,8 +149,39 @@ pub fn stones(game: Game) -> Mix {
 }
 
 /// Small things to look at on a ground.
-pub fn small_things(game: Game, on: Class) -> Mix {
+pub fn small_things(game: Game, landscape: u8, on: Class) -> Mix {
     match (game, on) {
+        (Game::S1, Class::Grass | Class::Dry) => &[
+            ("s1:stump", (0, 0), 4), ("s1:small_stone_#", (1, 2), 5), ("s1:dead_tree", (0, 0), 3), ("s1:sandstone_#", (1, 2), 3),
+            ("s1:cross", (0, 0), 1),
+        ],
+        (Game::S1, Class::Desert) => {
+            &[("s1:cactus_#", (1, 2), 8), ("s1:skeleton_#", (1, 2), 3), ("s1:sandstone_#", (1, 2), 3), ("s1:small_stone_#", (1, 2), 2)]
+        }
+        (Game::S1, Class::Sea) => &[("s1:water_tree_#", (1, 4), 3), ("s1:water_stone_#", (1, 2), 2)],
+        (Game::Widelands, Class::Grass | Class::Dry) => match landscape {
+            wl::WASTELAND => &[
+                ("wl:pebble#", (1, 6), 10), ("wl:mushroom#", (1, 2), 14), ("wl:deadtree#", (1, 6), 6), ("wl:standing_stone6", (0, 0), 1),
+                ("wl:skeleton#", (1, 4), 1),
+            ],
+            wl::WINTER => &[
+                ("wl:pebble#", (1, 6), 14), ("wl:deadtree#", (1, 6), 4), ("wl:fallentree", (0, 0), 3), ("wl:snowman", (0, 0), 1),
+                ("wl:track_winter", (0, 0), 5), ("wl:bush#", (1, 3), 4),
+            ],
+            wl::DESERT => &[
+                ("wl:cactus#", (1, 4), 14), ("wl:grass#", (1, 3), 14), ("wl:bush#", (1, 5), 14), ("wl:pebble#", (1, 6), 6),
+                ("wl:skeleton#", (1, 4), 1),
+            ],
+            _ => &[
+                ("wl:grass#", (1, 3), 30), ("wl:bush#", (1, 5), 26), ("wl:mushroom#", (1, 2), 12), ("wl:pebble#", (1, 6), 8),
+                ("wl:fallentree", (0, 0), 2), ("wl:standing_stone7", (0, 0), 1),
+            ],
+        },
+        (Game::Widelands, Class::Mountain) => &[("wl:pebble#", (1, 6), 3), ("wl:deadtree#", (1, 6), 1)],
+        (Game::Widelands, Class::Desert) if matches!(landscape, wl::DESERT | wl::WASTELAND) => {
+            &[("wl:cactus#", (1, 4), 8), ("wl:pebble#", (1, 6), 5), ("wl:skeleton#", (1, 4), 2), ("wl:deadtree#", (1, 6), 1)]
+        }
+        (Game::Widelands, Class::Desert) => &[("wl:pebble#", (1, 6), 5), ("wl:skeleton#", (2, 2), 2), ("wl:skeleton#", (4, 4), 2)],
         (Game::S4, Class::Grass | Class::Dry) => &[
             ("s4:grass#", (1, 5), 168), ("s4:grass#", (6, 10), 94), ("s4:flower#", (1, 5), 38), ("s4:bush#", (1, 7), 29),
             ("s4:mushroom#", (1, 3), 8), ("s4:stonebrownish9", (0, 0), 5), ("s4:stonegreyish4", (0, 0), 2),
@@ -170,10 +229,31 @@ pub fn treasures(game: Game) -> &'static [(&'static str, u16)] {
     }
 }
 
-/// Animals of Settlers II with their shares: rabbits, foxes, stags, deer,
-/// sheep. Ducks live on the water.
-pub const ANIMALS: [(u8, u32); 5] = [(1, 5), (2, 2), (3, 3), (4, 4), (6, 3)];
-pub const DUCK: u8 = 5;
+/// Animals on land with their shares, by their numbers in the map.
+pub fn animals(game: Game, landscape: u8) -> &'static [(u8, u32)] {
+    match (game, landscape) {
+        // rabbits, foxes, stags, deer, sheep
+        (Game::S2, _) => &[(1, 5), (2, 2), (3, 3), (4, 4), (6, 3)],
+        // see [`wl::CRITTERS`]: rabbits, wisents, wild boars, foxes, wolves
+        (Game::Widelands, wl::WASTELAND) => &[(1, 4), (3, 3), (4, 4), (13, 2), (14, 1)],
+        // rabbits, reindeer, moose, lynxes, foxes, wolves, bears
+        (Game::Widelands, wl::WINTER) => &[(1, 4), (7, 6), (9, 3), (12, 1), (13, 1), (14, 1), (15, 1)],
+        // rabbits, sheep, wild boars, chamois, foxes
+        (Game::Widelands, wl::DESERT) => &[(1, 5), (2, 3), (4, 2), (5, 3), (13, 2)],
+        // rabbits, sheep, wisents, wild boars, deer, stags, martens, badgers, foxes, wolves
+        (Game::Widelands, _) => &[(1, 5), (2, 2), (3, 1), (4, 3), (6, 5), (8, 3), (10, 1), (11, 1), (13, 2), (14, 1)],
+        _ => &[],
+    }
+}
+
+/// Lives on the water.
+pub fn duck(game: Game) -> u8 {
+    match game {
+        Game::S2 => 5,
+        Game::Widelands => wl::CRITTERS.len() as u8,
+        _ => 0,
+    }
+}
 
 /// All ores of a game with the setting for each.
 pub fn ores(game: Game) -> &'static [(Resource, &'static str)] {
@@ -224,20 +304,30 @@ mod tests {
             let check = |mix: Mix, kind: Option<ObjectKind>| {
                 for n in 0..400u32 {
                     let name = pick(mix, n.wrapping_mul(0x9e37_79b9));
-                    assert!(object_number(game, &name).is_some(), "{name}");
+                    let is_there = match name.strip_prefix("wl:") {
+                        Some(own) => game == Game::Widelands && wl::size(own).is_some(),
+                        None => object_number(game, &name).is_some(),
+                    };
+                    assert!(is_there, "{name}");
                     assert!(kind.is_none_or(|k| object_kind(&name) == k), "{name}");
                 }
             };
             for w in [Wood::Broad, Wood::Firs, Wood::Palms] {
-                check(trees(game, w), Some(ObjectKind::Tree));
+                let is_plant = game == Game::S1 && w == Wood::Palms;
+                check(trees(game, w), Some(if is_plant { ObjectKind::DesertPlant } else { ObjectKind::Tree }));
             }
-            check(stones(game), Some(ObjectKind::Stone));
-            for c in Class::ALL {
-                let mix = small_things(game, c);
-                if !mix.is_empty() {
-                    check(mix, None);
+            for landscape in 0..4 {
+                check(stones(game, landscape), Some(ObjectKind::Stone));
+                for c in Class::ALL {
+                    let mix = small_things(game, landscape, c);
+                    if !mix.is_empty() {
+                        check(mix, None);
+                    }
                 }
+                let most = wusel_map::tools::animals(game);
+                assert!(animals(game, landscape).iter().all(|a| (1..=most).contains(&a.0)));
             }
+            assert_eq!(duck(Game::Widelands), wl::CRITTERS.iter().position(|c| *c == "duck").unwrap() as u8 + 1);
             for (name, _) in treasures(game) {
                 assert!(thing_number(game, ThingKind::Goods, name).is_some(), "{name}");
             }

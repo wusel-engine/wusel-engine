@@ -46,8 +46,9 @@ impl Default for Look {
 }
 
 pub fn kinds() -> impl Iterator<Item = &'static str> {
-    // (the page about the games is the same in all looks, see `wusel_menu::first`)
-    KINDS.into_iter().filter(|k| !["mind", "files"].contains(k)).chain(MORE)
+    // (the page about the games is the same in all looks, see `wusel_menu::first`, and so is the one over
+    // a match, see `wusel_menu::usual`: neither ever asks this look, and the menu's own tests try both)
+    KINDS.into_iter().filter(|k| !["mind", "files", "saving"].contains(k)).chain(MORE)
 }
 
 /// The options of the made-up client are in English and German only: here
@@ -206,7 +207,7 @@ pub fn picture(d: &Desk, pic: Pic) -> Option<Image> {
         Picture::Campaign(c) => pictures::land(640, 480, of(&c)),
         Picture::Emblem(c) => pictures::land(640, 480, of(c)),
         Picture::Painting(c, _) => pictures::land(640, 480, of(&c)),
-        Picture::Mission(c, m) => pictures::land(320, 200, of(&c) + of(&m)),
+        Picture::Mission(c, m) | Picture::Briefing(c, m) => pictures::land(320, 200, of(&c) + of(&m)),
         Picture::Map(p) => pictures::land(640, 400, of(&p.to_string_lossy())),
         Picture::Save(s) | Picture::Replay(s) | Picture::Offer(s) => pictures::land(320, 200, of(&s)),
         _ => pictures::land(96, 96, pic.0 as u32 % 97),

@@ -301,7 +301,16 @@ fn written(c: &Chord, labels: &Labels, pad: PadKind) -> String {
 
 /// Texts of options with the names of keys in them.
 pub(super) fn speaks_of_keys(key: &str) -> bool {
-    const OPTIONS: [&str; 7] = ["opt-fullscreen-key-", "opt-look-switch-", "opt-match-settings-", "opt-chains-button-", "opt-match-statistics-", "opt-help-button-", "opt-building-places-"];
+    const OPTIONS: [&str; 8] = [
+        "opt-fullscreen-key-",
+        "opt-look-switch-",
+        "opt-match-settings-",
+        "opt-chains-button-",
+        "opt-match-statistics-",
+        "opt-help-button-",
+        "opt-report-button-",
+        "opt-building-places-",
+    ];
     OPTIONS.iter().any(|k| key.starts_with(k))
 }
 
@@ -579,6 +588,23 @@ mod tests {
 
     fn chord(s: &str) -> Chord {
         Chord::parse(s).unwrap()
+    }
+
+    /// Whatever names a key in its text is told which one it is.
+    #[test]
+    fn texts_get_their_keys() {
+        let known = labels_of(&Set::of_games(&Controls::default(), Layout::default(), &GAMES));
+        let mut found = 0;
+        for (language, text) in crate::tr::CATALOGS {
+            for line in text.lines().filter(|l| l.starts_with("opt-")) {
+                let Some((id, words)) = line.split_once(" = ") else { continue };
+                if known.iter().any(|(name, _)| words.contains(&format!("{{ ${name} }}"))) {
+                    assert!(speaks_of_keys(id), "{language}: {id}");
+                    found += 1;
+                }
+            }
+        }
+        assert!(found > 0);
     }
 
     #[test]

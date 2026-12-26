@@ -270,6 +270,12 @@ impl Menu {
         self.open(ui, "numbers");
     }
 
+    /// All values of one game.
+    pub(crate) fn show_numbers_of(&mut self, ui: &mut Ui, tag: &str) {
+        self.at.numbers = Shown { list: List { game: tag.into(), ..List::default() }, ..Shown::default() };
+        self.open(ui, "numbers");
+    }
+
     /// What is not the same in two sets of changes, in words: at most `most` lines and one more.
     pub(crate) fn number_differences(&self, game: &str, here: &Changes, there: &Changes, most: usize) -> Vec<String> {
         let names: BTreeSet<&String> = here.0.keys().chain(there.0.keys()).filter(|n| here.0.get(*n) != there.0.get(*n)).collect();

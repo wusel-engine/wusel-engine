@@ -8,7 +8,7 @@
 //! once ([`Setup::set_repeat`]), whoever only has the setup needs no map for it.
 
 use crate::ai::Computer;
-use crate::setup::{COLORS, MapData, Place, Problem, Setup, Tribe, s1_parties, usual_color};
+use crate::setup::{COLORS, FirstWorld, MapData, Place, Problem, Setup, Tribe, usual_color};
 use crate::starts::{Kind, Node, Spots};
 use crate::{GameId, Rulebook, files};
 use serde::{Deserialize, Serialize};
@@ -140,7 +140,7 @@ impl MapData {
             MapData::S3(m) => m.sides().map_or((0, 0), |(w, h)| (side(w), side(h))),
             MapData::S2(m) => (m.header.width, m.header.height),
             MapData::Wl(m) => (m.info.width, m.info.height),
-            MapData::S1(world) => (world.size.columns() as u16, world.size.rows() as u16),
+            MapData::S1(world) => world.sides(),
         }
     }
 
@@ -174,12 +174,15 @@ impl MapData {
             MapData::S3(m) => MapData::S3(Box::new(S3Map::parse(many(formats::read(m.bytes().to_vec()))?).map_err(|e| text(&e))?)),
             MapData::S2(m) => MapData::S2(Box::new(S2Map::parse(&many(formats::of_s2(m))?).map_err(|e| text(&e))?)),
             MapData::Wl(m) => MapData::Wl(Box::new(widelands(m, times, repeat.places.len())?)),
-            MapData::S1(world) => {
-                let (across, down) = world.size.repeat();
-                let times = across.checked_mul(repeat.across).zip(down.checked_mul(repeat.down));
-                let size = times.and_then(|(a, d)| world.size.repeated(a, d)).ok_or("the world would be too large")?;
-                MapData::S1(wusel_formats_s1::map::World { size, ..*world })
-            }
+            MapData::S1(world) => MapData::S1(Box::new(match &**world {
+                FirstWorld::Numbered(world) => {
+                    let (across, down) = world.size.repeat();
+                    let times = across.checked_mul(repeat.across).zip(down.checked_mul(repeat.down));
+                    let size = times.and_then(|(a, d)| world.size.repeated(a, d)).ok_or("the world would be too large")?;
+                    FirstWorld::Numbered(wusel_formats_s1::map::World { size, ..*world })
+                }
+                FirstWorld::Drawn(doc) => FirstWorld::Drawn(repeat::document_for(doc, times, repeat.places.len()).map_err(|e| text(&e))?.doc),
+            })),
         })
     }
 }
@@ -393,7 +396,7 @@ impl Setup {
         self.repeat.script = has_script(map);
         if let MapData::S1(world) = map {
             // the world itself may be a repeated one already
-            debug_assert_eq!(self.places.len(), usize::from(s1_parties(world)));
+            debug_assert_eq!(self.places.len(), usize::from(world.parties()));
         }
     }
 
@@ -439,6 +442,9 @@ impl Setup {
         self.places.iter_mut().for_each(|p| p.at = None);
         (self.starts.now, self.starts.areas) = (None, Vec::new());
         self.seat_again();
+        if self.script.is_some() {
+            self.scripts_changed();
+        }
         true
     }
 

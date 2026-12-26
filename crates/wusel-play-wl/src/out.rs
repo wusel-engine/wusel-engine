@@ -25,6 +25,8 @@ pub enum Out {
     Load,
     /// The answer was yes.
     LoadNow,
+    /// The client's page with all savegames; `load`: to load one.
+    Saves { load: bool },
     /// Open the client's own settings.
     Settings,
     /// Show what is made of what: for this player (counted from 1), and from this kind of
@@ -32,7 +34,7 @@ pub enum Out {
     /// `area`: of the window (x, y, width and height), theirs who asked.
     /// `beside`: where in the window (x, y, width and height) the panel is that tells of this
     /// building; nothing there: it is not open.
-    Chains { player: u8, house: Option<String>, area: [u32; 4], beside: [f32; 4] },
+    Chains { seat: usize, player: u8, house: Option<String>, area: [u32; 4], beside: [f32; 4] },
     /// Compare everybody in the match, over it.
     Standing,
     /// Everything one can look up, with what is on the screen now.
@@ -47,11 +49,15 @@ pub enum Out {
     Keep { name: String, text: String },
     /// End the match, or this machine's part in it.
     Leave,
+    /// The same, but the client asks first.
+    AskToLeave,
     Sound(Heard),
     /// Put the system's pointer here, in pixels of the window.
     Pointer { x: f32, y: f32 },
     /// What somebody did in one of the contexts of [`crate::Table::set_before`].
     Before { seat: usize, act: wusel_input::mapper::Act },
+    /// What somebody did on what lies over their view ([`crate::Table::lay_over`]).
+    Covered { seat: usize, done: wusel_input::cover::Done },
     /// Somebody joined or left, or a controller is gone or back.
     Seat { seat: usize, event: SeatEvent },
 }

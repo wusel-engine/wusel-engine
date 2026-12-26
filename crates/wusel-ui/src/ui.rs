@@ -387,6 +387,8 @@ pub struct Ui {
     pub hour: f32,
     /// Draw a pointer for each mouse.
     pub pointers: bool,
+    /// Whoever uses a mouse sees what its buttons do, too, where a map is worked on.
+    pub mouse_hints: bool,
     /// The same for whoever moves a pointer with a controller or with keys.
     pub pad_pointers: bool,
     /// How large they are, times the usual.
@@ -467,6 +469,7 @@ impl Ui {
             calm: false,
             hour: 12.0,
             pointers: false,
+            mouse_hints: false,
             pad_pointers: false,
             pointer_size: 1.0,
             system_keyboard: entry::SYSTEM,
@@ -782,6 +785,25 @@ impl Ui {
         self.settle_all();
     }
 
+    /// A sheet goes there and does not appear anew. `top`: it shows something else now, from its
+    /// beginning.
+    pub fn place_sheet(&mut self, id: impl Into<Id>, at: Place, top: bool) {
+        let id = id.into();
+        if let Some(l) = self.layers.iter_mut().find(|l| l.id == id && l.sheet.is_some()) {
+            (l.sheet, l.arranged) = (Some(at), false);
+            if top {
+                l.memory.scrolls.clear();
+            }
+            self.fresh = true;
+        }
+    }
+
+    /// Where a sheet lies, in pixels of the window.
+    pub fn sheet_rect(&self, id: impl Into<Id>) -> Option<Rect> {
+        let id = id.into();
+        self.layers.iter().find(|l| l.id == id && l.sheet.is_some() && l.laid).map(|l| l.at)
+    }
+
     /// The same page with new content. Focus and scrolling stay.
     pub fn set(&mut self, id: impl Into<Id>, source: impl Into<Source>) {
         let id = id.into();
@@ -971,14 +993,14 @@ impl Ui {
         self.layers[l].memory.here[seat]
     }
 
+    /// `id` may also be the name of a row of a long list.
     pub fn focus(&mut self, seat: usize, id: impl Into<Id>, index: usize) {
         let id = id.into();
         if let Some(l) = self.layer_of(seat) {
             self.ready(l);
-            if let Some(i) = self.layers[l].tree.find(id)
-                && self.allowed(l, i, seat)
-            {
-                self.go_to(l, seat, Spot { id, index });
+            let there = self.layers[l].tree.find(id).filter(|i| self.allowed(l, *i, seat)).map(|_| Spot { id, index });
+            if let Some(to) = there.or_else(|| self.named(l, seat, id)) {
+                self.go_to(l, seat, to);
             }
         }
     }
@@ -995,7 +1017,12 @@ impl Ui {
         let t = &self.layers[l].tree;
         let mut out = Vec::new();
         for (i, it) in t.items.iter().enumerate().filter(|(_, it)| it.can_focus()) {
-            let view = self.seen_in(l, i);
+            let mut view = self.seen_in(l, i);
+            if matches!(it.node.kind, Kind::Rows(_)) {
+                // (a list is a window itself: its other rows wait above and below it)
+                let (x, y) = self.shift(l, i);
+                view = view.cut(&it.view.shift(x, y));
+            }
             let mut take = |id: Id, r: Rect| {
                 let (x, y) = r.center();
                 if view.contains(x, y) {
@@ -1451,29 +1478,47 @@ impl Ui {
     }
 
     /// Everything a person can go to. What is scrolled out of sight only
-    /// counts in the windows around `from`.
+    /// counts in the windows around `from`; but of a window with nothing else in
+    /// sight, such as a long text that leads on at its end, the nearest thing
+    /// stands for all of it.
     fn candidates(&self, l: usize, seat: usize, from: usize) -> Vec<(usize, Rect)> {
         let t = &self.layers[l].tree;
         let mut out = Vec::new();
+        // window, how far away, what, where the window is
+        let mut hidden: Vec<(usize, f32, usize, Rect)> = Vec::new();
         for i in 0..t.items.len() {
             if !self.allowed(l, i, seat) {
                 continue;
             }
             let r = self.target(l, i);
             let mut w = t.items[i].window;
+            let (mut c, mut hides) = (r.center(), None);
             let mut seen = true;
             while w != NONE && seen {
                 if from == NONE || !t.is_inside(from, w) {
                     let (x, y) = self.shift(l, w);
-                    let c = r.center();
-                    seen = t.items[w].view.shift(x, y).contains(c.0, c.1);
+                    let view = t.items[w].view.shift(x, y);
+                    if !view.contains(c.0, c.1) {
+                        // (a window that is out of sight itself)
+                        seen = hides.is_none();
+                        hides = Some((w, focus::away(view, c), view));
+                        c = view.center();
+                    }
                 }
                 w = t.items[w].window;
             }
-            if seen {
-                out.push((i, r));
+            match hides {
+                _ if !seen => {}
+                None => out.push((i, r)),
+                Some((w, far, view)) => match hidden.iter_mut().find(|h| h.0 == w) {
+                    Some(h) if h.1 <= far => {}
+                    Some(h) => (h.1, h.2) = (far, i),
+                    None => hidden.push((w, far, i, view)),
+                },
             }
         }
+        hidden.retain(|h| !out.iter().any(|o| t.is_inside(o.0, h.0)));
+        out.extend(hidden.into_iter().map(|h| (h.2, h.3)));
         out
     }
 
@@ -2730,7 +2775,8 @@ impl Ui {
         } else if input.hints(who) == Hints::None {
             who = (0..MAX_SEATS).find(|s| self.seats[*s].used && input.hints(*s) != Hints::None).unwrap_or(who);
         }
-        let set = HintSet::of(input, who);
+        let mouse = || self.mouse_hints.then(|| HintSet::of_mouse(input, who)).flatten();
+        let set = HintSet::of(input, who).or_else(mouse);
         self.show_hints(who, set);
         if input.devices.pads().next().is_some() {
             self.has_buttons();

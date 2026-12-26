@@ -64,7 +64,7 @@ impl Scene {
     /// The buttons for fingers, as they are now.
     pub fn lay_fingers(&mut self) {
         let has = self.touch_ui && crate::options::on("touch_buttons");
-        let there = There { minute: has && self.may_skip(), view: has.then_some(self.select_mode), signals: self.has_signal_button(), question: self.touch_ui };
+        let there = There { minute: has && self.may_skip(), view: has.then_some(self.select_mode), signals: self.has_signal_button(), question: self.touch_ui, chat: None };
         let density = crate::home::folders::density() / self.stretched.max(0.1);
         self.ui.fingers = self.fingers.lay(there, self.open_land(self.ui.screen), density, crate::ui::fingers::LEAST).to_vec();
         self.ui.help_at = self.fingers.question();
@@ -161,6 +161,23 @@ impl Scene {
         }
         for (text, at, from) in lines {
             self.ui.push_signal(text, at, from);
+        }
+    }
+
+    /// What the scripts of the map and of modes have said.
+    pub(super) fn listen_to_scripts(&mut self) {
+        let viewer = [self.viewer()];
+        let names = || {
+            let mut names: BTreeMap<u8, String> = self.session.player_names().into_iter().collect();
+            names.extend(self.company.iter().cloned());
+            names
+        };
+        let place = |at: [u16; 2]| Pos::new(at[0].into(), at[1].into());
+        for (_, told) in self.ear.listen(self.session.running(), &viewer, names) {
+            match told {
+                crate::told::Told::Line { text, at, is_error } => self.ui.push_message(text, at.map(place), is_error),
+                crate::told::Told::Look(at) => self.center_on(place(at)),
+            }
         }
     }
 

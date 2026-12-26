@@ -186,9 +186,6 @@ impl Menu {
         if cell == "preset-other" {
             return Some((self.t("presets-other"), self.other_items()));
         }
-        if cell == "game" {
-            return Some((self.t("options-game"), self.option_game_items()));
-        }
         if cell == "show-door" {
             return Some((self.t("watch-together"), self.show_doors()));
         }
@@ -215,7 +212,7 @@ impl Menu {
             "preset-other" => return self.other_chosen(ui, seat, choice),
             "show-door" => return self.show_door_chosen(ui, choice),
             // as if somebody had gone there with the arrows
-            "filter:group" | "category" | "group" | "game" => {
+            "filter:group" | "category" | "group" => {
                 let e = Event { seat, page: id(self.page()), id: id(cell), index: 0, what: What::Choose(choice) };
                 return self.event(ui, &e);
             }
@@ -377,6 +374,10 @@ impl Menu {
             text.push(self.t("temper-own"));
         }
         text.push(self.cheat_text(&c.cheats));
+        if let Some(h) = c.head() {
+            let more = [("goods", h.goods), ("people", h.people), ("soldiers", h.soldiers)].map(|(k, n)| (k, n.to_string()));
+            text.push(plain(&self.tw("cheat-start-what", &more.each_ref().map(|(k, n)| (*k, n.as_str())))));
+        }
         text.retain(|t| !t.is_empty());
         Body::Story { title: self.computer_name(c).into(), text: text.join("\n\n").into(), pic: None }
     }
@@ -494,6 +495,9 @@ impl Menu {
         if then == Then::Cheats {
             return self.out(Out::Cheats(answer > 0));
         }
+        if then == Then::Away {
+            return self.out(Out::Away([Away::Stay, Away::Leave, Away::Save][answer.min(2)]));
+        }
         if then == Then::Read {
             return self.news_seen();
         }
@@ -502,9 +506,10 @@ impl Menu {
         }
         let typed = text.trim().to_string();
         match then {
-            Then::Client | Then::Nothing | Then::Ended | Then::Cheats | Then::Read => {}
+            Then::Client | Then::Nothing | Then::Ended | Then::Away | Then::Cheats | Then::Read => {}
             Then::Do(all) => all.into_iter().for_each(|o| self.out(o)),
             Then::Source(id) => self.show_source(ui, &id),
+            Then::Offer => self.offer_answered(ui, answer),
             Then::Experiments => self.show_experiments(ui),
             Then::OpenAnyway(campaign, mission) => self.open_anyway(ui, &campaign, &mission, answer == 1),
             Then::Remove => self.out(Out::Installing(SetupStep::Remove { all: answer == 1 })),

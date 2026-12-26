@@ -60,6 +60,10 @@ fn open_with(mut demo: Demo, look: &Arc<Look>, scene: &str, (w, h, seat): (u32, 
         _ => {}
     }
     assert_eq!(ui.page(), Some(page), "{scene}");
+    // At first nothing is chosen on these.
+    for page in [Page::Shares, Page::Transport, Page::Output] {
+        ui.state.choose(page, Good::Plank);
+    }
     (demo, ui)
 }
 
@@ -103,33 +107,48 @@ fn press(demo: &mut Demo, ui: &mut Ui, name: &str) -> Vec<Action> {
 /// A page with everything at its place: inside, not over each other, with
 /// pictures the game has.
 fn check(what: &str, demo: &Demo, ui: &Ui, real: bool) {
+    let faults = faults(demo, ui, real);
+    assert!(faults.is_empty(), "{what}: {}", faults.join("\n"));
+}
+
+/// What is not at its place on a page, see [`check`].
+fn faults(demo: &Demo, ui: &Ui, real: bool) -> Vec<String> {
+    let mut faults = Vec::new();
     let shown = ui.shown(demo);
     let view = rect(0, 0, ui.size.0, ui.size.1);
     let area = shown.window.unwrap_or(view);
-    assert!(view.holds(area), "{what}: window {area:?} in {view:?}");
+    if !view.holds(area) {
+        faults.push(format!("window {area:?} in {view:?}"));
+    }
     for i in &shown.items {
-        assert!(area.holds(i.at) && !i.at.is_empty(), "{what}: {i:?} outside {area:?}");
+        if !area.holds(i.at) || i.at.is_empty() {
+            faults.push(format!("{i:?} outside {area:?}"));
+        }
         if let Kind::Text { text, wrap: true, font, .. } = &i.kind {
             let (font, lines) = item::wrapped(&ui.look, *font, shown.size, text, i.at);
             let high = lines.len() as i32 * ui.look.height(font, shown.size);
-            assert!(high <= i.at.h, "{what}: {text} needs {high} of {}", i.at.h);
+            if high > i.at.h {
+                faults.push(format!("{text} needs {high} of {}", i.at.h));
+            }
+        }
+        if ui.small && i.is_live() && (i.at.w < 23 || i.at.h < 20) {
+            faults.push(format!("too small for a finger: {i:?}"));
         }
     }
-    let over = layout::collisions(&shown.items);
-    if let Some((a, b)) = over.first() {
-        panic!("{what}: {:#?} over {:#?}", shown.items[*a], shown.items[*b]);
-    }
-    if ui.small {
-        for i in shown.items.iter().filter(|i| i.is_live()) {
-            assert!(i.at.w >= 23 && i.at.h >= 20, "{what}: too small for a finger: {i:?}");
-        }
+    for (a, b) in layout::collisions(&shown.items) {
+        faults.push(format!("{:?} over {:?}", shown.items[a], shown.items[b]));
     }
     for d in ui.paint(demo) {
         if let Draw::Quad { pic, to, .. } = d {
-            assert!(!real || ui.look.knows(pic), "{what}: no picture {pic:?}");
-            assert!(to.w > 0 && to.h > 0, "{what}: {pic:?} {to:?}");
+            if real && !ui.look.knows(pic) {
+                faults.push(format!("no picture {pic:?}"));
+            }
+            if to.w <= 0 || to.h <= 0 {
+                faults.push(format!("{pic:?} {to:?}"));
+            }
         }
     }
+    faults
 }
 
 fn everything(people: People) {
@@ -137,6 +156,8 @@ fn everything(people: People) {
 }
 
 fn everything_of(people: People, guest: Option<Guest>) {
+    // All pages at once, so that one run tells everything there is to repair.
+    let mut all_faults = Vec::new();
     for (n, look) in looks().iter().enumerate() {
         for (scene, ..) in scenes() {
             for (v, view) in VIEWS.into_iter().enumerate() {
@@ -152,13 +173,17 @@ fn everything_of(people: People, guest: Option<Guest>) {
                     assert!(folds == 1 || ui.small || scene == "end");
                     for fold in 0..folds {
                         ui.fold = fold;
-                        let what = format!("{people:?} {guest:?} {scene} {view:?} {} fold {fold}", look.language as u8);
-                        check(&what, &demo, &ui, n > 0);
+                        let here = faults(&demo, &ui, n > 0);
+                        if let Some(first) = here.first() {
+                            let what = format!("{people:?} {guest:?} {scene} {view:?} {} fold {fold}", look.language as u8);
+                            all_faults.push(format!("{what}: {} faults, first: {first}", here.len()));
+                        }
                     }
                 }
             }
         }
     }
+    assert!(all_faults.is_empty(), "{} pages:\n{}", all_faults.len(), all_faults[..all_faults.len().min(40)].join("\n"));
 }
 
 #[test]
@@ -283,6 +308,44 @@ fn a_controller_is_enough() {
 
 fn set(setting: Setting, value: u16) -> Action {
     Action::Set(setting, value)
+}
+
+/// What the match asks opens by itself, and can be put off.
+#[test]
+fn questions_of_the_match() {
+    let (mut demo, mut ui) = plain("stock");
+    demo.select("question");
+    ui.tick(&demo, 1000);
+    assert_eq!(ui.page(), Some(Page::Asked));
+    // (somebody was about to click something else)
+    assert_eq!(press(&mut demo, &mut ui, "Let them in"), []);
+    assert_eq!(ui.page(), Some(Page::Asked));
+    // later: it waits over the map
+    send(&mut demo, &mut ui, Event::Key(Key::Back));
+    assert_eq!(ui.page(), Some(Page::Stock));
+    let reminder = ui.reminder(&demo).expect("a way back to the question");
+    let (x, y) = reminder.at.center();
+    assert!(ui.covers(&demo, Some((x * ui.scale as i32, y * ui.scale as i32))));
+    ui.show(Page::Asked);
+    assert!(ui.reminder(&demo).is_none());
+    ui.tick(&demo, 2000);
+    assert_eq!(press(&mut demo, &mut ui, "Send them away"), [Action::Answer { question: 1, choice: 1 }]);
+    // answered: it does not come back while the order is on its way
+    ui.tick(&demo, 2100);
+    assert!(ui.page() == Some(Page::Stock) && ui.reminder(&demo).is_none());
+    // somebody else was faster, or there is no time left
+    demo.asked = demo.asked.map(|a| Asked { id: 2, ..a });
+    ui.tick(&demo, 3000);
+    assert_eq!(ui.page(), Some(Page::Asked));
+    demo.asked = None;
+    ui.tick(&demo, 3100);
+    assert_eq!(ui.page(), Some(Page::Stock));
+    // nobody is disturbed while writing or placing something
+    send(&mut demo, &mut ui, Event::Key(Key::ChatAll));
+    demo.select("question");
+    demo.asked = demo.asked.map(|a| Asked { id: 3, ..a });
+    ui.tick(&demo, 4000);
+    assert!(ui.page() == Some(Page::Stock) && ui.reminder(&demo).is_some());
 }
 
 /// Every kind of button, by its hint: the numbers are those of the texts.
@@ -420,11 +483,11 @@ fn buttons_of_the_interface() {
     assert_eq!(ui.page(), Some(Page::Selected));
     press(&mut demo, &mut ui, "Text 88");
     assert_eq!(press(&mut demo, &mut ui, "Text 231"), [Action::Crush(7)]);
-    assert_eq!(ui.page(), Some(Page::Build(0)));
+    assert_eq!(ui.page(), None, "as at the start");
     // A game that is loaded is seen, not the list it was in.
     let (mut demo, mut ui) = plain("saves");
     assert_eq!(press(&mut demo, &mut ui, "Menu 213"), [Action::Load("Savegame 1".into())]);
-    assert_eq!(ui.page(), Some(Page::Build(0)));
+    assert_eq!(ui.page(), None);
     // Goods are moved in the chain.
     let (mut demo, mut ui) = plain("transport");
     let first = demo.transport[..3].to_vec();
@@ -435,7 +498,7 @@ fn buttons_of_the_interface() {
     press(&mut demo, &mut ui, "Text 99");
     assert_eq!(demo.transport[..3], first);
     press(&mut demo, &mut ui, "Text 102");
-    assert_eq!(demo.transport.last(), Some(&first[0]));
+    assert!(demo.transport.iter().position(|g| *g == first[0]) > Some(20));
     // Messages: seen, read, and back.
     let (mut demo, mut ui) = plain("stock");
     let done = press(&mut demo, &mut ui, "Text 173");
@@ -545,17 +608,70 @@ fn the_small_map() {
     assert!(matches!(&done[..], [Action::Go { at: Spot::Map(p), how: Go::Normal }] if near(p)), "{done:?}");
     // Its buttons lie beside it.
     let show = ui.map_show();
-    assert_eq!(show, MapShow { land: Land::Players, settlers: Dots::All, buildings: true });
+    assert_eq!(show, MapShow { land: Land::Landscape, settlers: Dots::Soldiers, buildings: true });
     let places = panel(Size::Medium);
     for (x, y) in [places.land, places.settlers, places.buildings] {
         assert!(click(&mut demo, &mut ui, (x + 10, y + 10), Button::Left).is_empty());
     }
-    assert_eq!(ui.map_show(), MapShow { land: Land::Simple, settlers: Dots::Soldiers, buildings: false });
+    assert_eq!(ui.map_show(), MapShow { land: Land::Players, settlers: Dots::All, buildings: false });
     // Held, the view follows.
     point(&mut demo, &mut ui, at);
     send(&mut demo, &mut ui, Event::Pressed(Button::Left));
     let done = send(&mut demo, &mut ui, Event::Moved { x: at.0 as f32 + 9.0, y: at.1 as f32 });
     assert!(matches!(done[..], [Action::GoTo(_)]));
+}
+
+/// What the pages of the running original look like before somebody has touched them.
+#[test]
+fn at_the_start() {
+    let look = Arc::new(Look::plain());
+    let mut demo = Demo::new(People::Roman, 2);
+    let mut ui = Ui::new(look, Options::vanilla(), 1024, 768, Seat::Desk);
+    ui.tick(&demo, 1);
+    assert_eq!(ui.page(), None);
+    let of = |ui: &Ui, demo: &Demo, is: fn(&Kind) -> bool| ui.shown(demo).items.into_iter().filter(|i| is(&i.kind)).collect::<Vec<_>>();
+    let marked = |k: &Kind| matches!(k, Kind::Button(b) if b.mark.is_some());
+    for page in [Page::Shares, Page::Transport, Page::Output] {
+        ui.show(page);
+        assert!(of(&ui, &demo, marked).is_empty(), "{page:?}");
+        assert!(of(&ui, &demo, |k| matches!(k, Kind::Bar { .. } | Kind::Chart { .. })).is_empty(), "{page:?}");
+    }
+    // Romans have 26 goods; those of others are dark, with no number.
+    ui.show(Page::Transport);
+    assert_eq!(of(&ui, &demo, |k| matches!(k, Kind::Button(b) if b.dot.is_some())).len(), 26);
+    ui.show(Page::Stock);
+    let foreign = of(&ui, &demo, |k| matches!(k, Kind::Button(b) if b.dark)).len();
+    assert_eq!(foreign, 8);
+    // How many there are and are being built, beside the picture.
+    ui.show(Page::Build(0));
+    let counts = |k: &Kind| matches!(k, Kind::Button(b) if b.counts.is_some());
+    assert!(!of(&ui, &demo, counts).is_empty());
+    // Two lines are the whole menu.
+    ui.show(Page::System);
+    let words = of(&ui, &demo, |k| matches!(k, Kind::Button(b) if b.plain && !b.label.is_empty()));
+    let words: Vec<_> = words.iter().map(|i| &i.act).collect();
+    assert!(matches!(words[..], [Act::All(_), Act::Show(Page::Quit)]), "{words:?}");
+    // After the first page the panel is not empty any more.
+    press(&mut demo, &mut ui, "Text 260");
+    press(&mut demo, &mut ui, "Text 232");
+    ui.close();
+    assert_eq!(ui.page(), Some(Page::Build(0)));
+}
+
+/// Goods change places among those that are shown; the others keep theirs.
+#[test]
+fn goods_of_others_stay() {
+    let (mut demo, mut ui) = plain("transport");
+    let known = |g: &Good| crate::kinds::is_made_by(*g, People::Roman, None);
+    demo.transport.insert(3, Good::Rice);
+    demo.transport.push(Good::Gems);
+    let before = demo.transport.clone();
+    let foreign = |all: &[Good]| all.iter().copied().filter(|g| !known(g)).collect::<Vec<_>>();
+    press(&mut demo, &mut ui, "Text 102");
+    let last = demo.transport.iter().copied().filter(known).next_back();
+    assert_eq!((last, foreign(&demo.transport)), (Some(before[0]), foreign(&before)));
+    press(&mut demo, &mut ui, "Text 99");
+    assert_eq!(demo.transport, before);
 }
 
 #[test]
@@ -909,6 +1025,24 @@ fn the_end() {
         ui.tick(&demo, 500);
         assert_ne!(ui.page(), Some(Page::End));
     }
+}
+
+/// A client with pages of its own is told, and no page opens in the panel.
+#[test]
+fn savegames_and_leaving_belong_to_the_client() {
+    let look = Arc::new(Look::plain());
+    let theirs = Options { client_saves: true, client_asks: true, ..Options::plus() };
+    let (mut demo, mut ui) = open(&look, People::Roman, "system", VIEWS[1], theirs);
+    for (label, action) in [("Text 259", Action::Saves { load: false }), ("Menu 213", Action::Saves { load: true }), ("Text 260", Action::AskToLeave)] {
+        assert_eq!(press(&mut demo, &mut ui, label), [action]);
+        assert_eq!(ui.page(), Some(Page::System));
+    }
+    let (mut demo, mut ui) = open(&look, People::Roman, "resources", VIEWS[1], theirs);
+    let mut said = Vec::new();
+    for _ in 0..3 {
+        said.extend(send(&mut demo, &mut ui, Event::Key(Key::Back)));
+    }
+    assert!(said.contains(&Action::AskToLeave) && ui.page() != Some(Page::Quit), "{said:?}");
 }
 
 /// A demo with a bar that counts two things.

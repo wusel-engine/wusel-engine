@@ -179,6 +179,15 @@ impl Menu {
         lines
     }
 
+    /// "music, 2 maps"
+    fn lent_by(&self, c: &GameCopy) -> String {
+        let l = c.lends;
+        let parts = [(l.music, "lends-music"), (l.films, "lends-films"), (l.texts, "lends-texts")];
+        let mut parts: Vec<String> = parts.into_iter().filter(|p| p.0).map(|p| self.t(p.1)).collect();
+        parts.extend((l.maps > 0).then(|| self.maps_of(l.maps)));
+        parts.join(", ")
+    }
+
     fn here_lines(&self, h: &Here, name: bool) -> Vec<String> {
         let size = if h.bytes > 0 { self.megabytes(h.bytes) } else { String::new() };
         let mut lines = vec![Menu::line(&[if name { &h.title } else { "" }, &self.maps_of(h.maps), &size, &h.when])];
@@ -205,8 +214,12 @@ impl Menu {
                 (title, text)
             }
             Row::Copy(c) => {
-                let more = if c.used { "copy-used-text" } else { "copy-other-text" };
-                (self.t(&format!("game-{}", c.tag)), plain(&format!("{}\n\n{}", self.copy_lines(c).join("\n"), self.t(more))))
+                let more = match self.lent_by(c) {
+                    _ if c.used => self.t("copy-used-text"),
+                    what if what.is_empty() => self.t("copy-other-text"),
+                    what => self.tw("copy-lends", &[("what", &what)]),
+                };
+                (self.t(&format!("game-{}", c.tag)), plain(&format!("{}\n\n{more}", self.copy_lines(c).join("\n"))))
             }
             Row::Part(s, h) => (h.title.clone(), plain(&format!("{}\n\n{}", self.here_lines(h, false).join("\n"), self.tw("part-of", &[("name", &s.name)])))),
             Row::Found(_, f) => {
@@ -525,10 +538,7 @@ impl Menu {
                 // (of the game that these graphics are for)
                 let source = self.chosen_row(&self.source_items(), &self.at.sources.list).and_then(|n| self.source_named(&n));
                 let game = source.and_then(|r| if let Row::Source(s) | Row::Part(s, _) = r { s.games.first().cloned() } else { None });
-                self.at.options.text.clear();
-                self.at.options.game = game.filter(|g| self.world.installed(g));
-                self.at.options.category = "optcat-display".into();
-                return self.open(ui, "advanced");
+                return self.open_options_of(ui, &game.unwrap_or_default());
             }
             "library" | "own-copies" => return self.open(ui, &name),
             _ => {}

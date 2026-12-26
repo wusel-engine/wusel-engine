@@ -6,7 +6,7 @@
 use crate::common;
 use common::*;
 use std::time::Instant;
-use wusel_input::device::PadButton;
+use wusel_input::device::{MouseButton, PadButton};
 use wusel_input::key::Key;
 use wusel_play_s3::options::{Options, Style};
 use wusel_play_s3::{Files, Guise, Out, trial};
@@ -222,6 +222,39 @@ fn the_statistics_of_the_match() {
     desk.table.set_options(&state, with(false));
     desk.key_with(Key::ShiftLeft, Key::F8);
     assert_eq!(asked(&mut desk), 0);
+}
+
+/// Something of the client lies beside the page of a building: what happens on it is for the client, all
+/// else for the match, and the client learns which building is selected.
+#[test]
+fn beside_the_page_of_a_building() {
+    use wusel_input::cover::What;
+    let Some(mut desk) = desk_of(&[Some(0)], &OWN, options(), &[]) else { return };
+    let asked = |desk: &mut Desk| -> Vec<What> {
+        std::mem::take(&mut desk.outs).into_iter().filter_map(|o| if let Out::Covered { seat: 0, done } = o { Some(done.what) } else { None }).collect()
+    };
+    let state = desk.state.clone();
+    assert_eq!(desk.table.house(&state, 0), None);
+    let own = state.buildings.iter().find(|b| b.player == 0 && b.is_finished()).map(|b| (b.id, b.kind.name().to_string()));
+    let (id, name) = own.expect("a building");
+    desk.table.place_mut(0).me.selection.choose_building(id);
+    desk.wait(0.3);
+    let (of, [x, y, w, h]) = desk.table.house(&state, 0).expect("its page");
+    assert_eq!(of, name);
+    assert!(w > 50.0 && h > 50.0, "{w} x {h}");
+    // right of the page, over the land, where a click would choose something else
+    let at = (x + w + 60.0, y + 60.0);
+    desk.table.lay_over(0, Some([at.0 - 50.0, at.1 - 50.0, 100.0, 100.0]));
+    desk.click(at);
+    assert_eq!(asked(&mut desk), [What::Moved, What::Click { down: true }, What::Click { down: false }]);
+    desk.click_with(MouseButton::Right, at);
+    assert!(asked(&mut desk).iter().all(|w| *w == What::Moved), "no order is given through it");
+    desk.key(Key::Escape);
+    assert_eq!(asked(&mut desk), [What::Back]);
+    assert_eq!(desk.table.house(&state, 0).map(|h| h.0), Some(name), "the match has heard of nothing");
+    desk.table.lay_over(0, None);
+    desk.key(Key::Escape);
+    assert_eq!(asked(&mut desk), []);
 }
 
 /// The help tells what the buttons do that can be seen, and which building is selected.

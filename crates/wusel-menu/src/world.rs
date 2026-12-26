@@ -48,6 +48,8 @@ pub struct World {
     pub progress: Progress,
     /// The one preset of all campaigns: 0 Vanilla, 1 Vanilla+, 2 Recommended.
     pub campaign_preset: usize,
+    /// A briefing is being read aloud.
+    pub speaking: bool,
 
     /// From `wusel_catalog::MapList`, in any order.
     pub maps: Vec<MapEntry>,
@@ -81,9 +83,10 @@ pub struct World {
     pub replays: Vec<Replay>,
 
     pub options: Vec<Opt>,
-    /// The few that most people look for, by the parts of the page `options`: the text
-    /// `page-options-<part>` (none for an empty one), and keys, or `topic:<name>`.
-    pub short: Vec<(String, Vec<String>)>,
+    /// The tabs of the page `options`.
+    pub groups: Vec<OptTab>,
+    /// Lines that set several options alike: `opt-<name>` in the client's texts, and keys.
+    pub together: Vec<(String, Vec<String>)>,
     /// Options that belong together, each with a page of their own: a name (`page-topic-<name>`), and keys.
     pub topics: Vec<(String, Vec<String>)>,
     /// The pages lie over a match of this game: only its options are shown.
@@ -127,6 +130,9 @@ pub struct World {
     pub handing_failed: Option<String>,
     /// Computer players people here have made or taken from others.
     pub minds: Vec<Mind>,
+    /// Modes for matches (`wusel_match::modes::all`), and the folder with those of the player.
+    pub modes: Vec<wusel_match::modes::Found>,
+    pub modes_folder: Option<PathBuf>,
     pub generator: Generator,
     pub recent: Vec<Recent>,
     pub honours: Vec<Honour>,
@@ -148,6 +154,8 @@ pub struct World {
     pub installing: Option<Installing>,
     /// Copies of the games in a folder of ours; `None`: this is not the place for it.
     pub own_copies: Option<OwnCopies>,
+    /// Everything in one folder, to take along. `None`: not here, as on a phone.
+    pub edition: Option<Edition>,
     /// A button of the platform on the start page: name and help.
     pub extra: Option<(String, String)>,
 
@@ -159,6 +167,8 @@ pub struct World {
     pub ended: Option<Ended>,
     /// Only a question lies over the match, so nothing stands on the first page.
     pub bare: bool,
+    /// The match below, for the page with its savegames.
+    pub saving: Option<Saving>,
     /// Everybody in the match below, where people may cheat; empty: they may not.
     pub players: Vec<Somebody>,
     /// What goes with a report to the makers of the program ([`Out::AskReport`](crate::Out::AskReport)).
@@ -324,6 +334,8 @@ pub struct Can {
     pub code: bool,
     pub ranked: bool,
     pub watch: bool,
+    /// Whoever reads the briefings aloud can be heard.
+    pub speak: bool,
     /// The system has a window to choose a folder.
     pub folders: bool,
     /// And one to choose a file.
@@ -351,6 +363,7 @@ impl Default for Can {
             code: false,
             ranked: false,
             watch: false,
+            speak: true,
             folders: true,
             files: true,
             downloads: true,
@@ -450,6 +463,45 @@ impl OwnCopy {
     }
 }
 
+/// The program, the games and all that is the player's, in one folder or file.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Edition {
+    /// Where it goes. Empty: nobody has said it yet.
+    pub folder: String,
+    /// How much still fits there; `None`: the system does not tell.
+    pub free: Option<u64>,
+    pub rows: Vec<EditionPart>,
+    /// We are still looking how large they are.
+    pub looking: bool,
+    /// It is being made: how much of it is done (0 to 1).
+    pub part: Option<f32>,
+    /// Why it did not work, ready to read.
+    pub failed: Option<String>,
+    /// It is complete, and here.
+    pub done: Option<PathBuf>,
+    /// This program runs from such a folder. On this computer it would all go here.
+    pub back: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EditionPart {
+    /// A game, `hd` as in [`OwnCopy`], or `program`, `fetched`, `settings`, `saves`.
+    pub tag: String,
+    pub bytes: u64,
+    pub on: bool,
+}
+
+impl Edition {
+    /// Of what is wanted.
+    pub fn bytes(&self) -> u64 {
+        self.rows.iter().filter(|r| r.on).map(|r| r.bytes).sum()
+    }
+
+    pub fn is_full(&self) -> bool {
+        self.free.is_some_and(|f| f < self.bytes())
+    }
+}
+
 /// One copy of a game: many people have several.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct GameCopy {
@@ -467,6 +519,16 @@ pub struct GameCopy {
     pub ours: Option<String>,
     /// What it lacks, if it cannot be played.
     pub lacks: Option<String>,
+    /// Not in use, but this is read from it, as the copy in use lacks it.
+    pub lends: Lends,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Lends {
+    pub music: bool,
+    pub films: bool,
+    pub texts: bool,
+    pub maps: usize,
 }
 
 /// The parts of the page `sources` beside the games.
@@ -615,6 +677,39 @@ pub struct Save {
     pub picture: Option<Picture>,
     /// Somebody cheated in the match.
     pub cheated: bool,
+    /// So many play in it; 0: nobody knows.
+    pub players: u8,
+    /// Of a match that was left without saving it: it stands before all others.
+    pub unsaved: bool,
+    /// Seconds since 1970, to compare them.
+    pub written: u64,
+}
+
+/// What somebody says who was about to leave the match below the pages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Away {
+    /// They play on.
+    Stay,
+    Leave,
+    /// Save it, and then leave.
+    Save,
+}
+
+/// The savegames of the match below the pages (page `saving`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Saving {
+    /// The games that are played in it; empty: savegames of all games are shown.
+    pub games: Vec<GameId>,
+    /// It is played in a network: its savegames are those of network games.
+    pub network: bool,
+    /// Another one can take its place.
+    pub can_load: bool,
+    /// As savegames name its map: those of the same one come first.
+    pub map: String,
+    /// The name of a new one, if nobody types another. Empty: it cannot be saved.
+    pub name: String,
+    /// What is lost when another one is loaded; empty: nothing worth a question.
+    pub lost: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -711,6 +806,19 @@ pub enum Net {
     Ready,
     Busy,
     Failed(String),
+}
+
+/// A tab of the page `options`: `page-options-tab-<name>`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OptTab {
+    /// `general`, `match`, or the tag of a game.
+    pub name: String,
+    /// What it shows at first: headings (`page-options-<heading>`, none for an empty one), and keys of
+    /// options or names of [`World::together`].
+    pub first: Vec<(String, Vec<String>)>,
+    /// More that is here, whatever games it is for. All other options stand in the groups of their
+    /// games, those of all games in `general`.
+    pub more: Vec<String>,
 }
 
 /// An option. Its name is the text `opt-<key>`, its help (one or two sentences) `opt-<key>-desc`
@@ -1232,6 +1340,8 @@ pub enum Update {
     Loading(f32),
     /// This version starts next time.
     Ready(String),
+    /// There is this version, but nothing can be written to where the program lies.
+    Closed(String),
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1326,6 +1436,8 @@ pub enum Picture {
     Painting(String, &'static str),
     /// Campaign, mission.
     Mission(String, String),
+    /// The same with everybody's place on it.
+    Briefing(String, String),
     Map(PathBuf),
     /// The map of the match several times side by side, whole and without borders
     /// (`wusel_catalog::Ground::whole`).
@@ -1376,7 +1488,7 @@ impl Picture {
     pub fn is_made(&self) -> bool {
         use Picture::*;
         match self {
-            Campaign(_) | Emblem(_) | Painting(..) | Mission(..) | Map(_) | Repeated { .. } | Land(_) | Offer(_) | Generated(_) | Symmetry(..) => true,
+            Campaign(_) | Emblem(_) | Painting(..) | Mission(..) | Briefing(..) | Map(_) | Repeated { .. } | Land(_) | Offer(_) | Generated(_) | Symmetry(..) => true,
             Save(_) | Replay(_) | Tribe(_) | Seen(_) | Game(_) | Picture::Report => true,
             Subject(_, _, kind, _) | Dressed(_, _, kind, ..) => matches!(kind, self::Subject::Building | self::Subject::Unit | self::Subject::Good),
             Honour(_) => false,

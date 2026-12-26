@@ -332,6 +332,12 @@ pub struct Game {
     /// From a savegame before format 6: `rebuild_derived` puts the ground around objects right.
     #[serde(skip)]
     pub(crate) old_ground: bool,
+    /// See [`Game::set_ahead`].
+    #[serde(skip)]
+    pub(crate) ahead: u32,
+    /// See [`Game::set_steeper`].
+    #[serde(skip)]
+    pub(crate) steeper: u32,
     #[serde(skip)]
     pub rules: Option<Arc<Rules>>,
     /// Map script state: Lua, events, lost/won flags.
@@ -361,6 +367,12 @@ pub struct Game {
     /// What this tick has to tell the players: whom, where, what.
     #[serde(skip)]
     pub notices: Vec<(u8, Pos, crate::notices::Notice)>,
+    /// What a script may ask for (happened.rs).
+    #[serde(skip)]
+    pub(crate) happened: Vec<crate::happened::Happened>,
+    /// Whose doing it is that a building falls now; 0: nobody's.
+    #[serde(skip)]
+    pub(crate) culprit: u8,
     /// What began at a house in this tick, for those who look at it: the `TRIGGER_*` that a step
     /// of its worker's list names, or [`crate::ids::HERD`].
     #[serde(skip)]
@@ -389,6 +401,12 @@ pub struct Game {
     /// Rule changes beyond the original this game was started with.
     #[serde(default)]
     pub tweaks: Tweaks,
+    /// What a script does not let players build and train (forbidden.rs).
+    #[serde(default)]
+    pub forbidden: Vec<crate::forbidden::Forbidden>,
+    /// What a script lets players see (scripted.rs).
+    #[serde(default)]
+    pub revealed: Vec<crate::scripted::Revealed>,
 }
 
 /// Rule changes beyond the original game (the engine's gameplay options),
@@ -448,6 +466,9 @@ pub struct Tweaks {
     pub transport_order: u8,
     /// No option: players who have lost still give orders, as in matches from before format 9.
     pub beaten_command: bool,
+    /// A script decides who wins and who is out, not the usual rule
+    /// (`wusel_match::script`).
+    pub script_decides: bool,
     /// What the players have agreed on (`agreed.rs`).
     pub agreed: crate::agreed::Agreed,
 }
@@ -587,6 +608,8 @@ impl Game {
             requests: vec![Vec::new(); good::COUNT],
             tiling: None,
             old_ground: false,
+            ahead: 0,
+            steeper: 0,
             rules: Some(rules),
             script: crate::script::ScriptState::new(setup),
             mil: Default::default(),
@@ -597,6 +620,8 @@ impl Game {
             spells: Default::default(),
             work_offset: (0, 0),
             notices: Vec::new(),
+            happened: Vec::new(),
+            culprit: 0,
             stirs: Vec::new(),
             falls: Vec::new(),
             waits: Default::default(),
@@ -605,6 +630,8 @@ impl Game {
             dark: Default::default(),
             explore: None,
             tweaks: Tweaks::default(),
+            forbidden: Vec::new(),
+            revealed: Vec::new(),
         };
         g.dark.players = played;
         g.rules = g.rules.take().map(|r| g.dark_rules(r));
@@ -1177,6 +1204,7 @@ impl Game {
         self.tick = self.tick.wrapping_add(1);
         self.ai.units_moved();
         self.notices.clear();
+        self.happened.clear();
         self.stirs.clear();
         self.falls.clear();
         for (p, c) in commands {

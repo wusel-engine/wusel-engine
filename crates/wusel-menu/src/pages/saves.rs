@@ -70,7 +70,7 @@ impl Menu {
         })
     }
 
-    fn save_named(&self, name: &str) -> Option<&Save> {
+    pub(crate) fn save_named(&self, name: &str) -> Option<&Save> {
         let id = name.strip_prefix("save:")?;
         self.world.saves.iter().find(|s| s.id == id)
     }

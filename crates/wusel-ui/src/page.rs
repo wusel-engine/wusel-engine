@@ -197,6 +197,8 @@ pub struct Entry {
 pub enum Value {
     Switch(bool),
     Choice { names: Vec<Rc<str>>, at: usize },
+    /// The same for a few short names: all of them lie side by side where there is room.
+    Few { names: Vec<Rc<str>>, at: usize },
     Slider { v: f32, from: f32, to: f32, step: f32, unit: Rc<str> },
     /// Keys and buttons that do something; `waiting`: "press a key".
     Keys { chords: Vec<Vec<Icon>>, pad: PadKind, waiting: Option<Rc<str>> },
@@ -345,6 +347,16 @@ impl Items {
     }
 }
 
+impl Value {
+    /// The name of what is chosen.
+    pub fn chosen(&self) -> Option<&Rc<str>> {
+        match self {
+            Value::Choice { names, at } | Value::Few { names, at } => names.get(*at),
+            _ => None,
+        }
+    }
+}
+
 impl Entry {
     pub fn new(id: impl Into<Id>, name: &str, help: &str, value: Value) -> Entry {
         Entry { id: id.into(), name: name.into(), help: help.into(), value, changed: false, off: false, leads: false, mark: None }
@@ -354,6 +366,5 @@ impl Entry {
 /// What a button says that these are behind: the name and the value of the one that stands for them.
 pub fn leading(all: &[Entry]) -> Option<String> {
     let e = all.iter().find(|e| e.leads)?;
-    let Value::Choice { names, at } = &e.value else { return Some(e.name.to_string()) };
-    Some(names.get(*at).map_or_else(|| e.name.to_string(), |n| format!("{}: {}", e.name, n.trim_end())))
+    Some(e.value.chosen().map_or_else(|| e.name.to_string(), |n| format!("{}: {}", e.name, n.trim_end())))
 }

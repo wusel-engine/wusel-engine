@@ -7,11 +7,12 @@
 //! lies there is compared with the average of all players. A map is as fair
 //! as its weakest start.
 
-use crate::doc::{Document, Game, Layer, Resource};
+use crate::doc::{Document, Layer, Resource};
 use crate::land::{self, FAR};
 use crate::names::ObjectKind;
 use crate::terrain::{Kind, kinds};
-use crate::{s2, tidy};
+use crate::sites::Rules;
+use crate::tidy;
 
 /// Farther away nobody settles in the part of a match that decides it.
 pub const REACH: u16 = 100;
@@ -119,9 +120,8 @@ pub fn fairness(doc: &Document) -> Option<Fairness> {
 
 fn values(doc: &Document) -> Values {
     let grid = doc.grid();
-    let land = if doc.ground() == Game::S2 {
-        let rules = s2::Rules::new(doc, &grid);
-        (0..grid.len()).map(|i| (s2::site::HUT..=s2::site::CASTLE).contains(&rules.place(i))).collect()
+    let land = if let Some(rules) = Rules::of(doc, &grid) {
+        (0..grid.len()).map(|i| rules.is_building_land(i)).collect()
     } else {
         let ground = kinds(doc);
         let good = |&t: &u16| ground.get(t as usize).copied().flatten().is_some_and(Kind::is_building_land);
@@ -173,6 +173,7 @@ fn count(doc: &Document, values: &Values, mine: impl Fn(usize) -> bool) -> [u64;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::doc::Game;
     use crate::brush::Brush;
     use crate::edit::Editor;
     use crate::grid::Symmetry;

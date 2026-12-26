@@ -60,7 +60,7 @@ fn which_copy_of_a_game() {
     d.click("copy:0");
     assert!(!has(&d, "act", "use-copy"), "it is in use already");
     d.click("copy:1");
-    assert!(d.reads("/home/anna/Settlers 2"));
+    assert!(d.reads("/home/anna/Settlers 2") && d.reads("is read from this one: music, 2 maps."));
     d.click("use-copy");
     let folder = PathBuf::from("/home/anna/Settlers 2");
     assert_eq!(d.asked(|o| *o == Out::UseCopy { tag: "s2".into(), folder: folder.clone() }), 1);
@@ -243,27 +243,22 @@ fn maps_and_their_source() {
     assert!(d.reads("The maps of the yearly tournament"));
 }
 
-/// From graphics to the options of the display, whatever somebody looked at there before.
+/// From graphics to the options of their game, whatever somebody looked at there before.
 #[test]
 fn graphics_lead_to_their_options() {
     let mut d = desk(sample::full());
-    for o in d.menu.world.options.iter_mut().filter(|o| o.category == "optcat-picture") {
-        o.category = "optcat-display".into();
-    }
     d.menu.world.sources.iter_mut().find(|s| s.id == "winter").unwrap().games = vec!["s4".into()];
-    for before in [None, Some("s2".to_string())] {
-        d.show("advanced");
-        if before.is_some() {
-            d.say("game", What::Choose(1));
-        }
+    for before in [0, 1] {
+        d.show("options");
+        d.say("category", What::Choose(before));
         d.menu.show_source(&mut d.ui, "winter");
         d.wait(0.4);
         d.click("look");
-        assert_eq!(d.menu.page(), "advanced");
+        assert_eq!(d.menu.page(), "options");
         let page = d.menu.shown();
         let Some(Body::Options(all)) = page.part("main") else { panic!("{before:?}: no options") };
         let there = |key: &str| all.iter().any(|e| e.id == key.into());
-        assert!(there("opt:hd") && there("opt:shadows") && !there("opt:music"), "{before:?}");
+        assert!(there("opt:hd") && there("opt:carriers") && !there("opt:music"), "{before:?}");
     }
 }
 
@@ -285,9 +280,7 @@ fn what_is_missing_leads_here() {
     let hd = d.menu.world.options.iter_mut().find(|o| o.key == "hd").expect("an option of the display");
     let key = format!("opt:{}", hd.key);
     hd.lacks = Some("fine".into());
-    d.show("advanced");
-    // (of all games)
-    d.say("game", What::Choose(0));
+    d.show("options");
     let page = d.menu.shown();
     let Some(Body::Pick(tabs)) = page.part("tabs") else { panic!("no tabs") };
     let entry = (0..tabs.names.len()).find_map(|n| {

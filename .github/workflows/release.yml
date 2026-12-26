@@ -119,6 +119,41 @@ jobs:
             wusel-engine-*-linux-x86_64.tar.gz
             wusel-tool-*-linux.tar.gz
 
+  # The same program as one file. The release goes out without it if something is wrong with it.
+  appimage:
+    needs: [prepare, linux]
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 10
+    env:
+      V: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: linux
+      - name: Package and try
+        id: made
+        continue-on-error: true
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-pil desktop-file-utils appstream libasound2t64 mesa-vulkan-drivers
+          tar -xzf "wusel-engine-$V-linux-x86_64.tar.gz"
+          CHECK=1 .github/scripts/appimage.sh "$V" "wusel-engine-$V-linux-x86_64/wusel-engine" image
+          .github/scripts/try-appimage.sh image/Wusel-Engine-x86_64.AppImage
+          mv image/Wusel-Engine-x86_64.AppImage "wusel-engine-$V-x86_64.AppImage"
+          mv image/Wusel-Engine-x86_64.AppImage.zsync .
+      - if: steps.made.outcome == 'success'
+        uses: actions/upload-artifact@v7
+        with:
+          name: appimage
+          path: |
+            wusel-engine-*-x86_64.AppImage
+            Wusel-Engine-x86_64.AppImage.zsync
+      - if: steps.made.outcome != 'success'
+        run: |
+          echo "::error title=No AppImage::$V goes out without an AppImage: see the step before"
+          echo "**$V has no AppImage**: it could not be made (job appimage)" >> "$GITHUB_STEP_SUMMARY"
+
   windows:
     needs: prepare
     runs-on: windows-latest
@@ -283,7 +318,9 @@ jobs:
           path: wusel-engine-*-portmaster.zip
 
   publish:
-    needs: [prepare, linux, windows, android, portmaster]
+    # (with or without the AppImage)
+    if: ${{ !cancelled() && needs.linux.result == 'success' && needs.windows.result == 'success' && needs.android.result == 'success' && needs.portmaster.result == 'success' }}
+    needs: [prepare, linux, appimage, windows, android, portmaster]
     runs-on: ubuntu-latest
     permissions:
       contents: write

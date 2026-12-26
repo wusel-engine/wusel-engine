@@ -3,7 +3,7 @@
 //! Changing heights so that no slope gets too steep.
 //!
 //! The rule: what the stroke set stays where that is possible, everything
-//! around follows as little as needed. Water of Settlers III and IV lies at
+//! around follows as little as needed. Water of Settlers I, III and IV lies at
 //! height 0 and never moves. The result does not depend on any order, so
 //! mirrored strokes stay mirrored.
 
@@ -32,6 +32,9 @@ pub fn limits(ground: Game) -> Limits {
 
 /// Whether a point always has height 0.
 pub fn is_pinned(doc: &Document, i: usize) -> bool {
+    if doc.ground() == Game::S1 {
+        return crate::s1::is_shore(doc, &doc.grid(), i);
+    }
     doc.ground().has_rings() && (doc.get(Layer::Ground, i) <= crate::terrain::DEEP || doc.grid().on_border(i))
 }
 

@@ -269,8 +269,8 @@ fn healers_heal() {
         .unwrap();
     let has_worker = |s: &State| s.buildings.get(house).unwrap().worker.is_some();
     assert!(run_until(&mut s, 60, has_worker));
-    run(&mut s, 10);
-    assert_eq!(s.with(|w| w.why_idle(house)), Some(Some(Idle::NoPatients)));
+    // (and goes there)
+    assert!(run_until(&mut s, 60, |s| s.read().unwrap().why_idle(house) == Some(Idle::NoPatients)));
     for (i, &id) in wounded.iter().enumerate() {
         s.movables.get_mut(id).unwrap().health = 4000 * (i as i32 + 1);
     }

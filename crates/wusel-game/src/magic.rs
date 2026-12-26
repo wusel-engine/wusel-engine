@@ -196,6 +196,7 @@ impl Game {
             s.dir = dir;
         }
         self.unit_mut(id).unwrap().spell.as_mut().unwrap().effect_at = tick + 12;
+        self.happens(crate::happened::Happened::Spell { player: owner, spell: job.spell, at: job.at });
         self.mil.events.push(MilEvent::Spell {
             player: owner,
             spell: job.spell,

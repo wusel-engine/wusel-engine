@@ -113,7 +113,7 @@ impl RoomEntry {
 /// The release of a match of these games, if this one cannot take part in it.
 pub fn other_release(version: &str, release: Option<&Release>, games: &[GameId]) -> Option<Other> {
     let release = release.cloned().unwrap_or_else(|| Release::named(version));
-    let why = Release::own().apart(&release, games)?;
+    let why = Release::own().apart(&release, games, false)?;
     Some(Other { release, why, games: games.to_vec() })
 }
 
@@ -343,25 +343,12 @@ pub fn is_repeated() -> bool {
 
 impl HostMap {
     pub fn open(path: &Path) -> Result<HostMap> {
-        let game = wusel_catalog::format_of(path, &wusel_catalog::FORMATS).map_or(GameId::S4, |f| f.game);
-        let data = match game {
-            // (random maps have no file)
-            GameId::S4 => {
-                let map = wusel_match::setup::random::settlers_iv(path).with_context(|| format!("loading {}", path.display()))?;
-                MapData::S4(Box::new(map))
-            }
-            _ => MapData::open(game, path).map_err(anyhow::Error::msg)?,
-        };
-        // the maps of Settlers II know their name, the files are just numbered
-        let own = match &data {
-            MapData::S1(world) => wusel_catalog::worlds::title(world),
-            MapData::S2(m) => m.header.title.trim().to_string(),
-            _ => String::new(),
-        };
-        let title = match own.as_str() {
-            "" => path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
-            own => own.to_string(),
-        };
+        // (random maps of Settlers IV have no file)
+        let format = wusel_catalog::format_of(path, &wusel_catalog::FORMATS);
+        let data = MapData::open(format.map_or(GameId::S4, |f| f.game), path).map_err(anyhow::Error::msg)?;
+        // some maps know their name, others have only that of the file
+        let own = format.and_then(|f| (f.head)(path).ok()?.name);
+        let title = own.unwrap_or_else(|| path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default());
         Ok(HostMap { data: Arc::new(data), path: path.to_path_buf(), title, large: Arc::default() })
     }
 
@@ -419,6 +406,7 @@ impl HostMap {
             // (they also say which tribes there are to choose from)
             setup.set_options(crate::options::rules(self.game().rules()));
             setup.repeat_as_optioned();
+            setup.look_beside(self.game(), &self.path).map_err(anyhow::Error::msg)?;
         }
         Ok(setup)
     }

@@ -52,6 +52,10 @@ pub fn height_to_s3(height: u8) -> u8 {
     ((u32::from(height) * 33 + 40) / 80) as u8
 }
 
+/// The hills of Settlers III have slopes that are as many steps high as those of Settlers IV, and
+/// its steps are so much higher, in percent.
+pub const STEEPER: u32 = 142;
+
 pub fn height_to_s4(height: u8) -> u8 {
     ((u32::from(height) * 80 + 16) / 33).min(255) as u8
 }

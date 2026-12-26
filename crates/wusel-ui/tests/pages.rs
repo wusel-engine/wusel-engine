@@ -10,7 +10,7 @@ use wusel_input::{
     key::Key,
 };
 use wusel_ui::{
-    node::{Id, Len, column, id, label, press, rich, scroll, space},
+    node::{Id, Len, column, id, label, press, rich, row, scroll, space},
     screen::Screen,
     ui::{Event, Grip, Place, What},
 };
@@ -139,6 +139,29 @@ fn a_title_is_seen_with_the_first_thing_below_it() {
     d.wait(1.0);
     assert_eq!(d.ui.focused(0).unwrap().id, Id::from("line").at(0));
     assert!(title(&d));
+}
+
+/// A long text leads on at its end, far out of sight: a push towards the text goes there.
+#[test]
+fn a_long_text_that_leads_on_is_entered_from_beside_it() {
+    let mut d = Desk::new("paper", "en", HD);
+    d.plug_pad(1, 0x045e, 0x0b13);
+    d.show(KINDS[0]);
+    let story = column(vec![rich(&"Read on. ".repeat(300)), press("on", label("Further"))]);
+    let story = scroll("story", story).width(Len::Units(500.0)).height(Len::Units(300.0));
+    let page = row(vec![press("beside", label("Beside")).width(Len::Units(200.0)), story]).gap(20.0);
+    d.ui.open_sheet("long", page, None, Place::Center);
+    d.wait(0.5);
+    let on = |d: &Desk| d.ui.texts().iter().any(|t| &*t.text == "Further");
+    assert!(!on(&d) && d.ui.unreachable(0).is_empty());
+    d.push(1, B::Down);
+    d.ui.focus(0, "beside", 0);
+    d.push(1, B::Right);
+    d.wait(1.0);
+    assert_eq!(d.ui.focused(0).unwrap().id, Id::from("on"));
+    assert!(on(&d));
+    d.push(1, B::Left);
+    assert_eq!(d.ui.focused(0).unwrap().id, Id::from("beside"));
 }
 
 /// A text in a place with room for more begins at its upper edge, whether it has one line or many.

@@ -176,6 +176,10 @@ pub enum Act {
     Save,
     Load,
     LoadNow,
+    /// The client's page with all savegames; `load`: to load one, not to save the match.
+    Saves { load: bool },
+    /// The client asks whether to leave the match.
+    AskToLeave,
     Settings,
     /// What is made of what, from this kind of building.
     Chains(Option<BuildingId>),

@@ -191,7 +191,7 @@ pub(crate) fn act(r: &mut Running, args: &Args, el: &ActiveEventLoop, a: Act) {
             Ok(())
         }
         // (asked only on the pages over a running match, which see to it: `over`)
-        Act::GiveUp(_) | Act::ToReplay | Act::Rewatch(_) | Act::Ended { .. } | Act::Cheats(_) | Act::Trick { .. } => Ok(()),
+        Act::GiveUp(_) | Act::ToReplay | Act::Rewatch(_) | Act::Ended { .. } | Act::Cheats(_) | Act::Trick { .. } | Act::SaveMatch(_) | Act::Away(_) => Ok(()),
     };
     if opens {
         log::info!("the match is open after {:?}", since.elapsed());
@@ -214,6 +214,7 @@ pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
     r.waiting.clear();
     r.after = Default::default();
     super::cheating::forget(&mut r.debug);
+    r.asides.clear();
     if table::wanted(&session, &seats) {
         let mut t = table::Play::new(&r.gpu, r.format, session, texture_set, &title, seats)?;
         t.mission = mission.as_ref().map(|m| (m.campaign.clone(), m.id.clone()));
@@ -512,7 +513,7 @@ pub fn follow(r: &mut Running) {
             (m, m.seconds() as u32)
         }
         (None, Some(sc)) if !sc.session.is_replay() && sc.flow.ended.as_ref().is_some_and(|e| e.won) => {
-            (sc.session.running(), crate::ui::script::game_seconds(sc.game().tick).max(0) as u32)
+            (sc.session.running(), crate::ui::script::game_seconds(sc.game().clock()).max(0) as u32)
         }
         _ => return,
     };
@@ -539,7 +540,7 @@ pub fn outcome(r: &Running) -> Option<Outcome> {
 /// The same from Settlers IV.
 pub fn outcome_s4(r: &Running, res: &launch::GameResult) -> Outcome {
     let network = r.scene.as_ref().is_some_and(|s| s.session.is_multiplayer());
-    let seconds = r.scene.as_ref().map_or(0, |s| crate::ui::script::game_seconds(s.game().tick));
+    let seconds = r.scene.as_ref().map_or(0, |s| crate::ui::script::game_seconds(s.game().clock()));
     let mut known = r.scene.as_ref().map_or_else(Default::default, |s| {
         let people = table::people(&s.session);
         let here: Vec<u8> = people.iter().filter_map(|p| p.player).collect();

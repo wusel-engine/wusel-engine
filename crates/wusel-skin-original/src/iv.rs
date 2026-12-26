@@ -198,6 +198,14 @@ pub fn pictures(folder: &Path, german: bool, fine: bool) -> Result<Vec<(String, 
         p.add(&format!("{name}-off"), art::grey(&stone));
         p.add(name, stone);
     }
+    // who is ready: a green stone or a red one, large on the plate and small in a row
+    for (name, large, small) in [("ready", 72, 69), ("unready", 71, 85)] {
+        let of = |n: usize| get(n).map(|i| art::marked(&art::trimmed(&i), name == "ready"));
+        let field = of(large)?;
+        p.add(&format!("iv.{name}-lit"), art::lit(&field, 1.3));
+        p.add(&format!("iv.{name}"), field);
+        p.add(&format!("iv.sign.{name}"), art::squared(&of(small)?));
+    }
 
     for (name, n, cut) in FIGURES {
         let all = if n == FIGURES[0].1 { menu.clone() } else { without_title(whole(n)?, k) };
@@ -549,12 +557,24 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Option<Node> {
         if let Some(word) = &page.back {
             stone(BACK, "iv.back", 40.0, &|n| n.key(Action::Back).help(word));
         }
-        if let Some(i) = act {
-            let says = match i.help.is_empty() {
-                true => i.name.to_string(),
-                false => format!("{}: {}", i.name, i.help),
-            };
-            stone(i.id, "iv.go", 210.0, &|n| board::acts(i, n).help(&says));
+        let says = |i: &Item| match i.help.is_empty() {
+            true => i.name.to_string(),
+            false => format!("{}: {}", i.name, i.help),
+        };
+        // whoever says whether they are ready has the field in the middle of the plate for it, and
+        // the stone beside it is the host's
+        let field = |i: &&Item| matches!(i.sign, Some(Sign::Ready | Sign::Unready));
+        if let Some(i) = act.filter(|i| !field(i)) {
+            stone(i.id, "iv.go", 210.0, &|n| board::acts(i, n).help(&says(i)));
+        }
+        if let Some(i) = act.filter(field) {
+            let name = if i.sign == Some(Sign::Ready) { "iv.ready" } else { "iv.unready" };
+            let (w, h) = (82.0 * k, 34.0 * k);
+            let oval = picture(id(name), w * z, h * z).stages(&format!("{name}-lit"), "", "");
+            let n = press(i.id, stack(vec![oval.anchor(0.5, 0.5)]).fill()).look("stone").hint_over();
+            let high = (room.finger / z).max(h);
+            b.put(board::acts(i, n).help(&says(i)), left + 125.5 * k - w / 2.0, top + 61.0 * k - high / 2.0, w, high);
+            b.piece("iv.go-off", left + (210.0 - 21.5) * k, top + (58.5 - 32.5) * k, 43.0 * k, 65.0 * k);
         }
     }
 
@@ -568,7 +588,7 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Option<Node> {
 fn figure(kind: &str) -> Option<(&'static str, f32)> {
     Some(match kind {
         "welcome" | "loading" => ("iv.boy-shows", 424.0),
-        "options" | "advanced" | "topic" | "first-day" | "extras" | "preset" | "presets" | "controls" | "saves" | "replays" | "honours" | "credits" | "news" | "online" | "files" | "report" => ("iv.boy", 262.0),
+        "options" | "topic" | "first-day" | "extras" | "preset" | "presets" | "controls" | "saves" | "replays" | "honours" | "credits" | "news" | "online" | "files" | "report" => ("iv.boy", 262.0),
         _ => return None,
     })
 }

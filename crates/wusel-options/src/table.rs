@@ -2,8 +2,8 @@
 
 //! The table of all options.
 //!
-//! Every option is made with [`local`] or [`rule`]: a new one has to be put in
-//! one of the two. When in doubt, `rule`. The three numbers at the end are its
+//! Every option is made with [`local`], [`personal`] or [`rule`]: a new one has to be put in
+//! one of them. When in doubt, `rule`. The three numbers at the end are its
 //! values in Vanilla (always 0, the original), Vanilla+ and Recommended; what
 //! these presets stand for is in `AGENTS.md`.
 //!
@@ -19,17 +19,22 @@ const ALL: &[Game] = &Game::ALL;
 /// An option only for this player (display, interface, tools that change
 /// nothing for the others).
 const fn local(key: &'static str, cat: Category, games: &'static [Game], kind: Kind, presets: [i32; 3]) -> Opt {
-    Opt { key, old: &[], cat, scope: Scope::Local, kind, games, presets }
+    Opt { key, old: &[], cat, scope: Scope::Local, kind, games, presets, personal: false }
+}
+
+/// The same, but a matter of the screen or of the person, see [`Opt::personal`].
+const fn personal(key: &'static str, cat: Category, games: &'static [Game], kind: Kind, presets: [i32; 3]) -> Opt {
+    Opt { personal: true, ..local(key, cat, games, kind, presets) }
 }
 
 /// An option every player of a network game must share: the host's value
 /// applies to everyone.
 const fn rule(key: &'static str, cat: Category, games: &'static [Game], kind: Kind, presets: [i32; 3]) -> Opt {
-    Opt { key, old: &[], cat, scope: Scope::Rule, kind, games, presets }
+    Opt { key, old: &[], cat, scope: Scope::Rule, kind, games, presets, personal: false }
 }
 
 const fn global(key: &'static str, kind: Kind) -> Opt {
-    Opt { key, old: &[], cat: C::General, scope: Scope::Global, kind, games: ALL, presets: [0; 3] }
+    Opt { key, old: &[], cat: C::General, scope: Scope::Global, kind, games: ALL, presets: [0; 3], personal: false }
 }
 
 const fn amount(unit: Unit, original: i32, (min, max): (i32, i32), step: i32) -> Kind {
@@ -142,10 +147,13 @@ pub const OPTIONS: &[Opt] = &[
     Opt { games: &[S4], ..global("own_music", Kind::Switch) },
     global("controller", Kind::Switch),
     global("auto_updates", Kind::Switch),
+    global("desktop_entry", Kind::Switch),
     global("show_changelog", Kind::Switch),
     global("crash_reports", Kind::Switch),
+    global("offer_warpzone", Kind::Switch),
+    global("join_copies", Kind::Switch),
     // whose main menu: with the original one only Settlers IV can be started
-    local(
+    personal(
         "menu",
         C::Interface,
         ALL,
@@ -168,28 +176,28 @@ pub const OPTIONS: &[Opt] = &[
     global("experimental", Kind::Switch),
     // … and has few entries, all campaigns behind one button and all maps in one list, not everything
     // where that game had it
-    local("menus_tidy", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
+    personal("menus_tidy", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     // … and is drawn by us, alike for all games, not cut out of its files
-    local("menus_drawn", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
-    local("menu_match", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
+    personal("menus_drawn", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
+    personal("menu_match", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     // of the menus that are a painted scene
-    local(
+    personal(
         "menu_hour",
         C::Interface,
         ALL,
         Kind::Choice(&[("day", "opt-menu-hour-day"), ("clock", "opt-menu-hour-clock"), ("evening", "opt-menu-hour-evening")]),
         [0, 1, 1],
     ),
-    local("resizable_window", C::Display, ALL, Kind::Switch, [0, 1, 1]),
-    local("fullscreen_key", C::Display, ALL, Kind::Switch, [1, 1, 1]),
-    local(
+    personal("resizable_window", C::Display, ALL, Kind::Switch, [0, 1, 1]),
+    personal("fullscreen_key", C::Display, ALL, Kind::Switch, [1, 1, 1]),
+    personal(
         "hd_graphics",
         C::Display,
-        &[S4],
+        ALL,
         Kind::Choice(&[("off", "opt-hd-graphics-off"), ("small", "opt-hd-graphics-small"), ("full", "opt-hd-graphics-full")]),
         [0, 2, 2],
     ),
-    local(
+    personal(
         "hd_ground",
         C::Display,
         &[S4],
@@ -256,7 +264,7 @@ pub const OPTIONS: &[Opt] = &[
     // (before there was a third way, 0 and 1 were off and on)
     local("explain_beside", C::Interface, &[S4], EXPLAIN, [0, 2, 2]),
     local("report_button", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
-    local("touch_buttons", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
+    personal("touch_buttons", C::Interface, &[S1, S2, S4, Widelands], Kind::Switch, [0, 1, 1]),
     local("replays", C::Interface, ALL, Kind::Switch, [0, 0, 1]),
     local(
         "repeat_build",
@@ -268,6 +276,7 @@ pub const OPTIONS: &[Opt] = &[
     local("map_search", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local("destination_list", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("save_name", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
+    local("save_page", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local("vehicle_details", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("keys", C::Interface, ALL, Kind::Choice(&[ORIGINAL, ("same", "opt-keys-same")]), [0, 1, 1]),
     local("wasd_scroll", C::Interface, ALL, Kind::Switch, [0, 0, 0]),
@@ -366,14 +375,14 @@ pub const OPTIONS: &[Opt] = &[
         [0, 3, 2],
     ),
     // (the matches of the other games always do it themselves)
-    local(
+    personal(
         "own_pointer",
         C::Interface,
         ALL,
         Kind::Choice(&[("remote", "opt-own-pointer-remote"), ("on", "opt-ask-always"), ("off", "opt-ask-never")]),
         [0, 0, 0],
     ),
-    local("pointer_size", C::Interface, ALL, amount(Unit::Percent, 100, (100, 400), 50), [0, 0, 0]),
+    personal("pointer_size", C::Interface, ALL, amount(Unit::Percent, 100, (100, 400), 50), [0, 0, 0]),
     local("building_ranges", C::Interface, &[S2], Kind::Switch, [0, 0, 1]),
     local(
         "military_aid",
@@ -388,7 +397,14 @@ pub const OPTIONS: &[Opt] = &[
     ),
     local("soldier_health", C::Interface, &[S2], Kind::Switch, [0, 0, 1]),
     local("computer_thoughts", C::Interface, &[S2], Kind::Switch, [0, 0, 0]),
-    local("site_houses", C::Interface, &[S3], Kind::Switch, [1, 1, 1]),
+    // (the original shows both; until 26 December 2026 a switch: off = only the dots)
+    local(
+        "site_houses",
+        C::Interface,
+        &[S3],
+        Kind::Choice(&[("dots", "opt-site-houses-dots"), ("both", "opt-site-houses-both"), ("houses", "opt-site-houses-only")]),
+        [1, 1, 1],
+    ),
     local("placement_preview", C::Interface, &[S3, S4], Kind::Switch, [0, 0, 1]),
     local("near_work", C::Interface, &[S4], Kind::Switch, [0, 0, 1]),
     local("map_marks", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
@@ -401,7 +417,7 @@ pub const OPTIONS: &[Opt] = &[
         Kind::Choice(&[ORIGINAL, ("larger", "opt-panel-map-larger"), ("double", "opt-panel-map-double")]),
         [0, 0, 0],
     ),
-    local("panel_size", C::Interface, ALL, amount(Unit::Percent, 100, (75, 200), 25), [0, 0, 0]),
+    personal("panel_size", C::Interface, ALL, amount(Unit::Percent, 100, (75, 200), 25), [0, 0, 0]),
     local("large_map", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("live_map", C::Interface, &[S2, S3, S4], Kind::Switch, [0, 1, 1]),
     local("menu_names", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
@@ -415,6 +431,7 @@ pub const OPTIONS: &[Opt] = &[
     local("drag_land", C::Interface, ALL, Kind::Switch, [0, 0, 0]),
     // (before there was a third way, 0 and 1 were off and on)
     local("drag_hides_pointer", C::Interface, ALL, DRAG_POINTER, [0, 2, 2]),
+    local("editor_mouse", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local(
         "side_columns",
         C::Interface,
@@ -431,7 +448,7 @@ pub const OPTIONS: &[Opt] = &[
     local("stereo_effects", C::Interface, &[S1, S2], Kind::Switch, [0, 0, 1]),
     local("few_equal_sounds", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     rule("transport_plus", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
-    rule("transport_order", C::Gameplay, &[S3, S4], Kind::Choice(&[ORIGINAL, ("balanced", "opt-transport-order-balanced")]), [0, 0, 0]),
+    rule("transport_order", C::Gameplay, &[S3, S4], Kind::Choice(&[ORIGINAL, ("balanced", "opt-transport-order-balanced")]), [0, 0, 1]),
     // (where the original's memory ended; nobody has met such an end in the others)
     rule(
         "settler_limit",
@@ -458,7 +475,8 @@ pub const OPTIONS: &[Opt] = &[
         C::Gameplay,
         &[S4],
         Kind::Choice(&[ORIGINAL, ("close", "opt-sign-room-close"), ("far", "opt-sign-room-far")]),
-        [0, 0, 0],
+        // (close, as they stay there)
+        [0, 0, 1],
     ),
     // (network games: whoever plays alone can always use them, as in the originals)
     rule("cheats", C::Gameplay, ALL, Kind::Switch, [0, 0, 0]),
@@ -469,6 +487,7 @@ pub const OPTIONS: &[Opt] = &[
     local("game_speed", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),
     local("turn_back", C::Gameplay, ALL, Kind::Switch, [0, 0, 1]),
     local("after_match", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),
+    local("leave_asks", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),
     local("cheats_ask", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),
     rule("first_fog", C::Gameplay, &[S1], Kind::Switch, [0, 0, 0]),
     rule("first_pace", C::Gameplay, &[S1], Kind::Choice(&[ORIGINAL, ("quick", "opt-first-pace-quick")]), [0, 0, 0]),
@@ -846,10 +865,10 @@ pub const OPTIONS: &[Opt] = &[
         Kind::Choice(&[("off", "opt-frame-log-off"), ("auto", "opt-frame-log-auto"), ("on", "opt-frame-log-on")]),
         [0, 1, 1],
     ),
-    local(
+    personal(
         "hd_memory",
         C::Advanced,
-        &[S4],
+        ALL,
         Kind::Choice(&[
             ("auto", "opt-hd-memory-auto"),
             ("128", "opt-hd-memory-128"),
@@ -860,7 +879,7 @@ pub const OPTIONS: &[Opt] = &[
         [0, 0, 0],
     ),
     // (the match is the same with any number)
-    local(
+    personal(
         "threads",
         C::Advanced,
         ALL,
@@ -879,44 +898,142 @@ pub const OPTIONS: &[Opt] = &[
     rule("debug_build_key", C::Advanced, &[S4], Kind::Switch, [0, 0, 0]),
 ];
 
-/// What a new player looks for in the first ten minutes: language, picture, sound and controls. The
-/// settings begin with these, everything else is behind "Everything" and found by the search. Whatever
-/// is new has to be worth the place of another: less than ten for anybody.
-///
-/// The names of the parts belong to texts, `page-options-<part>`; the first needs none. `topic:<name>`
-/// is a line that opens those of [`TOPICS`].
-pub const SHORT: &[(&str, &[&str])] = &[
-    ("", &["language"]),
-    ("picture", &["fullscreen", "menu_size", "menu", "hd_graphics", "topic:places"]),
-    ("sound", &["music_volume", "fx_volume"]),
-    ("controls", &["wasd_scroll"]),
-];
+/// A group of the settings, which has a tab there: what all games share, one for each game, and what
+/// new matches begin with.
+pub struct Group {
+    /// [`GENERAL`], [`MATCH`], or the name of a game ([`Game::name`]).
+    pub name: &'static str,
+    /// What it shows at first, under its headings: what a new player looks for in the first ten minutes.
+    /// Whatever is new has to be worth the place of another. The names of the headings belong to texts,
+    /// `page-options-<heading>`; an empty one has none. A key may be one of [`TOGETHER`].
+    pub first: &'static [(&'static str, &'static [&'static str])],
+    /// Of [`MATCH`]: what else is a rule people agree on, for whoever wants to see everything.
+    pub more: &'static [&'static str],
+}
 
-/// Options that belong together and have a page of their own behind one line, called
-/// `page-topic-<name>`. `places` is among [`SHORT`], `steering` beside the keys.
-pub const TOPICS: &[(&str, &[&str])] = &[
-    ("places", &["building_places", "place_colours", "placement_preview", "site_houses", "work_area", "healer_area", "building_ranges", "ranges", "repeat_build"]),
-    (
-        "steering",
+impl Group {
+    /// The keys it shows at first, those of [`TOGETHER`] one by one.
+    pub fn keys(&self) -> impl Iterator<Item = &'static str> {
+        let several = |key: &'static str| TOGETHER.iter().find(|t| t.0 == key).map_or(vec![key], |t| t.1.to_vec());
+        self.first.iter().flat_map(|part| part.1).flat_map(move |key| several(key))
+    }
+}
+
+pub const GENERAL: &str = "general";
+pub const MATCH: &str = "match";
+
+const fn of(name: &'static str, first: &'static [(&'static str, &'static [&'static str])]) -> Group {
+    Group { name, first, more: &[] }
+}
+
+/// The settings, one group after the other. What a group does not show at first is behind one line at
+/// its end, and the search finds it: options of all games in the general group, those of one or some
+/// games in the group of each of them.
+pub const GROUPS: &[Group] = &[
+    of(
+        GENERAL,
         &[
-            "wasd_scroll",
-            "edge_scroll",
-            "drag_land",
-            "free_zoom",
-            "zoom_to_pointer",
-            "keys",
-            "more_keys",
-            "quick_orders",
-            "own_pointer",
-            "pointer_size",
-            "touch_buttons",
-            "controller",
-            "pad_strategy",
-            "button_hints",
-            "rumble",
+            ("", &["language"]),
+            ("picture", &["fullscreen", "menu_size", "panel_size", "menu"]),
+            ("sound", &["music_volume", "fx_volume"]),
+            ("controls", &["keys", "pointer_size", "wasd_scroll"]),
+            ("program", &["auto_updates", "debug_view"]),
         ],
     ),
+    of(
+        "s1",
+        &[
+            ("picture", &["look", "smooth_pixels"]),
+            ("handling", &["building_places", "quick_orders", "road_preview", "window_comfort"]),
+            ("play", &["first_pace", "first_fog", "settler_limit"]),
+        ],
+    ),
+    of(
+        "s2",
+        &[
+            ("picture", &["look", "graphics_packs", "soft_fog"]),
+            ("handling", &["building_places", "road_preview", "building_ranges", "soldier_health"]),
+            ("play", &["pace", "tool_ordering", "build_order"]),
+        ],
+    ),
+    of(
+        "s3",
+        &[
+            ("picture", &["look", "graphics_packs"]),
+            ("handling", &["large_map", "house_signs", "placement_preview", "army_ranks"]),
+            ("play", &["transport_order", "mono", "quick_steps", "fast_trails"]),
+        ],
+    ),
+    of(
+        "s4",
+        &[
+            ("picture", &["hd_graphics", "hd_ground"]),
+            ("handling", &["side_columns", "large_map", "house_signs", "work_area", "ask_crush"]),
+            ("play", &["settler_limit", "transport_order"]),
+        ],
+    ),
+    of("widelands", &[("picture", &["look", "smooth_pixels"]), ("handling", &["building_places"]), ("play", &["mountain_stone"])]),
+    Group {
+        name: MATCH,
+        first: &[
+            ("start", &["start_kind", "start_choose", "usual_goods"]),
+            ("goal", &["goal", "goal_time"]),
+            ("peace", &["peace_time", "match_speed"]),
+            ("players", &["guests", "experimental", "dark_tribe", "more_tribes", "same_tribes", "cheats"]),
+        ],
+        more: &[
+            "random_peace",
+            "peace_axis",
+            "peaceful",
+            "treaties",
+            "no_defeat",
+            "open_map",
+            "economy_match",
+            "start_time",
+            "start_apart",
+            "start_secret",
+            "repeat_map",
+            "shared_tribes",
+            "allied_ferries",
+            "giving_up",
+            "coop_campaign",
+            "split_screen",
+            "statistics_of_others",
+            "cheats_ask",
+            "more_harbors",
+        ],
+    },
 ];
+
+/// Options that most people want alike: one line sets all of them, `opt-<name>` and `opt-<name>-desc`.
+/// One by one they are among all the others of their group.
+pub const TOGETHER: &[(&str, &[&str])] = &[
+    ("look", &["look_buildings", "look_settlers", "look_goods", "look_nature", "look_ground"]),
+    ("mono", &["mono_economy", "mono_military"]),
+];
+
+/// Options that belong together and have a page of their own behind one button, called
+/// `page-topic-<name>`. `steering` is beside the keys.
+pub const TOPICS: &[(&str, &[&str])] = &[(
+    "steering",
+    &[
+        "wasd_scroll",
+        "edge_scroll",
+        "drag_land",
+        "free_zoom",
+        "zoom_to_pointer",
+        "keys",
+        "more_keys",
+        "quick_orders",
+        "own_pointer",
+        "pointer_size",
+        "touch_buttons",
+        "controller",
+        "pad_strategy",
+        "button_hints",
+        "rumble",
+    ],
+)];
 
 /// Words of choices that had to change: key of the option, former word, word
 /// now.
