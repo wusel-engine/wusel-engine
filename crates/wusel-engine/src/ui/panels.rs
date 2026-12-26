@@ -384,6 +384,8 @@ impl Ui {
     pub fn update(&mut self, g: &Game, player: u8, audio: &crate::audio::Settings) {
         self.player = player;
         self.settle_modern();
+        // (the view of a new match has the first tower in its middle, and that is on no part of the land)
+        self.view_center = self.view_center.map(|p| g.ground_meant(player, p));
         self.seated = self.seated(g);
         self.mission_level = Some(&g.script.setup).filter(|s| s.campaign).map(|s| s.difficulty);
         self.messages_frame();

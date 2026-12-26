@@ -88,8 +88,8 @@ pub struct Settings {
     pub last_seen_version: Option<String>,
     /// The first-launch screen (updates, what's new, crash reports) was shown.
     pub first_launch_done: bool,
-    /// The built-in preset of all campaigns: 0 Vanilla, 1 Vanilla+, 2
-    /// Recommended.
+    /// The built-in preset of all campaigns: 0 Vanilla (exactly the
+    /// original), 1 Classic, 2 Modern.
     pub campaign_preset: u8,
     /// The map of the last free game.
     pub last_map: Option<PathBuf>,

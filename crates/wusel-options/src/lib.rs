@@ -34,7 +34,7 @@
 //! ```
 //! use wusel_options::{Game, Preset, find, text};
 //!
-//! let mut mine = Preset::own("My rules", 1); // made from Vanilla+
+//! let mut mine = Preset::own("My rules", 1); // made from Classic
 //! mine.set(find("cheap_weapons").unwrap(), 1);
 //! let line = mine.to_text("0.3.700");
 //!
@@ -52,7 +52,7 @@ pub mod store;
 pub mod table;
 pub mod text;
 
-pub use preset::{BUILTIN, DEFAULT, Difference, Preset, ORIGINALS, RECOMMENDED, VANILLA, VANILLA_PLUS, base_of, clean_name, former, is_built_in, originals, working, working_id};
+pub use preset::{BUILTIN, DEFAULT, Difference, Preset, ORIGINALS, RECOMMENDED, VANILLA, VANILLA_PLUS, base_of, by_name, clean_name, former, is_built_in, originals, working, working_id};
 pub use mark::{Mark, clean_group, in_order, short_list};
 pub use store::Store;
 use table::ROWS;
@@ -314,7 +314,7 @@ pub fn search(query: &str, games: &[Game], text: impl Fn(&str) -> String) -> Vec
     list(games, None).filter(hit).collect()
 }
 
-/// The built-in preset that these rules of a match are most like, Recommended before the others, and how many
+/// The built-in preset that these rules of a match are most like, Modern before the others, and how many
 /// of them are different. What is only [`BESIDE`] them says nothing about it.
 pub fn most_like(rules: &[(String, i32)], game: Game) -> (usize, usize) {
     let differs = |(key, v): &(String, i32), base: usize| {
@@ -327,7 +327,7 @@ pub fn most_like(rules: &[(String, i32)], game: Game) -> (usize, usize) {
         means(*v) != means(o.presets[base]) && !(*v == 0 && EXPERIMENTAL.contains(&o.key))
     };
     let odd = |base: usize| (base, rules.iter().filter(|r| differs(r, base)).count());
-    [RECOMMENDED, VANILLA, VANILLA_PLUS].map(odd).into_iter().min_by_key(|x| x.1).unwrap_or((RECOMMENDED, 0))
+    [RECOMMENDED, VANILLA_PLUS, VANILLA].map(odd).into_iter().min_by_key(|x| x.1).unwrap_or((RECOMMENDED, 0))
 }
 
 /// The value of an option in the rules of a match (key, value). What they do

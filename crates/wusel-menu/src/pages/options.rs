@@ -9,7 +9,7 @@ use crate::{
     out::Out,
     world::*,
 };
-use super::{TAGS, rest::MANNERS};
+use super::{TAGS, rest::MANNERS, shelf::is_strict};
 use std::{collections::BTreeSet, rc::Rc};
 use wusel_input::action::Action;
 use wusel_match::{GameId, setup::{Setup, Tribe}};
@@ -471,18 +471,18 @@ impl Menu {
 
     // ---- the preset, first of all ----
 
-    /// The choices, by their numbers: Vanilla, Recommended, UBO where IV is there, and one more, which is whatever else
+    /// The choices, by their numbers: Classic, Modern, UBO where IV is there, and one more, which is whatever else
     /// counts or the player's own. `None`: nobody has changed anything yet.
     fn preset_choices(&self) -> Vec<Option<usize>> {
         let all = &self.world.presets;
         let built_in = |n: usize| all.iter().position(|p| p.built_in && p.id == wusel_options::BUILTIN[n]);
-        let (vanilla, usual) = (built_in(wusel_options::VANILLA), built_in(wusel_options::RECOMMENDED));
+        let (classic, usual) = (built_in(wusel_options::VANILLA_PLUS), built_in(wusel_options::RECOMMENDED));
         let ubo = all.iter().position(|p| p.built_in && p.id == Family::Ubo.tag());
-        let now = Some(self.world.preset).filter(|n| *n < all.len() && ![vanilla, usual, ubo].contains(&Some(*n)));
+        let now = Some(self.world.preset).filter(|n| *n < all.len() && ![classic, usual, ubo].contains(&Some(*n)));
         // (somebody else's only if it was used)
         let own = |n: &usize| !all[*n].built_in && (!all[*n].mark.received || all[*n].mark.used > 0);
         let last = || (0..all.len()).filter(own).max_by_key(|n| (all[*n].mark.used, all[*n].mark.added));
-        [vanilla, usual].into_iter().chain(ubo.map(Some)).chain([now.or_else(last)]).collect()
+        [classic, usual].into_iter().chain(ubo.map(Some)).chain([now.or_else(last)]).collect()
     }
 
     /// The first line of every group.
@@ -639,6 +639,39 @@ impl Menu {
         k.can_install.then(install).into_iter().chain(beside).chain(self.world.edition.is_some().then(edition)).collect()
     }
 
+    /// Exactly as the original, with its mistakes and limits. That is a preset, too, but for few: here is a
+    /// switch for it.
+    fn strict_entries(&self) -> Vec<Entry> {
+        let w = &self.world;
+        let line = |key: &str, on: bool| Entry::new(self.id(key), &self.t(key), &self.t(&format!("{key}-help")), Value::Switch(on));
+        let all = w.presets.iter().any(is_strict).then(|| Entry { off: w.preset_fixed.is_some(), ..line("strict", w.presets.get(w.preset).is_some_and(is_strict)) });
+        let campaigns = (!w.campaigns.is_empty()).then(|| line("strict-campaigns", w.campaign_preset == wusel_options::VANILLA));
+        all.into_iter().chain(campaigns).collect()
+    }
+
+    fn be_strict(&mut self, on: bool) {
+        let w = &self.world;
+        if on == w.presets.get(w.preset).is_some_and(is_strict) {
+            return;
+        }
+        // (back to the one that did last)
+        let last = || (0..w.presets.len()).filter(|n| !is_strict(&w.presets[*n]) && w.presets[*n].mark.used > 0).max_by_key(|n| w.presets[*n].mark.used);
+        let usual = || self.preset_at(wusel_options::DEFAULT);
+        let Some(to) = (if on { w.presets.iter().position(is_strict) } else { last().or_else(usual) }) else { return };
+        if on && w.preset_fixed.is_none() {
+            // nobody may ever have chosen the one that counted until now
+            let now = super::shelf::now();
+            self.world.presets.get_mut(self.world.preset).into_iter().for_each(|p| p.mark.used = now);
+        }
+        self.use_preset(to);
+    }
+
+    /// Of Classic and Modern the one that the player has for everything else.
+    fn usual_for_campaigns(&self) -> usize {
+        let base = self.world.presets.get(self.world.preset).map_or(0, |p| p.base);
+        if base == wusel_options::VANILLA_PLUS { base } else { wusel_options::RECOMMENDED }
+    }
+
     fn keep_beside(&self) -> Entry {
         let k = &self.world.keeping;
         let folder = |key: &str, folder: &str| self.tw(key, &[("folder", folder)]);
@@ -677,7 +710,7 @@ impl Menu {
         // (those that are called like this come before those that only speak of it)
         hits.sort_by_key(|x| !Menu::fits(text, &[&self.option_name(x)]));
         let mut all = self.at_places(hits.into_iter(), |o| self.place_of(o), |o| self.lines_of(o));
-        let mut more: Vec<Entry> = [self.keys_entry()].into_iter().chain(self.places_entry()).chain(self.where_it_lives()).chain(self.first_day_entry()).collect();
+        let mut more: Vec<Entry> = [self.keys_entry()].into_iter().chain(self.strict_entries()).chain(self.places_entry()).chain(self.where_it_lives()).chain(self.first_day_entry()).collect();
         more.retain(|e| Menu::fits(text, &[&e.name, &e.help]));
         self.in_general(&mut all, more);
         if let Some(e) = self.starts_entry().filter(|e| Menu::fits(text, &[&e.name, &e.help])) {
@@ -797,7 +830,7 @@ impl Menu {
         let mut places = self.at_places(self.world.options.iter().filter(of), |o| self.category_of(o), |o| self.lines_in(g, o));
         if g.name == GENERAL {
             let program = self.theirs(wusel_options::Category::General.key());
-            let more: Vec<Entry> = self.places_entry().into_iter().chain(self.where_it_lives()).chain(self.first_day_entry()).collect();
+            let more: Vec<Entry> = self.strict_entries().into_iter().chain(self.places_entry()).chain(self.where_it_lives()).chain(self.first_day_entry()).collect();
             match places.iter_mut().find(|p| p.1 == program) {
                 Some(p) => p.2.extend(more),
                 None => places.insert(0, (0, program, more)),
@@ -829,7 +862,7 @@ impl Menu {
         (!self.world.news.is_empty()).then(|| self.opener("news", &self.t("news-all"), ""))
     }
 
-    /// "Back to Vanilla+", if this preset is that one with changes.
+    /// "Back to Classic", if this preset is that one with changes.
     fn back_to(&self, p: &Preset) -> Option<String> {
         let base = wusel_options::working(&p.id).filter(|_| self.world.preset_fixed.is_none())?;
         Some(self.tw("reset-to", &[("name", &self.built_in_name(base))]))
@@ -944,6 +977,8 @@ impl Menu {
             }
             (What::Press, "category") => self.over(ui, Some(e.seat), Place::At(e.id), Over::Choose(name.into(), e.seat)),
             (What::Choose(n), "preset") => self.preset_chosen(ui, *n),
+            (What::Switch(on), "strict") => self.be_strict(*on),
+            (What::Switch(on), "strict-campaigns") => self.choose_campaign_preset(if *on { wusel_options::VANILLA } else { self.usual_for_campaigns() }),
             (What::Press, "experts") => self.at.options.experts ^= true,
             (What::Press, "changes") => (self.at.options.changed, self.at.options.text) = (true, String::new()),
             (What::Press, _) if name.starts_with("values:") => self.show_numbers_of(ui, &name[7..]),

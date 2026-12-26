@@ -682,7 +682,7 @@ impl Ui {
             }
         }
         for (left, words, original) in [(0.0, tr!("opt-original"), true), (90.0, tr!("preset-recommended"), false)] {
-            let tip = if original { tr!("ui-surface-original") } else { tr!("ui-surface-recommended") };
+            let tip = if original { tr!("ui-surface-original") } else { tr!("ui-surface-recommended", name = &tr!("preset-recommended")) };
             self.extras.push(Extra { tip: Some(tip), ..Extra::local([x + left, y + 316.0, 86.0, 24.0], words, Local::Reset { original }) });
         }
     }

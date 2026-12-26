@@ -27,7 +27,7 @@
 //! - `--shot FILE`, `--size WxH`, `--zoom Z`, `--center X,Y` (a point) or
 //!   `--center battle`: where soldiers fight
 //! - `--frames DIR --every N --count C`: a picture every N game frames
-//! - `--preset vanilla|plus|recommended`, `--language en|de|fr|...`
+//! - `--preset vanilla|classic|modern`, `--language en|de|fr|...`
 //! - `--open PAGE`: food, military, stock, tools, shares, transport,
 //!   population, jobs, army, output, players, system, map, quit, saves,
 //!   settings, message; or `build:lumberjack` for placing something,
@@ -187,8 +187,8 @@ fn args() -> Result<Args> {
             "--preset" => {
                 a.options = match value()?.as_str() {
                     "vanilla" => Options::vanilla(),
-                    "plus" => Options::vanilla_plus(),
-                    "recommended" => Options::recommended(),
+                    "plus" | "vanilla-plus" | "classic" => Options::vanilla_plus(),
+                    "recommended" | "modern" => Options::recommended(),
                     other => bail!("no such preset: {other}"),
                 }
             }

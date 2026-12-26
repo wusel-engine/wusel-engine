@@ -36,7 +36,7 @@ Wusel Engine has one goal: The Settlers I, II, III and IV in one modern open-sou
 
 What you can play today: The Settlers IV with all tribes, campaigns, add-ons and multiplayer. The Settlers II with free games and all its campaigns. The Settlers III and the first Settlers are playable and still growing.
 
-You decide how close to the original it is. Vanilla plays like the original, Vanilla+ adds obvious conveniences and bug fixes, Recommended goes a little further, and every single change can be switched on or off.
+You decide how close to the original it is. Classic plays like the original, with obvious conveniences and bug fixes, Modern goes a little further, and every single change can be switched on or off. One switch makes everything exactly as in the original.
 
 Or mix the games: tribes of The Settlers II, III and IV against each other on one map, each with its own economy, or one game with the graphics of another. A map editor, a map generator, many computer players and an editor to build your own are part of it.
 
@@ -52,7 +52,7 @@ Wusel Engine hat ein Ziel: Die Siedler I, II, III und IV in einer modernen, quel
 
 Das kannst du heute schon spielen: Die Siedler IV mit allen Völkern, Kampagnen, Add-ons und Mehrspieler. Die Siedler II mit freien Spielen und allen Kampagnen. Die Siedler III und das erste Siedler sind spielbar und wachsen noch.
 
-Wie nah es am Original bleibt, entscheidest du. Vanilla spielt sich wie das Original, Vanilla+ bringt naheliegende Erleichterungen und behobene Fehler, Empfohlen geht noch ein wenig weiter, und jede einzelne Änderung lässt sich ein- und ausschalten.
+Wie nah es am Original bleibt, entscheidest du. Klassisch spielt sich wie das Original, mit naheliegenden Erleichterungen und behobenen Fehlern, Modern geht noch ein wenig weiter, und jede einzelne Änderung lässt sich ein- und ausschalten. Ein Schalter macht alles genau wie im Original.
 
 Oder du mischst die Spiele: Völker aus Siedler II, III und IV gegeneinander auf einer Karte, jedes mit seiner eigenen Wirtschaft, oder ein Spiel mit der Grafik eines anderen. Ein Karteneditor, ein Kartengenerator, viele Computerspieler und ein Editor für eigene Computerspieler sind dabei.
 
@@ -68,7 +68,7 @@ Wusel Engine a un seul but : réunir The Settlers I, II, III et IV dans un moteu
 
 Ce que tu peux déjà jouer : The Settlers IV avec tous ses peuples, ses campagnes, ses extensions et le multijoueur. The Settlers II avec les parties libres et toutes ses campagnes. The Settlers III et le premier The Settlers sont jouables et progressent encore.
 
-C'est toi qui choisis la fidélité à l'original. Vanilla se joue comme l'original, Vanilla+ ajoute des commodités évidentes et corrige des erreurs, Recommandé va un peu plus loin, et chaque changement peut être activé ou désactivé.
+C'est toi qui choisis la fidélité à l'original. Classique se joue comme l'original, avec des commodités évidentes et des erreurs corrigées, Moderne va un peu plus loin, et chaque changement peut être activé ou désactivé. Un seul interrupteur rend tout exactement comme dans l'original.
 
 Ou bien mélange les jeux : des peuples de The Settlers II, III et IV face à face sur une même carte, chacun avec sa propre économie, ou un jeu avec les graphismes d'un autre. Un éditeur de cartes, un générateur de cartes, de nombreux joueurs ordinateur et un éditeur pour créer les tiens sont inclus.
 
@@ -84,7 +84,7 @@ Wusel Engine tiene un objetivo: reunir The Settlers I, II, III y IV en un motor 
 
 Lo que ya puedes jugar: The Settlers IV con todos los pueblos, campañas, expansiones y multijugador. The Settlers II con partidas libres y todas sus campañas. The Settlers III y el primer The Settlers se pueden jugar y siguen creciendo.
 
-Tú decides cuánto se parece al original. Vanilla se juega como el original, Vanilla+ añade comodidades evidentes y corrige errores, Recomendado va un poco más allá, y cada cambio se puede activar o desactivar.
+Tú decides cuánto se parece al original. Clásico se juega como el original, con comodidades evidentes y errores corregidos, Moderno va un poco más allá, y cada cambio se puede activar o desactivar. Un solo interruptor deja todo exactamente como en el original.
 
 O mezcla los juegos: pueblos de The Settlers II, III y IV enfrentados en un mismo mapa, cada uno con su propia economía, o un juego con los gráficos de otro. Incluye un editor de mapas, un generador de mapas, muchos jugadores de ordenador y un editor para crear los tuyos.
 
@@ -100,7 +100,7 @@ Wusel Engine 只有一个目标：把《工人物语》一、二、三、四代�
 
 现在就能玩到：《工人物语4》，包含全部部族、战役、资料片和多人游戏；《工人物语2》，包含自由游戏和全部战役；《工人物语3》和初代《工人物语》也已可以玩，并仍在完善。
 
-与原版有多接近，由你决定。Vanilla 和原版一样，Vanilla+ 加上明显的便利和错误修复，“推荐”再多一点，而且每一项改动都可以单独开启或关闭。
+与原版有多接近，由你决定。“经典”玩起来和原版一样，并带有明显的便利和错误修复，“现代”再多一点，而且每一项改动都可以单独开启或关闭。还有一个开关能让一切与原版完全一样。
 
 你也可以把几代游戏混在一起：让二、三、四代的部族在同一张地图上对战，各自使用自己的经济体系；或者用另一代的画面来玩某一代。还附带地图编辑器、地图生成器、众多电脑玩家，以及自制电脑玩家的编辑器。
 
@@ -116,7 +116,7 @@ ru = """
 
 Во что можно играть уже сегодня: The Settlers IV со всеми народами, кампаниями, дополнениями и сетевой игрой. The Settlers II со свободными играми и всеми кампаниями. The Settlers III и первая The Settlers уже играбельны и продолжают расти.
 
-Насколько близко к оригиналу, решаете вы. Vanilla играется как оригинал, Vanilla+ добавляет очевидные удобства и исправления ошибок, «Рекомендуемый» идёт чуть дальше, и каждое изменение можно включить или выключить.
+Насколько близко к оригиналу, решаете вы. «Классический» играется как оригинал, но с очевидными удобствами и исправленными ошибками, «Современный» идёт чуть дальше, и каждое изменение можно включить или выключить. Один переключатель делает всё точно как в оригинале.
 
 А можно смешать игры: народы из The Settlers II, III и IV друг против друга на одной карте, каждый со своей экономикой, или одна игра с графикой другой. В комплекте редактор карт, генератор карт, много компьютерных игроков и редактор, чтобы создавать своих.
 
