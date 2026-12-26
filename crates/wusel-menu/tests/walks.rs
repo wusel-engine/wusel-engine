@@ -1867,7 +1867,7 @@ fn an_original_menu_as_it_was() {
 fn every_entry_of_a_games_front_page_has_its_own_sign() {
     for game in GameId::ALL {
         let page = desk(sample::original(game)).menu.shown();
-        let all = page.parts.iter().filter_map(|p| if let Body::Items(i) = &p.body { Some(&i.items) } else { None });
+        let all = page.parts.iter().filter_map(|p| if let Body::Items(i) = &p.body { Some(i.items.iter()) } else { None });
         let mut signs: Vec<_> = all.flatten().filter_map(|i| Some((format!("{:?}", i.sign?), i.name.to_string()))).collect();
         assert!(signs.len() > 6, "{game:?}: {signs:?}");
         signs.sort();
