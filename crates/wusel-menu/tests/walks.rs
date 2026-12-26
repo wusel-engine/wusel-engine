@@ -5896,3 +5896,27 @@ fn a_report_says_what_became_of_it() {
     assert_eq!(d.asked(|o| *o == Out::DropReport(id.clone())), 1);
     assert!(d.menu.world.report.waiting.is_empty());
 }
+
+/// Where one chooses the game each has a sign of ours; with the option those that are here have
+/// their own name from their files.
+#[test]
+fn every_game_has_a_sign() {
+    for own in [false, true] {
+        let mut world = sample::full();
+        let mut o = world.options[0].clone();
+        (o.key, o.value) = ("game_logos".into(), own.into());
+        world.options.push(o);
+        let mut d = desk(world);
+        d.show("games");
+        let page = d.menu.shown();
+        let Some(Body::Items(all)) = page.part("main") else { panic!() };
+        assert!(all.items.len() > 2);
+        for i in &all.items {
+            match d.menu.picture(i.pic.expect("a picture")) {
+                Some(Picture::Sign(t, here)) => assert!(here == d.menu.world.installed(&t) && !(own && here), "{t}"),
+                Some(Picture::Game(t)) => assert!(own && d.menu.world.installed(&t), "{t}"),
+                other => panic!("{other:?}"),
+            }
+        }
+    }
+}

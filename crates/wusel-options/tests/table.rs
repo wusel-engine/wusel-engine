@@ -146,6 +146,7 @@ fn shared_or_personal() {
     let local = [
         "menu",
         "front_page",
+        "game_logos",
         "menus_tidy",
         "menus_drawn",
         // only what is proposed to the host: the match has "peace_time"

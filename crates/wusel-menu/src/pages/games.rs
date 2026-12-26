@@ -176,13 +176,14 @@ impl Menu {
 
     pub(crate) fn games_page(&self) -> Page {
         let (asks, home) = (self.asks(), self.at_home());
+        let own = self.switched("game_logos") == Some(true);
         let make = |g: &GameId| {
             let t = tag(*g);
             let there = self.world.installed(t);
             let item = Item {
                 badge: badge(t).into(),
-                // (made from its files; whatever has none gets a sign of ours)
-                pic: self.pic(Picture::Game(t.into())).filter(|_| there).or_else(|| self.pic(Picture::Sign(t.into(), there))),
+                // (its own name is made from its files; whatever has none gets a sign of ours)
+                pic: if own && there { self.pic(Picture::Game(t.into())) } else { None }.or_else(|| self.pic(Picture::Sign(t.into(), there))),
                 first: home == Some(*g),
                 ..Item::new(self.id(&format!("look:{t}")), &self.t(&format!("game-{t}")))
             };
