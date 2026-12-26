@@ -406,17 +406,12 @@ fn building_overlays(
             }
         }
     }
-    // settler patch: the worker at a virtual position comes here; slot 20
-    // (shipyards) is deferred
-    worker_slots.push(WorkerSlot {
-        building: e.id,
-        index: out.len(),
-        order: if info.patch_settler_slot == 20 {
-            deferred(e.pos)
-        } else {
-            order
-        },
-    });
+    // settler patch: the worker at a virtual position comes here; the one of slot 20
+    // (shipyards) stands on the pier, see below
+    let on_pier = info.patch_settler_slot == 20;
+    if !on_pier {
+        worker_slots.push(WorkerSlot { building: e.id, index: out.len(), order });
+    }
     let mut push = |sprite: SpriteRef, off: (i32, i32)| pusher(out, sprite, off);
     // tower soldiers: settler patch = slot index, idle frame 0 facing the
     // slot direction; bowmen move while they shoot or throw stones; the door
@@ -515,6 +510,9 @@ fn building_overlays(
             fraction: 1.0,
             tint,
         });
+    }
+    if on_pier {
+        worker_slots.push(WorkerSlot { building: e.id, index: out.len(), order: deferred(e.pos) });
     }
 }
 
