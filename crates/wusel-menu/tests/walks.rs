@@ -3250,7 +3250,7 @@ fn an_original_menu_as_it_was() {
         _ => panic!("no {slot}"),
     };
     d.show("maps");
-    let folders = ["Single player", "Multiplayer", "Random map", "Own maps"];
+    let folders = ["Single player", "Multiplayer", "Random map", "Own maps", "More maps"];
     assert_eq!(tabs(&d, "tabs"), (folders.map(String::from).to_vec(), 0));
     let single = names(&d, "list");
     d.say("folders", What::Choose(1));
@@ -3266,7 +3266,7 @@ fn an_original_menu_as_it_was() {
     // the same maps in one list, and what they are for is a small choice
     let mut d = desk(sample::original(GameId::S4));
     d.show("maps");
-    assert_eq!(tabs(&d, "tabs"), (vec!["Maps".to_string(), "Random map".into()], 0));
+    assert_eq!(tabs(&d, "tabs"), (vec!["Maps".to_string(), "Random map".into(), "More maps".into()], 0));
     assert_eq!(tabs(&d, "kind").0, ["All", "Single player", "Multiplayer", "Own maps"]);
     assert_eq!(names(&d, "list").len(), single.len() + several.len() + own.len());
     d.say("map-kind", What::Choose(3));
@@ -3274,6 +3274,17 @@ fn an_original_menu_as_it_was() {
     d.say("folders", What::Choose(1));
     d.say("folders", What::Choose(0));
     assert_eq!((d.menu.page(), names(&d, "list")), ("maps", own));
+    // more of them behind the last tab, and nothing but the map beside the list
+    assert!(d.menu.shown().part("more").is_none());
+    d.say("folders", What::Choose(2));
+    assert_eq!(d.menu.page(), "sources");
+    d.key(Key::Escape);
+    d.wait(0.5);
+    assert_eq!((d.menu.page(), tabs(&d, "tabs").1), ("maps", 0));
+    // the tabs are as wide as the list
+    let list = d.menu.shown().parts.iter().find_map(|p| if let Body::Items(l) = &p.body { (p.slot == "list").then_some(l.id) } else { None });
+    let (over, list) = (d.ui.rect(id("folders")).unwrap(), d.ui.rect(list.unwrap()).unwrap());
+    assert!((over.w - list.w).abs() < 30.0 && over.bottom() <= list.y + 1.0, "{over:?} over {list:?}");
 
     // Settlers II has an entry for each campaign
     let old = names(&desk(sample::untidy(GameId::S2)), "main");

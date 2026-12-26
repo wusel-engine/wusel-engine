@@ -753,6 +753,17 @@ fn broad_as(name: &str) -> f32 {
 fn broad(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<Node>>) -> Vec<Node> {
     let low = room.h < 820.0;
     let mut right = Vec::new();
+    // beside a list of maps there is only what belongs to the chosen one: what the list shows is
+    // chosen above it, and other lists of maps are its tabs
+    let of_maps = &*page.kind == "maps" && page.part("list").is_some();
+    if of_maps && !low && room.w >= 1400.0 {
+        for p in parts.take_if(|p| ["kind", "filter"].contains(&p.slot)) {
+            right.push(match &p.body {
+                Body::Pick(k) => skin::pick(&Pick { name: "".into(), ..k.clone() }).least(240.0, 0.0),
+                b => opens(p.slot, b).least(240.0, 0.0),
+            });
+        }
+    }
     for slot in ["search", "code"] {
         if let Some(p) = parts.take(slot) {
             right.push(skin::part(&p.body, room));
@@ -781,6 +792,7 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<
         }
     }
     let mut out: Vec<Node> = heading(page, right).into_iter().collect();
+    let over_list = if of_maps && tabs.len() == 1 { tabs.pop().map(Node::wide) } else { None };
     if !tabs.is_empty() {
         out.push(turning(tabs).gap(if beside_tabs { 10.0 } else { 24.0 }));
     }
@@ -799,7 +811,10 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<
         // the list first, as in a book
         kids.reverse();
     }
-    let middle = if stacked { column(kids) } else { row(kids).gap(20.0) };
+    let mut middle = if stacked { column(kids) } else { row(kids).gap(20.0) };
+    if let Some(tabs) = over_list {
+        middle = column(vec![tabs, middle.fill()]).gap(8.0);
+    }
 
     let mut act = parts.take("act");
     let mut more = parts.take("more");
@@ -873,7 +888,7 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<
     let more = more.map(|p| if let Body::Items(l) = &p.body { l.items.iter().map(|i| button(i, true)).collect() } else { vec![aside(p, room, low)] });
     let acts = act.is_some_and(|p| !matches!(p.body, Body::Own(_)));
     let has_side = !side.is_empty() || only.is_some() || tale.is_some() || (acts && !wide_table);
-    if let (Some(all), true) = (&more, low || (has_side && !wide_table)) {
+    if let (Some(all), true) = (&more, low || (has_side && !wide_table && !of_maps)) {
         side.push(grid(190.0, 2, all.iter().cloned().map(with_room).collect()).gap(10.0));
     } else if let Some(all) = more {
         foot.push(turning(all).gap(10.0));
@@ -918,6 +933,8 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<
         }
         match &a.body {
             // (what is as wide as the page needs its height)
+            // (beside the button of the page the one for all else)
+            Body::Items(l) if of_maps && !low && l.items.len() == 2 => beside.push(row(vec![button(&l.items[0], low).wide(), button(&l.items[1], low)])),
             Body::Items(l) if below && page.is_broad() => foot.push(in_a_line(l)),
             // (one line for all of them: the table is what matters)
             Body::Items(l) if below && low && l.items.len() > 1 => foot.push(turning(l.items.iter().map(|i| button(i, true)).collect()).gap(10.0).wide()),
@@ -1090,7 +1107,10 @@ fn narrow(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option
     if !kids.is_empty() {
         out.push(row(kids).gap(16.0));
     }
-    out.extend(tabs.map(|t| skin::part(&t.body, room)));
+    out.extend(tabs.map(|t| {
+        let n = skin::part(&t.body, room);
+        if &*page.kind == "maps" { n.wide() } else { n }
+    }));
     if let Some(Part { body: Body::Items(l), .. }) = map {
         first.splice(0..0, l.items.iter().map(|i| with_room(button(i, true).wide())));
     }

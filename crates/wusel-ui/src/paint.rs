@@ -1532,14 +1532,26 @@ impl<'a> Painter<'a> {
             (true, _) => [Some(Action::PreviousTab), Some(Action::NextTab)],
             (_, k) => [None, k],
         };
+        let mut pictures = Vec::new();
         for (n, a) in hints.into_iter().enumerate() {
             if let Some(a) = a
                 && let Some((pic, w, h)) = self.art.hint(a, self.typing, m.hint, self.th.dark_hints)
             {
                 let k = (m.hint / w).min(1.0);
-                let x = if n == 0 { body.x - m.px(10.0) - w * k } else { body.right() + m.px(10.0) };
-                self.out.picture(pic, Rect::new(x, body.y + (body.h - h * k) / 2.0, w * k, h * k).snapped(), 0.0, WHITE);
+                let x = match (n, it.edge) {
+                    (0, false) => body.x - m.px(10.0) - w * k,
+                    (_, false) => body.right() + m.px(10.0),
+                    (0, _) => body.x + m.px(8.0),
+                    _ => body.right() - m.px(8.0) - w * k,
+                };
+                pictures.push((pic, x, w * k, h * k));
             }
+        }
+        let at_height = |(x, w, h): (f32, f32, f32)| Rect::new(x, body.y + (body.h - h) / 2.0, w, h).snapped();
+        // (on the tabs themselves they come after these)
+        let (over, beside) = if it.edge { (pictures, Vec::new()) } else { (Vec::new(), pictures) };
+        for (pic, x, w, h) in beside {
+            self.out.picture(pic, at_height((x, w, h)), 0.0, WHITE);
         }
         // whoever is there with a pointer: what is under it answers, not all of them together
         let who = if it.off { Vec::new() } else { self.at(it.node.id, 0) };
@@ -1563,6 +1575,9 @@ impl<'a> Painter<'a> {
                 self.made = self.made_of(Role::Label, self.th.letters_named(&l.letters));
                 self.words(name, Role::Label, r.inset(Sides::of(pad, 0.0)), 0.5, l.ink, 1);
                 self.made = None;
+            }
+            for (pic, x, w, h) in over {
+                self.out.picture(pic, at_height((x, w, h)), 0.0, WHITE);
             }
             return;
         }

@@ -252,6 +252,8 @@ fn maps_and_their_source() {
     d.menu.world.sources.iter_mut().find(|s| s.id == "cup").unwrap().on = true;
     d.menu.refresh(&mut d.ui);
     assert_eq!((count(&d), &*items(&d.menu.shown(), "list").items[0].name), (of_cup, &*first));
+    d.click("behind:map-rest");
+    d.wait(0.3);
     d.click("source");
     assert_eq!(d.menu.page(), "sources");
     assert!(d.reads("The maps of the yearly tournament"));

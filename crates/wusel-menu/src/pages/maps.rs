@@ -41,6 +41,8 @@ enum Tab {
     Folder(usize),
     /// The page for random maps.
     Random,
+    /// The page for more of them.
+    More,
 }
 
 fn is_in(m: &MapEntry, (kind, origin): (usize, usize)) -> bool {
@@ -105,6 +107,7 @@ impl Menu {
             let at = tabs.iter().position(|t| *t == Tab::Folder(OWN)).unwrap_or(tabs.len());
             tabs.insert(at, Tab::Random);
         }
+        tabs.push(Tab::More);
         tabs
     }
 
@@ -115,6 +118,7 @@ impl Menu {
         let at = tabs.iter().position(|t| *t == now).unwrap_or(0);
         let names = tabs.iter().map(|t| match t {
             Tab::Random => self.t("generator"),
+            Tab::More => self.t("library"),
             Tab::Folder(0) => self.t("filter-what-1"),
             Tab::Folder(n) => self.folder_name(*n),
         });
@@ -125,6 +129,7 @@ impl Menu {
     pub(crate) fn take_folder(&mut self, ui: &mut Ui, n: usize, random: bool) {
         match self.map_tabs().get(n) {
             Some(Tab::Random) if !random => self.open_random(ui),
+            Some(Tab::More) => self.more_maps(ui),
             Some(Tab::Folder(n)) => {
                 // (the tab of all maps leaves their kind as it is)
                 if *n > 0 {
@@ -136,6 +141,12 @@ impl Menu {
             }
             _ => {}
         }
+    }
+
+    /// What can be loaded and what is found elsewhere.
+    fn more_maps(&mut self, ui: &mut Ui) {
+        (self.at.sources.tab, self.at.sources.list) = (sources::Tab::Of(Group::Maps), List::default());
+        self.open(ui, "sources");
     }
 
     fn set_folder(&mut self, n: usize) {
@@ -275,16 +286,12 @@ impl Menu {
         if let Some(x) = chosen {
             let take = if m.for_editor { "maps-open" } else { "maps-take" };
             let mut act = vec![self.main_for("take", take, Some(Sign::Check), &self.cat(&x.name))];
-            // (what only some of them have stays in its place beside the others)
-            if self.world.can.editor && !m.for_editor {
-                act.push(self.small_if(x.path().is_some(), "edit", "maps-to-editor", None));
-            }
-            if !self.map_sources().is_empty() {
-                let known = self.origin(x).is_some_and(|o| self.world.sources.iter().any(|s| s.id == o.source));
-                act.push(self.small_if(known, "source", "map-source", None));
-            }
-            if self.world.can.folders && !self.world.can.phone && self.world.maps.iter().any(|m| m.own) {
-                act.push(self.small_if(x.own, "folder", "show-folder", None));
+            // (it stays in its place for those there is nothing more to do with)
+            if self.world.maps.iter().any(|m| !self.map_rest(m).is_empty()) {
+                let rest = self.map_rest(x);
+                let help: Vec<&str> = rest.iter().map(|i| &*i.name).collect();
+                let more = self.small_if(!rest.is_empty(), "behind:map-rest", "presets-other", None);
+                act.push(Item { help: help.join(" · ").into(), ..more });
             }
             p = p.with("act", Body::Items(Items::new("map-act", act)));
         }
@@ -295,10 +302,38 @@ impl Menu {
                 more.push(self.small("map-key", "map-key", Some(Sign::Dice)));
             }
         }
-        // what can be loaded and what is found elsewhere
-        more.push(self.small("sources", "library", None));
-        p = p.with("more", self.small_items("map-more", more));
+        // (in the menu of one game it is the last of the tabs)
+        if self.world.only.is_none() {
+            more.push(self.small("sources", "library", None));
+        }
+        if !more.is_empty() {
+            p = p.with("more", self.small_items("map-more", more));
+        }
         p.hint(Action::Confirm, &self.t("hint-choose")).hint(Action::Search, &self.t("search"))
+    }
+
+    /// What is seldom done with a map.
+    fn map_rest(&self, x: &MapEntry) -> Vec<Item> {
+        let mut rest = Vec::new();
+        if self.world.can.editor && !self.at.maps.for_editor && x.path().is_some() {
+            rest.push(self.small("edit", "maps-to-editor", None));
+        }
+        if self.origin(x).is_some_and(|o| self.world.sources.iter().any(|s| s.id == o.source)) {
+            rest.push(self.small("source", "map-source", None));
+        }
+        if self.world.can.folders && !self.world.can.phone && x.own {
+            rest.push(self.small("folder", "show-folder", None));
+        }
+        rest
+    }
+
+    /// The same as a sheet, for the map that is chosen.
+    pub(crate) fn map_rest_sheet(&self) -> Option<Page> {
+        let chosen = self.chosen_row(&self.map_items(), &self.at.maps.list);
+        let x = self.map_named(&chosen?)?;
+        let rest = self.map_rest(x);
+        let first = rest.first()?.id;
+        Some(Page::new("behind", "behind", &self.cat(&x.name)).with("act", self.small_items("map-rest", rest)).first(first))
     }
 
     fn map_story(&self, m: &MapEntry) -> Body {
@@ -389,10 +424,7 @@ impl Menu {
                 let from = chosen.and_then(|n| Some(self.origin(self.map_named(&n)?)?.source.clone()));
                 return from.into_iter().for_each(|id| self.show_source(ui, &id));
             }
-            (What::Press, "sources") => {
-                (self.at.sources.tab, self.at.sources.list) = (sources::Tab::Of(Group::Maps), List::default());
-                self.open(ui, "sources");
-            }
+            (What::Press, "sources") => self.more_maps(ui),
             (What::Press, "edit" | "folder") => {
                 let items = self.map_items();
                 let chosen = self.chosen_row(&items, &self.at.maps.list);

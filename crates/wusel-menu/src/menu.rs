@@ -721,6 +721,7 @@ impl Menu {
             Over::Ask(q, _) => self.message(q),
             Over::House(of) => self.house_sheet(of)?,
             Over::Behind(slot) if slot == "filters" => self.filter_sheet(),
+            Over::Behind(slot) if slot == "map-rest" => self.map_rest_sheet()?,
             Over::Behind(slot) if slot == "several" => self.several_sheet()?,
             Over::Behind(slot) if slot.starts_with("value:") => self.value_sheet(&slot[6..])?,
             Over::Behind(slot) => {

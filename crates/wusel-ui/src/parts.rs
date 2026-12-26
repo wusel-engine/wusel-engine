@@ -31,6 +31,9 @@ pub enum Part {
 
 /// A choice without the button pictures at its ends.
 pub fn choice_box(it: &Item, m: &Measures) -> Rect {
+    if it.edge {
+        return it.inner();
+    }
     let tabs = matches!(it.node.kind, Kind::Choice { tabs: true, .. });
     let left = if tabs { hint_room(m) } else { 0.0 };
     let right = if tabs || it.node.key.is_some() { hint_room(m) } else { 0.0 };

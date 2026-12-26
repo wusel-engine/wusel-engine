@@ -44,6 +44,8 @@ pub struct Item {
     pub area: Vec<(f32, f32)>,
     /// Of open choices: where each option begins, and the end.
     pub parts: Vec<f32>,
+    /// Of tabs over the whole width: they reach its ends, with the button pictures on the outer two.
+    pub edge: bool,
     /// Of `Rows`: next to each other, distance of rows, the rows in view.
     pub cols: usize,
     pub step: (f32, f32),
@@ -177,6 +179,7 @@ impl Tree {
             size: (0.0, 0.0),
             area: Vec::new(),
             parts: Vec::new(),
+            edge: false,
             cols: 1,
             step: (0.0, 0.0),
             rows: HashMap::default(),
@@ -1127,7 +1130,10 @@ impl Lay<'_> {
                 let open = *open;
                 let room = inner.w - self.choice_rim(i);
                 let mut parts = Vec::new();
-                if let Some(ws) = if open { self.options_in(i, room) } else { None } {
+                self.t.items[i].edge = false;
+                if let Some((from, w, n)) = if open { self.even_tabs(i, inner) } else { None } {
+                    parts.extend((0..=n).map(|k| (from + w * k as f32).round()));
+                } else if let Some(ws) = if open { self.options_in(i, room) } else { None } {
                     let more = ((room - ws.iter().sum::<f32>()) / ws.len() as f32).max(0.0);
                     let mut x = inner.x + self.choice_rim_left(i);
                     for w in ws {
@@ -1140,6 +1146,28 @@ impl Lay<'_> {
             }
             _ => {}
         }
+    }
+
+    /// Tabs that stand over the whole width of something are all equally wide, if their names have
+    /// room so: where the first begins, their width and how many there are.
+    fn even_tabs(&mut self, i: usize, inner: Rect) -> Option<(f32, f32, usize)> {
+        let n = &self.t.items[i].node;
+        if !matches!((&n.kind, n.w), (Kind::Choice { tabs: true, .. }, Len::Fill(_))) {
+            return None;
+        }
+        let ws = self.options(i);
+        let widest = ws.iter().copied().fold(0.0, f32::max);
+        let (n, strip, pad) = (ws.len(), self.m.px(self.th.look(Plate::Strip).pad_x), self.m.px(self.th.look(Plate::Tab).pad_x));
+        let (all, less) = (inner.w - 2.0 * strip, inner.w - self.choice_rim(i));
+        if n == 0 {
+            return None;
+        }
+        // (a button picture lies beside the name of the first and of the last)
+        if (widest - 2.0 * pad + 2.0 * hint_room(self.m)).max(widest) <= all / n as f32 {
+            self.t.items[i].edge = true;
+            return Some((inner.x + strip, all / n as f32, n));
+        }
+        (widest <= less / n as f32).then(|| (inner.x + self.choice_rim_left(i), less / n as f32, n))
     }
 
     pub fn choice_rim_left(&self, i: usize) -> f32 {
