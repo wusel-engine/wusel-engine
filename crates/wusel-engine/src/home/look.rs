@@ -175,7 +175,8 @@ impl Which {
                     None => Which::Ours(0).skin(unit),
                 }
             }
-            Which::Drawn(g, language) => match files::folder(g).and_then(|f| Original::new(g, &f, language)) {
+            // (it needs nothing of what an old menu was made of)
+            Which::Drawn(g, language) => match files::folder(g).map(|f| Original::with(g, &f, language, "")) {
                 Some(o) => Rc::new(o.drawn()),
                 None => Which::Ours(0).skin(unit),
             },
