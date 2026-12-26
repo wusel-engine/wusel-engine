@@ -561,6 +561,40 @@ mod tests {
         assert!(large(Kind::Winery, Manner::S4Romans, SHADOW).is_none());
     }
 
+    /// A house must not change its colours with the high resolution graphics: parts of 16 by 16 points look alike in both.
+    #[test]
+    fn large_pictures_have_the_colours_of_the_others() {
+        const PART: i32 = 16;
+        for (art, number) in all().iter().flat_map(|a| [(a, HOUSE), (a, FRAME)]) {
+            let Some(large) = large(art.kind, art.manner, number) else { continue };
+            let what = format!("{:?} {:?} {number}", art.kind, art.manner);
+            let (small, fine) = (&art.pictures[number], large.read().expect(&what));
+            let point = |p: &Pixels, x: i32, y: i32| {
+                let inside = (0..p.width as i32).contains(&x) && (0..p.height as i32).contains(&y);
+                let at = (y * p.width as i32 + x) as usize * 4;
+                (inside && p.rgba[at + 3] > 200).then(|| [0, 1, 2].map(|c| p.rgba[at + c] as i32))
+            };
+            let own = small.get();
+            // of every part: how many points, and four times the sum of their colours in both pictures
+            let mut parts = std::collections::BTreeMap::<(i32, i32), (i32, [[i32; 3]; 2])>::new();
+            for (x, y) in (0..own.height as i32).flat_map(|y| (0..own.width as i32).map(move |x| (x, y))) {
+                let [left, top] = [(x - small.origin[0]) * 2 + large.origin[0], (y - small.origin[1]) * 2 + large.origin[1]];
+                let four = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(i, j)| point(&fine, left + i, top + j));
+                let (Some(here), [Some(a), Some(b), Some(c), Some(d)]) = (point(own, x, y), four) else { continue };
+                let (points, [one, two]) = parts.entry((x / PART, y / PART)).or_default();
+                *points += 1;
+                for i in 0..3 {
+                    one[i] += here[i] * 4;
+                    two[i] += a[i] + b[i] + c[i] + d[i];
+                }
+            }
+            for (at, (points, [one, two])) in parts.into_iter().filter(|(_, (points, _))| *points >= PART * PART / 2) {
+                let far = (0..3).map(|i| (one[i] - two[i]).abs()).max().unwrap() / (points * 4);
+                assert!(far <= 8, "{what}: part {at:?} is {far} of 255 lighter or darker");
+            }
+        }
+    }
+
     #[test]
     fn numbers_are_places_in_the_lists() {
         for (n, kind) in Kind::ALL.into_iter().enumerate() {
