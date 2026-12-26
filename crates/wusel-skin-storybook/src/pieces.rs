@@ -474,7 +474,9 @@ pub fn story(slot: &str, title: &str, text: &str, pic: Option<Node>, (w, h): (f3
         kids.push(head(title).lines(2).height(Len::Units(title_h(title, w) - 8.0)));
     }
     if !text.is_empty() {
-        kids.push(scroll(id(slot).at(1), rich(text)).height(Len::Units(left.max(37.0))));
+        let mut window = scroll(id(slot).at(1), rich(text)).height(Len::Units(left.max(37.0)));
+        window.ends = slot == "chat";
+        kids.push(window);
     }
     column(kids).gap(8.0).wide()
 }
@@ -557,7 +559,8 @@ pub fn door(slot: &str, b: &Body, w: f32, h: f32) -> Node {
             let page = o.first().filter(|e| first.is_none() || matches!(e.value, Value::Press(_))).map(|e| e.name.to_string());
             (Sign::Gear, page.into_iter().chain(leading(o).or(first)).collect::<Vec<_>>().join(", "))
         }
-        Body::Story { title, .. } => (Sign::Flag, title.to_string()),
+        // (what was said last tells more than that there is a chat)
+        Body::Story { title, .. } => (Sign::Flag, wusel_ui::skin::said(b, 1).filter(|_| slot == "chat").map_or_else(|| title.to_string(), |t| t.replace('*', ""))),
         Body::Items(l) => {
             let first = l.chosen.and_then(|n| l.items.get(n)).or(l.items.first());
             // (not only that one)

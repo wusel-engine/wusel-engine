@@ -399,6 +399,14 @@ fn menu(page: &Page, room: &Room, theme: &Theme) -> Node {
     stack(layers).fill().pad(40.0, 16.0)
 }
 
+/// The last `lines` lines of a chat, if anybody has said something: each begins with a name in bold.
+pub fn said(b: &Body, lines: usize) -> Option<String> {
+    let Body::Story { text, .. } = b else { return None };
+    let mut last: Vec<&str> = text.lines().rev().take_while(|l| l.starts_with('*')).take(lines).collect();
+    last.reverse();
+    (!last.is_empty()).then(|| last.join("\n"))
+}
+
 pub fn part(b: &Body, room: &Room) -> Node {
     match b {
         Body::Items(l) => item_cards(l, room),

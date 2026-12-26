@@ -626,6 +626,13 @@ impl<'a> Maker<'a> {
                     let to = if to_right { &mut right } else { &mut left };
                     to.push(piece(n, h, 0.0, 6));
                 }
+                // what the others say stays in sight: two lines at least, and rather than the map's picture
+                Body::Story { text, .. } if p.slot == "chat" => {
+                    let w = s.inner(if one_leaf { s.w } else { wl });
+                    let need = text_h(text, w);
+                    let make = Box::new(move |h| story(p.slot, "", text, None, (w, h)));
+                    left.push(Piece { slot: p.slot, body: Some(&p.body), make, least: need.min(2.0 * 37.0) + 14.0, grows: if need > 2.0 * 37.0 { 2.0 } else { 0.0 }, rank: 1 });
+                }
                 Body::Story { title, text, pic } => {
                     let main = p.slot == "story";
                     let right_here = main && story_right && !one_leaf;

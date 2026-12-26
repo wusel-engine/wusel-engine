@@ -961,11 +961,12 @@ fn lobby(page: &Page, parts: &mut Parts, room: &Room) -> Vec<Node> {
     }
     match (parts.take("chat"), parts.take("say")) {
         (Some(c), say) if !low => {
-            left.push(scroll(page.id.at(4), aside(c, room, low)).height(Len::Units(170.0)));
+            left.push(scroll(page.id.at(4), aside(c, room, low)).at_end().height(Len::Units(170.0)));
             left.extend(say.map(|s| skin::part(&s.body, room)));
         }
-        // one line of it, and all in a sheet
+        // what was said last, and all in a sheet
         (Some(c), say) => {
+            left.extend(skin::said(&c.body, 2).map(|t| rich(&t).lines(2)));
             let mut kids = vec![opens("chat", &c.body).wide()];
             kids.extend(say.map(|s| skin::part(&s.body, room).wide()));
             left.push(row(kids));
@@ -1202,7 +1203,9 @@ fn sheet(page: &Page, room: &Room) -> Node {
         }
     }
     if !kids.is_empty() {
-        out.push(scroll(page.id.at(2), column(kids).gap(14.0)).height(Len::Fit).most(0.0, high));
+        let mut all = scroll(page.id.at(2), column(kids).gap(14.0)).height(Len::Fit).most(0.0, high);
+        all.ends = page.part("chat").is_some();
+        out.push(all);
     }
     out.extend(foot);
     column(out).gap(if low { 10.0 } else { 18.0 }).width(Len::Units(width))

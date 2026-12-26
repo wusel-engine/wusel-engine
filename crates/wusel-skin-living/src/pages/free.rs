@@ -70,7 +70,7 @@ pub fn free(page: &Page, room: &Room) -> Option<Node> {
             }
             (Body::Story { title, text, .. }, "chat") if !low => {
                 side.push(note(title));
-                side.push(scroll(key, rich(text)));
+                side.push(scroll(key, rich(text)).at_end());
             }
             (Body::Search { id, text, hint }, "say") if !low => side.push(field(text, hint, 120).id(*id).wide()),
             // the help of a banner stands next to it

@@ -675,6 +675,9 @@ pub struct Node {
     /// A text of which only the beginning is told if not all of it fits: whole sentences, where
     /// there is room for one. All of it can be read elsewhere.
     pub begun: bool,
+    /// Of a [`scroll`]: it begins at its lower end and stays there while something comes, unless somebody
+    /// moves away from it.
+    pub ends: bool,
     /// As wide and high as a finger at least, where there are fingers: also the place of a button that
     /// is not there now, so that nothing moves when it comes. A control in a row with it is as wide as
     /// both.
@@ -786,6 +789,7 @@ impl Node {
             whole: false,
             fine: 0.0,
             begun: false,
+            ends: false,
             thumb: false,
             brief: false,
             tight: false,
@@ -1024,6 +1028,13 @@ impl Node {
     #[inline]
     pub fn begun(mut self) -> Node {
         self.begun = true;
+        self
+    }
+
+    /// A window that begins at its lower end, such as one on a chat, see [`Node::ends`].
+    #[inline]
+    pub fn at_end(mut self) -> Node {
+        self.ends = true;
         self
     }
 

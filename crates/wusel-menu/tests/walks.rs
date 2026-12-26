@@ -3856,6 +3856,24 @@ fn chat() {
     assert_eq!(d.asked(|o| *o == Out::Say("hi".into())), 1, "{:?}", d.client.done);
 }
 
+/// What the others said last can be read without opening anything, however much was said and
+/// however little room there is.
+#[test]
+fn what_was_said_last_can_be_read() {
+    for (name, screen) in screens() {
+        let mut w = sample::room_world();
+        w.lobby.chat = (1..=12).map(|n| ("Bruno".to_string(), format!("This is line {n}."))).collect();
+        let mut d = Desk::new("paper", "en", screen, w);
+        d.show("free");
+        d.wait(0.5);
+        let seen: Vec<_> = d.ui.texts().iter().filter(|t| t.text.contains("This is line 12.")).collect();
+        assert!(!seen.is_empty(), "{name}: nothing of the chat is there");
+        for t in seen {
+            assert!(t.text.contains("This is line 11.") && t.at.h > 1.5 * t.size, "{name}: {t:?}");
+        }
+    }
+}
+
 #[test]
 fn the_program_sets_itself_up() {
     use wusel_menu::{SetupStep::*, world::Settled};
