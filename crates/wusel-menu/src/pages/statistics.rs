@@ -227,8 +227,10 @@ impl Board {
         }
         let crowd = self.crowd.as_ref().map(|(id, name)| press(*id, row(vec![label(name)])).plate(Plate::Tab));
         let more = self.more.as_ref().map(|(id, name, on)| press(*id, row(vec![label(name)])).plate(Plate::Tab).chosen(*on));
-        // (where the names of the numbers are long the buttons stand below them)
-        let line = turning([tabs(&self.subjects).wide()].into_iter().chain(more).chain(crowd).collect()).late().gap(12.0).align(Align::Center, Align::Start);
+        // (where the names of the numbers are long the buttons stand below them, beside each other)
+        let buttons: Vec<Node> = more.into_iter().chain(crowd).collect();
+        let buttons = (!buttons.is_empty()).then(|| row(buttons).gap(12.0));
+        let line = turning([tabs(&self.subjects).wide()].into_iter().chain(buttons).collect()).late().gap(12.0).align(Align::Center, Align::Start);
         if beside {
             let curves = column(vec![line, c.arrange(self.chart, free(room.w * 0.42, room.h))]).gap(14.0);
             // (as many columns as have room there: the long names of a few do not push the curves aside)
