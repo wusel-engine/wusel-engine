@@ -278,14 +278,17 @@ fn hunters_do_not_share_an_animal() {
         there == [true; 2]
     });
     assert!(came.is_some(), "a hunter in each hut");
-    let mut added = 0;
-    for hut in huts {
-        let (at, wc) = (g.entities.get(hut).unwrap().pos, g.entities.building(hut).unwrap().work_center);
-        let eco = g.entity_eco(hut);
-        let cells = cells_near(at.offset(wc.0, wc.1), 12).filter(|&c| g.eco_of(c) == eco).collect::<Vec<_>>();
-        added += cells.into_iter().step_by(5).filter(|&c| g.add_animal(4, c).is_some()).take(8).count();
-    }
-    assert!(added >= 8, "{added} animals");
+    // (they run away from whoever comes near, so there are new ones now and then)
+    let add = |g: &mut Game| {
+        let mut added = 0;
+        for hut in huts {
+            let (at, wc) = (g.entities.get(hut).unwrap().pos, g.entities.building(hut).unwrap().work_center);
+            let eco = g.entity_eco(hut);
+            let cells = cells_near(at.offset(wc.0, wc.1), 12).filter(|&c| g.eco_of(c) == eco).collect::<Vec<_>>();
+            added += cells.into_iter().step_by(5).filter(|&c| g.add_animal(4, c).is_some()).take(8).count();
+        }
+        assert!(added >= 8, "{added} animals");
+    };
     let reserved = |g: &Game| -> Vec<(Id, Pos)> {
         let alive = g.animals.iter().map(|(_, a)| a).filter(|a| a.hunter != 0 && !matches!(a.state, AState::Dead { .. }));
         alive.map(|a| (a.hunter, a.pos)).collect()
@@ -294,10 +297,19 @@ fn hunters_do_not_share_an_animal() {
         Activity::Job(r) => r.target,
         _ => None,
     };
-    let both = run_until(&mut g, 8000, |g| {
-        let r = reserved(g);
-        assert!(r.len() < 2 || r[0].0 != r[1].0, "one animal for each hunter: {r:?}");
-        huts.iter().all(|&h| target(g, h).is_some_and(|t| r.iter().any(|x| x.1 == t)))
+    let both = (0..10).find_map(|n| {
+        add(&mut g);
+        let met = run_until(&mut g, 800, |g| {
+            let r = reserved(g);
+            assert!(r.len() < 2 || r[0].0 != r[1].0, "one animal for each hunter: {r:?}");
+            huts.iter().all(|&h| target(g, h).is_some_and(|t| r.iter().any(|x| x.1 == t)))
+        });
+        for h in huts {
+            let house = g.entities.building(h).unwrap();
+            let does = g.entities.settler(house.worker).map(|s| format!("{:?}", s.activity));
+            eprintln!("{n}: hut {h}, inside {}, {} animals, {does:?}", house.worker_inside, g.huntable(g.entity_eco(h)).count());
+        }
+        met
     });
     assert!(both.is_some(), "both hunt at the same time: {:?}, {:?}", reserved(&g), huts.map(|h| target(&g, h)));
     assert_ne!(target(&g, huts[0]), target(&g, huts[1]));
