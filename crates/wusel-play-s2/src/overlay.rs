@@ -41,7 +41,7 @@ pub fn buildings(place: &Place, a: Around, window: &Window, p: &mut Painter) {
     // The original tells of a site only that it is one.
     let vanilla = !place.ui.options.percentages;
     let scale = place.ui.scale() as f32;
-    let camera = place.eye.camera(place.ui.scale());
+    let camera = place.camera();
     let size = [place.area.w as f32, place.area.h as f32];
     for y in window.y..window.y + window.rows as i32 {
         for x in window.x..window.x + window.columns as i32 {
@@ -85,7 +85,7 @@ pub fn buildings(place: &Place, a: Around, window: &Window, p: &mut Painter) {
                 (screen / scale) as i32
             });
             // Above the house, as in the original.
-            let mut y = y - (24.0 * place.eye.zoom) as i32;
+            let mut y = y - (24.0 * camera.zoom / scale) as i32;
             if place.names {
                 let grey = matches!(object.kind, Kind::Site(_)) && !vanilla;
                 let color = if grey { GREY } else { YELLOW };
@@ -107,7 +107,7 @@ pub fn numbers(place: &Place, a: Around, window: &Window, p: &mut Painter) {
     }
     let (state, land) = (a.state, place.land(a.shared));
     let scale = place.ui.scale() as f32;
-    let camera = place.eye.camera(place.ui.scale());
+    let camera = place.camera();
     let size = [place.area.w as f32, place.area.h as f32];
     let high = p.look.height(Font::Small);
     for y in window.y..window.y + window.rows as i32 {
@@ -125,7 +125,7 @@ pub fn numbers(place: &Place, a: Around, window: &Window, p: &mut Painter) {
             let at = land.place(x, y);
             let [x, y] = [0, 1].map(|i| (((at[i] - camera.center[i]) * camera.zoom + size[i] / 2.0) / scale) as i32);
             // beside the door, below the names
-            let (text, y) = ((u32::from(b.node.player) + 1).to_string(), y + (6.0 * place.eye.zoom) as i32);
+            let (text, y) = ((u32::from(b.node.player) + 1).to_string(), y + (6.0 * camera.zoom / scale) as i32);
             let wide = p.look.width(Font::Small, &text) + 6;
             let ([r, g, b], ink_of) = (who.color, wusel_players::color::ink(who.color));
             p.fill(rect(x - wide / 2 - 1, y - 1, wide + 2, high + 2), [0, 0, 0, 200]);

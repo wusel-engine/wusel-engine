@@ -234,6 +234,7 @@ fn shared_or_personal() {
         "near_work",
         "map_marks",
         "panel_map",
+        "panel_size",
         "large_map",
         // (who is in the fog stays there)
         "live_map",

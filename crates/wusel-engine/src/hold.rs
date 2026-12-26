@@ -9,7 +9,7 @@
 //! meanwhile: a quick hand would be on the next screen before it is put back, and there it would
 //! be seen again. What is seen in its place is painted (`paint_pointer`).
 
-use crate::{Running, hands, home, upscale};
+use crate::{Running, hands, home};
 use std::time::Instant;
 use winit::dpi::PhysicalPosition;
 use winit::window::{CursorGrabMode, Window};
@@ -153,8 +153,8 @@ fn begun(r: &Running) -> Option<At> {
         return wide(Some(at));
     }
     let hands = std::iter::once(&r.begun).chain(r.views.iter().map(|v| &v.input.begun));
-    hands.zip(&r.layout().views).find_map(|(begun, [x, y, _, h])| {
-        let (at, k) = (hands::drags(begun)?, f64::from(upscale::factor(*h)));
+    hands.zip(&r.layout().views).find_map(|(begun, [x, y, w, h])| {
+        let (at, k) = (hands::drags(begun)?, f64::from(crate::panel_size::scale_of((*w, *h))));
         Some((f64::from(*x) + at.0 * k, f64::from(*y) + at.1 * k))
     })
 }

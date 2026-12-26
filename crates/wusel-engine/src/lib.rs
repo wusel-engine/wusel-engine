@@ -65,6 +65,7 @@ pub mod pictures;
 pub mod pulse;
 #[cfg(not(target_os = "android"))]
 pub mod pad;
+pub mod panel_size;
 pub mod split;
 mod spots;
 pub mod paths;
@@ -839,9 +840,9 @@ fn border_scroll(r: &mut Running, dt: f32) {
     let speed = 300.0 + st.scroll_speed as f32 * 12.0;
     let d = speed * dt.min(0.1);
     if let Some(sc) = r.scene.as_mut() {
-        let cam = &mut sc.camera;
-        cam.center[0] += dx as f32 * d / cam.zoom;
-        cam.center[1] += dy as f32 * d / cam.zoom;
+        let (zoom, cam) = (sc.zoom(), &mut sc.camera);
+        cam.center[0] += dx as f32 * d / zoom;
+        cam.center[1] += dy as f32 * d / zoom;
     }
     r.window.request_redraw();
 }
@@ -1216,7 +1217,7 @@ impl App {
         };
         let mut touch = touch::TouchInput::default();
         touch.set_screen(config.height);
-        let scale = upscale::factor(config.height);
+        let scale = panel_size::scale_of((config.width, config.height));
         self.run = Some(Running {
             window,
             maximize: (maximized && self.args.fullscreen).into(),
@@ -1349,6 +1350,15 @@ fn menu_audio(r: &mut Running) -> Option<&mut audio::Audio> {
 }
 
 impl Running {
+    /// The option for the size of the interface may have changed: the pointer stays where it is.
+    fn enlarge(&mut self) {
+        let was = std::mem::replace(&mut self.scale, panel_size::scale_of((self.config.width, self.config.height)));
+        let k = f64::from(was / self.scale);
+        if k != 1.0 {
+            self.cursor = (self.cursor.0 * k, self.cursor.1 * k);
+        }
+    }
+
     /// The size of the game's screen in game pixels.
     fn view_size(&self) -> (u32, u32) {
         upscale::game_size((self.config.width, self.config.height), self.scale)
@@ -1559,7 +1569,7 @@ impl App {
                     }
                 }),
                 pad::Action::Pan(dx, dy) => {
-                    let k = sizes.get(slot).map_or(1.0, |s| upscale::factor(s.1));
+                    let k = sizes.get(slot).map_or(1.0, |s| panel_size::scale_of(*s));
                     let cam = if slot == 0 {
                         r.scene.as_mut().map(|s| &mut s.camera)
                     } else {
@@ -1634,7 +1644,7 @@ impl App {
         let active = r.scene.as_ref().map(|s| s.uid);
         r.config.width = rect[2];
         r.config.height = rect[3];
-        r.scale = upscale::factor(rect[3]);
+        r.scale = panel_size::scale_of((rect[2], rect[3]));
         r.part = home::over::share(rect, (fw, fh));
         self.in_view = true;
         what(self, el);
@@ -1642,7 +1652,7 @@ impl App {
         let Some(r) = self.run.as_mut() else { return };
         r.config.width = fw;
         r.config.height = fh;
-        r.scale = upscale::factor(fh);
+        r.scale = panel_size::scale_of((fw, fh));
         r.part = home::over::WHOLE;
         if r.scene.as_ref().map(|s| s.uid) != active {
             // the game was left or another one started: no more views
@@ -1698,7 +1708,7 @@ fn on_buttons(r: &mut Running, t: &winit::event::Touch) -> bool {
         }
         // (the second finger on the land zooms)
         if on.is_none() && (!starts || here && idle) {
-            let k = f64::from(upscale::factor(rect[3]));
+            let k = f64::from(panel_size::scale_of((rect[2], rect[3])));
             let mut own = *t;
             own.location = ((x - left) / k, (y - top) / k).into();
             on = sc.press_button(&own);
@@ -2062,7 +2072,7 @@ impl ApplicationHandler for App {
         }
         if let WindowEvent::Resized(s) = &event {
             r.touch.set_screen(s.height);
-            r.scale = upscale::factor(s.height);
+            r.scale = panel_size::scale_of((s.width, s.height));
         }
         // the game works in game pixels (the menu scales itself)
         let event = match event {
@@ -2237,6 +2247,9 @@ impl ApplicationHandler for App {
                 let sc = r.scene.as_mut().unwrap();
                 sc.hints = r.mode.hints();
                 sc.finger = r.mode.mode() == input::InputMode::Touch;
+                if !r.is_split() {
+                    r.enlarge();
+                }
                 let rects = r.layout().views;
                 let scenes = r.scene.iter_mut().chain(r.views.iter_mut().map(|v| &mut v.scene));
                 split::stretch(scenes, &rects);
@@ -2264,12 +2277,13 @@ fn draw_match(r: &mut Running, view: &wgpu::TextureView) {
         return t.render(&r.gpu, view, (w, h));
     }
     check_views(r);
-    let (split, (vw, vh)) = (r.is_split(), r.view_size());
+    let (split, stretched) = (r.is_split(), upscale::factor(h));
     let Some(sc) = r.scene.as_mut() else { return };
     let bar = r.bar.as_mut().filter(|_| sc.session.is_replay());
     if split {
         split::render(&r.gpu, view, w, h, sc, &mut r.views, r.beside.as_mut());
-    } else if r.scale > 1.0 {
+    } else if stretched > 1.0 {
+        let (vw, vh) = upscale::game_size((w, h), stretched);
         let up = r.upscale.get_or_insert_with(|| upscale::Upscale::new(&r.gpu, r.format));
         let target = up.target(&r.gpu, (vw, vh));
         sc.render(&r.gpu, &target, vw, vh);
@@ -2302,7 +2316,7 @@ fn bar_act(r: &mut Running, seat: usize, act: &wusel_input::mapper::Act) {
 /// Before a frame of the scene: if it is a replay, its bar, and where everybody looks.
 fn watch_scene(r: &mut Running, dt: f32) {
     let (size, rects) = ((r.config.width, r.config.height), r.layout().views);
-    let scale = if r.is_split() { 1.0 } else { r.scale.max(1.0) };
+    let scale = if r.is_split() { 1.0 } else { upscale::factor(r.config.height).max(1.0) };
     let replay = r.scene.as_mut().and_then(|sc| if let session::Session::Replay(v) = &mut sc.session { Some(v) } else { None });
     let Some(v) = replay else {
         r.bar = None;
@@ -2442,7 +2456,7 @@ fn table_event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
             r.config.width = s.width.max(1);
             r.config.height = s.height.max(1);
             r.touch.set_screen(s.height);
-            r.scale = upscale::factor(s.height);
+            r.scale = panel_size::scale_of((s.width, s.height));
             if let Some(sf) = &r.surface {
                 sf.configure(&r.gpu.device, &r.config);
             }
@@ -3151,7 +3165,8 @@ fn run_all() -> Result<()> {
                 let id = Some(cursor::choose(&scene, Default::default()));
                 let mut pointer = cursor::Cursors::default();
                 pointer.choose(cursor::Look::new(id.and_then(cursor::in_scene), true));
-                pointer.paint(&gpu, format, view, (w, h), scene.cursor);
+                let at = (scene.cursor.0 * scene.enlarged, scene.cursor.1 * scene.enlarged);
+                pointer.paint(&gpu, format, view, (w, h), at);
             }
         });
     }
@@ -3465,7 +3480,7 @@ fn resized(r: &mut Running, s: winit::dpi::PhysicalSize<u32>) {
     r.config.width = s.width.max(1);
     r.config.height = s.height.max(1);
     r.touch.set_screen(s.height);
-    r.scale = upscale::factor(s.height);
+    r.scale = panel_size::scale_of((s.width, s.height));
     if let Some(sf) = &r.surface {
         sf.configure(&r.gpu.device, &r.config);
     }
@@ -3625,7 +3640,7 @@ fn load_into(r: &mut Running, path: &std::path::Path) {
     match savegame::load(path, rules) {
         // with another game the match may need another screen
         Ok(saved) if saved.game.only_s4().is_none() || sc.session.running().mixed().is_some() => {
-            let (seats, zoom, texture_set) = (table::seats_of(&saved), sc.camera.zoom, saved.texture_set);
+            let (seats, zoom, texture_set) = (table::seats_of(&saved), sc.zoom(), saved.texture_set);
             let me = seats[0].player.unwrap_or(1);
             log::info!("loaded {}", path.display());
             show_match(r, session::Session::loaded(saved, me), texture_set, &savegame::display_name(path), seats, zoom);
@@ -3842,7 +3857,7 @@ fn video_event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
             r.config.width = s.width.max(1);
             r.config.height = s.height.max(1);
             r.touch.set_screen(s.height);
-            r.scale = upscale::factor(s.height);
+            r.scale = panel_size::scale_of((s.width, s.height));
             if let Some(sf) = &r.surface {
                 sf.configure(&r.gpu.device, &r.config);
             }

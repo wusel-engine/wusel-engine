@@ -206,6 +206,15 @@ impl Ui {
         }
     }
 
+    /// A scale of `percent` of the `usual` one: the next whole number, as far as the smallest view
+    /// has room. The usual one is always possible.
+    pub fn sized(usual: u32, percent: u32, width: u32, height: u32) -> u32 {
+        let most = (width / SMALLEST.0).min(height / SMALLEST.1).max(usual);
+        // (what lies in the middle of two goes the way that was asked for)
+        let half = if percent < 100 { 49 } else { 50 };
+        ((usual * percent + half) / 100).clamp(1, most)
+    }
+
     pub fn resize(&mut self, width: u32, height: u32, seat: Seat, scale: Option<u32>) {
         self.scale = scale.unwrap_or_else(|| self.fitting_scale(width, height, seat)).max(1);
         self.size = ((width / self.scale) as i32, (height / self.scale) as i32);

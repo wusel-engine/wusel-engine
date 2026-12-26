@@ -616,6 +616,7 @@ fn options(treaties: bool) -> s3::Options {
             style("look_ground"),
             Style::SettlersThree,
         ],
+        panel_size: crate::panel_size::percent(),
         zoom: if free { (0.125, 4.0) } else { (1.0, 1.0) },
         free_zoom: free,
         sharpen: crate::options::sharpen(false),

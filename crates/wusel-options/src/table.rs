@@ -399,6 +399,7 @@ pub const OPTIONS: &[Opt] = &[
         Kind::Choice(&[ORIGINAL, ("larger", "opt-panel-map-larger"), ("double", "opt-panel-map-double")]),
         [0, 0, 0],
     ),
+    local("panel_size", C::Interface, ALL, amount(Unit::Percent, 100, (75, 200), 25), [0, 0, 0]),
     local("large_map", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("live_map", C::Interface, &[S2, S3, S4], Kind::Switch, [0, 1, 1]),
     local("menu_names", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),

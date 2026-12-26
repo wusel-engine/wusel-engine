@@ -43,6 +43,8 @@ pub struct Options {
     pub language: Language,
     /// Pixels of the screen for one of the interface; nothing: what fits.
     pub ui_scale: Option<u32>,
+    /// In percent of that, the next whole number there is room for; the land stays as it is.
+    pub panel_size: u32,
     /// The stone border around large views.
     pub border: bool,
 
@@ -116,6 +118,7 @@ impl Options {
             ui: wusel_ui_s2::Options::vanilla(),
             language: Language::English,
             ui_scale: None,
+            panel_size: 100,
             border: true,
             styles: [Style::Original; Group::ALL.len()],
             guises: [None; 4],

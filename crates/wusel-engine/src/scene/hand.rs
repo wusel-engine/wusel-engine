@@ -534,7 +534,7 @@ impl Scene {
     // ---- the keyboard ----
 
     fn zoom_by(&mut self, steps: f32) {
-        self.camera.zoom = Reach::now().stepped(self.camera.zoom, steps, false);
+        self.look_from(Reach::now().stepped(self.zoom(), steps, false));
     }
 
     /// What a key or a button does on the map view.
@@ -546,7 +546,7 @@ impl Scene {
             Action::MakeGroup(n) => self.group_key(n, Group::Make),
             Action::ZoomIn => self.zoom_by(1.0),
             Action::ZoomOut => self.zoom_by(-1.0),
-            Action::ZoomReset => self.camera.zoom = 1.0,
+            Action::ZoomReset => self.look_from(1.0),
             Action::Faster => return done(self.change_speed(true)),
             Action::Slower => return done(self.change_speed(false)),
             Action::NormalSpeed => return done(self.normal_speed()),

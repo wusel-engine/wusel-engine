@@ -861,6 +861,11 @@ pub struct Scene {
     fingers: crate::fingers::Fingers,
     /// So many pixels of the window is one of the game wide (set by the window code).
     pub stretched: f32,
+    /// How large the interface is, see [`crate::panel_size`]; the pixels of the view, those of the
+    /// pointer and of the camera are as large.
+    pub enlarged: f32,
+    /// The size of the view without that.
+    screen: (u32, u32),
     /// Touch mode: one finger selects and commands units instead of
     /// panning the map (toggled by the mode button).
     pub select_mode: bool,
@@ -1155,6 +1160,8 @@ impl Scene {
             touch_ui: cfg!(target_os = "android"),
             fingers: Default::default(),
             stretched: 1.0,
+            enlarged: 1.0,
+            screen: (0, 0),
             select_mode: false,
             converting: Default::default(),
             flow: Default::default(),
@@ -1258,6 +1265,32 @@ impl Scene {
         }
     }
 
+    /// Pixels of the screen for one of the land, however large the interface is.
+    pub fn zoom(&self) -> f32 {
+        self.camera.zoom * self.enlarged
+    }
+
+    /// The land is that large from now on, see [`Self::zoom`].
+    pub fn look_from(&mut self, zoom: f32) {
+        self.camera.zoom = zoom / self.enlarged;
+    }
+
+    /// The interface is that large from now on, and the land stays as it is.
+    pub fn enlarge(&mut self, times: f32) {
+        let zoom = self.zoom();
+        self.enlarged = times;
+        self.look_from(zoom);
+    }
+
+    /// The camera and the size of a view with so many pixels of the interface, in those of the
+    /// screen: the land is drawn for them.
+    pub(crate) fn on_screen(&self, w: u32, h: u32) -> (Camera, (u32, u32)) {
+        if self.enlarged == 1.0 {
+            return (self.camera, (w, h));
+        }
+        (Camera { zoom: self.zoom(), ..self.camera }, self.screen)
+    }
+
     /// Window size of the last frame.
     pub fn view_size(&self) -> (u32, u32) {
         self.view
@@ -1343,8 +1376,8 @@ impl Scene {
         self.ui
             .update(self.session.game(), player, &self.audio.settings);
         self.follow_large_map();
-        if let Some(zoom) = self.ui.share_zoom(self.camera.zoom) {
-            self.camera.zoom = zoom;
+        if let Some(zoom) = self.ui.share_zoom(self.zoom()) {
+            self.look_from(zoom);
         }
         for snd in std::mem::take(&mut self.ui.script.sounds) {
             self.audio.gui_sound(snd as usize);
@@ -2873,7 +2906,7 @@ impl Scene {
     }
 
     pub fn render(&mut self, gpu: &Gpu, target: &wgpu::TextureView, w: u32, h: u32) {
-        self.begin_frame(gpu, self.camera.zoom);
+        self.begin_frame(gpu, self.zoom());
         self.render_in(gpu, target, [0, 0, w, h], true);
     }
 
@@ -2900,7 +2933,13 @@ impl Scene {
     pub fn render_in(&mut self, gpu: &Gpu, target: &wgpu::TextureView, rect: [u32; 4], clear: bool) {
         let part = (rect[2].max(1), rect[3].max(1));
         // (a picture for `Upscale` has the right size)
-        let (gw, gh) = crate::upscale::game_size(part, crate::upscale::factor(part.1).min(1.0));
+        self.screen = crate::upscale::game_size(part, crate::upscale::factor(part.1).min(1.0));
+        self.enlarge(if self.bare { 1.0 } else { crate::panel_size::times(self.screen) });
+        let (gw, gh) = crate::upscale::game_size(self.screen, self.enlarged);
+        if self.ui_pipe.is_even() != (self.enlarged != 1.0) {
+            let make = if self.ui_pipe.is_even() { SpritePipeline::new } else { SpritePipeline::even };
+            self.ui_pipe = make(&gpu.device, target.texture().format(), &self.sprites.atlas);
+        }
         self.prepare_in(gpu, [0, 0, gw, gh]);
         let windowed = self.ui.window_rect().is_some();
         let mut enc = gpu.device.create_command_encoder(&Default::default());
@@ -2926,7 +2965,7 @@ impl Scene {
         if self.sharpen.is_on() {
             gpu.queue.submit([enc.finish()]);
             // (the HD graphics have two dots for each of the original's)
-            let dot = self.camera.zoom * part.0 as f32 / gw as f32 / if crate::hd::on() { 2.0 } else { 1.0 };
+            let dot = self.zoom() * part.0 as f32 / self.screen.0 as f32 / if crate::hd::on() { 2.0 } else { 1.0 };
             self.sharpen.put(gpu, target, load, [rect], dot);
             enc = gpu.device.create_command_encoder(&Default::default());
             let mut pass = pass(&mut enc, target, wgpu::LoadOp::Load);
@@ -2982,6 +3021,7 @@ impl Scene {
         let mut parts = vec![self.land_rect(w, h)];
         if !self.bare {
             self.ui.screen = (w, h);
+            self.ui.text.dense = self.enlarged;
             self.ui.fit_window();
             parts.extend(self.window_land());
         }
@@ -2992,7 +3032,8 @@ impl Scene {
         self.scan_markers(1500);
         self.update_trade_route();
         let tick_f = self.tick_f();
-        let audio_view = crate::audio::View::new(&self.camera, w, h);
+        let (camera, screen) = self.on_screen(w, h);
+        let audio_view = crate::audio::View::new(&camera, screen.0, screen.1);
         let whose = Whose::of(self.session.running(), &mut self.sprites);
         self.audio.set_guises(whose.all());
         self.audio.update(self.session.game(), &audio_view, tick_f, self.mil.fog.as_ref());
@@ -3022,11 +3063,8 @@ impl Scene {
         if !self.bare {
             self.interface(gpu, w, h);
         }
-        let ui_view = Camera {
-            center: [w as f32 / 2.0, h as f32 / 2.0],
-            zoom: 1.0,
-        }
-        .matrix(w, h);
+        let (k, (_, (w, h))) = (self.enlarged, self.on_screen(w, h));
+        let ui_view = Camera { center: [w as f32 / k / 2.0, h as f32 / k / 2.0], zoom: k }.matrix(w, h);
         self.ui_pipe
             .prepare(&gpu.device, &gpu.queue, &self.ui_batch, ui_view);
         crate::fps::lap(5);
@@ -3042,7 +3080,8 @@ impl Scene {
             }
             return;
         }
-        let view = self.camera.matrix(w, h);
+        let (camera, screen) = self.on_screen(w, h);
+        let view = camera.matrix(screen.0, screen.1);
         self.sprites.finer = true;
         let mut draws = self.dynamic(gpu);
         crate::fps::lap(1);
@@ -3135,7 +3174,7 @@ impl Scene {
         self.batch.clear();
         self.rows.clear();
         for d in sweep.iter().filter_map(|s| draws.get(s.1 as usize)) {
-            let at = snap_to_pixels(&self.camera, w, h, d.at, d.sprite.offset);
+            let at = snap_to_pixels(&camera, screen.0, screen.1, d.at, d.sprite.offset);
             if d.fraction >= 1.0 {
                 self.batch.push(&d.sprite, at, d.tint);
             } else {
@@ -3147,7 +3186,7 @@ impl Scene {
         self.rows.resize(self.batch.len(), u32::MAX);
         if let Some(guests) = &mut self.guests {
             guests.listen(self.audio.is_heard().then_some(self.audio.settings));
-            guests.prepare(gpu, self.session.running(), &self.camera, (w, h), self.mil.fog.as_ref(), self.acc_ms);
+            guests.prepare(gpu, self.session.running(), &camera, screen, self.mil.fog.as_ref(), self.acc_ms);
         }
         self.sprites.finer = false;
         self.sprite_pipe
@@ -3164,7 +3203,7 @@ impl Scene {
     /// Everybody's number below their towers and castles, as far as they can be seen: colours
     /// alone do not tell many players apart.
     fn tower_numbers(&mut self, gpu: &Gpu, w: u32, h: u32) {
-        if self.camera.zoom < 0.3 || !self.numbered() {
+        if self.zoom() < 0.3 || !self.numbered() {
             return;
         }
         let g = self.session.game();

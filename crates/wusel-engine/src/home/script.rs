@@ -127,7 +127,7 @@ impl Played {
             On::Scene(s) => {
                 let [x, y, w, h] = crate::split::layout(s.views.len() + 1, s.beside.as_ref(), size.0, size.1).views[0];
                 s.render(gpu, &sheet.view(), size.0, size.1);
-                let asked = s.scene.ui.asked(s.scene.game(), [0, 0, w, h], crate::upscale::factor(h));
+                let asked = s.scene.ui.asked(s.scene.game(), [0, 0, w, h], crate::panel_size::scale_of((w, h)));
                 super::over::help(&s.scene.session, asked, super::over::share([x, y, w, h], size))
             }
         };

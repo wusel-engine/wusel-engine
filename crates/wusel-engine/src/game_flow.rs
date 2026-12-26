@@ -253,7 +253,8 @@ impl Scene {
                 if (0..109).contains(&sound) {
                     if let Some(p) = self.cell_pos(x, y) {
                         let (w, h) = self.view_size();
-                        let view = crate::audio::View::new(&self.camera, w, h);
+                        let (camera, (w, h)) = self.on_screen(w, h);
+                        let view = crate::audio::View::new(&camera, w, h);
                         let g = self.session.game();
                         self.audio.play_at_cell(g, &view, sound as u16, p);
                     }
@@ -271,7 +272,7 @@ impl Scene {
                 self.ui.script.world_cursor = m.and_then(|(x, y)| self.cell_pos(x, y));
             }
             ScriptOutput::Zoom(z) => {
-                self.camera.zoom = crate::ui::zoom::Reach::Original.of_slider(z.clamp(1, 99));
+                self.look_from(crate::ui::zoom::Reach::Original.of_slider(z.clamp(1, 99)));
             }
             ScriptOutput::PressButton(d, c) => {
                 let _ = self.ui.press_control(d, c);
