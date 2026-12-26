@@ -109,7 +109,7 @@ pub fn in_files(id: PictureId) -> Option<InFiles> {
 
 /// A building of our own at twice the size of The Settlers IV's, with its shadow.
 pub fn large(which: InFiles) -> Option<&'static wusel_drawings::Picture> {
-    if which.set != BUILDINGS.into() {
+    if which.set != u32::from(BUILDINGS) {
         return None;
     }
     let art = wusel_drawings::all().get(which.number as usize / 16)?;
