@@ -97,6 +97,20 @@ fn campaigns_have_files_and_texts() {
     }
 }
 
+/// Briefings are read aloud in German and English, those of the add-on in German only.
+#[test]
+fn briefings_have_a_voice() {
+    for (_, folder) in games().into_iter().filter(|(g, f)| *g == GameId::S4 && !is_gold(*g, f)) {
+        for (language, many) in [(Language::German, &[Kind::Main, Kind::AddOn][..]), (Language::English, &[Kind::Main]), (Language::French, &[Kind::Main])] {
+            for c in campaigns::of(GameId::S4, Some(&folder), language) {
+                let spoken = c.missions.iter().filter(|m| m.speech.as_ref().is_some_and(|p| p.is_file())).count();
+                let all = if many.contains(&c.kind) { c.missions.len() } else { 0 };
+                assert_eq!(spoken, all, "{} {language:?}", c.id);
+            }
+        }
+    }
+}
+
 /// Not every copy of Widelands' data has all scenarios.
 #[test]
 fn widelands_has_tutorials_and_campaigns() {
