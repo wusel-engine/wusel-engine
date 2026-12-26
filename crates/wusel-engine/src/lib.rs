@@ -1162,6 +1162,8 @@ impl App {
     /// would have that below it.)
     #[inline(never)]
     fn open_window(&mut self, el: &ActiveEventLoop) -> Result<(Option<(session::Session, u32)>, bool)> {
+        // (the window and everything below take their time: the others of a network match wait for us)
+        let mut loading = self.session.as_mut().and_then(|(session, _)| session.load());
         // (a setup is a window of its own among the others)
         let small = setup::wanted() && !self.args.sized;
         let maximized = !self.args.sized && !small && !cfg!(target_os = "android");
@@ -1236,7 +1238,9 @@ impl App {
         let (mut other, mut pages) = (None, false);
         let scene = match self.session.take() {
             // (as from the menu, when everything else is there)
-            Some((session, texture_set)) if session.running().only_s4().is_none() => {
+            Some((mut session, texture_set)) if session.running().only_s4().is_none() => {
+                // (`begin` does the same again)
+                session.has_loaded(loading.take());
                 other = Some((session, texture_set));
                 None
             }
@@ -1264,6 +1268,7 @@ impl App {
                 if !platform::get().start_hidden() {
                     scene.audio.start();
                 }
+                scene.session.has_loaded(loading.take());
                 Some(scene)
             }
             None => {
