@@ -368,3 +368,10 @@ pub fn leading(all: &[Entry]) -> Option<String> {
     let e = all.iter().find(|e| e.leads)?;
     Some(e.value.chosen().map_or_else(|| e.name.to_string(), |n| format!("{}: {}", e.name, n.trim_end())))
 }
+
+/// What a button says that the filters of a list are behind: those that are set, or else what one
+/// can set there.
+pub fn filters(all: &[Entry]) -> String {
+    let set: Vec<&str> = all.iter().filter(|e| e.changed).filter_map(|e| e.value.chosen()).map(|n| n.trim_end()).collect();
+    if set.is_empty() { all.iter().map(|e| &*e.name).collect::<Vec<_>>().join(", ") } else { set.join(", ") }
+}

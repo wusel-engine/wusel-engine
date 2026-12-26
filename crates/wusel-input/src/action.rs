@@ -25,12 +25,15 @@ pub enum Context {
     /// The time bar: of a match that is played alone, and of a recorded one. Goes before `Match`,
     /// and after `Replay`.
     Past,
+    /// Somebody has something in hand that they put on the land of a match in which they try
+    /// things. Goes before `Past`.
+    Lab,
     Editor,
     /// A round menu is open; goes before all others.
     Radial,
 }
 
-pub const CONTEXTS: [Context; 10] = [
+pub const CONTEXTS: [Context; 11] = [
     Context::Global,
     Context::Menu,
     Context::Pointing,
@@ -39,6 +42,7 @@ pub const CONTEXTS: [Context; 10] = [
     Context::Replay,
     Context::Takeover,
     Context::Past,
+    Context::Lab,
     Context::Editor,
     Context::Radial,
 ];
@@ -54,6 +58,7 @@ impl Context {
             Context::Replay => "replay",
             Context::Takeover => "takeover",
             Context::Past => "past",
+            Context::Lab => "lab",
             Context::Editor => "editor",
             Context::Radial => "radial",
         }
@@ -192,6 +197,11 @@ pub enum Action {
     MinuteForward,
     /// The end of what was played.
     Present,
+    /// The panel of a match in which somebody tries things.
+    TryThings,
+    /// What is in hand goes where the pointer is, or away.
+    PutHere,
+    PutAway,
     // map editor
     Paint,
     Erase,
@@ -395,6 +405,12 @@ const PAST: &[Row] = &[
     (Action::StepForward, "step_forward", "1 step forward", Use::Repeat),
     (Action::Present, "present", "To the present", Use::Press),
     (Action::ReplayBar, "bar", "Show the time bar", Use::Press),
+    (Action::TryThings, "lab", "Simulation", Use::Press),
+];
+
+const LAB: &[Row] = &[
+    (Action::PutHere, "put", "Put it here", Use::Repeat),
+    (Action::PutAway, "away", "Put it away", Use::Press),
 ];
 
 const EDITOR: &[Row] = &[
@@ -479,6 +495,7 @@ impl Actions {
         a.rows(Context::Replay, "replays", REPLAY);
         a.rows(Context::Takeover, "replays", TAKEOVER);
         a.rows(Context::Past, "replays", PAST);
+        a.rows(Context::Lab, "replays", LAB);
         a.rows(Context::Editor, "pointer", POINTER);
         a.rows(Context::Editor, "view", VIEW);
         a.rows(Context::Editor, "editor", EDITOR);

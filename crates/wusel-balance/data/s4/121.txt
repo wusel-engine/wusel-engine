@@ -1,0 +1,43 @@
+# Copyright (c) 2021 Settlers United
+# MIT
+# Numbers that this version of the balance changes, in the names of this engine.
+family ubo
+version 3.9.2
+date 2024-08-23
+after 120
+0/attackspell.amount.max 17
+1/attackspell.amount.max 35
+0/attackspell.amount.min 17
+1/attackspell.amount.min 35
+1/attackspell.bonus 75
+1/attackspell.duration 39760
+0/attackspell.mana 24
+1/attackspell.mana 14
+1/beekeeper.cost.boards 6
+1/beekeeper.cost.stone 3
+1/beekeeper.health 36
+7/beekeeper.health 36
+4/catapultist2.health 30
+4/catapultist3.damage 11
+4/catapultist3.health 55
+1/defencespell.amount.max 24
+1/defencespell.amount.min 24
+1/defencespell.mana 13
+1/smalltemple.cost.boards 4
+1/smalltemple.cost.stone 3
+1/smalltemple.health 28
+7/smalltemple.health 28
+1/soldierspell.amount.max 17
+1/soldierspell.amount.min 17
+0/soldierspell.mana 31
+1/soldierspell.mana 15
+0/swordsman2.health 175
+1/swordsman2.health 175
+2/swordsman2.health 175
+4/swordsman2.health 175
+5/swordsman2.health 175
+6/swordsman2.health 175
+7/swordsman2.health 175
+8/swordsman2.health 175
+4/catapultist2.damage -
+ground 2 BUILDING_RESIDENCEBIG builders -4,1,5 5,1,4 -2,3,5 5,3,4 0,4,5 4,4,4

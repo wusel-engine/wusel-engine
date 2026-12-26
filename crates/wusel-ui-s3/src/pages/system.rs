@@ -156,6 +156,9 @@ pub fn system(cx: &Ctx) -> Sheet {
     if cx.options.standing {
         all.push((cx.word(Word::Standing), Act::Game(Action::Standing), false));
     }
+    if status.tries {
+        all.push((cx.word(Word::Simulation), Act::All(vec![Act::Game(Action::TryThings), Act::Close]), false));
+    }
     if cx.options.report {
         // (without this page in the picture)
         all.push((cx.word(Word::Report), Act::All(vec![Act::Close, Act::Game(Action::Report)]), false));

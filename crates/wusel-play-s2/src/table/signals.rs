@@ -57,6 +57,11 @@ impl Table {
         }
         Some(view::pick_node(p.land(&self.shared), &camera, p.area.size(), at))
     }
+    /// Where somebody points, in pixels of the window.
+    pub fn pointer(&self, seat: usize) -> Option<(f32, f32)> {
+        self.places.get(seat).map(|p| p.pointer)
+    }
+
     /// Somebody plays here with their fingers.
     pub fn touched(&self, seat: usize) -> bool {
         self.places.get(seat).is_some_and(|p| p.touch && !p.waiting)

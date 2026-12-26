@@ -50,6 +50,8 @@ words! {
     MapBuildings = "Kleine Karte: Gebäude zeigen|Small map: show buildings|Mappa piccola: mostra gli edifici|Petite carte : montrer les bâtiments|Mała mapa: pokaż budynki|Mapa pequeño: mostrar edificios|작은 지도: 건물 표시|小さな地図：建物を表示",
     Report = "Problem melden|Report a problem|Segnala un problema|Signaler un problème|Zgłoś problem|Informar de un fallo|문제 신고|問題を報告",
     SkipMinute = "Eine Minute weiter|One minute ahead|Avanti di un minuto|Avancer d'une minute|Minuta naprzód|Avanzar un minuto|1분 앞으로|1分進める",
+    /// The panel for trying things in a match.
+    Simulation = "Simulation|Simulation|Simulazione|Simulation|Symulacja|Simulación|시뮬레이션|シミュレーション",
     Soldiers = "Soldaten|Soldiers|Soldati|Soldats|Żołnierze|Soldados|병사|兵士",
     StrengthAbroad = "Kampfkraft auf fremdem Land in Prozent|Fighting strength on foreign land in percent|Forza in terra straniera in percentuale|Force en terre étrangère en pour cent|Siła bojowa na obcej ziemi w procentach|Fuerza en tierra ajena en porcentaje|적지에서의 전투력 (%)|敵地での戦闘力（%）",
     /// Before the number, or "any amount".

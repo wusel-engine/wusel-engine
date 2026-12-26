@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::{collections::BTreeMap, collections::HashMap, path::PathBuf, sync::Arc};
 use wusel_chains::Economy;
-use wusel_catalog::{Campaign, Language, MapEntry, Progress};
+use wusel_catalog::{Campaign, Language, MapEntry, Progress, SizeClass};
 use wusel_input::{icon::Icon, kind::PadKind};
 use wusel_match::{
     GameId,
@@ -22,7 +22,7 @@ use wusel_match::{
 pub use crate::memory::{Left, Memory, NewMap, Plan, Random};
 pub use crate::pages::shelf::Kept;
 pub use wusel_options::Mark;
-use wusel_stats::{Changes, Stat, Subject};
+use wusel_stats::{Changes, Stat, Subject, Unit};
 pub use wusel_ui::page::Stand;
 
 #[derive(Default)]
@@ -68,6 +68,9 @@ pub struct World {
     /// changes it for the host; for a guest the client puts in what the host
     /// sends.
     pub setup: Option<Setup>,
+    /// The file here with this checksum ([`wusel_match::setup::Map`]): the map of
+    /// the match, whatever it is called here.
+    pub same_map: Option<(u64, PathBuf)>,
     /// Its land, when places are chosen on it (`Out::Land`).
     pub land: Option<Land>,
     /// This machine's number in the setup; 0: it is the host, or alone.
@@ -104,6 +107,8 @@ pub struct World {
     pub to_replay: bool,
     pub numbers: Vec<Numbers>,
     pub chains: Chains,
+    /// For the page `duel`; `None`: these armies have not met yet.
+    pub duel: Option<Fights>,
     /// For the page `help`, over a match only.
     pub lookup: Option<Box<Lookup>>,
     pub controls: Vec<Control>,
@@ -137,6 +142,8 @@ pub struct World {
     pub recent: Vec<Recent>,
     pub honours: Vec<Honour>,
     pub credits: Vec<Credit>,
+    /// The program runs without being installed, for a try.
+    pub trying: bool,
     pub update: Update,
     /// It came while the program was running, not when it was started.
     pub update_came: bool,
@@ -267,12 +274,25 @@ pub struct Installing {
     pub removing: bool,
     /// It was started from a folder where nothing stays for long.
     pub passing: bool,
+    /// There is a newer version than the one in this file, and how many bytes it has.
+    pub newest: Option<(String, u64)>,
+    /// Somebody wants the one in this file all the same.
+    pub keeps_own: bool,
+    /// The version that is there now, if it could not be the newest.
+    pub got: Option<String>,
     /// It is being done: how much of it (0 to 1).
     pub part: Option<f32>,
     /// It is done; the player has not said yet how to go on.
     pub done: Option<Settled>,
     /// Why it did not work, ready to read.
     pub failed: Option<String>,
+}
+
+impl Installing {
+    /// The newer version that goes there instead of the one in this file.
+    pub fn takes(&self) -> Option<&str> {
+        self.newest.as_ref().filter(|_| !self.keeps_own).map(|n| &*n.0)
+    }
 }
 
 /// How the program has left this computer behind.
@@ -565,6 +585,8 @@ pub struct Source {
     pub steps: Vec<String>,
     /// Its licence allows us to load it: it is on the page `library`.
     pub press: bool,
+    /// So is a list of its maps, but they are loaded on their pages.
+    pub listed: bool,
     /// Our own.
     pub built_in: bool,
     /// Handed over, and not from a source that is known.
@@ -761,6 +783,8 @@ pub enum Way {
     Fetch,
     /// It is here already.
     Here,
+    /// It is the newer version that this program is about to get anyway: to stay, not beside it.
+    Update,
     /// There is no way from here: what to do instead, ready to read.
     Instead(String),
 }
@@ -883,13 +907,19 @@ impl Named {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Preset {
-    /// `vanilla`, `vanilla-plus`, `recommended`, `wusel_options::working_id`, or anything unique.
+    /// `vanilla`, `vanilla-plus`, `recommended`, one of `wusel_options::balances`,
+    /// `wusel_options::working_id`, or anything unique.
     pub id: String,
     /// Built-in ones have the texts `preset-<id>` and `preset-<id>-desc`.
     pub name: String,
     pub author: String,
     pub description: String,
     pub built_in: bool,
+    /// A built-in one with a balance that others made: the day this version of it is from, as people
+    /// write it.
+    pub since: String,
+    /// It stays with this version, whatever is newer: there are many of them.
+    pub stays: bool,
     /// 0 to 2: what counts for options it does not name.
     pub base: usize,
     /// What is not as in its base; see [`set`](Preset::set).
@@ -958,27 +988,47 @@ pub struct Numbers {
     /// Which of them [`Numbers::stats`] has now, and what it had at first.
     pub on: Vec<bool>,
     pub usual: Vec<i32>,
+    /// The balance (`wusel_options::balances`) that [`Numbers::stats`] has now; 0: none.
+    pub balance: i32,
 }
 
 impl Numbers {
-    /// Makes the numbers of those bases that are `on` the usual ones. False if they
-    /// were already.
-    pub(crate) fn choose_bases(&mut self, on: Vec<bool>) -> bool {
-        if self.bases.is_empty() || on == self.on {
+    /// Makes the numbers of those bases that are `on` the usual ones, and those of a balance on
+    /// top of them. False if they were already.
+    pub(crate) fn choose_bases(&mut self, on: Vec<bool>, balance: i32) -> bool {
+        if (self.bases.is_empty() || on == self.on) && balance == self.balance {
             return false;
         }
         if self.usual.len() != self.stats.len() {
             self.usual = self.stats.iter().map(|s| s.original).collect();
         }
-        for (s, usual) in self.stats.iter_mut().zip(&self.usual) {
-            s.original = *usual;
-            for ((_, base), _) in self.bases.iter().zip(&on).filter(|(_, on)| **on) {
-                s.original = base.value(s);
-            }
-        }
         self.on = on;
+        for at in 0..self.stats.len() {
+            self.stats[at].original = self.usual_with(at, balance);
+        }
+        self.balance = balance;
         true
     }
+
+    /// What the number at this place is with a balance (0: none) as long as nobody changes it.
+    pub(crate) fn usual_with(&self, at: usize, balance: i32) -> i32 {
+        let first = self.usual.get(at).copied().unwrap_or(self.stats[at].original);
+        let mut s = Stat { original: first, ..self.stats[at].clone() };
+        for ((_, base), _) in self.bases.iter().zip(&self.on).filter(|(_, on)| **on) {
+            s.original = base.value(&s);
+        }
+        let balance = wusel_options::balances::find(&self.tag, balance).filter(|_| s.unit != Unit::Balance);
+        balance.map_or(s.original, |b| b.changes.value(&s))
+    }
+}
+
+/// Two armies that fight many times.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Fights {
+    pub tally: wusel_match::duel::Tally,
+    pub all: u32,
+    /// Nothing more comes.
+    pub over: bool,
 }
 
 /// For the page `chains`.
@@ -1172,16 +1222,31 @@ pub struct Offer {
     pub kind: OfferKind,
     pub title: String,
     pub authors: Vec<String>,
+    /// The part of its collection it is in, and who put that together.
+    pub group: String,
+    pub collector: Option<String>,
     /// `s1` to `s4`, `wl`.
     pub tag: String,
     /// Of a campaign.
     pub missions: u32,
     pub players: u8,
     pub size: (u32, u32),
+    /// As the list of installed maps counts it.
+    pub class: Option<SizeClass>,
+    pub single_player: bool,
+    pub scripted: bool,
+    /// Made by chance, the same for everybody.
+    pub random: bool,
+    /// `2024-04-26`, if anybody says.
+    pub date: Option<String>,
     pub text: String,
     /// Name of the site, and the page of this map there.
     pub site: String,
     pub page: String,
+    /// Id of the [`Source`] with that site: a file handed over is from there.
+    pub from: Option<String>,
+    /// It can be loaded here with one press; else only on its page.
+    pub press: bool,
     pub licence: Option<String>,
     /// Where the source of it is, if the licence wants that said.
     pub source: Option<String>,
@@ -1337,11 +1402,24 @@ pub struct Credit {
 pub enum Update {
     #[default]
     None,
-    Loading(f32),
+    /// There is this version, and somebody has to say that it is to be loaded.
+    There(String),
+    /// How much of it is here (0 to 1).
+    Loading(String, f32),
     /// This version starts next time.
     Ready(String),
     /// There is this version, but nothing can be written to where the program lies.
     Closed(String),
+}
+
+impl Update {
+    /// The version that can take the place of this one.
+    pub fn version(&self) -> Option<&str> {
+        match self {
+            Update::There(v) | Update::Loading(v, _) | Update::Ready(v) => Some(v),
+            Update::None | Update::Closed(_) => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1547,7 +1625,7 @@ impl World {
 
     /// Somebody can have a new version now that was not there when they came.
     pub fn is_new(&self) -> bool {
-        self.update_came && matches!(self.update, Update::Ready(_))
+        self.update_came && matches!(self.update, Update::Ready(_) | Update::There(_))
     }
 
     pub fn installed(&self, tag: &str) -> bool {

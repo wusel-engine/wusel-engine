@@ -912,7 +912,7 @@ impl Table {
             input::Out::Text(text) => place.typed(a, &text),
             input::Out::Entry(what) => place.entered(a, what),
             input::Out::Hints(hints) => place.hints = hints,
-            input::Out::Heard(_) => {}
+            input::Out::Heard(_) | input::Out::Key { .. } => {}
             input::Out::Seat(event) => {
                 match event {
                     SeatEvent::Joined(_) | SeatEvent::Returned(_) => {
@@ -1074,6 +1074,7 @@ impl Table {
             Action::SwitchLook => self.out.push(Out::SwitchLook),
             Action::Standing => self.out.push(Out::Standing),
             Action::AllSettings => self.out.push(Out::Settings),
+            Action::TryThings => self.out.push(Out::TryThings),
             Action::Report => {
                 let area = [place.area.x, place.area.y, place.area.w, place.area.h];
                 self.out.push(Out::Report { player: me, area });

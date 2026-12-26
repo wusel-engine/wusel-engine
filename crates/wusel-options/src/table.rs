@@ -141,12 +141,17 @@ pub const OPTIONS: &[Opt] = &[
     global("fullscreen", Kind::Switch),
     // how large everything on the pages is: a matter of this screen and of somebody's eyes
     global("menu_size", Kind::Choice(&[("small", "opt-size-small"), ("normal", "opt-size-normal"), ("large", "opt-size-large"), ("largest", "opt-size-largest")])),
+    // whether things are explained or only named: the same switch in the menus and in Settlers IV
+    global("long_help", Kind::Switch),
     global("fx_volume", Kind::Volume),
     global("music_volume", Kind::Volume),
     global("work_volume", Kind::Volume),
     Opt { games: &[S4], ..global("own_music", Kind::Switch) },
     global("controller", Kind::Switch),
-    global("auto_updates", Kind::Switch),
+    // (in the order of the numbers in the file of the settings, where the first two were a switch)
+    global("auto_updates", Kind::Choice(&[("off", "opt-updates-off"), ("before", "opt-updates-before"), ("beside", "opt-updates-beside"), ("ask", "opt-updates-ask")])),
+    // which of them: those for everybody, or also those that are made to be tried
+    global("test_versions", Kind::Choice(&[("finished", "opt-test-versions-finished"), ("test", "opt-test-versions-test")])),
     global("desktop_entry", Kind::Switch),
     global("show_changelog", Kind::Switch),
     global("crash_reports", Kind::Switch),
@@ -274,6 +279,8 @@ pub const OPTIONS: &[Opt] = &[
         [0, 1, 1],
     ),
     local("map_search", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
+    // (the page with the collections of maps that players have put on the web)
+    local("community_maps", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("destination_list", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("save_name", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("save_page", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
@@ -322,7 +329,15 @@ pub const OPTIONS: &[Opt] = &[
         [0, 1, 2],
     ),
     local("counters", C::Interface, &[S3, S4], Kind::Switch, [0, 0, 0]),
-    local("side_block", C::Interface, &[S4], Kind::Switch, [0, 0, 1]),
+    // (a switch in older files: on is the block of numbers and groups)
+    local(
+        "side_block",
+        C::Interface,
+        &[S4],
+        Kind::Choice(&[ORIGINAL, ("numbers", "opt-side-block-numbers"), ("nothing", "opt-side-block-nothing")]),
+        [0, 0, 2],
+    ),
+    local("second_view", C::Interface, &[S4], Kind::Choice(&[ORIGINAL, ("off", "sp-off")]), [0, 0, 1]),
     local("to_the_edges", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local(
         "message_list",
@@ -344,6 +359,7 @@ pub const OPTIONS: &[Opt] = &[
         ]),
         [0, 0, 1],
     ),
+    local("house_damage", C::Interface, &[S4], Kind::Switch, [0, 0, 1]),
     local(
         "ranges",
         C::Interface,
@@ -440,6 +456,8 @@ pub const OPTIONS: &[Opt] = &[
         [0, 2, 2],
     ),
     local("message_kinds", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
+    // how strong each computer player is, and nothing to write with where nobody reads
+    local("players_page", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     // the panel's bars glide and show parts of a pixel; the strength says what it is made of
     local("fine_bars", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("pad_strategy", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
@@ -484,6 +502,13 @@ pub const OPTIONS: &[Opt] = &[
     rule("trade_both_ways", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     rule("small_repairs", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     rule("sites_first", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
+    rule("site_settings", C::Gameplay, &[S4], Kind::Switch, [0, 0, 1]),
+    rule("tool_line", C::Gameplay, &[S4], Kind::Switch, [0, 0, 1]),
+    rule("pioneer_ways", C::Gameplay, &[S4], Kind::Switch, [0, 0, 1]),
+    rule("pioneers_allies", C::Gameplay, &[S4], Kind::Switch, [0, 0, 0]),
+    rule("priests_place", C::Gameplay, &[S4], Kind::Switch, [0, 0, 1]),
+    rule("healed_leave", C::Gameplay, &[S4], Kind::Switch, [0, 0, 1]),
+    rule("houses_heal", C::Gameplay, &[S4], Kind::Switch, [0, 0, 0]),
     local("game_speed", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),
     local("turn_back", C::Gameplay, ALL, Kind::Switch, [0, 0, 1]),
     local("after_match", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),

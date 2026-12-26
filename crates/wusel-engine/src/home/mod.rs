@@ -7,6 +7,7 @@
 
 mod act;
 pub(crate) mod after;
+mod arena;
 pub(crate) mod aside;
 pub mod bench;
 mod briefing;
@@ -38,6 +39,7 @@ mod hotkeys;
 mod release;
 pub(crate) mod reporting;
 mod monkey;
+mod newest;
 mod noise;
 pub mod script;
 mod seen;
@@ -148,6 +150,8 @@ pub struct Mission {
 enum Read {
     Described(PathBuf, Option<Description>),
     Economies(Vec<wusel_menu::world::Known>),
+    /// The file here that is the map of the room, by its checksum.
+    Same(u64, Option<PathBuf>),
 }
 
 /// A map, and the match it suggests. A mission of a campaign starts at once if
@@ -214,9 +218,15 @@ pub struct Home {
     keys: controls::Keys,
     opening: Option<Receiver<Result<Opened, String>>>,
     reading: Vec<Receiver<Read>>,
+    /// The checksum of the room's map that was looked for here last; 0: none.
+    sought: u64,
     kitchen: chains::Kitchen,
+    /// Two armies that somebody wants to know about.
+    arena: arena::Arena,
     /// The match begins in so many frames.
     starting: Option<(u8, Box<Setup>)>,
+    /// As one in which somebody tries things.
+    simulating: bool,
     /// First everybody chooses where he begins; that land being made, and that
     /// the match in `starting` is through with it.
     choosing: Option<Box<choosing::Choosing>>,
@@ -269,6 +279,8 @@ pub struct Home {
     lively: f64,
     /// When somebody touched something last.
     touched: f64,
+    /// What the page about a newer version waits for.
+    waits: newest::Waiting,
     /// The settings over a match ([`over`]), and the page under them: whoever goes back
     /// to it is done.
     below: Option<&'static str>,
@@ -359,6 +371,8 @@ pub struct Prepared {
     letters: Option<Faces>,
     /// Only for a small window: no first page, and no maps.
     small: bool,
+    /// The program has just begun: a newer version of it comes before everything else.
+    newest: bool,
 }
 
 impl Prepared {
@@ -366,6 +380,15 @@ impl Prepared {
     fn small(self) -> Self {
         let (which, unit) = self.look;
         Self { small: true, letters: Some(Faces::read(which.skin(unit).fonts())), ..self }
+    }
+
+    /// For the start of the program: what is known about a newer version by now.
+    fn with_newest(mut self) -> Self {
+        crate::updater::wait();
+        self.newest = true;
+        self.world.update = gather::update();
+        self.world.news = gather::news(&self.world.update);
+        self
     }
 
     /// With what draws the pages, for whoever has no time for that later.
@@ -430,7 +453,7 @@ impl Home {
         let (pictures, drawn) = pictures.unwrap_or_default();
         log::info!("the menu is prepared after {:?}, its pictures after {drawn:?}", begun.elapsed());
         world.only = look.0.only(under);
-        Prepared { world, look, under, pictures, paint: None, letters: None, small: false }
+        Prepared { world, look, under, pictures, paint: None, letters: None, small: false, newest: false }
     }
 
     /// What the pages with the options need. (The numbers of buildings and units belong to
@@ -450,9 +473,10 @@ impl Home {
             together: gather::together(wusel_options::TOGETHER),
             topics: gather::together(wusel_options::TOPICS),
             update: gather::update(),
-            update_came: crate::updater::came_later(),
+            update_came: crate::updater::is_told(),
             home: settings::get().original.and_then(|t| gather::game_of(&t)),
             keeping: beside::keeping(false),
+            trying: crate::setup::is_trying(),
             installing: crate::setup::wanted().then(crate::setup::state),
             own_copies: own::offered(),
             edition: wrapping::offered(),
@@ -560,8 +584,11 @@ impl Home {
             keys,
             opening: None,
             reading: Vec::new(),
+            sought: 0,
             kitchen: Default::default(),
             starting: None,
+            simulating: false,
+            arena: Default::default(),
             choosing: None,
             preparing: None,
             settled: false,
@@ -593,6 +620,7 @@ impl Home {
             awake: false,
             lively: 0.0,
             touched: 0.0,
+            waits: Default::default(),
             below: None,
             under: ready.under,
             near: None,
@@ -608,7 +636,7 @@ impl Home {
             home.menu.begin_unseen();
             home.fit();
         } else {
-            let first = home.first_page();
+            let first = if ready.newest && crate::updater::comes_first() && home.menu.world.installing.is_none() { "update" } else { home.first_page() };
             home.menu.open(&mut home.ui, first);
             home.fit();
             home.release_came_back();
@@ -860,6 +888,7 @@ impl Home {
         }
         self.hear_reader();
         self.ui.hour = hour();
+        self.ui.long_help = options::on("long_help");
         self.fit();
         self.change_look(screen(size));
         if self.at_bench() {
@@ -955,7 +984,7 @@ impl Home {
             Some(_) if self.shell.is_there() => self.framed.as_ref().map_or(self.clock, |f| f.next),
             _ => f64::INFINITY,
         };
-        self.ui.due().min(self.lively.min(framed) - self.clock).max(0.0)
+        self.ui.due().min(self.lively.min(framed).min(self.arena.due()) - self.clock).max(0.0)
     }
 
     /// Seconds that may pass before somebody looks at the controllers again, and what has come from
@@ -1077,6 +1106,11 @@ impl Home {
                 w.origins = sources::origins(&self.shelf.library, &w.maps);
                 changed = true;
             }
+            self.compare_maps();
+            if self.maps.done && self.sought != 0 && self.menu.world.same_map.is_none() {
+                // it was looked for before all maps were read
+                self.menu.world.setup.as_ref().map(|s| s.map.clone()).into_iter().for_each(|m| self.seek_map(m));
+            }
         }
         if let Some(m) = self.opening.as_ref().and_then(|r| r.try_recv().ok()) {
             self.opening = None;
@@ -1093,6 +1127,10 @@ impl Home {
         for r in read {
             match r {
                 Read::Described(path, d) => self.menu.described(&mut self.ui, &path, d),
+                Read::Same(sum, path) => {
+                    self.menu.world.same_map = path.map(|p| (sum, p));
+                    changed = true;
+                }
                 Read::Economies(all) => {
                     all.into_iter().for_each(|k| self.menu.world.chains.learn(k));
                     changed = true;
@@ -1106,6 +1144,7 @@ impl Home {
             let land = land.map(|spots| Land { spots: Arc::new(spots), picture });
             self.menu.land(&mut self.ui, land);
         }
+        changed |= self.look_arena();
         self.look_drafts();
         self.look_dropped();
         self.look_release();
@@ -1153,14 +1192,7 @@ impl Home {
                 changed = true;
             }
         }
-        crate::updater::look_again();
-        let update = gather::update();
-        if update != self.menu.world.update {
-            self.menu.world.news = gather::news(&update);
-            self.menu.world.update = update;
-            self.menu.world.update_came = crate::updater::came_later();
-            changed = true;
-        }
+        changed |= self.look_update();
         if changed {
             self.menu.refresh(&mut self.ui);
         }
@@ -1187,6 +1219,7 @@ impl Home {
         }
         let w = &mut self.menu.world;
         (w.setup, w.machine) = (Some(setup.clone()), room.machine());
+        let other = (w.machine > 0 && self.sought != setup.map.checksum).then(|| setup.map.clone());
         (w.lobby.chat, w.lobby.may_chat) = (room.said(), room.may_chat());
         w.lobby.needs = room.host_release().map(|v| crate::releases::needs(v, false));
         let since = setup.machines.iter().map(|m| (m.number, crate::dates::month(room.since(m))));
@@ -1195,7 +1228,29 @@ impl Home {
             true => w.lobby.address = code,
             false => w.lobby.code = code,
         }
+        if let Some(map) = other {
+            self.seek_map(map);
+        }
         true
+    }
+
+    /// Whether the host's map is here, too: for a picture of it.
+    fn seek_map(&mut self, map: wusel_match::setup::Map) {
+        self.sought = map.checksum;
+        self.menu.world.same_map = None;
+        if map.checksum == 0 {
+            return;
+        }
+        // most likely it has the same name, but that alone says nothing
+        let mut maps: Vec<_> = self.maps.maps.iter().filter(|m| m.game == map.game && m.path().is_some()).collect();
+        maps.sort_by_key(|m| m.name.show(gather::language()) != map.name);
+        let maps: Vec<PathBuf> = maps.into_iter().filter_map(|m| m.path().map(PathBuf::from)).collect();
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.reading.push(rx);
+        let work = move || _ = tx.send(Read::Same(map.checksum, gather::library_folders().find_map(&maps, map.checksum)));
+        if let Err(e) = std::thread::Builder::new().name("same map".into()).spawn(work) {
+            log::warn!("no thread for the map of the room: {e}");
+        }
     }
 
     /// The set-up of the room is there: go to its page.
@@ -1285,7 +1340,10 @@ impl Home {
     }
 
     /// Give the match to the client.
-    fn begin(&mut self, session: Session, texture_set: u32) {
+    fn begin(&mut self, mut session: Session, texture_set: u32) {
+        if std::mem::take(&mut self.simulating) {
+            session.try_things(true);
+        }
         let machine = self.menu.world.machine;
         let setup = self.menu.world.setup.clone();
         // (a guest may still have a map of their own from before)

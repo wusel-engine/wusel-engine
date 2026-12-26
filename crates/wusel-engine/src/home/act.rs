@@ -50,6 +50,10 @@ impl Home {
             Out::OpenMap { path, name, .. } => self.read_map(path, name, None, false),
             Out::OpenKey { key, teams } => self.read_map_with(key.path(), key.title(), None, false, key.teams(teams)),
             Out::Start(setup) => self.start(*setup),
+            Out::Simulate(setup) => {
+                self.start(*setup);
+                self.simulating = true;
+            }
             Out::Setup(setup) => {
                 if let Some(Room::Host { lobby, .. }) = &mut self.rooms.room {
                     lobby.change(|s| *s = *setup);
@@ -139,6 +143,8 @@ impl Home {
             // ---- maps ----
             Out::Describe(path) => self.describe(path),
             Out::Economy(tribe) => self.cook(tribe),
+            Out::Duel { armies, place, runs } => self.fight(*armies, place, runs),
+            Out::EndDuel => self.stop_fighting(),
             Out::Generate(r) => self.generate(&r),
             Out::MakeKey(key) => self.make_key(key),
             Out::Surprise(r, kept) => self.surprise(&r, &kept),
@@ -156,6 +162,7 @@ impl Home {
             Out::ResetKey(id) => self.reset_key(&id),
             Out::ResetKeys(group) => self.reset_keys(group.as_deref()),
             Out::TakeKeys => self.take_keys(),
+            Out::Offers(at_once) => self.look_for_offers(at_once),
             Out::CountParts => self.count_parts(),
             Out::FirstDay(parts) => self.start_anew(crate::fresh::Order::Reset(parts)),
             Out::BringBack(id) => self.start_anew(crate::fresh::Order::Back(id)),
@@ -263,13 +270,10 @@ impl Home {
             }
             Out::Copy(text) => outside::copy(&text),
             Out::Paste => self.menu.pasted(&mut self.ui, &outside::paste()),
-            Out::RestartNow => {
-                updater::restart_now();
-                // (a phone's installer asks first, and ends the app itself)
-                if !cfg!(target_os = "android") {
-                    self.acts.push(Act::Quit);
-                }
-            }
+            // (a phone's installer asks first, and ends the app itself)
+            Out::RestartNow => self.restart_now(),
+            Out::PlayOld => self.past_update(),
+            Out::LoadUpdate => updater::load_now(),
             Out::KeepBeside => self.keep_beside(),
             Out::Install => match crate::setup::again() {
                 Ok(()) => self.acts.push(Act::Quit),
@@ -464,7 +468,7 @@ impl Home {
             _ => None,
         };
         self.loading(title, picture, false);
-        self.starting = Some((SHOWN, Box::new(setup)));
+        (self.starting, self.simulating) = (Some((SHOWN, Box::new(setup))), false);
     }
 
     /// Every frame.
@@ -687,6 +691,7 @@ impl Home {
         match key {
             "language" => self.speak(),
             "join_copies" => self.games_changed(),
+            "test_versions" => crate::updater::look_anew(),
             "fullscreen" => self.acts.push(Act::Display),
             "fx_volume" | "music_volume" | "work_volume" | "own_music" => {
                 if let Some(n) = &mut self.noise {

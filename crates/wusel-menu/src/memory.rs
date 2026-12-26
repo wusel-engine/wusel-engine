@@ -21,7 +21,7 @@ use std::{
     path::PathBuf,
 };
 use wusel_match::{GameId, ai::Computer, setup::Setup};
-use wusel_options::{BUILTIN, clean_name, former, working};
+use wusel_options::{BUILTIN, base_of, clean_name};
 use wusel_ui::ui::What;
 
 /// See `World::memory`.
@@ -182,8 +182,7 @@ impl Plan {
         let mut s = s.to_keep();
         s.people.iter_mut().for_each(|p| (p.name, p.device) = Default::default());
         let rules: Vec<Opt> = options.iter().filter(|o| o.rule).cloned().collect();
-        let base = BUILTIN.iter().position(|b| *b == s.called.id).or_else(|| working(&s.called.id)).or_else(|| former(&s.called.id));
-        let mut p = Preset { name: s.called.name.clone(), base: base.unwrap_or(0), ..Preset::default() };
+        let mut p = Preset { name: s.called.name.clone(), base: base_of(&s.called.id).unwrap_or(0), ..Preset::default() };
         for o in &rules {
             if let Some(v) = s.options.iter().find(|v| v.0 == o.key) {
                 p.set(o, v.1);

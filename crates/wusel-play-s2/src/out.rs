@@ -13,6 +13,9 @@ pub enum Out {
     /// Somebody shows the others a node; `what`: [`wusel_input::action::Action::Ping`] and the
     /// like. Nothing for the rules.
     Signal { seat: usize, what: wusel_input::action::Action, at: (u16, u16) },
+    /// One of the answers to what the player is asked: see [`crate::ClientInfo::asked`].
+    /// `player` counts from 0.
+    Answer { player: u8, question: u64, choice: u8 },
     /// Only where the match allows them. `player` counts from 0.
     Cheat { player: u8, cheat: crate::cheats::Cheat },
     /// Chat. The seat's name is that of its [`crate::Seat`].
@@ -38,6 +41,8 @@ pub enum Out {
     Chains { seat: usize, player: u8, house: Option<String>, area: [u32; 4], beside: [f32; 4] },
     /// Compare everybody in the match, over it.
     Standing,
+    /// Open the panel for trying things in the match.
+    TryThings,
     /// Everything one can look up, with what is on the screen now. Players count from 1 there.
     Help(Box<wusel_input::lookup::Asked>),
     /// Other pictures instead of the original's, or those again: with

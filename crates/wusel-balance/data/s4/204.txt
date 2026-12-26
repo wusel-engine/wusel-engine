@@ -1,0 +1,15 @@
+# Copyright (c) 2021 Settlers United
+# MIT
+# Numbers that this version of the balance changes, in the names of this engine.
+family ubo-test
+version 3.1.2
+date 2022-02-23
+after 203
+1/waterworks.pause 1988
+7/waterworks.pause 1988
+1/forester.cost.boards -
+1/forester.health -
+7/forester.health -
+1/woodcutter.cost.boards -
+1/woodcutter.health -
+7/woodcutter.health -

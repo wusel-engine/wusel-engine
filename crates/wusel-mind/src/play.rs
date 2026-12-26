@@ -221,4 +221,8 @@ impl Brain for Player {
         }
         lines
     }
+
+    fn faults(&mut self) -> Vec<String> {
+        self.mind.take_faults()
+    }
 }

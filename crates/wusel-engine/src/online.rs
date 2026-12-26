@@ -312,6 +312,8 @@ pub struct HostMap {
     pub path: PathBuf,
     /// The name the match is listed under.
     pub title: String,
+    /// Which map it is, whatever its name ([`wusel_library::fingerprint`]).
+    pub checksum: u64,
     /// The land it is repeated to, as it was asked for last.
     large: Arc<Mutex<Option<Large>>>,
 }
@@ -349,7 +351,8 @@ impl HostMap {
         // some maps know their name, others have only that of the file
         let own = format.and_then(|f| (f.head)(path).ok()?.name);
         let title = own.unwrap_or_else(|| path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default());
-        Ok(HostMap { data: Arc::new(data), path: path.to_path_buf(), title, large: Arc::default() })
+        let checksum = wusel_library::fingerprint(path);
+        Ok(HostMap { data: Arc::new(data), path: path.to_path_buf(), title, checksum, large: Arc::default() })
     }
 
     pub fn game(&self) -> GameId {
@@ -391,6 +394,7 @@ impl HostMap {
     /// campaign mission is played together by everybody.
     pub fn setup(&self, host: &str) -> Result<Setup> {
         let mut setup = Setup::for_map(&self.data, &self.title, host, wusel_match::files::installed()).map_err(anyhow::Error::msg)?;
+        setup.map.checksum = self.checksum;
         if let MapData::S4(map) = &*self.data {
             for p in &mut setup.places {
                 p.tribe.get_or_insert(Tribe { game: GameId::S4, number: 0 });

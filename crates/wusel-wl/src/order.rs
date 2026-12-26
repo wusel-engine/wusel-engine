@@ -13,6 +13,7 @@ use crate::economy::{Policy, Priority};
 use crate::ground::{Dir, Kind, Pt, caps};
 use crate::market::Deal;
 use crate::script::screen::Screen;
+use crate::scripted::Deed;
 use crate::ship::Goal;
 use crate::soldier::Preference;
 use crate::state::{Class, State, What, class, number};
@@ -117,6 +118,7 @@ impl State {
                 let fits = kind.index() < self.data.buildings.len() && inside(self, at) && self.can_build(player, *kind, *at);
                 if fits {
                     self.create_building(player, *at, *kind, true, Vec::new());
+                    self.note_deed(Deed::Placed { player, at: *at, kind: *kind });
                 }
                 fits
             }
@@ -467,7 +469,7 @@ impl State {
     /// The building becomes a site, for a better one or for none.
     pub(crate) fn replace(&mut self, player: u8, building: Id, into: Option<BuildingId>, keep: bool) {
         let b = self.building(building);
-        let (at, former) = (b.at, b.former.clone());
+        let (at, was, former) = (b.at, b.meant(), b.former.clone());
         let mut workers = b.base.workers.clone();
         let mut wares: Vec<(WareId, u32)> = Vec::new();
         if let Some(w) = b.warehouse() {
@@ -490,15 +492,21 @@ impl State {
                 self.warehouse_forgets(building, *w);
             }
         }
+        let name = self.first_name(building);
         self.remove(building);
         let new = match into {
             Some(kind) => {
                 let id = self.create_building(player, at, kind, true, former);
+                self.goes_on_as(name, id);
                 self.adopt_settings(id, &settings);
                 self.add_spare(id, wares);
+                self.note_deed(Deed::Placed { player, at, kind });
                 Some(id)
             }
-            None => self.create_dismantling(player, at, former, wares),
+            None => {
+                self.note_deed(Deed::Gone { player, at, kind: was, by: 0 });
+                self.create_dismantling(player, at, former, wares)
+            }
         };
         let Some(new) = new else { return };
         for w in kept {

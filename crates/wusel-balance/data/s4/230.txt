@@ -1,0 +1,13 @@
+# Copyright (c) 2021 Settlers United
+# MIT
+# Numbers that this version of the balance changes, in the names of this engine.
+family ubo-test
+version 4.0.5
+date 2025-09-09
+after 229
+4/foodspell.increase 12
+2/specialspell.size.max 12
+2/specialspell.size.min 9
+1/stone.start.high 17
+2/weaponsmith.health 110
+2/weaponsmith.cost.boards -

@@ -21,10 +21,18 @@ pub(super) struct Work {
     since: Instant,
     /// Hundredths.
     done: Arc<AtomicU32>,
-    /// The program that was installed; `None`: it was removed.
-    end: Receiver<Result<Option<PathBuf>, Trouble>>,
+    end: Receiver<Result<Done, Trouble>>,
     /// It has come, but the page is not through yet.
-    result: Option<Result<Option<PathBuf>, Trouble>>,
+    result: Option<Result<Done, Trouble>>,
+}
+
+/// What has come of it.
+enum Done {
+    /// This program was installed, in this version.
+    There(PathBuf, String),
+    Gone,
+    /// It is to be started without being installed; `None`: the one that runs now.
+    Try(Option<PathBuf>),
 }
 
 impl Work {
@@ -40,22 +48,35 @@ impl Home {
         s.failed = None;
         match step {
             SetupStep::Choose { portable } => self.acts.push(Act::Choose(Wanted::Place { portable })),
-            SetupStep::Start => self.leave_setup(None),
+            // (a file that has been lying around for months tries nothing new)
+            SetupStep::Start if s.takes().is_some() => self.install_with(|tell| {
+                let program = setup::newer().and_then(|n| setup::load_to_try(&n, tell).inspect_err(|e| log::warn!("{e:#}")).ok());
+                Ok(Done::Try(program))
+            }),
+            SetupStep::Start => self.leave_setup(None, true),
+            SetupStep::Open => {
+                let program = wusel_setup::installed().map(|i| i.program());
+                self.leave_setup(program.as_deref(), program.is_none());
+            }
             SetupStep::Install { portable } => {
                 let folder = PathBuf::from(if portable { &s.portable } else { &s.folder });
                 let wish = Wish { folder, portable, in_menu: s.in_menu == Some(true), on_desktop: s.on_desktop == Some(true) };
                 self.installed_home = Some(setup::data_of(&wish));
-                self.install_with(move |tell| setup::install(&wish, tell).map(Some));
+                let keeps = s.keeps_own;
+                self.install_with(move |tell| {
+                    let newer = if keeps { None } else { setup::newer() };
+                    setup::install(&wish, newer.as_deref(), tell).map(|(program, version)| Done::There(program, version))
+                });
             }
             SetupStep::Remove { all } => self.install_with(move |tell| {
                 // (nobody can say how far that is)
                 tell(1.0);
-                setup::remove(all).map(|()| None)
+                setup::remove(all).map(|()| Done::Gone)
             }),
             SetupStep::Play => {
                 let program = self.installed.clone();
                 self.hand_on();
-                self.leave_setup(program.as_deref());
+                self.leave_setup(program.as_deref(), false);
             }
             SetupStep::Close => {
                 self.hand_on();
@@ -64,7 +85,7 @@ impl Home {
         }
     }
 
-    fn install_with(&mut self, job: impl FnOnce(&dyn Fn(f32)) -> Result<Option<PathBuf>, Trouble> + Send + 'static) {
+    fn install_with(&mut self, job: impl FnOnce(&dyn Fn(f32)) -> Result<Done, Trouble> + Send + 'static) {
         let (tx, end) = channel();
         let done = Arc::new(AtomicU32::new(0));
         self.working = Some(Work { since: Instant::now(), done: done.clone(), end, result: None });
@@ -77,7 +98,12 @@ impl Home {
 
     /// Every frame. True if the page has to be drawn again.
     pub(super) fn look_setup(&mut self) -> bool {
-        let Some(w) = &mut self.working else { return false };
+        let Some(w) = &mut self.working else {
+            // (the answer about the newest version comes while people read)
+            let Some(s) = self.menu.world.installing.as_mut().filter(|s| s.newest.is_none() && s.done.is_none()) else { return false };
+            s.newest = setup::newest();
+            return s.newest.is_some();
+        };
         w.result = w.result.take().or_else(|| w.end.try_recv().ok());
         let part = Some(w.part());
         // (what has gone wrong is said at once)
@@ -88,10 +114,12 @@ impl Home {
         s.part = None;
         self.working = None;
         match result {
-            Ok(program) => {
-                s.done = Some(if program.is_some() { Settled::There } else { Settled::Gone });
-                self.installed = program;
+            Ok(Done::There(program, version)) => {
+                (s.done, s.got) = (Some(Settled::There), Some(version).filter(|v| s.takes().is_some_and(|new| new != v)));
+                self.installed = Some(program);
             }
+            Ok(Done::Gone) => (s.done, self.installed) = (Some(Settled::Gone), None),
+            Ok(Done::Try(program)) => self.leave_setup(program.as_deref(), true),
             Err(e) => {
                 log::warn!("setup: {e}");
                 s.failed = Some(setup::words(&e));
@@ -107,8 +135,8 @@ impl Home {
         }
     }
 
-    fn leave_setup(&mut self, program: Option<&Path>) {
-        match setup::start(program) {
+    fn leave_setup(&mut self, program: Option<&Path>, tried: bool) {
+        match setup::start(program, tried) {
             Ok(()) => self.acts.push(Act::Quit),
             Err(e) => {
                 log::warn!("starting it: {e}");

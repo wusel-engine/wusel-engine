@@ -33,6 +33,8 @@ pub fn main(cx: &Ctx) -> Layout {
         (cx.opt.chains, GOODS, Word::Chains, game(Action::Chains(None))),
         // (people beside each other: the wreath is the original's own window)
         (cx.opt.standing, 169, Word::Standing, game(Action::Standing)),
+        // (its question mark: what if)
+        (rules.tries, io::BUILDING_HELP, Word::Simulation, Act::All(vec![Act::Close, game(Action::TryThings)])),
         // (without this window in the picture)
         (cx.opt.report, io::NOTE, Word::Report, Act::All(vec![Act::Close, game(Action::Report)])),
     ]

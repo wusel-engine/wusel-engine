@@ -133,6 +133,8 @@ pub fn numbers(place: &Place, a: Around, sees: impl Fn(Pt) -> bool, pen: &mut Pe
 
 /// Pixels of the window where a place of the land is.
 pub fn screen(place: &Place, camera: &wusel_gpu::Camera, at: [f32; 2]) -> [f32; 2] {
+    // (as the land is drawn)
+    let camera = camera.on_pixels(place.area.size());
     let half = [place.area.w as f32 / 2.0, place.area.h as f32 / 2.0];
     let origin = [place.area.x as f32, place.area.y as f32];
     [0, 1].map(|i| (at[i] - camera.center[i]) * camera.zoom + half[i] + origin[i])
@@ -159,6 +161,17 @@ pub fn texts(place: &Place, a: Around, banner: Option<&str>, pen: &mut Pen) {
     if let Some(text) = speed {
         let width = pen.art.width(&text, px, true);
         pen.text(&text, [left + w - width - 6.0 * k, top + 4.0 * k], px, true, PALE, true);
+    }
+    // the goals of the match, below the speed
+    let small = 12.0 * k;
+    let high = Art::line_height(small);
+    let mut down = top + 4.0 * k + line;
+    for text in a.client.goal(place.seat.player) {
+        for l in pen.art.lines(text, small, false, w * 0.4) {
+            let width = pen.art.width(&l, small, false);
+            pen.text(&l, [(left + w - width - 6.0 * k).round(), down.round()], small, false, [255; 3], true);
+            down += high;
+        }
     }
     let mut y = top + h * 0.12;
     let mut say = |pen: &mut Pen, text: &str, color: Rgb| {

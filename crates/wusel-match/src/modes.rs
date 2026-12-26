@@ -6,12 +6,14 @@
 
 use crate::ai::{self, Computer};
 use crate::script::head::{self, Head};
-use crate::script::state::{Kind, Setting};
+use crate::script::state::{Area, Kind, Setting};
 use crate::script::{self, LONGEST, MOST, Source, Start};
 use crate::setup::{Problem, Setup};
 use crate::GameId;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::sync::Arc;
+use wusel_map::doc::Document;
 
 /// A script that takes part. Releases that differ send this to each other, too.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -25,6 +27,9 @@ pub struct Mode {
     /// Only at the host.
     #[serde(skip)]
     pub text: Arc<str>,
+    /// Those that are drawn in its map, by name. Only at the host.
+    #[serde(skip)]
+    pub areas: BTreeMap<String, Area>,
 }
 
 /// Why a match cannot begin with a mode.
@@ -41,15 +46,33 @@ pub enum Unfit {
 impl Mode {
     /// A script with its head, or what is wrong with it.
     pub fn read(kind: Kind, id: &str, text: &str) -> Result<Mode, String> {
+        Self::with_areas(kind, id, text, BTreeMap::new())
+    }
+
+    fn with_areas(kind: Kind, id: &str, text: &str, there: BTreeMap<String, Area>) -> Result<Mode, String> {
         if text.len() > LONGEST {
             return Err(format!("a script cannot be longer than {} KB", LONGEST >> 10));
         }
         let head = head::read(kind, text)?;
-        let areas = head.as_ref().map(|h| h.areas.clone()).unwrap_or_default();
+        let mut areas = head.as_ref().map(|h| h.areas.clone()).unwrap_or_default();
+        areas.extend(there.keys().cloned());
         if let Some(f) = script::check::check(text, &areas).into_iter().find(|f| f.is_error) {
             return Err(format!("line {}: {}", f.line, f.text));
         }
-        Ok(Mode { id: id.into(), head: head.unwrap_or_default(), chosen: Vec::new(), text: text.into() })
+        Ok(Mode { id: id.into(), head: head.unwrap_or_default(), chosen: Vec::new(), text: text.into(), areas: there })
+    }
+
+    /// The script in a map of the editor, with the places that are drawn there.
+    pub fn of_document(doc: &Document) -> Option<Result<Mode, String>> {
+        let info = doc.info();
+        let s = info.script.as_ref().filter(|s| s.is_own())?;
+        let at = |x, y| match doc.ground() {
+            wusel_map::doc::Game::S1 => crate::setup::first_node(doc.size(), (x, y)).into(),
+            _ => [x, y],
+        };
+        let areas = info.places.iter().map(|p| (p.name.clone(), Area { at: at(p.x, p.y), radius: p.radius })).collect();
+        let name = if info.title.trim().is_empty() { "map" } else { info.title.trim() };
+        Some(Self::with_areas(Kind::Map, name, &s.source, areas))
     }
 
     /// The script that lies beside a map.
@@ -78,7 +101,7 @@ impl Mode {
 
     /// Whether it can be played in this game.
     pub fn plays(&self, game: GameId) -> bool {
-        script::knows(game) && (self.head.games.is_empty() || self.head.games.contains(&game))
+        self.head.games.is_empty() || self.head.games.contains(&game)
     }
 
     fn source(&self, kind: Kind) -> Source {
@@ -109,8 +132,15 @@ impl Setup {
         self.scripts_changed();
     }
 
-    /// Host: the script that lies beside the map's file, if there is one.
+    /// Host: the script that is in the map or lies beside its file, if there is one.
     pub fn look_beside(&mut self, game: GameId, map: &std::path::Path) -> Result<(), String> {
+        if map.extension().is_some_and(|e| e.eq_ignore_ascii_case(wusel_map::file::EXTENSION)) && !self.campaign {
+            let doc = wusel_map::file::load(map).map_err(|e| e.to_string())?;
+            if let Some(mode) = Mode::of_document(&doc) {
+                self.set_script(Some(mode?));
+                return Ok(());
+            }
+        }
         let file = script::beside(game, map).filter(|_| !self.campaign);
         self.set_script(file.map(|f| Mode::of_map(&f)).transpose()?);
         Ok(())
@@ -209,8 +239,8 @@ impl Setup {
         let mut say = |m: &Mode, why| all.push(Problem::Mode { id: m.id.clone(), why });
         let games = self.games();
         for m in self.scripts() {
-            if let Some(g) = games.iter().find(|g| !m.plays(**g)) {
-                say(m, Unfit::Game(*g));
+            if let Some(g) = games.iter().copied().find(|g| !m.plays(*g)).or_else(|| script::not_among(&games)) {
+                say(m, Unfit::Game(g));
             }
             let sits = |p: &crate::setup::Place| p.computer.as_ref().is_some_and(|c| c.ai == ai::SCRIPT && c.recipe == m.head.seat);
             if !m.head.seat.is_empty() && !self.places.iter().any(sits) {
@@ -239,7 +269,8 @@ impl Setup {
         let players = self.players();
         let seats = players.iter().filter_map(|&n| computer(n).filter(|c| c.ai == ai::SCRIPT).map(|c| (c.recipe.clone(), n))).collect();
         let people = players.into_iter().filter(|&n| computer(n).is_none()).collect();
-        Ok(Some(Start { scripts, seats, people, difficulty: self.difficulty, seed, ..Start::default() }))
+        let areas = self.map_script().map(|m| m.areas.clone()).unwrap_or_default();
+        Ok(Some(Start { scripts, areas, seats, people, difficulty: self.difficulty, seed }))
     }
 }
 

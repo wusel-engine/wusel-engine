@@ -30,16 +30,26 @@ pub(crate) struct Lexer<'a> {
     src: &'a [u8],
     at: usize,
     pub line: u32,
+    /// Where the last word began.
+    from: usize,
+    /// Bytes before `src`.
+    before: usize,
 }
 
 impl<'a> Lexer<'a> {
     pub fn new(src: &'a [u8]) -> Self {
+        let all = src.len();
         let src = src.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(src);
-        let mut l = Lexer { src, at: 0, line: 1 };
+        let mut l = Lexer { src, at: 0, line: 1, from: 0, before: all - src.len() };
         if src.starts_with(b"#") {
             l.skip_line();
         }
         l
+    }
+
+    /// Where the last word stands in the text.
+    pub fn place(&self) -> std::ops::Range<usize> {
+        self.before + self.from..self.before + self.at
     }
 
     fn peek(&self, ahead: usize) -> u8 {
@@ -70,6 +80,7 @@ impl<'a> Lexer<'a> {
                 _ => break,
             }
         }
+        self.from = self.at;
         let c = self.peek(0);
         if c.is_ascii_alphabetic() || c == b'_' {
             let from = self.at;

@@ -211,6 +211,7 @@ pub fn build(window: Window, cx: &Ctx, state: &State) -> Layout {
         Window::Demolish(at) => demolish(&mut s, at),
         Window::Map => return map(s, state),
         Window::Letters if cx.is_small() => return board(cx, state),
+        Window::Asked => return asked(cx),
         Window::MainMenu => settings_menu(&mut s),
         Window::Tools => tools(&mut s),
         Window::Transport => order_of_goods(&mut s, state, own().transport, false),
@@ -1531,6 +1532,13 @@ fn options(s: &mut Sheet) -> usize {
         s.slider(4, y + 20, setting, value.min(100), 100);
     }
     s.press(6, 82, sign::LOAD, Act::Open(Window::Load));
+    if s.cx.game.rules().tries {
+        // (a hammer: things are changed by hand there, and the question mark is the help's)
+        if let Some(hammer) = good(Good::Hammer) {
+            s.button(10, 82, hammer, Act::All(vec![Act::Close, game(Action::TryThings)]));
+            s.tip(s.cx.own(Word::Simulation));
+        }
+    }
     let keys = !s.cx.texts().keys.is_empty();
     let ours = s.cx.has_settings();
     // (closer together with a fourth one)
@@ -1606,11 +1614,44 @@ fn end(s: &mut Sheet) -> usize {
     pattern::WAVES
 }
 
-/// Letters that are large enough for fingers; the window is wider than all others. The first
-/// game has only capitals.
+/// Wider than all others, for longer texts and for fingers.
+const WIDE: i32 = 272;
+
+fn wide(s: Sheet) -> Layout {
+    let mut l = s.done(pattern::WAVES);
+    l.size.0 += WIDE - 128;
+    l.groups[0].at.w = WIDE;
+    l
+}
+
+/// What the match asks, and the answers below it.
+fn asked(cx: &Ctx) -> Layout {
+    let mut s = Sheet::new(cx);
+    let a = cx.game.asked().unwrap_or_default();
+    let step = if (cx.touch || cx.is_small()) && a.answers.len() < 4 { 17 } else { 14 };
+    let top = 126 - step * a.answers.len() as i32;
+    let who = cx.look.shorten(Font::Small, &a.who, WIDE);
+    s.add(text(rect(0, 0, WIDE, 8), who, Font::Small).ink(ink(GREEN)).center());
+    let lines = cx.look.wrap(Font::Small, a.text.trim_end(), WIDE - 24);
+    s.add(Item::new(rect(0, 10, WIDE, top - 12), Kind::Page { lines, font: Font::Small, ink: ink(GREEN), even: None }));
+    for (n, label) in (0..).zip(&a.answers) {
+        let at = rect(0, top + step * n, WIDE, step - 1);
+        let show = Show::Text(cx.look.shorten(Font::Small, label, WIDE - 8), Font::Small);
+        let act = game(Action::Answer { question: a.id, choice: n as u8 });
+        s.add(Item::new(at, Kind::Button { face: Face::Raised(ButtonColor::Grey), show, on: false }).act(act));
+        s.tip(label);
+    }
+    if let Some(left) = a.left {
+        s.write(0, 132, &crate::windows::system::clock(left));
+    }
+    s.press(WIDE / 8 - 2, 128, sign::EXIT, Act::Close);
+    wide(s)
+}
+
+/// Letters that are large enough for fingers. The first game has only capitals.
 fn board(cx: &Ctx, state: &State) -> Layout {
     let mut s = Sheet::new(cx);
-    s.add(Item::new(rect(0, 0, 272, 20), Kind::Edit { text: state.text.clone() }));
+    s.add(Item::new(rect(0, 0, WIDE, 20), Kind::Edit { text: state.text.clone() }));
     let key = |s: &mut Sheet, at: Rect, color: ButtonColor, text: &str, act: Act| {
         let show = Show::Text(text.to_string(), Font::Small);
         s.add(Item::new(at, Kind::Button { face: Face::Raised(color), show, on: false }).act(act));
@@ -1624,10 +1665,7 @@ fn board(cx: &Ctx, state: &State) -> Layout {
     key(&mut s, rect(1, 120, 107, 23), ButtonColor::Grey, cx.own(Word::Space), Act::Letter(' '));
     key(&mut s, rect(109, 120, 80, 23), ButtonColor::Grey, cx.own(Word::Erase), Act::Erase);
     key(&mut s, rect(190, 120, 80, 23), ButtonColor::Grey, cx.own(Word::Done), Act::Done);
-    let mut l = s.done(pattern::WAVES);
-    l.size.0 += 272 - 128;
-    l.groups[0].at.w = 272;
-    l
+    wide(s)
 }
 
 /// Keys on the screen, for controllers.

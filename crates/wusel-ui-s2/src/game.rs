@@ -96,6 +96,15 @@ pub trait Game {
     /// and points after its last point.
     fn road(&self, road: &Road, to: Point) -> Option<Vec<(Direction, Point)>>;
     fn mission(&self) -> Option<Mission>;
+    /// The goal of the match, if it has one of its own, and how far everybody is: a few short
+    /// lines over the land.
+    fn goal(&self) -> Vec<String> {
+        Vec::new()
+    }
+    /// What the match wants to know from the player.
+    fn asked(&self) -> Option<Asked> {
+        None
+    }
     fn saves(&self) -> Vec<Save>;
     /// A name for a new saved game that no other has; empty: the newest one's is used again.
     fn save_name(&self) -> String {
@@ -150,6 +159,8 @@ pub struct Rules {
     pub trade: bool,
     /// The match is won by collecting goods.
     pub economy: bool,
+    /// Whoever plays alone may try things in it ([`Action::TryThings`]).
+    pub tries: bool,
     /// [`Military::Defenders`] has no effect.
     pub fixed_defenders: bool,
     /// What can be ordered about the soldiers in a building.
@@ -830,6 +841,18 @@ pub struct Road {
     pub water: bool,
 }
 
+/// A question of the match, with a few answers to choose from.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Asked {
+    /// No other question has it.
+    pub id: u64,
+    pub who: String,
+    pub text: String,
+    pub answers: Vec<String>,
+    /// Seconds that are left for an answer.
+    pub left: Option<u32>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Mission {
     pub text: String,
@@ -943,6 +966,8 @@ pub enum Action {
     SwitchLook,
     /// The settings of the program.
     Settings,
+    /// The panel of the program for trying things in this match.
+    TryThings,
     /// Write to its makers.
     Report,
     /// Everybody in the match compared, on a page over it.
@@ -977,6 +1002,8 @@ pub enum Action {
     AskToLeave,
     /// Leaves a chapter that is won.
     EnterGate,
+    /// One of the answers to a question: see [`Asked`].
+    Answer { question: u64, choice: u8 },
     /// A sound of the interface.
     Play(Click),
 }

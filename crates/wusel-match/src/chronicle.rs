@@ -67,7 +67,7 @@ impl Number {
 pub type Sample = [u32; Number::ALL.len()];
 
 /// Savegames know all numbers since this format, and when somebody was out.
-pub(crate) const COMPLETE: u32 = 9;
+pub(crate) const COMPLETE: u32 = 10;
 
 /// The most samples that are kept. When there are more, every other one goes.
 const MOST: usize = 240;

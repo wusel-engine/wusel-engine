@@ -284,7 +284,7 @@ fn savegames_of_every_version_load() {
         // (its name says the format: <version>-f<of the game>-<of the match>-<game>)
         let format = path.file_name().and_then(|n| n.to_str()?.split('-').nth(2)?.parse::<u32>().ok()).unwrap_or(0);
         let seen = |n: Number| (1..=m.players()).map(|p| m.chronicle().curve(p, n).count()).sum::<usize>();
-        if format < 9 && seen(Number::Land) > 0 {
+        if format < 10 && seen(Number::Land) > 0 {
             curves += 1;
             assert_eq!([Number::Strength, Number::Weapons, Number::Lost].map(seen), [0; 3], "{} did not know them", path.display());
         }

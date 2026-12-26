@@ -238,6 +238,8 @@ pub struct Status {
     pub paused: bool,
     /// Nobody else plays: minutes can be skipped.
     pub alone: bool,
+    /// Whoever plays here may try things ([`Action::TryThings`]).
+    pub tries: bool,
     pub can_save: bool,
     /// Seconds played.
     pub time: u32,
@@ -754,6 +756,8 @@ pub enum Action {
     SwitchLook,
     /// The settings of the program.
     AllSettings,
+    /// The panel of the program for trying things in this match.
+    TryThings,
     /// Write to its makers.
     Report,
     /// Everybody in the match compared, on a page over it.

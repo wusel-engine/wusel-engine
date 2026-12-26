@@ -345,6 +345,8 @@ jobs:
           mkdir -p ../wz-dist && mv wusel-engine-wz-* ../wz-dist/
           # (the same files again under names that stay: the buttons of the README lead to them)
           ../.github/scripts/lasting-names.sh "$V" .
+          # (the small online setup for Windows: always the same file)
+          ../.github/scripts/online-setup.sh .
           sha256sum wusel-engine-* wusel-tool-* Wusel-Engine-* > SHA256SUMS
           (cd ../wz-dist && sha256sum -- *) >> SHA256SUMS
           cat SHA256SUMS

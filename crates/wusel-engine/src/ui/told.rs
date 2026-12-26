@@ -12,7 +12,7 @@ use wusel_game::ids::building;
 use wusel_input::lookup::Asked;
 
 /// Where the "?" stands: at the panel, between the lower one of the two buttons left of the small map
-/// and the map. (Below them are the numbers: [`super::pulse`].)
+/// and the map.
 pub(super) const PLACE: [f32; 4] = [43.0, 40.0, 23.0, 23.0];
 
 /// The round piece of metal behind a "?", like those the panels of the game have, with its shadow.
@@ -65,6 +65,41 @@ pub(super) fn mark(side: u32, on: bool) -> Vec<u8> {
     out
 }
 
+/// A "?" of blue steel like the other signs beside the small map: lit from above on the left, with a
+/// hard shadow. `on`: the pointer is on it.
+fn steel(side: u32, on: bool) -> Vec<u8> {
+    const LIGHT: [f32; 3] = [250.0, 252.0, 255.0];
+    const MIDDLE: [f32; 3] = [158.0, 172.0, 206.0];
+    const DARK: [f32; 3] = [58.0, 66.0, 100.0];
+    const EDGE: [f32; 3] = [22.0, 24.0, 40.0];
+    // (so much of the square, and the rest is for the shadow)
+    const SIZE: f32 = 0.84;
+    let bold = |x: f32, y: f32| question(x, y) - 0.06;
+    let pixel = 2.0 / side as f32 / SIZE;
+    let inside = |d: f32| (0.5 - d / pixel).clamp(0.0, 1.0);
+    let more = if on { 1.12 } else { 1.0 };
+    let mut out = Vec::with_capacity((side * side * 4) as usize);
+    for n in 0..side * side {
+        let [x, y] = [n % side, n / side].map(|v| ((v as f32 + 0.5) * 2.0 / side as f32 - 1.0 + (1.0 - SIZE) * 0.75) / SIZE);
+        let d = bold(x, y);
+        let slope = [bold(x + pixel, y) - bold(x - pixel, y), bold(x, y + pixel) - bold(x, y - pixel)];
+        let long = slope[0].hypot(slope[1]).max(1e-6);
+        let lit = -(0.6 * slope[0] + 0.8 * slope[1]) / long * (1.15 + d / 0.12).clamp(0.0, 1.0) * 1.25 - 0.3 * y;
+        let (to, part) = if lit > 0.0 { (LIGHT, lit.min(1.0)) } else { (DARK, (-lit).min(1.0)) };
+        let within = inside(d);
+        let body = inside(d - 0.05);
+        // (as if it stood out of the stone)
+        let shadow = [0.35, 0.7, 1.0].map(|far| inside(bold(x - 0.32 * far, y - 0.26 * far) - 0.05)).into_iter().fold(0.0, f32::max);
+        let seen = body + shadow * (1.0 - body);
+        let c: [f32; 3] = std::array::from_fn(|i| {
+            let v = EDGE[i] * (1.0 - within) + (MIDDLE[i] * (1.0 - part) + to[i] * part) * more * within;
+            if seen > 0.0 { v * body / seen } else { 0.0 }
+        });
+        out.extend([c[0], c[1], c[2], seen * 255.0].map(|v| v.clamp(0.0, 255.0) as u8));
+    }
+    out
+}
+
 /// Distance to the edge of a "?", negative within. It goes from -1 to 1 both ways.
 fn question(x: f32, y: f32) -> f32 {
     let from = y + 0.38;
@@ -91,6 +126,7 @@ impl Ui {
     pub(super) fn draw_question(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, cache: &mut SpriteCache, batch: &mut Batch, e: &Extra) -> bool {
         // (drawn in twice the size: the interface may be shown larger)
         const SIDE: u32 = 56;
+        const STEEL: u32 = 2 * PLACE[2] as u32;
         let (px, py) = self.pointer;
         let on = usize::from(e.contains(px, py));
         let help = matches!(e.local, Some(Local::Help));
@@ -107,15 +143,19 @@ impl Ui {
             }
             return true;
         }
+        if help {
+            let steel = *self.steel[on].get_or_insert_with(|| cache.atlas.add(device, queue, STEEL, STEEL, &steel(STEEL, on == 1), [0.0; 2]));
+            batch.push_rect(&steel, e.rect, [255; 4]);
+            return true;
+        }
         let round = *self.round[on].get_or_insert_with(|| cache.atlas.add(device, queue, SIDE, SIDE, &round(SIDE, on == 1), [0.0; 2]));
-        // (what stands beside the small map is of brass)
-        batch.push_rect(&round, e.rect, if help { [255, 212, 138, 255] } else { [255; 4] });
+        batch.push_rect(&round, e.rect, [255; 4]);
         false
     }
 
     /// The kind of the chosen building, and where its panel is. Nothing: that is not open.
     pub fn house(&self) -> Option<(u16, [f32; 4])> {
-        let ours = |e: &Extra| if let Some(Local::Chains(Some(kind))) = e.local { Some((kind, e.rect)) } else { None };
+        let ours = |e: &Extra| if let Some(Local::Chains(kind)) = e.local { Some((kind, e.rect)) } else { None };
         let (kind, [bx, by, ..]) = self.extras.iter().find_map(ours)?;
         let all = self.open.iter().filter_map(|d| self.container(d.container)).map(|c| [c.x, c.y, c.width, c.height].map(f32::from));
         Some((kind, all.filter(|[x, y, w, h]| bx >= *x && bx < x + w && by >= *y && by < y + h).last()?))
@@ -124,7 +164,7 @@ impl Ui {
     /// What our own buttons are called that are no more than a sign.
     pub(super) fn name_of_button(&self, local: Local) -> Option<String> {
         match local {
-            Local::Chains(Some(_)) => Some(tr!("ui-chains-house")),
+            Local::Chains(_) => Some(tr!("ui-chains-house")),
             Local::Help => Some(tr!("ui-help")),
             _ => None,
         }
@@ -165,5 +205,24 @@ impl Ui {
         }
         out.log = self.script.messages.iter().map(|m| (None, m.text.clone())).collect();
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The sign beside the small map is whole with its shadow, and it is seen when the pointer is on it.
+    #[test]
+    fn the_sign_for_help_fits_its_place() {
+        const SIDE: u32 = 2 * PLACE[2] as u32;
+        let (plain, lit) = (steel(SIDE, false), steel(SIDE, true));
+        let edge = |n: u32| n % SIDE == 0 || n / SIDE == 0 || n % SIDE == SIDE - 1 || n / SIDE == SIDE - 1;
+        assert!((0..SIDE * SIDE).filter(|n| edge(*n)).all(|n| plain[(n * 4 + 3) as usize] < 128));
+        let bright = |p: &[u8]| p.iter().map(|v| u32::from(*v)).sum::<u32>();
+        assert!(bright(&lit) > bright(&plain));
+        // blue steel, not grey
+        let of = |i: usize| plain.chunks(4).map(|p| u32::from(p[i])).sum::<u32>();
+        assert!(of(2) * 10 > of(0) * 11);
     }
 }

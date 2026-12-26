@@ -3,7 +3,7 @@
 
 use crate::{
     geom::Rect,
-    node::{Chart, Kind, Sign},
+    node::{Chart, Kind, MONO, Sign},
     screen::Measures,
     text::Fonts,
     theme::{Plate, Role, Theme},
@@ -75,6 +75,9 @@ pub fn track(it: &Item, m: &Measures) -> Rect {
 /// Where the picture of a plot is: whole, in the middle.
 pub fn plot(it: &Item) -> Rect {
     let r = it.inner();
+    if matches!(&it.node.kind, Kind::Plot(p) if p.lines.is_some()) {
+        return r.snapped();
+    }
     let ratio = match &it.node.kind {
         Kind::Plot(p) if p.ratio > 0.0 => p.ratio,
         _ => 4.0 / 3.0,
@@ -128,6 +131,41 @@ pub fn chart(c: &Chart, at: Rect, m: &Measures, fonts: &mut Fonts) -> Field {
     // (long ones get smaller; the curves keep most of the room)
     let names = if columns > 1.0 || names == 0.0 || broad < m.px(560.0) { 0.0 } else { names.min(broad * 0.22) + gap };
     Field { area: Rect::new(left, top, broad - names, high), up, line, disc, step, columns: columns as usize, names }
+}
+
+/// The cells of a page of lines, in pixels.
+#[derive(Clone, Copy, Debug)]
+pub struct Cells {
+    pub chain: u16,
+    pub size: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+impl Cells {
+    pub fn new(fonts: &mut Fonts, th: &Theme, m: &Measures) -> Cells {
+        let chain = fonts.chain(&format!("{MONO}, {}", th.texts[Role::Body as usize].fonts));
+        let size = m.px(24.0).max(m.styles[Role::Note as usize].min);
+        Cells { chain, size, w: fonts.advance(chain, '0') * size, h: (size * 1.4).ceil() }
+    }
+
+    /// So many cells stand before the lines, for their numbers.
+    pub fn beside(all: usize) -> usize {
+        all.max(10).ilog10() as usize + 3
+    }
+
+    /// Lines and cells there is room for.
+    pub fn room(&self, r: Rect, all: usize, m: &Measures) -> (usize, usize) {
+        let w = r.w - m.bar * 2.0;
+        ((r.h / self.h) as usize, ((w / self.w) as usize).saturating_sub(Self::beside(all)))
+    }
+
+    /// The row and cell at a point of the page, 0 to 1. A cell begins in the middle of the one
+    /// before, as a caret goes to the nearest side of a letter.
+    pub fn spot(&self, r: Rect, all: usize, at: (f32, f32)) -> (usize, usize) {
+        let x = at.0 * r.w / self.w - Self::beside(all) as f32;
+        ((at.1 * r.h / self.h).max(0.0) as usize, (x + 0.5).max(0.0) as usize)
+    }
 }
 
 /// The keyboard sign at the end of a text field.

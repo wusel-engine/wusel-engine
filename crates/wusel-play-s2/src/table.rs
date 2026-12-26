@@ -749,7 +749,12 @@ impl Table {
             place.touch = self.input.is_touch(i);
             place.ui.touch = place.touch;
             let area = layout::Area { x: area.x + x, y: area.y + y, ..area };
+            let before = place.near;
             place.place(&self.shared, area, people);
+            if self.shared.bare {
+                // (`show_lands` said it for the screen, whatever the interface's size)
+                place.eye.zoom *= before as f32 / place.near as f32;
+            }
         }
     }
 
@@ -911,7 +916,7 @@ impl Table {
             input::Out::Text(text) => place.typed(a, &text),
             input::Out::Entry(what) => place.entered(a, what),
             input::Out::Hints(hints) => place.hints = hints,
-            input::Out::Heard(_) => {}
+            input::Out::Heard(_) | input::Out::Key { .. } => {}
             input::Out::Seat(event) => {
                 match event {
                     SeatEvent::Joined(_) | SeatEvent::Returned(_) => {
@@ -1015,6 +1020,7 @@ impl Table {
             Action::SwitchLook => self.out.push(Out::SwitchLook),
             Action::Standing => self.out.push(Out::Standing),
             Action::Settings => self.out.push(Out::Settings),
+            Action::TryThings => self.out.push(Out::TryThings),
             Action::Report => {
                 let area = [place.area.x, place.area.y, place.area.w, place.area.h];
                 self.out.push(Out::Report { player: place.seat.player, area });
@@ -1050,6 +1056,9 @@ impl Table {
             Action::Save(name) => self.out.push(Out::Save(name)),
             Action::Load(name) => self.out.push(Out::Load(name)),
             Action::Quit => self.out.push(Out::Leave),
+            Action::Answer { question, choice } => {
+                self.out.extend(place.seat.player.map(|player| Out::Answer { player, question, choice }));
+            }
             Action::Saves { load } => self.out.push(Out::Saves { load }),
             Action::AskToLeave => self.out.push(Out::AskToLeave),
             Action::Headquarters(at) => {

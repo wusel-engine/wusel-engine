@@ -78,7 +78,7 @@ impl Menu {
     fn thanks(&self) -> Vec<(String, Credit)> {
         let ours = thanks::ALL.iter().map(|(name, key, page)| Credit { name: (*name).into(), text: self.t(key), page: Some((*page).into()) });
         let ours = self.this_release().into_iter().chain(ours).chain(self.world.credits.iter().cloned()).enumerate().map(|(n, c)| (format!("credit:{n}"), c));
-        let maps = self.world.library.iter().filter(|o| matches!(o.state, OfferState::Here { .. })).map(|o| {
+        let maps = self.world.library.iter().filter(|o| matches!(o.state, OfferState::Here { own, .. } if !own || o.kind == OfferKind::Data)).map(|o| {
             let by = if o.authors.is_empty() { self.t("author-unknown") } else { o.authors.join(", ") };
             let licence = o.licence.as_ref().map_or_else(|| self.t("licence-none"), |l| self.tw("licence", &[("name", l)]));
             let source = o.source.as_ref().map(|s| self.tw("source-code", &[("page", s)]));
@@ -116,16 +116,18 @@ impl Menu {
         let ready = matches!(w.update, Update::Ready(_));
         let state = match &w.update {
             Update::Ready(v) => self.tw("news-update", &[("version", v)]),
-            Update::Closed(v) => self.tw("news-there", &[("version", v)]),
-            Update::Loading(part) => self.tw("news-loading", &[("part", &format!("{:.0}", part * 100.0))]),
+            Update::Closed(v) | Update::There(v) => self.tw("news-there", &[("version", v)]),
+            Update::Loading(_, part) => self.tw("news-loading", &[("part", &format!("{:.0}", part * 100.0))]),
             Update::None => self.tw("news-now", &[("version", &w.version)]),
         };
         let closed = matches!(w.update, Update::Closed(_));
         let act = match () {
             _ if ready => vec![self.main("restart", "restart", Some(Sign::Check)), self.small("later", "later", None)],
+            _ if matches!(w.update, Update::There(_)) => vec![self.main("load", "update-load", Some(Sign::Down)), self.small("later", "later", None)],
             _ if closed => vec![self.main("page", "news-page", Some(Sign::Globe)), self.small("later", "later", None)],
             _ => vec![self.main("ok", "ok", Some(Sign::Check))],
         };
+        let act_later = act.len() > 1;
         // all versions, and above them everything since the last time if that is more than one
         let new = w.news.iter().filter(|n| n.new).count();
         let new_ones = new.to_string();
@@ -165,7 +167,7 @@ impl Menu {
         }
         p.with("story", Body::Story { title: title.into(), text: text.into(), pic: None })
             .with("act", Body::Items(Items::new("news-act", act)))
-            .first(if ready || closed { "later" } else { "ok" })
+            .first(if act_later { "later" } else { "ok" })
     }
 
     /// What the program is and can do, for somebody who has only just come.
@@ -318,7 +320,8 @@ impl Menu {
             }
             ("honours", _) => self.at.honours.chosen = name.into(),
             ("news", _) if name.starts_with("news:") => self.at.news.chosen = name.into(),
-            ("news", "restart") => self.out(Out::RestartNow),
+            ("news", "restart" | "load") => self.take_update(ui),
+            ("update", "play") => self.play_old(),
             ("news", "page") => self.out(Out::Web(format!("{OURS}/releases/latest"))),
             ("news", "ok" | "later") => {
                 self.news_seen();

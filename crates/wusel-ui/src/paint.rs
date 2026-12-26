@@ -1145,7 +1145,109 @@ impl<'a> Painter<'a> {
     }
 
     /// A picture with fields, discs and the crosses of people without a pointer.
+    /// A page of lines: numbers beside them, letters in cells of one width.
+    fn lines(&mut self, p: &Lines, at: Rect) {
+        let m = self.m;
+        let g = parts::Cells::new(self.fonts, self.th, m);
+        // (a page of its own: letters of seven colours are not for every wood and stone)
+        let dark = contrast(self.th.look(Plate::Field).ink, WHITE) < 4.0;
+        let paper: Color = if dark { [0x1c, 0x1f, 0x26, 255] } else { [0xfc, 0xf8, 0xee, 255] };
+        let shade = |s: Shade| -> Color {
+            let (light, deep): ([u8; 3], [u8; 3]) = match s {
+                Shade::Plain => ([0xe6, 0xe6, 0xe6], [0x22, 0x22, 0x22]),
+                Shade::Keyword => ([0xf0, 0x9a, 0xc0], [0x9a, 0x1f, 0x63]),
+                Shade::Known => ([0x8c, 0xc8, 0xff], [0x0b, 0x4f, 0x9c]),
+                Shade::Text => ([0xb4, 0xd9, 0x8a], [0x2f, 0x6b, 0x12]),
+                Shade::Number => ([0xf2, 0xb8, 0x72], [0x99, 0x4a, 0x00]),
+                Shade::Sign => ([0xb4, 0xba, 0xc6], [0x55, 0x55, 0x55]),
+                Shade::Remark => ([0x9a, 0xa3, 0xb2], [0x6b, 0x67, 0x5c]),
+            };
+            let [r, g, b] = if dark { light } else { deep };
+            [r, g, b, 255]
+        };
+        self.out.fill(at, 0.0, paper);
+        self.out.clip(at);
+        let beside = parts::Cells::beside(p.all);
+        let left = at.x + beside as f32 * g.w;
+        let cap = self.fonts.cap(g.chain);
+        let cells = |(from, to): (usize, usize), y: f32| Rect::new(left + from as f32 * g.w, y, (to - from.min(to)) as f32 * g.w, g.h);
+        for (n, row) in p.rows.iter().enumerate() {
+            let y = at.y + n as f32 * g.h;
+            if row.is_here {
+                self.out.fill(Rect::new(at.x, y, at.w, g.h), 0.0, faded(shade(Shade::Plain), 0.07));
+            }
+            for f in &row.found {
+                self.out.fill(cells(*f, y), m.px(4.0), faded(shade(Shade::Number), 0.35));
+            }
+            if let Some(f) = row.marked {
+                self.out.fill(cells(f, y), 0.0, faded(shade(Shade::Known), 0.32));
+            }
+            let base = (y + (g.h + cap * g.size) / 2.0).round();
+            let mut write = |text: &str, x: f32, color: Color, out: &mut List| {
+                let from = out.glyphs.len() as u32;
+                out.glyphs.extend(self.fonts.in_cells(g.chain, text, g.size, g.w, base).into_iter().map(|l| crate::text::Glyph { x: (l.x + x).round(), ..l }));
+                let to = out.glyphs.len() as u32;
+                if to > from {
+                    out.cmds.push(Cmd::Text { glyphs: from..to, color, outline: 0.0 });
+                }
+            };
+            if row.number > 0 {
+                let number = row.number.to_string();
+                let x = at.x + (beside - 1 - number.len().min(beside - 1)) as f32 * g.w - g.w / 2.0;
+                write(&number, x, if row.is_here { shade(Shade::Plain) } else { shade(Shade::Remark) }, &mut self.out);
+            }
+            for (cell, text, s) in &row.pieces {
+                write(text, left + *cell as f32 * g.w, shade(*s), &mut self.out);
+            }
+            for &(from, to, is_error) in &row.wrong {
+                // (a wave under it, for those who see no red either)
+                let color: Color = if is_error { [0xe2, 0x3a, 0x2c, 255] } else { shade(Shade::Number) };
+                let (r, up) = (cells((from, to.max(from + 1)), y), m.px(4.0).max(2.0));
+                let steps = (r.w / (up * 1.5)).ceil().max(2.0) as usize;
+                let point = |i: usize| (r.x + r.w * i as f32 / steps as f32, r.bottom() - m.px(3.0) - if i % 2 == 0 { 0.0 } else { up });
+                (0..steps).for_each(|i| self.out.line(point(i), point(i + 1), m.px(2.5).max(1.5), color));
+            }
+        }
+        if let Some((row, cell)) = p.caret {
+            let w = m.px(3.0).max(2.0);
+            self.out.fill(Rect::new((left + cell as f32 * g.w - w / 2.0).round(), at.y + row as f32 * g.h, w, g.h), 0.0, shade(Shade::Plain));
+        }
+        if let Some(l) = &p.popup {
+            let r = Rect::new(left + l.cell as f32 * g.w, at.y + l.row as f32 * g.h, l.wide as f32 * g.w, l.all.len() as f32 * g.h);
+            self.out.fill(r.grow(m.px(3.0).max(2.0)), m.px(6.0), shade(Shade::Remark));
+            self.out.fill(r, m.px(4.0), mixed(paper, shade(Shade::Known), 0.08));
+            for (n, (text, note, s)) in l.all.iter().enumerate() {
+                let y = r.y + n as f32 * g.h;
+                if l.chosen == Some(n) {
+                    self.out.fill(Rect::new(r.x, y, r.w, g.h), m.px(4.0), faded(shade(Shade::Known), 0.35));
+                }
+                let base = (y + (g.h + cap * g.size) / 2.0).round();
+                let wide = |t: &str| t.chars().map(crate::text::cells).sum::<usize>() as f32 * g.w;
+                let at_right = r.right() - wide(note) - g.w / 2.0;
+                for (text, x, s) in [(text, r.x + g.w / 2.0, *s), (note, at_right, Shade::Remark)] {
+                    let from = self.out.glyphs.len() as u32;
+                    let all = self.fonts.in_cells(g.chain, text, g.size, g.w, base);
+                    self.out.glyphs.extend(all.into_iter().map(|l| crate::text::Glyph { x: (l.x + x).round(), ..l }));
+                    let to = self.out.glyphs.len() as u32;
+                    if to > from {
+                        self.out.cmds.push(Cmd::Text { glyphs: from..to, color: shade(s), outline: 0.0 });
+                    }
+                }
+            }
+        }
+        let rows = (at.h / g.h) as usize;
+        if p.all > rows {
+            let h = (at.h * rows as f32 / p.all as f32).max(m.px(40.0));
+            let y = at.y + (at.h - h) * (p.first as f32 / (p.all - 1).max(1) as f32).min(1.0);
+            self.out.fill(Rect::new(at.right() - m.bar - m.px(4.0), y, m.bar, h).snapped(), m.bar / 2.0, faded(shade(Shade::Remark), 0.6));
+        }
+        self.out.pop();
+    }
+
     fn plot(&mut self, p: &Plot, at: Rect, id: Id) {
+        if let Some(l) = &p.lines {
+            return self.lines(l, at);
+        }
         let m = self.m;
         match p.pic {
             Some(pic) => self.picture(pic, None, at, Fit::Whole, 0.0, WHITE),
@@ -1390,9 +1492,26 @@ impl<'a> Painter<'a> {
                 }
             }
             self.made = self.made_of(Role::Label, self.th.letters_named(&l.letters));
-            self.words(&n, Role::Label, r, 0.5, l.ink, 1);
+            self.name(&n, r, l.ink);
             self.made = None;
         }
+    }
+
+    /// The name of what is chosen, on one line; one that is too long for that on two, if they have room
+    /// above each other.
+    fn name(&mut self, s: &Rc<str>, at: Rect, color: Color) {
+        let style = self.m.styles[Role::Label as usize];
+        let one = self.fonts.lay(s, false, &style, at.w, 1);
+        if !one.fits {
+            let size = style.size.min((at.h / (2.0 * style.line).max(1.0)).floor()).max(style.min);
+            // (a little closer together than usual, if they have to)
+            let line = style.line.min((((at.h / 2.0).floor() - 0.01) / size).max(1.0));
+            let two = self.fonts.lay(s, false, &Style { size, line, ..style }, at.w, 2);
+            if two.fits && two.h <= at.h + 0.5 {
+                return self.show(s, &two, at.anchor(at.w, two.h, 0.5, 0.5).snapped(), 0.5, color, Role::Label, None);
+            }
+        }
+        self.show(s, &one, at, 0.5, color, Role::Label, None);
     }
 
     fn field(&mut self, t: &Tree, i: usize, inner: Rect, focus: f32) {
