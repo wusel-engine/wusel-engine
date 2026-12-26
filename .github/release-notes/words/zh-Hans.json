@@ -676,5 +676,6 @@
  "The Settlers IV, for a key of your choice: hide the interface and see nothing but the land, for pictures and films. The same key, Escape or a click brings it back.": "《工人物语4》，可自选按键：隐藏界面，只显示地图画面，便于截图和录像。再按同一按键、按 Esc 或点击即可恢复。",
  "The Settlers IV: in a network match the host can change the speed for everybody with + and −, from half to four times the usual speed (option \"Host changes the speed\", agreed on in the room).": "《工人物语4》：联机对局中，主持人可用 + 和 − 为所有人改变速度，从半速到四倍速（选项“主持人可改变速度”，在房间中约定）。",
  "Codes of presets are shorter again. Codes of older versions still work.": "预设的代码又变短了。旧版本的代码仍然可用。",
- "The Settlers IV: a button in the window of a market place or port sends off at once the donkey, cart or ship that still waits there for more goods (option \"Call back traders\").": "《工人物语4》：市场或港口窗口中的按钮可让仍在那里等待装货的驴子、货车或船只立即出发（选项“召回商队”）。"
+ "The Settlers IV: a button in the window of a market place or port sends off at once the donkey, cart or ship that still waits there for more goods (option \"Call back traders\").": "《工人物语4》：市场或港口窗口中的按钮可让仍在那里等待装货的驴子、货车或船只立即出发（选项“召回商队”）。",
+ "The Settlers IV: market places and ports fill up places they have begun again, so two that send to each other no longer come to a standstill (options \"Market places send and receive at once\" and \"Markets use all their places\").": "《工人物语4》：市场和港口会重新补满已开始使用的位置，因此互相发货的两个市场不再陷入停滞（选项“市场可同时发货和收货”和“市场使用全部位置”）。"
 }
