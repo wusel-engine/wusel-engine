@@ -263,7 +263,7 @@ pub(super) fn take_up(r: &mut Running, mut home: Box<Home>, part: [u32; 4]) {
     }
     home.input.devices.set_pads(crate::settings::get().controller);
     let part = share(part, (r.config.width, r.config.height));
-    r.over = Some(Over { goal: None, drawn: true, coming: None, home: Some(home), part, mouse: None, held: None, asks: None });
+    r.over = Some(Over { goal: None, drawn: true, coming: None, home: Some(home), part, mouse: None, held: None, asks: None, reports: false });
     let_go(r);
 }
 
