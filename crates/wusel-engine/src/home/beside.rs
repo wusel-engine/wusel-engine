@@ -15,7 +15,7 @@ use wusel_menu::world::Keeping;
 
 /// What is made again by itself, or belongs to the program where it is. Our copies of the games are
 /// found where they are, too: gigabytes for nothing.
-const LEFT_OUT: [&str; 9] = ["cache", "lib-cache", "map-copies", "handed", "releases", "running", "updates", "portable", "games"];
+pub(crate) const LEFT_OUT: [&str; 9] = ["cache", "lib-cache", "map-copies", "handed", "releases", "running", "updates", "portable", "games"];
 
 /// At start: folders that lie beside the program are written down so that they move with it.
 pub fn move_along() {

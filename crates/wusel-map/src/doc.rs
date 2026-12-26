@@ -50,7 +50,19 @@ impl Game {
     }
 
     pub fn has_triangles(self) -> bool {
-        matches!(self, Game::S2 | Game::Widelands)
+        !self.has_rings()
+    }
+
+    /// The number of the first team in its files. With 0 everybody is in a
+    /// team, with 1 those with a 0 have none.
+    pub fn first_team(self) -> u8 {
+        u8::from(matches!(self, Game::S1 | Game::S2))
+    }
+
+    /// Every row starts half a point left of the row above it, so that a
+    /// whole map is a parallelogram on the screen.
+    pub fn is_slanted(self) -> bool {
+        matches!(self, Game::S1 | Game::S3 | Game::S4)
     }
 }
 
@@ -79,7 +91,7 @@ pub enum Layer {
     /// Settlers IV: land of the Dark Tribe.
     Dark,
     /// Settlers II: an animal starts here (1 rabbit, 2 fox, 3 stag, 4 deer,
-    /// 5 duck, 6 sheep).
+    /// 5 duck, 6 sheep). Widelands: one of [`crate::wl::CRITTERS`], from 1.
     Animal,
     /// A harbour can be built here.
     Harbour,
@@ -258,7 +270,8 @@ pub struct Player {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Setup {
     pub name: String,
-    /// For every player the team, and who may take the place (see [`slot`]).
+    /// For every player the team (see [`Game::first_team`]), and who may take
+    /// the place (see [`slot`]).
     pub places: Vec<(u8, u8)>,
 }
 
@@ -368,7 +381,8 @@ pub struct Original {
 pub struct Document {
     pub(crate) ground: Game,
     /// Settlers II: 0 greenland, 1 wasteland, 2 winter world. Settlers IV: 1 =
-    /// textures of the second mission CD.
+    /// textures of the second mission CD. Widelands: the theme, see
+    /// [`crate::wl::THEMES`].
     pub(crate) landscape: u8,
     pub(crate) w: u16,
     pub(crate) h: u16,
@@ -427,7 +441,19 @@ impl Document {
                 d.fill_layer(Layer::Unknown2, 7);
                 d.info.flags = 0;
             }
-            Game::S1 | Game::Widelands => d.fill_layer(Layer::Height, 10),
+            Game::S1 => {
+                d.fill_layer(Layer::Ground, crate::s1::MEADOW);
+                d.fill_layer(Layer::Ground2, crate::s1::MEADOW);
+                d.fill_layer(Layer::Height, 10);
+            }
+            Game::Widelands => {
+                d = Self::new_world(landscape, w, h);
+                let meadow = crate::wl::meadow(landscape);
+                d.fill_layer(Layer::Ground, meadow);
+                d.fill_layer(Layer::Ground2, meadow);
+                d.fill_layer(Layer::Height, 10);
+                d.info.flags = crate::formats::WIDELANDS_FLAGS;
+            }
         }
         d.info.players = vec![Player::default(); 2];
         Ok(d)
@@ -448,6 +474,25 @@ impl Document {
             original: Original::default(),
             unknown: Vec::new(),
         }
+    }
+
+    /// A blank map of Widelands with the names of all its terrains.
+    pub(crate) fn new_world(theme: u8, w: u16, h: u16) -> Self {
+        let mut d = Self::blank(Game::Widelands, theme.min(3), w, h);
+        d.terrains = crate::wl::TERRAINS.iter().map(|t| t.name.to_owned()).collect();
+        d
+    }
+
+    /// The number of a terrain of Widelands, given out if it has none yet.
+    pub(crate) fn terrain_number(&mut self, name: &str) -> Result<u16> {
+        let at = match self.terrains.iter().position(|t| t == name) {
+            Some(at) => at,
+            None => {
+                self.terrains.push(name.to_owned());
+                self.terrains.len() - 1
+            }
+        };
+        u16::try_from(at).map_err(|_| Error::TooMany("terrains"))
     }
 
     fn fill_layer(&mut self, l: Layer, value: u16) {
@@ -579,6 +624,12 @@ impl Document {
         }
         if self.layers.iter().any(|l| !l.is_empty() && l.len() != self.cells()) {
             return bad("layer of wrong size");
+        }
+        if self.ground == Game::Widelands {
+            let unnamed = |l: Layer| self.full_layer(l).iter().any(|&v| usize::from(v) >= self.terrains.len());
+            if unnamed(Layer::Ground) || unnamed(Layer::Ground2) {
+                return bad("terrain without a name");
+            }
         }
         let names = self.names.len();
         if names == 0 || self.layer(Layer::Object).iter().any(|&v| v as usize >= names) {

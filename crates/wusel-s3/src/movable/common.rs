@@ -543,11 +543,11 @@ fn drift(w: W, id: MovableId) -> bool {
     if super::units::stands(me(w, id)) {
         return false;
     }
-    let (dx, dy) = w.away_from_crowd(me(w, id).pos);
+    let away = w.away_from_crowd(me(w, id).pos);
     let turn = w.s.rng.range(-2, 2);
     let m = me_mut(w, id);
     let (rx, ry) = m.dir.turned(turn).delta();
-    let (dx, dy) = (dx + rx, dy + ry);
+    let (dx, dy) = away.map_or((0, 0), |(dx, dy)| (dx + rx, dy + ry));
     let crowded = grid_distance(dx, dy) >= 2;
     if crowded {
         m.idle_time = m.idle_time.saturating_sub(100).max(500);

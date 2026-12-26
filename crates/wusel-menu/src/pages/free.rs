@@ -774,7 +774,7 @@ impl Menu {
             None => Some(c.level.to_string()),
         };
         let level = level.into_iter().chain((temper != Temper::Usual).then(|| self.t(&format!("temper-{}", temper.name()))));
-        let more: Vec<String> = level.chain((!c.cheats.is_empty()).then(|| self.t("cheats"))).collect();
+        let more: Vec<String> = level.chain(c.cheats.iter().any(|x| x.is_cheating()).then(|| self.t("cheats"))).collect();
         if more.is_empty() { name } else { format!("{name} ({})", more.join(", ")) }
     }
 
@@ -845,11 +845,24 @@ impl Menu {
             state = self.state_cell(s, n);
         }
         let seat = own.map(usize::from);
-        Person { id: self.id(&format!("place:{n}")), seat, who: Who::Here, cells: vec![Cell::Place { number: n as usize, color: color(p.color) }, who, tribe, team, state] }
+        let mut cells = vec![Cell::Place { number: n as usize, color: color(p.color) }, who, tribe, team, state];
+        if s.machines.len() > 1 {
+            cells.insert(1, self.ready_cell(s, n));
+        }
+        Person { id: self.id(&format!("place:{n}")), seat, who: Who::Here, cells }
     }
 
-    /// Ready, or what is missing: of people on other machines only the files
-    /// and whether they are ready matter.
+    /// With others: the green or red field right behind the number, where there is room for it on
+    /// every screen. (The last column goes first; it says only what somebody lacks then.)
+    fn ready_cell(&self, s: &Setup, n: u8) -> Cell {
+        let ready = |p: &wusel_match::setup::Person| p.ready || p.machine == 0;
+        match s.at(n).next() {
+            Some(_) => Cell::Sign(if s.at(n).all(ready) { Sign::Ready } else { Sign::Unready }),
+            None => Cell::Empty,
+        }
+    }
+
+    /// What is missing, or else what somebody plays with, and how strong a computer player is.
     fn state_cell(&self, s: &Setup, n: u8) -> Cell {
         let Some(p) = s.at(n).next() else {
             return Cell::Sign(s.place(n).and_then(|p| p.computer.as_ref()).map_or(Sign::Computer, super::computers::strength));
@@ -869,10 +882,7 @@ impl Menu {
         if s.problems().into_iter().any(other) {
             return Cell::Note(self.t("other-release").into());
         }
-        if s.machines.len() < 2 {
-            return Cell::Sign(device(p.device));
-        }
-        if p.machine == 0 || s.at(n).all(|p| p.ready || p.machine == 0) { Cell::Sign(Sign::Check) } else { Cell::Note("…".into()) }
+        Cell::Sign(device(p.device))
     }
 
     fn free_table(&self, s: &Setup) -> People {
@@ -883,17 +893,24 @@ impl Menu {
             align: if matches!(w, Len::Units(_)) { 0.5 } else { 0.0 },
             drop,
         };
-        let columns = vec![
+        let together = s.machines.len() > 1;
+        let mut columns = vec![
             column("", Len::Units(56.0), 56.0, 0),
             column("col-who", Len::Fill(3.0), 190.0, 0),
             column("col-tribe", Len::Fill(2.2), 170.0, 0),
             column("col-team", Len::Fill(1.6), 140.0, 2),
-            column("col-state", Len::Units(164.0), 164.0, 3),
+            column("", Len::Units(164.0), 164.0, 3),
         ];
+        if together {
+            columns.insert(1, column("", Len::Units(38.0), 38.0, 0));
+        }
         let mut rows: Vec<Person> = s.places.iter().enumerate().map(|(i, p)| self.free_row(s, i as u8 + 1, p)).collect();
         for p in s.people.iter().filter(|p| p.place.is_none()) {
             let id = self.id(&format!("watch:{}.{}", p.machine, p.local));
-            let cells = vec![Cell::Sign(Sign::Person), Cell::Name(p.name.as_str().into()), Cell::Note(self.t("watches").into()), Cell::Empty, Cell::Empty];
+            let mut cells = vec![Cell::Sign(Sign::Person), Cell::Name(p.name.as_str().into()), Cell::Note(self.t("watches").into()), Cell::Empty, Cell::Empty];
+            if together {
+                cells.insert(1, Cell::Sign(if p.ready || p.machine == 0 { Sign::Ready } else { Sign::Unready }));
+            }
             rows.push(Person { id, seat: None, who: Who::Here, cells });
         }
         People { id: self.id("places"), columns, rows }
@@ -1000,8 +1017,10 @@ impl Menu {
             out.push(entry("tribes-of", "tribes-of", Value::Choice { names, at: all.iter().position(|g| *g == s.rules()).unwrap_or(0) }));
         }
         if s.campaign {
-            let names = ["easy", "hard"].map(|l| self.level_name(l).into()).to_vec();
-            out.push(entry("level-of-mission", "difficulty", Value::Choice { names, at: s.difficulty.min(1) as usize }));
+            // (as many as its campaign's page has)
+            let levels = if matches!(s.rules(), GameId::S4 | GameId::Wl) { 3 } else { 2 };
+            let names: Vec<_> = ["easy", "normal", "hard"][..levels].iter().map(|l| self.level_name(l).into()).collect();
+            out.push(entry("level-of-mission", "difficulty", Value::Choice { at: usize::from(s.difficulty).min(names.len() - 1), names }));
         } else {
             if s.can_repeat() && (host || !s.repeat.is_once()) {
                 // (a page of its own, which guests may look at, too)
@@ -1113,7 +1132,8 @@ impl Menu {
             self.release_button("other-release", n, "join")
         } else {
             let ready = w.setup.as_ref().is_some_and(|s| s.people.iter().filter(|p| p.machine == w.machine).all(|p| p.ready));
-            let item = self.main("begin", if ready { "not-ready" } else { "ready" }, (!ready).then_some(Sign::Check));
+            // (a field that is green or red, as in the original: it says how it is, and a press turns it)
+            let item = self.main("begin", if ready { "is-ready" } else { "ready-ask" }, Some(if ready { Sign::Ready } else { Sign::Unready }));
             // (what is in the way is the host's business)
             Item { note: if way.is_none() { hint.into() } else { Default::default() }, ..item }
         };
@@ -1171,6 +1191,9 @@ impl Menu {
         }
         if !w.together() && (w.can.lan || w.can.public || w.can.code) {
             more.push(self.small("online", "join-others", Some(Sign::Globe)));
+        }
+        if w.together() && w.host() {
+            more.extend(self.offer());
         }
         if self.at.free.recalled {
             more.push(self.small("clean", "plan-clean", Some(Sign::Plus)));

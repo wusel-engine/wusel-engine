@@ -366,6 +366,17 @@ pub fn cheat(c: Cheat) -> (Text, Text) {
                 "不需住房，不断有定居者加入。",
             ],
         ),
+        Cheat::Start => (
+            ["Starts with more", "Beginnt mit mehr", "Empieza con más", "Commence avec plus", "Начинает с бо́льшим", "开局资源更多"],
+            [
+                "It has more goods, builders and, from the middle level on, soldiers at the start.",
+                "Er hat zu Beginn mehr Waren, Bauarbeiter und ab der mittleren Stufe Soldaten.",
+                "Al empezar tiene más mercancías, constructores y, desde el nivel medio, soldados.",
+                "Au début, il a plus de biens, de bâtisseurs et, dès le niveau moyen, de soldats.",
+                "В начале у него больше товаров, строителей и, со среднего уровня, солдат.",
+                "开局时拥有更多货物和建筑工人，中等及以上难度还有士兵。",
+            ],
+        ),
     }
 }
 pub const CHEATS_SEEN: Text = [

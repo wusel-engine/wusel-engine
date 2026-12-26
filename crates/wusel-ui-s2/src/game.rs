@@ -989,7 +989,11 @@ pub enum Action {
     FollowInWorld { window: u32 },
     Save(String),
     Load(String),
+    /// The client's page with all savegames; `load`: to load one, not to save the match.
+    Saves { load: bool },
     Quit,
+    /// The same, but the client asks first.
+    AskToLeave,
     /// Leaves a chapter that is won.
     EnterGate,
     /// One of the answers to a question: see [`Asked`].

@@ -10,6 +10,8 @@ pub enum Foreign {
     Program,
     Rar,
     SevenZip,
+    /// A setup program, but one we do not know how to read.
+    Setup,
     Other,
 }
 
@@ -43,6 +45,9 @@ pub enum Error {
     /// The player has to unpack it themselves.
     #[error("an archive we do not unpack: {0:?}")]
     ForeignArchive(Foreign),
+    /// It is in several files, and this one is not beside it.
+    #[error("a part is missing: {0}")]
+    Part(String),
     #[error("the archive needs a password")]
     Encrypted,
     #[error("the archive is damaged: {0}")]

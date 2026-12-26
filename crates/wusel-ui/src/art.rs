@@ -26,7 +26,7 @@ pub struct HintSet {
 }
 
 /// Actions a page can show.
-const KEYS: [Action; 22] = [
+const KEYS: [Action; 25] = [
     Action::Confirm,
     Action::Back,
     Action::PreviousTab,
@@ -50,6 +50,9 @@ const KEYS: [Action; 22] = [
     Action::Undo,
     Action::GameMenu,
     Action::PaintLine,
+    Action::DropTool,
+    Action::DragMap,
+    Action::ZoomIn,
 ];
 /// From here on they are actions over a map that is worked on.
 const EDITOR: usize = 13;
@@ -72,6 +75,15 @@ impl HintSet {
             }
         }
         Some(HintSet { kind, icons })
+    }
+
+    /// Of a person with a mouse, who sees none elsewhere: only what the buttons do to a map that
+    /// is worked on.
+    pub fn of_mouse(input: &Input, seat: usize) -> Option<HintSet> {
+        let all = KEYS.into_iter().enumerate().skip(EDITOR);
+        let chords = all.filter_map(|(n, a)| Some((n, input.mouse_hint(seat, Context::Editor, a)?)));
+        let icons: BTreeMap<_, _> = chords.map(|(n, c)| ((false, n), icon::icons(&c, input.devices.labels(), &|_| None))).collect();
+        (!icons.is_empty()).then_some(HintSet { kind: PadKind::Generic, icons })
     }
 
     fn get(&self, a: Action, typing: bool) -> Option<&Vec<Icon>> {
@@ -496,16 +508,29 @@ fn sign(s: Sign, px: u32) -> Image {
             line(&mut c, &[(11.4, 2.6), (11.4, 4.6), (4.6, 11.4), (4.6, 13.4)], 1.4);
             c.fill(&Shape::Poly([(8.0, 9.4), (10.6, 12.6), (5.4, 12.6)].iter().map(|p| (p.0 * k, p.1 * k)).collect()), ink);
         }
+        Sign::Ready | Sign::Unready => {
+            // (the mark is as dark as the rim: it tells the two apart for whoever sees no red)
+            let dark = [28, 20, 16];
+            c.fill(&square(0.6, 0.6, 14.8, 14.8, 3.4), dark);
+            c.fill(&square(1.8, 1.8, 12.4, 12.4, 2.4), ink);
+            let marks: [&[(f32, f32)]; 2] = match s {
+                Sign::Ready => [&[(4.4, 8.4), (7.0, 11.0), (11.8, 5.2)], &[]],
+                _ => [&[(4.9, 4.9), (11.1, 11.1)], &[(11.1, 4.9), (4.9, 11.1)]],
+            };
+            for w in marks.iter().flat_map(|m| m.windows(2)) {
+                let at = |p: (f32, f32)| (p.0 * k, p.1 * k);
+                c.fill(&Shape::Line { a: at(w[0]), b: at(w[1]), wide: 2.3 * k }, dark);
+            }
+        }
         Sign::Easy | Sign::Fair | Sign::Hard => {
             // three steps with a dark edge, that they are seen on every ground; of the empty ones
-            // only the foot is there
+            // only the foot is there, grey inside for dark grounds
             let full = 1 + s as usize - Sign::Easy as usize;
             for i in 0..3 {
-                let (x, h) = (0.8 + 5.0 * i as f32, if i < full { 6.0 + 4.0 * i as f32 } else { 2.4 });
+                let (x, h) = (0.8 + 5.0 * i as f32, if i < full { 6.0 + 4.0 * i as f32 } else { 3.2 });
                 c.fill(&square(x, 15.2 - h, 4.4, h, 1.2), [28, 20, 16]);
-                if i < full {
-                    c.fill(&square(x + 0.9, 16.1 - h, 2.6, h - 1.8, 0.6), ink);
-                }
+                let inner = if i < full { ink } else { [158, 150, 140] };
+                c.fill(&square(x + 0.9, 16.1 - h, 2.6, h - 1.8, 0.6), inner);
             }
         }
         Sign::Moon => {

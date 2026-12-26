@@ -201,7 +201,9 @@ impl Desk {
     /// The picture, for errors and for whoever wants to look.
     pub fn draw(&mut self, name: &str) -> Vec<u8> {
         let folder = std::env::var_os("PLAY_S2_SHOTS").map(PathBuf::from);
-        let path = folder.clone().unwrap_or_else(std::env::temp_dir).join(format!("play-s2-{name}.png"));
+        // Several checkouts may be tested at the same time.
+        let begin = if folder.is_some() { "play-s2".to_owned() } else { format!("play-s2-{}", std::process::id()) };
+        let path = folder.clone().unwrap_or_else(std::env::temp_dir).join(format!("{begin}-{name}.png"));
         let (table, state) = (&mut self.table, &self.state);
         wusel_gpu::shot::render_to_png(&self.gpu, FORMAT, self.size, &path, |target, w, h| {
             table.render(&self.gpu, target, (w, h), state);

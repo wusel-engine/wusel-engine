@@ -49,6 +49,7 @@ impl Skin for Usual {
             // (it belongs to none of them)
             choice::KIND => return Some(choice::arrange(page, room)),
             "house" => return Some(house(page, room)),
+            "saving" => return Some(saving(page, room)),
             _ => {}
         }
         // (with the largest letters a long help leaves so little that no look has room for its own frame)
@@ -67,7 +68,7 @@ impl Skin for Usual {
     }
 
     fn backdrop(&self, page: &Page) -> Backdrop {
-        if ["land", "choosing", crate::menu::BESIDE].contains(&&*page.kind) {
+        if ["land", "choosing", "saving", crate::menu::BESIDE].contains(&&*page.kind) {
             return Backdrop::Clear;
         }
         if &*page.kind == choice::KIND {
@@ -333,27 +334,29 @@ fn story(title: &Rc<str>, text: &Rc<str>, pic: Option<wusel_ui::draw::Pic>, high
     column(kids)
 }
 
+/// A picture of which nothing is cut off.
+fn whole(pic: wusel_ui::draw::Pic, w: f32, h: f32) -> Node {
+    let mut n = picture(pic, w, h);
+    if let Kind::Picture { fit, .. } = &mut n.kind {
+        *fit = Fit::Whole;
+    }
+    n
+}
+
 /// The map that somebody is making while they turn its settings: nothing of it is missing, and what
 /// is said about it stands beside it where `w` has room for both.
 fn new_map(title: &Rc<str>, text: &Rc<str>, pic: wusel_ui::draw::Pic, w: f32, room: &Room) -> Node {
-    let whole = |w: f32, h: f32| {
-        let mut n = picture(pic, w, h);
-        if let Kind::Picture { fit, .. } = &mut n.kind {
-            *fit = Fit::Whole;
-        }
-        n
-    };
     let mut said = vec![head(title).lines(2)];
     if !text.is_empty() {
         said.push(rich(text));
     }
     if w < 560.0 {
-        said.insert(0, whole(w.min(420.0), (room.h * 0.32).clamp(140.0, 240.0)).wide());
+        said.insert(0, whole(pic, w.min(420.0), (room.h * 0.32).clamp(140.0, 240.0)).wide());
         return column(said);
     }
     // (some maps are drawn slanted, and half as wide again)
     let wide = (w * 0.55).min(420.0).min(room.h * 0.48);
-    row(vec![whole(wide, wide / 1.5), column(said).wide()]).gap(18.0).align(Align::Start, Align::Start)
+    row(vec![whole(pic, wide, wide / 1.5), column(said).wide()]).gap(18.0).align(Align::Start, Align::Start)
 }
 
 /// A pick that also fits where there is little room: its name over it.
@@ -483,19 +486,21 @@ fn arranged(page: &Page, room: &Room, theme: &Theme, apart: Option<&mut Option<N
     let mut parts = Parts(page.parts.iter().collect());
     let wide = room.w >= 1250.0 && room.h >= 640.0;
     let quiet = !page.parts.iter().any(|p| ["list", "main", "people"].contains(&p.slot));
-    // (these two reckon with every unit: what the frame around a page takes is not theirs)
+    // (these reckon with every unit: what the frame around a page takes is not theirs)
     let look = theme.look(Plate::Panel);
-    let within = match theme.panels && !is_inside(page) {
-        true => {
+    let within = match is_inside(page) {
+        false => {
             let (x, y) = margin(page, room, theme);
-            let w = (room.w - 2.0 * x).min(theme.page_width * room.fine) - 2.0 * look.pad_x;
-            Room { w, h: room.h - 2.0 * (y + look.pad_y), ..*room }
+            let rim = if theme.panels { (look.pad_x, look.pad_y) } else { (0.0, 0.0) };
+            let w = (room.w - 2.0 * x).min(theme.page_width * room.fine) - 2.0 * rim.0;
+            Room { w, h: room.h - 2.0 * (y + rim.1), ..*room }
         }
-        false => *room,
+        true => Room { w: room.w.min(theme.page_width * room.fine), ..*room },
     };
     let roomy = match &*page.kind {
         "campaigns" if wide => journey::campaigns(page, &mut parts, &within, theme),
         "campaign" if wide => journey::campaign(page, &mut parts, &within, theme),
+        "briefing" => journey::briefing(page, &mut parts, &within, theme),
         _ => None,
     };
     let body = match &*page.kind {
@@ -742,6 +747,14 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<
             let taken = act.map_or(0.0, |p| if let Body::Own(f) = &p.body && let Len::Units(w) = f(room).w { w } else { 0.0 });
             new_map(title, text, *pic, ((room.w - 28.0) / 3.1).max(taken), room)
         }
+        // (a map with nothing cut off)
+        _ if ["maps", "library", "campaign"].contains(&&*page.kind) => {
+            let mut n = aside(p, room, low);
+            if let Some(Kind::Picture { fit, .. }) = n.kids.first_mut().map(|k| &mut k.kind) {
+                *fit = Fit::Whole;
+            }
+            n
+        }
         _ => aside(p, room, low),
     });
     let mut side = Vec::new();
@@ -835,6 +848,8 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<
         let (one, other) = match corner {
             // (of a picture of everything as much as possible, and of a list no wider lines than needed)
             _ if room.is_fine() && &*page.kind == "chains" => (Len::Fill(1.0), Len::Units(540.0)),
+            // (a short list, and much to read)
+            _ if &*page.kind == "book" => (Len::Fill(1.0), Len::Fill(1.8)),
             _ if room.is_fine() => (Len::Fill(1.0), Len::Fill(1.0)),
             Some(Len::Units(w)) if w > (room.w - 28.0) / 3.1 => (Len::Fill(1.0), Len::Units(w)),
             _ => (Len::Fill(2.1), Len::Fill(1.0)),
@@ -1026,6 +1041,47 @@ fn house(page: &Page, room: &Room) -> Node {
         kids.push(turning(l.items.iter().map(|i| button(i, true).wide()).collect()).gap(14.0));
     }
     column(kids).gap(12.0).width(Len::Units((room.w - 60.0).min(700.0)))
+}
+
+/// The savegames of a match, over it: a window as wide as they need, with the match around it.
+fn saving(page: &Page, room: &Room) -> Node {
+    // (what a finger can press is so high that there would be hardly any savegame below it)
+    let low = room.h < if room.finger > 80.0 { 900.0 } else { 700.0 };
+    let w = (room.w - if low { 24.0 } else { 80.0 }).min(1400.0);
+    let h = (room.h - if low { 16.0 } else { 80.0 }).min(980.0);
+    let close = icon_button(BACK, Sign::Cross, page.back.as_deref().unwrap_or_default()).key(Action::Back);
+    let search = page.part("search").map(|b| skin::part(b, room));
+    let mut save = Vec::new();
+    if let Some(Body::Search { id, text, hint }) = page.part("name") {
+        save.push(field(text, hint, crate::pages::saving::LONGEST).id(*id).wide());
+    }
+    if let Some(Body::Items(l)) = page.part("save") {
+        save.extend(l.items.iter().map(|i| button(i, true)));
+    }
+    let mut kids = Vec::new();
+    // (on a phone every line counts: whoever has come knows what the page is)
+    if low && !save.is_empty() {
+        // (a name needs its room: with large letters there is none for both beside each other)
+        let (beside, below) = if w < 1100.0 { (None, search) } else { (search.map(|s| s.width(Len::Units(320.0))), None) };
+        kids.push(row(save.into_iter().chain(beside).chain([close]).collect()).gap(14.0));
+        kids.extend(below);
+    } else {
+        kids.push(row([head(&page.title).wide()].into_iter().chain(search).chain([close]).collect()).gap(14.0));
+        if !save.is_empty() {
+            kids.push(row(save).gap(14.0));
+        }
+    }
+    let inner = Room { w: w - 60.0, h: h - if low { 200.0 } else { 300.0 }, ..*room };
+    match (page.part("list"), page.part("story")) {
+        (Some(list), _) => kids.push(skin::part(list, &inner).fill()),
+        (None, Some(story)) => kids.push(column(vec![skin::part(story, &inner)]).fill()),
+        _ => kids.push(space().fill()),
+    }
+    if let Some(Body::Items(l)) = page.part("act") {
+        kids.push(row(l.items.iter().map(|i| button(i, true).wide()).collect()).gap(14.0));
+    }
+    let window = column(kids).gap(if low { 10.0 } else { 16.0 }).plate(Plate::Panel).width(Len::Units(w)).height(Len::Units(h));
+    column(vec![window]).align(Align::Center, Align::Center).fill()
 }
 
 fn sheet(page: &Page, room: &Room) -> Node {

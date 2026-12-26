@@ -67,21 +67,23 @@ fn mode() -> Option<Mode> {
 pub fn can_install() -> bool {
     let platform = crate::platform::get();
     let own = home::program_folder().filter(|_| cfg!(any(windows, target_os = "linux")) && variable("WUSEL_HOME").is_none());
-    let free = platform.can_keep_beside() && !platform.manages_updates() && crate::releases::beside().is_none();
+    // (an AppImage is where somebody wants it already, and `desktop.rs` puts it in the menu)
+    let free = platform.can_keep_beside() && !platform.manages_updates() && crate::releases::beside().is_none() && home::image().is_none();
     free && !wanted() && own.is_some_and(|p| !p.join(home::INSTALLED).exists())
 }
 
 /// Begins again, now with the page for it.
 pub fn again() -> std::io::Result<()> {
     home::leave();
-    std::process::Command::new(std::env::current_exe()?).arg("--setup").spawn().map(|_| ())
+    home::command(&home::program()?).arg("--setup").spawn().map(|_| ())
 }
 
 /// Started for the first time from where browsers put what they load, or (Windows does that with a
 /// ZIP that nobody has unpacked) from a temporary folder: somebody has to say once where the
-/// program is to live. Never with an argument, and never where others look after the program.
+/// program is to live. Never with an argument, and never where others look after the program or
+/// where it is an AppImage, which people start from anywhere.
 fn is_passing() -> bool {
-    let plain = std::env::args_os().len() < 2 && ["WUSEL_HOME", "WUSEL_PAGES"].iter().all(|v| variable(v).is_none());
+    let plain = home::image().is_none() && std::env::args_os().len() < 2 && ["WUSEL_HOME", "WUSEL_PAGES"].iter().all(|v| variable(v).is_none());
     let Some(program) = home::program_folder().filter(|_| plain && crate::platform::get().can_keep_beside()) else { return false };
     let settled = program.join(home::PORTABLE).exists() || program.join(home::INSTALLED).exists() || crate::releases::beside().is_some();
     !settled && !home::usual().join("settings.cfg").exists() && passes(&program, &std::env::temp_dir())
@@ -247,13 +249,13 @@ pub fn hand_on(to: &Path) {
 
 /// Starts the installed program, or this one without its setup. This one is to end then.
 pub fn start(program: Option<&Path>) -> std::io::Result<()> {
-    let own = std::env::current_exe()?;
+    let own = home::program()?;
     if program.is_none() {
         hand_on(&normal_home());
     }
     let program = program.unwrap_or(&own);
     home::leave();
-    std::process::Command::new(program).arg(AFTER).current_dir(program.parent().unwrap_or(program)).spawn().map(|_| ())
+    home::command(program).arg(AFTER).current_dir(program.parent().unwrap_or(program)).spawn().map(|_| ())
 }
 
 /// Takes the installed program away. If it is this one, the last of it goes when it ends.
