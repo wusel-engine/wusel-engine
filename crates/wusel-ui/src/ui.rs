@@ -9,7 +9,7 @@ use crate::{
     focus,
     geom::{DIRS, Dir, Rect},
     node::*,
-    packed::Picture,
+    packed::{self, Picture},
     page::{BACK, Body, EMPTY, Page, Rank, Told},
     scene::{self, Cover, Drawn, Point, Scene},
     paint::{Asks, Held, Here, Painted, Painter, Typed, token_reach},
@@ -3329,10 +3329,16 @@ impl Ui {
         self.painted_at = now;
         self.dt = if self.rested { dt.min(1.0 / 60.0) } else { dt };
         let most = files::kept(&self.screen);
-        if self.art.files.pass(now, most) | self.art.tidy(now, most) {
+        let stirred = self.art.files.pass(now, most);
+        // (one budget for both: the pictures of maps have what the large ones leave of it, a quarter at least)
+        let left = most.saturating_sub(self.art.files.bytes()).max(most / 4);
+        if stirred | self.art.tidy(now, left) {
             self.stir();
         }
-        for pic in self.art.packed.tidy(self.art.shown.iter(), now, self.screen.touch) {
+        // (and where a page needs more large ones than that, those the look draws itself wait packed sooner)
+        let own = packed::kept(self.screen.touch);
+        let own = own.saturating_sub(self.art.files.bytes().saturating_sub(most)).max(own / 4);
+        for pic in self.art.packed.tidy(self.art.shown.iter(), now, own) {
             self.art.files.change(files::Change::Remove(pic));
         }
         self.ready_all();

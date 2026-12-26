@@ -3,11 +3,11 @@
 //! in a room with guests and with a hundred players, on every screen: nothing is cut or forgotten,
 //! everything can be reached.
 
-use crate::desk;
+use crate::{desk, worked::worked};
 use desk::{Desk, screens};
 use std::{
     rc::Rc,
-    time::{Duration, Instant},
+    time::Duration,
 };
 use wusel_input::device::PadButton as B;
 use wusel_menu::{
@@ -310,10 +310,10 @@ fn a_page_takes_less_than_a_millisecond() {
             for ((d, page), best) in both.iter_mut().zip(&pages).zip(&mut best) {
                 d.ui.set(kind, page.clone());
                 d.now += 1.0;
-                let t = Instant::now();
+                let t = worked();
                 d.ui.tick(d.now);
                 d.ui.paint(d.now);
-                *best = t.elapsed().min(*best);
+                *best = (worked() - t).min(*best);
             }
         }
         let [own, plain] = best;

@@ -2,7 +2,7 @@
 //! The toolkit's example pages in this skin, on every screen, checked by what
 //! the toolkit knows about them.
 
-use crate::{app, desk};
+use crate::{app, desk, worked::worked};
 use desk::{Desk, Worn, screens};
 use std::{
     rc::Rc,
@@ -208,10 +208,10 @@ fn a_page_takes_less_than_a_millisecond() {
             let page = d.app.page(kind);
             d.ui.set(id(kind), page);
             d.now += 1.0;
-            let t = Instant::now();
+            let t = worked();
             d.ui.tick(d.now);
             d.ui.paint(d.now);
-            best = best.min(t.elapsed());
+            best = best.min(worked() - t);
         }
         best
     };

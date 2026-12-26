@@ -14,6 +14,8 @@ mod paper;
 mod pictures;
 #[path = "../examples/pages/words.rs"]
 mod words;
+#[path = "../examples/pages/worked.rs"]
+mod worked;
 
 mod entry;
 mod files;

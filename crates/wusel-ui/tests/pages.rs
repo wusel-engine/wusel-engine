@@ -2,7 +2,7 @@
 //! toolkit itself knows about them; and their behaviour, played with
 //! simulated controllers, mice and fingers.
 
-use crate::{app, desk, words};
+use crate::{app, desk, words, worked::worked};
 use app::KINDS;
 use desk::{Desk, SKINS, screens, skin};
 use wusel_input::{
@@ -773,11 +773,11 @@ fn a_new_page_is_quick() {
                 .map(|_| {
                     let page = page.clone();
                     d.now += 1.0 / 60.0;
-                    let begin = std::time::Instant::now();
+                    let begin = worked();
                     d.ui.set(kind, page);
                     d.ui.tick(d.now);
                     d.ui.paint(d.now);
-                    begin.elapsed().as_secs_f64() * 1000.0
+                    (worked() - begin).as_secs_f64() * 1000.0
                 })
                 .collect();
             assert!(d.ui.work.laid >= work.laid + 200 && d.ui.work.painted >= work.painted + 200, "{name} {kind}: nothing measured");
@@ -852,11 +852,11 @@ fn a_hundred_and_fifty_options() {
                 .map(|_| {
                     let page = page.clone();
                     d.now += 1.0 / 60.0;
-                    let begin = std::time::Instant::now();
+                    let begin = worked();
                     d.ui.set("options", page);
                     d.ui.tick(d.now);
                     d.ui.paint(d.now);
-                    begin.elapsed().as_secs_f64() * 1000.0
+                    (worked() - begin).as_secs_f64() * 1000.0
                 })
                 .collect();
             times.sort_by(f64::total_cmp);

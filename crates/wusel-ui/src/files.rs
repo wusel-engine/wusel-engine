@@ -153,8 +153,7 @@ pub enum Change {
 }
 
 /// Pictures nobody sees stay while all together are not larger than this: the
-/// way back to the page before is a short one. The same for those of the
-/// application.
+/// way back to the page before is a short one. Those of the application share it.
 const KEPT: usize = 48 << 20;
 /// On a phone, where everything shares one memory.
 const KEPT_PHONE: usize = 16 << 20;
