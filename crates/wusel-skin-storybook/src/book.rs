@@ -749,12 +749,14 @@ impl<'a> Maker<'a> {
         let i = l.items.first()?;
         let all = self.stand.inner(self.stand.w);
         let w = if l.items.len() > 1 { all * 0.6 } else { all };
-        let h = slip_h(i, w).max(self.stand.t);
+        // (the one beside it may need more lines)
+        let beside = if let [_, one] = &l.items[..] { slip_h(one, all - w - 14.0) } else { 0.0 };
+        let h = slip_h(i, w).max(self.stand.t).max(beside);
         if h < 100.0 || self.stand.h >= 500.0 {
             return Some((slip(i, w), w, h));
         }
         let low = Item { rank: Rank::Small, note: "".into(), ..i.clone() };
-        let h = slip_h(&low, w).max(self.stand.t);
+        let h = slip_h(&low, w).max(self.stand.t).max(beside);
         Some((slip(&low, w).plate(Plate::Main), w, h))
     }
 

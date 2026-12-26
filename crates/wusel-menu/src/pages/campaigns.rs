@@ -387,8 +387,7 @@ impl Menu {
             text.push(format!("*{}*\n{}", self.t("mission-tips"), plain(&self.cat(t))));
         }
         let land = self.pic(Picture::Briefing(c.id.clone(), m.id.clone()));
-        // (the mission is what the page is called)
-        let story = Body::Story { title: "".into(), text: text.join("\n\n").into(), pic: None };
+        let story = Body::Story { title: self.t("briefing").into(), text: text.join("\n\n").into(), pic: None };
         let mut act = vec![self.main("play", "play", Some(Sign::Flag))];
         if self.world.can.people > 1 || self.world.can.lan {
             act.push(self.small("together", "campaign-together", Some(Sign::Person)));

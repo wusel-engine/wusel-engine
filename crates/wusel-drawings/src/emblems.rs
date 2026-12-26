@@ -375,7 +375,8 @@ mod tests {
         let at = |x: f32, y: f32| p.rgba[((y * 80.0) as usize * 80 + (x * 80.0) as usize) * 4..][..4].to_vec();
         assert!(at(0.67, 0.3)[3] == 255 && at(0.67, 0.3)[0] > 150 && at(0.67, 0.3)[1] < 80);
         assert_eq!(at(0.02, 0.02)[3], 0);
-        assert!(at(POINT.0 + 0.03, POINT.1 - 0.05)[3] > 40);
+        // (half way up its needle)
+        assert!(at(POINT.0 + 0.30, POINT.1 - 0.32)[3] > 200);
     }
 
     #[test]

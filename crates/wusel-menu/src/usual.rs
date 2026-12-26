@@ -485,15 +485,16 @@ fn arranged(page: &Page, room: &Room, theme: &Theme, apart: Option<&mut Option<N
     let mut parts = Parts(page.parts.iter().collect());
     let wide = room.w >= 1250.0 && room.h >= 640.0;
     let quiet = !page.parts.iter().any(|p| ["list", "main", "people"].contains(&p.slot));
-    // (these two reckon with every unit: what the frame around a page takes is not theirs)
+    // (these reckon with every unit: what the frame around a page takes is not theirs)
     let look = theme.look(Plate::Panel);
-    let within = match theme.panels && !is_inside(page) {
-        true => {
+    let within = match is_inside(page) {
+        false => {
             let (x, y) = margin(page, room, theme);
-            let w = (room.w - 2.0 * x).min(theme.page_width * room.fine) - 2.0 * look.pad_x;
-            Room { w, h: room.h - 2.0 * (y + look.pad_y), ..*room }
+            let rim = if theme.panels { (look.pad_x, look.pad_y) } else { (0.0, 0.0) };
+            let w = (room.w - 2.0 * x).min(theme.page_width * room.fine) - 2.0 * rim.0;
+            Room { w, h: room.h - 2.0 * (y + rim.1), ..*room }
         }
-        false => *room,
+        true => Room { w: room.w.min(theme.page_width * room.fine), ..*room },
     };
     let roomy = match &*page.kind {
         "campaigns" if wide => journey::campaigns(page, &mut parts, &within, theme),
