@@ -613,6 +613,9 @@ page-cheat-mines = его шахты никогда не истощаются
 page-cheat-strength = его солдаты сражаются лучше
 page-cheat-goods = получает товары даром
 page-cheat-soldiers = получает солдат даром
+page-cheat-settlers = получает поселенцев даром
+page-cheat-start = начинает с большим запасом
+page-cheat-start-what = В начале у него больше, чем у вас: товаров на { $goods }, поселенцев на { $people }, солдат на { $soldiers }.
 
 # People at one screen
 

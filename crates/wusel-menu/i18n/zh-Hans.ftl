@@ -609,6 +609,9 @@ page-cheat-mines = 它的矿山永不枯竭
 page-cheat-strength = 它的士兵更善战
 page-cheat-goods = 免费获得货物
 page-cheat-soldiers = 免费获得士兵
+page-cheat-settlers = 免费获得定居者
+page-cheat-start = 开局资源更多
+page-cheat-start-what = 开局时它比你多 { $goods } 件货物、{ $people } 名居民和 { $soldiers } 名士兵。
 
 # People at one screen
 

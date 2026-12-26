@@ -374,6 +374,10 @@ impl Menu {
             text.push(self.t("temper-own"));
         }
         text.push(self.cheat_text(&c.cheats));
+        if let Some(h) = c.head() {
+            let more = [("goods", h.goods), ("people", h.people), ("soldiers", h.soldiers)].map(|(k, n)| (k, n.to_string()));
+            text.push(plain(&self.tw("cheat-start-what", &more.each_ref().map(|(k, n)| (*k, n.as_str())))));
+        }
         text.retain(|t| !t.is_empty());
         Body::Story { title: self.computer_name(c).into(), text: text.join("\n\n").into(), pic: None }
     }

@@ -623,8 +623,9 @@ impl Setup {
     }
 
     /// Make it a mission of a campaign: the people play the first player
-    /// together, the others are the mission's own. `difficulty`: 0 easy, 1 hard;
-    /// in Settlers II and III the computer players are a level better then.
+    /// together, the others are the mission's own. `difficulty`: 0 easy, 1 as the original's
+    /// harder one, 2 harder than that; in Settlers II and III the computer players are so many
+    /// levels better. In Settlers IV those of 2 are hard ones who start with more.
     pub fn set_mission(&mut self, map: &MapData, campaign: &str, mission: &str, difficulty: u8) -> Result<(), String> {
         let others = |game| move |i: usize, number: u8| -> (Tribe, Option<Computer>) {
             let tribe = Tribe { game, number };
@@ -1785,7 +1786,8 @@ impl Setup {
         if self.campaign {
             setup = GameSetup::for_map_path(map, path.ok_or("a campaign mission without its file")?, &rules.game_dir);
             setup.campaign = !setup.tutorial;
-            setup.difficulty = self.difficulty;
+            // (its scripts know two)
+            setup.difficulty = self.difficulty.min(1);
             if self.difficulty > 0 {
                 // hard computer players are kind 3 (as in single player)
                 for s in setup.slots.iter_mut().filter(|s| s.kind == 2) {
@@ -1833,7 +1835,11 @@ impl Setup {
             let plays = |g| others.contains(&g);
             return Ok(Mixed::new(game, &starts, plays(GameId::S2).then(s2), plays(GameId::S3).then(s3))?.into());
         }
-        Ok(game.into())
+        let mut m = Match::from(game);
+        if self.campaign && self.difficulty > 1 {
+            m.mission_is_hard();
+        }
+        Ok(m)
     }
 
     /// The players as Settlers III has them. Who plays another game does not play there.

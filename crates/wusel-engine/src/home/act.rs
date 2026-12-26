@@ -349,8 +349,8 @@ impl Home {
             if let Some(m) = &mission {
                 let level = match m.difficulty {
                     None | Some(Difficulty::Easy) => 0,
-                    // (only Widelands has three)
-                    Some(Difficulty::Hard) if m.campaign.starts_with("wl:") => 2,
+                    // (three levels)
+                    Some(Difficulty::Hard) if ["wl:", "s4:"].iter().any(|g| m.campaign.starts_with(g)) => 2,
                     Some(_) => 1,
                 };
                 files::keep(crate::table::kept());

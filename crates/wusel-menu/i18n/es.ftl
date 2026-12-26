@@ -611,6 +611,9 @@ page-cheat-mines = sus minas nunca se agotan
 page-cheat-strength = sus soldados luchan mejor
 page-cheat-goods = recibe mercancías gratis
 page-cheat-soldiers = recibe soldados gratis
+page-cheat-settlers = recibe colonos gratis
+page-cheat-start = empieza con más
+page-cheat-start-what = Al empezar tiene { $goods } mercancías, { $people } colonos y { $soldiers } soldados más que tú.
 
 # People at one screen
 

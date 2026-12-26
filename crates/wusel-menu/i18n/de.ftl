@@ -610,6 +610,9 @@ page-cheat-mines = seine Minen werden nie leer
 page-cheat-strength = seine Soldaten kämpfen besser
 page-cheat-goods = bekommt Waren geschenkt
 page-cheat-soldiers = bekommt Soldaten geschenkt
+page-cheat-settlers = bekommt Siedler geschenkt
+page-cheat-start = beginnt mit mehr
+page-cheat-start-what = Zu Beginn hat er { $goods } Waren, { $people } Siedler und { $soldiers } Soldaten mehr als du.
 
 # People at one screen
 

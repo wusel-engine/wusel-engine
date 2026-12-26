@@ -611,6 +611,9 @@ page-cheat-mines = its mines never run dry
 page-cheat-strength = its soldiers fight better
 page-cheat-goods = gets goods for nothing
 page-cheat-soldiers = gets soldiers for nothing
+page-cheat-settlers = gets settlers for nothing
+page-cheat-start = starts with more
+page-cheat-start-what = At the start it has { $goods } goods, { $people } people and { $soldiers } soldiers more than you.
 
 # People at one screen
 

@@ -95,18 +95,20 @@ pub enum Cheat {
     Soldiers,
     /// Gets settlers (in Settlers II helpers) for nothing, again and again.
     Settlers,
+    /// Begins with more than people do: [`Head`].
+    Start,
 }
 
 impl Cheat {
-    pub const ALL: [Cheat; 6] = [Cheat::Sight, Cheat::Mines, Cheat::Strength, Cheat::Goods, Cheat::Soldiers, Cheat::Settlers];
+    pub const ALL: [Cheat; 7] = [Cheat::Sight, Cheat::Mines, Cheat::Strength, Cheat::Goods, Cheat::Soldiers, Cheat::Settlers, Cheat::Start];
     /// Those that the match itself carries out, for any computer player of any game: see [`Gift`].
     pub const GIFTS: [Cheat; 3] = [Cheat::Goods, Cheat::Soldiers, Cheat::Settlers];
 
     /// Whether it is called cheating: what it is given, or its soldiers are. To know the map, and mines
-    /// that never run dry, belong to the computer players of the originals: that is said as well, but
-    /// not by this word.
+    /// that never run dry, belong to the computer players of the originals, and who begins with more
+    /// gets nothing later: that is said as well, but not by this word.
     pub fn is_cheating(self) -> bool {
-        !matches!(self, Cheat::Sight | Cheat::Mines)
+        !matches!(self, Cheat::Sight | Cheat::Mines | Cheat::Start)
     }
 
     /// For texts and files, for ever.
@@ -118,6 +120,7 @@ impl Cheat {
             Cheat::Goods => "goods",
             Cheat::Soldiers => "soldiers",
             Cheat::Settlers => "settlers",
+            Cheat::Start => "start",
         }
     }
 
@@ -165,6 +168,21 @@ impl Gift {
         let (least, most) = Gift::SECONDS;
         Gift { amount: self.amount.clamp(1, Gift::most(self.cheat).max(1)), seconds: self.seconds.clamp(least, most), ..self }
     }
+}
+
+/// What a computer player with [`Cheat::Start`] has at the beginning besides what everybody has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Head {
+    /// 1 to 3, by its level.
+    pub size: u8,
+    pub goods: u16,
+    /// People who carry, dig and build.
+    pub people: u16,
+    pub soldiers: u16,
+}
+
+impl Head {
+    const ALL: [Head; 3] = [Head { size: 1, goods: 40, people: 10, soldiers: 0 }, Head { size: 2, goods: 80, people: 20, soldiers: 5 }, Head { size: 3, goods: 120, people: 30, soldiers: 10 }];
 }
 
 /// How quick a computer player is to go to war. Whoever arranges a match chooses it for every seat
@@ -299,6 +317,13 @@ impl Computer {
             && self.cheats.iter().all(|c| always.contains(c) || about.choices.contains(c))
             && self.gifts.iter().all(|g| *g == g.limited())
             && self.gifts.iter().map(|g| g.cheat).eq(self.cheats.iter().copied().filter(|&c| Gift::usual(c).is_some()))
+    }
+
+    /// What it has more than others at the beginning, if it cheats like that.
+    pub fn head(&self) -> Option<Head> {
+        let levels = find(self).map_or(3, |a| a.about().levels.len()).max(1);
+        let size = (usize::from(self.level).clamp(1, levels) * 3).div_ceil(levels);
+        self.cheats.contains(&Cheat::Start).then(|| Head::ALL[size - 1])
     }
 
     /// The gifts of this tick. What `cheats` does not name is never given, and never more than
@@ -597,7 +622,7 @@ impl S4Own {
             tribes: (0..5).chain(GameId::S4.adopted().iter().map(|a| a.0)).map(|number| Tribe { game: GameId::S4, number }).collect(),
             levels: ["easy", "normal", "hard"].map(String::from).to_vec(),
             cheats: vec![(1, Cheat::Sight), (1, Cheat::Mines), (2, Cheat::Strength)],
-            choices: Cheat::GIFTS.to_vec(),
+            choices: [&Cheat::GIFTS[..], &[Cheat::Start]].concat(),
             original: true,
         })
     }

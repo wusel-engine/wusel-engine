@@ -1017,8 +1017,10 @@ impl Menu {
             out.push(entry("tribes-of", "tribes-of", Value::Choice { names, at: all.iter().position(|g| *g == s.rules()).unwrap_or(0) }));
         }
         if s.campaign {
-            let names = ["easy", "hard"].map(|l| self.level_name(l).into()).to_vec();
-            out.push(entry("level-of-mission", "difficulty", Value::Choice { names, at: s.difficulty.min(1) as usize }));
+            // (as many as its campaign's page has)
+            let levels = if matches!(s.rules(), GameId::S4 | GameId::Wl) { 3 } else { 2 };
+            let names: Vec<_> = ["easy", "normal", "hard"][..levels].iter().map(|l| self.level_name(l).into()).collect();
+            out.push(entry("level-of-mission", "difficulty", Value::Choice { at: usize::from(s.difficulty).min(names.len() - 1), names }));
         } else {
             if s.can_repeat() && (host || !s.repeat.is_once()) {
                 // (a page of its own, which guests may look at, too)
