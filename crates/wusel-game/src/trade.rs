@@ -196,11 +196,18 @@ impl Game {
                 .is_some_and(|x| x.site.is_none() && is_trade_building(x.btype))
     }
 
+    /// It is still built, and its owner has set up already what it shall do.
+    fn trade_awaited(&self, b: Id, uid: u32) -> bool {
+        self.tweaks.site_settings
+            && self.entities.get(b).is_some_and(|e| e.alive && e.uid == uid)
+            && self.entities.building(b).is_some_and(|x| x.site.is_some() && is_trade_building(x.btype))
+    }
+
     fn trade_entry(&mut self, b: Id) -> Option<&mut crate::trade::TradeBuilding> {
         let e = self.entities.get(b)?;
         let uid = e.uid;
         let bt = self.entities.building(b)?;
-        if bt.site.is_some() || !is_trade_building(bt.btype) {
+        if (bt.site.is_some() && !self.tweaks.site_settings) || !is_trade_building(bt.btype) {
             return None;
         }
         let t = self.veh.trade.entry(b).or_insert_with(|| TradeBuilding {
@@ -241,7 +248,8 @@ impl Game {
             return Some(NoTrade::Building);
         };
         let good = |b: &crate::entity::Building| b.site.is_none() && is_trade_building(b.btype);
-        if b == target || !te.alive || te.owner != e.owner || !good(x) || !good(y) {
+        let sends = good(x) || self.trade_awaited(b, e.uid);
+        if b == target || !te.alive || te.owner != e.owner || !sends || !good(y) {
             return Some(NoTrade::Building);
         }
         if is_port(x.btype) && is_port(y.btype) {
@@ -305,7 +313,7 @@ impl Game {
     /// Trade state of a building (UI).
     pub fn trade_state(&self, b: Id) -> Option<&TradeBuilding> {
         let t = self.veh.trade.get(&b)?;
-        self.trade_alive(b, t.uid).then_some(t)
+        (self.trade_alive(b, t.uid) || self.trade_awaited(b, t.uid)).then_some(t)
     }
 
     /// Script `Buildings.GetTarget`: the trade destination (0 = none).
@@ -462,6 +470,9 @@ impl Game {
                 .collect();
             let turn = now(PACE, b);
             let uid = self.veh.trade[&b].uid;
+            if self.trade_awaited(b, uid) {
+                continue;
+            }
             if !self.trade_alive(b, uid) {
                 self.trade_closed(b, true);
                 self.veh.trade.remove(&b);

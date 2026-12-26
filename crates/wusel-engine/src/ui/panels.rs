@@ -3,8 +3,8 @@
 //! images and by geometry (label below an icon), so the same code serves
 //! all four tribe layouts.
 
-use super::plate::{self, Look};
-use super::{tables, wares};
+use super::plate::Look;
+use super::{people, tables, wares};
 use super::{Extra, Local, Ui, UiEvent, guise::Shown, label_beside, label_right, labels_below};
 use wusel_formats::guidat::{Container, Control};
 use wusel_game::entity::{Activity, Id, Kind, PileRole};
@@ -80,6 +80,8 @@ pub(super) struct Snap {
     pub min_carriers: u16,
     pub most_carriers: u16,
     pub tool_orders: Vec<u8>,
+    /// The ordered tools, the next one first; nothing: they are made in turns.
+    pub tool_line: Option<Vec<u8>>,
     pub weapon_orders: Vec<u8>,
     /// Target stocks per good.
     pub targets: Vec<u8>,
@@ -192,6 +194,11 @@ impl Snap {
             }
         }
     }
+}
+
+/// A big temple, and the player may say where its new priests go.
+fn sends_priests(g: &Game, tribe: u8, btype: u16) -> bool {
+    g.tweaks.priests_place && g.building_info(tribe, btype).is_some_and(|i| i.house_kind == house::BIGTEMPLE)
 }
 
 /// The way to the chains in a building's panel, near the arrow to the next one: above it where
@@ -373,6 +380,8 @@ impl Ui {
     /// Fill the open panels from the game state (call once per frame).
     pub fn update(&mut self, g: &Game, player: u8, audio: &crate::audio::Settings) {
         self.player = player;
+        self.seated = self.seated(g);
+        self.mission_level = Some(&g.script.setup).filter(|s| s.campaign).map(|s| s.difficulty);
         self.messages_frame();
         self.news_frame(g);
         self.extras.clear();
@@ -408,6 +417,7 @@ impl Ui {
         self.snap.min_carriers = ps.min_carriers;
         self.snap.most_carriers = g.most_kept_carriers();
         self.snap.tool_orders = ps.tool_orders.clone();
+        self.snap.tool_line = g.tweaks.tool_line.then(|| ps.tool_line());
         self.snap.weapon_orders = ps.weapon_orders.clone();
         self.snap.targets = ps.targets.clone();
         self.snap.tick = g.tick;
@@ -524,9 +534,8 @@ impl Ui {
                             }
                         }
                         None => {
-                            self.settings_button(34, 32.0);
-                            self.chains_button(34, 62.0);
-                            // (below its question whether to leave)
+                            // (below its question whether to leave; each button has one place: those that
+                            // have nothing to do with leaving are on the pages of the settings)
                             let mut free = 216.0;
                             if three {
                                 for (text, what) in [
@@ -545,16 +554,12 @@ impl Ui {
                             }
                             if self.tries {
                                 self.way_to_all(34, free, tr!("ui-simulation"), Local::TryThings);
-                                free += 30.0;
-                            }
-                            if crate::options::may_report() {
-                                self.way_to_all(34, free, tr!("ui-report"), Local::Report);
                             }
                         }
                     }
                 }
                 33 => self.fill_saves(),
-                58 => self.fill_chat_page(g),
+                people::PAGE => self.fill_people(g),
                 35 => self.fill_briefing(),
                 77 => self.fill_economy(g),
                 50 => self.fill_storage_bar(),
@@ -574,14 +579,6 @@ impl Ui {
         let spare = |(&sector, &n): (&u32, &u32)| if sector == 0 { 0 } else { n.saturating_sub(ps.min_carriers.into()) };
         self.snap.spare = stats.idle_here.iter().map(spare).sum();
         self.add_fifty();
-    }
-
-    /// The way to all settings, at the top of a page that is free there.
-    fn settings_button(&mut self, c: usize, y: f32) {
-        if !self.touch && !crate::options::may_open_settings() {
-            return;
-        }
-        self.way_to_all(c, y, tr!("ui-all-settings"), Local::Settings);
     }
 
     /// A button for one of the pages that lie over the match.
@@ -619,13 +616,6 @@ impl Ui {
     }
 
     /// The way to the chains of goods, below it.
-    fn chains_button(&mut self, c: usize, y: f32) {
-        if !crate::options::may_open_chains() {
-            return;
-        }
-        self.way_to_all(c, y, tr!("ui-chains"), Local::Chains(None));
-    }
-
     /// The overview below the side panel.
     fn fill_overview(&mut self, g: &Game, s: &Stats, player: u8) {
         use wusel_game::ids::good;
@@ -856,6 +846,18 @@ impl Ui {
         }
     }
 
+    /// The player may set up a house of this kind while it is still built, and there is something
+    /// to set up.
+    fn has_settings(&self, g: &Game, tribe: u8, btype: u16) -> bool {
+        g.tweaks.site_settings
+            && match self.context_container(g, tribe, btype, false) {
+                17 | 21..=24 => true,
+                19 if btype == wusel_game::ids::building::WEAPONSMITH => true,
+                16 => false,
+                _ => sends_priests(g, tribe, btype) || g.building_info(tribe, btype).is_some_and(|i| i.working_area_radius > 0),
+            }
+    }
+
     fn update_context(&mut self, g: &Game) {
         if self.context == super::Context::Units {
             self.update_units(g);
@@ -876,7 +878,13 @@ impl Ui {
             self.close_context();
             return;
         };
-        let c = match self.context_container(g, e.tribe, b.btype, b.site.is_some()) {
+        // the window of the finished house while it is still built
+        let early = b.site.is_some() && self.set_up == Some(id) && self.has_settings(g, e.tribe, b.btype);
+        if !early {
+            self.set_up = None;
+        }
+        let site = b.site.as_ref().filter(|_| !early);
+        let c = match self.context_container(g, e.tribe, b.btype, site.is_some()) {
             c if c != 14 && self.dark && crate::ui::dark::makes(g, id) => 15,
             c => c,
         };
@@ -963,8 +971,11 @@ impl Ui {
                 self.set_pressed(c, k.id, b.priority);
             } else if n == "GUI_CT_NEXT_TT" {
                 // always enabled in the original
-                if crate::options::may_open_chains() {
-                    let ask = Extra::local(chains_place(&cont, k), "?", Local::Chains(Some(building::canonical(b.btype))));
+                if early {
+                    // (the way back to the site, whose own window has the one to the chains)
+                    self.extras.push(Extra { tip: Some(tr!("ui-set-up-back")), ..Extra::local(chains_place(&cont, k), "<", Local::SetUp(None)) });
+                } else if crate::options::may_open_chains() {
+                    let ask = Extra::local(chains_place(&cont, k), "?", Local::Chains(building::canonical(b.btype)));
                     self.extras.push(Extra { tip: Some(tr!("ui-chains-house")), ..ask });
                 }
             } else if n == "GUI_CT_WRKAR_TT" || n == "GUI_CTB_WORKAREA_TT" {
@@ -1010,6 +1021,14 @@ impl Ui {
                     .find(|(ty, _)| *ty == b.btype)
                     .or_else(|| tables::HOUSE_IMAGES.iter().find(|(ty, _)| *ty == 5))
                     .map(|(_, v)| if b.site.is_some() { v[col].1 } else { v[col].0 });
+                let hurt = g.house_health(id).filter(|(now, all)| now < all && b.site.is_none() && crate::table::house_damage());
+                if let Some((now, all)) = hurt {
+                    let percent = now * 100 / all;
+                    let (x, y) = (f32::from(cont.x) + f32::from(k.x), f32::from(cont.y) + f32::from(k.y));
+                    // (within the picture: beside it there are numbers and buttons)
+                    let place = [x + 1.0, y + 4.0, 6.0, f32::from(k.height) - 8.0];
+                    self.extras.push(Extra { bar: Some(percent), tip: Some(tr!("ui-health", percent = percent)), ..Extra::label(place, "") });
+                }
                 if let Some(s) = self.ctl(c, k.id) {
                     s.shown = Some(Shown::House(b.btype));
                     match img {
@@ -1060,6 +1079,14 @@ impl Ui {
                 }
             }
         }
+        if site.is_some() && self.has_settings(g, tribe, btype) {
+            self.way_to_all(c, 240.0, tr!("ui-set-up"), Local::SetUp(Some(id)));
+        }
+        if site.is_none() && sends_priests(g, tribe, btype) {
+            let (x, y) = (f32::from(cont.x) + 12.0, f32::from(cont.y) + 180.0);
+            let on = self.work_area == Some(id);
+            self.extras.push(Extra { on, ..Extra::local([x, y, 160.0, 26.0], tr!("ui-priests-place"), Local::WorkArea(id)) });
+        }
         // small labels left of the picture: site progress
         let small: Vec<Control> = cont
             .controls
@@ -1109,7 +1136,7 @@ impl Ui {
         // goods shown in the slots
         let mut ins: Vec<(u8, String)> = Vec::new();
         let mut outs: Vec<(u8, String)> = Vec::new();
-        if let Some(site) = &b.site {
+        if let Some(site) = site {
             // top row: delivered (arrow into the house); bottom row: missing ("!")
             let goods = [
                 wusel_game::ids::good::BOARD,
@@ -1865,6 +1892,35 @@ impl Ui {
         if self.sel.tool == 0 {
             self.sel.tool = first.unwrap_or(0);
         }
+        let Some(line) = self.snap.tool_line.clone() else { return };
+        // which one is next, in the corner of its picture
+        let (x, y) = (f32::from(cont.x), f32::from(cont.y));
+        for k in cont.controls.iter().filter(|k| k.kind == 2) {
+            let place = self.tip_good.get(&k.tooltip).and_then(|g| line.iter().position(|l| l == g));
+            if let Some(n) = place {
+                let rect = [x + f32::from(k.x) + 1.0, y + f32::from(k.y) + 18.0, 14.0, 14.0];
+                self.extras.push(Extra { font: 12, center: true, ..Extra::label(rect, format!("{}.", n + 1)) });
+            }
+        }
+        let place = line.iter().position(|&g| g == self.sel.tool);
+        if let Some(n) = place.filter(|_| line.len() > 1) {
+            if n > 0 {
+                self.extras.push(Extra::local([x + 8.0, y + 236.0, 58.0, 26.0], tr!("ui-tool-sooner"), Local::ToolSooner(true)));
+            }
+            if n + 1 < line.len() {
+                self.extras.push(Extra::local([x + 68.0, y + 236.0, 58.0, 26.0], tr!("ui-tool-later"), Local::ToolSooner(false)));
+            }
+        }
+    }
+
+    pub(super) fn move_tool(&mut self, sooner: bool) {
+        use wusel_game::game::{PriorityMove, move_priority};
+        let (good, to) = (self.sel.tool, if sooner { PriorityMove::Up } else { PriorityMove::Down });
+        self.commands.push(Command::MoveToolOrder { player: self.player, good, to });
+        // (seen at once)
+        if let Some(line) = &mut self.snap.tool_line {
+            move_priority(line, good, to);
+        }
     }
 
     fn fill_weapons(&mut self, pct: &[u8], auto: bool) {
@@ -2063,56 +2119,6 @@ impl Ui {
         })
     }
 
-    /// Chat options page (container 58, UpdateGuiDlgChat): per player its
-    /// name (red for players outside the local alliance), colour icon,
-    /// type icon (human bars / computer) and message filter toggle (only
-    /// for other human players); the All/Allies/Enemies buttons need one.
-    fn fill_chat_page(&mut self, g: &Game) {
-        let n = g.players.len();
-        let me = self.player;
-        let mut any = false;
-        let first = self.leaf(58, n, &[]);
-        // (the game has pictures in eight colours: those of the statistics' page)
-        let listed = self.worn.listed((first..n.min(first + 8)).map(|p| p as u8));
-        for i in 0..8u16 {
-            let ids = [570 + i, 579 + i, 590 + i, 598 + i];
-            let at = first + usize::from(i);
-            let exists = at < n;
-            for id in ids {
-                self.set_hidden(58, id, !exists);
-            }
-            if !exists {
-                continue;
-            }
-            let p = at as u8 + 1;
-            let ai = g.ai.players.get(at).is_some_and(|a| a.level > 0);
-            // (the sign beside it says that it is a computer)
-            let named = g.script.setup.names.get(at).is_some_and(|n| !n.is_empty());
-            let name = match self.ai_names.get(at).filter(|n| ai && !named && !n.is_empty()) {
-                Some(n) => n.clone(),
-                None => self.player_name(g, p),
-            };
-            self.set_text(58, ids[0], name);
-            let foe = g.alliance(p) != g.alliance(me);
-            let color = listed.get(usize::from(i)).copied().unwrap_or(0) as u16;
-            if let Some(k) = self.ctl(58, ids[0]) {
-                k.font = Some(if foe { 13 } else { 11 });
-            }
-            if let Some(k) = self.ctl(58, ids[2]) {
-                k.image = Some((505 + color, 0));
-            }
-            if let Some(k) = self.ctl(58, ids[3]) {
-                k.image = Some((if ai { 321 } else { 318 }, 0));
-            }
-            let toggle = !ai && p != me;
-            self.set_hidden(58, ids[1], !toggle);
-            any |= toggle;
-        }
-        for id in [587, 588, 589] {
-            self.set_disabled(58, id, !any);
-        }
-    }
-
     /// Display name of player `p` (1-based) for the statistics rows.
     pub(crate) fn player_name(&self, g: &Game, p: u8) -> String {
         let ai = g.ai.players.get(p as usize - 1).is_some_and(|a| a.level > 0);
@@ -2192,10 +2198,11 @@ impl Ui {
             }
         }
         // listed players: 1..N, row = id − 1 (goods page: the local player)
-        let first = rows.map_or(0, |rows| self.leaf(c, n, &rows));
-        let listed = self.worn.listed((first..n.min(first + 8)).map(|p| p as u8));
+        let first = rows.map_or(0, |rows| self.leaf(c, self.seated.len(), &rows));
+        let players: Vec<usize> = self.seated.iter().skip(first).take(8).copied().collect();
+        let listed = self.worn.listed(players.iter().map(|p| *p as u8));
         let shown: Vec<(usize, [u8; 3])> = if rows.is_some() {
-            (first..n.min(first + 8))
+            (players.iter().copied())
                 .zip(&listed)
                 .filter(|(p, _)| !self.sel.stat_hidden.contains(*p) && self.may_see(g, *p))
                 .map(|(p, color)| (p, tables::PLAYER_COLORS[*color]))
@@ -2206,14 +2213,11 @@ impl Ui {
         };
         if let Some([name0, toggle0, value0]) = rows {
             for i in 0..8u16 {
-                let at = first + usize::from(i);
-                let exists = at < n;
+                let at = players.get(usize::from(i)).copied();
                 for id in [name0 + i, toggle0 + i, value0 + i] {
-                    self.set_hidden(c, id, !exists);
+                    self.set_hidden(c, id, at.is_none());
                 }
-                if !exists {
-                    continue;
-                }
+                let Some(at) = at else { continue };
                 let name = self.player_name(g, at as u8 + 1);
                 self.set_text(c, name0 + i, name);
                 // toggle images by the player's colour
@@ -2257,7 +2261,8 @@ impl Ui {
             match rows {
                 Some([_, _, value0]) => {
                     for ((p, _), v) in shown.iter().zip(&at) {
-                        self.set_text(c, value0 + (*p - first) as u16, v.to_string());
+                        let row = players.iter().position(|at| at == p).unwrap_or(0);
+                        self.set_text(c, value0 + row as u16, v.to_string());
                     }
                 }
                 None => {
@@ -2334,7 +2339,10 @@ impl Ui {
                     }
                 } else if let Some([_, toggle0, _]) = rows {
                     if (toggle0..toggle0 + 8).contains(&k.id) {
-                        self.sel.stat_hidden.toggle(self.sel.leaf * 8 + usize::from(k.id - toggle0));
+                        let row = self.sel.leaf * 8 + usize::from(k.id - toggle0);
+                        if let Some(at) = self.seated.get(row) {
+                            self.sel.stat_hidden.toggle(*at);
+                        }
                         self.sel.stat_rescale = true;
                     }
                 }
@@ -2381,10 +2389,12 @@ impl Ui {
                     for k in &cont.controls {
                         self.set_hidden(36, k.id, true);
                     }
-                    // (below the ways to other pages, which end with that to the chains)
-                    let mut top = y + if crate::options::may_open_chains() { 124.0 } else { 94.0 };
-                    self.extras.push(Extra { look: plate::LINE, ..Extra::label([x, top, WIDE, 5.0], "") });
-                    top += 12.0;
+                    // (below the way to other pictures)
+                    let mut top = y + 32.0;
+                    if crate::options::may_switch_pictures() {
+                        self.extras.push(Extra { look: Look::Line, ..Extra::label([x, top + 32.0, WIDE, 4.0], "") });
+                        top += 44.0;
+                    }
                     for (key, act) in [("hd_graphics", Local::Fine), ("sharpen", Local::Sharper)] {
                         let Some(o) = crate::options::find(key).filter(|o| crate::options::offered(o)) else { continue };
                         let (v, name) = (crate::options::value(key), tr!(&o.name_key()));
@@ -2401,8 +2411,6 @@ impl Ui {
                 if crate::options::may_switch_pictures() {
                     self.way_to_all(36, 32.0, tr!("ui-other-pictures"), Local::SwitchLook);
                 }
-                self.settings_button(36, 62.0);
-                self.chains_button(36, 92.0);
             }
             37 => {
                 let a = self.audio_cur;
@@ -2438,19 +2446,36 @@ impl Ui {
             38 => {
                 self.explain_game_page();
                 self.way_to_all(38, 250.0, self.autosave_text(), Local::Autosave);
+                // (whoever plays with fingers has no key for it)
+                if self.touch || crate::options::may_open_settings() {
+                    self.way_to_all(38, 280.0, tr!("ui-all-settings"), Local::Settings);
+                }
+                if crate::options::may_report() {
+                    self.way_to_all(38, 310.0, tr!("ui-report"), Local::Report);
+                }
                 if let Some(k) = self.by_tip(38, "GUI_ETT_TT") {
-                    self.set_pressed(38, k.id, self.ext_tips);
+                    self.set_pressed(38, k.id, super::has_long_help());
                 }
                 if let Some(k) = self.by_tip(38, "GUI_SHOWMESSAGES_TT") {
                     self.set_pressed(38, k.id, crate::settings::get().show_messages);
                 }
                 // as the original's game settings page: difficulty title and
                 // level, captions; the scroll-speed slider is usable only
-                // with border scrolling on
-                let level = if crate::settings::get().difficulty != 0 { 891 } else { 889 };
+                // with border scrolling on (a mission has the level it was begun with)
+                let level = self.mission_level.unwrap_or_else(|| crate::settings::get().difficulty);
+                let level = if level != 0 { 891 } else { 889 };
                 for (id, text) in [(1141, 888), (1142, level), (1140, 890), (1147, 894), (1151, 895)] {
                     let t = self.text_id(text);
                     self.set_text(38, id, t);
+                }
+                // (that setting is about missions: elsewhere it is the level of the computer players)
+                let of_computers = self.mission_level.is_none() && crate::options::on("players_page");
+                let common = self.common_level().filter(|_| of_computers);
+                for id in [1141, 1142] {
+                    self.set_hidden(38, id, of_computers && common.is_none());
+                }
+                if let Some(level) = common {
+                    self.set_text(38, 1142, level);
                 }
                 // border scrolling: checkbox + speed slider (track, knob)
                 let st = crate::settings::get();
@@ -2494,9 +2519,7 @@ impl Ui {
                 }
             }
             "GUI_ETT_TT" => {
-                self.ext_tips = !self.ext_tips;
-                let on = self.ext_tips;
-                crate::settings::update(|s| s.ext_tips = on);
+                crate::settings::update(|s| s.ext_tips = !s.ext_tips);
                 return Some(UiEvent::Clicked);
             }
             _ if c == 39 => return self.message_page_action(k.id),
@@ -2714,6 +2737,7 @@ impl Ui {
             28 | 75 | 76 => self.statistics_action(c, k),
             36..=39 => self.options_action(c, k),
             super::settings_pages::OWN => self.own_page_action(k.id),
+            people::PAGE => self.people_action(k.id),
             34 if self.asked.is_some() => self.answer(name == "GUI_Q_YES_TT"),
             34 => match name.as_str() {
                 "GUI_Q_YES_TT" => Some(UiEvent::QuitToMenu),

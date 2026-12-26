@@ -385,6 +385,9 @@ pub struct Ui {
     pub work: Work,
     /// No movements, only changes.
     pub calm: bool,
+    /// What a page has no line for is told beside it as soon as a pointer rests on it. Without this
+    /// only a finger that stays there asks for it.
+    pub long_help: bool,
     /// The hour of the day on scenes, 0 to 24.
     pub hour: f32,
     /// Draw a pointer for each mouse.
@@ -469,6 +472,7 @@ impl Ui {
             heard: Vec::new(),
             work: Work::default(),
             calm: false,
+            long_help: true,
             hour: 12.0,
             pointers: false,
             mouse_hints: false,
@@ -3284,7 +3288,7 @@ impl Ui {
         }
         let spot = if s.held {
             s.press.filter(|p| p.page == self.layers[l].id)?.spot
-        } else if s.shown && self.now - s.since >= HELP {
+        } else if self.long_help && s.shown && self.now - s.since >= HELP {
             self.layers[l].memory.here[self.last]?
         } else {
             return None;
@@ -3296,7 +3300,7 @@ impl Ui {
     /// It will come although nothing else happens.
     fn tip_soon(&self) -> bool {
         let s = &self.seats[self.last];
-        let waits = s.used && s.shown && self.now - s.since < HELP;
+        let waits = self.long_help && s.used && s.shown && self.now - s.since < HELP;
         waits && self.layer_of(self.last).is_some_and(|l| self.layers[l].unexplained && self.told_below(l).is_none() && !self.help_of(l).is_empty())
     }
 

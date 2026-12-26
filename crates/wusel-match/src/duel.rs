@@ -178,7 +178,7 @@ pub struct Field {
     /// None in Widelands, where only its data are needed.
     map: Option<MapData>,
     book: Rulebook,
-    /// The same with the armies the other way round: chance says who is the first player. In a match
+    /// The same with the armies the other way round: each is the first player equally often. In a match
     /// somebody has their turn first, and where soldiers fight side by side that decides much: of
     /// two equal armies of Settlers III one wins three times as often.
     turned: Option<Box<Field>>,
@@ -298,9 +298,11 @@ impl Field {
         match a.tribe.game {
             GameId::Wl => self.pairs_wl(rng),
             GameId::S1 | GameId::S2 => self.pairs_s2(rng),
+            // (who is the first player and on which side of the land matters: of four fights in a row
+            // each is another way round, which chance would not do as evenly)
             GameId::S3 | GameId::S4 => match &self.turned {
-                Some(t) if rng.rand(2) == 1 => t.battle(rng).map(|o| Outcome { winner: o.winner.map(|w| 1 - w), ..o }),
-                _ => self.battle(rng),
+                Some(t) if seed & 1 == 1 => t.battle(rng, seed & 2 == 0).map(|o| Outcome { winner: o.winner.map(|w| 1 - w), ..o }),
+                _ => self.battle(rng, seed & 2 == 0),
             },
         }
     }
@@ -379,12 +381,11 @@ impl Field {
         }))
     }
 
-    /// Everybody stands on the field, both armies face each other.
-    fn line_up(&self, m: &mut Match, rng: &mut Rng) -> [Vec<Man>; 2] {
+    /// Everybody stands on the field, both armies face each other, the first one on the `left`.
+    fn line_up(&self, m: &mut Match, rng: &mut Rng, left: bool) -> [Vec<Man>; 2] {
         let duel = &self.duel;
         let middle = i32::from(FIELD) / 2 + rng.rand(5) as i32 - 2;
-        // (which side is better on this land must not matter)
-        let side = if rng.rand(2) == 0 { 1 } else { -1 };
+        let side = if left { 1 } else { -1 };
         let shoots = |army: usize, kind: u16| match duel.armies[army].tribe.game {
             GameId::S3 => MovableKind::from_index(kind.into()).is_some_and(|k| k.shoots()),
             _ => matches!(kind, 32..=37 | 41..=43 | 61..=63 | 71..=73 | 77..=82),
@@ -435,14 +436,14 @@ impl Field {
         }
     }
 
-    fn battle(&self, mut rng: Rng) -> Result<Outcome, String> {
+    fn battle(&self, mut rng: Rng, left: bool) -> Result<Outcome, String> {
         let mut m = self.begin(&mut rng)?;
         if let Some(g) = m.s4_mut() {
             // (Settlers IV begins every match with the same chance)
             g.rng = wusel_game::rng::Rand16::new(rng.rand(u32::MAX));
         }
         self.arm(&mut m);
-        let armies = self.line_up(&mut m, &mut rng);
+        let armies = self.line_up(&mut m, &mut rng, left);
         let tick = m.tick_ms().max(1);
         let look = (LOOK / tick).max(1);
         let (mut before, mut quiet) = (0, 0);
