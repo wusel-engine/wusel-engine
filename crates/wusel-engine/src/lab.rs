@@ -786,6 +786,7 @@ fn chart(lines: Vec<(usize, Vec<(u32, u32)>)>) -> Chart {
         curves: lines.iter().filter(|l| !l.1.is_empty()).map(curve).collect(),
         up: (0..=top / step).map(|n| ((n * step) as f32 / top as f32, (n * step).to_string().into())).collect(),
         along: (0..=long / 60 / time).map(|n| ((n * time * 60) as f32 / long as f32, tr!("lab-axis", n = n * time).into())).collect(),
+        ..Chart::default()
     }
 }
 
