@@ -468,7 +468,8 @@ mod tests {
     use super::*;
 
     fn seen(age: f32) -> Seen {
-        Seen { shown: Shown { player: 1, signal: Signal::Attack, at: [3, 4], tick: 9 }, color: [200, 0, 0], age, stay: STAY, of_script: false }
+        let shown = Shown { player: 1, signal: Signal::Attack, at: [3, 4], tick: 9 };
+        Seen { shown, color: [200, 0, 0], age, stay: STAY, of_script: false }
     }
 
     /// Those of scripts stay as long as they say, one at a place, and not too many.
