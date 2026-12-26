@@ -40,7 +40,8 @@ pub struct Words {
     pub titles: HashMap<String, String>,
     /// What a number is called, by [`Stat::field`].
     pub fields: HashMap<String, String>,
-    /// What it means, by [`Stat::field`], where the name does not say it.
+    /// What it means, by [`Stat::field`], or by [`help_key`] where the same word means something
+    /// else for a building, a unit or a spell. See [`Words::help`].
     pub helps: HashMap<String, String>,
 }
 
@@ -48,6 +49,20 @@ impl Words {
     pub fn title(&self, s: &Stat) -> Option<&str> {
         self.titles.get(&title_key(s)).map(String::as_str)
     }
+
+    pub fn help(&self, s: &Stat) -> Option<&str> {
+        help_of(&self.helps, s)
+    }
+}
+
+/// What a number means, from [`Words::helps`].
+pub fn help_of<'a>(helps: &'a HashMap<String, String>, s: &Stat) -> Option<&'a str> {
+    helps.get(&help_key(s)).or_else(|| helps.get(&s.field)).map(String::as_str)
+}
+
+/// `unit:mana`.
+pub fn help_key(s: &Stat) -> String {
+    key_of(s.subject, &s.field)
 }
 
 /// `building:Woodcutter`.
@@ -104,6 +119,15 @@ pub fn words(game: GameId, stats: &[Stat], folders: &[PathBuf], language: Langua
         out.fields.insert(field.to_string(), name);
         if let Some(help) = own(language, &format!("{key}-help")) {
             out.helps.insert(field.to_string(), help);
+        }
+    }
+    for s in stats {
+        let key = help_key(s);
+        if out.helps.contains_key(&key) {
+            continue;
+        }
+        if let Some(help) = own(language, &format!("{}-{}-help", kind(s.subject), s.field.replace(['.', '_'], "-"))) {
+            out.helps.insert(key, help);
         }
     }
     out
@@ -286,6 +310,8 @@ mod tests {
             let missing: Vec<&str> = stats.iter().filter(|s| !words.fields.contains_key(&s.field)).map(|s| s.name.as_str()).collect();
             assert_eq!(missing, Vec::<&str>::new(), "{game:?} {language:?}");
             assert!(words.fields.values().chain(words.helps.values()).all(|t| !t.contains('$')));
+            let without: Vec<&str> = stats.iter().filter(|s| words.help(s).is_none()).map(|s| s.name.as_str()).collect();
+            assert_eq!(without, Vec::<&str>::new(), "nobody says what it means, {game:?} {language:?}");
             let word = |s: &Stat| s.name.split('.').next().unwrap_or_default().to_string();
             let nameless = |s: &&Stat| words.title(s).is_none() && s2_entry(s.subject, &s.of).is_none() && s3_entry(s.subject, &word(s)).is_none();
             let nameless: Vec<&str> = stats.iter().filter(nameless).map(|s| s.name.as_str()).collect();
@@ -334,6 +360,27 @@ mod tests {
             let fields = [name, name.split_once('.').map_or(name, |n| n.1)];
             let named = |f: &&str| f.starts_with("input.") || f.starts_with("share.") || own(Language::English, &f.replace(['.', '_'], "-")).is_some();
             assert!(fields.iter().any(|f| named(&f)), "{name}");
+            let means = |f: &&str| f.starts_with("input.") || f.starts_with("share.") || f.starts_with("promotion.mana") || own(Language::English, &format!("{}-help", f.replace(['.', '_'], "-"))).is_some();
+            assert!(fields.iter().any(|f| means(&f)), "nobody says what {name} means");
+        }
+    }
+
+    /// The same word is a price here and a gain there.
+    #[test]
+    fn mana_means_something_else_for_a_temple() {
+        let stats = stats(GameId::S3, &Rulebook::default());
+        let words = words(GameId::S3, &stats, &[], Language::English);
+        let help = |subject| words.help(stats.iter().find(|s| s.subject == subject && s.field == "mana").unwrap()).unwrap();
+        assert!(help(Subject::Building).starts_with("How much mana the temple gives"));
+        assert!(help(Subject::Spell).starts_with("What it takes"));
+    }
+
+    /// Its files name the spells of each tribe, not what the first of all of them is for.
+    #[test]
+    fn the_spells_of_settlers_iv_have_names() {
+        for language in LANGUAGES {
+            let names: Vec<String> = wusel_game::numbers::SPELL_WORDS.iter().filter_map(|w| own_in(language, &format!("spell-{w}"))).collect();
+            assert!(names.len() == 8 && names.iter().enumerate().all(|(i, n)| n.contains(&(i + 1).to_string())), "{language:?}: {names:?}");
         }
     }
 

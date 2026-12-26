@@ -357,7 +357,12 @@ pub fn jobs_of_tooltip(name: &str, names: &wusel_formats::gamedata::Names) -> Op
 /// all their words.
 pub fn titles(game_dir: &std::path::Path) -> HashMap<String, String> {
     let all = all_titles(game_dir).into_iter().filter(|(_, words)| !words.iter().any(|w| w.0.starts_with(ORNAMENT)));
-    all.map(|(key, words)| (key, words.into_iter().map(|w| w.1).collect::<Vec<_>>().join(" / "))).collect()
+    let mut titles: HashMap<String, String> = all.map(|(key, words)| (key, words.into_iter().map(|w| w.1).collect::<Vec<_>>().join(" / "))).collect();
+    if let Some(texts) = crate::settings::load_texts(game_dir).0 {
+        let spells = super::own_names::spell_titles(&texts, &titles);
+        titles.extend(spells);
+    }
+    titles
 }
 
 /// Abbreviations of ornamental buildings begin like this, then come the tribe and the number.

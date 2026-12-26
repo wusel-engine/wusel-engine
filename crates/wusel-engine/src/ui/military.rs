@@ -196,18 +196,7 @@ impl Ui {
             }
             "GUI_CT_SBGROUP_TT" => self.toggle_sidebar(GROUPS),
             "GUI_CT_SBMAGIC_TT" => self.toggle_sidebar(SPELLS),
-            "GUI_CT_STAND_TT" => {
-                // hold position: guard where each unit stands (flag 8)
-                let player = self.player;
-                for &(id, pos) in &self.snap.units_pos {
-                    self.commands.push(Command::MoveUnits {
-                        player,
-                        ids: vec![id],
-                        to: pos,
-                        flags: 8,
-                    });
-                }
-            }
+            "GUI_CT_STAND_TT" => self.stand(),
             _ => return None,
         }
         Some(UiEvent::Clicked)
@@ -234,7 +223,7 @@ impl Ui {
                 let kind = usize::from(t.top.get(i).copied().unwrap_or(false));
                 if let Some(e) = g.entities.get(sid) {
                     if let Kind::Settler(s) = &e.kind {
-                        let max = g.max_hp(e.tribe, s.stype);
+                        let max = g.full_hp(e.owner, e.tribe, s.stype);
                         let hp = if max <= 0 || e.health >= max {
                             100
                         } else {

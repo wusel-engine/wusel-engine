@@ -20,36 +20,36 @@ fn rules() -> std::sync::Arc<wusel_game::rules::Rules> {
     .clone()
 }
 
-fn local(port: u16) -> SocketAddr {
+pub(crate) fn local(port: u16) -> SocketAddr {
     SocketAddr::from((Ipv4Addr::LOCALHOST, port))
 }
 
 /// Connect in a thread (the host must keep polling meanwhile).
-fn connect_bg(addr: SocketAddr, name: &str, identity: &str) -> JoinHandle<UdpTransport> {
+pub(crate) fn connect_bg(addr: SocketAddr, name: &str, identity: &str) -> JoinHandle<UdpTransport> {
     let (name, identity) = (name.to_string(), identity.to_string());
     std::thread::spawn(move || {
         UdpGuest::connect(addr, &name, &identity, Duration::from_secs(10)).expect("connect")
     })
 }
 
-fn sleep_ms(ms: u64) {
+pub(crate) fn sleep_ms(ms: u64) {
     std::thread::sleep(Duration::from_millis(ms));
 }
 
 /// A UDP relay between a guest and the host that can lose packets or cut
 /// the link altogether.
-struct Proxy {
+pub(crate) struct Proxy {
     front: UdpSocket,
     back: UdpSocket,
     host: SocketAddr,
     client: Option<SocketAddr>,
-    cut: bool,
+    pub(crate) cut: bool,
     loss: u64,
     rng: u64,
 }
 
 impl Proxy {
-    fn new(host: SocketAddr, loss: u64) -> Proxy {
+    pub(crate) fn new(host: SocketAddr, loss: u64) -> Proxy {
         let front = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let back = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         front.set_nonblocking(true).unwrap();
@@ -65,7 +65,7 @@ impl Proxy {
         }
     }
 
-    fn addr(&self) -> SocketAddr {
+    pub(crate) fn addr(&self) -> SocketAddr {
         self.front.local_addr().unwrap()
     }
 
@@ -76,7 +76,7 @@ impl Proxy {
         self.cut || self.rng % 100 < self.loss
     }
 
-    fn pump(&mut self) {
+    pub(crate) fn pump(&mut self) {
         let mut buf = [0u8; 2048];
         while let Ok((n, from)) = self.front.recv_from(&mut buf) {
             self.client = Some(from);

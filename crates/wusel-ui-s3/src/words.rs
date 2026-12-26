@@ -43,6 +43,7 @@ words! {
     OtherPictures = "Andere Grafik|Other graphics|Altra grafica|Autres graphismes|Inna grafika|Otros gráficos|다른 그래픽|別のグラフィック",
     AllSettings = "Alle Einstellungen|All settings|Tutte le impostazioni|Tous les réglages|Wszystkie ustawienia|Todos los ajustes|모든 설정|すべての設定",
     Chains = "Warenketten|Production chains|Catene di merci|Chaînes de production|Łańcuchy towarów|Cadenas de producción|생산 사슬|生産の流れ",
+    Standing = "Statistik der Partie|Match statistics|Statistiche della partita|Statistiques de la partie|Statystyka partii|Estadísticas de la partida|경기 통계|対戦の統計",
     Help = "Hilfe|Help|Aiuto|Aide|Pomoc|Ayuda|도움말|ヘルプ",
     MapLand = "Kleine Karte: was das Land zeigt|Small map: what the land shows|Mappa piccola: che cosa mostra il terreno|Petite carte : ce que montre le terrain|Mała mapa: co pokazuje teren|Mapa pequeño: qué muestra el terreno|작은 지도: 땅에 표시할 것|小さな地図：土地の表示",
     MapSettlers = "Kleine Karte: alle Siedler, nur Soldaten oder niemand|Small map: all settlers, only soldiers, or nobody|Mappa piccola: tutti i coloni, solo i soldati o nessuno|Petite carte : tous les colons, seulement les soldats ou personne|Mała mapa: wszyscy osadnicy, tylko żołnierze albo nikt|Mapa pequeño: todos los colonos, solo soldados o nadie|작은 지도: 모든 주민, 병사만 또는 표시 안 함|小さな地図：全員、兵士のみ、表示なし",
@@ -83,6 +84,9 @@ words! {
     /// How the last pieces of work went; `{a}` and `{b}` are numbers.
     Efficiency = "Ausbeute: {a} %|Efficiency: {a} %|Resa: {a} %|Rendement : {a} %|Wydajność: {a} %|Rendimiento: {a} %|효율: {a} %|効率：{a} %",
     LastRuns = "Letzte Arbeitsgänge: {a} brachten etwas, {b} nichts.|Last rounds of work: {a} brought something, {b} nothing.|Ultimi turni: {a} riusciti, {b} a vuoto.|Derniers essais : {a} réussis, {b} sans rien.|Ostatnie próby: {a} udane, {b} bez skutku.|Últimos intentos: {a} con éxito, {b} sin nada.|최근 작업: 성공 {a}, 허탕 {b}.|直近の作業：成功{a}、空振り{b}。",
+    Statistics = "Statistik|Statistics|Statistiche|Statistiques|Statystyka|Estadísticas|통계|統計",
+    /// How much of a good was made, and so many minutes ago.
+    MadeBefore = "%u, vor %u Min.|%u, %u min ago|%u, %u min fa|%u, il y a %u min|%u, %u min temu|%u, hace %u min|%u개, %u분 전|%u個、%u分前",
     /// What the bar over the land can count.
     IdleCarriers = "Träger ohne Arbeit|Idle carriers|Portatori inattivi|Porteurs inoccupés|Tragarze bez pracy|Porteadores sin trabajo|쉬는 운반꾼|手の空いた運搬人",
     IdleDiggers = "Planierer ohne Arbeit|Idle diggers|Sterratori inattivi|Terrassiers inoccupés|Kopacze bez pracy|Niveladores sin trabajo|쉬는 땅파기꾼|手の空いた整地人",

@@ -880,7 +880,8 @@ impl Game {
             return;
         }
         let i = self.world.idx(c);
-        self.world.owner[i] = owner;
+        let had = std::mem::replace(&mut self.world.owner[i], owner);
+        self.wrongs(had, owner, crate::ai::grudge::FIELD);
         self.apply_owner_changes(&[c], &[]);
     }
 

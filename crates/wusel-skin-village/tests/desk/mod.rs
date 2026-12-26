@@ -80,6 +80,58 @@ impl Skin for Blind {
     }
 }
 
+/// The look with its pixels. `TRY=folder`: with the `village.theme` in it, if there is one, and the
+/// boards in it (`panel.webp`) in place of those of the same name, to see changes without a build.
+fn tried() -> Rc<dyn Skin> {
+    let Some(folder) = std::env::var_os("TRY").map(std::path::PathBuf::from) else { return Rc::new(Village::new()) };
+    let village = std::fs::read_to_string(folder.join("village.theme")).map_or_else(|_| Village::new(), |t| Village::with_theme(&t));
+    Rc::new(Tried(village, folder))
+}
+
+struct Tried(Village, std::path::PathBuf);
+
+impl Skin for Tried {
+    fn theme(&self) -> &Theme {
+        self.0.theme()
+    }
+
+    fn arrange(&self, page: &Page, room: &Room) -> Option<Node> {
+        self.0.arrange(page, room)
+    }
+
+    fn backdrop(&self, page: &Page) -> Backdrop {
+        self.0.backdrop(page)
+    }
+
+    fn go(&self, from: &str, to: &str) -> Go {
+        self.0.go(from, to)
+    }
+
+    fn fonts(&self) -> Vec<(String, Cow<'static, [u8]>)> {
+        self.0.fonts()
+    }
+
+    fn pictures(&self) -> Vec<(String, Image)> {
+        let mut all = self.0.pictures();
+        for file in std::fs::read_dir(&self.1).into_iter().flatten().flatten().map(|f| f.path()).filter(|f| f.extension().is_some_and(|e| e == "webp")) {
+            let name = format!("village.{}", file.file_stem().unwrap_or_default().to_string_lossy());
+            if let Some((w, h, rgba)) = std::fs::read(&file).ok().and_then(|f| wusel_ui::files::decode(&f).ok()) {
+                all.retain(|a| a.0 != name);
+                all.push((name, Image { w, h, rgba }));
+            }
+        }
+        all
+    }
+
+    fn files(&self) -> Vec<(String, wusel_ui::files::Bytes)> {
+        self.0.files()
+    }
+
+    fn first(&self, page: &Page, room: &Room) -> Vec<String> {
+        self.0.first(page, room)
+    }
+}
+
 /// Name and size.
 pub fn screens() -> Vec<(&'static str, Screen)> {
     let phone = Screen { safe: wusel_ui::geom::Sides { left: 96.0, bottom: 40.0, ..Default::default() }, ..Screen::new(2400.0, 1080.0) };
@@ -90,6 +142,9 @@ pub fn screens() -> Vec<(&'static str, Screen)> {
         ("tv", Screen::new(3840.0, 2160.0).tv()),
         ("phone", phone.touched(15.7)),
         ("tablet", Screen::new(2560.0, 1600.0).touched(10.4)),
+        ("phone turned round", Screen { safe: wusel_ui::geom::Sides { right: 96.0, bottom: 40.0, ..Default::default() }, ..Screen::new(2400.0, 1080.0) }.touched(15.7)),
+        ("upright", Screen { safe: wusel_ui::geom::Sides { top: 96.0, bottom: 40.0, ..Default::default() }, ..Screen::new(1080.0, 2400.0) }.touched(15.7)),
+        ("tablet upright", Screen::new(1600.0, 2560.0).touched(10.4)),
         ("wqhd", Screen::new(2560.0, 1440.0).at_desk(1.0)),
         ("uhd", Screen::new(3840.0, 2160.0).at_desk(1.0)),
         ("ultrawide", Screen::new(2560.0, 1080.0)),
@@ -128,7 +183,7 @@ pub struct Desk {
 impl Desk {
     /// `seen`: with its pictures; without them only their sizes are known.
     pub fn new(seen: bool, language: &str, screen: Screen, world: World) -> Desk {
-        let skin: Rc<dyn Skin> = if seen { Rc::new(Village::new()) } else { BLIND.with(|b| b.clone()) };
+        let skin: Rc<dyn Skin> = if seen { tried() } else { BLIND.with(|b| b.clone()) };
         Desk::with(skin, seen, language, screen, world)
     }
 

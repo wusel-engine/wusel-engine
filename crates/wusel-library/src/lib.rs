@@ -85,8 +85,9 @@
 //!   opens its page in the browser, and [`Library::add_file`] takes the file
 //!   the player loaded there and recognises it.
 //! - Collections with an index of their own: it is read from where they keep
-//!   it, only to look for a map and to see by its hash whether it is here
-//!   ([`collections`]). Its entries have no address of a file, either.
+//!   it, to look for a map and to see by its hash whether it is here
+//!   ([`collections`]). An entry has the address of a file only if whoever
+//!   published the collection for the authors said yes, and we checked the file.
 //! - The list is signed. A file must have the size and the hash that were
 //!   checked for the list, and come from the names its source has.
 //! - Archives: [`unpack`]. Nothing in them is ever started.

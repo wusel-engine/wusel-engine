@@ -761,7 +761,15 @@ pub fn part_boards(boards: &mut [Board], fixed: &[Rect], area: Rect, gap: f32) {
     for (n, b) in boards.iter_mut().enumerate() {
         b.at = spot(n, 0.0, b);
     }
-    for _ in 0..400 {
+    let mut before = far.clone();
+    for round in 0..400 {
+        // (where there is too little room for the gap some only go to and fro)
+        if round % 8 == 0 && round > 0 {
+            if far.iter().zip(&before).all(|(a, b)| (a - b).abs() < 0.001) {
+                break;
+            }
+            before.clone_from(&far);
+        }
         let mut moved = false;
         for a in 0..boards.len() {
             // both of a pair move in the same step: else one between two others only goes to and fro

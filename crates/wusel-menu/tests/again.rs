@@ -575,6 +575,11 @@ fn every_place_has_a_computer_player() {
     take(&mut d, small);
     let full = |level: u8, places: u8| std::iter::once(0).chain((1..places).map(|_| level)).collect::<Vec<u8>>();
     assert_eq!((levels(&d), at(&d)), (full(2, small), Some(1)));
+    // the choice says in words who cheats, the page does not say it once more
+    let page = d.menu.shown();
+    let Some(Body::Pick(p)) = page.part("level") else { panic!("no choice") };
+    assert!(!p.names[0].contains('*') && p.names[1].contains("*, cheats"), "{:?}", p.names);
+    assert!(!page.note.contains('*'), "{}", page.note);
     d.say("computers", What::Choose(2));
     assert_eq!((levels(&d), at(&d)), (full(3, small), Some(2)));
     // one is chosen by hand, one place stays free and one is closed
@@ -751,6 +756,27 @@ fn lists_as_they_were_left() {
     let mut d = desk(w);
     d.show("maps");
     assert!(!read(&d, "list").is_empty());
+}
+
+/// Which values were looked at last, also as the first releases with this wrote it.
+#[test]
+fn the_values_come_back_as_they_were_shown() {
+    let shows = |d: &mut Desk| {
+        d.show("numbers");
+        let page = d.menu.shown();
+        let Some(Body::Options(filters)) = page.part("filter") else { panic!("no filters") };
+        let show = filters.iter().find(|e| e.id == "filter:show".into()).unwrap();
+        if let Value::Choice { at, .. } = show.value { at } else { panic!("nothing to choose") }
+    };
+    let mut d = desk(fresh());
+    assert_eq!(shows(&mut d), 0);
+    d.say("filter:show", What::Choose(3));
+    let mut m = kept(&d);
+    assert_eq!(shows(&mut restart(&d)), 3);
+    for (old, now) in [(1, 1), (0, 0)] {
+        m.lists.entry("numbers".into()).or_default().filters = [("changed".to_string(), old)].into();
+        assert_eq!(shows(&mut desk(World { memory: Memory::read(&m.to_json()), ..sample::full() })), now);
+    }
 }
 
 /// Only what somebody chooses is written, and only once.

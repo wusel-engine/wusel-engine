@@ -28,7 +28,7 @@ fn weight(i: &Item) -> Board {
     match i.rank {
         _ if is(&["continue", "files"]) => Board::Gold,
         Rank::Main => Board::Large,
-        _ if is(&["saves", "options", "online", "more"]) => Board::Small,
+        _ if is(&["tutorial", "saves", "options", "online", "more"]) => Board::Small,
         _ => Board::Dark,
     }
 }
@@ -70,10 +70,15 @@ fn board(i: &Item, l: &Layout, finger: f32, large: bool) -> Node {
         Board::Gold => (Plate::Main, false, 124.0, 34.0, 32.0),
         Board::Large => (Plate::Main, true, if large { 74.0 } else { 66.0 }, 16.0, 14.0),
         Board::Small => (Plate::Tab, false, if large { 52.0 } else { 48.0 }, 4.0, 16.0),
-        Board::Dark => (Plate::Bubble, false, 44.0, 4.0, 13.0),
+        Board::Dark => (Plate::Bubble, false, 44.0, -4.0, 13.0),
     };
     let mut b = press(i.id, row(kids).gap(8.0).fill()).plate(plate).chosen(chosen).pad(x, -8.0);
-    b.h = Len::Units((high + if two.is_some() { 34.0 } else { 0.0 }).max(finger));
+    let second = match two {
+        Some(_) if w == Board::Dark => 38.0,
+        Some(_) => 34.0,
+        None => 0.0,
+    };
+    b.h = Len::Units((high + second).max(finger));
     (b.key, b.hold, b.first, b.off) = (i.key, i.hold, i.first, i.locked);
     // what the first one does stands on it
     if w != Board::Gold {

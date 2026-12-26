@@ -1632,3 +1632,106 @@ fn a_full_market_place_makes_room() {
     assert!((8..=24).contains(&room.2), "{} stones beside it", room.2);
     assert!(original.3 && room.3, "nothing is lost");
 }
+
+/// `trade.outside` for a match that has begun.
+fn outside(g: &mut Game) {
+    let changes = wusel_stats::Changes([("trade.outside".to_owned(), 1)].into());
+    g.rules = Some(std::sync::Arc::new(rules().with_changes(&changes)));
+}
+
+/// Units of `good` that lie on the ground up to `r` cells from `at`.
+fn on_the_ground(g: &Game, at: Pos, r: i32, good: u8) -> u32 {
+    let piles = g.entities.iter().filter(|e| e.alive && e.pos.dist(at) <= r);
+    piles
+        .filter_map(|e| match &e.kind {
+            Kind::Pile(p) if p.good == good && p.role == PileRole::Anywhere => Some(u32::from(p.amount)),
+            _ => None,
+        })
+        .sum()
+}
+
+/// Every slot of the trade building is full of coal.
+fn fill(g: &mut Game, b: Id) {
+    for p in g.entities.building(b).unwrap().piles.clone() {
+        let s = g.entities.pile_mut(p).unwrap();
+        if s.role == PileRole::Trade {
+            (s.good, s.amount) = (gd("COAL"), 8);
+        }
+    }
+}
+
+/// A full market place gets nothing in the original. With the number, donkeys come all the same,
+/// have a place of their own and put everything down there.
+#[test]
+fn donkeys_put_goods_down_beside_a_full_market_place() {
+    use wusel_game::trade::{Courier, leg};
+    let trade = |beside: bool| {
+        let mut g = game("Map/Campaign/roman01.map")?;
+        if beside {
+            outside(&mut g);
+        }
+        let start = g.players[0].start;
+        let bars = gd("GOLDBAR");
+        let market = bt("MARKETPLACE");
+        let a = place_near(&mut g, 1, market, start, 40).expect("market A");
+        let ap = g.entities.get(a).unwrap().pos;
+        let b = place_near(&mut g, 1, market, ap.offset(14, 10), 40).expect("market B");
+        let bp = g.entities.get(b).unwrap().pos;
+        fill(&mut g, b);
+        give(&mut g, 1, ap, bars, 12);
+        cmd(&mut g, 1, Command::SetTradeTarget { id: a, target: b });
+        cmd(&mut g, 1, Command::SetTradeOrder { id: a, good: bars, count: 10 });
+        for _ in 0..2 {
+            let p = g.free_cell_near(ap.offset(-3, 3)).unwrap();
+            g.spawn_settler(1, 60, p);
+        }
+        let info = g.building_info(g.players[0].tribe, market).unwrap();
+        let flag = bp.offset(info.flag.0, info.flag.1);
+        let mut stood = None;
+        run_until(&mut g, 8_000, |g| {
+            for (&id, c) in &g.veh.couriers {
+                if matches!(c, Courier::Trade { phase: leg::UNLOADING, .. }) {
+                    stood = g.entities.get(id).map(|e| e.pos);
+                }
+            }
+            g.trade_state(a).is_some_and(|t| t.leave[usize::from(bars)] == 0) && stood.is_some() && g.veh.couriers.is_empty()
+        });
+        Some((stood.map(|p| p.dist(flag.offset(-3, 0))), on_the_ground(&g, bp, 14, bars), lying(&g, b, bars)))
+    };
+    let Some(original) = trade(false) else { return };
+    assert_eq!(original.0, None, "nobody sets out");
+    let (stood, ground, inside) = trade(true).unwrap();
+    assert!(stood.is_some_and(|d| d <= 1), "{stood:?} from his place, {ground} on the ground, {inside} inside");
+    assert_eq!((ground, inside), (10, 0));
+}
+
+/// The same for ships and ports.
+#[test]
+fn ships_put_goods_down_beside_a_full_port() {
+    let Some(Ponds { mut g, ports: [a, b], canal }) = two_ponds() else { return };
+    outside(&mut g);
+    flood(&mut g, &canal, true);
+    let bars = gd("GOLDBAR");
+    let dock = g.dock_of(a).unwrap();
+    g.add_vehicle(1, vt::TRANSPORT, dock, 0).expect("a ship");
+    fill(&mut g, b);
+    cmd(&mut g, 1, Command::SetTradeTarget { id: a, target: b });
+    cmd(&mut g, 1, Command::SetTradeOrder { id: a, good: bars, count: 8 });
+    let slot = g.entities.building(a).unwrap().piles.iter().copied().find(|&p| g.entities.pile(p).is_some_and(|s| s.good == 0));
+    let s = g.entities.pile_mut(slot.expect("a free slot")).unwrap();
+    (s.good, s.amount) = (bars, 8);
+    let at = g.entities.get(b).unwrap().pos;
+    // (goods only lie on somebody's land)
+    for c in Spiral::get().up_to(14).iter().map(|e| at.offset(e.dx as i32, e.dy as i32)) {
+        let i = g.world.idx(c);
+        g.world.owner[i] = 1;
+    }
+    g.rebuild_tiling();
+    assert!(Spiral::get().up_to(14).iter().any(|e| g.eco_of(at.offset(e.dx as i32, e.dy as i32)) != 0), "own land");
+    let all = |g: &Game| on_the_ground(g, at, 20, bars);
+    run_until(&mut g, 12_000, |g| all(g) == 8).unwrap_or_else(|| {
+        let ships: Vec<_> = g.vehicles_of(1).into_iter().map(|v| (g.entities.get(v).unwrap().pos, vehicle(&g, v).order.clone(), vehicle(&g, v).goods.clone())).collect();
+        panic!("{} beside the port at {at:?}, {} in the other, {} in all, {:?}, {ships:?}", all(&g), lying(&g, a, bars), all_of(&g, bars), g.trade_state(a))
+    });
+    assert_eq!(lying(&g, b, bars), 0);
+}

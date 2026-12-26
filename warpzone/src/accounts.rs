@@ -198,7 +198,7 @@ fn adopt_legacy(id: &str) {
     let same = ["progress.cfg", "campaigns.json", "widelands-scenarios.json"].map(|n| (n, n));
     for (from, to) in same.into_iter().chain([("settings.cfg", "options.cfg")]) {
         let (f, t) = (old.join(from), dir.join(to));
-        if f.is_file() && !t.exists() && std::fs::copy(&f, &t).is_ok() {
+        if f.is_file() && !t.exists() && copy(&f, &t) {
             copied += 1;
         }
     }
@@ -209,15 +209,24 @@ fn adopt_legacy(id: &str) {
     log::info!("account {id}: adopted {copied} files of the shared saves into {}", dir.display());
 }
 
+/// With its time: the lists are sorted by it (Windows keeps it by itself, others do not).
+fn copy(from: &std::path::Path, to: &std::path::Path) -> bool {
+    let there = std::fs::copy(from, to).is_ok();
+    if there && let Ok(when) = std::fs::metadata(from).and_then(|m| m.modified()) {
+        _ = std::fs::File::options().write(true).open(to).and_then(|f| f.set_modified(when));
+    }
+    there
+}
+
 /// Only the files that lie directly in the folder.
 fn copy_files(from: &std::path::Path, to: &std::path::Path) -> usize {
     let files = std::fs::read_dir(from).into_iter().flatten().flatten().map(|e| e.path()).filter(|f| f.is_file());
-    let copy = |f: PathBuf| {
+    let one = |f: PathBuf| {
         let t = to.join(f.file_name()?);
         std::fs::create_dir_all(to).ok()?;
-        (!t.exists() && std::fs::copy(&f, &t).is_ok()).then_some(())
+        (!t.exists() && copy(&f, &t)).then_some(())
     };
-    files.filter_map(copy).count()
+    files.filter_map(one).count()
 }
 
 fn copy_tree(from: &std::path::Path, to: &std::path::Path) -> usize {
@@ -227,7 +236,7 @@ fn copy_tree(from: &std::path::Path, to: &std::path::Path) -> usize {
         let (f, t) = (e.path(), to.join(e.file_name()));
         if f.is_dir() {
             n += copy_tree(&f, &t);
-        } else if !t.exists() && std::fs::copy(&f, &t).is_ok() {
+        } else if !t.exists() && copy(&f, &t) {
             n += 1;
         }
     }
@@ -255,7 +264,10 @@ mod tests {
         let of_account = tmp.join("saves/0123/wusel-engine/saves");
         std::fs::create_dir_all(&of_account).unwrap();
         std::fs::write(tmp.join("saves/old.s4save"), b"x").unwrap();
+        let long_ago = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+        std::fs::File::options().write(true).open(tmp.join("saves/old.s4save")).unwrap().set_modified(long_ago).unwrap();
         assert_eq!(copy_files(&tmp.join("saves"), &of_account), 1);
+        assert_eq!(std::fs::metadata(of_account.join("old.s4save")).unwrap().modified().unwrap(), long_ago);
         assert_eq!(copy_files(&tmp.join("saves"), &of_account), 0, "once");
         assert_eq!(copy_files(&tmp.join("saves/network"), &of_account), 0);
         assert_eq!(std::fs::read_dir(&of_account).unwrap().count(), 1);

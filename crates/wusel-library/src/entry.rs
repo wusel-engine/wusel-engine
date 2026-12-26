@@ -80,6 +80,18 @@ impl Permission {
     }
 }
 
+/// Who said yes, and when. The authors themselves, or whoever published their
+/// work on their behalf.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Allowed {
+    /// In general words, such as "the publisher of the collection": nobody's
+    /// name without need.
+    pub by: String,
+    /// `2026-12-26`
+    pub on: String,
+}
+
 /// The same words in several languages, by language tag. `und` = in no
 /// particular language, such as a name.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -130,6 +142,9 @@ pub struct Entry {
     /// The name of a licence (`GPL-3.0`), `not-stated`, or the author's words.
     pub licence: String,
     pub permission: Permission,
+    /// For [`Permission::Yes`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub allowed_by: Option<Allowed>,
     /// 0: not known.
     #[serde(skip_serializing_if = "is_zero")]
     pub players: u8,

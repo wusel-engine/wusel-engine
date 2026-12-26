@@ -19,6 +19,8 @@ mod real;
 #[path = "../../wusel-ui/examples/pages/words.rs"]
 #[allow(dead_code)]
 mod words;
+#[path = "../../wusel-ui/examples/pages/worked.rs"]
+mod worked;
 
 mod menu;
 mod pages;

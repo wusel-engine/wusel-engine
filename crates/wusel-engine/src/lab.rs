@@ -35,8 +35,10 @@ const FAR: u32 = 240;
 /// Steps of the slider for people and goods.
 const COUNTS: [u16; 8] = [1, 2, 5, 10, 20, 30, 50, 100];
 const RADIUS: (u16, u16) = (2, 30);
-/// After all of [`Number`]: how strong a player is.
-const STRENGTH: usize = Number::ALL.len();
+/// What the lines are compared by. (The strength is read from the states: also that of the time before a line parted.)
+const NUMBERS: [Number; 7] = [Number::Land, Number::Buildings, Number::Settlers, Number::Soldiers, Number::Goods, Number::Gold, Number::Beaten];
+/// After all of these: how strong a player is.
+const STRENGTH: usize = NUMBERS.len();
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Part {
@@ -110,8 +112,8 @@ impl Things {
     }
 }
 
-/// The numbers of a match in its course: by player and [`Number`], after so many seconds.
-type Course = Vec<[Vec<(u32, u32)>; Number::ALL.len()]>;
+/// The numbers of a match in its course: by player and the place in [`NUMBERS`], after so many seconds.
+type Course = Vec<[Vec<(u32, u32)>; NUMBERS.len()]>;
 
 fn course(m: &Match, whole: bool) -> Course {
     let (now, end) = (if whole { m.samples() } else { Vec::new() }, m.seconds() as u32);
@@ -119,7 +121,7 @@ fn course(m: &Match, whole: bool) -> Course {
         let before = m.chronicle().curve(p, n).map(|(minute, v)| (minute * 60, v)).filter(|c| c.0 < end || !whole);
         before.chain(now.get(usize::from(p) - 1).map(|s| (end, s[n as usize]))).collect()
     };
-    (1..=m.players()).map(|p| Number::ALL.map(|n| of(p, n))).collect()
+    (1..=m.players()).map(|p| NUMBERS.map(|n| of(p, n))).collect()
 }
 
 /// A line of the match and its last tick: what its numbers were read for.
@@ -395,6 +397,9 @@ pub fn number_name(n: Number) -> String {
         Number::Goods => tr!("flow-stat-goods"),
         Number::Gold => tr!("flow-stat-gold"),
         Number::Beaten => tr!("flow-stat-beaten"),
+        Number::Strength => tr!("flow-stat-strength"),
+        Number::Weapons => tr!("flow-stat-weapons"),
+        Number::Lost => tr!("flow-stat-lost"),
     }
 }
 
@@ -720,7 +725,7 @@ impl Lab {
     fn compare(&self, about: &About, rows: &mut Vec<Row>) -> String {
         let lines = about.past.lines();
         rows.push(self.faces(about, Press::Of));
-        rows.push(Row::Set(Press::Number.id(), tr!("lab-number"), Value::Choice(Number::ALL.into_iter().map(number_name).chain([tr!("lab-strength")]).collect(), self.number)));
+        rows.push(Row::Set(Press::Number.id(), tr!("lab-number"), Value::Choice(NUMBERS.into_iter().map(number_name).chain([tr!("lab-strength")]).collect(), self.number)));
         let at = usize::from(self.player) - 1;
         let own = course(about.game, false);
         let curve = |number: usize, now: bool| {
@@ -781,11 +786,13 @@ fn chart(lines: Vec<(usize, Vec<(u32, u32)>)>) -> Chart {
         color: color_of_line(*number),
         text: (number + 1).to_string().into(),
         points: points.iter().map(place).collect(),
+        ..Curve::default()
     };
     Chart {
         curves: lines.iter().filter(|l| !l.1.is_empty()).map(curve).collect(),
         up: (0..=top / step).map(|n| ((n * step) as f32 / top as f32, (n * step).to_string().into())).collect(),
         along: (0..=long / 60 / time).map(|n| ((n * time * 60) as f32 / long as f32, tr!("lab-axis", n = n * time).into())).collect(),
+        ..Chart::default()
     }
 }
 

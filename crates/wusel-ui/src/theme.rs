@@ -207,6 +207,7 @@ pub struct Look {
     pub fill: Color,
     /// At the lower edge.
     pub fill2: Color,
+    /// Clear: the text has the colours of what the box lies on.
     pub ink: Color,
     /// Less important text.
     pub note: Color,
@@ -730,6 +731,10 @@ impl Look {
         g("letters_down", F::Word(&mut self.letters_down));
     }
 }
+
+/// The sizes and the air of every page, for looks that differ only in what they are made of: read
+/// this first, and then the own file.
+pub const MEASURES: &str = include_str!("measures.theme");
 
 impl Theme {
     pub fn look(&self, s: Plate) -> &Look {

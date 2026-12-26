@@ -87,6 +87,7 @@
 //! | Load, settings | new | the original has them outside of a game |
 //! | End of the match | its picture, T | columns' edges, buttons, headline |
 //! | Diplomacy | new | as far as known, sides are chosen before the match |
+//! | Statistics | new | the original has numbers only after a match |
 //! | Letters, small map as a window, strip | new | for controllers and small views |
 //!
 //! # Differences from JSettlers
@@ -121,8 +122,11 @@
 //!   selected later shows its own page.
 //! - The table at the end fills the screen where its picture of 800 x 600 fits,
 //!   otherwise it is a window.
+//! - The statistics during a match are the only page with a window beside the panel, whose
+//!   buttons choose what stands there.
 
 pub mod art;
+pub mod curves;
 pub mod demo;
 pub mod fingers;
 pub mod game;

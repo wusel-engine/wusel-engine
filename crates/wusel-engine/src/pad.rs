@@ -36,6 +36,8 @@ pub enum Action {
     Before(Act),
     /// Scroll the view by screen pixels.
     Pan(f32, f32),
+    /// Where the left stick points while it chooses from the ring of orders ([`Pad::ringing`]).
+    Stick(f32, f32),
     Escape,
     ToggleFullscreen,
     /// The raw button (overlay menus bind buttons, not mouse clicks).
@@ -233,6 +235,8 @@ pub struct Pad {
     /// Controllers of people who read theirs elsewhere, since the last
     /// [`Pad::take_handed_out`].
     handed_out: Vec<(usize, String)>,
+    /// Views whose left stick points into the ring of orders instead of moving the pointer.
+    pub ringing: Vec<bool>,
 }
 
 /// A controller's device id: `pad:<canonical SDL GUID>#<n>`, `n` counting
@@ -369,6 +373,7 @@ impl Pad {
             slots: Vec::new(),
             wanted: crate::platform::get().party().into_iter().map(|d| Some(d).filter(|d| !d.is_empty())).collect(),
             handed_out: Vec::new(),
+            ringing: Vec::new(),
         }
     }
 
@@ -453,10 +458,13 @@ impl Pad {
                 continue;
             }
             let (w, h) = sizes[slot];
-            player.sticks(axes(&p), keys, clock);
+            let raw = axes(&p);
+            player.sticks(raw, keys, clock);
             let mut acts = Vec::new();
             let push = player.pointer();
-            if push != (0.0, 0.0) {
+            if self.ringing.get(slot) == Some(&true) {
+                acts.push(Action::Stick(raw[0], -raw[1]));
+            } else if push != (0.0, 0.0) {
                 acts.push(moved(pos, push, (w, h), dt));
             }
             player.done(keys, h.max(1) as f32, dt, &mut acts);
@@ -570,7 +578,9 @@ impl Pad {
         self.dpad = (0, 0);
         self.player.sticks(raw, keys, clock);
         let push = self.player.pointer();
-        if push != (0.0, 0.0) {
+        if self.ringing.first() == Some(&true) {
+            out.push(Action::Stick(raw[0], -raw[1]));
+        } else if push != (0.0, 0.0) {
             out.push(moved(&mut self.pos, push, size, dt));
         }
         self.player.done(keys, h, dt, &mut out);

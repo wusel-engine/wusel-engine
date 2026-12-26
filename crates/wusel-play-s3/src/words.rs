@@ -23,6 +23,13 @@ pub enum Word {
     Soldiers,
     Pages,
     Place,
+    // The ring of orders
+    GoThen,
+    March,
+    Halt,
+    OnlyWounded,
+    Patrol,
+    WorkThere,
     // States of a seat
     PressToPlay,
     LostDevice,
@@ -49,7 +56,7 @@ pub enum Word {
 }
 
 impl Word {
-    pub const ALL: [Self; 26] = [
+    pub const ALL: [Self; 32] = [
         Self::Choose,
         Self::Send,
         Self::Back,
@@ -58,6 +65,12 @@ impl Word {
         Self::Soldiers,
         Self::Pages,
         Self::Place,
+        Self::GoThen,
+        Self::March,
+        Self::Halt,
+        Self::OnlyWounded,
+        Self::Patrol,
+        Self::WorkThere,
         Self::PressToPlay,
         Self::LostDevice,
         Self::NothingToDo,
@@ -93,6 +106,18 @@ impl Word {
             Soldiers => "Soldaten|Soldiers|Soldati|Soldats|Żołnierze|Soldados|병사|兵士",
             Pages => "Seiten|Pages|Pagine|Pages|Strony|Páginas|페이지|ページ",
             Place => "Hier bauen|Build here|Costruisci qui|Construire ici|Buduj tutaj|Construir aquí|여기에 건설|ここに建てる",
+            GoThen => "Danach dorthin|Then go there|Poi vai lì|Puis aller là|Potem idź tam|Después ir allí|그다음 이동|次にそこへ",
+            March => {
+                "Hingehen ohne zu kämpfen|Go there without fighting|Vai lì senza combattere|Y aller sans combattre|\
+                 Idź tam bez walki|Ir allí sin luchar|싸우지 않고 이동|戦わずに移動"
+            }
+            Halt => "Halt|Halt|Alt|Halte|Stój|Alto|정지|停止",
+            OnlyWounded => {
+                "Nur die Verletzten|Only the wounded|Solo i feriti|Seulement les blessés|Tylko ranni|Solo los heridos|\
+                 부상자만|負傷者のみ"
+            }
+            Patrol => "Patrouillieren|Patrol|Pattuglia|Patrouiller|Patroluj|Patrullar|순찰|巡回",
+            WorkThere => "Dort arbeiten|Work there|Lavora lì|Travailler là|Pracuj tam|Trabajar allí|거기서 작업|そこで働く",
             PressToPlay => {
                 "Zum Mitspielen eine Taste drücken|Press a button to play|Premi un tasto per giocare|\
                  Appuyez sur un bouton|Naciśnij przycisk, by zagrać|Pulsa un botón para jugar|\

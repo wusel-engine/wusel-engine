@@ -199,6 +199,19 @@ impl Ui {
         Some(g.entities.get(id)?.pos.offset(x, y))
     }
 
+    /// How many of the selected units are badly wounded.
+    pub fn wounded(&self) -> usize {
+        self.snap.wounded.len()
+    }
+
+    /// The selected units hold the places where they stand (flag 8).
+    pub fn stand(&mut self) {
+        let player = self.player;
+        for &(id, pos) in &self.snap.units_pos {
+            self.commands.push(wusel_game::game::Command::MoveUnits { player, ids: vec![id], to: pos, flags: 8 });
+        }
+    }
+
     /// What a click with the right button on the interface leads to: the crosshair to
     /// what the second view of the map shows, a building's button to the next one of the
     /// kind (`open`: with its panel), one of the numbers the player has chosen to the next one it

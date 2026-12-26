@@ -153,8 +153,15 @@ pub struct Numbers {
     /// By tribe and vehicle type, -1 = as many as for all.
     pub shots: [[i32; 6]; TRIBES],
     pub ferry_load: i32,
+    /// Allies may board, whatever was agreed.
+    pub ferry_allies: i32,
     pub cart_load: i32,
     pub donkey_load: i32,
+    /// What donkeys, carts and trade ships bring is put down beside the market place or port, so they
+    /// set out even when it is full; donkeys and carts have a place of their own to arrive at.
+    pub trade_outside: i32,
+    /// Working areas may lie as far away as one likes, on any land.
+    pub work_anywhere: i32,
     /// 0: as many piles as the file says.
     pub ship_load: i32,
     pub founding_pioneers: i32,
@@ -281,8 +288,11 @@ impl Numbers {
             shots_per_good: 4,
             shots: [[-1; 6]; TRIBES],
             ferry_load: 15,
+            ferry_allies: 0,
             cart_load: 48,
             donkey_load: 16,
+            trade_outside: 0,
+            work_anywhere: 0,
             ship_load: 0,
             founding_pioneers: 8,
             founding_carriers: 2,
@@ -1069,7 +1079,10 @@ fn vehicle(w: &mut Walk, r: &mut Rules, id: u8, word: &str) {
         w.int(all, "range", Unit::Fields, &mut n.vehicle_range[id as usize], (3, 31));
     }
     match id {
-        crate::vehicle::vt::FERRY => w.int(all, "load", Unit::Pieces, &mut n.ferry_load, (5, 100)),
+        crate::vehicle::vt::FERRY => {
+            w.int(all, "load", Unit::Pieces, &mut n.ferry_load, (5, 100));
+            w.int(all, "allies", Unit::Switch, &mut n.ferry_allies, (0, 1));
+        }
         crate::vehicle::vt::TRANSPORT => {
             let piles = r.config.int("Vehicle", "TransportShipMaxPiles", 8).clamp(1, 64);
             let original = if n.ship_load > 0 { n.ship_load } else { piles * 8 };
@@ -1283,6 +1296,8 @@ fn general(w: &mut Walk, r: &mut Rules) {
     w.int(g, "machines.targets", Switch, &mut n.machines_all, (0, 1));
     w.int(g, "shooters.machines", Switch, &mut n.shooters_machines, (0, 1));
     w.int(g, "buildings.armor.share", Switch, &mut n.armor_share, (0, 1));
+    w.int(g, "trade.outside", Switch, &mut n.trade_outside, (0, 1));
+    w.int(g, "work.anywhere", Switch, &mut n.work_anywhere, (0, 1));
     w.int(g, "construction.attacked", Switch, &mut n.sites_attacked, (0, 1));
     w.config(g, "ammunition.mana", Points, c, ("MAGIC", "VikingWarmachineShotCost", 15), (1, 500));
     w.config(g, "repair.ships", Points, c, ("VEHICLE", "ShipRepairRate", 1), (0, 500));

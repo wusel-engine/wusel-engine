@@ -24,4 +24,5 @@ zune-jpeg = { version = "0.4", default-features = false, features = ["std", "x86
 png = "0.17"
 wgpu = "30.0.1"
 wusel-gpu = { path = "../wusel-gpu" }
+wusel-skin-village = { path = "../wusel-skin-village" }
 wusel-ui = { path = "../wusel-ui" }

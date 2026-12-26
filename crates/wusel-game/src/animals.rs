@@ -335,7 +335,7 @@ impl Game {
             } else if self.world.ground[i] >> 4 == 1 {
                 s.grass += 1;
             }
-            s.trees += (self.world.resource[i] >> 4 == TREE) as i32;
+            s.trees += (self.stands_at(i) >> 4 == TREE) as i32;
             s.town |= self.building_on(c).is_some();
         }
         s
@@ -444,7 +444,7 @@ impl Game {
                 let tree = Pos::new(sx * SQUARE + x, sy * SQUARE + y);
                 let behind = tree.offset(-1, -2);
                 if self.world.inside(tree)
-                    && self.world.resource[self.world.idx(tree)] >> 4 == TREE
+                    && self.stands_at(self.world.idx(tree)) >> 4 == TREE
                     && self.animal_cell_free(behind)
                 {
                     return Some(behind);

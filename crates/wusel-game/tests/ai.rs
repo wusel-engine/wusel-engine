@@ -643,21 +643,154 @@ fn growing_takes_nothing_from_a_town() {
     assert!(still > 60 && grown * 20 >= still * 19, "houses: {still} without, {grown} with growth");
 }
 
+/// Whoever hurts a sturdy computer player is attacked at once, also by a peaceful one if he goes on
+/// and on; not without the option, not in peace, and not by one that plays as the original's.
+#[test]
+fn who_provokes_a_computer_player_is_attacked() {
+    #[derive(Clone, Copy, PartialEq)]
+    enum Who {
+        Usual,
+        Peaceful,
+        Classic,
+        Patient,
+    }
+    // minutes until its first attack
+    let begins = |who: Who, hits: u32| -> Option<Option<u32>> {
+        let mut g = game(RUSH)?;
+        (g.tweaks.make_way, g.tweaks.sturdy_computers, g.tweaks.never_provoked) = (true, true, who == Who::Patient);
+        if who == Who::Peaceful {
+            g.set_ai_temper(1, false);
+        }
+        g.set_ai_classic(1, who == Who::Classic);
+        arm(&mut g, 1, 30);
+        g.set_ai(1, 2);
+        g.step(&[]);
+        let soldiers: Vec<_> = g.entities.iter().filter(|e| e.alive && e.owner == 1 && matches!(&e.kind, Kind::Settler(s) if s.stype == 29)).map(|e| e.id).collect();
+        (0..hits as usize).for_each(|k| g.decrease(soldiers[k % soldiers.len()], 1, 2));
+        let attacks = |g: &Game| g.ai.players[0].mil.as_ref().is_some_and(|m| m.attacks > 0);
+        Some((0..15 * 840).find(|_| {
+            g.step(&[]);
+            attacks(&g)
+        }).map(|t| t / 840))
+    };
+    let Some(usual) = begins(Who::Usual, 60) else { return };
+    let all: Vec<_> = std::thread::scope(|s| {
+        let others = [(Who::Usual, 5), (Who::Peaceful, 60), (Who::Peaceful, 300), (Who::Classic, 300), (Who::Patient, 300)];
+        let others: Vec<_> = others.into_iter().map(|(who, hits)| s.spawn(move || begins(who, hits).unwrap())).collect();
+        others.into_iter().map(|t| t.join().unwrap()).collect()
+    });
+    eprintln!("first attack after {usual:?} minutes; {all:?}");
+    assert!(usual.is_some() && all[2].is_some(), "nobody fights back");
+    assert_eq!([all[0], all[1], all[3], all[4]], [None; 4]);
+}
+
+/// Each of the three levels has soldiers of its own: with gold for them nobody of a lower one is
+/// trained, and when it is used up the weapons wait for more. The original's trains whoever comes.
+#[test]
+fn every_level_trains_its_own_soldiers() {
+    let trains = |level: u8, classic: bool| -> Option<[usize; 3]> {
+        let mut g = game(RUSH)?;
+        (g.tweaks.make_way, g.tweaks.sturdy_computers) = (true, true);
+        g.set_ai_classic(1, classic);
+        let barracks = arm(&mut g, 1, 12);
+        let start = g.players[0].start;
+        let at = Spiral::get().up_to(40).iter().map(|e| start.offset(e.dx.into(), e.dy.into())).find(|&c| g.check_build(1, 19, c).is_some()).expect("a place for a smelter");
+        g.place_finished_building(1, 19, at).unwrap();
+        // (the map's script gives everybody two in the first moment)
+        g.step(&[]);
+        g.set_ai(1, level);
+        let soldiers = |g: &Game| {
+            let of = |stype: u16| g.entities.iter().filter(|e| e.alive && e.owner == 1 && matches!(&e.kind, Kind::Settler(s) if s.stype == stype)).count();
+            [0, 1, 2].map(|l| of(29 + l) + of(32 + l))
+        };
+        let before = soldiers(&g);
+        for _ in 0..8 * 840 {
+            // (as long as there is gold, at every moment: with an enemy near it takes whoever it can get)
+            for pid in g.entities.building(barracks).unwrap().piles.clone() {
+                let pile = g.entities.pile_mut(pid).unwrap();
+                if pile.good == wusel_game::ids::good::GOLDBAR {
+                    pile.amount = 8;
+                }
+            }
+            g.step(&[]);
+        }
+        let now = soldiers(&g);
+        Some([0, 1, 2].map(|l| now[l].saturating_sub(before[l])))
+    };
+    let Some(easy) = trains(1, false) else { return };
+    let [normal, hard, original] = std::thread::scope(|s| {
+        [(2, false), (3, false), (3, true)].map(|(level, classic)| s.spawn(move || trains(level, classic).unwrap())).map(|t| t.join().unwrap())
+    });
+    eprintln!("trained: easy {easy:?}, normal {normal:?}, hard {hard:?}, original {original:?}");
+    assert!(easy[0] > 2 * (easy[1] + easy[2]) && easy[2] == 0, "easy: {easy:?}");
+    assert!(normal[0] == 0 && normal[1] > normal[2], "normal: {normal:?}");
+    assert!(hard[0] + hard[1] == 0 && hard[2] >= 3, "hard: {hard:?}");
+    assert!(original[0] > 0, "the original's: {original:?}");
+}
+
+/// Computer players of a savegame from before they had soldiers of their own level and patience
+/// (format 14) go on with that: an hour later both have more of everything.
+#[test]
+fn computer_players_of_old_savegames_go_on() {
+    use wusel_game::save_layout::{HISTORY, upgrade};
+    let Some(mut g) = game("Map/Multiplayer/Eris.map") else { return };
+    (g.tweaks.make_way, g.tweaks.sturdy_computers, g.tweaks.agreed.peace) = (true, true, 200);
+    g.set_ai(1, 3);
+    g.set_ai(2, 2);
+    (0..35 * 840).for_each(|_| g.step(&[]));
+    // as that version wrote it
+    let old = HISTORY.layouts.iter().find(|l| l.format == 14).unwrap().registry();
+    let old = HISTORY.convert(&bincode::serialize(&g).unwrap(), &HISTORY.current().registry(), &old).unwrap();
+    let mut h: Game = bincode::deserialize(&HISTORY.migrate(&old, 14).unwrap().1).unwrap();
+    upgrade(&mut h, 14);
+    h.rebuild_derived(rules());
+    let has = |g: &Game| [1u8, 2].map(|p| [land(g, p), finished(g, p), g.mil.players[usize::from(p) - 1].soldiers_produced as usize]);
+    let before = has(&h);
+    assert_eq!(before, has(&g));
+    (0..60 * 840).for_each(|_| h.step(&[]));
+    let after = has(&h);
+    eprintln!("land, buildings, soldiers: {before:?}, an hour later {after:?}");
+    assert!(before.iter().flatten().zip(after.iter().flatten()).all(|(b, a)| a > b));
+}
+
+/// Fields of a player that do not touch most of the land.
+fn lone_fields(g: &Game, p: u8) -> usize {
+    let mut seen = vec![false; g.world.cells()];
+    let mut parts = Vec::new();
+    for i in 0..g.world.cells() {
+        let (mut todo, mut n) = (vec![i], 0);
+        while let Some(i) = todo.pop() {
+            if g.world.owner[i] != p || std::mem::replace(&mut seen[i], true) {
+                continue;
+            }
+            n += 1;
+            let at = g.world.pos(i);
+            todo.extend(wusel_game::grid::DIRS.iter().map(|d| at.offset(d.0, d.1)).filter(|c| g.world.inside(*c)).map(|c| g.world.idx(c)));
+        }
+        parts.push(n);
+    }
+    parts.iter().sum::<usize>() - parts.iter().max().unwrap_or(&0)
+}
+
 /// The pioneers of a hard one go to nobody's land together, never more of them than it has
-/// carriers for.
+/// carriers for, and what they take is one with its land.
 #[test]
 fn pioneers_go_out_in_groups() {
     use wusel_game::specialists::PIONEER;
     let Some(mut g) = game(RUSH) else { return };
     (g.tweaks.make_way, g.tweaks.sturdy_computers) = (true, true);
     g.step(&[(0, Command::SetAi { player: 1, level: 3 })]);
-    let mut together = 0;
+    let (mut together, mut after) = (0, 0);
     for _ in 0..50 * 6 {
         (0..10_000 / 71).for_each(|_| g.step(&[]));
         let at: Vec<Pos> = g.entities.iter().filter(|e| e.alive && e.owner == 1 && matches!(&e.kind, Kind::Settler(s) if s.stype == PIONEER)).map(|e| e.pos).collect();
         assert!(at.len() <= 21, "{} pioneers", at.len());
         together = together.max(at.iter().map(|a| at.iter().filter(|b| a.dist(**b) < 24).count()).max().unwrap_or(0));
-        if together >= 4 {
+        after += i32::from(together >= 4);
+        if after > 60 {
+            let (alone, all) = (lone_fields(&g, 1), land(&g, 1));
+            eprintln!("{alone} fields of {all} alone");
+            assert!(alone * 50 <= all, "{alone} fields of {all} alone");
             return;
         }
     }
@@ -694,7 +827,7 @@ fn empty_houses_are_renewed() {
     assert_eq!((sturdy, renewed(false)), (true, Some(false)));
 }
 
-/// A hard one tears down small towers whose land others hold as well, away from everybody else, and
+/// A computer player tears down small towers whose land others hold as well, away from everybody else, and
 /// loses no land by it.
 #[test]
 fn towers_nobody_needs_are_torn_down() {
@@ -713,12 +846,24 @@ fn towers_nobody_needs_are_torn_down() {
         let (now, has) = (towers(&g), land(&g, 1));
         let lost: Vec<Pos> = before.iter().filter(|t| !now.contains(t)).map(|t| t.1).collect();
         assert!(lost.is_empty() || has >= had, "minute {minute}: {had} fields before, {has} without the towers at {lost:?}");
+        if minute == 30 {
+            // others all around one far from the enemy: now nobody needs it any more
+            let (base, enemy) = (g.players[0].start, g.players[1].start);
+            let far = now.iter().map(|t| t.1).filter(|t| t.dist(base) > 20).max_by_key(|t| t.dist(enemy)).expect("a tower");
+            for (dx, dy) in wusel_game::grid::DIRS {
+                let there = far.offset(14 * dx, 14 * dy);
+                let Some(at) = Spiral::get().up_to(8).iter().map(|e| there.offset(e.dx.into(), e.dy.into())).find(|&c| g.check_build(1, TOWER, c).is_some()) else { continue };
+                let id = g.place_finished_building(1, TOWER, at).unwrap();
+                assert!(g.ensure_tower(id));
+                g.add_soldier_to_start_tower(id, 29);
+            }
+        }
         for at in lost {
             let foreign = |c: Pos| g.world.inside(c) && !matches!(g.world.owner_at(c), 0 | 1);
             assert!(!Spiral::get().up_to(37).iter().any(|e| foreign(at.offset(e.dx.into(), e.dy.into()))), "minute {minute}: a tower at the border, {at:?}");
             gone += 1;
         }
-        (before, had) = (now, has);
+        (before, had) = if minute == 30 { (towers(&g), land(&g, 1)) } else { (now, has) };
     }
     // (how far it is from each to the next one and to the border)
     let border = |at: Pos| Spiral::get().entries.iter().map(|e| at.offset(e.dx.into(), e.dy.into())).find(|c| g.world.inside(*c) && !g.world.blocked(*c) && g.world.owner_at(*c) != 1).map_or(0, |c| c.dist(at));

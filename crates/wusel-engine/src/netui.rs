@@ -24,10 +24,14 @@ pub struct NetUi {
     draft: String,
     /// Whom the lines are for.
     pub to: Hearers,
+    /// Who has left, and who comes back.
+    pub(crate) absent: crate::absent::Absent,
     /// Why the last line was not sent, until the player has been told.
     pub refused: Option<String>,
     /// When each chat line arrived.
     times: Vec<Instant>,
+    /// So many of them come from the lobby, where everybody has read them.
+    pub before: usize,
     /// Single player pause.
     pub local_paused: bool,
     last_autosave: Option<Instant>,
@@ -120,21 +124,28 @@ impl NetUi {
         }
     }
 
-    /// Save a network game every few minutes (in the background) to
-    /// `saves/network/autosave.s4mp`.
-    pub fn autosave(&mut self, session: &Session, texture_set: u32) {
+    /// Whether a network game is to be saved now: every few minutes.
+    pub fn autosave_due(&mut self, session: &Session) -> bool {
+        if session.roster().is_none() {
+            return false;
+        }
+        let since = self.last_autosave.get_or_insert_with(Instant::now);
+        let due = since.elapsed() >= AUTOSAVE && self.saving.as_ref().is_none_or(|h| h.is_finished());
+        if due {
+            self.last_autosave = Some(Instant::now());
+        }
+        due
+    }
+
+    /// Save it (in the background) to `saves/network/autosave.s4mp`. `desk`: what lists show of it.
+    pub fn autosave(&mut self, session: &Session, texture_set: u32, desk: crate::savegame::Desk) {
         let Some(roster) = session.roster() else {
             return;
         };
-        let due = self.last_autosave.get_or_insert_with(Instant::now);
-        if due.elapsed() < AUTOSAVE || self.saving.as_ref().is_some_and(|h| !h.is_finished()) {
-            return;
-        }
-        self.last_autosave = Some(Instant::now());
         let kept = session.kept();
         self.saving = Some(std::thread::spawn(move || {
             let path = crate::savegame::network_dir().join(crate::savegame::slot("autosave") + ".s4mp");
-            match kept.crew().and_then(|crew| crate::savegame::save_network(&path, &kept.game, &crew, texture_set, &roster)) {
+            match kept.crew().and_then(|crew| crate::savegame::save_network_with(&path, &kept.game, &crew, texture_set, &desk, &roster)) {
                 Ok(()) => log::info!("autosaved {}", path.display()),
                 Err(e) => log::warn!("autosave failed: {e:#}"),
             }
@@ -148,12 +159,15 @@ impl NetUi {
 
     /// The numbers of the chat lines that are to be seen: the last ones, for a while.
     pub fn shown(&mut self, session: &Session) -> Vec<usize> {
-        let n = session.chat().len();
+        self.shown_of(session.chat().len())
+    }
+
+    fn shown_of(&mut self, n: usize) -> Vec<usize> {
         while self.times.len() < n {
             self.times.push(Instant::now());
         }
         let open = self.input.is_some();
-        let lines: Vec<usize> = (0..n).filter(|&i| open || self.times[i].elapsed() < SHOW).collect();
+        let lines: Vec<usize> = (0..n).filter(|&i| open || i >= self.before && self.times[i].elapsed() < SHOW).collect();
         lines[lines.len().saturating_sub(LINES)..].to_vec()
     }
 
@@ -252,6 +266,16 @@ mod tests {
             write(&mut line, &letter.repeat(5));
             assert_eq!((line.chars().count(), line.len()), (MOST, MOST * wide));
         }
+    }
+
+    /// What was said in the lobby stands there only for whoever writes.
+    #[test]
+    fn lines_of_the_lobby() {
+        let mut net = NetUi { before: 2, ..NetUi::default() };
+        assert!(net.shown_of(2).is_empty());
+        assert_eq!(net.shown_of(3), [2]);
+        net.input = Some(String::new());
+        assert_eq!(net.shown_of(3), [0, 1, 2]);
     }
 
     #[test]

@@ -1168,7 +1168,7 @@ impl EcoAi {
             _ => {}
         }
         if pa.sturdy(g) {
-            v = Self::grown(pa, good_, t, v);
+            v = Self::grown(g, pa, good_, t, v);
         }
         match pa.dial(dial::WAR_GOODS) {
             Some(p) if !matches!(good_, good::STONE | good::BOARD) => v * p / 100,
@@ -1475,7 +1475,7 @@ impl EcoAi {
     }
 
     /// Prerequisite rules.
-    pub(super) fn prerequisite(pa: &PlayerAi, t: u16) -> bool {
+    pub(super) fn prerequisite(g: &Game, pa: &PlayerAi, t: u16) -> bool {
         let w = |x: u16| Self::working(pa, x) > 0;
         let pg = |x: u16, p: u8| Self::progress_gt(pa, x, p);
         match t {
@@ -1483,7 +1483,8 @@ impl EcoAi {
             b::SLAUGHTER => pg(b::RANCH, 10) && w(b::WEAPONSMITH),
             b::MILL | b::RANCH => w(b::GRAINFARM),
             b::BAKERY => pg(b::MILL, 5) && w(b::WEAPONSMITH),
-            b::GOLDMINE => w(b::BARRACKS),
+            // (its first soldiers shall be good ones)
+            b::GOLDMINE => w(b::BARRACKS) || w(b::SMELTIRON) && Self::gold_first(g, pa),
             b::SMELTGOLD => pg(b::GOLDMINE, 15),
             b::SMELTIRON => w(b::COALMINE) && w(b::IRONMINE),
             b::TOOLSMITH => pg(b::SMELTIRON, 15),
@@ -1740,7 +1741,7 @@ impl EcoAi {
             self.want_buildings(g, player, pa);
             self.clear_wood(g, player, pa);
             let skill = pa.skill();
-            if skill.tears_down > 0 {
+            if !g.tweaks.keeps_towers {
                 self.tear_down(g, player, pa);
             }
             if skill.pioneers > 0 {
@@ -1803,7 +1804,7 @@ impl EcoAi {
                 }
             }
         }
-        begun || Self::is_wanted(pa, s.btype) || Self::prerequisite(pa, s.btype)
+        begun || Self::is_wanted(pa, s.btype) || Self::prerequisite(g, pa, s.btype)
     }
 
     /// People manager.
@@ -1887,7 +1888,7 @@ impl EcoAi {
         }
         // demolish surplus residences
         let tribe = g.tribe_of(player);
-        let capa = |t: u16| super::info(g, tribe, t).map_or(0, |i| i.dummy.max(0));
+        let capa = |t: u16| super::info(g, tribe, t).map_or(0, |i| i32::from(g.residents(player, &i)));
         let space: i32 = c
             .buildings
             .iter()
@@ -2296,7 +2297,7 @@ impl EcoAi {
         };
         let cells = (0..SQ * SQ).map(|k| Pos::new(sx * SQ + k % SQ, sy * SQ + k / SQ)).filter(|&p| g.world.inside(p));
         cells
-            .map(|p| (p, g.world.resource[g.world.idx(p)]))
+            .map(|p| (p, g.stands_at(g.world.idx(p))))
             .filter(|&(p, r)| r >> 4 == kind && r & 15 > 0 && g.eco_of(p.offset(beside, beside)) == eco)
             .map(|(_, r)| u32::from(r & 15))
             .sum()
@@ -2487,14 +2488,17 @@ impl EcoAi {
             }
             b::BARRACKS if built && !c.done => {
                 c.done = true;
-                g.ai_cmd(
-                    player,
-                    Command::RecruitOrder {
-                        id: c.id,
-                        slot: 0,
-                        delta: 2,
-                    },
-                );
+                // (each of the three levels orders its own soldiers: `MilAi::levels`)
+                if !pa.has_ways_of_its_own(g) {
+                    g.ai_cmd(
+                        player,
+                        Command::RecruitOrder {
+                            id: c.id,
+                            slot: 0,
+                            delta: 2,
+                        },
+                    );
+                }
             }
             b::VINEYARD | b::TEQUILA | b::MEAD | b::BREWERY | b::DISTILLERY => {
                 if self.count_all(pa, b::SMALLTEMPLE) == 0 {
@@ -2923,7 +2927,7 @@ impl EcoAi {
             if w.owner[i] != player || w.flags[i] & crate::world::flag::PLACEMENT != 0 {
                 continue;
             }
-            let r = w.resource[i];
+            let r = g.stands_at(i);
             if (r >> 4 == 6 || r >> 4 == 7) && r & 15 > 0 {
                 continue;
             }

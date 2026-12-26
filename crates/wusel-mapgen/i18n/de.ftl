@@ -131,12 +131,13 @@ gen-passes-help = Wie viele Wege von einem Nachbarn zum nächsten führen.
 gen-pass-width = Breite der Durchgänge
 gen-pass-width-help = Wie breit die Wege zwischen Nachbarn sind.
 gen-middle = Mitte der Karte
-gen-middle-help = Was in der Mitte der Karte liegt.
+gen-middle-help = Was in der Mitte der Karte liegt. Der Hügel birgt Gold, Waffen und volle Berge; ringsum liegt ein Sumpf mit einem Durchgang für jeden Spieler.
 gen-middle-nothing = Nichts Besonderes
 gen-middle-mountain = Ein Berg mit allen Erzen
 gen-middle-gold = Ein Berg voller Gold
 gen-middle-lake = Ein See
 gen-middle-treasure = Ein Schatz
+gen-middle-hill = Ein umkämpfter Hügel
 
 # Mountains
 
@@ -256,6 +257,8 @@ gen-preset-sea-trade = Seehandel
 gen-preset-sea-trade-help = Eine Insel für jeden, noch mehr zum Besiedeln, überall Häfen.
 gen-preset-gold-rush = Goldrausch
 gen-preset-gold-rush-help = Ein Berg voller Gold in der Mitte, anderswo kaum etwas.
+gen-preset-king-of-the-hill = King of the Hill
+gen-preset-king-of-the-hill-help = Gold, Waffen und volle Berge auf einem Hügel in der Mitte, mit einem Durchgang für jeden Spieler.
 gen-preset-twelve = Zwölf Spieler
 gen-preset-twelve-help = Ein riesiger Kontinent für einen langen Abend.
 gen-preset-valleys = Bergtäler

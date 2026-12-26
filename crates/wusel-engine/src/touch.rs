@@ -3,7 +3,8 @@
 //!
 //! - tap: left click (press + release at the finger)
 //! - hold still for half a second, then lift: right click (move order)
-//! - hold still, then drag: left drag (selection box)
+//! - hold still, then drag: left drag (selection box); while somebody is selected, another
+//!   order ([`TouchInput::ring`], `wusel_input::ring`)
 //! - drag: scrolls the map (middle-button drag); in the menu it scrolls lists;
 //!   in select mode (touch button) it draws a selection box right away
 //! - two fingers: pinch to zoom (mouse wheel) and pan at the same time
@@ -58,6 +59,8 @@ enum Mode {
     Pan,
     /// Held, then dragged: left-button drag.
     Box,
+    /// The same with the ring of orders: a right click when it lifts.
+    Ring,
     /// Two fingers: zooming (and panning) until one of them lifts.
     Pinch,
 }
@@ -75,9 +78,13 @@ pub struct TouchInput {
     last: (f64, f64),
     /// Finger movement below this many pixels is still a tap.
     slop: f64,
+    /// The finger that is on the line at the top, and where it began.
+    line: Option<(u64, (f64, f64))>,
     /// Select mode (touch button): a one-finger drag draws a selection box
     /// instead of moving the map.
     pub select: bool,
+    /// Where the finger came down a held one chooses an order from a ring.
+    pub ring: bool,
 }
 
 impl Default for TouchInput {
@@ -92,7 +99,9 @@ impl Default for TouchInput {
             scroll_acc: 0.0,
             last: (0.0, 0.0),
             slop: 24.0,
+            line: None,
             select: false,
+            ring: false,
         }
     }
 }
@@ -167,6 +176,12 @@ impl TouchInput {
         self.passed = Instant::now();
     }
 
+    /// Where the ring of orders is open: the place the finger came down at.
+    pub fn ringing(&self) -> Option<(f64, f64)> {
+        let held = self.mode == Mode::Pending && self.rested >= HOLD && self.ring && !self.select;
+        (held || self.mode == Mode::Ring).then_some(self.start)
+    }
+
     /// No finger down.
     pub fn idle(&self) -> bool {
         self.fingers.is_empty()
@@ -176,6 +191,25 @@ impl TouchInput {
     pub fn let_go(&mut self) {
         self.fingers.clear();
         self.mode = Mode::Idle;
+    }
+
+    /// Whether this finger, which is lifted now, has only tapped where a match says what it is waiting
+    /// for: in the middle, in all games at most a fifth of the way down.
+    pub fn taps_line(&mut self, t: &Touch, (w, h): (u32, u32), scale: f32) -> bool {
+        let (x, y) = (t.location.x, t.location.y);
+        match t.phase {
+            TouchPhase::Started => {
+                let on = (0.2..0.8).contains(&(x / f64::from(w))) && y < 0.2 * f64::from(h) + 45.0 * f64::from(scale);
+                self.line = on.then_some((t.id, (x, y)));
+                false
+            }
+            TouchPhase::Moved => false,
+            TouchPhase::Ended => self.line.take().is_some_and(|(id, at)| id == t.id && (x - at.0).abs() + (y - at.1).abs() <= self.slop),
+            TouchPhase::Cancelled => {
+                self.line = None;
+                false
+            }
+        }
     }
 
     /// The mouse events for one touch event. `menu`: the main menu is shown
@@ -216,7 +250,9 @@ impl TouchInput {
                     Mode::Pending => {
                         let d = (p.0 - self.start.0).abs() + (p.1 - self.start.1).abs();
                         if d > self.slop {
-                            if (self.select || self.rested >= HOLD) && !menu {
+                            if self.ringing().is_some() && !menu {
+                                self.mode = Mode::Ring;
+                            } else if (self.select || self.rested >= HOLD) && !menu {
                                 self.mode = Mode::Box;
                                 out.push(moved(self.start.0, self.start.1));
                                 out.push(button(MouseButton::Left, true));
@@ -230,7 +266,7 @@ impl TouchInput {
                             out.extend(self.drag(p, menu));
                         }
                     }
-                    Mode::Pan | Mode::Box => out.extend(self.drag(p, menu)),
+                    Mode::Pan | Mode::Box | Mode::Ring => out.extend(self.drag(p, menu)),
                     Mode::Pinch => {
                         let s = self.spread();
                         if self.pinch > 1.0 && s > 1.0 {
@@ -262,6 +298,11 @@ impl TouchInput {
                         out.push(moved(self.start.0, self.start.1));
                         out.push(button(b, true));
                         out.push(button(b, false));
+                    }
+                    Mode::Ring if !cancelled => {
+                        out.push(moved(self.start.0, self.start.1));
+                        out.push(button(MouseButton::Right, true));
+                        out.push(button(MouseButton::Right, false));
                     }
                     Mode::Pan if !menu => out.push(button(MouseButton::Middle, false)),
                     Mode::Box => {
@@ -356,6 +397,20 @@ mod tests {
         assert_eq!(names(&up), ["move", "LeftPressed", "LeftReleased"]);
     }
 
+    /// Only a tap on the line itself counts, not a hand that drags the map there.
+    #[test]
+    fn the_line_at_the_top() {
+        let mut t = TouchInput::default();
+        let mut finger = |from: (f64, f64), to: (f64, f64)| {
+            let mut one = |phase, (x, y)| t.taps_line(&touch(1, phase, x, y), (1000, 500), 1.0);
+            assert!(!one(TouchPhase::Started, from) && !one(TouchPhase::Moved, to));
+            one(TouchPhase::Ended, to)
+        };
+        assert!(finger((500.0, 110.0), (503.0, 112.0)) && finger((400.0, 20.0), (400.0, 20.0)));
+        assert!(!finger((500.0, 110.0), (600.0, 112.0)), "drags the map");
+        assert!(!finger((500.0, 300.0), (500.0, 300.0)) && !finger((50.0, 110.0), (50.0, 110.0)), "somewhere else");
+    }
+
     #[test]
     fn drag_pans_with_the_middle_button() {
         let mut t = TouchInput::default();
@@ -431,6 +486,36 @@ mod tests {
             t.pass();
         }
         assert_eq!(lifts(&mut t), ["move", "RightPressed", "RightReleased"]);
+    }
+
+    #[test]
+    fn a_held_finger_turns_the_ring() {
+        let mut t = TouchInput { ring: true, ..TouchInput::default() };
+        let rest = |t: &mut TouchInput| {
+            for _ in 0..12 {
+                std::thread::sleep(HOLD / 10);
+                t.pass();
+            }
+        };
+        t.handle(touch(1, TouchPhase::Started, 100.0, 100.0), false);
+        assert_eq!(t.ringing(), None);
+        rest(&mut t);
+        assert_eq!(t.ringing(), Some((100.0, 100.0)));
+        let m = t.handle(touch(1, TouchPhase::Moved, 200.0, 100.0), false);
+        assert_eq!(names(&m), ["move"]);
+        assert_eq!(t.ringing(), Some((100.0, 100.0)));
+        let up = t.handle(touch(1, TouchPhase::Ended, 200.0, 100.0), false);
+        assert_eq!(names(&up), ["move", "RightPressed", "RightReleased"]);
+        assert_eq!(t.ringing(), None);
+        // a second finger ends it without an order
+        t.handle(touch(1, TouchPhase::Started, 100.0, 100.0), false);
+        rest(&mut t);
+        t.handle(touch(1, TouchPhase::Moved, 200.0, 100.0), false);
+        t.handle(touch(2, TouchPhase::Started, 300.0, 100.0), false);
+        assert_eq!(t.ringing(), None);
+        t.handle(touch(1, TouchPhase::Ended, 200.0, 100.0), false);
+        let up = t.handle(touch(2, TouchPhase::Ended, 300.0, 100.0), false);
+        assert_eq!(names(&up), ["MiddleReleased"]);
     }
 
     #[test]

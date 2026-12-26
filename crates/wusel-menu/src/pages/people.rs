@@ -204,6 +204,7 @@ impl Menu {
             least,
             align: if matches!(w, Len::Units(_)) { 0.5 } else { 0.0 },
             drop,
+            above: false,
         };
         let columns = vec![
             column("", Len::Units(56.0), 56.0, 0),

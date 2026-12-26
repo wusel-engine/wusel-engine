@@ -149,7 +149,8 @@ pub enum Msg {
     /// large ones, such as the orders of a hundred players in one tick).
     Packed(Vec<u8>),
     /// Guest → host, again and again while people arrange the match: how
-    /// this machine is doing, and that it still is there.
+    /// this machine is doing, and that it still is there. In a match: that it is
+    /// loading it, and once that it is there (since 25; [`crate::loading`]).
     Stand(Stand),
     /// Host → guests, when it changes: how all others are doing, and that
     /// the host is looking for something else to play.
@@ -173,6 +174,14 @@ pub enum Msg {
     /// (since 21).
     Begins {
         ms: u16,
+    },
+    /// Host → guests, when it changes: the match stands still for these machines, which are still
+    /// loading it (the first player of each, 0: who watches). After so many milliseconds it goes on
+    /// without them (0: nobody can say, the host itself is loading, and says it again and again).
+    /// None: it does not. (since 25)
+    Waits {
+        players: Vec<u8>,
+        ms: u32,
     },
     // New kinds go here, and nowhere else: see above.
 }
@@ -505,6 +514,7 @@ mod forms {
             ("release", Msg::Release(release)),
             ("talk", Msg::Talk { by: 1, from: text("a"), to: vec![2, 5], text: text("b") }),
             ("begins", Msg::Begins { ms: 3000 }),
+            ("waits", Msg::Waits { players: vec![1, 3], ms: 90_000 }),
         ];
         let wishes = [
             ("wish-join", Wish::Join { local: 1, name: text("n"), device: Device::Touch }),

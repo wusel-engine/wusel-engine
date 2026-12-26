@@ -12,7 +12,7 @@ use wusel_play_s3::options::{Options, Style};
 use wusel_play_s3::{Files, Guise, Mode, Out, trial};
 use wusel_s3::kinds::{BuildingKind, People};
 use wusel_s3::state::{Options as Rules, State};
-use wusel_ui_s3::game::Action;
+use wusel_ui_s3::game::{Action, Standing, Sums};
 use wusel_ui_s3::item::Act;
 use wusel_ui_s3::pages::Page;
 
@@ -176,6 +176,43 @@ fn a_key_and_a_button() {
     assert_eq!(asked(&mut desk), 0);
 }
 
+/// How the match stands: a button and a key, both only with the option. The client gives the
+/// numbers while somebody reads them.
+#[test]
+fn the_statistics() {
+    let Some(mut desk) = desk_of(&[Some(0)], &OWN, options(), &[]) else { return };
+    let button = |act: &Act| matches!(act, Act::Show(Page::Standing));
+    let state = desk.state.clone();
+    for on in [false, true] {
+        let mut options = options();
+        options.ui.statistics = on;
+        desk.table.set_options(&state, options);
+        desk.key(Key::F8);
+        assert_eq!(desk.table.reads_standing(), on);
+        if on {
+            desk.key(Key::F8);
+            assert!(!desk.table.reads_standing());
+        }
+        desk.table.place_mut(0).show(Page::System);
+        desk.wait(0.5);
+        assert_eq!(desk.has_control(0, button), on);
+        if !on {
+            desk.table.place_mut(0).show(Page::System);
+        }
+    }
+    let at = desk.at_control(0, button);
+    desk.click(at);
+    assert!(desk.table.reads_standing());
+    let leaf = |act: &Act| matches!(act, Act::First(1));
+    assert!(!desk.has_control(0, leaf));
+    let table = |name: &str| Sums { name: name.into(), columns: vec!["Land".into()], rows: vec![([200, 0, 0], "Anna".into(), vec!["7".into()])] };
+    desk.table.client().standing = Some(Standing { tables: vec![table("One"), table("Two")], courses: Vec::new() }.into());
+    desk.wait(0.1);
+    let at = desk.at_control(0, leaf);
+    desk.click(at);
+    assert!(desk.table.reads_standing());
+}
+
 /// The key for the production chains leads to the building that is selected.
 #[test]
 fn the_production_chains() {
@@ -203,6 +240,25 @@ fn the_production_chains() {
     desk.table.set_options(&state, with(false));
     desk.key_with(Key::ShiftLeft, Key::F1);
     assert_eq!(asked(&mut desk), []);
+}
+
+/// The key for the page that compares everybody, and nothing without the option.
+#[test]
+fn the_statistics_of_the_match() {
+    let with = |standing| {
+        let mut options = options();
+        options.ui.standing = standing;
+        options
+    };
+    let Some(mut desk) = desk_of(&[Some(0)], &OWN, with(true), &[]) else { return };
+    let asked = |desk: &mut Desk| std::mem::take(&mut desk.outs).into_iter().filter(|o| matches!(o, Out::Standing)).count();
+    asked(&mut desk);
+    desk.key_with(Key::ShiftLeft, Key::F8);
+    assert_eq!(asked(&mut desk), 1);
+    let state = desk.state.clone();
+    desk.table.set_options(&state, with(false));
+    desk.key_with(Key::ShiftLeft, Key::F8);
+    assert_eq!(asked(&mut desk), 0);
 }
 
 /// Whoever plays alone finds the panel for trying things in the game menu, and nobody else does.

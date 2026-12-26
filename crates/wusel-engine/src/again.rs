@@ -571,7 +571,12 @@ fn go_on(mut v: Box<Viewer>, behind: &mut Option<Box<Viewer>>) -> Go {
         let places = g.players.iter().map(|p| (*p > 0).then_some(*p)).collect();
         (Session::Guest(g), places)
     } else {
-        let game = match v.moment() {
+        let loading = v.room.as_mut().map(Room::load);
+        let game = v.moment();
+        if let (Some(room), Some(loading)) = (&mut v.room, loading) {
+            room.loaded(loading);
+        }
+        let game = match game {
             Ok(game) => game,
             Err(e) => {
                 log::warn!("playing on: {e:#}");

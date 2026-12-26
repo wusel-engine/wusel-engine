@@ -1098,7 +1098,7 @@ pub struct Numbers {
     /// The same for [`Stat::field`], such as `cost.boards`. Else the text
     /// `stat-cost-boards`.
     pub fields: HashMap<String, String>,
-    /// What a number means, by [`Stat::field`], where its name does not say it.
+    /// What a number means: `wusel_catalog::numbers::Words::helps`.
     pub helps: HashMap<String, String>,
     /// Options ([`Opt::key`]) that give the game other usual numbers, each with
     /// those that differ.
@@ -1111,6 +1111,10 @@ pub struct Numbers {
 }
 
 impl Numbers {
+    pub(crate) fn help(&self, s: &Stat) -> Option<&str> {
+        wusel_catalog::numbers::help_of(&self.helps, s)
+    }
+
     /// Makes the numbers of those bases that are `on` the usual ones, and those of a balance on
     /// top of them. False if they were already.
     pub(crate) fn choose_bases(&mut self, on: Vec<bool>, balance: i32) -> bool {
@@ -1532,6 +1536,8 @@ pub enum Update {
     Ready(String),
     /// There is this version, but nothing can be written to where the program lies.
     Closed(String),
+    /// There is this version, but no room for it: so many bytes are missing.
+    Full(String, u64),
 }
 
 impl Update {
@@ -1539,7 +1545,7 @@ impl Update {
     pub fn version(&self) -> Option<&str> {
         match self {
             Update::There(v) | Update::Loading(v, _) | Update::Ready(v) => Some(v),
-            Update::None | Update::Closed(_) => None,
+            Update::None | Update::Closed(_) | Update::Full(..) => None,
         }
     }
 }
@@ -1562,9 +1568,18 @@ pub struct Outcome {
     pub title: String,
     pub text: String,
     pub seconds: u64,
-    pub tables: Vec<Score>,
-    /// Shown as curves.
+    /// It still goes on, or it is a replay: this is how it stands.
+    pub running: bool,
+    /// Those who play together one after another; the winners first, then who lasted longest.
+    pub players: Vec<Contender>,
+    /// The second it was decided, if anybody knows.
+    pub decided: Option<u32>,
+    /// What the goal of the match counts, by player, if it had one of its own.
+    pub goal: Option<(String, Vec<(u8, String)>)>,
+    /// Their numbers now, and in the course of the match. Who has none there keeps them secret.
     pub courses: Vec<Course>,
+    /// The people here can go to any moment of it.
+    pub rewatch: bool,
     /// The campaign goes on.
     pub next: bool,
     pub again: bool,
@@ -1574,20 +1589,71 @@ pub struct Outcome {
     pub cheated: bool,
 }
 
-/// A table of numbers: buildings, settlers, soldiers …
+/// Somebody who plays or played in a match.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Score {
+pub struct Contender {
+    pub number: u8,
     pub name: String,
-    pub columns: Vec<String>,
-    /// Player number, name, colour (`gfx::player_color`), values.
-    pub rows: Vec<(u8, String, u8, Vec<String>)>,
+    /// `gfx::player_color`
+    pub color: u8,
+    pub tribe: Option<Tribe>,
+    /// 0: alone.
+    pub team: u8,
+    pub won: bool,
+    /// The second they were out of it; 0: nobody knows when.
+    pub out: Option<u32>,
+    /// One of the people at this screen.
+    pub here: bool,
 }
 
 /// A number of everybody in the course of the match.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Course {
     pub name: String,
+    /// Over its column in the table; empty: the name.
+    pub short: String,
+    /// Behind every number: `%`.
+    pub unit: &'static str,
+    /// Those of a team can be added.
+    pub sums: bool,
+    /// Where the table has no room for all numbers, those with the highest go first; 0: never.
+    pub spare: u8,
+    /// Everybody's part of what all have together, in percent, one above the other. All lines
+    /// have the same times then.
+    pub shares: bool,
+    /// What else is known about it.
+    pub more: More,
     pub lines: Vec<Line>,
+}
+
+/// Another way to look at a number, one press away from its curves.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum More {
+    #[default]
+    Nothing,
+    /// Curves again: shares of the whole, or how many in a minute.
+    Course(Box<Course>),
+    /// What it is made of now.
+    Table(Score),
+}
+
+impl More {
+    pub fn name(&self) -> Option<&str> {
+        match self {
+            More::Nothing => None,
+            More::Course(c) => Some(&c.name),
+            More::Table(t) => Some(&t.name),
+        }
+    }
+}
+
+/// A table of everybody.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Score {
+    pub name: String,
+    pub columns: Vec<String>,
+    /// Player number, name, colour (`gfx::player_color`), a number for each column.
+    pub rows: Vec<(u8, String, u8, Vec<u32>)>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

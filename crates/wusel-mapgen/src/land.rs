@@ -14,6 +14,7 @@
 //! homes are equally far.
 
 use crate::Note;
+use crate::hill::Hill;
 use crate::num::{Random, hash, ranks, root};
 use crate::plan::{Class, Plan};
 use crate::recipe::Values;
@@ -282,7 +283,16 @@ fn middle(plan: &mut Plan, set: &Values, fixed: &mut [i8], wobble: &[i32], apart
     let near = near.map(|(c, s)| plan.space.distance(c, s) / STEP).min().unwrap_or(0);
     let (least, most) = if plan.has_triangles() { (4, 12) } else { (11, 46) };
     let gap = if apart { plan.rules.strait } else { 3 };
-    let r = (plan.spacing / 6).clamp(least, most).min((near - set.n("start_area") - gap - 2) * 3 / 4);
+    let mut r = (plan.spacing / 6).clamp(least, most).min((near - set.n("start_area") - gap - 2) * 3 / 4);
+    // land beyond what stands in the middle
+    let mut more = 0;
+    if what == "hill" {
+        // (swamp close to water becomes grass there, and the ring round the hill would be open)
+        more = if plan.has_triangles() { 4 } else { 0 };
+        let room = near - set.n("start_area") - gap;
+        plan.hill = Hill::new(plan, &centres, if apart { room - more } else { room });
+        r = plan.hill.as_ref().map_or(0, |h| h.r);
+    }
     if r < least {
         plan.notes.push(Note::NoRoom("something in the middle"));
         return;
@@ -294,10 +304,10 @@ fn middle(plan: &mut Plan, set: &Values, fixed: &mut [i8], wobble: &[i32], apart
         }
         let d = centres.iter().map(|&c| plan.space.distance(c, i)).min().unwrap_or(0) / STEP;
         // no perfect circles
-        let d = if d <= r + ring + 6 { (d * (1000 + wobble[i].clamp(-600, 600) / 2) / 1000).min(d + 2) } else { d };
-        if d <= r {
+        let d = if d <= r + more + ring + 6 { (d * (1000 + wobble[i].clamp(-600, 600) / 2) / 1000).min(d + 2) } else { d };
+        if d <= r + more {
             fixed[i] = if what == "lake" { -1 } else { 1 };
-        } else if d <= r + ring {
+        } else if d <= r + more + ring {
             fixed[i] = -1;
         } else if what == "lake" && d <= r + 6 {
             fixed[i] = fixed[i].max(1);
@@ -388,10 +398,15 @@ fn connect(plan: &mut Plan, set: &Values, seed: u64, keep: &[bool], apart: bool)
     let wide = if plan.has_triangles() { 2 } else { 6 };
     let wobble = plan.noise(seed, "bridges", if plan.has_triangles() { 10 } else { 30 }, 4);
     let mut number = plan.lands().0;
-    for a in 1..plan.sites.len() {
-        let Some(b) = (0..a).rev().find(|&b| plan.lands[a] == plan.lands[b]) else { continue };
+    let own = |a: usize| (0..a).rev().find(|&b| plan.lands[a] == plan.lands[b]).map(|b| (plan.sites[a], plan.sites[b]));
+    let mut pairs: Vec<(usize, usize)> = (1..plan.sites.len()).filter_map(own).collect();
+    if let Some(hill) = plan.hill.as_ref().filter(|_| !apart) {
+        // a hill nobody can reach would be of no use
+        let nearest = |c: usize| plan.sites.iter().copied().min_by_key(|&s| (plan.space.distance(c, s), s));
+        pairs.extend(hill.centres.iter().filter_map(|&c| Some((c, nearest(c)?))));
+    }
+    for (from, to) in pairs {
         for _ in 0..8 {
-            let (from, to) = (plan.sites[a], plan.sites[b]);
             if number[from] != 0 && number[from] == number[to] {
                 break;
             }

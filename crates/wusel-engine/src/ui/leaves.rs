@@ -123,7 +123,7 @@ impl Ui {
     /// The wheel over a page: over the chart of the statistics it makes the curves higher or
     /// lower as their two buttons do, over the players it turns to the others, over pictures of
     /// chosen units it takes some out and in again, `steps` times.
-    /// False if it does nothing there (then it is for the map).
+    /// False if it does nothing there (see [`Self::wheel_is_for_land`]).
     pub fn wheel(&mut self, (x, y): (f32, f32), up: bool, steps: u32) -> bool {
         if self.news_wheel((x, y), up, steps) || self.wheel_units((x, y), up, steps) {
             return true;
@@ -146,11 +146,22 @@ impl Ui {
         (0..steps).for_each(|_| _ = self.turn_leaf(!up));
         true
     }
+
+    /// Whether the wheel at a point brings the land nearer: over the land, the small map and the
+    /// picture of its second view, as in the original, but not over the rest of the interface.
+    pub fn wheel_is_for_land(&self, (x, y): (f32, f32)) -> bool {
+        let small = || self.map_shape().cell_at((1, 1), x, y).is_some();
+        let second = || self.window_rect().is_some_and(|r| within(r.map(|v| v as f32), (x, y)));
+        !self.covers(x, y) || !self.overlay_hit(x, y) && (small() || second())
+    }
+}
+
+fn within([x, y, w, h]: [f32; 4], at: (f32, f32)) -> bool {
+    at.0 >= x && at.1 >= y && at.0 < x + w && at.1 < y + h
 }
 
 fn inside(c: &Container, [x, y, w, h]: [u16; 4], at: (f32, f32)) -> bool {
-    let (x, y) = (f32::from(c.x) + f32::from(x), f32::from(c.y) + f32::from(y));
-    at.0 >= x && at.1 >= y && at.0 < x + f32::from(w) && at.1 < y + f32::from(h)
+    within([f32::from(c.x) + f32::from(x), f32::from(c.y) + f32::from(y), w.into(), h.into()], at)
 }
 
 /// The rows are in two columns of four.
@@ -165,9 +176,42 @@ fn closer(c: &mut Container, rows: &[u16]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::tables;
+    use wusel_formats::guidat::Control;
+    use wusel_game::grid::Pos;
 
     /// The part of a page that its picture covers.
     const FRAME: u16 = 341;
+
+    /// Over the panel the wheel leaves the land alone, but not over the two pictures of it (with
+    /// the installed game only).
+    #[test]
+    fn the_wheel_over_the_panel() {
+        let Some(dir) = wusel_formats::install::find() else { return };
+        let rules = wusel_game::rules::Rules::load(&dir, false).unwrap();
+        let mut ui = Ui::new(&dir, 0, rules.names()).unwrap();
+        ui.screen = (1280, 1024);
+        for c in [0, 7, 38, tables::OVERVIEW, tables::WINDOW] {
+            ui.open_container(c);
+        }
+        let middle = |c: &Container, k: &Control| (f32::from(c.x + k.x + k.width / 2), f32::from(c.y + k.y + k.height / 2));
+        for (c, id) in [(0, 614), (7, 1021), (tables::WINDOW, tables::WINDOW_ZOOMS[0].0)] {
+            let c = ui.container(c).unwrap();
+            let k = c.controls.iter().find(|k| k.id == id).unwrap();
+            assert!(!ui.wheel_is_for_land(middle(c, k)), "button {id}");
+        }
+        for c in [38, tables::OVERVIEW] {
+            let c = ui.container(c).unwrap();
+            for y in (c.y..c.y + c.height).step_by(20) {
+                assert!(!ui.wheel_is_for_land((60.0, y.into())), "{y}");
+            }
+        }
+        let [x, y] = ui.map_shape().spot((100, 100), Pos::new(50, 50));
+        assert!(ui.covers(x, y) && ui.wheel_is_for_land((x, y)), "the small map");
+        let (x, y) = (tables::WINDOW_RECT[0] as f32 + 80.0, ui.window_rect().unwrap()[1] as f32 + 80.0);
+        assert!(ui.covers(x, y) && ui.wheel_is_for_land((x, y)), "the second view");
+        assert!(!ui.covers(700.0, 500.0) && ui.wheel_is_for_land((700.0, 500.0)), "the land");
+    }
 
     /// Everybody can be reached with any number of players: the buttons are in the panel, take the
     /// click and are not in the way of a row (with the installed game only).

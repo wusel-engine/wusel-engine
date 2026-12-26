@@ -149,6 +149,30 @@ fn tribes_of_settlers_four_on_an_s3_map() {
     assert_eq!(guests(formats::write(doc, Format::S3).unwrap()), [None; 5]);
 }
 
+/// The files have no place for the title but the first part of the description.
+#[test]
+fn a_changed_title_is_written() {
+    let title = |texts: &[(&str, &str)], new: &str| {
+        let mut e = s4_map();
+        e.edit_info("texts", |i| {
+            i.title = new.into();
+            i.texts = texts.iter().map(|(l, t)| Text { kind: TextKind::Description, language: (*l).into(), text: (*t).into() }).collect();
+        });
+        assert_eq!(formats::losses(e.doc(), Format::S4), [], "{new}");
+        let doc = formats::read(formats::write(e.doc(), Format::S4).unwrap()).unwrap();
+        let texts: Vec<String> = doc.info().texts.iter().map(|t| format!("{} {}", t.language, t.text)).collect();
+        (doc.info().title.clone(), texts)
+    };
+    let all = |a: &str, b: &str| vec![format!("de {a}"), format!("* {b}")];
+    let old = [("de", "Zwei Hügel@Nord@Viel Glück!"), ("*", "Two Hills@@Good luck!")];
+    assert_eq!(title(&old, "Drei Hügel"), ("Drei Hügel".into(), all("Drei Hügel@Nord@Viel Glück!", "Drei Hügel@@Good luck!")));
+    // one of the titles is still that of the map
+    assert_eq!(title(&old, "Two Hills"), ("Two Hills".into(), all(old[0].1, old[1].1)));
+    // a text without a title, and no text at all
+    assert_eq!(title(&[("*", "Good luck!")], "A@B"), ("A B".into(), all("A B@@", "A B@@Good luck!")));
+    assert_eq!(title(&[], "Two Hills"), ("Two Hills".into(), all("Two Hills@@", "Two Hills@@")));
+}
+
 #[test]
 fn what_would_be_lost() {
     let mut e = s4_map();

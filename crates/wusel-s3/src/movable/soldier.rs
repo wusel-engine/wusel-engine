@@ -94,6 +94,11 @@ impl Soldier {
         self.forced.is_some() || self.patrol.is_some()
     }
 
+    /// The two ends of its patrol.
+    pub(super) fn rounds(&self) -> Option<(Pos, Pos)> {
+        self.patrol.map(|(a, b, _)| (a, b))
+    }
+
     /// Forgets all orders.
     pub(super) fn clear(&mut self) {
         (self.forced, self.patrol, self.stands) = (None, None, false);

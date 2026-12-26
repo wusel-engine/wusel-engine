@@ -143,6 +143,8 @@ pub enum Out {
     /// `area`: of the window (x, y, width and height), theirs who asked.
     /// `beside`: where the panel is that tells of this building, if it is open.
     Chains { seat: usize, player: u8, house: Option<String>, area: [u32; 4], beside: [f32; 4] },
+    /// Everybody in the match compared, over it.
+    Standing,
     /// What somebody did on what lies over their view ([`Table::lay_over`]).
     Covered(usize, wusel_input::cover::Done),
     /// Everything one can look up.
@@ -437,6 +439,8 @@ pub struct Play {
     paused: bool,
     /// Chat lines shown so far.
     said: usize,
+    /// Who has left, and who comes back.
+    absent: crate::absent::Absent,
     /// When the match was last saved or loaded, in its own seconds.
     saved_at: u64,
     resyncs: u32,
@@ -547,6 +551,7 @@ impl Play {
             session: crate::among::placeholder()?,
             seats, table, backdrop, texture_set, game: match game { GameId::S1 => GameId::S2, game => game }, acc: 0.0, speed: 1.0, pace: Pace::default(), ahead: None, pressed: false, paused: false,
             said: session.chat().len(),
+            absent: Default::default(),
             saved_at: session.running().seconds(),
             listened: None,
             resyncs: session.resyncs(),
@@ -703,6 +708,11 @@ impl Play {
     /// Where the match is being recorded.
     pub(crate) fn recording(&self) -> Option<PathBuf> {
         self.replay.as_ref().map(|r| r.path.clone())
+    }
+
+    /// The match is over for the people here, and they want to see it again.
+    pub(crate) fn take_recorder(&mut self) -> Option<Recorder> {
+        self.replay.take()
     }
 
     /// Every few minutes, as the player has set it, when playing alone.
@@ -1121,7 +1131,15 @@ impl Play {
         self.advance(dt * 1000.0);
         // (somebody else may have paused it, or it has begun by itself)
         self.tell_mode();
+        for text in self.absent.news(&self.session) {
+            self.table.message(&text);
+        }
         let (mut left, mut more) = (Vec::new(), false);
+        if let Session::Replay(v) = &mut self.session
+            && std::mem::take(&mut v.compares)
+        {
+            left.push(Out::Standing);
+        }
         for out in self.show(dt, size) {
             match out {
                 Out::Pause(on) => self.pause(on),
@@ -1538,7 +1556,7 @@ impl Play {
                     said.push(text);
                 }
                 crate::told::Told::Point(at) => {
-                    self.signals.point(viewers[seat], at);
+                    self.signals.point(viewers[seat], at, signals::STAY);
                     if signals::may_sound() {
                         self.table.signal_sound(signals::sound_of(Signal::Look));
                     }

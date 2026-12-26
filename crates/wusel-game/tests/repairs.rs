@@ -8,7 +8,7 @@ use wusel_game::entity::{Activity, Id, Kind, PileRole, Site};
 use wusel_game::game::{Command, Game, Tweaks};
 use wusel_game::grid::{Pos, Spiral};
 use wusel_game::military::bt as house;
-use wusel_game::nature::{RES_WOOD, Search, is_tree};
+use wusel_game::nature::{RES_WOOD, Search, is_tree, stone_size};
 use wusel_game::notices::Notice;
 use wusel_game::vehicle::{Order, vt};
 use wusel_game::world::flag;
@@ -175,6 +175,20 @@ fn builders_turn_back_when_nothing_is_left_to_do() {
     assert_eq!((original, hammers(true)), (true, Some(false)));
 }
 
+/// A geologist was at work where a site has come in the meantime, and puts up his sign there.
+#[test]
+fn signs_do_not_keep_anybody_from_building() {
+    let begins = |repairs| {
+        let mut g = game(ARENA, repairs)?;
+        let (id, at) = site_where(&mut g, "SAWMILL", |_, _, cost| cost == 1);
+        around(at, 3).for_each(|c| g.place_sign(c));
+        assert!(site(&g, id).unwrap().stage < 5);
+        Some(run_until(&mut g, 200, |g| site(g, id).unwrap().stage == 5).is_some())
+    };
+    let Some(original) = begins(false) else { return };
+    assert_eq!((original, begins(true)), (false, Some(true)));
+}
+
 /// Somebody else has something to do on a cell when the last digger looks for work.
 #[test]
 fn the_ground_is_flat_after_the_levelling() {
@@ -193,6 +207,29 @@ fn the_ground_is_flat_after_the_levelling() {
     let Some(original) = left(false) else { return };
     assert_eq!(original, (1, false));
     assert_eq!(left(true), Some((0, true)));
+}
+
+/// No mistake of the original: once the ground is flat, whoever stands about there leaves, and
+/// those on their way go round it. So a crowd cannot hold a site up.
+#[test]
+fn a_crowd_leaves_a_site() {
+    for repairs in [false, true] {
+        let Some(mut g) = game(ARENA, repairs) else { return };
+        let (id, at) = site_where(&mut g, "WATERWORKHUT", |_, _, cost| cost == 1);
+        let info = g.building_info(g.players[0].tribe, bt("WATERWORKHUT")).unwrap();
+        let block: Vec<Pos> = info.block.cells(info.hotspot).map(|(x, y)| at.offset(x, y)).collect();
+        let inside = |g: &Game| block.iter().filter(|&&c| ![0, id].contains(&g.world.map_obj[g.world.idx(c)])).count();
+        for &c in &block {
+            if g.world.map_obj[g.world.idx(c)] == 0 {
+                g.spawn_settler(1, 1, c);
+            }
+        }
+        assert!(inside(&g) > 15, "{}", inside(&g));
+        // (in the original 7 of them were gone after 63 ticks)
+        let after = run_until(&mut g, 200, |g| site(g, id).is_some_and(|s| s.stage == 5));
+        assert!(after.is_some(), "{} are still there", inside(&g));
+        assert_eq!(inside(&g), 0);
+    }
 }
 
 /// Ground that is off by one step at a single cell needs no digger, and nothing remembers one:
@@ -661,4 +698,42 @@ fn computers_leave_the_land_of_their_allies() {
     assert_eq!(taken(true, 1, 2), Some(0), "an ally");
     assert_eq!(taken(true, 2, 2), Some(original), "an enemy");
     assert_eq!(taken(true, 1, 1), Some(original), "another person");
+}
+
+/// In the original a tree or a heap of stones above ore stands for ever.
+#[test]
+fn trees_and_stones_above_ore_can_be_cut_and_the_ore_stays() {
+    const COAL: u8 = 0x1A;
+    let felled = |repairs| {
+        let mut g = game("Map/Campaign/roman01.map", repairs)?;
+        // coal below every tree and every stone, as if the map had it there
+        for i in 0..g.world.cells() {
+            if is_tree(g.world.deco[i]) || stone_size(g.world.deco[i]).is_some() {
+                g.world.resource[i] = COAL;
+            }
+        }
+        g.init_nature();
+        let heap = (0..g.world.cells()).find(|&i| stone_size(g.world.deco[i]).is_some()).expect("a heap of stones");
+        let (size, p) = (stone_size(g.world.deco[heap]).unwrap(), g.world.pos(heap));
+        assert_eq!(g.world.resource[heap], COAL);
+        let stones = (0..40).take_while(|_| g.gather_from(p)).count();
+        assert_eq!(stones, if repairs { usize::from(size) + 1 } else { 0 });
+        assert_eq!(g.world.deco[heap] == 0, repairs);
+        assert_eq!(g.world.resource[heap], COAL);
+
+        let (t, start) = (bt("WOODCUTTERHUT"), g.players[0].start);
+        let near = |g: &Game, p: Pos| around(p, 12).filter(|&c| g.world.inside(c) && is_tree(g.world.deco[g.world.idx(c)])).count();
+        let at = around(start, 60).find(|&p| g.check_build(1, t, p).is_some() && near(&g, p) >= 8).expect("room near trees");
+        let trees: Vec<usize> = around(at, 30).filter(|&c| g.world.inside(c)).map(|c| g.world.idx(c)).filter(|&i| is_tree(g.world.deco[i])).collect();
+        give(&mut g, gd("AXE"), 1);
+        carriers(&mut g, 4);
+        g.place_finished_building(1, t, at).unwrap();
+        let gone = |g: &Game| trees.iter().copied().find(|&i| g.world.deco[i] == 0);
+        run_until(&mut g, if repairs { 20_000 } else { 5_000 }, |g| gone(g).is_some());
+        assert!(trees.iter().all(|&i| g.world.resource[i] == COAL), "the coal stays");
+        Some(gone(&g).is_some())
+    };
+    let Some(original) = felled(false) else { return };
+    assert!(!original, "nobody can fell them");
+    assert_eq!(felled(true), Some(true));
 }

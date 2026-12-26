@@ -13,6 +13,7 @@
 //! rough ground, fords. From s25client: heights of mountains that grow with
 //! the distance to their foot.
 
+use crate::hill;
 use crate::land::mountain_share;
 use crate::num::{Random, at, hash, ranks};
 use crate::plan::{Class, Plan, Spot};
@@ -165,7 +166,10 @@ pub fn mountains(plan: &mut Plan, set: &Values, seed: u64) {
         let wild = feet[i] / 11;
         // what somebody has painted may come nearer to a home than chance puts it
         let painted = plan.guide.as_ref().is_some_and(|g| g.tag[i].is_high() && !g.is_low(i)) && d > (plan.rules.clear + 2) * STEP && d > area / 2;
-        if edge && plan.space.from_border(i) < 5 {
+        if plan.is_on_hill(i) {
+            // it gets its own
+            fixed[i] = -1;
+        } else if edge && plan.space.from_border(i) < 5 {
             fixed[i] = 2;
         } else if d < area * 9 / 10 && !painted {
             fixed[i] = -1;
@@ -239,6 +243,7 @@ pub fn mountains(plan: &mut Plan, set: &Values, seed: u64) {
         }
     }
     tops(plan, set, seed, &fixed);
+    hill::build(plan, seed);
     plan.separate();
     plan.space.even(&mut plan.class);
 }
@@ -320,7 +325,7 @@ pub fn grounds(plan: &mut Plan, set: &Values, seed: u64) {
             .map(|i| {
                 let near = plan.first_distance[i] < area;
                 let free = plan.may(i) && plan.class[i] == Class::Grass && i32::from(shore[i]) >= beach;
-                let free = free && plan.guide.as_ref().is_none_or(|g| g.is_plain(i));
+                let free = free && !plan.is_on_hill(i) && plan.guide.as_ref().is_none_or(|g| g.is_plain(i));
                 if free && !near && i32::from(used[i]) >= if small { 5 } else { 10 } { noise[i] } else { i32::MIN }
             })
             .collect();
@@ -373,7 +378,7 @@ pub fn rivers(plan: &mut Plan, set: &Values, seed: u64) {
             Class::Desert | Class::Mud | Class::Swamp if !small => {}
             _ => return None,
         }
-        if near < area * 3 / 5 || !plan.may(i) {
+        if near < area * 3 / 5 || !plan.may(i) || plan.is_on_hill(i) {
             return None;
         }
         // chance at every point, or there would be long straight pieces
@@ -598,6 +603,8 @@ pub fn heights(plan: &mut Plan, set: &Values, seed: u64) {
         let d = plan.first_distance[i];
         let near = (d - area / 3).clamp(0, area * 5 / 4) * 100 / (area * 5 / 4).max(1);
         up = up * (100 - calm + calm * near / 100) / 100;
+        let (usual, hill) = hill::rise(plan, i);
+        up = up * usual / 100 + hill;
         let coast = i32::from(shore[i]).min(ramp);
         up = up * coast / ramp;
         let mut high = rules.shore * 16 + up + coast * if small { 0 } else { 6 };

@@ -81,7 +81,7 @@ impl Game {
     pub fn takes_aboard(&self, ferry: Id, player: u8) -> bool {
         let owner = self.entities.get(ferry).map_or(0, |e| e.owner);
         owner == player
-            || self.tweaks.agreed.allied_ferries && owner != 0 && self.alliance(owner) == self.alliance(player)
+            || (self.tweaks.agreed.allied_ferries || self.numbers().ferry_allies != 0) && owner != 0 && self.alliance(owner) == self.alliance(player)
     }
 
     /// `Command::BoardFerry`: the settlers walk to the shore next to the
@@ -390,7 +390,7 @@ impl Game {
                 break;
             };
             if is_unit(stype) {
-                let hp = self.max_hp(tribe, stype);
+                let hp = self.full_hp(owner, tribe, stype);
                 self.entities.get_mut(id).unwrap().health = hp;
             }
             let uid = self.entities.get(id).unwrap().uid;

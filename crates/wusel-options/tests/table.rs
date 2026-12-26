@@ -81,6 +81,9 @@ fn shared_or_personal() {
         "big_selection",
         "make_way",
         "sturdy_computers",
+        "computer_towers",
+        "computer_pioneers",
+        "computer_provoked",
         "dark_tribe",
         "archers_retreat",
         "leader_for_all",
@@ -102,8 +105,10 @@ fn shared_or_personal() {
         "priests_place",
         "healed_leave",
         "houses_heal",
+        "united_scripts",
         "first_fog",
         "more_tribes",
+        "handicap",
         "open_map",
         "peaceful",
         // what people agree on before a match
@@ -166,6 +171,7 @@ fn shared_or_personal() {
         "stones_in_fog",
         "match_settings",
         "chains_button",
+        "match_statistics",
         "help_button",
         "explain_beside",
         "report_button",
@@ -272,6 +278,8 @@ fn shared_or_personal() {
         "ask_crush",
         "more_keys",
         "held_help",
+        "order_ring",
+        "order_routes",
         "workshop_reasons",
         // everybody could count and multiply
         "army_ranks",
@@ -515,7 +523,8 @@ fn peoples() {
 #[test]
 fn groups_of_the_settings() {
     for g in GROUPS {
-        let lines: Vec<&str> = g.first.iter().flat_map(|part| part.1).copied().collect();
+        // (what is still being tried out is only seen by those who ask for it)
+        let lines: Vec<&str> = g.first.iter().flat_map(|part| part.1).copied().filter(|key| !wusel_options::EXPERIMENTAL.contains(key)).collect();
         assert!((1..=14).contains(&lines.len()), "{}: {lines:?}", g.name);
         let keys: Vec<&str> = g.keys().chain(g.more.iter().copied()).collect();
         for (n, key) in keys.iter().enumerate() {

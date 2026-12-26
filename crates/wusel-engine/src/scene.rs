@@ -35,6 +35,7 @@ mod many;
 mod marks;
 mod near_work;
 mod preview;
+pub mod ring;
 mod signals;
 mod ways;
 pub(crate) mod stuck;
@@ -864,6 +865,8 @@ pub struct Scene {
     /// Fog of war, missiles, angels, unit selection.
     pub mil: crate::mil_view::MilView,
     hand: hand::Hand,
+    /// The ring of orders of a finger or a controller.
+    ring: Option<ring::Open>,
     signs: signals::Signs,
     ear: crate::told::Ear,
     house_signs: house_signs::Signs,
@@ -941,10 +944,10 @@ pub struct Scene {
     pub name: Option<String>,
     /// The other people at this screen, by player.
     pub company: Vec<(u8, String)>,
-    /// Which of the people at this screen has the view (of a replay), and so far down the bar of
-    /// that reaches into it.
+    /// Which of the people at this screen has the view (of a replay), and so far to the
+    /// right and down the bar of that reaches into it.
     place: usize,
-    below: f32,
+    reach: [f32; 2],
     /// The match is at another time than before, and the others at this screen do not know yet.
     pub(crate) jumped: bool,
     /// Tells scenes apart (split screen: the views follow one game).
@@ -1188,6 +1191,7 @@ impl Scene {
             large: Default::default(),
             mil,
             hand: Default::default(),
+            ring: None,
             signs: Default::default(),
             ear: Default::default(),
             house_signs: Default::default(),
@@ -1231,7 +1235,7 @@ impl Scene {
             name: None,
             company: Vec::new(),
             place: 0,
-            below: 0.0,
+            reach: [0.0; 2],
             jumped: false,
             uid: NEXT_SCENE.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         };
@@ -1244,7 +1248,14 @@ impl Scene {
         let start = s.session.game().players.get(usize::from(player).saturating_sub(1)).map(|p| p.start);
         s.window_at(start.unwrap_or(cp));
         s.recall();
+        s.known_talk(s.session.chat().len());
         s
+    }
+
+    /// So many lines of the chat were said before this match began.
+    pub fn known_talk(&mut self, lines: usize) {
+        self.net.before = lines;
+        self.ui.known_talk(lines);
     }
 
     /// The match comes from a savegame, or was going on before this screen was there: the curves
@@ -1611,7 +1622,10 @@ impl Scene {
         // (heard also while the window is not drawn)
         self.look_for_signals();
         self.listen_to_scripts();
-        self.net.autosave(&self.session, self.texture_set);
+        if self.net.autosave_due(&self.session) {
+            let desk = self.desk();
+            self.net.autosave(&self.session, self.texture_set, desk);
+        }
     }
 
     /// The match is at another time now: what follows it tick by tick begins anew.
@@ -3417,6 +3431,7 @@ impl Scene {
         self.draw_ranges(gpu, (w, h));
         self.draw_house_signs(gpu, (w, h));
         self.tower_numbers(gpu, w, h);
+        self.draw_routes(gpu, w, h);
         self.look_for_signals();
         self.draw_work_areas(gpu, (w, h));
         self.draw_signals(gpu, (w, h));
@@ -3477,6 +3492,7 @@ impl Scene {
                 self.ui_batch.push_rect(&white, r, c);
             }
         }
+        self.draw_ring(gpu, w);
         let heard = self.net.shown(&self.session);
         // (or it stands among the messages)
         let rows = if self.ui.has_chat() {
@@ -3485,7 +3501,7 @@ impl Scene {
             let heard = heard.into_iter().map(|n| (n, self.ui.said_at(n))).collect::<Vec<_>>();
             self.net.rows(&self.session, &heard, &mut self.ui.text, w)
         };
-        if let Some(area) = crate::netui::NetUi::chat_area(rows.len(), w, self.below) {
+        if let Some(area) = crate::netui::NetUi::chat_area(rows.len(), w, self.reach[1]) {
             self.ui.draw_talk_ground((&gpu.device, &gpu.queue), &mut self.sprites, &mut self.sets, &mut self.ui_batch, area);
         }
         self.net.draw(
@@ -3498,7 +3514,7 @@ impl Scene {
             &mut self.ui_batch,
             w,
             h,
-            self.below,
+            self.reach[1],
         );
         if self.only_land {
             // (the end of a match and what lies over it must be seen)

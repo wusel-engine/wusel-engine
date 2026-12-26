@@ -191,6 +191,22 @@ fn the_original_one_too() {
     assert_eq!(m.computer(2), Some(Computer::new(ai::S4_OWN, 1)));
 }
 
+/// The one that plays as the original's did is a line of its own, and stays it in a savegame.
+#[test]
+fn the_classic_one() {
+    let old = Computer::new(ai::S4_CLASSIC, 1);
+    assert_eq!((old.level_by_rules(), old.cheats.clone(), old.is_possible()), (Some(2), Computer::new(ai::S4_OWN, 2).cheats, true));
+    assert_eq!([Computer::like(ai::S4_OWN, &old).level, Computer::like(ai::S4_CLASSIC, &Computer::new(ai::S4_OWN, 3)).level], [2, 1]);
+    let Some((mut m, book)) = s4() else { return };
+    m.set_computer(2, Some(old.clone()));
+    let mut again = Match::from_bytes(&m.to_bytes(), &book).unwrap();
+    assert_eq!((again.computer(2), again.guest_computer(2)), (Some(old), None));
+    let classic = |m: &Match| m.s4().unwrap().ai.players[1].classic;
+    assert!(classic(&again));
+    again.step(&[(0, Order::Computer { player: 2, computer: Some(Computer::new(ai::S4_OWN, 3)) })]);
+    assert_eq!((again.computer(2), classic(&again)), (Some(Computer::new(ai::S4_OWN, 3)), false));
+}
+
 /// With "starts with more" it has goods, people and soldiers from the first moment on, by its
 /// level, and only once; without it, at any level, what everybody has.
 #[test]
@@ -217,6 +233,27 @@ fn a_better_start_is_a_cheat() {
         assert!(goods > before[0] && goods <= head.goods.into(), "level {level}: {goods} goods");
         before = [goods, 0, 0];
     }
+}
+
+/// The hard one of Settlers IV begins with a little more than the middle one, unless it plays as the
+/// original's; the classic one does not.
+#[test]
+fn the_hard_one_begins_with_more() {
+    let Some((m, _)) = s4() else { return };
+    let begin = |ai: &str, level: u8, sturdy: bool| {
+        let mut m = m.clone();
+        m.s4_mut().unwrap().tweaks.sturdy_computers = sturdy;
+        m.set_computer(2, Some(Computer::new(ai, level)));
+        m.step(&[]);
+        wealth(&m)
+    };
+    let middle = begin(ai::S4_OWN, 2, true);
+    for same in [begin(ai::S4_OWN, 1, true), begin(ai::S4_CLASSIC, 1, true), begin(ai::S4_OWN, 3, false)] {
+        assert_eq!(same, middle);
+    }
+    let hard = begin(ai::S4_OWN, 3, true);
+    assert_eq!([hard[1] - middle[1], hard[2] - middle[2]], [5, 5], "soldiers and people");
+    assert!((12..=24).contains(&(hard[0] - middle[0])), "{} goods", hard[0] - middle[0]);
 }
 
 /// How a mind may steer the computer player of Settlers IV is decided by what its seat shows.

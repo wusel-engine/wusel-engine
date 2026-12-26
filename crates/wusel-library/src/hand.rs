@@ -525,7 +525,7 @@ fn version_of(entry: &Entry, file: &str, maps: &[InstalledMap]) -> String {
 
 /// Maps of Settlers III and IV are called what their files are called: these get back the names they had, or
 /// the title that a list knows for the only one (a browser may have made a number of it).
-fn read_well(work: &Work, files: &mut [Unpacked], maps: &mut [InstalledMap], title: Option<&str>) -> Result<()> {
+pub(crate) fn read_well(work: &Work, files: &mut [Unpacked], maps: &mut [InstalledMap], title: Option<&str>) -> Result<()> {
     let mut taken: HashSet<String> = files.iter().map(|f| f.name.to_lowercase()).collect();
     for m in maps.iter_mut().filter(|m| matches!(&*m.facts.game, "s3" | "s4")) {
         let name = names::readable(title.unwrap_or(&m.was));

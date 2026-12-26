@@ -61,6 +61,7 @@ action-match-zoom-out = Отдалить
 action-match-zoom-reset = Обычный масштаб
 action-match-switch-look = Другая графика и обратно
 action-match-chains = Товарные цепочки
+action-match-standing = Статистика игры
 
 # Match: orders
 action-match-select = Выбрать, обвести рамкой

@@ -1,6 +1,7 @@
 //! Host and guest lockstep sessions.
 
 use crate::again::{Room, Start};
+use crate::loading;
 use crate::lobby::{BEAT, Countdown, HOST};
 use crate::msg::{Joiner, Msg, PART, Roster, Stand, TALK, compress, decompress, encode, frames, unpack};
 use crate::release::{Other, Release, Why};
@@ -118,6 +119,10 @@ pub(crate) struct Guest {
     detached: bool,
     /// It has the match.
     pub(crate) there: bool,
+    /// … and is still opening it, since then ([`crate::loading`]).
+    pub(crate) loading: Option<Instant>,
+    /// Nobody waits any longer until it has done so (and it is `detached`).
+    skipped: bool,
     /// The state it was sent last gives a hash at this tick first. All that come before that one
     /// are of the state it had until then.
     first_hash: Option<u32>,
@@ -135,6 +140,8 @@ impl Guest {
             last_advance: Instant::now(),
             detached: false,
             there: false,
+            loading: None,
+            skipped: false,
             first_hash: None,
         }
     }
@@ -156,8 +163,40 @@ impl Guest {
         if tick > self.progress {
             self.progress = tick;
             self.last_advance = Instant::now();
+            // (whoever plays has loaded)
+            self.has_loaded();
         }
     }
+
+    fn has_loaded(&mut self) {
+        (self.loading, self.skipped) = (None, false);
+    }
+
+    /// The match cannot go on with this guest because it is still loading: for so long. (The state
+    /// may take a while to get there and to be read; until then the match runs ahead
+    /// as far as with any other guest.)
+    fn loads(&self, now: Now) -> Option<Duration> {
+        let fetches = !self.there && (now.stands || now.tick >= self.progress + MAX_LEAD);
+        self.loading.or(fetches.then_some(self.last_advance)).map(|t| t.elapsed())
+    }
+
+    /// It has the match in front of it, or nobody waits for that any more.
+    pub(crate) fn can_begin(&self) -> bool {
+        self.detached || self.there && self.loading.is_none()
+    }
+
+    /// The match goes on without it until it has loaded.
+    fn skip(&mut self) {
+        (self.detached, self.skipped) = (true, true);
+    }
+}
+
+/// Where the match is.
+#[derive(Clone, Copy)]
+struct Now {
+    tick: u32,
+    /// It waits for everybody before it begins ([`crate::again`]).
+    stands: bool,
 }
 
 /// The first player among a machine's people, of whom some may watch (0).
@@ -215,6 +254,13 @@ pub struct Host<T: Transport> {
     pub room_code: Option<String>,
     /// How long a stalled guest may hold the game up (see [`STALL_DETACH`]).
     pub stall_detach: Duration,
+    /// … and one that is still loading it ([`loading::PATIENCE`]).
+    pub load_wait: Duration,
+    /// Who is still loading, and until when they are waited for, as the guests know it. `None`: they
+    /// have to be told.
+    waits: Option<(Vec<u8>, Instant)>,
+    /// What came in while this machine was loading.
+    pub(crate) early: Vec<NetEvent>,
     /// Identifies the game across host migrations.
     pub token: u64,
     /// What was said in the match, as far as it is for this machine.
@@ -327,6 +373,9 @@ impl<T: Transport> Host<T> {
             texture_set: 2,
             room_code: None,
             stall_detach: STALL_DETACH,
+            load_wait: loading::PATIENCE,
+            waits: Some((Vec::new(), Instant::now())),
+            early: Vec::new(),
             token: new_token(),
             chat: Vec::new(),
             paused: 0,
@@ -638,9 +687,9 @@ impl<T: Transport> Host<T> {
         self.resyncs += 1;
     }
 
-    /// Sends the states that are packed.
-    fn send_packed(&mut self) {
-        let here = !self.transport.real_time() || pool::count() == 1;
+    /// Sends the states that are packed; with `now` all of them, however long that takes.
+    pub(crate) fn send_packed(&mut self, now: bool) {
+        let here = now || !self.transport.real_time() || pool::count() == 1;
         let due = |p: &Packing| here || p.made.is_ready() || (!p.made.is_running() && p.since.elapsed() >= PACK_WAIT);
         while let Some(i) = self.packing.iter().position(due) {
             let Packing { state, made, peers, .. } = self.packing.remove(i);
@@ -731,6 +780,9 @@ impl<T: Transport> Host<T> {
             let by = self.paused;
             self.send(peer, &Msg::Pause { on: true, by });
         }
+        if self.waits.as_ref().is_some_and(|w| !w.0.is_empty()) {
+            self.waits = None;
+        }
     }
 
     /// Seats for a connecting peer: its old ones if it played before.
@@ -773,16 +825,67 @@ impl<T: Transport> Host<T> {
         Some(vec![p])
     }
 
-    /// Guests the game is waiting for, with how long they have stalled.
+    fn now(&self) -> Now {
+        Now { tick: self.game.tick(), stands: self.starts.is_some() }
+    }
+
+    /// Guests the game is waiting for, with how long they have stalled. (Those who are still loading
+    /// it: [`Host::loads`].)
     pub fn waiting_for(&self) -> Vec<(u8, Duration)> {
         if self.can_tick() {
             return Vec::new();
         }
+        let now = self.now();
         self.guests
             .values()
-            .filter(|g| !g.detached && self.game.tick() >= g.progress + MAX_LEAD)
+            .filter(|g| !g.detached && g.loads(now).is_none() && now.tick >= g.progress + MAX_LEAD)
             .map(|g| (g.player(), g.last_advance.elapsed()))
             .collect()
+    }
+
+    /// The match stands still for these guests (the first player of each) because they are still
+    /// loading it, and will do so for this time at most.
+    pub fn loads(&self) -> Option<(Vec<u8>, Duration)> {
+        let now = self.now();
+        let waits = self.guests.values().filter(|g| !g.detached);
+        let (players, left): (Vec<u8>, Vec<Duration>) =
+            waits.filter_map(|g| Some((g.player(), self.load_wait.saturating_sub(g.loads(now)?)))).unzip();
+        Some((players, left.into_iter().max()?))
+    }
+
+    /// The host does not want to wait any longer for those who are still loading: the match goes on,
+    /// and they catch up. Whether there was anybody.
+    pub fn go_on_without(&mut self) -> bool {
+        let now = self.now();
+        let mut any = false;
+        for g in self.guests.values_mut().filter(|g| !g.detached && g.loads(now).is_some()) {
+            log::info!("player {} is still loading; going on without waiting", g.player());
+            g.skip();
+            any = true;
+        }
+        any
+    }
+
+    /// This machine begins to load, as all others shall know.
+    pub(crate) fn loads_itself(&self) -> Msg {
+        Msg::Waits { players: vec![self.player], ms: 0 }
+    }
+
+    /// … and is done with it. Nobody else has had the chance to do anything meanwhile.
+    pub(crate) fn has_loaded(&mut self) {
+        self.waits = None;
+        self.guests.values_mut().for_each(|g| g.last_advance = Instant::now());
+    }
+
+    fn tell_waits(&mut self) {
+        let (players, left) = self.loads().unwrap_or_default();
+        let until = Instant::now() + left;
+        // (whoever has fetched the match and begins to open it has all the time again)
+        let known = |w: &(Vec<u8>, Instant)| w.0 == players && (players.is_empty() || until < w.1 + Duration::from_secs(1));
+        if !self.waits.as_ref().is_some_and(known) {
+            self.broadcast(&Msg::Waits { players: players.clone(), ms: (left.as_millis() as u32).max(1) });
+            self.waits = Some((players, until));
+        }
     }
 
     /// How long the way to the farthest guest and back takes, in milliseconds.
@@ -835,8 +938,10 @@ impl<T: Transport> Host<T> {
 
     /// Handle network traffic; call every frame.
     pub fn poll(&mut self) {
-        self.send_packed();
-        for ev in self.transport.poll() {
+        self.send_packed(false);
+        let mut events = std::mem::take(&mut self.early);
+        events.extend(self.transport.poll());
+        for ev in events {
             match ev {
                 NetEvent::PeerJoined(peer) => {
                     self.replace_old(peer);
@@ -886,6 +991,16 @@ impl<T: Transport> Host<T> {
                             self.hand_on(Line { from, by, text, to: distinct(&to) });
                         }
                         Msg::Pause { on, .. } => self.set_paused(on, player),
+                        Msg::Stand(stand) => {
+                            // (an older release only says so in the lobby, and the last word of that may
+                            // come now. One that was already loading when it came back greets later)
+                            if let Some(g) = self.guests.get_mut(&peer).filter(|g| g.protocol == 0 || g.protocol >= loading::PROTOCOL) {
+                                match stand {
+                                    Stand::Loading => _ = g.loading.get_or_insert_with(Instant::now),
+                                    _ => g.has_loaded(),
+                                }
+                            }
+                        }
                         // (nobody can have played ticks that were not sent yet)
                         Msg::Progress { tick } | Msg::Hash { tick, .. } if tick >= self.next_bundle => {}
                         Msg::Progress { tick } => {
@@ -911,26 +1026,33 @@ impl<T: Transport> Host<T> {
         }
         self.update_detached();
         self.tend_start();
+        self.tell_waits();
         self.tell_roster();
     }
 
-    /// Stop waiting for a guest that stalls; wait for it again once it is
-    /// close behind.
+    /// Stop waiting for a guest that stalls or loads for too long; wait for it
+    /// again once it is close behind.
     fn update_detached(&mut self) {
-        let now = self.game.tick();
+        let now = self.now();
         for g in self.guests.values_mut() {
-            if !g.detached
-                && now >= g.progress + MAX_LEAD
-                && g.last_advance.elapsed() >= self.stall_detach
-            {
-                log::warn!(
-                    "player {} is not responding; continuing without waiting",
-                    g.player()
-                );
-                g.detached = true;
-            } else if g.detached && g.progress + MAX_LEAD / 2 >= now {
-                log::info!("player {} caught up", g.player());
-                g.detached = false;
+            if g.detached {
+                if !g.skipped && g.progress + MAX_LEAD / 2 >= now.tick {
+                    log::info!("player {} caught up", g.player());
+                    g.detached = false;
+                }
+                continue;
+            }
+            match g.loads(now) {
+                Some(time) if time >= self.load_wait => {
+                    log::warn!("player {} is still loading after {} s; continuing without waiting", g.player(), time.as_secs());
+                    g.skip();
+                }
+                Some(_) => {}
+                None if now.tick >= g.progress + MAX_LEAD && g.last_advance.elapsed() >= self.stall_detach => {
+                    log::warn!("player {} is not responding; continuing without waiting", g.player());
+                    g.detached = true;
+                }
+                None => {}
             }
         }
     }
@@ -989,14 +1111,10 @@ impl<T: Transport> Host<T> {
 
     /// True if the host may run its next tick now.
     pub fn can_tick(&self) -> bool {
-        let slowest = self
-            .guests
-            .values()
-            .filter(|g| !g.detached)
-            .map(|g| g.progress)
-            .min()
-            .unwrap_or(self.game.tick());
-        self.paused == 0 && self.game.tick() < slowest + MAX_LEAD
+        let now = self.game.tick();
+        // (whoever is known to load is waited for at once: nobody shall miss the beginning)
+        let holds = |g: &Guest| !g.detached && (g.loading.is_some() || now >= g.progress + MAX_LEAD);
+        self.paused == 0 && !self.guests.values().any(holds)
     }
 
     /// Run one tick (call every 71 ms when `can_tick`).
@@ -1096,6 +1214,14 @@ pub struct GuestSession<T: Transport> {
     pub host_chooses: bool,
     /// What the host heard from us last, and when.
     told: Option<(Stand, Instant)>,
+    /// The match waits for these players, who are still loading it, until then.
+    waits: Option<(Vec<u8>, Option<Instant>)>,
+    /// The host itself was loading then.
+    host_loads: Option<Instant>,
+    /// What came in while this machine was loading, …
+    pub(crate) early: Vec<NetEvent>,
+    /// … and that it is done, which the host does not know yet.
+    pub(crate) has_loaded: bool,
     countdown: Option<Countdown>,
     pub chat: Vec<Line>,
     /// The link to the host is down; the next peer to join is taken as the
@@ -1161,6 +1287,10 @@ impl<T: Transport> GuestSession<T> {
             stands: Vec::new(),
             host_chooses: false,
             told: None,
+            waits: None,
+            host_loads: None,
+            early: Vec::new(),
+            has_loaded: false,
             countdown: None,
             chat: Vec::new(),
             host_lost: false,
@@ -1225,8 +1355,11 @@ impl<T: Transport> GuestSession<T> {
     }
 
     fn read_state(&mut self, tick: u32, packed: &[u8]) {
-        let state = decompress(packed).ok_or("damaged data".to_string());
-        match state.and_then(|b| Match::from_bytes(&b, &self.rules)) {
+        let rules = &self.rules;
+        let read = || decompress(packed).ok_or("damaged data".to_string()).and_then(|b| Match::from_bytes(&b, rules));
+        // (on a slow machine that takes longer than others wait for a word)
+        let state = if self.transport.real_time() { loading::meanwhile(&mut self.transport, &mut self.early, read) } else { read() };
+        match state {
             Ok(g) => {
                 debug_assert_eq!(g.tick(), tick);
                 self.bundles.retain(|&k, _| k > tick);
@@ -1286,6 +1419,19 @@ impl<T: Transport> GuestSession<T> {
         }
     }
 
+    /// The match waits for these players, who are still loading it, for this time at most (`None`:
+    /// nobody can say).
+    pub fn waits_for(&self) -> Option<(&[u8], Option<Duration>)> {
+        let (players, until) = self.waits.as_ref()?;
+        Some((players, until.map(|at| at.saturating_duration_since(Instant::now()))))
+    }
+
+    /// The host is still opening the match, and says so again and again. Whoever wants to join has
+    /// to wait for that, too.
+    pub fn host_loads(&self) -> bool {
+        self.host_loads.is_some_and(|t| t.elapsed() < 3 * BEAT)
+    }
+
     /// Before the match, every frame: how the people at this machine are
     /// doing. The host hears it when it changes, and now and then.
     pub fn stand(&mut self, own: Stand) {
@@ -1333,7 +1479,9 @@ impl<T: Transport> GuestSession<T> {
     }
 
     pub fn poll(&mut self) {
-        for ev in self.transport.poll() {
+        let mut events = std::mem::take(&mut self.early);
+        events.extend(self.transport.poll());
+        for ev in events {
             let data = match ev {
                 NetEvent::Data { peer, data } if peer == self.host => {
                     if self.host_lost {
@@ -1345,6 +1493,8 @@ impl<T: Transport> GuestSession<T> {
                 NetEvent::PeerLeft(p) if p == self.host => {
                     log::warn!("lost the connection to the host");
                     self.host_lost = true;
+                    // (what it said last does not hold any more)
+                    (self.waits, self.host_loads) = (None, None);
                     continue;
                 }
                 // (re)connected only once the host actually talks to us: a
@@ -1437,6 +1587,13 @@ impl<T: Transport> GuestSession<T> {
                 Msg::Roster(r) => self.roster = Some(r),
                 Msg::Pause { by, .. } => (self.paused, self.begins) = (by, None),
                 Msg::Begins { ms } => self.begins = Some(Instant::now() + Duration::from_millis(ms.into())),
+                Msg::Waits { players, ms } => {
+                    let now = Instant::now();
+                    let itself = !players.is_empty() && ms == 0;
+                    self.host_loads = itself.then_some(now);
+                    let until = (!itself).then(|| now + Duration::from_millis(ms.into()));
+                    self.waits = (!players.is_empty()).then_some((players, until));
+                }
                 Msg::Options { values } => self.options = Some(values),
                 Msg::Show(word) => {
                     if let Some(show) = &mut self.show {
@@ -1451,6 +1608,10 @@ impl<T: Transport> GuestSession<T> {
                 }
                 _ => {}
             }
+        }
+        if std::mem::take(&mut self.has_loaded) {
+            // (now that it is known who the host is)
+            self.send(&Msg::Stand(Stand::There));
         }
         if let (Some(c), Some(setup)) = (&self.countdown, &mut self.lobby) {
             setup.starts.now = Some(c.left());
@@ -1468,6 +1629,11 @@ impl<T: Transport> GuestSession<T> {
         let games = self.lobby.as_ref().map(Setup::games).unwrap_or_default();
         let other = Other { release: host, why: Why::Messages, games };
         (self.kicked, self.other) = (Some(other.to_string()), Some(other));
+    }
+
+    /// The match is over.
+    pub(crate) fn nobody_loads(&mut self) {
+        (self.waits, self.host_loads) = (None, None);
     }
 
     pub(crate) fn forget_ticks(&mut self) {

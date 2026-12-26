@@ -131,12 +131,13 @@ gen-passes-help = 两个邻居之间有多少条通道。
 gen-pass-width = 通道宽度
 gen-pass-width-help = 邻居之间的通道有多宽。
 gen-middle = 地图中央
-gen-middle-help = 地图中央是什么。
+gen-middle-help = 地图中央是什么。山丘上有黄金、武器和储量丰富的矿山；四周是沼泽，每位玩家有一条通道。
 gen-middle-nothing = 没有特别之处
 gen-middle-mountain = 蕴藏各种矿石的山
 gen-middle-gold = 满是黄金的山
 gen-middle-lake = 湖泊
 gen-middle-treasure = 宝藏
+gen-middle-hill = 兵家必争的山丘
 
 # Mountains
 
@@ -256,6 +257,8 @@ gen-preset-sea-trade = 海上贸易
 gen-preset-sea-trade-help = 每人一座岛，还有更多岛屿可占，处处有港口。
 gen-preset-gold-rush = 淘金热
 gen-preset-gold-rush-help = 中央有一座满是黄金的山，别处几乎没有。
+gen-preset-king-of-the-hill = 山丘之王
+gen-preset-king-of-the-hill-help = 中央的山丘上有黄金、武器和储量丰富的矿山，每位玩家有一条通道。
 gen-preset-twelve = 十二名玩家
 gen-preset-twelve-help = 适合漫长夜晚的巨大大陆。
 gen-preset-valleys = 高山峡谷

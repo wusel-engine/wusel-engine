@@ -186,6 +186,11 @@ pub struct Entry {
     pub changed: bool,
     /// Visible, but nobody can change it now.
     pub off: bool,
+    /// Of a slider: how finely its number can be typed, where that is finer than its steps (else 0).
+    pub fine: f32,
+    /// Takes the change back, and what this one says. The button is there while it is `changed`; lines
+    /// that could have one keep room for it.
+    pub undo: Option<(Id, Rc<str>)>,
     /// It stands for all of them where there is only room for one line, see [`leading`].
     pub leads: bool,
     /// What stands beside its name: a sign and a word, such as [`Sign::Trial`] for what is still
@@ -241,6 +246,9 @@ pub enum Who {
     House(Stand),
     /// Somebody there.
     Afar,
+    /// Nobody at all: a line about a thing, such as a number, or a computer player. Its words may take
+    /// more than one line.
+    Nobody,
 }
 
 #[derive(Clone)]
@@ -264,6 +272,12 @@ impl Page {
     pub fn with(mut self, slot: &'static str, body: Body) -> Page {
         self.parts.push(Part { slot, body });
         self
+    }
+
+    /// Its middle is ready made and as wide as the page, such as the numbers of everybody in a match:
+    /// what can be done belongs below it, not beside it.
+    pub fn is_broad(&self) -> bool {
+        self.parts.iter().any(|p| p.slot == "people" && matches!(p.body, Body::Own(_))) && self.part("story").is_none()
     }
 
     pub fn note(mut self, s: &str) -> Page {
@@ -357,7 +371,7 @@ impl Value {
 
 impl Entry {
     pub fn new(id: impl Into<Id>, name: &str, help: &str, value: Value) -> Entry {
-        Entry { id: id.into(), name: name.into(), help: help.into(), value, changed: false, off: false, leads: false, mark: None, note: "".into(), folds: None }
+        Entry { id: id.into(), name: name.into(), help: help.into(), value, changed: false, off: false, leads: false, fine: 0.0, undo: None, mark: None, note: "".into(), folds: None }
     }
 }
 

@@ -39,7 +39,7 @@ impl EcoAi {
     }
 
     fn beds_of(g: &Game, player: u8, btype: u16) -> i64 {
-        info(g, g.tribe_of(player), btype).map_or(0, |i| i.dummy.max(0)).into()
+        info(g, g.tribe_of(player), btype).map_or(0, |i| g.residents(player, &i)).into()
     }
 
     /// Houses that are planned or being built.

@@ -25,7 +25,7 @@ const MB: usize = 1 << 20;
 /// Everything together, and those pictures a look draws itself that wait for their page, in the
 /// usual memory.
 const PACKED: usize = 32 * MB;
-/// (oak reads 20 MB of large pictures from files: 101 MB in all on a desktop)
+/// (with a budget of its own for the pictures of maps, oak had 128 MB and stone 134)
 const ALL: usize = 112 * MB;
 const ALL_PHONE: usize = 80 * MB;
 
@@ -41,21 +41,25 @@ fn a_walk_through_all_pages() {
     for (size, screen) in sizes() {
         for look in LOOKS {
             let mut d = Desk::new("night", "en", screen, sample::full());
+            // (this walk is quicker than anybody's: without waiting most pictures would never be
+            // there, and how many are would depend on what else the machine has to do)
+            d.patient = true;
             wear_all(&mut d, look, "en");
             d.plug_pad(1);
-            let mut most = 0;
+            let mut most = (0, "");
             for kind in KINDS.into_iter().filter(|k| *k != "mind") {
                 d.show(kind);
                 for button in [B::Down, B::Down, B::Right, B::Down, B::Down] {
                     d.push(1, button);
                     d.wait(0.6);
                 }
-                most = most.max(d.ui.memory().all());
+                most = most.max((d.ui.memory().all(), kind));
             }
             let limit = if screen.touch { ALL_PHONE } else { ALL };
-            println!("{size} {look}: {} MB, {:?}", most / MB, d.ui.memory());
+            let (most, page) = most;
+            println!("{size} {look}: {} MB on {page}, at the end {:?}", most / MB, d.ui.memory());
             if most > limit {
-                wrong.push(format!("{size} {look}: {} MB", most / MB));
+                wrong.push(format!("{size} {look}: {} MB on {page}", most / MB));
             }
         }
     }

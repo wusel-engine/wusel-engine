@@ -2,6 +2,11 @@
 
 //! The key of a random map of Settlers IV: eight letters and digits that hold
 //! all its settings.
+//!
+//! The same generator also makes larger maps than the original offers
+//! ([`Key::LARGER`]). A key of the original has no room for their size, so
+//! theirs has a ninth letter: 1 … 4 for the size, whose usual place is empty.
+//! The original takes no such key.
 
 use std::fmt;
 use std::str::FromStr;
@@ -11,7 +16,7 @@ use std::str::FromStr;
 pub struct Key {
     /// 0 … 999 999
     pub seed: u32,
-    /// 256 … 1024 in steps of 64
+    /// 256 … 1024 in steps of 64, or one of [`Key::LARGER`]
     pub size: u16,
     /// Land in percent, 10 … 90 in steps of 10
     pub land: u8,
@@ -57,12 +62,18 @@ pub(crate) const DIGITS: &[u8; 32] = b"0123456789ABCDEFGHIJKLMNOPQRSTUV";
 impl Key {
     pub const LETTERS: usize = 8;
     pub const SEEDS: u32 = 1_000_000;
+    /// Sizes the original does not offer, though its generator makes such maps, too.
+    pub const LARGER: [u16; 4] = [1280, 1536, 1792, 2048];
 
-    /// Would the original take these settings?
+    /// The map is larger than any the original offers, and it does not take the key.
+    pub fn is_larger(&self) -> bool {
+        self.size > 1024
+    }
+
+    /// Would the original take these settings, but for a size of [`Self::LARGER`]?
     pub fn valid(&self) -> bool {
         self.seed < Self::SEEDS
-            && (256..=1024).contains(&self.size)
-            && self.size % 64 == 0
+            && ((256..=1024).contains(&self.size) && self.size % 64 == 0 || Self::LARGER.contains(&self.size))
             && (10..=90).contains(&self.land)
             && self.land % 10 == 0
             && matches!(self.minerals, 5 | 10 | 15 | 20)
@@ -72,10 +83,11 @@ impl Key {
     fn number(&self) -> u64 {
         u64::from(self.players - 1)
             | u64::from(self.minerals / 5 - 1) << 3
-            | u64::from(self.size / 64 - 4) << 5
+            | u64::from(if self.is_larger() { 0 } else { self.size / 64 - 4 }) << 5
             | (self.mirror as u64) << 9
             | u64::from(self.land / 10 - 1) << 11
             | u64::from(self.seed) << 15
+            | Self::LARGER.iter().position(|s| *s == self.size).map_or(0, |n| n as u64 + 1) << 40
     }
 }
 
@@ -84,7 +96,7 @@ impl fmt::Display for Key {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         let n = self.number();
         // the smallest digit comes first
-        (0..Self::LETTERS).try_for_each(|i| write!(f, "{}", DIGITS[(n >> (5 * i) & 31) as usize] as char))
+        (0..Self::LETTERS + usize::from(self.is_larger())).try_for_each(|i| write!(f, "{}", DIGITS[(n >> (5 * i) & 31) as usize] as char))
     }
 }
 
@@ -109,12 +121,19 @@ impl FromStr for Key {
     type Err = NoKey;
 
     fn from_str(s: &str) -> Result<Key, NoKey> {
-        let n = digits(s, Self::LETTERS)?;
+        let (n, larger) = match digits(s, Self::LETTERS) {
+            Ok(n) => (n, None),
+            Err(_) => {
+                let n = digits(s, Self::LETTERS + 1)?;
+                let at = ((n >> 40) as usize).checked_sub(1).ok_or(NoKey)?;
+                (n, Some(*Self::LARGER.get(at).filter(|_| n >> 5 & 15 == 0).ok_or(NoKey)?))
+            }
+        };
         let part = |from: u32, digits: u32| (n >> from & ((1 << digits) - 1)) as u32;
         let key = Key {
             players: part(0, 3) as u8 + 1,
             minerals: (part(3, 2) as u8 + 1) * 5,
-            size: (part(5, 4) as u16 + 4) * 64,
+            size: larger.unwrap_or((part(5, 4) as u16 + 4) * 64),
             mirror: Mirror::ALL[part(9, 2) as usize],
             land: (part(11, 4) as u8 + 1) * 10,
             seed: part(15, 20),
@@ -142,9 +161,21 @@ mod tests {
     }
 
     #[test]
+    fn larger_ones_have_a_letter_more() {
+        let key: Key = "LSGN5SF0".parse().unwrap();
+        let all = Key::LARGER.map(|size| Key { size, ..key }.to_string());
+        assert_eq!(all, ["LGGN5SF01", "LGGN5SF02", "LGGN5SF03", "LGGN5SF04"]);
+        assert_eq!("rd_lggn5sf04".parse(), Ok(Key { size: 2048, ..key }));
+        // no letter more than needed, and only one text for one map
+        for s in ["LGGN5SF00", "LGGN5SF05", "LSGN5SF01", "LGGN5SF14", "LGGN5SF004"] {
+            assert_eq!(s.parse::<Key>(), Err(NoKey), "{s}");
+        }
+    }
+
+    #[test]
     fn there_and_back() {
         let mut n = 0;
-        for size in (256..=1024).step_by(64) {
+        for size in (256..=1024).step_by(64).chain(Key::LARGER) {
             for land in (10..=90).step_by(10) {
                 for (minerals, mirror) in [5, 10, 15, 20].into_iter().flat_map(|m| Mirror::ALL.map(|a| (m, a))) {
                     for players in 1..=8 {

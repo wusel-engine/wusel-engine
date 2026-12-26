@@ -9,7 +9,7 @@ use crate::among;
 use crate::fingers::{Area, Button};
 use crate::gpu::Gpu;
 use crate::options::{
-    self as choices, has_touch_buttons, may_ask_for_help, may_open_chains, may_open_settings, may_report, may_switch_pictures, on, value,
+    self as choices, has_touch_buttons, may_ask_for_help, may_compare, may_open_chains, may_open_settings, may_report, may_switch_pictures, on, value,
 };
 use crate::pulse::Pulse;
 use crate::session::Hearers;
@@ -258,6 +258,7 @@ impl Screen {
                 Out::Load(self.files.get(list.iter().position(|s| s.name == name)?)?.clone())
             }
             s2::Out::Settings => Out::Settings,
+            s2::Out::Standing => Out::Standing,
             s2::Out::Chains { seat, player, house, area, beside } => Out::Chains { seat, player: player + 1, house, area, beside },
             s2::Out::TryThings => Out::TryThings,
             s2::Out::Covered { seat, done } => Out::Covered(seat, done),
@@ -751,6 +752,7 @@ fn options(state: &wusel_s2::State) -> s2::Options {
             settings: may_open_settings(),
             touch_settings: has_touch_buttons(),
             chains: may_open_chains(),
+            standing: may_compare(),
             help: may_ask_for_help(),
             report: may_report(),
             client_saves: crate::home::saving::has_page(),

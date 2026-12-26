@@ -39,6 +39,17 @@ pub enum Step {
     Nothing,
 }
 
+/// The maps of a collection that a program may load: whoever published them on
+/// their authors' behalf said so. Which ones, stands in `library/<id>.txt`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Files {
+    /// The folder of one fixed state of the collection, the one that was checked.
+    pub at: String,
+    pub allowed_by: String,
+    pub allowed_on: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Known {
@@ -64,6 +75,9 @@ pub struct Known {
     /// ([`crate::collections`]).
     #[serde(default)]
     pub index: Option<String>,
+    /// Where the maps of that list may be loaded from.
+    #[serde(default)]
+    pub files: Option<Files>,
     /// Which source in the list of the library can be loaded with one press.
     #[serde(default)]
     pub one_press: Option<String>,

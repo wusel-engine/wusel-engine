@@ -5,7 +5,7 @@
 //! No rule is in here: what they answer are orders, and those travel to every machine like the
 //! orders of people.
 
-use crate::ai::{Asleep, Brain, Computer, Lasting, S4_OWN, Seat, Thought, find, get, issuer, stand_in};
+use crate::ai::{Asleep, Brain, Computer, Lasting, Seat, Thought, find, get, issuer, stand_in};
 use crate::{Match, Order};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -171,7 +171,7 @@ impl New {
             return ai.begin(seat, m, self.memory.as_deref());
         }
         // The new host after a change may lack the old one's.
-        let other = stand_in(m.tribe(player)).filter(|c| c.ai != S4_OWN);
+        let other = stand_in(m.tribe(player)).filter(|c| c.level_by_rules().is_none());
         log::warn!("player {player}: no computer player \"{}\" here, {other:?} plays instead", computer.ai);
         match other.and_then(|c| Some((get(&c.ai)?, c.level))) {
             Some((ai, level)) => ai.begin(Seat { level, ..seat }, m, None),

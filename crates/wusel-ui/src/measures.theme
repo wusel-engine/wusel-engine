@@ -1,0 +1,52 @@
+# How large everything on a page is, and how much air it has: the same in our menus for the games
+# (wusel-skin-original) and in the look Wusel (wusel-skin-village), which read this before their own
+# files. So a page has all its things at the same places in each of them, and only what they are made
+# of, their colours and their letters differ. Whoever changes a size does it here.
+panels = true
+page_width = 1840
+target = 62
+gap = 14
+bar = 14
+
+text.title.size = 54
+text.title.min = 32
+text.title.line = 1.1
+text.head.size = 37
+text.head.min = 26
+text.head.line = 1.12
+text.label.size = 29
+text.label.min = 23
+text.label.line = 1.14
+text.body.size = 29
+text.body.line = 1.26
+text.note.size = 26
+text.note.min = 22
+text.note.line = 1.2
+text.table.size = 29
+
+panel.pad_x = 26
+panel.pad_y = 22
+bar.pad_x = 30
+bar.pad_y = 22
+sheet.pad_x = 40
+sheet.pad_y = 34
+button.pad_x = 22
+button.pad_y = 5
+main.pad_x = 24
+main.pad_y = 5
+tab.pad_x = 20
+tab.pad_y = 5
+key.pad_x = 10
+key.pad_y = 3
+card.pad_x = 12
+card.pad_y = 12
+row.pad_x = 18
+row.pad_y = 6
+field.pad_x = 18
+field.pad_y = 5
+quiet.pad_x = 14
+quiet.pad_y = 4
+strip.pad_x = 0
+strip.pad_y = 2
+bubble.pad_x = 20
+bubble.pad_y = 10

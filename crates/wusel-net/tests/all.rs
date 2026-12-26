@@ -4,6 +4,7 @@
 //! each. A new file needs a line here. `cargo test -p wusel-net --test all crowd::` runs one of them.
 
 mod crowd;
+mod loading;
 mod loopback;
 mod mixed;
 mod numbers;

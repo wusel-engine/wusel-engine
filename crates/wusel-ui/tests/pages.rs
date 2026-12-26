@@ -2,7 +2,7 @@
 //! toolkit itself knows about them; and their behaviour, played with
 //! simulated controllers, mice and fingers.
 
-use crate::{app, desk, words};
+use crate::{app, desk, words, worked::worked};
 use app::KINDS;
 use desk::{Desk, SKINS, screens, skin};
 use wusel_input::{
@@ -496,6 +496,56 @@ fn typing_with_a_controller_and_with_keys() {
 }
 
 #[test]
+fn the_number_of_a_slider_is_typed() {
+    let mut d = Desk::new("paper", "en", HD);
+    d.plug_pad(1, 0x045e, 0x0b13);
+    d.show("options");
+    let volume = id("opt-music-volume");
+    let number = |d: &mut Desk| {
+        let r = d.ui.rect(volume).unwrap();
+        (r.right() - 40.0, r.center().1)
+    };
+    let (x, y) = number(&mut d);
+    assert_eq!(did(&d.click(x, y)), []);
+    // the first digit takes the place of the old number, and the page hears of the last one
+    assert_eq!(d.ui.typing(0).as_deref(), Some("70"));
+    assert_eq!(did(&d.key(Key::Digit8)), []);
+    assert_eq!(did(&d.key(Key::KeyX)), [], "no letters");
+    d.key(Key::Digit5);
+    assert_eq!(d.ui.typing(0).as_deref(), Some("85"));
+    assert_eq!(did(&d.key(Key::Enter)), [(0, volume, What::Slide(85.0))]);
+    assert!(d.ui.typing(0).is_none());
+    // up and down, and the way back
+    d.click(x, y);
+    d.key(Key::ArrowUp);
+    d.key(Key::ArrowUp);
+    d.key(Key::ArrowDown);
+    assert_eq!(d.ui.typing(0).as_deref(), Some("90"));
+    assert_eq!(did(&d.key(Key::Escape)), []);
+    assert!(d.ui.typing(0).is_none());
+    // what is too much stays until it is right, and is nothing for whoever goes away
+    d.click(x, y);
+    for k in [Key::Digit2, Key::Digit0, Key::Digit0] {
+        d.key(k);
+    }
+    assert_eq!(did(&d.key(Key::Enter)), []);
+    assert_eq!(d.ui.typing(0).as_deref(), Some("200"));
+    let (sx, sy) = d.at("opt-fullscreen");
+    assert_eq!(did(&d.click(sx, sy)), [(0, id("opt-fullscreen"), What::Switch(false))]);
+    assert!(d.ui.typing(0).is_none());
+    // a controller has keys for it on the screen; they begin at the five
+    d.push(1, B::Up);
+    d.ui.focus(0, volume, 0);
+    d.push(1, B::South);
+    let board = id("keyboard").at(0);
+    assert!(d.ui.is_open(board));
+    d.push(1, B::South);
+    assert_eq!(d.ui.typing(0).as_deref(), Some("5"));
+    assert_eq!(did(&d.push(1, B::Menu)), [(0, volume, What::Slide(5.0))]);
+    assert!(!d.ui.is_open(board));
+}
+
+#[test]
 fn a_finger_scrolls_flicks_and_holds() {
     let phone = screens().into_iter().find(|s| s.0 == "phone").unwrap().1;
     let mut d = Desk::new("night", "de", phone);
@@ -723,11 +773,11 @@ fn a_new_page_is_quick() {
                 .map(|_| {
                     let page = page.clone();
                     d.now += 1.0 / 60.0;
-                    let begin = std::time::Instant::now();
+                    let begin = worked();
                     d.ui.set(kind, page);
                     d.ui.tick(d.now);
                     d.ui.paint(d.now);
-                    begin.elapsed().as_secs_f64() * 1000.0
+                    (worked() - begin).as_secs_f64() * 1000.0
                 })
                 .collect();
             assert!(d.ui.work.laid >= work.laid + 200 && d.ui.work.painted >= work.painted + 200, "{name} {kind}: nothing measured");
@@ -802,11 +852,11 @@ fn a_hundred_and_fifty_options() {
                 .map(|_| {
                     let page = page.clone();
                     d.now += 1.0 / 60.0;
-                    let begin = std::time::Instant::now();
+                    let begin = worked();
                     d.ui.set("options", page);
                     d.ui.tick(d.now);
                     d.ui.paint(d.now);
-                    begin.elapsed().as_secs_f64() * 1000.0
+                    (worked() - begin).as_secs_f64() * 1000.0
                 })
                 .collect();
             times.sort_by(f64::total_cmp);
@@ -922,6 +972,161 @@ fn a_controller_points_at_a_picture() {
     d.push(1, B::East);
     d.wait(1.0);
     assert_eq!(d.ui.page(), id("start"));
+}
+
+// ---- a chart to read ----
+
+const TIMES: [f32; 5] = [0.0, 0.25, 0.5, 0.75, 1.0];
+
+fn with_chart(screen: Screen, names: bool) -> Desk {
+    use wusel_ui::{node::{Chart, Curve, Kind, Node}, page::{Body, Page}};
+    let mut d = Desk::new("night", "en", screen);
+    d.plug_pad(1, 0x045e, 0x0b13);
+    let curve = |n: usize| Curve {
+        color: [200, 40 * n as u8, 40, 255],
+        text: n.to_string().into(),
+        name: if names { format!("Player {n}").into() } else { "".into() },
+        points: TIMES.iter().map(|x| (*x, x * n as f32 / 3.0)).collect(),
+        strong: n == 1,
+    };
+    let chart = Chart { curves: (1..4).map(curve).collect(), up: vec![(0.0, "0".into()), (1.0, "1200".into())], reads: true, ..Chart::default() };
+    let chart = std::rc::Rc::new(chart);
+    let main = move |_: &wusel_ui::screen::Room| column(vec![press("above", label("Above")), Node::new(Kind::Chart(chart.clone())).id("land").fill()]).fill();
+    d.ui.open(Page::new("with a chart", "plot", "A chart").with("main", Body::Own(std::rc::Rc::new(main))));
+    d.wait(1.0);
+    d
+}
+
+/// The numbers at the left and the names at the right are not a part of the time.
+#[test]
+fn a_mouse_reads_a_chart() {
+    for names in [false, true] {
+        let mut d = with_chart(HD, names);
+        let r = d.ui.sheets()[0];
+        let mut places = Vec::new();
+        for n in 0..=100 {
+            let x = r.x + r.w * n as f32 / 100.0;
+            places.extend(pointed(&d.cursor(x.min(r.right() - 1.0), r.y + r.h / 2.0)));
+        }
+        let first = places.iter().filter(|p| p.0 == 0).count();
+        let last = places.iter().filter(|p| p.0 == 100).count();
+        assert!((2..20).contains(&first) && (2..35).contains(&last), "{names}: {first} {last}");
+        assert!(places.windows(2).all(|w| w[0].0 <= w[1].0) && places.iter().all(|p| p.2 == Grip::Over), "{places:?}");
+    }
+}
+
+/// What everybody had then stands beside that moment: over it nobody sees which one it is, and at the other end nobody
+/// looks for it.
+#[test]
+fn numbers_stand_beside_the_moment() {
+    use wusel_ui::{node::{Chart, Kind, Node, stack}, page::{Body, Page}, theme::Plate};
+    for screen in [HD, Screen { w: 1280.0, h: 720.0, ..HD }] {
+        for x in [0.0, 0.2, 0.49, 0.51, 0.8, 1.0] {
+            let mut d = Desk::new("night", "en", screen);
+            let main = move |_: &wusel_ui::screen::Room| {
+                let chart = std::rc::Rc::new(Chart { at: Some(x), up: vec![(0.0, "0".into())], ..Chart::default() });
+                let says = column(vec![label("12:00"), label("Anna 1200")]).plate(Plate::Bubble).anchor(0.0, 0.12).id("says");
+                stack(vec![Node::new(Kind::Chart(chart)).id("land").fill(), says]).fill()
+            };
+            d.ui.open(Page::new("with a chart", "plot", "A chart").with("main", Body::Own(std::rc::Rc::new(main))));
+            d.wait(1.0);
+            let (chart, says) = (d.ui.rect(id("land")).unwrap(), d.ui.rect(id("says")).unwrap());
+            // (the field begins a little to the right, after the numbers of the lines)
+            let moment = chart.x + chart.w * x;
+            let off = if x < 0.5 { says.x - moment } else { moment - says.right() };
+            assert!((-chart.w * 0.03..chart.w * 0.08).contains(&off), "{x}: {says:?} in {chart:?}");
+            assert!(chart.holds(&says, 1.0), "{x}: {says:?} in {chart:?}");
+        }
+    }
+}
+
+/// The numbers of a moment lie over the curves: a name or a time that would look out from below them is left out, the
+/// others stay. And the numbers on the discs are as large as other small texts, also those of two digits.
+#[test]
+fn no_text_of_a_chart_looks_out_from_below_the_numbers() {
+    use wusel_ui::{node::{Chart, Curve, Kind, Node, stack}, page::{Body, Page}, screen::Room, theme::Plate};
+    let far = |t: usize| std::rc::Rc::<str>::from(format!("{} min", t * 10));
+    let of = |first: usize, screen: Screen, wide: usize| {
+        let curve = |n: usize| Curve {
+            color: [200, 40, 25 * (n - first) as u8, 255],
+            text: n.to_string().into(),
+            name: format!("Player {n}").into(),
+            points: TIMES.iter().map(|x| (*x, x * (n - first) as f32 / 8.0)).collect(),
+            strong: false,
+        };
+        let chart = std::rc::Rc::new(Chart {
+            curves: (first..first + 8).map(curve).collect(),
+            up: vec![(0.0, "0".into()), (0.5, "600".into()), (1.0, "1200".into())],
+            along: (0..=6).map(|t| (t as f32 / 6.0, far(t))).collect(),
+            marks: vec![(1.0, "Decided".into())],
+            at: Some(0.6),
+            ..Chart::default()
+        });
+        let mut d = Desk::new("night", "en", screen);
+        let main = move |_: &Room| {
+            let says = (0..wide).map(|_| label("12:00 Anna 1200")).collect();
+            stack(vec![Node::new(Kind::Chart(chart.clone())).fill(), column(says).plate(Plate::Bubble).anchor(0.0, 0.12)]).fill()
+        };
+        d.ui.open(Page::new("with a chart", "plot", "A chart").with("main", Body::Own(std::rc::Rc::new(main))));
+        d.wait(1.0);
+        d
+    };
+    for screen in [HD, Screen { w: 1280.0, h: 720.0, ..HD }, Screen::new(3840.0, 2160.0).tv()] {
+        for first in [1, 41] {
+            for lines in [1, 6, 14] {
+                let d = of(first, screen, lines);
+                assert_eq!(d.ui.problems(), Vec::<String>::new(), "{first} {lines}");
+                let reads = |t: &str| d.ui.texts().iter().any(|x| &*x.text == t);
+                // (the box stands to the left of that moment: nothing is at the other side of it)
+                assert!(reads("60 min") && reads("Decided") && reads(&format!("{first}")), "{first} {lines}");
+                let small: Vec<_> = d.ui.texts().iter().filter(|t| t.size + 0.5 < screen.least()).collect();
+                assert!(small.is_empty(), "{first}: {small:?}");
+            }
+        }
+    }
+}
+
+/// Left and right read it number by number; up, down and "back" need no way out of it first.
+#[test]
+fn a_controller_reads_a_chart() {
+    let mut d = with_chart(HD, true);
+    d.push(1, B::Down);
+    d.ui.focus(0, "land", 0);
+    let places = |e: Vec<Event>| pointed(&e).iter().map(|p| p.0).collect::<Vec<_>>();
+    // (from the end, where a match is now)
+    assert_eq!(places(d.push(1, B::Left)).last(), Some(&75));
+    assert_eq!(places(d.push(1, B::Left)), [50]);
+    assert_eq!(places(d.push(1, B::Right)), [75]);
+    // (and that moment can be chosen)
+    let chosen = pointed(&d.push(1, B::South));
+    assert_eq!(chosen, [(75, 50, Grip::Down), (75, 50, Grip::Up)]);
+    assert_eq!(places(d.push(1, B::Up)), [0; 0]);
+    let pressed = d.push(1, B::South);
+    assert!(pressed.iter().any(|e| e.id == id("above") && e.what == What::Press), "{pressed:?}");
+    d.ui.focus(0, "land", 0);
+    d.push(1, B::Left);
+    d.push(1, B::East);
+    d.wait(1.0);
+    assert_eq!(d.ui.page(), id("start"));
+}
+
+/// Shares of a whole are read like curves; a chart that nobody can read takes no pointer.
+#[test]
+fn shares_are_read_like_curves() {
+    use wusel_ui::{node::{Chart, Curve, chart}, page::{Body, Page}};
+    let curve = |n: usize| Curve { color: [200, 40 * n as u8, 40, 255], text: n.to_string().into(), points: TIMES.iter().map(|x| (*x, n as f32 / 3.0)).collect(), ..Curve::default() };
+    for (filled, reads) in [(false, true), (true, true), (true, false)] {
+        let c = Chart { curves: (1..4).map(curve).collect(), up: vec![(0.0, "0 %".into()), (1.0, "100 %".into())], at: Some(0.5), filled, reads, ..Chart::default() };
+        let mut d = Desk::new("night", "en", HD);
+        d.ui.open(Page::new("with a chart", "plot", "A chart").with("main", Body::Own(std::rc::Rc::new(move |_| chart(c.clone()).id("land").fill()))));
+        d.wait(1.0);
+        assert_eq!(d.ui.problems(), Vec::<String>::new());
+        let sheets = d.ui.sheets();
+        assert_eq!(sheets.len(), usize::from(reads));
+        if let Some(r) = sheets.first() {
+            assert_eq!(pointed(&d.cursor(r.x + 1.0, r.y + r.h / 2.0)).first().map(|p| p.0), Some(0));
+        }
+    }
 }
 
 /// The name of what is chosen takes two lines if it is too long for one and they have room.

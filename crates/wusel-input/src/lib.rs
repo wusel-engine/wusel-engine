@@ -38,6 +38,7 @@
 //! | [`feel`] | dead zones, pointer, round menus, repetition, rumble |
 //! | [`hints`], [`icon`], [`draw`] | which button pictures to show, and the pictures |
 //! | [`cover`] | what is done on something small that lies over a view while the match goes on |
+//! | [`ring`] | the ring of orders for fingers and controllers, and the ways of units on the ground |
 //! | [`input`] | all of it together, once per frame |
 //!
 //! # How each system is read, and why
@@ -136,6 +137,7 @@ pub mod key;
 pub mod kind;
 pub mod lookup;
 pub mod mapper;
+pub mod ring;
 pub mod seat;
 pub mod speed;
 mod sys;

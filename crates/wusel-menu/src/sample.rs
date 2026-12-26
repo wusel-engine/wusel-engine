@@ -87,6 +87,8 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("opt-start-apart-desc", "Nobody may begin nearer than this.", "Niemand darf näher beginnen."),
     ("opt-start-secret", "Hidden places", "Verdeckte Plätze"),
     ("opt-start-secret-desc", "You see only the places of your own team.", "Du siehst nur die Plätze deines eigenen Teams."),
+    ("opt-handicap", "Handicap", "Handicap"),
+    ("opt-handicap-desc", "An advantage or a burden for each player.", "Ein Vorteil oder eine Last für jeden Spieler."),
     ("opt-peace-time", "Peace time", "Friedenszeit"),
     (
         "opt-peace-time-desc",
@@ -311,6 +313,7 @@ fn options() -> Vec<Opt> {
         Opt { rule: true, lobby: true, ..s4(option("carriers", "optcat-rules", OptKind::Switch, Some([0, 1, 1]), 1)) },
         Opt { rule: true, lobby: true, ..option("settlers", "optcat-rules", amount(1000, 20000, 1000, " "), Some([4000, 4000, 8000]), 4000) },
         Opt { rule: true, games: vec![GameId::S2], ..option("swamp", "optcat-rules", OptKind::Switch, Some([1, 1, 0]), 0) },
+        Opt { rule: true, games: vec![GameId::S3, GameId::S4], ..option("handicap", "optcat-rules", OptKind::Switch, Some([0, 0, 1]), 1) },
         starts("start_kind", choice(&["map", "free", "areas"], "opt-start-kind-"), [0, 0, 0]),
         starts("start_choose", OptKind::Switch, [0, 0, 1]),
         starts("start_time", choice(&["none", "60"], "opt-start-time-"), [0, 0, 1]),
@@ -352,7 +355,7 @@ fn groups() -> Vec<OptTab> {
         of("general", &[("", &["hints"]), ("picture", &["zoom"]), ("sound", &["music", "effects"]), ("controls", &["repeat"]), ("program", &["updates"])]),
         of("s2", &[("play", &["swamp"])]),
         of("s4", &[("picture", &["hd"]), ("play", &["carriers"])]),
-        OptTab { more: ["speed", "settlers", "start_time", "start_apart", "start_secret"].map(String::from).to_vec(), ..of("match", &rules) },
+        OptTab { more: ["speed", "settlers", "handicap", "start_time", "start_apart", "start_secret"].map(String::from).to_vec(), ..of("match", &rules) },
     ]
 }
 
@@ -413,8 +416,11 @@ fn numbers(game: GameId, subjects: usize) -> Numbers {
         add("health", Unit::Points, 100, 1, 10_000, false);
         add("strength", Unit::Percent, 100, 0, 500, false);
         add("can_swim", Unit::Switch, 0, 0, 1, false);
+        // (what few people look for)
+        add("sight", Unit::Fields, 12, 1, 60, true);
+        add("scatter", Unit::Percent, 20, 0, 100, false);
     }
-    let fields = [("health", "Health"), ("strength", "Strength"), ("can_swim", "Can swim")];
+    let fields = [("health", "Health"), ("strength", "Strength"), ("can_swim", "Can swim"), ("sight", "Sight"), ("scatter", "Scatter")];
     let fields = fields.into_iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
     let helps = [("strength".to_string(), "How much of the usual damage a blow does.".to_string())].into();
     Numbers { tag: tag(game).into(), stats, tribes, titles, fields, helps, ..Numbers::default() }
@@ -783,16 +789,37 @@ pub fn full() -> World {
         done: n % 3 == 0,
         progress: (n % 3 == 1).then_some(0.35),
     };
-    let table = |name: &str, columns: &[&str]| Score {
-        name: name.into(),
-        columns: columns.iter().map(|c| c.to_string()).collect(),
-        rows: (1..=4u8).map(|p| (p, format!("Player {p}"), p - 1, (0..columns.len()).map(|c| (p as usize * 137 * (c + 1) % 999).to_string()).collect())).collect(),
-    };
     let course = |name: &str, much: u32| {
         // some grow faster than others, and the second one loses at the end
         let at = |p: u8, minute: u32| much * (10 + minute * (6 - u32::from(p)) / 3 + minute * u32::from(p) % 7) / if p == 2 && minute > 70 { minute - 69 } else { 1 };
         let line = |p: u8| Line { who: (p, format!("Player {p}"), p - 1), points: (0..=88).map(|m| (m * 60, at(p, m))).collect() };
-        Course { name: name.into(), lines: (1..=4).map(line).collect() }
+        Course { name: name.into(), sums: true, lines: (1..=4).map(line).collect(), ..Course::default() }
+    };
+    let more = |name: &str| {
+        let table = |name: &str, columns: &[&str]| {
+            let row = |p: u8| (p, format!("Player {p}"), p - 1, (0..columns.len() as u32).map(|c| u32::from(p) * 137 * (c + 1) % 999).collect());
+            More::Table(Score { name: name.into(), columns: columns.iter().map(|c| c.to_string()).collect(), rows: (1..=4).map(row).collect() })
+        };
+        match name {
+            "Settlers" => table("Occupations", &["Carriers", "Workers", "Specialists", "Priests"]),
+            "Soldiers" => table("Kinds of soldiers", &["Swordsmen", "Archers", "Other soldiers"]),
+            "Land" => More::Course(Box::new(Course { unit: "%", shares: true, ..course("Share of land", 40) })),
+            "Goods" => More::Course(Box::new(course("Goods per minute", 1))),
+            _ => More::Nothing,
+        }
+    };
+    let courses = [("Settlers", 3, 1), ("Soldiers", 1, 2), ("Land", 40, 3), ("Houses", 1, 6), ("Goods", 17, 4), ("Gold", 1, 7), ("Beaten", 1, 5)];
+    let courses = courses.into_iter().map(|(name, much, spare)| Course { spare, more: more(name), ..course(name, much) });
+    let strength = Course { unit: "%", sums: false, spare: 8, ..course("Strength", 1) };
+    let contender = |p: u8| Contender {
+        number: p,
+        name: format!("Player {p}"),
+        color: p - 1,
+        tribe: Some(Tribe { game: GameId::S4, number: p - 1 }),
+        won: p == 1,
+        out: [None, Some(5290), None, Some(4000)][usize::from(p) - 1],
+        here: p == 1,
+        ..Contender::default()
     };
     let mind = |n: usize| Mind {
         id: format!("mind-{n}"),
@@ -914,16 +941,26 @@ pub fn full() -> World {
             title: "The Dark Tribe: Winter".into(),
             text: "The garden is safe, and the paths in the forest have a name now.".into(),
             seconds: 5321,
-            tables: vec![table("Buildings", &["Houses", "Farms", "Mines", "Towers", "Lost"]), table("Soldiers", &["Swords", "Bows", "Fallen"]), table("Goods", &["Boards", "Stone", "Bread", "Iron"])],
-            courses: vec![course("Land", 40), course("Soldiers", 1)],
+            players: [1, 3, 2, 4].map(contender).into(),
+            decided: Some(5290),
+            courses: courses.chain([strength]).collect(),
             next: true,
             again: true,
             replay: Some("replay-1".into()),
-            cheated: false,
+            ..Outcome::default()
         }),
         report: crate::pages::report::sample(),
         ..World::default()
     }
+}
+
+/// Three games that have lessons, in the menu for all games.
+pub fn learning() -> World {
+    let mut w = full();
+    let lessons = |g: GameId| Campaign { kind: Kind::Tutorial, installed: true, ..campaign(&format!("{}:tutorial", tag(g)), g, "Tutorial", None, 6, false) };
+    // (not in the order in which they are shown)
+    w.campaigns.splice(0..0, [GameId::S1, GameId::S3, GameId::S4].map(lessons));
+    w
 }
 
 /// The same in the menu of one of the original games, which has lessons.
@@ -1206,14 +1243,18 @@ pub fn room_world() -> World {
     s.starts.kind = starts::Kind::Areas;
     let area = |team: u8, left: u16| Area { team, rect: Rect { left, top: 10, width: 46, height: 100 } };
     s.starts.areas = vec![area(2, 10), area(1, 70)];
+    // (the preset they play with allows a handicap, so nothing is changed for this match only)
+    w.presets.iter_mut().filter(|p| !p.built_in).for_each(|p| _ = p.values.insert("handicap".into(), 1));
     // the rules of the host's preset, but everybody chooses where to begin and what to be
     let p = &w.presets[w.preset];
     s.options = w.options.iter().filter(|o| o.rule && o.presets.is_some()).map(|o| (o.key.clone(), p.value(o))).collect();
-    for (key, v) in [("start_kind", 2), ("start_choose", 0), ("same_tribes", 0)] {
+    for (key, v) in [("start_kind", 2), ("start_choose", 0), ("same_tribes", 0), ("handicap", 1)] {
         s.options.iter_mut().filter(|o| o.0 == key).for_each(|o| o.1 = v);
     }
     s.set_changes(GameId::S4, p.numbers.get("s4").cloned().unwrap_or_default());
     s.called = RulesName { name: p.name.clone(), ..RulesName::default() };
+    s.set_handicap(1, wusel_match::Handicap { strength: -20, health: -10, settlers: 0 });
+    s.set_handicap(4, wusel_match::Handicap::HARDCORE);
     if let Some(Ok(mode)) = w.modes.iter().find(|f| f.id == "king-of-the-hill").map(|f| f.mode.clone()) {
         s.add_mode(mode);
     }
@@ -1300,10 +1341,9 @@ pub fn crowd_world() -> World {
     if let Some(r) = &mut w.result {
         r.text.clear();
         let name = |n: u8| if n == 1 { "Anna".to_string() } else { format!("Bertha {n}") };
-        for t in &mut r.tables {
-            let values = t.rows[0].3.clone();
-            t.rows = (1..=100).map(|n| (n, name(n), n - 1, values.clone())).collect();
-        }
+        r.players = (1..=100)
+            .map(|n| Contender { number: n, name: name(n), color: n - 1, team: (n - 1) / 13 + 1, won: n <= 13, out: (n > 40).then_some(6000 - u32::from(n)), here: n == 1, ..Contender::default() })
+            .collect();
         for c in &mut r.courses {
             let old = std::mem::take(&mut c.lines);
             let line = |n: u8| {
@@ -1311,6 +1351,14 @@ pub fn crowd_world() -> World {
                 Line { who: (n, name(n), n - 1), points }
             };
             c.lines = (1..=100).map(line).collect();
+            match &mut c.more {
+                More::Nothing => {}
+                More::Course(x) => x.lines.clone_from(&c.lines),
+                More::Table(t) => {
+                    let old = std::mem::take(&mut t.rows);
+                    t.rows = (1..=100).map(|n| (n, name(n), n - 1, old[usize::from(n) % old.len()].3.clone())).collect();
+                }
+            }
         }
     }
     w

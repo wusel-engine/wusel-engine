@@ -187,6 +187,8 @@ pub enum Act {
     Settings,
     /// What is made of what, from this kind of building.
     Chains(Option<BuildingId>),
+    /// Compare everybody in the match.
+    Standing,
     TryThings,
     /// Everything one can look up.
     Help,

@@ -9,10 +9,10 @@ use wusel_input::{device::PadButton as B, key::Key};
 use wusel_menu::{KINDS, sample, world::World};
 use wusel_ui::{
     draw::Cmd,
-    node::Id,
+    node::{Id, id},
     page::{Body, Cell, Value},
     screen::Screen,
-    ui::What,
+    ui::{Grip, What},
 };
 
 const WORLDS: [(&str, fn() -> World); 5] =
@@ -104,6 +104,8 @@ fn sheets(d: &mut Desk, kind: &str) -> Vec<String> {
         "free" => &["who:1", "who:2", "tribe:1", "tribe:2"],
         "saves" | "minds" => &["delete", "copy", "rename"],
         "presets" => &["other", "filters"],
+        "numbers" => &["other", "tribe", "filter:show"],
+        "compare" => &["about:s0.cost.boards", "about:1/s0.cost.boards", "filter:show"],
         "preset" => &["filter:group"],
         "report" => &["report-parts"],
         "options" => &["report-waiting", "category", "experts"],
@@ -309,7 +311,7 @@ fn the_table_says_all_slots_and_ids() {
             }
         }
     }
-    // slots that no page has, except those that need a button or a search first, or the menu of one
+    // slots that no page has, except those that need a button, a step or a search first, or the menu of one
     // original game
     let asked = [
         ("sources", "game"),
@@ -330,6 +332,10 @@ fn the_table_says_all_slots_and_ids() {
         ("games", "manner"),
         ("games", "rules"),
         ("saves", "more"),
+        // (at another step)
+        ("balance", "list"),
+        ("balance", "story"),
+        ("balance", "filter"),
         // (with a second person)
         ("start", "people"),
     ];
@@ -429,6 +435,19 @@ fn curves() {
     });
 }
 
+/// The second views of the numbers have room wherever the numbers have.
+#[test]
+fn second_views_of_the_numbers() {
+    for more in 0..4 {
+        on_pages(&["full"], &SKINS, &|k, _| k == "result", |d, _| {
+            let all = d.menu.world.result.as_ref().unwrap().courses.len();
+            d.say("table", What::Choose(all + 1 + more));
+            d.wait(0.5);
+            d.ui.problems()
+        });
+    }
+}
+
 /// The question after a match can be read on every screen, in every look.
 #[test]
 fn the_question_after_a_match_fits() {
@@ -492,4 +511,36 @@ fn the_page_of_players_fits() {
         }
     }
     assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// Whoever points at a curve reads what everybody had then, in a box that comes and goes: nothing
+/// moves for it, and the page still has room for all of itself.
+#[test]
+fn nothing_moves_for_who_reads_a_curve() {
+    on_pages(&["full", "crowd"], &["paper"], &|k, l| k == "result" && ["de", "ru"].contains(&l), |d, _| {
+        if let Some(r) = &mut d.menu.world.result {
+            r.text.clear();
+        }
+        d.menu.refresh(&mut d.ui);
+        d.say("table", What::Choose(1));
+        d.wait(1.0);
+        let before = d.ui.rect(id("moment"));
+        d.say("moment", What::Point { at: (0.5, 0.5), grip: Grip::Over });
+        d.wait(0.5);
+        let (mut out, after) = (d.ui.problems(), d.ui.rect(id("moment")));
+        if before.is_none() || before != after {
+            out.push(format!("the curves were at {before:?}, and are at {after:?}"));
+        }
+        if let Some(chart) = after {
+            let cut = |t: &&wusel_ui::paint::Painted| t.at.overlaps(&chart, 2.0) && !chart.holds(&t.at, 2.0);
+            out.extend(d.ui.texts().iter().filter(cut).map(|t| format!("sticks out of the curves: {:?}", t.text)));
+        }
+        if !d.reads("44:00") {
+            out.push("no time".into());
+        }
+        if d.ui.rect(id("all of it")).is_some() {
+            out.push("higher than the screen".into());
+        }
+        out
+    });
 }

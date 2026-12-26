@@ -110,6 +110,7 @@ const TABLE: &[Line] = {
         // (does nothing without its option)
         (A(SwitchLook), "F7", "", None, "PadLeftTrigger+PadRight", ""),
         (A(Chains), "Shift+F1", "", None, "", ""),
+        (A(Standing), "Shift+F8", "", None, "PadRightTrigger+PadRightStick", ""),
         (A(Select), "MouseLeft", "", Some("Space"), "PadSouth", "PadSouth, PadRightTrigger"),
         (A(SelectMore), "Shift+MouseLeft", "", Some("Shift+Space"), "PadLeftTrigger+PadSouth", ""),
         (O(Own::SelectKind), "Alt+MouseLeft", "", Some("Alt+Space"), "PadRightTrigger+PadSouth", ""),
@@ -131,6 +132,8 @@ const TABLE: &[Line] = {
         (O(Own::Bar), "", "F4", None, "PadMenu", "PadMenu"),
         (A(GameMenu), "", "F10", None, "PadLeftTrigger+PadNorth", ""),
         (A(MinimapView), "", "'m'", None, "PadView", "PadView"),
+        // (does nothing without its option)
+        (A(Statistics), "", "F8", None, "PadLeftTrigger+PadView", ""),
         (A(Numbers), "", "", None, "", ""),
         (A(LargeMap), "", "", None, "", ""),
         (A(LastMessage), "", "Backspace", None, "PadUp", ""),

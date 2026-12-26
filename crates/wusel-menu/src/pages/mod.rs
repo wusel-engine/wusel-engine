@@ -5,6 +5,7 @@
 mod book;
 mod campaigns;
 pub(crate) mod chains;
+mod compare;
 mod computers;
 mod copies;
 mod duel;
@@ -17,6 +18,7 @@ mod places;
 mod games;
 pub(crate) mod free;
 mod generator;
+mod handicap;
 mod help;
 pub(crate) mod key;
 pub(crate) mod library;
@@ -25,7 +27,7 @@ mod minds;
 mod modes;
 pub(crate) mod my_starts;
 mod newest;
-mod numbers;
+pub(crate) mod numbers;
 pub(crate) mod offer;
 mod online;
 mod options;
@@ -34,7 +36,7 @@ mod plans;
 mod players;
 mod presets;
 mod release;
-mod rest;
+pub(crate) mod rest;
 mod saves;
 pub(crate) mod saving;
 mod setup;
@@ -46,6 +48,8 @@ mod repeat;
 pub(crate) mod report;
 mod rules;
 mod starts;
+mod balance;
+pub mod statistics;
 
 use crate::{
     menu::Menu,
@@ -75,6 +79,8 @@ pub struct Pages {
     /// Of the campaigns of a game with add-ons only those of one are shown at a time: its name.
     /// `None`: that of the campaign played last.
     pub shelf: Option<String>,
+    /// Only the lessons are shown, of all games that have some.
+    pub lessons: bool,
     pub campaign: campaigns::Open,
     /// The tips of the mission that is open are shown.
     pub tips: bool,
@@ -104,6 +110,7 @@ pub struct Pages {
     pub my_start: String,
     pub numbers: numbers::Shown,
     pub chains: chains::Shown,
+    pub balance: balance::Guide,
     pub help: help::Shown,
     pub book: book::Shown,
     pub controls: options::Controls,
@@ -122,10 +129,7 @@ pub struct Pages {
     pub news: List,
     /// The version that nobody has to be told about any more.
     pub put_off: Option<String>,
-    /// Table of the statistics after a match.
-    pub table: usize,
-    /// The players whose curves somebody picked out of a crowd.
-    pub curves: Option<Vec<u8>>,
+    pub statistics: statistics::Shown,
     /// The answer to how somebody wants to play (first start), if it was changed.
     pub manner: Option<usize>,
 }
@@ -172,7 +176,7 @@ impl Pages {
             "modes" => &mut self.modes,
             "plans" => &mut self.plans.list,
             "players" => &mut self.players,
-            "numbers" => &mut self.numbers.list,
+            "numbers" | "compare" => &mut self.numbers.list,
             "chains" => &mut self.chains.list,
             "help" => &mut self.help.list,
             "book" => &mut self.book.list,

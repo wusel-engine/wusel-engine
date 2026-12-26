@@ -191,7 +191,7 @@ impl Game {
             return;
         }
         if self.world.deco_stage[i] >= 3 {
-            self.world.resource[i] = 0;
+            self.used_up(i);
             self.world.deco_stage[i] = self.world.deco_stage[i].max(4);
             self.gather_from(p);
         } else {
@@ -440,7 +440,7 @@ impl Game {
         let Some((owner, tribe, at)) = self.entities.get(id).filter(|e| e.alive).map(|e| (e.owner, e.tribe, e.pos)) else { return };
         let Some(stype) = self.entities.settler(id).map(|s| s.stype) else { return };
         // (upwards, so that nobody dies of rounding)
-        let health = (share as i32 * self.max_hp(tribe, stype) + 999) / 1000;
+        let health = (share as i32 * self.full_hp(owner, tribe, stype) + 999) / 1000;
         if let Some(e) = self.entities.get_mut(id) {
             e.health = health;
         }

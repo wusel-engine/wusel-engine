@@ -35,8 +35,13 @@ pub fn stock(cx: &Ctx) -> Sheet {
             }
             // The number begins on the picture's edge, but below what can be pressed, with the
             // same middle.
-            let (y, high) = if cx.game.target(None, good).is_some() { (24, 9) } else { (22, 13) };
+            let (y, high) = if cx.options.standing || cx.game.target(None, good).is_some() { (24, 9) } else { (22, 13) };
             match cx.game.target(None, good) {
+                // (how much of it was made is one press away)
+                None if cx.options.standing => {
+                    let history = Act::All(vec![Act::Show(Page::Output), Act::Good(good)]);
+                    g.add(button(at, cx.good_pic(good), cx.good_tip(good), history).plain())
+                }
                 None => g.add(Item::new(at, Kind::Pic { pic: cx.good_pic(good) }).tip(cx.good_tip(good))),
                 Some(target) => {
                     let target = cx.now(Setting::Target(None, good), target);
@@ -223,7 +228,8 @@ fn moved(goods: &[Good], good: Good, to: Good, behind: bool) -> Vec<Good> {
 pub fn output(cx: &Ctx) -> Sheet {
     let mut s = Sheet::new(cx.t(337));
     let chosen = cx.state.good(Page::Output);
-    let chart = chosen.map(|good| Item::new(rect(0, 0, 133, 121), Kind::Chart { values: cx.game.produced(good) }));
+    let numbers = if cx.options.statistics { cx.word(Word::MadeBefore) } else { "" };
+    let chart = chosen.map(|good| Item::new(rect(0, 0, 133, 121), Kind::Chart { values: cx.game.produced(good) }).tip(numbers));
     s.group(13, 21, 133, 121).items.extend(chart);
     let g = s.group(7, 143, 144, 144);
     for (i, good) in GOODS.into_iter().enumerate() {

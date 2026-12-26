@@ -8,6 +8,7 @@
 //! `combat.rs`, military buildings in `tower.rs`, territory in
 //! `territory.rs`, recruitment in `barracks.rs`, spells in `magic.rs`.
 
+use crate::ai::grudge;
 use crate::entity::{Activity, Entity, Id, Kind, Settler};
 use crate::game::Game;
 use crate::grid::Pos;
@@ -15,6 +16,7 @@ use crate::happened::Happened;
 use crate::notices::Notice;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
+use wusel_players::Handicap;
 use wusel_threads::pieces::Pieces;
 
 /// Warrior types.
@@ -457,6 +459,8 @@ pub struct MilPlayer {
     pub soldiers_produced: u32,
     /// Has lost because he gave up (`agreed.rs`).
     pub gave_up: bool,
+    /// An advantage or a burden, see [`Game::set_handicap`].
+    pub handicap: Handicap,
 }
 
 /// Cosmetic events for the client (missiles, deaths, warnings); cleared
@@ -597,7 +601,7 @@ impl Game {
             Kind::Settler(s) => (e.tribe, s.stype),
             _ => return,
         };
-        let max = self.max_hp(tribe, stype);
+        let max = self.full_hp(e.owner, tribe, stype);
         let tick = self.tick;
         if let Some(e) = self.entities.get_mut(id) {
             if e.health <= 0 || e.health > max {
@@ -643,12 +647,65 @@ impl Game {
             .map_or(100, |s| s.health.clamp(1, 2000))
     }
 
+    /// The same for somebody of this player.
+    pub fn full_hp(&self, owner: u8, tribe: u8, stype: u16) -> i32 {
+        let usual = self.max_hp(tribe, stype);
+        if stype == DOOR_TYPE || !is_unit(stype) { usual } else { self.handicap(owner).health(usual, 1) }
+    }
+
+    pub fn handicap(&self, player: u8) -> Handicap {
+        self.mil.players.get(player.wrapping_sub(1) as usize).map_or(Handicap::NONE, |p| p.handicap)
+    }
+
+    /// People who live in a house of this player.
+    pub fn residents(&self, owner: u8, info: &wusel_formats::gamedata::BuildingInfo) -> u16 {
+        self.handicap(owner).settlers(info.dummy.clamp(0, 200) as u32) as u16
+    }
+
+    /// An advantage or a burden for a player, from the beginning of the match. (What is there
+    /// already gets what goes with it.)
+    pub fn set_handicap(&mut self, player: u8, handicap: Handicap) {
+        let units: Vec<(Id, i32)> = (self.mil.units.keys())
+            .filter_map(|&id| self.entities.get(id).filter(|e| e.owner == player).map(|e| (id, e.tribe)))
+            .map(|(id, tribe)| (id, self.full_hp(player, tribe, self.entities.settler(id).map_or(0, |s| s.stype))))
+            .collect();
+        let houses: Vec<(Id, u16)> = (self.entities.of(player))
+            .filter(|e| e.owner == player && e.alive)
+            .filter_map(|e| if let Kind::Building(b) = &e.kind { Some((e.id, b)) } else { None })
+            .filter(|(_, b)| b.to_release > 0 && b.site.is_none())
+            .filter_map(|(id, b)| Some((id, self.building_info(self.tribe_of(player), b.btype)?)))
+            .filter(|(_, info)| info.house_kind == crate::ids::house::RESIDENCE)
+            .map(|(id, info)| (id, self.residents(player, &info)))
+            .collect();
+        let Some(p) = self.mil_player(player) else { return };
+        p.handicap = handicap.limited();
+        for (id, before) in units {
+            let (tribe, stype) = (self.entities.get(id).map_or(0, |e| e.tribe), self.entities.settler(id).map_or(0, |s| s.stype));
+            let full = self.full_hp(player, tribe, stype);
+            if let Some(e) = self.entities.get_mut(id) {
+                e.health = if e.health >= before { full } else { e.health.min(full) };
+            }
+        }
+        for (id, before) in houses {
+            let kind = self.entities.building(id).map_or(0, |b| b.btype);
+            let Some(info) = self.building_info(self.tribe_of(player), kind) else { continue };
+            let now = self.residents(player, &info);
+            if let Some(b) = self.entities.building_mut(id) {
+                b.to_release = (b.to_release + now).saturating_sub(before);
+            }
+            if let Some(p) = self.player_mut(player) {
+                p.beds = (p.beds + u32::from(now)).saturating_sub(before.into());
+            }
+        }
+        self.recompute_strength();
+    }
+
     /// Hit points of a settler and how many he can have, `None` for everything else. Specialists
     /// and workers have none of their own before somebody hurts them: they are well.
     pub fn settler_hp(&self, id: Id) -> Option<(i32, i32)> {
         let e = self.entities.get(id)?;
         let Kind::Settler(s) = &e.kind else { return None };
-        let max = self.max_hp(e.tribe, s.stype).max(1);
+        let max = self.full_hp(e.owner, e.tribe, s.stype).max(1);
         Some((if e.health <= 0 { max } else { e.health.min(max) }, max))
     }
 
@@ -806,12 +863,9 @@ impl Game {
             }
             let off = t.max(1) as i32;
             let mp = &mut self.mil.players[p - 1];
-            mp.offence = off;
-            mp.defence = if off <= 256 {
-                256
-            } else {
-                256 + (off - 256) / 2
-            };
+            let def = if off <= 256 { 256 } else { 256 + (off - 256) / 2 };
+            mp.offence = mp.handicap.strength(off, 256);
+            mp.defence = mp.handicap.strength(def, 256);
         }
     }
 
@@ -1096,6 +1150,7 @@ impl Game {
         if attacker_owner != 0 && owner != 0 && attacker_owner != owner && !self.is_guest(owner) {
             self.happens(Happened::Hit { player: owner, at, by: attacker_owner });
         }
+        self.wrongs(owner, attacker_owner, grudge::HIT);
         let Some(e) = self.entities.get(target) else { return };
         // loaded donkeys and carts drop their goods and are not hurt
         let bearer = match &e.kind {
@@ -1223,6 +1278,7 @@ impl Game {
                         angel,
                     });
                 }
+                self.wrongs(owner, killer, grudge::DEATH);
                 if killer != 0 && killer != owner {
                     if let Some(p) = self.mil_player(killer) {
                         p.kills += 1;
@@ -1291,6 +1347,9 @@ impl Game {
             return;
         }
         self.notice_for(id, Notice::Destroyed);
+        if let Some(owner) = self.entities.get(id).map(|e| e.owner) {
+            self.wrongs(owner, self.culprit, grudge::HOUSE);
+        }
         self.mil.barracks.remove(&id);
         self.mil.lookouts.remove(&id);
         // recruits on their way give up

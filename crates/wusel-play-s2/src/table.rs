@@ -1019,6 +1019,7 @@ impl Table {
             Action::ToggleProductivity => place.productivity = !place.productivity,
             Action::ToggleZoom => place.eye.toggle_zoom(land, place.near),
             Action::SwitchLook => self.out.push(Out::SwitchLook),
+            Action::Standing => self.out.push(Out::Standing),
             Action::Settings => self.out.push(Out::Settings),
             Action::TryThings => self.out.push(Out::TryThings),
             Action::Report => {

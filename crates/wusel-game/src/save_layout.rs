@@ -117,6 +117,9 @@ pub fn upgrade(g: &mut crate::game::Game, from: u32) {
             g.world.flags[i] &= !crate::world::flag::DIG;
         }
     }
+    if from < 15 {
+        g.peaceful_ones_are_patient();
+    }
     if from < 7 && !g.ai.res.sq.is_empty() {
         // whose land the squares are was a table with a place for each of twenty players
         let cursor = g.ai.res.cursor;

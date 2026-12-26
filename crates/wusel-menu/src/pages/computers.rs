@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Whom one can play against: first the usual computer player of the game, one line for each of
-//! its levels, and all others behind one line.
+//! its levels, then the original's, and all others behind one line.
 
 use crate::menu::Menu;
 use wusel_match::ai::{self, Computer};
@@ -12,6 +12,9 @@ const AT: char = '@';
 
 /// How strong it is among its own, as a sign: one, two or three marks.
 pub(crate) fn strength(c: &Computer) -> Sign {
+    if c.ai == ai::S4_CLASSIC {
+        return Sign::Classic;
+    }
     c.step().map_or(Sign::Computer, |step| [Sign::Easy, Sign::Fair, Sign::Hard][usize::from(step) - 1])
 }
 
@@ -34,29 +37,29 @@ impl Menu {
             let by = if about.author.is_empty() || about.original { String::new() } else { self.tw("by", &[("name", &about.author)]) };
             // whoever cheats is marked in the list already
             let cheats = self.cheat_lines(&c.cheats);
-            let note = Menu::line(&[&by, &if c.cheats.iter().any(|x| x.is_cheating()) { self.t("cheats") } else { String::new() }]);
+            let old = if c.ai == ai::S4_CLASSIC { self.t("ai-as-original") } else { String::new() };
+            let note = Menu::line(&[&old, &by, &if c.cheats.iter().any(|x| x.is_cheating()) { self.t("cheats") } else { String::new() }]);
             let help = Menu::line(&[&self.ai_text(about), &cheats.join(", ")]);
             Some(Item { sign: Some(sign), note: note.into(), help: help.into(), rank: Rank::Small, ..Item::new(self.id(&format!("{name}:{id}")), &title) })
         };
         let mut lines = Vec::new();
         let mut chosen = None;
-        for c in offered.iter().filter(|c| c.ai == usual) {
+        // (where the game has none like that the list does not know it, either)
+        let first = |c: &&Computer| c.ai == usual || c.ai == ai::S4_CLASSIC && usual == ai::S4_OWN;
+        let (levels, mut others): (Vec<&Computer>, Vec<&Computer>) = offered.iter().partition(first);
+        for c in levels {
             if now.is_some_and(|x| (&x.ai, x.level) == (&c.ai, c.level)) {
                 chosen = Some(lines.len());
             }
             let plain = Computer { cheats: Vec::new(), ..c.clone() };
             lines.extend(line(c, format!("{}{AT}{}", c.ai, c.level), self.computer_name(&plain), strength(c)));
         }
-        let mut others: Vec<&Computer> = Vec::new();
-        for c in offered.iter().filter(|c| c.ai != usual) {
-            if !others.iter().any(|o| o.ai == c.ai) {
-                others.push(c);
-            }
-        }
+        let open = self.at.free.others || now.is_some_and(|x| others.iter().any(|o| o.ai == x.ai));
+        // (one line for each of them, whatever its level)
+        others.dedup_by_key(|c| &c.ai);
         if others.is_empty() {
             return (lines, chosen);
         }
-        let open = self.at.free.others || now.is_some_and(|x| x.ai != usual);
         lines.push(self.small("others", "others", Some(if open { Sign::Up } else { Sign::Down })));
         for c in others.into_iter().filter(|_| open) {
             let there = now.filter(|x| x.ai == c.ai);
