@@ -616,5 +616,6 @@
  "The Settlers IV: outside missions, the page of the game names the level of the computer players instead of the setting for missions, and nothing if they are not alike.": "《工人物语4》：在任务之外，游戏页面显示电脑玩家的等级，而不是任务的难度设置；如果等级不同，则不显示。",
  "The first free match opens on one of the game's own maps, not on the smallest one among your downloaded maps, where often nothing can be built.": "首次自由游戏会打开游戏自带的地图，而不再是你下载的地图中最小的那张（那里常常什么也建不了）。",
  "The Settlers IV: when a woodcutter, stonecutter or fisherman has nothing left around him, his working area goes on to the next place with work, unless you have moved it (option \"Work areas at the work\").": "The Settlers IV：当伐木工、石匠或渔夫周围已无活可干时，其工作区域会移到下一处有活的地方，除非你自己移动过它（选项“工作区域设在有活干的地方”）。",
- "The Settlers IV: builders, diggers and specialists are trained in the settlement you are looking at, as in the original. A colony gets people of its own that way.": "The Settlers IV：建筑工、平整工和专家会在你正在查看的定居点接受培训，与原版一致。这样殖民地就有了自己的人手。"
+ "The Settlers IV: builders, diggers and specialists are trained in the settlement you are looking at, as in the original. A colony gets people of its own that way.": "The Settlers IV：建筑工、平整工和专家会在你正在查看的定居点接受培训，与原版一致。这样殖民地就有了自己的人手。",
+ "The Settlers IV: a building you have let go no longer looks chosen in the panel.": "《工人物语4》：已取消选择的建筑在面板中不再显示为选中状态。"
 }

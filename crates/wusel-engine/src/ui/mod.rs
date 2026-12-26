@@ -1090,11 +1090,16 @@ impl Ui {
     }
 
     pub fn cancel_selection(&mut self) {
-        self.selected_building = None;
         self.work_area = None;
         if self.is_open(tables::ORNAMENTS) && !self.keeps_ornaments() {
             self.close_slot(3);
         }
+        self.unchoose();
+    }
+
+    /// No house is chosen, and none looks chosen: a page that stays open keeps its buttons.
+    fn unchoose(&mut self) {
+        self.selected_building = None;
         for c in (9..=13).chain([tables::ORNAMENTS]) {
             self.release_buttons(c);
         }

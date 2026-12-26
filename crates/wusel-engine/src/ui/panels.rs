@@ -2640,7 +2640,7 @@ impl Ui {
                 self.script.news.push(News::Button(0));
                 self.context = super::Context::None;
                 self.work_area = None;
-                self.selected_building = None;
+                self.unchoose();
                 // (below the page with the savegames is the one that leaves the match)
                 if tab.2 == 33 && !self.economy && crate::home::saving::has_page() {
                     self.show_main_tab((tab.0, tab.1, 34));
@@ -2675,7 +2675,7 @@ impl Ui {
             self.script.news.push(News::Button(0));
             self.open_page(page);
             if (9..=13).contains(&page) {
-                self.selected_building = None;
+                self.unchoose();
                 return Some(UiEvent::PlaceBuilding(None));
             }
             return Some(UiEvent::Clicked);

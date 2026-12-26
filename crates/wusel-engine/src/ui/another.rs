@@ -39,7 +39,7 @@ impl Ui {
     pub fn forget_player(&mut self) {
         self.close_context();
         self.leave_modes();
-        self.selected_building = None;
+        self.unchoose();
         self.question = None;
         self.script.messages.clear();
         self.script.unread = None;
