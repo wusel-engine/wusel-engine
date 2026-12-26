@@ -383,7 +383,7 @@ mod tests {
     fn a_question_mark_for_fingers() {
         let mut f = Fingers { open: true, ..Fingers::default() };
         assert!(lay(&mut f, There { signals: true, ..There::default() }).len() == 4 && f.question().is_none());
-        let all = lay(&mut f, There { minute: true, view: Some(false), signals: true, question: true, chat: None });
+        let all = lay(&mut f, There { minute: true, view: Some(false), signals: true, question: true, chat: None, pencil: false });
         let [x, y, w, h] = f.question().unwrap();
         assert!(all.iter().all(|b| [b.at[2], b.at[3]] == [w, h] && b.at[1] + b.at[3] < y));
         assert!((x + w) as f32 <= LAND[0] + LAND[2] && (y + h) as f32 <= LAND[1] + LAND[3]);
@@ -392,13 +392,13 @@ mod tests {
     /// Every button has a name of its own.
     #[test]
     fn names() {
-        let there = |select| There { minute: true, view: Some(select), signals: true, question: true, chat: Some(false) };
+        let there = |select| There { minute: true, view: Some(select), signals: true, question: true, chat: Some(false), pencil: true };
         let mut f = Fingers { open: true, ..Fingers::default() };
         let mut all: Vec<String> = [false, true].into_iter().flat_map(|s| lay(&mut f, there(s))).map(|b| b.name).collect();
         assert!(all.iter().all(|n| !n.is_empty() && !n.contains("touch-") && !n.contains("action-")), "{all:?}");
         all.sort();
         all.dedup();
-        assert_eq!(all.len(), 9, "{all:?}");
+        assert_eq!(all.len(), 10, "{all:?}");
     }
 
     /// The one for writing is there where one can, and it is pressed as long as somebody writes.
