@@ -423,7 +423,6 @@ page-preset-vanilla-plus-short = Оригинал с удобствами
 page-preset-recommended-short = Удобнее, но игра та же
 page-experimental = экспериментально
 page-experimental-hidden = Больше — с «Показывать экспериментальное»
-page-foreign-hidden = Народы из других игр …
 page-experimental-on = Показать
 page-preset-ubo-desc = The Settlers IV со значениями и правилами Ultimate Balance Option (UBO) от Settlers United. Всё остальное как в «Современном».
 page-preset-ubo-test-desc = The Settlers IV со значениями и правилами, которые Settlers United пробует для новой UBO (там она называется UBO-Test): после обновления они могут измениться. Всё остальное как в «Современном». Пока нет: насколько подробно ищет каждый геолог и сколько жрецов ещё идёт к храму.

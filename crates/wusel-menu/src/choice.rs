@@ -63,7 +63,7 @@ fn game(i: &Item, chosen: bool, high: f32, notes: u16) -> Node {
         }
     };
     if (notes > 1 || notes > 0 && i.sign == Some(Sign::Trial)) && !i.note.is_empty() {
-        let mut n = skin::noted(i, notes);
+        let mut n = skin::note_of(i, notes);
         n = if n.kids.is_empty() { n.centered() } else { n.align(Align::Center, Align::Center) };
         kids.push(n.wide());
     }

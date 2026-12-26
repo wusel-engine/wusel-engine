@@ -147,13 +147,13 @@ impl Menu {
     }
 
     /// The computer players for the places of this map, each at all its levels, once.
-    fn computers_of_all(s: &Setup) -> Vec<Computer> {
+    fn computers_of_all(&self, s: &Setup) -> Vec<Computer> {
         // (places without a tribe of their own have the same ones: one of those will do)
         let open = s.places.iter().position(|p| !p.fixed);
         let fixed = s.places.iter().enumerate().filter(|(_, p)| p.fixed).map(|(n, _)| n);
         let mut all: Vec<Computer> = Vec::new();
         for n in open.into_iter().chain(fixed) {
-            for c in s.computers(n as u8 + 1) {
+            for c in self.computers_here(s, n as u8 + 1) {
                 if !all.iter().any(|a| (&a.ai, a.level) == (&c.ai, c.level)) {
                     all.push(c);
                 }
@@ -188,7 +188,7 @@ impl Menu {
     pub(crate) fn all_sheet(&self) -> Option<Page> {
         let s = self.world.setup.as_ref().filter(|_| self.all_open())?;
         let now = self.computer_of_all(s);
-        let who = Menu::computers_of_all(s);
+        let who = self.computers_of_all(s);
         let (items, chosen) = self.computer_lines("all-ai", &who, now.as_ref());
         let computers = s.computer_places().len();
         let people = s.players().len() - computers;

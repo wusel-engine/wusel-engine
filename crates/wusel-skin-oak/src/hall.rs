@@ -649,7 +649,7 @@ impl<'a> Maker<'a> {
         if i.sign == Some(Sign::Trial) && !i.note.is_empty() {
             // (what is still being tried out says so, however long the name is)
             let i = Item { note: Hand::Told.short(&i.note, 27.0, room - 28.0, 1).into(), ..i.clone() };
-            below = vec![column(vec![below.remove(0), skin::noted(&i, 1)]).gap(0.0).wide()];
+            below = vec![column(vec![below.remove(0), skin::note_of(&i, 1)]).gap(0.0).wide()];
         } else if !i.note.is_empty() && wide(&i.name, 28.0) + Hand::Told.wide(&i.note, 28.0) + 40.0 < room {
             below.push(note(&i.note).right());
         }

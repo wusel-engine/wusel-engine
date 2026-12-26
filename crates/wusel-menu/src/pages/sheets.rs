@@ -85,20 +85,16 @@ impl Menu {
     fn tribe_choices(&self, s: &Setup, n: u8) -> Vec<Played> {
         let Some(p) = s.place(n) else { return Vec::new() };
         let chance = (!p.fixed).then_some(None).into_iter();
-        // (in the menu of one game its own people play)
-        let only = self.world.alone();
-        let alone = only.is_some() || !self.with_foreign();
+        let alone = !self.with_foreign();
         let trials = self.experiments();
-        let own = |t: &Tribe| match only {
+        let own = |t: &Tribe| match t {
             _ if Some(*t) == p.tribe => true,
             _ if !trials && is_hidden(s, *t) => false,
-            _ if !alone => true,
-            Some(_) => self.shows(t.game) && !t.is_adopted(),
-            None => t.game == s.rules(),
+            _ => !alone || t.game == s.rules() && !t.is_adopted(),
         };
         let tribes = s.all_tribes(n).into_iter().filter(|t| (!p.fixed || Some(*t) == p.tribe) && own(t)).map(Some);
         let mut all: Vec<Played> = chance.chain(tribes).map(|tribe| Played { tribe, guise: None }).collect();
-        for (guise, usual) in s.guises(n).into_iter().filter(|g| !alone && trials || only.is_none() && p.guise == Some(g.0)) {
+        for (guise, usual) in s.guises(n).into_iter().filter(|g| !alone && trials || p.guise == Some(g.0)) {
             let variants = if p.guise == Some(guise) { s.variants(n, guise) } else { vec![usual] };
             let variants = variants.into_iter().filter(|v| !p.fixed || Some(*v) == p.tribe);
             all.extend(variants.map(|v| Played { tribe: Some(v), guise: Some(guise) }));
@@ -122,20 +118,45 @@ impl Menu {
     /// There are tribes or pictures for this place that only whoever asks for experimental things sees.
     fn hides_trials(&self, s: &Setup, n: u8) -> bool {
         let there = || s.all_tribes(n).iter().any(|t| is_hidden(s, *t)) || !s.guises(n).is_empty();
-        !self.experiments() && self.with_foreign() && self.world.alone().is_none() && s.place(n).is_some_and(|p| !p.fixed) && there()
+        !self.experiments() && self.with_foreign() && s.place(n).is_some_and(|p| !p.fixed) && there()
     }
 
-    /// Somebody has asked for the peoples of all games.
+    /// Somebody has asked for the peoples of all games: in a room that is for the host to say.
     fn with_foreign(&self) -> bool {
-        self.switched("guests").unwrap_or(true)
+        match &self.world.setup {
+            Some(s) if !self.world.host() => s.options.iter().any(|o| o.0 == "guests" && o.1 != 0),
+            _ => self.switched("guests").unwrap_or(self.world.only.is_none()),
+        }
     }
 
-    /// The last line of a list of tribes, where there would be more with those of the other games.
+    /// Computer players that only play tribes of other games are there with those, or if one of them
+    /// plays already.
+    pub(super) fn computers_here(&self, s: &Setup, n: u8) -> Vec<Computer> {
+        let mut all = s.computers(n);
+        if self.with_foreign() || s.place(n).is_some_and(|p| p.fixed) {
+            return all;
+        }
+        let now = s.place(n).and_then(|p| p.computer.as_ref());
+        let at_home = |c: &Computer| ai::find(c).is_some_and(|a| a.about().tribes.iter().any(|t| t.game == s.rules()));
+        if all.iter().any(at_home) {
+            all.retain(|c| at_home(c) || now.is_some_and(|x| x.ai == c.ai));
+        }
+        all
+    }
+
+    /// The line below the tribes at home, where there are more with those of the other games: a switch,
+    /// the same as on the page with the games.
     fn foreign_line(&self, s: &Setup, n: u8) -> Option<Item> {
         let trials = self.experiments();
         let more = || s.all_tribes(n).iter().any(|t| t.game != s.rules() && (trials || !is_hidden(s, *t)));
-        let hidden = self.world.alone().is_none() && !self.with_foreign() && s.place(n).is_some_and(|p| !p.fixed) && more();
-        hidden.then(|| Item { rank: Rank::Small, sign: Some(Sign::Layers), ..Item::new(self.id(FOREIGN), &self.t("foreign-hidden")) })
+        let there = self.world.host() && self.guests().is_some() && s.place(n).is_some_and(|p| !p.fixed) && more();
+        let on = self.with_foreign();
+        there.then(|| Item {
+            rank: Rank::Small,
+            note: self.t(if on { "on" } else { "off" }).into(),
+            sign: on.then_some(Sign::Check),
+            ..Item::new(self.id(FOREIGN), &self.t("guests"))
+        })
     }
 
     /// There is something to choose in the list of tribes.
@@ -183,8 +204,12 @@ impl Menu {
         let several = kinds.first() != kinds.last();
         let open = self.shows_pictures(s, n);
         let (mut items, mut heads, mut chosen, mut last): (Vec<Item>, Vec<(usize, Rc<str>)>, _, _) = (Vec::new(), Vec::new(), None, (Kin::Chance, None));
+        let mut switch = self.foreign_line(s, n);
         for (i, p) in all.iter().enumerate() {
             let kin = p.kin(s);
+            if kin > Kin::Home {
+                items.extend(switch.take());
+            }
             if kind(p) != last {
                 last = kind(p);
                 let short = p.tribe.map_or("", |t| badge(tag(t.game)));
@@ -213,7 +238,7 @@ impl Menu {
             }
             items.push(make(i, p));
         }
-        items.extend(self.foreign_line(s, n));
+        items.extend(switch);
         Items { chosen, heads: heads.into(), ..Items::new(name, items) }
     }
 
@@ -257,7 +282,8 @@ impl Menu {
             "tribe" => {
                 let mut items = self.tribe_items(s, n, "choice");
                 // (there would be more of them)
-                if self.hides_tribes(s) || self.hides_trials(s, n) {
+                // (with the tribes of other games: without them the list is as short as it can be)
+                if (self.with_foreign() || self.guests().is_none()) && (self.hides_tribes(s) || self.hides_trials(s, n)) {
                     let more = Item { rank: Rank::Small, sign: Some(Sign::Trial), ..Item::new(self.id(EXPERIMENTS), &self.t("experimental-hidden")) };
                     items.items = items.items.iter().cloned().chain([more]).collect();
                 }
@@ -401,7 +427,7 @@ impl Menu {
             main.push(self.small("watch", "place-watch", None));
         }
         if host && own.is_none() {
-            let (lines, there) = self.computer_lines("ai", &s.computers(n), p.computer.as_ref());
+            let (lines, there) = self.computer_lines("ai", &self.computers_here(s, n), p.computer.as_ref());
             chosen = there.map(|c| main.len() + c);
             main.extend(lines);
             if !people {

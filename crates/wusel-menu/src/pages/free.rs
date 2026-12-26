@@ -263,9 +263,23 @@ impl Menu {
         self.mend_starts(&before);
         self.mend_goods();
         self.name_rules();
+        self.tell_guests();
         if let Some(s) = self.world.setup.as_ref().filter(|s| **s != before) {
             let s = Box::new(s.clone());
             self.out(Out::Setup(s));
+        }
+    }
+
+    /// In a room everybody is offered the tribes that the host lets in: it stands among the options
+    /// of the match, while others may take part and only if it is on.
+    fn tell_guests(&mut self) {
+        let on = self.world.together() && self.switched("guests") == Some(true);
+        let Some(s) = self.world.setup.as_mut().filter(|s| s.show.is_none()) else { return };
+        if on != s.options.iter().any(|o| o.0 == "guests") {
+            s.options.retain(|o| o.0 != "guests");
+            if on {
+                s.options.push(("guests".into(), 1));
+            }
         }
     }
 
@@ -638,7 +652,10 @@ impl Menu {
     pub(crate) fn door_moved(&mut self, before: Door) {
         match (before, self.world.lobby.door) {
             (Door::Here, Door::Here) => {}
-            (Door::Here, _) => self.empty_places(),
+            (Door::Here, _) => {
+                self.empty_places();
+                self.change(|_| {});
+            }
             (_, Door::Here) => self.change(|_| {}),
             _ => {}
         }

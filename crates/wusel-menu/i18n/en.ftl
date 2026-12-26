@@ -419,7 +419,6 @@ page-preset-vanilla-plus-short = The original with conveniences
 page-preset-recommended-short = More comfort, the same game
 page-experimental = Experimental
 page-experimental-hidden = More with “Show experimental things”
-page-foreign-hidden = Tribes from other games …
 page-experimental-on = Show it
 page-preset-ubo-desc = The Settlers IV with the numbers and rules of the Ultimate Balance Option (UBO) of Settlers United. Everything else as in Modern.
 page-preset-ubo-test-desc = The Settlers IV with the numbers and rules Settlers United tries out for the next UBO (called UBO-Test there): they may be others after an update. Everything else as in Modern. Not there yet: how closely each geologist searches, and how many priests are still on their way to the temple.

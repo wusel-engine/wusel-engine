@@ -418,7 +418,6 @@ page-preset-vanilla-plus-short = Das Original mit Erleichterungen
 page-preset-recommended-short = Mehr Komfort, dasselbe Spiel
 page-experimental = experimentell
 page-experimental-hidden = Mehr mit „Experimentelles zeigen“
-page-foreign-hidden = Völker aus anderen Spielen …
 page-experimental-on = Zeigen
 page-preset-ubo-desc = Die Siedler IV mit den Werten und Regeln der Ultimate Balance Option (UBO) von Settlers United. Alles andere wie in „Modern“.
 page-preset-ubo-test-desc = Die Siedler IV mit den Werten und Regeln, die Settlers United für die nächste UBO ausprobiert (dort UBO-Test): Nach einem Update können es andere sein. Alles andere wie in „Modern“. Noch nicht dabei: wie genau jeder Geologe sucht und wie viele Priester noch zum Tempel unterwegs sind.

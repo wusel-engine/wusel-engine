@@ -139,7 +139,7 @@ fn map_name(m: &Item) -> Node {
     }
     let mut names = vec![label(&m.name)];
     if !m.note.is_empty() {
-        names.push(wusel_ui::skin::noted(m, 1));
+        names.push(wusel_ui::skin::note_of(m, 1));
     }
     kids.push(column(names).gap(0.0));
     kids.push(sign(Sign::Down, 26.0));
