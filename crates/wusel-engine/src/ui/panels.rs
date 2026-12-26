@@ -2390,6 +2390,15 @@ impl Ui {
                     let t = self.text_id(text);
                     self.set_text(38, id, t);
                 }
+                // (that setting is about missions: elsewhere it is the level of the computer players)
+                let of_computers = self.mission_level.is_none() && crate::options::on("players_page");
+                let common = self.common_level().filter(|_| of_computers);
+                for id in [1141, 1142] {
+                    self.set_hidden(38, id, of_computers && common.is_none());
+                }
+                if let Some(level) = common {
+                    self.set_text(38, 1142, level);
+                }
                 // border scrolling: checkbox + speed slider (track, knob)
                 let st = crate::settings::get();
                 let check = self.by_tip(38, "GUI_SCROLLING_TT").filter(|k| k.kind == 1);

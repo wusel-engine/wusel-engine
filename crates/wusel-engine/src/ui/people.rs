@@ -11,6 +11,9 @@ use crate::session::{Hearers, Session};
 use wusel_game::game::Game;
 
 pub(super) const PAGE: usize = 58;
+/// The page of the game among the settings, and its line for the level.
+const GAME: usize = 38;
+const LEVEL: u16 = 1142;
 const ROWS: u16 = super::leaves::ROWS as u16;
 /// The first controls of the columns, and where they stand (x, y in the row, width, height).
 const NAMES: u16 = 570;
@@ -39,6 +42,8 @@ pub struct Rival {
     pub step: u8,
     /// With its level in words.
     pub name: String,
+    /// Only the level, if there are several.
+    pub level: Option<String>,
 }
 
 /// Somebody whom one can write to.
@@ -71,7 +76,7 @@ pub fn seats(session: &Session, me: u8, to: &Hearers) -> Vec<Seat> {
         let ally = m.are_allies(me, p);
         Seat {
             plays: m.plays(p),
-            computer: m.computer(p).map(|c| Rival { step: c.step().unwrap_or(0), name: computers::name(&c) }),
+            computer: m.computer(p).map(|c| Rival { step: c.step().unwrap_or(0), name: computers::name(&c), level: computers::of_level(&c) }),
             reader: others.contains(&p).then(|| Reader { ally, reads: reads(p, ally) }),
         }
     };
@@ -99,7 +104,17 @@ fn turned(seats: &[Seat], id: u16, player: Option<u8>) -> Option<Hearers> {
 impl Ui {
     /// A page is open that has to know who plays.
     pub fn lists_people(&self) -> bool {
-        [PAGE, 28, 75].into_iter().any(|page| self.is_open(page))
+        [PAGE, GAME, 28, 75].into_iter().any(|page| self.is_open(page))
+    }
+
+    /// The level of the computer players as the page of the game says it: the original's setting
+    /// is about missions only. None: they are not alike, or there are none.
+    pub(super) fn common_level(&self) -> Option<String> {
+        let mut all = self.seats.iter().filter(|s| s.plays).filter_map(|s| s.computer.as_ref()).map(|c| c.level.as_deref());
+        let first = all.next()??;
+        let mut letters = first.chars();
+        let begin = letters.next()?;
+        all.all(|l| l == Some(first)).then(|| begin.to_uppercase().chain(letters).collect())
     }
 
     /// The places (from 0) where somebody plays.
@@ -221,7 +236,7 @@ mod tests {
         let g = Game::from_map(&map, rules).unwrap();
         let mut ui = Ui::new(&dir, 0, g.rules().names()).unwrap();
         crate::options::EVERY.set(Some(1));
-        let rival = |step| Seat { plays: true, computer: Some(Rival { step, name: format!("level {step}") }), reader: None };
+        let rival = |step| Seat { plays: true, computer: Some(Rival { step, name: format!("level {step}"), level: Some(format!("level {step}")) }), reader: None };
         let me = Seat { plays: true, ..Seat::default() };
         let look = |ui: &mut Ui, seats: Vec<Seat>| {
             ui.seats = seats;
@@ -242,8 +257,19 @@ mod tests {
         let with = vec![me.clone(), empty.clone(), reader(true, true), empty.clone(), rival(2), reader(false, true), empty.clone(), empty.clone()];
         assert_eq!(look(&mut ui, with), (4, 2, vec![2], true));
         assert!(matches!(ui.people_action(TICKS + 1), Some(UiEvent::WriteTo(Hearers::These(all))) if all == [6]));
+        // the page of the game names the level only if all have the same
+        let level = |ui: &mut Ui, seats: Vec<Seat>| {
+            ui.seats = seats;
+            ui.open_tab(4, 2);
+            ui.update(&g, 1, &crate::audio::Settings::default());
+            ui.ctl_ref(GAME, LEVEL).filter(|k| !k.hidden).and_then(|k| k.text.clone())
+        };
+        assert_eq!(level(&mut ui, vec![me.clone(), rival(2), rival(2)]).as_deref(), Some("Level 2"));
+        assert_eq!(level(&mut ui, vec![me.clone(), rival(1), rival(2)]), None);
+        assert_eq!(level(&mut ui, vec![me.clone()]), None);
         // as the original has it
         crate::options::EVERY.set(Some(0));
+        assert!(level(&mut ui, vec![me.clone(), rival(1), rival(2)]).is_some());
         assert_eq!(look(&mut ui, alone), (4, 0, vec![], true));
         crate::options::EVERY.set(None);
     }
