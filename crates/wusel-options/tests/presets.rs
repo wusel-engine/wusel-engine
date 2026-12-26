@@ -114,6 +114,7 @@ fn transports_of_older_presets() {
         (json!({ "transport_order": "original" }), 0),
     ];
     for (values, now) in cases {
+        let word = json!({ "transport_order": ["original", "balanced", "plus"].get(now as usize) });
         for base in BUILTIN {
             let data = json!({ "name": "Old", "base": base, "values": values });
             std::fs::write(f.file("my-old"), data.to_string()).unwrap();
@@ -123,11 +124,11 @@ fn transports_of_older_presets() {
             assert!(a.unknown.is_empty() && b.unknown.is_empty(), "{data}: {:?} {:?}", a.unknown, b.unknown);
             f.0.save(&file).unwrap();
             let written = &f.json("my-old")["values"];
-            assert_eq!((&written["transport_order"], &written["transport_plus"]), (&json!(["original", "balanced", "plus"][now as usize]), &Value::Null));
+            assert_eq!((&written["transport_order"], &written["transport_plus"]), (&word["transport_order"], &Value::Null));
         }
         let mut list = values.as_object().unwrap().clone();
         wusel_options::text::renew(&mut list);
-        assert_eq!(Value::from(list), json!({ "transport_order": ["original", "balanced", "plus"][now as usize] }), "{values}");
+        assert_eq!(Value::from(list), word, "{values}");
     }
     // only the switch: the order is as in the preset it was made from (codes: as in the original)
     for (on, base, now) in [(true, 1, [2, 2]), (false, 1, [0, 0]), (true, 2, [1, 2]), (false, 2, [1, 0]), (true, 0, [2, 2])] {
