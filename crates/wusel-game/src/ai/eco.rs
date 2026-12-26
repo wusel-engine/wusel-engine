@@ -649,6 +649,8 @@ const LATE: u32 = 9000;
 
 /// With so many logs in stock nobody has to plant more trees than there are.
 pub(super) const MUCH_WOOD: u32 = 60;
+/// With fewer diggers or builders than this nothing gets built.
+const FEW_HANDS: i32 = 5;
 
 /// Houses for people, the smallest first.
 pub(super) const HOMES: [u16; 3] = [40, b::RES_MEDIUM, b::RES_BIG];
@@ -1557,6 +1559,9 @@ impl EcoAi {
                 }
             }
         }
+        // (all tools are made in turn: as long as a mine waits for its pickaxe nobody else gets one
+        // he can do without)
+        let mine_waits = pa.sturdy(g) && tool_need[2] > census.stock(gd::PICKAXE);
         let toolsmith_working = census.built(b::TOOLSMITH) > 0;
         let toolsmith_known = self.count_all(pa, b::TOOLSMITH) > 0;
         let iron_smelter = self.count_all(pa, b::SMELTIRON) > 0;
@@ -1566,7 +1571,8 @@ impl EcoAi {
                 for (k, &t) in tools.iter().enumerate() {
                     let short = tool_need[k].saturating_sub(census.stock(t)).min(99) as u8;
                     let cur = orders.get(t as usize).copied().unwrap_or(0);
-                    if short > cur {
+                    let can_wait = mine_waits && matches!(t, good::HAMMER | good::SHOVEL);
+                    if short > cur || can_wait && short < cur {
                         g.ai_cmd(
                             player,
                             Command::SetToolOrder {
@@ -1605,7 +1611,7 @@ impl EcoAi {
             let pioneers = (pa.skill_if_sturdy(g).pioneers - census.settlers(crate::specialists::PIONEER) as i32).max(0);
             let want_sh = (all_d - 2 * d + pioneers).clamp(0, 99) as u8;
             let want_ha = (all_b - 2 * bl).clamp(0, 99) as u8;
-            if orders[good::SHOVEL as usize] < want_sh {
+            if orders[good::SHOVEL as usize] < want_sh && (!mine_waits || d < FEW_HANDS) {
                 g.ai_cmd(
                     player,
                     Command::SetToolOrder {
@@ -1615,7 +1621,7 @@ impl EcoAi {
                     },
                 );
             }
-            if orders[good::HAMMER as usize] < want_ha {
+            if orders[good::HAMMER as usize] < want_ha && (!mine_waits || bl < FEW_HANDS) {
                 g.ai_cmd(
                     player,
                     Command::SetToolOrder {

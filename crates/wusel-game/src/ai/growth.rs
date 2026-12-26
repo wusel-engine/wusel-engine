@@ -27,7 +27,7 @@ const BIG: [(u16, usize); 20] = [
     (b::COALMINE, 15),
     (b::IRONMINE, 5),
     (b::SMELTIRON, 10),
-    (b::TOOLSMITH, 1),
+    (b::TOOLSMITH, 2),
     (b::WEAPONSMITH, 10),
     (b::BARRACKS, 3),
     (b::GOLDMINE, 20),

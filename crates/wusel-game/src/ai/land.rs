@@ -158,7 +158,7 @@ impl EcoAi {
         }
         if pa.census.stock(tool) > keeps {
             orders.push(Command::WantSpecialists { player, stype, delta: 1 });
-        } else if pa.census.built(b::TOOLSMITH) > 0 && p.tool_orders[usize::from(tool)] == 0 && pa.census.stock(good::IRONBAR) > SPARE_IRON {
+        } else if pa.census.built(b::TOOLSMITH) > 0 && [tool, good::PICKAXE].iter().all(|t| p.tool_orders[usize::from(*t)] == 0) && pa.census.stock(good::IRONBAR) > SPARE_IRON {
             orders.push(Command::SetToolOrder { player, good: tool, count: 1 });
         }
     }
