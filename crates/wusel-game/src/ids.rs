@@ -107,6 +107,9 @@ pub mod building {
     }
 }
 
+/// Beside the `TRIGGER_*` of the workers' lists: a ranch has one animal more.
+pub const HERD: i32 = 0;
+
 pub mod house {
     pub const BUILDINGSITE: i32 = 0;
     pub const SIMPLE: i32 = 1;

@@ -5,13 +5,14 @@
 //! match, and it tells of whatever building they choose next. In a split screen each person has
 //! their own. (The large pages over a match, which have all events, are those of [`super::over`].)
 
+use super::chains::{Nameless, nameless};
 use super::over::{self, Goal};
 use super::{Home, Prepared};
 use crate::gpu::Gpu;
 use crate::scene::Scene;
 use crate::split::{Beside, Layout, View};
 use crate::table::Play;
-use crate::{Running, split, upscale};
+use crate::{Running, panel_size, split};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use winit::dpi::PhysicalPosition;
 use winit::event::{DeviceId, ElementState, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent};
@@ -82,7 +83,7 @@ impl Place<'_> {
                 let Layout { views, .. } = split::layout(self.views.len() + 1, self.beside.as_deref(), self.size.0, self.size.1);
                 let part = *views.get(n)?;
                 let sc = if n == 0 { first } else { &self.views.get(n - 1)?.scene };
-                let k = upscale::factor(part[3]);
+                let k = panel_size::scale_of((part[2], part[3]));
                 let house = sc.ui.house().and_then(|(kind, [x, y, w, h])| {
                     let at = [part[0] as f32 + x * k, part[1] as f32 + y * k, w * k, h * k];
                     Some((crate::ui::rule_name(kind)?, at))
@@ -101,6 +102,14 @@ struct Wanted {
     house: String,
 }
 
+/// What takes too long for a frame of the match, made in a thread.
+struct Ready {
+    pages: Prepared,
+    all: Box<Chains>,
+    /// For [`Asides::picture`], if that is not there yet.
+    kept: Option<Kept>,
+}
+
 struct Aside {
     who: Who,
     part: [u32; 4],
@@ -109,9 +118,8 @@ struct Aside {
     panel: Rect,
     /// What they had open the last time.
     seen: Option<(String, [f32; 4])>,
-    /// Read in a thread.
-    coming: Option<(Receiver<(Prepared, Option<Kept>)>, Box<Chains>, Option<GameId>)>,
-    /// For [`Asides::picture`], if that is not there yet.
+    coming: Option<(Receiver<Ready>, Option<GameId>)>,
+    /// See [`Ready`].
     kept: Option<Kept>,
     home: Option<Box<Home>>,
     /// Where it is, in pixels of the window.
@@ -140,18 +148,17 @@ fn within(part: [u32; 4], [x, y, w, h]: [f32; 4]) -> Rect {
 }
 
 impl Aside {
-    /// `all`: the chains of goods of their match, their own first. Whatever takes time is done in a
-    /// thread: the match goes on. `first`: also what lays all of them over it.
-    fn new(w: Wanted, now: Theirs, all: Chains, game: Option<GameId>, first: bool, gpu: Gpu, format: wgpu::TextureFormat) -> Self {
+    /// `all`: the chains of goods of their match, their own first. `first`: nothing is there yet that
+    /// lays all of them over it.
+    fn new(w: Wanted, now: Theirs, all: Nameless, game: Option<GameId>, first: bool, gpu: Gpu, format: wgpu::TextureFormat) -> Self {
         let part = now.part;
         // (as if they asked at the left edge, should the panel have closed meanwhile)
         let panel = now.house.as_ref().map_or(Rect::new(0.0, part[3] as f32 * 0.25, 0.0, 0.0), |h| within(part, h.1));
-        let all = Box::new(all);
-        let under = over::under(&all, game);
         let (to, from) = channel();
         std::thread::spawn(move || {
-            let kept = first.then(|| Kept::new(&gpu, format));
-            to.send((Home::prepare_settings((part[2], part[3]), under).with_paint(&gpu, format), kept))
+            let all = Box::new(all.named());
+            let pages = Home::prepare_settings((part[2], part[3]), over::under(&all, game)).with_paint(&gpu, format);
+            to.send(Ready { pages, all, kept: first.then(|| Kept::new(&gpu, format)) })
         });
         Self {
             who: w.who,
@@ -159,7 +166,7 @@ impl Aside {
             house: w.house,
             panel,
             seen: now.house,
-            coming: Some((from, all, game)),
+            coming: Some((from, game)),
             kept: None,
             home: None,
             at: None,
@@ -201,13 +208,12 @@ impl Aside {
         let ready = match self.coming.as_ref().map(|c| c.0.try_recv()) {
             None | Some(Err(TryRecvError::Empty)) => return true,
             Some(Err(TryRecvError::Disconnected)) => return false,
-            Some(Ok((ready, kept))) => {
-                self.kept = kept;
-                ready
-            }
+            Some(Ok(ready)) => ready,
         };
-        let Some((_, all, game)) = self.coming.take() else { return false };
-        match Home::with(gpu, format, (self.part[2], self.part[3]), false, ready) {
+        let game = self.coming.take().and_then(|c| c.1);
+        let Ready { pages, all, kept } = ready;
+        self.kept = kept;
+        match Home::with(gpu, format, (self.part[2], self.part[3]), false, pages) {
             Ok(mut home) => {
                 let Rect { x, y, w, h } = self.panel;
                 // (without a panel all chains would come)
@@ -325,7 +331,7 @@ impl Asides {
             return;
         }
         let Some(m) = on.running() else { return };
-        let (all, game) = (super::chains::of_match(m, w.player), m.games().first().copied());
+        let (all, game) = (nameless(m, w.player), m.games().first().copied());
         self.all.push(Aside::new(w, now, all, game, self.picture.is_none(), gpu.clone(), format));
     }
 

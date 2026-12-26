@@ -108,6 +108,8 @@ pub struct Over {
     held: Option<WindowEvent>,
     /// They only ask whether this player gives up.
     asks: Option<u8>,
+    /// Somebody wants to report something as soon as they are there.
+    reports: bool,
 }
 
 /// What closes the pages about cheats.
@@ -249,7 +251,7 @@ pub(crate) fn ask(r: &mut Running, mut goal: Goal) -> bool {
         });
         to.send(ready)
     });
-    r.over = Some(Over { goal: Some(goal), drawn: false, coming: Some(from), home: None, part, mouse: None, held: None, asks: None });
+    r.over = Some(Over { goal: Some(goal), drawn: false, coming: Some(from), home: None, part, mouse: None, held: None, asks: None, reports: false });
     true
 }
 
@@ -261,13 +263,26 @@ pub(super) fn take_up(r: &mut Running, mut home: Box<Home>, part: [u32; 4]) {
     }
     home.input.devices.set_pads(crate::settings::get().controller);
     let part = share(part, (r.config.width, r.config.height));
-    r.over = Some(Over { goal: None, drawn: true, coming: None, home: Some(home), part, mouse: None, held: None, asks: None });
+    r.over = Some(Over { goal: None, drawn: true, coming: None, home: Some(home), part, mouse: None, held: None, asks: None, reports: false });
     let_go(r);
 }
 
 /// They are there, and all events are theirs.
 pub(crate) fn is_open(r: &Running) -> bool {
     (r.table.is_some() || r.scene.is_some()) && pages(r).is_some()
+}
+
+/// Somebody has pressed the key for a report, over a match with pages or before they are there.
+/// False: it is for somebody else.
+pub(super) fn report(r: &mut Running, again: bool) -> bool {
+    match r.over.as_mut() {
+        Some(Over { home: Some(home), .. }) => home.hears_report(again),
+        Some(o) => {
+            o.reports |= !matches!(o.goal, Some(Goal::Report { .. }));
+            true
+        }
+        None => false,
+    }
 }
 
 pub(crate) fn pages(r: &Running) -> Option<&Home> {
@@ -328,6 +343,9 @@ pub(crate) fn look(r: &mut Running) {
                 if let Some(player) = o.asks {
                     home.ask_give_up(player);
                 }
+                if o.reports {
+                    home.ask_report();
+                }
                 o.home = Some(Box::new(home));
             }
             let_go(r);
@@ -348,7 +366,8 @@ fn draw_buttons(r: &mut Running) {
     }
     let size = (r.config.width, r.config.height);
     let sheet = shot::Sheet::new(&r.gpu, r.format, size);
-    crate::draw_match(r, &sheet.view());
+    // (a small window may lie over one of them)
+    crate::draw_whole_match(r, &sheet.view());
     let rgba = match sheet.read(&r.gpu) {
         Ok(rgba) => rgba,
         Err(e) => return log::warn!("no pictures of the buttons: {e:#}"),
@@ -467,11 +486,6 @@ pub(crate) fn event(r: &mut Running, args: &Args, el: &ActiveEventLoop, event: W
                 t.window_event(&event);
             }
             crate::resized(r, s);
-        }
-        WindowEvent::KeyboardInput { event, .. } if r.ctrl && reporting::is_key(&event) => {
-            if let Some(home) = pages_mut(r) {
-                home.ask_report();
-            }
         }
         WindowEvent::KeyboardInput { event, .. }
             if event.physical_key == PhysicalKey::Code(KeyCode::F11)

@@ -111,12 +111,28 @@ fn all((game, values, changes): &MadeFrom) -> Vec<Known> {
 
 /// The tribes of a match under its rules, that of this player first.
 pub fn of_match(m: &Match, player: u8) -> Chains {
+    nameless(m, player).named()
+}
+
+/// The same before anything in them has its name.
+pub(super) struct Nameless {
+    /// Game by game.
+    all: Vec<Vec<(Tribe, Option<Economy>)>>,
+    tribes: Vec<Tribe>,
+}
+
+/// What of it needs the match itself.
+pub(super) fn nameless(m: &Match, player: u8) -> Nameless {
     let tribes = wusel_chains::tribes_in(m, player);
-    let known = m.games().into_iter().flat_map(|g| {
-        let of_game = tribes.iter().filter(|t| t.game == g);
-        known(of_game.map(|t| (*t, wusel_chains::in_match(m, *t))).collect())
-    });
-    Chains { known: known.collect(), tribes: tribes.clone(), dressed: dressed() }
+    let of = |g: GameId| -> Vec<_> { tribes.iter().filter(|t| t.game == g).map(|t| (*t, wusel_chains::in_match(m, *t))).collect() };
+    Nameless { all: m.games().into_iter().map(of).collect(), tribes }
+}
+
+impl Nameless {
+    /// In any thread: the names are in the files of the games, and reading those takes some frames.
+    pub fn named(self) -> Chains {
+        Chains { known: self.all.into_iter().flat_map(known).collect(), tribes: self.tribes, dressed: dressed() }
+    }
 }
 
 /// With the names of everything in them; all of one game.

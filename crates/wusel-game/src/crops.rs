@@ -46,26 +46,25 @@ fn is_flower(obj: u16) -> bool {
 }
 
 impl Game {
-    /// PLANT: put the settler's plant type at `p` at its first stage.
-    pub fn plant(&mut self, p: Pos, plant_type: i32) {
+    /// PLANT: somebody of `tribe` puts his plant type at `p` at its first stage.
+    pub fn plant(&mut self, p: Pos, plant_type: i32, tribe: u8) {
         if !self.world.inside(p) || self.world.deco[self.world.idx(p)] != 0 {
             return;
         }
         let obj = match plant_type {
-            plant::TREE => return self.plant_tree(p),
-            plant::GRAIN => {
-                // the two wheat looks alternate by cell (open question 5)
-                if (p.x + p.y) & 1 == 0 {
-                    object::WHEAT1
-                } else {
-                    object::WHEAT2
-                }
-            }
+            plant::TREE => return self.plant_tree_of(p, tribe),
+            // (looks only)
+            plant::GRAIN if self.rng.percent(50) => object::WHEAT1,
+            plant::GRAIN => object::WHEAT2,
             plant::VINE => object::GRAPE,
             plant::AGAVE => object::AGAVE,
             plant::SUNFLOWER => object::SUNFLOWER,
             plant::HIVE => object::HIVE,
-            plant::MUSHROOM => object::MUSHROOM_DARK1 + ((p.x + 2 * p.y).rem_euclid(3)) as u16,
+            plant::MUSHROOM => match self.rng.modulo(100) {
+                0..30 => object::MUSHROOM_DARK1,
+                30..70 => object::MUSHROOM_DARK1 + 1,
+                _ => object::MUSHROOM_DARK3,
+            },
             _ => return,
         };
         let i = self.world.idx(p);

@@ -80,11 +80,16 @@ pub struct Ui {
     pub show_pointer: bool,
     /// A finger is used here.
     pub touch: bool,
+    /// The system has a keyboard on the screen, and whoever plays here can use it: no letters of ours.
+    pub system_keyboard: bool,
     /// Buttons for fingers over the land, with their places in the interface's own pixels.
     pub fingers: Vec<wusel_players::fingers::Button>,
     /// Where the "?" is for them, over the land, too; none: at the panel, as large as its buttons.
     pub question: Option<Rect>,
+    /// How large the panel is to be, in percent of what fits; to be told before [`Self::resize`].
+    pub percent: u32,
     scale: u32,
+    usual: u32,
     size: (i32, i32),
     small: bool,
     /// The panel's size, and how much higher than the original's it is.
@@ -108,6 +113,9 @@ pub struct Ui {
     state: State,
     /// Something is being written in the line at the bottom.
     typing: bool,
+    /// How often that has begun, and whether what was written then waits for the next time.
+    turns: u32,
+    kept: bool,
     /// After the match: watching on.
     watching: bool,
     /// The list of what the bar can count is open.
@@ -157,14 +165,17 @@ impl Ui {
             options,
             show_pointer: true,
             touch: false,
+            system_keyboard: false,
             fingers: Vec::new(),
             question: None,
             scale: 1,
+            usual: 1,
             size: (0, 0),
             small: false,
             panel: Size::Small,
             extra: 0,
             preferred: None,
+            percent: 100,
             view: (width, height, seat, None),
             show: MapShow::default(),
             large: false,
@@ -176,6 +187,8 @@ impl Ui {
             fold: 0,
             state: State::default(),
             typing: false,
+            turns: 0,
+            kept: false,
             watching: false,
             counting: false,
             pointer: None,
@@ -212,6 +225,15 @@ impl Ui {
         })
     }
 
+    /// The panel whose height is nearest to so many percent of the `best` one's.
+    fn smaller_panel(best: (Size, u32), percent: u32, preferred: Option<Size>) -> (Size, u32) {
+        let high = |(s, k): (Size, u32)| s.screen() as u32 * k;
+        let wanted = high(best) * percent / 100;
+        let sizes = Size::ALL.into_iter().filter(|s| preferred.is_none_or(|p| p == *s));
+        let all = sizes.flat_map(|s| (1..=best.1.max(high(best) / high((s, 1)))).map(move |k| (s, k)));
+        all.filter(|p| high(*p) <= high(best)).min_by_key(|p| (high(*p).abs_diff(wanted), p.1)).unwrap_or(best)
+    }
+
     /// Enlargement for a small view.
     pub fn best_scale(width: u32, height: u32) -> u32 {
         (width / SMALLEST.0).min(height / SMALLEST.1).max(1)
@@ -224,9 +246,15 @@ impl Ui {
         self.small = seat == Seat::Couch || width < LARGE.0 || height < LARGE.1;
         self.extra = 0;
         if self.small {
-            self.scale = scale.unwrap_or_else(|| Self::best_scale(width, height)).max(1);
+            self.usual = scale.unwrap_or_else(|| Self::best_scale(width, height)).max(1);
+            let smaller = || (self.usual * self.percent.min(100) + 49) / 100;
+            self.scale = scale.unwrap_or_else(smaller).max(1);
         } else {
             (self.panel, self.scale) = Self::best_panel(width, height, scale, self.preferred);
+            self.usual = self.scale;
+            if self.percent < 100 && scale.is_none() {
+                (self.panel, self.scale) = Self::smaller_panel((self.panel, self.scale), self.percent, self.preferred);
+            }
         }
         self.size = ((width / self.scale) as i32, (height / self.scale) as i32);
         if !self.small {
@@ -242,6 +270,11 @@ impl Ui {
 
     pub fn scale(&self) -> u32 {
         self.scale
+    }
+
+    /// The same without [`Self::percent`]: what has to do with the land goes by it.
+    pub fn usual_scale(&self) -> u32 {
+        self.usual
     }
 
     /// Size of the view in the interface's own pixels.
@@ -1130,12 +1163,26 @@ impl Ui {
         }
     }
 
+    /// The line at the bottom: which one since the beginning, what is in it, how long it may
+    /// be, and where it is in the interface's pixels.
+    pub fn writing(&self) -> Option<(u32, &str, usize, Rect)> {
+        self.typing.then(|| (self.turns, self.state.text.as_str(), TEXT_LENGTH, self.line()))
+    }
+
+    /// Somebody put the system's keyboard away. What they wrote waits.
+    pub fn stop_writing(&mut self) {
+        self.kept = std::mem::take(&mut self.typing);
+    }
+
     /// Begins to write to `to`. Whoever uses a controller, or a finger in a
     /// small view, gets letters to choose.
     fn write(&mut self, to: Hearers) {
         self.state.to = to;
-        self.state.text.clear();
-        if self.small || self.keys && self.in_panel {
+        self.turns += 1;
+        if !std::mem::take(&mut self.kept) {
+            self.state.text.clear();
+        }
+        if !self.system_keyboard && (self.small || self.keys && self.in_panel) {
             if self.page != Some(Page::Letters) {
                 self.show(Page::Letters);
             }
@@ -1660,11 +1707,14 @@ impl Ui {
         }
     }
 
-    fn paint_typing(&self, p: &mut Painter) {
+    fn line(&self) -> Rect {
         let free = self.free();
-        let line = self.look.height(Font::Text, p.size);
-        let at = rect(free.x + 6, self.size.1 - 2 * line - 14, free.w - 12, line + 6);
-        let edit = Item::new(at, Kind::Edit { text: self.state.text.clone() });
+        let line = self.look.height(Font::Text, self.picture_size());
+        rect(free.x + 6, self.size.1 - 2 * line - 14, free.w - 12, line + 6)
+    }
+
+    fn paint_typing(&self, p: &mut Painter) {
+        let edit = Item::new(self.line(), Kind::Edit { text: self.state.text.clone() });
         item::draw(p, &edit, Touch::default());
     }
 }

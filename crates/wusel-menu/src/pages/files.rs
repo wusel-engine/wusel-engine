@@ -272,6 +272,7 @@ impl Menu {
         let q = Question {
             title: self.t(if setup { "setup-folder" } else { &title }),
             input: Some((now, self.t("folder-hint"), 1000)),
+            code: true,
             ..self.question("", if setup { "setup-folder-text" } else { "folder-text" }, &["cancel", "ok"])
         };
         self.over(ui, None, Place::Center, Over::Ask(q, Then::Folder(tag.into())));

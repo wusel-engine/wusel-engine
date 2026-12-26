@@ -194,6 +194,10 @@ const CHUNK: u32 = 64;
 /// So many chunks are ready at once, as many as a map of 1024×1024 has (about
 /// a megabyte each). Larger land is built where somebody looks.
 const KEPT: usize = 256;
+/// So many chunks that have been in view before are looked at again in one picture. An ordinary view
+/// has fewer. Far zoomed out there are hundreds: all at once would be a jolt, so they follow each
+/// other without a pause.
+const AT_ONCE: usize = 24;
 
 struct Chunk {
     /// The triangles and their number; `None`: not built, or put away.
@@ -218,6 +222,8 @@ pub struct LandscapeMesh {
     dirty: Vec<bool>,
     /// Per chunk: scanned by the previous update (in or next to the view).
     near: Vec<bool>,
+    /// The chunk whose turn it is to be looked at again.
+    turn: usize,
     /// Counts the views.
     time: u64,
 }
@@ -296,6 +302,7 @@ impl LandscapeMesh {
             scanned: vec![UNSCANNED; n],
             dirty: vec![false; n],
             near: vec![false; n],
+            turn: 0,
             time: 0,
         }
     }
@@ -318,7 +325,8 @@ impl LandscapeMesh {
     /// near the view at once. Only the view's chunks and their right/lower
     /// neighbours (whose cells form the view chunks' border) are scanned:
     /// a full-map pass cost a phone several ms a frame in a busy game.
-    /// Returns whether a throttled scan ran.
+    /// Far zoomed out only [`AT_ONCE`] of them are in each picture, one after the other.
+    /// Returns whether a throttled scan ran, and none is left.
     pub fn update(&mut self, device: &wgpu::Device, parts: &[[f32; 4]], key: u64, due: bool, mut tile: impl FnMut(usize) -> Tile) -> bool {
         let pr = self.per_row;
         let n = self.chunks.len();
@@ -336,12 +344,18 @@ impl LandscapeMesh {
                 }
             }
         }
-        let mut throttled = false;
-        for i in 0..n {
-            if !near[i] || self.scanned[i] == key || !(due || !self.near[i] || self.scanned[i] == UNSCANNED) {
+        let (mut scanned, mut next) = (0, None);
+        // (each has its turn, also if the land changes from picture to picture)
+        for i in (self.turn..n).chain(0..self.turn) {
+            let again = self.near[i] && self.scanned[i] != UNSCANNED;
+            if !near[i] || self.scanned[i] == key || again && !due {
                 continue;
             }
-            throttled |= self.near[i] && self.scanned[i] != UNSCANNED;
+            if again && scanned == AT_ONCE {
+                next = next.or(Some(i));
+                continue;
+            }
+            scanned += usize::from(again);
             self.scanned[i] = key;
             let (cx, cy) = (i as u32 % pr, i as u32 / pr);
             let (w, h) = (self.land.w, self.land.h);
@@ -351,7 +365,8 @@ impl LandscapeMesh {
         }
         self.rebuild_these(device, &visible);
         self.near = near;
-        throttled
+        self.turn = next.unwrap_or(0);
+        scanned > 0 && next.is_none()
     }
 
     /// Build the chunks in view (`rect`, world pixels) again whose cells have

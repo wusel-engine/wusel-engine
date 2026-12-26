@@ -1027,6 +1027,10 @@ fn delete_building(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
     let (id, mode) = (a.i(0), a.i(1));
     if is_live_building(g, id) && (0..=2).contains(&mode) {
         g.demolish(id as Id, mode == 1);
+        if mode == 0 {
+            // (it is simply gone, without dust and noise)
+            g.falls.pop();
+        }
     }
     none()
 }

@@ -185,6 +185,7 @@ impl Screen {
             master: now.master,
             effects: now.fx,
             music: now.music,
+            work: now.work,
             stereo: on("stereo_effects"),
             ..Default::default()
         };
@@ -548,6 +549,10 @@ impl Table for Screen {
         self.table.is_typing()
     }
 
+    fn entry(&self) -> Option<wusel_input::entry::Field> {
+        self.table.entry()
+    }
+
     fn save_name(&mut self, name: String) {
         self.table.client().save_name = name;
     }
@@ -706,6 +711,7 @@ fn options(state: &wusel_s2::State) -> s2::Options {
         smooth: on("smooth_pixels"),
         sharpen: crate::options::sharpen(false),
         soft_fog: on("soft_fog"),
+        panel_size: crate::panel_size::percent(),
         zoom: if on("free_zoom") { (0.25, 4.0) } else { (1.0, 2.0) },
         free_zoom: on("free_zoom"),
         drag: if on("drag_land") { Drag::Land } else { Drag::View },

@@ -298,7 +298,7 @@ impl Menu {
 
     pub(crate) fn generator(&self) -> Page {
         let (g, w) = (&self.at.generator, &self.world.generator);
-        let mut p = Page::new("generator", "generator", &self.t("generator"));
+        let mut p = Page::new("generator", "generator", &self.t("generator")).code(self.id("seed"));
         if w.dials.is_empty() {
             return p.with("story", self.empty("generator-none", "generator-none-text"));
         }
