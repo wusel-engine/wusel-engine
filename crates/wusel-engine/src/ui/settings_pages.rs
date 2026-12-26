@@ -39,7 +39,7 @@ const FIRST: u16 = 60_061;
 const WHILE_PLAYING: [&str; 8] =
     ["clock", "menu_names", BELOW, "house_signs", "ranges", "attack_marks", "placement_preview", "side_columns"];
 /// The one that needs a high window.
-const BELOW: &str = "side_block";
+const BELOW: &str = "stock_view";
 /// Where the page has room for them, and how far they stand apart at most and at least.
 const LIST: std::ops::Range<u16> = 42..345;
 const GAPS: std::ops::RangeInclusive<u16> = 3..=8;
@@ -232,7 +232,7 @@ impl Ui {
     }
 
     /// Nothing comes where the window ends before it: the messages say why, as long as it is so.
-    fn tell_room_below(&mut self) {
+    pub(super) fn tell_room_below(&mut self) {
         let name = crate::options::find(BELOW).map_or_else(String::new, |o| tr!(&o.name_key()));
         let text = format!("{name}: {}", tr!("ui-side-block-no-room"));
         if self.no_room_below() {
@@ -402,8 +402,8 @@ mod tests {
         crate::tr::SPOKEN.set(Some("en"));
         let why = tr!("ui-side-block-no-room");
         let row = FIRST + 2 * WHILE_PLAYING.iter().position(|k| *k == BELOW).unwrap() as u16;
-        // (the overview, the block of numbers, nothing)
-        for (high, missing) in [(600, [true, true, false]), (700, [true, false, false]), (768, [false; 3]), (1080, [false; 3])] {
+        // (the overview, the bar, both, nothing, the block of numbers)
+        for (high, missing) in [(600, [true, false, true, false, true]), (700, [true, false, true, false, false]), (768, [false; 5]), (1080, [false; 5])] {
             ui.screen = (1067, high);
             for (value, missing) in missing.into_iter().enumerate() {
                 crate::options::EVERY.set(Some(value as i32));

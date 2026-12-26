@@ -1,7 +1,7 @@
 //! The panels of a player with a guise: buildings, settlers and goods look there as they do on
 //! the map.
 
-use super::{Ctl, Ui, military::soldier_of};
+use super::{Ctl, Ui, military::soldier_of, tables::OVERVIEW};
 use wusel_formats::guidat::Control;
 use wusel_game::ids::settler;
 
@@ -26,6 +26,8 @@ const BASIC: usize = 32;
 const FERRY: usize = 42;
 /// The selected soldiers.
 const SOLDIERS: usize = 45;
+/// The first rank of those with swords: he stands for all soldiers.
+pub(super) const SWORDSMAN: u16 = 29;
 
 /// The first rank of the soldiers that only one tribe has: its medics, or what it has instead.
 pub(crate) fn special_soldier_of(tribe: u8) -> u16 {
@@ -71,6 +73,7 @@ impl Ui {
             (BASIC, "GUI_JB_BUILD_TT") => Some(settler::BUILDER),
             (BASIC, "GUI_JB_CARR_TT") => Some(settler::CARRIER),
             (BASIC, _) if k.tooltip == 0xFFFF => Some(settler::CARRIER),
+            (OVERVIEW, "GUI_TOTALSOLDIERS_TT") => Some(SWORDSMAN),
             // (there the healer stands for the tribe's third kind of soldiers)
             (FERRY, "GUI_JOB_HEALR_TT") => Some(self.special_soldier()),
             _ => {

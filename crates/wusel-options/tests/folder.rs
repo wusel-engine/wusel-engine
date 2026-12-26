@@ -171,7 +171,7 @@ fn values_as_they_are_called_today() {
         "sign_duration": 5000, "settler_limit": "octuple", "moon": 5, "language": 3, "coal_mines": "2x"
     });
     all.extend(given.as_object().unwrap().clone());
-    text::renew(&mut all);
+    text::renew(&mut all, 0);
     let expected = json!({
         "ship_speed": "fast", "replays": true, "open_map": false, "pace": "original", "fire_duration": 100, "woodcutter_range": 6,
         "sign_duration": 5000, "settler_limit": "octuple", "moon": 5, "language": 3, "coal_mines": "2x"

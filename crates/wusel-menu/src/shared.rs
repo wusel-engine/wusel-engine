@@ -110,7 +110,7 @@ pub(crate) fn from_json(data: Json, options: &[Opt], numbers: &[Numbers]) -> Opt
         _ if base.is_none() => return None,
         _ => Map::new(),
     };
-    wusel_options::text::renew(&mut values);
+    wusel_options::text::renew(&mut values, out.preset.base);
     let mut strange = Map::new();
     let mut found: BTreeMap<String, i32> = BTreeMap::new();
     for (key, v) in values {

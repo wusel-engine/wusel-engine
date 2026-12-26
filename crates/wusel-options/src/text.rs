@@ -97,8 +97,9 @@ pub(crate) enum Missing {
 
 /// The values of a preset as data, for a reader with a table of its own (the pages of the menu):
 /// the keys and words of today where others were written, and none of what `understand` forgives.
-/// What nobody here knows stays as it is.
-pub fn renew(values: &mut Map<String, Value>) {
+/// What nobody here knows stays as it is. `made_from`: the built-in preset it was made from.
+pub fn renew(values: &mut Map<String, Value>, made_from: usize) {
+    stock_view(values, made_from);
     join(values, None);
     for (key, v) in std::mem::take(values) {
         let Some(o) = find_in(OPTIONS, &key).filter(|o| o.in_presets()) else {
@@ -141,6 +142,42 @@ fn join(values: &mut Map<String, Value>, base: Option<usize>) {
             // (a word of a later version stays)
             None => {}
         }
+    }
+}
+
+/// Where Settlers IV shows the stocks were two options once: `side_block`, what stands in the side panel,
+/// and `counters`, the bar beside it, which is that of Settlers III now. Whoever had the bar has it in the
+/// place of the overview, which said the same once more. And whoever has nothing there only because Modern
+/// had nothing, `made_from` which all of it was written down, has what the original shows.
+fn stock_view(values: &mut Map<String, Value>, made_from: usize) {
+    const NOW: &str = "stock_view";
+    let block = values.remove("side_block");
+    if values.contains_key(NOW) {
+        return;
+    }
+    let is_on = |v: &Value| v.as_bool().unwrap_or_else(|| v.as_i64().is_some_and(|n| n != 0));
+    let bar = values.get("counters").is_some_and(is_on);
+    // (a switch in very old files: on is the block of numbers and groups)
+    let word = |v: Value| match v.as_str() {
+        Some("numbers") => Some("numbers"),
+        Some("nothing") => Some("nothing"),
+        Some(ORIGINAL) => Some("panel"),
+        Some(_) => None,
+        None if v.as_i64() == Some(2) => Some("nothing"),
+        None => Some(if is_on(&v) { "numbers" } else { "panel" }),
+    };
+    let modern = made_from >= RECOMMENDED;
+    if modern && values.get("second_view").is_some_and(|v| v.as_str() == Some("off") || v.as_i64() == Some(1)) {
+        values.remove("second_view");
+    }
+    let view = match block.and_then(word) {
+        Some("numbers") => Some("numbers"),
+        _ if bar => Some("corner"),
+        Some("nothing") if modern => None,
+        view => view,
+    };
+    if let Some(view) = view {
+        values.insert(NOW.into(), view.into());
     }
 }
 
@@ -297,6 +334,7 @@ pub(crate) fn read(table: &'static [Opt], data: &Value, missing: Missing) -> Opt
 
     let values = values.map(|all| {
         let mut all = all.clone();
+        stock_view(&mut all, p.base);
         join(&mut all, (missing == Missing::AsBase).then_some(p.base));
         all
     });
