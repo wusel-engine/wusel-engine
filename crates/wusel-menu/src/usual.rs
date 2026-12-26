@@ -191,6 +191,13 @@ pub fn line(i: &Item, chosen: bool) -> Node {
 
 /// The same with a name that may go on below, for lists whose lines can be of different heights.
 fn turning_line(i: &Item, chosen: bool, most: u16) -> Node {
+    // (that something is still being tried out has to be read in a narrow list, too)
+    let below = most > 1 && i.sign == Some(Sign::Trial) && i.progress.is_none() && !i.note.is_empty();
+    made_line(i, chosen, most, below)
+}
+
+/// `below`: its note stands below the name.
+fn made_line(i: &Item, chosen: bool, most: u16, below: bool) -> Node {
     let mut kids = Vec::new();
     if !i.badge.is_empty() {
         // on the plate of what is chosen the accent cannot be read
@@ -202,9 +209,7 @@ fn turning_line(i: &Item, chosen: bool, most: u16) -> Node {
     // beside a badge there is less room: a long name goes on below
     let turns = if i.name.chars().count() > if i.badge.is_empty() { 22 } else { 12 } { most } else { 1 };
     let name = label(&i.name).lines(turns);
-    // (that something is still being tried out has to be read in a narrow list, too)
-    let below = most > 1 && i.sign == Some(Sign::Trial) && i.progress.is_none() && !i.note.is_empty();
-    kids.push(if below { column(vec![name, note(&i.note).lines(2)]).gap(0.0) } else { name }.width(Len::Fill(1.6)));
+    kids.push(if below { column(vec![name, note(&i.note).lines(most.max(1))]).gap(0.0) } else { name }.width(Len::Fill(1.6)));
     match i.progress {
         _ if below => {}
         Some(p) => kids.push(progress(p).width(Len::Units(150.0)).spare()),
@@ -226,8 +231,14 @@ pub(crate) fn held(i: &Item, mut n: Node) -> Node {
 
 /// A long list as lines, made when they come into view.
 pub fn lines(l: &Items) -> Node {
+    lines_in(l, false)
+}
+
+/// `below`: a note stands below its name, as beside it there would be room for only some of them.
+fn lines_in(l: &Items, below: bool) -> Node {
     let (items, chosen) = (l.items.clone(), l.chosen);
-    let mut n = rows(l.id, items.len(), 64.0, move |i| line(&items[i], chosen == Some(i))).gap(6.0);
+    let make = move |i: usize| made_line(&items[i], chosen == Some(i), 1, below && items[i].progress.is_none() && !items[i].note.is_empty());
+    let mut n = rows(l.id, l.items.len(), if below { 80.0 } else { 64.0 }, make).gap(6.0);
     if let Kind::Rows(r) = &mut n.kind {
         r.ids = l.items.iter().map(|i| i.id).collect();
         r.chosen = l.chosen;
@@ -685,10 +696,13 @@ fn start(page: &Page, room: &Room, theme: &Theme) -> Node {
     stack(layers).fill().pad(if low { 20.0 } else { 40.0 }, 16.0)
 }
 
+/// The pages whose things stand on a shelf, as their pictures are what matters.
+const SHELVES: [&str; 3] = ["campaigns", "campaign", "pictures"];
+
 /// The things in the middle of a page.
 fn centre(p: &Part, page: &Page, room: &Room) -> Node {
     match &p.body {
-        Body::Items(l) if ["campaigns", "campaign", "pictures"].contains(&&*page.kind) && room.h >= 640.0 => shelf(l, room),
+        Body::Items(l) if SHELVES.contains(&&*page.kind) && room.h >= 640.0 => shelf(l, room),
         Body::Items(l) if l.items.iter().all(|i| i.rank != Rank::Normal) => {
             let all = l.items.iter().map(|i| button(i, room.h < 820.0).wide()).collect();
             grid(300.0, 3, all)
@@ -849,7 +863,11 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room, theme: &Theme, apart: Opti
     let stacked = middle.iter().any(|p| of_buttons(p));
     let mut kids: Vec<Node> = Vec::new();
     for p in &middle {
-        let n = centre(p, page, large.as_ref().filter(|_| settings).unwrap_or(room));
+        let n = match &p.body {
+            // (a map with its picture leaves no room for its size beside the name)
+            Body::Items(l) if stands.is_some() && p.slot == "list" && l.items.iter().any(|i| i.pic.is_some() && !i.note.is_empty()) && !SHELVES.contains(&&*page.kind) => lines_in(l, true),
+            _ => centre(p, page, large.as_ref().filter(|_| settings).unwrap_or(room)),
+        };
         // what is chosen from is narrower than what belongs to it
         kids.push(if stacked { n } else { n.width(Len::Fill(if p.slot == "list" { 1.0 } else { 1.35 })) });
     }
