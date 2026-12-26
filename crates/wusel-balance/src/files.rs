@@ -65,6 +65,4 @@ pub const S4: &[(i32, &str)] = &[
     (303, include_str!("../data/s4/303.txt")),
     (304, include_str!("../data/s4/304.txt")),
     (305, include_str!("../data/s4/305.txt")),
-    (306, include_str!("../data/s4/306.txt")),
-    (307, include_str!("../data/s4/307.txt")),
 ];

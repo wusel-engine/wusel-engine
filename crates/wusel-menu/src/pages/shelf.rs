@@ -413,16 +413,16 @@ impl Menu {
 
     // ---- the few that arrows go through ----
 
-    /// Numbers of presets: Vanilla, Recommended, those with a star, and one of the player's own, which is
+    /// Numbers of presets: Vanilla, Recommended, the balances that are played, those with a star, and one of the player's own, which is
     /// the one that counts or the one that did last. Vanilla+ is there while it counts. All others are one
     /// step further, on the page that chooses one.
     pub(crate) fn presets_at_hand(&self) -> Vec<usize> {
         let (all, now) = (&self.world.presets, self.world.preset);
-        let marks: Vec<(&str, bool, &Mark)> = all.iter().map(|p| (p.name.as_str(), BUILTIN.contains(&p.id.as_str()), &p.mark)).collect();
+        let marks: Vec<(&str, bool, &Mark)> = all.iter().map(|p| (p.name.as_str(), p.built_in && !p.stays, &p.mark)).collect();
         let mut few = short_list(&marks, now);
         let own = few.iter().copied().filter(|n| !all[*n].built_in && !all[*n].mark.star);
         let own = own.max_by_key(|n| (*n == now, all[*n].mark.used));
-        let first = |p: &Preset| BUILTIN.contains(&p.id.as_str()) && p.id != BUILTIN[1];
+        let first = |p: &Preset| p.built_in && !p.stays && p.id != BUILTIN[1];
         few.retain(|n| *n == now || Some(*n) == own || all[*n].mark.star || first(&all[*n]));
         few
     }

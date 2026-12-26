@@ -849,7 +849,7 @@ fn a_preset_of_thousands() {
     d.say("preset", What::Press);
     d.click("all-presets");
     assert_eq!(d.menu.page(), "preset");
-    assert_eq!(rows(&d).len(), 2007);
+    assert_eq!(rows(&d).len(), 2006);
     // by the letters of the name, of the author, and of what it changes
     d.say("search", What::Text("zebra 101".into()));
     assert_eq!(rows(&d), ["Zebra 101"]);
@@ -871,14 +871,14 @@ fn a_preset_of_thousands() {
     assert!(few.names.iter().any(|n| **n == *starred) && *few.names[few.at] == *"Wide land 28");
     // among the options, too
     d.show("options");
-    assert_eq!(choices(&d), (["Vanilla", "Recommended", "Wide land 28"].map(String::from).to_vec(), 2));
+    assert_eq!(choices(&d), (["Vanilla", "Recommended", "UBO 4.0.6", "Wide land 28"].map(String::from).to_vec(), 3));
     d.show("numbers");
     d.say("preset", What::Press);
     d.click("all-presets");
     d.say("which", What::Choose(1));
     assert_eq!(rows(&d)[..3], ["Vanilla", "Vanilla+", "Recommended"]);
     // (and the balances of others)
-    assert_eq!(rows(&d).len(), 6);
+    assert_eq!(rows(&d).len(), 5);
     d.click("preset:recommended");
     assert_eq!((d.menu.page(), d.menu.world.preset), ("numbers", 2));
     // a group
@@ -900,7 +900,7 @@ fn a_preset_of_thousands() {
     assert!(l.items.len() > 600 && l.items.iter().all(|i| of(i).base == 0));
     assert!(l.items.windows(2).all(|i| of(&i[0]).mark.added >= of(&i[1]).mark.added), "the newest first");
     d.click("unfilter");
-    assert_eq!(rows(&d).len(), 2007);
+    assert_eq!(rows(&d).len(), 2006);
     // a group is found there as well, and what can be done with it
     over(&mut d, "filter:group", What::Press);
     d.click("choice:2");
@@ -1068,10 +1068,10 @@ fn a_few_options_and_all_of_them() {
     assert_eq!(entries(&d), few);
     assert_eq!(chosen_tab(&d), ("General".into(), 4));
     // the others come below that line, and go again
-    let more = ["head:Program", "opt:crashes", "install", "keep-beside", "edition", "first-day", "head:Picture", "opt:shadows", "head:Sound", "opt:voices"];
+    let more = ["head:Program", "opt:crashes", "places", "install", "keep-beside", "edition", "first-day", "head:Picture", "opt:shadows", "head:Sound", "opt:voices"];
     let page = d.menu.shown();
     let Some(Body::Options(all)) = page.part("main") else { panic!("no options") };
-    assert_eq!(all.last().map(|e| &*e.name), Some("Expert options (7)"));
+    assert_eq!(all.last().map(|e| &*e.name), Some("Expert options (8)"));
     d.click("experts");
     assert_eq!(entries(&d), [&few[..], &more[..]].concat());
     d.click("experts");
@@ -1664,10 +1664,10 @@ fn a_balance_of_others() {
     let name = format!("UBO {}", ubo.version);
     d.show("numbers");
     d.say("preset", What::Press);
-    assert!(!rows(&d).contains(&name), "at first only what most people choose from");
-    d.click("all-presets");
-    d.say("which", What::Choose(1));
-    assert!(rows(&d).contains(&name), "{:?}", rows(&d));
+    // one press away, and so is the one to come; nothing else of others
+    let test = balances::of("ubo-test").unwrap().0;
+    assert_eq!(rows(&d)[..4], ["Vanilla".into(), "Recommended".into(), name.clone(), format!("UBO Preview {}", test.version)]);
+    assert!(rows(&d).iter().all(|n| !n.contains("Community")), "{:?}", rows(&d));
     d.click("preset:ubo");
     assert_eq!((id(&d).as_str(), numbers(&d).into_iter().collect::<Vec<_>>()), ("ubo", vec![(KEY.to_string(), ubo.number)]));
     assert_eq!(d.asked(|o| matches!(o, Out::UsePreset(p) if p == "ubo")), 1);
@@ -1693,7 +1693,15 @@ fn a_balance_of_others() {
     d.say("filter:balance", What::Choose(0));
     assert_eq!((numbers(&d).contains_key(KEY), line(&d)), (false, Some("Original".into())));
     d.say("filter:balance", What::Choose(3));
-    assert_eq!(numbers(&d)[KEY], balances::of("community").unwrap().0.number);
+    assert_eq!((numbers(&d).contains_key(KEY), line(&d)), (false, Some("Original".into())), "there are two");
+    d.say("filter:balance", What::Choose(2));
+    assert_eq!(numbers(&d)[KEY], test.number);
+    // among the options it is there from the start
+    d.menu.world.preset = 2;
+    d.show("options");
+    assert_eq!(choices(&d).0[..3], ["Vanilla".into(), "Recommended".into(), name.clone()]);
+    d.say("preset", What::Choose(2));
+    assert_eq!((id(&d).as_str(), choices(&d).1), ("ubo", 2));
     // every version is behind a tab of its own, and a search finds it from anywhere
     d.show("presets");
     let all = balances::versions().count();
@@ -3097,7 +3105,8 @@ fn a_copy_of_the_games() {
     let mut d = Desk::new("night", "en", screens()[2].1, sample::full());
     d.menu.open(&mut d.ui, "start");
     d.show("sources");
-    d.click("own-copies");
+    d.click("places");
+    d.say("own-copies", What::Press);
     let last = |d: &mut Desk| std::mem::take(&mut d.client.done).into_iter().filter_map(|o| if let Out::Own(s) = o { Some(s) } else { None }).next_back();
     assert_eq!(last(&mut d), Some(Look));
     let on = |d: &Desk| -> Vec<String> { d.menu.world.own_copies.as_ref().unwrap().wanted().map(|r| r.tag.clone()).collect() };
@@ -3136,12 +3145,149 @@ fn a_copy_of_the_games() {
     d.say("own-ok", What::Press);
     d.click("answer:1");
     assert_eq!(last(&mut d), Some(Drop));
+    // another edition has more than the copy: that comes along, and is said first
+    let lacks = wusel_menu::world::Lacks { maps: 82, films: 18, sounds: 22, pictures: 0, texts: 14, bytes: 320 << 20 };
+    let c = d.menu.world.own_copies.as_mut().unwrap();
+    c.rows[0].lacks = Some(lacks);
+    c.rows[2].begun = 0;
+    d.menu.refresh(&mut d.ui);
+    d.say("own-more", What::Press);
+    assert!(story(&d).contains("82 maps, 18 films, 22 sounds and voices, texts in 14 languages"), "{}", story(&d));
+    d.say("own-ok", What::Press);
+    assert_eq!(last(&mut d), Some(More));
     // nothing is copied for somebody who only looks
-    d.menu.world.own_copies.as_mut().unwrap().rows.iter_mut().for_each(|r| (r.begun, r.done, r.used) = (0, false, false));
+    d.menu.world.own_copies.as_mut().unwrap().rows.iter_mut().for_each(|r| (r.begun, r.done, r.used, r.lacks) = (0, false, false, None));
     d.say("own-leave", What::Press);
     assert!(story(&d).contains("installed in"), "{}", story(&d));
     d.say("own-ok", What::Press);
-    assert_eq!((last(&mut d), d.menu.page()), (None, "sources"));
+    assert_eq!((last(&mut d), d.menu.page()), (None, "places"));
+}
+
+/// Where everything lies, and only what somebody has ticked can go.
+#[test]
+fn where_it_all_is() {
+    use wusel_menu::PlacesStep::*;
+    let mut d = Desk::new("night", "en", screens()[2].1, sample::full());
+    d.menu.open(&mut d.ui, "start");
+    d.show("sources");
+    d.click("places");
+    let last = |d: &mut Desk| std::mem::take(&mut d.client.done).into_iter().filter_map(|o| if let Out::Places(s) = o { Some(s) } else { None }).next_back();
+    assert_eq!((d.menu.page(), last(&mut d)), ("places", Some(Look)));
+    d.say("place:saves", What::Press);
+    assert_eq!(d.asked(|o| *o == Out::ShowFolder("/home/anna/.local/share/wusel-engine/saves".into())), 1);
+    assert!(entries(&d).iter().any(|e| e == "keep-beside") && entries(&d).iter().any(|e| e == "edition"));
+    d.say("cleanup", What::Press);
+    assert_eq!((d.menu.page(), last(&mut d)), ("cleanup", Some(Look)));
+    let (copy, old) = ("copy:/home/anna/Wusel Engine/games/The Settlers II", "aside:/home/anna/.local/share/wusel-engine-old-2026-12-20");
+    // nothing is ticked, and nothing goes
+    d.say("cleanup-ok", What::Press);
+    assert!(!d.ui.is_open("message"));
+    d.say(&format!("spare:{copy}"), What::Switch(true));
+    d.say("cleanup-ok", What::Press);
+    d.wait(0.3);
+    assert!(d.reads("Copy of The Settlers II (60.0 MB)") && !d.reads("Careful"));
+    d.click("answer:0");
+    assert_eq!(last(&mut d), None);
+    // savegames are among it: that is said
+    d.say(&format!("spare:{old}"), What::Switch(true));
+    d.say("cleanup-ok", What::Press);
+    d.wait(0.3);
+    assert!(d.reads("Careful"));
+    d.click("answer:1");
+    assert_eq!(last(&mut d), Some(Take));
+    assert_eq!(d.menu.world.places.as_ref().unwrap().ticked().iter().map(|l| l.id.as_str()).collect::<Vec<_>>(), [copy, old]);
+    // the downloads only for whoever asks for it
+    d.say("spare-downloads", What::Press);
+    assert_eq!((last(&mut d), d.menu.world.places.as_ref().unwrap().downloads), (Some(Look), Some(true)));
+}
+
+/// A new program, and there are games and savegames from before: one page asks what comes along.
+#[test]
+fn what_comes_along() {
+    use wusel_menu::{SetupStep::*, world::Settled};
+    let mut world = sample::full();
+    sample::comes_along(world.installing.as_mut().unwrap());
+    let mut d = Desk::new("night", "en", screens()[2].1, world);
+    d.show("setup");
+    let last = |d: &mut Desk| std::mem::take(&mut d.client.done).into_iter().filter_map(|o| if let Out::Installing(s) = o { Some(s) } else { None }).next_back();
+    let on = |d: &Desk| -> Vec<String> { d.menu.world.installing.as_ref().unwrap().games.wanted().map(|r| r.tag.clone()).collect() };
+    let story = |d: &Desk| {
+        let page = d.menu.shown();
+        let Some(Body::Story { text, .. }) = page.part("story") else { panic!("no text") };
+        text.to_string()
+    };
+    let has = |d: &Desk, name: &str| {
+        let page = d.menu.shown();
+        matches!(page.part("rules"), Some(Body::Options(all)) if all.iter().any(|e| *d.menu.name_of(e.id) == *name))
+    };
+    // installed: nothing has to be ticked, and a copy that the program finds anyway is no question
+    d.say("setup-ok", What::Press);
+    assert_eq!((last(&mut d), on(&d)), (None, vec![]));
+    assert!(story(&d).contains("nothing has to be ticked") && has(&d, "setup-keep") && has(&d, "setup-take:s2") && !has(&d, "setup-take:s1"));
+    d.say("setup-take:s2", What::Switch(true));
+    assert!(story(&d).contains("60.0 MB to copy, 48.0 GB free there"), "{}", story(&d));
+    d.say("setup-keep", What::Switch(false));
+    d.say("setup-ok", What::Press);
+    assert_eq!((last(&mut d), on(&d), d.menu.world.installing.as_ref().unwrap().afresh), (Some(Install { portable: false }), vec!["s2".to_owned()], true));
+    // back and there again: what is ticked stays
+    d.say("setup-more", What::Press);
+    d.say("setup-ok", What::Press);
+    assert_eq!(on(&d), ["s2"]);
+    // everything in one folder: the games, too, as far as there is room
+    d.say("setup-more", What::Press);
+    d.say("setup-portable", What::Press);
+    d.say("setup-ok", What::Press);
+    assert_eq!(on(&d), ["s1", "s2", "s3", "s4", "hd"]);
+    d.say("setup-take:s4", What::Switch(false));
+    assert_eq!(on(&d), ["s1", "s2", "s3"]);
+    d.say("setup-take:hd", What::Switch(true));
+    assert_eq!(on(&d), ["s1", "s2", "s3", "s4", "hd"]);
+    d.menu.world.installing.as_mut().unwrap().games.free = Some(2 << 30);
+    assert!(story(&d).contains("It does not fit") && d.menu.shown().item("setup-ok".into()).is_some_and(|i| i.locked));
+    d.menu.world.installing.as_mut().unwrap().games.free = Some(48 << 30);
+    d.say("setup-ok", What::Press);
+    assert_eq!(last(&mut d), Some(Install { portable: true }));
+    // the program is there, the games are on their way: nobody has to wait for them
+    let s = d.menu.world.installing.as_mut().unwrap();
+    (s.part, s.games.now) = (Some(1.0), Some(("s3".into(), 0.4)));
+    assert!(story(&d).contains("The Settlers III"));
+    d.say("setup-skip", What::Press);
+    assert_eq!(last(&mut d), Some(Skip));
+    let s = d.menu.world.installing.as_mut().unwrap();
+    s.games.rows.iter_mut().for_each(|r| r.done = r.tag == "s2");
+    (s.part, s.games.now, s.done, s.aside) = (None, None, Some(Settled::There), Some("/home/anna/old".into()));
+    assert!(story(&d).contains("In its folder, too: The Settlers II.") && story(&d).contains("from before: old"), "{}", story(&d));
+    d.say("setup-aside", What::Press);
+    assert_eq!(d.asked(|o| *o == Out::ShowFolder("/home/anna/old".into())), 1);
+}
+
+/// With nothing found and nothing from before there is no such question.
+#[test]
+fn nothing_comes_along() {
+    use wusel_menu::SetupStep::Install;
+    let mut d = Desk::new("night", "en", screens()[2].1, sample::full());
+    d.show("setup");
+    d.say("setup-ok", What::Press);
+    assert_eq!(d.asked(|o| *o == Out::Installing(Install { portable: false })), 1);
+}
+
+/// After everything was copied beside the program: asked once whether the old place may go.
+#[test]
+fn the_old_place() {
+    let mut d = desk(World { keeping: Keeping { old: Some(("/home/anna/.local/share/wusel-engine".into(), 35 << 20)), ..Keeping::default() }, ..sample::full() });
+    d.show("options");
+    d.menu.tell_moved(&mut d.ui);
+    assert!(!d.ui.is_open("message"));
+    d.menu.open(&mut d.ui, "start");
+    d.wait(0.5);
+    d.menu.tell_moved(&mut d.ui);
+    d.wait(0.4);
+    assert!(d.reads("/home/anna/.local/share/wusel-engine") && d.reads("35.0 MB"));
+    assert_eq!((d.asked(|o| *o == Out::OldPlace(false)), d.asked(|o| *o == Out::OldPlace(true))), (1, 0));
+    d.click("answer:1");
+    assert_eq!(d.asked(|o| *o == Out::OldPlace(true)), 1);
+    d.menu.tell_moved(&mut d.ui);
+    assert!(!d.ui.is_open("message"));
 }
 
 #[test]

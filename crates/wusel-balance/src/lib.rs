@@ -23,13 +23,17 @@ pub const KEY: &str = "balance";
 pub enum Family {
     /// The Ultimate Balance Option of Settlers United.
     Ubo,
-    /// What is to become the next one, for those who try it.
+    /// What is to become the next one, for those who try it. Its makers call it UBO-Test.
     UboTest,
+    /// The community patch, which nobody goes on with.
     Community,
 }
 
 impl Family {
     pub const ALL: [Family; 3] = [Family::Ubo, Family::UboTest, Family::Community];
+
+    /// Those that are played: their newest versions are presets that everybody sees.
+    pub const PLAYED: [Family; 2] = [Family::Ubo, Family::UboTest];
 
     /// In the names of presets. For ever.
     pub fn tag(self) -> &'static str {

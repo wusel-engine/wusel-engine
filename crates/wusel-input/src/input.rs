@@ -123,6 +123,11 @@ impl Input {
         }
     }
 
+    /// Whether the last thing this person did was with a finger on the screen.
+    pub fn by_finger(&self, seat: usize) -> bool {
+        self.seats.last(seat) == Some(TOUCH)
+    }
+
     /// This player uses their fingers. On a phone that is so before the first touch, else
     /// everything would change its place under the finger of the first tap; and its keyboard
     /// (letters on the screen, the button "back") does not change it.

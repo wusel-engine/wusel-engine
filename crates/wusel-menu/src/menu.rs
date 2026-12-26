@@ -3,7 +3,7 @@
 //! Which pages are open, and what an event does to them.
 
 use crate::{
-    out::{EditionStep, Out, OwnStep},
+    out::{EditionStep, Out, OwnStep, PlacesStep},
     pages::{Pages, free::Seated},
     words::{self, Say},
     world::*,
@@ -74,9 +74,9 @@ pub struct Menu {
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 51] = [
+pub const KINDS: [&str; 53] = [
     "start", "extras", "games", "campaigns", "campaign", "briefing", "free", "starts", "repeat", "modes", "maps", "library", "generator", "map-key", "symmetry", "online", "ranked", "saves", "saving", "replays",
-    "options", "topic", "first-day", "preset", "presets", "numbers", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits",
+    "options", "topic", "first-day", "places", "cleanup", "preset", "presets", "numbers", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits",
     "news", "welcome", "loading", "result", "minds", "mind", "duel", "help", "plans", "sources", "own-copies", "edition", "setup", "players", "report", "book", "update",
 ];
 
@@ -400,6 +400,7 @@ impl Menu {
             "own-copies" => self.out(Out::Own(OwnStep::Look)),
             "duel" => self.first_armies(),
             "edition" => self.out(Out::Edition(EditionStep::Look)),
+            "places" | "cleanup" => self.out(Out::Places(PlacesStep::Look)),
             "online" => self.out(Out::Look(true)),
             "library" => self.out(Out::Offers(false)),
             "briefing" if !self.at.quiet => self.read_aloud(),
@@ -576,6 +577,8 @@ impl Menu {
             "welcome" => self.welcome(),
             "own-copies" => self.own_copies(),
             "edition" => self.edition(),
+            "places" => self.places(),
+            "cleanup" => self.cleanup(),
             "setup" => self.setup(),
             "update" => self.update(),
             "loading" => self.loading(),
@@ -597,7 +600,11 @@ impl Menu {
         }
         let first = if p.first.is_none() { beginning(&p) } else { p.first };
         // (what has the same parts as the page of the first start looks like it, in every skin)
-        let looks = if ["setup", "own-copies", "edition", "update"].contains(&kind) { "welcome" } else { kind };
+        let looks = match kind {
+            "setup" | "own-copies" | "edition" | "update" => "welcome",
+            "places" | "cleanup" => "first-day",
+            _ => kind,
+        };
         let p = Page { id: id(kind), kind: looks.into(), first, folk: self.folk().into(), folks: self.folks(), ..p };
         if self.stack.len() > 1 && !PASSING.contains(&kind) { p.back(&self.t("back")) } else { p }
     }
@@ -930,6 +937,8 @@ impl Menu {
             "files" => self.on_files(ui, e, name),
             "own-copies" => self.on_own_copies(ui, e, name),
             "edition" => self.on_edition(ui, e, name),
+            "places" => self.on_places(ui, e, name),
+            "cleanup" => self.on_cleanup(ui, e, name),
             "setup" => self.on_setup(ui, e, name),
             "people" => self.on_people(ui, e, name, seat),
             "minds" => self.on_minds(ui, e, name),
