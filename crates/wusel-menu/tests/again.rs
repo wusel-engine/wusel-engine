@@ -789,3 +789,43 @@ fn looking_changes_nothing() {
     }
     assert_eq!(d.asked(|o| matches!(o, Out::Remember(_))), 0, "{:?}", d.client.done);
 }
+
+/// For whoever looks for mistakes: one press, and computer players alone play on a new random map.
+/// What was arranged before is still there afterwards.
+#[test]
+fn a_test_match() {
+    let mut d = desk(fresh());
+    assert_eq!(d.at("test-match"), None, "nobody else has that button");
+    let mut d = arranged();
+    let before = setup(&d).map;
+    let w = &mut d.menu.world;
+    let of_game = |players| std::collections::BTreeMap::from([("players".into(), Setting::Number(players)), ("teams".into(), Setting::Number(2))]);
+    w.generator.first = w.generator.games.iter().map(|g| of_game(if *g == GameId::S4 { 8 } else { 4 })).collect();
+    w.can.test_match = true;
+    // the painted first page, the plain one and the menu of one game: each has it
+    for (front, only) in [(1, None), (0, Some(GameId::S4)), (0, None)] {
+        d.menu.world.options.iter_mut().filter(|o| o.key == "front_page").for_each(|o| o.value = front);
+        d.menu.world.only = only;
+        d.menu.home(&mut d.ui);
+        d.wait(0.3);
+        assert!(d.at("test-match").is_some(), "first page {front}, menu of {only:?}");
+    }
+    d.say("test-match", What::Press);
+    d.wait(0.3);
+    let begun = d.client.done.iter().find_map(|o| if let Out::TestMatch(s) = o { Some(s.clone()) } else { None }).expect("it begins at once");
+    let me = begun.players_of(0);
+    assert_eq!((begun.map.game, begun.places.len(), me.len()), (GameId::S4, 8, 1));
+    assert_eq!(begun.computer_places().len(), 8, "every place has a computer player, also where somebody sits");
+    assert_eq!(begun.options.iter().find(|o| o.0 == "cheats").map(|o| o.1), Some(1));
+    for team in [1, 2] {
+        let mut tribes: Vec<_> = begun.places.iter().filter(|p| p.team == team).map(|p| p.tribe.unwrap().number).collect();
+        tribes.sort_unstable();
+        tribes.dedup();
+        assert_eq!(tribes.len(), 4, "team {team} has every tribe: {:?}", begun.places);
+    }
+    assert_eq!(d.client.done.iter().filter(|o| matches!(o, Out::Start(_))).count(), 0);
+    // the next time the page of a match has what was arranged there
+    let mut d = restart(&d);
+    d.show("free");
+    assert_eq!(setup(&d).map, before);
+}

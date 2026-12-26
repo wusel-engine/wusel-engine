@@ -84,6 +84,7 @@ pub fn can() -> Can {
         folders: true,
         files: true,
         downloads: true,
+        test_match: crate::options::started_with_debug(),
         phone,
         people: if phone { 1 } else { wusel_match::setup::MAX_LOCAL },
     }

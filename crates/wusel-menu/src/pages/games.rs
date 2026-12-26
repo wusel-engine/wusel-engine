@@ -399,6 +399,7 @@ impl Menu {
         if let Some(i) = main.get_mut(last.unwrap_or(0)) {
             i.first = true;
         }
+        main.extend(self.test_match(Rank::Normal));
         main.push(self.small("behind:support", "support", Some(Sign::Ask)));
         main.push(self.small("options", "options", Some(Sign::Gear)));
         if can.editor && g != GameId::S1 {
@@ -452,6 +453,7 @@ impl Menu {
             main.push(Item { note: note.into(), ..of("tutorial", "lessons") });
         }
         main.push(of("single", "original-alone"));
+        main.extend(self.test_match(Rank::Normal));
         if can.lan || can.public || can.code {
             main.push(of("online", "original-multi"));
         }

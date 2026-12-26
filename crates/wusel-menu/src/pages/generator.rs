@@ -53,7 +53,7 @@ const SYLLABLES: [&str; 24] = [
 
 impl Menu {
     /// Easier to read out than a number.
-    fn new_seed(&mut self) -> String {
+    pub(crate) fn new_seed(&mut self) -> String {
         let mut n = self.chance();
         let mut out = String::new();
         for _ in 0..4 {

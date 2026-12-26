@@ -400,6 +400,8 @@ pub struct Can {
     pub files: bool,
     /// We can look through the player's downloads if they want that.
     pub downloads: bool,
+    /// Somebody looks for mistakes (`--debug`): the start page has the test match.
+    pub test_match: bool,
     /// A phone or tablet: the games come from a computer.
     pub phone: bool,
     /// Most people at this screen.
@@ -425,6 +427,7 @@ impl Default for Can {
             folders: true,
             files: true,
             downloads: true,
+            test_match: false,
             phone: false,
             people: 12,
         }
@@ -1431,6 +1434,8 @@ pub struct Generator {
     pub presets: Vec<(Named, BTreeMap<String, Setting>)>,
     /// What the page of each game began with in earlier releases ([`crate::memory::BEGINNING`]).
     pub former: Vec<BTreeMap<String, Setting>>,
+    /// What the page of each game begins with.
+    pub first: Vec<BTreeMap<String, Setting>>,
     /// The largest maps are too much for this device: its pages begin with less.
     pub modest: bool,
     pub state: Net,

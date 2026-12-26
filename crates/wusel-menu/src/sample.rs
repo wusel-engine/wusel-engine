@@ -1426,7 +1426,7 @@ impl Client {
             Out::OpenGenerated(r) => {
                 let number = |id: &str, usual| if let Some(Setting::Number(n)) = r.values.get(id) { *n as u8 } else { usual };
                 let (players, teams) = (number("players", 4), number("teams", 0));
-                let mut s = setup(&MapEntry { players, ..map(0) });
+                let mut s = setup(&MapEntry { players, coop: false, ..map(0) });
                 if teams > 1 {
                     let team = |i: usize| (i * usize::from(teams) / usize::from(players)) as u8 + 1;
                     s.places.iter_mut().enumerate().for_each(|(i, p)| p.team = team(i));

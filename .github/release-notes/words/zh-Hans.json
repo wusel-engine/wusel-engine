@@ -760,5 +760,6 @@
  "The list of tribes shows only those of the map; \"Tribes from other games\" below them lets the others in, in a room for everybody": "部族列表只显示该地图的部族；下方的“其他游戏的部族”可让其余部族加入，在房间中对所有人生效",
  "\"Show experimental things\" can be turned on again": "“显示实验性内容”又可以打开了",
  "The list of tribes is in groups that say by whose rules each tribe plays, and the player's line says it as well": "部族列表分组显示，说明每个部族按哪款游戏的规则进行；玩家一行也会显示",
- "Settlers I, II and Widelands are marked as experimental; tribes of Settlers II on maps of III and IV, and tribes that only look different, are in the list with \"Show experimental things\"": "《工人物语1》、《工人物语2》和 Widelands 标为实验性；在 III 和 IV 的地图上使用 II 的部族，以及仅外观不同的部族，需打开“显示实验性内容”才会出现在列表中"
+ "Settlers I, II and Widelands are marked as experimental; tribes of Settlers II on maps of III and IV, and tribes that only look different, are in the list with \"Show experimental things\"": "《工人物语1》、《工人物语2》和 Widelands 标为实验性；在 III 和 IV 的地图上使用 II 的部族，以及仅外观不同的部族，需打开“显示实验性内容”才会出现在列表中",
+ "Whoever starts the game with `--debug` finds \"Test match\" in the main menu: a new random map with two teams of computer players, one of them in your place, begins at once, with all of the land seen, cheats allowed and any speed.": "用 `--debug` 启动游戏时，主菜单中会出现“测试对局”：立即开始一张新的随机地图，两支电脑玩家队伍，其中一名坐在你的位置，全图可见，允许作弊，任意速度。"
 }

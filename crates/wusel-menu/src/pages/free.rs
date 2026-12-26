@@ -26,6 +26,7 @@ use wusel_match::{
     modes::Unfit,
     GameId,
     ai::{self, Computer, Temper},
+    same_tribes::EACH,
     setup::{Device, Place as Start, Problem, Setup, Tribe, WL_GOALS, WL_STARTS, Wish, WlGame},
 };
 use wusel_ui::{
@@ -93,6 +94,8 @@ pub struct Ground {
     pub recipe: Option<Recipe>,
     /// The map itself: a setup on another one is not ours to keep.
     pub map: wusel_match::setup::Map,
+    /// For a test match, which begins as soon as the map is there and is nobody's last match.
+    pub is_test: bool,
 }
 
 /// A match that is arranged once more: first its map has to come.
@@ -397,6 +400,49 @@ impl Menu {
     pub(crate) fn take_generated(&mut self, r: Recipe) {
         (self.at.free.recall, self.at.free.recalled, self.at.free.auto) = (None, false, false);
         self.open_generated(r);
+    }
+
+    /// The random maps with two sides, as their page begins with them.
+    pub(crate) fn ground_for_tests(&self) -> Option<Recipe> {
+        let g = &self.world.generator;
+        // (in the menu of one game that one)
+        let mine = |w: &&GameId| self.world.only.is_none_or(|o| o == **w);
+        let at = [GameId::S4, GameId::S3].iter().filter(mine).find_map(|w| g.games.iter().position(|o| o == w))?;
+        Some(Recipe { game: g.games[at], values: g.first.get(at)?.clone(), ..Recipe::default() })
+    }
+
+    /// A match of computer players alone on such a map, at once: to look for mistakes.
+    pub(crate) fn open_test_match(&mut self, ui: &mut Ui) {
+        let Some(r) = self.ground_for_tests() else { return };
+        self.world.setup = None;
+        let seed = self.new_seed();
+        self.take_generated(Recipe { seed, ..r });
+        self.at.free.coming.is_test = true;
+        self.open(ui, "free");
+    }
+
+    /// Its map is there: cheats are allowed, and each team has every tribe.
+    fn begin_test_match(&mut self, ui: &mut Ui) {
+        self.change(|s| {
+            let mut all = std::mem::take(&mut s.options);
+            for (key, v) in [("same_tribes", EACH), ("cheats", 1)] {
+                all.retain(|o| o.0 != key);
+                all.push((key.into(), v));
+            }
+            s.set_options(all);
+        });
+        if let Some(why) = self.in_the_way() {
+            return ui.notify(&why, 4.0);
+        }
+        let Some(mut s) = self.arranged() else { return };
+        // (whoever sits here has a computer player like the others, with the same goods at the start)
+        let other = s.places.iter().find_map(|p| p.computer.clone());
+        for n in s.players_of(self.world.machine) {
+            if let Some(p) = usize::from(n).checked_sub(1).and_then(|n| s.places.get_mut(n)) {
+                p.computer = other.clone();
+            }
+        }
+        self.out(Out::TestMatch(s));
     }
 
     fn open_generated(&mut self, r: Recipe) {
@@ -711,7 +757,7 @@ impl Menu {
     /// The map that was asked for is there: a setup made with
     /// `Setup::for_map` (or `set_campaign`). People, computers and rules stay.
     pub fn map_opened(&mut self, ui: &mut Ui, map: Result<Setup, String>) {
-        self.at.free.waiting = None;
+        let waited = self.at.free.waiting.take().is_some();
         let recall = self.at.free.recall.take();
         // (whoever only looks at the page has not chosen anything)
         self.touched |= !self.at.free.auto || recall.as_ref().is_some_and(|r| r.plan.is_none());
@@ -792,6 +838,9 @@ impl Menu {
                 self.give_other_numbers(&before);
                 if let Some(s) = self.world.setup.clone() {
                     self.out(Out::Setup(Box::new(s)));
+                }
+                if waited && self.at.free.on.is_test {
+                    self.begin_test_match(ui);
                 }
             }
         }
@@ -1585,19 +1634,25 @@ impl Menu {
         if let Some(why) = self.in_the_way() {
             return ui.notify(&why, 4.0);
         }
-        let random = self.chance();
-        let Some(mut s) = self.world.setup.clone() else { return };
-        let common = s.common_games();
-        let mut choices: Vec<Tribe> = s.players().iter().flat_map(|n| s.tribes(*n)).filter(|t| common.contains(&t.game)).collect();
-        choices.sort();
-        choices.dedup();
-        s.draw_tribes(&choices, random);
+        let Some(s) = self.arranged() else { return };
         // (as it was arranged: chance decides anew the next time)
         if let Some(p) = self.plan_now() {
             self.world.memory.last = Some(p);
             (self.at.free.recalled, self.touched) = (false, true);
         }
-        self.out(Out::Start(Box::new(s)));
+        self.out(Out::Start(s));
+    }
+
+    /// The match as it begins: nobody's tribe is open any more.
+    fn arranged(&mut self) -> Option<Box<Setup>> {
+        let random = self.chance();
+        let mut s = self.world.setup.clone()?;
+        let common = s.common_games();
+        let mut choices: Vec<Tribe> = s.players().iter().flat_map(|n| s.tribes(*n)).filter(|t| common.contains(&t.game)).collect();
+        choices.sort();
+        choices.dedup();
+        s.draw_tribes(&choices, random);
+        Some(Box::new(s))
     }
 
     pub(crate) fn copy(&mut self, ui: &mut Ui, text: String) {

@@ -168,6 +168,12 @@ impl Session {
         }
     }
 
+    /// In a match to look for mistakes whoever sits here sees all of the land.
+    pub fn see_all(&mut self) {
+        let Session::Local { pending, me, .. } = self else { return };
+        pending.extend([Trick::Switch(true), Trick::Sight(true)].map(|t| (*me, Order::Cheat(t))));
+    }
+
     /// Somebody could try things in this match: they play it alone, and nobody teaches them.
     pub fn can_try_things(&self) -> bool {
         matches!(self, Session::Local { game, .. } if !game.s4().is_some_and(|g| g.script.setup.tutorial))

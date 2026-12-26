@@ -58,6 +58,10 @@ impl Home {
                 self.start(*setup);
                 self.simulating = true;
             }
+            Out::TestMatch(setup) => {
+                self.start(*setup);
+                (self.simulating, self.testing) = (true, true);
+            }
             Out::Setup(setup) => {
                 if let Some(Room::Host { lobby, .. }) = &mut self.rooms.room {
                     lobby.change(|s| *s = *setup);
@@ -495,7 +499,7 @@ impl Home {
             _ => None,
         };
         self.loading(title, picture, false);
-        (self.starting, self.simulating) = (Some((SHOWN, Box::new(setup))), false);
+        (self.starting, self.simulating, self.testing) = (Some((SHOWN, Box::new(setup))), false, false);
     }
 
     /// Every frame.

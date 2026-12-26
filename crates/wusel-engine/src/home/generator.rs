@@ -434,7 +434,8 @@ pub fn world(old: world::Generator) -> world::Generator {
         return old;
     }
     let former = games.iter().map(|g| values(&Recipe::new(game(*g), ""))).collect();
-    world::Generator { dials: dials(g, false), presets: templates(g), games, former, modest: is_modest(), ..old }
+    let first = games.iter().map(|g| values(&presets::beginning(game(*g), is_modest()))).collect();
+    world::Generator { dials: dials(g, false), presets: templates(g), games, former, first, modest: is_modest(), ..old }
 }
 
 /// A line about what the generator changed or does not know.

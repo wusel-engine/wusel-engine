@@ -54,6 +54,9 @@ pub enum Out {
     Start(Box<Setup>),
     /// The same, with the panel for whoever tries things in it (alone).
     Simulate(Box<Setup>),
+    /// The same as a test match: all land is seen, and at the place of whoever sits here there is a
+    /// computer player, too. They can give orders all the same.
+    TestMatch(Box<Setup>),
     /// Let these armies fight so many times by the rules in force, beside the pages: how it stands
     /// goes to `World::duel`.
     Duel { armies: Box<[Army; 2]>, place: Place, runs: u32 },

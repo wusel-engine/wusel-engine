@@ -279,7 +279,7 @@ impl Menu {
     pub(crate) fn plan_now(&self) -> Option<Plan> {
         let at = &self.at.free;
         // (a savegame that is hosted has a setup, too, and so has a replay)
-        let s = self.world.setup.as_ref().filter(|s| self.world.host() && !s.campaign && s.show.is_none() && s.map == at.on.map)?;
+        let s = self.world.setup.as_ref().filter(|s| self.world.host() && !s.campaign && s.show.is_none() && !at.on.is_test && s.map == at.on.map)?;
         Some(Plan {
             setup: Some(s.to_keep()),
             path: at.on.path.clone(),
