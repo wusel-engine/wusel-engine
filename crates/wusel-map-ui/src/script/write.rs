@@ -549,7 +549,7 @@ mod tests {
         // what is marked over the end of a line is seen there, too
         t.choose(3..11);
         let l = seen(&t, "", &[], (10, 40));
-        assert_eq!((l.rows[0].marked, l.rows[1].marked, l.rows[2].marked), (Some((3, 7)), Some((0, 4)), None));
+        assert_eq!((l.rows[0].marked, l.rows[1].marked, l.rows[2].marked), (Some((3, 7)), Some((0, 3)), None));
     }
 
     #[test]

@@ -784,7 +784,7 @@ fn a_script_is_translated() {
     p.desk.set_script("-- mine\nplayers:say(text{ en = \"Hello\" })\nplayers:say(\"Go\")\n");
     tab(&mut p, "Script");
     p.choose(id("script-texts"), 0);
-    assert!(p.reads("Line 2") && p.reads("Line 3"), "{:?}", p.texts());
+    assert!(p.has("text:0") && p.has("text:1") && !p.has("text:2"), "{:?}", p.texts());
     // every language, English, German
     p.choose(id("text-language"), 0);
     p.choose(id("text-language"), 0);

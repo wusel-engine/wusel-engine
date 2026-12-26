@@ -384,16 +384,14 @@ impl Sheet {
         }
     }
 
-    /// The last two changes are one step.
+    /// What was just typed and the spaces that went away before it are one step.
     fn join(&mut self) {
         if let [.., first, last] = &mut self.back[..]
-            && last.out.chars().all(|c| c == ' ' || c == '\t')
             && last.into.is_empty()
-            && last.at + last.out.len() <= first.at + first.into.len()
-            && last.at >= first.at
+            && last.at + last.out.len() == first.at
         {
-            let at = last.at - first.at;
-            first.into.replace_range(at..at + last.out.len(), "");
+            first.at = last.at;
+            first.out.insert_str(0, &last.out);
             first.is_open = false;
             self.back.pop();
         }
