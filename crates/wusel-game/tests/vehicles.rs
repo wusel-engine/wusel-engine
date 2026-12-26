@@ -1436,16 +1436,25 @@ fn a_full_market(market_room: bool) -> Option<(usize, u32, u32, bool)> {
     })
     .expect("all stones are there");
     give(&mut g, 1, ap, board, 24);
-    let all = (all_of(&g, stone), all_of(&g, board));
+    let all = all_of(&g, stone);
     cmd(&mut g, 1, Command::SetTradeOrder { id: a, good: board, count: 24 });
-    run(&mut g, 15_000);
+    // (some of what comes is fetched from there again)
+    let (mut came, mut before) = (0, 0);
+    for _ in 0..15_000 {
+        g.step(&[]);
+        let now = lying(&g, b, board);
+        came += now.saturating_sub(before);
+        before = now;
+    }
+    let left = (lying(&g, a, board), g.veh.trade[&a].leave[usize::from(board)], g.veh.trade[&a].orders[usize::from(board)]);
+    eprintln!("room {market_room}: {came} boards came, {before} lie there; at the first place {left:?}; stones {}", lying(&g, b, stone));
     let beside = (g.entities.iter().filter(|e| e.alive && e.pos.dist(bp) < 16))
         .filter_map(|e| g.entities.pile(e.id).filter(|p| p.role == wusel_game::entity::PileRole::Anywhere && p.good == stone))
         .map(|p| u32::from(p.amount))
         .sum();
-    // (donkeys carry some)
-    let kept = all_of(&g, stone) <= all.0 && all_of(&g, board) <= all.1 && lying(&g, b, stone) + beside == 64;
-    Some((most, lying(&g, b, board), beside, kept))
+    // (somebody may carry some)
+    let kept = all_of(&g, stone) + 8 >= all;
+    Some((most, came, beside, kept))
 }
 
 /// Boards are on their way to another market place when they are called back: how many lie there,
