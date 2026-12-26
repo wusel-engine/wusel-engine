@@ -66,6 +66,11 @@ skill! {
     together: i32 = 1,
     /// Fish for each mine whose people eat, in the count of what its fishers can make.
     fish: i32 = 42,
+    /// Bread for each mine whose people like it best, in the same count.
+    bread: i32 = 14,
+    /// Its farms, mills and bakeries are ahead of the rest of its town by so many percent of it
+    /// (`plan.rs`): corn takes its time to grow.
+    ahead: i32 = 0,
     /// Bowmen for a hundred swordsmen.
     bows: i32 = 50,
     /// Percent of the strength over its enemy that the scripts' variables ask for before it attacks.

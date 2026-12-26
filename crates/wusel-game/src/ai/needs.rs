@@ -24,8 +24,7 @@ pub(super) const MOUNTAIN_STONES: i32 = 80;
 pub(super) const ROCKS: i32 = 96;
 /// With less of something in its ground than this it goes for more.
 pub(super) const LITTLE: u32 = 40;
-/// Bread (meat) in the count of what the buildings can make that a mine wants for itself.
-const BREAD_EACH: i32 = 14;
+/// Meat in the count of what the buildings can make that a mine wants for itself.
 const MEAT_EACH: i32 = 20;
 /// So much of a food is more than those need who like it best.
 const SPARE_FOOD: u32 = 10;
@@ -377,7 +376,7 @@ impl EcoAi {
         // (with the advantages of the original's they work without any food)
         let must_eat = pa.digs_like_people(g);
         match food {
-            good::BREAD => BREAD_EACH * (has(b::COALMINE) + has(b::STONEMINE)),
+            good::BREAD => pa.skill().bread * (has(b::COALMINE) + has(b::STONEMINE)),
             good::MEAT => MEAT_EACH * has(b::IRONMINE),
             // (there long before any bread)
             good::FISH if must_eat => {

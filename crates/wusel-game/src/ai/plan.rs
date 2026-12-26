@@ -169,18 +169,23 @@ impl PlayerAi {
 /// with such miners ([`FINDS`]).
 pub(super) fn town(pa: &PlayerAi, tribe: u8, (room, of): (u16, usize), percent: i64) -> Town {
     let (goals, room) = (goals(pa), i64::from(room));
-    let part = |of: [i64; 3]| by_room(room, of) * percent / 100;
     // (what it builds with comes first, and does not grow with the army for ever)
     let early = |of: [i64; 3]| (by_room(room, of) * (2 * percent).min(80 + percent / 5) / 100).max(1) as usize;
-    let soldiers = part(goals.soldiers);
-    let gold = soldiers * pa.gold_for_a_hundred() / 100 + part(goals.ornaments);
-    let iron = soldiers * (100 + TOOLS) / 100;
-    let coal = 2 * iron + gold;
-    let [coal_digs, iron_digs, gold_digs] = [(coal, 0), (iron, 1), (gold, 2)].map(|(n, k): (i64, usize)| n * 100 / FINDS[of][k]);
+    // what so much of the town makes, and how often its miners dig for that
+    let part = |percent: i64| {
+        let of_all = |of: [i64; 3]| by_room(room, of) * percent / 100;
+        let soldiers = of_all(goals.soldiers);
+        let gold = soldiers * pa.gold_for_a_hundred() / 100 + of_all(goals.ornaments);
+        let iron = soldiers * (100 + TOOLS) / 100;
+        let digs = [(2 * iron + gold, 0), (iron, 1), (gold, 2)].map(|(n, k): (i64, usize)| n * 100 / FINDS[of][k]);
+        (soldiers, gold, iron, digs)
+    };
+    let (soldiers, gold, iron, [coal_digs, iron_digs, gold_digs]) = part(percent);
+    let (_, _, _, [hungry_coal, hungry_iron, _]) = part(percent + i64::from(pa.skill().ahead));
     let (stone, saws) = (early(goals.stone), early(goals.saws));
     let pits = stone / 4;
-    let bread = (coal_digs + pits as i64 * TIME / 150) / MEAL[of];
-    let (meat, fish) = (iron_digs / MEAL[of], gold_digs / MEAL[of]);
+    let bread = (hungry_coal + pits as i64 * TIME / 150) / MEAL[of];
+    let (meat, fish) = (hungry_iron / MEAL[of], gold_digs / MEAL[of]);
     let animals = meat * 100 / HERD;
     let grain = bread + animals;
     let mut town = vec![
