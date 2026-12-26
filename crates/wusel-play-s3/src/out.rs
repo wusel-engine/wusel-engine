@@ -37,12 +37,18 @@ pub enum Out {
     /// Show what is made of what: for this player (counted from 0), and from this kind of
     /// building, by its name in the rules.
     /// `area`: of the window (x, y, width and height), theirs who asked.
-    Chains { player: u8, house: Option<String>, area: [u32; 4] },
+    /// `beside`: where in the window (x, y, width and height) the panel is that tells of this
+    /// building; nothing there: it is not open.
+    Chains { player: u8, house: Option<String>, area: [u32; 4], beside: [f32; 4] },
+    /// Everything one can look up, with what is on the screen now. Players count from 1 there.
+    Help(Box<wusel_input::lookup::Asked>),
     /// Other pictures instead of the original's, or those again: with
     /// [`crate::Table::set_options`].
     SwitchLook,
     Fullscreen,
     Screenshot,
+    /// Write to the makers of the program. `area`: of the window, theirs who asked.
+    Report { player: Option<u8>, area: [u32; 4] },
     /// End the match, or this machine's part in it.
     Leave,
     /// The player lost or won and watches on.

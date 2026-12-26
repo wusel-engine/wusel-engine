@@ -87,12 +87,12 @@ es = "Todas las imágenes de The Settlers IV al doble de tamaño o más, hechas 
 ru = "Все картинки The Settlers IV вдвое крупнее и больше, сделаны поклонниками. Игра читает их там, где они лежат в твоей собственной копии."
 zh-Hans = "爱好者制作的《工人物语4》全部图像，尺寸至少翻倍。游戏直接从你自己的安装文件夹里读取。"
 [source.note]
-en = "Its installer needs Windows and the History Edition; Settlers United can load it, too. The pictures work with the GOG edition as well. Only “paks” or “paks-lite” and “settings” from “Plugins/HDPatch” are needed: hand over that folder or an archive with it."
-de = "Das Installationsprogramm braucht Windows und die History Edition; auch Settlers United kann es laden. Die Bilder gehen genauso mit der GOG-Ausgabe. Gebraucht werden nur „paks“ oder „paks-lite“ und „settings“ aus „Plugins/HDPatch“: Gib diesen Ordner oder ein Archiv davon her."
-fr = "Son installateur a besoin de Windows et de la History Edition ; Settlers United peut aussi le charger. Les images vont aussi avec l’édition GOG. Il suffit de « paks » ou « paks-lite » et de « settings » dans « Plugins/HDPatch » : donne ce dossier ou une archive qui le contient."
-es = "Su instalador necesita Windows y la History Edition; Settlers United también puede cargarlo. Las imágenes sirven igual con la edición de GOG. Solo hacen falta «paks» o «paks-lite» y «settings» de «Plugins/HDPatch»: añade esa carpeta o un archivo comprimido con ella."
-ru = "Для установщика нужны Windows и History Edition; загрузить его может и Settlers United. Картинки подходят и к изданию GOG. Нужны только «paks» или «paks-lite» и «settings» из «Plugins/HDPatch»: добавь эту папку или архив с ней."
-zh-Hans = "它的安装程序需要 Windows 和 History Edition，也可以用 Settlers United 下载。图像同样适用于 GOG 版。只需要“Plugins/HDPatch”里的“paks”或“paks-lite”以及“settings”：添加这个文件夹或包含它的压缩包即可。"
+en = "Its installer needs Windows and the History Edition; Settlers United can load it, too. The pictures work with the GOG edition as well. Only “paks” or “paks-lite”, “cursor” and “settings” from “Plugins/HDPatch” are needed: hand over that folder or an archive with it."
+de = "Das Installationsprogramm braucht Windows und die History Edition; auch Settlers United kann es laden. Die Bilder gehen genauso mit der GOG-Ausgabe. Gebraucht werden nur „paks“ oder „paks-lite“, „cursor“ und „settings“ aus „Plugins/HDPatch“: Gib diesen Ordner oder ein Archiv davon her."
+fr = "Son installateur a besoin de Windows et de la History Edition ; Settlers United peut aussi le charger. Les images vont aussi avec l’édition GOG. Il suffit de « paks » ou « paks-lite », de « cursor » et de « settings » dans « Plugins/HDPatch » : donne ce dossier ou une archive qui le contient."
+es = "Su instalador necesita Windows y la History Edition; Settlers United también puede cargarlo. Las imágenes sirven igual con la edición de GOG. Solo hacen falta «paks» o «paks-lite», «cursor» y «settings» de «Plugins/HDPatch»: añade esa carpeta o un archivo comprimido con ella."
+ru = "Для установщика нужны Windows и History Edition; загрузить его может и Settlers United. Картинки подходят и к изданию GOG. Нужны только «paks» или «paks-lite», «cursor» и «settings» из «Plugins/HDPatch»: добавь эту папку или архив с ней."
+zh-Hans = "它的安装程序需要 Windows 和 History Edition，也可以用 Settlers United 下载。图像同样适用于 GOG 版。只需要“Plugins/HDPatch”里的“paks”或“paks-lite”、“cursor”以及“settings”：添加这个文件夹或包含它的压缩包即可。"
 
 [[source]]
 id = "winter-skin"

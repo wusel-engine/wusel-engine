@@ -1,0 +1,2157 @@
+[
+  {
+    "version": 1,
+    "name": "Friday cup",
+    "rules": {
+      "format": {
+        "groups": {
+          "size": 3,
+          "on": 2,
+          "twice": false,
+          "double": false
+        }
+      },
+      "team": 1,
+      "best": {
+        "usual": 1,
+        "semi": 3,
+        "last": 5
+      },
+      "third": true,
+      "again": true,
+      "seeding": "seeds",
+      "wait": 600,
+      "think": 60,
+      "check": 0,
+      "most": 128,
+      "quiet": false,
+      "maps": [
+        "Harbour",
+        "Old mill",
+        "Moor"
+      ],
+      "factions": [
+        "Red",
+        "Blue"
+      ],
+      "places": 2,
+      "way": "loser_picks",
+      "before": [],
+      "each": [
+        {
+          "turn": "both",
+          "act": "pick",
+          "what": "faction"
+        }
+      ]
+    },
+    "entries": [
+      {
+        "name": "",
+        "people": [
+          {
+            "name": "P0",
+            "id": "id0",
+            "portrait": ""
+          }
+        ],
+        "seed": 1,
+        "here": false,
+        "out": false
+      },
+      {
+        "name": "",
+        "people": [
+          {
+            "name": "P1",
+            "id": "id1",
+            "portrait": ""
+          }
+        ],
+        "seed": 2,
+        "here": false,
+        "out": false
+      },
+      {
+        "name": "",
+        "people": [
+          {
+            "name": "P2",
+            "id": "id2",
+            "portrait": ""
+          }
+        ],
+        "seed": null,
+        "here": false,
+        "out": false
+      },
+      {
+        "name": "",
+        "people": [
+          {
+            "name": "P3",
+            "id": "id3",
+            "portrait": ""
+          }
+        ],
+        "seed": null,
+        "here": false,
+        "out": false
+      },
+      {
+        "name": "",
+        "people": [
+          {
+            "name": "P4",
+            "id": "id4",
+            "portrait": ""
+          }
+        ],
+        "seed": null,
+        "here": false,
+        "out": false
+      },
+      {
+        "name": "",
+        "people": [
+          {
+            "name": "P5",
+            "id": "id5",
+            "portrait": ""
+          }
+        ],
+        "seed": null,
+        "here": false,
+        "out": false
+      },
+      {
+        "name": "",
+        "people": [
+          {
+            "name": "P6",
+            "id": "id6",
+            "portrait": ""
+          }
+        ],
+        "seed": null,
+        "here": false,
+        "out": false
+      },
+      {
+        "name": "",
+        "people": [
+          {
+            "name": "P7",
+            "id": "id7",
+            "portrait": ""
+          }
+        ],
+        "seed": null,
+        "here": false,
+        "out": true
+      }
+    ],
+    "seed": 42,
+    "starts": 1000,
+    "order": [
+      0,
+      1,
+      3,
+      6,
+      5,
+      4,
+      2
+    ],
+    "duels": [
+      {
+        "part": {
+          "group": 0
+        },
+        "round": 0,
+        "spot": 0,
+        "sides": [
+          {
+            "entry": 2
+          },
+          {
+            "entry": 4
+          }
+        ],
+        "best": 1,
+        "games": [
+          {
+            "id": "g-0-1060",
+            "winner": 0,
+            "map": "Old mill",
+            "replay": "",
+            "seconds": 0
+          }
+        ],
+        "picks": [
+          {
+            "game": null,
+            "step": 0,
+            "side": null,
+            "act": "pick",
+            "what": "map",
+            "name": "Old mill"
+          },
+          {
+            "game": 0,
+            "step": 1,
+            "side": 0,
+            "act": "pick",
+            "what": "faction",
+            "name": "Red",
+            "late": true
+          },
+          {
+            "game": 0,
+            "step": 1,
+            "side": 1,
+            "act": "pick",
+            "what": "faction",
+            "name": "Blue",
+            "late": true
+          }
+        ],
+        "here": [
+          true,
+          true
+        ],
+        "called": 1060
+      },
+      {
+        "part": {
+          "group": 0
+        },
+        "round": 1,
+        "spot": 0,
+        "sides": [
+          {
+            "entry": 2
+          },
+          {
+            "entry": 0
+          }
+        ],
+        "best": 1,
+        "games": [
+          {
+            "id": "g-1-1240",
+            "winner": 0,
+            "map": "Moor",
+            "replay": "",
+            "seconds": 0
+          }
+        ],
+        "picks": [
+          {
+            "game": null,
+            "step": 0,
+            "side": null,
+            "act": "pick",
+            "what": "map",
+            "name": "Moor"
+          },
+          {
+            "game": 0,
+            "step": 1,
+            "side": 0,
+            "act": "pick",
+            "what": "faction",
+            "name": "Blue",
+            "late": true
+          },
+          {
+            "game": 0,
+            "step": 1,
+            "side": 1,
+            "act": "pick",
+            "what": "faction",
+            "name": "Blue",
+            "late": true
+          }
+        ],
+        "here": [
+          true,
+          true
+        ],
+        "called": 1240
+      },
+      {
+        "part": {
+          "group": 0
+        },
+        "round": 2,
+        "spot": 0,
+        "sides": [
+          {
+            "entry": 0
+          },
+          {
+            "entry": 4
+          }
+        ],
+        "best": 1,
+        "games": [
+          {
+            "id": "g-2-1300",
+            "winner": 0,
+            "map": "Harbour",
+            "replay": "",
+            "seconds": 0
+          }
+        ],
+        "picks": [
+          {
+            "game": null,
+            "step": 0,
+            "side": null,
+            "act": "pick",
+            "what": "map",
+            "name": "Harbour"
+          },
+          {
+            "game": 0,
+            "step": 1,
+            "side": 0,
+            "act": "pick",
+            "what": "faction",
+            "name": "Red",
+            "late": true
+          },
+          {
+            "game": 0,
+            "step": 1,
+            "side": 1,
+            "act": "pick",
+            "what": "faction",
+            "name": "Blue",
+            "late": true
+          }
+        ],
+        "here": [
+          true,
+          true
+        ],
+        "called": 1300
+      },
+      {
+        "part": {
+          "group": 1
+        },
+        "round": 0,
+        "spot": 0,
+        "sides": [
+          {
+            "entry": 1
+          },
+          {
+            "entry": 5
+          }
+        ],
+        "best": 1,
+        "games": [
+          {
+            "id": "g-3-1120",
+            "winner": 0,
+            "map": "Moor",
+            "replay": "",
+            "seconds": 0
+          }
+        ],
+        "picks": [
+          {
+            "game": null,
+            "step": 0,
+            "side": null,
+            "act": "pick",
+            "what": "map",
+            "name": "Moor"
+          },
+          {
+            "game": 0,
+            "step": 1,
+            "side": 0,
+            "act": "pick",
+            "what": "faction",
+            "name": "Blue",
+            "late": true
+          },
+          {
+            "game": 0,
+            "step": 1,
+            "side": 1,
+            "act": "pick",
+            "what": "faction",
+            "name": "Blue",
+            "late": true
+          }
+        ],
+        "here": [
+          true,
+          true
+        ],
+        "called": 1120
+      },
+      {
+        "part": {
+          "group": 2
+        },
+        "round": 0,
+        "spot": 0,
+        "sides": [
+          {
+            "entry": 3
+          },
+          {
+            "entry": 6
+          }
+        ],
+        "best": 1,
+        "games": [
+          {
+            "id": "g-4-1180",
+            "winner": 0,
+            "map": "Moor",
+            "replay": "",
+            "seconds": 0
+          }
+        ],
+        "picks": [
+          {
+            "game": null,
+            "step": 0,
+            "side": null,
+            "act": "pick",
+            "what": "map",
+            "name": "Moor"
+          },
+          {
+            "game": 0,
+            "step": 1,
+            "side": 0,
+            "act": "pick",
+            "what": "faction",
+            "name": "Blue",
+            "late": true
+          },
+          {
+            "game": 0,
+            "step": 1,
+            "side": 1,
+            "act": "pick",
+            "what": "faction",
+            "name": "Red",
+            "late": true
+          }
+        ],
+        "here": [
+          true,
+          true
+        ],
+        "called": 1180
+      },
+      {
+        "part": "upper",
+        "round": 0,
+        "spot": 0,
+        "sides": [
+          {
+            "group": {
+              "group": 0,
+              "place": 0
+            }
+          },
+          "nobody"
+        ],
+        "best": 1
+      },
+      {
+        "part": "upper",
+        "round": 0,
+        "spot": 1,
+        "sides": [
+          {
+            "group": {
+              "group": 2,
+              "place": 1
+            }
+          },
+          {
+            "group": {
+              "group": 1,
+              "place": 1
+            }
+          }
+        ],
+        "best": 1,
+        "games": [
+          {
+            "id": "g-6-1360",
+            "winner": 0,
+            "map": "Moor",
+            "replay": "",
+            "seconds": 0
+          }
+        ],
+        "picks": [
+          {
+            "game": null,
+            "step": 0,
+            "side": null,
+            "act": "pick",
+            "what": "map",
+            "name": "Moor"
+          },
+          {
+            "game": 0,
+            "step": 1,
+            "side": 0,
+            "act": "pick",
+            "what": "faction",
+            "name": "Red",
+            "late": true
+          },
+          {
+            "game": 0,
+            "step": 1,
+            "side": 1,
+            "act": "pick",
+            "what": "faction",
+            "name": "Blue",
+            "late": true
+          }
+        ],
+        "here": [
+          true,
+          true
+        ],
+        "called": 1360
+      },
+      {
+        "part": "upper",
+        "round": 0,
+        "spot": 2,
+        "sides": [
+          {
+            "group": {
+              "group": 1,
+              "place": 0
+            }
+          },
+          "nobody"
+        ],
+        "best": 1
+      },
+      {
+        "part": "upper",
+        "round": 0,
+        "spot": 3,
+        "sides": [
+          {
+            "group": {
+              "group": 2,
+              "place": 0
+            }
+          },
+          {
+            "group": {
+              "group": 0,
+              "place": 1
+            }
+          }
+        ],
+        "best": 1,
+        "games": [
+          {
+            "id": "g-8-1420",
+            "winner": 0,
+            "map": "Harbour",
+            "replay": "",
+            "seconds": 0
+          }
+        ],
+        "picks": [
+          {
+            "game": null,
+            "step": 0,
+            "side": null,
+            "act": "pick",
+            "what": "map",
+            "name": "Harbour"
+          },
+          {
+            "game": 0,
+            "step": 1,
+            "side": 0,
+            "act": "pick",
+            "what": "faction",
+            "name": "Blue",
+            "late": true
+          },
+          {
+            "game": 0,
+            "step": 1,
+            "side": 1,
+            "act": "pick",
+            "what": "faction",
+            "name": "Blue",
+            "late": true
+          }
+        ],
+        "here": [
+          true,
+          true
+        ],
+        "called": 1420
+      },
+      {
+        "part": "upper",
+        "round": 1,
+        "spot": 0,
+        "sides": [
+          {
+            "winner": 5
+          },
+          {
+            "winner": 6
+          }
+        ],
+        "best": 3,
+        "games": [
+          {
+            "id": "g-9-1480",
+            "winner": 0,
+            "map": "Old mill",
+            "replay": "",
+            "seconds": 0
+          },
+          {
+            "id": "g-9-1540",
+            "winner": 0,
+            "map": "Moor",
+            "replay": "",
+            "seconds": 0
+          }
+        ],
+        "picks": [
+          {
+            "game": null,
+            "step": 0,
+            "side": null,
+            "act": "pick",
+            "what": "map",
+            "name": "Old mill"
+          },
+          {
+            "game": 0,
+            "step": 1,
+            "side": 0,
+            "act": "pick",
+            "what": "faction",
+            "name": "Red",
+            "late": true
+          },
+          {
+            "game": 0,
+            "step": 1,
+            "side": 1,
+            "act": "pick",
+            "what": "faction",
+            "name": "Blue",
+            "late": true
+          },
+          {
+            "game": 1,
+            "step": 0,
+            "side": 1,
+            "act": "pick",
+            "what": "map",
+            "name": "Moor",
+            "late": true
+          },
+          {
+            "game": 1,
+            "step": 1,
+            "side": 0,
+            "act": "pick",
+            "what": "faction",
+            "name": "Red",
+            "late": true
+          },
+          {
+            "game": 1,
+            "step": 1,
+            "side": 1,
+            "act": "pick",
+            "what": "faction",
+            "name": "Blue",
+            "late": true
+          }
+        ],
+        "here": [
+          true,
+          true
+        ],
+        "called": 1480
+      },
+      {
+        "part": "upper",
+        "round": 1,
+        "spot": 1,
+        "sides": [
+          {
+            "winner": 7
+          },
+          {
+            "winner": 8
+          }
+        ],
+        "best": 3,
+        "games": [
+          {
+            "id": "m-1",
+            "winner": 1,
+            "map": "Old mill",
+            "replay": "r-1",
+            "seconds": 1800
+          }
+        ],
+        "picks": [
+          {
+            "game": null,
+            "step": 0,
+            "side": null,
+            "act": "pick",
+            "what": "map",
+            "name": "Old mill"
+          },
+          {
+            "game": 0,
+            "step": 1,
+            "side": 0,
+            "act": "pick",
+            "what": "faction",
+            "name": "Blue",
+            "late": true
+          },
+          {
+            "game": 0,
+            "step": 1,
+            "side": 1,
+            "act": "pick",
+            "what": "faction",
+            "name": "Red",
+            "late": true
+          },
+          {
+            "game": 1,
+            "step": 0,
+            "side": 0,
+            "act": "pick",
+            "what": "map",
+            "name": "Harbour",
+            "late": true
+          },
+          {
+            "game": 1,
+            "step": 1,
+            "side": 0,
+            "act": "pick",
+            "what": "faction",
+            "name": "Red"
+          }
+        ],
+        "here": [
+          true,
+          true
+        ],
+        "called": 1600,
+        "asked": 1600,
+        "step": [
+          1,
+          1
+        ],
+        "said": [
+          {
+            "winner": 1
+          },
+          null
+        ]
+      },
+      {
+        "part": "upper",
+        "round": 2,
+        "spot": 0,
+        "sides": [
+          {
+            "winner": 9
+          },
+          {
+            "winner": 10
+          }
+        ],
+        "best": 5
+      },
+      {
+        "part": "third",
+        "round": 0,
+        "spot": 0,
+        "sides": [
+          {
+            "loser": 9
+          },
+          {
+            "loser": 10
+          }
+        ],
+        "best": 3
+      }
+    ]
+  },
+  {
+    "version": 1,
+    "name": "Friday cup",
+    "rules": {
+      "format": {
+        "groups": {
+          "size": 3,
+          "on": 2,
+          "twice": false,
+          "double": false
+        }
+      },
+      "team": 1,
+      "best": {
+        "usual": 1,
+        "semi": 3,
+        "last": 5
+      },
+      "third": true,
+      "again": true,
+      "seeding": "seeds",
+      "wait": 600,
+      "think": 60,
+      "check": 0,
+      "most": 128,
+      "quiet": false,
+      "maps": [
+        "Harbour",
+        "Old mill",
+        "Moor"
+      ],
+      "factions": [
+        "Red",
+        "Blue"
+      ],
+      "places": 2,
+      "way": "loser_picks",
+      "before": [],
+      "each": [
+        {
+          "turn": "both",
+          "act": "pick",
+          "what": "faction"
+        }
+      ]
+    },
+    "entries": [
+      {
+        "name": "",
+        "people": [
+          {
+            "name": "P0",
+            "id": "id0",
+            "portrait": ""
+          }
+        ],
+        "seed": 1,
+        "here": false,
+        "out": false
+      },
+      {
+        "name": "",
+        "people": [
+          {
+            "name": "P1",
+            "id": "id1",
+            "portrait": ""
+          }
+        ],
+        "seed": 2,
+        "here": false,
+        "out": false
+      },
+      {
+        "name": "",
+        "people": [
+          {
+            "name": "P2",
+            "id": "id2",
+            "portrait": ""
+          }
+        ],
+        "seed": null,
+        "here": false,
+        "out": false
+      },
+      {
+        "name": "",
+        "people": [
+          {
+            "name": "P3",
+            "id": "id3",
+            "portrait": ""
+          }
+        ],
+        "seed": null,
+        "here": false,
+        "out": false
+      },
+      {
+        "name": "",
+        "people": [
+          {
+            "name": "P4",
+            "id": "id4",
+            "portrait": ""
+          }
+        ],
+        "seed": null,
+        "here": false,
+        "out": false
+      },
+      {
+        "name": "",
+        "people": [
+          {
+            "name": "P5",
+            "id": "id5",
+            "portrait": ""
+          }
+        ],
+        "seed": null,
+        "here": false,
+        "out": false
+      },
+      {
+        "name": "",
+        "people": [
+          {
+            "name": "P6",
+            "id": "id6",
+            "portrait": ""
+          }
+        ],
+        "seed": null,
+        "here": false,
+        "out": false
+      },
+      {
+        "name": "",
+        "people": [
+          {
+            "name": "P7",
+            "id": "id7",
+            "portrait": ""
+          }
+        ],
+        "seed": null,
+        "here": false,
+        "out": true
+      }
+    ],
+    "seed": 0,
+    "starts": 1000,
+    "order": [
+      0,
+      1,
+      3,
+      6,
+      5,
+      4,
+      2
+    ],
+    "duels": [
+      {
+        "part": {
+          "group": 0
+        },
+        "round": 0,
+        "spot": 0,
+        "sides": [
+          {
+            "entry": 2
+          },
+          {
+            "entry": 4
+          }
+        ],
+        "best": 1,
+        "games": [
+          {
+            "id": "g-0-1060",
+            "winner": 0,
+            "map": "Old mill",
+            "replay": "",
+            "seconds": 0
+          }
+        ],
+        "picks": [
+          {
+            "game": null,
+            "step": 0,
+            "side": null,
+            "act": "pick",
+            "what": "map",
+            "name": "Old mill"
+          },
+          {
+            "game": 0,
+            "step": 1,
+            "side": 0,
+            "act": "pick",
+            "what": "faction",
+            "name": "Red",
+            "late": true
+          },
+          {
+            "game": 0,
+            "step": 1,
+            "side": 1,
+            "act": "pick",
+            "what": "faction",
+            "name": "Blue",
+            "late": true
+          }
+        ],
+        "here": [
+          true,
+          true
+        ],
+        "called": 1060
+      },
+      {
+        "part": {
+          "group": 0
+        },
+        "round": 1,
+        "spot": 0,
+        "sides": [
+          {
+            "entry": 2
+          },
+          {
+            "entry": 0
+          }
+        ],
+        "best": 1,
+        "games": [
+          {
+            "id": "g-1-1240",
+            "winner": 0,
+            "map": "Moor",
+            "replay": "",
+            "seconds": 0
+          }
+        ],
+        "picks": [
+          {
+            "game": null,
+            "step": 0,
+            "side": null,
+            "act": "pick",
+            "what": "map",
+            "name": "Moor"
+          },
+          {
+            "game": 0,
+            "step": 1,
+            "side": 0,
+            "act": "pick",
+            "what": "faction",
+            "name": "Blue",
+            "late": true
+          },
+          {
+            "game": 0,
+            "step": 1,
+            "side": 1,
+            "act": "pick",
+            "what": "faction",
+            "name": "Blue",
+            "late": true
+          }
+        ],
+        "here": [
+          true,
+          true
+        ],
+        "called": 1240
+      },
+      {
+        "part": {
+          "group": 0
+        },
+        "round": 2,
+        "spot": 0,
+        "sides": [
+          {
+            "entry": 0
+          },
+          {
+            "entry": 4
+          }
+        ],
+        "best": 1,
+        "games": [
+          {
+            "id": "g-2-1300",
+            "winner": 0,
+            "map": "Harbour",
+            "replay": "",
+            "seconds": 0
+          }
+        ],
+        "picks": [
+          {
+            "game": null,
+            "step": 0,
+            "side": null,
+            "act": "pick",
+            "what": "map",
+            "name": "Harbour"
+          },
+          {
+            "game": 0,
+            "step": 1,
+            "side": 0,
+            "act": "pick",
+            "what": "faction",
+            "name": "Red",
+            "late": true
+          },
+          {
+            "game": 0,
+            "step": 1,
+            "side": 1,
+            "act": "pick",
+            "what": "faction",
+            "name": "Blue",
+            "late": true
+          }
+        ],
+        "here": [
+          true,
+          true
+        ],
+        "called": 1300
+      },
+      {
+        "part": {
+          "group": 1
+        },
+        "round": 0,
+        "spot": 0,
+        "sides": [
+          {
+            "entry": 1
+          },
+          {
+            "entry": 5
+          }
+        ],
+        "best": 1,
+        "games": [
+          {
+            "id": "g-3-1120",
+            "winner": 0,
+            "map": "Moor",
+            "replay": "",
+            "seconds": 0
+          }
+        ],
+        "picks": [
+          {
+            "game": null,
+            "step": 0,
+            "side": null,
+            "act": "pick",
+            "what": "map",
+            "name": "Moor"
+          },
+          {
+            "game": 0,
+            "step": 1,
+            "side": 0,
+            "act": "pick",
+            "what": "faction",
+            "name": "Blue",
+            "late": true
+          },
+          {
+            "game": 0,
+            "step": 1,
+            "side": 1,
+            "act": "pick",
+            "what": "faction",
+            "name": "Blue",
+            "late": true
+          }
+        ],
+        "here": [
+          true,
+          true
+        ],
+        "called": 1120
+      },
+      {
+        "part": {
+          "group": 2
+        },
+        "round": 0,
+        "spot": 0,
+        "sides": [
+          {
+            "entry": 3
+          },
+          {
+            "entry": 6
+          }
+        ],
+        "best": 1,
+        "games": [
+          {
+            "id": "g-4-1180",
+            "winner": 0,
+            "map": "Moor",
+            "replay": "",
+            "seconds": 0
+          }
+        ],
+        "picks": [
+          {
+            "game": null,
+            "step": 0,
+            "side": null,
+            "act": "pick",
+            "what": "map",
+            "name": "Moor"
+          },
+          {
+            "game": 0,
+            "step": 1,
+            "side": 0,
+            "act": "pick",
+            "what": "faction",
+            "name": "Blue",
+            "late": true
+          },
+          {
+            "game": 0,
+            "step": 1,
+            "side": 1,
+            "act": "pick",
+            "what": "faction",
+            "name": "Red",
+            "late": true
+          }
+        ],
+        "here": [
+          true,
+          true
+        ],
+        "called": 1180
+      },
+      {
+        "part": "upper",
+        "round": 0,
+        "spot": 0,
+        "sides": [
+          {
+            "group": {
+              "group": 0,
+              "place": 0
+            }
+          },
+          "nobody"
+        ],
+        "best": 1
+      },
+      {
+        "part": "upper",
+        "round": 0,
+        "spot": 1,
+        "sides": [
+          {
+            "group": {
+              "group": 2,
+              "place": 1
+            }
+          },
+          {
+            "group": {
+              "group": 1,
+              "place": 1
+            }
+          }
+        ],
+        "best": 1,
+        "games": [
+          {
+            "id": "g-6-1360",
+            "winner": 0,
+            "map": "Moor",
+            "replay": "",
+            "seconds": 0
+          }
+        ],
+        "picks": [
+          {
+            "game": null,
+            "step": 0,
+            "side": null,
+            "act": "pick",
+            "what": "map",
+            "name": "Moor"
+          },
+          {
+            "game": 0,
+            "step": 1,
+            "side": 0,
+            "act": "pick",
+            "what": "faction",
+            "name": "Red",
+            "late": true
+          },
+          {
+            "game": 0,
+            "step": 1,
+            "side": 1,
+            "act": "pick",
+            "what": "faction",
+            "name": "Blue",
+            "late": true
+          }
+        ],
+        "here": [
+          true,
+          true
+        ],
+        "called": 1360
+      },
+      {
+        "part": "upper",
+        "round": 0,
+        "spot": 2,
+        "sides": [
+          {
+            "group": {
+              "group": 1,
+              "place": 0
+            }
+          },
+          "nobody"
+        ],
+        "best": 1
+      },
+      {
+        "part": "upper",
+        "round": 0,
+        "spot": 3,
+        "sides": [
+          {
+            "group": {
+              "group": 2,
+              "place": 0
+            }
+          },
+          {
+            "group": {
+              "group": 0,
+              "place": 1
+            }
+          }
+        ],
+        "best": 1,
+        "games": [
+          {
+            "id": "g-8-1420",
+            "winner": 0,
+            "map": "Harbour",
+            "replay": "",
+            "seconds": 0
+          }
+        ],
+        "picks": [
+          {
+            "game": null,
+            "step": 0,
+            "side": null,
+            "act": "pick",
+            "what": "map",
+            "name": "Harbour"
+          },
+          {
+            "game": 0,
+            "step": 1,
+            "side": 0,
+            "act": "pick",
+            "what": "faction",
+            "name": "Blue",
+            "late": true
+          },
+          {
+            "game": 0,
+            "step": 1,
+            "side": 1,
+            "act": "pick",
+            "what": "faction",
+            "name": "Blue",
+            "late": true
+          }
+        ],
+        "here": [
+          true,
+          true
+        ],
+        "called": 1420
+      },
+      {
+        "part": "upper",
+        "round": 1,
+        "spot": 0,
+        "sides": [
+          {
+            "winner": 5
+          },
+          {
+            "winner": 6
+          }
+        ],
+        "best": 3,
+        "games": [
+          {
+            "id": "g-9-1480",
+            "winner": 0,
+            "map": "Old mill",
+            "replay": "",
+            "seconds": 0
+          },
+          {
+            "id": "g-9-1540",
+            "winner": 0,
+            "map": "Moor",
+            "replay": "",
+            "seconds": 0
+          }
+        ],
+        "picks": [
+          {
+            "game": null,
+            "step": 0,
+            "side": null,
+            "act": "pick",
+            "what": "map",
+            "name": "Old mill"
+          },
+          {
+            "game": 0,
+            "step": 1,
+            "side": 0,
+            "act": "pick",
+            "what": "faction",
+            "name": "Red",
+            "late": true
+          },
+          {
+            "game": 0,
+            "step": 1,
+            "side": 1,
+            "act": "pick",
+            "what": "faction",
+            "name": "Blue",
+            "late": true
+          },
+          {
+            "game": 1,
+            "step": 0,
+            "side": 1,
+            "act": "pick",
+            "what": "map",
+            "name": "Moor",
+            "late": true
+          },
+          {
+            "game": 1,
+            "step": 1,
+            "side": 0,
+            "act": "pick",
+            "what": "faction",
+            "name": "Red",
+            "late": true
+          },
+          {
+            "game": 1,
+            "step": 1,
+            "side": 1,
+            "act": "pick",
+            "what": "faction",
+            "name": "Blue",
+            "late": true
+          }
+        ],
+        "here": [
+          true,
+          true
+        ],
+        "called": 1480
+      },
+      {
+        "part": "upper",
+        "round": 1,
+        "spot": 1,
+        "sides": [
+          {
+            "winner": 7
+          },
+          {
+            "winner": 8
+          }
+        ],
+        "best": 3,
+        "games": [
+          {
+            "id": "m-1",
+            "winner": 1,
+            "map": "Old mill",
+            "replay": "r-1",
+            "seconds": 1800
+          }
+        ],
+        "picks": [
+          {
+            "game": null,
+            "step": 0,
+            "side": null,
+            "act": "pick",
+            "what": "map",
+            "name": "Old mill"
+          },
+          {
+            "game": 0,
+            "step": 1,
+            "side": 0,
+            "act": "pick",
+            "what": "faction",
+            "name": "Blue",
+            "late": true
+          },
+          {
+            "game": 0,
+            "step": 1,
+            "side": 1,
+            "act": "pick",
+            "what": "faction",
+            "name": "Red",
+            "late": true
+          },
+          {
+            "game": 1,
+            "step": 0,
+            "side": 0,
+            "act": "pick",
+            "what": "map",
+            "name": "Harbour",
+            "late": true
+          },
+          {
+            "game": 1,
+            "step": 1,
+            "side": 0,
+            "act": "pick",
+            "what": "faction",
+            "name": ""
+          }
+        ],
+        "here": [
+          true,
+          true
+        ],
+        "called": 1600,
+        "asked": 1600,
+        "step": [
+          1,
+          1
+        ],
+        "said": [
+          {
+            "winner": 1
+          },
+          null
+        ]
+      },
+      {
+        "part": "upper",
+        "round": 2,
+        "spot": 0,
+        "sides": [
+          {
+            "winner": 9
+          },
+          {
+            "winner": 10
+          }
+        ],
+        "best": 5
+      },
+      {
+        "part": "third",
+        "round": 0,
+        "spot": 0,
+        "sides": [
+          {
+            "loser": 9
+          },
+          {
+            "loser": 10
+          }
+        ],
+        "best": 3
+      }
+    ],
+    "seen": {
+      "phase": "running",
+      "progress": [
+        8,
+        11
+      ],
+      "duels": [
+        {
+          "no": 0,
+          "part": {
+            "group": 0
+          },
+          "title": {
+            "round": 1
+          },
+          "stand": {
+            "sides": [
+              {
+                "is": 2
+              },
+              {
+                "is": 4
+              }
+            ],
+            "end": {
+              "won": 0
+            }
+          },
+          "score": [
+            1,
+            0
+          ],
+          "from": [
+            null,
+            null
+          ],
+          "ready": false
+        },
+        {
+          "no": 1,
+          "part": {
+            "group": 0
+          },
+          "title": {
+            "round": 2
+          },
+          "stand": {
+            "sides": [
+              {
+                "is": 2
+              },
+              {
+                "is": 0
+              }
+            ],
+            "end": {
+              "won": 0
+            }
+          },
+          "score": [
+            1,
+            0
+          ],
+          "from": [
+            null,
+            null
+          ],
+          "ready": false
+        },
+        {
+          "no": 2,
+          "part": {
+            "group": 0
+          },
+          "title": {
+            "round": 3
+          },
+          "stand": {
+            "sides": [
+              {
+                "is": 0
+              },
+              {
+                "is": 4
+              }
+            ],
+            "end": {
+              "won": 0
+            }
+          },
+          "score": [
+            1,
+            0
+          ],
+          "from": [
+            null,
+            null
+          ],
+          "ready": false
+        },
+        {
+          "no": 3,
+          "part": {
+            "group": 1
+          },
+          "title": {
+            "round": 1
+          },
+          "stand": {
+            "sides": [
+              {
+                "is": 1
+              },
+              {
+                "is": 5
+              }
+            ],
+            "end": {
+              "won": 0
+            }
+          },
+          "score": [
+            1,
+            0
+          ],
+          "from": [
+            null,
+            null
+          ],
+          "ready": false
+        },
+        {
+          "no": 4,
+          "part": {
+            "group": 2
+          },
+          "title": {
+            "round": 1
+          },
+          "stand": {
+            "sides": [
+              {
+                "is": 3
+              },
+              {
+                "is": 6
+              }
+            ],
+            "end": {
+              "won": 0
+            }
+          },
+          "score": [
+            1,
+            0
+          ],
+          "from": [
+            null,
+            null
+          ],
+          "ready": false
+        },
+        {
+          "no": 6,
+          "part": "upper",
+          "title": "quarter",
+          "stand": {
+            "sides": [
+              {
+                "is": 6
+              },
+              {
+                "is": 5
+              }
+            ],
+            "end": {
+              "won": 0
+            }
+          },
+          "score": [
+            1,
+            0
+          ],
+          "from": [
+            null,
+            null
+          ],
+          "ready": false
+        },
+        {
+          "no": 8,
+          "part": "upper",
+          "title": "quarter",
+          "stand": {
+            "sides": [
+              {
+                "is": 3
+              },
+              {
+                "is": 0
+              }
+            ],
+            "end": {
+              "won": 0
+            }
+          },
+          "score": [
+            1,
+            0
+          ],
+          "from": [
+            null,
+            null
+          ],
+          "ready": false
+        },
+        {
+          "no": 9,
+          "part": "upper",
+          "title": "semi",
+          "stand": {
+            "sides": [
+              {
+                "is": 2
+              },
+              {
+                "is": 6
+              }
+            ],
+            "end": {
+              "won": 0
+            }
+          },
+          "score": [
+            2,
+            0
+          ],
+          "from": [
+            null,
+            [
+              6,
+              true
+            ]
+          ],
+          "ready": false
+        },
+        {
+          "no": 10,
+          "part": "upper",
+          "title": "semi",
+          "stand": {
+            "sides": [
+              {
+                "is": 1
+              },
+              {
+                "is": 3
+              }
+            ],
+            "end": "running"
+          },
+          "score": [
+            0,
+            1
+          ],
+          "from": [
+            null,
+            [
+              8,
+              true
+            ]
+          ],
+          "ready": true
+        },
+        {
+          "no": 11,
+          "part": "upper",
+          "title": "final",
+          "stand": {
+            "sides": [
+              {
+                "is": 2
+              },
+              "open"
+            ],
+            "end": "open"
+          },
+          "score": [
+            0,
+            0
+          ],
+          "from": [
+            [
+              9,
+              true
+            ],
+            [
+              10,
+              true
+            ]
+          ],
+          "ready": false
+        },
+        {
+          "no": 12,
+          "part": "third",
+          "title": "third",
+          "stand": {
+            "sides": [
+              {
+                "is": 6
+              },
+              "open"
+            ],
+            "end": "open"
+          },
+          "score": [
+            0,
+            0
+          ],
+          "from": [
+            [
+              9,
+              false
+            ],
+            [
+              10,
+              false
+            ]
+          ],
+          "ready": false
+        }
+      ],
+      "tables": [
+        [
+          {
+            "group": 0
+          },
+          [
+            {
+              "who": 2,
+              "points": 4,
+              "won": 2,
+              "drawn": 0,
+              "lost": 0,
+              "games": [
+                2,
+                0
+              ],
+              "against": 2
+            },
+            {
+              "who": 0,
+              "points": 2,
+              "won": 1,
+              "drawn": 0,
+              "lost": 1,
+              "games": [
+                1,
+                1
+              ],
+              "against": 4
+            },
+            {
+              "who": 4,
+              "points": 0,
+              "won": 0,
+              "drawn": 0,
+              "lost": 2,
+              "games": [
+                0,
+                2
+              ],
+              "against": 6
+            }
+          ]
+        ],
+        [
+          {
+            "group": 1
+          },
+          [
+            {
+              "who": 1,
+              "points": 2,
+              "won": 1,
+              "drawn": 0,
+              "lost": 0,
+              "games": [
+                1,
+                0
+              ],
+              "against": 0
+            },
+            {
+              "who": 5,
+              "points": 0,
+              "won": 0,
+              "drawn": 0,
+              "lost": 1,
+              "games": [
+                0,
+                1
+              ],
+              "against": 2
+            }
+          ]
+        ],
+        [
+          {
+            "group": 2
+          },
+          [
+            {
+              "who": 3,
+              "points": 2,
+              "won": 1,
+              "drawn": 0,
+              "lost": 0,
+              "games": [
+                1,
+                0
+              ],
+              "against": 0
+            },
+            {
+              "who": 6,
+              "points": 0,
+              "won": 0,
+              "drawn": 0,
+              "lost": 1,
+              "games": [
+                0,
+                1
+              ],
+              "against": 2
+            }
+          ]
+        ]
+      ],
+      "board": {
+        "wide": 3.0,
+        "high": 3.0,
+        "spots": [
+          {
+            "no": 6,
+            "x": 0.0,
+            "y": 0.0
+          },
+          {
+            "no": 9,
+            "x": 1.0,
+            "y": 0.0
+          },
+          {
+            "no": 8,
+            "x": 0.0,
+            "y": 1.0
+          },
+          {
+            "no": 10,
+            "x": 1.0,
+            "y": 1.0
+          },
+          {
+            "no": 11,
+            "x": 2.0,
+            "y": 0.5
+          },
+          {
+            "no": 12,
+            "x": 2.0,
+            "y": 2.0
+          }
+        ],
+        "lines": [
+          {
+            "from": 6,
+            "to": 9,
+            "side": 1
+          },
+          {
+            "from": 8,
+            "to": 10,
+            "side": 1
+          },
+          {
+            "from": 9,
+            "to": 11,
+            "side": 0
+          },
+          {
+            "from": 10,
+            "to": 11,
+            "side": 1
+          }
+        ],
+        "heads": [
+          {
+            "title": "quarter",
+            "part": "upper",
+            "round": 0,
+            "x": 0.0,
+            "y": 0.0
+          },
+          {
+            "title": "semi",
+            "part": "upper",
+            "round": 1,
+            "x": 1.0,
+            "y": 0.0
+          },
+          {
+            "title": "final",
+            "part": "upper",
+            "round": 2,
+            "x": 2.0,
+            "y": 0.5
+          },
+          {
+            "title": "third",
+            "part": "third",
+            "round": 0,
+            "x": 2.0,
+            "y": 2.0
+          }
+        ]
+      },
+      "places": [],
+      "waiting": []
+    }
+  }
+]

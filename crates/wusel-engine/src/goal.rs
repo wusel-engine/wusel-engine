@@ -21,6 +21,18 @@ pub fn title(goal: Goal) -> String {
     }
 }
 
+/// Its rule in a sentence or two; nothing for the usual one.
+pub fn about(goal: Goal) -> String {
+    match goal {
+        Goal::Usual => String::new(),
+        Goal::TerritorialLord => tr!("opt-goal-territorial-lord-help"),
+        Goal::TerritorialTime => tr!("opt-goal-territorial-time-help"),
+        Goal::Collectors => tr!("opt-goal-collectors-help"),
+        Goal::MostSettlers => tr!("opt-goal-most-settlers-help"),
+        Goal::LastSoldier => tr!("opt-goal-last-soldier-help"),
+    }
+}
+
 /// What is counted for it, as a word for a column.
 pub fn counted(goal: Goal) -> String {
     match goal {

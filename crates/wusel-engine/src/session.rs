@@ -4,10 +4,11 @@
 use wusel_game::game::Game;
 use crate::savegame::{Desk, Loaded};
 use wusel_match::ai::Crew;
-use wusel_match::cheats::Said;
+use wusel_match::cheats::{Said, Trick};
 use wusel_match::live::Live;
 use wusel_match::{GameId, Match, Order};
 use wusel_net::lockstep::{GuestSession, Host, Line};
+use wusel_net::show::Present;
 use wusel_net::transport::{DynLink, LinkEvent};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -105,6 +106,8 @@ pub enum Session {
         desk: Desk,
         /// What they have written to themselves.
         chat: Vec<Line>,
+        /// What was played of it, to go back in ([`crate::rewind`]).
+        past: Option<Box<crate::rewind::Turn>>,
     },
     Host(Box<Host<DynLink>>),
     Guest(Box<GuestSession<DynLink>>),
@@ -141,14 +144,14 @@ impl Session {
     }
 
     fn alone(game: Match, crew: Crew, me: u8, desk: Desk) -> Session {
-        Session::Local { game: Box::new(alone(game, crew)), pending: Vec::new(), begun: None, me, desk, chat: Vec::new() }
+        Session::Local { game: Box::new(alone(game, crew)), pending: Vec::new(), begun: None, me, desk, chat: Vec::new(), past: None }
     }
 
     /// Another match in place of the running one. False in a network game.
     pub fn replace(&mut self, saved: Loaded) -> bool {
-        let Session::Local { game, pending, begun, desk, .. } = self else { return false };
+        let Session::Local { game, pending, begun, desk, past, .. } = self else { return false };
         **game = alone(saved.game, saved.crew);
-        *desk = saved.desk;
+        (*desk, *past) = (saved.desk, None);
         pending.clear();
         *begun = None;
         true
@@ -173,12 +176,32 @@ impl Session {
         }
     }
 
+    /// What the savegame had for the curves of the statistics, once.
+    pub fn take_curves(&mut self) -> Vec<u8> {
+        match self {
+            Session::Local { desk, .. } => std::mem::take(&mut desk.curves),
+            _ => Vec::new(),
+        }
+    }
+
     /// What the computer players running here remember, for a savegame.
     pub fn crew_memory(&self) -> Vec<u8> {
         match self {
-            Session::Local { game, .. } => game.crew_memory(),
+            Session::Local { game, past, .. } => {
+                past.as_ref().and_then(|t| t.past.memory()).unwrap_or_else(|| game.crew_memory())
+            }
             Session::Host(h) => h.game.crew_memory(),
             Session::Guest(_) | Session::Replay(_) => Crew::default().to_bytes(),
+        }
+    }
+
+    /// The match as it is now, for another thread.
+    pub fn shared(&self) -> Arc<Match> {
+        match self {
+            Session::Local { game, .. } => game.shared(),
+            Session::Replay(v) => v.game().shared(),
+            Session::Host(h) => h.game.shared(),
+            Session::Guest(g) => g.game.as_ref().expect("guest has a game").shared(),
         }
     }
 
@@ -197,6 +220,8 @@ impl Session {
     /// What the computer players have on their minds. Only where nobody else could be given away.
     pub fn thoughts(&self) -> Vec<(u8, Vec<wusel_match::ai::Thought>)> {
         match self {
+            // (they think in the match as it is played)
+            _ if self.is_back() => Vec::new(),
             Session::Local { game, .. } => game.thoughts(),
             _ => Vec::new(),
         }
@@ -205,6 +230,7 @@ impl Session {
     /// What a computer player tells about its plans; `None`: it does not think at this machine.
     pub fn plans(&self, player: u8) -> Option<Vec<String>> {
         match self {
+            _ if self.is_back() => None,
             Session::Local { game, .. } => game.plans(player),
             Session::Host(h) => h.game.plans(player),
             Session::Guest(_) | Session::Replay(_) => None,
@@ -249,10 +275,10 @@ impl Session {
         }
     }
 
-    /// The match being played or watched.
+    /// The match being played or watched, as it is on the screen.
     pub fn running(&self) -> &Match {
         match self {
-            Session::Local { game, .. } => game,
+            Session::Local { game, past, .. } => past.as_ref().and_then(|t| t.past.shown()).unwrap_or(game),
             Session::Replay(v) => v.game(),
             Session::Host(h) => &h.game,
             Session::Guest(g) => g.game.as_ref().expect("guest has a game"),
@@ -266,7 +292,7 @@ impl Session {
 
     fn live_mut(&mut self) -> Option<&mut Live> {
         match self {
-            Session::Local { game, .. } => Some(game),
+            Session::Local { game, past, .. } => Some(past.as_mut().and_then(|t| t.past.shown_mut()).unwrap_or(game)),
             Session::Replay(v) => Some(v.game_mut()),
             Session::Host(h) => Some(&mut h.game),
             Session::Guest(g) => g.game.as_mut(),
@@ -281,6 +307,7 @@ impl Session {
     /// Only for local games (debug placements, offscreen tests).
     pub fn game_mut(&mut self) -> Option<&mut Game> {
         match self {
+            _ if self.is_back() => None,
             Session::Local { game, .. } => game.get_mut().s4_mut(),
             _ => None,
         }
@@ -320,7 +347,8 @@ impl Session {
         }
     }
 
-    /// Issue a command as player `issuer` (0 = debug/system, local only).
+    /// Issue a command as player `issuer` (0 = debug/system, local only). Of somebody who looks
+    /// at what was: the match goes on from there.
     pub fn command(&mut self, issuer: u8, cmd: impl Into<Order>) {
         let cmd = cmd.into();
         let m = self.running();
@@ -328,7 +356,12 @@ impl Session {
             return;
         }
         match self {
-            Session::Local { pending, .. } => pending.push((issuer, cmd)),
+            Session::Local { pending, past, .. } => match (cmd, past.as_mut().filter(|t| t.past.is_back())) {
+                // (nothing happens in the match by these)
+                (Order::Signal { .. }, Some(_)) => {}
+                (look @ Order::Cheat(Trick::Look | Trick::DebugView), Some(turn)) => _ = turn.past.hold(issuer, look),
+                (order, _) => pending.push((issuer, order)),
+            },
             Session::Replay(_) => {}
             // split screen: a player of this machine; else its first one
             Session::Host(h) if h.players.contains(&issuer) => h.command_as(issuer, cmd),
@@ -385,20 +418,35 @@ impl Session {
         running.set_local_player(me);
         let tick_ms = running.tick_ms() as f32;
         let (pace, mut ran) = (Pace::new(ms, tick_ms), 0);
-        // (whoever watches has a speed of their own)
-        if !matches!(self, Session::Replay(_)) {
+        // (whoever watches has a speed of their own, and so has what was)
+        if !matches!(self, Session::Replay(_)) && !self.is_back() {
             *acc += ms.min(1000.0);
         }
         match self {
             Session::Replay(v) => v.advance(ms, acc, on_tick),
-            Session::Local { game, pending, begun, .. } => {
-                while *acc >= tick_ms {
+            Session::Local { game, pending, begun, past, .. } => {
+                if let Some(turn) = past.as_mut().filter(|t| t.past.is_back()) {
+                    let live = Present { game, pending, begun };
+                    *acc = turn.past.advance(live, ms.min(1000.0), LIMIT, |m| on_tick(m, &[]));
+                    return;
+                }
+                let until = Instant::now() + LIMIT;
+                loop {
+                    let due = *acc >= tick_ms;
+                    // (ticks that somebody wants to have behind them, whatever the time)
+                    let ahead = past.as_mut().map(|t| &mut t.ahead).filter(|n| **n > 0 && Instant::now() < until);
+                    if !due && ahead.is_none() {
+                        break;
+                    }
                     if !pace.allows(game, ran) {
-                        *acc = tick_ms;
+                        *acc = acc.min(tick_ms);
                         break;
                     }
                     ran += 1;
-                    *acc -= tick_ms;
+                    match ahead {
+                        Some(ahead) if !due => *ahead -= 1,
+                        _ => *acc -= tick_ms,
+                    }
                     let cmds = match begun.take() {
                         // (what people have ordered since then comes a tick later)
                         Some(n) => pending.drain(..n).collect(),
@@ -407,6 +455,9 @@ impl Session {
                     game.step(&cmds);
                     on_tick(game, &cmds);
                     game.think();
+                    if let Some(turn) = past {
+                        turn.past.played(game, &cmds);
+                    }
                 }
                 // Long ticks are begun before their time, so that the picture does not wait for
                 // them, but as late as possible: they do not have the orders that come after that.
@@ -525,6 +576,15 @@ impl Session {
         }
     }
 
+    /// In a network match how long the way to the others and back takes, in milliseconds.
+    pub fn delay(&self) -> Option<u32> {
+        match self {
+            Session::Host(h) => h.round_trip(),
+            Session::Guest(g) => g.round_trip(),
+            Session::Local { .. } | Session::Replay(_) => None,
+        }
+    }
+
     /// One-line network status for the window title.
     pub fn status(&mut self) -> String {
         match self {
@@ -553,9 +613,11 @@ impl Session {
         }
     }
 
-    /// Take what the map script posted for the client (`ScriptOutput`s).
+    /// Take what the map script posted for the client (`ScriptOutput`s). What it posted once does
+    /// not come again for somebody who looks back.
     pub fn take_script_output(&mut self) -> Vec<wusel_game::script::ScriptOutput> {
-        self.live_mut().map(Live::take_script_output).unwrap_or_default()
+        let back = self.is_back();
+        self.live_mut().map(Live::take_script_output).filter(|_| !back).unwrap_or_default()
     }
 
     /// The other humans' display names by player number: the host asks its transport about each connected guest, a

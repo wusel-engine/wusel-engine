@@ -70,6 +70,11 @@ impl Menu {
         self.world.options.iter().find(|o| o.key == "split_screen").is_none_or(|o| self.option_value(o) != 0)
     }
 
+    /// Has somebody asked for a free place on the start page?
+    pub(super) fn keeps_places(&self) -> bool {
+        self.world.can.people > 1 && self.world.options.iter().any(|o| o.key == "split_screen" && self.option_value(o) != 0)
+    }
+
     /// The other machines of the room, and who is at them.
     fn houses(&self) -> Vec<House> {
         let w = &self.world;

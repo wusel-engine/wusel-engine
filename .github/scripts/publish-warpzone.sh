@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Publish a version on warpzone.gg as a hosted release, with the `wz` CLI of
-# the Warpzone release that warpzone/Cargo.toml pins.
+# Publish a version on warpzone.gg, with the `wz` CLI of the Warpzone release that wz-tag.sh names.
+# The packages must be in the GitHub release v<version> by then: the server gets their names, sizes
+# and hashes and links to them.
 #   publish-warpzone.sh <version> <notes.md> <stamps.txt> <dir with wusel-engine-wz-* assets> <whats-new.json>
 # whats-new.json (history.sh): its translations go along, so that everybody reads the notes in their
 # language there.
@@ -15,7 +16,8 @@ if curl -sS -o /dev/null -w '%{redirect_url}' "$WARPZONE_SERVER/api/v1/info" | g
   echo "::warning::$WARPZONE_SERVER is not open yet (access gate): not published there"
   exit 0
 fi
-tag=$(sed -n 's/^warpzone-core = .*tag = "\(v[^"]*\)".*/\1/p' warpzone/Cargo.toml)
+# (at least 0.3.94: the files lie in the GitHub release, the server only links to them)
+tag=$(.github/scripts/wz-tag.sh)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 wz="$work/wz"
@@ -34,8 +36,19 @@ jq --arg v "$version" --rawfile notes "$notes" '
   first(.[] | select(.version == $v)) as $r
   | {($v): ({en: $notes} + ($r.words // {} | map_values(. + ($notes | ltrimstr($r.text)))))}' "$told" > "$work/notes.json"
 jq -e --arg v "$version" '.[$v].en | length > 0' "$work/notes.json" > /dev/null || { echo "::error::$told does not have $version"; exit 1; }
-"$wz" publish wusel-engine "$version" --notes "$work/notes.json" "${rules[@]}" \
-  --descriptor packaging/warpzone/wusel-engine.toml "$dir"/wusel-engine-wz-*
+# (the server may be restarting with a new version of its own: what was sent already is sent again)
+for i in 1 2 3 4 5; do
+  "$wz" publish wusel-engine "$version" --notes "$work/notes.json" "${rules[@]}" \
+    --files-at "https://github.com/$GITHUB_REPOSITORY/releases/download/v$version" \
+    --descriptor packaging/warpzone/wusel-engine.toml "$dir"/wusel-engine-wz-* && break
+  [ "$i" -lt 5 ] || { echo "::error::$WARPZONE_SERVER did not take $version"; exit 1; }
+  echo "try $i failed, again in $i minutes"
+  sleep $((i * 60))
+done
+# the launcher's tile: our own picture (else it takes one of somebody else's from SteamGridDB)
+if curl -fsSL -o "$work/tile.png" https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/brand/capsule.png; then
+  "$wz" tile wusel-engine "$work/tile.png" || echo "::warning::the launcher's tile stays as it was"
+fi
 known=$(curl -fsS "$release" | jq -r '.rules // [] | if type == "string" then . else .[] end')
 if [ ${#rules[@]} -gt 0 ] && [ "$(sort <<< "$known")" != "$(sort "$stamps")" ]; then
   echo "::error::$WARPZONE_SERVER does not know the rules of $version as they were sent"

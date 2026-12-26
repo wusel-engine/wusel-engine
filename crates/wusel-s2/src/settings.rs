@@ -346,6 +346,9 @@ pub struct Options {
     pub stranded_search_halves: u8,
     /// `STATISTICS_VISIBILITY`: only what the client shows.
     pub statistics: Comparison,
+    /// How many settlers there is room for in a world of the first game: 0 as many as there,
+    /// 1 twice, 2 four times as many, 3 no limit. (The second game has none that anybody meets.)
+    pub settler_limit: u8,
 }
 
 impl Default for Options {
@@ -405,6 +408,7 @@ impl Default for Options {
             train_single_soldier: false,
             stranded_search_halves: 2,
             statistics: Comparison::Everybody,
+            settler_limit: 0,
         }
     }
 }

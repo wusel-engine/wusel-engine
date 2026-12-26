@@ -304,6 +304,16 @@ pub struct PlayerState {
     pub targets: Vec<u8>,
 }
 
+/// A house or site that is gone: pulled down by its owner, or destroyed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Fall {
+    pub at: Pos,
+    pub btype: u16,
+    /// It took much ground.
+    pub big: bool,
+    pub destroyed: bool,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Game {
     pub tick: u32,
@@ -357,6 +367,13 @@ pub struct Game {
     /// Whose doing it is that a building falls now; 0: nobody's.
     #[serde(skip)]
     pub(crate) culprit: u8,
+    /// What began at a house in this tick, for those who look at it: the `TRIGGER_*` that a step
+    /// of its worker's list names, or [`crate::ids::HERD`].
+    #[serde(skip)]
+    pub stirs: Vec<(Id, i32)>,
+    /// Houses that fell in this tick, for those who look on.
+    #[serde(skip)]
+    pub falls: Vec<Fall>,
     /// Opt-in time per phase of `step` (profiling; see `PROF_PHASES`).
     #[serde(skip)]
     pub prof: Option<Box<[std::time::Duration; PROF_PHASES.len()]>>,
@@ -394,9 +411,10 @@ pub struct Tweaks {
     /// The transport pass goes round again as long as there are carriers, not just once: one piece
     /// per good (the original's goods jam, coal above all), see `haul.rs`.
     pub transport_plus: bool,
-    /// Settler limit: 0 the original's, 1 twice, 2 four times as high, 3 none.
+    /// How many settlers a player can have, and what else ended in the original where its memory
+    /// did (`Game::widened`): 0 as there, 1 twice, 2 four times as many, 3 no limit.
     pub settler_limit: u8,
-    /// Orders reach up to 2500 selected units instead of 100.
+    /// Orders reach all selected units, not only 100.
     pub big_selection: bool,
     /// People who walk in a ring and wait for each other change places after a
     /// while. (In the original they stand there for ever.)
@@ -424,6 +442,9 @@ pub struct Tweaks {
     /// Market places and ports call bearers for their own goods while others bring goods to
     /// them, and keep room for what comes. (The original's wait until nobody comes any more.)
     pub trade_both_ways: bool,
+    /// Room between two signs of geologists: 0 a cell as in the original, 1 none, 2 three cells.
+    /// With 1 and 2 the first one stands where he is sent to, not above it.
+    pub sign_room: u8,
     /// Small mistakes of the original put right: a site that was stopped after its last material
     /// was used up is finished; builders on their way turn back when nothing is left to do; the
     /// ground of a house is flat when the levelling is over; what remains of a house lies beside
@@ -446,11 +467,10 @@ pub struct Tweaks {
     pub agreed: crate::agreed::Agreed,
 }
 
-/// Units one order reaches (original, `Tweaks::big_selection`).
+/// Units one order reaches in the original (`Tweaks::big_selection`: all of them).
 pub const MAX_GROUP: usize = 100;
 /// The middle of a working area is nearer to its building than this.
 pub const WORK_AREA_REACH: i32 = 60;
-pub const MAX_GROUP_BIG: usize = 2500;
 
 /// Phases timed by `Game::prof`.
 pub const PROF_PHASES: [&str; 11] = [
@@ -594,6 +614,8 @@ impl Game {
             notices: Vec::new(),
             happened: Vec::new(),
             culprit: 0,
+            stirs: Vec::new(),
+            falls: Vec::new(),
             waits: Default::default(),
             prof: None,
             veh: Default::default(),
@@ -750,7 +772,7 @@ impl Game {
     /// Recompute caches that are not part of the saved state.
     /// Units one order reaches.
     pub fn max_group(&self) -> usize {
-        if self.tweaks.big_selection { MAX_GROUP_BIG } else { MAX_GROUP }
+        if self.tweaks.big_selection { usize::MAX } else { MAX_GROUP }
     }
 
     pub fn rebuild_derived(&mut self, rules: Arc<Rules>) {
@@ -984,8 +1006,14 @@ impl Game {
             }
             Command::MorphFoundationCart { id } => self.morph_foundation_cart(id),
             Command::SetWorking { id, on } => {
-                if let Some(b) = self.entities.building_mut(id) {
-                    b.working = on;
+                let before = self.entities.building_mut(id).map(|b| std::mem::replace(&mut b.working, on));
+                if before == Some(!on) {
+                    // nobody brings something to a house that stops; what lies there is there for
+                    // the others until it goes on
+                    let input = |p: &Id| self.entities.pile(*p).is_some_and(|p| matches!(p.role, PileRole::Deliver | PileRole::Trade));
+                    let own = self.entities.building(id).map_or(&[][..], |b| &b.piles[..]);
+                    let own: Vec<Id> = own.iter().copied().filter(input).collect();
+                    self.carriers_let_go(&own, false);
                 }
                 if !on {
                     // a stopped building's requests are removed
@@ -1012,6 +1040,12 @@ impl Game {
                         } else {
                             b.accept &= !(1 << good);
                         }
+                    }
+                    if !on {
+                        let slot = |p: &Id| self.entities.pile(*p).is_some_and(|p| p.good == good);
+                        let slots = self.entities.building(id).map_or(&[][..], |b| &b.piles[..]);
+                        let slots: Vec<Id> = slots.iter().copied().filter(slot).collect();
+                        self.carriers_let_go(&slots, false);
                     }
                 }
             }
@@ -1072,13 +1106,10 @@ impl Game {
                 }
             }
             Command::SetMinCarriers { player, count } => {
-                let carriers = self.count_settlers(player, crate::ids::settler::CARRIER) as u16;
+                let carriers = self.count_settlers(player, crate::ids::settler::CARRIER);
+                let most = usize::from(self.most_kept_carriers()).min(carriers).max(5) as u16;
                 if let Some(p) = self.player_mut(player) {
-                    let mut n = count.clamp(5, 999);
-                    if n > carriers {
-                        n = carriers.max(5);
-                    }
-                    p.min_carriers = n;
+                    p.min_carriers = count.clamp(5, most);
                 }
             }
             Command::SetTarget { player, good, amount } => self.set_stock_target(player, good, amount),
@@ -1166,6 +1197,8 @@ impl Game {
         self.ai.units_moved();
         self.notices.clear();
         self.happened.clear();
+        self.stirs.clear();
+        self.falls.clear();
         for (p, c) in commands {
             self.apply(*p, c);
         }

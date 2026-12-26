@@ -550,6 +550,7 @@ impl Body {
             (dial::HOME, scale(of(Trait::Defence), 5, 20, 65)),
             // (every tower takes one: whoever wants to march soon must not man too many)
             (dial::TROOP, if mode == 0 { 0 } else { scale(attack, 0, 0, 8) }),
+            (dial::GROWTH, scale(economy, 0, 100, 170)),
         ];
         let tribe = g.tribe_of(self.player);
         if self.level > 1 {

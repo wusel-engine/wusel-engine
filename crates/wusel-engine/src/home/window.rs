@@ -71,7 +71,7 @@ pub fn event(r: &mut Running, args: &Args, el: &ActiveEventLoop, event: WindowEv
             r.config.width = s.width.max(1);
             r.config.height = s.height.max(1);
             r.touch.set_screen(s.height);
-            r.scale = upscale::factor(s.height);
+            r.scale = crate::panel_size::scale_of((s.width, s.height));
             if let Some(sf) = &r.surface {
                 sf.configure(&r.gpu.device, &r.config);
             }
@@ -168,8 +168,12 @@ pub(crate) fn act(r: &mut Running, args: &Args, el: &ActiveEventLoop, a: Act) {
             screenshot(r);
             Ok(())
         }
+        Act::Report => {
+            super::reporting::from_pages(r, false);
+            Ok(())
+        }
         Act::Pointer(x, y) => {
-            _ = r.window.set_cursor_position(winit::dpi::PhysicalPosition::new(x, y));
+            crate::hold::put(r, (x.into(), y.into()));
             Ok(())
         }
         Act::Intro(game) => crate::show_intro(r, game),
@@ -218,7 +222,7 @@ pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
         r.over = None;
     } else {
         let split::Screen { mut scene, views, mut beside, bar } =
-            split::Screen::open(&r.gpu, r.format, session, texture_set, map.as_deref(), zoom, &seats, r.scale > 1.0)?.named(&title);
+            split::Screen::open(&r.gpu, r.format, session, texture_set, map.as_deref(), zoom, &seats, upscale::factor(r.config.height) > 1.0)?.named(&title);
         if let Some(b) = &mut beside {
             b.attach(&mut scene);
         }
@@ -435,7 +439,7 @@ pub fn follow(r: &mut Running) {
 /// come to an end.
 pub fn outcome(r: &Running) -> Option<Outcome> {
     let t = r.table.as_ref()?;
-    let m = t.session.running();
+    let m = t.session.live();
     let player = t.seats.first().and_then(|s| s.player)?;
     let won = ended(m, player).filter(|_| !t.session.is_replay())?;
     Some(Outcome { again: !t.session.is_multiplayer(), ..after(m, &table::names(&t.session, &t.seats), t.title().into(), won) })

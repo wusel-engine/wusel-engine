@@ -41,7 +41,8 @@ env:
   OURS: --workspace --exclude wusel-engine-android --exclude wusel-warpzone-android
 
 jobs:
-  # (not the newest system: what is built there asks for a newer C library than many computers have)
+  # (an old system: what is built there runs with the C library of Debian 12 and everything newer;
+  # its libraries are kept apart from those of the other jobs, whose build programs would not start here)
   # (work in progress may fail: the jobs say so, the run as a whole does not)
   # (only main keeps what it has compiled of other people's libraries: all branches can use that,
   # and there is not room for one copy each)
@@ -49,14 +50,14 @@ jobs:
   # says first what does not compile
   check:
     if: startsWith(github.ref, 'refs/heads/wip/') || github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
     continue-on-error: true
     steps:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev libudev-dev
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-        with: { save-if: "${{ github.ref == 'refs/heads/main' }}" }
+        with: { key: old-system, save-if: "${{ github.ref == 'refs/heads/main' }}" }
       - run: |
           set -o pipefail
           { [ ! -x .github/scripts/test-files.sh ] || .github/scripts/test-files.sh || true; cargo check $OURS --all-targets --keep-going; } 2>&1 | tee check.txt
@@ -65,14 +66,14 @@ jobs:
         with: { name: check, path: check.txt, retention-days: 2 }
 
   build:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
     continue-on-error: ${{ startsWith(github.ref, 'refs/heads/wip/') }}
     steps:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev libudev-dev
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-        with: { cache-on-failure: true, save-if: "${{ github.ref == 'refs/heads/main' }}" }
+        with: { key: old-system, cache-on-failure: true, save-if: "${{ github.ref == 'refs/heads/main' }}" }
       - run: |
           cargo build --release $OURS $CHECKED --lib --bins --tests --examples --keep-going --message-format json-render-diagnostics |
             python3 .github/scripts/programs.py programs || touch not-all

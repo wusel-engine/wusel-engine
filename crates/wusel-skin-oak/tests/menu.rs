@@ -34,7 +34,7 @@ const LANGUAGES: [&str; 6] = ["en", "de", "fr", "es", "ru", "zh-Hans"];
 fn kinds(world: &str) -> Vec<&'static str> {
     let of = |k: &&str| match world {
         "room" => ["free", "people"].contains(k),
-        "first" => ["files", "welcome"].contains(k),
+        "first" => ["files", "welcome", "games"].contains(k),
         _ => *k != "mind",
     };
     KINDS.into_iter().filter(of).collect()
@@ -240,7 +240,14 @@ fn a_page_takes_less_than_a_millisecond() {
         d.show(kind);
         let page = d.menu.shown();
         let mut best = Duration::MAX;
-        for _ in 0..30 {
+        for n in 0..300 {
+            // (where much else runs, thirty tries may all meet a busy moment)
+            if n >= 30 {
+                if best < Duration::from_millis(1) {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(2));
+            }
             d.ui.set(kind, page.clone());
             d.now += 1.0;
             let t = Instant::now();

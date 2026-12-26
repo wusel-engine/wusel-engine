@@ -85,14 +85,7 @@ impl Scene {
         let tick_f = self.tick_f();
         let at = match &e.kind {
             Kind::Vehicle(v) => vehicle_at(g, e.pos, v, tick_f).0,
-            Kind::Settler(s) if s.visible => {
-                let (a, b) = (self.ground(s.from), self.ground(s.vpos.unwrap_or(e.pos)));
-                let t = match s.step_ticks {
-                    0 => 1.0,
-                    n => ((tick_f - s.step_start as f32) / n as f32).clamp(0.0, 1.0),
-                };
-                [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
-            }
+            Kind::Settler(s) if s.visible => super::work::place(g, e, s, tick_f),
             _ => return,
         };
         self.ui.window.at = at;
@@ -113,12 +106,15 @@ impl Scene {
     pub(super) fn paint_window(&mut self, gpu: &Gpu, target: &wgpu::TextureView, part: [u32; 4]) {
         let Some([x, y, w, h]) = self.ui.window_rect() else { return };
         let main = (std::mem::replace(&mut self.camera, self.ui.window.camera()), std::mem::replace(&mut self.view, (w, h)));
-        self.prepare_world(gpu, w, h);
         let (gw, gh) = main.1;
         // (the target may have other pixels than the game)
         let scaled = |v: u32, to: u32, of: u32| (u64::from(v) * u64::from(to) / u64::from(of.max(1))) as u32;
         let (x0, y0) = (scaled(x, part[2], gw), scaled(y, part[3], gh));
         let (x1, y1) = (scaled(x + w, part[2], gw).min(part[2]), scaled(y + h, part[3], gh).min(part[3]));
+        let screen = self.screen;
+        let seen = |v: u32, of: u32, to: u32| scaled(v, of, to).max(1);
+        self.screen = (seen(x1.saturating_sub(x0), screen.0, part[2]), seen(y1.saturating_sub(y0), screen.1, part[3]));
+        self.prepare_world(gpu, w, h);
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         {
             let mut pass = super::pass(&mut enc, target, wgpu::LoadOp::Load);
@@ -135,5 +131,6 @@ impl Scene {
         }
         gpu.queue.submit([enc.finish()]);
         (self.camera, self.view) = main;
+        self.screen = screen;
     }
 }

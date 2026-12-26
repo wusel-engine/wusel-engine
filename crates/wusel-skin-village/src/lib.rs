@@ -25,6 +25,7 @@
 //! | [`start`] | the village: a board before each house |
 //! | [`party`] | the meeting place: everybody who plays together |
 //! | [`rooms`] | which page is in which house |
+//! | [`setup`] | the program puts itself on a computer |
 //! | [`compose`], [`pieces`] | how any page is put on the boards of its room |
 //! | [`measure`] | how much room words need |
 #![forbid(unsafe_code)]
@@ -36,19 +37,22 @@ pub mod party;
 mod pictures;
 pub mod pieces;
 pub mod rooms;
+pub mod setup;
 pub mod start;
 
 use std::{borrow::Cow, cell::Cell, rc::Rc};
 use wusel_input::draw::Image;
 use wusel_ui::{
     files::{self, Bytes},
-    node::Node,
+    node::{Id, Node, id},
     page::Page,
     scene::{Layout, Scene},
     screen::Room,
     skin::{Backdrop, Go, Skin},
     theme::Theme,
 };
+
+const SETUP: Id = id("setup");
 
 pub struct Village {
     theme: Theme,
@@ -158,6 +162,9 @@ impl Skin for Village {
     }
 
     fn arrange(&self, page: &Page, room: &Room) -> Option<Node> {
+        if page.id == SETUP {
+            return Some(setup::arrange(page, room));
+        }
         // bars over a land that is worked on: the usual ones, in this look
         if matches!(&*page.kind, "land" | "choosing") {
             return None;
@@ -182,6 +189,7 @@ impl Skin for Village {
 
     fn backdrop(&self, page: &Page) -> Backdrop {
         match &*page.kind {
+            _ if page.id == SETUP => Backdrop::Picture(setup::GROUND.into()),
             "land" | "choosing" => Backdrop::Live,
             "start" => Backdrop::Scene(self.start().clone()),
             kind => self.rooms.get(rooms::of(kind)).map_or(Backdrop::Live, |s| Backdrop::Scene(s.clone())),
@@ -189,6 +197,9 @@ impl Skin for Village {
     }
 
     fn first(&self, page: &Page, room: &Room) -> Vec<String> {
+        if page.id == SETUP {
+            return setup::first(page);
+        }
         // who walks behind the houses, and where those are
         let scene = if &*page.kind == "start" { self.start() } else { return Vec::new() };
         let near = scene.choose(room).map(|n| scene.layouts[n].near.clone());
@@ -242,6 +253,20 @@ mod tests {
         }
         let names = all.map(|s| s.layouts.iter().map(|l| l.name.clone()).collect::<Vec<_>>().join(" "));
         assert_eq!(names, ["phone tall wide tall wide", "phone tall wide"]);
+    }
+
+    /// The buttons of somebody alone, with the own name on one of them, all have their boards.
+    #[test]
+    fn the_start_page_of_one_person_is_the_village() {
+        use wusel_ui::{page::{Body, Item, Items}, geom::Rect};
+        let items = |ids: &[&str]| Body::Items(Items::new("all", ids.iter().map(|n| Item::new(*n, "Name")).collect()));
+        let v = Village::new();
+        for (w, h, finger) in [(1920.0, 1080.0, 0.0), (1920.0, 1080.0, 96.0), (1560.0, 860.0, 0.0), (1310.0, 590.0, 96.0)] {
+            let room = Room { w, h, touch: finger > 0.0, finger, fine: 1.0, screen: Rect::new(0.0, 0.0, w, h) };
+            v.touched.set(finger > 44.0);
+            let page = Page::new("start", "start", "Wusel Engine").with("main", items(&["campaigns", "free"])).with("more", items(&["online", "saves", "options", "people", "extras", "quit"]));
+            assert!(start::arrange(v.start(), &page, &room).is_some(), "{w} x {h}");
+        }
     }
 
     /// Nothing lies between the boards and the picture behind them.

@@ -14,8 +14,9 @@ use std::time::Instant;
 /// Time-out of a normal message in decrements (one every 20
 /// frames,`DefaultMessageTimeOut / 2`).
 const MSG_TTL: i32 = 60;
-/// History limit (`MsgHistory` default).
+/// History limit (`MsgHistory` default), and with an archive (`news.rs`).
 const MSG_HISTORY: usize = 100;
+const ARCHIVE: usize = 2000;
 
 pub struct Msg {
     pub text: String,
@@ -140,8 +141,7 @@ impl Ui {
     /// A message of the game by the name of its text, unless the settings keep this kind away or
     /// the installed game has no such text.
     pub fn push_warning(&mut self, name: &str, kind: u32, spot: Spot) {
-        let at = spot.at;
-        if !crate::warnings::wanted(kind, crate::settings::get().msg_mask) {
+        if !crate::warnings::Wishes::now().lets(kind) {
             return;
         }
         let known = |name: &str| {
@@ -150,7 +150,14 @@ impl Ui {
         };
         // (the Trojans' machine has no text in some languages)
         let text = known(name).or_else(|| known("GUI_MSG_CATAPULT").filter(|_| name == "AO_GUI_MSG_BALIST"));
-        let Some(text) = text else { return };
+        if let Some(text) = text {
+            self.push_kind(text, kind, spot);
+        }
+    }
+
+    /// Words of our own, of one of the kinds of warnings.
+    pub fn push_kind(&mut self, text: String, kind: u32, spot: Spot) {
+        let at = spot.at;
         // (from several places: one line)
         let same = |m: &Msg| !m.done && !m.hidden && !m.spots.is_empty() && m.text == text;
         if self.has_chat()
@@ -177,9 +184,9 @@ impl Ui {
 
     /// The settings changed: warnings they no longer let through go.
     pub(super) fn filter_messages(&mut self) {
-        let mask = crate::settings::get().msg_mask;
+        let wishes = crate::warnings::Wishes::now();
         let before = self.script.messages.len();
-        self.script.messages.retain(|m| crate::warnings::wanted(m.kind, mask));
+        self.script.messages.retain(|m| wishes.lets(m.kind));
         if self.script.messages.len() != before {
             self.messages_changed(false, false);
         }
@@ -214,7 +221,8 @@ impl Ui {
         if pos.is_some() {
             self.script.unread = pos;
         }
-        if self.script.messages.len() >= MSG_HISTORY {
+        let most = if self.has_chat() { ARCHIVE } else { MSG_HISTORY };
+        if self.script.messages.len() >= most {
             let done = self.script.messages.iter().position(|m| m.done);
             self.script.messages.remove(done.unwrap_or(0));
         }
@@ -245,8 +253,9 @@ impl Ui {
             return;
         }
         let open = self.message_window().is_some() || self.news.open;
-        // "Show messages" (PopupAllMsgs): every update pops the window open
-        let urgent = urgent || (new && crate::settings::get().show_messages);
+        // "Show messages" (PopupAllMsgs): every update pops the window open (the closed bar has a
+        // line for it: `news`)
+        let urgent = urgent || (new && crate::settings::get().show_messages && !self.has_chat());
         if urgent && !open {
             self.open_messages();
             return;
@@ -658,9 +667,8 @@ impl Ui {
         white: &SpriteRef,
     ) {
         // clock
-        let always = !self.script.clock_off && crate::options::on("clock");
         // (the bar has one of its own; what a script counts down stays)
-        let clock = self.script.clock.or(always.then_some(0)).filter(|&target| target != 0 || !self.glance.has_clock());
+        let clock = self.script.clock.filter(|&target| target != 0 || !self.glance.has_clock());
         if let Some(target) = clock {
             let r = self.clock_rect();
             let now = game_seconds(self.script.tick);

@@ -330,6 +330,14 @@ pub fn table(here: &[(usize, Color)], room: &Room, k: f32) -> Node {
     let end = (TABLE.first + 11.0 * TABLE.step).min((room.w - left) / k - SEATED.0 / 2.0);
     let first = TABLE.first.min(end - 11.0 * TABLE.step).max(TABLE.least);
     let step = (end - first) / 11.0;
+    // (in a wide window the house goes on behind the wall, and there the table has stools, too)
+    for s in 0..12 {
+        let x = left + (2.0 * crate::rooms::END - TABLE.first - s as f32 * TABLE.step) * k;
+        if x - w / 2.0 < left + room.screen.w {
+            let stool = picture("village.stool", w, h).width(Len::Units(w)).height(Len::Units(h));
+            g.kids.push(stool.hangs((0.0, 0.0), (0.0, 0.0), (x - w / 2.0, top + (TABLE.top - SEATED_OVER) * k)));
+        }
+    }
     for s in 0..12 {
         let x = left + (first + s as f32 * step) * k;
         let who = here.iter().find(|p| p.0 == s);

@@ -114,8 +114,11 @@ fn everything_can_be_reached() {
     }
 }
 
-/// Whoever comes or goes: nothing else on the start page moves, and one press opens the page with
-/// everybody.
+/// Whoever comes or goes: nothing else on the start page moves, neither for somebody alone, who has
+/// only a button with the own name (a longer one may take more room, but nobody's name changes while
+/// they look at it), nor for any number of others; and one press opens the page with
+/// everybody. (Where a low screen has room for a few stones only, the button of somebody alone is
+/// behind the dots, with everything else that is seldom needed.)
 #[test]
 fn the_area_never_grows() {
     for look in LOOKS {
@@ -124,13 +127,17 @@ fn the_area_never_grows() {
             wear(&mut d, look, "en");
             d.wait(1.0);
             let named = ["people", "campaigns", "free", "options"];
-            let first = named.map(|n| d.ui.rect(id(n)));
-            assert!(first[0].is_some(), "{look} {size}: no area");
+            let mut first = [None; 3];
             for (who, world) in worlds() {
+                let alone = world.people.len() < 2 && !world.together();
+                let company = if alone { usize::from(who.ends_with("long names")) } else { 2 };
                 d.menu.world = world;
                 d.menu.refresh(&mut d.ui);
                 d.wait(0.4);
-                assert_eq!(named.map(|n| d.ui.rect(id(n))), first, "{look} {size}, {who}");
+                let now = named.map(|n| d.ui.rect(id(n)));
+                let dots = alone && look == "stone" && d.ui.rect(wusel_menu::behind("*")).is_some();
+                assert!(now[0].is_some() || dots, "{look} {size}, {who}: no area");
+                assert_eq!(now, *first[company].get_or_insert(now), "{look} {size}, {who}");
             }
             d.click("people");
             assert_eq!(d.menu.page(), "people", "{look} {size}");
