@@ -2,8 +2,8 @@
 
 //! The table of all options.
 //!
-//! Every option is made with [`local`] or [`rule`]: a new one has to be put in
-//! one of the two. When in doubt, `rule`. The three numbers at the end are its
+//! Every option is made with [`local`], [`personal`] or [`rule`]: a new one has to be put in
+//! one of them. When in doubt, `rule`. The three numbers at the end are its
 //! values in Vanilla (always 0, the original), Vanilla+ and Recommended; what
 //! these presets stand for is in `AGENTS.md`.
 //!
@@ -19,17 +19,22 @@ const ALL: &[Game] = &Game::ALL;
 /// An option only for this player (display, interface, tools that change
 /// nothing for the others).
 const fn local(key: &'static str, cat: Category, games: &'static [Game], kind: Kind, presets: [i32; 3]) -> Opt {
-    Opt { key, old: &[], cat, scope: Scope::Local, kind, games, presets }
+    Opt { key, old: &[], cat, scope: Scope::Local, kind, games, presets, personal: false }
+}
+
+/// The same, but a matter of the screen or of the person, see [`Opt::personal`].
+const fn personal(key: &'static str, cat: Category, games: &'static [Game], kind: Kind, presets: [i32; 3]) -> Opt {
+    Opt { personal: true, ..local(key, cat, games, kind, presets) }
 }
 
 /// An option every player of a network game must share: the host's value
 /// applies to everyone.
 const fn rule(key: &'static str, cat: Category, games: &'static [Game], kind: Kind, presets: [i32; 3]) -> Opt {
-    Opt { key, old: &[], cat, scope: Scope::Rule, kind, games, presets }
+    Opt { key, old: &[], cat, scope: Scope::Rule, kind, games, presets, personal: false }
 }
 
 const fn global(key: &'static str, kind: Kind) -> Opt {
-    Opt { key, old: &[], cat: C::General, scope: Scope::Global, kind, games: ALL, presets: [0; 3] }
+    Opt { key, old: &[], cat: C::General, scope: Scope::Global, kind, games: ALL, presets: [0; 3], personal: false }
 }
 
 const fn amount(unit: Unit, original: i32, (min, max): (i32, i32), step: i32) -> Kind {
@@ -141,7 +146,7 @@ pub const OPTIONS: &[Opt] = &[
     global("show_changelog", Kind::Switch),
     global("crash_reports", Kind::Switch),
     // whose main menu: with the original one only Settlers IV can be started
-    local(
+    personal(
         "menu",
         C::Interface,
         ALL,
@@ -164,28 +169,28 @@ pub const OPTIONS: &[Opt] = &[
     global("experimental", Kind::Switch),
     // … and has few entries, all campaigns behind one button and all maps in one list, not everything
     // where that game had it
-    local("menus_tidy", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
+    personal("menus_tidy", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     // … and is drawn by us, alike for all games, not cut out of its files
-    local("menus_drawn", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
-    local("menu_match", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
+    personal("menus_drawn", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
+    personal("menu_match", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     // of the menus that are a painted scene
-    local(
+    personal(
         "menu_hour",
         C::Interface,
         ALL,
         Kind::Choice(&[("day", "opt-menu-hour-day"), ("clock", "opt-menu-hour-clock"), ("evening", "opt-menu-hour-evening")]),
         [0, 1, 1],
     ),
-    local("resizable_window", C::Display, ALL, Kind::Switch, [0, 1, 1]),
-    local("fullscreen_key", C::Display, ALL, Kind::Switch, [1, 1, 1]),
-    local(
+    personal("resizable_window", C::Display, ALL, Kind::Switch, [0, 1, 1]),
+    personal("fullscreen_key", C::Display, ALL, Kind::Switch, [1, 1, 1]),
+    personal(
         "hd_graphics",
         C::Display,
         &[S4],
         Kind::Choice(&[("off", "opt-hd-graphics-off"), ("small", "opt-hd-graphics-small"), ("full", "opt-hd-graphics-full")]),
         [0, 2, 2],
     ),
-    local(
+    personal(
         "hd_ground",
         C::Display,
         &[S4],
@@ -250,7 +255,7 @@ pub const OPTIONS: &[Opt] = &[
     local("help_button", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local("explain_beside", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("report_button", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
-    local("touch_buttons", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
+    personal("touch_buttons", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("replays", C::Interface, ALL, Kind::Switch, [0, 0, 1]),
     local(
         "repeat_build",
@@ -358,14 +363,14 @@ pub const OPTIONS: &[Opt] = &[
         [0, 3, 2],
     ),
     // (the matches of the other games always do it themselves)
-    local(
+    personal(
         "own_pointer",
         C::Interface,
         ALL,
         Kind::Choice(&[("remote", "opt-own-pointer-remote"), ("on", "opt-ask-always"), ("off", "opt-ask-never")]),
         [0, 0, 0],
     ),
-    local("pointer_size", C::Interface, ALL, amount(Unit::Percent, 100, (100, 400), 50), [0, 0, 0]),
+    personal("pointer_size", C::Interface, ALL, amount(Unit::Percent, 100, (100, 400), 50), [0, 0, 0]),
     local("building_ranges", C::Interface, &[S2], Kind::Switch, [0, 0, 1]),
     local(
         "military_aid",
@@ -828,7 +833,7 @@ pub const OPTIONS: &[Opt] = &[
         Kind::Choice(&[("off", "opt-frame-log-off"), ("auto", "opt-frame-log-auto"), ("on", "opt-frame-log-on")]),
         [0, 1, 1],
     ),
-    local(
+    personal(
         "hd_memory",
         C::Advanced,
         &[S4],
@@ -842,7 +847,7 @@ pub const OPTIONS: &[Opt] = &[
         [0, 0, 0],
     ),
     // (the match is the same with any number)
-    local(
+    personal(
         "threads",
         C::Advanced,
         ALL,

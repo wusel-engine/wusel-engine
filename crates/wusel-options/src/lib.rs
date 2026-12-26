@@ -187,6 +187,10 @@ pub struct Opt {
     /// Values of the built-in presets ([`BUILTIN`]); unused for
     /// [`Scope::Global`].
     pub presets: [i32; 3],
+    /// It belongs to the screen, or to whoever sits before it, not to how somebody wants to play: what
+    /// a player has chosen stays with every preset, and choosing it makes none their own. Presets hold
+    /// a value all the same, for those who have not chosen yet.
+    pub personal: bool,
 }
 
 impl Opt {

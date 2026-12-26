@@ -1134,7 +1134,7 @@ fn every_option_can_be_reached() {
         category: o.cat.key().into(),
         games: o.games.iter().map(game).collect(),
         kind: OptKind::Switch,
-        presets: o.in_presets().then_some([0, 0, 0]),
+        presets: (o.in_presets() && !o.personal).then_some([0, 0, 0]),
         value: 0,
         lacks: None,
         rule: false,
@@ -1745,8 +1745,8 @@ fn the_first_start_on_a_phone() {
     assert!(d.menu.shown().back.is_none());
 }
 
-/// Whoever wants the old games back gets them, but keeps the buttons for fingers and the few entries
-/// of the menu. Who says nothing has the same interface for all games.
+/// Whoever wants the old games back gets them, with few entries in the menu. Who says nothing has the
+/// same interface for all games. Whose menu it is makes no preset anybody's own.
 #[test]
 fn the_first_start_asks_whose_interface() {
     let started = || {
@@ -1756,7 +1756,8 @@ fn the_first_start_asks_whose_interface() {
         d.menu.world.options.extend(sample::untidy(GameId::S3).options.into_iter().filter(|o| o.key == "menus_tidy"));
         d.menu.world.options.iter_mut().filter(|o| o.key == "hints").for_each(|o| o.key = "touch_buttons".into());
         let menu = d.menu.world.options.iter().find(|o| o.key == "touch_buttons").cloned().unwrap();
-        d.menu.world.options.push(Opt { key: "menu".into(), presets: Some([0, 1, 1]), ..menu });
+        d.menu.world.options.push(Opt { key: "menu".into(), presets: None, value: 1, ..menu });
+        d.menu.world.options.iter_mut().filter(|o| ["touch_buttons", "menus_tidy"].contains(&&*o.key)).for_each(|o| o.presets = None);
         d.menu.world.welcome = vec!["touch_buttons".into()];
         d.menu.refresh(&mut d.ui);
         d.click("go-on");
@@ -1773,7 +1774,7 @@ fn the_first_start_asks_whose_interface() {
     assert!(page.part("act").is_none() && !games.items.iter().any(|i| i.id == id("quit")), "a tap on a game goes on");
     // (with a controller one press is enough: the first that is here)
     assert!(games.items[3].first && games.chosen.is_none());
-    for (n, manner, preset, own) in [(0, "manner-old", "own-", true), (2, "manner-game", "own-", true), (2, "manner-new", "recommended", false)] {
+    for (n, manner, own) in [(0, "manner-old", true), (2, "manner-game", true), (2, "manner-new", false)] {
         let mut d = started();
         assert_eq!(chosen(&d), Some(id("manner-new")));
         d.click("manner-old");
@@ -1782,31 +1783,21 @@ fn the_first_start_asks_whose_interface() {
         d.click("look:s3");
         assert_eq!((d.menu.page(), d.menu.world.only), ("start", own.then_some(GameId::S3)), "{manner}");
         let w = &d.menu.world;
-        let p = &w.presets[w.preset];
-        assert!(p.id.starts_with(preset), "{manner}: {}", p.id);
-        assert_eq!((p.base, w.campaign_preset), (n, n), "{manner}");
-        let value = |key: &str| p.value(w.options.iter().find(|o| o.key == key).unwrap());
-        assert_eq!((value("touch_buttons"), value("repeat")), (1, i32::from(n != 0)), "{manner}");
-        // (the menu of the game is all that differs from what is recommended)
-        assert_eq!(value("menu"), i32::from(manner == "manner-new" || n == 0), "{manner}");
-        // (few entries are easier for a beginner, in whosever menu)
-        assert_eq!(value("menus_tidy"), 1);
+        assert_eq!((w.presets[w.preset].built_in, w.preset, w.campaign_preset), (true, n, n), "{manner}");
+        // (Vanilla brings its own menu, and few entries are easier for a beginner; the menu of the game
+        // is all that differs from what is recommended)
+        let set = |key: &str, v: i32| d.asked(|o| *o == Out::Set { key: key.into(), value: v });
+        assert_eq!((set("menus_tidy", 1), set("menu", 0)), (usize::from(n == 0), usize::from(manner == "manner-game")), "{manner}");
+        assert_eq!(set("menu", 1) + set("touch_buttons", 0), 0, "{manner}");
         // (whoever is content with what there is keeps it)
-        assert_eq!(d.asked(|o| matches!(o, Out::UsePreset(_))), usize::from(own), "{manner}");
-        assert_eq!(d.asked(|o| matches!(o, Out::SavePreset(_))) > 0, own, "{manner}");
+        assert_eq!(d.asked(|o| matches!(o, Out::UsePreset(_))), usize::from(n == 0), "{manner}");
+        assert_eq!(d.asked(|o| matches!(o, Out::SavePreset(_))), 0, "{manner}");
     }
-    // … also where there is no such option yet, as there is no menu of one game before that
-    let mut d = started();
-    d.menu.world.options.retain(|o| o.key != "menus_tidy");
-    d.click("manner-old");
-    d.click("look:s4");
-    let w = &d.menu.world;
-    assert_eq!((w.presets[w.preset].base, &w.presets[w.preset].unknown["values"]["menus_tidy"]), (0, &serde_json::json!(true)));
     // what the program does by itself is one step further, and one that is missing leads to its files
     let mut d = started();
     d.click("behind:rules");
     d.click("opt:touch_buttons");
-    assert_eq!(d.asked(|o| matches!(o, Out::SavePreset(_))), 1);
+    assert_eq!(d.asked(|o| matches!(o, Out::Set { key, .. } if key == "touch_buttons")), 1);
     d.key(Key::Escape);
     d.wait(0.5);
     d.click("look:s1");

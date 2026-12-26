@@ -34,10 +34,13 @@ const ON: (u16, u16) = (518, 519);
 const TITLE: u16 = 60_060;
 const FIRST: u16 = 60_061;
 
-/// The options on it, by their keys. (Those that are not there yet, or not on this machine, are
-/// left out.)
+/// The options on it, by their keys, the most important first. (Those that are not there yet, or not
+/// on this machine, are left out, and so are the last ones if the words of a language are too long.)
 const WHILE_PLAYING: [&str; 8] =
-    ["side_block", "counters", "house_signs", "ranges", "attack_marks", "placement_preview", "message_kinds", "side_columns"];
+    ["clock", "menu_names", "side_block", "house_signs", "ranges", "attack_marks", "placement_preview", "side_columns"];
+/// Where the page has room for them, and how far they stand apart at most and at least.
+const LIST: std::ops::Range<u16> = 42..345;
+const GAPS: std::ops::RangeInclusive<u16> = 3..=8;
 
 /// The voice chat, which this engine does not have, with its two volumes, and the player's own
 /// music, which is among all settings.
@@ -170,28 +173,37 @@ impl Ui {
 
     /// Our page: a switch per option; those with more than two choices go on to the next.
     pub(super) fn fill_own_page(&mut self) {
-        let mut all = vec![Control { font: 1, ..own_control(TITLE, [13, 10, 180, 20], 4, (0, 0)) }];
         let mut rows = Vec::new();
-        let mut y = 42;
         for (i, key) in WHILE_PLAYING.iter().enumerate() {
             let Some(o) = crate::options::find(key).filter(|o| crate::options::offered(o)) else { continue };
             let (id, value) = (FIRST + 2 * i as u16, crate::options::value(key));
             let name = tr!(&o.name_key());
             let switch = o.kind == Kind::Switch;
             let text = if switch { name.clone() } else { format!("{name}: {}", crate::options::label(o, value)) };
+            let high = (self.lines(&text, ROOM[0]) * TextRenderer::line_height(FONT) as u16).max(20);
+            rows.push((id, high, text, switch.then_some(value != 0), name, tr!(&o.desc_key())));
+        }
+        // (closer together where the words are long, and none on the frame)
+        let whole = |n: usize, gap: u16| rows[..n].iter().map(|r| r.1 + gap).sum::<u16>().saturating_sub(gap);
+        let fits = |n: usize, gap: u16| whole(n, gap) <= LIST.end - LIST.start;
+        let many = (0..=rows.len()).rev().find(|n| fits(*n, *GAPS.start())).unwrap_or(0);
+        let gap = GAPS.rev().find(|gap| fits(many, *gap)).unwrap_or(*GAPS.start());
+        rows.truncate(many);
+        let mut all = vec![Control { font: 1, ..own_control(TITLE, [13, 10, 180, 20], 4, (0, 0)) }];
+        let mut y = LIST.start;
+        let mut tops = Vec::new();
+        for (id, high, _, on, ..) in &rows {
             // (a click on the words counts as well: the switch lies over them)
             all.push(own_control(id + 1, [40, y, ROOM[0], 20], 4, (0, 0)));
-            let kind = if switch { 3 } else { 0 };
-            all.push(own_control(id, [16, y, 180, 20], kind, if switch { CHECK } else { ON }));
-            rows.push((id, y, text, switch.then_some(value != 0), name, tr!(&o.desc_key())));
-            let high = self.lines(&rows[rows.len() - 1].2, ROOM[0]) * TextRenderer::line_height(FONT) as u16;
-            y += high.max(20) + 8;
+            all.push(own_control(*id, [16, y, 180, 20], if on.is_some() { 3 } else { 0 }, if on.is_some() { CHECK } else { ON }));
+            tops.push(y);
+            y += high + gap;
         }
         if let Some(page) = self.dat.containers[OWN].as_mut() {
             page.controls = all;
         }
         self.set_text(OWN, TITLE, tr!("ui-settings-playing"));
-        for (id, y, text, on, name, about) in rows {
+        for ((id, _, text, on, name, about), y) in rows.into_iter().zip(tops) {
             let high = self.words(OWN, id + 1, text, [40, y, ROOM[0]]);
             self.place(OWN, id, [16, y, 180, high]);
             if let Some(k) = self.ctl(OWN, id) {
@@ -344,6 +356,8 @@ mod tests {
             ui.open_container(OWN);
             ui.fill_own_page();
             check(&ui, OWN, tribe);
+            // (all of them have room in the languages that we have looked at)
+            assert_eq!(ui.container(OWN).unwrap().controls.len(), 1 + 2 * WHILE_PLAYING.len());
         }
     }
 

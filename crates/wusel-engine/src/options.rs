@@ -7,6 +7,9 @@
 //! - which preset is active (settings.cfg), and that a launcher can ask for the
 //!   original game;
 //! - `Scope::Global` options are the machine's settings (settings.rs);
+//! - what a player has chosen of those that are a matter of the screen or of the person
+//!   (`Opt::personal`) is kept there, too, beside every preset; until then the preset's value counts,
+//!   and Vanilla always begins with its own menu ([`place`]);
 //! - `Scope::Rule` options must be the same for every player: a match begins
 //!   with those of its host's preset ([`rules`], `wusel_match::options`), and in
 //!   a network game they travel to every guest (`Msg::Options`) and apply on
@@ -125,6 +128,8 @@ type Session = Option<Vec<(String, i32)>>;
 
 struct Active {
     preset: Preset,
+    /// The same with the player's own choices over it, for what is seen.
+    look: Preset,
     session: Session,
     /// A campaign mission runs: the built-in preset of all campaigns.
     campaign: Option<usize>,
@@ -167,7 +172,7 @@ pub(crate) fn changed() {
 
 impl Active {
     fn new(preset: Preset) -> Self {
-        Active { preset, session: None, campaign: None, shown: Default::default(), before: None }
+        Active { look: preset.clone(), preset, session: None, campaign: None, shown: Default::default(), before: None }
     }
 
     /// See [`lend`].
@@ -190,9 +195,69 @@ fn with_active<T>(f: impl FnOnce(&Active) -> T) -> T {
     }
     let id = crate::settings::get().preset;
     let preset = store().load(&id).unwrap_or_else(|| Preset::builtin(RECOMMENDED));
+    let look = with_own(&preset);
     let mut w = ACTIVE.write().unwrap_or_else(|e| e.into_inner());
-    let a = w.get_or_insert(Active::new(preset));
+    let a = w.get_or_insert(Active { look, ..Active::new(preset) });
     f(a)
+}
+
+/// Where the settings keep the player's own choice of an option while a preset made from this built-in
+/// one counts. Whoever chooses Vanilla gets its menu, and the one from before when they come back.
+fn place(o: &Opt, base: usize) -> String {
+    let vanilla = base == VANILLA && o.key.starts_with("menu");
+    if vanilla { format!("vanilla_{}", o.key) } else { o.key.into() }
+}
+
+/// The options that are the player's own choice, whatever the preset.
+fn personal() -> impl Iterator<Item = &'static Opt> {
+    OPTIONS.iter().filter(|o| o.personal)
+}
+
+/// A preset with the player's own choices over it.
+fn with_own(preset: &Preset) -> Preset {
+    let kept = crate::settings::get().own;
+    let mut look = Preset { custom: true, ..preset.clone() };
+    for o in personal() {
+        if let Some(v) = kept.get(&place(o, preset.base)).and_then(|word| read(o, word)) {
+            look.set(o, v);
+        }
+    }
+    look
+}
+
+/// A value as the settings have it: choices go by their words, as in presets.
+fn written(o: &Opt, v: i32) -> String {
+    match o.kind {
+        Kind::Choice(words) => words[o.clean(v) as usize].0.into(),
+        _ => v.to_string(),
+    }
+}
+
+fn read(o: &Opt, word: &str) -> Option<i32> {
+    match o.kind {
+        Kind::Choice(words) => words.iter().position(|w| w.0 == word).map(|n| n as i32),
+        _ => word.parse().ok().map(|v| o.clean(v)),
+    }
+}
+
+/// What of this belongs to the player when the preset `new` follows on `old`: nothing on the screen
+/// changes with it but what `new` may bring along ([`place`]).
+fn kept_for(old: &Active, new: &Preset) -> Vec<(String, String)> {
+    let differs = |o: &&Opt| {
+        let same = place(o, old.preset.base) == place(o, new.base);
+        old.look.value(o) != if same { new.value(o) } else { o.presets[old.preset.base.min(RECOMMENDED)] }
+    };
+    personal().filter(differs).map(|o| (place(o, old.preset.base), written(o, old.look.value(o)))).collect()
+}
+
+/// What was made of a built-in preset only by choosing a menu or the like, as long as that made one,
+/// is that preset again.
+pub fn tidy() {
+    let p = active();
+    if !forced_vanilla() && wusel_options::working(&p.id).is_some() && p.is_unchanged() {
+        set_active(Preset::builtin(p.base));
+        _ = store().delete(&p.id);
+    }
 }
 
 /// The active preset (as chosen; a launcher may still force Vanilla).
@@ -265,6 +330,7 @@ pub fn value(key: &str) -> i32 {
 /// Without the key for the pictures.
 fn chosen(a: &Active, o: &Opt) -> i32 {
     match a.campaign {
+        _ if o.personal => a.look.value(o),
         // (asked many times per frame: no preset is made for it)
         Some(n) if a.session.is_none() => o.presets[n.min(2)],
         _ => resolve(o, &applied(a), &a.session),
@@ -354,12 +420,15 @@ pub fn set_active(p: Preset) {
             }
         }
     }
+    let kept = with_active(|a| kept_for(a, &p));
+    crate::settings::update(|s| s.own.extend(kept));
+    let look = with_own(&p);
     let mut w = ACTIVE.write().unwrap_or_else(|e| e.into_inner());
-    let new = Active::new(p);
+    let new = Active { look, ..Active::new(p) };
     *w = Some(match w.take() {
         Some(old) => {
             // whoever chooses pictures in the settings wants to see them
-            let same = |kind: &Pictures| kind.values(&old.preset).eq(kind.values(&new.preset));
+            let same = |kind: &Pictures| kind.values(&old.look).eq(kind.values(&new.look));
             let shown = PICTURES.map(|kind| old.shown[kind as usize].filter(|_| same(&kind)));
             Active { session: old.session, campaign: old.campaign, shown, before: old.before, ..new }
         }
@@ -386,7 +455,7 @@ pub fn pin(game: &str, all: &str) -> Option<String> {
     let name = title(&p);
     with_active(|_| ());
     if let Some(a) = ACTIVE.write().unwrap_or_else(|e| e.into_inner()).as_mut() {
-        a.preset = p;
+        (a.look, a.preset) = (with_own(&p), p);
     }
     Some(name)
 }
@@ -466,10 +535,10 @@ fn switched(a: &Active, o: &Opt) -> Option<i32> {
     let kind = PICTURES.into_iter().find(|k| k.keys().any(|key| key == o.key))?;
     Some(match a.shown[kind as usize]? {
         Shown::Originals => 0,
-        Shown::Others if kind.values(&a.preset).any(|v| v != 0) => a.preset.value(o),
+        Shown::Others if kind.values(&a.look).any(|v| v != 0) => a.look.value(o),
         Shown::Others => kind.all(o.key),
         Shown::Game(game) if LANDS.contains(&o.key) => game,
-        Shown::Game(_) => a.preset.value(o),
+        Shown::Game(_) => a.look.value(o),
     })
 }
 
@@ -508,7 +577,7 @@ impl Stage<'_> {
 
     /// What comes after that which is shown now.
     fn next(self, a: &Active) -> Shown {
-        let round = self.round(&a.preset);
+        let round = self.round(&a.look);
         let value = |o| switched(a, o).unwrap_or_else(|| chosen(a, o));
         let now = match a.shown[self.kind as usize] {
             _ if !self.options().any(|o| self.is_other(o, value(o))) => Shown::Originals,
@@ -597,7 +666,7 @@ fn players_own(key: &str) -> bool {
     if let Some(v) = EVERY.get() {
         return v != 0;
     }
-    !forced_vanilla() && find(key).is_some_and(|o| with_active(|a| a.preset.value(o) != 0))
+    !forced_vanilla() && find(key).is_some_and(|o| with_active(|a| a.look.value(o) != 0))
 }
 
 /// From the originals to other pictures, to the next ones and back, until the player does it
@@ -628,7 +697,8 @@ pub fn lend(pictures: Option<(Pictures, Shown)>) {
 }
 
 /// Change an option. A preset option changes the active preset; a
-/// built-in one is copied first (the copy becomes the active one).
+/// built-in one is copied first (the copy becomes the active one). What is a
+/// matter of the screen or of the person changes none.
 pub fn set(key: &str, v: i32) -> std::io::Result<()> {
     let Some(o) = find(key) else { return Ok(()) };
     let v = o.clean(v);
@@ -637,6 +707,19 @@ pub fn set(key: &str, v: i32) -> std::io::Result<()> {
         return Ok(());
     }
     let mut p = active();
+    if o.personal {
+        crate::settings::update(|s| _ = s.own.insert(place(o, p.base), written(o, v)));
+        let look = with_own(&p);
+        if let Some(a) = ACTIVE.write().unwrap_or_else(|e| e.into_inner()).as_mut() {
+            // (as in `set_active`)
+            for kind in PICTURES.into_iter().filter(|kind| !kind.values(&a.look).eq(kind.values(&look))) {
+                a.shown[kind as usize] = None;
+            }
+            a.look = look;
+        }
+        changed();
+        return Ok(());
+    }
     if p.value(o) == v {
         return Ok(());
     }
@@ -881,6 +964,32 @@ mod tests {
         assert_eq!(summary_of(&p), "preset=custom base=recommended: replays=0 frame_log=2 numbers=1");
     }
 
+    /// Another preset changes nothing that belongs to the screen, but Vanilla brings its own menu.
+    #[test]
+    fn a_menu_is_no_matter_of_presets() {
+        let menu = find("menu").unwrap();
+        let fine = find("hd_graphics").unwrap();
+        assert_eq!([place(menu, 0), place(menu, 2), place(fine, 0)], ["vanilla_menu", "menu", "hd_graphics"]);
+        let after = |old: &Active, base: usize| -> Vec<String> { kept_for(old, &Preset::builtin(base)).into_iter().map(|(k, v)| format!("{k}={v}")).collect() };
+        // nobody has chosen anything: only what Vanilla would switch off is kept, but not the menu
+        let new = Active::new(Preset::builtin(2));
+        let kept = after(&new, 0);
+        assert!(kept.contains(&"hd_graphics=full".to_string()) && !kept.iter().any(|k| k.contains("menu")), "{kept:?}");
+        assert!(after(&Active::new(Preset::builtin(0)), 2).iter().any(|k| k == "hd_graphics=off"));
+        // a preset of before that says which menu: it stays with the player, also on the way through Vanilla
+        let mut old = Preset::own("Mine", 2);
+        old.set(menu, 3);
+        let old = Active { look: old.clone(), ..Active::new(old) };
+        assert!([0, 1, 2].iter().all(|base| after(&old, *base).contains(&"menu=toybox".to_string())));
+        assert!(after(&old, 2).len() == 1);
+        for o in personal() {
+            for v in o.presets {
+                assert_eq!(read(o, &written(o, v)), Some(v), "{}", o.key);
+            }
+            assert!(o.scope == Scope::Local, "{}", o.key);
+        }
+    }
+
     #[test]
     fn a_match_can_begin_with_other_pictures() {
         let ask = |a: &Active, key: &str| switched(a, find(key).unwrap()).unwrap_or_else(|| chosen(a, find(key).unwrap()));
@@ -923,8 +1032,8 @@ mod tests {
             assert_eq!([ask(&a, "look_settlers"), ask(&a, "look_buildings")], expected);
         }
         // so do small HD pictures without ground
-        a.preset.set(find("hd_graphics").unwrap(), 1);
-        a.preset.set(find("hd_ground").unwrap(), 0);
+        a.look.set(find("hd_graphics").unwrap(), 1);
+        a.look.set(find("hd_ground").unwrap(), 0);
         press(&mut a, Pictures::Fine);
         assert_eq!([ask(&a, "hd_graphics"), ask(&a, "hd_ground")], [0, 0]);
         press(&mut a, Pictures::Fine);
@@ -933,7 +1042,7 @@ mod tests {
         a.campaign = Some(VANILLA);
         assert_eq!(ask(&a, "hd_graphics"), 1);
         a.shown = Default::default();
-        assert_eq!([ask(&a, "hd_graphics"), ask(&a, "look_settlers")], [0, 0]);
+        assert_eq!([ask(&a, "hd_graphics"), ask(&a, "look_settlers")], [1, 0], "what the player wants on this screen stays");
         press(&mut a, Pictures::Lands);
         assert_eq!([ask(&a, "look_settlers"), ask(&a, "look_buildings")], [1, 1]);
         // every option is one of the table, and only a matter of this screen
