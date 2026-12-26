@@ -232,7 +232,9 @@ impl EcoAi {
         let (mut dry, mut owners) = (0, vec![false; g.players.len() + 1]);
         for q in &g.ai.res.sq {
             dry += q.ground.iter().skip(1).map(|n| i64::from(*n)).sum::<i64>();
-            q.owners().filter_map(|o| owners.get_mut(usize::from(o))).for_each(|o| *o = true);
+            for o in q.owners().map(usize::from).filter(|o| *o < g.players.len() + 1) {
+                owners[o] = true;
+            }
         }
         let players = owners.iter().filter(|o| **o).count().max(1) as i64;
         self.room = (dry / players / 1000).clamp(1, u16::MAX.into()) as u16;
