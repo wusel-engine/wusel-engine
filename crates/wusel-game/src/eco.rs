@@ -504,7 +504,7 @@ impl Game {
             let tribe = self.players[pi].tribe;
             for stype in [settler::DIGGER, settler::BUILDER, 46, 47, 48, 49, 50] {
                 let want = self.want_mut(player, stype).map_or(0, |w| *w);
-                if want > 0 {
+                if want > 0 && !self.is_forbidden_unit(player, stype) {
                     // the head of the carrier offer list: the most
                     // recently freed carrier (at game start the last one
                     // the map placed)
@@ -521,6 +521,7 @@ impl Game {
                             s.stype = stype;
                         }
                         crate::script_api::settler_changed_type(self, stype);
+                        self.unit_made(c);
                         *self.want_mut(player, stype).unwrap() -= 1;
                         continue;
                     }
@@ -700,9 +701,10 @@ impl Game {
                         let door = at.offset(info.door.0, info.door.1);
                         if let Some(p) = self.free_cell_near(door) {
                             let who = if self.dark_playable(owner) { crate::dark::SLAVE } else { settler::CARRIER };
-                            if self.spawn_settler(owner, who, p).is_some() {
+                            if let Some(new) = self.spawn_settler(owner, who, p) {
                                 self.entities.building_mut(id).unwrap().to_release -= 1;
                                 self.tally_settler(owner, who);
+                                self.unit_made(new);
                             }
                         }
                     }
@@ -846,6 +848,7 @@ impl Game {
                 s.stype = prof;
             }
             crate::script_api::settler_changed_type(self, prof);
+            self.unit_made(c);
             self.assign_worker(id, c, door);
             true
         }

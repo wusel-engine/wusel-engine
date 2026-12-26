@@ -112,7 +112,7 @@ impl Game {
             if o == 0 {
                 continue;
             }
-            let Some(need) = recruit_need(tribe, k) else {
+            let Some(need) = recruit_need(tribe, k).filter(|n| !self.is_forbidden_unit(owner, n.stype)) else {
                 continue;
             };
             let cost = self.numbers().recruit(need.stype);
@@ -204,9 +204,12 @@ impl Game {
 
     /// Change a recruitment order.
     pub fn recruit_order(&mut self, barracks: Id, slot: u8, delta: i16) {
-        let Some(owner) = self.entities.get(barracks).map(|e| e.owner) else {
+        let Some((owner, tribe)) = self.entities.get(barracks).map(|e| (e.owner, e.tribe)) else {
             return;
         };
+        if delta > 0 && recruit_need(tribe, slot.into()).is_some_and(|n| self.is_forbidden_unit(owner, n.stype)) {
+            return;
+        }
         if let Some(p) = self.mil_player(owner) {
             if let Some(o) = p.recruit.get_mut(slot as usize) {
                 *o = i16::from(*o).saturating_add(delta).clamp(0, 100) as u8;

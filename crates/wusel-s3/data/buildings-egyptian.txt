@@ -999,6 +999,7 @@ build 2,7 STONE 4
 wants 2,1 IRON
 wants 7,5 PLANK
 wants 5,6 STONE
+wants 4,8 TRUNK
 bricklayer -4,3 NORTH_EAST
 bricklayer -2,4 NORTH_EAST
 bricklayer 2,7 NORTH_EAST

@@ -51,9 +51,9 @@ use crate::data::{self, BuildingData};
 use crate::economy::goods::NewRequest;
 use crate::economy::settings::SITES;
 use crate::geo::{Circle, Dir, Pos, rings};
-use crate::kinds::{BuildingKind, Landscape, People, Priority, STACK_SIZE};
+use crate::kinds::{BuildingKind, People, Priority, STACK_SIZE};
 use crate::notify::Notice;
-use crate::numbers::{BUILDER_STROKES, Numbers};
+use crate::numbers::Numbers;
 use crate::objects::Effect;
 use crate::read::Reader;
 use crate::state::World;
@@ -167,7 +167,7 @@ impl Building {
         if self.is_finished() {
             return 1000;
         }
-        let all = BUILDER_STROKES * numbers.build_amount(self.people, self.kind);
+        let all = numbers.builder_strokes() * numbers.build_amount(self.people, self.kind);
         (self.strokes * 1000).checked_div(all).map_or(0, |p| p.min(999))
     }
 
@@ -268,17 +268,32 @@ impl<'a> Reader<'a> {
         if kind == BuildingKind::StoneMine && !self.s.options.stone_mine {
             return None;
         }
+        if !self.s.players[usize::from(player)].may_build(kind) {
+            return None;
+        }
         let data = data::building(people, kind)?;
         let home = self.partition_at(pos.plus(*data.area.first()?));
         if self.partition(home)?.player != Some(player) {
             return None;
         }
+        self.effort_where(data, pos, |p| self.partition_at(p) == home)
+    }
+
+    /// Whether a script may put a building here: also what is forbidden, and towers on land that
+    /// belongs to nobody.
+    pub(crate) fn script_may_build(self, player: u8, kind: BuildingKind, pos: Pos) -> bool {
+        let data = self.s.players.get(usize::from(player)).and_then(|p| data::building(p.people, kind));
+        let is_free = |p| self.owner(p).map_or(kind.is_military(), |o| o == player);
+        data.is_some_and(|data| self.effort_where(data, pos, is_free).is_some())
+    }
+
+    fn effort_where(self, data: &data::BuildingData, pos: Pos, is_home: impl Fn(Pos) -> bool) -> Option<u8> {
         let fits = |&o: &(i32, i32)| {
             let p = pos.plus(o);
             self.g.inside(p)
                 && !self.g.is_protected(p)
                 && !self.g.is_blocked(p)
-                && self.partition_at(p) == home
+                && is_home(p)
                 // goods lie in the way until somebody needs them
                 && self.stacks_at(p).next().is_none()
                 && data.allowed_ground(o).contains(&self.g.landscape(p))
@@ -323,11 +338,10 @@ impl<'a> Reader<'a> {
         (sum / data.area.len().max(1) as u32) as u8
     }
 
-    /// Whether a digger has something to do here.
+    /// Whether a digger has something to do here. (On even ground he has not: in the original the
+    /// bricklayers come at once, and the grass stays.)
     pub(crate) fn needs_levelling(self, p: Pos, height: u8) -> bool {
-        let flat = [Landscape::Flattened, Landscape::FlattenedDesert];
         self.g.height(p) != height
-            || (!flat.contains(&self.g.landscape(p)) && flat.iter().any(|&l| self.g.can_change(p, l)))
     }
 }
 
@@ -472,7 +486,7 @@ impl World<'_> {
         let used = self.full_stack(id).is_some_and(|key| self.use_good(key));
         let Some(b) = self.s.buildings.get_mut(id) else { return false };
         if used {
-            b.strokes_left = BUILDER_STROKES;
+            b.strokes_left = self.s.numbers.builder_strokes();
             return true;
         }
         let requests = &self.s.economy.requests;

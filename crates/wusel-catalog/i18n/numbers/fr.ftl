@@ -394,6 +394,8 @@ stat-doors-mend-help = Jusqu'à ce qu'une porte de tour abîmée soit intacte. 0
 stat-buildings-mend = Temps pour réparer un bâtiment, par point
 stat-buildings-mend-help = Pour un point de vie de ce que les machines de guerre ont détruit. 0 : jamais.
 stat-cost-gunpowder = Coûte de la poudre
+stat-cost-wood = Coûte des troncs
+stat-cost-sulfur = Coûte du soufre
 
 # Buildings, goods and settlers of Settlers I and II, where the files of II are not there
 stat-building-woodcutter = Cabane du bûcheron

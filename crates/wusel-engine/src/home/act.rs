@@ -163,6 +163,11 @@ impl Home {
             Out::ShowFolder(path) if path.is_dir() => _ = outside::folder(&path),
             Out::ShowFolder(path) => _ = outside::folder(path.parent().unwrap_or(&path)),
 
+            Out::Modes => {
+                self.menu.world.modes = gather::modes();
+                self.menu.refresh(&mut self.ui);
+            }
+
             // ---- computer players ----
             Out::NewMind => self.new_mind(),
             Out::EditMind(id) => self.edit_mind(&id),

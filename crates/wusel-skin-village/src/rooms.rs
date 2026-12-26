@@ -8,7 +8,7 @@ use wusel_ui::scene::Scene;
 /// Name of the picture, and the pages.
 const ROOMS: [(&str, &[&str]); 15] = [
     ("harbour", &["campaigns", "campaign", "briefing"]),
-    ("hall", &["free", "map", "maps", "starts", "repeat", "tribe"]),
+    ("hall", &["free", "map", "maps", "starts", "repeat", "modes", "tribe"]),
     ("armoury", &["ranked"]),
     ("inn", &["people", "players", "online", "seat"]),
     ("store", &["saves", "result", "chains", "help"]),

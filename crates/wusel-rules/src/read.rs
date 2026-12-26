@@ -28,10 +28,17 @@ pub const PARTS: [(&str, &str); 4] = [("s2", "wusel-s2"), ("s3", "wusel-s3"), ("
 /// the numbers of its games.
 pub const MIXED: &str = "mixed";
 
+/// The language of the scripts of maps and modes, and all they can say: counts only for a match
+/// that has some, so a new function parts nobody else.
+pub const SCRIPT: &str = "script";
+
 /// What every match goes through, whatever is played. The crates it needs are not followed: the
 /// rules are in [`PARTS`], and the rest (options, maps) is for the host, before the match begins.
 const SHARED: &str = "wusel-match";
 const SHARED_MIXED: &str = "src/mixed/";
+/// The language itself is a crate; Widelands' scenarios need it, too.
+const SCRIPT_LUA: &str = "wusel-lua";
+const SHARED_SCRIPT: [&str; 2] = ["src/script/", "src/words.rs"];
 
 /// A file that does not count, with all of a folder of the same name.
 pub struct Aside {
@@ -56,6 +63,7 @@ pub const ASIDE: &[Aside] = &[
     aside(SHARED, "options", &["race"], HOST),
     aside(SHARED, "repeat", &[], HOST),
     aside(SHARED, "same_tribes", &[], HOST),
+    aside(SHARED, "modes", &[], HOST),
     aside(SHARED, "starts", &[], HOST),
     aside(SHARED, "load", &[], HOST),
     aside(SHARED, "crew", &["Crew"], "Computer players think on the host's machine, and their orders travel."),
@@ -168,7 +176,7 @@ pub fn read(root: &Path) -> Result<Vec<Part>, String> {
             part.files.insert(format!("crates/{}/Cargo.toml", c.name), c.needs);
             foreign.extend(lock.behind(&c.name, &c.foreign)?);
         }
-        let ours = |f: &&Source| !f.path.contains(SHARED_MIXED);
+        let ours = |f: &&Source| !f.path.contains(SHARED_MIXED) && !is_of_scripts(f);
         let sources: Vec<&Source> = crates.iter().flat_map(|c| &c.sources).chain(shared.sources.iter().filter(ours)).collect();
         for s in counting(&sources) {
             part.files.insert(s.path.clone(), s.hash);
@@ -186,7 +194,21 @@ pub fn read(root: &Path) -> Result<Vec<Part>, String> {
         return Err(format!("nothing in {SHARED}/{SHARED_MIXED}"));
     }
     all.push(Part { tag: MIXED, files, folders: [format!("crates/{SHARED}")].into() });
+    let lua = Crate::read(root, SCRIPT_LUA)?;
+    let mut files = BTreeMap::new();
+    for s in lua.sources.iter().chain(shared.sources.iter().filter(is_of_scripts)) {
+        files.insert(s.path.clone(), s.hash);
+        files.extend(s.tables.clone());
+    }
+    if !files.keys().any(|f| f.contains(SHARED_SCRIPT[0])) {
+        return Err(format!("nothing in {SHARED}/{}", SHARED_SCRIPT[0]));
+    }
+    all.push(Part { tag: SCRIPT, files, folders: [SHARED, SCRIPT_LUA].map(|c| format!("crates/{c}")).into() });
     Ok(all)
+}
+
+fn is_of_scripts(f: &&Source) -> bool {
+    f.path.contains(SHARED) && SHARED_SCRIPT.iter().any(|s| f.path.contains(s))
 }
 
 /// Without those that are [`ASIDE`] and that no other one names.
