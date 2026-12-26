@@ -1580,6 +1580,7 @@ impl Scene {
         self.ui.history_at(self.session.running(), g);
         self.sight = self.sight.take().map(|_| Default::default());
         self.converting.clear();
+        self.recall_lesson();
         self.forget();
         // (it may be long before the end)
         if self.flow.ended.is_some() {

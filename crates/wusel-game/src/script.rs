@@ -308,6 +308,8 @@ pub struct ScriptState {
     pub pending: Vec<(u8, Vec<i32>)>,
     /// What the script wants to know of the screens (`screen.rs`).
     pub asked: Vec<crate::screen::Asked>,
+    /// What a lesson has on the screen (`screen.rs`).
+    pub lesson: crate::screen::Lesson,
     /// Messages for the client; drained by it.
     #[serde(skip)]
     pub outbox: Vec<ScriptOutput>,

@@ -138,8 +138,19 @@ impl Scene {
         self.ui.script.briefing = briefing;
         self.ui.script.tutorial_game = info.tutorial.is_some();
         self.flow.info = info;
+        self.recall_lesson();
         let a = self.audio.settings;
         self.audio.set_settings(crate::settings::get().audio(a));
+    }
+
+    /// A lesson that is taken up again, or gone back in, has on the screen what it had.
+    pub(crate) fn recall_lesson(&mut self) {
+        if self.flow.info.tutorial.is_some() {
+            self.ui.script.tutorial = Default::default();
+            for out in self.game().script.lesson.again() {
+                self.script_output(out);
+            }
+        }
     }
 
     /// Show what the script posted since the last call, then check for the

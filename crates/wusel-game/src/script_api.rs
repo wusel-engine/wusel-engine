@@ -1639,9 +1639,7 @@ fn place_seen(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
 
 fn tut_show_text(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
     if let Some(name) = a.s(0) {
-        g.script
-            .outbox
-            .push(ScriptOutput::TutorialText { name, line: a.i(1) });
+        g.script.show(ScriptOutput::TutorialText { name, line: a.i(1) });
     }
     none()
 }
@@ -1658,26 +1656,22 @@ fn tut_exit(g: &mut Game, _: &mut Lua, _: &A) -> Vec<Value> {
 }
 
 fn tut_set_marker(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
-    g.script
-        .outbox
-        .push(ScriptOutput::Marker(Some((a.i(0), a.i(1)))));
+    g.script.show(ScriptOutput::Marker(Some((a.i(0), a.i(1)))));
     none()
 }
 
 fn tut_clear_marker(g: &mut Game, _: &mut Lua, _: &A) -> Vec<Value> {
-    g.script.outbox.push(ScriptOutput::Marker(None));
+    g.script.show(ScriptOutput::Marker(None));
     none()
 }
 
 fn tut_set_cursor(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
-    g.script
-        .outbox
-        .push(ScriptOutput::WorldCursor(Some((a.i(0), a.i(1)))));
+    g.script.show(ScriptOutput::WorldCursor(Some((a.i(0), a.i(1)))));
     none()
 }
 
 fn tut_delete_cursor(g: &mut Game, _: &mut Lua, _: &A) -> Vec<Value> {
-    g.script.outbox.push(ScriptOutput::WorldCursor(None));
+    g.script.show(ScriptOutput::WorldCursor(None));
     none()
 }
 
@@ -1702,22 +1696,18 @@ fn controls(a: &A) -> Vec<i32> {
 }
 
 fn tut_disable_except(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
-    g.script
-        .outbox
-        .push(ScriptOutput::EnableOnly(Some(controls(a))));
+    g.script.show(ScriptOutput::EnableOnly(Some(controls(a))));
     none()
 }
 
 /// `EnableControls`, and `DisableControls` which behaves the same.
 fn tut_enable_controls(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
-    g.script
-        .outbox
-        .push(ScriptOutput::EnableControls(controls(a)));
+    g.script.show(ScriptOutput::EnableControls(controls(a)));
     none()
 }
 
 fn tut_enable_all(g: &mut Game, _: &mut Lua, _: &A) -> Vec<Value> {
-    g.script.outbox.push(ScriptOutput::EnableOnly(None));
+    g.script.show(ScriptOutput::EnableOnly(None));
     none()
 }
 
@@ -1730,7 +1720,7 @@ fn tut_select_next(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
 }
 
 fn tut_rwm(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
-    g.script.outbox.push(ScriptOutput::RevealMap(a.i(0) == 1));
+    g.script.show(ScriptOutput::RevealMap(a.i(0) == 1));
     none()
 }
 

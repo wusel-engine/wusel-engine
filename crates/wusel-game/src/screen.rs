@@ -11,7 +11,7 @@ use crate::entity::{Id, Kind};
 use crate::game::{Command, Game};
 use crate::grid::Pos;
 use crate::ids::building;
-use crate::script::event;
+use crate::script::{ScriptOutput, ScriptState, event};
 use serde::{Deserialize, Serialize};
 use wusel_script::Value;
 
@@ -35,6 +35,61 @@ pub enum Question {
 pub struct Asked {
     pub what: Question,
     pub yes: Vec<u8>,
+}
+
+/// What a lesson has on the screen: a savegame of it begins with the same.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Lesson {
+    /// The names of the two texts.
+    pub texts: [String; 2],
+    /// The arrow in the panel, and the cell it speaks of.
+    pub arrow: Option<Pos>,
+    pub place: Option<Pos>,
+    /// Only these buttons can be used.
+    pub controls: Option<Vec<i32>>,
+    /// The whole map is seen.
+    pub revealed: bool,
+}
+
+impl Lesson {
+    fn hear(&mut self, out: &ScriptOutput) {
+        let pos = |p: &Option<(i32, i32)>| p.map(|(x, y)| Pos { x, y });
+        match out {
+            ScriptOutput::TutorialText { name, line } => self.texts[usize::from(*line != 0)].clone_from(name),
+            ScriptOutput::Marker(p) => self.arrow = pos(p),
+            ScriptOutput::WorldCursor(p) => self.place = pos(p),
+            ScriptOutput::EnableOnly(c) => self.controls.clone_from(c),
+            ScriptOutput::EnableControls(c) => {
+                if let Some(all) = &mut self.controls {
+                    all.extend(c);
+                    all.sort_unstable();
+                    all.dedup();
+                }
+            }
+            ScriptOutput::RevealMap(on) => self.revealed = *on,
+            _ => {}
+        }
+    }
+
+    /// Everything once more, for a screen that begins in the middle of the lesson.
+    pub fn again(&self) -> Vec<ScriptOutput> {
+        let at = |p: Option<Pos>| p.map(|p| (p.x, p.y));
+        let texts = self.texts.iter().enumerate().filter(|(_, n)| !n.is_empty());
+        let mut all: Vec<ScriptOutput> = texts.map(|(line, n)| ScriptOutput::TutorialText { name: n.clone(), line: line as i32 }).collect();
+        all.extend([ScriptOutput::Marker(at(self.arrow)), ScriptOutput::WorldCursor(at(self.place)), ScriptOutput::EnableOnly(self.controls.clone())]);
+        if self.revealed {
+            all.push(ScriptOutput::RevealMap(true));
+        }
+        all
+    }
+}
+
+impl ScriptState {
+    /// Something for the screen that stays there.
+    pub(crate) fn show(&mut self, out: ScriptOutput) {
+        self.lesson.hear(&out);
+        self.outbox.push(out);
+    }
 }
 
 /// What a person's screen tells the script. All but the answers is only heard by lessons.
