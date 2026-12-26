@@ -1105,26 +1105,31 @@ impl Host for Reader {
     }
 }
 
-/// A file with nothing but a program: its head says the rest.
-pub fn read(text: &str, id: &str) -> Result<Recipe, String> {
+/// A text with nothing but a program: its head says the rest. What it does not mention stays as it
+/// is in `base`.
+pub fn read(text: &str, base: &Recipe) -> Result<Recipe, String> {
     let mut lua = lua(&mut Vec::new())?;
     let main = lua.compile("script", text.as_bytes()).map_err(|e| wusel_lua::written(&e.value))?;
     lua.patience = STEPS;
     let mut reader = Reader(None);
     let went = lua.call(&mut reader, main, Vec::new());
-    let mut head = match (reader.0, went) {
+    let head = match (reader.0, went) {
         (Some(head), _) => head,
         (None, Err(e)) => return Err(lines::explain(&e)),
         (None, Ok(_)) => return Err("a computer player begins with computer{ name = \"…\" }".into()),
     };
-    if head["name"].as_str().is_none_or(|n| n.trim().is_empty()) {
+    let mut all = serde_json::to_value(base).map_err(|e| e.to_string())?;
+    for (key, v) in head.as_object().into_iter().flatten() {
+        all[key] = v.clone();
+    }
+    if all["name"].as_str().is_none_or(|n| n.trim().is_empty()) {
         return Err("a computer player needs a `name`".into());
     }
-    if head["games"].is_null() {
-        head["games"] = json!(["s4", "s2"]);
+    if base.games.is_empty() && all["games"].as_array().is_none_or(Vec::is_empty) {
+        all["games"] = json!(["s4", "s2"]);
     }
-    (head["id"], head["script"]) = (json!(id), json!(text));
-    Recipe::from_value(head).map(|r| r.0).map_err(|e| e.to_string())
+    all["script"] = json!(text);
+    Recipe::from_value(all).map(|r| r.0).map_err(|e| e.to_string())
 }
 
 // ------------------------------------------------------------------ mistakes

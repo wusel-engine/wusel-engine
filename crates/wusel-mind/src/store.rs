@@ -4,12 +4,18 @@
 //!
 //! A file is written beside the old one and then takes its place, so there is always a whole
 //! one. A file that cannot be read is reported and stays where it is.
+//!
+//! Who writes programs puts `<name>.lua` into the same folder: it is a mind too, with the id
+//! `mind-<name>`. If the editor has kept one with that id, the script and what its head says take
+//! their places in there as soon as the program is the newer file.
 
-use crate::recipe::{Bad, Problem, Recipe};
+use crate::recipe::{Bad, ID, Problem, Recipe};
+use crate::script;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 use wusel_match::ai::MOST_RECIPE;
 
 /// More files than this are not looked at.
@@ -53,17 +59,40 @@ impl Store {
     /// All of them by name, and the files that are damaged.
     pub fn all(&self) -> (Vec<Kept>, Vec<Damaged>) {
         let (mut good, mut bad) = (Vec::new(), Vec::new());
-        let files = std::fs::read_dir(&self.folder).into_iter().flatten().flatten().map(|f| f.path());
-        let mut files: Vec<PathBuf> = files.filter(|p| p.extension().is_some_and(|e| e == "json")).take(MOST_FILES).collect();
-        files.sort();
-        for path in files {
+        for path in self.files("json") {
             match read(&path) {
                 Ok(kept) => good.push(kept),
                 Err(why) => bad.push(Damaged { path, why }),
             }
         }
+        for path in self.files("lua") {
+            let id = id_of(&path);
+            let kept = good.iter().position(|k: &Kept| k.recipe.id == id);
+            if kept.is_some_and(|i| changed(&good[i].path) >= changed(&path)) {
+                continue;
+            }
+            let base = kept.map_or_else(|| Recipe { id, ..Recipe::default() }, |i| good[i].recipe.clone());
+            let read = text(&path, MOST_RECIPE as u64).and_then(|t| script::read(&t, &base));
+            match read {
+                Ok(mut recipe) => {
+                    let problems = recipe.tidy();
+                    if let Some(i) = kept {
+                        good.remove(i);
+                    }
+                    good.push(Kept { recipe, own: true, problems, path });
+                }
+                Err(why) => bad.push(Damaged { path, why }),
+            }
+        }
         good.sort_by_cached_key(|k| (k.recipe.name.to_lowercase(), k.recipe.id.clone()));
         (good, bad)
+    }
+
+    fn files(&self, kind: &str) -> Vec<PathBuf> {
+        let files = std::fs::read_dir(&self.folder).into_iter().flatten().flatten().map(|f| f.path());
+        let mut files: Vec<PathBuf> = files.filter(|p| p.extension().is_some_and(|e| e == kind)).take(MOST_FILES).collect();
+        files.sort();
+        files
     }
 
     fn path(&self, recipe: &Recipe) -> io::Result<PathBuf> {
@@ -97,19 +126,42 @@ impl Store {
         Ok(recipe)
     }
 
+    /// The program it comes from goes as well: otherwise it would be back at once.
     pub fn delete(&self, recipe: &Recipe) -> io::Result<()> {
-        std::fs::remove_file(self.path(recipe)?)
+        let path = self.path(recipe)?;
+        let programs = self.files("lua").into_iter().filter(|p| id_of(p) == recipe.id).collect::<Vec<_>>();
+        if programs.is_empty() || path.exists() {
+            std::fs::remove_file(path)?;
+        }
+        programs.iter().try_for_each(std::fs::remove_file)
     }
+}
+
+/// Of a program, by the name of its file.
+fn id_of(path: &Path) -> String {
+    let name = path.file_stem().unwrap_or_default().to_string_lossy().to_lowercase();
+    let letters: String = name.chars().filter(char::is_ascii_alphanumeric).take(24).collect();
+    if letters.is_empty() {
+        // (FNV: nothing of it can stand in an id)
+        let hash = name.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
+        return format!("{ID}{hash:x}");
+    }
+    format!("{ID}{letters}")
+}
+
+fn changed(path: &Path) -> Option<SystemTime> {
+    std::fs::metadata(path).and_then(|m| m.modified()).ok()
+}
+
+fn text(path: &Path, most: u64) -> Result<String, String> {
+    let mut text = String::new();
+    std::fs::File::open(path).and_then(|f| f.take(most + 1).read_to_string(&mut text)).map_err(|e| e.to_string())?;
+    if text.len() as u64 > most { Err(Bad::TooBig.to_string()) } else { Ok(text) }
 }
 
 fn read(path: &Path) -> Result<Kept, String> {
     // room for the spaces that make it readable
-    let most = 8 * MOST_RECIPE as u64;
-    let mut text = String::new();
-    std::fs::File::open(path).and_then(|f| f.take(most + 1).read_to_string(&mut text)).map_err(|e| e.to_string())?;
-    if text.len() as u64 > most {
-        return Err(Bad::TooBig.to_string());
-    }
+    let text = text(path, 8 * MOST_RECIPE as u64)?;
     let file: File = serde_json::from_str(&text).map_err(|e| e.to_string())?;
     let (recipe, problems) = Recipe::from_value(file.mind).map_err(|e| match e {
         Bad::Damaged(why) => why,
@@ -153,6 +205,37 @@ mod tests {
         }
         store.delete(&anna).unwrap();
         assert!(!path.exists());
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_program_is_a_mind_too() {
+        let folder = std::env::temp_dir().join(format!("wusel-programs-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let store = Store::new(&folder);
+        let program = folder.join("Night Owl.lua");
+        std::fs::write(&program, "computer{ name = \"Owl\", character = { attack = 90 } }\nme:expand(1)").unwrap();
+        std::fs::write(folder.join("broken.lua"), "computer{ name = ").unwrap();
+        std::fs::write(folder.join("猫.lua"), "computer{ name = \"猫\" }").unwrap();
+        let (good, bad) = store.all();
+        let names: Vec<_> = good.iter().map(|k| (k.recipe.name.as_str(), k.own, k.recipe.has_own_id())).collect();
+        assert_eq!((names, bad.len()), (vec![("Owl", true, true), ("猫", true, true)], 1));
+        let mut owl = good[0].recipe.clone();
+        assert_eq!((owl.id.as_str(), owl.games.len(), owl.character["attack"]), ("mind-nightowl", 2, 90));
+
+        // changed in the editor: what stands there counts, until the program is changed again
+        let age = |path: &Path, seconds: u64| std::fs::File::options().write(true).open(path).unwrap().set_modified(SystemTime::now() - std::time::Duration::from_secs(seconds)).unwrap();
+        age(&program, 60);
+        owl.name = "Uhu".into();
+        owl.plan.push(crate::recipe::Stage { key: 1, minutes: 5, ..Default::default() });
+        let kept = store.keep(&owl, true).unwrap();
+        let named = |name: &str| store.all().0.into_iter().find(|k| k.recipe.name == name);
+        assert_eq!(named("Uhu").unwrap().recipe, owl);
+        age(&kept, 90);
+        let again = named("Owl").unwrap().recipe;
+        assert!(named("Uhu").is_none() && again.plan == owl.plan, "the plan stays, the head says the name");
+        store.delete(&again).unwrap();
+        assert!(named("Owl").is_none() && !program.exists() && !kept.exists());
         std::fs::remove_dir_all(&folder).unwrap();
     }
 }

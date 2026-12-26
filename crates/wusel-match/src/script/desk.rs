@@ -41,7 +41,7 @@ pub(super) struct Desk<'a> {
 }
 
 /// Written in Lua, because it calls back and waits.
-pub(super) const PRELUDE: (&str, &str) = ("wusel", include_str!("prelude.lua"));
+pub const PRELUDE: (&str, &str) = ("wusel", include_str!("prelude.lua"));
 
 /// Longer than any match, in milliseconds.
 const LONGEST: f64 = 1e12;

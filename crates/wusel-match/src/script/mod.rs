@@ -31,7 +31,8 @@ pub mod texts;
 pub mod words;
 
 use crate::{GameId, Match, Order, Part, WlNote, add_news, later};
-use desk::PRELUDE;
+/// What is written in Lua itself: its name, and its text.
+pub use desk::PRELUDE;
 use objects::class;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use state::{Area, Kind, Metas, Note, One, Own, Purpose, Scripts, Setting, Shared, Wait};

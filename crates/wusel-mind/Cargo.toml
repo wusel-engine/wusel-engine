@@ -20,6 +20,7 @@ wusel-ai = { path = "../wusel-ai" }
 wusel-ai-s2 = { path = "../wusel-ai-s2" }
 wusel-formats = { path = "../wusel-formats" }
 wusel-game = { path = "../wusel-game" }
+wusel-lua = { path = "../wusel-lua" }
 wusel-match = { path = "../wusel-match" }
 wusel-s2 = { path = "../wusel-s2" }
 wusel-share = { path = "../wusel-share" }

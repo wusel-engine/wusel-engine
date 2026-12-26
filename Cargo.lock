@@ -5112,6 +5112,7 @@ dependencies = [
  "wusel-files",
  "wusel-formats",
  "wusel-game",
+ "wusel-lua",
  "wusel-match",
  "wusel-net",
  "wusel-s2",
