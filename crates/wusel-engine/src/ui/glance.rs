@@ -760,7 +760,7 @@ impl Ui {
             What::Sum(TOOLS) => (Some(Shown::Good(good::HAMMER)), self.good_icon.get(&good::HAMMER).copied()),
             What::Sum(n) => {
                 let control = |c: &wusel_formats::guidat::Container| c.controls.iter().find(|k| k.id == SUMS[n].1).map(|k| k.image);
-                (None, self.container(tables::OVERVIEW).and_then(control))
+                ((n == SOLDIERS).then_some(Shown::Settler(super::guise::SWORDSMAN)), self.container(tables::OVERVIEW).and_then(control))
             }
             What::Idle(_) | What::Trade(_) => {
                 let stype = if let What::Idle(n) = what { [settler::CARRIER, settler::DIGGER, settler::BUILDER, SMITH][n.min(3)] } else if let What::Trade(t) = what { t } else { 0 };
@@ -1296,9 +1296,11 @@ mod tests {
                     let text = ui.ctl_ref(tables::OVERVIEW, id).and_then(|k| k.text.clone()).unwrap_or_default();
                     assert!(text.starts_with(|c: char| c.is_ascii_digit()), "{name}, {guise:?}, number {id}: {text}");
                 }
-                let blank = Ctl::default();
-                let goods = page.controls.iter().filter(|k| matches!(ui.shown(tables::OVERVIEW, k, &blank), Some(Shown::Good(_)))).count();
-                assert!(goods >= 3, "{goods} goods");
+                let blank = super::super::Ctl::default();
+                let shown: Vec<Shown> = page.controls.iter().filter_map(|k| ui.shown(tables::OVERVIEW, k, &blank)).collect();
+                for one in [settler::CARRIER, super::super::guise::SWORDSMAN].map(Shown::Settler) {
+                    assert!(shown.contains(&one), "{one:?} is not in {shown:?}");
+                }
                 seen += 1;
             }
         }
