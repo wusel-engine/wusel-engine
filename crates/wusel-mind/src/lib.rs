@@ -6,7 +6,7 @@
 //!
 //! | Module | |
 //! |---|---|
-//! | [`words`] | The vocabulary: every question, action, trait, building, in six languages |
+//! | [`words`] | The vocabulary: every question, action, trait, building, in seven languages |
 //! | [`recipe`] | What a mind is made of, as JSON and as text to share |
 //! | [`script`] | A program beside plan and rules, in the language of maps and modes |
 //! | [`mind`] | The thinking, and the two traits towards a game: eyes and hands |

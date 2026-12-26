@@ -94,6 +94,7 @@ pub static ROWS: &[Row] = rows! {
             "Le joueur de l'ordinateur lui-même.",
             "Сам компьютерный игрок.",
             "电脑玩家自己。",
+            "Sam gracz komputerowy.",
         ]), "print(me.soldiers)";
         "enemies" None, Says::Own([
             "A list of the players of other teams who are still in the match.",
@@ -102,6 +103,7 @@ pub static ROWS: &[Row] = rows! {
             "La liste des joueurs d'autres équipes encore en jeu.",
             "Список игроков других команд, которые ещё в игре.",
             "仍在比赛中的其他队伍玩家的列表。",
+            "Lista graczy innych drużyn, którzy jeszcze grają.",
         ]), "for _, e in ipairs(enemies) do print(e.number, e.soldiers) end";
         "match" None, Says::Own([
             "`match.time`: seconds since the beginning, at normal speed.",
@@ -110,6 +112,7 @@ pub static ROWS: &[Row] = rows! {
             "`match.time` : secondes depuis le début, à vitesse normale.",
             "`match.time`: секунды с начала при обычной скорости.",
             "`match.time`：以正常速度计算的开局以来的秒数。",
+            "`match.time`: sekundy od początku, przy normalnej prędkości.",
         ]), "if match.time > 20 * minute then me:attack() end";
         "memory" None, Says::Own([
             "A table that is saved with the match: numbers, texts, true and false and tables of them, up to 16 KB. Everything else begins again after loading.",
@@ -118,6 +121,7 @@ pub static ROWS: &[Row] = rows! {
             "Une table sauvegardée avec la partie : nombres, textes, vrai et faux et tables de ceux-ci, jusqu'à 16 Ko. Tout le reste recommence après le chargement.",
             "Таблица, которая сохраняется вместе с игрой: числа, тексты, истина и ложь и таблицы из них, до 16 КБ. Всё остальное после загрузки начинается заново.",
             "随比赛一起保存的表：数字、文本、真假值以及由它们组成的表，最多 16 KB。其他内容在读档后重新开始。",
+            "Tabela, która jest zapisywana razem z rozgrywką: liczby, teksty, prawda i fałsz oraz tabele z nich, do 16 KB. Wszystko inne po wczytaniu zaczyna się od nowa.",
         ]), "memory.attacks = (memory.attacks or 0) + 1";
         "minute" None, Says::Own([
             "60: the seconds of a minute.",
@@ -126,6 +130,7 @@ pub static ROWS: &[Row] = rows! {
             "60 : les secondes d'une minute.",
             "60: секунд в минуте.",
             "60：一分钟的秒数。",
+            "60: sekundy jednej minuty.",
         ]), "wait(5 * minute)";
         "random" Some("from?, to?"), Says::Own([
             "A random number: between two whole numbers, from 1 to one, or below 1.",
@@ -134,6 +139,7 @@ pub static ROWS: &[Row] = rows! {
             "Un nombre au hasard : entre deux nombres entiers, de 1 à un nombre, ou inférieur à 1.",
             "Случайное число: между двумя целыми, от 1 до данного или меньше 1.",
             "随机数：两个整数之间、从 1 到某个数，或小于 1。",
+            "Liczba losowa: między dwiema liczbami całkowitymi, od 1 do jednej albo poniżej 1.",
         ]), "if random(100) <= 30 then me:expand(2) end";
         "every" Some("seconds, function"), Says::Own([
             "Does something again and again. A computer player thinks every 3, 8 or 20 seconds, depending on its level: more often is not possible.",
@@ -142,6 +148,7 @@ pub static ROWS: &[Row] = rows! {
             "Fait quelque chose encore et encore. Un joueur de l'ordinateur réfléchit toutes les 3, 8 ou 20 secondes selon son niveau : pas plus souvent.",
             "Делает что-то снова и снова. Компьютерный игрок думает каждые 3, 8 или 20 секунд, смотря по уровню: чаще нельзя.",
             "反复做某事。电脑玩家根据等级每 3、8 或 20 秒思考一次：不能更频繁。",
+            "Robi coś wciąż od nowa. Gracz komputerowy myśli co 3, 8 lub 20 sekund, zależnie od poziomu: częściej się nie da.",
         ]), "every(60, function() if me.soldiers > 40 then me:attack(\"weakest\", 60) end end)";
         "after" Some("seconds, function"), Says::Own([
             "Does something later.",
@@ -150,6 +157,7 @@ pub static ROWS: &[Row] = rows! {
             "Fait quelque chose plus tard.",
             "Делает что-то позже.",
             "稍后做某事。",
+            "Robi coś później.",
         ]), "after(10 * minute, function() me:mood(\"attack\", 30, 20) end)";
         "start" Some("function"), Says::Own([
             "Lets something run beside the rest, which may wait.",
@@ -158,6 +166,7 @@ pub static ROWS: &[Row] = rows! {
             "Fait tourner quelque chose à côté du reste, qui peut attendre.",
             "Запускает что-то рядом с остальным, и оно может ждать.",
             "让某段程序与其余部分同时运行，并且可以等待。",
+            "Uruchamia coś obok reszty, co może czekać.",
         ]), "start(function() wait(5 * minute) me:expand(2) end)";
         "wait" Some("seconds"), Says::Own([
             "Waits. Everything else goes on meanwhile.",
@@ -166,6 +175,7 @@ pub static ROWS: &[Row] = rows! {
             "Attend. Tout le reste continue pendant ce temps.",
             "Ждёт. Всё остальное тем временем продолжается.",
             "等待。其他内容同时继续。",
+            "Czeka. Wszystko inne toczy się tymczasem dalej.",
         ]), "wait(30)";
         "wait_until" Some("function, seconds?"), Says::Own([
             "Waits until a function says yes, and answers what it said; nil if it takes longer than so many seconds.",
@@ -174,6 +184,7 @@ pub static ROWS: &[Row] = rows! {
             "Attend qu'une fonction dise oui et répond ce qu'elle a dit ; nil si cela dure plus que ces secondes.",
             "Ждёт, пока функция не скажет «да», и отвечает тем, что она сказала; nil, если прошло больше стольких секунд.",
             "等待直到函数给出肯定答案，并返回该答案；超过给定秒数则返回 nil。",
+            "Czeka, aż funkcja powie „tak”, i odpowiada, co powiedziała; nil, jeśli trwa to dłużej niż tyle sekund.",
         ]), "wait_until(function() return me.soldiers > 60 end)  me:attack(\"nearest\", 80)";
         "on" Some("event, function"), Says::Own([
             "Does something whenever something happens: \"attacked\", \"tower_lost\", \"tower_taken\", \"enemy_seen\", \"player_lost\", \"stage\".",
@@ -182,6 +193,7 @@ pub static ROWS: &[Row] = rows! {
             "Fait quelque chose chaque fois que quelque chose arrive : \"attacked\", \"tower_lost\", \"tower_taken\", \"enemy_seen\", \"player_lost\", \"stage\".",
             "Делает что-то каждый раз, когда что-то происходит: \"attacked\", \"tower_lost\", \"tower_taken\", \"enemy_seen\", \"player_lost\", \"stage\".",
             "每当某事发生时做某事：\"attacked\"、\"tower_lost\"、\"tower_taken\"、\"enemy_seen\"、\"player_lost\"、\"stage\"。",
+            "Robi coś za każdym razem, gdy coś się dzieje: \"attacked\", \"tower_lost\", \"tower_taken\", \"enemy_seen\", \"player_lost\", \"stage\".",
         ]), "on(\"attacked\", function() me:mood(\"defence\", 30, 5) end)";
         "once" Some("event, function"), Says::Own([
             "The same, for one time.",
@@ -190,6 +202,7 @@ pub static ROWS: &[Row] = rows! {
             "La même chose, une seule fois.",
             "То же самое, но один раз.",
             "同上，但只做一次。",
+            "To samo, ale tylko raz.",
         ]), "once(\"enemy_seen\", function(e) print(e.player.number) end)";
         "rule" Some("{ when = …, does = … }"), Says::Own([
             "When all in `when` is true, all in `does` happens. It rests for `pause` minutes (1 if nothing is said) and does it at most `times` times.",
@@ -198,6 +211,7 @@ pub static ROWS: &[Row] = rows! {
             "Quand tout dans `when` est vrai, tout dans `does` arrive. Elle se repose `pause` minutes (1 si rien n'est dit) et le fait au plus `times` fois.",
             "Когда всё в `when` верно, происходит всё в `does`. Затем отдыхает `pause` минут (1, если не указано) и делает это не больше `times` раз.",
             "当 `when` 中的一切成立时，执行 `does` 中的一切。之后休息 `pause` 分钟（未写则为 1），最多执行 `times` 次。",
+            "Gdy wszystko w `when` jest prawdą, dzieje się wszystko w `does`. Odpoczywa `pause` minut (1, jeśli nic nie podano) i działa najwyżej `times` razy.",
         ]), "rule{ when = { { \"soldiers\", me, \">\", 60 } }, does = { { \"attack\", me, \"weakest\", 80 } }, pause = 5 }";
         "computer" Some("{ name = …, about = …, games = …, character = … }"), Says::Own([
             "The head of a computer player in a file of its own. `cheats = { \"sight\" }` names what it may that people may not.",
@@ -206,6 +220,7 @@ pub static ROWS: &[Row] = rows! {
             "L'en-tête d'un joueur de l'ordinateur dans son propre fichier. `cheats = { \"sight\" }` nomme ce qu'il peut et que les gens ne peuvent pas.",
             "Заголовок компьютерного игрока в отдельном файле. `cheats = { \"sight\" }` называет, что ему можно, а людям нельзя.",
             "单独文件中电脑玩家的开头。`cheats = { \"sight\" }` 写明它可以而人类不可以的事。",
+            "Nagłówek gracza komputerowego we własnym pliku. `cheats = { \"sight\" }` wymienia to, co jemu wolno, a ludziom nie.",
         ]), "computer{ name = \"Otter\", games = { \"s4\", \"s2\" }, character = { attack = 80 } }";
     }
     Me {
@@ -216,6 +231,7 @@ pub static ROWS: &[Row] = rows! {
             "1, 2 ou 3 : facile, normal, difficile.",
             "1, 2 или 3: легко, нормально, трудно.",
             "1、2 或 3：简单、普通、困难。",
+            "1, 2 lub 3: łatwy, normalny, trudny.",
         ]), "if me.level == 3 then me:expand(1) end";
         "stage" None, Says::Own([
             "The number of the stage of its plan, nil without a plan.",
@@ -224,6 +240,7 @@ pub static ROWS: &[Row] = rows! {
             "Le numéro de la phase de son plan, nil sans plan.",
             "Номер этапа его плана, nil без плана.",
             "其计划所处阶段的编号，没有计划则为 nil。",
+            "Numer etapu jego planu, bez planu nil.",
         ]), "print(me.stage)";
         "soldiers" None, Says::Ask(Ask::Soldiers), "print(me.soldiers)";
         "enemy_soldiers" None, Says::Ask(Ask::EnemySoldiers), "if (me.enemy_soldiers or 0) > 50 then me:peace(5) end";
@@ -246,6 +263,7 @@ pub static ROWS: &[Row] = rows! {
             "Combien il en a : marchandises en stock ou bâtiments terminés.",
             "Сколько у него есть: товаров на складе или готовых зданий.",
             "它有多少：库存货物或已完工的建筑。",
+            "Ile ma: towary w zapasie lub ukończone budynki.",
         ]), "if me:count(\"board\") < 10 then me:build(\"sawmill\") end";
         "left" Some("what"), Says::Ask(Ask::Ground), "print(me:left(\"stone\"))";
         "want" Some("what, how many"), Says::Own([
@@ -255,6 +273,7 @@ pub static ROWS: &[Row] = rows! {
             "Autant d'un bâtiment qu'il doit avoir désormais, ou \"soldiers\", ou \"land\" en pour cent du début. 0 : il n'en veut plus.",
             "Столько таких зданий у него должно быть отныне, или \"soldiers\", или \"land\" в процентах от начала. 0: больше не нужно.",
             "从现在起应拥有这么多某种建筑，或 \"soldiers\"，或以开局百分比计的 \"land\"。0：不再需要。",
+            "Tyle budynków ma mieć od teraz, albo \"soldiers\", albo \"land\" w procentach tego z początku. 0: już żadnych nie chce.",
         ]), "me:want(\"woodcutter\", 5)  me:want(\"soldiers\", 80)";
         "build" Some("what, how many?"), Says::Act(Act::Build), "me:build(\"sawmill\", 2)";
         "expand" Some("how many?"), Says::Act(Act::Expand), "me:expand(2)";
@@ -267,6 +286,7 @@ pub static ROWS: &[Row] = rows! {
             "Envoie ce pourcentage de ses soldats vers un ennemi, vers \"weakest\", \"strongest\" ou \"nearest\", sinon vers la tour la moins gardée. Répond true, ou false et pourquoi.",
             "Посылает столько процентов своих солдат к врагу, к \"weakest\", \"strongest\" или \"nearest\", иначе к хуже всего охраняемой башне. Отвечает true или false и почему нет.",
             "派出相应百分比的士兵进攻某个敌人、\"weakest\"、\"strongest\" 或 \"nearest\"，否则进攻防守最弱的塔楼。返回 true，或 false 及原因。",
+            "Wysyła tyle procent żołnierzy do wroga, do \"weakest\", \"strongest\" lub \"nearest\", a bez tego do najsłabiej strzeżonej wieży. Odpowiada true albo false i dlaczego nie.",
         ]), "me:attack(enemies[1], 60)";
         "retreat" Some(""), Says::Act(Act::Retreat), "me:retreat()";
         "peace" Some("minutes"), Says::Act(Act::Peace), "me:peace(10)";
@@ -277,6 +297,7 @@ pub static ROWS: &[Row] = rows! {
             "Augmente ou baisse un trait pendant un moment : \"attack\", \"defence\", \"expansion\", \"economy\", \"risk\", \"patience\", \"magic\".",
             "Повышает или понижает черту характера на время: \"attack\", \"defence\", \"expansion\", \"economy\", \"risk\", \"patience\", \"magic\".",
             "在一段时间内提高或降低某个性格：\"attack\"、\"defence\"、\"expansion\"、\"economy\"、\"risk\"、\"patience\"、\"magic\"。",
+            "Na jakiś czas podnosi lub obniża cechę: \"attack\", \"defence\", \"expansion\", \"economy\", \"risk\", \"patience\", \"magic\".",
         ]), "me:mood(\"attack\", 30, 10)";
         "go_to" Some("stage?"), Says::Act(Act::Stage), "me:go_to()";
     }
@@ -288,6 +309,7 @@ pub static ROWS: &[Row] = rows! {
             "Le numéro du joueur, à partir de 1.",
             "Номер игрока, с 1.",
             "玩家编号，从 1 开始。",
+            "Numer gracza, od 1.",
         ]), "print(enemies[1].number)";
         "alive" None, Says::Own([
             "Whether the player is still in it.",
@@ -296,6 +318,7 @@ pub static ROWS: &[Row] = rows! {
             "Si le joueur est encore en jeu.",
             "В игре ли ещё этот игрок.",
             "该玩家是否仍在比赛中。",
+            "Czy gracz jeszcze gra.",
         ]), "print(enemies[1].alive)";
         "soldiers" None, Says::Own([
             "Its soldiers, as far as anybody of yours has seen them; nil: nobody has seen any.",
@@ -304,6 +327,7 @@ pub static ROWS: &[Row] = rows! {
             "Ses soldats, pour autant que l'un des vôtres les ait vus ; nil : personne n'en a vu.",
             "Его солдаты, насколько их видели твои люди; nil: никто не видел.",
             "己方所见到的其士兵数量；nil：没人见过。",
+            "Jego żołnierze, na ile widział ich ktoś od ciebie; nil: nikt żadnych nie widział.",
         ]), "if (enemies[1].soldiers or 0) < 20 then me:attack(enemies[1]) end";
         "land" None, Says::Own([
             "Its land as far as it is known, in percent of your own; nil: nobody has seen any.",
@@ -312,6 +336,7 @@ pub static ROWS: &[Row] = rows! {
             "Ses terres, pour autant qu'on les connaisse, en pour cent des vôtres ; nil : personne n'en a vu.",
             "Его земля, насколько известно, в процентах от своей; nil: никто не видел.",
             "已知的其领土，以己方领土的百分比计；nil：没人见过。",
+            "Jego ziemia, na ile jest znana, w procentach twojej; nil: nikt żadnej nie widział.",
         ]), "print(enemies[1].land)";
     }
     Job {
@@ -322,6 +347,7 @@ pub static ROWS: &[Row] = rows! {
             "Il ne fait plus rien.",
             "Больше ничего не делает.",
             "不再做任何事。",
+            "Nic już nie robi.",
         ]), "local h = every(30, function() print(me.soldiers) end)  h:stop()";
     }
 };

@@ -193,10 +193,10 @@ pub enum Is {
 }
 
 pub const IS: [(Is, &str, Text); 4] = [
-    (Is::Min, "min", ["at least", "mindestens", "al menos", "au moins", "не меньше", "至少"]),
-    (Is::Below, "below", ["less than", "weniger als", "menos de", "moins de", "меньше", "少于"]),
-    (Is::Yes, "yes", ["yes", "ja", "sí", "oui", "да", "是"]),
-    (Is::No, "no", ["no", "nein", "no", "non", "нет", "否"]),
+    (Is::Min, "min", ["at least", "mindestens", "al menos", "au moins", "не меньше", "至少", "co najmniej"]),
+    (Is::Below, "below", ["less than", "weniger als", "menos de", "moins de", "меньше", "少于", "mniej niż"]),
+    (Is::Yes, "yes", ["yes", "ja", "sí", "oui", "да", "是", "tak"]),
+    (Is::No, "no", ["no", "nein", "no", "non", "нет", "否", "nie"]),
 ];
 
 impl Is {
@@ -235,9 +235,9 @@ impl std::error::Error for Bad {}
 impl Bad {
     pub fn text(&self, language: &str) -> String {
         let text = match self {
-            Bad::TooBig => ["It is too big.", "Er ist zu groß.", "Es demasiado grande.", "Elle est trop grosse.", "Он слишком большой.", "内容过大。"],
+            Bad::TooBig => ["It is too big.", "Er ist zu groß.", "Es demasiado grande.", "Elle est trop grosse.", "Он слишком большой.", "内容过大。", "Jest za duży."],
             Bad::Damaged(_) | Bad::Code(wusel_share::Error::Damaged) => {
-                ["It is damaged.", "Er ist beschädigt.", "Está dañado.", "Elle est endommagée.", "Он повреждён.", "内容已损坏。"]
+                ["It is damaged.", "Er ist beschädigt.", "Está dañado.", "Elle est endommagée.", "Он повреждён.", "内容已损坏。", "Jest uszkodzony."]
             }
             Bad::Code(wusel_share::Error::None) => [
                 "There is no computer player in this text.",
@@ -246,6 +246,7 @@ impl Bad {
                 "Ce texte ne contient aucun joueur de l'ordinateur.",
                 "В этом тексте нет компьютерного игрока.",
                 "此文本中没有电脑玩家。",
+                "W tym tekście nie ma gracza komputerowego.",
             ],
             Bad::Code(wusel_share::Error::Cut) => [
                 "The end of the text is missing.",
@@ -254,6 +255,7 @@ impl Bad {
                 "La fin du texte manque.",
                 "Не хватает конца текста.",
                 "文本末尾缺失。",
+                "Brakuje końca tekstu.",
             ],
             Bad::Code(wusel_share::Error::Newer) => [
                 "It needs a newer version of the engine.",
@@ -262,6 +264,7 @@ impl Bad {
                 "Il faut une version plus récente du moteur.",
                 "Нужна более новая версия движка.",
                 "需要更新版本的引擎。",
+                "Potrzebuje nowszej wersji silnika.",
             ],
         };
         say(&text, language).into()
@@ -300,13 +303,13 @@ pub struct Problem {
     pub name: String,
 }
 
-const SCRIPT: Text = ["Script", "Skript", "Script", "Script", "Скрипт", "脚本"];
+const SCRIPT: Text = ["Script", "Skript", "Script", "Script", "Скрипт", "脚本", "Skrypt"];
 
 impl Problem {
     pub fn text(&self, language: &str) -> String {
         let what: Text = match self.what {
             What::Mistake => [""; 6],
-            What::Unknown => ["this version does not know", "kennt diese Version nicht", "esta versión no conoce", "inconnu de cette version", "эта версия не знает", "此版本不识别"],
+            What::Unknown => ["this version does not know", "kennt diese Version nicht", "esta versión no conoce", "inconnu de cette version", "эта версия не знает", "此版本不识别", "ta wersja nie zna"],
             What::NotInGames => [
                 "not in the chosen games",
                 "gibt es in den gewählten Spielen nicht",
@@ -314,15 +317,16 @@ impl Problem {
                 "n'existe pas dans les jeux choisis",
                 "нет в выбранных играх",
                 "所选游戏中没有",
+                "nie ma w wybranych grach",
             ],
-            What::TooMany => ["too many, the rest was left out", "zu viele, der Rest wurde weggelassen", "demasiados, se omitió el resto", "trop, le reste a été omis", "слишком много, остальное пропущено", "过多，其余已省略"],
+            What::TooMany => ["too many, the rest was left out", "zu viele, der Rest wurde weggelassen", "demasiados, se omitió el resto", "trop, le reste a été omis", "слишком много, остальное пропущено", "过多，其余已省略", "za dużo, resztę pominięto"],
         };
         let place = match self.place {
             Place::Whole => String::new(),
-            Place::Stage(i) => format!("{} {}: ", say(&["Stage", "Phase", "Fase", "Phase", "Этап", "阶段"], language), i + 1),
-            Place::Rule(i) => format!("{} {}: ", say(&["Rule", "Regel", "Regla", "Règle", "Правило", "规则"], language), i + 1),
+            Place::Stage(i) => format!("{} {}: ", say(&["Stage", "Phase", "Fase", "Phase", "Этап", "阶段", "Etap"], language), i + 1),
+            Place::Rule(i) => format!("{} {}: ", say(&["Rule", "Regel", "Regla", "Règle", "Правило", "规则", "Zasada"], language), i + 1),
             Place::Script(0) => format!("{}: ", say(&SCRIPT, language)),
-            Place::Script(n) => format!("{}, {} {n}: ", say(&SCRIPT, language), say(&["line", "Zeile", "línea", "ligne", "строка", "行"], language)),
+            Place::Script(n) => format!("{}, {} {n}: ", say(&SCRIPT, language), say(&["line", "Zeile", "línea", "ligne", "строка", "行", "wiersz"], language)),
         };
         if self.what == What::Mistake {
             return format!("{place}{}", self.name);

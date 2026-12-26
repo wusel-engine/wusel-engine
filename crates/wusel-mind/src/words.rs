@@ -46,7 +46,7 @@ impl Unit {
         match self {
             Unit::YesNo | Unit::Count => "",
             Unit::Percent => "%",
-            Unit::Minutes => say(&["min", "min", "min", "min", "мин", "分钟"], language),
+            Unit::Minutes => say(&["min", "min", "min", "min", "мин", "分钟", "min"], language),
         }
     }
 }
@@ -99,7 +99,7 @@ pub static TRAITS: [TraitWords; COUNT] = [
         it: Trait::Attack,
         name: "attack",
         games: BOTH,
-        text: ["Attack", "Angriff", "Ataque", "Attaque", "Нападение", "进攻"],
+        text: ["Attack", "Angriff", "Ataque", "Attaque", "Нападение", "进攻", "Atak"],
         help: [
             "How early and how often it attacks. At 0 it never does by itself.",
             "Wie früh und wie oft sie angreift. Bei 0 tut sie es nie von selbst.",
@@ -107,13 +107,14 @@ pub static TRAITS: [TraitWords; COUNT] = [
             "À partir de quand et à quelle fréquence elle attaque. À 0, jamais d'elle-même.",
             "Как рано и как часто он нападает. При 0 сам не нападает никогда.",
             "进攻的早晚和频率。为 0 时从不主动进攻。",
+            "Jak wcześnie i jak często atakuje. Przy 0 sam nigdy tego nie robi.",
         ],
     },
     TraitWords {
         it: Trait::Defence,
         name: "defence",
         games: BOTH,
-        text: ["Defence", "Verteidigung", "Defensa", "Défense", "Оборона", "防守"],
+        text: ["Defence", "Verteidigung", "Defensa", "Défense", "Оборона", "防守", "Obrona"],
         help: [
             "How many soldiers stay at home when the others attack.",
             "Wie viele Soldaten zu Hause bleiben, wenn die anderen angreifen.",
@@ -121,13 +122,14 @@ pub static TRAITS: [TraitWords; COUNT] = [
             "Combien de soldats restent à la maison quand les autres attaquent.",
             "Сколько солдат остаётся дома, когда другие нападают.",
             "其他士兵进攻时有多少士兵留守。",
+            "Ilu żołnierzy zostaje w domu, gdy inni atakują.",
         ],
     },
     TraitWords {
         it: Trait::Expansion,
         name: "expansion",
         games: BOTH,
-        text: ["Expansion", "Ausbreitung", "Expansión", "Expansion", "Расширение", "扩张"],
+        text: ["Expansion", "Ausbreitung", "Expansión", "Expansion", "Расширение", "扩张", "Ekspansja"],
         help: [
             "How fast it takes new land with towers.",
             "Wie schnell sie mit Türmen neues Land nimmt.",
@@ -135,13 +137,14 @@ pub static TRAITS: [TraitWords; COUNT] = [
             "À quelle vitesse elle prend de nouvelles terres avec des tours.",
             "Как быстро он занимает новые земли башнями.",
             "用塔楼占领新土地的速度。",
+            "Jak szybko zajmuje wieżami nową ziemię.",
         ],
     },
     TraitWords {
         it: Trait::Economy,
         name: "economy",
         games: BOTH,
-        text: ["Economy", "Wirtschaft", "Economía", "Économie", "Хозяйство", "经济"],
+        text: ["Economy", "Wirtschaft", "Economía", "Économie", "Хозяйство", "经济", "Gospodarka"],
         help: [
             "High: many building sites at once, weapons later. Low: weapons first.",
             "Hoch: viele Baustellen gleichzeitig, Waffen später. Niedrig: zuerst Waffen.",
@@ -149,13 +152,14 @@ pub static TRAITS: [TraitWords; COUNT] = [
             "Haut : beaucoup de chantiers à la fois, les armes plus tard. Bas : d'abord les armes.",
             "Много: много строек сразу, оружие позже. Мало: сначала оружие.",
             "高：同时开工多，武器较晚。低：武器优先。",
+            "Wysoko: wiele placów budowy naraz, broń później. Nisko: najpierw broń.",
         ],
     },
     TraitWords {
         it: Trait::Risk,
         name: "risk",
         games: BOTH,
-        text: ["Daring", "Wagemut", "Audacia", "Audace", "Смелость", "胆量"],
+        text: ["Daring", "Wagemut", "Audacia", "Audace", "Смелость", "胆量", "Odwaga"],
         help: [
             "High: attacks stronger enemies too. Low: only much weaker ones.",
             "Hoch: greift auch stärkere Gegner an. Niedrig: nur viel schwächere.",
@@ -163,13 +167,14 @@ pub static TRAITS: [TraitWords; COUNT] = [
             "Haut : attaque aussi des ennemis plus forts. Bas : seulement les bien plus faibles.",
             "Много: нападает и на более сильных. Мало: только на гораздо более слабых.",
             "高：也进攻更强的敌人。低：只进攻弱得多的敌人。",
+            "Wysoko: atakuje też silniejszych wrogów. Nisko: tylko dużo słabszych.",
         ],
     },
     TraitWords {
         it: Trait::Patience,
         name: "patience",
         games: BOTH,
-        text: ["Patience", "Geduld", "Paciencia", "Patience", "Терпение", "耐心"],
+        text: ["Patience", "Geduld", "Paciencia", "Patience", "Терпение", "耐心", "Cierpliwość"],
         help: [
             "High: gathers a big army before it attacks. Low: goes with a few soldiers.",
             "Hoch: sammelt vor dem Angriff ein großes Heer. Niedrig: zieht mit wenigen Soldaten los.",
@@ -177,13 +182,14 @@ pub static TRAITS: [TraitWords; COUNT] = [
             "Haut : rassemble une grande armée avant d'attaquer. Bas : part avec peu de soldats.",
             "Много: сначала собирает большое войско. Мало: идёт с горсткой солдат.",
             "高：先集结大军再进攻。低：少量士兵就出击。",
+            "Wysoko: przed atakiem zbiera wielką armię. Nisko: rusza z kilkoma żołnierzami.",
         ],
     },
     TraitWords {
         it: Trait::Magic,
         name: "magic",
         games: S4,
-        text: ["Magic", "Magie", "Magia", "Magie", "Магия", "魔法"],
+        text: ["Magic", "Magie", "Magia", "Magie", "Магия", "魔法", "Magia"],
         help: [
             "From 60 on it wants temples early. Below 20 its priests cast no spells.",
             "Ab 60 will sie früh Tempel. Unter 20 zaubern ihre Priester nicht.",
@@ -191,6 +197,7 @@ pub static TRAITS: [TraitWords; COUNT] = [
             "Dès 60, elle veut vite des temples. Sous 20, ses prêtres ne lancent pas de sorts.",
             "От 60 рано строит храмы. Ниже 20 его жрецы не колдуют.",
             "60 以上会尽早建神庙。低于 20 时祭司不施法。",
+            "Od 60 wcześnie chce świątyń. Poniżej 20 jego kapłani nie rzucają zaklęć.",
         ],
     },
 ];
@@ -249,7 +256,7 @@ pub static ASKS: [AskWords; 22] = [
         step: 1,
         usual: 10,
         games: BOTH,
-        text: ["Playing time", "Spielzeit", "Tiempo de juego", "Temps de jeu", "Время игры", "游戏时间"],
+        text: ["Playing time", "Spielzeit", "Tiempo de juego", "Temps de jeu", "Время игры", "游戏时间", "Czas gry"],
         help: [
             "Minutes since the match began, at normal speed.",
             "Minuten seit Beginn der Partie, bei normaler Geschwindigkeit.",
@@ -257,6 +264,7 @@ pub static ASKS: [AskWords; 22] = [
             "Minutes depuis le début de la partie, à vitesse normale.",
             "Минуты с начала партии при обычной скорости.",
             "自比赛开始以来的分钟数（正常速度）。",
+            "Minuty od początku rozgrywki, przy normalnej prędkości.",
         ],
     },
     AskWords {
@@ -269,7 +277,7 @@ pub static ASKS: [AskWords; 22] = [
         step: 1,
         usual: 5,
         games: BOTH,
-        text: ["Time in this stage", "Zeit in dieser Phase", "Tiempo en esta fase", "Temps dans cette phase", "Время на этом этапе", "本阶段时间"],
+        text: ["Time in this stage", "Zeit in dieser Phase", "Tiempo en esta fase", "Temps dans cette phase", "Время на этом этапе", "本阶段时间", "Czas w tym etapie"],
         help: [
             "Minutes since the current stage of the plan began.",
             "Minuten seit Beginn der laufenden Phase des Plans.",
@@ -277,6 +285,7 @@ pub static ASKS: [AskWords; 22] = [
             "Minutes depuis le début de la phase actuelle du plan.",
             "Минуты с начала текущего этапа плана.",
             "自计划当前阶段开始以来的分钟数。",
+            "Minuty od początku obecnego etapu planu.",
         ],
     },
     AskWords {
@@ -289,7 +298,7 @@ pub static ASKS: [AskWords; 22] = [
         step: 1,
         usual: 1,
         games: BOTH,
-        text: ["The plan is at", "Der Plan ist bei", "El plan está en", "Le plan en est à", "План на этапе", "计划处于"],
+        text: ["The plan is at", "Der Plan ist bei", "El plan está en", "Le plan en est à", "План на этапе", "计划处于", "Plan jest przy"],
         help: [
             "Whether a certain stage of the plan is the current one.",
             "Ob eine bestimmte Phase des Plans gerade läuft.",
@@ -297,6 +306,7 @@ pub static ASKS: [AskWords; 22] = [
             "Si une certaine phase du plan est en cours.",
             "Идёт ли сейчас определённый этап плана.",
             "计划的某个阶段是否正在进行。",
+            "Czy trwa właśnie pewien etap planu.",
         ],
     },
     AskWords {
@@ -309,7 +319,7 @@ pub static ASKS: [AskWords; 22] = [
         step: 5,
         usual: 40,
         games: BOTH,
-        text: ["Own soldiers", "Eigene Soldaten", "Soldados propios", "Soldats à soi", "Свои солдаты", "己方士兵"],
+        text: ["Own soldiers", "Eigene Soldaten", "Soldados propios", "Soldats à soi", "Свои солдаты", "己方士兵", "Własni żołnierze"],
         help: [
             "All its soldiers, those in towers too.",
             "Alle ihre Soldaten, auch die in Türmen.",
@@ -317,6 +327,7 @@ pub static ASKS: [AskWords; 22] = [
             "Tous ses soldats, y compris ceux des tours.",
             "Все его солдаты, и те, что в башнях.",
             "它的全部士兵，包括塔楼里的。",
+            "Wszyscy jego żołnierze, także ci w wieżach.",
         ],
     },
     AskWords {
@@ -329,7 +340,7 @@ pub static ASKS: [AskWords; 22] = [
         step: 5,
         usual: 40,
         games: BOTH,
-        text: ["Soldiers of the strongest enemy", "Soldaten des stärksten Gegners", "Soldados del rival más fuerte", "Soldats du plus fort ennemi", "Солдаты главного врага", "最强敌人的士兵"],
+        text: ["Soldiers of the strongest enemy", "Soldaten des stärksten Gegners", "Soldados del rival más fuerte", "Soldats du plus fort ennemi", "Солдаты главного врага", "最强敌人的士兵", "Żołnierze najsilniejszego wroga"],
         help: [
             "As far as its people have seen them in the last minutes. With the cheat \"sees everything\" it knows all.",
             "Soweit ihre Leute sie in den letzten Minuten gesehen haben. Mit dem Vorteil „sieht alles“ kennt sie alle.",
@@ -337,6 +348,7 @@ pub static ASKS: [AskWords; 22] = [
             "Ceux que ses gens ont vus ces dernières minutes. Avec la triche « voit tout », elle les connaît tous.",
             "Насколько его люди видели их за последние минуты. С преимуществом «видит всё» знает всех.",
             "其人民在最近几分钟内看到的数量。拥有“全图可见”作弊时知道全部。",
+            "Na ile widzieli ich jego ludzie w ostatnich minutach. Z oszustwem „widzi wszystko” zna wszystkich.",
         ],
     },
     AskWords {
@@ -349,7 +361,7 @@ pub static ASKS: [AskWords; 22] = [
         step: 10,
         usual: 150,
         games: BOTH,
-        text: ["Own strength against the enemy", "Eigene Stärke gegen den Gegner", "Fuerza propia frente al enemigo", "Force face à l'ennemi", "Своя сила против врага", "与敌人的实力对比"],
+        text: ["Own strength against the enemy", "Eigene Stärke gegen den Gegner", "Fuerza propia frente al enemigo", "Force face à l'ennemi", "Своя сила против врага", "与敌人的实力对比", "Własna siła wobec wroga"],
         help: [
             "Its army in percent of the strongest enemy's: 100 is equal, 200 twice as strong. Counts only enemies it knows of.",
             "Ihr Heer in Prozent des stärksten gegnerischen: 100 ist gleich stark, 200 doppelt so stark. Zählt nur Gegner, von denen sie weiß.",
@@ -357,6 +369,7 @@ pub static ASKS: [AskWords; 22] = [
             "Son armée en pourcentage de celle de l'ennemi le plus fort : 100 = égale, 200 = double. Ne compte que les ennemis connus.",
             "Его войско в процентах от сильнейшего врага: 100 — равны, 200 — вдвое сильнее. Считаются только известные ему враги.",
             "其军队相当于最强敌人的百分比：100 为相等，200 为两倍。只计算已知的敌人。",
+            "Jego armia w procentach armii najsilniejszego wroga: 100 to tyle samo, 200 to dwa razy tyle. Liczą się tylko znani mu wrogowie.",
         ],
     },
     AskWords {
@@ -369,7 +382,7 @@ pub static ASKS: [AskWords; 22] = [
         step: 1,
         usual: 3,
         games: BOTH,
-        text: ["Enemies on its land", "Gegner auf ihrem Land", "Enemigos en su tierra", "Ennemis sur ses terres", "Враги на его земле", "境内敌兵"],
+        text: ["Enemies on its land", "Gegner auf ihrem Land", "Enemigos en su tierra", "Ennemis sur ses terres", "Враги на его земле", "境内敌兵", "Wrogowie na jego ziemi"],
         help: [
             "Enemy soldiers on its own land right now.",
             "Gegnerische Soldaten, die gerade auf ihrem Land stehen.",
@@ -377,6 +390,7 @@ pub static ASKS: [AskWords; 22] = [
             "Soldats ennemis présents en ce moment sur ses terres.",
             "Вражеские солдаты, которые сейчас на его земле.",
             "此刻在其领土上的敌方士兵。",
+            "Żołnierze wroga, którzy są teraz na jego ziemi.",
         ],
     },
     AskWords {
@@ -389,7 +403,7 @@ pub static ASKS: [AskWords; 22] = [
         step: 1,
         usual: 1,
         games: BOTH,
-        text: ["Its own attack is under way", "Eigener Angriff läuft", "Su ataque está en marcha", "Sa propre attaque est en cours", "Идёт его нападение", "己方正在进攻"],
+        text: ["Its own attack is under way", "Eigener Angriff läuft", "Su ataque está en marcha", "Sa propre attaque est en cours", "Идёт его нападение", "己方正在进攻", "Trwa jego własny atak"],
         help: [
             "Its soldiers are on their way to an enemy, or fight there.",
             "Ihre Soldaten sind zu einem Gegner unterwegs oder kämpfen dort.",
@@ -397,6 +411,7 @@ pub static ASKS: [AskWords; 22] = [
             "Ses soldats marchent vers un ennemi ou s'y battent.",
             "Его солдаты идут к врагу или сражаются там.",
             "其士兵正赶往敌人处或在那里作战。",
+            "Jego żołnierze są w drodze do wroga albo tam walczą.",
         ],
     },
     AskWords {
@@ -409,7 +424,7 @@ pub static ASKS: [AskWords; 22] = [
         step: 1,
         usual: 10,
         games: BOTH,
-        text: ["Peaceful for", "Ruhe seit", "En paz desde hace", "En paix depuis", "Спокойно уже", "和平持续"],
+        text: ["Peaceful for", "Ruhe seit", "En paz desde hace", "En paix depuis", "Спокойно уже", "和平持续", "Spokój od"],
         help: [
             "Minutes since enemies were on its land or it attacked somebody.",
             "Minuten, seit Gegner auf ihrem Land waren oder sie jemanden angegriffen hat.",
@@ -417,6 +432,7 @@ pub static ASKS: [AskWords; 22] = [
             "Minutes depuis que des ennemis étaient sur ses terres ou qu'elle a attaqué quelqu'un.",
             "Минуты с тех пор, как враги были на его земле или он сам напал.",
             "自敌人入境或己方进攻以来的分钟数。",
+            "Minuty, odkąd wrogowie byli na jego ziemi albo sam kogoś zaatakował.",
         ],
     },
     AskWords {
@@ -429,7 +445,7 @@ pub static ASKS: [AskWords; 22] = [
         step: 1,
         usual: 1,
         games: BOTH,
-        text: ["Towers lost", "Verlorene Türme", "Torres perdidas", "Tours perdues", "Потерянные башни", "失去的塔楼"],
+        text: ["Towers lost", "Verlorene Türme", "Torres perdidas", "Tours perdues", "Потерянные башни", "失去的塔楼", "Stracone wieże"],
         help: [
             "Its military buildings that fell in the last ten minutes.",
             "Ihre Militärgebäude, die in den letzten zehn Minuten gefallen sind.",
@@ -437,6 +453,7 @@ pub static ASKS: [AskWords; 22] = [
             "Ses bâtiments militaires tombés ces dix dernières minutes.",
             "Его военные здания, павшие за последние десять минут.",
             "最近十分钟内失守的己方军事建筑。",
+            "Jego budynki wojskowe, które padły w ostatnich dziesięciu minutach.",
         ],
     },
     AskWords {
@@ -449,7 +466,7 @@ pub static ASKS: [AskWords; 22] = [
         step: 1,
         usual: 1,
         games: BOTH,
-        text: ["Towers conquered", "Eroberte Türme", "Torres conquistadas", "Tours conquises", "Захваченные башни", "攻占的塔楼"],
+        text: ["Towers conquered", "Eroberte Türme", "Torres conquistadas", "Tours conquises", "Захваченные башни", "攻占的塔楼", "Zdobyte wieże"],
         help: [
             "Military buildings it took from others in the last ten minutes.",
             "Militärgebäude, die sie in den letzten zehn Minuten anderen abgenommen hat.",
@@ -457,6 +474,7 @@ pub static ASKS: [AskWords; 22] = [
             "Bâtiments militaires pris à d'autres ces dix dernières minutes.",
             "Военные здания, отнятые у других за последние десять минут.",
             "最近十分钟内从他人手中夺取的军事建筑。",
+            "Budynki wojskowe, które odebrał innym w ostatnich dziesięciu minutach.",
         ],
     },
     AskWords {
@@ -469,7 +487,7 @@ pub static ASKS: [AskWords; 22] = [
         step: 25,
         usual: 200,
         games: BOTH,
-        text: ["Own land", "Eigenes Land", "Tierra propia", "Terres à soi", "Своя земля", "己方领土"],
+        text: ["Own land", "Eigenes Land", "Tierra propia", "Terres à soi", "Своя земля", "己方领土", "Własna ziemia"],
         help: [
             "In percent of what it had at the start: 200 is twice as much.",
             "In Prozent von dem, was sie am Anfang hatte: 200 ist doppelt so viel.",
@@ -477,6 +495,7 @@ pub static ASKS: [AskWords; 22] = [
             "En pourcentage de ce qu'elle avait au début : 200 = le double.",
             "В процентах от того, что было вначале: 200 — вдвое больше.",
             "相对开局时的百分比：200 为两倍。",
+            "W procentach tego, co miał na początku: 200 to dwa razy tyle.",
         ],
     },
     AskWords {
@@ -489,7 +508,7 @@ pub static ASKS: [AskWords; 22] = [
         step: 10,
         usual: 100,
         games: BOTH,
-        text: ["Own land against the biggest enemy", "Land gegen den größten Gegner", "Tierra propia frente al mayor enemigo", "Terres face au plus grand ennemi", "Земля против главного врага", "与最大敌人的领土对比"],
+        text: ["Own land against the biggest enemy", "Land gegen den größten Gegner", "Tierra propia frente al mayor enemigo", "Terres face au plus grand ennemi", "Земля против главного врага", "与最大敌人的领土对比", "Własna ziemia wobec największego wroga"],
         help: [
             "Its land in percent of the biggest enemy's, as far as its people have seen that.",
             "Ihr Land in Prozent von dem des größten Gegners, soweit ihre Leute es gesehen haben.",
@@ -497,6 +516,7 @@ pub static ASKS: [AskWords; 22] = [
             "Ses terres en pourcentage de celles du plus grand ennemi, d'après ce que ses gens ont vu.",
             "Его земля в процентах от земли крупнейшего врага, насколько его люди её видели.",
             "其领土相当于最大敌人的百分比（以其人民所见为准）。",
+            "Jego ziemia w procentach ziemi największego wroga, na ile widzieli ją jego ludzie.",
         ],
     },
     AskWords {
@@ -509,7 +529,7 @@ pub static ASKS: [AskWords; 22] = [
         step: 1,
         usual: 5,
         games: BOTH,
-        text: ["Own military buildings", "Eigene Militärgebäude", "Edificios militares propios", "Bâtiments militaires à soi", "Свои военные здания", "己方军事建筑"],
+        text: ["Own military buildings", "Eigene Militärgebäude", "Edificios militares propios", "Bâtiments militaires à soi", "Свои военные здания", "己方军事建筑", "Własne budynki wojskowe"],
         help: [
             "Finished towers, castles and the like with soldiers inside.",
             "Fertige Türme, Burgen und Ähnliches mit Soldaten darin.",
@@ -517,6 +537,7 @@ pub static ASKS: [AskWords; 22] = [
             "Tours, châteaux et autres, terminés et occupés par des soldats.",
             "Готовые башни, замки и тому подобное с солдатами внутри.",
             "已建成并有士兵驻守的塔楼、城堡等。",
+            "Ukończone wieże, zamki i podobne, z żołnierzami w środku.",
         ],
     },
     AskWords {
@@ -529,7 +550,7 @@ pub static ASKS: [AskWords; 22] = [
         step: 1,
         usual: 1,
         games: BOTH,
-        text: ["Own buildings", "Eigene Gebäude", "Edificios propios", "Bâtiments à soi", "Свои здания", "己方建筑"],
+        text: ["Own buildings", "Eigene Gebäude", "Edificios propios", "Bâtiments à soi", "Свои здания", "己方建筑", "Własne budynki"],
         help: [
             "Finished buildings of one kind.",
             "Fertige Gebäude einer Art.",
@@ -537,6 +558,7 @@ pub static ASKS: [AskWords; 22] = [
             "Bâtiments terminés d'un type.",
             "Готовые здания одного вида.",
             "某一种已建成的建筑。",
+            "Ukończone budynki jednego rodzaju.",
         ],
     },
     AskWords {
@@ -549,7 +571,7 @@ pub static ASKS: [AskWords; 22] = [
         step: 1,
         usual: 5,
         games: BOTH,
-        text: ["Building sites", "Baustellen", "Obras", "Chantiers", "Стройки", "工地"],
+        text: ["Building sites", "Baustellen", "Obras", "Chantiers", "Стройки", "工地", "Place budowy"],
         help: [
             "Buildings that have been begun but not finished.",
             "Gebäude, die angefangen, aber noch nicht fertig sind.",
@@ -557,6 +579,7 @@ pub static ASKS: [AskWords; 22] = [
             "Bâtiments commencés mais pas encore terminés.",
             "Начатые, но ещё не законченные здания.",
             "已开工但未完成的建筑。",
+            "Budynki rozpoczęte, ale nieukończone.",
         ],
     },
     AskWords {
@@ -569,7 +592,7 @@ pub static ASKS: [AskWords; 22] = [
         step: 5,
         usual: 20,
         games: BOTH,
-        text: ["Goods in stock", "Waren auf Lager", "Mercancías en almacén", "Marchandises en stock", "Товары на складе", "库存货物"],
+        text: ["Goods in stock", "Waren auf Lager", "Mercancías en almacén", "Marchandises en stock", "Товары на складе", "库存货物", "Towary w zapasie"],
         help: [
             "How much of one good lies ready for use.",
             "Wie viel von einer Ware bereitliegt.",
@@ -577,6 +600,7 @@ pub static ASKS: [AskWords; 22] = [
             "Combien il reste d'une marchandise prête à l'emploi.",
             "Сколько одного товара лежит наготове.",
             "某种货物可用的数量。",
+            "Ile jednego towaru leży gotowe do użycia.",
         ],
     },
     AskWords {
@@ -589,7 +613,7 @@ pub static ASKS: [AskWords; 22] = [
         step: 10,
         usual: 50,
         games: S4,
-        text: ["Left in its land", "Noch in ihrem Land", "Queda en su tierra", "Reste dans ses terres", "Осталось в его земле", "领土中剩余"],
+        text: ["Left in its land", "Noch in ihrem Land", "Queda en su tierra", "Reste dans ses terres", "Осталось в его земле", "领土中剩余", "Zostało w jego ziemi"],
         help: [
             "How much of a raw material its land still has. Ore counts only with the cheat \"sees everything\".",
             "Wie viel von einem Rohstoff ihr Land noch hat. Erz zählt nur mit dem Vorteil „sieht alles“.",
@@ -597,6 +621,7 @@ pub static ASKS: [AskWords; 22] = [
             "Combien d'une matière première il reste dans ses terres. Le minerai ne compte qu'avec la triche « voit tout ».",
             "Сколько сырья ещё есть в его земле. Руда считается только с преимуществом «видит всё».",
             "其领土中某种原料的剩余量。矿石仅在拥有“全图可见”作弊时计算。",
+            "Ile surowca ma jeszcze jego ziemia. Ruda liczy się tylko z oszustwem „widzi wszystko”.",
         ],
     },
     AskWords {
@@ -609,7 +634,7 @@ pub static ASKS: [AskWords; 22] = [
         step: 5,
         usual: 20,
         games: BOTH,
-        text: ["Settlers without a trade", "Siedler ohne Beruf", "Colonos sin oficio", "Colons sans métier", "Поселенцы без профессии", "无职业的居民"],
+        text: ["Settlers without a trade", "Siedler ohne Beruf", "Colonos sin oficio", "Colons sans métier", "Поселенцы без профессии", "无职业的居民", "Osadnicy bez zawodu"],
         help: [
             "Carriers and helpers who could learn a trade or become soldiers.",
             "Träger und Helfer, die einen Beruf lernen oder Soldat werden könnten.",
@@ -617,6 +642,7 @@ pub static ASKS: [AskWords; 22] = [
             "Porteurs et aides qui pourraient apprendre un métier ou devenir soldats.",
             "Носильщики и помощники, которые могли бы получить профессию или стать солдатами.",
             "可以学习职业或成为士兵的搬运工和帮手。",
+            "Tragarze i pomocnicy, którzy mogliby nauczyć się zawodu lub zostać żołnierzami.",
         ],
     },
     AskWords {
@@ -629,7 +655,7 @@ pub static ASKS: [AskWords; 22] = [
         step: 1,
         usual: 2,
         games: BOTH,
-        text: ["Enemies left", "Verbliebene Gegner", "Enemigos restantes", "Ennemis restants", "Осталось врагов", "剩余敌人"],
+        text: ["Enemies left", "Verbliebene Gegner", "Enemigos restantes", "Ennemis restants", "Осталось врагов", "剩余敌人", "Pozostali wrogowie"],
         help: [
             "Players of other teams who are still in the match.",
             "Spieler anderer Teams, die noch in der Partie sind.",
@@ -637,6 +663,7 @@ pub static ASKS: [AskWords; 22] = [
             "Joueurs d'autres équipes encore en jeu.",
             "Игроки других команд, которые ещё в игре.",
             "仍在比赛中的其他队伍的玩家。",
+            "Gracze innych drużyn, którzy jeszcze grają.",
         ],
     },
     AskWords {
@@ -649,7 +676,7 @@ pub static ASKS: [AskWords; 22] = [
         step: 10,
         usual: 50,
         games: S4,
-        text: ["Mana", "Mana", "Maná", "Mana", "Мана", "法力"],
+        text: ["Mana", "Mana", "Maná", "Mana", "Мана", "法力", "Mana"],
         help: [
             "What its priests can spend on spells.",
             "Was ihre Priester für Zauber ausgeben können.",
@@ -657,6 +684,7 @@ pub static ASKS: [AskWords; 22] = [
             "Ce que ses prêtres peuvent dépenser en sorts.",
             "Что его жрецы могут потратить на заклинания.",
             "其祭司可用于施法的法力。",
+            "Ile jego kapłani mogą wydać na zaklęcia.",
         ],
     },
     AskWords {
@@ -669,7 +697,7 @@ pub static ASKS: [AskWords; 22] = [
         step: 1,
         usual: 50,
         games: BOTH,
-        text: ["By chance", "Zufall", "Al azar", "Au hasard", "Случайно", "随机"],
+        text: ["By chance", "Zufall", "Al azar", "Au hasard", "Случайно", "随机", "Przypadek"],
         help: [
             "True in so many of a hundred cases, drawn anew each time the rule is looked at.",
             "Trifft in so vielen von hundert Fällen zu; bei jedem Blick auf die Regel neu gelost.",
@@ -677,6 +705,7 @@ pub static ASKS: [AskWords; 22] = [
             "Vrai dans tant de cas sur cent, tiré au sort à chaque examen de la règle.",
             "Верно в стольких случаях из ста; жребий при каждой проверке правила.",
             "一百次中有这么多次成立，每次检查规则时重新抽取。",
+            "Prawda w tylu przypadkach na sto, losowane na nowo przy każdym sprawdzeniu zasady.",
         ],
     },
 ];
@@ -720,11 +749,11 @@ pub struct ActWords {
 }
 
 const fn minutes(usual: i64) -> Option<Number> {
-    Some(Number { unit: Unit::Minutes, from: 1, to: 120, step: 1, usual, text: ["For", "Für", "Durante", "Pendant", "На", "持续"] })
+    Some(Number { unit: Unit::Minutes, from: 1, to: 120, step: 1, usual, text: ["For", "Für", "Durante", "Pendant", "На", "持续", "Przez"] })
 }
 
 const fn how_many(to: i64, usual: i64) -> Option<Number> {
-    Some(Number { unit: Unit::Count, from: 1, to, step: 1, usual, text: ["How many", "Wie viele", "Cuántos", "Combien", "Сколько", "数量"] })
+    Some(Number { unit: Unit::Count, from: 1, to, step: 1, usual, text: ["How many", "Wie viele", "Cuántos", "Combien", "Сколько", "数量", "Ile"] })
 }
 
 pub static ACTS: [ActWords; 9] = [
@@ -732,10 +761,10 @@ pub static ACTS: [ActWords; 9] = [
         it: Act::Attack,
         name: "attack",
         of: Of::Enemy,
-        n: Some(Number { unit: Unit::Percent, from: 10, to: 100, step: 10, usual: 70, text: ["Share of the army", "Anteil des Heeres", "Parte del ejército", "Part de l'armée", "Доля войска", "军队比例"] }),
+        n: Some(Number { unit: Unit::Percent, from: 10, to: 100, step: 10, usual: 70, text: ["Share of the army", "Anteil des Heeres", "Parte del ejército", "Part de l'armée", "Доля войска", "军队比例", "Część armii"] }),
         minutes: None,
         games: BOTH,
-        text: ["Attack", "Angreifen", "Atacar", "Attaquer", "Напасть", "进攻"],
+        text: ["Attack", "Angreifen", "Atacar", "Attaquer", "Напасть", "进攻", "Atakuj"],
         help: [
             "Send soldiers to an enemy at once, however strong that enemy is.",
             "Sofort Soldaten zu einem Gegner schicken, wie stark er auch ist.",
@@ -743,6 +772,7 @@ pub static ACTS: [ActWords; 9] = [
             "Envoyer tout de suite des soldats vers un ennemi, si fort soit-il.",
             "Сразу послать солдат на врага, каким бы сильным он ни был.",
             "立即派兵进攻敌人，无论其强弱。",
+            "Natychmiast wysyła żołnierzy do wroga, choćby był nie wiem jak silny.",
         ],
     },
     ActWords {
@@ -752,7 +782,7 @@ pub static ACTS: [ActWords; 9] = [
         n: None,
         minutes: minutes(10),
         games: BOTH,
-        text: ["Keep the peace", "Frieden halten", "Mantener la paz", "Rester en paix", "Хранить мир", "保持和平"],
+        text: ["Keep the peace", "Frieden halten", "Mantener la paz", "Rester en paix", "Хранить мир", "保持和平", "Zachowaj pokój"],
         help: [
             "Begin no attack for a while.",
             "Eine Weile keinen Angriff beginnen.",
@@ -760,6 +790,7 @@ pub static ACTS: [ActWords; 9] = [
             "Ne lancer aucune attaque pendant un moment.",
             "Некоторое время не нападать.",
             "一段时间内不发动进攻。",
+            "Przez jakiś czas nie zaczyna ataku.",
         ],
     },
     ActWords {
@@ -769,7 +800,7 @@ pub static ACTS: [ActWords; 9] = [
         n: None,
         minutes: None,
         games: S4,
-        text: ["Call the soldiers back", "Soldaten zurückrufen", "Llamar a retirada", "Rappeler les soldats", "Отозвать солдат", "召回士兵"],
+        text: ["Call the soldiers back", "Soldaten zurückrufen", "Llamar a retirada", "Rappeler les soldats", "Отозвать солдат", "召回士兵", "Odwołaj żołnierzy"],
         help: [
             "Break off its own attack; the soldiers go home.",
             "Den eigenen Angriff abbrechen; die Soldaten gehen nach Hause.",
@@ -777,6 +808,7 @@ pub static ACTS: [ActWords; 9] = [
             "Interrompre son attaque ; les soldats rentrent.",
             "Прервать своё нападение; солдаты идут домой.",
             "中止进攻，士兵返回。",
+            "Przerywa własny atak; żołnierze wracają do domu.",
         ],
     },
     ActWords {
@@ -786,7 +818,7 @@ pub static ACTS: [ActWords; 9] = [
         n: how_many(20, 1),
         minutes: None,
         games: BOTH,
-        text: ["Build more", "Zusätzlich bauen", "Construir más", "Construire en plus", "Построить ещё", "增建"],
+        text: ["Build more", "Zusätzlich bauen", "Construir más", "Construire en plus", "Построить ещё", "增建", "Zbuduj więcej"],
         help: [
             "So many more of a building than it has now, before everything else.",
             "So viele mehr von einem Gebäude, als sie jetzt hat, vor allem anderen.",
@@ -794,6 +826,7 @@ pub static ACTS: [ActWords; 9] = [
             "Autant de plus d'un bâtiment que ce qu'elle a maintenant, avant tout le reste.",
             "На столько больше таких зданий, чем есть сейчас, прежде всего остального.",
             "比现有数量再多建这么多，优先于其他一切。",
+            "O tyle budynków więcej, niż ma teraz, przed wszystkim innym.",
         ],
     },
     ActWords {
@@ -803,7 +836,7 @@ pub static ACTS: [ActWords; 9] = [
         n: how_many(10, 1),
         minutes: None,
         games: BOTH,
-        text: ["Take new land", "Neues Land nehmen", "Tomar nuevas tierras", "Prendre de nouvelles terres", "Занять новые земли", "占领新土地"],
+        text: ["Take new land", "Neues Land nehmen", "Tomar nuevas tierras", "Prendre de nouvelles terres", "Занять новые земли", "占领新土地", "Zajmij nową ziemię"],
         help: [
             "Build towers at the border at once.",
             "Sofort Türme an der Grenze bauen.",
@@ -811,6 +844,7 @@ pub static ACTS: [ActWords; 9] = [
             "Construire tout de suite des tours à la frontière.",
             "Сразу строить башни у границы.",
             "立即在边境建造塔楼。",
+            "Natychmiast buduje wieże na granicy.",
         ],
     },
     ActWords {
@@ -820,7 +854,7 @@ pub static ACTS: [ActWords; 9] = [
         n: how_many(10, 1),
         minutes: None,
         games: BOTH,
-        text: ["Tear down", "Abreißen", "Derribar", "Démolir", "Снести", "拆除"],
+        text: ["Tear down", "Abreißen", "Derribar", "Démolir", "Снести", "拆除", "Rozbierz"],
         help: [
             "Tear down some buildings of a kind, the newest first. The last one stays.",
             "Einige Gebäude einer Art abreißen, die neuesten zuerst. Das letzte bleibt stehen.",
@@ -828,6 +862,7 @@ pub static ACTS: [ActWords; 9] = [
             "Démolir quelques bâtiments d'un type, les plus récents d'abord. Le dernier reste.",
             "Снести несколько зданий одного вида, сначала новейшие. Последнее остаётся.",
             "拆除若干同类建筑，从最新的开始。保留最后一座。",
+            "Rozbiera kilka budynków jednego rodzaju, najpierw najnowsze. Ostatni zostaje.",
         ],
     },
     ActWords {
@@ -837,7 +872,7 @@ pub static ACTS: [ActWords; 9] = [
         n: None,
         minutes: None,
         games: BOTH,
-        text: ["Carry this first", "Zuerst tragen", "Llevar esto primero", "Porter ceci d'abord", "Носить это первым", "优先搬运"],
+        text: ["Carry this first", "Zuerst tragen", "Llevar esto primero", "Porter ceci d'abord", "Носить это первым", "优先搬运", "Noś to najpierw"],
         help: [
             "Put a good at the top of the transport order.",
             "Eine Ware an die Spitze der Transportreihenfolge setzen.",
@@ -845,16 +880,17 @@ pub static ACTS: [ActWords; 9] = [
             "Mettre une marchandise en tête de l'ordre de transport.",
             "Поставить товар первым в порядке перевозки.",
             "将某种货物排到运输顺序的最前面。",
+            "Daje towar na samą górę kolejności transportu.",
         ],
     },
     ActWords {
         it: Act::Mood,
         name: "mood",
         of: Of::Trait,
-        n: Some(Number { unit: Unit::Count, from: -100, to: 100, step: 5, usual: 20, text: ["By how much", "Um wie viel", "Cuánto", "De combien", "На сколько", "幅度"] }),
+        n: Some(Number { unit: Unit::Count, from: -100, to: 100, step: 5, usual: 20, text: ["By how much", "Um wie viel", "Cuánto", "De combien", "На сколько", "幅度", "O ile"] }),
         minutes: minutes(10),
         games: BOTH,
-        text: ["Change the character", "Charakter ändern", "Cambiar el carácter", "Changer de caractère", "Изменить характер", "改变性格"],
+        text: ["Change the character", "Charakter ändern", "Cambiar el carácter", "Changer de caractère", "Изменить характер", "改变性格", "Zmień charakter"],
         help: [
             "Raise or lower a trait for a while.",
             "Eine Eigenschaft für eine Weile erhöhen oder senken.",
@@ -862,6 +898,7 @@ pub static ACTS: [ActWords; 9] = [
             "Augmenter ou baisser un trait pendant un moment.",
             "На время повысить или понизить черту характера.",
             "在一段时间内提高或降低某项性格。",
+            "Na jakiś czas podnosi lub obniża jedną cechę.",
         ],
     },
     ActWords {
@@ -871,7 +908,7 @@ pub static ACTS: [ActWords; 9] = [
         n: None,
         minutes: None,
         games: BOTH,
-        text: ["Go to a stage", "Zu einer Phase gehen", "Ir a una fase", "Aller à une phase", "Перейти к этапу", "转到阶段"],
+        text: ["Go to a stage", "Zu einer Phase gehen", "Ir a una fase", "Aller à une phase", "Перейти к этапу", "转到阶段", "Przejdź do etapu"],
         help: [
             "Go on with another stage of the plan, or with the next one.",
             "Mit einer anderen Phase des Plans weitermachen oder mit der nächsten.",
@@ -879,6 +916,7 @@ pub static ACTS: [ActWords; 9] = [
             "Continuer avec une autre phase du plan, ou avec la suivante.",
             "Продолжить с другого этапа плана или со следующего.",
             "继续计划的另一阶段或下一阶段。",
+            "Idzie dalej innym etapem planu albo następnym.",
         ],
     },
 ];
@@ -897,10 +935,10 @@ pub enum Whom {
 }
 
 pub static WHOM: [(Whom, &str, Text); 4] = [
-    (Whom::Easiest, "easiest", ["the worst guarded tower", "den schwächsten Turm", "la torre peor vigilada", "la tour la moins gardée", "слабейшую башню", "防守最薄弱的塔楼"]),
-    (Whom::Weakest, "weakest", ["the weakest enemy", "den schwächsten Gegner", "al enemigo más débil", "l'ennemi le plus faible", "слабейшего врага", "最弱的敌人"]),
-    (Whom::Strongest, "strongest", ["the strongest enemy", "den stärksten Gegner", "al enemigo más fuerte", "l'ennemi le plus fort", "сильнейшего врага", "最强的敌人"]),
-    (Whom::Nearest, "nearest", ["the nearest enemy", "den nächsten Gegner", "al enemigo más cercano", "l'ennemi le plus proche", "ближайшего врага", "最近的敌人"]),
+    (Whom::Easiest, "easiest", ["the worst guarded tower", "den schwächsten Turm", "la torre peor vigilada", "la tour la moins gardée", "слабейшую башню", "防守最薄弱的塔楼", "najsłabiej strzeżoną wieżę"]),
+    (Whom::Weakest, "weakest", ["the weakest enemy", "den schwächsten Gegner", "al enemigo más débil", "l'ennemi le plus faible", "слабейшего врага", "最弱的敌人", "najsłabszego wroga"]),
+    (Whom::Strongest, "strongest", ["the strongest enemy", "den stärksten Gegner", "al enemigo más fuerte", "l'ennemi le plus fort", "сильнейшего врага", "最强的敌人", "najsilniejszego wroga"]),
+    (Whom::Nearest, "nearest", ["the nearest enemy", "den nächsten Gegner", "al enemigo más cercano", "l'ennemi le plus proche", "ближайшего врага", "最近的敌人", "najbliższego wroga"]),
 ];
 
 impl Whom {
@@ -937,7 +975,7 @@ pub static GOALS: [(&str, Unit, i64, i64, i64, Text, Text); 2] = [
         1000,
         10,
         60,
-        ["Soldiers", "Soldaten", "Soldados", "Soldats", "Солдаты", "士兵"],
+        ["Soldiers", "Soldaten", "Soldados", "Soldats", "Солдаты", "士兵", "Żołnierze"],
         [
             "Train until it has so many soldiers, then stop.",
             "Ausbilden, bis sie so viele Soldaten hat, dann aufhören.",
@@ -945,6 +983,7 @@ pub static GOALS: [(&str, Unit, i64, i64, i64, Text, Text); 2] = [
             "Former jusqu'à avoir tant de soldats, puis arrêter.",
             "Обучать, пока не будет столько солдат, потом остановиться.",
             "训练到这么多士兵为止。",
+            "Szkoli, aż będzie miał tylu żołnierzy, potem przestaje.",
         ],
     ),
     (
@@ -953,7 +992,7 @@ pub static GOALS: [(&str, Unit, i64, i64, i64, Text, Text); 2] = [
         2000,
         25,
         200,
-        ["Land", "Land", "Tierra", "Terres", "Земля", "领土"],
+        ["Land", "Land", "Tierra", "Terres", "Земля", "领土", "Ziemia"],
         [
             "Grow fast until it has so much land, in percent of the start; after that hardly at all.",
             "Schnell wachsen, bis sie so viel Land hat (in Prozent vom Anfang), danach kaum noch.",
@@ -961,6 +1000,7 @@ pub static GOALS: [(&str, Unit, i64, i64, i64, Text, Text); 2] = [
             "S'étendre vite jusqu'à avoir tant de terres, en pourcentage du début ; ensuite presque plus.",
             "Быстро расти, пока не будет столько земли (в процентах от начала), затем почти не расти.",
             "快速扩张到这么多领土（相对开局的百分比），之后几乎不再扩张。",
+            "Szybko rośnie, aż będzie miał tyle ziemi, w procentach początku; potem prawie wcale.",
         ],
     ),
 ];
@@ -987,14 +1027,14 @@ pub enum Why {
 }
 
 pub static WHY: [(Why, Text); 8] = [
-    (Why::NoEnemy, ["knows no enemy", "kennt keinen Gegner", "no conoce ningún enemigo", "ne connaît aucun ennemi", "не знает врагов", "没有已知敌人"]),
-    (Why::NoSoldiers, ["nobody to send", "niemand zum Schicken da", "no hay a quién enviar", "personne à envoyer", "некого послать", "无兵可派"]),
-    (Why::NoPlace, ["no place for it", "kein Platz dafür", "no hay sitio", "pas de place", "нет места", "没有位置"]),
-    (Why::Nothing, ["there is none", "nichts davon da", "no hay ninguno", "il n'y en a pas", "ничего такого нет", "没有可用对象"]),
-    (Why::NotHere, ["not in this game", "gibt es in diesem Spiel nicht", "no existe en este juego", "n'existe pas dans ce jeu", "нет в этой игре", "本游戏中没有"]),
-    (Why::Refused, ["the rules do not allow it", "die Regeln erlauben es nicht", "las reglas no lo permiten", "les règles ne le permettent pas", "правила не позволяют", "规则不允许"]),
-    (Why::Peaceful, ["is to attack nobody", "soll niemanden angreifen", "no debe atacar a nadie", "ne doit attaquer personne", "не должен ни на кого нападать", "不得进攻任何人"]),
-    (Why::Already, ["already doing it", "ist schon dabei", "ya lo está haciendo", "c'est déjà en cours", "уже делает", "已在进行"]),
+    (Why::NoEnemy, ["knows no enemy", "kennt keinen Gegner", "no conoce ningún enemigo", "ne connaît aucun ennemi", "не знает врагов", "没有已知敌人", "nie zna żadnego wroga"]),
+    (Why::NoSoldiers, ["nobody to send", "niemand zum Schicken da", "no hay a quién enviar", "personne à envoyer", "некого послать", "无兵可派", "nie ma kogo wysłać"]),
+    (Why::NoPlace, ["no place for it", "kein Platz dafür", "no hay sitio", "pas de place", "нет места", "没有位置", "nie ma na to miejsca"]),
+    (Why::Nothing, ["there is none", "nichts davon da", "no hay ninguno", "il n'y en a pas", "ничего такого нет", "没有可用对象", "nie ma niczego takiego"]),
+    (Why::NotHere, ["not in this game", "gibt es in diesem Spiel nicht", "no existe en este juego", "n'existe pas dans ce jeu", "нет в этой игре", "本游戏中没有", "nie ma tego w tej grze"]),
+    (Why::Refused, ["the rules do not allow it", "die Regeln erlauben es nicht", "las reglas no lo permiten", "les règles ne le permettent pas", "правила не позволяют", "规则不允许", "zasady na to nie pozwalają"]),
+    (Why::Peaceful, ["is to attack nobody", "soll niemanden angreifen", "no debe atacar a nadie", "ne doit attaquer personne", "не должен ни на кого нападать", "不得进攻任何人", "nie ma nikogo atakować"]),
+    (Why::Already, ["already doing it", "ist schon dabei", "ya lo está haciendo", "c'est déjà en cours", "уже делает", "已在进行", "już to robi"]),
 ];
 
 impl Why {

@@ -607,7 +607,7 @@ pub fn object_text(of: Of, name: &str, recipe: &Recipe, language: &str) -> Strin
         Of::Good | Of::Ground => words::good_named(name).map_or(name, |t| words::say(&t.text, language)).into(),
         Of::Enemy => Whom::named(name).map_or(name, |w| w.text(language)).into(),
         Of::Trait => Trait::named(name).map_or(name, |t| words::say(&t.words().text, language)).into(),
-        Of::Stage if name.is_empty() => words::say(&["the next one", "die nächste", "la siguiente", "la suivante", "следующий", "下一个"], language).into(),
+        Of::Stage if name.is_empty() => words::say(&["the next one", "die nächste", "la siguiente", "la suivante", "следующий", "下一个", "następny"], language).into(),
         Of::Stage => match recipe.plan.iter().position(|s| s.key.to_string() == name) {
             Some(i) => stage_text(recipe, i, language),
             None => name.into(),
@@ -618,7 +618,7 @@ pub fn object_text(of: Of, name: &str, recipe: &Recipe, language: &str) -> Strin
 /// The name of a stage, or its place in the plan.
 pub fn stage_text(recipe: &Recipe, at: usize, language: &str) -> String {
     let name = recipe.plan.get(at).map_or("", |s| s.name.as_str());
-    if name.is_empty() { format!("{} {}", words::say(&["Stage", "Phase", "Fase", "Phase", "Этап", "阶段"], language), at + 1) } else { name.into() }
+    if name.is_empty() { format!("{} {}", words::say(&["Stage", "Phase", "Fase", "Phase", "Этап", "阶段", "Etap"], language), at + 1) } else { name.into() }
 }
 
 #[cfg(test)]

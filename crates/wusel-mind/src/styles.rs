@@ -40,7 +40,7 @@ const fn style(id: &'static str, game: GameId, words: (Text, Text), json: &'stat
 
 // Name and what it does, the same in every game.
 const ALL_ROUNDER: (Text, Text) = (
-    ["All-rounder", "Allrounder", "Todoterreno", "Polyvalente", "Универсал", "全能型"],
+    ["All-rounder", "Allrounder", "Todoterreno", "Polyvalente", "Универсал", "全能型", "Wszechstronny"],
     [
         "A bit of everything: grows, arms, and attacks when it is stronger.",
         "Von allem etwas: wächst, rüstet und greift an, wenn sie stärker ist.",
@@ -48,10 +48,11 @@ const ALL_ROUNDER: (Text, Text) = (
         "Un peu de tout : grandit, s'arme et attaque quand elle est plus forte.",
         "Всего понемногу: растёт, вооружается и нападает, когда сильнее.",
         "样样都来：发展、武装，占优时进攻。",
+        "Wszystkiego po trochu: rośnie, zbroi się i atakuje, gdy jest silniejszy.",
     ],
 );
 const RUSHER: (Text, Text) = (
-    ["Rusher", "Überfall", "Asalto rápido", "Assaut éclair", "Натиск", "速攻型"],
+    ["Rusher", "Überfall", "Asalto rápido", "Assaut éclair", "Натиск", "速攻型", "Szturmowiec"],
     [
         "Comes early with few soldiers. Whoever survives that is ahead.",
         "Kommt früh mit wenigen Soldaten. Wer das übersteht, ist im Vorteil.",
@@ -59,10 +60,11 @@ const RUSHER: (Text, Text) = (
         "Arrive tôt avec peu de soldats. Qui y survit prend l'avantage.",
         "Приходит рано с горсткой солдат. Кто выстоит, тот впереди.",
         "早早带少量士兵来袭。撑过去的人就占优势。",
+        "Przychodzi wcześnie z niewieloma żołnierzami. Kto to przetrwa, ma przewagę.",
     ],
 );
 const BUILDER: (Text, Text) = (
-    ["Builder", "Baumeister", "Constructor", "Bâtisseur", "Строитель", "建设型"],
+    ["Builder", "Baumeister", "Constructor", "Bâtisseur", "Строитель", "建设型", "Budowniczy"],
     [
         "Builds a big economy first and a big army from it.",
         "Baut zuerst eine große Wirtschaft auf und daraus ein großes Heer.",
@@ -70,10 +72,11 @@ const BUILDER: (Text, Text) = (
         "Bâtit d'abord une grande économie, puis une grande armée.",
         "Сначала строит большое хозяйство, а из него — большое войско.",
         "先建立强大经济，再以此建立大军。",
+        "Najpierw buduje wielką gospodarkę, a z niej wielką armię.",
     ],
 );
 const TURTLE: (Text, Text) = (
-    ["Turtle", "Schildkröte", "Tortuga", "Tortue", "Черепаха", "龟缩型"],
+    ["Turtle", "Schildkröte", "Tortuga", "Tortue", "Черепаха", "龟缩型", "Żółw"],
     [
         "Stays small behind big towers and lets the others come.",
         "Bleibt klein hinter großen Türmen und lässt die anderen kommen.",
@@ -81,10 +84,11 @@ const TURTLE: (Text, Text) = (
         "Reste petite derrière de grandes tours et laisse venir les autres.",
         "Остаётся маленькой за большими башнями и ждёт остальных.",
         "躲在大塔楼后保持小规模，等别人来攻。",
+        "Zostaje mały za dużymi wieżami i czeka, aż przyjdą inni.",
     ],
 );
 const SETTLER: (Text, Text) = (
-    ["Land grabber", "Landnehmer", "Colonizador", "Conquérant de terres", "Землевладелец", "扩张型"],
+    ["Land grabber", "Landnehmer", "Colonizador", "Conquérant de terres", "Землевладелец", "扩张型", "Zdobywca ziemi"],
     [
         "Takes land as fast as it can, and fights for it later.",
         "Nimmt Land, so schnell sie kann, und kämpft später darum.",
@@ -92,10 +96,11 @@ const SETTLER: (Text, Text) = (
         "Prend des terres aussi vite que possible et se bat pour elles plus tard.",
         "Занимает землю как можно быстрее, а сражается за неё потом.",
         "尽快占领土地，之后再为之而战。",
+        "Zajmuje ziemię tak szybko, jak umie, a walczy o nią później.",
     ],
 );
 const INSATIABLE: (Text, Text) = (
-    ["Insatiable", "Nimmersatt", "Insaciable", "Insatiable", "Ненасытный", "贪得无厌型"],
+    ["Insatiable", "Nimmersatt", "Insaciable", "Insatiable", "Ненасытный", "贪得无厌型", "Nienasycony"],
     [
         "Never has enough: more mines, more gold, more houses, for as long as it lives.",
         "Hat nie genug: immer mehr Minen, mehr Gold, mehr Häuser, solange sie lebt.",
@@ -103,10 +108,11 @@ const INSATIABLE: (Text, Text) = (
         "N'en a jamais assez : plus de mines, plus d'or, plus de maisons, tant qu'elle vit.",
         "Ей всегда мало: больше шахт, больше золота, больше домов, пока жива.",
         "永不满足：只要活着，就要更多矿、更多金、更多房屋。",
+        "Nigdy nie ma dość: więcej kopalń, więcej złota, więcej domów, dopóki żyje.",
     ],
 );
 const RAIDER: (Text, Text) = (
-    ["Raider", "Plünderer", "Saqueador", "Pillard", "Налётчик", "袭扰型"],
+    ["Raider", "Plünderer", "Saqueador", "Pillard", "Налётчик", "袭扰型", "Łupieżca"],
     [
         "Never leaves you alone: small attacks again and again, home before it gets dangerous.",
         "Lässt niemanden in Ruhe: immer wieder kleine Angriffe, und zurück, bevor es gefährlich wird.",
@@ -114,6 +120,7 @@ const RAIDER: (Text, Text) = (
         "Ne laisse personne tranquille : de petites attaques, encore et encore, et retour avant le danger.",
         "Не даёт покоя: снова и снова малые набеги, и домой, пока не стало опасно.",
         "从不让人安宁：一次次小规模进攻，危险前就撤回。",
+        "Nigdy nie daje spokoju: wciąż małe ataki i do domu, zanim zrobi się groźnie.",
     ],
 );
 
