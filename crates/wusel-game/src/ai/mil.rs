@@ -1237,7 +1237,9 @@ impl MilAi {
         };
         let weapons: u32 = [good::SWORD, good::BOW].map(|k| pa.census.stock(k) + in_barracks(k)).into_iter().sum();
         let smelts = pa.census.built(super::eco::b::SMELTGOLD) > 0;
-        let in_danger = self.goals.values().any(|x| x.enemy > x.own);
+        let army = |p: u8| g.ai.eval.get(usize::from(p) - 1).map_or(0, |e| i64::from(e.fighters));
+        let theirs = (1..=g.players.len() as u8).filter(|p| g.enemies(player, *p)).map(army).max().unwrap_or(0);
+        let in_danger = self.goals.values().any(|x| x.enemy > x.own) || army(player) * 100 < theirs * i64::from(skill.watch);
         let gold = pa.census.stock(good::GOLDBAR) + in_barracks(good::GOLDBAR);
         let draw = g.rng.modulo(100);
         let [first, second, _] = skill.mix;

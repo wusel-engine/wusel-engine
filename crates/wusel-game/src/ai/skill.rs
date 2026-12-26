@@ -10,7 +10,37 @@ macro_rules! skill {
         pub(super) struct Skill { $($(#[$doc])* pub $name: $type,)* }
         /// As the original's.
         const USUAL: Skill = Skill { $($name: $usual,)* };
+        impl Skill {
+            /// (While trying things out: `WUSEL_TRIAL3="think=40,pace=150"`.)
+            fn set(&mut self, name: &str, value: &str) {
+                match name {
+                    $(stringify!($name) => self.$name = Trial::read(value),)*
+                    _ => panic!("nobody knows {name}"),
+                }
+            }
+        }
     };
+}
+
+/// (While trying things out.)
+trait Trial {
+    fn read(text: &str) -> Self;
+}
+impl Trial for i32 {
+    fn read(text: &str) -> i32 {
+        text.parse().expect("a number")
+    }
+}
+impl Trial for u32 {
+    fn read(text: &str) -> u32 {
+        text.parse().expect("a number")
+    }
+}
+impl Trial for [u32; 3] {
+    fn read(text: &str) -> [u32; 3] {
+        let n: Vec<u32> = text.split('/').map(Trial::read).collect();
+        [n[0], n[1], n[2]]
+    }
 }
 
 skill! {
@@ -58,6 +88,8 @@ skill! {
     mix: [u32; 3] = [100, 0, 0],
     /// So many weapons may lie about while it waits for gold.
     saves_up: u32 = 0,
+    /// With less than so many percent of the strongest enemy's army it does not wait for gold.
+    watch: i32 = 0,
 }
 
 /// (Measured over all tribes on six maps, 80 minutes: the hard one is ahead of the middle one in more
@@ -90,7 +122,14 @@ const LEVELS: [Skill; 3] = [
 impl PlayerAi {
     /// For what only those do who keep going ([`PlayerAi::sturdy`]).
     pub(super) fn skill(&self) -> Skill {
-        LEVELS[usize::from(self.level.clamp(1, 3)) - 1]
+        static LEVEL: std::sync::OnceLock<[Skill; 3]> = std::sync::OnceLock::new();
+        let of = |level: usize| {
+            let mut s = LEVELS[level];
+            let text = std::env::var(format!("WUSEL_TRIAL{}", level + 1)).unwrap_or_default();
+            text.split(',').filter_map(|x| x.split_once('=')).for_each(|(k, v)| s.set(k.trim(), v.trim()));
+            s
+        };
+        LEVEL.get_or_init(|| [of(0), of(1), of(2)])[usize::from(self.level.clamp(1, 3)) - 1]
     }
 
     pub(super) fn skill_if_sturdy(&self, g: &Game) -> Skill {
