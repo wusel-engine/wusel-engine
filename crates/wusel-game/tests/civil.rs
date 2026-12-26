@@ -237,6 +237,44 @@ fn hunter_shoots_and_brings_meat() {
     assert!(g.entities.settler(w).is_some_and(|s| s.stype == 11));
 }
 
+/// Two hunters never go for the same animal, and one nobody comes for any more is free again.
+#[test]
+fn hunters_do_not_share_an_animal() {
+    use wusel_game::animals::AState;
+    let Some(mut g) = game(ROMAN) else { return };
+    run(&mut g, 1);
+    let huts = [place(&mut g, 1, "HUNTERHUT"), place(&mut g, 1, "HUNTERHUT")];
+    give(&mut g, 1, gd("BOW"), 2);
+    let (at, wc) = (g.entities.get(huts[0]).unwrap().pos, g.entities.building(huts[0]).unwrap().work_center);
+    let eco = g.entity_eco(huts[0]);
+    let mut added = 0;
+    for c in cells_near(at.offset(wc.0, wc.1), 8) {
+        if added < 6 && g.eco_of(c) == eco && g.add_animal(4, c).is_some() {
+            added += 1;
+        }
+    }
+    assert!(added >= 2, "{added} animals");
+    let reserved = |g: &Game| -> Vec<(Id, Pos)> {
+        let alive = g.animals.iter().map(|(_, a)| a).filter(|a| a.hunter != 0 && !matches!(a.state, AState::Dead { .. }));
+        alive.map(|a| (a.hunter, a.pos)).collect()
+    };
+    let target = |g: &Game, hut: Id| match &g.entities.settler(g.entities.building(hut)?.worker)?.activity {
+        Activity::Job(r) => r.target,
+        _ => None,
+    };
+    let both = run_until(&mut g, 8000, |g| {
+        let r = reserved(g);
+        assert!(r.len() < 2 || r[0].0 != r[1].0, "one animal for each hunter: {r:?}");
+        r.len() == 2 && huts.iter().all(|&h| target(g, h).is_some_and(|t| r.iter().any(|x| x.1 == t)))
+    });
+    assert!(both.is_some(), "both hunt at the same time");
+    assert_ne!(target(&g, huts[0]), target(&g, huts[1]));
+    let gone = g.entities.building(huts[0]).unwrap().worker;
+    g.step(&[(1, Command::Demolish { id: huts[0] })]);
+    let free = run_until(&mut g, 100, |g| reserved(g).iter().all(|x| x.0 != gone));
+    assert!(free.is_some(), "his animal is free again");
+}
+
 #[test]
 fn fish_migration_keeps_the_total() {
     let Some(mut g) = game(ROMAN) else { return };
