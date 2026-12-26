@@ -46,6 +46,11 @@ impl Size {
         (v * (3 + self as i32) + 2).div_euclid(4)
     }
 
+    /// From pixels of the largest size to this one's.
+    pub fn of_large(self, v: i32) -> i32 {
+        (v * self.screen() + 384).div_euclid(768)
+    }
+
     /// Edges are rounded one by one: what touches still touches.
     pub fn rect(self, r: Rect) -> Rect {
         let (x, y) = (self.px(r.x), self.px(r.y));

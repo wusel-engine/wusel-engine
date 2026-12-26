@@ -59,6 +59,8 @@ pub enum Act {
 #[derive(Debug, Clone, Default)]
 pub struct Button {
     pub pic: Option<Pic>,
+    /// How far the picture lies from the middle, in pixels of the largest panel.
+    pub off_middle: (i32, i32),
     pub label: String,
     /// A frame around it: what is chosen.
     pub mark: Option<Pic>,
@@ -171,6 +173,14 @@ impl Item {
     pub fn note(mut self, note: String) -> Self {
         if let Kind::Button(b) = &mut self.kind {
             b.note = note;
+        }
+        self
+    }
+
+    /// The picture lies that far from the middle, in pixels of the largest panel.
+    pub fn off_middle(mut self, by: (i32, i32)) -> Self {
+        if let Kind::Button(b) = &mut self.kind {
+            b.off_middle = by;
         }
         self
     }
@@ -508,7 +518,8 @@ fn draw_button(p: &mut Painter, at: Rect, b: &Button, off: bool, over: bool, dow
         p.stretched(Pic::File(stone.sized(p.size as u8)), at, shade);
     }
     if let Some(pic) = b.pic {
-        p.centered(pic, at.moved(by, by), shade);
+        let (x, y) = (p.size.of_large(b.off_middle.0), p.size.of_large(b.off_middle.1));
+        p.centered(pic, at.moved(x + by, y + by), shade);
     }
     if !b.label.is_empty() {
         let (font, lines) = line(p.look, Font::Title, p.size, &b.label, label_width(at, b.plain), at.h);
