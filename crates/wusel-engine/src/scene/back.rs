@@ -19,7 +19,8 @@ use super::like::{Settings, for_sites, soldiers};
 const MOST: usize = 100;
 /// Orders for the same thing that come so soon after each other are taken back together.
 const TOGETHER: Duration = Duration::from_millis(1500);
-/// How long (ticks) it is tried to build where a house was: its goods may lie there.
+/// How long (ticks) it is tried to build where a house was: without the option `small_repairs` its
+/// goods lie there until somebody needs them.
 const CLEARED: u32 = 6000;
 /// How long the ordered site is waited for.
 const PATIENCE: u32 = 600;
@@ -626,6 +627,8 @@ mod tests {
         let Some((g, ids)) = with(&[(building::WOODCUTTERHUT, true)]) else { return };
         let hut = ids[0];
         let mut d = Desk::new(g);
+        // (what is left of a house lies beside its place)
+        d.g.tweaks.small_repairs = true;
         let place = (d.g.entities.get(hut).unwrap().pos, building::WOODCUTTERHUT);
         let middle = d.g.work_center(hut, place.0.offset(4, 4)).unwrap();
         d.order(Command::SetWorkArea { id: hut, at: middle });

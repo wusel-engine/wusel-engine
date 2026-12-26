@@ -315,6 +315,11 @@ pub(super) mod tests {
         let Some((mut g, ids)) = with(&[(hut, true), (hut, true), (store, true), (store, true), (tower, true), (tower, true)]) else { return };
         let [a, b, c, d, x, y] = ids[..] else { unreachable!() };
         assert_eq!([like(&g, a, b), like(&g, a, c), like(&g, a, a)], [vec![], vec![], vec![]]);
+        // (a new tower does not know yet how many soldiers it wants)
+        for _ in 0..500 {
+            g.step(&[]);
+        }
+        assert!([x, y].iter().all(|id| g.mil.towers.contains_key(id)));
         let at = g.work_center(a, g.entities.get(a).unwrap().pos.offset(4, 4)).unwrap();
         let board = wusel_game::ids::good::BOARD;
         let takes = g.entities.building(c).unwrap().accept >> board & 1 != 0;
