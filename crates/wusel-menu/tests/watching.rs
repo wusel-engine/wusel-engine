@@ -108,7 +108,7 @@ fn trying() -> Page {
         Body::Items(Items { chosen: Some(chosen), ..Items::new(slot, all.into_iter().enumerate().map(one).collect()) })
     };
     let slider = Value::Slider { v: 30.0, from: 1.0, to: 240.0, step: 1.0, unit: " min".into() };
-    let set = Entry { id: id("far"), name: "How far around".into(), help: "".into(), value: slider, changed: false, off: false, leads: false };
+    let set = Entry { id: id("far"), name: "How far around".into(), help: "".into(), value: slider, changed: false, off: false, leads: false, mark: None };
     let acts = [("Go on until 1:06:40", Some(Sign::Faster), ""), ("Until a house is finished", None, "")];
     let words = Body::Story { title: "Simulation".into(), text: "Now click on the map: large residence".into(), pic: None };
     let page = state(page("").with("play", buttons("play", &STEPS)), false).with("drawer", signs("part", 1));

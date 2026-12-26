@@ -64,7 +64,7 @@ impl Scene {
     /// What somebody has in hand who tries things ([`crate::lab`]) goes to a point of the view.
     /// False: they have nothing, or there is no land.
     pub fn put_here(&mut self, x: f32, y: f32) -> bool {
-        if !self.session.is_armed() || Minimap::cell_at(&self.session.game().world, x, y).is_some() {
+        if !self.session.is_armed() || self.cell_on_map(x, y).is_some() {
             return false;
         }
         let Some(p) = self.shown_cell(x, y) else { return false };
