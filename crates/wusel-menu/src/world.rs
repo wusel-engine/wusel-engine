@@ -82,7 +82,7 @@ pub struct World {
 
     pub options: Vec<Opt>,
     /// The tabs of the page `options`.
-    pub groups: Vec<Group>,
+    pub groups: Vec<OptTab>,
     /// Lines that set several options alike: `opt-<name>` in the client's texts, and keys.
     pub together: Vec<(String, Vec<String>)>,
     /// Options that belong together, each with a page of their own: a name (`page-topic-<name>`), and keys.
@@ -716,7 +716,7 @@ pub enum Net {
 
 /// A tab of the page `options`: `page-options-tab-<name>`.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Group {
+pub struct OptTab {
     /// `general`, `match`, or the tag of a game.
     pub name: String,
     /// What it shows at first: headings (`page-options-<heading>`, none for an empty one), and keys of

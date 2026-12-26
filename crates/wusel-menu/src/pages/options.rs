@@ -306,14 +306,14 @@ impl Menu {
     }
 
     /// Whether a group names this option.
-    fn names_it(&self, g: &Group, key: &str) -> bool {
+    fn names_it(&self, g: &OptTab, key: &str) -> bool {
         let several = |k: &String| self.world.together.iter().any(|t| t.0 == *k && t.1.iter().any(|x| x == key));
         g.more.iter().any(|k| k == key) || g.first.iter().flat_map(|part| &part.1).any(|k| k == key || several(k))
     }
 
     /// Whether this option stands in the group: an option of all games in the general one, others with
     /// each of their games, and what is a matter of a match only there.
-    fn has(&self, g: &Group, o: &Opt) -> bool {
+    fn has(&self, g: &OptTab, o: &Opt) -> bool {
         if self.world.groups.iter().any(|m| m.name == MATCH && self.names_it(m, &o.key)) {
             return g.name == MATCH;
         }
@@ -334,9 +334,9 @@ impl Menu {
     }
 
     /// The groups that have anything here.
-    fn groups(&self) -> Vec<&Group> {
+    fn groups(&self) -> Vec<&OptTab> {
         let (w, only) = (&self.world, self.only_game());
-        let here = |g: &&Group| match g.name.as_str() {
+        let here = |g: &&OptTab| match g.name.as_str() {
             GENERAL => true,
             MATCH => w.options.iter().any(|o| self.has(g, o) && self.is_of_use(o)),
             game if only.is_empty() => w.installed(game) && w.options.iter().any(|o| self.has(g, o)),
@@ -346,7 +346,7 @@ impl Menu {
     }
 
     /// The group that is open.
-    fn group(&self) -> Option<&Group> {
+    fn group(&self) -> Option<&OptTab> {
         let all = self.groups();
         all.iter().find(|g| g.name == self.at.options.group).or(all.first()).copied()
     }
@@ -363,7 +363,7 @@ impl Menu {
         self.at.options = Options { group, ..Options::default() };
     }
 
-    fn group_name(&self, g: &Group) -> String {
+    fn group_name(&self, g: &OptTab) -> String {
         self.t(&format!("options-tab-{}", g.name))
     }
 
@@ -484,7 +484,7 @@ impl Menu {
 
     /// The tabs an option is in, by their names.
     fn place_of(&self, o: &Opt) -> (usize, String) {
-        let of: Vec<(usize, &Group)> = self.world.groups.iter().enumerate().filter(|(_, g)| self.has(g, o)).collect();
+        let of: Vec<(usize, &OptTab)> = self.world.groups.iter().enumerate().filter(|(_, g)| self.has(g, o)).collect();
         (of.first().map_or(usize::MAX, |g| g.0), of.iter().map(|g| self.group_name(g.1)).collect::<Vec<_>>().join(", "))
     }
 
@@ -626,7 +626,7 @@ impl Menu {
     }
 
     /// The preset, the few of this group under their headings, and all others behind one line.
-    fn group_entries(&self, g: &Group) -> Vec<Entry> {
+    fn group_entries(&self, g: &OptTab) -> Vec<Entry> {
         let general = g.name == GENERAL;
         let mut all = if general { self.ways_out() } else { Vec::new() };
         all.extend(self.preset_entry());
@@ -672,7 +672,7 @@ impl Menu {
     }
 
     /// Everything else a group has, under the names of the categories.
-    fn expert_entries(&self, g: &Group, shown: &BTreeSet<&str>) -> Vec<Entry> {
+    fn expert_entries(&self, g: &OptTab, shown: &BTreeSet<&str>) -> Vec<Entry> {
         let of = |o: &&Opt| self.has(g, o) && self.is_of_use(o) && !self.left_out(o) && !shown.contains(o.key.as_str());
         let mut places = self.at_places(self.world.options.iter().filter(of), |o| self.category_of(o), |o| vec![self.whose(g, o)]);
         if g.name == GENERAL {
@@ -691,7 +691,7 @@ impl Menu {
 
     /// The line of an option in this group. In that of all matches it says for which games it is, if not
     /// for all that are here.
-    fn whose(&self, g: &Group, o: &Opt) -> Entry {
+    fn whose(&self, g: &OptTab, o: &Opt) -> Entry {
         let (e, have) = (self.line_of(o), self.world.have());
         let every = o.games.is_empty() || have.iter().all(|g| o.games.contains(g));
         if g.name != MATCH || !self.only_game().is_empty() || every {

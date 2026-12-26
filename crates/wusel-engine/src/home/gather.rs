@@ -215,8 +215,8 @@ pub fn together(all: &[(&str, &[&str])]) -> Vec<(String, Vec<String>)> {
 }
 
 /// The tabs of the settings.
-pub fn groups() -> Vec<Group> {
-    let one = |g: &wusel_options::Group| Group {
+pub fn groups() -> Vec<OptTab> {
+    let one = |g: &wusel_options::Group| OptTab {
         name: Game::from_name(g.name).map_or(g.name, tag_of).into(),
         first: together(g.first),
         more: keys(g.more),

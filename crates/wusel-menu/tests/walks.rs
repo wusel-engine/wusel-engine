@@ -1144,7 +1144,7 @@ fn every_option_can_be_reached() {
         peoples: Vec::new(),
     };
     let named = |all: &[(&str, &[&str])]| all.iter().map(|(n, keys)| (n.to_string(), keys.iter().map(|k| k.to_string()).collect())).collect();
-    let group = |g: &wusel_options::Group| Group {
+    let group = |g: &wusel_options::Group| OptTab {
         name: Game::from_name(g.name).map_or(g.name, |x| tag(game(&x))).into(),
         first: named(g.first),
         more: g.more.iter().map(|k| k.to_string()).collect(),
@@ -1247,7 +1247,7 @@ fn options_of_one_game() {
         let like = w.options.iter().find(|o| o.key == "hd").cloned().unwrap();
         let of = |key: &str, games: &[GameId]| Opt { key: key.into(), games: games.to_vec(), ..like.clone() };
         w.options.extend([of("two", &[GameId::S2]), of("three", &[GameId::S2, GameId::S3]), of("four", &[GameId::S4])]);
-        w.groups.push(Group { name: "s3".into(), ..Group::default() });
+        w.groups.push(OptTab { name: "s3".into(), ..OptTab::default() });
         w
     };
     let tabs = |d: &Desk| if let Some(Body::Pick(k)) = d.menu.shown().part("tabs") { k.names.iter().map(|n| n.to_string()).collect::<Vec<_>>() } else { panic!("no tabs") };

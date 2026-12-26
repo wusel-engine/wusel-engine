@@ -255,14 +255,14 @@ fn named(all: &[(&str, &[&str])]) -> Vec<(String, Vec<String>)> {
 }
 
 /// The tabs of the options.
-fn groups() -> Vec<Group> {
-    let of = |name: &str, first: &[(&str, &[&str])]| Group { name: name.into(), first: named(first), more: Vec::new() };
+fn groups() -> Vec<OptTab> {
+    let of = |name: &str, first: &[(&str, &[&str])]| OptTab { name: name.into(), first: named(first), more: Vec::new() };
     let rules: [(&str, &[&str]); 2] = [("start", &["start_kind", "start_choose"]), ("players", &["guests"])];
     vec![
         of("general", &[("", &["hints"]), ("picture", &["zoom"]), ("sound", &["music", "effects"]), ("controls", &["repeat"]), ("program", &["updates"])]),
         of("s2", &[("play", &["swamp"])]),
         of("s4", &[("picture", &["hd"]), ("play", &["carriers"])]),
-        Group { more: ["speed", "settlers", "start_time", "start_apart", "start_secret"].map(String::from).to_vec(), ..of("match", &rules) },
+        OptTab { more: ["speed", "settlers", "start_time", "start_apart", "start_secret"].map(String::from).to_vec(), ..of("match", &rules) },
     ]
 }
 
