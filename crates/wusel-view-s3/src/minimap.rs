@@ -247,7 +247,8 @@ pub fn draw_frame(map: &mut Minimap, [x, y, w, h]: [f32; 4]) {
 pub fn landscape_color(landscape: Landscape) -> [u8; 3] {
     use Landscape::*;
     let rgb: u32 = match landscape {
-        Grass | Road => 0x156E15,
+        // rivers cannot be seen on the original's
+        Grass | Road | River1 | River2 | River3 | River4 => 0x156E15,
         DryGrass => 0xAD8432,
         Desert => 0xA09738,
         Earth => 0xA2653E,
@@ -255,7 +256,6 @@ pub fn landscape_color(landscape: Landscape) -> [u8; 3] {
         Snow => 0xC0CDCF,
         Sand | DryEarth => 0xADAB00,
         Flattened | Mountainborderouter => 0x105910,
-        River1 | River2 | River3 | River4 => 0x4786FC,
         Mountainborder => 0x424142,
         // JSettlers has lighter blues for flat water, the original has not
         Water1 | Water2 | Water3 | Water4 | Water5 | Water6 | Water7 | Water8 => 0x00008C,
@@ -267,8 +267,12 @@ pub fn landscape_color(landscape: Landscape) -> [u8; 3] {
         // blue in JSettlers; this is the average of the ground texture
         Mud | Mudborder | Mudborderouter => 0x322201,
     };
-    [(rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8]
+    // (JSettlers has them brighter; measured in the original on flat land and the sea)
+    [16, 8, 0].map(|shift| (((rgb >> shift & 0xFF) * 82 + 50) / 100) as u8)
 }
+
+/// How much brighter a slope is for each step that it rises.
+const RISE: f32 = 0.018;
 
 /// The people of the player who looks.
 const OWN: [u8; 3] = [247, 251, 247];
@@ -322,7 +326,7 @@ fn color(
     // pixel stands for more than one point
     let heights = land.heights();
     let slope = heights.lift(x - 1, y - 2) - heights.lift(x + 1, y + 2);
-    shaded(base, light * (1.0 + 0.025 * slope).clamp(0.5, 1.5))
+    shaded(base, light * (1.0 + RISE * slope).clamp(0.5, 1.5))
 }
 
 #[cfg(test)]
@@ -360,7 +364,7 @@ mod tests {
             [map.rgba[i], map.rgba[i + 1], map.rgba[i + 2]]
         };
         let all = Options::default();
-        assert_eq!(pixel(&scene, all, 50.0, 50.0), [0x15, 0x6E, 0x15]);
+        assert_eq!(pixel(&scene, all, 50.0, 50.0), [17, 90, 17]);
         scene.buildings =
             vec![BuildingView::new(1, 50, 50, Building::Castle, People::Roman, 0)];
         scene.settlers =
@@ -368,7 +372,7 @@ mod tests {
         assert_eq!(pixel(&scene, all, 50.0, 50.0), [0; 3]);
         assert_eq!(pixel(&scene, all, 20.0, 20.0), ui::player_color(1));
         let soldiers = Options { only_soldiers: true, buildings: false, ..all };
-        assert_eq!(pixel(&scene, soldiers, 20.0, 20.0), [0x15, 0x6E, 0x15]);
+        assert_eq!(pixel(&scene, soldiers, 20.0, 20.0), [17, 90, 17]);
         // Those of whoever looks are white, and on land in the players' colours dark.
         scene.players = (0..2).map(|n| PlayerView { color: [200, n, 0], ..PlayerView::new(n, People::Roman) }).collect();
         let mine = Options { viewer: 1, buildings: false, ..all };
