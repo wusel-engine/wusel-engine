@@ -5,6 +5,7 @@
 //! `SU.Map`: what lies and grows on the land, whose it is, and how far it is from here to there.
 
 use super::*;
+use crate::grid::Spiral;
 use crate::path::{WalkerKind, coarse_path};
 use std::collections::BTreeSet;
 
@@ -40,7 +41,7 @@ fn clear(g: &mut Game, places: Vec<Pos>, is_meant: fn(u16) -> bool) -> Vec<Value
     for c in places {
         let i = g.world.idx(c);
         if g.world.deco[i] != 0 && is_meant(g.world.deco[i]) && !ground::is_water(g.world.ground[i]) {
-            remove_object(g, c);
+            g.remove_object(c);
         }
     }
     none()
@@ -51,7 +52,7 @@ pub(super) fn delete_all_objects(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value>
     let only_blocking = a.opt(0, 1) != 0;
     for c in everywhere(g) {
         if !only_blocking || g.world.flag(c, flag::DECO) {
-            remove_object(g, c);
+            g.remove_object(c);
         }
     }
     none()
