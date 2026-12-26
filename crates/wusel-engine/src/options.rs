@@ -90,6 +90,8 @@ pub fn offered(o: &Opt) -> bool {
         "look_tribes" => wusel_match::files::folder(GameId::S3).is_some(),
         // what the own menu of a game is like
         "menus_tidy" | "menus_drawn" => value("menu") == 0,
+        // the other looks have only one
+        "front_page" => value("menu") == crate::home::look::VILLAGE,
         // these looks have no evening
         "menu_hour" => !(0..=3).contains(&value("menu")),
         "fullscreen" | "resizable_window" | "fullscreen_key" | "controller" | "split_screen" => !cfg!(target_os = "android"),

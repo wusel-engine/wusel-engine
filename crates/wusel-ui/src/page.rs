@@ -269,6 +269,13 @@ impl Page {
         Page { id: id.into(), kind: kind.into(), title: title.into(), ..Page::default() }
     }
 
+    /// A first page that is a list of entries as in the menu of one game, with what is seldom needed
+    /// (and has a sign) among them, or the way back: not one whose ways are places of a picture.
+    pub fn is_plain(&self) -> bool {
+        let Some(Body::Items(l)) = self.part("main").filter(|_| &*self.kind == "start") else { return false };
+        l.items.iter().any(|i| i.id == BACK || i.rank == Rank::Small && i.sign.is_some())
+    }
+
     pub fn with(mut self, slot: &'static str, body: Body) -> Page {
         self.parts.push(Part { slot, body });
         self

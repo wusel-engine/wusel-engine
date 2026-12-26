@@ -26,7 +26,7 @@ mod ground;
 pub(crate) mod leave;
 mod installing;
 mod library;
-mod look;
+pub(crate) mod look;
 pub(crate) mod lookup;
 mod matching;
 pub(crate) mod over;

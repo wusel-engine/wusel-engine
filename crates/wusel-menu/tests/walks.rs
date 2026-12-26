@@ -1888,11 +1888,62 @@ fn the_main_menu_in_the_settings() {
         d.say("opt:menu", What::Choose(3 - way));
         assert_eq!((set(&d, "menus_drawn", 1 - drawn), line(&d, "opt:menu").unwrap().1), (1, 3 - way));
     }
+    // the usual look needs no line: the others come with all options, while one is worn, or in a search
+    let mut w = world(1, 1);
+    let looks = ["original", "living", "storybook", "toybox", "village", "oak", "stone"].map(|l| Named::is(l, &format!("Look {l}"))).to_vec();
+    w.options.iter_mut().filter(|o| o.key == "menu").for_each(|o| (o.kind, o.value) = (OptKind::Choice(looks.clone()), 4));
+    let mut d = desk(w);
+    d.show("options");
+    assert_eq!((line(&d, "menu-look"), line(&d, "opt:menu").unwrap().1), (None, 0));
+    d.click("experts");
+    assert_eq!(line(&d, "menu-look").map(|l| (l.0.len(), l.1)), Some((6, 3)));
+    d.say("menu-look", What::Choose(5));
+    d.click("experts");
+    assert_eq!((set(&d, "menu", 6), line(&d, "menu-look").map(|l| l.1)), (1, Some(5)));
+    d.say("menu-look", What::Choose(3));
+    assert_eq!((set(&d, "menu", 4), line(&d, "menu-look")), (1, None));
+    d.say("search", What::Text("look oak".into()));
+    assert!(entries(&d).contains(&"menu-look".to_string()), "{:?}", entries(&d));
+    let mut d = desk(world(1, 1));
+    d.show("options");
     // a search for any of these words leads there, once
     for word in ["style of the game", "as in the original", "look stone"] {
         d.say("search", What::Text(word.into()));
         assert_eq!(entries(&d).iter().filter(|e| *e == "opt:menu").count(), 1, "{word}: {:?}", entries(&d));
     }
+}
+
+/// Whoever wants a plain first page has the entries of a game's menu there, and everything else is one
+/// page further.
+#[test]
+fn a_plain_first_page() {
+    let ids = |d: &Desk| {
+        let page = d.menu.shown();
+        let Some(Body::Items(l)) = page.part("main") else { panic!("no entries") };
+        l.items.iter().map(|i| d.menu.name_of(i.id).to_string()).collect::<Vec<_>>()
+    };
+    let mut d = desk(sample::plain());
+    d.show("start");
+    let first = ["continue", "tutorial", "single", "online", "saves", "behind:support", "options", "editor", "extras", "quit"];
+    assert_eq!(ids(&d), first);
+    d.click("single");
+    assert_eq!((d.menu.page(), &ids(&d)[..2]), ("start", &["campaigns".to_string(), "maps".into()][..]));
+    d.click("back");
+    assert_eq!(ids(&d), first);
+    for (name, page) in [("tutorial", "campaigns"), ("saves", "saves"), ("options", "options"), ("extras", "extras")] {
+        d.click(name);
+        d.wait(0.3);
+        assert_eq!(d.menu.page(), page, "{name}");
+        d.show("start");
+        d.wait(0.3);
+    }
+    // nothing to go on with, and it is the village again as soon as somebody says so
+    let mut d = desk(sample::plain_new());
+    d.show("start");
+    assert_eq!(ids(&d)[0], "tutorial");
+    d.menu.world.options.iter_mut().filter(|o| o.key == "front_page").for_each(|o| o.value = 0);
+    d.menu.refresh(&mut d.ui);
+    assert!(ids(&d).contains(&"campaigns".to_string()) && !d.menu.shown().is_plain());
 }
 
 /// Whoever plays as in the original has no friends' list and no ladder, but others to play with.
@@ -5569,7 +5620,6 @@ fn nobody_is_sent_away_after_a_match() {
 /// the match, and what everybody had at the moment somebody points at. The replay goes from there.
 #[test]
 fn the_statistics_can_be_read_and_lead_into_the_replay() {
-    use wusel_ui::ui::Grip;
     let mut world = sample::full();
     if let Some(r) = &mut world.result {
         (r.text, r.rewatch) = (String::new(), true);
@@ -5637,6 +5687,17 @@ fn the_curves_of_a_crowd() {
     assert_eq!(shown(&d).len(), 100);
     d.click("curves:best");
     assert_eq!(shown(&d), first);
+    // there is room for one button: the second views are among the numbers
+    assert_eq!(d.at("more"), None);
+    let all = d.menu.world.result.as_ref().unwrap().courses.len();
+    d.say("subject", What::Choose(all + 2));
+    assert_eq!(d.menu.curves_now().0, "Share of land");
+    d.say("subject", What::Choose(all));
+    d.wait(0.3);
+    assert_eq!(d.at("curves:all"), None);
+    assert_eq!(d.menu.curves_now().0, "Occupations");
+    d.say("subject", What::Choose(0));
+    assert_eq!(d.menu.curves_now().0, "Settlers");
 }
 
 /// Whoever may cheat gets to everybody in the match, and from there to all that can be done for

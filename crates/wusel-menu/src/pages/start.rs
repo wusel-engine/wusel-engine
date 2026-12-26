@@ -39,6 +39,9 @@ impl Menu {
         if let Some(g) = self.world.only {
             return self.start_of(g);
         }
+        if self.wants_plain() {
+            return self.start_plain();
+        }
         let (w, can) = (&self.world, &self.world.can);
         let mut main = Vec::new();
         if let Some(last) = &w.last {
@@ -124,7 +127,7 @@ impl Menu {
     }
 
     /// The ways that are not needed for playing.
-    fn seldom(&self) -> Vec<Item> {
+    pub(super) fn seldom(&self) -> Vec<Item> {
         let (w, can) = (&self.world, &self.world.can);
         let way = |name: &str, sign| self.button(name, name, Some(sign), Rank::Normal);
         let mut all = vec![way("replays", Sign::Play)];
