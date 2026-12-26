@@ -5,7 +5,9 @@
 //! ground moved up; the measures differ, and what is beyond the edges.
 
 use crate::landscape::{HEIGHT_PX, TILE_H, TILE_W};
-use wusel_map_ui::eye::Eye;
+use wusel_map::grid::Hex;
+use wusel_map_ui::canvas::cloth::{self, Patch, Tint};
+use wusel_map_ui::eye::{Eye, Measure};
 use wusel_match::Match;
 use wusel_match::starts::Node;
 use wusel_view_s2::scene::Grid as Grid2;
@@ -196,6 +198,16 @@ impl Ground {
         }
     }
 
+    /// Colours over the land.
+    pub fn cloth(&self, eye: &Eye, tint: impl Fn(Node) -> Option<Tint>) -> Vec<Patch> {
+        let measure = Measure { across: self.across, down: self.down, lift: 1.0 };
+        let far = |p: Hex| if self.slanted { (p.a, p.b) } else { (p.a - ((p.b + 1) >> 1), p.b) };
+        cloth::lay(eye, &measure, self.highest.ceil() as u16, 0.0, |p| {
+            let far = far(p);
+            Some((self.lift(far), tint(self.wrap(far)?)))
+        })
+    }
+
     /// The node that is seen nearest to `at` of those that are `good`, so many
     /// pixels around it.
     pub fn beside(&self, eye: &Eye, at: Far, far: f32, good: impl Fn(Node) -> bool) -> Option<Node> {
@@ -247,6 +259,24 @@ mod tests {
             let good = |n: Node| n == (20, 23) || n == (24, 20);
             assert_eq!(g.beside(&eye, at, 32.0, good), Some((20, 23)));
             assert_eq!(g.beside(&eye, at, 8.0, good), None);
+        }
+    }
+
+    #[test]
+    fn colours_lie_where_the_nodes_are() {
+        for g in all() {
+            let eye = Eye { middle: (300.0, 250.0), zoom: 1.0, size: (400, 300) };
+            let mut seen = 0;
+            g.each(&eye, 1, |_, node, at| {
+                if !(0.0..400.0).contains(&at.0) || !(0.0..300.0).contains(&at.1) {
+                    return;
+                }
+                let all = g.cloth(&eye, |n| (n == node).then(|| Tint::plain([255; 4])));
+                let here = all.iter().any(|p| (p.across[0]..p.across[2]).contains(&at.0) && (p.tops[1]..p.lows[1]).contains(&at.1));
+                assert!(here, "{node:?} at {at:?}");
+                seen += 1;
+            });
+            assert!(seen > 300, "{seen}");
         }
     }
 

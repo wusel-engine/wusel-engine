@@ -225,7 +225,7 @@ impl Plan {
 }
 
 /// The lists whose game stays chosen.
-const LISTS: [&str; 8] = ["campaigns", "maps", "library", "saves", "replays", "numbers", "chains", "online"];
+const LISTS: [&str; 9] = ["campaigns", "maps", "library", "saves", "replays", "numbers", "chains", "book", "online"];
 
 impl Menu {
     // ---- what to keep ----
@@ -326,6 +326,7 @@ impl Menu {
             "replays" => (&at.replays.game, BTreeMap::new()),
             "numbers" => (&at.numbers.list.game, chosen(&[("changed", 2)], &[at.numbers.only_changed.into()])),
             "chains" => (&at.chains.list.game, BTreeMap::new()),
+            "book" => (&at.book.list.game, BTreeMap::new()),
             _ => (&at.online.rooms.game, chosen(&[("tab", 2)], &[at.online.tab])),
         };
         Left { game: game.clone(), filters, ..Left::default() }

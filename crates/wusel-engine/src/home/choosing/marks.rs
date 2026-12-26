@@ -4,6 +4,7 @@
 //! the teams, where everybody is, and the place under somebody's pointer.
 
 use super::ground::{Far, Ground};
+use wusel_map_ui::canvas::cloth::{Patch, Tint};
 use wusel_map_ui::canvas::dots::{Dot, Form};
 use wusel_map_ui::eye::Eye;
 use wusel_match::GameId;
@@ -56,7 +57,8 @@ pub struct Pencil<'a> {
     pub spots: &'a Spots,
     pub eye: Eye,
     pub ui: &'a mut Ui,
-    /// On the ground, below `list`.
+    /// On the ground, below `dots` and `list`.
+    pub cloth: Vec<Patch>,
     pub dots: Vec<Dot>,
     pub list: List,
 }
@@ -76,14 +78,9 @@ impl Pencil<'_> {
 
     /// The land of the teams: tinted, with an edge.
     pub fn fields(&mut self, fields: &[Field]) {
-        let (across, down) = (self.ground.across * self.eye.zoom, self.ground.down * self.eye.zoom);
-        let step = (self.px(18.0).max(9.0) / across).ceil().max(1.0);
-        let half = (across * step / 2.0, down * step * 0.667);
-        let (spots, dots) = (self.spots, &mut self.dots);
-        self.ground.each(&self.eye, step as i32, |_, node, at| {
-            if let Some(f) = fields.iter().find(|f| spots.inside(&f.rect, node)) {
-                dots.push(Dot::new(Form::Tile, at, half, faded(f.color, if f.own { 0.2 } else { 0.13 })));
-            }
+        self.cloth = self.ground.cloth(&self.eye, |node| {
+            let f = fields.iter().find(|f| self.spots.inside(&f.rect, node))?;
+            Some(Tint::plain(faded(f.color, if f.own { 0.2 } else { 0.13 })))
         });
         for f in fields {
             self.edge(f);

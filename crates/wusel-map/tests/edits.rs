@@ -19,6 +19,14 @@ fn random_tool(r: &mut Random, ground: Game) -> Tool {
         None => r.below(16) as u16,
     };
     let object = |r: &mut Random| {
+        let own: &[&str] = match ground {
+            Game::S1 => &["s1:tree_1", "s1:stone_4", "s1:cactus_1", "s1:water_tree_1"],
+            Game::Widelands => &["wl:oak_summer_old", "wl:greenland_rocks3", "wl:ashes", "wl:addon_thing"],
+            _ => &[],
+        };
+        if r.below(3) > 0 && !own.is_empty() {
+            return (own[r.below(own.len() as u32) as usize].to_owned(), 1 + r.below(3));
+        }
         let names = ["s4:tree01a", "s4:stonemine1_12", "s2:tree_2.3", "s3:reed_1", "s4:reeve1", "s2:granite_1.6"];
         (names[r.below(names.len() as u32) as usize].to_owned(), 1 + r.below(3))
     };
@@ -90,7 +98,7 @@ fn many_edits(ground: Game, symmetry: Symmetry, seed: u64) {
                 };
                 e.place_thing("s2:bakery", thing).unwrap();
             }
-            2 => e.erase_things(r.below(len) as usize, 6),
+            2 => e.erase_things(None, r.below(len) as usize, 6, ThingKind::Building),
             3 => {
                 let from = r.below(len) as usize;
                 let clip = copy(e.doc(), &e.grid().around(from, 5), from);
@@ -186,6 +194,26 @@ fn s2_mirrored() {
     many_edits(Game::S2, Symmetry::Eight, 5);
 }
 
+#[test]
+fn s1() {
+    many_edits(Game::S1, Symmetry::None, 6);
+}
+
+#[test]
+fn s1_mirrored() {
+    many_edits(Game::S1, Symmetry::HalfTurn, 7);
+}
+
+#[test]
+fn widelands() {
+    many_edits(Game::Widelands, Symmetry::None, 8);
+}
+
+#[test]
+fn widelands_mirrored() {
+    many_edits(Game::Widelands, Symmetry::Eight, 9);
+}
+
 /// Everything painted with a symmetry is exactly symmetric.
 #[test]
 fn mirrored_strokes_stay_mirrored() {
@@ -194,6 +222,10 @@ fn mirrored_strokes_stay_mirrored() {
         (Game::S3, Symmetry::HalfTurn),
         (Game::S2, Symmetry::LeftRightUpDown),
         (Game::S2, Symmetry::RepeatBoth),
+        (Game::S1, Symmetry::HalfTurn),
+        (Game::S1, Symmetry::RepeatBoth),
+        (Game::Widelands, Symmetry::LeftRightUpDown),
+        (Game::Widelands, Symmetry::RepeatBoth),
     ] {
         let mut r = Random::new(8);
         let mut e = Editor::new(Document::new(ground, 0, 48, 48).unwrap());
@@ -211,14 +243,19 @@ fn mirrored_strokes_stay_mirrored() {
                 // light comes from one side; triangles are looked at below;
                 // what can be built depends on the door at the lower right
                 let skip = [Layer::Light, Layer::Site, Layer::Area].contains(&l)
-                    || (ground == Game::S2 && matches!(l, Layer::Ground | Layer::Ground2));
+                    || (ground.has_triangles() && matches!(l, Layer::Ground | Layer::Ground2));
+                // fish of Settlers I need water to the right of and below their point
+                let of = |i| match e.doc().get(l, i) {
+                    v if ground == Game::S1 && l == Layer::Resource && Resource::read(v).is_some_and(|r| r.0 == Resource::Fish) => 0,
+                    v => v,
+                };
                 for i in (0..e.grid().len()).filter(|_| !skip) {
                     for (j, _) in images.of(e.grid(), i) {
-                        assert_eq!(e.doc().get(l, i), e.doc().get(l, j), "{ground:?} {l:?} {tool:?}");
+                        assert_eq!(of(i), of(j), "{ground:?} {l:?} {tool:?}");
                     }
                 }
             }
-            if ground == Game::S2 {
+            if ground.has_triangles() {
                 let at = |(i, second)| e.doc().get(if second { Layer::Ground2 } else { Layer::Ground }, i);
                 for i in 0..e.grid().len() {
                     for second in [false, true] {

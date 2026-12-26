@@ -46,6 +46,8 @@ fn face(symbol: Symbol) -> Face {
         Symbol::Box => Face::Whole(183),
         Symbol::Signals => Face::Part(203, [4.0, 0.0, 50.0, 30.0]),
         Symbol::Look => Face::Own,
+        // (its list of messages is where one writes: the button is only for other games)
+        Symbol::Chat => Face::Own,
         Symbol::Attack => Face::Part(205, [6.0, 0.0, 45.0, 30.0]),
         Symbol::Help => Face::Whole(338),
     }
@@ -188,7 +190,7 @@ mod tests {
                 assert!(w * k <= room && h * k <= room && k <= 3.0, "{w}x{h} in {side}: {k}");
             }
         }
-        assert!(Symbol::ALL.into_iter().filter(|s| face(*s) == Face::Own).eq([Symbol::Look]));
+        assert!(Symbol::ALL.into_iter().filter(|s| face(*s) == Face::Own).eq([Symbol::Look, Symbol::Chat]));
     }
 
     /// Every tribe's pictures have the ground with its rim, and what is on the buttons (with the

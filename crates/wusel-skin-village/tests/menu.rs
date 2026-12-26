@@ -5,13 +5,16 @@
 
 use crate::desk;
 use desk::{Desk, screens};
-use std::time::{Duration, Instant};
+use std::{
+    rc::Rc,
+    time::{Duration, Instant},
+};
 use wusel_input::device::PadButton as B;
 use wusel_menu::{
     KINDS, sample, usual,
     world::{Installing, Settled, World},
 };
-use wusel_ui::{node::id, screen::Screen};
+use wusel_ui::{node::id, screen::Screen, skin::Plain};
 
 /// Built without optimization: it is slow then, and the tests make allowances for it.
 const SLOW: bool = cfg!(debug_assertions) && option_env!("WUSEL_OPTIMISED").is_none();
@@ -177,6 +180,10 @@ fn the_setup_is_seen_whole() {
                     if !d.ui.rect(id(button)).is_some_and(|r| r.h > 0.0 && screen.h >= r.bottom() && r.y >= 0.0) {
                         out.push(format!("no {button}"));
                     }
+                    // (the scene is above the ways to go)
+                    if (size, state) == ("window 200 %", "new") && !d.ui.rect(id("setup-install")).is_some_and(|r| r.y > screen.h * 0.4) {
+                        out.push("no scene".into());
+                    }
                     out.extend(d.ui.texts().iter().filter(|t| t.text.contains("{$")).map(|t| format!("a gap in \"{}\"", t.text)));
                     wrong.extend(out.into_iter().map(|p| (p, format!("{size}, {state}, {language}"))));
                 }
@@ -221,36 +228,43 @@ fn a_walk_by_chance() {
     });
 }
 
-/// Laid out and painted again, as after every change.
+/// Laid out and painted again, as after every change. The same page in a skin without anything
+/// takes its turns in the same moments: where much else runs both are slow, and then only a page
+/// is too slow that takes much longer than that one.
 #[test]
 fn a_page_takes_less_than_a_millisecond() {
     if SLOW {
         return;
     }
+    const ENOUGH: Duration = Duration::from_millis(1);
     let mut slow = Vec::new();
     for kind in kinds("full") {
-        let mut d = Desk::new(false, "en", Screen::new(1920.0, 1080.0), sample::full());
-        d.show(kind);
-        let page = d.menu.shown();
-        let mut best = Duration::MAX;
+        let screen = Screen::new(1920.0, 1080.0);
+        let mut both = [Desk::new(false, "en", screen, sample::full()), Desk::with(Rc::new(Plain::default()), false, "en", screen, sample::full())];
+        both.iter_mut().for_each(|d| d.show(kind));
+        let pages = both.each_ref().map(|d| d.menu.shown());
+        let mut best = [Duration::MAX; 2];
         for n in 0..300 {
-            // (where much else runs, thirty tries may all meet a busy moment)
+            // (thirty tries may all meet a busy moment)
             if n >= 30 {
-                if best < Duration::from_millis(1) {
+                if best[0] < ENOUGH {
                     break;
                 }
                 std::thread::sleep(Duration::from_millis(2));
             }
-            d.ui.set(kind, page.clone());
-            d.now += 1.0;
-            let t = Instant::now();
-            d.ui.tick(d.now);
-            d.ui.paint(d.now);
-            best = best.min(t.elapsed());
+            for ((d, page), best) in both.iter_mut().zip(&pages).zip(&mut best) {
+                d.ui.set(kind, page.clone());
+                d.now += 1.0;
+                let t = Instant::now();
+                d.ui.tick(d.now);
+                d.ui.paint(d.now);
+                *best = t.elapsed().min(*best);
+            }
         }
-        println!("{kind}: {best:.0?}");
-        if best >= Duration::from_millis(1) {
-            slow.push(format!("{kind}: {best:.0?}"));
+        let [own, plain] = best;
+        println!("{kind}: {own:.0?}, {plain:.0?} in a skin without anything");
+        if own >= ENOUGH.max((plain * 3 / 2).min(ENOUGH * 3)) {
+            slow.push(format!("{kind}: {own:.0?}, {plain:.0?} in a skin without anything"));
         }
     }
     assert!(slow.is_empty(), "{slow:?}");

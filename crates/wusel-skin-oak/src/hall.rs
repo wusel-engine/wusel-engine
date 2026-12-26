@@ -27,7 +27,7 @@ pub fn trade(kind: &str) -> Trade {
         "free" | "starts" | "modes" | "choosing" => ("free", HOUSE),
         "people" | "players" | "seat" | "tribe" => ("people", ARMS),
         "map" | "maps" => ("maps", HOUSE),
-        "library" | "sources" | "chains" | "help" => ("library", HOUSE),
+        "library" | "sources" | "chains" | "help" | "book" => ("library", HOUSE),
         "generator" | "map-key" => ("generator", HOUSE),
         "ranked" => ("ranked", ARMS),
         "online" => ("online", SHIP),
@@ -846,6 +846,8 @@ impl<'a> Maker<'a> {
                     let mut n = column(o.iter().map(skin::entry).collect()).gap(6.0);
                     let mut high = h;
                     if asks && !single && !s.side && s.h > 700.0 {
+                        // (the height of a setting is a guess to the pixel: many of them need a little more)
+                        high += 0.7 * o.len() as f32;
                         let (all, told) = settings(o, w, true, self.room.finger);
                         if all.iter().all(|p| p.1 < f32::MAX) {
                             most_told = told;

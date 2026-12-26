@@ -353,3 +353,28 @@ fn settlers_2_missions_begin_as_the_list_says() {
         }
     }
 }
+
+/// With several copies of a game, what one lacks comes from another; the same map with a title in
+/// another language is no other map.
+#[test]
+fn copies_of_a_game_together() {
+    for g in [GameId::S2, GameId::S3, GameId::S4] {
+        let copies = wusel_match::files::folders(g);
+        if copies.len() < 2 {
+            eprintln!("{g:?}: not twice here, not tested");
+            continue;
+        }
+        let maps = wusel_match::lends::maps(g);
+        maps.iter().for_each(|m| println!("{g:?}: {}", m.path.display()));
+        assert!(maps.iter().all(|m| !m.path.starts_with(&copies[0]) && m.path.is_file()));
+        for (copy, lent) in wusel_match::lends::lent(g, Language::German.number()) {
+            println!("{g:?}: {} lends {lent:?}", copy.display());
+        }
+        let files = wusel_match::lends::files(g);
+        assert!(files.iter().all(|f| !f.names.is_empty() && f.names.iter().all(|n| f.from.join(n).is_file())), "{files:?}");
+        let mut list = MapList::start(Request::new(Language::German));
+        list.wait();
+        let read = |m: &wusel_match::lends::Map| list.maps.iter().any(|e| e.path() == Some(&m.path)) || list.broken.iter().any(|b| b.0 == m.path);
+        assert!(maps.iter().all(read), "in the list, too");
+    }
+}

@@ -93,6 +93,12 @@ pub trait Platform: Send + Sync {
     fn manages_updates(&self) -> bool {
         false
     }
+    /// Where one opens or joins a match, a small button tells of the Warpzone build, which finds
+    /// players over the internet (until the player refuses it). Not in a program that another
+    /// one looks after; whoever has online play of their own says `false`.
+    fn offers_warpzone(&self) -> bool {
+        !self.manages_updates()
+    }
     /// The player may have everything copied into a folder beside the program (the options offer
     /// it). Not where the platform keeps more than we know of, such as accounts.
     fn can_keep_beside(&self) -> bool {

@@ -330,8 +330,9 @@ pub fn unfold(work: &Work, file: &Path, name: &str, get: Option<&Get>, limits: u
             Ok(Content { files: unpack::unpack(file, work.path(), keep, limits, watch)? })
         }
         // the original writes saved games with a program inside as ".map"
-        unpack::FileKind::Foreign(_) if has_ending(name, &MAP_ENDINGS) => Err(Error::SavedGame),
+        unpack::FileKind::Foreign(_) | unpack::FileKind::Setup if has_ending(name, &MAP_ENDINGS) => Err(Error::SavedGame),
         unpack::FileKind::Foreign(what) => Err(Error::ForeignArchive(what)),
+        unpack::FileKind::Setup => Err(Error::ForeignArchive(crate::error::Foreign::Program)),
         _ => {
             let name = crate::names::safe_file(name);
             if !has_ending(&name, &ENDINGS) {
@@ -356,7 +357,7 @@ pub fn check_maps(work: &Work, content: &mut Content, check: &Check, stop: &Stop
     let list: Vec<&Unpacked> = content.files.iter().filter(|f| has_ending(&f.name, &MAP_ENDINGS)).collect();
     let results = read_all(&list, stop, |f| {
         let path = work.path().join(&f.name);
-        if let Ok(unpack::FileKind::Foreign(_)) = unpack::kind_of(&path) {
+        if let Ok(unpack::FileKind::Foreign(_) | unpack::FileKind::Setup) = unpack::kind_of(&path) {
             return Err(Error::SavedGame);
         }
         check_one(&path, check)

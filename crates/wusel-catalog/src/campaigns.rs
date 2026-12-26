@@ -11,7 +11,7 @@ mod wl;
 use crate::{Language, Text, files::Files, texts::opening};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use wusel_match::GameId;
+use wusel_match::{GameId, lends};
 
 /// What part of its game a campaign is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -125,7 +125,15 @@ impl Mission {
 /// language changes, not per frame.
 pub fn all(language: Language) -> Vec<Campaign> {
     let games = GameId::ALL.into_iter();
-    games.flat_map(|g| of(g, wusel_match::files::folder(g).as_deref(), language)).collect()
+    let mut all: Vec<Campaign> = games.flat_map(|g| of(g, wusel_match::files::folder(g).as_deref(), language)).collect();
+    // what the copy in use lacks, another one may have
+    for c in all.iter_mut().filter(|c| !c.missing.is_empty()) {
+        for m in c.missions.iter_mut().filter(|m| m.map.path.is_none()) {
+            m.map.path = lends::mission(c.game, &m.map.name);
+        }
+        c.missing = missing(&c.missions);
+    }
+    all
 }
 
 /// The campaigns of one game; `folder` = `None`: it is not installed.

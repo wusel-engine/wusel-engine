@@ -36,6 +36,8 @@ fn sides(g: GameId) -> (u32, u32, u32) {
     let (_, longest) = longest_sides(g);
     match g {
         GameId::S4 | GameId::S3 => (128, longest, 64),
+        // (the game itself has no smaller ones)
+        GameId::Wl => (64, longest, 16),
         _ => (32, longest, 16),
     }
 }
@@ -48,11 +50,14 @@ fn is_square(g: GameId) -> bool {
 /// As in `Land::ALL`. Names for ever: they are in `Out::NewMap`.
 const GROUNDS: [&str; 6] = ["green", "desert", "winter", "swamp", "wasteland", "dark"];
 
-/// What a whole map of the game can be made of, by number: in Settlers II
-/// nobody can walk on a swamp, and only Settlers IV has a Dark Tribe's land.
+/// What a whole map of the game can be made of, by number: in Settlers II and Widelands
+/// nobody can walk on a swamp, and only Settlers IV has a Dark Tribe's land. In Settlers I
+/// people build on grass and nowhere else.
 fn grounds(g: GameId) -> Vec<usize> {
     let has = |name: &str| match name {
-        "swamp" => g != GameId::S2,
+        "green" => true,
+        _ if g == GameId::S1 => false,
+        "swamp" => !matches!(g, GameId::S2 | GameId::Wl),
         "dark" => g == GameId::S4,
         _ => true,
     };
@@ -62,7 +67,7 @@ fn grounds(g: GameId) -> Vec<usize> {
 impl Menu {
     /// Games the editor can make maps for here.
     fn editor_games(&self) -> Vec<GameId> {
-        self.own_first(self.world.have().into_iter().filter(|g| *g != GameId::S1))
+        self.own_first(self.world.have())
     }
 
     /// What was chosen for a new map, to keep it.
@@ -147,13 +152,13 @@ impl Menu {
             entry("new-players", Value::Slider { v: ed.players as f32, from: 1.0, to: most_players(game) as f32, step: 1.0, unit: " ".into() }),
             entry("new-ground", Value::Choice { names: ground_names, at: grounds.iter().position(|n| *n == ed.ground).unwrap_or(0) }),
         ];
+        if grounds.len() < 2 {
+            entries.pop();
+        }
         if is_square(game) {
             entries.remove(2);
         }
-        let mut act = vec![self.main("create", "create", Some(Sign::Check))];
-        if has_sketches(game) {
-            act.push(self.small("sketch", "sketch", Some(Sign::Brush)));
-        }
+        let act = vec![self.main("create", "create", Some(Sign::Check)), self.small("sketch", "sketch", Some(Sign::Brush))];
         p.with("main", Body::Options(entries.into()))
             .with("act", Body::Items(Items::new("new-map-act", act)))
             .with("help", Body::Explain(2))
@@ -201,9 +206,6 @@ impl Menu {
             (What::Press, "generator") => {
                 self.at.generator.for_editor = true;
                 self.open(ui, "generator");
-                if self.at.generator.recipe.game == GameId::S1 {
-                    self.generator_for(self.editor_games().first().copied().unwrap_or_default());
-                }
             }
             (What::Press, _) if name == "open" || name.starts_with("recent:") => {
                 let items = self.recent_items();
@@ -218,11 +220,6 @@ impl Menu {
             _ => _ = self.follow(ui, e, name),
         }
     }
-}
-
-/// Games the generator makes land for.
-fn has_sketches(g: GameId) -> bool {
-    matches!(g, GameId::S2 | GameId::S3 | GameId::S4)
 }
 
 fn most_players(g: GameId) -> u8 {

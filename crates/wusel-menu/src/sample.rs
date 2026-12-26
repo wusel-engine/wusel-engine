@@ -205,6 +205,7 @@ fn map(n: usize) -> MapEntry {
         source: if n % 41 == 40 { "wl".into() } else { tag(game).into() },
         what: Map::File(format!("/maps/{}/{n}.map", tag(game)).into()),
         name: words(&name),
+        titles: Vec::new(),
         author: (n % 3 == 0).then(|| "A. Player".into()),
         width: side,
         height: if n % 5 == 0 { side / 2 } else { side },
@@ -391,7 +392,7 @@ fn copies() -> Vec<GameCopy> {
     };
     vec![
         GameCopy { used: true, ..copy("s2", "Gold Edition", "Deutsch", "/games/settlers2") },
-        GameCopy { added: true, ..copy("s2", "History Edition", "English, Français, Deutsch", "/home/anna/Settlers 2") },
+        GameCopy { added: true, lends: Lends { music: true, maps: 2, ..Lends::default() }, ..copy("s2", "History Edition", "English, Français, Deutsch", "/home/anna/Settlers 2") },
         GameCopy { lacks: Some("GFX, SND".into()), ..copy("s2", "", "", "/old/S2") },
         GameCopy { used: true, ..copy("s3", "History Edition", "English, Deutsch", "/games/The Settlers 3 – History Edition with a long name") },
         GameCopy { used: true, ..copy("s4", "History Edition", "English, Deutsch, Polski", "/games/settlers4") },
@@ -571,6 +572,9 @@ pub fn full() -> World {
         broken: (n == 4).then(|| "The files of Settlers III are missing.".into()),
         picture: (n % 4 > 0).then(|| Picture::Save(format!("save-{n}"))),
         cheated: n % 8 == 2,
+        players: (n % 5) as u8,
+        unsaved: n == 6,
+        written: 1_760_000_000 - 7200 * n as u64,
     };
     let replay = |n: usize| Replay {
         id: format!("replay-{n}"),
@@ -664,6 +668,7 @@ pub fn full() -> World {
         people: vec![Local { seat: 0, name: "Anna".into(), device: Device::Controller }],
         last: Some(Last { title: "The Dark Tribe".into(), note: "Mission 8, 0:42:10".into(), save: Some("save-1".into()) }),
         saves: (0..120).map(save).collect(),
+        saving: Some(saving()),
         replays: (0..45).map(replay).collect(),
         options: options(),
         groups: groups(),
@@ -708,6 +713,14 @@ pub fn full() -> World {
             free: Some(48 << 30),
             rows: vec![own_copy("s2", 60 << 20, 0, true), own_copy("s3", 790 << 20, 0, false), own_copy("s4", 1200 << 20, 340 << 20, false), own_copy("hd", 4700 << 20, 0, false)],
             ..OwnCopies::default()
+        }),
+        edition: Some(Edition {
+            folder: "/media/anna/STICK".into(),
+            free: Some(28 << 30),
+            rows: [("program", 124 << 20), ("s2", 60 << 20), ("s3", 790 << 20), ("s4", 1200 << 20), ("hd", 4700 << 20), ("fetched", 210 << 20), ("settings", 40 << 10), ("saves", 35 << 20)]
+                .map(|(tag, bytes)| EditionPart { tag: tag.into(), bytes, on: tag != "hd" })
+                .into(),
+            ..Edition::default()
         }),
         keeping: Keeping { here: "/home/anna/.local/share/wusel-engine".into(), beside: "/opt/Wusel Engine/portable".into(), can_install: true, ..Keeping::default() },
         origins: (0..600).step_by(11).map(map).filter_map(|m| Some((m.path()?.to_path_buf(), Arc::new(origin(tag(m.game)))))).collect(),
@@ -913,8 +926,15 @@ pub fn empty() -> World {
         welcome: vec!["updates".into(), "crashes".into()],
         library_state: Net::Failed("There is no connection.".into()),
         sources: sources(false),
+        saving: Some(saving()),
         ..World::default()
     }
+}
+
+/// What the page with the savegames of a match knows of it.
+pub fn saving() -> Saving {
+    let name = "Green Valley - 24 Dec 20.15".into();
+    Saving { map: "Green Valley".into(), can_load: true, name, lost: "This match was last saved 7 minutes ago.".into(), ..Saving::default() }
 }
 
 /// What people can find on the page about the games (kind `files`) as the first page of all, for

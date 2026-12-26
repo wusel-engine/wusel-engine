@@ -149,6 +149,20 @@ impl Value {
     }
 }
 
+/// Games there are maps for.
+pub const GAMES: [Game; 5] = [Game::S1, Game::S2, Game::S3, Game::S4, Game::Widelands];
+
+/// The style of a world that Settlers I itself makes from a number, see [`crate::Recipe::world`].
+/// Only its size matters then.
+pub const WORLD: &str = "world";
+/// The settings that such a world has.
+pub const OF_WORLD: [&str; 4] = ["style", "world_size", "tiles_across", "tiles_down"];
+
+/// Whether a setting does anything: such a world has few, and only it has a size of its own.
+pub fn matters(id: &str, is_world: bool) -> bool {
+    if is_world { OF_WORLD.contains(&id) } else { id != "world_size" }
+}
+
 /// Points along a side of the largest maps.
 pub fn largest(game: Game) -> i32 {
     wusel_map::memory::longest_side(game).into()
@@ -159,9 +173,6 @@ pub fn largest(game: Game) -> i32 {
 pub fn usual_largest(game: Game) -> i32 {
     wusel_map::memory::usual_side(game).into()
 }
-
-/// Games there are maps for. (And the worlds of Settlers I, which this crate does not make.)
-pub const GAMES: [Game; 3] = [Game::S2, Game::S3, Game::S4];
 
 pub const SYMMETRIES: [(&str, &str); 15] = [
     ("none", "None"),
@@ -203,17 +214,11 @@ fn tiles(game: Game) -> Vec<Setting> {
 /// All settings a game has, in the order to show them.
 #[rustfmt::skip]
 pub fn about(game: Game) -> Vec<Setting> {
-    if game == Game::S1 {
-        // Settlers I makes a world from a number, see [`crate::Recipe::world`].
-        let size = Value::Number(3);
-        let world = Setting {
-            id: "world_size", group: Group::Map, kind: Kind::Amount { min: 1, max: 8, step: 1, usual: (3, 5) },
-            default: size.clone(), before: size, text: "How large the world is", locked: false,
-        };
-        return std::iter::once(world).chain(tiles(game)).collect();
-    }
-    let (s2, s3, s4) = (game == Game::S2, game == Game::S3, game == Game::S4);
+    let (s1, s2, s3, s4, wl) =
+        (game == Game::S1, game == Game::S2, game == Game::S3, game == Game::S4, game == Game::Widelands);
     let rings = s3 || s4;
+    // their points are few and far between
+    let small = !rings;
     let mut out: Vec<Setting> = Vec::new();
     let mut add = |id, group, kind, default: Value, text| {
         // all of these exist since the first version
@@ -225,21 +230,27 @@ pub fn about(game: Game) -> Vec<Setting> {
     };
 
     use Group::*;
-    let sizes = if s2 { (32, largest(game), 8) } else { (128, largest(game), 16) };
-    add("size", Map, Kind::Amount { min: sizes.0, max: sizes.1, step: sizes.2, usual: if s2 { (96, 192) } else { (384, 768) } },
-        if s2 { 128 } else { 512 }.into(), "Points from left to right (and from top to bottom)");
-    if s2 {
-        add("height", Map, Kind::Amount { min: 0, max: largest(game), step: 8, usual: (0, 0) }, 0.into(), "Rows of the map; 0 = as many as it is wide");
+    let sizes = match game {
+        Game::S1 | Game::S2 => (32, largest(game), 8),
+        // (what its own editor offers)
+        Game::Widelands => (64, largest(game), 16),
+        _ => (128, largest(game), 16),
+    };
+    add("size", Map, Kind::Amount { min: sizes.0, max: sizes.1, step: sizes.2, usual: if small { (96, 192) } else { (384, 768) } },
+        if small { 128 } else { 512 }.into(), "Points from left to right (and from top to bottom)");
+    if small {
+        add("height", Map, Kind::Amount { min: 0, max: sizes.1, step: sizes.2, usual: (0, 0) }, 0.into(), "Rows of the map; 0 = as many as it is wide");
     }
     let mut all: Vec<(&'static str, &'static str)> = SYMMETRIES.to_vec();
     all.push(SIXTH);
     all.retain(|(id, _)| match *id {
-        "diagonal" | "antidiagonal" | "both_diagonals" => !s2,
-        "left_right" | "up_down" | "four_mirrors" | "repeat_across" | "repeat_down" | "repeat_both" | "eight" => s2,
+        "diagonal" | "antidiagonal" | "both_diagonals" => rings || s1,
+        "left_right" | "up_down" | "four_mirrors" | "eight" => s2 || wl,
+        "repeat_across" | "repeat_down" | "repeat_both" => small,
         _ => true,
     });
     add("symmetry", Map, choice(&all, &["none"]), "none".into(), "Exactly equal parts of the map");
-    add("style", Map, choice(&[
+    let mut styles = vec![
         ("continent", "One continent in the sea"),
         ("islands", "An island for each player"),
         ("shared_islands", "Islands for two or a team"),
@@ -252,15 +263,22 @@ pub fn about(game: Game) -> Vec<Setting> {
         ("fjords", "Land with deep inlets"),
         ("plateau", "High plains on several levels"),
         ("original", "Like a map that came with the game"),
-    ], &["continent", "islands", "shared_islands", "lakes", "rivers", "inland_sea", "pangaea", "valleys", "archipelago", "fjords", "plateau"]),
+    ];
+    if s1 {
+        styles.push((WORLD, "The game's own world of a number"));
+    }
+    add("style", Map, choice(&styles, &["continent", "islands", "shared_islands", "lakes", "rivers", "inland_sea", "pangaea", "valleys", "archipelago", "fjords", "plateau"]),
         "continent".into(), "What the land looks like");
-    let themes: &[(&'static str, &'static str)] = if s2 {
-        &[("greenland", "Greenland"), ("wasteland", "Wasteland"), ("winter", "Winter world")]
-    } else {
-        &[("temperate", "Temperate"), ("north", "Cold north: snow and firs"), ("south", "Hot south: deserts and palms"), ("wet", "Wet: swamps and rivers")]
+    let themes: &[(&'static str, &'static str)] = match game {
+        Game::S1 => &[],
+        Game::S2 => &[("greenland", "Greenland"), ("wasteland", "Wasteland"), ("winter", "Winter world")],
+        Game::Widelands => &[("summer", "Summer"), ("wasteland", "Wasteland"), ("winter", "Winter world"), ("desert", "Desert")],
+        _ => &[("temperate", "Temperate"), ("north", "Cold north: snow and firs"), ("south", "Hot south: deserts and palms"), ("wet", "Wet: swamps and rivers")],
     };
-    add("theme", Map, choice(themes, &themes.iter().map(|t| t.0).collect::<Vec<_>>()), themes[0].0.into(), "Landscape or climate");
-    if s2 {
+    if let Some(first) = themes.first() {
+        add("theme", Map, choice(themes, &themes.iter().map(|t| t.0).collect::<Vec<_>>()), first.0.into(), "Landscape or climate");
+    }
+    if small {
         add("border", Map, choice(&[("open", "None: the map goes round"), ("sea", "Sea"), ("mountains", "Mountains nobody can cross")], &["open", "sea"]),
             "open".into(), "What lies at the edge of the map");
     } else {
@@ -275,7 +293,7 @@ pub fn about(game: Game) -> Vec<Setting> {
     add("layout", Players, choice(&[("spread", "Spread over the map"), ("ring", "In a ring"), ("line", "In a line"), ("free", "By chance")], &["spread", "ring"]),
         "spread".into(), "Where players begin");
     add("distance", Players, amount(30, 100, (70, 100)), 90.into(), "Distance between the starts, in percent of the largest possible");
-    add("start_area", Players, if s2 { amount(5, 24, (8, 14)) } else { amount(16, 80, (24, 45)) }, if s2 { 10 } else { 30 }.into(), "Steps of open land around every start");
+    add("start_area", Players, if small { amount(5, 24, (8, 14)) } else { amount(16, 80, (24, 45)) }, if small { 10 } else { 30 }.into(), "Steps of open land around every start");
     add("start_goods", Players, choice(&[("default", "Usual"), ("few", "Few"), ("medium", "Medium"), ("many", "Many")], &["default"]),
         "default".into(), "Goods and settlers to begin with");
 
@@ -286,8 +304,9 @@ pub fn about(game: Game) -> Vec<Setting> {
     add("islands", Land, amount(0, 24, (0, 8)), 0.into(), "Small islands nobody begins on");
     add("island_size", Land, half((20, 70)), 40.into(), "Size of the small islands");
     add("lakes", Land, half((0, 50)), 15.into(), "Lakes on the land");
-    add("rivers", Land, half(if s2 { (0, 40) } else { (20, 80) }), if s2 { 10 } else { 50 }.into(), "Number of rivers");
-    if s2 {
+    // (in Settlers I a river lies as low as the sea)
+    add("rivers", Land, half(if s1 { (0, 15) } else if small { (0, 40) } else { (20, 80) }), if s1 { 0 } else if small { 10 } else { 50 }.into(), "Number of rivers");
+    if small {
         add("fords", Land, half((30, 100)), 60.into(), "How often rivers can be crossed");
     }
     add("connected", Land, choice(&[("auto", "As the style says"), ("yes", "All starts by land"), ("teams", "Only teams by land"), ("no", "Water between all starts")], &["auto"]),
@@ -295,7 +314,7 @@ pub fn about(game: Game) -> Vec<Setting> {
     add("frontier", Land, choice(&[("open", "Nothing"), ("mountains", "Mountains"), ("water", "Water")], &["open", "open", "mountains", "water"]),
         "open".into(), "What lies between neighbours");
     add("passes", Land, amount(0, 3, (1, 3)), 1.into(), "Ways through between two neighbours");
-    add("pass_width", Land, if s2 { amount(3, 30, (4, 12)) } else { amount(6, 80, (10, 30)) }, if s2 { 7 } else { 18 }.into(), "Width of the ways through");
+    add("pass_width", Land, if small { amount(3, 30, (4, 12)) } else { amount(6, 80, (10, 30)) }, if small { 7 } else { 18 }.into(), "Width of the ways through");
     add("middle", Land, choice(&[("nothing", "Nothing special"), ("mountain", "A mountain with all ores"), ("gold", "A mountain full of gold"), ("lake", "A lake"), ("treasure", "A treasure")],
         &["nothing", "nothing", "mountain", "gold", "lake", "treasure"]), "nothing".into(), "What lies in the middle of the map");
 
@@ -308,7 +327,9 @@ pub fn about(game: Game) -> Vec<Setting> {
     add("snow", Mountains, half((10, 70)), 40.into(), "Snow on the mountains");
 
     add("desert", Ground, half((0, 50)), if s2 { 25 } else { 20 }.into(), "Deserts");
-    add("swamp", Ground, half((0, 35)), 10.into(), "Swamps");
+    if !s1 {
+        add("swamp", Ground, half((0, 35)), 10.into(), "Swamps");
+    }
     if rings {
         add("mud", Ground, half((0, 30)), 5.into(), "Mud");
     }
@@ -316,28 +337,31 @@ pub fn about(game: Game) -> Vec<Setting> {
         add("dry_grass", Ground, half((0, 40)), 10.into(), "Dry grass");
         add("dark", Ground, half((0, 0)), 0.into(), "Land of the Dark Tribe, far away from the starts");
     }
-    if s2 {
+    if s2 || wl {
         add("lava", Ground, half((0, 15)), 0.into(), "Lava in the mountains");
         add("variety", Ground, half((30, 80)), 50.into(), "How much the meadows change");
     }
 
     add("forest", Nature, half((25, 75)), 50.into(), "Number of trees");
     add("forest_clump", Nature, half((35, 90)), 65.into(), "Single trees or dense forests");
-    add("trees", Nature, choice(&[("auto", "As the climate says"), ("mixed", "All kinds"), ("broad", "Broad-leaved trees"), ("firs", "Firs"), ("palms", "Palms")], &["auto"]),
+    let woods = [("auto", "As the climate says"), ("mixed", "All kinds"), ("broad", "Broad-leaved trees"), ("firs", "Firs"), ("palms", "Palms")];
+    // nobody fells the palms of Settlers I
+    let woods = if s1 { &woods[..4] } else { &woods };
+    add("trees", Nature, choice(woods, &["auto"]),
         "auto".into(), "Kinds of trees");
     add("stone", Nature, half((30, 70)), 50.into(), "Stone to cut");
     add("fish", Nature, half((25, 75)), 50.into(), "Fish");
-    if s2 {
+    if s2 || wl {
         add("animals", Nature, half((25, 75)), 50.into(), "Game animals");
     }
     add("decoration", Nature, half((30, 80)), 50.into(), "Bushes, flowers, small stones and the like");
 
     let share = |usual| amount(0, 100, usual);
-    add("coal", Ores, share((30, 55)), if s2 { 50 } else { 45 }.into(), "Coal, in parts of all ores");
+    add("coal", Ores, share((30, 55)), if small { 50 } else { 45 }.into(), "Coal, in parts of all ores");
     add("iron", Ores, share((15, 35)), 25.into(), "Iron, in parts of all ores");
     add("gold", Ores, share((5, 25)), if s3 { 10 } else { 14 }.into(), "Gold, in parts of all ores");
     if !s3 {
-        add("granite", Ores, share((3, 18)), if s2 { 8 } else { 14 }.into(), "Granite, in parts of all ores");
+        add("granite", Ores, share((3, 18)), if small { 8 } else { 14 }.into(), "Granite, in parts of all ores");
     }
     if rings {
         add("sulfur", Ores, share((0, 12)), 6.into(), "Sulphur, in parts of all ores");
@@ -345,13 +369,15 @@ pub fn about(game: Game) -> Vec<Setting> {
     if s3 {
         add("gems", Ores, share((0, 10)), 5.into(), "Gems, in parts of all ores");
     }
-    add("ore_cover", Ores, amount(0, 100, (40, 90)), if s2 { 85 } else { 50 }.into(), "How much of the mountains holds ore, in percent");
+    add("ore_cover", Ores, amount(0, 100, (40, 90)), if small { 85 } else { 50 }.into(), "How much of the mountains holds ore, in percent");
     add("richness", Ores, half((30, 75)), 50.into(), "How much ore lies at one place");
     add("vein_size", Ores, half((30, 80)), 50.into(), "Many small or few large veins");
     add("near_start", Ores, half((30, 75)), 60.into(), "Whether riches lie near the starts or in the contested middle");
 
     add("start_kit", Extras, Kind::Switch, true.into(), "A mountain, forest, stones and water near every start");
-    add("harbours", Extras, amount(0, 8, (0, 4)), if s2 { 2 } else { 1 }.into(), "Places for harbours, for every start that lies at the sea");
+    if !s1 {
+        add("harbours", Extras, amount(0, 8, (0, 4)), if small { 2 } else { 1 }.into(), "Places for harbours, for every start that lies at the sea");
+    }
     if rings {
         add("treasures", Extras, amount(0, 24, (0, 6)), 0.into(), "Piles of goods to be found, on small islands first");
     }
@@ -362,6 +388,17 @@ pub fn about(game: Game) -> Vec<Setting> {
 
     for s in &mut out {
         s.locked = matches!(s.id, "size" | "height" | "players" | "teams" | "symmetry" | "start_goods" | "start_kit" | "balance" | "fairness");
+    }
+    if s1 {
+        // For years a recipe of this game had nothing but the size of a world.
+        if let Some(s) = out.iter_mut().find(|s| s.id == "style") {
+            s.before = WORLD.into();
+        }
+        let at = out.iter().position(|s| s.id == "style").map_or(0, |n| n + 1);
+        out.insert(at, Setting {
+            id: "world_size", group: Map, kind: Kind::Amount { min: 1, max: 8, step: 1, usual: (3, 5) },
+            default: 3.into(), before: 3.into(), text: "How large the world of a number is", locked: false,
+        });
     }
     // beside the symmetry
     let at = out.iter().position(|s| s.id == "symmetry").map_or(0, |n| n + 1);
@@ -400,7 +437,13 @@ mod tests {
                 assert_eq!(s.parse(&s.default.to_string()).as_ref(), Some(&s.default));
             }
         }
-        // choices with the same id have the same meaning in all games
-        assert!(about(Game::Widelands).len() > 20);
+        // a recipe of Settlers I from before it had all these settings
+        let old = about(Game::S1);
+        let style = old.iter().find(|s| s.id == "style").unwrap();
+        assert!(style.before == Value::from(WORLD) && style.default != style.before);
+        assert!(OF_WORLD.iter().all(|id| old.iter().any(|s| s.id == *id)));
+        // each has one size: the world of a number its own, any other map that of every game
+        assert!(matters("world_size", true) && !matters("size", true));
+        assert!(matters("size", false) && !matters("world_size", false));
     }
 }

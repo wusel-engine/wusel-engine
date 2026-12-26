@@ -4,7 +4,8 @@
 //! caches. One rule for all crates, in this order:
 //!
 //! 1. `WUSEL_HOME` (`--home <folder>` sets it),
-//! 2. a folder named `portable` beside the program (macOS: beside the .app),
+//! 2. a folder named `portable` beside the program (macOS: beside the .app; an AppImage: beside
+//!    that file),
 //! 3. the usual place of the system for the data of a program.
 //!
 //! Games are only read, wherever they are.
@@ -93,14 +94,58 @@ fn variable(name: &str) -> Option<PathBuf> {
     std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from)
 }
 
-/// The folder the program lies in; on macOS the one with the .app. A phone has none.
+/// The AppImage that this program runs from: one file that somebody has put anywhere. The program
+/// itself is somewhere in a folder that is there only as long as it runs, and never written to.
+pub fn image() -> Option<PathBuf> {
+    static FOUND: OnceLock<Option<PathBuf>> = OnceLock::new();
+    let find = || image_of(&variable("APPIMAGE")?, &std::env::current_exe().ok()?.canonicalize().ok()?);
+    FOUND.get_or_init(find).clone()
+}
+
+/// `exe` is in what has been unpacked from `file`. (Whatever an AppImage starts knows its name,
+/// too, for example the terminal in which somebody starts an installed program.)
+fn image_of(file: &Path, exe: &Path) -> Option<PathBuf> {
+    let inside = exe.ends_with("usr/bin/wusel-engine") && exe.ancestors().nth(3)?.join("AppRun").exists();
+    (cfg!(target_os = "linux") && inside && file.is_absolute() && file.is_file()).then(|| file.canonicalize().unwrap_or(file.into()))
+}
+
+/// Where the AppImage this runs from has been unpacked, on a system that cannot look into such a
+/// file. Whatever does that should remove the folder in the end, but forgets it, and every version
+/// gets one of its own.
+pub fn unpacked() -> Option<PathBuf> {
+    image()?;
+    unpacked_of(&std::env::current_exe().ok()?).map(Path::to_path_buf)
+}
+
+fn unpacked_of(exe: &Path) -> Option<&Path> {
+    exe.ancestors().nth(3).filter(|f| f.file_name().is_some_and(|n| n.to_string_lossy().starts_with("appimage_extracted_")))
+}
+
+/// The file that somebody starts to play: the AppImage, or this program.
+pub fn program() -> std::io::Result<PathBuf> {
+    image().map_or_else(std::env::current_exe, Ok)
+}
+
+/// Starts this program, or another one that may be an AppImage.
+pub fn command(program: &Path) -> std::process::Command {
+    let mut c = std::process::Command::new(program);
+    // (where the system cannot show what is in such a file, it had to be unpacked: the next one, too)
+    let unpacked = |exe: PathBuf| exe.ancestors().nth(3).and_then(Path::file_name).is_some_and(|n| !n.to_string_lossy().starts_with(".mount_"));
+    if image().is_some() && std::env::current_exe().is_ok_and(unpacked) {
+        c.env("APPIMAGE_EXTRACT_AND_RUN", "1");
+    }
+    c
+}
+
+/// The folder the program lies in; on macOS the one with the .app, for an AppImage the one with
+/// that file. A phone has none.
 pub fn program_folder() -> Option<PathBuf> {
     static FOUND: OnceLock<Option<PathBuf>> = OnceLock::new();
     let find = || {
         if cfg!(target_os = "android") {
             return None;
         }
-        let exe = std::env::current_exe().ok()?;
+        let exe = program().ok()?;
         around(&plain(exe.canonicalize().unwrap_or(exe)), cfg!(target_os = "macos"))
     };
     FOUND.get_or_init(find).clone()
@@ -277,6 +322,28 @@ mod tests {
         assert_eq!(plain(r"\\?\C:\Spiele\Wusel".into()), PathBuf::from(r"C:\Spiele\Wusel"));
         assert_eq!(plain(r"\\?\UNC\nas\Spiele".into()), PathBuf::from(r"\\nas\Spiele"));
         assert_eq!(plain("/opt/wusel".into()), PathBuf::from("/opt/wusel"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn from_an_appimage() {
+        let top = std::env::temp_dir().join(format!("wusel-image-{}", std::process::id()));
+        std::fs::create_dir_all(top.join("mount/usr/bin")).unwrap();
+        let (file, exe) = (top.join("Mein Spiel.AppImage"), top.join("mount/usr/bin/wusel-engine"));
+        std::fs::write(&file, b"").unwrap();
+        assert_eq!(image_of(&file, &exe), None, "anybody may have a folder like this");
+        std::fs::write(top.join("mount/AppRun"), b"").unwrap();
+        assert_eq!(image_of(&file, &exe), Some(file.canonicalize().unwrap()));
+        // started from another program's AppImage, or that file is gone
+        assert_eq!(image_of(&file, Path::new("/opt/wusel/usr/bin/wusel-engine")), None);
+        assert_eq!(image_of(&top.join("other.AppImage"), &exe), None);
+        assert_eq!(image_of(Path::new("other.AppImage"), &exe), None);
+        // never anything else than the folder made for it
+        assert_eq!(unpacked_of(Path::new("/tmp/appimage_extracted_2cef/usr/bin/wusel-engine")), Some(Path::new("/tmp/appimage_extracted_2cef")));
+        for other in ["/tmp/.mount_WuselAbc/usr/bin/wusel-engine", "/opt/wusel/usr/bin/wusel-engine", "/tmp/appimage_extracted_2cef/wusel-engine", "/usr/bin/wusel-engine"] {
+            assert_eq!(unpacked_of(Path::new(other)), None, "{other}");
+        }
+        std::fs::remove_dir_all(top).unwrap();
     }
 
     /// The same stick on two machines.
