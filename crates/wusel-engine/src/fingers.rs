@@ -17,6 +17,8 @@ pub struct There {
     pub view: Option<bool>,
     /// Somebody could see a signal.
     pub signals: bool,
+    /// The same for what is drawn on the land.
+    pub pencil: bool,
     /// The "?" of the interface is to be as large as a finger.
     pub question: bool,
     /// One can write to the others, and whether somebody does now.
@@ -34,9 +36,23 @@ pub struct Fingers {
     pressed: Option<(u64, Key, bool)>,
     /// One that has come down on the land for the signal: where, and what it did so far.
     held: Option<(u64, [f32; 2], Vec<Touch>)>,
+    /// One finger draws on the land, and the one that does: as it came down.
+    pencil: bool,
+    hand: Option<Touch>,
+    strokes: Vec<Stroke>,
     /// As they were shown last.
     buttons: Vec<Button>,
     question: Option<Area>,
+}
+
+/// What a finger did with the pencil.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Stroke {
+    /// It is at this point of the window.
+    To([f32; 2]),
+    Up,
+    /// Another one has come: the two of them move the land.
+    Away,
 }
 
 /// What a finger did, in [`Fingers::finger`].
@@ -72,6 +88,7 @@ fn name(key: Key, chooses: bool) -> String {
         Key::Attack => tr!("action-match-ping-attack"),
         Key::Help => tr!("action-match-ping-defend"),
         Key::Chat => tr!("touch-chat"),
+        Key::Draw => tr!("touch-draw"),
     }
 }
 
@@ -81,16 +98,19 @@ impl Fingers {
     /// them.
     pub fn lay(&mut self, there: There, land: [f32; 4], density: f32, least: f32) -> &[Button] {
         if !there.signals {
-            self.disarm();
+            (self.armed, self.open) = (None, false);
         }
+        self.pencil &= there.pencil;
         let chooses = there.view == Some(true);
         let view = there.view.map(|_| [Key::Zoom, Key::Drag]).into_iter().flatten();
         let chat = there.chat.map(|_| Key::Chat);
         let row: Vec<Key> = chat.into_iter().chain(there.minute.then_some(Key::Minute)).chain(view).collect();
-        let group: &[Key] = match (there.signals, self.open) {
-            (false, _) => &[],
-            (true, false) => &[Key::Signals],
-            (true, true) => &[Key::Signals, Key::Look, Key::Attack, Key::Help],
+        let group: &[Key] = match (there.signals, self.open, there.pencil) {
+            (false, _, false) => &[],
+            (false, _, true) => &[Key::Draw],
+            (true, false, _) => &[Key::Signals],
+            (true, true, false) => &[Key::Signals, Key::Look, Key::Attack, Key::Help],
+            (true, true, true) => &[Key::Signals, Key::Look, Key::Attack, Key::Help, Key::Draw],
         };
         if self.pressed.is_some_and(|(_, k, _)| !row.contains(&k) && !group.contains(&k)) {
             self.pressed = None;
@@ -103,15 +123,18 @@ impl Fingers {
                 Key::Zoom => Symbol::Zoom,
                 Key::Drag if chooses => Symbol::Box,
                 Key::Drag => Symbol::Hand,
+                Key::Signals if self.pencil => Symbol::Draw,
                 Key::Signals => self.armed.map_or(Symbol::Signals, crate::signals::symbol),
                 Key::Look => Symbol::Look,
                 Key::Attack => Symbol::Attack,
                 Key::Help => Symbol::Help,
                 Key::Chat => Symbol::Chat,
+                Key::Draw => Symbol::Draw,
             };
             let lit = match key {
                 Key::Drag => chooses,
-                Key::Signals => self.open || self.armed.is_some(),
+                Key::Signals => self.open || self.armed.is_some() || self.pencil,
+                Key::Draw => self.pencil,
                 Key::Chat => there.chat == Some(true),
                 _ => false,
             };
@@ -137,7 +160,43 @@ impl Fingers {
     }
 
     pub fn disarm(&mut self) {
-        (self.armed, self.open) = (None, false);
+        (self.armed, self.open, self.pencil) = (None, false, false);
+    }
+
+    /// What was drawn on the land since the last time.
+    pub fn strokes(&mut self) -> Vec<Stroke> {
+        std::mem::take(&mut self.strokes)
+    }
+
+    /// While one finger draws: what it does on the land. `None`: this one does not. With a second one
+    /// both are for the view, as they came.
+    pub fn draw(&mut self, t: &Touch) -> Option<Vec<Touch>> {
+        let at = Stroke::To([t.location.x as f32, t.location.y as f32]);
+        let Some(first) = self.hand.filter(|_| t.phase == TouchPhase::Started || self.hand.is_some_and(|h| h.id == t.id)) else {
+            if !self.pencil || t.phase != TouchPhase::Started {
+                return None;
+            }
+            self.hand = Some(*t);
+            self.strokes.push(at);
+            return Some(Vec::new());
+        };
+        match t.phase {
+            TouchPhase::Started => {
+                self.strokes.push(Stroke::Away);
+                self.hand = None;
+                return Some(vec![first, *t]);
+            }
+            TouchPhase::Moved => self.strokes.push(at),
+            TouchPhase::Ended => {
+                self.strokes.push(Stroke::Up);
+                self.hand = None;
+            }
+            TouchPhase::Cancelled => {
+                self.strokes.push(Stroke::Away);
+                self.hand = None;
+            }
+        }
+        Some(Vec::new())
     }
 
     fn at(&self, [x, y]: [f32; 2]) -> Option<Key> {
@@ -167,7 +226,8 @@ impl Fingers {
             return Some(None);
         }
         match (key, signal_of(key)) {
-            (Key::Signals, _) if self.open || self.armed.is_some() => self.disarm(),
+            (Key::Signals, _) if self.open || self.armed.is_some() || self.pencil => self.disarm(),
+            (Key::Draw, _) => (self.pencil, self.open, self.armed) = (!self.pencil, false, None),
             (Key::Signals, _) => self.open = true,
             (_, Some(signal)) => (self.armed, self.open) = (Some(signal), false),
             _ => return Some(Some(key)),
@@ -189,6 +249,11 @@ impl Fingers {
         match self.press(t) {
             Some(Some(key)) => return Finger::Press(key),
             Some(None) => return Finger::Taken,
+            None => {}
+        }
+        match self.draw(t) {
+            Some(both) if both.is_empty() => return Finger::Taken,
+            Some(both) => return Finger::Pass(both),
             None => {}
         }
         if t.phase == TouchPhase::Started {
@@ -262,6 +327,36 @@ mod tests {
         let at = middle(&lay(&mut f, there), Key::Signals);
         f.press(&touch(1, Started, at));
         assert_eq!((f.press(&touch(1, Ended, at)), f.armed()), (Some(None), None));
+    }
+
+    /// With the pencil one finger draws until the button is pressed again; two move the land.
+    #[test]
+    fn a_line() {
+        let there = There { signals: true, pencil: true, ..There::default() };
+        let mut f = Fingers::default();
+        for key in [Key::Signals, Key::Draw] {
+            let at = middle(&lay(&mut f, there), key);
+            f.finger(&touch(1, Started, at), 12.0);
+            assert_eq!(f.finger(&touch(1, Ended, at), 12.0), Finger::Taken);
+        }
+        let all = lay(&mut f, there);
+        assert_eq!((all.len(), all[0].symbol, all[0].lit), (1, Symbol::Draw, true));
+        let (a, b) = ([200.0, 400.0], [300.0, 420.0]);
+        for (phase, at) in [(Started, a), (Moved, b), (Ended, b)] {
+            assert_eq!(f.finger(&touch(1, phase, at), 12.0), Finger::Taken);
+        }
+        assert_eq!(f.strokes(), [Stroke::To(a), Stroke::To(b), Stroke::Up]);
+        assert_eq!(f.finger(&touch(1, Started, a), 12.0), Finger::Taken);
+        assert!(matches!(f.finger(&touch(2, Started, b), 12.0), Finger::Pass(t) if t.len() == 2 && t[0].id == 1));
+        assert!(matches!(f.finger(&touch(1, Moved, b), 12.0), Finger::Pass(t) if t.len() == 1));
+        assert_eq!(f.strokes(), [Stroke::To(a), Stroke::Away]);
+        // the button again: one finger moves the land
+        let at = middle(&lay(&mut f, there), Key::Signals);
+        f.press(&touch(3, Started, at));
+        f.press(&touch(3, Ended, at));
+        assert!(matches!(f.finger(&touch(3, Started, a), 12.0), Finger::Pass(_)));
+        // without signals it is the only one
+        assert_eq!(lay(&mut f, There { pencil: true, ..There::default() })[0].key, Key::Draw);
     }
 
     /// It is pressed when the finger goes up, if it is still there.

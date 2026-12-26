@@ -233,6 +233,7 @@ fn shared_or_personal() {
         "attack_marks",
         // allies could tell each other in the chat
         "signals",
+        "map_drawing",
         "pointer",
         "own_pointer",
         "pointer_size",

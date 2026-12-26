@@ -641,8 +641,8 @@ impl Table {
             for w in place.windows.iter().filter(|w| w.topic == Topic::SmallMap && !w.minimal) {
                 open.push(w.id);
                 let marks = &self.viewers[place.viewer].marks;
-                // (rings grow: ten times a second)
-                let beat = if marks.is_empty() { 0 } else { 1 + (self.clock * 10.0) as u32 };
+                // (rings grow: ten times a second; for lines only when there is more of them)
+                let beat = if Mark::is_moving(marks) { 1 + (self.clock * 10.0) as u32 } else { marks.len() as u32 };
                 let now = (state.time / pace, place.shown.layers, beat);
                 if self.maps.insert(w.id, now) == Some(now) {
                     continue;
@@ -741,6 +741,7 @@ impl Table {
             let a = around!(self, state, self.places[i].viewer);
             let place = &mut self.places[i];
             place.glide(a, scroll, zoom, dt, only);
+            place.draw_on(a);
             place.mark_places(a.options.places);
             place.end_frame(self.input.can_warp);
         }

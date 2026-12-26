@@ -49,6 +49,29 @@ pub struct Minis {
     list: RefCell<Vec<Mini>>,
     /// What allies show.
     pub marks: Vec<Mark>,
+    /// Those with lines on them, which stay as they are for a while: what they were drawn on, and
+    /// which marks they have.
+    drawn_on: RefCell<Vec<(Arc<Image>, Vec<Mark>, Arc<Image>)>>,
+}
+
+/// So many of them are kept.
+const DRAWN_ON: usize = 4;
+
+/// The same picture with these marks, made only once if none of them moves.
+fn with_marks(kept: &RefCell<Vec<(Arc<Image>, Vec<Mark>, Arc<Image>)>>, image: Arc<Image>, marks: Vec<Mark>, draw: impl FnOnce(&mut Image, &[Mark])) -> Arc<Image> {
+    let mut kept = kept.borrow_mut();
+    if let Some(done) = kept.iter().find(|k| Arc::ptr_eq(&k.0, &image) && k.1 == marks) {
+        return done.2.clone();
+    }
+    let mut with = Image::clone(&image);
+    draw(&mut with, &marks);
+    let with = Arc::new(with);
+    if !Mark::is_moving(&marks) {
+        kept.retain(|k| !Arc::ptr_eq(&k.0, &image));
+        kept.drain(..(kept.len() + 1).saturating_sub(DRAWN_ON));
+        kept.push((image, marks, with.clone()));
+    }
+    with
 }
 
 struct Mini {
@@ -100,17 +123,18 @@ impl Minis {
     /// The same with what allies show now.
     fn marked(&self, image: Arc<Image>, land: &wusel_view_s2::scene::Land, square: u32) -> Arc<Image> {
         if self.marks.is_empty() {
+            self.drawn_on.borrow_mut().clear();
             return image;
         }
-        let mut image = Image::clone(&image);
-        for m in &self.marks {
-            let at = match square {
-                0 => minimap::pixel(land, m.at).map(|v| v as f32),
-                side => [(m.at.0, land.width), (m.at.1, land.height)].map(|(v, all)| (u32::from(v) * side / u32::from(all.max(1))) as f32),
-            };
-            m.draw(&mut image.rgba, (image.width, image.height), at, land.edges == Edges::Joined, 1.0);
-        }
-        Arc::new(image)
+        with_marks(&self.drawn_on, image, self.marks.clone(), |image, marks| {
+            for m in marks {
+                let at = match square {
+                    0 => minimap::pixel(land, m.at).map(|v| v as f32),
+                    side => [(m.at.0, land.width), (m.at.1, land.height)].map(|(v, all)| (u32::from(v) * side / u32::from(all.max(1))) as f32),
+                };
+                m.draw(&mut image.rgba, (image.width, image.height), at, land.edges == Edges::Joined, 1.0);
+            }
+        })
     }
 }
 

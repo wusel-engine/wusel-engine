@@ -1723,12 +1723,13 @@ impl Running {
     }
 }
 
-/// The buttons for fingers take one for themselves, in any view of Settlers IV.
-fn on_buttons(r: &mut Running, t: &winit::event::Touch) -> bool {
+/// The buttons for fingers take one for themselves, in any view of Settlers IV. What is left for the
+/// view: more than this one if it was thought to be for a pencil before.
+fn on_buttons(r: &mut Running, t: &winit::event::Touch) -> Vec<winit::event::Touch> {
     let (rects, idle) = (r.layout().views, r.touch.idle());
     let starts = t.phase == winit::event::TouchPhase::Started;
     let (x, y) = (t.location.x, t.location.y);
-    let mut on = None;
+    let (mut on, mut drawn) = (None, None);
     for (sc, rect) in r.scene.iter_mut().chain(r.views.iter_mut().map(|v| &mut v.scene)).zip(rects) {
         let [left, top, w, h] = rect.map(f64::from);
         let here = x >= left && x < left + w && y >= top && y < top + h;
@@ -1741,22 +1742,30 @@ fn on_buttons(r: &mut Running, t: &winit::event::Touch) -> bool {
             let mut own = *t;
             own.location = ((x - left) / k, (y - top) / k).into();
             on = sc.press_button(&own);
+            if on.is_none() && drawn.is_none() {
+                let back = |t: winit::event::Touch| {
+                    let location = (t.location.x * k + left, t.location.y * k + top).into();
+                    winit::event::Touch { location, ..t }
+                };
+                drawn = sc.press_pencil(&own).map(|all| all.into_iter().map(back).collect::<Vec<_>>());
+            }
         }
         if here {
             r.touch.select = sc.select_mode;
         }
     }
-    let Some(sc) = r.scene.as_mut() else { return on.is_some() };
+    let rest = if on.is_some() { Vec::new() } else { drawn.unwrap_or_else(|| vec![*t]) };
+    let Some(sc) = r.scene.as_mut() else { return rest };
     match on {
         Some(Some(fingers::Key::Minute)) => {
             sc.skip_minute();
         }
         // (while the match goes ahead: one more minute there, anywhere else it stops)
         Some(Some(_)) => sc.ahead = None,
-        None if starts && sc.ahead.take().is_some() => return true,
+        None if starts && sc.ahead.take().is_some() => return Vec::new(),
         _ => {}
     }
-    on.is_some()
+    rest
 }
 
 /// Advance the game (and every view of a split screen).
@@ -2095,11 +2104,12 @@ impl ApplicationHandler for App {
         }
         if let WindowEvent::Touch(t) = event {
             let menu = r.scene.is_none();
-            if on_buttons(r, &t) {
+            let left = on_buttons(r, &t);
+            if left.is_empty() {
                 r.window.request_redraw();
                 return;
             }
-            let events = r.touch.handle(t, menu);
+            let events: Vec<_> = left.into_iter().flat_map(|t| r.touch.handle(t, menu)).collect();
             #[cfg(target_os = "android")]
             if events.iter().any(|e| {
                 matches!(

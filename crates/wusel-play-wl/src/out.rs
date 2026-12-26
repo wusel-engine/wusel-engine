@@ -12,6 +12,9 @@ pub enum Out {
     /// Somebody shows the others a node; `what`: [`wusel_input::action::Action::Ping`] and the
     /// like. Nothing for the rules.
     Signal { seat: usize, what: wusel_input::action::Action, at: (u16, u16) },
+    /// The key for drawing is up again. While it is held there is a signal for every picture, with
+    /// [`wusel_input::action::Action::Draw`].
+    Drawn { seat: usize },
     /// Chat. The seat's name is that of its [`crate::Seat`].
     Say { seat: usize, text: String, team: bool },
     Pause(bool),

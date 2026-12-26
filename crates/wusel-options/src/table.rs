@@ -366,6 +366,7 @@ pub const OPTIONS: &[Opt] = &[
     local("healer_area", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("attack_marks", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("signals", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
+    local("map_drawing", C::Interface, ALL, Kind::Switch, [0, 0, 1]),
     // (without the HD graphics `best` is as `ours` and `hd` as `original`)
     local(
         "pointer",

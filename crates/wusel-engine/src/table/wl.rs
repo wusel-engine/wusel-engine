@@ -14,6 +14,7 @@ use crate::signals::{may_sound, of_action};
 use anyhow::{Context, Result, anyhow};
 use std::collections::BTreeMap;
 use winit::event::{DeviceEvent, DeviceId, WindowEvent};
+use wusel_input::action::Action;
 use wusel_drawings::pointers::Sign;
 use wusel_formats::gfx::player_color;
 use wusel_gpu::WorldView;
@@ -114,7 +115,9 @@ impl Screen {
     fn translate(&mut self, out: wl::Out) -> Option<Out> {
         Some(match out {
             wl::Out::Order { player, order } => Out::Order(player, Order::Wl(order)),
+            wl::Out::Signal { seat, what: Action::Draw, at } => Out::Draw(seat, Some(at.into())),
             wl::Out::Signal { seat, what, at } => Out::Point(seat, of_action(what)?, at.into()),
+            wl::Out::Drawn { seat } => Out::Draw(seat, None),
             wl::Out::Before { seat, act } => Out::Bar(seat, act),
             wl::Out::Say { seat, text, team } => {
                 // several people at one screen have one line to the others

@@ -110,14 +110,14 @@ impl Lines {
         self.told(player, out)
     }
 
-    /// The key is up again: the rest of the line, or, if the pointer has not moved, away with this
-    /// player's lines.
-    pub fn lift(&mut self, player: u8) -> Vec<Order> {
+    /// The key is up again: the rest of the line, or, if the pointer has not moved and `may_clear`,
+    /// away with this player's lines.
+    pub fn lift(&mut self, player: u8, may_clear: bool) -> Vec<Order> {
         let Some(mut hand) = self.hands.remove(&player) else { return Vec::new() };
         let mut out = Vec::new();
         if hand.any {
             out.extend(hand.piece().filter(|_| hand.begun));
-        } else if hand.last.is_some() && self.all.iter().any(|l| l.player == player) {
+        } else if may_clear && hand.last.is_some() && self.all.iter().any(|l| l.player == player) {
             self.all.retain(|l| l.player != player);
             out.push((Vec::new(), false));
         }
@@ -327,21 +327,23 @@ mod tests {
         l.clock += 1.0;
         assert_eq!(points(&l.draw(1, RED, [16, 10], 2)), [(2, true)]);
         l.draw(1, RED, [18, 11], 2);
-        assert_eq!(points(&l.lift(1)), [(1, true)]);
+        assert_eq!(points(&l.lift(1, true)), [(1, true)]);
         assert_eq!((l.all.len(), l.all[0].points.len(), l.sent.len()), (1, 5, 3));
         // far away it is another line, and that is no wish to have them gone
         l.draw(1, RED, [20, 20], 2);
         l.draw(1, RED, [300, 20], 2);
-        assert!(l.lift(1).is_empty() && l.all.len() == 1);
+        assert!(l.lift(1, true).is_empty() && l.all.len() == 1);
         l.draw(1, RED, [20, 20], 2);
-        assert_eq!(points(&l.lift(1)), [(0, false)]);
-        assert!(l.is_empty() && l.lift(1).is_empty());
+        assert!(l.lift(1, false).is_empty() && l.all.len() == 1, "two fingers move the land");
         l.draw(1, RED, [20, 20], 2);
-        assert!(l.lift(1).is_empty(), "there is nothing left to take away");
+        assert_eq!(points(&l.lift(1, true)), [(0, false)]);
+        assert!(l.is_empty() && l.lift(1, true).is_empty());
+        l.draw(1, RED, [20, 20], 2);
+        assert!(l.lift(1, true).is_empty(), "there is nothing left to take away");
         crate::options::EVERY.set(Some(0));
         l.draw(1, RED, [20, 20], 2);
         l.draw(1, RED, [30, 20], 2);
-        assert!(l.is_empty() && l.lift(1).is_empty(), "nobody wants it");
+        assert!(l.is_empty() && l.lift(1, true).is_empty(), "nobody wants it");
     }
 
     /// A piece is never longer than the match takes, and what one player draws has an end.
@@ -353,14 +355,14 @@ mod tests {
         for n in 0..3000u16 {
             sent.extend(points(&l.draw(2, RED, [n * 2, 5], 2)));
         }
-        sent.extend(points(&l.lift(2)));
+        sent.extend(points(&l.lift(2, true)));
         assert!(sent.iter().all(|s| s.0 <= POINTS) && sent.iter().map(|s| s.0).sum::<usize>() == 3000);
         assert_eq!(sent.iter().filter(|s| !s.1).count(), 1);
         assert_eq!(l.all[0].points.len(), LONG);
         for n in 0..60 {
             l.draw(2, RED, [n, n], 2);
             l.draw(2, RED, [n + 4, n], 2);
-            l.lift(2);
+            l.lift(2, true);
         }
         assert_eq!(l.all.len(), LINES);
     }

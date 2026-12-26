@@ -188,6 +188,7 @@ const TABLE: &[Line] = {
         (A(Ping), "", "KeyJ", "", "PadNorth+PadSouth"),
         (A(PingAttack), "", "Ctrl+KeyJ", "", "PadNorth+PadWest"),
         (A(PingDefend), "", "Shift+KeyJ", "", "PadNorth+PadEast"),
+        (A(Draw), "", "Alt+KeyJ", "", ""),
         (A(QuickSave), "F5, Ctrl+KeyS", "", "", ""),
         (A(QuickLoad), "Ctrl+KeyL", "", "", ""),
         (A(Numbers), "", "", "", ""),
@@ -306,6 +307,8 @@ pub struct Start {
     pub select: bool,
     pub order: bool,
     pub drag: bool,
+    /// On the map, for allies.
+    pub draw: bool,
     /// Everything else, once: at once, or when it did not drag.
     pub other: Vec<Action>,
 }
@@ -477,6 +480,7 @@ impl Keys {
             match self.hand(action) {
                 Some((Hand::Select, _)) => start.select = true,
                 Some((Hand::Order, _)) => start.order = true,
+                None if action == Action::Draw => start.draw = true,
                 None => start.other.push(action),
             }
         }

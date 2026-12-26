@@ -11,11 +11,12 @@ pub(crate) use wl::kept;
 
 use crate::ahead::{self, Ahead};
 use crate::among::Backdrop;
-use crate::fingers::{Area, Button, Finger, Fingers, Key, There};
+use crate::fingers::{Area, Button, Finger, Fingers, Key, Stroke, There};
 use crate::gpu::Gpu;
 use crate::home::playback::Playback;
 use crate::options::{on, value};
 use crate::pace;
+use crate::pencil::Lines;
 use crate::pulse::Pulse;
 use crate::replay::{Recorder, SeatInfo};
 use crate::savegame::{self, Desk};
@@ -113,6 +114,8 @@ pub enum Out {
     Order(u8, Order),
     /// Somebody shows the others a place, as the rules of their game count.
     Point(usize, Signal, [u16; 2]),
+    /// Somebody draws on the land and has come there; `None`: the line ends.
+    Draw(usize, Option<[u16; 2]>),
     /// Somebody uses the bar of a replay with a controller ([`Table::before`]).
     Bar(usize, Act),
     Say(String),
@@ -457,6 +460,7 @@ pub struct Play {
     all: bool,
     format: wgpu::TextureFormat,
     signals: Signals,
+    lines: Lines,
     ear: crate::told::Ear,
     /// Made when somebody gives the first one.
     signs: Option<Paint>,
@@ -542,6 +546,7 @@ impl Play {
             all: false,
             format,
             signals: Signals::default(),
+            lines: Default::default(),
             ear: Default::default(),
             signs: None,
             fingers: Vec::new(),
@@ -817,7 +822,7 @@ impl Play {
         for (i, view) in self.table.views().iter().take(self.seats.len()).enumerate() {
             let chats = self.table.touched(i) && self.session.chat_allowed() && crate::options::has_touch_buttons();
             let chat = if chats { self.table.writes(i) } else { None };
-            let there = There { signals: self.has_button(i), question: self.table.touched(i), chat, ..There::default() };
+            let there = There { signals: self.has_button(i, "signals"), pencil: self.has_button(i, "map_drawing"), question: self.table.touched(i), chat, ..There::default() };
             let [x, y, w, h] = self.open_land(i, view.area.map(|v| v as f32));
             let [side, top] = self.table.margin(i).map(|v| v as f32);
             let land = [x + side, y + top, w - 2.0 * side, h - top];
@@ -843,13 +848,13 @@ impl Play {
         signals::mates(self.session.running(), self.session.player_names(), &here)
     }
 
-    /// A player with fingers, and somebody who could see the signal.
-    fn has_button(&self, seat: usize) -> bool {
-        if !crate::options::on("signals") || !self.table.touched(seat) {
+    /// A player with fingers, and somebody who could see the signal, or the line.
+    fn has_button(&self, seat: usize, option: &str) -> bool {
+        if !crate::options::on(option) || !self.table.touched(seat) {
             return false;
         }
         if let Session::Replay(v) = &self.session {
-            return !v.company().is_empty();
+            return option == "signals" && !v.company().is_empty();
         }
         let Some(player) = self.seats.get(seat).and_then(|s| s.player) else { return false };
         let m = self.session.running();
@@ -1125,11 +1130,14 @@ impl Play {
         let speed = self.mode.map_or((1.0, None), |m| (m.speed, m.reached));
         self.table.pulse(Pulse::now(i64::try_from(m.seconds()).unwrap_or(i64::MAX), self.session.delay(), speed));
         let wishes = self.table.frame(m, dt, part, size);
+        self.draw_with_fingers();
         self.look_for_signals(dt);
         self.listen_to_scripts();
         for out in wishes {
             match out {
                 Out::Point(seat, signal, at) => self.point(seat, signal, at),
+                Out::Draw(seat, Some(at)) => self.draw_to(seat, at),
+                Out::Draw(seat, None) => self.lift_pencil(seat, true),
                 Out::Bar(seat, act) => {
                     if let (Some(p), Some(mut time)) = (&mut self.playback, self.session.timeline(&mut self.paused)) {
                         p.pad(&mut *time, seat, &act);
@@ -1340,6 +1348,48 @@ impl Play {
         }
     }
 
+    /// Somebody draws, and is at `at` now, as the game of the player counts.
+    fn draw_to(&mut self, seat: usize, at: [u16; 2]) {
+        let Some(player) = self.draws_as(seat) else { return };
+        let m = self.session.running();
+        // (Settlers III and IV have smaller places)
+        let step = if matches!(m.game_of(player), GameId::S3 | GameId::S4) { 2 } else { 1 };
+        let (at, color) = (m.place_for_all(player, at), color(m, player));
+        for order in self.lines.draw(player, color, at, step) {
+            self.session.command(player, order);
+        }
+    }
+
+    fn lift_pencil(&mut self, seat: usize, may_clear: bool) {
+        let Some(player) = self.draws_as(seat) else { return };
+        for order in self.lines.lift(player, may_clear) {
+            self.session.command(player, order);
+        }
+    }
+
+    /// Nobody draws for a player they only watch.
+    fn draws_as(&self, seat: usize) -> Option<u8> {
+        let own = self.looked.is_none() && !matches!(self.session, Session::Replay(_));
+        self.seats.get(seat)?.player.filter(|_| own)
+    }
+
+    /// What the fingers with the pencil have done since the last frame.
+    fn draw_with_fingers(&mut self) {
+        for seat in 0..self.fingers.len() {
+            for stroke in self.fingers[seat].strokes() {
+                match stroke {
+                    Stroke::To([x, y]) => {
+                        if let Some(at) = self.node_at(seat, x, y) {
+                            self.draw_to(seat, at.into());
+                        }
+                    }
+                    Stroke::Up => self.lift_pencil(seat, true),
+                    Stroke::Away => self.lift_pencil(seat, false),
+                }
+            }
+        }
+    }
+
     fn look_for_signals(&mut self, dt: f32) {
         if let Session::Replay(v) = &mut self.session {
             // (one table for all views here)
@@ -1356,6 +1406,7 @@ impl Play {
             }
         }
         let m = self.session.running();
+        self.lines.look(m, dt, || names(&self.session, &self.seats));
         for new in self.signals.look(m, dt, || names(&self.session, &self.seats)) {
             let s = new.shown;
             let to: Vec<usize> = (0..self.seats.len()).filter(|&i| self.seats[i].player.is_none_or(|p| m.is_shown(s.player, p))).collect();
@@ -1372,10 +1423,13 @@ impl Play {
             }
         }
         // (once more when the last one is gone)
-        let any = !self.signals.is_empty();
+        let any = !self.signals.is_empty() || !self.lines.is_empty();
         if any || std::mem::replace(&mut self.marked, any) {
             for (i, s) in self.seats.iter().enumerate() {
-                self.table.mark(i, self.signals.marks(m, s.player));
+                // (the signals above the lines)
+                let mut marks = self.lines.marks(m, s.player);
+                marks.extend(self.signals.marks(m, s.player));
+                self.table.mark(i, marks);
             }
             self.marked = any;
         }
@@ -1405,17 +1459,23 @@ impl Play {
     }
 
     fn draw_signals(&mut self, gpu: &Gpu, target: &wgpu::TextureView, size: (u32, u32)) {
-        if self.signals.is_empty() {
+        if self.signals.is_empty() && self.lines.is_empty() {
             return;
         }
         let m = self.session.running();
         let eye = |(i, (view, seat)): (usize, (WorldView, &Seat))| {
             let area = view.area.map(|v| v as f32);
-            let spot = |s: &signals::Seen| {
-                let at = seat.player.map_or(s.shown.at, |p| m.place_for(p, s.shown.at));
+            let spot = |at: [u16; 2]| {
+                let at = seat.player.map_or(at, |p| m.place_for(p, at));
                 Some(signals::in_window(&view.camera, area, self.table.spot(i, at.into())?))
             };
-            Eye { viewer: seat.player, open: self.open_land(i, area), height: area[3], spots: self.signals.of(m, seat.player).map(spot).collect() }
+            Eye {
+                viewer: seat.player,
+                open: self.open_land(i, area),
+                height: area[3],
+                spots: self.signals.of(m, seat.player).map(|s| spot(s.shown.at)).collect(),
+                lines: self.lines.of(m, seat.player).flat_map(|l| l.ink(view.camera.zoom, spot)).collect(),
+            }
         };
         let eyes: Vec<Eye> = self.table.views().into_iter().zip(&self.seats).enumerate().map(eye).collect();
         let paint = self.signs.get_or_insert_with(|| Paint::new(gpu, self.format));
