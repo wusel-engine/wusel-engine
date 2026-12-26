@@ -188,7 +188,7 @@ impl App {
 
     fn people(&self) -> Page {
         let w = &self.words;
-        let column = |t: &str, w: Len, least: f32, drop: u8| Column { title: t.into(), w, least, align: if matches!(w, Len::Units(_)) { 0.5 } else { 0.0 }, drop };
+        let column = |t: &str, w: Len, least: f32, drop: u8| Column { title: t.into(), w, least, align: if matches!(w, Len::Units(_)) { 0.5 } else { 0.0 }, drop, above: false };
         let columns = vec![
             column("", Len::Units(56.0), 56.0, 0),
             column(w.get("player"), Len::Fill(3.0), 210.0, 0),

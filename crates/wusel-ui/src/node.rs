@@ -317,6 +317,9 @@ pub struct Column {
     /// Columns with the highest number are left out first when there is not
     /// enough room; 0: always there.
     pub drop: u8,
+    /// Only for the first one: where there is no room beside those that are always there, it stands
+    /// on a line of its own above them.
+    pub above: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]

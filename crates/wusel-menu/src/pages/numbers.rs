@@ -553,7 +553,7 @@ impl Menu {
         }
         p = p.with("story", Body::Story { title: "".into(), text: text.join("\n").into(), pic: None });
         if by_tribe {
-            let column = |key: &str, w, align| Column { title: self.t(key).into(), w, least: 150.0, align, drop: 0 };
+            let column = |key: &str, w, align| Column { title: self.t(key).into(), w, least: 150.0, align, drop: 0, above: false };
             let columns = vec![column("col-tribe", Len::Fill(2.0), 0.0), column("number-now", Len::Fill(1.0), 1.0), column(self.usual_text(["original", "number-usual"]), Len::Fill(1.0), 1.0)];
             let row = |s: &&Stat| Person {
                 id: self.id(&format!("tribe-of:{}", s.tribe.map_or(0, i32::from))),

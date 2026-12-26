@@ -2413,6 +2413,30 @@ fn a_number_is_compared_with_its_balance() {
     assert!(!text.contains("Original"), "the balance is what it was made from: {text}");
 }
 
+/// All five tribes stand side by side on a screen held upright too: the names go above the values.
+#[test]
+fn five_tribes_are_compared_on_a_screen_held_upright() {
+    for language in ["en", "de", "fr", "es", "ru", "zh-Hans"] {
+        for screen in [Screen::new(1080.0, 2400.0).touched(15.7), Screen::new(1600.0, 2560.0).touched(10.4)] {
+            let mut w = sample::many();
+            let n = w.numbers.iter_mut().find(|n| n.tag == "s4").unwrap();
+            let dark: Vec<_> = n.stats.iter().filter(|s| s.tribe == Some(0)).cloned().map(|s| wusel_stats::Stat { tribe: Some(3), ..s }).collect();
+            n.stats.extend(dark);
+            n.tribes = vec![0, 1, 2, 3, 4];
+            let mut d = Desk::new("paper", language, screen, w);
+            d.show("compare");
+            d.wait(0.5);
+            assert_eq!(d.ui.problems(), Vec::<String>::new(), "{language}");
+            let page = d.menu.shown();
+            let Some(Body::People(p)) = page.part("people") else { panic!("no table") };
+            assert_eq!(p.columns.len(), 6);
+            for c in &p.columns[1..] {
+                assert!(d.ui.texts().iter().any(|t| t.text == c.title), "{language}: {} is not there", c.title);
+            }
+        }
+    }
+}
+
 /// An option can give a game other usual numbers: the page shows them as such, and what is
 /// changed lies on top.
 #[test]

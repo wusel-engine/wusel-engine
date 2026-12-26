@@ -493,7 +493,7 @@ impl Menu {
         }
         let tribes = r.players.iter().any(|p| p.tribe.is_some());
         let fates = r.players.iter().any(|p| p.won || p.out.is_some());
-        let one = |t: &str, w: Len, least: f32, align: f32, drop: u8| Column { title: t.into(), w, least, align, drop };
+        let one = |t: &str, w: Len, least: f32, align: f32, drop: u8| Column { title: t.into(), w, least, align, drop, above: false };
         let mut columns = vec![one("", Len::Units(44.0), 44.0, 0.5, 0), one(&self.t("col-who"), Len::Fill(2.0), 180.0, 0.0, 0)];
         if tribes {
             columns.push(one(&self.t("col-tribe"), Len::Fill(1.0), 110.0, 0.0, 100));
@@ -539,7 +539,7 @@ impl Menu {
 
     /// What a number is made of.
     fn table_of(&self, t: &Score) -> Parts {
-        let one = |t: &str, w: Len, least: f32, align: f32, drop: u8| Column { title: t.into(), w, least, align, drop };
+        let one = |t: &str, w: Len, least: f32, align: f32, drop: u8| Column { title: t.into(), w, least, align, drop, above: false };
         let mut columns = vec![one("", Len::Units(44.0), 44.0, 0.5, 0), one(&self.t("col-who"), Len::Fill(2.0), 180.0, 0.0, 0)];
         // (the first ones are the last to go)
         columns.extend((0..).zip(&t.columns).map(|(n, c)| one(c, Len::Fill(1.0), 90.0, 1.0, n)));

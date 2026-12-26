@@ -992,6 +992,7 @@ impl Menu {
             least,
             align: if matches!(w, Len::Units(_)) { 0.5 } else { 0.0 },
             drop,
+            above: false,
         };
         let together = s.machines.len() > 1;
         let mut columns = vec![
