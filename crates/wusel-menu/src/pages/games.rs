@@ -172,8 +172,8 @@ impl Menu {
             let there = self.world.installed(t);
             let item = Item {
                 badge: badge(t).into(),
-                // (made from its files)
-                pic: self.pic(Picture::Game(t.into())).filter(|_| there),
+                // (made from its files; whatever has none gets a sign of ours)
+                pic: self.pic(Picture::Game(t.into())).filter(|_| there).or_else(|| self.pic(Picture::Sign(t.into(), there))),
                 first: home == Some(*g),
                 ..Item::new(self.id(&format!("look:{t}")), &self.t(&format!("game-{t}")))
             };

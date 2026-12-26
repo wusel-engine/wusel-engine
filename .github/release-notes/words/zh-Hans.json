@@ -722,5 +722,6 @@
  "The statistics of a match also show everybody's share of the land, goods per minute and what people do. In The Settlers III, F8 opens them in a window of its own beside the match, and the charts of the economy show the value under the pointer.": "对局统计还会显示每位玩家的领土份额、每分钟产量以及人们从事的工作。在《The Settlers III》中，按 F8 会在对局旁打开单独的统计窗口，经济图表会显示指针所指处的数值。",
  "The handicap and the ways of selected units on the ground are off until you switch them on in the settings.": "让子和所选单位在地面上的路线默认关闭，可在设置中开启。",
  "Warpzone build on Linux and macOS: savegames taken over at the first start keep the date they were saved.": "Linux 和 macOS 上的 Warpzone 版：首次启动时接管的存档保留原来的保存日期。",
- "The texts for sharing a preset or a whole match are short again and fit into one message on Discord; versions before this one cannot read the new ones": "用来分享预设或整局比赛的文本又变短了，一条 Discord 消息就能放下；更早的版本读不了新的文本"
+ "The texts for sharing a preset or a whole match are short again and fit into one message on Discord; versions before this one cannot read the new ones": "用来分享预设或整局比赛的文本又变短了，一条 Discord 消息就能放下；更早的版本读不了新的文本",
+ "On the page where one chooses the game, every game has a picture now: those that are not installed show a sign of their own instead of only their name.": "在选择游戏的页面上，每个游戏现在都有图片：未安装的游戏会显示专门的招牌，而不只是名称。"
 }

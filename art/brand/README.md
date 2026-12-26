@@ -11,6 +11,8 @@ the original games.
 | `finish.py` | the finished pictures: the README's banner, the picture for links to the project, Warpzone's and Steam's pictures, the picture for handhelds |
 | `icons.py` | the icon in all sizes and places |
 | `signs.py` | the README's download buttons |
+| `games.py` | our own signs for the five games, for the page where one chooses a game: a number of stone, bronze, marble or iron and a wooden W, each with something beside it; made after no picture and no letters of a game |
+| `games_pack.py` | cuts them alike and puts them into `crates/wusel-menu/signs` |
 
 The banner and its relatives (the large ones are in `brand/` of the repository [`media`](https://github.com/wusel-engine/media)):
 
@@ -34,6 +36,11 @@ The icon:
 It writes `packaging/icon.png` (also the source of the Mac's icon), `packaging/icon-256.png` (Linux),
 `packaging/windows/icon.ico` and both Android apps' pictures. A house cannot be recognised at 16 to 24 pixels: there
 the icon is a golden W on the same blue, and at 32 to 48 pixels a house with fewer and larger parts.
+
+The signs of the games (`1`, `2`, `3`, `4` and `w`):
+
+    blender -b --python games.py -- 1 OUT/1.png 100 40
+    python3 games_pack.py OUT
 
 `part=x0,y0,x1,y1` renders only a piece of a scene again. In these pictures the people smile and their chests are
 smooth (`FRIENDLY` in `art/people/dress.py`); in the games they are too small for that.

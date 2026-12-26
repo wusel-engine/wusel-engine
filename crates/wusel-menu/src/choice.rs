@@ -40,6 +40,34 @@ pub fn fonts() -> [(String, Cow<'static, [u8]>); 2] {
     ]
 }
 
+/// Our own sign for a game (`s2`), a WebP file: a number, and beside it something the game is known for.
+pub fn sign(game: &str) -> Option<&'static [u8]> {
+    Some(match game {
+        "s1" => include_bytes!("../signs/s1.webp"),
+        "s2" => include_bytes!("../signs/s2.webp"),
+        "s3" => include_bytes!("../signs/s3.webp"),
+        "s4" => include_bytes!("../signs/s4.webp"),
+        "wl" => include_bytes!("../signs/wl.webp"),
+        _ => return None,
+    })
+}
+
+/// The pixels of [`sign`]: width, height, straight sRGB with alpha. `here`: the game is installed;
+/// the sign of another one is grey and faint.
+pub fn drawn_sign(game: &str, here: bool) -> Option<(u32, u32, Vec<u8>)> {
+    let (w, h, mut rgba) = wusel_ui::files::decode(sign(game)?).inspect_err(|e| log::error!("the sign of {game}: {e}")).ok()?;
+    if !here {
+        for p in rgba.chunks_exact_mut(4) {
+            let grey = (u32::from(p[0]) * 3 + u32::from(p[1]) * 6 + u32::from(p[2])) / 10;
+            for c in &mut p[..3] {
+                *c = ((u32::from(*c) + 2 * grey) / 3) as u8;
+            }
+            p[3] = (u32::from(p[3]) * 55 / 100) as u8;
+        }
+    }
+    Some((w, h, rgba))
+}
+
 /// How high a line of these letters is.
 fn line(r: Role) -> f32 {
     let t = &theme().texts[r as usize];
@@ -158,5 +186,15 @@ mod tests {
     #[test]
     fn its_theme_can_be_read() {
         Theme::default().read(include_str!("choice.theme")).unwrap();
+    }
+
+    #[test]
+    fn every_game_has_a_sign_and_all_are_alike() {
+        let sizes: Vec<_> = ["s1", "s2", "s3", "s4", "wl"].map(|g| wusel_ui::files::size(sign(g).unwrap()).unwrap()).into();
+        assert!(sizes.iter().all(|s| *s == sizes[0] && s.0 >= 800), "{sizes:?}");
+        let (there, not) = (drawn_sign("s2", true).unwrap(), drawn_sign("s2", false).unwrap());
+        let sum = |p: &[u8]| p.iter().skip(3).step_by(4).map(|a| u64::from(*a)).sum::<u64>();
+        assert!(sum(&not.2) < sum(&there.2));
+        assert!(sign("s9").is_none());
     }
 }

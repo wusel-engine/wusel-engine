@@ -1713,8 +1713,10 @@ pub enum Picture {
     /// `symmetry` (`wusel_map::pattern`).
     Symmetry(String, String),
     Honour(String),
-    /// The menu of a game as it was: `s2`.
+    /// The name of a game as it writes it itself: `s2`.
     Game(String),
+    /// Our own sign for it ([`crate::choice::sign`]); `false`: the game is not here.
+    Sign(String, bool),
     /// What was seen in the match: the number in [`Lookup::seen`]. The client brings these along.
     Seen(usize),
     /// Of the report: what was on the screen when somebody asked for it.
@@ -1732,7 +1734,7 @@ impl Picture {
         use Picture::*;
         match self {
             Campaign(_) | Emblem(_) | Painting(..) | Mission(..) | Briefing(..) | Map(_) | MapLarge(_) | Repeated { .. } | Land(_) | Offer(_) | Generated(_) | Symmetry(..) => true,
-            Save(_) | Replay(_) | Tribe(_) | Seen(_) | Game(_) | Picture::Report => true,
+            Save(_) | Replay(_) | Tribe(_) | Seen(_) | Game(_) | Sign(..) | Picture::Report => true,
             Subject(_, _, kind, _) | Dressed(_, _, kind, ..) => matches!(kind, self::Subject::Building | self::Subject::Unit | self::Subject::Good),
             Honour(_) => false,
         }
