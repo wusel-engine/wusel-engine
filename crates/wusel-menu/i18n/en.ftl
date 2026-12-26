@@ -988,6 +988,28 @@ page-plan-star-help = Those with a star come first.
 page-plan-no-map = Its map is not here. You get another one, and everything that fits stays.
 page-plan-map-gone = “{ $name }” is not here any more: this is another map.
 page-plan-tribe-gone = Not here any more: { $names }. Chance decides instead.
+page-my-starts = My start
+page-my-starts-help = What you always set for the economy: it is set by itself when a match of The Settlers IV begins.
+page-my-starts-none = No start of your own yet
+page-my-starts-none-text = Set the order of transport, the shares of goods, the weapons, professions and tools in a match of The Settlers IV as you like them. Then open this page in the settings there and keep them.
+page-my-starts-none-now = Keep what you have set in this match: from then on every match with this people begins like that.
+page-my-start-keep = Keep what is set now
+page-my-start-keep-help = Order of transport, shares, weapons, professions and tools of this match.
+page-my-start-keep-text = Matches with this people begin like this from now on. Here you can always change that.
+page-my-start-again = Take from this match
+page-my-start-again-help = This start gets what is set in the match now.
+page-ask-start-again = “{ $name }” gets what is set in this match now. What it had until now is gone.
+page-my-start-for = When a match begins as
+page-my-start-for-help = Everything below is set at once in every new match with this people. Campaigns stay as they are.
+page-my-start-for-other = At the moment they begin with “{ $name }”.
+page-my-start-sets = What is set
+page-my-start-transport = Order of transport
+page-my-start-shares = Shares of goods
+page-my-start-weapons = Weapons
+page-my-start-trades = Professions
+page-my-start-tools = Tools
+page-my-start-only-orders = only what is ordered
+page-my-start-full = There are ten already: delete one to keep another.
 
 # Online
 

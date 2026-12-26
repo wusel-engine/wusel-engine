@@ -1078,9 +1078,9 @@ fn a_few_options_and_all_of_them() {
     assert_eq!(entries(&d), few);
     // a game has its own, and its numbers
     tab(&mut d, "Settlers IV");
-    assert_eq!(entries(&d), ["preset", "head:picture", "opt:hd", "head:play", "opt:carriers", "experts"]);
+    assert_eq!(entries(&d), ["preset", "head:picture", "opt:hd", "head:play", "opt:carriers", "my-starts", "experts"]);
     d.click("experts");
-    assert_eq!(entries(&d)[6..], ["head:Numbers", "values:s4"]);
+    assert_eq!(entries(&d)[7..], ["head:Numbers", "values:s4"]);
     d.click("values:s4");
     assert_eq!(d.menu.page(), "numbers");
     assert!(rows(&d).len() > 10);

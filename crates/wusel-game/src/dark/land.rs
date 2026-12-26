@@ -8,6 +8,7 @@ use crate::entity::{Id, Kind};
 use crate::game::Game;
 use crate::grid::{DIRS, Pos, Spiral};
 use crate::world::{flag, ground};
+use wusel_formats::gamedata::BuildingInfo;
 
 /// Landscape byte 2 bit of dark land.
 pub const SHADE_DARK: u8 = 0x40;
@@ -164,6 +165,22 @@ impl Game {
             cost: 1,
             dig: Vec::new(),
         })
+    }
+
+    /// What `Game::script_takes` says for the Dark Tribe. Their rules answer how far to the right
+    /// in the ground plan the first bad cell is, and only 0 is a "no" for a script.
+    pub(crate) fn script_takes_dark(&self, player: u8, info: &BuildingInfo, at: Pos) -> bool {
+        let w = &self.world;
+        if w.near_edge(at, 15) {
+            return false;
+        }
+        let good = |c: Pos| {
+            let i = w.idx(c);
+            let firm = matches!(w.ground[i], 0x10..=0x14 | 0x16..=0x1F | 0x30 | 0x40..=0x4F | 0x90..=0x9F);
+            w.flags[i] & flag::PLACEMENT == flag::DARK && firm
+        };
+        let bad = info.footprint.cells(info.hotspot).find(|&(dx, dy)| !w.inside(at.offset(dx, dy)) || !good(at.offset(dx, dy)));
+        bad.map_or_else(|| self.levelling(player, player, info, at).is_some(), |(dx, _)| dx != -info.hotspot.0)
     }
 
     /// Dark Tribe buildings are placed finished: no digging, no

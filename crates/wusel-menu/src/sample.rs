@@ -6,7 +6,7 @@
 
 use crate::{Menu, Out, pages::TAGS, words, words::Say, world::*};
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     rc::Rc,
     sync::{Arc, Once},
 };
@@ -816,6 +816,8 @@ pub fn full() -> World {
         welcome: vec!["updates".into(), "crashes".into()],
         memory: Memory { last: plans(GameId::S4).into_iter().next().map(|p| Plan { id: String::new(), name: String::new(), star: false, ..p }), ..Memory::default() },
         plans: plans(GameId::S4),
+        starts: vec![start(0, "Romans", &["s4-0"]), start(1, "Many swords", &["s4-1", "s4-4"])],
+        start_now: Some(MyStart { id: String::new(), name: String::new(), ..start(2, "", &["s4-2"]) }),
         extra: Some(("My games".into(), "Back to the library of your games.".into())),
         loading: Loading { title: "Green Valley".into(), tip: "Foresters work for free. Build two for each woodcutter.".into(), picture: Some(Picture::Map("/maps/s4/0.map".into())), part: Some(0.6), can_stop: true },
         result: Some(Outcome {
@@ -861,6 +863,26 @@ pub fn untidy(game: GameId) -> World {
     let mut w = original(game);
     w.options.push(option("menus_tidy", "optcat-picture", OptKind::Switch, Some([0, 1, 1]), 0));
     w
+}
+
+/// What somebody sets in every match of Settlers IV.
+pub fn start(n: usize, name: &str, peoples: &[&str]) -> MyStart {
+    let told = [
+        ("transport", "First: Coal, Iron ore, Gold ore, Iron bars, Gold bars, Boards …"),
+        ("shares", "Weaponsmith: Coal 100 % · Toolsmith: Coal 20 % · Mill: Grain 80 % · Coal mine: Bread 100 %"),
+        ("weapons", "Sword 70 %, Bow 30 %"),
+        ("trades", "Digger 8, Builder 12 · Carriers at least 20"),
+        ("tools", "Pickaxe 4, Fishing rod ∞"),
+    ];
+    MyStart {
+        id: format!("start-{n:08x}"),
+        name: name.into(),
+        added: 1_760_000_000 + n as u64,
+        peoples: peoples.iter().map(|p| p.to_string()).collect(),
+        without: if n == 0 { BTreeSet::new() } else { ["tools".to_string()].into() },
+        habits: serde_json::json!({ "carriers": 20 + n }),
+        told: told.map(|(part, words)| (part.into(), words.into())).into(),
+    }
 }
 
 /// Matches that somebody has given a name: on a map that is here, on one that is gone, and a random one.
@@ -994,6 +1016,7 @@ pub fn empty() -> World {
         library_state: Net::Failed("There is no connection.".into()),
         sources: sources(false),
         saving: Some(saving()),
+        start_now: Some(MyStart { id: String::new(), name: String::new(), ..start(0, "", &["s4-1"]) }),
         ..World::default()
     }
 }

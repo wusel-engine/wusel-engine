@@ -74,10 +74,10 @@ pub struct Menu {
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 53] = [
+pub const KINDS: [&str; 54] = [
     "start", "extras", "games", "campaigns", "campaign", "briefing", "free", "starts", "repeat", "modes", "maps", "library", "generator", "map-key", "symmetry", "online", "ranked", "saves", "saving", "replays",
     "options", "topic", "first-day", "places", "cleanup", "preset", "presets", "numbers", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits",
-    "news", "welcome", "loading", "result", "minds", "mind", "duel", "help", "plans", "sources", "own-copies", "edition", "setup", "players", "report", "book", "update",
+    "news", "welcome", "loading", "result", "minds", "mind", "duel", "help", "plans", "my-starts", "sources", "own-copies", "edition", "setup", "players", "report", "book", "update",
 ];
 
 /// Nobody comes back to these.
@@ -196,6 +196,11 @@ pub(crate) enum Then {
     TakePlan(Box<Plan>),
     /// Somebody is sure that it can go.
     DropPlan(String),
+    /// What is typed is the name of what is set in the match below.
+    NameStart,
+    /// It gets what is set in the match below.
+    StartAgain(String),
+    DropStart(String),
     /// And the row it will have.
     TakeMind(Box<Mind>, String),
     /// Page and text of an options line: type it or take the usual value.
@@ -586,6 +591,7 @@ impl Menu {
             "minds" => self.minds(),
             "duel" => self.duel(),
             "plans" => self.plans(),
+            "my-starts" => self.my_starts(),
             "players" => self.players(),
             "report" => self.report(),
             _ => self.insert.as_ref().map_or_else(Page::default, |i| i.page(&self.world, &self.say)),
@@ -603,6 +609,8 @@ impl Menu {
         let looks = match kind {
             "setup" | "own-copies" | "edition" | "update" => "welcome",
             "places" | "cleanup" => "first-day",
+            // (a few lines to turn on and off)
+            "my-starts" => "topic",
             _ => kind,
         };
         let p = Page { id: id(kind), kind: looks.into(), first, folk: self.folk().into(), folks: self.folks(), ..p };
@@ -944,6 +952,7 @@ impl Menu {
             "minds" => self.on_minds(ui, e, name),
             "duel" => self.on_duel(ui, e, name),
             "plans" => self.on_plans(ui, e, name),
+            "my-starts" => self.on_my_starts(ui, e, name),
             "players" => self.on_players(ui, e, name),
             "report" => self.on_report(ui, e, name),
             "editor" | "new-map" => self.on_editor(ui, e, name),

@@ -221,6 +221,16 @@ impl Home {
                     self.error(&e.to_string());
                 }
             }
+            Out::SaveStart(s) => {
+                if let Err(e) = remembered::save_start(&s) {
+                    self.error(&e.to_string());
+                }
+            }
+            Out::DeleteStart(id) => {
+                if let Err(e) = remembered::delete_start(&id) {
+                    self.error(&e.to_string());
+                }
+            }
             Out::UsePreset(id) => {
                 if let Some(p) = options::store().load(&id) {
                     options::set_active(p);
