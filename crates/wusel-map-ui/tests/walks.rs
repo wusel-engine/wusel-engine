@@ -13,7 +13,7 @@ use wusel_map::{
     doc::{Game, Layer},
     edit::Editor,
 };
-use wusel_map_ui::Out;
+use wusel_map_ui::{Drag, Out};
 use wusel_ui::node::id;
 
 /// A folder of its own for each test, empty at first.
@@ -653,8 +653,11 @@ fn looking_changes_nothing() {
         assert!(p.has("its-ground") && p.has("its-height"), "{game:?}: {:?}", p.texts());
         p.drag(MouseButton::Left, a, b);
         assert!(p.has("copy") && !p.has("its-ground"), "{game:?}: a box: {:?}", p.texts());
-        // the right button takes the land along
-        let there = p.desk.point(a);
+        // the right button moves the view, or takes the land along for whoever likes that
+        let there = p.desk.point(b);
+        p.drag(MouseButton::Right, a, b);
+        assert_eq!(p.desk.point(a), there, "{game:?}");
+        p.desk.set_drag(Drag { pulls: true, hides_pointer: false });
         p.drag(MouseButton::Right, a, b);
         assert_eq!(p.desk.point(b), there, "{game:?}");
         assert!(p.desk.is_saved(), "{game:?}");
