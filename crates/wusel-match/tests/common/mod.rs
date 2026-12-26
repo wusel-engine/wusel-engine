@@ -3,7 +3,7 @@
 //! Matches with as many players as somebody wants, for the test `crowd` and the
 //! example `crowd`.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Once};
 use wusel_map::doc::Game;
@@ -18,7 +18,7 @@ pub struct Crowd {
     pub book: Rulebook,
 }
 
-fn computers() {
+pub fn computers() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
         wusel_ai_s2::register();

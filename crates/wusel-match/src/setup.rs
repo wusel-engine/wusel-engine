@@ -1909,7 +1909,7 @@ fn share_a_screen(a: GameId, b: GameId) -> bool {
 }
 
 /// How the buildings of a tribe look in Settlers III: its own people, or the one most like it.
-fn people_of(tribe: Tribe) -> S3People {
+pub(crate) fn people_of(tribe: Tribe) -> S3People {
     use S3People::*;
     // (who lives by the rules of Settlers III has a number there, wherever they are at home)
     let tribe = if tribe.game == GameId::S3 { tribe } else { tribe.home() };
