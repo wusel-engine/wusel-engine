@@ -178,6 +178,10 @@ pub struct Field {
     /// None in Widelands, where only its data are needed.
     map: Option<MapData>,
     book: Rulebook,
+    /// The same with the armies the other way round: chance says who is the first player. In a match
+    /// somebody has their turn first, and where soldiers fight side by side that decides much: of
+    /// two equal armies of Settlers III one wins three times as often.
+    turned: Option<Box<Field>>,
 }
 
 fn ground(game: Game) -> Result<MapData, String> {
@@ -243,6 +247,17 @@ fn go(m: &Match, player: u8, men: &[Now], (x, y): (i32, i32)) -> (u8, Order) {
 
 impl Field {
     pub fn new(duel: Duel, book: &Rulebook) -> Result<Field, String> {
+        let on_field = matches!(duel.armies[0].tribe.game, GameId::S3 | GameId::S4);
+        let turned = on_field.then(|| {
+            let [a, b] = duel.armies.clone();
+            let place = if let Place::Home(n) = duel.place { Place::Home(1 - n) } else { duel.place };
+            Self::one(Duel { armies: [b, a], place, ..duel.clone() }, book)
+        });
+        let turned = turned.transpose()?.map(Box::new);
+        Ok(Field { turned, ..Self::one(duel, book)? })
+    }
+
+    fn one(duel: Duel, book: &Rulebook) -> Result<Field, String> {
         let [a, b] = [&duel.armies[0], &duel.armies[1]];
         if !can_meet(a.tribe, b.tribe) {
             return Err(format!("{} and {} do not meet", a.tribe.game.title(), b.tribe.game.title()));
@@ -266,7 +281,7 @@ impl Field {
             place.computer = crate::ai::stand_in(army.tribe);
         }
         (setup.options, setup.changes, setup.goods) = (duel.options.clone(), duel.changes.clone(), 1);
-        Ok(Field { duel, setup, map, book: book.clone() })
+        Ok(Field { duel, setup, map, book: book.clone(), turned: None })
     }
 
     pub fn fight(&self, seed: u64) -> Result<Outcome, String> {
@@ -283,7 +298,10 @@ impl Field {
         match a.tribe.game {
             GameId::Wl => self.pairs_wl(rng),
             GameId::S1 | GameId::S2 => self.pairs_s2(rng),
-            GameId::S3 | GameId::S4 => self.battle(rng),
+            GameId::S3 | GameId::S4 => match &self.turned {
+                Some(t) if rng.rand(2) == 1 => t.battle(rng).map(|o| Outcome { winner: o.winner.map(|w| 1 - w), ..o }),
+                _ => self.battle(rng),
+            },
         }
     }
 
