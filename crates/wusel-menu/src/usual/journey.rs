@@ -377,15 +377,34 @@ pub(super) fn briefing(page: &Page, parts: &mut Parts, room: &Room, theme: &Them
     };
     let land = land(room).width(Len::Units(wide)).height(Len::Units(wide / LAND));
     let side_w = if upright { room.w } else { room.w - wide - gap } - pad_x;
-    let (mut small_ones, mut choices, mut under) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut small_ones, mut picks, mut under) = (Vec::new(), Vec::new(), Vec::new());
     for p in parts.0.drain(..) {
         match &p.body {
-            Body::Pick(k) if p.slot == "difficulty" && side_w >= 440.0 => choices.insert(0, levels(k, side_w, theme)),
-            Body::Pick(k) => choices.push(pick(k)),
+            Body::Pick(k) if p.slot == "difficulty" => picks.insert(0, (k, true)),
+            Body::Pick(k) => picks.push((k, false)),
             Body::Items(l) if p.slot == "more" => small_ones.extend(small(l)),
             Body::Items(l) => under.extend(small(l)),
             _ => under.push(aside(p, room, true)),
         }
+    }
+    // (never higher than the land, at least not by much)
+    let side_h = high.min((wide / LAND).max(high * 0.8) + pad_y);
+    // Large buttons leave little of the card for the words: then what can be chosen stands side by
+    // side, what is of less use goes to the foot, and at last all of it moves along with the words.
+    let button_h = room.finger.max(60.0) + 14.0;
+    let left_over = |buttons: bool, lines: usize| side_h - pad_y - if buttons { button_h } else { 0.0 } - lines as f32 * (button_h + 44.0);
+    let few = left_over(!small_ones.is_empty(), picks.len()) < 260.0;
+    let abreast = few && !upright && !low && picks.len() == 2 && side_w >= 820.0;
+    let lines = if abreast { 1 } else { picks.len() };
+    if !upright && !low && left_over(true, lines) < 260.0 && room.w >= 1250.0 {
+        under.splice(0..0, small_ones.drain(..));
+    }
+    let along = low || left_over(!small_ones.is_empty(), lines) < 150.0;
+    let each = if abreast { (side_w - 24.0) / 2.0 } else { side_w };
+    let choice = |(k, way): (&Pick, bool)| if way && (each >= 440.0 || each >= 400.0 && k.names.len() < 3) { levels(k, each, theme) } else { pick(k) };
+    let mut choices: Vec<Node> = picks.into_iter().map(choice).collect();
+    if abreast {
+        choices = vec![row(choices.into_iter().map(|n| n.width(Len::Units(each))).collect()).gap(24.0).align(Align::Stretch, Align::Start)];
     }
     let more = (!small_ones.is_empty()).then(|| turning(small_ones).gap(12.0));
     let mut out: Vec<Node> = heading(page, Vec::new()).into_iter().collect();
@@ -396,8 +415,7 @@ pub(super) fn briefing(page: &Page, parts: &mut Parts, room: &Room, theme: &Them
         scroll(page.id.at(5), column(all).gap(14.0)).fill()
     } else {
         let mut words = vec![rich(text)];
-        if low {
-            // every line counts: what can be chosen moves along with the words
+        if along {
             words.append(&mut choices);
         }
         let mut side = vec![scroll(page.id.at(5), column(words).gap(14.0)).fill()];
@@ -405,8 +423,7 @@ pub(super) fn briefing(page: &Page, parts: &mut Parts, room: &Room, theme: &Them
         side.append(&mut choices);
         let side = column(side).gap(if low { 6.0 } else { 14.0 });
         let side = if low { side } else { side.plate(Plate::Card).pad(rim.0, rim.1) };
-        // (never higher than the land, at least not by much)
-        let side = side.wide().height(Len::Units(high.min((wide / LAND).max(high * 0.8) + pad_y)));
+        let side = side.wide().height(Len::Units(side_h));
         row(vec![land, side]).gap(gap).align(Align::Center, Align::Start).fill()
     });
     if let Some(Part { body: Body::Items(a), .. }) = act {
