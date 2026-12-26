@@ -129,11 +129,34 @@ def panel(w, h):
                 rock("iron", (x + s * e, -7, z + t * 3.4), (2.5, 1.7, 2.5), 1, 0, tint=(1.4, 1.4, 1.4), vary=0)
 
 
+def wall(w, h):
+    """What the lines of a list lie on: dark planks in a frame of timber, iron at the corners."""
+    core("dark", 4, 6, w - 4, 9, 4, h - 4)
+    boards_("dark_", w - 12, h - 8, max(1, round(h / 92)), 3, 4, [(.62, .58, .55), (.58, .54, .51), (.66, .62, .585)], 0, 6)
+    for z in (-4, h - 8):
+        box("dark_", (-6, -4, z), (0, 10, 0), (0, 0, 12), (w + 12, 0, 0), 2.4, .3, vary=.05)
+    for x in (-3, w - 9):
+        box("dark_", (x, -3, 2), (12, 0, 0), (0, 9, 0), (0, 0, h - 4), 2.2, .3, vary=.05)
+    for x, s in ((-3, 1), (w + 3, -1)):
+        for z, t in ((-3, 1), (h + 3, -1)):
+            box("iron", (x - s * 3, -6, z - t * 3), (s * 30, 0, 0), (0, 2.4, 0), (0, 0, t * 13), .9, .1, vary=.05)
+            for e in (5, 20):
+                rock("iron", (x + s * e, -7, z + t * 3.4), (2.5, 1.7, 2.5), 1, 0, tint=(1.4, 1.4, 1.4), vary=0)
+
+
 def plank(paint, tint=(1, 1, 1), wide=1):
     """A row: one plank without ends; its grain does not repeat for 1400 pixels."""
     def f(w, h):
         core("dark", -30, 4, w + 30, 6, -2, h + 2)
         box(paint, (-30, 0, .5), (0, 4, 0), (0, 0, h - 1), (w + 60, 0, 0), 1.6, .1, tint=tint, vary=0)
+    return f
+
+
+def ledge(paint, frame="dark_"):
+    """A line of a list on a board of its own: a planed plank in a thin rim."""
+    def f(w, h):
+        box(frame, (0, 1.4, 0), (0, 5, 0), (0, 0, h), (w, 0, 0), 2.2, .1, vary=0)
+        box(paint, (2.6, 0, 2.6), (0, 4, 0), (0, 0, h - 5.2), (w - 5.2, 0, 0), 1.4, .1, vary=0)
     return f
 
 
@@ -217,11 +240,11 @@ def disc_(w, h):
 ALL = dict(big=(big("paint_"), 300, 92), big_red=(big("red_"), 300, 92), big_gold=(big("paint_", "gilt"), 300, 92), big_gold_red=(big("red_", "gilt"), 300, 92), small=(small("paint_"), 200, 46), small_red=(small("red_"), 200, 46),
            small_dark=(small("night_"), 200, 46), post=(post, 9, 90), on=(switch(True), 96, 46), off=(switch(False), 96, 46), knob=(knob, 46, 46), rail=(rail, 260, 22), choice=(choice, 320, 50),
            panel=(panel, 700, 460), plank0=(plank("paint_"), 700, 48), plank1=(plank("paint_", (.965, .955, .94)), 700, 48), plank2=(plank("paint_", (1.03, 1.02, 1.0)), 700, 48), plank3=(plank("paint_", (.985, .965, .935)), 700, 48),
-           plank_gold=(plank("paint_", (1.12, .90, .46)), 700, 48), plank_red=(plank("red_"), 700, 48), slip=(slip("paint_"), 220, 44), slip_gold=(slip("honey_"), 220, 44), slip_red=(slip("red_"), 220, 44),
+           plank_gold=(plank("paint_", (1.12, .90, .46)), 700, 48), plank_red=(plank("red_"), 700, 48), ledge=(ledge("paint_"), 700, 48), ledge_gold=(ledge("honey_"), 700, 48), ledge_red=(ledge("red_"), 700, 48), wall=(wall, 700, 460), slip=(slip("paint_"), 220, 44), slip_gold=(slip("honey_"), 220, 44), slip_red=(slip("red_"), 220, 44),
            card=(card("paint_", "dark_"), 200, 190), card_gold=(card("honey_", "gilt"), 200, 190), card_red=(card("red_", "dark_"), 200, 190), sheet=(sheet_, 420, 320), groove=(groove, 240, 44), bubble=(bubble, 200, 60), frame=(frame_, 240, 160), seal=(seal, 46, 46), plain=(plain, 120, 80))
 only = next((k[5:].split(",") for k in sys.argv if k.startswith("only=")), None)
 for n, (f, w, h) in ALL.items():
     n = n.replace("_", "-")
     if not only or n in only:
-        flat(n, w, h, f, 2.0, margin=0 if n.startswith("pla") else 14)
+        flat(n, w, h, f, 2.0, margin=0 if n.startswith("pla") else 4 if n.startswith("ledge") else 14)
         print("made", n, flush=True)

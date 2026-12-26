@@ -1,6 +1,6 @@
 # The village
 
-Everything one sees in the look "village" of the menus (`crates/wusel-skin-village`) is made here with Blender 4.5
+Everything one sees in the look "Wusel" of the menus (`crates/wusel-skin-village`) is made here with Blender 4.5
 (Cycles) and Python: no picture was drawn or taken from anywhere. Houses, settlers and materials come from
 `art/buildings` and are put together anew.
 
