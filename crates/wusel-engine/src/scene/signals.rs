@@ -12,7 +12,6 @@ use wusel_players::marks::ATTACK;
 
 use super::{Gpu, Scene, landscape, to_screen};
 use crate::fingers::{Key, There};
-use crate::minimap::{self, Minimap};
 use crate::session::Session;
 use crate::signals::{self, Pictures, Signals};
 
@@ -33,14 +32,13 @@ impl Scene {
 
     /// The part of the view where the land is not under the panel.
     pub(super) fn open_land(&self, (w, h): (u32, u32)) -> [f32; 4] {
-        let left = (minimap::W as f32).min(w as f32 / 2.0);
+        let left = (self.ui.map_shape().w as f32).min(w as f32 / 2.0);
         [left, 0.0, w as f32 - left, h as f32]
     }
 
     /// The cell under a point of the view, also on the small map; none under the interface.
     fn shown_cell(&self, x: f32, y: f32) -> Option<Pos> {
-        let world = &self.session.game().world;
-        if let Some(p) = Minimap::cell_at(world, x, y) {
+        if let Some(p) = self.cell_on_map(x, y) {
             return Some(p);
         }
         let (w, h) = self.ui.screen;
@@ -66,9 +64,10 @@ impl Scene {
     /// The buttons for fingers, as they are now.
     pub fn lay_fingers(&mut self) {
         let has = self.touch_ui && crate::options::on("touch_buttons");
-        let there = There { minute: has && self.may_skip(), view: has.then_some(self.select_mode), signals: self.has_signal_button() };
+        let there = There { minute: has && self.may_skip(), view: has.then_some(self.select_mode), signals: self.has_signal_button(), question: self.touch_ui };
         let density = crate::home::folders::density() / self.stretched.max(0.1);
         self.ui.fingers = self.fingers.lay(there, self.open_land(self.ui.screen), density, crate::ui::fingers::LEAST).to_vec();
+        self.ui.help_at = self.fingers.question();
     }
 
     /// A finger on the view, in the game's pixels: whether it is on one of the buttons, and which
@@ -188,7 +187,7 @@ impl Scene {
     /// On the small map, under its frame: also where the player is attacked.
     pub(super) fn mark_signals(&mut self, gpu: &Gpu) {
         let g = self.session.game();
-        let (m, world) = (self.session.running(), &g.world);
+        let m = self.session.running();
         let shows = crate::options::on("attack_marks") && self.viewer() == Some(self.player);
         let attacks: Vec<(Pos, f32)> = if shows { self.mil.attacks(g.tick).collect() } else { Vec::new() };
         if !attacks.is_empty() {
@@ -196,11 +195,14 @@ impl Scene {
         }
         let Some(pictures) = &self.signs.pictures else { return };
         for (at, age) in attacks {
-            pictures.draw_mark(&mut self.ui_batch, ATTACK, age, Minimap::spot(world, at));
+            for spot in self.spots_on_maps(at) {
+                pictures.draw_mark(&mut self.ui_batch, ATTACK, age, spot);
+            }
         }
         for s in self.signs.all.of(m, self.viewer()) {
-            let at = Minimap::spot(world, Pos::new(s.shown.at[0].into(), s.shown.at[1].into()));
-            pictures.draw_mark(&mut self.ui_batch, s.color, s.age, at);
+            for spot in self.spots_on_maps(Pos::new(s.shown.at[0].into(), s.shown.at[1].into())) {
+                pictures.draw_mark(&mut self.ui_batch, s.color, s.age, spot);
+            }
         }
     }
 

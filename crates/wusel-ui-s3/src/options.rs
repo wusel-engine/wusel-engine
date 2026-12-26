@@ -16,6 +16,10 @@ pub struct Options {
     pub quick_bars: bool,
     /// How many buildings of a kind there are, in the building menus.
     pub building_counts: bool,
+    /// The names of the buildings on their pictures there.
+    pub menu_names: bool,
+    /// A button beside the small map that shows it larger, over the land.
+    pub large_map: bool,
     /// A button to the next building of the same kind.
     pub next_building: bool,
     /// The page of a workshop says why it stands still, and how the last pieces
@@ -30,8 +34,6 @@ pub struct Options {
     /// A double click selects all of the same kind nearby, like a click with
     /// Alt.
     pub double_click: bool,
-    /// The time played, also when the game has no limit.
-    pub clock: bool,
     /// Alliances can be made and ended during the game.
     pub diplomacy: bool,
     /// A button in the game menu for the pictures of another game, and back.
@@ -45,7 +47,12 @@ pub struct Options {
     pub statistics: bool,
     /// Buttons for what is made of what, in the game menu and on the pages of buildings.
     pub chains: bool,
-    /// How large the pointer is, in percent of its own size, whatever the interface's is.
+    /// A button at the small map for the page with everything one can look up; those beside it
+    /// have names then, too.
+    pub help: bool,
+    /// A button in the game menu to write to the makers of the program.
+    pub report: bool,
+    /// How large the pointer is, in percent of its own size, whatever the interface's is. 0: somebody else paints it.
     pub pointer_size: i32,
 }
 
@@ -58,19 +65,22 @@ impl Options {
             show_keys: false,
             quick_bars: false,
             building_counts: false,
+            menu_names: false,
+            large_map: false,
             next_building: false,
             reasons: false,
             ranks: false,
             keep_placing: false,
             old_messages: false,
             double_click: false,
-            clock: false,
             diplomacy: false,
             look_switch: false,
             all_settings: false,
             touch_settings: false,
             statistics: false,
             chains: false,
+            help: false,
+            report: false,
             pointer_size: 100,
         }
     }
@@ -84,19 +94,20 @@ impl Options {
             show_keys: true,
             quick_bars: true,
             building_counts: true,
+            menu_names: true,
+            large_map: true,
             next_building: true,
             reasons: true,
             ranks: true,
             keep_placing: true,
             old_messages: true,
             double_click: true,
-            clock: true,
             ..Self::vanilla()
         }
     }
 
     /// Everything, also what needs support by the rules.
     pub const fn all() -> Self {
-        Self { diplomacy: true, look_switch: true, all_settings: true, touch_settings: true, statistics: true, chains: true, ..Self::plus() }
+        Self { diplomacy: true, look_switch: true, all_settings: true, touch_settings: true, statistics: true, chains: true, help: true, report: true, ..Self::plus() }
     }
 }

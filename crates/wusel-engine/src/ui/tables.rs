@@ -3,6 +3,10 @@
 //! `BUILDING_*`). The abbreviations are the ones the HE uses in its
 //! tooltip names, e.g. `GUI_GOODS_PLANKS_TT`.
 
+use std::collections::HashMap;
+
+/// The page with houses to live in and what is beside them.
+pub const TOWN: usize = 12;
 /// The side bar with a tribe's twelve ornamental buildings.
 pub const ORNAMENTS: usize = 52;
 
@@ -351,9 +355,52 @@ pub fn jobs_of_tooltip(name: &str, names: &wusel_formats::gamedata::Names) -> Op
 /// What the game's texts call its buildings, settlers and goods, by their
 /// symbolic names. Buttons that differ from tribe to tribe give one name with
 /// all their words.
-pub fn titles(game_dir: &std::path::Path) -> std::collections::HashMap<String, String> {
+pub fn titles(game_dir: &std::path::Path) -> HashMap<String, String> {
+    let all = all_titles(game_dir).into_iter().filter(|(_, words)| !words.iter().any(|w| w.0.starts_with(ORNAMENT)));
+    let mut titles: HashMap<String, String> = all.map(|(key, words)| (key, words.into_iter().map(|w| w.1).collect::<Vec<_>>().join(" / "))).collect();
+    if let Some(texts) = crate::settings::load_texts(game_dir).0 {
+        let spells = super::own_names::spell_titles(&texts, &titles);
+        titles.extend(spells);
+    }
+    titles
+}
+
+/// Abbreviations of ornamental buildings begin like this, then come the tribe and the number.
+const ORNAMENT: &str = "EYECATCH_";
+/// The tribes there, with their numbers.
+const ORNAMENTS_OF: &[(u8, &str)] = &[(0, "ROM"), (1, "VIK"), (2, "MAY"), (4, "TRO")];
+
+/// Abbreviations of what only one tribe has, and the good that this tribe makes: it alone breeds
+/// geese and says "goose farm" to the building where others have pigs.
+const OF_ONE_TRIBE: &[(&str, &str)] = &[
+    ("SHEEP", "GOOD_SHEEP"),
+    ("PIG", "GOOD_PIG"),
+    ("GOAT", "GOOD_GOAT"),
+    ("GOOSE", "GOOD_GOOSE"),
+    ("AMMO", "GOOD_AMMO"),
+    ("GUNPO", "GOOD_GUNPOWDER"),
+    ("POWDR", "GOOD_GUNPOWDER"),
+    ("ARRW", "GOOD_EXPLOSIVEARROW"),
+];
+
+/// The words of a tribe that has these goods, for one of [`all_titles`].
+pub fn title_of(words: &[(String, String)], tribe: u8, has: impl Fn(&str) -> bool) -> Option<String> {
+    let foreign = |abbr: &str| match abbr.strip_prefix(ORNAMENT) {
+        Some(of) => !ORNAMENTS_OF.iter().any(|(number, short)| *number == tribe && of.starts_with(short)),
+        None => OF_ONE_TRIBE.iter().any(|(of, good)| abbr.starts_with(of) && !has(good)),
+    };
+    let own: Vec<&str> = words.iter().filter(|w| !foreign(&w.0)).map(|w| w.1.as_str()).collect();
+    if own.is_empty() {
+        // (whoever shoots with something else makes ammunition, too: the word that fits all of it)
+        return words.iter().find(|w| w.0.starts_with("AMMO")).map(|w| w.1.clone());
+    }
+    Some(own.join(" / "))
+}
+
+/// Every word the texts have for each of them, with the abbreviation in the button's name.
+pub fn all_titles(game_dir: &std::path::Path) -> HashMap<String, Vec<(String, String)>> {
     let (texts, names) = crate::settings::load_texts(game_dir);
-    let mut found: std::collections::HashMap<String, Vec<String>> = Default::default();
+    let mut found: HashMap<String, Vec<(String, String)>> = Default::default();
     let Some(texts) = texts else { return Default::default() };
     for (id, name) in names.iter().enumerate() {
         let text = texts.get(id).trim();
@@ -366,17 +413,16 @@ pub fn titles(game_dir: &std::path::Path) -> std::collections::HashMap<String, S
         };
         let good = abbr(name, GOOD_PREFIXES).and_then(|a| GOOD_ABBR.iter().find(|(x, _)| *x == a)).map(|g| format!("GOOD_{}", g.1));
         let of = [listed(BUILD_PREFIXES, "BUILDING", BUILD_BUTTONS), listed(&["GUI_JOB_"], "SETTLER", JOB_ABBR)].concat();
-        for key in of.into_iter().chain(good) {
+        let short = [BUILD_PREFIXES, &["GUI_JOB_"][..], GOOD_PREFIXES].iter().find_map(|p| abbr(name, p)).unwrap_or_default();
+        let ornament = ornament(short).map(|o| format!("BUILDING_{o}"));
+        for key in of.into_iter().chain(good).chain(ornament) {
             let words = found.entry(key).or_default();
-            if !words.iter().any(|w| w == text) {
-                words.push(text.to_string());
+            if !words.iter().any(|w| w.1 == text) {
+                words.push((short.to_string(), text.to_string()));
             }
         }
     }
-    let mut titles: std::collections::HashMap<String, String> = found.into_iter().map(|(key, words)| (key, words.join(" / "))).collect();
-    let spells = super::own_names::spell_titles(&texts, &titles);
-    titles.extend(spells);
-    titles
+    found
 }
 
 pub fn settler_types(list: &[&str], names: &wusel_formats::gamedata::Names) -> Vec<u16> {
@@ -521,3 +567,24 @@ pub const HOUSE_IMAGES: &[(u16, [(u16, u16); 4])] = &[
     (81, [(970, 971), (970, 971), (970, 971), (970, 971)]),
     (82, [(972, 973), (972, 973), (972, 973), (972, 973)]),
 ];
+
+#[cfg(test)]
+mod title_tests {
+    use super::*;
+
+    #[test]
+    fn each_tribe_has_its_own_word_for_a_building() {
+        let word = |a: &str, w: &str| (a.to_owned(), w.to_owned());
+        let ranch = [word("GOOSE", "Goose Farm"), word("GOATF", "Goat Ranch"), word("PIGF", "Pig Ranch")];
+        assert_eq!(title_of(&ranch, 1, |g| g == "GOOD_PIG").as_deref(), Some("Pig Ranch"));
+        assert_eq!(title_of(&ranch, 0, |_| false), None);
+        assert_eq!(title_of(&[word("SAWMI", "Sawmill")], 0, |_| false).as_deref(), Some("Sawmill"));
+        let second = [word("EYECATCH_TRO02", "Mosaic"), word("EYECATCH_ROM02", "Monument")];
+        assert_eq!(title_of(&second, 0, |_| true).as_deref(), Some("Monument"));
+        assert_eq!(title_of(&second, 4, |_| true).as_deref(), Some("Mosaic"));
+        assert_eq!(title_of(&second, 9, |_| true), None);
+        let ammo = [word("ARRW", "Arrow Maker"), word("AMMO", "Ammunition Maker"), word("GUNPO", "Powder Maker")];
+        assert_eq!(title_of(&ammo, 4, |g| g == "GOOD_EXPLOSIVEARROW").as_deref(), Some("Arrow Maker"));
+        assert_eq!(title_of(&ammo, 5, |_| false).as_deref(), Some("Ammunition Maker"));
+    }
+}

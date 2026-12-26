@@ -135,6 +135,10 @@ fn everybody_has_a_place() {
                         d.wait(0.4);
                         let at = format!("{size} {language}, {here} here, {houses} machines{}", if long { ", long names" } else { "" });
                         out.extend(whole(&mut d).into_iter().map(|p| format!("{at}: {p}")));
+                        // (somebody alone has no cloth at all)
+                        if here == 1 && houses == 0 {
+                            continue;
+                        }
                         // the stones stay where they are, and the place of the cloths, too
                         // (a list has the names behind a button)
                         let place = |n: &str| d.ui.rect(id(n)).unwrap_or_default();
@@ -250,7 +254,14 @@ fn a_page_takes_less_than_a_millisecond() {
         d.show(kind);
         let page = d.menu.shown();
         let mut best = Duration::MAX;
-        for _ in 0..30 {
+        for n in 0..300 {
+            // (where much else runs, thirty tries may all meet a busy moment)
+            if n >= 30 {
+                if best < Duration::from_millis(1) {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(2));
+            }
             d.ui.set(kind, page.clone());
             d.now += 1.0;
             let t = Instant::now();

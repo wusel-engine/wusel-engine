@@ -38,13 +38,15 @@ pub enum Own {
     /// The next minute at once.
     SkipMinute,
     Settings,
+    /// Everything one can look up.
+    Help,
     /// The panel as at the original's three sizes of the screen.
     Panel(u8),
     /// A page: main tab and tab.
     Page(u8, u8),
 }
 
-const OWN: [(Own, &str, &str, Use); 28] = [
+const OWN: [(Own, &str, &str, Use); 29] = [
     (Own::SelectKind, "s3_select_kind", "Select all of a kind", Use::Hold),
     (Own::SelectNear, "s3_select_near", "Select everybody nearby", Use::Hold),
     (Own::Straight, "s3_straight", "Go there without fighting", Use::Press),
@@ -58,6 +60,7 @@ const OWN: [(Own, &str, &str, Use); 28] = [
     (Own::Quieter, "s3_quieter", "Quieter", Use::Press),
     (Own::SkipMinute, "s3_skip_minute", "One minute ahead", Use::Press),
     (Own::Settings, "s3_settings", "Settings", Use::Press),
+    (Own::Help, "s3_help", "Help", Use::Press),
     (Own::Panel(0), "s3_panel_small", "Small panel", Use::Press),
     (Own::Panel(1), "s3_panel_medium", "Medium panel", Use::Press),
     (Own::Panel(2), "s3_panel_large", "Large panel", Use::Press),
@@ -130,6 +133,8 @@ const TABLE: &[Line] = {
         (A(MinimapView), "", "'m'", None, "PadView", "PadView"),
         // (does nothing without its option)
         (A(Statistics), "", "F8", None, "PadLeftTrigger+PadView", ""),
+        (A(Numbers), "", "", None, "", ""),
+        (A(LargeMap), "", "", None, "", ""),
         (A(LastMessage), "", "Backspace", None, "PadUp", ""),
         // (they do nothing without their option)
         (A(Ping), "", "'j'", None, "PadLeftStick", "PadLeftStick"),
@@ -154,8 +159,9 @@ const TABLE: &[Line] = {
         (A(Chat), "F5, Enter, NumpadEnter", "", None, "", ""),
         (A(TeamChat), "F6", "Shift+Enter", None, "", ""),
         (A(QuickSave), "", "Ctrl+'s'", None, "", ""),
-        (O(Own::SkipMinute), "F9", "", None, "PadRightTrigger+PadMenu", ""),
-        (O(Own::Settings), "", "F11", None, "", ""),
+        (O(Own::SkipMinute), "F9", "F12", None, "PadRightTrigger+PadMenu", ""),
+        (O(Own::Settings), "", "Shift+F12", None, "", ""),
+        (O(Own::Help), "", "Ctrl+F1", None, "PadRightTrigger+PadLeftStick", ""),
         (O(Own::Panel(0)), "F1", "", None, "", ""),
         (O(Own::Panel(1)), "F2", "", None, "", ""),
         (O(Own::Panel(2)), "F3", "", None, "", ""),
@@ -272,8 +278,9 @@ impl Keys {
             bindings.set(Context::Match, Action::MakeGroup(n), &read(&format!("Alt+Digit{n}{more}")));
         }
         let mut set = |context, action, chords: &str| bindings.set(context, action, &read(chords));
-        set(Context::Global, Action::Screenshot, if more { "PrintScreen, F12" } else { "" });
-        set(Context::Global, Action::Fullscreen, if more { "Alt+Enter" } else { "" });
+        set(Context::Global, Action::Screenshot, if more { "PrintScreen" } else { "" });
+        set(Context::Global, Action::Report, if more { "Ctrl+F11" } else { "" });
+        set(Context::Global, Action::Fullscreen, if more { "F11, Alt+Enter" } else { "F11" });
         // While a page is open in a small view.
         set(Context::Menu, Action::Details, "PadNorth");
         set(Context::Menu, Action::Extra, "PadWest");
@@ -378,11 +385,13 @@ mod tests {
     }
 
     #[test]
-    fn f9_skips_a_minute() {
+    fn f9_and_f12_skip_a_minute() {
         use wusel_input::{chord::Input, key::{Key, Mods}};
         for keys in all() {
-            let f9 = keys.bindings(PadStyle::Strategy, true, false).find(Context::Match, &[Input::Key(Key::F9)], Mods::NONE, &[]);
-            assert_eq!(f9.iter().map(|f| f.0).collect::<Vec<_>>(), [keys.action(Own::SkipMinute)], "{:?}", keys.layout);
+            for key in [Key::F9, Key::F12] {
+                let does = keys.bindings(PadStyle::Strategy, true, false).find(Context::Match, &[Input::Key(key)], Mods::NONE, &[]);
+                assert_eq!(does.iter().map(|f| f.0).collect::<Vec<_>>(), [keys.action(Own::SkipMinute)], "{key:?} {:?}", keys.layout);
+            }
         }
     }
 

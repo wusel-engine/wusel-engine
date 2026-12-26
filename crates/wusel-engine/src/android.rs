@@ -104,16 +104,17 @@ fn property(name: &std::ffi::CStr) -> Option<String> {
 /// Run the game in the activity of `app` (a platform's own `android_main`
 /// installs its `Platform` first, then calls this).
 pub fn main(app: AndroidApp) {
-    android_logger::init_once(
+    let notes = android_logger::AndroidLogger::new(
         android_logger::Config::default()
             .with_max_level(log::LevelFilter::Info)
             .with_tag("wusel-engine")
             .with_filter(
                 android_logger::FilterBuilder::new()
-                    .parse("info,wgpu_core=warn,wgpu_hal=warn,naga=warn,symphonia_bundle_mp3=warn")
+                    .parse("info,wgpu_core=warn,wgpu_hal=warn,naga=warn,symphonia_bundle_mp3=error")
                     .build(),
             ),
     );
+    crate::report::notes::begin(Box::new(notes), log::LevelFilter::Info);
     log::info!("the program begins");
     crate::crash::install();
     let _ = APP.set(app.clone());

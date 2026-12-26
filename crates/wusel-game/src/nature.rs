@@ -278,12 +278,12 @@ impl Game {
             return false;
         }
         let i = w.idx(p);
-        // the worker's work position must be own connected land; the object
-        // itself may stand on blocked cells or outside the territory
+        // the worker's work position must be own connected land (rivers are land); the
+        // object itself may stand on blocked cells or outside the territory
         let (ox, oy) = s.work_offset();
         let wp = p.offset(ox, oy);
         let in_eco = w.inside(wp) && self.eco_of(wp) == eco;
-        if !in_eco && !matches!(s, Search::Water) {
+        if !in_eco {
             return false;
         }
         match s {

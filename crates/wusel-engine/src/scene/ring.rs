@@ -65,12 +65,11 @@ impl Scene {
     /// Whether an order at a place (game pixels) can be one of the ring: on the map or the
     /// small one.
     pub fn may_ring(&self, x: f32, y: f32) -> bool {
-        let small = x < minimap::W as f32 && y < minimap::H as f32;
-        self.has_ring() && (small || !self.ui.covers(x, y)) && !self.ring_orders().is_empty()
+        self.has_ring() && (self.cell_on_map(x, y).is_some() || !self.ui.covers(x, y)) && !self.ring_orders().is_empty()
     }
 
     fn open_ring(&mut self, x: f32, y: f32, (w, h): (u32, u32), pad: bool) {
-        let left = minimap::W as f32;
+        let left = self.ui.map_shape().w as f32;
         let free = Rect::new(left, 0.0, w as f32 - left, h as f32);
         let ring = Ring::new((x, y), self.ring_orders(), free);
         self.ring = Some(Open { ring, since: Instant::now(), pad });

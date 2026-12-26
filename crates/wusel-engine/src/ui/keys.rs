@@ -58,6 +58,28 @@ impl Ui {
         self.open_tab(5, 3)
     }
 
+    /// The same page asks whether to load this savegame: the question, what it is about, and the
+    /// keys for the answer.
+    pub fn ask_to_load(&mut self, path: std::path::PathBuf, words: [String; 3]) -> Option<UiEvent> {
+        let before = (self.bar, self.pages.clone());
+        let ev = self.ask_to_quit();
+        self.asked = Some(super::Asked { path, words, before });
+        ev
+    }
+
+    /// Whether it asks that now.
+    pub fn asks_to_load(&self) -> bool {
+        self.asked.is_some() && self.is_open(34)
+    }
+
+    /// The answer; the page is again what it was before the question.
+    pub fn answer(&mut self, yes: bool) -> Option<UiEvent> {
+        let super::Asked { path, before: (bar, pages), .. } = self.asked.take().filter(|_| self.is_open(34))?;
+        self.pages = pages;
+        self.open_bar(bar, 9);
+        Some(if yes { UiEvent::LoadSave(path) } else { UiEvent::Clicked })
+    }
+
     /// The page with the players and who is with whom.
     pub fn show_players(&mut self) -> Option<UiEvent> {
         self.open_tab(5, 2)
@@ -148,7 +170,7 @@ impl Ui {
             return (k.id == tables::CROSSHAIR).then_some(Jump::Window);
         }
         let Some(&btype) = self.build_buttons.get(&k.id) else {
-            if let Some(what) = self.counted_at(x, y).filter(|_| crate::glance::on()) {
+            if let Some(what) = self.counted_at(x, y).filter(|_| super::glance::active()) {
                 self.glance.toggle(what);
             }
             return None;

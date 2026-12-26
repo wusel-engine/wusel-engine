@@ -35,7 +35,7 @@ use wusel_net::release::Rules;
 use crate::again::Choice;
 use crate::along::Along;
 use crate::moments::Moments;
-use wusel_net::show::{Ask, Clock, Film, SPEEDS, Screen, Shelf, Who};
+use wusel_net::show::{Ask, Clock, Film, SPEEDS, Screen, Shelf, USUAL, Who};
 
 pub mod behind;
 
@@ -163,6 +163,37 @@ pub struct Header {
 }
 
 impl Header {
+    /// The names of the people in it, player 1 first; empty where there is none.
+    pub(crate) fn names(&self) -> Vec<String> {
+        let most = self.seats.iter().map(|s| usize::from(s.0)).max().unwrap_or(0);
+        let mut names = vec![String::new(); most];
+        for (p, name, _) in &self.seats {
+            if let (Some(at), Some(name)) = (usize::from(*p).checked_sub(1).and_then(|n| names.get_mut(n)), name) {
+                at.clone_from(name);
+            }
+        }
+        names
+    }
+
+    /// Of `game` as it is now, for a recording that begins with it.
+    pub fn of(game: &Match, multiplayer: bool, texture_set: u32, map: &str, seats: &[SeatInfo]) -> Header {
+        Header {
+            version: env!("CARGO_PKG_VERSION").into(),
+            started: unix_now(),
+            multiplayer,
+            texture_set,
+            map: map.to_string(),
+            seats: seats
+                .iter()
+                .map(|(p, n, bot)| (*p, n.as_ref().map(|n| n.chars().filter(|c| !c.is_control()).take(NAME).collect()), *bot))
+                .collect(),
+            parent: None,
+            games: game.games(),
+            rules: Rules::own().word(&game.games()).unwrap_or_default(),
+            network_values: game.s4().map(|g| g.rules().multiplayer),
+        }
+    }
+
     /// Which of the two tables of Settlers IV it is played with.
     pub fn network_values(&self) -> bool {
         self.network_values.unwrap_or(self.multiplayer)
@@ -409,24 +440,12 @@ impl Recorder {
 
     /// [`Recorder::start`] into `store`.
     pub fn start_with(store: &dyn Store, game: &Match, multiplayer: bool, texture_set: u32, map: &str, seats: &[SeatInfo], stream: bool) -> Result<Recorder> {
-        let header = Header {
-            version: env!("CARGO_PKG_VERSION").into(),
-            started: unix_now(),
-            multiplayer,
-            texture_set,
-            map: map.to_string(),
-            seats: seats
-                .iter()
-                .map(|(p, n, bot)| (*p, n.as_ref().map(|n| n.chars().filter(|c| !c.is_control()).take(NAME).collect()), *bot))
-                .collect(),
-            parent: NEXT_PARENT.lock().unwrap().take(),
-            games: game.games(),
-            rules: Rules::own().word(&game.games()).unwrap_or_default(),
-            network_values: game.s4().map(|g| g.rules().multiplayer),
-        };
+        let parent = NEXT_PARENT.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let header = Header { parent, ..Header::of(game, multiplayer, texture_set, map, seats) };
         let writer = store.create(header, game, stream)?;
         let path = writer.path().to_path_buf();
         log::info!("recording the game to {}", path.display());
+        crate::report::crashed::records(Some(path.clone()));
         Ok(Recorder { writer: Some(writer), path, secret: None, over: false })
     }
 
@@ -459,6 +478,10 @@ impl Recorder {
             s.over();
         }
         if let Some(mut w) = self.writer.take() {
+            // (whoever falls over is asked about the match: it is still the last one then)
+            if !std::thread::panicking() {
+                crate::report::crashed::records(None);
+            }
             match w.finish() {
                 Ok(t) => log::info!("replay saved: {} ({t} ticks)", self.path.display()),
                 Err(e) => log::warn!("replay {}: {e:#}", self.path.display()),
@@ -628,6 +651,49 @@ impl Writer for FileWriter {
     }
 }
 
+/// The file of a recording for somebody else's eyes: without the names of the people in it, and
+/// without the states on the way, which can be calculated. `last`: that of the end is in it, for
+/// who wants to be there at once.
+pub(crate) fn nameless(r: &Recording, names: &[String], last: bool) -> Result<Vec<u8>> {
+    use crate::report::without_names;
+    let film = &r.film;
+    let seats = r.header.seats.iter().map(|(p, n, bot)| (*p, n.as_ref().map(|_| format!("Player {p}")), *bot)).collect();
+    let header = serde_json::to_vec(&Header { seats, parent: None, ..r.header.clone() })?;
+    let mut out = MAGIC.to_vec();
+    out.extend((header.len() as u32).to_le_bytes());
+    out.extend(&header);
+    let mut record = |kind: u8, tick: u32, what: &[u8]| {
+        out.push(kind);
+        out.extend((what.len() as u32 + 8).to_le_bytes());
+        out.extend(u64::from(tick).to_le_bytes());
+        out.extend(what);
+    };
+    let state = |packed: &[u8]| -> Result<Vec<u8>> {
+        let mut state = wusel_net::msg::decompress(packed).context("a state of the replay cannot be read")?;
+        // (packing takes far longer than looking)
+        Ok(if without_names(&mut state, names) { wusel_net::msg::compress(&state) } else { packed.to_vec() })
+    };
+    record(KEYFRAME, film.start, &state(&film.first)?);
+    let at_end = film.states.iter().copied().filter(|t| last && *t > film.start).max();
+    let at_end = at_end.and_then(|t| Some((t, r.shelf.get(t)?)));
+    let ticks: std::collections::BTreeSet<u32> = film.orders.keys().chain(film.checksums.keys()).chain(at_end.iter().map(|s| &s.0)).copied().collect();
+    for t in ticks {
+        if let Some(o) = film.orders.get(&t) {
+            let mut o = o.clone();
+            without_names(&mut o, names);
+            record(COMMANDS, t, &o);
+        }
+        if let Some(c) = film.checksums.get(&t) {
+            record(CHECKSUM, t, &c.to_le_bytes());
+        }
+        if let Some((_, packed)) = at_end.as_ref().filter(|s| s.0 == t) {
+            record(KEYFRAME, t, &state(packed)?);
+        }
+    }
+    record(END, film.end, &[]);
+    Ok(out)
+}
+
 struct FilePack {
     out: std::io::BufWriter<std::fs::File>,
     start: u64,
@@ -671,6 +737,8 @@ impl Pack for FilePack {
         }
         if let Some(c) = t.checksum {
             self.at(CHECKSUM, t.tick, &c.to_le_bytes())?;
+            // (once a second: a crash costs no more than that, and a report has the match until now)
+            self.out.flush()?;
         }
         // (when they change, so that they are also there after a crash)
         if let Some(marks) = t.marks {
@@ -787,6 +855,12 @@ fn part_of(path: &Path, (from, bytes): (u64, usize)) -> Result<Vec<u8>> {
 }
 
 // --------------------------------------------------------------- viewer
+
+/// The speeds one can choose from: the last ones only alone and with the debug view.
+fn speeds(alone: bool) -> &'static [f32] {
+    let all: &'static [f32] = &SPEEDS;
+    if alone && crate::pace::beyond() { all } else { &all[..USUAL] }
+}
 
 /// What somebody who watches can press.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -951,6 +1025,14 @@ impl Viewer {
         self.left = Some((why, 8000.0));
     }
 
+    /// What is watched, if all of it is here.
+    pub(crate) fn film(&self) -> Option<(Arc<Film>, Shelf)> {
+        match &self.way {
+            Way::Film { screen, .. } => Some((screen.film().clone(), screen.shelf().clone())),
+            Way::Live { .. } => None,
+        }
+    }
+
     /// The match as it is shown.
     pub fn game(&self) -> &Live {
         match &self.way {
@@ -1069,7 +1151,13 @@ impl Viewer {
                 } else {
                     // (as fast as this machine can)
                     clock.waits = mine.is_none();
-                    let most = mine.unwrap_or(clock.tick()) + clock.close();
+                    let mut lead = clock.close();
+                    if usize::from(clock.speed) >= USUAL {
+                        // (no further ahead than it can calculate: every tick is to be played, not
+                        // jumped over)
+                        lead = lead.min(screen.half_a_second() + 4);
+                    }
+                    let most = mine.unwrap_or(clock.tick()) + lead;
                     clock.run(ms, most);
                 }
                 screen.is_watched = crate::session::is_watched();
@@ -1202,7 +1290,7 @@ impl Viewer {
 
     fn speed_by(&mut self, steps: i8) {
         let Way::Film { clock, .. } = &self.way else { return };
-        let to = (clock.speed as i8 + steps).clamp(0, SPEEDS.len() as i8 - 1);
+        let to = (clock.speed as i8 + steps).clamp(0, speeds(self.room.is_none()).len() as i8 - 1);
         self.ask(Ask::Speed(to as u8));
     }
 
@@ -1217,7 +1305,8 @@ impl Viewer {
     /// The nearest of the speeds there are.
     pub fn set_speed(&mut self, speed: f32) {
         let far = |s: f32| (s.log2() - speed.max(0.01).log2()).abs();
-        let nearest = (0..SPEEDS.len()).min_by(|a, b| far(SPEEDS[*a]).total_cmp(&far(SPEEDS[*b])));
+        let speeds = speeds(self.room.is_none());
+        let nearest = (0..speeds.len()).min_by(|a, b| far(speeds[*a]).total_cmp(&far(speeds[*b])));
         self.ask(Ask::Speed(nearest.unwrap_or(1) as u8));
     }
 
@@ -1423,6 +1512,7 @@ impl Viewer {
             _ if self.ended() => tr!("replay-ended"),
             _ if self.paused() => tr!("replay-paused"),
             _ if speed < 1.0 => "½×".to_string(),
+            _ if speed >= crate::pace::MOST => crate::pace::label(speed),
             _ => format!("{speed}×"),
         }
     }
@@ -1540,6 +1630,47 @@ mod tests {
         std::fs::write(&path, &whole[..whole.len() - 5]).unwrap();
         assert_eq!(listed(), marked);
         assert_eq!(FileReader::open(&path).unwrap().start, 0);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// What goes along with a report plays like the recording, and names nobody.
+    #[test]
+    fn a_nameless_copy_plays_the_same() {
+        use wusel_s2::{State, data::Nation, geometry::{Pt, Size}, ground::{Land, S2Ground, Surface}, settings::{PlayerSetup, Settings}};
+        let tmp = std::env::temp_dir().join(format!("wusel-replay-nameless-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let store = FileStore { dir: tmp.clone() };
+        let players = [Nation::Romans, Nation::Africans].map(PlayerSetup::human);
+        let mut state = State::new(Land::S2(S2Ground::flat(Size::new(64, 64), Surface::MEADOW)), &players, Settings::default()).unwrap();
+        state.start(&[Some(Pt::new(16, 16)), Some(Pt::new(48, 48))]).unwrap();
+        let mut game: Match = state.into();
+        let names = ["Annabel Nowhere".to_owned(), "Benedikt Irgendwo".to_owned()];
+        let seats = [(1, Some(names[0].clone()), false), (2, Some(names[1].clone()), true)];
+        let mut rec = Recorder::start_with(&store, &game, true, 0, "meadow", &seats, false).unwrap();
+        let path = rec.path.clone();
+        for _ in 0..KEYFRAME_TICKS as u32 + 100 {
+            game.step(&[]);
+            rec.tick(&[], &game);
+        }
+        drop(rec);
+        let recording = store.open(&path).unwrap();
+        for last in [false, true] {
+            let file = nameless(&recording, &names, last).unwrap();
+            let there = |what: &str| file.windows(what.len()).any(|w| w == what.as_bytes());
+            assert!(!there("Annabel") && !there("Benedikt") && there("Player 1"));
+            let copy = tmp.join("copy.replay");
+            std::fs::write(&copy, &file).unwrap();
+            let again = FileReader::open(&copy).unwrap().recording().unwrap();
+            assert_eq!((again.film.start, again.film.end, again.film.states.len()), (0, game.tick(), usize::from(last)));
+            assert_eq!(again.header.seats, [(1, Some("Player 1".to_owned()), false), (2, Some("Player 2".to_owned()), true)]);
+            let mut v = Viewer::of(again).unwrap();
+            v.set_speed(8.0);
+            let (mut acc, mut hash) = (0.0, 0);
+            while !v.ended() {
+                v.advance(1000.0, &mut acc, |g, _| hash = g.state_hash());
+            }
+            assert_eq!(hash, game.state_hash());
+        }
         let _ = std::fs::remove_dir_all(&tmp);
     }
 

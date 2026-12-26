@@ -28,7 +28,7 @@ enum Source {
 /// Whose sounds the pages have.
 fn heard(which: Which) -> GameId {
     match which {
-        Which::Original(g, ..) => g,
+        Which::Original(g, ..) | Which::Drawn(g, _) => g,
         Which::Ours(_) | Which::Stone(_) => GameId::S4,
     }
 }

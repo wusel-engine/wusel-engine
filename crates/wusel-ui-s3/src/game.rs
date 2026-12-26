@@ -57,6 +57,12 @@ pub trait Game {
         Vec::new()
     }
 
+    /// The time, the pictures a second and so on, for the small map: one line each, the widest
+    /// first.
+    fn numbers(&self) -> Vec<String> {
+        Vec::new()
+    }
+
     /// Everything that the bar over the land can count, settlers first, on all of the player's
     /// land; `None`: there is no bar.
     fn counters(&self) -> Option<Vec<Counter>> {
@@ -758,8 +764,12 @@ pub enum Action {
     SwitchLook,
     /// The settings of the program.
     AllSettings,
+    /// Write to its makers.
+    Report,
     /// What is made of what, from this building.
     Chains(Option<Id>),
+    /// Everything one can look up.
+    Help,
     SkipMinute,
     Play(Click),
 }

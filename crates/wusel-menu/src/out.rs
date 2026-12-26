@@ -39,6 +39,9 @@ pub enum Out {
     /// The same with a campaign's mission, to play it with others
     /// (`Setup::set_campaign`).
     OpenMission { campaign: String, mission: String, difficulty: Option<Difficulty> },
+    /// These missions can be played from now on, although nobody has won what leads to them.
+    /// `World::progress` says so already.
+    OpenAnyway { campaign: String, missions: Vec<String> },
     /// The same with the map of the generator.
     OpenGenerated(Recipe),
     /// Where people can begin on the map that is open: answer with `Menu::land`.
@@ -210,6 +213,13 @@ pub enum Out {
     /// Ask the system to let us see the files (`World::no_access`).
     AskAccess,
     Rescan,
+    // ---- reports to the makers ----
+    /// Somebody wants to report something: collect what goes with it, first of all a picture of what
+    /// they see now, then fill `World::report` and open the page `report`.
+    AskReport,
+    SendReport(Box<Written>),
+    /// This one (`WaitingReport::id`) is not sent any more.
+    DropReport(String),
     // ---- the next time ----
     /// Keep this for the next time the program runs: `World::memory`.
     Remember(Box<Memory>),
@@ -283,4 +293,20 @@ pub enum SetupStep {
     Start,
     /// `all`: with settings and savegames.
     Remove { all: bool },
+    /// It is installed: start it.
+    Play,
+    /// Nothing more to do.
+    Close,
+}
+
+/// What somebody has written on the page `report`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Written {
+    /// An idea, not a problem.
+    pub idea: bool,
+    pub text: String,
+    /// Where an answer reaches them, if they have no account and want one.
+    pub answer: String,
+    /// The parts that go along (`ReportPart::name`), and no others.
+    pub parts: Vec<&'static str>,
 }

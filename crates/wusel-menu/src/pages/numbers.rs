@@ -184,7 +184,7 @@ impl Menu {
         p.and_then(|p| p.numbers.get(game)).cloned().unwrap_or_default()
     }
 
-    fn field_name(&self, n: &Numbers, s: &Stat) -> String {
+    pub(crate) fn field_name(&self, n: &Numbers, s: &Stat) -> String {
         if let Some(name) = n.fields.get(&s.field) {
             return name.clone();
         }
@@ -193,11 +193,17 @@ impl Menu {
         if text == key { readable(&s.field) } else { text }
     }
 
-    pub(super) fn subject_name(&self, n: &Numbers, s: &Stat) -> String {
+    pub(crate) fn subject_name(&self, n: &Numbers, s: &Stat) -> String {
         // (a spell is called something else in each tribe)
         let own = self.tribe_chosen(n).and_then(|t| n.titles.get(&format!("{}@{t}", s.of)));
         let title = own.or_else(|| n.titles.get(&format!("{}:{}", kind(s.subject), s.of))).or_else(|| n.titles.get(&s.of));
-        title.cloned().unwrap_or_else(|| readable(&s.of))
+        let Some(title) = title else { return readable(&s.of) };
+        // (soldiers of all levels are called the same)
+        match s.of.rsplit_once("_0").filter(|(_, level)| s.subject == Subject::Unit && level.len() == 1) {
+            // (if the game's own name does not say it)
+            Some((_, level)) if !title.ends_with(level) => format!("{title} {level}"),
+            _ => title.clone(),
+        }
     }
 
     /// What each tribe calls it, where that differs: "Romans: Shortcut, …".
@@ -227,7 +233,7 @@ impl Menu {
         self.at.numbers.tribe.checked_sub(1).and_then(|t| n.tribes.get(t)).copied()
     }
 
-    fn name_in(&self, n: &Numbers, tribe: u8) -> String {
+    pub(crate) fn name_in(&self, n: &Numbers, tribe: u8) -> String {
         use wusel_match::{GameId, setup::Tribe};
         let Some(game) = GameId::ALL.into_iter().find(|g| crate::world::tag(*g) == n.tag) else { return String::new() };
         let tribe = Tribe { game, number: tribe };
@@ -302,9 +308,9 @@ impl Menu {
         out
     }
 
-    fn number_text(&self, s: &Stat, v: i32) -> String {
+    pub(crate) fn number_text(&self, s: &Stat, v: i32) -> String {
         let (per, unit) = shown(s.unit);
-        if s.unit == Unit::Switch { self.t(if v != 0 { "on" } else { "off" }) } else { format!("{}{}", v as f32 / per, unit.trim_end()) }
+        if s.unit == Unit::Switch { self.t(if v != 0 { "on" } else { "off" }) } else { self.decimal(&format!("{}{}", v as f32 / per, unit.trim_end())) }
     }
 
     /// The line with this id: `name`, or `2/name` for one tribe of a line for all.

@@ -109,6 +109,11 @@ pub fn arrange(scene: &Rc<Scene>, page: &Page, room: &Room) -> Option<Node> {
             }
             Body::Items(all) => {
                 for i in all.items.iter() {
+                    // somebody alone has a board with the own name where a party would sit
+                    if i.id == id("people") && l.boxes.iter().any(|b| b.0 == "people") {
+                        kids.push((i.id, stack(vec![board(i, l, room.finger, large).anchor(0.5, 0.9)])));
+                        continue;
+                    }
                     if l.place(i.id).is_none_or(|p| p.at.is_none()) {
                         rest.push(i.clone());
                         continue;

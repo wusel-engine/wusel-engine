@@ -19,6 +19,7 @@ use std::collections::{HashMap, HashSet};
 use wusel_formats_wl::model::BuildingId;
 use wusel_formats_wl::po::Texts;
 use wusel_gpu::layout::Area;
+use wusel_drawings::pointers::Sign;
 use wusel_input::action::{Action as Do, Context};
 use wusel_input::hints::Hints;
 use wusel_input::mapper::{Act as Input, Phase};
@@ -174,6 +175,8 @@ pub struct Place {
     pub lines: Vec<Said>,
     pub typing: Option<Typing>,
     pub guide: Guide,
+    /// The numbers beside the time are hidden.
+    pub no_numbers: bool,
     pub worlds: HashMap<u32, World>,
     pub hints: Hints,
     pub touch: bool,
@@ -245,6 +248,7 @@ impl Place {
             lines: Vec::new(),
             typing: None,
             guide: Guide::default(),
+            no_numbers: false,
             worlds: HashMap::new(),
             hints: Hints::None,
             touch: false,
@@ -592,12 +596,24 @@ impl Place {
             Act::Slower => self.out.push(Out::Speed(speed(a.mode.speed, false))),
             Act::Save => self.out.push(Out::Save),
             Act::Load => self.out.push(Out::Load),
+            Act::LoadNow => self.out.push(Out::LoadNow),
             Act::Settings => self.out.push(Out::Settings),
             Act::Chains(house) => {
                 let player = self.seat.player.unwrap_or(0);
                 let house = house.map(|b| a.state.data.buildings[b.index()].object.name.clone());
                 let area = [self.area.x, self.area.y, self.area.w, self.area.h];
-                self.out.push(Out::Chains { player, house, area });
+                let top = self.windows.iter().rfind(|w| !w.topic.is_menu()).map(|w| w.id);
+                let at = self.seen.iter().find(|s| Some(s.id) == top).map(|s| s.rect).unwrap_or_default();
+                let beside = [self.area.x as f32 + at[0] * self.k, self.area.y as f32 + at[1] * self.k, at[2] * self.k, at[3] * self.k];
+                self.out.push(Out::Chains { player, house, area, beside });
+            }
+            Act::Help => {
+                let asked = crate::told::asked(self, a);
+                self.out.push(Out::Help(asked.into()));
+            }
+            Act::Report => {
+                let area = [self.area.x, self.area.y, self.area.w, self.area.h];
+                self.out.push(Out::Report { player: self.seat.player, area });
             }
             Act::SwitchLook => self.out.push(Out::SwitchLook),
             Act::Leave => self.out.push(Out::Leave),
@@ -745,7 +761,7 @@ impl Place {
     }
 
     /// Opens a window beside the pointer, or brings it to the front.
-    fn show(&mut self, a: Around, topic: Topic) {
+    pub fn show(&mut self, a: Around, topic: Topic) {
         self.windows.retain(|w| !w.topic.is_place());
         if let Some(n) = self.windows.iter().position(|w| w.topic == topic) {
             let mut w = self.windows.remove(n);
@@ -813,6 +829,16 @@ impl Place {
 
     pub fn is_pressed(&self, window: Option<u32>, i: &Placed) -> bool {
         matches!(&self.held, Some(Held::Button { window: w, rect, .. }) if *w == window && *rect == i.rect)
+    }
+
+    /// What a click does here, for pointers that show it.
+    pub fn sign(&self) -> Sign {
+        match &self.held {
+            Some(Held::Land { .. } | Held::Map { .. } | Held::World { .. }) => Sign::Scroll,
+            Some(_) => Sign::Hand,
+            _ if self.road.is_some() => Sign::Road,
+            _ => Sign::Arrow,
+        }
     }
 
     pub fn is_dragging(&self) -> bool {
@@ -923,6 +949,7 @@ impl Place {
             Context::Global if input.phase == Phase::Down => match input.action {
                 Do::Fullscreen => self.out.push(Out::Fullscreen),
                 Do::Screenshot => self.out.push(Out::Screenshot),
+                Do::Report => self.act(a, None, Act::Report),
                 _ => {}
             },
             _ => self.input_match(a, input),
@@ -1157,6 +1184,14 @@ impl Place {
         }
     }
 
+    /// Where the hand began to drag the land, if it does.
+    pub fn drags_map(&self) -> Option<(f32, f32)> {
+        match self.held {
+            Some(Held::Land { origin, .. }) if !self.touch => Some(origin),
+            _ => None,
+        }
+    }
+
     fn begin_drag(&mut self, a: Around) {
         let local = self.local();
         let hit = self.hit(local).map(|(s, at)| (s.id, s.scroll.most > 0.0 && s.scroll.area.is_some_and(|r| holds(r, at))));
@@ -1202,6 +1237,12 @@ impl Place {
         Some((open, state.things().map(|(id, _)| id).filter(same).collect()))
     }
 
+    /// The kind of the building whose window is open, by its name in the data.
+    pub fn open_kind(&self, state: &State) -> Option<String> {
+        let (id, _) = self.alike(state)?;
+        Some(state.data.buildings[state.as_building(id)?.meant().index()].object.name.clone())
+    }
+
     /// From the open window of a building to that of another one of its kind.
     fn next_building(&mut self, a: Around, back: bool) {
         let Some((open, all)) = self.alike(a.state) else { return };
@@ -1235,6 +1276,14 @@ impl Place {
             }
             return;
         }
+        // (the key that has asked is a yes, too)
+        let sure = |w: &Window| matches!(w.topic, Topic::Sure(crate::act::Sure::Load(_))) && !w.minimal;
+        if let Some(id) = self.windows.iter().find(|w| sure(w)).map(|w| w.id)
+            && matches!(action, Do::Chat | Do::TeamChat | Do::QuickLoad)
+        {
+            self.close(id);
+            return self.out.push(Out::LoadNow);
+        }
         let topic = match action {
             Do::Cancel => return self.back(a),
             Do::GameMenu => Topic::MainMenu,
@@ -1264,6 +1313,10 @@ impl Place {
             }
             Do::BuildingSites => return self.act(a, None, Act::Toggle(crate::act::Switch::Places)),
             Do::MinimapView => Topic::SmallMap,
+            Do::Numbers => {
+                self.no_numbers = !self.no_numbers;
+                return;
+            }
             Do::Messages if self.seat.player.is_some() => Topic::Messages,
             Do::GoodsMenu => Topic::Stock,
             Do::Statistics => Topic::Statistics,
@@ -1285,6 +1338,7 @@ impl Place {
                 Some(Own::SoldierNumbers) => Topic::SoldierStatistics,
                 Some(Own::Objectives) => Topic::Objectives,
                 Some(Own::Players) => Topic::Players,
+                Some(Own::Help) if a.options.help.is_some() => return self.act(a, None, Act::Help),
                 Some(Own::Help) => Topic::Encyclopedia,
                 Some(Own::SkipMinute) if !a.mode.network => return self.out.push(Out::SkipMinute),
                 Some(Own::SkipMinute) => return,
@@ -1386,8 +1440,9 @@ impl Place {
 
     /// At the end of a frame the mouse goes back to where it began to move the view.
     pub fn end_frame(&mut self, can_warp: bool) {
-        if let Some(Held::Land { last, origin, follows: false }) = &mut self.held
+        if let Some(Held::Land { last, origin, .. }) = &mut self.held
             && can_warp
+            && !self.touch
             && *last != *origin
         {
             *last = *origin;

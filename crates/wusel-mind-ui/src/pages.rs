@@ -135,6 +135,7 @@ impl Editor {
             help: self.say(&w::TABS_HELP).into(),
             tabs: true,
             key: None,
+            notes: Vec::new(),
         };
         let note = if self.tab == CHEATS { self.say(&w::CHEATS_SEEN) } else { "" };
         let p = self.new_page(&self.recipe.name, note).with("tabs", Body::Pick(tabs));

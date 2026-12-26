@@ -131,6 +131,7 @@ pub mod icon;
 pub mod input;
 pub mod key;
 pub mod kind;
+pub mod lookup;
 pub mod mapper;
 pub mod ring;
 pub mod seat;

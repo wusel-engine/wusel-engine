@@ -76,6 +76,10 @@ pub fn event(r: &mut Running, args: &Args, el: &ActiveEventLoop, event: WindowEv
                 sf.configure(&r.gpu.device, &r.config);
             }
         }
+        // (the map editor and the land have their own keys)
+        WindowEvent::KeyboardInput { event, .. } if r.ctrl && !home.at_bench() && !home.is_choosing() && super::reporting::is_key(&event) => {
+            home.ask_report();
+        }
         WindowEvent::KeyboardInput { event, .. }
             if event.physical_key == PhysicalKey::Code(KeyCode::F11)
                 && event.state == ElementState::Pressed
@@ -168,8 +172,12 @@ pub(crate) fn act(r: &mut Running, args: &Args, el: &ActiveEventLoop, a: Act) {
             screenshot(r);
             Ok(())
         }
+        Act::Report => {
+            super::reporting::from_pages(r, false);
+            Ok(())
+        }
         Act::Pointer(x, y) => {
-            _ = r.window.set_cursor_position(winit::dpi::PhysicalPosition::new(x, y));
+            crate::hold::put(r, (x.into(), y.into()));
             Ok(())
         }
         Act::Intro(game) => crate::show_intro(r, game),

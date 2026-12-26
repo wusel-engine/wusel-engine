@@ -204,13 +204,21 @@ pub fn texts(place: &Place, a: Around, banner: Option<&str>, sign: Option<&(Stri
     }
 }
 
-/// The clock is in the lower right corner.
+/// The time that is left is in the lower right corner.
 pub fn has_clock(shared: &Shared) -> bool {
-    shared.options.ui.clock && shared.client.counters.is_none() || shared.client.left.is_some()
+    shared.client.left.is_some()
+}
+
+/// The numbers at the small map are there: the speed is one of them.
+fn has_numbers(place: &Place, a: Around) -> bool {
+    !place.me.own.no_numbers && !a.shared.client.numbers.is_empty()
 }
 
 /// How fast the match runs, beside the clock.
 fn speed(place: &Place, a: Around, p: &mut Painter) {
+    if has_numbers(place, a) {
+        return;
+    }
     let Some((wanted, reached)) = a.shared.mode.told.filter(|_| has_clock(a.shared)) else { return };
     let text = wusel_input::speed::said(wanted, reached);
     let ((width, height), size) = (place.ui.size(), p.size);
@@ -267,7 +275,9 @@ pub fn hints(place: &Place, a: Around, input: &Input, p: &mut Painter) {
     taken.extend(shown.window);
     let (width, height) = place.ui.size();
     let scale = place.ui.scale();
-    let clock = if has_clock(a.shared) { p.look.height(Font::Text, p.size) + 6 } else { 0 };
+    // The time that is left is in the lower right corner, without the panel also other numbers.
+    let has_numbers = place.ui.is_small() && has_numbers(place, a);
+    let clock = if has_numbers || has_clock(a.shared) { p.look.height(Font::Text, p.size) + 6 } else { 0 };
     for (i, (context, action, word)) in list.into_iter().enumerate() {
         let Some(chord) = input.hint(place.number, context, action) else { continue };
         let image = button(a, chord, kind, BUTTON as u32 * scale, input.devices.labels());

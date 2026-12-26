@@ -267,7 +267,7 @@ impl Desk {
     }
 
     /// List and number of a row.
-    fn row(&self, name: &str) -> Option<(Id, usize, String)> {
+    pub fn row(&self, name: &str) -> Option<(Id, usize, String)> {
         let id = Id::from(name);
         self.menu.shown().parts.iter().find_map(|p| {
             let Body::Items(l) = &p.body else { return None };

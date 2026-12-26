@@ -242,6 +242,42 @@ fn the_production_chains() {
     assert_eq!(asked(&mut desk), []);
 }
 
+/// The help tells what the buttons do that can be seen, and which building is selected.
+#[test]
+fn all_help() {
+    let with = |help| {
+        let mut options = options();
+        options.ui.help = help;
+        options
+    };
+    let Some(mut desk) = desk_of(&[Some(0)], &OWN, with(true), &[]) else { return };
+    let asked = |desk: &mut Desk| -> Vec<Box<wusel_input::lookup::Asked>> {
+        let help = |o| if let Out::Help(asked) = o { Some(asked) } else { None };
+        std::mem::take(&mut desk.outs).into_iter().filter_map(help).collect()
+    };
+    asked(&mut desk);
+    desk.key(Key::F1);
+    let all = asked(&mut desk);
+    assert_eq!(all.len(), 1);
+    assert!(all[0].seen.len() > 8 && all[0].player == Some(1), "{:?}", all[0].seen);
+    assert!(all[0].seen.iter().all(|s| s.at[2] > 0.0 && s.at[3] > 0.0 && !s.name.is_empty()));
+    let own = desk.state.buildings.iter().find(|b| b.player == 0 && b.is_finished()).map(|b| (b.id, b.kind.name().to_string()));
+    let (id, name) = own.expect("a building");
+    desk.table.place_mut(0).me.selection.choose_building(id);
+    desk.wait(0.1);
+    let at = desk.at_control(0, |act: &Act| matches!(act, Act::Game(Action::Help)));
+    desk.click(at);
+    let all = asked(&mut desk);
+    assert_eq!((all.len(), all[0].house.clone()), (1, Some(name)));
+
+    let state = desk.state.clone();
+    desk.table.set_options(&state, with(false));
+    desk.wait(0.1);
+    assert!(!desk.has_control(0, |act: &Act| matches!(act, Act::Game(Action::Help))));
+    desk.key(Key::F1);
+    assert_eq!(asked(&mut desk), []);
+}
+
 /// The way to the settings: a key and a button as the option says, for fingers the button.
 #[test]
 fn the_settings() {
@@ -254,12 +290,12 @@ fn the_settings() {
         options
     };
     let state = desk.state.clone();
-    // (with the keys of the original F11 is still free in this game)
+    // (the same key with the keys of the original, and F11 is that for the full screen)
     let mut original = with(true, false);
     original.keys = Default::default();
     desk.table.set_options(&state, original);
     asked(&mut desk);
-    desk.key(Key::F11);
+    desk.key_with(Key::ShiftLeft, Key::F12);
     assert_eq!(asked(&mut desk), 1);
     desk.table.set_options(&state, with(true, false));
     desk.key(Key::F11);
@@ -302,6 +338,37 @@ fn the_settings() {
 
     desk.table.set_options(&state, with(false, false));
     desk.wait(0.1);
+    assert!(!desk.has_control(0, button));
+}
+
+/// The way to the makers of the program: a key, and a button whose page is gone before the picture
+/// is taken.
+#[test]
+fn a_report() {
+    let with = |report| {
+        let mut options = options();
+        options.ui.report = report;
+        options
+    };
+    let Some(mut desk) = desk_of(&[Some(0)], &OWN, with(true), &[]) else { return };
+    let asked = |desk: &mut Desk| std::mem::take(&mut desk.outs).iter().filter(|o| matches!(o, Out::Report { player: Some(0), .. })).count();
+    let button = |act: &Act| matches!(act, Act::All(all) if all.contains(&Act::Game(Action::Report)));
+    asked(&mut desk);
+    desk.key_with(Key::ControlLeft, Key::F11);
+    assert_eq!(asked(&mut desk), 1);
+    desk.table.place_mut(0).show(Page::System);
+    desk.wait(0.5);
+    let at = desk.at_control(0, button);
+    desk.draw("report-menu");
+    desk.click(at);
+    assert_eq!(asked(&mut desk), 1);
+    desk.wait(0.5);
+    assert!(!desk.has_control(0, button), "the menu is still open");
+
+    let state = desk.state.clone();
+    desk.table.set_options(&state, with(false));
+    desk.table.place_mut(0).show(Page::System);
+    desk.wait(0.5);
     assert!(!desk.has_control(0, button));
 }
 

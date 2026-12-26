@@ -20,7 +20,7 @@ use wusel_map::rings::Grow;
 use wusel_map::terrain::Table;
 use wusel_map::tools::Tool;
 use wusel_map::{file, formats, names};
-use wusel_map_ui::{Desk, Out, Trial, With, canvas, keep};
+use wusel_map_ui::{Desk, Drag, Out, Trial, With, canvas, keep};
 use wusel_mapgen::{Recipe, recipe::words as seed_words};
 use wusel_match::setup::{Device, Wish};
 use wusel_match::{GameId, files};
@@ -139,6 +139,7 @@ fn new_doc(game: Game, (width, height): (u16, u16), players: u8, ground: &str) -
         (Game::S2, "wasteland" | "dark") => 1,
         _ => 0,
     };
+    wusel_map::memory::check_new(game, (width, height))?;
     let mut e = Editor::new(Document::new(game, landscape, width, height)?);
     e.edit_info("players", |i| i.players = vec![Player::default(); players.max(1).into()]);
     let grid = *e.grid();
@@ -221,6 +222,11 @@ impl Home {
         self.bench.as_ref().is_some_and(|b| !b.aside)
     }
 
+    /// Where the hand with the mouse began to drag the map of the editor.
+    pub fn holds_pointer(&self) -> Option<(f32, f32)> {
+        self.bench.as_ref().filter(|_| self.at_bench()).and_then(|b| b.desk.holds_pointer())
+    }
+
     pub fn hides_pointer(&self) -> bool {
         let choosing = self.choosing.as_ref().is_some_and(|c| c.hides_pointer());
         choosing || self.at_bench() && self.bench.as_ref().is_some_and(|b| b.desk.hides_pointer())
@@ -256,6 +262,8 @@ impl Home {
             b.aside = false;
             b.desk.set_devices(std::mem::take(&mut self.input.devices));
             b.desk.set_pointer_size(crate::cursor::percent() as f32 / 100.0);
+            let (pulls, hides_pointer) = (options::on("drag_land"), options::dragging() == options::Dragging::Hidden);
+            b.desk.set_drag(Drag { pulls, hides_pointer });
             b.desk.wear(self.look.skin.clone());
         }
     }
