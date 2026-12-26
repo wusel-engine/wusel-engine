@@ -1,0 +1,44 @@
+# Copyright (c) 2021 Settlers United
+# MIT
+# Numbers that this version of the balance changes, in the names of this engine.
+family community
+version
+date 2022-02-06
+after 302
+ground 0 BUILDING_GRAINFARM block 3,3
+ground 0 BUILDING_HEALERHUT block 1,2
+ground 0 BUILDING_SMALLTEMPLE block 4,4
+ground 0 BUILDING_VINYARD block 1,3
+ground 0 BUILDING_WOODCUTTERHUT block 2,2
+ground 1 BUILDING_FISHERHUT block -1,3
+ground 1 BUILDING_GRAINFARM block 1,1
+ground 1 BUILDING_GRAINFARM free 1,1
+ground 1 BUILDING_GUARDTOWERSMALL builders -1,2,5 4,2,4 1,4,5 3,3,4
+ground 1 BUILDING_HEALERHUT block 2,3
+ground 1 BUILDING_SAWMILL block -3,1
+ground 1 BUILDING_SAWMILL free -3,1 -2,2
+ground 1 BUILDING_SLAUGHTERHOUSE block 1,1
+ground 1 BUILDING_SLAUGHTERHOUSE free 1,1
+ground 1 BUILDING_SMALLTEMPLE block 2,4
+ground 1 BUILDING_SMALLTEMPLE free 2,4
+ground 1 BUILDING_SMELTGOLD block 0,1
+ground 1 BUILDING_SMELTIRON block 1,1
+ground 1 BUILDING_STONEMINE block 1,2
+ground 1 BUILDING_WATERWORKHUT block 1,2
+ground 1 BUILDING_WATERWORKHUT free 1,2
+ground 1 BUILDING_WEAPONSMITH block 2,1
+ground 2 BUILDING_DONKEYRANCH block -1,2
+ground 2 BUILDING_PORTC block 1,2
+ground 2 BUILDING_PORTG block 1,3
+ground 2 BUILDING_SLAUGHTERHOUSE block -1,1
+ground 2 BUILDING_SLAUGHTERHOUSE free 0,2
+ground 2 BUILDING_SMALLTEMPLE block -3,1
+ground 2 BUILDING_SMALLTEMPLE free -3,1
+ground 4 BUILDING_EYECATCHER02 builders 4,5,4 1,4,5
+ground 4 BUILDING_GOLDMINE builders 2,3,4 -1,1,5
+ground 4 BUILDING_GRAINFARM block 0,5
+ground 4 BUILDING_HEALERHUT block -1,-3
+ground 4 BUILDING_RESIDENCESMALL builders -2,2,5 3,4,4 3,2,4
+ground 4 BUILDING_SMALLTEMPLE block 0,2
+ground 4 BUILDING_SULFURMINE block 1,3
+ground 4 BUILDING_SUNFLOWERFARMERHUT block -2,3

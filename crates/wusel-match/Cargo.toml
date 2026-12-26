@@ -14,6 +14,7 @@ path = "tests/all.rs"
 bincode = "1"
 serde = { version = "1", features = ["derive"] }
 log.workspace = true
+wusel-balance = { path = "../wusel-balance" }
 wusel-formats = { path = "../wusel-formats" }
 wusel-game = { path = "../wusel-game" }
 wusel-options = { path = "../wusel-options" }

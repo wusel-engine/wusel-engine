@@ -505,6 +505,21 @@ fn guests_read_what_the_rules_are_called() {
     });
     assert!(n.is_some());
     assert_eq!((rules_said(&d), said_to_a_guest(&d, "de")), ("Rules: Vanilla".into(), "Regeln: Vanilla".into()));
+    // a balance: with its version, because the newest one may be another where they are
+    let ubo = wusel_options::balances::of("ubo").unwrap().0;
+    let name = format!("UBO {}", ubo.version);
+    d.menu.world.presets.extend(sample::many().presets.into_iter().filter(|p| p.id == "ubo"));
+    d.show("numbers");
+    d.say("preset", What::Press);
+    d.click("all-presets");
+    d.click("preset:ubo");
+    d.show("free");
+    assert_eq!((rules_said(&d), said_to_a_guest(&d, "de")), (format!("Rules: {name}"), format!("Regeln: {name}")));
+    let called = &mut d.menu.world.setup.as_mut().unwrap().called;
+    assert_eq!((called.id.clone(), called.name.clone()), (ubo.id(), name.clone()));
+    called.id = "changed-ubo-9-9-9-2033-01-01".into();
+    called.changed = true;
+    assert_eq!(said_to_a_guest(&d, "de"), format!("Regeln: {name}, geändert"), "a version nobody here knows");
     // the host's release does not say it: then the first value says what it is about
     d.menu.world.setup = Some(old);
     d.menu.world.setup.as_mut().unwrap().called = Default::default();
@@ -834,7 +849,7 @@ fn a_preset_of_thousands() {
     d.say("preset", What::Press);
     d.click("all-presets");
     assert_eq!(d.menu.page(), "preset");
-    assert_eq!(rows(&d).len(), 2004);
+    assert_eq!(rows(&d).len(), 2007);
     // by the letters of the name, of the author, and of what it changes
     d.say("search", What::Text("zebra 101".into()));
     assert_eq!(rows(&d), ["Zebra 101"]);
@@ -861,7 +876,9 @@ fn a_preset_of_thousands() {
     d.say("preset", What::Press);
     d.click("all-presets");
     d.say("which", What::Choose(1));
-    assert_eq!(rows(&d), ["Vanilla", "Vanilla+", "Recommended"]);
+    assert_eq!(rows(&d)[..3], ["Vanilla", "Vanilla+", "Recommended"]);
+    // (and the balances of others)
+    assert_eq!(rows(&d).len(), 6);
     d.click("preset:recommended");
     assert_eq!((d.menu.page(), d.menu.world.preset), ("numbers", 2));
     // a group
@@ -883,7 +900,7 @@ fn a_preset_of_thousands() {
     assert!(l.items.len() > 600 && l.items.iter().all(|i| of(i).base == 0));
     assert!(l.items.windows(2).all(|i| of(&i[0]).mark.added >= of(&i[1]).mark.added), "the newest first");
     d.click("unfilter");
-    assert_eq!(rows(&d).len(), 2004);
+    assert_eq!(rows(&d).len(), 2007);
     // a group is found there as well, and what can be done with it
     over(&mut d, "filter:group", What::Press);
     d.click("choice:2");
@@ -1631,6 +1648,103 @@ fn a_number_and_back() {
     d.click("reset-all");
     d.click("answer:1");
     assert_eq!(changed(&d), 0);
+}
+
+/// A balance that others made is a preset like any other: one takes it, changes a number, takes
+/// that back, and finds an older version if somebody asks for it.
+#[test]
+fn a_balance_of_others() {
+    use wusel_options::balances::{self, Family, KEY};
+    let mut w = sample::many();
+    w.preset = 2;
+    let mut d = desk(w);
+    let id = |d: &Desk| d.menu.world.presets[d.menu.world.preset].id.clone();
+    let numbers = |d: &Desk| d.menu.world.presets[d.menu.world.preset].numbers.get("s4").cloned().unwrap_or_default().0;
+    let ubo = balances::of("ubo").unwrap().0;
+    let name = format!("UBO {}", ubo.version);
+    d.show("numbers");
+    d.say("preset", What::Press);
+    assert!(!rows(&d).contains(&name), "at first only what most people choose from");
+    d.click("all-presets");
+    d.say("which", What::Choose(1));
+    assert!(rows(&d).contains(&name), "{:?}", rows(&d));
+    d.click("preset:ubo");
+    assert_eq!((id(&d).as_str(), numbers(&d).into_iter().collect::<Vec<_>>()), ("ubo", vec![(KEY.to_string(), ubo.number)]));
+    assert_eq!(d.asked(|o| matches!(o, Out::UsePreset(p) if p == "ubo")), 1);
+    // the numbers' page says whose they are, and shows them as the usual ones
+    d.show("numbers");
+    let line = |d: &Desk| {
+        let page = d.menu.shown();
+        let Some(Body::Options(o)) = page.part("filter") else { panic!("no filter") };
+        o.iter().find(|e| e.id == "filter:balance".into()).map(|e| if let Value::Choice { names, at } = &e.value { names[*at].to_string() } else { String::new() })
+    };
+    assert_eq!(line(&d), Some(name.clone()));
+    assert!(d.at("reset-all").is_none(), "nothing of one's own yet");
+    // a change makes a copy that knows where it comes from
+    d.say("subject:building:BUILDING_0", What::Press);
+    d.say("stat:s0.health", What::Slide(250.0));
+    assert_eq!((id(&d).as_str(), numbers(&d).len(), numbers(&d)[KEY], numbers(&d)["s0.health"]), ("changed-ubo", 2, ubo.number, 250));
+    assert_eq!(line(&d), Some(name.clone()));
+    assert!(d.reads(&name), "whose it is");
+    d.click("reset-all");
+    d.click("answer:1");
+    assert_eq!(numbers(&d).into_iter().collect::<Vec<_>>(), [(KEY.to_string(), ubo.number)], "the balance stays");
+    // another one at the same place, and none
+    d.say("filter:balance", What::Choose(0));
+    assert_eq!((numbers(&d).contains_key(KEY), line(&d)), (false, Some("Original".into())));
+    d.say("filter:balance", What::Choose(3));
+    assert_eq!(numbers(&d)[KEY], balances::of("community").unwrap().0.number);
+    // every version is behind a tab of its own, and a search finds it from anywhere
+    d.show("presets");
+    let all = balances::versions().count();
+    let tab = |d: &Desk| {
+        let page = d.menu.shown();
+        let Some(Body::Pick(p)) = page.part("tabs") else { panic!("no tabs") };
+        p.names.iter().position(|n| **n == *"All versions").expect("no tab for the versions")
+    };
+    let at = tab(&d);
+    d.say("which", What::Choose(at));
+    assert_eq!(rows(&d).len(), all);
+    d.say("which", What::Choose(0));
+    let first = wusel_options::balances::versions().filter(|p| balances::of(&p.id).unwrap().0.family == Family::Ubo).last().unwrap();
+    d.say("search", What::Text(format!("ubo {}", balances::of(&first.id).unwrap().0.date)));
+    assert!(!rows(&d).is_empty() && rows(&d).iter().all(|n| n.contains("UBO")), "{:?}", rows(&d));
+    d.show("numbers");
+    d.say("preset", What::Press);
+    d.click("all-presets");
+    d.say("which", What::Choose(0));
+    d.say("search", What::Text(balances::of(&first.id).unwrap().0.date.clone()));
+    d.click(&format!("preset:{}", first.id));
+    assert_eq!(id(&d), first.id);
+    // what counts is at hand, also if it is one of the many older ones
+    d.show("numbers");
+    d.say("preset", What::Press);
+    assert!(rows(&d).iter().any(|n| n.contains("UBO")), "{:?}", rows(&d));
+}
+
+/// A number that somebody changed on top of a balance is not as in that balance, whatever the game
+/// itself has.
+#[test]
+fn a_number_is_compared_with_its_balance() {
+    use wusel_options::balances::{KEY, of};
+    let ubo = of("ubo").unwrap().0;
+    let mut w = sample::many();
+    let stats = &mut w.numbers.iter_mut().find(|n| n.tag == "s4").unwrap().stats;
+    let mut view = stats.iter().find(|s| s.name == "s2.health").unwrap().clone();
+    (view.name, view.original) = ("axewarrior1.view".into(), 40);
+    let usual = ubo.changes.value(&view);
+    assert_ne!(usual, view.original);
+    stats.push(view);
+    let numbers = wusel_stats::Changes([(KEY.to_string(), ubo.number), ("axewarrior1.view".to_string(), 40)].into());
+    w.presets.push(Preset { id: "mine".into(), name: "Mine".into(), base: 2, numbers: [("s4".to_string(), numbers)].into(), ..Preset::default() });
+    w.preset = 2;
+    let mut d = desk(w);
+    d.show("presets");
+    d.click("preset:mine");
+    let page = d.menu.shown();
+    let Some(Body::Story { text, .. }) = page.part("story") else { panic!("no story") };
+    assert!(text.contains(&format!("{usual} → *40*")), "{text}");
+    assert!(!text.contains("Original"), "the balance is what it was made from: {text}");
 }
 
 /// An option can give a game other usual numbers: the page shows them as such, and what is

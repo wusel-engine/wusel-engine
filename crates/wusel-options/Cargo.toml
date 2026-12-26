@@ -11,6 +11,7 @@ name = "all"
 path = "tests/all.rs"
 
 [dependencies]
+wusel-balance = { path = "../wusel-balance" }
 wusel-files = { path = "../wusel-files" }
 serde_json = "1"
 wusel-share = { path = "../wusel-share" }

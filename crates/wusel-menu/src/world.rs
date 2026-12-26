@@ -22,7 +22,7 @@ use wusel_match::{
 pub use crate::memory::{Left, Memory, NewMap, Plan, Random};
 pub use crate::pages::shelf::Kept;
 pub use wusel_options::Mark;
-use wusel_stats::{Changes, Stat, Subject};
+use wusel_stats::{Changes, Stat, Subject, Unit};
 pub use wusel_ui::page::Stand;
 
 #[derive(Default)]
@@ -902,13 +902,19 @@ impl Named {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Preset {
-    /// `vanilla`, `vanilla-plus`, `recommended`, `wusel_options::working_id`, or anything unique.
+    /// `vanilla`, `vanilla-plus`, `recommended`, one of `wusel_options::balances`,
+    /// `wusel_options::working_id`, or anything unique.
     pub id: String,
     /// Built-in ones have the texts `preset-<id>` and `preset-<id>-desc`.
     pub name: String,
     pub author: String,
     pub description: String,
     pub built_in: bool,
+    /// A built-in one with a balance that others made: the day this version of it is from, as people
+    /// write it.
+    pub since: String,
+    /// It stays with this version, whatever is newer: there are many of them.
+    pub stays: bool,
     /// 0 to 2: what counts for options it does not name.
     pub base: usize,
     /// What is not as in its base; see [`set`](Preset::set).
@@ -977,26 +983,37 @@ pub struct Numbers {
     /// Which of them [`Numbers::stats`] has now, and what it had at first.
     pub on: Vec<bool>,
     pub usual: Vec<i32>,
+    /// The balance (`wusel_options::balances`) that [`Numbers::stats`] has now; 0: none.
+    pub balance: i32,
 }
 
 impl Numbers {
-    /// Makes the numbers of those bases that are `on` the usual ones. False if they
-    /// were already.
-    pub(crate) fn choose_bases(&mut self, on: Vec<bool>) -> bool {
-        if self.bases.is_empty() || on == self.on {
+    /// Makes the numbers of those bases that are `on` the usual ones, and those of a balance on
+    /// top of them. False if they were already.
+    pub(crate) fn choose_bases(&mut self, on: Vec<bool>, balance: i32) -> bool {
+        if (self.bases.is_empty() || on == self.on) && balance == self.balance {
             return false;
         }
         if self.usual.len() != self.stats.len() {
             self.usual = self.stats.iter().map(|s| s.original).collect();
         }
-        for (s, usual) in self.stats.iter_mut().zip(&self.usual) {
-            s.original = *usual;
-            for ((_, base), _) in self.bases.iter().zip(&on).filter(|(_, on)| **on) {
-                s.original = base.value(s);
-            }
-        }
         self.on = on;
+        for at in 0..self.stats.len() {
+            self.stats[at].original = self.usual_with(at, balance);
+        }
+        self.balance = balance;
         true
+    }
+
+    /// What the number at this place is with a balance (0: none) as long as nobody changes it.
+    pub(crate) fn usual_with(&self, at: usize, balance: i32) -> i32 {
+        let first = self.usual.get(at).copied().unwrap_or(self.stats[at].original);
+        let mut s = Stat { original: first, ..self.stats[at].clone() };
+        for ((_, base), _) in self.bases.iter().zip(&self.on).filter(|(_, on)| **on) {
+            s.original = base.value(&s);
+        }
+        let balance = wusel_options::balances::find(&self.tag, balance).filter(|_| s.unit != Unit::Balance);
+        balance.map_or(s.original, |b| b.changes.value(&s))
     }
 }
 
