@@ -602,7 +602,7 @@ fn paths_appear_where_many_walk() {
     let mut s = village();
     s.with(|w| {
         let p = at(60, 60);
-        for _ in 0..200 {
+        for _ in 0..10 {
             w.g.tread(p);
         }
         assert_eq!(w.g.landscape(p), Landscape::Flattened);
