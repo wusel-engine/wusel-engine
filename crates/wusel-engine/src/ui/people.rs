@@ -215,7 +215,7 @@ mod tests {
     fn only_who_plays_and_how_strong() {
         let Some(dir) = wusel_formats::install::find() else { return };
         let all = std::fs::read_dir(dir.join("Map/Multiplayer")).into_iter().flatten().flatten().map(|e| e.path());
-        let large = all.filter_map(|p| wusel_formats::map::MapFile::open(&p).ok()).find(|m| m.general().is_ok_and(|g| g.player_count >= 8));
+        let large = all.filter_map(|p| wusel_formats::map::MapFile::open(&p).ok()).find(|m| m.general().is_ok_and(|g| g.player_count == 8));
         let Some(map) = large else { return };
         let rules = std::sync::Arc::new(wusel_game::rules::Rules::load(&dir, false).unwrap());
         let g = Game::from_map(&map, rules).unwrap();
@@ -239,7 +239,7 @@ mod tests {
         let alone = vec![me.clone(), rival(1), rival(2), rival(3), empty.clone(), empty.clone(), empty.clone(), empty.clone()];
         assert_eq!(look(&mut ui, alone.clone()), (4, 0, vec![1, 2, 3], false));
         // an empty place in the middle leaves no gap, and the click is about the right one
-        let with = vec![me.clone(), empty.clone(), reader(true, true), empty.clone(), rival(2), reader(false, true)];
+        let with = vec![me.clone(), empty.clone(), reader(true, true), empty.clone(), rival(2), reader(false, true), empty.clone(), empty.clone()];
         assert_eq!(look(&mut ui, with), (4, 2, vec![2], true));
         assert!(matches!(ui.people_action(TICKS + 1), Some(UiEvent::WriteTo(Hearers::These(all))) if all == [6]));
         // as the original has it

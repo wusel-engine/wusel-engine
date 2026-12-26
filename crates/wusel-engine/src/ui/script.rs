@@ -676,7 +676,15 @@ impl Ui {
         let title = self.text_id(880);
         for k in &c.controls {
             match k.kind {
-                4 => self.set_text(35, k.id, title.clone()),
+                4 => {
+                    self.set_text(35, k.id, title.clone());
+                    // (in some languages the original's letters go beyond the page)
+                    let room = f32::from(c.width) - 30.0;
+                    let smaller = [k.font, 3, 7].into_iter().find(|f| self.text.line_width(&title, *f) <= room);
+                    if let Some(state) = self.ctl(35, k.id).filter(|_| crate::options::on("match_settings")) {
+                        state.font = smaller;
+                    }
+                }
                 21 => self.set_text(35, k.id, body.clone()),
                 _ => {}
             }

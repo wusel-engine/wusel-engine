@@ -2314,7 +2314,7 @@ impl Ui {
                     // (below the way to other pictures)
                     let mut top = y + 32.0;
                     if crate::options::may_switch_pictures() {
-                        self.extras.push(Extra { look: plate::LINE, ..Extra::label([x, top + 32.0, WIDE, 5.0], "") });
+                        self.extras.push(Extra { look: plate::LINE, clear: false, ..Extra::label([x, top + 32.0, WIDE, 5.0], "") });
                         top += 44.0;
                     }
                     for (key, act) in [("hd_graphics", Local::Fine), ("sharpen", Local::Sharper)] {

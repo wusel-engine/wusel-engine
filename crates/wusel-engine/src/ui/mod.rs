@@ -1524,7 +1524,10 @@ impl Ui {
                 }
             } else if c.background > 0 {
                 let gfx = sets.get(self.set).unwrap();
-                if let Some(s) = cache.get(device, queue, gfx, c.background as usize, 0) {
+                // (the page about graphics has a house of its own behind what we have in its place)
+                let plain = if ci == 36 && crate::options::may_change_pictures() { self.container(38) } else { None };
+                let ground = plain.map_or(c.background, |p| p.background);
+                if let Some(s) = cache.get(device, queue, gfx, ground as usize, 0) {
                     batch.push_scaled(&s, [cx, cy], times, [255; 4]);
                 }
                 if times > 1.0 {
