@@ -170,9 +170,11 @@ const HOUSES_4: &[(&str, &[u16])] = &[
 ];
 
 /// More for The Settlers II than [`common::Thing::s2`] says: what comes nearest there.
-const HOUSES_2: &[(&str, &[House2])] = &[("tower", &[House2::Watchtower]), ("castle", &[House2::Fortress])];
+const HOUSES_2: &[(&str, &[House2])] =
+    &[("tower", &[House2::Watchtower]), ("castle", &[House2::Fortress]), ("gold_smelter", &[House2::Mint])];
 
-const GOODS_2: &[(&str, Good2)] = &[("fishing_rod", Good2::RodAndLine), ("animal", Good2::Ham)];
+/// (What gold becomes there are coins, and they do what gold bars do elsewhere: soldiers get better.)
+const GOODS_2: &[(&str, Good2)] = &[("fishing_rod", Good2::RodAndLine), ("animal", Good2::Ham), ("gold", Good2::Coins)];
 
 const PEOPLE_2: &[(&str, &[Job])] = &[
     ("carrier", &[Job::Helper]),
@@ -314,7 +316,10 @@ static WORDS: LazyLock<Words> = LazyLock::new(|| {
         let name = plain(thing.name);
         let goods = Vec::from_iter((thing.s4 != 0).then_some(thing.s4 as u8));
         let goods3 = GOODS_3.iter().filter(|x| x.0 == name).map(|x| x.1).collect();
-        let goods2 = Vec::from_iter(if let common::Two::Good(g) = thing.s2 { Some(g) } else { None });
+        let goods2 = match thing.s2 {
+            common::Two::Good(g) => vec![g],
+            _ => GOODS_2.iter().filter(|x| x.0 == name).map(|x| x.1).collect(),
+        };
         let what = What {
             s4: In4 { goods, ..In4::default() },
             s3: In3 { goods: goods3, ..In3::default() },
@@ -660,6 +665,9 @@ mod tests {
             (Thing::Unit2(Job::General), "swordsman"),
             (Thing::Unit2(Job::Woodcutter), "s2:woodcutter_worker"),
             (Thing::Good2(Good2::ShieldRomans), "shield"),
+            (Thing::Good2(Good2::Coins), "gold"),
+            (Thing::Good2(Good2::Gold), "gold_ore"),
+            (Thing::House2(House2::Mint), "gold_smelter"),
             (Thing::Ship2, "trade_ship"),
             (Thing::HouseWl("barbarians_lumberjacks_hut"), "woodcutter"),
             (Thing::HouseWl("empire_tower"), "tower"),

@@ -191,7 +191,7 @@ fn only_bows() {
 #[test]
 fn rules_say_when_and_then() {
     const TEXT: &str = r#"
-local a, b = player(1), player(2)
+local a, b, giv, gulden = player(1), player(2), "giv", "gulden"
 local gold = a:count("gold")
 rule{ name = "gold", when = { { "gold", a, "<", gold + 5 } }, does = { { "give", a, "gold", 3 } }, pause = 0.1 }
 rule{ does = function() print("twice") end, pause = 0, times = 2 }
@@ -202,8 +202,8 @@ rule{ on = "clock_over", does = { function(e) print(e.event) end }, times = 1 }
 clock{ text = "Peace", seconds = 12 }
 clock{ text = "Peace", seconds = 12 }
 rule{ on = { "player_lost", player = b }, when = { { "number", "player", "==", 2 } }, does = { { "win", a }, function() print("won") end } }
-rule{ name = "wrong", does = { { "giv", a, "gold" } }, times = 1 }
-rule{ when = { "gulden", a }, does = { "win", a }, times = 1 }:stop()
+rule{ name = "wrong", does = { { giv, a, "gold" } }, times = 1 }
+rule{ when = { gulden, a }, does = { "win", a }, times = 1 }:stop()
 for _, wrong in ipairs{ { whne = 1, does = print }, { when = { "gold", a } }, { does = { "give" } }, { does = { "win", "player" } }, { does = print, pause = "x" }, { on = "clock_ovre", does = print } } do
   local fine, why = pcall(rule, wrong)
   print(fine, why)
