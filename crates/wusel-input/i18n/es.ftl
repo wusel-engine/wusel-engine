@@ -304,6 +304,7 @@ action-match-s4-build-again = Derribar y reconstruir
 action-match-s4-next-site = Siguiente obra
 action-match-s4-previous-site = Obra anterior
 action-match-s4-all-sites = Todas las obras
+action-match-s4-only-land = Ocultar la interfaz
 action-match-s4-next-same = Siguiente en igual estado
 action-match-s4-previous-same = Anterior en igual estado
 action-match-s4-priority = Prioridad para una obra

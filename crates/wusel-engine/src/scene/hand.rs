@@ -418,12 +418,20 @@ impl Scene {
         self.building_at(at).filter(|&id| own(id)).or_else(|| self.session.game().nearest_house(at, HOUSE_REACH, own))
     }
 
+    /// The interface comes back if it was hidden ([`Own::OnlyLand`]).
+    pub fn show_all(&mut self) -> bool {
+        std::mem::take(&mut self.only_land)
+    }
+
     // ---- the right button ----
 
     /// A click with the right button: it ends placing and choosing, casts the chosen
     /// spell, sends the selected units or closes the panel of a building. On the small
     /// map it is the same; on the interface see [`Jump`].
     pub fn right_click(&mut self, x: f32, y: f32, (w, h): (u32, u32), held: Mods) {
+        if self.show_all() {
+            return;
+        }
         if let Some(at) = self.cell_on_map(x, y) {
             self.order_at(at, held);
         } else if self.ui.covers(x, y) {
@@ -653,6 +661,7 @@ impl Scene {
                 Some(Own::BuildAgain) => return done(self.build_again()),
                 Some(Own::Site { back }) => return done(self.next_site(back)),
                 Some(Own::AllSites) => return done(self.choose_sites()),
+                Some(Own::OnlyLand) => self.only_land = !self.only_land,
                 Some(Own::Same { back }) => return done(self.next_same(back)),
                 Some(Own::Priority) => return event(self.ui.press_on_panel(&["GUI_CT_HIGHPRIORITY_TT"])),
                 Some(Own::FillTower) => return event(self.ui.press_on_panel(&["GUI_CT_FULL_TT"])),

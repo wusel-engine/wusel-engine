@@ -3463,7 +3463,7 @@ pub fn game_escape(r: &mut Running, el: &ActiveEventLoop) -> bool {
         sc.flow.exit = true;
         return true;
     }
-    if sc.ui.answer_crush(false).is_some() || sc.close_large_map() || sc.ui.shrink_news() || sc.leave_modes() || r.building.take().is_some() || platform::get().escape(r, el) {
+    if sc.show_all() || sc.ui.answer_crush(false).is_some() || sc.close_large_map() || sc.ui.shrink_news() || sc.leave_modes() || r.building.take().is_some() || platform::get().escape(r, el) {
         return true;
     }
     if ended && home::after::ask(r) {

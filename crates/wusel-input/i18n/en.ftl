@@ -304,6 +304,7 @@ action-match-s4-build-again = Tear down and build again
 action-match-s4-next-site = Next building site
 action-match-s4-previous-site = Previous building site
 action-match-s4-all-sites = All building sites
+action-match-s4-only-land = Hide the interface
 action-match-s4-next-same = Next one in the same state
 action-match-s4-previous-same = Previous in the same state
 action-match-s4-priority = Priority for a site

@@ -934,6 +934,8 @@ pub struct Scene {
     bare: bool,
     /// Only the interface is drawn (`options::hides_world`).
     blind: bool,
+    /// The player hid the interface, for a picture or a film.
+    pub only_land: bool,
     /// Who plays here, if somebody has said it.
     pub name: Option<String>,
     /// The other people at this screen, by player.
@@ -1224,6 +1226,7 @@ impl Scene {
             looked: None,
             bare: false,
             blind: false,
+            only_land: false,
             name: None,
             company: Vec::new(),
             place: 0,
@@ -3057,7 +3060,7 @@ impl Scene {
             self.ui_pipe = make(&gpu.device, target.texture().format(), &self.sprites.atlas);
         }
         self.prepare_in(gpu, [0, 0, gw, gh]);
-        let windowed = self.ui.window_rect().is_some();
+        let windowed = !self.only_land && self.ui.window_rect().is_some();
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         let load = if clear { wgpu::LoadOp::Clear(wgpu::Color::BLACK) } else { wgpu::LoadOp::Load };
         let land = self.sharpen.land(gpu, target, crate::options::sharpen(crate::hd::on()));
@@ -3501,6 +3504,13 @@ impl Scene {
             h,
             self.below,
         );
+        if self.only_land {
+            // (the end of a match and what lies over it must be seen)
+            self.only_land = self.flow.ended.is_none() && self.overlay.is_none();
+            if self.only_land {
+                self.ui_batch.clear();
+            }
+        }
         if let Some(msg) = self.session.banner() {
             self.ui.text.draw(
                 &gpu.device,

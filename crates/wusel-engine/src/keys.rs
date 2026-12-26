@@ -66,6 +66,8 @@ pub enum Own {
     Site { back: bool },
     /// All own building sites are chosen together.
     AllSites,
+    /// Nothing but the land is shown, and all the rest again.
+    OnlyLand,
     /// The next building of the kind that does as this one does: is built, works or stands still,
     /// has priority or not.
     Same { back: bool },
@@ -93,7 +95,7 @@ pub enum Own {
     Page(u8, u8),
 }
 
-const OWN: [(Own, &str, &str, Use); 60] = [
+const OWN: [(Own, &str, &str, Use); 61] = [
     (Own::Alike, "s4_alike", "Select all like this nearby", Use::Hold),
     (Own::AllAlike, "s4_all_alike", "The same, further away", Use::Hold),
     (Own::Straight, "s4_straight", "Go there without fighting", Use::Press),
@@ -127,6 +129,7 @@ const OWN: [(Own, &str, &str, Use); 60] = [
     (Own::Site { back: false }, "s4_next_site", "Next building site", Use::Press),
     (Own::Site { back: true }, "s4_previous_site", "Previous building site", Use::Press),
     (Own::AllSites, "s4_all_sites", "All building sites", Use::Press),
+    (Own::OnlyLand, "s4_only_land", "Hide the interface", Use::Press),
     (Own::Same { back: false }, "s4_next_same", "Next one in the same state", Use::Press),
     (Own::Same { back: true }, "s4_previous_same", "Previous in the same state", Use::Press),
     (Own::Priority, "s4_priority", "Priority for a site", Use::Press),
@@ -244,6 +247,7 @@ const TABLE: &[Line] = {
         (O(Own::Site { back: false }), "", "", "", ""),
         (O(Own::Site { back: true }), "", "", "", ""),
         (O(Own::AllSites), "", "", "", ""),
+        (O(Own::OnlyLand), "", "", "", ""),
         (O(Own::Same { back: false }), "", "", "", ""),
         (O(Own::Same { back: true }), "", "", "", ""),
         (O(Own::Priority), "", "", "", ""),

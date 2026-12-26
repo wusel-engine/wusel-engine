@@ -260,8 +260,8 @@ fn begin(r: &mut Running, el: &ActiveEventLoop, input: Input, start: Start, fixe
 fn press(r: &mut Running) -> bool {
     let (cx, cy) = (r.cursor.0 as f32, r.cursor.1 as f32);
     let Some(sc) = r.scene.as_mut() else { return true };
-    if sc.signal_chosen(cx, cy) || sc.put_here(cx, cy) {
-        // (with the button for fingers, or with something in hand)
+    if sc.show_all() || sc.signal_chosen(cx, cy) || sc.put_here(cx, cy) {
+        // (the interface was hidden, with the button for fingers, or with something in hand)
     } else if sc.minimap_click(cx, cy) {
         // the view moved
     } else if sc.ui.covers(cx, cy) {
@@ -347,7 +347,7 @@ pub(crate) fn wheel(r: &mut Running, el: &ActiveEventLoop, delta: MouseScrollDel
     // some pages of the interface have a use for the wheel
     let (sum, at) = (turned(r, dy), (r.cursor.0 as f32, r.cursor.1 as f32));
     let over = r.drag.is_none() && dy != 0.0;
-    if over && r.scene.as_mut().is_some_and(|sc| sc.ui.wheel(at, dy > 0.0, sum.abs() as u32)) {
+    if over && r.scene.as_mut().is_some_and(|sc| !sc.only_land && sc.ui.wheel(at, dy > 0.0, sum.abs() as u32)) {
         r.turned = sum.fract();
         r.window.request_redraw();
         return;
