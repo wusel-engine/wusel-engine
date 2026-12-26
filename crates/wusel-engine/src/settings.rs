@@ -90,6 +90,8 @@ pub struct Settings {
     pub counters_place: BTreeMap<String, String>,
     /// What is planned for nothing stands beside the numbers of goods.
     pub show_free: bool,
+    /// What the player has chosen for this screen, whatever the preset: see `options::place`.
+    pub own: BTreeMap<String, String>,
 }
 
 /// The words for it.
@@ -134,6 +136,7 @@ impl Default for Settings {
             menu_size: 1,
             counters_place: BTreeMap::new(),
             show_free: false,
+            own: BTreeMap::new(),
         }
     }
 }
@@ -324,6 +327,9 @@ impl Settings {
                     if let Some(game) = k.strip_prefix("place_of_counters_") {
                         s.counters_place.insert(game.into(), v.into());
                     }
+                    if let Some(option) = k.strip_prefix("own_").filter(|_| !v.is_empty()) {
+                        s.own.insert(option.into(), v.into());
+                    }
                 }
             }
         }
@@ -408,6 +414,9 @@ impl Settings {
         }
         for (game, place) in &self.counters_place {
             kv(&format!("place_of_counters_{game}"), place.clone());
+        }
+        for (option, word) in &self.own {
+            kv(&format!("own_{option}"), word.clone());
         }
         out
     }
@@ -754,6 +763,7 @@ mod tests {
             menu_size: 3,
             counters_place: [("s4".to_string(), "corner".to_string())].into(),
             show_free: true,
+            own: [("menu".to_string(), "oak".to_string()), ("vanilla_menu".to_string(), "original".to_string())].into(),
         };
         assert_eq!(Settings::parse(&s.to_text()), s);
         // the machine's file keeps the preset and the global switches

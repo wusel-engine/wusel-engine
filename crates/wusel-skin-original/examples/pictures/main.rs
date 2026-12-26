@@ -91,7 +91,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                     let kinds = KINDS.iter().flat_map(|k| [("menu", *k), ("empty", *k)]);
                     let kinds = kinds.chain(["games", "start", "campaigns", "maps", "free"].map(|k| ("guests", k)));
                     let kinds = kinds.chain(["free", "people"].map(|k| ("room", k))).chain(["files", "welcome", "games"].map(|k| ("first", k)));
-                    let kinds = kinds.chain(["options", "advanced", "preset", "presets"].map(|k| ("many", k)));
+                    let kinds = kinds.chain(["options", "preset", "presets"].map(|k| ("many", k)));
                     let kinds = kinds.chain(["start", "maps", "random", "single"].map(|k| ("untidy", k))).chain(["single", "random", "dials"].map(|k| ("menu", k)));
                     for (world, page) in kinds.chain(SHEETS.map(|k| ("sheet", k))) {
                         let name = format!("{}-{world}-{page}-{size}-{language}-{input}", tag(game));
@@ -146,7 +146,7 @@ fn sheet(d: &mut Desk, which: &str) {
         "rename" => ("saves", "rename"),
         "behind" => ("free", "behind:rules"),
         "support" => ("start", "behind:support"),
-        _ => ("options", "reset"),
+        _ => ("saves", "delete"),
     };
     d.show(page);
     d.ui.focus(0, what, 0);

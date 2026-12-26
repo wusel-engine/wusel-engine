@@ -994,7 +994,12 @@ impl Ui {
         let t = &self.layers[l].tree;
         let mut out = Vec::new();
         for (i, it) in t.items.iter().enumerate().filter(|(_, it)| it.can_focus()) {
-            let view = self.seen_in(l, i);
+            let mut view = self.seen_in(l, i);
+            if matches!(it.node.kind, Kind::Rows(_)) {
+                // (a list is a window itself: its other rows wait above and below it)
+                let (x, y) = self.shift(l, i);
+                view = view.cut(&it.view.shift(x, y));
+            }
             let mut take = |id: Id, r: Rect| {
                 let (x, y) = r.center();
                 if view.contains(x, y) {

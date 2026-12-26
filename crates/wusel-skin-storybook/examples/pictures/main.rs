@@ -147,7 +147,7 @@ fn sheet(d: &mut real::Desk, which: &str) {
         "rename" => ("saves", "rename"),
         "behind" => ("free", "behind:rules"),
         "everybody" => ("free", "everybody"),
-        _ => ("options", "reset"),
+        _ => ("saves", "delete"),
     };
     d.show(page);
     // (it may be behind another button)
