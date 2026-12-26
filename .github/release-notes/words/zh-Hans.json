@@ -714,5 +714,6 @@
  "The same page opens during a match, too: with Shift+F8, with a controller, or from the game's own menu. It can be switched off in the settings; what others have stays hidden where the rules of the match say so.": "对局进行中也能打开同一页面：按 Shift+F8、用手柄或从游戏自带菜单进入。可以在设置中关闭；如果对局规则如此规定，其他人的数字会保持隐藏。",
  "The bar of a replay has a button for the statistics of the match.": "录像的控制条上有一个查看对局统计的按钮。",
  "The statistics of a match also show everybody's share of the land, goods per minute and what people do. In The Settlers III, F8 opens them in a window of its own beside the match, and the charts of the economy show the value under the pointer.": "对局统计还会显示每位玩家的领土份额、每分钟产量以及人们从事的工作。在《The Settlers III》中，按 F8 会在对局旁打开单独的统计窗口，经济图表会显示指针所指处的数值。",
- "The handicap and the ways of selected units on the ground are off until you switch them on in the settings.": "让子和所选单位在地面上的路线默认关闭，可在设置中开启。"
+ "The handicap and the ways of selected units on the ground are off until you switch them on in the settings.": "让子和所选单位在地面上的路线默认关闭，可在设置中开启。",
+ "Warpzone build on Linux and macOS: savegames taken over at the first start keep the date they were saved.": "Linux 和 macOS 上的 Warpzone 版：首次启动时接管的存档保留原来的保存日期。"
 }
