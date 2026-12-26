@@ -327,6 +327,58 @@ impl Game {
         levels.into_iter().any(|level| self.one_falls_inside(id, level))
     }
 
+    /// All soldiers of a player who plays here, in towers and outside.
+    pub fn soldiers_of(&self, player: u8) -> u32 {
+        let is_soldier = |id: Id| self.entities.settler(id).is_some_and(|s| crate::military::warrior_type(s.stype) != 0);
+        let own = self.mil.units.iter().filter(|&(&id, u)| {
+            u.recruit.is_none() && self.entities.get(id).is_some_and(|e| e.alive && e.uid == u.uid && e.owner == player) && is_soldier(id)
+        });
+        own.count() as u32
+    }
+
+    /// How many soldiers a guest has and how strong they are together, for the evaluation by the
+    /// computer players: they know that of everybody else, too. The match tells it after every tick
+    /// and after loading.
+    pub fn set_guest_army(&mut self, player: u8, soldiers: i32, fighters: i32) {
+        let index = usize::from(player) - 1;
+        if self.is_guest(player) {
+            let armies = &mut self.ai.guest_armies;
+            armies.resize(armies.len().max(index + 1), (0, 0));
+            armies[index] = (soldiers, fighters);
+        }
+    }
+
+    // The time of the match
+
+    /// Beside another game more time may pass here than in the match: `percent` more. Whoever
+    /// runs the match says so at its beginning and after loading.
+    pub fn set_ahead(&mut self, percent: u32) {
+        self.ahead = percent;
+    }
+
+    /// How many ticks have passed by the clock of the match.
+    pub fn clock(&self) -> u32 {
+        (u64::from(self.tick) * 100 / u64::from(100 + self.ahead)) as u32
+    }
+
+    /// The hills of a map of another game may be steeper than those here ever are. Houses may
+    /// stand and fields may lie on slopes that are `percent` steeper there. Whoever runs the
+    /// match says so at its beginning and after loading.
+    pub fn set_steeper(&mut self, percent: u32) {
+        self.steeper = percent;
+    }
+
+    pub fn steeper(&self) -> u32 {
+        self.steeper
+    }
+
+    /// How far the ground may fall and rise from a cell to the row above it where somebody
+    /// levels it: 5 and 7 steps on the maps of this game.
+    pub(crate) fn slopes(&self) -> (i32, i32) {
+        let steep = |steps: u32| (steps * (100 + self.steeper)).div_ceil(100) as i32;
+        (steep(5), steep(7))
+    }
+
     // Soldiers in the open
 
     /// The soldiers outside whose player plays here.

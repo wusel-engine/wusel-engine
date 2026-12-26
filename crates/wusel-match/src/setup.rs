@@ -1451,7 +1451,10 @@ impl Setup {
             MapData::S4(m) => s.begin_s4(m, path, book, seed),
             MapData::S2(m) => s.begin_s2(m, seed),
             MapData::S3(m) if !s.campaign && s.other_games(GameId::S3) => {
-                s.begin_s4(&crate::mixed::map_of_s3(m)?, None, book, seed)
+                s.begin_s4(&crate::mixed::map_of_s3(m)?, None, book, seed).map(|mut m| {
+                    m.s4_mut().expect("begun on a map of Settlers IV").set_steeper(crate::mixed::STEEPER);
+                    m
+                })
             }
             MapData::S3(m) => s.begin_s3(m, seed),
             MapData::Wl(m) => s.begin_wl(m, book, seed),
