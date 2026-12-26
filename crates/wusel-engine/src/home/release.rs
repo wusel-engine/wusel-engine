@@ -115,7 +115,7 @@ impl Home {
             let to = self.release.to.clone().unwrap_or_default();
             outside::copy(&to);
             let text = tr!("release-by-hand", version = version.as_str(), address = to.as_str());
-            let q = Question { id: BY_HAND.into(), title: tr!("release-starting", version = version.as_str()), text, answers: vec![tr!("page-ok")], input: None };
+            let q = Question { id: BY_HAND.into(), title: tr!("release-starting", version = version.as_str()), text, answers: vec![tr!("page-ok")], ..Question::default() };
             return self.menu.ask(&mut self.ui, q);
         }
         self.release_starts();

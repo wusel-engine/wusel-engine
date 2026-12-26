@@ -272,9 +272,27 @@ fn fish_migration_keeps_the_total() {
 
 // ------------------------------------------------------------- specialists
 
+/// While he works (movements that begin with `trade`, walking apart), he looks to `side`.
+fn faces_his_work(g: &Game, id: Id, trade: &str, side: u8) {
+    use wusel_formats::defines::{SETTLER_JOB_PARTS_ANIMATIONS, name};
+    let s = g.entities.settler(id).unwrap();
+    let part = name(SETTLER_JOB_PARTS_ANIMATIONS, s.anim.into()).unwrap_or_default();
+    if part.starts_with(trade) && !part.contains("WALK") {
+        assert_eq!(s.dir, side, "{part} at tick {}", g.tick);
+    }
+}
+
 #[test]
 fn geologist_marks_resources() {
     let Some(mut g) = game(VIKING) else { return };
+    // as in the original, close together, far apart: cells from one sign to the next
+    for (room, apart) in [(0, 2), (1, 1), (2, 4)] {
+        g.tweaks.sign_room = room;
+        geologist_at_work(g.clone(), apart);
+    }
+}
+
+fn geologist_at_work(mut g: Game, apart: i32) {
     let start = g.players[0].start;
     let sector = g.tiling().sector(&g.world, start);
     // a reachable mountain cell with room for a sign
@@ -287,6 +305,7 @@ fn geologist_marks_resources() {
     let Some(m) = cells_near(start, 45).find(|&c| {
         bare(c)
             && bare(c.offset(0, -1))
+            && bare(c.offset(0, 1))
             && g.tiling().sector(&g.world, c) == sector
     }) else {
         return;
@@ -305,22 +324,56 @@ fn geologist_marks_resources() {
     // he goes on until there is no room for another sign, which takes hours on a large mountain
     let count = |g: &Game| signs(g) - before;
     let t = run_until(&mut g, 60_000, |g| {
+        faces_his_work(g, geo, "G_", 5);
         count(g) >= 40 || matches!(g.entities.settler(geo).unwrap().activity, Activity::Idle)
     });
     let placed = count(&g);
     eprintln!("{placed} signs after {t:?}");
     assert!(t.is_some(), "the geologist works");
     assert!(placed >= 4, "{placed} signs");
-    // a sign shows what lies under itself, and there is room between two of them
+    // a sign shows what lies under itself, and there is as much room between two of them as agreed
     let sign = |c: Pos| g.world.inside(c) && wusel_game::specialists::is_sign(g.world.deco[g.world.idx(c)]);
-    for s in cells_near(m, 40).filter(|&s| sign(s)) {
+    // (by the option the first one is where he was sent to)
+    assert!(g.tweaks.sign_room == 0 || sign(m), "the first sign");
+    let all: Vec<Pos> = cells_near(m, 40).filter(|&s| sign(s)).collect();
+    for &s in &all {
         assert_eq!(
             g.world.deco[g.world.idx(s)],
             wusel_game::specialists::sign_for(g.world.resource[g.world.idx(s)])
         );
-        assert!(!DIRS.iter().any(|&(dx, dy)| sign(s.offset(dx, dy))), "two signs side by side at {s:?}");
     }
-    assert!(sign(m.offset(0, -1)), "the first one is where he was sent");
+    let nearest = all.iter().flat_map(|a| all.iter().filter(move |b| *b != a).map(|b| a.dist(*b))).min();
+    assert_eq!(nearest, Some(apart));
+}
+
+/// On bare rock his signs stand where the original's geologist puts them (seen there, a man sent
+/// to the middle of a rock).
+#[test]
+fn geologist_goes_on_as_in_the_original() {
+    let Some(mut g) = game(VIKING) else { return };
+    let start = g.players[0].start;
+    let sector = g.tiling().sector(&g.world, start);
+    let clear = |c: Pos| {
+        let w = &g.world;
+        w.inside(c) && w.flags[w.idx(c)] == 0 && w.deco[w.idx(c)] == 0 && w.pile[w.idx(c)] == 0 && w.map_obj[w.idx(c)] == 0 && g.tiling().sector(w, c) == sector
+    };
+    let Some(m) = cells_near(start, 60).find(|&c| cells_near(c, 8).all(clear)) else {
+        panic!("no meadow for the rock")
+    };
+    for c in cells_near(m, 8) {
+        let i = g.world.idx(c);
+        g.world.ground[i] = 32;
+    }
+    let geo = spawn(&mut g, 1, wusel_game::specialists::GEOLOGIST, m.offset(-6, 0));
+    g.step(&[(1, Command::MoveSpecialists { player: 1, ids: vec![geo], to: m })]);
+    let mut seen = Vec::new();
+    run_until(&mut g, 3000, |g| {
+        let new = |c: &Pos| wusel_game::specialists::is_sign(g.world.deco[g.world.idx(*c)]) && !seen.contains(&(c.x - m.x, c.y - m.y));
+        let new: Vec<_> = cells_near(m, 8).filter(new).map(|c| (c.x - m.x, c.y - m.y)).collect();
+        seen.extend(new);
+        seen.len() >= 8
+    });
+    assert_eq!(seen, [(1, -1), (0, 0), (-2, -1), (-1, 1), (1, 2), (3, 2), (5, 3), (4, 4)]);
 }
 
 #[test]
@@ -374,7 +427,10 @@ fn pioneer_claims_neutral_land() {
     let p = spawn(&mut g, 1, wusel_game::specialists::PIONEER, b);
     let before = owned_cells(&g, 1);
     g.apply(1, &Command::Move { id: p, to: b });
-    run(&mut g, 1500);
+    for _ in 0..1500 {
+        run(&mut g, 1);
+        faces_his_work(&g, p, "P_", 2);
+    }
     let gained = owned_cells(&g, 1) - before;
     eprintln!("pioneer claimed {gained} cells");
     assert!(gained >= 5, "{gained} cells claimed");
@@ -687,6 +743,49 @@ fn rings(g: &Game, p: Pos) -> [(usize, usize); 3] {
     })
 }
 
+/// Foresters plant the trees of their people; on sand Mayas and Trojans take others.
+#[test]
+fn every_people_plants_its_own_trees() {
+    let Some(mut g) = game(ROMAN) else { return };
+    let start = g.players[0].start;
+    let grass = [(0, 9..=10), (1, 9..=10), (2, 13..=14), (4, 15..=18)];
+    let sand = [(0, 9..=10), (1, 9..=10), (2, 11..=12), (4, 11..=12)];
+    for (ground, peoples) in [(16, grass), (64, sand)] {
+        for (tribe, kinds) in peoples {
+            let empty = |c: &Pos| g.world.inside(*c) && g.world.deco[g.world.idx(*c)] == 0 && g.world.map_obj[g.world.idx(*c)] == 0;
+            let cells: Vec<Pos> = cells_near(start, 40).filter(empty).take(60).collect();
+            let mut seen = std::collections::BTreeSet::new();
+            for c in cells {
+                let i = g.world.idx(c);
+                g.world.ground[i] = ground;
+                g.plant(c, wusel_game::ids::plant::TREE, tribe);
+                seen.insert(g.world.deco[i]);
+            }
+            assert_eq!(seen, kinds.collect::<std::collections::BTreeSet<u16>>(), "people {tribe}, ground {ground}");
+        }
+    }
+}
+
+/// Foresters leave room between their trees: two free cells at least.
+#[test]
+fn planted_trees_stand_apart() {
+    let Some(mut g) = game(ROMAN) else { return };
+    let trees = |g: &Game| -> Vec<Pos> {
+        let all = 0..g.world.deco.len();
+        all.filter(|&i| wusel_game::nature::is_tree(g.world.deco[i])).map(|i| g.world.pos(i)).collect()
+    };
+    let old = trees(&g);
+    let hut = place(&mut g, 1, "FORESTERHUT");
+    run(&mut g, 6000);
+    let (at, now) = (g.entities.get(hut).unwrap().pos, trees(&g));
+    let new: Vec<Pos> = now.iter().copied().filter(|p| !old.contains(p) && p.dist(at) < 25).collect();
+    let apart = |p: &Pos| now.iter().filter(|q| *q != p).map(|q| q.dist(*p)).min().unwrap_or(99);
+    let mut gaps: Vec<i32> = new.iter().map(apart).collect();
+    gaps.sort_unstable();
+    assert!(gaps.len() >= 10, "{gaps:?}");
+    assert!(gaps[0] >= 3, "{gaps:?}");
+}
+
 /// A tree keeps the ground around it from being built on, a heap of stones blocks it: until it
 /// is gone. Then everything is free again.
 #[test]
@@ -694,7 +793,7 @@ fn felled_trees_and_quarried_stones_free_their_ground() {
     let Some(mut g) = game(ROMAN) else { return };
     let at = open_cell(&g, g.players[0].start);
     // a planted tree
-    g.plant(at, wusel_game::ids::plant::TREE);
+    g.plant(at, wusel_game::ids::plant::TREE, 0);
     assert_eq!(rings(&g, at), [(1, 1), (0, 6), (0, 0)]);
     run(&mut g, 31 * 130);
     assert_eq!(rings(&g, at), [(1, 1), (0, 6), (0, 0)], "grown");
@@ -816,7 +915,7 @@ fn food_spells() {
     // Maya: faster crops
     if let Some(mut g) = game(MAYA) {
         let c = open_cell(&g, g.players[0].start);
-        g.plant(c, wusel_game::ids::plant::GRAIN);
+        g.plant(c, wusel_game::ids::plant::GRAIN, 0);
         let crop = g
             .entities
             .iter()

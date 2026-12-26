@@ -105,7 +105,6 @@ pub(crate) fn frame(r: &mut Running, el: &ActiveEventLoop) -> bool {
         let mut picture = r.still.take().map_or_else(|| Upscale::new(&r.gpu, r.format), |s| s.picture);
         let view = picture.target(&r.gpu, size);
         draw_match(r, &view);
-        crate::home::aside::draw(r, &view);
         r.still = Some(Still { picture, size, minutes, drawn: Turn::of(began), shown: None, pointer: r.mouse });
     }
     let moved = |s: &Still| s.shown.is_none_or(|t| s.pointer != r.mouse && t.over(Duration::ZERO, 1));

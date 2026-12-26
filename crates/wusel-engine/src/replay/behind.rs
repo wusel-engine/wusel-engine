@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::JoinHandle;
 use wusel_match::{Match, Order};
+use wusel_net::show::Film;
 
 /// What there is to write about a tick.
 pub struct Tick {
@@ -22,17 +23,29 @@ pub struct Tick {
     pub marks: Option<Vec<u8>>,
 }
 
+/// What the other thread gets to do.
+enum Work {
+    Tick(Tick),
+    /// See [`Pack::turn`].
+    Turn(u32, Arc<Film>),
+}
+
 /// Whoever knows how the file looks. All of it happens on the recording's own thread, in the order
 /// of the ticks.
 pub trait Pack: Send + 'static {
     fn tick(&mut self, tick: Tick) -> Result<()>;
+    /// What is written after this tick is taken back; from there on it is as in the film, up to
+    /// whose end the match has come.
+    fn turn(&mut self, _tick: u32, _film: &Film) -> Result<()> {
+        anyhow::bail!("this recording only goes forth")
+    }
     /// Nothing comes any more. The recording's length in ticks.
     fn finish(&mut self) -> Result<u64>;
 }
 
 /// The end of the line the match holds.
 pub struct Behind {
-    ticks: Option<Sender<Tick>>,
+    work: Option<Sender<Work>>,
     /// Says that a state is packed.
     packed: Receiver<()>,
     packing: bool,
@@ -46,24 +59,29 @@ impl Behind {
     /// Begins with the match as it is now; `begin` makes the file of it. What goes wrong there says
     /// the first [`Behind::tick`] that hears of it.
     pub fn new<P: Pack>(game: &Match, begin: impl FnOnce(&Match) -> Result<P> + Send + 'static) -> Result<Behind> {
-        let (ticks, coming) = channel::<Tick>();
+        let (work, coming) = channel();
         let (done, packed) = channel();
         let first = Arc::new(game.clone());
-        let work = move || {
+        let write = move || {
             let mut pack = begin(&first)?;
             drop(first);
             let _ = done.send(());
-            for tick in coming {
-                let has_state = tick.state.is_some();
-                pack.tick(tick)?;
-                if has_state {
-                    let _ = done.send(());
+            for work in coming {
+                match work {
+                    Work::Tick(tick) => {
+                        let has_state = tick.state.is_some();
+                        pack.tick(tick)?;
+                        if has_state {
+                            let _ = done.send(());
+                        }
+                    }
+                    Work::Turn(tick, film) => pack.turn(tick, &film)?,
                 }
             }
             pack.finish()
         };
-        let thread = std::thread::Builder::new().name("recording".into()).spawn(work)?;
-        Ok(Behind { ticks: Some(ticks), packed, packing: true, passed: 0, marks: vec![0], thread: Some(thread) })
+        let thread = std::thread::Builder::new().name("recording".into()).spawn(write)?;
+        Ok(Behind { work: Some(work), packed, packing: true, passed: 0, marks: vec![0], thread: Some(thread) })
     }
 
     /// One tick ran with `cmds`; `game` is the match after it.
@@ -87,7 +105,17 @@ impl Behind {
             state: state.then(|| Arc::new(game.clone())),
             marks,
         };
-        let sent = self.ticks.as_ref().context("closed")?.send(tick);
+        self.send(Work::Tick(tick))
+    }
+
+    /// The match has taken another way: see [`Pack::turn`].
+    pub fn turn(&mut self, tick: u32, film: Arc<Film>) -> Result<()> {
+        self.marks = vec![0];
+        self.send(Work::Turn(tick, film))
+    }
+
+    fn send(&mut self, work: Work) -> Result<()> {
+        let sent = self.work.as_ref().context("closed")?.send(work);
         if sent.is_ok() {
             return Ok(());
         }
@@ -97,7 +125,7 @@ impl Behind {
 
     /// Waits until everything is written.
     pub fn finish(&mut self) -> Result<u64> {
-        self.ticks = None;
+        self.work = None;
         let thread = self.thread.take().context("closed")?;
         thread.join().unwrap_or_else(|_| Err(anyhow::anyhow!("the recording broke off")))
     }

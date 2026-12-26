@@ -268,7 +268,7 @@ pub struct Screen {
     pub scene: Scene,
     pub views: Vec<View>,
     pub beside: Option<Beside>,
-    /// Of somebody who watches a replay.
+    /// Of somebody who watches a replay, or who goes back in the match.
     pub bar: Option<Playback>,
 }
 
@@ -333,7 +333,8 @@ impl Screen {
         };
         let company = seats.iter().filter(|s| s.player.is_some_and(|p| p != scene.player)).filter_map(|s| Some((s.player?, s.name.clone())));
         scene.company = if alone { Vec::new() } else { company.collect() };
-        let bar = scene.session.is_replay().then(|| Playback::new(gpu, format));
+        scene.session.keep_past();
+        let bar = scene.session.timeline(&mut scene.net.local_paused).is_some().then(|| Playback::new(gpu, format));
         if let Session::Replay(v) = &mut scene.session {
             v.sit(seats.iter().take(views.len() + 1).map(|s| s.name.clone()).collect());
         }
@@ -347,9 +348,14 @@ impl Screen {
     /// The table's part of a frame, see [`Beside::frame`], and the bar's.
     pub fn frame(&mut self, dt: f32, size: (u32, u32)) -> Vec<Out> {
         let Layout { views, table: area } = layout(self.views.len() + 1, self.beside.as_ref(), size.0, size.1);
-        if let (Some(bar), Session::Replay(v)) = (&mut self.bar, &mut self.scene.session) {
-            bar.frame(v, dt, size);
-            look_along(&mut self.scene, &mut self.views, &views, bar.bottom(), dt);
+        self.scene.session.keep_past();
+        let bottom = self.bar.as_mut().and_then(|bar| {
+            let mut time = self.scene.session.timeline(&mut self.scene.net.local_paused)?;
+            bar.frame(&mut *time, dt, size);
+            Some(bar.bottom())
+        });
+        if let Some(bottom) = bottom {
+            look_along(&mut self.scene, &mut self.views, &views, bottom, dt);
         }
         match (&mut self.beside, area) {
             (Some(b), Some(area)) => b.frame(&mut self.scene, dt, size, area),
@@ -390,12 +396,13 @@ pub fn desk(scene: &Scene, views: &[View], beside: Option<&mut Beside>) -> Desk 
 
 /// The time of a frame passes, or, where somebody goes ahead (alone) or plays faster than a frame
 /// has room for, as much of that as the window can wait for.
-pub fn pass(primary: &mut Scene, views: &mut [View], beside: Option<&mut Beside>, ms: f32) {
+pub fn pass(primary: &mut Scene, views: &mut [View], mut beside: Option<&mut Beside>, ms: f32) {
     if primary.ahead.is_none() {
-        return primary.advance_frame(ms, &mut followers(views, beside));
+        primary.advance_frame(ms, &mut followers(views, beside.as_deref_mut()));
+        return follow_jump(primary, views, beside);
     }
     let until = std::time::Instant::now() + crate::ahead::SLICE;
-    let mut mils = followers(views, beside);
+    let mut mils = followers(views, beside.as_deref_mut());
     while primary.step_ahead(&mut mils) && std::time::Instant::now() < until {}
     if primary.ahead.is_none() {
         // (nobody wants to hear a whole minute at once)
@@ -404,12 +411,15 @@ pub fn pass(primary: &mut Scene, views: &mut [View], beside: Option<&mut Beside>
             mil.sounds.clear();
         }
     }
+    follow_jump(primary, views, beside);
 }
 
 /// Tells the views how large their pixels are in the window; `rects`: where they are there.
 pub fn stretch<'a>(scenes: impl Iterator<Item = &'a mut Scene>, rects: &[[u32; 4]]) {
     for (sc, rect) in scenes.zip(rects) {
-        sc.stretched = crate::upscale::factor(rect[3]);
+        let f = crate::upscale::factor(rect[3]);
+        sc.enlarge(crate::panel_size::times(crate::upscale::game_size((rect[2], rect[3]), f)));
+        sc.stretched = f * sc.enlarged;
     }
 }
 
@@ -423,8 +433,22 @@ fn followers<'a>(views: &'a mut [View], beside: Option<&'a mut Beside>) -> Vec<(
 }
 
 /// Advance the game, following it tick by tick in every view.
-pub fn advance(primary: &mut Scene, views: &mut [View], beside: Option<&mut Beside>, ms: f32) {
-    primary.advance_views(ms, &mut followers(views, beside));
+pub fn advance(primary: &mut Scene, views: &mut [View], mut beside: Option<&mut Beside>, ms: f32) {
+    primary.advance_views(ms, &mut followers(views, beside.as_deref_mut()));
+    follow_jump(primary, views, beside);
+}
+
+/// The match is at another time now: for the other views as well.
+fn follow_jump(primary: &mut Scene, views: &mut [View], beside: Option<&mut Beside>) {
+    if !std::mem::take(&mut primary.jumped) {
+        return;
+    }
+    for v in views {
+        with_session(primary, &mut v.scene, Scene::jump);
+    }
+    if let Some(b) = beside {
+        b.with(primary, |play, _| play.jump());
+    }
 }
 
 /// Somebody watches a replay: every view shows what they or those want whom they look along with.
@@ -454,7 +478,7 @@ pub fn render(
     beside: Option<&mut Beside>,
 ) {
     let Layout { views: rects, table } = layout(views.len() + 1, beside.as_deref(), w, h);
-    let zoom = views.iter().fold(primary.camera.zoom, |z, v| z.max(v.scene.camera.zoom));
+    let zoom = views.iter().fold(primary.zoom(), |z, v| z.max(v.scene.zoom()));
     primary.begin_frame(gpu, beside.as_ref().map_or(zoom, |b| zoom.max(b.play.nearest())));
     primary.render_in(gpu, target, rects[0], true);
     for (v, r) in views.iter_mut().zip(&rects[1..]) {

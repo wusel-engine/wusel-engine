@@ -17,6 +17,10 @@ use crate::{
     kind::PadKind,
 };
 
+/// The key to report a mistake or an idea with: that is no order in a match but for whoever makes
+/// the program, so the games have it whichever keys they have besides.
+pub const REPORT: &str = "Ctrl+F11";
+
 /// Which keys a game begins with, before the player's own changes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Layout {
@@ -126,7 +130,7 @@ pub const TABLE: &[Function] = &[
         .named(&["match.s2_skip_minute", "match.s3_skip_minute", "match.s4_skip_minute", "match.wl_skip_minute"]),
     f("global.fullscreen", "F11, Alt+Enter", "", "PadView"),
     f("global.screenshot", "PrintScreen, Ctrl+F12", "", ""),
-    f("global.report", "Ctrl+F11", "", ""),
+    f("global.report", REPORT, "", ""),
     // together
     f("match.chat", "Enter, NumpadEnter", "", ""),
     f("match.team_chat", "Shift+Enter", "", ""),
@@ -295,7 +299,7 @@ fn same(b: &mut Bindings, original: &Bindings, actions: &Actions, off: &dyn Fn(&
             kept.push(place);
         }
         // (without the option for them there are only keys for what the original has a key for)
-        if !b.profile().extras && keys_of(place).is_empty() {
+        if !b.profile().extras && keys_of(place).is_empty() && i.action != Action::Report {
             chords.retain(|c| !is_key(c));
         }
         b.set(place.0, place.1, &chords);

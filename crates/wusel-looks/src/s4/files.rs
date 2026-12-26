@@ -7,8 +7,8 @@ use crate::look::PictureId;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
-use wusel_formats::gamedata::GameData;
-use wusel_formats::gfx::{GfxFile, HEADER, Palettes, PixelFormat};
+use wusel_formats::gamedata::{GameData, trigger};
+use wusel_formats::gfx::{GfxFile, HEADER};
 
 /// Graphics sets by their numbers.
 pub mod set {
@@ -104,8 +104,6 @@ pub struct Files {
     gfx: PathBuf,
     sets: [OnceLock<Option<Set>>; SETS],
     pub data: GameData,
-    /// By tribe and list: one entry per node of [`GameData::jobs`].
-    triggers: [HashMap<i32, Vec<Option<Trigger>>>; 5],
     /// First and last row of pictures that grow from the ground.
     pub rows: Mutex<HashMap<PictureId, Option<[i32; 2]>>>,
 }
@@ -115,25 +113,16 @@ impl Files {
         let resolve = wusel_formats::install::resolve;
         let game = resolve(&root.join("GameData"));
         let data = GameData::load(&game, false)?;
-        let read = |name: &str| std::fs::read(resolve(&game.join(name))).unwrap_or_default();
-        let triggers =
-            triggers(&read("BuildingTrigger.xml"), &read("jobInfo.xml"), &data).unwrap_or_default();
         let gfx = resolve(&root.join("Gfx"));
         let sets = std::array::from_fn(|_| OnceLock::new());
-        Ok(Self { gfx, sets, data, triggers, rows: Mutex::default() })
+        Ok(Self { gfx, sets, data, rows: Mutex::default() })
     }
 
     pub fn set(&self, number: u8) -> Option<&Set> {
         let slot = self.sets.get(number as usize)?;
         let open = || {
-            let mut gfx = GfxFile::open(&self.gfx, number as u32).ok()?;
-            if number == set::EFFECTS_SMOOTH {
-                // The palette file with transparency instead of the opaque one.
-                let path = wusel_formats::install::resolve(&self.gfx.join("4.p24"));
-                let data = std::fs::read(path).ok()?;
-                gfx.pal = Palettes { data, format: PixelFormat::Rgba4444 };
-            }
-            Some(Set::new(gfx))
+            let open = if number == set::EFFECTS_SMOOTH { GfxFile::open_smooth } else { GfxFile::open };
+            Some(Set::new(open(&self.gfx, number as u32).ok()?))
         };
         slot.get_or_init(open).as_ref()
     }
@@ -150,65 +139,24 @@ impl Files {
         &self.gfx
     }
 
+    /// What a node of a worker's list starts.
     pub fn trigger(&self, tribe: usize, list: i32, node: usize) -> Option<Trigger> {
-        *self.triggers[tribe].get(&list)?.get(node)?
-    }
-}
-
-type Triggers = [HashMap<i32, Vec<Option<Trigger>>>; 5];
-
-/// Reads which trigger belongs to which node of the workers' lists. A file
-/// that cannot be read only costs smoke and moving parts.
-fn triggers(effects: &[u8], lists: &[u8], data: &GameData) -> Option<Triggers> {
-    let (effects, lists) = (String::from_utf8_lossy(effects), String::from_utf8_lossy(lists));
-    let clean = |s: &str| s.trim_start_matches('\u{feff}').trim_start().to_string();
-    let (effects, lists) = (clean(&effects), clean(&lists));
-    let effects = roxmltree::Document::parse(&effects).ok()?;
-    let lists = roxmltree::Document::parse(&lists).ok()?;
-    let text = |n: roxmltree::Node, name: &str| -> String {
-        let child = n.children().find(|c| c.has_tag_name(name));
-        child.and_then(|c| c.text()).unwrap_or("").trim().to_string()
-    };
-    let number = |n: roxmltree::Node, name: &str| text(n, name).parse::<i32>().unwrap_or(0);
-    let tribe = |n: roxmltree::Node| {
-        let t = data.names.t(n.attribute("id").unwrap_or(""));
-        usize::try_from(t).ok().filter(|&t| t < 5)
-    };
-    let mut smoke: [HashMap<String, Trigger>; 5] = Default::default();
-    for race in effects.root_element().children() {
-        let Some(t) = tribe(race) else { continue };
-        for trigger in race.children().filter(|n| n.is_element()) {
-            let Some(e) = trigger.children().find(|n| n.has_tag_name("effect")) else { continue };
-            let Ok(job) = u32::try_from(data.names.g(&text(e, "def"))) else { continue };
-            let effect = Trigger::Effect {
-                job,
-                ticks: number(e, "duration").clamp(1, 1000) as u32,
-                delay: number(e, "frame").clamp(0, 1000) as u32,
-                x: number(e, "x"),
-                y: number(e, "y"),
-                smoke: number(e, "smoke") != 0,
-            };
-            smoke[t].insert(trigger.attribute("id").unwrap_or("").to_string(), effect);
+        let number = self.data.job(tribe, list)?.get(node)?.trigger;
+        if let Some((what, slot)) = trigger::slot(number) {
+            return Some(match what {
+                trigger::Slot::Start => Trigger::Start(slot),
+                trigger::Slot::Stop => Trigger::Stop(slot),
+                trigger::Slot::Clear => Trigger::Clear(slot),
+            });
         }
+        let smoke = self.data.triggers.get(tribe)?.get(&number)?.smoke?;
+        Some(Trigger::Effect {
+            job: u32::try_from(smoke.job).ok()?,
+            ticks: smoke.ticks.clamp(1, 1000) as u32,
+            delay: smoke.frame.clamp(0, 1000) as u32,
+            x: smoke.at.0,
+            y: smoke.at.1,
+            smoke: smoke.rises,
+        })
     }
-    let mut out = Triggers::default();
-    for race in lists.root_element().children() {
-        let Some(t) = tribe(race) else { continue };
-        for list in race.children().filter(|n| n.has_tag_name("job")) {
-            let nodes = list.children().filter(|n| n.has_tag_name("node"));
-            let found = nodes
-                .map(|n| {
-                    let name = text(n, "trigger");
-                    let slot = |kind: &str| name.strip_prefix(kind)?.parse::<i32>().ok();
-                    slot("TRIGGER_START_SLOT")
-                        .map(Trigger::Start)
-                        .or_else(|| slot("TRIGGER_STOP_SLOT").map(Trigger::Stop))
-                        .or_else(|| slot("TRIGGER_CLEAR_SLOT").map(Trigger::Clear))
-                        .or_else(|| smoke[t].get(&name).copied())
-                })
-                .collect();
-            out[t].insert(data.names.g(list.attribute("id").unwrap_or("")), found);
-        }
-    }
-    Some(out)
 }

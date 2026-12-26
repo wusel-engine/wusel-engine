@@ -11,7 +11,7 @@ use crate::gpu::Gpu;
 use crate::scene::Scene;
 use crate::split::{Beside, Layout, View};
 use crate::table::Play;
-use crate::{Running, split, upscale};
+use crate::{Running, panel_size, split};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use winit::dpi::PhysicalPosition;
 use winit::event::{DeviceId, ElementState, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent};
@@ -82,7 +82,7 @@ impl Place<'_> {
                 let Layout { views, .. } = split::layout(self.views.len() + 1, self.beside.as_deref(), self.size.0, self.size.1);
                 let part = *views.get(n)?;
                 let sc = if n == 0 { first } else { &self.views.get(n - 1)?.scene };
-                let k = upscale::factor(part[3]);
+                let k = panel_size::scale_of((part[2], part[3]));
                 let house = sc.ui.house().and_then(|(kind, [x, y, w, h])| {
                     let at = [part[0] as f32 + x * k, part[1] as f32 + y * k, w * k, h * k];
                     Some((crate::ui::rule_name(kind)?, at))

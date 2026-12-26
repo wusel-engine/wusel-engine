@@ -271,6 +271,8 @@ impl Menu {
             .with("act", Body::Items(Items::new("map-key-act", act)))
             .with("more", self.small_items("map-key-more", more))
             .with("help", Body::Explain(2))
+            .code(self.id("key-seed"))
+            .code(self.id("key-text"))
             .first("take")
     }
 

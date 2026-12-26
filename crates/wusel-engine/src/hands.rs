@@ -357,9 +357,9 @@ pub(crate) fn zoom(r: &mut Running, steps: f32, mouse: bool) {
         return;
     }
     let pointed = mouse && options::on("zoom_to_pointer") && !sc.ui.covers(r.cursor.0 as f32, r.cursor.1 as f32);
+    let z0 = sc.camera.zoom;
+    sc.look_from(Reach::now().stepped(sc.zoom(), steps, fingers));
     let cam = &mut sc.camera;
-    let z0 = cam.zoom;
-    cam.zoom = Reach::now().stepped(z0, steps, fingers);
     if fingers || pointed {
         let by = kept(off, z0, cam.zoom);
         cam.center = [cam.center[0] + by.0, cam.center[1] + by.1];
@@ -385,7 +385,7 @@ pub(crate) fn act(r: &mut Running, el: &ActiveEventLoop, action: Action) {
         sc.ahead = None;
         return;
     }
-    let step = STEP / sc.camera.zoom;
+    let step = STEP / sc.zoom();
     match action {
         Action::Fullscreen => toggle_fullscreen(r),
         Action::Screenshot => {

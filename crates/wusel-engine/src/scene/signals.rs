@@ -80,7 +80,7 @@ impl Scene {
         }
         let pressed = self.fingers.press(t);
         match pressed {
-            Some(Some(Key::Zoom)) => self.camera.zoom = 1.0,
+            Some(Some(Key::Zoom)) => self.look_from(1.0),
             Some(Some(Key::Drag)) => self.select_mode = !self.select_mode,
             _ => {}
         }

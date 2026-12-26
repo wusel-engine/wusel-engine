@@ -16,6 +16,7 @@ use crate::shared::Shared;
 use crate::sounds::Listened;
 use wusel_drawings::pointers::Sign;
 use wusel_input::action::{Action as Do, Context};
+use wusel_input::entry::{self, Entry, Field};
 use wusel_input::hints::Hints;
 use wusel_input::mapper::{Act as Input, Phase};
 use wusel_s3::arena::{BuildingId, MovableId};
@@ -138,6 +139,8 @@ pub struct Place {
     pub outside: bool,
     pub hints: Hints,
     pub touch: bool,
+    /// The system has a keyboard on the screen.
+    pub system_keyboard: bool,
     /// Has a keyboard but no mouse.
     pub alone: bool,
     /// Their controller is gone.
@@ -147,7 +150,7 @@ pub struct Place {
     /// Which of the seats this is.
     pub number: usize,
     /// What the interface was last fitted to.
-    sized: Option<(Area, Screen, Option<u32>)>,
+    sized: Option<(Area, Screen, Option<u32>, u32)>,
     held: Option<Held>,
     /// Where the left button went down, in land pixels, and whether a frame is
     /// drawn from there. The view may move meanwhile.
@@ -244,6 +247,7 @@ impl Place {
             outside: false,
             hints: Hints::None,
             touch: false,
+            system_keyboard: entry::SYSTEM,
             alone: false,
             lost: false,
             waiting: index > 0,
@@ -285,9 +289,11 @@ impl Place {
         let couch = self.is_couch(shared, views);
         let screen = if couch { Screen::Couch } else { Screen::Desk };
         let scale = shared.options.ui_scale;
-        let is_new = self.sized.replace((area, screen, scale)) != Some((area, screen, scale));
+        let now = (area, screen, scale, shared.options.panel_size);
+        let is_new = self.sized.replace(now) != Some(now);
         if is_new {
             self.area = area;
+            self.ui.percent = shared.options.panel_size;
             self.ui.resize(area.w, area.h, screen, scale);
         }
         // The panel has sizes of its own that the player can change.
@@ -479,6 +485,22 @@ impl Place {
         for c in text.chars() {
             self.feed(a, Event::Letter(c));
         }
+    }
+
+    /// What the keyboard of the system says besides letters. (Everything is written at the end here.)
+    pub fn entered(&mut self, a: Around, what: Entry) {
+        match what.act() {
+            Some(act) => self.act(a, act),
+            None if what == Entry::Closed => self.ui.stop_writing(),
+            None => {}
+        }
+    }
+
+    /// The field that the keyboard of the system is for.
+    pub fn entry(&self) -> Option<Field> {
+        let (turn, text, most, at) = self.ui.writing()?;
+        let at = [at.y, at.y + at.h].map(|y| self.area.y as f32 + (y * self.ui.scale() as i32) as f32);
+        Some(Field { id: (self.number as u64) << 40 | u64::from(turn), text: text.into(), most, at: Some(at), ..Field::default() })
     }
 
     /// Buttons walk through the pages.
@@ -674,7 +696,7 @@ impl Place {
             y += edge(py, self.area.h) as f32;
         }
         if (x, y) != (0.0, 0.0) {
-            let way = (300.0 + 14.0 * self.me.own.scroll_speed as f32) * self.ui.scale() as f32 * dt;
+            let way = (300.0 + 14.0 * self.me.own.scroll_speed as f32) * self.ui.usual_scale() as f32 * dt;
             self.me.eye.scroll([x.clamp(-1.0, 1.0) * way, y.clamp(-1.0, 1.0) * way]);
             // The pointer is over another part of the land now.
             self.move_pointer(a);

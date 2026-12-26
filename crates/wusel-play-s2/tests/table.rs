@@ -163,6 +163,30 @@ fn sizes_and_seats() {
     });
 }
 
+/// The interface gets larger and smaller, the land behind it stays as it is.
+#[test]
+fn another_size_of_the_interface() {
+    let size = (1920, 1080);
+    let Some(mut desk) = desk(settlement(1500), &[Some(0)], Options::recommended(), size) else { return };
+    let mut seen = Vec::new();
+    for (percent, scale) in [(100, 2), (75, 1), (150, 3), (200, 4), (100, 2)] {
+        desk.table.set_options(&desk.gpu, Options { panel_size: percent, ..Options::recommended() });
+        desk.frame();
+        assert_eq!(desk.table.place(0).ui.scale(), scale, "{percent} %");
+        let land = cut(&desk.draw(&format!("interface-{percent}")), size.0, [300, 200, 400, 500]);
+        let camera = desk.table.views()[0].camera;
+        let nodes = [(400.0, 300.0), (700.0, 650.0)].map(|(x, y)| desk.table.node_at(&desk.state, 0, x, y));
+        assert!(nodes.iter().all(Option::is_some), "{percent} %: {nodes:?}");
+        seen.push((percent, land, (camera.center, camera.zoom), nodes));
+    }
+    for (percent, land, camera, nodes) in &seen[1..] {
+        assert_eq!((camera, nodes), (&seen[0].2, &seen[0].3), "{percent} %");
+        // (some things move)
+        let other = land.iter().zip(&seen[0].1).filter(|(a, b)| a != b).count();
+        assert!(other * 20 < land.len(), "{percent} %: {other} of {} pixels are others", land.len());
+    }
+}
+
 /// People see what their player sees and no more.
 #[test]
 fn fog() {
