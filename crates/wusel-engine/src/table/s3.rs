@@ -17,6 +17,7 @@ use anyhow::{Context, Result};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use winit::event::{DeviceEvent, DeviceId, WindowEvent};
+use wusel_input::action::Action;
 use wusel_drawings::pointers::Sign;
 use wusel_formats::gfx::player_color;
 use wusel_gpu::{Other, WorldView};
@@ -188,7 +189,9 @@ impl Screen {
     fn translate(&mut self, out: s3::Out) -> Option<Out> {
         Some(match out {
             s3::Out::Order { player, command } => Out::Order(player + 1, Order::S3(command)),
+            s3::Out::Signal { seat, what: Action::Draw, at } => Out::Draw(seat, Some(at.into())),
             s3::Out::Signal { seat, what, at } => Out::Point(seat, of_action(what)?, at.into()),
+            s3::Out::Drawn { seat } => Out::Draw(seat, None),
             s3::Out::Before { seat, act } => Out::Bar(seat, act),
             s3::Out::Say { seat, text, to } => {
                 // several people at one screen have one line to the others

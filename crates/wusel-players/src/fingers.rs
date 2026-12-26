@@ -23,6 +23,8 @@ pub enum Key {
     Help,
     /// Begins to write to the others in the match.
     Chat,
+    /// One finger draws on the land, for allies.
+    Draw,
 }
 
 /// What is to be seen on a button.
@@ -46,11 +48,13 @@ pub enum Symbol {
     Help,
     /// What somebody says, in a bubble.
     Chat,
+    /// A pencil.
+    Draw,
 }
 
 impl Symbol {
-    pub const ALL: [Self; 9] =
-        [Self::Minute, Self::Zoom, Self::Hand, Self::Box, Self::Signals, Self::Look, Self::Attack, Self::Help, Self::Chat];
+    pub const ALL: [Self; 10] =
+        [Self::Minute, Self::Zoom, Self::Hand, Self::Box, Self::Signals, Self::Look, Self::Attack, Self::Help, Self::Chat, Self::Draw];
 
     /// What stands below it, in the letters of the game: the same in all languages.
     pub fn note(self) -> &'static str {
@@ -96,8 +100,8 @@ const GAP: i32 = 10;
 /// nobody knows. `least`: so many pixels the game's own picture and frame need.
 pub fn side(density: f32, (w, h): (f32, f32), least: f32) -> i32 {
     let finger = if density > 0.0 { FINGER * density } else { (h.min(1.6 * w) * 0.085).max(44.0) };
-    // (four of them and the gaps fit into the narrowest view)
-    finger.max(least).min(w / 4.6).max(1.0).ceil() as i32
+    // (five of them and the gaps fit into the narrowest view)
+    finger.max(least).min(w / 5.7).max(1.0).ceil() as i32
 }
 
 /// Where they go: `row` in a row at the upper right, and `group` below them at the right edge, the
@@ -238,6 +242,17 @@ pub fn shape(symbol: Symbol, x: f32, y: f32) -> f32 {
             let words = row(-0.44, 0.46).min(row(-0.2, 0.46)).min(row(0.04, 0.1));
             round.min(tip).max(-words)
         }
+        // its tip down to the left, and what it has drawn
+        Symbol::Draw => {
+            let (x0, y0) = (x + 0.7, y - 0.62);
+            // (along it, from the tip on, and across)
+            let (along, across) = ((x0 - y0) * std::f32::consts::FRAC_1_SQRT_2, ((x0 + y0) * std::f32::consts::FRAC_1_SQRT_2).abs());
+            let wide = 0.06 + 0.2 * (along / 0.46).clamp(0.0, 1.0);
+            let body = (across - wide).max(-along).max(along - 1.86) * 0.9;
+            let ring = (along - 1.46).abs() - 0.055;
+            let drawn = line(x, y, [-0.3, 0.8], [0.74, 0.8]) - 0.09;
+            body.max(-ring).min(drawn)
+        }
     }
 }
 
@@ -284,7 +299,7 @@ mod tests {
             for land in [[0, 0, w, h], [0, 0, w / 2, h], [w / 2, h / 2, w / 2, h / 2], [250, 0, w - 250, h]] {
                 let side = side(density, (land[2] as f32, land[3] as f32), 30.0);
                 assert!(side as f32 >= FINGER * density, "{w}x{h} {land:?}: {side}");
-                let (row, group) = places(land, side, 3, 4);
+                let (row, group) = places(land, side, 3, 5);
                 let all: Vec<Area> = row.into_iter().chain(group).collect();
                 for (n, a) in all.iter().enumerate() {
                     assert!(a[0] >= land[0] && a[1] >= land[1] && a[0] + a[2] <= land[0] + land[2] && a[1] + a[3] <= land[1] + land[3], "{land:?} {a:?}");

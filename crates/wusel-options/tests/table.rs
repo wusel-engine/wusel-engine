@@ -229,10 +229,13 @@ fn shared_or_personal() {
         // the original shows it to anybody who sets it
         "work_area",
         "healer_area",
+        "many_houses",
+        "take_back",
         // the message about it leads there
         "attack_marks",
         // allies could tell each other in the chat
         "signals",
+        "map_drawing",
         "pointer",
         "own_pointer",
         "pointer_size",

@@ -52,7 +52,7 @@ use race::Race;
 use script::state::{Note, Scripts};
 use serde::{Deserialize, Serialize};
 use setup::{S2_NATIONS, S3_PEOPLES, Tribe, WL_TRIBES};
-use signals::{Shown, Signal};
+use signals::{Drawn, Shown, Signal};
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 use wusel_game::ai::steer::dial;
@@ -118,6 +118,10 @@ pub enum Order {
     Cheat(Trick),
     /// The answer to a question of a script, all by number: see [`script::state::Question`].
     Answer { script: u8, question: u32, choice: u8 },
+    /// A line on the land for the allies, as [`Order::Signal`] nothing for the rules. The places
+    /// count as there. `goes_on`: from the end of this player's last one. No points: the lines of
+    /// this player go away.
+    Draw { points: Vec<[u16; 2]>, goes_on: bool },
 }
 
 impl From<S4Command> for Order {
@@ -225,6 +229,7 @@ pub struct Match {
     refused: News<Refusal>,
     signals: News<Shown>,
     script_news: News<Note>,
+    lines: News<Drawn>,
 }
 
 /// An order that the rules of Settlers II or III did not allow.
@@ -409,6 +414,7 @@ impl From<Part> for Match {
             refused: News::new(),
             signals: News::new(),
             script_news: News::new(),
+            lines: News::new(),
         }
     }
 }
@@ -736,6 +742,7 @@ impl Match {
         let tick = self.tick();
         add_news(&mut self.refused, tick, refused);
         self.take_signals(orders);
+        self.take_lines(orders);
         self.take_cheats(orders);
         self.give_gifts(tick);
         self.take_answers(orders);
