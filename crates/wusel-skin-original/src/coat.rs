@@ -232,10 +232,12 @@ fn start(page: &Page, room: &Room, theme: &Theme, named: bool) -> Node {
     let few_high = 50f32.max(room.finger);
     let side = 500f32.min(room.w - 2.0 * edge);
     let right = room.w - edge - side;
-    // (all of them in one line where the page is low)
+    // (all of them in one line where the page is low, below everything else if need be: the others
+    // need the height)
     let quiet = |broad: f32, most: f32| {
         let wide = if low { most } else { broad.max(2.0 * widest + 8.0).min(most) };
-        let columns = [few.len(), 2].into_iter().find(|n| *n > 0 && (widest + 8.0) * *n as f32 - 8.0 <= wide).unwrap_or(1);
+        let half = if low { few.len().div_ceil(2) } else { 2 };
+        let columns = [few.len(), half, 2].into_iter().find(|n| *n > 0 && (widest + 8.0) * *n as f32 - 8.0 <= wide).unwrap_or(1);
         let lines = few.len().div_ceil(columns) as f32;
         (columns, if few.is_empty() { 0.0 } else { lines * (few_high + 8.0) + 2.0 * gap })
     };
@@ -262,7 +264,7 @@ fn start(page: &Page, room: &Room, theme: &Theme, named: bool) -> Node {
         None => room.w - 2.0 * edge,
     };
     let most = most.min(2.0 * broad + gap);
-    let (columns, below) = quiet(broad, if last.is_some() { beside } else { most });
+    let (columns, below) = quiet(broad, if last.is_some() { beside } else if low { room.w - 2.0 * edge } else { most });
     let to = to - below;
 
     let title = if named {
@@ -297,6 +299,8 @@ fn start(page: &Page, room: &Room, theme: &Theme, named: bool) -> Node {
     }
 
     let free = !slim && right >= x + wide + 24.0;
+    // (who is here stands above such a line)
+    let above = if low && !slim && last.is_none() { below } else { 0.0 };
     if let Some(i) = last {
         let look = theme.look(Plate::Panel);
         let inner = side - 2.0 * look.pad_x;
@@ -316,7 +320,7 @@ fn start(page: &Page, room: &Room, theme: &Theme, named: bool) -> Node {
         let (w, x) = if slim { (broad, x) } else { (side, right) };
         let n = column(vec![party::arrange(p, w, 84.0, &Default::default())]).align(Align::Stretch, Align::End);
         if free || slim {
-            stage.put(n, x, room.h - party_high - edge * 0.6, w, party_high);
+            stage.put(n, x, room.h - party_high - edge * 0.6 - above, w, party_high);
         } else {
             // (beside the name of the game)
             stage.put(n, room.w - edge - w.min(room.w - broad - 3.0 * edge), 76.0, w.min(room.w - broad - 3.0 * edge), party_high);
