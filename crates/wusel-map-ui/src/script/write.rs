@@ -151,7 +151,7 @@ impl Desk {
             1 => self.words.say("map-script-one-mistake"),
             n => self.words.fill("map-script-mistakes", &[("n", &n.to_string())]),
         };
-        let in_line = |n: u32, t: &str, words: &crate::words::Words| words.fill("map-script-line", &[("n", &n.to_string()), ("text", t)]);
+        let in_line = |n: u32, t: &str, words: &crate::words::Words| words.fill("map-script-line-says", &[("n", &n.to_string()), ("text", t)]);
         let told: Vec<(wusel_ui::node::Id, String, bool)> =
             mistakes.iter().take(30).enumerate().map(|(n, m)| (id("mistake").at(n), in_line(m.0, &m.1, &self.words), m.2)).collect();
         for (n, m) in mistakes.iter().take(30).enumerate() {
@@ -197,7 +197,7 @@ impl Desk {
         let mut redo = self.small_item("redo", Sign::Redo, Do::ScriptBack(false));
         redo.locked = !can_redo;
         acts.extend([undo, redo]);
-        acts.push(self.small_item("script-rules", Sign::List, Do::Script(View::Rules)));
+        acts.push(self.small_item("script-rules", Sign::Layers, Do::Script(View::Rules)));
         acts.push(self.small_item("script-try", Sign::Play, Do::Try));
         p.with("act", Body::Items(Items::new("script acts", acts)))
     }

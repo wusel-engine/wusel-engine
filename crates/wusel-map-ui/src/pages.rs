@@ -11,6 +11,7 @@ use crate::{
     marks::Show,
     paper::{Pen, WIDEST},
     picked::obstacle_key,
+    script::View,
 };
 use std::rc::Rc;
 use wusel_input::action::Action;
@@ -47,6 +48,7 @@ pub(crate) enum Sheet {
     Random(usize),
     /// Maps from the same sketch, to choose one.
     Four,
+    Script(View),
     Ask(Ask),
 }
 
@@ -62,8 +64,9 @@ pub(crate) const PLAYERS: usize = 1;
 pub(crate) const CHECK: usize = 2;
 pub(crate) const FAIR: usize = 3;
 pub(crate) const WHOLE: usize = 4;
-pub(crate) const FILE: usize = 5;
-const TABS: [&str; 6] = ["map", "players", "check", "fair", "whole", "file"];
+pub(crate) const SCRIPT: usize = 5;
+pub(crate) const FILE: usize = 6;
+const TABS: [&str; 7] = ["map", "players", "check", "fair", "whole", "script", "file"];
 
 impl Sheet {
     pub fn id(&self) -> Id {
@@ -76,13 +79,14 @@ impl Sheet {
             Sheet::Tribe(_) => "tribe",
             Sheet::Random(_) => "random",
             Sheet::Four => "four",
+            Sheet::Script(v) => v.name(),
             Sheet::Ask(_) => "ask",
         })
     }
 
     /// It is a page of its own and not a sheet.
     pub fn is_page(&self) -> bool {
-        matches!(self, Sheet::Map(_) | Sheet::Random(_) | Sheet::Four | Sheet::More(true) | Sheet::There(_, true))
+        matches!(self, Sheet::Map(_) | Sheet::Random(_) | Sheet::Four | Sheet::Script(_) | Sheet::More(true) | Sheet::There(_, true))
     }
 
     /// It shows what only a look at the whole map tells.
@@ -216,7 +220,7 @@ impl Desk {
         self.entry(key, d, Value::Press("".into()))
     }
 
-    fn choice(&self, prefix: &str, names: &[&str], at: usize) -> Value {
+    pub(crate) fn choice(&self, prefix: &str, names: &[&str], at: usize) -> Value {
         Value::Choice { names: names.iter().map(|n| self.words.say(&format!("map-{prefix}-{n}")).into()).collect(), at }
     }
 
@@ -367,7 +371,7 @@ impl Desk {
         all
     }
 
-    fn uses_fingers(&self) -> bool {
+    pub(crate) fn uses_fingers(&self) -> bool {
         self.ui.screen().touch
     }
 
@@ -698,6 +702,7 @@ impl Desk {
             Sheet::Tribe(p) => self.tribe_page(*p),
             Sheet::Random(g) => self.random_page(*g),
             Sheet::Four => self.four_page(),
+            Sheet::Script(v) => self.script_page(*v),
             Sheet::Ask(a) => self.ask_page(*a),
         };
         p.back(&done)
@@ -953,13 +958,14 @@ impl Desk {
             CHECK => self.check_tab(p),
             FAIR => self.fair_tab(p),
             WHOLE => self.whole_tab(p),
+            SCRIPT => self.script_tab(p),
             FILE => self.file_tab(p),
             _ => self.about_tab(p),
         };
         p.with("help", Body::Explain(2))
     }
 
-    fn typed_line(&mut self, key: &str, d: Do, text: String, most: usize) -> Entry {
+    pub(crate) fn typed_line(&mut self, key: &str, d: Do, text: String, most: usize) -> Entry {
         let hint = self.words.say("map-type-here");
         // a field has one line
         let text = text.replace("\r\n", "\n").replace('\n', NEW_LINE);
@@ -984,11 +990,6 @@ impl Desk {
         lines.push(self.entry("mode", Do::Mode, v));
         let v = self.choice("goods", &["default", "few", "medium", "many"], goods);
         lines.push(self.entry("goods", Do::Goods, v));
-        if info.script.is_some() {
-            let mut e = self.line_to_press("script", Do::Close);
-            e.off = true;
-            lines.push(e);
-        }
         lines.push(self.head("texts"));
         lines.push(self.entry("text-language", Do::TextLanguage, languages));
         lines.push(self.typed_line("description", Do::Description, description, 900));

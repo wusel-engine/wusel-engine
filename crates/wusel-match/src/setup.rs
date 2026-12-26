@@ -363,6 +363,13 @@ pub enum FirstWorld {
     Drawn(Document),
 }
 
+/// Where a point of a map drawn for Settlers I is in a match: its rows lean, those of a match go to
+/// and fro.
+pub(crate) fn first_node((w, h): (u16, u16), (x, y): (u16, u16)) -> (u16, u16) {
+    let (w, h) = (u32::from(w.max(1)), u32::from(h));
+    (((u32::from(x) + w * h - u32::from(y.div_ceil(2))) % w) as u16, y)
+}
+
 impl FirstWorld {
     pub fn open(path: &Path) -> Result<FirstWorld, String> {
         if let Some(world) = World::from_path(path) {
@@ -405,9 +412,7 @@ impl FirstWorld {
     /// Where the map has the castles; whoever has none there looks for a place.
     pub fn castles(&self) -> Vec<Option<Node>> {
         let FirstWorld::Drawn(doc) = self else { return Vec::new() };
-        let (w, h) = doc.size();
-        // (the rows of a map lean, those of a match go to and fro)
-        let node = |(x, y): (u16, u16)| (((u32::from(x) + u32::from(w) * u32::from(h) - u32::from(y.div_ceil(2))) % u32::from(w)) as u16, y);
+        let node = |at| first_node(doc.size(), at);
         doc.info().players.iter().take(self.parties().into()).map(|p| p.start.map(node)).collect()
     }
 }

@@ -55,6 +55,13 @@ pub struct On {
     pub which: Vec<(String, Term)>,
 }
 
+impl On {
+    /// The name of the event, if it is written there.
+    pub fn event_name(&self) -> &str {
+        if let Is::Text(name) = &self.event.is { name } else { "" }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Block {
     /// All of it, from `rule` to the last brace.

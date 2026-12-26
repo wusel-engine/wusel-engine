@@ -285,7 +285,7 @@ impl Writing {
 impl Desk {
     /// The page while the text cannot be read.
     fn unread(&mut self, p: Page, why: &str, line: u32) -> Page {
-        let text = self.words.fill("map-script-line", &[("n", &line.to_string()), ("text", why)]);
+        let text = self.words.fill("map-script-line-says", &[("n", &line.to_string()), ("text", why)]);
         let acts = vec![Item { rank: Rank::Main, ..self.item("script-mistake", Some(Sign::Brush), Do::ScriptLine(line)) }];
         let title = self.words.say("map-script-unread");
         p.with("story", Body::Story { title: title.into(), text: text.into(), pic: None }).with("act", Body::Items(Items::new("rules", acts)))
@@ -303,7 +303,10 @@ impl Desk {
     }
 
     fn event_said(&self, name: &str) -> String {
-        EventKind::named(name).map_or_else(|| name.to_string(), |e| e.says_in(self.words.language()))
+        match EventKind::named(name) {
+            Some(e) => self.words.say(&format!("map-script-event-{}", e.name().replace('_', "-"))),
+            None => name.to_string(),
+        }
     }
 
     pub(super) fn rules_page(&mut self) -> Page {
@@ -500,7 +503,8 @@ impl Desk {
         lines.push(Entry::new(id, &self.words.say("map-script-each-second"), &self.words.say("map-script-each-second-help"), Value::Press("".into())));
         for (n, e) in EventKind::ALL.iter().enumerate() {
             let id = self.does(&format!("event:{}", n + 1), Do::RuleOn(rule, Some(*e)));
-            lines.push(Entry::new(id, &e.says_in(self.words.language()), e.name(), Value::Press("".into())));
+            let help = e.says_in(self.words.language()).replace('`', "");
+            lines.push(Entry::new(id, &self.event_said(e.name()), &help, Value::Press("".into())));
         }
         p.with("main", Body::Options(lines.into())).with("help", Body::Explain(2))
     }
@@ -614,6 +618,17 @@ impl Desk {
     pub(crate) fn set_rule(&mut self, n: usize, part: &str, words: Option<String>) {
         self.change_rules(|b| Some(b.with_part(b.blocks.get(n)?, part, words.as_deref())));
         self.fresh = true;
+    }
+
+    pub(crate) fn name_rule(&mut self, n: usize, name: &str) {
+        self.set_rule(n, "name", (!name.is_empty()).then(|| quote(name)));
+    }
+
+    /// `pause` or `times`; what is usual is not written.
+    pub(crate) fn set_rule_number(&mut self, n: usize, part: &str, v: usize) {
+        let waits = self.writing.as_ref().and_then(|w| Some(w.rules().ok()?.blocks.get(n)?.on.is_some()));
+        let usual = usize::from(part == "pause" && waits == Some(false));
+        self.set_rule(n, part, (v != usual).then(|| v.to_string()));
     }
 
     pub(crate) fn rule_on(&mut self, n: usize, event: Option<EventKind>) {

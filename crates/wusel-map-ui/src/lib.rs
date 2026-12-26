@@ -47,6 +47,7 @@ pub mod marks;
 mod pages;
 mod paper;
 mod picked;
+mod script;
 mod words;
 
 pub use canvas::{Canvas, Moment};

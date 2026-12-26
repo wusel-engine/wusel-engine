@@ -390,7 +390,7 @@ fn parts(doc: &Document, most: usize) -> Vec<(u32, u16, i32, Vec<u8>)> {
     let same_look = doc.looks_sum() == doc.original.looks_sum;
     let has_text = |part: u32| {
         let text = TEXTS.iter().any(|t| t.0 == part && text_for(info, t.1, t.2).is_some());
-        text || part == SCRIPT && info.script.is_some()
+        text || part == SCRIPT && info.script.as_ref().is_some_and(|s| !s.is_own())
     };
     let mut out: Vec<(u32, u16, i32, Vec<u8>)> = Vec::new();
     for p in &doc.original.parts {
@@ -550,7 +550,7 @@ fn part(doc: &Document, part: u32, number: u16, most: usize) -> Option<(i32, Vec
             (out.len() / 8) as i32
         }
         SCRIPT => {
-            let script = info.script.as_ref().filter(|s| s.game == Game::S4);
+            let script = info.script.as_ref().filter(|s| s.game == Game::S4 && !s.is_own());
             out = text::encode(script.map_or(" ", |s| &s.source));
             out.push(0);
             0
@@ -625,7 +625,7 @@ pub(super) fn losses(doc: &Document, out: &mut Losses) {
     out.many(Lost::Script, script.filter(foreign).is_some() as usize);
     let names = info.players.iter().map(|p| &p.name).chain(info.setups.iter().map(|s| &s.name));
     let short: Vec<&str> = names.map(String::as_str).collect();
-    let source = script.map(|s| s.source.as_str());
+    let source = script.filter(|s| !s.is_own()).map(|s| s.source.as_str());
     out.many(Lost::Letters, short.iter().chain(&used).chain(&source).map(|t| text::unknown(t)).sum());
     let long = short.iter().filter(|t| t.chars().count() > 32).count()
         + used.iter().filter(|t| t.chars().count() > LONGEST_TEXT).count();

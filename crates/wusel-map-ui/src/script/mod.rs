@@ -23,9 +23,6 @@ use wusel_ui::{
     page::{Body, Entry, Item, Page, Rank, Value},
 };
 
-/// Scripts for all games are in this language; what the games have of their own stays untouched.
-pub(crate) const OWN: &str = wusel_match::modes::LANGUAGE;
-
 /// What of it is on the page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum View {
@@ -42,6 +39,21 @@ pub(crate) enum View {
     Words { rule: usize, side: Side, n: Option<usize> },
     /// What a rule can wait for.
     Events(usize),
+}
+
+impl View {
+    /// Of its page.
+    pub fn name(self) -> &'static str {
+        match self {
+            View::Text => "script",
+            View::Line => "script line",
+            View::Rules => "rules",
+            View::Rule(_) => "rule",
+            View::Sentence { .. } => "sentence",
+            View::Words { .. } => "script words",
+            View::Events(_) => "script events",
+        }
+    }
 }
 
 /// Somebody works on the script. It is a part of the map again when the page is left.
@@ -79,12 +91,17 @@ pub(crate) fn game_id(g: Game) -> GameId {
 
 /// The script of the map that can be changed here.
 pub(crate) fn own_script(doc: &Document) -> Option<&Script> {
-    doc.info().script.as_ref().filter(|s| s.language == OWN)
+    doc.info().script.as_ref().filter(|s| s.is_own())
 }
 
 impl Writing {
     fn new(text: &str) -> Writing {
         Writing { text: Text::new(text), ..Writing::default() }
+    }
+
+    /// There is something the map does not have yet.
+    pub fn is_newer(&self) -> bool {
+        self.kept != self.text.turn()
     }
 
     /// The mistakes, if they are those of this text.
@@ -119,7 +136,7 @@ impl Desk {
     /// What was written becomes part of the map, as one step.
     pub(crate) fn keep_script(&mut self) {
         let Some(w) = &mut self.writing else { return };
-        if w.kept == w.text.turn() {
+        if !w.is_newer() {
             return;
         }
         w.kept = w.text.turn();
@@ -128,7 +145,7 @@ impl Desk {
         if old != source {
             let game = self.ed.doc().ground();
             let is_gone = source.trim().is_empty();
-            self.ed.edit_info("script", |i| i.script = (!is_gone).then(|| Script { game, language: OWN.into(), source }));
+            self.ed.edit_info("script", |i| i.script = (!is_gone).then(|| Script { game, language: Script::OWN.into(), source }));
         }
     }
 
@@ -164,7 +181,7 @@ impl Desk {
     /// The tab of the page about the map.
     pub(crate) fn script_tab(&mut self, p: Page) -> Page {
         let info = self.ed.doc().info();
-        let (has_own, has_other) = (own_script(self.ed.doc()).is_some(), info.script.as_ref().is_some_and(|s| s.language != OWN));
+        let (has_own, has_other) = (own_script(self.ed.doc()).is_some(), info.script.as_ref().is_some_and(|s| !s.is_own()));
         let places = info.places.len();
         let mut lines = Vec::new();
         if has_other {

@@ -2243,6 +2243,15 @@ impl Ui {
         })
     }
 
+    /// What such a page showed last.
+    pub fn lines_of(&self, id: impl Into<Id>) -> Option<Rc<Lines>> {
+        let id = id.into();
+        self.layers.iter().rev().find_map(|l| match &l.tree.items[l.tree.find(id)?].node.kind {
+            Kind::Plot(p) => p.lines.clone(),
+            _ => None,
+        })
+    }
+
     /// How many lines and cells are seen of a page of lines.
     pub fn lines_room(&mut self, id: impl Into<Id>) -> Option<(usize, usize)> {
         let (r, all) = self.lines_at(id.into())?;

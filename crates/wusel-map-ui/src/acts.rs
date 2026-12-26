@@ -11,6 +11,7 @@ use crate::{
     pages::{self, Ask, Sheet},
     paper::Pen,
     picked::Picked,
+    script::View,
 };
 use std::rc::Rc;
 use wusel_map::{
@@ -25,6 +26,7 @@ use wusel_map::{
     whole,
 };
 use wusel_mapgen::sketch::Paint;
+use wusel_match::script::{blocks::Side, events::EventKind};
 use wusel_ui::{
     page::BACK,
     ui::{Event, What},
@@ -167,6 +169,34 @@ pub(crate) enum Do {
     TakeFour(usize),
     ChooseFour(usize),
     PlayFour,
+    // the script
+    Script(View),
+    ScriptAway,
+    ScriptPoint,
+    ScriptFind,
+    /// To this line of the text.
+    ScriptLine(u32),
+    /// A step back, or forward again.
+    ScriptBack(bool),
+    // one line of it in a field
+    ScriptWrite,
+    ScriptStep(isize),
+    ScriptNewLine,
+    ScriptNoLine,
+    // its rules, by number
+    NewRule,
+    NoRule(usize),
+    RuleName(usize),
+    RulePause(usize),
+    RuleTimes(usize),
+    RuleAsCode(usize),
+    RuleOn(usize, Option<EventKind>),
+    Sentence { rule: usize, side: Side, n: Option<usize> },
+    TakeSentence { rule: usize, side: Side, n: Option<usize> },
+    NoSentence { rule: usize, side: Side, n: usize },
+    /// A part of the sentence that is being made.
+    Draft(&'static str),
+    Word(&'static str),
 }
 
 /// The text in a language; empty if there is none.
@@ -211,8 +241,13 @@ impl Desk {
                 if let Do::More = d {
                     self.fresh |= self.search != *t;
                 }
+                if let Do::ScriptFind = d {
+                    self.find_in_script(Some(t), true);
+                }
                 self.search = t.clone();
             }
+            What::Point { at, grip } if matches!(d, Do::ScriptPoint) => self.point_in_script(*at, *grip),
+            What::Roll(steps) => self.roll_script(*steps),
             What::Done => {
                 let text = std::mem::take(&mut self.search);
                 self.typed(d, text);
@@ -241,7 +276,10 @@ impl Desk {
         self.search.clear();
         if let Some(old) = self.sheets.iter().position(|o| o.id() == s.id()) {
             // it is there already: the same page with something else on it
-            self.sheets.truncate(old + 1);
+            while self.sheets.len() > old + 1 {
+                self.sheets.pop();
+                self.ui.back();
+            }
             self.sheets[old] = s;
         } else {
             let page = self.sheet_page(&s);
@@ -447,6 +485,23 @@ impl Desk {
                 Err(e) => log::debug!("no such symmetry here: {e}"),
             },
             Do::Close => self.close_top(),
+
+            Do::Script(view) => self.open_script(view),
+            Do::ScriptAway => self.drop_script(),
+            Do::ScriptPoint | Do::ScriptFind | Do::ScriptWrite | Do::RuleName(_) | Do::RulePause(_) | Do::RuleTimes(_) | Do::Draft(_) => {}
+            Do::ScriptLine(n) => self.show_line_of_script(n),
+            Do::ScriptBack(back) => self.step_script(back),
+            Do::ScriptStep(by) => self.step_line(by),
+            Do::ScriptNewLine => self.new_line(),
+            Do::ScriptNoLine => self.no_line(),
+            Do::NewRule => self.new_rule(),
+            Do::NoRule(n) => self.no_rule(n),
+            Do::RuleAsCode(n) => self.rule_as_code(n),
+            Do::RuleOn(n, event) => self.rule_on(n, event),
+            Do::Sentence { rule, side, n } => self.open_sentence(rule, side, n),
+            Do::TakeSentence { rule, side, n } => self.take_sentence(rule, side, n),
+            Do::NoSentence { rule, side, n } => self.no_sentence(rule, side, n),
+            Do::Word(word) => self.take_word(word),
 
             Do::Try => self.try_it(),
             Do::Save => self.save(),
@@ -752,6 +807,9 @@ impl Desk {
                 }
             }
             Do::Group => self.show(Sheet::Random(n)),
+            Do::Draft(part) => self.set_draft(part, v),
+            Do::RulePause(rule) => self.set_rule_number(rule, "pause", n),
+            Do::RuleTimes(rule) => self.set_rule_number(rule, "times", n),
             Do::Dial(id) => {
                 let Some(r) = &mut self.recipe else { return };
                 let Some(s) = wusel_mapgen::settings::about(r.game()).into_iter().find(|s| s.id == id) else { return };
@@ -831,6 +889,10 @@ impl Desk {
             }
             // the search stays
             Do::More => self.search = text,
+            Do::ScriptFind => self.find_in_script(Some(&text), true),
+            Do::ScriptWrite => self.write_line(&text),
+            Do::RuleName(n) => self.name_rule(n, &text),
+            Do::Draft(_) => self.say_draft(text),
             _ => {}
         }
     }
