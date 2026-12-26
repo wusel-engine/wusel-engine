@@ -592,7 +592,8 @@ distribution:
   release are two names: `SHA256SUMS` and `Wusel-Engine-Setup.exe`, never rename them;
 - the updater (`updater.rs`) looks for a newer version while the program starts, for three seconds
   at most. If there is one, the menu begins with the page `update`, which loads it and starts it, and
-  can always be left. Nothing of that in a match, or if the program was started with a file or an
+  can always be left. With too little room for it nothing is loaded, and the menu says how much is
+  missing (`Need`; `WUSEL_ROOM=<bytes>` pretends so much is free). Nothing of that in a match, or if the program was started with a file or an
   invitation. The option `auto_updates` has the other ways, `test_versions` says which versions count
   (below, "Test versions"). To try it with releases of your own:
   `WUSEL_RELEASES=http://127.0.0.1:<port>`, `.github/scripts/made-up-release.py`;

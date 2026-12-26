@@ -80,6 +80,7 @@ page-news = 新内容
 page-news-update = 版本 { $version } 已就绪
 page-news-there = 有新版本 { $version }
 page-news-closed = 程序所在的位置无法写入，新版本不能自动替换它。请从它的页面下载，或把程序放到你自己的文件夹里。
+page-news-full = 空间不足，无法下载新版本：还缺 { $size }。一有空间就会自动下载。
 page-news-page = 前往下载
 page-news-new = 版本 { $version } 的新内容
 page-news-loading = 正在下载新版本：{ $part }%

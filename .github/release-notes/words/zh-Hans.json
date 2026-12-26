@@ -609,6 +609,7 @@
  "\"All values\": the spells of The Settlers IV have their names instead of numbers.": "“所有数值”：《工人物语4》的法术显示名称，不再是编号。",
  "\"All values\" names everything in The Settlers IV, also ornaments, the Dark Tribe's houses and each level of a soldier.": "“所有数值”中，《工人物语4》的一切都有了名称，包括装饰建筑、黑暗部族的房屋和士兵的每个等级。",
  "\"All values\": all tribes side by side in one table, to compare and to change them. What most people look for stands first, the rest behind \"More values\".": "“所有数值”：用一张表并列显示所有部族，方便对比和修改。最常用的数值排在前面，其余在“更多数值”里。",
+ "Updates: before a new version is loaded, the game looks whether there is room for it. If not, it loads nothing, says once how much is missing, and gets it by itself as soon as there is room. A download that is cut off leaves nothing behind.": "更新：下载新版本之前，游戏会先检查空间是否足够。如果不够，就不下载，只提示一次还缺多少，等有了空间再自动下载。中断的下载不会留下任何文件。",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "引擎内部的小修复和改进，这次没有新内容可看。",
  "Small fixes and improvements.": "小修复和改进。",
  "0.4.357": [

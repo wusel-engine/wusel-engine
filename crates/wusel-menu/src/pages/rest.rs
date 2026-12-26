@@ -180,7 +180,7 @@ impl Menu {
         let ready = matches!(w.update, Update::Ready(_));
         let state = match &w.update {
             Update::Ready(v) => self.tw("news-update", &[("version", v)]),
-            Update::Closed(v) | Update::There(v) => self.tw("news-there", &[("version", v)]),
+            Update::Closed(v) | Update::There(v) | Update::Full(v, _) => self.tw("news-there", &[("version", v)]),
             Update::Loading(_, part) => self.tw("news-loading", &[("part", &format!("{:.0}", part * 100.0))]),
             Update::None => self.tw("news-now", &[("version", &w.version)]),
         };
@@ -227,7 +227,11 @@ impl Menu {
             (None, None) => (state, String::new()),
         };
         // (why it does not come by itself)
-        let text = if closed { format!("{}\n\n{text}", self.t("news-closed")) } else { text };
+        let text = match &w.update {
+            Update::Closed(_) => format!("{}\n\n{text}", self.t("news-closed")),
+            Update::Full(_, missing) => format!("{}\n\n{text}", self.tw("news-full", &[("size", &self.megabytes(*missing))])),
+            _ => text,
+        };
         if items.items.len() > 1 {
             p = p.with("list", Body::Items(items));
         }
@@ -250,6 +254,9 @@ impl Menu {
     pub(crate) fn news_seen(&mut self) {
         self.world.news.iter_mut().for_each(|n| n.new = false);
         (self.at.news.chosen, self.at.news.seen) = Default::default();
+        if matches!(self.world.update, Update::Full(..)) {
+            self.world.update_came = false;
+        }
         self.out(Out::NewsSeen);
     }
 

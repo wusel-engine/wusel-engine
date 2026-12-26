@@ -298,6 +298,7 @@ impl Home {
             Out::Places(step) => self.places_step(step),
             Out::OldPlace(gone) => self.old_place(gone),
             Out::NewsSeen => {
+                updater::was_read();
                 settings::set_last_seen_version(online::VERSION);
                 self.menu.world.news.iter_mut().for_each(|n| n.new = false);
             }
