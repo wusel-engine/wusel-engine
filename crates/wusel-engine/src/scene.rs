@@ -906,10 +906,10 @@ pub struct Scene {
     pub name: Option<String>,
     /// The other people at this screen, by player.
     pub company: Vec<(u8, String)>,
-    /// Which of the people at this screen has the view (of a replay), and so far down the bar of
-    /// that reaches into it.
+    /// Which of the people at this screen has the view (of a replay), and so far to the
+    /// right and down the bar of that reaches into it.
     place: usize,
-    below: f32,
+    reach: [f32; 2],
     /// The match is at another time than before, and the others at this screen do not know yet.
     pub(crate) jumped: bool,
     /// Tells scenes apart (split screen: the views follow one game).
@@ -1195,7 +1195,7 @@ impl Scene {
             name: None,
             company: Vec::new(),
             place: 0,
-            below: 0.0,
+            reach: [0.0; 2],
             jumped: false,
             uid: NEXT_SCENE.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         };
@@ -3416,7 +3416,7 @@ impl Scene {
             }
         }
         let heard = self.net.shown(&self.session);
-        if let Some(area) = self.net.chat_area(heard.len(), w, self.below).filter(|_| !self.ui.has_chat()) {
+        if let Some(area) = self.net.chat_area(heard.len(), w, self.reach[1]).filter(|_| !self.ui.has_chat()) {
             self.ui.draw_talk_ground((&gpu.device, &gpu.queue), &mut self.sprites, &mut self.sets, &mut self.ui_batch, area);
         }
         let heard = heard.into_iter().map(|n| (n, self.ui.said_at(n))).collect::<Vec<_>>();
@@ -3430,7 +3430,7 @@ impl Scene {
             &mut self.ui_batch,
             w,
             h,
-            self.below,
+            self.reach[1],
         );
         if let Some(msg) = self.session.banner() {
             self.ui.text.draw(

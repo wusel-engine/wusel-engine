@@ -467,9 +467,10 @@ impl Playback {
         (0.0..EDGE * unit).contains(&y) && (x - wide / 2.0).abs() < (wide * 0.3).min(620.0 * unit)
     }
 
-    /// So far down it reaches, in pixels of the window.
-    pub fn bottom(&self) -> f32 {
-        self.panels.iter().map(Rect::bottom).fold(0.0, f32::max)
+    /// So far to the right and down it reaches, in pixels of the window.
+    pub fn reach(&self) -> [f32; 2] {
+        let most = |of: fn(&Rect) -> f32| self.panels.iter().map(of).fold(0.0, f32::max);
+        [most(Rect::right), most(Rect::bottom)]
     }
 
     /// What the buttons of a controller mean before anything else, for one of the people here.
