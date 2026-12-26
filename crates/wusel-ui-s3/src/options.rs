@@ -44,7 +44,8 @@ pub struct Options {
     pub touch_settings: bool,
     /// Buttons for what is made of what, in the game menu and on the pages of buildings.
     pub chains: bool,
-    /// A button in the game menu for the page that compares everybody in the match.
+    /// A button in the game menu for the page that compares everybody in the match, and the goods
+    /// in stock lead to how much of them was made.
     pub standing: bool,
     /// A button at the small map for the page with everything one can look up; those beside it
     /// have names then, too.

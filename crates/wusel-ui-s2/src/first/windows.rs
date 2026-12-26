@@ -958,6 +958,11 @@ fn comparison(s: &mut Sheet, state: &State) -> usize {
     });
     let chart = Chart { curves: curves.collect(), min: 0, max: 1000, labels: Vec::new(), font: Font::Small };
     s.add(Item::new(rect(0, 0, 112, 100), Kind::Chart(Box::new(chart))));
+    if s.cx.opt.standing {
+        // (no button has room here: the curves lead to those with numbers)
+        s.area(rect(0, 0, 112, 100), game(Action::Standing));
+        s.tip(s.cx.own(Word::Standing));
+    }
     s.icons(&[(sign::SHARE_AXIS, 112, 0), (sign::TIME_AXIS, 0, 100)]);
     for (i, x) in [16, 48, 80].into_iter().enumerate() {
         s.icons(&[(94 + 3 * span + i, x, 103)]);

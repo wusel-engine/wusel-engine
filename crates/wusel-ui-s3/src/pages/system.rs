@@ -131,7 +131,7 @@ pub fn system(cx: &Ctx) -> Sheet {
         all.push((cx.word(Word::Chains), Act::Game(Action::Chains(None)), false));
     }
     if cx.options.standing {
-        all.push((cx.word(Word::Standing), Act::All(vec![Act::Close, Act::Game(Action::Standing)]), false));
+        all.push((cx.word(Word::Standing), Act::Game(Action::Standing), false));
     }
     if cx.options.report {
         // (without this page in the picture)

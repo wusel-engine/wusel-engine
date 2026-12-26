@@ -29,6 +29,11 @@ pub fn stock(cx: &Ctx) -> Sheet {
             let at = rect(24 * i as i32, 0, 24, 24);
             let there = cx.game.stock(good);
             match cx.game.target(None, good) {
+                // (how much of it was made is one press away)
+                None if cx.options.standing => {
+                    let history = Act::All(vec![Act::Show(Page::Output), Act::Good(good)]);
+                    g.add(button(at, cx.good_pic(good), cx.good_tip(good), history).plain())
+                }
                 None => g.add(Item::new(at, Kind::Pic { pic: cx.good_pic(good) }).tip(cx.good_tip(good))),
                 Some(target) => {
                     let target = cx.now(Setting::Target(None, good), target);
