@@ -185,7 +185,7 @@ impl State {
     }
 
     /// `landless`: a harbour that holds no land.
-    fn put_building(&mut self, typ: BuildingType, p: Pt, player: u8, nation: Nation, landless: bool) -> ObjId {
+    pub(crate) fn put_building(&mut self, typ: BuildingType, p: Pt, player: u8, nation: Nation, landless: bool) -> ObjId {
         let what = match typ.class() {
             crate::data::Class::Warehouse => {
                 let mut warehouse = Warehouse::new(self.is_first(player));

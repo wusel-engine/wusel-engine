@@ -171,8 +171,12 @@ impl Game {
                 }
                 let goods: Vec<u8> = outs.iter().map(|p| p.good).collect();
                 let enough: Vec<u8> = goods.iter().copied().filter(|&g| self.has_enough(id, g)).collect();
+                let line = self.tweaks.tool_line;
                 let product = if b.btype == building::TOOLSMITH {
                     let p = self.player_mut(owner).unwrap();
+                    let next = Some(p.tool_line()).filter(|_| line).and_then(|l| l.into_iter().find(|g| goods.contains(g)));
+                    // (alone it is the first in any case)
+                    let goods = next.map_or(goods, |g| vec![g]);
                     select_order(&goods, b.last_product, &mut p.tool_orders, &enough)
                 } else {
                     self.select_weapon(owner, tribe, &goods, b.last_product, &enough)
@@ -459,6 +463,19 @@ impl Game {
         }
     }
 
+    /// Where somebody new comes out of the door of a house: on its cell, if nobody stands there.
+    /// In the original he waits until it is free, so that a crowd at the temple or somebody frozen
+    /// keeps the priests in; with `Tweaks::small_repairs` he steps out beside it.
+    fn way_out(&self, door: Pos) -> Option<Pos> {
+        let free = |c: &Pos| self.world.inside(*c) && self.world.free(*c);
+        if free(&door) || !self.tweaks.small_repairs || !self.world.inside(door) {
+            return Some(door).filter(free);
+        }
+        let sector = self.tiling().sector(&self.world, door);
+        let near = crate::grid::Spiral::get().up_to(4).iter().map(|e| door.offset(e.dx as i32, e.dy as i32));
+        near.into_iter().find(|c| free(c) && self.tiling().sector(&self.world, *c) == sector)
+    }
+
     /// A ranch: whether the herd grows is known when its people begin to feed it.
     fn breed(&mut self, id: Id, btype: u16, flag: Pos, owner: u8) {
         let herd = self.entities.building(id).map_or(0, |b| b.counter);
@@ -498,16 +515,16 @@ impl Game {
                 let Some((owner, at)) = self.entities.get(id).map(|e| (e.owner, e.pos)) else {
                     return;
                 };
-                let door = at.offset(info.door.0, info.door.1);
-                if b.working
-                    && b.to_release > 0
-                    && self.world.inside(door)
-                    && self.world.free(door)
-                    && let Some(priest) = self.spawn_settler(owner, settler::PRIEST, door)
-                {
+                let out = self.way_out(at.offset(info.door.0, info.door.1));
+                let out = out.filter(|_| b.working && b.to_release > 0);
+                if let Some((priest, c)) = out.and_then(|c| Some((self.spawn_settler(owner, settler::PRIEST, c)?, c))) {
                     // (he obeys from his first step on, like a soldier)
                     self.make_unit(priest);
                     self.entities.building_mut(id).unwrap().to_release -= 1;
+                    let place = self.first_work_center(owner, b.btype).filter(|&first| first != b.work_center);
+                    if self.tweaks.priests_place && place.is_some() {
+                        self.gather_at(priest, c, at.offset(b.work_center.0, b.work_center.1));
+                    }
                 }
                 let bm = self.entities.building_mut(id).unwrap();
                 bm.role = RoleState::Rest { counter: 0 };

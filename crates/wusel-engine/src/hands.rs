@@ -234,8 +234,8 @@ fn begin(r: &mut Running, el: &ActiveEventLoop, input: Input, start: Start, fixe
 fn press(r: &mut Running) -> bool {
     let (cx, cy) = (r.cursor.0 as f32, r.cursor.1 as f32);
     let Some(sc) = r.scene.as_mut() else { return true };
-    if sc.signal_chosen(cx, cy) {
-        // (with the button for fingers)
+    if sc.signal_chosen(cx, cy) || sc.put_here(cx, cy) {
+        // (with the button for fingers, or with something in hand)
     } else if sc.minimap_click(cx, cy) {
         // the view moved
     } else if sc.ui.covers(cx, cy) {
@@ -273,7 +273,10 @@ fn end(r: &mut Running, el: &ActiveEventLoop, b: Begun, fixed: Option<Mods>) {
     if b.start.order && r.right.take().is_some() && near && r.building.take().is_none() {
         let size = r.view_size();
         let (x, y) = (r.cursor.0 as f32, r.cursor.1 as f32);
-        if let Some(sc) = r.scene.as_mut() {
+        // (whoever has something in hand puts it away first)
+        if let Some(sc) = r.scene.as_mut()
+            && !sc.put_away()
+        {
             sc.right_click(x, y, size, order);
         }
         r.window.request_redraw();

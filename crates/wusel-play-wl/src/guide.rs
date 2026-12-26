@@ -82,7 +82,7 @@ pub fn name_of(topic: &Topic) -> String {
         Topic::Encyclopedia | Topic::HelpMenu => "encyclopedia",
         Topic::Ship(id) => return format!("shipwindow_{}", serial(*id)),
         Topic::Attack(_) => "attack_window",
-        Topic::Luggage(_) | Topic::Sure(_) | Topic::World(_) | Topic::Story(_) | Topic::Extend(_) => "",
+        Topic::Luggage(_) | Topic::Sure(_) | Topic::World(_) | Topic::Story(_) | Topic::Extend(_) | Topic::Asked => "",
     }
     .into()
 }

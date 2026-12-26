@@ -72,6 +72,8 @@ pub struct Options {
     /// The words on buttons that lead to what is made of what ([`crate::Out::Chains`]). `None`:
     /// there are none.
     pub chains: Option<String>,
+    /// The same for the panel in which somebody tries things ([`crate::Out::TryThings`]).
+    pub try_things: Option<String>,
     /// The names of the page with everything one can look up ([`crate::Out::Help`]) and of the
     /// encyclopedia: both hang on the button for help then. `None`: it leads to the encyclopedia.
     pub help: Option<[String; 2]>,
@@ -123,6 +125,7 @@ impl Options {
             rumble: false,
             pad: PadStyle::Mouse,
             chains: None,
+            try_things: None,
             help: None,
             report: None,
             client_saves: false,
