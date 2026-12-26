@@ -46,6 +46,9 @@ impl Trial for [u32; 3] {
 skill! {
     /// Time to look for the place of a building, in a hundred of the original's.
     think: i32 = 100,
+    /// Diggers and builders it wants at least; with many building sites more of them.
+    diggers: i32 = 10,
+    builders: i32 = 15,
     /// Pioneers that take land without towers, in groups.
     pioneers: i32 = 0,
     /// Towers begun at the same time while boards or stones are short.

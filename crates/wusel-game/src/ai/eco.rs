@@ -1610,13 +1610,16 @@ impl EcoAi {
         let bl = census.settlers(crate::ids::settler::BUILDER) as i32;
         // (a grown one with many sites wants more hands for them)
         let sites = if pa.sturdy(g) && !Self::few_people(g, player, pa) { census.sites().min(MOST_MANNED) as i32 } else { 0 };
-        let (all_d, all_b) = ((sites * 3 / 2).max(10), (sites * 2).max(15));
+        let skill = pa.skill_if_sturdy(g);
+        let (all_d, all_b) = ((sites * 3 / 2).max(skill.diggers), (sites * 2).max(skill.builders));
         let (td, tb) = if toolsmith_working {
             let orders = g.players[player as usize - 1].tool_orders.clone();
             // (pioneers want shovels, too)
-            let pioneers = (pa.skill_if_sturdy(g).pioneers - census.settlers(crate::specialists::PIONEER) as i32).max(0);
-            let want_sh = (all_d - 2 * d + pioneers).clamp(0, 99) as u8;
-            let want_ha = (all_b - 2 * bl).clamp(0, 99) as u8;
+            let pioneers = (skill.pioneers - census.settlers(crate::specialists::PIONEER) as i32).max(0);
+            // (the original's count those they have twice, and never get more than half of what they want)
+            let have = if pa.sturdy(g) { 1 } else { 2 };
+            let want_sh = ((all_d - have * d).max(0) + pioneers).clamp(0, 99) as u8;
+            let want_ha = (all_b - have * bl).clamp(0, 99) as u8;
             if orders[good::SHOVEL as usize] < want_sh && (!mine_waits || d < FEW_HANDS) {
                 g.ai_cmd(
                     player,
@@ -1641,6 +1644,8 @@ impl EcoAi {
         } else {
             (7, 7)
         };
+        // (one that keeps going lets no tools lie about while it lacks people for them)
+        let (td, tb) = if pa.sturdy(g) { (all_d, all_b) } else { (td, tb) };
         // (also those somebody is on the way to: he is no builder yet, either)
         let lying = |g: &Game, good: u8| -> i32 {
             let pile = |e: &crate::entity::Entity| match &e.kind {
@@ -1750,7 +1755,9 @@ impl EcoAi {
                 self.tear_down(g, player, pa);
             }
             if skill.pioneers > 0 {
-                self.pioneers(g, player, pa, skill.pioneers as u32);
+                // (the first shovels are the diggers')
+                let most = if (pa.census.settlers(crate::ids::settler::DIGGER) as i32) < skill.diggers { 0 } else { skill.pioneers };
+                self.pioneers(g, player, pa, most as u32);
             }
             if skill.geologists > 0 {
                 self.geologists(g, player, pa, skill.geologists as u32);
