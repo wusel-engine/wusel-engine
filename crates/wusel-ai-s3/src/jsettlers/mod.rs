@@ -184,13 +184,16 @@ pub struct Fixes {
     /// Builds houses as soon as all carriers are busy. The original waits for its eighth
     /// lumberjack or its first weapon smith, and until then its goods may lie where they are made.
     pub gets_carriers: bool,
+    /// Without room for a waterworks beside the rivers in its land it goes on to where there is more
+    /// water, or fish. Otherwise it waits for bread and meat for ever, with a mill and a baker.
+    pub finds_water: bool,
     /// The more soldiers it has, the less it waits for being superior. In the original two who are
     /// as strong as each other stand there for hours with hundreds of soldiers.
     pub breaks_peace: bool,
 }
 
 /// Every switch by its name, for programs that compare them.
-pub const SWITCHES: [(&str, fn(&mut Fixes) -> &mut bool); 16] = [
+pub const SWITCHES: [(&str, fn(&mut Fixes) -> &mut bool); 17] = [
     ("mixed_army", |f| &mut f.mixed_army),
     ("dry_marches", |f| &mut f.dry_marches),
     ("keep_work_areas", |f| &mut f.keep_work_areas),
@@ -206,6 +209,7 @@ pub const SWITCHES: [(&str, fn(&mut Fixes) -> &mut bool); 16] = [
     ("holds_mines", |f| &mut f.holds_mines),
     ("gets_stones", |f| &mut f.gets_stones),
     ("gets_carriers", |f| &mut f.gets_carriers),
+    ("finds_water", |f| &mut f.finds_water),
     ("breaks_peace", |f| &mut f.breaks_peace),
 ];
 
@@ -237,6 +241,7 @@ impl Fixes {
             holds_mines: on,
             gets_stones: on,
             gets_carriers: on,
+            finds_water: on,
             breaks_peace: on,
         }
     }

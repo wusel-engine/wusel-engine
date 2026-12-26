@@ -36,7 +36,8 @@ use wusel_s3::state::State;
 
 const PEOPLES: [&str; 8] = ["roman", "egypt", "asian", "amazon", "viking", "mayan", "trojan", "roman4"];
 /// What there was not before the first iron was looked after.
-const NEW: [&str; 7] = ["right_food", "saves_iron", "ore_first", "holds_mines", "gets_stones", "gets_carriers", "breaks_peace"];
+const NEW: [&str; 8] =
+    ["right_food", "saves_iron", "ore_first", "holds_mines", "gets_stones", "gets_carriers", "finds_water", "breaks_peace"];
 /// Whoever leads by less has not won, in percent.
 const LEAD: f64 = 10.0;
 

@@ -164,6 +164,13 @@ impl Finder<'_> {
         }
     }
 
+    /// Neither bakers nor pigs can do without: there is a waterworks, or a place for one.
+    pub fn has_water(&self) -> bool {
+        use BuildingKind::Waterworks;
+        let has_place = || !self.fixes.finds_water || self.find(Waterworks).is_some();
+        self.census.all[Waterworks] > 0 || !self.home.rivers.is_empty() && has_place()
+    }
+
     /// For a tower against somebody close to the border.
     pub fn find_guard(&self, threatened: &[Pos]) -> Option<Pos> {
         let data = data::building(self.v.people(), BuildingKind::Tower)?;
@@ -237,7 +244,7 @@ impl Finder<'_> {
             (Thing::Hope, need(Resource::Coal).max(need(Resource::IronOre))),
             (Thing::Gold, 2),
             (Thing::Stone, if self.home.stones.len() < 20 { 6 } else { 1 }),
-            (Thing::River, if self.home.rivers.is_empty() { 10 } else { 0 }),
+            (Thing::River, if self.has_water() { 0 } else { 10 }),
         ];
         let around = |p: Pos| p.distance(self.census.center) < 150;
         let things: Vec<(Pos, i32)> = things

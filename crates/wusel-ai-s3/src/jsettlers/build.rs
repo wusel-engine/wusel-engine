@@ -254,9 +254,7 @@ impl Mind {
         let is_missing = |k: &BuildingKind| c.all[*k] == c.finished[*k] && working(c, *k) == 0;
         let is_first = first.contains(&kind) && is_missing(&kind);
         // nothing is kept for a forester or lumberjack there is no place for
-        let has_no_place = |k: &BuildingKind| {
-            matches!(k, Forester | Lumberjack) && self.pauses.iter().any(|p| p.0 == Wish::Build(*k))
-        };
+        let has_no_place = |k: &BuildingKind| matches!(k, Forester | Lumberjack) && self.has_no_place(*k);
         let is_kept = |k: &BuildingKind| !is_first && is_missing(k) && !has_no_place(k);
         let reserve = first.into_iter().filter(is_kept).map(cost);
         let reserve = reserve.fold([0, 0], |a, b| [a[0] + b[0], a[1] + b[1]]);
@@ -352,6 +350,16 @@ impl Mind {
                 || s.v.enemy_buildings().any(|b| b.kind == Weaponsmith && b.is_finished()))
     }
 
+    /// Looks for places on the own land.
+    pub(super) fn finder<'a>(&'a self, s: &'a Scene) -> Finder<'a> {
+        Finder { v: s.v, home: s.home, census: s.census, world: s.world, fixes: &self.fixes }
+    }
+
+    /// Nobody could build one a moment ago.
+    pub(super) fn has_no_place(&self, kind: BuildingKind) -> bool {
+        self.pauses.iter().any(|p| p.0 == Wish::Build(kind))
+    }
+
     /// Looks for a place for the next wish.
     pub(super) fn build(&mut self, s: &Scene) -> Option<Command> {
         let mut wish = self.wishes.pop_front()?;
@@ -367,14 +375,14 @@ impl Mind {
             self.wishes.clear();
             let is_kept_for = |k: &BuildingKind| {
                 let has_place = *k != Stonecutter || !s.home.lacks_stones();
-                s.census.all[*k] == 0 && has_place && !self.pauses.iter().any(|p| p.0 == Wish::Build(*k))
+                s.census.all[*k] == 0 && has_place && !self.has_no_place(*k)
             };
             // at the beginning the plan knows better what comes first
             let is_stuck = s.census.finished[Sawmill] > 0;
             let mut kept = FOR_MATERIAL.into_iter().filter(|_| is_stuck).filter(is_kept_for);
             wish = Wish::Build(kept.find(|&k| k != kind && self.can_afford(s, k))?);
         }
-        let finder = Finder { v: s.v, home: s.home, census: s.census, world: s.world, fixes: &self.fixes };
+        let finder = self.finder(s);
         let place = match wish {
             Wish::Build(kind) => finder.find(kind),
             Wish::Guard => finder.find_guard(&self.unguarded(s)),
