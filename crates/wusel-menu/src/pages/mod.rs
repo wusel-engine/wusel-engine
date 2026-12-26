@@ -23,6 +23,7 @@ pub(crate) mod maps;
 mod minds;
 mod modes;
 pub(crate) mod my_starts;
+mod newest;
 mod numbers;
 pub(crate) mod offer;
 mod online;
@@ -115,6 +116,8 @@ pub struct Pages {
     pub honours: List,
     pub credits: List,
     pub news: List,
+    /// The version that nobody has to be told about any more.
+    pub put_off: Option<String>,
     /// Table of the statistics after a match.
     pub table: usize,
     /// The players whose curves somebody picked out of a crowd.

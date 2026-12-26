@@ -376,7 +376,7 @@ fn tell_error(own: &mut Own, now: u64, common: &mut Common, text: &str) {
 }
 
 /// Where and what, as an author wants to read it.
-pub(super) fn explain(e: &Error) -> String {
+pub fn explain(e: &Error) -> String {
     // (what the engine brings along is not the author's)
     let own = e.places.iter().find(|p| !p.starts_with("library, ") && !p.starts_with(concat!("wusel", ", ")));
     let line = own.and_then(|p| p.rsplit_once(", line ")).map(|(_, line)| format!("line {line}: ")).unwrap_or_default();

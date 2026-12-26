@@ -101,9 +101,10 @@ pub fn round_ticks(rules: &Rules, tribe: u8, btype: u16) -> Option<u32> {
     // (one tick to see that there is work, one to begin it)
     let round = |list: &i32| Some(crate::job::list_ticks(rules, tribe, *list, info.door)? + rest + 2);
     match info.house_kind {
-        // five times "fetch a log", then "burn"
+        // five times "fetch a log", then "burn" (which takes the sixth)
         house::WORKUP if btype == building::CHARCOALMAKER && info.anim_lists.len() >= 2 => {
-            Some(5 * round(&info.anim_lists[1])? + round(&info.anim_lists[0])?)
+            let logs = rules.numbers.charcoal_input.max(1) as u32;
+            Some((logs - 1) * round(&info.anim_lists[1])? + round(&info.anim_lists[0])?)
         }
         house::WORKUP | house::PRODUCTION | house::SMALLTEMPLE | house::ANIMALRANCH | house::MINE => {
             let person = rules.data.settlers.get(usize::from(tribe))?.get(&info.inhabitant);
@@ -157,9 +158,10 @@ impl Game {
                 }
                 if b.btype == building::CHARCOALMAKER && blists.len() >= 2 {
                     // five times "fetch log", then once "burn"
-                    let c = b.counter;
-                    self.entities.building_mut(id).unwrap().counter = (c + 1) % 6;
-                    let list = if c < 5 { blists[1] } else { blists[0] };
+                    let (c, last) = (b.counter, self.numbers().charcoal_input.max(1) - 1);
+                    let burns = i64::from(c) >= i64::from(last);
+                    self.entities.building_mut(id).unwrap().counter = if burns { 0 } else { c + 1 };
+                    let list = if burns { blists[0] } else { blists[1] };
                     return Next::Job(list, None);
                 }
                 Next::Job(main, None)
@@ -171,8 +173,12 @@ impl Game {
                 }
                 let goods: Vec<u8> = outs.iter().map(|p| p.good).collect();
                 let enough: Vec<u8> = goods.iter().copied().filter(|&g| self.has_enough(id, g)).collect();
+                let line = self.tweaks.tool_line;
                 let product = if b.btype == building::TOOLSMITH {
                     let p = self.player_mut(owner).unwrap();
+                    let next = Some(p.tool_line()).filter(|_| line).and_then(|l| l.into_iter().find(|g| goods.contains(g)));
+                    // (alone it is the first in any case)
+                    let goods = next.map_or(goods, |g| vec![g]);
                     select_order(&goods, b.last_product, &mut p.tool_orders, &enough)
                 } else {
                     self.select_weapon(owner, tribe, &goods, b.last_product, &enough)
@@ -459,10 +465,24 @@ impl Game {
         }
     }
 
+    /// Where somebody new comes out of the door of a house: on its cell, if nobody stands there.
+    /// In the original he waits until it is free, so that a crowd at the temple or somebody frozen
+    /// keeps the priests in; with `Tweaks::small_repairs` he steps out beside it.
+    fn way_out(&self, door: Pos) -> Option<Pos> {
+        let free = |c: &Pos| self.world.inside(*c) && self.world.free(*c);
+        if free(&door) || !self.tweaks.small_repairs || !self.world.inside(door) {
+            return Some(door).filter(free);
+        }
+        let sector = self.tiling().sector(&self.world, door);
+        let near = crate::grid::Spiral::get().up_to(4).iter().map(|e| door.offset(e.dx as i32, e.dy as i32));
+        near.into_iter().find(|c| free(c) && self.tiling().sector(&self.world, *c) == sector)
+    }
+
     /// A ranch: whether the herd grows is known when its people begin to feed it.
     fn breed(&mut self, id: Id, btype: u16, flag: Pos, owner: u8) {
         let herd = self.entities.building(id).map_or(0, |b| b.counter);
         let donkeys = btype == building::DONKEYRANCH;
+        let room = if donkeys { self.numbers().young_donkeys.max(0) as u32 } else { 6 };
         // (sheep and pigs: 77 %, a draw above 23 %)
         let grows = if donkeys {
             self.rng.percent(self.numbers().donkey_chance as u32)
@@ -472,7 +492,7 @@ impl Game {
         if !grows {
             return;
         }
-        if donkeys && herd >= 3 {
+        if donkeys && herd >= room {
             // the pen is full: one of them goes to work
             let free = self.world.inside(flag) && self.world.free(flag);
             if free && self.spawn_settler(owner, settler::DONKEY, flag).is_some() {
@@ -480,7 +500,7 @@ impl Game {
             }
             return;
         }
-        self.entities.building_mut(id).unwrap().counter = (herd + 1).min(6);
+        self.entities.building_mut(id).unwrap().counter = (herd + 1).min(room);
         self.stirs.push((id, HERD));
     }
 
@@ -498,16 +518,16 @@ impl Game {
                 let Some((owner, at)) = self.entities.get(id).map(|e| (e.owner, e.pos)) else {
                     return;
                 };
-                let door = at.offset(info.door.0, info.door.1);
-                if b.working
-                    && b.to_release > 0
-                    && self.world.inside(door)
-                    && self.world.free(door)
-                    && let Some(priest) = self.spawn_settler(owner, settler::PRIEST, door)
-                {
+                let out = self.way_out(at.offset(info.door.0, info.door.1));
+                let out = out.filter(|_| b.working && b.to_release > 0);
+                if let Some((priest, c)) = out.and_then(|c| Some((self.spawn_settler(owner, settler::PRIEST, c)?, c))) {
                     // (he obeys from his first step on, like a soldier)
                     self.make_unit(priest);
                     self.entities.building_mut(id).unwrap().to_release -= 1;
+                    let place = self.first_work_center(owner, b.btype).filter(|&first| first != b.work_center);
+                    if self.tweaks.priests_place && place.is_some() {
+                        self.gather_at(priest, c, at.offset(b.work_center.0, b.work_center.1));
+                    }
                 }
                 let bm = self.entities.building_mut(id).unwrap();
                 bm.role = RoleState::Rest { counter: 0 };

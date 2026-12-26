@@ -13,16 +13,22 @@
 //! ```
 //!
 //! It puts itself in the start menu, and on the desktop only if somebody wants that. Over an older
-//! one the entries stay as they are (`--no-desktop` takes that one away).
+//! one the entries stay as they are (`--menu`, `--no-desktop` … change that). A newer one that is
+//! there already stays (`--older`: it goes back to this version).
+//!
+//! With a window it looks for the newest release while people read, and offers that one instead of
+//! itself: it is loaded, checked like an update, and installs itself (as above, without a window).
+//! Where that does not work out, this one is installed.
 //!
 //! Until somebody has decided, nothing is written to the usual place: this program keeps its own
 //! data in a temporary folder.
 
 use crate::settings;
-use crate::updater::VERSION;
+use crate::updater::{self, Package, VERSION};
 use anyhow::{Context, Result};
 use std::path::{Component, Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 use wusel_formats::home;
 use wusel_menu::world::Installing;
 use wusel_setup::{Installed, Trouble, Wish};
@@ -40,7 +46,7 @@ enum Mode {
 /// Our arguments: how many words they are.
 pub fn own_arg(name: &str) -> Option<usize> {
     match name {
-        "--setup" | AFTER | wusel_setup::REMOVE | "--silent" | "--portable" | "--no-menu" | "--desktop" | "--no-desktop" | "--all" => Some(1),
+        "--setup" | AFTER | wusel_setup::REMOVE | "--silent" | "--portable" | "--menu" | "--no-menu" | "--desktop" | "--no-desktop" | "--older" | "--all" => Some(1),
         "--to" => Some(2),
         _ => None,
     }
@@ -95,6 +101,67 @@ fn passes(folder: &Path, temporary: &Path) -> bool {
     folder.starts_with(temporary) || folder.components().any(downloads) || crate::home::sources::downloads().is_some_and(|d| folder.starts_with(d))
 }
 
+/// Whether somebody only has a look, without the program being installed.
+pub fn is_trying() -> bool {
+    is_done() && crate::platform::get().can_keep_beside() && (is_setup_file() || home::program_folder().is_some_and(|p| p.starts_with(std::env::temp_dir())))
+}
+
+/// What is known about the newest release.
+#[derive(Clone)]
+enum Newest {
+    /// It is being asked for, since then.
+    Asked(Instant),
+    /// This is the newest, or nobody can say.
+    This,
+    Other(Arc<Newer>),
+}
+
+/// A newer version than this one.
+pub struct Newer {
+    pub version: String,
+    package: Package,
+}
+
+static NEWEST: Mutex<Newest> = Mutex::new(Newest::This);
+
+/// So long somebody who has pressed the button waits for the answer.
+const PATIENCE: Duration = Duration::from_secs(3);
+
+/// Asks for the newest release, beside whatever people do.
+fn look_for_newest() {
+    if !updater::is_built_in() {
+        return;
+    }
+    *NEWEST.lock().unwrap() = Newest::Asked(Instant::now());
+    std::thread::spawn(|| {
+        let found = updater::newest().unwrap_or_else(|e| {
+            log::info!("the newest version: {e:#}");
+            None
+        });
+        *NEWEST.lock().unwrap() = found.map_or(Newest::This, |(version, package)| Newest::Other(Arc::new(Newer { version, package })));
+    });
+}
+
+/// The newer version, as far as it is known, and how many bytes it has.
+pub fn newest() -> Option<(String, u64)> {
+    match &*NEWEST.lock().unwrap() {
+        Newest::Other(n) => Some((n.version.clone(), n.package.size)),
+        _ => None,
+    }
+}
+
+/// The same for whoever needs it now: waits for the answer, but not for long.
+pub fn newer() -> Option<Arc<Newer>> {
+    loop {
+        match NEWEST.lock().unwrap().clone() {
+            Newest::Asked(since) if since.elapsed() < PATIENCE => {}
+            Newest::Other(n) => return Some(n),
+            _ => return None,
+        }
+        std::thread::sleep(Duration::from_millis(30));
+    }
+}
+
 /// Whether this start is about installing.
 pub fn wanted() -> bool {
     mode().is_some()
@@ -145,10 +212,15 @@ pub fn begin() -> Result<bool> {
     }
     _ = BEFORE.set(usual);
     home::set_rule(home::Rule::Here(own));
+    if mode == Mode::Install {
+        look_for_newest();
+    }
     Ok(false)
 }
 
 const TEMPORARY: &str = "wusel-engine-setup-";
+/// A newer version that somebody only wants to try is unpacked there.
+const TRIED: &str = "wusel-engine-try-";
 
 fn temporary() -> PathBuf {
     std::env::temp_dir().join(format!("{TEMPORARY}{}", std::process::id()))
@@ -159,6 +231,10 @@ fn tidy_up() {
     for folder in std::fs::read_dir(std::env::temp_dir()).into_iter().flatten().flatten() {
         let ours = folder.file_name().to_str().is_some_and(|n| n.starts_with(TEMPORARY));
         let turn = folder.path().join("running").join("1");
+        // (what was tried another time: a program that still runs cannot be deleted everywhere)
+        if folder.file_name().to_str().is_some_and(|n| n.starts_with(TRIED)) {
+            _ = std::fs::remove_dir_all(folder.path());
+        }
         if ours && turn.is_file() && !matches!(home::lock(&turn), home::Lock::Taken) {
             _ = std::fs::remove_dir_all(folder.path());
         }
@@ -194,6 +270,7 @@ pub fn state() -> Installing {
         installed: there.map(|t| t.version),
         removing: mode() == Some(Mode::Remove),
         passing: is_passing(),
+        newest: newest(),
         ..Installing::default()
     }
 }
@@ -225,12 +302,65 @@ fn variable(name: &str) -> Option<PathBuf> {
     std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from)
 }
 
-/// Puts the program there; the program. The settings that were chosen here come along.
-pub fn install(wish: &Wish, tell: &dyn Fn(f32)) -> Result<PathBuf, Trouble> {
-    let program = wusel_setup::install(wish, VERSION, tell)?;
+/// Puts the program there, or `newer` instead; the program and its version. The settings that were
+/// chosen here come along.
+pub fn install(wish: &Wish, newer: Option<&Newer>, tell: &dyn Fn(f32)) -> Result<(PathBuf, String), Trouble> {
+    let other = newer.and_then(|n| match let_it_install(n, wish, tell) {
+        Ok(program) => Some((program, n.version.clone())),
+        Err(e) => {
+            log::warn!("{} does not install itself, so this one does: {e:#}", n.version);
+            None
+        }
+    });
+    let done = match other {
+        Some(done) => done,
+        None => (wusel_setup::install(wish, VERSION, tell)?, VERSION.into()),
+    };
     hand_on(&data_of(wish));
-    log::info!("installed in {}", wish.folder.display());
+    log::info!("installed {} in {}", done.1, wish.folder.display());
+    Ok(done)
+}
+
+/// Loads a newer version into this folder; its program.
+fn unpacked(newer: &Newer, to: &Path, tell: &dyn Fn(f32)) -> Result<PathBuf> {
+    _ = std::fs::remove_dir_all(to);
+    std::fs::create_dir_all(to)?;
+    let file = newer.package.fetch(to, &mut |part| {
+        tell(part * 0.8);
+        true
+    })?;
+    updater::unpack(&file, &to.join("program"))?;
+    _ = std::fs::remove_file(file);
+    let program = updater::walk(&to.join("program")).into_iter().find(|f| f.file_name().is_some_and(|n| n == wusel_setup::PROGRAM));
+    program.context("there is no program in the package")
+}
+
+/// A newer version installs itself as it is wanted here: it knows best what belongs to it.
+fn let_it_install(newer: &Newer, wish: &Wish, tell: &dyn Fn(f32)) -> Result<PathBuf> {
+    let own = crate::paths::user_dir().join("newer");
+    let program = unpacked(newer, &own, tell)?;
+    tell(0.85);
+    let flags = |on: bool, yes, no| if on { yes } else { no };
+    let folder = std::path::absolute(&wish.folder)?;
+    let mut c = home::command(&program);
+    c.args(["--setup", "--silent", "--to"]).arg(&folder);
+    if wish.portable {
+        c.arg("--portable");
+    } else {
+        c.args([flags(wish.in_menu, "--menu", "--no-menu"), flags(wish.on_desktop, "--desktop", "--no-desktop")]);
+    }
+    let end = c.status()?;
+    _ = std::fs::remove_dir_all(&own);
+    let program = folder.join(wusel_setup::PROGRAM);
+    anyhow::ensure!(end.success() && program.is_file(), "it ended with {end}");
+    tell(1.0);
     Ok(program)
+}
+
+/// Loads a newer version for whoever only wants to try it. It lies among the temporary files.
+pub fn load_to_try(newer: &Newer, tell: &dyn Fn(f32)) -> Result<PathBuf> {
+    let to = std::env::temp_dir().join(format!("{TRIED}{}", newer.version));
+    unpacked(newer, &to, tell).inspect_err(|_| _ = std::fs::remove_dir_all(&to))
 }
 
 /// Where the program that is installed like this keeps its things.
@@ -247,11 +377,12 @@ pub fn hand_on(to: &Path) {
     }
 }
 
-/// Starts the installed program, or this one without its setup. This one is to end then.
-pub fn start(program: Option<&Path>) -> std::io::Result<()> {
+/// Starts the installed program, or this one without its setup. This one is to end then. `tried`:
+/// it is not installed, and nobody has told it yet what was chosen here.
+pub fn start(program: Option<&Path>, tried: bool) -> std::io::Result<()> {
     let own = home::program()?;
-    if program.is_none() {
-        hand_on(&normal_home());
+    if tried {
+        hand_on(&if program.is_some() { home::usual() } else { normal_home() });
     }
     let program = program.unwrap_or(&own);
     home::leave();
@@ -289,11 +420,16 @@ fn silent(mode: Mode) -> Result<()> {
     }
     let portable = has("--portable");
     let there = wusel_setup::installed().filter(|_| !portable);
+    // (an old file that somebody has kept: what is there is better)
+    if let Some(there) = there.as_ref().filter(|t| updater::newer(&t.version, VERSION) && !has("--older") && wanted_folder().is_none()) {
+        println!("{} is there already, which is newer than {VERSION} (--older: go back)", there.version);
+        return Ok(());
+    }
     let (in_menu, on_desktop) = entries(there.as_ref());
     let usual = || if portable { portable_folder() } else { there.map_or_else(wusel_setup::usual_folder, |t| t.folder) };
     let folder = wanted_folder().unwrap_or_else(usual);
-    let (in_menu, on_desktop) = (in_menu && !has("--no-menu"), (on_desktop || has("--desktop")) && !has("--no-desktop"));
-    let program = install(&Wish { folder, portable, in_menu, on_desktop }, &|_| {})?;
+    let (in_menu, on_desktop) = ((in_menu || has("--menu")) && !has("--no-menu"), (on_desktop || has("--desktop")) && !has("--no-desktop"));
+    let (program, _) = install(&Wish { folder, portable, in_menu, on_desktop }, None, &|_| {})?;
     println!("installed {VERSION}: {}", program.display());
     Ok(())
 }

@@ -938,7 +938,7 @@ impl Game {
         // (trees and stones in its place are gone, and with them what they take around them)
         for c in info.iter().flat_map(|i| i.footprint.cells(i.hotspot)).map(|(dx, dy)| at.offset(dx, dy)) {
             if self.world.inside(c) && self.object_reach(self.world.deco[self.world.idx(c)]) > 0 {
-                crate::script_api::remove_object(self, c);
+                self.remove_object(c);
             }
         }
         let Some(id) = self.place_finished_building(p, btype, at) else {

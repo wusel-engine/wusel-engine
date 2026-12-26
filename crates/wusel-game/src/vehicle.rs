@@ -1291,7 +1291,7 @@ impl Game {
             return;
         };
         let max_ammo = self.max_ammo(id);
-        let shots = self.numbers().shots_per_good(max_ammo);
+        let shots = self.numbers().shots_per_good(tribe, v.vtype, max_ammo);
         let mut ammo = v.ammo;
         if ammo + shots > max_ammo {
             return;
@@ -1358,6 +1358,25 @@ impl Game {
         let machine = [8u8, 8, 6, 2, 3];
         let ship = [6u8, 6, 8, 2, 3];
         Some(if warship { ship } else { machine }[(w - 8) as usize])
+    }
+
+    /// The enemy building at `c` that only an order sets machines on: one without soldiers, a site.
+    fn order_building(&self, owner: u8, c: Pos) -> Option<Id> {
+        if self.numbers().machines_all == 0 {
+            return None;
+        }
+        let of = |b: &crate::entity::Building| b.site.is_none() || self.numbers().sites_attacked != 0;
+        self.entities
+            .iter()
+            .filter(|e| e.alive && e.pos.dist(c) <= 8 && self.at_war(owner, e.owner) && !self.dark_untouchable(e))
+            .filter_map(|e| match &e.kind {
+                Kind::Building(b) if of(b) => {
+                    let info = self.building_info(e.tribe, b.btype)?;
+                    crate::build::cells(&info, &info.footprint, e.pos).contains(&c).then_some(e.id)
+                }
+                _ => None,
+            })
+            .next()
     }
 
     /// How far a war machine or a warship hits (20).
@@ -1594,7 +1613,7 @@ impl Game {
         let Some(info) = self.vehicle_info(tribe, v.vtype) else {
             return;
         };
-        let s = self.strength_at(owner, pos);
+        let s = if self.numbers().machines_strength != 0 { self.strength_at(owner, pos) } else { 256 };
         let damage = ((s * info.damage + 127) >> 8).max(1);
         let tpos = self.entities.get(t).unwrap().pos;
         let missile = crate::military::missile::of_vehicle(v.vtype == vt::WARSHIP, tribe);
@@ -1760,6 +1779,7 @@ impl Game {
                     // (a big house reaches farther from its middle than that)
                     let whole = || self.house_at(*at).filter(|&o| self.vehicle_target_prio(*player, warship, o).is_some());
                     let t = t.or_else(|| self.tweaks.small_repairs.then(whole)?);
+                    let t = t.or_else(|| self.order_building(*player, *at));
                     let Some(t) = t else { continue };
                     let uid = self.entities.get(t).unwrap().uid;
                     self.cancel_vehicle_order(id);

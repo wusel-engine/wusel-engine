@@ -82,7 +82,7 @@ impl Game {
         let Some(b) = self.entities.building(id) else {
             return;
         };
-        if b.site.is_some() || !products(b.btype).contains(&vtype) {
+        if (b.site.is_some() && !self.tweaks.site_settings) || !products(b.btype).contains(&vtype) {
             return;
         }
         if delta > 0 && self.entities.get(id).is_some_and(|e| self.is_forbidden_vehicle(e.owner, vtype)) {

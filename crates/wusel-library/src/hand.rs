@@ -73,6 +73,8 @@ pub(crate) struct Hand<'a> {
     pub check: &'a Check,
     pub glance: &'a Check,
     pub index: &'a Index,
+    /// The same with what the collections say.
+    pub all: &'a Index,
     pub watch: &'a Watch<'a>,
     /// Now the maps are being read.
     pub checking: &'a dyn Fn(),
@@ -288,7 +290,9 @@ impl Hand<'_> {
         let campaign = parcel.source.is_some_and(|k| k.kind == Sort::Campaign);
         let mut groups: BTreeMap<(Option<&str>, String), Vec<InstalledMap>> = BTreeMap::new();
         for m in maps {
-            let entry = whole.or_else(|| if campaign { None } else { of_list(self.index, &m) });
+            // (a whole collection stays together; one map of it has its own name)
+            let one = || by_hash(self.all, &m.sha256).filter(|_| number == 1);
+            let entry = whole.or_else(|| if campaign { None } else { of_list(self.index, &m).or_else(one) });
             let game = if entry.is_some() { String::new() } else { m.facts.game.clone() };
             groups.entry((entry.map(|e| e.id.as_str()), game)).or_default().push(m);
         }
@@ -296,9 +300,13 @@ impl Hand<'_> {
         // Those nobody knows come last, the most of them at the very end:
         // they also get what is left, such as the texts of a campaign.
         groups.sort_by_key(|((id, _), maps)| (id.is_none(), maps.len()));
-        let put = |work: Work, files: Vec<Unpacked>, id: Option<&str>, maps: Vec<InstalledMap>| -> Result<String> {
-            let entry = id.and_then(|id| self.index.get(id)).cloned().unwrap_or_else(|| self.own_entry(&parcel, &maps));
+        let put = |work: Work, mut files: Vec<Unpacked>, id: Option<&str>, mut maps: Vec<InstalledMap>| -> Result<String> {
+            let entry = id.and_then(|id| self.all.get(id)).cloned().unwrap_or_else(|| self.own_entry(&parcel, &maps));
             let version = version_of(&entry, &parcel.hash, &maps);
+            if !campaign {
+                let title = id.filter(|_| maps.len() == 1 && entry.kind == Kind::Map).map(|_| entry.title.show(wusel_catalog::Language::English));
+                read_well(&work, &mut files, &mut maps, title)?;
+            }
             let new = store::install(self.folders, work, &entry, &version, &Content { files }, maps)?;
             if id.is_none() && parcel.source.is_some() {
                 self.replace(&new);
@@ -366,9 +374,11 @@ impl Hand<'_> {
 
     /// Nothing is there under this id, or something that is mostly the same.
     fn is_newer(&self, id: &str, maps: &[InstalledMap]) -> bool {
-        let new: HashSet<&str> = maps.iter().map(|m| m.file.as_str()).collect();
+        // (older releases kept the names in small letters)
+        let plain = |m: &InstalledMap| unpack::safe_path(&m.file);
+        let new: HashSet<String> = maps.iter().map(plain).collect();
         let old = store::entries(&self.folders.maps.join(id));
-        old.iter().filter_map(|v| store::read(v).ok()).all(|o| 2 * o.maps.iter().filter(|m| new.contains(m.file.as_str())).count() >= o.maps.len())
+        old.iter().filter_map(|v| store::read(v).ok()).all(|o| 2 * o.maps.iter().filter(|m| new.contains(&plain(m))).count() >= o.maps.len())
     }
 
     fn replace(&self, new: &Installed) {
@@ -511,6 +521,30 @@ fn version_of(entry: &Entry, file: &str, maps: &[InstalledMap]) -> String {
     let hash = entry.get.as_ref().map(|g| g.sha256.as_str()).filter(|h| *h == file || maps.iter().any(|m| m.sha256 == *h));
     let only = if let [m] = maps { m.sha256.as_str() } else { file };
     short(hash.unwrap_or(only))
+}
+
+/// Maps of Settlers III and IV are called what their files are called: these get back the names they had, or
+/// the title that a list knows for the only one (a browser may have made a number of it).
+fn read_well(work: &Work, files: &mut [Unpacked], maps: &mut [InstalledMap], title: Option<&str>) -> Result<()> {
+    let mut taken: HashSet<String> = files.iter().map(|f| f.name.to_lowercase()).collect();
+    for m in maps.iter_mut().filter(|m| matches!(&*m.facts.game, "s3" | "s4")) {
+        let name = names::readable(title.unwrap_or(&m.was));
+        let ending = m.file.rsplit_once('.').map_or("map", |f| f.1);
+        let new = format!("{}{name}.{ending}", store::before(&m.file));
+        let (low, now) = (new.to_lowercase(), m.file.to_lowercase());
+        // (some systems take a.map and A.map for the same file)
+        if name.is_empty() || new == m.file || (low != now && taken.contains(&low)) {
+            continue;
+        }
+        fs::rename(work.path().join(&m.file), work.path().join(&new))?;
+        taken.remove(&now);
+        taken.insert(low);
+        if let Some(f) = files.iter_mut().find(|f| f.name == m.file) {
+            f.name.clone_from(&new);
+        }
+        m.file = new;
+    }
+    Ok(())
 }
 
 fn move_maps(from: &Work, to: &Work, maps: &[InstalledMap], content: &mut Content) -> Result<Vec<Unpacked>> {

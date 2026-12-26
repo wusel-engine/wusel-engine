@@ -40,7 +40,7 @@ static OWN: LazyLock<Own> = LazyLock::new(|| {
 });
 
 /// What everybody has in Lua, and what texts can do.
-pub(super) fn globals() -> impl Iterator<Item = &'static str> {
+pub fn globals() -> impl Iterator<Item = &'static str> {
     OWN.globals.iter().map(String::as_str)
 }
 
@@ -57,6 +57,21 @@ const GONE: [(&str, &str); 6] = [
     ("io", "a script knows no files"),
     ("require", "a script is one text"),
 ];
+
+/// What to use instead of something other programs in Lua have.
+pub fn instead(name: &str) -> Option<&'static str> {
+    GONE.iter().find(|g| g.0 == name).map(|g| g.1)
+}
+
+/// The names outside of all functions that a script reads and sets. `Err`: it cannot be read at all.
+pub fn read(source: &str) -> Result<wusel_lua::Globals, Found> {
+    wusel_lua::globals("script", source.as_bytes()).map_err(|e| {
+        let mut parts = e.splitn(3, ':');
+        let (_, line, text) = (parts.next(), parts.next().and_then(|n| n.trim().parse().ok()), parts.next());
+        let text = text.unwrap_or(&e).trim().to_owned();
+        Found { line: line.unwrap_or(0), text, is_error: true }
+    })
+}
 
 /// What stands in the braces that begin at the word `i`, each with its first word and the one after
 /// its last, and the brace that closes them. `is`: whether a word is this sign; `count`: of all words.
@@ -240,14 +255,9 @@ impl Look<'_> {
 /// All mistakes, in the order of the lines. `areas`: those of the map.
 pub fn check(source: &str, areas: &[String]) -> Vec<Found> {
     // (without this nothing else can be found)
-    let globals = match wusel_lua::globals("script", source.as_bytes()) {
+    let globals = match read(source) {
         Ok(g) => g,
-        Err(e) => {
-            let mut parts = e.splitn(3, ':');
-            let (_, line, text) = (parts.next(), parts.next().and_then(|n| n.trim().parse().ok()), parts.next());
-            let text = text.unwrap_or(&e).trim().to_owned();
-            return vec![Found { line: line.unwrap_or(0), text, is_error: true }];
-        }
+        Err(f) => return vec![f],
     };
     let Ok(all) = wusel_lua::words(source.as_bytes()) else { return Vec::new() };
     let mut l = Look { all: &all, found: Vec::new() };
@@ -299,7 +309,7 @@ pub fn check(source: &str, areas: &[String]) -> Vec<Found> {
         if !told.insert(name) {
             continue;
         }
-        let instead = GONE.iter().find(|g| g.0 == name).map(|g| format!(": {}", g.1)).unwrap_or_else(|| {
+        let instead = instead(name).map(|i| format!(": {i}")).unwrap_or_else(|| {
             let there = api::rows().iter().filter(|r| r.of == Of::Global).map(|r| r.name).chain(OWN.globals.iter().map(String::as_str));
             words::did_you_mean(name, there.chain(locals.iter().map(String::as_str)))
         });

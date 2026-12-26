@@ -923,8 +923,8 @@ impl<'a> Maker<'a> {
                     let w = if list_left { s.inner(wl) } else { iw };
                     // (a card would be alone on a phone)
                     let shelved = has_pictures(l) && w > 520.0 && s.h > 420.0 && !s.side;
-                    // (in a large window what narrows the list down waits behind its button rather than leave little of it)
-                    let much = self.room.w >= skin::TELLS && has(&|p| p.slot == "filter");
+                    // (in a large window, or with many of them, the filters wait behind their button rather than leave little of the list)
+                    let much = skin::many_filters(self.page) || self.room.w >= skin::TELLS && has(&|p| p.slot == "filter");
                     let (cards, few) = if much { (460.0f32, 6.0) } else { (230.0, 2.5) };
                     let least = if shelved { cards.min(s.h * 0.42) } else { low(few) };
                     // (boards on a map must not hide the whole land)

@@ -512,6 +512,59 @@ pub const NEVER: Text = ["never", "nie", "nunca", "jamais", "никогда", "�
 pub const NO_PLACE: Text = ["no place for", "kein Platz für", "sin sitio para", "pas de place pour", "нет места для", "没有位置："];
 pub const NOT_REACHED: Text = ["not reached", "nicht erreicht", "no alcanzada", "pas atteinte", "не достигнут", "未达到"];
 
+// ------------------------------------------------------------------ the script
+
+pub const FOR_AUTHORS: Text = ["For those who write programs", "Für alle, die programmieren", "Para quienes programan", "Pour ceux qui programment", "Для тех, кто программирует", "写给会编程的人"];
+pub const SCRIPT: Text = ["Script", "Skript", "Script", "Script", "Скрипт", "脚本"];
+pub const SCRIPT_HELP: Text = [
+    "A program in Lua beside plan and rules, for everything they cannot say. Nobody needs one.",
+    "Ein Programm in Lua neben Plan und Regeln, für alles, was sie nicht ausdrücken können. Niemand braucht eins.",
+    "Un programa en Lua junto al plan y las reglas, para todo lo que no pueden expresar. Nadie lo necesita.",
+    "Un programme en Lua à côté du plan et des règles, pour tout ce qu'ils ne peuvent pas dire. Personne n'en a besoin.",
+    "Программа на Lua рядом с планом и правилами — для всего, что ими не выразить. Она никому не обязательна.",
+    "除计划和规则外的 Lua 程序，用来表达它们无法表达的内容。并非必需。",
+];
+pub const LINES: Text = ["Lines", "Zeilen", "Líneas", "Lignes", "Строк", "行数"];
+pub const MISTAKES: Text = ["Mistakes", "Fehler", "Errores", "Erreurs", "Ошибки", "错误"];
+pub const NO_LINES: Text = ["No script yet", "Noch kein Skript", "Aún no hay script", "Pas encore de script", "Скрипта пока нет", "还没有脚本"];
+pub const ABOUT_SCRIPTS: Text = [
+    "Write it in any program for texts and paste it here. Or put it as a file with the ending .lua into the folder “minds” beside the savegames: there it needs a head, computer{ name = \"Otter\" }, and every change counts as soon as the game starts again.",
+    "Schreib es in einem beliebigen Textprogramm und füge es hier ein. Oder leg es als Datei mit der Endung .lua in den Ordner „minds“ neben den Spielständen: Dort braucht es einen Kopf, computer{ name = \"Otter\" }, und jede Änderung gilt, sobald das Spiel neu startet.",
+    "Escríbelo en cualquier programa de textos y pégalo aquí. O ponlo como archivo terminado en .lua en la carpeta «minds» junto a las partidas guardadas: allí necesita una cabecera, computer{ name = \"Otter\" }, y cada cambio vale en cuanto el juego vuelve a empezar.",
+    "Écris-le dans n'importe quel programme de texte et colle-le ici. Ou mets-le comme fichier finissant par .lua dans le dossier « minds » à côté des sauvegardes : il lui faut alors un en-tête, computer{ name = \"Otter\" }, et chaque modification compte dès que le jeu redémarre.",
+    "Напиши его в любом текстовом редакторе и вставь сюда. Или положи файлом с окончанием .lua в папку «minds» рядом с сохранениями: там ему нужен заголовок computer{ name = \"Otter\" }, и каждое изменение действует после перезапуска игры.",
+    "可以在任何文本编辑器中编写并粘贴到这里。也可以作为以 .lua 结尾的文件放入存档旁边的“minds”文件夹：此时需要开头 computer{ name = \"Otter\" }，每次更改在重新启动游戏后生效。",
+];
+pub const WORDS: Text = ["What it can say", "Was es sagen kann", "Lo que puede decir", "Ce qu'il peut dire", "Что он умеет", "可用的函数"];
+pub const WORDS_HELP: Text = [
+    "All functions, each with an example. Pressing one copies the example.",
+    "Alle Funktionen, jede mit einem Beispiel. Drücken kopiert das Beispiel.",
+    "Todas las funciones, cada una con un ejemplo. Al pulsar se copia el ejemplo.",
+    "Toutes les fonctions, chacune avec un exemple. Appuyer copie l'exemple.",
+    "Все функции, каждая с примером. Нажатие копирует пример.",
+    "所有函数，均附示例。按下即可复制示例。",
+];
+pub const PASTE_SCRIPT: Text = ["Paste a script", "Skript einfügen", "Pegar un script", "Coller un script", "Вставить скрипт", "粘贴脚本"];
+pub const PASTE_SCRIPT_HELP: Text = [
+    "Takes the text on the clipboard as the script. “Undo” brings the old one back.",
+    "Nimmt den Text der Zwischenablage als Skript. „Rückgängig“ bringt das alte zurück.",
+    "Toma el texto del portapapeles como script. «Deshacer» recupera el anterior.",
+    "Prend le texte du presse-papiers comme script. « Annuler » ramène l'ancien.",
+    "Берёт текст из буфера обмена как скрипт. «Отменить» вернёт прежний.",
+    "将剪贴板中的文本作为脚本。可用“撤销”恢复原来的。",
+];
+pub const COPY_SCRIPT: Text = ["Copy the script", "Skript kopieren", "Copiar el script", "Copier le script", "Копировать скрипт", "复制脚本"];
+pub const COPY_SCRIPT_HELP: Text = [
+    "Puts it on the clipboard, to go on writing in another program.",
+    "Legt es in die Zwischenablage, um in einem anderen Programm weiterzuschreiben.",
+    "Lo pone en el portapapeles, para seguir escribiendo en otro programa.",
+    "Le met dans le presse-papiers, pour continuer à écrire dans un autre programme.",
+    "Помещает его в буфер обмена, чтобы писать дальше в другой программе.",
+    "放入剪贴板，以便在其他程序中继续编写。",
+];
+pub const NO_SCRIPT: Text = ["This cannot be a script:", "Das kann kein Skript sein:", "Esto no puede ser un script:", "Cela ne peut pas être un script :", "Это не может быть скриптом:", "这不是有效的脚本："];
+pub const EXAMPLE_COPIED: Text = ["The example is copied.", "Das Beispiel ist kopiert.", "El ejemplo está copiado.", "L'exemple est copié.", "Пример скопирован.", "示例已复制。"];
+
 /// Every text of this file that is not empty by accident, for the tests.
 #[cfg(test)]
 mod tests {
