@@ -1153,33 +1153,33 @@ mod tests {
         let houses = |noise: u16, work: bool| (0..10).map(|i| Due { noise: Noise::Theirs(noise), at: [i as f32 * 10.0, 0.0], work }).collect::<Vec<_>>();
         // one sound in the middle, in hundredths of what 127 is
         let one = 37.0 / 127.0 * 0.01;
-        let mut loud = |a: &mut Audio| (mixer.mix(100)[100] / one).round();
+        let mut loud = || (mixer.mix(100)[100] / one).round();
         // the original plays them all
         a.play_all(&view, houses(7, true));
-        assert!(loud(&mut a) > 9.0);
+        assert!(loud() > 9.0);
         a.sink.send(Cmd::StopAllFx);
-        loud(&mut a);
+        loud();
         a.keep_up();
         // one of those that begin together, and no more than three
         a.few_equal = true;
         for playing in [1.0, 2.0, 3.0, 3.0, 3.0] {
             a.play_all(&view, houses(7, true));
-            assert_eq!(loud(&mut a), playing);
+            assert_eq!(loud(), playing);
         }
         // others are heard beside them, and all of a fight
         a.play_all(&view, houses(8, true));
-        assert_eq!(loud(&mut a), 4.0);
+        assert_eq!(loud(), 4.0);
         a.play_all(&view, houses(7, false));
-        assert!(loud(&mut a) > 13.0);
+        assert!(loud() > 13.0);
         // when they have ended there is room for new ones
         for _ in 0..10 {
-            loud(&mut a);
+            loud();
         }
         a.keep_up();
         assert!(a.at_work.is_empty());
         a.settings.work = 50;
         a.play_all(&view, houses(7, true));
-        assert!((loud(&mut a) - 0.5).abs() <= 0.5);
+        assert!((loud() - 0.5).abs() <= 0.5);
         assert_eq!(a.at_work.len(), 1);
         a.settings.work = 0;
         a.play_all(&view, houses(8, true));

@@ -712,6 +712,7 @@ mod tests {
             language: 2,
             fx: Some(40),
             music: None,
+            work: Some(70),
             user_mp3: Some(true),
             ext_tips: false,
             show_messages: true,
