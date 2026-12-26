@@ -41,6 +41,8 @@ pub struct Memory {
     pub table: usize,
     /// What goes along with a report.
     pub report: Along,
+    /// All rules stand on the page of a match, not only the first ones.
+    pub all_rules: bool,
 }
 
 /// The page of random maps.
@@ -109,8 +111,10 @@ pub struct Plan {
     pub file: String,
     /// How a random map was made.
     pub recipe: Option<Recipe>,
-    /// The preset that counted; empty: one that is not here.
+    /// The preset whose rules counted; empty: one that is not here.
     pub preset: String,
+    /// It was chosen for this match, and is not the one that counts everywhere.
+    pub apart: bool,
     /// What this match had in other ways than that preset.
     pub own: BTreeMap<String, i32>,
     /// The host has drawn the areas of the teams.
@@ -141,6 +145,7 @@ impl Memory {
             computer: part(v, "computer"),
             table: part(v, "table"),
             report: part(v, "report"),
+            all_rules: part(v, "all_rules"),
         }
     }
 
@@ -164,6 +169,7 @@ impl Plan {
             file: part(v, "file"),
             recipe: part(v, "recipe"),
             preset: part(v, "preset"),
+            apart: part(v, "apart"),
             own: part(v, "own"),
             drawn: part(v, "drawn"),
             goods_chosen: part(v, "goods_chosen"),
@@ -247,9 +253,9 @@ const LISTS: [&str; 9] = ["campaigns", "maps", "library", "saves", "replays", "n
 impl Menu {
     // ---- what to keep ----
 
-    /// How this match differs from the preset that counts.
+    /// How this match differs from the preset for matches.
     pub(crate) fn own_rules(&self, s: &Setup) -> BTreeMap<String, i32> {
-        let Some(p) = self.world.presets.get(self.world.preset) else { return BTreeMap::new() };
+        let Some(p) = self.rules_preset() else { return BTreeMap::new() };
         let rules = self.world.options.iter().filter(|o| o.rule && o.presets.is_some());
         // (a proposed peace time comes from the preset, too)
         let rules = rules.filter(|o| o.key != "peace_time" || !self.proposes_peace());
@@ -277,7 +283,8 @@ impl Menu {
             path: at.on.path.clone(),
             file: at.on.path.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
             recipe: at.on.recipe.clone(),
-            preset: self.world.presets.get(self.world.preset).map(|p| p.id.clone()).unwrap_or_default(),
+            preset: self.rules_preset().map(|p| p.id.clone()).unwrap_or_default(),
+            apart: at.rules.like.is_some(),
             own: self.own_rules(s).into_iter().chain(self.chosen_peace(s)).collect(),
             drawn: self.areas_drawn(),
             goods_chosen: Some(at.goods.chosen),
@@ -306,7 +313,7 @@ impl Menu {
             m.new_map = Some(self.new_map_now());
         }
         m.computer.clone_from(&at.free.all);
-        m.table = at.table;
+        (m.table, m.all_rules) = (at.table, at.free.all_rules);
         m.report.clone_from(&at.report.along);
         for kind in LISTS {
             self.keep_list(&mut m, kind, self.list_left(kind));
@@ -385,7 +392,7 @@ impl Menu {
     /// Before anybody has touched anything.
     pub(crate) fn recall_pages(&mut self) {
         let m = self.world.memory.clone();
-        (self.at.free.all, self.at.table) = (m.computer, m.table);
+        (self.at.free.all, self.at.table, self.at.free.all_rules) = (m.computer, m.table, m.all_rules);
         self.at.report.along = m.report;
         self.at.generator.group = m.random.group;
         self.at.generator.locks = m.random.locks;

@@ -817,8 +817,14 @@ pub fn numbers(game: GameId) -> wusel_match::Changes {
 /// begun with (a savegame may be older than the preset), and what else its
 /// players share.
 pub fn session_rules(m: &Match) -> Vec<(String, i32)> {
+    session_rules_as(m, &[])
+}
+
+/// The same for a match that begins as it was `agreed` on in its room: the match itself does not
+/// know all of that (how fast it runs).
+pub fn session_rules_as(m: &Match, agreed: &[(String, i32)]) -> Vec<(String, i32)> {
     let mut all = rules(&m.games());
-    for (key, v) in wusel_match::options::of(m) {
+    for (key, v) in agreed.iter().cloned().chain(wusel_match::options::of(m)) {
         if let Some(r) = all.iter_mut().find(|r| r.0 == key) {
             r.1 = v;
         }

@@ -141,6 +141,9 @@ impl Menu {
 
     /// A short list next to a cell.
     pub(crate) fn choose(&self, cell: &str, _seat: usize) -> Option<Page> {
+        if let Some(page) = self.goal_sheet(cell) {
+            return Some(page);
+        }
         if let Some(key) = cell.strip_prefix("opt:") {
             let o = self.world.options.iter().find(|o| o.key == key)?;
             let items = self.people_items(o);
@@ -212,7 +215,7 @@ impl Menu {
             "preset-other" => return self.other_chosen(ui, seat, choice),
             "show-door" => return self.show_door_chosen(ui, choice),
             // as if somebody had gone there with the arrows
-            "filter:group" | "category" | "group" => {
+            "filter:group" | "category" | "group" | "opt:goal" | "wl-goal" => {
                 let e = Event { seat, page: id(self.page()), id: id(cell), index: 0, what: What::Choose(choice) };
                 return self.event(ui, &e);
             }

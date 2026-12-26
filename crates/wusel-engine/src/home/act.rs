@@ -180,7 +180,8 @@ impl Home {
                     Ok(_) => {}
                     Err(e) => self.error(&e.to_string()),
                 }
-                self.preset_changed();
+                // (the window may be another)
+                self.acts.push(Act::Display);
             }
             Out::DeletePreset { id, kept } => {
                 let store = options::store();
@@ -214,7 +215,7 @@ impl Home {
                 if let Some(p) = options::store().load(&id) {
                     options::set_active(p);
                 }
-                self.preset_changed();
+                self.acts.push(Act::Display);
                 self.options_changed();
             }
             Out::CampaignPreset(n) => settings::update(|s| s.campaign_preset = n.min(2) as u8),
@@ -721,24 +722,6 @@ impl Home {
         self.saves_changed();
         self.menu.speak(&mut self.ui, say());
         self.games_changed();
-    }
-
-    /// Another preset counts: so do its numbers, and the window may be
-    /// another.
-    fn preset_changed(&mut self) {
-        let Some(game) = self.map.as_ref().map(HostMap::game) else { return };
-        if self.menu.world.machine == 0
-            && let Some(s) = self.menu.world.setup.as_mut().filter(|s| !s.campaign)
-        {
-            for game in online::played_on(game) {
-                s.set_changes(game, options::numbers(game));
-            }
-            if let Some(Room::Host { lobby, .. }) = &mut self.rooms.room {
-                let s = s.clone();
-                lobby.change(|l| *l = s);
-            }
-        }
-        self.acts.push(Act::Display);
     }
 
     // ---- people ----

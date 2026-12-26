@@ -55,7 +55,7 @@ pub use preset::{BUILTIN, DEFAULT, Difference, Preset, ORIGINALS, RECOMMENDED, V
 pub use mark::{Mark, clean_group, in_order, short_list};
 pub use store::Store;
 use table::ROWS;
-pub use table::{BECAME, EXPERIMENTAL, GENERAL, GROUPS, Group, MATCH, OPTIONS, TOGETHER, TOPICS};
+pub use table::{BECAME, BESIDE, EXPERIMENTAL, GENERAL, GROUPS, Group, MATCH, OPTIONS, TOGETHER, TOPICS};
 pub use text::Report;
 pub use wusel_stats::{Changes, Stat, Unit};
 
@@ -311,6 +311,22 @@ pub fn search(query: &str, games: &[Game], text: impl Fn(&str) -> String) -> Vec
         words.iter().all(|w| all.contains(w.as_str()))
     };
     list(games, None).filter(hit).collect()
+}
+
+/// The built-in preset that these rules of a match are most like, Recommended before the others, and how many
+/// of them are different. What is only [`BESIDE`] them says nothing about it.
+pub fn most_like(rules: &[(String, i32)], game: Game) -> (usize, usize) {
+    let differs = |(key, v): &(String, i32), base: usize| {
+        let Some(o) = find(key).filter(|o| o.scope == Scope::Rule && o.fits(&[game]) && !BESIDE.contains(&o.key)) else { return false };
+        let means = |v: i32| match o.kind {
+            Kind::Amount(a) if v == 0 => a.original,
+            _ => o.in_games(v, &[game]),
+        };
+        // (what is still being tried out is not there unless somebody asks for it)
+        means(*v) != means(o.presets[base]) && !(*v == 0 && EXPERIMENTAL.contains(&o.key))
+    };
+    let odd = |base: usize| (base, rules.iter().filter(|r| differs(r, base)).count());
+    [RECOMMENDED, VANILLA_PLUS, VANILLA].map(odd).into_iter().min_by_key(|x| x.1).unwrap_or((RECOMMENDED, 0))
 }
 
 /// The value of an option in the rules of a match (key, value). What they do

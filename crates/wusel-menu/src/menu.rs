@@ -4,7 +4,7 @@
 
 use crate::{
     out::{EditionStep, Out, OwnStep},
-    pages::{Pages, free::Seated},
+    pages::{Pages, free::{MORE_RULES, Seated}},
     words::{self, Say},
     world::*,
 };
@@ -772,7 +772,7 @@ impl Menu {
                 if e.what == What::Focus {
                     return;
                 }
-                let stays = matches!(&*slot, "search" | "people" | "list") || name.starts_with("go:") || slot == "filters" && (name.starts_with("filter:") || name == "unfilter");
+                let stays = matches!(&*slot, "search" | "people" | "list") || name.starts_with("go:") || slot == "filters" && (name.starts_with("filter:") || name == "unfilter") || name == MORE_RULES;
                 if self.page() == "mind" {
                     // (the page has buttons that change something in it, too)
                     self.on_insert(ui, e);

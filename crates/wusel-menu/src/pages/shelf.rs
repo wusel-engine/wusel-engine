@@ -19,8 +19,7 @@ use std::{
 };
 use wusel_catalog::fold;
 use wusel_input::action::Action;
-use wusel_match::setup::RulesName;
-use wusel_options::{BUILTIN, clean_name, former, in_order, originals, short_list, working, working_id};
+use wusel_options::{BUILTIN, former, in_order, originals, short_list, working};
 use wusel_ui::{
     node::{Id, Sign},
     page::*,
@@ -148,6 +147,8 @@ pub struct Chooser {
     pub compares: bool,
     /// Only those at hand, and a way to all of them.
     pub few: bool,
+    /// Only for the rules of the match that is being arranged.
+    pub rules: bool,
 }
 
 fn games_of(tags: impl Iterator<Item = &'static str>) -> u8 {
@@ -179,32 +180,8 @@ impl Menu {
 
     /// What somebody calls their own. The one of the first start has its name in the language of that
     /// day: everybody reads it in theirs.
-    fn own_name(&self, name: &str) -> String {
+    pub(super) fn own_name(&self, name: &str) -> String {
         originals(name).map_or_else(|| name.into(), |rest| self.t("manner-old") + rest)
-    }
-
-    /// What the preset of this machine is called, for the others.
-    pub(crate) fn rules_called(&self, changed: bool) -> RulesName {
-        let Some(p) = self.world.presets.get(self.world.preset) else { return RulesName::default() };
-        let of = working(&p.id).or_else(|| former(&p.id)).map(working_id);
-        match of.or_else(|| p.built_in.then(|| p.id.clone())) {
-            Some(id) => RulesName { id, name: String::new(), changed },
-            None => RulesName { id: String::new(), name: p.name.clone(), changed },
-        }
-    }
-
-    /// The same, read by anybody; `None` if the host's release does not say it.
-    pub(crate) fn rules_name(&self, c: &RulesName) -> Option<String> {
-        let built_in = |n: usize| self.t(&format!("preset-{}", BUILTIN[n]));
-        let changed = |name: String| self.tw("preset-own", &[("name", &name)]);
-        if let Some(base) = working(&c.id) {
-            return Some(changed(built_in(base)));
-        }
-        let name = match BUILTIN.iter().position(|b| *b == c.id) {
-            Some(n) => built_in(n),
-            None => Some(self.own_name(&clean_name(&c.name))).filter(|n| !n.is_empty())?,
-        };
-        Some(if c.changed { changed(name) } else { name })
     }
 
     /// One line about it.
@@ -306,7 +283,8 @@ impl Menu {
     pub(crate) fn preset_items(&self, name: &'static str, l: &List, shown: &Shown, picked: Option<&std::collections::BTreeSet<String>>) -> Items {
         let find = fold(&l.text);
         let words: Vec<&str> = find.split_whitespace().collect();
-        let used = self.world.presets.get(self.world.preset).map_or("", |p| p.id.as_str());
+        let of_rules = name == "preset-choice" && self.at.preset.rules;
+        let used = if of_rules { self.rules_in_use() } else { self.world.presets.get(self.world.preset).map_or(String::new(), |p| p.id.clone()) };
         let mut items = self.kept(name, l, || {
             let all = self.shelf(shown, &l.text).into_iter().filter(|(p, _)| picked.is_none() || !p.built_in);
             let row = |(p, f): (&Preset, Arc<Facts>)| {
@@ -418,7 +396,7 @@ impl Menu {
         }
         let c = &mut self.at.preset;
         let chosen = self.world.presets.get(self.world.preset).map_or(String::new(), |p| format!("preset:{}", p.id));
-        (c.compares, c.few, c.list) = (compares, !compares, List { chosen, ..List::default() });
+        (c.compares, c.few, c.rules, c.list) = (compares, !compares, false, List { chosen, ..List::default() });
         self.open(ui, "preset");
     }
 
@@ -427,15 +405,21 @@ impl Menu {
     pub(crate) fn preset_page(&self) -> Page {
         let c = &self.at.preset;
         if c.few {
-            return self.few_presets(&c.list);
+            return if c.rules { self.rules_page(&c.list) } else { self.few_presets(&c.list) };
         }
         let items = self.preset_items("preset-choice", &c.list, &c.shown, None);
-        let mut p = Page::new("preset", "preset", &self.t(if c.compares { "preset-compare" } else { "preset-choose" }));
-        let seen = self.seen_row(&items, &c.list).and_then(|n| self.preset_named(&n));
+        let title = match () {
+            _ if c.rules => "rules-choose",
+            _ if c.compares => "preset-compare",
+            _ => "preset-choose",
+        };
+        let mut p = Page::new("preset", "preset", &self.t(title));
+        let seen = self.seen_row(&items, &c.list).and_then(|n| Some((self.preset_named(&n)?, n)));
         match seen {
-            Some(x) => {
+            Some((x, name)) => {
                 let first = items.chosen.map_or(Id::NONE, |n| items.items[n].id);
-                p = p.with("list", Body::Items(items)).with("story", self.preset_story(x, None)).first(first);
+                let story = self.story_of_rules(&name).filter(|_| c.rules);
+                p = p.with("list", Body::Items(items)).with("story", story.unwrap_or_else(|| self.preset_story(x, None))).first(first);
             }
             None => p = p.with("story", self.empty("no-hits", "no-hits-text")).first("search"),
         }
@@ -502,6 +486,7 @@ impl Menu {
                     ui.focus(e.seat, items.items[n].id, 0);
                 }
             }
+            (What::Press, _) if self.at.preset.rules && self.on_rules(name) => self.back(ui),
             (What::Press, _) if name.starts_with("preset:") => {
                 let Some(n) = self.preset_at(&name[7..]) else { return };
                 if self.at.preset.compares {

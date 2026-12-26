@@ -17,7 +17,7 @@ use wusel_catalog::{
 use wusel_match::{
     GameId, Match, Order,
     ai::{self, About, Ai, Brain, Cheat, Computer},
-    setup::{Device, Map as Place, Setup, Tribe, Wish},
+    setup::{Device, Map as Place, RulesName, Setup, Tribe, Wish},
     starts::{self, Area, Rect, Spots},
 };
 use wusel_stats::{Changes, Stat, Subject, Unit};
@@ -87,6 +87,74 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("opt-start-apart-desc", "Nobody may begin nearer than this.", "Niemand darf näher beginnen."),
     ("opt-start-secret", "Hidden places", "Verdeckte Plätze"),
     ("opt-start-secret-desc", "You see only the places of your own team.", "Du siehst nur die Plätze deines eigenen Teams."),
+    ("opt-peace-time", "Peace time", "Friedenszeit"),
+    (
+        "opt-peace-time-desc",
+        "Until this minute nobody can hurt, rob or take land from another side. A clock shows how long it lasts.",
+        "Bis zu dieser Minute kann niemand einer anderen Seite schaden, sie bestehlen oder ihr Land nehmen. Eine Uhr zeigt die Restzeit.",
+    ),
+    ("sp-off", "Off", "Aus"),
+    ("opt-peace-time-10", "10 minutes", "10 Minuten"),
+    ("opt-peace-time-20", "20 minutes", "20 Minuten"),
+    ("opt-same-tribes", "Choice of tribes", "Wahl der Völker"),
+    (
+        "opt-same-tribes-desc",
+        "Everybody chooses. The same for allies or for all. Every tribe in each team: computer players take what is missing. Or chance decides and both sides are alike: whoever is opposite you gets your tribe.",
+        "Jeder wählt selbst. Dasselbe für Verbündete oder alle. Alle Völker in jedem Team: Computerspieler nehmen, was fehlt. Oder der Zufall wählt, und beide Seiten sind gleich: Wer dir gegenüber ist, bekommt dein Volk.",
+    ),
+    ("opt-same-tribes-free", "Everybody chooses", "Jeder wählt selbst"),
+    ("opt-same-tribes-team", "The same for each team", "Gleich in jedem Team"),
+    ("opt-same-tribes-all", "The same for all", "Gleich für alle"),
+    ("opt-same-tribes-each", "Every tribe in each team", "Jedes Volk in jedem Team"),
+    ("opt-same-tribes-mirrored", "By chance, both sides alike", "Zufall, beide Seiten gleich"),
+    ("opt-goal", "Goal of the match", "Spielziel"),
+    ("opt-goal-desc", "How a free match is won.", "Wie ein freies Spiel gewonnen wird."),
+    (
+        "opt-goal-words",
+        "Territorial Lord, Territorial Time, Collectors, Last one standing, the usual one, win condition",
+        "Landherr, Landherr (Zeit), Sammler, Wer zuletzt steht, wie üblich, Siegbedingung",
+    ),
+    ("opt-goal-usual", "Defeat all opponents", "Alle Gegner besiegen"),
+    ("opt-goal-usual-help", "The last team left wins.", "Das Team, das als letztes übrig bleibt, gewinnt."),
+    ("opt-goal-territorial-lord", "More land than all others", "Mehr Land als alle anderen"),
+    (
+        "opt-goal-territorial-lord-help",
+        "Whoever holds more than half of the land for 20 minutes without a break wins. Water does not count.",
+        "Wer 20 Minuten ohne Unterbrechung mehr als die Hälfte des Landes hält, gewinnt. Wasser zählt nicht.",
+    ),
+    ("opt-goal-territorial-time", "Most land after a time", "Nach einer Zeit das meiste Land"),
+    (
+        "opt-goal-territorial-time-help",
+        "Whoever has the most land after { $time } wins, or whoever holds more than half of it for 20 minutes without a break before that. Water does not count.",
+        "Wer nach { $time } das meiste Land hat, gewinnt – oder wer vorher 20 Minuten ohne Unterbrechung mehr als die Hälfte hält. Wasser zählt nicht.",
+    ),
+    ("opt-goal-collectors", "Most goods in stock", "Die meisten Waren im Vorrat"),
+    (
+        "opt-goal-collectors-help",
+        "Every good in stock counts, and more the more work is in it. Whoever has the most points after { $time } wins.",
+        "Jede Ware im Vorrat zählt, und zwar umso mehr, je mehr Arbeit in ihr steckt. Wer nach { $time } die meisten Punkte hat, gewinnt.",
+    ),
+    ("opt-goal-most-settlers", "Most settlers", "Die meisten Siedler"),
+    (
+        "opt-goal-most-settlers-help",
+        "All settlers and soldiers count. Whoever has the most after { $time } wins.",
+        "Alle Siedler und Soldaten zählen. Wer nach { $time } die meisten hat, gewinnt.",
+    ),
+    ("opt-goal-last-soldier", "Last one with soldiers", "Als Letzter noch Soldaten haben"),
+    (
+        "opt-goal-last-soldier-help",
+        "Whoever loses the last tower is not out yet: as long as there are soldiers, 10 minutes are left to take or build another one. The last team wins.",
+        "Wer den letzten Turm verliert, ist noch nicht draußen: Solange es Soldaten gibt, bleiben 10 Minuten, um einen anderen zu erobern oder zu bauen. Die letzte Mannschaft gewinnt.",
+    ),
+    ("opt-goal-time", "Time until the goal", "Zeit bis zum Ziel"),
+    (
+        "opt-goal-time-desc",
+        "When a match with a time is decided: Most land after a time, Most goods in stock and Most settlers. If two are even then, it goes on until one of them is ahead.",
+        "Wann ein Spiel mit Zeit entschieden wird: Nach einer Zeit das meiste Land, Die meisten Waren im Vorrat und Die meisten Siedler. Haben dann zwei gleich viel, geht es weiter, bis einer vorne liegt.",
+    ),
+    ("opt-economy-match-120", "2 hours", "2 Stunden"),
+    ("opt-economy-match-30", "30 minutes", "30 Minuten"),
+    ("opt-economy-match-60", "1 hour", "1 Stunde"),
     ("quality-low", "Low", "Niedrig"),
     ("quality-medium", "Medium", "Mittel"),
     ("quality-high", "High", "Hoch"),
@@ -246,6 +314,23 @@ fn options() -> Vec<Opt> {
         option("guests", "optcat-general", OptKind::Switch, None, 0),
         option("updates", "optcat-general", OptKind::Switch, None, 1),
         Opt { off: Some("Your launcher decides this.".into()), ..option("crashes", "optcat-general", OptKind::Switch, None, 1) },
+    ]
+}
+
+/// What people choose for a match with others: the first rules on its page, and how it is won.
+fn rules_of_matches() -> Vec<Opt> {
+    let rule = |key: &str, games: &[GameId], names: &[(&str, &str)], usual: i32| {
+        let kind = OptKind::Choice(names.iter().map(|n| Named::key(n.0, n.1)).collect());
+        Opt { rule: true, lobby: true, games: games.to_vec(), ..option(key, "optcat-rules", kind, Some([0, 0, usual]), usual) }
+    };
+    let tribes = ["free", "team", "all", "each", "mirrored"].map(|n| (n, format!("opt-same-tribes-{n}")));
+    let goals = ["usual", "territorial-lord", "territorial-time", "collectors", "most-settlers", "last-soldier"].map(|n| (n, format!("opt-goal-{n}")));
+    let both = [GameId::S3, GameId::S4];
+    vec![
+        rule("peace_time", &[], &[("off", "sp-off"), ("10", "opt-peace-time-10"), ("20", "opt-peace-time-20")], 0),
+        rule("same_tribes", &[], &tribes.each_ref().map(|n| (n.0, n.1.as_str())), 4),
+        rule("goal", &both, &goals.each_ref().map(|n| (n.0, n.1.as_str())), 0),
+        rule("goal_time", &both, &[("120", "opt-economy-match-120"), ("30", "opt-economy-match-30"), ("60", "opt-economy-match-60")], 0),
     ]
 }
 
@@ -569,6 +654,7 @@ pub fn full() -> World {
         broken: (n == 4).then(|| "The files of Settlers III are missing.".into()),
         picture: (n % 4 > 0).then(|| Picture::Save(format!("save-{n}"))),
         cheated: n % 8 == 2,
+        rules: (n % 5 > 0).then(|| RulesName { id: ["recommended", "vanilla"][n % 2].into(), name: String::new(), changed: n % 5 == 3 }),
     };
     let replay = |n: usize| Replay {
         id: format!("replay-{n}"),
@@ -993,6 +1079,7 @@ pub fn land(game: GameId) -> crate::world::Land {
 /// files, somebody who is not ready, a computer player that cheats.
 pub fn room_world() -> World {
     let mut w = full();
+    w.options.extend(rules_of_matches());
     let entry = w.maps.iter().find(|m| m.players == 6 && m.game == GameId::S4).cloned();
     let mut s = entry.map_or_else(Setup::default, |m| setup(&m));
     s.machines[0].games = w.have();
@@ -1012,7 +1099,8 @@ pub fn room_world() -> World {
     s.starts.kind = starts::Kind::Areas;
     let area = |team: u8, left: u16| Area { team, rect: Rect { left, top: 10, width: 46, height: 100 } };
     s.starts.areas = vec![area(2, 10), area(1, 70)];
-    s.options = vec![("start_kind".into(), 2), ("start_choose".into(), 0)];
+    s.options = vec![("start_kind".into(), 2), ("start_choose".into(), 0), ("same_tribes".into(), 0)];
+    s.called = RulesName { id: "recommended".into(), ..RulesName::default() };
     if let Some(Ok(mode)) = w.modes.iter().find(|f| f.id == "king-of-the-hill").map(|f| f.mode.clone()) {
         s.add_mode(mode);
     }

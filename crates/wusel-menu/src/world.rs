@@ -16,7 +16,7 @@ use wusel_input::{icon::Icon, kind::PadKind};
 use wusel_match::{
     GameId,
     ai::Cheat,
-    setup::{Device, Setup, Tribe},
+    setup::{Device, RulesName, Setup, Tribe},
     starts::Spots,
 };
 pub use crate::memory::{Left, Memory, NewMap, Plan, Random};
@@ -670,6 +670,8 @@ pub struct Save {
     pub picture: Option<Picture>,
     /// Somebody cheated in the match.
     pub cheated: bool,
+    /// What the rules of the match are called. (Older ones do not say it.)
+    pub rules: Option<RulesName>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

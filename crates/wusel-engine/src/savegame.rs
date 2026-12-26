@@ -6,6 +6,7 @@ use wusel_game::rules::Rules;
 use std::path::Path;
 use wusel_match::{GameId, Match, Rulebook};
 use wusel_match::ai::Crew;
+use wusel_match::setup::RulesName;
 use std::sync::Arc;
 
 /// Files written up to 0.2.22: no format version; their layout is found
@@ -154,6 +155,19 @@ pub struct Head {
     pub cheated: bool,
     /// It goes on from a replay.
     pub again: bool,
+    /// What the rules of the match are called; nothing in those of older versions.
+    pub rules: Option<RulesName>,
+}
+
+/// The built-in preset whose rules a match has, or is most like. The savegame itself has the rules.
+fn rules_of(m: &Match) -> Option<RulesName> {
+    let (all, games) = (wusel_match::options::of(m), m.games());
+    if all.is_empty() {
+        return None;
+    }
+    let (base, others) = wusel_options::most_like(&all, games[0].into());
+    let changed = others > 0 || games.iter().any(|g| !m.changes(*g).is_empty());
+    Some(RulesName { id: wusel_options::BUILTIN[base].into(), name: String::new(), changed })
 }
 
 impl Head {
@@ -290,7 +304,7 @@ fn save_match(m: &Match, crew: &[u8], texture_set: u32, desk: &Desk) -> Result<V
     let with = games[1..].to_vec();
     let (map, people) = (desk.map.clone(), desk.people.clone());
     let (mission, cheated) = (desk.mission.clone(), m.cheats().used());
-    let head = Head { game: Some(games[0]), map, seconds, with, texture_set, people, mission, again: desk.again, cheated };
+    let head = Head { game: Some(games[0]), map, seconds, with, texture_set, people, mission, again: desk.again, cheated, rules: rules_of(m) };
     let head = serde_json::to_vec(&head)?;
     out.extend_from_slice(&(head.len() as u32).to_le_bytes());
     out.extend_from_slice(&head);
@@ -437,7 +451,7 @@ fn save_s4(m: &Match, crew: &[u8], texture_set: u32, desk: &Desk) -> Result<Vec<
     // show, at the end, where earlier versions do not look
     let seconds = (m.tick() as u64 * m.tick_ms() as u64 / 1000) as u32;
     let (map, mission) = (desk.map.clone(), desk.mission.clone());
-    let head = Head { game: Some(GameId::S4), map, seconds, texture_set, mission, again: desk.again, cheated: m.cheats().used(), ..Head::default() };
+    let head = Head { game: Some(GameId::S4), map, seconds, texture_set, mission, again: desk.again, cheated: m.cheats().used(), rules: rules_of(m), ..Head::default() };
     let players = bincode::serialize(&(m.extras(), crew, serde_json::to_vec(&head)?, &desk.curves))?;
     out.extend_from_slice(&(players.len() as u32).to_le_bytes());
     out.extend_from_slice(&players);

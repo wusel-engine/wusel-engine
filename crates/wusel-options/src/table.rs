@@ -45,6 +45,11 @@ const fn amount(unit: Unit, original: i32, (min, max): (i32, i32), step: i32) ->
 /// offered them, and a new match does not have them.
 pub const EXPERIMENTAL: [&str; 2] = ["dark_tribe", "more_tribes"];
 
+/// Agreed for a match like its other rules, but chosen for each of them anew and seen on their own: a match
+/// with an hour of peace still has the rules of its preset.
+pub const BESIDE: [&str; 9] =
+    ["start_kind", "start_choose", "start_time", "start_apart", "start_secret", "repeat_map", "peace_time", "same_tribes", "more_tribes"];
+
 /// The first word of choices that name the other values only.
 const ORIGINAL: Word = ("original", "opt-original");
 

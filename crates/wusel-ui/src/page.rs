@@ -369,5 +369,6 @@ pub fn unfolded(all: &[Entry]) -> Option<usize> {
 /// What a button says that these are behind: the name and the value of the one that stands for them.
 pub fn leading(all: &[Entry]) -> Option<String> {
     let e = all.iter().find(|e| e.leads)?;
-    Some(e.value.chosen().map_or_else(|| e.name.to_string(), |n| format!("{}: {}", e.name, n.trim_end())))
+    let says = if let Value::Press(text) = &e.value { Some(text) } else { e.value.chosen() };
+    Some(says.filter(|n| !n.is_empty()).map_or_else(|| e.name.to_string(), |n| format!("{}: {}", e.name, n.trim_end())))
 }

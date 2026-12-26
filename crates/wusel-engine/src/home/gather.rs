@@ -397,7 +397,8 @@ pub fn saves(elsewhere: &[RemoteSave]) -> Vec<Save> {
         let (auto, head) = (auto(&s.name), savegame::head_of_s4(&s.path).unwrap_or_default());
         let picture = head.mission.map(|(campaign, mission)| Picture::Mission(campaign, mission));
         let (games, seconds, cheated) = (vec![GameId::S4], head.seconds.into(), head.cheated);
-        let save = Save { id: id(&s.path), name: s.name, games, map: head.map, when: s.date, seconds, auto, picture, cheated, ..Save::default() };
+        let rules = head.rules;
+        let save = Save { id: id(&s.path), name: s.name, games, map: head.map, when: s.date, seconds, auto, picture, cheated, rules, ..Save::default() };
         all.push((s.modified, save));
     }
     for (path, head, date) in savegame::list_matches() {
@@ -406,7 +407,8 @@ pub fn saves(elsewhere: &[RemoteSave]) -> Vec<Save> {
         let games = head.games();
         let picture = head.mission.map(|(campaign, mission)| Picture::Mission(campaign, mission));
         let (seconds, cheated) = (head.seconds.into(), head.cheated);
-        let save = Save { id: id(&path), name, games, map: head.map, when: date, seconds, auto, picture, cheated, ..Save::default() };
+        let rules = head.rules;
+        let save = Save { id: id(&path), name, games, map: head.map, when: date, seconds, auto, picture, cheated, rules, ..Save::default() };
         all.push((when(&path), save));
     }
     for f in std::fs::read_dir(savegame::network_dir()).into_iter().flatten().flatten() {

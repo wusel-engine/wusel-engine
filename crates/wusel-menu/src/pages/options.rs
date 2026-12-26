@@ -56,7 +56,7 @@ fn key(o: &Opt) -> String {
 }
 
 /// It works, but is still being tried out.
-fn is_trial(o: &Opt) -> bool {
+pub(super) fn is_trial(o: &Opt) -> bool {
     wusel_options::EXPERIMENTAL.contains(&&*o.key)
 }
 
@@ -111,7 +111,7 @@ impl Menu {
         if self.plan_now().is_none() {
             return;
         }
-        let Some(p) = self.world.presets.get(self.world.preset) else { return };
+        let Some(p) = self.rules_preset() else { return };
         let new: Vec<(String, bool)> = self.world.options.iter().filter(|o| which(o)).map(|o| (o.key.clone(), self.usual_rule(p, o) != 0)).collect();
         new.iter().for_each(|(k, on)| self.option_of_match(k, &What::Switch(*on)));
     }
@@ -148,11 +148,26 @@ impl Menu {
     fn value_help(&self, o: &Opt, value: i32, more: bool) -> Option<String> {
         let OptKind::Choice(all) = &o.kind else { return None };
         let Text::Key(k) = &all.get(usize::try_from(value).ok()?)?.text else { return None };
-        let help = self.maybe(&format!("{k}-help"))?;
+        // (how a match is won may be a matter of time)
+        let time = if o.key == "goal" { self.goal_time(&[]) } else { String::new() };
+        let help = (self.say)(&format!("{k}-help"), &[("time", &time)])?;
         Some(match self.maybe(&format!("{k}-more")).filter(|_| more) {
             Some(more) => format!("{help} {more}"),
             None => help,
         })
+    }
+
+    /// The time until the goal, in words: that of these rules, or of the preset.
+    pub(crate) fn goal_time(&self, rules: &[(String, i32)]) -> String {
+        let Some(o) = self.world.options.iter().find(|o| o.key == "goal_time") else { return String::new() };
+        self.value_name(o, rules.iter().find(|v| v.0 == o.key).map_or_else(|| self.option_value(o), |v| v.1))
+    }
+
+    /// What a goal means in a match with these rules.
+    pub(crate) fn goal_help(&self, o: &Opt, value: i32, rules: &[(String, i32)]) -> String {
+        let OptKind::Choice(all) = &o.kind else { return String::new() };
+        let of = |c: &Named| if let Text::Key(k) = &c.text { (self.say)(&format!("{k}-help"), &[("time", &self.goal_time(rules))]) } else { None };
+        all.get(usize::try_from(value).unwrap_or(0)).and_then(of).unwrap_or_default()
     }
 
     /// What it does with this value, in one or two sentences. Everything else is in
