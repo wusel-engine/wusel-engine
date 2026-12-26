@@ -449,5 +449,10 @@
  "The list of tribes shows those of the game first; the tribes of the other games come with its last line.": "部族列表先显示本作的部族；点最后一行可显示其他游戏的部族。",
  "On small screens the pages of the menu use the whole screen.": "在小屏幕上，菜单页面会占满整个屏幕。",
  "Settlers IV: the Gold Edition and the History Edition now play by the same numbers, also in network matches: a fisher's working area is 20 instead of 8, a Trojan healer sees less far, and Trojan bowmen have more health in matches with others.": "《工人物语4》：黄金版和历史版现在使用相同的数值，联机时也一样：渔夫的工作范围由 8 改为 20，特洛伊医馆的视野变小，特洛伊弓箭手在与他人对战时生命值更高。",
- "Settlers IV: the rings of a fisher's working area go on over the water.": "《工人物语4》：渔夫工作范围的圆环现在也会显示在水面上。"
+ "Settlers IV: the rings of a fisher's working area go on over the water.": "《工人物语4》：渔夫工作范围的圆环现在也会显示在水面上。",
+ "Saving and loading during a match open a wide page in the look of the game: every savegame with its picture, map, time played, players and date, those of this map first. Save under a ready-made name, load, rename, overwrite or delete with mouse, finger or controller.": "对局中保存和读取时会打开一个与游戏风格一致的大页面：每个存档都显示图片、地图、游戏时间、玩家数和日期，本地图的存档排在最前。可以用现成的名称保存，也可以读取、改名、覆盖或删除，鼠标、手指和手柄都能操作。",
+ "Whoever leaves a match or closes the window sees when it was last saved, and can save it first. A match that was left without saving stands first among the savegames.": "离开对局或关闭窗口时，会显示上次保存是多久以前，并可先保存。未保存就离开的对局会排在存档的最前面。",
+ "Settlers IV: the chosen savegame keeps the size of its letters, and pointing at a savegame shows its whole name and its date.": "工人物语4：选中的存档文字大小不再改变，指向存档会显示完整名称和日期。",
+ "In the lobby a green field with a tick or a red one with a cross shows who is ready.": "在大厅里，带勾的绿色方块或带叉的红色方块表示谁已准备好。",
+ "Settlers IV: computer players are called \"computer\" in a match, too, as in the menus.": "工人物语4：电脑玩家在对局中也统一称为“电脑”，与菜单一致。"
 }

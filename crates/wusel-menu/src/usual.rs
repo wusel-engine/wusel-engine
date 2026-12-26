@@ -49,6 +49,7 @@ impl Skin for Usual {
             // (it belongs to none of them)
             choice::KIND => return Some(choice::arrange(page, room)),
             "house" => return Some(house(page, room)),
+            "saving" => return Some(saving(page, room)),
             _ => {}
         }
         // (with the largest letters a long help leaves so little that no look has room for its own frame)
@@ -67,7 +68,7 @@ impl Skin for Usual {
     }
 
     fn backdrop(&self, page: &Page) -> Backdrop {
-        if ["land", "choosing", crate::menu::BESIDE].contains(&&*page.kind) {
+        if ["land", "choosing", "saving", crate::menu::BESIDE].contains(&&*page.kind) {
             return Backdrop::Clear;
         }
         if &*page.kind == choice::KIND {
@@ -984,6 +985,47 @@ fn house(page: &Page, room: &Room) -> Node {
         kids.push(turning(l.items.iter().map(|i| button(i, true).wide()).collect()).gap(14.0));
     }
     column(kids).gap(12.0).width(Len::Units((room.w - 60.0).min(700.0)))
+}
+
+/// The savegames of a match, over it: a window as wide as they need, with the match around it.
+fn saving(page: &Page, room: &Room) -> Node {
+    // (what a finger can press is so high that there would be hardly any savegame below it)
+    let low = room.h < if room.finger > 80.0 { 900.0 } else { 700.0 };
+    let w = (room.w - if low { 24.0 } else { 80.0 }).min(1400.0);
+    let h = (room.h - if low { 16.0 } else { 80.0 }).min(980.0);
+    let close = icon_button(BACK, Sign::Cross, page.back.as_deref().unwrap_or_default()).key(Action::Back);
+    let search = page.part("search").map(|b| skin::part(b, room));
+    let mut save = Vec::new();
+    if let Some(Body::Search { id, text, hint }) = page.part("name") {
+        save.push(field(text, hint, crate::pages::saving::LONGEST).id(*id).wide());
+    }
+    if let Some(Body::Items(l)) = page.part("save") {
+        save.extend(l.items.iter().map(|i| button(i, true)));
+    }
+    let mut kids = Vec::new();
+    // (on a phone every line counts: whoever has come knows what the page is)
+    if low && !save.is_empty() {
+        // (a name needs its room: with large letters there is none for both beside each other)
+        let (beside, below) = if w < 1100.0 { (None, search) } else { (search, None) };
+        kids.push(row(save.into_iter().chain(beside).chain([close]).collect()).gap(14.0));
+        kids.extend(below);
+    } else {
+        kids.push(row([head(&page.title).wide()].into_iter().chain(search).chain([close]).collect()).gap(14.0));
+        if !save.is_empty() {
+            kids.push(row(save).gap(14.0));
+        }
+    }
+    let inner = Room { w: w - 60.0, h: h - if low { 200.0 } else { 300.0 }, ..*room };
+    match (page.part("list"), page.part("story")) {
+        (Some(list), _) => kids.push(skin::part(list, &inner).fill()),
+        (None, Some(story)) => kids.push(column(vec![skin::part(story, &inner)]).fill()),
+        _ => kids.push(space().fill()),
+    }
+    if let Some(Body::Items(l)) = page.part("act") {
+        kids.push(row(l.items.iter().map(|i| button(i, true).wide()).collect()).gap(14.0));
+    }
+    let window = column(kids).gap(if low { 10.0 } else { 16.0 }).plate(Plate::Panel).width(Len::Units(w)).height(Len::Units(h));
+    column(vec![window]).align(Align::Center, Align::Center).fill()
 }
 
 fn sheet(page: &Page, room: &Room) -> Node {

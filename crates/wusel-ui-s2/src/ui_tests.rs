@@ -485,6 +485,29 @@ fn one_window_at_a_time_in_small_views() {
     assert!(!ui.wants_keys() && !ui.event(&game, Event::Key(Key::Back)).taken);
 }
 
+/// A client with pages of its own is told, and no window opens; without them all is as before.
+#[test]
+fn savegames_and_leaving_belong_to_the_client() {
+    let game = Demo::new();
+    let theirs = Options { client_saves: true, client_asks: true, ..Options::plus() };
+    let keys = [(Key::Save, Action::Saves { load: false }), (Key::Load, Action::Saves { load: true }), (Key::Quit, Action::AskToLeave)];
+    for (key, action) in &keys {
+        let mut asks = ui(theirs, (800, 600, Seat::Desk));
+        assert_eq!(asks.event(&game, Event::Key(*key)).actions, std::slice::from_ref(action));
+        assert!(asks.windows().is_empty());
+        let mut own = ui(Options::plus(), (800, 600, Seat::Desk));
+        own.event(&game, Event::Key(*key));
+        assert_eq!(own.windows().len(), 1);
+    }
+    let mut ui = ui(theirs, (800, 600, Seat::Desk));
+    for (window, action) in [(Window::Save, &keys[0].1), (Window::Load, &keys[1].1), (Window::EndGame, &keys[2].1)] {
+        ui.close_all();
+        ui.open(&game, Window::GameMenu);
+        assert_eq!(click(&mut ui, &game, |i| i.act == Act::Open(window)), std::slice::from_ref(action));
+        assert_eq!(ui.windows(), [Window::GameMenu]);
+    }
+}
+
 #[test]
 fn letters_and_lists() {
     let mut game = Demo::new();

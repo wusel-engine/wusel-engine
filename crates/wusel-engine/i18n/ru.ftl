@@ -101,7 +101,7 @@ nodata-exe-body =
 ## Single-player menus (spmenu.rs)
 
 sp-player = Игрок
-sp-ai-slot = (ИИ) { $name }
+sp-ai-slot = { $name } (компьютер)
 sp-on = Вкл
 sp-off = Выкл
 
@@ -281,6 +281,16 @@ game-lacks-exe = Не хватает файла S4_Main.exe: в нём назв�
 # in the name of a new savegame, after that of the map
 save-date = { $day } { $month } { $time }
 save-months = янв фев мар апр мая июн июл авг сен окт ноя дек
+save-unsaved = Последняя игра, не сохранена
+save-never = Ещё не сохранено.
+save-last = Последнее сохранение: { $minutes ->
+    [one] { $minutes } минуту назад.
+    [few] { $minutes } минуты назад.
+    [many] { $minutes } минут назад.
+   *[other] { $minutes } минуты назад.
+}
+save-lost = Всё, что было после, пропадёт.
+save-lost-all = Эта партия пропадёт.
 # a day of the calendar: $day and $month have two digits, $bare is the day without a zero, $name the month of save-months
 date-day = { $day }.{ $month }.{ $year }
 # the month in which an account was made, as it stands after "since" (page-name-since of the menu)
@@ -357,6 +367,8 @@ opt-destination-list-more = Без него цель выбирается на �
 opt-save-name = Готовое имя для сохранений
 opt-save-name-desc = На странице сохранения уже стоит имя с датой и временем, достаточно щёлкнуть по дискете.
 opt-save-name-more = Без этого поле пусто, пока вы что-нибудь не введёте, как в оригинале.
+opt-save-page = Широкая страница сохранений
+opt-save-page-desc = Сохранение и загрузка открывают поверх игры страницу, где у каждого сохранения видны картинка, карта, время игры и дата. Без этого открывается маленькое окно оригинала.
 opt-vehicle-details = Подробности о кораблях и машинах
 opt-vehicle-details-desc = Страница выбранных машин и кораблей показывает ещё их число, здоровье и боеприпасы.
 opt-vehicle-details-more = Щелчок по боеприпасам — и их принесут; галочка говорит, берут ли они их сами. Без этого страница такая же, как в оригинале.
@@ -423,6 +435,9 @@ opt-game-speed-desc = В одиночной игре + и − меняют ск�
 opt-after-match = После окончания
 opt-after-match-desc = Когда партия выиграна или проиграна, небольшое окно спрашивает: остаться, статистика или меню. В оригинале об этом говорит табличка, и щелчок по ней завершает партию.
 opt-after-match-more = Проигравший наблюдает и видит всю землю, когда никто из его союзников больше не играет.
+opt-leave-asks = Спрашивать о сохранении при выходе
+opt-leave-asks-desc = При выходе из партии или закрытии окна видно, когда она была сохранена в последний раз, и её можно тут же сохранить.
+opt-leave-asks-more = Партия, из которой вышли без сохранения, стоит первой на странице загрузки. Для каждой игры хранится одна такая, следующая её заменяет.
 opt-cheats-ask = Спрашивать перед читами
 opt-cheats-ask-desc = Первый чит партии спрашивает, всерьёз ли ты. С этого момента партия не идёт в счёт достижений, рекордов и рейтинга.
 opt-cheats-ask-more = Потом вопросов нет ни в этой партии, ни в её сохранениях и повторах, а маленький знак у края говорит, что в ней были читы. Оригиналы не спрашивают.
@@ -977,6 +992,9 @@ ui-other-pictures = Другая графика
 ui-all-settings = Все настройки
 ui-report = Сообщить о проблеме
 ui-give-up = Сдаться
+ui-play-on = Играть дальше
+ui-leave = Выйти
+ui-save-and-leave = Сохранить и выйти
 peace-left = Мир: { $time }
 peace-ends = Мир продлится ещё одну минуту!
 peace-over = Мир окончен!

@@ -203,6 +203,7 @@ fn map(n: usize) -> MapEntry {
         source: if n % 41 == 40 { "wl".into() } else { tag(game).into() },
         what: Map::File(format!("/maps/{}/{n}.map", tag(game)).into()),
         name: words(&name),
+        title: None,
         author: (n % 3 == 0).then(|| "A. Player".into()),
         width: side,
         height: if n % 5 == 0 { side / 2 } else { side },
@@ -558,6 +559,9 @@ pub fn full() -> World {
         broken: (n == 4).then(|| "The files of Settlers III are missing.".into()),
         picture: (n % 4 > 0).then(|| Picture::Save(format!("save-{n}"))),
         cheated: n % 8 == 2,
+        players: (n % 5) as u8,
+        unsaved: n == 6,
+        written: 1_760_000_000 - 7200 * n as u64,
     };
     let replay = |n: usize| Replay {
         id: format!("replay-{n}"),
@@ -651,6 +655,7 @@ pub fn full() -> World {
         people: vec![Local { seat: 0, name: "Anna".into(), device: Device::Controller }],
         last: Some(Last { title: "The Dark Tribe".into(), note: "Mission 8, 0:42:10".into(), save: Some("save-1".into()) }),
         saves: (0..120).map(save).collect(),
+        saving: Some(saving()),
         replays: (0..45).map(replay).collect(),
         options: options(),
         short: short(),
@@ -898,8 +903,15 @@ pub fn empty() -> World {
         welcome: vec!["updates".into(), "crashes".into()],
         library_state: Net::Failed("There is no connection.".into()),
         sources: sources(false),
+        saving: Some(saving()),
         ..World::default()
     }
+}
+
+/// What the page with the savegames of a match knows of it.
+pub fn saving() -> Saving {
+    let name = "Green Valley - 24 Dec 20.15".into();
+    Saving { map: "Green Valley".into(), can_load: true, name, lost: "This match was last saved 7 minutes ago.".into(), ..Saving::default() }
 }
 
 /// What people can find on the page about the games (kind `files`) as the first page of all, for

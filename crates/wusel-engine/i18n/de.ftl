@@ -101,7 +101,7 @@ nodata-exe-body =
 ## Einzelspieler-Menüs (spmenu.rs)
 
 sp-player = Spieler
-sp-ai-slot = (KI) { $name }
+sp-ai-slot = { $name } (Computer)
 sp-on = An
 sp-off = Aus
 
@@ -279,6 +279,14 @@ game-lacks-exe = Die Datei S4_Main.exe fehlt: Darin stehen die Namen von Texten 
 # in the name of a new savegame, after that of the map
 save-date = { $day }. { $month } { $time }
 save-months = Jan Feb Mär Apr Mai Jun Jul Aug Sep Okt Nov Dez
+save-unsaved = Letzte Partie, nicht gespeichert
+save-never = Noch nicht gespeichert.
+save-last = Zuletzt gespeichert vor { $minutes ->
+    [one] 1 Minute.
+   *[other] { $minutes } Minuten.
+}
+save-lost = Was seitdem geschah, geht verloren.
+save-lost-all = Diese Partie geht verloren.
 # a day of the calendar: $day and $month have two digits, $bare is the day without a zero, $name the month of save-months
 date-day = { $day }.{ $month }.{ $year }
 # the month in which an account was made, as it stands after "since" (page-name-since of the menu)
@@ -355,6 +363,8 @@ opt-destination-list-more = Ohne sie wählst du das Ziel wie im Original auf der
 opt-save-name = Fertiger Name für Spielstände
 opt-save-name-desc = Auf der Speicherseite steht schon ein Name mit Datum und Uhrzeit; ein Klick auf die Diskette genügt.
 opt-save-name-more = Ohne diese Option ist das Feld wie im Original leer, bis du etwas eintippst.
+opt-save-page = Breite Seite für Spielstände
+opt-save-page-desc = Speichern und Laden öffnen in der Partie eine Seite, die von jedem Spielstand Bild, Karte, Spielzeit und Datum zeigt. Ohne diese Option kommt das kleine Fenster des Originals.
 opt-vehicle-details = Einzelheiten zu Schiffen und Maschinen
 opt-vehicle-details-desc = Die Seite gewählter Maschinen und Schiffe zeigt auch, wie viele es sind, ihre Gesundheit und ihre Munition.
 opt-vehicle-details-more = Ein Klick auf die Munition lässt neue bringen, das Häkchen sagt, ob sie sich selbst welche holen. Ohne diese Option ist die Seite wie im Original.
@@ -421,6 +431,9 @@ opt-game-speed-desc = Im Einzelspieler ändern + und − die Geschwindigkeit des
 opt-after-match = Nach dem Ende
 opt-after-match-desc = Ist eine Partie gewonnen oder verloren, fragt ein kleines Fenster: bleiben, Statistik oder Menü. Im Original steht es auf einem Schild, und ein Klick darauf beendet die Partie.
 opt-after-match-more = Wer verloren hat, schaut zu und sieht das ganze Land, sobald kein Verbündeter mehr spielt.
+opt-leave-asks = Beim Verlassen nach dem Speichern fragen
+opt-leave-asks-desc = Wer eine Partie verlässt oder das Fenster schließt, sieht, wann sie zuletzt gespeichert wurde, und kann sie gleich speichern.
+opt-leave-asks-more = Wer ohne Speichern geht, findet die Partie beim Laden ganz oben. Von jedem Spiel wird eine aufgehoben, die nächste ersetzt sie.
 opt-cheats-ask = Vor dem Cheaten fragen
 opt-cheats-ask-desc = Der erste Cheat einer Partie fragt nach, ob du das willst. Ab dann zählt die Partie für keinen Erfolg, keine Bestzeit und keine Rangliste.
 opt-cheats-ask-more = Danach fragt sie in dieser Partie, ihren Spielständen und Replays nicht mehr, und ein kleines Zeichen am Rand sagt, dass Cheats darin sind. In den Originalen fragt niemand.
@@ -787,7 +800,7 @@ ai-with-level = {$name} ({$level})
 ai-level-beginner = Anfänger
 ai-level-very-easy = sehr leicht
 ai-level-easy = leicht
-ai-level-normal = mittel
+ai-level-normal = normal
 ai-level-hard = schwer
 ai-level-very-hard = sehr schwer
 ai-cheats = schummelt
@@ -975,6 +988,9 @@ ui-other-pictures = Andere Grafik
 ui-all-settings = Alle Einstellungen
 ui-report = Problem melden
 ui-give-up = Aufgeben
+ui-play-on = Weiterspielen
+ui-leave = Verlassen
+ui-save-and-leave = Speichern und verlassen
 peace-left = Frieden: { $time }
 peace-ends = Noch eine Minute Frieden!
 peace-over = Der Frieden ist vorbei!

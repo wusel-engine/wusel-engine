@@ -28,6 +28,7 @@ mod presets;
 mod release;
 mod rest;
 mod saves;
+pub(crate) mod saving;
 mod setup;
 mod sheets;
 pub(crate) mod shelf;
@@ -75,6 +76,7 @@ pub struct Pages {
     pub keyed: key::Keyed,
     pub online: online::Online,
     pub saves: List,
+    pub saving: saving::At,
     pub replays: List,
     pub options: options::Options,
     pub preset: shelf::Chooser,
@@ -137,6 +139,7 @@ impl Pages {
             "online" if self.online.tab == 1 => &mut self.online.friends,
             "online" => &mut self.online.rooms,
             "saves" => &mut self.saves,
+            "saving" => &mut self.saving.list,
             "replays" => &mut self.replays,
             "preset" => &mut self.preset.list,
             "presets" => &mut self.presets.list,

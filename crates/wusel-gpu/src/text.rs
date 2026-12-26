@@ -1,11 +1,11 @@
 //! Text rendering with an Arial-metric TrueType font (Liberation Sans, OFL)
-//! in the original's 19 font templates.
+//! in the original's 19 font templates, and one of our own.
 
 use crate::sprite::{Atlas, Batch, SpriteRef, linear};
 use std::collections::HashMap;
 
 /// (height px, bold, colour, shadow)
-const TEMPLATES: [(f32, bool, [u8; 3], bool); 19] = [
+const TEMPLATES: [(f32, bool, [u8; 3], bool); 20] = [
     (23.0, true, [117, 193, 219], true),
     (20.0, true, [254, 254, 254], true),
     (20.0, true, [254, 0, 0], true),
@@ -25,7 +25,14 @@ const TEMPLATES: [(f32, bool, [u8; 3], bool); 19] = [
     (20.0, true, [128, 64, 64], false),
     (29.0, true, [117, 193, 219], true),
     (18.0, true, [254, 0, 0], true),
+    (15.0, true, [254, 254, 0], true),
 ];
+
+/// The template of the rows of a list.
+pub const ROW: u8 = 7;
+
+/// The chosen one of them: ours, the original has no yellow letters as large as theirs.
+pub const CHOSEN: u8 = 19;
 
 /// The em size of a font of cell height `px`, as Windows picks it: whole
 /// pixels, by Arial's (and Liberation Sans') ascent + descent of 2288 units in
@@ -107,7 +114,7 @@ impl TextRenderer {
 
     /// Width of a line at a template's own size.
     pub fn line_width(&mut self, s: &str, template: u8) -> f32 {
-        let (px, bold, _, _) = TEMPLATES[template as usize % 19];
+        let (px, bold, _, _) = TEMPLATES[template as usize % TEMPLATES.len()];
         s.chars().map(|c| self.advance(c, px, bold)).sum()
     }
 
@@ -191,7 +198,7 @@ impl TextRenderer {
         clip: bool,
         dim: bool,
     ) {
-        let (px0, bold, mut color, shadow) = TEMPLATES[template as usize % 19];
+        let (px0, bold, mut color, shadow) = TEMPLATES[template as usize % TEMPLATES.len()];
         if dim {
             color = color.map(|c| (c as f32 * 0.6) as u8);
         }
@@ -234,7 +241,7 @@ impl TextRenderer {
     }
 
     pub fn line_height(template: u8) -> f32 {
-        TEMPLATES[template as usize % 19].0
+        TEMPLATES[template as usize % TEMPLATES.len()].0
     }
 
     /// Draw `s` in a rectangle with the template's colour (and shadow).
@@ -252,7 +259,7 @@ impl TextRenderer {
         vcenter: bool,
         disabled: bool,
     ) {
-        let (px, bold, color, shadow) = TEMPLATES[template as usize % 19];
+        let (px, bold, color, shadow) = TEMPLATES[template as usize % TEMPLATES.len()];
         let w = self.width(device, queue, atlas, s, template);
         let x0 = match align {
             Align::Left => rect[0],
@@ -282,5 +289,17 @@ impl TextRenderer {
                 x += self.advance(c, px, bold);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_chosen_row_keeps_its_letters() {
+        let [row, chosen] = [ROW, CHOSEN].map(|t| TEMPLATES[t as usize]);
+        assert_eq!((row.0, row.1, row.3), (chosen.0, chosen.1, chosen.3));
+        assert_ne!(row.2, chosen.2);
     }
 }

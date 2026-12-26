@@ -1257,6 +1257,7 @@ impl Ui {
             }
             _ if self.page.is_some() && (self.small || !menu) => self.close(),
             _ if self.in_panel => self.in_panel = false,
+            _ if self.options.client_asks => out.push(Action::AskToLeave),
             _ => self.show(Page::Quit),
         }
     }

@@ -38,10 +38,9 @@ fn started(d: &Desk) -> Option<&wusel_match::setup::Setup> {
 fn who(d: &Desk, n: usize) -> String {
     let page = d.menu.shown();
     let Some(Body::People(p)) = page.part("people") else { return String::new() };
-    match &p.rows[n - 1].cells[1] {
-        Cell::Press { name, .. } | Cell::Name(name) => name.to_string(),
-        _ => String::new(),
-    }
+    // (with others there is a sign before it that tells who is ready)
+    let named = |c: &Cell| if let Cell::Press { name, .. } | Cell::Name(name) = c { Some(name.to_string()) } else { None };
+    p.rows[n - 1].cells.iter().take(3).find_map(named).unwrap_or_default()
 }
 
 #[test]
@@ -2193,6 +2192,74 @@ fn saves() {
     d.say("save:save-4", What::Press);
     d.say("save:save-4", What::Press);
     assert!(d.ui.is_open("message") && d.asked(|o| matches!(o, Out::Load(_))) == 1);
+}
+
+/// The savegames of a match that runs below.
+#[test]
+fn saving_a_match() {
+    let asked = |d: &Desk, what: Out| d.asked(|o| *o == what);
+    let list = |d: &Desk| d.menu.world.saves.iter().filter(|s| !s.network && !s.elsewhere).cloned().collect::<Vec<_>>();
+    let mut d = desk(sample::full());
+    d.menu.world.saves.iter_mut().skip(1).step_by(2).for_each(|s| s.map = "Lost Islands".into());
+    d.menu.open_saving(&mut d.ui, false);
+    d.wait(0.3);
+    // whoever does nothing else saves it under a new name
+    d.push(1, B::South);
+    assert_eq!(asked(&d, Out::SaveMatch("Green Valley - 24 Dec 20.15".into())), 1);
+    let typed = |d: &mut Desk, name: &str, page: &str, text: &str| {
+        d.menu.event(&mut d.ui, &wusel_ui::ui::Event { seat: 0, page: page.into(), id: name.into(), index: 0, what: What::Text(text.into()) });
+    };
+    typed(&mut d, "save-name", "saving", " Winter ");
+    d.click("save");
+    assert_eq!(asked(&d, Out::SaveMatch("Winter".into())), 1);
+    // one that is there already is not lost without a question
+    let there = list(&d).into_iter().find(|s| !s.auto && !s.unsaved).unwrap();
+    typed(&mut d, "save-name", "saving", &there.name.to_uppercase());
+    d.click("save");
+    assert_eq!(asked(&d, Out::SaveMatch(there.name.clone())), 0);
+    d.click("answer:1");
+    assert_eq!(asked(&d, Out::SaveMatch(there.name.clone())), 1);
+    // the one nobody has saved is the first, and then those of this map
+    assert!(d.reads("Saved automatically") && d.reads("Green Valley") && !d.reads("Lost Islands"));
+    d.say("save:save-6", What::Press);
+    assert_eq!(asked(&d, Out::Load("save-6".into())), 0, "it was the first one: now it asks what is lost");
+    assert!(d.ui.is_open("message") && d.reads("7 minutes ago"));
+    d.click("answer:1");
+    assert_eq!(asked(&d, Out::Load("save-6".into())), 1);
+    assert!(d.menu.shown().item("overwrite".into()).is_none(), "the next one would take its place");
+    let name = format!("save:{}", there.id);
+    d.say(&name, What::Press);
+    d.click("overwrite");
+    d.click("answer:1");
+    assert_eq!(asked(&d, Out::SaveMatch(there.name.clone())), 2);
+    d.click("delete");
+    d.click("answer:1");
+    assert_eq!(asked(&d, Out::DeleteSave(there.id.clone())), 1);
+    // few are not searched, and what is written about the match counts, too
+    typed(&mut d, "search", "saving", "lost islands");
+    assert!(d.menu.shown().item("load".into()).is_some());
+    typed(&mut d, "search", "saving", "nothing like that");
+    d.wait(0.3);
+    assert!(d.reads("Nothing found") && d.menu.shown().item("load".into()).is_none());
+    // in a network nobody can load, and theirs are others
+    d.menu.world.saving = Some(Saving { network: true, ..sample::saving() });
+    typed(&mut d, "search", "saving", "");
+    let shown = d.menu.shown();
+    assert!(shown.item("overwrite".into()).is_some() && shown.item("load".into()).is_none());
+}
+
+#[test]
+fn leaving_a_match() {
+    for (save, answer, away) in [(true, "answer:0", Away::Stay), (true, "answer:1", Away::Leave), (true, "answer:2", Away::Save), (false, "answer:1", Away::Leave)] {
+        let mut d = desk(sample::full());
+        d.menu.world.bare = true;
+        d.menu.refresh(&mut d.ui);
+        d.menu.ask_leaving(&mut d.ui, "Last saved 7 minutes ago.", save);
+        d.wait(0.3);
+        assert!(d.reads("Last saved 7 minutes ago.") && d.reads("Save and leave") == save);
+        d.click(answer);
+        assert_eq!(d.asked(|o| *o == Out::Away(away)), 1, "{answer}");
+    }
 }
 
 /// Other data arrives while somebody is in the middle of a list.

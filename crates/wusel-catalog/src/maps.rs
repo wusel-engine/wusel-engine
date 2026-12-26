@@ -43,6 +43,9 @@ pub struct MapEntry {
     pub source: String,
     pub what: What,
     pub name: Text,
+    /// What its file calls it, where the game has another word for that in the player's language:
+    /// savegames may know it by this name.
+    pub title: Option<String>,
     pub author: Option<String>,
     /// In points of its own game; Settlers II's are four times as wide as
     /// those of III and IV, see [`MapEntry::extent`]. 0 for random maps.
@@ -120,6 +123,7 @@ pub fn random_maps(game: GameId) -> MapEntry {
         game,
         source: source.into(),
         name: Text::own(if game == GameId::S1 { "catalog-random-world" } else { "catalog-random-map" }),
+        title: None,
         author: None,
         width: 0,
         height: 0,

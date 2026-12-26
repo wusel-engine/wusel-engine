@@ -719,7 +719,11 @@ pub enum Action {
     /// `None`: the engine finds a name.
     Save(Option<String>),
     Load(String),
+    /// The client's page with all savegames; `load`: to load one, not to save the match.
+    Saves { load: bool },
     Quit,
+    /// The same, but the client asks first.
+    AskToLeave,
     /// After the match: watch on.
     KeepWatching,
     TogglePause,

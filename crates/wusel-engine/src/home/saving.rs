@@ -1,0 +1,226 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What is kept of a match that runs: the page over it with its savegames, and the question for
+//! whoever leaves it, which says since when nothing is saved. Whoever leaves without saving finds
+//! that match first among the savegames, one for each game.
+
+use super::over::{self, Goal};
+use super::{after, leave, window};
+use crate::session::Session;
+use crate::{Running, options, replay, savegame, table};
+use std::path::Path;
+use winit::event_loop::ActiveEventLoop;
+use wusel_match::Match;
+use wusel_menu::world::{Away, Saving};
+
+/// Savegames have a page over the match, in place of the games' own windows.
+pub(crate) fn has_page() -> bool {
+    options::on("save_page")
+}
+
+/// Whoever leaves is asked, and nothing is lost that was not saved.
+pub(crate) fn asks() -> bool {
+    options::on("leave_asks")
+}
+
+/// A match that can be saved: no replay, and no map that is only tried.
+fn is_kept(s: &Session) -> bool {
+    !s.is_replay() && !replay::is_trial() && (!s.is_multiplayer() || s.roster().is_some())
+}
+
+/// Its name in savegames, and at which second it was last saved, or was loaded.
+fn told(r: &Running) -> Option<(&Session, String, u64)> {
+    match (&r.table, &r.scene) {
+        (Some(t), _) => Some((&t.session, t.title.clone(), t.saved_at())),
+        (None, Some(sc)) => Some((&sc.session, sc.flow.info.title.clone(), sc.saved_at)),
+        _ => None,
+    }
+}
+
+/// So many seconds of the match nobody has saved, if they are worth a word.
+fn lost(m: &Match, saved: u64) -> Option<u64> {
+    Some(m.seconds().saturating_sub(saved)).filter(|s| *s > savegame::SHORT)
+}
+
+/// The same in words. (Whoever begins a match begins at its first second.)
+fn in_words(lost: Option<u64>, saved: u64) -> String {
+    match lost {
+        None => String::new(),
+        Some(_) if saved == 0 => tr!("save-never"),
+        Some(s) => tr!("save-last", minutes = (s / 60) as i64),
+    }
+}
+
+/// Opens the page with the savegames. `load`: somebody wants another match, not to save this one.
+pub(crate) fn open(r: &mut Running, load: bool) {
+    over::ask(r, Goal::Saves { load });
+}
+
+/// The same for whoever loads another match.
+pub(super) fn with_loss(words: String, saved: u64) -> String {
+    let lost = if saved == 0 { tr!("save-lost-all") } else { tr!("save-lost") };
+    if words.is_empty() { words } else { format!("{words} {lost}") }
+}
+
+/// What the page has to know of the match.
+pub(super) fn of_match(r: &Running) -> Option<Saving> {
+    told(r).map(|(session, map, saved)| of(session, map, saved))
+}
+
+pub(super) fn of(session: &Session, map: String, saved: u64) -> Saving {
+    let m = session.running();
+    let lost = lost(m, saved).filter(|_| is_kept(session));
+    let words = with_loss(in_words(lost, saved), saved);
+    // (what somebody watches can become a savegame, too)
+    let can_save = !session.is_multiplayer() || session.roster().is_some();
+    Saving {
+        games: m.games(),
+        network: session.is_multiplayer(),
+        can_load: !session.is_multiplayer() && !session.is_replay(),
+        name: if can_save { savegame::suggest(&map) } else { String::new() },
+        map,
+        lost: words,
+    }
+}
+
+/// Saves the match under this name; the match says how that went. False: it did not work.
+pub(super) fn save(r: &mut Running, name: &str) -> bool {
+    match r.table.is_some() {
+        true => crate::table_wish(r, table::Out::Save(name.into())),
+        false => {
+            let said = crate::save_as(r, name);
+            if let Some(b) = r.beside.as_mut() {
+                b.play.message(&said);
+            }
+        }
+    }
+    told(r).is_some_and(|(s, _, saved)| s.running().seconds() == saved)
+}
+
+/// The same under the name the page suggests.
+pub(crate) fn save_now(r: &mut Running) -> bool {
+    let name = told(r).map(|t| savegame::suggest(&t.1)).unwrap_or_default();
+    save(r, &name)
+}
+
+pub(super) fn load(r: &mut Running, path: &Path) {
+    match r.table.is_some() {
+        true => crate::table_wish(r, table::Out::Load(path.into())),
+        false => crate::load_into(r, path),
+    }
+}
+
+/// What the question says, and whether the match can be saved before.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Question {
+    /// Empty: nothing is lost.
+    pub note: String,
+    pub save: bool,
+}
+
+pub(crate) fn question(session: &Session, saved: u64) -> Question {
+    if !is_kept(session) {
+        return Question::default();
+    }
+    let lost = lost(session.running(), saved);
+    // (one in a network goes on without them: whoever wants to keep it saves it before)
+    Question { note: in_words(lost, saved), save: lost.is_some() && !session.is_multiplayer() }
+}
+
+/// Somebody wants to leave. False: nobody asks them, they can go.
+pub(crate) fn ask(r: &mut Running) -> bool {
+    if !asks() {
+        return false;
+    }
+    if after::has_ended(r) {
+        return after::ask(r);
+    }
+    let Some(q) = told(r).map(|(s, _, saved)| question(s, saved)) else { return false };
+    over::ask(r, Goal::Leave { closing: false, note: q.note, save: q.save });
+    true
+}
+
+/// The window is about to close. True: they are asked. Whoever closes it once more means it.
+pub(crate) fn ask_closing(r: &mut Running) -> bool {
+    if !asks() || r.leaving.is_some() || r.exiting.is_some() || after::has_ended(r) {
+        return false;
+    }
+    if r.over.as_ref().is_some_and(over::Over::is_closing) {
+        keep(r);
+        return false;
+    }
+    let Some(q) = told(r).map(|(s, _, saved)| question(s, saved)).filter(|q| !q.note.is_empty()) else { return false };
+    // (whatever else is open gives way)
+    over::shut(r);
+    over::ask(r, Goal::Leave { closing: true, note: q.note, save: q.save })
+}
+
+/// What they said.
+pub(super) fn answered(r: &mut Running, el: &ActiveEventLoop, away: Away, closing: bool) {
+    match away {
+        Away::Stay => return,
+        Away::Leave => keep(r),
+        // (else the match says why it did not work, and goes on)
+        Away::Save if save_now(r) => {}
+        Away::Save => return,
+    }
+    match closing {
+        true => crate::exit_now(r, el),
+        false => away_from(r),
+    }
+}
+
+/// To the menu.
+pub(crate) fn away_from(r: &mut Running) {
+    if r.table.is_none() {
+        return crate::leave_match(r, None);
+    }
+    if let Some(t) = r.table.as_mut() {
+        t.session.leave_ranked();
+    }
+    let outcome = window::outcome(r);
+    let table = r.table.take();
+    leave::begin(r, leave::Old { table, ..Default::default() }, None, outcome);
+}
+
+/// The match is left without saving it: it can still be found, until the next one of its game is
+/// left like that.
+pub(crate) fn keep(r: &mut Running) {
+    if !asks() || after::has_ended(r) {
+        return;
+    }
+    let Some((session, _, saved)) = told(r) else { return };
+    let m = session.running();
+    if !is_kept(session) || session.is_multiplayer() || lost(m, saved).is_none() {
+        return;
+    }
+    let name = savegame::unsaved_slot(m);
+    let path = savegame::path_of(&name, m);
+    r.cursors.busy(&r.window);
+    let done = match (r.table.as_mut(), r.scene.as_mut()) {
+        (Some(t), _) => t.keep(&path),
+        (None, Some(sc)) => {
+            let desk = crate::split::desk(sc, &r.views, r.beside.as_mut());
+            savegame::save_with(&path, sc.session.running(), &sc.session.crew_memory(), sc.texture_set, &desk)
+        }
+        _ => return,
+    };
+    match done {
+        // (it stays on this machine: no account is asked to take it)
+        Ok(()) => log::info!("nobody has saved it: {}", path.display()),
+        Err(e) => log::warn!("the match is lost: {e:#}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_worth_a_word() {
+        assert_eq!(in_words(None, 0), "");
+        assert_eq!(in_words(Some(61), 0), tr!("save-never"));
+        assert_eq!(in_words(Some(7 * 60 + 59), 1), tr!("save-last", minutes = 7));
+        assert_ne!(tr!("save-last", minutes = 1), tr!("save-last", minutes = 7));
+    }
+}

@@ -101,7 +101,7 @@ nodata-exe-body =
 ## 单人菜单（spmenu.rs）
 
 sp-player = 玩家
-sp-ai-slot = （电脑）{ $name }
+sp-ai-slot = { $name }（电脑）
 sp-on = 开
 sp-off = 关
 
@@ -279,6 +279,13 @@ game-lacks-exe = 缺少文件 S4_Main.exe：其中有文字和按钮的名称。
 # in the name of a new savegame, after that of the map
 save-date = { $month }-{ $day } { $time }
 save-months = 1 2 3 4 5 6 7 8 9 10 11 12
+save-unsaved = 上一局，未保存
+save-never = 尚未保存。
+save-last = 上次保存于 { $minutes ->
+   *[other] { $minutes } 分钟前。
+}
+save-lost = 此后发生的一切都将丢失。
+save-lost-all = 这场对局将会丢失。
 # a day of the calendar: $day and $month have two digits, $bare is the day without a zero, $name the month of save-months
 date-day = { $year }/{ $month }/{ $day }
 # the month in which an account was made, as it stands after "since" (page-name-since of the menu)
@@ -355,6 +362,8 @@ opt-destination-list-more = 关闭时像原版一样在地图上选择目的地�
 opt-save-name = 现成的存档名
 opt-save-name-desc = 存档页会预先填好带日期和时间的名称，点一下磁盘图标即可保存。
 opt-save-name-more = 关闭时像原版一样留空，直到你输入名称。
+opt-save-page = 宽大的存档页
+opt-save-page-desc = 对局中保存和读取时会打开一个大页面，显示每个存档的图片、地图、游戏时间和日期。关闭时使用原版的小窗口。
 opt-vehicle-details = 船只与战争机器的详情
 opt-vehicle-details-desc = 选中机器和船只时，页面还会显示数量、生命和弹药。
 opt-vehicle-details-more = 点击弹药会让人送来更多；勾选表示它们会自己去取。关闭时页面与原版相同。
@@ -421,6 +430,9 @@ opt-game-speed-desc = 在单人游戏中，用 + 和 − 改变游戏速度，�
 opt-after-match = 对局结束后
 opt-after-match-desc = 对局胜利或失败时，会出现一个小窗口询问：留下、统计还是菜单。原版只显示一块牌子，点击它就结束对局。
 opt-after-match-more = 失败者可以观看；当盟友也都出局后，就能看到整张地图。
+opt-leave-asks = 离开时询问是否保存
+opt-leave-asks-desc = 离开对局或关闭窗口时，会显示上次保存是多久以前，并可当场保存。
+opt-leave-asks-more = 未保存就离开的对局会排在读取页的最上面。每个游戏保留一局，下一局会替换它。
 opt-cheats-ask = 作弊前先询问
 opt-cheats-ask-desc = 每局第一次作弊时会询问是否确定。此后本局不计入成就、最佳时间和天梯。
 opt-cheats-ask-more = 之后在本局及其存档和录像中不再询问，边缘的小标记会说明用过作弊。原版不会询问。
@@ -975,6 +987,9 @@ ui-other-pictures = 切换画面
 ui-all-settings = 全部设置
 ui-report = 报告问题
 ui-give-up = 认输
+ui-play-on = 继续玩
+ui-leave = 离开
+ui-save-and-leave = 保存并离开
 peace-left = 和平：{ $time }
 peace-ends = 和平还剩一分钟！
 peace-over = 和平结束了！

@@ -2516,12 +2516,14 @@ fn table_wish(r: &mut Running, wish: table::Out) {
         table::Out::Pointer { x, y } => {
             return hold::put(r, (x.into(), y.into()));
         }
-        table::Out::Leave => {
-            t.session.leave_ranked();
-            let outcome = home::window::outcome(r);
-            let table = r.table.take();
-            return home::leave::begin(r, home::leave::Old { table, ..Default::default() }, None, outcome);
+        table::Out::Leave => return home::saving::away_from(r),
+        table::Out::AskToLeave => {
+            if !home::saving::ask(r) {
+                home::saving::away_from(r);
+            }
+            return;
         }
+        table::Out::Saves { load } => return home::saving::open(r, load),
         table::Out::SwitchLook => match pictures::switch_lands(&t.session.running().games()) {
             Some(text) => Ok(text),
             None => return,
@@ -2601,6 +2603,13 @@ fn beside_wish(r: &mut Running, wish: table::Out) {
         table::Out::Fullscreen => return toggle_fullscreen(r),
         table::Out::Pointer { x, y } => return hold::put(r, (x.into(), y.into())),
         table::Out::Leave => return leave_match(r, None),
+        table::Out::AskToLeave => {
+            if !home::saving::ask(r) {
+                leave_match(r, None);
+            }
+            return;
+        }
+        table::Out::Saves { load } => return home::saving::open(r, load),
         table::Out::SwitchLook => match pictures::switch_lands(&sc.session.running().games()) {
             Some(text) => text,
             None => return,
@@ -3316,9 +3325,16 @@ pub fn game_escape(r: &mut Running, el: &ActiveEventLoop) -> bool {
     false
 }
 
-/// Quit: the platform may finish something first (it then closes the
-/// window itself, `exit_now`); a second close request quits at once.
+/// Quit. Whoever has not saved a match is asked first.
 pub fn request_exit(r: &mut Running, el: &ActiveEventLoop) {
+    if !home::saving::ask_closing(r) {
+        exit_now(r, el);
+    }
+}
+
+/// The platform may finish something first (it then closes the
+/// window itself, `exit_now` again); a second close request quits at once.
+pub fn exit_now(r: &mut Running, el: &ActiveEventLoop) {
     if r.exiting.is_none() && platform::get().exit(r, el) {
         r.exiting = Some(std::time::Instant::now());
         return;
@@ -3536,12 +3552,16 @@ fn game_housekeeping(r: &mut Running, el: &ActiveEventLoop) -> bool {
 }
 
 pub fn quick_save(r: &mut Running) {
-    let Some(sc) = r.scene.as_ref() else { return };
+    let Some(sc) = r.scene.as_mut() else { return };
     if let Some(roster) = sc.session.roster() {
         // network game: a save any of its players can host again
         let path = savegame::network_dir().join(savegame::slot("quicksave") + ".s4mp");
-        match savegame::save_network(&path, sc.session.running(), &sc.session.crew_memory(), sc.texture_set, &roster) {
-            Ok(()) => log::info!("saved {}", path.display()),
+        let desk = split::desk(sc, &r.views, r.beside.as_mut());
+        match savegame::save_network_with(&path, sc.session.running(), &sc.session.crew_memory(), sc.texture_set, &desk, &roster) {
+            Ok(()) => {
+                sc.saved_at = sc.session.running().seconds();
+                log::info!("saved {}", path.display());
+            }
             Err(e) => log::warn!("save failed: {e:#}"),
         }
         return;
@@ -3659,9 +3679,18 @@ fn ui_event(r: &mut Running, ev: Option<ui::UiEvent>) -> bool {
             }
         }
         ui::UiEvent::QuitToMenu => {
+            home::saving::keep(r);
             leave_match(r, None);
             return true;
         }
+        ui::UiEvent::SaveAndQuit => {
+            // (else the match says why it did not work, and goes on)
+            if home::saving::save_now(r) {
+                leave_match(r, None);
+                return true;
+            }
+        }
+        ui::UiEvent::Saves { load } => home::saving::open(r, load),
         ui::UiEvent::GoTo(p) => {
             if let Some(sc) = r.scene.as_mut() {
                 sc.center_on(p);

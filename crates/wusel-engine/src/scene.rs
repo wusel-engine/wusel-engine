@@ -1312,6 +1312,10 @@ impl Scene {
         self.ui.touch = self.touch_ui && crate::options::on("touch_buttons");
         self.lay_fingers();
         self.ui.watches = self.session.is_replay();
+        self.ui.leaving = match self.ui.asks_to_leave() && crate::home::saving::asks() {
+            true => crate::home::saving::question(&self.session, self.saved_at),
+            false => Default::default(),
+        };
         self.mil.critters.center = self.ui.view_center;
         let m = self.session.running();
         if m.race().is_some() {

@@ -32,6 +32,8 @@
 //! | `chains <file> [house] [beside] [n/of]` | the same with the chains of goods, at this house (or only this house in the small window beside a panel); in the nth part of a split screen for so many |
 //! | `help <file> [n/of]` | the same with the page of all help, about what is on the screen now |
 //! | `save <name>` | what `play` has shown |
+//! | `saves <file> [load] [<n>]` | the savegames over it, for whoever wants to load one, and as if it had last been saved `n` minutes ago; like `settings` |
+//! | `leave <file> [<n>]` | the question for whoever leaves it |
 //! | `switch <file>` | the key for other pictures in what `play` has shown, and how long that takes |
 //! | `settings <file>` | the settings over it: the steps for pages work on them, and another `settings` shows what came of that |
 //! | `report [file]` | the page `report` with a picture of what is there now, over the match of `play` or in the menu; its parts are there then. `settings <file>` shows what the steps for pages did to it |
@@ -574,6 +576,44 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                         On::Scene(s) => s.render(&gpu, view, w, x),
                     }
                     h.render_in(&gpu, view, part);
+                })?;
+            }
+            "saves" | "leave" => {
+                let p = played.as_mut().context("no match was played")?;
+                if h.is_done() || h.below.is_none() {
+                    let (session, title, saved) = match &p.on {
+                        On::Table(t) => (&t.session, t.title.clone(), t.saved_at()),
+                        On::Scene(s) => (&s.scene.session, s.scene.flow.info.title.clone(), s.scene.saved_at),
+                    };
+                    let ago = second.split(' ').find_map(|n| n.parse::<i64>().ok()).map(|n| tr!("save-last", minutes = n));
+                    let mut now = super::saving::of(session, title, saved);
+                    let game = super::over::first_game(session);
+                    let goal = if what == "saves" {
+                        now.lost = ago.map_or(now.lost, |words| super::saving::with_loss(words, 1));
+                        Goal::Saves { load: second.contains("load") }
+                    } else {
+                        let q = super::saving::question(session, saved);
+                        Goal::Leave { closing: false, save: q.save || ago.is_some(), note: ago.unwrap_or(q.note) }
+                    };
+                    let under = goal.under(game);
+                    let ready = if what == "saves" { Home::prepare_saves(size, under) } else { Home::prepare_settings(size, under) };
+                    h = Home::with(&gpu, format, size, false, ready)?;
+                    h.open("start");
+                    h.menu.world.saving = Some(now);
+                    h.over_match(goal, game);
+                }
+                frames(&mut h, size, &mut begun, |_| true)?;
+                frames(&mut h, size, &mut begun, |h| !h.is_drawing())?;
+                h.take_fresh(&gpu, PATIENCE);
+                if let On::Table(t) = &mut p.on {
+                    t.finish(&gpu);
+                }
+                shot::render_to_png(&gpu, format, size, Path::new(first), |view, w, x| {
+                    match &mut p.on {
+                        On::Table(t) => t.render(&gpu, view, (w, x)),
+                        On::Scene(s) => s.render(&gpu, view, w, x),
+                    }
+                    h.render_in(&gpu, view, [0, 0, w, x]);
                 })?;
             }
             "report" => {

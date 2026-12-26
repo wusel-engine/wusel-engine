@@ -282,6 +282,8 @@ impl Home {
             Out::GiveUp(player) => self.acts.push(Act::GiveUp(player)),
             Out::Ended { leave } => self.acts.push(Act::Ended { leave }),
             Out::Cheats(yes) => self.acts.push(Act::Cheats(yes)),
+            Out::SaveMatch(name) => self.acts.push(Act::SaveMatch(name)),
+            Out::Away(away) => self.acts.push(Act::Away(away)),
             Out::Trick { player, trick } => self.acts.push(Act::Trick { player, trick }),
             Out::AskReport => self.acts.push(Act::Report),
             Out::SendReport(w) => self.send_report(*w),

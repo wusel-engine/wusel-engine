@@ -6,6 +6,7 @@
 use super::{Ui, UiEvent};
 use crate::savegame::SaveEntry;
 use wusel_formats::guidat::Control;
+use wusel_gpu::text::CHOSEN;
 
 /// Visible rows (controls 915..924).
 const ROWS: usize = 10;
@@ -65,21 +66,26 @@ impl Ui {
             match self.saves.list.get(i) {
                 Some(s) => {
                     // the name alone: the list is newest first, and a long
-                    // name plus date ran over the side bar
+                    // name plus date ran over the side bar. All of it is told
+                    // to whoever points at it.
                     let t = s.name.clone();
+                    let whole = format!("{} · {}", s.name, s.date);
                     self.set_text(33, id, t);
                     self.set_hidden(33, id, false);
                     let sel = self.saves.sel == Some(i);
                     self.set_pressed(33, id, sel);
                     if let Some(k) = self.ctl(33, id) {
-                        // the selected slot in yellow
-                        k.font = sel.then_some(12);
+                        k.font = sel.then_some(CHOSEN);
+                        k.tip = Some(whole);
                     }
                 }
                 None => {
                     self.set_text(33, id, String::new());
                     self.set_pressed(33, id, false);
                     self.set_hidden(33, id, true);
+                    if let Some(k) = self.ctl(33, id) {
+                        k.tip = None;
+                    }
                 }
             }
         }

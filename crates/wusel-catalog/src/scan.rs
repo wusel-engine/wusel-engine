@@ -369,10 +369,12 @@ fn read(f: &File, formats: &[Format]) -> Option<Known> {
 }
 
 fn entry(f: &File, k: &Known, formats: &[Format], names: &HashMap<String, String>) -> Option<MapEntry> {
+    let name = display_name(k.name.as_deref(), &f.path, names);
     Some(MapEntry {
         game: formats.iter().find(|x| x.source == k.source)?.game,
         source: k.source.clone(),
-        name: Text::Game(display_name(k.name.as_deref(), &f.path, names)),
+        title: k.name.clone().filter(|t| *t != name),
+        name: Text::Game(name),
         what: What::File(f.path.clone()),
         author: k.author.clone(),
         width: k.width,

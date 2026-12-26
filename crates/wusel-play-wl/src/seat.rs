@@ -597,6 +597,8 @@ impl Place {
             Act::Save => self.out.push(Out::Save),
             Act::Load => self.out.push(Out::Load),
             Act::LoadNow => self.out.push(Out::LoadNow),
+            Act::Saves { load } => self.out.push(Out::Saves { load }),
+            Act::AskToLeave => self.out.push(Out::AskToLeave),
             Act::Settings => self.out.push(Out::Settings),
             Act::Chains(house) => {
                 let player = self.seat.player.unwrap_or(0);
@@ -1342,6 +1344,7 @@ impl Place {
                 Some(Own::Help) => Topic::Encyclopedia,
                 Some(Own::SkipMinute) if !a.mode.network => return self.out.push(Out::SkipMinute),
                 Some(Own::SkipMinute) => return,
+                Some(Own::Quit) if a.options.client_asks => return self.out.push(Out::AskToLeave),
                 Some(Own::Quit) => Topic::Sure(crate::act::Sure::Leave),
                 Some(Own::NewsPlace) => {
                     let all = self.seat.player.map(|p| &a.state.players[usize::from(p)].messages);

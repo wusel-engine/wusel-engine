@@ -42,6 +42,8 @@ pub(super) struct Under {
     /// They belong to that match, such as its chains of goods: they are pages of its game, whatever
     /// the menu looks like.
     pub part: bool,
+    /// They wear what the panels of its game are made of ([`matching`]), if its files are here.
+    pub dressed: bool,
 }
 
 /// What the player has asked for; the look follows from it and the games that are here.
@@ -201,7 +203,15 @@ pub(super) struct Look {
 
 impl Look {
     pub fn new(unit: f32, under: Under) -> Self {
-        Self::of(Which::now(under), unit, under)
+        match under.game.filter(|_| under.dressed) {
+            Some(game) => Self::over(game, unit),
+            None => Self::of(Which::now(under), unit, under),
+        }
+    }
+
+    /// Its pictures are its own, and nothing has to be drawn for it.
+    pub fn is_fixed(&self) -> bool {
+        self.fixed
     }
 
     pub fn of(which: Which, unit: f32, under: Under) -> Self {
