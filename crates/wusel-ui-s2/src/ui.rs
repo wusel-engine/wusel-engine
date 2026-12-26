@@ -553,7 +553,8 @@ impl Ui {
     pub fn goal_lines(&self, game: &dyn Game) -> Vec<(Rect, String)> {
         let font = self.goal_font();
         let line = self.look.height(font) + 3;
-        let (right, top) = if self.border && !self.small { (self.size.0 - 22, 20) } else { (self.size.0 - 8, 6) };
+        // (beside the figure in the corner)
+        let (right, top) = if self.border && !self.small { (self.size.0 - 40, 20) } else { (self.size.0 - 8, 6) };
         let one = |(n, text): (i32, String)| {
             let text = self.look.shorten(font, &text, right - 8);
             let width = self.look.width(font, &text);

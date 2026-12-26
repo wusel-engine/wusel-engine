@@ -294,11 +294,15 @@ pub fn asked(cx: &Ctx) -> Layout {
     let Some(a) = cx.game.asked() else { return Layout::new("", (220, 60), WINDOW) };
     let small = cx.is_small();
     let w = cx.small.map_or(300, |s| (s.0 - 20).min(460));
-    let (columns, step) = if small { (if a.answers.len() > 2 { 2 } else { 1 }, SMALL_BUTTON + 2) } else { (1, 26) };
-    let buttons = (a.answers.len() as i32 + columns - 1) / columns * step;
+    let step = if small { SMALL_BUTTON + 2 } else { 26 };
     let lines = cx.look.wrap(Font::Medium, a.text.trim_end(), w - 8 - crate::item::SCROLL_BAR);
+    let high = lines.len() as i32 * (cx.look.height(Font::Medium) + 2) + 8;
+    // (beside each other only where there is no room for all of them below each other)
+    let answers = a.answers.len() as i32;
+    let columns = if cx.small.is_some_and(|s| high.min(60) + answers * step > s.1 - 31 - 8) { 2 } else { 1 };
+    let buttons = (answers + columns - 1) / columns * step;
     let room = cx.small.map_or(240, |s| s.1 - 31 - 8 - buttons);
-    let h = (lines.len() as i32 * (cx.look.height(Font::Medium) + 2) + 8).min(room).max(40);
+    let h = high.min(room).max(40);
     let time = a.left.map(clock).unwrap_or_default();
     let who = cx.look.shorten(Font::Medium, &a.who, w - 60 - cx.look.width(Font::Medium, &time));
     let mut l = Layout::new(format!("{who}  {time}").trim(), (w + 20, 22 + h + 8 + buttons + 9), WINDOW);

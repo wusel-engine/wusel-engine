@@ -14,7 +14,7 @@ use wusel_s2::arena::ObjId;
 use wusel_s2::data::{BuildingType, Good, SOLDIERS};
 use wusel_s2::first;
 use wusel_s2::geometry::Pt;
-use wusel_s2::ground::{Ground as _, Use};
+use wusel_s2::ground::Use;
 use wusel_s2::object::Kind;
 use wusel_s2::settings::Exploration;
 
