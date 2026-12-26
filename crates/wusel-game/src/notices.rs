@@ -27,6 +27,8 @@ pub enum Notice {
     NoWood,
     NoStone,
     NoFish,
+    /// A hunter has not seen an animal for minutes (the original does not say so).
+    NoAnimals,
     /// A finished cart has no donkey to draw it.
     NoDonkey,
     /// A cart's eco-sector lacks this good for a new settlement.

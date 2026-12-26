@@ -199,6 +199,31 @@ fn runaway_animals_flee_from_settlers() {
     assert!(away.is_some(), "rabbit ran away: {at:?} → {:?}", rabbit(&g).pos);
 }
 
+/// Where nothing lives, the hunter says so, and only once.
+#[test]
+fn hunter_says_that_there_are_no_animals() {
+    let Some(mut g) = game(ROMAN) else { return };
+    run(&mut g, 1);
+    let empty = |g: &mut Game| {
+        if g.animals.iter().next().is_some() {
+            g.animals.list.iter_mut().for_each(|a| *a = None);
+            g.rebuild_animal_index();
+        }
+    };
+    empty(&mut g);
+    let hut = place(&mut g, 1, "HUNTERHUT");
+    give(&mut g, 1, gd("BOW"), 1);
+    let mut said = 0;
+    for _ in 0..12_000 {
+        g.step(&[]);
+        empty(&mut g);
+        said += g.notices.iter().filter(|n| n.2 == wusel_game::notices::Notice::NoAnimals).count();
+    }
+    let worker = g.entities.building(hut).unwrap().worker;
+    assert!(worker != 0, "the hut has its hunter");
+    assert_eq!(said, 1);
+}
+
 #[test]
 fn hunter_shoots_and_brings_meat() {
     let Some(mut g) = game(ROMAN) else { return };

@@ -116,6 +116,8 @@ pub fn own_words(what: Notice) -> Option<String> {
     match what {
         Notice::PeaceEnds => Some(tr!("peace-ends")),
         Notice::PeaceOver => Some(tr!("peace-over")),
+        // (as good as the messages of the others who find nothing: with the other new ones)
+        Notice::NoAnimals if crate::options::on("message_kinds") => Some(tr!("no-animals")),
         _ => None,
     }
 }
@@ -195,7 +197,7 @@ pub fn line(what: Notice) -> Option<(&'static str, u32)> {
         ),
         Notice::StorageReady => ("AO_STORAGEAREA_READY", 0),
         // (the game has no words for these: [`own_words`])
-        Notice::PeaceEnds | Notice::PeaceOver => return None,
+        Notice::PeaceEnds | Notice::PeaceOver | Notice::NoAnimals => return None,
     })
 }
 

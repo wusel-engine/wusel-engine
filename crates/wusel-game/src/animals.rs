@@ -15,6 +15,9 @@ use crate::world::{flag, ground};
 use serde::{Deserialize, Serialize};
 use wusel_threads::pieces::Pieces;
 
+/// A hunter who has looked so often without seeing an animal, for two minutes, says so.
+const NO_ANIMALS: u32 = 2 * 60 * crate::game::TICKS_PER_SECOND / 31;
+
 /// Settler type of the hunter.
 pub const HUNTER: u16 = 11;
 /// Search type `SEARCH_VENISON`.
@@ -773,9 +776,19 @@ impl Game {
             })
             .min_by_key(|(_, a)| a.pos.dist(center))
             .map(|(slot, a)| (slot, a.pos));
-        let Some((slot, c)) = found else {
+        let Some(hut) = self.entities.building_mut(b) else {
             return Next::Wait(31);
         };
+        // (hunters do not look for cells as the others do: here it is how often nothing was there)
+        let missed = &mut hut.search[0].0;
+        let Some((slot, c)) = found else {
+            *missed = missed.saturating_add(1);
+            if *missed == NO_ANIMALS {
+                self.notice(owner, at, crate::notices::Notice::NoAnimals);
+            }
+            return Next::Wait(31);
+        };
+        *missed = 0;
         let worker = bld.worker;
         let wuid = self.entities.get(worker).map_or(0, |e| e.uid);
         let tick = self.tick;

@@ -3115,14 +3115,23 @@ impl Scene {
         self.audio.few_equal = crate::options::on("few_equal_sounds");
         self.audio.update(self.session.game(), &audio_view, tick_f, self.mil.fog.as_ref(), &self.mil.moving);
         for (at, what) in std::mem::take(&mut self.mil.notices) {
-            if let Some((name, kind)) = crate::warnings::line(what) {
-                let g = self.session.game();
+            let g = self.session.game();
+            let spot = || {
                 let here = |e: &&wusel_game::entity::Entity| e.alive && e.pos == at && e.owner == self.player && matches!(e.kind, wusel_game::entity::Kind::Building(_));
                 let house = g.entities.iter().find(here).map(|e| (e.id, e.uid));
-                let spot = crate::ui::news::Spot { at, house, what: crate::ui::news::About::Event(what), tick: g.tick };
+                crate::ui::news::Spot { at, house, what: crate::ui::news::About::Event(what), tick: g.tick }
+            };
+            if let Some((name, kind)) = crate::warnings::line(what) {
+                let spot = spot();
                 self.ui.push_warning(name, kind, spot);
             } else if let Some(text) = crate::warnings::own_words(what) {
-                self.ui.push_message(text, None, true);
+                use crate::warnings::{Wishes, kind::RESOURCES};
+                if what != wusel_game::notices::Notice::NoAnimals {
+                    self.ui.push_message(text, None, true);
+                } else if Wishes::now().lets(RESOURCES) {
+                    let spot = spot();
+                    self.ui.push_kind(text, RESOURCES, spot);
+                }
             }
         }
         self.tell_stuck_sites();

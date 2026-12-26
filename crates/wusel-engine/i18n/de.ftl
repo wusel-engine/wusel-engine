@@ -1124,6 +1124,7 @@ ui-save-and-leave = Speichern und verlassen
 peace-left = Frieden: { $time }
 peace-ends = Noch eine Minute Frieden!
 peace-over = Der Frieden ist vorbei!
+no-animals = Der Jäger findet keine Tiere.
 # while a match goes some minutes ahead: how many are left
 minutes-ahead = +{ $n } Min.
 gave-up = { $name } hat aufgegeben.
@@ -1417,7 +1418,7 @@ opt-side-columns-click = Per Klick
 opt-side-columns-open = Von selbst
 opt-message-kinds = Feinere Auswahl der Nachrichten
 opt-message-kinds-desc = Gute Plätze für ein Bergwerk, bloße Spuren und jedes Erz haben je einen Schalter für ihre Nachrichten. Eine Nachricht meldet auch, wenn eine Baustelle stillsteht und was ihr fehlt.
-opt-message-kinds-more = Jeder Schalter gilt nur für sich, im Original verstummt mit ihm seine ganze Gruppe. Spuren sind anfangs aus. Die Nachricht über eine Baustelle kommt, wenn dort seit fünf Minuten nichts geschehen ist.
+opt-message-kinds-more = Jeder Schalter gilt nur für sich, im Original verstummt mit ihm seine ganze Gruppe. Spuren sind anfangs aus. Die Nachricht über eine Baustelle kommt, wenn dort seit fünf Minuten nichts geschehen ist. Auch Jäger, die zwei Minuten lang kein Tier sehen, melden sich.
 opt-players-page = Stufe der Computerspieler auf der Spielerseite
 opt-players-page-desc = Ein bis drei Stufen zeigen auf der Seite mit den Spielern, wie stark ein Computerspieler ist: gelb leicht, orange normal, rot schwer. Knöpfe zum Schreiben stehen dort nur, wenn jemand da ist, der es liest.
 opt-players-page-more = Zeigst du auf die Stufen, stehen Name und Stufe in Worten da. Der eigene Name eines Spielers sagt weiter mit seiner Farbe, ob er Freund oder Feind ist. In einer Partie mit anderen legen die Häkchen und die drei Knöpfe darüber fest, wer deine nächsten Zeilen liest.

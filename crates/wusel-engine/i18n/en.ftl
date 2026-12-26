@@ -1124,6 +1124,7 @@ ui-save-and-leave = Save and leave
 peace-left = Peace: { $time }
 peace-ends = One more minute of peace!
 peace-over = The peace is over!
+no-animals = The hunter finds no animals.
 # while a match goes some minutes ahead: how many are left
 minutes-ahead = +{ $n } min
 gave-up = { $name } has given up.
@@ -1417,7 +1418,7 @@ opt-side-columns-click = By a click
 opt-side-columns-open = By themselves
 opt-message-kinds = Finer choice of messages
 opt-message-kinds-desc = Good places for a mine, mere traces and every kind of ore have a message switch each. A message also tells you when a building site stands still, and what it lacks.
-opt-message-kinds-more = Every switch acts for itself, while in the original it silences its whole group. Traces are off at first. The message about a building site comes when nothing has happened there for five minutes.
+opt-message-kinds-more = Every switch acts for itself, while in the original it silences its whole group. Traces are off at first. The message about a building site comes when nothing has happened there for five minutes. Hunters who see no animal for two minutes say so, too.
 opt-players-page = Levels of computer players on the players’ page
 opt-players-page-desc = One to three steps on the page with the players show how strong a computer player is: yellow easy, orange normal, red hard. The buttons for writing are there only if somebody can read it.
 opt-players-page-more = Point at the steps to read the name and the level in words. The colour of a player’s name still says whether they are friend or foe. In a match with other people, the ticks and the three buttons above them choose who reads your next lines.

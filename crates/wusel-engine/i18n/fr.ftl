@@ -1125,6 +1125,7 @@ ui-save-and-leave = Sauvegarder et quitter
 peace-left = Paix : { $time }
 peace-ends = Encore une minute de paix !
 peace-over = La paix est finie !
+no-animals = Le chasseur ne trouve pas d'animaux.
 # while a match goes some minutes ahead: how many are left
 minutes-ahead = +{ $n } min
 gave-up = { $name } a abandonné.
@@ -1418,7 +1419,7 @@ opt-side-columns-click = D’un clic
 opt-side-columns-open = Toutes seules
 opt-message-kinds = Choix plus fin des messages
 opt-message-kinds-desc = Les bons emplacements pour une mine, les simples traces et chaque minerai ont leur propre interrupteur de messages. Un message signale aussi un chantier arrêté, et ce qui lui manque.
-opt-message-kinds-more = Chaque interrupteur ne vaut que pour lui, alors que dans l'original il fait taire tout son groupe. Les traces sont coupées au début. Le message sur un chantier vient quand rien ne s'y est passé depuis cinq minutes.
+opt-message-kinds-more = Chaque interrupteur ne vaut que pour lui, alors que dans l'original il fait taire tout son groupe. Les traces sont coupées au début. Le message sur un chantier vient quand rien ne s'y est passé depuis cinq minutes. Les chasseurs qui ne voient aucun animal pendant deux minutes le disent aussi.
 opt-players-page = Niveau des joueurs ordinateur à la page des joueurs
 opt-players-page-desc = Une à trois marches à la page des joueurs montrent la force d’un joueur ordinateur : jaune facile, orange normal, rouge difficile. Les boutons pour écrire n’y sont que si quelqu’un peut lire.
 opt-players-page-more = Pointe les marches pour lire le nom et le niveau. La couleur du nom dit toujours s’il s’agit d’un ami ou d’un ennemi. Dans une partie avec d’autres personnes, les coches et les trois boutons au-dessus choisissent qui lit tes prochaines lignes.

@@ -1123,6 +1123,7 @@ ui-save-and-leave = 保存并离开
 peace-left = 和平：{ $time }
 peace-ends = 和平还剩一分钟！
 peace-over = 和平结束了！
+no-animals = 猎人找不到动物。
 # while a match goes some minutes ahead: how many are left
 minutes-ahead = +{ $n } 分钟
 gave-up = { $name } 认输了。
@@ -1416,7 +1417,7 @@ opt-side-columns-click = 点击打开
 opt-side-columns-open = 自动打开
 opt-message-kinds = 更细的消息选择
 opt-message-kinds-desc = 适合建矿的地点、零星痕迹和每种矿石各有一个消息开关。工地停工时也会有消息，并说明它缺什么。
-opt-message-kinds-more = 每个开关只管自己，而在原版中它会让整组消息都不再出现。痕迹起初是关闭的。工地五分钟没有任何进展时，就会出现关于它的消息。
+opt-message-kinds-more = 每个开关只管自己，而在原版中它会让整组消息都不再出现。痕迹起初是关闭的。工地五分钟没有任何进展时，就会出现关于它的消息。猎人两分钟内看不到动物时也会报告。
 opt-players-page = 在玩家页面显示电脑玩家等级
 opt-players-page-desc = 玩家页面用一到三级台阶表示电脑玩家的强弱：黄色为简单，橙色为普通，红色为困难。只有当有人能看到消息时，才显示聊天按钮。
 opt-players-page-more = 将鼠标指向台阶，可看到名称和等级文字。玩家名称的颜色仍表示敌友。与他人对局时，勾选框及其上方的三个按钮决定谁能看到你接下来的消息。
