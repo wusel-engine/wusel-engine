@@ -471,9 +471,11 @@ pub(super) fn briefing(page: &Page, parts: &mut Parts, room: &Room, theme: &Them
         let button_h = theme.target.max(room.finger) + 20.0;
         let usual_h = high - pad_y - choices_h - if small_ones.is_empty() { 0.0 } else { button_h };
         if tall_as(&all, side_w - 24.0, 1.0, theme) + kept > usual_h {
-            let wide = (room.w * if room.w < 1500.0 { 0.36 } else { 0.42 }).min((high - choices_h) * LAND);
+            let land_w = (room.w * if room.w < 1500.0 { 0.36 } else { 0.42 }).min((high - choices_h) * LAND);
+            // (what can be chosen has its room, also below a small land)
+            let wide = land_w.max(460.0);
             let side_w = room.w - wide - gap - pad_x;
-            let mut left = vec![land_of(land, wide)];
+            let mut left = vec![land_of(land, land_w).own(Align::Center)];
             left.extend(picks.into_iter().map(|(k, way)| if way { levels(k, wide, theme) } else { pick(k) }));
             let words = scroll(page.id.at(5), tale(&all, (side_w - 24.0, high - pad_y - kept), theme)).fill();
             let side = column(vec![words]).plate(Plate::Card).pad(rim.0, rim.1).wide().height(Len::Units(high));
