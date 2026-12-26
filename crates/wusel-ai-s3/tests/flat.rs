@@ -114,9 +114,14 @@ fn mono_builds_an_economy_with_few_mistakes() {
         let mut t = a_match(1, [People::Roman, People::Egyptian], ids.map(|id| computer(id, 3, false)));
         t.play(20 * MINUTE);
         for player in [1, 2] {
-            has(&t, player, &[Lumberjack, Sawmill, Forester]);
-            for good in [Good::Trunk, Good::Plank, Good::Stone] {
-                assert!(t.made(player, &[good]) > 0, "{ids:?}: player {player} made no {good:?}");
+            // (they are at war: what an enemy took from them just now is being built again)
+            for kind in [Lumberjack, Sawmill, Forester] {
+                assert_ne!(t.count(player, kind), (0, 0), "{ids:?}: player {player} has no {kind:?}");
+            }
+            // (whoever had none of them for long would not have made so many)
+            for (good, least) in [(Good::Trunk, 40), (Good::Plank, 20), (Good::Stone, 40)] {
+                let made = t.made(player, &[good]);
+                assert!(made >= least, "{ids:?}: player {player} made only {made} {good:?}");
             }
         }
         assert!(t.refusals() * 50 < t.ordered.max(50), "{ids:?}: {} of {}: {:?}", t.refusals(), t.ordered, t.refused);
