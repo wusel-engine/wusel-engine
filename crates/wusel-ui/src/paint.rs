@@ -1425,7 +1425,7 @@ impl<'a> Painter<'a> {
         let mut l = self.plate(body, Plate::Strip, 0.0, false, false);
         if l.fill[3] == 0 && l.picture.is_empty() {
             // it is written on what is under it
-            l.ink = ink.ink;
+            (l.ink, l.note) = (ink.ink, ink.note);
         }
         if !it.parts.is_empty() {
             for (n, name) in names.iter().enumerate() {
