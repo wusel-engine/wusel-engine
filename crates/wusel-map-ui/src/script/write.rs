@@ -213,7 +213,7 @@ impl Desk {
         };
         let (word, about) = about?;
         let language = self.words.language();
-        let says = about.says_in(language);
+        let says: String = about.says_in(language).into();
         Some(match about {
             About::Row(r) => Help { title: reference::written(r), says, example: r.example.into() },
             About::Event(e) => Help { title: e.name().into(), says, example: format!("e.{}", e.fields().join(", e.")) },
