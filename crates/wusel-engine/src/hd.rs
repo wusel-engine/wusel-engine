@@ -26,6 +26,7 @@ use wusel_formats_hd::place::{Original, partner};
 use wusel_formats_hd::sprites::{Sprite, Sprites};
 use wusel_gpu::fine::{Fine, FineStore, Form, LEVELS, Picture};
 use wusel_gpu::sprite::{NO_PAGE, SpriteRef};
+use wusel_ui::text::Quickly;
 
 /// Bytes put on the card in one frame.
 const UPLOAD: usize = 4 << 20;
@@ -236,7 +237,7 @@ enum Found {
 pub struct Hd {
     shared: Arc<Shared>,
     results: Receiver<Done>,
-    states: HashMap<Key, State>,
+    states: HashMap<Key, State, Quickly>,
     /// Asked for since the last update, in that order.
     missing: Vec<Job>,
     asked: HashSet<Key>,
@@ -246,7 +247,7 @@ pub struct Hd {
     taken: HashSet<Key>,
     arrived: VecDeque<Done>,
     /// First pictures of each set's animations.
-    starts: HashMap<u32, Vec<u32>>,
+    starts: HashMap<u32, Vec<u32>, Quickly>,
     /// `None`: off. Else whether full pictures are wanted.
     full: Option<bool>,
 }
@@ -278,13 +279,13 @@ impl Hd {
         Some(Self {
             shared,
             results,
-            states: HashMap::new(),
+            states: HashMap::default(),
             missing: Vec::new(),
             asked: HashSet::new(),
             offered: HashSet::new(),
             taken: HashSet::new(),
             arrived: VecDeque::new(),
-            starts: HashMap::new(),
+            starts: HashMap::default(),
             full: Some(false),
         })
     }

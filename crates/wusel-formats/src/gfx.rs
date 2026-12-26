@@ -13,6 +13,9 @@ pub const HEADER: usize = 20;
 #[derive(Debug, Clone, Default)]
 pub struct Index {
     pub offsets: Vec<u32>,
+    /// The same without empty slots, by size and each once: asked for every sprite in every
+    /// picture, see [`Self::after`].
+    sorted: Vec<u32>,
 }
 
 impl Index {
@@ -22,8 +25,16 @@ impl Index {
         }
         let mut r = Reader::at(data, HEADER);
         let n = (data.len() - HEADER) / 4;
-        let offsets = (0..n).map(|_| r.u32()).collect::<Result<_>>()?;
-        Ok(Self { offsets })
+        let offsets: Vec<u32> = (0..n).map(|_| r.u32()).collect::<Result<_>>()?;
+        let mut sorted: Vec<u32> = offsets.iter().copied().filter(|&o| o != 0).collect();
+        sorted.sort_unstable();
+        sorted.dedup();
+        Ok(Self { offsets, sorted })
+    }
+
+    /// The next larger one of all the offsets.
+    fn after(&self, off: u32) -> Option<u32> {
+        self.sorted.get(self.sorted.partition_point(|&o| o <= off)).copied()
     }
 
     pub fn len(&self) -> usize {
@@ -275,8 +286,7 @@ impl GfxFile {
         };
         let dil = self.dil.as_ref().unwrap();
         let this = dil.offsets[Index::slot_of(self.jil.as_ref().unwrap().offsets[job]) + dir];
-        let next = dil.offsets.iter().copied().filter(|&v| v > this).min();
-        let end = next.map_or(self.gil.len(), Index::slot_of);
+        let end = dil.after(this).map_or(self.gil.len(), Index::slot_of);
         (end - first).max(1)
     }
 
@@ -294,8 +304,7 @@ impl GfxFile {
             return None;
         }
         let start = Index::slot_of(v);
-        let next = jil.offsets.iter().copied().filter(|&o| o > v).min();
-        let end = next.map_or(self.dil.as_ref()?.len(), Index::slot_of);
+        let end = jil.after(v).map_or(self.dil.as_ref()?.len(), Index::slot_of);
         Some(start..end)
     }
 
@@ -306,8 +315,7 @@ impl GfxFile {
         if v == 0 {
             return None;
         }
-        let next = dil.offsets.iter().copied().filter(|&o| o > v).min();
-        let end = next.map_or(self.gil.len(), Index::slot_of);
+        let end = dil.after(v).map_or(self.gil.len(), Index::slot_of);
         Some((Index::slot_of(v), (end - Index::slot_of(v)).max(1)))
     }
 

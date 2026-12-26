@@ -56,6 +56,17 @@ pub(crate) struct Draw {
 /// what else the original draws after the land.
 const PEARLS: (u32, u32) = (u32::MAX, 1);
 
+/// Where in the sweep over the cells something is drawn, as one number: 30 bits of the row, 32 of
+/// the column, 2 of the layer.
+fn place_in_sweep((row, x): (u32, u32)) -> u64 {
+    let (x, layer) = match row % 4 {
+        _ if row == u32::MAX => (x, 0),
+        3 => (u32::MAX, 3),
+        layer => (x, layer.min(1)),
+    };
+    u64::from(row / 4) << 34 | u64::from(x) << 2 | u64::from(layer)
+}
+
 /// Sprite tint for a fog value; None = not drawn.
 fn fog_tint(v: u8) -> Option<[u8; 4]> {
     fog_tint_at(v, true)
@@ -66,18 +77,26 @@ fn fog_tint(v: u8) -> Option<[u8; 4]> {
 /// (settlers, buildings, vehicles, border stones) are drawn only at fog <
 /// 3, deco objects and piles up to fog 5.
 fn fog_tint_at(v: u8, deco: bool) -> Option<[u8; 4]> {
+    // (worked out once: every sprite of every picture asks)
+    static LIGHT: std::sync::OnceLock<[u8; 6]> = std::sync::OnceLock::new();
     let limit = if deco { 6 } else { 3 };
     if v >= limit {
         return None;
     }
-    let s = crate::landscape::FOG_SHADE[v.min(7) as usize] as f32 / 255.0;
-    let l = (s.powf(2.2) * 255.0).round() as u8;
+    let light = LIGHT.get_or_init(|| {
+        std::array::from_fn(|v| {
+            let s = f32::from(crate::landscape::FOG_SHADE[v]) / 255.0;
+            (s.powf(2.2) * 255.0).round() as u8
+        })
+    });
+    let l = light[usize::from(v)];
     Some([l, l, l, 255])
 }
 
 /// What stands on a field in this cell, if its owner looks like a people of Settlers III.
 fn planted(w: &World, whose: &Whose, i: usize) -> Option<wusel_looks::s3_for_s4::Plant> {
-    wusel_looks::s3_for_s4::plant(w.deco[i], w.deco_stage[i], whose.get(w.owner[i])?)
+    let object = Some(w.deco[i]).filter(|&o| objects::is_plant(o))?;
+    wusel_looks::s3_for_s4::plant(object, w.deco_stage[i], whose.get(w.owner[i])?)
 }
 
 /// The landscape to draw; the fog value goes into gfx bits 3–5 of each
@@ -832,6 +851,8 @@ pub struct Scene {
     /// Dots for places to build, with the colours they were made for.
     site_dots: Option<(Palette, [SpriteRef; sites::STEPS])>,
     land_refreshed: std::time::Instant,
+    /// Where something stands on the land.
+    spots: crate::spots::Spots,
     white: Option<SpriteRef>,
     /// Chat and pause.
     pub net: crate::netui::NetUi,
@@ -1128,6 +1149,7 @@ impl Scene {
             stuck: Default::default(),
             site_dots: None,
             land_refreshed: std::time::Instant::now(),
+            spots: Default::default(),
             white: None,
             net: Default::default(),
             touch_ui: cfg!(target_os = "android"),
@@ -2291,11 +2313,11 @@ impl Scene {
         let job = 533;
         let frames = gfx.frame_count(job, 0).max(1);
         let w = &g.world;
-        for y in rows.0.max(0)..rows.1.min(w.h) {
+        for y in rows.0..rows.1 {
             let x0 = xmin(y);
-            for x in x0.max(0)..(x0 + cols).min(w.w) {
+            for &x in self.spots.border_stones.row(y, x0, x0 + cols) {
                 let p = Pos::new(x, y);
-                if !g.border_stone(p) || g.is_guest(w.owner[w.idx(p)]) {
+                if g.is_guest(w.owner[w.idx(p)]) {
                     continue;
                 }
                 let Some(tint) = fog_tint_at(self.mil.fog_at(p), false) else {
@@ -3025,6 +3047,7 @@ impl Scene {
         let mut draws = self.dynamic(gpu);
         crate::fps::lap(1);
         let (rows, xmin, cols) = self.visible_cells(w, h);
+        self.spots.follow(self.session.game());
         {
             // map objects of the visible area (animated)
             let whose = Whose::of(self.session.running(), &mut self.sprites);
@@ -3032,14 +3055,15 @@ impl Scene {
             let tick = self.session.game().tick;
             // water waves: per cell before the deco object
             let mut waves = Vec::new();
+            let mil = &self.mil;
             {
-                let mil = &self.mil;
                 objects::wave_sprites(
                     &gpu.device,
                     &gpu.queue,
                     &mut self.sprites,
                     &mut self.sets,
                     world,
+                    &self.spots.waves,
                     rows,
                     &xmin,
                     cols,
@@ -3064,18 +3088,18 @@ impl Scene {
                 &mut self.sprites,
                 &mut self.sets,
                 world,
+                &self.spots.objects,
                 rows,
                 &xmin,
                 cols,
                 tick,
                 &mut self.tree_falls,
-                |i| planted(world, &whose, i).is_some(),
+                |p, i| fog_tint(mil.fog_at(p)).is_none() || planted(world, &whose, i).is_some(),
                 &mut objs,
             );
-            let mil = &self.mil;
             // the fields of who looks like a people of Settlers III
-            for y in if whose.nobody() { 0..0 } else { rows.0.max(0)..rows.1.min(world.h) } {
-                for x in xmin(y).max(0)..(xmin(y) + cols).min(world.w) {
+            for y in if whose.nobody() { 0..0 } else { rows.0..rows.1 } {
+                for &x in self.spots.objects.row(y, xmin(y), xmin(y) + cols) {
                     let (p, i) = (Pos::new(x, y), (y * world.w + x) as usize);
                     let Some((plant, tint)) = planted(world, &whose, i).zip(fog_tint(mil.fog_at(p))) else {
                         continue;
@@ -3105,19 +3129,12 @@ impl Scene {
         // one sweep over the cells: rows top to bottom, cells left to
         // right, per cell deco/pile/border stone under the entity;
         // effects after their row. `order` is (row·4 + layer, x).
-        draws.sort_by_key(|d| {
-            let (row, layer) = (d.order.0 / 4, d.order.0 % 4);
-            if d.order.0 == u32::MAX {
-                (u32::MAX, d.order.1, 0)
-            } else if layer == 3 {
-                (row, u32::MAX, 3)
-            } else {
-                (row, d.order.1, layer.min(1))
-            }
-        });
+        // (only numbers are sorted: far zoomed out there are tens of thousands of these)
+        let mut sweep: Vec<(u64, u32)> = (0..).zip(&draws).map(|(n, d)| (place_in_sweep(d.order), n)).collect();
+        sweep.sort_by_key(|s| s.0);
         self.batch.clear();
         self.rows.clear();
-        for d in &draws {
+        for d in sweep.iter().filter_map(|s| draws.get(s.1 as usize)) {
             let at = snap_to_pixels(&self.camera, w, h, d.at, d.sprite.offset);
             if d.fraction >= 1.0 {
                 self.batch.push(&d.sprite, at, d.tint);

@@ -66,6 +66,7 @@ pub mod pulse;
 #[cfg(not(target_os = "android"))]
 pub mod pad;
 pub mod split;
+mod spots;
 pub mod paths;
 pub mod report;
 pub mod savegame;
