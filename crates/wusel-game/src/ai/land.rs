@@ -12,8 +12,6 @@ use crate::grid::{Pos, Spiral};
 use crate::ids::{good, settler::CARRIER};
 use crate::specialists::{GEOLOGIST, PIONEER, SABOTEUR, is_sign};
 
-/// A tower stays if anybody else's land begins so far beyond its own claim.
-const BEYOND: i32 = 12;
 /// Every which cell around a tower is looked at.
 const STEP: usize = 5;
 /// The tower next to the first building of all stays.
@@ -36,9 +34,10 @@ const SPARE_IRON: u32 = 8;
 const OUT: u32 = 3 * 840;
 
 impl EcoAi {
-    /// One small tower at a time whose land other manned ones hold, too, and that is far from
-    /// anybody else's: the soldier, the ground and half of the stones and boards are of more use
-    /// elsewhere. (No land is lost by it, and nobody can take what the others hold.)
+    /// One small tower at a time that holds nothing anybody could take: what lies around it is held
+    /// by other manned ones as well, or so far inside that no tower beyond the border reaches it.
+    /// The soldier, the ground and half of the stones and boards are of more use elsewhere, and the
+    /// land stays.
     pub(super) fn tear_down(&self, g: &mut Desk, player: u8, pa: &PlayerAi) {
         let reach = g.numbers().territory_reach(b::SMALLTOWER);
         let manned = g.mil.towers.iter().filter(|(_, t)| t.occupied);
@@ -48,14 +47,16 @@ impl EcoAi {
             Some((id, e.pos, g.numbers().territory_reach(g.entities.building(id)?.btype) * 8 / 10))
         };
         let towers: Vec<(Id, Pos, i32)> = manned.filter_map(holds).collect();
+        let around = |at: Pos, r: i32| {
+            let cells = Spiral::get().up_to(r as usize).iter().step_by(STEP).map(move |e| at.offset(e.dx.into(), e.dy.into()));
+            cells.filter(|c| g.world.inside(*c))
+        };
+        // (somebody could stand there and build)
+        let beyond = |c: Pos| g.world.owner_at(c) != player && !g.world.blocked(c);
         let spare = |id: Id, at: Pos| {
             let near: Vec<_> = towers.iter().filter(|t| t.0 != id && t.1.dist(at) <= 2 * reach).collect();
-            let cells = Spiral::get().up_to((reach + BEYOND) as usize).iter().step_by(STEP).map(|e| at.offset(e.dx.into(), e.dy.into()));
-            cells.filter(|c| g.world.inside(*c)).all(|c| match g.world.owner[g.world.idx(c)] {
-                0 => true,
-                o if o == player => c.dist(at) > reach || near.iter().any(|t| t.1.dist(c) <= t.2),
-                _ => false,
-            })
+            let alone = |c: Pos| g.world.owner_at(c) == player && !near.iter().any(|t| t.1.dist(c) <= t.2);
+            around(at, reach).filter(|c| alone(*c)).all(|c| !around(c, reach).any(beyond))
         };
         let quiet = |at: Pos| super::mil::MilAi::influence(&super::mil::MilAi::units(g), at, 2 * reach, |o| g.enemies(player, o)) == 0;
         let small = |id: Id| g.entities.building(id).is_some_and(|x| x.btype == b::SMALLTOWER);

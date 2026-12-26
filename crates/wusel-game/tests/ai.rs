@@ -720,7 +720,11 @@ fn towers_nobody_needs_are_torn_down() {
         }
         (before, had) = (now, has);
     }
-    eprintln!("{gone} torn down, {} left", before.len());
+    // (how far it is from each to the next one and to the border)
+    let border = |at: Pos| Spiral::get().entries.iter().map(|e| at.offset(e.dx.into(), e.dy.into())).find(|c| g.world.inside(*c) && !g.world.blocked(*c) && g.world.owner_at(*c) != 1).map_or(0, |c| c.dist(at));
+    let next = |t: &(Id, Pos)| before.iter().filter(|o| o.0 != t.0).map(|o| o.1.dist(t.1)).min().unwrap_or(0);
+    let left: Vec<(i32, i32)> = before.iter().map(|t| (next(t), border(t.1))).collect();
+    eprintln!("{gone} torn down, {} left: {left:?}", before.len());
     assert!(gone > 0 && before.len() >= 3);
 }
 
