@@ -2500,12 +2500,11 @@ fn saving_a_match() {
     d.click("answer:1");
     assert_eq!(asked(&d, Out::Load("save-6".into())), 1);
     assert!(d.menu.shown().item("overwrite".into()).is_none(), "the next one would take its place");
-    let name = format!("save:{}", there.id);
     assert_eq!(there.map, "Lost Islands");
     d.say("folder:Lost Islands", What::Press);
     d.wait(0.3);
     assert!(!listed(&d, "Evening 8") && listed(&d, &there.name));
-    d.say(&name, What::Press);
+    // (its first one is chosen at once)
     d.click("overwrite");
     d.click("answer:1");
     assert_eq!(asked(&d, Out::SaveMatch(there.name.clone())), 2);
