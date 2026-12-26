@@ -235,6 +235,19 @@ impl Room {
         }
     }
 
+    /// The match has begun at the host's and is on its way: how much of it is here, from 0 to 1, and
+    /// who is still opening it there (`None`: nobody any more).
+    pub fn match_comes(&self) -> Option<(f32, Option<String>)> {
+        let Room::Guest(g) = self else { return None };
+        let part = g.match_comes()?;
+        let host = || {
+            let s = g.lobby.as_ref()?;
+            let machine = || s.machines.iter().find(|m| m.number == HOST).map(|m| &m.name);
+            s.person(HOST, 0).map(|p| &p.name).or_else(machine).cloned()
+        };
+        Some((part, g.host_loads().then(|| host().unwrap_or_default())))
+    }
+
     /// How much of the replay is here, in percent; `None`: all of it, or there is none.
     pub fn loading(&self) -> Option<u8> {
         if let Room::Guest(g) = self { g.show.as_ref().and_then(|s| s.loading()) } else { None }

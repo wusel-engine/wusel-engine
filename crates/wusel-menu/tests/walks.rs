@@ -4511,6 +4511,43 @@ fn questions_out_of_date() {
     assert_eq!(d.at("answer:0"), None);
 }
 
+/// The match of a room begins and is still on its way: nobody leaves it by mistake.
+#[test]
+fn leaving_a_match_that_begins() {
+    let left = |d: &Desk| d.asked(|o| *o == Out::StopLoading);
+    let mut d = desk(sample::full());
+    d.menu.open(&mut d.ui, "loading");
+    d.wait(0.3);
+    d.click("stop");
+    assert_eq!((left(&d), d.ui.is_open("message")), (1, false), "anything else just stops");
+
+    let mut world = sample::full();
+    world.loading.begins = true;
+    let mut d = desk(world);
+    d.menu.open(&mut d.ui, "loading");
+    d.wait(0.3);
+    for button in [true, false] {
+        if button {
+            d.click("stop");
+        } else {
+            d.push(1, B::East);
+        }
+        d.wait(0.3);
+        assert!(d.ui.is_open("message") && d.reads("The match is beginning"), "{:?}", d.ui.texts());
+        // (it comes nearer meanwhile)
+        d.menu.world.loading.part = Some(0.8);
+        d.menu.refresh(&mut d.ui);
+        assert!(d.ui.is_open("message"));
+        d.click("answer:0");
+        d.wait(0.3);
+        assert_eq!((left(&d), d.menu.page()), (0, "loading"));
+    }
+    d.click("stop");
+    d.wait(0.3);
+    d.click("answer:1");
+    assert_eq!(left(&d), 1);
+}
+
 /// Nobody goes back from the start: not to the first questions, the page before a match, or one
 /// that a launcher has opened.
 #[test]

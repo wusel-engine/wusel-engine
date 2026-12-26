@@ -246,6 +246,8 @@ pub struct Home {
     surveyed: u64,
     /// The page before "loading".
     before: &'static str,
+    /// That page is there because the match of a room begins.
+    begun: bool,
     acts: Vec<Act>,
     clock: f64,
     size: (u32, u32),
@@ -615,6 +617,7 @@ impl Home {
             surveying: None,
             surveyed: 0,
             before: "start",
+            begun: false,
             acts: Vec::new(),
             clock: 0.0,
             size,
@@ -1191,7 +1194,8 @@ impl Home {
         changed |= self.look_report();
         changed |= self.look_keys();
         let stand = match () {
-            _ if self.menu.page() == "loading" => Stand::Loading,
+            // (while a match comes nobody loads it yet, and they still have all their time for that)
+            _ if self.menu.page() == "loading" && !self.begun => Stand::Loading,
             _ if self.clock - self.touched > AWAY => Stand::Away,
             _ => Stand::There,
         };
@@ -1208,6 +1212,7 @@ impl Home {
             self.arrived();
         }
         changed |= self.look_show();
+        changed |= self.look_begun();
         self.ask_again();
         self.look_folder();
         self.look_games();
@@ -1309,6 +1314,47 @@ impl Home {
         let Some(percent) = self.rooms.room.as_ref().and_then(Room::loading) else { return false };
         let part = Some(f32::from(percent) / 100.0);
         std::mem::replace(&mut self.menu.world.loading.part, part) != part
+    }
+
+    /// A guest: the match has begun at the host's, but it can take a while until it is here. They see
+    /// at once that it begins and whom everybody waits for.
+    fn look_begun(&mut self) -> bool {
+        let Some(room) = &self.rooms.room else {
+            // (it is here, or they have left)
+            self.begun = false;
+            return false;
+        };
+        let Some((part, host)) = room.match_comes() else {
+            // (without the host it does not come: the page of the room shows how that is)
+            let was = std::mem::take(&mut self.begun);
+            if was {
+                self.loaded();
+            }
+            return was;
+        };
+        // (a map that is being drawn, or the land with everybody's place, stays until the match is here)
+        if self.at_bench() || self.choosing.is_some() || self.preparing.is_some() {
+            return false;
+        }
+        if !self.begun || self.menu.page() != "loading" {
+            let setup = self.menu.world.setup.as_ref();
+            let title = setup.map_or_else(String::new, |s| s.title());
+            // (the one the card of the match had)
+            let picture = setup.and_then(|s| self.menu.match_picture(s)).map(|p| if let Picture::Map(path) = p { Picture::MapLarge(path) } else { p });
+            self.loading(title, picture, true);
+            self.begun = true;
+        }
+        let tip = match host.as_deref().map(str::trim) {
+            Some("") => tr!("net-loading-host"),
+            Some(name) => tr!("net-begins-host", name = name),
+            None => tr!("net-begins"),
+        };
+        // (whole percents are enough)
+        let part = Some((part * 100.0).floor() / 100.0);
+        let l = &mut self.menu.world.loading;
+        let changed = !l.begins || l.part != part || l.tip != tip;
+        (l.begins, l.part, l.tip) = (true, part, tip);
+        changed
     }
 
     fn news(&mut self, news: News) {
