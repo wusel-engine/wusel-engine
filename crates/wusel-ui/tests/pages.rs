@@ -1129,6 +1129,31 @@ fn shares_are_read_like_curves() {
     }
 }
 
+/// Of several boxes with the numbers of a moment the first one that has room over the chart is shown.
+#[test]
+fn a_box_over_a_chart_has_room_there() {
+    use wusel_ui::{node::{Chart, Curve, chart, label, stack}, page::{Body, Page}, theme::Plate};
+    let curve = Curve { color: [200, 40, 40, 255], text: "1".into(), points: vec![(0.0, 0.2), (1.0, 0.8)], ..Curve::default() };
+    // (the names of the times and of the heights are left out below the box, not the other way round)
+    let along = (0..=10).map(|n| (n as f32 / 10.0, format!("{n} min").into())).collect();
+    let field = Chart { curves: vec![curve], up: vec![(0.0, "0".into()), (0.5, "50".into()), (1.0, "100".into())], along, at: Some(0.5), reads: true, ..Chart::default() };
+    let shown = |high: f32| {
+        let field = field.clone();
+        let mut d = Desk::new("night", "en", HD);
+        let says = |n: usize| column((0..n).map(|i| label(&format!("{i} of {n}"))).collect()).plate(Plate::Bubble);
+        let all = move |_: &wusel_ui::screen::Room| {
+            let over = stack([chart(field.clone()).id("land").fill()].into_iter().chain([12, 4, 1].map(says)).collect());
+            column(vec![over.fill().height(Len::Units(high)), space()]).fill()
+        };
+        d.ui.open(Page::new("with a box", "plot", "A chart").with("main", Body::Own(std::rc::Rc::new(all))));
+        d.wait(1.0);
+        assert_eq!(d.ui.problems(), Vec::<String>::new(), "{high}");
+        let texts: Vec<String> = d.ui.texts().iter().filter(|t| t.text.contains(" of ")).map(|t| t.text.to_string()).collect();
+        texts.first().map(|t| t.rsplit(' ').next().unwrap().parse::<usize>().unwrap()).filter(|n| *n == texts.len())
+    };
+    assert_eq!([700.0, 300.0, 110.0].map(shown), [Some(12), Some(4), Some(1)]);
+}
+
 /// The name of what is chosen takes two lines if it is too long for one and they have room.
 #[test]
 fn a_long_name_takes_two_lines() {

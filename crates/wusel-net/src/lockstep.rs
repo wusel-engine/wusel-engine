@@ -169,7 +169,18 @@ impl Guest {
     }
 
     fn has_loaded(&mut self) {
-        (self.loading, self.skipped) = (None, false);
+        if self.loading.take().is_some() {
+            // (it has not stalled: its time for the first tick begins only now)
+            self.last_advance = Instant::now();
+        }
+        self.skipped = false;
+    }
+
+    /// It has read the state that was sent to it.
+    fn has_fetched(&mut self) {
+        if !std::mem::replace(&mut self.there, true) {
+            self.last_advance = Instant::now();
+        }
     }
 
     /// The match cannot go on with this guest because it is still loading: for so long. (The state
@@ -537,6 +548,12 @@ impl<T: Transport> Host<T> {
     /// crowd once a second.
     fn broadcast_roster(&mut self) {
         self.news = true;
+    }
+
+    /// The same at once: a guest begins only when it knows who takes part.
+    pub(crate) fn tell_roster_now(&mut self) {
+        (self.news, self.told) = (true, None);
+        self.tell_roster();
     }
 
     fn tell_roster(&mut self) {
@@ -1005,7 +1022,7 @@ impl<T: Transport> Host<T> {
                         Msg::Progress { tick } | Msg::Hash { tick, .. } if tick >= self.next_bundle => {}
                         Msg::Progress { tick } => {
                             if let Some(g) = self.guests.get_mut(&peer) {
-                                g.there = true;
+                                g.has_fetched();
                                 g.advanced(tick);
                             }
                         }
@@ -1178,7 +1195,7 @@ pub struct GuestSession<T: Transport> {
     pub player: u8,
     /// Player number of each person at this machine (0: watches).
     pub players: Vec<u8>,
-    /// Our connection number in the host's roster.
+    /// Our connection number in the host's roster (0: it has not begun a match with us yet).
     pub member: u32,
     /// Rules loaded with the single-player settler values (a co-op
     /// campaign lobby, see `set_rules`).
@@ -1430,6 +1447,22 @@ impl<T: Transport> GuestSession<T> {
     /// to wait for that, too.
     pub fn host_loads(&self) -> bool {
         self.host_loads.is_some_and(|t| t.elapsed() < 3 * BEAT)
+    }
+
+    /// The match of this room has begun at the host's, and this machine does not have all of it yet:
+    /// how much of it is here, from 0 to 1. (Who takes part is a piece of it. Hosts up to version 3
+    /// tell that only when they have loaded the match themselves.)
+    pub fn match_comes(&self) -> Option<f32> {
+        // (a number in the match comes with it; the players of this machine are known in the lobby already)
+        let begun = self.member != 0 || self.host_loads();
+        let all = self.game.is_some() && self.roster.is_some();
+        if !begun || self.lobby.is_none() || self.show.is_some() || all || self.host_lost {
+            return None;
+        }
+        if self.game.is_some() {
+            return Some(1.0);
+        }
+        Some(self.snapshot.as_ref().map_or(0.0, |(_, _, missing, parts)| 1.0 - *missing as f32 / parts.len().max(1) as f32))
     }
 
     /// Before the match, every frame: how the people at this machine are

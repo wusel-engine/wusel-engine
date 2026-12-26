@@ -79,6 +79,8 @@ net-loading-host = Esperando al anfitrión, que aún está cargando la partida
 net-loading = Esperando a { $players }, aún cargando — se continúa sin ellos en { $seconds } s como máximo
 net-loading-key = Esperando a { $players }, aún cargando — P para continuar sin ellos, si no en { $seconds } s
 net-loading-tap = Esperando a { $players }, aún cargando — toca aquí para continuar sin ellos, si no en { $seconds } s
+net-begins-host = La partida empieza en cuanto { $name } la haya cargado.
+net-begins = La partida empieza: está de camino a tu equipo.
 
 ## Faltan los datos del juego
 

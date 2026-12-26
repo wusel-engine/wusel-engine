@@ -144,6 +144,11 @@ impl Two {
 #[test]
 fn everybody_waits_for_whoever_loads() {
     let mut two = Two::new();
+    // (the match has run ahead as far as it may, and whoever only stalls is waited for less long)
+    two.host.stall_detach = LONG / 2;
+    while two.host.can_tick() {
+        two.host.tick();
+    }
     let loading = two.guest.load();
     two.until("the host knows", Awake::Host, |t| t.host.loads().is_some());
     let tick = two.host.game.tick();
@@ -155,6 +160,10 @@ fn everybody_waits_for_whoever_loads() {
     });
     assert_eq!(two.host.game.tick(), tick, "nobody misses anything");
     two.guest.loaded(loading);
+    // (the first picture takes a moment, too)
+    two.guest.poll();
+    two.until("the host knows", Awake::Host, |t| t.host.loads().is_none());
+    two.run(Awake::Host, SILENCE / 5, |t| assert_eq!((t.host.lagging(), t.host.game.tick()), (vec![], tick)));
     two.go_on();
     assert!(!two.guest.host_lost);
     assert_eq!(two.guest.resyncs, 1, "it was never away");
@@ -256,12 +265,19 @@ fn from_the_lobby_into_the_match() {
         guest.poll();
         sleep_ms(2);
     }
+    assert_eq!(guest.match_comes(), None);
     let loading = lobby.load();
+    let begin = Instant::now();
+    while guest.match_comes().is_none() {
+        assert!(begin.elapsed() < SOON, "the guest does not know that the match begins");
+        guest.poll();
+        sleep_ms(2);
+    }
     let begin = Instant::now();
     while begin.elapsed() < LONG {
         guest.poll();
         guest.stand(Stand::There);
-        assert!(!guest.host_lost);
+        assert_eq!((guest.host_lost, guest.match_comes()), (false, Some(0.0)));
         sleep_ms(2);
     }
     assert!(guest.stands.contains(&(HOST, Stand::Loading)), "{:?}", guest.stands);
@@ -279,9 +295,12 @@ fn from_the_lobby_into_the_match() {
     let begin = Instant::now();
     while guest.game.is_none() {
         assert!(begin.elapsed() < SOON, "they do not load at the same time");
+        assert!(guest.match_comes().is_some_and(|part| (0.0..1.0).contains(&part)));
         guest.poll();
         sleep_ms(2);
     }
+    assert!(guest.roster.is_some(), "they would only load it when the host is done");
+    assert_eq!(guest.match_comes(), None, "all of it is here");
     let theirs = guest.load();
     sleep_ms(LONG.as_millis() as u64 / 2);
     host.loaded(loading);

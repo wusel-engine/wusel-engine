@@ -273,7 +273,8 @@ pub fn general(page: &Page, room: &Room) -> Node {
             + (lines_above + usize::from(words > 3) + usize::from(!low)) as f32 * (finger + 6.0)
             + if main.is_some() { finger.max(100.0) + 36.0 } else { 0.0 };
         let left = room.h - taken - 2.0 * finger - 12.0;
-        let pegs = pegs(&s.act, columns * ((left / finger).max(1.0) as usize));
+        // (no wider than their place: a long name takes two lines)
+        let pegs = pegs(&s.act, columns * ((left / finger).max(1.0) as usize), narrow_peg);
         if !pegs.is_empty() {
             side.push(grid(longest.min(aside), columns, pegs).gap(6.0));
         }
@@ -295,7 +296,7 @@ pub fn general(page: &Page, room: &Room) -> Node {
         }
         match &s.act[..] {
             [(_, one)] if free < longest + 60.0 => acts.push(narrow_peg(one)),
-            all => acts.extend(pegs(all, (free / (longest + 16.0)).max(1.0) as usize)),
+            all => acts.extend(pegs(all, (free / (longest + 16.0)).max(1.0) as usize, peg)),
         }
         if let Some(i) = main {
             let n = if long && beside {
@@ -352,12 +353,12 @@ fn broad(t: &People) -> f32 {
 
 /// So many of the smaller things that can be done here; the last place is a
 /// button for the rest.
-fn pegs(some: &[(&str, &Item)], most: usize) -> Vec<Node> {
+fn pegs(some: &[(&str, &Item)], most: usize, one: fn(&Item) -> Node) -> Vec<Node> {
     if some.len() <= most {
-        return some.iter().map(|(_, i)| peg(i)).collect();
+        return some.iter().map(|(_, i)| one(i)).collect();
     }
     let (seen, others) = some.split_at(most - 1);
-    let mut out: Vec<Node> = seen.iter().map(|(_, i)| peg(i)).collect();
+    let mut out: Vec<Node> = seen.iter().map(|(_, i)| one(i)).collect();
     let names: Vec<&str> = others.iter().map(|(_, i)| &*i.name).collect();
     // one part of the page, or whatever there is
     let slot = if others.iter().all(|(s, _)| *s == others[0].0) { others[0].0 } else { "*" };
