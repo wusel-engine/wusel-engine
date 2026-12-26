@@ -17,9 +17,14 @@
   <a href="https://wusel.warpzone.gg/en/play">A little settlement to try in the browser</a>
 </p>
 
-Every game as you remember it, or with their rules, graphics and interfaces mixed. Wusel
-Engine is written anew and loads the maps, graphics, sounds, videos and texts from
-**your own copies of the games**. It runs natively, at any resolution, alone or together.
+Every game as you remember it, or with their rules, graphics and interfaces mixed. Written
+anew, it runs natively, at any resolution, alone or together.
+
+> [!IMPORTANT]
+> **You must own the original games.** Nothing of them is in Wusel Engine: no picture, no sound,
+> no map. It reads them from your own installed copies, the History Editions from Ubisoft Connect
+> or the editions from GOG ([where to buy them](https://wusel.warpzone.gg/download#own)). Only
+> Widelands is free, and the engine fetches it for you.
 
 ## Download
 

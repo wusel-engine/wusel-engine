@@ -45,7 +45,7 @@ fn copy_rename_delete() {
     let f = Folder::new("store");
     let s = &f.0;
     // (three, and the newest of each kind of balance)
-    assert_eq!(s.list().len(), 6);
+    assert_eq!(s.list().len(), 5);
     let mut p = s.copy(&Preset::builtin(1), "  My game\n").unwrap();
     assert_eq!((p.name.as_str(), p.id.as_str(), p.custom, p.base), ("My game", "my-my-game", true, 1));
     assert_eq!(value(&p, "replays"), 0);
@@ -55,7 +55,7 @@ fn copy_rename_delete() {
     // a second copy of the same name gets its own file
     let q = s.copy(&p, "My game").unwrap();
     assert_ne!(q.id, p.id);
-    assert_eq!((value(&q, "replays"), s.list().len()), (1, 8));
+    assert_eq!((value(&q, "replays"), s.list().len()), (1, 7));
     let r = s.rename(&q.id, "Another").unwrap();
     assert_eq!((s.load(&q.id).unwrap().name.as_str(), &r.id), ("Another", &q.id));
     assert!(s.rename("vanilla", "x").is_err());
@@ -64,7 +64,7 @@ fn copy_rename_delete() {
     assert!(s.load("../etc").is_none());
     s.delete(&q.id).unwrap();
     assert!(s.load(&q.id).is_none());
-    assert_eq!(s.list().len(), 7);
+    assert_eq!(s.list().len(), 6);
 }
 
 /// A file of version 0.3, as it lies in many folders: numbers for choices, and
@@ -184,7 +184,7 @@ fn files_are_forgiven() {
     assert_eq!(report.unknown, ["language", "nonsense"]);
     assert_eq!(report.limited, [("frame_log".to_owned(), 0), ("replays".to_owned(), 1)]);
     assert!(f.0.load("broken").is_none());
-    assert_eq!(f.0.list().len(), 7);
+    assert_eq!(f.0.list().len(), 6);
 }
 
 /// From a later version: other options, words, games and things around them.

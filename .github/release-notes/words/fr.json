@@ -519,6 +519,7 @@
  "Map editor: all texts of a script on one page, to translate them.": "Éditeur de cartes : tous les textes d’un script sur une page, pour les traduire.",
  "Computer players can have a script: a program in Lua on a page of its own in their editor, or a file ending in .lua in the folder “minds”.": "Les joueurs de l'ordinateur peuvent avoir un script : un programme en Lua sur sa propre page dans leur éditeur, ou un fichier finissant par .lua dans le dossier « minds ».",
  "The land glides as one piece: houses, trees and settlers of Settlers IV and Widelands no longer tremble while the view moves slowly, behind the menu and in a match.": "Le paysage glisse d'un seul tenant : les bâtiments, les arbres et les colons de Settlers IV et de Widelands ne tremblent plus quand la vue se déplace lentement, derrière le menu comme en partie.",
+ "The Settlers IV: two balances of Settlers United are presets now, UBO and UBO Preview, and all older versions are there as well. A match, a save and a replay keep the version they began with.": "The Settlers IV : deux équilibrages de Settlers United sont maintenant des profils, UBO et UBO Preview, et toutes les versions plus anciennes sont là aussi. Parties, sauvegardes et replays gardent la version avec laquelle ils ont commencé.",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "Petites corrections et améliorations à l'intérieur du moteur, rien de nouveau à voir cette fois.",
  "Small fixes and improvements.": "Petites corrections et améliorations.",
  "0.4.357": [
