@@ -568,5 +568,8 @@
  "The page of random maps for The Settlers III and IV begins with a large mirrored map: two teams of four, west against east, with 90 % land and many resources. The former settings are the template \"Balanced\".": "《工人物语 III》和《工人物语 IV》的随机地图页面以一张大型镜像地图开始：两队各四人，东西对抗，90% 陆地，资源丰富。以前的设置是模板“均衡”。",
  "In a new match chance decides about the tribes, for both sides alike: whoever begins opposite you plays the tribe you choose. Each team can also have every tribe (options of a match, “Choice of tribes”).": "新对局中部族随机决定，双方相同：与你相对的玩家使用你选择的部族。每队也可以拥有全部部族（对局设置“部族选择”）。",
  "Settlers IV: normal and hard computer players begin with more goods and a few soldiers, as the game's own start script has it.": "《工人物语 IV》：普通和困难的电脑玩家以更多货物和几名士兵开局，与游戏自带的开局脚本一致。",
- "The Settlers IV: transports are one setting with three choices: Original, Transport+ and Balanced": "《工人物语4》：运输现在只有一个设置，三种选择：原版、运输+和均衡"
+ "The Settlers IV: transports are one setting with three choices: Original, Transport+ and Balanced": "《工人物语4》：运输现在只有一个设置，三种选择：原版、运输+和均衡",
+ "The row “Rules” of a match is only about rules: another menu or look no longer makes them your own, the page behind it lists what is different, and choosing there leaves your settings alone": "对局中的“规则”一行现在只管规则：换菜单或外观不再算作自定义规则，点开后会列出所有不同之处，在那里选择也不会改动你的设置",
+ "The goals of a match have names that say what they are, and each explains itself in the list and below the line": "对局目标的名称一看就懂，列表中和该行下方都有说明",
+ "The page of a match begins with rules, peace time and tribes; everything else is behind one line that says what is set there": "对局页面先显示规则、和平时间和部族；其余设置都收在一行后面，并注明已改动的内容"
 }
