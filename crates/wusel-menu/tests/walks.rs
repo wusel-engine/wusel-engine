@@ -3015,6 +3015,8 @@ fn symmetry_and_copies() {
 #[test]
 fn saves() {
     let mut d = desk(sample::full());
+    // (all of one map: that is no reason for folders)
+    d.menu.world.saves.iter_mut().for_each(|s| s.map = "Green Valley".into());
     d.show("saves");
     d.push(1, B::South);
     d.wait(0.2);
@@ -3033,6 +3035,46 @@ fn saves() {
     assert!(d.ui.is_open("message") && d.asked(|o| matches!(o, Out::Load(_))) == 1);
 }
 
+/// The menu has the maps first, and then the savegames of one.
+#[test]
+fn saves_of_a_map() {
+    let first = |d: &Desk| match d.menu.shown().part("list") {
+        Some(Body::Items(l)) => l.items.iter().map(|i| i.name.to_string()).collect::<Vec<_>>(),
+        _ => Vec::new(),
+    };
+    let mut d = desk(sample::full());
+    d.menu.world.saves.iter_mut().filter(|s| s.map == "Lost Islands").for_each(|s| s.written += 100_000_000);
+    d.menu.world.saves[1].map = String::new();
+    d.show("saves");
+    let unsaved = d.menu.world.saves.iter().find(|s| s.unsaved).unwrap().name.clone();
+    // what nobody has saved, the maps, the one that was played last before the other, and what is of none
+    assert_eq!(first(&d), [&*unsaved, "Lost Islands", "Green Valley", "Evening 1"]);
+    let title = d.menu.shown().title.to_string();
+    d.say("folder:Lost Islands", What::Press);
+    d.wait(0.3);
+    let page = d.menu.shown();
+    assert_eq!((&*page.title, d.menu.page()), ("Lost Islands", "saves"));
+    let of_it = d.menu.world.saves.iter().filter(|s| s.map == "Lost Islands").count();
+    assert_eq!(first(&d).len(), of_it);
+    assert_eq!(d.asked(|o| matches!(o, Out::Load(_))), 0);
+    d.click("load");
+    assert_eq!(d.asked(|o| *o == Out::Load("save-2".into())), 1);
+    // back to the maps, and only then away
+    d.click("back");
+    assert_eq!((d.menu.shown().title.to_string(), d.menu.page(), first(&d).len()), (title, "saves", 4));
+    d.click("back");
+    assert_ne!(d.menu.page(), "saves");
+    // whoever searches finds those of all maps, and nobody has to have it like that
+    d.show("saves");
+    d.menu.event(&mut d.ui, &wusel_ui::ui::Event { seat: 0, page: "saves".into(), id: "search".into(), index: 0, what: What::Text("evening".into()) });
+    assert!(first(&d).len() > 20 && first(&d).iter().all(|n| n.starts_with("Evening")));
+    let mut d = desk(sample::full());
+    let switch = d.menu.world.options.iter().find(|o| matches!(o.kind, OptKind::Switch)).unwrap().clone();
+    d.menu.world.options.push(Opt { key: "save_folders".into(), value: 0, ..switch });
+    d.show("saves");
+    assert_eq!(first(&d).len(), d.menu.world.saves.len());
+}
+
 /// The savegames of a match that runs below.
 #[test]
 fn saving_a_match() {
@@ -3040,6 +3082,7 @@ fn saving_a_match() {
     let list = |d: &Desk| d.menu.world.saves.iter().filter(|s| !s.network && !s.elsewhere).cloned().collect::<Vec<_>>();
     let mut d = desk(sample::full());
     d.menu.world.saves.iter_mut().skip(1).step_by(2).for_each(|s| s.map = "Lost Islands".into());
+    d.menu.world.saves.iter_mut().step_by(2).for_each(|s| s.map = "Green Valley".into());
     d.menu.open_saving(&mut d.ui, false);
     d.wait(0.3);
     // whoever does nothing else saves it under a new name
@@ -3058,16 +3101,21 @@ fn saving_a_match() {
     assert_eq!(asked(&d, Out::SaveMatch(there.name.clone())), 0);
     d.click("answer:1");
     assert_eq!(asked(&d, Out::SaveMatch(there.name.clone())), 1);
-    // the one nobody has saved is the first, and then those of this map
-    assert!(d.reads("Saved automatically") && d.reads("Green Valley") && !d.reads("Lost Islands"));
+    // the one nobody has saved is the first of this map, and the other map is a press away
+    assert!(d.reads("Saved automatically") && d.reads("Green Valley") && d.reads("Lost Islands"));
+    let listed = |d: &Desk, name: &str| d.texts().iter().any(|t| t == name);
+    assert!(listed(&d, "Evening 8") && !listed(&d, &there.name));
     d.say("save:save-6", What::Press);
     assert_eq!(asked(&d, Out::Load("save-6".into())), 0, "it was the first one: now it asks what is lost");
     assert!(d.ui.is_open("message") && d.reads("7 minutes ago"));
     d.click("answer:1");
     assert_eq!(asked(&d, Out::Load("save-6".into())), 1);
     assert!(d.menu.shown().item("overwrite".into()).is_none(), "the next one would take its place");
-    let name = format!("save:{}", there.id);
-    d.say(&name, What::Press);
+    assert_eq!(there.map, "Lost Islands");
+    d.say("folder:Lost Islands", What::Press);
+    d.wait(0.3);
+    assert!(!listed(&d, "Evening 8") && listed(&d, &there.name));
+    // (its first one is chosen at once)
     d.click("overwrite");
     d.click("answer:1");
     assert_eq!(asked(&d, Out::SaveMatch(there.name.clone())), 2);
@@ -3084,8 +3132,60 @@ fn saving_a_match() {
     d.menu.world.saving = Some(Saving { network: true, can_load: false, ..sample::saving() });
     d.menu.refresh(&mut d.ui);
     typed(&mut d, "search", "saving", "");
+    d.say("folder:Green Valley", What::Press);
     let shown = d.menu.shown();
     assert!(shown.item("overwrite".into()).is_some() && shown.item("load".into()).is_none());
+}
+
+/// Another build on this machine has savegames, too: they can be loaded and, after a question that says
+/// whose they are, deleted. Nothing else is done to them, and whoever saves gets one of their own.
+#[test]
+fn saves_of_another_build() {
+    let mut d = desk(sample::full());
+    let w = &mut d.menu.world;
+    w.saves.truncate(3);
+    let of = |s: &mut wusel_menu::world::Save, name: &str, build: Option<&str>| {
+        (s.name, s.map, s.build) = (name.into(), "Green Valley".into(), build.map(Into::into));
+        (s.auto, s.unsaved, s.network, s.elsewhere, s.broken) = (false, false, false, false, None);
+    };
+    of(&mut w.saves[0], "Winter", Some("Launcher build"));
+    of(&mut w.saves[1], "Winter", None);
+    of(&mut w.saves[2], "Spring", Some("Launcher build"));
+    d.show("saves");
+    d.wait(0.2);
+    assert!(d.reads("Launcher build") && d.reads("your own savegames"));
+    assert!(d.menu.shown().item("rename".into()).is_none());
+    let signs: Vec<Option<Sign>> = match d.menu.shown().part("list") {
+        Some(Body::Items(l)) => l.items.iter().map(|i| i.sign).collect(),
+        _ => Vec::new(),
+    };
+    assert_eq!(signs, [Some(Sign::Swap), None, Some(Sign::Swap)]);
+    d.click("delete");
+    assert!(d.reads("belongs to another build (Launcher build)"));
+    assert_eq!(d.asked(|o| matches!(o, Out::DeleteSave(_))), 0);
+    d.click("answer:1");
+    assert_eq!(d.asked(|o| *o == Out::DeleteSave("save-0".into())), 1);
+    d.click("load");
+    assert_eq!(d.asked(|o| *o == Out::Load("save-0".into())), 1);
+    // over a match
+    d.menu.open_saving(&mut d.ui, false);
+    d.wait(0.3);
+    assert!(d.reads("Launcher build"));
+    d.say("save:save-2", What::Press);
+    let shown = d.menu.shown();
+    assert!(["overwrite", "rename"].iter().all(|n| shown.item((*n).into()).is_none()) && shown.item("delete".into()).is_some());
+    // theirs is no reason for a question, for it stays; one's own is
+    let typed = |d: &mut Desk, text: &str| {
+        d.menu.event(&mut d.ui, &wusel_ui::ui::Event { seat: 0, page: "saving".into(), id: "save-name".into(), index: 0, what: What::Text(text.into()) });
+    };
+    typed(&mut d, "Spring");
+    d.click("save");
+    assert_eq!(d.asked(|o| *o == Out::SaveMatch("Spring".into())), 1);
+    typed(&mut d, "Winter");
+    d.click("save");
+    assert_eq!(d.asked(|o| *o == Out::SaveMatch("Winter".into())), 0);
+    d.click("answer:1");
+    assert_eq!(d.asked(|o| *o == Out::SaveMatch("Winter".into())), 1);
 }
 
 /// Neither a long name nor a short list moves what stands at the right end of the lines, nor the titles over it.
@@ -4926,6 +5026,7 @@ fn cheats_are_asked_for_once() {
 fn cheats_are_told_of() {
     let full = || {
         let mut w = sample::full();
+        w.saves.iter_mut().for_each(|s| s.map = "Green Valley".into());
         (w.saves[0].cheated, w.replays[0].cheated, w.online.rooms[0].cheats) = (true, true, true);
         w.result.iter_mut().for_each(|r| r.cheated = true);
         w

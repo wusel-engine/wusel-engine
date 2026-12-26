@@ -59,6 +59,7 @@ mod secret;
 mod signals;
 mod pencil;
 pub mod keys;
+pub mod neighbours;
 pub mod netui;
 mod my_start;
 pub mod notice;
