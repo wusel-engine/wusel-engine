@@ -486,5 +486,9 @@
  "The setting for the main menu has the three names of the first page: one interface for all games (with its styles), in the style of the game, as in the original": "主菜单的设置沿用首页的三个名称：“统一界面”（含多种风格）、“游戏自己的风格”、“和原版一样”",
  "Whoever plays as in the original finds and opens public matches as well; only friends, accounts and the ladder are missing there": "按原版方式游玩时，也能找到并创建公开对局；那里只是没有好友、账号和天梯",
  "Settlers IV: in Recommended, geologists put their signs close together, as they stay there anyway": "《工人物语4》：在“推荐”预设中，地质学家会把标牌插得更密，因为它们在那里本来就会一直保留。",
- "The town behind a game's own menu shows only the peoples of that game": "游戏自带菜单的背景中现在只会出现该游戏自己的部族。"
+ "The town behind a game's own menu shows only the peoples of that game": "游戏自带菜单的背景中现在只会出现该游戏自己的部族。",
+ "A new match has a computer player on every place, and one choice near the top says how strong they are. In a room for others the places stay open, and one press fills them.": "新对局的每个位置都有一名电脑玩家，页面上方的一个选项决定他们的实力。在供他人加入的房间里位置保持开放，按一下即可填满。",
+ "The page of random maps for The Settlers III and IV begins with a large mirrored map: two teams of four, west against east, with 90 % land and many resources. The former settings are the template \"Balanced\".": "《工人物语 III》和《工人物语 IV》的随机地图页面以一张大型镜像地图开始：两队各四人，东西对抗，90% 陆地，资源丰富。以前的设置是模板“均衡”。",
+ "Each team can have every tribe: you choose yours, and the computer players of your team take the others. Matches in teams on random maps propose it.": "每队都可以拥有全部部族：你选择自己的部族，队中的电脑玩家使用其余部族。在随机地图上的组队对局会建议这样做。",
+ "Settlers IV: normal and hard computer players begin with more goods and a few soldiers, as the game's own start script has it.": "《工人物语 IV》：普通和困难的电脑玩家以更多货物和几名士兵开局，与游戏自带的开局脚本一致。"
 }
