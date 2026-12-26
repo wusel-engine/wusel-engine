@@ -33,7 +33,7 @@ A new tower takes land that belongs to nobody. What somebody else's tower holds 
 Pioneers move the border field by field. They are slow, but they need neither boards nor soldiers. They also take fields right at the border of an enemy, though not those close to one of its towers.
 
 # s4.build
-From the site to the house
+From site to house
 First diggers level the ground, then builders put up the house. On flat ground a site needs hardly any digging, on a slope this often takes longest. Mines need no diggers at all.
 * Boards and stone are ordered as soon as the first digger is there.
 * Builders come when the ground is level and something lies there to work with.

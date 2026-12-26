@@ -14,7 +14,7 @@ use crate::{
 use std::rc::Rc;
 use wusel_input::action::Action;
 use wusel_match::{GameId, setup::Tribe};
-use wusel_stats::{Changes, Stat};
+use wusel_stats::{Changes, Stat, Unit};
 use wusel_ui::{
     node::id,
     page::*,
@@ -78,14 +78,19 @@ impl Menu {
             Some((self.world.numbers.iter().find(|n| n.tag == game)?, changes.unwrap_or(&none)))
         };
         let (n, changes) = of_match.map(|(n, c)| (n, c)).or_else(of_preset)?;
+        // (in a sentence a long time needs no fractions of a second)
+        let text = |s: &Stat| {
+            let v = changes.value(s);
+            self.number_text(s, if s.unit == Unit::Milliseconds && v >= 10_000 { (v + 500) / 1000 * 1000 } else { v })
+        };
         let all: Vec<&Stat> = n.stats.iter().filter(|s| s.name == name && s.tribe.is_none_or(|t| n.tribes.contains(&t))).collect();
         let own = self.world.chains.tribes.iter().find(|t| tag(t.game) == game).map(|t| t.number);
         if let Some(s) = all.iter().find(|s| s.tribe.is_some() && s.tribe == own) {
-            return Some(self.number_text(s, changes.value(s)));
+            return Some(text(s));
         }
         let least = all.iter().min_by_key(|s| changes.value(s))?;
         let most = all.iter().max_by_key(|s| changes.value(s))?;
-        let [from, to] = [least, most].map(|s| self.number_text(s, changes.value(s)));
+        let [from, to] = [least, most].map(|s| text(s));
         Some(if from == to { from } else { format!("{from}–{to}") })
     }
 
