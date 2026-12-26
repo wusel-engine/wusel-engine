@@ -93,6 +93,7 @@ fn letters_of(f: &Font, step: u32) -> BTreeMap<char, Letter> {
     let known = (32u32..0x250).filter_map(char::from_u32);
     let mut out: BTreeMap<char, Letter> = known.filter_map(|c| Some((c, letter(f.glyph(c)?, step)))).collect();
     out.insert(' ', Letter { step: u32::from(f.width) / 2, ..Letter::default() });
+    letters::add_polish(&mut out);
     out
 }
 

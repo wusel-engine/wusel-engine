@@ -143,10 +143,11 @@ fn with_the_rest(mut own: BTreeMap<char, Letter>) -> BTreeMap<char, Letter> {
     for (new, of, rows, below) in MORE {
         for (n, o) in new.chars().zip(of.chars()) {
             if let Some(l) = own.get(&o) {
-                own.insert(n, with_accent(l, rows, below));
+                own.insert(n, letters::with_accent(l, rows, below));
             }
         }
     }
+    letters::add_polish(&mut own);
     for (c, top, rows) in NEW {
         let w = rows[0].len() as u32;
         let ink = rows.iter().flat_map(|r| r.bytes().map(|b| b == b'#')).collect();
@@ -166,28 +167,6 @@ fn with_the_rest(mut own: BTreeMap<char, Letter>) -> BTreeMap<char, Letter> {
     own.insert(' ', Letter { step: 5, ..Letter::default() });
     own.insert('\u{a0}', Letter { step: 5, ..Letter::default() });
     own
-}
-
-fn with_accent(l: &Letter, rows: &[&str], below: bool) -> Letter {
-    let more = rows.len() as u32;
-    // in the middle of its strokes
-    let from = (-l.at.0) + (l.step as i32 - 1 - rows[0].len() as i32) / 2;
-    let accent = rows.iter().flat_map(|r| {
-        let mut line = vec![false; l.w as usize];
-        for (x, b) in r.bytes().enumerate() {
-            if let Some(p) = usize::try_from(from + x as i32).ok().and_then(|x| line.get_mut(x)) {
-                *p = b == b'#';
-            }
-        }
-        line
-    });
-    let mut ink: Vec<bool> = accent.collect();
-    if below {
-        ink.splice(0..0, l.ink.iter().copied());
-    } else {
-        ink.extend(&l.ink);
-    }
-    Letter { h: l.h + more, ink, at: (l.at.0, if below { l.at.1 } else { l.at.1 - more as i32 }), ..l.clone() }
 }
 
 /// Its pointer, twice as large, and the middle, which points.

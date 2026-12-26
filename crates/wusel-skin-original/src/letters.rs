@@ -22,6 +22,80 @@ const UNIT: i32 = 64;
 
 type Point = (i32, i32);
 
+/// A letter with something above or below its picture, in the middle of its strokes.
+pub fn with_accent(l: &Letter, rows: &[&str], below: bool) -> Letter {
+    let more = rows.len() as u32;
+    // in the middle of its strokes
+    let from = (-l.at.0) + (l.step as i32 - 1 - rows[0].len() as i32) / 2;
+    let accent = rows.iter().flat_map(|r| {
+        let mut line = vec![false; l.w as usize];
+        for (x, b) in r.bytes().enumerate() {
+            if let Some(p) = usize::try_from(from + x as i32).ok().and_then(|x| line.get_mut(x)) {
+                *p = b == b'#';
+            }
+        }
+        line
+    });
+    let mut ink: Vec<bool> = accent.collect();
+    if below {
+        ink.splice(0..0, l.ink.iter().copied());
+    } else {
+        ink.extend(&l.ink);
+    }
+    Letter { h: l.h + more, ink, at: (l.at.0, if below { l.at.1 } else { l.at.1 - more as i32 }), ..l.clone() }
+}
+
+/// Without the empty rows above and below its strokes.
+fn trimmed(l: &Letter) -> Letter {
+    let rows: Vec<&[bool]> = l.ink.chunks(l.w.max(1) as usize).collect();
+    let inked = |r: &&[bool]| r.contains(&true);
+    let (Some(first), Some(last)) = (rows.iter().position(inked), rows.iter().rposition(inked)) else { return l.clone() };
+    Letter { h: (last + 1 - first) as u32, ink: rows[first..=last].concat(), at: (l.at.0, l.at.1 + first as i32), ..l.clone() }
+}
+
+/// An L with the stroke through it: from below on its left to above on its right.
+fn struck(l: &Letter) -> Letter {
+    let w = l.w + 1;
+    let mut ink = Vec::new();
+    for row in l.ink.chunks(l.w.max(1) as usize) {
+        ink.push(false);
+        ink.extend(row);
+    }
+    let middle = l.h as i32 / 2;
+    let stem = (0..w as i32).find(|x| ink.get((middle * w as i32 + x) as usize) == Some(&true)).unwrap_or(1);
+    let end = (stem..w as i32).find(|x| !ink[(middle * w as i32 + x) as usize]).unwrap_or(w as i32);
+    for (x, y) in [(stem - 1, middle + 1), (end, middle - 1), (end + 1, middle - 2)] {
+        if (0..w as i32).contains(&x) && (0..l.h as i32).contains(&y) {
+            ink[(y * w as i32 + x) as usize] = true;
+        }
+    }
+    Letter { w, ink, step: l.step + 1, ..l.clone() }
+}
+
+/// The letters of Polish that a font of the games lacks, made of those it has: from another font
+/// they would stand out in the middle of a word.
+pub fn add_polish(own: &mut BTreeMap<char, Letter>) {
+    const MORE: [(&str, &str, &[&str], bool); 3] = [
+        ("ĆŃÓŚŹćńóśź", "CNOSZcnosz", &["..#", ".#."], false),
+        ("Żż", "Zz", &["##", ".."], false),
+        ("ĄĘąę", "AEae", &["...#.", "...##"], true),
+    ];
+    for (new, of, rows, below) in MORE {
+        for (n, o) in new.chars().zip(of.chars()) {
+            if let Some(l) = own.get(&o).filter(|_| !own.contains_key(&n)) {
+                let made = with_accent(&trimmed(l), rows, below);
+                own.insert(n, made);
+            }
+        }
+    }
+    for (n, o) in [('Ł', 'L'), ('ł', 'l')] {
+        if let Some(l) = own.get(&o).filter(|_| !own.contains_key(&n)) {
+            let made = struck(&trimmed(l));
+            own.insert(n, made);
+        }
+    }
+}
+
 /// The lines around the strokes, each closed, with the ink on their right. y grows upwards from
 /// the lower edge of the picture.
 fn outlines(l: &Letter) -> Vec<Vec<Point>> {
@@ -198,6 +272,20 @@ mod tests {
         // a slanted stroke is one
         assert_eq!(outlines(&letter(&["#..", ".#.", "..#"])).len(), 1);
         assert!(outlines(&letter(&["..", ".."])).is_empty());
+    }
+
+    #[test]
+    fn polish_letters_are_made_of_the_others() {
+        let l = letter(&["......", "##....", "##....", "##....", "##....", "######", "......"]);
+        let z = letter(&["#####", "...#.", "..#..", "#####"]);
+        let mut own = BTreeMap::from([('L', l), ('Z', z.clone()), ('Ó', z)]);
+        add_polish(&mut own);
+        assert_eq!(own.keys().collect::<String>(), "LZÓŁŹŻ");
+        let rows = |c: char| own[&c].ink.chunks(own[&c].w as usize).map(|r| r.iter().map(|b| if *b { '#' } else { '.' }).collect::<String>()).collect::<Vec<_>>();
+        assert_eq!(rows('Ł'), [".##.#..", ".###...", ".##....", "###....", ".######"]);
+        assert_eq!((own[&'Ł'].at, own[&'Ł'].step), ((0, 1), 8));
+        assert_eq!(rows('Ż')[..3], [".##..", ".....", "#####"]);
+        assert_eq!((own[&'Ź'].at, own[&'Ź'].h), ((0, -2), 6));
     }
 
     #[test]
