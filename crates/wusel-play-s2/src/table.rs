@@ -737,7 +737,12 @@ impl Table {
             place.touch = self.input.is_touch(i);
             place.ui.touch = place.touch;
             let area = layout::Area { x: area.x + x, y: area.y + y, ..area };
+            let before = place.near;
             place.place(&self.shared, area, people);
+            if self.shared.bare {
+                // (`show_lands` said it for the screen, whatever the interface's size)
+                place.eye.zoom *= before as f32 / place.near as f32;
+            }
         }
     }
 
