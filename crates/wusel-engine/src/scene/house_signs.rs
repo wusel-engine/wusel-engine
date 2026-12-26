@@ -61,7 +61,7 @@ fn sign(g: &Game, id: Id, which: Which) -> Option<Sign> {
 impl Scene {
     pub(super) fn draw_house_signs(&mut self, gpu: &Gpu, (w, h): (u32, u32)) {
         let which = crate::table::house_signs().or_all(self.hand.signs);
-        let Some(side) = signs::side(self.camera.zoom, 1.0).filter(|_| which != Which::None && self.viewer() == Some(self.player)) else {
+        let Some(side) = signs::side(self.zoom(), self.enlarged).filter(|_| which != Which::None && self.viewer() == Some(self.player)) else {
             self.house_signs.watch.clear();
             return;
         };
@@ -78,7 +78,8 @@ impl Scene {
         let seen: Vec<Id> = own.map(|e| e.id).collect();
         self.house_signs.watch.look(&seen, AT_ONCE, |id| sign(g, id, which));
         let all: Vec<([f32; 2], Sign)> = self.house_signs.watch.iter().filter_map(|(id, sign)| Some((place(g.entities.get(id)?.pos), sign))).collect();
-        let wide = side as f32;
+        // (made as large as they are seen)
+        let wide = side as f32 / self.enlarged;
         for ([x, y], sign) in all {
             let rect = [(x - wide / 2.0).round(), (y - wide / 2.0).round(), wide, wide];
             // (all that show a good are alike without it)

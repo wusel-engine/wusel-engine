@@ -180,11 +180,11 @@ fn games_and_graphics() {
     until("no graphics", || library.graphics(Graphics::Hd).is_empty());
     assert!(hd.is_file());
     // of an archive with all of it only what is read is unpacked
-    let all = zip(&[("paks-lite/20/20-0.dds", &b"dds"[..]), ("settings/hd-settings.json", b"{}"), ("movies/intro.mp4", b"film"), ("HDPatch.asi", b"MZ")]);
+    let all = zip(&[("paks-lite/20/20-0.dds", &b"dds"[..]), ("settings/hd-settings.json", b"{}"), ("cursor/NORMAL.cur", b"arrow"), ("movies/intro.mp4", b"film"), ("HDPatch.asi", b"MZ")]);
     let got = give(&library, from.file("assets.zip", &all)).unwrap();
     assert_eq!((got.what, got.source.as_deref()), (What::Graphics(Graphics::Hd), Some("hd-patch")));
     let at = got.folder.unwrap();
-    assert!(at.join("paks-lite/20/20-0.dds").is_file() && at.join("settings/hd-settings.json").is_file());
+    assert!(at.join("paks-lite/20/20-0.dds").is_file() && at.join("settings/hd-settings.json").is_file() && at.join("cursor/NORMAL.cur").is_file());
     assert!(!at.join("movies").exists() && !at.join("HDPatch.asi").exists());
     // an add-on without maps
     let addon = zip(&[("Zwerge.wad/addon", &b"name=Zwerge"[..]), ("Zwerge.wad/tribes/x.lua", b"x")]);

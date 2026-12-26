@@ -210,6 +210,9 @@ impl Names {
             }
             return TASKS.iter().find(|e| e.0 == t).map_or(-1, |e| e.1);
         }
+        if let Some(t) = name.strip_prefix("TRIGGER_") {
+            return trigger::number(t).unwrap_or(-1);
+        }
         if let Some(p) = name.strip_prefix("CDecoObjMgr::") {
             return PLANTS.iter().find(|e| e.0 == p).map_or(-1, |e| e.1);
         }
@@ -264,6 +267,23 @@ fn int(n: Node, tag: &str) -> i32 {
 
 fn offset(n: Node, tag: &str) -> (i32, i32) {
     child(n, tag).map_or((0, 0), |c| (int(c, "xOffset"), int(c, "yOffset")))
+}
+
+/// Slot and sound of a part of a house.
+fn patch(names: &Names, p: Node) -> Patch {
+    let sound = child(p, "sound");
+    Patch {
+        job: 0,
+        kind: 2,
+        ticks: 0,
+        slot: int(p, "slot"),
+        sound: sound.map_or(0, |s| names.g(text(s, "def")).max(0)),
+        sound_frame: sound.map_or(0, |s| int(s, "frame")),
+        sound_random: sound.map_or(100, |s| match int(s, "random") {
+            0 => 100,
+            r => r,
+        }),
+    }
 }
 
 /// A cell mask: rows of 32 bits, bit 31 = leftmost cell.
@@ -332,6 +352,8 @@ pub struct Patch {
 pub struct BuildingInfo {
     pub id: i32,
     pub hotspot: (i32, i32),
+    /// It takes much ground: another cloud of dust when it falls.
+    pub big: bool,
     pub stone: i32,
     pub boards: i32,
     pub gold: i32,
@@ -365,6 +387,87 @@ pub struct BuildingInfo {
     pub armor: i32,
     pub anim_lists: Vec<i32>,
     pub patches: Vec<Patch>,
+}
+
+/// The numbers of the triggers that steps of the workers' lists name.
+pub mod trigger {
+    /// Those with a name of their own, from 1 on.
+    const NAMES: [&str; 16] = [
+        "COALMINE_PUSHOUT",
+        "COALMINE_PUSHIN",
+        "MILLER_WORK",
+        "BAKER_WORK",
+        "BAKER_SMALLSMOKE",
+        "SMELTGOLD_MELTED",
+        "SMELTGOLD_SMOKE",
+        "SMELTIRON_MELTED",
+        "SMELTIRON_SMOKE",
+        "TOOLSMITH_SMOKE",
+        "TOOLSMITH_SMALLSMOKE",
+        "WEAPONSMITH_SMOKE",
+        "WEAPONSMITH_SMALLSMOKE",
+        "SMALLTOWER_DAMAGE_SMOKE",
+        "BIGTOWER_DAMAGE_SMOKE",
+        "LOOKOUT",
+    ];
+
+    /// The number of a name without its `TRIGGER_`.
+    pub(super) fn number(name: &str) -> Option<i32> {
+        if let Some(i) = NAMES.iter().position(|n| *n == name) {
+            return Some(i as i32 + 1);
+        }
+        let (what, slot) = name.split_once("_SLOT")?;
+        let first = match what {
+            "START" => 17,
+            "STOP" => 27,
+            "CLEAR" => 37,
+            _ => return None,
+        };
+        slot.parse::<i32>().ok().filter(|slot| (0..10).contains(slot)).map(|slot| first + slot)
+    }
+
+    /// A lookout tower sees enemies: its bell or horn.
+    pub const LOOKOUT: i32 = 16;
+
+    /// What happens to a part of the house.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum Slot {
+        Start,
+        Stop,
+        Clear,
+    }
+
+    /// The triggers for the ten slots of a house.
+    pub fn slot(trigger: i32) -> Option<(Slot, i32)> {
+        let what = match trigger {
+            17..=26 => Slot::Start,
+            27..=36 => Slot::Stop,
+            37..=46 => Slot::Clear,
+            _ => return None,
+        };
+        Some((what, (trigger - 17) % 10))
+    }
+}
+
+/// Smoke or steam that a step of a worker's list lets out of his house.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Smoke {
+    /// Its number among the effects.
+    pub job: i32,
+    pub ticks: i32,
+    pub frame: i32,
+    /// In pixels from the house's point.
+    pub at: (i32, i32),
+    /// It begins with the animation before this one and ends with the one after it.
+    pub rises: bool,
+}
+
+/// What a step of a worker's list starts at his house (`TRIGGER_*`).
+#[derive(Debug, Clone, Default)]
+pub struct Trigger {
+    pub smoke: Option<Smoke>,
+    /// A part of the house, with its own slot and sound.
+    pub patch: Option<Patch>,
 }
 
 #[derive(Debug, Clone)]
@@ -426,6 +529,9 @@ pub struct GameData {
     pub buildings: Vec<HashMap<i32, BuildingInfo>>,
     /// [tribe] → job list → nodes
     pub jobs: Vec<HashMap<i32, Vec<JobNode>>>,
+    /// [tribe] → `TRIGGER_*` → what it starts; those that only start, stop or clear a slot of
+    /// the house are not in it
+    pub triggers: Vec<HashMap<i32, Trigger>>,
     pub objects: HashMap<i32, ObjectInfo>,
     /// [tribe] → settler type → info
     pub settlers: Vec<HashMap<i32, SettlerInfo>>,
@@ -460,6 +566,7 @@ impl GameData {
         let mut gd = GameData {
             buildings: vec![HashMap::new(); TRIBES],
             jobs: vec![HashMap::new(); TRIBES],
+            triggers: vec![HashMap::new(); TRIBES],
             objects: HashMap::new(),
             settlers: vec![HashMap::new(); TRIBES],
             vehicles: vec![HashMap::new(); TRIBES],
@@ -467,6 +574,10 @@ impl GameData {
         };
         gd.load_buildings(&dir.join("buildingInfo.xml"))?;
         gd.load_jobs(&dir.join("jobInfo.xml"))?;
+        // (only smoke and moving parts of the houses are missing without it)
+        if let Err(e) = gd.load_triggers(&dir.join("BuildingTrigger.xml")) {
+            log::warn!("{e}");
+        }
         gd.load_objects(&dir.join("objectInfo.xml"))?;
         // (the Gold Edition has these files in its archives, and one table of settlers for all games)
         let there = |name: &str| crate::install::resolve(&dir.join(name)).exists();
@@ -521,6 +632,8 @@ impl GameData {
                 let info = BuildingInfo {
                     id,
                     hotspot: (int(b, "iHotSpotX"), int(b, "iHotSpotY")),
+                    big: child(b, "bitBoundingRect")
+                        .is_some_and(|r| (int(r, "maxX") - int(r, "minX")) * (int(r, "maxY") - int(r, "minY")) >= 90),
                     stone,
                     boards,
                     gold,
@@ -584,20 +697,11 @@ impl GameData {
                     patches: child(b, "patches")
                         .map(|ps| {
                             elems(ps)
-                                .map(|p| {
-                                    let snd = child(p, "sound");
-                                    Patch {
-                                        job: n.g(text(p, "job")),
-                                        kind: n.t(text(p, "type")),
-                                        ticks: int(p, "ticks"),
-                                        slot: int(p, "slot"),
-                                        sound: snd.map_or(0, |s| n.g(text(s, "def")).max(0)),
-                                        sound_frame: snd.map_or(0, |s| int(s, "frame")),
-                                        sound_random: snd.map_or(100, |s| match int(s, "random") {
-                                            0 => 100,
-                                            r => r,
-                                        }),
-                                    }
+                                .map(|p| Patch {
+                                    job: n.g(text(p, "job")),
+                                    kind: n.t(text(p, "type")),
+                                    ticks: int(p, "ticks"),
+                                    ..patch(n, p)
                                 })
                                 .collect()
                         })
@@ -632,6 +736,30 @@ impl GameData {
                     })
                     .collect();
                 self.jobs[tribe].insert(id, nodes);
+            }
+        }
+        Ok(())
+    }
+
+    fn load_triggers(&mut self, path: &Path) -> Result<()> {
+        let src = parse_doc(path)?;
+        let doc = roxmltree::Document::parse(src.trim_start_matches('\u{feff}')).map_err(|e| xml_err(path, e))?;
+        let n = &self.names;
+        for (tribe, race) in races(n, doc.root_element()) {
+            for t in elems(race).filter(|e| e.has_tag_name("trigger")) {
+                let id = n.t(t.attribute("id").unwrap_or(""));
+                let smoke = child(t, "effect").map(|e| Smoke {
+                    job: n.g(text(e, "def")),
+                    ticks: int(e, "duration"),
+                    frame: int(e, "frame"),
+                    at: (int(e, "x"), int(e, "y")),
+                    rises: int(e, "smoke") != 0,
+                });
+                let part = child(t, "patch").map(|p| Patch { job: n.g(text(p, "def")), ticks: int(p, "duration"), ..patch(n, p) });
+                let found = Trigger { smoke: smoke.filter(|s| s.job > 0), patch: part.filter(|p| p.job > 0) };
+                if id > 0 && (found.smoke.is_some() || found.patch.is_some()) {
+                    self.triggers[tribe].insert(id, found);
+                }
             }
         }
         Ok(())
