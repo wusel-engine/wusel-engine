@@ -449,5 +449,9 @@
  "The list of tribes shows those of the game first; the tribes of the other games come with its last line.": "部族列表先显示本作的部族；点最后一行可显示其他游戏的部族。",
  "On small screens the pages of the menu use the whole screen.": "在小屏幕上，菜单页面会占满整个屏幕。",
  "Settlers IV: the Gold Edition and the History Edition now play by the same numbers, also in network matches: a fisher's working area is 20 instead of 8, a Trojan healer sees less far, and Trojan bowmen have more health in matches with others.": "《工人物语4》：黄金版和历史版现在使用相同的数值，联机时也一样：渔夫的工作范围由 8 改为 20，特洛伊医馆的视野变小，特洛伊弓箭手在与他人对战时生命值更高。",
- "Settlers IV: the rings of a fisher's working area go on over the water.": "《工人物语4》：渔夫工作范围的圆环现在也会显示在水面上。"
+ "Settlers IV: the rings of a fisher's working area go on over the water.": "《工人物语4》：渔夫工作范围的圆环现在也会显示在水面上。",
+ "Settlers IV: the mouse pointers of the HD graphics are also used when the pack was unpacked from an archive or copied into Wusel Engine's own folder (an archive: hand it over once more)": "《工人物语4》：从压缩包解压或复制到 Wusel Engine 自己文件夹的高清图形包，现在也会使用其中的鼠标指针（压缩包需要重新提供一次）",
+ "Reporting a problem: Ctrl+F11 works everywhere now, also while you write in the chat, in the map editor and with the original's keys, and the start page has a small button for it": "报告问题：Ctrl+F11 现在随处可用，包括聊天输入时、地图编辑器中以及使用原版按键时；开始页面上也有一个小按钮",
+ "Settlers IV: the working area of the healer's quarters can also be set after they are built (option \"Working area of the healer's quarters\")": "《工人物语4》：医馆建成后也可以设定工作区域（选项“医馆的工作区域”）",
+ "Settlers IV: the box that explains the buttons has only a thin line around it; the frame of the panel is still there as a choice (option \"Explanations in one box\")": "《工人物语4》：按钮说明的方框现在只有一条细线；仍可选择面板的边框（选项“说明合并为一个方框”）"
 }
