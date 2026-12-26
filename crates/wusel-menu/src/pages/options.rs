@@ -237,7 +237,9 @@ impl Menu {
         }
         if o.presets.is_none() {
             self.world.options[n].value = value;
-            if key == "guests" {
+            // (a match that is being set up goes on with more peoples to choose from; with fewer it may
+            // have some that are gone)
+            if key == "guests" && (value == 0 || self.world.setup.is_none()) {
                 self.guests_changed();
             }
             if key == "experimental" {

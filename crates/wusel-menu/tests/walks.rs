@@ -1448,7 +1448,9 @@ fn egyptians_with_the_economy_of_the_trojans() {
     d.wait(0.6);
     d.click("foreign");
     d.wait(0.4);
-    assert!(d.at("foreign").is_none() && d.ui.is_open("choose"));
+    // the list stays open, is longer now, and nothing of the match is lost
+    assert!(d.at("foreign").is_none() && d.ui.is_open(id("choose").at(0)));
+    assert!(d.menu.page() == "free" && d.menu.world.setup.as_ref().is_some_and(|s| s.person(0, 0).and_then(|p| p.place) == Some(own)));
     assert_eq!(d.asked(|o| matches!(o, Out::Set { key, value: 1 } if key == "guests")), 1);
     d.key(Key::Escape);
     d.wait(0.4);
@@ -1659,8 +1661,8 @@ fn the_first_start_asks_whose_interface() {
         assert_eq!((p.base, w.campaign_preset), (n, n), "{manner}");
         let value = |key: &str| p.value(w.options.iter().find(|o| o.key == key).unwrap());
         assert_eq!((value("touch_buttons"), value("repeat")), (1, i32::from(n != 0)), "{manner}");
-        // (the menu of the game is all that differs from what is recommended)
-        assert_eq!(value("menu"), i32::from(manner == "manner-new" || n == 0), "{manner}");
+        // (the old game has its own menu, too; otherwise that is all that differs from what is recommended)
+        assert_eq!(value("menu"), i32::from(manner == "manner-new"), "{manner}");
         // (few entries are easier for a beginner, in whosever menu)
         assert_eq!(value("menus_tidy"), 1);
         // (whoever is content with what there is keeps it)
