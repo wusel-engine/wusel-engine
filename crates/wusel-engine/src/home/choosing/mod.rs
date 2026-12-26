@@ -13,7 +13,7 @@ mod marks;
 mod stage;
 
 use super::act::SHOWN;
-use super::{Act, Home, Look, fonts, screen};
+use super::{Act, Home, Look, Under, fonts, screen};
 use crate::gpu::Gpu;
 use crate::online;
 use crate::rooms::Room;
@@ -126,6 +126,8 @@ struct Seat {
     doing: Doing,
     /// The line for chat.
     writing: Option<String>,
+    /// What was in it when the phone's keyboard was put away.
+    draft: String,
     /// Why something did not work, and until when that is shown.
     wrong: Option<(Note, f64)>,
     /// Until then Esc leads back.
@@ -233,6 +235,7 @@ impl Seat {
             panels: Vec::new(),
             doing: Doing::Nothing,
             writing: None,
+            draft: String::new(),
             wrong: None,
             leaving: 0.0,
             ghost: None,
@@ -282,7 +285,7 @@ impl Choosing {
             layout: Layout::new(spots.game, spots.width, spots.height),
             spots,
             seats: Vec::new(),
-            look: Look::new(screen((1280, 720)).unit(), None),
+            look: Look::new(screen((1280, 720)).unit(), Under::default()),
             paint: Renderer::new(&gpu.device, format),
             dots: Vec::new(),
             format,
@@ -293,8 +296,16 @@ impl Choosing {
         })
     }
 
-    pub fn is_typing(&self) -> bool {
-        self.seats.iter().any(Seat::typing)
+    /// The field that the system's keyboard is for.
+    pub fn entry(&self) -> Option<wusel_input::entry::Field> {
+        self.seats.iter().find_map(|s| s.ui.wanted_entry())
+    }
+
+    /// So many pixels at the lower edge of the window are under that keyboard.
+    pub fn covered(&mut self, pixels: u32, window: u32) {
+        for s in &mut self.seats {
+            s.ui.covered((s.area.y + s.area.h + pixels).saturating_sub(window) as f32);
+        }
     }
 
     /// Seconds that were left when it was shown last.
@@ -321,8 +332,8 @@ impl Choosing {
         let people = if people.is_empty() { vec![&nobody] } else { people };
         let areas = views(people.len(), size);
         let unit = screen(areas[0].size()).unit();
-        if let Some(which) = self.look.next(unit, None) {
-            self.look = Look::of(which, unit);
+        if let Some(which) = self.look.next(unit, Under::default()) {
+            self.look = Look::of(which, unit, Under::default());
             self.seats.iter_mut().for_each(|s| s.ui.wear(self.look.skin.clone()));
         }
         if self.seats.iter().map(|s| s.local).ne(people.iter().map(|p| p.local)) {
@@ -592,7 +603,7 @@ impl Choosing {
     fn write(&mut self, seat: usize, room: &Room) {
         let s = &mut self.seats[seat];
         if !self.is_alone && room.may_chat() {
-            s.writing = if s.writing.is_some() { None } else { Some(String::new()) };
+            s.writing = if s.writing.is_some() { None } else { Some(std::mem::take(&mut s.draft)) };
         }
     }
 
@@ -654,6 +665,7 @@ impl Choosing {
             }
             (What::Text(t), page::SAY) => s.writing = Some(t.clone()),
             (What::Undone, page::SAY) => s.writing = None,
+            (What::Left, page::SAY) => s.draft = s.writing.take().unwrap_or_default(),
             (What::Done, page::SAY) => {
                 if let Some(text) = s.writing.take().filter(|t| !t.trim().is_empty()) {
                     // several people at one screen have one line to the others
@@ -852,13 +864,14 @@ impl Choosing {
             (self.fields(setup, me), self.marks(setup, me))
         }).collect();
         for ((s, (fields, marks)), dots) in self.seats.iter_mut().zip(&seen).zip(&mut self.dots) {
-            let mut p = Pencil { ground, spots, eye: s.eye, ui: &mut s.ui, dots: Vec::new(), list: List::default() };
+            let mut p = Pencil { ground, spots, eye: s.eye, ui: &mut s.ui, cloth: Vec::new(), dots: Vec::new(), list: List::default() };
             p.fields(fields);
             if let Some(g) = &s.ghost {
                 p.ghost(g);
             }
             p.marks(marks);
-            let Pencil { dots: points, list, .. } = p;
+            let Pencil { cloth, dots: points, list, .. } = p;
+            dots.cover(gpu, &cloth, 1.0, (0.0, 0.0));
             dots.prepare(gpu, s.eye.size, &points);
             let view = Rect::new(0.0, 0.0, s.area.w as f32, s.area.h as f32);
             all.push(State { dx: s.area.x as f32, dy: s.area.y as f32, clip: Some(view), ..State::default() });

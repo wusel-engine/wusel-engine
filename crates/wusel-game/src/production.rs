@@ -4,7 +4,7 @@
 use crate::entity::{Building, Id, Kind, PileRole, RoleState};
 use crate::game::Game;
 use crate::grid::{Pos, Spiral};
-use crate::ids::{building, good, house, plant, settler};
+use crate::ids::{HERD, building, good, house, plant, settler};
 use crate::nature::Search;
 use crate::rules::Rules;
 use wusel_formats::gamedata::BuildingInfo;
@@ -217,11 +217,11 @@ impl Game {
                         return Next::Wait(31);
                     }
                 }
-                if ins_ok {
-                    Next::Job(main, None)
-                } else {
-                    Next::Wait(31)
+                if !ins_ok {
+                    return Next::Wait(31);
                 }
+                self.breed(id, b.btype, at.offset(info.flag.0, info.flag.1), owner);
+                Next::Job(main, None)
             }
             house::GATHER => {
                 if out_full {
@@ -388,6 +388,8 @@ impl Game {
     /// Weaponsmith product: explicit orders first, else automatic shares of
     /// what there is not `enough` of.
     fn select_weapon(&mut self, owner: u8, tribe: u8, goods: &[u8], last: u8, enough: &[u8]) -> Option<u8> {
+        let useless = goods.iter().filter(|&&g| !self.weapon_is_of_use(owner, g));
+        let enough = &enough.iter().chain(useless).copied().collect::<Vec<u8>>()[..];
         let p = self.player_mut(owner)?;
         if let Some(g) = select_order(goods, last, &mut p.weapon_orders, enough) {
             return Some(g);
@@ -442,51 +444,22 @@ impl Game {
 
     /// The worker of `building` checked in after a job (end of every job list).
     pub(crate) fn job_finished(&mut self, building: Id) {
-        let Some((owner, at)) = self.entities.get(building).map(|e| (e.owner, e.pos)) else {
+        let Some(owner) = self.entities.get(building).map(|e| e.owner) else {
             return;
         };
-        let Some(b) = self.entities.building(building).cloned() else {
+        let Some((role, btype)) = self.entities.building(building).map(|b| (b.role, b.btype)) else {
             return;
         };
-        if b.role != RoleState::Working {
+        if role != RoleState::Working {
             return;
         }
-        let Some(info) = self.building_info(self.tribe_of(owner), b.btype) else {
-            return;
-        };
-        match info.house_kind {
-            house::SMALLTEMPLE => {
-                let m = self
-                    .rules()
-                    .config
-                    .int("MAGIC", "ManaPerDonation", 1)
-                    .clamp(1, 99) as u32;
-                if let Some(p) = self.player_mut(owner) {
-                    p.mana += m;
-                    p.mana_total += m;
-                }
+        let kind = self.building_info(self.tribe_of(owner), btype).map(|i| i.house_kind);
+        if kind == Some(house::SMALLTEMPLE) {
+            let m = self.rules().config.int("MAGIC", "ManaPerDonation", 1).clamp(1, 99) as u32;
+            if let Some(p) = self.player_mut(owner) {
+                p.mana += m;
+                p.mana_total += m;
             }
-            house::ANIMALRANCH if b.btype == building::DONKEYRANCH => {
-                if self.rng.percent(self.numbers().donkey_chance as u32) {
-                    let flag = at.offset(info.flag.0, info.flag.1);
-                    let free = self.world.inside(flag) && self.world.free(flag);
-                    if b.counter >= 3 && free {
-                        if self.spawn_settler(owner, settler::DONKEY, flag).is_some() {
-                            self.entities.building_mut(building).unwrap().counter -= 1;
-                        }
-                    } else {
-                        self.entities.building_mut(building).unwrap().counter += 1;
-                    }
-                }
-            }
-            house::ANIMALRANCH => {
-                // 77 %: the herd grows (draw > 23 %)
-                if self.rng.next() > 23 * 65536 / 100 {
-                    let bm = self.entities.building_mut(building).unwrap();
-                    bm.counter = (bm.counter + 1).min(6);
-                }
-            }
-            _ => {}
         }
     }
 
@@ -501,6 +474,31 @@ impl Game {
         let sector = self.tiling().sector(&self.world, door);
         let near = crate::grid::Spiral::get().up_to(4).iter().map(|e| door.offset(e.dx as i32, e.dy as i32));
         near.into_iter().find(|c| free(c) && self.tiling().sector(&self.world, *c) == sector)
+    }
+
+    /// A ranch: whether the herd grows is known when its people begin to feed it.
+    fn breed(&mut self, id: Id, btype: u16, flag: Pos, owner: u8) {
+        let herd = self.entities.building(id).map_or(0, |b| b.counter);
+        let donkeys = btype == building::DONKEYRANCH;
+        // (sheep and pigs: 77 %, a draw above 23 %)
+        let grows = if donkeys {
+            self.rng.percent(self.numbers().donkey_chance as u32)
+        } else {
+            self.rng.next() > 23 * 65536 / 100
+        };
+        if !grows {
+            return;
+        }
+        if donkeys && herd >= 3 {
+            // the pen is full: one of them goes to work
+            let free = self.world.inside(flag) && self.world.free(flag);
+            if free && self.spawn_settler(owner, settler::DONKEY, flag).is_some() {
+                self.entities.building_mut(id).unwrap().counter -= 1;
+            }
+            return;
+        }
+        self.entities.building_mut(id).unwrap().counter = (herd + 1).min(6);
+        self.stirs.push((id, HERD));
     }
 
     /// Big temple: releases up to 10 priests, one per rest period.
@@ -520,8 +518,10 @@ impl Game {
                 let out = self.way_out(at.offset(info.door.0, info.door.1));
                 if b.working
                     && b.to_release > 0
-                    && out.is_some_and(|c| self.spawn_settler(owner, settler::PRIEST, c).is_some())
+                    && let Some(priest) = out.and_then(|c| self.spawn_settler(owner, settler::PRIEST, c))
                 {
+                    // (he obeys from his first step on, like a soldier)
+                    self.make_unit(priest);
                     self.entities.building_mut(id).unwrap().to_release -= 1;
                 }
                 let bm = self.entities.building_mut(id).unwrap();

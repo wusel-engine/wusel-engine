@@ -5,6 +5,7 @@
 
 use crate::common;
 use common::*;
+use wusel_drawings::pointers::Sign;
 use wusel_input::controls::Controls;
 use wusel_input::device::{MouseButton, PadButton, TouchPhase};
 use wusel_input::key::Key;
@@ -112,6 +113,9 @@ fn target(desk: &Desk) -> Pos {
 fn by_mouse() {
     for options in [Options::vanilla(), Options::vanilla_plus(), Options::recommended()] {
         let Some(mut desk) = desk(&[Some(0)], options.clone(), (1280, 900)) else { return };
+        // As in the original no page is open at first.
+        assert_eq!(desk.table.place(0).ui.page(), None);
+        desk.click(desk.at_control(0, |a| matches!(a, Act::Show(Page::Build(_)))));
         assert_eq!(desk.table.place(0).ui.page(), Some(Page::Build(0)));
         let at = site(&desk, 0);
         desk.click(desk.at_control(0, |a| *a == Act::Mode(Aim::Build(LUMBERJACK))));
@@ -149,6 +153,35 @@ fn by_mouse() {
         assert_eq!(desk.orders.len(), orders);
         assert!(desk.outs.iter().any(|o| matches!(o, wusel_play_s3::Out::Sound { .. })));
     }
+}
+
+/// What a pointer says that shows what a click does.
+#[test]
+fn what_the_pointer_says() {
+    let Some(mut desk) = desk(&[Some(0)], Options::recommended(), (1280, 900)) else { return };
+    let grass = desk.at_point(0, target(&desk));
+    let says = |desk: &mut Desk, at: (f32, f32)| {
+        desk.mouse(at);
+        desk.frame();
+        let all = desk.table.pointers(&desk.state);
+        assert_eq!((all.len(), all[0].1), (1, at));
+        all[0].0
+    };
+    assert_eq!(says(&mut desk, grass), Sign::Arrow);
+    desk.click(desk.at_control(0, |a| matches!(a, Act::Show(Page::Build(_)))));
+    let house = desk.at_control(0, |a| *a == Act::Mode(Aim::Build(LUMBERJACK)));
+    desk.click(house);
+    assert_eq!(says(&mut desk, grass), Sign::Build);
+    assert_eq!(says(&mut desk, house), Sign::Arrow, "over a page");
+    desk.click_with(MouseButton::Right, grass);
+    let (from, to) = corners(&desk);
+    desk.drag(from, to);
+    desk.wait(0.1);
+    assert_eq!(says(&mut desk, grass), Sign::Attack);
+    desk.button(MouseButton::Right, true);
+    (1..10).for_each(|i| desk.mouse((grass.0 + 10.0 * i as f32, grass.1)));
+    assert_eq!(desk.table.pointers(&desk.state)[0].0, Sign::Scroll);
+    desk.button(MouseButton::Right, false);
 }
 
 /// A key that somebody has given to a building, and the working areas of all of them.
@@ -401,6 +434,9 @@ fn a_specialist_works() {
     desk.table.ask(&state, 0, wusel_ui_s3::game::Action::SelectKind { kind, reach: all });
     desk.wait(0.1);
     assert_eq!(desk.table.place(0).me.selection.movables(), [who]);
+    desk.mouse(desk.at_point(0, target(&desk)));
+    desk.frame();
+    assert_eq!(desk.table.pointers(&desk.state)[0].0, Sign::Dig);
     let task = Act::Game(wusel_ui_s3::game::Action::Do(wusel_ui_s3::game::Task::TakeLand));
     desk.click(desk.at_control(0, |a| *a == task));
     assert!(desk.orders.contains(&(0, Command::Work { movables: vec![who], at: None })), "{:?}", desk.orders);
@@ -415,4 +451,49 @@ fn a_minute_ahead() {
         desk.key(Key::F9);
         assert_eq!(desk.outs.contains(&Out::SkipMinute), !network, "{:?}", desk.outs);
     }
+}
+
+/// Chat with a finger: the keyboard that a phone has itself, none of our letters.
+#[test]
+fn a_word_with_the_keyboard_of_the_system() {
+    use wusel_input::{
+        device::{EventKind, KEYBOARD},
+        entry::{Entry, pieces},
+    };
+    let Some(mut desk) = desk(&[Some(0)], Options::recommended(), (2400, 1080)) else { return };
+    desk.table.uses_system_keyboard(true);
+    desk.table.input.set_phone(true);
+    desk.table.mode(Time { network: true, chat: true, ..Time::default() });
+    // (with the first picture the views become those of a phone)
+    desk.frame();
+    desk.table.place_mut(0).ui.show(Page::Players);
+    desk.frame();
+    assert!(desk.table.entry().is_none());
+    desk.tap(desk.at_control(0, |a| *a == Act::Write));
+    assert_ne!(desk.table.place(0).ui.page(), Some(Page::Letters));
+    let f = desk.table.entry().expect("somebody writes");
+    let at = f.at.expect("the line is somewhere");
+    assert!(f.text.is_empty() && 540.0 < at[0] && at[0] < at[1] && at[1] < 1080.0, "{f:?}");
+    let write = |desk: &mut Desk, what: &str| {
+        pieces(what).into_iter().for_each(|e| desk.table.input.devices.window(KEYBOARD, e));
+        desk.frame();
+    };
+    // (a tap makes a sound too)
+    let said = |desk: &Desk| -> Vec<String> {
+        desk.outs.iter().filter_map(|o| if let Out::Say { text, .. } = o { Some(text.to_string()) } else { None }).collect()
+    };
+    let [end, erase, done] = [Entry::End, Entry::Erase, Entry::Done].map(Entry::mark);
+    write(&mut desk, "Schone");
+    write(&mut desk, &format!("{end}{erase}{erase}{erase}öne Grüße"));
+    desk.draw("chat-with-the-keyboard-of-the-system");
+    desk.table.input.devices.window(KEYBOARD, EventKind::Entry(Entry::Closed));
+    desk.frame();
+    assert!(desk.table.entry().is_none());
+    assert!(said(&desk).is_empty(), "not sent");
+    desk.tap(desk.at_control(0, |a| *a == Act::Write));
+    assert_eq!(desk.table.entry().map(|f| f.text).as_deref(), Some("Schöne Grüße"), "and not lost");
+    write(&mut desk, &done.to_string());
+    assert_eq!(said(&desk), ["Schöne Grüße"]);
+    desk.frame();
+    assert!(desk.table.entry().is_none());
 }

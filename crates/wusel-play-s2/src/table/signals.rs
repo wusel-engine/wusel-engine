@@ -5,10 +5,10 @@
 
 use super::Table;
 use crate::seat::Around;
-use wusel_players::fingers::Button;
+use wusel_players::fingers::{Area, Button};
 use wusel_players::marks::Mark;
 use wusel_s2::State;
-use wusel_ui_s2::fingers;
+use wusel_ui_s2::{fingers, geom::rect};
 use wusel_view_s2::scene::Edges;
 use wusel_view_s2::view;
 
@@ -50,7 +50,7 @@ impl Table {
     /// The node at a point of a seat's view (pixels of the window); none under a window.
     pub fn node_at(&self, state: &State, seat: usize, x: f32, y: f32) -> Option<(u16, u16)> {
         let p = self.places.get(seat).filter(|p| p.area.contains(x, y))?;
-        let camera = p.eye.camera(p.ui.scale());
+        let camera = p.camera();
         let at = [x - p.area.x as f32, y - p.area.y as f32];
         if p.has_window_at(Around { shared: &self.shared, state, can_warp: false }, at) {
             return None;
@@ -77,10 +77,29 @@ impl Table {
         })
     }
 
+    /// The button for fingers that writes to the others: it begins a line, and pressed again it puts
+    /// it aside.
+    pub fn write(&mut self, seat: usize) {
+        let Some(p) = self.places.get_mut(seat).filter(|_| self.shared.mode.chat) else { return };
+        if p.typing.is_some() { p.put_aside() } else { p.write(false) }
+    }
+
+    /// Somebody writes to the others there.
+    pub fn writes(&self, seat: usize) -> bool {
+        self.places.get(seat).is_some_and(|p| p.typing.is_some())
+    }
+
     /// The buttons for the fingers of a seat, with their places in the window.
     pub fn set_fingers(&mut self, seat: usize, all: Vec<Button>) {
         let Some(place) = self.places.get_mut(seat) else { return };
         let (at, k) = ([place.area.x, place.area.y], place.ui.scale());
         place.ui.fingers = all.into_iter().map(|b| b.within(at, k)).collect();
+    }
+
+    /// The same for the "?", which is a button of the interface.
+    pub fn set_question(&mut self, seat: usize, at: Option<Area>) {
+        let Some(place) = self.places.get_mut(seat) else { return };
+        let (left, top, k) = (place.area.x as i32, place.area.y as i32, place.ui.scale().max(1) as i32);
+        place.ui.question = at.map(|[x, y, w, h]| rect((x - left) / k, (y - top) / k, w / k, h / k));
     }
 }

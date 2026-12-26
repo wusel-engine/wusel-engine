@@ -150,11 +150,25 @@ impl Desk {
         d
     }
 
+    /// From the beginning, without the start page.
+    pub fn unmade(&mut self) {
+        let mut ui = Ui::new(self.skin.clone(), KEPT.with(|k| k.0.clone()), self.screen);
+        (ui.language, ui.done_word) = (self.ui.language.clone(), "OK".into());
+        for (pic, i) in &self.plain {
+            ui.picture(*pic, i.w as f32, i.h as f32);
+        }
+        self.ui = ui;
+        self.menu.begin_unseen();
+    }
+
     /// Straight to a page; the start page stays below it.
     pub fn show(&mut self, kind: &str) {
         assert!(KINDS.contains(&kind), "{kind}");
-        if kind == "campaign" && !self.menu.world.campaigns.is_empty() {
+        if ["campaign", "briefing"].contains(&kind) && !self.menu.world.campaigns.is_empty() {
             self.menu.open_campaign(&mut self.ui, "s4:dark");
+            if kind == "briefing" {
+                self.menu.open(&mut self.ui, kind);
+            }
         } else if kind != "start" {
             if kind == "welcome" {
                 // as on a first start: nobody has a preset of their own yet
@@ -267,7 +281,7 @@ impl Desk {
     }
 
     /// List and number of a row.
-    fn row(&self, name: &str) -> Option<(Id, usize, String)> {
+    pub fn row(&self, name: &str) -> Option<(Id, usize, String)> {
         let id = Id::from(name);
         self.menu.shown().parts.iter().find_map(|p| {
             let Body::Items(l) = &p.body else { return None };

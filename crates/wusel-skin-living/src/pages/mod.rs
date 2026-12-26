@@ -69,7 +69,9 @@ fn tidy(mut n: Node, held: bool) -> Node {
     (frame.w, frame.h, frame.holds) = (n.w, n.h, true);
     (frame.least_w, frame.least_h, frame.most_w, frame.most_h) = (n.least_w, n.least_h, n.most_w, n.most_h);
     (frame.own, frame.anchor, frame.spare, frame.off) = (n.own, n.anchor, n.spare, n.off);
-    (n.least_w, n.least_h, n.most_w, n.most_h) = (0.0, 0.0, 0.0, 0.0);
+    // (a field for several lines says so by its height)
+    let lines = if matches!(n.kind, Kind::Field { .. }) && n.least_h >= MANY_LINES { n.least_h } else { 0.0 };
+    (n.least_w, n.least_h, n.most_w, n.most_h) = (0.0, lines, 0.0, 0.0);
     (n.w, n.h, n.own, n.spare) = (if frame.w == Len::Fit { Len::Fit } else { Len::Fill(1.0) }, Len::Fit, None, false);
     frame.kids = vec![n];
     frame
@@ -109,9 +111,10 @@ fn about(text: &str, size: f32) -> f32 {
 }
 
 /// The way back, the name of the page, and what there is to say about it, in
-/// about so much room.
-fn heading(page: &Page, wide: f32) -> Node {
-    let mut names = vec![title(&page.title)];
+/// about so much room. `flat`: both together are no higher than the name alone.
+fn heading(page: &Page, wide: f32, flat: bool) -> Node {
+    let name = if flat && !page.note.is_empty() { head(&page.title) } else { title(&page.title) };
+    let mut names = vec![name];
     if !page.note.is_empty() {
         let long = about(&page.note, 25.0) > wide - 130.0;
         names.push(note(&page.note).lines(if long { 2 } else { 1 }));
@@ -384,21 +387,21 @@ fn behind_button(slot: &str, parts: &[&Part]) -> Node {
     press(behind(slot), dots).plate(Plate::Quiet).help(&names.join(", "))
 }
 
-/// A button for lines of options there is no room for: what is set there, or
-/// else what can be set.
-fn rules_button(slot: &str, all: &[Entry]) -> Node {
-    let set = |e: &Entry| match &e.value {
-        Value::Choice { names, at } if e.changed => names.get(*at).map(|n| format!("{}: {n}", e.name)),
-        _ if e.changed => Some(e.name.to_string()),
-        _ => None,
-    };
+/// What is set in lines of options there is no room for, or else what can be set.
+fn rules_words(all: &[Entry]) -> String {
+    let set = |e: &Entry| e.changed.then(|| e.value.chosen().map_or_else(|| e.name.to_string(), |n| format!("{}: {n}", e.name)));
     let mut names: Vec<String> = leading(all).into_iter().chain(all.iter().filter(|e| !e.leads).filter_map(set)).collect();
     if names.is_empty() {
         names = all.iter().filter(|e| !matches!(e.value, Value::Head)).map(|e| e.name.to_string()).collect();
     }
     let more = if names.len() > 3 { " …" } else { "" };
     names.truncate(3);
-    let text = names.join(", ") + more;
+    names.join(", ") + more
+}
+
+/// A button for lines of options there is no room for.
+fn rules_button(slot: &str, all: &[Entry]) -> Node {
+    let text = rules_words(all);
     press(behind(slot), row(vec![label(&text).lines(2).wide(), sign(Sign::Down, 24.0)]).gap(10.0)).plate(Plate::Quiet).help(&text)
 }
 
@@ -408,5 +411,19 @@ fn rest(hidden: &[&Part]) -> Option<Node> {
         [] => None,
         [one] => Some(behind_button(one.slot, hidden)),
         _ => Some(behind_button("*", hidden)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The frame around a field takes over its size, but the field still knows that it has several lines.
+    #[test]
+    fn a_field_for_several_lines_stays_one() {
+        let framed = |high| tidy(field("", "What happened?", 100).least(200.0, high), false);
+        let n = framed(MANY_LINES + 50.0);
+        assert_eq!((n.least_h, n.kids[0].least_h), (MANY_LINES + 50.0, MANY_LINES + 50.0));
+        assert_eq!(framed(40.0).kids[0].least_h, 0.0);
     }
 }

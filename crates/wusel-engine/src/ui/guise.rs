@@ -27,6 +27,16 @@ const FERRY: usize = 42;
 /// The selected soldiers.
 const SOLDIERS: usize = 45;
 
+/// The first rank of the soldiers that only one tribe has: its medics, or what it has instead.
+pub(crate) fn special_soldier_of(tribe: u8) -> u16 {
+    match tribe {
+        1 => 38,
+        2 => 41,
+        4 => 61,
+        t => wusel_game::folk::get(t).map_or(35, |f| f.fighter),
+    }
+}
+
 impl Ui {
     /// What control `k` of `container` shows; `None`: something that looks the same for everybody.
     pub(super) fn shown(&self, container: usize, k: &Control, st: &Ctl) -> Option<Shown> {
@@ -75,12 +85,7 @@ impl Ui {
 
     /// The first rank of the soldiers that only this tribe has.
     pub(super) fn special_soldier(&self) -> u16 {
-        match self.tribe {
-            1 => 38,
-            2 => 41,
-            4 => 61,
-            t => wusel_game::folk::get(t).map_or(35, |f| f.fighter),
-        }
+        special_soldier_of(self.tribe)
     }
 
     /// Whom button `id` of the page "find a settler" looks for.

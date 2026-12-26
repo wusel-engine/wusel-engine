@@ -29,6 +29,17 @@ pub enum Drag {
     Land,
 }
 
+/// What shows where the chosen building can stand.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sites {
+    /// A dot on every place, its colour says how uneven the ground is.
+    Dots,
+    /// Also dark houses on good places some fields apart, and a bright one under the pointer where
+    /// it fits.
+    Both,
+    Houses,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Options {
     /// Conveniences of the panel and its pages.
@@ -39,6 +50,8 @@ pub struct Options {
     pub styles: [Style; Group::ALL.len()],
     /// Pixels of the screen for one of the interface; nothing: what fits.
     pub ui_scale: Option<u32>,
+    /// In percent of that, the nearest there is room for.
+    pub panel_size: u32,
 
     /// The smallest and largest size of the land. The original knows only one.
     pub zoom: (f32, f32),
@@ -47,6 +60,8 @@ pub struct Options {
     /// How much sharper the land is drawn, in percent.
     pub sharpen: i32,
     pub drag: Drag,
+    /// No pointer is seen while the mouse drags the map.
+    pub hide_dragging: bool,
     /// The view moves while the pointer is at the edge of the view. Players can
     /// switch it in the game's own settings, too.
     pub edge_scroll: bool,
@@ -56,9 +71,8 @@ pub struct Options {
     /// Keys the original does not have: select all soldiers, halt, back to the
     /// last place and others.
     pub more_keys: bool,
-    /// Dark houses on good places while a building is placed, and a bright one
-    /// under the pointer where it fits. The original has a setting for it.
-    pub site_houses: bool,
+    /// What shows the places for the building that is chosen. The original has a setting for it.
+    pub sites: Sites,
     /// The building under the pointer, and its work area, before it is placed.
     pub placement_preview: bool,
     /// Everybody's number on the small map and above military buildings.
@@ -95,14 +109,16 @@ impl Options {
             language: Language::English,
             styles: [Style::SettlersThree; Group::ALL.len()],
             ui_scale: None,
+            panel_size: 100,
             zoom: (1.0, 1.0),
             free_zoom: false,
             sharpen: 0,
             drag: Drag::View,
+            hide_dragging: false,
             edge_scroll: true,
             scroll_speed: 50,
             more_keys: false,
-            site_houses: true,
+            sites: Sites::Both,
             placement_preview: false,
             numbers: Numbers::Never,
             house_signs: Which::None,

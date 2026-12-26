@@ -320,6 +320,45 @@ fn the_other_balancing_travels_with_the_match() {
     }
 }
 
+/// The campaigns of Settlers IV have three levels, with computer players of that level; at the third
+/// they start with more on top. The scripts know the first two.
+#[test]
+fn a_mission_of_settlers_iv_has_three_levels() {
+    let Some(folder) = files::folder(GameId::S4) else { return };
+    let book: Rulebook = std::sync::Arc::new(wusel_game::rules::Rules::load(&folder, false).unwrap()).into();
+    let begin = |path: &PathBuf, difficulty: u8| {
+        let map = MapData::open(GameId::S4, path).unwrap();
+        let mut s = Setup::for_map(&map, "Mission", "Host", files::installed()).unwrap();
+        s.apply(0, Wish::Join { local: 0, name: "P".into(), device: Device::Mouse });
+        s.set_mission(&map, "s4:roman", "1", difficulty).unwrap();
+        s.begin(&map, Some(path), &book, 7).unwrap()
+    };
+    // (what the scripts are told, the level of each player, who starts with more)
+    let of = |m: &Match| {
+        let g = m.s4().unwrap();
+        let players = 1..=g.players.len() as u8;
+        let more: Vec<bool> = players.clone().map(|p| m.computer(p).is_some_and(|c| c.head().is_some())).collect();
+        (g.script.setup.difficulty, players.map(|p| m.ai_level(p)).collect::<Vec<_>>(), more)
+    };
+    // (some have nobody to fight)
+    let mut maps: Vec<PathBuf> = std::fs::read_dir(folder.join("Map/Campaign")).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "map")).collect();
+    maps.sort();
+    let plays = |p: &&PathBuf| of(&begin(p, 0)).1.iter().any(|level| *level > 0);
+    let path = maps.iter().find(plays).expect("a mission with computer players");
+    let [easy, normal, hard] = [0, 1, 2].map(|d| of(&begin(path, d)));
+    let at = |level: u8| easy.1.iter().map(|l| l * level).collect::<Vec<_>>();
+    assert_eq!((easy.0, normal.0, hard.0), (0, 1, 1));
+    assert_eq!((&easy.1, &normal.1, &hard.1), (&at(1), &at(2), &at(3)));
+    assert!(!easy.2.contains(&true) && !normal.2.contains(&true));
+    assert_eq!(hard.2, at(3).iter().map(|l| *l > 0).collect::<Vec<_>>());
+    let mut m = begin(path, 2);
+    (0..50).for_each(|_| m.step(&[]));
+    let mut again = Match::from_bytes(&m.to_bytes(), &book).unwrap();
+    assert_eq!(of(&again), hard);
+    [&mut m, &mut again].into_iter().for_each(|m| (0..50).for_each(|_| m.step(&[])));
+    assert_eq!(again.state_hash(), m.state_hash());
+}
+
 /// All missions of Settlers II begin with their script, some of Settlers III
 /// with their goals, and everybody in them plays the first player.
 #[test]

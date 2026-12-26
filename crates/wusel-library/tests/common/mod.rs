@@ -166,7 +166,12 @@ impl Folder {
         let mut out = Vec::new();
         let mut open = vec![self.0.clone()];
         while let Some(folder) = open.pop() {
-            for e in std::fs::read_dir(folder).unwrap().flatten() {
+            let there = match std::fs::read_dir(&folder) {
+                // (the library has just tidied it away)
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound && folder != self.0 => continue,
+                there => there.unwrap(),
+            };
+            for e in there.flatten() {
                 if e.path().is_dir() {
                     open.push(e.path());
                 } else {

@@ -10,16 +10,20 @@ use wusel_view_s3::scene::{EXPLORED, Land, VISIBLE};
 
 /// Points from the edge of the view to full light.
 const SOFT: u8 = 8;
+/// In the original the light falls with the square over 7.2 fields, and is full from 7.5 fields within the
+/// edge on: in twentieths of a field.
+const FALL: u32 = 144;
+const FULL: u32 = 150;
 /// Land seen before, of 100.
-const DIM: u32 = 33;
+const DIM: u32 = 30;
 /// The light changes by this much at once: about a second and a half from dark
 /// to full light.
 const STEP: u8 = 15;
 
 /// Light by the distance from the edge.
 fn curve(distance: u8) -> u32 {
-    let missing = SOFT.saturating_sub(distance) as u32;
-    VISIBLE as u32 - VISIBLE as u32 * missing * missing / (SOFT as u32 * SOFT as u32)
+    let missing = FULL.saturating_sub(distance as u32 * 20).min(FALL);
+    VISIBLE as u32 - VISIBLE as u32 * missing * missing / (FALL * FALL)
 }
 
 /// Points of a part of the land to the next one with less fog than `least`, at
@@ -121,9 +125,10 @@ mod tests {
         light.everywhere(&mut land);
         let row: Vec<u8> = land.light[40 * 12..40 * 13].to_vec();
         assert_eq!(row[..6], [100; 6], "the end of the map is no edge");
-        assert_eq!((row[12], row[20], row[33]), (33, 33, 0));
+        assert_eq!((row[12], row[20], row[33]), (30, 30, 0));
         assert!(row.is_sorted_by(|a, b| a >= b), "{row:?}");
-        assert!(row.windows(2).all(|w| w[0] - w[1] <= 24), "{row:?}");
+        assert!(row.windows(2).all(|w| w[0] - w[1] <= 25), "{row:?}");
+        assert_eq!([0, 1, 2, 3, 4, 5, 6, 7, 8].map(curve), [0, 19, 42, 61, 77, 88, 96, 100, 100]);
 
         // one more step into the dark: it gets lighter little by little
         let view = Visible::new([0.0, 0.0, 700.0, 300.0], 0.0);
@@ -138,6 +143,6 @@ mod tests {
         land.fog.iter_mut().for_each(|f| *f = EXPLORED);
         assert!(!light.elsewhere(&mut land, 12..13, &[view]) || land.light[at] == 100);
         assert!(light.elsewhere(&mut land, 12..13, &[]));
-        assert_eq!(land.light[at], 33);
+        assert_eq!(land.light[at], 30);
     }
 }

@@ -139,17 +139,21 @@ impl Reader<'_> {
         }
     }
 
+    /// Milliseconds from one piece of work to the next where nobody leaves the house, as a match takes
+    /// them.
+    fn round(&self) -> u32 {
+        production::round_ticks(self.rules, self.tribe, self.btype).unwrap_or(0) * MS_PER_TICK
+    }
+
     /// The rest between two pieces of work, in milliseconds.
     fn pause(&self) -> u32 {
-        // see `wusel_game::numbers`: two rounds more than the file says, mines at least four
-        let least = if self.info.house_kind == house::MINE { 4 } else { 0 };
-        (self.info.production_delay.max(least) as u32 + 2) * REST * MS_PER_TICK
+        // see `wusel_game::numbers`: two rounds more than the file says
+        (self.info.production_delay.max(0) as u32 + 2) * REST * MS_PER_TICK
     }
 
     fn recipes(&self) -> Vec<Recipe> {
         let info = self.info;
         let (own, person) = self.lists();
-        let main = own.first().or(person.get(1));
         let outdoor = person.get(1).or(own.first());
         let inputs = || -> Vec<Need> { self.piles(1).into_iter().map(|g| Need::one(good_item(g))).collect() };
         let outputs = || -> Vec<Yield> { self.piles(0).into_iter().map(|g| Yield::of(good_item(g), self.output())).collect() };
@@ -158,15 +162,14 @@ impl Reader<'_> {
             house::WORKUP if self.btype == building::CHARCOALMAKER && own.len() >= 2 => {
                 // five times "fetch a log", then "burn"
                 let needs = self.piles(1).into_iter().map(|g| Need::of(good_item(g), 5)).collect();
-                let time = 5 * self.work(own.get(1)) + self.work(own.first()) + 6 * self.pause();
-                one(Recipe { needs, makes: outputs(), time, ..Recipe::default() })
+                one(Recipe { needs, makes: outputs(), time: self.round(), ..Recipe::default() })
             }
-            house::WORKUP => one(Recipe { needs: inputs(), makes: outputs(), time: self.work(main) + self.pause(), ..Recipe::default() }),
+            house::WORKUP => one(Recipe { needs: inputs(), makes: outputs(), time: self.round(), ..Recipe::default() }),
             house::PRODUCTION => one(Recipe {
                 needs: inputs(),
                 makes: outputs(),
                 choice: true,
-                time: self.work(main) + self.pause(),
+                time: self.round(),
                 ..Recipe::default()
             }),
             house::ANIMALRANCH => {
@@ -176,7 +179,7 @@ impl Reader<'_> {
                 } else {
                     outputs()
                 };
-                one(Recipe { needs: inputs(), makes, time: self.work(main) + self.pause(), ..Recipe::default() })
+                one(Recipe { needs: inputs(), makes, time: self.round(), ..Recipe::default() })
             }
             house::GATHER => {
                 let searches = self.rules.data.settlers[usize::from(self.tribe)].get(&info.inhabitant).map(|s| &s.searches);
@@ -216,7 +219,7 @@ impl Reader<'_> {
                     needs: vec![Need { any, count: 1 }],
                     makes: outputs(),
                     how: How::Below,
-                    time: self.work(main) + self.pause(),
+                    time: self.round(),
                     ..Recipe::default()
                 })
             }
@@ -225,7 +228,7 @@ impl Reader<'_> {
                 one(Recipe {
                     needs: inputs(),
                     makes: vec![Yield::of(Item::Mana, mana)],
-                    time: self.work(main) + self.pause(),
+                    time: self.round(),
                     ..Recipe::default()
                 })
             }
@@ -327,6 +330,10 @@ impl Reader<'_> {
         }
         if building_name(self.btype).starts_with("BUILDING_EYECATCHER") {
             facts.push(Fact::Ornament);
+            // see `Game::offence`: 256 are 100 %, and ornaments count three times (above 50 % less)
+            let material = info.stone + info.boards + 2 * info.gold;
+            let divisor = self.rules.config.int("LOGIC", "FightingStrengthDivisor", 1000);
+            facts.push(Fact::Strength((3 * material * 1000 / divisor.max(1)).max(0) as u32));
         }
         facts
     }

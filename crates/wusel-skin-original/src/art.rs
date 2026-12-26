@@ -266,24 +266,6 @@ pub fn sized(i: &Image, w: u32, h: u32) -> Image {
     Image { w, h, rgba }
 }
 
-/// Dark at the top, and less and less of it down to this row: letters can be read there.
-/// `most`: 0 to 1.
-pub fn shaded(mut i: Image, down: u32, most: f32) -> Image {
-    let row = (i.w * 4).max(4) as usize;
-    for (y, line) in i.rgba.chunks_exact_mut(row).enumerate().take(down as usize) {
-        let k = 1.0 - most * (1.0 - y as f32 / down as f32);
-        line.chunks_exact_mut(4).for_each(|p| p[..3].iter_mut().for_each(|c| *c = (f32::from(*c) * k) as u8));
-    }
-    i
-}
-
-/// `from` on `to` with its middle at this place, from the top; as wide as this part of `to`.
-pub fn title(to: &mut Image, from: &Image, middle: u32, wide: f32) {
-    let w = (to.w as f32 * wide) as u32;
-    let i = sized(from, w, from.h * w / from.w.max(1));
-    put(to, &i, ((to.w as i32 - w as i32) / 2, middle as i32 - i.h as i32 / 2));
-}
-
 /// The part of it that can be seen at all.
 pub fn trimmed(i: &Image) -> Image {
     let seen = |x: u32, y: u32| i.rgba[((y * i.w + x) * 4 + 3) as usize] > 8;
@@ -291,6 +273,45 @@ pub fn trimmed(i: &Image) -> Image {
     let rows = || (0..i.h).filter(|y| (0..i.w).any(|x| seen(x, *y)));
     let (Some(l), Some(t), Some(r), Some(b)) = (columns().next(), rows().next(), columns().next_back(), rows().next_back()) else { return i.clone() };
     crop(i, Cut(l as i32, t as i32, r + 1 - l, b + 1 - t))
+}
+
+/// In the middle of a square that is no larger than it has to be.
+pub fn squared(i: &Image) -> Image {
+    let side = i.w.max(i.h);
+    let mut s = empty(side, side);
+    put(&mut s, i, (((side - i.w) / 2) as i32, ((side - i.h) / 2) as i32));
+    s
+}
+
+/// With a tick or a cross in its middle, bright with a dark rim: whoever does not tell green from red
+/// sees what it means all the same.
+pub fn marked(i: &Image, good: bool) -> Image {
+    // in heights of the picture, from its middle
+    let lines: &[[(f32, f32); 2]] = match good {
+        true => &[[(-0.23, 0.0), (-0.06, 0.18)], [(-0.06, 0.18), (0.25, -0.2)]],
+        false => &[[(-0.18, -0.18), (0.18, 0.18)], [(0.18, -0.18), (-0.18, 0.18)]],
+    };
+    let far = |x: f32, y: f32| {
+        let of = |[a, b]: &[(f32, f32); 2]| {
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+            let t = (((x - a.0) * dx + (y - a.1) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+            (x - a.0 - t * dx).hypot(y - a.1 - t * dy)
+        };
+        lines.iter().map(of).fold(f32::INFINITY, f32::min)
+    };
+    let (w, h) = (i.w as f32, i.h.max(1) as f32);
+    let mut out = i.clone();
+    for y in 0..i.h {
+        for x in 0..i.w {
+            let d = far((x as f32 + 0.5 - w / 2.0) / h, (y as f32 + 0.5 - h / 2.0) / h);
+            for (wide, c) in [(0.125, [24, 16, 12, 255]), (0.06, [255, 252, 236, 255])] {
+                let seen = ((wide - d) * h + 0.5).clamp(0.0, 1.0);
+                let under = pixel(&out, x as i32, y as i32);
+                set(&mut out, x as i32, y as i32, mixed(under, c, seen));
+            }
+        }
+    }
+    out
 }
 
 /// Lying on its left side.
@@ -319,6 +340,68 @@ pub fn beside(all: &[&Image]) -> Image {
 fn weights(t: f32) -> [f32; 4] {
     let (t2, t3) = (t * t, t * t * t);
     [(-t3 + 2.0 * t2 - t) / 2.0, (3.0 * t3 - 5.0 * t2 + 2.0) / 2.0, (-3.0 * t3 + 4.0 * t2 + t) / 2.0, (t3 - t2) / 2.0]
+}
+
+/// Where the `n`th pixel comes from if a line of so many goes on to and fro.
+fn to_and_fro(n: u32, of: u32) -> u32 {
+    let there = n % (2 * of).max(1);
+    if there < of { there } else { 2 * of - 1 - there }
+}
+
+/// How bright a pattern is on the average, how much that changes, and the same of its colours.
+fn tone(i: &Image, c: Cut) -> (f32, f32, [(f32, f32); 3]) {
+    let all: Vec<[u8; 4]> = (0..c.3 as i32).flat_map(|y| (0..c.2 as i32).map(move |x| (x, y))).map(|(x, y)| pixel(i, c.0 + x, c.1 + y)).collect();
+    let n = all.len().max(1) as f32;
+    let of = |get: &dyn Fn(&[u8; 4]) -> f32| {
+        let mean = all.iter().map(get).sum::<f32>() / n;
+        (mean, (all.iter().map(|p| (get(p) - mean).powi(2)).sum::<f32>() / n).sqrt())
+    };
+    let (mean, change) = of(&light);
+    (mean, change, [0, 1, 2].map(|k| of(&|p| f32::from(p[k]))))
+}
+
+fn light(p: &[u8; 4]) -> f32 {
+    (f32::from(p[0]) + f32::from(p[1]) + f32::from(p[2])) / 3.0
+}
+
+/// A button with a frame (`edges`: left, top, right, below) whose inside is so many times as wide
+/// and high, both odd. Repeated side by side a low strip becomes a zebra: what is inside is laid
+/// out with another, larger piece of what it is made of (`stuff`, from a place in it on) in the
+/// colours it has. `inside`: how far that reaches into the edges, where they are not the frame any more.
+pub fn grown(i: &Image, (left, top, right, below): (u32, u32, u32, u32), (across, down): (u32, u32), stuff: &Image, at: (u32, u32), inside: Fade) -> Image {
+    let (w, h) = (i.w.saturating_sub(left + right), i.h.saturating_sub(top + below));
+    if w == 0 || h == 0 || stuff.w == 0 || stuff.h == 0 {
+        return i.clone();
+    }
+    let (wide, high) = (w * across, h * down);
+    let mut out = empty(left + wide + right, top + high + below);
+    // the frame goes on in its own mirror
+    let from = |n: u32, first: u32, mid: u32, long: u32| match n {
+        _ if n < first => n,
+        _ if n < first + long => first + to_and_fro(n - first, mid),
+        _ => n - long + mid,
+    };
+    for y in 0..out.h {
+        for x in 0..out.w {
+            let p = pixel(i, from(x, left, w, wide) as i32, from(y, top, h, high) as i32);
+            set(&mut out, x as i32, y as i32, p);
+        }
+    }
+    let part = Cut((left - inside.left) as i32, (top - inside.top) as i32, wide + inside.left + inside.right, high + inside.top + inside.bottom);
+    let (mean, change, _) = tone(stuff, Cut(0, 0, stuff.w, stuff.h));
+    let (_, _, like) = tone(i, Cut(left as i32, top as i32, w, h));
+    let mut fill = empty(part.2, part.3);
+    for y in 0..fill.h {
+        for x in 0..fill.w {
+            let p = pixel(stuff, to_and_fro(at.0 + x, stuff.w) as i32, to_and_fro(at.1 + y, stuff.h) as i32);
+            let far = (light(&p) - mean) / change.max(1.0);
+            let c = like.map(|(mean, change)| (mean + far * change).round().clamp(0.0, 255.0) as u8);
+            set(&mut fill, x as i32, y as i32, [c[0], c[1], c[2], 255]);
+        }
+    }
+    let soft = inside.left.min(inside.top) / 2;
+    lay(&mut out, &fill, Cut(0, 0, fill.w, fill.h), (part.0, part.1), Fade { left: soft, top: soft, right: 0, bottom: 0 });
+    out
 }
 
 /// The same for a frame (`edges`: left, top, right, below) whose middle is repeated: it is made
@@ -408,6 +491,19 @@ mod tests {
     }
 
     #[test]
+    fn a_mark_is_in_the_middle_and_nowhere_else() {
+        let stone = plain(80, 34, [0, 160, 0, 255]);
+        for good in [true, false] {
+            let m = marked(&stone, good);
+            assert_eq!((m.w, m.h), (80, 34));
+            assert!((0..34).all(|y| [0, 79].iter().all(|x| pixel(&m, *x, y) == [0, 160, 0, 255])));
+        }
+        // a cross goes through the middle, a tick passes below it
+        assert_eq!(pixel(&marked(&stone, false), 40, 17), [255, 252, 236, 255]);
+        assert_ne!(pixel(&marked(&stone, true), 40, 17), [255, 252, 236, 255]);
+    }
+
+    #[test]
     fn a_plain_picture_stays_plain() {
         let big = twice(&plain(5, 3, [10, 200, 30, 255]));
         assert_eq!((big.w, big.h), (10, 6));
@@ -428,6 +524,27 @@ mod tests {
     }
 
     #[test]
+    fn a_larger_button_has_its_frame_and_no_stripes() {
+        // a red frame around a dark strip, and grey stuff with a light corner
+        let mut i = plain(12, 8, [200, 0, 0, 255]);
+        put(&mut i, &plain(8, 2, [40, 60, 20, 255]), (2, 3));
+        set(&mut i, 2, 3, [60, 90, 30, 255]);
+        let mut stuff = plain(30, 20, [100, 100, 100, 255]);
+        put(&mut stuff, &plain(10, 20, [160, 160, 160, 255]), (0, 0));
+        let big = grown(&i, (2, 3, 2, 3), (3, 5), &stuff, (0, 0), Fade { left: 1, ..Fade::NONE });
+        assert_eq!((big.w, big.h), (2 + 24 + 2, 3 + 10 + 3));
+        for (x, y) in [(0, 0), (14, 2), (27, 8), (5, 15), (0, 9)] {
+            assert_eq!(pixel(&big, x, y), [200, 0, 0, 255], "{x},{y}");
+        }
+        // it reaches one pixel into the frame, and is as green as the button was
+        let (light, dark) = (pixel(&big, 1, 7), pixel(&big, 20, 7));
+        assert!(light[1] > dark[1] && dark[1] > dark[0] && dark[0] > dark[2], "{light:?} {dark:?}");
+        assert_eq!(pixel(&big, 20, 3), pixel(&big, 20, 12));
+        assert_eq!([0, 1, 2, 3, 4, 5, 6].map(|n| to_and_fro(n, 3)), [0, 1, 2, 2, 1, 0, 0]);
+        assert_eq!(grown(&i, (6, 3, 6, 3), (3, 3), &stuff, (0, 0), Fade::NONE), i);
+    }
+
+    #[test]
     fn a_picture_can_have_any_size() {
         for (w, h) in [(3, 2), (7, 5), (20, 31)] {
             let i = sized(&plain(7, 5, [10, 200, 30, 255]), w, h);
@@ -441,8 +558,6 @@ mod tests {
         let mut board = empty(9, 9);
         put(&mut board, &plain(3, 2, [1, 2, 3, 255]), (4, 5));
         assert_eq!(trimmed(&board), plain(3, 2, [1, 2, 3, 255]));
-        let dark = shaded(plain(2, 4, [100, 100, 100, 255]), 2, 0.5);
-        assert_eq!([0, 8, 16, 24].map(|n| dark.rgba[n]), [50, 75, 100, 100]);
     }
 
     #[test]

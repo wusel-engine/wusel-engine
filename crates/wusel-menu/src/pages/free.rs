@@ -14,6 +14,7 @@ use wusel_catalog::What as Map;
 use wusel_input::{action::Action, device::{KEYBOARD, MOUSE, TOUCH}, seat::SeatEvent};
 use wusel_mapkeys::MapKey;
 use wusel_match::{
+    modes::Unfit,
     GameId,
     ai::{self, Computer, Temper},
     setup::{Device, Place as Start, Problem, Setup, Tribe, WL_GOALS, WL_STARTS, Wish, WlGame},
@@ -41,6 +42,7 @@ pub struct Free {
     /// The computer player that somebody chose for all places.
     pub all: Option<Computer>,
     pub peace: Peace,
+    pub goods: Goods,
     /// What the match is on, and what the map that is being read is.
     pub on: Ground,
     pub coming: Ground,
@@ -50,6 +52,15 @@ pub struct Free {
     pub recalled: bool,
     /// The computer players that are not the game's usual one are in the list, too.
     pub others: bool,
+}
+
+/// The goods at the start.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Goods {
+    /// What the map says; 0: nothing is known of it.
+    of_map: u8,
+    /// Somebody has chosen them here.
+    pub chosen: bool,
 }
 
 /// Where a map is from.
@@ -214,6 +225,7 @@ impl Menu {
         self.mend_repeat(&before);
         self.mend_starts(&before);
         self.mend_peace();
+        self.mend_goods();
         self.name_rules();
         if let Some(s) = self.world.setup.as_ref().filter(|s| **s != before) {
             let s = Box::new(s.clone());
@@ -268,6 +280,24 @@ impl Menu {
         let counts = known("peace_time").is_some_and(|o| self.fits_game(o, tag(s.rules())));
         let level = s.strongest().filter(|_| random && wanted && counts && !s.campaign)?;
         Some(wusel_match::options::peace_time(PEACE[usize::from(level.min(2))]))
+    }
+
+    /// Until somebody chooses the goods at the start, they are what the preset says.
+    fn mend_goods(&mut self) {
+        let Goods { of_map: 1.., chosen: false } = self.at.free.goods else { return };
+        let ours = |s: &&Setup| !s.campaign && s.show.is_none() && s.map == self.at.free.on.map;
+        let Some(goods) = self.world.setup.as_ref().filter(ours).map(|s| self.usual_goods(s)) else { return };
+        self.world.setup.iter_mut().for_each(|s| s.goods = goods);
+    }
+
+    /// What this preset says about the goods at the start. Without it, and in a game that has no
+    /// such option, the map decides, and so it does where whoever made it chose them, too.
+    fn usual_goods(&self, s: &Setup) -> u8 {
+        let made = self.at.free.on.recipe.as_ref().and_then(|r| r.values.get("start_goods"));
+        let made = made.is_some_and(|v| *v != Setting::Name("default".into()));
+        let option = self.world.options.iter().find(|o| o.key == "usual_goods" && !made && self.fits_game(o, tag(s.rules())));
+        let wanted = option.zip(self.world.presets.get(self.world.preset)).map_or(0, |(o, p)| p.value(o));
+        if (1..=3).contains(&wanted) { wanted as u8 } else { self.at.free.goods.of_map }
     }
 
     pub(crate) fn others(&self) -> bool {
@@ -424,6 +454,8 @@ impl Menu {
         let of = |o: &Opt| {
             let own = p.own.get(&o.key).copied();
             let v = match () {
+                // (one that was kept with a name is as it was)
+                _ if !asked && self.left_out(o) => 0,
                 _ if same => own.unwrap_or_else(|| self.usual_rule(now, o)),
                 // (what it does not mention came later: as if it did not exist)
                 _ if asked => old.iter().find(|v| v.0 == o.key).map_or(o.presets.map_or(0, |p| p[0]), |v| v.1),
@@ -471,6 +503,9 @@ impl Menu {
         let mut changes = None;
         match (&r.plan, &old) {
             (Some(p), Some(old)) => {
+                // (what is another number than the map's was chosen by somebody)
+                let chosen = r.asked || p.goods_chosen.unwrap_or(old.goods != s.goods);
+                self.at.free.goods.chosen = chosen && s.is_on_the_map_of(old);
                 lost = s.arrange_like(old, self.rules_like(p, r.asked));
                 s.seat_as_before(people, old);
                 watched = old.people.iter().filter(|p| p.place.is_none()).map(|p| p.local).collect();
@@ -604,6 +639,7 @@ impl Menu {
                 self.forget_land();
                 let on = std::mem::take(&mut self.at.free.coming);
                 self.at.free.on = Ground { path: on.path.or_else(|| self.world.last_map.clone()), map: new.map.clone(), ..on };
+                self.at.free.goods = Goods { of_map: new.goods.clamp(1, 3), chosen: false };
                 if let Some(r) = recall.filter(|_| !new.campaign) {
                     self.recalled(ui, new, r);
                     return self.refresh(ui);
@@ -625,6 +661,7 @@ impl Menu {
                             }
                         }
                         old.repeat_as_before(&new, &before);
+                        old.set_script(new.script);
                         old
                     }
                     Some(old) => {
@@ -737,7 +774,7 @@ impl Menu {
             None => Some(c.level.to_string()),
         };
         let level = level.into_iter().chain((temper != Temper::Usual).then(|| self.t(&format!("temper-{}", temper.name()))));
-        let more: Vec<String> = level.chain((!c.cheats.is_empty()).then(|| self.t("cheats"))).collect();
+        let more: Vec<String> = level.chain(c.cheats.iter().any(|x| x.is_cheating()).then(|| self.t("cheats"))).collect();
         if more.is_empty() { name } else { format!("{name} ({})", more.join(", ")) }
     }
 
@@ -808,11 +845,24 @@ impl Menu {
             state = self.state_cell(s, n);
         }
         let seat = own.map(usize::from);
-        Person { id: self.id(&format!("place:{n}")), seat, who: Who::Here, cells: vec![Cell::Place { number: n as usize, color: color(p.color) }, who, tribe, team, state] }
+        let mut cells = vec![Cell::Place { number: n as usize, color: color(p.color) }, who, tribe, team, state];
+        if s.machines.len() > 1 {
+            cells.insert(1, self.ready_cell(s, n));
+        }
+        Person { id: self.id(&format!("place:{n}")), seat, who: Who::Here, cells }
     }
 
-    /// Ready, or what is missing: of people on other machines only the files
-    /// and whether they are ready matter.
+    /// With others: the green or red field right behind the number, where there is room for it on
+    /// every screen. (The last column goes first; it says only what somebody lacks then.)
+    fn ready_cell(&self, s: &Setup, n: u8) -> Cell {
+        let ready = |p: &wusel_match::setup::Person| p.ready || p.machine == 0;
+        match s.at(n).next() {
+            Some(_) => Cell::Sign(if s.at(n).all(ready) { Sign::Ready } else { Sign::Unready }),
+            None => Cell::Empty,
+        }
+    }
+
+    /// What is missing, or else what somebody plays with, and how strong a computer player is.
     fn state_cell(&self, s: &Setup, n: u8) -> Cell {
         let Some(p) = s.at(n).next() else {
             return Cell::Sign(s.place(n).and_then(|p| p.computer.as_ref()).map_or(Sign::Computer, super::computers::strength));
@@ -828,14 +878,11 @@ impl Menu {
         if !missing.is_empty() {
             return Cell::Note(self.tw("lacks", &[("games", &Menu::badges(&missing))]).into());
         }
-        let other = |x: Problem| matches!(x, Problem::Release { machine, .. } if s.at(n).any(|p| p.machine == machine));
+        let other = |x: Problem| matches!(x, Problem::Release { machine, .. } | Problem::Scripts { machine } if s.at(n).any(|p| p.machine == machine));
         if s.problems().into_iter().any(other) {
             return Cell::Note(self.t("other-release").into());
         }
-        if s.machines.len() < 2 {
-            return Cell::Sign(device(p.device));
-        }
-        if p.machine == 0 || s.at(n).all(|p| p.ready || p.machine == 0) { Cell::Sign(Sign::Check) } else { Cell::Note("…".into()) }
+        Cell::Sign(device(p.device))
     }
 
     fn free_table(&self, s: &Setup) -> People {
@@ -846,17 +893,24 @@ impl Menu {
             align: if matches!(w, Len::Units(_)) { 0.5 } else { 0.0 },
             drop,
         };
-        let columns = vec![
+        let together = s.machines.len() > 1;
+        let mut columns = vec![
             column("", Len::Units(56.0), 56.0, 0),
             column("col-who", Len::Fill(3.0), 190.0, 0),
             column("col-tribe", Len::Fill(2.2), 170.0, 0),
             column("col-team", Len::Fill(1.6), 140.0, 2),
-            column("col-state", Len::Units(164.0), 164.0, 3),
+            column("", Len::Units(164.0), 164.0, 3),
         ];
+        if together {
+            columns.insert(1, column("", Len::Units(38.0), 38.0, 0));
+        }
         let mut rows: Vec<Person> = s.places.iter().enumerate().map(|(i, p)| self.free_row(s, i as u8 + 1, p)).collect();
         for p in s.people.iter().filter(|p| p.place.is_none()) {
             let id = self.id(&format!("watch:{}.{}", p.machine, p.local));
-            let cells = vec![Cell::Sign(Sign::Person), Cell::Name(p.name.as_str().into()), Cell::Note(self.t("watches").into()), Cell::Empty, Cell::Empty];
+            let mut cells = vec![Cell::Sign(Sign::Person), Cell::Name(p.name.as_str().into()), Cell::Note(self.t("watches").into()), Cell::Empty, Cell::Empty];
+            if together {
+                cells.insert(1, Cell::Sign(if p.ready || p.machine == 0 { Sign::Ready } else { Sign::Unready }));
+            }
             rows.push(Person { id, seat: None, who: Who::Here, cells });
         }
         People { id: self.id("places"), columns, rows }
@@ -870,7 +924,8 @@ impl Menu {
         }
         let Some(s) = self.world.setup.as_ref().filter(|_| f.waiting.is_none()) else { return Some(self.t("map-reading")) };
         let game = |g: GameId| self.t(&format!("game-{}", tag(g)));
-        let problems = s.problems();
+        let mut problems = s.problems();
+        problems.extend(s.missing_mode().filter(|_| self.world.host()));
         let Some(problem) = problems.first() else { return self.wrong_start(s) };
         Some(match problem {
             Problem::Empty => self.t("problem-empty"),
@@ -884,6 +939,11 @@ impl Menu {
                 let what = g.map_or_else(|| self.t("several-games"), game);
                 self.tw("problem-release", &[("name", name), ("version", version), ("game", &what)])
             }
+            Problem::Scripts { machine } => {
+                let m = s.machines.iter().find(|m| m.number == *machine);
+                let (name, version) = m.map_or(("?", "?"), |m| (m.name.as_str(), m.release.as_str()));
+                self.tw("problem-release", &[("name", name), ("version", version), ("game", &self.t("modes"))])
+            }
             Problem::Screens { machine } => {
                 let name = s.machines.iter().find(|m| m.number == *machine).map_or("?", |m| m.name.as_str());
                 self.tw("problem-screens", &[("name", name)])
@@ -891,6 +951,14 @@ impl Menu {
             Problem::Waiting { machine, local } => {
                 let name = s.person(*machine, *local).map_or("?", |p| p.name.as_str());
                 self.tw("problem-waiting", &[("name", name)])
+            }
+            Problem::Mode { id, why } => {
+                let name = s.scripts().find(|m| m.id == *id).map_or_else(|| id.clone(), |m| self.name_of_mode(m));
+                match why {
+                    Unfit::Game(g) => self.tw("problem-mode-game", &[("name", &name), ("game", &game(*g))]),
+                    Unfit::Seat => self.tw("problem-mode-seat", &[("name", &name)]),
+                    Unfit::Missing => self.tw("problem-mode-missing", &[("name", &name)]),
+                }
             }
             Problem::Memory { .. } => self.memory_words(s, "repeat-memory", problem)?,
         })
@@ -930,10 +998,15 @@ impl Menu {
         // (one of Widelands' only counts on maps of Settlers II)
         let counts = |o: &Opt| o.key != "mountain_stone" || s.map.game != s.rules();
         let options = |wanted: &dyn Fn(&Opt) -> bool| -> Vec<Entry> {
-            let all = self.world.options.iter().filter(|o| o.lobby && self.fits_game(o, tag(s.rules())) && counts(o) && wanted(o));
+            let all = self.world.options.iter().filter(|o| o.lobby && !self.left_out(o) && self.fits_game(o, tag(s.rules())) && counts(o) && wanted(o));
             let one = |o: &Opt| {
                 let value = s.options.iter().find(|v| v.0 == o.key).map_or_else(|| self.option_value(o), |v| v.1);
-                Entry { off: !host || o.off.is_some(), ..self.option_entry(o, value) }
+                let mut e = self.option_entry(o, value);
+                e.off = !host || o.off.is_some();
+                if let Some(why) = self.fixed_by(s, &o.key) {
+                    (e.off, e.help) = (true, format!("{} {why}", e.help).into());
+                }
+                e
             };
             all.map(one).collect()
         };
@@ -944,13 +1017,19 @@ impl Menu {
             out.push(entry("tribes-of", "tribes-of", Value::Choice { names, at: all.iter().position(|g| *g == s.rules()).unwrap_or(0) }));
         }
         if s.campaign {
-            let names = ["easy", "hard"].map(|l| self.level_name(l).into()).to_vec();
-            out.push(entry("level-of-mission", "difficulty", Value::Choice { names, at: s.difficulty.min(1) as usize }));
+            // (as many as its campaign's page has)
+            let levels = if matches!(s.rules(), GameId::S4 | GameId::Wl) { 3 } else { 2 };
+            let names: Vec<_> = ["easy", "normal", "hard"][..levels].iter().map(|l| self.level_name(l).into()).collect();
+            out.push(entry("level-of-mission", "difficulty", Value::Choice { at: usize::from(s.difficulty).min(names.len() - 1), names }));
         } else {
             if s.can_repeat() && (host || !s.repeat.is_once()) {
                 // (a page of its own, which guests may look at, too)
                 let times = format!("{} × {}", s.repeat.across, s.repeat.down);
                 out.push(Entry { off: false, ..entry("repeat", "repeat", Value::Press(times.into())) });
+            }
+            if self.has_modes(s) {
+                // (guests may read what they are about)
+                out.push(Entry { off: false, ..entry("modes", "modes", Value::Press(self.modes_line(s).into())) });
             }
             // (a guest reads what the host calls it)
             let called = self.rules_name(&s.called);
@@ -1053,7 +1132,8 @@ impl Menu {
             self.release_button("other-release", n, "join")
         } else {
             let ready = w.setup.as_ref().is_some_and(|s| s.people.iter().filter(|p| p.machine == w.machine).all(|p| p.ready));
-            let item = self.main("begin", if ready { "not-ready" } else { "ready" }, (!ready).then_some(Sign::Check));
+            // (a field that is green or red, as in the original: it says how it is, and a press turns it)
+            let item = self.main("begin", if ready { "is-ready" } else { "ready-ask" }, Some(if ready { Sign::Ready } else { Sign::Unready }));
             // (what is in the way is the host's business)
             Item { note: if way.is_none() { hint.into() } else { Default::default() }, ..item }
         };
@@ -1087,7 +1167,8 @@ impl Menu {
         }
         let state = self.state(&w.lobby.state, "room-opening").filter(|_| w.together());
         let again = if self.at.free.recalled { self.t("plan-last") } else { String::new() };
-        let goal = w.setup.as_ref().and_then(|s| self.other_goal(s)).unwrap_or_default();
+        let modes = w.setup.as_ref().filter(|s| s.scripted()).map(|s| format!("{}: {}", self.t("modes"), self.modes_line(s)));
+        let goal = modes.or_else(|| self.other_goal(w.setup.as_ref()?)).unwrap_or_default();
         let peace = w.setup.as_ref().and_then(|s| self.peace_at_first(s)).unwrap_or_default();
         let rules = self.host_chooses().unwrap_or_else(|| Menu::line(&[&again, &goal, &peace]));
         let cheats = if w.together() && self.with_cheats() { self.t("with-cheats") } else { String::new() };
@@ -1110,6 +1191,9 @@ impl Menu {
         }
         if !w.together() && (w.can.lan || w.can.public || w.can.code) {
             more.push(self.small("online", "join-others", Some(Sign::Globe)));
+        }
+        if w.together() && w.host() {
+            more.extend(self.offer());
         }
         if self.at.free.recalled {
             more.push(self.small("clean", "plan-clean", Some(Sign::Plus)));
@@ -1178,7 +1262,10 @@ impl Menu {
             (What::Choose(n), "rules-preset") => self.step_preset(*n),
             (What::Press, "rules-preset") => self.choose_preset(ui, false),
             (What::Choose(n), "tribes-of") => self.play_with(ui, *n),
-            (What::Choose(n), "goods") => self.change(|s| s.goods = *n as u8 + 1),
+            (What::Choose(n), "goods") => {
+                self.at.free.goods.chosen = true;
+                self.change(|s| s.goods = *n as u8 + 1);
+            }
             (What::Choose(n), "wl-goal") => self.change_wl(|w| w.goal = w.goals().get(*n).copied().unwrap_or(w.goal)),
             (What::Choose(n), "wl-start") => self.change_wl(|w| w.start = w.starts().get(*n).copied().unwrap_or(w.start)),
             (What::Slide(v), "wl-minutes") => self.change_wl(|w| w.minutes = v.round().clamp(0.0, 6000.0) as u16),

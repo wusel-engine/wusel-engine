@@ -17,6 +17,7 @@ Every crate describes itself at the top of its `src/lib.rs`: read that before yo
 | `wusel-lzhl` | The compression in maps and savegames of Settlers IV |
 | `wusel-catalog` | One list of the campaigns and maps of all installed games. Settlers I has no map files: names like `8667715887436237-3.s1world` (number and size) stand for its worlds |
 | `wusel-library` | What others have made: where people get it (`library/known-sources.toml`), what they hand over is recognised by its contents, unpacked safely and kept; what has a free licence can be loaded with one press, from a signed list |
+| `wusel-inno` | Reads the setup programs made with Inno Setup, as those from GOG: what is in them, without running them |
 | `wusel-portraits` | Single pictures of tribes and buildings for menus and help pages |
 | **Rules** (deterministic, no drawing) | |
 | `wusel-game` | Settlers IV |
@@ -24,11 +25,12 @@ Every crate describes itself at the top of its `src/lib.rs`: read that before yo
 | `wusel-s3` | Settlers III, ported from JSettlers. The tribes of Settlers IV are further peoples here (`kinds.rs`, `data/buildings-*.txt`) |
 | `wusel-wl` | Widelands, ported from the original. It knows no tribe by name: everything comes from the data files |
 | `wusel-script`, `wusel-lua` | The Lua of Settlers IV's map scripts; Lua 5.3 for Widelands, whose whole state can be saved |
-| `wusel-match` | A match: the state of every game that takes part, stepped together. Network play, replays and sessions work on this and know no game's rules |
+| `wusel-match` | A match: the state of every game that takes part, stepped together. Network play, replays and sessions work on this and know no game's rules. `lends.rs`: what the copy in use of a game lacks is read from another copy |
 | `wusel-layout` | Loads savegames of older versions |
 | `wusel-players` | Any number of players: a set of them, a colour and a number for each |
 | `wusel-haul` | The balanced order of transports in Settlers III and IV: which waiting goods the carriers take first, and who takes them |
 | `wusel-stats` | The numbers of buildings and units that people can change |
+| `kit-cup` | Tournaments for any game: who plays whom in every format, picks and bans, tables, places, and where everything is in the picture of a bracket. No engine, no clock, no network; under MIT or Apache-2.0, so nothing ported goes in |
 | `wusel-chains` | What a tribe makes of what, computed from the rules in force |
 | `wusel-rules` | The number of each game's rules ("Who can play with whom") |
 | **Computer players** | |
@@ -36,7 +38,7 @@ Every crate describes itself at the top of its `src/lib.rs`: read that before yo
 | `wusel-ai-s2`, `-s3`, `-wl` | Those for Settlers II, III and Widelands; Settlers IV has its own in `wusel-game` |
 | `wusel-mind`, `wusel-mind-ui` | Computer players that people make in the game, and the page to edit them |
 | **Maps** | |
-| `wusel-map`, `wusel-map-ui` | The map editor: document, tools, checks and files; its window |
+| `wusel-map`, `wusel-map-ui` | The map editor: document, tools, checks and files; its window (`tests/tour.rs` uses every tool in every game with real clicks). Whether a building may stand somewhere is a question to `houses::Houses`, which `wusel-match/src/houses.rs` answers with a small real match |
 | `wusel-mapgen` | Random maps for all games: the same `Recipe` makes the same map everywhere |
 | `wusel-mapkeys` | Random maps of the original games, from their keys (`LSGN5SF0` in Settlers IV). What a key gives must never change |
 | **Pictures and sound** | |
@@ -45,7 +47,7 @@ Every crate describes itself at the top of its `src/lib.rs`: read that before yo
 | `wusel-ui-s2`, `wusel-ui-s3` | The original interfaces of Settlers II and III |
 | `wusel-play-s2`, `-s3`, `-wl` | Rules, view, interface and input of one game put together, for one to twelve people at one screen |
 | `wusel-looks` | The graphics of one game for the rules of another |
-| `wusel-drawings` | Our own pictures of what a game does not have, made by the programs in `art/` |
+| `wusel-drawings` | Our own pictures of what a game does not have, and the mouse pointers of all games (`pointers`), made by the programs in `art/` |
 | `wusel-sound` | Sound and music of all games |
 | **Menus and settings** | |
 | `wusel-menu` | All pages outside a match, without a window, a file or a network: the client puts what there is into a `World` and carries out the `Out`s it gets back |
@@ -150,12 +152,15 @@ new mode) must be:
    them for every picture; whatever keeps a value looks at it again when
    `options::version()` is another number. The tables of the other games get
    `Table::refresh` then and must lose nothing of what is open.
-6. The first page of the options has language, picture, sound and controls
-   (`SHORT` in the same table, less than ten). A new one belongs there only if
-   somebody looks for it in the first ten minutes of playing; what belongs
-   together stands behind one line (`TOPICS`). Everything else is found by the
-   search and behind "Everything", which shows the options of one game at a time.
+6. The settings have a tab for what concerns all games, one for each game and one for
+   what new matches begin with (`GROUPS` in the same table). Each names the few options
+   that stand there at once: a new one belongs among them only if somebody looks for it
+   in the first ten minutes of playing. What most people want alike is one line
+   (`TOGETHER`). Everything else is found by the search and behind "Expert options".
    No option is ever taken away; a test counts that all can be reached.
+7. What belongs to the screen or to the person before it (which menu, the size of the
+   pointer, HD graphics, how many threads) is made with `personal`: the player's own choice
+   is kept in the settings beside every preset, and choosing it makes no preset their own.
 
 The key and the words of its choices are for ever: people keep and share
 presets. A key that has to change moves into `Opt::old`, a former word into
@@ -177,6 +182,26 @@ button for all of them. `crates/wusel-input/src/alike.rs` has the table; the opt
   (`home/controls.rs`, `labels`).
 - What somebody has set themselves always wins, and a key for a single game wins
   over the one for all games.
+
+### Text
+
+Whoever holds a controller gets our own letters on the screen, on a computer fingers do as well. On
+Android everybody else gets the keyboard of the system, with its languages, corrections and swiping.
+Such a keyboard changes a text instead of pressing keys: `wusel_input::entry` makes letters of that (its
+rules have tests), `crates/wusel-engine/src/entering.rs` asks for it once per picture, and the system's
+side is `Keyboard.java`, the same file in both apps. A page of the menu needs nothing for it: `wusel-ui`
+lifts it so far that the field, its label and the button that goes on stay above the keyboard. A field
+that is no word (a code, an address) is named with `Page::code`, then nothing is corrected. A field inside
+a match says with `Table::entry` where it is, and the whole picture goes up.
+
+### Help in a match
+
+The "?" of each game's panel and F1 ask for one page (`help` in `wusel-menu`,
+`pages/help.rs`). What is on the screen is told by each interface itself: a new
+button needs a name (its tip) and is on the page then (`told.rs` of
+`wusel-ui-s2`, `-s3`, `wusel-play-wl` and of the client's `ui`, which fill in
+`wusel_input::lookup::Asked`). Goal, rules, numbers and tables of the match come
+from `home/lookup.rs`: computed from the rules in force, never typed in.
 
 The tests of these crates find two things on one key and actions that lost theirs.
 
@@ -428,6 +453,32 @@ panic. All names in it are for ever; one that has to change goes into
   minute what a mind does, `--example tournament -- s4` lets all styles play each other.
   Change a style only with its numbers from there.
 
+## Scripts of maps and modes
+
+A map can bring a script (`<map>.lua` beside it), written in one language for all games:
+`crates/wusel-match/src/script`. It stands above the games, so a match of several games has one script, too. It runs on
+every machine at the end of a tick and is saved with the match, with all lines that wait. `tests/scripts/*.lua` in that
+crate are good examples to begin with. For now maps of Settlers III and IV can have one.
+
+- **Everything a script can call is a row in `api.rs`**: name, what goes in and comes out, a sentence and an example. The
+  functions, the check before the match and the help come from it. Names and rows are for ever: saved matches find
+  their functions by name, and people have written scripts with them.
+- **Words for things** (`board`, `woodcutter`, `soldiers`) are in `words.rs`, the same in every game. A wrong word is an error
+  before the match; a right word that a game lacks does nothing, and says so in the script's log.
+- **An event is told where it happens** (`Happened` in `wusel-game`, `Notice` in `wusel-s3`) and gets its name in
+  `events.rs`. What a script does itself comes back to it in the next tick.
+- **Nothing in there may look at this machine**: no clock, language, view or order of a hash map. Texts go to the screens in
+  all languages (`Note`), and the client reads them (`crates/wusel-engine/src/told.rs`).
+- **Work is counted in steps, not in time** (`lines.rs`). Whatever goes through many things costs steps
+  (`Lua::charge`); `cargo run --release -p wusel-match --example script_speed` shows whether that is enough.
+- Changes there have a rules number of their own (`script`), which counts only for matches with a script.
+- **A mode** is a script that works on many maps and is chosen in the lobby. Ours are in `crates/wusel-match/modes`, those of
+  players in `modes/` of their folder. What it says about itself (`mode{…}`, `head.rs`) is read without a match; only that and
+  what the host has chosen travel in the lobby (`Setup::modes`), the script itself stays with the host until the match begins.
+  A mode of ours has its texts in all languages, and `our_own_modes_can_be_played` plays it.
+- **What a script asks** (`player:ask`) is answered with an order (`Order::Answer`), so it is in replays. The questions that are open
+  are in the state (`questions()`); a view shows the first one of its player: `told::asked`.
+
 ## Texts to share
 
 Presets, the settings of generated maps and computer players that people have
@@ -520,6 +571,10 @@ distribution:
   of it on Windows before each release;
 - a package that updates the engine itself builds it with
   `WUSEL_UPDATES=off` (or its platform answers `manages_updates`);
+- where one opens or joins a match, the program on its own tells of the Warpzone
+  build with one small button (`pages/offer.rs` of the menu, option
+  `offer_warpzone`). It is not there where `manages_updates`; online play of your
+  own answers `Platform::offers_warpzone` with `false`;
 - a match or a replay may need another release (above, "Who can play with
   whom"). The engine fetches it from the project's releases, puts it beside
   itself with a folder of its own (`releases.rs`) and starts it. Where a launcher
@@ -540,7 +595,15 @@ distribution:
   nothing. Whatever is kept about somebody goes by `Transport::peer_identity` (the
   number of the account), never by the name: people can change that;
 - crash reports go to the address in `WUSEL_CRASH_URL` at build time
-  (empty: none).
+  (empty: none);
+- what people write themselves on the page "Report a problem or an idea" (`report/`: the words,
+  a picture, the match, the log, details of the device, each only if they want it) goes to
+  `Platform::send_report`, or to the feedback API of a Warpzone server at `WUSEL_REPORT_URL`
+  (`https://…/api/v1`, at build time). A build with neither writes a file and says where it is.
+  `sends_reports` tells the page which of the two it is. Reports wait in `reports/` beside the
+  savegames while there is no connection. Nothing in them may name anybody or say where they
+  live: a new part goes through `report::private` and into the test `what_is_left_out_is_nowhere`.
+  `wusel-engine --replay <folder with the files of a report>` shows its match as it was then.
 
 `warpzone/` is the one such platform in this repository (crate `wusel-warpzone`, program
 `wusel-engine-wz`, `warpzone/android/` its APK). It fills `Platform` with the rooms of
@@ -584,6 +647,16 @@ the job `macos-later` adds the package and its line in `SHA256SUMS`, and the upd
 newest release that has one until then. The version on warpzone.gg gets it in the same way
 (`add-to-warpzone.sh`). `macos-check.yml` starts the newest release on a Mac if GitHub has one
 after all.
+
+## The AppImage
+
+`.github/scripts/appimage.sh <version> <program> <folder>` makes it from the finished program (job
+`appimage` of a release, which goes out without it if it fails); `try-appimage.sh` starts it once.
+Nothing of the system goes in. Inside, `/proc/self/exe` is a file in a folder that is read only and
+gone after the end, so ask `wusel_formats::home`: `program()` is the file somebody starts,
+`program_folder()` the folder with it, `command()` starts it (or another one) again; never
+`std::env::current_exe()`. The updater replaces that one file, `wusel_setup::image` puts it into the
+start menu, `packaging/linux/` has the entry (also for `wusel-engine-setup`) and the description.
 
 ## Tests
 

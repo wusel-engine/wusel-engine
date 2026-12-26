@@ -1,11 +1,11 @@
 //! Text rendering with an Arial-metric TrueType font (Liberation Sans, OFL)
-//! in the original's 19 font templates.
+//! in the original's 19 font templates, and one of our own.
 
 use crate::sprite::{Atlas, Batch, SpriteRef, linear};
 use std::collections::HashMap;
 
 /// (height px, bold, colour, shadow)
-const TEMPLATES: [(f32, bool, [u8; 3], bool); 19] = [
+const TEMPLATES: [(f32, bool, [u8; 3], bool); 20] = [
     (23.0, true, [117, 193, 219], true),
     (20.0, true, [254, 254, 254], true),
     (20.0, true, [254, 0, 0], true),
@@ -25,7 +25,14 @@ const TEMPLATES: [(f32, bool, [u8; 3], bool); 19] = [
     (20.0, true, [128, 64, 64], false),
     (29.0, true, [117, 193, 219], true),
     (18.0, true, [254, 0, 0], true),
+    (15.0, true, [254, 254, 0], true),
 ];
+
+/// The template of the rows of a list.
+pub const ROW: u8 = 7;
+
+/// The chosen one of them: ours, the original has no yellow letters as large as theirs.
+pub const CHOSEN: u8 = 19;
 
 /// The em size of a font of cell height `px`, as Windows picks it: whole
 /// pixels, by Arial's (and Liberation Sans') ascent + descent of 2288 units in
@@ -44,10 +51,13 @@ pub struct TextRenderer {
     /// Chinese (and anything else Liberation Sans lacks): a subset of Noto
     /// Sans SC (OFL, assets/fonts/NotoSansSC-OFL.txt), loaded on first use.
     cjk: Option<fontdue::Font>,
-    glyphs: HashMap<(char, u32, bool), Glyph>,
+    glyphs: HashMap<(char, u32, bool, u32), Glyph>,
     /// Letter widths by (letter, cell height, bold), whole pixels as Windows
     /// sets them: they decide where a line breaks.
     widths: HashMap<(char, u32, bool), f32>,
+    /// Pixels of the screen for one here: the letters of an enlarged interface are made as large
+    /// as they are seen, on the same places.
+    pub dense: f32,
 }
 
 #[derive(Clone, Copy)]
@@ -73,6 +83,7 @@ impl TextRenderer {
             cjk: None,
             glyphs: HashMap::new(),
             widths: HashMap::new(),
+            dense: 1.0,
         })
     }
 
@@ -107,7 +118,7 @@ impl TextRenderer {
 
     /// Width of a line at a template's own size.
     pub fn line_width(&mut self, s: &str, template: u8) -> f32 {
-        let (px, bold, _, _) = TEMPLATES[template as usize % 19];
+        let (px, bold, _, _) = TEMPLATES[template as usize % TEMPLATES.len()];
         s.chars().map(|c| self.advance(c, px, bold)).sum()
     }
 
@@ -120,23 +131,20 @@ impl TextRenderer {
         px: f32,
         bold: bool,
     ) -> &Glyph {
-        let key = (c, px as u32, bold);
+        let dense = self.dense;
+        let key = (c, px as u32, bold, dense.to_bits());
         if !self.glyphs.contains_key(&key) {
             let font = self.font(c, bold);
             // Win32 font "height" is the cell height; fontdue's px is the em size
-            let em = em(px);
+            let em = em(px) * dense;
             let (m, cov) = font.rasterize(c, em);
             let sprite = (m.width > 0 && m.height > 0).then(|| {
                 let rgba: Vec<u8> = cov.iter().flat_map(|&a| [255, 255, 255, a]).collect();
                 let ascent = (em * 0.905).round();
-                atlas.add(
-                    device,
-                    queue,
-                    m.width as u32,
-                    m.height as u32,
-                    &rgba,
-                    [m.xmin as f32, ascent - m.height as f32 - m.ymin as f32],
-                )
+                let offset = [m.xmin as f32, ascent - m.height as f32 - m.ymin as f32];
+                let mut sprite = atlas.add(device, queue, m.width as u32, m.height as u32, &rgba, offset.map(|v| v / dense));
+                sprite.size = sprite.size.map(|v| v / dense);
+                sprite
             });
             self.glyphs.insert(key, Glyph { sprite });
         }
@@ -191,7 +199,7 @@ impl TextRenderer {
         clip: bool,
         dim: bool,
     ) {
-        let (px0, bold, mut color, shadow) = TEMPLATES[template as usize % 19];
+        let (px0, bold, mut color, shadow) = TEMPLATES[template as usize % TEMPLATES.len()];
         if dim {
             color = color.map(|c| (c as f32 * 0.6) as u8);
         }
@@ -216,12 +224,15 @@ impl TextRenderer {
         } else {
             &[(0.0, tint)]
         };
+        // (all letters of a line begin on the same pixel of the screen)
+        let dense = self.dense;
+        let dot = |v: f32| (v * dense).round() / dense;
         for &(o, col) in passes {
             let mut x = x0;
             for c in s.chars() {
                 let g = self.glyph(device, queue, atlas, c, px, bold);
                 if let Some(sp) = g.sprite {
-                    let at = [x.round() + o, y0.round() + o];
+                    let at = [dot(x) + o, dot(y0) + o];
                     if clip {
                         batch.push_clipped(&sp, at, col, rect[0], rect[0] + rect[2]);
                     } else {
@@ -234,7 +245,7 @@ impl TextRenderer {
     }
 
     pub fn line_height(template: u8) -> f32 {
-        TEMPLATES[template as usize % 19].0
+        TEMPLATES[template as usize % TEMPLATES.len()].0
     }
 
     /// Draw `s` in a rectangle with the template's colour (and shadow).
@@ -252,7 +263,7 @@ impl TextRenderer {
         vcenter: bool,
         disabled: bool,
     ) {
-        let (px, bold, color, shadow) = TEMPLATES[template as usize % 19];
+        let (px, bold, color, shadow) = TEMPLATES[template as usize % TEMPLATES.len()];
         let w = self.width(device, queue, atlas, s, template);
         let x0 = match align {
             Align::Left => rect[0],
@@ -282,5 +293,17 @@ impl TextRenderer {
                 x += self.advance(c, px, bold);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_chosen_row_keeps_its_letters() {
+        let [row, chosen] = [ROW, CHOSEN].map(|t| TEMPLATES[t as usize]);
+        assert_eq!((row.0, row.1, row.3), (chosen.0, chosen.1, chosen.3));
+        assert_ne!(row.2, chosen.2);
     }
 }

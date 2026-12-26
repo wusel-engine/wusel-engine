@@ -25,7 +25,7 @@ pub fn campaigns(page: &Page, room: &Room) -> Option<Node> {
             _ => hidden.push(p),
         }
     }
-    let mut top = vec![patch(heading(page, room.w * 0.6))];
+    let mut top = vec![patch(heading(page, room.w * 0.6, false))];
     let mut right: Vec<Node> = tabs.into_iter().collect();
     right.extend(rest(&hidden));
     if !right.is_empty() {

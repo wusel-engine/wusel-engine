@@ -25,10 +25,15 @@ enum Source {
     Widelands(Box<wl::Speaker>),
 }
 
+/// Whether this look is one in which somebody can read aloud.
+pub(super) fn speaks(which: Which) -> bool {
+    heard(which) == GameId::S4
+}
+
 /// Whose sounds the pages have.
 fn heard(which: Which) -> GameId {
     match which {
-        Which::Original(g, ..) => g,
+        Which::Original(g, ..) | Which::Drawn(g, _) => g,
         Which::Ours(_) | Which::Stone(_) => GameId::S4,
     }
 }
@@ -87,6 +92,19 @@ impl Noise {
         }
     }
 
+    /// Read this aloud, or be silent. (Only Settlers IV has anybody who does.)
+    pub fn speak(&mut self, file: Option<&Path>) {
+        match (&mut self.from, file) {
+            (Source::Four(a), Some(f)) => a.speak(f),
+            (Source::Four(a), None) => a.hush(),
+            _ => {}
+        }
+    }
+
+    pub fn is_speaking(&self) -> bool {
+        matches!(&self.from, Source::Four(a) if a.is_speaking())
+    }
+
     /// For the videos of Settlers IV, which play through it.
     pub fn four(&mut self) -> Option<&mut audio::Audio> {
         match &mut self.from {
@@ -126,5 +144,5 @@ fn widelands(folder: &Path) -> Source {
 
 fn levels() -> Levels {
     let now = settings::get().audio(Default::default());
-    Levels { master: now.master, effects: now.fx, music: now.music, stereo: options::on("stereo_effects"), ..Default::default() }
+    Levels { master: now.master, effects: now.fx, music: now.music, work: now.work, stereo: options::on("stereo_effects"), ..Default::default() }
 }

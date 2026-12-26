@@ -140,6 +140,8 @@ pub struct Fonts {
     laid: HashMap<Key, Rc<Laid>, Quickly>,
     /// Widths of whole texts and of their longest words.
     wide: HashMap<WideKey, (f32, f32), Quickly>,
+    /// The language writes one and a half as `1,5`.
+    pub(crate) comma: bool,
 }
 
 /// Characters that may be followed by a new line without a space.
@@ -168,9 +170,32 @@ fn breaks(a: char, b: char) -> bool {
     (ideograph(a) || ideograph(b)) && !closes(b) && !opens(a)
 }
 
+/// Fonts whose usual letters have been read, for whoever does that in a thread of its own:
+/// [`Fonts`] stay in one.
+pub struct Faces(Vec<(String, Option<Letters>)>);
+
+impl Faces {
+    pub fn read(all: Vec<(String, Cow<'static, [u8]>)>) -> Self {
+        Self(all.into_iter().map(|(name, bytes)| (name, Letters::new(bytes).inspect(Letters::usual))).collect())
+    }
+}
+
 impl Fonts {
+    /// Those that are not there yet.
+    pub fn take(&mut self, faces: Faces) {
+        for (name, font) in faces.0 {
+            if !self.has(&name) {
+                self.put(name, font);
+            }
+        }
+    }
+
     pub fn add(&mut self, name: &str, bytes: impl Into<Cow<'static, [u8]>>) {
-        self.faces.push(Face { name: name.into(), font: Rc::new(Letters::new(bytes.into())) });
+        self.put(name.into(), Letters::new(bytes.into()));
+    }
+
+    fn put(&mut self, name: String, font: Option<Letters>) {
+        self.faces.push(Face { name, font: Rc::new(font) });
         self.chains.clear();
         self.infos.clear();
         self.laid.clear();
@@ -407,6 +432,41 @@ impl Fonts {
         laid
     }
 
+    /// What somebody writes, cut into lines no wider than `w`: the number of the first letter of each,
+    /// and the line. Nothing is left out, so that a caret can stand everywhere: a space at the end of a
+    /// line belongs to it.
+    pub fn wrap(&mut self, text: &str, s: &Style, w: f32) -> Vec<(usize, String)> {
+        let mut lines = Vec::new();
+        let (mut first, mut line, mut wide) = (0, String::new(), 0.0);
+        let mut count = 0;
+        for word in text.split_inclusive(' ') {
+            let own = self.width(word.trim_end(), false, s);
+            if !line.is_empty() && wide + own > w {
+                lines.push((first, std::mem::take(&mut line)));
+                (first, wide) = (count, 0.0);
+            }
+            if own <= w {
+                line.push_str(word);
+                count += word.chars().count();
+                wide = self.width(&format!("{line}|"), false, s) - self.width("|", false, s);
+                continue;
+            }
+            // a word that is too long, or a language without spaces
+            for c in word.chars() {
+                let next = self.width(c.encode_utf8(&mut [0; 4]), false, s);
+                if !line.is_empty() && wide + next > w && c != ' ' {
+                    lines.push((first, std::mem::take(&mut line)));
+                    (first, wide) = (count, 0.0);
+                }
+                line.push(c);
+                count += 1;
+                wide += next;
+            }
+        }
+        lines.push((first, line));
+        lines
+    }
+
     /// As much of a text as so many lines hold, for what can be read elsewhere as a whole: its
     /// first sentences, a single one in smaller letters if need be, else its first words.
     pub fn begin(&mut self, text: &Rc<str>, s: &Style, w: f32, most: u16) -> Rc<Laid> {
@@ -563,6 +623,38 @@ mod tests {
         let units = f.units(text, false, s);
         let (lines, _) = cut(&units, w / s.size);
         lines.iter().map(|l| units[l.0..l.1].iter().map(|u| u.ch).collect()).collect()
+    }
+
+    /// A thread has read the usual letters; what is there already stays.
+    #[test]
+    fn letters_from_a_thread() {
+        let file = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/fonts/LiberationSans-Bold.ttf")).unwrap();
+        let of = |file: &[u8]| vec![("bold".to_string(), Cow::Owned(file.to_vec())), ("none".into(), Cow::Borrowed(&b"no font"[..]))];
+        let faces = |all| std::thread::spawn(|| Faces::read(all)).join().unwrap();
+        let mut f = Fonts::default();
+        f.take(faces(of(&file)));
+        let usual = f.letters();
+        assert!(usual > 100 && f.has("none") && !f.lacks('W') && f.lacks('木'));
+        f.take(faces(of(&file)));
+        assert_eq!((f.letters(), f.faces.len()), (usual, 2));
+    }
+
+    /// Whatever somebody writes stands there whole, in lines that are not too wide.
+    #[test]
+    fn what_is_typed_is_wrapped_whole() {
+        let (mut f, s) = fonts();
+        for text in ["", " ", "one", "It stopped when the ship came back, and then nothing  went on ", "Donaudampfschifffahrtsgesellschaftskapitän wartet", "当船回来时一切都停止了然后什么也没有发生"] {
+            for w in [90.0, 200.0, 2000.0] {
+                let lines = f.wrap(text, &s, w);
+                assert_eq!(lines.iter().map(|l| l.1.as_str()).collect::<String>(), text);
+                let mut at = 0;
+                for (first, line) in &lines {
+                    assert_eq!(*first, at, "{text:?} {w}");
+                    at += line.chars().count();
+                    assert!(f.width(line.trim_end(), false, &s) <= w + 2.0, "{line:?} is wider than {w}");
+                }
+            }
+        }
     }
 
     #[test]

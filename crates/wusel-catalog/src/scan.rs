@@ -6,17 +6,19 @@
 //! that the next start only looks at names, sizes and dates.
 
 use crate::files::Files;
-use crate::maps::{display_name, folders, random_maps};
-use crate::texts::S2Texts;
+use crate::format::is_own;
+use crate::maps::{display_name, folders, plain, random_maps, s4_key, s4_title};
+use crate::texts::{S2Texts, S4Texts};
 use crate::{FORMATS, Format, Head, Land, Language, MapEntry, Text, What, format_of};
 use serde::{Deserialize, Serialize};
+use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, UNIX_EPOCH};
-use wusel_match::GameId;
+use wusel_match::{GameId, lends};
 
 /// What to read.
 #[derive(Debug, Clone)]
@@ -84,10 +86,19 @@ impl MapList {
         if let Err(e) = thread {
             log::error!("no thread for the map list: {e}");
         }
+        Self::of(events, stop, false)
+    }
+
+    /// For whoever shows no maps: complete at once, and nothing is read.
+    pub fn none() -> Self {
+        Self::of(channel().1, Arc::default(), true)
+    }
+
+    fn of(events: Receiver<Event>, stop: Arc<AtomicBool>, done: bool) -> Self {
         MapList {
             maps: Vec::new(),
             broken: Vec::new(),
-            done: false,
+            done,
             stats: Stats::default(),
             by_path: HashMap::new(),
             events,
@@ -156,7 +167,7 @@ impl Drop for MapList {
 
 const CACHE_FILE: &str = "maps.json";
 /// Raise this when the same file would give other results.
-const CACHE_VERSION: u32 = 1;
+const CACHE_VERSION: u32 = 2;
 
 #[derive(Default, Serialize, Deserialize)]
 struct Cache {
@@ -173,6 +184,8 @@ struct Known {
     source: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     name: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    titles: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     author: Option<String>,
     #[serde(default)]
@@ -235,13 +248,29 @@ struct File {
     own: bool,
 }
 
+impl File {
+    fn new(path: PathBuf, about: &std::fs::Metadata, own: bool) -> File {
+        let date = about.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok());
+        File { path, size: about.len(), date: date.map_or(0, |d| d.as_nanos() as u64), own }
+    }
+
+    fn of(path: PathBuf, own: bool) -> Option<File> {
+        let about = path.metadata().ok()?;
+        Some(File::new(path, &about, own))
+    }
+}
+
 fn run(request: &Request, send: &Sender<Event>, stop: &AtomicBool) {
     let begin = Instant::now();
     let stopped = || stop.load(Ordering::Relaxed);
-    let games = request.games.clone().unwrap_or_else(|| {
-        let all = GameId::ALL.into_iter();
-        all.filter_map(|g| Some((g, wusel_match::files::folder(g)?))).collect()
-    });
+    // (whoever names the folders wants these and no others)
+    let (games, lent) = match &request.games {
+        Some(games) => (games.clone(), Vec::new()),
+        None => {
+            let games = GameId::ALL.into_iter().filter_map(|g| Some((g, wusel_match::files::folder(g)?))).collect();
+            (games, GameId::ALL.into_iter().flat_map(lends::maps).collect())
+        }
+    };
     let mut places = Vec::new();
     let mut names = HashMap::new();
     for (game, folder) in &games {
@@ -266,6 +295,15 @@ fn run(request: &Request, send: &Sender<Event>, stop: &AtomicBool) {
     for (folder, own) in &places {
         collect(folder, *own, &endings, 0, &mut seen, &mut files);
     }
+    files.extend(lent.into_iter().filter_map(|m| File::of(m.path, m.own)));
+    without_copies(&mut files);
+
+    // (reading the texts of the game takes a moment: once, if a map asks for one)
+    let iv = OnceCell::new();
+    let word = |key: &str| {
+        let at = games.iter().find(|(g, _)| *g == GameId::S4).map(|(_, folder)| folder);
+        iv.get_or_init(|| Some(S4Texts::open(&mut Files::new(at?), request.language))).as_ref()?.get(key)
+    };
 
     let before = read_cache(request.cache.as_deref());
     let mut now: HashMap<PathBuf, Known> = HashMap::new();
@@ -289,7 +327,7 @@ fn run(request: &Request, send: &Sender<Event>, stop: &AtomicBool) {
         };
         match &k.broken {
             Some(why) => _ = send.send(Event::Broken(f.path.clone(), why.clone())),
-            None => batch.extend(entry(f, &k, &request.formats, &names)),
+            None => batch.extend(entry(f, &k, &request.formats, &names, &word)),
         }
         now.insert(f.path.clone(), k);
         if batch.len() >= BATCH {
@@ -331,15 +369,34 @@ fn collect(folder: &Path, own: bool, endings: &[&str], depth: usize, seen: &mut 
         let named_so = ending.is_some_and(|e| endings.contains(&e.as_str()));
         let Ok(about) = path.metadata() else { continue };
         if named_so {
-            let date = about.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok());
-            let date = date.map_or(0, |d| d.as_nanos() as u64);
             if out.len() < MAX_FILES {
-                out.push(File { path, size: about.len(), date, own });
+                out.push(File::new(path, &about, own));
             }
         } else if about.is_dir() {
             collect(&path, own, endings, depth + 1, seen, out);
         }
     }
+}
+
+/// The map editor saves a map in its own file, and on request in one for the original game beside
+/// it: of the two only the one that was written last is in the list.
+fn without_copies(files: &mut Vec<File>) {
+    let own: HashMap<PathBuf, u64> = files.iter().filter(|f| is_own(&f.path)).map(|f| (f.path.with_extension(""), f.date)).collect();
+    let mut newer = HashSet::new();
+    files.retain(|f| {
+        let name = f.path.with_extension("");
+        match own.get(&name) {
+            Some(date) if !is_own(&f.path) => {
+                let is_newer = f.date > *date;
+                if is_newer {
+                    newer.insert(name);
+                }
+                is_newer
+            }
+            _ => true,
+        }
+    });
+    files.retain(|f| !is_own(&f.path) || !newer.contains(&f.path.with_extension("")));
 }
 
 fn read(f: &File, formats: &[Format]) -> Option<Known> {
@@ -356,6 +413,7 @@ fn read(f: &File, formats: &[Format]) -> Option<Known> {
         date: f.date,
         source: format.source.to_string(),
         name: head.name,
+        titles: head.titles,
         author: head.author,
         width: head.width,
         height: head.height,
@@ -368,11 +426,27 @@ fn read(f: &File, formats: &[Format]) -> Option<Known> {
     })
 }
 
-fn entry(f: &File, k: &Known, formats: &[Format], names: &HashMap<String, String>) -> Option<MapEntry> {
+/// What else than `name`, which the lists show, a map is called.
+fn titles(k: &Known, path: &Path, name: &str, word: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
+    let said = |t: &String| match s4_key(t) {
+        Some(key) => s4_title(&word(&key)?),
+        None => Some(plain(t)),
+    };
+    // (a match on a map without a title is called as its file)
+    let file = path.file_stem().map(|s| plain(&s.to_string_lossy()));
+    let mut all: Vec<String> = k.name.iter().chain(&k.titles).filter_map(said).chain(file).filter(|t| t != name).collect();
+    all.dedup();
+    all
+}
+
+/// `word`: one of the texts of Settlers IV.
+fn entry(f: &File, k: &Known, formats: &[Format], names: &HashMap<String, String>, word: &dyn Fn(&str) -> Option<String>) -> Option<MapEntry> {
+    let name = display_name(k.name.as_deref(), &f.path, names);
     Some(MapEntry {
         game: formats.iter().find(|x| x.source == k.source)?.game,
         source: k.source.clone(),
-        name: Text::Game(display_name(k.name.as_deref(), &f.path, names)),
+        titles: titles(k, &f.path, &name, word),
+        name: Text::Game(name),
         what: What::File(f.path.clone()),
         author: k.author.clone(),
         width: k.width,
@@ -415,4 +489,22 @@ fn lands(files: &[&File], formats: &[Format], send: &Sender<Event>, stop: &Atomi
         }
     });
     all.into_inner().unwrap_or_else(|e| e.into_inner())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_a_map_is_called() {
+        let word = |key: &str| (key == "MAP_A_DESC").then(|| "Two\n Rivers@Hold the ford@…".to_string());
+        let of = |name: Option<&str>, titles: &[&str], path: &str, shown: &str| {
+            let k = Known { name: name.map(Into::into), titles: titles.iter().map(|t| t.to_string()).collect(), ..serde_json::from_str(r#"{"size": 1, "date": 1, "source": "s4"}"#).unwrap() };
+            super::titles(&k, Path::new(path), shown, &word)
+        };
+        assert_eq!(of(None, &["$MAP_A$"], "/m/Zweistrom.map", "Zweistrom"), ["Two Rivers"], "by the game's own text");
+        assert_eq!(of(None, &["$MAP_B$"], "/m/Zweistrom.map", "Zweistrom"), [""; 0], "it has no such text");
+        assert_eq!(of(None, &["Zwei Flüsse", "Two Rivers"], "/m/two_rivers.map", "two rivers"), ["Zwei Flüsse", "Two Rivers", "two_rivers"]);
+        assert_eq!(of(Some("The Ring"), &[], "/m/KARTE05.WLD", "Der Ring"), ["The Ring", "KARTE05"]);
+    }
 }

@@ -7,8 +7,9 @@ use crate::online::{self, Browser, HostVis};
 use crate::options::{self, Kind, Scope};
 use crate::signals;
 use crate::platform::RemoteSave;
+use crate::savegame::Head;
 use crate::{dates, releases, replay, savegame, settings, updater, whatsnew};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use wusel_catalog::{Campaign, Language, MapEntry};
 use wusel_library::widelands;
@@ -67,23 +68,38 @@ pub fn can() -> Can {
     let phone = super::folders::phone();
     Can {
         quit: true,
-        editor: files::installed().iter().any(|g| *g != GameId::S1),
+        editor: !files::installed().is_empty(),
         library: true,
         community: true,
         minds: true,
-        generator: [GameId::S1, GameId::S2, GameId::S4].iter().any(|g| files::folder(*g).is_some()),
+        generator: GameId::ALL.iter().any(|g| files::folder(*g).is_some()),
         lan: caps.address,
         public: caps.visibility,
         friends: caps.friends,
         code: !caps.address,
         ranked: caps.ranked,
         watch: caps.spectate,
+        speak: true,
         folders: true,
         files: true,
         downloads: true,
         phone,
         people: if phone { 1 } else { wusel_match::setup::MAX_LOCAL },
     }
+}
+
+/// Where people put modes for matches.
+pub fn modes_folder() -> PathBuf {
+    crate::paths::user_dir().join("modes")
+}
+
+/// Ours, and those in that folder. It is made here, so that people find it.
+pub fn modes() -> Vec<wusel_match::modes::Found> {
+    let folder = modes_folder();
+    if let Err(e) = std::fs::create_dir_all(&folder) {
+        log::warn!("{}: {e}", folder.display());
+    }
+    wusel_match::modes::all(Some(&folder))
 }
 
 /// What this machine can bear, as far as the system tells.
@@ -124,10 +140,12 @@ pub fn library_folders() -> wusel_library::store::Folders {
 
 /// Numbers of the options as the pages show them: an amount shows itself where
 /// the table has 0 for "the original", volumes are percent.
-fn shown(o: &options::Opt, v: i32) -> i32 {
+pub(super) fn shown(o: &options::Opt, v: i32) -> i32 {
     match o.kind {
         Kind::Volume => v * 10,
         Kind::Amount(a) if v == 0 => a.original,
+        // (a preset of somebody who has more here)
+        Kind::Choice(_) => options::there(o, v),
         _ => v,
     }
 }
@@ -159,6 +177,11 @@ fn lacks(o: &options::Opt) -> Option<String> {
     Some(source.into())
 }
 
+/// Presets are about this option, as the pages show them.
+fn decides(o: &options::Opt) -> bool {
+    o.in_presets() && !o.personal
+}
+
 pub fn options() -> Vec<Opt> {
     let locked = options::host_rules();
     let one = |o: &options::Opt| Opt {
@@ -167,7 +190,7 @@ pub fn options() -> Vec<Opt> {
         games: o.games.iter().filter_map(|g| game_of(tag_of(*g))).collect(),
         kind: match o.kind {
             Kind::Switch => OptKind::Switch,
-            Kind::Choice(words) => OptKind::Choice(words.iter().map(|w| Named::key(w.0, w.1)).collect()),
+            Kind::Choice(words) => OptKind::Choice(words[..options::choices(o)].iter().map(|w| Named::key(w.0, w.1)).collect()),
             Kind::Language => OptKind::Choice(settings::LANGUAGES.iter().map(|l| Named::is(l.1, l.1)).collect()),
             Kind::Volume => OptKind::Amount { from: 0, to: 100, step: 10, unit: "%".into() },
             Kind::Amount(a) => OptKind::Amount {
@@ -177,7 +200,7 @@ pub fn options() -> Vec<Opt> {
                 unit: if a.unit == Unit::Percent { "%".into() } else { " ".into() },
             },
         },
-        presets: o.in_presets().then(|| o.presets.map(|v| shown(o, v))),
+        presets: decides(o).then(|| o.presets.map(|v| shown(o, v))),
         value: shown(o, options::value(o.key)),
         rule: o.scope == Scope::Rule,
         lobby: o.scope == Scope::Rule,
@@ -199,18 +222,46 @@ pub fn options() -> Vec<Opt> {
     all
 }
 
+/// The keys of a list. A phone has no window, no letters to hold and no edge to push the mouse against:
+/// whoever has them there finds these options among all the others.
+fn keys(all: &[&str]) -> Vec<String> {
+    const DESKTOP: [&str; 5] = ["fullscreen", "wasd_scroll", "edge_scroll", "own_pointer", "pointer_size"];
+    let phone = super::folders::phone();
+    all.iter().filter(|k| !phone || !DESKTOP.contains(k)).map(|k| k.to_string()).collect()
+}
+
+/// Options that belong together, by what they are called.
+pub fn together(all: &[(&str, &[&str])]) -> Vec<(String, Vec<String>)> {
+    all.iter().map(|(name, of)| (name.to_string(), keys(of))).collect()
+}
+
+/// The tabs of the settings.
+pub fn groups() -> Vec<OptTab> {
+    let one = |g: &wusel_options::Group| OptTab {
+        name: Game::from_name(g.name).map_or(g.name, tag_of).into(),
+        first: together(g.first),
+        more: keys(g.more),
+    };
+    wusel_options::GROUPS.iter().map(one).collect()
+}
+
 /// A preset as the pages show it: only what is not as in its base, so that thousands need little.
-/// `offered`: the options there are here; what others say goes along unseen.
+/// `offered`: the options there are here; what others say goes along unseen, as what older versions
+/// have written about the player's screen.
 fn preset(p: &options::Preset, mark: Mark, offered: &[(&'static options::Opt, bool)]) -> Preset {
     let (mut values, mut unknown) = (BTreeMap::new(), p.unknown());
     for (o, here) in offered {
         let v = p.value(o);
-        if v == o.presets[p.base.min(options::RECOMMENDED)] {
-            continue;
-        }
-        if *here {
+        let usual = v == o.presets[p.base.min(options::RECOMMENDED)];
+        if *here && !usual {
             values.insert(o.key.to_string(), shown(o, v));
-        } else if let Some(all) = unknown.entry("values").or_insert_with(|| serde_json::json!({})).as_object_mut() {
+        }
+        // (a choice that is not here, too, even the usual one: shown is what it comes to, kept is
+        // what was meant)
+        let gone = options::there(o, v) != v;
+        if (gone || !here && !usual)
+            && let Some(all) = unknown.entry("values").or_insert_with(|| serde_json::json!({})).as_object_mut()
+        {
             all.insert(o.key.into(), p.written(o));
         }
     }
@@ -234,12 +285,13 @@ fn preset(p: &options::Preset, mark: Mark, offered: &[(&'static options::Opt, bo
 /// The three built in, the player's own, which one counts, and what was deleted lately.
 pub fn presets(w: &mut World) {
     let begun = std::time::Instant::now();
+    options::tidy();
     let store = options::store();
     let (own, mut deleted, mut marks) = (store.own(), store.deleted(), store.marks());
     if !own.broken.is_empty() {
         log::warn!("no presets: {}", own.broken.join(", "));
     }
-    let offered: Vec<_> = options::OPTIONS.iter().filter(|o| o.in_presets()).map(|o| (o, options::offered(o))).collect();
+    let offered: Vec<_> = options::OPTIONS.iter().filter(|o| o.in_presets()).map(|o| (o, decides(o) && options::offered(o))).collect();
     let mut show = |p: &options::Preset, time: u64| {
         let mut mark = marks.remove(&p.id).unwrap_or_default();
         // (before there were marks the file is all that has a time)
@@ -306,66 +358,75 @@ pub fn numbers(language: Language) -> Vec<Numbers> {
         if stats.is_empty() {
             continue;
         }
-        let words = wusel_catalog::numbers::words(game, &stats, &folders, language);
-        let mut titles = words.titles;
-        if game == GameId::S4 {
-            // (its files name them on the buttons of its interface)
-            titles.extend(crate::ui::tables::titles(folder));
-            titles.extend(crate::ui::own_titles());
-        }
         let tribes: std::collections::BTreeSet<u8> = stats.iter().filter_map(|s| s.tribe).collect();
         let bases = stats::bases(game).into_iter().map(|(option, base)| (option.to_string(), base)).collect();
-        let (tag, tribes) = (tag(game).into(), tribes.into_iter().collect());
-        all.push(Numbers { tag, stats, tribes, titles, fields: words.fields, helps: words.helps, bases, ..Numbers::default() });
+        all.push(Numbers { tribes: tribes.into_iter().collect(), bases, ..with_words(game, stats, &folders, language) });
     }
     all
 }
 
+/// What the game calls everything these numbers are about. `folders`: all copies of it, the one in
+/// use first.
+pub(super) fn with_words(game: GameId, stats: Vec<wusel_match::stats::Stat>, folders: &[PathBuf], language: Language) -> Numbers {
+    let words = wusel_catalog::numbers::words(game, &stats, folders, language);
+    let mut titles = words.titles;
+    if let Some(folder) = folders.first().filter(|_| game == GameId::S4) {
+        // (its files name them on the buttons of its interface)
+        titles.extend(crate::ui::tables::titles(folder));
+        titles.extend(crate::ui::own_titles());
+    }
+    Numbers { tag: tag(game).into(), stats, titles, fields: words.fields, helps: words.helps, ..Numbers::default() }
+}
+
 // ---- savegames and replays ----
 
-/// `elsewhere`: those of the player's that are not on this machine.
+/// `elsewhere`: those of the player's that are not on this machine. What somebody has not saved
+/// before leaving comes first, and then the newest.
 pub fn saves(elsewhere: &[RemoteSave]) -> Vec<Save> {
-    let id = |p: &Path| p.to_string_lossy().into_owned();
     let when = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
-    let auto = |name: &str| name.starts_with("autosave");
-    let mut all: Vec<(std::time::SystemTime, Save)> = Vec::new();
+    let seconds = |t: std::time::SystemTime| t.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let one = |path: &Path, name: String, date: String, at, head: Head| Save {
+        id: path.to_string_lossy().into_owned(),
+        auto: name.starts_with("autosave"),
+        name,
+        games: head.games(),
+        map: head.map,
+        when: date,
+        seconds: head.seconds.into(),
+        picture: head.mission.map(|(campaign, mission)| Picture::Mission(campaign, mission)),
+        cheated: head.cheated,
+        players: head.players,
+        unsaved: savegame::is_unsaved(path),
+        written: seconds(at),
+        ..Save::default()
+    };
+    let mut all: Vec<Save> = Vec::new();
     for s in savegame::list_s4() {
-        let (auto, head) = (auto(&s.name), savegame::head_of_s4(&s.path).unwrap_or_default());
-        let picture = head.mission.map(|(campaign, mission)| Picture::Mission(campaign, mission));
-        let (games, seconds, cheated) = (vec![GameId::S4], head.seconds.into(), head.cheated);
-        let save = Save { id: id(&s.path), name: s.name, games, map: head.map, when: s.date, seconds, auto, picture, cheated, ..Save::default() };
-        all.push((s.modified, save));
+        // (those of earlier versions say nothing about themselves, but whose they are is known)
+        let head = savegame::head_at(&s.path).unwrap_or(Head { game: Some(GameId::S4), ..Head::default() });
+        all.push(one(&s.path, s.name, s.date, s.modified, head));
     }
     for (path, head, date) in savegame::list_matches() {
-        let name = savegame::display_name(&path);
-        let auto = auto(&name);
-        let games = head.games();
-        let picture = head.mission.map(|(campaign, mission)| Picture::Mission(campaign, mission));
-        let (seconds, cheated) = (head.seconds.into(), head.cheated);
-        let save = Save { id: id(&path), name, games, map: head.map, when: date, seconds, auto, picture, cheated, ..Save::default() };
-        all.push((when(&path), save));
+        all.push(one(&path, savegame::display_name(&path), date, when(&path), head));
     }
-    for f in std::fs::read_dir(savegame::network_dir()).into_iter().flatten().flatten() {
-        let path = f.path();
+    for path in std::fs::read_dir(savegame::network_dir()).into_iter().flatten().flatten().map(|f| f.path()) {
         if path.extension().is_some_and(|e| e == "s4mp") {
             let at = when(&path);
-            let secs = at.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-            let name = savegame::display_name(&path);
-            all.push((at, Save { id: id(&path), auto: auto(&name), name, when: dates::moment(secs as i64), network: true, ..Save::default() }));
+            let head = savegame::head_at(&path).unwrap_or_default();
+            all.push(Save { network: true, ..one(&path, savegame::display_name(&path), dates::moment(seconds(at) as i64), at, head) });
         }
     }
     for s in elsewhere {
-        let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(s.updated_at.max(0) as u64);
         let when = dates::moment(s.updated_at);
-        all.push((at, Save { id: s.name.clone(), name: s.title.clone(), when, elsewhere: true, ..Save::default() }));
+        all.push(Save { id: s.name.clone(), name: s.title.clone(), when, elsewhere: true, written: s.updated_at.max(0) as u64, ..Save::default() });
     }
-    all.sort_by_key(|s| std::cmp::Reverse(s.0));
-    all.into_iter().map(|s| s.1).collect()
+    all.sort_by_key(|s| std::cmp::Reverse((s.unsaved, s.written)));
+    all
 }
 
 /// What "Continue" goes on with: the newest savegame that is here.
 pub fn last(saves: &[Save]) -> Option<Last> {
-    let s = saves.iter().find(|s| !s.elsewhere)?;
+    let s = saves.iter().filter(|s| !s.elsewhere).rev().max_by_key(|s| s.written)?;
     let title = if s.map.is_empty() { s.name.clone() } else { s.map.clone() };
     Some(Last { title, note: s.when.clone(), save: Some(s.id.clone()) })
 }
@@ -395,8 +456,31 @@ pub fn replays() -> Vec<Replay> {
 }
 
 /// Savegames and replays get the picture of the map they are from, if it is here. Replays and
-/// most savegames know no more of it than its name.
+/// most savegames know no more of it than its name, some another one than the lists have (the title
+/// in its file, say): they get that of the lists.
 pub fn previews(w: &mut World) {
+    let shown: HashSet<(GameId, String)> = w.maps.iter().map(|m| (m.game, m.name.show(w.language))).collect();
+    let mut other: HashMap<(GameId, &str), String> = HashMap::new();
+    for m in &w.maps {
+        for t in &m.titles {
+            other.entry((m.game, t)).or_insert_with(|| m.name.show(w.language));
+        }
+    }
+    let in_lists = |map: &mut String, games: &[GameId]| {
+        let title = wusel_catalog::plain(map);
+        let of = |g: &GameId| if shown.contains(&(*g, map.clone())) { None } else { other.get(&(*g, title.as_str())) };
+        if let Some(name) = games.iter().find_map(of).cloned() {
+            *map = name;
+        }
+    };
+    w.saves.iter_mut().for_each(|s| in_lists(&mut s.map, &s.games));
+    for r in &mut w.replays {
+        let nameless = r.name == r.map;
+        in_lists(&mut r.map, &r.games);
+        if nameless {
+            r.name.clone_from(&r.map);
+        }
+    }
     let mut all: HashMap<String, Vec<(GameId, Picture)>> = HashMap::new();
     let mut add = |name: &wusel_catalog::Text, game, picture| all.entry(name.show(w.language)).or_default().push((game, picture));
     for m in &w.maps {
@@ -502,6 +586,7 @@ pub fn rooms(b: &Browser, to: &mut Online) {
 pub fn update() -> Update {
     match updater::status() {
         updater::Status::Ready(v) => Update::Ready(v),
+        updater::Status::Closed(v) => Update::Closed(v),
         _ => Update::None,
     }
 }
@@ -546,7 +631,7 @@ mod tests {
     fn the_menu_reads_codes_like_everybody_else() {
         let codes = include_str!("../../../wusel-options/tests/codes.txt");
         let table = options();
-        let offered: Vec<_> = options::OPTIONS.iter().filter(|o| o.in_presets()).map(|o| (o, options::offered(o))).collect();
+        let offered: Vec<_> = options::OPTIONS.iter().filter(|o| o.in_presets()).map(|o| (o, decides(o) && options::offered(o))).collect();
         let mut n = 0;
         for code in codes.lines().filter(|l| l.starts_with("WuselPreset")) {
             let (right, _) = wusel_options::text::from_text(code).unwrap();
@@ -577,6 +662,7 @@ mod tests {
                 map(GameId::S3, "Two Islands", "/s3/islands.map"),
                 map(GameId::S4, "Two Islands", "/s4/islands.map"),
                 map(GameId::S4, "Green Valley", "/s4/valley.map"),
+                MapEntry { titles: vec!["Carthage".into()], ..map(GameId::S4, "Karthago", "/s4/karthago.map") },
             ],
             saves: vec![
                 save("Two Islands", &[GameId::S4], None),
@@ -584,6 +670,7 @@ mod tests {
                 save("Green Valley", &[GameId::S4], Some(gone)),
                 save("Somewhere", &[GameId::S4], None),
                 save("", &[GameId::S4], None),
+                save("Carthage", &[GameId::S4], None),
             ],
             replays: vec![replay("Green Valley"), replay("Two Islands")],
             ..World::default()
@@ -592,7 +679,8 @@ mod tests {
             previews(&mut w);
             let of = |path: &str| Some(Picture::Map(path.into()));
             let saves: Vec<_> = w.saves.iter().map(|s| s.picture.clone()).collect();
-            assert_eq!(saves, [of("/s4/islands.map"), None, of("/s4/valley.map"), None, None]);
+            assert_eq!(saves, [of("/s4/islands.map"), None, of("/s4/valley.map"), None, None, of("/s4/karthago.map")]);
+            assert_eq!(w.saves[5].map, "Karthago", "as all lists show it");
             let replays: Vec<_> = w.replays.iter().map(|r| r.picture.clone()).collect();
             assert_eq!(replays, [of("/s4/valley.map"), None], "two games have such a map");
         }

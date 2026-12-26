@@ -142,6 +142,8 @@ pub mod kind {
     pub const QUEST_TEXT: u32 = 11;
     pub const QUEST_TIP: u32 = 12;
     pub const LANDSCAPE: u32 = 13;
+    /// For every language but German.
+    pub const QUEST_TEXT_ABROAD: u32 = 14;
 }
 
 #[derive(Debug, Clone)]

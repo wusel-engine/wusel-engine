@@ -13,4 +13,5 @@ mod data;
 mod pages;
 mod sketch;
 mod speed;
+mod tour;
 mod walks;

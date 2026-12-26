@@ -17,13 +17,11 @@ use crate::magic::Spell;
 use crate::movable::mage::send_to_cast;
 use crate::movable::units::{self, Mode};
 use crate::movable::{ferry, machine, specialists, transport};
+use crate::notify::Notice;
 use crate::search::Goal;
 use crate::read::Reader;
 use crate::state::World;
 use serde::{Deserialize, Serialize};
-
-/// Most movables in one command.
-pub const MOST_MOVABLES: usize = 10_000;
 
 /// A command of a player. New ones are added at the end, so that recorded
 /// games stay readable. The settings belong to the partition at `at`.
@@ -133,6 +131,8 @@ pub enum CommandError {
     NoRoom,
     #[error("there is peace")]
     Peace,
+    #[error("the script of this match does not allow it")]
+    Forbidden,
 }
 
 use CommandError as E;
@@ -160,7 +160,9 @@ impl World<'_> {
                 if !self.can_build(player, kind, at) {
                     return Err(E::CannotBuild);
                 }
-                self.add_building(player, kind, at, false).map(drop).ok_or(E::CannotBuild)
+                let building = self.add_building(player, kind, at, false).ok_or(E::CannotBuild)?;
+                self.notify(Notice::BuildingPlaced { player, building, at });
+                Ok(())
             }
             &Command::DestroyBuilding { building } => {
                 self.own_building(player, building)?;
@@ -314,6 +316,9 @@ impl World<'_> {
             }
             &Command::OrderShip { building, ship } => {
                 self.own_building(player, building)?;
+                if !self.s.players[usize::from(player)].may_have(ship) {
+                    return Err(E::Forbidden);
+                }
                 dockyard::order(self, building, ship)
             }
             &Command::OrderTrade { building, good, amount } => {
@@ -340,6 +345,10 @@ impl World<'_> {
             &Command::SetAlly { player: other, on } => ok(self.set_ally(player, other, on)),
             &Command::SetHall { building, machine, ammunition } => {
                 self.own_building(player, building)?;
+                let p = &self.s.players[usize::from(player)];
+                if machine && !p.may_have(MovableKind::machine_of(p.people)) {
+                    return Err(E::Forbidden);
+                }
                 machine_hall::order(self, building, machine, ammunition)
             }
             Command::LoadMachines { movables } => {
@@ -371,9 +380,6 @@ impl World<'_> {
 
     /// Those of the movables the player can order about, each once.
     fn own_units(&self, player: u8, movables: &[MovableId]) -> Result<Vec<MovableId>, CommandError> {
-        if movables.len() > MOST_MOVABLES {
-            return Err(E::BadValue);
-        }
         let is_own = |id: &MovableId| {
             self.s.movables.get(*id).is_some_and(|m| m.player == player && m.kind.is_controllable() && m.visible && units::obeys(m))
         };
@@ -459,6 +465,9 @@ impl World<'_> {
         if !matches!((from, to), (Bearer, Geologist | Pioneer | Thief) | (Pioneer, Bearer)) {
             return Err(E::BadValue);
         }
+        if !self.s.players[usize::from(player)].may_have(to) {
+            return Err(E::Forbidden);
+        }
         if !self.g.inside(at) {
             return Err(E::BadPlace);
         }
@@ -484,6 +493,9 @@ impl World<'_> {
         }
         for (_, id) in found {
             self.change_kind(id, to);
+            if to != Bearer {
+                self.made(id);
+            }
         }
         Ok(())
     }

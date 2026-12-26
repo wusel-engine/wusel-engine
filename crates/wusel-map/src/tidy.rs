@@ -11,8 +11,9 @@ use crate::edit::Editor;
 use crate::grid::Grid;
 use crate::names::{Footprint, ObjectKind, footprint, object_kind};
 use crate::sheet::Sheet;
-use crate::terrain::{BEACH, Kind, MOUNTAIN, kinds};
-use crate::{heights, light, s2};
+use crate::sites::Rules;
+use crate::terrain::{BEACH, Kind, MOUNTAIN, kinds, layer_of};
+use crate::{heights, light, s1, s2};
 
 /// By number of the object's name: how much room it takes.
 pub(crate) fn footprints(doc: &Document) -> Vec<Footprint> {
@@ -122,6 +123,7 @@ impl Editor {
         }
         let ground = sorted(ground);
         if !ground.is_empty() {
+            self.shade(&ground);
             self.sink_water(&ground);
             self.clear_unfit(&ground);
             objects.extend(ground.iter().copied());
@@ -145,11 +147,26 @@ impl Editor {
         self.survey(sorted(sites));
     }
 
-    /// New water of Settlers III and IV lies at height 0.
+    /// Settlers I: the shades of the ground say how far the next other one is.
+    fn shade(&mut self, points: &[usize]) {
+        if self.doc().ground() != Game::S1 {
+            return;
+        }
+        let grid = *self.grid();
+        let mut triangles: Vec<(usize, bool)> =
+            near(&grid, points, 2).into_iter().flat_map(|i| grid.triangles_around(i)).flatten().collect();
+        triangles.sort_unstable();
+        triangles.dedup();
+        for (i, second, shade) in s1::shades(self.doc(), &grid, triangles.into_iter()) {
+            self.set(layer_of(second), i, shade);
+        }
+    }
+
+    /// New water of Settlers I, III and IV lies at height 0.
     fn sink_water(&mut self, points: &[usize]) {
         let grid = *self.grid();
         let doc = self.doc();
-        if !doc.ground().has_rings() {
+        if !doc.ground().has_rings() && doc.ground() != Game::S1 {
             return;
         }
         // the shore follows the water down
@@ -187,22 +204,29 @@ impl Editor {
     fn clear_unfit(&mut self, points: &[usize]) {
         let ground = kinds(self.doc());
         let objects = object_kinds(self.doc());
-        let s2 = self.doc().ground() == Game::S2;
         let mut new = Vec::new();
         {
             let (doc, grid) = (self.doc(), self.grid());
-            let rules = s2.then(|| s2::Rules::new(doc, grid));
+            let rules = Rules::of(doc, grid);
             for &i in points {
                 if doc.get(Layer::Object, i) != 0 && !object_fits(doc, &ground, &objects, i) {
                     new.push((Layer::Object, i, 0));
                 }
-                if let (Some((kind, _)), false) = (doc.resource(i), s2) {
-                    if !resource_fits(doc, &ground, i, kind) {
+                if let Some((kind, _)) = doc.resource(i) {
+                    let fits = match &rules {
+                        Some(r) => r.resource_fits(i, kind),
+                        None => resource_fits(doc, &ground, i, kind),
+                    };
+                    if !fits {
                         new.push((Layer::Resource, i, 0));
                     }
                 }
+                if doc.ground() == Game::S1 && doc.get(Layer::Resource, i) == 0 && s1::is_open_sea(doc, grid, i) {
+                    // as many as the game gives its own waters
+                    new.push((Layer::Resource, i, Resource::Fish.value(s1::FISH)));
+                }
             }
-            if let Some(rules) = &rules {
+            if let Some(Rules::S2(rules)) = &rules {
                 // whether there is fish depends on the next points as well
                 for i in near(grid, points, 1) {
                     new.push((Layer::Resource, i, rules.resource(i)));
@@ -215,7 +239,7 @@ impl Editor {
     }
 
     /// Works out again who can walk and build around the given points.
-    fn block(&mut self, points: Vec<usize>) {
+    pub(crate) fn block(&mut self, points: Vec<usize>) {
         if points.is_empty() || !self.doc().ground().has_rings() {
             return;
         }

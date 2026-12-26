@@ -394,6 +394,8 @@ stat-doors-mend-help = Until a damaged tower door is whole again. 0: as in the o
 stat-buildings-mend = Time to mend a building, per point
 stat-buildings-mend-help = For one health point of what machines of war have broken. 0: never.
 stat-cost-gunpowder = Costs gunpowder
+stat-cost-wood = Costs logs
+stat-cost-sulfur = Costs sulphur
 
 # Buildings, goods and settlers of Settlers I and II, where the files of II are not there
 stat-building-woodcutter = Woodcutter's hut

@@ -34,6 +34,8 @@ const HIGH: f32 = 240.0;
 const ROCK: (u32, u32) = (320, 200);
 /// Of the picture with its name.
 const NAME: (f32, f32) = (320.0, 40.0);
+/// How far below its name the way to another game begins.
+const LINE: f32 = 16.0;
 /// The side of a party in its frame.
 const PARTY: f32 = 80.0;
 /// Who is in them.
@@ -326,24 +328,12 @@ fn window(get: Get, green: &Image) -> Result<Image, String> {
     Ok(out)
 }
 
-/// Its name on its rock, and below it a knight on his white horse.
-pub fn poster(folder: &Path, language: &str) -> Result<Image, String> {
-    const KNIGHT: usize = 31;
+/// Its name on its rock.
+pub fn logo(folder: &Path, language: &str) -> Result<Image, String> {
     let all = open(folder, language)?;
     let colours = all.palette(content::palette::GAME).map_err(|e| e.to_string())?;
-    let get = |n: usize| all.picture(n).map(|p| image(&p, &colours)).map_err(|e| format!("picture {n}: {e}"));
-    let mut rock = art::empty(40, 40);
-    for n in 0..5 {
-        art::put(&mut rock, &get(1160 + n)?, (0, 8 * n as i32));
-    }
-    let (w, h, top) = (256, 341, 50);
-    let mut out = art::tiled(&rock, w, h);
-    // (the rock of its picture is ours, so nobody sees where it ends)
-    let name = art::sized(&art::crop(&get(1153)?, Cut(38, 0, 244, 40)), 228, 38);
-    art::lay(&mut out, &name, Cut(0, 0, 228, 38), ((w as i32 - 228) / 2, 6), Fade { left: 6, right: 6, ..Fade::NONE });
-    let knight = get(KNIGHT)?;
-    art::put(&mut out, &art::sized(&knight, w - 8, h - top - 4), (4, top as i32));
-    Ok(art::twice(&out))
+    let name = all.picture(1153).map(|p| image(&p, &colours)).map_err(|e| format!("picture 1153: {e}"))?;
+    Ok(art::twice(&art::faded(art::crop(&name, Cut(38, 0, 244, 40)), Fade { left: 10, right: 10, top: 3, bottom: 3 })))
 }
 
 /// Rock as far as the screen goes, so that the piece in the middle fits.
@@ -392,7 +382,9 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Option<Node> {
 /// Its name above, the signs below it, and the four parties if there is room.
 fn start(page: &Page, room: &Room, theme: &Theme) -> Node {
     let mut b = Ground::of((230.0, HIGH), room, (0.0, 0.0));
-    let s = Start::of(page);
+    let mut s = Start::of(page);
+    // (the way out is a sign like the others)
+    s.all.append(&mut s.last);
     let (z, w) = (b.z, b.w);
     // the name keeps its pixels on wide screens
     let k = (w / (NAME.0 + 12.0)).min(1.0);
@@ -402,19 +394,29 @@ fn start(page: &Page, room: &Room, theme: &Theme) -> Node {
     // (the rock of its picture and ours are the same at its left edge)
     rock(&mut b, from, top);
     b.piece("i.name", from, top, nw, nh);
+    if let Some(i) = s.switch {
+        // (its letters are the middle of that picture)
+        // (below its small line, which can be read then)
+        let name = (b.x + (from + 38.0 * k) * z, b.y + top * z, 244.0 * k * z, nh * z + LINE);
+        b.stage.switch(i, Some(name), room, theme);
+    }
 
     let edge = (8.0 * z).min(room.w * 0.04);
-    let under = b.y + (top + nh) * z + if b.low { 6.0 } else { 20.0 };
+    let under = b.y + (top + nh) * z + if b.low { 6.0 } else { 20.0 } + s.switch.map_or(0.0, |_| board::SWITCH_BELOW + LINE);
     let foot = if s.news.is_some() || s.party.is_some() { 34.0 } else { 0.0 } + if b.low { 8.0 } else { 16.0 };
     let whole = room.w - 2.0 * edge;
     // the small entries are words below the signs
-    let line = if s.small.is_empty() { 0.0 } else { 46.0f32.max(room.finger) };
+    let line = if s.small.is_empty() { 0.0 } else { s.small_high(46.0f32.max(room.finger), theme) };
     let below = room.h - foot - under - line;
 
     // signs in rows, each with its word below
     let cell = (theme.texts[Role::Label as usize].size * 9.4).max(210.0);
     let columns = ((whole.min(NAME.0 * z * 1.1).max(4.0 * cell) / cell).floor() as usize).clamp(2, 5).min(((whole / cell).floor() as usize).max(1));
+    // (one more in the same row is better than a second row: the parties stay in sight)
+    let columns = if s.all.len() <= 6 && s.all.len() as f32 * cell <= whole { s.all.len().max(1) } else { columns };
     let rows = s.all.len().div_ceil(columns).max(1);
+    // (none alone in the last row)
+    let columns = s.all.len().div_ceil(rows).max(1);
     let words = 42.0;
     // the parties take what is left below at least so much for the signs
     let party = (PARTY * z).min((whole - 36.0) / 4.0);
@@ -429,6 +431,7 @@ fn start(page: &Page, room: &Room, theme: &Theme) -> Node {
             let name = own.unwrap_or(match i.id {
                 BACK => "quit",
                 x if x == id("maps") || x == id("single") => "free",
+                x if x == id("continue") => "saves",
                 _ => "other",
             });
             let what = picture(id(&format!("i.is-{name}")), sign, sign).stages(&format!("i.is-{name}-lit"), "", "").own(Align::Center);
@@ -438,13 +441,15 @@ fn start(page: &Page, room: &Room, theme: &Theme) -> Node {
         lines.push(row(kids.collect()).gap(0.0).own(Align::Center));
     }
     if line > 0.0 {
-        lines.push(s.below(line).width(Len::Units((cell * columns as f32).min(560.0))).own(Align::Center));
+        let wide = (cell * columns as f32).min(if s.is_tidy() { 1100.0 } else { 560.0 });
+        lines.push(s.below(wide, line, theme).width(Len::Units(wide)).own(Align::Center));
     }
     let space_there = space_there + line;
     let needed = rows as f32 * (sign + words + 14.0) + line;
     let list = column(lines).gap(6.0).align(Align::Center, Align::Start);
-    let list = if needed > space_there + 1.0 { scroll(page.id.at(1), list) } else { list };
-    let wide = (cell * columns as f32 + 20.0).min(whole);
+    let scrolls = needed > space_there + 1.0;
+    let list = if scrolls { scroll(page.id.at(1), list) } else { list };
+    let wide = (cell * columns as f32 + 20.0 + if scrolls { theme.bar + 9.0 } else { 0.0 }).min(whole);
     let high = needed.min(space_there);
     b.stage.put(list, (room.w - wide) / 2.0, under + (space_there - high) * 0.4, wide, high);
     if show {

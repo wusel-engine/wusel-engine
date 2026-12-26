@@ -4,7 +4,7 @@
 
 use super::files::{Files, set};
 use crate::drawn::{self, Drawing};
-use crate::look::{Image, PictureId};
+use crate::look::{Image, InFiles, PictureId};
 use crate::picture;
 use wusel_drawings::{Pixels, people, small};
 use wusel_formats::gfx::is_player_colored;
@@ -96,6 +96,24 @@ impl Picture {
         let picture = Self { set: (id.0 >> 32) as u8, number: id.0 as u32, paint };
         (id.0 >> 49 == 0).then_some((picture, id.0 >> 48 & 1 == 1))
     }
+}
+
+/// Where a picture lies in the files, or that a shadow belongs to, if nothing is changed about it.
+/// Buildings of our own that are there [`large`], too, are named as if they were in the files.
+pub fn in_files(id: PictureId) -> Option<InFiles> {
+    let (picture, _) = Picture::from_id(id)?;
+    let here = InFiles { set: picture.set.into(), number: picture.number };
+    let known = picture.set < SMALL || large(here).is_some();
+    (known && picture.paint == Paint::None).then_some(here)
+}
+
+/// A building of our own at twice the size of The Settlers IV's, with its shadow.
+pub fn large(which: InFiles) -> Option<&'static wusel_drawings::Picture> {
+    if which.set != u32::from(BUILDINGS) {
+        return None;
+    }
+    let art = wusel_drawings::all().get(which.number as usize / 16)?;
+    wusel_drawings::large(art.kind, art.manner, which.number as usize % 16)
 }
 
 /// Stands for a graphics set with our own drawings.
@@ -219,7 +237,10 @@ pub fn load(files: &Files, id: PictureId) -> Option<Image> {
     }
     let set = files.set(picture.set)?;
     let decode = |number: u32, player: usize| {
-        let i = set.gfx.image_for(number as usize, player).ok()?;
+        let mut i = set.gfx.image_for(number as usize, player).ok()?;
+        if set.gfx.is_smooth() {
+            i.mixed_as_light();
+        }
         let origin = [i.left, i.top];
         Some(Image { width: i.width, height: i.height, origin, rgba: i.rgba, player: None })
     };

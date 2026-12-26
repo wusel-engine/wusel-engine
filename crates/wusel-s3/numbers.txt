@@ -37,7 +37,10 @@ arrowthrower.ammo.store
 arrowthrower.ammo.time
 arrowthrower.attack.time
 arrowthrower.cost.boards
+arrowthrower.cost.coal
 arrowthrower.cost.iron
+arrowthrower.cost.sulfur
+arrowthrower.cost.wood
 arrowthrower.damage
 arrowthrower.damage.people
 arrowthrower.damage.radius
@@ -126,6 +129,7 @@ baker.step
 baker.time
 ballista.ammo.cost.boards
 ballista.ammo.cost.iron
+ballista.ammo.cost.wood
 ballista.ammo.output
 ballista.ammo.store
 ballista.ammo.time
@@ -133,6 +137,7 @@ ballista.attack.time
 ballista.cost.boards
 ballista.cost.iron
 ballista.cost.stone
+ballista.cost.wood
 ballista.damage
 ballista.damage.people
 ballista.damage.radius
@@ -311,6 +316,7 @@ cannon.ammo.output
 cannon.ammo.store
 cannon.ammo.time
 cannon.attack.time
+cannon.cost.boards
 cannon.cost.coal
 cannon.cost.gunpowder
 cannon.cost.iron
@@ -870,6 +876,7 @@ powderthrower.ammo.store
 powderthrower.ammo.time
 powderthrower.attack.time
 powderthrower.cost.boards
+powderthrower.cost.gunpowder
 powderthrower.cost.iron
 powderthrower.damage
 powderthrower.damage.people

@@ -10,13 +10,13 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::{Arc, Mutex, PoisonError};
-use wusel_catalog::MapEntry;
+use wusel_catalog::{MapEntry, Progress};
 use wusel_library::download::Stop;
 use wusel_library::index::OWN;
 use wusel_library::known::{self, Known, Sort, Step};
 use wusel_library::recognise::{Graphics, What};
 use wusel_library::{Added, Candidate, Error, Got, Holding, Library, Order, candidates};
-use wusel_match::{GameId, copies, files};
+use wusel_match::{GameId, copies, files, lends};
 use wusel_menu::world::*;
 
 /// Names of folders of games in the settings, besides the one in use of each.
@@ -36,6 +36,16 @@ impl Drop for Looking {
     fn drop(&mut self) {
         self.stop.cancel();
     }
+}
+
+/// What somebody has won in the campaigns, if this file is one that the page `campaigns` wrote.
+fn progress_in(path: &Path) -> Option<Progress> {
+    const LONGEST: u64 = 4 << 20;
+    if std::fs::metadata(path).ok().filter(|m| m.is_file())?.len() > LONGEST {
+        return None;
+    }
+    let text = String::from_utf8(std::fs::read(path).ok()?).ok()?;
+    Progress::parse(&text).ok().filter(|p| !p.campaigns.is_empty())
 }
 
 // ---- what is here ----
@@ -182,6 +192,7 @@ pub(super) fn game_copies(library: Option<&Library>) -> Vec<GameCopy> {
     let of = |game: GameId| {
         let used = files::folder(game);
         let (ours, added) = (&ours, &added);
+        let lent = lends::lent(game, settings::language().0);
         copies::all(game).into_iter().map(move |c| {
             let names: Vec<&str> = c.languages.iter().map(|l| language_name(l)).collect();
             GameCopy {
@@ -196,6 +207,7 @@ pub(super) fn game_copies(library: Option<&Library>) -> Vec<GameCopy> {
                     ours.iter().find(|h| is_game(h) && c.folder.starts_with(&h.folder)).map(|h| h.id.clone())
                 },
                 lacks: (!c.lacks.is_empty()).then(|| c.lacks.join(", ")),
+                lends: lent.iter().find(|l| l.0 == c.folder).map(|l| Lends { music: l.1.music, films: l.1.films, texts: l.1.texts, maps: l.1.maps }).unwrap_or_default(),
                 folder: c.folder,
             }
         })
@@ -203,7 +215,7 @@ pub(super) fn game_copies(library: Option<&Library>) -> Vec<GameCopy> {
     GameId::ALL.into_iter().flat_map(of).collect()
 }
 
-pub(super) fn edition(e: copies::Edition) -> String {
+pub(crate) fn edition(e: copies::Edition) -> String {
     match e {
         copies::Edition::History => "History Edition",
         copies::Edition::Gog => "GOG",
@@ -370,10 +382,24 @@ impl Home {
     pub(super) fn hand_over(&mut self, files: Vec<PathBuf>, source: Option<String>, copy: bool) {
         self.menu.world.handing_failed = None;
         for path in files {
+            if let Some(p) = progress_in(&path) {
+                self.take_progress(p);
+                continue;
+            }
             self.shelf.library.hand_over(Order { path, source: source.clone(), copy });
         }
         self.show_handing();
         self.menu.refresh(&mut self.ui);
+    }
+
+    /// The missions won somewhere else are won here, too.
+    fn take_progress(&mut self, from: Progress) {
+        let won = |p: &Progress| p.campaigns.values().map(|c| c.won.len()).sum::<usize>();
+        let before = won(&self.menu.world.progress);
+        super::keep_progress(|p| p.merge(from));
+        self.menu.world.progress = super::progress();
+        let new = won(&self.menu.world.progress).saturating_sub(before);
+        self.ui.notify(&tr!("progress-taken", n = new), 6.0);
     }
 
     pub(super) fn stop_handing(&mut self) {
@@ -467,6 +493,9 @@ impl Home {
         know_packs(&self.shelf.library);
         let w = &mut self.menu.world;
         w.sources = sources(&self.shelf.library, &w.library);
+        // (what somebody has made or found is named by nobody)
+        let here = w.sources.iter().filter(|s| !s.own && !s.built_in && s.on && !s.here.is_empty());
+        crate::report::set_addons(here.map(|s| s.id.clone()).collect());
         w.origins = origins(&self.shelf.library, &w.maps);
         w.copies = game_copies(Some(&self.shelf.library));
         w.options = gather::options();
@@ -546,6 +575,24 @@ mod tests {
         all.remove("also-1");
         keep(&mut all, Path::new("/d"));
         assert_eq!(all["also-1"], Path::new("/d"));
+    }
+
+    /// The file with what has been won is known by what is in it.
+    #[test]
+    fn progress_that_is_handed_over() {
+        let folder = std::env::temp_dir().join(format!("wusel-progress-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("Campaign progress.txt");
+        let mut p = Progress::default();
+        p.won("s4:dark", "1", wusel_catalog::Win::default());
+        std::fs::write(&file, p.to_text()).unwrap();
+        assert_eq!(progress_in(&file), Some(p));
+        for other in ["{}", "{\"maps\": 3}", "words"] {
+            std::fs::write(&file, other).unwrap();
+            assert_eq!(progress_in(&file), None, "{other}");
+        }
+        assert_eq!(progress_in(&folder), None);
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     /// Everything that can be said about a source has words.

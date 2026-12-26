@@ -24,6 +24,7 @@ wusel-formats-wl = { path = "../wusel-formats-wl" }
 wusel-wl = { path = "../wusel-wl" }
 wusel-s2 = { path = "../wusel-s2" }
 wusel-s3 = { path = "../wusel-s3" }
+wusel-lua = { path = "../wusel-lua" }
 wusel-layout = { path = "../wusel-layout" }
 wusel-map = { path = "../wusel-map" }
 wusel-mapkeys = { path = "../wusel-mapkeys" }

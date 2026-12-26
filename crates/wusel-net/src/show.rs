@@ -13,6 +13,7 @@
 //!   their machine can ([`follow`]); the clock keeps to the faster half of them.
 //! - Where everybody looks is told now and then ([`Eye`]), so that others can look there too.
 //!
+//! A match that somebody plays alone is a replay of itself as well: [`Past`].
 //! How they play on from it: [`crate::again`].
 //!
 //! [`Host`] and [`Guest`] are the two sides without any network or window; the lobby carries their
@@ -22,13 +23,15 @@ mod clock;
 mod film;
 mod guest;
 mod host;
+mod past;
 mod reel;
 mod screen;
 
-pub use clock::{Clock, SPEEDS, Step, bound, follow};
+pub use clock::{Clock, SPEEDS, Step, USUAL, bound, follow};
 pub use film::{Film, Shelf};
 pub use guest::Guest;
 pub use host::{Host, To};
+pub use past::{Past, Present, Way};
 pub use reel::Reel;
 pub use screen::{Moved, Screen};
 

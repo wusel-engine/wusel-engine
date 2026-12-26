@@ -7,6 +7,9 @@
 //! - which preset is active (settings.cfg), and that a launcher can ask for the
 //!   original game;
 //! - `Scope::Global` options are the machine's settings (settings.rs);
+//! - what a player has chosen of those that are a matter of the screen or of the person
+//!   (`Opt::personal`) is kept there, too, beside every preset; until then the preset's value counts,
+//!   and Vanilla always begins with its own menu ([`place`]);
 //! - `Scope::Rule` options must be the same for every player: a match begins
 //!   with those of its host's preset ([`rules`], `wusel_match::options`), and in
 //!   a network game they travel to every guest (`Msg::Options`) and apply on
@@ -52,15 +55,23 @@ pub fn description(p: &Preset) -> String {
 
 /// The option is shown on this machine.
 pub fn offered(o: &Opt) -> bool {
+    #[cfg(test)]
+    if EVERY.get().is_some() {
+        return true;
+    }
     match o.key {
         // a platform that installs updates itself has no use for it
         "auto_updates" => !crate::platform::get().manages_updates(),
+        // (what is installed has asked before)
+        "desktop_entry" => crate::desktop::offered(),
+        "offer_warpzone" => crate::platform::get().offers_warpzone(),
+        "join_copies" => GameId::ALL.into_iter().any(|g| wusel_match::files::folders(g).len() > 1),
         "hd_graphics" | "hd_ground" | "hd_memory" => crate::hd::folder().is_some(),
         "graphics_packs" => crate::home::sources::has_packs(),
         "ground_set" => crate::landscape::sets_to_choose(),
         "look_tribes" => wusel_match::files::folder(GameId::S3).is_some(),
-        // only the menu of one game leaves the others out
-        "guests" | "menus_tidy" => value("menu") == 0,
+        // what the own menu of a game is like
+        "menus_tidy" | "menus_drawn" => value("menu") == 0,
         // these looks have no evening
         "menu_hour" => !(0..=3).contains(&value("menu")),
         "fullscreen" | "resizable_window" | "fullscreen_key" | "controller" | "split_screen" => !cfg!(target_os = "android"),
@@ -68,9 +79,27 @@ pub fn offered(o: &Opt) -> bool {
     }
 }
 
+/// So many of its choices there are on this machine.
+pub fn choices(o: &Opt) -> usize {
+    match (o.kind, o.key) {
+        (Kind::Choice(_), "pointer") if crate::hd::folder().is_none() => 3,
+        (Kind::Choice(words), _) => words.len(),
+        _ => 0,
+    }
+}
+
+/// What a choice comes to on this machine: a preset may want one that is not here, which is as the
+/// first then, the original's.
+pub fn there(o: &Opt, v: i32) -> i32 {
+    match o.kind {
+        Kind::Choice(_) if v as usize >= choices(o) => 0,
+        _ => v,
+    }
+}
+
 /// The value as shown.
 pub fn label(o: &Opt, v: i32) -> String {
-    let v = o.clean(v);
+    let v = there(o, o.clean(v));
     match o.kind {
         Kind::Switch => tr!(if v != 0 { "sp-on" } else { "sp-off" }),
         Kind::Choice(words) => tr!(words[v as usize].1),
@@ -103,6 +132,8 @@ type Session = Option<Vec<(String, i32)>>;
 
 struct Active {
     preset: Preset,
+    /// The same with the player's own choices over it, for what is seen.
+    look: Preset,
     session: Session,
     /// A campaign mission runs: the built-in preset of all campaigns.
     campaign: Option<usize>,
@@ -110,6 +141,13 @@ struct Active {
     shown: [Option<Shown>; 3],
     /// What it said before a match began with other pictures, see [`lend`].
     before: Option<[Option<Shown>; 3]>,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// (tests of whole pages) In this thread every option is there and has this value, or the
+    /// nearest it can have.
+    pub static EVERY: std::cell::Cell<Option<i32>> = const { std::cell::Cell::new(None) };
 }
 
 /// Raised when values may have changed, see [`version`].
@@ -138,7 +176,7 @@ pub(crate) fn changed() {
 
 impl Active {
     fn new(preset: Preset) -> Self {
-        Active { preset, session: None, campaign: None, shown: Default::default(), before: None }
+        Active { look: preset.clone(), preset, session: None, campaign: None, shown: Default::default(), before: None }
     }
 
     /// See [`lend`].
@@ -161,9 +199,70 @@ fn with_active<T>(f: impl FnOnce(&Active) -> T) -> T {
     }
     let id = crate::settings::get().preset;
     let preset = store().load(&id).unwrap_or_else(|| Preset::builtin(RECOMMENDED));
+    let look = with_own(&preset);
     let mut w = ACTIVE.write().unwrap_or_else(|e| e.into_inner());
-    let a = w.get_or_insert(Active::new(preset));
+    let a = w.get_or_insert(Active { look, ..Active::new(preset) });
     f(a)
+}
+
+/// Where the settings keep the player's own choice of an option while a preset made from this built-in
+/// one counts. Whoever chooses Vanilla gets its menu, and the one from before when they come back.
+fn place(o: &Opt, base: usize) -> String {
+    let vanilla = base == VANILLA && o.key.starts_with("menu");
+    if vanilla { format!("vanilla_{}", o.key) } else { o.key.into() }
+}
+
+/// The options that are the player's own choice, whatever the preset.
+fn personal() -> impl Iterator<Item = &'static Opt> {
+    OPTIONS.iter().filter(|o| o.personal)
+}
+
+/// A preset with the player's own choices over it.
+fn with_own(preset: &Preset) -> Preset {
+    let kept = crate::settings::get().own;
+    let mut look = preset.clone();
+    look.custom = true;
+    for o in personal() {
+        if let Some(v) = kept.get(&place(o, preset.base)).and_then(|word| read(o, word)) {
+            look.set(o, v);
+        }
+    }
+    look
+}
+
+/// A value as the settings have it: choices go by their words, as in presets.
+fn written(o: &Opt, v: i32) -> String {
+    match o.kind {
+        Kind::Choice(words) => words[o.clean(v) as usize].0.into(),
+        _ => v.to_string(),
+    }
+}
+
+fn read(o: &Opt, word: &str) -> Option<i32> {
+    match o.kind {
+        Kind::Choice(words) => words.iter().position(|w| w.0 == word).map(|n| n as i32),
+        _ => word.parse().ok().map(|v| o.clean(v)),
+    }
+}
+
+/// What of this belongs to the player when the preset `new` follows on `old`: nothing on the screen
+/// changes with it but what `new` may bring along ([`place`]).
+fn kept_for(old: &Active, new: &Preset) -> Vec<(String, String)> {
+    let differs = |o: &&Opt| {
+        let same = place(o, old.preset.base) == place(o, new.base);
+        old.look.value(o) != if same { new.value(o) } else { o.presets[old.preset.base.min(RECOMMENDED)] }
+    };
+    personal().filter(differs).map(|o| (place(o, old.preset.base), written(o, old.look.value(o)))).collect()
+}
+
+/// What was made of a built-in preset only by choosing a menu or the like, as long as that made one,
+/// is that preset again.
+pub fn tidy() {
+    let p = active();
+    if !forced_vanilla() && wusel_options::working(&p.id).is_some() && p.is_unchanged() {
+        set_active(Preset::builtin(p.base));
+        _ = store().delete(&p.id);
+    }
 }
 
 /// The active preset (as chosen; a launcher may still force Vanilla).
@@ -220,6 +319,10 @@ pub fn value(key: &str) -> i32 {
         debug_assert!(false, "unknown option {key}");
         return 0;
     };
+    #[cfg(test)]
+    if let Some(v) = EVERY.get() {
+        return o.clean(v);
+    }
     if o.scope == Scope::Global {
         return global_value(o, &crate::settings::get());
     }
@@ -232,6 +335,7 @@ pub fn value(key: &str) -> i32 {
 /// Without the key for the pictures.
 fn chosen(a: &Active, o: &Opt) -> i32 {
     match a.campaign {
+        _ if o.personal => a.look.value(o),
         // (asked many times per frame: no preset is made for it)
         Some(n) if a.session.is_none() => o.presets[n.min(2)],
         _ => resolve(o, &applied(a), &a.session),
@@ -243,6 +347,24 @@ pub fn on(key: &str) -> bool {
     value(key) != 0
 }
 
+/// The mouse pointer while the map is dragged (option `drag_hides_pointer`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dragging {
+    /// The pointer or the sign of the original stands where the hand began.
+    Original,
+    Hidden,
+    /// It stands there as it was.
+    Stays,
+}
+
+pub fn dragging() -> Dragging {
+    match value("drag_hides_pointer") {
+        0 => Dragging::Original,
+        1 => Dragging::Hidden,
+        _ => Dragging::Stays,
+    }
+}
+
 /// How much sharper the land is drawn, in percent. `hd`: it is drawn with the HD graphics, which
 /// the original with them sharpens as much as this. The steps are far enough apart to be seen.
 pub fn sharpen(hd: bool) -> i32 {
@@ -250,6 +372,7 @@ pub fn sharpen(hd: bool) -> i32 {
         1 => 40,
         2 => 150,
         3 if hd => 80,
+        4 if hd => 150,
         _ => 0,
     }
 }
@@ -261,7 +384,7 @@ pub fn sharper(now: i32, hd: bool) -> i32 {
         (0, _) => 1,
         (1, true) => 3,
         (1, false) | (3, true) => 2,
-        (3, false) => 1,
+        (3 | 4, false) => 1,
         _ => 0,
     }
 }
@@ -297,16 +420,20 @@ pub fn set_active(p: Preset) {
     if p.id != active().id {
         for game in PINNED {
             if let Some(all) = p.pinned(game) {
-                crate::settings::update(|s| _ = s.counters.insert(game.into(), all.into()));
+                let block = (game == "s4").then_some(crate::glance::BLOCK);
+                crate::settings::update(|s| s.counters.extend([game].into_iter().chain(block).map(|kept| (kept.into(), all.into()))));
             }
         }
     }
+    let kept = with_active(|a| kept_for(a, &p));
+    crate::settings::update(|s| s.own.extend(kept));
+    let look = with_own(&p);
     let mut w = ACTIVE.write().unwrap_or_else(|e| e.into_inner());
-    let new = Active::new(p);
+    let new = Active { look, ..Active::new(p) };
     *w = Some(match w.take() {
         Some(old) => {
             // whoever chooses pictures in the settings wants to see them
-            let same = |kind: &Pictures| kind.values(&old.preset).eq(kind.values(&new.preset));
+            let same = |kind: &Pictures| kind.values(&old.look).eq(kind.values(&new.look));
             let shown = PICTURES.map(|kind| old.shown[kind as usize].filter(|_| same(&kind)));
             Active { session: old.session, campaign: old.campaign, shown, before: old.before, ..new }
         }
@@ -333,7 +460,7 @@ pub fn pin(game: &str, all: &str) -> Option<String> {
     let name = title(&p);
     with_active(|_| ());
     if let Some(a) = ACTIVE.write().unwrap_or_else(|e| e.into_inner()).as_mut() {
-        a.preset = p;
+        (a.look, a.preset) = (with_own(&p), p);
     }
     Some(name)
 }
@@ -413,10 +540,10 @@ fn switched(a: &Active, o: &Opt) -> Option<i32> {
     let kind = PICTURES.into_iter().find(|k| k.keys().any(|key| key == o.key))?;
     Some(match a.shown[kind as usize]? {
         Shown::Originals => 0,
-        Shown::Others if kind.values(&a.preset).any(|v| v != 0) => a.preset.value(o),
+        Shown::Others if kind.values(&a.look).any(|v| v != 0) => a.look.value(o),
         Shown::Others => kind.all(o.key),
         Shown::Game(game) if LANDS.contains(&o.key) => game,
-        Shown::Game(_) => a.preset.value(o),
+        Shown::Game(_) => a.look.value(o),
     })
 }
 
@@ -455,7 +582,7 @@ impl Stage<'_> {
 
     /// What comes after that which is shown now.
     fn next(self, a: &Active) -> Shown {
-        let round = self.round(&a.preset);
+        let round = self.round(&a.look);
         let value = |o| switched(a, o).unwrap_or_else(|| chosen(a, o));
         let now = match a.shown[self.kind as usize] {
             _ if !self.options().any(|o| self.is_other(o, value(o))) => Shown::Originals,
@@ -518,6 +645,16 @@ pub fn may_open_chains() -> bool {
     players_own("chains_button")
 }
 
+/// The "?" at the panel leads to everything one can look up.
+pub fn may_ask_for_help() -> bool {
+    players_own("help_button")
+}
+
+/// The games' own menus have a button to write to the makers of the program.
+pub fn may_report() -> bool {
+    players_own("report_button")
+}
+
 /// Which keys a match begins with: those of each original, or the same in every game.
 /// (They stay in a campaign, whose missions may have a preset of their own.)
 pub fn keys() -> wusel_input::alike::Layout {
@@ -530,7 +667,11 @@ pub fn has_touch_buttons() -> bool {
 }
 
 fn players_own(key: &str) -> bool {
-    !forced_vanilla() && find(key).is_some_and(|o| with_active(|a| a.preset.value(o) != 0))
+    #[cfg(test)]
+    if let Some(v) = EVERY.get() {
+        return v != 0;
+    }
+    !forced_vanilla() && find(key).is_some_and(|o| with_active(|a| a.look.value(o) != 0))
 }
 
 /// From the originals to other pictures, to the next ones and back, until the player does it
@@ -561,7 +702,8 @@ pub fn lend(pictures: Option<(Pictures, Shown)>) {
 }
 
 /// Change an option. A preset option changes the active preset; a
-/// built-in one is copied first (the copy becomes the active one).
+/// built-in one is copied first (the copy becomes the active one). What is a
+/// matter of the screen or of the person changes none.
 pub fn set(key: &str, v: i32) -> std::io::Result<()> {
     let Some(o) = find(key) else { return Ok(()) };
     let v = o.clean(v);
@@ -570,6 +712,19 @@ pub fn set(key: &str, v: i32) -> std::io::Result<()> {
         return Ok(());
     }
     let mut p = active();
+    if o.personal {
+        crate::settings::update(|s| _ = s.own.insert(place(o, p.base), written(o, v)));
+        let look = with_own(&p);
+        if let Some(a) = ACTIVE.write().unwrap_or_else(|e| e.into_inner()).as_mut() {
+            // (as in `set_active`)
+            for kind in PICTURES.into_iter().filter(|kind| !kind.values(&a.look).eq(kind.values(&look))) {
+                a.shown[kind as usize] = None;
+            }
+            a.look = look;
+        }
+        changed();
+        return Ok(());
+    }
     if p.value(o) == v {
         return Ok(());
     }
@@ -590,17 +745,22 @@ pub fn set(key: &str, v: i32) -> std::io::Result<()> {
 
 /// The value of a machine setting.
 pub fn global_value(o: &Opt, s: &crate::settings::Settings) -> i32 {
-    let a = s.audio(crate::audio::Settings { master: 100, fx: 100, music: 100, user_mp3: false });
+    let a = s.audio(crate::audio::Settings::default());
     match o.key {
         "language" => crate::settings::LANGUAGES.iter().position(|l| l.0 == s.language).unwrap_or(0) as i32,
         "fullscreen" => s.fullscreen.or(crate::platform::get().defaults().fullscreen).unwrap_or(true) as i32,
         "menu_size" => s.menu_size.into(),
         "fx_volume" => (a.fx as i32 + 5) / 10,
         "music_volume" => (a.music as i32 + 5) / 10,
+        "work_volume" => (a.work as i32 + 5) / 10,
+        "own_music" => a.user_mp3 as i32,
         "controller" => s.controller as i32,
         "auto_updates" => s.auto_updates as i32,
+        "desktop_entry" => crate::desktop::is_on() as i32,
         "show_changelog" => s.show_changelog as i32,
         "crash_reports" => s.crash_reports as i32,
+        "offer_warpzone" => s.offer_warpzone as i32,
+        "join_copies" => s.join_copies as i32,
         "guests" => s.guests as i32,
         _ => 0,
     }
@@ -614,10 +774,18 @@ fn set_global(o: &Opt, v: i32, s: &mut crate::settings::Settings) {
         "menu_size" => s.menu_size = o.clean(v) as u8,
         "fx_volume" => s.fx = Some((v * 10) as u8),
         "music_volume" => s.music = Some((v * 10) as u8),
+        "work_volume" => s.work = Some((v * 10) as u8),
+        "own_music" => s.user_mp3 = Some(on),
         "controller" => s.controller = on,
         "auto_updates" => s.auto_updates = on,
+        "desktop_entry" => crate::desktop::set(on),
         "show_changelog" => s.show_changelog = on,
         "crash_reports" => s.crash_reports = on,
+        "offer_warpzone" => s.offer_warpzone = on,
+        "join_copies" => {
+            s.join_copies = on;
+            wusel_match::lends::join(on);
+        }
         "guests" => s.guests = on,
         _ => {}
     }
@@ -751,7 +919,7 @@ mod tests {
         let from = |start: i32, hd| std::iter::successors(Some(start), move |&v| Some(sharper(v, hd)));
         assert_eq!(from(0, true).take(5).collect::<Vec<_>>(), [0, 1, 3, 2, 0]);
         assert_eq!(from(0, false).take(4).collect::<Vec<_>>(), [0, 1, 2, 0]);
-        assert_eq!(sharper(3, false), 1);
+        assert_eq!([sharper(3, false), sharper(4, false), sharper(4, true)], [1, 1, 0]);
     }
 
     #[test]
@@ -812,6 +980,32 @@ mod tests {
         assert_eq!(summary_of(&p), "preset=custom base=recommended: replays=0 frame_log=2 numbers=1");
     }
 
+    /// Another preset changes nothing that belongs to the screen, but Vanilla brings its own menu.
+    #[test]
+    fn a_menu_is_no_matter_of_presets() {
+        let menu = find("menu").unwrap();
+        let fine = find("hd_graphics").unwrap();
+        assert_eq!([place(menu, 0), place(menu, 2), place(fine, 0)], ["vanilla_menu", "menu", "hd_graphics"]);
+        let after = |old: &Active, base: usize| -> Vec<String> { kept_for(old, &Preset::builtin(base)).into_iter().map(|(k, v)| format!("{k}={v}")).collect() };
+        // nobody has chosen anything: only what Vanilla would switch off is kept, but not the menu
+        let new = Active::new(Preset::builtin(2));
+        let kept = after(&new, 0);
+        assert!(kept.contains(&"hd_graphics=full".to_string()) && !kept.iter().any(|k| k.contains("menu")), "{kept:?}");
+        assert!(after(&Active::new(Preset::builtin(0)), 2).iter().any(|k| k == "hd_graphics=off"));
+        // a preset of before that says which menu: it stays with the player, also on the way through Vanilla
+        let mut old = Preset::own("Mine", 2);
+        old.set(menu, 3);
+        let old = Active { look: old.clone(), ..Active::new(old) };
+        assert!([0, 1, 2].iter().all(|base| after(&old, *base).contains(&"menu=toybox".to_string())));
+        assert!(after(&old, 2).len() == 1);
+        for o in personal() {
+            for v in o.presets {
+                assert_eq!(read(o, &written(o, v)), Some(v), "{}", o.key);
+            }
+            assert!(o.scope == Scope::Local, "{}", o.key);
+        }
+    }
+
     #[test]
     fn a_match_can_begin_with_other_pictures() {
         let ask = |a: &Active, key: &str| switched(a, find(key).unwrap()).unwrap_or_else(|| chosen(a, find(key).unwrap()));
@@ -842,7 +1036,7 @@ mod tests {
         let mut a = new(Preset::builtin(1));
         press(&mut a, Pictures::Lands);
         assert!(LANDS.iter().all(|key| ask(&a, key) == 1) && PEOPLES.iter().all(|key| ask(&a, key) == 0));
-        assert_eq!([ask(&a, "hd_graphics"), ask(&a, "look_tribes")], [0, 0], "only what was asked for");
+        assert_eq!([ask(&a, "hd_graphics"), ask(&a, "look_tribes")], [2, 0], "only what was asked for");
         press(&mut a, Pictures::Lands);
         assert!(Pictures::Lands.keys().all(|key| ask(&a, key) == 0));
         // the player's own mixture comes back
@@ -854,8 +1048,8 @@ mod tests {
             assert_eq!([ask(&a, "look_settlers"), ask(&a, "look_buildings")], expected);
         }
         // so do small HD pictures without ground
-        a.preset.set(find("hd_graphics").unwrap(), 1);
-        a.preset.set(find("hd_ground").unwrap(), 0);
+        a.look.set(find("hd_graphics").unwrap(), 1);
+        a.look.set(find("hd_ground").unwrap(), 0);
         press(&mut a, Pictures::Fine);
         assert_eq!([ask(&a, "hd_graphics"), ask(&a, "hd_ground")], [0, 0]);
         press(&mut a, Pictures::Fine);
@@ -864,7 +1058,7 @@ mod tests {
         a.campaign = Some(VANILLA);
         assert_eq!(ask(&a, "hd_graphics"), 1);
         a.shown = Default::default();
-        assert_eq!([ask(&a, "hd_graphics"), ask(&a, "look_settlers")], [0, 0]);
+        assert_eq!([ask(&a, "hd_graphics"), ask(&a, "look_settlers")], [1, 0], "what the player wants on this screen stays");
         press(&mut a, Pictures::Lands);
         assert_eq!([ask(&a, "look_settlers"), ask(&a, "look_buildings")], [1, 1]);
         // every option is one of the table, and only a matter of this screen

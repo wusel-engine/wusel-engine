@@ -32,6 +32,8 @@ pub struct Settings {
     pub master: u8,
     pub effects: u8,
     pub music: u8,
+    /// How loud work is among the effects, 0 to 100.
+    pub work: u8,
     /// Birds, waves and so on.
     pub ambience: bool,
     /// Settlers I and II: sounds come from where they are on the screen. The original was
@@ -49,6 +51,7 @@ impl Default for Settings {
             master: 100,
             effects: 80,
             music: 60,
+            work: 100,
             ambience: true,
             stereo: false,
             source: Source::Auto,
@@ -92,6 +95,19 @@ pub enum What {
     S3Event(s3::Event),
     /// A sound of Settlers IV by its number, after this many thousandths of the action.
     S4 { after: u16, number: u16 },
+}
+
+impl What {
+    /// Somebody at work, or a house: neither fights nor magic.
+    fn is_work(self) -> bool {
+        match self {
+            Self::S2(d) => d.is_work(),
+            Self::S3(d) => d.is_work(),
+            Self::S3Event(e) => e == s3::Event::Slaughter,
+            // swords, bows, the dying, magic fire and machines of war
+            Self::S4 { number, .. } => !matches!(number, 18 | 19 | 41 | 49 | 102 | 103),
+        }
+    }
 }
 
 /// What is remembered of a [`Heard`] from one frame to the next.
@@ -155,6 +171,8 @@ pub struct Speaker {
     settings: Settings,
     muted: bool,
     shelves: BTreeMap<Game, Shelf>,
+    /// Where the music is, if not beside the sounds.
+    records: BTreeMap<Game, PathBuf>,
     places: BTreeMap<u32, Place>,
     voices: Vec<Voice>,
     jukebox: Jukebox,
@@ -187,6 +205,7 @@ impl Speaker {
             settings,
             muted: false,
             shelves: BTreeMap::new(),
+            records: BTreeMap::new(),
             places: BTreeMap::new(),
             voices: Vec::new(),
             jukebox: Jukebox::default(),
@@ -213,6 +232,11 @@ impl Speaker {
         if !known {
             self.shelves.insert(game, Shelf::Closed(folder.to_owned()));
         }
+    }
+
+    /// The music of a game is taken from another copy of it.
+    pub fn music_from(&mut self, game: Game, folder: &Path) {
+        self.records.insert(game, folder.to_owned());
     }
 
     /// Reads the sounds of a game now, on another thread: before the first click that is to
@@ -386,7 +410,8 @@ impl Speaker {
         else {
             return;
         };
-        let pieces = music::pieces(game, f, people, tune.2, tune.3);
+        let from = self.records.get(&game).unwrap_or(f);
+        let pieces = music::pieces(game, from, people, tune.2, tune.3);
         let mut list = Playlist::new(pieces, 1500);
         if game == Game::S3 {
             list = list.shuffled(&mut self.rng);
@@ -498,6 +523,13 @@ impl Speaker {
             What::S3Event(e) => Some(e.sound()),
             _ => p.action(h, now, self.frame, &mut self.rng),
         }?;
+        if h.what.is_work() {
+            let part = self.settings.work.min(100) as f32 / 100.0;
+            sound.volume = sound.volume.map(|v| v * part);
+        }
+        if sound.volume[1] <= 0.0 {
+            return None;
+        }
         let game = match h.what {
             What::S2(_) if world.sounds == Game::S1 => {
                 sound = s1::translate(sound, &mut self.rng)?;

@@ -599,6 +599,11 @@ fn preview(doc: &Document) -> Vec<u8> {
     out
 }
 
+/// Buildings have numbers for these only.
+pub(super) fn is_soldier(name: &str) -> bool {
+    names::thing_number(Game::S4, ThingKind::Settler, name).is_some_and(|n| (SOLDIERS..SOLDIERS + 9).contains(&n))
+}
+
 pub(super) fn losses(doc: &Document, out: &mut Losses) {
     if doc.w != doc.h || doc.w < 32 {
         out.fatal(Lost::Size(doc.w, doc.h));
@@ -606,9 +611,10 @@ pub(super) fn losses(doc: &Document, out: &mut Losses) {
     let info = &doc.info;
     out.many(Lost::Players(MOST_PLAYERS), info.players.len().saturating_sub(MOST_PLAYERS));
     out.many(Lost::Setups, info.setups.len().saturating_sub(10));
-    // the title is the first part of the description
-    let title = |t: &Text| t.kind == TextKind::Description && title_of(&t.text) == Some(&info.title);
-    out.many(Lost::Title, (!info.title.is_empty() && !info.texts.iter().any(title)) as usize);
+    // the title is the first part of the description, or else the name of the file
+    let titles = info.texts.iter().filter(|t| t.kind == TextKind::Description).filter_map(|t| title_of(&t.text));
+    let other = !info.title.is_empty() && titles.clone().count() > 0 && !titles.clone().any(|t| t == info.title);
+    out.many(Lost::Title, other as usize);
     out.many(Lost::Author, !info.author.is_empty() as usize);
     // only texts for German and for all others have a place
     let used: Vec<&str> = TEXTS.iter().filter_map(|t| text_for(info, t.1, t.2)).collect();

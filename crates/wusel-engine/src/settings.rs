@@ -23,6 +23,8 @@ pub struct Settings {
     /// `None` = not chosen yet: the installation's `GameSettings.cfg`.
     pub fx: Option<u8>,
     pub music: Option<u8>,
+    /// How loud work is among the effects, 0..100.
+    pub work: Option<u8>,
     pub user_mp3: Option<bool>,
     pub ext_tips: bool,
     /// "Show messages" (PopupAllMsgs): new messages pop the window open.
@@ -33,6 +35,8 @@ pub struct Settings {
     pub scroll_speed: u8,
     /// Message filter (`MsgLevelMask`), all on by default.
     pub msg_mask: u32,
+    /// Which finds of geologists are worth a message (`warnings::Wishes`).
+    pub message_finds: u16,
     /// Autosave every N minutes of game time (0 = off).
     pub autosave_minutes: u32,
     /// Campaign difficulty chosen in the menus: 0 easy, 1 normal/hard.
@@ -47,6 +51,10 @@ pub struct Settings {
     pub fullscreen: Option<bool>,
     /// Send crash reports (on unless switched off).
     pub crash_reports: bool,
+    /// Tell of the Warpzone build where one opens or joins a match, until it is refused.
+    pub offer_warpzone: bool,
+    /// What the copy in use of a game lacks is read from another one (`wusel_match::lends`).
+    pub join_copies: bool,
     /// The active options preset (`options::Preset::id`).
     pub preset: String,
     /// Game controllers act as a mouse (pad.rs).
@@ -66,6 +74,8 @@ pub struct Settings {
     pub last_map: Option<PathBuf>,
     /// The tribe played last (`s4-1`), for looks of the menu that show it.
     pub last_tribe: Option<String>,
+    /// What the small map of Settlers IV shows, as the player left it (the bits of its buttons).
+    pub map_marks: Option<u8>,
     /// The original game (`s4`) whose menu was chosen last, for those who want the original ones.
     pub original: Option<String>,
     /// Its menu also has the campaigns, maps and tribes of the other games.
@@ -80,6 +90,8 @@ pub struct Settings {
     pub counters_place: BTreeMap<String, String>,
     /// What is planned for nothing stands beside the numbers of goods.
     pub show_free: bool,
+    /// What the player has chosen for this screen, whatever the preset: see `options::place`.
+    pub own: BTreeMap<String, String>,
 }
 
 /// The words for it.
@@ -91,18 +103,22 @@ impl Default for Settings {
             language: launcher_language().unwrap_or_else(system_language),
             fx: None,
             music: None,
+            work: None,
             user_mp3: None,
             ext_tips: true,
             show_messages: true,
             border_scroll: false,
             scroll_speed: 50,
             msg_mask: u32::MAX,
+            message_finds: crate::warnings::MINES,
             autosave_minutes: 10,
             difficulty: 0,
             show_videos: true,
             intro_seen: false,
             fullscreen: None,
             crash_reports: true,
+            offer_warpzone: true,
+            join_copies: true,
             preset: crate::options::DEFAULT.into(),
             controller: true,
             auto_updates: true,
@@ -112,6 +128,7 @@ impl Default for Settings {
             campaign_preset: crate::options::RECOMMENDED as u8,
             last_map: None,
             last_tribe: None,
+            map_marks: None,
             original: None,
             guests: false,
             folders: BTreeMap::new(),
@@ -119,6 +136,7 @@ impl Default for Settings {
             menu_size: 1,
             counters_place: BTreeMap::new(),
             show_free: false,
+            own: BTreeMap::new(),
         }
     }
 }
@@ -220,6 +238,7 @@ const ACCOUNT_KEYS: &[&str] = &[
     "border_scroll",
     "scroll_speed",
     "message_filter",
+    "message_finds",
     "autosave_minutes",
     "difficulty",
     "show_videos",
@@ -260,6 +279,7 @@ impl Settings {
                 "language" => s.language = num.map_or(s.language, |n| n.clamp(0, 18) as u32),
                 "fx_volume" => s.fx = num.map(|n| n.clamp(0, 100) as u8),
                 "music_volume" => s.music = num.map(|n| n.clamp(0, 100) as u8),
+                "work_volume" => s.work = num.map(|n| n.clamp(0, 100) as u8),
                 "user_mp3" => s.user_mp3 = flag,
                 "extended_tooltips" => s.ext_tips = flag.unwrap_or(s.ext_tips),
                 "show_messages" => s.show_messages = flag.unwrap_or(s.show_messages),
@@ -267,6 +287,7 @@ impl Settings {
                 "border_scroll" => s.border_scroll = flag.unwrap_or(s.border_scroll),
                 "scroll_speed" => s.scroll_speed = num.map_or(s.scroll_speed, |n| n.clamp(0, 100) as u8),
                 "message_filter" => s.msg_mask = num.map_or(s.msg_mask, |n| n as u32),
+                "message_finds" => s.message_finds = num.map_or(s.message_finds, |n| n as u16),
                 "autosave_minutes" => {
                     s.autosave_minutes = num.map_or(s.autosave_minutes, |n| n.clamp(0, 600) as u32)
                 }
@@ -275,6 +296,8 @@ impl Settings {
                 "intro_seen" => s.intro_seen = flag.unwrap_or(s.intro_seen),
                 "fullscreen" => s.fullscreen = flag.or(s.fullscreen),
                 "crash_reports" => s.crash_reports = flag.unwrap_or(s.crash_reports),
+                "offer_warpzone" => s.offer_warpzone = flag.unwrap_or(s.offer_warpzone),
+                "join_copies" => s.join_copies = flag.unwrap_or(s.join_copies),
                 "preset" => {
                     let id: String = v.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').take(40).collect();
                     if !id.is_empty() {
@@ -290,6 +313,7 @@ impl Settings {
                 "last_map" => s.last_map = (!v.is_empty()).then(|| home::read(Path::new(v))),
                 "menu_size" => s.menu_size = SIZES.iter().position(|w| *w == v).map_or(s.menu_size, |n| n as u8),
                 "last_tribe" => s.last_tribe = (!v.is_empty()).then(|| v.into()),
+                "map_marks" => s.map_marks = v.parse().ok().filter(|m| *m < 16),
                 "original" => s.original = (!v.is_empty()).then(|| v.into()),
                 "guests" => s.guests = flag.unwrap_or(s.guests),
                 _ => {
@@ -302,6 +326,9 @@ impl Settings {
                     }
                     if let Some(game) = k.strip_prefix("place_of_counters_") {
                         s.counters_place.insert(game.into(), v.into());
+                    }
+                    if let Some(option) = k.strip_prefix("own_").filter(|_| !v.is_empty()) {
+                        s.own.insert(option.into(), v.into());
                     }
                 }
             }
@@ -328,6 +355,9 @@ impl Settings {
         if let Some(v) = self.music {
             kv("music_volume", v.to_string());
         }
+        if let Some(v) = self.work {
+            kv("work_volume", v.to_string());
+        }
         if let Some(v) = self.user_mp3 {
             kv("user_mp3", (v as u8).to_string());
         }
@@ -337,6 +367,7 @@ impl Settings {
         kv("border_scroll", (self.border_scroll as u8).to_string());
         kv("scroll_speed", self.scroll_speed.to_string());
         kv("message_filter", self.msg_mask.to_string());
+        kv("message_finds", self.message_finds.to_string());
         kv("autosave_minutes", self.autosave_minutes.to_string());
         kv("difficulty", self.difficulty.to_string());
         kv("show_videos", (self.show_videos as u8).to_string());
@@ -345,6 +376,8 @@ impl Settings {
             kv("fullscreen", (v as u8).to_string());
         }
         kv("crash_reports", (self.crash_reports as u8).to_string());
+        kv("offer_warpzone", (self.offer_warpzone as u8).to_string());
+        kv("join_copies", (self.join_copies as u8).to_string());
         kv("preset", self.preset.clone());
         kv("controller", (self.controller as u8).to_string());
         kv("auto_updates", (self.auto_updates as u8).to_string());
@@ -364,6 +397,9 @@ impl Settings {
         if let Some(v) = &self.last_tribe {
             kv("last_tribe", v.clone());
         }
+        if let Some(v) = self.map_marks {
+            kv("map_marks", v.to_string());
+        }
         if let Some(v) = &self.original {
             kv("original", v.clone());
         }
@@ -379,6 +415,9 @@ impl Settings {
         for (game, place) in &self.counters_place {
             kv(&format!("place_of_counters_{game}"), place.clone());
         }
+        for (option, word) in &self.own {
+            kv(&format!("own_{option}"), word.clone());
+        }
         out
     }
 
@@ -392,6 +431,7 @@ impl Settings {
             "border_scroll": self.border_scroll,
             "scroll_speed": self.scroll_speed,
             "message_filter": self.msg_mask,
+            "message_finds": self.message_finds,
             "autosave_minutes": self.autosave_minutes,
             "difficulty": self.difficulty,
             "show_videos": self.show_videos,
@@ -419,6 +459,9 @@ impl Settings {
         if let Some(x) = n("message_filter") {
             self.msg_mask = x as u32;
         }
+        if let Some(x) = n("message_finds") {
+            self.message_finds = x as u16;
+        }
         if let Some(x) = n("autosave_minutes") {
             self.autosave_minutes = x.min(600) as u32;
         }
@@ -444,6 +487,9 @@ impl Settings {
         }
         if let Some(v) = self.music {
             a.music = v;
+        }
+        if let Some(v) = self.work {
+            a.work = v;
         }
         if let Some(v) = self.user_mp3 {
             a.user_mp3 = v;
@@ -527,6 +573,7 @@ pub fn get() -> Settings {
         let mut s = Settings::default();
         s.read(&crate::paths::text_of(&path()), |k| !is_account_key(k));
         s.read(&crate::paths::text_of(&account_path()), is_account_key);
+        wusel_match::lends::join(s.join_copies);
         s
     })
     .clone()
@@ -606,6 +653,20 @@ pub fn hand_on(to: &Path, before: &str, now: &str) {
     }
 }
 
+/// These settings for a program elsewhere: the games lie in these folders now, by their tags, and
+/// what was written as seen from this program is written out.
+pub fn with_folders(text: &str, mut places: BTreeMap<&str, String>) -> String {
+    let mut line = |l: &str| {
+        let Some((key, v)) = l.split_once('=').map(|(k, v)| (k.trim(), v.trim())).filter(|(k, _)| *k == "last_map" || k.starts_with("folder_")) else { return l.to_owned() };
+        let new = key.strip_prefix("folder_").and_then(|tag| places.remove(tag));
+        let old = || home::read(Path::new(v)).to_str().unwrap_or(v).to_owned();
+        format!("{key} = {}", new.unwrap_or_else(old))
+    };
+    let mut lines: Vec<String> = text.lines().map(&mut line).collect();
+    lines.extend(places.into_iter().map(|(tag, place)| format!("folder_{tag} = {place}")));
+    lines.into_iter().map(|l| l + "\n").collect()
+}
+
 /// At start, if everything is beside the program: folders that move with it are written as seen from
 /// there. (They may come from the time before, or somebody has copied the files.)
 pub fn move_along() {
@@ -638,23 +699,7 @@ pub fn language() -> wusel_formats::text::Language {
 /// The game's texts in the current language, with the symbolic names read
 /// from the user's executable.
 pub fn load_texts(game_dir: &std::path::Path) -> (Option<wusel_formats::text::Texts>, Vec<String>) {
-    let exe = wusel_formats::install::exe_path(game_dir)
-        .and_then(|p| std::fs::read(p).ok())
-        .unwrap_or_default();
-    let names = wusel_formats::exe::Pe::parse(&exe)
-        .ok()
-        .and_then(|pe| pe.name_table("AO_BONUS_BRIEFING_01"))
-        .unwrap_or_default();
-    if names.is_empty() {
-        // tabs, build buttons and named texts all need these names
-        log::error!(
-            "no text names: S4_Main.exe missing or unreadable in {}",
-            game_dir.display()
-        );
-    }
-    let texts =
-        wusel_formats::text::Texts::load(&game_dir.join("Txt"), language(), names.clone()).ok();
-    (texts, names)
+    wusel_match::lends::texts(game_dir, language())
 }
 
 #[cfg(test)]
@@ -685,18 +730,22 @@ mod tests {
             language: 2,
             fx: Some(40),
             music: None,
+            work: Some(70),
             user_mp3: Some(true),
             ext_tips: false,
             show_messages: true,
             border_scroll: true,
             scroll_speed: 70,
             msg_mask: 0x300_0003,
+            message_finds: 0x25,
             autosave_minutes: 5,
             difficulty: 1,
             show_videos: false,
             intro_seen: true,
             fullscreen: Some(true),
             crash_reports: false,
+            offer_warpzone: false,
+            join_copies: false,
             preset: "my-game".into(),
             controller: false,
             auto_updates: false,
@@ -706,6 +755,7 @@ mod tests {
             campaign_preset: 0,
             last_map: Some("/maps/two words = one.swd".into()),
             last_tribe: Some("s4-1".into()),
+            map_marks: Some(2),
             original: Some("s3".into()),
             guests: true,
             folders: [("s2".to_string(), PathBuf::from("/games/The Settlers II"))].into(),
@@ -713,6 +763,7 @@ mod tests {
             menu_size: 3,
             counters_place: [("s4".to_string(), "corner".to_string())].into(),
             show_free: true,
+            own: [("menu".to_string(), "oak".to_string()), ("vanilla_menu".to_string(), "original".to_string())].into(),
         };
         assert_eq!(Settings::parse(&s.to_text()), s);
         // the machine's file keeps the preset and the global switches

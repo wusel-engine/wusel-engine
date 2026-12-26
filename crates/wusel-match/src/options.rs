@@ -225,6 +225,7 @@ pub fn apply_s2(values: &[(String, i32)], settings: &mut S2Settings) {
         more_harbors: on("more_harbors"),
         catapults_hit_allies: on("catapults_hit_allies"),
         statistics: of(&COMPARISON, v("statistics_of_others")),
+        settler_limit: v("settler_limit") as u8,
     }
     .checked();
 }
@@ -310,6 +311,7 @@ pub fn of_s2(settings: &S2Settings) -> Values {
         ("more_harbors", o.more_harbors.into()),
         ("catapults_hit_allies", o.catapults_hit_allies.into()),
         ("statistics_of_others", at(&COMPARISON, &o.statistics)),
+        ("settler_limit", o.settler_limit.min(3).into()),
         ("economy_match", contest),
     ])
 }
@@ -380,6 +382,7 @@ pub fn s4(values: &[(String, i32)]) -> Tweaks {
         stone_mine: v("stone_mine") != 0,
         blow_counts: v("blow_counts") != 0,
         trade_both_ways: v("trade_both_ways") != 0,
+        sign_room: v("sign_room") as u8,
         small_repairs: v("small_repairs") != 0,
         sites_first: v("sites_first") != 0,
         healed_leave: v("healed_leave") != 0,
@@ -388,6 +391,8 @@ pub fn s4(values: &[(String, i32)]) -> Tweaks {
         houses_heal: v("houses_heal") != 0,
         // (matches from before format 9 only)
         beaten_command: false,
+        // (a script's `match.usual_end`)
+        script_decides: false,
         agreed: Agreed {
             peace: peace_of(values),
             axis: v("peace_axis") != 0,
@@ -437,6 +442,7 @@ pub fn of_s4(t: &Tweaks) -> Values {
         ("stone_mine", t.stone_mine.into()),
         ("blow_counts", t.blow_counts.into()),
         ("trade_both_ways", t.trade_both_ways.into()),
+        ("sign_room", t.sign_room.into()),
         ("small_repairs", t.small_repairs.into()),
         ("sites_first", t.sites_first.into()),
         ("healed_leave", t.healed_leave.into()),
@@ -486,7 +492,7 @@ mod tests {
         let elsewhere = ["shared_tribes", "match_speed", "coop_campaign", "debug_build_key", "more_tribes", "dark_tribe", "repeat_map", "same_tribes", "goal", "goal_time", "cheats"];
         let elsewhere = |key: &str| elsewhere.contains(&key) || key.starts_with("start_");
         // (the first game has the rules of the second one, and a few options for itself)
-        let own = |key: &str| ["first_pace"].contains(&key);
+        let own = |key: &str| ["first_pace", "settler_limit"].contains(&key);
         type Turn = fn(&[(String, i32)]) -> Values;
         let games: [(Game, Turn); 3] =
             [(Game::S2, |v| of_s2(&s2(v))), (Game::S3, |v| of_s3(&s3(v))), (Game::S4, |v| of_s4(&s4(v)))];

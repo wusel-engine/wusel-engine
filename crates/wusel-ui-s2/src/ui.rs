@@ -21,6 +21,7 @@ use crate::{
     paint::{Align, Draw, Painter, YELLOW, ink},
     window::{self, Ctx, Window},
     windows::node::{self, NEW_WORLD},
+    words::Word,
 };
 use std::{collections::HashMap, sync::Arc};
 use wusel_formats_s2::content::io::{self, ButtonColor};
@@ -35,6 +36,8 @@ const DOUBLE_CLICK_MS: u64 = 400;
 /// Windows this close to another one or the edge join it.
 const SNAP: i32 = 8;
 const NAME_LENGTH: usize = 40;
+/// Which button of the bar opens the letters.
+const POST: usize = 3;
 /// How much darker the land is in a pause, of 255.
 const PAUSE: u8 = 125;
 
@@ -85,13 +88,22 @@ pub struct Ui {
     pub border: bool,
     /// Paints the pointer; off where the system's own is shown.
     pub show_pointer: bool,
+    /// The map is being dragged.
+    pub scrolls: bool,
     /// A finger is the pointer: it is over something only while it is down.
     pub touch: bool,
+    /// The system has a keyboard on the screen: fingers and a mouse write with that one.
+    pub system_keyboard: bool,
+    /// The window somebody writes in with it, and how often that has begun.
+    writes: Option<u32>,
+    turns: u32,
     /// Whether the places for buildings are shown. If this is set, the first game's panel has a
     /// button for them; there the original only knows a click with both mouse buttons.
     pub aid: Option<bool>,
     /// Buttons for fingers over the land, with their places in the interface's own pixels.
     pub fingers: Vec<wusel_players::fingers::Button>,
+    /// Where the "?" is for them, over the land, too; none: at the panel, as large as its buttons.
+    pub question: Option<Rect>,
     scale: u32,
     size: (i32, i32),
     small: bool,
@@ -130,6 +142,16 @@ pub struct Ui {
     jumped: Option<(u32, (i32, i32))>,
 }
 
+/// The field somebody writes in with the keyboard of the system.
+pub struct Writing {
+    /// Another one every time.
+    pub turn: u32,
+    pub text: String,
+    pub most: usize,
+    /// In the interface's pixels, with the button that takes the text.
+    pub at: Rect,
+}
+
 /// A window as it is on the screen.
 pub struct Shown {
     pub window: Window,
@@ -145,9 +167,14 @@ impl Ui {
             options,
             border: true,
             show_pointer: true,
+            scrolls: false,
             touch: false,
+            system_keyboard: false,
+            writes: None,
+            turns: 0,
             aid: None,
             fingers: Vec::new(),
+            question: None,
             scale: 1,
             size: (0, 0),
             small: false,
@@ -197,6 +224,15 @@ impl Ui {
         }
     }
 
+    /// A scale of `percent` of the `usual` one: the next whole number, as far as the smallest view
+    /// has room. The usual one is always possible.
+    pub fn sized(usual: u32, percent: u32, width: u32, height: u32) -> u32 {
+        let most = (width / SMALLEST.0).min(height / SMALLEST.1).max(usual);
+        // (what lies in the middle of two goes the way that was asked for)
+        let half = if percent < 100 { 49 } else { 50 };
+        ((usual * percent + half) / 100).clamp(1, most)
+    }
+
     pub fn resize(&mut self, width: u32, height: u32, seat: Seat, scale: Option<u32>) {
         self.scale = scale.unwrap_or_else(|| self.fitting_scale(width, height, seat)).max(1);
         self.size = ((width / self.scale) as i32, (height / self.scale) as i32);
@@ -207,7 +243,7 @@ impl Ui {
     }
 
     /// Whether this is the first game's interface.
-    fn is_first(&self) -> bool {
+    pub(crate) fn is_first(&self) -> bool {
         self.look.first.is_some()
     }
 
@@ -257,7 +293,7 @@ impl Ui {
         rect(0, 0, self.size.0, self.size.1)
     }
 
-    fn ctx<'a>(&'a self, game: &'a dyn Game) -> Ctx<'a> {
+    pub(crate) fn ctx<'a>(&'a self, game: &'a dyn Game) -> Ctx<'a> {
         Ctx {
             look: &self.look,
             game,
@@ -440,6 +476,11 @@ impl Ui {
         rect((self.size.0 - panel::SIZE.0) / 2, self.size.1 - panel::SIZE.1, panel::SIZE.0, panel::SIZE.1)
     }
 
+    /// The buttons that are always there, if they are.
+    pub fn bar(&self, game: &dyn Game) -> Vec<Item> {
+        if self.bar_shown() { self.bar_items(game) } else { Vec::new() }
+    }
+
     fn bar_items(&self, game: &dyn Game) -> Vec<Item> {
         if self.is_first() {
             let state = Panel {
@@ -450,6 +491,8 @@ impl Ui {
                 away: self.away,
                 lit: self.now / 600 % 2 == 0,
                 aid: self.aid,
+                help: self.options.help,
+                question: self.question,
             };
             return state.items(self.panel());
         }
@@ -457,6 +500,13 @@ impl Ui {
         let (x, y) = ((self.size.0 - s.w) / 2 + 44, self.size.1 - s.h + 4);
         let post = if game.messages().is_empty() { io::NO_MESSAGE } else { io::NEW_MESSAGE };
         let t = |n| self.look.texts.game(n);
+        let help = self.options.help.then(|| {
+            // beside the bar, in a narrow view above its end
+            let right = (self.size.0 + s.w) / 2;
+            let beside = if right + 36 <= self.size.0 { rect(right + 2, self.size.1 - 34, 32, 32) } else { rect(right - 34, self.size.1 - s.h - 34, 32, 32) };
+            let at = self.question.unwrap_or(beside);
+            item::icon(at, ButtonColor::Grey, io::HELP, Word::Help.get(self.look.language), Act::Game(Action::Help))
+        });
         [
             (io::MAP, t(238), Act::Open(Window::Map)),
             (io::MAIN_MENU, t(175), Act::Open(Window::MainMenu)),
@@ -469,6 +519,7 @@ impl Ui {
             let at = rect(x + 37 * i as i32, y, 37, 32);
             item::icon(at, ButtonColor::Green, pic, tip, act).face(Face::Flat(ButtonColor::Green))
         })
+        .chain(help)
         .collect()
     }
 
@@ -952,6 +1003,11 @@ impl Ui {
                         out.push(Action::Play(Click::Button));
                         self.run(game, window, item.act, out);
                     }
+                    Kind::Edit { .. } if self.system_keyboard => {
+                        out.push(Action::Play(Click::Button));
+                        self.turns += 1;
+                        self.writes = Some(window);
+                    }
                     Kind::Edit { text } if self.touch => {
                         out.push(Action::Play(Click::Button));
                         self.open_letters(game, text);
@@ -961,6 +1017,30 @@ impl Ui {
             }
         }
         true
+    }
+
+    /// The keyboard of the system is there for the topmost window.
+    pub fn is_writing(&self) -> bool {
+        self.writes.is_some() && self.windows.last().map(|w| w.id) == self.writes
+    }
+
+    /// Somebody put it away. The window stays, and what is in its field.
+    pub fn stop_writing(&mut self) {
+        self.writes = None;
+    }
+
+    pub fn writing(&self, game: &dyn Game) -> Option<Writing> {
+        let w = self.windows.last().filter(|_| self.is_writing())?;
+        let p = self.place(game, w);
+        let a = self.area(w, p.size);
+        let (field, text) = p.items.iter().find_map(|i| match &i.kind {
+            Kind::Edit { text } => Some((i.at, text.clone())),
+            _ => None,
+        })?;
+        let button = p.items.iter().find(|i| matches!(i.act, Act::All(_) | Act::Done)).map_or(field, |i| i.at);
+        let (top, bottom) = (field.y.min(button.y), (field.y + field.h).max(button.y + button.h));
+        let at = rect(a.x + field.x, a.y + top, field.w, bottom - top);
+        Some(Writing { turn: self.turns, text, most: NAME_LENGTH, at })
     }
 
     /// Letters on the screen for the field with this text.
@@ -1045,13 +1125,25 @@ impl Ui {
         out.push(Action::Set(s, value));
     }
 
+    /// What the client shows instead of this window.
+    fn elsewhere(&self, w: Window) -> Option<Action> {
+        match w {
+            Window::Save | Window::Load if self.options.client_saves => Some(Action::Saves { load: w == Window::Load }),
+            Window::EndGame if self.options.client_asks => Some(Action::AskToLeave),
+            _ => None,
+        }
+    }
+
     /// Does what a control of the window `id` stands for.
     fn run(&mut self, game: &dyn Game, id: u32, act: Act, out: &mut Vec<Action>) {
         let Some(i) = self.index(id) else {
             // The window closed itself with the first of several acts.
             match act {
                 Act::Game(a) => out.push(a),
-                Act::Open(w) => self.open(game, w),
+                Act::Open(w) => match self.elsewhere(w) {
+                    Some(a) => out.push(a),
+                    None => self.open(game, w),
+                },
                 _ => {}
             }
             return;
@@ -1076,7 +1168,10 @@ impl Ui {
                     self.run(game, id, a, out);
                 }
             }
-            Act::Open(w) => self.toggle(game, w),
+            Act::Open(w) => match self.elsewhere(w) {
+                Some(a) => out.push(a),
+                None => self.toggle(game, w),
+            },
             Act::Close => self.close(i),
             Act::Tab(n) => {
                 (s.tab, s.fold, s.scroll) = (n, 0, 0);
@@ -1256,9 +1351,18 @@ impl Ui {
             Key::ReadMe => return open(self, Window::ReadMe),
             Key::Music => return open(self, Window::Music),
             Key::GameMenu => return open(self, Window::GameMenu),
-            Key::Load => return open(self, Window::Load),
-            Key::Save => return open(self, Window::Save),
-            Key::Quit => return open(self, Window::EndGame),
+            Key::Load | Key::Save | Key::Quit => {
+                let w = match key {
+                    Key::Load => Window::Load,
+                    Key::Save => Window::Save,
+                    _ => Window::EndGame,
+                };
+                match self.elsewhere(w) {
+                    Some(a) if !self.is_modal(game) => out.push(a),
+                    Some(_) => {}
+                    None => return open(self, w),
+                }
+            }
             Key::Productivity => out.push(Action::ToggleProductivity),
             Key::Headquarters => out.extend(game.headquarters().map(Action::GoTo)),
             Key::LastPlace => out.push(Action::GoBack),
@@ -1585,8 +1689,14 @@ impl Ui {
         Some((at, game.range(b))).filter(|r| r.1 > 0)
     }
 
+    /// Somebody's pointer is to be seen, and what clicks is not chosen with keys.
+    pub fn has_pointer(&self) -> bool {
+        self.show_pointer && !self.keys && self.pointer.is_some()
+    }
+
     pub fn cursor(&self) -> Part {
         match self.held {
+            _ if self.scrolls => Part::HandScroll,
             Some(Held::World { .. }) => Part::HandScroll,
             Some(_) => Part::HandDown,
             None if self.road.is_some() => Part::HandRoad,
@@ -1677,7 +1787,7 @@ impl Ui {
         if let Some((text, near)) = hint {
             frame::hint(&mut p, &text, near, view.inset(2));
         }
-        if let (true, false, Some(at)) = (self.show_pointer, self.keys, self.pointer) {
+        if let Some(at) = self.pointer.filter(|_| self.has_pointer() && self.options.pointer_size > 0) {
             let (pic, tip) = match self.is_first() {
                 // Its middle points.
                 true => (first::entry(wusel_formats_s1::content::CURSOR), (8, 8)),
@@ -1738,7 +1848,7 @@ impl Ui {
         let count = game.messages().len();
         if count > 0
             && !self.is_first()
-            && let Some(b) = items.last()
+            && let Some(b) = items.get(POST)
         {
             let y = b.at.y + 21;
             p.text(Font::Small, &count.to_string(), b.at.x + 18, y, Align::Center, ink(YELLOW));

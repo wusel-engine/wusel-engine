@@ -119,6 +119,9 @@ pub struct TextLook {
     pub line: f32,
     /// Between letters, as a part of the size.
     pub gap: f32,
+    /// About how wide a letter is, as a part of the size: for whoever has to know before anything is
+    /// measured.
+    pub wide: f32,
     /// Letters with a rim.
     pub outline: f32,
     pub outline_color: Color,
@@ -519,6 +522,7 @@ impl Default for TextLook {
             min: 23.0,
             line: 1.3,
             gap: 0.0,
+            wide: 0.58,
             outline: 0.0,
             outline_color: CLEAR,
             drop: 0.0,
@@ -745,9 +749,19 @@ impl Theme {
 
     /// Every value with its name in the file.
     pub fn fields(&mut self, f: &mut dyn FnMut(&str, Field)) {
+        self.fields_about("", f);
+    }
+
+    /// Of the looks, texts and letters, of which there are hundreds, only those that `key` can name:
+    /// a file has hundreds of lines, too. (Empty: all.)
+    fn fields_about(&mut self, key: &str, f: &mut dyn FnMut(&str, Field)) {
         use Field as F;
+        let about = |group: &str, name: &str| {
+            let rest = key.strip_prefix(group).and_then(|k| k.strip_prefix(name));
+            key.is_empty() || rest.is_some_and(|r| r.starts_with('.'))
+        };
         f("name", F::Word(&mut self.name));
-        for (role, n) in ROLES {
+        for (role, n) in ROLES.into_iter().filter(|r| about("text.", r.1)) {
             let t = &mut self.texts[role as usize];
             let mut g = |k: &str, v: Field| f(&format!("text.{n}.{k}"), v);
             g("fonts", F::Word(&mut t.fonts));
@@ -755,6 +769,7 @@ impl Theme {
             g("size", F::Num(&mut t.size));
             g("min", F::Num(&mut t.min));
             g("line", F::Num(&mut t.line));
+            g("wide", F::Num(&mut t.wide));
             g("gap", F::Num(&mut t.gap));
             g("outline", F::Num(&mut t.outline));
             g("outline_color", F::Color(&mut t.outline_color));
@@ -763,7 +778,7 @@ impl Theme {
             g("even_digits", F::Flag(&mut t.even_digits));
             g("letters", F::Word(&mut t.letters));
         }
-        for l in &mut self.letters {
+        for l in self.letters.iter_mut().filter(|l| about("letters.", &l.name)) {
             let name = l.name.clone();
             let mut g = |k: &str, v: Field| f(&format!("letters.{name}.{k}"), v);
             g("ink", F::Maybe(&mut l.ink));
@@ -779,10 +794,10 @@ impl Theme {
             g("halo_color", F::Color(&mut l.halo_color));
             g("least", F::Num(&mut l.least));
         }
-        for (plate, n) in PLATES {
+        for (plate, n) in PLATES.into_iter().filter(|p| about("", p.1)) {
             self.looks[plate as usize].fields(&mut |k, v| f(&format!("{n}.{k}"), v));
         }
-        for (n, l) in &mut self.named {
+        for (n, l) in self.named.iter_mut().filter(|l| about("look.", &l.0)) {
             l.fields(&mut |k, v| f(&format!("look.{n}.{k}"), v));
         }
         for (n, t) in [("focus", &mut self.focus), ("chosen", &mut self.chosen), ("down", &mut self.down)] {
@@ -919,7 +934,7 @@ impl Theme {
         }
         let mut found = Err(format!("no such value: {key}"));
         let second = key.strip_suffix(".fill").map(|k| format!("{k}.fill2"));
-        self.fields(&mut |k, field| {
+        self.fields_about(key, &mut |k, field| {
             if k != key && Some(k) != second.as_deref() {
                 return;
             }
