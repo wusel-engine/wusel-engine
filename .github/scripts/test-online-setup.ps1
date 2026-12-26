@@ -128,7 +128,7 @@ foreach ($case in @(@("wrong", "damaged on its way"), @("cut", "cannot be reache
 "== without a net, in all languages"
 $server.Kill()
 Set-ItemProperty $look AppsUseLightTheme 1 -Type DWord
-foreach ($l in "en", "de", "fr", "es", "ru", "zh") {
+foreach ($l in "en", "de", "fr", "es", "ru", "zh", "pl") {
   $w = [Diagnostics.Stopwatch]::StartNew()
   $p = Online "good" $l
   # (three buttons: something went wrong)

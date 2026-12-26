@@ -5,6 +5,7 @@ Comment=The Settlers I to IV and Widelands in one program
 Comment[de]=Die Siedler I bis IV und Widelands in einem Programm
 Comment[es]=The Settlers I a IV y Widelands en un solo programa
 Comment[fr]=The Settlers I à IV et Widelands dans un seul programme
+Comment[pl]=The Settlers I–IV i Widelands w jednym programie
 Comment[ru]=The Settlers I–IV и Widelands в одной программе
 Comment[zh_CN]=一个程序玩 The Settlers I 至 IV 和 Widelands
 Exec=wusel-engine %f

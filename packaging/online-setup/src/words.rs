@@ -123,6 +123,23 @@ const CHINESE: Words = Words {
     not_started: "Windows 没有让安装程序启动。也许是杀毒软件阻止了它。",
 };
 
+const POLISH: Words = Words {
+    title: "Pobieranie Wusel Engine",
+    asking: "Szukanie najnowszej wersji …",
+    loading: "Wersja {v}: {n} z {all} MB",
+    checking: "Sprawdzanie pobranego pliku …",
+    starting: "Instalator się uruchamia …",
+    cancel: "Anuluj",
+    again: "Spróbuj ponownie",
+    page: "Strona pobierania",
+    close: "Zamknij",
+    failed: "To się nie udało",
+    no_net: "Nie można połączyć się z serwerem pobierania. Czy ten komputer jest połączony z internetem? Może za kilka minut znów zadziała.",
+    damaged: "Plik uszkodził się po drodze i został usunięty. Spróbuj jeszcze raz.",
+    full: "Nie ma na to miejsca: na dysku z plikami tymczasowymi potrzeba {all} MB.",
+    not_started: "Windows nie pozwolił uruchomić instalatora. Może zatrzymał go program antywirusowy.",
+};
+
 /// By the number Windows has for a language, whatever the country; English for all others.
 pub fn of(language: u16) -> &'static Words {
     match language & 0x3ff {
@@ -131,6 +148,7 @@ pub fn of(language: u16) -> &'static Words {
         0x0a => &SPANISH,
         0x19 => &RUSSIAN,
         0x04 => &CHINESE,
+        0x15 => &POLISH,
         _ => &ENGLISH,
     }
 }
@@ -145,6 +163,7 @@ pub fn by_code(name: &str) -> Option<&'static Words> {
         "es" => &SPANISH,
         "ru" => &RUSSIAN,
         "zh" => &CHINESE,
+        "pl" => &POLISH,
         _ => return None,
     })
 }
@@ -165,15 +184,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn six_languages() {
-        // Austria, Canada, Mexico, Russia, China, Taiwan, Japan
-        let titles: Vec<_> = [0x0c07, 0x0c0c, 0x080a, 0x0419, 0x0804, 0x0404, 0x0411].map(|l| of(l).title).into();
-        assert_eq!(titles, [GERMAN.title, FRENCH.title, SPANISH.title, RUSSIAN.title, CHINESE.title, CHINESE.title, ENGLISH.title]);
+    fn seven_languages() {
+        // Austria, Canada, Mexico, Russia, China, Taiwan, Poland, Japan
+        let titles: Vec<_> = [0x0c07, 0x0c0c, 0x080a, 0x0419, 0x0804, 0x0404, 0x0415, 0x0411].map(|l| of(l).title).into();
+        assert_eq!(titles, [GERMAN.title, FRENCH.title, SPANISH.title, RUSSIAN.title, CHINESE.title, CHINESE.title, POLISH.title, ENGLISH.title]);
     }
 
     #[test]
     fn filled_in() {
-        for l in [0x07, 0x09, 0x0c, 0x0a, 0x19, 0x04] {
+        for l in [0x07, 0x09, 0x0c, 0x0a, 0x19, 0x04, 0x15] {
             let w = of(l);
             let text = loading(w, "0.5.9", 3 << 20, (136 << 20) - 5);
             assert!(text.contains("0.5.9") && text.contains('3') && text.contains("136") && !text.contains('{'), "{text}");

@@ -21,6 +21,7 @@ fr = "The Settlers I à IV dans un nouveau moteur open source : chacun comme l'o
 es = "The Settlers I a IV en un nuevo motor de código abierto: cada uno como el original o con comodidades actuales, a solas o en compañía, y mezclados a tu gusto. Nativo en Linux, Windows, macOS y Android."
 zh-Hans = "《工人物语》一至四代，同在一个全新的开源引擎里：可以原汁原味，也可以加上现代的便利；独自玩或一起玩，还能自由混搭。原生支持 Linux、Windows、macOS 和 Android。"
 ru = "The Settlers I–IV в одном новом движке с открытым кодом: каждая игра как в оригинале или с современными удобствами, в одиночку или вместе, в любых сочетаниях. Работает без эмуляции на Linux, Windows, macOS и Android."
+pl = "The Settlers I–IV w jednym nowym silniku o otwartym kodzie: każda gra jak w oryginale albo z dzisiejszą wygodą, w pojedynkę lub razem, i dowolnie mieszane. Działa natywnie w systemach Linux, Windows, macOS i Android."
 
 [requires]
 en = "an installed The Settlers IV — History Edition (Ubisoft Connect) or Gold Edition (GOG)"
@@ -29,6 +30,7 @@ fr = "une copie installée de The Settlers IV : History Edition (Ubisoft Connect
 es = "una copia instalada de The Settlers IV: History Edition (Ubisoft Connect) o Gold Edition (GOG)"
 zh-Hans = "已安装的《工人物语4》：History Edition（Ubisoft Connect）或 Gold Edition（GOG）"
 ru = "установленная The Settlers IV: History Edition (Ubisoft Connect) или Gold Edition (GOG)"
+pl = "zainstalowane The Settlers IV: History Edition (Ubisoft Connect) lub Gold Edition (GOG)"
 
 [description]
 en = """
@@ -42,7 +44,7 @@ Or mix the games: tribes of The Settlers II, III and IV against each other on on
 
 Play together: public games in the room list, private rooms with a code, games for friends only, up to twelve players at one screen. A match goes on when somebody loses the connection or the host leaves. Every match is recorded, to watch it again or to play on from any moment.
 
-It runs natively, without Wine, on Linux, Windows and macOS and as a preview on Android phones and tablets, with mouse, keyboard, touch or controller. Menus in English, German, French, Spanish, Chinese and Russian. Free-text chat only in private rooms. The free game Widelands can be played with the same engine, too.
+It runs natively, without Wine, on Linux, Windows and macOS and as a preview on Android phones and tablets, with mouse, keyboard, touch or controller. Menus in English, German, French, Spanish, Chinese, Russian and Polish. Free-text chat only in private rooms. The free game Widelands can be played with the same engine, too.
 
 Open source (GPL-3.0): https://github.com/wusel-engine/wusel-engine
 
@@ -58,7 +60,7 @@ Oder du mischst die Spiele: Völker aus Siedler II, III und IV gegeneinander auf
 
 Zusammen spielen: öffentliche Spiele in der Raumliste, private Räume mit Code, Spiele nur für Freunde, bis zu zwölf Spieler an einem Bildschirm. Eine Partie geht weiter, wenn jemand die Verbindung verliert oder der Gastgeber geht. Jede Partie wird aufgezeichnet: zum Ansehen oder zum Weiterspielen ab jedem Moment.
 
-Es läuft nativ, ohne Wine, auf Linux, Windows und macOS und als Vorschau auf Android-Handys und -Tablets, mit Maus, Tastatur, Touch oder Controller. Menüs auf Deutsch, Englisch, Französisch, Spanisch, Chinesisch und Russisch. Freier Text-Chat nur in privaten Räumen. Auch das freie Spiel Widelands lässt sich mit dieser Engine spielen.
+Es läuft nativ, ohne Wine, auf Linux, Windows und macOS und als Vorschau auf Android-Handys und -Tablets, mit Maus, Tastatur, Touch oder Controller. Menüs auf Deutsch, Englisch, Französisch, Spanisch, Chinesisch, Russisch und Polnisch. Freier Text-Chat nur in privaten Räumen. Auch das freie Spiel Widelands lässt sich mit dieser Engine spielen.
 
 Quelloffen (GPL-3.0): https://github.com/wusel-engine/wusel-engine
 
@@ -74,7 +76,7 @@ Ou bien mélange les jeux : des peuples de The Settlers II, III et IV face à fa
 
 Jouer ensemble : parties publiques dans la liste des salons, salons privés avec un code, parties réservées aux amis, jusqu'à douze joueurs sur un même écran. Une partie continue quand quelqu'un perd la connexion ou que l'hôte s'en va. Chaque partie est enregistrée, pour la revoir ou la reprendre à n'importe quel moment.
 
-Le moteur tourne nativement, sans Wine, sous Linux, Windows et macOS, et en préversion sur les téléphones et tablettes Android, à la souris, au clavier, au doigt ou à la manette. Menus en français, anglais, allemand, espagnol, chinois et russe. Discussion en texte libre uniquement dans les salons privés. Le jeu libre Widelands se joue aussi avec ce moteur.
+Le moteur tourne nativement, sans Wine, sous Linux, Windows et macOS, et en préversion sur les téléphones et tablettes Android, à la souris, au clavier, au doigt ou à la manette. Menus en français, anglais, allemand, espagnol, chinois, russe et polonais. Discussion en texte libre uniquement dans les salons privés. Le jeu libre Widelands se joue aussi avec ce moteur.
 
 Open source (GPL-3.0) : https://github.com/wusel-engine/wusel-engine
 
@@ -90,7 +92,7 @@ O mezcla los juegos: pueblos de The Settlers II, III y IV enfrentados en un mism
 
 Jugar en compañía: partidas públicas en la lista de salas, salas privadas con código, partidas solo para amigos y hasta doce jugadores en una pantalla. La partida sigue cuando alguien pierde la conexión o el anfitrión se va. Todas las partidas quedan grabadas, para verlas de nuevo o seguir jugando desde cualquier momento.
 
-Funciona de forma nativa, sin Wine, en Linux, Windows y macOS, y como versión preliminar en móviles y tabletas Android, con ratón, teclado, pantalla táctil o mando. Menús en español, inglés, alemán, francés, chino y ruso. Chat de texto libre solo en salas privadas. El juego libre Widelands también se puede jugar con este motor.
+Funciona de forma nativa, sin Wine, en Linux, Windows y macOS, y como versión preliminar en móviles y tabletas Android, con ratón, teclado, pantalla táctil o mando. Menús en español, inglés, alemán, francés, chino, ruso y polaco. Chat de texto libre solo en salas privadas. El juego libre Widelands también se puede jugar con este motor.
 
 Código abierto (GPL-3.0): https://github.com/wusel-engine/wusel-engine
 
@@ -106,7 +108,7 @@ Wusel Engine 只有一个目标：把《工人物语》一、二、三、四代�
 
 一起玩：房间列表中的公开游戏、凭代码加入的私人房间、仅限好友的游戏，同一屏幕最多十二名玩家。有人断线或房主离开时，对局会继续。每场对局都会被记录，可以重看，也可以从任意时刻接着玩。
 
-在 Linux、Windows 和 macOS 上原生运行，无需 Wine；在 Android 手机和平板上提供预览版。支持鼠标、键盘、触屏和手柄。菜单提供中文、英文、德文、法文、西班牙文和俄文。自由文字聊天仅限私人房间。自由游戏 Widelands 也可以用这个引擎来玩。
+在 Linux、Windows 和 macOS 上原生运行，无需 Wine；在 Android 手机和平板上提供预览版。支持鼠标、键盘、触屏和手柄。菜单提供中文、英文、德文、法文、西班牙文、俄文和波兰文。自由文字聊天仅限私人房间。自由游戏 Widelands 也可以用这个引擎来玩。
 
 开源（GPL-3.0）：https://github.com/wusel-engine/wusel-engine
 
@@ -122,11 +124,27 @@ ru = """
 
 Играть вместе: открытые игры в списке комнат, закрытые комнаты по коду, игры только для друзей, до двенадцати игроков за одним экраном. Матч продолжается, если кто-то потерял связь или хозяин ушёл. Каждый матч записывается: его можно пересмотреть или продолжить с любого момента.
 
-Работает напрямую, без Wine, на Linux, Windows и macOS, а также в предварительной версии на телефонах и планшетах Android: мышь, клавиатура, касания или контроллер. Меню на русском, английском, немецком, французском, испанском и китайском. Свободный текстовый чат только в закрытых комнатах. В этом движке можно играть и в свободную игру Widelands.
+Работает напрямую, без Wine, на Linux, Windows и macOS, а также в предварительной версии на телефонах и планшетах Android: мышь, клавиатура, касания или контроллер. Меню на русском, английском, немецком, французском, испанском, китайском и польском. Свободный текстовый чат только в закрытых комнатах. В этом движке можно играть и в свободную игру Widelands.
 
 Открытый код (GPL-3.0): https://github.com/wusel-engine/wusel-engine
 
 Не связано с Ubisoft и Blue Byte. Нужна установленная копия The Settlers IV (History Edition от Ubisoft: https://www.ubisoft.com/en-gb/games/the-settlers-iv-history-edition, или Gold Edition от GOG: https://www.gog.com/en/game/the_settlers_4_gold_edition); остальные ваши игры The Settlers находятся сами или выбираются в меню."""
+pl = """
+Wusel Engine ma jeden cel: The Settlers I, II, III i IV w jednym nowoczesnym silniku o otwartym kodzie, każda gra taka, jaką pamiętasz, i wygodniejsza tam, gdzie tego chcesz. Musisz mieć oryginalne gry: w Wusel Engine nie ma niczego z nich.
+
+W co można grać już dziś: The Settlers IV ze wszystkimi plemionami, kampaniami, dodatkami i grą wieloosobową. The Settlers II ze swobodną grą i wszystkimi kampaniami. The Settlers III i pierwsze The Settlers są grywalne i wciąż rosną.
+
+To ty decydujesz, jak blisko oryginału ma to być. Klasyczny gra jak oryginał, z oczywistymi udogodnieniami i poprawionymi błędami, Nowoczesny idzie trochę dalej, a każdą zmianę z osobna można włączyć lub wyłączyć. Jeden przełącznik sprawia, że wszystko jest dokładnie tak jak w oryginale.
+
+Możesz też mieszać gry: plemiona z The Settlers II, III i IV przeciw sobie na jednej mapie, każde z własną gospodarką, albo jedna gra z grafiką innej. Do tego edytor map, generator map, wielu graczy komputerowych i edytor, w którym zbudujesz własnych.
+
+Grajcie razem: otwarte gry na liście pokojów, prywatne pokoje z kodem, gry tylko dla znajomych, do dwunastu graczy przy jednym ekranie. Rozgrywka trwa dalej, gdy ktoś straci połączenie lub gospodarz wyjdzie. Każda rozgrywka jest nagrywana: można ją obejrzeć ponownie albo grać dalej od dowolnej chwili.
+
+Działa natywnie, bez Wine, w systemach Linux, Windows i macOS, a jako wersja wstępna na telefonach i tabletach z Androidem: myszą, klawiaturą, dotykiem lub kontrolerem. Menu po polsku, angielsku, niemiecku, francusku, hiszpańsku, chińsku i rosyjsku. Czat z własnym tekstem tylko w prywatnych pokojach. Tym samym silnikiem można grać też w wolną grę Widelands.
+
+Otwarty kod (GPL-3.0): https://github.com/wusel-engine/wusel-engine
+
+Bez związku z Ubisoft i Blue Byte. Potrzebna jest zainstalowana kopia The Settlers IV (History Edition od Ubisoft: https://www.ubisoft.com/en-gb/games/the-settlers-iv-history-edition, albo Gold Edition z GOG: https://www.gog.com/en/game/the_settlers_4_gold_edition); twoje pozostałe gry The Settlers znajdą się same lub wybierzesz je w menu."""
 
 [install]
 hosted = true
@@ -140,11 +158,11 @@ host = ["--warpzone-host"]
 
 [rooms]
 max_players = 64
-display = [{ key = "map", label = { en = "Map", de = "Karte", fr = "Carte", es = "Mapa", zh-Hans = "地图", ru = "Карта" } }]
+display = [{ key = "map", label = { en = "Map", de = "Karte", fr = "Carte", es = "Mapa", zh-Hans = "地图", ru = "Карта", pl = "Mapa" } }]
 
 [[ladder]]
 id = "1v1"
-title = { en = "Ranked 1 vs 1", de = "Rangliste 1 gegen 1", fr = "Classement 1 contre 1", es = "Clasificatoria 1 contra 1", zh-Hans = "1 对 1 排位", ru = "Рейтинг 1 на 1" }
+title = { en = "Ranked 1 vs 1", de = "Rangliste 1 gegen 1", fr = "Classement 1 contre 1", es = "Clasificatoria 1 contra 1", zh-Hans = "1 对 1 排位", ru = "Рейтинг 1 на 1", pl = "Rankingowa 1 na 1" }
 teams = 2
 team_size = 1
 
@@ -155,8 +173,8 @@ install = "extract"
 
 [[mods.categories]]
 id = "map"
-label = { en = "Maps", de = "Karten", fr = "Cartes", es = "Mapas", zh-Hans = "地图", ru = "Карты" }
-description = { en = "Maps for free play and multiplayer, made with the original map editor or with ours", de = "Karten für freies Spiel und Mehrspieler, mit dem Karteneditor des Originals oder mit unserem gemacht", fr = "Cartes pour les parties libres et le multijoueur, faites avec l'éditeur d'origine ou avec le nôtre", es = "Mapas para partidas libres y multijugador, hechos con el editor original o con el nuestro", zh-Hans = "用于自由游戏和多人游戏的地图，由原版编辑器或我们的编辑器制作", ru = "Карты для свободной и сетевой игры, сделанные в оригинальном редакторе или в нашем" }
+label = { en = "Maps", de = "Karten", fr = "Cartes", es = "Mapas", zh-Hans = "地图", ru = "Карты", pl = "Mapy" }
+description = { en = "Maps for free play and multiplayer, made with the original map editor or with ours", de = "Karten für freies Spiel und Mehrspieler, mit dem Karteneditor des Originals oder mit unserem gemacht", fr = "Cartes pour les parties libres et le multijoueur, faites avec l'éditeur d'origine ou avec le nôtre", es = "Mapas para partidas libres y multijugador, hechos con el editor original o con el nuestro", zh-Hans = "用于自由游戏和多人游戏的地图，由原版编辑器或我们的编辑器制作", ru = "Карты для свободной и сетевой игры, сделанные в оригинальном редакторе или в нашем", pl = "Mapy do swobodnej gry i gry wieloosobowej, zrobione w edytorze oryginału albo w naszym" }
 
 # Our own achievements (warpzone/src/achievements.rs; icons in achievements/).
 
@@ -164,99 +182,99 @@ description = { en = "Maps for free play and multiplayer, made with the original
 id = "campaign-mission"
 scope = "player"
 icon = "achievements/campaign-mission.png"
-name = { en = "Mission accomplished", de = "Mission erfüllt", fr = "Mission accomplie", es = "Misión cumplida", zh-Hans = "任务完成", ru = "Задание выполнено" }
-description = { en = "Win a campaign mission.", de = "Gewinne eine Kampagnenmission.", fr = "Gagnez une mission de campagne.", es = "Gana una misión de campaña.", zh-Hans = "赢得一个战役任务。", ru = "Выиграйте миссию кампании." }
+name = { en = "Mission accomplished", de = "Mission erfüllt", fr = "Mission accomplie", es = "Misión cumplida", zh-Hans = "任务完成", ru = "Задание выполнено", pl = "Misja wykonana" }
+description = { en = "Win a campaign mission.", de = "Gewinne eine Kampagnenmission.", fr = "Gagnez une mission de campagne.", es = "Gana una misión de campaña.", zh-Hans = "赢得一个战役任务。", ru = "Выиграйте миссию кампании.", pl = "Wygraj misję kampanii." }
 
 [[achievements]]
 id = "campaign-complete"
 scope = "player"
 icon = "achievements/campaign-complete.png"
-name = { en = "Chronicler", de = "Chronist", fr = "Chroniqueur", es = "Cronista", zh-Hans = "编年史家", ru = "Летописец" }
-description = { en = "Win the last mission of a campaign.", de = "Gewinne die letzte Mission einer Kampagne.", fr = "Gagnez la dernière mission d'une campagne.", es = "Gana la última misión de una campaña.", zh-Hans = "赢得一个战役的最后一个任务。", ru = "Выиграйте последнюю миссию кампании." }
+name = { en = "Chronicler", de = "Chronist", fr = "Chroniqueur", es = "Cronista", zh-Hans = "编年史家", ru = "Летописец", pl = "Kronikarz" }
+description = { en = "Win the last mission of a campaign.", de = "Gewinne die letzte Mission einer Kampagne.", fr = "Gagnez la dernière mission d'une campagne.", es = "Gana la última misión de una campaña.", zh-Hans = "赢得一个战役的最后一个任务。", ru = "Выиграйте последнюю миссию кампании.", pl = "Wygraj ostatnią misję kampanii." }
 
 [[achievements]]
 id = "tutorial-done"
 scope = "player"
 icon = "achievements/tutorial-done.png"
-name = { en = "Apprentice", de = "Lehrling", fr = "Apprenti", es = "Aprendiz", zh-Hans = "学徒", ru = "Ученик" }
-description = { en = "Finish a tutorial.", de = "Schließe ein Tutorial ab.", fr = "Terminez un tutoriel.", es = "Completa un tutorial.", zh-Hans = "完成一个教程。", ru = "Пройдите обучение." }
+name = { en = "Apprentice", de = "Lehrling", fr = "Apprenti", es = "Aprendiz", zh-Hans = "学徒", ru = "Ученик", pl = "Uczeń" }
+description = { en = "Finish a tutorial.", de = "Schließe ein Tutorial ab.", fr = "Terminez un tutoriel.", es = "Completa un tutorial.", zh-Hans = "完成一个教程。", ru = "Пройдите обучение.", pl = "Ukończ samouczek." }
 
 [[achievements]]
 id = "skirmish-win"
 scope = "player"
 icon = "achievements/skirmish-win.png"
-name = { en = "Lord of the land", de = "Herr des Landes", fr = "Seigneur du pays", es = "Señor de la tierra", zh-Hans = "一方领主", ru = "Владыка земель" }
-description = { en = "Win a free game against computer opponents.", de = "Gewinne ein freies Spiel gegen Computergegner.", fr = "Gagnez une partie libre contre l'ordinateur.", es = "Gana una partida libre contra el ordenador.", zh-Hans = "在自由游戏中战胜电脑对手。", ru = "Выиграйте свободную игру против компьютера." }
+name = { en = "Lord of the land", de = "Herr des Landes", fr = "Seigneur du pays", es = "Señor de la tierra", zh-Hans = "一方领主", ru = "Владыка земель", pl = "Pan tej ziemi" }
+description = { en = "Win a free game against computer opponents.", de = "Gewinne ein freies Spiel gegen Computergegner.", fr = "Gagnez une partie libre contre l'ordinateur.", es = "Gana una partida libre contra el ordenador.", zh-Hans = "在自由游戏中战胜电脑对手。", ru = "Выиграйте свободную игру против компьютера.", pl = "Wygraj swobodną grę przeciw graczom komputerowym." }
 
 [[achievements]]
 id = "skirmish-hard"
 scope = "player"
 icon = "achievements/skirmish-hard.png"
-name = { en = "Against all odds", de = "Allen Widrigkeiten zum Trotz", fr = "Contre toute attente", es = "Contra todo pronóstico", zh-Hans = "逆境制胜", ru = "Вопреки всему" }
-description = { en = "Win a free game against a hard computer opponent.", de = "Gewinne ein freies Spiel gegen einen schweren Computergegner.", fr = "Gagnez une partie libre contre un ordinateur difficile.", es = "Gana una partida libre contra un ordenador difícil.", zh-Hans = "在自由游戏中战胜困难的电脑对手。", ru = "Выиграйте свободную игру против сложного компьютера." }
+name = { en = "Against all odds", de = "Allen Widrigkeiten zum Trotz", fr = "Contre toute attente", es = "Contra todo pronóstico", zh-Hans = "逆境制胜", ru = "Вопреки всему", pl = "Wbrew wszystkiemu" }
+description = { en = "Win a free game against a hard computer opponent.", de = "Gewinne ein freies Spiel gegen einen schweren Computergegner.", fr = "Gagnez une partie libre contre un ordinateur difficile.", es = "Gana una partida libre contra un ordenador difícil.", zh-Hans = "在自由游戏中战胜困难的电脑对手。", ru = "Выиграйте свободную игру против сложного компьютера.", pl = "Wygraj swobodną grę przeciw trudnemu graczowi komputerowemu." }
 
 [[achievements]]
 id = "online-win"
 scope = "player"
 icon = "achievements/online-win.png"
-name = { en = "Champion of the realm", de = "Meister des Reiches", fr = "Champion du royaume", es = "Campeón del reino", zh-Hans = "王国冠军", ru = "Чемпион королевства" }
-description = { en = "Win a multiplayer game.", de = "Gewinne ein Mehrspielerspiel.", fr = "Gagnez une partie multijoueur.", es = "Gana una partida multijugador.", zh-Hans = "赢得一场多人游戏。", ru = "Выиграйте сетевую игру." }
+name = { en = "Champion of the realm", de = "Meister des Reiches", fr = "Champion du royaume", es = "Campeón del reino", zh-Hans = "王国冠军", ru = "Чемпион королевства", pl = "Mistrz królestwa" }
+description = { en = "Win a multiplayer game.", de = "Gewinne ein Mehrspielerspiel.", fr = "Gagnez une partie multijoueur.", es = "Gana una partida multijugador.", zh-Hans = "赢得一场多人游戏。", ru = "Выиграйте сетевую игру.", pl = "Wygraj grę wieloosobową." }
 
 [[achievements]]
 id = "eco-builder"
 scope = "player"
 icon = "achievements/eco-builder.png"
-name = { en = "Master builder", de = "Baumeister", fr = "Maître bâtisseur", es = "Maestro constructor", zh-Hans = "建筑大师", ru = "Зодчий" }
-description = { en = "Have 50 buildings at once.", de = "Besitze 50 Gebäude gleichzeitig.", fr = "Possédez 50 bâtiments à la fois.", es = "Ten 50 edificios a la vez.", zh-Hans = "同时拥有50座建筑。", ru = "Имейте 50 зданий одновременно." }
+name = { en = "Master builder", de = "Baumeister", fr = "Maître bâtisseur", es = "Maestro constructor", zh-Hans = "建筑大师", ru = "Зодчий", pl = "Mistrz budowlany" }
+description = { en = "Have 50 buildings at once.", de = "Besitze 50 Gebäude gleichzeitig.", fr = "Possédez 50 bâtiments à la fois.", es = "Ten 50 edificios a la vez.", zh-Hans = "同时拥有50座建筑。", ru = "Имейте 50 зданий одновременно.", pl = "Miej 50 budynków naraz." }
 
 [[achievements]]
 id = "eco-city"
 scope = "player"
 icon = "achievements/eco-city.png"
-name = { en = "Bustling town", de = "Lebendige Stadt", fr = "Ville animée", es = "Ciudad bulliciosa", zh-Hans = "繁华城镇", ru = "Шумный город" }
-description = { en = "Have 500 settlers at once.", de = "Habe 500 Siedler gleichzeitig.", fr = "Ayez 500 colons à la fois.", es = "Ten 500 colonos a la vez.", zh-Hans = "同时拥有500名移民。", ru = "Имейте 500 поселенцев одновременно." }
+name = { en = "Bustling town", de = "Lebendige Stadt", fr = "Ville animée", es = "Ciudad bulliciosa", zh-Hans = "繁华城镇", ru = "Шумный город", pl = "Tętniące życiem miasto" }
+description = { en = "Have 500 settlers at once.", de = "Habe 500 Siedler gleichzeitig.", fr = "Ayez 500 colons à la fois.", es = "Ten 500 colonos a la vez.", zh-Hans = "同时拥有500名移民。", ru = "Имейте 500 поселенцев одновременно.", pl = "Miej 500 osadników naraz." }
 
 [[achievements]]
 id = "eco-gold"
 scope = "player"
 icon = "achievements/eco-gold.png"
-name = { en = "Golden age", de = "Goldenes Zeitalter", fr = "Âge d'or", es = "Edad de oro", zh-Hans = "黄金时代", ru = "Золотой век" }
-description = { en = "Smelt 100 gold bars in one game.", de = "Schmelze 100 Goldbarren in einem Spiel.", fr = "Fondez 100 lingots d'or en une partie.", es = "Funde 100 lingotes de oro en una partida.", zh-Hans = "在一局游戏中熔炼100根金条。", ru = "Выплавьте 100 золотых слитков за игру." }
+name = { en = "Golden age", de = "Goldenes Zeitalter", fr = "Âge d'or", es = "Edad de oro", zh-Hans = "黄金时代", ru = "Золотой век", pl = "Złoty wiek" }
+description = { en = "Smelt 100 gold bars in one game.", de = "Schmelze 100 Goldbarren in einem Spiel.", fr = "Fondez 100 lingots d'or en une partie.", es = "Funde 100 lingotes de oro en una partida.", zh-Hans = "在一局游戏中熔炼100根金条。", ru = "Выплавьте 100 золотых слитков за игру.", pl = "Wytop 100 sztabek złota w jednej grze." }
 
 [[achievements]]
 id = "eco-magic"
 scope = "player"
 icon = "achievements/eco-magic.png"
-name = { en = "Divine favour", de = "Göttliche Gunst", fr = "Faveur divine", es = "Favor divino", zh-Hans = "神之眷顾", ru = "Божья милость" }
-description = { en = "Cast 10 spells in one game.", de = "Wirke 10 Zauber in einem Spiel.", fr = "Lancez 10 sorts en une partie.", es = "Lanza 10 hechizos en una partida.", zh-Hans = "在一局游戏中施放10个法术。", ru = "Сотворите 10 заклинаний за игру." }
+name = { en = "Divine favour", de = "Göttliche Gunst", fr = "Faveur divine", es = "Favor divino", zh-Hans = "神之眷顾", ru = "Божья милость", pl = "Łaska bogów" }
+description = { en = "Cast 10 spells in one game.", de = "Wirke 10 Zauber in einem Spiel.", fr = "Lancez 10 sorts en une partie.", es = "Lanza 10 hechizos en una partida.", zh-Hans = "在一局游戏中施放10个法术。", ru = "Сотворите 10 заклинаний за игру.", pl = "Rzuć 10 zaklęć w jednej grze." }
 
 [[achievements]]
 id = "mil-first-blood"
 scope = "player"
 icon = "achievements/mil-first-blood.png"
-name = { en = "First blood", de = "Erstes Blut", fr = "Premier sang", es = "Primera sangre", zh-Hans = "首杀", ru = "Первая кровь" }
-description = { en = "Defeat an enemy soldier.", de = "Besiege einen feindlichen Soldaten.", fr = "Vainquez un soldat ennemi.", es = "Derrota a un soldado enemigo.", zh-Hans = "击败一名敌方士兵。", ru = "Победите вражеского солдата." }
+name = { en = "First blood", de = "Erstes Blut", fr = "Premier sang", es = "Primera sangre", zh-Hans = "首杀", ru = "Первая кровь", pl = "Pierwsza krew" }
+description = { en = "Defeat an enemy soldier.", de = "Besiege einen feindlichen Soldaten.", fr = "Vainquez un soldat ennemi.", es = "Derrota a un soldado enemigo.", zh-Hans = "击败一名敌方士兵。", ru = "Победите вражеского солдата.", pl = "Pokonaj żołnierza wroga." }
 
 [[achievements]]
 id = "mil-warlord"
 scope = "player"
 icon = "achievements/mil-warlord.png"
-name = { en = "Warlord", de = "Kriegsherr", fr = "Seigneur de guerre", es = "Señor de la guerra", zh-Hans = "军阀", ru = "Полководец" }
-description = { en = "Defeat 200 enemy soldiers in one game.", de = "Besiege 200 feindliche Soldaten in einem Spiel.", fr = "Vainquez 200 soldats ennemis en une partie.", es = "Derrota a 200 soldados enemigos en una partida.", zh-Hans = "在一局游戏中击败200名敌方士兵。", ru = "Победите 200 вражеских солдат за игру." }
+name = { en = "Warlord", de = "Kriegsherr", fr = "Seigneur de guerre", es = "Señor de la guerra", zh-Hans = "军阀", ru = "Полководец", pl = "Wódz" }
+description = { en = "Defeat 200 enemy soldiers in one game.", de = "Besiege 200 feindliche Soldaten in einem Spiel.", fr = "Vainquez 200 soldats ennemis en une partie.", es = "Derrota a 200 soldados enemigos en una partida.", zh-Hans = "在一局游戏中击败200名敌方士兵。", ru = "Победите 200 вражеских солдат за игру.", pl = "Pokonaj 200 żołnierzy wroga w jednej grze." }
 
 [[achievements]]
 id = "mil-tower"
 scope = "player"
 icon = "achievements/mil-tower.png"
-name = { en = "Stormer of towers", de = "Turmstürmer", fr = "Preneur de tours", es = "Asaltatorres", zh-Hans = "攻塔者", ru = "Штурмовик башен" }
-description = { en = "Capture an enemy military building.", de = "Erobere ein feindliches Militärgebäude.", fr = "Prenez un bâtiment militaire ennemi.", es = "Conquista un edificio militar enemigo.", zh-Hans = "攻占一座敌方军事建筑。", ru = "Захватите вражеское военное здание." }
+name = { en = "Stormer of towers", de = "Turmstürmer", fr = "Preneur de tours", es = "Asaltatorres", zh-Hans = "攻塔者", ru = "Штурмовик башен", pl = "Zdobywca wież" }
+description = { en = "Capture an enemy military building.", de = "Erobere ein feindliches Militärgebäude.", fr = "Prenez un bâtiment militaire ennemi.", es = "Conquista un edificio militar enemigo.", zh-Hans = "攻占一座敌方军事建筑。", ru = "Захватите вражеское военное здание.", pl = "Zdobądź budynek wojskowy wroga." }
 
 [[achievements]]
 id = "mil-army"
 scope = "player"
 icon = "achievements/mil-army.png"
-name = { en = "Standing army", de = "Stehendes Heer", fr = "Armée permanente", es = "Ejército permanente", zh-Hans = "常备军", ru = "Постоянная армия" }
-description = { en = "Have 100 soldiers at once.", de = "Habe 100 Soldaten gleichzeitig.", fr = "Ayez 100 soldats à la fois.", es = "Ten 100 soldados a la vez.", zh-Hans = "同时拥有100名士兵。", ru = "Имейте 100 солдат одновременно." }
+name = { en = "Standing army", de = "Stehendes Heer", fr = "Armée permanente", es = "Ejército permanente", zh-Hans = "常备军", ru = "Постоянная армия", pl = "Stała armia" }
+description = { en = "Have 100 soldiers at once.", de = "Habe 100 Soldaten gleichzeitig.", fr = "Ayez 100 soldats à la fois.", es = "Ten 100 soldados a la vez.", zh-Hans = "同时拥有100名士兵。", ru = "Имейте 100 солдат одновременно.", pl = "Miej 100 żołnierzy naraz." }
 
 [steam]
 capsule = "https://raw.githubusercontent.com/wusel-engine/media/main/brand/capsule.png"
@@ -293,15 +311,15 @@ replays = true
 achievements = true
 spectators = true
 replay_resume = true
-translations = ["en", "de", "fr", "es", "zh-Hans", "ru"]
+translations = ["en", "de", "fr", "es", "zh-Hans", "ru", "pl"]
 bot_training = "n/a"
 platforms_equal = true
 unsupported_reason = { online_native = "Online you play with everybody who has Wusel Engine, not with players of the original program." }
 
 [[data]]
 id = "game"
-label = { en = "The Settlers IV game files (History Edition or Gold Edition)", de = "Die Spieldateien von Die Siedler IV (History Edition oder Gold Edition)", fr = "Les fichiers de The Settlers IV (History Edition ou Gold Edition)", es = "Los archivos de The Settlers IV (History Edition o Gold Edition)", zh-Hans = "《工人物语4》的游戏文件（History Edition 或 Gold Edition）", ru = "Файлы игры The Settlers IV (History Edition или Gold Edition)" }
-description = { en = "An installed copy of The Settlers IV: the History Edition from Ubisoft Connect or the Gold Edition from GOG. Wusel Engine reads its files where they are; nothing is copied.", de = "Eine installierte Kopie von Die Siedler IV: die History Edition von Ubisoft Connect oder die Gold Edition von GOG. Wusel Engine liest die Dateien dort, wo sie liegen; nichts wird kopiert.", fr = "Une copie installée de The Settlers IV : la History Edition d'Ubisoft Connect ou la Gold Edition de GOG. Wusel Engine lit ses fichiers là où ils sont ; rien n'est copié.", es = "Una copia instalada de The Settlers IV: la History Edition de Ubisoft Connect o la Gold Edition de GOG. Wusel Engine lee sus archivos donde están; no se copia nada.", zh-Hans = "已安装的《工人物语4》：Ubisoft Connect 的 History Edition 或 GOG 的 Gold Edition。Wusel Engine 直接在原处读取文件，不会复制任何内容。", ru = "Установленная копия The Settlers IV: History Edition из Ubisoft Connect или Gold Edition из GOG. Wusel Engine читает файлы там, где они лежат; ничего не копируется." }
+label = { en = "The Settlers IV game files (History Edition or Gold Edition)", de = "Die Spieldateien von Die Siedler IV (History Edition oder Gold Edition)", fr = "Les fichiers de The Settlers IV (History Edition ou Gold Edition)", es = "Los archivos de The Settlers IV (History Edition o Gold Edition)", zh-Hans = "《工人物语4》的游戏文件（History Edition 或 Gold Edition）", ru = "Файлы игры The Settlers IV (History Edition или Gold Edition)", pl = "Pliki gry The Settlers IV (History Edition lub Gold Edition)" }
+description = { en = "An installed copy of The Settlers IV: the History Edition from Ubisoft Connect or the Gold Edition from GOG. Wusel Engine reads its files where they are; nothing is copied.", de = "Eine installierte Kopie von Die Siedler IV: die History Edition von Ubisoft Connect oder die Gold Edition von GOG. Wusel Engine liest die Dateien dort, wo sie liegen; nichts wird kopiert.", fr = "Une copie installée de The Settlers IV : la History Edition d'Ubisoft Connect ou la Gold Edition de GOG. Wusel Engine lit ses fichiers là où ils sont ; rien n'est copié.", es = "Una copia instalada de The Settlers IV: la History Edition de Ubisoft Connect o la Gold Edition de GOG. Wusel Engine lee sus archivos donde están; no se copia nada.", zh-Hans = "已安装的《工人物语4》：Ubisoft Connect 的 History Edition 或 GOG 的 Gold Edition。Wusel Engine 直接在原处读取文件，不会复制任何内容。", ru = "Установленная копия The Settlers IV: History Edition из Ubisoft Connect или Gold Edition из GOG. Wusel Engine читает файлы там, где они лежат; ничего не копируется.", pl = "Zainstalowana kopia The Settlers IV: History Edition z Ubisoft Connect lub Gold Edition z GOG. Wusel Engine czyta pliki tam, gdzie są; nic nie jest kopiowane." }
 files = ["Gfx/0.gfx"]
 # Whoever has only one of the other games plays that: Wusel Engine finds those itself, and
 # without any of them it begins with its own page for the games' files.
