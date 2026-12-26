@@ -147,7 +147,7 @@ pub(super) enum Local {
     /// The next of the choices how sharp the land is drawn.
     Sharper,
     /// The chains of goods, from this kind of building.
-    Chains(Option<u16>),
+    Chains(u16),
     /// Everything one can look up, over the match (`told.rs`).
     Help,
     /// So much of a good shall lie in stock (`targets.rs`).
@@ -1241,7 +1241,7 @@ impl Ui {
                     let next = crate::options::sharper(crate::options::value("sharpen"), crate::hd::on());
                     crate::options::choose([("sharpen", next)]);
                 }
-                Some(Local::Chains(house)) => return Some(UiEvent::Chains(house)),
+                Some(Local::Chains(house)) => return Some(UiEvent::Chains(Some(house))),
                 Some(Local::Help) => return Some(UiEvent::Help),
                 None => {}
             }

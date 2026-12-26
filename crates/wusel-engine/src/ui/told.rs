@@ -115,7 +115,7 @@ impl Ui {
 
     /// The kind of the chosen building, and where its panel is. Nothing: that is not open.
     pub fn house(&self) -> Option<(u16, [f32; 4])> {
-        let ours = |e: &Extra| if let Some(Local::Chains(Some(kind))) = e.local { Some((kind, e.rect)) } else { None };
+        let ours = |e: &Extra| if let Some(Local::Chains(kind)) = e.local { Some((kind, e.rect)) } else { None };
         let (kind, [bx, by, ..]) = self.extras.iter().find_map(ours)?;
         let all = self.open.iter().filter_map(|d| self.container(d.container)).map(|c| [c.x, c.y, c.width, c.height].map(f32::from));
         Some((kind, all.filter(|[x, y, w, h]| bx >= *x && bx < x + w && by >= *y && by < y + h).last()?))
@@ -124,7 +124,7 @@ impl Ui {
     /// What our own buttons are called that are no more than a sign.
     pub(super) fn name_of_button(&self, local: Local) -> Option<String> {
         match local {
-            Local::Chains(Some(_)) => Some(tr!("ui-chains-house")),
+            Local::Chains(_) => Some(tr!("ui-chains-house")),
             Local::Help => Some(tr!("ui-help")),
             _ => None,
         }

@@ -524,9 +524,8 @@ impl Ui {
                             }
                         }
                         None => {
-                            self.settings_button(34, 32.0);
-                            self.chains_button(34, 62.0);
-                            // (below its question whether to leave)
+                            // (below its question whether to leave; each button has one place: those that
+                            // have nothing to do with leaving are on the pages of the settings)
                             let mut free = 216.0;
                             if three {
                                 for (text, what) in [
@@ -541,10 +540,6 @@ impl Ui {
                             }
                             if !self.watches && !crate::options::campaign() && !g.defeated(player) && g.mil.winner.is_none() {
                                 self.way_to_all(34, free, tr!("ui-give-up"), Local::GiveUp);
-                                free += 30.0;
-                            }
-                            if crate::options::may_report() {
-                                self.way_to_all(34, free, tr!("ui-report"), Local::Report);
                             }
                         }
                     }
@@ -570,14 +565,6 @@ impl Ui {
         let spare = |(&sector, &n): (&u32, &u32)| if sector == 0 { 0 } else { n.saturating_sub(ps.min_carriers.into()) };
         self.snap.spare = stats.idle_here.iter().map(spare).sum();
         self.add_fifty();
-    }
-
-    /// The way to all settings, at the top of a page that is free there.
-    fn settings_button(&mut self, c: usize, y: f32) {
-        if !self.touch && !crate::options::may_open_settings() {
-            return;
-        }
-        self.way_to_all(c, y, tr!("ui-all-settings"), Local::Settings);
     }
 
     /// A button for one of the pages that lie over the match.
@@ -615,13 +602,6 @@ impl Ui {
     }
 
     /// The way to the chains of goods, below it.
-    fn chains_button(&mut self, c: usize, y: f32) {
-        if !crate::options::may_open_chains() {
-            return;
-        }
-        self.way_to_all(c, y, tr!("ui-chains"), Local::Chains(None));
-    }
-
     /// The overview below the side panel.
     fn fill_overview(&mut self, g: &Game, s: &Stats, player: u8) {
         use wusel_game::ids::good;
@@ -960,7 +940,7 @@ impl Ui {
             } else if n == "GUI_CT_NEXT_TT" {
                 // always enabled in the original
                 if crate::options::may_open_chains() {
-                    let ask = Extra::local(chains_place(&cont, k), "?", Local::Chains(Some(building::canonical(b.btype))));
+                    let ask = Extra::local(chains_place(&cont, k), "?", Local::Chains(building::canonical(b.btype)));
                     self.extras.push(Extra { tip: Some(tr!("ui-chains-house")), ..ask });
                 }
             } else if n == "GUI_CT_WRKAR_TT" || n == "GUI_CTB_WORKAREA_TT" {
@@ -2377,10 +2357,12 @@ impl Ui {
                     for k in &cont.controls {
                         self.set_hidden(36, k.id, true);
                     }
-                    // (below the ways to other pages, which end with that to the chains)
-                    let mut top = y + if crate::options::may_open_chains() { 124.0 } else { 94.0 };
-                    self.extras.push(Extra { look: plate::LINE, ..Extra::label([x, top, WIDE, 5.0], "") });
-                    top += 12.0;
+                    // (below the way to other pictures)
+                    let mut top = y + 32.0;
+                    if crate::options::may_switch_pictures() {
+                        self.extras.push(Extra { look: plate::LINE, ..Extra::label([x, top + 32.0, WIDE, 5.0], "") });
+                        top += 44.0;
+                    }
                     for (key, act) in [("hd_graphics", Local::Fine), ("sharpen", Local::Sharper)] {
                         let Some(o) = crate::options::find(key).filter(|o| crate::options::offered(o)) else { continue };
                         let (v, name) = (crate::options::value(key), tr!(&o.name_key()));
@@ -2397,8 +2379,6 @@ impl Ui {
                 if crate::options::may_switch_pictures() {
                     self.way_to_all(36, 32.0, tr!("ui-other-pictures"), Local::SwitchLook);
                 }
-                self.settings_button(36, 62.0);
-                self.chains_button(36, 92.0);
             }
             37 => {
                 let a = self.audio_cur;
@@ -2434,6 +2414,13 @@ impl Ui {
             38 => {
                 self.explain_game_page();
                 self.way_to_all(38, 250.0, self.autosave_text(), Local::Autosave);
+                // (whoever plays with fingers has no key for it)
+                if self.touch || crate::options::may_open_settings() {
+                    self.way_to_all(38, 280.0, tr!("ui-all-settings"), Local::Settings);
+                }
+                if crate::options::may_report() {
+                    self.way_to_all(38, 310.0, tr!("ui-report"), Local::Report);
+                }
                 if let Some(k) = self.by_tip(38, "GUI_ETT_TT") {
                     self.set_pressed(38, k.id, self.ext_tips);
                 }

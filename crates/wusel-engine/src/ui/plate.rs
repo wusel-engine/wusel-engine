@@ -107,7 +107,7 @@ impl Ui {
                     continue;
                 }
             }
-            let question = matches!(e.local, Some(Local::Help | Local::Chains(Some(_))));
+            let question = matches!(e.local, Some(Local::Help | Local::Chains(_)));
             if question && self.draw_question(device, queue, cache, batch, &e) {
                 continue;
             }
