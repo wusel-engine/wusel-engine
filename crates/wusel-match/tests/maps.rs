@@ -326,13 +326,12 @@ fn the_other_balancing_travels_with_the_match() {
 fn a_mission_of_settlers_iv_has_three_levels() {
     let Some(folder) = files::folder(GameId::S4) else { return };
     let book: Rulebook = std::sync::Arc::new(wusel_game::rules::Rules::load(&folder, false).unwrap()).into();
-    let path = folder.join("Map/Campaign/AO_roman1.map");
-    let Ok(map) = MapData::open(GameId::S4, &path) else { return };
-    let begin = |difficulty: u8| {
+    let begin = |path: &PathBuf, difficulty: u8| {
+        let map = MapData::open(GameId::S4, path).unwrap();
         let mut s = Setup::for_map(&map, "Mission", "Host", files::installed()).unwrap();
         s.apply(0, Wish::Join { local: 0, name: "P".into(), device: Device::Mouse });
-        s.set_mission(&map, "s4:ao-roman", "1", difficulty).unwrap();
-        s.begin(&map, Some(&path), &book, 7).unwrap()
+        s.set_mission(&map, "s4:roman", "1", difficulty).unwrap();
+        s.begin(&map, Some(path), &book, 7).unwrap()
     };
     let of = |m: &Match| {
         let g = m.s4().unwrap();
@@ -340,11 +339,15 @@ fn a_mission_of_settlers_iv_has_three_levels() {
         let more = players.clone().filter(|p| m.computer(*p).is_some_and(|c| c.head().is_some())).count();
         (g.script.setup.difficulty, players.filter(|p| m.ai_level(*p) == 3).count(), more)
     };
-    let [easy, normal, hard] = [0, 1, 2].map(|d| of(&begin(d)));
+    // (some have nobody to fight)
+    let mut maps: Vec<PathBuf> = std::fs::read_dir(folder.join("Map/Campaign")).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "map")).collect();
+    maps.sort();
+    let path = maps.iter().find(|p| of(&begin(p, 1)).1 > 0).expect("a mission with computer players");
+    let [easy, normal, hard] = [0, 1, 2].map(|d| of(&begin(path, d)));
     assert_eq!(easy, (0, 0, 0));
-    assert!(normal.0 == 1 && normal.1 > 0 && normal.2 == 0, "{normal:?}");
+    assert_eq!((normal.0, normal.2), (1, 0), "{normal:?}");
     assert_eq!(hard, (1, normal.1, normal.1));
-    let mut m = begin(2);
+    let mut m = begin(path, 2);
     (0..50).for_each(|_| m.step(&[]));
     let mut again = Match::from_bytes(&m.to_bytes(), &book).unwrap();
     assert_eq!(of(&again), hard);
