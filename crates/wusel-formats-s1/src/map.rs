@@ -43,9 +43,11 @@ impl Direction {
 }
 
 /// Size of a world, 1 to 8: 32 x 32 to 512 x 256 cells. Such a world can also
-/// be there several times side by side ([`Size::repeated`]).
+/// be there several times side by side ([`Size::repeated`]), and land that is
+/// no world of the game can have any size ([`Size::of_cells`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Size {
+    /// 0: no world of the game; the next two count cells.
     number: u8,
     across: u16,
     down: u16,
@@ -62,7 +64,14 @@ impl Size {
         Ok(Self { number, across: 1, down: 1 })
     }
 
-    /// The number of the world, or of each of the copies.
+    /// Land that is no world of the game: so many columns, and an even number
+    /// of rows.
+    pub fn of_cells(columns: u16, rows: u16) -> Option<Self> {
+        let fits = |n: u16| (1..=i16::MAX as u16).contains(&n);
+        (fits(columns) && fits(rows) && rows % 2 == 0).then_some(Self { number: 0, across: columns, down: rows })
+    }
+
+    /// The number of the world, or of each of the copies; 0 for other land.
     pub fn number(self) -> u8 {
         self.number
     }
@@ -70,27 +79,32 @@ impl Size {
     /// So many worlds of this size side by side and below each other; `None`
     /// if columns or rows would have no number any more.
     pub fn repeated(self, across: u16, down: u16) -> Option<Self> {
-        let new = Self { number: self.number, across, down };
+        let new = match self.number {
+            0 => Self { number: 0, across: self.across.checked_mul(across)?, down: self.down.checked_mul(down)? },
+            number => Self { number, across, down },
+        };
         let fits = |n: usize| (1..=i16::MAX as usize).contains(&n);
         (fits(new.columns()) && fits(new.rows())).then_some(new)
     }
 
     /// How many worlds there are side by side and below each other.
     pub fn repeat(self) -> (u16, u16) {
-        (self.across, self.down)
+        if self.number == 0 { (1, 1) } else { (self.across, self.down) }
     }
 
     /// The size of one copy.
     pub fn once(self) -> Self {
-        Self { number: self.number, across: 1, down: 1 }
+        if self.number == 0 { self } else { Self { number: self.number, across: 1, down: 1 } }
     }
 
     pub fn columns(self) -> usize {
-        (32 << (self.number / 2)) * usize::from(self.across)
+        let once = if self.number == 0 { 1 } else { 32 << (self.number / 2) };
+        once * usize::from(self.across)
     }
 
     pub fn rows(self) -> usize {
-        (32 << ((self.number - 1) / 2)) * usize::from(self.down)
+        let once = if self.number == 0 { 1 } else { 32 << ((self.number - 1) / 2) };
+        once * usize::from(self.down)
     }
 
     pub fn cells(self) -> usize {
@@ -315,6 +329,11 @@ mod tests {
         ];
         assert_eq!(shapes, want);
         assert!(Size::new(0).is_err() && Size::new(9).is_err());
+        let own = Size::of_cells(48, 20).unwrap();
+        assert_eq!((own.columns(), own.rows(), own.repeat(), own.once()), (48, 20, (1, 1), own));
+        assert_eq!(own.index(-1, 20), 47);
+        assert_eq!(own.repeated(2, 3), Size::of_cells(96, 60));
+        assert!(Size::of_cells(48, 21).is_none() && Size::of_cells(0, 20).is_none());
         let s = all[1];
         assert_eq!((s.index(-1, -1), s.index(64, 33)), (31 * 64 + 63, 64));
         assert_eq!(s.position(s.index(5, 7)), (5, 7));

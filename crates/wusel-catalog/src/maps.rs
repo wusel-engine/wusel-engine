@@ -2,11 +2,12 @@
 
 //! The maps for free play, and what a list shows about them.
 
-use crate::{Language, Text, files::Files, fold, texts::S4Texts};
+use crate::{Language, Text, files::Files, fold, format::is_own, texts::S4Texts};
 use serde::{Deserialize, Serialize};
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
-use wusel_match::GameId;
+use wusel_map::doc::{Document, TextKind};
+use wusel_match::{GameId, lends, setup::MapData};
 
 /// The kind of land that covers most of a map.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -43,6 +44,9 @@ pub struct MapEntry {
     pub source: String,
     pub what: What,
     pub name: Text,
+    /// What else it is called, in its file or by the game: matches on it, and so their savegames, may
+    /// know it by one of these. In the form of [`plain`].
+    pub titles: Vec<String>,
     pub author: Option<String>,
     /// In points of its own game; Settlers II's are four times as wide as
     /// those of III and IV, see [`MapEntry::extent`]. 0 for random maps.
@@ -120,6 +124,7 @@ pub fn random_maps(game: GameId) -> MapEntry {
         game,
         source: source.into(),
         name: Text::own(if game == GameId::S1 { "catalog-random-world" } else { "catalog-random-map" }),
+        titles: Vec::new(),
         author: None,
         width: 0,
         height: 0,
@@ -136,14 +141,7 @@ pub fn random_maps(game: GameId) -> MapEntry {
 /// Folders with a game's maps for free play; the last one is for the
 /// player's own.
 pub(crate) fn folders(game: GameId, files: &mut Files) -> Vec<(PathBuf, bool)> {
-    let names: &[(&str, bool)] = match game {
-        GameId::S1 => &[],
-        GameId::S2 => &[("DATA/MAPS3", false), ("DATA/MAPS4", false), ("WORLDS", true)],
-        GameId::S3 => &[("Map/MULTI", false), ("Map/SINGLE", false), ("Map/User", true)],
-        GameId::Wl => &[("maps", false)],
-        GameId::S4 => &[("Map/Singleplayer", false), ("Map/Multiplayer", false), ("Map/User", true)],
-    };
-    names.iter().filter_map(|&(name, own)| Some((files.find(name)?, own))).collect()
+    lends::map_folders(game).iter().filter_map(|&(name, own)| Some((files.find(name)?, own))).collect()
 }
 
 /// What a map says about itself.
@@ -161,7 +159,14 @@ pub struct Description {
 pub fn describe(map: &MapEntry, folder: Option<&Path>, language: Language) -> Option<Description> {
     // (what is made from a key has nothing to say)
     let path = map.path().filter(|p| wusel_mapkeys::MapKey::from_path(p).is_none())?;
+    let german = language == Language::German;
+    let texts = || Some(S4Texts::open(&mut Files::new(folder?), language));
     let d = match map.source.as_str() {
+        "s4" if is_own(path) => match MapData::open(map.game, path).ok()? {
+            MapData::S4(file) => s4_description(&file, german, texts),
+            _ => return None,
+        },
+        _ if is_own(path) => drawn_description(&wusel_map::file::load(path).ok()?, language),
         "s3" => {
             let file = wusel_formats_s3::map::MapFile::open(path).ok()?;
             let text = |t: Option<String>| crate::texts::tidy(&t.unwrap_or_default());
@@ -173,12 +178,21 @@ pub fn describe(map: &MapEntry, folder: Option<&Path>, language: Language) -> Op
         }
         "s4" => {
             let file = wusel_formats::map::MapFile::open(path).ok()?;
-            let texts = || Some(S4Texts::open(&mut Files::new(folder?), language));
-            s4_description(&file, language == Language::German, texts)
+            s4_description(&file, german, texts)
         }
         _ => return None,
     };
     (d != Description::default()).then_some(d)
+}
+
+/// The texts of a map of the editor: in the player's language, else for everybody, else any.
+fn drawn_description(doc: &Document, language: Language) -> Description {
+    let of = |kind: TextKind| {
+        let all = || doc.info().texts.iter().filter(|t| t.kind == kind && !t.text.trim().is_empty());
+        let found = [language.tag(), "*", "en"].into_iter().find_map(|l| all().find(|t| t.language == l));
+        crate::texts::tidy(found.or_else(|| all().next()).map_or("", |t| &t.text))
+    };
+    Description { title: String::new(), text: of(TextKind::Description), tips: of(TextKind::Tips) }
 }
 
 /// What a map of Widelands says about itself: a folder, or one packed as a file.
@@ -186,6 +200,30 @@ pub(crate) fn wl_info(path: &Path) -> wusel_formats_wl::Result<wusel_formats_wl:
     let mut files = wusel_formats_wl::Files::new();
     files.mount("map", path)?;
     wusel_formats_wl::map::Info::read(&files, "map")
+}
+
+/// One of the texts in a map of Settlers IV.
+pub(crate) fn s4_words(file: &wusel_formats::map::MapFile, kind: u32) -> String {
+    let chunk = file.chunk(kind).filter(|c| c.unpacked_len.unwrap_or(0) < 1 << 20);
+    let data = chunk.and_then(|c| file.unpack(c).ok()).unwrap_or_default();
+    let end = data.iter().position(|&b| b == 0).unwrap_or(data.len());
+    encoding_rs::WINDOWS_1252.decode(&data[..end]).0.trim().to_string()
+}
+
+/// `$NAME$` in place of a text: the game has it as `NAME_DESC`.
+pub(crate) fn s4_key(text: &str) -> Option<String> {
+    let key = text.strip_prefix('$')?.strip_suffix('$')?;
+    Some(format!("{}_DESC", key.strip_suffix("_DESC").unwrap_or(key)))
+}
+
+/// The title in such a text: `title@subtitle@text`.
+pub(crate) fn s4_title(text: &str) -> Option<String> {
+    text.split_once('@').map(|t| plain(t.0)).filter(|t| !t.is_empty())
+}
+
+/// A name to compare with others: on one line, with single spaces.
+pub fn plain(name: &str) -> String {
+    name.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Settlers IV: German texts in parts 11 and 12, the others in 14 and 15.
@@ -196,12 +234,7 @@ fn s4_description(
     german: bool,
     texts: impl FnOnce() -> Option<S4Texts>,
 ) -> Description {
-    let part = |kind: u32| {
-        let chunk = file.chunk(kind).filter(|c| c.unpacked_len.unwrap_or(0) < 1 << 20);
-        let data = chunk.and_then(|c| file.unpack(c).ok()).unwrap_or_default();
-        let end = data.iter().position(|&b| b == 0).unwrap_or(data.len());
-        encoding_rs::WINDOWS_1252.decode(&data[..end]).0.trim().to_string()
-    };
+    let part = |kind: u32| s4_words(file, kind);
     let first = part(11);
     let (mut text, mut tips) = if german { (first.clone(), part(12)) } else { (part(14), part(15)) };
     if let Some(name) = first.strip_prefix('$').and_then(|s| s.strip_suffix('$')) {

@@ -25,7 +25,7 @@ use crate::session::{Hearers, Session};
 use crate::signals::{self, Eye, Paint, Signals};
 use anyhow::Result;
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 use wusel_drawings::pointers::Sign;
 use wusel_input::action::Context;
@@ -117,6 +117,8 @@ pub enum Out {
     Skip(f32),
     Save(String),
     Load(PathBuf),
+    /// The page with all savegames; `load`: to load one, not to save this match.
+    Saves { load: bool },
     /// The same with one key: [`Table::ask_to_load`] first if that would lose something.
     QuickLoad(PathBuf),
     /// The client's own settings screen.
@@ -126,7 +128,9 @@ pub enum Out {
     /// The chains of goods, for this player (counted from 1) and from this kind of building.
     /// `area`: of the window (x, y, width and height), theirs who asked.
     /// `beside`: where the panel is that tells of this building, if it is open.
-    Chains { player: u8, house: Option<String>, area: [u32; 4], beside: [f32; 4] },
+    Chains { seat: usize, player: u8, house: Option<String>, area: [u32; 4], beside: [f32; 4] },
+    /// What somebody did on what lies over their view ([`Table::lay_over`]).
+    Covered(usize, wusel_input::cover::Done),
     /// Everything one can look up.
     Help(Box<wusel_input::lookup::Asked>),
     /// Other pictures instead of the original's, or those again
@@ -142,6 +146,8 @@ pub enum Out {
     /// Put the system's pointer here, in pixels of the window.
     Pointer { x: f32, y: f32 },
     Leave,
+    /// The same, but the client asks first ([`crate::home::saving::ask`]).
+    AskToLeave,
 }
 
 /// 0 (off) to 100.
@@ -261,6 +267,12 @@ pub trait Table {
     fn pointer(&self, _seat: usize) -> Option<(f32, f32)> {
         None
     }
+    /// The building whose window or panel a seat has open: its kind, by its name in the rules, and
+    /// where that is in the window (x, y, width and height).
+    fn house(&self, m: &Match, seat: usize) -> Option<(String, [f32; 4])>;
+    /// Something of the client lies there over the view of a seat, while the match goes on: what
+    /// they do on it is [`Out::Covered`]. (Fingers go by it: the client asks the window itself.)
+    fn lay_over(&mut self, seat: usize, at: Option<[f32; 4]>);
     /// Somebody plays there with their fingers.
     fn touched(&self, _seat: usize) -> bool {
         false
@@ -432,6 +444,7 @@ pub struct Play {
     all: bool,
     format: wgpu::TextureFormat,
     signals: Signals,
+    ear: crate::told::Ear,
     /// Made when somebody gives the first one.
     signs: Option<Paint>,
     /// The buttons for them of every seat.
@@ -519,6 +532,7 @@ impl Play {
             all: false,
             format,
             signals: Signals::default(),
+            ear: Default::default(),
             signs: None,
             fingers: Vec::new(),
             aim: Aim::default(),
@@ -622,7 +636,19 @@ impl Play {
         let file = path.with_extension("s4mp");
         let path = savegame::network_dir().join(file.file_name().unwrap_or_default());
         savegame::save_network_with(&path, m, &crew, self.texture_set, &desk, &roster)?;
+        self.saved_at = m.seconds();
         Ok(path)
+    }
+
+    /// Write one that nobody has asked for.
+    pub(crate) fn keep(&mut self, path: &Path) -> Result<()> {
+        let (desk, crew) = (self.desk(), self.session.crew_memory());
+        savegame::save_with(path, self.session.running(), &crew, self.texture_set, &desk)
+    }
+
+    /// The second at which it was last saved, or was loaded.
+    pub(crate) fn saved_at(&self) -> u64 {
+        self.saved_at
     }
 
     /// Start the replay of this match, if it is to have one.
@@ -881,6 +907,17 @@ impl Play {
         self.table.device_event(id, event);
     }
 
+    /// The part of the window that is a seat's, and the building they have open: [`Table::house`].
+    pub fn open_house(&self, seat: usize) -> Option<([u32; 4], Option<(String, [f32; 4])>)> {
+        let view = self.table.views().into_iter().take(self.seats.len()).nth(seat)?;
+        Some((view.area, self.table.house(self.session.running(), seat)))
+    }
+
+    /// See [`Table::lay_over`].
+    pub fn lay_over(&mut self, seat: usize, at: Option<[f32; 4]>) {
+        self.table.lay_over(seat, at);
+    }
+
     /// The bar of who watches, or goes back in time: before the frame.
     fn watch(&mut self, dt: f32, size: (u32, u32)) {
         self.session.keep_past();
@@ -1011,7 +1048,7 @@ impl Play {
     }
 
     fn pass(&mut self, ms: f32) {
-        if let Some((tick, film)) = self.session.take_turned()
+        if let Some((tick, film)) = self.session.take_turned(&mut self.saved_at)
             && self.replay.as_mut().is_some_and(|r| !r.turn(tick, &film))
         {
             self.record();
@@ -1074,7 +1111,7 @@ impl Play {
                 Out::QuickLoad(path) => {
                     let words = match self.session.is_multiplayer() {
                         true => None,
-                        false => savegame::question(&path, self.session.running(), self.saved_at),
+                        false => savegame::question(&path, self.session.live(), self.saved_at),
                     };
                     if !words.is_some_and(|w| self.table.ask_to_load(w)) {
                         left.push(Out::Load(path));
@@ -1138,6 +1175,7 @@ impl Play {
         self.table.pulse(Pulse::now(i64::try_from(m.seconds()).unwrap_or(i64::MAX), self.session.delay(), speed));
         let wishes = self.table.frame(m, dt, part, size);
         self.look_for_signals(dt);
+        self.listen_to_scripts();
         for out in wishes {
             match out {
                 Out::Point(seat, signal, at) => self.point(seat, signal, at),
@@ -1389,6 +1427,29 @@ impl Play {
                 self.table.mark(i, self.signals.marks(m, s.player));
             }
             self.marked = any;
+        }
+    }
+
+    /// What the scripts of the map and of modes have said.
+    fn listen_to_scripts(&mut self) {
+        let viewers: Vec<Option<u8>> = self.seats.iter().map(|s| s.player).collect();
+        let m = self.session.running();
+        let mut said = Vec::new();
+        for (seat, told) in self.ear.listen(m, &viewers, || names(&self.session, &self.seats)) {
+            let place = |at| viewers[seat].map_or(at, |p| m.place_for(p, at));
+            match told {
+                crate::told::Told::Line { text, at: Some(at), .. } => self.table.signal(seat, &text, place(at).into()),
+                // (all at one screen see these)
+                crate::told::Told::Line { text, at: None, .. } if !said.contains(&text) => {
+                    self.table.message(&text);
+                    said.push(text);
+                }
+                crate::told::Told::Look(at) if seat == 0 => {
+                    let [x, y] = place(at);
+                    self.table.show_place(x, y);
+                }
+                _ => {}
+            }
         }
     }
 

@@ -631,6 +631,8 @@ impl Place {
             Act::Save => self.out.push(Out::Save),
             Act::Load => self.out.push(Out::Load),
             Act::LoadNow => self.out.push(Out::LoadNow),
+            Act::Saves { load } => self.out.push(Out::Saves { load }),
+            Act::AskToLeave => self.out.push(Out::AskToLeave),
             Act::Settings => self.out.push(Out::Settings),
             Act::TryThings => self.out.push(Out::TryThings),
             Act::Chains(house) => {
@@ -638,9 +640,8 @@ impl Place {
                 let house = house.map(|b| a.state.data.buildings[b.index()].object.name.clone());
                 let area = [self.area.x, self.area.y, self.area.w, self.area.h];
                 let top = self.windows.iter().rfind(|w| !w.topic.is_menu()).map(|w| w.id);
-                let at = self.seen.iter().find(|s| Some(s.id) == top).map(|s| s.rect).unwrap_or_default();
-                let beside = [self.area.x as f32 + at[0] * self.k, self.area.y as f32 + at[1] * self.k, at[2] * self.k, at[3] * self.k];
-                self.out.push(Out::Chains { player, house, area, beside });
+                let beside = top.and_then(|id| self.on_screen(id)).unwrap_or_default();
+                self.out.push(Out::Chains { seat: self.number, player, house, area, beside });
             }
             Act::Help => {
                 let asked = crate::told::asked(self, a);
@@ -1294,6 +1295,12 @@ impl Place {
         Some((open, state.things().map(|(id, _)| id).filter(same).collect()))
     }
 
+    /// Where a window lies, in pixels of the whole one.
+    pub fn on_screen(&self, window: u32) -> Option<[f32; 4]> {
+        let [x, y, w, h] = self.seen.iter().find(|s| s.id == window)?.rect.map(|v| v * self.k);
+        Some([self.area.x as f32 + x, self.area.y as f32 + y, w, h])
+    }
+
     /// The kind of the building whose window is open, by its name in the data.
     pub fn open_kind(&self, state: &State) -> Option<String> {
         let (id, _) = self.alike(state)?;
@@ -1399,6 +1406,7 @@ impl Place {
                 Some(Own::Help) => Topic::Encyclopedia,
                 Some(Own::SkipMinute) if !a.mode.network => return self.out.push(Out::SkipMinute),
                 Some(Own::SkipMinute) => return,
+                Some(Own::Quit) if a.options.client_asks => return self.out.push(Out::AskToLeave),
                 Some(Own::Quit) => Topic::Sure(crate::act::Sure::Leave),
                 Some(Own::NewsPlace) => {
                     let all = self.seat.player.map(|p| &a.state.players[usize::from(p)].messages);

@@ -204,6 +204,8 @@ pub enum Action {
     Paint,
     Erase,
     PaintLine,
+    /// Whatever is in the hand goes away: back to looking and selecting.
+    DropTool,
     Pick,
     BrushBigger,
     BrushSmaller,
@@ -409,9 +411,10 @@ const LAB: &[Row] = &[
 ];
 
 const EDITOR: &[Row] = &[
-    (Action::Paint, "paint", "Paint", Use::Hold),
+    (Action::Paint, "paint", "Select, or use the tool", Use::Hold),
     (Action::Erase, "erase", "Erase, lower", Use::Hold),
     (Action::PaintLine, "paint_line", "Line from the last point", Use::Press),
+    (Action::DropTool, "drop_tool", "Put the tool away", Use::Press),
     (Action::Pick, "pick", "Take from the map", Use::Press),
     (Action::BrushBigger, "brush_bigger", "Larger brush", Use::Repeat),
     (Action::BrushSmaller, "brush_smaller", "Smaller brush", Use::Repeat),

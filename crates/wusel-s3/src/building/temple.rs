@@ -92,6 +92,9 @@ fn next_priest(w: &mut World<'_>, id: BuildingId) -> Option<u32> {
         return Some(left.min(LONGEST));
     }
     let (door, player) = (b.door(), b.player);
+    if !w.s.players[usize::from(player)].may_have(MovableKind::Mage) {
+        return Some(LONGEST);
+    }
     if w.g.standing(door) != Standing::Nobody {
         if let Some(there) = w.movable_at(door).map(|m| m.id) {
             w.ask_to_leave(there);
@@ -100,6 +103,7 @@ fn next_priest(w: &mut World<'_>, id: BuildingId) -> Option<u32> {
     }
     let priest = w.add_movable(MovableKind::Mage, player, door);
     w.ask_to_leave(priest);
+    w.made(priest);
     w.notify(Notice::NewPriest { player, movable: priest, at: door });
     let pause = w.s.numbers.house(BuildingKind::BigTemple).pause;
     if let Some(Part::Temple(temple)) = w.s.buildings.get_mut(id).map(|b| &mut b.part) {

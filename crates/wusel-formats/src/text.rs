@@ -105,6 +105,22 @@ impl Texts {
         Ok(Self { strings, names })
     }
 
+    /// Puts the texts of another edition in place of ours, by their names: `names` are those of
+    /// that edition, whose numbers may be others. How many there were.
+    pub fn overlay(&mut self, file: &Path, lang: Language, names: &[String]) -> Result<usize> {
+        let records = parse(&crate::read_file(file)?)?;
+        let ours: std::collections::HashMap<&str, usize> =
+            self.names.iter().enumerate().filter(|(_, n)| !n.is_empty()).map(|(id, n)| (n.as_str(), id)).collect();
+        let mut count = 0;
+        for (raw, name) in records.iter().zip(names).filter(|(raw, _)| !raw.is_empty()) {
+            if let Some(slot) = ours.get(name.as_str()).and_then(|&id| self.strings.get_mut(id)) {
+                *slot = lang.encoding().decode(raw).0.into_owned();
+                count += 1;
+            }
+        }
+        Ok(count)
+    }
+
     pub fn get(&self, id: usize) -> &str {
         self.strings.get(id).map_or("", |s| s.as_str())
     }

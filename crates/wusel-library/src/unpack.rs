@@ -18,9 +18,9 @@ use zip::ZipArchive;
 use zip::result::ZipError;
 
 /// What a map or campaign can consist of; everything else stays packed.
-pub const ENDINGS: [&str; 10] = ["map", "edm", "swd", "wld", "wmf", "rtx", "eng", "ger", "lua", "txt"];
-/// Of these, the maps.
-pub const MAP_ENDINGS: [&str; 5] = ["map", "edm", "swd", "wld", "wmf"];
+pub const ENDINGS: [&str; 11] = ["map", "edm", "swd", "wld", "wmf", "wuselmap", "rtx", "eng", "ger", "lua", "txt"];
+/// Of these, the maps. (The first game has no files for them; its worlds are the editor's own.)
+pub const MAP_ENDINGS: [&str; 6] = ["map", "edm", "swd", "wld", "wmf", "wuselmap"];
 
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {
@@ -66,6 +66,8 @@ pub struct Unpacked {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FileKind {
     Zip,
+    /// A setup program whose files can be read, as GOG has them.
+    Setup,
     Foreign(Foreign),
     /// Perhaps a map.
     Other,
@@ -76,6 +78,7 @@ pub fn kind_of(path: &Path) -> std::io::Result<FileKind> {
     File::open(path)?.take(8).read_to_end(&mut first)?;
     Ok(match &first[..] {
         [b'P', b'K', 3, 4, ..] | [b'P', b'K', 5, 6, ..] => FileKind::Zip,
+        [b'M', b'Z', ..] if wusel_inno::Setup::is_one(path) => FileKind::Setup,
         [b'M', b'Z', ..] => FileKind::Foreign(Foreign::Program),
         [b'R', b'a', b'r', b'!', ..] => FileKind::Foreign(Foreign::Rar),
         [b'7', b'z', 0xbc, 0xaf, ..] => FileKind::Foreign(Foreign::SevenZip),
@@ -121,6 +124,7 @@ pub fn list(archive: &Path, limits: Limits) -> Result<Vec<Listed>> {
     let mut all = match kind_of(archive)? {
         FileKind::Zip => zip_list(&mut open_zip(archive, limits)?)?,
         FileKind::Foreign(Foreign::SevenZip) => seven_zip_list(&open_seven_zip(archive, limits)?),
+        FileKind::Setup => setup_list(&open_setup(archive, limits)?),
         FileKind::Foreign(f) => return Err(Error::ForeignArchive(f)),
         FileKind::Other => return Err(Error::BrokenArchive("no archive".into())),
     };
@@ -137,7 +141,7 @@ pub fn unpack(archive: &Path, to: &Path, keep: &[Keep], limits: Limits, watch: &
     unpack_as(archive, to, if keep.is_empty() { Pick::Maps } else { Pick::Parts(keep) }, limits, watch)
 }
 
-/// The same for zip and 7z, with a choice of what to take.
+/// The same for zip, 7z and setups, with a choice of what to take.
 pub fn unpack_as(archive: &Path, to: &Path, pick: Pick, limits: Limits, watch: &Watch) -> Result<Vec<Unpacked>> {
     let packed = archive.metadata()?.len();
     let most = limits.bytes.min((packed.saturating_mul(RATIO)).max(RATIO_FROM));
@@ -183,6 +187,15 @@ pub fn unpack_as(archive: &Path, to: &Path, pick: Pick, limits: Limits, watch: &
             read.map_err(broken_seven_zip)?;
             if !wanted.is_empty() {
                 return Err(Error::BrokenArchive("files are missing".into()));
+            }
+        }
+        FileKind::Setup => {
+            let setup = open_setup(archive, limits)?;
+            let (wanted, claimed) = choose(&setup_list(&setup), pick, limits, most)?;
+            write.claimed = claimed;
+            let mut unpack = setup.unpack();
+            for (i, name, was) in wanted {
+                write.file(&mut unpack.file(&setup.files()[i]), name, was, watch)?;
             }
         }
         FileKind::Foreign(f) => return Err(Error::ForeignArchive(f)),
@@ -361,6 +374,39 @@ fn broken_seven_zip(e: sevenz_rust2::Error) -> Error {
     }
 }
 
+fn open_setup(archive: &Path, limits: Limits) -> Result<wusel_inno::Setup> {
+    if archive.metadata()?.len() > limits.packed {
+        return Err(Error::TooLarge);
+    }
+    let setup = wusel_inno::Setup::open(archive).map_err(|e| match e {
+        wusel_inno::Error::NotInno => Error::ForeignArchive(Foreign::Program),
+        wusel_inno::Error::Version(v) => {
+            log::info!("{}: {v}", archive.display());
+            Error::ForeignArchive(Foreign::Setup)
+        }
+        wusel_inno::Error::Locked => Error::Encrypted,
+        e => Error::BrokenArchive(e.to_string()),
+    })?;
+    if setup.files().len() > limits.files {
+        return Err(Error::UnsafeArchive("too many files".into()));
+    }
+    // (said before a gigabyte is unpacked)
+    match setup.missing() {
+        Some(part) => Err(Error::Part(part.file_name().unwrap_or_default().to_string_lossy().into_owned())),
+        None => Ok(setup),
+    }
+}
+
+/// Some files are there once for every language, with the same name: the first of them counts.
+fn setup_list(setup: &wusel_inno::Setup) -> Vec<Listed> {
+    let mut there = HashSet::new();
+    let one = |f: &wusel_inno::File| {
+        let again = !there.insert(f.name.to_lowercase());
+        Listed { name: f.name.clone(), bytes: f.bytes, folder: again, link: false, locked: false }
+    };
+    setup.files().iter().map(one).collect()
+}
+
 fn broken(e: ZipError) -> Error {
     match e {
         ZipError::UnsupportedArchive(ZipError::PASSWORD_REQUIRED) => Error::Encrypted,
@@ -421,12 +467,12 @@ fn target(was: &str, pick: Pick) -> Result<Option<String>> {
     if path.split('/').count() > MAX_DEPTH {
         return Err(Error::UnsafeArchive("too many folders in folders".into()));
     }
-    let portable = |name: &str| if name.split('/').all(names::is_portable) { Ok(Some(name.to_string())) } else { Err(bad()) };
+    let kept = |name: &str, fits: fn(&str) -> bool| if name.split('/').all(fits) { Ok(Some(name.to_string())) } else { Err(bad()) };
     match pick {
         Pick::Maps if path.ends_with('/') || !has_ending(&path, &ENDINGS) => Ok(None),
         Pick::Maps => Ok(Some(safe_path(&path))),
         Pick::Pack(wanted) => Ok(wanted(&path).filter(|p| !p.ends_with('/')).map(|p| safe_path(&p))),
-        Pick::Named(name) => name(&path).map_or(Ok(None), |n| portable(&n)),
+        Pick::Named(name) => name(&path).map_or(Ok(None), |n| kept(&n, names::is_file_name)),
         Pick::Parts(keep) => {
             for k in keep {
                 let name = match path.strip_prefix(&k.from) {
@@ -434,7 +480,7 @@ fn target(was: &str, pick: Pick) -> Result<Option<String>> {
                     Some(rest) if k.from.ends_with('/') => format!("{}{rest}", k.to),
                     _ => continue,
                 };
-                return portable(name.trim_end_matches('/'));
+                return kept(name.trim_end_matches('/'), names::is_portable);
             }
             Ok(None)
         }

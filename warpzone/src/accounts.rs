@@ -186,7 +186,8 @@ fn adopt_legacy(id: &str) {
     } else if old.join("saves").is_dir() {
         copied += copy_tree(&old.join("saves"), &dir.join("saves"));
     }
-    for (from, to) in [("progress.cfg", "progress.cfg"), ("settings.cfg", "options.cfg")] {
+    let same = ["progress.cfg", "campaigns.json", "widelands-scenarios.json"].map(|n| (n, n));
+    for (from, to) in same.into_iter().chain([("settings.cfg", "options.cfg")]) {
         let (f, t) = (old.join(from), dir.join(to));
         if f.is_file() && !t.exists() && std::fs::copy(&f, &t).is_ok() {
             copied += 1;
@@ -282,6 +283,7 @@ mod tests {
         std::fs::write(s4.join("saves/old.s4save"), b"x").unwrap();
         std::fs::write(s4.join("saves/network/q.s4mp"), b"y").unwrap();
         std::fs::write(s4.join("progress.cfg"), "won = co_r01\n").unwrap();
+        std::fs::write(s4.join("campaigns.json"), "{}").unwrap();
         std::fs::write(s4.join("settings.cfg"), "language = 1\nfx_volume = 33\nautosave_minutes = 7\n").unwrap();
         let robin = Accounts::at(&wz).create("Robin").unwrap().id;
 
@@ -291,6 +293,7 @@ mod tests {
         assert_eq!(a, wz.join("saves").join(&key[..16]).join("wusel-engine"));
         assert!(a.join("saves/old.s4save").is_file() && a.join("saves/network/q.s4mp").is_file());
         assert!(wusel_engine::campaign::Progress::load().won.contains("co_r01"));
+        assert!(a.join("campaigns.json").is_file(), "how far somebody is in the campaigns comes along");
         wusel_engine::settings::reload();
         let s = wusel_engine::settings::get();
         assert_eq!((s.language, s.fx, s.autosave_minutes), (1, Some(33), 7));

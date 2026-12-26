@@ -338,6 +338,39 @@ fn the_production_chains() {
     assert_eq!(asked(&mut desk), []);
 }
 
+/// Something of the client lies beside the window of a house: what happens on it is for the client, all
+/// else for the match, and the client learns which house is open.
+#[test]
+fn beside_the_window_of_a_house() {
+    use wusel_input::cover::What;
+    let Some(mut desk) = desk_of(&[Some(0)], options()) else { return };
+    let asked = |desk: &mut Desk| -> Vec<What> {
+        std::mem::take(&mut desk.outs).into_iter().filter_map(|o| if let Out::Covered { seat: 0, done } = o { Some(done.what) } else { None }).collect()
+    };
+    let home = Window::House(Point { x: HOMES[0].x, y: HOMES[0].y });
+    let state = desk.state.clone();
+    assert_eq!(desk.table.house(&state, 0), None);
+    desk.table.open(&state, 0, home);
+    desk.wait(0.5);
+    let (name, [x, y, w, h]) = desk.table.house(&state, 0).expect("the open house");
+    assert_eq!(name, "Headquarters");
+    assert!(w > 50.0 && h > 50.0, "{w} x {h}");
+    // (it may as well lie over the window itself)
+    let at = (x + w / 2.0, y + h / 2.0);
+    desk.table.lay_over(0, Some([x, y, w, h]));
+    desk.click(at);
+    assert_eq!(asked(&mut desk), [What::Moved, What::Click { down: true }, What::Click { down: false }]);
+    desk.key(Key::Escape);
+    assert_eq!(asked(&mut desk), [What::Back]);
+    assert!(desk.table.house(&state, 0).is_some(), "the match has heard of nothing");
+    // it is gone
+    desk.table.lay_over(0, None);
+    desk.key(Key::Escape);
+    desk.wait(0.5);
+    assert_eq!(asked(&mut desk), []);
+    assert_eq!(desk.table.house(&state, 0), None);
+}
+
 /// The help tells what the buttons do that can be seen, and which house is open.
 #[test]
 fn all_help() {

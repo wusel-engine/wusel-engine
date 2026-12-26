@@ -57,16 +57,20 @@ pub struct Profile {
     pub pad: PadStyle,
     /// The player has the keyboard, but no mouse: keys move the pointer.
     pub keyboard_alone: bool,
+    /// Map editor: there is always a tool in the hand, the left button puts down and the right
+    /// one takes away. Else the left one selects until a tool is chosen, and the right one moves
+    /// the map and puts the tool away.
+    pub paints: bool,
 }
 
 impl Profile {
     pub fn new(game: Game) -> Profile {
-        Profile { game, extras: true, pad: PadStyle::Strategy, keyboard_alone: false }
+        Profile { game, extras: true, pad: PadStyle::Strategy, keyboard_alone: false, paints: false }
     }
 
     /// As close to the original as possible.
     pub fn vanilla(game: Game) -> Profile {
-        Profile { game, extras: false, pad: PadStyle::Mouse, keyboard_alone: false }
+        Profile { game, extras: false, pad: PadStyle::Mouse, keyboard_alone: false, paints: true }
     }
 }
 
@@ -140,12 +144,13 @@ const KEYS_EDITOR: Table = &[
     ("editor.scroll_down", "ArrowDown"),
     ("editor.scroll_left", "ArrowLeft"),
     ("editor.scroll_right", "ArrowRight"),
-    ("editor.drag_map", "DragMiddle"),
+    ("editor.drag_map", "DragRight, DragMiddle"),
     ("editor.zoom_in", "WheelUp"),
     ("editor.zoom_out", "WheelDown"),
     ("editor.zoom_reset", "Ctrl+Digit0"),
     ("editor.paint", "MouseLeft"),
-    ("editor.erase", "MouseRight, Ctrl+MouseLeft"),
+    ("editor.erase", "Ctrl+MouseLeft"),
+    ("editor.drop_tool", "MouseRight"),
     ("editor.paint_line", "Shift+MouseLeft"),
     ("editor.pick", "'i', MouseMiddle"),
     ("editor.brush_bigger", "Shift+WheelUp, '+', NumpadAdd"),
@@ -180,6 +185,13 @@ const KEYS_EDITOR: Table = &[
     ("editor.tool_7", "Digit7"),
     ("editor.tool_8", "Digit8"),
     ("editor.tool_9", "Digit9"),
+];
+
+/// Instead of these for whoever wants the mouse to work as in the editors of the originals.
+const EDITOR_PAINTS: Table = &[
+    ("editor.drag_map", "DragMiddle"),
+    ("editor.erase", "MouseRight, Ctrl+MouseLeft"),
+    ("editor.drop_tool", ""),
 ];
 
 /// Instead of the keys above, for a player who has only the keyboard.
@@ -294,9 +306,9 @@ const LEADS_NOT: &[&str] = &["match.building_sites", "match.messages"];
 /// All defaults of a profile. An action may appear more than once.
 pub fn table(p: Profile) -> Vec<(&'static str, Vec<Chord>)> {
     let mut rows: Vec<(&str, &str)> = [KEYS, KEYS_EDITOR].concat();
-    if p.keyboard_alone {
-        rows.retain(|(id, _)| !KEYS_ALONE.iter().any(|(own, _)| own == id));
-        rows.extend(KEYS_ALONE);
+    for (_, instead) in [(p.paints, EDITOR_PAINTS), (p.keyboard_alone, KEYS_ALONE)].into_iter().filter(|i| i.0) {
+        rows.retain(|(id, _)| !instead.iter().any(|(own, _)| own == id));
+        rows.extend(instead);
     }
     rows.extend(PAD);
     if p.pad == PadStyle::Mouse {
@@ -320,7 +332,7 @@ mod tests {
             for extras in [false, true] {
                 for pad in [PadStyle::Strategy, PadStyle::Mouse] {
                     for keyboard_alone in [false, true] {
-                        v.push(Profile { game, extras, pad, keyboard_alone });
+                        v.push(Profile { game, extras, pad, keyboard_alone, paints: !extras });
                     }
                 }
             }

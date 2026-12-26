@@ -534,7 +534,9 @@ impl Foot<'_> {
         let act = main_act(self.page);
         let back = self.page.back.as_ref().map(|word| (word, self.wide(word, 0.35, theme)));
         let from = self.left + back.map_or(0.0, |b| b.1 + GAP);
-        let to = self.right - act.map_or(0.0, |i| self.wide(&i.name, 0.6, theme) + GAP);
+        let ready = |i: &Item| matches!(i.sign, Some(Sign::Ready | Sign::Unready));
+        let act_wide = |i: &Item| self.wide(&i.name, 0.6, theme) + if ready(i) { 44.0 } else { 0.0 };
+        let to = self.right - act.map_or(0.0, |i| act_wide(i) + GAP);
         let (what, more) = if to - from >= MORE { usual::inside_apart(self.page, room, theme) } else { (usual::inside(self.page, room, theme, None), None) };
         // a stick leads from each to the next, however far that is
         let button = |i: Id, name: &str| press(i, row(vec![label(name).lines(1).centered().wide()]));
@@ -557,11 +559,16 @@ impl Foot<'_> {
             stage.put(n, from, self.y, MORE, self.high);
         }
         if let Some(i) = act {
-            let mut n = acts(i, button(i.id, &i.name).plate(Plate::Main));
+            // (whether somebody is ready is a field that is green or red)
+            let what = match i.sign {
+                Some(s) if ready(i) => press(i.id, row(vec![sign(s, 34.0), label(&i.name).lines(1).centered().wide()])),
+                _ => button(i.id, &i.name),
+            };
+            let mut n = acts(i, what.plate(Plate::Main));
             if let Some(last) = between.or(back.map(|_| BACK)) {
                 n = n.way(Dir::Left, last);
             }
-            let w = self.wide(&i.name, 0.6, theme);
+            let w = act_wide(i);
             stage.put(n, self.right - w, self.y, w, self.high);
         }
         what

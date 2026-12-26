@@ -229,4 +229,5 @@ fn launch(w: &mut World<'_>, id: BuildingId) {
     }
     w.reopen_stacks(id);
     w.notify(Notice::ShipFinished { player, movable: ship, at: site.at });
+    w.made(ship);
 }

@@ -62,7 +62,8 @@ pub fn intro(game: GameId) -> Option<Intro> {
 }
 
 /// The video file for table index `i` in the current language; falls back
-/// to the other folders (the Gold Edition has only `Video\`, in English).
+/// to the other folders (the Gold Edition has only `Video\`, in English). A
+/// copy of the game that has it in this language goes first.
 pub fn path(game_dir: &Path, i: usize) -> Option<PathBuf> {
     let (de, en, fr) = *NAMES.get(i)?;
     let first = match crate::settings::language().0 {
@@ -71,9 +72,8 @@ pub fn path(game_dir: &Path, i: usize) -> Option<PathBuf> {
         _ => en,
     };
     let en_in_video = en.replace("VideoEN/", "Video/");
-    [first, en, &en_in_video, de]
-        .into_iter()
-        .find_map(|rel| crate::audio::music::find_ci(game_dir, rel))
+    let copies = wusel_match::lends::films(game_dir, crate::settings::language().0);
+    copies.iter().find_map(|copy| [first, en, &en_in_video, de].into_iter().find_map(|rel| crate::audio::music::find_ci(copy, rel)))
 }
 
 /// Video before starting campaign mission `mission` (0-based) of `campaign`.

@@ -8,6 +8,7 @@ use std::path::PathBuf;
 
 use wusel_formats_wl::growth::probability_to_grow;
 use wusel_formats_wl::map::{Info, Map};
+use wusel_formats_wl::save::zip;
 use wusel_formats_wl::{Error, Files, Options, load};
 
 /// A map of 4 × 2 nodes in the newest format.
@@ -239,4 +240,57 @@ fn original_maps() {
         let average = chances.iter().sum::<f64>() / chances.len().max(1) as f64;
         println!("  {} trees, average chance {average:.3}", chances.len());
     }
+}
+
+/// What a map tells is the same after writing it.
+fn written(map: &Map, old: BTreeMap<String, Vec<u8>>) -> Map {
+    let packed = zip(&map.write(&old).unwrap());
+    let mut files = Files::new();
+    files.mount_zip("map", packed.clone()).unwrap();
+    let new = Map::read(&files, "map").unwrap();
+    // Again from what was written: nothing moves.
+    assert!(zip(&new.write(&files.all("map").unwrap()).unwrap()) == packed);
+    new
+}
+
+#[test]
+fn maps_are_written() {
+    let mut map = read(small()).unwrap();
+    let new = written(&map, small());
+    map.info.origin.needs_game = Some("1.2".into());
+    assert_eq!(new, map);
+    // Without the old files only what no field holds is missing.
+    let new = written(&map, BTreeMap::new());
+    map.objectives.clear();
+    map.allowed_buildings.clear();
+    map.scripts.clear();
+    map.info.scenario = false;
+    assert_eq!(new, map);
+}
+
+#[test]
+fn original_maps_are_written() {
+    let Some(data) = std::env::var_os("WUSEL_DATA_WL").map(PathBuf::from) else {
+        return;
+    };
+    let mut folders = vec![data.join("maps"), data.join("campaigns")];
+    let mut count = 0;
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.extension().is_none_or(|e| e != "wmf") {
+                folders.extend(path.is_dir().then_some(path));
+                continue;
+            }
+            let mut files = Files::new();
+            files.mount("map", &path).unwrap();
+            let mut map = Map::read(&files, "map").unwrap();
+            let mut new = written(&map, files.all("map").unwrap());
+            new.info.origin.needs_game = map.info.origin.needs_game.take();
+            map.info.origin.needs_game = new.info.origin.needs_game.clone();
+            assert!(new == map, "{}", path.display());
+            count += 1;
+        }
+    }
+    assert!(count > 0);
 }

@@ -24,9 +24,9 @@ fn list(title: String, all: Vec<Node>) -> Page {
 
 pub fn main(ask: &Ask) -> Page {
     let mut all = vec![ask.entry(&menu("options"), ask.t("Options"), Act::Then(Box::new(Act::Settings)))];
-    all.push(ask.entry(&menu("save_game"), ask.t("Save Game"), Act::Then(Box::new(Act::Save))));
+    all.push(ask.entry(&menu("save_game"), ask.t("Save Game"), Act::Then(Box::new(if ask.options.client_saves { Act::Saves { load: false } } else { Act::Save }))));
     if !ask.mode.network {
-        all.push(ask.entry(&menu("load_game"), ask.t("Load Game"), Act::Then(Box::new(Act::Load))));
+        all.push(ask.entry(&menu("load_game"), ask.t("Load Game"), Act::Then(Box::new(if ask.options.client_saves { Act::Saves { load: true } } else { Act::Load }))));
     }
     if let Some(words) = &ask.options.chains {
         let picture = "images/wui/stats/menu_tab_wares_production.png";
@@ -38,7 +38,8 @@ pub fn main(ask: &Ask) -> Page {
     if let Some(words) = &ask.options.report {
         all.push(ask.entry(&menu("message_new"), words.clone(), Act::Then(Box::new(Act::Report))));
     }
-    all.push(ask.entry(&menu("exit"), ask.t("Exit Game"), ask.open(Topic::Sure(crate::act::Sure::Leave))));
+    let leave = if ask.options.client_asks { Act::Then(Box::new(Act::AskToLeave)) } else { ask.open(Topic::Sure(crate::act::Sure::Leave)) };
+    all.push(ask.entry(&menu("exit"), ask.t("Exit Game"), leave));
     list(ask.t("Main Menu"), all)
 }
 

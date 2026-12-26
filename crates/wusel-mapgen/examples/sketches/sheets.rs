@@ -47,7 +47,7 @@ pub type Draw = fn(&mut Pen);
 use Paint::*;
 
 /// Name, players, and how it is drawn.
-pub const SHEETS: [(&str, i32, Draw); 10] = [
+pub const SHEETS: [(&str, i32, Draw); 11] = [
     ("islands", 4, |p| {
         // one island for each player
         p.all(Water);
@@ -121,4 +121,14 @@ pub const SHEETS: [(&str, i32, Draw); 10] = [
         p.line(Forest, 14, &[(20, 58), (24, 66)]);
         p.line(Forest, 14, &[(78, 58), (74, 68)]);
     }),
+    ("flags", 5, |p| {
+        // nearly nothing but where everybody begins, not evenly at all
+        p.line(Water, 12, &[(4, 96), (30, 90), (60, 94)]);
+        p.line(Mountain, 11, &[(44, 46), (58, 40)]);
+        for (n, (x, y)) in FLAGS.into_iter().enumerate() {
+            p.start(n, x, y);
+        }
+    }),
 ];
+
+pub const FLAGS: [(i32, i32); 5] = [(24, 24), (74, 22), (80, 60), (52, 72), (22, 62)];

@@ -16,11 +16,11 @@ use crate::production::mine_kind;
 
 const FOODS: [u8; 3] = [good::FISH, good::MEAT, good::BREAD];
 /// Raw materials, as in `EXPAND_CODES`.
-const COAL: i32 = 16;
-const IRON: i32 = 32;
-const GOLD: i32 = 48;
+pub(super) const COAL: i32 = 16;
+pub(super) const IRON: i32 = 32;
+pub(super) const GOLD: i32 = 48;
 const SULFUR: i32 = 64;
-const MOUNTAIN_STONES: i32 = 80;
+pub(super) const MOUNTAIN_STONES: i32 = 80;
 pub(super) const ROCKS: i32 = 96;
 /// With less of something in its ground than this it goes for more.
 pub(super) const LITTLE: u32 = 40;
@@ -29,8 +29,6 @@ const BREAD_EACH: i32 = 14;
 const MEAT_EACH: i32 = 20;
 /// So much of a food is more than those need who like it best.
 const SPARE_FOOD: u32 = 10;
-/// Fish in the count of what the buildings can make, for every mine whose people eat.
-const FISH_EACH: i32 = 42;
 const MOST_FISH: i32 = 160;
 /// Boards it shall be able to make at least when it is short of them, whatever its tribe builds
 /// with.
@@ -45,9 +43,6 @@ const IDLE: usize = 8;
 const KEEPS: usize = 25;
 /// With fewer than this the next house comes before (almost) everything else.
 const FEW: u32 = 25;
-/// As long as so many carriers have nothing to do, besides those there are weapons for, it wants
-/// no other house: what that takes is worth more elsewhere.
-const SPARE: usize = 30;
 /// Digs in a hundred that bring something at a usual place, as long as nobody has dug.
 const USUALLY_FOUND: i32 = 55;
 /// With fewer than this it is not worth the food.
@@ -170,8 +165,8 @@ impl EcoAi {
         match good_ {
             good::BOARD if short(good::BOARD) => v.max(BOARDS) + later(20_000, 100),
             good::STONE if short(good::STONE) => v + later(6000, 60),
-            good::SWORD if war => v + later(10_000, 200),
-            good::GOLDBAR if war => v + later(16_000, 75),
+            good::SWORD if war => v + later(10_000, pa.skill().weapons),
+            good::GOLDBAR if war => v.max(pa.skill().first_gold) + later(16_000, pa.skill().gold),
             _ if t > 5000 => v.max(Self::food_for_mines(pa, good_)),
             _ => v,
         }
@@ -191,10 +186,12 @@ impl EcoAi {
         Self::idle(g, player, pa, IDLE) < IDLE
     }
 
-    /// It could do with another house: soon nobody will be left for the weapons there are.
+    /// It could do with another house: soon nobody will be left for the weapons there are. (What a
+    /// house takes is worth more elsewhere as long as many carriers have nothing to do.)
     pub(super) fn wants_people(g: &Game, player: u8, pa: &PlayerAi) -> bool {
         let weapons = (pa.census.stock(good::SWORD) + pa.census.stock(good::BOW)).min(50) as usize;
-        Self::idle(g, player, pa, SPARE + weapons) < SPARE + weapons
+        let enough = weapons + pa.skill_if_sturdy(g).spare as usize;
+        Self::idle(g, player, pa, enough) < enough
     }
 
     /// It has too few people to carry things, or to make soldiers of.
@@ -229,16 +226,32 @@ impl EcoAi {
 
     /// The same, whoever plays.
     pub(super) fn lacks_work(pa: &PlayerAi, btype: u16) -> bool {
-        let workshop = matches!(btype, b::MILL | b::BAKERY | b::SMELTIRON | b::SMELTGOLD | b::TOOLSMITH | b::WEAPONSMITH);
-        let lacks = |k: &u8| !matches!(*k, 0 | good::WATER) && pa.census.stock(*k) < LIES_ABOUT;
+        Self::work_for(pa, btype, 1) == 0
+    }
+
+    /// So many more of a kind of workshop would have something to work with, if `at_once` of them
+    /// may be planned and built at the same time.
+    pub(super) fn work_for(pa: &PlayerAi, btype: u16, at_once: usize) -> usize {
         let (all, built) = (pa.census.count(btype), pa.census.built(btype));
-        let enough = || all > built || prod(btype).is_some_and(|p| p.inputs.iter().any(lacks));
-        workshop && all > 0 && enough()
+        if !matches!(btype, b::MILL | b::BAKERY | b::SMELTIRON | b::SMELTGOLD | b::TOOLSMITH | b::WEAPONSMITH) || all == 0 {
+            return at_once;
+        }
+        let inputs = prod(btype).map_or([0; 2], |p| p.inputs);
+        let lies = inputs.iter().filter(|k| !matches!(**k, 0 | good::WATER)).map(|k| (pa.census.stock(*k) / LIES_ABOUT) as usize).min();
+        lies.unwrap_or(at_once).min(at_once).saturating_sub(all - built)
     }
 
     /// There is hardly anything to eat for the people of one more mine of a kind.
     pub(super) fn lacks_food(pa: &PlayerAi, btype: u16) -> bool {
-        mine_kind(btype).is_some() && pa.census.count(btype) > 0 && FOODS.iter().map(|f| pa.census.stock(*f)).sum::<u32>() < SPARE_FOOD
+        Self::food_for(pa, btype, 1) == 0
+    }
+
+    /// The people of so many more mines of a kind would find something to eat, at most `most`.
+    pub(super) fn food_for(pa: &PlayerAi, btype: u16, most: usize) -> usize {
+        if mine_kind(btype).is_none() || pa.census.count(btype) == 0 {
+            return most;
+        }
+        most.min((FOODS.iter().map(|f| pa.census.stock(*f)).sum::<u32>() / SPARE_FOOD) as usize)
     }
 
     /// The people in its mines of a kind have nothing to eat: another one is of no use.
@@ -349,7 +362,7 @@ impl EcoAi {
             // (there long before any bread)
             good::FISH if must_eat => {
                 let mines = has(b::COALMINE) + has(b::IRONMINE) + has(b::GOLDMINE) + has(b::SULFURMINE);
-                (FISH_EACH * (1 + mines)).min(MOST_FISH)
+                (pa.skill().fish * (1 + mines)).min(MOST_FISH)
             }
             _ => 0,
         }
@@ -419,6 +432,16 @@ mod tests {
         let mut original = town(&[(b::SMELTIRON, true)], 0);
         original.steer = None;
         assert!(!EcoAi::has_no_work(&original, b::SMELTIRON), "only steered ones think of it");
+    }
+
+    #[test]
+    fn several_workshops_at_once_with_work_for_them() {
+        let more = |buildings: &[(u16, bool)], each: u32| EcoAi::work_for(&town(buildings, each), b::SMELTIRON, 4);
+        assert_eq!(more(&[], 0), 4, "nobody knows yet");
+        let (one, two) = ([(b::SMELTIRON, true)], [(b::SMELTIRON, true), (b::SMELTIRON, false)]);
+        assert_eq!([0, 11, 12, 100].map(|n| more(&one, n)), [0, 1, 2, 4]);
+        assert_eq!([6, 12, 100].map(|n| more(&two, n)), [0, 1, 3], "one is being built");
+        assert_eq!([9, 10, 35].map(|n| EcoAi::food_for(&town(&[(b::COALMINE, true)], n), b::COALMINE, 4)), [2, 3, 4], "three kinds of food");
     }
 
     #[test]

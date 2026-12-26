@@ -1125,13 +1125,25 @@ impl Ui {
         out.push(Action::Set(s, value));
     }
 
+    /// What the client shows instead of this window.
+    fn elsewhere(&self, w: Window) -> Option<Action> {
+        match w {
+            Window::Save | Window::Load if self.options.client_saves => Some(Action::Saves { load: w == Window::Load }),
+            Window::EndGame if self.options.client_asks => Some(Action::AskToLeave),
+            _ => None,
+        }
+    }
+
     /// Does what a control of the window `id` stands for.
     fn run(&mut self, game: &dyn Game, id: u32, act: Act, out: &mut Vec<Action>) {
         let Some(i) = self.index(id) else {
             // The window closed itself with the first of several acts.
             match act {
                 Act::Game(a) => out.push(a),
-                Act::Open(w) => self.open(game, w),
+                Act::Open(w) => match self.elsewhere(w) {
+                    Some(a) => out.push(a),
+                    None => self.open(game, w),
+                },
                 _ => {}
             }
             return;
@@ -1156,7 +1168,10 @@ impl Ui {
                     self.run(game, id, a, out);
                 }
             }
-            Act::Open(w) => self.toggle(game, w),
+            Act::Open(w) => match self.elsewhere(w) {
+                Some(a) => out.push(a),
+                None => self.toggle(game, w),
+            },
             Act::Close => self.close(i),
             Act::Tab(n) => {
                 (s.tab, s.fold, s.scroll) = (n, 0, 0);
@@ -1336,9 +1351,18 @@ impl Ui {
             Key::ReadMe => return open(self, Window::ReadMe),
             Key::Music => return open(self, Window::Music),
             Key::GameMenu => return open(self, Window::GameMenu),
-            Key::Load => return open(self, Window::Load),
-            Key::Save => return open(self, Window::Save),
-            Key::Quit => return open(self, Window::EndGame),
+            Key::Load | Key::Save | Key::Quit => {
+                let w = match key {
+                    Key::Load => Window::Load,
+                    Key::Save => Window::Save,
+                    _ => Window::EndGame,
+                };
+                match self.elsewhere(w) {
+                    Some(a) if !self.is_modal(game) => out.push(a),
+                    Some(_) => {}
+                    None => return open(self, w),
+                }
+            }
             Key::Productivity => out.push(Action::ToggleProductivity),
             Key::Headquarters => out.extend(game.headquarters().map(Action::GoTo)),
             Key::LastPlace => out.push(Action::GoBack),

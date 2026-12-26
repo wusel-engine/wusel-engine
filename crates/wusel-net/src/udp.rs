@@ -1286,7 +1286,8 @@ pub mod discovery {
     impl LanGame {
         /// Why we cannot join it.
         pub fn apart(&self) -> Option<Why> {
-            Release::own().apart(&self.release, &[self.advert.game])
+            // (whether its map has a script turns out when we come in)
+            Release::own().apart(&self.release, &[self.advert.game], false)
         }
     }
 

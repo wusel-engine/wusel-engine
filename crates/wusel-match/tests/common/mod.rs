@@ -4,11 +4,12 @@
 //! example `crowd`.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Once};
 use wusel_map::doc::Game;
 use wusel_mapgen::Recipe;
 use wusel_match::setup::{MapData, Setup, Tribe};
-use wusel_match::starts::{Kind, Node, Spots};
+use wusel_match::starts::{Kind, Node};
 use wusel_match::{GameId, Match, Rulebook, ai, files};
 
 pub struct Crowd {
@@ -24,28 +25,6 @@ pub fn computers() {
         wusel_ai_s3::register();
         wusel_ai_wl::register();
     });
-}
-
-/// The map of Widelands with the most room to begin among the largest ones (this engine cannot
-/// make any yet).
-fn roomiest(folder: &Path) -> Option<MapData> {
-    let (mut all, mut folders) = (Vec::new(), vec![folder.join("maps")]);
-    while let Some(f) = folders.pop() {
-        for p in std::fs::read_dir(&f).ok()?.flatten().map(|e| e.path()) {
-            if p.extension().is_some_and(|e| e == "wmf") {
-                let Ok(map) = MapData::open(GameId::Wl, &p) else { continue };
-                let MapData::Wl(m) = &map else { continue };
-                all.push((u64::from(m.info.width) * u64::from(m.info.height), p, map));
-            } else if p.is_dir() {
-                folders.push(p);
-            }
-        }
-    }
-    all.sort_by(|a, b| (b.0, &a.1).cmp(&(a.0, &b.1)));
-    let room = |map: &MapData| Spots::of(map, &Rulebook::default()).map_or(0, |s| s.room.iter().filter(|r| **r).count());
-    let best = all.into_iter().take(6).max_by_key(|(_, _, map)| room(map))?;
-    eprintln!("{}", best.1.file_name().unwrap_or_default().display());
-    Some(best.2)
 }
 
 /// The map side by side with itself until it is at least `size` nodes wide and high.
@@ -65,20 +44,24 @@ fn land(game: GameId, size: u16) -> Option<MapData> {
             let world = (4..8).find(|n| 32 << (n / 2) >= size).unwrap_or(8);
             return MapData::open(game, &PathBuf::from(format!("8667715887436237-{world}.s1world"))).ok();
         }
-        GameId::Wl => return roomiest(&files::folder(game)?).map(|map| repeated(map, size)),
+        GameId::Wl => Game::Widelands,
         GameId::S2 => Game::S2,
         GameId::S3 => Game::S3,
         GameId::S4 => Game::S4,
     };
     // (more than the generator makes is the same land several times)
-    let made = (0..).map(|n| size.div_ceil(1 << n)).find(|s| *s <= 1024).unwrap();
+    let most = if of == Game::Widelands { 512 } else { 1024 };
+    let made = (0..).map(|n| size.div_ceil(1 << n)).find(|s| *s <= most).unwrap();
     let mut recipe = Recipe::new(of, "quiet otter 7");
     recipe.set("size", i32::from(made)).unwrap();
     recipe.set("style", "continent").unwrap();
     let map = wusel_mapgen::generate(&recipe).unwrap();
     let bytes = wusel_map::formats::for_playing(&map.doc).unwrap();
+    // (several tests may make the same at once)
+    static NUMBER: AtomicU32 = AtomicU32::new(0);
+    let number = NUMBER.fetch_add(1, Ordering::Relaxed);
     let path = PathBuf::from(std::env::var_os("CARGO_TARGET_TMPDIR").unwrap_or_else(|| std::env::temp_dir().into()))
-        .join(format!("wusel-crowd-{}-{of:?}-{size}", std::process::id()));
+        .join(format!("wusel-crowd-{}-{number}-{of:?}-{size}", std::process::id()));
     std::fs::write(&path, bytes).unwrap();
     let map = MapData::open(game, &path);
     let _ = std::fs::remove_file(&path);

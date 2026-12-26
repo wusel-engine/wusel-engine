@@ -96,11 +96,14 @@ pub enum Wanted {
     Shelf(Option<String>),
     /// Where the program is to go (`setup.rs`).
     Place { portable: bool },
+    /// Where to put one's own edition (`edition.rs`).
+    Edition,
 }
 
 /// In place of the tag of a game: the folder for the program.
 const INSTALLED: &str = "setup";
 const PORTABLE: &str = "setup-portable";
+const EDITION: &str = "setup-edition";
 
 /// What came of the system's window for folders.
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
@@ -265,6 +268,7 @@ impl Home {
                 Wanted::Files(_) => (tr!("hand-files-title"), None),
                 Wanted::Shelf(_) => (tr!("hand-folder-title"), None),
                 Wanted::Place { .. } => (tr!("setup-folder-title"), None),
+                Wanted::Edition => (tr!("edition-folder-title"), None),
             };
             dialog(window, title, near, matches!(what, Wanted::Files(_))).map(Some)
         };
@@ -281,6 +285,7 @@ impl Home {
             Wanted::Game(tag) => self.menu.type_folder(&mut self.ui, tag),
             Wanted::Shelf(_) => self.menu.type_folder(&mut self.ui, ""),
             Wanted::Place { portable } => self.menu.type_folder(&mut self.ui, if *portable { PORTABLE } else { INSTALLED }),
+            Wanted::Edition => self.menu.type_folder(&mut self.ui, EDITION),
             Wanted::Files(_) => self.error(&tr!("hand-no-window")),
         }
     }
@@ -289,13 +294,30 @@ impl Home {
     pub(super) fn look_folder(&mut self) {
         let Some(answer) = self.asked.as_ref().and_then(Asked::answer) else { return };
         let Some(asked) = self.asked.take() else { return };
-        match (answer, asked.what) {
+        self.chosen(answer, asked.what);
+    }
+
+    /// For a script, which has no window: the question stays open.
+    pub(super) fn keep_question(&mut self, what: Wanted) {
+        self.asked = Some(Asked { what, since: Instant::now(), from: None });
+    }
+
+    /// The script's answer to it. False: nobody has asked for a folder.
+    pub(super) fn answer_with(&mut self, folder: &Path) -> bool {
+        let Some(asked) = self.asked.take_if(|a| a.from.is_none() && !matches!(a.what, Wanted::Files(_))) else { return false };
+        self.chosen(Answer::Folder(folder.into()), asked.what);
+        true
+    }
+
+    fn chosen(&mut self, answer: Answer, what: Wanted) {
+        match (answer, what) {
             (Answer::Folder(folder), Wanted::Game(tag)) => self.take_folder(&tag, &folder),
             (Answer::Folder(folder), Wanted::Files(source) | Wanted::Shelf(source)) => self.hand_over(vec![folder], source, false),
             (Answer::Files(files), Wanted::Files(source) | Wanted::Shelf(source)) => self.hand_over(files, source, false),
             (Answer::Files(files), Wanted::Game(_)) => self.hand_over(files, None, false),
             (Answer::Folder(folder), Wanted::Place { portable }) => self.setup_folder(&folder, portable),
-            (Answer::Files(_), Wanted::Place { .. }) => {}
+            (Answer::Folder(folder), Wanted::Edition) => self.edition_folder(&folder),
+            (Answer::Files(_), Wanted::Place { .. } | Wanted::Edition) => {}
             (Answer::Elsewhere, _) => self.error(&tr!("folder-elsewhere")),
             (Answer::Closed, _) => {}
             (Answer::Nothing, what) => self.no_window(&what),
@@ -305,6 +327,12 @@ impl Home {
     /// The folder of a game as text (`tag` empty: whatever is in it), or none:
     /// look for it again.
     pub(super) fn folder(&mut self, tag: &str, folder: &str) {
+        if tag == EDITION {
+            if !folder.trim().is_empty() {
+                self.edition_folder(&typed(folder));
+            }
+            return;
+        }
         if [INSTALLED, PORTABLE].contains(&tag) {
             if !folder.trim().is_empty() {
                 self.setup_folder(&typed(folder), tag == PORTABLE);

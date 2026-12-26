@@ -30,7 +30,7 @@ impl World<'_> {
         }
         let r = self.read();
         let Some(data) = data::building(self.s.players[usize::from(player)].people, kind) else { return false };
-        r.effort_on(data, at, |p| self.g.owner(p).is_none_or(|o| o == player)).is_some()
+        r.effort_where(data, at, |p| self.g.owner(p).is_none_or(|o| o == player)).is_some()
     }
 
     /// A house of the player, finished or only its site; a soldier moves into a tower. False: there

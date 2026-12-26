@@ -42,7 +42,7 @@ impl Menu {
     /// What this machine needs to go on in the room it is in.
     pub(crate) fn release_here(&self) -> Option<&Needs> {
         let machine = self.world.machine;
-        let of_ours = |p: Problem| matches!(p, Problem::Release { machine: m, .. } if m == machine);
+        let of_ours = |p: Problem| matches!(p, Problem::Release { machine: m, .. } | Problem::Scripts { machine: m } if m == machine);
         self.world.lobby.needs.as_ref().filter(|_| machine > 0 && self.world.setup.as_ref().is_some_and(|s| s.problems().into_iter().any(of_ours)))
     }
 

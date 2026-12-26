@@ -2,7 +2,7 @@
 
 //! What the client has to do.
 
-use crate::world::{Door, Mark, Memory, Mind, Plan, Preset, Recipe};
+use crate::world::{Away, Door, Mark, Memory, Mind, Plan, Preset, Recipe};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use wusel_mapkeys::MapKey;
@@ -93,6 +93,8 @@ pub enum Out {
     FetchSave(String),
     RenameSave { id: String, name: String },
     DeleteSave(String),
+    /// The match under the pages, under this name; one of the same name is replaced.
+    SaveMatch(String),
     WatchReplay(String),
     /// Open a room in which everybody watches it together: show the page `loading` until it begins.
     ShowReplay { id: String, door: Door },
@@ -136,6 +138,8 @@ pub enum Out {
     NewMap { game: GameId, width: u32, height: u32, players: u8, ground: String },
     /// The editor with an empty sheet, for a map of this kind.
     NewSketch { game: GameId, width: u32, height: u32, players: u8 },
+    /// Look again which modes there are (`World::modes`), and refresh.
+    Modes,
     // ---- computer players made here ----
     /// Open the editor for a new one, or for this one: answer with
     /// `Menu::insert`.
@@ -265,6 +269,8 @@ pub enum Out {
     GiveUp(u8),
     /// The match under the pages has ended (`World::ended`): away from it, or stay there.
     Ended { leave: bool },
+    /// Somebody was about to leave the match under the pages.
+    Away(Away),
     /// Something for this player of the match below, one of `Somebody::tricks`; `debug`: the
     /// debug view, for whoever asks.
     Trick { player: u8, trick: String },
@@ -275,6 +281,8 @@ pub enum Out {
     Installing(SetupStep),
     /// Copies of the games in our own folder (`World::own_copies`).
     Own(OwnStep),
+    /// Everything in one folder or file (`World::edition`).
+    Edition(EditionStep),
 }
 
 /// What the page `own-copies` asks for.
@@ -288,6 +296,19 @@ pub enum OwnStep {
     Stop,
     /// Delete the copies and use the games where they were again.
     Drop,
+}
+
+/// What the page `edition` asks for; what is wanted is switched on in `World::edition`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EditionStep {
+    /// What there is and how large it is.
+    Look,
+    /// Where to.
+    Choose,
+    Make { zip: bool },
+    /// From this folder onto the computer.
+    Settle,
+    Stop,
 }
 
 /// What the page `setup` asks for; the switches are in `World::installing`.

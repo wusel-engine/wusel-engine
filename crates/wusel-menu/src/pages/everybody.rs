@@ -5,7 +5,7 @@
 
 use crate::menu::Menu;
 use wusel_match::{
-    ai::{self, Computer, Temper},
+    ai::{self, Cheat, Computer, Temper},
     setup::Setup,
 };
 use wusel_ui::{
@@ -77,6 +77,14 @@ impl Menu {
         (all, at)
     }
 
+    /// Whether all computer players start with more. `None`: nobody can.
+    fn start_of_all(s: &Setup, now: &Computer) -> Option<bool> {
+        let can = |c: &Computer| ai::find(c).is_some_and(|a| a.about().choices.contains(&Cheat::Start));
+        let all: Vec<Computer> = s.computer_places().into_iter().filter_map(|n| s.place(n)?.computer.clone()).filter(can).collect();
+        let all = if all.is_empty() { vec![now.clone()] } else { all };
+        all.iter().any(can).then(|| all.iter().all(|c| c.cheats.contains(&Cheat::Start)))
+    }
+
     pub(crate) fn all_sheet(&self) -> Option<Page> {
         let s = self.world.setup.as_ref().filter(|_| self.all_open())?;
         let now = self.computer_of_all(s);
@@ -105,6 +113,10 @@ impl Menu {
                 names.push(self.t("all-teams-own"));
             }
             page = page.with("temper", Body::Pick(self.pick("all-temper", "all-temper", names, at.unwrap_or(Temper::ALL.len()))));
+        }
+        if let Some(on) = now.as_ref().and_then(|c| Menu::start_of_all(s, c)) {
+            let more = Entry::new(self.id("all-start"), &self.t("cheat-start"), &self.t("cheat-help"), Value::Switch(on));
+            page = page.with("cheats", Body::Options(vec![more].into()));
         }
         let (teams, at) = Menu::teams_of_all(s);
         let name = |t: &Teams| match t {
@@ -160,6 +172,21 @@ impl Menu {
             (What::Choose(t), "all-temper") => {
                 let Some(temper) = Temper::ALL.get(*t).copied() else { return };
                 self.change(|s| s.set_temper_of_all(temper));
+            }
+            (What::Switch(on), "all-start") => {
+                let on = *on;
+                if let Some(mut c) = now {
+                    c.set_cheat(Cheat::Start, on);
+                    self.at.free.all = Some(c);
+                }
+                self.change(|s| {
+                    for n in s.computer_places() {
+                        let Some(mut c) = s.place(n).and_then(|p| p.computer.clone()) else { continue };
+                        if c.set_cheat(Cheat::Start, on) {
+                            s.set_computer(n, Some(c));
+                        }
+                    }
+                });
             }
             (What::Choose(t), "all-teams") => {
                 let teams = Menu::teams_of_all(s).0.get(*t).copied();

@@ -379,6 +379,9 @@ fn kept(off: (f32, f32), before: f32, now: f32) -> (f32, f32) {
 /// Do something that is done once.
 pub(crate) fn act(r: &mut Running, el: &ActiveEventLoop, action: Action) {
     let known = keys(r).clone();
+    if action == Action::Cancel && crate::home::aside::back(r) {
+        return;
+    }
     let Some(sc) = r.scene.as_mut() else { return };
     // (a controller's button, too, only stops the match that goes ahead)
     if sc.ahead.is_some() && known.own(action) != Some(crate::keys::Own::SkipMinute) {

@@ -23,6 +23,7 @@ fn title(tag: &str) -> &str {
         "s4" => "Settlers IV",
         "wl" => "Widelands",
         "mixed" => "several games in one match",
+        "script" => "scripts of maps and modes",
         tag => tag,
     }
 }

@@ -54,6 +54,7 @@ pub(crate) fn begin(r: &mut Running, mut old: Old, result: Option<launch::GameRe
         t.mute(true);
     }
     r.over = None;
+    r.asides.clear();
     old.waiting = std::mem::take(&mut r.waiting);
     r.after = Default::default();
     super::cheating::forget(&mut r.debug);

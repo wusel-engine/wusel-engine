@@ -283,6 +283,37 @@ pub fn squared(i: &Image) -> Image {
     s
 }
 
+/// With a tick or a cross in its middle, bright with a dark rim: whoever does not tell green from red
+/// sees what it means all the same.
+pub fn marked(i: &Image, good: bool) -> Image {
+    // in heights of the picture, from its middle
+    let lines: &[[(f32, f32); 2]] = match good {
+        true => &[[(-0.23, 0.0), (-0.06, 0.18)], [(-0.06, 0.18), (0.25, -0.2)]],
+        false => &[[(-0.18, -0.18), (0.18, 0.18)], [(0.18, -0.18), (-0.18, 0.18)]],
+    };
+    let far = |x: f32, y: f32| {
+        let of = |[a, b]: &[(f32, f32); 2]| {
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+            let t = (((x - a.0) * dx + (y - a.1) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+            (x - a.0 - t * dx).hypot(y - a.1 - t * dy)
+        };
+        lines.iter().map(of).fold(f32::INFINITY, f32::min)
+    };
+    let (w, h) = (i.w as f32, i.h.max(1) as f32);
+    let mut out = i.clone();
+    for y in 0..i.h {
+        for x in 0..i.w {
+            let d = far((x as f32 + 0.5 - w / 2.0) / h, (y as f32 + 0.5 - h / 2.0) / h);
+            for (wide, c) in [(0.125, [24, 16, 12, 255]), (0.06, [255, 252, 236, 255])] {
+                let seen = ((wide - d) * h + 0.5).clamp(0.0, 1.0);
+                let under = pixel(&out, x as i32, y as i32);
+                set(&mut out, x as i32, y as i32, mixed(under, c, seen));
+            }
+        }
+    }
+    out
+}
+
 /// Lying on its left side.
 pub fn turned(i: &Image) -> Image {
     let mut out = empty(i.h, i.w);
@@ -457,6 +488,19 @@ mod tests {
 
     fn plain(w: u32, h: u32, c: [u8; 4]) -> Image {
         Image { w, h, rgba: c.repeat((w * h) as usize) }
+    }
+
+    #[test]
+    fn a_mark_is_in_the_middle_and_nowhere_else() {
+        let stone = plain(80, 34, [0, 160, 0, 255]);
+        for good in [true, false] {
+            let m = marked(&stone, good);
+            assert_eq!((m.w, m.h), (80, 34));
+            assert!((0..34).all(|y| [0, 79].iter().all(|x| pixel(&m, *x, y) == [0, 160, 0, 255])));
+        }
+        // a cross goes through the middle, a tick passes below it
+        assert_eq!(pixel(&marked(&stone, false), 40, 17), [255, 252, 236, 255]);
+        assert_ne!(pixel(&marked(&stone, true), 40, 17), [255, 252, 236, 255]);
     }
 
     #[test]

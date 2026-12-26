@@ -79,6 +79,10 @@ pub struct Options {
     pub help: Option<[String; 2]>,
     /// The same for writing to the makers of the program.
     pub report: Option<String>,
+    /// The client has a page of its own for savegames ([`crate::Out::Saves`]).
+    pub client_saves: bool,
+    /// It asks whoever wants to leave ([`crate::Out::AskToLeave`]).
+    pub client_asks: bool,
     /// Which keys everybody begins with.
     pub keys: Layout,
     /// Whose pictures each group has, in the order of [`Group::ALL`].
@@ -124,6 +128,8 @@ impl Options {
             try_things: None,
             help: None,
             report: None,
+            client_saves: false,
+            client_asks: false,
             keys: Layout::default(),
             styles: [Style::Original; Group::ALL.len()],
             guises: Vec::new(),

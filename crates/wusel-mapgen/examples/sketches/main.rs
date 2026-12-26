@@ -13,7 +13,7 @@ use std::time::Instant;
 use wusel_map::doc::Game;
 use wusel_map::picture::Picture;
 use wusel_mapgen::sketch::{CELL, Close, Sketch};
-use wusel_mapgen::{Generator, Recipe, settings};
+use wusel_mapgen::{Generator, Preview, Recipe, settings};
 
 /// The sheet as it looks in the editor.
 fn draw(sketch: &Sketch, game: Game, side: usize) -> Picture {
@@ -32,7 +32,15 @@ fn draw(sketch: &Sketch, game: Game, side: usize) -> Picture {
             }
         }
     }
-    Picture { width: side, height, rgb }
+    // where the flags stand, in the colours the map has for them
+    let mut starts: Vec<(usize, usize, u8)> = Vec::new();
+    for (_, i) in sketch.starts() {
+        let (x, y) = sketch.place(&grid, i);
+        // (a sheet without an edge goes on at its other side)
+        let x = if lean { x + i32::from(h) * CELL / 2 } else { x.rem_euclid(full) } as usize;
+        starts.push((x * side / full as usize, y.max(0) as usize * side / full as usize, 0));
+    }
+    Preview { picture: Picture { width: side, height, rgb }, starts }.with_starts()
 }
 
 /// As large as the sheet beside it.

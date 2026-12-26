@@ -25,24 +25,22 @@ const TEMPERATURE_WEIGHT: f64 = 0.6131300863608306;
 pub fn probability_to_grow(affinity: &TerrainAffinity, around: [&Terrain; 6]) -> u32 {
     let average = |of: fn(&Terrain) -> u32| {
         let sum: u64 = around.iter().map(|t| u64::from(of(t))).sum();
-        ((sum + 3) / 6) as f64
+        ((sum + 3) / 6) as u32
     };
+    chance(affinity, average(|t| t.fertility), average(|t| t.humidity), average(|t| t.temperature))
+}
+
+/// The same for the average soil of a node.
+pub fn chance(affinity: &TerrainAffinity, fertility: u32, humidity: u32, temperature: u32) -> u32 {
     // Between 1 and 100 for all affinities that the reader lets through.
     let sigma = 100.0 - f64::from(affinity.pickiness.min(99));
-    let part = |preferred: u32, value: f64, weight: f64| {
-        let distance = (f64::from(preferred) - value) / (weight * sigma);
+    let part = |preferred: u32, value: u32, weight: f64| {
+        let distance = (f64::from(preferred) - f64::from(value)) / (weight * sigma);
         distance * distance
     };
-    let sum = part(
-        affinity.fertility,
-        average(|t| t.fertility),
-        FERTILITY_WEIGHT,
-    ) + part(affinity.humidity, average(|t| t.humidity), HUMIDITY_WEIGHT)
-        + part(
-            affinity.temperature,
-            average(|t| t.temperature),
-            TEMPERATURE_WEIGHT,
-        );
+    let sum = part(affinity.fertility, fertility, FERTILITY_WEIGHT)
+        + part(affinity.humidity, humidity, HUMIDITY_WEIGHT)
+        + part(affinity.temperature, temperature, TEMPERATURE_WEIGHT);
     (exp_minus(sum / 2.0) * f64::from(PRECISION)) as u32
 }
 
