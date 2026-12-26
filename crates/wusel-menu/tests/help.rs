@@ -121,7 +121,8 @@ fn a_sheet_leaves_it_alone() {
             d.say("category", What::Press);
             d.wait(1.0);
             // (a row at the end of its list may be cut off there: its middle counts, as above)
-            assert!(d.ui.places().iter().all(|(_, r)| r.center().1 < strip.y), "{look} {size}: the sheet reaches into the strip");
+            let over: Vec<_> = d.ui.places().into_iter().map(|p| p.1).filter(|r| r.center().1 >= strip.y).collect();
+            assert!(over.is_empty(), "{look} {size}: the sheet reaches into the strip {strip:?}: {over:?}");
         }
     }
 }
