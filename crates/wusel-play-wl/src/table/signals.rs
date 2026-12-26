@@ -87,6 +87,13 @@ impl Table {
         self.places.get(seat).is_some_and(|p| p.typing.as_ref().is_some_and(|t| t.name.is_none()))
     }
 
+    /// So wide is a button for the fingers of a seat, in pixels of the window; 0: none are used.
+    pub fn set_finger(&mut self, seat: usize, side: f32) {
+        if let Some(place) = self.places.get_mut(seat) {
+            place.finger = side;
+        }
+    }
+
     /// The buttons for the fingers of a seat, with their places in the window.
     pub fn set_fingers(&mut self, seat: usize, all: Vec<Button>) {
         if let Some(place) = self.places.get_mut(seat) {

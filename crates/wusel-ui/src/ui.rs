@@ -299,6 +299,9 @@ struct Seat {
     press: Option<Press>,
     edit: Option<Edit>,
     finger: bool,
+    /// The last thing they did was with a finger, which may be gone again: nothing points at
+    /// anything then.
+    touches: bool,
     /// A finger rests: its help is shown.
     held: bool,
     /// The stick for lists.
@@ -1381,14 +1384,17 @@ impl Ui {
     }
 
     /// Where the words of a page stand that are not on something of `others`.
-    fn words(&self, l: usize, others: &[Rect]) -> Vec<Rect> {
+    fn words(&self, l: usize, others: &[Rect]) -> Vec<(Rect, bool)> {
         let mut out = Vec::new();
         for (i, it) in self.layers[l].tree.items.iter().enumerate() {
-            if !it.gone && matches!(&it.node.kind, Kind::Text(t) if !t.text.is_empty()) {
+            if let Kind::Text(t) = &it.node.kind
+                && !it.gone
+                && !t.text.is_empty()
+            {
                 let (dx, dy) = self.shift(l, i);
                 let r = it.rect.shift(dx, dy).cut(&self.seen_in(l, i));
                 if r.w > 0.0 && r.h > 0.0 && !others.iter().any(|o| o.cut(&r) == r) {
-                    out.push(r);
+                    out.push((r, matches!(t.role, Role::Title | Role::Head)));
                 }
             }
         }
@@ -2164,7 +2170,7 @@ impl Ui {
     fn hover(&mut self, l: usize, seat: usize) {
         let (x, y) = self.seats[seat].pointer;
         let hit = self.hit(l, seat, x, y);
-        let shown = hit.is_some();
+        let shown = hit.is_some() && !self.seats[seat].touches;
         if self.seats[seat].shown != shown {
             self.seats[seat].shown = shown;
             self.stir();
@@ -2754,6 +2760,13 @@ impl Ui {
             let p = input.player(seat);
             let finger = !p.touch.idle();
             let s = &mut self.seats[seat];
+            // (one that has come and gone between two pictures, too)
+            s.touches = input.by_finger(seat);
+            if s.touches && s.mode != Mode::Touch {
+                (s.mode, s.shown) = (Mode::Touch, false);
+            } else if !s.touches && s.mode == Mode::Touch {
+                s.mode = Mode::Mouse;
+            }
             s.stick = p.mapper.amount(Context::Menu, Action::ListDown) - p.mapper.amount(Context::Menu, Action::ListUp);
             let push = p.mapper.direction(Context::Menu, [Action::Up, Action::Down, Action::Left, Action::Right]);
             if s.push == (0.0, 0.0) {
@@ -2852,6 +2865,7 @@ impl Ui {
                 match h {
                     Hints::Pad(_) => s.mode = Mode::Pad,
                     Hints::Keys => s.mode = Mode::Keys,
+                    Hints::None if s.touches => s.mode = Mode::Touch,
                     Hints::None if !matches!(s.mode, Mode::Touch) || !s.finger => s.mode = Mode::Mouse,
                     Hints::None => {}
                 }
@@ -3325,7 +3339,7 @@ impl Ui {
             return None;
         }
         let spot = if s.held {
-            s.press?.spot
+            s.press.filter(|p| p.page == self.layers[l].id)?.spot
         } else if self.long_help && s.shown && self.now - s.since >= HELP {
             self.layers[l].memory.here[self.last]?
         } else {
@@ -3747,6 +3761,8 @@ impl Ui {
                 let words = self.words(l, &others);
                 (others, words)
             });
+            // (whoever touches it sees what is beside and below their finger, not what is above it)
+            let finger = self.seats[self.last].held;
             let at = move |w: f32, h: f32, area: Rect| {
                 let (cx, cy) = r.center();
                 let across = |x: f32| x.min(area.right() - w).max(area.x);
@@ -3763,9 +3779,11 @@ impl Ui {
                 }
                 let cost = |p: &(f32, f32, f32)| {
                     let b = Rect::new(p.0, p.1, w, h);
-                    let under = |o: &[Rect]| o.iter().map(|o| b.cut(o).area()).sum::<f32>();
+                    let under = |o: &Rect| b.cut(o).area();
                     let out = (b.area() - b.cut(&area).area()).max(0.0);
-                    out * 100.0 + under(&others) + under(&words) * 0.6 + b.cut(&r).area() * 2.0 + b.area() * p.2
+                    let texts: f32 = words.iter().map(|(o, heading)| under(o) * if *heading { 20.0 } else { 0.6 }).sum();
+                    let over = if finger && b.bottom() <= r.y { b.area() } else { 0.0 };
+                    out * 100.0 + others.iter().map(under).sum::<f32>() + texts + over + under(&r) * 2.0 + b.area() * p.2
                 };
                 let mut best = places[0];
                 for p in &places[1..] {
