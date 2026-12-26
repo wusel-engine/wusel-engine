@@ -3068,11 +3068,16 @@ fn stands_on(d: &mut Desk, name: &str) -> bool {
 fn chapters_with_a_controller() {
     for screen in [HD, HD.nearby(), Screen::new(1280.0, 800.0)] {
         let mut d = Desk::new("paper", "en", screen, sample::full());
+        d.plug_pad(1);
         d.show("book");
-        d.push(1, B::Down);
-        d.ui.focus(0, "book:s4.mines", 0);
+        for _ in 0..20 {
+            if stands_on(&mut d, "book:s4.mines") {
+                break;
+            }
+            d.push(1, B::Down);
+        }
         d.wait(0.3);
-        assert!(d.reads("Coal and stone: bread"), "{:?}", d.texts());
+        assert!(d.reads("Coal and stone: bread"), "{screen:?}: {:?}", d.texts());
         // (the chapter is longer than the page: its ways are far below)
         d.push(1, B::Right);
         for _ in 0..40 {
