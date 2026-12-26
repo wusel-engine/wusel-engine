@@ -230,6 +230,8 @@ pub struct Mind {
     /// The program of the recipe, or why there is none.
     script: Option<Script>,
     broken: Vec<Said>,
+    /// Mistakes of the program that the people have not heard of yet.
+    faults: Vec<String>,
 }
 
 /// Seconds between two thoughts, by level.
@@ -247,8 +249,9 @@ impl Mind {
             Some(Err(text)) => (None, vec![Said { second: now, is_error: true, text }]),
             script => (script.and_then(Result::ok), Vec::new()),
         };
+        let faults = broken.iter().map(|s: &Said| s.text.clone()).collect();
         let (log, aims, told) = (Vec::new(), Aims::default(), Vec::new());
-        let mut mind = Mind { program, memory, every, temper: Temper::Usual, next: now, log, aims, told, failed, script, broken };
+        let mut mind = Mind { program, memory, every, temper: Temper::Usual, next: now, log, aims, told, failed, script, broken, faults };
         mind.log_stage(now);
         mind
     }
@@ -276,6 +279,13 @@ impl Mind {
     pub fn take_said(&mut self) -> Vec<Said> {
         let mut all = std::mem::take(&mut self.broken);
         all.extend(self.script.iter_mut().flat_map(Script::take_said));
+        all
+    }
+
+    /// Its first mistakes, each once: enough to know that something is wrong with it.
+    pub fn take_faults(&mut self) -> Vec<String> {
+        let mut all = std::mem::take(&mut self.faults);
+        all.extend(self.script.iter_mut().flat_map(Script::take_faults));
         all
     }
 

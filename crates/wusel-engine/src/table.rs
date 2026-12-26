@@ -1455,6 +1455,9 @@ impl Play {
 
     /// What the scripts of the map and of modes have said.
     fn listen_to_scripts(&mut self) {
+        for text in crate::told::faults(&mut self.session) {
+            self.table.message(&text);
+        }
         let viewers: Vec<Option<u8>> = self.seats.iter().map(|s| s.player).collect();
         let m = self.session.running();
         let mut said = Vec::new();

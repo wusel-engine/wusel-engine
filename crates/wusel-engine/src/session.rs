@@ -237,6 +237,17 @@ impl Session {
         }
     }
 
+    /// Mistakes in the programs of the computer players that think at this machine, since the last
+    /// call, with the player.
+    pub fn take_faults(&mut self) -> Vec<(u8, String)> {
+        match self {
+            _ if self.is_back() => Vec::new(),
+            Session::Local { game, .. } => game.take_faults(),
+            Session::Host(h) => h.game.take_faults(),
+            Session::Guest(_) | Session::Replay(_) => Vec::new(),
+        }
+    }
+
     pub fn link_mut(&mut self) -> Option<&mut DynLink> {
         match self {
             Session::Local { .. } => None,

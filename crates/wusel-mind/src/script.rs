@@ -369,6 +369,8 @@ const MOST: usize = 500;
 const PATIENCE: u32 = 10;
 /// Lines that nobody has read yet.
 const MOST_SAID: usize = 500;
+/// Mistakes that people hear of during a match.
+const MOST_FAULTS: usize = 3;
 
 /// What a program has said, with the second of the match.
 #[derive(Debug, Clone, PartialEq)]
@@ -423,6 +425,8 @@ struct Own {
     dice: u64,
     said: Vec<Said>,
     told: BTreeSet<String>,
+    /// The first of them, for the people in the match.
+    faults: Vec<String>,
     natives: Vec<Value>,
     rivals: Vec<Rival>,
     /// What it shall have, by the program's word.
@@ -507,6 +511,11 @@ impl Script {
     /// What it has printed, and its mistakes, since somebody asked last.
     pub fn take_said(&mut self) -> Vec<Said> {
         std::mem::take(&mut self.own.said)
+    }
+
+    /// The first mistakes that nobody has asked for yet.
+    pub fn take_faults(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.own.faults)
     }
 
     /// The last of it, for who only looks.
@@ -752,6 +761,9 @@ impl Own {
     fn error(&mut self, now: u32, text: String) {
         if self.told.len() < MOST_SAID && self.told.insert(text.clone()) {
             log::warn!("the script of a computer player: {text}");
+            if self.told.len() <= MOST_FAULTS {
+                self.faults.push(text.clone());
+            }
             self.say(now, true, text);
         }
     }
