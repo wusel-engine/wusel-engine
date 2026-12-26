@@ -7,6 +7,7 @@ mod signals;
 use crate::act::{Act, Topic};
 use crate::art::Art;
 use crate::ask::{Mode, Who};
+use crate::asked;
 use crate::client::Client;
 use crate::desk::{self, Cut};
 use crate::dress::{Closet, Dressed};
@@ -24,6 +25,7 @@ use std::sync::Arc;
 use wusel_formats_wl::Files;
 use wusel_formats_wl::po::Texts;
 use wusel_formats_wl::sheet::Picture;
+use wusel_gpu::fine::Maker;
 use wusel_gpu::layout::{Area, views};
 use wusel_gpu::sprite::Batch;
 use wusel_gpu::{Camera, Gpu};
@@ -324,6 +326,7 @@ impl Table {
             place.typing = None;
             place.shown.areas.clear();
             guide::reset(place);
+            asked::reset(place);
             place.windows.retain(|w| !matches!(w.topic, Topic::Building(_) | Topic::Attack(_) | Topic::Economy(_) | Topic::Ship(_) | Topic::Luggage(_) | Topic::Story(_)));
             place.worlds.values_mut().for_each(|w| w.follow = None);
         }
@@ -331,6 +334,10 @@ impl Table {
 
     pub fn mode(&mut self, mode: Mode) {
         self.mode = mode;
+    }
+
+    pub fn who(&self) -> &[Who] {
+        &self.who
     }
 
     /// How things went over the time.
@@ -361,6 +368,18 @@ impl Table {
     /// The pictures of [`Self::set_options`] are not to be seen yet.
     pub fn is_changing_looks(&self) -> bool {
         self.closet.is_changing()
+    }
+
+    /// Things that look like another game's may be shown with finer pictures than that has;
+    /// `None`: no more. Each view makes its own store for them when there is something to show.
+    pub fn set_finer(&mut self, maker: Option<Maker>) {
+        let mut all: Vec<&mut Dressed> = self.viewers.iter_mut().filter_map(|v| v.dressed.as_mut()).collect();
+        self.closet.set_finer(maker, &mut all);
+    }
+
+    /// Finer pictures of what was seen last are on their way.
+    pub fn is_loading(&self) -> bool {
+        self.viewers.iter().filter_map(|v| v.dressed.as_ref()).any(Dressed::is_loading)
     }
 
     /// Waits until the pictures of [`Self::set_options`] are there: for pictures and tests.
@@ -607,6 +626,7 @@ impl Table {
             // (of several people with one player the first one looks for all)
             let first = self.places[..i].iter().all(|p| p.seat.player != self.places[i].seat.player);
             guide::guide(&mut self.places[i], a, first);
+            asked::follow(&mut self.places[i], a);
             if let Some((x, y)) = self.places[i].warp.take() {
                 self.places[i].pointer = (x, y);
                 self.input.player_mut(i).pointer.place(x, y);
@@ -821,6 +841,7 @@ impl Table {
                 self.out.extend(best.map(Out::Sound));
             }
             Note::Land { .. } => self.land_changed = true,
+            Note::Deed(_) => {}
             Note::Wish(wish) => {
                 let one = matches!(wish, wusel_wl::script::screen::Wish::Speed(_) | wusel_wl::script::screen::Wish::Keep { .. });
                 for i in 0..self.places.len() {

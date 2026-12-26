@@ -129,7 +129,12 @@ pub struct Seen {
     pub shown: Shown,
     pub color: [u8; 3],
     pub age: f32,
+    /// A script of the match shows it, no ally: to be seen without signals, too.
+    of_script: bool,
 }
+
+/// Of the signs that a script sets, which are nobody's.
+const OF_SCRIPT: [u8; 3] = [255, 236, 140];
 
 /// One that has just come.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -171,7 +176,7 @@ impl Signals {
         let tick = m.tick();
         let after = self.after.replace(tick);
         if !options::on("signals") {
-            self.seen.clear();
+            self.seen.retain(|s| s.of_script);
             return Vec::new();
         }
         // (the match began, was loaded or went back)
@@ -186,7 +191,7 @@ impl Signals {
         let (names, mut new) = (names(), Vec::new());
         for shown in come.into_iter().filter(|s| !names.get(&s.player).is_some_and(|n| is_muted(n))) {
             let color = crate::table::color(m, shown.player);
-            self.seen.push(Seen { shown, color, age: 0.0 });
+            self.seen.push(Seen { shown, color, age: 0.0, of_script: false });
             let given = self.given.iter().position(|g| (g.0, g.2, g.3) == (shown.player, shown.signal, shown.at));
             new.push(New { shown, own: given.map(|i| self.given.remove(i)).is_some() });
         }
@@ -196,7 +201,13 @@ impl Signals {
     /// One of somebody who watches a replay together with others: for everybody who does, whatever
     /// they see. (It has no player.)
     pub fn show(&mut self, signal: Signal, at: [u16; 2], color: [u8; 3]) {
-        self.seen.push(Seen { shown: Shown { player: 0, signal, at, tick: 0 }, color, age: 0.0 });
+        self.seen.push(Seen { shown: Shown { player: 0, signal, at, tick: 0 }, color, age: 0.0, of_script: false });
+    }
+
+    /// One that a script sets for a player; `None`: for whoever watches.
+    pub fn point(&mut self, player: Option<u8>, at: [u16; 2]) {
+        let shown = Shown { player: player.unwrap_or(0), signal: Signal::Look, at, tick: 0 };
+        self.seen.push(Seen { shown, color: OF_SCRIPT, age: 0.0, of_script: true });
     }
 
     /// Those that a player is to see; `None`: everybody's. (Whoever watches sees them all.)
@@ -446,7 +457,7 @@ mod tests {
     use super::*;
 
     fn seen(age: f32) -> Seen {
-        Seen { shown: Shown { player: 1, signal: Signal::Attack, at: [3, 4], tick: 9 }, color: [200, 0, 0], age }
+        Seen { shown: Shown { player: 1, signal: Signal::Attack, at: [3, 4], tick: 9 }, color: [200, 0, 0], age, of_script: false }
     }
 
     /// In view it is where the place is, else at the edge in its direction.

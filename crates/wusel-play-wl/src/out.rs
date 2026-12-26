@@ -9,6 +9,8 @@ use wusel_wl::Order;
 pub enum Out {
     /// `player` counts from 1, as in the state.
     Order { player: u8, order: Order },
+    /// One of the answers to what the player is asked: see [`crate::Asked`].
+    Answer { player: u8, question: u64, choice: u8 },
     /// Somebody shows the others a node; `what`: [`wusel_input::action::Action::Ping`] and the
     /// like. Nothing for the rules.
     Signal { seat: usize, what: wusel_input::action::Action, at: (u16, u16) },

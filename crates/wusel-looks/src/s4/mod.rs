@@ -175,6 +175,10 @@ impl Look for S4Look {
         Some(Arc::as_ptr(&self.source) as usize)
     }
 
+    fn in_files(&self, picture: PictureId) -> Option<InFiles> {
+        pictures::in_files(picture)
+    }
+
     fn native_zoom(&self) -> f32 {
         1.0 / SCALE
     }

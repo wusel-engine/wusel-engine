@@ -462,6 +462,12 @@
  "Campaigns: every mission has its briefing: the land with a sign where each people begins and a pin for your own place, what to do and what happened so far, tips if you ask for them, and how you want to play it.": "战役：每个任务都有任务简报：地图上标出每个种族的起点，并用图钉标出你自己的位置；还有任务目标、前情、按需显示的提示，以及你想用的玩法。",
  "Settlers IV: the briefings are read aloud in the menu, as in the original; whoever stops the reading is not read to by itself again.": "工人物语4：任务简报会像原版一样在菜单里朗读；一旦停止朗读，之后就不会再自动开始。",
  "The emblems of the campaigns and the pictures of maps to choose from are seen whole.": "战役徽章和可选地图的图片现在能完整显示。",
+ "HD graphics also in Settlers I, II and III and in Widelands, wherever they are shown in the look of The Settlers IV, and in mixed matches": "工人物语1至3和 Widelands 以工人物语4的外观显示时，以及在混合对局中，也有高清图像",
+ "In the look of The Settlers IV, the houses we drew ourselves have the same colours with and without HD graphics, and the roofs of the Romans' ones are as red as the game's": "以工人物语4的外观显示时，我们自己绘制的房屋无论有无高清图像颜色都一致，罗马人房屋的屋顶也和游戏原有的一样红",
+ "Settlers II in the look of The Settlers IV: the wine growers' fields are vines of The Settlers IV, too": "工人物语2以工人物语4的外观显示时，葡萄种植者的田地里现在也是工人物语4的葡萄藤",
+ "HD graphics: all houses we drew ourselves in the look of The Settlers IV are now sharp, too: also headquarters, storehouse, laboratory, gem mine, guardhouse and catapult of all four peoples": "高清图像：我们以工人物语4的外观绘制的所有房屋现在也都清晰了，包括四个民族的总部、仓库、实验室、宝石矿、警卫室和投石机",
+ "Modes and scripts for The Settlers I, II and Widelands, too. King of the hill, Capital and Helping hand are there for them.": "工人物语1、2和 Widelands 现在也有模式和脚本，可用山丘之王、都城和援助之手。",
+ "Scripts: rules without functions (\"when … then …\", `rule`), signs on the map, and workshops, trees, land and health for scripts to ask about.": "脚本：无需函数的规则（“当……就……”，`rule`）、地图上的标记，脚本还能查询作坊、树木、土地和生命值。",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "引擎内部的小修复和改进，这次没有新内容可看。",
  "Small fixes and improvements.": "小修复和改进。",
  "0.4.357": [

@@ -30,6 +30,7 @@ use wusel_drawings::pointers::Sign;
 use wusel_formats_s2::Image;
 use wusel_formats_s2::content::sound;
 use wusel_formats_s2::lbm::Lbm;
+use wusel_gpu::fine::Maker;
 use wusel_gpu::{Camera, Gpu};
 use wusel_input::cover::Cover;
 use wusel_input::device::{KEYBOARD, MOUSE};
@@ -405,6 +406,17 @@ impl Table {
             }
             self.rehearse(gpu);
         }
+    }
+
+    /// Things that look like another game's may be shown with finer pictures than that has;
+    /// `None`: no more. Each view makes its own store for them when there is something to show.
+    pub fn set_finer(&mut self, maker: Option<Maker>) {
+        self.shared.set_finer(maker);
+    }
+
+    /// Finer pictures of what was seen last are on their way.
+    pub fn is_loading(&self) -> bool {
+        self.shared.viewers.iter().any(|v| v.view.is_loading())
     }
 
     /// The pictures of [`Self::set_options`] are not to be seen yet.
@@ -1037,6 +1049,9 @@ impl Table {
             Action::Save(name) => self.out.push(Out::Save(name)),
             Action::Load(name) => self.out.push(Out::Load(name)),
             Action::Quit => self.out.push(Out::Leave),
+            Action::Answer { question, choice } => {
+                self.out.extend(place.seat.player.map(|player| Out::Answer { player, question, choice }));
+            }
             Action::Saves { load } => self.out.push(Out::Saves { load }),
             Action::AskToLeave => self.out.push(Out::AskToLeave),
             Action::Headquarters(at) => {

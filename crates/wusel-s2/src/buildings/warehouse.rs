@@ -18,6 +18,7 @@ use crate::figures::Role;
 use crate::figures::carrier::CarrierKind;
 use crate::first;
 use crate::geometry::Pt;
+use crate::notes::Note;
 use crate::object::Kind;
 use crate::player::Stock;
 use crate::roads::RoadKind;
@@ -796,10 +797,11 @@ impl State {
     // Soldiers
 
     fn can_recruit_soldiers(&self, id: ObjId) -> bool {
-        if self.warehouse(id).first {
+        let own = self.player(self.node(id).player);
+        if self.warehouse(id).first || own.no_recruits {
             return false;
         }
-        let setting = i32::from(self.player(self.node(id).player).military_settings[0]);
+        let setting = i32::from(own.military_settings[0]);
         let helpers = match self.world_pace() {
             Pace::Roots => (100 - 10 * setting).max(1) as u32,
             Pace::Original => 1,
@@ -850,6 +852,9 @@ impl State {
     /// How many helpers could become soldiers with what lies here.
     pub(crate) fn armed_helpers(&self, id: ObjId) -> u32 {
         let warehouse = self.warehouse(id);
+        if self.player(self.node(id).player).no_recruits {
+            return 0;
+        }
         EQUIPMENT
             .into_iter()
             .zip(self.book(self.node(id).player).recruit)
@@ -871,6 +876,7 @@ impl State {
             self.warehouse_mut(id).change_goods(good, change);
             self.player_mut(player).change_goods(good, change);
         }
+        self.note(Note::Recruited { player, at: self.pos(id), count: recruits });
         self.try_recruiting(id);
         if self.warehouse(id).people(Job::Private) == recruits {
             self.refresh_reserve(id, 0);

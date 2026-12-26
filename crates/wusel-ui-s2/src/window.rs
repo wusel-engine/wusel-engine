@@ -54,6 +54,8 @@ pub enum Window {
     Trade(Point),
     /// How much of what counts everybody has.
     Economy,
+    /// A question of the match.
+    Asked,
     /// What the computer players think.
     Thoughts,
     /// Keys on the screen for a text field, for controllers.
@@ -137,6 +139,7 @@ impl Window {
             Trade(_) => 30,
             Economy => 31,
             Thoughts => 32,
+            Asked => 33,
         }
     }
 
@@ -282,6 +285,7 @@ pub fn build(window: Window, cx: &Ctx, state: &State) -> Layout {
         Window::Music => system::music(cx, state),
         Window::Help(topic) => system::help_page(cx, topic),
         Window::Mission => system::mission(cx),
+        Window::Asked => system::asked(cx),
         Window::Letters => system::letters(cx, state),
         Window::Diplomacy => system::diplomacy(cx, state),
         Window::BuildOrder => extras::build_order(cx, state),
