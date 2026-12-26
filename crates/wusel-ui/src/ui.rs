@@ -3123,7 +3123,10 @@ impl Ui {
         self.painted_at = now;
         self.dt = if self.rested { dt.min(1.0 / 60.0) } else { dt };
         let most = files::kept(&self.screen);
-        if self.art.files.pass(now, most) | self.art.tidy(now, most) {
+        let stirred = self.art.files.pass(now, most);
+        // (one budget for both: the pictures of maps have what the large ones leave of it, a quarter at least)
+        let left = most.saturating_sub(self.art.files.bytes()).max(most / 4);
+        if stirred | self.art.tidy(now, left) {
             self.stir();
         }
         for pic in self.art.packed.tidy(self.art.shown.iter(), now, self.screen.touch) {
