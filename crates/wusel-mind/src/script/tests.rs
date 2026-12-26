@@ -143,7 +143,7 @@ fn it_waits_and_goes_on() {
         "#,
         200,
     );
-    assert_eq!(w.said(), ["true\t2", "later\t36", "nil\t51", "waited\t102"]);
+    assert_eq!(w.said(), ["true\t2", "later\t36", "nil\t54", "waited\t102"]);
 }
 
 #[test]
@@ -287,7 +287,7 @@ fn a_file_with_a_head() {
         ("computer{ name = \"A\", character = { atack = 5 } }", "attack"),
         ("computer{ name = \"A\", cheats = { \"everything\" } }", "no cheat"),
         ("computer{ name = ", "1"),
-        ("while true do end", "too"),
+        ("while true do end", "does not come to an end"),
     ] {
         let said = read(bad, &base).unwrap_err();
         assert!(said.contains(why), "{bad}: {said}");

@@ -482,6 +482,14 @@ fn lua(natives: &mut Vec<Value>) -> Result<Lua, String> {
     Ok(lua)
 }
 
+/// `Err`: the line and what is wrong there.
+fn compiled(lua: &mut Lua, text: &str) -> Result<Value, String> {
+    lua.compile("script", text.as_bytes()).map_err(|e| {
+        let said = wusel_lua::written(&e.value);
+        said.strip_prefix("script:").map_or(said.clone(), |rest| format!("line {rest}"))
+    })
+}
+
 fn object(class: u32, id: u64) -> Value {
     Value::Object(Object { class, id })
 }
@@ -491,7 +499,7 @@ impl Script {
     pub fn new(text: &str, level: u8, seed: u64) -> Result<Script, String> {
         let mut own = Own { level, dice: seed, ..Own::default() };
         let mut lua = lua(&mut own.natives)?;
-        let main = lua.compile("script", text.as_bytes()).map_err(|e| wusel_lua::written(&e.value))?;
+        let main = compiled(&mut lua, text)?;
         lua.keep(main.clone());
         Ok(Script { lua, own, before: None, main: Some(main), measured: 0 })
     }
@@ -523,7 +531,8 @@ impl Script {
             let waits = self.own.lines.iter().any(|l| l.job == Some(n));
             let Some(job) = self.own.jobs.get_mut(&n) else { continue };
             if let When::Every(every, next) = &mut job.when {
-                *next = now + *every;
+                // (a mind that thinks slowly comes late, but as often as it should)
+                *next = (*next + *every).max(now + 1);
             }
             let function = self.lua.kept(job.function).clone();
             if !waits {
@@ -1147,7 +1156,7 @@ pub fn has_head(text: &str) -> bool {
 /// is in `base`.
 pub fn read(text: &str, base: &Recipe) -> Result<Recipe, String> {
     let mut lua = lua(&mut Vec::new())?;
-    let main = lua.compile("script", text.as_bytes()).map_err(|e| wusel_lua::written(&e.value))?;
+    let main = compiled(&mut lua, text)?;
     lua.patience = STEPS;
     let mut reader = Reader(None);
     let went = lua.call(&mut reader, main, Vec::new());
