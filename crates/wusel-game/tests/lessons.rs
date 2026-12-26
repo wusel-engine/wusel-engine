@@ -157,7 +157,11 @@ impl Pupil {
             "button" => self.tell(News::Button(num(0) as u16)),
             "build" => self.build(word(0), Pos::new(num(1), num(2)), if word(3).is_empty() { 4 } else { num(3) as usize }),
             // (somewhere at that place, not where it is asked for: the script takes it away again)
-            "want" => self.order(Command::WantSpecialists { player: ME, stype: settler(0), delta: num(1) as i16 }),
+            "want" => {
+                let (player, stype, delta) = (ME, settler(0), num(1) as i16);
+                // (in the part of the land that is looked at)
+                self.order(if word(2).is_empty() { Command::WantSpecialists { player, stype, delta } } else { Command::WantHere { player, stype, delta, at: Pos::new(num(2), num(3)) } });
+            }
             "tool" => self.order(Command::SetToolOrder { player: ME, good: good(0), count: num(1) as u8 }),
             "weapon" => self.order(Command::SetWeaponOrder { player: ME, good: good(0), count: num(1) as u8 }),
             "send" => {

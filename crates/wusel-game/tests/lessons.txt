@@ -76,8 +76,8 @@ lesson 6
 18 every 300 found
 19 every 600 send PIONEER 153 173
 20 every 300 dismiss PIONEER
-21 want DIGGER 2
-21 want BUILDER 2
+21 want DIGGER 2 153 173
+21 want BUILDER 2 153 173
 23 every 300 build MARKETPLACE 153 173 11
 26 button 1061
 28 every 300 target

@@ -398,13 +398,10 @@ impl Ui {
         let Some(ps) = g.players.get(pi) else { return };
         // snapshot for the click handlers
         self.snap.want.clear();
+        // (the pages of the settlers are about the part of the land in the middle of the view)
+        let here = self.view_center.map_or(0, |p| g.eco_of(p));
         for t in [settler::DIGGER, settler::BUILDER, 46, 47, 48, 49, 50] {
-            let w = match t {
-                settler::DIGGER => ps.want_diggers,
-                settler::BUILDER => ps.want_builders,
-                _ => ps.want_special.get(t as usize - 46).copied().unwrap_or(0),
-            };
-            self.snap.want.insert(t, w);
+            self.snap.want.insert(t, g.wanted(player, t, here));
         }
         self.snap.converting.clear();
         for e in g.entities.iter() {
@@ -1639,10 +1636,10 @@ impl Ui {
             None => delta,
         };
         if delta != 0 {
-            self.commands.push(Command::WantSpecialists {
-                player,
-                stype,
-                delta: delta as i16,
+            let delta = delta as i16;
+            self.commands.push(match self.view_center {
+                Some(at) => Command::WantHere { player, stype, delta, at },
+                None => Command::WantSpecialists { player, stype, delta },
             });
             self.snap.set(Pend::Want(stype), want + delta);
         }
