@@ -173,6 +173,9 @@ action-past-step-back = 1 Schritt zurück
 action-past-step-forward = 1 Schritt vor
 action-past-present = In die Gegenwart
 action-past-bar = Zeitleiste zeigen
+action-past-lab = Simulation
+action-lab-put = Hier hinsetzen
+action-lab-away = Weglegen
 
 # Map editor: pointer and view
 action-editor-pointer-up = Zeiger nach oben

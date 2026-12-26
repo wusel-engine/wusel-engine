@@ -159,6 +159,11 @@ impl Fingers {
         self.armed
     }
 
+    /// The next tap on the land is for this.
+    pub fn arm(&mut self, signal: Signal) {
+        (self.armed, self.open) = (Some(signal), false);
+    }
+
     pub fn disarm(&mut self) {
         (self.armed, self.open, self.pencil) = (None, false, false);
     }

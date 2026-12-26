@@ -151,6 +151,11 @@ pub struct ClientInfo {
     /// For maps with a text of their own. Missions of the campaigns are read from
     /// the state.
     pub mission: Option<ui::Mission>,
+    /// The lines about the goal of the match, by player; first those for somebody who only
+    /// watches.
+    pub goal: Vec<Vec<String>>,
+    /// What each player is asked, in the same order.
+    pub asked: Vec<Option<ui::Asked>>,
     /// What the computer players that are calculated here think, for the window about it.
     pub thoughts: Vec<ui::Thoughts>,
     /// The time, the pictures a second and so on, in the corner.
@@ -165,6 +170,8 @@ pub struct Answers<'a> {
     /// Whose windows these are; for somebody who watches, the first player's.
     pub player: u8,
     pub watches: bool,
+    /// Things can be tried in this match.
+    pub tries: bool,
     pub who: &'a [Who],
     /// Everybody's number is to be seen beside their colour.
     pub numbers: bool,
@@ -497,6 +504,7 @@ impl Game for Answers<'_> {
             build_order: o.custom_build_order,
             trade: o.trade,
             economy: self.state.contest.is_some(),
+            tries: self.tries,
             fixed_defenders: o.defenders == DefenderSetting::Fixed,
             troops: match o.military_control {
                 MilitaryControl::None => ui::Troops::Nothing,
@@ -782,6 +790,15 @@ impl Game for Answers<'_> {
         let book = (self.player == HUMAN).then_some(self.book);
         let page = book.and_then(|book| self.page.and_then(|n| book.page(n)).or(book.diary()));
         page.or(self.client.mission.as_ref()).cloned().or_else(|| self.contest_text())
+    }
+
+    fn goal(&self) -> Vec<String> {
+        let at = if self.watches { 0 } else { usize::from(self.player) + 1 };
+        self.client.goal.get(at).cloned().unwrap_or_default()
+    }
+
+    fn asked(&self) -> Option<ui::Asked> {
+        self.client.asked.get(usize::from(self.player) + 1).filter(|_| !self.watches).cloned()?
     }
 
     fn saves(&self) -> Vec<ui::Save> {

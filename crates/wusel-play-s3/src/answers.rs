@@ -539,6 +539,7 @@ impl ui::Game for Answers<'_> {
             paused: self.mode.paused,
             alone: !self.mode.network,
             can_save: self.client.can_save,
+            tries: self.mode.tries,
             time: self.state.now / 1000,
             left: self.client.left,
         }

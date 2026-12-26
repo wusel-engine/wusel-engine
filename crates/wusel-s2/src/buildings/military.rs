@@ -1147,6 +1147,7 @@ impl State {
                 self.soldier_loses_armor(soldier);
                 self.insert_in_troops(id, soldier);
             } else {
+                self.note(Note::SoldierDied { player, by: None, rank: self.soldier_rank(soldier), at: pos });
                 self.figure_leaves_stock(soldier);
                 self.destroy(soldier);
             }

@@ -9,6 +9,8 @@ use wusel_wl::Order;
 pub enum Out {
     /// `player` counts from 1, as in the state.
     Order { player: u8, order: Order },
+    /// One of the answers to what the player is asked: see [`crate::Asked`].
+    Answer { player: u8, question: u64, choice: u8 },
     /// Somebody shows the others a node; `what`: [`wusel_input::action::Action::Ping`] and the
     /// like. Nothing for the rules.
     Signal { seat: usize, what: wusel_input::action::Action, at: (u16, u16) },
@@ -38,6 +40,8 @@ pub enum Out {
     /// `beside`: where in the window (x, y, width and height) the panel is that tells of this
     /// building; nothing there: it is not open.
     Chains { seat: usize, player: u8, house: Option<String>, area: [u32; 4], beside: [f32; 4] },
+    /// Open the panel for trying things in the match.
+    TryThings,
     /// Everything one can look up, with what is on the screen now.
     Help(Box<wusel_input::lookup::Asked>),
     /// Other pictures, or back to its own ones; the client changes the options.

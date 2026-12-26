@@ -178,7 +178,7 @@ impl Desk {
         self.find_control(seat, wanted).is_some()
     }
 
-    fn find_control(&self, seat: usize, wanted: impl Fn(&Act) -> bool) -> Option<(f32, f32)> {
+    pub fn find_control(&self, seat: usize, wanted: impl Fn(&Act) -> bool) -> Option<(f32, f32)> {
         let place = self.table.place(seat);
         let shown = place.ui.shown(&place.me.answers(self.table.shared(), &self.state));
         let item = shown.items.iter().find(|i| i.is_live() && wanted(&i.act))?;

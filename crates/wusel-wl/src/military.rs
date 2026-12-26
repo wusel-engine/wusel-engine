@@ -12,6 +12,7 @@ use crate::building::Use;
 use crate::economy::Purpose;
 use crate::ground::{Kind, Pt};
 use crate::player::News;
+use crate::scripted::Deed;
 use crate::soldier::{Preference, SWAP, Wanted};
 use crate::state::{Class, State};
 use crate::warehouse::KEPT_INSIDE;
@@ -429,6 +430,8 @@ impl State {
     /// An enemy stands at the flag. `true`: somebody comes out.
     pub(crate) fn attack_building(&mut self, id: Id, enemy: Id) -> bool {
         let winner = self.owner(enemy);
+        let (loser, at) = (self.owner(id), self.building(id).at);
+        self.note_deed(Deed::Attacked { player: loser, at, by: winner });
         match &self.building(id).part {
             Use::Warehouse(w) => {
                 if !w.soldiers.is_empty() {
@@ -468,9 +471,11 @@ impl State {
             return false;
         }
         // the enemy gets it as it is
-        let (at, former) = (self.building(id).at, self.building(id).former.clone());
+        let (at, former, name) = (self.building(id).at, self.building(id).former.clone(), self.first_name(id));
         self.remove(id);
         let new = self.force_building(winner, at, former);
+        self.goes_on_as(name, new);
+        self.note_deed(Deed::Taken { player: winner, from: loser, at, kind });
         if self.building(new).military().is_some() {
             self.take_land(new);
             let a = self.building_animation(new, "idle");

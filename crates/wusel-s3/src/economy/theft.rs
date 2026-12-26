@@ -36,6 +36,20 @@ impl World<'_> {
         })
     }
 
+    /// Everything that lies there is gone, whoever counted on it. False: there was nothing.
+    pub(crate) fn clear_stacks(&mut self, p: Pos) -> bool {
+        let all: Vec<(Good, u8)> = self.stacks_at(p).collect();
+        for &(good, amount) in &all {
+            for _ in 0..amount {
+                if self.take_good(p, good) {
+                    self.count_offers_anew(p, good);
+                    self.ask_again(p, good);
+                }
+            }
+        }
+        !all.is_empty()
+    }
+
     /// Offers what is left. Everyone on the way to this stack looks for
     /// another one.
     fn count_offers_anew(&mut self, p: Pos, good: Good) {
