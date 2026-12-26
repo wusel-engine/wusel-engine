@@ -876,6 +876,15 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<
     out
 }
 
+/// Choices no wider than this: a long name goes on below, instead of pushing the column off the page.
+fn choices_within(mut n: Node, w: f32) -> Node {
+    if matches!(n.kind, Kind::Choice { .. }) {
+        (n.least_w, n.most_w) = (n.least_w.min(w), w);
+    }
+    n.kids = n.kids.into_iter().map(|k| choices_within(k, w)).collect();
+    n
+}
+
 /// Free play: the places of a match, and next to them the map and the button.
 fn lobby(page: &Page, parts: &mut Parts, room: &Room) -> Vec<Node> {
     let low = room.h < 820.0;
@@ -918,7 +927,10 @@ fn lobby(page: &Page, parts: &mut Parts, room: &Room) -> Vec<Node> {
         under.push(aside(p, room, low));
     }
     for slot in ["level", "open", "rules", "more"] {
-        under.extend(parts.take(slot).map(|p| aside(p, room, true)));
+        let n = parts.take(slot).map(|p| aside(p, room, true));
+        // (a third of the page, without the rim of a line)
+        let third = (room.w - 28.0) / 3.0 - 60.0;
+        under.extend(if slot == "rules" { n.map(|n| choices_within(n, third)) } else { n });
     }
     under.extend(parts.0.drain(..).map(|p| aside(p, room, low)));
     right.push(scroll(page.id.at(2), column(under).gap(12.0)));
