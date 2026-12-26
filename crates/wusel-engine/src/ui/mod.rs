@@ -491,6 +491,8 @@ pub struct Ui {
     round: [Option<SpriteRef>; 2],
     /// A "?" as large as a finger, with its size.
     mark: [Option<(u32, SpriteRef)>; 2],
+    /// The one beside the small map.
+    steel: [Option<SpriteRef>; 2],
     /// Trade building waiting for a map click on its destination.
     pub trade_pick: Option<Id>,
     /// The building clicked last cannot be that destination, and why.
@@ -724,6 +726,7 @@ impl Ui {
             extras: Vec::new(),
             round: [None; 2],
             mark: [None; 2],
+            steel: [None; 2],
             trade_pick: None,
             trade_refused: None,
             shaman_cast: None,
