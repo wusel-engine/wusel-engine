@@ -694,6 +694,36 @@ fn empty_houses_are_renewed() {
     assert_eq!((sturdy, renewed(false)), (true, Some(false)));
 }
 
+/// A hard one tears down small towers that stand far inside by now, and loses no land by it.
+#[test]
+fn towers_far_inside_are_torn_down() {
+    const TOWER: u16 = 46;
+    let Some(mut g) = game(RUSH) else { return };
+    (g.tweaks.make_way, g.tweaks.sturdy_computers) = (true, true);
+    g.step(&[(0, Command::SetAi { player: 1, level: 3 })]);
+    let towers = |g: &Game| -> Vec<(wusel_game::entity::Id, Pos)> {
+        let tower = |e: &&wusel_game::entity::Entity| e.alive && e.owner == 1 && matches!(&e.kind, Kind::Building(b) if b.btype == TOWER && b.site.is_none());
+        g.entities.iter().filter(tower).map(|e| (e.id, e.pos)).collect()
+    };
+    let (mut before, mut had, mut gone) = (towers(&g), land(&g, 1), Vec::new());
+    for minute in 0..75 {
+        (0..60_000 / 71).for_each(|_| g.step(&[]));
+        let (now, has) = (towers(&g), land(&g, 1));
+        let lost: Vec<Pos> = before.iter().filter(|t| !now.contains(t)).map(|t| t.1).collect();
+        // (its land goes on growing, or stays as it is)
+        assert!(lost.is_empty() || has >= had, "minute {minute}: {had} fields before, {has} without the towers at {lost:?}");
+        for at in lost {
+            let border = Spiral::get().entries.iter().map(|e| (at.offset(e.dx.into(), e.dy.into()), e)).find(|(c, _)| g.world.inside(*c) && g.world.owner_at(*c) != 1 && g.world.free(*c));
+            let far = border.map_or(i32::MAX, |(c, _)| c.dist(at));
+            assert!(far >= 24, "minute {minute}: a tower only {far} fields inside");
+            gone.push((minute, far));
+        }
+        (before, had) = (now, has);
+    }
+    eprintln!("torn down (minute, fields inside): {gone:?}, {} left", before.len());
+    assert!(!gone.is_empty() && before.len() >= 3);
+}
+
 fn off_is_empty(g: &Game) -> bool {
     g.ai.players[0].mil.as_ref().is_none_or(|m| m.off.is_empty())
 }

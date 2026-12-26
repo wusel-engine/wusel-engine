@@ -449,5 +449,14 @@
  "The list of tribes shows those of the game first; the tribes of the other games come with its last line.": "部族列表先显示本作的部族；点最后一行可显示其他游戏的部族。",
  "On small screens the pages of the menu use the whole screen.": "在小屏幕上，菜单页面会占满整个屏幕。",
  "Settlers IV: the Gold Edition and the History Edition now play by the same numbers, also in network matches: a fisher's working area is 20 instead of 8, a Trojan healer sees less far, and Trojan bowmen have more health in matches with others.": "《工人物语4》：黄金版和历史版现在使用相同的数值，联机时也一样：渔夫的工作范围由 8 改为 20，特洛伊医馆的视野变小，特洛伊弓箭手在与他人对战时生命值更高。",
- "Settlers IV: the rings of a fisher's working area go on over the water.": "《工人物语4》：渔夫工作范围的圆环现在也会显示在水面上。"
+ "Settlers IV: the rings of a fisher's working area go on over the water.": "《工人物语4》：渔夫工作范围的圆环现在也会显示在水面上。",
+ "Settlers IV: computer players have far more people: they build several houses at a time while they are short of carriers, and pull down empty ones to build new ones in their place.": "工人物语4：电脑玩家的人口大大增加：缺少搬运工时会同时建造多座住宅，并拆掉空房，在原地重建新房。",
+ "Settlers IV: grown towns of computer players put up several buildings at the same time, as many as their boards, stones and tools allow.": "工人物语4：电脑玩家的大型城镇会同时建造多座建筑，数量取决于木板、石料和工具。",
+ "Settlers IV: computer players look for building places on all of their land, and foresters they no longer need make room in the middle of the town.": "工人物语4：电脑玩家会在自己的全部领地上寻找建筑位置，不再需要的护林员会让出城镇中心。",
+ "Settlers IV: computer players send out pioneers in groups, and geologists to the mountains, more of them the higher their level is.": "工人物语4：电脑玩家会成组派出拓荒者，并派地质学家进山，等级越高派得越多。",
+ "Settlers IV: after an agreed peace time computer players attack again and again for 20 minutes, with their whole army.": "工人物语4：约定的和平时间结束后，电脑玩家会在20分钟内用全部军队反复进攻。",
+ "Settlers IV: a new choice for computer players, \"Starts with more\": extra goods, builders and soldiers by their level, for one or for all of them. It counts as a cheat and is off unless you choose it.": "工人物语4：电脑玩家新增选项“开局资源更多”：按等级获得额外物资、建筑工和士兵，可为单个或全部电脑玩家开启。这算作弊，默认关闭。",
+ "Settlers IV: the campaigns have a third difficulty, Hard: the computer players are hard ones and start with more.": "工人物语4：战役新增第三档难度“困难”：电脑玩家为困难等级，并且开局资源更多。",
+ "The temper of computer players is called behaviour now: peaceful, normal or aggressive.": "电脑玩家的“性格”现在改称“行为”：和平、普通或好斗。",
+ "Settlers IV: a new style of play for computer players, \"Insatiable\", that never has enough mines, gold and houses.": "工人物语4：电脑玩家的新风格“贪得无厌型”，矿场、黄金和房屋永远嫌不够。"
 }
