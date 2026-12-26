@@ -165,6 +165,8 @@ pub struct World {
     pub ended: Option<Ended>,
     /// Only a question lies over the match, so nothing stands on the first page.
     pub bare: bool,
+    /// The match below, for the page with its savegames.
+    pub saving: Option<Saving>,
     /// Everybody in the match below, where people may cheat; empty: they may not.
     pub players: Vec<Somebody>,
     /// What goes with a report to the makers of the program ([`Out::AskReport`](crate::Out::AskReport)).
@@ -670,8 +672,41 @@ pub struct Save {
     pub picture: Option<Picture>,
     /// Somebody cheated in the match.
     pub cheated: bool,
+    /// So many play in it; 0: nobody knows.
+    pub players: u8,
+    /// Of a match that was left without saving it: it stands before all others.
+    pub unsaved: bool,
+    /// Seconds since 1970, to compare them.
+    pub written: u64,
     /// What the rules of the match are called. (Older ones do not say it.)
     pub rules: Option<RulesName>,
+}
+
+/// What somebody says who was about to leave the match below the pages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Away {
+    /// They play on.
+    Stay,
+    Leave,
+    /// Save it, and then leave.
+    Save,
+}
+
+/// The savegames of the match below the pages (page `saving`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Saving {
+    /// The games that are played in it; empty: savegames of all games are shown.
+    pub games: Vec<GameId>,
+    /// It is played in a network: its savegames are those of network games.
+    pub network: bool,
+    /// Another one can take its place.
+    pub can_load: bool,
+    /// As savegames name its map: those of the same one come first.
+    pub map: String,
+    /// The name of a new one, if nobody types another. Empty: it cannot be saved.
+    pub name: String,
+    /// What is lost when another one is loaded; empty: nothing worth a question.
+    pub lost: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1398,6 +1433,8 @@ pub enum Picture {
     /// Campaign, mission.
     Mission(String, String),
     Map(PathBuf),
+    /// The same with more pixels, for the one card that shows the map of the match.
+    MapLarge(PathBuf),
     /// The map of the match several times side by side, whole and without borders
     /// (`wusel_catalog::Ground::whole`).
     Repeated {
@@ -1447,7 +1484,7 @@ impl Picture {
     pub fn is_made(&self) -> bool {
         use Picture::*;
         match self {
-            Campaign(_) | Emblem(_) | Painting(..) | Mission(..) | Map(_) | Repeated { .. } | Land(_) | Offer(_) | Generated(_) | Symmetry(..) => true,
+            Campaign(_) | Emblem(_) | Painting(..) | Mission(..) | Map(_) | MapLarge(_) | Repeated { .. } | Land(_) | Offer(_) | Generated(_) | Symmetry(..) => true,
             Save(_) | Replay(_) | Tribe(_) | Seen(_) | Game(_) | Picture::Report => true,
             Subject(_, _, kind, _) | Dressed(_, _, kind, ..) => matches!(kind, self::Subject::Building | self::Subject::Unit | self::Subject::Good),
             Honour(_) => false,

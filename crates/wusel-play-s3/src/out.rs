@@ -27,6 +27,8 @@ pub enum Out {
     Save(Option<String>),
     /// One of the names in [`crate::ClientInfo::saves`].
     Load(String),
+    /// The client's page with all savegames; `load`: to load one.
+    Saves { load: bool },
     /// What the bar over the land counts from now on; [`crate::ClientInfo::counters`] has it
     /// already.
     Counters(Vec<wusel_ui_s3::game::Counted>),
@@ -51,6 +53,8 @@ pub enum Out {
     Report { player: Option<u8>, area: [u32; 4] },
     /// End the match, or this machine's part in it.
     Leave,
+    /// The same, but the client asks first.
+    AskToLeave,
     /// The player lost or won and watches on.
     KeepWatching,
     /// Something of the interface to be heard once: for `Speaker::notice`.

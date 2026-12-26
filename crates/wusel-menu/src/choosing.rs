@@ -119,7 +119,7 @@ impl Choosing {
         p = p.with("clock", Body::Story { title: time.into(), text: text.into(), pic: None });
 
         let row = |c: &Chooser| {
-            let far = if c.ready { Cell::Sign(Sign::Check) } else if c.placed { Cell::Sign(Sign::Flag) } else { Cell::Empty };
+            let far = if c.ready { Cell::Sign(Sign::Ready) } else if c.placed { Cell::Sign(Sign::Flag) } else { Cell::Empty };
             let cells = vec![Cell::Place { number: c.player.into(), color: c.color }, Cell::Name(plain(&short(&c.name)).into()), far];
             page::Person { id: id("chooser").at(c.player.into()), seat: None, who: Default::default(), cells }
         };
@@ -161,7 +161,7 @@ impl Choosing {
         }
         if let Some(me) = mine {
             let help = t(if me.placed { "choosing-go-help" } else { "choosing-go-anywhere" });
-            let go = Item { sign: Some(Sign::Check), help: help.into(), ..Item::new(READY, &t(if me.ready { "choosing-waits" } else { "choosing-go" })) };
+            let go = Item { sign: Some(if me.ready { Sign::Ready } else { Sign::Unready }), help: help.into(), ..Item::new(READY, &t(if me.ready { "choosing-waits" } else { "choosing-go" })) };
             p = p.with("go", Body::Items(Items { chosen: me.ready.then_some(0), ..Items::new("choosing-go", vec![go]) }));
             if self.pad {
                 p = p.hint(Action::Paint, &t("choosing-take")).hint(Action::GameMenu, &t("choosing-go")).hint(Action::Erase, &t("choosing-remove"));

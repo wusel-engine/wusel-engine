@@ -296,6 +296,8 @@ impl Home {
             Out::GiveUp(player) => self.acts.push(Act::GiveUp(player)),
             Out::Ended { leave } => self.acts.push(Act::Ended { leave }),
             Out::Cheats(yes) => self.acts.push(Act::Cheats(yes)),
+            Out::SaveMatch(name) => self.acts.push(Act::SaveMatch(name)),
+            Out::Away(away) => self.acts.push(Act::Away(away)),
             Out::Trick { player, trick } => self.acts.push(Act::Trick { player, trick }),
             Out::AskReport => self.acts.push(Act::Report),
             Out::SendReport(w) => self.send_report(*w),
@@ -352,8 +354,8 @@ impl Home {
             if let Some(m) = &mission {
                 let level = match m.difficulty {
                     None | Some(Difficulty::Easy) => 0,
-                    // (only Widelands has three)
-                    Some(Difficulty::Hard) if m.campaign.starts_with("wl:") => 2,
+                    // (three levels)
+                    Some(Difficulty::Hard) if ["wl:", "s4:"].iter().any(|g| m.campaign.starts_with(g)) => 2,
                     Some(_) => 1,
                 };
                 files::keep(crate::table::kept());
@@ -453,7 +455,8 @@ impl Home {
         let picture = match (&self.mission, &self.map) {
             _ if repeated => self.menu.match_picture(&setup),
             (Some(m), _) => Some(Picture::Mission(m.campaign.clone(), m.id.clone())),
-            (None, Some(m)) => Some(Picture::Map(m.path.clone())),
+            // (the one its card had)
+            (None, Some(m)) => Some(Picture::MapLarge(m.path.clone())),
             _ => None,
         };
         self.loading(title, picture, false);

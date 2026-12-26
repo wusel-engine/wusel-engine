@@ -40,7 +40,13 @@ pub fn colours(doc: &Document) -> Vec<[u8; 3]> {
                 out[t.id as usize] = t.minimap;
             }
         }
-        Game::S1 | Game::Widelands => {}
+        Game::S1 => out[..16].copy_from_slice(&crate::s1::COLOURS),
+        Game::Widelands => {
+            out.resize(doc.terrains().len().max(out.len()), [128; 3]);
+            for (c, t) in out.iter_mut().zip(crate::wl::terrains(doc)) {
+                *c = t.map_or(*c, |t| t.colour);
+            }
+        }
     }
     out
 }
@@ -64,8 +70,10 @@ fn point(doc: &Document, colours: &[[u8; 3]], i: usize) -> [i32; 3] {
 pub fn render(doc: &Document, side: usize, layout: Layout) -> Picture {
     let (w, h) = doc.size();
     let (w, h) = (w as usize, h as usize);
-    let slanted = layout == Layout::Slanted && matches!(doc.ground(), Game::S1 | Game::S3 | Game::S4);
-    let full = if slanted { w + h / 2 } else { w };
+    let slanted = layout == Layout::Slanted && doc.ground().is_slanted();
+    // (land without an edge fills the picture all the same)
+    let round = slanted && doc.grid().wraps;
+    let full = if slanted && !round { w + h / 2 } else { w };
     let scale = |n: usize| (n * side.max(1) / full.max(h)).clamp(1, n);
     let (width, height) =
         if full.max(h) <= side { (full, h) } else { (scale(full), scale(h)) };
@@ -76,7 +84,11 @@ pub fn render(doc: &Document, side: usize, layout: Layout) -> Picture {
     let every = (full.max(h) / side.max(1) / 2).max(1);
     for y in (0..h).step_by(every) {
         for x in (0..w).step_by(every) {
-            let px = if slanted { x + (h - 1 - y) / 2 } else { x };
+            let px = match slanted {
+                true if round => (x + y.div_ceil(2) * (w - 1)) % w,
+                true => x + (h - 1 - y) / 2,
+                false => x,
+            };
             let c = point(doc, &colours, y * w + x);
             let s = &mut sums[y * height / h * width + px * width / full];
             for k in 0..3 {

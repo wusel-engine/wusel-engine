@@ -377,6 +377,10 @@ impl Menu {
             text.push(self.t("temper-own"));
         }
         text.push(self.cheat_text(&c.cheats));
+        if let Some(h) = c.head() {
+            let more = [("goods", h.goods), ("people", h.people), ("soldiers", h.soldiers)].map(|(k, n)| (k, n.to_string()));
+            text.push(plain(&self.tw("cheat-start-what", &more.each_ref().map(|(k, n)| (*k, n.as_str())))));
+        }
         text.retain(|t| !t.is_empty());
         Body::Story { title: self.computer_name(c).into(), text: text.join("\n\n").into(), pic: None }
     }
@@ -501,6 +505,9 @@ impl Menu {
         if then == Then::Cheats {
             return self.out(Out::Cheats(answer > 0));
         }
+        if then == Then::Away {
+            return self.out(Out::Away([Away::Stay, Away::Leave, Away::Save][answer.min(2)]));
+        }
         if then == Then::Read {
             return self.news_seen();
         }
@@ -509,7 +516,7 @@ impl Menu {
         }
         let typed = text.trim().to_string();
         match then {
-            Then::Client | Then::Nothing | Then::Ended | Then::Cheats | Then::Read => {}
+            Then::Client | Then::Nothing | Then::Ended | Then::Away | Then::Cheats | Then::Read => {}
             Then::Do(all) => all.into_iter().for_each(|o| self.out(o)),
             Then::Source(id) => self.show_source(ui, &id),
             Then::Offer => self.offer_answered(ui, answer),

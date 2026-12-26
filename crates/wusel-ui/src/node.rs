@@ -169,6 +169,9 @@ pub enum Sign {
     Laurel,
     /// Still being tried out: a flask.
     Trial,
+    /// Somebody is ready, or not yet: a green field with a tick, a red one with a cross.
+    Ready,
+    Unready,
 }
 
 impl Sign {
@@ -178,13 +181,17 @@ impl Sign {
             Sign::Easy => Some([246, 206, 52]),
             Sign::Fair => Some([240, 138, 32]),
             Sign::Hard => Some([214, 44, 36]),
+            Sign::Ready => Some([104, 204, 72]),
+            Sign::Unready => Some([232, 78, 60]),
             _ => None,
         }
     }
 }
 
 /// With their names in a skin (`sign.check`).
-pub const SIGNS: [(Sign, &str); 59] = [
+pub const SIGNS: [(Sign, &str); 61] = [
+    (Sign::Ready, "ready"),
+    (Sign::Unready, "unready"),
     (Sign::Trial, "trial"),
     (Sign::Laurel, "laurel"),
     (Sign::Ask, "ask"),

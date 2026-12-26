@@ -126,7 +126,9 @@ These are ported, wholly or in parts, from Widelands, https://github.com/widelan
 (commit 9746dcea8b5c), Copyright (C) 2002 - 2026 by the Widelands Development Team, used here
 under version 3 or later of the GNU General Public License (`LICENSE`):
 
-- `crates/wusel-formats-wl`: the reader for its data files (tribes, world, add-ons, maps)
+- `crates/wusel-formats-wl`: the reader for its data files (tribes, world, add-ons, maps) and the
+  writer of maps (`save.rs`)
+- `crates/wusel-map/src/wl.rs`: its terrains, what grows where and what can be built where
 - `crates/wusel-wl`: the rules
 - `crates/wusel-view-wl` (`eyes.rs`, `scene.rs`, `minimap.rs`, `ground.wgsl`): how a match is drawn
 - `crates/wusel-play-wl/src/pages`: what its windows show

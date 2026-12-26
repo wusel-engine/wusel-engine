@@ -285,6 +285,7 @@
 //! | spells | a quarter dearer than the last time; prices, areas and limits of their own ([`magic`]) | a tenth of the first price more |
 //! | promotions | cost no mana but need some that was ever made | paid |
 //! | offerings | every 35.7 s, and a barrel of liquor counts twice | 30 s |
+//! | the idle | step aside while somebody stands right beside them, then stay | until there is nobody within two places |
 //! | goods | shares at the beginning, also for building sites; workshops before stores ([`economy::settings`]) | everybody the same |
 //! | hives | at the foot of a tree, six places from the next one; the more trees around the sooner they are full; the beekeeper goes 20 places far | after five minutes, one next to every tree, 10 |
 //!

@@ -864,13 +864,14 @@ impl Choosing {
             (self.fields(setup, me), self.marks(setup, me))
         }).collect();
         for ((s, (fields, marks)), dots) in self.seats.iter_mut().zip(&seen).zip(&mut self.dots) {
-            let mut p = Pencil { ground, spots, eye: s.eye, ui: &mut s.ui, dots: Vec::new(), list: List::default() };
+            let mut p = Pencil { ground, spots, eye: s.eye, ui: &mut s.ui, cloth: Vec::new(), dots: Vec::new(), list: List::default() };
             p.fields(fields);
             if let Some(g) = &s.ghost {
                 p.ghost(g);
             }
             p.marks(marks);
-            let Pencil { dots: points, list, .. } = p;
+            let Pencil { cloth, dots: points, list, .. } = p;
+            dots.cover(gpu, &cloth, 1.0, (0.0, 0.0));
             dots.prepare(gpu, s.eye.size, &points);
             let view = Rect::new(0.0, 0.0, s.area.w as f32, s.area.h as f32);
             all.push(State { dx: s.area.x as f32, dy: s.area.y as f32, clip: Some(view), ..State::default() });
@@ -1134,7 +1135,7 @@ mod tests {
     use wusel_match::setup::Place;
 
     fn setup() -> Setup {
-        let place = |n| Place { tribe: None, guise: None, fixed: false, team: 0, color: n, computer: None, closed: false, at: None, temper: Default::default() };
+        let place = |n| Place { tribe: None, guise: None, fixed: false, team: 0, color: n, computer: None, closed: false, at: None, temper: Default::default(), given: false };
         let mut s = Setup { places: (0..4).map(place).collect(), ..Setup::default() };
         for (machine, local, place) in [(0, 0, Some(1)), (0, 1, None), (1, 0, None), (1, 1, None), (0, 2, Some(3))] {
             s.people.push(Person { machine, local, name: format!("{machine}{local}"), device: Default::default(), place, ready: false });

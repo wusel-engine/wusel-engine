@@ -20,6 +20,7 @@ pub mod crew;
 pub mod files;
 pub mod folders;
 pub mod guise;
+pub mod houses;
 pub mod lends;
 pub mod live;
 pub mod load;
@@ -755,6 +756,22 @@ impl Match {
         for (i, gift) in due {
             self.give(i, gift.cheat, gift.amount);
         }
+        if tick == 1 {
+            let heads: Vec<(u8, ai::Head)> = (0u8..).zip(&self.computers).filter_map(|(i, c)| Some((i, c.as_ref()?.head()?))).collect();
+            heads.into_iter().for_each(|(i, head)| self.give_head(i, head));
+        }
+    }
+
+    fn give_head(&mut self, i: u8, head: ai::Head) {
+        // (in Settlers IV there are builders and tools among it, and beds for all of them)
+        if self.game_of(i + 1) == GameId::S4
+            && let Some(g) = self.s4_mut()
+        {
+            return g.gift_start(i + 1, head.goods, head.people, head.soldiers);
+        }
+        for (what, n) in [(Cheat::Goods, head.goods), (Cheat::Settlers, head.people), (Cheat::Soldiers, head.soldiers)] {
+            self.give(i, what, n);
+        }
     }
 
     /// Player `i`, counted from 0, gets so much for nothing. (In Widelands nobody does.)
@@ -789,7 +806,7 @@ impl Match {
                 s2.into_iter().for_each(|g| g.gift_settlers(i, n));
                 s3.into_iter().for_each(|g| g.gift_settlers(i, n));
             }
-            Cheat::Sight | Cheat::Mines | Cheat::Strength => {}
+            Cheat::Sight | Cheat::Mines | Cheat::Strength | Cheat::Start => {}
         }
     }
 
@@ -901,7 +918,19 @@ impl Match {
             g.set_ai(player, own.unwrap_or(0));
         }
         // (the rules know their own by its level; only the match knows about gifts)
-        self.set_guest_computer(player, computer.filter(|c| own.is_none() || !c.gifts.is_empty()));
+        self.set_guest_computer(player, computer.filter(|c| own.is_none() || !c.gifts.is_empty() || c.head().is_some()));
+    }
+
+    /// The third level of the campaigns of Settlers IV: a mission's computer players are hard ones
+    /// who start with more.
+    pub fn mission_is_hard(&mut self) {
+        let slots = self.s4().map(|g| &g.script.setup.slots).into_iter().flatten();
+        let hard: Vec<u8> = (1..).zip(slots).filter(|(_, s)| s.kind == 3).map(|(n, _)| n).collect();
+        for n in hard {
+            let mut c = Computer::new(ai::S4_OWN, 3);
+            c.set_cheat(ai::Cheat::Start, true);
+            self.set_computer(n, Some(c));
+        }
     }
 
     /// The order for a seat whose people are gone: some computer player that

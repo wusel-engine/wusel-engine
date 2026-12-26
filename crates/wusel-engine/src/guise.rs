@@ -7,12 +7,12 @@
 //!
 //! [`wusel_looks::s3_for_s4`] says what shows what, [`S3Look`] which pictures that takes. A point
 //! of the land is 16 x 9 pixels in Settlers III and 24 x 12 here, and its people are smaller in
-//! the same measure: everything is enlarged by [`SCALE`], buildings a little more or less so that
-//! they cover the ground of the one they stand for ([`Fit`]). The enlarged pictures lie beside
+//! the same measure: everything is enlarged by [`SCALE`], buildings without room for that a little
+//! less ([`Fit`]). The enlarged pictures lie beside
 //! those of Settlers IV in the same atlas and are sorted together with them.
 
 use crate::gpu::Gpu;
-use crate::landscape::{TILE_H, TILE_W};
+use crate::landscape::TILE_H;
 use crate::objects::SpriteCache;
 use crate::scene::Draw;
 use crate::sprite::{Atlas, Batch, SpriteRef};
@@ -30,7 +30,8 @@ use wusel_game::entity::{Activity, Building as House, Entity, Kind, RoleState};
 use wusel_game::game::{Game, MS_PER_TICK};
 use wusel_game::grid::Pos;
 use wusel_game::vehicle::{Vehicle, vt};
-use wusel_looks::s3_for_s4::{self as same, figures::{self, Shot}};
+use wusel_looks::s3_for_s4::{self as same, figures::{self, Shot}, fit::{self, Fit}};
+pub use wusel_looks::s3_for_s4::fit::SCALE;
 use wusel_match::{GameId, Match, files};
 use wusel_view_s3::look::{
     BuildingInfo, EffectInfo, Image, Look, Moment, Part, Parts, PictureId, SettlerInfo, ShipInfo, ShipLayer, Stage,
@@ -38,11 +39,6 @@ use wusel_view_s3::look::{
 use wusel_view_s3::s3look::S3Look;
 use wusel_view_s3::grid;
 
-/// Pixels of Settlers IV for one of Settlers III.
-pub const SCALE: f32 = 1.5;
-/// How much smaller and larger than that a building may become to fit its site.
-const SMALLER: f32 = 0.85;
-const LARGER: f32 = 1.25;
 /// Ticks of one round of walking (two steps), and of a puff of smoke.
 const WALK: f32 = 12.0;
 const SMOKE: f32 = 26.0;
@@ -100,17 +96,6 @@ type Key = (PictureId, u16, u8);
 
 /// A picture of one of our own figures: the address of its move, row, frame and the player's colour in it.
 type FigureKey = (usize, usize, usize, u8);
-
-/// How a building of Settlers III lies on the site of one of Settlers IV.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Fit {
-    pub scale: f32,
-    /// Where its point goes, in pixels from the point of the other one.
-    pub at: [f32; 2],
-}
-
-/// Left, top, right, bottom.
-type Bounds = [f32; 4];
 
 /// The pictures of Settlers III as they are needed here.
 pub struct Faces {
@@ -210,34 +195,13 @@ impl Faces {
         })
     }
 
-    /// What a building of Settlers III covers without its shadow, in its own pixels.
-    fn body(&mut self, what: &BuildingInfo) -> Option<Bounds> {
-        let mut parts = Parts::default();
-        if !self.look.building(what, Moment::default(), &mut parts) {
-            return None;
-        }
-        let all = parts.list.iter().filter(|p| !p.shadow).filter_map(|p| {
-            let image = self.look.image(p.picture)?;
-            let b = bounds(image.width, &image.rgba, |p| p[3] > 0)?;
-            let [x, y] = [0, 1].map(|i| p.at[i] - image.origin[i] as f32 * p.scale);
-            Some([b[0] * p.scale + x, b[1] * p.scale + y, b[2] * p.scale + x, b[3] * p.scale + y])
-        });
-        all.reduce(|a, b| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])])
-    }
-
     /// `plan` and `gfx`: of the building of Settlers IV and its tribe.
     fn fit(&mut self, what: &BuildingInfo, tribe: u8, btype: u16, plan: &Plan, gfx: &GfxFile) -> Option<Fit> {
         let key = (what.people, tribe, btype);
         if let Some(fit) = self.fits.get(&key) {
             return *fit;
         }
-        let finished = BuildingInfo { stage: Stage::Finished, working: false, metal: None, ..*what };
-        let theirs = self.body(&finished);
-        let fit = ours(gfx, btype).zip(theirs).map(|(ours, theirs)| {
-            let (dx, dy) = (plan.door.0 as f32, plan.door.1 as f32);
-            let door = [dx * TILE_W - dy * TILE_W / 2.0, dy * TILE_H];
-            fitted(ours, door, theirs, door_of(what))
-        });
+        let fit = fit::fit(&self.look, what, btype, plan, gfx);
         self.fits.insert(key, fit);
         fit
     }
@@ -353,56 +317,6 @@ impl SpriteCache {
         let worn = &self.worn;
         self.faces.get_or_insert_with(|| Faces::open().map(|f| Box::new(Faces { worn: worn.clone(), ..f }))).as_deref_mut()
     }
-}
-
-/// The door of a building of Settlers III in its pixels.
-fn door_of(what: &BuildingInfo) -> Option<[f32; 2]> {
-    use wusel_s3::{data, kinds};
-    if let Some(door) = what.own.and_then(|own| same::own_door(own, what.people)) {
-        return Some(door);
-    }
-    let kind = kinds::BuildingKind::from_name(what.kind.name())?;
-    let people = kinds::People::from_name(what.people.name())?;
-    let (x, y) = data::building(people, kind)?.door;
-    Some(grid::to_land(x as f32, y as f32, 0.0))
-}
-
-/// What a finished building of Settlers IV covers without its shadow.
-fn ours(gfx: &GfxFile, btype: u16) -> Option<Bounds> {
-    let layers = gfx.building_layers(btype as usize)?;
-    let image = gfx.image_for(gfx.layer_frames(layers.start + 1)?.0, 0).ok()?;
-    let k = if image.half_scale() { 0.5 } else { 1.0 };
-    // (its shadow is black with half the alpha)
-    let b = bounds(image.width, &image.rgba, |p| p[3] == 255)?;
-    let (x, y) = (-image.left as f32, -image.top as f32);
-    Some([(b[0] + x) * k, (b[1] + y) * k, (b[2] + x) * k, (b[3] + y) * k])
-}
-
-fn bounds(width: u32, rgba: &[u8], covers: impl Fn(&[u8]) -> bool) -> Option<Bounds> {
-    let mut b: Option<[u32; 4]> = None;
-    for (i, _) in rgba.chunks_exact(4).enumerate().filter(|(_, p)| covers(p)) {
-        let (x, y) = (i as u32 % width, i as u32 / width);
-        let [l, t, r, d] = b.unwrap_or([x, y, x, y]);
-        b = Some([l.min(x), t.min(y), r.max(x), d.max(y)]);
-    }
-    b.map(|[l, t, r, d]| [l as f32, t as f32, r as f32 + 1.0, d as f32 + 1.0])
-}
-
-/// As wide as the building that stood there, door on door, but never far beside its site.
-fn fitted(ours: Bounds, door: [f32; 2], theirs: Bounds, their_door: Option<[f32; 2]>) -> Fit {
-    let width = |b: Bounds| b[2] - b[0];
-    let wanted = width(ours) / (width(theirs) * SCALE).max(1.0);
-    let scale = SCALE * wanted.clamp(SMALLER, LARGER);
-    // where its middle and its foot would lie on those of the other one
-    let middle = (ours[0] + ours[2]) / 2.0 - (theirs[0] + theirs[2]) / 2.0 * scale;
-    let foot = ours[3] - theirs[3] * scale;
-    let play = [TILE_W, TILE_H];
-    let near = |wanted: f32, center: f32, play: f32| wanted.clamp(center - play, center + play);
-    let at = match their_door {
-        Some(d) => [near(door[0] - d[0] * scale, middle, play[0]), near(door[1] - d[1] * scale, foot, play[1])],
-        None => [middle, foot],
-    };
-    Fit { scale, at: at.map(f32::round) }
 }
 
 fn to_linear(v: f32) -> f32 {
@@ -1004,18 +918,5 @@ mod tests {
         let mut image = picture(2, 1, [0, 0], vec![10, 20, 30, 255, 0, 0, 0, 0]);
         image.player = Some(vec![0, 0, 0, 0, 255, 255, 255, 255]);
         assert_eq!(painted(&image, [240, 21, 21], false), [10, 20, 30, 255, 240, 21, 21, 255]);
-    }
-
-    #[test]
-    fn a_building_covers_the_site() {
-        // as wide as it should be: door on door
-        let ours = [-60.0, -100.0, 60.0, 20.0];
-        let theirs = [-40.0, -70.0, 40.0, 10.0];
-        let fit = fitted(ours, [12.0, 12.0], theirs, Some([6.0, 6.0]));
-        assert_eq!(fit, Fit { scale: 1.5, at: [3.0, 3.0] });
-        // much too small: larger, but only so much, and near the middle
-        let fit = fitted(ours, [500.0, 12.0], [-10.0, -20.0, 10.0, 0.0], Some([0.0; 2]));
-        assert_eq!((fit.scale, fit.at[0]), (SCALE * LARGER, TILE_W));
-        assert_eq!(fitted(ours, [0.0; 2], theirs, None).at, [0.0, 5.0]);
     }
 }

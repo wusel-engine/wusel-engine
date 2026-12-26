@@ -475,8 +475,12 @@ impl World<'_> {
         if self.is_passive(id) {
             return;
         }
+        let now = self.s.now;
         let Some(m) = self.s.movables.get_mut(id) else { return };
-        if m.runs || (id <= by && !m.is_idle()) {
+        // (in the middle of a step nobody can do anything about it, and an order that waits for the
+        // end of the step must not cut it short)
+        let steps = m.action == Action::Walking && m.progress(now) < 1000;
+        if m.runs || steps || (id <= by && !m.is_idle()) {
             return;
         }
         m.pushed_from = Some(from);

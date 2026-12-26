@@ -11,7 +11,7 @@ pub(crate) use wl::kept;
 
 use crate::ahead::{self, Ahead};
 use crate::among::Backdrop;
-use crate::fingers::{Area, Button, Finger, Fingers, There};
+use crate::fingers::{Area, Button, Finger, Fingers, Key, There};
 use crate::gpu::Gpu;
 use crate::home::playback::Playback;
 use crate::options::{on, value};
@@ -24,7 +24,7 @@ use crate::session::{Hearers, Session};
 use crate::signals::{self, Eye, Paint, Signals};
 use anyhow::Result;
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 use wusel_drawings::pointers::Sign;
 use wusel_input::action::Context;
@@ -114,6 +114,8 @@ pub enum Out {
     Skip(f32),
     Save(String),
     Load(PathBuf),
+    /// The page with all savegames; `load`: to load one, not to save this match.
+    Saves { load: bool },
     /// The same with one key: [`Table::ask_to_load`] first if that would lose something.
     QuickLoad(PathBuf),
     /// The client's own settings screen.
@@ -139,6 +141,8 @@ pub enum Out {
     /// Put the system's pointer here, in pixels of the window.
     Pointer { x: f32, y: f32 },
     Leave,
+    /// The same, but the client asks first ([`crate::home::saving::ask`]).
+    AskToLeave,
 }
 
 /// 0 (off) to 100.
@@ -281,6 +285,13 @@ pub trait Table {
     /// The buttons for a seat's fingers in the next picture ([`crate::fingers`]), in pixels of the
     /// window: the interface draws them as its own.
     fn set_fingers(&mut self, seat: usize, all: Vec<Button>);
+    /// Whether somebody writes to the others there. `None`: the interface has a button of its own for
+    /// that (Settlers III: "ABC"), so that fingers need no other one.
+    fn writes(&self, _seat: usize) -> Option<bool> {
+        None
+    }
+    /// The button for fingers begins a line for the others, or puts it aside.
+    fn write(&mut self, _seat: usize) {}
     /// Where the "?" goes that is as large as a finger. (Widelands has its own in the bar.)
     fn set_question(&mut self, _seat: usize, _at: Option<Area>) {}
     /// On the small maps of a seat.
@@ -618,7 +629,19 @@ impl Play {
         let file = path.with_extension("s4mp");
         let path = savegame::network_dir().join(file.file_name().unwrap_or_default());
         savegame::save_network_with(&path, m, &crew, self.texture_set, &desk, &roster)?;
+        self.saved_at = m.seconds();
         Ok(path)
+    }
+
+    /// Write one that nobody has asked for.
+    pub(crate) fn keep(&mut self, path: &Path) -> Result<()> {
+        let (desk, crew) = (self.desk(), self.session.crew_memory());
+        savegame::save_with(path, self.session.running(), &crew, self.texture_set, &desk)
+    }
+
+    /// The second at which it was last saved, or was loaded.
+    pub(crate) fn saved_at(&self) -> u64 {
+        self.saved_at
     }
 
     /// Start the replay of this match, if it is to have one.
@@ -755,8 +778,12 @@ impl Play {
                 Finger::Taken => return Vec::new(),
                 Finger::Pass(all) if all.len() > 1 => return all,
                 Finger::Pass(_) => {}
-                // (these games have nothing but signals)
-                Finger::Press(_) => return Vec::new(),
+                Finger::Press(key) => {
+                    if key == Key::Chat {
+                        self.table.write(i);
+                    }
+                    return Vec::new();
+                }
                 Finger::Show(signal, [x, y], all) => {
                     let Some(at) = self.node_at(i, x, y) else { return all };
                     self.fingers[i].disarm();
@@ -773,7 +800,9 @@ impl Play {
         self.fingers.resize_with(self.seats.len(), Default::default);
         let density = crate::home::folders::density();
         for (i, view) in self.table.views().iter().take(self.seats.len()).enumerate() {
-            let there = There { signals: self.has_button(i), question: self.table.touched(i), ..There::default() };
+            let chats = self.table.touched(i) && self.session.chat_allowed() && crate::options::has_touch_buttons();
+            let chat = if chats { self.table.writes(i) } else { None };
+            let there = There { signals: self.has_button(i), question: self.table.touched(i), chat, ..There::default() };
             let [x, y, w, h] = self.open_land(i, view.area.map(|v| v as f32));
             let [side, top] = self.table.margin(i).map(|v| v as f32);
             let land = [x + side, y + top, w - 2.0 * side, h - top];
@@ -955,7 +984,7 @@ impl Play {
     }
 
     fn pass(&mut self, ms: f32) {
-        if let Some((tick, film)) = self.session.take_turned()
+        if let Some((tick, film)) = self.session.take_turned(&mut self.saved_at)
             && self.replay.as_mut().is_some_and(|r| !r.turn(tick, &film))
         {
             self.record();
@@ -1018,7 +1047,7 @@ impl Play {
                 Out::QuickLoad(path) => {
                     let words = match self.session.is_multiplayer() {
                         true => None,
-                        false => savegame::question(&path, self.session.running(), self.saved_at),
+                        false => savegame::question(&path, self.session.live(), self.saved_at),
                     };
                     if !words.is_some_and(|w| self.table.ask_to_load(w)) {
                         left.push(Out::Load(path));

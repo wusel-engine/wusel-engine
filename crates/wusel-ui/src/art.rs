@@ -4,6 +4,7 @@
 use crate::{
     draw::Pic,
     files::{Change, Files},
+    geom::Rect,
     node::{Sign, id},
     packed::Packed,
 };
@@ -26,7 +27,7 @@ pub struct HintSet {
 }
 
 /// Actions a page can show.
-const KEYS: [Action; 22] = [
+const KEYS: [Action; 25] = [
     Action::Confirm,
     Action::Back,
     Action::PreviousTab,
@@ -50,6 +51,9 @@ const KEYS: [Action; 22] = [
     Action::Undo,
     Action::GameMenu,
     Action::PaintLine,
+    Action::DropTool,
+    Action::DragMap,
+    Action::ZoomIn,
 ];
 /// From here on they are actions over a map that is worked on.
 const EDITOR: usize = 13;
@@ -74,10 +78,75 @@ impl HintSet {
         Some(HintSet { kind, icons })
     }
 
+    /// Of a person with a mouse, who sees none elsewhere: only what the buttons do to a map that
+    /// is worked on.
+    pub fn of_mouse(input: &Input, seat: usize) -> Option<HintSet> {
+        let all = KEYS.into_iter().enumerate().skip(EDITOR);
+        let chords = all.filter_map(|(n, a)| Some((n, input.mouse_hint(seat, Context::Editor, a)?)));
+        let icons: BTreeMap<_, _> = chords.map(|(n, c)| ((false, n), icon::icons(&c, input.devices.labels(), &|_| None))).collect();
+        (!icons.is_empty()).then_some(HintSet { kind: PadKind::Generic, icons })
+    }
+
     fn get(&self, a: Action, typing: bool) -> Option<&Vec<Icon>> {
         let n = KEYS.iter().position(|k| *k == a)?;
         let mine = if typing { self.icons.get(&(true, n)) } else { None };
         mine.or_else(|| self.icons.get(&(false, n))).or_else(|| self.icons.get(&(true, n)))
+    }
+}
+
+/// Where the land lies in the picture of a map whose rows are each pushed on a little further
+/// than the last, so that the corners stay empty.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Slant {
+    /// In pixels: its left end in the uppermost row, that row, its width in every row, its height.
+    pub at: Rect,
+    /// How much further to the right it begins in the last row; less than 0: to the left.
+    pub lean: f32,
+}
+
+impl Slant {
+    /// `None`: it has no empty corners, or it is something else than a land.
+    pub fn of(i: &Image) -> Option<Slant> {
+        let (w, h) = (i.w as usize, i.h as usize);
+        if w < 16 || h < 16 || i.rgba.len() < w * h * 4 {
+            return None;
+        }
+        let solid = |x: usize, y: usize| i.rgba[(y * w + x) * 4 + 3] >= 128;
+        if [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)].iter().all(|c| solid(c.0, c.1)) {
+            return None;
+        }
+        let ends = |y: usize| Some(((0..w).find(|x| solid(*x, y))? as f32, (0..w).rfind(|x| solid(*x, y))? as f32 + 1.0));
+        let top = (0..h).find(|y| ends(*y).is_some())?;
+        let end = (0..h).rfind(|y| ends(*y).is_some())? + 1;
+        let high = end - top;
+        if high < 16 {
+            return None;
+        }
+        // (the first and the last rows may be cut to steps)
+        let (a, b) = (top + 2, end - 3);
+        let ((from, right), (to, _)) = (ends(a)?, ends(b)?);
+        let (step, wide, near) = ((to - from) / (b - a) as f32, right - from, 2.0f32.max(w as f32 * 0.015));
+        let straight = |n: &usize| {
+            let y = a + (b - a) * n / 32;
+            ends(y).is_some_and(|(l, r)| {
+                let filled = (1..8).all(|k| solid((l + (r - l) * k as f32 / 8.0) as usize, y));
+                filled && (l - from - step * (y - a) as f32).abs() <= near && (r - l - wide).abs() <= near
+            })
+        };
+        // (the mark of a start may stick out)
+        let is_land = (0..=32).filter(straight).count() >= 29;
+        let at = Rect::new(from - 2.0 * step, top as f32, wide, high as f32);
+        is_land.then_some(Slant { at, lean: step * high as f32 })
+    }
+
+    /// The largest piece of the land with this shape (width by height), in pixels.
+    pub fn filling(&self, aspect: f32) -> Rect {
+        // (a little of the edge may be half clear)
+        let (wide, high) = (self.at.w - 4.0, self.at.h - 4.0);
+        let part = (wide / (aspect * high + self.lean.abs())).min(1.0);
+        let (w, h) = (aspect * high * part, high * part);
+        let middle = (self.at.x + (self.lean + self.at.w) / 2.0, self.at.y + self.at.h / 2.0);
+        Rect::new(middle.0 - w / 2.0, middle.1 - h / 2.0, w, h)
     }
 }
 
@@ -99,6 +168,8 @@ impl Seen {
 pub struct Art {
     /// Size of a picture and when it came.
     pub known: HashMap<Pic, (f32, f32, f64)>,
+    /// Of those with land between empty corners (`Ui::land`).
+    pub slants: HashMap<Pic, Slant>,
     /// Made here, not yet given to the renderer.
     pub fresh: Vec<(Pic, Image)>,
     /// How far the match in a frame (`node::LIVE`) can be seen.
@@ -200,6 +271,7 @@ impl Art {
             all -= bytes;
             self.lent.remove(&pic);
             self.known.remove(&pic);
+            self.slants.remove(&pic);
             self.asked.remove(&pic);
             self.files.change(Change::Remove(pic));
         }
@@ -496,16 +568,29 @@ fn sign(s: Sign, px: u32) -> Image {
             line(&mut c, &[(11.4, 2.6), (11.4, 4.6), (4.6, 11.4), (4.6, 13.4)], 1.4);
             c.fill(&Shape::Poly([(8.0, 9.4), (10.6, 12.6), (5.4, 12.6)].iter().map(|p| (p.0 * k, p.1 * k)).collect()), ink);
         }
+        Sign::Ready | Sign::Unready => {
+            // (the mark is as dark as the rim: it tells the two apart for whoever sees no red)
+            let dark = [28, 20, 16];
+            c.fill(&square(0.6, 0.6, 14.8, 14.8, 3.4), dark);
+            c.fill(&square(1.8, 1.8, 12.4, 12.4, 2.4), ink);
+            let marks: [&[(f32, f32)]; 2] = match s {
+                Sign::Ready => [&[(4.4, 8.4), (7.0, 11.0), (11.8, 5.2)], &[]],
+                _ => [&[(4.9, 4.9), (11.1, 11.1)], &[(11.1, 4.9), (4.9, 11.1)]],
+            };
+            for w in marks.iter().flat_map(|m| m.windows(2)) {
+                let at = |p: (f32, f32)| (p.0 * k, p.1 * k);
+                c.fill(&Shape::Line { a: at(w[0]), b: at(w[1]), wide: 2.3 * k }, dark);
+            }
+        }
         Sign::Easy | Sign::Fair | Sign::Hard => {
             // three steps with a dark edge, that they are seen on every ground; of the empty ones
-            // only the foot is there
+            // only the foot is there, grey inside for dark grounds
             let full = 1 + s as usize - Sign::Easy as usize;
             for i in 0..3 {
-                let (x, h) = (0.8 + 5.0 * i as f32, if i < full { 6.0 + 4.0 * i as f32 } else { 2.4 });
+                let (x, h) = (0.8 + 5.0 * i as f32, if i < full { 6.0 + 4.0 * i as f32 } else { 3.2 });
                 c.fill(&square(x, 15.2 - h, 4.4, h, 1.2), [28, 20, 16]);
-                if i < full {
-                    c.fill(&square(x + 0.9, 16.1 - h, 2.6, h - 1.8, 0.6), ink);
-                }
+                let inner = if i < full { ink } else { [158, 150, 140] };
+                c.fill(&square(x + 0.9, 16.1 - h, 2.6, h - 1.8, 0.6), inner);
             }
         }
         Sign::Moon => {

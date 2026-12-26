@@ -6,6 +6,7 @@
 use crate::doc::{Document, Game, Layer, Thing, blocked};
 use crate::edit::Editor;
 use crate::grid::{Grid, Hex, Transform, hex};
+use crate::houses::Houses;
 use crate::rings;
 use crate::terrain::{Table, layer_of};
 use crate::{Error, Result};
@@ -150,14 +151,15 @@ impl Default for Paste {
 impl Editor {
     /// Copies and removes: objects, resources and things go; the ground
     /// stays.
-    pub fn cut(&mut self, cells: &[usize], middle: usize) -> Clip {
+    pub fn cut(&mut self, houses: Option<&dyn Houses>, cells: &[usize], middle: usize) -> Clip {
         let clip = copy(self.doc(), cells, middle);
-        self.clear(cells);
+        self.clear(houses, cells);
         clip
     }
 
     /// Removes objects, resources, owners and things of the given points.
-    pub fn clear(&mut self, cells: &[usize]) {
+    /// With `houses` the land of guard houses goes with them.
+    pub fn clear(&mut self, houses: Option<&dyn Houses>, cells: &[usize]) {
         let mut sorted: Vec<usize> = cells.iter().copied().filter(|&i| i < self.grid().len()).collect();
         sorted.sort_unstable();
         self.step("clear", |e| {
@@ -167,19 +169,9 @@ impl Editor {
                     e.set(l, i, 0);
                 }
             }
-            e.remove_things_on(&sorted);
+            e.remove_things_on(houses, &sorted, false, None);
             e.tidy(mark);
         });
-    }
-
-    /// `cells` must be sorted.
-    fn remove_things_on(&mut self, cells: &[usize]) {
-        for n in (0..self.doc().things().len()).rev() {
-            let t = &self.doc().things()[n];
-            if self.grid().index(t.x, t.y).is_some_and(|i| cells.binary_search(&i).is_ok()) {
-                self.remove_thing(n);
-            }
-        }
     }
 
     /// The points a paste would cover, for showing it under the pointer.
@@ -276,7 +268,7 @@ impl Editor {
         }
         if how.what.things {
             let covered: Vec<usize> = points.iter().map(|c| c.0).collect();
-            self.remove_things_on(&covered);
+            self.remove_things_on(None, &covered, false, None);
             for (d, thing) in &clip.things {
                 let Some(i) = grid.at(p + turn.direction(*d)) else { continue };
                 let (x, y) = grid.xy(i);
@@ -396,7 +388,7 @@ mod tests {
         let id = e.name("s2:granite_1.6").unwrap();
         e.set(Layer::Object, 100, id);
         let cells = e.grid().around(100, 2);
-        let clip = e.cut(&cells, 100);
+        let clip = e.cut(None, &cells, 100);
         assert_eq!(e.doc().object(100), "");
         let mut other = Editor::new(Document::new(Game::S4, 0, 32, 32).unwrap());
         assert!(other.paste(&clip, 500, &Paste::default()).is_err());

@@ -3,13 +3,14 @@
 //! Map files: which kind a file is, what its first bytes tell, and its land.
 
 use crate::ground::{Cell, Grid, Ground, MAX_CELLS, Start, Surface};
-use crate::maps::Land;
+use crate::maps::{Land, s4_key, s4_title, s4_words};
 use std::fs::File;
 use std::io::{BufReader, Read};
 use std::path::Path;
 use wusel_formats::{crypt::AraCrypt, map as s4};
 use wusel_formats_s2::{map as s2, terrain};
 use wusel_formats_s3::map as s3;
+use wusel_map::{doc::Game, file};
 use wusel_match::GameId;
 use wusel_match::setup::MapData;
 
@@ -23,7 +24,7 @@ pub struct Format {
     /// Endings in lower case. A folder can be a map as well.
     pub endings: &'static [&'static str],
     /// Can this be such a file? Gets up to 16 bytes from its beginning
-    /// (nothing for a folder).
+    /// (nothing for a folder); of a file of the map editor much more.
     pub fits: fn(&[u8]) -> bool,
     /// The facts for a list, read as quickly as possible.
     pub head: fn(&Path) -> Result<Head, String>,
@@ -36,6 +37,9 @@ pub struct Format {
 pub struct Head {
     /// Title in the file, if it has one.
     pub name: Option<String>,
+    /// What a match on it is called, if the lists show another name: a title, or `$NAME$` for one of
+    /// the game's texts.
+    pub titles: Vec<String>,
     pub author: Option<String>,
     pub width: u32,
     pub height: u32,
@@ -49,7 +53,7 @@ pub struct Head {
     pub needs: Option<String>,
 }
 
-pub static FORMATS: [Format; 7] = [
+pub static FORMATS: [Format; 12] = [
     Format {
         game: GameId::S2,
         source: "s2",
@@ -86,6 +90,11 @@ pub static FORMATS: [Format; 7] = [
         head: crate::worlds::head,
         ground: crate::worlds::ground,
     },
+    drawn(GameId::S1, "s1", |b| is_drawn(b, Game::S1), crate::worlds::ground),
+    drawn(GameId::S2, "s2", |b| is_drawn(b, Game::S2), |p, _| ground_of(&MapData::open(GameId::S2, p)?)),
+    drawn(GameId::S3, "s3", |b| is_drawn(b, Game::S3), |p, _| ground_of(&MapData::open(GameId::S3, p)?)),
+    drawn(GameId::S4, "s4", |b| is_drawn(b, Game::S4), |p, _| ground_of(&MapData::open(GameId::S4, p)?)),
+    drawn(GameId::Wl, "wl", |b| is_drawn(b, Game::Widelands), |p, _| ground_of(&MapData::open(GameId::Wl, p)?)),
     // (and the same for random maps that are made of a key)
     Format {
         game: GameId::S4,
@@ -105,6 +114,20 @@ pub static FORMATS: [Format; 7] = [
     },
 ];
 
+/// The files of the map editor, which has one kind for the maps of all games.
+const fn drawn(game: GameId, source: &'static str, fits: fn(&[u8]) -> bool, ground: fn(&Path, bool) -> Result<Ground, String>) -> Format {
+    Format { game, source, endings: &[file::EXTENSION], fits, head: crate::worlds::drawn_head, ground }
+}
+
+fn is_drawn(b: &[u8], ground: Game) -> bool {
+    file::peek(b).is_ok_and(|h| h.ground == ground)
+}
+
+/// Whether it is such a file.
+pub(crate) fn is_own(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case(file::EXTENSION))
+}
+
 /// III and IV share their endings; the version number tells them apart.
 fn is_s3(b: &[u8]) -> bool {
     b.get(4..8).is_some_and(|v| matches!(v, [10 | 11, 0, 0, 0]))
@@ -118,7 +141,8 @@ pub fn format_of<'a>(path: &Path, formats: &'a [Format]) -> Option<&'a Format> {
     }
     let mut first = Vec::new();
     if path.is_file() {
-        File::open(path).ok()?.take(16).read_to_end(&mut first).ok()?;
+        let most = if ending == file::EXTENSION { 1 << 16 } else { 16 };
+        File::open(path).ok()?.take(most).read_to_end(&mut first).ok()?;
     }
     formats.iter().find(|f| f.endings.contains(&ending.as_str()) && (f.fits)(&first))
 }
@@ -220,6 +244,7 @@ fn wl_head(path: &Path) -> Result<Head, String> {
     };
     Ok(Head {
         name: filled(info.name),
+        titles: Vec::new(),
         author: filled(info.author),
         width: info.width.into(),
         height: info.height.into(),
@@ -433,7 +458,8 @@ fn s4_head(path: &Path) -> Result<Head, String> {
         if kind == 0 {
             return None;
         }
-        let wanted = matches!(kind, kind::GENERAL | kind::PLAYERS | kind::TEAMS) && subtype == 0;
+        let words = matches!(kind, kind::QUEST_TEXT | kind::QUEST_TEXT_ABROAD);
+        let wanted = words || matches!(kind, kind::GENERAL | kind::PLAYERS | kind::TEAMS) && subtype == 0;
         let copy = if wanted && len <= SMALL_PART { len } else { 0 };
         if copy > 0 {
             out.extend(h);
@@ -452,12 +478,18 @@ fn s4_head(path: &Path) -> Result<Head, String> {
     let teams = map.chunk(kind::TEAMS).and_then(|c| map.unpack(c).ok()).unwrap_or_default();
     // who plays a place: 0 anybody, 1 a person, 2 the computer
     let computer = |i: usize| teams.get(0x22 + 2 * i).copied().unwrap_or(2) == 2;
+    let words = [kind::QUEST_TEXT, kind::QUEST_TEXT_ABROAD].map(|k| s4_words(&map, k));
+    let titles = match s4_key(&words[0]) {
+        Some(_) => vec![words[0].clone()],
+        None => words.iter().filter_map(|w| s4_title(w)).collect(),
+    };
     Ok(Head {
         width: g.size,
         height: g.height,
         players: players.min(255) as u8,
         single_player: players <= 1 || g.game_type == 1 && (1..players).all(computer),
         coop: g.game_type & 2 != 0,
+        titles,
         needs: if g.flags & 0x200 != 0 {
             Some("s4:new-world".into())
         } else if map.version >= 40 || g.flags & 0x100 != 0 {
