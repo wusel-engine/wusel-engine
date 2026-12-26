@@ -61,8 +61,8 @@ pub fn working_id(base: usize) -> String {
     format!("{WORKING}{}", BUILTIN[base.min(RECOMMENDED)])
 }
 
-/// What the first start calls the preset it makes for whoever wants the original games, in every
-/// language and every release: it is kept in the language of that day. Only ever add one.
+/// What the first start called the preset it made for whoever wanted the original games (up to 0.5: now
+/// that is Vanilla), in every language: it is kept in the language of that day.
 pub const ORIGINALS: [&str; 6] = ["The original ones", "Die originalen", "Celles d’origine", "Las originales", "Оригинальные", "原版界面"];
 
 /// Whether the first start has named a preset so, and what stands behind that name: nothing, or a
@@ -157,11 +157,11 @@ impl Preset {
         rules_for(games).map(|o| (o.key.into(), self.value(o))).collect()
     }
 
-    /// Everything that is not the same in `other`, options first.
+    /// Everything that is not the same in `other`, options first. (Not what is no matter of presets.)
     pub fn differences<'a>(&'a self, other: &'a Preset) -> Vec<Difference<'a>> {
         let mut all: Vec<Difference> = OPTIONS
             .iter()
-            .filter(|o| o.in_presets() && self.value(o) != other.value(o))
+            .filter(|o| o.in_presets() && !o.personal && self.value(o) != other.value(o))
             .map(|option| Difference::Option { option, here: self.value(option), there: other.value(option) })
             .collect();
         for game in self.numbers.keys().chain(other.numbers.keys()).collect::<BTreeSet<_>>() {

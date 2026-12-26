@@ -400,6 +400,7 @@
  "The panel, the windows and the texts of a match can be 75 to 200 % as large as usual, in all games and as far as there is room (option \"Size of the interface\"); the land stays as it is": "对局中的面板、窗口和文字可以按通常大小的 75% 到 200% 显示，所有游戏均可用，但不会超出可用空间（选项“界面大小”）；地形保持不变",
  "Android: a tap on a text field always opens your device's own keyboard, in the menu and in matches of all games, so swiping, corrections, suggestions and every language work. The page moves up so that the keyboard never covers what you are writing. With a controller you still get letters it can press.": "Android：点按文本框时，菜单和所有游戏的对局中都会打开设备自带的键盘，因此滑行输入、自动更正、候选词和各种语言都能使用。页面会向上移动，键盘不会再挡住正在输入的内容。使用手柄时，仍会显示可用手柄选择的字母。",
  "A match that you play alone can be turned back: by a second, a minute or to any moment. A new order goes on from there, and the way it went before can be chosen again.": "独自进行的对局可以倒退一秒、一分钟或回到任意时刻。新的命令会从那里继续，之前的走向也可以重新选择。",
+ "What is new is divided by game, and whoever starts for the first time reads there what the program can do": "“新内容”按游戏分类；第一次启动的玩家可以在那里了解本程序的功能",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "引擎内部的小修复和改进，这次没有新内容可看。",
  "Small fixes and improvements.": "小修复和改进。",
  "0.4.357": [
@@ -483,9 +484,12 @@
  "Settlers IV: after an agreed peace time computer players attack again and again for 20 minutes, with their whole army.": "工人物语4：约定的和平时间结束后，电脑玩家会在20分钟内用全部军队反复进攻。",
  "Settlers IV: a new choice for computer players, \"Starts with more\": extra goods, builders and soldiers by their level, for one or for all of them. It counts as a cheat and is off unless you choose it.": "工人物语4：电脑玩家新增选项“开局资源更多”：按等级获得额外物资、建筑工和士兵，可为单个或全部电脑玩家开启。这算作弊，默认关闭。",
  "Settlers IV: the campaigns have a third difficulty, Hard: the computer players are hard ones and start with more.": "工人物语4：战役新增第三档难度“困难”：电脑玩家为困难等级，并且开局资源更多。",
- "The temper of computer players is called behaviour now: peaceful, normal or aggressive.": "电脑玩家的“性格”现在改称“行为”：和平、普通或好斗。",
  "Settlers IV: a new style of play for computer players, \"Insatiable\", that never has enough mines, gold and houses.": "工人物语4：电脑玩家的新风格“贪得无厌型”，矿场、黄金和房屋永远嫌不够。",
  "Settlers IV: hard computer players make gold early and much of it, attack sooner, and pull down towers deep inside their land.": "工人物语4：困难电脑玩家会尽早大量生产黄金，更早发起进攻，并拆除领地深处的塔楼。",
  "Dragging the land with the right mouse button on Windows is no longer held up when the hand is quick or the picture slow. On remote desktops and in virtual machines, the land goes on by itself at the edge of the window.": "在 Windows 上用鼠标右键拖动地图时，即使手很快或画面较慢也不会再卡住。在远程桌面和虚拟机中，地图会在窗口边缘自动继续移动。",
- "What is new is divided by game, and whoever starts for the first time reads there what the program can do": "“新内容”按游戏分类；第一次启动的玩家可以在那里了解本程序的功能"
+ "The settings are one tidy page: the preset with three choices, a few general settings, then one group for every game; everything else is behind \"Expert options\", and the search finds all of it.": "设置集中在一个整洁的页面上：三选一的预设、少量通用设置，然后每个游戏一组；其余都在“高级选项”里，搜索可以找到全部设置。",
+ "Changing the menu, its size, full screen or HD graphics no longer turns your preset into \"My own\".": "更改菜单、菜单大小、全屏或高清画面，不再会让预设变成“我的预设”。",
+ "Settlers IV: the settings during a match fit into their frame in every language, with the frame rate and the names of buildings among them.": "工人物语4：对局中的设置在每种语言下都能完整放进边框，其中也包括帧率和建筑名称。",
+ "The setting for the main menu has the three names of the first page: one interface for all games (with its styles), in the style of the game, as in the original": "主菜单的设置沿用首页的三个名称：“统一界面”（含多种风格）、“游戏自己的风格”、“和原版一样”",
+ "Whoever plays as in the original finds and opens public matches as well; only friends, accounts and the ladder are missing there": "按原版方式游玩时，也能找到并创建公开对局；那里只是没有好友、账号和天梯"
 }

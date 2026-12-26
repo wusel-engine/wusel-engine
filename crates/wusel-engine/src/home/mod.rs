@@ -389,8 +389,9 @@ impl Home {
             no_access: folders::no_access(),
             campaign_preset: settings::get().campaign_preset.min(2) as usize,
             options: gather::options(),
-            short: few(wusel_options::SHORT, folders::phone()),
-            topics: few(wusel_options::TOPICS, folders::phone()),
+            groups: gather::groups(),
+            together: gather::together(wusel_options::TOGETHER),
+            topics: gather::together(wusel_options::TOPICS),
             update: gather::update(),
             update_came: crate::updater::came_later(),
             home: settings::get().original.and_then(|t| gather::game_of(&t)),
@@ -1314,14 +1315,6 @@ impl Home {
             p.tell(&self.menu, &self.ui);
         }
     }
-}
-
-/// The options of the first page, or of the pages about one thing, that mean something on this machine:
-/// a phone has no letters to hold and no edge to push the mouse against.
-fn few(all: &[(&str, &[&str])], phone: bool) -> Vec<(String, Vec<String>)> {
-    let here = |k: &&&str| !phone || !["fullscreen", "wasd_scroll", "edge_scroll", "own_pointer", "pointer_size"].contains(*k);
-    let part = |(part, keys): &(&str, &[&str])| (part.to_string(), keys.iter().filter(here).map(|k| k.to_string()).collect());
-    all.iter().map(part).collect()
 }
 
 /// Seconds without a touch after which people count as gone for a while.
