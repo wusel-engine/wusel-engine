@@ -74,7 +74,8 @@ impl Store {
     }
 
     pub fn load(&self, id: &str) -> Option<Preset> {
-        Preset::by_id(id).or_else(|| Some(self.read(id)?.0))
+        // (a preset of the player's own may be called like that, too)
+        Preset::by_id(id).or_else(|| Some(self.read(id)?.0)).or_else(|| crate::by_name(id).map(Preset::builtin))
     }
 
     /// One of the player's own, with what could not be read.

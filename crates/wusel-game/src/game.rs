@@ -911,6 +911,17 @@ impl Game {
         }
     }
 
+    /// The place on a player's land that somebody means who looks at `p`: the cell itself, or if
+    /// nobody can walk there (a building stands on it) the nearest one beside it.
+    pub fn ground_meant(&self, player: u8, p: Pos) -> Pos {
+        const REACH: usize = 12;
+        if self.world.owner_at(p) != player || self.eco_of(p) != 0 {
+            return p;
+        }
+        let mut near = crate::grid::Spiral::get().up_to(REACH).iter().map(|s| p.offset(s.dx.into(), s.dy.into()));
+        near.find(|&c| self.world.owner_at(c) == player && self.eco_of(c) != 0).unwrap_or(p)
+    }
+
     /// Eco-sector an entity belongs to. Buildings use their door/flag cell
     /// (the hotspot itself becomes blocked).
     pub fn entity_eco(&self, id: Id) -> u32 {

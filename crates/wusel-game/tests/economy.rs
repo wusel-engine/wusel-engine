@@ -281,6 +281,24 @@ fn storage_area_collects_goods() {
     );
 }
 
+/// Who looks at a building means the land around it: at the first tower of a new match, too.
+#[test]
+fn a_building_is_on_the_land_around_it() {
+    let Some(mut g) = game("Map/Multiplayer/Borderline.map") else { return };
+    g.step(&[]);
+    let mut under = 0;
+    let houses: Vec<(Id, u8, Pos)> = g.entities.iter().filter(|e| e.alive && matches!(e.kind, Kind::Building(_))).map(|e| (e.id, e.owner, e.pos)).collect();
+    assert!(!houses.is_empty());
+    for (id, owner, at) in houses {
+        let near = g.ground_meant(owner, at);
+        assert!(g.entity_eco(id) != 0 && g.eco_of(near) == g.entity_eco(id), "{at:?} {near:?}");
+        under += u32::from(g.eco_of(at) == 0);
+        // (somebody else's land stays what it is)
+        assert_eq!(g.ground_meant(owner + 1, at), at);
+    }
+    assert!(under > 0);
+}
+
 #[test]
 fn grain_mill_bakery_chain() {
     let Some(mut g) = game("Map/Campaign/roman01.map") else {
