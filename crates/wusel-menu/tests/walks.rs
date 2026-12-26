@@ -1647,7 +1647,7 @@ fn the_first_start_asks_whose_interface() {
     assert!(page.part("act").is_none() && !games.items.iter().any(|i| i.id == id("quit")), "a tap on a game goes on");
     // (with a controller one press is enough: the first that is here)
     assert!(games.items[3].first && games.chosen.is_none());
-    for (n, manner, preset, own) in [(0, "manner-old", "own-", true), (2, "manner-game", "own-", true), (2, "manner-new", "recommended", false)] {
+    for (n, manner, preset, own) in [(0, "manner-old", "own-", true), (2, "manner-game", "changed-", true), (2, "manner-new", "recommended", false)] {
         let mut d = started();
         assert_eq!(chosen(&d), Some(id("manner-new")));
         d.click("manner-old");
