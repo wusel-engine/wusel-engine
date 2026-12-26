@@ -384,7 +384,7 @@ mod tests {
         }
         assert!(page.contains("- **`clock{ text = …, seconds = … }`** → *Clock*"));
         assert!(page.contains("- **`player:count(what, area?)`** → *integer*"));
-        assert!(page.contains("| `headquarters` | headquarters, several | ✓ |  |  | ✓ |"));
+        assert!(page.contains("| `headquarters` | Headquarters, several | ✓ |  |  | ✓ |"));
         assert!(words::all().iter().all(|w| page.contains(&format!("`{}`", w.name))));
     }
 }

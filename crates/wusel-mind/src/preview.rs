@@ -17,6 +17,7 @@
 use crate::mind::Event;
 use crate::play::{Made, Player, seconds};
 use crate::recipe::Recipe;
+use crate::script::Said;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -125,6 +126,9 @@ pub enum End {
     Failed(String),
 }
 
+/// Lines of a script that a report keeps.
+pub const MOST_SAID: usize = 500;
+
 /// Everything known so far.
 #[derive(Default, Clone)]
 pub struct Report {
@@ -136,6 +140,8 @@ pub struct Report {
     pub events: Vec<(u32, Event)>,
     /// Orders that the rules refused: second, order and why, in the words of the program.
     pub refused: Vec<(u32, String)>,
+    /// What its script has printed, and its mistakes; the last [`MOST_SAID`].
+    pub said: Vec<Said>,
     pub end: Option<End>,
     /// Time the machine took.
     pub took: Duration,
@@ -167,6 +173,7 @@ enum News {
     Picture(Picture),
     Events(Vec<(u32, Event)>),
     Refused(u32, String),
+    Said(Vec<Said>),
     End(End, u32, Duration),
 }
 
@@ -212,6 +219,10 @@ impl Preview {
                 Ok(News::Picture(p)) => r.pictures.push(p),
                 Ok(News::Events(e)) => r.events.extend(e),
                 Ok(News::Refused(t, s)) => r.refused.push((t, s)),
+                Ok(News::Said(s)) => {
+                    r.said.extend(s);
+                    r.said.drain(..r.said.len().saturating_sub(MOST_SAID));
+                }
                 Ok(News::End(end, second, took)) => {
                     r.seconds = r.seconds.max(second);
                     (r.end, r.took) = (Some(end), took);
@@ -555,6 +566,10 @@ fn run(recipe: &Recipe, settings: &Settings, book: &Rulebook, stop: &AtomicBool,
         let log = mind.mind().take_log();
         if !log.is_empty() {
             let _ = tell.send(News::Events(log));
+        }
+        let said = mind.mind().take_said();
+        if !said.is_empty() {
+            let _ = tell.send(News::Said(said));
         }
     };
     let _ = picture(&m, second).map(|p| tell.send(News::Picture(p)));

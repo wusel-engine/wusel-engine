@@ -44,9 +44,11 @@ pub mod hand;
 pub mod keep;
 pub mod look;
 pub mod marks;
+mod named;
 mod pages;
 mod paper;
 mod picked;
+mod script;
 mod words;
 
 pub use canvas::{Canvas, Moment};

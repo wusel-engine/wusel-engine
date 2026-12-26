@@ -268,6 +268,7 @@ fn trial(t: Trial) -> Result<Begin> {
     map.title.clone_from(&t.title);
     let name = platform::own_name();
     let mut setup = map.setup(&name)?;
+    setup.set_script(t.script.clone());
     let place = u8::try_from(t.player + 1).ok();
     if let Some(p) = place.filter(|p| setup.place(*p).is_some_and(|x| x.computer.is_some())) {
         setup.set_computer(p, None);
@@ -559,6 +560,12 @@ impl Home {
                     }
                 }
                 Out::Code(r) => crate::outside::copy(&r.code(crate::online::VERSION)),
+                Out::Copy(text) => crate::outside::copy(&text),
+                Out::Paste => {
+                    if let Some(b) = &mut self.bench {
+                        b.desk.paste(&crate::outside::paste());
+                    }
+                }
                 Out::Recipe(r) => {
                     self.leave_bench();
                     if self.bench.as_ref().is_some_and(|b| b.only_sketch) {

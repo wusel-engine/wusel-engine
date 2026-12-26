@@ -189,6 +189,9 @@ impl Scene {
 
     /// What the scripts of the map and of modes have said.
     pub(super) fn listen_to_scripts(&mut self) {
+        for text in crate::told::faults(&mut self.session) {
+            self.ui.push_message(text, None, true);
+        }
         let viewer = [self.viewer()];
         let names = || {
             let mut names: BTreeMap<u8, String> = self.session.player_names().into_iter().collect();
