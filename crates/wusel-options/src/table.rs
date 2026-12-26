@@ -395,7 +395,14 @@ pub const OPTIONS: &[Opt] = &[
     ),
     local("soldier_health", C::Interface, &[S2], Kind::Switch, [0, 0, 1]),
     local("computer_thoughts", C::Interface, &[S2], Kind::Switch, [0, 0, 0]),
-    local("site_houses", C::Interface, &[S3], Kind::Switch, [1, 1, 1]),
+    // (the original shows both; until 26 December 2026 a switch: off = only the dots)
+    local(
+        "site_houses",
+        C::Interface,
+        &[S3],
+        Kind::Choice(&[("dots", "opt-site-houses-dots"), ("both", "opt-site-houses-both"), ("houses", "opt-site-houses-only")]),
+        [1, 1, 1],
+    ),
     local("placement_preview", C::Interface, &[S3, S4], Kind::Switch, [0, 0, 1]),
     local("near_work", C::Interface, &[S4], Kind::Switch, [0, 0, 1]),
     local("map_marks", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),

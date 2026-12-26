@@ -160,6 +160,13 @@ pub fn system(cx: &Ctx) -> Sheet {
         all.push((cx.t(144), Act::Show(Page::Players), false));
     }
     all.push((cx.t(260), Act::Show(Page::Quit), false));
+    if all.len() == 2 && !cx.small {
+        // The original's page: two lines, the first where other pages have their title.
+        for ((label, act, off), y) in all.into_iter().zip([0, 260]) {
+            s.group(0, y, 157, 18).add(words(rect(0, 0, 157, 18), label, act).plain().off_if(off));
+        }
+        return s;
+    }
     // (closer together if they would not fit)
     let step = ((PAGE.1 - 4 - 32 - 30) / (all.len() as i32 - 1)).min(40);
     // (on a small screen the groups find their places themselves)
@@ -173,7 +180,7 @@ pub fn system(cx: &Ctx) -> Sheet {
 
 pub fn quit(cx: &Ctx) -> Sheet {
     let mut s = Sheet::new("");
-    question(cx, &mut s, cx.t(262), Act::Game(Action::Quit));
+    question(cx, &mut s, [99, 260], cx.t(262), Act::Game(Action::Quit));
     s
 }
 
@@ -271,9 +278,9 @@ pub fn map(cx: &Ctx) -> Sheet {
 pub fn map_buttons(show: MapShow) -> [(wusel_formats_s3::contents::PictureRef, Word, Act); 3] {
     use crate::game::{Dots, Land};
     let land = ui::MINIMAP_LAND[match show.land {
-        Land::Players => 2,
+        Land::Landscape => 2,
+        Land::Players => 1,
         Land::Simple => 0,
-        Land::Landscape => 1,
     }];
     let settlers = ui::MINIMAP_SETTLERS[match show.settlers {
         Dots::None => 0,
