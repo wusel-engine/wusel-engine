@@ -76,6 +76,9 @@ pub struct Settings {
     pub last_tribe: Option<String>,
     /// What the small map of Settlers IV shows, as the player left it (the bits of its buttons).
     pub map_marks: Option<u8>,
+    /// How much is to be seen of the bar with messages and chat of Settlers IV, as the player left
+    /// it: a place in `BAR`.
+    pub message_bar: u8,
     /// The original game (`s4`) whose menu was chosen last, for those who want the original ones.
     pub original: Option<String>,
     /// Its menu also has the campaigns, maps and tribes of the other games.
@@ -93,6 +96,9 @@ pub struct Settings {
     /// What the player has chosen for this screen, whatever the preset: see `options::place`.
     pub own: BTreeMap<String, String>,
 }
+
+/// Folded up, open, large.
+const BAR: [&str; 3] = ["folded", "open", "large"];
 
 /// The words for it.
 const SIZES: [&str; 4] = ["small", "normal", "large", "largest"];
@@ -129,6 +135,7 @@ impl Default for Settings {
             last_map: None,
             last_tribe: None,
             map_marks: None,
+            message_bar: 0,
             original: None,
             guests: false,
             folders: BTreeMap::new(),
@@ -314,6 +321,7 @@ impl Settings {
                 "menu_size" => s.menu_size = SIZES.iter().position(|w| *w == v).map_or(s.menu_size, |n| n as u8),
                 "last_tribe" => s.last_tribe = (!v.is_empty()).then(|| v.into()),
                 "map_marks" => s.map_marks = v.parse().ok().filter(|m| *m < 16),
+                "message_bar" => s.message_bar = BAR.iter().position(|w| *w == v).unwrap_or(0) as u8,
                 "original" => s.original = (!v.is_empty()).then(|| v.into()),
                 "guests" => s.guests = flag.unwrap_or(s.guests),
                 _ => {
@@ -399,6 +407,9 @@ impl Settings {
         }
         if let Some(v) = self.map_marks {
             kv("map_marks", v.to_string());
+        }
+        if let Some(v) = BAR.get(usize::from(self.message_bar)).filter(|_| self.message_bar > 0) {
+            kv("message_bar", (*v).to_string());
         }
         if let Some(v) = &self.original {
             kv("original", v.clone());
@@ -756,6 +767,7 @@ mod tests {
             last_map: Some("/maps/two words = one.swd".into()),
             last_tribe: Some("s4-1".into()),
             map_marks: Some(2),
+            message_bar: 2,
             original: Some("s3".into()),
             guests: true,
             folders: [("s2".to_string(), PathBuf::from("/games/The Settlers II"))].into(),
