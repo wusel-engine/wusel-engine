@@ -176,8 +176,9 @@ impl Skin for Village {
         if builds(page) {
             return Some(setup::arrange(page, room));
         }
-        // (every page but the first stands as in the menus of the games, in this look)
-        if &*page.kind != "start" {
+        // (every page but the first stands as in the menus of the games, in this look; and so does the
+        // first one where somebody wants it plain: the village is only what one looks at then)
+        if &*page.kind != "start" || page.is_plain() {
             return None;
         }
         self.touched.set(room.finger > 44.0);

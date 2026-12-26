@@ -24,7 +24,7 @@ use wusel_ui::{
     theme::Theme,
 };
 
-/// The first page is the village itself, and the settlers build the setup.
+/// The first page is the village itself (unless somebody wants it plain), and the settlers build the setup.
 const OWN: [&str; 3] = ["start", "setup", "update"];
 
 /// So many pixels may lie between the two.
@@ -90,6 +90,31 @@ fn compared(one: &[(String, Rect)], other: &[(String, Rect)]) -> Option<String> 
     let worst = one.iter().zip(other).max_by(|a, b| far(&a.0.1, &a.1.1).total_cmp(&far(&b.0.1, &b.1.1)))?;
     let ((name, a), (_, b)) = worst;
     (far(a, b) > FAR).then(|| format!("{name}: {a:?} and {b:?}"))
+}
+
+/// The plain first page of Wusel is that of the menu of IV. (Only its name stands on a board of its
+/// own in Wusel.)
+#[test]
+fn a_plain_first_page_stands_as_in_the_menu_of_iv() {
+    let coat: Vec<(String, u32, u32)> = iv().pictures().into_iter().map(|(n, i)| (n, i.w, i.h)).collect();
+    let wrong = every_size(|size, screen| {
+        let mut out = Vec::new();
+        for (name, world) in [("full", sample::plain as fn() -> World), ("new", sample::plain_new)] {
+            for language in ["de", "en", "ru"] {
+                let mut both = [worn(iv(), coat.clone()), worn(Rc::new(Lettered::new()), wusel_skin_village::frame_sizes())].map(|s| Desk::wearing(s, language, screen, world()));
+                for kind in ["start", "single"] {
+                    let [one, other] = both.each_mut().map(|d| {
+                        d.show(kind);
+                        let title = d.menu.shown().title.to_string();
+                        shape(d).into_iter().filter(|(what, _)| !what.starts_with("Title ") || !what.contains(&title)).collect::<Vec<_>>()
+                    });
+                    out.extend(compared(&one, &other).map(|w| format!("{kind} {name} {size} {language}: {w}")));
+                }
+            }
+        }
+        out
+    });
+    assert!(wrong.is_empty(), "{} pages differ:\n{}", wrong.len(), wrong.join("\n"));
 }
 
 #[test]

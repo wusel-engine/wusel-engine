@@ -8,6 +8,7 @@
 //! and the most important button stay; everything else is behind one button
 //! ([`behind`]`("*")`).
 
+pub mod front;
 mod journey;
 
 use crate::{
@@ -499,6 +500,7 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Node {
 fn arranged(page: &Page, room: &Room, theme: &Theme, apart: Option<&mut Option<Node>>) -> Node {
     match &*page.kind {
         "choose" | "seat" | "message" | "behind" => return sheet(page, room),
+        "start" if page.is_plain() => return front::arrange(page, room, theme, None),
         "start" => return start(page, room, theme),
         "land" | "choosing" => return crate::land::arrange(page, room, theme),
         _ => {}

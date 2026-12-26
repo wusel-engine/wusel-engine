@@ -1913,6 +1913,39 @@ fn the_main_menu_in_the_settings() {
     }
 }
 
+/// Whoever wants a plain first page has the entries of a game's menu there, and everything else is one
+/// page further.
+#[test]
+fn a_plain_first_page() {
+    let ids = |d: &Desk| {
+        let page = d.menu.shown();
+        let Some(Body::Items(l)) = page.part("main") else { panic!("no entries") };
+        l.items.iter().map(|i| d.menu.name_of(i.id).to_string()).collect::<Vec<_>>()
+    };
+    let mut d = desk(sample::plain());
+    d.show("start");
+    let first = ["continue", "tutorial", "single", "online", "saves", "behind:support", "options", "editor", "extras", "quit"];
+    assert_eq!(ids(&d), first);
+    d.click("single");
+    assert_eq!((d.menu.page(), &ids(&d)[..2]), ("start", &["campaigns".to_string(), "maps".into()][..]));
+    d.click("back");
+    assert_eq!(ids(&d), first);
+    for (name, page) in [("tutorial", "campaigns"), ("saves", "saves"), ("options", "options"), ("extras", "extras")] {
+        d.click(name);
+        d.wait(0.3);
+        assert_eq!(d.menu.page(), page, "{name}");
+        d.show("start");
+        d.wait(0.3);
+    }
+    // nothing to go on with, and it is the village again as soon as somebody says so
+    let mut d = desk(sample::plain_new());
+    d.show("start");
+    assert_eq!(ids(&d)[0], "tutorial");
+    d.menu.world.options.iter_mut().filter(|o| o.key == "front_page").for_each(|o| o.value = 0);
+    d.menu.refresh(&mut d.ui);
+    assert!(ids(&d).contains(&"campaigns".to_string()) && !d.menu.shown().is_plain());
+}
+
 /// Whoever plays as in the original has no friends' list and no ladder, but others to play with.
 #[test]
 fn others_can_join_without_friends_and_ladder() {

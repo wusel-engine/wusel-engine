@@ -152,6 +152,13 @@ look.name.pad_x = 8
 look.name.pad_y = 0
 look.name.ink = fff3d6
 look.name.note = fff3d6
+# the first page where it is plain: its name, and what is seldom needed
+look.title = panel
+look.title.pad_x = 20
+look.title.pad_y = 8
+look.small = bubble
+look.small.pad_x = 14
+look.small.pad_y = 4
 groove.fill = 3a2412
 groove.radius = 99
 level.fill = 4f7a35

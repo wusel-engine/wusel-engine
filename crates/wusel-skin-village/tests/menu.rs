@@ -24,7 +24,7 @@ use wusel_ui::{
 /// Built without optimization: it is slow then, and the tests make allowances for it.
 const SLOW: bool = cfg!(debug_assertions) && option_env!("WUSEL_OPTIMISED").is_none();
 
-const WORLDS: [(&str, fn() -> World); 5] = [("lessons", sample::learning), ("full", sample::full), ("empty", sample::empty), ("room", sample::room_world), ("crowd", sample::crowd_world)];
+const WORLDS: [(&str, fn() -> World); 7] = [("plain", sample::plain), ("plain-new", sample::plain_new), ("lessons", sample::learning), ("full", sample::full), ("empty", sample::empty), ("room", sample::room_world), ("crowd", sample::crowd_world)];
 const LANGUAGES: [&str; 6] = ["en", "de", "es", "fr", "ru", "zh-Hans"];
 
 fn kinds(world: &str) -> Vec<&'static str> {
@@ -34,6 +34,9 @@ fn kinds(world: &str) -> Vec<&'static str> {
         "crowd" => ["free", "repeat", "modes", "result", "people"].contains(k),
         _ => *k != "mind",
     };
+    if world.starts_with("plain") {
+        return vec!["start", "single", "extras"];
+    }
     KINDS.into_iter().filter(some).collect()
 }
 
@@ -121,6 +124,22 @@ fn the_lessons_have_a_board() {
         let all = d.ui.places();
         let over = |a: &(wusel_ui::node::Id, wusel_ui::geom::Rect)| a.0 != id("tutorial") && all.iter().any(|b| b.0 == id("tutorial") && a.1.overlaps(&b.1, 2.0));
         out.extend(all.iter().filter(|a| over(a)).map(|a| format!("the lessons lie over {:?}", d.menu.name_of(a.0))));
+        out
+    });
+}
+
+/// The first page as a list of buttons, and what is behind "Single player".
+#[test]
+fn nothing_is_cut_on_a_plain_first_page() {
+    everywhere(&["plain", "plain-new"], &LANGUAGES, |d, kind| {
+        let mut out = all_of_it(d, kind);
+        let start = kind == "start";
+        for name in ["tutorial", "single", "online", "saves", "behind:support", "options", "editor", "extras"] {
+            // (all of it is in view, on every screen)
+            if start && !d.ui.places().iter().any(|p| p.0 == id(name)) {
+                out.push(format!("where is {name}?"));
+            }
+        }
         out
     });
 }
