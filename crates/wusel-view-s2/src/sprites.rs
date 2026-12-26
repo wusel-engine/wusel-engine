@@ -652,7 +652,7 @@ fn fine_instance(fine: &Fine, draw: &Draw, from: Option<f32>) -> Option<Instance
         texels: [u0, v0, u1, v1].map(|v| (v * f32::from(u16::MAX)).round() as u16),
         layer: [fine.layer as u16, FINE | coloured],
         tint: draw.tint,
-        player: [fine.team; 4],
+        player: draw.player.map(|[r, g, b]| [r, g, b, 255]),
     })
 }
 
@@ -669,13 +669,13 @@ mod tests {
             shadow_color: None,
             visible: 1.0,
             tint: [255; 4],
-            player: [[9; 3]; 4],
+            player: [[9; 3], [8; 3], [7; 3], [6; 3]],
             owner: 0,
         };
         let fine = Fine { layer: 3, uv: [0.0, 0.5, 0.25, 1.0], size: [20.0, 40.0], offset: [-10.0, -30.0], team: [1, 2, 3, 255] };
         let whole = fine_instance(&fine, &draw, None).unwrap();
         assert_eq!((whole.at, whole.size, whole.layer), ([80.0, 140.0], [40.0, 80.0], [3, FINE | PLAYER]));
-        assert_eq!((whole.texels, whole.player[0]), ([0, 32768, 16384, 65535], [1, 2, 3, 255]));
+        assert_eq!((whole.texels, whole.player[0]), ([0, 32768, 16384, 65535], [9, 9, 9, 255]));
         // the upper half is still missing
         let half = fine_instance(&fine, &draw, Some(-10.0)).unwrap();
         assert_eq!((half.at, half.size, half.texels[1]), ([80.0, 180.0], [40.0, 40.0], 49151));

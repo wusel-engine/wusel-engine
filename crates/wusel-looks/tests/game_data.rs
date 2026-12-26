@@ -13,6 +13,7 @@ use wusel_looks::equals::{Tribe, building_s4};
 use wusel_looks::look::*;
 use wusel_looks::picture;
 use wusel_looks::s4::S4Look;
+use wusel_looks::s4::pictures::large;
 use wusel_looks::s4::place::room;
 
 fn open(landscape: Landscape, tribe: Tribe) -> Option<S4Look> {
@@ -50,7 +51,7 @@ impl Check {
                 let image = image.unwrap_or_else(|| panic!("{what}: {:?} has no picture", p.picture));
                 assert_eq!(image.rgba.len() as u32, image.width * image.height * 4);
                 // (whoever has finer pictures finds the one to replace it with by this)
-                if let Some(InFiles { set, number }) = self.look.in_files(p.picture) {
+                if let Some(InFiles { set, number }) = self.look.in_files(p.picture).filter(|w| large(*w).is_none()) {
                     let files = self.files.entry(set).or_insert_with(|| {
                         let gfx = PathBuf::from(std::env::var_os("WUSEL_DATA").unwrap()).join("Gfx");
                         GfxFile::open(&gfx, set).unwrap()

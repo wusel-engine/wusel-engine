@@ -132,7 +132,8 @@ fn finer(in: Out, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
     }
     let mask = textureSampleGrad(masks, soft, in.texel, in.layer.x, dx * near, dy * near).r;
     let m = select(0.0, mask, (in.layer.y & 2u) != 0u);
-    let own = mix(c.rgb, max(in.player0 - (1.0 - c.g), vec3(0.0)), m);
+    // (this game has a colour of the player for each brightness)
+    let own = mix(c.rgb, player_color(vec3(c.g), in), m);
     let rgb = own * in.tint.rgb;
     let a = c.a * in.tint.a;
     if frame.srgb == 0u {
