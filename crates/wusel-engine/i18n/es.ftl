@@ -1177,6 +1177,7 @@ ui-settings-playing = Durante la partida
 ui-switch-explain = Explica en un recuadro lo que hay bajo el puntero
 ui-switch-edge = La vista se mueve cuando el puntero toca el borde de la imagen
 ui-switch-messages = Los mensajes nuevos abren su ventana por sí solos
+ui-side-block-no-room = La ventana no es lo bastante alta para eso. Una interfaz más pequeña hace sitio.
 ui-messages-sites = Obra parada
 ui-messages-mines = Buen sitio para mina
 ui-messages-traces = Rastros hallados

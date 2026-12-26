@@ -12,6 +12,7 @@ use super::{Losses, Lost, text};
 use crate::doc::*;
 use crate::picture::{self, Layout};
 use crate::{Error, Result, names};
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use wusel_formats::checksum::checksum;
 use wusel_formats::crypt::AraCrypt;
@@ -389,7 +390,7 @@ fn parts(doc: &Document, most: usize) -> Vec<(u32, u16, i32, Vec<u8>)> {
     let info = &doc.info;
     let same_look = doc.looks_sum() == doc.original.looks_sum;
     let has_text = |part: u32| {
-        let text = TEXTS.iter().any(|t| t.0 == part && text_for(info, t.1, t.2).is_some());
+        let text = TEXTS.iter().any(|t| t.0 == part && written(info, t.1, t.2).is_some());
         text || part == SCRIPT && info.script.as_ref().is_some_and(|s| !s.is_own())
     };
     let mut out: Vec<(u32, u16, i32, Vec<u8>)> = Vec::new();
@@ -557,7 +558,7 @@ fn part(doc: &Document, part: u32, number: u16, most: usize) -> Option<(i32, Vec
         }
         _ => {
             let (_, kind, language) = *TEXTS.iter().find(|t| t.0 == part)?;
-            out = text::encode(text_for(info, kind, language).unwrap_or(" "));
+            out = text::encode(written(info, kind, language).as_deref().unwrap_or(" "));
             out.truncate(LONGEST_TEXT);
             out.push(0);
             0
@@ -575,6 +576,26 @@ fn text_for<'a>(info: &'a Info, kind: TextKind, language: &str) -> Option<&'a st
     let find = |l: &str| info.texts.iter().find(|t| t.kind == kind && t.language == l);
     let other = || if language == "*" { find("en") } else { None };
     find(language).or_else(other).map(|t| t.text.as_str())
+}
+
+/// The same with a new title of the map: the files have no other place for it.
+fn written<'a>(info: &'a Info, kind: TextKind, language: &str) -> Option<Cow<'a, str>> {
+    let text = text_for(info, kind, language);
+    let title = if kind == TextKind::Description { new_title(info) } else { None };
+    let Some(title) = title else { return text.map(Cow::Borrowed) };
+    let text = text.unwrap_or_default();
+    let more = text.split_once('@').map_or_else(|| format!("@{text}"), |t| t.1.to_owned());
+    Some(format!("{title}@{more}").into())
+}
+
+/// The title, if the descriptions have another one and it can stand there.
+fn new_title(info: &Info) -> Option<String> {
+    let title = info.title.replace('@', " ").trim().to_owned();
+    let descriptions = || info.texts.iter().filter(|t| t.kind == TextKind::Description).map(|t| t.text.trim());
+    let there = descriptions().filter_map(title_of).any(|t| t == info.title.trim());
+    // `$NAME$` stands for a text of the game
+    let fixed = descriptions().any(|t| t.len() > 1 && t.starts_with('$') && t.ends_with('$'));
+    (!title.is_empty() && !there && !fixed && text::unknown(&title) == 0).then_some(title)
 }
 
 /// A text in a field of fixed length that ends with a zero byte.
@@ -612,9 +633,9 @@ pub(super) fn losses(doc: &Document, out: &mut Losses) {
     out.many(Lost::Players(MOST_PLAYERS), info.players.len().saturating_sub(MOST_PLAYERS));
     out.many(Lost::Setups, info.setups.len().saturating_sub(10));
     // the title is the first part of the description, or else the name of the file
-    let titles = info.texts.iter().filter(|t| t.kind == TextKind::Description).filter_map(|t| title_of(&t.text));
-    let other = !info.title.is_empty() && titles.clone().count() > 0 && !titles.clone().any(|t| t == info.title);
-    out.many(Lost::Title, other as usize);
+    let mut titles = info.texts.iter().filter(|t| t.kind == TextKind::Description).filter_map(|t| title_of(&t.text)).peekable();
+    let other = !info.title.is_empty() && titles.peek().is_some() && !titles.any(|t| t == info.title);
+    out.many(Lost::Title, (other && new_title(info).is_none()) as usize);
     out.many(Lost::Author, !info.author.is_empty() as usize);
     // only texts for German and for all others have a place
     let used: Vec<&str> = TEXTS.iter().filter_map(|t| text_for(info, t.1, t.2)).collect();

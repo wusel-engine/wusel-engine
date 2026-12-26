@@ -3584,6 +3584,18 @@ fn saving_a_match() {
     d.say("folder:Green Valley", What::Press);
     let shown = d.menu.shown();
     assert!(shown.item("overwrite".into()).is_some() && shown.item("load".into()).is_none());
+    // whether somebody cheated is said there too
+    for network in [true, false] {
+        d.menu.world.saves.iter_mut().for_each(|s| s.cheated = false);
+        d.menu.world.saving = Some(Saving { network, ..sample::saving() });
+        d.menu.refresh(&mut d.ui);
+        d.wait(0.3);
+        assert!(!d.reads("With cheats"));
+        d.menu.world.saves.iter_mut().filter(|s| s.network == network).for_each(|s| s.cheated = true);
+        d.menu.refresh(&mut d.ui);
+        d.wait(0.3);
+        assert!(d.reads("With cheats"), "network: {network}");
+    }
 }
 
 /// Another build on this machine has savegames, too: they can be loaded and, after a question that says

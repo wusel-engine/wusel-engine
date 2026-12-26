@@ -142,7 +142,15 @@ impl Scene {
         let has = self.touch_ui && crate::options::on("touch_buttons");
         let there = There { minute: has && self.may_skip(), view: has.then_some(self.select_mode), signals: self.has_signal_button("signals"), pencil: self.has_signal_button("map_drawing"), question: self.touch_ui, chat: None };
         let density = crate::home::folders::density() / self.stretched.max(0.1);
-        self.ui.fingers = self.fingers.lay(there, self.open_land(self.ui.screen), density, crate::ui::fingers::LEAST).to_vec();
+        let [x, y, w, h] = self.open_land(self.ui.screen);
+        // (below the bar of a replay, if that reaches so far to the right)
+        let [right, below] = self.reach;
+        for top in [0.0, below] {
+            self.ui.fingers = self.fingers.lay(there, [x, y + top, w, h - top], density, crate::ui::fingers::LEAST).to_vec();
+            if !self.ui.fingers.iter().any(|b| (b.at[0] as f32) < right && (b.at[1] as f32) < below) {
+                break;
+            }
+        }
         self.ui.help_at = self.fingers.question();
         let (w, h) = self.ui.screen;
         // (also for whoever wants no buttons)

@@ -349,15 +349,15 @@ impl Screen {
     pub fn frame(&mut self, dt: f32, size: (u32, u32)) -> Vec<Out> {
         let Layout { views, table: area } = layout(self.views.len() + 1, self.beside.as_ref(), size.0, size.1);
         self.scene.session.keep_past();
-        let bottom = self.bar.as_mut().and_then(|bar| {
+        let reach = self.bar.as_mut().and_then(|bar| {
             let mut time = self.scene.session.timeline(&mut self.scene.net.local_paused)?;
             bar.frame(&mut *time, dt, size);
             drop(time);
             self.scene.ui.bar_tells_time = bar.tells_time();
-            Some(bar.bottom())
+            Some(bar.reach())
         });
-        if let Some(bottom) = bottom {
-            look_along(&mut self.scene, &mut self.views, &views, bottom, dt);
+        if let Some(reach) = reach {
+            look_along(&mut self.scene, &mut self.views, &views, reach, dt);
         }
         match (&mut self.beside, area) {
             (Some(b), Some(area)) => b.frame(&mut self.scene, dt, size, area),
@@ -454,9 +454,9 @@ fn follow_jump(primary: &mut Scene, views: &mut [View], beside: Option<&mut Besi
 }
 
 /// Somebody watches a replay: every view shows what they or those want whom they look along with.
-/// `below`: so far down the window the bar reaches.
-pub fn look_along(primary: &mut Scene, views: &mut [View], rects: &[[u32; 4]], below: f32, dt: f32) {
-    let into = |r: &[u32; 4]| (below - r[1] as f32).max(0.0);
+/// `reach`: so far to the right and down the window the bar reaches.
+pub fn look_along(primary: &mut Scene, views: &mut [View], rects: &[[u32; 4]], reach: [f32; 2], dt: f32) {
+    let into = |r: &[u32; 4]| [0, 1].map(|n| (reach[n] - r[n] as f32).max(0.0));
     for (i, rect) in rects.iter().enumerate() {
         match i.checked_sub(1) {
             None => primary.look_along(i, into(rect), dt),

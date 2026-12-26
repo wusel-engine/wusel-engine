@@ -252,8 +252,10 @@ impl Menu {
                     Some(why) => why.clone(),
                     None => Menu::line(&[&s.name, &s.when, build]),
                 };
+                // (first: the name of a map may take the whole line)
+                let cheated = if s.cheated { self.t("cheated") } else { String::new() };
                 Item {
-                    note: Menu::line(&[map, build]).into(),
+                    note: Menu::line(&[&cheated, map, build]).into(),
                     pic: s.picture.clone().and_then(|p| self.pic(p)),
                     help: help.into(),
                     ..Item::new(self.id(&format!("save:{}", s.id)), &name)

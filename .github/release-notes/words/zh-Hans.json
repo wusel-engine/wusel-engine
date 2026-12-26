@@ -616,6 +616,13 @@
  "In a network game everybody is told when somebody leaves and the computer plays on in their place, and when they come back. Who has paused the match and who is being waited for is told by name.": "联机对局中，有人离开并由电脑接替，或有人回来时，所有人都会收到提示。谁暂停了游戏、正在等待谁，都会显示名字。",
  "The Settlers IV: in a network game the question whether to leave no longer runs over its buttons.": "《工人物语4》：联机对局中，是否退出的提问文字不再盖住按钮。",
  "The Settlers IV, on phones: the arrow to a place a lesson has marked is larger, and the text of the lessons is also large without the buttons for fingers.": "《工人物语4》手机版：指向课程标记地点的箭头更大了；即使关闭触屏按钮，课程文字也会以大字显示。",
+ "Settlers IV: building sites begin sooner where many settlers walk about: whoever stands on the levelled ground leaves it at once and carriers go round it, as in the original.": "《工人物语4》：在人来人往的地方，工地会更早开工：站在平整好的地面上的人会立刻离开，搬运工也会绕行，与原版一致。",
+ "Autosaves of a network match have their picture in the list, and the list of saves inside a match shows which ones were played with cheats.": "联机对局的自动存档在列表中有了图片，对局内的存档列表也会显示哪些存档使用过作弊。",
+ "Map editor: a map of The Settlers IV exported under a new title carries that title in the file, no longer only as the file's name.": "地图编辑器：以新标题导出的《工人物语4》地图会把标题写入文件本身，而不再只是文件名。",
+ "The Settlers IV on phones: the bar of a replay no longer covers the first finger button.": "手机上的《工人物语4》：回放条不再挡住第一个手指按钮。",
+ "The Settlers IV: the number of free settlers below the side panel counts every carrier above the least number, also those at work, as in the original.": "《工人物语4》：侧边栏下方的空闲居民数量现在计入超过最低数量的所有搬运工，包括正在工作的，与原版一致。",
+ "The Settlers IV: the mouse wheel over the side panel and its pages no longer zooms the land; over the small map and the second view of the map it still does, as in the original.": "《工人物语4》：鼠标滚轮在侧边面板及其页面上不再缩放地面；在小地图和第二地图视图上仍然可以缩放，与原版相同。",
+ "The Settlers IV: “Below the side panel” says so when the window is not high enough for what you chose.": "《工人物语4》：如果窗口高度不够显示所选内容，“侧边面板下方”会给出提示。",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "引擎内部的小修复和改进，这次没有新内容可看。",
  "Small fixes and improvements.": "小修复和改进。",
  "0.4.357": [

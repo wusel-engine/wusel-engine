@@ -2447,7 +2447,7 @@ fn watch_scene(r: &mut Running, dt: f32) {
     let (size, rects) = ((r.config.width, r.config.height), r.layout().views);
     let scale = if r.is_split() { 1.0 } else { upscale::factor(r.config.height).max(1.0) };
     let mut puts = Vec::new();
-    let below = r.scene.as_mut().and_then(|sc| {
+    let reach = r.scene.as_mut().and_then(|sc| {
         sc.session.keep_past();
         sc.ui.bar_tells_time = false;
         let mut time = sc.session.timeline(&mut sc.net.local_paused)?;
@@ -2460,10 +2460,13 @@ fn watch_scene(r: &mut Running, dt: f32) {
         }
         drop(time);
         sc.ui.bar_tells_time = bar.tells_time();
-        Some(bar.bottom() / scale)
+        Some(bar.reach().map(|v| v / scale))
     });
-    let Some(below) = below else {
+    let Some(reach) = reach else {
         r.bar = None;
+        if let Some(sc) = r.scene.as_mut() {
+            sc.without_bar();
+        }
         #[cfg(not(target_os = "android"))]
         r.pad.before.clear();
         return;
@@ -2473,7 +2476,7 @@ fn watch_scene(r: &mut Running, dt: f32) {
         if !puts.is_empty() && !sc.put_here(r.cursor.0 as f32, r.cursor.1 as f32) {
             sc.put_away();
         }
-        split::look_along(sc, &mut r.views, &rects, below, dt);
+        split::look_along(sc, &mut r.views, &rects, reach, dt);
     }
 }
 
