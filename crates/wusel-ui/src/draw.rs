@@ -260,6 +260,30 @@ impl List {
         }));
     }
 
+    /// The part of the picture that it covers. (Letters lie on something, so they do not count.)
+    pub fn bounds(&self) -> Option<Rect> {
+        let mut all: Option<Rect> = None;
+        self.each(|c, flat| {
+            let (at, more) = match c {
+                Cmd::Shape(s) => (s.at, s.soft + s.billow),
+                Cmd::Picture { at, .. } | Cmd::Sprite { at, .. } | Cmd::Nine { at, .. } => (*at, 0.0),
+                Cmd::Line { from, to, width, .. } => {
+                    let (x, y) = (from.0.min(to.0), from.1.min(to.1));
+                    (Rect::new(x, y, (from.0 - to.0).abs(), (from.1 - to.1).abs()), *width)
+                }
+                _ => return,
+            };
+            let r = flat.rect(at.grow(more)).cut(&flat.clip);
+            if flat.alpha > 0.0 && !r.is_empty() {
+                all = Some(all.map_or(r, |a| {
+                    let (x, y) = (a.x.min(r.x), a.y.min(r.y));
+                    Rect::new(x, y, a.right().max(r.right()) - x, a.bottom().max(r.bottom()) - y)
+                }));
+            }
+        });
+        all
+    }
+
     /// Every command that draws, with what counts for it.
     pub fn each(&self, mut f: impl FnMut(&Cmd, &Flat)) {
         let mut stack = vec![Flat { scale: 1.0, dx: 0.0, dy: 0.0, alpha: 1.0, clip: ALL, clip_radius: 0.0 }];

@@ -753,10 +753,9 @@ impl Eyes {
         }
     }
 
-    /// Everybody and every building the player knows of, for the small map.
+    /// Everybody and every building the player knows of, for the small map; without the land.
     pub fn whole_map(&self, state: &State, crowd: &Crowd) -> SceneData {
-        let mut scene =
-            SceneData { players: self.scene.players.clone(), land: self.scene.land.clone(), ..SceneData::default() };
+        let mut scene = SceneData { players: self.scene.players.clone(), ..SceneData::default() };
         let land = &self.scene.land;
         scene.settlers.reserve(crowd.len());
         for &(pos, id) in &crowd.all {

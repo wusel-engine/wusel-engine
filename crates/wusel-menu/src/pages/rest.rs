@@ -4,7 +4,7 @@
 //! what comes after a match.
 
 use crate::{
-    menu::{Menu, Over, Then, color},
+    menu::{Menu, Over, Question, Then, color},
     out::Out,
     thanks,
     words::plain,
@@ -27,12 +27,14 @@ fn round_step(high: u32, parts: u32) -> u32 {
     [1, 2, 5].into_iter().map(|n| n * ten).find(|s| *s >= rough).unwrap_or(ten * 10)
 }
 
-/// Whose interface somebody wants, and the built-in preset for it.
-const MANNERS: [(&str, &str); 2] = [("manner-old", "vanilla"), ("manner-new", "recommended")];
+/// The page of the program.
+const OURS: &str = "https://github.com/wusel-engine/wusel-engine";
 
-/// What stays for those who want the old games back: it belongs to the machine. (Without the
-/// buttons nobody can play on a phone.) The menu stays, too, where no game has its own.
-const KEPT: [&str; 4] = ["touch_buttons", "resizable_window", "fullscreen_key", "menu"];
+/// Whose interface somebody wants, and the built-in preset for it: as it was in the old game, the
+/// game's own menu with all that is better now, or one for all games.
+pub(super) const MANNERS: [(&str, &str); 3] = [("manner-old", "vanilla"), (OWN_MENU, "recommended"), ("manner-new", "recommended")];
+/// The one of these that needs a game whose menu one can have.
+pub(super) const OWN_MENU: &str = "manner-game";
 
 /// More curves than this at once are a tangle.
 const CURVES: usize = 12;
@@ -80,7 +82,7 @@ impl Menu {
         let numbers = w.rules.iter().map(|(g, n)| self.tw("rules-of", &[("game", &game(*g)), ("number", n)]));
         let text = [self.tw("version", &[("version", &w.version)])].into_iter().chain(numbers).collect::<Vec<_>>().join("\n");
         let text = if w.rules.is_empty() { text } else { format!("{text}\n\n{}", self.t("rules-same")) };
-        Some(Credit { name: "Wusel Engine".into(), text, page: Some("https://github.com/wusel-engine/wusel-engine".into()) })
+        Some(Credit { name: "Wusel Engine".into(), text, page: Some(OURS.into()) })
     }
 
     /// The projects this engine stands on, what the client adds, and the
@@ -126,13 +128,15 @@ impl Menu {
         let ready = matches!(w.update, Update::Ready(_));
         let state = match &w.update {
             Update::Ready(v) => self.tw("news-update", &[("version", v)]),
+            Update::Closed(v) => self.tw("news-there", &[("version", v)]),
             Update::Loading(part) => self.tw("news-loading", &[("part", &format!("{:.0}", part * 100.0))]),
             Update::None => self.tw("news-now", &[("version", &w.version)]),
         };
-        let act = if ready {
-            vec![self.main("restart", "restart", Some(Sign::Check)), self.small("later", "later", None)]
-        } else {
-            vec![self.main("ok", "ok", Some(Sign::Check))]
+        let closed = matches!(w.update, Update::Closed(_));
+        let act = match () {
+            _ if ready => vec![self.main("restart", "restart", Some(Sign::Check)), self.small("later", "later", None)],
+            _ if closed => vec![self.main("page", "news-page", Some(Sign::Globe)), self.small("later", "later", None)],
+            _ => vec![self.main("ok", "ok", Some(Sign::Check))],
         };
         // all versions, and above them everything since the last time if that is more than one
         let new = w.news.iter().filter(|n| n.new).count();
@@ -150,28 +154,62 @@ impl Menu {
                 let name = mark(n).map_or(n.version.clone(), |m| format!("{} · {}", n.version, self.t(m)));
                 Item { note: n.date.as_str().into(), ..Item::new(self.id(&format!("news:{}", n.version)), &name) }
             };
-            (new > 1).then_some(several).into_iter().chain(w.news.iter().map(one)).collect()
+            // (who has only just come reads what the program is, not what has changed; later that stands at the end)
+            let about = || Item::new(self.id("news:about"), &self.t("news-about"));
+            let (before, after) = if self.at.newcomer { (Some(about()), None) } else { ((new > 1).then_some(several), Some(about())) };
+            before.into_iter().chain(w.news.iter().map(one)).chain(after).collect()
         });
         // (once is enough: the list says which one this is)
         let listed = items.items.len() > 1 && matches!(w.update, Update::None) && w.news.iter().any(|n| n.version == w.version);
         let mut p = Page::new("news", "news", &self.t("news")).note(if listed { "" } else { &state });
         let seen = self.seen_row(&items, l);
         let seen = seen.as_deref().and_then(|n| n.strip_prefix("news:"));
-        let lines = |n: &News| n.lines.iter().map(|l| plain(l)).collect::<Vec<_>>().join("\n");
         let (title, text) = match (seen, seen.and_then(|v| w.news.iter().find(|n| n.version == v))) {
-            (_, Some(n)) => (self.tw("news-version", &[("version", &n.version)]), lines(n)),
-            (Some(_), None) => {
-                let all = w.news.iter().filter(|n| n.new).map(|n| format!("*{}*\n{}", plain(&n.version), lines(n)));
-                (self.tw("news-since", &[("n", &new_ones)]), all.collect::<Vec<_>>().join("\n\n"))
-            }
+            (_, Some(n)) => (self.tw("news-version", &[("version", &n.version)]), self.brought(&[n])),
+            (Some("about"), None) => (self.t("news-about"), self.what_it_is()),
+            (Some(_), None) => (self.tw("news-since", &[("n", &new_ones)]), self.brought(&w.news.iter().filter(|n| n.new).collect::<Vec<_>>())),
             (None, None) => (state, String::new()),
         };
+        // (why it does not come by itself)
+        let text = if closed { format!("{}\n\n{text}", self.t("news-closed")) } else { text };
         if items.items.len() > 1 {
             p = p.with("list", Body::Items(items));
         }
         p.with("story", Body::Story { title: title.into(), text: text.into(), pic: None })
             .with("act", Body::Items(Items::new("news-act", act)))
-            .first(if ready { "later" } else { "ok" })
+            .first(if ready || closed { "later" } else { "ok" })
+    }
+
+    /// What the program is and can do, for somebody who has only just come.
+    fn what_it_is(&self) -> String {
+        let point = |key: &str| format!("• {}", plain(&self.tw(&format!("news-about-{key}"), &[("report", &self.t("report"))])));
+        ["games", "play", "rules", "hands", "more", "help", "report"].map(point).join("\n")
+    }
+
+    /// What these versions brought, by game.
+    fn brought(&self, news: &[&News]) -> String {
+        crate::telling::told(news, self.world.only, |g| self.t(&g.map_or("name".into(), |g| format!("game-{}", tag(g)))))
+    }
+
+    pub(crate) fn news_seen(&mut self) {
+        self.world.news.iter_mut().for_each(|n| n.new = false);
+        (self.at.news.chosen, self.at.news.seen) = Default::default();
+        self.out(Out::NewsSeen);
+    }
+
+    /// What is new since the last time in a small window over the page, with one button: read. All
+    /// versions are on a page of their own, which has a place elsewhere. `false`: there is nothing
+    /// new, or a version waits for a restart.
+    pub(crate) fn tell_news(&mut self, ui: &mut Ui) -> bool {
+        let new: Vec<&News> = self.world.news.iter().filter(|n| n.new).collect();
+        let (Some(newest), Update::None) = (new.first(), &self.world.update) else { return false };
+        let title = match new.len() {
+            1 => self.tw("news-new", &[("version", &newest.version)]),
+            n => self.tw("news-since", &[("n", &n.to_string())]),
+        };
+        let q = Question { id: crate::menu::TOLD.into(), title, text: self.brought(&new), ..self.question("", "", &["news-read"]) };
+        self.over(ui, None, Place::Center, Over::Ask(q, Then::Read));
+        true
     }
 
     pub(crate) fn welcome(&self) -> Page {
@@ -183,8 +221,10 @@ impl Menu {
         let manner = self.manner();
         if let Some(at) = manner {
             let help = |m: &str| self.t(&format!("{m}-desc"));
-            let item = |(n, m): (usize, &(&str, &str))| Item { help: help(m.0).into(), note: self.t(&format!("{}-note", m.0)).into(), first: n == at, ..Item::new(self.id(m.0), &self.t(m.0)) };
-            let items = Items { chosen: Some(at), ..Items::new("manners", MANNERS.iter().enumerate().map(item).collect()) };
+            let item = |m: &&str| Item { help: help(*m).into(), note: self.t(&format!("{m}-note")).into(), first: *m == MANNERS[at].0, ..Item::new(self.id(*m), &self.t(*m)) };
+            // (here is no game yet whose menu one could have)
+            let both = [MANNERS[0].0, MANNERS[2].0];
+            let items = Items { chosen: both.iter().position(|m| *m == MANNERS[at].0), ..Items::new("manners", both.iter().map(item).collect()) };
             p = p.with("main", Body::Items(items));
             // the question is the heading beside its answers
             title = self.t("manner");
@@ -198,36 +238,31 @@ impl Menu {
     }
 
     /// Which of `MANNERS` is chosen; `None`: somebody else decides, or there is an own preset already.
-    fn manner(&self) -> Option<usize> {
+    pub(super) fn manner(&self) -> Option<usize> {
         let now = self.world.presets.get(self.world.preset).filter(|p| p.built_in && self.world.preset_fixed.is_none())?;
         let all = MANNERS.iter().all(|m| self.world.presets.iter().any(|p| p.id == m.1));
-        all.then(|| self.at.manner.unwrap_or((now.base > 0).into()).min(1))
+        all.then(|| self.at.manner.unwrap_or(if now.base > 0 { 2 } else { 0 }))
     }
 
     /// The first start is over: play like that, campaigns too.
-    fn use_manner(&mut self) {
+    pub(super) fn use_manner(&mut self) {
         let Some(at) = self.manner().filter(|_| self.at.manner.is_some()) else { return };
         let Some(n) = self.world.presets.iter().position(|p| p.id == MANNERS[at].1) else { return };
         let base = self.world.presets[n].base;
-        let kept = &KEPT[..if self.world.originals.is_empty() { 4 } else { 3 }];
-        let kept: Vec<(String, i32)> =
-            self.world.options.iter().filter(|o| at == 0 && kept.contains(&&*o.key)).map(|o| (o.key.clone(), self.option_value(o))).collect();
-        let n = if kept.is_empty() {
-            n
-        } else {
-            let n = self.copy_preset(n, &self.t(MANNERS[at].0));
-            for (key, v) in kept {
-                if let Some(o) = self.world.options.iter().find(|o| o.key == key) {
-                    self.world.presets[n].set(o, v);
-                }
-            }
-            // (nobody can use what is not saved yet)
-            self.save_preset(n);
-            n
-        };
+        // (of the menu Vanilla has its own opinion, but here no game has one)
+        let menu = self.world.options.iter().find(|o| o.key == "menu" && self.world.originals.is_empty()).map(|o| self.option_value(o));
         self.use_preset(n);
         self.world.campaign_preset = base;
         self.out(Out::CampaignPreset(base));
+        if at == 0 {
+            // few entries are easier for a beginner. (The option is not among the others yet: it says
+            // nothing before there is a menu of one game.)
+            let few = ("menus_tidy", 1);
+            for (key, value) in menu.map(|v| ("menu", v)).into_iter().chain([few]) {
+                self.world.options.iter_mut().filter(|o| o.key == key).for_each(|o| o.value = value);
+                self.out(Out::Set { key: key.into(), value });
+            }
+        }
     }
 
     pub(crate) fn loading(&self) -> Page {
@@ -327,6 +362,14 @@ impl Menu {
         self.over(ui, None, Place::Center, Over::Ask(q, Then::Ended));
     }
 
+    /// Over a match that somebody is about to leave. `note`: since when nothing of it is kept.
+    /// `save`: it can still be saved; else they only say whether they mean it.
+    pub fn ask_leaving(&mut self, ui: &mut Ui, note: &str, save: bool) {
+        let ways: &[&str] = if save { &["play-on", "leave-match", "save-and-leave"] } else { &["play-on", "leave-match"] };
+        let q = Question { text: note.into(), ..self.question("ask-leave-match", "", ways) };
+        self.over(ui, None, Place::Center, Over::Ask(q, Then::Away));
+    }
+
     /// The curves that are shown: everybody's, or of a crowd the leading ones and those that
     /// somebody picked.
     fn curves_shown(&self, c: &Course) -> Vec<u8> {
@@ -411,19 +454,19 @@ impl Menu {
             ("honours", _) => self.at.honours.chosen = name.into(),
             ("news", _) if name.starts_with("news:") => self.at.news.chosen = name.into(),
             ("news", "restart") => self.out(Out::RestartNow),
+            ("news", "page") => self.out(Out::Web(format!("{OURS}/releases/latest"))),
             ("news", "ok" | "later") => {
-                self.world.news.iter_mut().for_each(|n| n.new = false);
-                (self.at.news.chosen, self.at.news.seen) = Default::default();
-                self.out(Out::NewsSeen);
+                self.news_seen();
                 self.back(ui);
             }
             ("welcome", n) if MANNERS.iter().any(|m| m.0 == n) => self.at.manner = MANNERS.iter().position(|m| m.0 == n),
             ("welcome", "ok") => {
-                // whoever wants the original menus says of which game
-                let which = self.manner() == Some(0) && self.at.manner.is_some() && !self.world.originals.is_empty();
+                // (without a game: whoever has one is asked which, too)
                 self.use_manner();
+                self.world.first = false;
+                self.at.newcomer = true;
                 self.out(Out::Welcomed);
-                self.open(ui, if which { "games" } else { "start" });
+                self.open(ui, "start");
             }
             ("loading", "stop") => self.out(Out::StopLoading),
             ("result", "next") => self.out(Out::Next),

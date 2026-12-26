@@ -167,6 +167,27 @@ impl World<'_> {
             Some(call) => partition.digger_calls[0] = call,
             None => drop(partition.digger_calls.pop_front()),
         }
+        self.recruit_diggers(home);
+    }
+
+    /// The sites that wait do not wait for the first one: as long as there are shovels and nobody
+    /// is free, carriers take them for all sites at once. (In the original 14 have done so a minute
+    /// after four houses were ordered.) Whoever comes first goes to the first site.
+    fn recruit_diggers(&mut self, home: PartitionId) {
+        let is_waiting = |p: &Partition| p.diggers.is_empty() && p.digger_calls.iter().skip(1).any(|c| c.amount > c.coming);
+        let Some(shovel) = MovableKind::Digger.tool() else { return };
+        if !self.partition(home).is_some_and(is_waiting) || !self.has_offer(home, shovel, OfferPriority::Low) {
+            return;
+        }
+        let Some(partition) = self.s.economy.partitions.get_mut(home) else { return };
+        let mut calls = Vec::new();
+        for call in partition.digger_calls.iter_mut().skip(1).filter(|c| c.amount > c.coming) {
+            call.coming += 1;
+            calls.push(*call);
+        }
+        for call in calls {
+            self.open(home, MovableKind::Digger, call.building, call.at);
+        }
     }
 
     fn send_bricklayer(&mut self, home: PartitionId) {

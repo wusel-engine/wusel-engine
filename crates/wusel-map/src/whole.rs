@@ -8,8 +8,9 @@
 use crate::doc::{Document, Game, Layer, Resource, blocked, check_size};
 use crate::edit::Editor;
 use crate::grid::{Grid, Hex, Symmetry, Transform, hex};
+use crate::sites::Rules;
 use crate::terrain::{DEEP, Kind, Table, kinds, layer_of};
-use crate::{Error, Result, heights, light, rings, s2, tidy};
+use crate::{Error, Result, heights, light, memory, rings, s2, tidy};
 
 /// Layers whose values belong to the place, not to its surroundings.
 const MOVED: [Layer; 13] = [
@@ -41,9 +42,10 @@ pub fn shift(doc: &Document, by: Hex) -> Document {
 
 /// Gives the map another size. `by`: where its old first point comes to lie.
 /// `fill`: terrain of new land (Settlers II and Widelands; the others get deep
-/// water). What does not fit is cut off.
+/// water). What does not fit is cut off. An error if this machine has too little memory for it.
 pub fn resize(doc: &Document, w: u16, h: u16, by: Hex, fill: u16) -> Result<Document> {
     check_size(doc.ground(), w, h)?;
+    memory::check_new(doc.ground(), (w, h))?;
     if doc.grid().rows == crate::grid::Rows::Shifted && by.b % 2 != 0 {
         return Err(Error::Invalid("this map can only be moved by an even number of rows".into()));
     }
@@ -156,7 +158,16 @@ pub fn level_out(doc: &mut Document) {
 }
 
 fn moved(doc: &Document, grid: Grid, to: impl Fn(Hex) -> Option<Hex>, turn: &Transform) -> Document {
-    moved_to(doc, doc, grid, to, turn, 8)
+    moved_to(doc, doc, grid, to, turn, plain(doc))
+}
+
+/// The ground of an empty map.
+fn plain(doc: &Document) -> u16 {
+    match doc.ground() {
+        Game::S1 => crate::s1::MEADOW,
+        Game::Widelands => crate::wl::meadow(doc.landscape()),
+        _ => 8,
+    }
 }
 
 /// `new` gives the size of the result; `to` says where a place comes to lie.
@@ -183,6 +194,8 @@ fn moved_to(
             layers[l as usize] = vec![0; cells];
         }
     }
+    // (a number the map does not have would be no ground at all)
+    let fill = if doc.terrain_kind(fill).is_some() { fill } else { plain(doc) };
     let ground = if doc.ground().has_rings() { DEEP } else { fill };
     layers[Layer::Ground as usize] = vec![ground; cells];
     if doc.ground().has_triangles() {
@@ -286,6 +299,18 @@ pub fn refresh(doc: &mut Document) {
             let v = keep | tidy::blocked_bits(doc, &grid, i, &ground, &feet, reach);
             doc.put(Layer::Blocked, i, v);
         }
+    }
+    if doc.ground() == Game::S1 {
+        let all = (0..grid.len()).flat_map(|i| [(i, false), (i, true)]);
+        for (i, second, shade) in crate::s1::shades(doc, &grid, all) {
+            doc.put(layer_of(second), i, shade);
+        }
+    }
+    if let (Game::S1 | Game::Widelands, Some(rules)) = (doc.ground(), Rules::of(doc, &grid)) {
+        let unfit = |&i: &usize| doc.resource(i).is_some_and(|(kind, _)| !rules.resource_fits(i, kind));
+        let unfit: Vec<usize> = (0..grid.len()).filter(unfit).collect();
+        drop(rules);
+        unfit.into_iter().for_each(|i| doc.put(Layer::Resource, i, 0));
     }
     if !light::depends_on(doc.ground()).is_empty() {
         for i in 0..grid.len() {

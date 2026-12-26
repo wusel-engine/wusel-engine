@@ -11,7 +11,8 @@ use std::collections::BTreeMap;
 
 /// Pile/role update interval.
 pub const PILE_TICKS: u32 = 31;
-/// Settler limit per player.
+/// The most carriers a player can keep back in the original.
+const MOST_KEPT: usize = 999;
 
 /// Urgency score of a finished building's input pile, reproducing the
 /// original's 32-bit wrap-around.
@@ -435,7 +436,8 @@ impl Game {
                     || allowed == Consumer::Anyone
                     || (allowed == Consumer::Type(self.btype_of(b)) && self.is_working(b))
             })
-            .take(100)
+            // (the original has room for 100)
+            .take(self.widened(100))
             .collect();
         if last_pass {
             let set: std::collections::BTreeSet<Id> = reqs.iter().copied().collect();
@@ -502,7 +504,7 @@ impl Game {
             let tribe = self.players[pi].tribe;
             for stype in [settler::DIGGER, settler::BUILDER, 46, 47, 48, 49, 50] {
                 let want = self.want_mut(player, stype).map_or(0, |w| *w);
-                if want > 0 {
+                if want > 0 && !self.is_forbidden_unit(player, stype) {
                     // the head of the carrier offer list: the most
                     // recently freed carrier (at game start the last one
                     // the map placed)
@@ -519,6 +521,7 @@ impl Game {
                             s.stype = stype;
                         }
                         crate::script_api::settler_changed_type(self, stype);
+                        self.unit_made(c);
                         *self.want_mut(player, stype).unwrap() -= 1;
                         continue;
                     }
@@ -664,11 +667,21 @@ impl Game {
     pub(crate) fn settler_limit(&self) -> usize {
         // For more than four players the sum of four; for more than the eight of the original
         // everybody has as many as with eight.
-        let limit = self.numbers().settler_limit as usize * 4 / self.players.len().clamp(4, 8);
+        self.widened(self.numbers().settler_limit as usize * 4 / self.players.len().clamp(4, 8))
+    }
+
+    /// An amount that was a limit of the original's memory, with what the players agreed on: they
+    /// are all lifted together.
+    pub(crate) fn widened(&self, amount: usize) -> usize {
         match self.tweaks.settler_limit {
-            more @ 0..=2 => limit << more,
+            more @ 0..=2 => amount << more,
             _ => usize::MAX,
         }
+    }
+
+    /// The most carriers that can be kept back from other work.
+    pub fn most_kept_carriers(&self) -> u16 {
+        self.widened(MOST_KEPT).min(u16::MAX.into()) as u16
     }
 
     /// Building roles of finished buildings.
@@ -688,9 +701,10 @@ impl Game {
                         let door = at.offset(info.door.0, info.door.1);
                         if let Some(p) = self.free_cell_near(door) {
                             let who = if self.dark_playable(owner) { crate::dark::SLAVE } else { settler::CARRIER };
-                            if self.spawn_settler(owner, who, p).is_some() {
+                            if let Some(new) = self.spawn_settler(owner, who, p) {
                                 self.entities.building_mut(id).unwrap().to_release -= 1;
                                 self.tally_settler(owner, who);
+                                self.unit_made(new);
                             }
                         }
                     }
@@ -750,8 +764,12 @@ impl Game {
                     self.world.flags[i] |= crate::world::flag::WORK;
                     run.reserved = true;
                 }
+                // his way begins at the door; the Romans' miners take none: their carts are painted
+                // where they roll out of the house
+                let carts = info.house_kind == house::MINE && crate::folk::kin(self.tribe_of(owner)) == 0;
+                let begin = if carts { at } else { at.offset(info.door.0, info.door.1) };
                 if let Some(s) = self.entities.settler_mut(worker) {
-                    s.vpos = Some(at.offset(info.door.0, info.door.1));
+                    s.vpos = Some(begin);
                 }
                 // the worker steps out of the door
                 if let Some(e) = self.entities.get(worker) {
@@ -830,6 +848,7 @@ impl Game {
                 s.stype = prof;
             }
             crate::script_api::settler_changed_type(self, prof);
+            self.unit_made(c);
             self.assign_worker(id, c, door);
             true
         }

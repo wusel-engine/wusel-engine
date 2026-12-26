@@ -8,9 +8,12 @@
 //! Without a window, for administrators and tests:
 //!
 //! ```text
-//! wusel-engine-<version>-setup --silent [--to <folder>] [--portable] [--no-menu] [--no-desktop]
+//! wusel-engine-<version>-setup --silent [--to <folder>] [--portable] [--no-menu] [--desktop]
 //! wusel-engine --uninstall --silent [--all]
 //! ```
+//!
+//! It puts itself in the start menu, and on the desktop only if somebody wants that. Over an older
+//! one the entries stay as they are (`--no-desktop` takes that one away).
 //!
 //! Until somebody has decided, nothing is written to the usual place: this program keeps its own
 //! data in a temporary folder.
@@ -37,7 +40,7 @@ enum Mode {
 /// Our arguments: how many words they are.
 pub fn own_arg(name: &str) -> Option<usize> {
     match name {
-        "--setup" | AFTER | wusel_setup::REMOVE | "--silent" | "--portable" | "--no-menu" | "--no-desktop" | "--all" => Some(1),
+        "--setup" | AFTER | wusel_setup::REMOVE | "--silent" | "--portable" | "--no-menu" | "--desktop" | "--no-desktop" | "--all" => Some(1),
         "--to" => Some(2),
         _ => None,
     }
@@ -64,21 +67,23 @@ fn mode() -> Option<Mode> {
 pub fn can_install() -> bool {
     let platform = crate::platform::get();
     let own = home::program_folder().filter(|_| cfg!(any(windows, target_os = "linux")) && variable("WUSEL_HOME").is_none());
-    let free = platform.can_keep_beside() && !platform.manages_updates() && crate::releases::beside().is_none();
+    // (an AppImage is where somebody wants it already, and `desktop.rs` puts it in the menu)
+    let free = platform.can_keep_beside() && !platform.manages_updates() && crate::releases::beside().is_none() && home::image().is_none();
     free && !wanted() && own.is_some_and(|p| !p.join(home::INSTALLED).exists())
 }
 
 /// Begins again, now with the page for it.
 pub fn again() -> std::io::Result<()> {
     home::leave();
-    std::process::Command::new(std::env::current_exe()?).arg("--setup").spawn().map(|_| ())
+    home::command(&home::program()?).arg("--setup").spawn().map(|_| ())
 }
 
 /// Started for the first time from where browsers put what they load, or (Windows does that with a
 /// ZIP that nobody has unpacked) from a temporary folder: somebody has to say once where the
-/// program is to live. Never with an argument, and never where others look after the program.
+/// program is to live. Never with an argument, and never where others look after the program or
+/// where it is an AppImage, which people start from anywhere.
 fn is_passing() -> bool {
-    let plain = std::env::args_os().len() < 2 && ["WUSEL_HOME", "WUSEL_PAGES"].iter().all(|v| variable(v).is_none());
+    let plain = home::image().is_none() && std::env::args_os().len() < 2 && ["WUSEL_HOME", "WUSEL_PAGES"].iter().all(|v| variable(v).is_none());
     let Some(program) = home::program_folder().filter(|_| plain && crate::platform::get().can_keep_beside()) else { return false };
     let settled = program.join(home::PORTABLE).exists() || program.join(home::INSTALLED).exists() || crate::releases::beside().is_some();
     !settled && !home::usual().join("settings.cfg").exists() && passes(&program, &std::env::temp_dir())
@@ -179,18 +184,23 @@ pub fn state() -> Installing {
     let shown = |p: &Path| p.display().to_string();
     let there = wusel_setup::installed();
     let folder = there.as_ref().map(|t| t.folder.clone()).or_else(wanted_folder).unwrap_or_else(wusel_setup::usual_folder);
-    let entry = |of: fn(&Installed) -> bool| there.as_ref().is_none_or(of);
+    let (in_menu, on_desktop) = entries(there.as_ref());
     Installing {
         folder: shown(&folder),
         portable: shown(&portable_folder()),
-        in_menu: Some(entry(|t| t.in_menu)),
+        in_menu: Some(in_menu),
         // (where a desktop shows icons at all, it wants to be asked about each)
-        on_desktop: cfg!(windows).then(|| entry(|t| t.on_desktop)),
+        on_desktop: cfg!(windows).then_some(on_desktop),
         installed: there.map(|t| t.version),
         removing: mode() == Some(Mode::Remove),
         passing: is_passing(),
         ..Installing::default()
     }
+}
+
+/// Whether it is in the start menu and on the desktop, or would be put there: only in the menu.
+fn entries(there: Option<&Installed>) -> (bool, bool) {
+    there.map_or((true, false), |t| (t.in_menu, t.on_desktop))
 }
 
 /// `--to <folder>`
@@ -218,12 +228,18 @@ fn variable(name: &str) -> Option<PathBuf> {
 /// Puts the program there; the program. The settings that were chosen here come along.
 pub fn install(wish: &Wish, tell: &dyn Fn(f32)) -> Result<PathBuf, Trouble> {
     let program = wusel_setup::install(wish, VERSION, tell)?;
-    hand_on(&if wish.portable { wish.folder.join(home::PORTABLE) } else { home::usual() });
+    hand_on(&data_of(wish));
     log::info!("installed in {}", wish.folder.display());
     Ok(program)
 }
 
-fn hand_on(to: &Path) {
+/// Where the program that is installed like this keeps its things.
+pub fn data_of(wish: &Wish) -> PathBuf {
+    if wish.portable { wish.folder.join(home::PORTABLE) } else { home::usual() }
+}
+
+/// What was chosen here goes to where the program will look for it. It can be done again.
+pub fn hand_on(to: &Path) {
     let Some(before) = BEFORE.get() else { return };
     let now = crate::paths::text_of(&crate::paths::user_dir().join("settings.cfg"));
     if !now.is_empty() {
@@ -233,13 +249,13 @@ fn hand_on(to: &Path) {
 
 /// Starts the installed program, or this one without its setup. This one is to end then.
 pub fn start(program: Option<&Path>) -> std::io::Result<()> {
-    let own = std::env::current_exe()?;
+    let own = home::program()?;
     if program.is_none() {
         hand_on(&normal_home());
     }
     let program = program.unwrap_or(&own);
     home::leave();
-    std::process::Command::new(program).arg(AFTER).current_dir(program.parent().unwrap_or(program)).spawn().map(|_| ())
+    home::command(program).arg(AFTER).current_dir(program.parent().unwrap_or(program)).spawn().map(|_| ())
 }
 
 /// Takes the installed program away. If it is this one, the last of it goes when it ends.
@@ -272,10 +288,12 @@ fn silent(mode: Mode) -> Result<()> {
         return Ok(());
     }
     let portable = has("--portable");
-    let there = wusel_setup::installed().filter(|_| !portable).map(|t| t.folder);
-    let usual = || if portable { portable_folder() } else { there.unwrap_or_else(wusel_setup::usual_folder) };
+    let there = wusel_setup::installed().filter(|_| !portable);
+    let (in_menu, on_desktop) = entries(there.as_ref());
+    let usual = || if portable { portable_folder() } else { there.map_or_else(wusel_setup::usual_folder, |t| t.folder) };
     let folder = wanted_folder().unwrap_or_else(usual);
-    let program = install(&Wish { folder, portable, in_menu: !has("--no-menu"), on_desktop: !has("--no-desktop") }, &|_| {})?;
+    let (in_menu, on_desktop) = (in_menu && !has("--no-menu"), (on_desktop || has("--desktop")) && !has("--no-desktop"));
+    let program = install(&Wish { folder, portable, in_menu, on_desktop }, &|_| {})?;
     println!("installed {VERSION}: {}", program.display());
     Ok(())
 }

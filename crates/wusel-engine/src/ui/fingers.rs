@@ -22,7 +22,7 @@ const ROMANS: u32 = 9;
 const RIM: f32 = 6.0;
 
 /// The gold of the rims, for what we have to draw ourselves.
-const GOLD: Metal = Metal { light: [255, 247, 170], middle: [231, 170, 40], dark: [122, 74, 16], edge: [16, 10, 4] };
+pub(super) const GOLD: Metal = Metal { light: [255, 247, 170], middle: [231, 170, 40], dark: [122, 74, 16], edge: [16, 10, 4] };
 
 /// What is on a button.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -46,6 +46,8 @@ fn face(symbol: Symbol) -> Face {
         Symbol::Box => Face::Whole(183),
         Symbol::Signals => Face::Part(203, [4.0, 0.0, 50.0, 30.0]),
         Symbol::Look => Face::Own,
+        // (its list of messages is where one writes: the button is only for other games)
+        Symbol::Chat => Face::Own,
         Symbol::Attack => Face::Part(205, [6.0, 0.0, 45.0, 30.0]),
         Symbol::Help => Face::Whole(338),
     }
@@ -74,13 +76,17 @@ impl Ui {
     /// Below the interface.
     pub fn draw_fingers(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, cache: &mut SpriteCache, sets: &mut Sets, batch: &mut Batch) {
         let white = self.white(device, queue, cache);
+        let ground = self.container(PANEL).map(|c| c.background);
+        let ground = ground.zip(sets.get(self.set)).and_then(|(n, gfx)| self.image(device, queue, cache, gfx, n, 0));
+        // (what is on it belongs to the panels: see [`super::told`])
+        if let (Some(s), Some(at)) = (&ground, self.help_at.filter(|_| crate::options::may_ask_for_help())) {
+            plate(batch, s, at.map(|v| v as f32), [255; 4]);
+        }
         for b in std::mem::take(&mut self.fingers) {
             let at = b.at.map(|v| v as f32);
             let shade = if b.held { [150, 150, 150, 255] } else { [255; 4] };
-            let ground = self.container(PANEL).map(|c| c.background);
-            let ground = ground.zip(sets.get(self.set)).and_then(|(n, gfx)| self.image(device, queue, cache, gfx, n, 0));
-            if let Some(s) = ground {
-                plate(batch, &s, at, shade);
+            if let Some(s) = &ground {
+                plate(batch, s, at, shade);
             }
             if b.lit {
                 let [x, y, w, h] = at;
@@ -184,7 +190,7 @@ mod tests {
                 assert!(w * k <= room && h * k <= room && k <= 3.0, "{w}x{h} in {side}: {k}");
             }
         }
-        assert!(Symbol::ALL.into_iter().filter(|s| face(*s) == Face::Own).eq([Symbol::Look]));
+        assert!(Symbol::ALL.into_iter().filter(|s| face(*s) == Face::Own).eq([Symbol::Look, Symbol::Chat]));
     }
 
     /// Every tribe's pictures have the ground with its rim, and what is on the buttons (with the

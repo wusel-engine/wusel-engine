@@ -47,14 +47,14 @@ impl Table {
         if p.hit(at).is_some() {
             return None;
         }
-        let node = node_at(land, &p.eye.camera(p.k), p.area.size(), at);
+        let node = node_at(land, &p.camera(), p.area.size(), at);
         Some((node.x, node.y))
     }
     /// What every seat sees of the land.
     pub fn views(&self) -> Vec<WorldView> {
         let one = |p: &Place| {
             let area = [p.area.x, p.area.y, p.area.w, p.area.h];
-            WorldView { area, camera: p.eye.camera(p.k), player: p.seat.player }
+            WorldView { area, camera: p.camera(), player: p.seat.player }
         };
         self.places.iter().map(one).collect()
     }
@@ -68,6 +68,18 @@ impl Table {
     /// the window.
     pub fn least_finger(&self, seat: usize) -> f32 {
         self.places.get(seat).map_or(0.0, |p| crate::node::BUTTON * p.k)
+    }
+
+    /// The button for fingers that writes to the others: it begins a line, and pressed again it puts
+    /// it aside.
+    pub fn write(&mut self, seat: usize) {
+        let Some(p) = self.places.get_mut(seat).filter(|_| self.mode.chat) else { return };
+        if p.typing.as_ref().is_some_and(|t| t.name.is_none()) { p.put_aside() } else { p.write(false) }
+    }
+
+    /// Somebody writes to the others there.
+    pub fn writes(&self, seat: usize) -> bool {
+        self.places.get(seat).is_some_and(|p| p.typing.as_ref().is_some_and(|t| t.name.is_none()))
     }
 
     /// The buttons for the fingers of a seat, with their places in the window.

@@ -184,9 +184,13 @@ pub fn paint(place: &Place, a: Around, pen: &mut Pen, banner: Option<&str>, cuts
         items(place, pen, s, Some(s.id), under, cuts);
     }
     crate::overlay::texts(place, a, banner, pen);
-    if !place.touch && !place.waiting {
+    let hidden = a.options.hide_dragging && place.drags_map().is_some();
+    if !place.touch && !place.waiting && !hidden {
         if !place.is_dragging() {
             tip(place, pen);
+        }
+        if a.options.pointer_size <= 0.0 {
+            return;
         }
         let image = Image::file(if place.is_dragging() { "images/ui_basic/cursor_click.png" } else { "images/ui_basic/cursor.png" });
         let size = pen.art.size(&image);
@@ -198,7 +202,7 @@ pub fn paint(place: &Place, a: Around, pen: &mut Pen, banner: Option<&str>, cuts
 
 /// The place the pointer is at.
 fn field(place: &Place, a: Around, pen: &mut Pen) {
-    let camera = place.eye.camera(place.k);
+    let camera = place.camera();
     let (x, y) = a.land.node_at(view::land_at(&camera, place.area.size(), place.local()));
     let at = crate::overlay::screen(place, &camera, a.land.place(x, y));
     let image = Image::file(match &place.road {
@@ -239,7 +243,7 @@ fn view_on_map(place: &Place, pen: &mut Pen, f: Frame, map: &Placed) {
     let r = f.rect(map.rect);
     let Some(whole) = place.extent else { return };
     let old = pen.within(r);
-    let zoom = place.eye.zoom * place.k;
+    let zoom = place.eye.zoom * place.near;
     let size = [place.area.w as f32 / zoom / whole[0] * r[2], place.area.h as f32 / zoom / whole[1] * r[3]];
     let middle = [place.eye.center[0] / whole[0] * r[2], place.eye.center[1] / whole[1] * r[3]];
     // (it can go over the edge to the other side)

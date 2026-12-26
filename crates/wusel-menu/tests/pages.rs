@@ -21,9 +21,9 @@ const WORLDS: [(&str, fn() -> World); 5] =
 /// Kinds that a world has something to say about.
 fn kinds(world: &str) -> Vec<&'static str> {
     let some: &[&str] = match world {
-        "room" => &["free", "people", "starts", "repeat"],
+        "room" => &["free", "people", "starts", "repeat", "modes"],
         "crowd" => &["free", "starts", "repeat", "result"],
-        "many" => &["options", "advanced", "preset", "presets", "numbers"],
+        "many" => &["options", "preset", "presets", "numbers"],
         _ => &KINDS,
     };
     KINDS.into_iter().filter(|k| *k != "mind" && some.contains(k)).collect()
@@ -105,7 +105,8 @@ fn sheets(d: &mut Desk, kind: &str) -> Vec<String> {
         "saves" | "minds" => &["delete", "copy", "rename"],
         "presets" => &["other", "filters"],
         "preset" => &["filter:group"],
-        "advanced" => &["category", "game"],
+        "report" => &["report-parts"],
+        "options" => &["report-waiting", "category", "experts"],
         _ => &[],
     };
     for name in ["behind:*", "behind:list", "behind:filter", "behind:chat"].iter().chain(more) {
@@ -306,7 +307,28 @@ fn the_table_says_all_slots_and_ids() {
     }
     // slots that no page has, except those that need a button or a search first, or the menu of one
     // original game
-    let asked = [("sources", "game"), ("generator", "locks"), ("maps", "tabs"), ("maps", "kind"), ("generator", "folders"), ("map-key", "folders")];
+    let asked = [
+        ("sources", "game"),
+        ("generator", "locks"),
+        ("maps", "tabs"),
+        ("maps", "kind"),
+        ("generator", "folders"),
+        ("map-key", "folders"),
+        // (behind other tabs)
+        ("help", "category"),
+        ("help", "device"),
+        ("help", "main"),
+        // (over a match there are only the chapters about its games)
+        ("book", "game"),
+        // (behind "More")
+        ("setup", "rules"),
+        // (at the first start)
+        ("games", "manner"),
+        ("games", "rules"),
+        ("saves", "more"),
+        // (with a second person)
+        ("start", "people"),
+    ];
     for kind in KINDS.into_iter().filter(|k| *k != "mind") {
         let slots = row(kind).split('|').nth(2).unwrap();
         for slot in slots.split('`').skip(1).step_by(2).filter(|s| !s.contains(char::is_uppercase)) {

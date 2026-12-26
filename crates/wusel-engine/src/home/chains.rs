@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::sync::mpsc::channel;
 use wusel_catalog::numbers;
 use wusel_chains::{Economy, Item};
-use wusel_match::setup::Tribe;
+use wusel_match::setup::{DARK_TRIBE, Tribe};
 use wusel_match::stats::Subject;
 use wusel_match::{AllChanges, Changes, GameId, Match, Rulebook, files};
 use wusel_menu::world::{Chains, Known};
@@ -111,17 +111,44 @@ fn all((game, values, changes): &MadeFrom) -> Vec<Known> {
 
 /// The tribes of a match under its rules, that of this player first.
 pub fn of_match(m: &Match, player: u8) -> Chains {
+    nameless(m, player).named()
+}
+
+/// The same before anything in them has its name.
+pub(super) struct Nameless {
+    /// Game by game.
+    all: Vec<Vec<(Tribe, Option<Economy>)>>,
+    tribes: Vec<Tribe>,
+}
+
+/// What of it needs the match itself.
+pub(super) fn nameless(m: &Match, player: u8) -> Nameless {
     let tribes = wusel_chains::tribes_in(m, player);
-    let known = m.games().into_iter().flat_map(|g| {
-        let of_game = tribes.iter().filter(|t| t.game == g);
-        known(of_game.map(|t| (*t, wusel_chains::in_match(m, *t))).collect())
-    });
-    Chains { known: known.collect(), tribes: tribes.clone(), dressed: dressed() }
+    let of = |g: GameId| -> Vec<_> { tribes.iter().filter(|t| t.game == g).map(|t| (*t, wusel_chains::in_match(m, *t))).collect() };
+    Nameless { all: m.games().into_iter().map(of).collect(), tribes }
+}
+
+impl Nameless {
+    /// In any thread: the names are in the files of the games, and reading those takes some frames.
+    pub fn named(self) -> Chains {
+        Chains { known: self.all.into_iter().flat_map(known).collect(), tribes: self.tribes, dressed: dressed() }
+    }
 }
 
 /// With the names of everything in them; all of one game.
 fn known(all: Vec<(Tribe, Option<Economy>)>) -> Vec<Known> {
     let Some(game) = all.first().map(|a| a.0.game) else { return Vec::new() };
+    if game == GameId::S4 {
+        // its tribes have words of their own for the same building
+        let Some(folder) = files::folder(game) else { return Vec::new() };
+        let titles = crate::ui::tables::all_titles(&folder);
+        let of = |(tribe, e): (Tribe, Option<Economy>)| {
+            let mut names = e.as_ref().map(|e| of_s4(&titles, tribe, e)).unwrap_or_default();
+            e.iter().for_each(|e| add_own(&mut names, e));
+            Known { tribe, economy: e.map(Into::into), names: names.into() }
+        };
+        return all.into_iter().map(of).collect();
+    }
     let names = Arc::new(names(game, all.iter().filter_map(|a| a.1.as_ref())));
     all.into_iter().map(|(tribe, e)| Known { tribe, economy: e.map(Into::into), names: names.clone() }).collect()
 }
@@ -146,7 +173,6 @@ pub(super) fn things(e: &Economy) -> impl Iterator<Item = (Subject, &str)> {
 /// What the game calls everything; also `about:building:…`, a few sentences about it.
 fn names<'a>(game: GameId, all: impl Iterator<Item = &'a Economy>) -> HashMap<String, String> {
     let mut names = match game {
-        GameId::S4 => files::folder(game).map(|f| of_s4(&f)).unwrap_or_default(),
         GameId::Wl => files::widelands().map(|w| of_widelands(&w.data)).unwrap_or_default(),
         _ => {
             // (the first Settlers has the same things as the second)
@@ -154,26 +180,35 @@ fn names<'a>(game: GameId, all: impl Iterator<Item = &'a Economy>) -> HashMap<St
             return numbers::names(game, all.flat_map(things), &folders, gather::language());
         }
     };
-    for (subject, of) in all.flat_map(things) {
+    all.for_each(|e| add_own(&mut names, e));
+    names
+}
+
+/// Our own names for what the game has none for.
+fn add_own(names: &mut HashMap<String, String>, e: &Economy) {
+    for (subject, of) in things(e) {
         if let Entry::Vacant(e) = names.entry(numbers::key_of(subject, of))
             && let Some(name) = numbers::own_name(subject, of, gather::language())
         {
             e.insert(name);
         }
     }
-    names
 }
 
-fn of_s4(folder: &std::path::Path) -> HashMap<String, String> {
-    let mut titles = crate::ui::tables::titles(folder);
+/// What this tribe calls everything. The Dark Tribe's houses have the numbers of others' houses.
+fn of_s4(titles: &HashMap<String, Vec<(String, String)>>, tribe: Tribe, e: &Economy) -> HashMap<String, String> {
+    let goods = e.goods();
+    let has = |good: &str| goods.contains(&good);
+    let mut titles: HashMap<String, String> = titles.iter().filter_map(|(key, words)| Some((key.clone(), crate::ui::tables::title_of(words, tribe.number, &has)?))).collect();
     titles.extend(crate::ui::own_titles());
+    let dark = (tribe == DARK_TRIBE).then(crate::ui::dark_titles);
     let kind = |name: &str| match name.split('_').next() {
         Some("GOOD") => "good",
         Some("BUILDING") => "building",
         _ => "unit",
     };
     let titles = titles.into_iter().map(|(name, title)| (format!("{}:{name}", kind(&name)), title));
-    titles.chain(crate::ui::dark_titles()).collect()
+    titles.chain(dark.into_iter().flatten()).collect()
 }
 
 fn of_widelands(data: &wusel_formats_wl::model::Data) -> HashMap<String, String> {
@@ -193,6 +228,8 @@ fn of_widelands(data: &wusel_formats_wl::model::Data) -> HashMap<String, String>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use wusel_menu::book::{self, Part};
+    use wusel_menu::world::{Numbers, tag};
     use wusel_portraits::{Portraits, Thing};
 
     /// In every game that is here. What has no name shows the word of the rules, what has no
@@ -201,8 +238,11 @@ mod tests {
     fn everything_has_a_name_and_a_picture() {
         let mut portraits = Portraits::default();
         let mut missing = std::collections::BTreeSet::new();
+        let numbers = gather::numbers(wusel_catalog::Language::English);
         for game in GameId::ALL.into_iter().filter(|g| files::folder(*g).is_some()) {
-            for k in all(&(game, Vec::new(), Changes::default())) {
+            let known = all(&(game, Vec::new(), Changes::default()));
+            missing.extend(not_in_the_rules(game, &numbers, &known, &mut portraits));
+            for k in known {
                 let e = k.economy.expect("its files are here");
                 for (subject, of) in things(&e) {
                     if !k.names.contains_key(&numbers::key_of(subject, of)) {
@@ -220,5 +260,35 @@ mod tests {
             }
         }
         assert!(missing.is_empty(), "{} missing:\n{}", missing.len(), missing.into_iter().collect::<Vec<_>>().join("\n"));
+    }
+
+    /// What the chapters of this game name and its rules do not have: a line with such a number
+    /// would be left out, a building or a picture as well.
+    fn not_in_the_rules(game: GameId, numbers: &[Numbers], known: &[Known], portraits: &mut Portraits) -> Vec<String> {
+        let mut out = Vec::new();
+        let is_number = |name: &str| numbers.iter().filter(|n| n.tag == tag(game)).any(|n| n.stats.iter().any(|s| s.name == name));
+        for w in book::words("en").iter().filter(|w| w.id.split_once('.').map(|i| i.0) == Some(tag(game))) {
+            let texts = w.parts.iter().flat_map(|p| match *p {
+                Part::Text(t) | Part::Head(t) | Part::Point(t) => [t, ""],
+                Part::Pair(a, b) => [a, b],
+            });
+            let unknown = texts.flat_map(book::numbers).filter(|n| !is_number(n));
+            out.extend(unknown.map(|n| format!("{}: no number {n}", w.id)));
+        }
+        let houses = || known.iter().filter_map(|k| k.economy.as_ref()).flat_map(|e| &e.houses);
+        for c in book::CHAPTERS.iter().filter(|c| c.tag() == tag(game)) {
+            let unknown = c.houses.iter().filter(|h| !houses().any(|x| book::is_house(h, &x.name)));
+            out.extend(unknown.map(|h| format!("{}: no building {h}", c.id)));
+            let thing = match c.pic.0 {
+                Subject::Building => Thing::Building(c.pic.1.into()),
+                Subject::Unit => Thing::Unit(c.pic.1.into()),
+                _ => Thing::Good(c.pic.1.into()),
+            };
+            let tribe = known.first().map(|k| k.tribe.number);
+            if portraits.find(game, tribe, &thing).is_none() {
+                out.push(format!("{}: no picture of {}", c.id, c.pic.1));
+            }
+        }
+        out
     }
 }

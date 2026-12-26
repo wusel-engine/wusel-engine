@@ -15,6 +15,8 @@ use crate::{Error, Result};
 const MAX_FILE: u64 = 64 << 20;
 /// Of an archive, together and unpacked. Zips can be made to grow endlessly.
 const MAX_ENTRIES: usize = 60_000;
+/// Folders in folders; links could go round in circles.
+const MAX_DEPTH: usize = 8;
 
 #[derive(Debug, Default)]
 pub struct Files {
@@ -158,6 +160,32 @@ impl Files {
         out.sort();
         out.dedup();
         out
+    }
+
+    /// Every file below a folder by its path from there. What cannot be read
+    /// is an error, and so is more than an archive may hold.
+    pub fn all(&self, folder: &str) -> Result<BTreeMap<String, Vec<u8>>> {
+        let mut out = BTreeMap::new();
+        let mut open = vec![(String::new(), 0)];
+        let mut size = 0;
+        while let Some((inside, depth)) = open.pop() {
+            for entry in self.list(&format!("{folder}/{inside}")) {
+                let path = format!("{inside}{}", entry.name);
+                if entry.folder {
+                    if depth < MAX_DEPTH {
+                        open.push((format!("{path}/"), depth + 1));
+                    }
+                    continue;
+                }
+                let bytes = self.read(&format!("{folder}/{path}"))?;
+                size += bytes.len() as u64;
+                if size > 2 * MAX_FILE || out.len() >= MAX_ENTRIES {
+                    return Err(Error::Invalid(format!("{folder} is too large")));
+                }
+                out.insert(path, bytes);
+            }
+        }
+        Ok(out)
     }
 
     /// Files for a name in which each `?` is a digit: `idle_??.png` gives

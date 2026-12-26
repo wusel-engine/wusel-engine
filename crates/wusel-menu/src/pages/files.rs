@@ -130,7 +130,7 @@ impl Menu {
     /// To load a free game: with how much it is.
     fn get(&self, o: &Offer) -> Item {
         let name = self.tw("files-get", &[("game", &self.t(&format!("game-{}", o.tag)))]);
-        let size = self.tw("files-size", &[("size", &Menu::megabytes(o.bytes))]);
+        let size = self.tw("files-size", &[("size", &self.megabytes(o.bytes))]);
         let note = if o.bytes > 0 { size.into() } else { "".into() };
         Item { sign: Some(Sign::Down), rank: Rank::Main, help: self.t("files-get-help").into(), note, ..Item::new(self.id("get"), &name) }
     }
@@ -252,7 +252,7 @@ impl Menu {
                 self.over(ui, None, Place::Center, Over::Ask(q, Then::Nothing));
             }
             "sources" => self.open(ui, "sources"),
-            "go-on" => self.open(ui, if self.world.first { "welcome" } else { "start" }),
+            "go-on" => self.open(ui, if self.world.first { self.world.questions() } else { "start" }),
             _ => {
                 if let Some(s) = name.strip_prefix("shop:").and_then(|n| SHOPS.get(n.parse::<usize>().ok()?)) {
                     self.out(Out::Web(s.2.into()));
@@ -272,6 +272,7 @@ impl Menu {
         let q = Question {
             title: self.t(if setup { "setup-folder" } else { &title }),
             input: Some((now, self.t("folder-hint"), 1000)),
+            code: true,
             ..self.question("", if setup { "setup-folder-text" } else { "folder-text" }, &["cancel", "ok"])
         };
         self.over(ui, None, Place::Center, Over::Ask(q, Then::Folder(tag.into())));

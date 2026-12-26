@@ -147,6 +147,23 @@ fn equal_sounds_are_limited() {
 }
 
 #[test]
+fn work_has_a_volume_of_its_own() {
+    let folder = game("work");
+    let level = |work: u8, what: s2::Doing, step: u32| {
+        let mut s = speaker(&folder, Settings { work, ..quiet() });
+        let progress = (step as f32 + 0.5) / what.steps() as f32;
+        rms(&frame(&mut s, &[view(1, 0.0)], &[Heard { what: What::S2(what), progress, ..chop(1, 0.0, 0) }])[0])
+    };
+    let axe = [100, 50, 0].map(|work| level(work, s2::Doing::Chop, 13));
+    assert!((axe[0] / 2.0 - axe[1]).abs() < 0.002 && axe[0] > 0.02 && axe[2] == 0.0, "{axe:?}");
+    // a fight is not work
+    let sword = s2::Doing::Attack;
+    let step = (0..sword.steps()).find(|&n| sword.sound(n).is_some()).unwrap();
+    assert!(level(100, sword, step) > 0.02);
+    assert_eq!(level(100, sword, step), level(0, sword, step));
+}
+
+#[test]
 fn several_views_hear_once_at_the_loudest_place() {
     let folder = game("views");
     let stereo = Settings { stereo: true, ..quiet() };

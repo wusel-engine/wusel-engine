@@ -46,6 +46,55 @@ impl House {
         }
     }
 
+    /// How far its picture lies from the middle of its place in the menus, on the largest panel. In the
+    /// original they were laid by hand; those not listed were not seen there and stay in the middle.
+    pub fn off_middle(self, people: People) -> (i32, i32) {
+        use Building::*;
+        match (people, self.0) {
+            (People::Roman, Stonecutter) => (0, 1),
+            (People::Roman, Lumberjack | Sawmill) => (0, -1),
+            (People::Roman, Forester) => (-3, 0),
+            (People::Roman, Ironmine) => (-3, 2),
+            (People::Roman, Coalmine) => (-3, -2),
+            (People::Roman, Goldmine) => (1, -1),
+            (People::Roman, Ironmelt) => (-1, -1),
+            (People::Roman, Goldmelt) => (2, -1),
+            (People::Roman, Toolsmith) => (0, -2),
+            (People::Roman, CharcoalBurner) => (-4, -1),
+            (People::Roman, Weaponsmith) => (1, 0),
+            (People::Roman, LookoutTower) => (-1, -1),
+            (People::Roman, Castle) => (-2, -1),
+            (People::Roman, Hospital) => (-1, 1),
+            (People::Roman, Dockyard) => (0, 3),
+            (People::Roman, MachineHall) => (5, 1),
+            (People::Egyptian, Tower) => (-4, 1),
+            (People::Egyptian, Fisher) => (-3, 2),
+            (People::Egyptian, Lumberjack) => (-3, 3),
+            (People::Egyptian, Coalmine) => (-2, 1),
+            (People::Egyptian, Waterworks) => (-2, 3),
+            (People::Egyptian, Dockyard) => (-1, 0),
+            (People::Egyptian, Stock) => (0, 0),
+            (People::Egyptian, Goldmine) => (0, 2),
+            (People::Egyptian, Forester | Harbor) => (1, -1),
+            (People::Egyptian, Gemsmine | Temple) => (1, 1),
+            (People::Egyptian, Brewery) => (1, 2),
+            (People::Egyptian, Mill) => (1, 3),
+            (People::Egyptian, MachineHall) => (2, 0),
+            (People::Egyptian, Barrack | BigTemple | BigTower | Castle | Hospital | PigFarm) => (2, 1),
+            (People::Egyptian, Ironmine | MarketPlace | MediumLivinghouse | Slaughterhouse) => (2, 2),
+            (People::Egyptian, Weaponsmith) => (3, 0),
+            (People::Egyptian, BigLivinghouse | DonkeyFarm) => (3, 1),
+            (People::Egyptian, Toolsmith) => (4, 0),
+            (People::Egyptian, Stonecutter) => (4, 1),
+            (People::Egyptian, Farm | Ironmelt) => (4, 2),
+            (People::Egyptian, Baker) => (4, 3),
+            (People::Egyptian, SmallLivinghouse) => (5, 2),
+            (People::Egyptian, LookoutTower) => (6, 0),
+            (People::Egyptian, Goldmelt | Sawmill) => (7, 1),
+            _ => (0, 0),
+        }
+    }
+
     /// The finished building as it stands on the map, back to front.
     pub fn pictures(self, people: People) -> Vec<PictureRef> {
         contents::building(people, self.0).map_or(Vec::new(), |b| b.finished.to_vec())
@@ -124,7 +173,7 @@ const fn k(b: Building) -> House {
 }
 
 /// The four building menus: resources, food, military, others. The order is
-/// JSettlers'; for the first menu the manual and a screenshot confirm it.
+/// JSettlers', where it is not the one of the running game.
 const MENUS: [&[House]; 4] = [
     &[
         k(Building::Lumberjack),
@@ -164,8 +213,8 @@ const MENUS: [&[House]; 4] = [
         k(Building::Castle),
         k(Building::LookoutTower),
         k(Building::Weaponsmith),
-        k(Building::Barrack),
         House(Building::MachineHall),
+        k(Building::Barrack),
         k(Building::Dockyard),
         k(Building::Hospital),
     ],
@@ -415,6 +464,21 @@ pub fn settler_name(settler: Settler) -> Option<u16> {
 mod tests {
     use super::*;
     use std::collections::HashSet;
+
+    /// Laid by hand, but never far from the middle.
+    #[test]
+    fn pictures_in_the_menus() {
+        for people in [People::Roman, People::Egyptian, People::Asian, People::Amazon] {
+            for house in House::all() {
+                let (x, y) = house.off_middle(people);
+                assert!((-4..=7).contains(&x) && (-2..=3).contains(&y), "{house:?} of {people:?}: {x}, {y}");
+            }
+        }
+        assert_eq!(k(Building::Tower).off_middle(People::Egyptian), (-4, 1));
+        assert_eq!(k(Building::Sawmill).off_middle(People::Asian), (0, 0));
+        let size = crate::look::Size::Small;
+        assert_eq!([-4, 0, 1, 7].map(|v| size.of_large(v)), [-2, 0, 1, 4]);
+    }
 
     #[test]
     fn building_menus() {

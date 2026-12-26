@@ -121,10 +121,20 @@ fn geologist() -> Node {
             test(|w, id| {
                 let m = me(w, id);
                 let (pos, who) = (m.pos, m.walker());
+                tell_find(w, who.player, pos);
                 w.fulfil(Goal::Sign, pos, who)
             }),
         ]),
     ]))
+}
+
+/// A sign of something that no sign around here shows yet.
+fn tell_find(w: &mut World<'_>, player: u8, at: Pos) {
+    let (what, amount) = w.g.resource(at);
+    let same = |o: &crate::objects::Object| matches!(o, crate::objects::Object::Sign { resource, amount } if *resource == what && *amount > 0);
+    if what != crate::kinds::Resource::Nothing && amount > 0 && !crate::geo::rings(at, 1, 8).any(|p| w.objects_at(p).any(same)) {
+        w.notify(crate::notify::Notice::Found { player, what, at });
+    }
 }
 
 /// The next sign comes two steps from here, as close as possible to where the

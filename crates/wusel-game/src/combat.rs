@@ -875,7 +875,8 @@ impl Game {
             return;
         };
         let door = bpos.offset(info.door.0, info.door.1);
-        match self.go(id, door, wflag::TARGET_OBJECT | wflag::CLOSE_ENOUGH) {
+        // (in at the door, not from beside it; close to it when others stand in the way)
+        match self.go(id, door, wflag::CLOSE_ENOUGH) {
             Ok(Some(t)) => self.sched.register(id, t),
             Ok(None) => self.recruit_arrived(id, r.barracks, bpos, &info),
             Err(()) => self.cancel_recruit(id),
@@ -907,6 +908,7 @@ impl Game {
             p.soldiers_produced += 1;
         }
         self.tally_settler(owner, r.stype);
+        self.unit_made(id);
         let tribe = self.entities.get(id).map_or(0, |e| e.tribe);
         let hp = self.max_hp(tribe, r.stype);
         self.entities.get_mut(id).unwrap().health = hp;

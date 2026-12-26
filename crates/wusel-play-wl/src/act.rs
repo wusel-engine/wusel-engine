@@ -24,6 +24,8 @@ pub enum Topic {
     Luggage(Id),
     Sure(Sure),
     MainMenu,
+    /// Ours, where the original has a button for its encyclopedia.
+    HelpMenu,
     MapMenu,
     ShowMenu,
     SpeedMenu,
@@ -48,7 +50,7 @@ pub enum Topic {
 impl Topic {
     /// Lists that hang on a button of the toolbar.
     pub fn is_menu(&self) -> bool {
-        matches!(self, Topic::MainMenu | Topic::MapMenu | Topic::ShowMenu | Topic::SpeedMenu | Topic::StatisticsMenu)
+        matches!(self, Topic::MainMenu | Topic::HelpMenu | Topic::MapMenu | Topic::ShowMenu | Topic::SpeedMenu | Topic::StatisticsMenu)
     }
 
     /// Belongs to a place that was just pressed.
@@ -97,6 +99,8 @@ pub enum Sure {
     CancelTrade(u32),
     Resign,
     Leave,
+    /// The question, what it is about, and the keys for the answer, in the client's words.
+    Load([String; 3]),
 }
 
 /// What an entry of the encyclopedia is about.
@@ -171,9 +175,18 @@ pub enum Act {
     Slower,
     Save,
     Load,
+    LoadNow,
+    /// The client's page with all savegames; `load`: to load one, not to save the match.
+    Saves { load: bool },
+    /// The client asks whether to leave the match.
+    AskToLeave,
     Settings,
     /// What is made of what, from this kind of building.
     Chains(Option<BuildingId>),
+    /// Everything one can look up.
+    Help,
+    /// Write to the makers of the program.
+    Report,
     SwitchLook,
     Leave,
 }

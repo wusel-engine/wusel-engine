@@ -6,6 +6,7 @@
 //! good leads there.
 
 use super::history::{Graph, SLOTS};
+use super::plate::Look;
 use super::{Extra, Local, Ui};
 use wusel_game::entity::{Kind, PileRole};
 use wusel_game::game::Game;
@@ -31,7 +32,7 @@ pub struct Wares {
     free: Vec<Option<u32>>,
     turn: usize,
     /// The player wants to see them everywhere; `None`: not read from the settings yet.
-    shown: Option<bool>,
+    pub(super) shown: Option<bool>,
     /// The minute before.
     before: Vec<u32>,
     /// The line about how much shall lie in stock is open.
@@ -160,8 +161,7 @@ impl Ui {
         if crate::options::on("ware_pages") {
             let (x, y) = (x + 112.0, y + 306.0);
             let on = self.wares.shown == Some(true);
-            self.extras.push(Extra { image: Some(if on { TICKED } else { EMPTY }), ..Extra::local([x, y, 20.0, 20.0], "", Local::Free) });
-            self.extras.push(Extra { clear: true, ..Extra::local([x + 22.0, y, 190.0, 20.0], tr!("ui-show-free"), Local::Free) });
+            self.extras.push(Extra { look: Look::Switch, on, ..Extra::local([x, y, 212.0, 20.0], tr!("ui-show-free"), Local::Free) });
         }
     }
 
@@ -260,10 +260,6 @@ impl Ui {
         self.wares.beside.is_some_and(|[l, t, w, h]| x >= l && y >= t && x < l + w && y < t + h)
     }
 }
-
-/// The original's box to tick, empty and ticked.
-pub(super) const EMPTY: u16 = 216;
-pub(super) const TICKED: u16 = 217;
 
 #[cfg(test)]
 mod tests {

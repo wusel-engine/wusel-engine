@@ -41,7 +41,7 @@ pub fn look(game: GameId, folder: PathBuf) -> Copy {
 }
 
 /// The path with the names as they are written there.
-fn at(folder: &Path, path: &str) -> Option<PathBuf> {
+pub(crate) fn at(folder: &Path, path: &str) -> Option<PathBuf> {
     path.split('/').try_fold(folder.to_path_buf(), |at, name| entry(&at, |n| n.eq_ignore_ascii_case(name)))
 }
 
@@ -90,7 +90,8 @@ fn lacks(game: GameId, folder: &Path) -> Vec<&'static str> {
     // name as people see it, and where it may be
     let whole: &[(&'static str, &[&str])] = match game {
         GameId::S1 => &[],
-        GameId::S2 => &[("WORLDS", &["WORLDS"]), ("DATA/MISSIONS", &["DATA/MISSIONS"]), ("LOCA", &["LOCA", "DATA/TXT"])],
+        // (WORLDS is for the player's own maps: an installation can do without)
+        GameId::S2 => &[("DATA/MISSIONS", &["DATA/MISSIONS"]), ("LOCA", &["LOCA", "DATA/TXT"])],
         GameId::S3 => &[("SND", &["SND"])],
         // (the Gold Edition has the rest in an archive)
         GameId::S4 => &[
@@ -138,6 +139,16 @@ pub fn needed(game: GameId, folder: &Path) -> Vec<PathBuf> {
     out.sort();
     out.dedup();
     out
+}
+
+/// The same for one file that is still packed, by its path in the folder of the game.
+pub fn is_needed(game: GameId, path: &str) -> bool {
+    let first = path.split('/').next().unwrap_or(path);
+    read_of(game).iter().chain(&MARKS).any(|w| match w.contains('/') {
+        // (a folder with all that is in it, or this file)
+        true => path.get(..w.len()).is_some_and(|p| p.eq_ignore_ascii_case(w)) && matches!(path.as_bytes().get(w.len()), None | Some(b'/')),
+        false => fits(first, w),
+    })
 }
 
 fn fits(name: &str, wanted: &str) -> bool {

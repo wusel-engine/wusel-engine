@@ -14,6 +14,7 @@ pub mod mixer;
 pub mod music;
 
 use crate::landscape::{TILE_H, TILE_W, point_pos};
+use crate::moving::Moving;
 use mixer::{Cmd, Event, Mixer, Sample};
 use music::{Music, Style};
 use wusel_formats::cfg::Config;
@@ -27,6 +28,7 @@ use wusel_game::game::Game;
 use wusel_game::grid::Pos;
 use wusel_game::world::World;
 use wusel_sound::device::Device;
+use wusel_threads::pieces::Pieces;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -42,6 +44,8 @@ pub struct Settings {
     pub fx: u8,
     /// 0 = music off.
     pub music: u8,
+    /// How loud work is among the effects, 0..100.
+    pub work: u8,
     /// Play `Snd/User/*.mp3` instead of the soundtrack.
     pub user_mp3: bool,
 }
@@ -52,6 +56,7 @@ impl Default for Settings {
             master: 100,
             fx: 100,
             music: 100,
+            work: 100,
             user_mp3: false,
         }
     }
@@ -93,11 +98,10 @@ impl View {
             && y < self.height as i32 + margin
     }
 
-    /// The original's zoom as 16.16 fixed point in 14..72. Assumption: our
-    /// zoom 1.0 corresponds to a zoom factor of 1.0 (raw 60.4); the factor
-    /// then runs from 0.2 (zoom ≤ 0.23) to 1.2 (≥ 1.19).
-    fn zoom_raw(&self) -> f32 {
-        (self.zoom * 60.4).clamp(14.0, 72.0)
+    /// How wide the original draws a point of the map at this zoom: 14 pixels when it is farthest
+    /// away, 24 as usual, 72 when it is nearest.
+    fn point_width(&self) -> f32 {
+        (self.zoom * TILE_W).clamp(14.0, 72.0)
     }
 }
 
@@ -171,6 +175,8 @@ const AMBIENT: [(u8, u16); 6] = [
     (0x04, 36),
 ];
 const SOUND_WORK_TREEFALL: u16 = 96;
+/// So many equal sounds of work at a time with [`Audio::few_equal`].
+const EQUAL: usize = 3;
 /// Ticks of fight music after the last fighting animation.
 const WAR_TICKS: u32 = 32;
 
@@ -181,20 +187,27 @@ struct AmbientSlot {
     fading_out: bool,
 }
 
+/// A sound of this game, or one of The Settlers III, by its number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Noise {
+    Ours(u16),
+    Theirs(u16),
+}
+
+/// What somebody or a house makes be heard now.
+struct Due {
+    noise: Noise,
+    at: [f32; 2],
+    /// No fight.
+    work: bool,
+}
+
 /// Per-settler job sound progress.
 struct Track {
     anim: u16,
     start: u32,
     /// Last absolute animation step examined.
     last: i64,
-    seen: u32,
-}
-
-/// Client-side state of a building patch animation that has a sound.
-struct PatchAnim {
-    frame: u32,
-    running: bool,
-    wait: i32,
     seen: u32,
 }
 
@@ -246,22 +259,27 @@ pub struct Audio {
     /// Job parts that count as fighting (soldier fight/shoot animations).
     fight_parts: Vec<bool>,
     tracks: HashMap<u32, Track>,
-    patches: HashMap<(u32, i32), PatchAnim>,
     /// [tribe] building gfx (.dil, .gil length) for patch frame counts.
     building_gfx: Vec<Option<(Index, usize)>>,
     /// By player: which people of The Settlers III he looks like ([`crate::guise`]).
     guises: Vec<Option<People>>,
     theirs: Option<Theirs>,
     patch_frames: HashMap<(u8, i32), u32>,
-    trees: Vec<u8>,
+    trees: Pieces<u8>,
     deco_version: u64,
     ambient: [AmbientSlot; 6],
     war: u32,
     last_tick: Option<u32>,
     frame_gen: u32,
     music_started: bool,
+    /// The stream of somebody who reads aloud.
+    speech: Option<u64>,
     /// Somebody else at this screen has the music.
     pub no_music: bool,
+    /// Many houses of a kind are not louder than a few. (The original plays every sound.)
+    pub few_equal: bool,
+    /// The sounds of work that are playing.
+    at_work: Vec<(u64, Noise)>,
     muted: bool,
 }
 
@@ -300,6 +318,7 @@ impl Audio {
             } else {
                 gs("MusicVolume", 100).clamp(0, 100) as u8
             },
+            work: 100,
             user_mp3: gs("MP3UserFolder", 0) != 0,
         };
         let bank = music::resolve_ci(root, "Snd").and_then(|d| {
@@ -355,19 +374,21 @@ impl Audio {
             job_sounds,
             fight_parts,
             tracks: HashMap::new(),
-            patches: HashMap::new(),
             building_gfx,
             guises: Vec::new(),
             theirs: None,
             patch_frames: HashMap::new(),
-            trees: Vec::new(),
+            trees: Pieces::default(),
             deco_version: u64::MAX,
             ambient: [AmbientSlot::default(); 6],
             war: 0,
             last_tick: None,
             frame_gen: 0,
             music_started: false,
+            speech: None,
             no_music: false,
+            few_equal: false,
+            at_work: Vec::new(),
             muted: false,
         }
     }
@@ -450,6 +471,7 @@ impl Audio {
         let (first, count) = SoundBank::variants(id)?;
         let entry = first + self.rng.below(count as u32) as usize;
         let sample = self.sample(entry)?;
+        log::debug!("sound {id}: volume {volume} of 127, side {pan}{}", if looped { ", over and over" } else { "" });
         let vid = self.sink.next_id();
         self.sink.send(Cmd::Play {
             id: vid,
@@ -506,7 +528,7 @@ impl Audio {
         let dy = (h >> 1) - sy as i64;
         let max_d2 = ((w * w + h * h) >> 2).max(1);
         let v = 100 - (100 * (dx * dx + dy * dy)) / max_d2;
-        let zoom_pct = (view.zoom_raw() - 14.0) * 100.0 / 58.0;
+        let zoom_pct = (view.point_width() - 14.0) * 100.0 / 58.0;
         let v = ((zoom_pct + 20.0).trunc() as f64 * v as f64 * 0.01) as i32;
         let pan = (127 * sx as i64 / w) as i32;
         let fx = self.settings.fx as i32;
@@ -530,27 +552,54 @@ impl Audio {
         self.theirs.as_ref()?.get()?.contains_key(&found.1).then_some(found)
     }
 
-    /// Play a sound of The Settlers III (a random variant) at a world pixel position.
-    fn play_theirs_at(&mut self, number: u16, view: &View, world: [f32; 2]) {
-        let (v, pan) = self.positional(view, world);
-        let volume = final_volume(self.settings.fx as i32, 100, v);
+    /// Play a sound of The Settlers III (a random variant).
+    fn play_theirs(&mut self, number: u16, volume: i32, pan: i32) -> Option<u64> {
         let variants = self.theirs.as_ref().and_then(|t| t.get()?.get(&number)).cloned().unwrap_or_default();
-        if v <= 0 || volume <= 0 || variants.is_empty() || !self.sink.active() {
-            return;
+        if volume <= 0 || variants.is_empty() || !self.sink.active() {
+            return None;
         }
         let sample = variants[self.rng.below(variants.len() as u32) as usize].clone();
         let id = self.sink.next_id();
         self.sink.send(Cmd::Play { id, sample, gain: volume as f32 / 127.0, pan: pan as f32 / 127.0, looped: false });
+        Some(id)
     }
 
     /// Play `id` at a world pixel position.
     pub fn play_at(&mut self, id: u16, view: &View, world: [f32; 2]) -> Option<u64> {
         let (v, pan) = self.positional(view, world);
-        if v <= 0 {
-            return None;
+        self.play_near(Noise::Ours(id), v, pan, false)
+    }
+
+    /// `v` and `pan` are [`Self::positional`]'s.
+    fn play_near(&mut self, noise: Noise, v: i32, pan: i32, work: bool) -> Option<u64> {
+        let own = if let Noise::Ours(id) = noise { self.per_sound(id) } else { 100 };
+        let mut volume = final_volume(self.settings.fx as i32, own, v);
+        if work {
+            volume = volume * i32::from(self.settings.work.min(100)) / 100;
         }
-        let vol = final_volume(self.settings.fx as i32, self.per_sound(id), v);
-        self.play_raw(id, vol, pan, false)
+        match noise {
+            Noise::Ours(id) => self.play_raw(id, volume, pan, false),
+            Noise::Theirs(number) => self.play_theirs(number, volume, pan),
+        }
+    }
+
+    /// Everything that begins in this picture.
+    fn play_all(&mut self, view: &View, all: Vec<Due>) {
+        let mut near: Vec<_> = all.into_iter().map(|d| (self.positional(view, d.at), d)).filter(|d| d.0.0 > 0).collect();
+        if self.few_equal {
+            near.sort_by_key(|d| std::cmp::Reverse(d.0.0));
+        }
+        let mut begun: Vec<Noise> = Vec::new();
+        for ((v, pan), d) in near {
+            let playing = || self.at_work.iter().filter(|w| w.1 == d.noise).count();
+            if self.few_equal && d.work && (begun.contains(&d.noise) || playing() >= EQUAL) {
+                continue;
+            }
+            if let Some(id) = self.play_near(d.noise, v, pan, d.work).filter(|_| d.work) {
+                self.at_work.push((id, d.noise));
+                begun.push(d.noise);
+            }
+        }
     }
 
     /// Play `id` at map cell `p`.
@@ -602,6 +651,29 @@ impl Audio {
         });
     }
 
+    /// Somebody reads this file aloud, without music, until it ends or [`Audio::hush`].
+    pub fn speak(&mut self, file: &Path) {
+        self.hush();
+        let Some(rate) = self.device_rate().filter(|_| self.is_active() && self.settings.fx > 0) else { return };
+        self.stop_music();
+        let id = self.sink.next_id();
+        let rx = music::spawn_decoder(file.to_path_buf(), 0.0, rate);
+        self.sink.send(Cmd::Stream { id, rx, gain: self.settings.fx as f32 / 100.0 });
+        self.speech = Some(id);
+    }
+
+    /// Nobody reads any more: the music of the menu goes on.
+    pub fn hush(&mut self) {
+        if let Some(id) = self.speech.take() {
+            self.stop_stream(id);
+            self.menu_music();
+        }
+    }
+
+    pub fn is_speaking(&self) -> bool {
+        self.speech.is_some()
+    }
+
     pub fn stop_music(&mut self) {
         self.music.unload(&mut self.sink);
         self.music_started = false;
@@ -628,10 +700,12 @@ impl Audio {
         let events: Vec<Event> = rx.try_iter().collect();
         for e in events {
             match e {
+                Event::StreamEnded(id) if self.speech == Some(id) => self.hush(),
                 Event::StreamEnded(id) => {
                     self.music.stream_ended(&mut self.sink, id, &mut self.rng)
                 }
                 Event::VoiceEnded(id) => {
+                    self.at_work.retain(|w| w.0 != id);
                     for s in &mut self.ambient {
                         if s.voice == Some(id) {
                             *s = AmbientSlot::default();
@@ -644,7 +718,7 @@ impl Audio {
 
     /// Called once per rendered frame with the interpolated game tick. Nobody
     /// hears what `fog` hides.
-    pub fn update(&mut self, game: &Game, view: &View, tick_f: f32, fog: Option<&Fog>) {
+    pub fn update(&mut self, game: &Game, view: &View, tick_f: f32, fog: Option<&Fog>, moving: &Moving) {
         self.keep_up();
         if !self.music_started && !self.no_music && self.sink.active() {
             self.start_game_music();
@@ -658,7 +732,7 @@ impl Audio {
         if !self.sink.active() {
             return;
         }
-        self.entities(game, view, tick_f, new_ticks, fog);
+        self.entities(game, view, tick_f, new_ticks, fog, moving);
         self.tree_falls(game, view, fog);
         if new_ticks > 0 {
             self.ambient(game, view);
@@ -668,15 +742,14 @@ impl Audio {
         }
     }
 
-    fn entities(&mut self, game: &Game, view: &View, tick_f: f32, new_ticks: u32, fog: Option<&Fog>) {
+    fn entities(&mut self, game: &Game, view: &View, tick_f: f32, new_ticks: u32, fog: Option<&Fog>, moving: &Moving) {
         let rules = game.rules();
         let w = &game.world;
         let hpos = |p: Pos| point_pos(p.x as u32, p.y as u32, w.height[w.idx(p)]);
         let frame_gen = self.frame_gen;
         let hidden = |p: Pos| fog.is_some_and(|f| !f.visible(p));
         let mut fighting = false;
-        let mut plays: Vec<(u16, [f32; 2])> = Vec::new();
-        let mut theirs: Vec<(u16, [f32; 2])> = Vec::new();
+        let mut due: Vec<Due> = Vec::new();
         for e in game.entities.iter() {
             if !e.alive {
                 continue;
@@ -688,20 +761,14 @@ impl Audio {
                     if !animated {
                         continue;
                     }
-                    if self
-                        .fight_parts
-                        .get(s.anim as usize)
-                        .copied()
-                        .unwrap_or(false)
-                    {
-                        fighting = true;
-                    }
+                    let fights = self.fight_parts.get(s.anim as usize).copied().unwrap_or(false);
+                    fighting |= fights;
                     let js = self.job_sounds.get(&s.anim).copied();
                     let their = self.their_sound(e.owner, s.stype, s.anim);
                     if js.is_none() && their.is_none() {
                         continue;
                     }
-                    let at = hpos(s.vpos.unwrap_or(e.pos));
+                    let at = crate::scene::work::place(game, e, s, tick_f);
                     if !view.on_screen(at, 64) || hidden(e.pos) {
                         continue;
                     }
@@ -724,13 +791,13 @@ impl Audio {
                     t.seen = frame_gen;
                     if let Some((after, number)) = their {
                         if hit((after * frames as f32) as i64) {
-                            theirs.push((number, at));
+                            due.push(Due { noise: Noise::Theirs(number), at, work: !fights });
                         }
                     } else if let Some(js) = js
                         && hit(js.frame as i64)
                         && (js.random >= 100 || js.random >= self.rng.below(100) as i32)
                     {
-                        plays.push((js.sound as u16, at));
+                        due.push(Due { noise: Noise::Ours(js.sound as u16), at, work: !fights });
                     }
                 }
                 Kind::Building(b) if b.site.is_none() && new_ticks > 0 => {
@@ -742,40 +809,22 @@ impl Audio {
                     else {
                         continue;
                     };
-                    if info.patches.iter().all(|p| p.sound <= 0) {
-                        continue;
-                    }
-                    if info.inhabitant > 0 && b.worker == 0 {
-                        continue;
-                    }
                     let at = hpos(e.pos);
-                    if !view.on_screen(at, 128) || hidden(e.pos) {
+                    if info.patches.is_empty() || !view.on_screen(at, 128) || hidden(e.pos) {
                         continue;
                     }
-                    for p in info.patches.iter().filter(|p| p.sound > 0 && p.kind <= 1) {
-                        let drawn = wusel_game::folk::plan(e.tribe, b.btype).0;
-                        let frames = self.patch_frame_count(drawn, p.job);
-                        for k in 0..new_ticks {
-                            // Roman and Viking patches advance every 3rd update
-                            let tick = game.tick.wrapping_sub(k);
-                            if drawn <= 1 && tick % 3 != 0 {
-                                continue;
+                    let drawn = wusel_game::folk::plan(e.tribe, b.btype).0;
+                    // (a match that runs fast has several ticks in a picture; a part is heard once)
+                    let mut heard: Vec<i32> = Vec::new();
+                    for tick in (0..new_ticks).map(|k| game.tick.saturating_sub(k)) {
+                        for p in moving.parts(e, b, info, drawn, tick, &mut |job| self.patch_frame_count(drawn, job) as usize) {
+                            if let Some((sound, often)) = p.sound
+                                && !heard.contains(&p.slot)
+                                && (often >= 100 || often >= self.rng.below(100) as i32)
+                            {
+                                heard.push(p.slot);
+                                due.push(Due { noise: Noise::Ours(sound as u16), at, work: true });
                             }
-                            if let Some(frame) = self.advance_patch(e.uid, p, frames, frame_gen) {
-                                let chance = if p.sound_random <= 0 {
-                                    100
-                                } else {
-                                    p.sound_random
-                                };
-                                if frame as i32 == p.sound_frame
-                                    && (chance >= 100 || chance >= self.rng.below(100) as i32)
-                                {
-                                    plays.push((p.sound as u16, at));
-                                }
-                            }
-                        }
-                        if let Some(st) = self.patches.get_mut(&(e.uid, p.slot)) {
-                            st.seen = frame_gen;
                         }
                     }
                 }
@@ -786,15 +835,7 @@ impl Audio {
             self.war = 1;
         }
         self.tracks.retain(|_, t| t.seen == frame_gen);
-        if new_ticks > 0 {
-            self.patches.retain(|_, p| p.seen == frame_gen);
-        }
-        for (id, at) in plays {
-            self.play_at(id, view, at);
-        }
-        for (number, at) in theirs {
-            self.play_theirs_at(number, view, at);
-        }
+        self.play_all(view, due);
     }
 
     fn patch_frame_count(&mut self, tribe: u8, job: i32) -> u32 {
@@ -816,55 +857,6 @@ impl Audio {
         })
     }
 
-    /// One update of a PERMANENT/TIMED patch; returns the new frame if the
-    /// animation is showing.
-    fn advance_patch(
-        &mut self,
-        uid: u32,
-        p: &wusel_formats::gamedata::Patch,
-        frames: u32,
-        frame_gen: u32,
-    ) -> Option<u32> {
-        let pause = |rng: &mut Rng| {
-            if p.ticks > 0 {
-                p.ticks + rng.below(((p.ticks + 1) / 2) as u32) as i32
-            } else {
-                // not specified for ticks ≤ 0; pick a short random pause
-                20 + rng.below(10) as i32
-            }
-        };
-        let rng = &mut self.rng;
-        let st = self
-            .patches
-            .entry((uid, p.slot))
-            .or_insert_with(|| PatchAnim {
-                frame: 0,
-                running: p.kind == 0,
-                wait: if p.kind == 0 { 0 } else { pause(rng) },
-                seen: frame_gen,
-            });
-        if p.kind == 0 {
-            st.frame = (st.frame + 1) % frames;
-            return Some(st.frame);
-        }
-        if !st.running {
-            st.wait -= 1;
-            if st.wait <= 0 {
-                st.running = true;
-                st.frame = 0;
-                return Some(0);
-            }
-            return None;
-        }
-        st.frame += 1;
-        if st.frame >= frames {
-            st.running = false;
-            st.wait = pause(rng);
-            return None;
-        }
-        Some(st.frame)
-    }
-
     /// WORK_TREEFALL when a visible tree starts falling (stage 3 → 4).
     fn tree_falls(&mut self, game: &Game, view: &View, fog: Option<&Fog>) {
         let w = &game.world;
@@ -872,26 +864,20 @@ impl Audio {
             return;
         }
         self.deco_version = w.deco_version;
-        if self.trees.len() != w.deco_stage.len() {
-            self.trees = w.deco_stage.to_vec();
+        let before = std::mem::replace(&mut self.trees, w.deco_stage.clone());
+        if before.len() != w.deco_stage.len() {
             return;
         }
         let (y0, y1, x_of) = visible_cells(view, w);
-        let mut falls = Vec::new();
-        for y in y0..y1 {
-            let (xa, xb) = x_of(y);
-            for x in xa..xb {
-                let p = Pos::new(x, y);
-                let i = w.idx(p);
-                if self.trees[i] == 3 && w.deco_stage[i] == 4 && w.deco[i] != 0 && fog.is_none_or(|f| f.visible(p)) {
-                    falls.push(p);
-                }
-            }
-        }
-        self.trees = w.deco_stage.to_vec();
-        for p in falls {
-            self.play_at_cell(game, view, SOUND_WORK_TREEFALL, p);
-        }
+        let seen = |p: Pos| {
+            let (xa, xb) = x_of(p.y);
+            (y0..y1).contains(&p.y) && (xa..xb).contains(&p.x) && fog.is_none_or(|f| f.visible(p))
+        };
+        // (only what has changed is looked at, not all of the land)
+        let felled = before.differences(&w.deco_stage).filter(|&(i, before, now)| *before == 3 && *now == 4 && w.deco[i] != 0);
+        let at = |p: Pos| point_pos(p.x as u32, p.y as u32, w.height[w.idx(p)]);
+        let falls = felled.map(|(i, ..)| w.pos(i)).filter(|&p| seen(p)).map(|p| Due { noise: Noise::Ours(SOUND_WORK_TREEFALL), at: at(p), work: true });
+        self.play_all(view, falls.collect());
     }
 
     /// Map cell under the screen centre (ignoring height).
@@ -1157,16 +1143,70 @@ mod tests {
             width: 800,
             height: 600,
         };
-        // centre: full volume (zoom factor 1.0), centred pan
-        assert_eq!(a.positional(&view, [0.0, 0.0]), (100, 63));
+        // in the middle: as loud as in the original at its usual zoom, and neither left nor right
+        assert_eq!(a.positional(&view, [0.0, 0.0]), (37, 63));
         // half way to the right edge: quieter, panned right
         let (v, pan) = a.positional(&view, [200.0, 0.0]);
-        assert!(v < 100 && v > 50 && pan > 90, "{v} {pan}");
+        assert!(v < 37 && v > 18 && pan > 90, "{v} {pan}");
         // off-screen to the left
         assert_eq!(a.positional(&view, [-500.0, 0.0]).0, 0);
-        // zoomed out: quieter
-        let far = View { zoom: 0.25, ..view };
-        assert!(a.positional(&far, [0.0, 0.0]).0 < 30);
+        // from farthest away to nearest
+        let at = |zoom: f32| a.positional(&View { zoom, ..view }, [0.0, 0.0]).0;
+        assert_eq!([0.25, 0.584, 2.0, 3.0, 5.0].map(at), [20, 20, 78, 120, 120]);
+    }
+
+    /// An `Audio` whose voices are mixed here instead of by a device: 1000 frames are a second.
+    fn heard_here(root: &Path) -> (Audio, Mixer) {
+        let mut a = Audio::new(root, 0);
+        let ((tx, rx), (events, told)) = (channel(), channel());
+        (a.sink.tx, a.sink.rate, a.events) = (Some(tx), Some(1000), Some(told));
+        (a, Mixer::new(1000, rx, events))
+    }
+
+    /// Ten houses of a kind beside each other, and fighters.
+    #[test]
+    fn many_equal_sounds_of_work() {
+        const { assert!(EQUAL == 3) };
+        let view = View { center: [0.0, 0.0], zoom: 1.0, width: 800, height: 600 };
+        let (mut a, mut mixer) = heard_here(Path::new("/nonexistent"));
+        let sample = Arc::new(Sample { rate: 1000, channels: 1, data: vec![0.01; 1000] });
+        let theirs = Theirs::default();
+        _ = theirs.set([(7, vec![sample.clone()]), (8, vec![sample])].into());
+        a.theirs = Some(theirs);
+        let houses = |noise: u16, work: bool| (0..10).map(|i| Due { noise: Noise::Theirs(noise), at: [i as f32, 0.0], work }).collect::<Vec<_>>();
+        // one sound in the middle, in hundredths of what 127 is
+        let one = 37.0 / 127.0 * 0.01;
+        let mut loud = || (mixer.mix(100)[100] / one).round();
+        // the original plays them all
+        a.play_all(&view, houses(7, true));
+        assert!(loud() > 9.0);
+        a.sink.send(Cmd::StopAllFx);
+        loud();
+        a.keep_up();
+        // one of those that begin together, and no more than three
+        a.few_equal = true;
+        for playing in [1.0, 2.0, 3.0, 3.0, 3.0] {
+            a.play_all(&view, houses(7, true));
+            assert_eq!(loud(), playing);
+        }
+        // others are heard beside them, and all of a fight
+        a.play_all(&view, houses(8, true));
+        assert_eq!(loud(), 4.0);
+        a.play_all(&view, houses(7, false));
+        assert!(loud() > 13.0);
+        // when they have ended there is room for new ones
+        for _ in 0..10 {
+            loud();
+        }
+        a.keep_up();
+        assert!(a.at_work.is_empty());
+        a.settings.work = 50;
+        a.play_all(&view, houses(7, true));
+        assert!((loud() - 0.5).abs() <= 0.5);
+        assert_eq!(a.at_work.len(), 1);
+        a.settings.work = 0;
+        a.play_all(&view, houses(8, true));
+        assert_eq!(a.at_work.len(), 1, "silent");
     }
 
     /// A woodcutter and a sawmill near the Roman start: builders, diggers and
@@ -1211,10 +1251,12 @@ mod tests {
             height: 900,
         };
         let mut sounds: HashMap<u16, usize> = HashMap::new();
+        let mut moving = Moving::of(&game);
         for t in 0..3000 {
             game.step(&[]);
+            moving.on_tick(&game);
             for sub in 0..2 {
-                a.update(&game, &view, game.tick as f32 + sub as f32 * 0.5, None);
+                a.update(&game, &view, game.tick as f32 + sub as f32 * 0.5, None, &moving);
             }
             for c in rx.try_iter() {
                 if let Cmd::Play { sample, .. } = c {

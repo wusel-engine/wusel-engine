@@ -97,6 +97,20 @@ fn campaigns_have_files_and_texts() {
     }
 }
 
+/// Briefings are read aloud in German and English, those of the add-on in German only.
+#[test]
+fn briefings_have_a_voice() {
+    for (_, folder) in games().into_iter().filter(|(g, f)| *g == GameId::S4 && !is_gold(*g, f)) {
+        for (language, many) in [(Language::German, &[Kind::Main, Kind::AddOn][..]), (Language::English, &[Kind::Main]), (Language::French, &[Kind::Main])] {
+            for c in campaigns::of(GameId::S4, Some(&folder), language) {
+                let spoken = c.missions.iter().filter(|m| m.speech.as_ref().is_some_and(|p| p.is_file())).count();
+                let all = if many.contains(&c.kind) { c.missions.len() } else { 0 };
+                assert_eq!(spoken, all, "{} {language:?}", c.id);
+            }
+        }
+    }
+}
+
 /// Not every copy of Widelands' data has all scenarios.
 #[test]
 fn widelands_has_tutorials_and_campaigns() {
@@ -337,5 +351,30 @@ fn settlers_2_missions_begin_as_the_list_says() {
                 assert_eq!(m.task, first.text.and_then(|n| get(n + 1)), "{folder:?} {language:?} {}", m.id);
             }
         }
+    }
+}
+
+/// With several copies of a game, what one lacks comes from another; the same map with a title in
+/// another language is no other map.
+#[test]
+fn copies_of_a_game_together() {
+    for g in [GameId::S2, GameId::S3, GameId::S4] {
+        let copies = wusel_match::files::folders(g);
+        if copies.len() < 2 {
+            eprintln!("{g:?}: not twice here, not tested");
+            continue;
+        }
+        let maps = wusel_match::lends::maps(g);
+        maps.iter().for_each(|m| println!("{g:?}: {}", m.path.display()));
+        assert!(maps.iter().all(|m| !m.path.starts_with(&copies[0]) && m.path.is_file()));
+        for (copy, lent) in wusel_match::lends::lent(g, Language::German.number()) {
+            println!("{g:?}: {} lends {lent:?}", copy.display());
+        }
+        let files = wusel_match::lends::files(g);
+        assert!(files.iter().all(|f| !f.names.is_empty() && f.names.iter().all(|n| f.from.join(n).is_file())), "{files:?}");
+        let mut list = MapList::start(Request::new(Language::German));
+        list.wait();
+        let read = |m: &wusel_match::lends::Map| list.maps.iter().any(|e| e.path() == Some(&m.path)) || list.broken.iter().any(|b| b.0 == m.path);
+        assert!(maps.iter().all(read), "in the list, too");
     }
 }

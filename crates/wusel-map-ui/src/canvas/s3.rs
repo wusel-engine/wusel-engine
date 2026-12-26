@@ -259,7 +259,7 @@ mod tests {
 
     #[test]
     fn everything_the_editor_plants_can_be_drawn() {
-        for s in crate::look::stocks(Game::S3) {
+        for s in crate::look::stocks(Game::S3, 0) {
             for (name, _) in &s.mix {
                 assert!(nature(name).is_some(), "{name}");
             }

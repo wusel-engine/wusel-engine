@@ -12,6 +12,8 @@ use wusel_formats::defines::{self, MAP_OBJECT_TYPES};
 pub const RES_STONE: u8 = 0x60;
 pub const RES_WOOD: u8 = 0x70;
 const DECO_TICKS: u32 = 31;
+/// (every kind of tree takes the same ground)
+const ANY_TREE: u16 = 1;
 
 pub fn object_name(obj: u16) -> &'static str {
     defines::name(MAP_OBJECT_TYPES, obj as i32).unwrap_or("")
@@ -278,12 +280,12 @@ impl Game {
             return false;
         }
         let i = w.idx(p);
-        // the worker's work position must be own connected land; the object
-        // itself may stand on blocked cells or outside the territory
+        // the worker's work position must be own connected land (rivers are land); the
+        // object itself may stand on blocked cells or outside the territory
         let (ox, oy) = s.work_offset();
         let wp = p.offset(ox, oy);
         let in_eco = w.inside(wp) && self.eco_of(wp) == eco;
-        if !in_eco && !matches!(s, Search::Water) {
+        if !in_eco {
             return false;
         }
         match s {
@@ -295,9 +297,6 @@ impl Game {
             }
             Search::Water => w.ground[i] >> 4 == 6,
             Search::TreeSeedPos | Search::TreeSeedPosDesert => {
-                if w.map_obj[i] != 0 || w.deco[i] != 0 || w.pile[i] != 0 || w.flags[i] & 0x7F != 0 {
-                    return false;
-                }
                 let desert = s == Search::TreeSeedPosDesert;
                 std::iter::once((0, 0))
                     .chain(crate::grid::DIRS)
@@ -310,7 +309,7 @@ impl Game {
                         (ground::grass_family(g) || (desert && g >> 4 == 4))
                             && g != ground::PAVED_PATH
                     })
-                    && self.rawness(p) <= 10
+                    && self.object_fits(p, ANY_TREE, 0)
             }
             Search::Fish => self.fish_cell(p).is_some() && w.flags[i] & flag::BLOCKED == 0,
             Search::Grain | Search::Vine | Search::Agave | Search::Sunflower => {
@@ -339,13 +338,14 @@ impl Game {
                 }
                 let g = w.ground[i];
                 let raw = self.rawness(p);
+                let even = raw <= self.slopes().1;
                 let ground_ok = match s {
-                    Search::GrainSeedPos => ground::grass_family(g) && raw <= 7,
+                    Search::GrainSeedPos => ground::grass_family(g) && even,
                     Search::VineSeedPos => {
                         ground::grass_family(g) && raw > 7 && w.shade[i] & 0x0F >= 8
                     }
-                    Search::AgaveSeedPos => g >> 4 == 4 && raw <= 7 && g != 29,
-                    _ => ground::grass_family(g) && raw <= 7 && g != 29,
+                    Search::AgaveSeedPos => g >> 4 == 4 && even && g != 29,
+                    _ => ground::grass_family(g) && even && g != 29,
                 };
                 ground_ok
                     && std::iter::once((0, 0))
@@ -355,20 +355,25 @@ impl Game {
                             w.inside(q) && w.flags[w.idx(q)] & 0x7F == 0
                         })
             }
-            Search::HiveSeedPos => {
-                // object placement: own cell and ring 1 free of flags 0x7B,
-                // the blocking cell also of settlers and piles
-                if w.map_obj[i] != 0 || w.deco[i] != 0 || w.pile[i] != 0 {
-                    return false;
-                }
-                std::iter::once((0, 0))
-                    .chain(crate::grid::DIRS)
-                    .all(|(dx, dy)| {
-                        let q = p.offset(dx, dy);
-                        w.inside(q) && w.flags[w.idx(q)] & 0x7B == 0
-                    })
-            }
+            Search::HiveSeedPos => self.object_fits(p, object::HIVE, 0),
             Search::Other(_) => false,
+        }
+    }
+
+    /// Trees and hives do not stand in rows: he who looks for a place for one wants a few more
+    /// free rings around it, by chance.
+    fn roomy(&mut self, s: Search, p: Pos) -> bool {
+        const MORE: [usize; 8] = [0, 0, 1, 1, 1, 1, 1, 2];
+        match s {
+            Search::TreeSeedPos | Search::TreeSeedPosDesert => {
+                let more = MORE[self.rng.modulo(8) as usize];
+                self.object_fits(p, ANY_TREE, more)
+            }
+            Search::HiveSeedPos => {
+                let more = self.rng.modulo(3) as usize;
+                self.object_fits(p, object::HIVE, more)
+            }
+            _ => true,
         }
     }
 
@@ -402,12 +407,12 @@ impl Game {
             .up_to(radius.min(crate::grid::SPIRAL_MAX_RING as usize))
             .len() as u32;
         let (mut c0, mut c1) = bld.search[kind];
-        let scan = |g: &Game, from: u32, n: u32| -> (Option<(u32, Pos)>, u32) {
+        let scan = |g: &mut Game, from: u32, n: u32| -> (Option<(u32, Pos)>, u32) {
             let mut k = 0;
             while k < n && from + k < l {
                 let e = spiral.entries[(from + k) as usize];
                 let p = center.offset(e.dx as i32, e.dy as i32);
-                if g.search_target_ok(s, p, eco) {
+                if g.search_target_ok(s, p, eco) && g.roomy(s, p) {
                     return (Some((from + k, p)), k + 1);
                 }
                 k += 1;
@@ -589,8 +594,32 @@ impl Game {
         self.take_carcass(p) // hunter (animals.rs)
     }
 
-    /// PLANT: put a sapling at `p`.
+    /// A forester of `tribe` puts a sapling at `p`. Every people has its own trees: Romans and
+    /// Vikings spruces, Mayas and Trojans others on sand than on grass.
+    pub fn plant_tree_of(&mut self, p: Pos, tribe: u8) {
+        if !self.world.inside(p) {
+            return;
+        }
+        let sand = self.world.ground[self.world.idx(p)] >> 4 == 4;
+        let dice = self.rng.modulo(8) as u16;
+        // (TREE01A..TREE11B are object ids 1..22)
+        let first = match crate::folk::kin(tribe) {
+            2 | 4 if sand => 11,
+            2 => 13,
+            4 if dice & 6 != 0 => 15,
+            4 => 17,
+            _ => 9,
+        };
+        self.put_sapling(p, first + (dice & 1));
+    }
+
+    /// A sapling of any kind at `p`.
     pub fn plant_tree(&mut self, p: Pos) {
+        let obj = 1 + self.rng.modulo(22) as u16;
+        self.put_sapling(p, obj);
+    }
+
+    fn put_sapling(&mut self, p: Pos, obj: u16) {
         if !self.world.inside(p) {
             return;
         }
@@ -600,8 +629,6 @@ impl Game {
         if self.world.deco[i] != 0 || self.world.map_obj[i] != 0 {
             return;
         }
-        // TREE01A..TREE11B are object ids 1..22
-        let obj = 1 + self.rng.modulo(22) as u16;
         self.world.deco[i] = obj;
         self.world.deco_stage[i] = 0;
         self.world.deco_version += 1;

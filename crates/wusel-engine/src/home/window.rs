@@ -71,7 +71,7 @@ pub fn event(r: &mut Running, args: &Args, el: &ActiveEventLoop, event: WindowEv
             r.config.width = s.width.max(1);
             r.config.height = s.height.max(1);
             r.touch.set_screen(s.height);
-            r.scale = upscale::factor(s.height);
+            r.scale = crate::panel_size::scale_of((s.width, s.height));
             if let Some(sf) = &r.surface {
                 sf.configure(&r.gpu.device, &r.config);
             }
@@ -168,8 +168,12 @@ pub(crate) fn act(r: &mut Running, args: &Args, el: &ActiveEventLoop, a: Act) {
             screenshot(r);
             Ok(())
         }
+        Act::Report => {
+            super::reporting::from_pages(r, false);
+            Ok(())
+        }
         Act::Pointer(x, y) => {
-            _ = r.window.set_cursor_position(winit::dpi::PhysicalPosition::new(x, y));
+            crate::hold::put(r, (x.into(), y.into()));
             Ok(())
         }
         Act::Intro(game) => crate::show_intro(r, game),
@@ -186,7 +190,7 @@ pub(crate) fn act(r: &mut Running, args: &Args, el: &ActiveEventLoop, a: Act) {
             Ok(())
         }
         // (asked only on the pages over a running match, which see to it: `over`)
-        Act::GiveUp(_) | Act::ToReplay | Act::Ended { .. } | Act::Cheats(_) | Act::Trick { .. } => Ok(()),
+        Act::GiveUp(_) | Act::ToReplay | Act::Ended { .. } | Act::Cheats(_) | Act::Trick { .. } | Act::SaveMatch(_) | Act::Away(_) => Ok(()),
     };
     if opens {
         log::info!("the match is open after {:?}", since.elapsed());
@@ -209,6 +213,7 @@ pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
     r.waiting.clear();
     r.after = Default::default();
     super::cheating::forget(&mut r.debug);
+    r.asides.clear();
     if table::wanted(&session, &seats) {
         let mut t = table::Play::new(&r.gpu, r.format, session, texture_set, &title, seats)?;
         t.mission = mission.as_ref().map(|m| (m.campaign.clone(), m.id.clone()));
@@ -218,7 +223,7 @@ pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
         r.over = None;
     } else {
         let split::Screen { mut scene, views, mut beside, bar } =
-            split::Screen::open(&r.gpu, r.format, session, texture_set, map.as_deref(), zoom, &seats, r.scale > 1.0)?.named(&title);
+            split::Screen::open(&r.gpu, r.format, session, texture_set, map.as_deref(), zoom, &seats, upscale::factor(r.config.height) > 1.0)?.named(&title);
         if let Some(b) = &mut beside {
             b.attach(&mut scene);
         }
@@ -423,7 +428,7 @@ pub fn follow(r: &mut Running) {
             (m, m.seconds() as u32)
         }
         (None, Some(sc)) if !sc.session.is_replay() && sc.flow.ended.as_ref().is_some_and(|e| e.won) => {
-            (sc.session.running(), crate::ui::script::game_seconds(sc.game().tick).max(0) as u32)
+            (sc.session.running(), crate::ui::script::game_seconds(sc.game().clock()).max(0) as u32)
         }
         _ => return,
     };
@@ -435,7 +440,7 @@ pub fn follow(r: &mut Running) {
 /// come to an end.
 pub fn outcome(r: &Running) -> Option<Outcome> {
     let t = r.table.as_ref()?;
-    let m = t.session.running();
+    let m = t.session.live();
     let player = t.seats.first().and_then(|s| s.player)?;
     let won = ended(m, player).filter(|_| !t.session.is_replay())?;
     Some(Outcome { again: !t.session.is_multiplayer(), ..after(m, &table::names(&t.session, &t.seats), t.title().into(), won) })
@@ -450,7 +455,7 @@ pub(super) fn after(m: &Match, names: &BTreeMap<u8, String>, title: String, won:
 /// The same from Settlers IV.
 pub fn outcome_s4(r: &Running, res: &launch::GameResult) -> Outcome {
     let network = r.scene.as_ref().is_some_and(|s| s.session.is_multiplayer());
-    let seconds = r.scene.as_ref().map_or(0, |s| crate::ui::script::game_seconds(s.game().tick));
+    let seconds = r.scene.as_ref().map_or(0, |s| crate::ui::script::game_seconds(s.game().clock()));
     let (tables, courses) = r.scene.as_ref().map_or_else(Default::default, |s| {
         numbers(s.session.running(), &table::names(&s.session, &table::people(&s.session)))
     });

@@ -96,6 +96,22 @@ impl Fog {
         }
     }
 
+    /// The match is at another time now: who sees what is as it is there, and what was seen stays
+    /// known.
+    pub fn renew(&mut self, g: &Game) {
+        if self.given || self.rwm {
+            return;
+        }
+        let before = std::mem::replace(self, Fog::new(g, self.player));
+        if before.shown.len() == self.shown.len() {
+            for (now, was) in self.shown.iter_mut().zip(&before.shown).filter(|(_, was)| **was < 7) {
+                *now = (*now).min((*was).max(3));
+            }
+            self.previous.clone_from(&self.shown);
+        }
+        (self.version, self.allies_reveal, self.rwm_request) = (before.version + 1, before.allies_reveal, before.rwm_request);
+    }
+
     /// Made by [`Fog::given`].
     pub fn is_given(&self) -> bool {
         self.given
@@ -236,11 +252,18 @@ impl Fog {
                     spots.push((p, 35));
                 }
             }
+            spots.extend(g.revealed.iter().filter(|r| r.until > g.tick && self.sees_for_us(g, r.player)).map(|r| (r.at, r.radius)));
         }
         let sp = Spiral::get();
         let w = &g.world;
         for (p, r) in spots {
-            let last = (r + 6).min(crate::grid::SPIRAL_MAX_RING) as usize;
+            if r + 6 > crate::grid::SPIRAL_MAX_RING {
+                for j in 0..w.cells() {
+                    self.dynamic[j] = self.dynamic[j].min((w.pos(j).dist(p) - r).clamp(0, 255) as u8);
+                }
+                continue;
+            }
+            let last = (r + 6) as usize;
             for e in sp.up_to(last) {
                 let q = p.offset(e.dx as i32, e.dy as i32);
                 if !w.inside(q) {

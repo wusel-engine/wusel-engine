@@ -3,9 +3,9 @@
 //! The places of a map: neighbours, distances, ways, and the groups of points
 //! that have to be equal on a symmetric map.
 
-use crate::num::{Noise, root};
+use crate::num::{Noise, Period, root};
 use wusel_map::doc::Game;
-use wusel_map::grid::{Grid, Images, Symmetry};
+use wusel_map::grid::{Grid, Images, Rows, Symmetry};
 
 pub const NONE: u32 = u32::MAX;
 /// Not reached.
@@ -128,18 +128,26 @@ impl Space {
         self.near[i].iter().filter(|&&j| j != NONE).map(|&j| j as usize)
     }
 
-    /// Size of the plane if it repeats itself.
-    fn period(&self) -> Option<(i64, i64)> {
-        self.grid.wraps.then_some((i64::from(self.grid.w) * 256, i64::from(self.grid.h) * 222))
+    /// How the plane repeats itself, if it does.
+    fn period(&self) -> Option<Period> {
+        let (w, h) = (i64::from(self.grid.w), i64::from(self.grid.h));
+        let left = if self.grid.rows == Rows::Slanted { h * 128 } else { 0 };
+        self.grid.wraps.then_some(Period { w: w * 256, h: h * 222, left })
     }
 
     /// The straight way from one point to another in 256ths of a step.
     pub fn way(&self, from: usize, to: usize) -> (i64, i64) {
         let (a, b) = (self.places[from], self.places[to]);
         let (mut x, mut y) = (i64::from(b.0 - a.0), i64::from(b.1 - a.1));
-        if let Some((w, h)) = self.period() {
-            x = (x + w / 2).rem_euclid(w) - w / 2;
-            y = (y + h / 2).rem_euclid(h) - h / 2;
+        if let Some(Period { w, h, left }) = self.period() {
+            let across = |x: i64| (x + w / 2).rem_euclid(w) - w / 2;
+            if left == 0 {
+                x = across(x);
+                y = (y + h / 2).rem_euclid(h) - h / 2;
+            } else {
+                let ways = [-1, 0, 1].map(|n| (across(x - n * left), y + n * h));
+                (x, y) = ways.into_iter().min_by_key(|(x, y)| x * x + y * y).unwrap_or((x, y));
+            }
         }
         (x, y)
     }
@@ -181,19 +189,22 @@ impl Space {
 
     /// Steps to the first or last row or column, also where the map goes round.
     pub fn from_border(&self, i: usize) -> i32 {
-        let (x, y) = (i as i32 % self.grid.w, i as i32 / self.grid.w);
+        let (x, y) = self.grid.column(i);
         x.min(y).min(self.grid.w - 1 - x).min(self.grid.h - 1 - y)
     }
 
     /// Place between the middle of the map (0) and its edge (1024), across
     /// and down.
     pub fn from_middle(&self, i: usize) -> (i32, i32) {
-        let (x, y) = (i as i32 % self.grid.w, i as i32 / self.grid.w);
+        let (x, y) = self.grid.column(i);
         ((2 * x + 1 - self.grid.w) * 1024 / self.grid.w, (2 * y + 1 - self.grid.h) * 1024 / self.grid.h)
     }
 
     pub fn middle(&self) -> usize {
-        self.grid.len() / 2 + self.grid.w as usize / 2
+        match self.grid.rows {
+            Rows::Slanted if self.grid.wraps => self.grid.at(self.grid.middle()).unwrap_or(0),
+            _ => self.grid.len() / 2 + self.grid.w as usize / 2,
+        }
     }
 
     /// Points at most `r` steps away.
@@ -502,6 +513,7 @@ mod tests {
         for (game, words) in [
             (Game::S2, &["left_right", "eight", "repeat_both", "third_turns", "half_turn"][..]),
             (Game::S4, &["diagonal", "both_diagonals", "half_turn", "sixth_turns"][..]),
+            (Game::S1, &["diagonal", "repeat_both", "half_turn", "third_turns"][..]),
         ] {
             for word in words {
                 let s = space(game, 64, word);
@@ -520,7 +532,7 @@ mod tests {
 
     #[test]
     fn distances() {
-        for game in [Game::S2, Game::S4] {
+        for game in [Game::S1, Game::S2, Game::S4] {
             let s = space(game, 64, "none");
             for (i, j) in [(100, 107), (64 * 20 + 20, 64 * 30 + 25), (2000, 2064)] {
                 let real = s.grid.way(i, j).straight2() * 256;
@@ -530,8 +542,18 @@ mod tests {
                 assert_eq!(s.go(i, x as i32, y as i32), Some(j));
             }
         }
+        for game in [Game::S1, Game::S2] {
+            let s = space(game, 64, "none");
+            assert_eq!(s.distance(0, 63), 16, "over the edge");
+            for i in 0..s.len() {
+                assert!(s.neighbours(i).all(|j| (15..=16).contains(&s.distance(i, j))), "{game:?} {i}");
+            }
+            let n = s.noise(5, 20, 2, &Same::default(), |_| true);
+            for i in 0..s.len() {
+                assert!(s.neighbours(i).all(|j| (n[i] - n[j]).abs() < 700), "{game:?} {i}");
+            }
+        }
         let s = space(Game::S2, 64, "none");
-        assert_eq!(s.distance(0, 63), 16, "over the edge");
         assert_eq!(s.distance_to_line(64 * 10 + 15, 64 * 10 + 10, 64 * 10 + 20), 0);
     }
 }

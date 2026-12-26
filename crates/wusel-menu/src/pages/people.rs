@@ -70,6 +70,11 @@ impl Menu {
         self.world.options.iter().find(|o| o.key == "split_screen").is_none_or(|o| self.option_value(o) != 0)
     }
 
+    /// Has somebody asked for a free place on the start page?
+    pub(super) fn keeps_places(&self) -> bool {
+        self.world.can.people > 1 && self.world.options.iter().any(|o| o.key == "split_screen" && self.option_value(o) != 0)
+    }
+
     /// The other machines of the room, and who is at them.
     fn houses(&self) -> Vec<House> {
         let w = &self.world;
@@ -118,9 +123,14 @@ impl Menu {
             Stand::Away => self.t("stand-away"),
             Stand::Lost => self.t("stand-lost"),
         };
-        let told: Vec<&str> = h.people.iter().map(|p| &**p).chain([&*stand]).filter(|t| !t.is_empty()).collect();
         let since = self.world.lobby.since.iter().find(|s| s.0 == number).map_or("", |s| s.1.as_str());
-        let name = Cell::Press { id: h.id, name: self.known_since(&h.label(), since).into(), help: told.join(", ").into() };
+        let (mut name, mut known) = (self.known_since(&h.label(), since), String::new());
+        // (a long name needs both lines of the column for itself)
+        if name.chars().count() > 34 {
+            (name, known) = (h.label(), self.account_since(since));
+        }
+        let told: Vec<&str> = h.people.iter().map(|p| &**p).chain([&*stand, known.as_str()]).filter(|t| !t.is_empty()).collect();
+        let name = Cell::Press { id: h.id, name: name.into(), help: told.join(", ").into() };
         let stands = if stand.is_empty() { Cell::Empty } else { Cell::Note(stand.into()) };
         let note = |t: String| if t.is_empty() { Cell::Empty } else { Cell::Note(t.into()) };
         // tribe, colour and team of somebody
@@ -146,7 +156,7 @@ impl Menu {
         }
         for p in all {
             let [tribe, colour, team] = plays(p);
-            let ready = note(if p.ready { self.t("is-ready") } else { String::new() });
+            let ready = Cell::Sign(if p.ready || p.machine == 0 { Sign::Ready } else { Sign::Unready });
             let id = self.id(&format!("afar:{number}.{}", p.local));
             rows.push(Person { id, seat: None, who: Who::Afar, cells: vec![sign(p), Cell::Name(p.name.as_str().into()), Cell::Sign(device(p.device)), tribe, colour, team, ready] });
         }

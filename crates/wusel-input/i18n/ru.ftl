@@ -6,6 +6,7 @@
 # Everywhere
 action-global-fullscreen = Полный экран
 action-global-screenshot = Снимок экрана
+action-global-report = Сообщить о проблеме или идее
 
 # Pages and lists
 action-menu-up = Вверх
@@ -58,7 +59,7 @@ action-match-zoom-in = Приблизить
 action-match-zoom-out = Отдалить
 action-match-zoom-reset = Обычный масштаб
 action-match-switch-look = Другая графика и обратно
-action-match-chains = Производственные цепочки
+action-match-chains = Товарные цепочки
 
 # Match: orders
 action-match-select = Выбрать, обвести рамкой
@@ -104,6 +105,8 @@ action-match-messages = Сообщения
 action-match-last-message = К последнему сообщению
 action-match-go-home = К первому зданию
 action-match-minimap-view = Мини-карта: открыть, сменить
+action-match-large-map = Увеличить миникарту
+action-match-numbers = Время и частота кадров
 
 # Match: buildings
 action-match-next-of-kind = Следующее такое же здание
@@ -159,6 +162,18 @@ action-replay-bar = Кнопки и зрители
 action-takeover-start = Играть дальше отсюда
 action-takeover-cancel = Отмена
 
+# Back and forth in time
+action-past-ten-back = На 10 секунд назад
+action-past-ten-forward = На 10 секунд вперёд
+action-past-minute-back = На минуту назад
+action-past-minute-forward = На минуту вперёд
+action-past-second-back = На секунду назад
+action-past-second-forward = На секунду вперёд
+action-past-step-back = На шаг назад
+action-past-step-forward = На шаг вперёд
+action-past-present = К настоящему
+action-past-bar = Показать шкалу времени
+
 # Map editor: pointer and view
 action-editor-pointer-up = Указатель вверх
 action-editor-pointer-down = Указатель вниз
@@ -174,9 +189,10 @@ action-editor-zoom-out = Отдалить
 action-editor-zoom-reset = Обычный масштаб
 
 # Map editor
-action-editor-paint = Рисовать
+action-editor-paint = Выбрать / инструмент
 action-editor-erase = Стереть или опустить
 action-editor-paint-line = Линия от последней точки
+action-editor-drop-tool = Убрать инструмент
 action-editor-pick = Взять с карты
 action-editor-brush-bigger = Кисть больше
 action-editor-brush-smaller = Кисть меньше

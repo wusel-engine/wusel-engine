@@ -93,6 +93,7 @@ pub fn screens() -> Vec<(&'static str, Screen)> {
         ("wqhd", Screen::new(2560.0, 1440.0).at_desk(1.0)),
         ("uhd", Screen::new(3840.0, 2160.0).at_desk(1.0)),
         ("ultrawide", Screen::new(2560.0, 1080.0)),
+        ("two screens", Screen::new(5120.0, 1440.0)),
         ("square", Screen::new(1024.0, 768.0)),
         ("large-text", Screen::new(1920.0, 1080.0).zoomed(1.5)),
         ("largest-text", Screen::new(1920.0, 1080.0).zoomed(2.0)),
@@ -154,9 +155,12 @@ impl Desk {
     /// Straight to a page; the start page stays below it.
     pub fn show(&mut self, kind: &str) {
         assert!(KINDS.contains(&kind), "{kind}");
-        if kind == "campaign" {
+        if ["campaign", "briefing"].contains(&kind) {
             let id = self.menu.world.campaigns.first().map_or(String::new(), |_| "s4:dark".into());
             self.menu.open_campaign(&mut self.ui, &id);
+            if kind == "briefing" {
+                self.menu.open(&mut self.ui, kind);
+            }
         } else if kind != "start" {
             self.menu.open(&mut self.ui, kind);
         }

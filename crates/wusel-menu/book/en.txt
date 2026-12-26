@@ -1,0 +1,584 @@
+# s4.begin
+The first ten minutes
+Your people bring some goods and a few tools. With them {start.diggers} carriers become diggers and {start.builders} become builders. Every house costs boards and stone, so these two come first.
+* Two or three woodcutters where trees stand close together, a forester beside them, and a sawmill.
+* Two stonecutters at the rocks.
+* A small tower at the edge of your land, towards the mountains or whatever you lack.
+* A residence as soon as there are boards to spare: without one no new settlers come.
+= And then
+Send geologists to the nearest mountain. Build the food for the mines before the mines themselves, then smelters and smiths, and last the barracks. A small temple with what it needs pays off early: mana collects while you do other things.
+= If nothing moves
+Count the free carriers first. Every new job takes one of them, and somebody must be left to carry things.
+
+# s4.tribes
+How the tribes differ
+All tribes need boards, stone, food and iron in the same way. They differ in the ground they build on, in the drink for their temples and in one kind of soldier.
+Romans | grass; wine; medics who heal
+Vikings | grass and swamp; mead; axe warriors who break towers
+Mayans | grass and desert; tequila; blowguns that freeze
+Trojans | grass, desert and swamp; sunflower oil; catapults on the back that hit several at once
+* Vikings can make coal from wood: a charcoal maker helps where the mountains have none.
+* Mayans need more stone than boards for their houses, Vikings more boards than stone.
+* Wine grows only on slopes in the sun. Grain, agaves and sunflowers want flat ground.
+
+# s4.land
+Land and borders
+Only towers and the castle win land. It is yours as soon as the first soldier has moved in, not when the house is finished.
+Small tower | {smalltower.territory} fields
+Big tower | {bigtower.territory} fields
+Castle | {castle.territory} fields
+= Where two borders meet
+A new tower takes land that belongs to nobody. What somebody else's tower holds stays theirs. When a tower is lost, the winner gets all the land that no other tower of the loser reaches, and the houses on it burn.
+= Without a tower
+Pioneers move the border field by field. They are slow, but they need neither boards nor soldiers. They also take fields right at the border of an enemy, though not those close to one of its towers.
+
+# s4.build
+From site to house
+First diggers level the ground, then builders put up the house. On flat ground a site needs hardly any digging, on a slope this often takes longest. Mines need no diggers at all.
+* Boards and stone are ordered as soon as the first digger is there.
+* Builders come when the ground is level and something lies there to work with.
+* One piece of material keeps one builder busy for {construction.time}. A large house has room for more builders than a small one.
+= Which site is first
+A site can be marked as urgent, up to ten in one settlement. As long as an urgent site lacks boards, no other site gets any, and it is the same with stone. So mark one or two, not all.
+= Diggers and builders
+Houses call for their workers themselves, but not for diggers and builders. If many sites wait, make more of them in the settlers' menu. Each one takes a shovel or a hammer.
+= Tearing down
+Half of the material comes back, whether the house is finished or not.
+
+# s4.carry
+Carriers and paths
+There are no roads to plan. Carriers take the shortest way, and where many walk the grass becomes a path.
+On grass, one field | {carrier.step}
+On a path | {carrier.step.path}
+On paving | {carrier.step.road}
+Only carriers and donkeys are faster on paths. Everybody else walks at the same speed everywhere.
+= What is carried first
+In a settlement one piece of each good sets out at a time, and the list of goods says in which order they get a carrier. If your smelters wait for coal while others carry swords about, move coal up.
+= Who gets how much
+Some goods have several takers. Coal goes to smelters and smiths, grain to mills and ranches. The shares in the goods menu decide. Whoever has a share of zero never gets anything, even if everything else is full.
+= Storage
+A house stops working when {pile.limit} pieces lie in front of it. A storage area takes them away, but only the goods you switch on there. At first all are off. Place it where the goods are needed later, not where they are made.
+
+# s4.wood
+Wood and stone
+A woodcutter needs grown trees, and a forester plants them. A tree takes {growth.trees} to grow and gives one log.
+* A sawmill saws faster than two woodcutters cut.
+* Without a forester the wood is gone one day.
+* Leave the forester some free space. Trees that stand on your best building ground are in the way later.
+= Stone
+Rocks do not grow back. When they are used up, tear the hut down and use the space. Later a stone mine helps, if the mountain holds stone.
+
+# s4.food
+Bread, fish and meat
+Only mines eat. Everybody else can do without.
+* Bread: grain farm, mill, waterworks and bakery. Grain takes {growth.crops} to ripen and wants flat grass.
+* Fish: one hut by the water and nothing else. Fish do not come back, so a small bay is empty one day.
+* Meat: a hunter for the first pieces, then an animal ranch with grain and water, and a slaughterhouse.
+= How many of each
+A mill works faster than a farm or a bakery. Two mills are enough for three farms and three bakeries. One bakery feeds several mines, as long as they get what they like best.
+
+# s4.mines
+Mines
+A mine looks for ore only in the fields close around it. Put it in the middle of the best signs, not at their edge.
+Attempts for the favourite food | {mines.favourite}
+Attempts for other food | {mines.other}
+= The favourite dishes
+* Coal and stone: bread
+* Iron and sulfur: meat
+* Gold: fish
+At first each mine gets only its favourite dish. If you change the shares in the goods menu, food is used up faster.
+= Finds
+Not every attempt finds something: the less is left in the ground, the rarer. A mine eats all the same. Look at how well it works, and tear it down when it is not worth its food any more.
+= Geologists
+Small signs stand for little, large ones for much. A group of geologists is done sooner than one alone.
+
+# s4.metal
+Iron, gold and tools
+Iron ore becomes iron in the smelter, and the smiths turn iron into tools and weapons. Every step takes one piece of coal. So a sword needs one piece of iron ore and two of coal: plan twice as many coal mines as iron mines.
+= Tools
+Whoever starts a new job takes a tool along: a woodcutter an axe, a miner a pickaxe, a fisher a rod. If a house stays empty, its tool is often missing. Order single tools from the toolsmith instead of letting him work for ever; his iron is missing elsewhere.
+= Gold
+Gold bars are for better soldiers, for ornaments and for the big temple.
+
+# s4.people
+Settlers and jobs
+New settlers come from residences, one every {settlers.pause}, until all places of the house have been given out. The small residence costs most for each settler, the medium and the large one about the same.
+If a residence is lost, there are more carriers than beds. Some of them refuse to work until there are enough beds again.
+= Jobs
+Every free carrier can become anything. Houses call for him themselves; diggers, builders and specialists you order in the settlers' menu. There you can also send somebody back to being a carrier. He then puts his tool down, and it can be used again.
+= The last carriers
+You set how many carriers must be left. If there are fewer, no house gets its worker and the barracks stand still, whatever lies there.
+
+# s4.soldiers
+Soldiers
+The barracks turn a free carrier and a weapon into a soldier. Better ranks need gold as well. Nobody is promoted later, except by a spell of the Mayans.
+Second rank, gold | {swordsman2.cost.gold}
+Third rank, gold | {swordsman3.cost.gold}
+Squad leader, gold | {squadleader.cost.gold}
+= Who is good for what
+* Swordsmen stand in front. They break the doors of towers.
+* Bowmen shoot over them. Alone they fall quickly.
+* Medics, axe warriors, blowguns and catapults: each tribe has one of these kinds.
+* A squad leader makes those in his group hit harder and keeps them together. He also needs armour.
+Wounds do not heal by themselves. A healer's hut or a medic helps.
+
+# s4.strength
+Fighting strength
+The same soldier hits harder or softer, depending on how much his people have built. The soldiers' menu shows this as two numbers: one for foreign land and one for your own.
+* In foreign land you begin well below 100 percent, and the more players there are, the lower.
+* On your own land it is never below 100 percent.
+* Every finished house adds as much as it cost. Gold counts twice.
+* Ornaments count three times what they cost, and every full set of all twelve gives a good piece on top.
+* The higher it is, the less each house adds. At 150 percent it ends.
+So whoever attacks early fights at half strength against somebody who has all of theirs. Whoever builds for an hour first needs far fewer soldiers.
+
+# s4.attack
+Taking a tower
+A tower falls when its door is broken, everybody inside is beaten and one of your soldiers walks in. Then tower and land are yours.
+* Take enough swordsmen: only they work on the door.
+* Bowmen on the tower shoot all the time, up to {towers.range} fields far. Bring some of your own.
+* Door and walls mend themselves. One attack with everybody is better than three with a few.
+= Afterwards
+Only the one who walked in is inside. Order more, or the tower is lost as quickly as it was won.
+= Defence
+A new tower calls for one soldier only. Say yourself how many you want inside. A lookout tower takes no land, but it sees {lookouttower.sight} fields far and rings its bell when somebody comes.
+
+# s4.special
+Specialists
+You make specialists in the settlers' menu, from free carriers. Send them to a place, and they look for work around it by themselves until nothing is left to do.
+* Geologists look for ore in the mountains.
+* Pioneers move the border.
+* Gardeners make the land of the Dark Tribe green again.
+* Thieves take goods from others and bring them home.
+* Saboteurs damage houses. One alone needs long; take several, and stay away from towers.
+= In disguise
+Thieves and saboteurs look like carriers of those whose land they walk on. If a soldier comes close, he sees through it. A saboteur also shows himself as soon as he begins to work.
+
+# s4.magic
+Mana and magic
+A small temple turns the drink of your tribe into mana. A big temple gives {bigtemple.mana} mana when it is finished and sends out {bigtemple.priests} priests. Without priests there is no magic. Mana is never lost by waiting.
+= Casting
+Choose the spell, then the place. A priest walks there until it is at most {spells.range} fields away. He pays when he begins. If the mana is gone by then, nothing happens.
+= The price
+Every time you cast a spell it gets {spells.increase} more expensive, up to a limit, and it never gets cheaper again. So use several spells instead of always the same one.
+= What pays off
+A gift of goods or a conversion helps early, when something is missing. Spells for the ground turn desert, swamp, snow or dark land into land that you can use. In battle one spell at the right moment is worth many soldiers.
+
+# s4.trade
+Trade by land
+Each piece of land that hangs together is a settlement with carriers, goods and settings of its own. Carriers never go from one to another. Two markets bring goods across.
+* Build a market in each, and in the first one choose the other as its goal.
+* Choose what is sent and how much of it, or let it go on for ever.
+* A donkey carries {donkey.load} pieces, a cart {cart.load}. Donkeys come from their own ranch, carts from the vehicle hall. Without either nothing moves.
+= Dangers
+Soldiers attack loaded donkeys. Nobody is hurt, but the goods lie on the ground, for everybody to take.
+= Both ways
+In the original, two markets that send to each other sometimes block each other. A second pair helps, one for each direction.
+
+# s4.ships
+Ships and harbours
+A shipyard on the shore builds ferries, trading ships and warships from boards and iron.
+* A ferry carries up to {ferry.load} people. War machines and carts need more room.
+* A trading ship carries {transportship.load} pieces from harbour to harbour. Harbours work like markets.
+* A warship shoots at ships and at towers near the shore.
+= A new island
+Bring soldiers or pioneers, or a founding cart. For that turn an ordinary cart in your settlement into one. {cart.founding.pioneers} pioneers and {cart.founding.carriers} carriers get in, with boards, stone and hammers. Where it unloads, a small settlement of your own begins.
+Make sure both harbours lie on the same water. The game lets you choose others, but the ships never arrive.
+
+# s4.machines
+War machines
+The vehicle hall builds one kind of machine, a different one for each tribe. They are slow and hit hard, soldiers as well as towers.
+Reach | {warmachine.range} fields
+Shots from one piece of ammunition | {ammunition.shots}
+* Romans, Mayans and Trojans need ammunition from their own ammunition makers. Begin with it before the first machine is ready.
+* The machine of the Vikings takes mana instead, {ammunition.mana} for each shot.
+* Alone a machine is lost. Keep swordsmen in front of it.
+* Near a vehicle hall it is repaired without your doing.
+A tower that is shot to pieces is gone. If you want to have it, let soldiers take it.
+
+# s4.ornaments
+Ornaments
+Pillars, wells and gardens make nothing. But for the fighting strength they count three times what they cost, and one of each of the twelve kinds gives a good piece on top. Each of them needs gold bars.
+* All twelve once are better than one kind twelve times.
+* Small ones fit where nothing else does.
+* A burned one counts no longer, so keep them away from the border.
+Gold bars that the barracks do not need are used best here: soldiers fall, the strength from ornaments stays.
+
+# s4.dark
+The Dark Tribe
+The Dark Tribe has no goods and no carriers. It lives on mana that its mushroom farms make on dark land. Its gardeners turn green land dark, and there you cannot build.
+* Its shamans turn your settlers into slaves, who work on the mushroom farms. Soldiers have nothing to fear from that.
+* Its soldiers do not take towers. They destroy them.
+* Its temple strikes down everybody who comes near, as long as mushroom farms stand. The fewer farms, the weaker it is.
+= Against it
+Destroy the mushroom farms first, then the temple. Bring gardeners behind your soldiers, so that the land turns green again: a mushroom farm needs dark land around it.
+
+# s3.begin
+The first ten minutes
+You begin with a tower, some goods and carriers. Boards and stone decide how fast you grow.
+* Three or four woodcutters, two foresters, a sawmill and two stonecutters.
+* Residences early: every new house wants a worker, and every worker was a carrier before.
+* Towers towards mountains, water and good farmland, before others stand there.
+= Then
+Farms and waterworks for the food, then the mines, smelters and smiths. A small temple early on pays off, because mana collects while you do other things.
+= If nothing moves
+Look at the free carriers first, then at the tools: many workers do not come because their tool is missing.
+
+# s3.land
+Land
+Towers win land as soon as a soldier is inside. It reaches {tower.territory} fields around a small tower, {bigtower.territory} around a big one and {castle.territory} around a castle.
+* Land that somebody else's tower holds does not change hands because of a new tower.
+* A fallen tower gives up its land to others who reach it, and the houses on it are lost.
+* Pioneers move the border field by field without any tower.
+= Which tower
+Small towers are cheap and quick, and for land they are nearly as good as large ones. Large towers and castles hold more soldiers and stand longer: they belong to the border.
+
+# s3.carry
+Carriers and goods
+There are no roads. Carriers take the shortest way over the ground; where many walk a path wears in.
+* The order of goods in the menu says what is carried first.
+* The shares say who gets how much of coal, grain, iron and boards.
+* A house stops when eight pieces lie in front of it.
+= Storage
+A storage yard takes the goods you choose for it. Put it close to where they are needed later: then the long way is behind them when it matters.
+= Several settlements
+Land that does not hang together shares no goods. Donkeys and ships bring them across.
+
+# s3.people
+Settlers
+New carriers come from residences, all of them once: a small one gives {smalllivinghouse.residents}, a medium one {mediumlivinghouse.residents}, a large one {biglivinghouse.residents}. After that the house gives none, but it has to stay: those who live there need it.
+* In the settlers' menu you say how many are to be carriers, diggers and builders.
+* Whoever loses a workplace becomes a carrier again and puts the tool down.
+* Geologists, pioneers and thieves are made there, too, from free carriers.
+Without free carriers no goods move, no house gets a worker and no weapon becomes a soldier.
+
+# s3.food
+Food and mines
+Only miners eat, and each kind of mine has a favourite dish. It gives {mines.favourite} pieces, everything else {mines.other}.
+* Coal: bread
+* Iron: meat
+* Gold and gems: fish
+* Sulfur of the Asians: rice
+Set the shares so that each mine gets what it likes. Everything else wastes food.
+= Where to dig
+Geologists put signs on the mountain; more on the sign means more below. A mine digs only close around itself. When it brings less and less, build a new one a little further.
+
+# s3.metal
+Iron, weapons and tools
+A smelter takes one ore and one coal for one iron. The smiths take one iron and one coal for a weapon or a tool. That makes two pieces of coal for each sword.
+* Say in the menu of weapons what is made: swords, spears and bows. With nothing chosen the smith stands still.
+* Order tools one by one. A smith who makes them all the time eats the iron of your soldiers.
+* Romans can burn coal from boards, for maps with little of it.
+= Gold
+Gold is not spent. Each bar you own makes your soldiers stronger abroad. Egyptians use gems in the same way, and for them they count twice, gold only half.
+
+# s3.soldiers
+Soldiers
+The barracks need a carrier and a weapon, nothing more.
+Swordsmen | many hits, good against towers
+Spearmen | take only half of each blow
+Bowmen | shoot from far, weak when somebody stands next to them
+* A good army has all three: spearmen and swordsmen in front, bowmen behind.
+* Bowmen need some distance: right in front of them they cannot shoot.
+* Soldiers of the Amazons endure less than others.
+= Promotion
+Whole kinds of soldiers rise in level. It costs no mana, but needs that enough mana was made since the beginning. It counts for those who are recruited afterwards, so do it before the large army, not after.
+
+# s3.strength
+Fighting strength
+Abroad your soldiers fight at the percentage that the soldiers' menu shows, on your own land at full strength at least.
+* It begins at 50 percent with two players and lower with more.
+* Every bar of gold raises it, the first ones most of all. After about fifty bars each one adds half as much, and so on.
+* It is the same for all soldiers of a people, whatever their level.
+So gold belongs to those who attack. Whoever only defends can do without for a long time.
+
+# s3.attack
+Taking a tower
+Soldiers first break the door, then fight one after another with those inside. Bowmen up on the tower shoot meanwhile.
+* Only swordsmen and spearmen work on the door. Bowmen keep the walls free.
+* When the last one inside has fallen, one of yours goes in and the tower with its land is yours.
+* Send some more in at once: with one alone inside it is easily lost.
+= Healing
+A hospital heals those who are brought near it. Wounded soldiers are worth the way back: healed ones cost nothing.
+
+# s3.magic
+Mana and priests
+Every people brings its gods something else: Romans wine, Egyptians beer, Asians rice liquor, Amazons mead. The small temple turns it into mana. A big temple sends out priests.
+* A priest has to come up to {mage.range} fields close to the place.
+* The first time a spell is cheap, and every time it costs {spells.increase} more, rounded up. It never gets cheaper again.
+* So change between spells.
+= What helps
+Gifts and sent goods help the economy, spells for terrain make farmland out of desert and swamp. In battle protection and fear often decide more than another fifty soldiers.
+
+# s3.trade
+Trade and ships
+A market sends donkeys with goods to a market or a place you choose. Each carries {donkey.load} pieces. Without donkeys from the donkey farm nothing leaves.
+* Escort them: soldiers of others make them drop what they carry.
+= At sea
+The shipyard builds ferries for people and cargo ships for goods. Goods are loaded at a harbour.
+* Unload people on any free shore; from there pioneers or soldiers make land of your own.
+* Ships cannot defend themselves.
+
+# s3.machines
+Machines of war
+In the machine hall each people builds its own: catapult, ballista, cannon or gong. They are slow and dear, and need ammunition or, like the gong, mana.
+* They hit towers from far beyond the reach of bowmen.
+* Up close they are helpless. Keep soldiers beside them.
+* A tower that is shot down is gone. Whoever wants the land with its tower lets soldiers do the last part.
+
+# s2.begin
+The first ten minutes
+Everything starts at the headquarters: goods, tools and people. How far they last depends on what you build first.
+* Two woodcutters, a forester, a sawmill and a quarry. Boards are what runs out first.
+* A guardhouse or barracks towards the land you want: mountains, water, rocks.
+* Fishery and hunter as soon as there is a place for them. They need nothing but their worker.
+= Then
+Look for ore with geologists, build farms early, because grain takes long, and plan the way from the mines to the smelters before both stand.
+= If boards run out
+Stop other sites and get sawmill and woodcutter going. Without boards nothing can be repaired later.
+
+# s2.roads
+Roads and flags
+Goods move only on roads. Between two flags works one carrier, who carries one piece at a time: over there with one, back with another.
+* Put a flag wherever one fits. Many short pieces carry much more than one long one.
+* Several ways to the headquarters are better than one that everything has to take.
+* Keep roads flat. Uphill a carrier needs almost twice as long, downhill he is faster.
+* Not more than eight goods lie at a flag. If it is full, everything behind it waits.
+= Donkeys
+A road with much to carry becomes a main road and gets a donkey as a second carrier, if a donkey breeder has raised one. Boats go over water in the same way, with a carrier and his boat.
+
+# s2.build
+Where one can build
+The signs on the map say what has room at a place: a flag, a hut, a house, a castle or a mine. Trees, rocks, slopes and neighbours make them smaller, and they change as soon as something nearby does.
+* Where the ground is uneven, a planner levels it first for medium and large houses, and needs a shovel.
+* Then a builder comes with a hammer. Each site has one, and he works as long as there are boards and stone.
+* A farm needs free ground around it for its fields.
+* Harbours have places of their own on the coast. There are no others.
+= Which site first
+Sites get their goods in the order in which you made them, or by the order of building, if you choose that in the settings.
+
+# s2.order
+Who gets what
+Where several want the same goods, the shares decide: coal for smelter, armoury, metalworks and mint; grain for mill, pig farm, brewery and donkeys; food for the four kinds of mines. The higher the bar, the more often it is their turn.
+= Which goods first
+At every flag the carrier takes the piece that stands highest in the order of transport. If building goes slowly, put boards and stone at the top. If the mints wait, coal and gold.
+= Tools
+The metalworks makes tools by its own settings. Set all to zero but those you lack: each costs iron and a board.
+
+# s2.food
+Food
+* Fish: a fishery by the water. A small lake is empty one day.
+* Meat: hunters, and pig farms with grain and water, whose pigs go to the slaughterhouse.
+* Bread: farm, mill, well and bakery. It takes longest to begin, but it never ends.
+Only miners eat, one piece for one piece of ore. Two farms are enough for a mill with its bakery; pigs and beer want more farms.
+= Water
+A well has water where the ground is green. Close to mountains it is often dry, so build it before the houses that depend on it.
+
+# s2.mines
+Mines
+A geologist walks to a flag at the mountain, tries {geologist.probes} places around it and puts up signs. The more dots, the more lies there. A sign with nothing on it means that there is nothing.
+* A mine digs only close around itself, about {coalmine.radius} steps. When that is empty, tear it down.
+* Coal is needed most: for iron, weapons and coins, each time one piece.
+* Every mine takes fish, meat and bread. The kinds make no difference.
+= No food left
+A mine without food stands still, whatever is in the mountain. Better two that eat well than five that starve.
+
+# s2.metal
+Iron, weapons and coins
+Smelter | one ore and one coal make one iron
+Armoury | one iron and one coal, in turns a sword and a shield
+Mint | one gold and one coal make one coin
+Metalworks | one iron and one board make one tool
+A soldier needs a sword, a shield and beer. So count two pieces of ore and four of coal for each of them.
+* Smelters and mints belong near the mines: coal and ore are the heaviest traffic.
+* A house whose worker has no tool stays empty. Look at the tools in the store when nobody comes.
+
+# s2.soldiers
+Soldiers and coins
+In the store sword, shield and beer turn a helper into a private. How many of them, a bar in the settings of the military says.
+= Coins
+A coin in a military building raises one soldier of each rank there by one. So coins do most where soldiers of many ranks live together. Fortresses do it faster than barracks.
+Private, health | {private.health}
+Sergeant, health | {sergeant.health}
+General, health | {general.health}
+* Do not send coins to houses that only hold land far from the enemy.
+* Strong soldiers belong to the border. The settings say whether strong or weak ones go out first.
+
+# s2.land
+Land
+Military buildings win land as soon as the first soldier moves in.
+Barracks | {barracks.territory}, {barracks.garrison} soldiers
+Guardhouse | {guardhouse.territory}, {guardhouse.garrison} soldiers
+Watchtower | {watchtower.territory}, {watchtower.garrison} soldiers
+Fortress | {fortress.territory}, {fortress.garrison} soldiers
+What one building holds, a later one does not take. If a building is torn down or lost, its land goes to those who reach it as well, and houses on land that is lost burn.
+= Inland
+Houses far from any enemy need one soldier only, and the settings send the others home. Once newer houses hold the land around it, an old one can be torn down.
+
+# s2.attack
+Attacking
+Choose a military building of an enemy. Soldiers come from your buildings close by; one always stays at home. How many can go is said in the window, and whether the strong or the weak ones do.
+* They fight one against one in front of the door. The winner goes on to fight the next with the wounds he has.
+* A soldier of a higher rank hits more often and endures more.
+* Neighbours of the attacked house send help.
+= Afterwards
+When the last defender is dead, the house is yours, and the land around it. Enemy houses on it burn. Send soldiers after them at once: only few are inside.
+= Catapults
+A catapult throws stones at enemy houses up to {catapult.range} steps away and hits with {catapult.chance}. Each hit costs one soldier. It cannot take a house, but it empties it.
+
+# s2.stores
+Storehouses
+Everything nobody needs now goes to the nearest storehouse, and what is needed comes from there. On a large map a second one near the mines or the border saves long ways.
+* Every storehouse has settings of its own: it can refuse a kind of goods, send it away or collect it.
+* Soldiers and helpers live there, too. New helpers come where the land is large, up to {helpers.limit}.
+* If a storehouse burns, all that is in it is lost.
+
+# s2.ships
+Ships and harbours
+A shipyard by the water builds boats first; its window switches it over to ships. A ship needs {ship.steps} boards and holds {ship.load} pieces.
+* Ships sail between harbours by themselves, and roads end at the harbour's flag.
+* For a new land start an expedition in the harbour. Boards, stone and a builder are collected and loaded. When the ship lies off a free harbour place, tell it to build there.
+* An exploration only looks for land and comes home again.
+= War by sea
+Soldiers in a harbour can attack harbours and houses near the coast. Keep some in your own, because others do the same.
+
+# s1.begin
+Castle and first houses
+You choose the place of the castle yourself, and it is the most important choice of the game: large free ground, trees and rocks near by, a mountain not too far, and water for fish.
+* Two lumberjacks, a forester, a stonecutter and a sawmill.
+* Huts for knights towards the mountains.
+* A fisherman, and a farm early on, because the first grain takes a quarter of an hour.
+= If boards or stone run out
+Seven boards and two stones are put aside in the castle. When all others are gone, only the first lumberjack, sawmill and stonecutter get them. Do not tear these three down.
+
+# s1.roads
+Roads and flags
+Goods go from flag to flag, and every piece of road has its own carrier. The more flags, the more goods move at the same time.
+* On long roads with much to do more carriers come by themselves. When it is quiet they go home.
+* Eight goods have room at a flag. If one is full, look for a second way.
+* Over water a road needs a sailor with a boat; the boat builder makes it.
+= Which way goods take
+The way with the fewest pieces of road counts, not the shortest one. A detour with few flags is taken before a straight road with many.
+
+# s1.order
+Who gets what
+The windows of the settings divide food, boards, steel, coal and grain. A bar at zero means: nothing at all.
+* The order of transport says what a carrier takes first from a full flag.
+* Tools are made by chance, more often those with a high bar.
+* The more a house has already, the less urgent it is, so that all get something.
+
+# s1.food
+Food
+Miners eat fish, bread and meat, and it makes no difference which. Most of the time a miner works on without a meal until he is hungry, so a little food goes a long way.
+* Fish is the easiest, but fishermen need luck: the fewer fish, the rarer a bite.
+* Grain ripens in about a quarter of an hour. Plan farms long before the mines.
+* A pig farm needs grain now and then and grows by itself. Do not wait for the first pigs: they take their time.
+
+# s1.mines
+Mines and steel
+Geologists put signs on the mountain: large ones for much, small ones for little. Send several from one flag.
+* A mine digs in the cells close around it by chance. The more ore there is, the more often it finds some.
+* After fifteen tries in vain it tells you. Then look for another place.
+* Smelters take one ore and one coal. Coal is needed most of all, by smelters and by the weapon smith.
+Coal and one steel make a sword, and after that a shield without anything new.
+
+# s1.knights
+Knights
+A knight needs a sword, a shield and a free settler, and no beer. The window of the settlers says how many of the new ones become knights.
+* They learn by themselves, best in the castle and in stocks, slowly in huts.
+* So keep good ones in the castle for a while, and send them out later: the window of the knights can exchange them.
+* How many stand in a hut, tower or fortress depends on how close the enemy is. You set it for each distance.
+
+# s1.gold
+Gold and morale
+Gold is never spent. How much of all gold of the world is in your hands decides how bravely your knights fight abroad.
+* It counts in the castle, in stocks and in houses with knights.
+* A castle you have taken adds to it, a lost one takes away.
+* At home your knights fight as well without gold.
+Fights are decided by chance, and the stronger side has the better chance. No victory is certain.
+
+# s1.attack
+Attacking
+Click a hut, tower or fortress of an enemy close to your border. The window says how many knights can come, and from how far.
+* Houses near by send all but their smallest garrison. The castle sends nobody.
+* The knights fight one against one at the door. If yours win, one goes in, and the land is yours.
+* Enemy houses on that land burn, and you can go on from there.
+= Keep in mind
+What you take may be far from your own knights. Give it a road at once, so that others can come.
+
+# wl.begin
+The first minutes
+Your headquarters holds goods, workers and soldiers. Nothing else comes for free, so the first houses decide.
+* Woodcutters, foresters and a quarry come first, then whatever your people build with: planks, blackwood, granite, reed or clay.
+* A small military building at the border, towards mountains and water.
+* Flags on every road, as many as will fit.
+= Look ahead
+The help of each building says what it needs and what for. Follow the chain from the end: soldiers need training, training needs weapons and food, weapons need metal, and metal needs a mine that is fed.
+
+# wl.tribes
+Five tribes
+All of them carry, mine and fight in the same way, but each builds with other goods and trains other soldiers.
+Barbarians | few kinds of goods, easy to begin with; strong attack
+Empire | marble from the mines or the quarry; food in many kinds
+Atlanteans | few trees needed; crystals, spidercloth and smoked fish
+Frisians | bricks from clay; worn armour is melted down and used again
+Amazons | wood, ropes and water; strong soldiers late in the game
+Clay leaves holes in the ground. Frisians make ponds for fish of them, or fill them up with time.
+
+# wl.roads
+Roads and flags
+Every piece of road between two flags has one carrier. Goods wait at the flags until somebody takes them on.
+* Short pieces are fast. A long road without flags is always a bottleneck.
+* Busy roads turn by themselves and get a second carrier: an ox, a horse, a donkey, a reindeer or a tapir, if you breed them.
+* Goods take the quickest way, and slopes count.
+* Ferries carry goods over water where the map has a place for them.
+= Second warehouse
+Far from the headquarters a warehouse shortens every way. You can tell each one which goods it should collect and which it should send away.
+
+# wl.workers
+Workers and experience
+Many workers learn while they work. A miner becomes a chief miner after some time, a smith a master smith. Better buildings ask for such people.
+* So keep simple houses running for a while before you enlarge them.
+* An experienced worker can always do the simple work as well.
+* New workers come from carriers, if their tool is in a warehouse. If one does not come, make the tool.
+= Enlarging
+Many buildings can be made into better ones. The old one stands still meanwhile, so do not enlarge all of a kind at once.
+
+# wl.stock
+How much is made
+Workshops do not work for ever. For most goods there is an amount your economy tries to have in stock. When it is reached, the workshops rest and save what they need.
+* The amounts stand in the settings of the economy, at any flag or warehouse.
+* If you want weapons, raise their amount. If food disappears in things you do not need, lower those.
+* In the window of a workshop you can also set how much is delivered to it, or stop it.
+
+# wl.mines
+Mines and food
+Geologists look for coal, iron, gold and stone. Send them to a flag on the mountain; the more of them, the sooner you know.
+* A simple mine reaches only a part of what lies there. Deeper ones get more and need better food and better miners.
+* After that a mine still finds something now and then, but it eats as much as before.
+* Where there is no coal, a charcoal kiln makes it from wood.
+Food is what fails first. Build bakeries, taverns and smokeries before the second mine, not after it.
+
+# wl.soldiers
+Soldiers and training
+New soldiers are weak. In training sites they learn attack, defence, health and evade, step by step, and every step costs weapons, armour and food.
+* A few trained soldiers beat many that have learned nothing.
+* A training site gives up on somebody it cannot supply, and takes another one. Bring what is missing, and he comes back.
+* Wounded soldiers heal in military buildings, in large ones faster.
+= Whom to send where
+In each military building you choose whether it prefers strong soldiers or weak ones. Strong ones belong to the border.
+
+# wl.land
+Land and fights
+Military buildings win land and see far. Some small ones only see.
+* A building holds its land as long as somebody is in it. Nobody can take land that another military building holds, except by conquering that one.
+* If a building is lost, everything on the land that goes with it burns.
+= Attacking
+Click a building of the enemy that you can see. How many soldiers may go depends on who lives near by; one always stays. They fight one against one, and defenders from the neighbourhood come to help. A conquered building is yours, or it is torn down if your tribe has no use for it.
+
+# wl.ships
+Ships and expeditions
+Where a map has places for ports, a shipyard close to the water builds ships. They sail between your ports by themselves.
+* For new land start an expedition in a port. Builder and material go aboard, and then you steer the ship along the coast.
+* As soon as it sees a place for a port, you can build there. This port also holds land of its own.
+* A soldier or two should follow soon: an empty port is easily taken.

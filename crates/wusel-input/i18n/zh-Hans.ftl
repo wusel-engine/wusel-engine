@@ -6,6 +6,7 @@
 # Everywhere
 action-global-fullscreen = 全屏
 action-global-screenshot = 截图
+action-global-report = 报告问题或建议
 
 # Pages and lists
 action-menu-up = 上
@@ -104,6 +105,8 @@ action-match-messages = 消息
 action-match-last-message = 前往最近的消息
 action-match-go-home = 前往第一座建筑
 action-match-minimap-view = 小地图：显示或切换
+action-match-large-map = 放大小地图
+action-match-numbers = 时间与帧率
 
 # Match: buildings
 action-match-next-of-kind = 下一座同类建筑
@@ -159,6 +162,18 @@ action-replay-bar = 按钮和观众
 action-takeover-start = 从此继续
 action-takeover-cancel = 取消
 
+# Back and forth in time
+action-past-ten-back = 后退 10 秒
+action-past-ten-forward = 前进 10 秒
+action-past-minute-back = 后退 1 分钟
+action-past-minute-forward = 前进 1 分钟
+action-past-second-back = 后退 1 秒
+action-past-second-forward = 前进 1 秒
+action-past-step-back = 后退一步
+action-past-step-forward = 前进一步
+action-past-present = 回到现在
+action-past-bar = 显示时间条
+
 # Map editor: pointer and view
 action-editor-pointer-up = 指针上移
 action-editor-pointer-down = 指针下移
@@ -174,9 +189,10 @@ action-editor-zoom-out = 缩小
 action-editor-zoom-reset = 标准缩放
 
 # Map editor
-action-editor-paint = 绘制
+action-editor-paint = 选择或使用工具
 action-editor-erase = 擦除或降低
 action-editor-paint-line = 从上一点画线
+action-editor-drop-tool = 放下工具
 action-editor-pick = 从地图拾取
 action-editor-brush-bigger = 加大画笔
 action-editor-brush-smaller = 减小画笔

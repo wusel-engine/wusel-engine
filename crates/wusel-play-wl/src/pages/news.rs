@@ -297,10 +297,20 @@ pub fn objectives(ask: &Ask) -> Page {
         let all = scroll(320.0, column(12.0, own).least(360.0, 100.0));
         return Page::new(ask.t("Objectives"), plate(BROWN, all).least(380.0, 120.0));
     }
-    // (matches from before there were win conditions)
+    Page::new(ask.t("Objectives"), plate(BROWN, ask.paragraph(&no_objectives(ask), 280.0)).least(300.0, 120.0))
+}
+
+/// (matches from before there were win conditions)
+fn no_objectives(ask: &Ask) -> String {
     let words = "The tribe or team that can defeat all others wins the game! This means the opponents do not have any headquarters, ports or warehouses left.";
-    let body = if ask.state.players.iter().filter(|p| p.plays).count() > 1 { ask.t(words) } else { ask.t("No current objectives") };
-    Page::new(ask.t("Objectives"), plate(BROWN, ask.paragraph(&body, 280.0)).least(300.0, 120.0))
+    if ask.state.players.iter().filter(|p| p.plays).count() > 1 { ask.t(words) } else { ask.t("No current objectives") }
+}
+
+/// The same in plain words: titles and texts.
+pub fn goals(ask: &Ask) -> Vec<(String, String)> {
+    let own = ask.state.script.iter().flat_map(|s| &s.objectives).filter(|o| o.visible);
+    let own: Vec<_> = own.map(|o| (super::plain(&ask.spoken(&o.title)), super::plain(&ask.spoken(&o.text)))).collect();
+    if own.is_empty() { vec![(String::new(), super::plain(&no_objectives(ask)))] } else { own }
 }
 
 pub fn players(ask: &Ask) -> Page {

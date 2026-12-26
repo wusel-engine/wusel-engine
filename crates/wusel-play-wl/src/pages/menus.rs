@@ -24,16 +24,29 @@ fn list(title: String, all: Vec<Node>) -> Page {
 
 pub fn main(ask: &Ask) -> Page {
     let mut all = vec![ask.entry(&menu("options"), ask.t("Options"), Act::Then(Box::new(Act::Settings)))];
-    all.push(ask.entry(&menu("save_game"), ask.t("Save Game"), Act::Then(Box::new(Act::Save))));
+    all.push(ask.entry(&menu("save_game"), ask.t("Save Game"), Act::Then(Box::new(if ask.options.client_saves { Act::Saves { load: false } } else { Act::Save }))));
     if !ask.mode.network {
-        all.push(ask.entry(&menu("load_game"), ask.t("Load Game"), Act::Then(Box::new(Act::Load))));
+        all.push(ask.entry(&menu("load_game"), ask.t("Load Game"), Act::Then(Box::new(if ask.options.client_saves { Act::Saves { load: true } } else { Act::Load }))));
     }
     if let Some(words) = &ask.options.chains {
         let picture = "images/wui/stats/menu_tab_wares_production.png";
         all.push(ask.entry(picture, words.clone(), Act::Then(Box::new(Act::Chains(None)))));
     }
-    all.push(ask.entry(&menu("exit"), ask.t("Exit Game"), ask.open(Topic::Sure(crate::act::Sure::Leave))));
+    if let Some(words) = &ask.options.report {
+        all.push(ask.entry(&menu("message_new"), words.clone(), Act::Then(Box::new(Act::Report))));
+    }
+    let leave = if ask.options.client_asks { Act::Then(Box::new(Act::AskToLeave)) } else { ask.open(Topic::Sure(crate::act::Sure::Leave)) };
+    all.push(ask.entry(&menu("exit"), ask.t("Exit Game"), leave));
     list(ask.t("Main Menu"), all)
+}
+
+pub fn help(ask: &Ask) -> Page {
+    let [ours, book] = ask.options.help.clone().unwrap_or_default();
+    let all = vec![
+        ask.entry("images/ui_basic/menu_help.png", ours, Act::Then(Box::new(Act::Help))),
+        ask.entry(&menu("statistics_buildings"), book, ask.open(Topic::Encyclopedia)),
+    ];
+    list(ask.t("Help"), all)
 }
 
 pub fn map(ask: &Ask) -> Page {
@@ -150,6 +163,6 @@ pub fn toolbar(ask: &Ask, open: &[&Topic], news: bool) -> Vec<Node> {
         all.push(one(menu(if news { "message_new" } else { "message_old" }), "Messages", Topic::Messages));
     }
     all.push(gap());
-    all.push(one("images/ui_basic/menu_help.png".into(), "Help", Topic::Encyclopedia));
+    all.push(one("images/ui_basic/menu_help.png".into(), "Help", if ask.options.help.is_some() { Topic::HelpMenu } else { Topic::Encyclopedia }));
     all
 }

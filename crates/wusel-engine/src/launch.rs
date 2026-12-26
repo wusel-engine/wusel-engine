@@ -12,7 +12,7 @@ use wusel_match::{Changes, GameId};
 #[derive(Clone, Debug, PartialEq)]
 pub struct Launch {
     pub map: PathBuf,
-    /// Campaign difficulty (0 easy, 1 normal/hard).
+    /// Campaign difficulty (0 easy, 1 normal, 2 hard).
     pub difficulty: u8,
     /// Free game: player slots (None = the map's own set-up).
     pub slots: Option<Vec<Slot>>,

@@ -15,6 +15,8 @@
 //!
 //! [`field`] has plants that belong to a building, [`land`] what else grows and lies on the land,
 //! [`people`] figures that move: people, carts and ships.
+//! [`emblems`] are signs of the peoples for campaigns, drawn from a few lines.
+//! [`pointers`] the pointers of the mouse, for all games.
 //! [`folk`] the trades of Widelands, their work outside and its pack animals for The Settlers II, [`wares`] its wares.
 //!
 //! Nothing here comes from a game. The programs that paint the pictures are in `art/buildings`
@@ -28,12 +30,16 @@
 //! assert!(art(Kind::Charburner, Manner::S3Romans).is_none()); // that game has its own
 //! ```
 
+pub mod emblems;
 pub mod folk;
 mod folk_table;
 pub mod land;
 mod land_table;
+mod large_table;
 pub mod people;
 mod people_table;
+pub mod pointers;
+mod pointers_table;
 pub mod sheet;
 pub mod small;
 mod small_table;
@@ -346,6 +352,11 @@ impl Picture {
             decode(self.file).unwrap_or_else(|_| Pixels { width: 0, height: 0, rgba: Vec::new() })
         })
     }
+
+    /// Decoded for the caller alone.
+    pub fn read(&self) -> Option<Pixels> {
+        decode(self.file).ok()
+    }
 }
 
 fn decode(file: &[u8]) -> Result<Pixels, png::DecodingError> {
@@ -515,9 +526,74 @@ pub fn picture(kind: Kind, manner: Manner, number: usize) -> Option<&'static Pic
     art(kind, manner)?.pictures.get(number)
 }
 
+/// The house of The Settlers IV (`number` [`HOUSE`]) or its frame ([`FRAME`]) with twice the detail and
+/// with the shadow, for those who play with high resolution graphics.
+pub fn large(kind: Kind, manner: Manner, number: usize) -> Option<&'static Picture> {
+    let which = [HOUSE, FRAME].iter().position(|&n| n == number)?;
+    let (_, _, pictures) = large_table::ALL.iter().find(|l| (l.0, l.1) == (kind, manner))?;
+    pictures.get(which)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What is solid in the picture lies in the same place in the large one.
+    #[test]
+    fn large_pictures_cover_the_others() {
+        for (art, number) in all().iter().flat_map(|a| [(a, HOUSE), (a, FRAME)]) {
+            let Some(large) = large(art.kind, art.manner, number) else { continue };
+            let what = format!("{:?} {:?} {number}", art.kind, art.manner);
+            let (small, fine) = (&art.pictures[number], large.read().expect(&what));
+            let solid = |p: &Pixels, x: i32, y: i32| {
+                (0..p.width as i32).contains(&x) && (0..p.height as i32).contains(&y) && p.rgba[((y * p.width as i32 + x) * 4 + 3) as usize] > 200
+            };
+            let own = small.get();
+            let places = (0..own.height as i32).flat_map(|y| (0..own.width as i32).map(move |x| (x, y))).filter(|&(x, y)| solid(own, x, y));
+            let there = |&(x, y): &(i32, i32)| {
+                let [x, y] = [(x - small.origin[0]) * 2 + large.origin[0], (y - small.origin[1]) * 2 + large.origin[1]];
+                [(0, 0), (1, 0), (0, 1), (1, 1)].iter().filter(|d| solid(&fine, x + d.0, y + d.1)).count() >= 2
+            };
+            let (covered, all) = (places.clone().filter(there).count(), places.count());
+            // (poles of a frame are only two pixels wide)
+            assert!(covered * 100 >= all * 90, "{what}: {covered} of {all}");
+        }
+        assert!(large(Kind::Winery, Manner::S4Romans, SHADOW).is_none());
+    }
+
+    /// A house must not change its colours with the high resolution graphics: parts of 16 by 16 points look alike in both.
+    #[test]
+    fn large_pictures_have_the_colours_of_the_others() {
+        const PART: i32 = 16;
+        for (art, number) in all().iter().flat_map(|a| [(a, HOUSE), (a, FRAME)]) {
+            let Some(large) = large(art.kind, art.manner, number) else { continue };
+            let what = format!("{:?} {:?} {number}", art.kind, art.manner);
+            let (small, fine) = (&art.pictures[number], large.read().expect(&what));
+            let point = |p: &Pixels, x: i32, y: i32| {
+                let inside = (0..p.width as i32).contains(&x) && (0..p.height as i32).contains(&y);
+                let color = &p.rgba[inside.then(|| (y * p.width as i32 + x) as usize * 4)?..];
+                (color[3] > 200).then(|| [0, 1, 2].map(|c| color[c] as i32))
+            };
+            let own = small.get();
+            // of every part: how many points, and four times the sum of their colours in both pictures
+            let mut parts = std::collections::BTreeMap::<(i32, i32), (i32, [[i32; 3]; 2])>::new();
+            for (x, y) in (0..own.height as i32).flat_map(|y| (0..own.width as i32).map(move |x| (x, y))) {
+                let [left, top] = [(x - small.origin[0]) * 2 + large.origin[0], (y - small.origin[1]) * 2 + large.origin[1]];
+                let four = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(i, j)| point(&fine, left + i, top + j));
+                let (Some(here), [Some(a), Some(b), Some(c), Some(d)]) = (point(own, x, y), four) else { continue };
+                let (points, [one, two]) = parts.entry((x / PART, y / PART)).or_default();
+                *points += 1;
+                for i in 0..3 {
+                    one[i] += here[i] * 4;
+                    two[i] += a[i] + b[i] + c[i] + d[i];
+                }
+            }
+            for (at, (points, [one, two])) in parts.into_iter().filter(|(_, (points, _))| *points >= PART * PART / 2) {
+                let far = (0..3).map(|i| (one[i] - two[i]).abs()).max().unwrap() / (points * 4);
+                assert!(far <= 8, "{what}: part {at:?} is {far} of 255 lighter or darker");
+            }
+        }
+    }
 
     #[test]
     fn numbers_are_places_in_the_lists() {

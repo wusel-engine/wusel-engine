@@ -3,7 +3,7 @@
 
 use crate::grid::{DIRS, Pos, hex_dist};
 use crate::tiling::{
-    CLASS_CATAPULT, CLASS_LAND, CLASS_LANDING, CLASS_SLOW, CLASS_WATER, FIRST_REAL, Tiling,
+    CLASS_CATAPULT, CLASS_LANDING, CLASS_SLOW, CLASS_WATER, FIRST_REAL, Tile, Tiling,
 };
 use crate::world::World;
 use std::cell::RefCell;
@@ -362,14 +362,11 @@ fn coarse_path_inner(
     if st == gt {
         return Some(vec![goal]);
     }
-    let mut mask = CLASS_WATER | CLASS_LANDING | CLASS_CATAPULT;
-    if let WalkerKind::Worker { owner } = kind {
-        mask |= (0..=8u32)
-            .filter(|&o| o != owner as u32)
-            .map(|o| 16u32 << o)
-            .fold(0, |a, b| a | b);
-    }
-    let _ = CLASS_LAND;
+    const CLOSED: u32 = CLASS_WATER | CLASS_LANDING | CLASS_CATAPULT;
+    // workers stay on their own land: a way across somebody else's, or nobody's, ends at the border
+    let open = |t: &Tile| {
+        t.alive && t.ty & CLOSED == 0 && !matches!(kind, WalkerKind::Worker { owner } if t.owner() != owner)
+    };
     let Notes { search, tiles: reached, far: heap, .. } = notes;
     let search = *search;
     if reached.len() < t.tiles.len() {
@@ -388,7 +385,7 @@ fn coarse_path_inner(
         let ta = &t.tiles[a as usize];
         for &b in &ta.links {
             let tb = &t.tiles[b as usize];
-            if !tb.alive || tb.ty & mask != 0 {
+            if !open(tb) {
                 continue;
             }
             let mut c = ta.center.dist(tb.center) as u32;

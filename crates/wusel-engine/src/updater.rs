@@ -14,7 +14,11 @@
 //! - macOS: the application bundle is replaced.
 //! - Linux, Steam Deck, handhelds: the files are replaced in place when
 //!   their folder is writable.
+//! - An AppImage: that one file is replaced, wherever it is and whatever its name is.
 //! - Android: the system installer gets the package (the player confirms).
+//!
+//! Where nothing can be written to the program's folder nothing is loaded: the menu says so and
+//! leads to the page of the releases.
 //!
 //! The release notes are cached on the way (`whatsnew.rs` shows them).
 
@@ -22,7 +26,10 @@ use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{
+    Mutex,
+    atomic::{AtomicBool, Ordering},
+};
 use std::time::{Duration, Instant};
 use wusel_formats::home::{self, Lock};
 use wusel_setup::{Alone, Later};
@@ -44,10 +51,12 @@ pub enum Status {
     Idle,
     Checking,
     UpToDate,
-    /// A newer release is there, but nothing for this system yet (asked then).
-    NotYet(Instant),
+    /// A newer release is there, but nothing for this system yet.
+    NotYet,
     /// Downloaded and verified: installed at the next start.
     Ready(String),
+    /// A newer release is there, but nothing can be written where this program lies.
+    Closed(String),
     Failed(String),
 }
 
@@ -63,6 +72,21 @@ fn set_status(s: Status) {
 
 /// How long until a release is asked again for its package for this system.
 const AGAIN: Duration = Duration::from_secs(30 * 60);
+
+/// How long until the newest release is looked up again: somebody may be here all evening.
+const HOUR: Duration = Duration::from_secs(60 * 60);
+
+/// When it was looked up last.
+static ASKED: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// The version that is ready was found by a later look than the first.
+static CAME_LATER: AtomicBool = AtomicBool::new(false);
+
+/// The version that is ready came while the program was running. (What was there at the start is
+/// installed the next time, and nobody needs to hear about it.)
+pub fn came_later() -> bool {
+    CAME_LATER.load(Ordering::Relaxed)
+}
 
 /// Whether updates run here at all.
 pub fn enabled() -> bool {
@@ -87,8 +111,9 @@ fn dir() -> PathBuf {
     crate::paths::user_dir().join("updates")
 }
 
+/// (whoever has an AppImage and an installed program has one folder for the data of both)
 fn pending_file() -> PathBuf {
-    dir().join("pending.json")
+    dir().join(if home::image().is_some() { "pending-appimage.json" } else { "pending.json" })
 }
 
 /// `a` is newer than `b` (dotted numbers; a leading `v` is ignored).
@@ -109,6 +134,13 @@ pub fn asset_suffix() -> Option<&'static str> {
         ("android", "aarch64") => "-android.apk",
         _ => return None,
     })
+}
+
+const IMAGE: &str = "-x86_64.AppImage";
+
+/// The package that takes the place of this program: for an AppImage another one.
+fn own_suffix() -> Option<&'static str> {
+    if home::image().is_some() { Some(IMAGE) } else { asset_suffix() }
 }
 
 fn agent() -> ureq::Agent {
@@ -155,7 +187,7 @@ fn download(url: &str, to: &Path, watch: &mut dyn FnMut(f32) -> bool) -> Result<
     Ok(())
 }
 
-/// The package of a release for this platform.
+/// The package of a release for this system.
 pub(crate) struct Package {
     pub name: String,
     url: String,
@@ -163,9 +195,8 @@ pub(crate) struct Package {
 }
 
 impl Package {
-    /// `release`: the releases API's answer.
-    pub fn of(release: &serde_json::Value) -> Result<Package> {
-        let suffix = asset_suffix().context("no package for this platform")?;
+    /// The one whose name ends with `suffix`; `release`: the releases API's answer.
+    pub fn of(release: &serde_json::Value, suffix: &str) -> Result<Package> {
         let assets = release["assets"].as_array().context("no assets")?;
         let url_of = |pred: &dyn Fn(&str) -> bool| {
             assets
@@ -173,8 +204,8 @@ impl Package {
                 .find(|a| a["name"].as_str().is_some_and(pred))
                 .and_then(|a| Some((a["name"].as_str()?.to_string(), a["browser_download_url"].as_str()?.to_string())))
         };
-        // (the Warpzone build is no package of ours for this)
-        let ours = |n: &str| n.ends_with(suffix) && !n.starts_with("wusel-engine-wz-") && !n.contains(['/', '\\']);
+        // (the Warpzone build is no package of ours for this, and some are there under a second name)
+        let ours = |n: &str| n.ends_with(suffix) && n.starts_with("wusel-engine-") && !n.starts_with("wusel-engine-wz-") && !n.contains(['/', '\\']);
         let (name, url) = url_of(&ours).context("the release has no package for this platform")?;
         let (_, sums) = url_of(&|n: &str| n == "SHA256SUMS").context("the release has no SHA256SUMS")?;
         Ok(Package { name, url, sums })
@@ -209,12 +240,14 @@ pub(crate) fn sha256_hex(path: &Path) -> Result<String> {
     Ok(hex::encode(h.finalize()))
 }
 
-/// Start the check in the background (once per run).
+/// Start the check in the background (once per run). At the first start this waits until somebody
+/// has said whether there are to be updates.
 pub fn start() {
-    if !enabled() || asset_suffix().is_none() {
+    if !enabled() || own_suffix().is_none() || !crate::settings::first_launch_done() {
         return;
     }
     set_status(Status::Checking);
+    *ASKED.lock().unwrap() = Some(Instant::now());
     let _ = std::thread::Builder::new().name("update-check".into()).spawn(|| match alone(check) {
         Ok(s) => set_status(s),
         Err(e) => {
@@ -233,25 +266,47 @@ fn alone(work: impl FnOnce() -> Result<Status>) -> Result<Status> {
     work()
 }
 
-/// In the menu, never in a match: asks again for what was not there yet.
+/// In the menu, never in a match: asks again for what was not there yet. Until there is an answer
+/// everything stays as it is.
 pub fn look_again() {
-    if let Status::NotYet(asked) = status()
-        && asked.elapsed() >= AGAIN
-    {
-        start();
+    let asked = ASKED.lock().unwrap().map(|t| t.elapsed());
+    if !is_due(&status(), asked) || !enabled() || own_suffix().is_none() {
+        return;
+    }
+    *ASKED.lock().unwrap() = Some(Instant::now());
+    let _ = std::thread::Builder::new().name("update-check".into()).spawn(|| match alone(check) {
+        // (another program that is running looks after it)
+        Ok(Status::Idle) => {}
+        Ok(s) => {
+            let before = status();
+            if matches!(s, Status::Ready(_)) && s != before {
+                CAME_LATER.store(true, Ordering::Relaxed);
+            }
+            set_status(s);
+        }
+        Err(e) => log::info!("update check: {e:#}"),
+    });
+}
+
+/// It is time for another look, `asked` after the last one.
+fn is_due(now: &Status, asked: Option<Duration>) -> bool {
+    match now {
+        Status::NotYet => asked.is_none_or(|t| t >= AGAIN),
+        Status::UpToDate | Status::Ready(_) | Status::Closed(_) | Status::Failed(_) => asked.is_some_and(|t| t >= HOUR),
+        Status::Idle | Status::Checking => false,
     }
 }
 
 /// The newest release with a package for this system, of those after `ours` and up to the
 /// newest one; `all` may name them in any order.
-fn newest_with_package<'a>(newest: &'a serde_json::Value, all: &'a serde_json::Value, ours: &str) -> Option<(&'a serde_json::Value, String, Package)> {
+fn newest_with_package<'a>(newest: &'a serde_json::Value, all: &'a serde_json::Value, suffix: &str, ours: &str) -> Option<(&'a serde_json::Value, String, Package)> {
     let version = |r: &serde_json::Value| Some(r["tag_name"].as_str()?.trim_start_matches('v').to_string());
     let end = version(newest)?;
     let mut found: Option<(&serde_json::Value, String, Package)> = None;
     for r in [newest].into_iter().chain(all.as_array().into_iter().flatten()) {
         let Some(v) = version(r) else { continue };
         let is_out = !["draft", "prerelease"].iter().any(|k| r[*k].as_bool() == Some(true));
-        if is_out && newer(&v, found.as_ref().map_or(ours, |f| f.1.as_str())) && !newer(&v, &end) && let Ok(p) = Package::of(r) {
+        if is_out && newer(&v, found.as_ref().map_or(ours, |f| f.1.as_str())) && !newer(&v, &end) && let Ok(p) = Package::of(r, suffix) {
             found = Some((r, v, p));
         }
     }
@@ -276,13 +331,17 @@ fn check() -> Result<Status> {
     if !newer(tag, VERSION) {
         return Ok(Status::UpToDate);
     }
-    let suffix = asset_suffix().context("no package for this platform")?;
-    let Some((from, version, package)) = newest_with_package(&latest, &all, VERSION) else {
+    let suffix = own_suffix().context("no package for this platform")?;
+    let Some((from, version, package)) = newest_with_package(&latest, &all, suffix, VERSION) else {
         log::info!("update: {tag} has nothing for this system yet");
-        return Ok(Status::NotYet(Instant::now()));
+        return Ok(Status::NotYet);
     };
     if let Err(e) = history_of(from) {
         log::info!("what is new in {version}: {e:#}");
+    }
+    if let Some((folder, e)) = home::program_folder().and_then(|f| home::can_write(&f).err().map(|e| (f, e))) {
+        log::warn!("update: {version} is there, but nothing can be written to {}: {e}", folder.display());
+        return Ok(Status::Closed(version));
     }
     let name = package.name.clone();
     std::fs::create_dir_all(dir())?;
@@ -312,6 +371,13 @@ fn read_pending() -> Option<Pending> {
 /// (or it failed: this version runs on).
 pub fn install_pending() {
     cleanup_old();
+    // (one that was loaded before somebody switched them off waits, too)
+    if enabled() {
+        install_waiting();
+    }
+}
+
+fn install_waiting() {
     if !on_our_own() {
         return;
     }
@@ -336,6 +402,10 @@ pub fn install_pending() {
             log::info!("update: installed {}", p.version);
             let _ = std::fs::remove_file(pending_file());
             let _ = std::fs::remove_file(&file);
+            // (the old version's: the new one is unpacked beside it)
+            if let Some(folder) = home::unpacked() {
+                let _ = std::fs::remove_dir_all(folder);
+            }
             restart(&exe);
         }
         Err(e) => {
@@ -347,7 +417,7 @@ pub fn install_pending() {
 
 /// This version once more, from the beginning.
 pub(crate) fn start_again() {
-    match std::env::current_exe() {
+    match home::program() {
         Ok(exe) => restart(&exe),
         Err(e) => log::warn!("starting again: {e}"),
     }
@@ -357,7 +427,7 @@ pub(crate) fn start_again() {
 fn restart(exe: &Path) {
     let args: Vec<String> = std::env::args().skip(1).collect();
     home::leave();
-    match std::process::Command::new(exe).args(&args).spawn() {
+    match home::command(exe).args(&args).spawn() {
         Ok(_) => std::process::exit(0),
         Err(e) => log::warn!("update: starting {}: {e}", exe.display()),
     }
@@ -370,7 +440,7 @@ pub fn restart_now() {
     #[cfg(target_os = "android")]
     android_install(true);
     #[cfg(not(target_os = "android"))]
-    install_pending();
+    install_waiting();
 }
 
 /// The program's folder (macOS: the .app bundle) and the program.
@@ -388,6 +458,10 @@ fn install_target() -> Result<(PathBuf, PathBuf)> {
 /// Unpack `package` and put it in place of the running version; the
 /// program to start.
 fn install(package: &Path) -> Result<PathBuf> {
+    if let Some(image) = home::image() {
+        replace_image(package, &image)?;
+        return Ok(image);
+    }
     let (target, exe) = install_target()?;
     // two of us may have folders of their own for their data, but lie in the same one
     // (macOS: that is the .app, which is moved away)
@@ -450,6 +524,36 @@ fn install(package: &Path) -> Result<PathBuf> {
     // (for the day the program is removed)
     wusel_setup::note_files(&target, &placed);
     Ok(exe)
+}
+
+/// The new AppImage under the name of the old one, which may still run: it stays whole until then.
+fn replace_image(new: &Path, image: &Path) -> Result<()> {
+    use std::io::{Seek, Write};
+    let mut name = image.file_name().context("no name")?.to_os_string();
+    name.push(".part");
+    let part = image.with_file_name(name);
+    // (what is left of one that was stopped is written again, by one of us)
+    let mut file = match home::lock(&part) {
+        Lock::Ours(file) => file,
+        Lock::Taken => bail!("another one installs it right now"),
+        Lock::Impossible => std::fs::File::create(&part).with_context(|| part.display().to_string())?,
+    };
+    let mut work = || -> Result<()> {
+        file.set_len(0)?;
+        file.rewind()?;
+        std::io::copy(&mut std::fs::File::open(new)?, &mut file)?;
+        file.flush()?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(image)?.permissions().mode();
+            file.set_permissions(std::fs::Permissions::from_mode(mode | 0o500))?;
+        }
+        file.sync_all()?;
+        std::fs::rename(&part, image)?;
+        Ok(())
+    };
+    work().inspect_err(|_| _ = std::fs::remove_file(&part)).with_context(|| image.display().to_string())
 }
 
 /// Leftovers of the last update (the old program files it moved aside).
@@ -563,6 +667,18 @@ mod tests {
         assert!(!newer("0.3.8", "0.3.9"));
     }
 
+    /// Every hour, sooner where only the package is missing; not while one is being looked for, and
+    /// not where nobody has looked yet (that is up to the start of the program).
+    #[test]
+    fn looks_again_after_a_while() {
+        let ready = Status::Ready("9.9.9".into());
+        for known in [Status::UpToDate, ready, Status::Closed("9.9.9".into()), Status::Failed(String::new())] {
+            assert!(!is_due(&known, None) && !is_due(&known, Some(HOUR / 2)) && is_due(&known, Some(HOUR)));
+        }
+        assert!(is_due(&Status::NotYet, None) && is_due(&Status::NotYet, Some(AGAIN)));
+        assert!(!is_due(&Status::Idle, Some(HOUR * 9)) && !is_due(&Status::Checking, Some(HOUR * 9)));
+    }
+
     /// Also the updaters of old releases go by the end of the name: nothing else may have it.
     #[test]
     fn takes_the_package_of_the_players() {
@@ -571,8 +687,12 @@ mod tests {
         let names = ["SHA256SUMS", &format!("wusel-engine-wz-0.6.1{suffix}"), "wusel-tool-0.6.1-linux.tar.gz", "wusel-tool-0.6.1-windows.zip", "wusel-engine-0.6.1-setup.exe", &engine];
         assert_eq!(names.iter().filter(|n| n.ends_with(suffix)).count(), 2);
         let assets: Vec<_> = names.iter().map(|n| serde_json::json!({ "name": n, "browser_download_url": format!("https://example.org/{n}") })).collect();
-        let package = Package::of(&serde_json::json!({ "assets": assets })).unwrap();
+        let package = Package::of(&serde_json::json!({ "assets": assets }), suffix).unwrap();
         assert_eq!((package.name, package.url), (engine.clone(), format!("https://example.org/{engine}")));
+        // the lasting name ends like the one with a version
+        let two = ["Wusel-Engine-x86_64.AppImage", "wusel-engine-0.6.1-x86_64.AppImage.zsync", "wusel-engine-0.6.1-x86_64.AppImage", "SHA256SUMS"];
+        let assets: Vec<_> = two.iter().map(|n| serde_json::json!({ "name": n, "browser_download_url": n })).collect();
+        assert_eq!(Package::of(&serde_json::json!({ "assets": assets }), IMAGE).unwrap().name, two[2]);
     }
 
     /// One system's package may come later than the others.
@@ -586,7 +706,7 @@ mod tests {
         let whole = |v: &str| release(v, &[format!("wusel-engine-{v}{suffix}"), "SHA256SUMS".into()]);
         // others have theirs already; the Warpzone build is not ours
         let part = |v: &str| release(v, &[format!("wusel-engine-{v}-other.zip"), format!("wusel-engine-wz-{v}{suffix}"), "SHA256SUMS".into()]);
-        let found = |newest: &serde_json::Value, all: Vec<serde_json::Value>, ours: &str| newest_with_package(newest, &all.into(), ours).map(|f| (f.1, f.2.name));
+        let found = |newest: &serde_json::Value, all: Vec<serde_json::Value>, ours: &str| newest_with_package(newest, &all.into(), suffix, ours).map(|f| (f.1, f.2.name));
         let is = |v: &str| Some((v.to_string(), format!("wusel-engine-{v}{suffix}")));
 
         assert_eq!(found(&whole("0.5.30"), vec![], "0.5.9"), is("0.5.30"));
@@ -601,6 +721,66 @@ mod tests {
         let mut early = whole("0.5.25");
         early["prerelease"] = true.into();
         assert_eq!(found(&part("0.5.30"), vec![early, whole("0.5.31"), whole("0.5.20")], "0.5.9"), is("0.5.20"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_appimage_keeps_its_name() {
+        use std::os::unix::fs::PermissionsExt;
+        let top = std::env::temp_dir().join(format!("wusel-image-upd-{}", std::process::id()));
+        std::fs::create_dir_all(&top).unwrap();
+        let (new, image) = (top.join("new"), top.join("Mein Spiel.AppImage"));
+        std::fs::write(&new, "the new one").unwrap();
+        std::fs::write(&image, "the old one, which is longer").unwrap();
+        std::fs::write(top.join("Mein Spiel.AppImage.part"), "of one that was stopped, longer than all others").unwrap();
+        std::fs::set_permissions(&image, std::fs::Permissions::from_mode(0o750)).unwrap();
+        let running = std::fs::File::open(&image).unwrap();
+        replace_image(&new, &image).unwrap();
+        assert_eq!(std::fs::read_to_string(&image).unwrap(), "the new one");
+        assert_eq!(std::io::read_to_string(running).unwrap(), "the old one, which is longer");
+        assert_eq!(std::fs::metadata(&image).unwrap().permissions().mode() & 0o777, 0o750);
+        // another one is at it, or the new one is not there: all stays as it is
+        let part = home::lock(&top.join("Mein Spiel.AppImage.part"));
+        assert!(replace_image(&new, &image).is_err());
+        drop(part);
+        assert!(replace_image(&top.join("nothing"), &image).is_err());
+        assert_eq!(std::fs::read_to_string(&image).unwrap(), "the new one");
+        let mut left: Vec<_> = std::fs::read_dir(&top).unwrap().map(|e| e.unwrap().file_name()).collect();
+        left.sort();
+        assert_eq!(left, ["Mein Spiel.AppImage", "new"]);
+        std::fs::remove_dir_all(top).unwrap();
+    }
+
+    /// From a server of our own: what is damaged on the way is not kept.
+    #[test]
+    fn loads_what_the_sums_say() {
+        use std::io::{Read, Write};
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = format!("http://{}", server.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for c in server.incoming() {
+                let (mut c, mut asked) = (c.unwrap(), [0; 4096]);
+                let n = c.read(&mut asked).unwrap();
+                let path = String::from_utf8_lossy(&asked[..n]).split(' ').nth(1).unwrap_or_default().to_string();
+                let good = "30e4af48343ed4e5b11ac1d072de79d7b02107894975ceda841cce472a63ab33";
+                let body = match path.as_str() {
+                    "/good/SHA256SUMS" => format!("{good}  wusel-engine-9-x86_64.AppImage\n"),
+                    "/bad/SHA256SUMS" => format!("{}  wusel-engine-9-x86_64.AppImage\n", good.replace('3', "8")),
+                    _ => "new version".into(),
+                };
+                write!(c, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+            }
+        });
+        let to = std::env::temp_dir().join(format!("wusel-fetch-{}", std::process::id()));
+        std::fs::create_dir_all(&to).unwrap();
+        for (what, right) in [("bad", false), ("good", true)] {
+            let asset = |n: &str| serde_json::json!({ "name": n, "browser_download_url": format!("{at}/{what}/{n}") });
+            let release = serde_json::json!({ "assets": [asset("wusel-engine-9-x86_64.AppImage"), asset("SHA256SUMS")] });
+            let got = Package::of(&release, IMAGE).unwrap().fetch(&to, &mut |_| true);
+            assert_eq!(got.is_ok(), right, "{got:?}");
+            assert_eq!(to.join("wusel-engine-9-x86_64.AppImage").exists(), right);
+        }
+        std::fs::remove_dir_all(&to).unwrap();
     }
 
     #[test]

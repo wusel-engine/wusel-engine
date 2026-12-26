@@ -26,7 +26,7 @@ pub struct HintSet {
 }
 
 /// Actions a page can show.
-const KEYS: [Action; 22] = [
+const KEYS: [Action; 25] = [
     Action::Confirm,
     Action::Back,
     Action::PreviousTab,
@@ -50,6 +50,9 @@ const KEYS: [Action; 22] = [
     Action::Undo,
     Action::GameMenu,
     Action::PaintLine,
+    Action::DropTool,
+    Action::DragMap,
+    Action::ZoomIn,
 ];
 /// From here on they are actions over a map that is worked on.
 const EDITOR: usize = 13;
@@ -72,6 +75,15 @@ impl HintSet {
             }
         }
         Some(HintSet { kind, icons })
+    }
+
+    /// Of a person with a mouse, who sees none elsewhere: only what the buttons do to a map that
+    /// is worked on.
+    pub fn of_mouse(input: &Input, seat: usize) -> Option<HintSet> {
+        let all = KEYS.into_iter().enumerate().skip(EDITOR);
+        let chords = all.filter_map(|(n, a)| Some((n, input.mouse_hint(seat, Context::Editor, a)?)));
+        let icons: BTreeMap<_, _> = chords.map(|(n, c)| ((false, n), icon::icons(&c, input.devices.labels(), &|_| None))).collect();
+        (!icons.is_empty()).then_some(HintSet { kind: PadKind::Generic, icons })
     }
 
     fn get(&self, a: Action, typing: bool) -> Option<&Vec<Icon>> {
@@ -235,6 +247,10 @@ fn sign(s: Sign, px: u32) -> Image {
     match s {
         Sign::Left => line(&mut c, &[(10.5, 3.0), (5.5, 8.0), (10.5, 13.0)], 2.2),
         Sign::Right => line(&mut c, &[(5.5, 3.0), (10.5, 8.0), (5.5, 13.0)], 2.2),
+        Sign::Leads => {
+            line(&mut c, &[(2.0, 8.0), (13.5, 8.0)], 1.8);
+            line(&mut c, &[(9.0, 3.8), (13.5, 8.0), (9.0, 12.2)], 1.8);
+        }
         Sign::Up => line(&mut c, &[(3.0, 10.5), (8.0, 5.5), (13.0, 10.5)], 2.2),
         Sign::Down => line(&mut c, &[(3.0, 5.5), (8.0, 10.5), (13.0, 5.5)], 2.2),
         Sign::Check => line(&mut c, &[(3.0, 8.5), (6.5, 12.0), (13.0, 4.5)], 2.4),
@@ -443,6 +459,48 @@ fn sign(s: Sign, px: u32) -> Image {
             c.fill(&Shape::Poly([(6.0, 4.0), (6.0, 12.0), (1.4, 12.0)].iter().map(|p| (p.0 * k, p.1 * k)).collect()), ink);
             line(&mut c, &[(10.4, 4.6), (10.4, 11.6), (14.0, 11.6), (10.4, 4.6)], 1.2);
         }
+        Sign::Ask => {
+            line(&mut c, &[(4.8, 5.4), (5.2, 3.6), (6.6, 2.4), (8.4, 2.2), (10.2, 2.8), (11.2, 4.4), (10.9, 6.2), (9.4, 7.6), (8.1, 8.8), (8.0, 10.4)], 2.0);
+            c.fill(&square(6.8, 12.0, 2.4, 2.4, 1.2), ink);
+        }
+        Sign::Heart => {
+            // (corners go round clockwise)
+            let low = [(8.0, 14.4), (1.9, 7.8), (4.8, 4.6), (11.2, 4.6), (14.1, 7.8)];
+            c.fill(&Shape::Poly(low.iter().map(|p| (p.0 * k, p.1 * k)).collect()), ink);
+            [4.8, 11.2].iter().for_each(|x| c.fill(&disc(*x, 5.6, 3.7), ink));
+        }
+        Sign::Trial => {
+            line(&mut c, &[(5.6, 1.8), (10.4, 1.8)], 1.6);
+            line(&mut c, &[(6.6, 2.2), (6.6, 6.2), (2.8, 12.8), (4.0, 14.4), (12.0, 14.4), (13.2, 12.8), (9.4, 6.2), (9.4, 2.2)], 1.5);
+            // what is in it, and a bubble above that
+            let full = [(5.4, 9.6), (10.6, 9.6), (12.4, 13.0), (11.6, 14.0), (4.4, 14.0), (3.6, 13.0)];
+            c.fill(&Shape::Poly(full.iter().map(|p| (p.0 * k, p.1 * k)).collect()), ink);
+            c.fill(&disc(8.2, 7.4, 0.9), ink);
+        }
+        Sign::Laurel => {
+            // two twigs that part at the foot; their leaves point up and out
+            for side in [-1.0f32, 1.0] {
+                let at = |turn: f32, r: f32| {
+                    let (sin, cos) = turn.sin_cos();
+                    ((8.0 + side * sin * r) * k, (7.6 + cos * r) * k)
+                };
+                let twig: Vec<(f32, f32)> = (0..=8).map(|n| at(0.12 + n as f32 * 0.29, 6.0)).collect();
+                twig.windows(2).for_each(|p| c.fill(&Shape::Line { a: p[0], b: p[1], wide: 0.9 * k }, ink));
+                for n in 0..6 {
+                    let turn = 0.36 + n as f32 * 0.4;
+                    for (out, r) in [(0.42, 7.9), (0.46, 4.2)] {
+                        let (a, tip) = (at(turn - 0.1, 6.0), at(turn + out, r));
+                        c.fill(&Shape::Line { a, b: tip, wide: 1.5 * k }, ink);
+                    }
+                }
+            }
+        }
+        Sign::Swap => {
+            line(&mut c, &[(2.4, 5.4), (13.4, 5.4)], 1.8);
+            line(&mut c, &[(10.4, 2.4), (13.6, 5.4), (10.4, 8.4)], 1.8);
+            line(&mut c, &[(13.6, 10.8), (2.6, 10.8)], 1.8);
+            line(&mut c, &[(5.6, 7.8), (2.4, 10.8), (5.6, 13.8)], 1.8);
+        }
         Sign::Wait => {
             line(&mut c, &[(3.4, 2.4), (12.6, 2.4)], 1.8);
             line(&mut c, &[(3.4, 13.6), (12.6, 13.6)], 1.8);
@@ -450,16 +508,29 @@ fn sign(s: Sign, px: u32) -> Image {
             line(&mut c, &[(11.4, 2.6), (11.4, 4.6), (4.6, 11.4), (4.6, 13.4)], 1.4);
             c.fill(&Shape::Poly([(8.0, 9.4), (10.6, 12.6), (5.4, 12.6)].iter().map(|p| (p.0 * k, p.1 * k)).collect()), ink);
         }
+        Sign::Ready | Sign::Unready => {
+            // (the mark is as dark as the rim: it tells the two apart for whoever sees no red)
+            let dark = [28, 20, 16];
+            c.fill(&square(0.6, 0.6, 14.8, 14.8, 3.4), dark);
+            c.fill(&square(1.8, 1.8, 12.4, 12.4, 2.4), ink);
+            let marks: [&[(f32, f32)]; 2] = match s {
+                Sign::Ready => [&[(4.4, 8.4), (7.0, 11.0), (11.8, 5.2)], &[]],
+                _ => [&[(4.9, 4.9), (11.1, 11.1)], &[(11.1, 4.9), (4.9, 11.1)]],
+            };
+            for w in marks.iter().flat_map(|m| m.windows(2)) {
+                let at = |p: (f32, f32)| (p.0 * k, p.1 * k);
+                c.fill(&Shape::Line { a: at(w[0]), b: at(w[1]), wide: 2.3 * k }, dark);
+            }
+        }
         Sign::Easy | Sign::Fair | Sign::Hard => {
             // three steps with a dark edge, that they are seen on every ground; of the empty ones
-            // only the foot is there
+            // only the foot is there, grey inside for dark grounds
             let full = 1 + s as usize - Sign::Easy as usize;
             for i in 0..3 {
-                let (x, h) = (0.8 + 5.0 * i as f32, if i < full { 6.0 + 4.0 * i as f32 } else { 2.4 });
+                let (x, h) = (0.8 + 5.0 * i as f32, if i < full { 6.0 + 4.0 * i as f32 } else { 3.2 });
                 c.fill(&square(x, 15.2 - h, 4.4, h, 1.2), [28, 20, 16]);
-                if i < full {
-                    c.fill(&square(x + 0.9, 16.1 - h, 2.6, h - 1.8, 0.6), ink);
-                }
+                let inner = if i < full { ink } else { [158, 150, 140] };
+                c.fill(&square(x + 0.9, 16.1 - h, 2.6, h - 1.8, 0.6), inner);
             }
         }
         Sign::Moon => {

@@ -14,5 +14,6 @@ mod memory;
 mod pages;
 mod party;
 mod sources;
+mod typing;
 mod walks;
 mod watching;
