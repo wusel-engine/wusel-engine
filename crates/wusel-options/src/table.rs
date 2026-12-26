@@ -193,7 +193,7 @@ pub const OPTIONS: &[Opt] = &[
     personal(
         "hd_graphics",
         C::Display,
-        &[S4],
+        ALL,
         Kind::Choice(&[("off", "opt-hd-graphics-off"), ("small", "opt-hd-graphics-small"), ("full", "opt-hd-graphics-full")]),
         [0, 2, 2],
     ),
@@ -869,7 +869,7 @@ pub const OPTIONS: &[Opt] = &[
     personal(
         "hd_memory",
         C::Advanced,
-        &[S4],
+        ALL,
         Kind::Choice(&[
             ("auto", "opt-hd-memory-auto"),
             ("128", "opt-hd-memory-128"),

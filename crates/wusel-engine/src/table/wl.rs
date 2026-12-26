@@ -57,6 +57,7 @@ pub(crate) fn open(
     let people = seats.iter().map(|s| wl::Seat { player: s.player, name: s.name.clone() }).collect();
     let mut table = play::Table::new(gpu, format, state, beside, people, options())?;
     table.input.set_phone(crate::touch::is_phone());
+    table.set_finer(super::finer(m, seats.len()));
     Ok(table)
 }
 
@@ -335,6 +336,7 @@ impl Table for Screen {
     fn refresh(&mut self, gpu: &Gpu, m: &Match) {
         if let Some(state) = m.wl() {
             self.table.set_options(gpu, state, options());
+            self.table.set_finer(super::finer(m, self.people.len()));
         }
         // (this binds the keys anew as well; tests have the original ones)
         let changes = if self.speaker.is_some() { crate::home::controls::read() } else { Default::default() };
@@ -346,6 +348,10 @@ impl Table for Screen {
         if let Some(state) = m.wl() {
             self.table.finish_looks(gpu, state);
         }
+    }
+
+    fn is_loading(&self) -> bool {
+        self.table.is_loading()
     }
 
     fn reset(&mut self, m: &Match) {
