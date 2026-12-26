@@ -364,10 +364,6 @@ impl Menu {
         if !self.world.host() {
             return ui.notify(&self.t("host-decides"), 4.0);
         }
-        // (somebody else's presets are not known here: what they had counts for this match only)
-        if !p.received && let Some(n) = self.preset_at(&p.preset).filter(|n| *n != self.world.preset) {
-            self.use_preset(n);
-        }
         self.recall(Some(p), true);
         self.open(ui, "free");
     }

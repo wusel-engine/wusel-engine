@@ -198,8 +198,13 @@ fn need_of(r: &Recipe) -> Option<u32> {
 
 /// Whoever chooses such a map should know what it takes.
 fn large(r: &Recipe) -> Option<String> {
-    let need = wusel_match::repeat::gigabytes(need_of(r)?);
-    Some(format!("{}: {}", tr!("gen-note"), tr!("gen-note-large", need = &need)))
+    let line = match need_of(r) {
+        Some(need) => tr!("gen-note-large", need = &wusel_match::repeat::gigabytes(need)),
+        // (and why the page begins with less than elsewhere)
+        None if is_modest() && r.game().has_rings() && values(r) == values(&presets::beginning(r.game(), true)) => tr!("gen-note-modest"),
+        None => return None,
+    };
+    Some(format!("{}: {line}", tr!("gen-note")))
 }
 
 /// The finished map as it is, with a spot for every player.
@@ -351,10 +356,9 @@ pub(super) fn recipe(r: &world::Recipe) -> Recipe {
 
 /// And back.
 pub(super) fn shown(r: &Recipe) -> world::Recipe {
-    let values = settings::about(r.game()).iter().filter_map(|s| Some((s.id.to_string(), setting(r.get(s.id)?)))).collect();
     let version = if r.generator == wusel_mapgen::GENERATOR { 0 } else { r.generator };
     let sketch = r.sketch.as_ref().map(|s| s.to_json().to_string());
-    world::Recipe { game: game_id(r.game()), seed: r.seed.clone(), version, values, sketch }
+    world::Recipe { game: game_id(r.game()), seed: r.seed.clone(), version, values: values(r), sketch }
 }
 
 /// A text of ours if there is one in the player's language, else the
@@ -371,8 +375,25 @@ fn plain(id: &str) -> String {
     c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
 }
 
+/// A match on the largest usual map with eight players takes more than this device has to give: a
+/// tablet with six cores and 4 GB plays it at full speed, with an hour behind it as well.
+pub(super) fn is_modest() -> bool {
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let memory = wusel_map::memory::here();
+    (1..MUCH).contains(&memory) || (cfg!(target_os = "android") && cores < 6)
+}
+
+/// MB that a match may take on a device where the large map is the first choice: half of what one
+/// with 3 GB has.
+const MUCH: u32 = 1540;
+
+fn values(r: &Recipe) -> BTreeMap<String, Setting> {
+    settings::about(r.game()).iter().filter_map(|s| Some((s.id.to_string(), setting(r.get(s.id)?)))).collect()
+}
+
 /// `is_world`: only those that matter for a world Settlers I makes itself.
 fn dials(g: Game, is_world: bool) -> Vec<Dial> {
+    let first = presets::beginning(g, is_modest());
     let one = |s: settings::Setting| Dial {
         id: s.id.into(),
         group: format!("gen-group-{}", s.group.name()),
@@ -385,7 +406,7 @@ fn dials(g: Game, is_world: bool) -> Vec<Dial> {
             }
             Kind::Amount { min, max, step, .. } => DialKind::Amount { from: *min, to: *max, step: *step, unit: " ".into() },
         },
-        usual: setting(&s.default),
+        usual: setting(first.get(s.id).unwrap_or(&s.default)),
         kept: s.locked,
     };
     let is_there = |s: &settings::Setting| settings::matters(s.id, is_world);
@@ -393,9 +414,12 @@ fn dials(g: Game, is_world: bool) -> Vec<Dial> {
 }
 
 fn templates(g: Game) -> Vec<(Named, BTreeMap<String, Setting>)> {
+    let first = presets::beginning(g, is_modest());
     let one = |p: &presets::Preset| {
-        let values = p.changes(g).into_iter().map(|(id, v)| (id.to_string(), setting(&v))).collect();
-        (Named { id: p.id.into(), text: text(&format!("gen-preset-{}", p.id), p.name) }, values)
+        // (the first one is as the page begins with it on this device)
+        let r = p.recipe(g, "");
+        let r = if r.get("team_layout") == first.get("team_layout") && g.has_rings() { &first } else { &r };
+        (Named { id: p.id.into(), text: text(&format!("gen-preset-{}", p.id), p.name) }, values(r))
     };
     presets::presets().iter().map(one).collect()
 }
@@ -409,7 +433,8 @@ pub fn world(old: world::Generator) -> world::Generator {
     if old.games == games {
         return old;
     }
-    world::Generator { dials: dials(g, false), presets: templates(g), games, ..old }
+    let former = games.iter().map(|g| values(&Recipe::new(game(*g), ""))).collect();
+    world::Generator { dials: dials(g, false), presets: templates(g), games, former, modest: is_modest(), ..old }
 }
 
 /// A line about what the generator changed or does not know.
@@ -675,6 +700,7 @@ impl Home {
     pub(super) fn generated_picture(&mut self, pic: Pic, number: u64) {
         let Some(i) = self.workshop.picture(number) else { return };
         self.ui.picture(pic, i.w as f32, i.h as f32);
+        self.ui.land(pic, &i);
         self.fresh.push_back((pic, i));
         self.workshop.shown.push_back(pic);
         if self.workshop.shown.len() > PICTURES
@@ -708,6 +734,21 @@ mod tests {
                 assert!(matches!((&d.kind, v), (DialKind::Switch, Setting::On(_)) | (DialKind::Choice(_), Setting::Name(_)) | (DialKind::Amount { .. }, Setting::Number(_))), "{}", d.id);
             }
         }
+    }
+
+    /// Nobody has chosen a tribe on a new map: chance decides, or the option about tribes.
+    #[test]
+    fn a_new_map_leaves_the_tribes_open() {
+        let mut r = Recipe::new(Game::S4, "tribes");
+        r.set("size", 128).unwrap();
+        r.set("players", 4).unwrap();
+        let bytes = wusel_map::formats::for_playing(&wusel_mapgen::generate(&r).unwrap().doc).unwrap();
+        let path = std::env::temp_dir().join(format!("wusel-tribes-{}.map", std::process::id()));
+        std::fs::write(&path, bytes).unwrap();
+        let setup = crate::online::HostMap::open(&path).and_then(|m| m.setup("Host"));
+        std::fs::remove_file(&path).unwrap();
+        let places = setup.unwrap().places;
+        assert!(places.len() == 4 && places.iter().all(|p| p.tribe.is_none() && !p.fixed), "{places:?}");
     }
 
     #[test]

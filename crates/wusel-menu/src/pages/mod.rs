@@ -23,6 +23,7 @@ pub(crate) mod library;
 pub(crate) mod maps;
 mod minds;
 mod modes;
+pub(crate) mod my_starts;
 mod newest;
 mod numbers;
 pub(crate) mod offer;
@@ -43,6 +44,7 @@ mod sources;
 mod start;
 mod repeat;
 pub(crate) mod report;
+mod rules;
 mod starts;
 
 use crate::{
@@ -96,6 +98,8 @@ pub struct Pages {
     pub preset: shelf::Chooser,
     pub presets: presets::Shelf,
     pub plans: plans::Plans,
+    /// Id of the one that is shown; gone: the first.
+    pub my_start: String,
     pub numbers: numbers::Shown,
     pub chains: chains::Shown,
     pub help: help::Shown,

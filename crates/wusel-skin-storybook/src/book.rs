@@ -442,7 +442,7 @@ impl<'a> Maker<'a> {
         if !i.badge.is_empty() {
             below.insert(0, shield(&i.badge, false, 42.0));
         }
-        let pic = i.pic.map_or_else(|| full("book.deep"), |p| mounted(p, false).fill());
+        let pic = i.pic.map_or_else(|| full("book.deep"), |p| mounted(p, true).fill());
         let mut n = press(i.id, column(vec![pic, row(below)]).gap(8.0)).plate(Plate::Card).pad(4.0, 2.0).wide();
         (n.key, n.first, n.off) = (i.key, i.first, i.locked);
         n.help(&i.help)
@@ -601,6 +601,13 @@ impl<'a> Maker<'a> {
                         continue;
                     }
                     let n = column(o.iter().map(skin::entry).collect()).gap(6.0);
+                    if let Some(first) = unfolded(o) {
+                        // (it stays where it was unfolded: there it can be moved)
+                        let least = o[..first].iter().map(|e| entry_h(e, w - 60.0, self.room) + 6.0).sum::<f32>();
+                        let to = if to_right { &mut right } else { &mut left };
+                        to.push(piece(scroll(id(p.slot).at(1), n), least, 3.0, 6));
+                        continue;
+                    }
                     if halves || repeat {
                         // what the page is for: more than there is room for can be moved
                         // (rather too much room than a line that is cut)
