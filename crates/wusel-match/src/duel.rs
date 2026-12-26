@@ -9,11 +9,10 @@
 //! the dice matters: there only the fights themselves are played.
 
 use crate::sandbox::Change;
-use crate::setup::{MapData, Setup, Tribe, people_of};
+use crate::setup::{FirstWorld, MapData, Setup, Tribe, people_of};
 use crate::{AllChanges, GameId, Match, Order, Part, Rulebook};
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard};
-use wusel_formats_s1::map::World;
 use wusel_game::entity::Kind;
 use wusel_game::grid::Pos as S4Pos;
 use wusel_map::doc::{Document, Game, Player};
@@ -253,7 +252,7 @@ impl Field {
             GameId::S4 => Some(ground(Game::S4)?),
             GameId::S3 => Some(ground(Game::S3)?),
             GameId::S2 => Some(ground(Game::S2)?),
-            GameId::S1 => Some(MapData::S1(World::from_path("8667715887436237-3.s1world".as_ref()).ok_or("no world")?)),
+            GameId::S1 => Some(MapData::S1(Box::new(FirstWorld::open("8667715887436237-3.s1world".as_ref())?))),
             GameId::Wl => None,
         };
         let mut setup = match &map {

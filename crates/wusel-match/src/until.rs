@@ -55,7 +55,7 @@ pub struct Wait {
 
 impl Wait {
     pub fn new(m: &Match, player: u8, event: Event) -> Wait {
-        let houses = if event == Event::Finished { m.houses(player) } else { Counts::new() };
+        let houses = if event == Event::Finished { m.finished_houses(player) } else { Counts::new() };
         let goods = if event == Event::Empty { m.goods(player) } else { Counts::new() };
         Wait { event, player, fallen: m.fallen(), houses, goods, out: m.out() }
     }
@@ -67,7 +67,7 @@ impl Wait {
         match self.event {
             Event::Fight => (m.fallen() > self.fallen).then_some(Happened::Fight),
             Event::Finished => {
-                let now = m.houses(self.player);
+                let now = m.finished_houses(self.player);
                 let more = now.iter().find(|(kind, n)| self.houses.get(kind).is_none_or(|before| *n > before));
                 let done = more.map(|(kind, _)| Happened::Finished(word(Subject::Building, *kind)));
                 self.houses = now;
@@ -107,7 +107,7 @@ impl Match {
     }
 
     /// The finished houses of a player.
-    pub fn houses(&self, player: u8) -> Counts {
+    pub fn finished_houses(&self, player: u8) -> Counts {
         let me = player.wrapping_sub(1);
         match self.game_of(player) {
             GameId::S4 => self.s4().map(|g| houses_s4(g, player)),
