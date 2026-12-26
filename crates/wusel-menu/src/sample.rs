@@ -367,7 +367,22 @@ fn topics() -> Vec<(String, Vec<String>)> {
 fn news() -> Vec<News> {
     let of = |version: &str, new, lines: &[&str]| News { version: version.into(), date: "24.12.2026".into(), lines: lines.iter().map(|l| format!("• {l}")).collect(), new };
     let long = "The Settlers III and IV: you can set how much of a good shall lie in stock, on the page of the goods in stock or in the window of the workshop; workshops pause while there is enough.";
+    // (the one that comes next brings more than any page has room for)
+    let coming = [
+        "The Settlers II: ships carry more goods.",
+        "The Settlers IV: carriers go round the land of others again.",
+        "The land glides as one piece: houses, trees and settlers no longer tremble while the view moves slowly, behind the menu and in a match. This is the same on every computer, however fast it is, and with every picture there is.",
+        long,
+        "The Settlers IV: a second click on a group shows where it is.",
+        "Random maps: a mountain in the middle with gold and one pass up for each player.",
+        "Widelands: a ship grows with each good that is brought to it.",
+        "The Settlers III: at the start your settlers stand close together as in the original.",
+        "The list of all campaigns shows each one as a painted card with its picture.",
+    ];
+    let coming: Vec<String> = (0..4).flat_map(|n| coming.map(|l| if n == 0 { l.to_string() } else { format!("{l} ({n})") })).collect();
+    let coming: Vec<&str> = coming.iter().map(|l| &**l).collect();
     let mut all = vec![
+        of("0.3.1", false, &coming),
         of("0.3.0", true, &["One menu for all games.", "Campaigns of all games next to each other."]),
         of("0.2.41", true, &[long, "Matches with many players begin sooner.", long, "The attack window says how many are near.", "The Settlers IV: the rings of a fisher go on over water.", long]),
     ];

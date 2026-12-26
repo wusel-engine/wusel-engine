@@ -174,7 +174,7 @@ impl Skin for Village {
 
     fn arrange(&self, page: &Page, room: &Room) -> Option<Node> {
         if builds(page) {
-            return Some(setup::arrange(page, room));
+            return Some(setup::arrange(page, room, &self.theme));
         }
         // (every page but the first stands as in the menus of the games, in this look)
         if &*page.kind != "start" {
@@ -182,6 +182,10 @@ impl Skin for Village {
         }
         self.touched.set(room.finger > 44.0);
         start::arrange(self.start(), page, room)
+    }
+
+    fn builds(&self, page: &Page) -> bool {
+        builds(page)
     }
 
     fn backdrop(&self, page: &Page) -> Backdrop {

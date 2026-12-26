@@ -129,6 +129,17 @@ pub trait Skin {
     /// to 1: told before each [`Skin::alive`]. A look can hang a picture there for as long.
     fn behind(&self, _seen: f32) {}
 
+    /// It shows in a way of its own how far the program is with what this page waits for, such as
+    /// people who build. Otherwise the menu puts a bar there.
+    fn builds(&self, _page: &Page) -> bool {
+        false
+    }
+
+    /// Every page has the same frame, with a place for whatever is in its middle.
+    fn frames(&self) -> bool {
+        false
+    }
+
     /// Its own drawing for something on a page, such as a game (`folder:s1`).
     /// `there`: not something that is still missing.
     fn emblem(&self, _of: Id, _there: bool) -> Option<Pic> {

@@ -10,7 +10,7 @@ use looks::{LANGUAGES, LOOKS, wear};
 use wusel_input::device::PadButton as B;
 use wusel_menu::{
     Menu, sample, words,
-    world::{Installing, Settled},
+    world::{Installing, Settled, Update, World},
 };
 use wusel_ui::{node::Id, page::Body, screen::Screen, ui::What};
 
@@ -229,4 +229,43 @@ fn the_setup_in_every_look() {
     }
     let lines: Vec<String> = by.iter().map(|((look, what), at)| format!("{look}: {what}: {} times\n    {}", at.len(), at[..at.len().min(30)].join("\n    "))).collect();
     assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), lines.join("\n"));
+}
+
+/// What a newer version brings, in every look: whole points, as many as there is room for (a few on a
+/// phone, many on a large screen), and a bar with its words that is no locked button.
+#[test]
+fn the_newest_fills_its_page_in_every_look() {
+    let one = |(size, screen): (&'static str, Screen)| {
+        let mut out = Vec::new();
+        for (look, language) in LOOKS.iter().flat_map(|l| ["en", "ru", "zh-Hans"].map(|s| (*l, s))) {
+            for update in [Update::Loading("0.3.1".into(), 0.4), Update::Ready("0.3.1".into())] {
+                let done = matches!(update, Update::Ready(_));
+                let world = World { update, ..sample::full() };
+                let mut d = Desk::new(if look == "paper" { look } else { "night" }, "en", screen, world);
+                wear(&mut d, look, language);
+                d.plug_pad(1);
+                d.show("update");
+                let mut wrong = mistakes(&mut d);
+                let points = d.ui.texts().iter().filter(|t| &*t.text == "•").count();
+                let least = if screen.touch || ["largest-text", "square", "large-text"].contains(&size) { 2 } else if ["handheld", "deck"].contains(&size) { 3 } else { 4 };
+                if points < least {
+                    wrong.push(format!("only {points} points"));
+                }
+                // the last line is there, so nothing is cut above it
+                if !d.ui.texts().iter().any(|t| t.text.contains(&(36 - points).to_string())) {
+                    wrong.push(format!("{points} points, and not how many more there are"));
+                }
+                if done && language == "en" && !d.reads("starts now") {
+                    wrong.push("does not say that it starts".into());
+                }
+                out.extend(wrong.into_iter().map(|p| format!("{look} {size} {language}: {p}")));
+            }
+        }
+        out
+    };
+    let wrong: Vec<String> = std::thread::scope(|s| {
+        let all: Vec<_> = more_screens().into_iter().map(|a| s.spawn(move || one(a))).collect();
+        all.into_iter().flat_map(|t| t.join().unwrap()).collect()
+    });
+    assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.iter().take(100).cloned().collect::<Vec<_>>().join("\n"));
 }

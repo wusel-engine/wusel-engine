@@ -123,6 +123,7 @@ fn the_news_of_all_versions() {
     d.click("news:about");
     assert!(d.reads("General") && d.reads("The help shows every building and good"));
     d.menu.world.update = Update::None;
+    d.menu.world.news.retain(|n| n.version != "0.3.1");
     d.menu.refresh(&mut d.ui);
     d.wait(0.3);
     d.click("ok");
@@ -153,6 +154,59 @@ fn what_is_new_is_read_where_one_is() {
     assert_eq!(d.asked(|o| matches!(o, Out::NewsSeen)), 1);
     assert_eq!(d.menu.page(), "start");
     assert!(!d.menu.shown().parts.iter().any(|p| p.slot == "news"));
+}
+
+/// After an update that opens by itself, once. Only its button says that it was read: whoever closes
+/// it in another way finds a button that says there is something new.
+#[test]
+fn what_is_new_opens_once_and_stays_until_it_is_read() {
+    let open = |d: &Desk| d.reads("2 versions since the last time");
+    let fresh = |more: World| {
+        let mut d = desk(World { update: Update::None, news_opens: true, ..more });
+        d.show("start");
+        d.wait(0.5);
+        d
+    };
+    for way in 0..3 {
+        let mut d = fresh(sample::full());
+        d.menu.tell_unread(&mut d.ui);
+        d.wait(0.4);
+        assert!(open(&d) && d.reads("One menu for all games."), "{:?}", d.texts());
+        match way {
+            0 => _ = d.push(1, B::East),
+            1 => _ = d.key(Key::Escape),
+            _ => d.say_on(d.menu.top(), "", What::Back),
+        }
+        d.wait(0.4);
+        assert!(!open(&d) && d.reads("New: version"), "way {way}: {:?}", d.texts());
+        assert_eq!(d.client.done.iter().filter(|o| matches!(o, Out::NewsSeen)).count(), 0, "way {way}");
+        // not a second time by itself, but at its button
+        d.menu.tell_unread(&mut d.ui);
+        d.wait(0.4);
+        assert!(!open(&d), "way {way}");
+        assert_eq!(d.asked(|o| *o == Out::NewsTold), 1);
+        d.click("news");
+        d.wait(0.4);
+        assert!(open(&d));
+        d.click("answer:0");
+        assert_eq!(d.asked(|o| *o == Out::NewsSeen), 1);
+        d.wait(0.4);
+        assert!(!open(&d) && !d.reads("New: version"));
+    }
+    // not when it may not, not before the first questions, and not for whoever is here for the first time
+    let quiet = [
+        World { news_opens: false, ..sample::full() },
+        World { first: true, ..sample::full() },
+        World { news: Vec::new(), ..sample::full() },
+    ];
+    for (n, w) in quiet.into_iter().enumerate() {
+        let opens = w.news_opens || n > 0;
+        let mut d = fresh(w);
+        d.menu.world.news_opens = opens;
+        d.menu.tell_unread(&mut d.ui);
+        d.wait(0.4);
+        assert_eq!((open(&d), d.asked(|o| *o == Out::NewsTold)), (false, 0), "{n}");
+    }
 }
 
 /// With a controller the button beside a list takes what is shown there; a mouse on its way to
@@ -2985,7 +3039,7 @@ fn the_menu_of_an_original_game() {
         _ => Vec::new(),
     };
     // as little as possible, and nothing is further away than two steps
-    let all = ["Tutorial", "Single player", "Multiplayer", "Continue", "Load", "Help", "Options", "Editor", "Report", "Quit"];
+    let all = ["Tutorial", "Single player", "Multiplayer", "Continue", "Load", "Help", "Options", "Editor", "Report a bug", "Quit"];
     assert_eq!(names(&d, "main"), all);
     d.click("single");
     let alone = ["Campaigns", "Maps", "Random map", "Who plays here?", "Achievements", "Computer players", "Back"];
@@ -4101,11 +4155,17 @@ fn the_program_sets_itself_up() {
 fn the_newest_comes_first() {
     let mut d = desk(sample::full());
     d.menu = Menu::new(sample::full(), sample::say("en"));
+    d.menu.world.news.retain(|n| n.version != "0.3.1");
     d.menu.world.news.insert(0, News { version: "99.0".into(), lines: ["• One: boats", "• Two: rafts", "• Three", "• Four"].map(String::from).into(), ..News::default() });
     d.menu.world.update = Update::Loading("99.0".into(), 0.42);
     d.menu.open(&mut d.ui, "update");
     d.wait(0.3);
-    assert!(d.reads("Version 99.0 is here") && d.reads("One: boats") && d.reads("Two: rafts") && !d.reads("Three") && d.reads("and 2 more") && d.reads("42 %"));
+    // all of it, for there is room
+    assert!(d.reads("Version 99.0 is here") && ["One: boats", "Two: rafts", "Three", "Four"].iter().all(|t| d.reads(t)) && !d.reads(" more") && d.reads("42 %"));
+    d.menu.world.update = Update::Ready("99.0".into());
+    d.menu.refresh(&mut d.ui);
+    d.wait(0.3);
+    assert!(d.reads("starts now") && d.reads("100 %"));
     let past = |d: &mut Desk| std::mem::take(&mut d.client.done).into_iter().filter(|o| *o == Out::PlayOld).count();
     d.click("play");
     assert_eq!(past(&mut d), 1);
@@ -4146,6 +4206,8 @@ fn a_newer_version_says_so_once() {
     d.wait(0.5);
     assert!(!told(&mut d, Update::None));
     assert!(told(&mut d, Update::Ready("99.0".into())) && d.reads("Restart now") && d.reads("Later"));
+    // (few words, however much there is)
+    assert!(d.reads("and 34 more"), "{:?}", d.texts());
     d.click("answer:0");
     assert_eq!(d.asked(|o| *o == Out::RestartNow), 0);
     assert!(!told(&mut d, Update::Ready("99.0".into())));
@@ -5411,10 +5473,10 @@ fn every_side_of_the_help_leads_to_a_report() {
     let mut d = asked_for_help(HD);
     for n in 0..5 {
         d.say("part", What::Choose(n));
-        assert!(d.reads("Report a problem or an idea"), "tab {n}: {:?}", d.texts());
+        assert!(d.reads("Report a bug"), "tab {n}: {:?}", d.texts());
     }
     d.say("search", What::Text("saw".into()));
-    assert!(d.reads("Report a problem or an idea"), "{:?}", d.texts());
+    assert!(d.reads("Report a bug"), "{:?}", d.texts());
 }
 
 // ---- the map several times ----

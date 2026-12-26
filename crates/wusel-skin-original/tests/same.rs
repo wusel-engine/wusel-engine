@@ -50,6 +50,10 @@ impl Skin for Lettered {
         self.0.arrange(page, room)
     }
 
+    fn builds(&self, page: &Page) -> bool {
+        self.0.builds(page)
+    }
+
     fn backdrop(&self, page: &Page) -> Backdrop {
         self.0.backdrop(page)
     }

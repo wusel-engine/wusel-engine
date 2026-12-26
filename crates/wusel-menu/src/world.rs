@@ -154,6 +154,8 @@ pub struct World {
     pub update_came: bool,
     /// What every version brought, newest first.
     pub news: Vec<News>,
+    /// What is new since the last time has not opened by itself yet, and may.
+    pub news_opens: bool,
     /// Keys of the options that the page `welcome` asks about: what the program
     /// may do by itself.
     pub welcome: Vec<String>,
@@ -1803,6 +1805,11 @@ impl World {
     /// Somebody can have a new version now that was not there when they came.
     pub fn is_new(&self) -> bool {
         self.update_came && matches!(self.update, Update::Ready(_) | Update::There(_))
+    }
+
+    /// There is something new that nobody has read.
+    pub fn is_unread(&self) -> bool {
+        self.news.iter().any(|n| n.new)
     }
 
     pub fn installed(&self, tag: &str) -> bool {

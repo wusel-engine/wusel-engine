@@ -132,7 +132,7 @@ impl Menu {
             _ if ready => vec![self.main("restart", "restart", Some(Sign::Check)), self.small("later", "later", None)],
             _ if matches!(w.update, Update::There(_)) => vec![self.main("load", "update-load", Some(Sign::Down)), self.small("later", "later", None)],
             _ if closed => vec![self.main("page", "news-page", Some(Sign::Globe)), self.small("later", "later", None)],
-            _ => vec![self.main("ok", "ok", Some(Sign::Check))],
+            _ => vec![self.main("ok", if w.is_unread() { "news-read" } else { "ok" }, Some(Sign::Check))],
         };
         let act_later = act.len() > 1;
         // (beside a new version there is something else to decide)
@@ -201,6 +201,19 @@ impl Menu {
             self.world.update_came = false;
         }
         self.out(Out::NewsSeen);
+    }
+
+    /// The same by itself, once after an update and before anything else on the start page. Whoever
+    /// closes it without reading finds it at the button of the version.
+    pub fn tell_unread(&mut self, ui: &mut Ui) {
+        let w = &self.world;
+        if !w.news_opens || self.page() != "start" || !self.sheets.is_empty() || w.first || w.report.crashed || w.together() {
+            return;
+        }
+        if self.tell_news(ui) {
+            self.world.news_opens = false;
+            self.out(Out::NewsTold);
+        }
     }
 
     /// What is new since the last time in a small window over the page, with one button: read. All
@@ -349,10 +362,11 @@ impl Menu {
             ("news", "restart" | "load") => self.take_update(ui),
             ("update", "play") => self.play_old(),
             ("news", "page") => self.out(Out::Web(format!("{OURS}/releases/latest"))),
-            ("news", "ok" | "later") => {
+            ("news", "ok") => {
                 self.news_seen();
                 self.back(ui);
             }
+            ("news", "later") => self.back(ui),
             ("welcome", n) if MANNERS.iter().any(|m| m.0 == n) => self.at.manner = MANNERS.iter().position(|m| m.0 == n),
             ("welcome", "ok") => {
                 // (without a game: whoever has one is asked which, too)

@@ -156,6 +156,8 @@ pub fn theme(game: GameId) -> String {
     _ = writeln!(t, "chosen.fill = none\nchosen.ink = {:06x}\nchosen.note = {:06x}", c.ink, c.ink);
     _ = writeln!(t, "accent = {0:06x}\nring_color = {0:06x}", c.title);
     _ = writeln!(t, "bubble.fill = {:06x}f4\nbubble.line_color = {:06x}\nlook.switch.line_color = {1:06x}\nlook.switch.ink = {:06x}", c.field, c.metal[1], c.ink);
+    // (it lies on the picture of the start page)
+    _ = writeln!(t, "look.version.fill = {0:06x}e6\nlook.version.fill2 = {0:06x}e6\nlook.version.line = 1\nlook.version.line_color = {1:06x}", c.field, c.metal[1]);
     for name in ["small", "version", "name"] {
         _ = writeln!(t, "look.{name}.ink = {:06x}\nlook.{name}.note = {0:06x}", c.ink);
     }
@@ -366,7 +368,9 @@ fn start(page: &Page, room: &Room, theme: &Theme, named: bool) -> Node {
     // what is new, and which version this is
     if let Some(i) = s.news {
         let w = (board::wide(&i.name, Role::Label, theme) * 1.1 + 110.0).min(room.w - 2.0 * edge);
-        let n = row(vec![sign(i.sign.unwrap_or(Sign::Star), 28.0), label(&i.name).lines(1).centered().wide()]);
+        // (a star only where there is something to read)
+        let star = i.sign.map(|s| sign(s, 28.0));
+        let n = row(star.into_iter().chain([label(&i.name).lines(1).centered().wide()]).collect());
         let n = acts(i, press(i.id, n).plate(if news.is_some() { Plate::Main } else { Plate::Button }));
         let x = if slim { (room.w - w) / 2.0 } else { room.w - edge - w };
         stage.put(n, x, top, w, 58f32.max(room.finger));

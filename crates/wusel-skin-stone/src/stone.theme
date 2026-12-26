@@ -294,3 +294,5 @@ token.row = 6
 token.number_x = 0.5
 token.number_y = 0.5
 token.rings = false
+# where there is much to read: plain letters on a calm ground
+look.news = panel

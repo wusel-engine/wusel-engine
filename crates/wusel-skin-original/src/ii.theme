@@ -222,6 +222,9 @@ sound.key = s2-press
 look.small = button
 look.small.pad_x = 6
 look.version = quiet
+look.version.fill = 0a140ce6
+look.version.line = 1
+look.version.line_color = 8a9068
 look.version.ink = fcfc3c
 # the way back is red
 look.back = quiet
@@ -246,3 +249,8 @@ look.switch.radius = 20
 look.switch.pad_x = 14
 look.switch.pad_y = 2
 look.switch.ink = fcfc3c
+# where there is much to read: a calm ground
+look.news = bubble
+look.news.fill = 0a140cf4
+look.news.fill2 = 0a140cf4
+look.news.ink = e6e2cc

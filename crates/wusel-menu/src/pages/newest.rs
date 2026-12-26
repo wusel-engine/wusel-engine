@@ -11,13 +11,15 @@ use crate::{
     words::plain,
     world::*,
 };
+use wusel_match::GameId;
 use wusel_ui::{
     node::Sign,
     page::*,
+    points::REST,
     ui::{Place, Ui},
 };
 
-/// So many of its points are read out, and so long each of them.
+/// So many of its points stand in the window over the start page, and so long is each of them there.
 const POINTS: usize = 2;
 const LONG: usize = 170;
 
@@ -40,16 +42,55 @@ fn brief(line: &str) -> String {
     format!("{}…", line[..cut].trim_end_matches([' ', ',', ';', ':', '.']))
 }
 
+/// A point without what goes into detail: whole sentences up to that length, at least the first.
+fn sentences(line: &str) -> &str {
+    // (behind "e. g. " and "z. B. " the sentence goes on)
+    let word = |before: &str| before.chars().rev().take_while(|c| c.is_alphanumeric() || ")”“»\"".contains(*c)).count() > 1;
+    let ends = |(at, c): (usize, char)| {
+        let (end, rest) = (at + c.len_utf8(), &line[at + c.len_utf8()..]);
+        let next = rest.strip_prefix(' ').and_then(|r| r.chars().next());
+        let over = match c {
+            '。' => !rest.is_empty(),
+            '.' | '!' | '?' => word(&line[..at]) && next.is_some_and(|n| !n.is_lowercase()),
+            _ => false,
+        };
+        over.then_some(end)
+    };
+    if line.chars().count() <= LONG {
+        return line;
+    }
+    let all: Vec<usize> = line.char_indices().filter_map(ends).collect();
+    let fits = all.iter().rev().find(|end| line[..**end].chars().count() <= LONG);
+    fits.or(all.first()).map_or(line, |end| &line[..*end])
+}
+
 impl Menu {
-    /// What the versions after this one bring, in few words.
-    fn headline(&self) -> String {
-        let coming = self.world.news.iter().filter(|n| after(&n.version, &self.world.version));
+    /// What the versions after this one bring, the most important first.
+    fn coming(&self) -> Vec<&String> {
+        let w = &self.world;
+        let coming = w.news.iter().filter(|n| after(&n.version, &w.version));
         let mut points: Vec<&String> = Vec::new();
         for line in coming.flat_map(|n| &n.lines) {
             if line.starts_with("• ") && !points.contains(&line) {
                 points.push(line);
             }
         }
+        // (in the menu for all games those that are here are played)
+        let here = |g: GameId| w.games.iter().any(|f| f.tag == tag(g) && f.folder.is_some());
+        let any = w.games.iter().any(|f| f.folder.is_some());
+        crate::telling::sort(&mut points, |g| w.only.map_or(!any || here(g), |only| only == g));
+        points
+    }
+
+    /// All of that, a point in each line; the last line says how many have no room.
+    fn all_coming(&self) -> String {
+        let points = self.coming().into_iter().map(|l| plain(sentences(l)));
+        points.chain([self.tw("update-more", &[("n", &REST.to_string())])]).collect::<Vec<_>>().join("\n")
+    }
+
+    /// The first of them, in few words.
+    fn headline(&self) -> String {
+        let points = self.coming();
         let more = points.len().saturating_sub(POINTS);
         let mut lines: Vec<String> = points.iter().take(POINTS).map(|l| plain(&brief(l))).collect();
         if more > 0 {
@@ -66,10 +107,10 @@ impl Menu {
             Update::Ready(_) => (1.0, "update-starts"),
             _ => (0.0, "update-loading"),
         };
-        let bar = Item { progress: Some(part), locked: true, note: format!("{:.0} %", part * 100.0).into(), ..Item::new(self.id("update-bar"), &self.t(now)) };
+        let bar = Item { progress: Some(part), note: format!("{:.0} %", part * 100.0).into(), ..Item::new(self.id("update-bar"), &self.t(now)) };
         let play = Item { name: self.tw("update-play", &[("old", &w.version)]).into(), ..self.small("play", "update", Some(Sign::Play)) };
         Page::new("update", "update", &self.t("update"))
-            .with("story", Body::Story { title: self.tw(title_of(version), &[("version", version)]).into(), text: self.headline().into(), pic: None })
+            .with("story", Body::Story { title: self.tw(title_of(version), &[("version", version)]).into(), text: self.all_coming().into(), pic: None })
             .with("act", Body::Items(Items::new("update-act", vec![bar, play])))
             .first("play")
     }
@@ -117,6 +158,21 @@ impl Menu {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn whole_sentences() {
+        assert_eq!(sentences("• One menu. For all"), "• One menu. For all");
+        let first = format!("• The land{}.", " and more land".repeat(8));
+        assert_eq!(sentences(&format!("{first} It goes on, e. g. For a long time{}.", " and longer".repeat(9))), first);
+        // the first one stays whole, however long it is
+        let long = format!("• The land{}.", " and more land".repeat(20));
+        assert_eq!(sentences(&long), long);
+        assert_eq!(sentences(&format!("{long} Then this.")), long);
+        let odd = format!("• With z. B. Karten, version 0.5.12 and{}", " more land".repeat(20));
+        assert_eq!(sentences(&odd), odd);
+        let chinese = format!("• {}。", "字".repeat(100));
+        assert_eq!(sentences(&format!("{chinese}{}。", "字".repeat(100))), chinese);
+    }
 
     #[test]
     fn short_and_in_order() {

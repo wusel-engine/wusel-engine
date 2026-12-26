@@ -742,5 +742,9 @@
  "The texts for sharing a preset or a whole match are short again and fit into one message on Discord; versions before this one cannot read the new ones": "用来分享预设或整局比赛的文本又变短了，一条 Discord 消息就能放下；更早的版本读不了新的文本",
  "A new version is found within minutes while the menu is open, and at once by opening the page behind the version number": "菜单打开时，几分钟内就会发现新版本；打开版本号后面的页面则会立即检查",
  "The Settlers IV: random maps begin with 1024 × 1024, mirrored for two teams of four, also where the game was chosen first; larger ones can be chosen there, too": "《工人物语4》：先选择游戏时，随机地图也以 1024 × 1024 开始，为两支四人队伍镜像；更大的尺寸也可以在那里选择",
- "The Settlers IV: with the HD patch the campaigns show their right pictures again.": "《工人物语4》：使用 HD 补丁时，战役重新显示正确的图片。"
+ "The Settlers IV: with the HD patch the campaigns show their right pictures again.": "《工人物语4》：使用 HD 补丁时，战役重新显示正确的图片。",
+ "While a new version is loading, its page shows as much of what it brings as there is room for, your game and new things first, in letters that can be read well in every look": "下载新版本时，页面会显示放得下的所有更新内容，先列出你的游戏和新增内容，在每种外观下都清晰易读",
+ "After an update what is new opens by itself once, and the button with the version says so until somebody has pressed \"Read\"": "更新后，新内容会自动打开一次；在有人按下“已阅读”之前，版本按钮会一直提示",
+ "The version on the start page can be read well in every look": "起始页上的版本号在每种外观下都清晰易读",
+ "\"Report\" is called \"Report a bug\" everywhere, and says that wishes are welcome there, too": "“反馈”在各处都改称“报告错误”，并说明那里也欢迎提出愿望"
 }

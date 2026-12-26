@@ -12,8 +12,17 @@ use std::time::{Duration, Instant};
 
 /// Without another percent for so long, the menu opens; it goes on loading.
 const STUCK: Duration = Duration::from_secs(12);
-/// So long the full bar is seen.
-const DONE: Duration = Duration::from_millis(700);
+/// So long the full bar is seen, and that it starts now.
+const DONE: Duration = Duration::from_millis(1200);
+
+/// What [`crate::remembered`] calls the version whose news have opened by themselves.
+pub(super) const NEWS_TOLD: &str = "news-told";
+
+/// What is new may open by itself: not twice for a version, and not for whoever wants the original
+/// as it is.
+pub(super) fn news_open() -> bool {
+    crate::options::effective().id != wusel_options::BUILTIN[wusel_options::VANILLA] && crate::remembered::get(NEWS_TOLD).as_str() != Some(updater::VERSION)
+}
 
 /// What the page `update` waits for.
 pub(super) struct Waiting {
@@ -47,6 +56,7 @@ impl Home {
         } else if self.at_beginning() && self.clock - self.touched > 1.0 {
             // (not under the hand of somebody who is about to press something)
             self.menu.tell_moved(&mut self.ui);
+            self.menu.tell_unread(&mut self.ui);
             self.menu.tell_update(&mut self.ui);
         }
         changed

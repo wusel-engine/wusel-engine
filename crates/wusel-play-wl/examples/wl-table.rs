@@ -150,7 +150,7 @@ fn main() -> Result<()> {
     let beside = Beside { files: Arc::new(files), texts: Arc::new(texts), folder: String::new(), who: who.collect(), others, map };
     let people = (0..seats).map(|n| Seat { player: (player > 0).then_some(player), name: format!("Player {}", n + 1) });
     // (so that its place in the windows can be seen)
-    let options = Options { chains: Some("Production chains".into()), report: Some("Report a problem or an idea".into()), ..Options::recommended() };
+    let options = Options { chains: Some("Production chains".into()), report: Some("Report a bug".into()), ..Options::recommended() };
     let mut table = Table::new(&gpu, format, &state, beside, people.collect(), options)?;
     table.patient(true);
     let mut diary = Diary::default();

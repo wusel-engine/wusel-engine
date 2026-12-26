@@ -63,7 +63,7 @@ fn board(i: &Item, l: &Layout, finger: f32, large: bool) -> Node {
         words.push(note(&i.note).centered().lines(1).role(Role::Body));
     }
     let mut kids = vec![column(words).gap(0.0).align(Align::Stretch, Align::Center).wide()];
-    if w == Board::Dark && i.id == id("news") {
+    if w == Board::Dark && i.id == id("news") && i.sign.is_some() {
         kids.insert(0, sign(Sign::Star, 24.0).tone(Tone::Is(crate::color::GOLD)));
     }
     let (plate, chosen, high, x, legs): (_, _, f32, _, _) = match w {
