@@ -250,6 +250,14 @@ impl State {
         self.now.insert(name, new);
     }
 
+    /// As older versions saved it.
+    #[cfg(test)]
+    pub(crate) fn forget_names(&mut self) {
+        let houses: Vec<Id> = self.things().map(|t| t.0).filter(|id| self.as_building(*id).is_some()).collect();
+        houses.into_iter().for_each(|id| self.building_mut(id).first = None);
+        self.now.clear();
+    }
+
     /// A workshop or a building site stands still, or goes on.
     pub fn script_stop(&mut self, id: Id, on: bool) {
         self.obey(self.owner(id), &Order::Stop { building: id, on });
