@@ -42,6 +42,7 @@ pub mod script;
 mod settings_pages;
 mod sidebars;
 mod signs;
+mod sites;
 pub(crate) mod tables;
 mod targets;
 mod told;
@@ -173,6 +174,8 @@ pub(super) enum Local {
     WorkArea(Id),
     /// The window of the finished house for a building site, or that of the site again.
     SetUp(Option<Id>),
+    /// The column with a house's settings, open or shut (`sites.rs`).
+    Column(usize),
     /// The chosen tool is made before the one ahead of it in the line (`false`: after the next).
     ToolSooner(bool),
     /// The match goes on.
@@ -1302,6 +1305,7 @@ impl Ui {
                     self.leave_modes();
                     self.set_up = site;
                 }
+                Some(Local::Column(c)) => self.toggle_sidebar(c),
                 Some(Local::ToolSooner(sooner)) => self.move_tool(sooner),
                 Some(Local::TryThings) => return Some(UiEvent::TryThings),
                 Some(Local::Standing) => return Some(UiEvent::Standing),

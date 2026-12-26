@@ -313,6 +313,125 @@ fn nothing_of_ours_lies_on_something_else() {
     assert!(lines > pages, "{lines} lines of ours on {pages} pages");
 }
 
+/// What a house can be set to stands beside the page of its building site, and the button there says
+/// what it is, in words that fit. A site with nothing but a working area has the game's own button
+/// for that and none of ours. Without the option the page is the game's.
+#[test]
+fn a_site_shows_what_can_be_set() {
+    use super::sites::{GOODS, SOLDIERS, TOOLS, VEHICLES, WEAPONS, Way};
+    // (the last two of the first list need a shore: not every map has one near the start)
+    const SET: [(&str, Way); 9] = [
+        ("WEAPONSMITH", Way::Column(WEAPONS)),
+        ("TOOLSMITH", Way::Column(TOOLS)),
+        ("BARRACKS", Way::Column(SOLDIERS)),
+        ("STORAGEAREA", Way::Column(GOODS)),
+        ("VEHICLEHALL", Way::Column(VEHICLES)),
+        ("MARKETPLACE", Way::House),
+        ("BIGTEMPLE", Way::Priests),
+        ("SHIPYARD", Way::Column(VEHICLES)),
+        ("PORT", Way::House),
+    ];
+    const AREA: [&str; 8] = ["WOODCUTTERHUT", "FORESTERHUT", "STONECUTTERHUT", "HUNTERHUT", "FISHERHUT", "GRAINFARM", "HEALERHUT", "BARRACKS"];
+    const NEITHER: [&str; 4] = ["SAWMILL", "SMALLTEMPLE", "RESIDENCESMALL", "GUARDTOWERSMALL"];
+    let Some(dir) = wusel_formats::install::find() else { return };
+    let Ok(map) = wusel_formats::map::MapFile::open(&dir.join("Map/Multiplayer/Arena.map")) else { return };
+    let rules = std::sync::Arc::new(wusel_game::rules::Rules::load(&dir, false).unwrap());
+    let sound = crate::audio::Settings::default();
+    let kinds: std::collections::BTreeSet<&str> = SET.iter().map(|s| s.0).chain(AREA).chain(NEITHER).collect();
+    let mut seen = BTreeMap::new();
+    for tribe in [0, 1, 2, 4] {
+        let mut land = Game::from_map(&map, rules.clone()).unwrap();
+        land.players[0].tribe = tribe;
+        land.tweaks.priests_place = true;
+        let start = land.players[0].start;
+        let mut ui = Ui::new(&dir, tribe, rules.names()).unwrap();
+        for &name in &kinds {
+            let btype = rules.names().g(&format!("BUILDING_{name}")) as u16;
+            let mut g = land.clone();
+            let near = wusel_game::grid::Spiral::get().up_to(45).iter().map(|s| start.offset(s.dx.into(), s.dy.into()));
+            let place = near.into_iter().find(|&p| g.world.inside(p) && g.check_build(1, btype, p).is_some());
+            let Some(id) = place.and_then(|p| g.place_site(1, btype, p)) else {
+                assert!(["SHIPYARD", "PORT"].contains(&name), "no place for {name}, tribe {tribe}");
+                continue;
+            };
+            *seen.entry(name).or_insert(0) += 1;
+            let way = SET.iter().find(|s| s.0 == name).map(|s| s.1);
+            let look = |ui: &mut Ui, g: &Game| (0..2).for_each(|_| ui.update(g, 1, &sound));
+            let area = ui.by_tip(14, "GUI_CT_WRKAR_TT").unwrap();
+            for on in [false, true] {
+                g.tweaks.site_settings = on;
+                crate::options::EVERY.set(Some(2));
+                ui.show_building(id);
+                look(&mut ui, &g);
+                assert!(ui.is_open(14), "{name}");
+                if AREA.contains(&name) {
+                    assert!(!ui.ctl_ref(14, area.id).unwrap().hidden, "{name}, tribe {tribe}, {on}: no button for the working area");
+                    assert!(ui.press_on_panel(&["GUI_CT_WRKAR_TT"]).is_some() && ui.work_area == Some(id), "{name}, {on}");
+                    ui.leave_modes();
+                }
+                let way = way.filter(|_| on);
+                let button = |ui: &Ui| -> Vec<Extra> { ui.extras.iter().filter(|e| matches!(e.local, Some(Local::SetUp(_) | Local::Column(_) | Local::WorkArea(_)))).cloned().collect() };
+                assert_eq!(button(&ui).len(), usize::from(way.is_some()), "{name}, tribe {tribe}, {on}");
+                let beside = |ui: &Ui| ui.open.iter().map(|d| d.container).find(|c| [WEAPONS, TOOLS, SOLDIERS, GOODS, VEHICLES].contains(c));
+                let column = way.and_then(|w| if let Way::Column(c) = w { Some(c) } else { None });
+                assert_eq!(beside(&ui), column, "{name}, tribe {tribe}, {on}");
+                let Some(way) = way else { continue };
+                for (lang, _) in crate::tr::CATALOGS {
+                    crate::tr::SPOKEN.set(Some(lang));
+                    look(&mut ui, &g);
+                    assert_eq!(ui.faults(), Vec::<String>::new(), "{lang}, tribe {tribe}, {name}");
+                }
+                crate::tr::SPOKEN.set(None);
+                let press = |ui: &mut Ui, g: &Game| {
+                    let [x, y, w, h] = button(ui)[0].rect;
+                    ui.click(x + w / 2.0, y + h / 2.0);
+                    ui.mouse_up(x + w / 2.0, y + h / 2.0);
+                    look(ui, g);
+                };
+                match way {
+                    Way::Column(c) => {
+                        // it shuts and opens, and what is set there is ordered
+                        press(&mut ui, &g);
+                        assert!(beside(&ui).is_none() && ui.is_open(14), "{name}");
+                        press(&mut ui, &g);
+                        assert!(beside(&ui) == Some(c) && ui.is_open(14), "{name}");
+                        let more = |ui: &Ui, k: &Control| if c == GOODS { k.kind == 3 && ui.button_good.contains_key(&k.image) } else { ui.tname(k.tooltip).contains("_1MOR") };
+                        let k = ui.container(c).unwrap().controls.iter().find(|k| more(&ui, k)).unwrap().clone();
+                        assert!(!ui.ctl_ref(c, k.id).is_some_and(|s| s.disabled || s.hidden), "{name}");
+                        ui.take_commands();
+                        ui.action(c, &k);
+                        assert_eq!(ui.take_commands().len(), 1, "{name}, tribe {tribe}");
+                        // the house is finished: whoever had opened the column still has it
+                        crate::options::EVERY.set(Some(1));
+                        ui.show_building(id);
+                        look(&mut ui, &g);
+                        assert!(beside(&ui).is_none(), "{name}: only a click opens it");
+                        press(&mut ui, &g);
+                        let mut done = g.clone();
+                        done.entities.building_mut(id).unwrap().site = None;
+                        look(&mut ui, &done);
+                        assert!(beside(&ui) == Some(c) && !ui.is_open(14), "{name}");
+                    }
+                    Way::House => {
+                        press(&mut ui, &g);
+                        assert!(ui.is_open(17) && !ui.is_open(14), "{name}");
+                        press(&mut ui, &g);
+                        assert!(ui.is_open(14) && !ui.is_open(17), "{name}");
+                    }
+                    Way::Priests => {
+                        press(&mut ui, &g);
+                        assert!(ui.work_area == Some(id) && ui.is_open(14), "{name}");
+                        ui.leave_modes();
+                    }
+                }
+            }
+        }
+    }
+    crate::options::EVERY.set(None);
+    println!("{seen:?}");
+    assert!(kinds.iter().filter(|k| !["SHIPYARD", "PORT"].contains(k)).all(|k| seen.get(k) == Some(&4)), "{seen:?}");
+}
+
 /// Which page a button of ours is on that leads somewhere or changes a setting. (`None`: it is about
 /// what the page shows, a good, a unit, a spell.)
 fn own_place(ui: &Ui, e: &Extra) -> Option<(&'static str, usize)> {
@@ -331,7 +450,7 @@ fn own_place(ui: &Ui, e: &Extra) -> Option<(&'static str, usize)> {
         Local::TryThings => "simulation",
         // (above each of the pages with statistics)
         Local::Standing => return None,
-        Local::WorkArea(_) | Local::SetUp(_) | Local::ToolSooner(_) => return None,
+        Local::WorkArea(_) | Local::SetUp(_) | Local::Column(_) | Local::ToolSooner(_) => return None,
         Local::ShamanCast(_) | Local::TradePick(_) | Local::Target { .. } | Local::Targets | Local::Ware(_) | Local::Free | Local::Take(_) | Local::Many { .. } | Local::Chains(_) => return None,
     };
     let inside = |c: &&Container| within(e.rect, [c.x, c.y, c.width, c.height].map(f32::from));

@@ -4,6 +4,7 @@
 //! all four tribe layouts.
 
 use super::plate::Look;
+use super::sites::Way;
 use super::{people, tables, wares};
 use super::{Extra, Local, Ui, UiEvent, guise::Shown, label_beside, label_right, labels_below};
 use wusel_formats::guidat::{Container, Control};
@@ -14,8 +15,8 @@ use wusel_game::screen::News;
 use std::collections::HashMap;
 
 /// Our own buttons on the pages of the menu begin and end where the game's golden lines do.
-const LEFT: f32 = 16.0;
-const WIDE: f32 = 176.0;
+pub(super) const LEFT: f32 = 16.0;
+pub(super) const WIDE: f32 = 176.0;
 /// The button for a market place's destination: a lesson waits for it.
 const MARKET_TARGET: u16 = 1061;
 /// Whoever lives there has an area to work in.
@@ -207,7 +208,7 @@ impl Snap {
 }
 
 /// A big temple, and the player may say where its new priests go.
-fn sends_priests(g: &Game, tribe: u8, btype: u16) -> bool {
+pub(super) fn sends_priests(g: &Game, tribe: u8, btype: u16) -> bool {
     g.tweaks.priests_place && g.building_info(tribe, btype).is_some_and(|i| i.house_kind == house::BIGTEMPLE)
 }
 
@@ -859,18 +860,6 @@ impl Ui {
         }
     }
 
-    /// The player may set up a house of this kind while it is still built, and there is something
-    /// to set up.
-    fn has_settings(&self, g: &Game, tribe: u8, btype: u16) -> bool {
-        g.tweaks.site_settings
-            && match self.context_container(g, tribe, btype, false) {
-                17 | 21..=24 => true,
-                19 if btype == wusel_game::ids::building::WEAPONSMITH => true,
-                16 => false,
-                _ => sends_priests(g, tribe, btype) || g.building_info(tribe, btype).is_some_and(|i| i.working_area_radius > 0),
-            }
-    }
-
     fn update_context(&mut self, g: &Game) {
         if self.context == super::Context::Units {
             self.update_units(g);
@@ -891,8 +880,9 @@ impl Ui {
             self.close_context();
             return;
         };
+        let way = self.way_for_site(g, id);
         // the window of the finished house while it is still built
-        let early = b.site.is_some() && self.set_up == Some(id) && self.has_settings(g, e.tribe, b.btype);
+        let early = self.set_up == Some(id) && way == Some(Way::House);
         if !early {
             self.set_up = None;
         }
@@ -921,15 +911,9 @@ impl Ui {
             .or(same.first())
             .copied()
             .filter(|&x| x != id);
-        let sidebar = match c {
-            // (the files have a page 21 for him, which the original does not use)
-            19 if b.btype == wusel_game::ids::building::TOOLSMITH => Some(47),
-            19 if b.btype == wusel_game::ids::building::WEAPONSMITH => Some(46),
-            23 => Some(50),
-            22 => Some(48),
-            24 => Some(51),
-            17 => Some(53),
-            _ => None,
+        let sidebar = match way {
+            Some(Way::Column(column)) => Some(column),
+            _ => super::sites::column_of(c, b.btype),
         };
         self.snap.ctx = CtxInfo {
             id,
@@ -948,7 +932,10 @@ impl Ui {
         }
         if !self.is_open(c) {
             self.close_slot(6);
-            self.close_slot(3);
+            // (whoever sets a house up goes on with it when it is finished)
+            if !sidebar.is_some_and(|column| self.is_open(column)) {
+                self.close_slot(3);
+            }
             self.open_container(c);
             if let Some(column) = sidebar {
                 self.offer_column(column);
@@ -1094,8 +1081,8 @@ impl Ui {
                 }
             }
         }
-        if site.is_some() && self.has_settings(g, tribe, btype) {
-            self.way_to_all(c, 240.0, tr!("ui-set-up"), Local::SetUp(Some(id)));
+        if let Some(way) = way.filter(|_| site.is_some()) {
+            self.add_way(&cont, id, way);
         }
         if site.is_none() && sends_priests(g, tribe, btype) {
             let (x, y) = (f32::from(cont.x) + 12.0, f32::from(cont.y) + 180.0);
@@ -1310,7 +1297,7 @@ impl Ui {
             return;
         };
         let accept = self.snap.ctx.accept;
-        let storage = self.snap.ctx.container == 23;
+        let storage = self.sets(super::sites::GOODS);
         for k in cont.controls.iter().filter(|k| k.kind == 3) {
             if let Some(&g) = self.button_good.get(&k.image) {
                 self.set_pressed(50, k.id, storage && accept & (1 << g) != 0);

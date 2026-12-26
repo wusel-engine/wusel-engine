@@ -178,7 +178,7 @@ impl Ui {
             return;
         };
         let id = self.snap.ctx.id;
-        let workshop = self.snap.ctx.container == 24;
+        let workshop = self.sets(super::sites::VEHICLES);
         let (btype, tribe, owner) = g
             .entities
             .get(id)
@@ -290,7 +290,7 @@ impl Ui {
             return Some(UiEvent::Clicked);
         }
         let id = self.snap.ctx.id;
-        if self.snap.ctx.container != 24 || id == 0 {
+        if !self.sets(super::sites::VEHICLES) {
             return None;
         }
         let (delta, abs) = Self::step_of(self.tname(k.tooltip))?;
