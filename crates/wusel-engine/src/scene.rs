@@ -820,7 +820,7 @@ pub struct Scene {
     pub texture_set: u32,
     pub ui: crate::ui::Ui,
     ui_pipe: SpritePipeline,
-    ui_batch: Batch,
+    pub(crate) ui_batch: Batch,
     /// Cursor position (window pixels) for tooltips.
     pub cursor: (f32, f32),
     /// Placement markers for the selected building: cell → level (1..8).
@@ -2410,7 +2410,7 @@ impl Scene {
         out
     }
 
-    fn white(&mut self, gpu: &Gpu) -> SpriteRef {
+    pub(crate) fn white(&mut self, gpu: &Gpu) -> SpriteRef {
         if self.white.is_none() {
             let mut s =
                 self.sprites
@@ -3405,19 +3405,7 @@ impl Scene {
             &mut self.sets,
             &mut self.ui_batch,
         );
-        // the place a lesson speaks of: a pulsing frame around the cell
-        if let Some(p) = self.marked_place(w, h) {
-            let white = self.white(gpu);
-            let r = 14.0 + 6.0 * (self.session.game().tick % 16) as f32 / 16.0;
-            for q in [
-                [p[0] - r, p[1] - r, 2.0 * r, 2.0],
-                [p[0] - r, p[1] + r - 2.0, 2.0 * r, 2.0],
-                [p[0] - r, p[1] - r, 2.0, 2.0 * r],
-                [p[0] + r - 2.0, p[1] - r, 2.0, 2.0 * r],
-            ] {
-                self.ui_batch.push_rect(&white, q, [80, 220, 255, 230]);
-            }
-        }
+        self.draw_marked_place(gpu, w, h);
         if let Some(b) = self.mil.drag_box {
             let white = self.white(gpu);
             let (x0, x1) = (b[0].min(b[2]), b[0].max(b[2]));
