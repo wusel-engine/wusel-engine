@@ -138,14 +138,15 @@ fn on_four() -> Result<()> {
         for &who in People::ALL {
             let pair = format!("s4 {who:?} for {tribe:?}");
             people(&pair, man3(&look, who).map(|(b, _)| (b.map(|v| v * fit::SCALE), 1.0)), None);
-            for (&id, plan) in &plans {
-                let Some(house_) = same::building(id as u16, who) else { continue };
+            for &(id, plan) in &plans {
+                let id = *id as u16;
+                let Some(house_) = same::building(id, who) else { continue };
                 let what = view3::BuildingInfo { own: house_.own, ..view3::BuildingInfo::new(house_.kind, who) };
-                let Some(fit) = fit::fit(&look, &what, id as u16, plan, gfx) else { continue };
+                let Some(fit) = fit::fit(&look, &what, id, plan, gfx) else { continue };
                 let theirs = fit::theirs(&look, &what).map(|b| (b.map(|v| v * fit.scale), fit.scale));
                 let name = house_.own.map_or(format!("{:?}", house_.kind), |own| format!("our {own:?}"));
                 if let Some(theirs) = theirs {
-                    house(&pair, &format!("{name}/{id}"), fit::SCALE, theirs, fit::ours(gfx, id as u16).map(|b| (b, 1.0)));
+                    house(&pair, &format!("{name}/{id}"), fit::SCALE, theirs, fit::ours(gfx, id).map(|b| (b, 1.0)));
                 }
             }
         }

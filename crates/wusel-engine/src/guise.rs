@@ -12,7 +12,7 @@
 //! those of Settlers IV in the same atlas and are sorted together with them.
 
 use crate::gpu::Gpu;
-use crate::landscape::{TILE_H, TILE_W};
+use crate::landscape::TILE_H;
 use crate::objects::SpriteCache;
 use crate::scene::Draw;
 use crate::sprite::{Atlas, Batch, SpriteRef};
