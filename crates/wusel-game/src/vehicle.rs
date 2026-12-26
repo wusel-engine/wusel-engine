@@ -10,7 +10,7 @@ use crate::grid::{DIRS, Pos, Spiral, direction_of, opposite};
 use crate::military::{MilEvent, tf};
 use crate::happened::Happened;
 use crate::notices::Notice;
-use crate::world::ground;
+use crate::world::{flag, ground};
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap, HashMap};
@@ -104,6 +104,9 @@ pub const PERIODIC: u32 = 40;
 const SHIP_ROOM: i32 = 10;
 /// Ticks until an idle ship looks around again.
 const SHIP_IDLE: u32 = 8;
+
+/// So far a cart or war machine looks for a place away from houses.
+const LEAVES: usize = 15;
 
 /// What a vehicle is doing.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -1128,10 +1131,15 @@ impl Game {
                     wait = wait.min(10);
                 }
             }
-        } else if is_ship(v.vtype) && matches!(order, Some(Order::None)) {
-            wait = wait.min(SHIP_IDLE);
+        } else if matches!(order, Some(Order::None)) {
             let pos = self.entities.get(id).map(|e| e.pos);
-            if let Some(to) = pos.and_then(|p| self.ship_drift(id, p)) {
+            let to = if is_ship(v.vtype) {
+                wait = wait.min(SHIP_IDLE);
+                pos.and_then(|p| self.ship_drift(id, p))
+            } else {
+                pos.and_then(|p| self.off_the_yard(p))
+            };
+            if let Some(to) = to {
                 if let VWalk::Stepped(t) = self.vehicle_walk(id, to) {
                     wait = t;
                 }
@@ -1151,6 +1159,26 @@ impl Game {
     fn ship_drift(&mut self, id: Id, pos: Pos) -> Option<Pos> {
         self.ensure_water();
         self.ship_makes_room(id, pos).or_else(|| if self.ship_in_the_way(pos) { self.out_of_the_way(id, pos) } else { None })
+    }
+
+    /// An idle cart or war machine does not stay on the yard of a house or right beside one: the
+    /// nearest place it leaves for. `None` = it stays.
+    fn off_the_yard(&self, pos: Pos) -> Option<Pos> {
+        let w = &self.world;
+        let has = |c: Pos, bits: u8| w.inside(c) && w.flags[w.idx(c)] & bits != 0;
+        let taken = |c: Pos| has(c, flag::REPELLING | flag::BLOCKED);
+        let house = |c: Pos| taken(c) && has(c, flag::BUILDING);
+        let around = |c: Pos, rings: usize| Spiral::get().up_to(rings).iter().skip(1).map(move |e| c.offset(e.dx.into(), e.dy.into()));
+        if !taken(pos) && !around(pos, 1).any(house) {
+            return None;
+        }
+        let tiling = self.tiling();
+        let sector = tiling.sector(w, pos);
+        let mut near = Spiral::get().up_to(LEAVES).iter().map(|e| pos.offset(e.dx.into(), e.dy.into()));
+        near.find(|&c| {
+            let free = w.inside(c) && !taken(c) && self.wheeler_fits(c, 0) && self.wheeler_passable(c);
+            free && !around(c, 2).any(house) && tiling.sector(w, c) == sector
+        })
     }
 
     fn ship_makes_room(&mut self, id: Id, pos: Pos) -> Option<Pos> {

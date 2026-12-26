@@ -128,6 +128,9 @@ pub(crate) fn vehicle_set(tribe: u8) -> u32 {
     }
 }
 
+/// The picture of a cart until its donkey has come.
+const CART_BUILD: usize = 46;
+
 pub fn vehicle_job(vtype: u8) -> usize {
     [0usize, 1, 10, 19, 28, 37][(vtype as usize).min(5)]
 }
@@ -616,7 +619,11 @@ fn vehicle_draws(
         dir = d;
         frame = f;
     } else if !v.ready() {
-        fraction = vehicle_progress(g, e, v).max(0.05);
+        // (a cart has no donkey before it yet)
+        if v.vtype == vt::CART {
+            (job, dir) = (CART_BUILD, 2);
+        }
+        fraction = vehicle_progress(g, e, v);
     } else if v.vtype == vt::CART {
         job = if v.loaded() { 37 } else { 38 };
         if moving {
