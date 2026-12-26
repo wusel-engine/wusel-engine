@@ -151,6 +151,15 @@ impl<'a> Reader<'a> {
         if on_own_land { abroad.max(self.s.numbers.home_strength * WHOLE / 100) } else { abroad }
     }
 
+    /// How many bars of gold a player has to have for soldiers that are so strong abroad, in percent.
+    pub fn gold_for(self, player: u8, percent: u32) -> u32 {
+        let first = self.s.numbers.first_gold(self.s.players_for_strength());
+        let wanted = (percent.min(1000) as i32) * WHOLE / 100;
+        let bars = (0..).find(|n: &u32| strength_of(first.saturating_add(*n)) >= wanted).unwrap_or(0);
+        let egyptian = self.s.players.get(usize::from(player)).is_some_and(|p| p.people == People::Egyptian);
+        if egyptian { 2 * bars } else { bars }
+    }
+
     /// The same in thousandths.
     pub fn combat_strength(self, player: u8, on_own_land: bool) -> i32 {
         (self.strength(player, on_own_land) as i64 * 1000 / WHOLE as i64) as i32

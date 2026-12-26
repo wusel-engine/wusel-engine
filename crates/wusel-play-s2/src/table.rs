@@ -1014,6 +1014,7 @@ impl Table {
             Action::ToggleZoom => place.eye.toggle_zoom(land, place.near),
             Action::SwitchLook => self.out.push(Out::SwitchLook),
             Action::Settings => self.out.push(Out::Settings),
+            Action::TryThings => self.out.push(Out::TryThings),
             Action::Report => {
                 let area = [place.area.x, place.area.y, place.area.w, place.area.h];
                 self.out.push(Out::Report { player: place.seat.player, area });

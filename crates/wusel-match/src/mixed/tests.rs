@@ -153,6 +153,55 @@ fn without_towers_a_player_is_out_in_both() {
     assert!(s2.players[1].defeated && mixed.s4.defeated(2) && !s2.players[0].defeated && !mixed.s4.defeated(1));
 }
 
+/// Houses, people and land by hand: each player's by the rules of their own game, and both games
+/// know of it.
+#[test]
+fn changes_by_hand() {
+    use crate::cheats::Trick;
+    use crate::sandbox::Change;
+    let Some((mut m, _)) = begin() else { return };
+    m.play_alone(true);
+    run(&mut m, 20);
+    m.step(&[(1, Order::Cheat(Trick::Switch(true)))]);
+    let number = |typ: BuildingType| BuildingType::ALL.iter().position(|t| *t == typ).unwrap() as u16;
+    let near = |m: &mut Match, player: u8, kind: u16| {
+        let start = m.mixed().unwrap().s4.players[usize::from(player) - 1].start;
+        let count = |m: &Match| m.samples()[usize::from(player) - 1][crate::chronicle::Number::Buildings as usize];
+        let before = count(m);
+        for r in 6..60 {
+            for (dx, dy) in (-r..=r).step_by(3).flat_map(|d| [(d, -r), (d, r), (-r, d), (r, d)]) {
+                let c = start.offset(dx, dy);
+                if !m.mixed().unwrap().s4.world.inside(c) {
+                    continue;
+                }
+                let at = [c.x as u16, c.y as u16];
+                m.step(&[(1, Order::Cheat(Trick::Change { player, at, change: Change::House { kind, site: false } }))]);
+                if count(m) > before {
+                    return at;
+                }
+            }
+        }
+        panic!("no room for {kind} of {player}");
+    };
+    let hut = near(&mut m, 1, number(BuildingType::Woodcutter));
+    let guard = near(&mut m, 1, number(BuildingType::Guardhouse));
+    let tower = near(&mut m, 2, 46);
+    run(&mut m, 60);
+    let mixed = m.mixed().unwrap();
+    let grid = mixed.rest.grid;
+    let node = |at: [u16; 2]| grid.node(Pos::new(at[0].into(), at[1].into()));
+    let s2 = mixed.s2().unwrap();
+    assert!(s2.building_at(node(hut)).is_some() && s2.building_at(node(guard)).is_some());
+    let pairs = mixed.pairs().len();
+    for at in [hut, guard, tower] {
+        m.step(&[(1, Order::Cheat(Trick::Change { player: 1, at, change: Change::Clear }))]);
+    }
+    run(&mut m, 60);
+    let mixed = m.mixed().unwrap();
+    assert_eq!(mixed.pairs().len(), pairs - 2, "the guardhouse and the tower");
+    assert!(mixed.s2().unwrap().building_at(node(hut)).is_none());
+}
+
 /// Soldiers of Settlers IV at a headquarters of Settlers II, in peace and after it.
 #[test]
 fn peace_holds_between_the_games() {

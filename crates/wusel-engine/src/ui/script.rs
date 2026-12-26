@@ -29,6 +29,8 @@ pub struct Msg {
     pub kind: u32,
     /// Remaining decrements, −1 = permanent.
     pub ttl: i32,
+    /// It must be seen, whatever the settings say.
+    pub forced: bool,
     /// Clicked away (still blocks duplicates until it expires).
     pub hidden: bool,
     /// Tick of the match when it came.
@@ -133,7 +135,8 @@ impl Ui {
             return;
         }
         self.messages_changed(false, false);
-        if self.script.messages.iter().all(|m| m.hidden || m.done) {
+        // (the bar is as large as the player has made it)
+        if !self.has_chat() && self.script.messages.iter().all(|m| m.hidden || m.done) {
             self.close_messages();
         }
     }
@@ -205,7 +208,7 @@ impl Ui {
     }
 
     /// A forced message (save, win/lose): not dropped as a duplicate and
-    /// pops the message window open.
+    /// pops the message window open (the folded bar has a line for it).
     pub fn push_forced(&mut self, text: String) {
         self.push_msg(text, None, 165, false, true);
     }
@@ -234,6 +237,7 @@ impl Ui {
             icon,
             kind: 0,
             ttl: if permanent { -1 } else { MSG_TTL },
+            forced,
             hidden: false,
             tick,
             done: false,
@@ -252,12 +256,17 @@ impl Ui {
         if self.script.tutorial_game {
             return;
         }
-        let open = self.message_window().is_some() || self.news.open;
-        // "Show messages" (PopupAllMsgs): every update pops the window open (the closed bar has a
+        let bar = self.has_chat();
+        let open = if bar { !self.news.is_folded() } else { self.message_window().is_some() };
+        // "Show messages" (PopupAllMsgs): every update pops the window open (the folded bar has a
         // line for it: `news`)
-        let urgent = urgent || (new && crate::settings::get().show_messages && !self.has_chat());
+        let urgent = urgent || (new && crate::settings::get().show_messages && !bar);
         if urgent && !open {
-            self.open_messages();
+            if bar {
+                self.script.blink = true;
+            } else {
+                self.open_messages();
+            }
             return;
         }
         if n > 0 && !open {
@@ -309,12 +318,6 @@ impl Ui {
 
     /// Show the message window (replaces the icon).
     pub(super) fn open_messages(&mut self) {
-        if self.has_chat() {
-            self.news.open = true;
-            self.script.blink = false;
-            self.open.retain(|d| d.container != 59);
-            return;
-        }
         let c = self.message_container();
         let x = self.container(c).map_or(206, |k| k.x as i32);
         self.place_bottom(c, x);
@@ -329,13 +332,12 @@ impl Ui {
         if let Some(c) = self.message_window() {
             self.open.retain(|d| d.container != c);
         }
-        self.news.open = false;
         self.script.blink = false;
         self.show_message_icon();
     }
 
     fn show_message_icon(&mut self) {
-        if self.script.tutorial_game || self.message_window().is_some() || self.news.open {
+        if self.script.tutorial_game || self.message_window().is_some() || self.has_chat() {
             return;
         }
         self.place_bottom(59, 209);
