@@ -472,6 +472,9 @@ pub struct Tweaks {
     /// Market places and ports call bearers for their own goods while others bring goods to
     /// them, and keep room for what comes. (The original's wait until nobody comes any more.)
     pub trade_both_ways: bool,
+    /// What is to leave a market place or port shares all its places, not three for each good, and
+    /// goods that nobody fetches there are put beside it when others find no place.
+    pub market_room: bool,
     /// Room between two signs of geologists: 0 a cell as in the original, 1 none, 2 three cells.
     /// With 1 and 2 the first one stands where he is sent to, not above it.
     pub sign_room: u8,

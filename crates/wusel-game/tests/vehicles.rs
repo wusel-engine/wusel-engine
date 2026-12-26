@@ -1408,3 +1408,55 @@ fn full_market_places_do_not_block_each_other() {
         assert!(half.iter().all(|&n| n > 0), "{both:?}");
     }
 }
+
+/// A market place gets eight piles of stones that nobody needs, then boards are to come. Slots with
+/// stones for export at once at most, boards that came, stones beside the place in the end, and
+/// whether all goods are still there.
+fn a_full_market(market_room: bool) -> Option<(usize, u32, u32, bool)> {
+    let mut g = game("Map/Campaign/roman01.map")?;
+    g.tweaks.market_room = market_room;
+    let start = g.players[0].start;
+    let a = place_near(&mut g, 1, bt("MARKETPLACE"), start, 40).expect("market A");
+    let ap = g.entities.get(a).unwrap().pos;
+    let b = place_near(&mut g, 1, bt("MARKETPLACE"), ap.offset(24, 16), 40).expect("market B");
+    let bp = g.entities.get(b).unwrap().pos;
+    let (stone, board) = (gd("STONE"), gd("BOARD"));
+    let piles = |g: &Game| g.entities.building(a).unwrap().piles.iter().filter(|&&p| g.entities.pile(p).is_some_and(|p| p.good == stone)).count();
+    give(&mut g, 1, ap, stone, 64);
+    cmd(&mut g, 1, Command::SetTradeTarget { id: a, target: b });
+    cmd(&mut g, 1, Command::SetTradeOrder { id: a, good: stone, count: 64 });
+    for _ in 0..6 {
+        let p = g.free_cell_near(ap.offset(-3, 3)).unwrap();
+        g.spawn_settler(1, 60, p);
+    }
+    let mut most = 0;
+    run_until(&mut g, 40_000, |g| {
+        most = most.max(piles(g));
+        lying(g, b, stone) == 64
+    })
+    .expect("all stones are there");
+    give(&mut g, 1, ap, board, 24);
+    let all = (all_of(&g, stone), all_of(&g, board));
+    cmd(&mut g, 1, Command::SetTradeOrder { id: a, good: board, count: 24 });
+    run(&mut g, 15_000);
+    let beside = (g.entities.iter().filter(|e| e.alive && e.pos.dist(bp) < 16))
+        .filter_map(|e| g.entities.pile(e.id).filter(|p| p.role == wusel_game::entity::PileRole::Anywhere && p.good == stone))
+        .map(|p| u32::from(p.amount))
+        .sum();
+    // (donkeys carry some)
+    let kept = all_of(&g, stone) <= all.0 && all_of(&g, board) <= all.1 && lying(&g, b, stone) + beside == 64;
+    Some((most, lying(&g, b, board), beside, kept))
+}
+
+/// In the original a market place full of what nobody needs takes in nothing else for ever, and one
+/// good gets three of the eight places of the one that sends it.
+#[test]
+fn a_full_market_place_makes_room() {
+    let (Some(original), Some(room)) = (a_full_market(false), a_full_market(true)) else { return };
+    eprintln!("slots, boards that came, stones beside: original {original:?}, with room {room:?}");
+    assert_eq!((original.1, original.2), (0, 0), "nothing comes any more");
+    assert!(original.0 <= 3 && room.0 > 3, "{} and {} slots", original.0, room.0);
+    assert_eq!(room.1, 24, "all boards came");
+    assert!((8..=24).contains(&room.2), "{} stones beside it", room.2);
+    assert!(original.3 && room.3, "nothing is lost");
+}

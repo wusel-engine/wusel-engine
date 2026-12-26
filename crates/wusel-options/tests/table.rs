@@ -90,6 +90,7 @@ fn shared_or_personal() {
         "cheats",
         "blow_counts",
         "trade_both_ways",
+        "market_room",
         "small_repairs",
         "sites_first",
         "site_settings",

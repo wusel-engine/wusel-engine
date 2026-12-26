@@ -22,8 +22,11 @@ use std::collections::BTreeMap;
 
 /// Ticks between two looks of a trade building at its goods and bearers.
 const PACE: u32 = 14;
-/// Slots with one good for export at most.
+/// Slots with one good for export at most (without `Tweaks::market_room`).
 const EXPORT_SLOTS: usize = 3;
+/// So many full piles of a good are put beside a trade building to make room (`Tweaks::market_room`),
+/// and so far from it they count.
+const BESIDE: (u32, i32) = (3, 14);
 /// Slots kept for what others send (`Tweaks::trade_both_ways`).
 const IMPORT_SLOTS: usize = 2;
 /// Goods ordered "continuously".
@@ -497,8 +500,9 @@ impl Game {
             // (a way there may be gone: then the goods wait here, and so does the bearer)
             let way = target != 0 && self.trade_possible(b, target);
             let target_open = way && self.trade_open(target);
+            let most = self.trade_share(b);
             for g in 1..good::COUNT as u8 {
-                self.trade_ask(b, g);
+                self.trade_ask(b, g, most);
             }
             if target_open {
                 self.trade_call(b, target);
@@ -507,6 +511,9 @@ impl Game {
                 self.trade_load(b, target);
             }
             self.trade_unload(b);
+            if self.tweaks.market_room {
+                self.trade_make_room(b);
+            }
             if target_open && self.tweaks.trade_both_ways {
                 // whoever brought something is the first to take something back
                 self.trade_call(b, target);
@@ -516,8 +523,8 @@ impl Game {
     }
 
     /// The export slots of `b` for good `g`: what has been brought here counts,
-    /// the rest is asked for in at most [`EXPORT_SLOTS`] slots.
-    fn trade_ask(&mut self, b: Id, g: u8) {
+    /// the rest is asked for in at most `most` slots.
+    fn trade_ask(&mut self, b: Id, g: u8, most: usize) {
         let t = &self.veh.trade[&b];
         let i = g as usize;
         if t.orders[i] == 0 {
@@ -554,11 +561,11 @@ impl Game {
                 t.orders[i] = t.orders[i].saturating_sub(k as u8);
                 open -= k;
             }
-            if exports.len() >= EXPORT_SLOTS || open == 0 {
+            if exports.len() >= most || open == 0 {
                 return;
             }
         }
-        if exports.len() >= EXPORT_SLOTS {
+        if exports.len() >= most {
             return;
         }
         for &p in &exports {
@@ -581,7 +588,7 @@ impl Game {
             return;
         }
         for p in free {
-            if exports.len() >= EXPORT_SLOTS || open == 0 || spare == 0 {
+            if exports.len() >= most || open == 0 || spare == 0 {
                 return;
             }
             spare -= 1;
@@ -595,6 +602,86 @@ impl Game {
                 open -= k;
             }
         }
+    }
+
+    /// Slots with one good for export at most. With `Tweaks::market_room` the goods that are to
+    /// leave, and are there to be brought, share all of them.
+    fn trade_share(&self, b: Id) -> usize {
+        if !self.tweaks.market_room {
+            return EXPORT_SLOTS;
+        }
+        let orders = &self.veh.trade[&b].orders;
+        if orders.iter().all(|&n| n == 0) {
+            return EXPORT_SLOTS;
+        }
+        let mut here = [false; good::COUNT];
+        for p in self.export_slots(b) {
+            if let Some(s) = self.entities.pile(p) {
+                here[usize::from(s.good)] = true;
+            }
+        }
+        let eco = self.entity_eco(b);
+        let owner = self.entities.get(b).map_or(0, |e| e.owner);
+        for e in self.entities.of(owner).filter(|e| e.alive) {
+            if let Kind::Pile(p) = &e.kind {
+                let g = usize::from(p.good);
+                here[g] |= orders[g] > 0 && !here[g] && p.available() > 0 && self.pile_offered(e.id) && self.eco_of(e.pos) == eco;
+            }
+        }
+        let goods = here[1..].iter().filter(|x| **x).count();
+        (self.trade_slots(b).len() / goods.max(1)).max(1)
+    }
+
+    /// Goods that others send here find no place, as all of them are taken by such as nobody
+    /// fetches (`Tweaks::market_room`): those of one slot are put beside the building, unless many
+    /// of them lie there already.
+    fn trade_make_room(&mut self, b: Id) {
+        let mut waits = [false; good::COUNT];
+        for (&from, t) in &self.veh.trade {
+            if self.trade_target(from) != b || !self.trade_open(from) {
+                continue;
+            }
+            for p in self.export_slots(from) {
+                if let Some(s) = self.entities.pile(p).filter(|s| s.amount > 0) {
+                    waits[usize::from(s.good)] |= t.leave[usize::from(s.good)] > 0;
+                }
+            }
+        }
+        for t in self.trips().iter().filter(|t| t.to == b && matches!(t.leg, leg::TO_TARGET | leg::UNLOADING)) {
+            for (g, n) in self.trade_goods_of(t.id) {
+                waits[usize::from(g)] |= n > 0;
+            }
+        }
+        waits[0] = false;
+        let stuck: Vec<usize> = (1..good::COUNT).filter(|&g| waits[g] && self.trade_space(b, g as u8) == 0).collect();
+        let Some(flag) = self.flag_of(b).filter(|_| !stuck.is_empty()) else { return };
+        let owner = self.entities.get(b).map_or(0, |e| e.owner);
+        let mut about = [0u32; good::COUNT];
+        for e in self.entities.of(owner).filter(|e| e.alive && e.pos.dist(flag) <= BESIDE.1) {
+            if let Kind::Pile(p) = &e.kind {
+                about[usize::from(p.good)] += if p.role == PileRole::Anywhere { u32::from(p.amount) } else { 0 };
+            }
+        }
+        let limit = BESIDE.0 * self.numbers().pile as u32;
+        let imports = &self.veh.trade[&b].imports;
+        let mut slots = [0u8; good::COUNT];
+        let mut lying: Vec<(Id, usize, u8)> = Vec::new();
+        for &p in imports {
+            if let Some(s) = self.entities.pile(p).filter(|s| s.good != 0) {
+                slots[usize::from(s.good)] += 1;
+                // (nobody is on his way to them, nor with more of them)
+                if s.leaving == 0 && s.coming == 0 && s.amount > 0 {
+                    lying.push((p, usize::from(s.good), s.amount));
+                }
+            }
+        }
+        // a slot of the good that has the most of them
+        lying.retain(|&(_, g, n)| about[g] + u32::from(n) <= limit && stuck.iter().any(|&x| x != g));
+        let Some(&(p, g, n)) = lying.iter().max_by_key(|&&(p, g, n)| (slots[g], n, std::cmp::Reverse(p))) else { return };
+        self.entities.pile_mut(p).unwrap().amount = 0;
+        self.release_slot_if_empty(p);
+        self.veh.trade.get_mut(&b).unwrap().imports.retain(|&x| x != p);
+        self.drop_goods(flag, g as u8, n);
     }
 
     /// How many more slots may take goods for export. While another trade building sends to
