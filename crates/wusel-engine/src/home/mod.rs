@@ -797,7 +797,7 @@ impl Home {
             Some(view) => {
                 self.shell.window = self.look.skin.window();
                 let ready = self.maps.done && (!view.framed || self.clock > SETTLED && !self.is_drawing());
-                self.shell.go_on(dt, &self.menu.world.maps, ready, view);
+                self.shell.go_on(dt, &self.menu.world.maps, ready, view, self.menu.world.alone());
             }
             None => self.shell.rest(dt, self.starting.is_some()),
         }

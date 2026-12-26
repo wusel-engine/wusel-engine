@@ -67,9 +67,9 @@ fn played() -> String {
     settings::get().last_tribe.unwrap_or_default()
 }
 
-/// This game can lend its menu.
+/// This game can lend its menu: ours for it needs nothing of its files, not even its name.
 fn lends(g: GameId) -> bool {
-    files::folder(g).is_some_and(|f| Original::is_there(g, &f))
+    files::folder(g).is_some_and(|f| options::on("menus_drawn") || Original::is_there(g, &f))
 }
 
 /// The original game whose menu it is: of the match it lies over, else the one chosen last, else
@@ -175,7 +175,8 @@ impl Which {
                     None => Which::Ours(0).skin(unit),
                 }
             }
-            Which::Drawn(g, language) => match files::folder(g).and_then(|f| Original::new(g, &f, language)) {
+            // (it needs nothing of what an old menu was made of)
+            Which::Drawn(g, language) => match files::folder(g).map(|f| Original::with(g, &f, language, "")) {
                 Some(o) => Rc::new(o.drawn()),
                 None => Which::Ours(0).skin(unit),
             },

@@ -450,6 +450,7 @@
  "On small screens the pages of the menu use the whole screen.": "在小屏幕上，菜单页面会占满整个屏幕。",
  "Settlers IV: the Gold Edition and the History Edition now play by the same numbers, also in network matches: a fisher's working area is 20 instead of 8, a Trojan healer sees less far, and Trojan bowmen have more health in matches with others.": "《工人物语4》：黄金版和历史版现在使用相同的数值，联机时也一样：渔夫的工作范围由 8 改为 20，特洛伊医馆的视野变小，特洛伊弓箭手在与他人对战时生命值更高。",
  "Settlers IV: the rings of a fisher's working area go on over the water.": "《工人物语4》：渔夫工作范围的圆环现在也会显示在水面上。",
+ "Dragging the land with the right mouse button on Windows is no longer held up when the hand is quick or the picture slow. On remote desktops and in virtual machines, the land goes on by itself at the edge of the window.": "在 Windows 上用鼠标右键拖动地图时，即使手很快或画面较慢也不会再卡住。在远程桌面和虚拟机中，地图会在窗口边缘自动继续移动。",
  "Where you open or join a match, a small button tells how to play over the internet without setting anything up. Refuse it once and it is gone (Options, General).": "在你创建或加入对局的地方，一个小按钮会告诉你如何无需设置就能通过互联网游玩。拒绝一次它就会消失（选项，常规）。",
  "If a game is here in two editions, what one lacks is read from the other: music, films, texts and maps. The page of your games says what.": "如果同一款游戏有两个版本，一个版本缺少的内容会取自另一个：音乐、影片、文字和地图。你的游戏页面会说明具体是什么。",
  "The setup of a game that you downloaded from GOG can be handed over as it is (\"Games and add-ons\", \"Add a file\", or drop it on the window): its files are read, nothing is installed or started.": "从 GOG 下载的游戏安装程序可以直接交给我们（“游戏与附加内容”，“添加文件”，或拖到窗口上）：只读取其中的文件，不安装也不运行任何东西。",

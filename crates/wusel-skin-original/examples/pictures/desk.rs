@@ -54,7 +54,7 @@ pub fn folder(game: GameId) -> Option<PathBuf> {
     };
     let all = std::env::var_os(variable)?;
     // (the folder itself may have a colon in it on Windows)
-    std::env::split_paths(&all).find(|f| Original::new(game, f, "en").is_some())
+    std::env::split_paths(&all).find(|f| if drawn() { f.is_dir() } else { Original::new(game, f, "en").is_some() })
 }
 
 /// The menu of a game that has all others as guests.
