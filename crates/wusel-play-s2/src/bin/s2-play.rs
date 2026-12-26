@@ -22,7 +22,7 @@
 //! - `--watch`: the first seat sees everything and plays nobody
 //! - `--shot FILE`, `--size WxH`, `--zoom Z`, `--center X,Y` (a node)
 //! - `--frames DIR --every N --count C`: a picture every N game frames
-//! - `--look s4`, `--preset vanilla|plus|recommended`, `--language en|de|fr`
+//! - `--look s4`, `--preset vanilla|classic|modern`, `--language en|de|fr`
 //! - `--client`: with the buttons that need the game around it, such as its settings
 //! - `--open WINDOW`: main, map, stock, node, house and so on; again for more
 //! - `--device mouse|pad|touch`: what the people play with

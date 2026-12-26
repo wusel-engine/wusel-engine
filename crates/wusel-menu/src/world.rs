@@ -20,6 +20,7 @@ use wusel_match::{
     starts::Spots,
 };
 pub use crate::memory::{Left, Memory, NewMap, Plan, Random};
+pub use crate::pages::my_starts::{MOST as MOST_STARTS, MyStart};
 pub use crate::pages::shelf::Kept;
 pub use wusel_options::Mark;
 use wusel_stats::{Changes, Stat, Subject, Unit};
@@ -63,6 +64,10 @@ pub struct World {
     pub memory: Memory,
     /// Matches that somebody has given a name.
     pub plans: Vec<Plan>,
+    /// What somebody sets in every match of Settlers IV, at most [`MOST_STARTS`].
+    pub starts: Vec<MyStart>,
+    /// What is set in the match below, for its people; `None`: there is no such match.
+    pub start_now: Option<MyStart>,
 
     /// The match that is being arranged, alone or with others. The menu
     /// changes it for the host; for a guest the client puts in what the host
@@ -163,6 +168,8 @@ pub struct World {
     pub own_copies: Option<OwnCopies>,
     /// Everything in one folder, to take along. `None`: not here, as on a phone.
     pub edition: Option<Edition>,
+    /// Where everything lies. `None`: there is nothing to say about it, as on a phone.
+    pub places: Option<Places>,
     /// A button of the platform on the start page: name and help.
     pub extra: Option<(String, String)>,
 
@@ -278,6 +285,16 @@ pub struct Installing {
     pub newest: Option<(String, u64)>,
     /// Somebody wants the one in this file all the same.
     pub keeps_own: bool,
+    /// Settings and savegames from before that this way would go on with ([`Installing::older`]),
+    /// and whether they are put aside instead.
+    pub before: [Option<Older>; 2],
+    pub afresh: bool,
+    /// The games that were found, to come along as copies; `used`: it is one already.
+    pub games: OwnCopies,
+    /// How much fits where the program goes, for both ways.
+    pub room: [Option<u64>; 2],
+    /// Where the older ones are now.
+    pub aside: Option<PathBuf>,
     /// The version that is there now, if it could not be the newest.
     pub got: Option<String>,
     /// It is being done: how much of it (0 to 1).
@@ -288,7 +305,26 @@ pub struct Installing {
     pub failed: Option<String>,
 }
 
+/// Settings and savegames that are there already.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Older {
+    pub folder: String,
+    pub bytes: u64,
+    /// They are in the usual place, and the program is to have them in its own folder.
+    pub elsewhere: bool,
+}
+
 impl Installing {
+    /// What was there before, for the way with everything in one folder or the other one.
+    pub fn older(&self, portable: bool) -> Option<&Older> {
+        self.before[usize::from(portable)].as_ref()
+    }
+
+    /// Which games could come along. (A copy that the program would find anyway need not.)
+    pub fn offers(&self, portable: bool) -> bool {
+        self.games.rows.iter().any(|r| portable || !r.used)
+    }
+
     /// The newer version that goes there instead of the one in this file.
     pub fn takes(&self) -> Option<&str> {
         self.newest.as_ref().filter(|_| !self.keeps_own).map(|n| &*n.0)
@@ -317,6 +353,8 @@ pub struct Keeping {
     pub off: Option<String>,
     /// It is being copied: how much (0 to 1).
     pub progress: Option<f32>,
+    /// Where everything was before, and how large that is, if nobody has said yet whether it may go.
+    pub old: Option<(String, u64)>,
 }
 
 /// What this machine can bear, for warnings only.
@@ -459,9 +497,28 @@ pub struct OwnCopy {
     pub on: bool,
     /// The folder it is from is not there any more.
     pub gone: bool,
+    /// What another edition on this computer has besides, for a copy that is to stand alone.
+    pub lacks: Option<Lacks>,
+}
+
+/// How many files of what.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Lacks {
+    pub maps: usize,
+    pub films: usize,
+    pub sounds: usize,
+    pub pictures: usize,
+    /// Languages.
+    pub texts: usize,
+    pub bytes: u64,
 }
 
 impl OwnCopies {
+    /// The copies that another edition has more for.
+    pub fn poorer(&self) -> impl Iterator<Item = (&OwnCopy, &Lacks)> {
+        self.rows.iter().filter_map(|r| Some((r, r.lacks.as_ref()?)))
+    }
+
     /// What is to be copied.
     pub fn wanted(&self) -> impl Iterator<Item = &OwnCopy> {
         self.rows.iter().filter(|r| r.on && !r.done)
@@ -481,6 +538,42 @@ impl OwnCopy {
     pub fn left(&self) -> u64 {
         self.bytes.saturating_sub(self.begun)
     }
+}
+
+/// Where everything of ours lies on this computer.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Places {
+    /// Program, settings, savegames …
+    pub ours: Vec<Lies>,
+    /// What can go.
+    pub spare: Vec<Lies>,
+    /// We are still looking how large it is.
+    pub looking: bool,
+    /// It is being taken away.
+    pub busy: bool,
+    /// Whether the player's downloads were looked through, too; `None`: there is no such folder.
+    pub downloads: Option<bool>,
+}
+
+impl Places {
+    pub fn ticked(&self) -> Vec<&Lies> {
+        self.spare.iter().filter(|l| l.on).collect()
+    }
+}
+
+/// Something of ours in a folder.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Lies {
+    /// `saves`; of what can go `copy:<folder>`: the menu has a text for what is before the colon.
+    pub id: String,
+    /// A game, a version, a folder.
+    pub name: String,
+    pub folder: PathBuf,
+    pub bytes: u64,
+    /// Somebody would miss it: settings and savegames.
+    pub dear: bool,
+    /// Ticked.
+    pub on: bool,
 }
 
 /// The program, the games and all that is the player's, in one folder or file.

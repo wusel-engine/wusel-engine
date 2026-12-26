@@ -472,6 +472,12 @@ impl Playback {
         self.panels.iter().map(Rect::bottom).fold(0.0, f32::max)
     }
 
+    /// For fingers it is always there, open or as a handle, and has the time on it: no other clock has
+    /// to tell it. (With a mouse it comes and goes.)
+    pub fn tells_time(&self) -> bool {
+        self.ui.screen().touch && self.shown.is_some()
+    }
+
     /// What the buttons of a controller mean before anything else, for one of the people here.
     pub fn contexts(&self, v: &dyn Timeline, seat: usize) -> &'static [Context] {
         // (while everybody chooses, there is nothing else to do)

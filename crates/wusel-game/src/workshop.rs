@@ -25,6 +25,9 @@ pub struct Workshop {
     pub last: u8,
 }
 
+/// The direction of every new cart and war machine.
+const FACES: u8 = 2;
+
 pub fn is_shipyard(btype: u16) -> bool {
     building::canonical(btype) == building::SHIPYARDA
 }
@@ -103,8 +106,8 @@ impl Game {
             .map_or(at, |n| at.offset(n.x, n.y))
     }
 
-    /// Where the next vehicle of `vtype` is built: next to the worker's
-    /// building spot (land) or at the shipyard's berth.
+    /// Where the next vehicle of `vtype` is built: on the yard of the hall or at the berth of
+    /// the shipyard, as soon as nothing stands there.
     fn workshop_spot(&self, id: Id, vtype: u8) -> Option<Pos> {
         let e = self.entities.get(id)?;
         let b = self.entities.building(id)?;
@@ -136,23 +139,9 @@ impl Game {
             }
             fallback
         } else {
-            let cells: Vec<Pos> = sp
-                .up_to(5)
-                .iter()
-                .map(|s| p.offset(s.dx as i32, s.dy as i32))
-                .filter(|&c| c != p && self.wheeler_fits(c, 0))
-                .collect();
-            let off_house = |c: &Pos| {
-                (0..7u8).all(|k| {
-                    let q = if k == 6 { *c } else { c.step(k) };
-                    self.world.flags[self.world.idx(q)] & crate::world::flag::BUILDING == 0
-                })
-            };
-            cells
-                .iter()
-                .copied()
-                .find(off_house)
-                .or(cells.first().copied())
+            // on its yard, once the last one has left
+            let yard = e.pos.offset(info.working_pos.0.into(), info.working_pos.1.into());
+            self.wheeler_fits(yard, 0).then_some(yard)
         }
     }
 
@@ -184,11 +173,12 @@ impl Game {
             if let Some(vtype) = pick {
                 if let Some(spot) = self.workshop_spot(id, vtype) {
                     if let Some(vid) = self.create_vehicle(owner, vtype, spot) {
-                        if is_ship(vtype) {
-                            let lies = crate::shore::ship_lies(b.btype).unwrap_or_else(|| self.rng.modulo(6) as u8);
-                            if let Some(v) = self.entities.vehicle_mut(vid) {
-                                v.dir = lies;
-                            }
+                        let lies = match is_ship(vtype) {
+                            true => crate::shore::ship_lies(b.btype).unwrap_or_else(|| self.rng.modulo(6) as u8),
+                            false => FACES,
+                        };
+                        if let Some(v) = self.entities.vehicle_mut(vid) {
+                            v.dir = lies;
                         }
                         let tribe = self.tribe_of(owner);
                         let need = self.vehicle_info(tribe, vtype).map_or([1, 1], |i| {

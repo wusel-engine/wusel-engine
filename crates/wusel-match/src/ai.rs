@@ -440,6 +440,16 @@ pub enum Thought {
     NeedsLand,
 }
 
+/// What a brain finds again in a savegame of any other version, too ([`Brain::lasting`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Lasting {
+    /// Of what it is, for whoever has to know whether it is still the same.
+    pub of: u64,
+    /// In a form that later versions can read.
+    pub notes: String,
+}
+
 /// One computer player in one match.
 pub trait Brain: Send {
     /// Called after every tick, 14 to 20 times a second: spread out what takes
@@ -456,6 +466,15 @@ pub trait Brain: Send {
     fn memory(&self) -> Vec<u8> {
         Vec::new()
     }
+
+    /// What it wants to find again whatever version loads the savegame; [`Brain::memory`] is only
+    /// for the same one.
+    fn lasting(&self) -> Option<Lasting> {
+        None
+    }
+
+    /// Before its first thought: what [`Brain::lasting`] has said, there or in another version.
+    fn recall(&mut self, _: &Lasting) {}
 
     /// What it is about to do, the most important things first.
     fn thoughts(&self) -> Vec<Thought> {
