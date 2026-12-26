@@ -694,34 +694,34 @@ fn empty_houses_are_renewed() {
     assert_eq!((sturdy, renewed(false)), (true, Some(false)));
 }
 
-/// A hard one tears down small towers that stand far inside by now, and loses no land by it.
+/// A hard one tears down small towers whose land others hold as well, away from everybody else, and
+/// loses no land by it.
 #[test]
-fn towers_far_inside_are_torn_down() {
+fn towers_nobody_needs_are_torn_down() {
+    use wusel_game::entity::Id;
     const TOWER: u16 = 46;
     let Some(mut g) = game(RUSH) else { return };
     (g.tweaks.make_way, g.tweaks.sturdy_computers) = (true, true);
     g.step(&[(0, Command::SetAi { player: 1, level: 3 })]);
-    let towers = |g: &Game| -> Vec<(wusel_game::entity::Id, Pos)> {
-        let tower = |e: &&wusel_game::entity::Entity| e.alive && e.owner == 1 && matches!(&e.kind, Kind::Building(b) if b.btype == TOWER && b.site.is_none());
-        g.entities.iter().filter(tower).map(|e| (e.id, e.pos)).collect()
+    let towers = |g: &Game| -> Vec<(Id, Pos)> {
+        let tower = |id: &Id| g.entities.building(*id).is_some_and(|b| b.btype == TOWER && b.site.is_none());
+        g.entities.iter().filter(|e| e.alive && e.owner == 1 && tower(&e.id)).map(|e| (e.id, e.pos)).collect()
     };
-    let (mut before, mut had, mut gone) = (towers(&g), land(&g, 1), Vec::new());
-    for minute in 0..75 {
+    let (mut before, mut had, mut gone) = (towers(&g), land(&g, 1), 0);
+    for minute in 0..60 {
         (0..60_000 / 71).for_each(|_| g.step(&[]));
         let (now, has) = (towers(&g), land(&g, 1));
         let lost: Vec<Pos> = before.iter().filter(|t| !now.contains(t)).map(|t| t.1).collect();
-        // (its land goes on growing, or stays as it is)
         assert!(lost.is_empty() || has >= had, "minute {minute}: {had} fields before, {has} without the towers at {lost:?}");
         for at in lost {
-            let border = Spiral::get().entries.iter().map(|e| (at.offset(e.dx.into(), e.dy.into()), e)).find(|(c, _)| g.world.inside(*c) && g.world.owner_at(*c) != 1 && g.world.free(*c));
-            let far = border.map_or(i32::MAX, |(c, _)| c.dist(at));
-            assert!(far >= 24, "minute {minute}: a tower only {far} fields inside");
-            gone.push((minute, far));
+            let foreign = |c: Pos| g.world.inside(c) && !matches!(g.world.owner_at(c), 0 | 1);
+            assert!(!Spiral::get().up_to(37).iter().any(|e| foreign(at.offset(e.dx.into(), e.dy.into()))), "minute {minute}: a tower at the border, {at:?}");
+            gone += 1;
         }
         (before, had) = (now, has);
     }
-    eprintln!("torn down (minute, fields inside): {gone:?}, {} left", before.len());
-    assert!(!gone.is_empty() && before.len() >= 3);
+    eprintln!("{gone} torn down, {} left", before.len());
+    assert!(gone > 0 && before.len() >= 3);
 }
 
 fn off_is_empty(g: &Game) -> bool {

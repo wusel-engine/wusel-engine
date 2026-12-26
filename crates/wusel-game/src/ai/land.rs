@@ -11,9 +11,8 @@ use crate::game::{Command, Game};
 use crate::grid::{Pos, Spiral};
 use crate::ids::{good, settler::CARRIER};
 use crate::specialists::{GEOLOGIST, PIONEER, SABOTEUR, is_sign};
-use crate::world::ground;
 
-/// A tower stands inside if everything so far beyond its own claim is ours, too.
+/// A tower stays if anybody else's land begins so far beyond its own claim.
 const BEYOND: i32 = 12;
 /// Every which cell around a tower is looked at.
 const STEP: usize = 5;
@@ -37,23 +36,31 @@ const SPARE_IRON: u32 = 8;
 const OUT: u32 = 3 * 840;
 
 impl EcoAi {
-    /// One tower at a time whose land others hold now: the soldier and half of the stones and
-    /// boards are of more use elsewhere. (The land stays.) Where somebody could come from the sea
-    /// it is kept.
+    /// One small tower at a time whose land other manned ones hold, too, and that is far from
+    /// anybody else's: the soldier, the ground and half of the stones and boards are of more use
+    /// elsewhere. (No land is lost by it, and nobody can take what the others hold.)
     pub(super) fn tear_down(&self, g: &mut Desk, player: u8, pa: &PlayerAi) {
-        let reach = g.numbers().territory_reach(b::SMALLTOWER) + BEYOND;
-        let inside = |at: Pos| {
-            let cells = Spiral::get().up_to(reach as usize).iter().step_by(STEP).map(|e| at.offset(e.dx.into(), e.dy.into()));
-            cells.filter(|c| g.world.inside(*c)).all(|c| {
-                let i = g.world.idx(c);
-                let sea = ground::is_water(g.world.ground[i]) && g.world.ground[i] >> 4 == 0;
-                !sea && (g.world.owner[i] == player || g.world.blocked(c))
+        let reach = g.numbers().territory_reach(b::SMALLTOWER);
+        let manned = g.mil.towers.iter().filter(|(_, t)| t.occupied);
+        // (a claim is round, not six-sided: so far it goes in every direction)
+        let holds = |(&id, t): (&Id, &crate::military::Tower)| {
+            let e = g.entities.get(id).filter(|e| e.alive && e.uid == t.uid && e.owner == player)?;
+            Some((id, e.pos, g.numbers().territory_reach(g.entities.building(id)?.btype) * 8 / 10))
+        };
+        let towers: Vec<(Id, Pos, i32)> = manned.filter_map(holds).collect();
+        let spare = |id: Id, at: Pos| {
+            let near: Vec<_> = towers.iter().filter(|t| t.0 != id && t.1.dist(at) <= 2 * reach).collect();
+            let cells = Spiral::get().up_to((reach + BEYOND) as usize).iter().step_by(STEP).map(|e| at.offset(e.dx.into(), e.dy.into()));
+            cells.filter(|c| g.world.inside(*c)).all(|c| match g.world.owner[g.world.idx(c)] {
+                0 => true,
+                o if o == player => c.dist(at) > reach || near.iter().any(|t| t.1.dist(c) <= t.2),
+                _ => false,
             })
         };
-        let towers = || pa.census.buildings.iter().filter(|x| x.btype == b::SMALLTOWER && x.built);
-        let old = towers().filter(|x| pa.census.occupied.contains(&(x.id, x.uid)) && x.pos.dist(pa.base) > HOME);
         let quiet = |at: Pos| super::mil::MilAi::influence(&super::mil::MilAi::units(g), at, 2 * reach, |o| g.enemies(player, o)) == 0;
-        let Some(id) = old.filter(|x| g.entities.building(x.id).is_some()).find(|x| inside(x.pos) && quiet(x.pos)).map(|x| x.id) else { return };
+        let small = |id: Id| g.entities.building(id).is_some_and(|x| x.btype == b::SMALLTOWER);
+        let old = towers.iter().filter(|t| small(t.0) && t.1.dist(pa.base) > HOME);
+        let Some(id) = old.filter(|t| spare(t.0, t.1)).find(|t| quiet(t.1)).map(|t| t.0) else { return };
         g.ai_cmd(player, Command::Demolish { id });
     }
 
