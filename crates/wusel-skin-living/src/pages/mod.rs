@@ -130,11 +130,11 @@ fn hints(page: &Page) -> Option<Node> {
 
 /// Item as a word at the foot of a page.
 fn word(i: &Item) -> Node {
-    named(i, 1)
+    word_in(i, 1)
 }
 
 /// The same with its name in up to so many lines.
-fn named(i: &Item, lines: u16) -> Node {
+fn word_in(i: &Item, lines: u16) -> Node {
     let mut kids = Vec::new();
     if let Some(p) = i.pic {
         kids.push(picture(p, 56.0, 40.0));
@@ -157,7 +157,7 @@ fn peg(i: &Item) -> Node {
 
 /// The same where even one of them hardly has room: a long name takes two lines.
 fn narrow_peg(i: &Item) -> Node {
-    held(i, named(i, 2).plate(Plate::Button))
+    held(i, word_in(i, 2).plate(Plate::Button))
 }
 
 /// Too long for a flag about so wide.
