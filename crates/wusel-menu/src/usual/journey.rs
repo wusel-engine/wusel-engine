@@ -222,7 +222,7 @@ fn tall_as(all: &[&str], wide: f32, times: f32, theme: &Theme) -> f32 {
     let look = &theme.texts[Role::Body as usize];
     let size = (look.size * times).round();
     // (in long texts letters take a little less than a name may need)
-    let lines: usize = all.iter().flat_map(|p| p.split('\n')).map(|l| lines_of(l, wide, size * look.wide * 0.9).unwrap_or(2)).sum();
+    let lines: usize = all.iter().flat_map(|p| p.split('\n')).map(|l| lines_of(l, wide, size * look.wide * 0.87).unwrap_or(2)).sum();
     lines as f32 * (size * look.line).ceil() + APART * all.len().saturating_sub(1) as f32
 }
 
@@ -332,7 +332,9 @@ pub(super) fn campaign(page: &Page, parts: &mut Parts, room: &Room, theme: &Them
     let slots = ["main", "story", "act", "help", "difficulty"];
     let own = page.part("act").is_some_and(|b| matches!(b, Body::Items(_))) && parts.0.iter().all(|p| slots.contains(&p.slot));
     let below = if own { 0.0 } else { foot_h(parts.0.iter().copied().find(|p| p.slot == "act"), room) + 16.0 };
-    let top = if is_inside(page) { 44.0 } else { 100.0 };
+    // (where every line counts, only what somebody needs)
+    let low = room.h < 900.0;
+    let top = if is_inside(page) { 44.0 } else { (room.finger + 8.0).max(100.0) };
     let left = room.h - top - below - 2.0 * 16.0;
     // (at least half of the page is for the mission)
     let most = left - room.h * 0.5;
@@ -344,7 +346,7 @@ pub(super) fn campaign(page: &Page, parts: &mut Parts, room: &Room, theme: &Them
     let act = parts.take("act");
     parts.take("help");
     // the picture of the campaign at the end of the way, where that has more room than it needs
-    let pic = about.pic.filter(|_| (room.w - 340.0) / l.items.len() as f32 >= 120.0);
+    let pic = about.pic.filter(|_| !low && (room.w - 340.0) / l.items.len() as f32 >= 120.0);
     let pic_h = most.min(160.0);
     let (stations, way_h) = way(l, (room.w - if pic.is_some() { 2.0 * pic_h + 20.0 } else { 0.0 }, most), theme);
     let mut first = vec![scroll(page.id.at(8), stations).height(Len::Fit).most(0.0, most).wide()];
@@ -372,12 +374,13 @@ pub(super) fn campaign(page: &Page, parts: &mut Parts, room: &Room, theme: &Them
         }
         let body = &theme.texts[Role::Note as usize];
         // (a number alone says nothing that its place on the way does not say)
-        let line = seen.filter(|i| !i.note.is_empty()).map(|i| format!("{} · {}", i.badge, i.note));
+        let line = seen.filter(|i| !low && !i.note.is_empty()).map(|i| format!("{} · {}", i.badge, i.note));
         let line_h = if line.is_some() { body.size * body.line + 12.0 } else { 0.0 };
         let tips_h = tips.map_or(0.0, |t| tall_as(&[t], side_w - 24.0, 1.0, theme) + 12.0);
         let button_h = if own { theme.target.max(room.finger) + 32.0 } else { 0.0 };
-        if let Some(p) = seen.and_then(|i| i.pic).or(*pic) {
-            side.push(whole(p, side_w, (high - line_h - tips_h - button_h).clamp(110.0, side_w * 0.7)));
+        let land_h = (high - line_h - tips_h - button_h).min(side_w * 0.7);
+        if let Some(p) = seen.and_then(|i| i.pic).or(*pic).filter(|_| land_h >= 80.0) {
+            side.push(whole(p, side_w, land_h));
         }
         side.extend(line.map(|t| note(&t).lines(1).centered()));
         side.extend(tips.map(|t| scroll(page.id.at(9), rich(t)).height(Len::Fit)));
