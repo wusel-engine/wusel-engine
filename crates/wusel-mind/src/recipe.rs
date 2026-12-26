@@ -308,7 +308,7 @@ const SCRIPT: Text = ["Script", "Skript", "Script", "Script", "Скрипт", "�
 impl Problem {
     pub fn text(&self, language: &str) -> String {
         let what: Text = match self.what {
-            What::Mistake => [""; 6],
+            What::Mistake => [""; 7],
             What::Unknown => ["this version does not know", "kennt diese Version nicht", "esta versión no conoce", "inconnu de cette version", "эта версия не знает", "此版本不识别", "ta wersja nie zna"],
             What::NotInGames => [
                 "not in the chosen games",
