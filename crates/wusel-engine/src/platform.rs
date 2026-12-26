@@ -141,6 +141,11 @@ pub trait Platform: Send + Sync {
     fn save_dir(&self) -> PathBuf {
         crate::paths::user_dir()
     }
+    /// Other builds on this machine that keep the player's savegames in a folder of
+    /// their own: the lists show them, too, and say so. Nothing is written there.
+    fn neighbours(&self) -> Vec<crate::neighbours::Neighbour> {
+        crate::neighbours::told()
+    }
     /// The launcher asks for the original game only (no additions in the
     /// menus, the Vanilla rules).
     fn vanilla(&self) -> bool {

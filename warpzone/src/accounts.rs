@@ -112,7 +112,16 @@ pub fn switch(id: &str) {
     *GENERATION.lock().unwrap() += 1;
     set_active(id);
     adopt_legacy(id);
+    tell_others();
     wusel_engine::settings::reload();
+}
+
+/// The build without Warpzone shows the current player's savegames, too: it learns here where
+/// they are. Those of the other accounts are nobody else's business.
+pub fn tell_others() {
+    if let Some(folder) = save_dir_of(&current()) {
+        wusel_engine::neighbours::tell("Warpzone", &folder);
+    }
 }
 
 /// All accounts on this machine, and the one in play; the original game's
@@ -307,6 +316,9 @@ mod tests {
         assert_eq!(std::fs::read_to_string(wz.join("accounts/active")).unwrap(), robin);
         let b = save_dir();
         assert_ne!(a, b);
+        // the build without Warpzone learns whose savegames it can show: only those of who plays now
+        let told = || wusel_engine::neighbours::told().into_iter().map(|n| n.folder).collect::<Vec<_>>();
+        assert_eq!(told(), [b.clone()]);
         assert!(!b.join("saves/old.s4save").exists(), "legacy saves are adopted once");
         assert!(wusel_engine::campaign::Progress::load().won.is_empty());
         let s = wusel_engine::settings::get();
@@ -314,6 +326,7 @@ mod tests {
         wusel_engine::settings::update(|s| s.autosave_minutes = 3);
 
         switch(PRIMARY);
+        assert_eq!(told(), [a.clone()]);
         assert_eq!(wusel_engine::settings::get().autosave_minutes, 20);
         assert!(wusel_engine::paths::saves_dir().join("old.s4save").is_file());
         switch(&robin);

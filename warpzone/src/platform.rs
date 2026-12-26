@@ -5,6 +5,7 @@ use crate::{accounts, achievements, cloud, online_warp, warp, warpmenu};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use wusel_engine::input::{Hints, PadButton, PadFamily, PadNav};
+use wusel_engine::neighbours::{Build, Neighbour};
 use wusel_engine::menu::{Choice, MenuAction, Question, QuestionKey};
 use wusel_engine::platform::{Action, CrashReport, Defaults, Platform, Start, Win};
 use wusel_engine::report::{Letter, Receipt, Refused};
@@ -462,6 +463,9 @@ impl Platform for Warpzone {
         self.standby_at_start.store(sb.is_some(), std::sync::atomic::Ordering::Relaxed);
         self.standby.lock().unwrap().0 = sb;
         accounts::remember_launcher_choice();
+        if !wusel_engine::fresh::is_clean() {
+            accounts::tell_others();
+        }
     }
 
     fn own_arg(&self, a: &str) -> Option<bool> {
@@ -577,6 +581,13 @@ impl Platform for Warpzone {
             return wusel_engine::paths::user_dir();
         }
         accounts::save_dir()
+    }
+
+    fn neighbours(&self) -> Vec<Neighbour> {
+        if wusel_engine::fresh::is_clean() {
+            return Vec::new();
+        }
+        vec![Neighbour { folder: wusel_engine::paths::user_dir(), build: Build::Without("Warpzone".into()) }]
     }
 
     fn vanilla(&self) -> bool {

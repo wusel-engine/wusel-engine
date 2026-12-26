@@ -94,6 +94,8 @@ pub struct Pages {
     pub keyed: key::Keyed,
     pub online: online::Online,
     pub saves: List,
+    /// The map whose savegames are open in it.
+    pub save_folder: Option<String>,
     pub saving: saving::At,
     pub replays: List,
     pub options: options::Options,
@@ -215,6 +217,9 @@ impl Menu {
     pub(crate) fn pick_row(&mut self, kind: &str, name: &str) -> bool {
         if !self.at.is_row(name) {
             return false;
+        }
+        if let ("saving", Some(map)) = (kind, name.strip_prefix("folder:")) {
+            return self.show_map(map);
         }
         let Some(l) = self.at.list(kind) else { return false };
         let new = l.chosen != name;
