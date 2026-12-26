@@ -2,7 +2,7 @@
 //! they do. The application gives pages and gets events.
 
 use crate::{
-    art::{self, Art, HintSet},
+    art::{self, Art, HintSet, Slant},
     board::{self, Do},
     draw::{Behind, Cmd, Color, List, Pic, State, WHITE, faded, mixed},
     files::{self, Large},
@@ -622,6 +622,16 @@ impl Ui {
         let pic = pic.into();
         self.art.lent.insert(pic, (art::on_the_card(w, h), self.now));
         self.picture(pic, w, h);
+    }
+
+    /// What lies on a picture of the application, if it may be a map: where the land of some games
+    /// is slanted, a frame that is filled with it shows no empty corners.
+    pub fn land(&mut self, pic: impl Into<Pic>, image: &Image) {
+        let pic = pic.into();
+        match Slant::of(image) {
+            Some(s) => _ = self.art.slants.insert(pic, s),
+            None => _ = self.art.slants.remove(&pic),
+        }
     }
 
     /// Pictures of the skin that were not ready when it was put on. They fade

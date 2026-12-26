@@ -42,6 +42,7 @@ mod sources;
 mod start;
 mod repeat;
 pub(crate) mod report;
+mod rules;
 mod starts;
 
 use crate::{

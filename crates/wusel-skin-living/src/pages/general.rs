@@ -44,7 +44,7 @@ fn sort(page: &Page) -> Sorted<'_> {
     let mut bars = Vec::new();
     for p in &page.parts {
         match (&p.body, p.slot) {
-            (Body::Pick(k), _) if k.tabs || ["game", "device"].contains(&p.slot) => s.tabs.push(p),
+            (Body::Pick(k), _) if k.tabs || ["game", "device", "level"].contains(&p.slot) => s.tabs.push(p),
             (Body::Search { .. }, "say") => s.side.push(p),
             (Body::Pick(_) | Body::Search { .. }, _) => s.head.push(p),
             (Body::Explain(n), _) => s.help = Some(*n),
@@ -120,9 +120,10 @@ pub fn general(page: &Page, room: &Room) -> Node {
     let short = |p: &&Part| matches!(&p.body, Body::Options(o) if o.len() <= 2);
     let listed = s.centre.iter().any(|p| p.slot == "list");
     let mut over: Vec<&Part> = Vec::new();
-    // (more than two of them only where the list below still has room)
-    let above: usize = s.filter.iter().map(|p| if let Body::Options(o) = &p.body { o.len() } else { 0 }).sum();
-    if beside && !low && listed && s.side.is_empty() && s.filter.iter().all(short) && (above <= 2 || room.h > 1040.0) {
+    // (three of them take half the list where the page is not high)
+    let lines: usize = s.filter.iter().map(|p| if let Body::Options(o) = &p.body { o.len() } else { 0 }).sum();
+    let few = lines <= 2 || room.h >= 1040.0;
+    if beside && !low && few && listed && s.side.is_empty() && s.filter.iter().all(short) {
         over.append(&mut s.filter);
     }
 
@@ -191,6 +192,10 @@ pub fn general(page: &Page, room: &Room) -> Node {
         inside.push(row(vec![names.wide(), row(right).gap(14.0)]).gap(20.0));
     }
     let lines_above = below.len() + if free < 0.0 && rows > 1 { rows } else { tabbed as usize };
+    if below.len() > 1 {
+        // (beside each other where there is room)
+        below = vec![turning(below).gap(30.0)];
+    }
     inside.append(&mut below);
     if tabbed {
         inside.push(turning(tabs).gap(30.0));

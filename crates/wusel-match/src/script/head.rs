@@ -228,6 +228,9 @@ pub(super) fn options(lua: &Lua, v: &Value) -> Result<Vec<(String, i32)>> {
     let Value::Table(t) = v else { return Err(Error::new("options are written like this: { cheats = false, goal = \"usual\" }")) };
     let one = |(key, v): (Value, &Value)| {
         let key = api::a_text(&key)?;
+        if let (true, Value::Bool(on)) = (wusel_options::BECAME.iter().any(|b| b.0 == key), v) {
+            return Ok((key, i32::from(*on)));
+        }
         let there = OPTIONS.iter().filter(|o| o.scope == Scope::Rule);
         let o = find(&key).filter(|o| o.scope == Scope::Rule).ok_or_else(|| Error::new(format!("there is no option \"{key}\"{}", words::did_you_mean(&key, there.map(|o| o.key)))))?;
         let value = match (v, o.kind) {
@@ -242,7 +245,9 @@ pub(super) fn options(lua: &Lua, v: &Value) -> Result<Vec<(String, i32)>> {
         };
         Ok((o.key.to_owned(), o.clean(value)))
     };
-    lua.table(*t).iter().map(one).collect()
+    let mut all = lua.table(*t).iter().map(one).collect::<Result<Vec<_>>>()?;
+    wusel_options::renew_rules(&mut all);
+    Ok(all)
 }
 
 impl Host for Reader {
