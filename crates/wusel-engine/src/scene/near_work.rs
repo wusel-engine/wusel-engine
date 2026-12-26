@@ -1,7 +1,8 @@
 //! The option `near_work`: a new building's working area lies where there is something to do. The
 //! fisherman gets his at the nearest fish, the hunter at the game, the woodcutter at the trees, the
-//! stonecutter at the stones, the waterworks at a river. In the original it lies around the flag,
-//! and there it stays if enough is there. It is an ordinary order after the one to build.
+//! stonecutter at the stones, the waterworks at a river, and whoever has fields, vines or hives
+//! where there is room for them. In the original it lies around the flag, and there it stays if
+//! enough is there. It is an ordinary order after the one to build.
 
 use std::cmp::Reverse;
 
@@ -17,6 +18,11 @@ use super::Scene;
 const PATIENCE: u32 = 600;
 /// How many places are looked at more closely.
 const PLACES: usize = 48;
+
+/// Free cells that are enough for a farm (each field takes one and some room around it), and how
+/// much further than the nearest ones it looks for a better place: vines need a slope.
+const ROOM: usize = 40;
+const FURTHER: i32 = 3;
 
 /// A building that was just ordered, and the middle of its working area.
 pub(super) struct Wish {
@@ -36,6 +42,11 @@ fn work(g: &Game, btype: u16, around: Pos, eco: u32) -> Option<(Vec<Pos>, usize)
         building::WOODCUTTERHUT => (Search::Tree, 8),
         building::STONECUTTERHUT => (Search::Stone, 3),
         building::WATERWORKHUT => (Search::Water, 1),
+        building::GRAINFARM => (Search::GrainSeedPos, ROOM),
+        building::VINYARD => (Search::VineSeedPos, ROOM),
+        building::AGAVEFARMERHUT => (Search::AgaveSeedPos, ROOM),
+        building::SUNFLOWERFARMERHUT => (Search::SunflowerSeedPos, ROOM),
+        building::BEEKEEPERHUT => (Search::HiveSeedPos, ROOM),
         building::HUNTERHUT => return Some((g.huntable(eco).filter(|p| p.dist(around) < WORK_AREA_REACH).collect(), 4)),
         _ => return None,
     };
@@ -56,7 +67,8 @@ pub(super) fn middle(g: &Game, player: u8, btype: u16, at: Pos) -> Option<Pos> {
         return None;
     }
     let first = work.iter().map(|p| p.dist(usual)).min()?;
-    let mut places: Vec<Pos> = work.iter().copied().filter(|p| p.dist(usual) <= first + radius).collect();
+    let reach = first + radius * if enough == ROOM { FURTHER } else { 1 };
+    let mut places: Vec<Pos> = work.iter().copied().filter(|p| p.dist(usual) <= reach).collect();
     places.sort_by_key(|p| (p.dist(usual), p.x, p.y));
     let step = places.len().div_ceil(PLACES);
     // (on land of his own, like one that is chosen by hand)
@@ -133,7 +145,13 @@ mod tests {
             g.step(&[]);
         }
         let start = g.players[0].start;
-        for btype in [building::FISHERHUT, building::WOODCUTTERHUT, building::STONECUTTERHUT, building::WATERWORKHUT, building::HUNTERHUT] {
+        let farms = [building::GRAINFARM, building::VINYARD, building::AGAVEFARMERHUT, building::SUNFLOWERFARMERHUT, building::BEEKEEPERHUT];
+        let huts = [building::FISHERHUT, building::WOODCUTTERHUT, building::STONECUTTERHUT, building::WATERWORKHUT, building::HUNTERHUT];
+        for btype in huts.into_iter().chain(farms) {
+            // (a farm of another people)
+            if g.building_info(g.tribe_of(1), btype).is_none() {
+                continue;
+            }
             let radius = g.building_info(g.tribe_of(1), btype).unwrap().working_area_radius;
             let (mut moved, mut stayed) = (0, 0);
             for s in Spiral::get().up_to(30).iter().step_by(97) {

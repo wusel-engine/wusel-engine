@@ -59,6 +59,7 @@ pub mod building {
     pub const HUNTERHUT: u16 = 7;
     pub const MILL: u16 = 9;
     pub const BAKERY: u16 = 10;
+    pub const GRAINFARM: u16 = 11;
     pub const ANIMALRANCH: u16 = 12;
     pub const DONKEYRANCH: u16 = 13;
     pub const STONEMINE: u16 = 14;
@@ -76,10 +77,14 @@ pub mod building {
     pub const AMMOMAKERHUT: u16 = 28;
     pub const MARKETPLACE: u16 = 33;
     pub const STORAGEAREA: u16 = 34;
+    pub const VINYARD: u16 = 35;
+    pub const AGAVEFARMERHUT: u16 = 36;
     pub const TEQUILAMAKERHUT: u16 = 37;
+    pub const BEEKEEPERHUT: u16 = 38;
     pub const MEADMAKERHUT: u16 = 39;
     pub const PORTA: u16 = 52;
     pub const SHIPYARDA: u16 = 58;
+    pub const SUNFLOWERFARMERHUT: u16 = 82;
     // those of the engine's own tribes (`folk`)
     pub const BREWERY: u16 = 83;
     pub const RICEFARM: u16 = 84;
