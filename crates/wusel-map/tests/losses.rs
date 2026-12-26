@@ -19,6 +19,15 @@ fn new(game: Game) -> Editor {
     e
 }
 
+/// What a text says: the files of Settlers IV have the title of the map in front of each
+/// description, there is no other place for it.
+fn body<'a>(t: &'a Text, title: &str) -> &'a str {
+    match t.text.split_once('@') {
+        Some((first, rest)) if t.kind == TextKind::Description && first.trim() == title.trim() => rest.strip_prefix('@').unwrap_or(rest),
+        _ => &t.text,
+    }
+}
+
 /// What somebody sees of the map, by kinds of things; the numbers of names do not matter.
 fn seen(doc: &Document) -> Vec<(&'static str, Vec<String>)> {
     let layer = |l: Layer| doc.full_layer(l).iter().enumerate().filter(|v| *v.1 != 0).map(|(i, v)| format!("{i} {v}")).collect::<Vec<_>>();
@@ -40,13 +49,14 @@ fn seen(doc: &Document) -> Vec<(&'static str, Vec<String>)> {
     things.sort();
     let i: &Info = doc.info();
     let players = |f: &dyn Fn(&Player) -> String| i.players.iter().map(f).collect::<Vec<_>>();
+    let there: Vec<(&Text, &str)> = i.texts.iter().map(|t| (t, body(t, &i.title))).filter(|t| !t.1.trim().is_empty()).collect();
     // (the only one of its kind is there for everybody, and so is the English one)
     let language = |t: &Text| {
-        let same: Vec<&Text> = i.texts.iter().filter(|o| o.kind == t.kind).collect();
+        let same: Vec<&Text> = there.iter().map(|o| o.0).filter(|o| o.kind == t.kind).collect();
         let for_all = same.len() == 1 || t.language == "en" && !same.iter().any(|o| o.language == "*");
         if for_all { "*".to_string() } else { t.language.clone() }
     };
-    let mut texts: Vec<String> = i.texts.iter().filter(|t| !t.text.trim().is_empty()).map(|t| format!("{:?} {} {}", t.kind, language(t), t.text)).collect();
+    let mut texts: Vec<String> = there.iter().map(|&(t, says)| format!("{:?} {} {says}", t.kind, language(t))).collect();
     texts.sort();
     // what the lobby offers anyway
     let usual = |s: &&Setup| s.name.is_empty() && s.places.iter().enumerate().all(|(n, p)| (usize::from(p.0), p.1) == (n, 0));
