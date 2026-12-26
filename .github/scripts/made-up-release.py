@@ -5,6 +5,8 @@
 #   /wrong        the sums are those of other files
 #   /cut          the line breaks in the middle of the setup
 #   /gone         there is nothing
+# With `latest.json` in the folder it also answers like the releases API (WUSEL_RELEASES in
+# crates/wusel-engine/src/updater.rs).
 import http.server
 import pathlib
 import sys
@@ -16,6 +18,8 @@ folder = pathlib.Path(sys.argv[2])
 class Answer(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         how, _, name = self.path.strip("/").partition("/")
+        if name.endswith("/releases/latest"):
+            name = "latest.json"
         file = folder / name
         if how == "gone" or "/" in name or not file.is_file():
             self.send_error(404)

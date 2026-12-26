@@ -3749,6 +3749,19 @@ fn another_release() {
     assert!(d.reads("0.2.900"));
     d.click("answer:1");
     assert_eq!(d.asked(|o| *o == to(Errand::Code("192.0.2.7".into()))), 1);
+
+    // it says which of the two is the newer one, and that ours is about to become it
+    d.menu.world.version = "0.2.100".into();
+    d.menu.other_release(&mut d.ui, &needs(Way::Fetch).unwrap(), Errand::Code("a".into()));
+    d.wait(0.5);
+    assert!(d.reads("newer release 0.2.900") && d.reads("put beside yours"));
+    d.click("answer:0");
+    d.menu.world.version = "0.3.1".into();
+    d.menu.other_release(&mut d.ui, &needs(Way::Update).unwrap(), Errand::Code("b".into()));
+    d.wait(0.5);
+    assert!(d.reads("older release 0.2.900") && d.reads("becomes this release") && d.reads("Update and join"));
+    d.click("answer:1");
+    assert_eq!(d.asked(|o| *o == to(Errand::Code("b".into()))), 1);
 }
 
 /// The host has chosen a game whose rules are others here.

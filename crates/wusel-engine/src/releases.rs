@@ -21,6 +21,7 @@
 use crate::{paths, platform, updater};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -91,6 +92,10 @@ pub fn way(version: &str, replay: bool) -> Way {
             true => String::new(),
             false => platform::get().release_advice(version).unwrap_or_else(|| if ours_is_old { tr!("release-update") } else { tr!("release-ask-host") }),
         });
+    }
+    // (the same, but to stay)
+    if updater::status().version() == Some(version) && updater::enabled() {
+        return Way::Update;
     }
     way_in(&dir(), version)
 }
@@ -342,7 +347,7 @@ pub fn start_next(version: &str, errand: Errand) -> Result<()> {
     Ok(())
 }
 
-fn arguments(errand: &Errand) -> Vec<String> {
+pub(crate) fn arguments(errand: &Errand) -> Vec<String> {
     match errand {
         Errand::Join(at) => vec!["--invite".into(), at.clone()],
         Errand::Menu => Vec::new(),
@@ -350,15 +355,23 @@ fn arguments(errand: &Errand) -> Vec<String> {
     }
 }
 
-/// What this program was started with, without what is done by now.
-pub(crate) fn own_arguments(all: impl Iterator<Item = String>) -> Vec<String> {
-    let (mut out, mut all) = (Vec::new(), all);
+/// What this program was started with, without what is done by now: a room, a file.
+pub(crate) fn own_arguments(mut all: impl Iterator<Item = OsString>) -> Vec<OsString> {
+    let mut out = Vec::new();
     while let Some(a) = all.next() {
-        match a.as_str() {
-            "--invite" | "--join" | "--watch" | "--replay" | "--load" | "--resume-tick" => _ = all.next(),
-            "--host" => {}
-            _ => out.push(a),
-        }
+        // (how many words belong to it)
+        let more = match a.to_str().unwrap_or_default() {
+            "--invite" | "--join" | "--watch" | "--replay" | "--load" | "--resume-tick" => {
+                all.next();
+                continue;
+            }
+            "--shot" | "--size" | "--center" | "--zoom" | "--ticks" | "--home" | "--repeat" | "--select" | "--headless" | "--build" => 1,
+            "--host" => continue,
+            own if own.starts_with("--") => crate::setup::own_arg(own).map_or(0, |n| n - 1),
+            _ => continue,
+        };
+        out.push(a);
+        out.extend(all.by_ref().take(more));
     }
     out
 }
@@ -387,7 +400,7 @@ pub fn run_next() {
     bring_back(&next.folder, &next.version);
     let own = wusel_formats::home::program().map(|exe| {
         let mut c = wusel_formats::home::command(&exe);
-        c.args(own_arguments(std::env::args().skip(1))).env(BACK, "1");
+        c.args(own_arguments(std::env::args_os().skip(1))).env(BACK, "1");
         match worked {
             true => c.env_remove(FAILED),
             false => c.env(FAILED, &next.version),
@@ -470,8 +483,8 @@ mod tests {
 
     #[test]
     fn what_each_program_is_started_with() {
-        let own = ["--windowed", "--join", "10.0.0.1", "--host", "--size", "800x600", "--replay", "x.replay"];
-        assert_eq!(own_arguments(own.iter().map(|a| a.to_string())), ["--windowed", "--size", "800x600"]);
+        let own = ["--windowed", "--join", "10.0.0.1", "--host", "--size", "800x600", "--replay", "x.replay", "castle.wsave", "--home", "here"];
+        assert_eq!(own_arguments(own.iter().map(OsString::from)), ["--windowed", "--size", "800x600", "--home", "here"]);
         assert_eq!(arguments(&Errand::Join("10.0.0.1:47625".into())), ["--invite", "10.0.0.1:47625"]);
         assert!(arguments(&Errand::Menu).is_empty());
     }

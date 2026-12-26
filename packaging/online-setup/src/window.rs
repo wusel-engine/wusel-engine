@@ -234,6 +234,10 @@ impl Window {
             let of = |c: COLORREF| if dark { c as isize } else { CLR_DEFAULT as isize };
             SendMessageW(self.bar, PBM_SETBARCOLOR, 0, of(BAR));
             SendMessageW(self.bar, PBM_SETBKCOLOR, 0, of(BAR_REST));
+            // (a plain one would have a bright edge)
+            let edge = GetWindowLongPtrW(self.bar, GWL_EXSTYLE) & !(WS_EX_STATICEDGE as isize);
+            SetWindowLongPtrW(self.bar, GWL_EXSTYLE, if dark { edge } else { edge | WS_EX_STATICEDGE as isize });
+            SetWindowPos(self.bar, null_mut(), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
             InvalidateRect(self.window, null(), 1);
         }
     }

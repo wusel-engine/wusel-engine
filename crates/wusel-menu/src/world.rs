@@ -736,6 +736,8 @@ pub enum Way {
     Fetch,
     /// It is here already.
     Here,
+    /// It is the newer version that this program is about to get anyway: to stay, not beside it.
+    Update,
     /// There is no way from here: what to do instead, ready to read.
     Instead(String),
 }

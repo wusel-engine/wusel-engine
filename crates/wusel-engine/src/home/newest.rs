@@ -4,7 +4,10 @@
 //! is here, or beside whatever somebody does. The work is the updater's.
 
 use super::Home;
-use crate::updater::{self, Status};
+use crate::{
+    releases::{self, Errand},
+    updater::{self, Status},
+};
 use std::time::{Duration, Instant};
 
 /// Without another percent for so long, the menu opens; it goes on loading.
@@ -16,11 +19,13 @@ const DONE: Duration = Duration::from_millis(700);
 pub(super) struct Waiting {
     percent: Option<u8>,
     since: Instant,
+    /// What the new version does first, as arguments: a match that needs it.
+    next: Vec<String>,
 }
 
 impl Default for Waiting {
     fn default() -> Self {
-        Self { percent: None, since: Instant::now() }
+        Self { percent: None, since: Instant::now(), next: Vec::new() }
     }
 }
 
@@ -55,7 +60,7 @@ impl Home {
             _ => None,
         };
         if percent != w.percent || w.percent.is_none() {
-            *w = Waiting { percent, ..Waiting::default() };
+            (w.percent, w.since) = (percent, Instant::now());
         }
         let so_long = w.since.elapsed();
         match status {
@@ -76,12 +81,20 @@ impl Home {
 
     /// Ends the program, unless the new version cannot take its place.
     pub(super) fn restart_now(&mut self) {
-        let why = updater::restart_now();
+        let why = updater::restart_now(&self.waits.next);
         self.menu.put_off_update();
         self.past_update();
         if let Some(why) = why {
             self.ui.notify(&tr!("update-failed", why = why.as_str()), 8.0);
         }
+    }
+
+    /// The version that is there or loading, to stay, and then this. The page `update` says how far it is.
+    pub(super) fn update_for(&mut self, errand: &Errand) {
+        updater::load_now();
+        self.waits = Waiting { next: releases::arguments(errand), ..Waiting::default() };
+        (self.menu.world.update, self.menu.world.update_came) = (super::gather::update(), true);
+        self.open("update");
     }
 
     /// From the page `update` to the one that would have been the first.

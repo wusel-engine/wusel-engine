@@ -26,6 +26,7 @@
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{
     Mutex,
@@ -64,6 +65,16 @@ pub enum Status {
     /// A newer release is there, but nothing can be written where this program lies.
     Closed(String),
     Failed(String),
+}
+
+impl Status {
+    /// The newer version that can be had here.
+    pub fn version(&self) -> Option<&str> {
+        match self {
+            Status::There(v) | Status::Loading(v, _) | Status::Ready(v) => Some(v),
+            _ => None,
+        }
+    }
 }
 
 static STATUS: Mutex<Status> = Mutex::new(Status::Idle);
@@ -107,10 +118,8 @@ pub fn is_told() -> bool {
 
 /// The program is about to open its menu: a newer version comes first, on a page of its own.
 pub fn comes_first() -> bool {
-    let version = match status() {
-        Status::Loading(v, _) | Status::Ready(v) => v,
-        _ => return false,
-    };
+    let status = status();
+    let (Some(version), Status::Loading(..) | Status::Ready(_)) = (status.version(), &status) else { return false };
     // (on a phone the system asks, and that once for each version)
     let refused = cfg!(target_os = "android") && std::fs::read_to_string(dir().join("asked")).is_ok_and(|v| v == version);
     enabled() && !refused && crate::settings::updates() == Updates::Before
@@ -479,13 +488,13 @@ fn was_tried(version: &str) -> bool {
 pub fn install_pending(opens: bool) {
     cleanup_old();
     // (one that was loaded before somebody switched them off waits, too)
-    if enabled() && !opens && let Err(e) = install_waiting() {
+    if enabled() && !opens && let Err(e) = install_waiting(|| std::env::args_os().skip(1).collect()) {
         log::warn!("update: {e:#}");
     }
 }
 
 /// Ends the program if it worked.
-fn install_waiting() -> Result<()> {
+fn install_waiting(arguments: impl Fn() -> Vec<OsString>) -> Result<()> {
     if !on_our_own() {
         return Ok(());
     }
@@ -515,7 +524,7 @@ fn install_waiting() -> Result<()> {
             if let Some(folder) = home::unpacked() {
                 let _ = std::fs::remove_dir_all(folder);
             }
-            restart(&exe)
+            restart(&exe, arguments())
         }
         Err(e) => {
             let _ = std::fs::remove_file(pending_file());
@@ -527,26 +536,34 @@ fn install_waiting() -> Result<()> {
 /// This version once more, from the beginning.
 pub(crate) fn start_again() {
     match home::program() {
-        Ok(exe) => _ = restart(&exe).inspect_err(|e| log::warn!("{e:#}")),
+        Ok(exe) => _ = restart(&exe, std::env::args_os().skip(1).collect()).inspect_err(|e| log::warn!("{e:#}")),
         Err(e) => log::warn!("starting again: {e}"),
     }
 }
 
-/// Start `exe` with this run's arguments and end this process.
-fn restart(exe: &Path) -> Result<()> {
+/// Start `exe` and end this process.
+fn restart(exe: &Path, arguments: Vec<OsString>) -> Result<()> {
     home::leave();
-    home::command(exe).args(std::env::args_os().skip(1)).spawn().with_context(|| format!("starting {}", exe.display()))?;
+    home::command(exe).args(arguments).spawn().with_context(|| format!("starting {}", exe.display()))?;
     std::process::exit(0)
 }
 
 /// "Restart now" in the menu: install the waiting update and restart. On a
 /// phone the system's installer comes up in front of this version, which stays
 /// if the player says no there. Elsewhere this ends the program, or it says why it does not.
-pub fn restart_now() -> Option<String> {
+/// `next`: what the new version does first, as arguments.
+pub fn restart_now(next: &[String]) -> Option<String> {
     #[cfg(target_os = "android")]
-    android_install(true);
+    {
+        let _ = next;
+        android_install(true);
+    }
     #[cfg(not(target_os = "android"))]
-    if let Err(e) = install_waiting() {
+    if let Err(e) = install_waiting(|| {
+        let mut all = crate::releases::own_arguments(std::env::args_os().skip(1));
+        all.extend(next.iter().map(OsString::from));
+        all
+    }) {
         log::warn!("update: {e:#}");
         let why = format!("{e:#}");
         set_status(Status::Failed(why.clone()));
@@ -893,6 +910,108 @@ mod tests {
             assert_eq!(to.join("wusel-engine-9-x86_64.AppImage").exists(), right);
         }
         std::fs::remove_dir_all(&to).unwrap();
+    }
+
+    /// A project with releases of its own, on this computer; it hands on what it is asked for.
+    fn made_up_project(newest: &'static str, damaged: bool) -> (String, std::sync::mpsc::Receiver<String>) {
+        use std::io::{Read, Write};
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = format!("http://{}", server.local_addr().unwrap());
+        let (tell, asked) = std::sync::mpsc::channel();
+        let here = at.clone();
+        std::thread::spawn(move || {
+            let suffix = asset_suffix().unwrap_or_default();
+            let release = |v: &str| {
+                let names = [format!("wusel-engine-{v}{suffix}"), format!("wusel-engine-wz-{v}{suffix}"), "SHA256SUMS".into(), crate::whatsnew::NEXT.into()];
+                let assets: Vec<_> = names.iter().map(|n| serde_json::json!({ "name": n, "size": 11, "browser_download_url": format!("{here}/{v}/{n}") })).collect();
+                serde_json::json!({ "tag_name": format!("v{v}"), "body": "### New\n- a well", "assets": assets })
+            };
+            for c in server.incoming() {
+                let (mut c, mut said) = (c.unwrap(), [0; 4096]);
+                let n = c.read(&mut said).unwrap();
+                let path = String::from_utf8_lossy(&said[..n]).split(' ').nth(1).unwrap_or_default().to_string();
+                let name = path.rsplit('/').next().unwrap_or_default().to_string();
+                let sum = hex::encode(Sha256::digest(if damaged { "another" } else { "new version" }));
+                let body = match name.as_str() {
+                    "latest" => release(newest).to_string(),
+                    n if n.starts_with("releases?") => serde_json::json!([release("9.9.8"), release(newest), release("0.0.1")]).to_string(),
+                    "SHA256SUMS" => format!("{sum}  wusel-engine-{newest}{suffix}\n"),
+                    n if n == crate::whatsnew::NEXT => "[]".into(),
+                    _ => "new version".into(),
+                };
+                let _ = tell.send(name);
+                write!(c, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+            }
+        });
+        (at, asked)
+    }
+
+    /// Nothing by itself: `looks_for_the_newest` starts it with a folder and a server of its own.
+    #[test]
+    fn looks_as_somebody_says() {
+        let Ok(scene) = std::env::var("WUSEL_TEST_LOOK") else { return };
+        let began = Instant::now();
+        let said = match scene.as_str() {
+            // (an answer that does not come)
+            "wait" => {
+                *ASKED.lock().unwrap() = Some(Instant::now());
+                set_status(Status::Checking);
+                look(true);
+                wait();
+                status()
+            }
+            _ => check(scene == "load").unwrap_or_else(|e| Status::Failed(format!("{e:#}"))),
+        };
+        let waiting = read_pending().map(|p| p.version);
+        let files = std::fs::read_dir(dir()).into_iter().flatten().flatten().filter(|f| f.file_name().to_string_lossy().starts_with("wusel-engine-")).count();
+        println!("\nsaid {said:?}, waiting {waiting:?}, packages {files}, {} s", began.elapsed().as_secs());
+    }
+
+    #[test]
+    fn looks_for_the_newest() {
+        if asset_suffix().is_none() {
+            return;
+        }
+        let home = std::env::temp_dir().join(format!("wusel-look-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).unwrap();
+        let look = |scene: &str, at: &str| {
+            let mut c = std::process::Command::new(std::env::current_exe().unwrap());
+            c.args(["--exact", "updater::tests::looks_as_somebody_says", "--nocapture"]);
+            let out = c.env("WUSEL_TEST_LOOK", scene).env("WUSEL_RELEASES", at).env("WUSEL_HOME", &home).output().unwrap();
+            let out = String::from_utf8_lossy(&out.stdout).into_owned();
+            out.lines().find_map(|l| Some(l.split_once("said ")?.1.to_string())).unwrap_or(out)
+        };
+        // so far nobody wants it: only the newest is asked for, not the package
+        let (at, asked) = made_up_project("9.9.9", false);
+        let package = |asked: &std::sync::mpsc::Receiver<String>| asked.try_iter().filter(|n| n.starts_with("wusel-engine-")).collect::<Vec<_>>();
+        assert!(look("ask", &at).starts_with(r#"There("9.9.9"), waiting None, packages 0"#));
+        assert_eq!(package(&asked), [""; 0]);
+        // the newest one, not the one before it, nor Warpzone's build; and only once
+        for loads in [1, 0] {
+            let said = look("load", &at);
+            assert!(said.starts_with(r#"Ready("9.9.9"), waiting Some("9.9.9"), packages 1"#), "{said}");
+            let got = package(&asked);
+            assert!(got.len() == loads && got.iter().all(|n| n.starts_with("wusel-engine-9.9.9")), "{got:?}");
+        }
+        std::fs::remove_dir_all(home.join("updates")).unwrap();
+        // damaged on its way: nothing of it stays
+        let (at, _asked) = made_up_project("9.9.9", true);
+        let said = look("load", &at);
+        assert!(said.starts_with("Failed(") && said.contains("damaged") && said.contains("waiting None, packages 0"), "{said}");
+        // a build of one's own is newer than all releases: nobody looks any further
+        let (at, asked) = made_up_project("0.0.2", false);
+        assert!(look("load", &at).starts_with("UpToDate, waiting None"));
+        assert_eq!(asked.try_iter().collect::<Vec<_>>(), ["latest"]);
+        // without a net at once; with one that never answers after three seconds
+        let nobody = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = format!("http://{}", nobody.local_addr().unwrap());
+        let said = look("wait", &at);
+        assert!(said.starts_with("Checking") && [" 3 s", " 4 s"].iter().any(|s| said.ends_with(s)), "{said}");
+        drop(nobody);
+        let said = look("load", &at);
+        assert!(said.starts_with("Failed(") && [" 0 s", " 1 s", " 2 s"].iter().any(|s| said.ends_with(s)), "{said}");
+        std::fs::remove_dir_all(&home).unwrap();
     }
 
     #[test]
