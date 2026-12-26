@@ -47,11 +47,20 @@ impl House {
     }
 
     /// How far its picture lies from the middle of its place in the menus, on the largest panel. In the
-    /// original the pictures of some peoples were laid by hand; those not listed were not seen there and
-    /// lie like the others of their menu.
+    /// original they were laid by hand; those not listed were not seen there and stay in the middle.
     pub fn off_middle(self, people: People) -> (i32, i32) {
         use Building::*;
         match (people, self.0) {
+            (People::Roman, Stonecutter) => (0, 1),
+            (People::Roman, Lumberjack | Sawmill) => (0, -1),
+            (People::Roman, Forester) => (-3, 0),
+            (People::Roman, Ironmine) => (-3, 2),
+            (People::Roman, Coalmine) => (-3, -2),
+            (People::Roman, Goldmine) => (1, -1),
+            (People::Roman, Ironmelt) => (-1, -1),
+            (People::Roman, Goldmelt) => (2, -1),
+            (People::Roman, Toolsmith) => (0, -2),
+            (People::Roman, CharcoalBurner) => (-4, -1),
             (People::Roman, Weaponsmith) => (1, 0),
             (People::Roman, LookoutTower) => (-1, -1),
             (People::Roman, Castle) => (-2, -1),
@@ -82,7 +91,6 @@ impl House {
             (People::Egyptian, SmallLivinghouse) => (5, 2),
             (People::Egyptian, LookoutTower) => (6, 0),
             (People::Egyptian, Goldmelt | Sawmill) => (7, 1),
-            _ if MENUS[0].contains(&self) || self == Self::STONE_MINE => (1, 2),
             _ => (0, 0),
         }
     }
@@ -463,11 +471,11 @@ mod tests {
         for people in [People::Roman, People::Egyptian, People::Asian, People::Amazon] {
             for house in House::all() {
                 let (x, y) = house.off_middle(people);
-                assert!((-4..=7).contains(&x) && (-1..=3).contains(&y), "{house:?} of {people:?}: {x}, {y}");
+                assert!((-4..=7).contains(&x) && (-2..=3).contains(&y), "{house:?} of {people:?}: {x}, {y}");
             }
         }
         assert_eq!(k(Building::Tower).off_middle(People::Egyptian), (-4, 1));
-        assert_eq!(k(Building::Sawmill).off_middle(People::Asian), (1, 2));
+        assert_eq!(k(Building::Sawmill).off_middle(People::Asian), (0, 0));
         let size = crate::look::Size::Small;
         assert_eq!([-4, 0, 1, 7].map(|v| size.of_large(v)), [-2, 0, 1, 4]);
     }
