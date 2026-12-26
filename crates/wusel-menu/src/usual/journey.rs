@@ -488,10 +488,10 @@ pub(super) fn briefing(page: &Page, parts: &mut Parts, room: &Room, theme: &Them
     if abreast {
         choices = vec![row(choices.into_iter().map(|n| n.width(Len::Units(each))).collect()).gap(24.0).align(Align::Stretch, Align::Start)];
     }
+    // (what remains of the card for the words)
+    let room_h = left_over(!small_ones.is_empty(), lines);
     let more = (!small_ones.is_empty()).then(|| turning(small_ones).gap(12.0));
     let mut out: Vec<Node> = heading(page, Vec::new()).into_iter().collect();
-    // (what remains of the card for them, as below)
-    let room_h = left_over(!small_ones.is_empty(), lines);
     let story = if upright || along { rich(text) } else { tale(&all, (side_w - 24.0, room_h), theme) };
     out.push(if upright {
         let mut all = vec![land.own(Align::Center), story];
