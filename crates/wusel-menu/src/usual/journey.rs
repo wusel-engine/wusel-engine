@@ -348,3 +348,74 @@ pub(super) fn campaign(page: &Page, parts: &mut Parts, room: &Room, theme: &Them
     }
     Some(out)
 }
+
+/// The shape of the land of a mission.
+const LAND: f32 = 4.0 / 3.0;
+
+/// Before a mission: its whole land as large as there is room for, and beside it (below it on a
+/// screen held upright) what to do, what happened so far, and how to play it.
+pub(super) fn briefing(page: &Page, parts: &mut Parts, room: &Room, theme: &Theme) -> Option<Vec<Node>> {
+    let Some(Body::Story { title, text, .. }) = page.part("story").map(|p| &p.body) else { return None };
+    let Some(Body::Own(land)) = page.part("main").map(|p| &p.body) else { return None };
+    let upright = room.w < 1.2 * room.h;
+    let low = room.h < 640.0;
+    let gap = if low { 12.0 } else { 24.0 };
+    let act = parts.take("act");
+    for slot in ["main", "story", "help"] {
+        parts.take(slot);
+    }
+    let card = theme.look(Plate::Card);
+    let (pad_x, pad_y) = if low || upright { (0.0, 0.0) } else { (2.0 * card.pad_x, 2.0 * card.pad_y) };
+    let top = if is_inside(page) { 0.0 } else if low { 64.0 } else { 100.0 };
+    // (as much as is left, or a good part of it where the words are below)
+    let high = room.h - top - foot_h(act, room) - if low { 24.0 } else { 40.0 };
+    let wide = match upright {
+        true => (high * 0.45 * LAND).min(room.w),
+        false => (high * LAND).min(room.w * if low { 0.46 } else { 0.58 }),
+    };
+    let land = land(room).width(Len::Units(wide)).height(Len::Units(wide / LAND));
+    let side_w = if upright { room.w } else { room.w - wide - gap } - pad_x;
+    let (mut small_ones, mut choices, mut under) = (Vec::new(), Vec::new(), Vec::new());
+    for p in parts.0.drain(..) {
+        match &p.body {
+            Body::Pick(k) if p.slot == "difficulty" && side_w >= 440.0 => choices.insert(0, levels(k, side_w, theme)),
+            Body::Pick(k) => choices.push(pick(k)),
+            Body::Items(l) if p.slot == "more" => small_ones.extend(small(l)),
+            Body::Items(l) => under.extend(small(l)),
+            _ => under.push(aside(p, room, true)),
+        }
+    }
+    let more = (!small_ones.is_empty()).then(|| turning(small_ones).gap(12.0));
+    let mut out: Vec<Node> = heading(page, Vec::new()).into_iter().collect();
+    out.push(if upright {
+        let mut all = vec![land.own(Align::Center), head(title).lines(3), rich(text)];
+        all.extend(more);
+        all.append(&mut choices);
+        scroll(page.id.at(5), column(all).gap(14.0)).fill()
+    } else {
+        let mut words = vec![rich(text)];
+        if low {
+            // every line counts: what can be chosen moves along with the words
+            words.append(&mut choices);
+        }
+        let mut side = vec![head(title).lines(2), scroll(page.id.at(5), column(words).gap(14.0)).fill()];
+        side.extend(more);
+        side.append(&mut choices);
+        let side = column(side).gap(if low { 6.0 } else { 14.0 });
+        let side = if low { side } else { side.plate(Plate::Card) };
+        // (never higher than the land, at least not by much)
+        let side = side.wide().height(Len::Units(high.min((wide / LAND).max(high * 0.8) + pad_y)));
+        row(vec![land, side]).gap(gap).align(Align::Center, Align::Start).fill()
+    });
+    if let Some(Part { body: Body::Items(a), .. }) = act {
+        under.push(space().height(Len::Fit).wide());
+        // (what begins the mission stands in the corner)
+        under.extend(a.items.iter().skip(1).map(|i| button(i, true).width(Len::Fit)));
+        let least = if upright { 200.0 } else { 300.0 };
+        under.extend(a.items.first().map(|i| button(i, true).least(least, 0.0).width(Len::Fit)));
+        out.push(row(under).gap(16.0));
+    } else {
+        out.extend(foot(under, act, room));
+    }
+    Some(out)
+}

@@ -37,6 +37,14 @@ impl Home {
             }
             Out::Mission { campaign, mission, difficulty } => self.mission(Mission { campaign, id: mission, difficulty }, true),
             Out::OpenMission { campaign, mission, difficulty } => self.mission(Mission { campaign, id: mission, difficulty }, false),
+            Out::Speak(of) => {
+                let all = &self.menu.world.campaigns;
+                let of = of.and_then(|(c, m)| all.iter().find(|x| x.id == c)?.mission(&m)?.speech.clone());
+                if let Some(n) = &mut self.noise {
+                    n.speak(of.as_deref());
+                }
+                self.listen();
+            }
             Out::OpenAnyway { campaign, missions } => super::keep_progress(|p| p.open_anyway(&campaign, missions)),
             Out::Land => self.survey(),
             Out::OpenMap { path, name, .. } => self.read_map(path, name, None, false),

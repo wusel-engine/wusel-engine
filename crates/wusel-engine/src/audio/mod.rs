@@ -260,6 +260,8 @@ pub struct Audio {
     last_tick: Option<u32>,
     frame_gen: u32,
     music_started: bool,
+    /// The stream of somebody who reads aloud.
+    speech: Option<u64>,
     /// Somebody else at this screen has the music.
     pub no_music: bool,
     muted: bool,
@@ -367,6 +369,7 @@ impl Audio {
             last_tick: None,
             frame_gen: 0,
             music_started: false,
+            speech: None,
             no_music: false,
             muted: false,
         }
@@ -602,6 +605,29 @@ impl Audio {
         });
     }
 
+    /// Somebody reads this file aloud, without music, until it ends or [`Audio::hush`].
+    pub fn speak(&mut self, file: &Path) {
+        self.hush();
+        let Some(rate) = self.device_rate().filter(|_| self.is_active() && self.settings.fx > 0) else { return };
+        self.stop_music();
+        let id = self.sink.next_id();
+        let rx = music::spawn_decoder(file.to_path_buf(), 0.0, rate);
+        self.sink.send(Cmd::Stream { id, rx, gain: self.settings.fx as f32 / 100.0 });
+        self.speech = Some(id);
+    }
+
+    /// Nobody reads any more: the music of the menu goes on.
+    pub fn hush(&mut self) {
+        if let Some(id) = self.speech.take() {
+            self.stop_stream(id);
+            self.menu_music();
+        }
+    }
+
+    pub fn is_speaking(&self) -> bool {
+        self.speech.is_some()
+    }
+
     pub fn stop_music(&mut self) {
         self.music.unload(&mut self.sink);
         self.music_started = false;
@@ -628,6 +654,7 @@ impl Audio {
         let events: Vec<Event> = rx.try_iter().collect();
         for e in events {
             match e {
+                Event::StreamEnded(id) if self.speech == Some(id) => self.hush(),
                 Event::StreamEnded(id) => {
                     self.music.stream_ended(&mut self.sink, id, &mut self.rng)
                 }

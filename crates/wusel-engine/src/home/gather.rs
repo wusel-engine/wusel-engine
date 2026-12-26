@@ -78,6 +78,7 @@ pub fn can() -> Can {
         code: !caps.address,
         ranked: caps.ranked,
         watch: caps.spectate,
+        speak: true,
         folders: true,
         files: true,
         downloads: true,

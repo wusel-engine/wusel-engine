@@ -85,6 +85,18 @@ fn tribe(letter: u8) -> &'static str {
 }
 
 impl Row {
+    /// Who reads the briefing of mission `i` aloud. The add-on has that in German only, and the
+    /// mission CDs have nothing.
+    fn speech(&self, i: usize, language: Language) -> Option<String> {
+        let folder = match (self.pack, language) {
+            (Base | AddOn, Language::German) => "Campaign",
+            (Base, _) => "CampaignEN",
+            _ => return None,
+        };
+        // (the same names as the maps have)
+        Some(format!("Snd/{folder}/{}{i:0digits$}.mp3", self.map, digits = self.digits))
+    }
+
     fn map_name(&self, i: usize) -> String {
         match self.digits {
             0 => format!("Map/Campaign/{}.map", self.map),
@@ -117,6 +129,7 @@ pub fn campaigns(mut files: Option<&mut Files>, language: Language) -> Vec<Campa
             m.task = get(&task);
             m.story = get(&story);
             m.tips = get(&tips);
+            m.speech = row.speech(i, language).and_then(|name| files.as_mut()?.find(&name));
             let letters = row.tribes.as_bytes();
             m.tribe = Some(tribe(letters[(i - 1) % letters.len()]).into());
             m

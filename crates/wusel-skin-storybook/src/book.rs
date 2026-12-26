@@ -26,7 +26,7 @@ const AREAS: [(Plate, usize); 6] = [(Plate::Page, 0), (Plate::Groove, 1), (Plate
 
 pub fn area(kind: &str) -> Area {
     let (n, emblem) = match kind {
-        "campaigns" | "campaign" => (0, "ship"),
+        "campaigns" | "campaign" | "briefing" => (0, "ship"),
         "start" | "news" | "welcome" => (0, "castle"),
         "free" | "people" | "maps" => (1, "castle"),
         "library" | "sources" | "chains" => (1, "chest"),

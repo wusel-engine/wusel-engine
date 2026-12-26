@@ -31,7 +31,7 @@ const fn sign(name: &'static str, ground: [[u8; 3]; 2], forms: &'static [&'stati
 }
 
 /// The peoples by the names the catalogue has for them, and what is not about one people.
-const ALL: [Sign; 18] = [
+const ALL: [Sign; 19] = [
     // a helmet with its crest
     sign("roman", [[163, 36, 31], [82, 13, 13]], &[
         "M 34 82 L 34 66 Q 30 60 30 50 Q 30 32 50 32 Q 70 32 70 50 L 70 54 L 60 54 L 60 60 L 70 60 L 68 82 Q 64 86 58 84 L 56 66 L 44 66 L 42 84 Q 38 86 34 82 Z",
@@ -109,6 +109,11 @@ const ALL: [Sign; 18] = [
         "M 53 36 L 76 6 L 86 14 L 57 40 Z",
         "M 43 44 L 14 66 L 21 75 L 40 54 Z",
         "M 57 44 L 86 66 L 79 75 L 60 54 Z",
+    ]),
+    // a long shield
+    sign("nubian", [[152, 88, 34], [70, 34, 8]], &[
+        "M 50 7 Q 79 15 79 50 Q 79 85 50 93 Q 21 85 21 50 Q 21 15 50 7 Z M 50 18 Q 69 24 69 50 Q 69 76 50 82 Q 31 76 31 50 Q 31 24 50 18 Z",
+        "M 50 29 L 61 50 L 50 71 L 39 50 Z",
     ]),
     // lessons: a book
     sign("lessons", [[126, 128, 44], [54, 56, 10]], &[
@@ -242,9 +247,65 @@ fn soft(of: &[u8], (w, h): (usize, usize), r: usize) -> Vec<u8> {
 
 /// The emblem of this name, or `None` if there is none.
 pub fn emblem(name: &str, width: u32, height: u32) -> Option<Emblem> {
+    drawn(name, (width, height), 0.8)
+}
+
+/// The same on a round badge with a rim and a little shadow, clear around it: for a place on a map.
+pub fn badge(name: &str, size: u32) -> Option<Emblem> {
+    let mut e = drawn(name, (size, size), 0.6)?;
+    let r = size as f32 / 2.0;
+    for (n, p) in e.rgba.chunks_exact_mut(4).enumerate() {
+        let (x, y) = ((n as u32 % size) as f32 + 0.5 - r, (n as u32 / size) as f32 + 0.5 - r);
+        let from = x.hypot(y) / r;
+        // (how much of the pixel lies inside of a circle that large)
+        let within = |part: f32| ((part - from) * r + 0.5).clamp(0.0, 1.0);
+        let (ground, all) = (within(0.78), within(0.9));
+        let light = 1.0 - 0.35 * (y / r + 1.0) / 2.0;
+        for (c, rim) in p.iter_mut().zip([250.0, 238.0, 206.0]) {
+            *c = (f32::from(*c) * ground + rim * light * (1.0 - ground)) as u8;
+            // (what is outside of the rim is its shadow)
+            *c = (f32::from(*c) * all) as u8;
+        }
+        p[3] = (255.0 * all.max(0.55 * ((1.0 - from) / 0.1).clamp(0.0, 1.0))) as u8;
+    }
+    Some(e)
+}
+
+/// Where the point of a [`pin`] is, in parts of its size.
+pub const POINT: (f32, f32) = (0.1, 0.92);
+
+/// A pin with a red head: here somebody begins. It leans to the right.
+pub fn pin(size: u32) -> Emblem {
+    let (w, h) = (size as usize, size as usize);
+    let of = |form: &str| cover(&[form], (w, h), size as f32, 0.0);
+    let (needle, head) = (of("M 10 92 L 56 36 L 64 43 Z"), of("O 67 30 24"));
+    let (shade, light) = (soft(&of("M 10 93 L 66 49 L 72 57 Z O 80 46 18"), (w, h), w / 24 + 1), of("O 60 22 7"));
+    let mut rgba = Vec::with_capacity(w * h * 4);
+    for n in 0..w * h {
+        let at = |of: &[u8]| f32::from(of[n]) / 255.0;
+        let y = (n / w) as f32 / h as f32;
+        // below each other, the shadow first
+        let mut color = [0.0f32; 3];
+        let mut there = at(&shade) * 0.5;
+        let red = 1.0 - (y - 0.06).max(0.0) * 1.1;
+        for (part, c) in [(at(&needle), [226.0, 230.0, 236.0]), (at(&head), [226.0 * red, 36.0 * red, 30.0 * red]), (at(&light) * 0.75, [255.0, 214.0, 206.0])] {
+            let all = part + there * (1.0 - part);
+            if all > 0.0 {
+                color = [0, 1, 2].map(|i| (c[i] * part + color[i] * there * (1.0 - part)) / all);
+            }
+            there = all;
+        }
+        rgba.extend(color.map(|c| c.round().clamp(0.0, 255.0) as u8));
+        rgba.push((there * 255.0) as u8);
+    }
+    Emblem { width: size, height: size, rgba }
+}
+
+/// `part`: of the smaller side, for the square of the drawing.
+fn drawn(name: &str, (width, height): (u32, u32), part: f32) -> Option<Emblem> {
     let s = ALL.iter().find(|s| s.name == name)?;
     let (w, h) = (width as usize, height as usize);
-    let size = 0.8 * w.min(h) as f32;
+    let size = part * w.min(h) as f32;
     let shape = cover(s.forms, (w, h), size, 0.0);
     let shade = soft(&shape, (w, h), (size / 40.0).ceil() as usize);
     // the light comes from above left: an edge that looks there is lit, the other one in shade
@@ -300,6 +361,20 @@ mod tests {
             let edge = (0..100).flat_map(|n| [n, 9900 + n, n * 100, n * 100 + 99]);
             assert!(edge.map(|n| shape[n]).all(|p| p == 0), "{} is cut", s.name);
         }
+    }
+
+    #[test]
+    fn marks_are_clear_around_them() {
+        for name in names() {
+            let b = badge(name, 80).unwrap();
+            let clear = |x: usize, y: usize| b.rgba[(y * 80 + x) * 4 + 3];
+            assert_eq!([clear(0, 0), clear(79, 79), clear(40, 40)], [0, 0, 255], "{name}");
+        }
+        let p = pin(80);
+        let at = |x: f32, y: f32| p.rgba[((y * 80.0) as usize * 80 + (x * 80.0) as usize) * 4..][..4].to_vec();
+        assert!(at(0.67, 0.3)[3] == 255 && at(0.67, 0.3)[0] > 150 && at(0.67, 0.3)[1] < 80);
+        assert_eq!(at(0.02, 0.02)[3], 0);
+        assert!(at(POINT.0 + 0.03, POINT.1 - 0.05)[3] > 40);
     }
 
     #[test]

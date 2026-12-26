@@ -8,6 +8,7 @@
 mod act;
 pub(crate) mod after;
 pub mod bench;
+mod briefing;
 pub mod beside;
 pub(crate) mod chains;
 pub(crate) mod cheating;
@@ -21,6 +22,7 @@ mod generator;
 mod ground;
 pub(crate) mod leave;
 mod installing;
+mod briefing;
 mod library;
 mod look;
 pub(crate) mod lookup;
@@ -698,6 +700,17 @@ impl Home {
         self.rooms.room.is_some() || self.rooms.busy()
     }
 
+    /// Whether somebody reads a briefing aloud now, and whether anybody can.
+    fn listen(&mut self) {
+        let speaking = self.noise.as_ref().is_some_and(|n| n.is_speaking());
+        let w = &mut self.menu.world;
+        let now = (speaking, noise::speaks(self.look.which));
+        if now != (w.speaking, w.can.speak) {
+            (w.speaking, w.can.speak) = now;
+            self.menu.refresh(&mut self.ui);
+        }
+    }
+
     fn click(&mut self) {
         if let Some(n) = &mut self.noise {
             n.click();
@@ -751,6 +764,7 @@ impl Home {
         if let Some(n) = &mut self.noise {
             n.keep_up();
         }
+        self.listen();
         self.ui.hour = hour();
         self.fit();
         self.change_look(screen(size));

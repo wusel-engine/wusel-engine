@@ -74,8 +74,8 @@ pub struct Menu {
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 44] = [
-    "start", "extras", "games", "campaigns", "campaign", "free", "starts", "repeat", "maps", "library", "generator", "map-key", "symmetry", "online", "ranked", "saves", "replays",
+pub const KINDS: [&str; 45] = [
+    "start", "extras", "games", "campaigns", "campaign", "briefing", "free", "starts", "repeat", "maps", "library", "generator", "map-key", "symmetry", "online", "ranked", "saves", "replays",
     "options", "topic", "first-day", "preset", "presets", "numbers", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits",
     "news", "welcome", "loading", "result", "minds", "mind", "help", "plans", "sources", "own-copies", "setup", "players", "report",
 ];
@@ -377,6 +377,7 @@ impl Menu {
             "chains" => self.ask_economy(),
             "own-copies" => self.out(Out::Own(OwnStep::Look)),
             "online" => self.out(Out::Look(true)),
+            "briefing" if !self.at.quiet => self.speak(),
             "presets" => self.first_preset(),
             "first-day" => self.start_first_day(),
             "people" => {
@@ -390,6 +391,7 @@ impl Menu {
     fn gone(&mut self, kind: &str) {
         match kind {
             "online" => self.out(Out::Look(false)),
+            "briefing" if self.world.speaking => self.out(Out::Speak(None)),
             "people" => self.out(Out::Joining(false)),
             // back from the editor the next map is for a match again
             "editor" => (self.at.maps.for_editor, self.at.generator.for_editor) = (false, false),
@@ -501,6 +503,7 @@ impl Menu {
             "games" => self.games_page(),
             "campaigns" => self.campaigns(),
             "campaign" => self.campaign(),
+            "briefing" => self.briefing(),
             "free" => self.free(),
             "starts" => self.starts(),
             "repeat" => self.repeat(),
@@ -849,6 +852,7 @@ impl Menu {
             "start" | "extras" => self.on_start(ui, e, name),
             "games" => self.on_games(ui, e, name),
             "campaigns" | "campaign" => self.on_campaigns(ui, e, name),
+            "briefing" => self.on_briefing(ui, e, name),
             "free" => self.on_free(ui, e, name, seat),
             "starts" => self.on_starts(ui, e, name),
             "repeat" => self.on_repeat(ui, e, name),
