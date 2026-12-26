@@ -340,7 +340,6 @@ page-lacks = Falta: { $games }
 page-col-who = Jugador
 page-col-tribe = Pueblo
 page-col-team = Equipo
-page-col-state = Listo
 page-col-ready = Listo
 page-col-color = Color
 page-watches = mira

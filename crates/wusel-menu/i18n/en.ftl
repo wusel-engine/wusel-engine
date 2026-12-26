@@ -340,7 +340,6 @@ page-lacks = { $games } missing
 page-col-who = Player
 page-col-tribe = Tribe
 page-col-team = Team
-page-col-state = Ready
 page-col-ready = Ready
 page-col-color = Colour
 page-watches = watches

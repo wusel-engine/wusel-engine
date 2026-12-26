@@ -339,7 +339,6 @@ page-lacks = 缺少 { $games }
 page-col-who = 玩家
 page-col-tribe = 部族
 page-col-team = 队伍
-page-col-state = 准备
 page-col-ready = 准备
 page-col-color = 颜色
 page-watches = 观战

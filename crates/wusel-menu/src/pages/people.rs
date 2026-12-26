@@ -151,7 +151,7 @@ impl Menu {
         }
         for p in all {
             let [tribe, colour, team] = plays(p);
-            let ready = note(if p.ready { self.t("is-ready") } else { String::new() });
+            let ready = Cell::Sign(if p.ready || p.machine == 0 { Sign::Ready } else { Sign::Unready });
             let id = self.id(&format!("afar:{number}.{}", p.local));
             rows.push(Person { id, seat: None, who: Who::Afar, cells: vec![sign(p), Cell::Name(p.name.as_str().into()), Cell::Sign(device(p.device)), tribe, colour, team, ready] });
         }

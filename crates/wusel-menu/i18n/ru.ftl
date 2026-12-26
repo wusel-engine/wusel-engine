@@ -341,7 +341,6 @@ page-lacks = Нет { $games }
 page-col-who = Игрок
 page-col-tribe = Народ
 page-col-team = Команда
-page-col-state = Готов
 page-col-ready = Готов
 page-col-color = Цвет
 page-watches = смотрит
