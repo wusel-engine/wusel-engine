@@ -13,7 +13,7 @@ use wusel_input::action::Action;
 use super::{Scene, to_screen};
 use crate::keys::{Keys, Own};
 use crate::landscape;
-use crate::mil_view::{SelKind, Sort, sel_kind, selectable, sort_of};
+use crate::mil_view::{SelKind, Sort, first_of_box, sel_kind, selectable, sort_of};
 use crate::ui::UiEvent;
 use crate::ui::keys::Jump;
 use crate::ui::zoom::Reach;
@@ -197,8 +197,8 @@ impl Scene {
     }
 
     /// Select what stands in a rectangle of the picture (x0, y0, x1, y1): ships before
-    /// vehicles, soldiers and specialists of one trade, and a building if there is none
-    /// of them. `more`: those like the selected join them. False if nothing was there.
+    /// vehicles, soldiers and specialists of one trade (or as `box_first` says), and a building if
+    /// there is none of them. `more`: those like the selected join them. False if nothing was there.
     pub fn select_units_in(&mut self, r: [f32; 4], (w, h): (u32, u32), more: bool) -> bool {
         self.leave_modes();
         let (x0, x1) = (r[0].min(r[2]), r[0].max(r[2]));
@@ -218,7 +218,7 @@ impl Scene {
             return true;
         }
         let present = self.selected_sort().filter(|_| more);
-        let best = found.iter().map(|x| x.1).rev().max_by_key(|s| s.class);
+        let best = first_of_box(found.iter().map(|x| x.1), crate::options::value("box_first"));
         if let Some(sort) = present.or(best) {
             // as many as one order reaches
             let limit = self.session.game().max_group();

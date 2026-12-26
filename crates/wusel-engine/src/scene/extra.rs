@@ -9,13 +9,12 @@ use wusel_game::ids::building;
 use wusel_players::ranges;
 
 use super::{Batch, Gpu, Scene, landscape, to_screen};
+use crate::mil_view::SOLDIERS;
 use crate::ui::UiEvent;
 
 /// Places closer than this (cells) are the same one.
 const SAME_PLACE: f32 = 8.0;
 const MOST_PLACES: usize = 30;
-/// The class of soldiers, see [`crate::mil_view::Sort`].
-const SOLDIERS: u8 = 3;
 
 /// Where the view has been, for the way back.
 #[derive(Default)]

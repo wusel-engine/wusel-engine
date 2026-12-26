@@ -251,6 +251,7 @@ fn shared_or_personal() {
         "copy_orders",
         "unit_finder",
         "wounded_share",
+        "box_first",
         // the message about it leads there
         "attack_marks",
         // allies could tell each other in the chat
