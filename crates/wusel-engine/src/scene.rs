@@ -1359,7 +1359,7 @@ impl Scene {
         let player = self.player;
         self.order_areas();
         let seconds = crate::ui::script::game_seconds(self.session.game().clock());
-        self.ui.pulse = crate::pulse::Pulse::now(seconds, self.session.delay(), (self.game_speed(), self.pace.short())).lines();
+        self.ui.pulse = crate::pulse::Pulse::now(seconds, self.session.delay(), (self.game_speed(), self.pace.short()));
         // the interface may narrow the selection (select wounded); the
         // scene drops dead units
         if self.ui.units != self.mil.selected {
@@ -1373,6 +1373,9 @@ impl Scene {
         self.ui.tries = self.session.offers_things();
         self.lay_fingers();
         self.ui.watches = self.session.is_replay();
+        if self.ui.lists_people() {
+            self.ui.seats = crate::ui::people::seats(&self.session, player, &self.net.to);
+        }
         self.ui.leaving = match self.ui.asks_to_leave() && crate::home::saving::asks() {
             true => crate::home::saving::question(&self.session, self.saved_at),
             false => Default::default(),
@@ -3350,8 +3353,8 @@ impl Scene {
         }
         self.ui.script.ahead = self.minutes_left();
         let speed = self.game_speed();
-        // (it stands at the small map otherwise)
-        let elsewhere = !self.ui.pulse.is_empty() && !self.ui.pulse_hidden;
+        // (it stands with the other numbers otherwise)
+        let elsewhere = self.ui.pulse.speed.is_some() && !self.ui.pulse_hidden;
         self.ui.script.speed = (speed != 1.0 && !elsewhere).then(|| crate::pace::said(speed, self.pace.short()));
         self.ui.draw(
             &gpu.device,

@@ -141,6 +141,8 @@ pub const OPTIONS: &[Opt] = &[
     global("fullscreen", Kind::Switch),
     // how large everything on the pages is: a matter of this screen and of somebody's eyes
     global("menu_size", Kind::Choice(&[("small", "opt-size-small"), ("normal", "opt-size-normal"), ("large", "opt-size-large"), ("largest", "opt-size-largest")])),
+    // whether things are explained or only named: the same switch in the menus and in Settlers IV
+    global("long_help", Kind::Switch),
     global("fx_volume", Kind::Volume),
     global("music_volume", Kind::Volume),
     global("work_volume", Kind::Volume),
@@ -324,7 +326,15 @@ pub const OPTIONS: &[Opt] = &[
         [0, 1, 2],
     ),
     local("counters", C::Interface, &[S3, S4], Kind::Switch, [0, 0, 0]),
-    local("side_block", C::Interface, &[S4], Kind::Switch, [0, 0, 1]),
+    // (a switch in older files: on is the block of numbers and groups)
+    local(
+        "side_block",
+        C::Interface,
+        &[S4],
+        Kind::Choice(&[ORIGINAL, ("numbers", "opt-side-block-numbers"), ("nothing", "opt-side-block-nothing")]),
+        [0, 0, 2],
+    ),
+    local("second_view", C::Interface, &[S4], Kind::Choice(&[ORIGINAL, ("off", "sp-off")]), [0, 0, 1]),
     local("to_the_edges", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local(
         "message_list",
@@ -442,6 +452,8 @@ pub const OPTIONS: &[Opt] = &[
         [0, 2, 2],
     ),
     local("message_kinds", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
+    // how strong each computer player is, and nothing to write with where nobody reads
+    local("players_page", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     // the panel's bars glide and show parts of a pixel; the strength says what it is made of
     local("fine_bars", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("pad_strategy", C::Interface, ALL, Kind::Switch, [0, 1, 1]),

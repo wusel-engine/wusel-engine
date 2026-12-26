@@ -496,7 +496,7 @@ impl Glance {
             }
             (Some(Press::Original), _) => {
                 self.open = false;
-                crate::options::choose([("side_block", 0)]);
+                crate::options::choose([("side_block", 0), ("second_view", 0)]);
             }
             (None, Some((what, true))) => self.toggle(what),
             // (between two entries of the list nothing happens)
