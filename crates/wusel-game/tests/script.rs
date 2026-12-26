@@ -270,7 +270,7 @@ fn start_resources_on_empty_multiplayer_map() {
 #[test]
 fn scripts_put_houses_where_they_say() {
     const FORESTER: u16 = 2;
-    let Some(mut g) = game("Map/Multiplayer/4 Isles.map") else {
+    let Some(g) = game("Map/Multiplayer/4 Isles.map") else {
         return;
     };
     let start = g.players[0].start;
