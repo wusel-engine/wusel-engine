@@ -611,5 +611,9 @@
  "The Settlers IV: the button for help beside the small map is a question mark of blue steel, like the signs around it.": "《工人物语4》：小地图旁的帮助按钮现在是一个蓝钢色的问号，与周围的图标风格一致。",
  "The long explanations that The Settlers IV can switch off in a match can be switched off in the menus as well: one setting for both (\"Extended tooltips\").": "《工人物语4》对局中可以关闭的详细说明，现在在菜单中也可以关闭：两处共用一个设置（“详细说明”）。",
  "The Settlers IV: on the page for the graphics no tower stands behind the buttons any more, and the long German title over a mission's text stays inside its page.": "《工人物语4》：图像页面的按钮后面不再有塔楼图案，任务说明上方较长的德语标题也不再超出页面。",
- "The Settlers IV: outside missions, the page of the game names the level of the computer players instead of the setting for missions, and nothing if they are not alike.": "《工人物语4》：在任务之外，游戏页面显示电脑玩家的等级，而不是任务的难度设置；如果等级不同，则不显示。"
+ "The Settlers IV: outside missions, the page of the game names the level of the computer players instead of the setting for missions, and nothing if they are not alike.": "《工人物语4》：在任务之外，游戏页面显示电脑玩家的等级，而不是任务的难度设置；如果等级不同，则不显示。",
+ "Settlers IV: building sites begin sooner where many settlers walk about: whoever stands on the levelled ground leaves it at once and carriers go round it, as in the original.": "《工人物语4》：在人来人往的地方，工地会更早开工：站在平整好的地面上的人会立刻离开，搬运工也会绕行，与原版一致。",
+ "Autosaves of a network match have their picture in the list, and the list of saves inside a match shows which ones were played with cheats.": "联机对局的自动存档在列表中有了图片，对局内的存档列表也会显示哪些存档使用过作弊。",
+ "Map editor: a map of The Settlers IV exported under a new title carries that title in the file, no longer only as the file's name.": "地图编辑器：以新标题导出的《工人物语4》地图会把标题写入文件本身，而不再只是文件名。",
+ "The Settlers IV on phones: the bar of a replay no longer covers the first finger button.": "手机上的《工人物语4》：回放条不再挡住第一个手指按钮。"
 }
