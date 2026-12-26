@@ -217,7 +217,8 @@ impl Ui {
                 self.saves.editing = false;
                 None
             }
-            _ => None,
+            // (letters come as text)
+            _ => return None,
         })
     }
 
@@ -239,5 +240,49 @@ impl Ui {
                 .unwrap_or(0);
             s.autosave_minutes = AUTOSAVE[(i + 1) % AUTOSAVE.len()];
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use winit::keyboard::KeyCode;
+
+    /// The name of a save: whoever clicks the field writes in it, Enter saves under what is there, and
+    /// Escape, or a click beside it, only ends the writing (with the installed game only).
+    #[test]
+    fn a_name_of_ones_own() {
+        let Some(dir) = wusel_formats::install::find() else { return };
+        let rules = wusel_game::rules::Rules::load(&dir, false).unwrap();
+        for tribe in 0..5 {
+            let mut ui = Ui::new(&dir, tribe, rules.names()).unwrap();
+            ui.open_container(33);
+            let middle = |ui: &Ui, id: u16| {
+                let c = ui.container(33).unwrap();
+                let k = c.controls.iter().find(|k| k.id == id).unwrap();
+                (f32::from(c.x + k.x) + f32::from(k.width) / 2.0, f32::from(c.y + k.y) + f32::from(k.height) / 2.0)
+            };
+            let click = |ui: &mut Ui, id: u16| {
+                let (x, y) = middle(ui, id);
+                assert!(ui.covers(x, y));
+                ui.click(x, y).into_iter().chain(ui.mouse_up(x, y)).last()
+            };
+            // (one that was made for the match goes, so that nobody has to delete it)
+            (ui.saves.name, ui.saves.auto_name) = ("The Bay - 26 Dec".into(), true);
+            assert!(!ui.editing_text() && !ui.type_text("x"));
+            click(&mut ui, EDIT);
+            assert!(ui.editing_text(), "tribe {tribe}: a click on the field and nobody writes");
+            assert_eq!(ui.name_field().0, "");
+            assert!(ui.edit_key(KeyCode::KeyH).is_none(), "letters are for `type_text`");
+            assert!(ui.type_text("Hill"));
+            assert!(matches!(ui.edit_key(KeyCode::Escape), Some(None)) && !ui.editing_text());
+            // one's own stays, and is gone on with
+            click(&mut ui, EDIT);
+            assert!(ui.type_text("s") && ui.edit_key(KeyCode::Backspace).is_some() && ui.type_text("y"));
+            assert_eq!(ui.name_field().0, "Hilly");
+            assert!(matches!(ui.edit_key(KeyCode::Enter), Some(Some(UiEvent::SaveAs(n))) if n == "Hilly"));
+            click(&mut ui, EDIT);
+            assert!(matches!(click(&mut ui, SAVE), Some(UiEvent::SaveAs(n)) if n == "Hilly") && !ui.editing_text());
+        }
     }
 }

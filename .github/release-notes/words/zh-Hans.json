@@ -457,6 +457,8 @@
  "In the lobby a green field with a tick or a red one with a cross shows who is ready.": "在大厅里，带勾的绿色方块或带叉的红色方块表示谁已准备好。",
  "Settlers IV: computer players are called \"computer\" in a match, too, as in the menus.": "工人物语4：电脑玩家在对局中也统一称为“电脑”，与菜单一致。",
  "Savegames and replays show the picture of their map also where the map has another name in the lists.": "即使地图在列表中使用别的名称，存档和录像也会显示其地图的图片。",
+ "Touch screens: in network matches of The Settlers I and II and of Widelands, a button at the upper right opens the chat, so that you can write to the others without a keyboard. The Settlers III and IV have a button of their own for that.": "触摸屏：在《工人物语 I》、《工人物语 II》和 Widelands 的联机对局中，右上角的按钮可以打开聊天，不用键盘也能给其他人发消息。《工人物语 III》和《工人物语 IV》有自己的聊天按钮。",
+ "The Settlers IV: you can give a savegame a name of your own. A click or tap on the name on the save page did nothing, and neither did the keys.": "《工人物语 IV》：可以给存档起自己的名字了。以前在保存页面上点击或轻触名称没有反应，按键也没有反应。",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "引擎内部的小修复和改进，这次没有新内容可看。",
  "Small fixes and improvements.": "小修复和改进。",
  "0.4.357": [

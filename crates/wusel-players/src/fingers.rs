@@ -21,6 +21,8 @@ pub enum Key {
     Look,
     Attack,
     Help,
+    /// Begins to write to the others in the match.
+    Chat,
 }
 
 /// What is to be seen on a button.
@@ -42,10 +44,13 @@ pub enum Symbol {
     Attack,
     /// A shield.
     Help,
+    /// What somebody says, in a bubble.
+    Chat,
 }
 
 impl Symbol {
-    pub const ALL: [Self; 8] = [Self::Minute, Self::Zoom, Self::Hand, Self::Box, Self::Signals, Self::Look, Self::Attack, Self::Help];
+    pub const ALL: [Self; 9] =
+        [Self::Minute, Self::Zoom, Self::Hand, Self::Box, Self::Signals, Self::Look, Self::Attack, Self::Help, Self::Chat];
 
     /// What stands below it, in the letters of the game: the same in all languages.
     pub fn note(self) -> &'static str {
@@ -223,6 +228,15 @@ pub fn shape(symbol: Symbol, x: f32, y: f32) -> f32 {
             let shield = side.max(-0.78 - y).max(x.abs() - 0.67);
             let cross = (x.abs() - 0.1).max((y + 0.12).abs() - 0.42).min(((y + 0.2).abs() - 0.1).max(x.abs() - 0.38));
             shield.max(-cross)
+        }
+        // with three lines in it
+        Symbol::Chat => {
+            let round = slab(x, y + 0.2, 0.62, 0.36) - 0.22;
+            // (its tip, down to the left)
+            let tip = line(x, y, [-0.34, 0.3], [-0.52, 0.78]) - 0.16 * (1.0 - (y - 0.3).clamp(0.0, 0.5));
+            let row = |at: f32, to: f32| line(x, y, [-0.46, at], [to, at]) - 0.055;
+            let words = row(-0.44, 0.46).min(row(-0.2, 0.46)).min(row(0.04, 0.1));
+            round.min(tip).max(-words)
         }
     }
 }

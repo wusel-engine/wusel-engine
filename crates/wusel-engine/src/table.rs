@@ -11,7 +11,7 @@ pub(crate) use wl::kept;
 
 use crate::ahead::{self, Ahead};
 use crate::among::Backdrop;
-use crate::fingers::{Area, Button, Finger, Fingers, There};
+use crate::fingers::{Area, Button, Finger, Fingers, Key, There};
 use crate::gpu::Gpu;
 use crate::home::playback::Playback;
 use crate::options::{on, value};
@@ -285,6 +285,13 @@ pub trait Table {
     /// The buttons for a seat's fingers in the next picture ([`crate::fingers`]), in pixels of the
     /// window: the interface draws them as its own.
     fn set_fingers(&mut self, seat: usize, all: Vec<Button>);
+    /// Whether somebody writes to the others there. `None`: the interface has a button of its own for
+    /// that (Settlers III: "ABC"), so that fingers need no other one.
+    fn writes(&self, _seat: usize) -> Option<bool> {
+        None
+    }
+    /// The button for fingers begins a line for the others, or puts it aside.
+    fn write(&mut self, _seat: usize) {}
     /// Where the "?" goes that is as large as a finger. (Widelands has its own in the bar.)
     fn set_question(&mut self, _seat: usize, _at: Option<Area>) {}
     /// On the small maps of a seat.
@@ -771,8 +778,12 @@ impl Play {
                 Finger::Taken => return Vec::new(),
                 Finger::Pass(all) if all.len() > 1 => return all,
                 Finger::Pass(_) => {}
-                // (these games have nothing but signals)
-                Finger::Press(_) => return Vec::new(),
+                Finger::Press(key) => {
+                    if key == Key::Chat {
+                        self.table.write(i);
+                    }
+                    return Vec::new();
+                }
                 Finger::Show(signal, [x, y], all) => {
                     let Some(at) = self.node_at(i, x, y) else { return all };
                     self.fingers[i].disarm();
@@ -789,7 +800,9 @@ impl Play {
         self.fingers.resize_with(self.seats.len(), Default::default);
         let density = crate::home::folders::density();
         for (i, view) in self.table.views().iter().take(self.seats.len()).enumerate() {
-            let there = There { signals: self.has_button(i), question: self.table.touched(i), ..There::default() };
+            let chats = self.table.touched(i) && self.session.chat_allowed() && crate::options::has_touch_buttons();
+            let chat = if chats { self.table.writes(i) } else { None };
+            let there = There { signals: self.has_button(i), question: self.table.touched(i), chat, ..There::default() };
             let [x, y, w, h] = self.open_land(i, view.area.map(|v| v as f32));
             let [side, top] = self.table.margin(i).map(|v| v as f32);
             let land = [x + side, y + top, w - 2.0 * side, h - top];

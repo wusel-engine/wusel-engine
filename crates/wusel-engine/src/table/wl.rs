@@ -211,6 +211,14 @@ impl Table for Screen {
         self.table.set_fingers(seat, all);
     }
 
+    fn writes(&self, seat: usize) -> Option<bool> {
+        Some(self.table.writes(seat))
+    }
+
+    fn write(&mut self, seat: usize) {
+        self.table.write(seat);
+    }
+
     fn mark(&mut self, seat: usize, marks: Vec<Mark>) {
         self.table.mark(seat, marks);
     }
