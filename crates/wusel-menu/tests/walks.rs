@@ -1916,6 +1916,27 @@ fn egyptians_by_their_own_rules() {
     assert_eq!(started(&d).expect("a match has begun").place(own).unwrap().tribe, Some(egyptians));
 }
 
+/// The first match of all is on a map of the game itself: among those people make are smaller ones
+/// where nothing can be built.
+#[test]
+fn the_first_map_is_the_games_own() {
+    let mut w = sample::full();
+    (w.setup, w.last_map, w.memory.now) = (None, None, None);
+    let little = |m: &wusel_catalog::MapEntry| !m.single_player && m.needs.is_none() && (2..=4).contains(&m.players);
+    let n = w.maps.iter().position(|m| m.game == GameId::S4 && little(m)).unwrap();
+    let trick = wusel_catalog::MapEntry { what: wusel_catalog::What::File("/maps/s4/trick.map".into()), players: 4, width: 32, height: 32, own: true, ..w.maps[n].clone() };
+    w.maps.insert(0, trick);
+    let mut d = desk(w);
+    d.show("free");
+    let asked = d.client.done.iter().find_map(|o| match o {
+        Out::OpenMap { path, .. } => Some(path.clone()),
+        _ => None,
+    });
+    let path = asked.expect("a map is asked for");
+    let map = d.menu.world.maps.iter().find(|m| m.path() == Some(&path)).unwrap();
+    assert!(!map.own && little(map), "{map:?}");
+}
+
 #[test]
 fn a_map_from_the_community() {
     let mut d = desk(sample::full());
