@@ -265,9 +265,8 @@ impl Screen {
         })
     }
 
-    /// How the match stands for those who sit here: their own numbers and those of their
-    /// allies, as far as these are not secret until the end, and everybody's for those who only
-    /// watch.
+    /// How the match stands for those who sit here: their own numbers and those the
+    /// rules of the match let them see, and everybody's for those who only watch.
     fn standing(&mut self, m: &Match) -> Standing {
         let own: Vec<u8> = self.people.iter().filter_map(|s| s.player).collect();
         let all = self.watches || self.open || own.is_empty();
