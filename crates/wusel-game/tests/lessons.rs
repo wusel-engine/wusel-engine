@@ -137,7 +137,10 @@ impl Pupil {
     fn houses(&self, name: &str) -> Vec<Id> {
         let wanted = self.building(name);
         let of = |k: &Kind| matches!(k, Kind::Building(b) if wusel_game::ids::building::plain(b.btype) == wanted);
-        self.g.entities.iter().filter(|e| e.alive && e.owner == ME && of(&e.kind)).map(|e| e.id).collect()
+        let mut all: Vec<_> = self.g.entities.iter().filter(|e| e.alive && e.owner == ME && of(&e.kind)).collect();
+        // (the oldest first: a new one may have the number of one that is gone)
+        all.sort_by_key(|e| e.uid);
+        all.into_iter().map(|e| e.id).collect()
     }
 
     fn people(&self, stype: u16) -> Vec<Id> {
