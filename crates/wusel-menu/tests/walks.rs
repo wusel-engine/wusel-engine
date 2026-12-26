@@ -5688,6 +5688,17 @@ fn the_curves_of_a_crowd() {
     assert_eq!(shown(&d).len(), 100);
     d.click("curves:best");
     assert_eq!(shown(&d), first);
+    // there is room for one button: the second views are among the numbers
+    assert_eq!(d.at("more"), None);
+    let all = d.menu.world.result.as_ref().unwrap().courses.len();
+    d.say("subject", What::Choose(all + 2));
+    assert_eq!(d.menu.curves_now().0, "Share of land");
+    d.say("subject", What::Choose(all));
+    d.wait(0.3);
+    assert_eq!(d.at("curves:all"), None);
+    assert_eq!(d.menu.curves_now().0, "Occupations");
+    d.say("subject", What::Choose(0));
+    assert_eq!(d.menu.curves_now().0, "Settlers");
 }
 
 /// Whoever may cheat gets to everybody in the match, and from there to all that can be done for
