@@ -569,6 +569,15 @@ distribution:
   packages of a release goes into the list in `wusel_setup`, or it stays behind
   when somebody removes the program. `.github/scripts/test-setup.ps1` tries all
   of it on Windows before each release;
+- `packaging/online-setup/` is a small program of its own, the online setup for Windows. The same
+  file is in every release, so read its README before you change anything there. What it needs of a
+  release are two names: `SHA256SUMS` and `Wusel-Engine-Setup.exe`, never rename them;
+- the updater (`updater.rs`) looks for a newer version while the program starts, for three seconds
+  at most. If there is one, the menu begins with the page `update`, which loads it and starts it, and
+  can always be left. Nothing of that in a match, or if the program was started with a file or an
+  invitation. The option `auto_updates` has the other ways, `test_versions` says which versions count
+  (below, "Test versions"). To try it with releases of your own:
+  `WUSEL_RELEASES=http://127.0.0.1:<port>`, `.github/scripts/made-up-release.py`;
 - a package that updates the engine itself builds it with
   `WUSEL_UPDATES=off` (or its platform answers `manages_updates`);
 - where one opens or joins a match, the program on its own tells of the Warpzone
@@ -684,6 +693,27 @@ while building it again costs as much as all its other questions together.
   `cargo test -p wusel-game --test all numbers::`. Only `save_format` stands alone.
 - **No tests in programs.** `src/main.rs` and `src/bin/*.rs` are marked `test = false`: put what is
   worth a test into the library. `.github/scripts/test-files.sh` finds tests that would never run.
+
+## Test versions
+
+Beside the releases for everybody there are versions that are made to be tried, for players who have
+chosen them (option `test_versions`: "Test versions, too"). `test-version.yml` makes one from the
+branch `test`, by hand and never with every push: for Windows, Linux and Android, as a *pre-release*
+on GitHub, so `releases/latest`, the website, the setup and Warpzone keep to the finished ones.
+
+- **Numbers**: `version.sh test <n>` puts one more number behind the newest finished version,
+  0.5.2814-17, which comes before 0.5.2815 everywhere (`updater::newer`). So `main` has to be merged
+  first. Nobody goes back: whoever wants finished ones again keeps the test version until the next
+  finished one. On Android a test version has the code of the finished one before it.
+- **It is a released version** for all that is stored or sent: its layouts, messages and samples of
+  savegames are kept like those of a release (`rules.sh kept` compares with it, too), and the next
+  finished version must load its savegames. So a repair of the last finished version cannot go out
+  without what the test version has brought into `layouts/`.
+- **What has to be right before**: it compiles for the three systems, old savegames load, the
+  network's loopback tests, the menu's walks, one match of each game by computer players, and the
+  setup on a clean Windows (in the workflow). Everything else is for the finished version.
+- **Its notes** are the `Changelog:` lines since the version before it, of either kind. The next
+  finished one says all of them again.
 
 ## Commits and releases
 

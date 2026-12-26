@@ -10,10 +10,12 @@ use crate::arena::Id;
 use crate::bob::{Force, Signal, Task};
 use crate::building::Use;
 use crate::ground::{Dir, Kind, Pt, Steps, caps};
+use crate::scripted::Deed;
 use crate::state::{Note, State, What};
 use serde::{Deserialize, Serialize};
 use wusel_formats_wl::model::{self, ByLevel, Levels, WorkerId};
 use wusel_formats_wl::program::{AnimationId, Skill};
+use wusel_s2::rng::Rng;
 
 /// Milliseconds between two looks for a better soldier.
 pub const SWAP: u32 = 20_000;
@@ -105,6 +107,56 @@ impl Soldier {
     fn looks<'a>(&'a self, all: &'a ByLevel) -> impl Iterator<Item = AnimationId> + 'a {
         all.iter().filter(|a| self.in_range(&a.1)).map(|a| a.0)
     }
+}
+
+/// A blow with these strengths (least and most), against somebody with so many percent of defense
+/// and evade: the damage, or nothing if it misses.
+fn blow(rng: &mut Rng, (least, most): (u32, u32), defense: u32, evade: u32) -> Option<u32> {
+    if rng.rand(100) < evade {
+        return None;
+    }
+    let attack = least + rng.rand(1 + most.saturating_sub(least));
+    Some(attack - attack * defense.min(100) / 100)
+}
+
+/// Somebody who fights only to see who would win ([`try_fight`]).
+#[derive(Clone, Copy, Debug)]
+pub struct Champion<'a> {
+    pub data: &'a model::Soldier,
+    /// Health, attack, defense, evade.
+    pub levels: [u8; 4],
+    pub health: u32,
+}
+
+impl<'a> Champion<'a> {
+    pub fn new(data: &'a model::Soldier, levels: [u8; 4]) -> Champion<'a> {
+        Champion { data, levels, health: data.health.base + u32::from(levels[0]) * data.health.increase }
+    }
+
+    fn blow(&self, rng: &mut Rng, other: &Champion) -> Option<u32> {
+        let with = |s: &model::SkillLevels, level: u8| s.base + u32::from(level) * s.increase;
+        let attack = &self.data.attack;
+        let more = u32::from(self.levels[1]) * attack.increase;
+        let [defense, evade] = [with(&other.data.defense, other.levels[2]), with(&other.data.evade, other.levels[3])];
+        blow(rng, (attack.base + more, attack.maximum + more), defense, evade)
+    }
+}
+
+/// Two soldiers fight until one is dead, as they would do on a map; the first one strikes first. Who
+/// is left, and with how much health.
+pub fn try_fight(rng: &mut Rng, men: [Champion; 2]) -> (usize, u32) {
+    /// Somebody can be so good that nobody ever hits.
+    const LONG: u32 = 100_000;
+    let mut left = men.map(|m| m.health);
+    for round in 0..LONG {
+        let (me, other) = if round % 2 == 0 { (0, 1) } else { (1, 0) };
+        let damage = men[me].blow(rng, &men[other]).unwrap_or(0);
+        left[other] = left[other].saturating_sub(damage);
+        if left[other] == 0 {
+            return (me, left[me]);
+        }
+    }
+    (0, left[0])
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -795,6 +847,8 @@ impl State {
                 self.players[usize::from(winner)].counts.killed += 1;
             }
             self.start_dying(id);
+            let (at, kind) = (self.bob(id).at, self.worker(id).kind);
+            self.note_deed(Deed::Died { player: owner, at, kind, by: other.map_or(0, |o| self.owner(o)) });
             if let Some(o) = other {
                 self.signal(o, Signal::Wakeup);
             }
@@ -838,13 +892,9 @@ impl State {
         let defender = b.pair[usize::from(b.first_strikes)];
         b.first_strikes = !b.first_strikes;
         let (Some(attacker), Some(defender)) = (attacker, defender) else { return };
-        let hit = self.rand(100) >= self.evade(defender);
-        let mut damage = 0;
-        if hit {
-            let (least, most) = self.attack_strength(attacker);
-            let attack = least + self.rand(1 + most.saturating_sub(least));
-            damage = attack - attack * self.defense(defender).min(100) / 100;
-        }
+        let (strength, defense, evade) = (self.attack_strength(attacker), self.defense(defender), self.evade(defender));
+        let blow = blow(&mut self.rng, strength, defense, evade);
+        let (hit, damage) = (blow.is_some(), blow.unwrap_or(0));
         let b = self.battle_mut(battle);
         b.hit = hit;
         if hit {

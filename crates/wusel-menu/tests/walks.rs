@@ -2365,6 +2365,20 @@ fn an_original_menu_as_it_was() {
     assert!(old[..2] == ["Roman campaign", "World campaign"] && !old.contains(&"Campaigns".into()), "{old:?}");
 }
 
+/// No two entries of the front page of a game have the same sign.
+#[test]
+fn every_entry_of_a_games_front_page_has_its_own_sign() {
+    for game in GameId::ALL {
+        let page = desk(sample::original(game)).menu.shown();
+        let all = page.parts.iter().filter_map(|p| if let Body::Items(i) = &p.body { Some(i.items.iter()) } else { None });
+        let mut signs: Vec<_> = all.flatten().filter_map(|i| Some((format!("{:?}", i.sign?), i.name.to_string()))).collect();
+        assert!(signs.len() > 6, "{game:?}: {signs:?}");
+        signs.sort();
+        let twice = signs.windows(2).find(|w| w[0].0 == w[1].0);
+        assert!(twice.is_none(), "{game:?}: {twice:?}");
+    }
+}
+
 /// The menu of one game can have the others as guests, and send them home again.
 #[test]
 fn guests_from_the_other_games() {
@@ -2930,15 +2944,41 @@ fn the_program_sets_itself_up() {
     assert!(d.reads("The whole path of a folder"));
     d.click("answer:0");
     d.say("setup-more", What::Press);
+    // whoever only wants to have a look does so with one press
     d.say("setup-start", What::Press);
-    d.say("setup-more", What::Press);
-    assert!(rules(&d).is_empty());
-    d.say("setup-more", What::Press);
-    d.say("setup-ok", What::Press);
     assert_eq!(last(&mut d), Some(Start));
-    // it is there already; the savegames stay unless somebody says otherwise
-    d.menu.world.installing.as_mut().unwrap().installed = Some("0.5.900".into());
+    // a newer version than the one in this file is offered instead of it, and nobody has to take it
+    assert!(!d.reads("is out"));
+    d.menu.world.installing.as_mut().unwrap().newest = Some(("99.0".into(), 90 << 20));
     d.menu.refresh(&mut d.ui);
+    d.wait(0.3);
+    assert!(d.reads("Version 99.0 is out, this file has"));
+    d.say("setup-more", What::Press);
+    d.wait(0.3);
+    let newest = |d: &Desk| {
+        let page = d.menu.shown();
+        let Some(Body::Options(all)) = page.part("rules") else { panic!("no switches") };
+        all.iter().find(|e| e.id == "setup-newest".into()).map(|e| (matches!(e.value, Value::Switch(true)), e.help.contains("90.0 MB"))).unwrap()
+    };
+    assert_eq!(newest(&d), (true, true));
+    d.say("setup-newest", What::Switch(false));
+    assert_eq!((newest(&d).0, d.menu.world.installing.as_ref().unwrap().takes()), (false, None));
+    d.say("setup-more", What::Press);
+    d.wait(0.3);
+    assert!(!d.reads("is out"));
+    // it is there already, and newer than this one: nothing to do, and it can be started
+    let s = d.menu.world.installing.as_mut().unwrap();
+    (s.newest, s.installed) = (None, Some("99.1".into()));
+    d.menu.refresh(&mut d.ui);
+    d.wait(0.3);
+    assert!(d.reads("There is nothing to do") && !d.reads("Bring it up to date"));
+    d.say("setup-open", What::Press);
+    assert_eq!(last(&mut d), Some(Open));
+    // an older one; the savegames stay unless somebody says otherwise
+    d.menu.world.installing.as_mut().unwrap().installed = Some("0.1.900".into());
+    d.menu.refresh(&mut d.ui);
+    d.wait(0.3);
+    assert!(!d.reads("There is nothing to do"));
     d.say("setup-remove", What::Press);
     for (answer, step) in [(0, None), (1, Some(Remove { all: true })), (2, Some(Remove { all: false }))] {
         d.say("setup-ok", What::Press);
@@ -2962,6 +3002,89 @@ fn the_program_sets_itself_up() {
     d.menu.refresh(&mut d.ui);
     d.click("setup-close");
     assert_eq!(last(&mut d), Some(Close));
+}
+
+/// A newer version before the first page: what it brings, how far it is, and always a way past it.
+#[test]
+fn the_newest_comes_first() {
+    let mut d = desk(sample::full());
+    d.menu = Menu::new(sample::full(), sample::say("en"));
+    d.menu.world.news.insert(0, News { version: "99.0".into(), lines: ["• One: boats", "• Two: rafts", "• Three", "• Four"].map(String::from).into(), ..News::default() });
+    d.menu.world.update = Update::Loading("99.0".into(), 0.42);
+    d.menu.open(&mut d.ui, "update");
+    d.wait(0.3);
+    assert!(d.reads("Version 99.0 is here") && d.reads("One: boats") && d.reads("Two: rafts") && !d.reads("Three") && d.reads("and 2 more") && d.reads("42 %"));
+    let past = |d: &mut Desk| std::mem::take(&mut d.client.done).into_iter().filter(|o| *o == Out::PlayOld).count();
+    d.click("play");
+    assert_eq!(past(&mut d), 1);
+    d.push(1, B::East);
+    assert_eq!(past(&mut d), 1, "back is the same");
+    // nobody comes back to it
+    d.menu.open(&mut d.ui, "start");
+    d.wait(0.3);
+    assert!(d.menu.page() == "start");
+    // whoever did not want to wait hears nothing more of it when it is ready, but finds it
+    d.menu.world.update = Update::Ready("99.0".into());
+    d.menu.refresh(&mut d.ui);
+    d.menu.tell_update(&mut d.ui);
+    d.wait(0.3);
+    assert!(!d.reads("One: boats") && d.reads("Version 99.0 is ready"));
+    // one that is made to be tried says so
+    d.menu.world.update = Update::Loading("99.0-3".into(), 0.42);
+    d.menu.open(&mut d.ui, "update");
+    d.wait(0.3);
+    assert!(d.reads("Test version 99.0-3 is here"));
+}
+
+/// One that comes while somebody is in the menu: a window over the start page, once for each version.
+#[test]
+fn a_newer_version_says_so_once() {
+    let mut d = desk(sample::full());
+    let told = |d: &mut Desk, to: Update| {
+        d.menu.world.update = to;
+        d.menu.refresh(&mut d.ui);
+        d.menu.tell_update(&mut d.ui);
+        d.wait(0.4);
+        d.reads("is here")
+    };
+    // not over another page, and not without one
+    d.show("options");
+    assert!(!told(&mut d, Update::Ready("99.0".into())));
+    d.menu.open(&mut d.ui, "start");
+    d.wait(0.5);
+    assert!(!told(&mut d, Update::None));
+    assert!(told(&mut d, Update::Ready("99.0".into())) && d.reads("Restart now") && d.reads("Later"));
+    d.click("answer:0");
+    assert_eq!(d.asked(|o| *o == Out::RestartNow), 0);
+    assert!(!told(&mut d, Update::Ready("99.0".into())));
+    // with a controller, and yes
+    assert!(told(&mut d, Update::Ready("99.1".into())));
+    d.push(1, B::East);
+    assert!(!told(&mut d, Update::Ready("99.1".into())));
+    assert!(told(&mut d, Update::Ready("99.2".into())));
+    d.click("answer:1");
+    assert_eq!(d.asked(|o| *o == Out::RestartNow), 1);
+    // whoever wants to be asked first sees it being loaded after that
+    assert!(told(&mut d, Update::There("99.3".into())) && d.reads("Load and restart"));
+    d.click("answer:1");
+    assert_eq!((d.asked(|o| *o == Out::LoadUpdate), d.menu.page()), (1, "update"));
+}
+
+/// Only for a try: the start page and the way out say that it can stay.
+#[test]
+fn a_try_can_stay() {
+    let mut d = desk(World { trying: true, update: Update::None, ..sample::full() });
+    d.show("start");
+    d.wait(0.5);
+    d.click("install-it");
+    assert_eq!(d.asked(|o| *o == Out::Install), 1);
+    d.click("quit");
+    assert!(d.reads("Shall Wusel Engine stay on this computer?"));
+    d.click("answer:1");
+    assert_eq!(d.asked(|o| *o == Out::Quit), 1);
+    d.click("quit");
+    d.click("answer:2");
+    assert_eq!(d.asked(|o| *o == Out::Install), 2);
 }
 
 #[test]
@@ -4061,6 +4184,19 @@ fn another_release() {
     assert!(d.reads("0.2.900"));
     d.click("answer:1");
     assert_eq!(d.asked(|o| *o == to(Errand::Code("192.0.2.7".into()))), 1);
+
+    // it says which of the two is the newer one, and that ours is about to become it
+    d.menu.world.version = "0.2.100".into();
+    d.menu.other_release(&mut d.ui, &needs(Way::Fetch).unwrap(), Errand::Code("a".into()));
+    d.wait(0.5);
+    assert!(d.reads("newer release 0.2.900") && d.reads("put beside yours"));
+    d.click("answer:0");
+    d.menu.world.version = "0.3.1".into();
+    d.menu.other_release(&mut d.ui, &needs(Way::Update).unwrap(), Errand::Code("b".into()));
+    d.wait(0.5);
+    assert!(d.reads("older release 0.2.900") && d.reads("becomes this release") && d.reads("Update and join"));
+    d.click("answer:1");
+    assert_eq!(d.asked(|o| *o == to(Errand::Code("b".into()))), 1);
 }
 
 /// The host has chosen a game whose rules are others here.
@@ -4081,6 +4217,65 @@ fn another_release_in_a_room() {
     d.menu.refresh(&mut d.ui);
     d.wait(0.3);
     assert_eq!(d.at("other-release"), None);
+}
+
+/// Two armies: people are chosen, copied to the other side, and the fights begin, are told about
+/// and are forgotten as soon as an army is another one.
+#[test]
+fn who_wins() {
+    let mut d = desk(sample::full());
+    d.click("free");
+    d.say("duel", What::Press);
+    d.wait(0.5);
+    assert_eq!(d.menu.page(), "duel");
+    let fights = |d: &Desk| {
+        let all = d.client.done.iter().filter_map(|o| if let Out::Duel { armies, runs, .. } = o { Some((armies.clone(), *runs)) } else { None });
+        all.collect::<Vec<_>>()
+    };
+    // somebody stands there already
+    d.click("fight");
+    d.wait(0.3);
+    let first = fights(&d);
+    assert_eq!(first.len(), 1);
+    let (armies, runs) = &first[0];
+    assert_eq!(*runs, 50);
+    assert!(armies.iter().all(|a| a.men.len() == 1 && a.men[0].1 == 10 && a.strength == 100), "{armies:?}");
+    // (12 of 50, and the rest had no winner)
+    assert!(d.reads("50 % : 24 %"), "{:?}", d.texts());
+    // more of them, and the other army the same
+    let kind = armies[0].men[0].0;
+    d.say(&format!("men:{kind}"), What::Slide(25.0));
+    d.wait(0.3);
+    assert!(!d.reads("50 % : 24 %"));
+    d.say("same", What::Press);
+    d.say("runs", What::Choose(0));
+    d.say("fight", What::Press);
+    d.wait(0.3);
+    let (armies, runs) = fights(&d).pop().unwrap();
+    assert_eq!((armies[0].clone(), runs), (armies[1].clone(), 10));
+    assert_eq!(armies[0].men, [(kind, 25)]);
+    // nobody cannot fight
+    d.say("nobody", What::Press);
+    d.say("fight", What::Press);
+    d.wait(0.3);
+    assert_eq!(fights(&d).len(), 2);
+    // whoever goes away wants to know no more
+    let before = d.asked(|o| *o == Out::EndDuel);
+    d.push(1, B::East);
+    d.wait(0.5);
+    assert_eq!(d.menu.page(), "free");
+    assert_eq!(d.asked(|o| *o == Out::EndDuel), before + 1);
+}
+
+/// The same match, with the panel for trying things.
+#[test]
+fn a_match_as_a_simulation() {
+    let mut d = desk(sample::full());
+    d.click("free");
+    d.say("simulate", What::Press);
+    d.wait(0.3);
+    assert_eq!(d.asked(|o| matches!(o, Out::Simulate(_))), 1);
+    assert_eq!(d.asked(|o| matches!(o, Out::Start(_))), 0);
 }
 
 /// Whoever gives up is asked first; only over a match, and not among what a search finds.

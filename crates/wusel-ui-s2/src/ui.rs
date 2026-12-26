@@ -11,14 +11,14 @@ use crate::{
     fingers,
     first::{self, panel::{self, Panel}},
     frame::{self, Frame, Handle},
-    game::{Action, BuildOrder, Cargo, Click, Game, Point, Road, Setting, Sought},
+    game::{Action, Asked, BuildOrder, Cargo, Click, Game, Point, Road, Setting, Sought},
     geom::{Rect, rect},
     input::{Button, Event, Key, Way},
     item::{self, Act, Face, Item, Kind, Show, SliderPart, State, Touch},
     layout::{self, Placed},
     look::{Font, Look, Part, Pic},
     options::Options,
-    paint::{Align, Draw, Painter, YELLOW, ink},
+    paint::{Align, Draw, Painter, WHITE, YELLOW, ink},
     window::{self, Ctx, Window},
     windows::node::{self, NEW_WORLD},
     words::Word,
@@ -33,6 +33,8 @@ pub const SMALLEST: (u32, u32) = (480, 270);
 /// How long a value the player set is shown before the game has it.
 const PENDING_MS: u64 = 3000;
 const DOUBLE_CLICK_MS: u64 = 400;
+/// A question is not answered sooner: the click was meant for something else.
+const ANSWER_MS: u64 = 500;
 /// Windows this close to another one or the edge join it.
 const SNAP: i32 = 8;
 const NAME_LENGTH: usize = 40;
@@ -119,6 +121,9 @@ pub struct Ui {
     pending_sites: Option<(BuildOrder, u64)>,
     now: u64,
     newest: Option<u32>,
+    /// The question that is open, and since when; and the one that was answered last.
+    asked: Option<(u64, u64)>,
+    answered: Option<u64>,
     /// Keys or a controller were used last.
     keys: bool,
     bar: Option<usize>,
@@ -189,6 +194,8 @@ impl Ui {
             pending_sites: None,
             now: 0,
             newest: None,
+            asked: None,
+            answered: None,
             keys: false,
             bar: None,
             next_id: 0,
@@ -373,7 +380,7 @@ impl Ui {
         }
         // The first game's windows take each other's place; only a question or the keys on the
         // screen come on top.
-        if self.is_first() && !matches!(window, Window::Letters | Window::EndGame) {
+        if self.is_first() && !matches!(window, Window::Letters | Window::EndGame | Window::Asked) {
             self.close_all();
         }
         let state = window.first_state(&self.ctx(game));
@@ -494,7 +501,9 @@ impl Ui {
                 help: self.options.help,
                 question: self.question,
             };
-            return state.items(self.panel());
+            let mut all = state.items(self.panel());
+            all.extend(self.reminder(game));
+            return all;
         }
         let s = self.look.size(Pic::Part(Part::Bar));
         let (x, y) = ((self.size.0 - s.w) / 2 + 44, self.size.1 - s.h + 4);
@@ -519,8 +528,43 @@ impl Ui {
             let at = rect(x + 37 * i as i32, y, 37, 32);
             item::icon(at, ButtonColor::Green, pic, tip, act).face(Face::Flat(ButtonColor::Green))
         })
+        .chain(self.reminder(game))
         .chain(help)
         .collect()
+    }
+
+    /// What the player is asked and has not answered yet.
+    fn question(&self, game: &dyn Game) -> Option<Asked> {
+        game.asked().filter(|a| self.answered != Some(a.id))
+    }
+
+    /// Leads to the question while its window is closed: a button above the bar.
+    fn reminder(&self, game: &dyn Game) -> Option<Item> {
+        let a = self.question(game).filter(|_| self.windows.iter().all(|w| w.window != Window::Asked))?;
+        let (font, high) = if self.is_first() { (Font::Small, 16) } else { (Font::Medium, layout::SMALL_BUTTON) };
+        let text = self.look.shorten(font, a.text.lines().next().unwrap_or_default(), (self.size.0 - 60).min(320));
+        let width = self.look.width(font, &text) + 20;
+        let bar = if self.is_first() { panel::SIZE.1 } else { self.look.size(Pic::Part(Part::Bar)).h };
+        let at = rect((self.size.0 - width) / 2, self.size.1 - bar - high - 6, width, high);
+        Some(item::words(at, ButtonColor::Grey, &text, font, Act::Open(Window::Asked)).tip(a.text))
+    }
+
+    /// The lines about the goal of the match, with their places in the upper right corner.
+    pub fn goal_lines(&self, game: &dyn Game) -> Vec<(Rect, String)> {
+        let font = self.goal_font();
+        let line = self.look.height(font) + 3;
+        // (beside the figure in the corner)
+        let (right, top) = if self.border && !self.small { (self.size.0 - 40, 20) } else { (self.size.0 - 8, 6) };
+        let one = |(n, text): (i32, String)| {
+            let text = self.look.shorten(font, &text, right - 8);
+            let width = self.look.width(font, &text);
+            (rect(right - width, top + n * line, width, line), text)
+        };
+        (0..).zip(game.goal()).map(one).collect()
+    }
+
+    fn goal_font(&self) -> Font {
+        if self.is_first() { Font::Small } else { Font::Medium }
     }
 
     // --- Input ---
@@ -545,8 +589,22 @@ impl Ui {
         while let Some(i) = self.windows.iter().position(gone) {
             self.close(i);
         }
+        let asked = self.question(game).map(|a| a.id);
+        let is_new = asked.is_some() && asked != self.asked.map(|a| a.0);
+        if asked != self.asked.map(|a| a.0) {
+            self.asked = asked.map(|id| (id, now));
+            if asked.is_none() {
+                self.shut(Window::Asked);
+            }
+            // (somebody who builds a road, holds something or has to answer another question finds
+            // it above the bar)
+            let is_open = self.windows.iter().any(|w| w.window == Window::Asked);
+            if is_new && !is_open && self.road.is_none() && self.held.is_none() && !self.is_modal(game) {
+                self.open(game, Window::Asked);
+            }
+        }
         let newest = game.messages().last().map(|m| m.id);
-        let came = newest > self.newest;
+        let came = newest > self.newest || is_new;
         self.newest = newest.max(self.newest);
         if came { vec![Action::Play(Click::Pigeon)] } else { Vec::new() }
     }
@@ -1162,6 +1220,14 @@ impl Ui {
                 self.pending_sites = Some((new, self.now + PENDING_MS));
                 out.push(Action::SetBuildOrder { custom, order });
             }
+            Act::Game(Action::Answer { question, choice }) => {
+                // (nobody means what lies there since a moment ago)
+                if self.now >= self.asked.map_or(0, |a| a.1) + ANSWER_MS {
+                    out.push(Action::Answer { question, choice });
+                    self.answered = Some(question);
+                    self.close(i);
+                }
+            }
             Act::Game(a) => out.push(a),
             Act::All(all) => {
                 for a in all {
@@ -1724,6 +1790,10 @@ impl Ui {
             frame::border(&mut p, view.w, view.h);
         }
         let mut hint: Option<(String, Rect)> = None;
+        for (n, (at, text)) in self.goal_lines(game).into_iter().enumerate() {
+            p.fill(rect(at.x - 3, at.y - 2, at.w + 6, at.h), [0, 0, 0, 110]);
+            p.text(self.goal_font(), &text, at.x, at.y, Align::Left, ink(if n == 0 { YELLOW } else { WHITE }));
+        }
         if self.bar_shown() {
             self.paint_bar(game, &mut p, &mut hint);
         }

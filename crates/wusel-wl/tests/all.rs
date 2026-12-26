@@ -8,5 +8,6 @@ mod common;
 mod markets;
 mod play;
 mod s2_maps;
+mod scripted;
 mod scripts;
 mod ships;

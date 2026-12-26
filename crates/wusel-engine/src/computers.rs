@@ -11,13 +11,18 @@ pub fn name(c: &Computer) -> String {
     let known = ai::find(c);
     let about = known.as_ref().map(|a| a.about());
     let name = about.map_or_else(|| c.name.clone(), title);
-    let of_level = match about {
+    let details: Vec<String> = of_level(c).into_iter().chain(c.cheats.iter().any(|x| x.is_cheating()).then(|| tr!("ai-cheats"))).collect();
+    if details.is_empty() { name } else { tr!("ai-with-level", name = name.as_str(), level = details.join(", ").as_str()) }
+}
+
+/// Its level in words, if there are several.
+pub fn of_level(c: &Computer) -> Option<String> {
+    let known = ai::find(c);
+    match known.as_ref().map(|a| a.about()) {
         Some(a) if a.levels.len() == 1 => None,
         Some(a) => a.levels.get(usize::from(c.level).saturating_sub(1)).map(|l| level(l)),
         None => Some(c.level.to_string()),
-    };
-    let details: Vec<String> = of_level.into_iter().chain(c.cheats.iter().any(|x| x.is_cheating()).then(|| tr!("ai-cheats"))).collect();
-    if details.is_empty() { name } else { tr!("ai-with-level", name = name.as_str(), level = details.join(", ").as_str()) }
+    }
 }
 
 /// The one of the original game has no name of its own.

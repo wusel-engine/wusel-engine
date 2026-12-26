@@ -91,6 +91,13 @@ fn shared_or_personal() {
         "trade_both_ways",
         "small_repairs",
         "sites_first",
+        "site_settings",
+        "tool_line",
+        "pioneer_ways",
+        "pioneers_allies",
+        "priests_place",
+        "healed_leave",
+        "houses_heal",
         "first_fog",
         "more_tribes",
         "open_map",
@@ -215,6 +222,7 @@ fn shared_or_personal() {
         "ware_pages",
         // one could look into every house
         "house_signs",
+        "house_damage",
         // the circles are in the lists of numbers
         "ranges",
         // the original shows it to anybody who sets it
@@ -257,6 +265,9 @@ fn shared_or_personal() {
         "map_middle",
         "side_columns",
         "message_kinds",
+        // (the levels were chosen before the match for everybody to see)
+        "players_page",
+        "second_view",
         "fine_bars",
         "pad_strategy",
         "button_hints",

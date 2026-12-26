@@ -1373,6 +1373,13 @@ impl Menu {
         if w.can.people > 1 {
             more.push(self.small("people", "people-here", Some(Sign::Person)));
         }
+        if !w.together() {
+            // (guests would see what somebody tries)
+            if way.is_none() && w.setup.as_ref().is_some_and(|s| !s.campaign) {
+                more.push(self.small("simulate", "simulate", Some(Sign::Layers)));
+            }
+            more.push(self.small("duel", "duel", None));
+        }
         if !w.together() && (w.can.lan || w.can.public || w.can.code) {
             more.push(self.small("online", "join-others", Some(Sign::Globe)));
         }
@@ -1396,6 +1403,13 @@ impl Menu {
         let host = self.world.host();
         match (&e.what, name) {
             (What::Press, "begin") if host => self.begin(ui),
+            (What::Press, "simulate") if !self.world.together() => {
+                self.begin(ui);
+                if let Some(Out::Start(s)) = self.out.last().cloned() {
+                    self.out.pop();
+                    self.out(Out::Simulate(s));
+                }
+            }
             (What::Press, "begin") => {
                 let me = self.world.machine;
                 let own: Vec<_> = self.world.setup.iter().flat_map(|s| s.people.iter().filter(|p| p.machine == me).map(|p| (p.local, p.ready))).collect();

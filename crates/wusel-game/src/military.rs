@@ -526,6 +526,10 @@ pub struct Military {
 
 pub const MAX_DOOR_HP: i32 = 50;
 
+/// Ticks in which a damaged house gets one point better (`Tweaks::houses_heal`): towers need as
+/// many on average.
+const HOUSE_HEALS: u32 = 45;
+
 const NOBODY_NEAR: u16 = u16::MAX;
 const SEVERAL_NEAR: u16 = u16::MAX - 1;
 
@@ -1300,10 +1304,38 @@ impl Game {
         if t % 31 == 5 {
             self.lookout_alarms();
         }
+        if t % HOUSE_HEALS == 7 && self.tweaks.houses_heal {
+            self.houses_heal();
+        }
         self.run_future();
         if t % 64 == 33 {
             self.cleanup_military();
         }
+    }
+
+    /// Every damaged house that is finished gets a little better, as towers do by themselves
+    /// (`Tweaks::houses_heal`).
+    fn houses_heal(&mut self) {
+        let mut hurt: Vec<Id> = Vec::new();
+        for e in self.entities.iter().filter(|e| e.alive) {
+            if matches!(&e.kind, Kind::Building(b) if b.site.is_none() && !bt::is_tower(b.btype)) && self.house_health(e.id).is_some_and(|(now, all)| now < all) {
+                hurt.push(e.id);
+            }
+        }
+        for id in hurt {
+            self.entities.get_mut(id).unwrap().health += 1;
+        }
+    }
+
+    /// What a house has left of its health, and all of it. Nothing for those that have none.
+    pub fn house_health(&self, id: Id) -> Option<(i32, i32)> {
+        let e = self.entities.get(id).filter(|e| e.alive)?;
+        let b = self.entities.building(id)?;
+        let all = match self.mil.towers.get(&id) {
+            Some(t) => t.max_hp,
+            None => self.building_info(e.tribe, b.btype)?.hitpoints,
+        };
+        (all > 0).then(|| (e.health.clamp(0, all), all))
     }
 
     /// Drop records of entities that no longer exist.

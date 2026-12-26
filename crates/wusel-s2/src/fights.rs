@@ -15,6 +15,7 @@
 use crate::State;
 use crate::arena::ObjId;
 use crate::event::Timer;
+use crate::notes::Note;
 use crate::object::{Blocking, Kind};
 use crate::pace::clock;
 use crate::settings::{Pace, RankStrength};
@@ -52,6 +53,24 @@ pub struct Fight {
     doomed: Option<u8>,
     /// The current phase: when it started and how long it lasts.
     pub timer: Option<Timer>,
+}
+
+/// What the dice know of a fighter.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Skill {
+    rank: u32,
+    /// Percent.
+    strength: u32,
+}
+
+/// Somebody who fights only to see who would win ([`State::try_fight`]).
+#[derive(Clone, Copy, Debug)]
+pub struct Champion {
+    pub player: u8,
+    pub rank: usize,
+    pub hit_points: u8,
+    /// Percent; it counts in the first game only, where everybody at home has 100.
+    pub morale: u32,
 }
 
 impl Fight {
@@ -141,8 +160,16 @@ impl State {
         }
     }
 
+    pub(crate) fn skill(&self, fighter: Option<ObjId>) -> Skill {
+        fighter.map_or(Skill { rank: 0, strength: 100 }, |f| self.skill_of(self.fig(f).player, self.soldier_rank(f)))
+    }
+
+    fn skill_of(&self, player: u8, rank: usize) -> Skill {
+        Skill { rank: rank as u32, strength: self.book(player).rank(rank).strength }
+    }
+
     /// The dice of the original game: does this one hit the other one?
-    pub(crate) fn hits(&mut self, striker: Option<ObjId>, other: Option<ObjId>) -> bool {
+    pub(crate) fn hits(&mut self, striker: Skill, other: Skill) -> bool {
         /// Of these many tries a soldier hits or parries as often as he has skill.
         const STRIKE: u32 = 130;
         const PARRY: u32 = 160;
@@ -151,38 +178,67 @@ impl State {
             RankStrength::Medium => 10,
             RankStrength::Minimum => 0,
         };
-        let [skill, defence] = [striker, other].map(|fighter| {
-            let rank = fighter.map_or(0, |f| self.soldier_rank(f));
-            let strength = fighter.map_or(100, |f| self.book(self.fig(f).player).rank(rank).strength);
-            (70 + step * rank as u32) * strength / 100
-        });
+        let [skill, defence] = [striker, other].map(|s| (70 + step * s.rank) * s.strength / 100);
         // Whatever the numbers say, a fight ends some time.
         self.rng.rand(STRIKE) < skill.max(5) && self.rng.rand(PARRY) >= defence.min(PARRY - 10)
     }
 
-    fn strike(&mut self, id: ObjId, by: u8, fighters: [Option<ObjId>; 2]) {
-        let mut results = [0; 2];
-        for (result, fighter) in results.iter_mut().zip(fighters) {
-            let rank = fighter.map_or(0, |f| self.soldier_rank(f));
-            let strength = fighter.map_or(100, |f| self.book(self.fig(f).player).rank(rank).strength);
-            let rank = rank as u32;
+    /// Fighter `by` strikes: does he hit? `doomed`: this one loses in the end.
+    fn dice(&mut self, by: u8, skills: [Skill; 2], doomed: Option<u8>) -> bool {
+        let results = skills.map(|s| {
             let sides = match self.settings.options.rank_strength {
-                RankStrength::Maximum => rank + 6,
-                RankStrength::Medium => rank + 10,
+                RankStrength::Maximum => s.rank + 6,
+                RankStrength::Medium => s.rank + 10,
                 RankStrength::Minimum => 10,
             };
-            *result = self.rng.rand((sides * strength / 100).max(1));
-        }
+            self.rng.rand((sides * s.strength / 100).max(1))
+        });
         let attacker = usize::from(by);
+        match doomed {
+            Some(loser) => loser != by && results[0] % 2 == 0,
+            None if self.world_pace() == Pace::Original => self.hits(skills[attacker], skills[1 - attacker]),
+            None => results[attacker] > results[1 - attacker],
+        }
+    }
+
+    /// Two soldiers who are nowhere on the map fight until one is dead, as they would do on it: who
+    /// is left, and with how many hit points. Only the dice of this state are used.
+    pub fn try_fight(&mut self, men: [Champion; 2]) -> (usize, u8) {
+        /// Numbers can be so odd that nobody ever hits.
+        const LONG: u32 = 100_000;
+        let doomed = men.iter().any(|m| self.is_first(m.player)).then(|| {
+            let strength = men.map(|m| m.morale.max(1) << m.rank);
+            u8::from(self.rng.rand(strength[0] + strength[1]) < strength[0])
+        });
+        let skills = men.map(|m| self.skill_of(m.player, m.rank));
+        let damage = men.map(|m| self.book(m.player).rank(m.rank).damage);
+        let mut left = men.map(|m| m.hit_points);
+        let mut by = self.rng.rand(2) as u8;
+        for _ in 0..LONG {
+            let (me, other) = (usize::from(by), usize::from(1 - by));
+            if self.dice(by, skills, doomed) {
+                left[other] = left[other].saturating_sub(damage[me]);
+                if left[other] == 0 {
+                    return (me, left[me]);
+                }
+            }
+            by = 1 - by;
+        }
+        (usize::from(by), left[usize::from(by)])
+    }
+
+    /// Hit points of a player's soldiers of this rank.
+    pub fn hit_points_of(&self, player: u8, rank: usize) -> u8 {
+        self.book(player).rank(rank).health
+    }
+
+    fn strike(&mut self, id: ObjId, by: u8, fighters: [Option<ObjId>; 2]) {
+        let skills = fighters.map(|f| self.skill(f));
         let doomed = match &self.get(id).kind {
             Kind::Fight(fight) => fight.doomed,
             _ => None,
         };
-        let hits = match doomed {
-            Some(loser) => loser != by && results[0] % 2 == 0,
-            None if self.world_pace() == Pace::Original => self.hits(fighters[attacker], fighters[1 - attacker]),
-            None => results[attacker] > results[1 - attacker],
-        };
+        let hits = self.dice(by, skills, doomed);
         let parry = if hits { None } else { Some(self.rng.rand(PARRIES) as u8) };
         let timer = Some(self.events.add(id, self.blow(), 0));
         if let Some(fight) = self.fight_mut(id) {
@@ -235,6 +291,7 @@ impl State {
         for player in [Some(lost), winner].into_iter().flatten() {
             self.recalc_visibility_around(pos, self.numbers.soldier_sight, player, None);
         }
+        self.note(Note::SoldierDied { player: lost, by: winner, rank: self.soldier_rank(loser), at: pos });
         self.figure_leaves_stock(loser);
         self.destroy(loser);
         if let Some(fight) = self.fight_mut(id) {

@@ -2,15 +2,15 @@
 mode{
   name = text{ en = "Capital", de = "Hauptstadt", es = "Capital", fr = "Capitale", ru = "Столица", ["zh-Hans"] = "都城" },
   about = text{
-    en = "Whoever loses the tower they began with is out, whatever else they own.",
-    de = "Wer den Turm verliert, mit dem er begonnen hat, scheidet aus, egal was ihm sonst noch gehört.",
-    es = "Quien pierde la torre con la que empezó queda fuera, tenga lo que tenga.",
-    fr = "Qui perd la tour avec laquelle il a commencé est éliminé, quoi qu'il possède d'autre.",
-    ru = "Кто теряет башню, с которой начал, выбывает, чем бы он ещё ни владел.",
-    ["zh-Hans"] = "失去开局塔楼的玩家出局，不论还拥有什么。",
+    en = "Whoever loses the tower or headquarters they began with is out, whatever else they own.",
+    de = "Wer den Turm oder das Hauptquartier verliert, womit er begonnen hat, scheidet aus, egal was ihm sonst noch gehört.",
+    es = "Quien pierde la torre o el cuartel general con que empezó queda fuera, tenga lo que tenga.",
+    fr = "Qui perd la tour ou le quartier général de ses débuts est éliminé, quoi qu'il possède d'autre.",
+    ru = "Кто теряет башню или штаб, с которых начал, выбывает, чем бы он ещё ни владел.",
+    ["zh-Hans"] = "失去开局塔楼或总部的玩家出局，不论还拥有什么。",
   },
   author = "Wusel Engine",
-  games = { "s3", "s4" },
+  games = { "s1", "s2", "s3", "s4", "wl" },
   settings = {
     minutes = {
       default = 0, from = 0, to = 120,
@@ -20,9 +20,9 @@ mode{
 }
 
 local guard = text{
-  en = "This tower is your capital. Lose it and you are out!", de = "Dieser Turm ist deine Hauptstadt. Verlierst du ihn, bist du raus!",
-  es = "Esta torre es tu capital. ¡Si la pierdes, quedas fuera!", fr = "Cette tour est votre capitale. Perdez-la et vous êtes éliminé !",
-  ru = "Эта башня — ваша столица. Потеряете её — и вы выбыли!", ["zh-Hans"] = "这座塔楼是你的都城。失去它就会出局！",
+  en = "This is your capital. Lose it and you are out!", de = "Das ist deine Hauptstadt. Verlierst du sie, bist du raus!",
+  es = "Esta es tu capital. ¡Si la pierdes, quedas fuera!", fr = "Voici votre capitale. Perdez-la et vous êtes éliminé !",
+  ru = "Это ваша столица. Потеряете её — и вы выбыли!", ["zh-Hans"] = "这是你的都城。失去它就会出局！",
 }
 local fallen = text{
   en = "The capital of {who} has fallen!", de = "Die Hauptstadt von {who} ist gefallen!", es = "¡Ha caído la capital de {who}!",
@@ -33,7 +33,7 @@ wait(setting.minutes * minute)
 
 local capitals = {}
 local function choose(p)
-  local tower = p:buildings("towers")[1]
+  local tower = p:buildings("headquarters")[1] or p:buildings("towers")[1]
   if tower then
     capitals[p] = tower
     p:say(guard, tower)
