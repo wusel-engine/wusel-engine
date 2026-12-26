@@ -437,6 +437,8 @@ pub struct Play {
     paused: bool,
     /// Chat lines shown so far.
     said: usize,
+    /// Who has left, and who comes back.
+    absent: crate::absent::Absent,
     /// When the match was last saved or loaded, in its own seconds.
     saved_at: u64,
     resyncs: u32,
@@ -547,6 +549,7 @@ impl Play {
             session: crate::among::placeholder()?,
             seats, table, backdrop, texture_set, game: match game { GameId::S1 => GameId::S2, game => game }, acc: 0.0, speed: 1.0, pace: Pace::default(), ahead: None, pressed: false, paused: false,
             said: session.chat().len(),
+            absent: Default::default(),
             saved_at: session.running().seconds(),
             listened: None,
             resyncs: session.resyncs(),
@@ -1121,6 +1124,9 @@ impl Play {
         self.advance(dt * 1000.0);
         // (somebody else may have paused it, or it has begun by itself)
         self.tell_mode();
+        for text in self.absent.news(&self.session) {
+            self.table.message(&text);
+        }
         let (mut left, mut more) = (Vec::new(), false);
         for out in self.show(dt, size) {
             match out {

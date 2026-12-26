@@ -800,7 +800,7 @@ impl Session {
     }
 
     /// The players of the people at this machine.
-    fn players_here(&self) -> Vec<u8> {
+    pub(crate) fn players_here(&self) -> Vec<u8> {
         match self {
             Session::Local { me, .. } => vec![*me],
             Session::Replay(_) => Vec::new(),
@@ -894,6 +894,16 @@ impl Session {
         }
     }
 
+    /// What somebody is called who plays along, here or somewhere else.
+    fn person(&self, player: u8) -> String {
+        let known = self.player_names().remove(&player).filter(|n| !n.trim().is_empty());
+        match known {
+            Some(name) => name,
+            None if self.players_here().contains(&player) => crate::platform::own_name(),
+            None => tr!("net-player", player = u32::from(player)),
+        }
+    }
+
     /// Network trouble worth showing on screen.
     pub fn banner(&self) -> Option<String> {
         if let Some(begins) = self.begins() {
@@ -907,7 +917,7 @@ impl Session {
             }
         }
         if self.paused_by() != 0 {
-            return Some(tr!("net-paused-by", player = self.paused_by() as u32));
+            return Some(tr!("net-paused-by", player = self.person(self.paused_by()).as_str()));
         }
         match self {
             Session::Local { .. } => crate::savegame::trouble(),
@@ -919,7 +929,7 @@ impl Session {
                 if w.is_empty() {
                     return crate::savegame::trouble();
                 }
-                let names: Vec<String> = w.iter().map(|(p, _)| tr!("net-player", player = *p as u32)).collect();
+                let names: Vec<String> = w.iter().map(|(p, _)| self.person(*p)).collect();
                 let left = wusel_net::lockstep::STALL_DETACH
                     .saturating_sub(w.iter().map(|w| w.1).max().unwrap_or_default());
                 Some(tr!("net-waiting-for", players = names.join(", ").as_str(), seconds = left.as_secs()))

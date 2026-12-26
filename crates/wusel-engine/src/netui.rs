@@ -24,6 +24,8 @@ pub struct NetUi {
     draft: String,
     /// Whom the lines are for.
     pub to: Hearers,
+    /// Who has left, and who comes back.
+    pub(crate) absent: crate::absent::Absent,
     /// Why the last line was not sent, until the player has been told.
     pub refused: Option<String>,
     /// When each chat line arrived.
